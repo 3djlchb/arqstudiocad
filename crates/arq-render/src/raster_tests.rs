@@ -81,6 +81,55 @@ fn layer_assigned_linetype_is_visible_in_the_cpu_viewport() {
 }
 
 #[test]
+fn a_resolved_shx_shape_is_drawn_at_its_linetype_pattern_anchor() {
+    let mut cad = CadDocument::new();
+    cad.load_linetypes(&[arq_core::LinetypeDefinition {
+        name: "GAS".to_owned(),
+        description: "Gas".to_owned(),
+        pattern: vec![10.0, -10.0],
+        complex: vec![arq_core::LinetypeComplexDefinition {
+            segment_index: 0,
+            content: arq_core::LinetypeComplexContent::Shape {
+                name: "MARK".to_owned(),
+                shape_file: "symbols.shx".to_owned(),
+            },
+            scale: 0.5,
+            rotation: 0.0,
+            rotation_mode: arq_core::LinetypeRotationMode::Relative,
+            offset: [0.0, 0.0],
+        }],
+    }])
+    .unwrap();
+    let (layer, _) = cad.create_layer("Gas layer").unwrap();
+    cad.set_layer_linetype(layer, "GAS").unwrap();
+    let (line, _) = cad.add_line(p(-30.0, -0.5), p(30.0, -0.5)).unwrap();
+    cad.set_entity_layer(&[line], layer).unwrap();
+    let mut scene = scene_of(&cad);
+    scene.set_complex_glyphs(vec![crate::ComplexGlyph {
+        linetype: "GAS".to_owned(),
+        segment_index: 0,
+        scale: 0.5,
+        rotation: 0.0,
+        rotation_mode: crate::GlyphRotationMode::Relative,
+        offset: [0.0, 0.0],
+        paths: vec![vec![
+            (0.0, 0.0),
+            (3.0, 0.0),
+            (3.0, 3.0),
+            (0.0, 3.0),
+            (0.0, 0.0),
+        ]],
+    }]);
+
+    let image = render(&scene, &camera(), DARK);
+    assert_eq!(pixel(&image, 20, 50), [255, 255, 255], "the dash remains");
+    assert!(
+        (46..50).any(|y| (29..35).any(|x| pixel(&image, x, y) == [255, 255, 255])),
+        "the shape has strokes above the line at the end of its dash"
+    );
+}
+
+#[test]
 fn colors_and_a_light_background() {
     let mut cad = CadDocument::new();
     let (red, _) = cad.add_line(p(-30.0, 10.5), p(30.0, 10.5)).unwrap(); // row 39

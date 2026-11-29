@@ -135,6 +135,52 @@ fn layer_linetype_is_resolved_for_bylayer_entities_in_model_space() {
 }
 
 #[test]
+fn resolved_complex_glyphs_follow_the_effective_layer_linetype() {
+    let mut cad = CadDocument::new();
+    cad.load_linetypes(&[arq_core::LinetypeDefinition {
+        name: "GAS".to_owned(),
+        description: "Gas".to_owned(),
+        pattern: vec![2.0, -2.0],
+        complex: vec![arq_core::LinetypeComplexDefinition {
+            segment_index: 0,
+            content: arq_core::LinetypeComplexContent::Shape {
+                name: "MARK".to_owned(),
+                shape_file: "symbols.shx".to_owned(),
+            },
+            scale: 1.0,
+            rotation: 0.0,
+            rotation_mode: arq_core::LinetypeRotationMode::Relative,
+            offset: [0.0, 0.0],
+        }],
+    }])
+    .unwrap();
+    let (layer, _) = cad.create_layer("Gas layer").unwrap();
+    cad.set_layer_linetype(layer, "GAS").unwrap();
+    let (id, _) = cad.add_line(p(0.0, 0.0), p(8.0, 0.0)).unwrap();
+    cad.set_entity_layer(&[id], layer).unwrap();
+    let mut scene = Scene::build(cad.document());
+
+    let glyph = crate::ComplexGlyph {
+        linetype: "GAS".to_owned(),
+        segment_index: 0,
+        scale: 1.0,
+        rotation: 0.0,
+        rotation_mode: crate::GlyphRotationMode::Relative,
+        offset: [0.0, 0.0],
+        paths: vec![vec![(0.0, 0.0), (1.0, 0.0)]],
+    };
+    assert!(scene.set_complex_glyphs(vec![glyph.clone()]));
+    assert_eq!(
+        scene.entries()[0].complex_glyphs,
+        [std::sync::Arc::new(glyph)]
+    );
+
+    let changes = cad.set_layer_linetype(layer, "CONTINUOUS").unwrap();
+    scene.update(cad.document(), &changes);
+    assert!(scene.entries()[0].complex_glyphs.is_empty());
+}
+
+#[test]
 fn picking_and_windows_work_in_a_view() {
     let mut cad = CadDocument::new();
     let (ground, _) = cad.add_line(p(1.0, 2.0), p(5.0, 2.0)).unwrap();

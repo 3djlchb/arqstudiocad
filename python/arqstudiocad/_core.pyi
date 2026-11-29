@@ -1003,6 +1003,21 @@ class CadView:
     def document(self) -> CadDocument: ...
     def update(self, changes: CadChangeSet) -> bool: ...
     def rebuild(self) -> None: ...
+    def set_linetype_glyphs(
+        self,
+        glyphs: Sequence[
+            tuple[
+                str,
+                int,
+                float,
+                float,
+                str,
+                float,
+                float,
+                Sequence[Sequence[tuple[float, float]]],
+            ]
+        ],
+    ) -> bool: ...
     @property
     def view(self) -> _ViewName: ...
     @view.setter

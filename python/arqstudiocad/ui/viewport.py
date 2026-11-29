@@ -104,6 +104,7 @@ from arqstudiocad.i18n import tr
 from arqstudiocad.points import Point, ortho
 from arqstudiocad.ui.block_drag import dragged_block
 from arqstudiocad.ui.crosshair import Crosshair, crosshair_rects, crosshair_strokes
+from arqstudiocad.ui.linetype_render import linetype_shape_glyphs
 from arqstudiocad.ui.overlay import (
     RGBA,
     Fill,
@@ -257,6 +258,7 @@ class Viewport(QWidget):
         self.document = document
         self.drafting = drafting
         self.view = CadView(document, 1, 1)
+        self.view.set_linetype_glyphs(linetype_shape_glyphs(document))
         self._image: QImage | None = None
         self._pixels: bytes = b""  # keeps the image's memory alive
         self._dirty = True
@@ -359,7 +361,15 @@ class Viewport(QWidget):
 
     def apply(self, changes: CadChangeSet) -> None:
         """Follows a change of the document."""
-        if self.view.update(changes):
+        changed = self.view.update(changes)
+        if (
+            changes.document_changed
+            or changes.layers_created
+            or changes.layers_modified
+            or changes.layers_deleted
+        ):
+            changed = self.view.set_linetype_glyphs(linetype_shape_glyphs(self.document)) or changed
+        if changed:
             self._redraw()
         if self._hover is not None and self._hover in changes.deleted:
             self._hover = None

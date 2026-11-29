@@ -164,6 +164,8 @@ pub(crate) fn trace(scene: &Scene, camera: &Camera, style: Style, sink: &mut imp
         current: None,
         linetype: Vec::new(),
         linetype_scale: 1.0,
+        complex_glyphs: Vec::new(),
+        marker_indices: Vec::new(),
         linetype_phase: 0.0,
         legacy_dashed: false,
         width: f64::from(width),
@@ -175,7 +177,11 @@ pub(crate) fn trace(scene: &Scene, camera: &Camera, style: Style, sink: &mut imp
                 continue;
             }
             if !fills {
-                tracer.set_linetype(&entry.linetype, entry.linetype_scale * camera.scale());
+                tracer.set_linetype(
+                    &entry.linetype,
+                    entry.linetype_scale * camera.scale(),
+                    &entry.complex_glyphs,
+                );
             }
             for item in &entry.items {
                 let is_fill = matches!(item.shape, Shape::Triangle(_));
@@ -196,6 +202,8 @@ struct Tracer<'a, S: Sink> {
     current: Option<([u8; 3], bool)>,
     linetype: Vec<f64>,
     linetype_scale: f64,
+    complex_glyphs: Vec<std::sync::Arc<super::linetype::ComplexGlyph>>,
+    marker_indices: Vec<usize>,
     linetype_phase: f64,
     legacy_dashed: bool,
     width: f64,
@@ -203,10 +211,21 @@ struct Tracer<'a, S: Sink> {
 }
 
 impl<S: Sink> Tracer<'_, S> {
-    fn set_linetype(&mut self, pattern: &[f64], scale: f64) {
+    fn set_linetype(
+        &mut self,
+        pattern: &[f64],
+        scale: f64,
+        complex_glyphs: &[std::sync::Arc<super::linetype::ComplexGlyph>],
+    ) {
         self.linetype.clear();
         self.linetype.extend_from_slice(pattern);
         self.linetype_scale = scale;
+        self.complex_glyphs.clear();
+        self.complex_glyphs.extend_from_slice(complex_glyphs);
+        self.marker_indices = complex_glyphs
+            .iter()
+            .map(|glyph| glyph.segment_index)
+            .collect();
         self.linetype_phase = 0.0;
     }
 
@@ -307,13 +326,14 @@ impl<S: Sink> Tracer<'_, S> {
         if !self.linetype.is_empty() && !self.legacy_dashed {
             let mut parts = Vec::new();
             let mut phase = self.linetype_phase;
-            super::linetype::split_segment(
+            super::linetype::split_segment_with_markers(
                 a,
                 b,
                 &self.linetype,
                 self.linetype_scale,
                 &mut phase,
                 visible,
+                &self.marker_indices,
                 |part| parts.push(part),
             );
             self.linetype_phase = phase;
@@ -326,6 +346,35 @@ impl<S: Sink> Tracer<'_, S> {
                     super::linetype::PatternPart::Dot(point) => {
                         let (x, y) = (point.0 as f32, point.1 as f32);
                         self.sink.segment((x - 0.5, y), (x + 0.5, y));
+                    }
+                    super::linetype::PatternPart::Marker(index, point, tangent) => {
+                        if let Some(glyph) = self
+                            .complex_glyphs
+                            .iter()
+                            .find(|glyph| glyph.segment_index == index)
+                        {
+                            for (start, end) in super::linetype::glyph_segments(
+                                glyph,
+                                point,
+                                tangent,
+                                self.linetype_scale,
+                                true,
+                            ) {
+                                if let Some((start, end)) = clip(
+                                    start,
+                                    end,
+                                    -pad,
+                                    -pad,
+                                    self.width + pad,
+                                    self.height + pad,
+                                ) {
+                                    self.sink.segment(
+                                        (start.0 as f32, start.1 as f32),
+                                        (end.0 as f32, end.1 as f32),
+                                    );
+                                }
+                            }
+                        }
                     }
                 }
             }

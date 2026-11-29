@@ -237,6 +237,53 @@ fn draws_what_the_cpu_draws(gpu: &mut GpuRenderer) {
     assert_eq!(pixel(&img, 32, 50), WHITE);
     assert!(assert_same(&cpu, &img, DARK, &[WHITE], "layer linetype") > 0);
 
+    // SHX strokes inserted at complex pattern anchors use the same vectors
+    // in the CPU rasterizer and retained GPU geometry.
+    let mut cad = CadDocument::new();
+    cad.load_linetypes(&[arq_core::LinetypeDefinition {
+        name: "GAS".to_owned(),
+        description: "Gas".to_owned(),
+        pattern: vec![10.0, -10.0],
+        complex: vec![arq_core::LinetypeComplexDefinition {
+            segment_index: 0,
+            content: arq_core::LinetypeComplexContent::Shape {
+                name: "MARK".to_owned(),
+                shape_file: "symbols.shx".to_owned(),
+            },
+            scale: 0.5,
+            rotation: 0.0,
+            rotation_mode: arq_core::LinetypeRotationMode::Relative,
+            offset: [0.0, 0.0],
+        }],
+    }])
+    .unwrap();
+    let (layer, _) = cad.create_layer("Gas layer").unwrap();
+    cad.set_layer_linetype(layer, "GAS").unwrap();
+    let (line, _) = cad.add_line(p(-30.0, -0.5), p(30.0, -0.5)).unwrap();
+    cad.set_entity_layer(&[line], layer).unwrap();
+    let mut scene = Scene::build(cad.document());
+    scene.set_complex_glyphs(vec![crate::ComplexGlyph {
+        linetype: "GAS".to_owned(),
+        segment_index: 0,
+        scale: 0.5,
+        rotation: 0.0,
+        rotation_mode: crate::GlyphRotationMode::Relative,
+        offset: [0.0, 0.0],
+        paths: vec![vec![
+            (0.0, 0.0),
+            (3.0, 0.0),
+            (3.0, 3.0),
+            (0.0, 3.0),
+            (0.0, 0.0),
+        ]],
+    }]);
+    let (cpu, img) = both(gpu, &scene, &camera, DARK);
+    assert!(
+        (46..50).any(|y| (29..35).any(|x| pixel(&cpu, x, y) == WHITE)),
+        "CPU reference contains the SHX strokes"
+    );
+    assert!(assert_same(&cpu, &img, DARK, &[WHITE], "complex SHX linetype") > 0);
+
     // Colors on a light background.
     let mut cad = CadDocument::new();
     let (red, _) = cad.add_line(p(-30.0, 10.5), p(30.0, 10.5)).unwrap();
