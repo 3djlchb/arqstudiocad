@@ -72,6 +72,25 @@ def qt_platform_for_gpu(
     return "xcb"
 
 
+def desktop_file_name(
+    environ: Mapping[str, str], platform: str = sys.platform, home: Path | None = None
+) -> str | None:
+    """The application's ID for Qt to name it by (its desktop file's name),
+    or None. On Linux, Qt registers the ID with the desktop portal, which
+    refuses it unless a desktop file of that name is installed: so the ID
+    only when one is, in the XDG data folders (as installed packages put
+    it), not when running from source (maintainer, 2026-11-27)."""
+    if platform != "linux":
+        return APP_ID
+    data_home = environ.get("XDG_DATA_HOME") or str((home or Path.home()) / ".local" / "share")
+    data_dirs = environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
+    folders = [data_home, *data_dirs.split(":")]
+    desktop_file = Path("applications") / f"{APP_ID}.desktop"
+    if any(folder and (Path(folder) / desktop_file).is_file() for folder in folders):
+        return APP_ID
+    return None
+
+
 def run(language: str | None = None, safe_mode: bool = False) -> int:
     from PySide6.QtCore import QCoreApplication, QLocale
     from PySide6.QtWidgets import QApplication
@@ -91,9 +110,14 @@ def run(language: str | None = None, safe_mode: bool = False) -> int:
     if qt_platform is not None:
         os.environ["QT_QPA_PLATFORM"] = qt_platform
 
+    # Before the application: Qt registers the ID with the desktop portal
+    # as it starts, and once Qt has used the portal (for the theme) the
+    # portal no longer takes it.
+    desktop_file = desktop_file_name(os.environ)
+    if desktop_file is not None:
+        QApplication.setDesktopFileName(desktop_file)
     app = QApplication(sys.argv[:1])
     app.setApplicationVersion(_core.__version__)
-    app.setDesktopFileName(APP_ID)
 
     set_language(
         choose_language(language, settings.value(LANGUAGE_SETTING), QLocale.system().name())

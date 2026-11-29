@@ -1,11 +1,14 @@
+from pathlib import Path
+
 from pytestqt.qtbot import QtBot
 from ui_fakes import QuietUi
 
 from arqstudiocad import _core
 from arqstudiocad.__main__ import main
-from arqstudiocad.application import choose_language
+from arqstudiocad.application import choose_language, desktop_file_name
 from arqstudiocad.check import run_checks
 from arqstudiocad.i18n import current_language
+from arqstudiocad.product import APP_ID
 from arqstudiocad.ui.main_window import MainWindow
 
 
@@ -62,3 +65,30 @@ def test_about_shows_versions_and_credits(qtbot: QtBot) -> None:
     assert _core.__version__ in text
     assert "GPL-3.0-or-later" in text
     assert "@3djlchb" in text
+
+
+def _install_desktop_file(folder: Path) -> None:
+    applications = folder / "applications"
+    applications.mkdir(parents=True)
+    (applications / f"{APP_ID}.desktop").write_text("[Desktop Entry]\n", encoding="utf-8")
+
+
+def test_desktop_file_name_only_when_installed_on_linux(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    # From source: no desktop file anywhere, so no ID for the portal.
+    empty = {"XDG_DATA_HOME": str(tmp_path / "none"), "XDG_DATA_DIRS": str(tmp_path / "nor")}
+    assert desktop_file_name(empty, "linux", home) is None
+    # Installed for the user (XDG_DATA_HOME, else ~/.local/share).
+    user = tmp_path / "user"
+    _install_desktop_file(user)
+    assert desktop_file_name({"XDG_DATA_HOME": str(user)}, "linux", home) == APP_ID
+    _install_desktop_file(home / ".local" / "share")
+    assert desktop_file_name({"XDG_DATA_DIRS": str(tmp_path / "nor")}, "linux", home) == APP_ID
+    # Installed for everyone, in any of XDG_DATA_DIRS.
+    system = tmp_path / "system"
+    _install_desktop_file(system)
+    dirs = {"XDG_DATA_HOME": str(tmp_path / "none"), "XDG_DATA_DIRS": f"/nowhere:{system}"}
+    assert desktop_file_name(dirs, "linux", tmp_path / "other") == APP_ID
+    # Elsewhere there is no portal to refuse it.
+    assert desktop_file_name(empty, "win32", home) == APP_ID
+    assert desktop_file_name(empty, "darwin", home) == APP_ID
