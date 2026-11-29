@@ -209,6 +209,18 @@ fn line_strokes(text: &str) -> (Vec<Segment>, f64) {
     (segments, (x - last_spacing).max(0.0))
 }
 
+/// `text` on one line in the built-in font, as segments whose capital
+/// letters are 1 high, starting at the origin on the baseline: the letters
+/// of a complex linetype's text, which its scale makes as tall as it says.
+pub fn text_strokes(text: &str) -> Vec<((f64, f64), (f64, f64))> {
+    let (segments, _) = line_strokes(text);
+    let unit = |(x, y): (f64, f64)| (x / CAP, y / CAP);
+    segments
+        .into_iter()
+        .map(|(a, b)| (unit(a), unit(b)))
+        .collect()
+}
+
 /// A glyph's polyline as segments, its arcs flattened, moved `dx` along.
 fn push_stroke(stroke: &[(f64, f64, f64)], dx: f64, out: &mut Vec<Segment>) {
     if stroke.len() == 1 {

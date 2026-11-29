@@ -95,3 +95,4 @@ pub use producer::{Producer, set_writer};
 pub use reading::Recovery;
 pub use revolving::{Revolved, Unrevolved};
 pub use solid::Untranslated;
+pub use text_layout::text_strokes;

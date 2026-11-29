@@ -112,3 +112,54 @@ fn simple_linetype_definitions_survive_dxf_round_trip() {
     assert_eq!(round_trip.description, "Dash dot");
     assert_eq!(round_trip.pattern, [0.5, -0.25, 0.0, -0.25]);
 }
+
+#[test]
+fn a_known_shape_is_kept_by_its_number_and_read_back_by_its_name() {
+    // FENCELINE1's CIRC1 is shape 133 of ltypeshp.shx: written as 133, not
+    // 0, and named CIRC1 again when read, so it can still be drawn.
+    let definitions = parse_linetype_file(
+        "*FENCELINE1,Fence\nA,6.35,-2.54,[CIRC1,ltypeshp.shx,X=-2.54,S=2.54],-2.54,25.4\n\
+         *DRAINAGE,Drainage\nA,5.08,[RIGHT_ARROW,qcadshp.shx,S=2.54,R=180],5.08\n",
+    )
+    .unwrap();
+    let entry = codec_linetype(&definitions[0]);
+    assert_eq!(
+        entry.elements[1].complex.as_ref().unwrap().content,
+        CodecLinetypeComplexContent::Shape { shape_number: 133 }
+    );
+    let mut doc = crate::Document::new();
+    doc.begin_change().unwrap();
+    doc.load_linetypes(&definitions).unwrap();
+    doc.commit_change().unwrap();
+    let shapes = |doc: &crate::Document| {
+        let mut found: Vec<(String, String)> = doc
+            .linetype_definitions()
+            .into_iter()
+            .flat_map(|definition| definition.complex)
+            .filter_map(|complex| match complex.content {
+                LinetypeComplexContent::Shape { name, shape_file } => {
+                    Some((name, shape_file.to_lowercase()))
+                }
+                LinetypeComplexContent::Text { .. } => None,
+            })
+            .collect();
+        found.sort();
+        found
+    };
+    let expected = [
+        ("CIRC1".to_owned(), "ltypeshp.shx".to_owned()),
+        ("RIGHT_ARROW".to_owned(), "qcadshp.shx".to_owned()),
+    ];
+    assert_eq!(shapes(&doc), expected);
+    let dxf = crate::Document::from_dxf_bytes(doc.to_dxf_bytes().unwrap()).unwrap();
+    assert_eq!(shapes(&dxf), expected, "through DXF");
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("shapes.dwg");
+    std::fs::write(&path, doc.to_dwg_bytes().unwrap()).unwrap();
+    let dwg = crate::Document::open(&path).unwrap();
+    assert_eq!(shapes(&dwg), expected, "through DWG");
+    // An unknown number keeps its number.
+    assert_eq!(shape_name("ltypeshp.shx", 99), "#99");
+    assert_eq!(shape_number("C:\\fonts\\LTYPESHP.SHX", "circ1"), 133);
+    assert_eq!(shape_number("ltypeshp.shx", "NOPE"), 0);
+}

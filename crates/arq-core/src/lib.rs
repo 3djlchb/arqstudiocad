@@ -85,7 +85,7 @@ pub use arq_document::{
 };
 pub use arq_document::{
     Combination, Combined, Extruded, KeptView, Producer, ProfileError, Revolved, Unextruded,
-    Unrevolved, Unwritable, pick_among, select_among, set_writer,
+    Unrevolved, Unwritable, pick_among, select_among, set_writer, text_strokes,
 };
 pub use arq_geometry::snap::{SnapKind, SnapPoint};
 pub use dependency_graph::{DependencyGraph, DependencyGraphError, DependencyNode};
