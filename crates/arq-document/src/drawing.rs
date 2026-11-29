@@ -28,6 +28,7 @@ use arq_geometry::{Arc, BandVertex, Bounds2, Circle, Line, Point2, Point3, Toler
 use arq_kernel::Wireframe;
 
 use crate::document::Document;
+use crate::entities::EntityLinetype;
 use crate::entity::{Color, EntityId};
 use crate::ocs::plan_normal;
 use crate::translate::{codec_bounds, color_from_codec, handle, plan_of, text_layout};
@@ -99,7 +100,7 @@ pub struct DrawItem {
     /// The linetype it is drawn with, when it is not its entity's: a block's
     /// contents, each by its own (its layer's when ByLayer, the insert's
     /// when ByBlock). None: the entity's own, which the renderer resolves.
-    pub linetype: Option<LineStyle>,
+    pub linetype: Option<Shared<LineStyle>>,
 }
 
 /// A linetype as resolved for drawing: its name in the drawing and the
@@ -254,6 +255,21 @@ impl Document {
             .collect()
     }
 
+    /// [`Self::drawing_all`], each entity with its layer, own linetype and
+    /// own linetype scale ([`Self::model_space_linetypes`]): in one walk of
+    /// model space, for a viewport's scene.
+    pub fn drawing_all_with_linetypes(&self) -> Vec<(EntityLinetype<'_>, Vec<DrawItem>)> {
+        let painter = Painter::new(self);
+        self.cad()
+            .model_space_entities()
+            .map(|e| {
+                let mut out = Vec::new();
+                painter.emit(e, &Context::top(), &mut out);
+                (crate::entities::entity_linetype(e), out)
+            })
+            .collect()
+    }
+
     /// What one entity draws placed in space (ADR 0030), visible parts
     /// only; `None` if no entity has this id.
     pub fn space_drawing(&self, id: EntityId) -> Option<Vec<SpaceItem>> {
@@ -300,7 +316,7 @@ impl Context {
 
 impl<'a> Painter<'a> {
     fn new(doc: &'a Document) -> Self {
-        let all = doc.layers();
+        let all = doc.layers_uncounted();
         let layer_linetypes = all
             .iter()
             .map(|l| (l.name().to_uppercase(), Shared::from(l.linetype())))
@@ -409,10 +425,16 @@ impl<'a> Painter<'a> {
         let common = e.as_entity().common();
         let own = common.linetype.as_str();
         let name: Shared<str> = if own.is_empty() || own.eq_ignore_ascii_case("ByLayer") {
-            self.layer_linetypes
-                .get(&layer.to_uppercase())
-                .cloned()
-                .unwrap_or_else(|| "Continuous".into())
+            // As in `layer_style`: an upper-case ASCII name is its own key.
+            let found = if layer
+                .bytes()
+                .all(|b| b.is_ascii() && !b.is_ascii_lowercase())
+            {
+                self.layer_linetypes.get(layer)
+            } else {
+                self.layer_linetypes.get(&layer.to_uppercase())
+            };
+            found.cloned().unwrap_or_else(|| "Continuous".into())
         } else if own.eq_ignore_ascii_case("ByBlock") {
             ctx.insert_linetype
                 .as_ref()
@@ -617,10 +639,11 @@ impl<'a> Painter<'a> {
         // Inside a block, what this entity drew keeps its own linetype; what
         // its contents drew has theirs already.
         if !ctx.blocks.is_empty() && out.len() > start {
-            let linetype = self.resolve_linetype(e, layer, ctx);
+            // One for all its items, as small to keep as a pointer.
+            let linetype = Shared::new(self.resolve_linetype(e, layer, ctx));
             for item in &mut out[start..] {
                 if item.linetype.is_none() {
-                    item.linetype = Some(linetype.clone());
+                    item.linetype = Some(Shared::clone(&linetype));
                 }
             }
         }

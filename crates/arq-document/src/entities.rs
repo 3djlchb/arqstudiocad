@@ -1165,6 +1165,21 @@ impl Document {
             .collect()
     }
 
+    /// Each model-space entity's layer, own linetype (`ByLayer` when the
+    /// codec leaves it empty, as [`Entity::linetype`] reads it) and own
+    /// linetype scale, in drawing order: what a viewport needs to draw it in
+    /// its linetype, read without building its [`Entity`], whose box a
+    /// block reference's contents must be drawn to know.
+    pub fn model_space_linetypes(&self) -> impl Iterator<Item = EntityLinetype<'_>> + '_ {
+        self.cad().model_space_entities().map(entity_linetype)
+    }
+
+    /// [`Self::model_space_linetypes`] for one entity; `None` if no entity
+    /// has this id.
+    pub fn entity_linetype(&self, id: EntityId) -> Option<EntityLinetype<'_>> {
+        self.cad().get_entity(handle(id)).map(entity_linetype)
+    }
+
     /// An engine entity as the core sees it; a block reference or a
     /// dimension boxed by what it draws, which the engine does not know.
     fn read_with_extent(&self, e: &EntityType) -> Entity {
@@ -1811,6 +1826,26 @@ pub(crate) fn new_spline(
     sp.knot_tolerance = 1e-10;
     sp.control_tolerance = 1e-10;
     Ok(sp)
+}
+
+/// An entity's id, layer, own linetype (`ByLayer` for an empty one) and own
+/// linetype scale, as [`Entity`] reads them.
+pub type EntityLinetype<'a> = (EntityId, &'a str, &'a str, f64);
+
+/// The [`EntityLinetype`] of `e`.
+pub(crate) fn entity_linetype(e: &EntityType) -> EntityLinetype<'_> {
+    let common = e.common();
+    let linetype = if common.linetype.is_empty() {
+        "ByLayer"
+    } else {
+        common.linetype.as_str()
+    };
+    (
+        e.as_entity().handle().value(),
+        e.as_entity().layer(),
+        linetype,
+        common.linetype_scale,
+    )
 }
 
 #[cfg(test)]

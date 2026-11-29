@@ -113,9 +113,9 @@ impl Retained {
                 continue;
             }
             builder.set_linetype(
-                &entry.linetype,
-                entry.linetype_scale,
-                &entry.complex_glyphs,
+                &entry.style.pattern,
+                entry.style.scale,
+                &entry.style.complex_glyphs,
                 camera.scale(),
             );
             // The linetype a block's content carries, while it lasts.
@@ -124,17 +124,17 @@ impl Retained {
                 if !shape_bounds(&item.shape).intersects(region, tol) {
                     continue;
                 }
-                if item.linetype.as_ref() != current {
-                    current = item.linetype.as_ref();
+                if item.linetype.as_deref() != current {
+                    current = item.linetype.as_deref();
                     match current {
                         Some(style) => {
                             let (pattern, scale, glyphs) = scene.item_linetype(style);
                             builder.set_linetype(pattern, scale, &glyphs, camera.scale());
                         }
                         None => builder.set_linetype(
-                            &entry.linetype,
-                            entry.linetype_scale,
-                            &entry.complex_glyphs,
+                            &entry.style.pattern,
+                            entry.style.scale,
+                            &entry.style.complex_glyphs,
                             camera.scale(),
                         ),
                     }

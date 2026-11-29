@@ -81,6 +81,41 @@ fn layer_assigned_linetype_is_visible_in_the_cpu_viewport() {
 }
 
 #[test]
+fn each_entity_starts_its_pattern_even_when_drawn_like_the_one_before() {
+    // Two lines on one dashed layer share one style; the second still
+    // starts with a dash. Had the first's 27 units carried over, it would
+    // start 7 units in, in a gap.
+    let mut cad = CadDocument::new();
+    cad.load_linetypes(&[arq_core::LinetypeDefinition {
+        name: "DASHED".to_owned(),
+        description: "Dashed".to_owned(),
+        pattern: vec![5.0, -5.0],
+        complex: Vec::new(),
+    }])
+    .unwrap();
+    let (layer, _) = cad.create_layer("Dashed layer").unwrap();
+    cad.set_layer_linetype(layer, "DASHED").unwrap();
+    let (first, _) = cad.add_line(p(-30.0, -0.5), p(-3.0, -0.5)).unwrap();
+    let (second, _) = cad.add_line(p(3.0, -0.5), p(30.0, -0.5)).unwrap();
+    cad.set_entity_layer(&[first, second], layer).unwrap();
+
+    let img = render(&scene_of(&cad), &camera(), DARK);
+    assert_eq!(
+        pixel(&img, 55, 50),
+        [255, 255, 255],
+        "its first dash, 3 to 8"
+    );
+    assert!(is_background(&img, 60, 50, DARK), "its first gap, 8 to 13");
+    assert_eq!(pixel(&img, 65, 50), [255, 255, 255], "its second dash");
+    // As the second line alone draws it.
+    cad.delete_entities(&[first]).unwrap();
+    let alone = render(&scene_of(&cad), &camera(), DARK);
+    for x in 50..85 {
+        assert_eq!(pixel(&img, x, 50), pixel(&alone, x, 50), "column {x}");
+    }
+}
+
+#[test]
 fn a_resolved_shx_shape_is_drawn_at_its_linetype_pattern_anchor() {
     let mut cad = CadDocument::new();
     cad.load_linetypes(&[arq_core::LinetypeDefinition {

@@ -172,17 +172,26 @@ pub(crate) fn trace(scene: &Scene, camera: &Camera, style: Style, sink: &mut imp
         width: f64::from(width),
         height: f64::from(height),
     };
+    // The entry style the tracer holds: the next entity drawn alike only
+    // starts its pattern again.
+    let mut holding: Option<*const crate::scene::EntryStyle> = None;
     for fills in [true, false] {
         for entry in scene.entries() {
             if !entry.bounds.is_some_and(|b| b.intersects(view, tol)) {
                 continue;
             }
             if !fills {
-                tracer.set_linetype(
-                    &entry.linetype,
-                    entry.linetype_scale * camera.scale(),
-                    &entry.complex_glyphs,
-                );
+                let style = std::sync::Arc::as_ptr(&entry.style);
+                if holding == Some(style) {
+                    tracer.restart_pattern();
+                } else {
+                    tracer.set_linetype(
+                        &entry.style.pattern,
+                        entry.style.scale * camera.scale(),
+                        &entry.style.complex_glyphs,
+                    );
+                    holding = Some(style);
+                }
             }
             // The linetype a block's content carries, while it lasts: one
             // switch per run of items of one style, which keeps its phase.
@@ -192,18 +201,22 @@ pub(crate) fn trace(scene: &Scene, camera: &Camera, style: Style, sink: &mut imp
                 if is_fill != fills || !shape_bounds(&item.shape).intersects(view, tol) {
                     continue;
                 }
-                if !fills && item.linetype.as_ref() != current {
-                    current = item.linetype.as_ref();
+                if !fills && item.linetype.as_deref() != current {
+                    current = item.linetype.as_deref();
                     match current {
                         Some(style) => {
                             let (pattern, scale, glyphs) = scene.item_linetype(style);
                             tracer.set_linetype(pattern, scale * camera.scale(), &glyphs);
+                            holding = None;
                         }
-                        None => tracer.set_linetype(
-                            &entry.linetype,
-                            entry.linetype_scale * camera.scale(),
-                            &entry.complex_glyphs,
-                        ),
+                        None => {
+                            tracer.set_linetype(
+                                &entry.style.pattern,
+                                entry.style.scale * camera.scale(),
+                                &entry.style.complex_glyphs,
+                            );
+                            holding = Some(std::sync::Arc::as_ptr(&entry.style));
+                        }
                     }
                 }
                 tracer.set_color(item.color, matches!(item.shape, Shape::Placeholder(_)));
@@ -248,6 +261,12 @@ impl<S: Sink> Tracer<'_, S> {
             .iter()
             .map(|glyph| glyph.segment_index)
             .collect();
+        self.linetype_phase = 0.0;
+    }
+
+    /// Starts the pattern held again, as `set_linetype` does: each entity's
+    /// from its own start.
+    fn restart_pattern(&mut self) {
         self.linetype_phase = 0.0;
     }
 
