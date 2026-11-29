@@ -1,0 +1,121 @@
+Linetypes in the viewport (#283, #284) on the reference machine, and the
+fix of their cost, 2026-11-29
+
+LMDE 7, Linux 6.12.118, Intel Core i7-2600, GeForce GT 730 on nouveau,
+Mesa 25.0.7 (OpenGL 4.3), X11 (Cinnamon) at 1920 x 1080 and 60 Hz.
+Desktop idle: no browser, video or streaming program.
+
+#284 asked for a run on the reference machine, as it changes drawing. The
+plan agreed with the maintainer:
+  base       b85af97  main with #282 and without #283;
+  main       d89d7d2  with #283 and #284;
+  fix        this branch on d89d7d2;
+  release builds, alternated; scene build and pan/zoom frames, CPU and
+  GPU, three rounds. Accepted when the scene and the frames of drawings
+  without linetypes stay within 10% of the base, and frames with complex
+  linetypes stay within 33 ms on the CPU and at the display's rate on the
+  GPU.
+
+Drawings:
+  plain       100,000 generated lines on layer 0, continuous;
+  linetypes   100,000 generated lines, 20 units long on a 25-unit grid,
+              over six layers: DASHED and CENTER (simple), FENCELINE1 and
+              ZIGZAG (shapes), GAS_LINE and HOT_WATER_SUPPLY (text), from
+              the bundled catalog; the layers alternate line by line;
+  four of Autodesk's public AutoCAD samples, as #284 used them:
+  civil_example-imperial, blocks_and_tables_-_metric, tablet, and
+  architectural_-_annotation_scaling_and_multileaders. Downloaded by the
+  maintainer and read in place, never copied or committed.
+
+Harnesses, kept outside the repository (SHA-256):
+  lt_fixture.py   7285a4f9ab631ec8a109f13af461771386ac134230354b7d611f44f8a242faa8
+  lt_frames.py    3c30ccce29fde29d919ac06a468648f7b2a8dbd90b77b8beae972ee2cc1ff90f
+  lt_series2.sh   bd0d723486de909be06bee65cc6edd98f7b35ab6ddbc4b55345e898db5a8fc2d
+  scene_times.py  69f4f958495813532cfee494dcffd339aa01efd5359932025ef14842f2bae024
+  render_loop.py  40b9259df14956268008d8b2d9ab016eebb9df665c44b010f33c7030b655fe6e
+  render_hash.py  e5be9a413920a7d4d704bd6911a944e931c74082cbaa6a13f3aa9c6ec06069fb
+lt_frames.py: the real MainWindow, 1366 x 740 (a 1098 x 347 viewport),
+OpenGL on the GT 730 or the CPU through safe mode; the drawing opened on
+the session; the median of five CadView constructions (the scene); then
+57 pan and 57 zoom frames after 3 warm-ups at zoom extents, and again
+20 times closer. Fresh XDG_CONFIG_HOME and QSettings each run.
+
+== A first series, not counted
+
+The first series (12:42-12:53, base and main) ran after nouveau began
+trapping in Xorg at 12:04, with nothing of ours running: 259,000 trap
+lines that boot, then a GPU hang at 13:35 that needed a reboot. Its CPU
+numbers agree with the second series; its GPU numbers are discarded. The
+second series checked the kernel's log before every run and would have
+stopped at the first trap: there was none, from start to end.
+
+== The cause
+
+main's scene, before anything was drawn, resolved every entity's linetype
+through Document::entities(): a full Entity for each, whose box, for a
+block reference, a dimension or a polyline, is found by drawing it, with
+a new painter each time that read every layer and counted its objects. It
+then copied each entity's linetype name and pattern twice. tablet, full
+of block references, took 416 ms to build its scene instead of 14.
+
+The CPU frames walked entries 64 bytes larger, the linetype's name,
+pattern, scale and shapes in each, and copied the pattern again for every
+entity drawn.
+
+The fix:
+  - the document gives each model-space entity's layer, own linetype and
+    scale as it draws it, in the same walk (drawing_all_with_linetypes;
+    model_space_linetypes and entity_linetype for other views and
+    updates), without building an Entity;
+  - the painter and the scene read the layers without counting their
+    objects (Document::layers_uncounted);
+  - every entity drawn alike shares one style (name, pattern, scale,
+    shapes) behind one pointer; one like the entity before takes its
+    style without a lookup;
+  - the CPU trace keeps the style it holds and only starts its pattern
+    again for the next entity drawn alike;
+  - a block item's linetype is kept behind one pointer;
+  - a layer named in upper-case ASCII is its own key, without a copy.
+
+== Results (median of three rounds; p95 the worst of them)
+
+Scene build, ms                 base     main     fix
+  plain                          60.3    210.9     58.6
+  linetypes                      77.7    265.2     76.0
+  civil_example-imperial          1.2      4.4      1.9
+  blocks_and_tables_-_metric      4.2     39.8      5.2
+  tablet                         13.7    416.3     16.4
+  architectural_-_annotation      6.2     40.7      6.9
+
+CPU frames, ms (pan / zoom at extents; pan / zoom 20 times closer)
+  plain       base 11.77 / 7.65 ; 3.86 / 3.51   p95 17.9
+              main 13.73 / 9.15 ; 5.24 / 4.15   p95 19.3
+              fix  12.59 / 8.14 ; 3.91 / 3.83   p95 18.3
+  linetypes   base 12.00 / 7.67 ; 3.96 / 3.27   p95 17.6
+              main 16.51 / 11.33; 4.98 / 4.38   p95 23.9
+              fix  15.81 / 10.23; 4.51 / 3.72   p95 26.1
+  The four samples: 2.4-6.1 ms in all three builds, p95 at most 14.2.
+
+GPU frames: 16.6 ms, the display's rate, for every drawing and build,
+but linetypes 20 times closer: base 16.6, main 26.6, fix 26.6 ms.
+
+CadView.render (CPU), the same drawings, 30 renders: plain at extents
+13.3 (base) / 16.0 (main) / 13.9 ms (fix); 20 times closer 1.64 / 2.80 /
+1.80 ms.
+
+Pixels: CadView.render's image hashed at zoom extents and 20 times
+closer, main against fix, on the two generated drawings, the four samples
+and lineweights.dwg: all fourteen identical.
+
+== Verdict, against the agreed criteria
+
+  - Drawings without linetypes, within 10% of the base: main fails (the
+    scene 3.5 times, the frames up to 36% more); the fix passes (the scene
+    0.97, the frames 1.01-1.09).
+  - Complex linetypes on the CPU, within 33 ms: passes (p95 26.1).
+  - Complex linetypes on the GPU at the display's rate: fails 20 times
+    closer, in main and the fix alike (26.6 ms). With DASHED and CENTER
+    alone the same drawing keeps the rate (16.6 ms): the cost is the
+    shapes and text the GPU builds, for a region four views wide, out of
+    strokes about two pixels tall there. Not changed here: a choice of
+    the maintainer's (whether such glyphs are drawn at that size).
