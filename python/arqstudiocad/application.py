@@ -83,8 +83,9 @@ def desktop_file_name(
     if platform != "linux":
         return APP_ID
     data_home = environ.get("XDG_DATA_HOME") or str((home or Path.home()) / ".local" / "share")
-    data_dirs = environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
-    folders = [data_home, *data_dirs.split(":")]
+    data_dirs = environ.get("XDG_DATA_DIRS") or os.pathsep.join(["/usr/local/share", "/usr/share"])
+    # ":" on Linux, as the XDG specification has it.
+    folders = [data_home, *data_dirs.split(os.pathsep)]
     desktop_file = Path("applications") / f"{APP_ID}.desktop"
     if any(folder and (Path(folder) / desktop_file).is_file() for folder in folders):
         return APP_ID

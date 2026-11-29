@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 from pytestqt.qtbot import QtBot
@@ -87,7 +88,10 @@ def test_desktop_file_name_only_when_installed_on_linux(tmp_path: Path) -> None:
     # Installed for everyone, in any of XDG_DATA_DIRS.
     system = tmp_path / "system"
     _install_desktop_file(system)
-    dirs = {"XDG_DATA_HOME": str(tmp_path / "none"), "XDG_DATA_DIRS": f"/nowhere:{system}"}
+    dirs = {
+        "XDG_DATA_HOME": str(tmp_path / "none"),
+        "XDG_DATA_DIRS": os.pathsep.join([str(tmp_path / "nowhere"), str(system)]),
+    }
     assert desktop_file_name(dirs, "linux", tmp_path / "other") == APP_ID
     # Elsewhere there is no portal to refuse it.
     assert desktop_file_name(empty, "win32", home) == APP_ID
