@@ -119,6 +119,7 @@ pub(crate) fn split_segment(
 
 /// As [`split_segment`], also emits anchors for pattern elements that carry
 /// complex text or shape content.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn split_segment_with_markers(
     a: (f64, f64),
     b: (f64, f64),

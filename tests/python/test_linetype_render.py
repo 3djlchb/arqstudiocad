@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import pytest
+
 from arqstudiocad.ui import linetype_render
 
 
-def test_available_shape_linetypes_are_converted_to_view_geometry(monkeypatch) -> None:
+def test_available_shape_linetypes_are_converted_to_view_geometry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     document = type(
         "Document",
         (),
