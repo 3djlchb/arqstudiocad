@@ -297,6 +297,58 @@ fn unquote_field(value: &str) -> String {
     value.replace("\\\\", "\\").replace("\\\"", "\"")
 }
 
+/// The shapes the bundled linetypes name, by file and number: what DWG and
+/// DXF keep of a shape is its number in its SHX file, so a name is written
+/// as its number and read back as its name. 130 to 134 are the numbers of
+/// Autodesk's `ltypeshp.shx`; PT1, PT2 and PLANT1 to PLANT6 (135 to 142)
+/// and `qcadshp.shx`'s RIGHT_ARROW (130) those OpenCADStudio gives them
+/// (OpenCADStudio issue 3341). 135 is AMZIGZAG in Autodesk's file, read
+/// here as PT1, the one the bundled catalog uses.
+const KNOWN_SHAPES: &[(&str, &str, i16)] = &[
+    ("ltypeshp.shx", "TRACK1", 130),
+    ("ltypeshp.shx", "ZIG", 131),
+    ("ltypeshp.shx", "BOX", 132),
+    ("ltypeshp.shx", "CIRC1", 133),
+    ("ltypeshp.shx", "BAT", 134),
+    ("ltypeshp.shx", "PT1", 135),
+    ("ltypeshp.shx", "PT2", 136),
+    ("ltypeshp.shx", "PLANT1", 137),
+    ("ltypeshp.shx", "PLANT2", 138),
+    ("ltypeshp.shx", "PLANT3", 139),
+    ("ltypeshp.shx", "PLANT4", 140),
+    ("ltypeshp.shx", "PLANT5", 141),
+    ("ltypeshp.shx", "PLANT6", 142),
+    ("qcadshp.shx", "RIGHT_ARROW", 130),
+];
+
+/// A shape file's name without its folder, in any case.
+fn shape_file_name(file: &str) -> &str {
+    file.rsplit(['/', '\\']).next().unwrap_or(file)
+}
+
+/// The number a shape is kept by: `#n` as written, else the known
+/// shape's; 0 when unknown.
+fn shape_number(file: &str, name: &str) -> i16 {
+    if let Some(number) = name.strip_prefix('#').and_then(|n| n.parse().ok()) {
+        return number;
+    }
+    let file = shape_file_name(file);
+    KNOWN_SHAPES
+        .iter()
+        .find(|(f, n, _)| f.eq_ignore_ascii_case(file) && n.eq_ignore_ascii_case(name))
+        .map_or(0, |&(_, _, number)| number)
+}
+
+/// The name shape `number` of `file` is read back by: the known shape's,
+/// else `#n`.
+fn shape_name(file: &str, number: i16) -> String {
+    let file = shape_file_name(file);
+    KNOWN_SHAPES
+        .iter()
+        .find(|(f, _, n)| f.eq_ignore_ascii_case(file) && *n == number)
+        .map_or_else(|| format!("#{number}"), |&(_, name, _)| name.to_owned())
+}
+
 /// Builds a codec table entry for a simple linetype definition.
 pub(crate) fn codec_linetype(definition: &LinetypeDefinition) -> LineType {
     let mut linetype = LineType::new(&definition.name);
@@ -316,12 +368,9 @@ pub(crate) fn codec_linetype(definition: &LinetypeDefinition) -> LineType {
                         LinetypeComplexContent::Text { text, .. } => {
                             CodecLinetypeComplexContent::Text { text: text.clone() }
                         }
-                        LinetypeComplexContent::Shape { name, .. } => {
+                        LinetypeComplexContent::Shape { name, shape_file } => {
                             CodecLinetypeComplexContent::Shape {
-                                shape_number: name
-                                    .strip_prefix('#')
-                                    .and_then(|number| number.parse().ok())
-                                    .unwrap_or(0),
+                                shape_number: shape_number(shape_file, name),
                             }
                         }
                     },
@@ -375,10 +424,11 @@ impl crate::Document {
                                 }
                             }
                             CodecLinetypeComplexContent::Shape { shape_number } => {
+                                let shape_file =
+                                    style.map_or_else(String::new, |s| s.font_file.clone());
                                 LinetypeComplexContent::Shape {
-                                    name: format!("#{shape_number}"),
-                                    shape_file: style
-                                        .map_or_else(String::new, |s| s.font_file.clone()),
+                                    name: shape_name(&shape_file, *shape_number),
+                                    shape_file,
                                 }
                             }
                         };

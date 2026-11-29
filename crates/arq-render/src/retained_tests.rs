@@ -123,10 +123,12 @@ fn points_dots_and_dashes() {
         DrawItem {
             shape: Shape::Point(p(10.0, 10.0)),
             color: Color::Index(2),
+            linetype: None,
         },
         DrawItem {
             shape: Shape::Placeholder(Bounds2::new(p(-20.0, -20.0), p(0.0, -10.0))),
             color: Color::Index(4),
+            linetype: None,
         },
     ];
     let scene = Scene::from_items(items);
@@ -321,11 +323,13 @@ fn a_spline_keeps_the_vertices_its_chords_kept() {
         .map(|l| DrawItem {
             shape: Shape::Line(l),
             color,
+            linetype: None,
         })
         .collect();
     let exact = vec![DrawItem {
         shape: Shape::Spline(std::sync::Arc::new(s)),
         color,
+        linetype: None,
     }];
     let a = Retained::build(&Scene::from_items(exact), &camera(), DARK).unwrap();
     let b = Retained::build(&Scene::from_items(chords), &camera(), DARK).unwrap();

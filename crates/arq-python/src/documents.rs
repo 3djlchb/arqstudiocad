@@ -931,6 +931,13 @@ impl CadDocument {
         self.read(|cad| cad.document().insertion_units())
     }
 
+    /// Whether the drawing is plainly imperial (MEASUREMENT 0 and imperial
+    /// INSUNITS): millimetre linetypes are then loaded in inches.
+    #[getter]
+    fn is_imperial(&self) -> PyResult<bool> {
+        self.read(|cad| cad.document().is_imperial())
+    }
+
     /// The blocks INSERT can place, sorted: not anonymous, layouts or
     /// external references.
     #[getter]

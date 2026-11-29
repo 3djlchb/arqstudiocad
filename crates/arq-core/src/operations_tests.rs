@@ -3300,3 +3300,47 @@ fn join_from_a_line_or_a_polyline_leaves_a_spline_that_touches_it() {
     }
     assert_eq!(plan_spline(&cad, spline), cubic);
 }
+
+#[test]
+fn an_entitys_linetype_and_its_scale_are_set_in_one_undo_step() {
+    let mut cad = CadDocument::new();
+    cad.load_linetypes(&[crate::LinetypeDefinition {
+        name: "DASHED".to_owned(),
+        description: String::new(),
+        pattern: vec![1.0, -1.0],
+        complex: Vec::new(),
+    }])
+    .unwrap();
+    let (a, _) = cad.add_line(p(0.0, 0.0), p(1.0, 0.0)).unwrap();
+    let (b, _) = cad.add_line(p(0.0, 1.0), p(1.0, 1.0)).unwrap();
+    let style = |cad: &CadDocument, id| {
+        let e = cad.document().entity(id).unwrap();
+        (e.linetype().to_owned(), e.linetype_scale())
+    };
+    // Any case, as the table names it; both at once.
+    let changes = cad.set_entity_linetype(&[a, b], "dashed").unwrap();
+    assert_eq!(changes.modified().len(), 2);
+    assert_eq!(style(&cad, a), ("DASHED".to_owned(), 1.0));
+    cad.set_entity_linetype(&[a], "byblock").unwrap();
+    assert_eq!(style(&cad, a).0, "ByBlock");
+    cad.set_entity_linetype_scale(&[a, b], 2.5).unwrap();
+    assert_eq!(style(&cad, b), ("DASHED".to_owned(), 2.5));
+    // Not loaded, or not a scale: refused, nothing changed.
+    assert!(cad.set_entity_linetype(&[a], "PHANTOM").is_err());
+    for wrong in [0.0, -1.0, f64::NAN] {
+        assert!(cad.set_entity_linetype_scale(&[a], wrong).is_err());
+    }
+    assert_eq!(style(&cad, a), ("ByBlock".to_owned(), 2.5));
+    // One undo step each.
+    cad.undo().unwrap();
+    assert_eq!(style(&cad, b), ("DASHED".to_owned(), 1.0));
+    cad.undo().unwrap();
+    assert_eq!(style(&cad, a), ("DASHED".to_owned(), 1.0));
+    // Setting what it has already changes nothing.
+    assert!(cad.set_entity_linetype(&[b], "DASHED").unwrap().is_empty());
+    // A locked layer protects them.
+    let zero = cad.document().current_layer().id();
+    cad.set_layer_locked(zero, true).unwrap();
+    assert!(cad.set_entity_linetype(&[a], "ByLayer").is_err());
+    assert!(cad.set_entity_linetype_scale(&[a], 3.0).is_err());
+}

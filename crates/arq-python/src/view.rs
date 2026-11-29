@@ -10,7 +10,8 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use arq_render::{
-    Camera, GpuBackend, GpuRenderer, Overlay, OverlayItem, OverlayLabel, Scene, Style, View, render,
+    Camera, ComplexGlyph, GlyphRotationMode, GpuBackend, GpuRenderer, Overlay, OverlayItem,
+    OverlayLabel, Scene, Style, View, render,
 };
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
@@ -24,6 +25,16 @@ use crate::values::{CadBounds2, PyPoint, PyVector};
 type SpatialSnap = (&'static str, (f64, f64, f64), (f64, f64));
 
 type ProjectedAxes = ((f64, f64), [(f64, f64); 3]);
+type PyComplexGlyph = (
+    String,
+    usize,
+    f64,
+    f64,
+    String,
+    f64,
+    f64,
+    Vec<Vec<(f64, f64)>>,
+);
 
 struct State {
     scene: Scene,
@@ -103,10 +114,44 @@ impl CadView {
         py.detach(|| {
             let mut state = self.state();
             let view = state.scene.view();
+            let glyphs = state.scene.complex_glyphs();
             state.scene = doc.read_core(|cad| Scene::build_in(cad.document(), view))?;
+            state.scene.set_complex_glyphs(glyphs);
             Ok::<_, arq_core::CadError>(())
         })
         .py()
+    }
+
+    /// Supplies vector strokes for SHX shape elements in loaded linetypes.
+    /// The application resolves files; the renderer receives copied geometry.
+    fn set_linetype_glyphs(&self, glyphs: Vec<PyComplexGlyph>) -> PyResult<bool> {
+        let glyphs = glyphs
+            .into_iter()
+            .map(
+                |(linetype, segment_index, scale, rotation, mode, x, y, paths)| {
+                    let rotation_mode = match mode.as_str() {
+                        "relative" => GlyphRotationMode::Relative,
+                        "absolute" => GlyphRotationMode::Absolute,
+                        "upright" => GlyphRotationMode::Upright,
+                        _ => {
+                            return Err(PyValueError::new_err(
+                                "linetype glyph rotation mode is invalid",
+                            ));
+                        }
+                    };
+                    Ok(ComplexGlyph {
+                        linetype,
+                        segment_index,
+                        scale,
+                        rotation,
+                        rotation_mode,
+                        offset: [x, y],
+                        paths,
+                    })
+                },
+            )
+            .collect::<PyResult<Vec<_>>>()?;
+        Ok(self.state().scene.set_complex_glyphs(glyphs))
     }
 
     /// Which way the model is seen (ADR 0030): `"top"` (the plan),
@@ -130,7 +175,9 @@ impl CadView {
             if state.scene.view() == view {
                 return Ok(());
             }
+            let glyphs = state.scene.complex_glyphs();
             state.scene = doc.read_core(|cad| Scene::build_in(cad.document(), view))?;
+            state.scene.set_complex_glyphs(glyphs);
             if let Some(bounds) = state.scene.bounds() {
                 state.camera.fit(bounds);
             }

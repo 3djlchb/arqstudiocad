@@ -96,6 +96,20 @@ pub struct DrawItem {
     pub shape: Shape,
     /// Its resolved color.
     pub color: Color,
+    /// The linetype it is drawn with, when it is not its entity's: a block's
+    /// contents, each by its own (its layer's when ByLayer, the insert's
+    /// when ByBlock). None: the entity's own, which the renderer resolves.
+    pub linetype: Option<LineStyle>,
+}
+
+/// A linetype as resolved for drawing: its name in the drawing and the
+/// entity's own scale (CELTSCALE when drawn), never ByLayer or ByBlock.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LineStyle {
+    /// The linetype's name, as the drawing's table has it.
+    pub name: Shared<str>,
+    /// The entity's linetype scale, a positive number.
+    pub scale: f64,
 }
 
 /// One polyline to draw in space, in world coordinates: what a view from
@@ -127,6 +141,10 @@ struct LayerStyle {
 struct Painter<'a> {
     doc: &'a Document,
     layers: HashMap<String, LayerStyle>,
+    /// Each layer's linetype by its name in capitals, for a block's
+    /// contents drawn ByLayer: looked up once, as a layer's own lookup
+    /// counts its objects.
+    layer_linetypes: HashMap<String, Shared<str>>,
     /// The layer last looked up and its style, as named: entities come in
     /// runs on one layer, so most lookups need no hashing.
     last_layer: RefCell<Option<(String, LayerStyle)>>,
@@ -145,6 +163,8 @@ struct Context {
     insert_layer: Option<String>,
     /// The resolved color of the innermost insert, for ByBlock.
     insert_color: Option<Color>,
+    /// The resolved linetype of the innermost insert, for ByBlock.
+    insert_linetype: Option<LineStyle>,
     /// Block names being expanded, outermost first, to stop cycles.
     blocks: Vec<String>,
     /// Where the innermost block places its contents, when not where they
@@ -271,6 +291,7 @@ impl Context {
         Self {
             insert_layer: None,
             insert_color: None,
+            insert_linetype: None,
             blocks: Vec::new(),
             placement: None,
         }
@@ -279,8 +300,12 @@ impl Context {
 
 impl<'a> Painter<'a> {
     fn new(doc: &'a Document) -> Self {
-        let layers = doc
-            .layers()
+        let all = doc.layers();
+        let layer_linetypes = all
+            .iter()
+            .map(|l| (l.name().to_uppercase(), Shared::from(l.linetype())))
+            .collect();
+        let layers = all
             .into_iter()
             .map(|l| {
                 let style = LayerStyle {
@@ -294,6 +319,7 @@ impl<'a> Painter<'a> {
         Self {
             doc,
             layers,
+            layer_linetypes,
             last_layer: RefCell::default(),
             every_layer: false,
             space: None,
@@ -377,6 +403,34 @@ impl<'a> Painter<'a> {
         }
     }
 
+    /// The linetype `e` is drawn with, as seen on `layer` inside `ctx`:
+    /// its own, its layer's when ByLayer, the insert's when ByBlock.
+    fn resolve_linetype(&self, e: &EntityType, layer: &str, ctx: &Context) -> LineStyle {
+        let common = e.as_entity().common();
+        let own = common.linetype.as_str();
+        let name: Shared<str> = if own.is_empty() || own.eq_ignore_ascii_case("ByLayer") {
+            self.layer_linetypes
+                .get(&layer.to_uppercase())
+                .cloned()
+                .unwrap_or_else(|| "Continuous".into())
+        } else if own.eq_ignore_ascii_case("ByBlock") {
+            ctx.insert_linetype
+                .as_ref()
+                .map_or_else(|| "Continuous".into(), |l| l.name.clone())
+        } else {
+            own.into()
+        };
+        let scale = common.linetype_scale;
+        LineStyle {
+            name,
+            scale: if scale.is_finite() && scale > 0.0 {
+                scale
+            } else {
+                1.0
+            },
+        }
+    }
+
     /// Adds what to draw for `e`.
     fn emit(&self, e: &EntityType, ctx: &Context, out: &mut Vec<DrawItem>) {
         if e.as_entity().is_invisible() || ctx.blocks.len() > MAX_DEPTH {
@@ -421,7 +475,13 @@ impl<'a> Painter<'a> {
         // plane; what it holds (a block, its parts) was placed already.
         let start = out.len();
         let space_start = self.space.as_ref().map_or(0, |s| s.borrow().len());
-        let mut push = |shape| out.push(DrawItem { shape, color });
+        let mut push = |shape| {
+            out.push(DrawItem {
+                shape,
+                color,
+                linetype: None,
+            })
+        };
 
         match e {
             EntityType::Line(l) => {
@@ -472,6 +532,7 @@ impl<'a> Painter<'a> {
                 out.extend(polyline_band(p).into_iter().map(|t| DrawItem {
                     shape: Shape::Triangle(t),
                     color,
+                    linetype: None,
                 }));
             }
             EntityType::Ellipse(el) => outline_ellipse(el, color, out),
@@ -479,6 +540,7 @@ impl<'a> Painter<'a> {
                 Some(spline) => out.push(DrawItem {
                     shape: Shape::Spline(Shared::new(spline)),
                     color,
+                    linetype: None,
                 }),
                 // Out of the plan, or not one we read: as the codec draws it.
                 None => self.emit_parts(e, ctx, out, color),
@@ -529,7 +591,16 @@ impl<'a> Painter<'a> {
                 // world coordinates; draw that, or decompose without one.
                 let name = &dim.base().block_name;
                 if !name.is_empty() && self.doc.cad().block_records.get(name).is_some() {
-                    self.expand_block(name, &Transform::identity(), layer, color, ctx, out);
+                    let linetype = self.resolve_linetype(e, layer, ctx);
+                    self.expand_block(
+                        name,
+                        &Transform::identity(),
+                        layer,
+                        color,
+                        &linetype,
+                        ctx,
+                        out,
+                    );
                 } else {
                     self.emit_parts(e, ctx, out, color);
                 }
@@ -542,6 +613,16 @@ impl<'a> Painter<'a> {
             | EntityType::BlockEnd(_)
             | EntityType::Seqend(_) => {}
             _ => self.emit_parts(e, ctx, out, color),
+        }
+        // Inside a block, what this entity drew keeps its own linetype; what
+        // its contents drew has theirs already.
+        if !ctx.blocks.is_empty() && out.len() > start {
+            let linetype = self.resolve_linetype(e, layer, ctx);
+            for item in &mut out[start..] {
+                if item.linetype.is_none() {
+                    item.linetype = Some(linetype.clone());
+                }
+            }
         }
         if let Some(space) = &self.space {
             let z = plane_z(e);
@@ -756,6 +837,7 @@ impl<'a> Painter<'a> {
             out.push(DrawItem {
                 shape: Shape::Placeholder(b),
                 color,
+                linetype: None,
             });
         }
     }
@@ -770,6 +852,7 @@ impl<'a> Painter<'a> {
         ctx: &Context,
         out: &mut Vec<DrawItem>,
     ) {
+        let linetype = self.resolve_linetype(&EntityType::Insert(ins.clone()), layer, ctx);
         let Some(record) = self.doc.cad().block_records.get(&ins.block_name) else {
             return;
         };
@@ -790,13 +873,14 @@ impl<'a> Painter<'a> {
                     xref_marker(label, base, &t, color, out);
                 }
             } else {
-                self.expand_block(&ins.block_name, &t, layer, color, ctx, out);
+                self.expand_block(&ins.block_name, &t, layer, color, &linetype, ctx, out);
             }
         }
         // Attribute values already sit in world coordinates.
         let inner = Context {
             insert_layer: Some(layer.to_owned()),
             insert_color: Some(color),
+            insert_linetype: Some(linetype.clone()),
             ..ctx.clone()
         };
         for attribute in &ins.attributes {
@@ -806,12 +890,14 @@ impl<'a> Painter<'a> {
 
     /// Draws the entities of block `name` moved by `t`, as seen from an
     /// insert on `layer` with `color`.
+    #[allow(clippy::too_many_arguments)]
     fn expand_block(
         &self,
         name: &str,
         t: &Transform,
         layer: &str,
         color: Color,
+        linetype: &LineStyle,
         ctx: &Context,
         out: &mut Vec<DrawItem>,
     ) {
@@ -824,6 +910,7 @@ impl<'a> Painter<'a> {
         let inner = Context {
             insert_layer: Some(layer.to_owned()),
             insert_color: Some(color),
+            insert_linetype: Some(linetype.clone()),
             blocks,
             placement: (!identity).then_some(*t),
         };
@@ -911,7 +998,11 @@ fn xref_marker(label: &str, base: Vector3, t: &Transform, color: Color, out: &mu
     let start = out.len();
     for (a, b) in laid.strokes {
         if let Some(shape) = segment(map(a), map(b)) {
-            out.push(DrawItem { shape, color });
+            out.push(DrawItem {
+                shape,
+                color,
+                linetype: None,
+            });
         }
     }
     if let Some(bounds) = out[start..]
@@ -924,6 +1015,7 @@ fn xref_marker(label: &str, base: Vector3, t: &Transform, color: Color, out: &mu
             DrawItem {
                 shape: Shape::Text(bounds),
                 color,
+                linetype: None,
             },
         );
     }
@@ -1093,12 +1185,17 @@ fn outline_ellipse(el: &Ellipse, color: Color, out: &mut Vec<DrawItem>) {
         out.push(DrawItem {
             shape: Shape::Ellipse(ellipse),
             color,
+            linetype: None,
         });
         return;
     }
     for pair in ellipse_points(el).windows(2) {
         if let Some(shape) = segment((pair[0].x, pair[0].y), (pair[1].x, pair[1].y)) {
-            out.push(DrawItem { shape, color });
+            out.push(DrawItem {
+                shape,
+                color,
+                linetype: None,
+            });
         }
     }
 }
@@ -1368,7 +1465,11 @@ fn outline_body(
     for line in wire.edges.iter().chain(&wire.isolines) {
         for pair in line.windows(2) {
             if let Some(shape) = segment(plan(pair[0]), plan(pair[1])) {
-                out.push(DrawItem { shape, color });
+                out.push(DrawItem {
+                    shape,
+                    color,
+                    linetype: None,
+                });
             }
         }
     }

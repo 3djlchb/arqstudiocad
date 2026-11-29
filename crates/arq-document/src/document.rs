@@ -313,6 +313,43 @@ impl Document {
         self.cad.header.insertion_units
     }
 
+    /// Whether the drawing is plainly imperial: MEASUREMENT 0 and its
+    /// INSUNITS an imperial unit (inches, feet, miles, microinches, mils,
+    /// yards, US survey feet). Linetypes in millimetres are then loaded in
+    /// inches, as AutoCAD loads acad.lin rather than acadiso.lin. A drawing
+    /// without units, as a new one here, is not (maintainer, 2026-11-29).
+    pub fn is_imperial(&self) -> bool {
+        let header = &self.cad.header;
+        header.measurement == 0 && matches!(header.insertion_units, 1 | 2 | 3 | 8 | 9 | 10 | 21)
+    }
+
+    /// The drawing's global linetype scale (LTSCALE), by which every
+    /// linetype pattern is multiplied, with each entity's own scale
+    /// (CELTSCALE when it was drawn); 1 when the file holds no usable one.
+    pub fn global_linetype_scale(&self) -> f64 {
+        let scale = self.cad.header.linetype_scale;
+        if scale.is_finite() && scale > 0.0 {
+            scale
+        } else {
+            1.0
+        }
+    }
+
+    /// Sets the drawing's global linetype scale (LTSCALE): a finite number
+    /// greater than zero, else nothing changes.
+    pub fn set_global_linetype_scale(&mut self, scale: f64) -> DocumentResult<()> {
+        if !(scale.is_finite() && scale > 0.0) {
+            return Err(DocumentError::InvalidLinetypeScale(scale));
+        }
+        if self.cad.header.linetype_scale != scale {
+            // The header is structure: undo brings it back from a snapshot.
+            self.touch_structure();
+            self.cad.header.linetype_scale = scale;
+            self.note_document();
+        }
+        Ok(())
+    }
+
     /// File-format version code of the drawing, e.g. `"AC1032"` (R2018).
     pub fn version_code(&self) -> String {
         format!("{:?}", self.cad.version)

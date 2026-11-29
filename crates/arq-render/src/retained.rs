@@ -99,6 +99,8 @@ impl Retained {
             rgba: [0, 0, 0, 255],
             linetype: Vec::new(),
             linetype_scale: 1.0,
+            complex_glyphs: Vec::new(),
+            marker_indices: Vec::new(),
             linetype_phase: 0.0,
             triangles: Vec::new(),
             vertices: Vec::new(),
@@ -110,12 +112,32 @@ impl Retained {
             if !entry.bounds.is_some_and(|b| b.intersects(region, tol)) {
                 continue;
             }
-            builder.linetype.clone_from(&entry.linetype);
-            builder.linetype_scale = entry.linetype_scale;
-            builder.linetype_phase = 0.0;
+            builder.set_linetype(
+                &entry.linetype,
+                entry.linetype_scale,
+                &entry.complex_glyphs,
+                camera.scale(),
+            );
+            // The linetype a block's content carries, while it lasts.
+            let mut current: Option<&arq_core::LineStyle> = None;
             for item in &entry.items {
                 if !shape_bounds(&item.shape).intersects(region, tol) {
                     continue;
+                }
+                if item.linetype.as_ref() != current {
+                    current = item.linetype.as_ref();
+                    match current {
+                        Some(style) => {
+                            let (pattern, scale, glyphs) = scene.item_linetype(style);
+                            builder.set_linetype(pattern, scale, &glyphs, camera.scale());
+                        }
+                        None => builder.set_linetype(
+                            &entry.linetype,
+                            entry.linetype_scale,
+                            &entry.complex_glyphs,
+                            camera.scale(),
+                        ),
+                    }
                 }
                 let [r, g, b] = ink(item.color, style);
                 builder.rgba = [r, g, b, 255];
@@ -175,6 +197,8 @@ struct Builder {
     rgba: [u8; 4],
     linetype: Vec<f64>,
     linetype_scale: f64,
+    complex_glyphs: Vec<std::sync::Arc<super::linetype::ComplexGlyph>>,
+    marker_indices: Vec<usize>,
     linetype_phase: f64,
     triangles: Vec<Vertex>,
     vertices: Vec<Vertex>,
@@ -183,6 +207,31 @@ struct Builder {
 }
 
 impl Builder {
+    /// Draws what follows with `pattern` at `scale` (world units), its
+    /// shapes `glyphs`; continuous when too fine to show at `px_per_unit`,
+    /// as the CPU draws it. Its phase starts over.
+    fn set_linetype(
+        &mut self,
+        pattern: &[f64],
+        scale: f64,
+        glyphs: &[std::sync::Arc<super::linetype::ComplexGlyph>],
+        px_per_unit: f64,
+    ) {
+        self.linetype.clear();
+        self.complex_glyphs.clear();
+        if !super::linetype::too_fine(pattern, scale * px_per_unit) {
+            self.linetype.extend_from_slice(pattern);
+            self.complex_glyphs.extend_from_slice(glyphs);
+        }
+        self.linetype_scale = scale;
+        self.marker_indices = self
+            .complex_glyphs
+            .iter()
+            .map(|glyph| glyph.segment_index)
+            .collect();
+        self.linetype_phase = 0.0;
+    }
+
     fn add(&mut self, shape: &Shape) {
         match *shape {
             Shape::Line(l) => {
@@ -296,13 +345,14 @@ impl Builder {
         if !dashed && !self.linetype.is_empty() {
             let mut parts = Vec::new();
             let mut phase = self.linetype_phase;
-            super::linetype::split_segment(
+            super::linetype::split_segment_with_markers(
                 (a.x(), a.y()),
                 (b.x(), b.y()),
                 &self.linetype,
                 self.linetype_scale,
                 &mut phase,
                 clipped,
+                &self.marker_indices,
                 |part| parts.push(part),
             );
             self.linetype_phase = phase;
@@ -321,6 +371,32 @@ impl Builder {
                     super::linetype::PatternPart::Dot(point) => {
                         if let Ok(point) = Point2::new(point.0, point.1) {
                             self.dot((point.x(), point.y()));
+                        }
+                    }
+                    super::linetype::PatternPart::Marker(index, point, tangent) => {
+                        if let Some(glyph) = self
+                            .complex_glyphs
+                            .iter()
+                            .find(|glyph| glyph.segment_index == index)
+                        {
+                            for (start, end) in super::linetype::glyph_segments(
+                                glyph,
+                                point,
+                                tangent,
+                                self.linetype_scale,
+                                false,
+                            ) {
+                                let visible = clip(start, end, min.x(), min.y(), max.x(), max.y());
+                                if let Some((a, b)) = visible
+                                    && let (Ok(a), Ok(b)) =
+                                        (Point2::new(a.0, a.1), Point2::new(b.0, b.1))
+                                {
+                                    self.push_clipped_segment(a, b, false);
+                                    self.dot_if_tiny(a, b);
+                                    self.end(a);
+                                    self.end(b);
+                                }
+                            }
                         }
                     }
                 }

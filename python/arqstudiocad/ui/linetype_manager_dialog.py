@@ -21,6 +21,7 @@ from arqstudiocad.core import CadDocument, CadError
 from arqstudiocad.i18n import tr
 from arqstudiocad.paths import linetypes_dir
 from arqstudiocad.ui.linetype_preview import linetype_preview
+from arqstudiocad.ui.linetype_shapes import builtin_shape
 from arqstudiocad.ui.shx_shapes import register_shx_search_path, shape_strokes
 
 LinetypeComplex = tuple[int, str, str, str, float, float, str, float, float]
@@ -56,6 +57,38 @@ def _linetype_pattern_to_lin(pattern: list[float], complex_items: list[LinetypeC
     return ",".join(fields)
 
 
+#: Millimetres in an inch: the bundled catalog is in millimetres, as
+#: AutoCAD's acadiso.lin; acad.lin's values are its own divided by this.
+MM_PER_INCH = 25.4
+
+
+def bundled_catalog() -> Path:
+    """The linetype definitions the application brings, in millimetres."""
+    return linetypes_dir() / "OpenCADStudio.lin"
+
+
+def in_inches(definition: LinetypeDefinition) -> LinetypeDefinition:
+    """A millimetre definition in inches, as acad.lin has it: its dashes and
+    gaps, and its shapes' and texts' scale and offsets, divided by 25.4;
+    their rotation kept."""
+    name, description, pattern, complex_items = definition
+    items = [
+        (
+            index,
+            kind,
+            content,
+            reference,
+            size / MM_PER_INCH,
+            rotation,
+            mode,
+            x / MM_PER_INCH,
+            y / MM_PER_INCH,
+        )
+        for index, kind, content, reference, size, rotation, mode, x, y in complex_items
+    ]
+    return (name, description, [value / MM_PER_INCH for value in pattern], items)
+
+
 def _resolve_shape_numbers(definition: LinetypeDefinition) -> LinetypeDefinition:
     name, description, pattern, complex_items = definition
     resolved_items: list[LinetypeComplex] = []
@@ -84,6 +117,7 @@ class LinetypeManagerDialog(QDialog):
         self._available = QListWidget(self)
         self._available.setSelectionMode(QListWidget.SelectionMode.MultiSelection)
         self._definitions: list[LinetypeDefinition] = []
+        self._from_catalog = False
         self._source = QLabel(tr("No LIN file selected"), self)
         self._load_file = QPushButton(tr("Load LIN file…"), self)
         self._load_selected = QPushButton(tr("Load selected"), self)
@@ -140,7 +174,7 @@ class LinetypeManagerDialog(QDialog):
             ):
                 button.hide()
         self._refresh_loaded()
-        self._load_file_path(linetypes_dir() / "OpenCADStudio.lin")
+        self._load_file_path(bundled_catalog())
 
     def _refresh_loaded(self) -> None:
         self._loaded.clear()
@@ -164,7 +198,7 @@ class LinetypeManagerDialog(QDialog):
         path, _ = QFileDialog.getOpenFileName(
             self,
             tr("Load linetypes"),
-            str(linetypes_dir() / "OpenCADStudio.lin"),
+            str(bundled_catalog()),
             tr("Linetype definitions (*.lin);;All files (*)"),
         )
         if not path:
@@ -182,7 +216,13 @@ class LinetypeManagerDialog(QDialog):
             QMessageBox.warning(self, tr("Linetype Manager"), str(error))
             return
         register_shx_search_path(path.parent)
-        self._source.setText(str(path))
+        self._from_catalog = path.resolve() == bundled_catalog().resolve()
+        if self._from_catalog and self._document.is_imperial:
+            self._source.setText(
+                tr("{path} (in inches, for this imperial drawing)", path=str(path))
+            )
+        else:
+            self._source.setText(str(path))
         self._available.clear()
         loaded = {name.casefold() for name in self._document.get_linetypes()}
         for name, description, pattern, complex in self._definitions:
@@ -206,13 +246,17 @@ class LinetypeManagerDialog(QDialog):
         definitions = [item for item in self._definitions if item[0] in selected]
         if not definitions:
             return
+        if self._from_catalog and self._document.is_imperial:
+            definitions = [in_inches(item) for item in definitions]
         try:
             unresolved_shapes = sorted(
                 {
                     f"{content} ({reference})"
                     for _name, _description, _pattern, complex in definitions
                     for _index, kind, content, reference, *_rest in complex
-                    if kind == "shape" and shape_strokes(reference, content) is None
+                    if kind == "shape"
+                    and shape_strokes(reference, content) is None
+                    and builtin_shape(content) is None
                 }
             )
             prepared = [_resolve_shape_numbers(item) for item in definitions]
