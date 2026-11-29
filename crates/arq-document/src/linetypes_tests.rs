@@ -182,3 +182,56 @@ fn a_drawing_is_imperial_only_in_imperial_units() {
     assert!(!imperial(1, 1), "a metric drawing in inches");
     assert!(!crate::Document::new().is_imperial());
 }
+
+#[test]
+fn an_entitys_linetype_reads_the_same_without_building_the_entity() {
+    let mut doc = crate::Document::new();
+    let values = parse_linetype_file("*DASHED,Dashed\nA,0.5,-0.25\n").unwrap();
+    doc.load_linetypes(&values).unwrap();
+    let dashed = doc.create_layer("Dashed layer").unwrap();
+    doc.set_layer_linetype(dashed, "DASHED").unwrap();
+    let zero = doc.current_layer().id();
+    let line = |doc: &mut crate::Document, y: f64, layer| {
+        let at = |x| arq_geometry::Point2::new(x, y).unwrap();
+        let geometry = arq_geometry::Line::new(at(0.0), at(4.0)).unwrap();
+        doc.add_entity(crate::PlanGeometry::new(geometry.into()), layer)
+            .unwrap()
+    };
+    let by_layer = line(&mut doc, 0.0, dashed);
+    let own = line(&mut doc, 1.0, zero);
+    doc.set_entity_linetype(own, "DASHED").unwrap();
+    doc.set_entity_linetype_scale(own, 2.5).unwrap();
+    line(&mut doc, 2.0, zero);
+
+    let expected: Vec<_> = doc
+        .entities()
+        .iter()
+        .map(|e| {
+            (
+                e.id(),
+                e.layer().to_owned(),
+                e.linetype().to_owned(),
+                e.linetype_scale(),
+            )
+        })
+        .collect();
+    let read: Vec<_> = doc
+        .model_space_linetypes()
+        .map(|(id, layer, linetype, scale)| (id, layer.to_owned(), linetype.to_owned(), scale))
+        .collect();
+    assert_eq!(read, expected);
+    assert_eq!(read[0].2, "ByLayer", "{by_layer} on its layer's linetype");
+    assert_eq!((read[1].2.as_str(), read[1].3), ("DASHED", 2.5));
+    assert_eq!(doc.entity_linetype(own).map(|o| o.2), Some("DASHED"));
+
+    // The layers alike, but for their counts.
+    let strip = |layers: Vec<crate::Layer>| -> Vec<_> {
+        layers
+            .iter()
+            .map(|l| (l.name().to_owned(), l.linetype().to_owned()))
+            .collect()
+    };
+    assert_eq!(strip(doc.layers_uncounted()), strip(doc.layers()));
+    assert!(doc.layers().iter().any(|l| l.object_count() > 0));
+    assert!(doc.layers_uncounted().iter().all(|l| l.object_count() == 0));
+}

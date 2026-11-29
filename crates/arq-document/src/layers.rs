@@ -193,6 +193,18 @@ impl Document {
         layers
     }
 
+    /// [`Self::layers`] with every [`Layer::object_count`] left at zero:
+    /// counting walks every entity of the drawing, which drawing a layer's
+    /// entities in its style never needs.
+    pub fn layers_uncounted(&self) -> Vec<Layer> {
+        let mut layers: Vec<Layer> = self.model.layers.values().cloned().collect();
+        for layer in &mut layers {
+            layer.object_count = 0;
+        }
+        layers.sort_by_key(|l| (l.name != "0", l.name.to_lowercase()));
+        layers
+    }
+
     fn layer_object_counts(&self) -> std::collections::HashMap<String, usize> {
         let mut counts = std::collections::HashMap::new();
         for entity in self.cad().entities() {

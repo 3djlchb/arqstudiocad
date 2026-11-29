@@ -114,14 +114,15 @@ fn layer_linetype_is_resolved_for_bylayer_entities_in_model_space() {
             .iter()
             .find(|entry| entry.id == id)
             .unwrap()
-            .linetype
+            .style
+            .pattern
             .is_empty()
     );
     let changes = cad.set_layer_linetype(layer, "DASHED").unwrap();
     assert!(scene.update(cad.document(), &changes));
     let entry = scene.entries().iter().find(|entry| entry.id == id).unwrap();
-    assert_eq!(entry.linetype, [2.0, -2.0]);
-    assert_eq!(entry.linetype_scale, 1.0);
+    assert_eq!(*entry.style.pattern, [2.0, -2.0]);
+    assert_eq!(entry.style.scale, 1.0);
 
     let top = Scene::build_in(cad.document(), View::SwIso);
     assert_eq!(
@@ -129,7 +130,8 @@ fn layer_linetype_is_resolved_for_bylayer_entities_in_model_space() {
             .iter()
             .find(|entry| entry.id == id)
             .unwrap()
-            .linetype,
+            .style
+            .pattern[..],
         [2.0, -2.0]
     );
 }
@@ -171,13 +173,13 @@ fn resolved_complex_glyphs_follow_the_effective_layer_linetype() {
     };
     assert!(scene.set_complex_glyphs(vec![glyph.clone()]));
     assert_eq!(
-        scene.entries()[0].complex_glyphs,
+        scene.entries()[0].style.complex_glyphs,
         [std::sync::Arc::new(glyph)]
     );
 
     let changes = cad.set_layer_linetype(layer, "CONTINUOUS").unwrap();
     scene.update(cad.document(), &changes);
-    assert!(scene.entries()[0].complex_glyphs.is_empty());
+    assert!(scene.entries()[0].style.complex_glyphs.is_empty());
 }
 
 #[test]
@@ -230,7 +232,8 @@ fn the_drawings_ltscale_multiplies_every_pattern() {
             .iter()
             .find(|entry| entry.id == id)
             .unwrap()
-            .linetype_scale
+            .style
+            .scale
     };
     let mut scene = Scene::build(cad.document());
     assert_eq!(scale_of(&scene), 1.0);
@@ -247,4 +250,34 @@ fn the_drawings_ltscale_multiplies_every_pattern() {
     let changes = cad.undo().unwrap();
     assert!(scene.update(cad.document(), &changes));
     assert_eq!(scale_of(&scene), 1.0);
+}
+
+#[test]
+fn entities_drawn_alike_share_one_style() {
+    let mut cad = CadDocument::new();
+    cad.load_linetypes(&[arq_core::LinetypeDefinition {
+        name: "DASHED".to_owned(),
+        description: "Dashed".to_owned(),
+        pattern: vec![2.0, -2.0],
+        complex: Vec::new(),
+    }])
+    .unwrap();
+    let (layer, _) = cad.create_layer("Dashed layer").unwrap();
+    cad.set_layer_linetype(layer, "DASHED").unwrap();
+    let (a, _) = cad.add_line(p(0.0, 0.0), p(8.0, 0.0)).unwrap();
+    let (plain, _) = cad.add_line(p(0.0, 1.0), p(8.0, 1.0)).unwrap();
+    let (b, _) = cad.add_line(p(0.0, 2.0), p(8.0, 2.0)).unwrap();
+    cad.set_entity_layer(&[a, b], layer).unwrap();
+    let scene = Scene::build(cad.document());
+    let style = |id| {
+        let entry = scene.entries().iter().find(|e| e.id == id).unwrap();
+        std::sync::Arc::clone(&entry.style)
+    };
+    assert!(
+        std::sync::Arc::ptr_eq(&style(a), &style(b)),
+        "one style, not two"
+    );
+    assert!(!std::sync::Arc::ptr_eq(&style(a), &style(plain)));
+    assert_eq!(*style(a).pattern, [2.0, -2.0]);
+    assert!(style(plain).pattern.is_empty());
 }
