@@ -36,6 +36,11 @@ pub struct Scene {
     entries: Vec<Entry>,
     index: HashMap<EntityId, usize>,
     glyphs: HashMap<(String, usize), Arc<ComplexGlyph>>,
+    /// Every linetype of the drawing by its name in capitals: what a block's
+    /// contents, each by its own linetype, are drawn with.
+    patterns: HashMap<String, Vec<f64>>,
+    /// The drawing's LTSCALE.
+    global_scale: f64,
     view: View,
     revision: u64,
 }
@@ -78,11 +83,34 @@ impl Scene {
                 .collect(),
             index: HashMap::new(),
             glyphs: HashMap::new(),
+            patterns: doc
+                .linetype_definitions()
+                .into_iter()
+                .map(|definition| (definition.name.to_uppercase(), definition.pattern))
+                .collect(),
+            global_scale: doc.global_linetype_scale(),
             view,
             revision: next_revision(),
         };
         scene.reindex();
         scene
+    }
+
+    /// The pattern, its scale (the drawing's LTSCALE times the item's) and
+    /// the shapes of a linetype an item carries: a block's contents.
+    pub(crate) fn item_linetype(
+        &self,
+        style: &arq_core::LineStyle,
+    ) -> (&[f64], f64, Vec<Arc<ComplexGlyph>>) {
+        let pattern = self
+            .patterns
+            .get(&style.name.to_uppercase())
+            .map_or(&[][..], Vec::as_slice);
+        (
+            pattern,
+            pattern_scale(style.scale, self.global_scale),
+            glyphs_for(&self.glyphs, &style.name),
+        )
     }
 
     /// Pick only among an already selected broad phase, in caller order.
@@ -147,6 +175,8 @@ impl Scene {
             entries: vec![entry_without_style(0, items)],
             index: HashMap::new(),
             glyphs: HashMap::new(),
+            patterns: HashMap::new(),
+            global_scale: 1.0,
             view: View::Top,
             revision: next_revision(),
         };
@@ -282,6 +312,7 @@ fn projected(items: &[SpaceItem], view: View) -> Vec<DrawItem> {
             out.push(DrawItem {
                 shape,
                 color: item.color,
+                linetype: None,
             })
         };
         if item.text_box {

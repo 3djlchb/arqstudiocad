@@ -82,6 +82,7 @@ pub fn preview(items: &[DrawItem], size: u32, background: [u8; 3], ink: Option<[
         .map(|item| DrawItem {
             shape: item.shape.clone(),
             color: ink.map_or(item.color, |[r, g, b]| Color::Rgb { r, g, b }),
+            linetype: None,
         })
         .collect();
     let scene = Scene::from_items(shown);
@@ -183,10 +184,27 @@ pub(crate) fn trace(scene: &Scene, camera: &Camera, style: Style, sink: &mut imp
                     &entry.complex_glyphs,
                 );
             }
+            // The linetype a block's content carries, while it lasts: one
+            // switch per run of items of one style, which keeps its phase.
+            let mut current: Option<&arq_core::LineStyle> = None;
             for item in &entry.items {
                 let is_fill = matches!(item.shape, Shape::Triangle(_));
                 if is_fill != fills || !shape_bounds(&item.shape).intersects(view, tol) {
                     continue;
+                }
+                if !fills && item.linetype.as_ref() != current {
+                    current = item.linetype.as_ref();
+                    match current {
+                        Some(style) => {
+                            let (pattern, scale, glyphs) = scene.item_linetype(style);
+                            tracer.set_linetype(pattern, scale * camera.scale(), &glyphs);
+                        }
+                        None => tracer.set_linetype(
+                            &entry.linetype,
+                            entry.linetype_scale * camera.scale(),
+                            &entry.complex_glyphs,
+                        ),
+                    }
                 }
                 tracer.set_color(item.color, matches!(item.shape, Shape::Placeholder(_)));
                 tracer.add(camera, &item.shape);
@@ -574,4 +592,4 @@ pub(crate) fn clip(
 
 #[cfg(test)]
 #[path = "raster_tests.rs"]
-mod tests;
+pub(crate) mod tests;

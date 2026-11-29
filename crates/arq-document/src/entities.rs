@@ -1597,6 +1597,63 @@ impl Document {
         self.sync_entity(id);
         Ok(())
     }
+
+    /// Sets entity `id`'s linetype: `ByLayer`, `ByBlock` or one loaded in
+    /// the drawing, by any case, as the table names it.
+    pub fn set_entity_linetype(&mut self, id: EntityId, name: &str) -> DocumentResult<()> {
+        let entry = self
+            .cad()
+            .line_types
+            .get(name)
+            .map(|entry| (entry.name.clone(), Some(entry.handle)))
+            .or_else(|| {
+                ["ByLayer", "ByBlock"]
+                    .into_iter()
+                    .find(|mode| mode.eq_ignore_ascii_case(name))
+                    .map(|mode| (mode.to_owned(), None))
+            })
+            .ok_or_else(|| DocumentError::InvalidLinetype(name.to_owned()))?;
+        let current = self
+            .cad()
+            .get_entity(handle(id))
+            .ok_or(DocumentError::EntityNotFound(id))?
+            .common();
+        if current.linetype == entry.0 && current.linetype_handle == entry.1 {
+            return Ok(()); // reaching it to write would record a change
+        }
+        let e = self
+            .cad_mut()
+            .get_entity_mut(handle(id))
+            .ok_or(DocumentError::EntityNotFound(id))?;
+        let common = e.common_mut();
+        common.linetype = entry.0;
+        common.linetype_handle = entry.1;
+        self.sync_entity(id);
+        Ok(())
+    }
+
+    /// Sets entity `id`'s own linetype scale, a finite number above zero.
+    pub fn set_entity_linetype_scale(&mut self, id: EntityId, scale: f64) -> DocumentResult<()> {
+        if !(scale.is_finite() && scale > 0.0) {
+            return Err(DocumentError::InvalidLinetypeScale(scale));
+        }
+        let current = self
+            .cad()
+            .get_entity(handle(id))
+            .ok_or(DocumentError::EntityNotFound(id))?
+            .common()
+            .linetype_scale;
+        if current == scale {
+            return Ok(());
+        }
+        let e = self
+            .cad_mut()
+            .get_entity_mut(handle(id))
+            .ok_or(DocumentError::EntityNotFound(id))?;
+        e.common_mut().linetype_scale = scale;
+        self.sync_entity(id);
+        Ok(())
+    }
 }
 
 fn check_single_line(content: &str) -> DocumentResult<()> {

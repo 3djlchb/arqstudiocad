@@ -78,7 +78,7 @@ pub use app::{CadApplication, DocumentId};
 pub use arq_document::ChangeSet as CadChangeSet;
 pub use arq_document::{
     BlockData, BlockDefinition, BlockInfo, BlockObjects, ClashChoice, Color, Currencies, Currency,
-    Document, DrawItem, Entity, EntityId, FileFormat, Grip, GripKind, Layer, LayerId,
+    Document, DrawItem, Entity, EntityId, FileFormat, Grip, GripKind, Layer, LayerId, LineStyle,
     LinetypeComplexContent, LinetypeComplexDefinition, LinetypeDefinition, LinetypeRotationMode,
     MassProperties, MatchSettings, MeasureError, Money, PlanGeometry, PolylineStyle, Shape,
     SolidMeasures, SpaceItem, TextData, Unmeasured,

@@ -1254,6 +1254,26 @@ impl CadDocument {
         })
     }
 
+    /// Sets the entities' linetype (ByLayer, ByBlock or a loaded one) in one
+    /// undo step; nothing changes if any is locked or the name is unknown.
+    pub fn set_entity_linetype(&mut self, ids: &[EntityId], name: &str) -> CadResult<ChangeSet> {
+        self.edit_entities("CHPROP", ids, |doc, e| {
+            Ok(doc.set_entity_linetype(e.id(), name)?)
+        })
+    }
+
+    /// Sets the entities' own linetype scale (CELTSCALE when drawn) in one
+    /// undo step; a scale not above zero changes nothing.
+    pub fn set_entity_linetype_scale(
+        &mut self,
+        ids: &[EntityId],
+        scale: f64,
+    ) -> CadResult<ChangeSet> {
+        self.edit_entities("CHPROP", ids, |doc, e| {
+            Ok(doc.set_entity_linetype_scale(e.id(), scale)?)
+        })
+    }
+
     /// Runs `edit` on each distinct entity of `ids` in one transaction,
     /// after checking it exists and is not on a locked layer.
     fn edit_entities(

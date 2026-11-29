@@ -112,24 +112,32 @@ impl Retained {
             if !entry.bounds.is_some_and(|b| b.intersects(region, tol)) {
                 continue;
             }
-            // Too fine to show at this view: continuous, as the CPU draws it.
-            if super::linetype::too_fine(&entry.linetype, entry.linetype_scale * camera.scale()) {
-                builder.linetype.clear();
-                builder.complex_glyphs.clear();
-            } else {
-                builder.linetype.clone_from(&entry.linetype);
-                builder.complex_glyphs.clone_from(&entry.complex_glyphs);
-            }
-            builder.linetype_scale = entry.linetype_scale;
-            builder.marker_indices = builder
-                .complex_glyphs
-                .iter()
-                .map(|glyph| glyph.segment_index)
-                .collect();
-            builder.linetype_phase = 0.0;
+            builder.set_linetype(
+                &entry.linetype,
+                entry.linetype_scale,
+                &entry.complex_glyphs,
+                camera.scale(),
+            );
+            // The linetype a block's content carries, while it lasts.
+            let mut current: Option<&arq_core::LineStyle> = None;
             for item in &entry.items {
                 if !shape_bounds(&item.shape).intersects(region, tol) {
                     continue;
+                }
+                if item.linetype.as_ref() != current {
+                    current = item.linetype.as_ref();
+                    match current {
+                        Some(style) => {
+                            let (pattern, scale, glyphs) = scene.item_linetype(style);
+                            builder.set_linetype(pattern, scale, &glyphs, camera.scale());
+                        }
+                        None => builder.set_linetype(
+                            &entry.linetype,
+                            entry.linetype_scale,
+                            &entry.complex_glyphs,
+                            camera.scale(),
+                        ),
+                    }
                 }
                 let [r, g, b] = ink(item.color, style);
                 builder.rgba = [r, g, b, 255];
@@ -199,6 +207,31 @@ struct Builder {
 }
 
 impl Builder {
+    /// Draws what follows with `pattern` at `scale` (world units), its
+    /// shapes `glyphs`; continuous when too fine to show at `px_per_unit`,
+    /// as the CPU draws it. Its phase starts over.
+    fn set_linetype(
+        &mut self,
+        pattern: &[f64],
+        scale: f64,
+        glyphs: &[std::sync::Arc<super::linetype::ComplexGlyph>],
+        px_per_unit: f64,
+    ) {
+        self.linetype.clear();
+        self.complex_glyphs.clear();
+        if !super::linetype::too_fine(pattern, scale * px_per_unit) {
+            self.linetype.extend_from_slice(pattern);
+            self.complex_glyphs.extend_from_slice(glyphs);
+        }
+        self.linetype_scale = scale;
+        self.marker_indices = self
+            .complex_glyphs
+            .iter()
+            .map(|glyph| glyph.segment_index)
+            .collect();
+        self.linetype_phase = 0.0;
+    }
+
     fn add(&mut self, shape: &Shape) {
         match *shape {
             Shape::Line(l) => {

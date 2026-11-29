@@ -255,6 +255,16 @@ fn draws_what_the_cpu_draws(gpu: &mut GpuRenderer) {
     }
     assert!(assert_same(&cpu, &img, DARK, &[WHITE], "too fine a linetype") > 0);
 
+    // A block's contents, each by its own linetype, the same in both.
+    let (cad, _) = crate::raster::tests::block_of_three_linetypes();
+    let scene = Scene::build(cad.document());
+    let (cpu, img) = both(gpu, &scene, &camera, DARK);
+    assert_eq!(img.pixels.len(), cpu.pixels.len());
+    assert_eq!(pixel(&img, 27, 50), DARK.background, "DASHED's gap");
+    assert_eq!(pixel(&img, 27, 40), WHITE, "CENTER's dash");
+    assert_eq!(pixel(&img, 25, 60), DARK.background, "HIDDEN's gap");
+    assert!(assert_same(&cpu, &img, DARK, &[WHITE], "a block's linetypes") > 0);
+
     // SHX strokes inserted at complex pattern anchors use the same vectors
     // in the CPU rasterizer and retained GPU geometry.
     let mut cad = CadDocument::new();
@@ -347,10 +357,12 @@ fn draws_what_the_cpu_draws(gpu: &mut GpuRenderer) {
         DrawItem {
             shape: Shape::Point(p(-20.5, 20.5)),
             color: Color::Index(2),
+            linetype: None,
         },
         DrawItem {
             shape: Shape::Placeholder(Bounds2::new(p(-10.5, -30.5), p(40.5, 10.5))),
             color: Color::Index(4),
+            linetype: None,
         },
     ];
     let scene = Scene::from_items(items);

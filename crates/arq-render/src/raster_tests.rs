@@ -311,6 +311,7 @@ fn a_preview_is_inked_on_transparency_and_fitted() {
     let item = |a: (f64, f64), b: (f64, f64)| DrawItem {
         shape: Shape::Line(Line::new(p(a.0, a.1), p(b.0, b.1)).unwrap()),
         color: Color::Index(1),
+        linetype: None,
     };
     // A square far from the origin: it fills the preview whatever its place.
     let square = [
@@ -361,6 +362,7 @@ fn a_preview_keeps_each_shape_color_on_its_background() {
     let line = |y: f64, color: Color| DrawItem {
         shape: Shape::Line(Line::new(p(0.0, y), p(10.0, y)).unwrap()),
         color,
+        linetype: None,
     };
     let items = [line(0.0, Color::Index(1)), line(10.0, Color::Index(7))];
     // The colors of the strokes, back from premultiplied alpha.
@@ -567,11 +569,13 @@ fn spline_and_chords() -> (Scene, Scene) {
         .map(|l| arq_core::DrawItem {
             shape: arq_core::Shape::Line(l),
             color,
+            linetype: None,
         })
         .collect();
     let exact = vec![arq_core::DrawItem {
         shape: arq_core::Shape::Spline(std::sync::Arc::new(s)),
         color,
+        linetype: None,
     }];
     (Scene::from_items(exact), Scene::from_items(chords))
 }
@@ -732,10 +736,12 @@ fn a_drawing_paints_the_pixels_tiny_skia_painted() {
     let line = |x: f64| DrawItem {
         shape: Shape::Line(Line::new(p(x, -30.0), p(x + 20.0, 25.0)).unwrap()),
         color: Color::Index(4),
+        linetype: None,
     };
     let dashed = |x: f64| DrawItem {
         shape: Shape::Placeholder(arq_geometry::Bounds2::new(p(x, -20.3), p(x + 15.7, 10.4))),
         color: Color::Index(4),
+        linetype: None,
     };
     let scene = Scene::from_items(vec![line(-40.0), dashed(-35.0), line(-10.0), dashed(5.0)]);
     let expected = TinySkia::render(&scene, &camera(), DARK);
@@ -769,4 +775,71 @@ fn a_pattern_too_fine_to_show_is_drawn_continuous() {
     assert_eq!(pixel(&img, 21, 50), [255, 255, 255]);
     assert!(is_background(&img, 30, 50, DARK), "the first gap is empty");
     assert_eq!(pixel(&img, 39, 50), [255, 255, 255]);
+}
+
+/// A block of three lines, each with its own linetype, inserted on a layer
+/// drawn CENTER: one DASHED of its own (row 50), one ByBlock (row 40),
+/// one ByLayer on a HIDDEN layer (row 60). Returns the drawing and the
+/// insert.
+pub(crate) fn block_of_three_linetypes() -> (CadDocument, arq_core::EntityId) {
+    let mut cad = CadDocument::new();
+    let definitions = [
+        ("DASHED", vec![5.0, -5.0]),
+        ("CENTER", vec![15.0, -5.0]),
+        ("HIDDEN", vec![3.0, -5.0]),
+    ]
+    .map(|(name, pattern)| arq_core::LinetypeDefinition {
+        name: name.to_owned(),
+        description: String::new(),
+        pattern,
+        complex: Vec::new(),
+    });
+    cad.load_linetypes(&definitions).unwrap();
+    let (hidden, _) = cad.create_layer("Hidden layer").unwrap();
+    cad.set_layer_linetype(hidden, "HIDDEN").unwrap();
+    let (center, _) = cad.create_layer("Center layer").unwrap();
+    cad.set_layer_linetype(center, "CENTER").unwrap();
+    let (own, _) = cad.add_line(p(-30.0, -0.5), p(30.0, -0.5)).unwrap();
+    cad.set_entity_linetype(&[own], "dashed").unwrap();
+    let (by_block, _) = cad.add_line(p(-30.0, 9.5), p(30.0, 9.5)).unwrap();
+    cad.set_entity_linetype(&[by_block], "ByBlock").unwrap();
+    let (by_layer, _) = cad.add_line(p(-30.0, -10.5), p(30.0, -10.5)).unwrap();
+    cad.set_entity_layer(&[by_layer], hidden).unwrap();
+    // Written out, as drawings from other programs have it.
+    cad.set_entity_linetype(&[by_layer], "ByLayer").unwrap();
+    let (insert, _) = cad
+        .create_block("THREE", p(0.0, 0.0), &[own, by_block, by_layer])
+        .unwrap();
+    cad.set_entity_layer(&[insert], center).unwrap();
+    (cad, insert)
+}
+
+#[test]
+fn a_blocks_contents_are_drawn_each_by_its_own_linetype() {
+    let (cad, insert) = block_of_three_linetypes();
+    let names: Vec<_> = cad
+        .document()
+        .drawing(insert)
+        .unwrap()
+        .iter()
+        .map(|item| item.linetype.as_ref().map(|style| style.name.to_string()))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            Some("DASHED".to_owned()),
+            Some("CENTER".to_owned()),
+            Some("HIDDEN".to_owned())
+        ]
+    );
+    let img = render(&scene_of(&cad), &camera(), DARK);
+    // Its own DASHED: 5 on, 5 off.
+    assert_eq!(pixel(&img, 22, 50), [255, 255, 255]);
+    assert!(is_background(&img, 27, 50, DARK), "DASHED's first gap");
+    // ByBlock, the insert's CENTER: 15 on, 5 off.
+    assert_eq!(pixel(&img, 27, 40), [255, 255, 255], "CENTER's dash");
+    assert!(is_background(&img, 37, 40, DARK), "CENTER's first gap");
+    // ByLayer on its HIDDEN layer: 3 on, 5 off.
+    assert_eq!(pixel(&img, 21, 60), [255, 255, 255]);
+    assert!(is_background(&img, 25, 60, DARK), "HIDDEN's first gap");
 }

@@ -109,6 +109,8 @@ pub enum DocumentError {
     InvalidLayerTransparency(u8),
     /// A layer description exceeds 256 Unicode characters.
     InvalidLayerDescription,
+    /// An entity's linetype must be ByLayer, ByBlock or one loaded in the drawing.
+    InvalidLinetype(String),
     /// A linetype scale must be a finite number greater than zero.
     InvalidLinetypeScale(f64),
     /// An ACI color index must be 1 to 255 (0 means ByBlock).
@@ -206,6 +208,9 @@ impl fmt::Display for DocumentError {
             }
             Self::InvalidLayerDescription => {
                 write!(f, "layer description must not exceed 256 characters")
+            }
+            Self::InvalidLinetype(name) => {
+                write!(f, "linetype {name:?} is not loaded in the drawing")
             }
             Self::InvalidLinetypeScale(value) => {
                 write!(f, "linetype scale {value} is not a number greater than 0")
