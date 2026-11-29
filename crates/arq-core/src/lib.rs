@@ -67,6 +67,7 @@
 //! [ADR 0011]: https://github.com/3djlchb/arqstudiocad/blob/main/docs/architecture/adr/0011-document-model-and-transactions.md
 
 mod app;
+mod dependency_graph;
 mod error;
 mod history;
 mod operations;
@@ -78,6 +79,7 @@ pub use arq_document::ChangeSet as CadChangeSet;
 pub use arq_document::{
     BlockData, BlockDefinition, BlockInfo, BlockObjects, ClashChoice, Color, Currencies, Currency,
     Document, DrawItem, Entity, EntityId, FileFormat, Grip, GripKind, Layer, LayerId,
+    LinetypeComplexContent, LinetypeComplexDefinition, LinetypeDefinition, LinetypeRotationMode,
     MassProperties, MatchSettings, MeasureError, Money, PlanGeometry, PolylineStyle, Shape,
     SolidMeasures, SpaceItem, TextData, Unmeasured,
 };
@@ -86,6 +88,7 @@ pub use arq_document::{
     Unrevolved, Unwritable, pick_among, select_among, set_writer,
 };
 pub use arq_geometry::snap::{SnapKind, SnapPoint};
+pub use dependency_graph::{DependencyGraph, DependencyGraphError, DependencyNode};
 pub use error::{CadError, CadResult};
 pub use history::{CadDocument, Snapshot};
 pub use operations::{Joined, Matched};
