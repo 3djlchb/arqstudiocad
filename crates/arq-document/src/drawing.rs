@@ -141,6 +141,10 @@ struct LayerStyle {
 struct Painter<'a> {
     doc: &'a Document,
     layers: HashMap<String, LayerStyle>,
+    /// Each layer's linetype by its name in capitals, for a block's
+    /// contents drawn ByLayer: looked up once, as a layer's own lookup
+    /// counts its objects.
+    layer_linetypes: HashMap<String, Shared<str>>,
     /// The layer last looked up and its style, as named: entities come in
     /// runs on one layer, so most lookups need no hashing.
     last_layer: RefCell<Option<(String, LayerStyle)>>,
@@ -296,8 +300,12 @@ impl Context {
 
 impl<'a> Painter<'a> {
     fn new(doc: &'a Document) -> Self {
-        let layers = doc
-            .layers()
+        let all = doc.layers();
+        let layer_linetypes = all
+            .iter()
+            .map(|l| (l.name().to_uppercase(), Shared::from(l.linetype())))
+            .collect();
+        let layers = all
             .into_iter()
             .map(|l| {
                 let style = LayerStyle {
@@ -311,6 +319,7 @@ impl<'a> Painter<'a> {
         Self {
             doc,
             layers,
+            layer_linetypes,
             last_layer: RefCell::default(),
             every_layer: false,
             space: None,
@@ -400,9 +409,10 @@ impl<'a> Painter<'a> {
         let common = e.as_entity().common();
         let own = common.linetype.as_str();
         let name: Shared<str> = if own.is_empty() || own.eq_ignore_ascii_case("ByLayer") {
-            self.doc
-                .layer_by_name(layer)
-                .map_or_else(|| "Continuous".into(), |l| l.linetype().into())
+            self.layer_linetypes
+                .get(&layer.to_uppercase())
+                .cloned()
+                .unwrap_or_else(|| "Continuous".into())
         } else if own.eq_ignore_ascii_case("ByBlock") {
             ctx.insert_linetype
                 .as_ref()
