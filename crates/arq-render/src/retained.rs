@@ -112,10 +112,16 @@ impl Retained {
             if !entry.bounds.is_some_and(|b| b.intersects(region, tol)) {
                 continue;
             }
-            builder.linetype.clone_from(&entry.linetype);
+            // Too fine to show at this view: continuous, as the CPU draws it.
+            if super::linetype::too_fine(&entry.linetype, entry.linetype_scale * camera.scale()) {
+                builder.linetype.clear();
+                builder.complex_glyphs.clear();
+            } else {
+                builder.linetype.clone_from(&entry.linetype);
+                builder.complex_glyphs.clone_from(&entry.complex_glyphs);
+            }
             builder.linetype_scale = entry.linetype_scale;
-            builder.complex_glyphs.clone_from(&entry.complex_glyphs);
-            builder.marker_indices = entry
+            builder.marker_indices = builder
                 .complex_glyphs
                 .iter()
                 .map(|glyph| glyph.segment_index)

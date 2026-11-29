@@ -209,3 +209,42 @@ fn picking_and_windows_work_in_a_view() {
         [ground, other]
     );
 }
+
+#[test]
+fn the_drawings_ltscale_multiplies_every_pattern() {
+    let mut cad = CadDocument::new();
+    cad.load_linetypes(&[arq_core::LinetypeDefinition {
+        name: "DASHED".to_owned(),
+        description: "Dashed".to_owned(),
+        pattern: vec![2.0, -2.0],
+        complex: Vec::new(),
+    }])
+    .unwrap();
+    let (layer, _) = cad.create_layer("Dashed layer").unwrap();
+    cad.set_layer_linetype(layer, "DASHED").unwrap();
+    let (id, _) = cad.add_line(p(0.0, 0.0), p(8.0, 0.0)).unwrap();
+    cad.set_entity_layer(&[id], layer).unwrap();
+    let scale_of = |scene: &Scene| {
+        scene
+            .entries()
+            .iter()
+            .find(|entry| entry.id == id)
+            .unwrap()
+            .linetype_scale
+    };
+    let mut scene = Scene::build(cad.document());
+    assert_eq!(scale_of(&scene), 1.0);
+    // LTSCALE 3: every pattern three times as long, the view told.
+    let changes = cad.set_global_linetype_scale(3.0).unwrap();
+    assert!(scene.update(cad.document(), &changes));
+    assert_eq!(scale_of(&scene), 3.0);
+    // Not a scale: refused, nothing changed.
+    for wrong in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        assert!(cad.set_global_linetype_scale(wrong).is_err());
+    }
+    assert_eq!(cad.document().global_linetype_scale(), 3.0);
+    // One undo step back.
+    let changes = cad.undo().unwrap();
+    assert!(scene.update(cad.document(), &changes));
+    assert_eq!(scale_of(&scene), 1.0);
+}

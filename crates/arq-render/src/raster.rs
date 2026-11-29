@@ -218,11 +218,15 @@ impl<S: Sink> Tracer<'_, S> {
         complex_glyphs: &[std::sync::Arc<super::linetype::ComplexGlyph>],
     ) {
         self.linetype.clear();
-        self.linetype.extend_from_slice(pattern);
-        self.linetype_scale = scale;
         self.complex_glyphs.clear();
-        self.complex_glyphs.extend_from_slice(complex_glyphs);
-        self.marker_indices = complex_glyphs
+        // Too fine to show: continuous, its shapes too small to see.
+        if !pattern.is_empty() && !super::linetype::too_fine(pattern, scale) {
+            self.linetype.extend_from_slice(pattern);
+            self.complex_glyphs.extend_from_slice(complex_glyphs);
+        }
+        self.linetype_scale = scale;
+        self.marker_indices = self
+            .complex_glyphs
             .iter()
             .map(|glyph| glyph.segment_index)
             .collect();

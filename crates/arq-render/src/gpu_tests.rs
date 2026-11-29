@@ -237,6 +237,24 @@ fn draws_what_the_cpu_draws(gpu: &mut GpuRenderer) {
     assert_eq!(pixel(&img, 32, 50), WHITE);
     assert!(assert_same(&cpu, &img, DARK, &[WHITE], "layer linetype") > 0);
 
+    // Too fine to show: continuous in both, the same pixels.
+    cad.load_linetypes(&[arq_core::LinetypeDefinition {
+        name: "FINE".to_owned(),
+        description: "Fine".to_owned(),
+        // A 1.8-pixel repetition, its 1.5-pixel gaps wide enough to leave
+        // pixels empty if they were drawn.
+        pattern: vec![0.3, -1.5],
+        complex: Vec::new(),
+    }])
+    .unwrap();
+    cad.set_layer_linetype(layer, "FINE").unwrap();
+    let scene = Scene::build(cad.document());
+    let (cpu, img) = both(gpu, &scene, &camera, DARK);
+    for x in 21..80 {
+        assert_eq!(pixel(&img, x, 50), WHITE, "no gap drawn at column {x}");
+    }
+    assert!(assert_same(&cpu, &img, DARK, &[WHITE], "too fine a linetype") > 0);
+
     // SHX strokes inserted at complex pattern anchors use the same vectors
     // in the CPU rasterizer and retained GPU geometry.
     let mut cad = CadDocument::new();

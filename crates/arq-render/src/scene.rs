@@ -308,6 +308,7 @@ fn projected(items: &[SpaceItem], view: View) -> Vec<DrawItem> {
 }
 
 fn linetype_styles(doc: &Document) -> HashMap<EntityId, (String, Vec<f64>, f64)> {
+    let global = doc.global_linetype_scale();
     let definitions: HashMap<_, _> = doc
         .linetype_definitions()
         .into_iter()
@@ -335,15 +336,22 @@ fn linetype_styles(doc: &Document) -> HashMap<EntityId, (String, Vec<f64>, f64)>
                 .filter(|pattern| !pattern.is_empty())
                 .cloned()
                 .unwrap_or_default();
-            let scale = entity.linetype_scale();
-            let scale = if scale.is_finite() && scale > 0.0 {
-                scale
-            } else {
-                1.0
-            };
+            let scale = pattern_scale(entity.linetype_scale(), global);
             (entity.id(), (name, pattern, scale))
         })
         .collect()
+}
+
+/// The scale a pattern is drawn at: the drawing's LTSCALE times the
+/// entity's own, as AutoCAD multiplies them; an unusable entity scale
+/// counts as 1.
+fn pattern_scale(entity: f64, global: f64) -> f64 {
+    let entity = if entity.is_finite() && entity > 0.0 {
+        entity
+    } else {
+        1.0
+    };
+    entity * global
 }
 
 fn entry_for_document(
@@ -363,16 +371,8 @@ fn entry_for_document(
             .into_iter()
             .find(|definition| definition.name.eq_ignore_ascii_case(&name))?
             .pattern;
-        let scale = entity.linetype_scale();
-        Some((
-            name,
-            pattern,
-            if scale.is_finite() && scale > 0.0 {
-                scale
-            } else {
-                1.0
-            },
-        ))
+        let scale = pattern_scale(entity.linetype_scale(), doc.global_linetype_scale());
+        Some((name, pattern, scale))
     });
     let (name, pattern, scale) =
         style.unwrap_or_else(|| ("CONTINUOUS".to_owned(), Vec::new(), 1.0));

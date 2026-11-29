@@ -1289,6 +1289,14 @@ impl CadDocument {
         self.layer_op(|doc| doc.set_layer_color(id, color))
     }
 
+    /// Sets the drawing's global linetype scale (LTSCALE), by which every
+    /// linetype is drawn, in one undo step.
+    pub fn set_global_linetype_scale(&mut self, scale: f64) -> CadResult<ChangeSet> {
+        let ((), changes) =
+            self.transact("LTSCALE", |doc| Ok(doc.set_global_linetype_scale(scale)?))?;
+        Ok(changes)
+    }
+
     /// Sets the layer's linetype to a definition already loaded in the drawing.
     pub fn set_layer_linetype(&mut self, id: LayerId, name: &str) -> CadResult<ChangeSet> {
         self.layer_op(|doc| doc.set_layer_linetype(id, name))

@@ -741,3 +741,32 @@ fn a_drawing_paints_the_pixels_tiny_skia_painted() {
     let expected = TinySkia::render(&scene, &camera(), DARK);
     assert!(render(&scene, &camera(), DARK) == expected);
 }
+
+#[test]
+fn a_pattern_too_fine_to_show_is_drawn_continuous() {
+    // A 1.8-unit pattern at one pixel per unit: its dashes and gaps cannot
+    // be told apart, so the line is drawn whole, as AutoCAD draws it; its
+    // 1.5-pixel gaps would leave pixels empty if they were drawn.
+    let mut cad = CadDocument::new();
+    cad.load_linetypes(&[arq_core::LinetypeDefinition {
+        name: "FINE".to_owned(),
+        description: "Fine".to_owned(),
+        pattern: vec![0.3, -1.5],
+        complex: Vec::new(),
+    }])
+    .unwrap();
+    let (layer, _) = cad.create_layer("Fine layer").unwrap();
+    cad.set_layer_linetype(layer, "FINE").unwrap();
+    let (line, _) = cad.add_line(p(-30.0, -0.5), p(30.0, -0.5)).unwrap();
+    cad.set_entity_layer(&[line], layer).unwrap();
+    let img = render(&scene_of(&cad), &camera(), DARK);
+    for x in 21..80 {
+        assert_eq!(pixel(&img, x, 50), [255, 255, 255], "column {x}");
+    }
+    // LTSCALE 10: 3-pixel dashes and 15-pixel gaps, drawn as such.
+    cad.set_global_linetype_scale(10.0).unwrap();
+    let img = render(&scene_of(&cad), &camera(), DARK);
+    assert_eq!(pixel(&img, 21, 50), [255, 255, 255]);
+    assert!(is_background(&img, 30, 50, DARK), "the first gap is empty");
+    assert_eq!(pixel(&img, 39, 50), [255, 255, 255]);
+}

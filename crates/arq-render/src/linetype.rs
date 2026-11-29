@@ -89,6 +89,20 @@ pub(crate) fn glyph_segments(
     segments
 }
 
+/// The shortest a pattern's repetition is drawn on screen, in pixels:
+/// below it its dashes and gaps cannot be told apart, and the line is drawn
+/// continuous, as AutoCAD draws a linetype too fine to show.
+pub(crate) const MIN_PATTERN_PX: f64 = 2.0;
+
+/// Whether `pattern`, at `px_scale` pixels per pattern unit (the drawing's
+/// and the entity's linetype scales times the view's), is too fine to show:
+/// then the line is drawn continuous. A pattern of no length is too.
+pub(crate) fn too_fine(pattern: &[f64], px_scale: f64) -> bool {
+    let period: f64 = pattern.iter().map(|value| value.abs()).sum();
+    let length = period * px_scale;
+    length.is_nan() || length < MIN_PATTERN_PX
+}
+
 /// One visible element of a linetype pattern.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum PatternPart {
@@ -222,6 +236,16 @@ fn interpolate(a: (f64, f64), b: (f64, f64), t: f64) -> (f64, f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pattern_under_two_pixels_is_too_fine() {
+        // 1.5 units at one pixel per unit: too fine; at two, 3 px: shown.
+        assert!(too_fine(&[1.0, -0.5], 1.0));
+        assert!(!too_fine(&[1.0, -0.5], 2.0));
+        assert!(!too_fine(&[1.0, -1.0], 1.0), "exactly two pixels shows");
+        assert!(too_fine(&[0.0], 100.0), "no length");
+        assert!(too_fine(&[1.0, -1.0], f64::NAN));
+    }
 
     fn triangle_glyph() -> ComplexGlyph {
         ComplexGlyph {
