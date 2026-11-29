@@ -1234,6 +1234,7 @@
   "{name} is the damaged file this drawing was recovered from. Replace it?": "{name} es el archivo dañado del que se recuperó este dibujo. ¿Reemplazarlo?",
   "{name} was not found; it leaves the recent files.": "No se encontró {name}; se quita de los archivos recientes.",
   "{name} was not saved: the file written did not read back as the drawing. The original file is unchanged; what was written is kept beside it.": "{name} no se ha guardado: el archivo escrito no se releyó como el dibujo. El archivo original no ha cambiado; lo escrito se conserva a su lado.",
+  "{path} (in inches, for this imperial drawing)": "{path} (en pulgadas, para este dibujo imperial)",
   "{text} is not a number.": "{text} no es un número.",
   "{typed} is not an amount: write it as {example}.": "{typed} no es un importe: escríbalo como {example}.",
   "{value} mm": "{value} mm",

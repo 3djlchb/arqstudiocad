@@ -163,3 +163,22 @@ fn a_known_shape_is_kept_by_its_number_and_read_back_by_its_name() {
     assert_eq!(shape_number("C:\\fonts\\LTYPESHP.SHX", "circ1"), 133);
     assert_eq!(shape_number("ltypeshp.shx", "NOPE"), 0);
 }
+
+#[test]
+fn a_drawing_is_imperial_only_in_imperial_units() {
+    let imperial = |measurement: i16, units: i16| {
+        let mut doc = crate::Document::new();
+        doc.cad_mut().header.measurement = measurement;
+        doc.cad_mut().header.insertion_units = units;
+        doc.is_imperial()
+    };
+    for units in [1, 2, 3, 8, 9, 10, 21] {
+        assert!(imperial(0, units), "INSUNITS {units}");
+    }
+    // Without units, as a new drawing here; in metric units; or metric.
+    for units in [0, 4, 5, 6, 7, 14] {
+        assert!(!imperial(0, units), "INSUNITS {units}");
+    }
+    assert!(!imperial(1, 1), "a metric drawing in inches");
+    assert!(!crate::Document::new().is_imperial());
+}
