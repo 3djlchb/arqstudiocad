@@ -80,9 +80,9 @@ pub use arq_document::{
     BlockData, BlockDefinition, BlockInfo, BlockObjects, ClashChoice, Color, Currencies, Currency,
     Document, DrawItem, Entity, EntityId, EntityStyle, FileFormat, Grip, GripKind, Layer, LayerId,
     LineStyle, LinetypeComplexContent, LinetypeComplexDefinition, LinetypeDefinition,
-    LinetypeRotationMode, Lineweight, LineweightSetting, MassProperties, MatchSettings,
-    MeasureError, Money, PlanGeometry, PolylineStyle, Shape, SolidMeasures, SpaceItem, TextData,
-    Unmeasured,
+    LinetypeRotationMode, Lineweight, LineweightSetting, MAX_TRANSPARENCY_PERCENT, MassProperties,
+    MatchSettings, MeasureError, Money, PlanGeometry, PolylineStyle, Shape, SolidMeasures,
+    SpaceItem, TextData, Transparency, TransparencySetting, Unmeasured,
 };
 pub use arq_document::{
     Combination, Combined, Extruded, KeptView, Producer, ProfileError, Revolved, Unextruded,

@@ -1660,6 +1660,72 @@ fn layers_are_matched_in_any_case_from_one_entity_to_the_next() {
 }
 
 #[test]
+fn a_blocks_contents_are_drawn_each_by_its_own_transparency() {
+    // Block VIDRIO: five lines one unit apart, transparency (440) ByBlock,
+    // ByLayer on MUROS, 30 %, 95 % and ByLayer on layer 0; inserted at 60 %
+    // on layer 0. The codes keep the opacity in the low byte.
+    let line = |y: &'static str, layer: &'static str, code: Option<&'static str>| {
+        let mut entity = vec!["0", "LINE", "8", layer];
+        if let Some(code) = code {
+            entity.extend(["440", code]);
+        }
+        entity.extend(["10", "0", "20", y, "30", "0", "11", "5", "21", y, "31", "0"]);
+        entity
+    };
+    let mut block = vec![
+        "0", "BLOCK", "8", "0", "2", "VIDRIO", "70", "0", "10", "0", "20", "0", "30", "0", "3",
+        "VIDRIO",
+    ];
+    block.extend(line("0", "0", Some("16777216"))); // ByBlock
+    block.extend(line("1", "MUROS", None)); // ByLayer
+    block.extend(line("2", "0", Some("33554610"))); // opacity 178: 30 %
+    block.extend(line("3", "0", Some("33554444"))); // opacity 12: 95 %
+    block.extend(line("4", "0", None));
+    block.extend(["0", "ENDBLK", "8", "0"]);
+    let insert = [
+        "0", "INSERT", "8", "0", "440", "33554534", "2", "VIDRIO", "10", "0", "20", "0", "30", "0",
+    ];
+    let mut doc = dxf(LAYERS, &[&block], &[&insert]);
+    let muros = doc
+        .layers()
+        .into_iter()
+        .find(|l| l.name() == "MUROS")
+        .unwrap();
+    doc.set_layer_transparency(muros.id(), 40).unwrap();
+    let muros = doc.layer(muros.id()).unwrap();
+    assert_eq!(muros.drawn_transparency(), Transparency::from_percent(40));
+
+    let by_row: Vec<_> = shapes(&doc)
+        .iter()
+        .filter_map(|item| match item.shape {
+            Shape::Line(l) => Some((
+                l.start().y().round() as i32,
+                item.linetype
+                    .as_ref()
+                    .map(|style| style.transparency.percent()),
+            )),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        by_row,
+        [
+            (0, Some(60)), // ByBlock: the insert's
+            (1, Some(40)), // ByLayer: MUROS's
+            (2, Some(30)),
+            (3, Some(90)), // over 90 %: drawn at 90 %
+            (4, Some(0)),  // ByLayer on 0: the insert's layer 0, opaque
+        ]
+    );
+    // The insert itself, at the top level, as the document gives it.
+    let own: Vec<_> = doc.model_space_styles().map(|s| s.transparency).collect();
+    assert_eq!(
+        own,
+        [TransparencySetting::Own(Transparency::from_percent(60))]
+    );
+}
+
+#[test]
 fn a_blocks_contents_are_drawn_each_by_its_own_lineweight() {
     // Block GROSOR: four lines one unit apart, lineweight (370) ByBlock,
     // ByLayer on MUROS, 0.35 mm and Default; inserted at 0.70 mm.

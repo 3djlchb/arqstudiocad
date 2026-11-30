@@ -65,6 +65,7 @@ mod table_style_verify;
 mod test_dxf;
 mod text_layout;
 mod translate;
+mod transparency;
 mod verify;
 
 pub use acis_write::Unwritable;
@@ -99,3 +100,4 @@ pub use reading::Recovery;
 pub use revolving::{Revolved, Unrevolved};
 pub use solid::Untranslated;
 pub use text_layout::text_strokes;
+pub use transparency::{MAX_TRANSPARENCY_PERCENT, Transparency, TransparencySetting};
