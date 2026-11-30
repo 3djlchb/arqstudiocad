@@ -9,6 +9,7 @@ use acadrust::tables::normalize_name;
 use acadrust::types::LineWeight as CodecLineWeight;
 
 use crate::lineweights::{Lineweight, LineweightSetting};
+use crate::transparency::Transparency;
 use acadrust::types::Transparency as CodecTransparency;
 
 use crate::change::LayerNote;
@@ -30,6 +31,7 @@ pub struct Layer {
     lineweight: String,
     drawn_lineweight: Lineweight,
     transparency: String,
+    drawn_transparency: Transparency,
     description: String,
     object_count: usize,
     visible: bool,
@@ -67,6 +69,10 @@ impl Layer {
     pub fn transparency(&self) -> &str {
         &self.transparency
     }
+    /// The transparency what is drawn ByLayer on it takes (ADR 0048 D2).
+    pub fn drawn_transparency(&self) -> Transparency {
+        self.drawn_transparency
+    }
     /// The layer's user-authored note.
     pub fn description(&self) -> &str {
         &self.description
@@ -102,6 +108,7 @@ pub(crate) fn read_layer(l: &CodecLayer) -> Layer {
         lineweight: lineweight_text(l.line_weight),
         drawn_lineweight: LineweightSetting::from_codec(l.line_weight).of_layer(),
         transparency: transparency_text(l.transparency),
+        drawn_transparency: Transparency::of_layer(l.transparency),
         description: l.description.clone(),
         object_count: 0,
         visible: !l.flags.off,

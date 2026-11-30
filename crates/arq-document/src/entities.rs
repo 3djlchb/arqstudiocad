@@ -22,6 +22,7 @@ use crate::translate::{
     is_whole_transformable, new_entity, new_mtext, new_text, read_entity, transform_whole,
     write_plan,
 };
+use crate::transparency::TransparencySetting;
 
 /// A lightweight polyline seen in the world's plan: its vertices there,
 /// their bulges turned the world's way, and what writes them back.
@@ -1829,8 +1830,8 @@ pub(crate) fn new_spline(
 }
 
 /// What an entity sets for itself to be drawn with, as [`Entity`] reads it:
-/// its layer, and its own linetype, linetype scale and lineweight, which
-/// may name its layer's or its block's.
+/// its layer, and its own linetype, linetype scale, lineweight and
+/// transparency, which may name its layer's or its block's.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EntityStyle<'a> {
     /// The entity.
@@ -1844,6 +1845,8 @@ pub struct EntityStyle<'a> {
     pub linetype_scale: f64,
     /// Its own lineweight (ADR 0047 D2).
     pub lineweight: LineweightSetting,
+    /// Its own transparency (ADR 0048 D2).
+    pub transparency: TransparencySetting,
 }
 
 /// The [`EntityStyle`] of `e`.
@@ -1860,6 +1863,7 @@ pub(crate) fn entity_style(e: &EntityType) -> EntityStyle<'_> {
         linetype,
         linetype_scale: common.linetype_scale,
         lineweight: LineweightSetting::from_codec(common.line_weight),
+        transparency: TransparencySetting::from_codec(common.transparency),
     }
 }
 

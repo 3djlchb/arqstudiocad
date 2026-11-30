@@ -33,6 +33,7 @@ use crate::entity::{Color, EntityId};
 use crate::lineweights::{Lineweight, LineweightSetting};
 use crate::ocs::plan_normal;
 use crate::translate::{codec_bounds, color_from_codec, handle, plan_of, text_layout};
+use crate::transparency::{Transparency, TransparencySetting};
 
 /// How deep blocks may nest before expansion stops (AutoCAD drawings rarely
 /// pass 5; this only guards against pathological files).
@@ -104,9 +105,10 @@ pub struct DrawItem {
     pub linetype: Option<Shared<LineStyle>>,
 }
 
-/// A linetype and lineweight as resolved for drawing: the linetype's name
-/// in the drawing, the entity's own scale (CELTSCALE when drawn) and the
-/// lineweight (ADR 0047 D2), never ByLayer or ByBlock.
+/// A linetype, lineweight and transparency as resolved for drawing: the
+/// linetype's name in the drawing, the entity's own scale (CELTSCALE when
+/// drawn), the lineweight (ADR 0047 D2) and the transparency (ADR 0048
+/// D2), never ByLayer or ByBlock.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LineStyle {
     /// The linetype's name, as the drawing's table has it.
@@ -115,6 +117,8 @@ pub struct LineStyle {
     pub scale: f64,
     /// The lineweight it is drawn with.
     pub lineweight: Lineweight,
+    /// The transparency it is drawn with.
+    pub transparency: Transparency,
 }
 
 /// One polyline to draw in space, in world coordinates: what a view from
@@ -146,10 +150,10 @@ struct LayerStyle {
 struct Painter<'a> {
     doc: &'a Document,
     layers: HashMap<String, LayerStyle>,
-    /// Each layer's linetype and lineweight by its name in capitals, for a
-    /// block's contents drawn ByLayer: looked up once, as a layer's own
-    /// lookup counts its objects.
-    layer_linetypes: HashMap<String, (Shared<str>, Lineweight)>,
+    /// Each layer's linetype, lineweight and transparency by its name in
+    /// capitals, for a block's contents drawn ByLayer: looked up once, as a
+    /// layer's own lookup counts its objects.
+    layer_linetypes: HashMap<String, (Shared<str>, Lineweight, Transparency)>,
     /// The layer last looked up and its style, as named: entities come in
     /// runs on one layer, so most lookups need no hashing.
     last_layer: RefCell<Option<(String, LayerStyle)>>,
@@ -324,7 +328,11 @@ impl<'a> Painter<'a> {
         let layer_linetypes = all
             .iter()
             .map(|l| {
-                let style = (Shared::from(l.linetype()), l.drawn_lineweight());
+                let style = (
+                    Shared::from(l.linetype()),
+                    l.drawn_lineweight(),
+                    l.drawn_transparency(),
+                );
                 (l.name().to_uppercase(), style)
             })
             .collect();
@@ -426,9 +434,10 @@ impl<'a> Painter<'a> {
         }
     }
 
-    /// The linetype and lineweight `e` is drawn with, as seen on `layer`
-    /// inside `ctx`: each its own, its layer's when ByLayer, the insert's
-    /// when ByBlock (ADR 0047 D2 for the lineweight).
+    /// The linetype, lineweight and transparency `e` is drawn with, as seen
+    /// on `layer` inside `ctx`: each its own, its layer's when ByLayer, the
+    /// insert's when ByBlock (ADR 0047 D2 for the lineweight, ADR 0048 D2
+    /// for the transparency).
     fn resolve_linetype(&self, e: &EntityType, layer: &str, ctx: &Context) -> LineStyle {
         let common = e.as_entity().common();
         let own = common.linetype.as_str();
@@ -442,11 +451,15 @@ impl<'a> Painter<'a> {
             self.layer_linetypes.get(&layer.to_uppercase())
         };
         let lineweight = LineweightSetting::from_codec(common.line_weight).resolve(
-            on_layer.map_or(Lineweight::Default, |(_, lineweight)| *lineweight),
+            on_layer.map_or(Lineweight::Default, |(_, lineweight, _)| *lineweight),
             ctx.insert_linetype.as_ref().map(|l| l.lineweight),
         );
+        let transparency = TransparencySetting::from_codec(common.transparency).resolve(
+            on_layer.map_or(Transparency::OPAQUE, |(_, _, transparency)| *transparency),
+            ctx.insert_linetype.as_ref().map(|l| l.transparency),
+        );
         let name: Shared<str> = if own.is_empty() || own.eq_ignore_ascii_case("ByLayer") {
-            on_layer.map_or_else(|| "Continuous".into(), |(name, _)| name.clone())
+            on_layer.map_or_else(|| "Continuous".into(), |(name, _, _)| name.clone())
         } else if own.eq_ignore_ascii_case("ByBlock") {
             ctx.insert_linetype
                 .as_ref()
@@ -463,6 +476,7 @@ impl<'a> Painter<'a> {
                 1.0
             },
             lineweight,
+            transparency,
         }
     }
 
