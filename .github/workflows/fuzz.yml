@@ -33,9 +33,15 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
 
+# Each job stops at a limit a few times its longest run, so a runner that
+# hangs fails the job in minutes, to be run again, instead of holding the
+# pull request for GitHub's six hours (a macOS runner hung on #272).
+# A pull request fuzzes a minute and a week half an hour (36 min at most
+# with the build); by hand, as long as asked, so up to GitHub's own limit.
 jobs:
   fuzz:
     name: Fuzz ${{ matrix.target }}
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 30 || github.event_name == 'schedule' && 120 || 360 }}
     strategy:
       fail-fast: false
       matrix:
