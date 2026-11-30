@@ -18,6 +18,7 @@ use arq_core::Shape;
 use arq_geometry::{Bounds2, Point2, Tolerance};
 
 use crate::camera::Camera;
+use crate::lineweights::stroke_pixels;
 use crate::raster::{ARC_TOLERANCE_PX, POINT_PX, Style, clip, clip_polygon, ink};
 use crate::scene::{Scene, shape_bounds};
 
@@ -50,6 +51,8 @@ pub(crate) struct Vertex {
 struct Key {
     revision: u64,
     background: [u8; 3],
+    /// How lineweights were shown, or not (ADR 0047).
+    lineweights: Option<crate::LineweightDisplay>,
     /// The scale arcs were flattened for.
     scale: f64,
     region: Bounds2,
@@ -62,7 +65,8 @@ pub(crate) struct Retained {
     /// The region's center, in world coordinates.
     pub(crate) origin: (f64, f64),
     /// Triangle-list vertices: three per filled triangle, clipped to the
-    /// region, drawn under the lines (ADR 0038).
+    /// region, drawn under the lines (ADR 0038); then six per wide stroke
+    /// (ADR 0047 D4), over the fills and under the one-pixel lines.
     pub(crate) triangles: Vec<Vertex>,
     /// Line-list vertices: two per segment.
     pub(crate) vertices: Vec<Vertex>,
@@ -88,6 +92,7 @@ impl Retained {
         let key = Key {
             revision: scene.revision(),
             background: style.background,
+            lineweights: style.lineweights,
             scale: camera.scale(),
             region,
         };
@@ -103,6 +108,8 @@ impl Retained {
             marker_indices: Vec::new(),
             linetype_phase: 0.0,
             triangles: Vec::new(),
+            wide: Vec::new(),
+            width: None,
             vertices: Vec::new(),
             dots: Vec::new(),
             ends: Vec::new(),
@@ -139,15 +146,28 @@ impl Retained {
                         ),
                     }
                 }
-                let [r, g, b] = ink(item.color, style);
+                // As the CPU: a placeholder's dashes and a point's cross
+                // stay one pixel wide (ADR 0047 D4).
+                let lineweight = item
+                    .linetype
+                    .as_deref()
+                    .map_or(entry.style.lineweight, |l| l.lineweight);
+                let px = match item.shape {
+                    Shape::Placeholder(_) | Shape::Point(_) => 1,
+                    _ => stroke_pixels(style.lineweights, lineweight),
+                };
+                builder.width = (px > 1).then_some(px as f32);
+                let [r, g, b] = ink(item.color, style.background);
                 builder.rgba = [r, g, b, 255];
                 builder.add(&item.shape);
             }
         }
+        let mut triangles = builder.triangles;
+        triangles.append(&mut builder.wide);
         Some(Self {
             key,
             origin: builder.origin,
-            triangles: builder.triangles,
+            triangles,
             vertices: builder.vertices,
             dots: builder.dots,
             ends: builder.ends,
@@ -160,6 +180,7 @@ impl Retained {
         let scale = camera.scale();
         key.revision == scene.revision()
             && key.background == style.background
+            && key.lineweights == style.lineweights
             && scale <= key.scale * BAND
             && scale >= key.scale / BAND
             && camera
@@ -201,6 +222,10 @@ struct Builder {
     marker_indices: Vec<usize>,
     linetype_phase: f64,
     triangles: Vec<Vertex>,
+    /// The wide strokes' triangles, drawn after the fills (ADR 0047 D4).
+    wide: Vec<Vertex>,
+    /// The width of the strokes being added, in pixels, when wider than one.
+    width: Option<f32>,
     vertices: Vec<Vertex>,
     dots: Vec<Vertex>,
     ends: Vec<Vertex>,
@@ -374,6 +399,9 @@ impl Builder {
                         }
                     }
                     super::linetype::PatternPart::Marker(index, point, tangent) => {
+                        // A complex linetype's shapes stay one pixel wide,
+                        // as AutoCAD draws them (ADR 0047 D4).
+                        let width = self.width.take();
                         if let Some(glyph) = self
                             .complex_glyphs
                             .iter()
@@ -398,6 +426,7 @@ impl Builder {
                                 }
                             }
                         }
+                        self.width = width;
                     }
                 }
             }
@@ -412,6 +441,13 @@ impl Builder {
     }
 
     fn push_clipped_segment(&mut self, a: Point2, b: Point2, dashed: bool) {
+        if let Some(width) = self.width
+            && !dashed
+        {
+            let direction = (b.x() - a.x(), a.y() - b.y()); // on screen, y down
+            self.wide_quad((a.x(), a.y()), (b.x(), b.y()), direction, width, 0.0);
+            return;
+        }
         let length = a.distance_to(b);
         let (start, end) = if dashed {
             (0.0, length as f32)
@@ -422,9 +458,43 @@ impl Builder {
         self.push((b.x(), b.y()), [0.0, 0.0], end);
     }
 
+    /// A wide stroke from `a` to `b` (world), `direction` its direction on
+    /// screen: two triangles, their corners offset on screen, so the stroke
+    /// keeps its width in pixels at any zoom. `reach` lengthens it at each
+    /// end, in pixels: half a pixel for a dot, as the CPU's.
+    fn wide_quad(
+        &mut self,
+        a: (f64, f64),
+        b: (f64, f64),
+        direction: (f64, f64),
+        width: f32,
+        reach: f32,
+    ) {
+        let [s0, s1, e0, e1] = crate::lineweights::corner_offsets(direction, width);
+        let length = direction.0.hypot(direction.1);
+        let (ux, uy) = if length > 0.0 && length.is_finite() {
+            ((direction.0 / length) as f32, (direction.1 / length) as f32)
+        } else {
+            (1.0, 0.0)
+        };
+        let out = |o: [f32; 2], sign: f32| [o[0] + sign * reach * ux, o[1] + sign * reach * uy];
+        let corners = [
+            self.vertex(a, out(s0, -1.0), SOLID),
+            self.vertex(a, out(s1, -1.0), SOLID),
+            self.vertex(b, out(e0, 1.0), SOLID),
+            self.vertex(b, out(e1, 1.0), SOLID),
+        ];
+        for i in [0, 1, 2, 0, 2, 3] {
+            self.wide.push(corners[i]);
+        }
+    }
+
     /// A dot at the middle of a line that can be shorter than a pixel
     /// within the band, when that middle is in the region.
     fn dot_if_tiny(&mut self, a: Point2, b: Point2) {
+        if self.width.is_some() {
+            return; // a wide stroke is never thinner than its width
+        }
         let mid = Point2::new((a.x() + b.x()) / 2.0, (a.y() + b.y()) / 2.0);
         if let Ok(mid) = mid
             && a.distance_to(b) * self.coarse_scale < 1.0
@@ -436,14 +506,19 @@ impl Builder {
 
     /// An end of a line or an arc, when it is in the region.
     fn end(&mut self, p: Point2) {
-        if self.region.contains_point(p, Tolerance::default()) {
+        if self.width.is_none() && self.region.contains_point(p, Tolerance::default()) {
             let vertex = self.vertex((p.x(), p.y()), [0.0, 0.0], SOLID);
             self.ends.push(vertex);
         }
     }
 
-    /// One pixel at `p`.
+    /// One pixel at `p`; a square as wide as a wide stroke, as the CPU
+    /// draws a dot: a pixel-long stroke.
     fn dot(&mut self, (x, y): (f64, f64)) {
+        if let Some(width) = self.width {
+            self.wide_quad((x, y), (x, y), (1.0, 0.0), width, 0.5);
+            return;
+        }
         let vertex = self.vertex((x, y), [0.0, 0.0], SOLID);
         self.dots.push(vertex);
     }

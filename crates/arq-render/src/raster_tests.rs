@@ -13,6 +13,7 @@ use crate::scene::Scene;
 
 const DARK: Style = Style {
     background: [33, 40, 48],
+    lineweights: None,
 };
 
 fn p(x: f64, y: f64) -> Point2 {
@@ -182,6 +183,7 @@ fn colors_and_a_light_background() {
     cad.add_line(p(-30.0, -20.5), p(30.0, -20.5)).unwrap(); // row 70, ACI 7
     let light = Style {
         background: [250, 250, 250],
+        lineweights: None,
     };
     let img = render(&scene_of(&cad), &camera(), light);
     assert_eq!(pixel(&img, 50, 39), [255, 0, 0]);
@@ -496,6 +498,9 @@ impl Sink for Recorder {
     fn triangle(&mut self, _: (f32, f32), _: (f32, f32), _: (f32, f32)) {
         self.calls.push('t');
     }
+    fn wide(&mut self, _: (f32, f32), _: (f32, f32), _: f32) {
+        self.calls.push('w');
+    }
 }
 
 #[test]
@@ -576,6 +581,7 @@ fn an_ellipse_draws_the_pixels_its_chords_drew() {
     }
     let light = Style {
         background: [250, 250, 250],
+        lineweights: None,
     };
     for style in [DARK, light] {
         assert_eq!(
@@ -621,6 +627,7 @@ fn a_spline_draws_the_pixels_its_chords_drew() {
     let (exact, chords) = spline_and_chords();
     let light = Style {
         background: [250, 250, 250],
+        lineweights: None,
     };
     for style in [DARK, light] {
         assert_eq!(
@@ -655,6 +662,9 @@ impl Sink for TinySkia {
         self.fill.line_to(b.0, b.1);
         self.fill.line_to(c.0, c.1);
         self.fill.close();
+    }
+    fn wide(&mut self, _: (f32, f32), _: (f32, f32), _: f32) {
+        unreachable!("the former painter knew no lineweights");
     }
 }
 
@@ -741,6 +751,7 @@ fn a_drawing_paints_the_pixels_tiny_skia_painted() {
             DARK,
             Style {
                 background: [255, 255, 255],
+                lineweights: None,
             },
         ] {
             let expected = TinySkia::render(&scene, &camera, style);
@@ -877,4 +888,139 @@ fn a_blocks_contents_are_drawn_each_by_its_own_linetype() {
     // ByLayer on its HIDDEN layer: 3 on, 5 off.
     assert_eq!(pixel(&img, 21, 60), [255, 255, 255]);
     assert!(is_background(&img, 25, 60, DARK), "HIDDEN's first gap");
+}
+
+/// Lineweights shown at 100 %, LWDEFAULT 0.25 mm (ADR 0047).
+const SHOWN: Style = Style {
+    background: [33, 40, 48],
+    lineweights: Some(crate::LineweightDisplay {
+        default_mm: 0.25,
+        scale: 1.0,
+        pixel_ratio: 1.0,
+    }),
+};
+
+/// The rows lit in column `x`.
+fn lit_rows(img: &Image, x: u32, style: Style) -> Vec<u32> {
+    (0..img.height)
+        .filter(|&y| !is_background(img, x, y, style))
+        .collect()
+}
+
+/// A layer of `weight`, and a level line on it across the view at `y`.
+fn weighted_line(cad: &mut CadDocument, name: &str, weight: &str, y: f64) -> arq_core::EntityId {
+    let (layer, _) = cad.create_layer(name).unwrap();
+    cad.set_layer_lineweight(layer, weight).unwrap();
+    let (line, _) = cad.add_line(p(-40.0, y), p(40.0, y)).unwrap();
+    cad.set_entity_layer(&[line], layer).unwrap();
+    line
+}
+
+#[test]
+fn a_lineweight_is_drawn_as_wide_as_its_pixels_when_shown() {
+    let mut cad = CadDocument::new();
+    weighted_line(&mut cad, "half", "0.50 mm", -0.5); // 2 pixels, row 50
+    weighted_line(&mut cad, "thick", "2.11 mm", -30.5); // 8 pixels, row 80
+    let scene = scene_of(&cad);
+    let shown = render(&scene, &camera(), SHOWN);
+    let rows = lit_rows(&shown, 50, SHOWN);
+    let half: Vec<_> = rows.iter().copied().filter(|&y| y < 65).collect();
+    let thick: Vec<_> = rows.iter().copied().filter(|&y| y >= 65).collect();
+    assert_eq!(half.len(), 2, "{half:?}");
+    assert!(half.contains(&50), "{half:?}");
+    assert_eq!(thick.len(), 8, "{thick:?}");
+    assert!(thick.contains(&80), "{thick:?}");
+    // Square ends: half the width past each end, x -40 is column 10.
+    assert!(
+        !is_background(&shown, 7, 80, SHOWN),
+        "8 / 2 pixels past its start"
+    );
+    assert!(is_background(&shown, 4, 80, SHOWN), "no further");
+    // Not shown: one pixel each, as ever.
+    let hidden = render(&scene, &camera(), DARK);
+    assert_eq!(lit_rows(&hidden, 50, DARK), [50, 80]);
+}
+
+#[test]
+fn a_thin_line_crossing_a_wide_one_stays_on_top() {
+    let mut cad = CadDocument::new();
+    let (red, _) = cad.add_line(p(0.5, -40.0), p(0.5, 40.0)).unwrap();
+    cad.set_entity_color(&[red], Color::Index(1)).unwrap();
+    // Drawn after the red line, and wide: still under it.
+    weighted_line(&mut cad, "thick", "2.11 mm", -0.5);
+    let img = render(&scene_of(&cad), &camera(), SHOWN);
+    assert_eq!(
+        pixel(&img, 50, 50),
+        [255, 0, 0],
+        "the thin red over the wide"
+    );
+    assert_eq!(pixel(&img, 40, 50), [255, 255, 255], "the wide elsewhere");
+}
+
+#[test]
+fn default_takes_lwdefault_and_a_shown_hairline_draws_as_ever() {
+    let mut cad = CadDocument::new();
+    let (line, _) = cad.add_line(p(-40.0, -0.5), p(40.0, -0.5)).unwrap();
+    let (circle, _) = cad.add_circle(p(10.0, 20.0), 9.3).unwrap();
+    weighted_line(&mut cad, "thin", "0.25 mm", 10.5);
+    let scene = scene_of(&cad);
+    // Every lineweight one pixel: shown or not, the very same pixels.
+    assert!(render(&scene, &camera(), SHOWN) == render(&scene, &camera(), DARK));
+    // A wider LWDEFAULT widens what is drawn Default (layer 0's).
+    let wide_default = Style {
+        lineweights: Some(crate::LineweightDisplay {
+            default_mm: 0.53,
+            ..crate::LineweightDisplay::default()
+        }),
+        ..SHOWN
+    };
+    let img = render(&scene, &camera(), wide_default);
+    let near_line: Vec<_> = lit_rows(&img, 30, wide_default)
+        .into_iter()
+        .filter(|&y| (45..55).contains(&y))
+        .collect();
+    assert_eq!(near_line.len(), 2, "{near_line:?}");
+    let _ = (line, circle);
+}
+
+#[test]
+fn a_wide_dashed_line_keeps_its_gaps() {
+    let mut cad = CadDocument::new();
+    cad.load_linetypes(&[arq_core::LinetypeDefinition {
+        name: "DASHED".to_owned(),
+        description: "Dashed".to_owned(),
+        pattern: vec![10.0, -10.0],
+        complex: Vec::new(),
+    }])
+    .unwrap();
+    let line = weighted_line(&mut cad, "dashed", "1.00 mm", -0.5);
+    cad.set_entity_linetype(&[line], "DASHED").unwrap();
+    let img = render(&scene_of(&cad), &camera(), SHOWN);
+    // Dashes from x -40 (column 10): 10-20 drawn, 20-30 a gap, 30-40 drawn.
+    assert_eq!(lit_rows(&img, 15, SHOWN).len(), 4, "a dash, 4 pixels wide");
+    assert!(lit_rows(&img, 25, SHOWN).is_empty(), "the gap between");
+    assert_eq!(lit_rows(&img, 35, SHOWN).len(), 4);
+}
+
+#[test]
+fn a_point_on_a_wide_layer_is_still_drawn_as_its_cross() {
+    // A POINT of its own lineweight, 2.11 mm (group 370), as a file has it.
+    let dxf = "0\nSECTION\n2\nENTITIES\n0\nPOINT\n8\n0\n370\n211\n\
+               10\n0.5\n20\n-0.5\n30\n0\n0\nENDSEC\n0\nEOF\n";
+    let path = std::env::temp_dir().join(format!("wide-point-{}.dxf", std::process::id()));
+    std::fs::write(&path, dxf).unwrap();
+    let cad = CadDocument::open(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    let own: Vec<_> = cad
+        .document()
+        .model_space_styles()
+        .map(|s| s.lineweight)
+        .collect();
+    assert_eq!(own, [arq_core::LineweightSetting::Hundredths(211)]);
+    let img = render(&scene_of(&cad), &camera(), SHOWN);
+    assert!(
+        !is_background(&img, 50, 50, SHOWN),
+        "its cross, one pixel wide"
+    );
+    assert!(is_background(&img, 50, 54, SHOWN), "not 8 pixels wide");
 }

@@ -101,6 +101,8 @@ Autodesk's is not published; it can be tuned without changing D4.
 - **Linetypes:** a dashed wide stroke is drawn dash by dash, each dash a
   quadrilateral (#283's pattern traversal). A complex linetype's shapes and
   text stay one pixel wide, as AutoCAD draws them.
+- **One pixel always:** a point's cross and a placeholder's dashed outline
+  (found in delivery 2, 2026-11-29).
 - **Pixels:** the CPU and GPU tests compare the two pictures, wide strokes
   included.
 

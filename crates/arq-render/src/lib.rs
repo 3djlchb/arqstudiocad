@@ -22,6 +22,7 @@ mod gpu_overlay;
 mod gpu_probe;
 mod hairline;
 mod linetype;
+mod lineweights;
 mod outline;
 mod overlay;
 mod raster;
@@ -37,6 +38,7 @@ pub use gpu_probe::{
     probe_gpu_backend,
 };
 pub use linetype::{ComplexGlyph, GlyphRotationMode};
+pub use lineweights::LineweightDisplay;
 pub use outline::{
     ArrayOutline, Polyline, outline, path_outline, rectangular_array_outline, shapes_outline,
 };

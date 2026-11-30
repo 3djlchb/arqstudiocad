@@ -10,8 +10,8 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use arq_render::{
-    Camera, ComplexGlyph, GlyphRotationMode, GpuBackend, GpuRenderer, Overlay, OverlayItem,
-    OverlayLabel, Scene, Style, View, render,
+    Camera, ComplexGlyph, GlyphRotationMode, GpuBackend, GpuRenderer, LineweightDisplay, Overlay,
+    OverlayItem, OverlayLabel, Scene, Style, View, render,
 };
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
@@ -635,6 +635,41 @@ impl CadView {
     #[setter]
     fn set_background(&self, rgb: (u8, u8, u8)) {
         self.state().style.background = [rgb.0, rgb.1, rgb.2];
+    }
+
+    /// How lineweights are shown (ADR 0047): `(default_mm, scale,
+    /// pixel_ratio)`, LWDEFAULT in millimetres, the display scale (1.0 is
+    /// 100 %) and Qt's device pixel ratio; or `None`, every stroke one pixel
+    /// wide (LWDISPLAY off, as at first). A value not finite and positive
+    /// raises `ValueError`.
+    #[getter]
+    fn lineweights(&self) -> Option<(f64, f64, f64)> {
+        self.state()
+            .style
+            .lineweights
+            .map(|d| (d.default_mm, d.scale, d.pixel_ratio))
+    }
+
+    #[setter]
+    fn set_lineweights(&self, shown: Option<(f64, f64, f64)>) -> PyResult<()> {
+        let display = match shown {
+            None => None,
+            Some((default_mm, scale, pixel_ratio)) => {
+                let usable = |v: f64| v.is_finite() && v > 0.0;
+                if !(usable(default_mm) && usable(scale) && usable(pixel_ratio)) {
+                    return Err(PyValueError::new_err(format!(
+                        "lineweights {shown:?}: each a finite positive number"
+                    )));
+                }
+                Some(LineweightDisplay {
+                    default_mm,
+                    scale,
+                    pixel_ratio,
+                })
+            }
+        };
+        self.state().style.lineweights = display;
+        Ok(())
     }
 
     fn __repr__(&self) -> String {

@@ -281,3 +281,32 @@ fn entities_drawn_alike_share_one_style() {
     assert_eq!(*style(a).pattern, [2.0, -2.0]);
     assert!(style(plain).pattern.is_empty());
 }
+
+#[test]
+fn an_entry_is_drawn_with_its_lineweight_resolved() {
+    use arq_core::Lineweight;
+    let mut cad = CadDocument::new();
+    let (layer, _) = cad.create_layer("Half").unwrap();
+    cad.set_layer_lineweight(layer, "0.50 mm").unwrap();
+    let (by_layer, _) = cad.add_line(p(0.0, 0.0), p(8.0, 0.0)).unwrap();
+    let (on_zero, _) = cad.add_line(p(0.0, 1.0), p(8.0, 1.0)).unwrap();
+    cad.set_entity_layer(&[by_layer], layer).unwrap();
+    let scene = Scene::build(cad.document());
+    let weight = |id| {
+        scene
+            .entries()
+            .iter()
+            .find(|e| e.id == id)
+            .unwrap()
+            .style
+            .lineweight
+    };
+    assert_eq!(weight(by_layer), Lineweight::Hundredths(50), "its layer's");
+    assert_eq!(weight(on_zero), Lineweight::Default, "layer 0's, Default");
+    // A layer's lineweight changed: the scene follows.
+    let mut scene = scene;
+    let changes = cad.set_layer_lineweight(layer, "1.00 mm").unwrap();
+    assert!(scene.update(cad.document(), &changes));
+    let entry = scene.entries().iter().find(|e| e.id == by_layer).unwrap();
+    assert_eq!(entry.style.lineweight, Lineweight::Hundredths(100));
+}
