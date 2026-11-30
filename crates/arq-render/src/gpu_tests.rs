@@ -26,9 +26,11 @@ use crate::raster::render;
 
 const DARK: Style = Style {
     background: [33, 40, 48],
+    lineweights: None,
 };
 const LIGHT: Style = Style {
     background: [250, 250, 250],
+    lineweights: None,
 };
 const WHITE: [u8; 3] = [255, 255, 255];
 /// Below this difference from the background in every channel, a pixel is
@@ -701,4 +703,66 @@ fn every_card_of_a_backend_is_listed_and_one_checked_by_its_index() {
         "ARQ_GPU_TESTS=require but no card listed"
     );
     eprintln!("cards listed: {listed:?}");
+}
+
+#[test]
+fn the_gpu_draws_lineweights_as_the_cpu() {
+    let _gpu = one_at_a_time();
+    for antialias in [false, true] {
+        let Some(mut gpu) = renderer(antialias) else {
+            return;
+        };
+        draws_lineweights_as_the_cpu(&mut gpu);
+    }
+}
+
+/// Lineweights shown (ADR 0047 D4): lines 2 and 8 pixels wide, a circle 4
+/// wide, a wide dashed line, and a thin red line over them, at two zooms;
+/// then, not shown, the same drawing one pixel wide.
+fn draws_lineweights_as_the_cpu(gpu: &mut GpuRenderer) {
+    let shown = Style {
+        lineweights: Some(crate::LineweightDisplay::default()),
+        ..DARK
+    };
+    let mut cad = CadDocument::new();
+    cad.load_linetypes(&[arq_core::LinetypeDefinition {
+        name: "DASHED".to_owned(),
+        description: "Dashed".to_owned(),
+        pattern: vec![8.0, -6.0],
+        complex: Vec::new(),
+    }])
+    .unwrap();
+    let weighted = |cad: &mut CadDocument, name: &str, weight: &str| {
+        let (layer, _) = cad.create_layer(name).unwrap();
+        cad.set_layer_lineweight(layer, weight).unwrap();
+        layer
+    };
+    let half = weighted(&mut cad, "half", "0.50 mm");
+    let thick = weighted(&mut cad, "thick", "2.11 mm");
+    let one = weighted(&mut cad, "one", "1.00 mm");
+    let (a, _) = cad.add_line(p(-40.0, 30.5), p(40.0, 20.5)).unwrap();
+    let (b, _) = cad.add_line(p(-40.0, -30.5), p(40.0, -10.5)).unwrap();
+    let (c, _) = cad.add_circle(p(0.0, 0.0), 15.0).unwrap();
+    let (d, _) = cad.add_line(p(-40.0, 40.5), p(40.0, 40.5)).unwrap();
+    cad.set_entity_layer(&[a], half).unwrap();
+    cad.set_entity_layer(&[b], thick).unwrap();
+    cad.set_entity_layer(&[c, d], one).unwrap();
+    cad.set_entity_linetype(&[d], "DASHED").unwrap();
+    let (red, _) = cad.add_line(p(0.5, -45.0), p(0.5, 45.0)).unwrap();
+    cad.set_entity_color(&[red], Color::Index(1)).unwrap();
+    let scene = Scene::build(cad.document());
+    let mut camera = Camera::new(100, 100);
+    let white = [255, 255, 255];
+    let (cpu, img) = both(gpu, &scene, &camera, shown);
+    let lit = assert_same(&cpu, &img, shown, &[white, [255, 0, 0]], "lineweights");
+    // Every wide stroke drawn wide, not as a hairline: far more lit.
+    let (thin_cpu, thin_gpu) = both(gpu, &scene, &camera, DARK);
+    let thin = assert_same(&thin_cpu, &thin_gpu, DARK, &[white], "not shown");
+    assert!(lit > 2 * thin, "{lit} pixels shown, {thin} not");
+    // The thin red line on top of the wide one, on both.
+    assert_eq!(pixel(&img, 50, 72), [255, 0, 0]);
+    // Closer, the same widths in pixels: drawn again from what is kept.
+    camera.zoom_at(50.0, 50.0, 3.0);
+    let (cpu, img) = both(gpu, &scene, &camera, shown);
+    assert_same(&cpu, &img, shown, &[white], "lineweights, closer");
 }

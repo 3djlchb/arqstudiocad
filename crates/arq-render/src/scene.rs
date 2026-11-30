@@ -11,7 +11,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use arq_core::{
-    CadChangeSet, Document, DrawItem, EntityId, Shape, SpaceItem, pick_among, select_among,
+    CadChangeSet, Document, DrawItem, EntityId, EntityStyle, Lineweight, LineweightSetting, Shape,
+    SpaceItem, pick_among, select_among,
 };
 use arq_geometry::{Bounds2, Line, Point2};
 
@@ -27,6 +28,10 @@ pub(crate) struct Entry {
     /// The linetype it is drawn in, shared by every entity drawn alike: an
     /// entry stays small, as the renderers walk every one each frame.
     pub(crate) style: Arc<EntryStyle>,
+    /// Whether some of its items are drawn otherwise than `style` says: a
+    /// block's contents, each in its own, or a point's cross and a
+    /// placeholder, always one pixel wide.
+    pub(crate) item_styles: bool,
 }
 
 /// A linetype as an entity is drawn in it.
@@ -40,6 +45,8 @@ pub(crate) struct EntryStyle {
     pub(crate) scale: f64,
     /// The shapes of a complex linetype, once the application gave them.
     pub(crate) complex_glyphs: Vec<Arc<ComplexGlyph>>,
+    /// The lineweight it is drawn with (ADR 0047 D2).
+    pub(crate) lineweight: Lineweight,
 }
 
 impl EntryStyle {
@@ -50,6 +57,7 @@ impl EntryStyle {
             pattern: Arc::from([]),
             scale: 1.0,
             complex_glyphs: Vec::new(),
+            lineweight: Lineweight::Default,
         })
     }
 }
@@ -109,23 +117,24 @@ impl Scene {
         };
         // Entities come in runs on one layer and linetype: one like the one
         // before takes its style, without a lookup.
-        let mut previous: Option<(&str, &str, f64, Arc<EntryStyle>)> = None;
+        let mut previous: Option<(EntityStyle<'_>, Arc<EntryStyle>)> = None;
         let mut scene = Self {
             entries: drawn
                 .into_iter()
                 .map(|(id, own, items)| {
+                    // Alike but for its id: the same layer, linetype, scale
+                    // and lineweight.
+                    let alike = |a: &EntityStyle<'_>, b: &EntityStyle<'_>| {
+                        a.layer == b.layer
+                            && a.linetype == b.linetype
+                            && a.linetype_scale == b.linetype_scale
+                            && a.lineweight == b.lineweight
+                    };
                     let style = match (own, &previous) {
-                        (Some(own), Some((l, t, s, style)))
-                            if *l == own.layer
-                                && *t == own.linetype
-                                && *s == own.linetype_scale =>
-                        {
-                            style.clone()
-                        }
+                        (Some(own), Some((before, style))) if alike(&own, before) => style.clone(),
                         _ => {
                             let style = styles.of(own);
-                            previous =
-                                own.map(|o| (o.layer, o.linetype, o.linetype_scale, style.clone()));
+                            previous = own.map(|o| (o, style.clone()));
                             style
                         }
                     };
@@ -394,15 +403,17 @@ struct LineStyles<'a> {
     global: f64,
     /// Patterns by linetype name in capitals.
     definitions: HashMap<String, Arc<[f64]>>,
-    /// Each layer's linetype by the layer's name in capitals, read when
-    /// first needed: reading the layers counts their objects.
-    layers: Option<HashMap<String, String>>,
-    /// What a layer named so, as entities name it, draws ByLayer.
-    by_layer: HashMap<String, Arc<str>>,
+    /// Each layer's linetype and lineweight by the layer's name in
+    /// capitals, read when an entity first draws ByLayer.
+    layers: Option<HashMap<String, (String, Lineweight)>>,
+    /// The linetype and lineweight a layer named so, as entities name it,
+    /// gives what is drawn ByLayer on it.
+    by_layer: HashMap<String, (Arc<str>, Lineweight)>,
     /// A resolved name and its pattern, by that name as written.
     named: HashMap<String, (Arc<str>, Arc<[f64]>)>,
-    /// One style for every entity drawn alike: by name and scale.
-    styles: HashMap<(Arc<str>, u64), Arc<EntryStyle>>,
+    /// One style for every entity drawn alike: by name, scale and
+    /// lineweight.
+    styles: HashMap<(Arc<str>, u64, Lineweight), Arc<EntryStyle>>,
     continuous: Arc<EntryStyle>,
 }
 
@@ -433,6 +444,7 @@ impl<'a> LineStyles<'a> {
             layer,
             linetype,
             linetype_scale: scale,
+            lineweight,
             ..
         }) = own
         else {
@@ -440,39 +452,54 @@ impl<'a> LineStyles<'a> {
         };
         let (name, pattern) = self.resolve(layer, linetype);
         let scale = pattern_scale(scale, self.global);
+        // At the top level: ByBlock is the default (ADR 0047 D2).
+        let on_layer = match lineweight {
+            LineweightSetting::ByLayer => self.layer(layer).1,
+            _ => Lineweight::Default,
+        };
+        let lineweight = lineweight.resolve(on_layer, None);
         self.styles
-            .entry((name.clone(), scale.to_bits()))
+            .entry((name.clone(), scale.to_bits(), lineweight))
             .or_insert_with(|| {
                 Arc::new(EntryStyle {
                     name,
                     pattern,
                     scale,
                     complex_glyphs: Vec::new(),
+                    lineweight,
                 })
             })
             .clone()
     }
 
+    /// What `layer` gives what is drawn ByLayer on it: its linetype's name
+    /// and its lineweight.
+    fn layer(&mut self, layer: &str) -> (Arc<str>, Lineweight) {
+        if let Some(found) = self.by_layer.get(layer) {
+            return found.clone();
+        }
+        let doc = self.doc;
+        let layers = self.layers.get_or_insert_with(|| {
+            doc.layers_uncounted()
+                .into_iter()
+                .map(|l| {
+                    let style = (l.linetype().to_uppercase(), l.drawn_lineweight());
+                    (l.name().to_uppercase(), style)
+                })
+                .collect()
+        });
+        let found = layers.get(&layer.to_uppercase()).map_or_else(
+            || ("CONTINUOUS".into(), Lineweight::Default),
+            |(name, lineweight)| (Arc::from(name.as_str()), *lineweight),
+        );
+        self.by_layer.insert(layer.to_owned(), found.clone());
+        found
+    }
+
     /// The name and pattern of an own linetype on `layer`.
     fn resolve(&mut self, layer: &str, linetype: &str) -> (Arc<str>, Arc<[f64]>) {
         let name: Arc<str> = if linetype.eq_ignore_ascii_case("ByLayer") {
-            if let Some(name) = self.by_layer.get(layer) {
-                name.clone()
-            } else {
-                let doc = self.doc;
-                let layers = self.layers.get_or_insert_with(|| {
-                    doc.layers_uncounted()
-                        .into_iter()
-                        .map(|l| (l.name().to_uppercase(), l.linetype().to_uppercase()))
-                        .collect()
-                });
-                let name: Arc<str> = layers
-                    .get(&layer.to_uppercase())
-                    .map_or("CONTINUOUS", String::as_str)
-                    .into();
-                self.by_layer.insert(layer.to_owned(), name.clone());
-                name
-            }
+            self.layer(layer).0
         } else {
             linetype.into()
         };
@@ -533,11 +560,15 @@ fn entry(id: EntityId, items: Vec<DrawItem>, style: Arc<EntryStyle>) -> Entry {
         .iter()
         .map(|i| shape_bounds(&i.shape))
         .reduce(Bounds2::union);
+    let item_styles = items.iter().any(|i| {
+        i.linetype.is_some() || matches!(i.shape, Shape::Point(_) | Shape::Placeholder(_))
+    });
     Entry {
         id,
         items,
         bounds,
         style,
+        item_styles,
     }
 }
 
