@@ -42,6 +42,7 @@ __all__ = [
     "Event",
     "EventBus",
     "LanguageChanged",
+    "LineweightDisplayChanged",
     "OptionsChanged",
     "SelectionChanged",
     "Subscription",
@@ -128,6 +129,15 @@ class DocumentChanged(Event):
 
     document_id: int
     changes: CadChangeSet
+
+
+@dataclass(frozen=True, slots=True)
+class LineweightDisplayChanged(Event):
+    """A document's lineweights were shown or hidden (LWDISPLAY, ADR 0047
+    D1): kept in the drawing, but no edit of it."""
+
+    document_id: int
+    shown: bool
 
 
 @dataclass(frozen=True, slots=True)

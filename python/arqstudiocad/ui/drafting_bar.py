@@ -1,8 +1,11 @@
 """The status bar's drafting switches (ADR 0016 D5): running object snaps
 (F3; a right click chooses which) and ORTHO (F8), shown and changed as the
-session's :class:`~arqstudiocad.drafting.Drafting` says. Each shows its
+session's :class:`~arqstudiocad.drafting.Drafting` says; and the active
+drawing's Show/Hide Lineweight (ADR 0047 D1). Each shows its
 icon where the theme has one, and while on, the panels' selection focus,
 as the ribbon's toggles (maintainer, 2026-10-25)."""
+
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QAction, QKeySequence
@@ -18,6 +21,9 @@ from arqstudiocad.ui.panel_style import toggle_focus_style
 from arqstudiocad.ui.popup import popup
 from arqstudiocad.ui.theme import Theme
 from arqstudiocad.ui.viewport import snap_name
+
+if TYPE_CHECKING:
+    from arqstudiocad.session import Session
 
 
 class DraftingBar(QWidget):
@@ -114,3 +120,54 @@ class DraftingBar(QWidget):
         self._drafting.set_snaps(
             frozenset(k for k, action in self.snap_actions.items() if action.isChecked())
         )
+
+
+class LineweightSwitch(QWidget):
+    """Show/Hide Lineweight (LWDISPLAY, ADR 0047 D1), the status bar's
+    switch for the active drawing: it shows that drawing's setting and
+    changes it, saved with the drawing but no edit of it. Disabled while no
+    drawing is open."""
+
+    def __init__(
+        self, session: "Session", events: QtEventBridge, parent: QWidget | None = None
+    ) -> None:
+        super().__init__(parent)
+        self.setObjectName("lineweight_switch")
+        self._session = session
+        self.action = QAction(self)
+        self.action.setCheckable(True)
+        self.action.toggled.connect(self._toggled)
+        self.button = QToolButton()
+        self.button.setDefaultAction(self.action)
+        self.button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        # On: the selection focus, as the other switches.
+        self.button.setStyleSheet(toggle_focus_style())
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.button)
+        for signal in (
+            events.active_document_changed,
+            events.lineweight_display_changed,
+            events.document_closed,
+        ):
+            signal.connect(lambda _event: self.show_active())
+        self.retranslate()
+        self.show_active()
+
+    def retranslate(self) -> None:
+        self.action.setText(tr("LWT"))
+        self.action.setToolTip(tr("Show/Hide Lineweight (LWDISPLAY)"))
+
+    def show_active(self) -> None:
+        """Shows the active drawing's setting without echoing it back."""
+        document = self._session.active
+        shown = document is not None and document.is_open and document.lineweight_display
+        self.action.setEnabled(document is not None)
+        self.action.blockSignals(True)
+        self.action.setChecked(shown)
+        self.action.blockSignals(False)
+
+    def _toggled(self, on: bool) -> None:
+        document = self._session.active
+        if document is not None:
+            self._session.set_lineweight_display(document, on)

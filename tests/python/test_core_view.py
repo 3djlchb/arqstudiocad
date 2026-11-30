@@ -188,6 +188,8 @@ def test_lineweights_are_drawn_wide_when_the_view_shows_them(doc: CadDocument) -
     assert wide > 3 * thin, (thin, wide)
     view.lineweights = None
     assert lit(view.render()) == thin
-    for wrong in [(0.0, 1.0, 1.0), (0.25, -1.0, 1.0), (0.25, 1.0, math.nan)]:
+    for wrong in [(-0.1, 1.0, 1.0), (0.25, 0.0, 1.0), (0.25, 1.0, math.nan)]:
         with pytest.raises(ValueError):
             view.lineweights = wrong
+    view.lineweights = (0.0, 1.0, 1.0)  # LWDEFAULT 0.00 mm, as AutoCAD allows
+    assert view.lineweights == (0.0, 1.0, 1.0)
