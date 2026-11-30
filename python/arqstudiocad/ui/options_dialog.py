@@ -4,7 +4,7 @@ Reset section, OK, Apply and Cancel. Modal; it remembers its size and the
 last section shown. Only settings whose feature exists are shown: this
 version holds General (language and theme), Display (the crosshair, the
 snap markers' and command line's colors, the block editor's background, the
-renderer and its antialiasing)
+lineweights' default and display scale, the renderer and its antialiasing)
 and User preferences (the wheel's zoom, what a right-click in model space
 does).
 """
@@ -59,6 +59,10 @@ from arqstudiocad.ui.options_widgets import ColorField, CrosshairPreview, color_
 from arqstudiocad.ui.theme import THEMES, Theme, theme_title
 from arqstudiocad.ui.viewport import (
     BLOCK_EDITOR_BACKGROUND,
+    LINEWEIGHT_DEFAULT_MM,
+    LINEWEIGHT_SCALE,
+    LINEWEIGHT_SCALES,
+    LINEWEIGHTS_MM,
     MARKER,
     MODEL_SPACE_BACKGROUND,
     WHEEL_PERCENT,
@@ -106,6 +110,11 @@ class Options:
     command_line_color: str = ""
     #: Always a color.
     block_editor_background: str = QColor(*BLOCK_EDITOR_BACKGROUND).name()
+    #: Lineweights (ADR 0047 D2): LWDEFAULT, the width of ``Default``, in
+    #: millimetres, one of AutoCAD's; and the display scale in model space,
+    #: in percent. Shown while a drawing's LWDISPLAY is on.
+    lineweight_default: float = LINEWEIGHT_DEFAULT_MM
+    lineweight_scale: int = LINEWEIGHT_SCALE
     #: What draws the viewports (ADR 0034 D5): the graphics card (automatic,
     #: the CPU, or a card's name) and its graphics API (automatic or a
     #: backend); and whether the graphics card antialiases.
@@ -130,6 +139,8 @@ SECTIONS: dict[str, tuple[str, ...]] = {
         "marker_color",
         "command_line_color",
         "block_editor_background",
+        "lineweight_default",
+        "lineweight_scale",
     ),
     "user_preferences": ("zoom_wheel_reversed", "zoom_factor", "right_click"),
     "graphics": ("graphics_card", "renderer", "antialias"),
@@ -182,6 +193,19 @@ def checked(name: str, saved: object) -> Any:
         except ValueError:
             return None
         return number if low <= number <= high else None
+    if name == "lineweight_default":
+        try:
+            width = float(str(saved))
+        except ValueError:
+            return None
+        return next((mm for mm in LINEWEIGHTS_MM if abs(mm - width) < 1e-9), None)
+    if name == "lineweight_scale":
+        try:
+            percent = int(str(saved))
+        except ValueError:
+            return None
+        low, high = LINEWEIGHT_SCALES
+        return percent if low <= percent <= high else None
     if name == "renderer":
         return saved if saved in renderer_settings() else None
     if name == "graphics_card":
@@ -464,6 +488,35 @@ class OptionsDialog(QDialog):
             self.block_editor_group,
             [(self.block_editor_label, self.block_editor_background)],
         )
+        self.lineweight_group = QGroupBox()
+        self.lineweight_default_label = QLabel()
+        self.lineweight_default = QComboBox()
+        self.lineweight_default.setObjectName("lineweight_default")
+        self.lineweight_default.currentIndexChanged.connect(self._changed)
+        self.lineweight_scale_label = QLabel()
+        self.lineweight_scale = with_cad_numbers(QSpinBox())
+        self.lineweight_scale.setObjectName("lineweight_scale")
+        self.lineweight_scale.setRange(*LINEWEIGHT_SCALES)
+        self.lineweight_scale.setSingleStep(25)
+        self.lineweight_scale.valueChanged.connect(self._changed)
+        scale_box = QWidget()
+        scale_row = QHBoxLayout(scale_box)
+        scale_row.setContentsMargins(0, 0, 0, 0)
+        scale_row.addWidget(self.lineweight_scale)
+        scale_row.addWidget(QLabel("%"))
+        scale_row.addStretch(1)
+        self.lineweight_help = QLabel()
+        self.lineweight_help.setWordWrap(True)
+        self._group(
+            rows,
+            self.lineweight_group,
+            [
+                (self.lineweight_default_label, self.lineweight_default),
+                (self.lineweight_scale_label, scale_box),
+            ],
+            [self.lineweight_help],
+        )
+        self._helps.append(self.lineweight_help)
         self._helps += [self.size_help, self.preview_caption]
         for field in self._color_fields():
             field.changed.connect(self._changed)
@@ -649,6 +702,16 @@ class OptionsDialog(QDialog):
         )
         self.block_editor_group.setTitle(tr("Block editor"))
         self.block_editor_label.setText(tr("Background color"))
+        self.lineweight_group.setTitle(tr("Lineweight"))
+        self.lineweight_default_label.setText(tr("Default lineweight (LWDEFAULT)"))
+        self.lineweight_scale_label.setText(tr("Display scale in model space"))
+        self.lineweight_scale.setAccessibleName(tr("Lineweight display scale, in percent"))
+        self.lineweight_help.setText(
+            tr(
+                "Lineweights show while a drawing's Show/Hide Lineweight is on, in the "
+                "status bar (LWDISPLAY)."
+            )
+        )
         self.session_group.setTitle(tr("This session"))
         self.session_card_label.setText(tr("Graphics card"))
         self.session_driver_label.setText(tr("Driver"))
@@ -716,6 +779,13 @@ class OptionsDialog(QDialog):
             )
             for field in self._color_fields():
                 field.set_value(getattr(self.pending, self._field_name(field)))
+            self.lineweight_default.clear()
+            for mm in LINEWEIGHTS_MM:
+                self.lineweight_default.addItem(f"{mm:.2f} mm", mm)
+            self.lineweight_default.setCurrentIndex(
+                max(0, self.lineweight_default.findData(self.pending.lineweight_default))
+            )
+            self.lineweight_scale.setValue(self.pending.lineweight_scale)
             self._fill_cards()
             self.antialias.setChecked(self.pending.antialias)
         finally:
@@ -858,6 +928,7 @@ class OptionsDialog(QDialog):
         theme = self.theme.currentData()
         right_click = self.right_click.currentData()
         kind = self.crosshair_type.currentData()
+        lineweight = self.lineweight_default.currentData()
         renderer = self.renderer.currentData()
         card = self.card.currentData()
         self.pending = replace(
@@ -869,6 +940,10 @@ class OptionsDialog(QDialog):
             zoom_factor=self.zoom_spin.value(),
             crosshair_size=self.size_spin.value(),
             crosshair_type=kind if kind in CROSSHAIR_TYPES else self.pending.crosshair_type,
+            lineweight_default=(
+                float(lineweight) if lineweight is not None else self.pending.lineweight_default
+            ),
+            lineweight_scale=self.lineweight_scale.value(),
             graphics_card=str(card) if card else self.pending.graphics_card,
             renderer=renderer if renderer in renderer_settings() else self.pending.renderer,
             antialias=self.antialias.isChecked(),

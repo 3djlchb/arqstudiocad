@@ -640,8 +640,9 @@ impl CadView {
     /// How lineweights are shown (ADR 0047): `(default_mm, scale,
     /// pixel_ratio)`, LWDEFAULT in millimetres, the display scale (1.0 is
     /// 100 %) and Qt's device pixel ratio; or `None`, every stroke one pixel
-    /// wide (LWDISPLAY off, as at first). A value not finite and positive
-    /// raises `ValueError`.
+    /// wide (LWDISPLAY off, as at first). A value not finite, or not
+    /// positive (but LWDEFAULT, which may be 0.00 mm, as AutoCAD's), raises
+    /// `ValueError`.
     #[getter]
     fn lineweights(&self) -> Option<(f64, f64, f64)> {
         self.state()
@@ -656,9 +657,11 @@ impl CadView {
             None => None,
             Some((default_mm, scale, pixel_ratio)) => {
                 let usable = |v: f64| v.is_finite() && v > 0.0;
-                if !(usable(default_mm) && usable(scale) && usable(pixel_ratio)) {
+                let default_usable = default_mm.is_finite() && default_mm >= 0.0;
+                if !(default_usable && usable(scale) && usable(pixel_ratio)) {
                     return Err(PyValueError::new_err(format!(
-                        "lineweights {shown:?}: each a finite positive number"
+                        "lineweights {shown:?}: a default of 0 mm or more, a scale and a \
+                         pixel ratio above 0, all finite"
                     )));
                 }
                 Some(LineweightDisplay {

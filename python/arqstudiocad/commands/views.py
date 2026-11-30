@@ -1,5 +1,6 @@
 """The view commands of ADR 0030: -VIEW sees the model from one of
-AutoCAD's preset views, PLAN from above again.
+AutoCAD's preset views, PLAN from above again; and LWDISPLAY, which shows or
+hides the drawing's lineweights (ADR 0047).
 
 The views are wireframe, projected by the core. In every view a picked
 point falls on the XY plane, except where the view sees it edge on (Front,
@@ -90,6 +91,27 @@ def _show(ctx: CommandContext, control: ViewControl, name: str) -> None:
 
 
 #: The view commands, with AutoCAD's alias.
-VIEW_COMMANDS = (Command("-VIEW", view, ("-V",)), Command("PLAN", plan))
+def lwdisplay(ctx: CommandContext) -> CommandScript:
+    """LWDISPLAY (ADR 0047 D1): shows (1) or hides (0) the drawing's
+    lineweights, as AutoCAD's system variable; saved with the drawing, but
+    no edit of it, as the status bar's Show/Hide Lineweight."""
+    document = ctx.document()
+    while True:
+        value = yield ctx.number(
+            tr("Enter new value for LWDISPLAY"),
+            default=1 if document.lineweight_display else 0,
+            zero=True,
+        )
+        if value in (0, 1):
+            break
+        ctx.message(tr("LWDISPLAY is 0 (lineweights hidden) or 1 (shown)."))
+    ctx.session.set_lineweight_display(document, value == 1)
+
+
+VIEW_COMMANDS = (
+    Command("-VIEW", view, ("-V",)),
+    Command("PLAN", plan),
+    Command("LWDISPLAY", lwdisplay),
+)
 
 __all__ = ["EDGE_ON", "VIEWS", "VIEW_COMMANDS", "view_titles"]
