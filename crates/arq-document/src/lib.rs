@@ -47,6 +47,7 @@ mod kept_view;
 mod layers;
 mod light_glyph;
 mod linetypes;
+mod lineweights;
 mod matching;
 mod measuring;
 mod model;
@@ -76,7 +77,7 @@ pub use change::{Change, ChangeSet};
 pub use combining::{Combination, Combined};
 pub use document::Document;
 pub use drawing::{DrawItem, LineStyle, Shape, SpaceItem};
-pub use entities::EntityLinetype;
+pub use entities::EntityStyle;
 pub use entity::{Color, Entity, EntityId, PlanGeometry, PolylineStyle, TextData};
 pub use error::{DocumentError, DocumentResult};
 pub use extruding::{Extruded, Unextruded};
@@ -89,6 +90,7 @@ pub use linetypes::{
     LinetypeComplexContent, LinetypeComplexDefinition, LinetypeDefinition, LinetypeRotationMode,
     parse_linetype_file,
 };
+pub use lineweights::{Lineweight, LineweightSetting};
 pub use matching::MatchSettings;
 pub use measuring::{SolidMeasures, Unmeasured};
 pub use pick::{pick_among, select_among};

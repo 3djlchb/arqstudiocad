@@ -45,6 +45,9 @@ pub struct CadDocument {
     /// brings back all the tables as they were, the viewport's too, so it
     /// is kept again after.
     kept_view: Option<KeptViewArgs>,
+    /// LWDISPLAY as last set (ADR 0047 D1), kept again after an undo or a
+    /// redo for the same reason.
+    lineweight_display: Option<bool>,
 }
 
 /// What [`CadDocument::keep_view`] was given.
@@ -73,6 +76,7 @@ impl CadDocument {
             next_serial: 1,
             saved: 0,
             kept_view: None,
+            lineweight_display: None,
         }
     }
 
@@ -133,9 +137,21 @@ impl CadDocument {
         Ok(())
     }
 
-    /// The view last kept, again: undone or redone changes may have brought
-    /// back the viewport as it was before it.
+    /// Shows or hides lineweights (LWDISPLAY, ADR 0047 D1), saved with the
+    /// drawing. Not an edit: no undo step, and the drawing stays as
+    /// modified as it was.
+    pub fn set_lineweight_display(&mut self, shown: bool) {
+        self.doc.set_lineweight_display(shown);
+        self.lineweight_display = Some(shown);
+    }
+
+    /// The view last kept and LWDISPLAY as last set, again: undone or
+    /// redone changes may have brought back the viewport and the header as
+    /// they were before them.
     fn keep_view_again(&mut self) -> CadResult<()> {
+        if let Some(shown) = self.lineweight_display {
+            self.doc.set_lineweight_display(shown);
+        }
         match self.kept_view {
             Some((direction, center, height)) => {
                 Ok(self.doc.keep_view(direction, center, height)?)

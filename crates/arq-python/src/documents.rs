@@ -637,6 +637,22 @@ impl CadDocument {
         self.read(|cad| cad.document().text_size())
     }
 
+    /// Whether the drawing shows lineweights (LWDISPLAY, ADR 0047 D1): kept
+    /// in the file, off in a new drawing. Setting it is not an edit: no undo
+    /// step, and the drawing stays as modified as it was.
+    #[getter]
+    fn lineweight_display(&self) -> PyResult<bool> {
+        self.read(|cad| cad.document().lineweight_display())
+    }
+
+    #[setter]
+    fn set_lineweight_display(&self, shown: bool) -> PyResult<()> {
+        self.edit(|cad| {
+            cad.set_lineweight_display(shown);
+            Ok(())
+        })
+    }
+
     /// The layer new entities go to.
     #[getter]
     fn current_layer(&self) -> PyResult<CadLayerInfo> {
