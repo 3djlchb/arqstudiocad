@@ -19,9 +19,14 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
 
+# Each job stops at a limit a few times its longest run, so a runner that
+# hangs fails the job in minutes, to be run again, instead of holding the
+# pull request for GitHub's six hours (a macOS runner hung on #272).
+# Longest successful runs: 4.4 min; an installer built cold takes longer.
 jobs:
   windows:
     name: Windows ${{ matrix.arch }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -51,6 +56,7 @@ jobs:
 
   linux:
     name: Linux ${{ matrix.arch }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -85,6 +91,7 @@ jobs:
 
   macos:
     name: macOS universal2
+    timeout-minutes: 60
     runs-on: macos-15
     env:
       PYTHON_VERSION: "3.13.16"
