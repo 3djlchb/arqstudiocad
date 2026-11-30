@@ -782,3 +782,53 @@ def test_selected_spline_properties_show_it_and_edit_a_point(window: MainWindow)
     window.session.select(document, [spline_id])
     rows = dict(panel.rows())
     assert rows["Method"] == "*Varies*" and "X" not in rows
+
+
+def test_selection_properties_edit_linetype_and_its_scale(window: MainWindow) -> None:
+    """As AutoCAD's Properties palette: the linetype chosen among ByLayer,
+    ByBlock and the loaded ones, each with its preview; its own scale
+    typed; each change one undo step for the whole selection."""
+    window.runner.execute("NEW")
+    document = window.session.active
+    assert document is not None
+    document.load_linetypes([("DASHED", "Dashed", [1.0, -1.0]), ("CENTER", "Center", [2.0, -1.0])])
+    line_id, _ = document.add_line((0, 0), (10, 0))
+    circle_id, changes = document.add_circle((5, 5), 2)
+    document.set_entity_linetype([circle_id], "center")
+    window.session.report(document, changes)
+    window.session.select(document, [line_id, circle_id])
+
+    panel = window.properties_panel
+    rows = dict(panel.rows())
+    assert rows["Linetype"] == "*Varies*"
+    assert rows["Linetype scale"] == "1"
+    combo = panel.grid.tree.itemWidget(property_item(window, "Linetype"), 1)
+    assert isinstance(combo, QComboBox)
+    items = [combo.itemText(index) for index in range(combo.count())]
+    assert items[:3] == ["*Varies*", "ByLayer", "ByBlock"]
+    assert {"Continuous", "DASHED", "CENTER"} <= set(items[3:])
+    dashed = combo.findData("DASHED")
+    assert not combo.itemIcon(dashed).isNull(), "each linetype shows its line"
+
+    combo.setCurrentIndex(dashed)
+    entities = document.get_entities([line_id, circle_id])
+    assert [entity.linetype for entity in entities] == ["DASHED", "DASHED"]
+    assert document.undo_history[-1] == "CHPROP"
+    assert dict(panel.rows())["Linetype"] == "DASHED"
+
+    property_item(window, "Linetype scale").setText(1, "2.5")
+    entities = document.get_entities([line_id, circle_id])
+    assert [entity.linetype_scale for entity in entities] == [2.5, 2.5]
+    # Not a scale: refused, said, nothing changed.
+    for wrong in ("0", "-1", "abc", "2,5"):
+        property_item(window, "Linetype scale").setText(1, wrong)
+        assert [e.linetype_scale for e in document.get_entities([line_id])] == [2.5], wrong
+        assert last_line(window).endswith("The linetype scale must be a number greater than 0.")
+    assert dict(panel.rows())["Linetype scale"] == "2.5"
+
+    # One undo step each, for both entities at once.
+    window.runner.execute("UNDO")
+    assert [e.linetype_scale for e in document.get_entities([line_id, circle_id])] == [1.0, 1.0]
+    window.runner.execute("UNDO")
+    entities = document.get_entities([line_id, circle_id])
+    assert [entity.linetype for entity in entities] == ["ByLayer", "CENTER"]
