@@ -50,6 +50,13 @@ impl CadEntityInfo {
         self.0.linetype()
     }
 
+    /// Its own linetype scale (CELTSCALE when it was drawn), which the
+    /// drawing's LTSCALE multiplies.
+    #[getter]
+    fn linetype_scale(&self) -> f64 {
+        self.0.linetype_scale()
+    }
+
     /// Its lineweight in millimeters or a special value such as `ByLayer`.
     #[getter]
     fn lineweight(&self) -> &str {

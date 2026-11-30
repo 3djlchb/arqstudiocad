@@ -1792,6 +1792,23 @@ impl CadDocument {
         self.change(|cad| cad.set_entity_color(&entity_ids, color.0))
     }
 
+    /// Sets the linetype of entities (CHPROP): `ByLayer`, `ByBlock` or one
+    /// loaded in the drawing, in any case. A name not loaded, or an entity
+    /// on a locked layer, changes nothing.
+    fn set_entity_linetype(&self, entity_ids: Vec<EntityId>, name: &str) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.set_entity_linetype(&entity_ids, name))
+    }
+
+    /// Sets the entities' own linetype scale (CHPROP), a finite number
+    /// above zero; anything else changes nothing.
+    fn set_entity_linetype_scale(
+        &self,
+        entity_ids: Vec<EntityId>,
+        scale: f64,
+    ) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.set_entity_linetype_scale(&entity_ids, scale))
+    }
+
     /// Creates a layer with AutoCAD's defaults; returns its id.
     fn create_layer(&self, name: &str) -> PyResult<(LayerId, CadChangeSet)> {
         self.create(|cad| cad.create_layer(name))

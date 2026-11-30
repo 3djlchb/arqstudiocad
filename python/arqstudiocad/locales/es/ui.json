@@ -1036,6 +1036,7 @@
   "The height must be a number.": "La altura debe ser un número.",
   "The layers panel is not available here.": "El panel de capas no está disponible aquí.",
   "The linetype manager is not available here.": "El administrador de tipos de línea no está disponible aquí.",
+  "The linetype scale must be a number greater than 0.": "La escala de tipo de línea debe ser un número mayor que 0.",
   "The linetype was loaded, but these SHX shapes could not be resolved: {files}": "Se cargó el tipo de línea, pero no se pudieron resolver estas formas SHX: {files}",
   "The object cannot take that shape.": "El objeto no puede tomar esa forma.",
   "The properties panel is not available here.": "El panel de propiedades no está disponible aquí.",
