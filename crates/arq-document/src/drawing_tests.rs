@@ -1658,3 +1658,57 @@ fn layers_are_matched_in_any_case_from_one_entity_to_the_next() {
         ]
     );
 }
+
+#[test]
+fn a_blocks_contents_are_drawn_each_by_its_own_lineweight() {
+    // Block GROSOR: four lines one unit apart, lineweight (370) ByBlock,
+    // ByLayer on MUROS, 0.35 mm and Default; inserted at 0.70 mm.
+    let line = |y: &'static str, layer: &'static str, weight: &'static str| -> Vec<&'static str> {
+        vec![
+            "0", "LINE", "8", layer, "370", weight, "10", "0", "20", y, "30", "0", "11", "5", "21",
+            y, "31", "0",
+        ]
+    };
+    let mut block = vec![
+        "0", "BLOCK", "8", "0", "2", "GROSOR", "70", "0", "10", "0", "20", "0", "30", "0", "3",
+        "GROSOR",
+    ];
+    block.extend(line("0", "0", "-2"));
+    block.extend(line("1", "MUROS", "-1"));
+    block.extend(line("2", "0", "35"));
+    block.extend(line("3", "0", "-3"));
+    block.extend(["0", "ENDBLK", "8", "0"]);
+    let insert = [
+        "0", "INSERT", "8", "0", "370", "70", "2", "GROSOR", "10", "0", "20", "0", "30", "0",
+    ];
+    let mut doc = dxf(LAYERS, &[&block], &[&insert]);
+    let muros = doc
+        .layers()
+        .into_iter()
+        .find(|l| l.name() == "MUROS")
+        .unwrap();
+    doc.set_layer_lineweight(muros.id(), "0.50 mm").unwrap();
+
+    let by_row: Vec<_> = shapes(&doc)
+        .iter()
+        .filter_map(|item| match item.shape {
+            Shape::Line(l) => Some((
+                l.start().y().round() as i32,
+                item.linetype.as_ref().map(|style| style.lineweight),
+            )),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        by_row,
+        [
+            (0, Some(Lineweight::Hundredths(70))), // ByBlock: the insert's
+            (1, Some(Lineweight::Hundredths(50))), // ByLayer: MUROS's
+            (2, Some(Lineweight::Hundredths(35))),
+            (3, Some(Lineweight::Default)),
+        ]
+    );
+    // The insert itself, at the top level, as the document gives it.
+    let own: Vec<_> = doc.model_space_styles().map(|s| s.lineweight).collect();
+    assert_eq!(own, [LineweightSetting::Hundredths(70)]);
+}

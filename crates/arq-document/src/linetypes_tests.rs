@@ -216,13 +216,20 @@ fn an_entitys_linetype_reads_the_same_without_building_the_entity() {
         })
         .collect();
     let read: Vec<_> = doc
-        .model_space_linetypes()
-        .map(|(id, layer, linetype, scale)| (id, layer.to_owned(), linetype.to_owned(), scale))
+        .model_space_styles()
+        .map(|o| {
+            (
+                o.id,
+                o.layer.to_owned(),
+                o.linetype.to_owned(),
+                o.linetype_scale,
+            )
+        })
         .collect();
     assert_eq!(read, expected);
     assert_eq!(read[0].2, "ByLayer", "{by_layer} on its layer's linetype");
     assert_eq!((read[1].2.as_str(), read[1].3), ("DASHED", 2.5));
-    assert_eq!(doc.entity_linetype(own).map(|o| o.2), Some("DASHED"));
+    assert_eq!(doc.entity_style(own).map(|o| o.linetype), Some("DASHED"));
 
     // The layers alike, but for their counts.
     let strip = |layers: Vec<crate::Layer>| -> Vec<_> {

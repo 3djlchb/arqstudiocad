@@ -15,6 +15,7 @@ use crate::entity::Color;
 use crate::entity::{Entity, EntityId, PlanGeometry, PolylineStyle};
 use crate::error::{DocumentError, DocumentResult};
 use crate::layers::LayerId;
+use crate::lineweights::LineweightSetting;
 use crate::ocs::{PlanNormal, plan_normal};
 use crate::translate::{
     attachment_named, attribute_as_text, bounds_of, color_to_codec, edit_text, handle,
@@ -1165,19 +1166,18 @@ impl Document {
             .collect()
     }
 
-    /// Each model-space entity's layer, own linetype (`ByLayer` when the
-    /// codec leaves it empty, as [`Entity::linetype`] reads it) and own
-    /// linetype scale, in drawing order: what a viewport needs to draw it in
-    /// its linetype, read without building its [`Entity`], whose box a
-    /// block reference's contents must be drawn to know.
-    pub fn model_space_linetypes(&self) -> impl Iterator<Item = EntityLinetype<'_>> + '_ {
-        self.cad().model_space_entities().map(entity_linetype)
+    /// Each model-space entity's own [`EntityStyle`], in drawing order: what
+    /// a viewport needs to draw it in its linetype and lineweight, read
+    /// without building its [`Entity`], whose box a block reference's
+    /// contents must be drawn to know.
+    pub fn model_space_styles(&self) -> impl Iterator<Item = EntityStyle<'_>> + '_ {
+        self.cad().model_space_entities().map(entity_style)
     }
 
-    /// [`Self::model_space_linetypes`] for one entity; `None` if no entity
-    /// has this id.
-    pub fn entity_linetype(&self, id: EntityId) -> Option<EntityLinetype<'_>> {
-        self.cad().get_entity(handle(id)).map(entity_linetype)
+    /// [`Self::model_space_styles`] for one entity; `None` if no entity has
+    /// this id.
+    pub fn entity_style(&self, id: EntityId) -> Option<EntityStyle<'_>> {
+        self.cad().get_entity(handle(id)).map(entity_style)
     }
 
     /// An engine entity as the core sees it; a block reference or a
@@ -1828,24 +1828,39 @@ pub(crate) fn new_spline(
     Ok(sp)
 }
 
-/// An entity's id, layer, own linetype (`ByLayer` for an empty one) and own
-/// linetype scale, as [`Entity`] reads them.
-pub type EntityLinetype<'a> = (EntityId, &'a str, &'a str, f64);
+/// What an entity sets for itself to be drawn with, as [`Entity`] reads it:
+/// its layer, and its own linetype, linetype scale and lineweight, which
+/// may name its layer's or its block's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EntityStyle<'a> {
+    /// The entity.
+    pub id: EntityId,
+    /// Its layer's name.
+    pub layer: &'a str,
+    /// Its own linetype: a name, `ByLayer` (also for an empty one) or
+    /// `ByBlock`.
+    pub linetype: &'a str,
+    /// Its own linetype scale.
+    pub linetype_scale: f64,
+    /// Its own lineweight (ADR 0047 D2).
+    pub lineweight: LineweightSetting,
+}
 
-/// The [`EntityLinetype`] of `e`.
-pub(crate) fn entity_linetype(e: &EntityType) -> EntityLinetype<'_> {
+/// The [`EntityStyle`] of `e`.
+pub(crate) fn entity_style(e: &EntityType) -> EntityStyle<'_> {
     let common = e.common();
     let linetype = if common.linetype.is_empty() {
         "ByLayer"
     } else {
         common.linetype.as_str()
     };
-    (
-        e.as_entity().handle().value(),
-        e.as_entity().layer(),
+    EntityStyle {
+        id: e.as_entity().handle().value(),
+        layer: e.as_entity().layer(),
         linetype,
-        common.linetype_scale,
-    )
+        linetype_scale: common.linetype_scale,
+        lineweight: LineweightSetting::from_codec(common.line_weight),
+    }
 }
 
 #[cfg(test)]

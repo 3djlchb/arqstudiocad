@@ -28,8 +28,9 @@ use arq_geometry::{Arc, BandVertex, Bounds2, Circle, Line, Point2, Point3, Toler
 use arq_kernel::Wireframe;
 
 use crate::document::Document;
-use crate::entities::EntityLinetype;
+use crate::entities::EntityStyle;
 use crate::entity::{Color, EntityId};
+use crate::lineweights::{Lineweight, LineweightSetting};
 use crate::ocs::plan_normal;
 use crate::translate::{codec_bounds, color_from_codec, handle, plan_of, text_layout};
 
@@ -103,14 +104,17 @@ pub struct DrawItem {
     pub linetype: Option<Shared<LineStyle>>,
 }
 
-/// A linetype as resolved for drawing: its name in the drawing and the
-/// entity's own scale (CELTSCALE when drawn), never ByLayer or ByBlock.
+/// A linetype and lineweight as resolved for drawing: the linetype's name
+/// in the drawing, the entity's own scale (CELTSCALE when drawn) and the
+/// lineweight (ADR 0047 D2), never ByLayer or ByBlock.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LineStyle {
     /// The linetype's name, as the drawing's table has it.
     pub name: Shared<str>,
     /// The entity's linetype scale, a positive number.
     pub scale: f64,
+    /// The lineweight it is drawn with.
+    pub lineweight: Lineweight,
 }
 
 /// One polyline to draw in space, in world coordinates: what a view from
@@ -142,10 +146,10 @@ struct LayerStyle {
 struct Painter<'a> {
     doc: &'a Document,
     layers: HashMap<String, LayerStyle>,
-    /// Each layer's linetype by its name in capitals, for a block's
-    /// contents drawn ByLayer: looked up once, as a layer's own lookup
-    /// counts its objects.
-    layer_linetypes: HashMap<String, Shared<str>>,
+    /// Each layer's linetype and lineweight by its name in capitals, for a
+    /// block's contents drawn ByLayer: looked up once, as a layer's own
+    /// lookup counts its objects.
+    layer_linetypes: HashMap<String, (Shared<str>, Lineweight)>,
     /// The layer last looked up and its style, as named: entities come in
     /// runs on one layer, so most lookups need no hashing.
     last_layer: RefCell<Option<(String, LayerStyle)>>,
@@ -255,17 +259,17 @@ impl Document {
             .collect()
     }
 
-    /// [`Self::drawing_all`], each entity with its layer, own linetype and
-    /// own linetype scale ([`Self::model_space_linetypes`]): in one walk of
-    /// model space, for a viewport's scene.
-    pub fn drawing_all_with_linetypes(&self) -> Vec<(EntityLinetype<'_>, Vec<DrawItem>)> {
+    /// [`Self::drawing_all`], each entity with its own style
+    /// ([`Self::model_space_styles`]): in one walk of model space, for a
+    /// viewport's scene.
+    pub fn drawing_all_with_styles(&self) -> Vec<(EntityStyle<'_>, Vec<DrawItem>)> {
         let painter = Painter::new(self);
         self.cad()
             .model_space_entities()
             .map(|e| {
                 let mut out = Vec::new();
                 painter.emit(e, &Context::top(), &mut out);
-                (crate::entities::entity_linetype(e), out)
+                (crate::entities::entity_style(e), out)
             })
             .collect()
     }
@@ -319,7 +323,10 @@ impl<'a> Painter<'a> {
         let all = doc.layers_uncounted();
         let layer_linetypes = all
             .iter()
-            .map(|l| (l.name().to_uppercase(), Shared::from(l.linetype())))
+            .map(|l| {
+                let style = (Shared::from(l.linetype()), l.drawn_lineweight());
+                (l.name().to_uppercase(), style)
+            })
             .collect();
         let layers = all
             .into_iter()
@@ -419,22 +426,27 @@ impl<'a> Painter<'a> {
         }
     }
 
-    /// The linetype `e` is drawn with, as seen on `layer` inside `ctx`:
-    /// its own, its layer's when ByLayer, the insert's when ByBlock.
+    /// The linetype and lineweight `e` is drawn with, as seen on `layer`
+    /// inside `ctx`: each its own, its layer's when ByLayer, the insert's
+    /// when ByBlock (ADR 0047 D2 for the lineweight).
     fn resolve_linetype(&self, e: &EntityType, layer: &str, ctx: &Context) -> LineStyle {
         let common = e.as_entity().common();
         let own = common.linetype.as_str();
+        // As in `layer_style`: an upper-case ASCII name is its own key.
+        let on_layer = if layer
+            .bytes()
+            .all(|b| b.is_ascii() && !b.is_ascii_lowercase())
+        {
+            self.layer_linetypes.get(layer)
+        } else {
+            self.layer_linetypes.get(&layer.to_uppercase())
+        };
+        let lineweight = LineweightSetting::from_codec(common.line_weight).resolve(
+            on_layer.map_or(Lineweight::Default, |(_, lineweight)| *lineweight),
+            ctx.insert_linetype.as_ref().map(|l| l.lineweight),
+        );
         let name: Shared<str> = if own.is_empty() || own.eq_ignore_ascii_case("ByLayer") {
-            // As in `layer_style`: an upper-case ASCII name is its own key.
-            let found = if layer
-                .bytes()
-                .all(|b| b.is_ascii() && !b.is_ascii_lowercase())
-            {
-                self.layer_linetypes.get(layer)
-            } else {
-                self.layer_linetypes.get(&layer.to_uppercase())
-            };
-            found.cloned().unwrap_or_else(|| "Continuous".into())
+            on_layer.map_or_else(|| "Continuous".into(), |(name, _)| name.clone())
         } else if own.eq_ignore_ascii_case("ByBlock") {
             ctx.insert_linetype
                 .as_ref()
@@ -450,6 +462,7 @@ impl<'a> Painter<'a> {
             } else {
                 1.0
             },
+            lineweight,
         }
     }
 

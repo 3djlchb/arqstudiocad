@@ -1,6 +1,6 @@
 # 0047. Lineweights shown in the viewport
 
-Date: 2026-11-29 · Status: Proposed · Phase 02 (02.14), ahead of 03.6
+Date: 2026-11-29 · Status: Accepted (2026-11-29, PR #287) · Phase 02 (02.14), ahead of 03.6
 
 ## Context
 

@@ -89,19 +89,19 @@ impl Scene {
         // Each model-space entity with its own linetype, in drawing order.
         let drawn: Vec<_> = match view {
             View::Top => doc
-                .drawing_all_with_linetypes()
+                .drawing_all_with_styles()
                 .into_iter()
-                .map(|(own, items)| (own.0, Some(own), items))
+                .map(|(own, items)| (own.id, Some(own), items))
                 .collect(),
             _ => doc
                 .space_drawing_all()
                 .into_iter()
-                .zip(doc.model_space_linetypes())
+                .zip(doc.model_space_styles())
                 .map(|((id, items), own)| {
-                    let own = if own.0 == id {
+                    let own = if own.id == id {
                         Some(own)
                     } else {
-                        doc.entity_linetype(id)
+                        doc.entity_style(id)
                     };
                     (id, own, projected(&items, view))
                 })
@@ -115,14 +115,17 @@ impl Scene {
                 .into_iter()
                 .map(|(id, own, items)| {
                     let style = match (own, &previous) {
-                        (Some((_, layer, linetype, scale)), Some((l, t, s, style)))
-                            if *l == layer && *t == linetype && *s == scale =>
+                        (Some(own), Some((l, t, s, style)))
+                            if *l == own.layer
+                                && *t == own.linetype
+                                && *s == own.linetype_scale =>
                         {
                             style.clone()
                         }
                         _ => {
                             let style = styles.of(own);
-                            previous = own.map(|(_, l, t, s)| (l, t, s, style.clone()));
+                            previous =
+                                own.map(|o| (o.layer, o.linetype, o.linetype_scale, style.clone()));
                             style
                         }
                     };
@@ -422,11 +425,17 @@ impl<'a> LineStyles<'a> {
     }
 
     /// The name, pattern and scale an entity is drawn in, from its layer,
-    /// own linetype and own scale (`Document::model_space_linetypes`): its
+    /// own linetype and own scale (`Document::model_space_styles`): its
     /// layer's when ByLayer; no pattern, continuous, when the drawing has
     /// none by that name. An entity not found is drawn continuous.
-    fn of(&mut self, own: Option<(EntityId, &str, &str, f64)>) -> Arc<EntryStyle> {
-        let Some((_, layer, linetype, scale)) = own else {
+    fn of(&mut self, own: Option<arq_core::EntityStyle<'_>>) -> Arc<EntryStyle> {
+        let Some(arq_core::EntityStyle {
+            layer,
+            linetype,
+            linetype_scale: scale,
+            ..
+        }) = own
+        else {
             return self.continuous.clone();
         };
         let (name, pattern) = self.resolve(layer, linetype);
@@ -502,7 +511,7 @@ fn entry_for_document(
     glyphs: &HashMap<(String, usize), Arc<ComplexGlyph>>,
     styles: &mut LineStyles<'_>,
 ) -> Entry {
-    let style = styles.of(doc.entity_linetype(id));
+    let style = styles.of(doc.entity_style(id));
     let complex_glyphs = glyphs_for(glyphs, &style.name);
     let style = if complex_glyphs.is_empty() {
         style
