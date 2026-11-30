@@ -227,18 +227,24 @@ pub(crate) fn trace(scene: &Scene, camera: &Camera, style: Style, sink: &mut imp
             if !entry.bounds.is_some_and(|b| b.intersects(view, tol)) {
                 continue;
             }
-            let own_style = std::sync::Arc::as_ptr(&entry.style);
-            let entry_px = match entry_width {
-                Some((style, px)) if style == own_style => px,
-                _ => {
-                    let px = stroke_pixels(widths, entry.style.lineweight);
-                    entry_width = Some((own_style, px));
-                    px
+            // Widths only where some stroke is wide: otherwise the trace
+            // does not look at them at all, and draws as it always has.
+            let entry_px = if widths.is_some() && !fills {
+                let own_style = std::sync::Arc::as_ptr(&entry.style);
+                match entry_width {
+                    Some((style, px)) if style == own_style => px,
+                    _ => {
+                        let px = stroke_pixels(widths, entry.style.lineweight);
+                        entry_width = Some((own_style, px));
+                        px
+                    }
                 }
+            } else {
+                1
             };
             // An entry all drawn in its own style: wide or not decides the
             // pass it is drawn in, before any of its items is looked at.
-            if pass != Pass::Fills && !entry.item_styles {
+            if widths.is_some() && !fills && !entry.style.items_vary {
                 let wide = entry_px > 1;
                 let left_to_thin = entry.style.complex_glyphs.is_empty();
                 if (pass == Pass::Wide && !wide) || (pass == Pass::Thin && wide && left_to_thin) {
@@ -266,7 +272,7 @@ pub(crate) fn trace(scene: &Scene, camera: &Camera, style: Style, sink: &mut imp
                 if is_fill != fills || !shape_bounds(&item.shape).intersects(view, tol) {
                     continue;
                 }
-                if !fills {
+                if widths.is_some() && !fills {
                     // A placeholder's dashes and a point's cross stay one
                     // pixel wide; a block's content has its own width.
                     let px = match (&item.shape, item.linetype.as_deref()) {
@@ -301,7 +307,10 @@ pub(crate) fn trace(scene: &Scene, camera: &Camera, style: Style, sink: &mut imp
                 }
                 // A wide stroke without a complex linetype's shapes leaves
                 // nothing to the one-pixel pass.
-                if tracer.emit == Emit::Shapes && tracer.complex_glyphs.is_empty() {
+                if widths.is_some()
+                    && tracer.emit == Emit::Shapes
+                    && tracer.complex_glyphs.is_empty()
+                {
                     continue;
                 }
                 tracer.set_color(item.color, matches!(item.shape, Shape::Placeholder(_)));
@@ -327,7 +336,7 @@ fn any_wide(scene: &Scene, style: Style) -> bool {
             wide(entry.style.lineweight)
         };
         style_wide
-            || (entry.item_styles
+            || (entry.style.items_vary
                 && entry
                     .items
                     .iter()
@@ -384,7 +393,7 @@ impl<S: Sink> Tracer<'_, S> {
     /// Tells the sink when the color or the dash changes.
     fn set_color(&mut self, color: Color, dashed: bool) {
         self.legacy_dashed = dashed;
-        let rgb = ink(color, self.style);
+        let rgb = ink(color, self.style.background);
         if self.current != Some((rgb, dashed)) {
             self.current = Some((rgb, dashed));
             self.sink.style(rgb, dashed);
@@ -548,13 +557,13 @@ impl<S: Sink> Tracer<'_, S> {
     }
 }
 
-/// The color a shape is drawn in on `style`'s background: ACI 7 is white
-/// on dark and black on light, as the rest of the ACI table adapts.
-pub(crate) fn ink(color: Color, style: Style) -> [u8; 3] {
+/// The color a shape is drawn in on `background`: ACI 7 is white on dark
+/// and black on light, as the rest of the ACI table adapts.
+pub(crate) fn ink(color: Color, background: [u8; 3]) -> [u8; 3] {
     match color {
         Color::Rgb { r, g, b } => [r, g, b],
-        Color::Index(i) => aci_rgb_on(i, style.background),
-        _ => aci_rgb_on(7, style.background),
+        Color::Index(i) => aci_rgb_on(i, background),
+        _ => aci_rgb_on(7, background),
     }
 }
 

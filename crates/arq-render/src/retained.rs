@@ -157,7 +157,7 @@ impl Retained {
                     _ => stroke_pixels(style.lineweights, lineweight),
                 };
                 builder.width = (px > 1).then_some(px as f32);
-                let [r, g, b] = ink(item.color, style);
+                let [r, g, b] = ink(item.color, style.background);
                 builder.rgba = [r, g, b, 255];
                 builder.add(&item.shape);
             }

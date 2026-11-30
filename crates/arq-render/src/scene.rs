@@ -28,10 +28,6 @@ pub(crate) struct Entry {
     /// The linetype it is drawn in, shared by every entity drawn alike: an
     /// entry stays small, as the renderers walk every one each frame.
     pub(crate) style: Arc<EntryStyle>,
-    /// Whether some of its items are drawn otherwise than `style` says: a
-    /// block's contents, each in its own, or a point's cross and a
-    /// placeholder, always one pixel wide.
-    pub(crate) item_styles: bool,
 }
 
 /// A linetype as an entity is drawn in it.
@@ -47,6 +43,11 @@ pub(crate) struct EntryStyle {
     pub(crate) complex_glyphs: Vec<Arc<ComplexGlyph>>,
     /// The lineweight it is drawn with (ADR 0047 D2).
     pub(crate) lineweight: Lineweight,
+    /// Whether some of the entity's items are drawn otherwise than this
+    /// says: a block's contents, each in its own, or a point's cross and a
+    /// placeholder, always one pixel wide. Kept here, not in the entry, so
+    /// an entry stays as small as the renderers' walk wants it.
+    pub(crate) items_vary: bool,
 }
 
 impl EntryStyle {
@@ -58,6 +59,7 @@ impl EntryStyle {
             scale: 1.0,
             complex_glyphs: Vec::new(),
             lineweight: Lineweight::Default,
+            items_vary: false,
         })
     }
 }
@@ -450,14 +452,19 @@ impl<'a> LineStyles<'a> {
         else {
             return self.continuous.clone();
         };
-        let (name, pattern) = self.resolve(layer, linetype);
+        // What the layer gives, looked up once, when either names it.
+        let by_layer = linetype.eq_ignore_ascii_case("ByLayer");
+        let on_layer =
+            (by_layer || lineweight == LineweightSetting::ByLayer).then(|| self.layer(layer));
+        let name: Arc<str> = match &on_layer {
+            Some((name, _)) if by_layer => name.clone(),
+            _ => linetype.into(),
+        };
+        let (name, pattern) = self.pattern(name);
         let scale = pattern_scale(scale, self.global);
         // At the top level: ByBlock is the default (ADR 0047 D2).
-        let on_layer = match lineweight {
-            LineweightSetting::ByLayer => self.layer(layer).1,
-            _ => Lineweight::Default,
-        };
-        let lineweight = lineweight.resolve(on_layer, None);
+        let layer_weight = on_layer.map_or(Lineweight::Default, |(_, weight)| weight);
+        let lineweight = lineweight.resolve(layer_weight, None);
         self.styles
             .entry((name.clone(), scale.to_bits(), lineweight))
             .or_insert_with(|| {
@@ -467,6 +474,7 @@ impl<'a> LineStyles<'a> {
                     scale,
                     complex_glyphs: Vec::new(),
                     lineweight,
+                    items_vary: false,
                 })
             })
             .clone()
@@ -496,13 +504,9 @@ impl<'a> LineStyles<'a> {
         found
     }
 
-    /// The name and pattern of an own linetype on `layer`.
-    fn resolve(&mut self, layer: &str, linetype: &str) -> (Arc<str>, Arc<[f64]>) {
-        let name: Arc<str> = if linetype.eq_ignore_ascii_case("ByLayer") {
-            self.layer(layer).0
-        } else {
-            linetype.into()
-        };
+    /// The linetype named so, shared, and its pattern: none, continuous,
+    /// when the drawing has no such linetype.
+    fn pattern(&mut self, name: Arc<str>) -> (Arc<str>, Arc<[f64]>) {
         if let Some(found) = self.named.get(&*name) {
             found.clone()
         } else {
@@ -560,15 +564,23 @@ fn entry(id: EntityId, items: Vec<DrawItem>, style: Arc<EntryStyle>) -> Entry {
         .iter()
         .map(|i| shape_bounds(&i.shape))
         .reduce(Bounds2::union);
-    let item_styles = items.iter().any(|i| {
+    let varies = items.iter().any(|i| {
         i.linetype.is_some() || matches!(i.shape, Shape::Point(_) | Shape::Placeholder(_))
     });
+    // A style of its own for such an entity: the others share theirs.
+    let style = if varies && !style.items_vary {
+        Arc::new(EntryStyle {
+            items_vary: true,
+            ..(*style).clone()
+        })
+    } else {
+        style
+    };
     Entry {
         id,
         items,
         bounds,
         style,
-        item_styles,
     }
 }
 
