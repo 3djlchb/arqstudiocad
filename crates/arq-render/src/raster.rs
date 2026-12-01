@@ -20,7 +20,7 @@ use crate::aci::aci_rgb_on;
 use crate::camera::Camera;
 use crate::hairline::{Hairlines, Opaque, Plot, Stamps, Translucent};
 use crate::lineweights::stroke_pixels;
-use crate::scene::{Scene, shape_bounds};
+use crate::scene::{Entry, Scene, shape_bounds};
 
 /// How far a flattened arc may stray from the true curve, in pixels.
 pub(crate) const ARC_TOLERANCE_PX: f64 = 0.25;
@@ -237,14 +237,21 @@ pub(crate) fn trace(scene: &Scene, camera: &Camera, style: Style, sink: &mut imp
         // The entry style the tracer holds: the next entity drawn alike
         // only starts its pattern again.
         let mut holding: Option<*const crate::scene::EntryStyle> = None;
-        for (index, entry) in scene.entries().iter().enumerate() {
+        let entries = scene.entries();
+        for entry in entries {
             if !entry.bounds.is_some_and(|b| b.intersects(view, tol)) {
                 continue;
             }
             // Each entity blends on its own, in a run of its own, the same
             // in every pass: its strokes over its fills blend no more. Never
             // 0, which is opaque.
-            tracer.run = (index % u32::MAX as usize) as u32 + 1;
+            if tracer.translucent {
+                // Its place in the scene, worked out only here: counting
+                // every entry cost the opaque trace (2026-12-01).
+                let index = (std::ptr::from_ref(entry).addr() - entries.as_ptr().addr())
+                    / std::mem::size_of::<Entry>();
+                tracer.run = (index % u32::MAX as usize) as u32 + 1;
+            }
             // Widths only where some stroke is wide: otherwise the trace
             // does not look at them at all, and draws as it always has.
             let entry_px = if widths.is_some() && !fills {
@@ -331,15 +338,16 @@ pub(crate) fn trace(scene: &Scene, camera: &Camera, style: Style, sink: &mut imp
                 {
                     continue;
                 }
-                let transparency = item
-                    .linetype
-                    .as_deref()
-                    .map_or(entry.style.transparency, |l| l.transparency);
-                tracer.set_color(
-                    item.color,
-                    matches!(item.shape, Shape::Placeholder(_)),
-                    transparency,
-                );
+                let dashed = matches!(item.shape, Shape::Placeholder(_));
+                if tracer.translucent {
+                    let transparency = item
+                        .linetype
+                        .as_deref()
+                        .map_or(entry.style.transparency, |l| l.transparency);
+                    tracer.set_translucent_color(item.color, dashed, transparency);
+                } else {
+                    tracer.set_color(item.color, dashed);
+                }
                 tracer.add(camera, &item.shape);
             }
         }
@@ -427,21 +435,29 @@ impl<S: Sink> Tracer<'_, S> {
         self.linetype_phase = 0.0;
     }
 
-    /// Tells the sink when the color, its opacity, the dash or the run
-    /// changes: a translucent color is the entity's run (ADR 0048 D3).
-    fn set_color(&mut self, color: Color, dashed: bool, transparency: Transparency) {
+    /// Tells the sink when the color or the dash changes: every color
+    /// opaque, as the trace drew before transparency.
+    fn set_color(&mut self, color: Color, dashed: bool) {
         self.legacy_dashed = dashed;
         let [r, g, b] = ink(color, self.style.background);
-        let opacity = if self.translucent {
-            alpha(transparency)
-        } else {
-            255
-        };
-        let rgba = [r, g, b, opacity];
+        let current = ([r, g, b, 255], dashed, 0);
+        if self.current != Some(current) {
+            self.current = Some(current);
+            self.sink.style(current.0, dashed, 0);
+        }
+    }
+
+    /// As [`set_color`](Self::set_color), the color at its opacity: a
+    /// translucent one is the entity's run (ADR 0048 D3).
+    fn set_translucent_color(&mut self, color: Color, dashed: bool, transparency: Transparency) {
+        self.legacy_dashed = dashed;
+        let [r, g, b] = ink(color, self.style.background);
+        let opacity = alpha(transparency);
         let run = if opacity == 255 { 0 } else { self.run };
-        if self.current != Some((rgba, dashed, run)) {
-            self.current = Some((rgba, dashed, run));
-            self.sink.style(rgba, dashed, run);
+        let current = ([r, g, b, opacity], dashed, run);
+        if self.current != Some(current) {
+            self.current = Some(current);
+            self.sink.style(current.0, dashed, run);
         }
     }
 
