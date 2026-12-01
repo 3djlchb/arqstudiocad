@@ -128,6 +128,39 @@ pub(super) fn quiet_pole(center: Point3, points: &[Point3]) -> (Vector3, f64) {
     best
 }
 
+/// The axis for a sphere about `center` whose two poles lie farthest from
+/// every point of `points` on it, so no edge of a face passes near a pole
+/// of the surface's own angles, where measuring it converges slowly.
+pub(super) fn quiet_axis(center: Point3, points: &[Point3]) -> Option<Vector3> {
+    let dirs: Vec<Vector3> = points
+        .iter()
+        .filter_map(|p| (*p - center).normalized().ok())
+        .collect();
+    if dirs.is_empty() {
+        return None;
+    }
+    let n = 400;
+    let golden = std::f64::consts::PI * (3.0 - 5f64.sqrt());
+    let mut best = (None, -1.0);
+    for i in 0..n {
+        // Half the sphere: an axis and its opposite are one.
+        let z = 1.0 - (i as f64 + 0.5) / n as f64;
+        let (s, c) = (golden * i as f64).sin_cos();
+        let rho = (1.0 - z * z).sqrt();
+        let Ok(candidate) = Vector3::new(rho * c, rho * s, z) else {
+            continue;
+        };
+        let nearest = dirs
+            .iter()
+            .map(|d| d.dot(candidate).abs().clamp(0.0, 1.0).acos())
+            .fold(std::f64::consts::FRAC_PI_2, f64::min);
+        if nearest > best.1 {
+            best = (Some(candidate), nearest);
+        }
+    }
+    best.0
+}
+
 /// The half side of a square beyond the image of every point at least
 /// `angle` from the pole: `2R cot(angle / 2)`, with room.
 pub(super) fn reach_for(r: f64, angle: f64) -> f64 {

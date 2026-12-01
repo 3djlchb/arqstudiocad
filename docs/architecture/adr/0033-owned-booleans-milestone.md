@@ -261,11 +261,30 @@ As ADR 0032 D4, for the new kinds:
   A torus cut by a plane at an angle to its axis, whose section is a
   quartic, not a conic, is refused until delivery 4, which fits curves
   between curved surfaces (maintainer, 2026-11-24).
-- **3.1 (in progress):** spheres with planes. A sphere's face is split in
-  its stereographic image from a point of the sphere where nothing
-  happens: every circle on the sphere is a circle there, or a line, so a
-  plane's section stays exact. The part round the projection point is the
-  complement of the others, and only its boundary is lifted back.
+- **3.1 (done, 2026-11-30):** spheres with planes, in the kernel.
+  - **Domain:** a sphere's face is split in its stereographic image from a
+    pole where nothing happens, scaled by twice the radius so a unit of the
+    image is a unit of the model opposite the pole. Every circle on the
+    sphere is a circle there, so a plane's section stays exact. The pole is
+    chosen once both solids are read, away from the sphere's edges and
+    from every circle the other solid's planes cut on it.
+  - **The part round the pole** is the outside of the others' images,
+    closed by a square far beyond them whose sides are no edges and are
+    dropped when lifted back. A sphere no curve crosses is wholly inside
+    or wholly outside the other solid, told by a ray; it stays a face with
+    no edges.
+  - **Measuring:** a result's sphere has its own poles turned away from its
+    edges, where its angles are even; an edge near a pole of them kept the
+    measure from converging (found by the random cases).
+  - **Evidence:** exact volumes for a hemisphere, a dome (a cap), a zone
+    and the two caps a slab leaves, a sphere less an octant, a sphere and a
+    box united, a square shaft through a sphere, a spherical void; the
+    volume identities on 40 spheres and turned boxes, crossing them,
+    holding them whole and missing them; cut spheres written as ACIS, SAT
+    and SAB, and read back measuring the same.
+  - **Not yet:** the commands keep refusing spheres until 3.4, with its
+    evidence; a sphere with a cylinder or a cone is 3.3, two spheres
+    delivery 4.
 
 ## Consequences
 

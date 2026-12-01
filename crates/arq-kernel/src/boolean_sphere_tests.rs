@@ -4,7 +4,7 @@
 
 use std::f64::consts::PI;
 
-use arq_geometry::Point3;
+use arq_geometry::{Point3, Transform3, Vector3};
 
 use crate::brep::Body;
 
@@ -141,4 +141,81 @@ fn a_box_bored_into_a_sphere() {
     let bored = s.difference(&shaft).unwrap().unwrap();
     assert!(close(volume(&inner) + volume(&bored), 4.0 * PI / 3.0));
     assert!(volume(&inner) > 0.6 * 0.6 * 1.8 && volume(&inner) < 0.6 * 0.6 * 2.0);
+}
+
+/// The body turned about `axis` through the origin by `angle`, then moved.
+fn turned(body: &Body, axis: (f64, f64, f64), angle: f64, by: (f64, f64, f64)) -> Body {
+    let t = Transform3::rotation(Vector3::new(axis.0, axis.1, axis.2).unwrap(), angle)
+        .unwrap()
+        .then(Transform3::translation(
+            Vector3::new(by.0, by.1, by.2).unwrap(),
+        ));
+    body.transformed(t, 1.0).unwrap()
+}
+
+/// A small generator of numbers, the same on every run.
+struct Lcg(u64);
+
+impl Lcg {
+    fn next(&mut self) -> f64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (self.0 >> 11) as f64 / (1u64 << 53) as f64
+    }
+
+    fn range(&mut self, lo: f64, hi: f64) -> f64 {
+        lo + (hi - lo) * self.next()
+    }
+}
+
+#[test]
+fn the_volumes_add_up_for_spheres_and_turned_boxes() {
+    // Boxes turned and moved at random about spheres: crossing them, and
+    // now and then holding them whole or missing them (every tenth far off,
+    // every seventh big), so the sphere's side is found by a ray too.
+    let mut rng = Lcg(20_261_130);
+    for case in 0..40 {
+        let r = rng.range(0.5, 1.5);
+        let a = ball((0.0, 0.0, 0.0), r);
+        let grow = if case % 7 == 3 { 4.0 } else { 1.0 };
+        let size = (
+            rng.range(0.4, 1.6) * grow,
+            rng.range(0.4, 1.6) * grow,
+            rng.range(0.4, 1.6) * grow,
+        );
+        let away = if case % 10 == 5 { 6.0 } else { 1.0 };
+        let b = turned(
+            &cuboid((-size.0, -size.1, -size.2), size),
+            (rng.range(-1.0, 1.0), rng.range(-1.0, 1.0), 1.0),
+            rng.range(0.0, PI),
+            (
+                rng.range(-1.0, 1.0) * away,
+                rng.range(-1.0, 1.0),
+                rng.range(-1.0, 1.0),
+            ),
+        );
+        let va = 4.0 * PI * r * r * r / 3.0;
+        let vb = 8.0 * size.0 * size.1 * size.2;
+        assert!(close(volume(&a), va), "case {case}: the sphere itself");
+        let union = a
+            .union(&b)
+            .unwrap_or_else(|e| panic!("case {case}: union: {e}"));
+        let vi = a
+            .intersection(&b)
+            .unwrap_or_else(|e| panic!("case {case}: intersection: {e}"))
+            .map_or(0.0, |x| volume(&x));
+        let vr = a
+            .difference(&b)
+            .unwrap_or_else(|e| panic!("case {case}: difference: {e}"))
+            .map_or(0.0, |x| volume(&x));
+        let vs = b
+            .difference(&a)
+            .unwrap_or_else(|e| panic!("case {case}: other difference: {e}"))
+            .map_or(0.0, |x| volume(&x));
+        assert!(close(volume(&union), va + vb - vi), "case {case}: union");
+        assert!(close(vr, va - vi), "case {case}: difference");
+        assert!(close(vs, vb - vi), "case {case}: other difference");
+    }
 }

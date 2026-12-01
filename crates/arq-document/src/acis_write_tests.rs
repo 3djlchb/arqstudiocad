@@ -640,3 +640,55 @@ fn cut_cones_are_saved_and_read_back() {
         }
     }
 }
+
+/// Spheres cut by flat-faced solids (ADR 0033 delivery 3.1): faces of a
+/// sphere bounded by circles, and a whole sphere as a void.
+fn cut_spheres() -> Vec<(&'static str, Body)> {
+    let ball = Body::sphere(p(0.0, 0.0, 0.0), 1.0).unwrap();
+    let cube = |lo: (f64, f64, f64), hi: (f64, f64, f64)| {
+        Body::cuboid(p(lo.0, lo.1, lo.2), p(hi.0, hi.1, hi.2)).unwrap()
+    };
+    let slab = cube((-3.0, -3.0, -0.4), (3.0, 3.0, 0.3));
+    vec![
+        (
+            "hemisphere",
+            ball.intersection(&cube((-2.0, -2.0, 0.0), (2.0, 2.0, 2.0)))
+                .unwrap()
+                .unwrap(),
+        ),
+        (
+            "cap",
+            ball.intersection(&cube((-2.0, -2.0, 0.6), (2.0, 2.0, 2.0)))
+                .unwrap()
+                .unwrap(),
+        ),
+        (
+            "less an octant",
+            ball.difference(&cube((0.0, 0.0, 0.0), (2.0, 2.0, 2.0)))
+                .unwrap()
+                .unwrap(),
+        ),
+        ("two caps", ball.difference(&slab).unwrap().unwrap()),
+        (
+            "a void",
+            cube((-2.0, -2.0, -2.0), (2.0, 2.0, 2.0))
+                .difference(&ball)
+                .unwrap()
+                .unwrap(),
+        ),
+    ]
+}
+
+#[test]
+fn cut_spheres_read_back_the_same() {
+    for (name, body) in cut_spheres() {
+        let sat = sat_of(&body).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let measures = body.mass_properties().unwrap();
+        for back in read_back(&sat) {
+            back.check(Tolerance::DEFAULT)
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(back.faces().len(), body.faces().len(), "{name}");
+            same(&back.mass_properties().unwrap(), &measures);
+        }
+    }
+}

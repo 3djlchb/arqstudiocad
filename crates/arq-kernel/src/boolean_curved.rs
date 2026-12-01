@@ -1,6 +1,8 @@
-//! Booleans of solids with cylindrical and conical faces (ADR 0033,
-//! delivery 2): planes, circular cylinders and circular cones, bounded by
-//! lines, circles, ellipses, and arcs of parabolas and hyperbolas.
+//! Booleans of solids with cylindrical, conical and spherical faces (ADR
+//! 0033, deliveries 2 and 3.1): planes, circular cylinders, circular cones
+//! and spheres, bounded by lines, circles, ellipses, and arcs of parabolas
+//! and hyperbolas. A sphere meets planes only; its face is split in its
+//! stereographic image (`sphere`).
 //!
 //! # Method
 //!
@@ -43,7 +45,7 @@ use crate::brep::{Body, BodyBuilder, BrepError, Coedge, Edge, Face, Loop, Lump, 
 use crate::chart::frame;
 use crate::curve::{Curve, EllipseCurve, LineCurve};
 use crate::nurbs::NurbsCurve;
-use crate::surface::{Plane, Surface};
+use crate::surface::{Plane, Sphere, Surface};
 use crate::tessellate::ellipse_parameter;
 
 mod sphere;
@@ -519,9 +521,12 @@ pub(crate) fn boolean(a: &Body, b: &Body, op: Op) -> Result<Option<Body>, Boolea
             }
         }
     }
-    let parts = merge_coplanar(parts, tol)?;
+    let mut parts = merge_coplanar(parts, tol)?;
     if parts.is_empty() {
         return Ok(None);
+    }
+    for part in &mut parts {
+        poled_away(part);
     }
     assemble(&parts, tol).map(Some)
 }
@@ -2846,6 +2851,29 @@ fn inside_solid(p: Point3, solid: &CSolid, tol: Tolerance) -> bool {
         }
     }
     crossings % 2 == 1
+}
+
+/// A sphere's part with its surface's poles turned away from its edges: the
+/// same sphere, measured where its angles are even (an edge near a pole of
+/// them keeps the measure from converging).
+fn poled_away(part: &mut Part) {
+    let (Surface::Sphere(s), Domain::Sphere(ball)) = (&part.surface, part.domain) else {
+        return;
+    };
+    let points: Vec<Point3> = part
+        .region
+        .contours()
+        .iter()
+        .flatten()
+        .filter(|t| matches!(t, Trim::Ellipse { .. }))
+        .flat_map(|t| (0..=16).map(move |i| t.point(i as f64 / 16.0)))
+        .map(|q| ball.lift([q.x(), q.y()]))
+        .collect();
+    if let Some(axis) = sphere::quiet_axis(s.center(), &points)
+        && let Ok(turned) = Sphere::with_pole(s.center(), s.radius(), axis)
+    {
+        part.surface = Surface::Sphere(turned);
+    }
 }
 
 /// Points along a span, to choose a sphere's pole away from it.
