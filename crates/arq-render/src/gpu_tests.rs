@@ -839,6 +839,29 @@ fn the_gpu_blends_as_the_cpu_does() {
                 );
             }
         }
+        // The overlay, drawn in a pass of its own while translucent colors
+        // keep their keys, opaque over the blended drawing.
+        const BLUE: [u8; 4] = [30, 144, 255, 255];
+        let overlay = Overlay {
+            items: vec![OverlayItem::Stroke {
+                points: vec![[10.3, 30.8], [90.6, 30.2]],
+                rgba: BLUE,
+                width: 1.0,
+                dashed: false,
+                closed: false,
+                crisp: true,
+            }],
+            labels: vec![],
+            ratio: 1.0,
+        };
+        let img = gpu
+            .render(&t::crossing_lines(), &t::camera(), t::DARK, &overlay)
+            .expect("the overlay over a translucent drawing");
+        assert_eq!(t::pixel(&img, 50, 30), [30, 144, 255], "the overlay");
+        assert!(
+            t::near(t::pixel(&img, 50, 50), twice, 2.0),
+            "the drawing under it"
+        );
         // Shown off: the GPU draws it opaque, as the CPU.
         let off = Style {
             transparency: false,

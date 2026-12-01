@@ -816,6 +816,8 @@ impl GpuRenderer {
             occlusion_query_set: None,
             multiview_mask: None,
         });
+        // The overlay's pipelines read the view, as the drawing's do.
+        pass.set_bind_group(0, &self.bind_group, &[]);
         self.overlay.draw(&mut pass, format);
     }
 
