@@ -675,6 +675,19 @@ impl CadView {
         Ok(())
     }
 
+    /// Whether transparency is shown (TRANSPARENCYDISPLAY, ADR 0048): each
+    /// entity blended at its own; when not, every entity opaque. Shown at
+    /// first, as AutoCAD's.
+    #[getter]
+    fn transparency(&self) -> bool {
+        self.state().style.transparency
+    }
+
+    #[setter]
+    fn set_transparency(&self, shown: bool) {
+        self.state().style.transparency = shown;
+    }
+
     fn __repr__(&self) -> String {
         let state = self.state();
         let (w, h) = state.camera.size();

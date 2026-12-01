@@ -27,10 +27,12 @@ use crate::raster::render;
 const DARK: Style = Style {
     background: [33, 40, 48],
     lineweights: None,
+    transparency: true,
 };
 const LIGHT: Style = Style {
     background: [250, 250, 250],
     lineweights: None,
+    transparency: true,
 };
 const WHITE: [u8; 3] = [255, 255, 255];
 /// Below this difference from the background in every channel, a pixel is
@@ -722,6 +724,7 @@ fn the_gpu_draws_lineweights_as_the_cpu() {
 fn draws_lineweights_as_the_cpu(gpu: &mut GpuRenderer) {
     let shown = Style {
         lineweights: Some(crate::LineweightDisplay::default()),
+        transparency: true,
         ..DARK
     };
     let mut cad = CadDocument::new();
@@ -765,4 +768,107 @@ fn draws_lineweights_as_the_cpu(gpu: &mut GpuRenderer) {
     camera.zoom_at(50.0, 50.0, 3.0);
     let (cpu, img) = both(gpu, &scene, &camera, shown);
     assert_same(&cpu, &img, shown, &[white], "lineweights, closer");
+}
+
+/// A pixel and the color it must have.
+type Probe = (u32, u32, [f64; 3]);
+
+#[test]
+fn the_gpu_blends_as_the_cpu_does() {
+    use crate::raster::transparency_tests as t;
+    let _gpu = one_at_a_time();
+    for antialias in [false, true] {
+        let Some(mut gpu) = renderer(antialias) else {
+            return;
+        };
+        let white = [255, 255, 255];
+        let half = t::blended(t::DARK.background, white, 0.5, 1);
+        let twice = t::blended(t::DARK.background, white, 0.5, 2);
+        // Each scene, the style it is seen in, and pixels with the color
+        // they must have: an entity blended once at its joints and
+        // crossings, its fills and strokes together; two entities twice.
+        let cases: [(&str, Scene, Style, Vec<Probe>); 5] = [
+            (
+                "a polyline crossing itself",
+                t::crossing_polyline(),
+                t::DARK,
+                vec![(35, 50, half), (50, 50, half), (79, 40, half)],
+            ),
+            (
+                "two lines crossing",
+                t::crossing_lines(),
+                t::DARK,
+                vec![(35, 50, half), (50, 50, twice)],
+            ),
+            (
+                "a wide corner",
+                t::wide_corner(),
+                t::WIDE,
+                vec![
+                    (30, 50, half),
+                    (50, 50, half),
+                    (52, 52, half),
+                    (50, 70, half),
+                ],
+            ),
+            (
+                "a band and its centerline",
+                t::translucent_band(),
+                t::DARK,
+                vec![(50, 60, half), (20, 60, half), (50, 50, [33.0, 40.0, 48.0])],
+            ),
+            (
+                "a block's contents",
+                t::block_contents(),
+                t::DARK,
+                vec![(50, 50, half), (50, 60, [255.0, 0.0, 0.0])],
+            ),
+        ];
+        for (case, scene, style, probes) in cases {
+            let (cpu, img) = both(&mut gpu, &scene, &t::camera(), style);
+            assert_same(&cpu, &img, style, &[], case);
+            for (x, y, want) in probes {
+                let got = t::pixel(&img, x, y);
+                // The GPU rounds its blend otherwise than the CPU.
+                assert!(
+                    t::near(got, want, 2.0),
+                    "{case}, {} samples: ({x}, {y}) is {got:?} on the GPU, not {want:?} \
+                     (the CPU's {:?})",
+                    gpu.samples(),
+                    t::pixel(&cpu, x, y)
+                );
+            }
+        }
+        // The overlay, drawn in a pass of its own while translucent colors
+        // keep their keys, opaque over the blended drawing.
+        const BLUE: [u8; 4] = [30, 144, 255, 255];
+        let overlay = Overlay {
+            items: vec![OverlayItem::Stroke {
+                points: vec![[10.3, 30.8], [90.6, 30.2]],
+                rgba: BLUE,
+                width: 1.0,
+                dashed: false,
+                closed: false,
+                crisp: true,
+            }],
+            labels: vec![],
+            ratio: 1.0,
+        };
+        let img = gpu
+            .render(&t::crossing_lines(), &t::camera(), t::DARK, &overlay)
+            .expect("the overlay over a translucent drawing");
+        assert_eq!(t::pixel(&img, 50, 30), [30, 144, 255], "the overlay");
+        assert!(
+            t::near(t::pixel(&img, 50, 50), twice, 2.0),
+            "the drawing under it"
+        );
+        // Shown off: the GPU draws it opaque, as the CPU.
+        let off = Style {
+            transparency: false,
+            ..t::DARK
+        };
+        let (cpu, img) = both(&mut gpu, &t::crossing_lines(), &t::camera(), off);
+        assert_eq!(t::pixel(&img, 50, 50), white);
+        assert_same(&cpu, &img, off, &[white], "transparency off");
+    }
 }

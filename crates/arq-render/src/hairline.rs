@@ -35,8 +35,8 @@
 
 //! Antialiased hairlines painted straight into premultiplied RGBA pixels.
 //!
-//! The CPU rasterizer's strokes are one-pixel hairlines in one opaque
-//! color. tiny-skia draws them well but slowly: every two-pixel step of a
+//! The CPU rasterizer's strokes are one-pixel hairlines in one color,
+//! opaque or, since ADR 0048, translucent. tiny-skia draws them well but slowly: every two-pixel step of a
 //! line runs its whole raster pipeline, which cost about two thirds of a
 //! frame on the floor machine (2026-11-20 and 2026-11-23 reports). This is
 //! tiny-skia's own antialiased hairline (`scan/hairline_aa.rs`, from
@@ -61,25 +61,30 @@ const HALF_16: FDot16 = ONE_16 / 2;
 /// tiny-skia's fixed-point range: the caller clips to it first.
 const MAX_COORD: f32 = 32767.0;
 
-/// Hairlines of one opaque color onto `width` × `height` RGBA pixels.
-pub(crate) struct Hairlines<'a> {
-    pixels: &'a mut [u8],
+/// Hairlines of one color onto `width` × `height` RGBA pixels, painted
+/// through a [`Plot`]: [`Opaque`], or a translucent one (ADR 0048).
+pub(crate) struct Hairlines<P: Plot> {
+    plot: P,
     width: u32,
     height: u32,
-    rgba: [u8; 4],
 }
 
-impl<'a> Hairlines<'a> {
+impl<'a> Hairlines<Opaque<'a>> {
     /// `pixels` is `width * height * 4` premultiplied bytes, rows top to
     /// bottom, as a tiny-skia `Pixmap` holds them.
     pub(crate) fn new(pixels: &'a mut [u8], width: u32, height: u32, rgb: [u8; 3]) -> Self {
         debug_assert_eq!(pixels.len(), width as usize * height as usize * 4);
-        let [r, g, b] = rgb;
+        Self::with(Opaque::new(pixels, rgb), width, height)
+    }
+}
+
+impl<P: Plot> Hairlines<P> {
+    /// Painted through `plot`, over `width` × `height` pixels.
+    pub(crate) fn with(plot: P, width: u32, height: u32) -> Self {
         Self {
-            pixels,
+            plot,
             width,
             height,
-            rgba: [r, g, b, 255],
         }
     }
 
@@ -237,15 +242,51 @@ impl<'a> Hairlines<'a> {
         }
     }
 
-    /// The color over pixel (`x`, `y`) at coverage `a`, source-over, as
-    /// tiny-skia's low-precision pipeline computes it (`lerp_u8`).
+    /// Pixel (`x`, `y`) at coverage `a`, through the plot; none outside.
     #[inline]
     fn blend(&mut self, x: u32, y: u32, a: u8) {
         if a == 0 || x >= self.width || y >= self.height {
             return; // a transparent coverage leaves the pixel as it is
         }
-        let i = (y as usize * self.width as usize + x as usize) * 4;
-        let pixel = &mut self.pixels[i..i + 4];
+        self.plot
+            .pixel(y as usize * self.width as usize + x as usize, a);
+    }
+}
+
+/// How one color is painted into pixels: each pixel by its index, at a
+/// coverage, or a span of them fully covered.
+pub(crate) trait Plot {
+    /// Pixel `index` covered by `coverage` (255: fully).
+    fn pixel(&mut self, index: usize, coverage: u8);
+    /// The pixels from `from` up to, not including, `to`, fully covered.
+    fn span(&mut self, from: usize, to: usize) {
+        for index in from..to {
+            self.pixel(index, 255);
+        }
+    }
+}
+
+/// An opaque color, source-over, as tiny-skia's low-precision pipeline
+/// computes it (`lerp_u8`).
+pub(crate) struct Opaque<'a> {
+    pixels: &'a mut [u8],
+    rgba: [u8; 4],
+}
+
+impl<'a> Opaque<'a> {
+    pub(crate) fn new(pixels: &'a mut [u8], rgb: [u8; 3]) -> Self {
+        let [r, g, b] = rgb;
+        Self {
+            pixels,
+            rgba: [r, g, b, 255],
+        }
+    }
+}
+
+impl Plot for Opaque<'_> {
+    #[inline]
+    fn pixel(&mut self, index: usize, a: u8) {
+        let pixel = &mut self.pixels[index * 4..index * 4 + 4];
         if a == 255 {
             pixel.copy_from_slice(&self.rgba);
             return;
@@ -255,6 +296,73 @@ impl<'a> Hairlines<'a> {
         let (a, inv) = (u16::from(a), u16::from(255 - a));
         for (d, &s) in pixel.iter_mut().zip(&self.rgba) {
             *d = div255(u16::from(*d) * inv + u16::from(s) * a) as u8;
+        }
+    }
+
+    fn span(&mut self, from: usize, to: usize) {
+        for pixel in self.pixels[from * 4..to * 4].as_chunks_mut::<4>().0 {
+            pixel.copy_from_slice(&self.rgba);
+        }
+    }
+}
+
+/// What translucent runs have painted (ADR 0048 D3): for each pixel, the
+/// run and color that last painted it, the color under them, and how much
+/// they have covered it. A run is an entity: in one color it blends each
+/// pixel once, however many of its fills and strokes cover it.
+#[derive(Default)]
+pub(crate) struct Stamps {
+    run: Vec<u32>,
+    color: Vec<[u8; 4]>,
+    under: Vec<[u8; 4]>,
+    coverage: Vec<u8>,
+}
+
+impl Stamps {
+    /// Ready for `pixels` pixels, every one unpainted by any run.
+    pub(crate) fn sized(pixels: usize) -> Self {
+        Self {
+            run: vec![0; pixels],
+            color: vec![[0; 4]; pixels],
+            under: vec![[0; 4]; pixels],
+            coverage: vec![0; pixels],
+        }
+    }
+}
+
+/// A color at an opacity (`rgba`'s alpha), painted by run `run` (never 0):
+/// each pixel blends once with what was under it before the run painted it
+/// in this color, at their coverage of it so far.
+pub(crate) struct Translucent<'a> {
+    pub(crate) pixels: &'a mut [u8],
+    pub(crate) stamps: &'a mut Stamps,
+    pub(crate) rgba: [u8; 4],
+    pub(crate) run: u32,
+}
+
+impl Plot for Translucent<'_> {
+    #[inline]
+    fn pixel(&mut self, index: usize, coverage: u8) {
+        let pixel = &mut self.pixels[index * 4..index * 4 + 4];
+        let stamps = &mut *self.stamps;
+        let covered = if stamps.run[index] == self.run && stamps.color[index] == self.rgba {
+            stamps.coverage[index].saturating_add(coverage)
+        } else {
+            stamps.run[index] = self.run;
+            stamps.color[index] = self.rgba;
+            stamps.under[index].copy_from_slice(pixel);
+            coverage
+        };
+        stamps.coverage[index] = covered;
+        let a = div255(u16::from(self.rgba[3]) * u16::from(covered));
+        let inv = 255 - a;
+        let [r, g, b, _] = self.rgba;
+        for ((d, &u), s) in pixel
+            .iter_mut()
+            .zip(&stamps.under[index])
+            .zip([r, g, b, 255])
+        {
+            *d = div255(u16::from(u) * inv + u16::from(s) * a) as u8;
         }
     }
 }

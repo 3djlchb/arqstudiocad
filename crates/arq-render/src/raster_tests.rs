@@ -14,6 +14,7 @@ use crate::scene::Scene;
 const DARK: Style = Style {
     background: [33, 40, 48],
     lineweights: None,
+    transparency: true,
 };
 
 fn p(x: f64, y: f64) -> Point2 {
@@ -184,6 +185,7 @@ fn colors_and_a_light_background() {
     let light = Style {
         background: [250, 250, 250],
         lineweights: None,
+        transparency: true,
     };
     let img = render(&scene_of(&cad), &camera(), light);
     assert_eq!(pixel(&img, 50, 39), [255, 0, 0]);
@@ -491,7 +493,7 @@ struct Recorder {
 }
 
 impl Sink for Recorder {
-    fn style(&mut self, _: [u8; 3], _: bool) {}
+    fn style(&mut self, _: [u8; 4], _: bool, _: u32) {}
     fn segment(&mut self, _: (f32, f32), _: (f32, f32)) {
         self.calls.push('s');
     }
@@ -582,6 +584,7 @@ fn an_ellipse_draws_the_pixels_its_chords_drew() {
     let light = Style {
         background: [250, 250, 250],
         lineweights: None,
+        transparency: true,
     };
     for style in [DARK, light] {
         assert_eq!(
@@ -628,6 +631,7 @@ fn a_spline_draws_the_pixels_its_chords_drew() {
     let light = Style {
         background: [250, 250, 250],
         lineweights: None,
+        transparency: true,
     };
     for style in [DARK, light] {
         assert_eq!(
@@ -648,9 +652,9 @@ struct TinySkia {
 }
 
 impl Sink for TinySkia {
-    fn style(&mut self, rgb: [u8; 3], dashed: bool) {
+    fn style(&mut self, [r, g, b, _]: [u8; 4], dashed: bool, _: u32) {
         self.flush();
-        self.rgb = Some(rgb);
+        self.rgb = Some([r, g, b]);
         self.dashed = dashed;
     }
     fn segment(&mut self, a: (f32, f32), b: (f32, f32)) {
@@ -752,6 +756,7 @@ fn a_drawing_paints_the_pixels_tiny_skia_painted() {
             Style {
                 background: [255, 255, 255],
                 lineweights: None,
+                transparency: true,
             },
         ] {
             let expected = TinySkia::render(&scene, &camera, style);
@@ -898,6 +903,7 @@ const SHOWN: Style = Style {
         scale: 1.0,
         pixel_ratio: 1.0,
     }),
+    transparency: true,
 };
 
 /// The rows lit in column `x`.

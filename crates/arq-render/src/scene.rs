@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use arq_core::{
     CadChangeSet, Document, DrawItem, EntityId, EntityStyle, Lineweight, LineweightSetting, Shape,
-    SpaceItem, pick_among, select_among,
+    SpaceItem, Transparency, TransparencySetting, pick_among, select_among,
 };
 use arq_geometry::{Bounds2, Line, Point2};
 
@@ -43,6 +43,8 @@ pub(crate) struct EntryStyle {
     pub(crate) complex_glyphs: Vec<Arc<ComplexGlyph>>,
     /// The lineweight it is drawn with (ADR 0047 D2).
     pub(crate) lineweight: Lineweight,
+    /// The transparency it is drawn with (ADR 0048 D2).
+    pub(crate) transparency: Transparency,
     /// Whether some of the entity's items are drawn otherwise than this
     /// says: a block's contents, each in its own, or a point's cross and a
     /// placeholder, always one pixel wide. Kept here, not in the entry, so
@@ -59,6 +61,7 @@ impl EntryStyle {
             scale: 1.0,
             complex_glyphs: Vec::new(),
             lineweight: Lineweight::Default,
+            transparency: Transparency::OPAQUE,
             items_vary: false,
         })
     }
@@ -77,6 +80,9 @@ pub struct Scene {
     global_scale: f64,
     view: View,
     revision: u64,
+    /// Whether some entry is drawn translucent (ADR 0048): worked out when
+    /// the entries change, not each frame.
+    translucent: bool,
 }
 
 /// Revisions are unique across scenes, so a renderer that kept one scene's
@@ -124,13 +130,14 @@ impl Scene {
             entries: drawn
                 .into_iter()
                 .map(|(id, own, items)| {
-                    // Alike but for its id: the same layer, linetype, scale
-                    // and lineweight.
+                    // Alike but for its id: the same layer, linetype, scale,
+                    // lineweight and transparency.
                     let alike = |a: &EntityStyle<'_>, b: &EntityStyle<'_>| {
                         a.layer == b.layer
                             && a.linetype == b.linetype
                             && a.linetype_scale == b.linetype_scale
                             && a.lineweight == b.lineweight
+                            && a.transparency == b.transparency
                     };
                     let style = match (own, &previous) {
                         (Some(own), Some((before, style))) if alike(&own, before) => style.clone(),
@@ -153,9 +160,22 @@ impl Scene {
             global_scale: doc.global_linetype_scale(),
             view,
             revision: next_revision(),
+            translucent: false,
         };
         scene.reindex();
+        scene.entries_changed();
         scene
+    }
+
+    /// Whether some entity is drawn translucent: without one, transparency
+    /// shown or not draws the very same picture.
+    pub(crate) fn translucent(&self) -> bool {
+        self.translucent
+    }
+
+    /// Works out what depends on every entry, once they changed.
+    fn entries_changed(&mut self) {
+        self.translucent = any_translucent(&self.entries);
     }
 
     /// The pattern, its scale (the drawing's LTSCALE times the item's) and
@@ -239,8 +259,10 @@ impl Scene {
             global_scale: 1.0,
             view: View::Top,
             revision: next_revision(),
+            translucent: false,
         };
         scene.reindex();
+        scene.entries_changed();
         scene
     }
 
@@ -286,6 +308,7 @@ impl Scene {
                 }
             }
         }
+        self.entries_changed();
         true
     }
 
@@ -405,17 +428,17 @@ struct LineStyles<'a> {
     global: f64,
     /// Patterns by linetype name in capitals.
     definitions: HashMap<String, Arc<[f64]>>,
-    /// Each layer's linetype and lineweight by the layer's name in
-    /// capitals, read when an entity first draws ByLayer.
-    layers: Option<HashMap<String, (String, Lineweight)>>,
-    /// The linetype and lineweight a layer named so, as entities name it,
-    /// gives what is drawn ByLayer on it.
-    by_layer: HashMap<String, (Arc<str>, Lineweight)>,
+    /// Each layer's linetype, lineweight and transparency by the layer's
+    /// name in capitals, read when an entity first draws ByLayer.
+    layers: Option<HashMap<String, (String, Lineweight, Transparency)>>,
+    /// The linetype, lineweight and transparency a layer named so, as
+    /// entities name it, gives what is drawn ByLayer on it.
+    by_layer: HashMap<String, (Arc<str>, Lineweight, Transparency)>,
     /// A resolved name and its pattern, by that name as written.
     named: HashMap<String, (Arc<str>, Arc<[f64]>)>,
-    /// One style for every entity drawn alike: by name, scale and
-    /// lineweight.
-    styles: HashMap<(Arc<str>, u64, Lineweight), Arc<EntryStyle>>,
+    /// One style for every entity drawn alike: by name, scale, lineweight
+    /// and transparency.
+    styles: HashMap<(Arc<str>, u64, Lineweight, Transparency), Arc<EntryStyle>>,
     continuous: Arc<EntryStyle>,
 }
 
@@ -447,6 +470,7 @@ impl<'a> LineStyles<'a> {
             linetype,
             linetype_scale: scale,
             lineweight,
+            transparency,
             ..
         }) = own
         else {
@@ -454,19 +478,26 @@ impl<'a> LineStyles<'a> {
         };
         // What the layer gives, looked up once, when either names it.
         let by_layer = linetype.eq_ignore_ascii_case("ByLayer");
-        let on_layer =
-            (by_layer || lineweight == LineweightSetting::ByLayer).then(|| self.layer(layer));
+        let on_layer = (by_layer
+            || lineweight == LineweightSetting::ByLayer
+            || transparency == TransparencySetting::ByLayer)
+            .then(|| self.layer(layer));
         let name: Arc<str> = match &on_layer {
-            Some((name, _)) if by_layer => name.clone(),
+            Some((name, _, _)) if by_layer => name.clone(),
             _ => linetype.into(),
         };
         let (name, pattern) = self.pattern(name);
         let scale = pattern_scale(scale, self.global);
-        // At the top level: ByBlock is the default (ADR 0047 D2).
-        let layer_weight = on_layer.map_or(Lineweight::Default, |(_, weight)| weight);
+        // At the top level: ByBlock is the default (ADR 0047 D2), and
+        // opaque (ADR 0048 D2).
+        let layer_weight = on_layer
+            .as_ref()
+            .map_or(Lineweight::Default, |(_, weight, _)| *weight);
         let lineweight = lineweight.resolve(layer_weight, None);
+        let layer_transparency = on_layer.map_or(Transparency::OPAQUE, |(_, _, t)| t);
+        let transparency = transparency.resolve(layer_transparency, None);
         self.styles
-            .entry((name.clone(), scale.to_bits(), lineweight))
+            .entry((name.clone(), scale.to_bits(), lineweight, transparency))
             .or_insert_with(|| {
                 Arc::new(EntryStyle {
                     name,
@@ -474,15 +505,16 @@ impl<'a> LineStyles<'a> {
                     scale,
                     complex_glyphs: Vec::new(),
                     lineweight,
+                    transparency,
                     items_vary: false,
                 })
             })
             .clone()
     }
 
-    /// What `layer` gives what is drawn ByLayer on it: its linetype's name
-    /// and its lineweight.
-    fn layer(&mut self, layer: &str) -> (Arc<str>, Lineweight) {
+    /// What `layer` gives what is drawn ByLayer on it: its linetype's name,
+    /// its lineweight and its transparency.
+    fn layer(&mut self, layer: &str) -> (Arc<str>, Lineweight, Transparency) {
         if let Some(found) = self.by_layer.get(layer) {
             return found.clone();
         }
@@ -491,14 +523,26 @@ impl<'a> LineStyles<'a> {
             doc.layers_uncounted()
                 .into_iter()
                 .map(|l| {
-                    let style = (l.linetype().to_uppercase(), l.drawn_lineweight());
+                    let style = (
+                        l.linetype().to_uppercase(),
+                        l.drawn_lineweight(),
+                        l.drawn_transparency(),
+                    );
                     (l.name().to_uppercase(), style)
                 })
                 .collect()
         });
         let found = layers.get(&layer.to_uppercase()).map_or_else(
-            || ("CONTINUOUS".into(), Lineweight::Default),
-            |(name, lineweight)| (Arc::from(name.as_str()), *lineweight),
+            || {
+                (
+                    "CONTINUOUS".into(),
+                    Lineweight::Default,
+                    Transparency::OPAQUE,
+                )
+            },
+            |(name, lineweight, transparency)| {
+                (Arc::from(name.as_str()), *lineweight, *transparency)
+            },
         );
         self.by_layer.insert(layer.to_owned(), found.clone());
         found
@@ -521,6 +565,27 @@ impl<'a> LineStyles<'a> {
             (name, pattern)
         }
     }
+}
+
+/// Whether some entry is drawn translucent: its style says so, or an item
+/// of a block's contents. Stops at the first; entries drawn alike share
+/// their style, so most are passed by a pointer.
+fn any_translucent(entries: &[Entry]) -> bool {
+    let mut last: Option<*const EntryStyle> = None;
+    entries.iter().any(|entry| {
+        let own = Arc::as_ptr(&entry.style);
+        let style_translucent = last != Some(own) && {
+            last = Some(own);
+            !entry.style.transparency.is_opaque()
+        };
+        style_translucent
+            || (entry.style.items_vary
+                && entry.items.iter().any(|i| {
+                    i.linetype
+                        .as_ref()
+                        .is_some_and(|l| !l.transparency.is_opaque())
+                }))
+    })
 }
 
 /// The scale a pattern is drawn at: the drawing's LTSCALE times the
