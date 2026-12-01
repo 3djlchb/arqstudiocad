@@ -27,9 +27,27 @@ mod info;
 mod values;
 mod view;
 
+/// Names this program, `name` at `version`, in every DWG saved from now on,
+/// so a drawing saved here is known as ours when read again (ADR 0045). The
+/// application calls it once, with its product name.
+#[pyfunction]
+fn set_writer(name: &str, version: &str) {
+    arq_core::set_writer(name, version);
+}
+
+/// `text` in the built-in font, as segments `((x0, y0), (x1, y1))` whose
+/// capital letters are 1 high, starting at the origin on the baseline:
+/// what draws a complex linetype's text.
+#[pyfunction]
+fn text_strokes(text: &str) -> Vec<((f64, f64), (f64, f64))> {
+    arq_core::text_strokes(text)
+}
+
 #[pymodule]
 fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", arq_core::version())?;
+    m.add_function(wrap_pyfunction!(set_writer, m)?)?;
+    m.add_function(wrap_pyfunction!(text_strokes, m)?)?;
     errors::register(m)?;
     gpu::register(m)?;
     documents::register(m)?;

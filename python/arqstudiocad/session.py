@@ -22,6 +22,7 @@ from arqstudiocad.events import (
     DocumentOpened,
     DocumentSaved,
     EventBus,
+    LineweightDisplayChanged,
     SelectionChanged,
 )
 from arqstudiocad.i18n import tr
@@ -124,6 +125,15 @@ class Session:
         changes = self.report(document, document.rename_block(old, new))
         self.bus.publish(BlockRenamed(document.id, old, new))
         return changes
+
+    def set_lineweight_display(self, document: CadDocument, shown: bool) -> None:
+        """Shows or hides ``document``'s lineweights (LWDISPLAY, ADR 0047
+        D1), saved with it but no edit: no undo step, and the drawing as
+        modified as it was. Announced only when it changes."""
+        if document.lineweight_display == shown:
+            return
+        document.lineweight_display = shown
+        self.bus.publish(LineweightDisplayChanged(document.id, shown))
 
     def block_used(self, source: CadDocument, name: str, how: str) -> None:
         """Tells everyone block ``name`` of ``source`` was created or

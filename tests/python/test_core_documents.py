@@ -200,3 +200,18 @@ def test_opening_and_saving_release_the_gil(app: CadApplication, tmp_path: Path)
         pytest.fail(f"open {open_time:.3f} s, save {save_time:.3f} s: too short to tell")
     assert open_share > 0.3, f"other threads ran {open_share:.0%} of the time while opening"
     assert save_share > 0.3, f"other threads ran {save_share:.0%} of the time while saving"
+
+
+@pytest.mark.parametrize("ext", ["dxf", "dwg"])
+def test_lwdisplay_is_kept_in_the_file_and_is_no_edit(
+    app: CadApplication, tmp_path: Path, ext: str
+) -> None:
+    doc = app.create_document("grosores")
+    assert doc.lineweight_display is False, "off in a new drawing"
+    doc.lineweight_display = True
+    assert doc.lineweight_display is True
+    assert doc.is_modified is False, "not an edit"
+    assert doc.undo_history == [], "no undo step"
+    path = tmp_path / f"grosores.{ext}"
+    doc.save(path)
+    assert app.open_document(path).lineweight_display is True

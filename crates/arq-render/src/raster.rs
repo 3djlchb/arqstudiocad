@@ -19,6 +19,7 @@ use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Stroke, StrokeDash, Transf
 use crate::aci::aci_rgb_on;
 use crate::camera::Camera;
 use crate::hairline::Hairlines;
+use crate::lineweights::stroke_pixels;
 use crate::scene::{Scene, shape_bounds};
 
 /// How far a flattened arc may stray from the true curve, in pixels.
@@ -38,13 +39,17 @@ const MARGIN_PX: f32 = 8.0;
 pub struct Style {
     /// Background color.
     pub background: [u8; 3],
+    /// How lineweights are shown, or `None` when they are not (LWDISPLAY
+    /// off): every stroke one pixel wide (ADR 0047).
+    pub lineweights: Option<crate::LineweightDisplay>,
 }
 
 impl Default for Style {
-    /// AutoCAD's dark model-space background.
+    /// AutoCAD's dark model-space background, lineweights not shown.
     fn default() -> Self {
         Self {
             background: [33, 40, 48],
+            lineweights: None,
         }
     }
 }
@@ -82,6 +87,7 @@ pub fn preview(items: &[DrawItem], size: u32, background: [u8; 3], ink: Option<[
         .map(|item| DrawItem {
             shape: item.shape.clone(),
             color: ink.map_or(item.color, |[r, g, b]| Color::Rgb { r, g, b }),
+            linetype: None,
         })
         .collect();
     let scene = Scene::from_items(shown);
@@ -93,7 +99,10 @@ pub fn preview(items: &[DrawItem], size: u32, background: [u8; 3], ink: Option<[
     paint(
         &scene,
         &camera,
-        Style { background },
+        Style {
+            background,
+            lineweights: None,
+        },
         tiny_skia::Color::TRANSPARENT,
     )
 }
@@ -142,6 +151,30 @@ pub(crate) trait Sink {
     /// A filled triangle in screen pixels, already clipped to near the view
     /// (ADR 0038). Every fill comes before every segment.
     fn triangle(&mut self, a: (f32, f32), b: (f32, f32), c: (f32, f32));
+    /// A segment drawn `width` pixels wide, its ends square (ADR 0047 D4),
+    /// already clipped to near the view: after every fill, before every
+    /// one-pixel segment.
+    fn wide(&mut self, a: (f32, f32), b: (f32, f32), width: f32);
+}
+
+/// What the strokes of one pass of the trace become (ADR 0047 D4).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Emit {
+    /// Every part, one pixel wide.
+    All,
+    /// The dashes and lines, `width` pixels wide; no linetype shapes.
+    Wide(f32),
+    /// Only a complex linetype's shapes, one pixel wide: what a wide
+    /// stroke leaves to the one-pixel pass.
+    Shapes,
+}
+
+/// The passes of a trace: fills, then wide strokes, then one-pixel ones.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Pass {
+    Fills,
+    Wide,
+    Thin,
 }
 
 /// Walks what `scene` shows through `camera` into `sink`, as segments in
@@ -162,17 +195,122 @@ pub(crate) fn trace(scene: &Scene, camera: &Camera, style: Style, sink: &mut imp
         style,
         sink,
         current: None,
+        linetype: Vec::new(),
+        linetype_scale: 1.0,
+        complex_glyphs: Vec::new(),
+        marker_indices: Vec::new(),
+        linetype_phase: 0.0,
+        legacy_dashed: false,
+        emit: Emit::All,
         width: f64::from(width),
         height: f64::from(height),
     };
-    for fills in [true, false] {
+    // Lineweights not shown, or none wider than a pixel: no pass for them,
+    // the very trace drawn without them.
+    let widths = style.lineweights.filter(|_| any_wide(scene, style));
+    let passes: &[Pass] = if widths.is_some() {
+        &[Pass::Fills, Pass::Wide, Pass::Thin]
+    } else {
+        &[Pass::Fills, Pass::Thin]
+    };
+    // An entry style's width, worked out once for each style in a row.
+    let mut entry_width: Option<(*const crate::scene::EntryStyle, u32)> = None;
+    for &pass in passes {
+        let fills = pass == Pass::Fills;
+        // Each pass starts with the sink told its color again, which also
+        // paints what the pass before left pending.
+        tracer.current = None;
+        // The entry style the tracer holds: the next entity drawn alike
+        // only starts its pattern again.
+        let mut holding: Option<*const crate::scene::EntryStyle> = None;
         for entry in scene.entries() {
             if !entry.bounds.is_some_and(|b| b.intersects(view, tol)) {
                 continue;
             }
+            // Widths only where some stroke is wide: otherwise the trace
+            // does not look at them at all, and draws as it always has.
+            let entry_px = if widths.is_some() && !fills {
+                let own_style = std::sync::Arc::as_ptr(&entry.style);
+                match entry_width {
+                    Some((style, px)) if style == own_style => px,
+                    _ => {
+                        let px = stroke_pixels(widths, entry.style.lineweight);
+                        entry_width = Some((own_style, px));
+                        px
+                    }
+                }
+            } else {
+                1
+            };
+            // An entry all drawn in its own style: wide or not decides the
+            // pass it is drawn in, before any of its items is looked at.
+            if widths.is_some() && !fills && !entry.style.items_vary {
+                let wide = entry_px > 1;
+                let left_to_thin = entry.style.complex_glyphs.is_empty();
+                if (pass == Pass::Wide && !wide) || (pass == Pass::Thin && wide && left_to_thin) {
+                    continue;
+                }
+            }
+            if !fills {
+                let style = std::sync::Arc::as_ptr(&entry.style);
+                if holding == Some(style) {
+                    tracer.restart_pattern();
+                } else {
+                    tracer.set_linetype(
+                        &entry.style.pattern,
+                        entry.style.scale * camera.scale(),
+                        &entry.style.complex_glyphs,
+                    );
+                    holding = Some(style);
+                }
+            }
+            // The linetype a block's content carries, while it lasts: one
+            // switch per run of items of one style, which keeps its phase.
+            let mut current: Option<&arq_core::LineStyle> = None;
             for item in &entry.items {
                 let is_fill = matches!(item.shape, Shape::Triangle(_));
                 if is_fill != fills || !shape_bounds(&item.shape).intersects(view, tol) {
+                    continue;
+                }
+                if widths.is_some() && !fills {
+                    // A placeholder's dashes and a point's cross stay one
+                    // pixel wide; a block's content has its own width.
+                    let px = match (&item.shape, item.linetype.as_deref()) {
+                        (Shape::Placeholder(_) | Shape::Point(_), _) => 1,
+                        (_, Some(own)) => stroke_pixels(widths, own.lineweight),
+                        (_, None) => entry_px,
+                    };
+                    tracer.emit = match (pass, px > 1) {
+                        (Pass::Wide, true) => Emit::Wide(px as f32),
+                        (Pass::Wide, false) => continue,
+                        (_, true) => Emit::Shapes,
+                        (_, false) => Emit::All,
+                    };
+                }
+                if !fills && item.linetype.as_deref() != current {
+                    current = item.linetype.as_deref();
+                    match current {
+                        Some(style) => {
+                            let (pattern, scale, glyphs) = scene.item_linetype(style);
+                            tracer.set_linetype(pattern, scale * camera.scale(), &glyphs);
+                            holding = None;
+                        }
+                        None => {
+                            tracer.set_linetype(
+                                &entry.style.pattern,
+                                entry.style.scale * camera.scale(),
+                                &entry.style.complex_glyphs,
+                            );
+                            holding = Some(std::sync::Arc::as_ptr(&entry.style));
+                        }
+                    }
+                }
+                // A wide stroke without a complex linetype's shapes leaves
+                // nothing to the one-pixel pass.
+                if widths.is_some()
+                    && tracer.emit == Emit::Shapes
+                    && tracer.complex_glyphs.is_empty()
+                {
                     continue;
                 }
                 tracer.set_color(item.color, matches!(item.shape, Shape::Placeholder(_)));
@@ -182,19 +320,80 @@ pub(crate) fn trace(scene: &Scene, camera: &Camera, style: Style, sink: &mut imp
     }
 }
 
+/// Whether `style` draws some stroke of `scene` wider than a pixel. Stops
+/// at the first; entries drawn alike share their style, so a scene with
+/// none is gone through by its styles, not its items.
+fn any_wide(scene: &Scene, style: Style) -> bool {
+    let Some(display) = style.lineweights else {
+        return false;
+    };
+    let wide = |lineweight| display.pixels(lineweight) > 1;
+    let mut last: Option<*const crate::scene::EntryStyle> = None;
+    scene.entries().iter().any(|entry| {
+        let own = std::sync::Arc::as_ptr(&entry.style);
+        let style_wide = last != Some(own) && {
+            last = Some(own);
+            wide(entry.style.lineweight)
+        };
+        style_wide
+            || (entry.style.items_vary
+                && entry
+                    .items
+                    .iter()
+                    .any(|i| i.linetype.as_ref().is_some_and(|l| wide(l.lineweight))))
+    })
+}
+
 /// The trace in progress: the current color and the view's size.
 struct Tracer<'a, S: Sink> {
     style: Style,
     sink: &'a mut S,
     current: Option<([u8; 3], bool)>,
+    linetype: Vec<f64>,
+    linetype_scale: f64,
+    complex_glyphs: Vec<std::sync::Arc<super::linetype::ComplexGlyph>>,
+    marker_indices: Vec<usize>,
+    linetype_phase: f64,
+    legacy_dashed: bool,
+    /// What this pass's strokes become.
+    emit: Emit,
     width: f64,
     height: f64,
 }
 
 impl<S: Sink> Tracer<'_, S> {
+    fn set_linetype(
+        &mut self,
+        pattern: &[f64],
+        scale: f64,
+        complex_glyphs: &[std::sync::Arc<super::linetype::ComplexGlyph>],
+    ) {
+        self.linetype.clear();
+        self.complex_glyphs.clear();
+        // Too fine to show: continuous, its shapes too small to see.
+        if !pattern.is_empty() && !super::linetype::too_fine(pattern, scale) {
+            self.linetype.extend_from_slice(pattern);
+            self.complex_glyphs.extend_from_slice(complex_glyphs);
+        }
+        self.linetype_scale = scale;
+        self.marker_indices = self
+            .complex_glyphs
+            .iter()
+            .map(|glyph| glyph.segment_index)
+            .collect();
+        self.linetype_phase = 0.0;
+    }
+
+    /// Starts the pattern held again, as `set_linetype` does: each entity's
+    /// from its own start.
+    fn restart_pattern(&mut self) {
+        self.linetype_phase = 0.0;
+    }
+
     /// Tells the sink when the color or the dash changes.
     fn set_color(&mut self, color: Color, dashed: bool) {
-        let rgb = ink(color, self.style);
+        self.legacy_dashed = dashed;
+        let rgb = ink(color, self.style.background);
         if self.current != Some((rgb, dashed)) {
             self.current = Some((rgb, dashed));
             self.sink.style(rgb, dashed);
@@ -284,20 +483,87 @@ impl<S: Sink> Tracer<'_, S> {
     /// A segment in screen pixels, clipped to the view first.
     fn segment(&mut self, a: (f64, f64), b: (f64, f64)) {
         let pad = PAD_PX;
-        if let Some((a, b)) = clip(a, b, -pad, -pad, self.width + pad, self.height + pad) {
-            self.sink
-                .segment((a.0 as f32, a.1 as f32), (b.0 as f32, b.1 as f32));
+        let visible = clip(a, b, -pad, -pad, self.width + pad, self.height + pad);
+        if !self.linetype.is_empty() && !self.legacy_dashed {
+            let mut parts = Vec::new();
+            let mut phase = self.linetype_phase;
+            super::linetype::split_segment_with_markers(
+                a,
+                b,
+                &self.linetype,
+                self.linetype_scale,
+                &mut phase,
+                visible,
+                &self.marker_indices,
+                |part| parts.push(part),
+            );
+            self.linetype_phase = phase;
+            for part in parts {
+                match part {
+                    super::linetype::PatternPart::Dash(start, end) => self.stroke(
+                        (start.0 as f32, start.1 as f32),
+                        (end.0 as f32, end.1 as f32),
+                    ),
+                    super::linetype::PatternPart::Dot(point) => {
+                        let (x, y) = (point.0 as f32, point.1 as f32);
+                        self.stroke((x - 0.5, y), (x + 0.5, y));
+                    }
+                    super::linetype::PatternPart::Marker(..)
+                        if matches!(self.emit, Emit::Wide(_)) => {}
+                    super::linetype::PatternPart::Marker(index, point, tangent) => {
+                        if let Some(glyph) = self
+                            .complex_glyphs
+                            .iter()
+                            .find(|glyph| glyph.segment_index == index)
+                        {
+                            for (start, end) in super::linetype::glyph_segments(
+                                glyph,
+                                point,
+                                tangent,
+                                self.linetype_scale,
+                                true,
+                            ) {
+                                if let Some((start, end)) = clip(
+                                    start,
+                                    end,
+                                    -pad,
+                                    -pad,
+                                    self.width + pad,
+                                    self.height + pad,
+                                ) {
+                                    self.sink.segment(
+                                        (start.0 as f32, start.1 as f32),
+                                        (end.0 as f32, end.1 as f32),
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else if let Some((a, b)) = visible {
+            self.stroke((a.0 as f32, a.1 as f32), (b.0 as f32, b.1 as f32));
+        }
+    }
+
+    /// A dash or a line, as this pass draws it: one pixel wide, wide, or
+    /// not at all where only a linetype's shapes are left to draw.
+    fn stroke(&mut self, a: (f32, f32), b: (f32, f32)) {
+        match self.emit {
+            Emit::All => self.sink.segment(a, b),
+            Emit::Wide(width) => self.sink.wide(a, b, width),
+            Emit::Shapes => {}
         }
     }
 }
 
-/// The color a shape is drawn in on `style`'s background: ACI 7 is white
-/// on dark and black on light, as the rest of the ACI table adapts.
-pub(crate) fn ink(color: Color, style: Style) -> [u8; 3] {
+/// The color a shape is drawn in on `background`: ACI 7 is white on dark
+/// and black on light, as the rest of the ACI table adapts.
+pub(crate) fn ink(color: Color, background: [u8; 3]) -> [u8; 3] {
     match color {
         Color::Rgb { r, g, b } => [r, g, b],
-        Color::Index(i) => aci_rgb_on(i, style.background),
-        _ => aci_rgb_on(7, style.background),
+        Color::Index(i) => aci_rgb_on(i, background),
+        _ => aci_rgb_on(7, background),
     }
 }
 
@@ -339,6 +605,28 @@ impl Sink for PixmapSink {
         self.fill.line_to(b.0, b.1);
         self.fill.line_to(c.0, c.1);
         self.fill.close();
+    }
+
+    fn wide(&mut self, a: (f32, f32), b: (f32, f32), width: f32) {
+        // Painted at once, pixel centers deciding as for the triangles: the
+        // fills were painted when this pass began. Straight into the pixels,
+        // not as a tiny-skia path: a drawing of 100,000 wide lines made one
+        // path too long to fill in a frame.
+        let Some([r, g, b_]) = self.rgb else {
+            return;
+        };
+        let direction = (f64::from(b.0 - a.0), f64::from(b.1 - a.1));
+        let [s0, s1, e0, e1] = crate::lineweights::corner_offsets(direction, width);
+        let (ax, ay) = (a.0 + MARGIN_PX, a.1 + MARGIN_PX);
+        let (bx, by) = (b.0 + MARGIN_PX, b.1 + MARGIN_PX);
+        let corners = [
+            (ax + s0[0], ay + s0[1]),
+            (ax + s1[0], ay + s1[1]),
+            (bx + e0[0], by + e0[1]),
+            (bx + e1[0], by + e1[1]),
+        ];
+        let (w, h) = (self.pixmap.width(), self.pixmap.height());
+        fill_convex(self.pixmap.data_mut(), w, h, [r, g, b_, 255], &corners);
     }
 }
 
@@ -387,6 +675,61 @@ impl PixmapSink {
             Transform::from_translate(MARGIN_PX, MARGIN_PX),
             None,
         );
+    }
+}
+
+/// Fills a convex polygon given in pixels (y down) with `rgba`, opaque,
+/// over `width` × `height` RGBA pixels: every pixel whose center is inside,
+/// as a triangle is rasterized without antialiasing. A row's span holds the
+/// centers from its left edge up to, not on, its right one.
+fn fill_convex(pixels: &mut [u8], width: u32, height: u32, rgba: [u8; 4], corners: &[(f32, f32)]) {
+    if corners
+        .iter()
+        .any(|c| !(c.0.is_finite() && c.1.is_finite()))
+    {
+        return;
+    }
+    let (min_y, max_y) = corners
+        .iter()
+        .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), c| {
+            (lo.min(c.1), hi.max(c.1))
+        });
+    // Rows whose centers y + 0.5 lie in [min_y, max_y).
+    let first = (min_y - 0.5).ceil().max(0.0);
+    let last = ((max_y - 0.5).ceil() - 1.0).min(height as f32 - 1.0);
+    // The corners are finite, so these are: a row with no center inside
+    // gives first > last, and an edge-less row infinities that compare so.
+    if first > last {
+        return;
+    }
+    let row_bytes = width as usize * 4;
+    for y in first as u32..=last as u32 {
+        let yc = y as f32 + 0.5;
+        let (mut left, mut right) = (f32::INFINITY, f32::NEG_INFINITY);
+        for i in 0..corners.len() {
+            let (p, q) = (corners[i], corners[(i + 1) % corners.len()]);
+            // Each edge holds its upper end, not its lower one.
+            let (top, bottom) = if p.1 <= q.1 { (p, q) } else { (q, p) };
+            if !(top.1 <= yc && yc < bottom.1) {
+                continue;
+            }
+            let x = top.0 + (yc - top.1) * (bottom.0 - top.0) / (bottom.1 - top.1);
+            left = left.min(x);
+            right = right.max(x);
+        }
+        // Columns whose centers x + 0.5 lie in [left, right).
+        let x0 = (left - 0.5).ceil().max(0.0);
+        let x1 = ((right - 0.5).ceil() - 1.0).min(width as f32 - 1.0);
+        if x0 > x1 {
+            continue;
+        }
+        let row = y as usize * row_bytes;
+        for pixel in pixels[row + x0 as usize * 4..row + (x1 as usize + 1) * 4]
+            .as_chunks_mut::<4>()
+            .0
+        {
+            pixel.copy_from_slice(&rgba);
+        }
     }
 }
 
@@ -476,4 +819,4 @@ pub(crate) fn clip(
 
 #[cfg(test)]
 #[path = "raster_tests.rs"]
-mod tests;
+pub(crate) mod tests;

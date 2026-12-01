@@ -163,7 +163,8 @@ nothing.
   - Open and save: the default save format (contract §10 keeps a
     drawing's own version);
   - Display: autosave, the drawing area's mode and paper colors (no paper
-    view yet), the grid, lineweight display;
+    view yet), the grid. Lineweight (the default lineweight and the display
+    scale in model space) is shown since ADR 0047 (2026-11-29);
   - the Drawing section, which needs a header-variable API and polar
     tracking;
   - 3D modeling, which waits for the 3D viewport;

@@ -6,6 +6,11 @@
 use acadrust::Handle;
 use acadrust::tables::layer::Layer as CodecLayer;
 use acadrust::tables::normalize_name;
+use acadrust::types::LineWeight as CodecLineWeight;
+
+use crate::lineweights::{Lineweight, LineweightSetting};
+use crate::transparency::Transparency;
+use acadrust::types::Transparency as CodecTransparency;
 
 use crate::change::LayerNote;
 use crate::document::Document;
@@ -23,6 +28,12 @@ pub struct Layer {
     name: String,
     color: Color,
     linetype: String,
+    lineweight: String,
+    drawn_lineweight: Lineweight,
+    transparency: String,
+    drawn_transparency: Transparency,
+    description: String,
+    object_count: usize,
     visible: bool,
     frozen: bool,
     locked: bool,
@@ -42,9 +53,33 @@ impl Layer {
     pub fn color(&self) -> Color {
         self.color
     }
-    /// Its linetype name (read-only for now, ADR 0011 D3.11).
+    /// Its linetype name.
     pub fn linetype(&self) -> &str {
         &self.linetype
+    }
+    /// Its lineweight in millimeters or a special value such as `Default`.
+    pub fn lineweight(&self) -> &str {
+        &self.lineweight
+    }
+    /// The lineweight what is drawn ByLayer on it takes (ADR 0047 D2).
+    pub fn drawn_lineweight(&self) -> Lineweight {
+        self.drawn_lineweight
+    }
+    /// Its transparency percentage, or a special codec value.
+    pub fn transparency(&self) -> &str {
+        &self.transparency
+    }
+    /// The transparency what is drawn ByLayer on it takes (ADR 0048 D2).
+    pub fn drawn_transparency(&self) -> Transparency {
+        self.drawn_transparency
+    }
+    /// The layer's user-authored note.
+    pub fn description(&self) -> &str {
+        &self.description
+    }
+    /// Number of drawing entities assigned to this layer.
+    pub fn object_count(&self) -> usize {
+        self.object_count
     }
     /// Whether it is on (shown).
     pub fn is_visible(&self) -> bool {
@@ -70,11 +105,65 @@ pub(crate) fn read_layer(l: &CodecLayer) -> Layer {
         name: l.name.clone(),
         color: color_from_codec(l.color),
         linetype: l.line_type.clone(),
+        lineweight: lineweight_text(l.line_weight),
+        drawn_lineweight: LineweightSetting::from_codec(l.line_weight).of_layer(),
+        transparency: transparency_text(l.transparency),
+        drawn_transparency: Transparency::of_layer(l.transparency),
+        description: l.description.clone(),
+        object_count: 0,
         visible: !l.flags.off,
         frozen: l.flags.frozen,
         locked: l.flags.locked,
         plottable: l.is_plottable,
     }
+}
+
+fn transparency_text(transparency: CodecTransparency) -> String {
+    match transparency {
+        CodecTransparency::Explicit(alpha) => {
+            format!("{}%", (u16::from(alpha) * 100 + 127) / 255)
+        }
+        CodecTransparency::ByLayer => "ByLayer".to_owned(),
+        CodecTransparency::ByBlock => "ByBlock".to_owned(),
+    }
+}
+
+fn lineweight_text(weight: CodecLineWeight) -> String {
+    match weight {
+        CodecLineWeight::ByLayer => "ByLayer".to_owned(),
+        CodecLineWeight::ByBlock => "ByBlock".to_owned(),
+        CodecLineWeight::Default => "Default".to_owned(),
+        CodecLineWeight::Value(value) => format!("{:.2} mm", f64::from(value) / 100.0),
+    }
+}
+
+const STANDARD_LINEWEIGHTS: [i16; 24] = [
+    0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200,
+    211,
+];
+
+fn parse_lineweight(value: &str) -> DocumentResult<CodecLineWeight> {
+    if value == "Default" {
+        return Ok(CodecLineWeight::Default);
+    }
+    let Some(number) = value.strip_suffix(" mm") else {
+        return Err(DocumentError::InvalidLayerLineWeight(value.to_owned()));
+    };
+    let Ok(mm) = number.parse::<f64>() else {
+        return Err(DocumentError::InvalidLayerLineWeight(value.to_owned()));
+    };
+    let hundredths = mm * 100.0;
+    let rounded = hundredths.round();
+    if !hundredths.is_finite()
+        || number.starts_with('-')
+        || (hundredths - rounded).abs() > 1e-8
+        || !(0.0..=211.0).contains(&rounded)
+        || !STANDARD_LINEWEIGHTS.contains(&(rounded as i16))
+        || format!("{:.2} mm", mm) != value
+    {
+        return Err(DocumentError::InvalidLayerLineWeight(value.to_owned()));
+    }
+    Ok(CodecLineWeight::Value(rounded as i16))
 }
 
 /// DWG symbol-table name rules, plus no surrounding spaces and at most 255
@@ -108,18 +197,70 @@ impl Document {
     /// the own model.
     pub fn layers(&self) -> Vec<Layer> {
         let mut layers: Vec<Layer> = self.model.layers.values().cloned().collect();
+        let counts = self.layer_object_counts();
+        for layer in &mut layers {
+            layer.object_count = counts
+                .get(&normalize_name(&layer.name))
+                .copied()
+                .unwrap_or_default();
+        }
         layers.sort_by_key(|l| (l.name != "0", l.name.to_lowercase()));
         layers
     }
 
+    /// [`Self::layers`] with every [`Layer::object_count`] left at zero:
+    /// counting walks every entity of the drawing, which drawing a layer's
+    /// entities in its style never needs.
+    pub fn layers_uncounted(&self) -> Vec<Layer> {
+        let mut layers: Vec<Layer> = self.model.layers.values().cloned().collect();
+        for layer in &mut layers {
+            layer.object_count = 0;
+        }
+        layers.sort_by_key(|l| (l.name != "0", l.name.to_lowercase()));
+        layers
+    }
+
+    fn layer_object_counts(&self) -> std::collections::HashMap<String, usize> {
+        let mut counts = std::collections::HashMap::new();
+        for entity in self.cad().entities() {
+            *counts
+                .entry(normalize_name(&entity.common().layer))
+                .or_insert(0) += 1;
+        }
+        counts
+    }
+
+    /// The linetypes loaded in this drawing, excluding entity-only
+    /// `ByLayer` and `ByBlock` modes, sorted by name.
+    pub fn linetypes(&self) -> Vec<String> {
+        let mut names: Vec<_> = self
+            .cad()
+            .line_types
+            .iter()
+            .map(|linetype| linetype.name.clone())
+            .filter(|name| {
+                !name.eq_ignore_ascii_case("ByLayer") && !name.eq_ignore_ascii_case("ByBlock")
+            })
+            .collect();
+        names.sort_by_key(|name| name.to_lowercase());
+        names
+    }
+
     /// The layer with this id.
     pub fn layer(&self, id: LayerId) -> Option<Layer> {
-        self.model.layers.get(&id).cloned()
+        let mut layer = self.model.layers.get(&id).cloned()?;
+        layer.object_count = self
+            .layer_object_counts()
+            .get(&normalize_name(&layer.name))
+            .copied()
+            .unwrap_or_default();
+        Some(layer)
     }
 
     /// The layer with this name (ignoring case).
     pub fn layer_by_name(&self, name: &str) -> Option<Layer> {
-        self.model_layer_by_name(name).cloned()
+        let id = self.model_layer_by_name(name)?.id();
+        self.layer(id)
     }
 
     fn codec_layer(&self, id: LayerId) -> Option<&CodecLayer> {
@@ -209,6 +350,82 @@ impl Document {
         self.edit_layer(id, |l| l.color = color_to_codec(color))
     }
 
+    /// Sets the layer's linetype to a definition already loaded in the drawing.
+    pub fn set_layer_linetype(&mut self, id: LayerId, name: &str) -> DocumentResult<()> {
+        if self.codec_layer(id).is_none() {
+            return Err(DocumentError::LayerIdNotFound(id));
+        }
+        let linetype = self
+            .cad()
+            .line_types
+            .get(name)
+            .filter(|entry| {
+                !entry.name.eq_ignore_ascii_case("ByLayer")
+                    && !entry.name.eq_ignore_ascii_case("ByBlock")
+            })
+            .map(|entry| entry.name.clone())
+            .ok_or_else(|| DocumentError::InvalidLayerLinetype(name.to_owned()))?;
+        if self
+            .codec_layer(id)
+            .is_some_and(|layer| layer.line_type == linetype)
+        {
+            return Ok(());
+        }
+        self.edit_layer(id, |layer| layer.line_type = linetype)
+    }
+
+    /// Sets a layer lineweight using an AutoCAD standard value (`"0.25 mm"`)
+    /// or `"Default"`.
+    pub fn set_layer_lineweight(&mut self, id: LayerId, value: &str) -> DocumentResult<()> {
+        if self.codec_layer(id).is_none() {
+            return Err(DocumentError::LayerIdNotFound(id));
+        }
+        let weight = parse_lineweight(value)?;
+        if self
+            .codec_layer(id)
+            .is_some_and(|layer| layer.line_weight == weight)
+        {
+            return Ok(());
+        }
+        self.edit_layer(id, |layer| layer.line_weight = weight)
+    }
+
+    /// Sets explicit layer transparency to an AutoCAD percentage from
+    /// 0 (opaque) through 90.
+    pub fn set_layer_transparency(&mut self, id: LayerId, percent: u8) -> DocumentResult<()> {
+        if self.codec_layer(id).is_none() {
+            return Err(DocumentError::LayerIdNotFound(id));
+        }
+        if percent > 90 {
+            return Err(DocumentError::InvalidLayerTransparency(percent));
+        }
+        let transparency = CodecTransparency::from_percent(f64::from(percent) / 100.0);
+        if self
+            .codec_layer(id)
+            .is_some_and(|layer| layer.transparency == transparency)
+        {
+            return Ok(());
+        }
+        self.edit_layer(id, |layer| layer.transparency = transparency)
+    }
+
+    /// Sets a user-authored layer note of at most 256 Unicode characters.
+    pub fn set_layer_description(&mut self, id: LayerId, description: &str) -> DocumentResult<()> {
+        if self.codec_layer(id).is_none() {
+            return Err(DocumentError::LayerIdNotFound(id));
+        }
+        if description.chars().count() > 256 {
+            return Err(DocumentError::InvalidLayerDescription);
+        }
+        if self
+            .codec_layer(id)
+            .is_some_and(|layer| layer.description == description)
+        {
+            return Ok(());
+        }
+        self.edit_layer(id, |layer| layer.description = description.to_owned())
+    }
+
     /// Turns a layer on or off.
     pub fn set_layer_visible(&mut self, id: LayerId, visible: bool) -> DocumentResult<()> {
         self.edit_layer(id, |l| l.flags.off = !visible)
@@ -216,7 +433,7 @@ impl Document {
 
     /// Freezes or thaws a layer. The current layer cannot be frozen.
     pub fn set_layer_frozen(&mut self, id: LayerId, frozen: bool) -> DocumentResult<()> {
-        if frozen && self.current_layer().id == id {
+        if frozen && self.current_layer_without_count().id == id {
             return Err(DocumentError::ProtectedLayer(self.layer_name(id)?));
         }
         self.edit_layer(id, |l| l.flags.frozen = frozen)
@@ -236,7 +453,7 @@ impl Document {
     /// the current layer cannot be deleted; nor can a layer with entities.
     pub fn delete_layer(&mut self, id: LayerId) -> DocumentResult<()> {
         let name = self.layer_name(id)?;
-        if is_protected(&name) || self.current_layer().id == id {
+        if is_protected(&name) || self.current_layer_without_count().id == id {
             return Err(DocumentError::ProtectedLayer(name));
         }
         let key = normalize_name(&name);
@@ -256,6 +473,13 @@ impl Document {
 
     /// The layer new entities go to (AutoCAD's CLAYER).
     pub fn current_layer(&self) -> Layer {
+        self.layer(self.model.current)
+            .expect("the current layer is in the model")
+    }
+
+    /// The current layer without calculating its derived entity count.
+    /// Internal entity creation uses this to avoid rescanning the drawing.
+    pub(crate) fn current_layer_without_count(&self) -> Layer {
         self.model
             .layers
             .get(&self.model.current)
@@ -419,6 +643,96 @@ mod tests {
     }
 
     #[test]
+    fn layer_object_counts_cover_the_drawing_and_descriptions_are_validated() {
+        let mut doc = Document::new();
+        let walls = doc.create_layer("WALLS").unwrap();
+        let zero = doc.layer_by_name("0").unwrap().id();
+        line(&mut doc, walls);
+        line(&mut doc, walls);
+        line(&mut doc, zero);
+
+        let counts: std::collections::HashMap<_, _> = doc
+            .layers()
+            .into_iter()
+            .map(|layer| (layer.name().to_owned(), layer.object_count()))
+            .collect();
+        assert_eq!(counts["WALLS"], 2);
+        assert_eq!(counts["0"], 1);
+        assert_eq!(doc.layer(walls).unwrap().object_count(), 2);
+
+        let note = "Planos de fachada 🧱";
+        doc.set_layer_description(walls, note).unwrap();
+        assert_eq!(doc.layer(walls).unwrap().description(), note);
+        assert_eq!(
+            doc.set_layer_description(walls, &"ñ".repeat(257)),
+            Err(DocumentError::InvalidLayerDescription)
+        );
+        assert_eq!(doc.layer(walls).unwrap().description(), note);
+    }
+
+    #[test]
+    fn linetype_choices_are_loaded_and_layer_assignment_is_case_insensitive() {
+        use acadrust::tables::LineType;
+
+        let mut doc = Document::new();
+        let layer = doc.create_layer("AXES").unwrap();
+        let mut dashed = LineType::dashed();
+        dashed.handle = doc.cad_mut().allocate_handle();
+        doc.cad_mut().line_types.add(dashed).unwrap();
+
+        assert_eq!(doc.linetypes(), ["Continuous", "Dashed"]);
+        doc.set_layer_linetype(layer, "dAsHeD").unwrap();
+        assert_eq!(doc.layer(layer).unwrap().linetype(), "Dashed");
+        assert_eq!(
+            doc.set_layer_linetype(layer, "Hidden"),
+            Err(DocumentError::InvalidLayerLinetype("Hidden".to_owned()))
+        );
+        assert_eq!(doc.layer(layer).unwrap().linetype(), "Dashed");
+        assert!(doc.set_layer_linetype(layer, "ByLayer").is_err());
+    }
+
+    #[test]
+    fn layer_lineweight_accepts_only_default_and_standard_values() {
+        let mut doc = Document::new();
+        let layer = doc.create_layer("WALLS").unwrap();
+        assert_eq!(doc.layer(layer).unwrap().lineweight(), "Default");
+
+        doc.set_layer_lineweight(layer, "0.25 mm").unwrap();
+        assert_eq!(doc.layer(layer).unwrap().lineweight(), "0.25 mm");
+        doc.set_layer_lineweight(layer, "Default").unwrap();
+        assert_eq!(doc.layer(layer).unwrap().lineweight(), "Default");
+
+        for invalid in ["0.23 mm", "2.12 mm", "ByLayer", "nan mm", "0.5 mm"] {
+            assert_eq!(
+                doc.set_layer_lineweight(layer, invalid),
+                Err(DocumentError::InvalidLayerLineWeight(invalid.to_owned())),
+                "{invalid}"
+            );
+        }
+        assert_eq!(doc.layer(layer).unwrap().lineweight(), "Default");
+    }
+
+    #[test]
+    fn layer_transparency_accepts_integer_percentages_through_ninety() {
+        let mut doc = Document::new();
+        let layer = doc.create_layer("GLASS").unwrap();
+        assert_eq!(doc.layer(layer).unwrap().transparency(), "0%");
+        doc.set_layer_transparency(layer, 50).unwrap();
+        assert_eq!(doc.layer(layer).unwrap().transparency(), "50%");
+        doc.set_layer_transparency(layer, 55).unwrap();
+        assert_eq!(doc.layer(layer).unwrap().transparency(), "55%");
+        doc.set_layer_transparency(layer, 0).unwrap();
+        assert_eq!(doc.layer(layer).unwrap().transparency(), "0%");
+        for invalid in [91, 100, 255] {
+            assert_eq!(
+                doc.set_layer_transparency(layer, invalid),
+                Err(DocumentError::InvalidLayerTransparency(invalid))
+            );
+        }
+        assert_eq!(doc.layer(layer).unwrap().transparency(), "0%");
+    }
+
+    #[test]
     fn current_layer_rules() {
         let mut doc = Document::new();
         let id = doc.create_layer("TRABAJO").unwrap();
@@ -469,6 +783,7 @@ mod tests {
         let a = doc.create_layer("A-MUROS").unwrap();
         doc.set_layer_color(a, Color::Index(3)).unwrap();
         doc.set_layer_locked(a, true).unwrap();
+        doc.set_layer_description(a, "Exterior facade").unwrap();
         let b = doc.create_layer("Ejes (1-5)").unwrap();
         doc.set_layer_visible(b, false).unwrap();
         doc.set_current_layer(a).unwrap();
@@ -478,6 +793,11 @@ mod tests {
             doc.save(&path).unwrap();
             let back = Document::open(&path).unwrap();
             assert_eq!(back.layer(a), doc.layer(a), "{name}");
+            assert_eq!(
+                back.layer(a).unwrap().description(),
+                "Exterior facade",
+                "{name}"
+            );
             assert_eq!(back.layer(b), doc.layer(b), "{name}");
             assert_eq!(back.current_layer().id(), a, "{name}");
             assert_eq!(back.entity(e).unwrap().layer(), "A-MUROS", "{name}");

@@ -50,6 +50,13 @@ impl CadEntityInfo {
         self.0.linetype()
     }
 
+    /// Its own linetype scale (CELTSCALE when it was drawn), which the
+    /// drawing's LTSCALE multiplies.
+    #[getter]
+    fn linetype_scale(&self) -> f64 {
+        self.0.linetype_scale()
+    }
+
     /// Its lineweight in millimeters or a special value such as `ByLayer`.
     #[getter]
     fn lineweight(&self) -> &str {
@@ -251,6 +258,30 @@ impl CadLayerInfo {
     #[getter]
     fn linetype(&self) -> &str {
         self.0.linetype()
+    }
+
+    /// Its lineweight in millimeters, or a special value such as `Default`.
+    #[getter]
+    fn lineweight(&self) -> &str {
+        self.0.lineweight()
+    }
+
+    /// Its explicit transparency percentage (0 is opaque).
+    #[getter]
+    fn transparency(&self) -> &str {
+        self.0.transparency()
+    }
+
+    /// Its user-authored note, empty when none was entered.
+    #[getter]
+    fn description(&self) -> &str {
+        self.0.description()
+    }
+
+    /// Number of drawing entities assigned to this layer.
+    #[getter]
+    fn object_count(&self) -> usize {
+        self.0.object_count()
     }
 
     /// On (shown) or off.

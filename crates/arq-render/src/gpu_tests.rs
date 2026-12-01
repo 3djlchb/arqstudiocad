@@ -26,9 +26,11 @@ use crate::raster::render;
 
 const DARK: Style = Style {
     background: [33, 40, 48],
+    lineweights: None,
 };
 const LIGHT: Style = Style {
     background: [250, 250, 250],
+    lineweights: None,
 };
 const WHITE: [u8; 3] = [255, 255, 255];
 /// Below this difference from the background in every channel, a pixel is
@@ -216,6 +218,102 @@ fn draws_what_the_cpu_draws(gpu: &mut GpuRenderer) {
     assert_eq!(pixel(&img, 10, 50), DARK.background, "beyond its end");
     assert!(assert_same(&cpu, &img, DARK, &[WHITE], "a line") > 0);
 
+    // A ByLayer pattern must reach both implementations of the model-space
+    // renderer from the same derived scene.
+    let mut cad = CadDocument::new();
+    cad.load_linetypes(&[arq_core::LinetypeDefinition {
+        name: "DASHED".to_owned(),
+        description: "Dashed".to_owned(),
+        pattern: vec![5.0, -5.0],
+        complex: Vec::new(),
+    }])
+    .unwrap();
+    let (layer, _) = cad.create_layer("Dashed layer").unwrap();
+    cad.set_layer_linetype(layer, "DASHED").unwrap();
+    let (line, _) = cad.add_line(p(-30.0, -0.5), p(30.0, -0.5)).unwrap();
+    cad.set_entity_layer(&[line], layer).unwrap();
+    let scene = Scene::build(cad.document());
+    let (cpu, img) = both(gpu, &scene, &camera, DARK);
+    assert_eq!(pixel(&img, 22, 50), WHITE);
+    assert_eq!(pixel(&img, 27, 50), DARK.background);
+    assert_eq!(pixel(&img, 32, 50), WHITE);
+    assert!(assert_same(&cpu, &img, DARK, &[WHITE], "layer linetype") > 0);
+
+    // Too fine to show: continuous in both, the same pixels.
+    cad.load_linetypes(&[arq_core::LinetypeDefinition {
+        name: "FINE".to_owned(),
+        description: "Fine".to_owned(),
+        // A 1.8-pixel repetition, its 1.5-pixel gaps wide enough to leave
+        // pixels empty if they were drawn.
+        pattern: vec![0.3, -1.5],
+        complex: Vec::new(),
+    }])
+    .unwrap();
+    cad.set_layer_linetype(layer, "FINE").unwrap();
+    let scene = Scene::build(cad.document());
+    let (cpu, img) = both(gpu, &scene, &camera, DARK);
+    for x in 21..80 {
+        assert_eq!(pixel(&img, x, 50), WHITE, "no gap drawn at column {x}");
+    }
+    assert!(assert_same(&cpu, &img, DARK, &[WHITE], "too fine a linetype") > 0);
+
+    // A block's contents, each by its own linetype, the same in both.
+    let (cad, _) = crate::raster::tests::block_of_three_linetypes();
+    let scene = Scene::build(cad.document());
+    let (cpu, img) = both(gpu, &scene, &camera, DARK);
+    assert_eq!(img.pixels.len(), cpu.pixels.len());
+    assert_eq!(pixel(&img, 27, 50), DARK.background, "DASHED's gap");
+    assert_eq!(pixel(&img, 27, 40), WHITE, "CENTER's dash");
+    assert_eq!(pixel(&img, 25, 60), DARK.background, "HIDDEN's gap");
+    assert!(assert_same(&cpu, &img, DARK, &[WHITE], "a block's linetypes") > 0);
+
+    // SHX strokes inserted at complex pattern anchors use the same vectors
+    // in the CPU rasterizer and retained GPU geometry.
+    let mut cad = CadDocument::new();
+    cad.load_linetypes(&[arq_core::LinetypeDefinition {
+        name: "GAS".to_owned(),
+        description: "Gas".to_owned(),
+        pattern: vec![10.0, -10.0],
+        complex: vec![arq_core::LinetypeComplexDefinition {
+            segment_index: 0,
+            content: arq_core::LinetypeComplexContent::Shape {
+                name: "MARK".to_owned(),
+                shape_file: "symbols.shx".to_owned(),
+            },
+            scale: 0.5,
+            rotation: 0.0,
+            rotation_mode: arq_core::LinetypeRotationMode::Relative,
+            offset: [0.0, 0.0],
+        }],
+    }])
+    .unwrap();
+    let (layer, _) = cad.create_layer("Gas layer").unwrap();
+    cad.set_layer_linetype(layer, "GAS").unwrap();
+    let (line, _) = cad.add_line(p(-30.0, -0.5), p(30.0, -0.5)).unwrap();
+    cad.set_entity_layer(&[line], layer).unwrap();
+    let mut scene = Scene::build(cad.document());
+    scene.set_complex_glyphs(vec![crate::ComplexGlyph {
+        linetype: "GAS".to_owned(),
+        segment_index: 0,
+        scale: 0.5,
+        rotation: 0.0,
+        rotation_mode: crate::GlyphRotationMode::Relative,
+        offset: [0.0, 0.0],
+        paths: vec![vec![
+            (0.0, 0.0),
+            (3.0, 0.0),
+            (3.0, 3.0),
+            (0.0, 3.0),
+            (0.0, 0.0),
+        ]],
+    }]);
+    let (cpu, img) = both(gpu, &scene, &camera, DARK);
+    assert!(
+        (46..50).any(|y| (29..35).any(|x| pixel(&cpu, x, y) == WHITE)),
+        "CPU reference contains the SHX strokes"
+    );
+    assert!(assert_same(&cpu, &img, DARK, &[WHITE], "complex SHX linetype") > 0);
+
     // Colors on a light background.
     let mut cad = CadDocument::new();
     let (red, _) = cad.add_line(p(-30.0, 10.5), p(30.0, 10.5)).unwrap();
@@ -261,10 +359,12 @@ fn draws_what_the_cpu_draws(gpu: &mut GpuRenderer) {
         DrawItem {
             shape: Shape::Point(p(-20.5, 20.5)),
             color: Color::Index(2),
+            linetype: None,
         },
         DrawItem {
             shape: Shape::Placeholder(Bounds2::new(p(-10.5, -30.5), p(40.5, 10.5))),
             color: Color::Index(4),
+            linetype: None,
         },
     ];
     let scene = Scene::from_items(items);
@@ -603,4 +703,66 @@ fn every_card_of_a_backend_is_listed_and_one_checked_by_its_index() {
         "ARQ_GPU_TESTS=require but no card listed"
     );
     eprintln!("cards listed: {listed:?}");
+}
+
+#[test]
+fn the_gpu_draws_lineweights_as_the_cpu() {
+    let _gpu = one_at_a_time();
+    for antialias in [false, true] {
+        let Some(mut gpu) = renderer(antialias) else {
+            return;
+        };
+        draws_lineweights_as_the_cpu(&mut gpu);
+    }
+}
+
+/// Lineweights shown (ADR 0047 D4): lines 2 and 8 pixels wide, a circle 4
+/// wide, a wide dashed line, and a thin red line over them, at two zooms;
+/// then, not shown, the same drawing one pixel wide.
+fn draws_lineweights_as_the_cpu(gpu: &mut GpuRenderer) {
+    let shown = Style {
+        lineweights: Some(crate::LineweightDisplay::default()),
+        ..DARK
+    };
+    let mut cad = CadDocument::new();
+    cad.load_linetypes(&[arq_core::LinetypeDefinition {
+        name: "DASHED".to_owned(),
+        description: "Dashed".to_owned(),
+        pattern: vec![8.0, -6.0],
+        complex: Vec::new(),
+    }])
+    .unwrap();
+    let weighted = |cad: &mut CadDocument, name: &str, weight: &str| {
+        let (layer, _) = cad.create_layer(name).unwrap();
+        cad.set_layer_lineweight(layer, weight).unwrap();
+        layer
+    };
+    let half = weighted(&mut cad, "half", "0.50 mm");
+    let thick = weighted(&mut cad, "thick", "2.11 mm");
+    let one = weighted(&mut cad, "one", "1.00 mm");
+    let (a, _) = cad.add_line(p(-40.0, 30.5), p(40.0, 20.5)).unwrap();
+    let (b, _) = cad.add_line(p(-40.0, -30.5), p(40.0, -10.5)).unwrap();
+    let (c, _) = cad.add_circle(p(0.0, 0.0), 15.0).unwrap();
+    let (d, _) = cad.add_line(p(-40.0, 40.5), p(40.0, 40.5)).unwrap();
+    cad.set_entity_layer(&[a], half).unwrap();
+    cad.set_entity_layer(&[b], thick).unwrap();
+    cad.set_entity_layer(&[c, d], one).unwrap();
+    cad.set_entity_linetype(&[d], "DASHED").unwrap();
+    let (red, _) = cad.add_line(p(0.5, -45.0), p(0.5, 45.0)).unwrap();
+    cad.set_entity_color(&[red], Color::Index(1)).unwrap();
+    let scene = Scene::build(cad.document());
+    let mut camera = Camera::new(100, 100);
+    let white = [255, 255, 255];
+    let (cpu, img) = both(gpu, &scene, &camera, shown);
+    let lit = assert_same(&cpu, &img, shown, &[white, [255, 0, 0]], "lineweights");
+    // Every wide stroke drawn wide, not as a hairline: far more lit.
+    let (thin_cpu, thin_gpu) = both(gpu, &scene, &camera, DARK);
+    let thin = assert_same(&thin_cpu, &thin_gpu, DARK, &[white], "not shown");
+    assert!(lit > 2 * thin, "{lit} pixels shown, {thin} not");
+    // The thin red line on top of the wide one, on both.
+    assert_eq!(pixel(&img, 50, 72), [255, 0, 0]);
+    // Closer, the same widths in pixels: drawn again from what is kept.
+    camera.zoom_at(50.0, 50.0, 3.0);
+    let (cpu, img) = both(gpu, &scene, &camera, shown);
+    assert_same(&cpu, &img, shown, &[white], "lineweights, closer");
 }

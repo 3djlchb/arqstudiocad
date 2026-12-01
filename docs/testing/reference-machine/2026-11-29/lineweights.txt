@@ -1,0 +1,93 @@
+Lineweights drawn wide (ADR 0047 delivery 2) on the reference machine,
+2026-11-29
+
+LMDE 7, Linux 6.12.118, Intel Core i7-2600, GeForce GT 730 on nouveau,
+Mesa 25.0.7 (OpenGL 4.3), X11 (Cinnamon) at 1920 x 1080 and 60 Hz. A
+fresh boot (the one before had nouveau traps from the editor's own
+process), desktop idle, no nouveau trap from start to end of every run.
+
+ADR 0047 asks: measured with lineweights shown and not; not shown, the
+drawing within 5 % of main. Builds: main 3aafe87 and this branch,
+release, the branch's extension rebuilt after each change below.
+
+Drawings:
+  plain       100,000 generated lines, continuous, lineweight Default;
+  linetypes   the same with six linetypes (2026-11-29/linetypes.txt);
+  weights     100,000 lines, 20 units long on a 25-unit grid, in runs of
+              1,000 on three layers of 0.50, 1.00 and 2.11 mm;
+  two of Autodesk's public samples, read in place: lineweights.dwg (a
+  line of each standard lineweight, LWDISPLAY on) and tablet.dwg.
+
+Harnesses, kept outside the repository (SHA-256):
+  lw_fixture.py   b3e06248e81ace24b26a5b30c4426d3e4491067eb9af640f1dcb07eb79f464c5
+  lw_frames.py    ef1b11e0f5fabaf92c862c3be6c1f74c66afb3bdfae01fa62c771d99bced81d9
+  lw_series.sh    2cdba65683e4e8e724b6edfec1fdec749ab2954b61c8478d56e34320fa0978f0
+  render_hash.py  e5be9a413920a7d4d704bd6911a944e931c74082cbaa6a13f3aa9c6ec06069fb
+lw_frames.py is linetypes' lt_frames.py with LW=1 setting the viewport
+view's lineweights to (0.25 mm, 100 %, the window's pixel ratio), as the
+application will in delivery 3: the real MainWindow, a 1098 x 347
+viewport, OpenGL on the GT 730 or the CPU through safe mode; 57 pan and
+57 zoom frames after 3 warm-ups at zoom extents and 20 times closer.
+
+== Found while measuring, and fixed before the numbers below
+
+- 100,000 wide lines in view took 136 ms a CPU pan frame: tiny-skia
+  filled every quadrilateral of one color as one path, 400,000 edges a
+  scanline. They are now filled straight into the pixels, pixel centers
+  deciding as for the triangles: 36-38 ms.
+- Shown, a drawing with nothing wider than a pixel took 16 % more: the
+  wide pass walked every entry for nothing. The trace now finds first
+  whether any stroke is wide (stopping at the first, going by shared
+  styles), and draws exactly as without lineweights when none is.
+- Not shown, the CPU frames of the large drawings were 4-6 % slower than
+  main in three rounds: the trace worked widths out per entry and item
+  even when off, the entry grew by a flag (80 to 88 bytes, walked twice a
+  frame), and ink() copied the larger Style per item. Off, the trace now
+  looks at no width; the flag lives in the shared style; ink() takes the
+  background only.
+- A point on a wide layer vanished, its cross being one pixel wide but
+  the entry wide: points and placeholders now count as drawn otherwise
+  than their entry (a test holds it).
+
+== Not shown: against main
+
+Pixels: CadView.render's image hashed at zoom extents and 20 times
+closer on the five drawings and three more samples: all sixteen
+identical to main's.
+
+CPU frames, the plain drawing, six rounds alternated (ms, median):
+                 pan, extents  zoom, extents  pan, closer  zoom, closer
+  main              12.64          8.27          3.85          3.49
+  branch            13.16          8.35          3.52          3.50
+  ratio             1.041          1.010         0.914         1.003
+And three rounds on the three generated drawings after the last change:
+pan at extents 1.014, 0.997, 1.018 of main; the other ratios 0.92-1.07
+but one, 1.15 (plain, zoom closer, 3.68 against 3.20 ms), which the six
+rounds above put at 1.003: frames of 3-4 ms vary up to 20 % between
+rounds of one build. Scene build 1.01-1.04.
+
+GPU frames: 16.6 ms, the display's rate, for every drawing, as main;
+the linetypes drawing 20 times closer stays at 26.4 ms in main and here
+(its glyphs, 2026-11-29/linetypes.txt).
+
+== Shown (the branch, three rounds; before the last off-only changes)
+
+CPU frames, ms (pan / zoom at extents; pan / zoom closer; worst p95):
+  plain        13.78 / 8.93 ;  4.71 / 4.23   p95 19.4
+  weights      31.40 / 17.90;  4.69 / 4.26   p95 40.8
+  lineweights   3.17 / 3.00 ;  3.95 / 3.08   p95  6.2
+  tablet        6.30 / 3.53 ;  3.54 / 2.98   p95 15.0
+  linetypes    16.06 / 11.53;  4.83 / 4.77   p95 27.3
+GPU: 16.6 ms for every drawing at both zooms, the wide strokes being
+triangles offset on screen, kept across zooms; linetypes closer 26.4 ms
+as above.
+
+== Verdict
+
+  - Not shown, within 5 % of main: passes (1.041 at worst, pixels
+    identical).
+  - Shown: the GPU keeps the display's rate. The CPU keeps within two
+    refreshes except where 100,000 wide strokes are all in view at once
+    (weights at extents, 31 ms pan, 41 ms p95): each is a quadrilateral a
+    few pixels long and wide, as AutoCAD's help says wide lineweights cost
+    regeneration time. Closer, the same drawing takes 4.7 ms.

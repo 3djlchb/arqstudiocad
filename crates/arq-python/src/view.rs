@@ -10,7 +10,8 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use arq_render::{
-    Camera, GpuBackend, GpuRenderer, Overlay, OverlayItem, OverlayLabel, Scene, Style, View, render,
+    Camera, ComplexGlyph, GlyphRotationMode, GpuBackend, GpuRenderer, LineweightDisplay, Overlay,
+    OverlayItem, OverlayLabel, Scene, Style, View, render,
 };
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
@@ -24,6 +25,16 @@ use crate::values::{CadBounds2, PyPoint, PyVector};
 type SpatialSnap = (&'static str, (f64, f64, f64), (f64, f64));
 
 type ProjectedAxes = ((f64, f64), [(f64, f64); 3]);
+type PyComplexGlyph = (
+    String,
+    usize,
+    f64,
+    f64,
+    String,
+    f64,
+    f64,
+    Vec<Vec<(f64, f64)>>,
+);
 
 struct State {
     scene: Scene,
@@ -103,10 +114,44 @@ impl CadView {
         py.detach(|| {
             let mut state = self.state();
             let view = state.scene.view();
+            let glyphs = state.scene.complex_glyphs();
             state.scene = doc.read_core(|cad| Scene::build_in(cad.document(), view))?;
+            state.scene.set_complex_glyphs(glyphs);
             Ok::<_, arq_core::CadError>(())
         })
         .py()
+    }
+
+    /// Supplies vector strokes for SHX shape elements in loaded linetypes.
+    /// The application resolves files; the renderer receives copied geometry.
+    fn set_linetype_glyphs(&self, glyphs: Vec<PyComplexGlyph>) -> PyResult<bool> {
+        let glyphs = glyphs
+            .into_iter()
+            .map(
+                |(linetype, segment_index, scale, rotation, mode, x, y, paths)| {
+                    let rotation_mode = match mode.as_str() {
+                        "relative" => GlyphRotationMode::Relative,
+                        "absolute" => GlyphRotationMode::Absolute,
+                        "upright" => GlyphRotationMode::Upright,
+                        _ => {
+                            return Err(PyValueError::new_err(
+                                "linetype glyph rotation mode is invalid",
+                            ));
+                        }
+                    };
+                    Ok(ComplexGlyph {
+                        linetype,
+                        segment_index,
+                        scale,
+                        rotation,
+                        rotation_mode,
+                        offset: [x, y],
+                        paths,
+                    })
+                },
+            )
+            .collect::<PyResult<Vec<_>>>()?;
+        Ok(self.state().scene.set_complex_glyphs(glyphs))
     }
 
     /// Which way the model is seen (ADR 0030): `"top"` (the plan),
@@ -130,7 +175,9 @@ impl CadView {
             if state.scene.view() == view {
                 return Ok(());
             }
+            let glyphs = state.scene.complex_glyphs();
             state.scene = doc.read_core(|cad| Scene::build_in(cad.document(), view))?;
+            state.scene.set_complex_glyphs(glyphs);
             if let Some(bounds) = state.scene.bounds() {
                 state.camera.fit(bounds);
             }
@@ -588,6 +635,44 @@ impl CadView {
     #[setter]
     fn set_background(&self, rgb: (u8, u8, u8)) {
         self.state().style.background = [rgb.0, rgb.1, rgb.2];
+    }
+
+    /// How lineweights are shown (ADR 0047): `(default_mm, scale,
+    /// pixel_ratio)`, LWDEFAULT in millimetres, the display scale (1.0 is
+    /// 100 %) and Qt's device pixel ratio; or `None`, every stroke one pixel
+    /// wide (LWDISPLAY off, as at first). A value not finite, or not
+    /// positive (but LWDEFAULT, which may be 0.00 mm, as AutoCAD's), raises
+    /// `ValueError`.
+    #[getter]
+    fn lineweights(&self) -> Option<(f64, f64, f64)> {
+        self.state()
+            .style
+            .lineweights
+            .map(|d| (d.default_mm, d.scale, d.pixel_ratio))
+    }
+
+    #[setter]
+    fn set_lineweights(&self, shown: Option<(f64, f64, f64)>) -> PyResult<()> {
+        let display = match shown {
+            None => None,
+            Some((default_mm, scale, pixel_ratio)) => {
+                let usable = |v: f64| v.is_finite() && v > 0.0;
+                let default_usable = default_mm.is_finite() && default_mm >= 0.0;
+                if !(default_usable && usable(scale) && usable(pixel_ratio)) {
+                    return Err(PyValueError::new_err(format!(
+                        "lineweights {shown:?}: a default of 0 mm or more, a scale and a \
+                         pixel ratio above 0, all finite"
+                    )));
+                }
+                Some(LineweightDisplay {
+                    default_mm,
+                    scale,
+                    pixel_ratio,
+                })
+            }
+        };
+        self.state().style.lineweights = display;
+        Ok(())
     }
 
     fn __repr__(&self) -> String {

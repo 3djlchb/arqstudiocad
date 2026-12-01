@@ -620,6 +620,79 @@ fn layer_operations_report_and_undo() {
 }
 
 #[test]
+fn layer_lineweight_changes_are_transactional_and_undoable() {
+    let mut cad = CadDocument::new();
+    let (layer, _) = cad.create_layer("WALLS").unwrap();
+
+    let change = cad.set_layer_lineweight(layer, "0.50 mm").unwrap();
+    assert_eq!(change.layers_modified(), [layer]);
+    assert_eq!(cad.undo_name(), Some("LAYER"));
+    assert_eq!(cad.document().layer(layer).unwrap().lineweight(), "0.50 mm");
+
+    assert!(matches!(
+        cad.set_layer_lineweight(layer, "0.51 mm"),
+        Err(CadError::InvalidOperation(_))
+    ));
+    assert_eq!(cad.document().layer(layer).unwrap().lineweight(), "0.50 mm");
+
+    cad.undo().unwrap();
+    assert_eq!(cad.document().layer(layer).unwrap().lineweight(), "Default");
+    cad.redo().unwrap();
+    assert_eq!(cad.document().layer(layer).unwrap().lineweight(), "0.50 mm");
+}
+
+#[test]
+fn layer_transparency_changes_are_transactional_and_undoable() {
+    let mut cad = CadDocument::new();
+    let (layer, _) = cad.create_layer("GLASS").unwrap();
+
+    let change = cad.set_layer_transparency(layer, 50).unwrap();
+    assert_eq!(change.layers_modified(), [layer]);
+    assert_eq!(cad.document().layer(layer).unwrap().transparency(), "50%");
+    assert!(matches!(
+        cad.set_layer_transparency(layer, 91),
+        Err(CadError::InvalidOperation(_))
+    ));
+    assert_eq!(cad.document().layer(layer).unwrap().transparency(), "50%");
+
+    cad.undo().unwrap();
+    assert_eq!(cad.document().layer(layer).unwrap().transparency(), "0%");
+    cad.redo().unwrap();
+    assert_eq!(cad.document().layer(layer).unwrap().transparency(), "50%");
+}
+
+#[test]
+fn layer_description_changes_are_transactional_and_undoable() {
+    let mut cad = CadDocument::new();
+    let (layer, _) = cad.create_layer("NOTES").unwrap();
+
+    let changes = cad
+        .set_layer_description(layer, "Exterior walls 🧱")
+        .unwrap();
+    assert_eq!(changes.layers_modified(), [layer]);
+    assert_eq!(
+        cad.document().layer(layer).unwrap().description(),
+        "Exterior walls 🧱"
+    );
+    assert!(matches!(
+        cad.set_layer_description(layer, &"x".repeat(257)),
+        Err(CadError::InvalidOperation(_))
+    ));
+    assert_eq!(
+        cad.document().layer(layer).unwrap().description(),
+        "Exterior walls 🧱"
+    );
+
+    cad.undo().unwrap();
+    assert_eq!(cad.document().layer(layer).unwrap().description(), "");
+    cad.redo().unwrap();
+    assert_eq!(
+        cad.document().layer(layer).unwrap().description(),
+        "Exterior walls 🧱"
+    );
+}
+
+#[test]
 fn color_index_zero_is_an_invalid_operation() {
     let mut cad = CadDocument::new();
     let (id, _) = cad.add_line(p(0.0, 0.0), p(1.0, 0.0)).unwrap();
@@ -3226,4 +3299,48 @@ fn join_from_a_line_or_a_polyline_leaves_a_spline_that_touches_it() {
         assert_eq!(changes, ChangeSet::default());
     }
     assert_eq!(plan_spline(&cad, spline), cubic);
+}
+
+#[test]
+fn an_entitys_linetype_and_its_scale_are_set_in_one_undo_step() {
+    let mut cad = CadDocument::new();
+    cad.load_linetypes(&[crate::LinetypeDefinition {
+        name: "DASHED".to_owned(),
+        description: String::new(),
+        pattern: vec![1.0, -1.0],
+        complex: Vec::new(),
+    }])
+    .unwrap();
+    let (a, _) = cad.add_line(p(0.0, 0.0), p(1.0, 0.0)).unwrap();
+    let (b, _) = cad.add_line(p(0.0, 1.0), p(1.0, 1.0)).unwrap();
+    let style = |cad: &CadDocument, id| {
+        let e = cad.document().entity(id).unwrap();
+        (e.linetype().to_owned(), e.linetype_scale())
+    };
+    // Any case, as the table names it; both at once.
+    let changes = cad.set_entity_linetype(&[a, b], "dashed").unwrap();
+    assert_eq!(changes.modified().len(), 2);
+    assert_eq!(style(&cad, a), ("DASHED".to_owned(), 1.0));
+    cad.set_entity_linetype(&[a], "byblock").unwrap();
+    assert_eq!(style(&cad, a).0, "ByBlock");
+    cad.set_entity_linetype_scale(&[a, b], 2.5).unwrap();
+    assert_eq!(style(&cad, b), ("DASHED".to_owned(), 2.5));
+    // Not loaded, or not a scale: refused, nothing changed.
+    assert!(cad.set_entity_linetype(&[a], "PHANTOM").is_err());
+    for wrong in [0.0, -1.0, f64::NAN] {
+        assert!(cad.set_entity_linetype_scale(&[a], wrong).is_err());
+    }
+    assert_eq!(style(&cad, a), ("ByBlock".to_owned(), 2.5));
+    // One undo step each.
+    cad.undo().unwrap();
+    assert_eq!(style(&cad, b), ("DASHED".to_owned(), 1.0));
+    cad.undo().unwrap();
+    assert_eq!(style(&cad, a), ("DASHED".to_owned(), 1.0));
+    // Setting what it has already changes nothing.
+    assert!(cad.set_entity_linetype(&[b], "DASHED").unwrap().is_empty());
+    // A locked layer protects them.
+    let zero = cad.document().current_layer().id();
+    cad.set_layer_locked(zero, true).unwrap();
+    assert!(cad.set_entity_linetype(&[a], "ByLayer").is_err());
+    assert!(cad.set_entity_linetype_scale(&[a], 3.0).is_err());
 }

@@ -7,14 +7,17 @@
 //! rasterizer draw every view alike.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use arq_core::{
-    CadChangeSet, Document, DrawItem, EntityId, Shape, SpaceItem, pick_among, select_among,
+    CadChangeSet, Document, DrawItem, EntityId, EntityStyle, Lineweight, LineweightSetting, Shape,
+    SpaceItem, pick_among, select_among,
 };
 use arq_geometry::{Bounds2, Line, Point2};
 
 use crate::View;
+use crate::linetype::ComplexGlyph;
 
 /// One entity's shapes and their box.
 #[derive(Clone, Debug)]
@@ -22,6 +25,43 @@ pub(crate) struct Entry {
     pub(crate) id: EntityId,
     pub(crate) items: Vec<DrawItem>,
     pub(crate) bounds: Option<Bounds2>,
+    /// The linetype it is drawn in, shared by every entity drawn alike: an
+    /// entry stays small, as the renderers walk every one each frame.
+    pub(crate) style: Arc<EntryStyle>,
+}
+
+/// A linetype as an entity is drawn in it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct EntryStyle {
+    /// Its name; `CONTINUOUS` when drawn without a pattern.
+    pub(crate) name: Arc<str>,
+    /// Dashes and gaps in drawing units; empty: continuous.
+    pub(crate) pattern: Arc<[f64]>,
+    /// The drawing's LTSCALE times the entity's own.
+    pub(crate) scale: f64,
+    /// The shapes of a complex linetype, once the application gave them.
+    pub(crate) complex_glyphs: Vec<Arc<ComplexGlyph>>,
+    /// The lineweight it is drawn with (ADR 0047 D2).
+    pub(crate) lineweight: Lineweight,
+    /// Whether some of the entity's items are drawn otherwise than this
+    /// says: a block's contents, each in its own, or a point's cross and a
+    /// placeholder, always one pixel wide. Kept here, not in the entry, so
+    /// an entry stays as small as the renderers' walk wants it.
+    pub(crate) items_vary: bool,
+}
+
+impl EntryStyle {
+    /// Without a pattern, at scale 1.
+    fn continuous() -> Arc<Self> {
+        Arc::new(Self {
+            name: "CONTINUOUS".into(),
+            pattern: Arc::from([]),
+            scale: 1.0,
+            complex_glyphs: Vec::new(),
+            lineweight: Lineweight::Default,
+            items_vary: false,
+        })
+    }
 }
 
 /// The drawable content of a document, in drawing order.
@@ -29,6 +69,12 @@ pub(crate) struct Entry {
 pub struct Scene {
     entries: Vec<Entry>,
     index: HashMap<EntityId, usize>,
+    glyphs: HashMap<(String, usize), Arc<ComplexGlyph>>,
+    /// Every linetype of the drawing by its name in capitals: what a block's
+    /// contents, each by its own linetype, are drawn with.
+    patterns: HashMap<String, Vec<f64>>,
+    /// The drawing's LTSCALE.
+    global_scale: f64,
     view: View,
     revision: u64,
 }
@@ -49,25 +95,84 @@ impl Scene {
 
     /// The scene of every model-space entity of `doc`, seen from `view`.
     pub fn build_in(doc: &Document, view: View) -> Self {
-        let drawn = match view {
-            View::Top => doc.drawing_all(),
+        let mut styles = LineStyles::new(doc);
+        // Each model-space entity with its own linetype, in drawing order.
+        let drawn: Vec<_> = match view {
+            View::Top => doc
+                .drawing_all_with_styles()
+                .into_iter()
+                .map(|(own, items)| (own.id, Some(own), items))
+                .collect(),
             _ => doc
                 .space_drawing_all()
                 .into_iter()
-                .map(|(id, items)| (id, projected(&items, view)))
+                .zip(doc.model_space_styles())
+                .map(|((id, items), own)| {
+                    let own = if own.id == id {
+                        Some(own)
+                    } else {
+                        doc.entity_style(id)
+                    };
+                    (id, own, projected(&items, view))
+                })
                 .collect(),
         };
+        // Entities come in runs on one layer and linetype: one like the one
+        // before takes its style, without a lookup.
+        let mut previous: Option<(EntityStyle<'_>, Arc<EntryStyle>)> = None;
         let mut scene = Self {
             entries: drawn
                 .into_iter()
-                .map(|(id, items)| entry(id, items))
+                .map(|(id, own, items)| {
+                    // Alike but for its id: the same layer, linetype, scale
+                    // and lineweight.
+                    let alike = |a: &EntityStyle<'_>, b: &EntityStyle<'_>| {
+                        a.layer == b.layer
+                            && a.linetype == b.linetype
+                            && a.linetype_scale == b.linetype_scale
+                            && a.lineweight == b.lineweight
+                    };
+                    let style = match (own, &previous) {
+                        (Some(own), Some((before, style))) if alike(&own, before) => style.clone(),
+                        _ => {
+                            let style = styles.of(own);
+                            previous = own.map(|o| (o, style.clone()));
+                            style
+                        }
+                    };
+                    entry(id, items, style)
+                })
                 .collect(),
             index: HashMap::new(),
+            glyphs: HashMap::new(),
+            patterns: doc
+                .linetype_definitions()
+                .into_iter()
+                .map(|definition| (definition.name.to_uppercase(), definition.pattern))
+                .collect(),
+            global_scale: doc.global_linetype_scale(),
             view,
             revision: next_revision(),
         };
         scene.reindex();
         scene
+    }
+
+    /// The pattern, its scale (the drawing's LTSCALE times the item's) and
+    /// the shapes of a linetype an item carries: a block's contents.
+    pub(crate) fn item_linetype(
+        &self,
+        style: &arq_core::LineStyle,
+    ) -> (&[f64], f64, Vec<Arc<ComplexGlyph>>) {
+        let pattern = self
+            .patterns
+            .get(&style.name.to_uppercase())
+            .map_or(&[][..], Vec::as_slice);
+        (
+            pattern,
+            pattern_scale(style.scale, self.global_scale),
+            glyphs_for(&self.glyphs, &style.name),
+        )
     }
 
     /// Pick only among an already selected broad phase, in caller order.
@@ -94,11 +199,44 @@ impl Scene {
         self.revision
     }
 
+    /// Supplies SHX shape vectors resolved by the application layer. The
+    /// render scene keeps only copied geometry and never accesses font files.
+    pub fn set_complex_glyphs(&mut self, glyphs: Vec<ComplexGlyph>) -> bool {
+        let resolved: HashMap<_, _> = glyphs
+            .into_iter()
+            .map(|glyph| {
+                (
+                    (glyph.linetype.to_uppercase(), glyph.segment_index),
+                    Arc::new(glyph),
+                )
+            })
+            .collect();
+        if self.glyphs == resolved {
+            return false;
+        }
+        self.glyphs = resolved;
+        attach_glyphs(&mut self.entries, &self.glyphs);
+        self.revision = next_revision();
+        true
+    }
+
+    /// The copied SHX vectors supplied by the application, for rebuilding
+    /// the scene in another view without resolving the files again.
+    pub fn complex_glyphs(&self) -> Vec<ComplexGlyph> {
+        self.glyphs
+            .values()
+            .map(|glyph| glyph.as_ref().clone())
+            .collect()
+    }
+
     /// A scene of loose shapes, not of a document's entities: a preview's.
     pub(crate) fn from_items(items: Vec<DrawItem>) -> Self {
         let mut scene = Self {
-            entries: vec![entry(0, items)],
+            entries: vec![entry_without_style(0, items)],
             index: HashMap::new(),
+            glyphs: HashMap::new(),
+            patterns: HashMap::new(),
+            global_scale: 1.0,
             view: View::Top,
             revision: next_revision(),
         };
@@ -119,7 +257,10 @@ impl Scene {
             || !changes.layers_deleted().is_empty()
             || changes.document_changed();
         if tables {
+            let glyphs = self.glyphs.clone();
             *self = Self::build_in(doc, self.view);
+            self.glyphs = glyphs;
+            attach_glyphs(&mut self.entries, &self.glyphs);
             return true;
         }
         if !changes.deleted().is_empty() {
@@ -127,18 +268,21 @@ impl Scene {
             self.entries.retain(|e| !gone.contains(&e.id));
             self.reindex();
         }
+        let mut styles = LineStyles::new(doc);
         for &id in changes.modified() {
             let items = self.drawing(doc, id).unwrap_or_default();
+            let entry = entry_for_document(doc, id, items, &self.glyphs, &mut styles);
             match self.index.get(&id) {
-                Some(&i) => self.entries[i] = entry(id, items),
-                None => self.push(entry(id, items)),
+                Some(&i) => self.entries[i] = entry,
+                None => self.push(entry),
             }
         }
         for &id in changes.created() {
             if let Some(items) = self.drawing(doc, id) {
+                let entry = entry_for_document(doc, id, items, &self.glyphs, &mut styles);
                 match self.index.get(&id) {
-                    Some(&i) => self.entries[i] = entry(id, items),
-                    None => self.push(entry(id, items)),
+                    Some(&i) => self.entries[i] = entry,
+                    None => self.push(entry),
                 }
             }
         }
@@ -227,6 +371,7 @@ fn projected(items: &[SpaceItem], view: View) -> Vec<DrawItem> {
             out.push(DrawItem {
                 shape,
                 color: item.color,
+                linetype: None,
             })
         };
         if item.text_box {
@@ -252,12 +397,222 @@ fn projected(items: &[SpaceItem], view: View) -> Vec<DrawItem> {
     out
 }
 
-fn entry(id: EntityId, items: Vec<DrawItem>) -> Entry {
+/// The linetypes a scene draws its entities in, each name and pattern
+/// shared by every entity drawn in it: resolved once a layer and a name,
+/// not once an entity.
+struct LineStyles<'a> {
+    doc: &'a Document,
+    global: f64,
+    /// Patterns by linetype name in capitals.
+    definitions: HashMap<String, Arc<[f64]>>,
+    /// Each layer's linetype and lineweight by the layer's name in
+    /// capitals, read when an entity first draws ByLayer.
+    layers: Option<HashMap<String, (String, Lineweight)>>,
+    /// The linetype and lineweight a layer named so, as entities name it,
+    /// gives what is drawn ByLayer on it.
+    by_layer: HashMap<String, (Arc<str>, Lineweight)>,
+    /// A resolved name and its pattern, by that name as written.
+    named: HashMap<String, (Arc<str>, Arc<[f64]>)>,
+    /// One style for every entity drawn alike: by name, scale and
+    /// lineweight.
+    styles: HashMap<(Arc<str>, u64, Lineweight), Arc<EntryStyle>>,
+    continuous: Arc<EntryStyle>,
+}
+
+impl<'a> LineStyles<'a> {
+    fn new(doc: &'a Document) -> Self {
+        Self {
+            doc,
+            global: doc.global_linetype_scale(),
+            definitions: doc
+                .linetype_definitions()
+                .into_iter()
+                .map(|definition| (definition.name.to_uppercase(), definition.pattern.into()))
+                .collect(),
+            layers: None,
+            by_layer: HashMap::new(),
+            named: HashMap::new(),
+            styles: HashMap::new(),
+            continuous: EntryStyle::continuous(),
+        }
+    }
+
+    /// The name, pattern and scale an entity is drawn in, from its layer,
+    /// own linetype and own scale (`Document::model_space_styles`): its
+    /// layer's when ByLayer; no pattern, continuous, when the drawing has
+    /// none by that name. An entity not found is drawn continuous.
+    fn of(&mut self, own: Option<arq_core::EntityStyle<'_>>) -> Arc<EntryStyle> {
+        let Some(arq_core::EntityStyle {
+            layer,
+            linetype,
+            linetype_scale: scale,
+            lineweight,
+            ..
+        }) = own
+        else {
+            return self.continuous.clone();
+        };
+        // What the layer gives, looked up once, when either names it.
+        let by_layer = linetype.eq_ignore_ascii_case("ByLayer");
+        let on_layer =
+            (by_layer || lineweight == LineweightSetting::ByLayer).then(|| self.layer(layer));
+        let name: Arc<str> = match &on_layer {
+            Some((name, _)) if by_layer => name.clone(),
+            _ => linetype.into(),
+        };
+        let (name, pattern) = self.pattern(name);
+        let scale = pattern_scale(scale, self.global);
+        // At the top level: ByBlock is the default (ADR 0047 D2).
+        let layer_weight = on_layer.map_or(Lineweight::Default, |(_, weight)| weight);
+        let lineweight = lineweight.resolve(layer_weight, None);
+        self.styles
+            .entry((name.clone(), scale.to_bits(), lineweight))
+            .or_insert_with(|| {
+                Arc::new(EntryStyle {
+                    name,
+                    pattern,
+                    scale,
+                    complex_glyphs: Vec::new(),
+                    lineweight,
+                    items_vary: false,
+                })
+            })
+            .clone()
+    }
+
+    /// What `layer` gives what is drawn ByLayer on it: its linetype's name
+    /// and its lineweight.
+    fn layer(&mut self, layer: &str) -> (Arc<str>, Lineweight) {
+        if let Some(found) = self.by_layer.get(layer) {
+            return found.clone();
+        }
+        let doc = self.doc;
+        let layers = self.layers.get_or_insert_with(|| {
+            doc.layers_uncounted()
+                .into_iter()
+                .map(|l| {
+                    let style = (l.linetype().to_uppercase(), l.drawn_lineweight());
+                    (l.name().to_uppercase(), style)
+                })
+                .collect()
+        });
+        let found = layers.get(&layer.to_uppercase()).map_or_else(
+            || ("CONTINUOUS".into(), Lineweight::Default),
+            |(name, lineweight)| (Arc::from(name.as_str()), *lineweight),
+        );
+        self.by_layer.insert(layer.to_owned(), found.clone());
+        found
+    }
+
+    /// The linetype named so, shared, and its pattern: none, continuous,
+    /// when the drawing has no such linetype.
+    fn pattern(&mut self, name: Arc<str>) -> (Arc<str>, Arc<[f64]>) {
+        if let Some(found) = self.named.get(&*name) {
+            found.clone()
+        } else {
+            let pattern = self
+                .definitions
+                .get(&name.to_uppercase())
+                .filter(|pattern| !pattern.is_empty())
+                .cloned()
+                .unwrap_or_else(|| Arc::from([]));
+            self.named
+                .insert(name.to_string(), (name.clone(), pattern.clone()));
+            (name, pattern)
+        }
+    }
+}
+
+/// The scale a pattern is drawn at: the drawing's LTSCALE times the
+/// entity's own, as AutoCAD multiplies them; an unusable entity scale
+/// counts as 1.
+fn pattern_scale(entity: f64, global: f64) -> f64 {
+    let entity = if entity.is_finite() && entity > 0.0 {
+        entity
+    } else {
+        1.0
+    };
+    entity * global
+}
+
+fn entry_for_document(
+    doc: &Document,
+    id: EntityId,
+    items: Vec<DrawItem>,
+    glyphs: &HashMap<(String, usize), Arc<ComplexGlyph>>,
+    styles: &mut LineStyles<'_>,
+) -> Entry {
+    let style = styles.of(doc.entity_style(id));
+    let complex_glyphs = glyphs_for(glyphs, &style.name);
+    let style = if complex_glyphs.is_empty() {
+        style
+    } else {
+        Arc::new(EntryStyle {
+            complex_glyphs,
+            ..(*style).clone()
+        })
+    };
+    entry(id, items, style)
+}
+
+fn entry_without_style(id: EntityId, items: Vec<DrawItem>) -> Entry {
+    entry(id, items, EntryStyle::continuous())
+}
+
+fn entry(id: EntityId, items: Vec<DrawItem>, style: Arc<EntryStyle>) -> Entry {
     let bounds = items
         .iter()
         .map(|i| shape_bounds(&i.shape))
         .reduce(Bounds2::union);
-    Entry { id, items, bounds }
+    let varies = items.iter().any(|i| {
+        i.linetype.is_some() || matches!(i.shape, Shape::Point(_) | Shape::Placeholder(_))
+    });
+    // A style of its own for such an entity: the others share theirs.
+    let style = if varies && !style.items_vary {
+        Arc::new(EntryStyle {
+            items_vary: true,
+            ..(*style).clone()
+        })
+    } else {
+        style
+    };
+    Entry {
+        id,
+        items,
+        bounds,
+        style,
+    }
+}
+
+/// Gives every entry the shapes its linetype carries: one new style for
+/// each style shared, so entries drawn alike still share one.
+fn attach_glyphs(entries: &mut [Entry], glyphs: &HashMap<(String, usize), Arc<ComplexGlyph>>) {
+    let mut done: HashMap<*const EntryStyle, Arc<EntryStyle>> = HashMap::new();
+    for entry in entries {
+        let style = done
+            .entry(Arc::as_ptr(&entry.style))
+            .or_insert_with(|| {
+                Arc::new(EntryStyle {
+                    complex_glyphs: glyphs_for(glyphs, &entry.style.name),
+                    ..(*entry.style).clone()
+                })
+            })
+            .clone();
+        entry.style = style;
+    }
+}
+
+fn glyphs_for(
+    glyphs: &HashMap<(String, usize), Arc<ComplexGlyph>>,
+    name: &str,
+) -> Vec<Arc<ComplexGlyph>> {
+    let mut result: Vec<_> = glyphs
+        .values()
+        .filter(|glyph| glyph.linetype.eq_ignore_ascii_case(name))
+        .cloned()
+        .collect();
+    result.sort_by_key(|glyph| glyph.segment_index);
+    result
 }
 
 pub(crate) fn shape_bounds(shape: &Shape) -> Bounds2 {

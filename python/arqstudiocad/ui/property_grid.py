@@ -46,6 +46,8 @@ class Choice:
     label: str
     value: object
     color: tuple[int, int, int] | None = None
+    #: A picture shown before the label, as a linetype's preview.
+    icon: QIcon | None = None
 
 
 @dataclass(frozen=True)
@@ -252,7 +254,12 @@ class PropertyGrid(QWidget):
                             if prop.accent:
                                 editor.setObjectName("propertyAccentEditor")
                             for choice in prop.choices:
-                                if choice.color is None:
+                                if choice.icon is not None:
+                                    editor.addItem(choice.icon, choice.label, choice.value)
+                                    size = choice.icon.availableSizes()
+                                    if size:
+                                        editor.setIconSize(size[0])
+                                elif choice.color is None:
                                     editor.addItem(choice.label, choice.value)
                                 else:
                                     editor.addItem(

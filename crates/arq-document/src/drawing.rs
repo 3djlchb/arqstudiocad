@@ -28,9 +28,12 @@ use arq_geometry::{Arc, BandVertex, Bounds2, Circle, Line, Point2, Point3, Toler
 use arq_kernel::Wireframe;
 
 use crate::document::Document;
+use crate::entities::EntityStyle;
 use crate::entity::{Color, EntityId};
+use crate::lineweights::{Lineweight, LineweightSetting};
 use crate::ocs::plan_normal;
 use crate::translate::{codec_bounds, color_from_codec, handle, plan_of, text_layout};
+use crate::transparency::{Transparency, TransparencySetting};
 
 /// How deep blocks may nest before expansion stops (AutoCAD drawings rarely
 /// pass 5; this only guards against pathological files).
@@ -96,6 +99,26 @@ pub struct DrawItem {
     pub shape: Shape,
     /// Its resolved color.
     pub color: Color,
+    /// The linetype it is drawn with, when it is not its entity's: a block's
+    /// contents, each by its own (its layer's when ByLayer, the insert's
+    /// when ByBlock). None: the entity's own, which the renderer resolves.
+    pub linetype: Option<Shared<LineStyle>>,
+}
+
+/// A linetype, lineweight and transparency as resolved for drawing: the
+/// linetype's name in the drawing, the entity's own scale (CELTSCALE when
+/// drawn), the lineweight (ADR 0047 D2) and the transparency (ADR 0048
+/// D2), never ByLayer or ByBlock.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LineStyle {
+    /// The linetype's name, as the drawing's table has it.
+    pub name: Shared<str>,
+    /// The entity's linetype scale, a positive number.
+    pub scale: f64,
+    /// The lineweight it is drawn with.
+    pub lineweight: Lineweight,
+    /// The transparency it is drawn with.
+    pub transparency: Transparency,
 }
 
 /// One polyline to draw in space, in world coordinates: what a view from
@@ -127,6 +150,13 @@ struct LayerStyle {
 struct Painter<'a> {
     doc: &'a Document,
     layers: HashMap<String, LayerStyle>,
+    /// Each layer's linetype, lineweight and transparency by its name in
+    /// capitals, for a block's contents drawn ByLayer: looked up once, as a
+    /// layer's own lookup counts its objects.
+    layer_linetypes: HashMap<String, (Shared<str>, Lineweight, Transparency)>,
+    /// The layer last looked up and its style, as named: entities come in
+    /// runs on one layer, so most lookups need no hashing.
+    last_layer: RefCell<Option<(String, LayerStyle)>>,
     /// Draw what off and frozen layers hide too (an extent, not a picture).
     every_layer: bool,
     /// Where what is drawn goes placed in space, when it is wanted there.
@@ -142,6 +172,8 @@ struct Context {
     insert_layer: Option<String>,
     /// The resolved color of the innermost insert, for ByBlock.
     insert_color: Option<Color>,
+    /// The resolved linetype of the innermost insert, for ByBlock.
+    insert_linetype: Option<LineStyle>,
     /// Block names being expanded, outermost first, to stop cycles.
     blocks: Vec<String>,
     /// Where the innermost block places its contents, when not where they
@@ -231,6 +263,21 @@ impl Document {
             .collect()
     }
 
+    /// [`Self::drawing_all`], each entity with its own style
+    /// ([`Self::model_space_styles`]): in one walk of model space, for a
+    /// viewport's scene.
+    pub fn drawing_all_with_styles(&self) -> Vec<(EntityStyle<'_>, Vec<DrawItem>)> {
+        let painter = Painter::new(self);
+        self.cad()
+            .model_space_entities()
+            .map(|e| {
+                let mut out = Vec::new();
+                painter.emit(e, &Context::top(), &mut out);
+                (crate::entities::entity_style(e), out)
+            })
+            .collect()
+    }
+
     /// What one entity draws placed in space (ADR 0030), visible parts
     /// only; `None` if no entity has this id.
     pub fn space_drawing(&self, id: EntityId) -> Option<Vec<SpaceItem>> {
@@ -268,6 +315,7 @@ impl Context {
         Self {
             insert_layer: None,
             insert_color: None,
+            insert_linetype: None,
             blocks: Vec::new(),
             placement: None,
         }
@@ -276,8 +324,19 @@ impl Context {
 
 impl<'a> Painter<'a> {
     fn new(doc: &'a Document) -> Self {
-        let layers = doc
-            .layers()
+        let all = doc.layers_uncounted();
+        let layer_linetypes = all
+            .iter()
+            .map(|l| {
+                let style = (
+                    Shared::from(l.linetype()),
+                    l.drawn_lineweight(),
+                    l.drawn_transparency(),
+                );
+                (l.name().to_uppercase(), style)
+            })
+            .collect();
+        let layers = all
             .into_iter()
             .map(|l| {
                 let style = LayerStyle {
@@ -291,6 +350,8 @@ impl<'a> Painter<'a> {
         Self {
             doc,
             layers,
+            layer_linetypes,
+            last_layer: RefCell::default(),
             every_layer: false,
             space: None,
             references: None,
@@ -313,15 +374,15 @@ impl<'a> Painter<'a> {
     }
 
     fn style(&self, layer: &str) -> LayerStyle {
-        let style = self
-            .layers
-            .get(&layer.to_uppercase())
-            .copied()
-            .unwrap_or(LayerStyle {
-                shown: true,
-                frozen: false,
-                color: DEFAULT_COLOR,
-            });
+        let cached = match &*self.last_layer.borrow() {
+            Some((name, style)) if name == layer => Some(*style),
+            _ => None,
+        };
+        let style = cached.unwrap_or_else(|| {
+            let style = self.layer_style(layer);
+            *self.last_layer.borrow_mut() = Some((layer.to_owned(), style));
+            style
+        });
         if self.every_layer {
             LayerStyle {
                 shown: true,
@@ -333,13 +394,33 @@ impl<'a> Painter<'a> {
         }
     }
 
+    /// The style of `layer`, matched in upper case; a layer not in the
+    /// table is shown, thawed and in color 7.
+    fn layer_style(&self, layer: &str) -> LayerStyle {
+        // Most names are ASCII with no lower-case letter, already their own
+        // key: no copy for those.
+        let found = if layer
+            .bytes()
+            .all(|b| b.is_ascii() && !b.is_ascii_lowercase())
+        {
+            self.layers.get(layer)
+        } else {
+            self.layers.get(&layer.to_uppercase())
+        };
+        found.copied().unwrap_or(LayerStyle {
+            shown: true,
+            frozen: false,
+            color: DEFAULT_COLOR,
+        })
+    }
+
     /// The layer an entity is drawn on: inside a block, layer "0" means the
     /// insert's layer.
-    fn effective_layer(&self, e: &EntityType, ctx: &Context) -> String {
+    fn effective_layer<'e>(&self, e: &'e EntityType, ctx: &'e Context) -> &'e str {
         let own = e.as_entity().layer();
         match &ctx.insert_layer {
-            Some(outer) if own == "0" => outer.clone(),
-            _ => own.to_owned(),
+            Some(outer) if own == "0" => outer,
+            _ => own,
         }
     }
 
@@ -353,13 +434,59 @@ impl<'a> Painter<'a> {
         }
     }
 
+    /// The linetype, lineweight and transparency `e` is drawn with, as seen
+    /// on `layer` inside `ctx`: each its own, its layer's when ByLayer, the
+    /// insert's when ByBlock (ADR 0047 D2 for the lineweight, ADR 0048 D2
+    /// for the transparency).
+    fn resolve_linetype(&self, e: &EntityType, layer: &str, ctx: &Context) -> LineStyle {
+        let common = e.as_entity().common();
+        let own = common.linetype.as_str();
+        // As in `layer_style`: an upper-case ASCII name is its own key.
+        let on_layer = if layer
+            .bytes()
+            .all(|b| b.is_ascii() && !b.is_ascii_lowercase())
+        {
+            self.layer_linetypes.get(layer)
+        } else {
+            self.layer_linetypes.get(&layer.to_uppercase())
+        };
+        let lineweight = LineweightSetting::from_codec(common.line_weight).resolve(
+            on_layer.map_or(Lineweight::Default, |(_, lineweight, _)| *lineweight),
+            ctx.insert_linetype.as_ref().map(|l| l.lineweight),
+        );
+        let transparency = TransparencySetting::from_codec(common.transparency).resolve(
+            on_layer.map_or(Transparency::OPAQUE, |(_, _, transparency)| *transparency),
+            ctx.insert_linetype.as_ref().map(|l| l.transparency),
+        );
+        let name: Shared<str> = if own.is_empty() || own.eq_ignore_ascii_case("ByLayer") {
+            on_layer.map_or_else(|| "Continuous".into(), |(name, _, _)| name.clone())
+        } else if own.eq_ignore_ascii_case("ByBlock") {
+            ctx.insert_linetype
+                .as_ref()
+                .map_or_else(|| "Continuous".into(), |l| l.name.clone())
+        } else {
+            own.into()
+        };
+        let scale = common.linetype_scale;
+        LineStyle {
+            name,
+            scale: if scale.is_finite() && scale > 0.0 {
+                scale
+            } else {
+                1.0
+            },
+            lineweight,
+            transparency,
+        }
+    }
+
     /// Adds what to draw for `e`.
     fn emit(&self, e: &EntityType, ctx: &Context, out: &mut Vec<DrawItem>) {
         if e.as_entity().is_invisible() || ctx.blocks.len() > MAX_DEPTH {
             return;
         }
         let layer = self.effective_layer(e, ctx);
-        let style = self.style(&layer);
+        let style = self.style(layer);
         // A frozen layer hides everything on it, a block's contents included.
         // An off layer hides only what is drawn on it: inside a block on an
         // off layer, entities on layer "0" take that layer and hide, the rest
@@ -381,7 +508,7 @@ impl<'a> Painter<'a> {
             references.borrow_mut().extend(points);
             return;
         }
-        let color = self.resolve_color(color_from_codec(e.as_entity().color()), &layer, ctx);
+        let color = self.resolve_color(color_from_codec(e.as_entity().color()), layer, ctx);
         if let Some(space) = &self.space
             && let Some(paths) = self.own_points(e, ctx)
         {
@@ -397,7 +524,13 @@ impl<'a> Painter<'a> {
         // plane; what it holds (a block, its parts) was placed already.
         let start = out.len();
         let space_start = self.space.as_ref().map_or(0, |s| s.borrow().len());
-        let mut push = |shape| out.push(DrawItem { shape, color });
+        let mut push = |shape| {
+            out.push(DrawItem {
+                shape,
+                color,
+                linetype: None,
+            })
+        };
 
         match e {
             EntityType::Line(l) => {
@@ -448,6 +581,7 @@ impl<'a> Painter<'a> {
                 out.extend(polyline_band(p).into_iter().map(|t| DrawItem {
                     shape: Shape::Triangle(t),
                     color,
+                    linetype: None,
                 }));
             }
             EntityType::Ellipse(el) => outline_ellipse(el, color, out),
@@ -455,6 +589,7 @@ impl<'a> Painter<'a> {
                 Some(spline) => out.push(DrawItem {
                     shape: Shape::Spline(Shared::new(spline)),
                     color,
+                    linetype: None,
                 }),
                 // Out of the plan, or not one we read: as the codec draws it.
                 None => self.emit_parts(e, ctx, out, color),
@@ -475,13 +610,46 @@ impl<'a> Painter<'a> {
                     }
                 },
             },
-            EntityType::Insert(ins) => self.expand_insert(ins, &layer, color, ctx, out),
+            EntityType::Insert(ins) => self.expand_insert(ins, layer, color, ctx, out),
+            // Its glyph, seen from above.
+            EntityType::Light(light) => {
+                use crate::light_glyph::PlanPiece;
+                let pieces = self.light_glyph(light).map(|g| g.plan());
+                for piece in pieces.into_iter().flatten() {
+                    match piece {
+                        PlanPiece::Circle { center, radius } => {
+                            let circle = Point2::new(center.x, center.y)
+                                .and_then(|c| Circle::new(c, radius));
+                            if let Ok(circle) = circle {
+                                push(Shape::Circle(circle));
+                            }
+                        }
+                        PlanPiece::Path(path) => {
+                            for pair in path.windows(2) {
+                                let (a, b) = ((pair[0].x, pair[0].y), (pair[1].x, pair[1].y));
+                                if let Some(shape @ Shape::Line(_)) = segment(a, b) {
+                                    push(shape);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             EntityType::Dimension(dim) => {
                 // AutoCAD stores what it drew in an anonymous block, in
                 // world coordinates; draw that, or decompose without one.
                 let name = &dim.base().block_name;
                 if !name.is_empty() && self.doc.cad().block_records.get(name).is_some() {
-                    self.expand_block(name, &Transform::identity(), &layer, color, ctx, out);
+                    let linetype = self.resolve_linetype(e, layer, ctx);
+                    self.expand_block(
+                        name,
+                        &Transform::identity(),
+                        layer,
+                        color,
+                        &linetype,
+                        ctx,
+                        out,
+                    );
                 } else {
                     self.emit_parts(e, ctx, out, color);
                 }
@@ -494,6 +662,17 @@ impl<'a> Painter<'a> {
             | EntityType::BlockEnd(_)
             | EntityType::Seqend(_) => {}
             _ => self.emit_parts(e, ctx, out, color),
+        }
+        // Inside a block, what this entity drew keeps its own linetype; what
+        // its contents drew has theirs already.
+        if !ctx.blocks.is_empty() && out.len() > start {
+            // One for all its items, as small to keep as a pointer.
+            let linetype = Shared::new(self.resolve_linetype(e, layer, ctx));
+            for item in &mut out[start..] {
+                if item.linetype.is_none() {
+                    item.linetype = Some(Shared::clone(&linetype));
+                }
+            }
         }
         if let Some(space) = &self.space {
             let z = plane_z(e);
@@ -542,6 +721,13 @@ impl<'a> Painter<'a> {
                     .map(|line| line.iter().filter_map(place).collect())
                     .collect()
             }
+            EntityType::Light(light) => self
+                .light_glyph(light)
+                .map(|g| g.paths())
+                .unwrap_or_default()
+                .into_iter()
+                .map(|path| path.into_iter().filter_map(point3).collect())
+                .collect(),
             _ => return None,
         };
         Some(
@@ -550,6 +736,14 @@ impl<'a> Painter<'a> {
                 .filter(|p: &Vec<Point3>| !p.is_empty())
                 .collect(),
         )
+    }
+
+    /// A light's glyph (`light_glyph.rs`), as the drawing's
+    /// LIGHTGLYPHDISPLAY and units say.
+    fn light_glyph(&self, light: &acadrust::entities::Light) -> Option<crate::light_glyph::Glyph> {
+        let header = &self.doc.cad().header;
+        let size = crate::light_glyph::glyph_size(header.insertion_units, header.measurement);
+        crate::light_glyph::glyph(light, header.light_glyph_display != 0, size)
     }
 
     /// The drawing's ISOLINES, the lines drawn on each curved face of a
@@ -693,6 +887,7 @@ impl<'a> Painter<'a> {
             out.push(DrawItem {
                 shape: Shape::Placeholder(b),
                 color,
+                linetype: None,
             });
         }
     }
@@ -707,6 +902,7 @@ impl<'a> Painter<'a> {
         ctx: &Context,
         out: &mut Vec<DrawItem>,
     ) {
+        let linetype = self.resolve_linetype(&EntityType::Insert(ins.clone()), layer, ctx);
         let Some(record) = self.doc.cad().block_records.get(&ins.block_name) else {
             return;
         };
@@ -727,13 +923,14 @@ impl<'a> Painter<'a> {
                     xref_marker(label, base, &t, color, out);
                 }
             } else {
-                self.expand_block(&ins.block_name, &t, layer, color, ctx, out);
+                self.expand_block(&ins.block_name, &t, layer, color, &linetype, ctx, out);
             }
         }
         // Attribute values already sit in world coordinates.
         let inner = Context {
             insert_layer: Some(layer.to_owned()),
             insert_color: Some(color),
+            insert_linetype: Some(linetype.clone()),
             ..ctx.clone()
         };
         for attribute in &ins.attributes {
@@ -743,12 +940,14 @@ impl<'a> Painter<'a> {
 
     /// Draws the entities of block `name` moved by `t`, as seen from an
     /// insert on `layer` with `color`.
+    #[allow(clippy::too_many_arguments)]
     fn expand_block(
         &self,
         name: &str,
         t: &Transform,
         layer: &str,
         color: Color,
+        linetype: &LineStyle,
         ctx: &Context,
         out: &mut Vec<DrawItem>,
     ) {
@@ -761,6 +960,7 @@ impl<'a> Painter<'a> {
         let inner = Context {
             insert_layer: Some(layer.to_owned()),
             insert_color: Some(color),
+            insert_linetype: Some(linetype.clone()),
             blocks,
             placement: (!identity).then_some(*t),
         };
@@ -848,7 +1048,11 @@ fn xref_marker(label: &str, base: Vector3, t: &Transform, color: Color, out: &mu
     let start = out.len();
     for (a, b) in laid.strokes {
         if let Some(shape) = segment(map(a), map(b)) {
-            out.push(DrawItem { shape, color });
+            out.push(DrawItem {
+                shape,
+                color,
+                linetype: None,
+            });
         }
     }
     if let Some(bounds) = out[start..]
@@ -861,6 +1065,7 @@ fn xref_marker(label: &str, base: Vector3, t: &Transform, color: Color, out: &mu
             DrawItem {
                 shape: Shape::Text(bounds),
                 color,
+                linetype: None,
             },
         );
     }
@@ -1030,12 +1235,17 @@ fn outline_ellipse(el: &Ellipse, color: Color, out: &mut Vec<DrawItem>) {
         out.push(DrawItem {
             shape: Shape::Ellipse(ellipse),
             color,
+            linetype: None,
         });
         return;
     }
     for pair in ellipse_points(el).windows(2) {
         if let Some(shape) = segment((pair[0].x, pair[0].y), (pair[1].x, pair[1].y)) {
-            out.push(DrawItem { shape, color });
+            out.push(DrawItem {
+                shape,
+                color,
+                linetype: None,
+            });
         }
     }
 }
@@ -1305,7 +1515,11 @@ fn outline_body(
     for line in wire.edges.iter().chain(&wire.isolines) {
         for pair in line.windows(2) {
             if let Some(shape) = segment(plan(pair[0]), plan(pair[1])) {
-                out.push(DrawItem { shape, color });
+                out.push(DrawItem {
+                    shape,
+                    color,
+                    linetype: None,
+                });
             }
         }
     }

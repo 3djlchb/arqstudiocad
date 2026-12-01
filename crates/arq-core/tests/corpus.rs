@@ -12,6 +12,10 @@
 //! 3. real drawings named by `ARQ_CORPUS_DIR` (a folder, searched
 //!    recursively, or one file), never committed; `cargo test -p arq-core --test corpus -- --ignored local`.
 //!
+//! `ARQ_AUTOCAD_DIR` names a folder of drawings AutoCAD saved, such as
+//! Autodesk's own sample files, never committed; each must name AutoCAD as
+//! its producer (ADR 0045 D4), with the same `local` filter.
+//!
 //! The last two fail when their folder is missing or empty: a check that
 //! inspects nothing is a failure (contract §12).
 
@@ -334,11 +338,12 @@ fn whole_transform_problems(path: &Path) -> Vec<String> {
     let tol = Tolerance::new(1e-9 * (1.0 + size), 1e-9).expect("valid");
     let mut problems = Vec::new();
     for (id, want) in ids.iter().zip(expected) {
+        // Every point where it should be, and nothing elsewhere. Not their
+        // count: an ACIS body's edge seen end on is a line or a point by a
+        // hair, so a block holding one may draw it either way once turned.
         let found = drawn_points(cad.document(), *id);
-        let same = found.len() == want.len()
-            && want
-                .iter()
-                .all(|w| found.iter().any(|f| f.approx_eq(*w, tol)));
+        let near = |p: &Point2, set: &[Point2]| set.iter().any(|q| q.approx_eq(*p, tol));
+        let same = want.iter().all(|w| near(w, &found)) && found.iter().all(|f| near(f, &want));
         if !same {
             let kind = cad.document().entity(*id).map_or("?", |e| e.kind());
             problems.push(format!(
@@ -1118,4 +1123,75 @@ fn local_drawings_round_trip() {
         drawings_in(&root)
     };
     run_all(items, check_file);
+}
+
+/// The producer of each public sample, as its file says (ADR 0045 D1):
+/// LibreDWG's DWGs of 2004 and later name AutoCAD, but its 2018
+/// constraint drawing, saved by the ODA's Teigha; older ones, and DXF, say
+/// nothing.
+#[test]
+#[ignore = "needs the regression drawings: uv run python tools/fetch_codec_samples.py"]
+fn codec_samples_name_their_producer() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/corpus/libredwg");
+    assert!(
+        root.is_dir(),
+        "{} is missing: run `uv run python tools/fetch_codec_samples.py`",
+        root.display()
+    );
+    let expected = [
+        ("2004/Constraints.dwg", "autocad"),
+        ("2004/Surface.dwg", "autocad"),
+        ("2007/Constraints.dwg", "autocad"),
+        ("2007/ATMOS-DC22S.dwg", "autocad"),
+        ("2010/Constraints.dwg", "autocad"),
+        ("2013/Constraints.dwg", "autocad"),
+        ("2018/Constraints.dwg", "oda"),
+        ("example_2007.dwg", "autocad"),
+        ("example_2013.dwg", "autocad"),
+        ("2000/Constraints.dwg", "unknown"),
+        ("r14/Constraints.dwg", "unknown"),
+        ("example_2000.dwg", "unknown"),
+    ];
+    let found: Vec<(&str, String)> = expected
+        .iter()
+        .map(|&(name, _)| {
+            let doc = Document::open(root.join(name)).expect(name);
+            (name, doc.producer().key().to_owned())
+        })
+        .collect();
+    let wanted: Vec<(&str, String)> = expected
+        .iter()
+        .map(|&(name, key)| (name, key.to_owned()))
+        .collect();
+    assert_eq!(found, wanted);
+}
+
+/// Drawings AutoCAD saved, named by `ARQ_AUTOCAD_DIR` (Autodesk's own
+/// sample files, downloaded and never committed): every DWG among them
+/// names AutoCAD as its producer (ADR 0045 D1, D4).
+#[test]
+#[ignore = "needs ARQ_AUTOCAD_DIR: drawings AutoCAD saved, never committed"]
+fn local_autocad_drawings_name_autocad() {
+    let root = std::env::var_os("ARQ_AUTOCAD_DIR")
+        .map(PathBuf::from)
+        .expect("set ARQ_AUTOCAD_DIR to a folder of drawings AutoCAD saved");
+    assert!(
+        root.is_dir(),
+        "ARQ_AUTOCAD_DIR does not exist: {}",
+        root.display()
+    );
+    let dwgs: Vec<(String, PathBuf)> = drawings_in(&root)
+        .into_iter()
+        .filter(|(_, p)| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("dwg")))
+        .collect();
+    assert!(!dwgs.is_empty(), "no DWG in {}", root.display());
+    let wrong: Vec<String> = dwgs
+        .iter()
+        .filter_map(|(name, path)| {
+            let doc = Document::open(path).ok()?;
+            (doc.producer().key() != "autocad").then(|| format!("{name}: {}", doc.producer().key()))
+        })
+        .collect();
+    assert!(wrong.is_empty(), "not named AutoCAD: {wrong:?}");
+    eprintln!("{} DWG saved by AutoCAD, all named so", dwgs.len());
 }
