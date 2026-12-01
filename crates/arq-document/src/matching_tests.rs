@@ -305,3 +305,30 @@ fn a_texts_look_survives_dwg_and_dxf() {
         assert!((t.oblique_angle - 0.25).abs() < 1e-12);
     }
 }
+
+#[test]
+fn a_target_read_from_dwg_is_saved_with_what_it_was_given() {
+    // A drawing read from DWG keeps each entity's bytes, to write it again
+    // as it came while untouched; MATCHPROP worked on a copy holding them,
+    // so the target was written as it was, its layer and scale lost, and
+    // the safe save refused the file (maintainer, 2026-12-02).
+    let mut doc = Document::new();
+    let source = styled_source(&mut doc);
+    let target = circle(&mut doc);
+    let folder = tempfile::tempdir().unwrap();
+    let first = folder.path().join("first.dwg");
+    doc.save(&first).unwrap();
+    let mut doc = Document::open(&first).unwrap();
+    assert!(raw(&doc, target).common().raw_record.is_some(), "read as it came");
+    assert!(
+        doc.match_properties(source, target, MatchSettings::ALL)
+            .unwrap()
+    );
+    let second = folder.path().join("second.dwg");
+    doc.save(&second).expect("the safe save reads back what was given");
+    let reopened = Document::open(&second).unwrap();
+    let to = raw(&reopened, target).common();
+    assert_eq!(to.layer, "A-WALLS");
+    assert_eq!(to.linetype_scale, 2.5);
+    assert_eq!(to.line_weight, LineWeight::Value(50));
+}

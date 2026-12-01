@@ -276,6 +276,10 @@ impl Document {
             changed |= give_look(to, &look);
         }
         if changed {
+            // The copy still holds the bytes the target was read from, which
+            // the DWG writer would write again as they were: what it was
+            // given would be lost. Changed, it is written from its fields.
+            copy.common_mut().raw_record = None;
             let entity = self
                 .cad_mut()
                 .get_entity_mut(handle(target))
