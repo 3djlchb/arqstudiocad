@@ -531,7 +531,8 @@ impl Document {
                 insert.attributes.push(attribute);
             }
         }
-        let h = self.cad_mut().add_entity(EntityType::Insert(insert))?;
+        let drawn = self.drawn(EntityType::Insert(insert));
+        let h = self.cad_mut().add_entity(drawn)?;
         if let Some(EntityType::Insert(insert)) = self.cad_mut().get_entity_mut(h) {
             for attribute in &mut insert.attributes {
                 attribute.common.owner_handle = h;

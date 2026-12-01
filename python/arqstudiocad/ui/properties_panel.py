@@ -85,6 +85,20 @@ def drawing_properties(document: CadDocument) -> list[Section]:
                 (tr("Entities"), str(document.entity_count)),
                 (tr("Layers"), str(len(document.get_layers()))),
                 (tr("Current layer"), document.current_layer.name),
+                # What is drawn next takes them (CELTYPE, CELTSCALE).
+                _linetype_choice(
+                    document,
+                    "current_linetype",
+                    tr("Current linetype"),
+                    document.current_linetype,
+                    document.current_layer,
+                ),
+                Property(
+                    "current_linetype_scale",
+                    tr("Current linetype scale"),
+                    format_number(document.current_linetype_scale),
+                    editable=True,
+                ),
             ],
         ),
         Section("geometry", tr("Geometry"), [(tr("Extents"), extents)]),
@@ -561,6 +575,14 @@ def _linetype_property(
     drawing's loaded linetypes, each with its preview, as AutoCAD's
     Properties palette lists them."""
     current = _common([entity.linetype for entity in entities])
+    return _linetype_choice(document, "linetype", tr("Linetype"), current, layer)
+
+
+def _linetype_choice(
+    document: CadDocument, key: str, label: str, current: str, layer: CadLayerInfo | None
+) -> Property:
+    """A linetype row ``key``, ``current`` chosen among ByLayer, ByBlock and
+    the loaded linetypes, each with its preview (ByLayer's ``layer``'s)."""
     patterns = {
         name.casefold(): (pattern, items)
         for name, _description, pattern, items in document.get_linetype_definition_details()
@@ -579,13 +601,7 @@ def _linetype_property(
         for name in document.get_linetypes()
         if name.casefold() not in ("bylayer", "byblock")
     )
-    return Property(
-        "linetype",
-        tr("Linetype"),
-        _metadata_text(current),
-        choices=choices,
-        choice_value=current,
-    )
+    return Property(key, label, _metadata_text(current), choices=choices, choice_value=current)
 
 
 def _metadata_text(value: str) -> str:
@@ -805,7 +821,11 @@ class PropertiesPanel(QDockWidget):
                 if isinstance(value, str) and value != _VARIES:
                     name = value
                     self._session.edit(document, lambda doc: doc.set_entity_linetype(ids, name))
-            elif key == "linetype_scale":
+            elif key == "current_linetype":
+                if isinstance(value, str) and value != _VARIES:
+                    celtype = value
+                    self._session.edit(document, lambda doc: doc.set_current_linetype(celtype))
+            elif key in ("linetype_scale", "current_linetype_scale"):
                 scale = parse_number(str(value))
                 if scale is None or not (math.isfinite(scale) and scale > 0):
                     self._session.bus.publish(
@@ -813,7 +833,12 @@ class PropertiesPanel(QDockWidget):
                     )
                     self.refresh()
                     return
-                self._session.edit(document, lambda doc: doc.set_entity_linetype_scale(ids, scale))
+                if key == "current_linetype_scale":
+                    self._session.edit(document, lambda doc: doc.set_current_linetype_scale(scale))
+                else:
+                    self._session.edit(
+                        document, lambda doc: doc.set_entity_linetype_scale(ids, scale)
+                    )
             elif key == "spline.point":
                 if isinstance(value, int):
                     self._spline_point = value

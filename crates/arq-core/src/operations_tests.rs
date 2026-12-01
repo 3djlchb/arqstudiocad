@@ -3380,3 +3380,88 @@ fn the_linetypes_in_use_are_a_layers_an_entitys_and_a_blocks_contents() {
             .any(|name| name == "PHANTOM")
     );
 }
+
+#[test]
+fn what_is_drawn_takes_the_current_linetype_and_scale_and_copies_keep_theirs() {
+    let mut cad = CadDocument::new();
+    cad.load_linetypes(&[crate::LinetypeDefinition {
+        name: "DASHED".to_owned(),
+        description: String::new(),
+        pattern: vec![1.0, -1.0],
+        complex: Vec::new(),
+    }])
+    .unwrap();
+    let style = |cad: &CadDocument, id| {
+        let e = cad.document().entity(id).unwrap();
+        (e.linetype().to_owned(), e.linetype_scale())
+    };
+    // As a new drawing comes: ByLayer and 1, what is drawn as before.
+    assert_eq!(cad.document().current_linetype(), "ByLayer");
+    assert_eq!(cad.document().current_linetype_scale(), 1.0);
+    let (before, _) = cad.add_line(p(0.0, 0.0), p(4.0, 0.0)).unwrap();
+    assert_eq!(style(&cad, before), ("ByLayer".to_owned(), 1.0));
+    let whole = Ellipse::new(p(20.0, 0.0), v(4.0, 0.0), 0.5, 0.0, std::f64::consts::TAU).unwrap();
+    let (ellipse, _) = cad.add_ellipse(whole).unwrap();
+
+    cad.set_current_linetype("dashed").unwrap();
+    cad.set_current_linetype_scale(2.0).unwrap();
+    assert_eq!(cad.document().current_linetype(), "DASHED");
+    let square = [(p(0.0, 0.0), 0.0), (p(1.0, 0.0), 0.0), (p(1.0, 1.0), 0.0)];
+    let drawn = [
+        cad.add_line(p(0.0, 1.0), p(4.0, 1.0)).unwrap().0,
+        cad.add_circle(p(0.0, 0.0), 1.0).unwrap().0,
+        cad.add_arc(p(0.0, 0.0), 1.0, 0.0, 1.0).unwrap().0,
+        cad.add_polyline(&square, true).unwrap().0,
+        cad.add_text("A", p(0.0, 0.0), 1.0, 0.0).unwrap().0,
+        cad.add_mtext("B", p(0.0, 0.0), 1.0, 0.0, 10.0, "TopLeft")
+            .unwrap()
+            .0,
+        cad.add_box(
+            arq_geometry::Point3::new(0.0, 0.0, 0.0).unwrap(),
+            arq_geometry::Point3::new(1.0, 1.0, 1.0).unwrap(),
+        )
+        .unwrap()
+        .0,
+    ];
+    for id in drawn {
+        assert_eq!(style(&cad, id), ("DASHED".to_owned(), 2.0), "entity {id}");
+    }
+    // A copy, an array and an offset keep their source's.
+    let (copies, _) = cad.copy_entities(&[before], v(0.0, 5.0)).unwrap();
+    let (array, _) = cad
+        .rectangular_array(&[before], 1, 2, 1.0, 10.0, 0.0)
+        .unwrap();
+    let (offset, _) = cad.offset_curve(ellipse, Some(1.0), p(20.0, 5.0)).unwrap();
+    for id in copies.into_iter().chain(array).chain([offset]) {
+        assert_eq!(style(&cad, id), ("ByLayer".to_owned(), 1.0), "entity {id}");
+    }
+
+    // Not loaded, or not a scale: refused; ByBlock is one to choose.
+    assert!(cad.set_current_linetype("PHANTOM").is_err());
+    assert!(cad.set_current_linetype_scale(0.0).is_err());
+    assert_eq!(cad.document().current_linetype(), "DASHED");
+    // The current linetype cannot be deleted, as AutoCAD keeps it.
+    assert!(cad.delete_linetype("DASHED").is_err());
+    // Each change one undo step.
+    cad.set_current_linetype("ByBlock").unwrap();
+    assert_eq!(cad.document().current_linetype(), "ByBlock");
+    cad.undo().unwrap();
+    assert_eq!(cad.document().current_linetype(), "DASHED");
+}
+
+#[test]
+fn the_current_linetype_is_not_deleted_though_nothing_uses_it() {
+    let mut cad = CadDocument::new();
+    cad.load_linetypes(&[crate::LinetypeDefinition {
+        name: "PHANTOM".to_owned(),
+        description: String::new(),
+        pattern: vec![1.0, -1.0],
+        complex: Vec::new(),
+    }])
+    .unwrap();
+    cad.set_current_linetype("PHANTOM").unwrap();
+    assert!(cad.document().used_linetypes().is_empty());
+    assert!(cad.delete_linetype("PHANTOM").is_err());
+    cad.set_current_linetype("ByLayer").unwrap();
+    cad.delete_linetype("PHANTOM").unwrap();
+}

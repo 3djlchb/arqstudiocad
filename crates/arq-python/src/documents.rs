@@ -622,6 +622,30 @@ impl CadDocument {
         self.read(|cad| cad.document().used_linetypes())
     }
 
+    /// The current linetype (CELTYPE), which what is drawn next takes.
+    #[getter]
+    fn current_linetype(&self) -> PyResult<String> {
+        self.read(|cad| cad.document().current_linetype())
+    }
+
+    /// Sets the current linetype (CELTYPE): `ByLayer`, `ByBlock` or one
+    /// loaded, in one undo step.
+    fn set_current_linetype(&self, name: &str) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.set_current_linetype(name))
+    }
+
+    /// The current linetype scale (CELTSCALE), which what is drawn next takes.
+    #[getter]
+    fn current_linetype_scale(&self) -> PyResult<f64> {
+        self.read(|cad| cad.document().current_linetype_scale())
+    }
+
+    /// Sets the current linetype scale (CELTSCALE), a number above zero,
+    /// in one undo step.
+    fn set_current_linetype_scale(&self, scale: f64) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.set_current_linetype_scale(scale))
+    }
+
     /// The drawing's global linetype scale (LTSCALE).
     #[getter]
     fn global_linetype_scale(&self) -> PyResult<f64> {

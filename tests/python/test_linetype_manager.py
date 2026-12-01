@@ -411,3 +411,56 @@ def test_the_details_set_the_global_scale(qtbot: QtBot, monkeypatch: pytest.Monk
         assert document.global_linetype_scale == pytest.approx(25.4), wrong
         assert dialog._global_scale.text() == "25.4"
     assert len(warnings) == 4
+
+
+def test_current_makes_a_linetype_current_and_the_details_set_its_scale(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As AutoCAD's Current button and Current object scale: what is drawn
+    next takes them (CELTYPE, CELTSCALE)."""
+    document = _used_drawing()
+    reports = Reports()
+    dialog = _manager(qtbot, document, reports)
+    assert dialog._current.text() == "Current Linetype: ByLayer"
+    dialog.select(["PHANTOM", "DASHED"])
+    assert not dialog._make_current.isEnabled(), "one at a time"
+    dialog.select(["PHANTOM"])
+    dialog.make_current()
+    assert document.current_linetype == "PHANTOM"
+    assert dialog._current.text() == "Current Linetype: PHANTOM"
+    assert reports and document.undo_history[-1] == "CELTYPE"
+
+    dialog.show_details(True)
+    assert dialog._object_scale.text() == "1"
+    dialog._object_scale.setText("0.5")
+    dialog._object_scale.editingFinished.emit()
+    assert document.current_linetype_scale == pytest.approx(0.5)
+    assert document.undo_history[-1] == "CELTSCALE"
+    warnings: list[str] = []
+    monkeypatch.setattr(
+        "arqstudiocad.ui.linetype_manager_dialog.QMessageBox.warning",
+        lambda _parent, _title, message: warnings.append(message),
+    )
+    dialog._object_scale.setText("0")
+    dialog._object_scale.editingFinished.emit()
+    assert document.current_linetype_scale == pytest.approx(0.5)
+    assert dialog._object_scale.text() == "0.5" and warnings
+
+    # Drawn now: PHANTOM at 0.5.
+    line, _ = document.add_line((0, 5), (1, 5))
+    entity = document.get_entity(line)
+    assert (entity.linetype, entity.linetype_scale) == ("PHANTOM", 0.5)
+
+    # The current one is not deleted, though nothing uses it yet.
+    notices: list[str] = []
+    monkeypatch.setattr(
+        "arqstudiocad.ui.linetype_manager_dialog.QMessageBox.information",
+        lambda _parent, _title, message: notices.append(message),
+    )
+    monkeypatch.setattr(dialog, "confirm", lambda _question: True)
+    document.delete_entities([line])
+    dialog.refresh()
+    dialog.select(["PHANTOM"])
+    dialog.delete_selected()
+    assert "PHANTOM" in document.get_linetypes()
+    assert notices and "PHANTOM" in notices[0]

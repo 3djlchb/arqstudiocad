@@ -1309,6 +1309,24 @@ impl CadDocument {
         self.layer_op(|doc| doc.set_layer_color(id, color))
     }
 
+    /// Sets the current linetype (CELTYPE), which what is drawn next takes,
+    /// in one undo step: `ByLayer`, `ByBlock` or one loaded.
+    pub fn set_current_linetype(&mut self, name: &str) -> CadResult<ChangeSet> {
+        let ((), changes) = self.transact("CELTYPE", |doc| Ok(doc.set_current_linetype(name)?))?;
+        Ok(changes)
+    }
+
+    /// Sets the current linetype scale (CELTSCALE), which what is drawn
+    /// next takes, in one undo step: a number above zero.
+    pub fn set_current_linetype_scale(&mut self, scale: f64) -> CadResult<ChangeSet> {
+        let ((), changes) =
+            self.transact(
+                "CELTSCALE",
+                |doc| Ok(doc.set_current_linetype_scale(scale)?),
+            )?;
+        Ok(changes)
+    }
+
     /// Sets the drawing's global linetype scale (LTSCALE), by which every
     /// linetype is drawn, in one undo step.
     pub fn set_global_linetype_scale(&mut self, scale: f64) -> CadResult<ChangeSet> {

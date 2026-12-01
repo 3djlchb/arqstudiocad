@@ -1226,7 +1226,8 @@ impl Document {
             .ok_or(DocumentError::LayerIdNotFound(layer))?
             .name()
             .to_owned();
-        let h = self.cad_mut().add_entity(new_entity(plan, &name))?;
+        let drawn = self.drawn(new_entity(plan, &name));
+        let h = self.cad_mut().add_entity(drawn)?;
         self.sync_entity(h.value());
         Ok(h.value())
     }
@@ -1391,9 +1392,8 @@ impl Document {
         polyline.thickness = style.thickness;
         polyline.constant_width = style.width;
         polyline.common.layer = self.current_layer_without_count().name().to_owned();
-        let h = self
-            .cad_mut()
-            .add_entity(EntityType::LwPolyline(polyline))?;
+        let drawn = self.drawn(EntityType::LwPolyline(polyline));
+        let h = self.cad_mut().add_entity(drawn)?;
         self.sync_entity(h.value());
         Ok(h.value())
     }
@@ -1423,7 +1423,8 @@ impl Document {
         let layer = self.current_layer_without_count().name().to_owned();
         let style = self.current_text_style();
         let text = new_text(content, anchor, height, rotation, &layer, &style);
-        let h = self.cad_mut().add_entity(text)?;
+        let drawn = self.drawn(text);
+        let h = self.cad_mut().add_entity(drawn)?;
         self.sync_entity(h.value());
         Ok(h.value())
     }
@@ -1446,7 +1447,8 @@ impl Document {
         el.center = Vector3::new(0.0, 0.0, elevation);
         crate::drawing::write_plan_ellipse(&mut el, ellipse);
         el.common.layer = self.current_layer_without_count().name().to_owned();
-        let h = self.cad_mut().add_entity(EntityType::Ellipse(el))?;
+        let drawn = self.drawn(EntityType::Ellipse(el));
+        let h = self.cad_mut().add_entity(drawn)?;
         self.sync_entity(h.value());
         Ok(h.value())
     }
@@ -1484,7 +1486,8 @@ impl Document {
         mut sp: acadrust::entities::Spline,
     ) -> DocumentResult<EntityId> {
         sp.common.layer = self.current_layer_without_count().name().to_owned();
-        let h = self.cad_mut().add_entity(EntityType::Spline(sp))?;
+        let drawn = self.drawn(EntityType::Spline(sp));
+        let h = self.cad_mut().add_entity(drawn)?;
         self.sync_entity(h.value());
         Ok(h.value())
     }
@@ -1521,7 +1524,8 @@ impl Document {
         let text = new_mtext(
             content, anchor, height, rotation, width, attachment, &layer, &style,
         );
-        let h = self.cad_mut().add_entity(text)?;
+        let drawn = self.drawn(text);
+        let h = self.cad_mut().add_entity(drawn)?;
         self.sync_entity(h.value());
         Ok(h.value())
     }
@@ -1617,18 +1621,7 @@ impl Document {
     /// Sets entity `id`'s linetype: `ByLayer`, `ByBlock` or one loaded in
     /// the drawing, by any case, as the table names it.
     pub fn set_entity_linetype(&mut self, id: EntityId, name: &str) -> DocumentResult<()> {
-        let entry = self
-            .cad()
-            .line_types
-            .get(name)
-            .map(|entry| (entry.name.clone(), Some(entry.handle)))
-            .or_else(|| {
-                ["ByLayer", "ByBlock"]
-                    .into_iter()
-                    .find(|mode| mode.eq_ignore_ascii_case(name))
-                    .map(|mode| (mode.to_owned(), None))
-            })
-            .ok_or_else(|| DocumentError::InvalidLinetype(name.to_owned()))?;
+        let entry = self.linetype_entry(name)?;
         let current = self
             .cad()
             .get_entity(handle(id))

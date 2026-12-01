@@ -5,6 +5,7 @@ dialog does not have, kept from before (Create, Edit, Rename, Export,
 Reload from a LIN file), is under More and the list's right-click menu."""
 
 import math
+from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, Qt
@@ -19,6 +20,7 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QInputDialog,
+    QLabel,
     QLineEdit,
     QMenu,
     QMessageBox,
@@ -39,6 +41,13 @@ from arqstudiocad.ui.linetype_select_dialog import (
     loaded_in_order,
 )
 from arqstudiocad.ui.number_format import format_number, parse_number
+
+
+def current_text(name: str) -> str:
+    """A current linetype as shown: ByLayer and ByBlock in the user's
+    language, a loaded one by its name."""
+    return {"bylayer": tr("ByLayer"), "byblock": tr("ByBlock")}.get(name.casefold(), name)
+
 
 #: Listed first, as AutoCAD lists them, and never deleted or edited.
 STANDARD = ("ByLayer", "ByBlock", "Continuous")
@@ -63,6 +72,7 @@ class LinetypeManagerDialog(QDialog):
         self._invert = QCheckBox(tr("Invert filter"), self)
         self._load = QPushButton(tr("Load..."), self)
         self._delete = QPushButton(tr("Delete"), self)
+        self._make_current = QPushButton(tr("Current"), self)
         self._details_button = QPushButton(tr("Show details"), self)
         self._more = QToolButton(self)
         self._more.setText(tr("More"))
@@ -78,6 +88,7 @@ class LinetypeManagerDialog(QDialog):
         actions = QVBoxLayout()
         actions.addWidget(self._load)
         actions.addWidget(self._delete)
+        actions.addWidget(self._make_current)
         actions.addWidget(self._details_button)
         actions.addWidget(self._more)
         top.addLayout(actions)
@@ -93,17 +104,21 @@ class LinetypeManagerDialog(QDialog):
         self._description = QLineEdit(self._details)
         self._description.setReadOnly(True)
         self._global_scale = QLineEdit(self._details)
+        self._object_scale = QLineEdit(self._details)
         form = QFormLayout(self._details)
         form.addRow(tr("Name:"), self._name)
         form.addRow(tr("Description:"), self._description)
         form.addRow(tr("Global scale factor:"), self._global_scale)
+        form.addRow(tr("Current object scale:"), self._object_scale)
         self._details.hide()
 
         close = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         close.rejected.connect(self.accept)
 
         layout = QVBoxLayout(self)
+        self._current = QLabel(self)
         layout.addLayout(top)
+        layout.addWidget(self._current)
         layout.addWidget(self._list, 1)
         layout.addWidget(self._details)
         layout.addWidget(close)
@@ -112,10 +127,12 @@ class LinetypeManagerDialog(QDialog):
         self._invert.toggled.connect(lambda *_args: self.refresh())
         self._load.clicked.connect(self._load_linetypes)
         self._delete.clicked.connect(self.delete_selected)
+        self._make_current.clicked.connect(self.make_current)
         self._details_button.clicked.connect(lambda: self.show_details(self._details.isHidden()))
         self._list.itemSelectionChanged.connect(self._selection_changed)
         self._list.currentItemChanged.connect(lambda *_args: self._selection_changed())
         self._global_scale.editingFinished.connect(self._set_global_scale)
+        self._object_scale.editingFinished.connect(self._set_object_scale)
         self.refresh()
 
     # The list.
@@ -135,6 +152,9 @@ class LinetypeManagerDialog(QDialog):
                 if item is not None and item.text(NAME).casefold() == selected.casefold():
                     self._list.setCurrentItem(item)
         self._global_scale.setText(format_number(self._document.global_linetype_scale))
+        self._object_scale.setText(format_number(self._document.current_linetype_scale))
+        current = self._document.current_linetype
+        self._current.setText(tr("Current Linetype: {name}", name=current_text(current)))
         self._selection_changed()
 
     def names(self) -> list[str]:
@@ -162,6 +182,7 @@ class LinetypeManagerDialog(QDialog):
 
     def _selection_changed(self) -> None:
         self._delete.setEnabled(bool(self._custom(self._selected())))
+        self._make_current.setEnabled(len(self._selected()) == 1)
         current = self._list.currentItem()
         self._name.setText("" if current is None else current.text(NAME))
         self._description.setText("" if current is None else current.text(2))
@@ -195,6 +216,8 @@ class LinetypeManagerDialog(QDialog):
         if not self.confirm(tr("Delete the selected linetypes? {names}", names=", ".join(names))):
             return
         used = {name.casefold() for name in self._document.used_linetypes()}
+        # The current one too: what is drawn next takes it.
+        used.add(self._document.current_linetype.casefold())
         kept = [name for name in names if name.casefold() in used]
         free = [name for name in names if name.casefold() not in used]
         if free:
@@ -222,18 +245,48 @@ class LinetypeManagerDialog(QDialog):
         answer = QMessageBox.question(self, tr("Linetype Manager"), question)
         return answer == QMessageBox.StandardButton.Yes
 
+    def make_current(self) -> None:
+        """Makes the selected linetype current (CELTYPE): what is drawn
+        next takes it, as AutoCAD's Current button does."""
+        selected = self._selected()
+        if len(selected) != 1:
+            return
+        try:
+            self._apply(self._document.set_current_linetype(selected[0]))
+        except CadError as error:
+            self._warn(error)
+        self.refresh(selected[0])
+
     def _set_global_scale(self) -> None:
-        scale = parse_number(self._global_scale.text())
+        self._set_scale(
+            self._global_scale,
+            self._document.global_linetype_scale,
+            self._document.set_global_linetype_scale,
+        )
+
+    def _set_object_scale(self) -> None:
+        self._set_scale(
+            self._object_scale,
+            self._document.current_linetype_scale,
+            self._document.set_current_linetype_scale,
+        )
+
+    def _set_scale(
+        self, field: QLineEdit, was: float, set_scale: Callable[[float], CadChangeSet]
+    ) -> None:
+        """Applies the scale typed in ``field``: a number above zero, else
+        refused and ``was`` written back."""
+        scale = parse_number(field.text())
         if scale is None or not (math.isfinite(scale) and scale > 0):
             QMessageBox.warning(
                 self,
                 tr("Linetype Manager"),
                 tr("The linetype scale must be a number greater than 0."),
             )
-            self._global_scale.setText(format_number(self._document.global_linetype_scale))
+            field.setText(format_number(was))
             return
-        if scale != self._document.global_linetype_scale:
-            self._apply(self._document.set_global_linetype_scale(scale))
+        if scale != was:
+            self._apply(set_scale(scale))
 
     # What AutoCAD's dialog does not have, kept under More.
 
