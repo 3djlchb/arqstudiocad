@@ -42,7 +42,11 @@ from arqstudiocad.ui.event_bridge import QtEventBridge
 from arqstudiocad.ui.fitted_columns import fit_columns_to_content
 from arqstudiocad.ui.linetype_preview import linetype_preview
 from arqstudiocad.ui.linetype_select_dialog import choose_linetype
-from arqstudiocad.ui.panel_style import apply_data_view_style, apply_panel_action_style
+from arqstudiocad.ui.panel_style import (
+    apply_data_view_style,
+    apply_panel_action_style,
+    steady_icon,
+)
 from arqstudiocad.ui.popup import popup
 
 (
@@ -115,7 +119,7 @@ def _quick_color_choices() -> tuple[CadColor, ...]:
 def swatch(color: CadColor) -> QIcon:
     pixmap = QPixmap(14, 14)
     pixmap.fill(QColor(*color.display_rgb()))
-    return QIcon(pixmap)
+    return steady_icon(pixmap)
 
 
 def _lineweight_label(value: str) -> str:

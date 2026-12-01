@@ -3,8 +3,8 @@
 The colors come from the active Qt palette so the panels follow both themes.
 """
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QPalette
+from PySide6.QtCore import QModelIndex, QPersistentModelIndex, QSize, Qt
+from PySide6.QtGui import QColor, QIcon, QPalette, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -12,6 +12,9 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QListView,
     QPushButton,
+    QStyle,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
     QTableView,
     QTreeView,
 )
@@ -20,6 +23,38 @@ from PySide6.QtWidgets import (
 #: accent lines, as a selected layer in the Layers panel.
 SELECTION_BACKGROUND = "rgba(117, 143, 164, 48)"
 SELECTION_LINE = "rgba(0, 140, 255, 230)"
+
+#: The modes Qt draws an icon in when its row is selected or under focus:
+#: by default tinted with the highlight, which changes a colour's tone.
+_SHOWN_MODES = (QIcon.Mode.Normal, QIcon.Mode.Selected, QIcon.Mode.Active)
+
+
+def steady_icon(pixmap: QPixmap) -> QIcon:
+    """An icon drawn as ``pixmap`` whether its row is selected or not: a
+    cell's own colour (a swatch, a linetype) never takes the selection's
+    tint, which stays behind it (maintainer, 2026-11-29)."""
+    icon = QIcon()
+    for mode in _SHOWN_MODES:
+        icon.addPixmap(pixmap, mode)
+    return icon
+
+
+def untinted(icon: QIcon, size: QSize) -> QIcon:
+    """``icon`` at ``size``, drawn alike whether selected or not."""
+    return steady_icon(icon.pixmap(size, QIcon.Mode.Normal))
+
+
+class KeepColoursDelegate(QStyledItemDelegate):
+    """Draws a selected or focused cell's icon as it is: the selection is
+    its background and accent lines, never a tint over the cell's own
+    colours (maintainer, 2026-11-29)."""
+
+    def initStyleOption(  # noqa: N802 (Qt API)
+        self, option: QStyleOptionViewItem, index: QModelIndex | QPersistentModelIndex
+    ) -> None:
+        super().initStyleOption(option, index)
+        if option.state & QStyle.StateFlag.State_Selected and not option.icon.isNull():
+            option.icon = untinted(option.icon, option.decorationSize)
 
 
 #: The tint of the active palette's title: an orange, greyed by the band
@@ -84,6 +119,10 @@ def apply_data_view_style(view: QAbstractItemView, *, row_height: int = 26) -> N
     else:
         return
 
+    # Each cell's own colours kept when selected, unless the view draws its
+    # cells itself.
+    if type(view.itemDelegate()) is QStyledItemDelegate:
+        view.setItemDelegate(KeepColoursDelegate(view))
     if header is not None:
         header.setMinimumHeight(row_height)
         header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
