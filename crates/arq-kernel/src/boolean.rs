@@ -109,7 +109,13 @@ impl Body {
     /// meeting other than as cylinders with parallel axes are refused by
     /// the boolean itself ([`BooleanError::Curved`]).
     pub fn combinable(&self) -> bool {
-        is_flat(self) || crate::boolean_curved::takes(self)
+        // The kernel takes spheres with planes since delivery 3.1; the
+        // commands, with their evidence, from 3.4 (ADR 0033).
+        let sphere = self
+            .faces()
+            .iter()
+            .any(|f| matches!(f.surface, crate::surface::Surface::Sphere(_)));
+        !sphere && (is_flat(self) || crate::boolean_curved::takes(self))
     }
 
     /// Whether every face is flat and every edge straight: the planar
