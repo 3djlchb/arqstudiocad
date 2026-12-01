@@ -216,7 +216,7 @@ pub(crate) fn trace(scene: &Scene, camera: &Camera, style: Style, sink: &mut imp
         height: f64::from(height),
         // Transparency shown, and something to show it on: otherwise every
         // color opaque, the very trace drawn without it.
-        translucent: style.transparency && any_transparent(scene),
+        translucent: style.transparency && scene.translucent(),
         run: 0,
     };
     // Lineweights not shown, or none wider than a pixel: no pass for them,
@@ -367,27 +367,6 @@ fn any_wide(scene: &Scene, style: Style) -> bool {
                     .items
                     .iter()
                     .any(|i| i.linetype.as_ref().is_some_and(|l| wide(l.lineweight))))
-    })
-}
-
-/// Whether some entity of `scene` is drawn translucent: its style says so,
-/// or an item of a block's contents. Stops at the first, its styles shared
-/// as [`any_wide`]'s.
-pub(crate) fn any_transparent(scene: &Scene) -> bool {
-    let mut last: Option<*const crate::scene::EntryStyle> = None;
-    scene.entries().iter().any(|entry| {
-        let own = std::sync::Arc::as_ptr(&entry.style);
-        let style_translucent = last != Some(own) && {
-            last = Some(own);
-            !entry.style.transparency.is_opaque()
-        };
-        style_translucent
-            || (entry.style.items_vary
-                && entry.items.iter().any(|i| {
-                    i.linetype
-                        .as_ref()
-                        .is_some_and(|l| !l.transparency.is_opaque())
-                }))
     })
 }
 

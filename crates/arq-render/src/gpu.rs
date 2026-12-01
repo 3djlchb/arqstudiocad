@@ -34,8 +34,11 @@ use crate::scene::Scene;
 const OFFSCREEN: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// How long a frame may take on the GPU before the renderer gives up.
 const FRAME_TIMEOUT: Duration = Duration::from_secs(5);
-/// Bytes per vertex: position, offset, along, color and run key.
-const VERTEX_BYTES: u64 = 28;
+/// Bytes per vertex: position, offset, along and color.
+const VERTEX_BYTES: u64 = 24;
+/// Bytes per vertex with a run key, when some color is translucent (ADR
+/// 0048 D3): drawings without one keep the smaller vertex.
+const KEYED_VERTEX_BYTES: u64 = 28;
 /// The depth that keeps each pixel's last run key (ADR 0048 D3): exact for
 /// every key below 2^24.
 const KEYS: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -66,6 +69,16 @@ struct Out {
 
 @vertex
 fn vs_main(
+    @location(0) at: vec2<f32>,
+    @location(1) offset: vec2<f32>,
+    @location(2) along: f32,
+    @location(3) color: vec4<f32>,
+) -> Out {
+    return place(at, offset, along, color, 0u);
+}
+
+@vertex
+fn vs_keyed(
     @location(0) at: vec2<f32>,
     @location(1) offset: vec2<f32>,
     @location(2) along: f32,
@@ -103,9 +116,23 @@ fn vs_end(
     @location(1) offset: vec2<f32>,
     @location(2) along: f32,
     @location(3) color: vec4<f32>,
+) -> Out {
+    return inside(place(at, offset, along, color, 0u));
+}
+
+@vertex
+fn vs_end_keyed(
+    @location(0) at: vec2<f32>,
+    @location(1) offset: vec2<f32>,
+    @location(2) along: f32,
+    @location(3) color: vec4<f32>,
     @location(4) key: u32,
 ) -> Out {
-    var out = place(at, offset, along, color, key);
+    return inside(place(at, offset, along, color, key));
+}
+
+fn inside(placed: Out) -> Out {
+    var out = placed;
     let px = (out.position.xy * vec2<f32>(0.5, -0.5) + 0.5) * view.size;
     if (px.x < 0.0 || px.y < 0.0 || px.x >= view.size.x || px.y >= view.size.y) {
         out.position = vec4<f32>(4.0, 4.0, 0.0, 1.0);
@@ -162,6 +189,8 @@ pub struct GpuRenderer {
     line_count: u32,
     dot_count: u32,
     end_count: u32,
+    /// Whether the vertices uploaded carry run keys.
+    keyed: bool,
     builds: u64,
     offscreen: Option<Offscreen>,
     window: Option<Window>,
@@ -397,6 +426,7 @@ impl GpuRenderer {
             line_count: 0,
             dot_count: 0,
             end_count: 0,
+            keyed: false,
             builds: 0,
             offscreen: None,
             window: None,
@@ -643,6 +673,7 @@ impl GpuRenderer {
                 &retained.vertices,
                 &retained.dots,
                 &retained.ends,
+                retained.translucent,
             )?;
             self.retained = Some(retained);
             self.builds += 1;
@@ -675,9 +706,15 @@ impl GpuRenderer {
         lines: &[Vertex],
         dots: &[Vertex],
         ends: &[Vertex],
+        keyed: bool,
     ) -> Result<(), String> {
         let count = triangles.len() + lines.len() + dots.len() + ends.len();
-        let bytes = count as u64 * VERTEX_BYTES;
+        let stride = if keyed {
+            KEYED_VERTEX_BYTES
+        } else {
+            VERTEX_BYTES
+        };
+        let bytes = count as u64 * stride;
         if bytes > self.max_buffer {
             return Err(format!(
                 "{} segments exceed the GPU's {}-byte buffers",
@@ -685,7 +722,7 @@ impl GpuRenderer {
                 self.max_buffer
             ));
         }
-        let needed = bytes.max(VERTEX_BYTES * 2);
+        let needed = bytes.max(KEYED_VERTEX_BYTES * 2);
         if !self.vertices.as_ref().is_some_and(|b| b.size() >= needed) {
             let size = (needed + needed / 2).min(self.max_buffer).max(needed);
             self.vertices = Some(self.device.create_buffer(&wgpu::BufferDescriptor {
@@ -701,7 +738,9 @@ impl GpuRenderer {
                 data.extend_from_slice(&f.to_ne_bytes());
             }
             data.extend_from_slice(&v.rgba);
-            data.extend_from_slice(&v.key.to_ne_bytes());
+            if keyed {
+                data.extend_from_slice(&v.key.to_ne_bytes());
+            }
         }
         if let (Some(buffer), false) = (&self.vertices, data.is_empty()) {
             self.queue.write_buffer(buffer, 0, &data);
@@ -710,6 +749,7 @@ impl GpuRenderer {
         self.line_count = lines.len() as u32;
         self.dot_count = dots.len() as u32;
         self.end_count = ends.len() as u32;
+        self.keyed = keyed;
         Ok(())
     }
 
@@ -776,7 +816,12 @@ impl GpuRenderer {
         let fills = self.triangle_count;
         let total = fills + self.line_count + self.dot_count + self.end_count;
         if let (Some(buffer), true) = (&self.vertices, total > 0) {
-            pass.set_vertex_buffer(0, buffer.slice(..u64::from(total) * VERTEX_BYTES));
+            let stride = if self.keyed {
+                KEYED_VERTEX_BYTES
+            } else {
+                VERTEX_BYTES
+            };
+            pass.set_vertex_buffer(0, buffer.slice(..u64::from(total) * stride));
             // The fills first, under every line, as the CPU paints them.
             pass.set_pipeline(&pipelines.triangles);
             pass.draw(0..fills, 0..1);
@@ -861,6 +906,14 @@ impl GpuRenderer {
             offset,
             shader_location,
         };
+        // The run key last, read only by the translucent pipelines.
+        let attributes = [
+            attribute(wgpu::VertexFormat::Float32x2, 0, 0),
+            attribute(wgpu::VertexFormat::Float32x2, 8, 1),
+            attribute(wgpu::VertexFormat::Float32, 16, 2),
+            attribute(wgpu::VertexFormat::Unorm8x4, 20, 3),
+            attribute(wgpu::VertexFormat::Uint32, 24, 4),
+        ];
         let pipeline = self
             .device
             .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -868,21 +921,25 @@ impl GpuRenderer {
                 layout: Some(&self.pipeline_layout),
                 vertex: wgpu::VertexState {
                     module: &self.shader,
-                    entry_point: Some(match topology {
-                        wgpu::PrimitiveTopology::PointList => "vs_end",
-                        _ => "vs_main",
+                    entry_point: Some(match (topology, translucent) {
+                        (wgpu::PrimitiveTopology::PointList, false) => "vs_end",
+                        (wgpu::PrimitiveTopology::PointList, true) => "vs_end_keyed",
+                        (_, false) => "vs_main",
+                        (_, true) => "vs_keyed",
                     }),
                     compilation_options: Default::default(),
                     buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: VERTEX_BYTES,
+                        array_stride: if translucent {
+                            KEYED_VERTEX_BYTES
+                        } else {
+                            VERTEX_BYTES
+                        },
                         step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &[
-                            attribute(wgpu::VertexFormat::Float32x2, 0, 0),
-                            attribute(wgpu::VertexFormat::Float32x2, 8, 1),
-                            attribute(wgpu::VertexFormat::Float32, 16, 2),
-                            attribute(wgpu::VertexFormat::Unorm8x4, 20, 3),
-                            attribute(wgpu::VertexFormat::Uint32, 24, 4),
-                        ],
+                        attributes: if translucent {
+                            &attributes[..]
+                        } else {
+                            &attributes[..4]
+                        },
                     })],
                 },
                 primitive: wgpu::PrimitiveState {

@@ -266,3 +266,26 @@ fn a_drawing_without_transparency_is_drawn_as_ever() {
         render(&scene, &camera(), off)
     );
 }
+
+#[test]
+fn the_scene_follows_an_entity_put_on_a_translucent_layer() {
+    let mut cad = CadDocument::new();
+    let layer = glass(&mut cad, "glass", 50);
+    let (line, _) = cad.add_line(p(-30.0, -0.5), p(30.0, -0.5)).unwrap();
+    let mut scene = Scene::build(cad.document());
+    assert!(!scene.translucent());
+    assert_eq!(pixel(&render(&scene, &camera(), DARK), 50, 50), WHITE);
+    let changes = cad.set_entity_layer(&[line], layer).unwrap();
+    assert!(scene.update(cad.document(), &changes));
+    assert!(
+        scene.translucent(),
+        "worked out again when the entries change"
+    );
+    let half = blended(DARK.background, WHITE, 0.5, 1);
+    let img = render(&scene, &camera(), DARK);
+    assert!(
+        near(pixel(&img, 50, 50), half, 1.0),
+        "{:?}",
+        pixel(&img, 50, 50)
+    );
+}

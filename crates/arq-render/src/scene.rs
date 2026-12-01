@@ -80,6 +80,9 @@ pub struct Scene {
     global_scale: f64,
     view: View,
     revision: u64,
+    /// Whether some entry is drawn translucent (ADR 0048): worked out when
+    /// the entries change, not each frame.
+    translucent: bool,
 }
 
 /// Revisions are unique across scenes, so a renderer that kept one scene's
@@ -157,9 +160,22 @@ impl Scene {
             global_scale: doc.global_linetype_scale(),
             view,
             revision: next_revision(),
+            translucent: false,
         };
         scene.reindex();
+        scene.entries_changed();
         scene
+    }
+
+    /// Whether some entity is drawn translucent: without one, transparency
+    /// shown or not draws the very same picture.
+    pub(crate) fn translucent(&self) -> bool {
+        self.translucent
+    }
+
+    /// Works out what depends on every entry, once they changed.
+    fn entries_changed(&mut self) {
+        self.translucent = any_translucent(&self.entries);
     }
 
     /// The pattern, its scale (the drawing's LTSCALE times the item's) and
@@ -243,8 +259,10 @@ impl Scene {
             global_scale: 1.0,
             view: View::Top,
             revision: next_revision(),
+            translucent: false,
         };
         scene.reindex();
+        scene.entries_changed();
         scene
     }
 
@@ -290,6 +308,7 @@ impl Scene {
                 }
             }
         }
+        self.entries_changed();
         true
     }
 
@@ -546,6 +565,27 @@ impl<'a> LineStyles<'a> {
             (name, pattern)
         }
     }
+}
+
+/// Whether some entry is drawn translucent: its style says so, or an item
+/// of a block's contents. Stops at the first; entries drawn alike share
+/// their style, so most are passed by a pointer.
+fn any_translucent(entries: &[Entry]) -> bool {
+    let mut last: Option<*const EntryStyle> = None;
+    entries.iter().any(|entry| {
+        let own = Arc::as_ptr(&entry.style);
+        let style_translucent = last != Some(own) && {
+            last = Some(own);
+            !entry.style.transparency.is_opaque()
+        };
+        style_translucent
+            || (entry.style.items_vary
+                && entry.items.iter().any(|i| {
+                    i.linetype
+                        .as_ref()
+                        .is_some_and(|l| !l.transparency.is_opaque())
+                }))
+    })
 }
 
 /// The scale a pattern is drawn at: the drawing's LTSCALE times the

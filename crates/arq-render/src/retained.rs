@@ -109,7 +109,7 @@ impl Retained {
             scale: camera.scale(),
             region,
         };
-        let translucent = style.transparency && crate::raster::any_transparent(scene);
+        let translucent = style.transparency && scene.translucent();
         let mut builder = Builder {
             origin: (center.x(), center.y()),
             region,
