@@ -3344,3 +3344,39 @@ fn an_entitys_linetype_and_its_scale_are_set_in_one_undo_step() {
     assert!(cad.set_entity_linetype(&[a], "ByLayer").is_err());
     assert!(cad.set_entity_linetype_scale(&[a], 3.0).is_err());
 }
+
+#[test]
+fn the_linetypes_in_use_are_a_layers_an_entitys_and_a_blocks_contents() {
+    let mut cad = CadDocument::new();
+    let definitions =
+        ["DASHED", "CENTER", "HIDDEN", "PHANTOM"].map(|name| crate::LinetypeDefinition {
+            name: name.to_owned(),
+            description: String::new(),
+            pattern: vec![1.0, -1.0],
+            complex: Vec::new(),
+        });
+    cad.load_linetypes(&definitions).unwrap();
+    let (layer, _) = cad.create_layer("Walls").unwrap();
+    cad.set_layer_linetype(layer, "DASHED").unwrap();
+    let (line, _) = cad.add_line(p(0.0, 0.0), p(1.0, 0.0)).unwrap();
+    cad.set_entity_linetype(&[line], "CENTER").unwrap();
+    let (inside, _) = cad.add_line(p(0.0, 1.0), p(1.0, 1.0)).unwrap();
+    cad.set_entity_linetype(&[inside], "HIDDEN").unwrap();
+    cad.create_block("B", p(0.0, 0.0), &[inside]).unwrap();
+    let mut used = cad.document().used_linetypes();
+    used.sort();
+    assert_eq!(
+        used,
+        ["CENTER", "DASHED", "HIDDEN"],
+        "PHANTOM is loaded, not used"
+    );
+    // Used only inside a block: still not deleted, as AutoCAD refuses it.
+    assert!(cad.delete_linetype("HIDDEN").is_err());
+    cad.delete_linetype("PHANTOM").unwrap();
+    assert!(
+        !cad.document()
+            .linetypes()
+            .iter()
+            .any(|name| name == "PHANTOM")
+    );
+}

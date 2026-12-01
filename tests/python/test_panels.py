@@ -9,7 +9,6 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QComboBox,
-    QFileDialog,
     QInputDialog,
     QLabel,
     QMessageBox,
@@ -29,9 +28,9 @@ from arqstudiocad.core import (
     CadLine,
     CadSpline,
 )
-from arqstudiocad.events import WorkFinished, WorkStarted
+from arqstudiocad.events import DocumentChanged, WorkFinished, WorkStarted
 from arqstudiocad.i18n import set_language
-from arqstudiocad.ui import layers_panel, linetype_manager_dialog
+from arqstudiocad.ui import layers_panel
 from arqstudiocad.ui.layers_panel import (
     COLOR,
     CURRENT,
@@ -47,7 +46,7 @@ from arqstudiocad.ui.layers_panel import (
     TRANSPARENCY,
     LayersPanel,
 )
-from arqstudiocad.ui.linetype_preview import linetype_preview
+from arqstudiocad.ui.linetype_load_dialog import LoadLinetypesDialog
 from arqstudiocad.ui.linetype_select_dialog import SelectLinetypeDialog
 from arqstudiocad.ui.main_window import MainWindow
 from arqstudiocad.ui.properties_panel import version_text
@@ -244,7 +243,7 @@ def test_layer_linetype_selector_lists_loaded_types_and_lineweight_menu_edits(
 
     selections = []
 
-    def choose_linetype(doc: CadDocument, current: str, _parent: object) -> str:
+    def choose_linetype(doc: CadDocument, current: str, _report: object, _parent: object) -> str:
         selections.append((doc, current))
         return "DASHED"
 
@@ -270,43 +269,37 @@ def test_layer_linetype_selector_lists_loaded_types_and_lineweight_menu_edits(
 def test_layer_linetype_load_returns_loaded_pattern_to_selector(
     window: MainWindow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Select Linetype's Load... loads what is picked, the session hears of
+    it, and it comes back selected for the layer."""
     window.runner.execute("NEW")
     document = window.session.active
     assert document is not None
     lin_file = tmp_path / "sample.lin"
     lin_file.write_text("*DASHED,Dashed pattern\nA,0.5,-0.25\n", encoding="utf-8")
-    monkeypatch.setattr(
-        QFileDialog,
-        "getOpenFileName",
-        lambda *_args: (str(lin_file), ""),
-    )
+    heard: list[DocumentChanged] = []
+    window.session.bus.subscribe(DocumentChanged, heard.append)
 
-    def load_selected(self: linetype_manager_dialog.LinetypeManagerDialog) -> int:
-        assert self._load_only
-        self._choose_file()
-        loaded_preview = self._available.item(0).icon().pixmap(64, 16).toImage()
-        expected_preview = linetype_preview((0.5, -0.25)).pixmap(64, 16).toImage()
-        assert loaded_preview == expected_preview
-        self._load()
+    def load(self: LoadLinetypesDialog) -> int:
+        self.load_file(lin_file)
+        self.select(["DASHED"])
+        self.load_selected()
         return self.result()
 
-    monkeypatch.setattr(linetype_manager_dialog.LinetypeManagerDialog, "exec", load_selected)
-    selector = SelectLinetypeDialog(document, "Continuous")
-    selector._load_linetypes()
+    def select(self: SelectLinetypeDialog) -> int:
+        self._load_linetypes()
+        self._accept_selection()
+        return self.result()
 
-    loaded = [
-        selector._loaded.item(index)
-        for index in range(selector._loaded.count())
-        if selector._loaded.item(index).text() == "DASHED"
-    ]
-    assert len(loaded) == 1
-    assert not loaded[0].icon().isNull()
-    loaded_preview = loaded[0].icon().pixmap(64, 16).toImage()
-    expected_preview = linetype_preview((0.5, -0.25)).pixmap(64, 16).toImage()
-    assert loaded_preview == expected_preview
-    selector._loaded.setCurrentItem(loaded[0])
-    selector._accept_selection()
-    assert selector.selected_linetype == "DASHED"
+    monkeypatch.setattr(LoadLinetypesDialog, "exec", load)
+    monkeypatch.setattr(SelectLinetypeDialog, "exec", select)
+    panel = window.layers_panel
+    layer_id = panel.layer_id_at(0)
+    assert layer_id is not None
+    panel._on_click(0, LINETYPE)
+
+    assert document.get_layer(layer_id).linetype == "DASHED"
+    assert heard, "loading reached the session, and so the viewport"
+    assert document.undo_history[-2:] == ["LINETYPE", "LAYER"]
 
 
 def test_layer_transparency_dialog_edits_percentage(

@@ -16,7 +16,7 @@ from arqstudiocad.commands import (
     ClashChoice,
     ViewControl,
 )
-from arqstudiocad.core import CadBlockData, CadDocument
+from arqstudiocad.core import CadBlockData, CadChangeSet, CadDocument
 from arqstudiocad.currencies import CurrencyRegister
 from arqstudiocad.i18n import tr
 from arqstudiocad.ui import (
@@ -294,8 +294,10 @@ class QtUiServices:
     def show_options(self) -> bool:
         return self._options is not None and self._options()
 
-    def show_linetype_manager(self, document: CadDocument) -> bool:
-        dialog = linetype_manager_dialog.LinetypeManagerDialog(document, self._parent)
+    def show_linetype_manager(
+        self, document: CadDocument, report: Callable[[CadChangeSet], object]
+    ) -> bool:
+        dialog = linetype_manager_dialog.LinetypeManagerDialog(document, report, self._parent)
         dialog.exec()
         return True
 

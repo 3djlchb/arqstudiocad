@@ -616,6 +616,24 @@ impl CadDocument {
         self.change(|cad| cad.delete_linetype(name))
     }
 
+    /// The loaded linetypes a layer or an entity uses, in model space or
+    /// inside a block (ByLayer, ByBlock and Continuous left out).
+    fn used_linetypes(&self) -> PyResult<Vec<String>> {
+        self.read(|cad| cad.document().used_linetypes())
+    }
+
+    /// The drawing's global linetype scale (LTSCALE).
+    #[getter]
+    fn global_linetype_scale(&self) -> PyResult<f64> {
+        self.read(|cad| cad.document().global_linetype_scale())
+    }
+
+    /// Sets the drawing's global linetype scale (LTSCALE), a finite number
+    /// above zero, in one undo step.
+    fn set_global_linetype_scale(&self, scale: f64) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.set_global_linetype_scale(scale))
+    }
+
     /// The layer with this id.
     fn get_layer(&self, layer_id: LayerId) -> PyResult<CadLayerInfo> {
         self.read(|cad| cad.document().layer(layer_id))?

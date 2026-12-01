@@ -3,7 +3,7 @@ ADR 0006, ADR 0013 D5.4). No Qt: commands run here as from a script."""
 
 import logging
 import os
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, cast
@@ -32,6 +32,7 @@ from arqstudiocad.commands.builtin import _write, builtin_registry
 from arqstudiocad.core import (
     CadApplication,
     CadBlockData,
+    CadChangeSet,
     CadDocument,
     CadError,
     LossyConversionError,
@@ -207,7 +208,9 @@ class FakeUi:
         self.asked.append(f"panel {name}")
         return True
 
-    def show_linetype_manager(self, document: CadDocument) -> bool:
+    def show_linetype_manager(
+        self, document: CadDocument, report: Callable[[CadChangeSet], object]
+    ) -> bool:
         self.asked.append("linetype manager")
         return True
 

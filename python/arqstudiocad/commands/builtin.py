@@ -39,6 +39,7 @@ from arqstudiocad.commands.stretch import STRETCH_COMMAND
 from arqstudiocad.commands.trimming import TRIM_COMMANDS
 from arqstudiocad.commands.views import VIEW_COMMANDS
 from arqstudiocad.core import (
+    CadChangeSet,
     CadDocument,
     LossyConversionError,
     OverwritesDamagedError,
@@ -354,7 +355,11 @@ def layer(ctx: CommandContext) -> CommandScript:
 def linetype(ctx: CommandContext) -> CommandScript:
     """Opens the linetype manager for the active drawing."""
     document = ctx.document()
-    if ctx.ui is None or not ctx.ui.show_linetype_manager(document):
+
+    def report(changes: CadChangeSet) -> object:
+        return ctx.session.report(document, changes)
+
+    if ctx.ui is None or not ctx.ui.show_linetype_manager(document, report):
         raise CommandCancelledError(tr("The linetype manager is not available here."))
     return
     yield
