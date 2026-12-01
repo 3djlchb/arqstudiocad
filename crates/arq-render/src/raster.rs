@@ -12,13 +12,13 @@
 //! What is drawn ([`trace`]) is kept apart from who paints it (a [`Sink`]),
 //! so the GPU renderer draws the very same segments.
 
-use arq_core::{Color, DrawItem, Shape};
+use arq_core::{Color, DrawItem, Shape, Transparency};
 use arq_geometry::Tolerance;
 use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Stroke, StrokeDash, Transform};
 
 use crate::aci::aci_rgb_on;
 use crate::camera::Camera;
-use crate::hairline::Hairlines;
+use crate::hairline::{Hairlines, Opaque, Plot, Stamps, Translucent};
 use crate::lineweights::stroke_pixels;
 use crate::scene::{Scene, shape_bounds};
 
@@ -42,14 +42,19 @@ pub struct Style {
     /// How lineweights are shown, or `None` when they are not (LWDISPLAY
     /// off): every stroke one pixel wide (ADR 0047).
     pub lineweights: Option<crate::LineweightDisplay>,
+    /// Whether transparency is shown (TRANSPARENCYDISPLAY, ADR 0048): when
+    /// not, every entity is drawn opaque.
+    pub transparency: bool,
 }
 
 impl Default for Style {
-    /// AutoCAD's dark model-space background, lineweights not shown.
+    /// AutoCAD's dark model-space background, lineweights not shown,
+    /// transparency shown (as TRANSPARENCYDISPLAY is at first).
     fn default() -> Self {
         Self {
             background: [33, 40, 48],
             lineweights: None,
+            transparency: true,
         }
     }
 }
@@ -102,6 +107,7 @@ pub fn preview(items: &[DrawItem], size: u32, background: [u8; 3], ink: Option<[
         Style {
             background,
             lineweights: None,
+            transparency: false,
         },
         tiny_skia::Color::TRANSPARENT,
     )
@@ -121,8 +127,10 @@ fn paint(scene: &Scene, camera: &Camera, style: Style, fill: tiny_skia::Color) -
         pixmap,
         path: PathBuilder::new(),
         fill: PathBuilder::new(),
-        rgb: None,
+        rgba: None,
         dashed: false,
+        run: 0,
+        stamps: None,
     };
     trace(scene, camera, style, &mut sink);
     sink.flush();
@@ -143,9 +151,11 @@ fn paint(scene: &Scene, camera: &Camera, style: Style, fill: tiny_skia::Color) -
 /// Where traced segments go: tiny-skia here, the GPU renderer's vertices
 /// there, so every renderer draws the very same segments (ADR 0013 D5.8).
 pub(crate) trait Sink {
-    /// The segments from here on are drawn in `rgb`, dashed or not. Called
-    /// only when either changes.
-    fn style(&mut self, rgb: [u8; 3], dashed: bool);
+    /// What follows is drawn in `rgba` (its alpha the opacity), dashed or
+    /// not, by run `run`: the entity's, when translucent, each pixel
+    /// blended once by a run in one color (ADR 0048 D3); 0 for an opaque
+    /// color. Called only when any changes.
+    fn style(&mut self, rgba: [u8; 4], dashed: bool, run: u32);
     /// A segment in screen pixels, already clipped to near the view.
     fn segment(&mut self, a: (f32, f32), b: (f32, f32));
     /// A filled triangle in screen pixels, already clipped to near the view
@@ -204,6 +214,10 @@ pub(crate) fn trace(scene: &Scene, camera: &Camera, style: Style, sink: &mut imp
         emit: Emit::All,
         width: f64::from(width),
         height: f64::from(height),
+        // Transparency shown, and something to show it on: otherwise every
+        // color opaque, the very trace drawn without it.
+        translucent: style.transparency && any_transparent(scene),
+        run: 0,
     };
     // Lineweights not shown, or none wider than a pixel: no pass for them,
     // the very trace drawn without them.
@@ -223,10 +237,14 @@ pub(crate) fn trace(scene: &Scene, camera: &Camera, style: Style, sink: &mut imp
         // The entry style the tracer holds: the next entity drawn alike
         // only starts its pattern again.
         let mut holding: Option<*const crate::scene::EntryStyle> = None;
-        for entry in scene.entries() {
+        for (index, entry) in scene.entries().iter().enumerate() {
             if !entry.bounds.is_some_and(|b| b.intersects(view, tol)) {
                 continue;
             }
+            // Each entity blends on its own, in a run of its own, the same
+            // in every pass: its strokes over its fills blend no more. Never
+            // 0, which is opaque.
+            tracer.run = (index % u32::MAX as usize) as u32 + 1;
             // Widths only where some stroke is wide: otherwise the trace
             // does not look at them at all, and draws as it always has.
             let entry_px = if widths.is_some() && !fills {
@@ -313,7 +331,15 @@ pub(crate) fn trace(scene: &Scene, camera: &Camera, style: Style, sink: &mut imp
                 {
                     continue;
                 }
-                tracer.set_color(item.color, matches!(item.shape, Shape::Placeholder(_)));
+                let transparency = item
+                    .linetype
+                    .as_deref()
+                    .map_or(entry.style.transparency, |l| l.transparency);
+                tracer.set_color(
+                    item.color,
+                    matches!(item.shape, Shape::Placeholder(_)),
+                    transparency,
+                );
                 tracer.add(camera, &item.shape);
             }
         }
@@ -344,11 +370,38 @@ fn any_wide(scene: &Scene, style: Style) -> bool {
     })
 }
 
+/// Whether some entity of `scene` is drawn translucent: its style says so,
+/// or an item of a block's contents. Stops at the first, its styles shared
+/// as [`any_wide`]'s.
+pub(crate) fn any_transparent(scene: &Scene) -> bool {
+    let mut last: Option<*const crate::scene::EntryStyle> = None;
+    scene.entries().iter().any(|entry| {
+        let own = std::sync::Arc::as_ptr(&entry.style);
+        let style_translucent = last != Some(own) && {
+            last = Some(own);
+            !entry.style.transparency.is_opaque()
+        };
+        style_translucent
+            || (entry.style.items_vary
+                && entry.items.iter().any(|i| {
+                    i.linetype
+                        .as_ref()
+                        .is_some_and(|l| !l.transparency.is_opaque())
+                }))
+    })
+}
+
+/// The opacity a transparency is drawn with, 0 to 255 (ADR 0048 D3).
+pub(crate) fn alpha(transparency: Transparency) -> u8 {
+    (transparency.opacity() * 255.0).round() as u8
+}
+
 /// The trace in progress: the current color and the view's size.
 struct Tracer<'a, S: Sink> {
     style: Style,
     sink: &'a mut S,
-    current: Option<([u8; 3], bool)>,
+    /// The color, dashed or not, and run told the sink last.
+    current: Option<([u8; 4], bool, u32)>,
     linetype: Vec<f64>,
     linetype_scale: f64,
     complex_glyphs: Vec<std::sync::Arc<super::linetype::ComplexGlyph>>,
@@ -359,6 +412,11 @@ struct Tracer<'a, S: Sink> {
     emit: Emit,
     width: f64,
     height: f64,
+    /// Whether colors are drawn at their opacity: transparency shown and
+    /// some entity translucent.
+    translucent: bool,
+    /// The entity's run; 0 is never one.
+    run: u32,
 }
 
 impl<S: Sink> Tracer<'_, S> {
@@ -390,13 +448,21 @@ impl<S: Sink> Tracer<'_, S> {
         self.linetype_phase = 0.0;
     }
 
-    /// Tells the sink when the color or the dash changes.
-    fn set_color(&mut self, color: Color, dashed: bool) {
+    /// Tells the sink when the color, its opacity, the dash or the run
+    /// changes: a translucent color is the entity's run (ADR 0048 D3).
+    fn set_color(&mut self, color: Color, dashed: bool, transparency: Transparency) {
         self.legacy_dashed = dashed;
-        let rgb = ink(color, self.style.background);
-        if self.current != Some((rgb, dashed)) {
-            self.current = Some((rgb, dashed));
-            self.sink.style(rgb, dashed);
+        let [r, g, b] = ink(color, self.style.background);
+        let opacity = if self.translucent {
+            alpha(transparency)
+        } else {
+            255
+        };
+        let rgba = [r, g, b, opacity];
+        let run = if opacity == 255 { 0 } else { self.run };
+        if self.current != Some((rgba, dashed, run)) {
+            self.current = Some((rgba, dashed, run));
+            self.sink.style(rgba, dashed, run);
         }
     }
 
@@ -568,20 +634,27 @@ pub(crate) fn ink(color: Color, background: [u8; 3]) -> [u8; 3] {
 }
 
 /// Solid segments painted as they come; dashed ones collected into one
-/// tiny-skia path, and triangles of one color into another, filled.
+/// tiny-skia path, and opaque triangles of one color into another, filled.
+/// A translucent color paints each pixel once a run in that color, through
+/// [`Stamps`].
 struct PixmapSink {
     pixmap: Pixmap,
     path: PathBuilder,
     fill: PathBuilder,
-    rgb: Option<[u8; 3]>,
+    rgba: Option<[u8; 4]>,
     dashed: bool,
+    /// The translucent run painting, 0 when the color is opaque.
+    run: u32,
+    /// What translucent runs have painted, made at the first one.
+    stamps: Option<Stamps>,
 }
 
 impl Sink for PixmapSink {
-    fn style(&mut self, rgb: [u8; 3], dashed: bool) {
+    fn style(&mut self, rgba: [u8; 4], dashed: bool, run: u32) {
         self.flush();
-        self.rgb = Some(rgb);
+        self.rgba = Some(rgba);
         self.dashed = dashed;
+        self.run = run;
     }
 
     fn segment(&mut self, a: (f32, f32), b: (f32, f32)) {
@@ -590,17 +663,34 @@ impl Sink for PixmapSink {
             self.path.line_to(b.0, b.1);
             return;
         }
-        let Some(rgb) = self.rgb else {
+        let Some([r, g, b_, alpha]) = self.rgba else {
             return;
         };
         // A fill still pending is of this very color, so painting it over
         // these pixels later changes none of them.
         let (width, height) = (self.pixmap.width(), self.pixmap.height());
         let shift = |p: (f32, f32)| (p.0 + MARGIN_PX, p.1 + MARGIN_PX);
-        Hairlines::new(self.pixmap.data_mut(), width, height, rgb).line(shift(a), shift(b));
+        if alpha == 255 {
+            Hairlines::new(self.pixmap.data_mut(), width, height, [r, g, b_])
+                .line(shift(a), shift(b));
+        } else {
+            Hairlines::with(self.translucent(), width, height).line(shift(a), shift(b));
+        }
     }
 
     fn triangle(&mut self, a: (f32, f32), b: (f32, f32), c: (f32, f32)) {
+        if self.rgba.is_some_and(|rgba| rgba[3] < 255) {
+            // Painted at once, as the wide strokes, each pixel once a run.
+            let shift = |p: (f32, f32)| (p.0 + MARGIN_PX, p.1 + MARGIN_PX);
+            let (w, h) = (self.pixmap.width(), self.pixmap.height());
+            fill_convex(
+                &mut self.translucent(),
+                w,
+                h,
+                &[shift(a), shift(b), shift(c)],
+            );
+            return;
+        }
         self.fill.move_to(a.0, a.1);
         self.fill.line_to(b.0, b.1);
         self.fill.line_to(c.0, c.1);
@@ -612,7 +702,7 @@ impl Sink for PixmapSink {
         // fills were painted when this pass began. Straight into the pixels,
         // not as a tiny-skia path: a drawing of 100,000 wide lines made one
         // path too long to fill in a frame.
-        let Some([r, g, b_]) = self.rgb else {
+        let Some([r, g, b_, alpha]) = self.rgba else {
             return;
         };
         let direction = (f64::from(b.0 - a.0), f64::from(b.1 - a.1));
@@ -626,11 +716,29 @@ impl Sink for PixmapSink {
             (bx + e1[0], by + e1[1]),
         ];
         let (w, h) = (self.pixmap.width(), self.pixmap.height());
-        fill_convex(self.pixmap.data_mut(), w, h, [r, g, b_, 255], &corners);
+        if alpha == 255 {
+            let mut plot = Opaque::new(self.pixmap.data_mut(), [r, g, b_]);
+            fill_convex(&mut plot, w, h, &corners);
+        } else {
+            fill_convex(&mut self.translucent(), w, h, &corners);
+        }
     }
 }
 
 impl PixmapSink {
+    /// The translucent color painting, through the stamps, made the first
+    /// time.
+    fn translucent(&mut self) -> Translucent<'_> {
+        let [r, g, b, alpha] = self.rgba.unwrap_or([0, 0, 0, 255]);
+        let pixels = (self.pixmap.width() * self.pixmap.height()) as usize;
+        Translucent {
+            stamps: self.stamps.get_or_insert_with(|| Stamps::sized(pixels)),
+            pixels: self.pixmap.data_mut(),
+            rgba: [r, g, b, alpha],
+            run: self.run,
+        }
+    }
+
     fn flush(&mut self) {
         self.flush_fill();
         self.flush_dashes();
@@ -638,7 +746,8 @@ impl PixmapSink {
 
     fn flush_fill(&mut self) {
         let fill = std::mem::replace(&mut self.fill, PathBuilder::new());
-        if let (Some(path), Some([r, g, b])) = (fill.finish(), self.rgb) {
+        if let (Some(path), Some([r, g, b, _])) = (fill.finish(), self.rgba) {
+            // Only opaque triangles wait here.
             let mut paint = Paint::default();
             paint.set_color_rgba8(r, g, b, 255);
             // Pixel centers decide, as the GPU's triangles: both the same.
@@ -654,14 +763,15 @@ impl PixmapSink {
     }
 
     /// Dashed outlines, the one stroke still left to tiny-skia: few, and
-    /// its dashing is what the GPU's matches (`DASH_PX`).
+    /// its dashing is what the GPU's matches (`DASH_PX`). A translucent
+    /// one at its opacity, blended as tiny-skia blends.
     fn flush_dashes(&mut self) {
         let builder = std::mem::replace(&mut self.path, PathBuilder::new());
-        let (Some(path), Some([r, g, b])) = (builder.finish(), self.rgb) else {
+        let (Some(path), Some([r, g, b, alpha])) = (builder.finish(), self.rgba) else {
             return;
         };
         let mut paint = Paint::default();
-        paint.set_color_rgba8(r, g, b, 255);
+        paint.set_color_rgba8(r, g, b, alpha);
         paint.anti_alias = true;
         let stroke = Stroke {
             width: 0.0, // a hairline, as `Hairlines` draws the solid ones
@@ -678,11 +788,11 @@ impl PixmapSink {
     }
 }
 
-/// Fills a convex polygon given in pixels (y down) with `rgba`, opaque,
-/// over `width` × `height` RGBA pixels: every pixel whose center is inside,
-/// as a triangle is rasterized without antialiasing. A row's span holds the
+/// Fills a convex polygon given in pixels (y down) through `plot`, over
+/// `width` × `height` pixels: every pixel whose center is inside, as a
+/// triangle is rasterized without antialiasing. A row's span holds the
 /// centers from its left edge up to, not on, its right one.
-fn fill_convex(pixels: &mut [u8], width: u32, height: u32, rgba: [u8; 4], corners: &[(f32, f32)]) {
+fn fill_convex(plot: &mut impl Plot, width: u32, height: u32, corners: &[(f32, f32)]) {
     if corners
         .iter()
         .any(|c| !(c.0.is_finite() && c.1.is_finite()))
@@ -702,7 +812,7 @@ fn fill_convex(pixels: &mut [u8], width: u32, height: u32, rgba: [u8; 4], corner
     if first > last {
         return;
     }
-    let row_bytes = width as usize * 4;
+    let row_pixels = width as usize;
     for y in first as u32..=last as u32 {
         let yc = y as f32 + 0.5;
         let (mut left, mut right) = (f32::INFINITY, f32::NEG_INFINITY);
@@ -723,13 +833,8 @@ fn fill_convex(pixels: &mut [u8], width: u32, height: u32, rgba: [u8; 4], corner
         if x0 > x1 {
             continue;
         }
-        let row = y as usize * row_bytes;
-        for pixel in pixels[row + x0 as usize * 4..row + (x1 as usize + 1) * 4]
-            .as_chunks_mut::<4>()
-            .0
-        {
-            pixel.copy_from_slice(&rgba);
-        }
+        let row = y as usize * row_pixels;
+        plot.span(row + x0 as usize, row + x1 as usize + 1);
     }
 }
 
@@ -820,3 +925,7 @@ pub(crate) fn clip(
 #[cfg(test)]
 #[path = "raster_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+#[path = "transparency_tests.rs"]
+pub(crate) mod transparency_tests;

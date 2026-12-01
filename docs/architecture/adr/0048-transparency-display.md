@@ -70,27 +70,38 @@ multiplied into it.
   placeholders, and a linetype's shapes and text all blend with it.
 - **Order:** unchanged, fills, then wide strokes, then one-pixel strokes
   (ADR 0047 D4), each pass in the drawing's order.
-- **Where one entity covers a pixel twice:** each covering blends again,
-  so a transparent entity is darker where its own strokes cross or
-  overlap. AutoCAD composes each object on its own first, which costs an
-  off-screen picture per transparent object; that is left for later (D4).
-  The joints within one stroke are not such crossings: consecutive
-  segments of a polyline, an arc's chords and a dash's pieces must not
-  paint their shared end pixel twice, on either path.
+- **Each entity once a pixel** (amended in delivery 2, maintainer,
+  2026-12-01): an entity blends each pixel once in each of its colors,
+  however many of its fills and strokes cover it. Its joints (a
+  polyline's vertices, an arc's chords, a wide stroke's square ends), its
+  own crossings and its strokes over its own fills are no darker, as
+  AutoCAD composes each object on its own. Two entities over each other
+  blend twice. This record first left crossings darker and only the
+  joints once; delivery 2 found that keeping the joints once takes the
+  same per-pixel marks that keep the whole entity once, at no more cost,
+  and the maintainer chose the whole entity.
 - **CPU:** the trace's sink blends each pixel as it writes it, in 8 bits
-  per channel.
+  per channel. While something translucent is in view, each pixel keeps
+  the entity and color that last painted it, the color under them and
+  their coverage so far: a further covering by the same entity in the
+  same color blends again from what was under it, its coverage added,
+  never over itself.
 - **GPU:** the pipelines that draw the retained geometry blend
-  source-over; each vertex carries its entity's opacity. The pixel
-  comparisons between the paths tolerate one step per channel where a
-  pixel was blended, as the two round differently; opaque pixels stay
-  exact.
+  source-over; each vertex carries its color's opacity and its run's key,
+  one for an entity in one color. While something translucent is in
+  view, the key is written as the fragment's depth, exact below 2^24, and
+  a fragment is drawn only where the depth is not its own key. The
+  overlay follows in a pass of its own, without depth.
+- **Pixels:** the comparisons between the paths tolerate two steps per
+  channel where a pixel was blended, as the two round differently;
+  opaque pixels stay exact. A drawing with nothing translucent in view,
+  or with transparency not shown, is drawn as before, its pixels the
+  same.
 - **Overlays** (selection highlight, grips, previews, the cursor) stay
   opaque, drawn over the blended picture.
 
 ### D4 — Left for later
 
-- Each object composed on its own (group opacity), so its own crossings
-  are not darker.
 - Plotting with transparency, and transparency in paper space and
   layouts (a viewport's layer override, VPLAYER).
 - Raster images' own transparency (IMAGE), until the viewport draws them.

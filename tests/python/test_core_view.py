@@ -193,3 +193,26 @@ def test_lineweights_are_drawn_wide_when_the_view_shows_them(doc: CadDocument) -
             view.lineweights = wrong
     view.lineweights = (0.0, 1.0, 1.0)  # LWDEFAULT 0.00 mm, as AutoCAD allows
     assert view.lineweights == (0.0, 1.0, 1.0)
+
+
+def test_transparency_is_blended_when_the_view_shows_it(doc: CadDocument) -> None:
+    layer, _ = doc.create_layer("Vidrio")
+    doc.set_layer_transparency(layer, 50)
+    line, _ = doc.add_line((-40, 0), (40, 0))
+    doc.set_entity_layer([line], layer)
+    view = CadView(doc, 100, 100)
+    view.zoom_extents()
+    assert view.transparency is True, "shown at first, as TRANSPARENCYDISPLAY"
+
+    def brightest(image: bytes) -> int:
+        return max(image[i] for i in range(0, len(image), 4))
+
+    # At 50 %, every pixel of the line half as far from the background as
+    # when opaque, however its antialiasing falls.
+    background = view.background[0]
+    blended = brightest(view.render())
+    view.transparency = False
+    assert view.transparency is False
+    opaque = brightest(view.render())
+    assert opaque > background + 50, opaque
+    assert abs((blended - background) - (opaque - background) / 2) <= 2, (blended, opaque)

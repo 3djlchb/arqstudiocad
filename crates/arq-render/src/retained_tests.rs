@@ -8,6 +8,7 @@ use super::*;
 const DARK: Style = Style {
     background: [33, 40, 48],
     lineweights: None,
+    transparency: true,
 };
 
 fn p(x: f64, y: f64) -> Point2 {
@@ -209,6 +210,7 @@ fn it_serves_until_the_scene_the_zoom_or_the_view_moves_on() {
     let light = Style {
         background: [250, 250, 250],
         lineweights: None,
+        transparency: true,
     };
     assert!(
         !r.serves(&scene, &cam, light),

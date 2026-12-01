@@ -19,7 +19,7 @@ use arq_geometry::{Bounds2, Point2, Tolerance};
 
 use crate::camera::Camera;
 use crate::lineweights::stroke_pixels;
-use crate::raster::{ARC_TOLERANCE_PX, POINT_PX, Style, clip, clip_polygon, ink};
+use crate::raster::{ARC_TOLERANCE_PX, POINT_PX, Style, alpha, clip, clip_polygon, ink};
 use crate::scene::{Scene, shape_bounds};
 
 /// How many views the region reaches beyond the view on each side.
@@ -29,6 +29,9 @@ const REGION_VIEWS: f64 = 4.0;
 const BAND: f64 = 2.0;
 /// `along` of a solid segment: not dashed.
 pub(crate) const SOLID: f32 = -1.0;
+/// Runs are counted up to this, then from 1 again: every key below 2^24,
+/// exact as a depth (ADR 0048 D3).
+const RUNS: u32 = (1 << 24) - 1;
 
 /// One vertex of a line, as the GPU reads it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -42,8 +45,12 @@ pub(crate) struct Vertex {
     /// World distance from the segment's start, for dashes; [`SOLID`] when
     /// not dashed.
     pub(crate) along: f32,
-    /// The color, opaque.
+    /// The color, its alpha the opacity (ADR 0048 D3).
     pub(crate) rgba: [u8; 4],
+    /// The key of the run it belongs to, when translucent colors are
+    /// drawn: each pixel is blended once a key (ADR 0048 D3). A run is an
+    /// entity's in one color, its fills and strokes alike. 0 otherwise.
+    pub(crate) key: u32,
 }
 
 /// What the geometry was built for.
@@ -53,6 +60,8 @@ struct Key {
     background: [u8; 3],
     /// How lineweights were shown, or not (ADR 0047).
     lineweights: Option<crate::LineweightDisplay>,
+    /// Whether transparency was shown (ADR 0048).
+    transparency: bool,
     /// The scale arcs were flattened for.
     scale: f64,
     region: Bounds2,
@@ -80,6 +89,9 @@ pub(crate) struct Retained {
     /// rule), which the CPU draws; the joints between an arc's chords need
     /// none, the next chord draws them.
     pub(crate) ends: Vec<Vertex>,
+    /// Whether some color is translucent: then each vertex has its key, and
+    /// the GPU blends and keeps the keys in its depth (ADR 0048 D3).
+    pub(crate) translucent: bool,
 }
 
 impl Retained {
@@ -93,9 +105,11 @@ impl Retained {
             revision: scene.revision(),
             background: style.background,
             lineweights: style.lineweights,
+            transparency: style.transparency,
             scale: camera.scale(),
             region,
         };
+        let translucent = style.transparency && crate::raster::any_transparent(scene);
         let mut builder = Builder {
             origin: (center.x(), center.y()),
             region,
@@ -113,7 +127,9 @@ impl Retained {
             vertices: Vec::new(),
             dots: Vec::new(),
             ends: Vec::new(),
+            run: 0,
         };
+        let mut runs = 0;
         let tol = Tolerance::default();
         for entry in scene.entries() {
             if !entry.bounds.is_some_and(|b| b.intersects(region, tol)) {
@@ -125,7 +141,10 @@ impl Retained {
                 &entry.style.complex_glyphs,
                 camera.scale(),
             );
-            // The linetype a block's content carries, while it lasts.
+            // Each entity blends on its own, opaque ones too: with keys in
+            // the depth, every fragment of a run is tested, and a pixel an
+            // opaque entity painted must not stop the next one.
+            let mut last_rgba = None;
             let mut current: Option<&arq_core::LineStyle> = None;
             for item in &entry.items {
                 if !shape_bounds(&item.shape).intersects(region, tol) {
@@ -158,7 +177,21 @@ impl Retained {
                 };
                 builder.width = (px > 1).then_some(px as f32);
                 let [r, g, b] = ink(item.color, style.background);
-                builder.rgba = [r, g, b, 255];
+                let opacity = if translucent {
+                    let transparency = item
+                        .linetype
+                        .as_deref()
+                        .map_or(entry.style.transparency, |l| l.transparency);
+                    alpha(transparency)
+                } else {
+                    255
+                };
+                builder.rgba = [r, g, b, opacity];
+                if translucent && last_rgba != Some(builder.rgba) {
+                    last_rgba = Some(builder.rgba);
+                    runs = if runs >= RUNS { 1 } else { runs + 1 };
+                    builder.run = runs;
+                }
                 builder.add(&item.shape);
             }
         }
@@ -171,6 +204,7 @@ impl Retained {
             vertices: builder.vertices,
             dots: builder.dots,
             ends: builder.ends,
+            translucent,
         })
     }
 
@@ -181,6 +215,7 @@ impl Retained {
         key.revision == scene.revision()
             && key.background == style.background
             && key.lineweights == style.lineweights
+            && key.transparency == style.transparency
             && scale <= key.scale * BAND
             && scale >= key.scale / BAND
             && camera
@@ -229,6 +264,8 @@ struct Builder {
     vertices: Vec<Vertex>,
     dots: Vec<Vertex>,
     ends: Vec<Vertex>,
+    /// The run what is added belongs to, when translucent colors are drawn.
+    run: u32,
 }
 
 impl Builder {
@@ -543,6 +580,7 @@ impl Builder {
             offset,
             along,
             rgba: self.rgba,
+            key: self.run,
         }
     }
 }
