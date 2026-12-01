@@ -1,0 +1,170 @@
+Transparency blended (ADR 0048 delivery 2) on the reference machine,
+2026-12-01
+
+LMDE 7, Linux 6.12.118, Intel Core i7-2600, GeForce GT 730 on nouveau,
+Mesa 25.0.7 (OpenGL 4.3), X11 (Cinnamon) at 1920 x 1080 and 60 Hz. A
+fresh boot, desktop idle, no nouveau trap from start to end of every run.
+
+ADR 0048 asks: measured with transparency shown and not, and with
+drawings without transparency; not shown, and a drawing without any,
+within 5 % of main. Builds: main 340d912 and this branch at 11c5952,
+release, in copies of their own.
+
+Drawings:
+  plain       100,000 generated lines, continuous;
+  linetypes   the same with six linetypes (2026-11-29/linetypes.txt);
+  weights     100,000 lines on three layers of 0.50, 1.00 and 2.11 mm
+              (2026-11-29/lineweights.txt), lineweights not shown;
+  glass       100,000 lines, 20 units long on a 25-unit grid, in runs of
+              1,000, every other run on a layer at 50 % transparency;
+  two of Autodesk's public samples, read in place: lineweights.dwg and
+  tablet.dwg. None of the 18 samples has a layer with transparency.
+
+Harnesses, kept outside the repository (SHA-256):
+  glass_fixture.py    3d61b6b72e845cda55b23c1468c854d3625f742dd8650451927807f270923abc
+  tr_frames.py        eb6ecacc36e56253816f762355ad2b623e54bd07be85b33db8e98998ddebda6e
+  tr_series.sh        7186044d9befc540d0953bdc7233e4b0d86ed6b5be5f86d53b6c3d19792271c0
+  tr_render_bench.py  b37c0edb01eec4fa853b58634055fe783932c1afccc39c7e430a67e72c2406f8
+  tr_summary.py       a2c524e4af802b5aa6155047ef63e4e30979deffe2c201d66cee3f79f948c3f5
+  render_hash.py      e5be9a413920a7d4d704bd6911a944e931c74082cbaa6a13f3aa9c6ec06069fb
+tr_frames.py is lineweights' lw_frames.py with TR=0 setting the viewport
+view's transparency off (TRANSPARENCYDISPLAY 0), as delivery 3 will: the
+real MainWindow, a 1098 x 347 viewport, OpenGL on the GT 730 or the CPU
+through safe mode; 57 pan and 57 zoom frames after 3 warm-ups at zoom
+extents and 20 times closer. Three cases, three rounds alternated: main,
+the branch with transparency not shown (off), the branch shown (on).
+tr_render_bench.py times CadView.render on the CPU without Qt, the
+median of 200 renders, five rounds alternated: finer than the frames.
+
+== Found while measuring, and fixed before the numbers below
+
+- The GPU viewport stopped on the first translucent drawing in the
+  application and fell back to the CPU: the overlay, drawn in a pass of
+  its own while the run keys are kept, did not set the view's bind group
+  (a validation error). The GPU tests drew no overlay; one now does.
+- With nothing translucent, every GPU vertex carried the run key, four
+  bytes more: complex linetypes seen close, the one case below the
+  display's rate, took 3-7 % longer (26.4 to 28.4 ms). The GPU now keeps
+  the former 24-byte vertex and pipelines unless something is
+  translucent: 26.5 against 26.5 below.
+- Each CPU frame went through every entity looking for a translucent
+  one: weights at extents took 12-17 % longer with transparency shown.
+  The scene now works that out when its entries change.
+- Rendering on the CPU without anything translucent still took 2.6-4.3 %
+  longer than main (tr_render_bench.py): each item looked its
+  transparency up and each entry was counted. Without anything
+  translucent the trace now sets its colors as it did: below.
+
+== Without transparency: against main
+
+Pixels: CadView.render's image hashed at zoom extents and 20 times
+closer on the five drawings without transparency and three more samples
+(colorwh, blocks_and_tables_-_metric, architectural_-_annotation_
+scaling_and_multileaders): all sixteen identical to main's.
+
+CPU renders, CadView.render without Qt, transparency shown:
+  plain.dxf    extents  main  13.592 branch  13.532 ratio 0.996
+  plain.dxf    detail   main   1.671 branch   1.712 ratio 1.025
+  weights.dxf  extents  main  14.071 branch  14.096 ratio 1.002
+  weights.dxf  detail   main   1.757 branch   1.810 ratio 1.030
+  tablet.dwg   extents  main   6.575 branch   6.570 ratio 0.999
+  tablet.dwg   detail   main   1.342 branch   1.340 ratio 0.999
+
+Frames in the main window, the geometric mean of branch / main over
+plain, linetypes, weights, lineweights and tablet, pan and zoom, three
+rounds (30 ratios each; single frames of 3-4 ms closer vary 0.76-1.61
+between rounds, main's own too):
+  CPU, branch-off extents geomean 0.99
+  CPU, branch-off detail geomean 1.048
+  CPU, branch-on extents geomean 1.022
+  CPU, branch-on detail geomean 0.991
+
+== Every drawing, every case (medians of 3 rounds, ms; ratios to main)
+
+CPU (medians of 3 rounds, ms; ratios to main)
+drawing      measure           main     off      on  off/main  on/main
+glass        scene            61.50   61.90   60.80     1.007    0.989
+glass        extents pan      12.87   13.38   15.53     1.040    1.207
+glass        extents zoom      8.29    8.39   10.00     1.012    1.206
+glass        detail pan        4.32    3.89    4.09     0.900    0.947
+glass        detail zoom       3.69    3.71    3.82     1.005    1.035
+linetypes    scene            77.90   80.90   80.60     1.039    1.035
+linetypes    extents pan      15.38   16.31   16.28     1.060    1.059
+linetypes    extents zoom     10.47   10.68   11.13     1.020    1.063
+linetypes    detail pan        4.18    4.10    3.95     0.981    0.945
+linetypes    detail zoom       3.85    3.86    3.68     1.003    0.956
+lineweights  scene             0.70    0.70    0.80     1.000    1.143
+lineweights  extents pan       4.09    3.11    3.82     0.760    0.934
+lineweights  extents zoom      3.27    2.69    3.18     0.823    0.972
+lineweights  detail pan        3.69    3.53    3.20     0.957    0.867
+lineweights  detail zoom       2.71    3.36    2.64     1.240    0.974
+plain        scene            60.50   58.70   58.80     0.970    0.972
+plain        extents pan      12.60   12.59   12.85     0.999    1.020
+plain        extents zoom      7.92    8.71    8.09     1.100    1.021
+plain        detail pan        4.15    4.43    3.47     1.067    0.836
+plain        detail zoom       3.44    3.64    3.25     1.058    0.945
+tablet       scene            16.60   16.80   16.70     1.012    1.006
+tablet       extents pan       5.96    6.25    5.94     1.049    0.997
+tablet       extents zoom      3.40    3.44    3.33     1.012    0.979
+tablet       detail pan        3.01    3.60    3.67     1.196    1.219
+tablet       detail zoom       2.81    3.07    2.85     1.093    1.014
+weights      scene            62.50   61.40   61.00     0.982    0.976
+weights      extents pan      13.53   14.77   13.28     1.092    0.982
+weights      extents zoom      8.27    8.31    8.59     1.005    1.039
+weights      detail pan        3.60    4.19    4.51     1.164    1.253
+weights      detail zoom       3.50    3.88    3.77     1.109    1.077
+  renderer: the CPU (safe mode)
+
+GPU (medians of 3 rounds, ms; ratios to main)
+drawing      measure           main     off      on  off/main  on/main
+glass        scene            58.50   58.30   57.60     0.997    0.985
+glass        extents pan      16.64   16.64   16.64     1.000    1.000
+glass        extents zoom     16.64   16.64   16.64     1.000    1.000
+glass        detail pan       16.64   16.64   16.64     1.000    1.000
+glass        detail zoom      16.64   16.64   16.64     1.000    1.000
+linetypes    scene            79.10   81.00   80.90     1.024    1.023
+linetypes    extents pan      16.63   16.64   16.64     1.001    1.001
+linetypes    extents zoom     16.64   16.64   16.64     1.000    1.000
+linetypes    detail pan       26.46   26.53   26.66     1.003    1.008
+linetypes    detail zoom      26.51   26.51   26.62     1.000    1.004
+lineweights  scene             0.50    0.80    0.80     1.600    1.600
+lineweights  extents pan      16.63   16.64   16.65     1.001    1.001
+lineweights  extents zoom     16.64   16.65   16.65     1.001    1.001
+lineweights  detail pan       16.63   16.63   16.62     1.000    0.999
+lineweights  detail zoom      16.64   16.65   16.64     1.001    1.000
+plain        scene            58.00   56.50   56.50     0.974    0.974
+plain        extents pan      16.65   16.64   16.63     0.999    0.999
+plain        extents zoom     16.65   16.65   16.64     1.000    0.999
+plain        detail pan       16.64   16.64   16.65     1.000    1.001
+plain        detail zoom      16.64   16.64   16.65     1.000    1.001
+tablet       scene            16.50   16.70   16.80     1.012    1.018
+tablet       extents pan      16.64   16.64   16.64     1.000    1.000
+tablet       extents zoom     16.64   16.64   16.64     1.000    1.000
+tablet       detail pan       16.63   16.63   16.64     1.000    1.001
+tablet       detail zoom      16.64   16.64   16.65     1.000    1.001
+weights      scene            60.70   59.50   59.90     0.980    0.987
+weights      extents pan      16.64   16.64   16.64     1.000    1.000
+weights      extents zoom     16.64   16.65   16.64     1.001    1.000
+weights      detail pan       16.63   16.64   16.63     1.001    1.000
+weights      detail zoom      16.64   16.64   16.64     1.000    1.000
+  renderer: OpenGL on the GT 730 (NV106)
+
+The GPU draws every case at the display's rate (16.6 ms) but linetypes
+seen close, which was 26.5 ms on main too (the complex linetypes' finding
+of 2026-11-29); the branch within 1 % of it.
+
+== Transparency shown, on a translucent drawing
+
+glass, half its lines at 50 %: on the CPU, pan and zoom at extents take
+20-21 % longer than not shown (15.5 against 12.9 ms, 10.0 against 8.3),
+the cost of reading what is under each pixel and keeping the run marks;
+closer, within the frames' noise. On the GPU, at the display's rate
+either way.
+
+== Verdict
+
+Not shown, and drawings without transparency shown: pixels identical to
+main, the GPU unchanged, CPU renders within 3 % of main and window frames
+within 5 % (geometric means 0.99-1.05). ADR 0048's condition is met.
+Transparency shown costs the CPU about a fifth of a frame on a drawing
+where half of 100,000 lines are translucent and in view.

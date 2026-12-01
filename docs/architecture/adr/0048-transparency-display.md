@@ -1,6 +1,6 @@
 # 0048. Transparency shown in the viewport
 
-Date: 2026-11-30 · Status: Proposed · Phase 02 (02.14), ahead of 03.6
+Date: 2026-11-30 · Status: Accepted (2026-11-30, PR #291; D3 amended 2026-12-01) · Phase 02 (02.14), ahead of 03.6
 
 ## Context
 
