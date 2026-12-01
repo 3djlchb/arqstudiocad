@@ -319,13 +319,17 @@ fn a_target_read_from_dwg_is_saved_with_what_it_was_given() {
     let first = folder.path().join("first.dwg");
     doc.save(&first).unwrap();
     let mut doc = Document::open(&first).unwrap();
-    assert!(raw(&doc, target).common().raw_record.is_some(), "read as it came");
+    assert!(
+        raw(&doc, target).common().raw_record.is_some(),
+        "read as it came"
+    );
     assert!(
         doc.match_properties(source, target, MatchSettings::ALL)
             .unwrap()
     );
     let second = folder.path().join("second.dwg");
-    doc.save(&second).expect("the safe save reads back what was given");
+    doc.save(&second)
+        .expect("the safe save reads back what was given");
     let reopened = Document::open(&second).unwrap();
     let to = raw(&reopened, target).common();
     assert_eq!(to.layer, "A-WALLS");
