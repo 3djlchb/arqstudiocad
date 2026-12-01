@@ -4,6 +4,7 @@ The colors come from the active Qt palette so the panels follow both themes.
 """
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -19,6 +20,29 @@ from PySide6.QtWidgets import (
 #: accent lines, as a selected layer in the Layers panel.
 SELECTION_BACKGROUND = "rgba(117, 143, 164, 48)"
 SELECTION_LINE = "rgba(0, 140, 255, 230)"
+
+
+#: The tint of the active palette's title: an orange, greyed by the band
+#: it is mixed into, just perceptible (maintainer, 2026-12-01).
+ACTIVE_TITLE_TINT = QColor(222, 128, 58)
+
+
+def mix(base: QColor, other: QColor, amount: float) -> QColor:
+    """``base`` moved ``amount`` (0 to 1) of the way toward ``other``."""
+    return QColor(
+        round(base.red() + (other.red() - base.red()) * amount),
+        round(base.green() + (other.green() - base.green()) * amount),
+        round(base.blue() + (other.blue() - base.blue()) * amount),
+    )
+
+
+def title_band_color(palette: QPalette, active: bool) -> QColor:
+    """A palette title's background: a grey lighter than the palette's
+    own; the active palette's, a subtle greyish orange (maintainer,
+    2026-12-01). Worked out from ``palette``, so it follows the theme."""
+    window = palette.window().color()
+    band = mix(window, QColor(255, 255, 255), 0.12 if window.lightness() < 128 else 0.55)
+    return mix(band, ACTIVE_TITLE_TINT, 0.28) if active else band
 
 
 def toggle_focus_style() -> str:

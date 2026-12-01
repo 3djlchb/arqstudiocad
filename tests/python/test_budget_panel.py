@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QSettings, Qt
-from PySide6.QtWidgets import QTabBar
+from PySide6.QtWidgets import QHeaderView, QTabBar
 from pytestqt.qtbot import QtBot
 from test_blocks_palette import palette_button
 from ui_fakes import QuietUi
@@ -311,3 +311,17 @@ def test_the_panel_in_spanish(window: MainWindow) -> None:
         assert panel.footer.text() == "3 bloques no tienen costo: no se suman."
     finally:
         set_language("en")
+
+
+def test_budget_columns_fit_their_content_and_the_item_takes_the_rest(
+    window: MainWindow,
+) -> None:
+    opened(window)
+    header = window.budget_panel.table.header()
+    model = window.budget_panel.table.model()
+    assert header.sectionResizeMode(0) == QHeaderView.ResizeMode.Stretch
+    for column in range(1, 7):
+        assert header.sectionResizeMode(column) == QHeaderView.ResizeMode.Interactive
+        title = model.headerData(column, Qt.Orientation.Horizontal)
+        tip = model.headerData(column, Qt.Orientation.Horizontal, Qt.ItemDataRole.ToolTipRole)
+        assert tip == title, title

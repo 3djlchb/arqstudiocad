@@ -9,6 +9,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QComboBox,
+    QHeaderView,
     QInputDialog,
     QLabel,
     QMessageBox,
@@ -858,3 +859,40 @@ def test_with_nothing_selected_properties_set_the_current_linetype_and_scale(
     window.runner.cancel()
     (line,) = document.get_entities()
     assert (line.linetype, line.linetype_scale) == ("DASHED", 3.0), "drawn with them"
+
+
+def test_layer_columns_fit_their_content_and_titles_shorten(window: MainWindow) -> None:
+    """Columns as wide as what they hold (maintainer, 2026-12-01): a title
+    longer than its column's icons or text is cut with an ellipsis, its
+    full text a tooltip; a column can still be dragged wider."""
+    window.runner.execute("NEW")
+    document = window.session.active
+    assert document is not None
+    _layer, changes = document.create_layer("A rather long layer name for walls")
+    window.session.report(document, changes)
+    table = window.layers_panel.table
+    header = table.horizontalHeader()
+    metrics = header.fontMetrics()
+    titles = {
+        column: str(table.model().headerData(column, Qt.Orientation.Horizontal))
+        for column in range(table.columnCount())
+    }
+    for column, title in titles.items():
+        tip = table.model().headerData(
+            column, Qt.Orientation.Horizontal, Qt.ItemDataRole.ToolTipRole
+        )
+        assert tip == title, f"column {column}: the whole title as a tooltip"
+        assert header.sectionResizeMode(column) == QHeaderView.ResizeMode.Interactive
+    # An icon column: as wide as its icon; a longer title shortened.
+    for column in (CURRENT, ON, FROZEN, LOCKED, PLOT):
+        assert header.sectionSize(column) <= 48, titles[column]
+    for column in (CURRENT, FROZEN, LOCKED):
+        assert header.sectionSize(column) < metrics.horizontalAdvance(titles[column]) + 12
+    assert header.textElideMode() == Qt.TextElideMode.ElideRight
+    # A text column: its longest text whole.
+    name = metrics.horizontalAdvance("A rather long layer name for walls")
+    assert header.sectionSize(NAME) >= name
+    # The linetype's name and its preview, a widget in the cell.
+    widget = table.cellWidget(0, LINETYPE)
+    assert widget is not None
+    assert header.sectionSize(LINETYPE) >= widget.sizeHint().width()
