@@ -688,6 +688,12 @@ impl crate::Document {
                 "linetype {name:?} is not loaded"
             )));
         }
+        // What is drawn next takes it: as AutoCAD, the current one stays.
+        if self.current_linetype().eq_ignore_ascii_case(name) {
+            return Err(crate::DocumentError::UnsupportedOperation(format!(
+                "linetype {name:?} is current"
+            )));
+        }
         self.touch_structure();
         self.cad_mut().line_types.remove(name);
         self.note_document();

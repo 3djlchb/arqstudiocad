@@ -34,6 +34,7 @@ mod block_editor;
 mod blocks;
 mod change;
 mod combining;
+mod current_style;
 mod document;
 mod drawing;
 mod entities;

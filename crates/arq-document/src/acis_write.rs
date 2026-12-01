@@ -50,17 +50,30 @@ impl Document {
     /// ACIS yet is [`DocumentError::UnsupportedOperation`].
     pub fn add_solid(&mut self, body: &Body) -> DocumentResult<EntityId> {
         let layer = self.current_layer_without_count().name().to_owned();
-        self.add_solid_on(body, &layer)
+        self.add_solid_with(body, &layer, true)
     }
 
     /// Adds `body` as a 3DSOLID on `layer` (EXTRUDE puts it on its
     /// profile's); returns its id.
     pub(crate) fn add_solid_on(&mut self, body: &Body, layer: &str) -> DocumentResult<EntityId> {
+        self.add_solid_with(body, layer, false)
+    }
+
+    /// Adds `body` as a 3DSOLID on `layer`, with the current linetype and
+    /// scale when it is `drawn` (a primitive), not made from a profile.
+    fn add_solid_with(
+        &mut self,
+        body: &Body,
+        layer: &str,
+        drawn: bool,
+    ) -> DocumentResult<EntityId> {
         let sat =
             sat_of(body).map_err(|why| DocumentError::UnsupportedOperation(why.to_string()))?;
         let mut solid = Solid3D::from_sat(&sat.to_sat_string());
         solid.common.layer = layer.to_owned();
-        let h = self.cad_mut().add_entity(EntityType::Solid3D(solid))?;
+        let solid = EntityType::Solid3D(solid);
+        let solid = if drawn { self.drawn(solid) } else { solid };
+        let h = self.cad_mut().add_entity(solid)?;
         self.sync_entity(h.value());
         Ok(h.value())
     }

@@ -825,3 +825,36 @@ def test_selection_properties_edit_linetype_and_its_scale(window: MainWindow) ->
     window.runner.execute("UNDO")
     entities = document.get_entities([line_id, circle_id])
     assert [entity.linetype for entity in entities] == ["ByLayer", "CENTER"]
+
+
+def test_with_nothing_selected_properties_set_the_current_linetype_and_scale(
+    window: MainWindow,
+) -> None:
+    """As AutoCAD's Properties palette with nothing selected: the linetype
+    and scale what is drawn next takes (CELTYPE, CELTSCALE)."""
+    window.runner.execute("NEW")
+    document = window.session.active
+    assert document is not None
+    document.load_linetypes([("DASHED", "Dashed", [1.0, -1.0])])
+    window.session.select(document, [])
+    panel = window.properties_panel
+    panel.refresh()
+    rows = dict(panel.rows())
+    assert rows["Current linetype"] == "ByLayer"
+    assert rows["Current linetype scale"] == "1"
+    combo = panel.grid.tree.itemWidget(property_item(window, "Current linetype"), 1)
+    assert isinstance(combo, QComboBox)
+    combo.setCurrentIndex(combo.findData("DASHED"))
+    assert document.current_linetype == "DASHED"
+    property_item(window, "Current linetype scale").setText(1, "3")
+    assert document.current_linetype_scale == 3.0
+    property_item(window, "Current linetype scale").setText(1, "-1")
+    assert document.current_linetype_scale == 3.0, "refused"
+    assert document.undo_history[-2:] == ["CELTYPE", "CELTSCALE"]
+
+    window.runner.execute("LINE")
+    window.runner.execute("0,0")
+    window.runner.execute("5,0")
+    window.runner.cancel()
+    (line,) = document.get_entities()
+    assert (line.linetype, line.linetype_scale) == ("DASHED", 3.0), "drawn with them"
