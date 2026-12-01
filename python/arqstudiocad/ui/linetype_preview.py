@@ -6,6 +6,7 @@ from itertools import pairwise
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 
+from arqstudiocad.ui.panel_style import steady_icon
 from arqstudiocad.ui.shx_shapes import shape_strokes
 
 
@@ -71,4 +72,4 @@ def linetype_preview(
                 if x >= 62.0:
                     break
     painter.end()
-    return QIcon(pixmap)
+    return steady_icon(pixmap)

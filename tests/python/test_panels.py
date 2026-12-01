@@ -5,14 +5,17 @@ from functools import partial
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QColor, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QComboBox,
     QHeaderView,
     QInputDialog,
     QLabel,
     QMessageBox,
+    QStyle,
+    QStyleOptionViewItem,
+    QTableWidget,
     QTableWidgetItem,
     QTreeWidgetItem,
 )
@@ -50,6 +53,7 @@ from arqstudiocad.ui.layers_panel import (
 from arqstudiocad.ui.linetype_load_dialog import LoadLinetypesDialog
 from arqstudiocad.ui.linetype_select_dialog import SelectLinetypeDialog
 from arqstudiocad.ui.main_window import MainWindow
+from arqstudiocad.ui.panel_style import KeepColoursDelegate, steady_icon
 from arqstudiocad.ui.properties_panel import version_text
 
 
@@ -896,3 +900,64 @@ def test_layer_columns_fit_their_content_and_titles_shorten(window: MainWindow) 
     widget = table.cellWidget(0, LINETYPE)
     assert widget is not None
     assert header.sectionSize(LINETYPE) >= widget.sizeHint().width()
+
+
+def test_a_selected_cell_keeps_its_own_colours(window: MainWindow) -> None:
+    """The selection is a cell's background, never a tint over its own
+    colours (maintainer, 2026-11-29): a red layer's swatch stays pure red
+    while its row is selected."""
+    window.runner.execute("NEW")
+    document = window.session.active
+    assert document is not None
+    layer, changes = document.create_layer("Red")
+    window.session.report(document, changes)
+    window.session.report(document, document.set_layer_color(layer, CadColor.from_index(1)))
+    table = window.layers_panel.table
+    assert isinstance(table.itemDelegate(), KeepColoursDelegate)
+    assert isinstance(window.budget_panel.table.itemDelegate(), KeepColoursDelegate)
+    assert isinstance(window.properties_panel.grid.tree.itemDelegate(), KeepColoursDelegate)
+    row = next(
+        r for r in range(table.rowCount()) if (item := table.item(r, NAME)) and item.text() == "Red"
+    )
+    table.selectRow(row)
+    table.scrollTo(table.model().index(row, COLOR))
+    cell = table.visualRect(table.model().index(row, COLOR))
+    image = table.viewport().grab(cell).toImage()
+    pure_red = sum(
+        1
+        for y in range(image.height())
+        for x in range(image.width())
+        if image.pixelColor(x, y) == QColor(255, 0, 0)
+    )
+    assert pure_red > 20, "the swatch untinted"
+
+
+def test_a_steady_icon_looks_the_same_selected() -> None:
+    pixmap = QPixmap(14, 14)
+    pixmap.fill(QColor(255, 0, 0))
+    icon = steady_icon(pixmap)
+    normal = icon.pixmap(14, 14, QIcon.Mode.Normal).toImage()
+    assert icon.pixmap(14, 14, QIcon.Mode.Selected).toImage() == normal
+    assert icon.pixmap(14, 14, QIcon.Mode.Active).toImage() == normal
+
+
+def test_the_delegate_untints_any_icon_and_swatches_are_steady(qtbot: QtBot) -> None:
+    # Each on its own: the delegate for any icon a view shows, the swatch
+    # for lists that draw it without that delegate (a combo box's).
+    pixmap = QPixmap(14, 14)
+    pixmap.fill(QColor(255, 0, 0))
+    plain = QIcon(pixmap)  # Qt tints its Selected mode
+    view = QTableWidget(1, 1)
+    qtbot.addWidget(view)
+    item = QTableWidgetItem("x")
+    item.setIcon(plain)
+    view.setItem(0, 0, item)
+    delegate = KeepColoursDelegate(view)
+    option = QStyleOptionViewItem()
+    option.state = QStyle.StateFlag.State_Selected | QStyle.StateFlag.State_Enabled
+    option.decorationSize = QSize(14, 14)
+    delegate.initStyleOption(option, view.model().index(0, 0))
+    shown = option.icon.pixmap(14, 14, QIcon.Mode.Selected).toImage()
+    assert shown == pixmap.toImage()
+    red = layers_panel.swatch(CadColor.from_index(1))
+    assert red.pixmap(14, 14, QIcon.Mode.Selected).toImage() == red.pixmap(14, 14).toImage()

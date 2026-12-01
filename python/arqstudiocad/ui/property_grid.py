@@ -18,7 +18,6 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QStyle,
-    QStyledItemDelegate,
     QStyleOptionViewItem,
     QTreeWidget,
     QTreeWidgetItem,
@@ -27,7 +26,11 @@ from PySide6.QtWidgets import (
 )
 
 from arqstudiocad.i18n import tr
-from arqstudiocad.ui.panel_style import apply_property_grid_style
+from arqstudiocad.ui.panel_style import (
+    KeepColoursDelegate,
+    apply_property_grid_style,
+    steady_icon,
+)
 
 #: Where a section title keeps its key and its title without the arrow.
 KEY = Qt.ItemDataRole.UserRole
@@ -76,7 +79,7 @@ class Section:
     rows: Sequence[tuple[str, str] | Property]
 
 
-class PropertyGridDelegate(QStyledItemDelegate):
+class PropertyGridDelegate(KeepColoursDelegate):
     """Paints property fields and section bands after the reference palette."""
 
     def __init__(self, tree: QTreeWidget) -> None:
@@ -380,4 +383,4 @@ def _swatch(rgb: tuple[int, int, int]) -> QIcon:
     painter.setPen(QPalette().color(QPalette.ColorRole.Mid))
     painter.drawRect(0, 0, 13, 13)
     painter.end()
-    return QIcon(pixmap)
+    return steady_icon(pixmap)
