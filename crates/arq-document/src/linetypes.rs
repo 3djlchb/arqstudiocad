@@ -633,7 +633,38 @@ impl crate::Document {
         Ok(())
     }
 
-    /// Deletes an unused custom linetype from the drawing.
+    /// The loaded linetypes something uses, as the table names them: a
+    /// layer's, or an entity's own, in model space or inside a block, as
+    /// AutoCAD's "Show all used linetypes" lists them. ByLayer, ByBlock and
+    /// Continuous are left out. Read from the engine's records, without
+    /// building an entity.
+    pub fn used_linetypes(&self) -> Vec<String> {
+        let cad = self.cad();
+        let mut used = std::collections::BTreeSet::new();
+        used.extend(
+            cad.layers
+                .iter()
+                .map(|layer| layer.line_type.to_uppercase()),
+        );
+        // Every entity, a block's contents included: the engine's own list.
+        used.extend(
+            cad.entities()
+                .map(|entity| entity.common().linetype.to_uppercase()),
+        );
+        cad.line_types
+            .iter()
+            .map(|entry| entry.name.clone())
+            .filter(|name| {
+                !["Continuous", "ByLayer", "ByBlock"]
+                    .iter()
+                    .any(|standard| standard.eq_ignore_ascii_case(name))
+                    && used.contains(&name.to_uppercase())
+            })
+            .collect()
+    }
+
+    /// Deletes an unused custom linetype from the drawing: one no layer
+    /// and no entity uses, in model space or inside a block.
     pub fn delete_linetype(&mut self, name: &str) -> Result<(), crate::DocumentError> {
         if ["Continuous", "ByLayer", "ByBlock"]
             .iter()
@@ -643,16 +674,11 @@ impl crate::Document {
                 "standard linetypes cannot be deleted".to_owned(),
             ));
         }
-        let in_use_by_layer = self
-            .cad()
-            .layers
+        if self
+            .used_linetypes()
             .iter()
-            .any(|layer| layer.line_type.eq_ignore_ascii_case(name));
-        let in_use_by_entity = self
-            .cad()
-            .entities()
-            .any(|entity| entity.common().linetype.eq_ignore_ascii_case(name));
-        if in_use_by_layer || in_use_by_entity {
+            .any(|used| used.eq_ignore_ascii_case(name))
+        {
             return Err(crate::DocumentError::UnsupportedOperation(format!(
                 "linetype {name:?} is in use"
             )));

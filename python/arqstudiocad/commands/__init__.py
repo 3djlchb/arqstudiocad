@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
-from arqstudiocad.core import CadBlockData, CadDocument, CadError
+from arqstudiocad.core import CadBlockData, CadChangeSet, CadDocument, CadError
 from arqstudiocad.currencies import CurrencyRegister
 from arqstudiocad.events import (
     CommandCancelled,
@@ -359,8 +359,11 @@ class UiServices(Protocol):
         """Shows and raises a panel (``"layers"``…); False if there is none."""
         ...
 
-    def show_linetype_manager(self, document: CadDocument) -> bool:
-        """Opens the current drawing's linetype manager."""
+    def show_linetype_manager(
+        self, document: CadDocument, report: Callable[[CadChangeSet], object]
+    ) -> bool:
+        """Opens the current drawing's linetype manager; each change it
+        makes goes to ``report`` as it is made."""
         ...
 
     def show_options(self) -> bool:

@@ -1,290 +1,265 @@
-"""Manage simple and complex linetypes loaded in the current drawing."""
+"""AutoCAD's Linetype Manager (LINETYPE, maintainer, 2026-12-01): the
+drawing's linetypes, all or those in use, with Load..., Delete and the
+details, where the global scale factor (LTSCALE) is set. What AutoCAD's
+dialog does not have, kept from before (Create, Edit, Rename, Export,
+Reload from a LIN file), is under More and the list's right-click menu."""
 
+import math
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QCheckBox,
+    QComboBox,
     QDialog,
+    QDialogButtonBox,
     QFileDialog,
+    QFormLayout,
+    QGroupBox,
     QHBoxLayout,
     QInputDialog,
-    QLabel,
-    QListWidget,
-    QListWidgetItem,
+    QLineEdit,
+    QMenu,
     QMessageBox,
     QPushButton,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
-from arqstudiocad.core import CadDocument, CadError
+from arqstudiocad.core import CadChangeSet, CadDocument, CadError
 from arqstudiocad.i18n import tr
-from arqstudiocad.paths import linetypes_dir
-from arqstudiocad.ui.linetype_preview import linetype_preview
-from arqstudiocad.ui.linetype_shapes import builtin_shape
-from arqstudiocad.ui.shx_shapes import register_shx_search_path, shape_strokes
+from arqstudiocad.ui.linetype_files import lin_text, read_lin, resolve_shape_numbers
+from arqstudiocad.ui.linetype_load_dialog import LoadLinetypesDialog, Report
+from arqstudiocad.ui.linetype_select_dialog import (
+    NAME,
+    fill_linetypes,
+    linetype_tree,
+    loaded_in_order,
+)
+from arqstudiocad.ui.number_format import format_number, parse_number
 
-LinetypeComplex = tuple[int, str, str, str, float, float, str, float, float]
-LinetypeDefinition = tuple[str, str, list[float], list[LinetypeComplex]]
+#: Listed first, as AutoCAD lists them, and never deleted or edited.
+STANDARD = ("ByLayer", "ByBlock", "Continuous")
 
-
-def _linetype_pattern_to_lin(pattern: list[float], complex_items: list[LinetypeComplex]) -> str:
-    by_segment = {item[0]: item for item in complex_items}
-    fields: list[str] = []
-    for index, value in enumerate(pattern):
-        fields.append(format(value, ".12g"))
-        item = by_segment.get(index)
-        if item is None:
-            continue
-        _segment, kind, content, reference, scale, rotation, mode, x, y = item
-        if kind == "text":
-            quoted = '"' + content.replace("\\", "\\\\").replace('"', '\\"') + '"'
-            reference_value = reference
-        else:
-            shape = shape_strokes(reference, content)
-            if shape is not None:
-                content = shape[1]
-            quoted = content
-            reference_value = reference
-        angle_key = {"relative": "R", "absolute": "A", "upright": "U"}[mode]
-        options = (
-            f"S={scale:.12g}",
-            f"{angle_key}={rotation * 180.0 / 3.141592653589793:.12g}",
-            f"X={x:.12g}",
-            f"Y={y:.12g}",
-        )
-        fields.append(f"[{quoted},{reference_value},{','.join(options)}]")
-    return ",".join(fields)
-
-
-#: Millimetres in an inch: the bundled catalog is in millimetres, as
-#: AutoCAD's acadiso.lin; acad.lin's values are its own divided by this.
-MM_PER_INCH = 25.4
-
-
-def bundled_catalog() -> Path:
-    """The linetype definitions the application brings, in millimetres."""
-    return linetypes_dir() / "OpenCADStudio.lin"
-
-
-def in_inches(definition: LinetypeDefinition) -> LinetypeDefinition:
-    """A millimetre definition in inches, as acad.lin has it: its dashes and
-    gaps, and its shapes' and texts' scale and offsets, divided by 25.4;
-    their rotation kept."""
-    name, description, pattern, complex_items = definition
-    items = [
-        (
-            index,
-            kind,
-            content,
-            reference,
-            size / MM_PER_INCH,
-            rotation,
-            mode,
-            x / MM_PER_INCH,
-            y / MM_PER_INCH,
-        )
-        for index, kind, content, reference, size, rotation, mode, x, y in complex_items
-    ]
-    return (name, description, [value / MM_PER_INCH for value in pattern], items)
-
-
-def _resolve_shape_numbers(definition: LinetypeDefinition) -> LinetypeDefinition:
-    name, description, pattern, complex_items = definition
-    resolved_items: list[LinetypeComplex] = []
-    for item in complex_items:
-        index, kind, content, reference, size, rotation, mode, offset_x, offset_y = item
-        if kind == "shape" and (shape := shape_strokes(reference, content)):
-            content = f"#{shape[0]}"
-        resolved_items.append(
-            (index, kind, content, reference, size, rotation, mode, offset_x, offset_y)
-        )
-    return (name, description, pattern, resolved_items)
+ALL, USED = range(2)
 
 
 class LinetypeManagerDialog(QDialog):
-    """Load A-aligned simple and complex definitions from `.lin` into a drawing."""
+    """Manages ``document``'s linetypes; each change goes to ``report`` at
+    once, as one undo step."""
 
-    def __init__(
-        self, document: CadDocument, parent: QWidget | None = None, *, load_only: bool = False
-    ) -> None:
+    def __init__(self, document: CadDocument, report: Report, parent: QWidget | None = None):
         super().__init__(parent)
         self._document = document
-        self._load_only = load_only
-        self.setWindowTitle(tr("Load or Reload Linetypes") if load_only else tr("Linetype Manager"))
-        self.setMinimumSize(460, 360)
-        self._loaded = QListWidget(self)
-        self._available = QListWidget(self)
-        self._available.setSelectionMode(QListWidget.SelectionMode.MultiSelection)
-        self._definitions: list[LinetypeDefinition] = []
-        self._from_catalog = False
-        self._source = QLabel(tr("No LIN file selected"), self)
-        self._load_file = QPushButton(tr("Load LIN file…"), self)
-        self._load_selected = QPushButton(tr("Load selected"), self)
-        self._create = QPushButton(tr("Create"), self)
-        self._edit = QPushButton(tr("Edit"), self)
-        self._rename = QPushButton(tr("Rename"), self)
+        self._report = report
+        self.setWindowTitle(tr("Linetype Manager"))
+        self.setMinimumSize(560, 420)
+
+        self._filter = QComboBox(self)
+        self._filter.addItem(tr("Show all linetypes"), ALL)
+        self._filter.addItem(tr("Show all used linetypes"), USED)
+        self._invert = QCheckBox(tr("Invert filter"), self)
+        self._load = QPushButton(tr("Load..."), self)
         self._delete = QPushButton(tr("Delete"), self)
-        self._export = QPushButton(tr("Export…"), self)
-        self._reload = QPushButton(tr("Reload from LIN…"), self)
-        close = QPushButton(tr("Cancel") if load_only else tr("Close"), self)
+        self._details_button = QPushButton(tr("Show details"), self)
+        self._more = QToolButton(self)
+        self._more.setText(tr("More"))
+        self._more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self._more.setMenu(self._more_menu())
+
+        filters = QGroupBox(tr("Linetype filters"), self)
+        filter_row = QHBoxLayout(filters)
+        filter_row.addWidget(self._filter, 1)
+        filter_row.addWidget(self._invert)
+        top = QHBoxLayout()
+        top.addWidget(filters, 1)
+        actions = QVBoxLayout()
+        actions.addWidget(self._load)
+        actions.addWidget(self._delete)
+        actions.addWidget(self._details_button)
+        actions.addWidget(self._more)
+        top.addLayout(actions)
+
+        self._list = linetype_tree(self)
+        self._list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self._list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self._list.customContextMenuRequested.connect(self._context_menu)
+
+        self._details = QGroupBox(tr("Details"), self)
+        self._name = QLineEdit(self._details)
+        self._name.setReadOnly(True)
+        self._description = QLineEdit(self._details)
+        self._description.setReadOnly(True)
+        self._global_scale = QLineEdit(self._details)
+        form = QFormLayout(self._details)
+        form.addRow(tr("Name:"), self._name)
+        form.addRow(tr("Description:"), self._description)
+        form.addRow(tr("Global scale factor:"), self._global_scale)
+        self._details.hide()
+
+        close = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
+        close.rejected.connect(self.accept)
+
         layout = QVBoxLayout(self)
-        loaded_label = QLabel(tr("Loaded in drawing"), self)
-        layout.addWidget(loaded_label)
-        layout.addWidget(self._loaded)
-        manage = QHBoxLayout()
-        for button in (
-            self._create,
-            self._edit,
-            self._rename,
-            self._delete,
-            self._export,
-            self._reload,
-        ):
-            manage.addWidget(button)
-        layout.addLayout(manage)
-        layout.addWidget(self._source)
-        layout.addWidget(self._available)
-        buttons = QHBoxLayout()
-        buttons.addWidget(self._load_file)
-        buttons.addWidget(self._load_selected)
-        buttons.addStretch(1)
-        buttons.addWidget(close)
-        layout.addLayout(buttons)
-        self._load_file.clicked.connect(self._choose_file)
-        self._load_selected.clicked.connect(self._load)
-        self._create.clicked.connect(lambda: self._edit_definition())
-        self._edit.clicked.connect(self._edit_selected)
-        self._rename.clicked.connect(self._rename_selected)
-        self._delete.clicked.connect(self._delete_selected)
-        self._export.clicked.connect(self._export_definitions)
-        self._reload.clicked.connect(self._reload_selected)
-        self._loaded.currentItemChanged.connect(lambda *_args: self._update_actions())
-        close.clicked.connect(self.reject if load_only else self.accept)
-        if load_only:
-            self._loaded.hide()
-            loaded_label.hide()
-            for button in (
-                self._create,
-                self._edit,
-                self._rename,
-                self._delete,
-                self._export,
-                self._reload,
-            ):
-                button.hide()
-        self._refresh_loaded()
-        self._load_file_path(bundled_catalog())
+        layout.addLayout(top)
+        layout.addWidget(self._list, 1)
+        layout.addWidget(self._details)
+        layout.addWidget(close)
 
-    def _refresh_loaded(self) -> None:
-        self._loaded.clear()
-        details = self._document.get_linetype_definition_details()
-        definitions = {
-            name.casefold(): (pattern, complex) for name, _description, pattern, complex in details
-        }
-        for name in self._document.get_linetypes():
-            pattern, complex = definitions.get(name.casefold(), ([], []))
-            item = QListWidgetItem(linetype_preview(tuple(pattern), tuple(complex)), name)
-            self._loaded.addItem(item)
-        self._update_actions()
+        self._filter.currentIndexChanged.connect(lambda *_args: self.refresh())
+        self._invert.toggled.connect(lambda *_args: self.refresh())
+        self._load.clicked.connect(self._load_linetypes)
+        self._delete.clicked.connect(self.delete_selected)
+        self._details_button.clicked.connect(lambda: self.show_details(self._details.isHidden()))
+        self._list.itemSelectionChanged.connect(self._selection_changed)
+        self._list.currentItemChanged.connect(lambda *_args: self._selection_changed())
+        self._global_scale.editingFinished.connect(self._set_global_scale)
+        self.refresh()
 
-    def _update_actions(self) -> None:
-        name = self._selected_loaded_name()
-        editable = name is not None and name.casefold() != "continuous"
-        for button in (self._edit, self._rename, self._delete, self._reload):
-            button.setEnabled(editable)
+    # The list.
 
-    def _choose_file(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(
-            self,
-            tr("Load linetypes"),
-            str(bundled_catalog()),
-            tr("Linetype definitions (*.lin);;All files (*)"),
-        )
-        if not path:
+    def refresh(self, selected: str | None = None) -> None:
+        """Lists the linetypes the filter shows, ``selected`` chosen."""
+        names = [*STANDARD[:2], *loaded_in_order(self._document)]
+        if self._filter.currentData() == USED:
+            used = {name.casefold() for name in self._document.used_linetypes()}
+            names = [n for n in names if (n.casefold() in used) != self._invert.isChecked()]
+        elif self._invert.isChecked():
+            names = []
+        fill_linetypes(self._list, self._document, names)
+        if selected is not None:
+            for index in range(self._list.topLevelItemCount()):
+                item = self._list.topLevelItem(index)
+                if item is not None and item.text(NAME).casefold() == selected.casefold():
+                    self._list.setCurrentItem(item)
+        self._global_scale.setText(format_number(self._document.global_linetype_scale))
+        self._selection_changed()
+
+    def names(self) -> list[str]:
+        """The linetypes listed, in order."""
+        return [
+            item.text(NAME)
+            for index in range(self._list.topLevelItemCount())
+            if (item := self._list.topLevelItem(index)) is not None
+        ]
+
+    def select(self, names: list[str]) -> None:
+        """Selects the listed linetypes named ``names`` (any case)."""
+        wanted = {name.casefold() for name in names}
+        for index in range(self._list.topLevelItemCount()):
+            item = self._list.topLevelItem(index)
+            if item is not None:
+                item.setSelected(item.text(NAME).casefold() in wanted)
+
+    def _selected(self) -> list[str]:
+        return [item.text(NAME) for item in self._list.selectedItems()]
+
+    def _custom(self, names: list[str]) -> list[str]:
+        standard = {name.casefold() for name in STANDARD}
+        return [name for name in names if name.casefold() not in standard]
+
+    def _selection_changed(self) -> None:
+        self._delete.setEnabled(bool(self._custom(self._selected())))
+        current = self._list.currentItem()
+        self._name.setText("" if current is None else current.text(NAME))
+        self._description.setText("" if current is None else current.text(2))
+
+    def show_details(self, shown: bool) -> None:
+        """Shows or hides the details, as AutoCAD's button does."""
+        self._details.setVisible(shown)
+        self._details_button.setText(tr("Hide details") if shown else tr("Show details"))
+
+    # AutoCAD's actions.
+
+    def _apply(self, change: CadChangeSet) -> None:
+        self._report(change)
+
+    def _warn(self, error: Exception) -> None:
+        QMessageBox.warning(self, tr("Linetype Manager"), str(error))
+
+    def _load_linetypes(self) -> None:
+        dialog = LoadLinetypesDialog(self._document, self._report, self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            loaded = dialog.loaded_names
+            self.refresh(loaded[0] if loaded else None)
+            self.select(loaded)
+
+    def delete_selected(self) -> None:
+        """Deletes the selected linetypes no layer or entity uses, after
+        asking, in one undo step; one in use is left, and said."""
+        names = self._custom(self._selected())
+        if not names:
             return
-        self._load_file_path(Path(path))
-
-    def _load_file_path(self, path: Path) -> None:
-        try:
-            contents = path.read_text(encoding="utf-8-sig")
-            self._definitions = CadDocument.parse_linetype_file_full(contents)
-        except (OSError, ValueError) as error:
-            self._available.clear()
-            self._definitions.clear()
-            self._source.setText(tr("No LIN file selected"))
-            QMessageBox.warning(self, tr("Linetype Manager"), str(error))
+        if not self.confirm(tr("Delete the selected linetypes? {names}", names=", ".join(names))):
             return
-        register_shx_search_path(path.parent)
-        self._from_catalog = path.resolve() == bundled_catalog().resolve()
-        if self._from_catalog and self._document.is_imperial:
-            self._source.setText(
-                tr("{path} (in inches, for this imperial drawing)", path=str(path))
-            )
-        else:
-            self._source.setText(str(path))
-        self._available.clear()
-        loaded = {name.casefold() for name in self._document.get_linetypes()}
-        for name, description, pattern, complex in self._definitions:
-            item = QListWidgetItem(f"{name} — {description}")
-            item.setIcon(linetype_preview(tuple(pattern), tuple(complex)))
-            item.setData(Qt.ItemDataRole.UserRole, name)
-            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            item.setCheckState(
-                Qt.CheckState.Unchecked if name.casefold() in loaded else Qt.CheckState.Checked
-            )
-            if name.casefold() in loaded:
-                item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEnabled)
-            self._available.addItem(item)
-
-    def _load(self) -> None:
-        selected = {
-            item.data(Qt.ItemDataRole.UserRole)
-            for index in range(self._available.count())
-            if (item := self._available.item(index)).checkState() == Qt.CheckState.Checked
-        }
-        definitions = [item for item in self._definitions if item[0] in selected]
-        if not definitions:
-            return
-        if self._from_catalog and self._document.is_imperial:
-            definitions = [in_inches(item) for item in definitions]
-        try:
-            unresolved_shapes = sorted(
-                {
-                    f"{content} ({reference})"
-                    for _name, _description, _pattern, complex in definitions
-                    for _index, kind, content, reference, *_rest in complex
-                    if kind == "shape"
-                    and shape_strokes(reference, content) is None
-                    and builtin_shape(content) is None
-                }
-            )
-            prepared = [_resolve_shape_numbers(item) for item in definitions]
-            self._document.load_linetypes_full(prepared)
-        except (CadError, ValueError, OSError) as error:
-            QMessageBox.warning(self, tr("Linetype Manager"), str(error))
-            return
-        if unresolved_shapes:
+        used = {name.casefold() for name in self._document.used_linetypes()}
+        kept = [name for name in names if name.casefold() in used]
+        free = [name for name in names if name.casefold() not in used]
+        if free:
+            self._document.begin_group("LINETYPE")
+            try:
+                for name in free:
+                    self._apply(self._document.delete_linetype(name))
+            except CadError as error:
+                self._warn(error)
+            finally:
+                self._document.end_group()
+        if kept:
             QMessageBox.information(
                 self,
                 tr("Linetype Manager"),
                 tr(
-                    "The linetype was loaded, but these SHX shapes could not be resolved: {files}",
-                    files=", ".join(unresolved_shapes),
+                    "These linetypes are in use and were not deleted: {names}",
+                    names=", ".join(kept),
                 ),
             )
-        self._refresh_loaded()
-        self._available.clear()
-        self._definitions.clear()
-        if self._load_only:
-            self.accept()
+        self.refresh()
 
-    def _selected_loaded_name(self) -> str | None:
-        item = self._loaded.currentItem()
-        return None if item is None else item.text()
+    def confirm(self, question: str) -> bool:
+        """Asks ``question``; replaced in tests."""
+        answer = QMessageBox.question(self, tr("Linetype Manager"), question)
+        return answer == QMessageBox.StandardButton.Yes
+
+    def _set_global_scale(self) -> None:
+        scale = parse_number(self._global_scale.text())
+        if scale is None or not (math.isfinite(scale) and scale > 0):
+            QMessageBox.warning(
+                self,
+                tr("Linetype Manager"),
+                tr("The linetype scale must be a number greater than 0."),
+            )
+            self._global_scale.setText(format_number(self._document.global_linetype_scale))
+            return
+        if scale != self._document.global_linetype_scale:
+            self._apply(self._document.set_global_linetype_scale(scale))
+
+    # What AutoCAD's dialog does not have, kept under More.
+
+    def _more_menu(self) -> QMenu:
+        menu = QMenu(self)
+        menu.addAction(tr("Create..."), lambda: self._edit_definition())
+        menu.addAction(tr("Edit..."), self._edit_selected)
+        menu.addAction(tr("Rename..."), self._rename_selected)
+        menu.addAction(tr("Reload from LIN..."), self._reload_selected)
+        menu.addSeparator()
+        menu.addAction(tr("Export..."), self._export_definitions)
+        return menu
+
+    def _context_menu(self, at: QPoint) -> None:
+        menu = self._more_menu()
+        menu.addSeparator()
+        delete = menu.addAction(tr("Delete"), self.delete_selected)
+        delete.setEnabled(self._delete.isEnabled())
+        menu.exec(self._list.viewport().mapToGlobal(at))
+
+    def _one_custom(self) -> str | None:
+        names = self._custom(self._selected())
+        return names[0] if len(names) == 1 else None
 
     def _edit_selected(self) -> None:
-        name = self._selected_loaded_name()
+        name = self._one_custom()
         if name is None:
             return
         definition = next(
@@ -319,14 +294,14 @@ class LinetypeManagerDialog(QDialog):
             return
         try:
             values = [float(value.strip()) for value in pattern_text.split(",")]
-            self._document.set_linetype(name, description, values)
+            self._apply(self._document.set_linetype(name, description, values))
         except (CadError, ValueError) as error:
-            QMessageBox.warning(self, tr("Linetype Manager"), str(error))
+            self._warn(error)
             return
-        self._refresh_loaded()
+        self.refresh(name)
 
     def _rename_selected(self) -> None:
-        old_name = self._selected_loaded_name()
+        old_name = self._one_custom()
         if old_name is None:
             return
         new_name, accepted = QInputDialog.getText(
@@ -335,29 +310,11 @@ class LinetypeManagerDialog(QDialog):
         if not accepted:
             return
         try:
-            self._document.rename_linetype(old_name, new_name)
+            self._apply(self._document.rename_linetype(old_name, new_name))
         except (CadError, ValueError) as error:
-            QMessageBox.warning(self, tr("Linetype Manager"), str(error))
+            self._warn(error)
             return
-        self._refresh_loaded()
-
-    def _delete_selected(self) -> None:
-        name = self._selected_loaded_name()
-        if name is None:
-            return
-        if (
-            QMessageBox.question(
-                self, tr("Linetype Manager"), tr("Delete linetype {name}?", name=name)
-            )
-            != QMessageBox.StandardButton.Yes
-        ):
-            return
-        try:
-            self._document.delete_linetype(name)
-        except (CadError, ValueError) as error:
-            QMessageBox.warning(self, tr("Linetype Manager"), str(error))
-            return
-        self._refresh_loaded()
+        self.refresh(new_name)
 
     def _export_definitions(self) -> None:
         path, _ = QFileDialog.getSaveFileName(
@@ -365,30 +322,24 @@ class LinetypeManagerDialog(QDialog):
         )
         if not path:
             return
+        standard = {name.casefold() for name in STANDARD}
         definitions = [
             item
             for item in self._document.get_linetype_definition_details()
-            if item[0].casefold() not in {"continuous", "bylayer", "byblock"}
+            if item[0].casefold() not in standard
         ]
         if not definitions:
             QMessageBox.information(
                 self, tr("Linetype Manager"), tr("There are no custom linetypes to export.")
             )
             return
-        contents = (
-            "\n".join(
-                f"*{name},{description}\nA," + _linetype_pattern_to_lin(pattern, complex)
-                for name, description, pattern, complex in definitions
-            )
-            + "\n"
-        )
         try:
-            Path(path).write_text(contents, encoding="utf-8")
+            Path(path).write_text(lin_text(definitions), encoding="utf-8")
         except OSError as error:
-            QMessageBox.warning(self, tr("Linetype Manager"), str(error))
+            self._warn(error)
 
     def _reload_selected(self) -> None:
-        name = self._selected_loaded_name()
+        name = self._one_custom()
         if name is None:
             return
         path, _ = QFileDialog.getOpenFileName(
@@ -397,18 +348,14 @@ class LinetypeManagerDialog(QDialog):
         if not path:
             return
         try:
-            contents = Path(path).read_text(encoding="utf-8-sig")
-            definitions = CadDocument.parse_linetype_file_full(contents)
             definition = next(
-                (item for item in definitions if item[0].casefold() == name.casefold()), None
+                (item for item in read_lin(Path(path)) if item[0].casefold() == name.casefold()),
+                None,
             )
             if definition is None:
                 raise ValueError(tr("The selected linetype is not in this file."))
-            if definition[3]:
-                self._document.set_linetype_full(_resolve_shape_numbers(definition))
-            else:
-                self._document.set_linetype(*definition[:3])
+            self._apply(self._document.set_linetype_full(resolve_shape_numbers(definition)))
         except (CadError, OSError, ValueError) as error:
-            QMessageBox.warning(self, tr("Linetype Manager"), str(error))
+            self._warn(error)
             return
-        self._refresh_loaded()
+        self.refresh(name)

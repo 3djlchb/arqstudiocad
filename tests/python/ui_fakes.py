@@ -13,7 +13,7 @@ from arqstudiocad.commands import (
     ClashChoice,
     ViewControl,
 )
-from arqstudiocad.core import CadBlockData, CadDocument
+from arqstudiocad.core import CadBlockData, CadChangeSet, CadDocument
 from arqstudiocad.currencies import CurrencyRegister
 
 
@@ -213,7 +213,9 @@ class QuietUi:
         self.panels_shown.append(name)
         return True if self.panel_for is None else self.panel_for(name)
 
-    def show_linetype_manager(self, document: CadDocument) -> bool:
+    def show_linetype_manager(
+        self, document: CadDocument, report: Callable[[CadChangeSet], object]
+    ) -> bool:
         return True
 
     def show_options(self) -> bool:

@@ -457,7 +457,10 @@ class LayersPanel(QDockWidget):
             if document is None:
                 return
             current = document.get_layer(layer_id).linetype
-            name = choose_linetype(document, current, self)
+            drawing = document
+            name = choose_linetype(
+                drawing, current, lambda changes: self._session.report(drawing, changes), self
+            )
             if name is not None:
                 self.set_linetype(layer_id, name)
             return
