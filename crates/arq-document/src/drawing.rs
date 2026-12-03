@@ -547,7 +547,9 @@ impl<'a> Painter<'a> {
                     arq_geometry::Geometry2::Ellipse(e) => Shape::Ellipse(e),
                     arq_geometry::Geometry2::Spline(s) => Shape::Spline(s),
                 }),
-                None => self.placeholder(e, color, out), // on a tilted plane
+                // On a tilted plane: as it is seen from above, its points
+                // projected, edge-on a line when the plane stands upright.
+                None => outline_tilted(e, color, out),
             },
             EntityType::Point(p) => {
                 if let Ok(pt) = Point2::new(p.location.x, p.location.y) {
@@ -1230,6 +1232,32 @@ pub(crate) fn spline_fit(sp: &Spline) -> Option<arq_geometry::SplineFit> {
 
 /// An ellipse seen in plan: itself when it lies in the plan, else segments
 /// between points on it.
+/// A circle or arc on a tilted plane, seen from above: its points, those
+/// it is drawn by in space, projected onto the plan.
+fn outline_tilted(e: &EntityType, color: Color, out: &mut Vec<DrawItem>) {
+    let points = match e {
+        EntityType::Circle(c) => ocs_arc(c.normal, c.center, c.radius, 0.0, TAU),
+        EntityType::Arc(a) => {
+            let mut end = a.end_angle;
+            while end <= a.start_angle {
+                end += TAU;
+            }
+            ocs_arc(a.normal, a.center, a.radius, a.start_angle, end)
+        }
+        _ => return,
+    };
+    for pair in points.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        if let Some(shape) = segment((a.x(), a.y()), (b.x(), b.y())) {
+            out.push(DrawItem {
+                shape,
+                color,
+                linetype: None,
+            });
+        }
+    }
+}
+
 fn outline_ellipse(el: &Ellipse, color: Color, out: &mut Vec<DrawItem>) {
     if let Some(ellipse) = plan_ellipse(el) {
         out.push(DrawItem {
