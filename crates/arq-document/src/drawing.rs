@@ -1013,12 +1013,12 @@ pub(crate) fn insert_copies(ins: &Insert, base: Vector3) -> Vec<Transform> {
     copies
 }
 
-/// Whether a block record is an external reference's.
+/// Whether a block record is an external reference's: by its flags, as
+/// AutoCAD tells. A plain block can still carry a path, the file it was
+/// once made from (Autodesk's DesignCenter blocks keep one), and is drawn
+/// as the block it is, never as a reference to that file.
 pub(crate) fn is_xref(record: &acadrust::tables::BlockRecord) -> bool {
-    record.flags.is_xref
-        || record.flags.is_xref_overlay
-        || record.flags.is_xref_unloaded
-        || !record.xref_path.is_empty()
+    record.flags.is_xref || record.flags.is_xref_overlay || record.flags.is_xref_unloaded
 }
 
 /// A derived filename label, never inserted into the persistent document.

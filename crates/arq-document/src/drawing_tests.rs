@@ -1778,3 +1778,41 @@ fn a_blocks_contents_are_drawn_each_by_its_own_lineweight() {
     let own: Vec<_> = doc.model_space_styles().map(|s| s.lineweight).collect();
     assert_eq!(own, [LineweightSetting::Hundredths(70)]);
 }
+
+#[test]
+fn a_plain_block_keeping_the_file_it_came_from_is_drawn_as_its_block() {
+    // Autodesk's DesignCenter blocks keep the file they were made from in
+    // the reference path, their flags plain: "Bathtub" in
+    // blocks_and_tables_-_metric.dwg holds "BATH_TUB_36X60". It was drawn
+    // as a reference to that file, its name in big letters and no tub
+    // (found 2026-11-29); AutoCAD tells a reference by its flags only.
+    let mut doc = Document::new();
+    let layer = doc.current_layer().id();
+    let plan = crate::entity::PlanGeometry::new(
+        arq_geometry::Line::new(p(0.0, 0.0), p(4.0, 0.0))
+            .unwrap()
+            .into(),
+    );
+    let edge = doc.add_entity(plan, layer).unwrap();
+    doc.create_block("TUB", p(0.0, 0.0), &[edge]).unwrap();
+    doc.insert_block("TUB", p(10.0, 0.0), 1.0, PI).unwrap();
+    doc.cad_mut()
+        .block_records
+        .get_mut("TUB")
+        .unwrap()
+        .xref_path = "BATH_TUB_36X60".into();
+    let drawing = shapes(&doc);
+    assert!(
+        !drawing.iter().any(|i| matches!(i.shape, Shape::Text(_))),
+        "no filename marker"
+    );
+    assert_eq!(
+        lines(&drawing),
+        [((0.0, 0.0), (4.0, 0.0)), ((10.0, 0.0), (6.0, 0.0))],
+        "the edge left in the model, and the tub, turned round"
+    );
+    assert!(
+        doc.block_names().contains(&"TUB".to_owned()),
+        "INSERT offers it"
+    );
+}
