@@ -1,7 +1,8 @@
 """The status bar's drafting switches (ADR 0016 D5): running object snaps
 (F3; a right click chooses which) and ORTHO (F8), shown and changed as the
-session's :class:`~arqstudiocad.drafting.Drafting` says; and the active
-drawing's Show/Hide Lineweight (ADR 0047 D1). Each shows its
+session's :class:`~arqstudiocad.drafting.Drafting` says; the active
+drawing's Show/Hide Lineweight (ADR 0047 D1); and Show/Hide Transparency,
+the user's (ADR 0048 D1). Each shows its
 icon where the theme has one, and while on, the panels' selection focus,
 as the ribbon's toggles (maintainer, 2026-10-25)."""
 
@@ -171,3 +172,40 @@ class LineweightSwitch(QWidget):
         document = self._session.active
         if document is not None:
             self._session.set_lineweight_display(document, on)
+
+
+class TransparencySwitch(QWidget):
+    """Show/Hide Transparency (TRANSPARENCYDISPLAY, ADR 0048 D1), the status
+    bar's switch: the user's setting, the same for every drawing and kept
+    with the application's settings, no edit of any drawing."""
+
+    def __init__(
+        self, session: "Session", events: QtEventBridge, parent: QWidget | None = None
+    ) -> None:
+        super().__init__(parent)
+        self.setObjectName("transparency_switch")
+        self._session = session
+        self.action = QAction(self)
+        self.action.setCheckable(True)
+        self.action.toggled.connect(session.set_transparency_display)
+        self.button = QToolButton()
+        self.button.setDefaultAction(self.action)
+        self.button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        # On: the selection focus, as the other switches.
+        self.button.setStyleSheet(toggle_focus_style())
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.button)
+        events.transparency_display_changed.connect(lambda _event: self.show_setting())
+        self.retranslate()
+        self.show_setting()
+
+    def retranslate(self) -> None:
+        self.action.setText(tr("TPY"))
+        self.action.setToolTip(tr("Show/Hide Transparency (TRANSPARENCYDISPLAY)"))
+
+    def show_setting(self) -> None:
+        """Shows the setting without echoing it back."""
+        self.action.blockSignals(True)
+        self.action.setChecked(self._session.transparency_display)
+        self.action.blockSignals(False)
