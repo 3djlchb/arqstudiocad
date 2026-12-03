@@ -111,7 +111,7 @@ impl Document {
             .cad()
             .block_records
             .iter()
-            .filter(|b| !b.is_anonymous() && !b.is_layout() && b.xref_path.is_empty())
+            .filter(|b| !b.is_anonymous() && !b.is_layout() && !crate::drawing::is_xref(b))
             .filter(|b| !b.is_model_space() && !b.is_paper_space())
             .map(|b| b.name.clone())
             .collect();

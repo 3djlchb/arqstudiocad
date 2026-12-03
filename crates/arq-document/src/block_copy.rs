@@ -316,7 +316,7 @@ impl Document {
             let plain = record.is_some_and(|r| {
                 !r.is_anonymous()
                     && !r.is_layout()
-                    && r.xref_path.is_empty()
+                    && !crate::drawing::is_xref(r)
                     && !r.is_model_space()
                     && !r.is_paper_space()
             });
