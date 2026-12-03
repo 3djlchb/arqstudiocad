@@ -16,8 +16,8 @@ Layers toolbar, through one shared action.
 1. `Select source object:` one object is picked. What was selected before
    is let go.
 2. It says the settings in force: `Current active settings: Color Layer
-   Linetype Linetype scale Lineweight Transparency Thickness Text
-   Polyline`.
+   Linetype Linetype scale Lineweight Transparency Thickness Plot style
+   Text Hatch Polyline Table Material Shadow display Multileader`.
 3. `Select destination object(s) [Settings(S)]:` the viewport selects
    (picks, windows, crossings); Enter gives the properties to what is
    selected, in one `MATCHPROP` undo step, and asks again. Enter with
@@ -37,8 +37,14 @@ Layers toolbar, through one shared action.
 | Lineweight | `lineweight` | the lineweight |
 | Transparency | `transparency` | the transparency |
 | Thickness | `thickness` | between entities that have one: lines, arcs, circles, polylines, texts |
+| Plot style | `plotstyle` | the plot style, ByLayer, ByBlock or its handle |
 | Text | `text` | between texts (TEXT, MTEXT, attribute definitions and attributes): the text style and height, and where both have them (not an MTEXT) the width factor and oblique angle *(to confirm)*; never the justification, the rotation or the words |
+| Hatch | `hatch` | between hatches: the pattern, its angle and scale, double, solid and gradient; the target's pattern keeps where it starts, as its own origin set it, and its boundary |
 | Polyline | `polyline` | between lightweight polylines: the linetype generation, and the width when the source's is uniform (a varying width is not given, as AutoCAD documents) |
+| Table | `table` | between tables: the table style |
+| Material | `material` | the material, ByLayer, ByBlock or its handle |
+| Shadow display | `shadow` | casts and receives shadows |
+| Multileader | `multileader` | between multileaders: the multileader style |
 
 - **What already matches is left alone:** a target written only when a
   value differs, so a selection that changes nothing makes no undo step.
@@ -52,9 +58,15 @@ Layers toolbar, through one shared action.
   ProgeCAD gives less, a short pull request takes it out. The
   justification is never given, as it would move the text about its
   point.
-- **Not offered yet:** plot style, and the special properties of
-  dimensions, hatches, tables, viewports, materials and multileaders. They
-  come with the entities and milestones that hold them.
+- **Shown greyed, not given yet** (maintainer, 2026-12-02): Dimension,
+  Viewport and Center object are listed as AutoCAD lists them, disabled,
+  each with a tooltip saying why. A dimension is not drawn again from its
+  style until milestone 04.2, so its style given now would change nothing
+  seen; viewports come with layouts (04.4); center marks and centerlines
+  are not drawn. Each is enabled with the milestone that holds it.
+- **Table and multileader:** only the style's handle is given; the
+  application does not draw them again from it yet, so the change shows
+  in AutoCAD and in the file, not in the viewport.
 
 ## Reference and validation
 
