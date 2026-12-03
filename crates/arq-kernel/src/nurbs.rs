@@ -192,21 +192,22 @@ impl NurbsSurface {
 
     /// The point at `(u, v)`, clamped to the domain.
     pub fn point_at(&self, u: f64, v: f64) -> Point3 {
-        // Each row's curve at v, then the column of those points at u.
-        let rows: Vec<[f64; 4]> = (0..self.count_u)
-            .map(|i| {
-                de_boor(self.degree_v, &self.knots_v, self.count_v, v, |j| {
-                    let k = i * self.count_v + j;
-                    homogeneous(self.points[k], self.weights[k])
-                })
+        // Each row's curve at v, then the column of those points at u: only
+        // the rows of u's span, the others weighing nothing there.
+        let first = span(self.degree_u, &self.knots_u, self.count_u, u).0 - self.degree_u;
+        let rows = Points::new(self.degree_u + 1, |r| {
+            let i = first + r;
+            de_boor(self.degree_v, &self.knots_v, self.count_v, v, |j| {
+                let k = i * self.count_v + j;
+                homogeneous(self.points[k], self.weights[k])
             })
-            .collect();
+        });
         project(de_boor(
             self.degree_u,
             &self.knots_u,
             self.count_u,
             u,
-            |i| rows[i],
+            |i| rows.get(i - first),
         ))
     }
 
@@ -222,25 +223,50 @@ impl NurbsSurface {
     /// The unit normal `∂S/∂u × ∂S/∂v` at the point closest to `p`; `None`
     /// where the surface degenerates (a pole).
     pub fn normal_near(&self, p: Point3) -> Option<Vector3> {
-        let (u, v) = self.closest_parameters(p);
+        self.normal_near_from(&self.sample_grid(), p)
+    }
+
+    /// [`normal_near`](Self::normal_near), the search starting from `grid`,
+    /// this surface's [`sample_grid`](Self::sample_grid): the same result,
+    /// the grid made once for many points.
+    pub fn normal_near_from(&self, grid: &SampleGrid, p: Point3) -> Option<Vector3> {
+        let (u, v) = self.closest_parameters_from(grid, p);
         let (su, sv) = self.derivatives(u, v);
         su.cross(sv).normalized().ok()
     }
 
     /// The parameters of the point closest to `p`, within the domain.
     pub fn closest_parameters(&self, p: Point3) -> (f64, f64) {
+        self.closest_parameters_from(&self.sample_grid(), p)
+    }
+
+    /// The points the search for the closest one starts from: a grid of
+    /// eight per span each way.
+    pub fn sample_grid(&self) -> SampleGrid {
         let ((u0, u1), (v0, v1)) = self.domain();
         let nu = 8 * (self.count_u - self.degree_u);
         let nv = 8 * (self.count_v - self.degree_v);
-        let mut best = (u0, v0, f64::INFINITY);
+        let mut samples = Vec::with_capacity((nu + 1) * (nv + 1));
         for i in 0..=nu {
             for j in 0..=nv {
                 let u = u0 + (u1 - u0) * i as f64 / nu as f64;
                 let v = v0 + (v1 - v0) * j as f64 / nv as f64;
-                let d = self.point_at(u, v).distance_squared_to(p);
-                if d < best.2 {
-                    best = (u, v, d);
-                }
+                samples.push((u, v, self.point_at(u, v)));
+            }
+        }
+        SampleGrid { samples }
+    }
+
+    /// [`closest_parameters`](Self::closest_parameters), the search
+    /// starting from `grid`, this surface's
+    /// [`sample_grid`](Self::sample_grid).
+    pub fn closest_parameters_from(&self, grid: &SampleGrid, p: Point3) -> (f64, f64) {
+        let ((u0, u1), (v0, v1)) = self.domain();
+        let mut best = (u0, v0, f64::INFINITY);
+        for &(u, v, q) in &grid.samples {
+            let d = q.distance_squared_to(p);
+            if d < best.2 {
+                best = (u, v, d);
             }
         }
         let (mut u, mut v) = (best.0, best.1);
@@ -303,18 +329,28 @@ impl NurbsSurface {
             let k = i * self.count_v + j;
             homogeneous(self.points[k], self.weights[k])
         };
-        let rows: Vec<[f64; 4]> = (0..self.count_u)
-            .map(|i| de_boor(self.degree_v, &self.knots_v, self.count_v, v, |j| row(i, j)))
-            .collect();
-        let rows_dv: Vec<[f64; 4]> = (0..self.count_u)
-            .map(|i| {
-                de_boor_derivative(self.degree_v, &self.knots_v, self.count_v, v, |j| row(i, j))
+        // Only the rows of u's span: de Boor and its derivative read no
+        // others.
+        let first = span(self.degree_u, &self.knots_u, self.count_u, u).0 - self.degree_u;
+        let n = self.degree_u + 1;
+        let rows = Points::new(n, |r| {
+            de_boor(self.degree_v, &self.knots_v, self.count_v, v, |j| {
+                row(first + r, j)
             })
-            .collect();
-        let a = de_boor(self.degree_u, &self.knots_u, self.count_u, u, |i| rows[i]);
-        let a_u = de_boor_derivative(self.degree_u, &self.knots_u, self.count_u, u, |i| rows[i]);
+        });
+        let rows_dv = Points::new(n, |r| {
+            de_boor_derivative(self.degree_v, &self.knots_v, self.count_v, v, |j| {
+                row(first + r, j)
+            })
+        });
+        let a = de_boor(self.degree_u, &self.knots_u, self.count_u, u, |i| {
+            rows.get(i - first)
+        });
+        let a_u = de_boor_derivative(self.degree_u, &self.knots_u, self.count_u, u, |i| {
+            rows.get(i - first)
+        });
         let a_v = de_boor(self.degree_u, &self.knots_u, self.count_u, u, |i| {
-            rows_dv[i]
+            rows_dv.get(i - first)
         });
         (rational_derivative(a, a_u), rational_derivative(a, a_v))
     }
@@ -369,6 +405,74 @@ pub(crate) fn inner_knots(knots: &[f64], a: f64, b: f64) -> Vec<f64> {
 
 fn domain(degree: usize, knots: &[f64], count: usize) -> (f64, f64) {
     (knots[degree], knots[count])
+}
+
+/// The span `t` (clamped to the domain) lies in, `knots[k] <= t <
+/// knots[k + 1]`, the last non-empty one at the domain's end; and `t`
+/// clamped.
+fn span(degree: usize, knots: &[f64], count: usize, t: f64) -> (usize, f64) {
+    let (a, b) = domain(degree, knots, count);
+    let t = t.clamp(a, b);
+    let mut k = degree;
+    while k + 1 < count && knots[k + 1] <= t {
+        k += 1;
+    }
+    (k, t)
+}
+
+/// A surface's points at a grid of parameters, from
+/// [`NurbsSurface::sample_grid`]: where the search for the point closest to
+/// another starts.
+#[derive(Clone, Debug)]
+pub struct SampleGrid {
+    samples: Vec<(f64, f64, Point3)>,
+}
+
+/// Up to [`Points::STACK`] homogeneous points kept on the stack, more in
+/// the heap: de Boor's working points, without an allocation for each
+/// point evaluated at the usual degrees.
+struct Points {
+    stack: [[f64; 4]; Points::STACK],
+    /// Empty, allocating nothing, unless there are more than fit the stack.
+    heap: Vec<[f64; 4]>,
+    n: usize,
+}
+
+impl Points {
+    const STACK: usize = 8;
+
+    fn new(n: usize, point: impl Fn(usize) -> [f64; 4]) -> Self {
+        let mut stack = [[0.0; 4]; Self::STACK];
+        let heap = if n <= Self::STACK {
+            for (i, slot) in stack.iter_mut().take(n).enumerate() {
+                *slot = point(i);
+            }
+            Vec::new()
+        } else {
+            (0..n).map(point).collect()
+        };
+        Self { stack, heap, n }
+    }
+
+    fn get(&self, i: usize) -> [f64; 4] {
+        self.as_slice()[i]
+    }
+
+    fn as_slice(&self) -> &[[f64; 4]] {
+        if self.n <= Self::STACK {
+            &self.stack[..self.n]
+        } else {
+            &self.heap
+        }
+    }
+
+    fn as_mut(&mut self) -> &mut [[f64; 4]] {
+        if self.n <= Self::STACK {
+            &mut self.stack[..self.n]
+        } else {
+            &mut self.heap
+        }
+    }
 }
 
 fn homogeneous(p: Point3, w: f64) -> [f64; 4] {
@@ -447,14 +551,9 @@ fn de_boor(
     t: f64,
     point: impl Fn(usize) -> [f64; 4],
 ) -> [f64; 4] {
-    let (a, b) = domain(degree, knots, count);
-    let t = t.clamp(a, b);
-    // The span: knots[k] <= t < knots[k + 1], the last non-empty one at b.
-    let mut k = degree;
-    while k + 1 < count && knots[k + 1] <= t {
-        k += 1;
-    }
-    let mut d: Vec<[f64; 4]> = (0..=degree).map(|j| point(j + k - degree)).collect();
+    let (k, t) = span(degree, knots, count, t);
+    let mut d = Points::new(degree + 1, |j| point(j + k - degree));
+    let d = d.as_mut();
     for r in 1..=degree {
         for j in (r..=degree).rev() {
             let i = j + k - degree;
