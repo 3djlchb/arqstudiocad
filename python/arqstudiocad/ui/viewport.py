@@ -279,8 +279,9 @@ class Viewport(QWidget):
         self._image: QImage | None = None
         self._pixels: bytes = b""  # keeps the image's memory alive
         self._dirty = True
-        # Show the whole drawing at whatever size the widget ends up, until
-        # the user zooms or pans (a new tab starts tiny, then grows).
+        # Show what the drawing keeps (ADR 0030 D2), or all of it, at
+        # whatever size the widget ends up, until the user zooms or pans (a
+        # new tab starts tiny, then grows).
         self._auto_fit = True
         self._drag: QPointF | None = None
         # Selection: what the session says is selected, what the cursor
@@ -574,7 +575,7 @@ class Viewport(QWidget):
         # The window may have moved to a screen of another pixel ratio.
         self.show_lineweights()
         if self._auto_fit:
-            self.view.zoom_extents()
+            self.view.zoom_kept()
         self._redraw()
 
     def wheelEvent(self, event: QWheelEvent) -> None:  # noqa: N802 (Qt API)

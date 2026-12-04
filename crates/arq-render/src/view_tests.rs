@@ -133,3 +133,47 @@ fn a_kept_direction_names_its_view() {
         View::SwIso
     );
 }
+
+#[test]
+fn a_kept_frame_is_its_center_from_the_target_and_its_height() {
+    let plan = KeptView {
+        direction: [0.0, 0.0, 1.0],
+        target: [100.0, 200.0, 7.0],
+        twist: 0.0,
+        center: (5.0, -3.0),
+        height: 40.0,
+    };
+    // In plan the view's across and up are X and Y: the target adds.
+    assert_eq!(View::kept_frame(plan), Some(((105.0, 197.0), 40.0)));
+    // From the front, across is X and up is Z.
+    let front = KeptView {
+        direction: [0.0, -1.0, 0.0],
+        ..plan
+    };
+    assert_eq!(View::kept_frame(front), Some(((105.0, 4.0), 40.0)));
+    // Not one of ours (turned, or a free direction) or no height: none.
+    for kept in [
+        KeptView { twist: 0.3, ..plan },
+        KeptView {
+            direction: [1.0, 2.0, 3.0],
+            ..plan
+        },
+        KeptView {
+            height: 0.0,
+            ..plan
+        },
+        // The codec's default viewport, no one's choice.
+        KeptView {
+            target: [0.0; 3],
+            center: (0.0, 0.0),
+            height: 10.0,
+            ..plan
+        },
+        KeptView {
+            height: f64::NAN,
+            ..plan
+        },
+    ] {
+        assert_eq!(View::kept_frame(kept), None, "{kept:?}");
+    }
+}

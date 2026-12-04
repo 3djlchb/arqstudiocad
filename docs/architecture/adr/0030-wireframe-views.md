@@ -152,11 +152,26 @@ Each choice marked *(maintainer)* was made by the maintainer on
     tables as they were, the viewport's too; the document keeps the view
     chosen since and keeps it again after.
   - Zooms and pans after the view is chosen are not kept yet.
+- **Step 4, zooms and pans kept (2026-12-04; maintainer: always, as
+  AutoCAD, and opened on):**
+  - **Kept:** every zoom (the wheel, ZOOM, zoom extents) and pan keeps
+    the view's center and height in the `*Active` viewport, in plan as in
+    the other views, as choosing a view does: not an edit, no undo step,
+    saved with the drawing's next save.
+  - **Opening:** a drawing opens on the center and height it keeps when
+    its view is the one shown (D2, step 3), as AutoCAD opens it; the
+    center is from the viewport's target. All of it is shown instead when
+    the kept view is not one of ours, its height is not a positive
+    number, it shows none of the drawing, or it is the codec's own default
+    (the plan about the origin, 10 high: a new drawing's, or one a file
+    lacked), which no one chose.
+  - **Showing it keeps nothing:** a window finding its size shows the
+    kept view again without writing it.
 
 - **Accepted (maintainer, 2026-11-03)** with two items still to do:
   thickness (D1), and the zooms and pans made after a view is chosen,
   which the drawing does not keep yet (D2). Thickness done 2026-12-04
-  but for texts (step 1).
+  but for texts (step 1); zooms and pans kept 2026-12-04 (step 4).
 
 ## Consequences
 
