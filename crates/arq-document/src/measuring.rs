@@ -2,7 +2,9 @@
 //! reports): the chosen solids, and the solids inside chosen block
 //! references, placed where each copy of the reference puts them
 //! (maintainer, 2026-11-01), measured together: their volumes and areas
-//! added, the centroid weighted by volume, their bounds joined.
+//! added, the centroid weighted by volume, their bounds joined, their
+//! second moments taken about the common centroid and added (the parallel
+//! axis theorem) for MASSPROP's inertia.
 //!
 //! A reference scaled unevenly along its axes is refused: it would turn a
 //! sphere into an ellipsoid, which no face of the kernel describes. A
@@ -13,7 +15,7 @@ use std::fmt;
 use acadrust::EntityType;
 use acadrust::types::Transform;
 use arq_geometry::{Bounds3, Point3, Transform3, Vector3};
-use arq_kernel::{MassProperties, MeasureError};
+use arq_kernel::{MassProperties, MeasureError, SecondMoments};
 
 use crate::document::Document;
 use crate::drawing::{insert_copies, is_xref};
@@ -69,6 +71,9 @@ struct Gathered {
     bounds: Option<Bounds3>,
     solids: usize,
     refused: Vec<(EntityId, Unmeasured)>,
+    /// Each solid's volume, centroid and second moments about it; `None`
+    /// for one whose inertia did not settle, measured without it.
+    pieces: Vec<(f64, Point3, Option<SecondMoments>)>,
 }
 
 impl Gathered {
@@ -81,6 +86,19 @@ impl Gathered {
         }
         self.bounds = Some(self.bounds.map_or(m.bounds, |b| b.union(m.bounds)));
         self.solids += 1;
+        self.pieces.push((m.volume, m.centroid, m.central));
+    }
+
+    /// The solids' second moments about their common `centroid`; `None`
+    /// when one's are missing.
+    fn central(&self, centroid: Point3) -> Option<SecondMoments> {
+        let mut total = SecondMoments([0.0; 6]);
+        for &(volume, at, central) in &self.pieces {
+            let offset = at - centroid;
+            let moved = central?.moved(volume, [offset.x(), offset.y(), offset.z()]);
+            total = total.plus(moved);
+        }
+        Some(total)
     }
 }
 
@@ -109,11 +127,13 @@ impl Document {
         let total = gathered.bounds.map(|bounds| {
             let v = gathered.volume;
             let [x, y, z] = gathered.moment.map(|m| m / v);
+            let centroid = Point3::new(x, y, z).unwrap_or(bounds.center());
             MassProperties {
                 volume: v,
                 area: gathered.area,
-                centroid: Point3::new(x, y, z).unwrap_or(bounds.center()),
+                centroid,
                 bounds,
+                central: gathered.central(centroid),
             }
         });
         Ok(SolidMeasures {
@@ -146,7 +166,12 @@ impl Document {
                     None => return out.refused.push((id, Unmeasured::UnevenScale)),
                 },
             };
-            match body.mass_properties() {
+            // With its inertia; a solid whose inertia does not settle is
+            // still measured without it rather than refused.
+            match body
+                .mass_properties_with_inertia()
+                .or_else(|_| body.mass_properties())
+            {
                 Ok(m) => out.add(&m),
                 Err(why) => out.refused.push((id, Unmeasured::Measure(why))),
             }

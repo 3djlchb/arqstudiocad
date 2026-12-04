@@ -135,7 +135,8 @@ part of this ADR.
   gives a body's volume, surface area, centroid and bounds, in three pull
   requests: the kernel, then the document and the Python API, then
   MASSPROP (Spanish PROPFIS) on the command line, in the ribbon's new 3D
-  tab; moments of inertia come later (maintainer, 2026-10-31).
+  tab; moments of inertia come later (maintainer, 2026-10-31), done
+  2026-12-04 (step 3).
   - **How (maintainer, 2026-10-31):** integrating over each face's
     boundary on the edges' exact curves, not triangulating the faces. The
     divergence theorem turns the volume and the centroid into integrals
@@ -227,9 +228,28 @@ part of this ADR.
     settle only to rounding, 1e-9).
   - **Where:** the ribbon's new 3D tab, its Analysis group, and Tools >
     Inquiry, as AutoCAD's.
-  - **Later:** moments of inertia, and writing the report to a file
-    (AutoCAD's `.mpr`), in AutoCAD's and ProgeCAD's precision, since it
-    is written for them (maintainer, 2026-11-03).
+  - **Inertia and the report file (2026-12-04):** with a density of 1,
+    as AutoCAD's, MASSPROP reports the mass, the moments and products of
+    inertia and the radii of gyration about the drawing's origin, and the
+    principal moments and their directions about the centroid. The
+    kernel integrates the six second moments of the volume by the same
+    divergence theorem (`∫x² = ⅓∮x³n_x`, `∫xy = ½∮x²y n_x`), its
+    closed forms a degree higher for them (cones and cylinders 4 by 4,
+    spheres and tori 4 by 5), only when asked: `Body::mass_properties`
+    is unchanged for the booleans and the rest. Moments are kept about
+    each solid's centroid, for precision, and moved and added by the
+    parallel axis theorem. Where principal moments are equal, the
+    directions nearest the axes are reported. A solid whose inertia does
+    not settle is still measured without it, and the report says so.
+    A NURBS face's chart keeps the grid its points' parameters are
+    looked for from, made once: Autodesk's conference room, whose 24
+    NURBS solids MASSPROP took 237 s to measure, takes 50 s with the
+    inertia too (development machine), the results unchanged.
+    - **The file:** "Write analysis to a file?" writes AutoCAD's `.mpr`,
+      for other CAD applications, so in their precision: every value
+      with the drawing's LUPREC decimals (4 by default), as AutoCAD
+      writes it; the screen keeps every digit that holds (maintainer,
+      2026-12-04). ProgeCAD's file is to compare on Windows.
 - **Step 4, create, the plan (maintainer, 2026-11-03):**
   - **Built by us:** a new solid is built in our B-rep, and our own
     writer turns the B-rep into ACIS records, which AcadRust serializes

@@ -950,10 +950,10 @@ fn assert_first_rules_suffice(body: &Body, expected: &[bool]) {
         if !found[i] {
             continue;
         }
-        let once = super::integrate_face(body, face, i, origin, 1)
+        let once = super::integrate_face(body, face, i, origin, 1, false)
             .unwrap()
             .sums;
-        let finest = super::integrate_face(body, face, i, origin, 16)
+        let finest = super::integrate_face(body, face, i, origin, 16, false)
             .unwrap()
             .sums;
         for k in 0..8 {
@@ -964,7 +964,9 @@ fn assert_first_rules_suffice(body: &Body, expected: &[bool]) {
             );
         }
         assert_eq!(
-            super::face_sums(body, face, i, origin, size).unwrap().sums,
+            super::face_sums(body, face, i, origin, size, false)
+                .unwrap()
+                .sums,
             once
         );
     }
@@ -1038,6 +1040,7 @@ fn samples(body: &Body, index: usize) -> usize {
         index,
         b.center(),
         b.size().length(),
+        false,
     )
     .unwrap();
     super::SAMPLES.with(std::cell::Cell::get)
@@ -1132,4 +1135,165 @@ fn what_measuring_a_sphere_or_a_torus_costs() {
         whole[1].mass_properties().unwrap().area,
         12.0 * PI * PI
     ));
+}
+
+// Second moments (MASSPROP's inertia), against the textbook values.
+
+/// The body's second moments about its centroid, and its volume.
+fn central(body: &Body) -> ([f64; 6], f64) {
+    let m = body.mass_properties_with_inertia().unwrap();
+    (m.central.expect("asked for").0, m.volume)
+}
+
+fn all_close(found: [f64; 6], want: [f64; 6], scale: f64) {
+    for (f, w) in found.iter().zip(want) {
+        close(*f, w, scale, 1e-10);
+    }
+}
+
+#[test]
+fn a_boxs_second_moments_are_a_twelfth_of_its_sides_squared() {
+    let (a, b, c) = (4.0, 2.0, 1.0);
+    let (m, vol) = central(&Body::cuboid(p(10.0, 20.0, 30.0), p(14.0, 22.0, 31.0)).unwrap());
+    let k = vol / 12.0;
+    all_close(
+        m,
+        [k * a * a, k * b * b, k * c * c, 0.0, 0.0, 0.0],
+        vol * a * a,
+    );
+}
+
+#[test]
+fn round_solids_second_moments_are_exact() {
+    let (r, h) = (1.5, 4.0);
+    // A cylinder: ∫ξ² = V r²/4, ∫ζ² = V h²/12.
+    let (m, vol) = central(&Body::cylinder(p(3.0, -2.0, 1.0), r, h).unwrap());
+    let q = vol * r * r / 4.0;
+    all_close(m, [q, q, vol * h * h / 12.0, 0.0, 0.0, 0.0], vol * h * h);
+    // A cone on its base: ∫ξ² = 3/20 V r², ∫ζ² about its centroid 3/80 V h².
+    let (m, vol) = central(&Body::cone(p(0.0, 0.0, 0.0), r, 0.0, h).unwrap());
+    let q = 3.0 / 20.0 * vol * r * r;
+    all_close(
+        m,
+        [q, q, 3.0 / 80.0 * vol * h * h, 0.0, 0.0, 0.0],
+        vol * h * h,
+    );
+    // A sphere: V r²/5 each way.
+    let (m, vol) = central(&Body::sphere(p(1.0, 2.0, 3.0), r).unwrap());
+    let q = vol * r * r / 5.0;
+    all_close(m, [q, q, q, 0.0, 0.0, 0.0], vol * r * r);
+    // A torus: ∫ξ² = V (R²/2 + 3r²/8), ∫ζ² = V r²/4.
+    let (big, small) = (3.0, 1.0);
+    let (m, vol) = central(&Body::torus(p(0.0, 0.0, 0.0), big, small).unwrap());
+    let q = vol * (big * big / 2.0 + 3.0 * small * small / 8.0);
+    all_close(
+        m,
+        [q, q, vol * small * small / 4.0, 0.0, 0.0, 0.0],
+        vol * big * big,
+    );
+}
+
+#[test]
+fn a_turned_boxs_products_appear_and_its_principal_axes_are_its_sides() {
+    let (a, b, c) = (4.0, 2.0, 1.0);
+    let turn = Transform3::rotation(v(0.0, 0.0, 1.0), PI / 6.0).unwrap();
+    let body = Body::cuboid(p(-2.0, -1.0, -0.5), p(2.0, 1.0, 0.5))
+        .unwrap()
+        .transformed(turn, 1.0)
+        .unwrap();
+    let m = body.mass_properties_with_inertia().unwrap();
+    let moments = m.central.unwrap();
+    let k = m.volume / 12.0;
+    // About Z: a 30° turn mixes ξ and η.
+    let (sin, cos) = (PI / 6.0).sin_cos();
+    let xy = (k * a * a - k * b * b) * sin * cos;
+    close(moments.products_of_inertia()[0], xy, k * a * a, 1e-10);
+    let principal = moments.principal();
+    // The inertia about each side's axis, given to X, Y, Z by nearness.
+    let want = [
+        k * (b * b + c * c),
+        k * (a * a + c * c),
+        k * (a * a + b * b),
+    ];
+    for (axis, &(value, direction)) in principal.iter().enumerate() {
+        close(value, want[axis], k * a * a, 1e-10);
+        let along = match axis {
+            0 => [cos, sin, 0.0],
+            1 => [-sin, cos, 0.0],
+            _ => [0.0, 0.0, 1.0],
+        };
+        let dot: f64 = direction.iter().zip(along).map(|(d, e)| d * e).sum();
+        close(dot.abs(), 1.0, 1.0, 1e-12);
+    }
+}
+
+#[test]
+fn moments_about_another_point_follow_the_parallel_axis_theorem() {
+    let body = Body::cuboid(p(0.0, 0.0, 0.0), p(2.0, 2.0, 2.0)).unwrap();
+    let m = body.mass_properties_with_inertia().unwrap();
+    let c = m.centroid;
+    let about_origin = m.central.unwrap().moved(m.volume, [c.x(), c.y(), c.z()]);
+    // ∫x² over [0, 2]³: 8 × 4/3 each; ∫xy: 8 × 1 each.
+    all_close(
+        about_origin.0,
+        [32.0 / 3.0, 32.0 / 3.0, 32.0 / 3.0, 8.0, 8.0, 8.0],
+        10.0,
+    );
+    assert_eq!(
+        about_origin.moments_of_inertia().map(|i| (i * 3.0).round()),
+        [64.0; 3]
+    );
+    assert!(
+        body.mass_properties().unwrap().central.is_none(),
+        "only when asked"
+    );
+}
+
+#[test]
+fn equal_principal_moments_take_the_axes_nearest() {
+    // A cylinder laid along X far from the origin, as the tube of
+    // LibreDWG's ATMOS sample: two equal moments across X, whose rounding
+    // noise turns Jacobi's directions anywhere in their plane; the axes are
+    // reported. A cube: all three equal, the axes too.
+    let laid = Transform3::rotation(v(0.0, 1.0, 0.0), PI / 2.0)
+        .unwrap()
+        .then(Transform3::translation(v(828.0, 485.0, 930.0)));
+    for body in [
+        Body::cylinder(p(0.0, 0.0, -35.0), 19.0, 70.0)
+            .unwrap()
+            .transformed(laid, 1.0)
+            .unwrap(),
+        Body::cuboid(p(10.0, 20.0, 30.0), p(12.0, 22.0, 32.0)).unwrap(),
+    ] {
+        let principal = body
+            .mass_properties_with_inertia()
+            .unwrap()
+            .central
+            .unwrap()
+            .principal();
+        for (axis, &(_, direction)) in principal.iter().enumerate() {
+            let mut want = [0.0; 3];
+            want[axis] = 1.0;
+            for k in 0..3 {
+                close(direction[k], want[k], 1.0, 1e-9);
+            }
+        }
+    }
+}
+
+#[test]
+fn rounding_noise_between_equal_moments_does_not_turn_the_axes() {
+    // ∫η² = ∫ζ² and a product of rounding noise: Jacobi turns the pair a
+    // full 45°; the axes are still what is reported, the lone one along X.
+    let b = 1234.5;
+    let noisy = super::SecondMoments([10.0, b, b, 0.0, 1e-10 * b, 0.0]);
+    let principal = noisy.principal();
+    for (axis, &(_, direction)) in principal.iter().enumerate() {
+        let mut want = [0.0; 3];
+        want[axis] = 1.0;
+        for k in 0..3 {
+            close(direction[k], want[k], 1.0, 1e-9);
+        }
+    }
+    close(principal[0].0, 2.0 * b, b, 1e-12);
 }

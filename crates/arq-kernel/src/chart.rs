@@ -15,6 +15,7 @@
 //! Singular lines are where `∂S/∂u` vanishes: a sphere's poles, a cone's
 //! apex, a collapsed NURBS row; each is a value of `v`.
 
+use crate::nurbs::SampleGrid;
 use std::f64::consts::{FRAC_PI_2, TAU};
 
 use arq_geometry::{Point3, Vector3};
@@ -69,6 +70,11 @@ pub(crate) enum Chart<'a> {
         closed_u: bool,
         closed_v: bool,
         poles: Vec<f64>,
+        /// Where the search for a point's parameters starts, made the
+        /// first time one is looked for and kept: a loop's every node is
+        /// lifted, and a fresh grid each time was most of measuring a NURBS
+        /// solid.
+        grid: std::sync::OnceLock<SampleGrid>,
     },
 }
 
@@ -286,8 +292,14 @@ impl<'a> Chart<'a> {
                     (y.atan2(x), h.atan2(rho - big))
                 }
             }
-            Self::Nurbs { surface, swap, .. } => {
-                let (u, v) = surface.closest_parameters(p);
+            Self::Nurbs {
+                surface,
+                swap,
+                ref grid,
+                ..
+            } => {
+                let grid = grid.get_or_init(|| surface.sample_grid());
+                let (u, v) = surface.closest_parameters_from(grid, p);
                 if swap { (v, u) } else { (u, v) }
             }
         }
@@ -432,6 +444,7 @@ fn nurbs_chart(surface: &NurbsSurface) -> Chart<'_> {
             closed_u: closed_v,
             closed_v: closed_u,
             poles: poles_u,
+            grid: std::sync::OnceLock::new(),
         }
     } else {
         Chart::Nurbs {
@@ -442,6 +455,7 @@ fn nurbs_chart(surface: &NurbsSurface) -> Chart<'_> {
             closed_u,
             closed_v,
             poles: poles_v,
+            grid: std::sync::OnceLock::new(),
         }
     }
 }

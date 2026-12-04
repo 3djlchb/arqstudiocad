@@ -573,10 +573,20 @@ impl CadCurrency {
 }
 
 /// A solid's mass properties, or a selection's together (ADR 0024 step 3):
-/// volume, surface area, centroid and bounds, in model units.
+/// volume, surface area, centroid and bounds, in model units, and the
+/// inertia MASSPROP reports, with a density of 1.
 #[pyclass(frozen, eq, skip_from_py_object, module = "arqstudiocad._core")]
 #[derive(Clone, PartialEq)]
 pub struct CadMassProperties(pub MassProperties);
+
+impl CadMassProperties {
+    /// The second moments about the drawing's origin, `None` without
+    /// them (a solid whose inertia did not settle).
+    fn about_origin(&self) -> Option<arq_core::SecondMoments> {
+        let c = self.0.centroid;
+        Some(self.0.central?.moved(self.0.volume, [c.x(), c.y(), c.z()]))
+    }
+}
 
 #[pymethods]
 impl CadMassProperties {
@@ -605,6 +615,47 @@ impl CadMassProperties {
         (xyz(self.0.bounds.min()), xyz(self.0.bounds.max()))
     }
 
+    /// The moments of inertia about the X, Y and Z axes through the
+    /// drawing's origin, as AutoCAD reports them (a density of 1); `None`
+    /// when the inertia of a solid measured did not settle.
+    #[getter]
+    fn moments_of_inertia(&self) -> Option<(f64, f64, f64)> {
+        let [x, y, z] = self.about_origin()?.moments_of_inertia();
+        Some((x, y, z))
+    }
+
+    /// The products of inertia XY, YZ and ZX about the drawing's origin.
+    #[getter]
+    fn products_of_inertia(&self) -> Option<(f64, f64, f64)> {
+        let [xy, yz, zx] = self.about_origin()?.products_of_inertia();
+        Some((xy, yz, zx))
+    }
+
+    /// The radii of gyration about the X, Y and Z axes through the
+    /// drawing's origin: `√(I / mass)`.
+    #[getter]
+    fn radii_of_gyration(&self) -> Option<(f64, f64, f64)> {
+        let mass = self.0.volume;
+        let [x, y, z] = self
+            .about_origin()?
+            .moments_of_inertia()
+            .map(|i| (i / mass).sqrt());
+        Some((x, y, z))
+    }
+
+    /// The principal moments of inertia about the centroid, each with its
+    /// direction `(x, y, z)`, given to X, Y and Z by nearness.
+    #[getter]
+    fn principal_moments(&self) -> Option<Vec<Principal>> {
+        let principal = self.0.central?.principal();
+        Some(
+            principal
+                .into_iter()
+                .map(|(value, [x, y, z])| (value, (x, y, z)))
+                .collect(),
+        )
+    }
+
     fn __repr__(&self) -> String {
         format!(
             "CadMassProperties(volume={:?}, area={:?})",
@@ -612,6 +663,9 @@ impl CadMassProperties {
         )
     }
 }
+
+/// A principal moment of inertia and its direction `(x, y, z)`.
+type Principal = (f64, (f64, f64, f64));
 
 fn xyz(p: Point3) -> (f64, f64, f64) {
     (p.x(), p.y(), p.z())

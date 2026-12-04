@@ -258,6 +258,11 @@ class UiServices(Protocol):
         ``suggested`` (ADR 0028 D6); None if it was cancelled."""
         ...
 
+    def choose_mass_report_path(self, suggested: str) -> Path | None:
+        """Where to write MASSPROP's analysis, a ``.mpr`` file as
+        AutoCAD's, starting from ``suggested``; None if it was cancelled."""
+        ...
+
     def ask_save_changes(self, name: str) -> Literal["yes", "no", "cancel"]: ...
     def report_recovered(self, name: str, problems: Sequence[str]) -> None:
         """Warns that ``name`` was damaged and opened by recovery."""
