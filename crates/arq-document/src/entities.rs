@@ -1222,7 +1222,7 @@ impl Document {
     /// Adds plan geometry to model space on `layer`; returns its id.
     pub fn add_entity(&mut self, plan: PlanGeometry, layer: LayerId) -> DocumentResult<EntityId> {
         let name = self
-            .layer(layer)
+            .layer_uncounted(layer)
             .ok_or(DocumentError::LayerIdNotFound(layer))?
             .name()
             .to_owned();
@@ -1391,7 +1391,7 @@ impl Document {
         polyline.elevation = style.elevation;
         polyline.thickness = style.thickness;
         polyline.constant_width = style.width;
-        polyline.common.layer = self.current_layer_without_count().name().to_owned();
+        polyline.common.layer = self.current_layer_uncounted().name().to_owned();
         let drawn = self.drawn(EntityType::LwPolyline(polyline));
         let h = self.cad_mut().add_entity(drawn)?;
         self.sync_entity(h.value());
@@ -1420,7 +1420,7 @@ impl Document {
     ) -> DocumentResult<EntityId> {
         check_single_line(content)?;
         check_text_sizes(Some(height), Some(rotation))?;
-        let layer = self.current_layer_without_count().name().to_owned();
+        let layer = self.current_layer_uncounted().name().to_owned();
         let style = self.current_text_style();
         let text = new_text(content, anchor, height, rotation, &layer, &style);
         let drawn = self.drawn(text);
@@ -1446,7 +1446,7 @@ impl Document {
         el.normal = Vector3::new(0.0, 0.0, 1.0);
         el.center = Vector3::new(0.0, 0.0, elevation);
         crate::drawing::write_plan_ellipse(&mut el, ellipse);
-        el.common.layer = self.current_layer_without_count().name().to_owned();
+        el.common.layer = self.current_layer_uncounted().name().to_owned();
         let drawn = self.drawn(EntityType::Ellipse(el));
         let h = self.cad_mut().add_entity(drawn)?;
         self.sync_entity(h.value());
@@ -1485,7 +1485,7 @@ impl Document {
         &mut self,
         mut sp: acadrust::entities::Spline,
     ) -> DocumentResult<EntityId> {
-        sp.common.layer = self.current_layer_without_count().name().to_owned();
+        sp.common.layer = self.current_layer_uncounted().name().to_owned();
         let drawn = self.drawn(EntityType::Spline(sp));
         let h = self.cad_mut().add_entity(drawn)?;
         self.sync_entity(h.value());
@@ -1519,7 +1519,7 @@ impl Document {
         let attachment = attachment_named(justification).ok_or(DocumentError::InvalidText(
             "unknown multiline text justification",
         ))?;
-        let layer = self.current_layer_without_count().name().to_owned();
+        let layer = self.current_layer_uncounted().name().to_owned();
         let style = self.current_text_style();
         let text = new_mtext(
             content, anchor, height, rotation, width, attachment, &layer, &style,
@@ -1589,7 +1589,7 @@ impl Document {
     /// Moves an entity of any type to another layer.
     pub fn set_entity_layer(&mut self, id: EntityId, layer: LayerId) -> DocumentResult<()> {
         let name = self
-            .layer(layer)
+            .layer_uncounted(layer)
             .ok_or(DocumentError::LayerIdNotFound(layer))?
             .name()
             .to_owned();
