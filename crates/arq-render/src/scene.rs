@@ -336,7 +336,26 @@ impl Scene {
     /// coordinates (the plan's, or its view's plane), by the document's
     /// rules: picking in a view (ADR 0030).
     pub fn pick(&self, at: Point2, aperture: f64) -> Option<EntityId> {
-        pick_among(self.drawings(), at, aperture)
+        // No shape lies nearer than its entity's box: an entity whose box is
+        // beyond the aperture is passed over unmeasured, so the cursor's
+        // hover in a view no longer measures every shape of the drawing
+        // (found on the reference machine, 2026-12-04). The reach is wider
+        // than the aperture, so rounding never passes over one that counts.
+        let reach = aperture * 1.5 + 1e-9 * (1.0 + at.x().abs().max(at.y().abs()));
+        let near = |b: &Bounds2| {
+            let (min, max) = (b.min(), b.max());
+            let dx = (min.x() - at.x()).max(at.x() - max.x());
+            let dy = (min.y() - at.y()).max(at.y() - max.y());
+            dx <= reach && dy <= reach
+        };
+        pick_among(
+            self.entries
+                .iter()
+                .filter(|e| e.bounds.as_ref().is_some_and(near))
+                .map(|e| (e.id, e.items.as_slice())),
+            at,
+            aperture,
+        )
     }
 
     /// What a window (or, with `crossing`, a crossing) over `area`
