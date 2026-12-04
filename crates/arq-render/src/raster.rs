@@ -239,14 +239,16 @@ pub(crate) fn trace(scene: &Scene, camera: &Camera, style: Style, sink: &mut imp
         let mut holding: Option<*const crate::scene::EntryStyle> = None;
         let entries = scene.entries();
         for entry in entries {
-            let Some(bounds) = entry.bounds.filter(|b| b.intersects(view, tol)) else {
+            if !entry.bounds.is_some_and(|b| b.intersects(view, tol)) {
                 continue;
-            };
+            }
             // An entry seen whole, or of one shape whose box is its own, has
             // every shape in view: none is boxed again. Boxing each arc again
             // in every pass cost an eighth of a frame of 100,000 arcs on the
             // reference machine (2026-12-04).
-            let whole = entry.items.len() == 1 || contains(view, bounds);
+            // Worked out past the cull, which stays as it was: it is the
+            // loop a view seen close spends its time in.
+            let whole = entry.items.len() == 1 || entry.bounds.is_some_and(|b| contains(view, b));
             // Each entity blends on its own, in a run of its own, the same
             // in every pass: its strokes over its fills blend no more. Never
             // 0, which is opaque.
