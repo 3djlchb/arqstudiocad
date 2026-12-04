@@ -310,3 +310,62 @@ fn an_entry_is_drawn_with_its_lineweight_resolved() {
     let entry = scene.entries().iter().find(|e| e.id == by_layer).unwrap();
     assert_eq!(entry.style.lineweight, Lineweight::Hundredths(100));
 }
+
+#[test]
+fn picking_passes_over_far_entities_and_picks_what_measuring_every_one_picks() {
+    // Lines, circles, arcs, a polyline with a bulge, a text and a wide
+    // polyline's band, crowded and overlapping, seen from the plan and two
+    // views: picking by boxes first must pick what measuring every shape
+    // picks, wherever the cursor is and however wide the aperture.
+    let mut cad = CadDocument::new();
+    for i in 0..6 {
+        let f = f64::from(i);
+        cad.add_line(p(f * 3.0, 0.0), p(f * 3.0 + 7.0, 5.0 - f))
+            .unwrap();
+        cad.add_circle(p(f * 4.0, 6.0), 1.0 + f * 0.5).unwrap();
+        cad.add_arc(p(f * 4.0 - 2.0, -4.0), 2.0, 0.3 * f, 0.3 * f + 2.5)
+            .unwrap();
+    }
+    cad.add_polyline(
+        &[
+            (p(-5.0, -5.0), 0.0),
+            (p(5.0, -8.0), 0.7),
+            (p(12.0, -2.0), 0.0),
+        ],
+        false,
+    )
+    .unwrap();
+    cad.add_text("Pick", p(2.0, 10.0), 1.5, 0.4).unwrap();
+    let style = arq_core::PolylineStyle {
+        width: 1.2,
+        ..Default::default()
+    };
+    cad.add_polyline_with(&[(p(0.0, 14.0), 0.0), (p(9.0, 16.0), 0.0)], false, style)
+        .unwrap();
+    for view in [View::Top, View::SwIso, View::Front] {
+        let scene = Scene::build_in(cad.document(), view);
+        let bounds = scene.bounds().unwrap();
+        let (min, max) = (bounds.min(), bounds.max());
+        let mut picked = 0;
+        for i in 0..=60 {
+            for j in 0..=60 {
+                let x = min.x() - 3.0 + (max.x() - min.x() + 6.0) * f64::from(i) / 60.0;
+                let y = min.y() - 3.0 + (max.y() - min.y() + 6.0) * f64::from(j) / 60.0;
+                for aperture in [0.0, 0.05, 0.4, 2.5] {
+                    let at = p(x, y);
+                    let every = arq_core::pick_among(scene.drawings(), at, aperture);
+                    assert_eq!(
+                        scene.pick(at, aperture),
+                        every,
+                        "{view:?} at ({x}, {y}), {aperture}"
+                    );
+                    picked += usize::from(every.is_some());
+                }
+            }
+        }
+        assert!(
+            picked > 1000,
+            "{view:?}: only {picked} picks, the case tests little"
+        );
+    }
+}
