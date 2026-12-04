@@ -1,0 +1,66 @@
+A solid's isolines found faster (#307) on the reference machine,
+2026-12-04
+
+LMDE 7, Linux 6.12.118, Intel Core i7-2600, GeForce GT 730 on nouveau,
+Mesa 25.0.7 (OpenGL 4.3), X11 (Cinnamon) at 1920 x 1080 and 60 Hz.
+Desktop idle.
+
+#307 asks for it: it touches opening a drawing. Builds: main just before
+it (fbfddc6) and just after it (6bc1c70), release, in copies of their own.
+Three rounds alternated, every run a fresh process with fresh
+XDG_CONFIG_HOME and XDG_DATA_HOME.
+
+Drawings, Autodesk's public samples read in place: the two #307 measured,
+visualization_-_condominium_with_skylight.dwg (73 entities, NURBS solids)
+and visualization_-_conference_room.dwg; and three controls without such
+solids: tablet.dwg, blocks_and_tables_-_metric.dwg and
+architectural_-_annotation_scaling_and_multileaders.dwg.
+
+Harnesses, kept outside the repository (SHA-256):
+  iso_open.py     5bd459fa0a1880cac721e85e294a43bf41e95bba98c25c9d7c03741fa7f34906
+  iso_app.py      89fc0eee7b8bd4c139b3af927ca627ada0f07b57cdd84370ac14a133c35673bc
+  iso_series.sh   ca0b75f8453193cdfe5fd7e1ec033a66eca51fd84eebed9af98b64d301a825c6
+iso_open.py reads the drawing (open_document), then builds a CadView over
+it, which draws every entity's plan for its scene; it hashes the CPU
+image at zoom extents and 20 times closer. iso_app.py is startup_child.py's
+idle mode opening any drawing once, ten minutes allowed: the real
+MainWindow, OPEN's path, timed from the ask to DocumentOpened and to the
+first frame. The isolines are traced while the drawing is read, so
+"open + plan" is nearly all reading.
+
+Medians of three rounds (s); ratio after / before; each round's value:
+
+  drawing                            measure                    before     after   ratio
+  condominium_with_skylight          open + plan, s            156.951     1.534  0.0098   [158.14, 156.09, 156.95] / [1.53, 1.56, 1.5]
+  condominium_with_skylight          app: ask -> opened, s     167.854     1.598  0.0095   [167.85, 170.01, 167.12] / [1.6, 1.64, 1.6]
+  condominium_with_skylight          app: ask -> frame, s      168.027     1.784  0.0106   [168.03, 170.19, 167.29] / [1.78, 1.82, 1.78]
+  conference_room                    open + plan, s             36.547     0.775  0.0212   [37.08, 36.55, 36.46] / [0.78, 0.78, 0.76]
+  conference_room                    app: ask -> opened, s      39.412     0.799  0.0203   [39.56, 38.9, 39.41] / [0.8, 0.77, 0.81]
+  conference_room                    app: ask -> frame, s       39.579     0.980  0.0248   [39.76, 39.09, 39.58] / [0.98, 0.97, 1.0]
+  tablet                             open + plan, s              0.047     0.046  0.9787   [0.04, 0.09, 0.05] / [0.05, 0.04, 0.05]
+  tablet                             app: ask -> opened, s       0.060     0.063  1.0517   [0.06, 0.06, 0.06] / [0.06, 0.06, 0.06]
+  tablet                             app: ask -> frame, s        0.238     0.241  1.0117   [0.24, 0.25, 0.23] / [0.24, 0.23, 0.26]
+  blocks_and_tables/metric           open + plan, s              0.035     0.058  1.6571   [0.04, 0.03, 0.04] / [0.04, 0.06, 0.07]
+  blocks_and_tables/metric           app: ask -> opened, s       0.047     0.045  0.9565   [0.04, 0.05, 0.05] / [0.05, 0.05, 0.05]
+  blocks_and_tables/metric           app: ask -> frame, s        0.242     0.231  0.9547   [0.23, 0.24, 0.25] / [0.25, 0.23, 0.23]
+  architectural/annotation_scaling_a open + plan, s              0.030     0.028  0.9333   [0.04, 0.03, 0.03] / [0.02, 0.03, 0.03]
+  architectural/annotation_scaling_a app: ask -> opened, s       0.040     0.041  1.0314   [0.04, 0.04, 0.04] / [0.04, 0.05, 0.04]
+  architectural/annotation_scaling_a app: ask -> frame, s        0.322     0.317  0.9857   [0.33, 0.3, 0.32] / [0.32, 0.32, 0.3]
+  
+  visualization_-_condominium_with_skyligh shapes and image hashes identical before/after, all rounds: True  (46016, ('8b12c54f0b0c', '1959f0dd89c5'))
+  visualization_-_conference_room          shapes and image hashes identical before/after, all rounds: True  (28753, ('30c25364a8f6', '18f37dedc294'))
+  tablet                                   shapes and image hashes identical before/after, all rounds: True  (28692, ('7401eaf602ca', '9cd1a11f7ea1'))
+  blocks_and_tables_-_metric               shapes and image hashes identical before/after, all rounds: True  (5149, ('542e38ddc020', '79e64fd2ed16'))
+  architectural_-_annotation_scaling_and_m shapes and image hashes identical before/after, all rounds: True  (13126, ('481622ef9a6f', 'd0bf6b0253d7'))
+
+The controls differ by tens of milliseconds a fresh process, both ways:
+blocks_and_tables read in 30-40 ms before and 40-70 ms after, the others
+the same. The change touches only NURBS surfaces, which these drawings do
+not have, and in the application they open within 5 % of before.
+
+Verdict: on the floor, #307 cuts opening the condominium sample from
+about 2 minutes 37 s to 1.5 s (0.0098, as on the development machine)
+and the conference room from 36.5 s to 0.78 s (0.021); in the
+application, to the first frame, 168 s to 1.8 s and 39.6 s to 1.0 s.
+Pixels and shapes identical to before on all five drawings. Nothing else
+changed.
