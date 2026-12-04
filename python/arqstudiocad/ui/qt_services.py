@@ -94,6 +94,18 @@ class QtUiServices:
             path += ".csv" if chosen == comma else ".xlsx"
         return self._remember(path)
 
+    def choose_mass_report_path(self, suggested: str) -> Path | None:
+        start = str(Path(self.last_folder) / suggested) if self.last_folder else suggested
+        path, _ = QFileDialog.getSaveFileName(
+            self._parent,
+            tr("Write analysis to a file"),
+            start,
+            tr("Mass properties files (*.mpr)"),
+        )
+        if path and not Path(path).suffix:
+            path += ".mpr"
+        return self._remember(path)
+
     def ask_save_changes(self, name: str) -> Literal["yes", "no", "cancel"]:
         buttons = (
             QMessageBox.StandardButton.Save

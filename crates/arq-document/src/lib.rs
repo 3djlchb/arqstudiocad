@@ -71,7 +71,7 @@ mod verify;
 
 pub use acis_write::Unwritable;
 pub use arq_kernel::ProfileError;
-pub use arq_kernel::{MassProperties, MeasureError};
+pub use arq_kernel::{MassProperties, MeasureError, SecondMoments};
 pub use block_copy::ClashChoice;
 pub use block_data::{BlockData, Currencies, Currency, Money};
 pub use blocks::{BlockDefinition, BlockInfo, BlockObjects, BlockReferences};

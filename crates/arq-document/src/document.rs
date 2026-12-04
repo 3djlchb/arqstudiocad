@@ -313,6 +313,13 @@ impl Document {
         self.cad.header.insertion_units
     }
 
+    /// How many decimals the drawing shows of a length (LUPREC, 0 to 8 as
+    /// AutoCAD keeps it): the precision of what is written for other CAD
+    /// applications, such as MASSPROP's report file.
+    pub fn linear_precision(&self) -> u8 {
+        u8::try_from(self.cad.header.linear_unit_precision.clamp(0, 8)).unwrap_or(4)
+    }
+
     /// Whether the drawing is plainly imperial: MEASUREMENT 0 and its
     /// INSUNITS an imperial unit (inches, feet, miles, microinches, mils,
     /// yards, US survey feet). Linetypes in millimetres are then loaded in

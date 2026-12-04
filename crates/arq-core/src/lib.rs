@@ -81,8 +81,8 @@ pub use arq_document::{
     Document, DrawItem, Entity, EntityId, EntityStyle, FileFormat, Grip, GripKind, Layer, LayerId,
     LineStyle, LinetypeComplexContent, LinetypeComplexDefinition, LinetypeDefinition,
     LinetypeRotationMode, Lineweight, LineweightSetting, MAX_TRANSPARENCY_PERCENT, MassProperties,
-    MatchSettings, MeasureError, Money, PlanGeometry, PolylineStyle, Shape, SolidMeasures,
-    SpaceItem, TextData, Transparency, TransparencySetting, Unmeasured,
+    MatchSettings, MeasureError, Money, PlanGeometry, PolylineStyle, SecondMoments, Shape,
+    SolidMeasures, SpaceItem, TextData, Transparency, TransparencySetting, Unmeasured,
 };
 pub use arq_document::{
     Combination, Combined, Extruded, KeptView, Producer, ProfileError, Revolved, Unextruded,

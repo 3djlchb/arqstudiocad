@@ -146,6 +146,10 @@ class FakeUi:
         self.asked.append(f"export {suggested}")
         return None
 
+    def choose_mass_report_path(self, suggested: str) -> Path | None:
+        self.asked.append(f"mass report {suggested}")
+        return None
+
     def ask_save_changes(self, name: str) -> Literal["yes", "no", "cancel"]:
         self.asked.append(f"changes {name}")
         return self.save_changes

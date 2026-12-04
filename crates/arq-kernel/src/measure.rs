@@ -70,6 +70,181 @@ pub struct MassProperties {
     pub centroid: Point3,
     /// The smallest box around it, along the axes.
     pub bounds: Bounds3,
+    /// Its second moments of volume about its centroid, from
+    /// [`Body::mass_properties_with_inertia`]; `None` from
+    /// [`Body::mass_properties`].
+    pub central: Option<SecondMoments>,
+}
+
+/// A body's second moments of volume about a point, `∫ξ²`, `∫η²`, `∫ζ²`,
+/// `∫ξη`, `∫ηζ`, `∫ζξ` of the offsets `(ξ, η, ζ)` from it: with a density
+/// of 1, as AutoCAD's MASSPROP takes it, the mass's too.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SecondMoments(pub [f64; 6]);
+
+impl SecondMoments {
+    /// The same moments about a point `offset` away from the centroid of
+    /// a body of `volume` (the parallel axis theorem): `∫(ξ+a)(η+b) =
+    /// ∫ξη + V a b`, the first moments about the centroid being nought.
+    pub fn moved(self, volume: f64, offset: [f64; 3]) -> SecondMoments {
+        let [a, b, c] = offset;
+        let [xx, yy, zz, xy, yz, zx] = self.0;
+        SecondMoments([
+            xx + volume * a * a,
+            yy + volume * b * b,
+            zz + volume * c * c,
+            xy + volume * a * b,
+            yz + volume * b * c,
+            zx + volume * c * a,
+        ])
+    }
+
+    /// The sum of two bodies' moments about the same point.
+    pub fn plus(self, other: SecondMoments) -> SecondMoments {
+        SecondMoments(std::array::from_fn(|i| self.0[i] + other.0[i]))
+    }
+
+    /// The moments of inertia about the axes through the point, as
+    /// AutoCAD reports them: `∫(η²+ζ²)`, `∫(ξ²+ζ²)`, `∫(ξ²+η²)`.
+    pub fn moments_of_inertia(self) -> [f64; 3] {
+        let [xx, yy, zz, ..] = self.0;
+        [yy + zz, xx + zz, xx + yy]
+    }
+
+    /// The products of inertia, as AutoCAD reports them: `∫ξη`, `∫ηζ`,
+    /// `∫ζξ`.
+    pub fn products_of_inertia(self) -> [f64; 3] {
+        let [.., xy, yz, zx] = self.0;
+        [xy, yz, zx]
+    }
+
+    /// The principal moments of inertia and their directions: the
+    /// eigenvalues and unit eigenvectors of the inertia tensor about the
+    /// point, each direction given to the axis it lies nearest (X, Y, Z in
+    /// turn), its largest component positive.
+    pub fn principal(self) -> [(f64, [f64; 3]); 3] {
+        let [xx, yy, zz, xy, yz, zx] = self.0;
+        let tensor = [
+            [yy + zz, -xy, -zx],
+            [-xy, xx + zz, -yz],
+            [-zx, -yz, xx + yy],
+        ];
+        let (values, vectors) = jacobi(tensor);
+        let mut found: Vec<(f64, [f64; 3])> = (0..3)
+            .map(|k| (values[k], [vectors[0][k], vectors[1][k], vectors[2][k]]))
+            .collect();
+        nearest_to_axes(&mut found);
+        for (_, v) in &mut found {
+            let largest = (0..3)
+                .max_by(|&a, &b| v[a].abs().total_cmp(&v[b].abs()))
+                .unwrap_or(0);
+            if v[largest] < 0.0 {
+                *v = v.map(|c| -c);
+            }
+        }
+        let mut out = [(0.0, [0.0; 3]); 3];
+        for (axis, slot) in out.iter_mut().enumerate() {
+            let k = (0..found.len())
+                .max_by(|&a, &b| found[a].1[axis].abs().total_cmp(&found[b].1[axis].abs()))
+                .unwrap_or(0);
+            *slot = found.remove(k);
+        }
+        out
+    }
+}
+
+/// Where principal moments are equal any directions square to one another
+/// in their plane (or anywhere, all three equal) are principal: those
+/// nearest the axes are taken, so a body symmetric about an axis, or a
+/// cube, reports the axes themselves.
+fn nearest_to_axes(found: &mut [(f64, [f64; 3])]) {
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let unit = |a: [f64; 3]| {
+        let l = dot(a, a).sqrt();
+        a.map(|c| c / l)
+    };
+    let largest = found.iter().map(|(v, _)| v.abs()).fold(0.0, f64::max);
+    let same = |a: f64, b: f64| (a - b).abs() <= 1e-9 * largest;
+    let axes = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    let (a, b, c) = (found[0].0, found[1].0, found[2].0);
+    if same(a, b) && same(b, c) {
+        for (slot, axis) in found.iter_mut().zip(axes) {
+            slot.1 = axis;
+        }
+        return;
+    }
+    // The one apart, and the equal pair.
+    let apart = if same(b, c) {
+        0
+    } else if same(a, c) {
+        1
+    } else if same(a, b) {
+        2
+    } else {
+        return;
+    };
+    let alone = unit(found[apart].1);
+    // The axis the lone direction lies nearest is its; the other two,
+    // squared to it, span the pair's plane.
+    let own = (0..3)
+        .max_by(|&i, &j| alone[i].abs().total_cmp(&alone[j].abs()))
+        .unwrap_or(0);
+    let others: Vec<usize> = (0..3).filter(|&i| i != own).collect();
+    let first = {
+        let e = axes[others[0]];
+        let along = dot(e, alone);
+        unit([
+            e[0] - along * alone[0],
+            e[1] - along * alone[1],
+            e[2] - along * alone[2],
+        ])
+    };
+    let second = [
+        alone[1] * first[2] - alone[2] * first[1],
+        alone[2] * first[0] - alone[0] * first[2],
+        alone[0] * first[1] - alone[1] * first[0],
+    ];
+    let pair: Vec<usize> = (0..3).filter(|&i| i != apart).collect();
+    found[pair[0]].1 = first;
+    found[pair[1]].1 = second;
+}
+
+/// The eigenvalues and eigenvectors (as columns) of a symmetric 3×3
+/// matrix, by Jacobi's rotations.
+fn jacobi(mut a: [[f64; 3]; 3]) -> ([f64; 3], [[f64; 3]; 3]) {
+    let mut v = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    let size: f64 = a.iter().flatten().map(|x| x * x).sum::<f64>().sqrt();
+    for _ in 0..64 {
+        let off = a[0][1].abs() + a[0][2].abs() + a[1][2].abs();
+        if off <= 1e-15 * size || size == 0.0 {
+            break;
+        }
+        for (p, q) in [(0, 1), (0, 2), (1, 2)] {
+            if a[p][q] == 0.0 {
+                continue;
+            }
+            let theta = (a[q][q] - a[p][p]) / (2.0 * a[p][q]);
+            let t = theta.signum() / (theta.abs() + (theta * theta + 1.0).sqrt());
+            let t = if theta == 0.0 { 1.0 } else { t };
+            let c = 1.0 / (t * t + 1.0).sqrt();
+            let s = t * c;
+            // A ← Jᵀ A J, V ← V J, J the rotation in the (p, q) plane.
+            for row in &mut a {
+                let (akp, akq) = (row[p], row[q]);
+                row[p] = c * akp - s * akq;
+                row[q] = s * akp + c * akq;
+            }
+            let (rp, rq) = (a[p], a[q]);
+            a[p] = std::array::from_fn(|k| c * rp[k] - s * rq[k]);
+            a[q] = std::array::from_fn(|k| s * rp[k] + c * rq[k]);
+            for row in &mut v {
+                let (vp, vq) = (row[p], row[q]);
+                row[p] = c * vp - s * vq;
+                row[q] = s * vp + c * vq;
+            }
+        }
+    }
+    ([a[0][0], a[1][1], a[2][2]], v)
 }
 
 /// Why a body could not be measured.
@@ -113,13 +288,16 @@ impl std::fmt::Display for MeasureError {
 impl std::error::Error for MeasureError {}
 
 /// The integrands, at once: area, volume, the three first moments of the
-/// volume (about the origin of the sums), and the three components of the
-/// outward vector area (nothing, for a closed body: a check).
-type Sums = [f64; 8];
+/// volume (about the origin of the sums), the three components of the
+/// outward vector area (nothing, for a closed body: a check), and the six
+/// second moments of the volume, `∫x²`, `∫y²`, `∫z²`, `∫xy`, `∫yz`, `∫zx`.
+type Sums = [f64; SUMS];
+const SUMS: usize = 14;
 const AREA: usize = 0;
 const VOLUME: usize = 1;
 const MOMENT: usize = 2;
 const NORMAL: usize = 5;
+const SECOND: usize = 8;
 
 fn add(total: &mut Sums, part: Sums, weight: f64) {
     for (t, p) in total.iter_mut().zip(part) {
@@ -159,7 +337,7 @@ fn integrate(
     breaks: &[f64],
     mut f: impl FnMut(f64) -> Sums,
 ) -> Sums {
-    let mut total = [0.0; 8];
+    let mut total = [0.0; SUMS];
     if a == b {
         return total;
     }
@@ -201,6 +379,9 @@ thread_local! {
 /// A face being integrated.
 struct FaceIntegral<'a> {
     chart: Chart<'a>,
+    /// Whether the second moments are integrated too (MASSPROP's
+    /// inertia); without them `G` is of a degree lower, sampled less.
+    second: bool,
     /// Where the moments are taken about.
     origin: Point3,
     /// +1 when `∂S/∂u × ∂S/∂v` points out of the face, −1 when in.
@@ -253,6 +434,25 @@ impl FaceIntegral<'_> {
             (_, &Chart::Sphere { r, .. }) => r * r * v.cos(),
             _ => n.length(),
         };
+        if !self.second {
+            return [
+                area,
+                x.dot(out) / 3.0,
+                0.5 * xx * xx * out.x(),
+                0.5 * xy * xy * out.y(),
+                0.5 * xz * xz * out.z(),
+                out.x(),
+                out.y(),
+                out.z(),
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+            ];
+        }
+        // ∫x² dV = ⅓∮ x³ n_x dA, ∫xy dV = ½∮ x²y n_x dA, and so on.
         [
             area,
             x.dot(out) / 3.0,
@@ -262,6 +462,12 @@ impl FaceIntegral<'_> {
             out.x(),
             out.y(),
             out.z(),
+            xx * xx * xx * out.x() / 3.0,
+            xy * xy * xy * out.y() / 3.0,
+            xz * xz * xz * out.z() / 3.0,
+            0.5 * xx * xx * xy * out.x(),
+            0.5 * xy * xy * xz * out.y(),
+            0.5 * xz * xz * xx * out.z(),
         ]
     }
 
@@ -294,7 +500,7 @@ impl FaceIntegral<'_> {
             // but for an elliptic section's area element, which they
             // integrate ever closer as the samples double.
             let even = |n: usize| {
-                let mut total = [0.0; 8];
+                let mut total = [0.0; SUMS];
                 for i in 0..n {
                     add(
                         &mut total,
@@ -309,7 +515,7 @@ impl FaceIntegral<'_> {
                 for n in [32, 64, 128, 256, 512, 1024] {
                     let next = even(n);
                     let settled =
-                        (0..8).all(|i| (next[i] - mean[i]).abs() <= 1e-14 * next[i].abs());
+                        (0..SUMS).all(|i| (next[i] - mean[i]).abs() <= 1e-14 * next[i].abs());
                     mean = next;
                     if settled {
                         break;
@@ -327,7 +533,7 @@ impl FaceIntegral<'_> {
         let Some(points) = &self.v_poly else {
             return self.mean_u(v);
         };
-        let mut total = [0.0; 8];
+        let mut total = [0.0; SUMS];
         for (k, &(vk, values)) in points.iter().enumerate() {
             let weight: f64 = points
                 .iter()
@@ -399,82 +605,103 @@ impl FaceIntegral<'_> {
 }
 
 /// `G` on a cone or cylinder, exactly: a trigonometric polynomial of
-/// degree 3 in `u` whose coefficients are polynomials of degree 3 in `v`
-/// (the position is of degree 1 in both, the normal too, the moments' `x²n`
-/// of degree 3; the area element `√(1 + k²) |r₀ + k v|` keeps its sign
-/// within a face, which never crosses its apex). Eight even samples in `u`
-/// give its Fourier coefficients and four Chebyshev points in `v` their
-/// polynomials, both exactly; `F̃` and `H` are then integrals in closed
-/// form, instead of a Gauss rule of up to 64 samples of `G` at every node
-/// of the loops.
+/// degree 4 in `u` whose coefficients are polynomials of degree 4 in `v`
+/// (the position is of degree 1 in both, the normal too, the first
+/// moments' `x²n` of degree 3, the second moments' `x³n` of degree 4; the
+/// area element `√(1 + k²) |r₀ + k v|` keeps its sign within a face, which
+/// never crosses its apex). Ten even samples in `u` give its Fourier
+/// coefficients and five Chebyshev points in `v` their polynomials, both
+/// exactly; `F̃` and `H` are then integrals in closed form, instead of a
+/// Gauss rule of up to 64 samples of `G` at every node of the loops.
 struct ConeTable {
     /// The middle and half width of the face's span of `v`: the
     /// polynomials are in `t = (v − mid) / half`, for their conditioning.
     mid: f64,
     half: f64,
     /// `coef[j][m]`: the coefficient of `t^j` times the `m`-th of `1, cos u,
-    /// sin u, cos 2u, sin 2u, cos 3u, sin 3u`.
-    coef: [[Sums; 7]; 4],
+    /// sin u, …, cos 4u, sin 4u`.
+    coef: [[Sums; CONE_U]; CONE_V],
 }
 
+/// The terms of [`ConeTable`] in `u` (degree 4) and `v` (degree 4).
+const CONE_U: usize = 9;
+const CONE_V: usize = 5;
+
 impl ConeTable {
-    /// The table of `integral`'s `G` over `v` in `[lo, hi]`.
+    /// The table of `integral`'s `G` over `v` in `[lo, hi]`: of degree 3
+    /// both ways without the second moments, 4 with them.
     fn new(integral: &FaceIntegral, lo: f64, hi: f64) -> Self {
         let (mid, half) = (
             (lo + hi) / 2.0,
             ((hi - lo) / 2.0).max(1e-9 * (1.0 + mid_abs(lo, hi))),
         );
+        let (points, terms) = if integral.second {
+            (CONE_V, CONE_U)
+        } else {
+            (CONE_V - 1, CONE_U - 2)
+        };
+        let samples_u = terms + 1;
         // Chebyshev coefficients in t of the Fourier coefficients in u.
-        let mut cheb = [[[0.0; 8]; 7]; 4];
-        for q in 0..4 {
-            let t = (PI * (2 * q + 1) as f64 / 8.0).cos();
-            let mut fourier = [[0.0; 8]; 7];
-            for i in 0..8 {
-                let u = TAU * i as f64 / 8.0;
+        let mut cheb = [[[0.0; SUMS]; CONE_U]; CONE_V];
+        for q in 0..points {
+            let t = (PI * (2 * q + 1) as f64 / (2 * points) as f64).cos();
+            let mut fourier = [[0.0; SUMS]; CONE_U];
+            for i in 0..samples_u {
+                let u = TAU * i as f64 / samples_u as f64;
                 let g = integral.g(u, mid + half * t);
-                add(&mut fourier[0], g, 1.0 / 8.0);
-                for m in 1..=3 {
+                add(&mut fourier[0], g, 1.0 / samples_u as f64);
+                for m in 1..=terms / 2 {
                     let (sin, cos) = (m as f64 * u).sin_cos();
-                    add(&mut fourier[2 * m - 1], g, cos / 4.0);
-                    add(&mut fourier[2 * m], g, sin / 4.0);
+                    add(&mut fourier[2 * m - 1], g, cos * 2.0 / samples_u as f64);
+                    add(&mut fourier[2 * m], g, sin * 2.0 / samples_u as f64);
                 }
             }
-            let chebyshev = [1.0, t, 2.0 * t * t - 1.0, 4.0 * t * t * t - 3.0 * t];
-            for (j, &tj) in chebyshev.iter().enumerate() {
-                let weight = if j == 0 { 0.25 } else { 0.5 };
-                for m in 0..7 {
+            let chebyshev = [
+                1.0,
+                t,
+                2.0 * t * t - 1.0,
+                4.0 * t * t * t - 3.0 * t,
+                8.0 * t * t * t * t - 8.0 * t * t + 1.0,
+            ];
+            for (j, &tj) in chebyshev.iter().enumerate().take(points) {
+                let weight = if j == 0 { 1.0 } else { 2.0 } / points as f64;
+                for m in 0..terms {
                     add(&mut cheb[j][m], fourier[m], weight * tj);
                 }
             }
         }
-        // T₀ = 1, T₁ = t, T₂ = 2t² − 1, T₃ = 4t³ − 3t, into powers of t.
-        let mut coef = [[[0.0; 8]; 7]; 4];
-        for m in 0..7 {
+        // T₀ = 1, T₁ = t, T₂ = 2t² − 1, T₃ = 4t³ − 3t, T₄ = 8t⁴ − 8t² + 1,
+        // into powers of t.
+        let mut coef = [[[0.0; SUMS]; CONE_U]; CONE_V];
+        for m in 0..terms {
             coef[0][m] = minus(cheb[0][m], cheb[2][m]);
             coef[1][m] = minus(cheb[1][m], scaled(cheb[3][m], 3.0));
             coef[2][m] = scaled(cheb[2][m], 2.0);
             coef[3][m] = scaled(cheb[3][m], 4.0);
+            if points > 4 {
+                add(&mut coef[0][m], cheb[4][m], 1.0);
+                add(&mut coef[2][m], cheb[4][m], -8.0);
+                coef[4][m] = scaled(cheb[4][m], 8.0);
+            }
         }
         Self { mid, half, coef }
     }
 
-    /// The powers `1, t, t², t³` at `v`.
-    fn powers(&self, v: f64) -> [f64; 4] {
+    /// The powers `1, t, …, t⁴` at `v`.
+    fn powers(&self, v: f64) -> [f64; CONE_V] {
         let t = (v - self.mid) / self.half;
-        [1.0, t, t * t, t * t * t]
+        let mut out = [1.0; CONE_V];
+        for j in 1..CONE_V {
+            out[j] = out[j - 1] * t;
+        }
+        out
     }
 
     /// `F̃(u, v) = ∫ (G − Ḡ) du` from `u0`: the terms without a mean,
     /// integrated.
     fn f_tilde(&self, u0: f64, u: f64, v: f64) -> Sums {
-        let mut basis = [0.0; 7];
-        for m in 1..=3 {
-            let mf = m as f64;
-            let ((s1, c1), (s0, c0)) = ((mf * u).sin_cos(), (mf * u0).sin_cos());
-            basis[2 * m - 1] = (s1 - s0) / mf;
-            basis[2 * m] = (c0 - c1) / mf;
-        }
-        let mut total = [0.0; 8];
+        let basis = trig_integrals::<CONE_U>(u0, u);
+        let mut total = [0.0; SUMS];
         for (j, tj) in self.powers(v).into_iter().enumerate() {
             for (&c, &b) in self.coef[j].iter().zip(&basis).skip(1) {
                 add(&mut total, c, tj * b);
@@ -486,8 +713,8 @@ impl ConeTable {
     /// `H(v) = ∫ Ḡ dv` from `base`.
     fn h(&self, base: f64, v: f64) -> Sums {
         let (from, to) = (self.powers(base), self.powers(v));
-        let mut total = [0.0; 8];
-        for j in 0..4 {
+        let mut total = [0.0; SUMS];
+        for j in 0..CONE_V {
             // ∫ t^j dv = half · t^(j+1) / (j + 1).
             let rise = (to[j] * to[1] - from[j] * from[1]) / (j + 1) as f64;
             add(&mut total, self.coef[j][0], self.half * rise);
@@ -497,31 +724,43 @@ impl ConeTable {
 }
 
 /// `G` on a sphere or torus, exactly: a trigonometric polynomial of degree
-/// 3 in `u` and 4 in `v` (the position and the unit normal are of degree 1
+/// 4 in `u` and 5 in `v` (the position and the unit normal are of degree 1
 /// in both, the area element `r² cos v` or `r (R + r cos v)` of degree 1 in
-/// `v`, the moments' `x²n` of degree 3 and 4). Eight even samples in `u`
-/// and ten in `v` give its Fourier coefficients exactly; `Ḡ`, `F̃` and `H`
-/// are then sums in closed form, instead of Gauss rules sampling `G` (`H`
-/// sampled `Ḡ`, itself 16 samples, up to 64 times at every loop node).
+/// `v`, the first moments' `x²n` of degree 3 and 4, the second moments'
+/// `x³n` of degree 4 and 5). Ten even samples in `u` and twelve in `v`
+/// give its Fourier coefficients exactly; `Ḡ`, `F̃` and `H` are then sums
+/// in closed form, instead of Gauss rules sampling `G` (`H` sampled `Ḡ`,
+/// itself 16 samples, up to 64 times at every loop node).
 struct AngleTable {
     /// `coef[m][l]`: the coefficient of the `m`-th of `1, cos u, sin u, …,
-    /// sin 3u` times the `l`-th of `1, cos v, sin v, …, sin 4v`.
-    coef: [[Sums; 9]; 7],
+    /// sin 4u` times the `l`-th of `1, cos v, sin v, …, sin 5v`.
+    coef: [[Sums; ANGLE_V]; ANGLE_U],
 }
+
+/// The terms of [`AngleTable`] in `u` (degree 4) and `v` (degree 5).
+const ANGLE_U: usize = 9;
+const ANGLE_V: usize = 11;
 
 impl AngleTable {
     /// The table of `integral`'s `G`.
+    /// Of degree 3 in `u` and 4 in `v` without the second moments.
     fn new(integral: &FaceIntegral) -> Self {
-        let mut coef = [[[0.0; 8]; 9]; 7];
-        for j in 0..10 {
-            let v = TAU * j as f64 / 10.0;
-            let wv = fourier_weights::<9>(v, 10);
-            for i in 0..8 {
-                let u = TAU * i as f64 / 8.0;
-                let wu = fourier_weights::<7>(u, 8);
+        let (terms_u, terms_v) = if integral.second {
+            (ANGLE_U, ANGLE_V)
+        } else {
+            (ANGLE_U - 2, ANGLE_V - 2)
+        };
+        let (samples_u, samples_v) = (terms_u + 1, terms_v + 1);
+        let mut coef = [[[0.0; SUMS]; ANGLE_V]; ANGLE_U];
+        for j in 0..samples_v {
+            let v = TAU * j as f64 / samples_v as f64;
+            let wv = fourier_weights::<ANGLE_V>(v, samples_v);
+            for i in 0..samples_u {
+                let u = TAU * i as f64 / samples_u as f64;
+                let wu = fourier_weights::<ANGLE_U>(u, samples_u);
                 let g = integral.g(u, v);
-                for (m, row) in coef.iter_mut().enumerate() {
-                    for (l, c) in row.iter_mut().enumerate() {
+                for (m, row) in coef.iter_mut().enumerate().take(terms_u) {
+                    for (l, c) in row.iter_mut().enumerate().take(terms_v) {
                         add(c, g, wu[m] * wv[l]);
                     }
                 }
@@ -532,8 +771,8 @@ impl AngleTable {
 
     /// `F̃(u, v) = ∫ (G − Ḡ) du` from `u0`.
     fn f_tilde(&self, u0: f64, u: f64, v: f64) -> Sums {
-        let (across, at) = (trig_integrals::<7>(u0, u), trig_values::<9>(v));
-        let mut total = [0.0; 8];
+        let (across, at) = (trig_integrals::<ANGLE_U>(u0, u), trig_values::<ANGLE_V>(v));
+        let mut total = [0.0; SUMS];
         for (row, &a) in self.coef.iter().zip(&across).skip(1) {
             for (&c, &b) in row.iter().zip(&at) {
                 add(&mut total, c, a * b);
@@ -544,8 +783,8 @@ impl AngleTable {
 
     /// `∫ Ḡ dv` from `base`.
     fn h(&self, base: f64, v: f64) -> Sums {
-        let along = trig_integrals::<9>(base, v);
-        let mut total = [0.0; 8];
+        let along = trig_integrals::<ANGLE_V>(base, v);
+        let mut total = [0.0; SUMS];
         for (&c, &a) in self.coef[0].iter().zip(&along) {
             add(&mut total, c, a);
         }
@@ -762,6 +1001,7 @@ fn integrate_face(
     index: usize,
     origin: Point3,
     fine: usize,
+    second: bool,
 ) -> Result<FaceResult, MeasureError> {
     let unsupported = |why| MeasureError::Unsupported { face: index, why };
     let chart = Chart::new(&face.surface);
@@ -846,6 +1086,7 @@ fn integrate_face(
         breaks: chart.breaks(),
         starts: (chart.u_start(), chart.v_start()),
         chart,
+        second,
         origin,
         sigma,
         periods,
@@ -854,7 +1095,7 @@ fn integrate_face(
         // An analytic surface's inner integrals are exact, or settle on their
         // own; only a spline's are refined with the loops.
         fine: if analytic { 1 } else { fine },
-        overall: [0.0; 8],
+        overall: [0.0; SUMS],
         v_poly: None,
         cone: None,
         angles: None,
@@ -889,7 +1130,7 @@ fn integrate_face(
             integral.tabulate(lo, hi);
         }
     }
-    let mut sums = [0.0; 8];
+    let mut sums = [0.0; SUMS];
     let mut complement = false;
     match periods {
         (None, None) => {
@@ -1062,6 +1303,7 @@ fn face_sums(
     index: usize,
     origin: Point3,
     size: f64,
+    second: bool,
 ) -> Result<FaceResult, MeasureError> {
     let scale = [
         size * size,
@@ -1072,15 +1314,22 @@ fn face_sums(
         size * size,
         size * size,
         size * size,
+        size.powi(5),
+        size.powi(5),
+        size.powi(5),
+        size.powi(5),
+        size.powi(5),
+        size.powi(5),
     ];
-    let mut previous = integrate_face(body, face, index, origin, 1)?;
+    let mut previous = integrate_face(body, face, index, origin, 1, second)?;
     if settles_at_once(body, face) {
         return Ok(previous);
     }
     for fine in [2, 4, 8, 16] {
-        let next = integrate_face(body, face, index, origin, fine)?;
+        let next = integrate_face(body, face, index, origin, fine, second)?;
         let within = if fine == 16 { 1e-9 } else { 1e-11 };
-        let settled = (0..8).all(|i| (next.sums[i] - previous.sums[i]).abs() <= within * scale[i]);
+        let settled =
+            (0..SUMS).all(|i| (next.sums[i] - previous.sums[i]).abs() <= within * scale[i]);
         if settled {
             return Ok(next);
         }
@@ -1114,6 +1363,17 @@ impl Body {
     /// The body's volume, surface area, centroid and bounds, if its faces
     /// close around a volume.
     pub fn mass_properties(&self) -> Result<MassProperties, MeasureError> {
+        self.measure(false)
+    }
+
+    /// As [`mass_properties`](Self::mass_properties), with its second
+    /// moments about its centroid too (MASSPROP's inertia): the integrals
+    /// a degree higher, sampled more.
+    pub fn mass_properties_with_inertia(&self) -> Result<MassProperties, MeasureError> {
+        self.measure(true)
+    }
+
+    fn measure(&self, second: bool) -> Result<MassProperties, MeasureError> {
         // The faces of its shells, each once.
         let mut faces: Vec<usize> = self
             .lumps()
@@ -1127,11 +1387,11 @@ impl Body {
         let reach = self.rough_bounds(&faces).ok_or(MeasureError::Empty)?;
         let origin = reach.center();
         let size = reach.size().length().max(f64::MIN_POSITIVE);
-        let mut total = [0.0; 8];
+        let mut total = [0.0; SUMS];
         let mut complements = Vec::with_capacity(faces.len());
         let mut poles = Vec::new();
         for &i in &faces {
-            let result = face_sums(self, &self.faces()[i], i, origin, size)?;
+            let result = face_sums(self, &self.faces()[i], i, origin, size, second)?;
             add(&mut total, result.sums, 1.0);
             complements.push((i, result.complement));
             poles.extend(result.poles);
@@ -1150,11 +1410,19 @@ impl Body {
             total[MOMENT + 2] / volume,
         )
         .map_err(|_| MeasureError::NotClosed { gap })?;
+        // About the centroid: the sums' moments, about `origin`, less the
+        // volume at the centroid's offset from it.
+        let central = second.then(|| {
+            let about_origin = SecondMoments(std::array::from_fn(|i| total[SECOND + i]));
+            let c = [shift.x(), shift.y(), shift.z()];
+            about_origin.moved(-volume, c)
+        });
         Ok(MassProperties {
             volume,
             area,
             centroid: origin + shift,
             bounds: self.exact_bounds(&complements, poles),
+            central,
         })
     }
 

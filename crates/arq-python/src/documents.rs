@@ -989,6 +989,13 @@ impl CadDocument {
         self.read(|cad| cad.document().insertion_units())
     }
 
+    /// How many decimals the drawing shows of a length (LUPREC, 0 to 8):
+    /// the precision of what is written for other CAD applications.
+    #[getter]
+    fn linear_precision(&self) -> PyResult<u8> {
+        self.read(|cad| cad.document().linear_precision())
+    }
+
     /// Whether the drawing is plainly imperial (MEASUREMENT 0 and imperial
     /// INSUNITS): millimetre linetypes are then loaded in inches.
     #[getter]

@@ -15,6 +15,7 @@ for files read from or written for another application (maintainer,
 
 import math
 from collections.abc import Callable, Generator
+from pathlib import Path
 from typing import Any
 
 from arqstudiocad.commands import (
@@ -73,23 +74,58 @@ def massprop(ctx: CommandContext) -> CommandScript:
             ctx.message(said(count))
     if measures.total is None:
         raise CommandCancelledError(tr("No solid could be measured."))
-    for line in report(measures.total, measures.solids):
+    lines = report(measures.total, measures.solids)
+    for line in lines:
         ctx.message(line)
+    write = yield ctx.choose(
+        tr("Write analysis to a file?"),
+        [Option("Y", tr("Yes")), Option("N", tr("No"))],
+        default="N",
+    )
+    if write != "Y":
+        return
+    suggested = f"{Path(document.name).stem or 'massprop'}.mpr"
+    if ctx.ui is not None:
+        path = ctx.ui.choose_mass_report_path(suggested)
+        if path is None:
+            return
+    else:
+        path = Path((yield ctx.ask(tr("File to write the analysis to (.mpr)"), default=suggested)))
+    # Written for other CAD applications: in their precision, the
+    # drawing's LUPREC, as AutoCAD writes it (maintainer, 2026-12-04).
+    written = report(measures.total, measures.solids, document.linear_precision)
+    try:
+        path.write_text("\n".join(written) + "\n", encoding="utf-8")
+    except OSError as error:
+        raise CommandCancelledError(
+            tr("The analysis could not be written: {reason}", reason=str(error))
+        ) from error
+    ctx.message(tr("Analysis written to {path}.", path=str(path)))
 
 
-def report(total: CadMassProperties, solids: int) -> list[str]:
-    """The lines of MASSPROP's report, its labels aligned."""
+def report(total: CadMassProperties, solids: int, decimals: int | None = None) -> list[str]:
+    """The lines of MASSPROP's report, its labels aligned: AutoCAD's, a
+    density of 1 making the mass the volume, with the surface area and the
+    solids counted too. On screen every digit that holds is shown;
+    ``decimals`` gives every value that many instead, as written for other
+    CAD applications."""
     low, high = total.bounds
     size = max(b - a for a, b in zip(low, high, strict=True))
     largest = max(abs(c) for c in (*low, *high))
     # A coordinate's digits count across the solids, not from the origin.
     length, area, volume = _places(size, largest), _places(total.area), _places(total.volume)
+    if decimals is not None:
+        length = area = volume = decimals
     labels = {
         "solids": tr("Solids:"),
+        "mass": tr("Mass:"),
         "volume": tr("Volume:"),
         "area": tr("Surface area:"),
         "bounds": tr("Bounding box:"),
         "centroid": tr("Centroid:"),
+        "moments": tr("Moments of inertia:"),
+        "products": tr("Products of inertia:"),
+        "radii": tr("Radii of gyration:"),
     }
     width = max(len(label) for label in labels.values()) + 2
 
@@ -99,6 +135,7 @@ def report(total: CadMassProperties, solids: int) -> list[str]:
     lines = [
         f"{'-' * 16}   {tr('SOLIDS')}   {'-' * 16}",
         row(labels["solids"], str(solids)),
+        row(labels["mass"], _fixed(total.volume, volume)),
         row(labels["volume"], _fixed(total.volume, volume)),
         row(labels["area"], _fixed(total.area, area)),
     ]
@@ -108,6 +145,33 @@ def report(total: CadMassProperties, solids: int) -> list[str]:
     for index, axis in enumerate("XYZ"):
         at = f"{axis}: {_fixed(total.centroid[index], length)}"
         lines.append(row(labels["centroid"] if index == 0 else "", at))
+    moments, products = total.moments_of_inertia, total.products_of_inertia
+    radii, principal = total.radii_of_gyration, total.principal_moments
+    if moments is None or products is None or radii is None or principal is None:
+        lines.append(tr("The inertia of a solid could not be measured precisely."))
+        return lines
+    inertia = _places(max(abs(v) for v in (*moments, *products)) or 1.0)
+    if decimals is not None:
+        inertia = decimals
+    for title, names, values in (
+        (labels["moments"], ("X", "Y", "Z"), moments),
+        (labels["products"], ("XY", "YZ", "ZX"), products),
+    ):
+        for index, name in enumerate(names):
+            at = f"{name}: {_fixed(values[index], inertia)}"
+            lines.append(row(title if index == 0 else "", at))
+    for index, axis in enumerate("XYZ"):
+        at = f"{axis}: {_fixed(radii[index], length)}"
+        lines.append(row(labels["radii"] if index == 0 else "", at))
+    lines.append(tr("Principal moments and X-Y-Z directions about centroid:"))
+    # About the centroid they are smaller: digits of their own.
+    central = _places(max(abs(v) for v, _ in principal) or 1.0)
+    if decimals is not None:
+        central = decimals
+    for name, (value, direction) in zip("IJK", principal, strict=True):
+        # Adding zero turns a rounded -0.0 into 0.0.
+        along = " ".join(f"{round(c, 4) + 0.0:.4f}" for c in direction)
+        lines.append(row("", f"{name}: {_fixed(value, central)} " + tr("along [{d}]", d=along)))
     return lines
 
 
