@@ -695,15 +695,50 @@ impl<'a> Painter<'a> {
     /// `None` for what is drawn by its plan shapes.
     fn own_points(&self, e: &EntityType, ctx: &Context) -> Option<Vec<Vec<Point3>>> {
         let paths = match e {
-            EntityType::Line(l) => vec![[l.start, l.end].into_iter().filter_map(point3).collect()],
-            EntityType::Point(p) => vec![point3(p.location).into_iter().collect()],
-            EntityType::Circle(c) => vec![ocs_arc(c.normal, c.center, c.radius, 0.0, TAU)],
+            // With a thickness, each drawn again that far along its normal,
+            // an edge up from its ends (ADR 0030 D1, as ADR 0038 D4 draws a
+            // polyline's).
+            EntityType::Line(l) => {
+                let path: Vec<Point3> = [l.start, l.end].into_iter().filter_map(point3).collect();
+                let posts = path.clone();
+                thickened(vec![path], l.normal, l.thickness, &posts)
+            }
+            EntityType::Point(p) => {
+                let at: Vec<Point3> = point3(p.location).into_iter().collect();
+                // A point with a thickness is a line up from it.
+                thickened(vec![at.clone()], p.normal, p.thickness, &at)
+                    .into_iter()
+                    .filter(|path| p.thickness == 0.0 || path.len() == 2)
+                    .collect()
+            }
+            EntityType::Circle(c) => {
+                let path = ocs_arc(c.normal, c.center, c.radius, 0.0, TAU);
+                // Edges up as many as the drawing's ISOLINES, as a solid
+                // cylinder's (at least four).
+                let n = self.isolines().max(4);
+                let posts: Vec<Point3> = (0..n)
+                    .flat_map(|k| {
+                        let t = TAU * k as f64 / n as f64;
+                        ocs_arc(c.normal, c.center, c.radius, t, t)
+                            .into_iter()
+                            .take(1)
+                    })
+                    .collect();
+                thickened(vec![path], c.normal, c.thickness, &posts)
+            }
             EntityType::Arc(a) => {
                 let mut end = a.end_angle;
                 while end <= a.start_angle {
                     end += TAU;
                 }
-                vec![ocs_arc(a.normal, a.center, a.radius, a.start_angle, end)]
+                let path = ocs_arc(a.normal, a.center, a.radius, a.start_angle, end);
+                let posts: Vec<Point3> = path
+                    .first()
+                    .into_iter()
+                    .chain(path.last())
+                    .copied()
+                    .collect();
+                thickened(vec![path], a.normal, a.thickness, &posts)
             }
             EntityType::Ellipse(el) => {
                 vec![ellipse_points(el).into_iter().filter_map(point3).collect()]
@@ -866,6 +901,17 @@ impl<'a> Painter<'a> {
         let mut parts = e.explode();
         if parts.is_empty() {
             parts = e.flatten();
+        }
+        // A polyline's pieces take its thickness; its walls are drawn once,
+        // for the whole polyline (ADR 0038 D4), not again for each piece.
+        if matches!(e, EntityType::LwPolyline(_)) {
+            for part in &mut parts {
+                match part {
+                    EntityType::Line(l) => l.thickness = 0.0,
+                    EntityType::Arc(a) => a.thickness = 0.0,
+                    _ => {}
+                }
+            }
         }
         if parts.is_empty() {
             return self.placeholder(e, color, out);
@@ -1468,6 +1514,35 @@ fn polyline_walls(p: &LwPolyline, raised: &[SpaceItem], color: Color) -> Vec<Spa
         }
     }
     out
+}
+
+/// `paths` and, with a `thickness`, the same again moved that far along
+/// `normal` and an edge between each of `posts` and its moved copy; a
+/// negative thickness goes the other way. Without one, `paths` alone.
+fn thickened(
+    mut paths: Vec<Vec<Point3>>,
+    normal: Vector3,
+    thickness: f64,
+    posts: &[Point3],
+) -> Vec<Vec<Point3>> {
+    let length = (normal.x * normal.x + normal.y * normal.y + normal.z * normal.z).sqrt();
+    if thickness == 0.0 || !thickness.is_finite() || !(length.is_finite() && length > 0.0) {
+        return paths;
+    }
+    let f = thickness / length;
+    let (dx, dy, dz) = (normal.x * f, normal.y * f, normal.z * f);
+    let moved = |q: &Point3| Point3::new(q.x() + dx, q.y() + dy, q.z() + dz).ok();
+    let tops: Vec<Vec<Point3>> = paths
+        .iter()
+        .map(|path| path.iter().filter_map(moved).collect())
+        .collect();
+    paths.extend(tops);
+    paths.extend(
+        posts
+            .iter()
+            .filter_map(|q| moved(q).map(|top| vec![*q, top])),
+    );
+    paths
 }
 
 /// A plan shape raised to the height `z`.
