@@ -40,7 +40,7 @@ pub use brep::{
 };
 pub use curve::{Curve, EllipseCurve, LineCurve};
 pub use measure::{MassProperties, MeasureError};
-pub use nurbs::{NurbsCurve, NurbsSurface};
+pub use nurbs::{NurbsCurve, NurbsSurface, SampleGrid};
 pub use primitives::{
     ExtrusionError, ProfileError, ProfilePiece, RevolutionError, RevolutionFrame,
 };

@@ -978,16 +978,20 @@ fn a_circle_on_a_tilted_plane_is_drawn_where_it_lies() {
     );
     let first = items[0].points.first().map(|&p| xyz(p));
     assert_eq!(first, items[0].points.last().map(|&p| xyz(p)), "closed");
+    // In plan, edge-on: a line on x = 7 from y -2 to 2, no longer its box
+    // (2026-12-03).
+    let plan = shapes(&doc);
     assert!(
-        matches!(
-            shapes(&doc)[..],
-            [DrawItem {
-                shape: Shape::Placeholder(_),
-                ..
-            }]
-        ),
-        "in plan, still its box"
+        !plan
+            .iter()
+            .any(|i| matches!(i.shape, Shape::Placeholder(_)))
     );
+    let ends: Vec<_> = lines(&plan).into_iter().flat_map(|(a, b)| [a, b]).collect();
+    assert!(
+        ends.iter().all(|&(x, y)| x == 7.0 && y.abs() <= 2.0),
+        "{ends:?}"
+    );
+    assert!(ends.contains(&(7.0, 2.0)) && ends.contains(&(7.0, -2.0)));
 }
 
 #[test]
@@ -1777,4 +1781,114 @@ fn a_blocks_contents_are_drawn_each_by_its_own_lineweight() {
     // The insert itself, at the top level, as the document gives it.
     let own: Vec<_> = doc.model_space_styles().map(|s| s.lineweight).collect();
     assert_eq!(own, [LineweightSetting::Hundredths(70)]);
+}
+
+#[test]
+fn a_plain_block_keeping_the_file_it_came_from_is_drawn_as_its_block() {
+    // Autodesk's DesignCenter blocks keep the file they were made from in
+    // the reference path, their flags plain: "Bathtub" in
+    // blocks_and_tables_-_metric.dwg holds "BATH_TUB_36X60". It was drawn
+    // as a reference to that file, its name in big letters and no tub
+    // (found 2026-11-29); AutoCAD tells a reference by its flags only.
+    let mut doc = Document::new();
+    let layer = doc.current_layer().id();
+    let plan = crate::entity::PlanGeometry::new(
+        arq_geometry::Line::new(p(0.0, 0.0), p(4.0, 0.0))
+            .unwrap()
+            .into(),
+    );
+    let edge = doc.add_entity(plan, layer).unwrap();
+    doc.create_block("TUB", p(0.0, 0.0), &[edge]).unwrap();
+    doc.insert_block("TUB", p(10.0, 0.0), 1.0, PI).unwrap();
+    doc.cad_mut()
+        .block_records
+        .get_mut("TUB")
+        .unwrap()
+        .xref_path = "BATH_TUB_36X60".into();
+    let drawing = shapes(&doc);
+    assert!(
+        !drawing.iter().any(|i| matches!(i.shape, Shape::Text(_))),
+        "no filename marker"
+    );
+    assert_eq!(
+        lines(&drawing),
+        [((0.0, 0.0), (4.0, 0.0)), ((10.0, 0.0), (6.0, 0.0))],
+        "the edge left in the model, and the tub, turned round"
+    );
+    assert!(
+        doc.block_names().contains(&"TUB".to_owned()),
+        "INSERT offers it"
+    );
+}
+
+/// What the plan draws for `e` alone.
+fn plan_of_one(e: EntityType) -> Vec<DrawItem> {
+    let mut cad = acadrust::CadDocument::new();
+    cad.add_entity(e).unwrap();
+    shapes(&Document::from_engine(cad))
+}
+
+#[test]
+fn a_polyline_on_a_vertical_plane_is_seen_edge_on() {
+    // In the condominium sample a closed polyline with an arc stands on the
+    // plane x = 289.5; its arc was drawn as a box (found 2026-11-28). Seen
+    // from above, as AutoCAD shows it, it is a line along y.
+    let mut poly = LwPolyline::new();
+    for (x, y, bulge) in [
+        (-3825.0, 55.0, 0.0),
+        (-3897.0, 55.0, 0.0),
+        (-3897.0, 190.0, -0.176),
+        (-3825.0, 190.0, 0.0),
+    ] {
+        poly.add_point_with_bulge(Vector2::new(x, y), bulge);
+    }
+    poly.is_closed = true;
+    poly.normal = Vector3::new(-1.0, 0.0, 0.0);
+    poly.elevation = -289.5;
+    let drawing = plan_of_one(EntityType::LwPolyline(poly));
+    assert!(
+        !drawing
+            .iter()
+            .any(|i| matches!(i.shape, Shape::Placeholder(_))),
+        "no box"
+    );
+    let ends: Vec<_> = lines(&drawing)
+        .into_iter()
+        .flat_map(|(a, b)| [a, b])
+        .collect();
+    assert!(!ends.is_empty(), "the arc is drawn");
+    assert!(
+        ends.iter().all(|&(x, _)| (x - 289.5).abs() < 1e-6),
+        "all on the plane, edge-on: {ends:?}"
+    );
+    // The plane's x axis runs along -y, its y axis up: the arc bulges up,
+    // unseen from above, and the polyline spans y 3825 to 3897.
+    let ys = ends.iter().map(|&(_, y)| y);
+    let (low, high) = ys.fold((f64::MAX, f64::MIN), |(l, h), y| (l.min(y), h.max(y)));
+    assert!(
+        (low - 3825.0).abs() < 1e-6 && (high - 3897.0).abs() < 1e-6,
+        "{low} {high}"
+    );
+}
+
+#[test]
+fn a_circle_on_a_tilted_plane_is_seen_from_above_as_its_projection() {
+    let mut circle = acadrust::entities::Circle::new();
+    let s = std::f64::consts::FRAC_1_SQRT_2;
+    circle.normal = Vector3::new(s, 0.0, s);
+    circle.radius = 2.0;
+    let drawing = plan_of_one(EntityType::Circle(circle));
+    assert!(
+        !drawing
+            .iter()
+            .any(|i| matches!(i.shape, Shape::Placeholder(_)))
+    );
+    let ends: Vec<_> = lines(&drawing)
+        .into_iter()
+        .flat_map(|(a, b)| [a, b])
+        .collect();
+    // Tilted 45° about y: x shrinks by cos 45°, y keeps the radius.
+    let max = |f: fn(&(f64, f64)) -> f64| ends.iter().map(f).fold(0.0, f64::max);
+    assert!((max(|p| p.0.abs()) - 2.0 * s).abs() < 1e-3, "{ends:?}");
+    assert!((max(|p| p.1.abs()) - 2.0).abs() < 1e-3);
 }

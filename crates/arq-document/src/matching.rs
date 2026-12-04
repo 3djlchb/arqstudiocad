@@ -3,7 +3,10 @@
 //! properties every entity has (color, layer, linetype, linetype scale,
 //! lineweight, transparency) and its thickness; a polyline's width and
 //! linetype generation; a text's style, height, width factor and oblique
-//! angle.
+//! angle; the plot style, material and shadow display; a hatch's pattern;
+//! a table's and a multileader's style (maintainer, 2026-12-02). A
+//! dimension's style waits for dimensions to be drawn again from it
+//! (milestone 04.2): given now, it would still be drawn as it was.
 
 use acadrust::EntityType;
 use acadrust::entities::LwPolyline;
@@ -38,6 +41,20 @@ pub struct MatchSettings {
     /// the text style and height, and, where both have them, the width
     /// factor and oblique angle; never the justification or the rotation.
     pub text: bool,
+    /// The plot style, in a drawing that names its plot styles.
+    pub plot_style: bool,
+    /// The material a 3D object is rendered with.
+    pub material: bool,
+    /// Whether an object casts and receives shadows.
+    pub shadow: bool,
+    /// Between hatches, everything but the origin, as AutoCAD: the
+    /// pattern and its kind, angle, scale and double lines, a solid fill
+    /// or a gradient.
+    pub hatch: bool,
+    /// Between tables, the table style.
+    pub table: bool,
+    /// Between multileaders, the multileader style.
+    pub multileader: bool,
 }
 
 impl MatchSettings {
@@ -52,6 +69,12 @@ impl MatchSettings {
         thickness: false,
         polyline: false,
         text: false,
+        plot_style: false,
+        material: false,
+        shadow: false,
+        hatch: false,
+        table: false,
+        multileader: false,
     };
 
     /// Every property, as AutoCAD starts.
@@ -65,6 +88,12 @@ impl MatchSettings {
         thickness: true,
         polyline: true,
         text: true,
+        plot_style: true,
+        material: true,
+        shadow: true,
+        hatch: true,
+        table: true,
+        multileader: true,
     };
 }
 
@@ -199,6 +228,34 @@ fn give_look(to: &mut EntityType, look: &TextLook) -> bool {
     changed
 }
 
+/// Where a hatch's pattern starts: its first line's base point, at which
+/// AutoCAD's patterns begin their first line (0,0 in their definition),
+/// so the hatch's origin.
+fn pattern_origin(hatch: &acadrust::entities::Hatch) -> Option<acadrust::types::Vector2> {
+    hatch.pattern.lines.first().map(|line| line.base_point)
+}
+
+/// Gives hatch `to` the look of hatch `from`, all but its origin, as
+/// AutoCAD: the pattern's lines moved to start where `to`'s did. True when
+/// that changed it.
+fn give_hatch(from: &acadrust::entities::Hatch, to: &mut acadrust::entities::Hatch) -> bool {
+    let mut pattern = from.pattern.clone();
+    if let (Some(source), Some(target)) = (pattern_origin(from), pattern_origin(to)) {
+        let shift = target - source;
+        for line in &mut pattern.lines {
+            line.base_point = line.base_point + shift;
+        }
+    }
+    let mut changed = put(&mut to.pattern, pattern);
+    changed |= put(&mut to.pattern_type, from.pattern_type);
+    changed |= put(&mut to.pattern_angle, from.pattern_angle);
+    changed |= put(&mut to.pattern_scale, from.pattern_scale);
+    changed |= put(&mut to.is_double, from.is_double);
+    changed |= put(&mut to.is_solid, from.is_solid);
+    changed |= put(&mut to.gradient_color, from.gradient_color.clone());
+    changed
+}
+
 impl Document {
     /// Gives entity `target` the properties of entity `source` that
     /// `settings` names (MATCHPROP): those of every entity, the thickness
@@ -252,6 +309,17 @@ impl Document {
             if settings.transparency {
                 changed |= put(&mut c.transparency, common.transparency);
             }
+            if settings.plot_style {
+                changed |= put(&mut c.plotstyle_flags, common.plotstyle_flags);
+                changed |= put(&mut c.plotstyle_handle, common.plotstyle_handle);
+            }
+            if settings.material {
+                changed |= put(&mut c.material_flags, common.material_flags);
+                changed |= put(&mut c.material_handle, common.material_handle);
+            }
+            if settings.shadow {
+                changed |= put(&mut c.shadow_flags, common.shadow_flags);
+            }
         }
         if settings.thickness
             && let (Some(value), Some(field)) = (thickness(&from), thickness_mut(to))
@@ -274,6 +342,21 @@ impl Document {
             && let Some(look) = text_look(&from)
         {
             changed |= give_look(to, &look);
+        }
+        if settings.hatch
+            && let (EntityType::Hatch(from), EntityType::Hatch(to)) = (&from, &mut *to)
+        {
+            changed |= give_hatch(from, to);
+        }
+        if settings.table
+            && let (EntityType::Table(from), EntityType::Table(to)) = (&from, &mut *to)
+        {
+            changed |= put(&mut to.table_style_handle, from.table_style_handle);
+        }
+        if settings.multileader
+            && let (EntityType::MultiLeader(from), EntityType::MultiLeader(to)) = (&from, &mut *to)
+        {
+            changed |= put(&mut to.style_handle, from.style_handle);
         }
         if changed {
             // The copy still holds the bytes the target was read from, which

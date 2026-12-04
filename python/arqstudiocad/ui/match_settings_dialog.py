@@ -1,6 +1,7 @@
 """MATCHPROP's Property Settings, as AutoCAD's: which properties the source
 gives, basic and special, each a check box (docs/design/matchprop-command.md).
-Only the properties the drawing model holds are offered."""
+One the application cannot give yet is shown greyed, its tooltip saying
+why (maintainer, 2026-12-02)."""
 
 from collections.abc import Collection
 
@@ -14,7 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from arqstudiocad.commands.matchprop import BASIC, SPECIAL, setting_label
+from arqstudiocad.commands.matchprop import BASIC, SPECIAL, setting_label, unavailable
 from arqstudiocad.i18n import tr
 
 
@@ -26,14 +27,22 @@ class MatchSettingsDialog(QDialog):
         self.setObjectName("match_settings_dialog")
         self.setWindowTitle(tr("Property Settings"))
         self.boxes: dict[str, QCheckBox] = {}
+        #: The properties shown greyed, not given yet.
+        self.unavailable: dict[str, QCheckBox] = {}
         layout = QVBoxLayout(self)
         for title, names in ((tr("Basic Properties"), BASIC), (tr("Special Properties"), SPECIAL)):
             group = QGroupBox(title)
             grid = QGridLayout(group)
             for k, name in enumerate(names):
                 box = QCheckBox(setting_label(name))
-                box.setChecked(name in chosen)
-                self.boxes[name] = box
+                reason = unavailable(name)
+                if reason is None:
+                    box.setChecked(name in chosen)
+                    self.boxes[name] = box
+                else:
+                    box.setEnabled(False)
+                    box.setToolTip(reason)
+                    self.unavailable[name] = box
                 grid.addWidget(box, k // 2, k % 2)
             layout.addWidget(group)
         buttons = QDialogButtonBox(

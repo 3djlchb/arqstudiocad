@@ -535,3 +535,22 @@ fn a_nested_references_attributes_follow_their_copied_definitions() {
     assert_eq!(linked, [definition(&doc)]);
     assert_ne!(definition(&doc), definition(&source));
 }
+
+#[test]
+fn a_nested_block_keeping_the_file_it_came_from_is_copied_as_a_block() {
+    // A plain block can keep the file it was made from (DesignCenter's
+    // do); only its flags make it an external reference.
+    let mut source = template();
+    source
+        .cad_mut()
+        .block_records
+        .get_mut("SILLA")
+        .unwrap()
+        .xref_path = "CHAIR_FROM_DESIGNCENTER".into();
+    let mut doc = Document::new();
+    doc.copy_block(&source, "MESA", &none()).unwrap();
+    assert_eq!(
+        lines(&doc, "SILLA"),
+        [(m(0, 0), m(0, 1)), (m(0, 0), m(1, 0))]
+    );
+}

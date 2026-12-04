@@ -1644,6 +1644,12 @@ impl CadDocument {
                 "thickness" => &mut chosen.thickness,
                 "polyline" => &mut chosen.polyline,
                 "text" => &mut chosen.text,
+                "plotstyle" => &mut chosen.plot_style,
+                "material" => &mut chosen.material,
+                "shadow" => &mut chosen.shadow,
+                "hatch" => &mut chosen.hatch,
+                "table" => &mut chosen.table,
+                "multileader" => &mut chosen.multileader,
                 other => {
                     return Err(PyValueError::new_err(format!(
                         "unknown MATCHPROP setting: {other}"

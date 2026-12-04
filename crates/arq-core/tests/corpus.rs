@@ -18,13 +18,22 @@
 //!
 //! The last two fail when their folder is missing or empty: a check that
 //! inspects nothing is a failure (contract §12).
+//!
+//! Besides, each editing operation alone (move, rotate, scale, mirror,
+//! copy, array, explode, color, layer, linetype, linetype scale, match
+//! properties) is applied to everything a freshly opened drawing holds,
+//! as read, then saved and read back as DWG and DXF, and undone: on a
+//! generated drawing read back from DWG with every `cargo test`, on the
+//! codec samples (`codec`) and on `ARQ_CORPUS_DIR` (`local`).
 
 use std::fmt::Write as _;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
-use arq_core::{CadDocument, Color, Document, Entity, EntityId, Layer, LayerId, Shape};
-use arq_geometry::{Point2, Tolerance, Vector2};
+use arq_core::{
+    CadDocument, Color, Document, Entity, EntityId, Layer, LayerId, MatchSettings, Shape,
+};
+use arq_geometry::{Line, Point2, Tolerance, Vector2};
 
 /// DXF versions the codec writes; DWG starts at R13 (AC1012).
 const VERSIONS: [&str; 9] = [
@@ -1164,6 +1173,291 @@ fn codec_samples_name_their_producer() {
         .map(|&(name, key)| (name, key.to_owned()))
         .collect();
     assert_eq!(found, wanted);
+}
+
+// Every edit of a read drawing (maintainer, 2026-12-03). MATCHPROP once
+// wrote its targets on copies that kept the bytes they were read with, so
+// a drawing read from DWG was saved as it came and the safe save refused
+// it (#302). Each editing operation is applied here, alone, to everything
+// in a freshly opened drawing it applies to, the entities as they were
+// read; the drawing is then saved as DWG and DXF, read back and compared,
+// and undone.
+
+/// An editing operation, by the name its undo step takes.
+struct Edit {
+    name: &'static str,
+    /// Whether it is made of several operations, gathered into one undo
+    /// step as a command gathers them; one that tries and undoes cannot be.
+    grouped: bool,
+    /// Applies it to `ids` (unlocked, in model space) of `cad`; `Ok(false)`
+    /// when none of them is one it applies to.
+    apply: fn(&mut CadDocument, &[Entity]) -> Result<bool, String>,
+}
+
+fn ids(entities: &[Entity], keep: impl Fn(&Entity) -> bool) -> Vec<EntityId> {
+    entities
+        .iter()
+        .filter(|e| keep(e))
+        .map(Entity::id)
+        .collect()
+}
+
+fn done<T>(r: arq_core::CadResult<T>) -> Result<bool, String> {
+    r.map(|_| true).map_err(|e| e.to_string())
+}
+
+fn transformable(entities: &[Entity]) -> Vec<EntityId> {
+    ids(entities, Entity::is_transformable)
+}
+
+const EDITS: &[Edit] = &[
+    Edit {
+        grouped: true,
+        name: "MOVE",
+        apply: |cad, es| {
+            let ids = transformable(es);
+            if ids.is_empty() {
+                return Ok(false);
+            }
+            done(cad.move_entities(&ids, Vector2::new(1.5, -2.25).expect("finite")))
+        },
+    },
+    Edit {
+        grouped: true,
+        name: "ROTATE",
+        apply: |cad, es| {
+            let ids = transformable(es);
+            if ids.is_empty() {
+                return Ok(false);
+            }
+            done(cad.rotate_entities(&ids, p(3.0, -1.0), 0.5))
+        },
+    },
+    Edit {
+        grouped: true,
+        name: "SCALE",
+        apply: |cad, es| {
+            let ids = transformable(es);
+            if ids.is_empty() {
+                return Ok(false);
+            }
+            done(cad.scale_entities(&ids, p(3.0, -1.0), 1.5))
+        },
+    },
+    Edit {
+        grouped: true,
+        name: "MIRROR",
+        apply: |cad, es| {
+            let ids = transformable(es);
+            if ids.is_empty() {
+                return Ok(false);
+            }
+            let axis = Line::new(p(0.0, 0.0), p(1.0, 2.0)).expect("a line");
+            done(cad.mirror_entities(&ids, axis))
+        },
+    },
+    Edit {
+        grouped: true,
+        name: "COPY",
+        apply: |cad, es| {
+            let ids = transformable(es);
+            if ids.is_empty() {
+                return Ok(false);
+            }
+            done(cad.copy_entities(&ids, Vector2::new(40.0, 0.0).expect("finite")))
+        },
+    },
+    Edit {
+        grouped: true,
+        name: "ARRAY",
+        apply: |cad, es| {
+            let ids = transformable(es);
+            if ids.is_empty() {
+                return Ok(false);
+            }
+            done(cad.rectangular_array(&ids, 2, 2, 30.0, 40.0, 0.0))
+        },
+    },
+    Edit {
+        grouped: false,
+        name: "EXPLODE",
+        apply: |cad, es| {
+            let ids = ids(es, |e| e.kind() == "INSERT");
+            if ids.is_empty() {
+                return Ok(false);
+            }
+            // One that cannot be exploded refuses the whole command: each is
+            // tried alone and undone, then those that can are exploded at once.
+            let mut can = Vec::new();
+            for id in ids {
+                if cad.explode_entities(&[id]).is_ok() {
+                    cad.undo().map_err(|e| e.to_string())?;
+                    can.push(id);
+                }
+            }
+            if can.is_empty() {
+                return Ok(false);
+            }
+            done(cad.explode_entities(&can))
+        },
+    },
+    Edit {
+        grouped: true,
+        name: "COLOR",
+        apply: |cad, es| done(cad.set_entity_color(&ids(es, |_| true), Color::Index(5))),
+    },
+    Edit {
+        grouped: true,
+        name: "LAYER",
+        apply: |cad, es| {
+            let mut name = "ARQ-EVERY-EDIT".to_owned();
+            while cad.document().layer_by_name(&name).is_some() {
+                name.push('X');
+            }
+            let (layer, _) = cad.create_layer(&name).map_err(|e| e.to_string())?;
+            done(cad.set_entity_layer(&ids(es, |_| true), layer))
+        },
+    },
+    Edit {
+        grouped: true,
+        name: "LINETYPE",
+        // ByBlock, which hardly any drawing gives all its entities.
+        apply: |cad, es| done(cad.set_entity_linetype(&ids(es, |_| true), "ByBlock")),
+    },
+    Edit {
+        grouped: true,
+        name: "LTSCALE",
+        apply: |cad, es| done(cad.set_entity_linetype_scale(&ids(es, |_| true), 2.5)),
+    },
+    Edit {
+        grouped: true,
+        name: "MATCHPROP",
+        apply: |cad, es| {
+            let Some((source, targets)) = es.split_first() else {
+                return Ok(false);
+            };
+            if targets.is_empty() {
+                return Ok(false);
+            }
+            // A source of its own look, so every target takes something.
+            cad.set_entity_color(&[source.id()], Color::Index(6))
+                .map_err(|e| e.to_string())?;
+            cad.set_entity_linetype_scale(&[source.id()], 3.25)
+                .map_err(|e| e.to_string())?;
+            let targets: Vec<EntityId> = targets.iter().map(Entity::id).collect();
+            done(cad.match_properties(source.id(), &targets, MatchSettings::ALL))
+        },
+    },
+];
+
+/// Each edit alone on a freshly opened `path`: saved as DWG and DXF, read
+/// back the same, undone exactly.
+fn check_every_edit(path: PathBuf, dir: &Path) -> Result<String, Vec<String>> {
+    let mut problems = Vec::new();
+    let mut applied = Vec::new();
+    for edit in EDITS {
+        let mut cad = CadDocument::open(&path).map_err(|e| vec![format!("open: {e}")])?;
+        let doc = cad.document();
+        let locked = |e: &Entity| doc.layer_by_name(e.layer()).is_some_and(|l| l.is_locked());
+        let entities: Vec<Entity> = doc.entities().into_iter().filter(|e| !locked(e)).collect();
+        if entities.is_empty() {
+            return Ok("nothing to edit".to_owned());
+        }
+        let before = observe(cad.document());
+        // One undo step, as a command makes it.
+        if edit.grouped {
+            cad.begin_group(edit.name);
+        }
+        let outcome = (edit.apply)(&mut cad, &entities);
+        if edit.grouped
+            && let Err(e) = cad.end_group()
+        {
+            problems.push(format!("{}: end group: {e}", edit.name));
+            continue;
+        }
+        match outcome {
+            Ok(false) => continue,
+            Ok(true) => applied.push(edit.name),
+            Err(e) => {
+                problems.push(format!("{}: {e}", edit.name));
+                continue;
+            }
+        }
+        if let Err(e) = model_in_step(cad.document(), &format!("after {}", edit.name)) {
+            problems.push(e);
+        }
+        if observe(cad.document()) == before {
+            problems.push(format!("{}: changed nothing", edit.name));
+        }
+        for ext in ["dwg", "dxf"] {
+            match save_and_reopen(&cad, dir, edit.name, ext) {
+                Ok(differences) => problems.extend(
+                    differences
+                        .into_iter()
+                        .map(|d| format!("{} saved as {ext}: {d}", edit.name)),
+                ),
+                Err(e) => problems.push(format!("{}: {e}", edit.name)),
+            }
+        }
+        match cad.undo() {
+            Err(e) => problems.push(format!("{} undo: {e}", edit.name)),
+            Ok(_) if observe(cad.document()) != before => {
+                problems.push(format!("{} undo: not as it was", edit.name));
+            }
+            Ok(_) => {}
+        }
+    }
+    if problems.is_empty() {
+        Ok(applied.join(" "))
+    } else {
+        Err(problems)
+    }
+}
+
+#[test]
+#[ignore = "needs the codec samples: uv run python tools/fetch_codec_samples.py"]
+fn codec_samples_survive_every_edit() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/corpus/acadrust");
+    assert!(
+        root.is_dir(),
+        "{} is missing: run `uv run python tools/fetch_codec_samples.py`",
+        root.display()
+    );
+    run_all(drawings_in(&root), check_every_edit);
+}
+
+/// Every edit on a generated drawing read back from DWG, its entities
+/// holding the bytes they were read with: runs with every `cargo test`.
+#[test]
+fn generated_drawings_read_from_dwg_survive_every_edit() {
+    let items = ["AC1015", "AC1032"]
+        .iter()
+        .map(|v| (format!("generated {v}"), *v))
+        .collect();
+    run_all(items, |version, dir| {
+        let path = dir.join(format!("generated-{version}.dwg"));
+        generated(version)
+            .document()
+            .snapshot()
+            .save_accepting(&path, |_| true)
+            .map_err(|e| vec![format!("save: {e}")])?;
+        check_every_edit(path, dir)
+    });
+}
+
+/// Every edit on the real drawings named by `ARQ_CORPUS_DIR`.
+#[test]
+#[ignore = "needs ARQ_CORPUS_DIR: real drawings (a folder or one file), never committed"]
+fn local_drawings_survive_every_edit() {
+    let root = std::env::var_os("ARQ_CORPUS_DIR")
+        .map(PathBuf::from)
+        .expect("set ARQ_CORPUS_DIR to a .dwg/.dxf file or a folder of them");
+    let items = if root.is_file() {
+        vec![(root.display().to_string(), root)]
+    } else {
+        drawings_in(&root)
+    };
+    run_all(items, check_every_edit);
 }
 
 /// Drawings AutoCAD saved, named by `ARQ_AUTOCAD_DIR` (Autodesk's own

@@ -161,7 +161,10 @@ Each choice marked *(maintainer)* was made by the maintainer on
 - The document gains a 3D drawing of every entity beside its plan one; it
   is derived data, never saved.
 - 2D entities on tilted planes (read-only, ADR 0011 D3.3) are drawn where
-  they lie in 3D; the plan shows them as now.
+  they lie in 3D; the plan shows them as now. Since 2026-12-03 a circle or
+  arc on a tilted plane is drawn in plan by the same points projected, as
+  it is seen from above (edge-on a line when its plane stands upright),
+  no longer as its box; it stays read-only.
 - Selection and zoom gain a projection; snaps and grips keep their plan
   code until the user coordinate systems arrive.
 
