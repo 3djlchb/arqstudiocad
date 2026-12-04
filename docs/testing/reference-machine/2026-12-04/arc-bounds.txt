@@ -37,7 +37,7 @@ the entries past it are asked.
 == Pixels
 
 CadView.render's image hashed at zoom extents and 20 times closer on the
-four drawings above, linetypes and glass (generated), and eight more of
+four drawings above, linetypes and glass (generated), and seven more of
 Autodesk's samples (lineweights, colorwh, blocks_and_tables_-_metric,
 architectural_-_annotation_scaling_and_multileaders,
 visualization_-_conference_room, civil_example-imperial,
