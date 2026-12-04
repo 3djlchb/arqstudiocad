@@ -1,0 +1,60 @@
+Shapes not boxed again once their entry is seen whole, on the reference
+machine, 2026-12-04
+
+LMDE 7, Linux 6.12.118, Intel Core i7-2600, GeForce GT 730 on nouveau,
+Mesa 25.0.7 (OpenGL 4.3), X11 (Cinnamon) at 1920 x 1080 and 60 Hz.
+Desktop idle. The CPU only: no GPU run.
+
+Found while ranking the performance leftovers: perf put about 12 % of a
+CPU frame of 100,000 arcs and circles in Arc::bounds and its angle
+normalization (fmod). The trace boxed every shape again in each pass,
+after its entry's box had passed the cull. An entry of one shape (its box
+is that shape's) or seen whole has every shape in view, so none is boxed
+again now; the GPU's retained geometry does the same for its region.
+
+Builds: main f020495 and the branch at 5db2ffb, release, in copies of
+their own.
+
+Drawings: arcs, 50,000 circles and 50,000 arcs of 270 degrees, radius 8,
+on a 25-unit grid (generated); plain and weights (2026-11-29); and
+Autodesk's tablet.dwg, read in place.
+
+Harnesses, kept outside the repository (SHA-256):
+  arcs_fixture.py     9315002d3d7fcad72360bc07febeeb11f268246d4547e52e11b066487fff26ef
+  tr_render_bench.py  b37c0edb01eec4fa853b58634055fe783932c1afccc39c7e430a67e72c2406f8
+  render_hash.py      e5be9a413920a7d4d704bd6911a944e931c74082cbaa6a13f3aa9c6ec06069fb
+tr_render_bench.py times CadView.render on the CPU without Qt, the median
+of 200 renders at zoom extents and 20 times closer, a 1098 x 347 view;
+five rounds alternated.
+
+== Found while measuring, and fixed before the numbers below
+
+The first version asked whether an entry is seen whole within the cull
+of entries out of view: views seen close, where most of 100,000 entries
+are culled, took 5-14 % longer. The cull stays as it was now, and only
+the entries past it are asked.
+
+== Pixels
+
+CadView.render's image hashed at zoom extents and 20 times closer on the
+four drawings above, linetypes and glass (generated), and eight more of
+Autodesk's samples (lineweights, colorwh, blocks_and_tables_-_metric,
+architectural_-_annotation_scaling_and_multileaders,
+visualization_-_conference_room, civil_example-imperial,
+mechanical_example-imperial): all 26 images identical to main's.
+
+== CPU renders (ms, medians of five rounds; ratio branch / main)
+
+  drawing      view      main f020495  branch 5db2ffb  ratio   each round, main / branch
+  arcs.dxf     extents         17.535          12.224  0.697   [18.032, 17.531, 17.542, 17.496, 17.535] / [12.163, 12.258, 12.248, 12.207, 12.224]
+  arcs.dxf     detail           3.236           3.199  0.989   [3.253, 3.2, 3.236, 3.264, 3.23] / [3.189, 3.227, 3.199, 3.199, 3.219]
+  plain.dxf    extents         13.687          13.311  0.973   [13.687, 13.694, 13.685, 13.638, 13.78] / [13.311, 13.323, 13.218, 13.27, 13.324]
+  plain.dxf    detail           1.730           1.721  0.995   [1.709, 1.737, 1.73, 1.711, 1.735] / [1.725, 1.727, 1.708, 1.721, 1.718]
+  weights.dxf  extents         14.213          13.743  0.967   [14.238, 14.139, 14.216, 14.213, 14.181] / [13.796, 13.743, 13.776, 13.735, 13.686]
+  weights.dxf  detail           1.820           1.806  0.992   [1.82, 1.825, 1.825, 1.813, 1.815] / [1.816, 1.797, 1.824, 1.806, 1.79]
+  tablet.dwg   extents          6.749           6.401  0.948   [6.76, 6.722, 6.776, 6.749, 6.729] / [6.352, 6.448, 6.418, 6.346, 6.401]
+  tablet.dwg   detail           1.332           1.341  1.007   [1.332, 1.326, 1.35, 1.356, 1.322] / [1.337, 1.341, 1.353, 1.333, 1.347]
+
+Verdict: 100,000 arcs and circles at extents from 17.5 to 12.2 ms a
+render (0.70), within a frame now; the other drawings at extents 3-5 %
+faster; seen close, unchanged (0.99-1.01). Pixels identical.
