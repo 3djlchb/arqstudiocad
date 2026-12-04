@@ -1892,3 +1892,92 @@ fn a_circle_on_a_tilted_plane_is_seen_from_above_as_its_projection() {
     assert!((max(|p| p.0.abs()) - 2.0 * s).abs() < 1e-3, "{ends:?}");
     assert!((max(|p| p.1.abs()) - 2.0).abs() < 1e-3);
 }
+
+// Thickness in the 3D views (ADR 0030 D1): lines, arcs, circles and
+// points drawn again that far along their normal, an edge up from their
+// ends; the plan unchanged.
+
+/// Each path in space as rounded points.
+fn paths(doc: &Document) -> Vec<Vec<(f64, f64, f64)>> {
+    in_space(doc)
+        .iter()
+        .map(|item| item.points.iter().map(|&p| xyz(p)).collect())
+        .collect()
+}
+
+#[test]
+fn a_line_with_thickness_is_a_wall_in_space() {
+    let mut line = acadrust::entities::Line::from_points(v3(0.0, 0.0, 1.0), v3(4.0, 0.0, 1.0));
+    line.thickness = 3.0;
+    let flat = engine(vec![EntityType::Line(
+        acadrust::entities::Line::from_points(v3(0.0, 0.0, 1.0), v3(4.0, 0.0, 1.0)),
+    )]);
+    let doc = engine(vec![EntityType::Line(line)]);
+    assert_eq!(
+        paths(&doc),
+        [
+            vec![(0.0, 0.0, 1.0), (4.0, 0.0, 1.0)],
+            vec![(0.0, 0.0, 4.0), (4.0, 0.0, 4.0)],
+            vec![(0.0, 0.0, 1.0), (0.0, 0.0, 4.0)],
+            vec![(4.0, 0.0, 1.0), (4.0, 0.0, 4.0)],
+        ]
+    );
+    assert_eq!(shapes(&doc), shapes(&flat), "the plan is unchanged");
+}
+
+#[test]
+fn a_negative_thickness_or_a_normal_down_goes_down() {
+    for (normal, thickness) in [(v3(0.0, 0.0, 1.0), -2.0), (v3(0.0, 0.0, -1.0), 2.0)] {
+        let mut line = acadrust::entities::Line::from_points(v3(0.0, 0.0, 0.0), v3(1.0, 0.0, 0.0));
+        line.thickness = thickness;
+        line.normal = normal;
+        let top = paths(&engine(vec![EntityType::Line(line)]))[1].clone();
+        assert_eq!(top, [(0.0, 0.0, -2.0), (1.0, 0.0, -2.0)], "{normal:?}");
+    }
+}
+
+#[test]
+fn an_arc_with_thickness_has_edges_up_from_its_ends() {
+    let mut arc = acadrust::entities::Arc::new();
+    arc.radius = 2.0;
+    arc.start_angle = 0.0;
+    arc.end_angle = PI / 2.0;
+    arc.thickness = 5.0;
+    let all = paths(&engine(vec![EntityType::Arc(arc)]));
+    assert_eq!(all.len(), 4, "the arc, its copy above and two edges");
+    assert!(all[1].iter().all(|p| p.2 == 5.0));
+    assert_eq!(all[2], [(2.0, 0.0, 0.0), (2.0, 0.0, 5.0)]);
+    assert_eq!(all[3], [(0.0, 2.0, 0.0), (0.0, 2.0, 5.0)]);
+}
+
+#[test]
+fn a_circle_with_thickness_is_a_cylinder_with_isolines_edges() {
+    let mut circle = acadrust::entities::Circle::new();
+    circle.radius = 1.0;
+    circle.thickness = 2.0;
+    let all = paths(&engine(vec![EntityType::Circle(circle)]));
+    // ISOLINES 4 in a new drawing: the circle, its copy and four edges.
+    assert_eq!(all.len(), 6);
+    assert!(all[1].iter().all(|p| p.2 == 2.0));
+    let edges: Vec<_> = all[2..].iter().map(|e| (e[0], e[1])).collect();
+    assert_eq!(
+        edges,
+        [
+            ((1.0, 0.0, 0.0), (1.0, 0.0, 2.0)),
+            ((0.0, 1.0, 0.0), (0.0, 1.0, 2.0)),
+            ((-1.0, 0.0, 0.0), (-1.0, 0.0, 2.0)),
+            ((0.0, -1.0, 0.0), (0.0, -1.0, 2.0)),
+        ]
+    );
+}
+
+#[test]
+fn a_point_with_thickness_is_a_line_up_from_it() {
+    let mut point = acadrust::entities::Point::new();
+    point.location = v3(3.0, 4.0, 1.0);
+    point.thickness = 2.5;
+    assert_eq!(
+        paths(&engine(vec![EntityType::Point(point)])),
+        [vec![(3.0, 4.0, 1.0), (3.0, 4.0, 3.5)]]
+    );
+}

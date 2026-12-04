@@ -114,9 +114,12 @@ Each choice marked *(maintainer)* was made by the maintainer on
   - **Outside the plan, for now:** picking, selecting, object snaps,
     ORTHO, grips and picked points wait; the status bar says so where
     the cursor's coordinates were, and -VIEW tells to type points.
-  - **Not yet:** thickness (D1), kept for a later step. Lightweight
-    polylines' thickness is drawn since 2026-11-12 ([ADR 0038](0038-filled-shapes.md)
-    D4); other entities' still waits.
+  - **Thickness (D1):** lightweight polylines' is drawn since 2026-11-12
+    ([ADR 0038](0038-filled-shapes.md) D4); lines', arcs', circles' and
+    points' since 2026-12-04, the same way: drawn again that far along
+    their normal, an edge up from a line's or an arc's ends, from a
+    circle at as many points as ISOLINES (four at least), a point a line
+    up. Texts' still waits.
 - **Step 2, working in a view (2026-11-03):**
   - **Selection:** picking, windows and crossings run on the view's
     projected scene (`Scene::pick`, `Scene::select_window`), by the
@@ -152,7 +155,8 @@ Each choice marked *(maintainer)* was made by the maintainer on
 
 - **Accepted (maintainer, 2026-11-03)** with two items still to do:
   thickness (D1), and the zooms and pans made after a view is chosen,
-  which the drawing does not keep yet (D2).
+  which the drawing does not keep yet (D2). Thickness done 2026-12-04
+  but for texts (step 1).
 
 ## Consequences
 
