@@ -239,9 +239,14 @@ pub(crate) fn trace(scene: &Scene, camera: &Camera, style: Style, sink: &mut imp
         let mut holding: Option<*const crate::scene::EntryStyle> = None;
         let entries = scene.entries();
         for entry in entries {
-            if !entry.bounds.is_some_and(|b| b.intersects(view, tol)) {
+            let Some(bounds) = entry.bounds.filter(|b| b.intersects(view, tol)) else {
                 continue;
-            }
+            };
+            // An entry seen whole, or of one shape whose box is its own, has
+            // every shape in view: none is boxed again. Boxing each arc again
+            // in every pass cost an eighth of a frame of 100,000 arcs on the
+            // reference machine (2026-12-04).
+            let whole = entry.items.len() == 1 || contains(view, bounds);
             // Each entity blends on its own, in a run of its own, the same
             // in every pass: its strokes over its fills blend no more. Never
             // 0, which is opaque.
@@ -294,7 +299,7 @@ pub(crate) fn trace(scene: &Scene, camera: &Camera, style: Style, sink: &mut imp
             let mut current: Option<&arq_core::LineStyle> = None;
             for item in &entry.items {
                 let is_fill = matches!(item.shape, Shape::Triangle(_));
-                if is_fill != fills || !shape_bounds(&item.shape).intersects(view, tol) {
+                if is_fill != fills || !(whole || shape_bounds(&item.shape).intersects(view, tol)) {
                     continue;
                 }
                 if widths.is_some() && !fills {
@@ -376,6 +381,14 @@ fn any_wide(scene: &Scene, style: Style) -> bool {
                     .iter()
                     .any(|i| i.linetype.as_ref().is_some_and(|l| wide(l.lineweight))))
     })
+}
+
+/// Whether `inner` lies within `outer`, edges included.
+pub(crate) fn contains(outer: arq_geometry::Bounds2, inner: arq_geometry::Bounds2) -> bool {
+    outer.min().x() <= inner.min().x()
+        && outer.min().y() <= inner.min().y()
+        && outer.max().x() >= inner.max().x()
+        && outer.max().y() >= inner.max().y()
 }
 
 /// The opacity a transparency is drawn with, 0 to 255 (ADR 0048 D3).
