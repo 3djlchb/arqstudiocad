@@ -501,9 +501,20 @@ impl CadDocument {
         Ok(grips.into_iter().map(CadGrip).collect())
     }
 
-    /// Every layer: "0" first, then by name ignoring case.
-    fn get_layers(&self) -> PyResult<Vec<CadLayerInfo>> {
-        let layers = self.read(|cad| cad.document().layers())?;
+    /// Every layer: "0" first, then by name ignoring case. Each counts its
+    /// objects by going through the whole drawing, unless `count_objects`
+    /// is false: then each count is 0, and the call costs nothing that
+    /// grows with the drawing.
+    #[pyo3(signature = (count_objects = true))]
+    fn get_layers(&self, count_objects: bool) -> PyResult<Vec<CadLayerInfo>> {
+        let layers = self.read(|cad| {
+            let doc = cad.document();
+            if count_objects {
+                doc.layers()
+            } else {
+                doc.layers_uncounted()
+            }
+        })?;
         Ok(layers.into_iter().map(CadLayerInfo).collect())
     }
 
