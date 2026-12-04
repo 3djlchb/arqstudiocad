@@ -21,6 +21,7 @@ use crate::changes::CadChangeSet;
 use crate::documents::CadDocument;
 use crate::errors::IntoPy;
 use crate::values::{CadBounds2, PyPoint, PyVector};
+use arq_core::KeptView;
 
 type SpatialSnap = (&'static str, (f64, f64, f64), (f64, f64));
 
@@ -60,6 +61,47 @@ impl CadView {
     }
 }
 
+impl CadView {
+    /// Keeps what the camera shows in the drawing, its view, center and
+    /// height (ADR 0030 D2): not an edit, saved with its next save.
+    fn keep(&self, state: &State) -> PyResult<()> {
+        let (view, camera) = (state.scene.view(), state.camera);
+        self.document
+            .get()
+            .edit_core(|cad| {
+                cad.keep_view(view.direction(), camera.center(), camera.shown_height())
+            })
+            .py()
+    }
+}
+
+/// Shows on `camera` what `kept` keeps when its view is `scene`'s and it
+/// shows some of the drawing; else all of the drawing. Whether the kept
+/// view was shown.
+fn show_kept(camera: &mut Camera, scene: &Scene, kept: Option<KeptView>) -> bool {
+    let frame = kept
+        .filter(|k| View::of_kept(*k) == scene.view())
+        .and_then(View::kept_frame);
+    if let Some((center, height)) = frame {
+        let mut shown = *camera;
+        shown.show(center, height);
+        // A kept view that shows none of the drawing (a file's default
+        // viewport, say) would open on an empty screen: all is shown then.
+        let sees = match (scene.bounds(), shown.visible()) {
+            (Some(drawn), Some(seen)) => drawn.intersects(seen, arq_geometry::Tolerance::default()),
+            _ => true,
+        };
+        if sees {
+            *camera = shown;
+            return true;
+        }
+    }
+    if let Some(bounds) = scene.bounds() {
+        camera.fit(bounds);
+    }
+    false
+}
+
 #[pymethods]
 impl CadView {
     /// A `width` × `height` view of `document`, showing all of it from the
@@ -76,9 +118,8 @@ impl CadView {
             })
             .py()?;
         let mut camera = Camera::new(width, height);
-        if let Some(bounds) = scene.bounds() {
-            camera.fit(bounds);
-        }
+        let kept = doc.read_core(|cad| cad.document().kept_view()).py()?;
+        show_kept(&mut camera, &scene, kept);
         Ok(Self {
             document,
             state: Mutex::new(State {
@@ -183,8 +224,9 @@ impl CadView {
             }
             // What is shown, as AutoCAD would show it on opening.
             let camera = state.camera;
-            let height = f64::from(camera.size().1) / camera.scale();
-            doc.edit_core(|cad| cad.keep_view(view.direction(), camera.center(), height))
+            doc.edit_core(|cad| {
+                cad.keep_view(view.direction(), camera.center(), camera.shown_height())
+            })
         })
         .py()
     }
@@ -312,26 +354,48 @@ impl CadView {
     }
 
     /// Shows everything drawn (zoom extents); `False` when nothing is.
-    fn zoom_extents(&self) -> bool {
+    /// What it shows is kept in the drawing (ADR 0030 D2).
+    fn zoom_extents(&self) -> PyResult<bool> {
         let mut state = self.state();
-        match state.scene.bounds() {
-            Some(bounds) => {
-                state.camera.fit(bounds);
-                true
-            }
-            None => false,
-        }
+        let Some(bounds) = state.scene.bounds() else {
+            return Ok(false);
+        };
+        state.camera.fit(bounds);
+        self.keep(&state)?;
+        Ok(true)
+    }
+
+    /// Shows what the drawing keeps (ADR 0030 D2, as AutoCAD opens it):
+    /// its center and height, when its view is the one shown and they
+    /// show some of the drawing; else everything drawn. Keeps nothing:
+    /// for opening, and for a window still finding its size. Returns
+    /// whether the kept view was shown.
+    fn zoom_kept(&self) -> PyResult<bool> {
+        let kept = self
+            .document
+            .get()
+            .read_core(|cad| cad.document().kept_view())
+            .py()?;
+        let mut state = self.state();
+        let State { scene, camera, .. } = &mut *state;
+        Ok(show_kept(camera, scene, kept))
     }
 
     /// Zooms by `factor` (above 1 closer) about the pixel `(x, y)`, which
-    /// keeps showing the same world point: zooming with the wheel.
-    fn zoom_at(&self, x: f64, y: f64, factor: f64) {
-        self.state().camera.zoom_at(x, y, factor);
+    /// keeps showing the same world point: zooming with the wheel. Kept in
+    /// the drawing (ADR 0030 D2).
+    fn zoom_at(&self, x: f64, y: f64, factor: f64) -> PyResult<()> {
+        let mut state = self.state();
+        state.camera.zoom_at(x, y, factor);
+        self.keep(&state)
     }
 
-    /// Moves the view by a drag of `(dx, dy)` pixels.
-    fn pan(&self, dx: f64, dy: f64) {
-        self.state().camera.pan(dx, dy);
+    /// Moves the view by a drag of `(dx, dy)` pixels. Kept in the drawing
+    /// (ADR 0030 D2).
+    fn pan(&self, dx: f64, dy: f64) -> PyResult<()> {
+        let mut state = self.state();
+        state.camera.pan(dx, dy);
+        self.keep(&state)
     }
 
     /// Pixel `(x, y)` to world coordinates; outside the plan, to the
