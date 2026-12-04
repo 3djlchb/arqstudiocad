@@ -19,7 +19,7 @@ use arq_geometry::{Bounds2, Point2, Tolerance};
 
 use crate::camera::Camera;
 use crate::lineweights::stroke_pixels;
-use crate::raster::{ARC_TOLERANCE_PX, POINT_PX, Style, alpha, clip, clip_polygon, ink};
+use crate::raster::{ARC_TOLERANCE_PX, POINT_PX, Style, alpha, clip, clip_polygon, contains, ink};
 use crate::scene::{Scene, shape_bounds};
 
 /// How many views the region reaches beyond the view on each side.
@@ -135,6 +135,9 @@ impl Retained {
             if !entry.bounds.is_some_and(|b| b.intersects(region, tol)) {
                 continue;
             }
+            // As the CPU: an entry seen whole, or of one shape, is not boxed
+            // shape by shape.
+            let whole = entry.items.len() == 1 || entry.bounds.is_some_and(|b| contains(region, b));
             builder.set_linetype(
                 &entry.style.pattern,
                 entry.style.scale,
@@ -147,7 +150,7 @@ impl Retained {
             let mut last_rgba = None;
             let mut current: Option<&arq_core::LineStyle> = None;
             for item in &entry.items {
-                if !shape_bounds(&item.shape).intersects(region, tol) {
+                if !(whole || shape_bounds(&item.shape).intersects(region, tol)) {
                     continue;
                 }
                 if item.linetype.as_deref() != current {
@@ -234,13 +237,6 @@ impl Retained {
 fn around(view: Bounds2) -> Option<Bounds2> {
     let (w, h) = (view.width(), view.height());
     view.expanded(REGION_VIEWS * w.max(h)).ok()
-}
-
-fn contains(outer: Bounds2, inner: Bounds2) -> bool {
-    outer.min().x() <= inner.min().x()
-        && outer.min().y() <= inner.min().y()
-        && outer.max().x() >= inner.max().x()
-        && outer.max().y() >= inner.max().y()
 }
 
 struct Builder {
