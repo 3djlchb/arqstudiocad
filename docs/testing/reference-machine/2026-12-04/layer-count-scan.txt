@@ -50,8 +50,8 @@ The raster benchmark's own drawing, 100,000 lines through add_entity,
 built by the benchmark run with a filter no benchmark matches (ten
 minutes allowed):
   main e63ec77    not finished in 600 s, killed at the limit
-  branch edeca36  1.2 s The GPU cases the
-benchmark was run for, the "zoomed-in GPU slower" oddity of 2026-11-15,
+  branch edeca36  1.2 s
+The GPU cases the benchmark was run for, the "zoomed-in GPU slower" oddity of 2026-11-15,
 are left for a later run with a clean GPU: this boot had nouveau traps
 from the desktop's own processes.
 
