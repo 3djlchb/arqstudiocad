@@ -46,6 +46,7 @@ __all__ = [
     "OptionsChanged",
     "SelectionChanged",
     "Subscription",
+    "TransparencyDisplayChanged",
     "WorkFinished",
     "WorkStarted",
 ]
@@ -137,6 +138,14 @@ class LineweightDisplayChanged(Event):
     D1): kept in the drawing, but no edit of it."""
 
     document_id: int
+    shown: bool
+
+
+@dataclass(frozen=True, slots=True)
+class TransparencyDisplayChanged(Event):
+    """Transparency was shown or hidden (TRANSPARENCYDISPLAY, ADR 0048 D1):
+    the user's setting, the same for every drawing, no edit of any."""
+
     shown: bool
 
 

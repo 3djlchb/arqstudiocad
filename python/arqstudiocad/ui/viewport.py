@@ -871,6 +871,14 @@ class Viewport(QWidget):
         self._lineweights = (default_mm, scale)
         self.show_lineweights()
 
+    def show_transparency(self, shown: bool) -> None:
+        """Draws each entity at its transparency, or every one opaque
+        (TRANSPARENCYDISPLAY, ADR 0048 D1); drawn again only when that
+        changes."""
+        if self.view.transparency != shown:
+            self.view.transparency = shown
+            self._redraw()
+
     def show_lineweights(self) -> None:
         """Draws lineweights as the drawing's LWDISPLAY says (ADR 0047 D1),
         at the user's settings and this screen's pixel ratio; drawn again

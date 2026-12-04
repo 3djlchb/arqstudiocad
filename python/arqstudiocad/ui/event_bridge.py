@@ -30,6 +30,7 @@ from arqstudiocad.events import (
     LineweightDisplayChanged,
     OptionsChanged,
     SelectionChanged,
+    TransparencyDisplayChanged,
     WorkFinished,
     WorkStarted,
 )
@@ -58,6 +59,7 @@ class QtEventBridge(QObject):
     language_changed = Signal(object)
     lineweight_display_changed = Signal(object)
     options_changed = Signal(object)
+    transparency_display_changed = Signal(object)
     work_started = Signal(object)
     work_finished = Signal(object)
 
@@ -83,6 +85,7 @@ class QtEventBridge(QObject):
             LanguageChanged: self.language_changed,
             LineweightDisplayChanged: self.lineweight_display_changed,
             OptionsChanged: self.options_changed,
+            TransparencyDisplayChanged: self.transparency_display_changed,
             WorkStarted: self.work_started,
             WorkFinished: self.work_finished,
         }
