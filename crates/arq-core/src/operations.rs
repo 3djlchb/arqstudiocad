@@ -216,7 +216,7 @@ impl CadDocument {
     /// Draws any plan geometry on the current layer, at elevation 0.
     pub fn add_geometry(&mut self, geometry: Geometry2) -> CadResult<(EntityId, ChangeSet)> {
         self.transact(geometry.kind().name(), |doc| {
-            let layer = doc.current_layer().id();
+            let layer = doc.current_layer_uncounted().id();
             Ok(doc.add_entity(PlanGeometry::new(geometry), layer)?)
         })
     }
@@ -1736,7 +1736,10 @@ fn by_height(pieces: &[Piece], tol: Tolerance) -> Vec<Vec<Piece>> {
 }
 
 fn check_unlocked(doc: &Document, e: &Entity) -> CadResult<()> {
-    if doc.layer_by_name(e.layer()).is_some_and(|l| l.is_locked()) {
+    if doc
+        .layer_by_name_uncounted(e.layer())
+        .is_some_and(|l| l.is_locked())
+    {
         return Err(CadError::InvalidOperation(format!(
             "entity {} is on locked layer {}",
             e.id(),

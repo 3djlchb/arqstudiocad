@@ -1,0 +1,60 @@
+Layers looked up without counting their objects, on the reference
+machine, 2026-12-04
+
+LMDE 7, Linux 6.12.118, Intel Core i7-2600, GeForce GT 730 on nouveau,
+Mesa 25.0.7 (OpenGL 4.3), X11 (Cinnamon) at 1920 x 1080 and 60 Hz.
+Desktop idle. The CPU only.
+
+Found while looking into the raster benchmark, which seemed to hang on
+the GPU (2026-12-03 and -04): a stack sample put it not in the GPU but in
+building its drawing, Document::add_entity -> Document::layer ->
+layer_object_counts. Since 859cfa3 (#282, 2026-11-27) a layer's lookup
+counts its objects by going through every entity of the drawing; adding
+an entity, moving one to a layer, and checking a layer is unlocked before
+an edit each looked a layer up once an entity, so adding or editing n
+entities cost n times the drawing. The fix gives those paths a lookup
+without the count; the Layers panel still counts.
+
+Builds: main e63ec77 and the branch at edeca36, release, in copies of
+their own.
+
+Harnesses, kept outside the repository (SHA-256):
+  layer_ops.py   4642694dc941317da07b2f3f8ee9a152d0c7afcddcb895435be271fd4fd58fc2
+  layers_run.sh  7b52e0ffaea17532e07f94ac0b4f8c865fa00d11530421855e1fb3d8e80238bf
+layer_ops.py: in a new drawing, N lines added one by one (add_line), then
+all of them moved, copied and put on another layer, each one call; a
+fresh process each run, three rounds alternated.
+
+Medians of three rounds:
+
+   lines step    main e63ec77  branch edeca36    ratio
+    5000 add           2.017s          0.058s   0.0288
+    5000 move          1.807s          0.024s   0.0133
+    5000 copy          2.744s          0.038s   0.0140
+    5000 layer         8.256s          0.011s   0.0013
+   10000 add           8.127s          0.135s   0.0166
+   10000 move          7.556s          0.054s   0.0071
+   10000 copy         14.467s          0.088s   0.0061
+   10000 layer        48.409s          0.026s   0.0005
+   20000 add          33.260s          0.241s   0.0073
+   20000 move         42.620s          0.106s   0.0025
+   20000 copy         74.007s          0.185s   0.0025
+   20000 layer       217.722s          0.066s   0.0003
+
+On main each doubling of the lines takes about four times as long, and
+moving 20,000 lines to another layer three and a half minutes; on the
+branch each doubling takes about twice as long, the same steps a
+fraction of a second.
+
+The raster benchmark's own drawing, 100,000 lines through add_entity,
+built by the benchmark run with a filter no benchmark matches (ten
+minutes allowed):
+  main e63ec77    not finished in 600 s, killed at the limit
+  branch edeca36  1.2 s
+The GPU cases the benchmark was run for, the "zoomed-in GPU slower" oddity of 2026-11-15,
+are left for a later run with a clean GPU: this boot had nouveau traps
+from the desktop's own processes.
+
+Verdict: adding and editing many entities is linear again; 20,000 lines
+added, moved, copied and put on another layer in 0.07-0.25 s each,
+against 33-218 s on main.

@@ -257,6 +257,21 @@ impl Document {
         Some(layer)
     }
 
+    /// The layer with this id, its object count left at 0: what drawing and
+    /// editing need. [`Self::layer`] counts the layer's objects by going
+    /// through every entity of the drawing, which done once an entity made
+    /// adding or editing many of them quadratic (found on the reference
+    /// machine, 2026-12-04).
+    pub fn layer_uncounted(&self, id: LayerId) -> Option<Layer> {
+        self.model.layers.get(&id).cloned()
+    }
+
+    /// The layer with this name (ignoring case), its object count left at
+    /// 0, as [`Self::layer_uncounted`].
+    pub fn layer_by_name_uncounted(&self, name: &str) -> Option<Layer> {
+        self.model_layer_by_name(name).cloned()
+    }
+
     /// The layer with this name (ignoring case).
     pub fn layer_by_name(&self, name: &str) -> Option<Layer> {
         let id = self.model_layer_by_name(name)?.id();
@@ -433,7 +448,7 @@ impl Document {
 
     /// Freezes or thaws a layer. The current layer cannot be frozen.
     pub fn set_layer_frozen(&mut self, id: LayerId, frozen: bool) -> DocumentResult<()> {
-        if frozen && self.current_layer_without_count().id == id {
+        if frozen && self.current_layer_uncounted().id == id {
             return Err(DocumentError::ProtectedLayer(self.layer_name(id)?));
         }
         self.edit_layer(id, |l| l.flags.frozen = frozen)
@@ -453,7 +468,7 @@ impl Document {
     /// the current layer cannot be deleted; nor can a layer with entities.
     pub fn delete_layer(&mut self, id: LayerId) -> DocumentResult<()> {
         let name = self.layer_name(id)?;
-        if is_protected(&name) || self.current_layer_without_count().id == id {
+        if is_protected(&name) || self.current_layer_uncounted().id == id {
             return Err(DocumentError::ProtectedLayer(name));
         }
         let key = normalize_name(&name);
@@ -477,9 +492,9 @@ impl Document {
             .expect("the current layer is in the model")
     }
 
-    /// The current layer without calculating its derived entity count.
-    /// Internal entity creation uses this to avoid rescanning the drawing.
-    pub(crate) fn current_layer_without_count(&self) -> Layer {
+    /// The current layer, its object count left at 0: [`Self::current_layer`]
+    /// counts it by going through every entity of the drawing.
+    pub fn current_layer_uncounted(&self) -> Layer {
         self.model
             .layers
             .get(&self.model.current)
@@ -640,6 +655,33 @@ mod tests {
             doc.set_layer_visible(999_999, true),
             Err(DocumentError::LayerIdNotFound(999_999))
         );
+    }
+
+    #[test]
+    fn uncounted_lookups_give_the_layer_but_its_count() {
+        let mut doc = Document::new();
+        let walls = doc.create_layer("WALLS").unwrap();
+        doc.set_layer_locked(walls, true).unwrap();
+        line(&mut doc, walls);
+        doc.set_layer_locked(walls, false).unwrap();
+        line(&mut doc, walls);
+        doc.set_current_layer(walls).unwrap();
+        let counted = doc.layer(walls).unwrap();
+        assert_eq!(counted.object_count(), 2);
+        let uncounted = Layer {
+            object_count: 2,
+            ..doc.layer_uncounted(walls).unwrap()
+        };
+        assert_eq!(uncounted, counted, "every field but the count");
+        assert_eq!(doc.layer_uncounted(walls).unwrap().object_count(), 0);
+        assert_eq!(
+            doc.layer_by_name_uncounted("walls").map(|l| l.id()),
+            Some(walls),
+            "by name, ignoring case"
+        );
+        assert_eq!(doc.current_layer_uncounted().id(), walls);
+        assert!(doc.layer_uncounted(999_999).is_none());
+        assert!(doc.layer_by_name_uncounted("NONE").is_none());
     }
 
     #[test]
