@@ -1,0 +1,76 @@
+Looking for more quadratic costs after #315, and the selection's layer
+lists, on the reference machine, 2026-12-04
+
+LMDE 7, Linux 6.12.118, Intel Core i7-2600, GeForce GT 730 on nouveau,
+Mesa 25.0.7 (OpenGL 4.3), X11 (Cinnamon) at 1920 x 1080 and 60 Hz.
+Desktop idle. The CPU only (the viewport in safe mode).
+
+Harnesses, kept outside the repository (SHA-256):
+  quad_audit.py      f5817d8a0f1f2bf3c055209789ce9c0f01dfd49be709d5fbb751c80942390db1
+  select_latency.py  6e00b34896e2a398c20127baeb60357f11319ed2df2300041ea112bf78ec4d26
+  select_run.sh      8852f407851859cebb70724223869cce7062773089c5d7a0dfee95d14a83a232
+
+== The audit (main 8476980)
+
+quad_audit.py runs the core's operations on a drawing of N lines, N/4
+circles and N/4 polylines, every entity in one call where the operation
+takes a selection, at N = 4,000 and 16,000. A linear operation takes about
+4 times as long at 4N, a quadratic one about 16:
+
+  operation           N=4000   N=16000      x
+  add_line           0.0504s   0.2012s    4.0
+  add_circle         0.0103s   0.0445s    4.3
+  add_polyline       0.0207s   0.0698s    3.4
+  get_entities       0.0096s   0.0369s    3.8
+  get_bounds         0.0031s   0.0135s    4.4
+  select_window      0.0039s   0.0189s    4.8
+  grips              0.0150s   0.1356s    9.0
+  move               0.0478s   0.2093s    4.4
+  rotate             0.0467s   0.1928s    4.1
+  scale              0.0458s   0.1838s    4.0
+  mirror             0.0466s   0.2026s    4.3
+  color              0.0359s   0.0973s    2.7
+  linetype_scale     0.0232s   0.0944s    4.1
+  layer              0.0237s   0.1019s    4.3
+  match_properties   0.0147s   0.0460s    3.1
+  copy               0.0297s   0.1143s    3.8
+  delete             0.0065s   0.0262s    4.0
+  undo               0.0129s   0.0541s    4.2
+  redo               0.0035s   0.0120s    3.4
+  array              0.0244s   0.0995s    4.1
+  create_block       0.0355s   0.1211s    3.4
+  explode            0.0038s   0.0218s    5.7
+  save_dxf           0.1176s   0.4537s    3.9
+  open_dxf           0.0559s   0.2008s    3.6
+  save_dwg           0.0863s   0.3043s    3.5
+  open_dwg           0.0326s   0.0951s    2.9
+
+Every operation linear but grips (the grip points of a selection): 9
+times at 16,000, and 0.0047, 0.053 and 0.79 s at 4,000, 16,000 and 64,000
+lines alone. It skipped repeated ids by looking through a list. The
+application shows grips for 100 entities at most (AutoCAD's
+GRIPOBJLIMIT), so it never showed; it is a set now.
+
+What the audit found besides, linear but on every click: each change of
+the selection lists the layers (for the grips' unlocked entities and the
+Properties panel) by get_layers, which counts each layer's objects by
+going through the whole drawing: 12 ms a call with 100,000 entities
+(0.66 ms with tablet.dwg's 2,775), several calls a click. Those callers
+need names and locks only: get_layers(count_objects=False) lists them
+without counting.
+
+== A click's selection (main 8476980 against the branch at 85b3589)
+
+select_latency.py: the real MainWindow, a drawing opened, 30 selections
+of 50 entities each timed from the selection to its events handled and
+the viewport repainted, after 3 warm-ups; fresh processes, three rounds
+alternated:
+
+  drawing                  main 8476980     branch 85b3589  ratio   rounds, main / branch
+                        median (p95) ms    median (p95) ms
+  lines-100000           65.02 ( 69.66)     42.92 ( 46.37)  0.660   [65.02, 64.64, 65.07] / [44.3, 42.65, 42.92]
+  tablet                 46.83 ( 80.77)     45.49 ( 77.17)  0.971   [46.67, 50.33, 46.83] / [45.49, 51.2, 44.79]
+
+Verdict: no other quadratic cost in the core's operations; a click's
+selection in a drawing of 100,000 entities 65 to 43 ms (0.66), a small
+drawing unchanged.

@@ -250,5 +250,5 @@ def _same(a: Point, b: Point) -> bool:
 
 
 def _unlocked(document: CadDocument, ids: tuple[int, ...]) -> tuple[int, ...]:
-    locked = {layer.name for layer in document.get_layers() if layer.is_locked}
+    locked = {layer.name for layer in document.get_layers(count_objects=False) if layer.is_locked}
     return tuple(e.id for e in document.get_entities(ids) if e.layer not in locked)

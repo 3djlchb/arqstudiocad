@@ -83,7 +83,7 @@ def drawing_properties(document: CadDocument) -> list[Section]:
             tr("Contents"),
             [
                 (tr("Entities"), str(document.entity_count)),
-                (tr("Layers"), str(len(document.get_layers()))),
+                (tr("Layers"), str(len(document.get_layers(count_objects=False)))),
                 (tr("Current layer"), document.current_layer.name),
                 # What is drawn next takes them (CELTYPE, CELTSCALE).
                 _linetype_choice(
@@ -126,7 +126,9 @@ def selection_properties(
     else:
         caption = tr("*Varies* ({count})", count=count)
 
-    layers = document.get_layers()
+    # Names and ids only: counting each layer's objects goes through the
+    # whole drawing, on every change of the selection.
+    layers = document.get_layers(count_objects=False)
     layer_names = [entity.layer for entity in entities]
     layer_value = _common(layer_names)
     selected_layer = next((layer.id for layer in layers if layer.name == layer_value), _VARIES)

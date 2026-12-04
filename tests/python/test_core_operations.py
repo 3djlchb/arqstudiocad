@@ -385,6 +385,20 @@ def test_layer_description_and_object_count(doc: CadDocument) -> None:
     assert doc.get_layer(layer).object_count == 1
 
 
+def test_layers_listed_without_counting_their_objects(doc: CadDocument) -> None:
+    walls, _ = doc.create_layer("WALLS")
+    doc.set_layer_locked(walls, True)
+    doc.set_current_layer(walls)
+    doc.add_line((0, 0), (1, 0))
+    counted = doc.get_layers()
+    uncounted = doc.get_layers(count_objects=False)
+    assert [(layer.id, layer.name, layer.is_locked) for layer in uncounted] == [
+        (layer.id, layer.name, layer.is_locked) for layer in counted
+    ], "the same layers, in the same order"
+    assert [layer.object_count for layer in counted] == [0, 1]
+    assert [layer.object_count for layer in uncounted] == [0, 0], "nothing counted"
+
+
 # History
 
 

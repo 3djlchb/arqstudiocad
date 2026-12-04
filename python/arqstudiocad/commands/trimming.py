@@ -108,7 +108,11 @@ def _trim_or_extend(ctx: CommandContext, extending: bool) -> CommandScript:
         if isinstance(picked, PickedPath):
             if len(picked.points) >= 2:
                 picks = document.fence_picks(picked.points, crossing=picked.crossing)
-                locked = {layer.name for layer in document.get_layers() if layer.is_locked}
+                locked = {
+                    layer.name
+                    for layer in document.get_layers(count_objects=False)
+                    if layer.is_locked
+                }
                 for entity_id, point in picks:
                     entity = document.get_entity(entity_id)
                     if entity.layer in locked:
