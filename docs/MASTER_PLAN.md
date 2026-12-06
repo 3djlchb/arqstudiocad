@@ -214,10 +214,11 @@ Incremental phases; dates are set once the real pace is known, never
 invented. Status and milestones: [modules and roadmap](MODULES_AND_ROADMAP.md).
 
 - **Vertical phases, 00–04:** the core, in sequence. They end with the
-  first release, milestone 04.11, after the parametric engine (04.1),
+  first release, milestone 04.18, after the parametric engine (04.1),
   dimensions, hatches, layouts and plotting to PDF (04.2–04.5), the
-  drawing's fonts (04.6, 04.7), leaders (04.8), attributes (04.9) and
-  dynamic blocks (04.10; maintainer, 2026-12-06).
+  drawing's fonts (04.6, 04.7), leaders (04.8), attributes (04.9),
+  dynamic blocks (04.10), drawing units (04.11), annotative objects
+  (04.12–04.16) and REGEN (04.17; maintainer, 2026-12-06).
 - **Horizontal phases, 05 on:** modules on the core, through its APIs.
   New phases are added at the end as the project grows.
 
@@ -236,7 +237,7 @@ Two rules hold for the horizontal phases
 | 01 | Technological foundation | vertical | a minimal reproducible application on Windows showing a result computed in Rust |
 | 02 | CAD core | vertical | create, edit, save and recover a basic drawing, with the basic 2D commands (02.14) |
 | 03 | DWG/DXF | vertical | a documented compatibility matrix and no known silent losses in the cases covered |
-| 04 | Associative technical documentation | vertical | the parametric engine first (constraints, dynamic blocks, dependencies); dimensions, hatches, texts, annotations, views, scales, layouts, plotting to PDF, documentation tied to the model; then the first release (04.11), which closes the vertical phases |
+| 04 | Associative technical documentation | vertical | the parametric engine first (constraints, dynamic blocks, dependencies); dimensions, hatches, texts, annotations, views, scales, layouts, plotting to PDF, documentation tied to the model; then the first release (04.18), which closes the vertical phases |
 | 05 | Free Geometry | horizontal | organic forms modeled by flat faces, subdivision and NURBS, mixed in one drawing, saved in DWG and reopened, measured and combined here and in other CAD applications ([ADR 0031](architecture/adr/0031-free-geometry.md)) |
 | 06 | BIM and IFC | horizontal | semantic elements, properties, spatial relations, IFC import/export, exchange validation |
 | 07 | Topography and surfaces | horizontal | points, triangulation, contour lines, profiles, sections, terrain calculations |
@@ -394,7 +395,7 @@ announces; destroys no data when an operation fails; warns clearly before
 lossy conversions; has reproducible build and packaging procedures; has
 enough documentation to install, use and extend it.
 
-The first release, milestone 04.11, closes the vertical phases and adds its
+The first release, milestone 04.18, closes the vertical phases and adds its
 own minimums to these (ADR 0035 D3, listed in the
 [roadmap](MODULES_AND_ROADMAP.md)); like every official release, it waits
 for the maintainer's decision that the application is mature.
