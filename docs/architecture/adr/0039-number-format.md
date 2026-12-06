@@ -52,7 +52,7 @@ significant digits and the extents 4 decimals, as today.
 ### D3 — What is printed is the drawing's choice
 
 A drawing's printed annotations choose their own format, as money does:
-dimensions their decimal separator (`DIMDSEP`, milestone 04.2), amounts
+dimensions their decimal separator (`DIMDSEP`, milestone 04.2, 04.3 since 2026-12-06), amounts
 their thousands and decimal separators (ADR 0028, unchanged). Choosing a
 comma there changes nothing that is typed.
 

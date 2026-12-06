@@ -61,8 +61,8 @@ Layers toolbar, through one shared action.
 - **Shown greyed, not given yet** (maintainer, 2026-12-02): Dimension,
   Viewport and Center object are listed as AutoCAD lists them, disabled,
   each with a tooltip saying why. A dimension is not drawn again from its
-  style until milestone 04.2, so its style given now would change nothing
-  seen; viewports come with layouts (04.4); center marks and centerlines
+  style until milestone 04.3, so its style given now would change nothing
+  seen; viewports come with layouts (04.5); center marks and centerlines
   are not drawn. Each is enabled with the milestone that holds it.
 - **Table and multileader:** only the style's handle is given; the
   application does not draw them again from it yet, so the change shows

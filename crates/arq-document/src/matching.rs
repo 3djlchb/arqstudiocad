@@ -6,7 +6,7 @@
 //! angle; the plot style, material and shadow display; a hatch's pattern;
 //! a table's and a multileader's style (maintainer, 2026-12-02). A
 //! dimension's style waits for dimensions to be drawn again from it
-//! (milestone 04.2): given now, it would still be drawn as it was.
+//! (milestone 04.3): given now, it would still be drawn as it was.
 
 use acadrust::EntityType;
 use acadrust::entities::LwPolyline;
