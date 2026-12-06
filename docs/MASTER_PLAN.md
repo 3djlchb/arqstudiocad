@@ -215,9 +215,9 @@ invented. Status and milestones: [modules and roadmap](MODULES_AND_ROADMAP.md).
 
 - **Vertical phases, 00–04:** the core, in sequence. They end with the
   first release, milestone 04.18, after the parametric engine (04.1),
-  dimensions, hatches, layouts and plotting to PDF (04.2–04.5), the
-  drawing's fonts (04.6, 04.7), leaders (04.8), attributes (04.9),
-  dynamic blocks (04.10), drawing units (04.11), annotative objects
+  the drawing's units (04.2), dimensions, hatches, layouts and plotting
+  to PDF (04.3–04.6), the drawing's fonts (04.7, 04.8), leaders (04.9),
+  attributes (04.10), dynamic blocks (04.11), annotative objects
   (04.12–04.16) and REGEN (04.17; maintainer, 2026-12-06).
 - **Horizontal phases, 05 on:** modules on the core, through its APIs.
   New phases are added at the end as the project grows.

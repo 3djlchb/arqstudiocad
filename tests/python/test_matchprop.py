@@ -192,7 +192,7 @@ def test_what_cannot_be_given_yet_is_shown_greyed_with_the_reason(qtbot: QtBot) 
         assert not box.isEnabled(), name
         assert not box.isChecked(), name
         assert box.toolTip(), name
-    assert "04.2" in dialog.unavailable["dimension"].toolTip()
+    assert "04.3" in dialog.unavailable["dimension"].toolTip()
     assert dialog.chosen() == {"color"}
 
 

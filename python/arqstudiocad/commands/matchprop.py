@@ -43,10 +43,10 @@ def unavailable(name: str) -> str | None:
     2026-12-02)."""
     reasons = {
         "dimension": tr(
-            "A dimension is not drawn again from its style yet (milestone 04.2): "
+            "A dimension is not drawn again from its style yet (milestone 04.3): "
             "given now, it would still look as it did."
         ),
-        "viewport": tr("Viewports come with layouts (milestone 04.4)."),
+        "viewport": tr("Viewports come with layouts (milestone 04.5)."),
         "centerobject": tr("Center marks and centerlines are not drawn yet."),
     }
     return reasons.get(name)
