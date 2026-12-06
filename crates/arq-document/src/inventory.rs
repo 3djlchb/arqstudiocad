@@ -126,13 +126,64 @@ impl Document {
     /// user's data; anything beyond them is.
     pub(crate) fn save_losses(&self, written: &Document, format: FileFormat) -> Vec<Loss> {
         let defaults = default_losses(format, &self.version_code());
+        let dependents = self.dependents_of_unholdable(written, &defaults);
         self.losses_in(written)
             .into_iter()
             .filter(|loss| {
                 let lost = loss.before - loss.after;
-                lost > defaults.get(&loss.kind).copied().unwrap_or(0)
+                let allowed = defaults.get(&loss.kind).copied().unwrap_or(0)
+                    + dependents.get(&loss.kind).copied().unwrap_or(0);
+                lost > allowed
             })
             .collect()
+    }
+
+    /// The objects that went with an object the version cannot hold: owned
+    /// by it, directly or through others, and gone from `written` too, by
+    /// kind. A drawing's own style of a kind an empty drawing loses (an R14
+    /// file's TABLESTYLE, with its cell style map and round-trip records)
+    /// takes what describes it along; that is the same loss, not more of
+    /// the user's data (AcadRust 0.6.9 drops the owned graph with it,
+    /// 2026-12-06, where older versions left it dangling).
+    fn dependents_of_unholdable(
+        &self,
+        written: &Document,
+        defaults: &BTreeMap<String, usize>,
+    ) -> BTreeMap<String, usize> {
+        let (cad, back) = (self.cad(), written.cad());
+        let gone = |handle: &acadrust::types::Handle| !back.objects.contains_key(handle);
+        // The objects of a kind the version cannot hold that went from a
+        // place that stays: an owner still in the file.
+        let mut roots: std::collections::HashSet<acadrust::types::Handle> = cad
+            .objects
+            .iter()
+            .filter(|(handle, object)| {
+                gone(handle)
+                    && defaults.contains_key(&format!("object {}", object_name(object)))
+                    && cad.object_owner(**handle).is_none_or(|owner| !gone(&owner))
+            })
+            .map(|(handle, _)| *handle)
+            .collect();
+        let mut counts = BTreeMap::new();
+        loop {
+            let found: Vec<_> = cad
+                .objects
+                .iter()
+                .filter(|(handle, _)| !roots.contains(*handle) && gone(handle))
+                .filter(|(handle, _)| {
+                    cad.object_owner(**handle)
+                        .is_some_and(|o| roots.contains(&o))
+                })
+                .map(|(handle, object)| (*handle, format!("object {}", object_name(object))))
+                .collect();
+            if found.is_empty() {
+                return counts;
+            }
+            for (handle, kind) in found {
+                roots.insert(handle);
+                *counts.entry(kind).or_default() += 1;
+            }
+        }
     }
 }
 

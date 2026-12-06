@@ -176,3 +176,40 @@ fn aec_records_are_a_loss_asked_about_in_dxf() {
     doc.save_accepting(&path, |_| true).unwrap();
     assert!(path.exists(), "saved once the loss is accepted");
 }
+
+#[test]
+fn what_describes_a_style_the_version_cannot_hold_leaves_with_it() {
+    // An R14 drawing cannot hold a TABLESTYLE; one with a record of its own
+    // under its extension dictionary loses that record with it (AcadRust
+    // 0.6.9 drops the owned graph), which is the same loss, not more.
+    let mut doc = Document::new();
+    doc.cad_mut().version = acadrust::types::DxfVersion::AC1014;
+    let style = doc
+        .cad()
+        .objects
+        .iter()
+        .find_map(|(h, o)| matches!(o, acadrust::objects::ObjectType::TableStyle(_)).then_some(*h))
+        .expect("a new drawing has a table style");
+    doc.cad_mut()
+        .ensure_xrecord(style, "ARQ_DESCRIBES_THE_STYLE");
+    let back = Document::from_engine(
+        crate::reading::read(
+            doc.to_dwg_bytes().unwrap(),
+            crate::format::FileFormat::Dwg,
+            std::path::Path::new("x"),
+        )
+        .unwrap()
+        .cad,
+    );
+    assert!(
+        doc.losses_in(&back)
+            .iter()
+            .any(|l| l.kind() == "object XRECORD"),
+        "the record is gone with the style"
+    );
+    assert_eq!(
+        doc.save_losses(&back, crate::format::FileFormat::Dwg),
+        vec![],
+        "but that is no loss"
+    );
+}

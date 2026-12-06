@@ -463,7 +463,7 @@ fn layer_material(doc: &mut Document, name: &str) {
     };
     doc.cad_mut()
         .objects
-        .insert(h, ObjectType::Material(material));
+        .insert(h, ObjectType::Material(Box::new(material)));
     if let Some(ObjectType::Dictionary(d)) = doc.cad_mut().objects.get_mut(&dictionary) {
         d.add_entry(name, h);
     }

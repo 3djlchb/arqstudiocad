@@ -142,24 +142,30 @@ fn truncated_old_dwg_is_damaged_not_empty() {
 }
 
 /// A corrupt 2007 DWG made the engine panic; since AcadRust 0.6.6 it
-/// reports the failure instead. Either way the file is damaged, said once.
+/// reported the failure, and since 0.6.9 (2026-12-06) its tolerant read
+/// recovers what it can. Either way the file is never taken as intact: it
+/// is refused as damaged, said once, or opened marked as recovered.
 #[test]
 fn an_engine_failure_is_a_damaged_file() {
-    let error = read(
+    match read(
         flip_middle(&dwg(DxfVersion::AC1021)),
         FileFormat::Dwg,
         Path::new("x"),
-    )
-    .unwrap_err();
-    let DocumentError::Damaged { problems, .. } = error else {
-        panic!("{error}")
-    };
-    assert_eq!(problems.len(), 1, "{problems:?}");
-    assert!(
-        problems[0].starts_with("the reader stopped unexpectedly")
-            || problems[0].contains("DWG reader failed"),
-        "{problems:?}"
-    );
+    ) {
+        Ok((_, recovery)) => {
+            let recovery = recovery.expect("a damaged file opens marked as recovered");
+            assert!(!recovery.problems().is_empty());
+        }
+        Err(DocumentError::Damaged { problems, .. }) => {
+            assert_eq!(problems.len(), 1, "{problems:?}");
+            assert!(
+                problems[0].starts_with("the reader stopped unexpectedly")
+                    || problems[0].contains("DWG reader failed"),
+                "{problems:?}"
+            );
+        }
+        Err(error) => panic!("{error}"),
+    }
 }
 
 /// What the strict read refuses but recovery can read opens marked.
