@@ -1981,3 +1981,56 @@ fn a_point_with_thickness_is_a_line_up_from_it() {
         [vec![(3.0, 4.0, 1.0), (3.0, 4.0, 3.5)]]
     );
 }
+
+#[test]
+fn a_text_with_thickness_rises_letter_by_letter() {
+    // "L" at height 4, 2 thick: its strokes at 4 and again at 6, an edge
+    // up from each end of a stroke, a corner shared by two strokes once;
+    // its box stays at 4. Down for a text seen from below.
+    let text = |thickness: f64, normal: Vector3| {
+        let mut t = acadrust::entities::Text::new();
+        t.value = "L".into();
+        t.height = 1.0;
+        t.insertion_point = v3(0.0, 0.0, 4.0);
+        t.thickness = thickness;
+        t.normal = normal;
+        EntityType::Text(t)
+    };
+    let flat = in_space(&engine(vec![text(0.0, v3(0.0, 0.0, 1.0))]));
+    let items = in_space(&engine(vec![text(2.0, v3(0.0, 0.0, 1.0))]));
+    let strokes = &flat[1..];
+    let ends: std::collections::HashSet<_> = strokes
+        .iter()
+        .flat_map(|s| [s.points[0], *s.points.last().unwrap()])
+        .map(|p| (p.x().to_bits(), p.y().to_bits(), p.z().to_bits()))
+        .collect();
+    assert!(!strokes.is_empty());
+    assert_eq!(items.len(), flat.len() + strokes.len() + ends.len());
+    assert!(items[0].text_box && items[0].points.iter().all(|p| xyz(*p).2 == 4.0));
+    let tops = &items[flat.len()..flat.len() + strokes.len()];
+    for (top, low) in tops.iter().zip(strokes) {
+        let lifted: Vec<_> = low
+            .points
+            .iter()
+            .map(|&p| (xyz(p).0, xyz(p).1, 6.0))
+            .collect();
+        assert_eq!(
+            top.points.iter().map(|&p| xyz(p)).collect::<Vec<_>>(),
+            lifted
+        );
+    }
+    let edges = &items[flat.len() + strokes.len()..];
+    assert!(
+        edges
+            .iter()
+            .all(|e| xyz(e.points[0]).2 == 4.0 && xyz(e.points[1]).2 == 6.0)
+    );
+    // Seen from below, a thickness goes down.
+    let below = in_space(&engine(vec![text(2.0, v3(0.0, 0.0, -1.0))]));
+    let lowest = below
+        .iter()
+        .flat_map(|i| &i.points)
+        .map(|p| xyz(*p).2)
+        .fold(f64::INFINITY, f64::min);
+    assert!(lowest < xyz(below[1].points[0]).2, "{lowest}");
+}

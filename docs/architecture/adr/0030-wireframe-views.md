@@ -119,7 +119,9 @@ Each choice marked *(maintainer)* was made by the maintainer on
     points' since 2026-12-04, the same way: drawn again that far along
     their normal, an edge up from a line's or an arc's ends, from a
     circle at as many points as ISOLINES (four at least), a point a line
-    up. Texts' still waits.
+    up. Texts' since 2026-12-06: the letters again that far along the
+    normal, an edge up from each end of a stroke, each point once, the
+    box (for picking) not raised; attributes keep no thickness.
 - **Step 2, working in a view (2026-11-03):**
   - **Selection:** picking, windows and crossings run on the view's
     projected scene (`Scene::pick`, `Scene::select_window`), by the
@@ -171,7 +173,8 @@ Each choice marked *(maintainer)* was made by the maintainer on
 - **Accepted (maintainer, 2026-11-03)** with two items still to do:
   thickness (D1), and the zooms and pans made after a view is chosen,
   which the drawing does not keep yet (D2). Thickness done 2026-12-04
-  but for texts (step 1); zooms and pans kept 2026-12-04 (step 4).
+  but for texts (step 1), texts' 2026-12-06; zooms and pans kept
+  2026-12-04 (step 4). Both items done.
 
 ## Consequences
 

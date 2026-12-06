@@ -85,7 +85,8 @@ plan is unchanged: thickness is seen only from another direction.
 
 - Other entities' thickness (lines, circles, arcs, texts), and the band of
   a wide polyline in the 3D views. Lines', circles', arcs' and points'
-  thickness drawn since 2026-12-04 (ADR 0030 step 1); texts' still waits.
+  thickness drawn since 2026-12-04 (ADR 0030 step 1), texts' since
+  2026-12-06.
 - FILLMODE: AutoCAD can show wide polylines unfilled. Fills are always
   drawn here.
 - The miter of a straight segment meeting an arc that is not tangent to

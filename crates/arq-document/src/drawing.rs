@@ -686,6 +686,10 @@ impl<'a> Painter<'a> {
                 let walls = polyline_walls(p, &space[space_start..], color);
                 space.extend(walls);
             }
+            if let EntityType::Text(t) = e {
+                let walls = text_walls(t, &space[space_start..], color);
+                space.extend(walls);
+            }
         }
     }
 
@@ -1543,6 +1547,48 @@ fn thickened(
             .filter_map(|q| moved(q).map(|top| vec![*q, top])),
     );
     paths
+}
+
+/// A text's letters again `thickness` along its normal, and an edge up
+/// from each end of their strokes, each point once: AutoCAD's wireframe
+/// of a text with a thickness (ADR 0030 D1). Its box, for picking, does
+/// not rise. Nothing for a text on a tilted plane, drawn by its box.
+fn text_walls(t: &acadrust::entities::Text, raised: &[SpaceItem], color: Color) -> Vec<SpaceItem> {
+    let Some(normal) = plan_normal(t.normal.x, t.normal.y, t.normal.z) else {
+        return Vec::new();
+    };
+    if t.thickness == 0.0 || !t.thickness.is_finite() {
+        return Vec::new();
+    }
+    let rise = normal.map_point(0.0, 0.0, t.thickness).2;
+    let lift = |q: &Point3| Point3::new(q.x(), q.y(), q.z() + rise).ok();
+    let strokes: Vec<&SpaceItem> = raised.iter().filter(|item| !item.text_box).collect();
+    let mut out: Vec<SpaceItem> = strokes
+        .iter()
+        .map(|item| SpaceItem {
+            points: item.points.iter().filter_map(lift).collect(),
+            color,
+            text_box: false,
+        })
+        .collect();
+    let mut seen = std::collections::HashSet::new();
+    for item in &strokes {
+        let ends = item.points.first().into_iter().chain(item.points.last());
+        for &low in ends {
+            let key = (low.x().to_bits(), low.y().to_bits(), low.z().to_bits());
+            if !seen.insert(key) {
+                continue;
+            }
+            if let Some(high) = lift(&low) {
+                out.push(SpaceItem {
+                    points: vec![low, high],
+                    color,
+                    text_box: false,
+                });
+            }
+        }
+    }
+    out
 }
 
 /// A plan shape raised to the height `z`.
