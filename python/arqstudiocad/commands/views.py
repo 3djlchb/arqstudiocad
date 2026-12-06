@@ -1,5 +1,7 @@
 """The view commands of ADR 0030: -VIEW sees the model from one of
-AutoCAD's preset views, PLAN from above again.
+AutoCAD's preset views, PLAN from above again; LWDISPLAY, which shows or
+hides the drawing's lineweights (ADR 0047); and TRANSPARENCYDISPLAY, which
+shows or hides transparency in every drawing (ADR 0048).
 
 The views are wireframe, projected by the core. In every view a picked
 point falls on the XY plane, except where the view sees it edge on (Front,
@@ -90,6 +92,45 @@ def _show(ctx: CommandContext, control: ViewControl, name: str) -> None:
 
 
 #: The view commands, with AutoCAD's alias.
-VIEW_COMMANDS = (Command("-VIEW", view, ("-V",)), Command("PLAN", plan))
+def lwdisplay(ctx: CommandContext) -> CommandScript:
+    """LWDISPLAY (ADR 0047 D1): shows (1) or hides (0) the drawing's
+    lineweights, as AutoCAD's system variable; saved with the drawing, but
+    no edit of it, as the status bar's Show/Hide Lineweight."""
+    document = ctx.document()
+    while True:
+        value = yield ctx.number(
+            tr("Enter new value for LWDISPLAY"),
+            default=1 if document.lineweight_display else 0,
+            zero=True,
+        )
+        if value in (0, 1):
+            break
+        ctx.message(tr("LWDISPLAY is 0 (lineweights hidden) or 1 (shown)."))
+    ctx.session.set_lineweight_display(document, value == 1)
+
+
+def transparencydisplay(ctx: CommandContext) -> CommandScript:
+    """TRANSPARENCYDISPLAY (ADR 0048 D1): shows (1) or hides (0) transparency
+    in every drawing, as AutoCAD's system variable; the user's setting, not
+    the drawing's, as the status bar's Show/Hide Transparency."""
+    session = ctx.session
+    while True:
+        value = yield ctx.number(
+            tr("Enter new value for TRANSPARENCYDISPLAY"),
+            default=1 if session.transparency_display else 0,
+            zero=True,
+        )
+        if value in (0, 1):
+            break
+        ctx.message(tr("TRANSPARENCYDISPLAY is 0 (transparency hidden) or 1 (shown)."))
+    session.set_transparency_display(value == 1)
+
+
+VIEW_COMMANDS = (
+    Command("-VIEW", view, ("-V",)),
+    Command("PLAN", plan),
+    Command("LWDISPLAY", lwdisplay),
+    Command("TRANSPARENCYDISPLAY", transparencydisplay),
+)
 
 __all__ = ["EDGE_ON", "VIEWS", "VIEW_COMMANDS", "view_titles"]

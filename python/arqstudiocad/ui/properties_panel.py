@@ -6,6 +6,7 @@ import math
 from collections.abc import Sequence
 from typing import Any
 
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QDockWidget, QMessageBox, QWidget
 
 from arqstudiocad.core import (
@@ -17,6 +18,7 @@ from arqstudiocad.core import (
     CadEllipse,
     CadEntityInfo,
     CadError,
+    CadLayerInfo,
     CadLine,
     CadSpline,
     CadText,
@@ -33,6 +35,7 @@ from arqstudiocad.ui.color_picker import (
     remember_color,
 )
 from arqstudiocad.ui.event_bridge import QtEventBridge
+from arqstudiocad.ui.linetype_preview import linetype_preview
 from arqstudiocad.ui.number_format import format_number, parse_number
 from arqstudiocad.ui.property_grid import EDIT_IN_DIALOG, Choice, Property, PropertyGrid, Section
 
@@ -80,8 +83,22 @@ def drawing_properties(document: CadDocument) -> list[Section]:
             tr("Contents"),
             [
                 (tr("Entities"), str(document.entity_count)),
-                (tr("Layers"), str(len(document.get_layers()))),
+                (tr("Layers"), str(len(document.get_layers(count_objects=False)))),
                 (tr("Current layer"), document.current_layer.name),
+                # What is drawn next takes them (CELTYPE, CELTSCALE).
+                _linetype_choice(
+                    document,
+                    "current_linetype",
+                    tr("Current linetype"),
+                    document.current_linetype,
+                    document.current_layer,
+                ),
+                Property(
+                    "current_linetype_scale",
+                    tr("Current linetype scale"),
+                    format_number(document.current_linetype_scale),
+                    editable=True,
+                ),
             ],
         ),
         Section("geometry", tr("Geometry"), [(tr("Extents"), extents)]),
@@ -109,7 +126,9 @@ def selection_properties(
     else:
         caption = tr("*Varies* ({count})", count=count)
 
-    layers = document.get_layers()
+    # Names and ids only: counting each layer's objects goes through the
+    # whole drawing, on every change of the selection.
+    layers = document.get_layers(count_objects=False)
     layer_names = [entity.layer for entity in entities]
     layer_value = _common(layer_names)
     selected_layer = next((layer.id for layer in layers if layer.name == layer_value), _VARIES)
@@ -128,7 +147,13 @@ def selection_properties(
     )
     general: list[tuple[str, str] | Property] = [
         (tr("Kind"), _kind_name(entities[0].kind) if len(kinds) == 1 else tr("*Varies*")),
-        (tr("Linetype"), _metadata_text(_common([entity.linetype for entity in entities]))),
+        _linetype_property(document, entities, selected_layer_info),
+        Property(
+            "linetype_scale",
+            tr("Linetype scale"),
+            _number_text(_common([entity.linetype_scale for entity in entities])),
+            editable=True,
+        ),
         (tr("Lineweight"), _metadata_text(_common([entity.lineweight for entity in entities]))),
         Property(
             "layer",
@@ -543,6 +568,44 @@ def _kind_name(kind: str) -> str:
     return names.get(kind, kind)
 
 
+def _linetype_property(
+    document: CadDocument,
+    entities: Sequence[CadEntityInfo],
+    layer: CadLayerInfo | None,
+) -> Property:
+    """The selection's linetype, chosen among ByLayer, ByBlock and the
+    drawing's loaded linetypes, each with its preview, as AutoCAD's
+    Properties palette lists them."""
+    current = _common([entity.linetype for entity in entities])
+    return _linetype_choice(document, "linetype", tr("Linetype"), current, layer)
+
+
+def _linetype_choice(
+    document: CadDocument, key: str, label: str, current: str, layer: CadLayerInfo | None
+) -> Property:
+    """A linetype row ``key``, ``current`` chosen among ByLayer, ByBlock and
+    the loaded linetypes, each with its preview (ByLayer's ``layer``'s)."""
+    patterns = {
+        name.casefold(): (pattern, items)
+        for name, _description, pattern, items in document.get_linetype_definition_details()
+    }
+
+    def preview(name: str) -> QIcon:
+        pattern, items = patterns.get(name.casefold(), ([], []))
+        return linetype_preview(tuple(pattern), tuple(items))
+
+    choices = [Choice(tr("*Varies*"), _VARIES)] if current == _VARIES else []
+    # ByLayer shows its layer's line when the selection is on one layer.
+    choices.append(Choice(tr("ByLayer"), "ByLayer", icon=preview(layer.linetype if layer else "")))
+    choices.append(Choice(tr("ByBlock"), "ByBlock", icon=preview("")))
+    choices.extend(
+        Choice(name, name, icon=preview(name))
+        for name in document.get_linetypes()
+        if name.casefold() not in ("bylayer", "byblock")
+    )
+    return Property(key, label, _metadata_text(current), choices=choices, choice_value=current)
+
+
 def _metadata_text(value: str) -> str:
     if value == _VARIES:
         return tr("*Varies*")
@@ -756,6 +819,28 @@ class PropertiesPanel(QDockWidget):
                     color = value
                     self._session.edit(document, lambda doc: doc.set_entity_color(ids, color))
                     remember_color(color)
+            elif key == "linetype":
+                if isinstance(value, str) and value != _VARIES:
+                    name = value
+                    self._session.edit(document, lambda doc: doc.set_entity_linetype(ids, name))
+            elif key == "current_linetype":
+                if isinstance(value, str) and value != _VARIES:
+                    celtype = value
+                    self._session.edit(document, lambda doc: doc.set_current_linetype(celtype))
+            elif key in ("linetype_scale", "current_linetype_scale"):
+                scale = parse_number(str(value))
+                if scale is None or not (math.isfinite(scale) and scale > 0):
+                    self._session.bus.publish(
+                        CommandMessage(tr("The linetype scale must be a number greater than 0."))
+                    )
+                    self.refresh()
+                    return
+                if key == "current_linetype_scale":
+                    self._session.edit(document, lambda doc: doc.set_current_linetype_scale(scale))
+                else:
+                    self._session.edit(
+                        document, lambda doc: doc.set_entity_linetype_scale(ids, scale)
+                    )
             elif key == "spline.point":
                 if isinstance(value, int):
                     self._spline_point = value

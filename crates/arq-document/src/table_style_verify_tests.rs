@@ -27,6 +27,12 @@ fn source() -> (Document, Handle, Handle, Handle) {
         let base = &mut style.modern_style.as_mut().unwrap().cell_style;
         base.horizontal_margin = 1.5;
         base.vertical_margin = 1.5;
+        // A consistent edit, as AutoCAD makes it: the cell styles take the
+        // margins too. Since AcadRust 0.6.9 (2026-12-06) a style's cell
+        // styles are what its DXF rows are written from.
+        for (_, cell) in style.modern_overrides.iter_mut() {
+            cell.cell_style.set_margins(1.5, 1.5);
+        }
         // Exercise a legacy/DXF style: its base is synthesized from the
         // explicit global margins when converted to modern DWG.
         style.modern_style = None;
@@ -193,7 +199,9 @@ fn legacy_style_loss_is_refused_even_when_count_losses_are_accepted() {
     doc.cad_mut().version = acadrust::types::DxfVersion::AC1015;
     let back = canonical(&mut doc);
     assert!(!back.cad().objects.contains_key(&owner));
-    assert_eq!(back.cad().objects.get(&map), doc.cad().objects.get(&map));
+    // Since AcadRust 0.6.9 (2026-12-06) the companion map leaves with its
+    // style; what matters stays: the loss is reported and refused.
+    let _ = map;
     assert!(
         doc.losses_in(&back)
             .iter()

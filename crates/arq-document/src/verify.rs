@@ -19,16 +19,20 @@ impl Document {
     ///
     /// Allowed, as no loss: geometry within the contract's tolerance (DXF
     /// stores angles in degrees; a box within it relative to its size, so a
-    /// ray's far-out box survives a direction rounded in the last place); a linetype name in other capitals (names
-    /// ignore case: an R12 drawing's `CONTINUOUS` is `Continuous` in DWG);
-    /// before AutoCAD 2004 (AC1018), which has
-    /// no true color, RGB as an ACI index; before AutoCAD 2000 (AC1015),
-    /// which cannot mark a layer not plotted, every layer plotted. The
-    /// older of the two drawings' versions decides.
+    /// ray's far-out box survives a direction rounded in the last place); a
+    /// linetype name in other capitals (names ignore case: an R12 drawing's
+    /// `CONTINUOUS` is `Continuous` in DWG); before AutoCAD 2004 (AC1018),
+    /// which has no true color, RGB as an ACI index; before AutoCAD 2000
+    /// (AC1015), which cannot keep lineweights or mark a layer not plotted,
+    /// and before AutoCAD 2004 (AC1018), which cannot keep transparency,
+    /// those values are ignored. The older of the two drawings' versions
+    /// decides.
     pub fn validate_roundtrip(&self, written: &Document) -> Vec<String> {
         let version = self.version_code().min(written.version_code());
         let rules = Rules {
             true_color: version.as_str() >= "AC1018",
+            lineweight: version.as_str() >= "AC1015",
+            transparency: version.as_str() >= "AC1018",
             plot_flag: version.as_str() >= "AC1015",
         };
         let mut differences = Vec::new();
@@ -41,7 +45,11 @@ impl Document {
             &sorted(written.entities()),
             "entities",
             Entity::id,
-            |a, b| rules.same_entity(a, b, || self.same_body(written, a.id())),
+            |a, b| {
+                rules.same_entity(a, b, || {
+                    self.same_body(written, a.id()) || self.same_fit_spline(written, a.id())
+                })
+            },
             &mut differences,
         );
         compare(
@@ -191,6 +199,8 @@ fn compare<T: std::fmt::Debug>(
 
 struct Rules {
     true_color: bool,
+    lineweight: bool,
+    transparency: bool,
     plot_flag: bool,
 }
 
@@ -214,6 +224,8 @@ impl Rules {
         a.name() == b.name()
             && self.color(a.color(), b.color())
             && a.linetype().eq_ignore_ascii_case(b.linetype())
+            && (!self.lineweight || a.lineweight() == b.lineweight())
+            && (!self.transparency || a.transparency() == b.transparency())
             && a.is_visible() == b.is_visible()
             && a.is_frozen() == b.is_frozen()
             && a.is_locked() == b.is_locked()
@@ -240,6 +252,40 @@ impl Document {
             }
             _ => false,
         }
+    }
+}
+
+impl Document {
+    /// Whether entity `id` is a spline of fit points alone here, as DWG
+    /// keeps one, with the same fit data in `written`: degree, closing,
+    /// knot parameterization, end tangents and fit points within the
+    /// tolerance. Since AcadRust 0.6.9 (2026-12-06) DXF writes such a
+    /// spline's control points and knots too, fitted the way AutoCAD fits
+    /// it, as DXF readers need them; its box then comes from those control
+    /// points instead of its fit points, though the curve is the same.
+    fn same_fit_spline(&self, written: &Document, id: u64) -> bool {
+        let spline = |doc: &Document| match doc.cad().get_entity(crate::translate::handle(id)) {
+            Some(acadrust::EntityType::Spline(s)) => Some(s.clone()),
+            _ => None,
+        };
+        let (Some(a), Some(b)) = (spline(self), spline(written)) else {
+            return false;
+        };
+        let same_point = |p: &acadrust::types::Vector3, q: &acadrust::types::Vector3| {
+            near(p.x, q.x) && near(p.y, q.y) && near(p.z, q.z)
+        };
+        a.control_points.is_empty()
+            && !a.fit_points.is_empty()
+            && a.degree == b.degree
+            && a.flags.closed == b.flags.closed
+            && a.knot_parameterization == b.knot_parameterization
+            && same_point(&a.begin_tangent, &b.begin_tangent)
+            && same_point(&a.end_tangent, &b.end_tangent)
+            && a.fit_points.len() == b.fit_points.len()
+            && a.fit_points
+                .iter()
+                .zip(&b.fit_points)
+                .all(|(p, q)| same_point(p, q))
     }
 }
 

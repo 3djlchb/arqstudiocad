@@ -103,6 +103,22 @@ impl Camera {
         }
     }
 
+    /// Shows `height` model units top to bottom about `center`, as a
+    /// drawing keeps its view (ADR 0030 D2); a height that is not a
+    /// positive number changes nothing.
+    pub fn show(&mut self, center: (f64, f64), height: f64) {
+        if !(height.is_finite() && height > 0.0 && center.0.is_finite() && center.1.is_finite()) {
+            return;
+        }
+        self.center = center;
+        self.scale = (f64::from(self.height) / height).clamp(MIN_SCALE, MAX_SCALE);
+    }
+
+    /// How many model units the view shows, top to bottom.
+    pub fn shown_height(&self) -> f64 {
+        f64::from(self.height) / self.scale
+    }
+
     /// Shows all of `bounds` with a small margin (zoom extents). A point or
     /// a flat box keeps the scale where the other side gives none.
     pub fn fit(&mut self, bounds: Bounds2) {
@@ -183,5 +199,20 @@ mod tests {
         assert_eq!((cam.scale(), cam.center()), (1.0, (7.0, 8.0)), "scale kept");
         let v = cam.visible().unwrap();
         assert_eq!((v.min(), v.max()), (p(-43.0, -17.0), p(57.0, 33.0)));
+    }
+
+    #[test]
+    fn a_camera_shows_a_kept_height_about_a_center() {
+        let mut cam = Camera::new(200, 100);
+        cam.show((10.0, 20.0), 50.0);
+        assert_eq!((cam.center(), cam.scale()), ((10.0, 20.0), 2.0));
+        assert_eq!(cam.shown_height(), 50.0);
+        let (x, y) = cam.to_world(0.0, 0.0);
+        assert_eq!((x, y), (-40.0, 45.0));
+        // A height that is not a positive number changes nothing.
+        for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            cam.show((0.0, 0.0), bad);
+            assert_eq!((cam.center(), cam.scale()), ((10.0, 20.0), 2.0));
+        }
     }
 }

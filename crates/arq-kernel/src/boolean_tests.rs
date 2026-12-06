@@ -291,9 +291,15 @@ fn curved_solids_are_refused() {
         volume(&a.difference(&cone).unwrap().unwrap()),
         8.0 - frustum
     ));
-    // A whole sphere waits for delivery 3.
+    // A sphere takes the curved path too (delivery 3.1): the whole ball,
+    // inside the box.
     let ball = Body::sphere(p(1.0, 1.0, 1.0), 0.5).unwrap();
-    assert_eq!(a.intersection(&ball), Err(BooleanError::Curved));
+    let inside = a.intersection(&ball).unwrap().unwrap();
+    assert!(close(volume(&inside), 4.0 * PI * 0.125 / 3.0));
+    // A sphere with a cylinder waits for delivery 3.3, a torus for 3.2.
+    assert_eq!(c.union(&ball), Err(BooleanError::Curved));
+    let ring = Body::torus(p(1.0, 1.0, 1.0), 0.8, 0.2).unwrap();
+    assert_eq!(a.intersection(&ring), Err(BooleanError::Curved));
 }
 
 #[test]

@@ -16,7 +16,7 @@ from arqstudiocad.commands import (
     ClashChoice,
     ViewControl,
 )
-from arqstudiocad.core import CadBlockData, CadDocument
+from arqstudiocad.core import CadBlockData, CadChangeSet, CadDocument
 from arqstudiocad.currencies import CurrencyRegister
 from arqstudiocad.i18n import tr
 from arqstudiocad.ui import (
@@ -25,6 +25,7 @@ from arqstudiocad.ui import (
     block_definition_dialog,
     currencies_dialog,
     edit_block_dialog,
+    linetype_manager_dialog,
     match_settings_dialog,
     purge_dialog,
     rename_block_dialog,
@@ -91,6 +92,18 @@ class QtUiServices:
         if path and Path(path).suffix.lower() not in (".xlsx", ".csv"):
             # A name typed without its type takes the chosen filter's.
             path += ".csv" if chosen == comma else ".xlsx"
+        return self._remember(path)
+
+    def choose_mass_report_path(self, suggested: str) -> Path | None:
+        start = str(Path(self.last_folder) / suggested) if self.last_folder else suggested
+        path, _ = QFileDialog.getSaveFileName(
+            self._parent,
+            tr("Write analysis to a file"),
+            start,
+            tr("Mass properties files (*.mpr)"),
+        )
+        if path and not Path(path).suffix:
+            path += ".mpr"
         return self._remember(path)
 
     def ask_save_changes(self, name: str) -> Literal["yes", "no", "cancel"]:
@@ -292,6 +305,13 @@ class QtUiServices:
 
     def show_options(self) -> bool:
         return self._options is not None and self._options()
+
+    def show_linetype_manager(
+        self, document: CadDocument, report: Callable[[CadChangeSet], object]
+    ) -> bool:
+        dialog = linetype_manager_dialog.LinetypeManagerDialog(document, report, self._parent)
+        dialog.exec()
+        return True
 
     def _remember(self, path: str) -> Path | None:
         if not path:

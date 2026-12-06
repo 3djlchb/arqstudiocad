@@ -32,6 +32,7 @@ from arqstudiocad.events import Event, SelectionChanged
 from arqstudiocad.i18n import tr
 from arqstudiocad.session import Session
 from arqstudiocad.ui.event_bridge import QtEventBridge
+from arqstudiocad.ui.fitted_columns import fit_columns_to_content
 from arqstudiocad.ui.panel_style import apply_data_view_style
 
 #: The columns, in order.
@@ -84,8 +85,6 @@ class BudgetPanel(QDockWidget):
         header = self.table.header()
         header.setStretchLastSection(False)
         header.setSectionResizeMode(ITEM, QHeaderView.ResizeMode.Stretch)
-        for column in range(MATERIAL, AMOUNT + 1):
-            header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
         apply_data_view_style(self.table)
         layout.addWidget(self.table)
         self.footer = QLabel()
@@ -151,6 +150,8 @@ class BudgetPanel(QDockWidget):
         ids = self._session.selection(document) if self.selection_only.isChecked() else None
         self.budget = budget_of(document, ids)
         self._fill(self.budget)
+        # The item takes the room left; the others what they hold.
+        fit_columns_to_content(self.table, range(MATERIAL, AMOUNT + 1))
         self.export_button.setEnabled(not self.budget.empty and self._runner is not None)
         self.footer.setText(self._footer(ids))
 

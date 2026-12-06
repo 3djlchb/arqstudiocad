@@ -978,16 +978,20 @@ fn a_circle_on_a_tilted_plane_is_drawn_where_it_lies() {
     );
     let first = items[0].points.first().map(|&p| xyz(p));
     assert_eq!(first, items[0].points.last().map(|&p| xyz(p)), "closed");
+    // In plan, edge-on: a line on x = 7 from y -2 to 2, no longer its box
+    // (2026-12-03).
+    let plan = shapes(&doc);
     assert!(
-        matches!(
-            shapes(&doc)[..],
-            [DrawItem {
-                shape: Shape::Placeholder(_),
-                ..
-            }]
-        ),
-        "in plan, still its box"
+        !plan
+            .iter()
+            .any(|i| matches!(i.shape, Shape::Placeholder(_)))
     );
+    let ends: Vec<_> = lines(&plan).into_iter().flat_map(|(a, b)| [a, b]).collect();
+    assert!(
+        ends.iter().all(|&(x, y)| x == 7.0 && y.abs() <= 2.0),
+        "{ends:?}"
+    );
+    assert!(ends.contains(&(7.0, 2.0)) && ends.contains(&(7.0, -2.0)));
 }
 
 #[test]
@@ -1612,4 +1616,421 @@ fn a_spline_our_geometry_refuses_is_drawn_by_the_codec_and_not_moved() {
         "{items:?}"
     );
     assert!(!doc.entity(id).unwrap().is_transformable());
+}
+
+#[test]
+fn layers_are_matched_in_any_case_from_one_entity_to_the_next() {
+    // A line on each layer named, one unit apart, colored by layer. The
+    // layers change from each line to the next and come back, so a style
+    // kept from the line before is never taken for another layer's.
+    let named = [
+        "muros", "apagada", "Muros", "0", "MUROS", "área", "Nueva", "muros",
+    ];
+    let x = ["0", "1", "2", "3", "4", "5", "6", "7"];
+    let entities: Vec<Vec<&str>> = named
+        .iter()
+        .zip(x)
+        .map(|(&layer, x)| {
+            vec![
+                "0", "LINE", "8", layer, "10", x, "20", "0", "30", "0", "11", x, "21", "1", "31",
+                "0",
+            ]
+        })
+        .collect();
+    let refs: Vec<&[&str]> = entities.iter().map(Vec::as_slice).collect();
+    let mut layers = LAYERS.to_vec();
+    layers.push(("ÁREA", 0, 3)); // matched by its Unicode upper case
+    let doc = dxf(&layers, &[], &refs);
+    let drawn: Vec<(f64, Color)> = shapes(&doc)
+        .iter()
+        .filter_map(|i| match i.shape {
+            Shape::Line(l) => Some((l.start().x(), i.color)),
+            _ => None,
+        })
+        .collect();
+    let index = Color::Index;
+    assert_eq!(
+        drawn,
+        [
+            (0.0, index(1)), // muros: MUROS's red
+            (2.0, index(1)), // Muros; apagada (x = 1) is off
+            (3.0, index(7)),
+            (4.0, index(1)),
+            (5.0, index(3)), // área: ÁREA
+            (6.0, index(7)), // not in the table: shown, color 7
+            (7.0, index(1)),
+        ]
+    );
+}
+
+#[test]
+fn a_blocks_contents_are_drawn_each_by_its_own_transparency() {
+    // Block VIDRIO: five lines one unit apart, transparency (440) ByBlock,
+    // ByLayer on MUROS, 30 %, 95 % and ByLayer on layer 0; inserted at 60 %
+    // on layer 0. The codes keep the opacity in the low byte.
+    let line = |y: &'static str, layer: &'static str, code: Option<&'static str>| {
+        let mut entity = vec!["0", "LINE", "8", layer];
+        if let Some(code) = code {
+            entity.extend(["440", code]);
+        }
+        entity.extend(["10", "0", "20", y, "30", "0", "11", "5", "21", y, "31", "0"]);
+        entity
+    };
+    let mut block = vec![
+        "0", "BLOCK", "8", "0", "2", "VIDRIO", "70", "0", "10", "0", "20", "0", "30", "0", "3",
+        "VIDRIO",
+    ];
+    block.extend(line("0", "0", Some("16777216"))); // ByBlock
+    block.extend(line("1", "MUROS", None)); // ByLayer
+    block.extend(line("2", "0", Some("33554610"))); // opacity 178: 30 %
+    block.extend(line("3", "0", Some("33554444"))); // opacity 12: 95 %
+    block.extend(line("4", "0", None));
+    block.extend(["0", "ENDBLK", "8", "0"]);
+    let insert = [
+        "0", "INSERT", "8", "0", "440", "33554534", "2", "VIDRIO", "10", "0", "20", "0", "30", "0",
+    ];
+    let mut doc = dxf(LAYERS, &[&block], &[&insert]);
+    let muros = doc
+        .layers()
+        .into_iter()
+        .find(|l| l.name() == "MUROS")
+        .unwrap();
+    doc.set_layer_transparency(muros.id(), 40).unwrap();
+    let muros = doc.layer(muros.id()).unwrap();
+    assert_eq!(muros.drawn_transparency(), Transparency::from_percent(40));
+
+    let by_row: Vec<_> = shapes(&doc)
+        .iter()
+        .filter_map(|item| match item.shape {
+            Shape::Line(l) => Some((
+                l.start().y().round() as i32,
+                item.linetype
+                    .as_ref()
+                    .map(|style| style.transparency.percent()),
+            )),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        by_row,
+        [
+            (0, Some(60)), // ByBlock: the insert's
+            (1, Some(40)), // ByLayer: MUROS's
+            (2, Some(30)),
+            (3, Some(90)), // over 90 %: drawn at 90 %
+            (4, Some(0)),  // ByLayer on 0: the insert's layer 0, opaque
+        ]
+    );
+    // The insert itself, at the top level, as the document gives it.
+    let own: Vec<_> = doc.model_space_styles().map(|s| s.transparency).collect();
+    assert_eq!(
+        own,
+        [TransparencySetting::Own(Transparency::from_percent(60))]
+    );
+}
+
+#[test]
+fn a_blocks_contents_are_drawn_each_by_its_own_lineweight() {
+    // Block GROSOR: four lines one unit apart, lineweight (370) ByBlock,
+    // ByLayer on MUROS, 0.35 mm and Default; inserted at 0.70 mm.
+    let line = |y: &'static str, layer: &'static str, weight: &'static str| -> Vec<&'static str> {
+        vec![
+            "0", "LINE", "8", layer, "370", weight, "10", "0", "20", y, "30", "0", "11", "5", "21",
+            y, "31", "0",
+        ]
+    };
+    let mut block = vec![
+        "0", "BLOCK", "8", "0", "2", "GROSOR", "70", "0", "10", "0", "20", "0", "30", "0", "3",
+        "GROSOR",
+    ];
+    block.extend(line("0", "0", "-2"));
+    block.extend(line("1", "MUROS", "-1"));
+    block.extend(line("2", "0", "35"));
+    block.extend(line("3", "0", "-3"));
+    block.extend(["0", "ENDBLK", "8", "0"]);
+    let insert = [
+        "0", "INSERT", "8", "0", "370", "70", "2", "GROSOR", "10", "0", "20", "0", "30", "0",
+    ];
+    let mut doc = dxf(LAYERS, &[&block], &[&insert]);
+    let muros = doc
+        .layers()
+        .into_iter()
+        .find(|l| l.name() == "MUROS")
+        .unwrap();
+    doc.set_layer_lineweight(muros.id(), "0.50 mm").unwrap();
+
+    let by_row: Vec<_> = shapes(&doc)
+        .iter()
+        .filter_map(|item| match item.shape {
+            Shape::Line(l) => Some((
+                l.start().y().round() as i32,
+                item.linetype.as_ref().map(|style| style.lineweight),
+            )),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        by_row,
+        [
+            (0, Some(Lineweight::Hundredths(70))), // ByBlock: the insert's
+            (1, Some(Lineweight::Hundredths(50))), // ByLayer: MUROS's
+            (2, Some(Lineweight::Hundredths(35))),
+            (3, Some(Lineweight::Default)),
+        ]
+    );
+    // The insert itself, at the top level, as the document gives it.
+    let own: Vec<_> = doc.model_space_styles().map(|s| s.lineweight).collect();
+    assert_eq!(own, [LineweightSetting::Hundredths(70)]);
+}
+
+#[test]
+fn a_plain_block_keeping_the_file_it_came_from_is_drawn_as_its_block() {
+    // Autodesk's DesignCenter blocks keep the file they were made from in
+    // the reference path, their flags plain: "Bathtub" in
+    // blocks_and_tables_-_metric.dwg holds "BATH_TUB_36X60". It was drawn
+    // as a reference to that file, its name in big letters and no tub
+    // (found 2026-11-29); AutoCAD tells a reference by its flags only.
+    let mut doc = Document::new();
+    let layer = doc.current_layer().id();
+    let plan = crate::entity::PlanGeometry::new(
+        arq_geometry::Line::new(p(0.0, 0.0), p(4.0, 0.0))
+            .unwrap()
+            .into(),
+    );
+    let edge = doc.add_entity(plan, layer).unwrap();
+    doc.create_block("TUB", p(0.0, 0.0), &[edge]).unwrap();
+    doc.insert_block("TUB", p(10.0, 0.0), 1.0, PI).unwrap();
+    doc.cad_mut()
+        .block_records
+        .get_mut("TUB")
+        .unwrap()
+        .xref_path = "BATH_TUB_36X60".into();
+    let drawing = shapes(&doc);
+    assert!(
+        !drawing.iter().any(|i| matches!(i.shape, Shape::Text(_))),
+        "no filename marker"
+    );
+    assert_eq!(
+        lines(&drawing),
+        [((0.0, 0.0), (4.0, 0.0)), ((10.0, 0.0), (6.0, 0.0))],
+        "the edge left in the model, and the tub, turned round"
+    );
+    assert!(
+        doc.block_names().contains(&"TUB".to_owned()),
+        "INSERT offers it"
+    );
+}
+
+/// What the plan draws for `e` alone.
+fn plan_of_one(e: EntityType) -> Vec<DrawItem> {
+    let mut cad = acadrust::CadDocument::new();
+    cad.add_entity(e).unwrap();
+    shapes(&Document::from_engine(cad))
+}
+
+#[test]
+fn a_polyline_on_a_vertical_plane_is_seen_edge_on() {
+    // In the condominium sample a closed polyline with an arc stands on the
+    // plane x = 289.5; its arc was drawn as a box (found 2026-11-28). Seen
+    // from above, as AutoCAD shows it, it is a line along y.
+    let mut poly = LwPolyline::new();
+    for (x, y, bulge) in [
+        (-3825.0, 55.0, 0.0),
+        (-3897.0, 55.0, 0.0),
+        (-3897.0, 190.0, -0.176),
+        (-3825.0, 190.0, 0.0),
+    ] {
+        poly.add_point_with_bulge(Vector2::new(x, y), bulge);
+    }
+    poly.is_closed = true;
+    poly.normal = Vector3::new(-1.0, 0.0, 0.0);
+    poly.elevation = -289.5;
+    let drawing = plan_of_one(EntityType::LwPolyline(poly));
+    assert!(
+        !drawing
+            .iter()
+            .any(|i| matches!(i.shape, Shape::Placeholder(_))),
+        "no box"
+    );
+    let ends: Vec<_> = lines(&drawing)
+        .into_iter()
+        .flat_map(|(a, b)| [a, b])
+        .collect();
+    assert!(!ends.is_empty(), "the arc is drawn");
+    assert!(
+        ends.iter().all(|&(x, _)| (x - 289.5).abs() < 1e-6),
+        "all on the plane, edge-on: {ends:?}"
+    );
+    // The plane's x axis runs along -y, its y axis up: the arc bulges up,
+    // unseen from above, and the polyline spans y 3825 to 3897.
+    let ys = ends.iter().map(|&(_, y)| y);
+    let (low, high) = ys.fold((f64::MAX, f64::MIN), |(l, h), y| (l.min(y), h.max(y)));
+    assert!(
+        (low - 3825.0).abs() < 1e-6 && (high - 3897.0).abs() < 1e-6,
+        "{low} {high}"
+    );
+}
+
+#[test]
+fn a_circle_on_a_tilted_plane_is_seen_from_above_as_its_projection() {
+    let mut circle = acadrust::entities::Circle::new();
+    let s = std::f64::consts::FRAC_1_SQRT_2;
+    circle.normal = Vector3::new(s, 0.0, s);
+    circle.radius = 2.0;
+    let drawing = plan_of_one(EntityType::Circle(circle));
+    assert!(
+        !drawing
+            .iter()
+            .any(|i| matches!(i.shape, Shape::Placeholder(_)))
+    );
+    let ends: Vec<_> = lines(&drawing)
+        .into_iter()
+        .flat_map(|(a, b)| [a, b])
+        .collect();
+    // Tilted 45° about y: x shrinks by cos 45°, y keeps the radius.
+    let max = |f: fn(&(f64, f64)) -> f64| ends.iter().map(f).fold(0.0, f64::max);
+    assert!((max(|p| p.0.abs()) - 2.0 * s).abs() < 1e-3, "{ends:?}");
+    assert!((max(|p| p.1.abs()) - 2.0).abs() < 1e-3);
+}
+
+// Thickness in the 3D views (ADR 0030 D1): lines, arcs, circles and
+// points drawn again that far along their normal, an edge up from their
+// ends; the plan unchanged.
+
+/// Each path in space as rounded points.
+fn paths(doc: &Document) -> Vec<Vec<(f64, f64, f64)>> {
+    in_space(doc)
+        .iter()
+        .map(|item| item.points.iter().map(|&p| xyz(p)).collect())
+        .collect()
+}
+
+#[test]
+fn a_line_with_thickness_is_a_wall_in_space() {
+    let mut line = acadrust::entities::Line::from_points(v3(0.0, 0.0, 1.0), v3(4.0, 0.0, 1.0));
+    line.thickness = 3.0;
+    let flat = engine(vec![EntityType::Line(
+        acadrust::entities::Line::from_points(v3(0.0, 0.0, 1.0), v3(4.0, 0.0, 1.0)),
+    )]);
+    let doc = engine(vec![EntityType::Line(line)]);
+    assert_eq!(
+        paths(&doc),
+        [
+            vec![(0.0, 0.0, 1.0), (4.0, 0.0, 1.0)],
+            vec![(0.0, 0.0, 4.0), (4.0, 0.0, 4.0)],
+            vec![(0.0, 0.0, 1.0), (0.0, 0.0, 4.0)],
+            vec![(4.0, 0.0, 1.0), (4.0, 0.0, 4.0)],
+        ]
+    );
+    assert_eq!(shapes(&doc), shapes(&flat), "the plan is unchanged");
+}
+
+#[test]
+fn a_negative_thickness_or_a_normal_down_goes_down() {
+    for (normal, thickness) in [(v3(0.0, 0.0, 1.0), -2.0), (v3(0.0, 0.0, -1.0), 2.0)] {
+        let mut line = acadrust::entities::Line::from_points(v3(0.0, 0.0, 0.0), v3(1.0, 0.0, 0.0));
+        line.thickness = thickness;
+        line.normal = normal;
+        let top = paths(&engine(vec![EntityType::Line(line)]))[1].clone();
+        assert_eq!(top, [(0.0, 0.0, -2.0), (1.0, 0.0, -2.0)], "{normal:?}");
+    }
+}
+
+#[test]
+fn an_arc_with_thickness_has_edges_up_from_its_ends() {
+    let mut arc = acadrust::entities::Arc::new();
+    arc.radius = 2.0;
+    arc.start_angle = 0.0;
+    arc.end_angle = PI / 2.0;
+    arc.thickness = 5.0;
+    let all = paths(&engine(vec![EntityType::Arc(arc)]));
+    assert_eq!(all.len(), 4, "the arc, its copy above and two edges");
+    assert!(all[1].iter().all(|p| p.2 == 5.0));
+    assert_eq!(all[2], [(2.0, 0.0, 0.0), (2.0, 0.0, 5.0)]);
+    assert_eq!(all[3], [(0.0, 2.0, 0.0), (0.0, 2.0, 5.0)]);
+}
+
+#[test]
+fn a_circle_with_thickness_is_a_cylinder_with_isolines_edges() {
+    let mut circle = acadrust::entities::Circle::new();
+    circle.radius = 1.0;
+    circle.thickness = 2.0;
+    let all = paths(&engine(vec![EntityType::Circle(circle)]));
+    // ISOLINES 4 in a new drawing: the circle, its copy and four edges.
+    assert_eq!(all.len(), 6);
+    assert!(all[1].iter().all(|p| p.2 == 2.0));
+    let edges: Vec<_> = all[2..].iter().map(|e| (e[0], e[1])).collect();
+    assert_eq!(
+        edges,
+        [
+            ((1.0, 0.0, 0.0), (1.0, 0.0, 2.0)),
+            ((0.0, 1.0, 0.0), (0.0, 1.0, 2.0)),
+            ((-1.0, 0.0, 0.0), (-1.0, 0.0, 2.0)),
+            ((0.0, -1.0, 0.0), (0.0, -1.0, 2.0)),
+        ]
+    );
+}
+
+#[test]
+fn a_point_with_thickness_is_a_line_up_from_it() {
+    let mut point = acadrust::entities::Point::new();
+    point.location = v3(3.0, 4.0, 1.0);
+    point.thickness = 2.5;
+    assert_eq!(
+        paths(&engine(vec![EntityType::Point(point)])),
+        [vec![(3.0, 4.0, 1.0), (3.0, 4.0, 3.5)]]
+    );
+}
+
+#[test]
+fn a_text_with_thickness_rises_letter_by_letter() {
+    // "L" at height 4, 2 thick: its strokes at 4 and again at 6, an edge
+    // up from each end of a stroke, a corner shared by two strokes once;
+    // its box stays at 4. Down for a text seen from below.
+    let text = |thickness: f64, normal: Vector3| {
+        let mut t = acadrust::entities::Text::new();
+        t.value = "L".into();
+        t.height = 1.0;
+        t.insertion_point = v3(0.0, 0.0, 4.0);
+        t.thickness = thickness;
+        t.normal = normal;
+        EntityType::Text(t)
+    };
+    let flat = in_space(&engine(vec![text(0.0, v3(0.0, 0.0, 1.0))]));
+    let items = in_space(&engine(vec![text(2.0, v3(0.0, 0.0, 1.0))]));
+    let strokes = &flat[1..];
+    let ends: std::collections::HashSet<_> = strokes
+        .iter()
+        .flat_map(|s| [s.points[0], *s.points.last().unwrap()])
+        .map(|p| (p.x().to_bits(), p.y().to_bits(), p.z().to_bits()))
+        .collect();
+    assert!(!strokes.is_empty());
+    assert_eq!(items.len(), flat.len() + strokes.len() + ends.len());
+    assert!(items[0].text_box && items[0].points.iter().all(|p| xyz(*p).2 == 4.0));
+    let tops = &items[flat.len()..flat.len() + strokes.len()];
+    for (top, low) in tops.iter().zip(strokes) {
+        let lifted: Vec<_> = low
+            .points
+            .iter()
+            .map(|&p| (xyz(p).0, xyz(p).1, 6.0))
+            .collect();
+        assert_eq!(
+            top.points.iter().map(|&p| xyz(p)).collect::<Vec<_>>(),
+            lifted
+        );
+    }
+    let edges = &items[flat.len() + strokes.len()..];
+    assert!(
+        edges
+            .iter()
+            .all(|e| xyz(e.points[0]).2 == 4.0 && xyz(e.points[1]).2 == 6.0)
+    );
+    // Seen from below, a thickness goes down.
+    let below = in_space(&engine(vec![text(2.0, v3(0.0, 0.0, -1.0))]));
+    let lowest = below
+        .iter()
+        .flat_map(|i| &i.points)
+        .map(|p| xyz(*p).2)
+        .fold(f64::INFINITY, f64::min);
+    assert!(lowest < xyz(below[1].points[0]).2, "{lowest}");
 }

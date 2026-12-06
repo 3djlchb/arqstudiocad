@@ -52,7 +52,7 @@ it as [CONTRIBUTING.md](CONTRIBUTING.md) explains.
   - Dependabot proposes updates to the pinned actions monthly.
 - **Graphics drivers.** They are probed in a child process, so a driver
   that crashes does not take the application down (ADR 0007).
-- **Signed installers.** Planned before the first release (milestone 04.6):
+- **Signed installers.** Planned before the first release (milestone 04.18):
   SignPath Foundation for Windows, Apple's notarization for macOS.
 
 ## Principles for what is not built yet

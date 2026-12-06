@@ -67,6 +67,7 @@
 //! [ADR 0011]: https://github.com/3djlchb/arqstudiocad/blob/main/docs/architecture/adr/0011-document-model-and-transactions.md
 
 mod app;
+mod dependency_graph;
 mod error;
 mod history;
 mod operations;
@@ -77,15 +78,18 @@ pub use app::{CadApplication, DocumentId};
 pub use arq_document::ChangeSet as CadChangeSet;
 pub use arq_document::{
     BlockData, BlockDefinition, BlockInfo, BlockObjects, ClashChoice, Color, Currencies, Currency,
-    Document, DrawItem, Entity, EntityId, FileFormat, Grip, GripKind, Layer, LayerId,
-    MassProperties, MatchSettings, MeasureError, Money, PlanGeometry, PolylineStyle, Shape,
-    SolidMeasures, SpaceItem, TextData, Unmeasured,
+    Document, DrawItem, Entity, EntityId, EntityStyle, FileFormat, Grip, GripKind, Layer, LayerId,
+    LineStyle, LinetypeComplexContent, LinetypeComplexDefinition, LinetypeDefinition,
+    LinetypeRotationMode, Lineweight, LineweightSetting, MAX_TRANSPARENCY_PERCENT, MassProperties,
+    MatchSettings, MeasureError, Money, PlanGeometry, PolylineStyle, SecondMoments, Shape,
+    SolidMeasures, SpaceItem, TextData, Transparency, TransparencySetting, Unmeasured,
 };
 pub use arq_document::{
-    Combination, Combined, Extruded, KeptView, ProfileError, Revolved, Unextruded, Unrevolved,
-    Unwritable, pick_among, select_among,
+    Combination, Combined, Extruded, KeptView, Producer, ProfileError, Revolved, Unextruded,
+    Unrevolved, Unwritable, pick_among, select_among, set_writer, text_strokes,
 };
 pub use arq_geometry::snap::{SnapKind, SnapPoint};
+pub use dependency_graph::{DependencyGraph, DependencyGraphError, DependencyNode};
 pub use error::{CadError, CadResult};
 pub use history::{CadDocument, Snapshot};
 pub use operations::{Joined, Matched};

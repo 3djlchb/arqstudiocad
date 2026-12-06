@@ -67,6 +67,14 @@ The first release is a milestone of phase 04, after the parametric engine
 | 04.5 | Plotting to PDF |
 | 04.6 | **The first release** |
 
+*Amended 2026-12-06 (maintainer):* 04.2 is Drawing units, right after
+the engine, so Dimensions, Hatches, Layouts and Plotting to PDF are 04.3
+to 04.6; then come 04.7 Text fonts, 04.8 Missing fonts, 04.9 Leaders,
+04.10 Attributes, 04.11 Dynamic blocks, 04.12 Annotation scales,
+04.13–04.16 annotative texts, dimensions, leaders and other objects, and
+04.17 REGEN; the first release is 04.18, its exit criterion below
+unchanged.
+
 Its exit criterion, beyond master plan §14:
 
 - OpenGL drawing black on the Intel UHD 630 fixed, or excluded with the

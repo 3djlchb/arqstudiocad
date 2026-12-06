@@ -15,12 +15,14 @@ use crate::entity::Color;
 use crate::entity::{Entity, EntityId, PlanGeometry, PolylineStyle};
 use crate::error::{DocumentError, DocumentResult};
 use crate::layers::LayerId;
+use crate::lineweights::LineweightSetting;
 use crate::ocs::{PlanNormal, plan_normal};
 use crate::translate::{
     attachment_named, attribute_as_text, bounds_of, color_to_codec, edit_text, handle,
     is_whole_transformable, new_entity, new_mtext, new_text, read_entity, transform_whole,
     write_plan,
 };
+use crate::transparency::TransparencySetting;
 
 /// A lightweight polyline seen in the world's plan: its vertices there,
 /// their bulges turned the world's way, and what writes them back.
@@ -1165,6 +1167,20 @@ impl Document {
             .collect()
     }
 
+    /// Each model-space entity's own [`EntityStyle`], in drawing order: what
+    /// a viewport needs to draw it in its linetype and lineweight, read
+    /// without building its [`Entity`], whose box a block reference's
+    /// contents must be drawn to know.
+    pub fn model_space_styles(&self) -> impl Iterator<Item = EntityStyle<'_>> + '_ {
+        self.cad().model_space_entities().map(entity_style)
+    }
+
+    /// [`Self::model_space_styles`] for one entity; `None` if no entity has
+    /// this id.
+    pub fn entity_style(&self, id: EntityId) -> Option<EntityStyle<'_>> {
+        self.cad().get_entity(handle(id)).map(entity_style)
+    }
+
     /// An engine entity as the core sees it; a block reference or a
     /// dimension boxed by what it draws, which the engine does not know.
     fn read_with_extent(&self, e: &EntityType) -> Entity {
@@ -1176,8 +1192,9 @@ impl Document {
     }
 
     /// The drawn box of a block reference or a dimension, and of a
-    /// polyline, whose arcs the engine's box (its vertices) leaves out;
-    /// `None` for other kinds, whose own box is right.
+    /// polyline, whose arcs the engine's box (its vertices) leaves out, and
+    /// of a light, which the engine boxes by its position alone (its glyph,
+    /// `light_glyph.rs`); `None` for other kinds, whose own box is right.
     fn block_extent(&self, e: &EntityType) -> Option<Bounds2> {
         match e {
             EntityType::Insert(_)
@@ -1187,7 +1204,8 @@ impl Document {
             | EntityType::Solid3D(_)
             | EntityType::Region(_)
             | EntityType::Body(_)
-            | EntityType::Surface(_) => self.drawn_extent(e),
+            | EntityType::Surface(_)
+            | EntityType::Light(_) => self.drawn_extent(e),
             _ => None,
         }
     }
@@ -1204,11 +1222,12 @@ impl Document {
     /// Adds plan geometry to model space on `layer`; returns its id.
     pub fn add_entity(&mut self, plan: PlanGeometry, layer: LayerId) -> DocumentResult<EntityId> {
         let name = self
-            .layer(layer)
+            .layer_uncounted(layer)
             .ok_or(DocumentError::LayerIdNotFound(layer))?
             .name()
             .to_owned();
-        let h = self.cad_mut().add_entity(new_entity(plan, &name))?;
+        let drawn = self.drawn(new_entity(plan, &name));
+        let h = self.cad_mut().add_entity(drawn)?;
         self.sync_entity(h.value());
         Ok(h.value())
     }
@@ -1372,10 +1391,9 @@ impl Document {
         polyline.elevation = style.elevation;
         polyline.thickness = style.thickness;
         polyline.constant_width = style.width;
-        polyline.common.layer = self.current_layer().name().to_owned();
-        let h = self
-            .cad_mut()
-            .add_entity(EntityType::LwPolyline(polyline))?;
+        polyline.common.layer = self.current_layer_uncounted().name().to_owned();
+        let drawn = self.drawn(EntityType::LwPolyline(polyline));
+        let h = self.cad_mut().add_entity(drawn)?;
         self.sync_entity(h.value());
         Ok(h.value())
     }
@@ -1402,10 +1420,11 @@ impl Document {
     ) -> DocumentResult<EntityId> {
         check_single_line(content)?;
         check_text_sizes(Some(height), Some(rotation))?;
-        let layer = self.current_layer().name().to_owned();
+        let layer = self.current_layer_uncounted().name().to_owned();
         let style = self.current_text_style();
         let text = new_text(content, anchor, height, rotation, &layer, &style);
-        let h = self.cad_mut().add_entity(text)?;
+        let drawn = self.drawn(text);
+        let h = self.cad_mut().add_entity(drawn)?;
         self.sync_entity(h.value());
         Ok(h.value())
     }
@@ -1427,8 +1446,9 @@ impl Document {
         el.normal = Vector3::new(0.0, 0.0, 1.0);
         el.center = Vector3::new(0.0, 0.0, elevation);
         crate::drawing::write_plan_ellipse(&mut el, ellipse);
-        el.common.layer = self.current_layer().name().to_owned();
-        let h = self.cad_mut().add_entity(EntityType::Ellipse(el))?;
+        el.common.layer = self.current_layer_uncounted().name().to_owned();
+        let drawn = self.drawn(EntityType::Ellipse(el));
+        let h = self.cad_mut().add_entity(drawn)?;
         self.sync_entity(h.value());
         Ok(h.value())
     }
@@ -1465,8 +1485,9 @@ impl Document {
         &mut self,
         mut sp: acadrust::entities::Spline,
     ) -> DocumentResult<EntityId> {
-        sp.common.layer = self.current_layer().name().to_owned();
-        let h = self.cad_mut().add_entity(EntityType::Spline(sp))?;
+        sp.common.layer = self.current_layer_uncounted().name().to_owned();
+        let drawn = self.drawn(EntityType::Spline(sp));
+        let h = self.cad_mut().add_entity(drawn)?;
         self.sync_entity(h.value());
         Ok(h.value())
     }
@@ -1498,12 +1519,13 @@ impl Document {
         let attachment = attachment_named(justification).ok_or(DocumentError::InvalidText(
             "unknown multiline text justification",
         ))?;
-        let layer = self.current_layer().name().to_owned();
+        let layer = self.current_layer_uncounted().name().to_owned();
         let style = self.current_text_style();
         let text = new_mtext(
             content, anchor, height, rotation, width, attachment, &layer, &style,
         );
-        let h = self.cad_mut().add_entity(text)?;
+        let drawn = self.drawn(text);
+        let h = self.cad_mut().add_entity(drawn)?;
         self.sync_entity(h.value());
         Ok(h.value())
     }
@@ -1567,7 +1589,7 @@ impl Document {
     /// Moves an entity of any type to another layer.
     pub fn set_entity_layer(&mut self, id: EntityId, layer: LayerId) -> DocumentResult<()> {
         let name = self
-            .layer(layer)
+            .layer_uncounted(layer)
             .ok_or(DocumentError::LayerIdNotFound(layer))?
             .name()
             .to_owned();
@@ -1592,6 +1614,52 @@ impl Document {
             .get_entity_mut(handle(id))
             .ok_or(DocumentError::EntityNotFound(id))?;
         e.common_mut().color = color_to_codec(color);
+        self.sync_entity(id);
+        Ok(())
+    }
+
+    /// Sets entity `id`'s linetype: `ByLayer`, `ByBlock` or one loaded in
+    /// the drawing, by any case, as the table names it.
+    pub fn set_entity_linetype(&mut self, id: EntityId, name: &str) -> DocumentResult<()> {
+        let entry = self.linetype_entry(name)?;
+        let current = self
+            .cad()
+            .get_entity(handle(id))
+            .ok_or(DocumentError::EntityNotFound(id))?
+            .common();
+        if current.linetype == entry.0 && current.linetype_handle == entry.1 {
+            return Ok(()); // reaching it to write would record a change
+        }
+        let e = self
+            .cad_mut()
+            .get_entity_mut(handle(id))
+            .ok_or(DocumentError::EntityNotFound(id))?;
+        let common = e.common_mut();
+        common.linetype = entry.0;
+        common.linetype_handle = entry.1;
+        self.sync_entity(id);
+        Ok(())
+    }
+
+    /// Sets entity `id`'s own linetype scale, a finite number above zero.
+    pub fn set_entity_linetype_scale(&mut self, id: EntityId, scale: f64) -> DocumentResult<()> {
+        if !(scale.is_finite() && scale > 0.0) {
+            return Err(DocumentError::InvalidLinetypeScale(scale));
+        }
+        let current = self
+            .cad()
+            .get_entity(handle(id))
+            .ok_or(DocumentError::EntityNotFound(id))?
+            .common()
+            .linetype_scale;
+        if current == scale {
+            return Ok(());
+        }
+        let e = self
+            .cad_mut()
+            .get_entity_mut(handle(id))
+            .ok_or(DocumentError::EntityNotFound(id))?;
+        e.common_mut().linetype_scale = scale;
         self.sync_entity(id);
         Ok(())
     }
@@ -1752,6 +1820,44 @@ pub(crate) fn new_spline(
     sp.knot_tolerance = 1e-10;
     sp.control_tolerance = 1e-10;
     Ok(sp)
+}
+
+/// What an entity sets for itself to be drawn with, as [`Entity`] reads it:
+/// its layer, and its own linetype, linetype scale, lineweight and
+/// transparency, which may name its layer's or its block's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EntityStyle<'a> {
+    /// The entity.
+    pub id: EntityId,
+    /// Its layer's name.
+    pub layer: &'a str,
+    /// Its own linetype: a name, `ByLayer` (also for an empty one) or
+    /// `ByBlock`.
+    pub linetype: &'a str,
+    /// Its own linetype scale.
+    pub linetype_scale: f64,
+    /// Its own lineweight (ADR 0047 D2).
+    pub lineweight: LineweightSetting,
+    /// Its own transparency (ADR 0048 D2).
+    pub transparency: TransparencySetting,
+}
+
+/// The [`EntityStyle`] of `e`.
+pub(crate) fn entity_style(e: &EntityType) -> EntityStyle<'_> {
+    let common = e.common();
+    let linetype = if common.linetype.is_empty() {
+        "ByLayer"
+    } else {
+        common.linetype.as_str()
+    };
+    EntityStyle {
+        id: e.as_entity().handle().value(),
+        layer: e.as_entity().layer(),
+        linetype,
+        linetype_scale: common.linetype_scale,
+        lineweight: LineweightSetting::from_codec(common.line_weight),
+        transparency: TransparencySetting::from_codec(common.transparency),
+    }
 }
 
 #[cfg(test)]

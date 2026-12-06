@@ -7,6 +7,8 @@ use super::*;
 
 const DARK: Style = Style {
     background: [33, 40, 48],
+    lineweights: None,
+    transparency: true,
 };
 
 fn p(x: f64, y: f64) -> Point2 {
@@ -40,6 +42,42 @@ fn a_line_is_two_vertices_in_its_color() {
         r.vertices
             .iter()
             .all(|v| v.along == SOLID && v.offset == [0.0, 0.0])
+    );
+}
+
+#[test]
+fn bylayer_pattern_is_retained_as_world_space_dashes() {
+    let mut cad = CadDocument::new();
+    cad.load_linetypes(&[arq_core::LinetypeDefinition {
+        name: "DASHED".to_owned(),
+        description: "Dashed".to_owned(),
+        pattern: vec![5.0, -5.0],
+        complex: Vec::new(),
+    }])
+    .unwrap();
+    let (layer, _) = cad.create_layer("Dashed layer").unwrap();
+    cad.set_layer_linetype(layer, "DASHED").unwrap();
+    let (id, _) = cad.add_line(p(-30.0, -0.5), p(30.0, -0.5)).unwrap();
+    cad.set_entity_layer(&[id], layer).unwrap();
+
+    let r = Retained::build(&Scene::build(cad.document()), &camera(), DARK).unwrap();
+    let dashes: Vec<_> = r
+        .vertices
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| (world(&r, &pair[0]).0, world(&r, &pair[1]).0))
+        .collect();
+    assert_eq!(
+        dashes,
+        [
+            (-30.0, -25.0),
+            (-20.0, -15.0),
+            (-10.0, -5.0),
+            (0.0, 5.0),
+            (10.0, 15.0),
+            (20.0, 25.0)
+        ]
     );
 }
 
@@ -87,10 +125,12 @@ fn points_dots_and_dashes() {
         DrawItem {
             shape: Shape::Point(p(10.0, 10.0)),
             color: Color::Index(2),
+            linetype: None,
         },
         DrawItem {
             shape: Shape::Placeholder(Bounds2::new(p(-20.0, -20.0), p(0.0, -10.0))),
             color: Color::Index(4),
+            linetype: None,
         },
     ];
     let scene = Scene::from_items(items);
@@ -169,6 +209,8 @@ fn it_serves_until_the_scene_the_zoom_or_the_view_moves_on() {
 
     let light = Style {
         background: [250, 250, 250],
+        lineweights: None,
+        transparency: true,
     };
     assert!(
         !r.serves(&scene, &cam, light),
@@ -285,11 +327,13 @@ fn a_spline_keeps_the_vertices_its_chords_kept() {
         .map(|l| DrawItem {
             shape: Shape::Line(l),
             color,
+            linetype: None,
         })
         .collect();
     let exact = vec![DrawItem {
         shape: Shape::Spline(std::sync::Arc::new(s)),
         color,
+        linetype: None,
     }];
     let a = Retained::build(&Scene::from_items(exact), &camera(), DARK).unwrap();
     let b = Retained::build(&Scene::from_items(chords), &camera(), DARK).unwrap();

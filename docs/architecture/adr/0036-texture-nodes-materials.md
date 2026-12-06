@@ -117,7 +117,7 @@ proprietary product, only publicly described ideas are taken.
 ## Consequences
 
 - The project gains three modules (M12–M14) and three phases (13–15) with
-  no code yet: the vertical phases, ending with the first release (04.6),
+  no code yet: the vertical phases, ending with the first release (04.18 since 2026-12-06),
   keep priority.
 - The boundary is set before the code: three crates on top of the core,
   never inside it; their needs of the core become vertical milestones.

@@ -3,7 +3,7 @@ ADR 0006, ADR 0013 D5.4). No Qt: commands run here as from a script."""
 
 import logging
 import os
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, cast
@@ -32,6 +32,7 @@ from arqstudiocad.commands.builtin import _write, builtin_registry
 from arqstudiocad.core import (
     CadApplication,
     CadBlockData,
+    CadChangeSet,
     CadDocument,
     CadError,
     LossyConversionError,
@@ -145,6 +146,10 @@ class FakeUi:
         self.asked.append(f"export {suggested}")
         return None
 
+    def choose_mass_report_path(self, suggested: str) -> Path | None:
+        self.asked.append(f"mass report {suggested}")
+        return None
+
     def ask_save_changes(self, name: str) -> Literal["yes", "no", "cancel"]:
         self.asked.append(f"changes {name}")
         return self.save_changes
@@ -205,6 +210,12 @@ class FakeUi:
 
     def show_panel(self, name: str) -> bool:
         self.asked.append(f"panel {name}")
+        return True
+
+    def show_linetype_manager(
+        self, document: CadDocument, report: Callable[[CadChangeSet], object]
+    ) -> bool:
+        self.asked.append("linetype manager")
         return True
 
     def show_options(self) -> bool:
@@ -602,6 +613,13 @@ def test_layer_opens_the_layers_panel() -> None:
     h = harness(ui)
     h.run("NEW", "LA")
     assert ui.asked == ["panel layers"] and h.of(CommandCancelled) == []
+
+
+def test_linetype_opens_the_manager_for_the_active_document() -> None:
+    ui = FakeUi()
+    h = harness(ui)
+    h.run("NEW", "LT")
+    assert ui.asked == ["linetype manager"] and h.of(CommandCancelled) == []
 
 
 def test_layer_without_a_panel_or_a_drawing() -> None:

@@ -165,3 +165,54 @@ def test_rendering_releases_the_gil(tmp_path: Path) -> None:
     doc.close()
     assert elapsed > 0.1, f"{times} renders took {elapsed:.3f} s: too short to tell"
     assert share > 0.3, f"other threads ran {share:.0%} of the time while rendering"
+
+
+def test_lineweights_are_drawn_wide_when_the_view_shows_them(doc: CadDocument) -> None:
+    layer, _ = doc.create_layer("Gruesa")
+    doc.set_layer_lineweight(layer, "2.11 mm")
+    line, _ = doc.add_line((-40, 0), (40, 0))
+    doc.set_entity_layer([line], layer)
+    view = CadView(doc, 100, 100)
+    view.zoom_extents()
+    assert view.lineweights is None, "not shown at first: LWDISPLAY off"
+
+    def lit(image: bytes) -> int:
+        background = bytes([*view.background, 255])
+        return sum(image[i : i + 4] != background for i in range(0, len(image), 4))
+
+    thin = lit(view.render())
+    view.lineweights = (0.25, 1.0, 1.0)
+    assert view.lineweights == (0.25, 1.0, 1.0)
+    wide = lit(view.render())
+    # 8 rows lit, where the antialiased hairline lights about two.
+    assert wide > 3 * thin, (thin, wide)
+    view.lineweights = None
+    assert lit(view.render()) == thin
+    for wrong in [(-0.1, 1.0, 1.0), (0.25, 0.0, 1.0), (0.25, 1.0, math.nan)]:
+        with pytest.raises(ValueError):
+            view.lineweights = wrong
+    view.lineweights = (0.0, 1.0, 1.0)  # LWDEFAULT 0.00 mm, as AutoCAD allows
+    assert view.lineweights == (0.0, 1.0, 1.0)
+
+
+def test_transparency_is_blended_when_the_view_shows_it(doc: CadDocument) -> None:
+    layer, _ = doc.create_layer("Vidrio")
+    doc.set_layer_transparency(layer, 50)
+    line, _ = doc.add_line((-40, 0), (40, 0))
+    doc.set_entity_layer([line], layer)
+    view = CadView(doc, 100, 100)
+    view.zoom_extents()
+    assert view.transparency is True, "shown at first, as TRANSPARENCYDISPLAY"
+
+    def brightest(image: bytes) -> int:
+        return max(image[i] for i in range(0, len(image), 4))
+
+    # At 50 %, every pixel of the line half as far from the background as
+    # when opaque, however its antialiasing falls.
+    background = view.background[0]
+    blended = brightest(view.render())
+    view.transparency = False
+    assert view.transparency is False
+    opaque = brightest(view.render())
+    assert opaque > background + 50, opaque
+    assert abs((blended - background) - (opaque - background) / 2) <= 2, (blended, opaque)

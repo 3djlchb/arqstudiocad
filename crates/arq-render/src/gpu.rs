@@ -36,6 +36,12 @@ const OFFSCREEN: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const FRAME_TIMEOUT: Duration = Duration::from_secs(5);
 /// Bytes per vertex: position, offset, along and color.
 const VERTEX_BYTES: u64 = 24;
+/// Bytes per vertex with a run key, when some color is translucent (ADR
+/// 0048 D3): drawings without one keep the smaller vertex.
+const KEYED_VERTEX_BYTES: u64 = 28;
+/// The depth that keeps each pixel's last run key (ADR 0048 D3): exact for
+/// every key below 2^24.
+const KEYS: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 const SHADER: &str = r"
 struct View {
@@ -57,6 +63,8 @@ struct Out {
     @location(0) color: vec4<f32>,
     // Pixels from the segment's start; negative when not dashed.
     @location(1) along: f32,
+    // The run's key, when translucent colors are drawn.
+    @location(2) @interpolate(flat) key: u32,
 };
 
 @vertex
@@ -66,10 +74,21 @@ fn vs_main(
     @location(2) along: f32,
     @location(3) color: vec4<f32>,
 ) -> Out {
-    return place(at, offset, along, color);
+    return place(at, offset, along, color, 0u);
 }
 
-fn place(at: vec2<f32>, offset: vec2<f32>, along: f32, color: vec4<f32>) -> Out {
+@vertex
+fn vs_keyed(
+    @location(0) at: vec2<f32>,
+    @location(1) offset: vec2<f32>,
+    @location(2) along: f32,
+    @location(3) color: vec4<f32>,
+    @location(4) key: u32,
+) -> Out {
+    return place(at, offset, along, color, key);
+}
+
+fn place(at: vec2<f32>, offset: vec2<f32>, along: f32, color: vec4<f32>, key: u32) -> Out {
     let d = (at - view.center) * view.scale;
     // Screen pixels: origin top-left, y down.
     let px = vec2<f32>(
@@ -85,6 +104,7 @@ fn place(at: vec2<f32>, offset: vec2<f32>, along: f32, color: vec4<f32>) -> Out 
     );
     out.color = color;
     out.along = along * view.scale;
+    out.key = key;
     return out;
 }
 
@@ -97,7 +117,22 @@ fn vs_end(
     @location(2) along: f32,
     @location(3) color: vec4<f32>,
 ) -> Out {
-    var out = place(at, offset, along, color);
+    return inside(place(at, offset, along, color, 0u));
+}
+
+@vertex
+fn vs_end_keyed(
+    @location(0) at: vec2<f32>,
+    @location(1) offset: vec2<f32>,
+    @location(2) along: f32,
+    @location(3) color: vec4<f32>,
+    @location(4) key: u32,
+) -> Out {
+    return inside(place(at, offset, along, color, key));
+}
+
+fn inside(placed: Out) -> Out {
+    var out = placed;
     let px = (out.position.xy * vec2<f32>(0.5, -0.5) + 0.5) * view.size;
     if (px.x < 0.0 || px.y < 0.0 || px.x >= view.size.x || px.y >= view.size.y) {
         out.position = vec4<f32>(4.0, 4.0, 0.0, 1.0);
@@ -112,6 +147,24 @@ fn fs_main(in: Out) -> @location(0) vec4<f32> {
     }
     return in.color;
 }
+
+struct Keyed {
+    @location(0) color: vec4<f32>,
+    @builtin(frag_depth) depth: f32,
+};
+
+// Translucent colors (ADR 0048 D3): the run's key as the depth, exact, so
+// a pixel its run already painted is not blended again.
+@fragment
+fn fs_keyed(in: Out) -> Keyed {
+    if (in.along >= 0.0 && in.along % view.dash_period >= view.dash_on) {
+        discard;
+    }
+    var out: Keyed;
+    out.color = in.color;
+    out.depth = f32(in.key) / 16777216.0;
+    return out;
+}
 ";
 
 /// A scene drawn on one GPU adapter, into a window or offscreen.
@@ -121,9 +174,9 @@ pub struct GpuRenderer {
     queue: wgpu::Queue,
     shader: wgpu::ShaderModule,
     pipeline_layout: wgpu::PipelineLayout,
+    /// By target format, topology and whether translucent.
     pipelines: Vec<(
-        wgpu::TextureFormat,
-        wgpu::PrimitiveTopology,
+        (wgpu::TextureFormat, wgpu::PrimitiveTopology, bool),
         wgpu::RenderPipeline,
     )>,
     uniform: wgpu::Buffer,
@@ -136,6 +189,8 @@ pub struct GpuRenderer {
     line_count: u32,
     dot_count: u32,
     end_count: u32,
+    /// Whether the vertices uploaded carry run keys.
+    keyed: bool,
     builds: u64,
     offscreen: Option<Offscreen>,
     window: Option<Window>,
@@ -146,11 +201,13 @@ pub struct GpuRenderer {
 }
 
 /// The fills as triangles (ADR 0038), the segments as lines, and what can
-/// be shorter than a pixel as pixels.
+/// be shorter than a pixel as pixels; blended and keyed when some color is
+/// translucent (ADR 0048 D3).
 struct Pipelines {
     triangles: wgpu::RenderPipeline,
     lines: wgpu::RenderPipeline,
     dots: wgpu::RenderPipeline,
+    translucent: bool,
 }
 
 /// The offscreen textures and the readback buffer, for one size.
@@ -161,6 +218,8 @@ struct Offscreen {
     row_bytes: u32,
     resolved: wgpu::Texture,
     multisampled: Option<wgpu::Texture>,
+    /// The run keys, made when first needed.
+    keys: Option<wgpu::Texture>,
     readback: wgpu::Buffer,
 }
 
@@ -169,6 +228,8 @@ struct Window {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     multisampled: Option<wgpu::Texture>,
+    /// The run keys, made when first needed.
+    keys: Option<wgpu::Texture>,
 }
 
 impl GpuRenderer {
@@ -256,6 +317,7 @@ impl GpuRenderer {
                 surface,
                 config,
                 multisampled: None,
+                keys: None,
             });
             renderer.check()?;
             Ok(renderer)
@@ -364,6 +426,7 @@ impl GpuRenderer {
             line_count: 0,
             dot_count: 0,
             end_count: 0,
+            keyed: false,
             builds: 0,
             offscreen: None,
             window: None,
@@ -413,6 +476,7 @@ impl GpuRenderer {
             window.config.height = height;
             window.surface.configure(&self.device, &window.config);
             window.multisampled = None;
+            window.keys = None;
         }
         let frame = match window.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(f)
@@ -437,12 +501,28 @@ impl GpuRenderer {
                 wgpu::TextureUsages::RENDER_ATTACHMENT,
             ));
         }
+        let translucent = self.retained.as_ref().is_some_and(|r| r.translucent);
+        if translucent && window.keys.is_none() {
+            window.keys = Some(texture(
+                &self.device,
+                width,
+                height,
+                self.samples,
+                KEYS,
+                wgpu::TextureUsages::RENDER_ATTACHMENT,
+            ));
+        }
         let target = frame.texture.create_view(&Default::default());
         let multisampled = window
             .multisampled
             .as_ref()
             .map(|t| t.create_view(&Default::default()));
-        let pipelines = self.pipelines_for(format);
+        let keys = window
+            .keys
+            .as_ref()
+            .filter(|_| translucent)
+            .map(|t| t.create_view(&Default::default()));
+        let pipelines = self.pipelines_for(format, translucent);
         self.overlay
             .prepare(&self.device, &self.queue, overlay, format);
         let mut encoder = self.device.create_command_encoder(&Default::default());
@@ -450,6 +530,7 @@ impl GpuRenderer {
             &mut encoder,
             &target,
             multisampled.as_ref(),
+            keys.as_ref(),
             &pipelines,
             style,
             format,
@@ -478,12 +559,31 @@ impl GpuRenderer {
         {
             self.offscreen = Some(self.new_offscreen(width, height));
         }
-        let pipelines = self.pipelines_for(OFFSCREEN);
+        let translucent = self.retained.as_ref().is_some_and(|r| r.translucent);
+        let pipelines = self.pipelines_for(OFFSCREEN, translucent);
         self.overlay
             .prepare(&self.device, &self.queue, overlay, OFFSCREEN);
+        if translucent
+            && let Some(target) = self.offscreen.as_mut()
+            && target.keys.is_none()
+        {
+            target.keys = Some(texture(
+                &self.device,
+                width,
+                height,
+                self.samples,
+                KEYS,
+                wgpu::TextureUsages::RENDER_ATTACHMENT,
+            ));
+        }
         let Some(target) = &self.offscreen else {
             unreachable!("made just above");
         };
+        let keys = target
+            .keys
+            .as_ref()
+            .filter(|_| translucent)
+            .map(|t| t.create_view(&Default::default()));
         let resolved = target.resolved.create_view(&Default::default());
         let multisampled = target
             .multisampled
@@ -494,7 +594,15 @@ impl GpuRenderer {
             Some(m) => (m, Some(&resolved)),
             None => (&resolved, None),
         };
-        self.pass_into(&mut encoder, view, resolve, &pipelines, style, OFFSCREEN);
+        self.pass_into(
+            &mut encoder,
+            view,
+            resolve,
+            keys.as_ref(),
+            &pipelines,
+            style,
+            OFFSCREEN,
+        );
         encoder.copy_texture_to_buffer(
             target.resolved.as_image_copy(),
             wgpu::TexelCopyBufferInfo {
@@ -565,6 +673,7 @@ impl GpuRenderer {
                 &retained.vertices,
                 &retained.dots,
                 &retained.ends,
+                retained.translucent,
             )?;
             self.retained = Some(retained);
             self.builds += 1;
@@ -597,9 +706,15 @@ impl GpuRenderer {
         lines: &[Vertex],
         dots: &[Vertex],
         ends: &[Vertex],
+        keyed: bool,
     ) -> Result<(), String> {
         let count = triangles.len() + lines.len() + dots.len() + ends.len();
-        let bytes = count as u64 * VERTEX_BYTES;
+        let stride = if keyed {
+            KEYED_VERTEX_BYTES
+        } else {
+            VERTEX_BYTES
+        };
+        let bytes = count as u64 * stride;
         if bytes > self.max_buffer {
             return Err(format!(
                 "{} segments exceed the GPU's {}-byte buffers",
@@ -607,7 +722,7 @@ impl GpuRenderer {
                 self.max_buffer
             ));
         }
-        let needed = bytes.max(VERTEX_BYTES * 2);
+        let needed = bytes.max(KEYED_VERTEX_BYTES * 2);
         if !self.vertices.as_ref().is_some_and(|b| b.size() >= needed) {
             let size = (needed + needed / 2).min(self.max_buffer).max(needed);
             self.vertices = Some(self.device.create_buffer(&wgpu::BufferDescriptor {
@@ -623,6 +738,9 @@ impl GpuRenderer {
                 data.extend_from_slice(&f.to_ne_bytes());
             }
             data.extend_from_slice(&v.rgba);
+            if keyed {
+                data.extend_from_slice(&v.key.to_ne_bytes());
+            }
         }
         if let (Some(buffer), false) = (&self.vertices, data.is_empty()) {
             self.queue.write_buffer(buffer, 0, &data);
@@ -631,34 +749,43 @@ impl GpuRenderer {
         self.line_count = lines.len() as u32;
         self.dot_count = dots.len() as u32;
         self.end_count = ends.len() as u32;
+        self.keyed = keyed;
         Ok(())
     }
 
     /// The pass into a window's frame, multisampled or not.
+    #[allow(clippy::too_many_arguments)]
     fn pass(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         frame: &wgpu::TextureView,
         multisampled: Option<&wgpu::TextureView>,
+        keys: Option<&wgpu::TextureView>,
         pipelines: &Pipelines,
         style: Style,
         format: wgpu::TextureFormat,
     ) {
         match multisampled {
-            Some(m) => self.pass_into(encoder, m, Some(frame), pipelines, style, format),
-            None => self.pass_into(encoder, frame, None, pipelines, style, format),
+            Some(m) => self.pass_into(encoder, m, Some(frame), keys, pipelines, style, format),
+            None => self.pass_into(encoder, frame, None, keys, pipelines, style, format),
         }
     }
 
+    /// The drawing, then the overlay over it. With translucent colors the
+    /// drawing keeps its run keys in `keys`, and the overlay, which keeps
+    /// none, follows in a pass of its own.
+    #[allow(clippy::too_many_arguments)]
     fn pass_into(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         view: &wgpu::TextureView,
         resolve_target: Option<&wgpu::TextureView>,
+        keys: Option<&wgpu::TextureView>,
         pipelines: &Pipelines,
         style: Style,
         format: wgpu::TextureFormat,
     ) {
+        let keys = keys.filter(|_| pipelines.translucent);
         let [r, g, b] = style.background.map(|c| f64::from(c) / 255.0);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("ArqStudioCAD renderer lines"),
@@ -671,7 +798,15 @@ impl GpuRenderer {
                     store: wgpu::StoreOp::Store,
                 },
             })],
-            depth_stencil_attachment: None,
+            // Cleared to 1, which is no run's key.
+            depth_stencil_attachment: keys.map(|view| wgpu::RenderPassDepthStencilAttachment {
+                view,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.0),
+                    store: wgpu::StoreOp::Discard,
+                }),
+                stencil_ops: None,
+            }),
             timestamp_writes: None,
             occlusion_query_set: None,
             multiview_mask: None,
@@ -681,7 +816,12 @@ impl GpuRenderer {
         let fills = self.triangle_count;
         let total = fills + self.line_count + self.dot_count + self.end_count;
         if let (Some(buffer), true) = (&self.vertices, total > 0) {
-            pass.set_vertex_buffer(0, buffer.slice(..u64::from(total) * VERTEX_BYTES));
+            let stride = if self.keyed {
+                KEYED_VERTEX_BYTES
+            } else {
+                VERTEX_BYTES
+            };
+            pass.set_vertex_buffer(0, buffer.slice(..u64::from(total) * stride));
             // The fills first, under every line, as the CPU paints them.
             pass.set_pipeline(&pipelines.triangles);
             pass.draw(0..fills, 0..1);
@@ -700,36 +840,80 @@ impl GpuRenderer {
             pass.set_pipeline(&pipelines.dots);
             pass.draw(fills + self.line_count..last, 0..1);
         }
+        if keys.is_none() {
+            self.overlay.draw(&mut pass, format);
+            return;
+        }
+        drop(pass);
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("ArqStudioCAD renderer overlay"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view,
+                depth_slice: None,
+                resolve_target,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        // The overlay's pipelines read the view, as the drawing's do.
+        pass.set_bind_group(0, &self.bind_group, &[]);
         self.overlay.draw(&mut pass, format);
     }
 
-    /// The pipelines for a target format.
-    fn pipelines_for(&mut self, format: wgpu::TextureFormat) -> Pipelines {
+    /// The pipelines for a target format, blended and keyed or not.
+    fn pipelines_for(&mut self, format: wgpu::TextureFormat, translucent: bool) -> Pipelines {
         Pipelines {
-            triangles: self.pipeline(format, wgpu::PrimitiveTopology::TriangleList),
-            lines: self.pipeline(format, wgpu::PrimitiveTopology::LineList),
-            dots: self.pipeline(format, wgpu::PrimitiveTopology::PointList),
+            triangles: self.pipeline(format, wgpu::PrimitiveTopology::TriangleList, translucent),
+            lines: self.pipeline(format, wgpu::PrimitiveTopology::LineList, translucent),
+            dots: self.pipeline(format, wgpu::PrimitiveTopology::PointList, translucent),
+            translucent,
         }
     }
 
-    /// A pipeline for a target format and topology, made once.
+    /// A pipeline for a target format and topology, made once. A
+    /// translucent one blends source-over and draws a fragment only where
+    /// the pixel's key is not its own (ADR 0048 D3).
     fn pipeline(
         &mut self,
         format: wgpu::TextureFormat,
         topology: wgpu::PrimitiveTopology,
+        translucent: bool,
     ) -> wgpu::RenderPipeline {
-        if let Some((_, _, p)) = self
-            .pipelines
-            .iter()
-            .find(|(f, t, _)| *f == format && *t == topology)
-        {
+        let wanted = (format, topology, translucent);
+        if let Some((_, p)) = self.pipelines.iter().find(|(key, _)| *key == wanted) {
             return p.clone();
         }
+        let blend = wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::SrcAlpha,
+                dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                operation: wgpu::BlendOperation::Add,
+            },
+            alpha: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::One,
+                dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                operation: wgpu::BlendOperation::Add,
+            },
+        };
         let attribute = |format, offset, shader_location| wgpu::VertexAttribute {
             format,
             offset,
             shader_location,
         };
+        // The run key last, read only by the translucent pipelines.
+        let attributes = [
+            attribute(wgpu::VertexFormat::Float32x2, 0, 0),
+            attribute(wgpu::VertexFormat::Float32x2, 8, 1),
+            attribute(wgpu::VertexFormat::Float32, 16, 2),
+            attribute(wgpu::VertexFormat::Unorm8x4, 20, 3),
+            attribute(wgpu::VertexFormat::Uint32, 24, 4),
+        ];
         let pipeline = self
             .device
             .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -737,45 +921,56 @@ impl GpuRenderer {
                 layout: Some(&self.pipeline_layout),
                 vertex: wgpu::VertexState {
                     module: &self.shader,
-                    entry_point: Some(match topology {
-                        wgpu::PrimitiveTopology::PointList => "vs_end",
-                        _ => "vs_main",
+                    entry_point: Some(match (topology, translucent) {
+                        (wgpu::PrimitiveTopology::PointList, false) => "vs_end",
+                        (wgpu::PrimitiveTopology::PointList, true) => "vs_end_keyed",
+                        (_, false) => "vs_main",
+                        (_, true) => "vs_keyed",
                     }),
                     compilation_options: Default::default(),
                     buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: VERTEX_BYTES,
+                        array_stride: if translucent {
+                            KEYED_VERTEX_BYTES
+                        } else {
+                            VERTEX_BYTES
+                        },
                         step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &[
-                            attribute(wgpu::VertexFormat::Float32x2, 0, 0),
-                            attribute(wgpu::VertexFormat::Float32x2, 8, 1),
-                            attribute(wgpu::VertexFormat::Float32, 16, 2),
-                            attribute(wgpu::VertexFormat::Unorm8x4, 20, 3),
-                        ],
+                        attributes: if translucent {
+                            &attributes[..]
+                        } else {
+                            &attributes[..4]
+                        },
                     })],
                 },
                 primitive: wgpu::PrimitiveState {
                     topology,
                     ..Default::default()
                 },
-                depth_stencil: None,
+                depth_stencil: translucent.then(|| wgpu::DepthStencilState {
+                    format: KEYS,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::NotEqual),
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
                 multisample: wgpu::MultisampleState {
                     count: self.samples,
                     ..Default::default()
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &self.shader,
-                    entry_point: Some("fs_main"),
+                    entry_point: Some(if translucent { "fs_keyed" } else { "fs_main" }),
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format,
-                        blend: None,
+                        blend: translucent.then_some(blend),
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                 }),
                 multiview_mask: None,
                 cache: None,
             });
-        self.pipelines.push((format, topology, pipeline.clone()));
+        self.pipelines.push((wanted, pipeline.clone()));
         pipeline
     }
 
@@ -812,6 +1007,7 @@ impl GpuRenderer {
             row_bytes,
             resolved,
             multisampled,
+            keys: None,
             readback,
         }
     }

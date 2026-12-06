@@ -37,38 +37,106 @@ def opened(path: Path) -> tuple[Harness, CadDocument]:
     return h, document
 
 
+#: The report's labels are padded to the longest, "Products of inertia:".
+W = 22
+
+
+def reported(h: Harness) -> list[str]:
+    """The last MASSPROP report, from its title on."""
+    messages = h.messages()
+    start = max(i for i, m in enumerate(messages) if "SOLIDS" in m or "SÓLIDOS" in m)
+    return messages[start:]
+
+
+def value(line: str) -> float:
+    """The number after a report line's last colon."""
+    return float(line.rsplit(":", 1)[1].split()[0])
+
+
 def test_massprop_reports_the_selected_solid() -> None:
     h, document = opened(ATMOS)
     h.session.select(document, [TUBE])
-    h.run("MASSPROP")
+    h.run("MASSPROP", "")
     volume, area = math.pi * 7350, 2 * math.pi * 2555
+    lines = reported(h)
     # Ten significant digits: those of the closed forms.
-    assert h.messages()[-10:] == [
+    assert lines[:11] == [
         "----------------   SOLIDS   ----------------",
-        "Solids:        1",
-        f"Volume:        {volume:.5f}",
-        f"Surface area:  {area:.5f}",
-        "Bounding box:  X: 793.00000000  --  863.00000000",
-        "               Y: 466.00000000  --  504.00000000",
-        "               Z: 911.00000000  --  949.00000000",
-        "Centroid:      X: 828.00000000",
-        "               Y: 485.00000000",
-        "               Z: 930.00000000",
+        f"{'Solids:':{W}}1",
+        f"{'Mass:':{W}}{volume:.5f}",
+        f"{'Volume:':{W}}{volume:.5f}",
+        f"{'Surface area:':{W}}{area:.5f}",
+        f"{'Bounding box:':{W}}X: 793.00000000  --  863.00000000",
+        f"{'':{W}}Y: 466.00000000  --  504.00000000",
+        f"{'':{W}}Z: 911.00000000  --  949.00000000",
+        f"{'Centroid:':{W}}X: 828.00000000",
+        f"{'':{W}}Y: 485.00000000",
+        f"{'':{W}}Z: 930.00000000",
     ]
+    # A tube along x, radii 19 and 16, 70 long: about its centroid
+    # ∫ξ² = V·70²/12 and ∫η² = ∫ζ² = V(19² + 16²)/4; about the origin
+    # each moves by V times the centroid's coordinate squared.
+    c = (828.0, 485.0, 930.0)
+    along, across = volume * 70**2 / 12, volume * (19**2 + 16**2) / 4
+    second = (along + volume * c[0] ** 2, across + volume * c[1] ** 2, across + volume * c[2] ** 2)
+    moments = (second[1] + second[2], second[0] + second[2], second[0] + second[1])
+    products = (volume * c[0] * c[1], volume * c[1] * c[2], volume * c[2] * c[0])
+    assert lines[11].startswith("Moments of inertia:") and lines[14].startswith(
+        "Products of inertia:"
+    )
+    for k in range(3):
+        assert math.isclose(value(lines[11 + k]), moments[k], rel_tol=1e-9)
+        assert math.isclose(value(lines[14 + k]), products[k], rel_tol=1e-9)
+        assert math.isclose(value(lines[17 + k]), math.sqrt(moments[k] / volume), rel_tol=1e-9)
+    assert lines[20] == "Principal moments and X-Y-Z directions about centroid:"
+    principal = (2 * across, along + across, along + across)
+    for k, direction in enumerate(("[1.0000 0.0000 0.0000]", "[0.0000 1.0000 0.0000]")):
+        assert lines[21 + k].endswith(f"along {direction}"), lines[21 + k]
+        assert math.isclose(float(lines[21 + k].split()[1]), principal[k], rel_tol=1e-9)
+    assert len(lines) == 24
+    assert h.prompts()[-1].startswith("Write analysis to a file?")
     assert h.of(CommandFinished)[-1].name == "MASSPROP"
     assert h.session.selection(document) == (), "the selection is used up, as ERASE's"
 
 
+def test_massprop_writes_its_analysis_to_a_file(tmp_path: Path) -> None:
+    h, document = opened(ATMOS)
+    ui = QuietUi()
+    ui.mass_report_path = tmp_path / "tubo.mpr"
+    h.runner.context.ui = ui
+    h.session.select(document, [TUBE])
+    h.run("MASSPROP", "Y")
+    assert ui.asked[-1].startswith("mass report ") and ui.asked[-1].endswith(".mpr")
+    written = ui.mass_report_path.read_text(encoding="utf-8").splitlines()
+    # Written for other CAD applications: in the drawing's LUPREC, 4, as
+    # AutoCAD writes it; the screen keeps every digit that holds.
+    assert written[0].strip("- ") == "SOLIDS" and len(written) == len(reported(h)) - 1 == 24
+    assert written[2] == f"{'Mass:':{W}}{math.pi * 7350:.4f}"
+    assert written[8] == f"{'Centroid:':{W}}X: 828.0000"
+    numbers = [w.split(": ")[-1].split()[0] for w in written[2:20]]
+    assert all(len(n.split(".")[1]) == 4 for n in numbers if "." in n), numbers
+    assert reported(h)[8] == f"{'Centroid:':{W}}X: 828.00000000"
+    assert h.messages()[-1] == f"Analysis written to {ui.mass_report_path}."
+    # Cancelled where to write it: nothing more said, the report its end.
+    ui.mass_report_path = None
+    h.session.select(document, [TUBE])
+    h.run("MASSPROP", "Y")
+    assert h.messages()[-1] == reported(h)[-1]
+    assert h.messages()[-1].lstrip().startswith("K:")
+
+
 def test_massprop_selects_and_says_what_it_left_out() -> None:
     h, document = opened(ATMOS)
-    h.run("MASSPROP", "ALL", "")
-    assert h.messages()[-12:-10] == ["60 found", "2 were not solids."]
-    assert h.messages()[-9] == "Solids:        58"
+    h.run("MASSPROP", "ALL", "", "")
+    messages = h.messages()
+    title = messages.index(reported(h)[0], len(messages) - len(reported(h)) - 1)
+    assert messages[title - 2 : title] == ["60 found", "2 were not solids."]
+    assert reported(h)[1] == f"{'Solids:':{W}}58"
     # Each tube is as precise alone, however far apart they are.
-    h.run("MASSPROP", str(TUBE), "")
+    h.run("MASSPROP", str(TUBE), "", "")
     h.session.select(document, [TUBE, LOWER_TUBE])
-    h.run("MASSPROP")
-    assert h.messages()[-8] == f"Volume:        {2 * math.pi * 7350:.5f}"
+    h.run("MASSPROP", "")
+    assert reported(h)[3] == f"{'Volume:':{W}}{2 * math.pi * 7350:.5f}"
 
 
 def test_massprop_measures_solids_on_locked_layers() -> None:
@@ -76,8 +144,8 @@ def test_massprop_measures_solids_on_locked_layers() -> None:
     layer = next(layer for layer in document.get_layers() if layer.name == "0")
     document.set_layer_locked(layer.id, True)
     h.session.select(document, [TUBE])
-    h.run("MASSPROP")
-    assert h.messages()[-9] == "Solids:        1", "an inquiry edits nothing"
+    h.run("MASSPROP", "")
+    assert reported(h)[1] == f"{'Solids:':{W}}1", "an inquiry edits nothing"
 
 
 def test_massprop_says_why_nothing_was_measured() -> None:
@@ -113,10 +181,11 @@ def test_coordinates_far_away_show_what_a_double_holds() -> None:
     document.create_block("TUBO", (828.0, 485.0), [TUBE])
     placed, _ = document.insert_block("TUBO", (1e9, 0.0), scale=1.0, rotation=0.0)
     h.session.select(document, [placed])
-    h.run("MASSPROP")
+    h.run("MASSPROP", "")
+    lines = reported(h)
     # Fifteen digits: ten of the tube's size would ask for eight decimals.
-    assert h.messages()[-6] == "Bounding box:  X: 999999965.00000  --  1000000035.00000"
-    assert h.messages()[-3] == "Centroid:      X: 1000000000.00000"
+    assert lines[5] == f"{'Bounding box:':{W}}X: 999999965.00000  --  1000000035.00000"
+    assert lines[8] == f"{'Centroid:':{W}}X: 1000000000.00000"
 
 
 def test_the_report_counts_digits_across_the_solids() -> None:
@@ -126,14 +195,37 @@ def test_the_report_counts_digits_across_the_solids() -> None:
         area=6.0,
         centroid=(-1e-13, 0.5, 0.5),
         bounds=((-0.5, 0.0, 0.0), (0.5, 1.0, 1.0)),
+        moments_of_inertia=None,
+        products_of_inertia=None,
+        radii_of_gyration=None,
+        principal_moments=None,
     )
     lines = report(cast(CadMassProperties, measures), 1)
-    assert lines[2:5] == [
-        "Volume:        1.000000000",
-        "Surface area:  6.000000000",
-        "Bounding box:  X: -0.500000000  --  0.500000000",
+    assert lines[3:6] == [
+        f"{'Volume:':{W}}1.000000000",
+        f"{'Surface area:':{W}}6.000000000",
+        f"{'Bounding box:':{W}}X: -0.500000000  --  0.500000000",
     ]
-    assert lines[7] == "Centroid:      X: 0.000000000", "not -0.000000000"
+    assert lines[8] == f"{'Centroid:':{W}}X: 0.000000000", "not -0.000000000"
+    assert lines[-1] == "The inertia of a solid could not be measured precisely."
+
+
+def test_the_report_for_other_applications_takes_their_decimals() -> None:
+    measures = SimpleNamespace(
+        volume=8.0,
+        area=24.0,
+        centroid=(1.0, 0.0, 0.0),
+        bounds=((0.0, -1.0, -1.0), (2.0, 1.0, 1.0)),
+        moments_of_inertia=(10.6666667, 18.6666667, 18.6666667),
+        products_of_inertia=(0.0, 0.0, 0.0),
+        radii_of_gyration=(1.1547005, 1.5275252, 1.5275252),
+        principal_moments=[(5.3333333, (1.0, 0.0, 0.0))] * 3,
+    )
+    lines = report(cast(CadMassProperties, measures), 1, 2)
+    assert lines[2] == f"{'Mass:':{W}}8.00"
+    assert lines[11] == f"{'Moments of inertia:':{W}}X: 10.67"
+    assert lines[17] == f"{'Radii of gyration:':{W}}X: 1.15"
+    assert lines[21] == f"{'':{W}}I: 5.33 along [1.0000 0.0000 0.0000]"
 
 
 def test_propfis_reports_in_spanish() -> None:
@@ -141,13 +233,17 @@ def test_propfis_reports_in_spanish() -> None:
     set_language("es")
     try:
         h.session.select(document, [TUBE])
-        h.run("PROPFIS")
-        assert h.messages()[-10:-7] == [
+        h.run("PROPFIS", "")
+        lines = reported(h)
+        width = len(lines[1]) - 1  # «Sólidos:» padded, then "1"
+        assert lines[:4] == [
             "----------------   SÓLIDOS   ----------------",
-            "Sólidos:             1",
-            f"Volumen:             {math.pi * 7350:.5f}",
+            f"{'Sólidos:':{width}}1",
+            f"{'Masa:':{width}}{math.pi * 7350:.5f}",
+            f"{'Volumen:':{width}}{math.pi * 7350:.5f}",
         ]
-        assert h.messages()[-5] == "                     Y: 466.00000000  --  504.00000000"
+        assert lines[11].startswith("Momentos de inercia:")
+        assert lines[20] == "Momentos principales y direcciones X-Y-Z respecto al centroide:"
     finally:
         set_language("en")
 

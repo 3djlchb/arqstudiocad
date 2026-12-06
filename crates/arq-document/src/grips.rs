@@ -66,13 +66,15 @@ impl Document {
     /// left out; an entity that does not exist, or of a kind without grips
     /// yet (texts, hatches…), has none.
     pub fn grips(&self, ids: &[EntityId]) -> Vec<Grip> {
-        let mut seen = Vec::with_capacity(ids.len());
+        // A set: looked through as a list, the repeats cost n² (the
+        // application shows grips for 100 entities at most, AutoCAD's
+        // GRIPOBJLIMIT, but the API takes any number).
+        let mut seen = std::collections::HashSet::with_capacity(ids.len());
         let mut out = Vec::new();
         for &id in ids {
-            if seen.contains(&id) {
+            if !seen.insert(id) {
                 continue;
             }
-            seen.push(id);
             let Some(e) = self.entity(id) else {
                 continue;
             };

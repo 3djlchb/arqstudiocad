@@ -5,9 +5,20 @@ from functools import partial
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QComboBox, QTableWidgetItem, QTreeWidgetItem
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QColor, QIcon, QPixmap
+from PySide6.QtWidgets import (
+    QComboBox,
+    QHeaderView,
+    QInputDialog,
+    QLabel,
+    QMessageBox,
+    QStyle,
+    QStyleOptionViewItem,
+    QTableWidget,
+    QTableWidgetItem,
+    QTreeWidgetItem,
+)
 from pytestqt.qtbot import QtBot
 from ui_fakes import QuietUi
 
@@ -21,20 +32,28 @@ from arqstudiocad.core import (
     CadLine,
     CadSpline,
 )
-from arqstudiocad.events import WorkFinished, WorkStarted
+from arqstudiocad.events import DocumentChanged, WorkFinished, WorkStarted
 from arqstudiocad.i18n import set_language
 from arqstudiocad.ui import layers_panel
 from arqstudiocad.ui.layers_panel import (
     COLOR,
     CURRENT,
+    DESCRIPTION,
     FROZEN,
+    LINETYPE,
+    LINEWEIGHT,
     LOCKED,
     NAME,
+    OBJECTS,
     ON,
     PLOT,
+    TRANSPARENCY,
     LayersPanel,
 )
+from arqstudiocad.ui.linetype_load_dialog import LoadLinetypesDialog
+from arqstudiocad.ui.linetype_select_dialog import SelectLinetypeDialog
 from arqstudiocad.ui.main_window import MainWindow
+from arqstudiocad.ui.panel_style import KeepColoursDelegate, steady_icon
 from arqstudiocad.ui.properties_panel import version_text
 
 
@@ -130,6 +149,48 @@ def test_new_layers_take_the_first_free_name(window: MainWindow) -> None:
     assert sorted(names(panel)) == ["0", "Layer1", "Layer2"]
 
 
+def test_layer_objects_update_and_description_is_editable(
+    window: MainWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    window.runner.execute("NEW")
+    panel = window.layers_panel
+    document = window.session.active
+    assert document is not None
+    layer_id = panel.new_layer()
+    assert layer_id is not None
+    row = row_of(panel, "Layer1")
+    window.session.edit(document, lambda d: d.set_current_layer(layer_id))
+    window.session.edit(document, lambda d: d.add_line((0, 0), (1, 0))[1])
+    window.session.edit(document, lambda d: d.add_circle((2, 0), 1)[1])
+    row = row_of(panel, "Layer1")
+    assert cell(panel, row, OBJECTS).text() == "2"
+
+    monkeypatch.setattr(
+        QInputDialog,
+        "getMultiLineText",
+        lambda *_args, **_kwargs: ("Exterior walls", True),
+    )
+    panel._on_click(row, DESCRIPTION)
+    assert document.get_layer(layer_id).description == "Exterior walls"
+    assert cell(panel, row_of(panel, "Layer1"), DESCRIPTION).text() == "Exterior walls"
+    assert document.undo_name == "LAYER"
+
+    warnings: list[str] = []
+    monkeypatch.setattr(
+        QInputDialog,
+        "getMultiLineText",
+        lambda *_args, **_kwargs: ("x" * 257, True),
+    )
+    monkeypatch.setattr(
+        QMessageBox,
+        "warning",
+        lambda _parent, _title, text: warnings.append(text),
+    )
+    panel._on_click(row_of(panel, "Layer1"), DESCRIPTION)
+    assert len(warnings) == 1
+    assert document.get_layer(layer_id).description == "Exterior walls"
+
+
 def test_toggles_change_the_layer(window: MainWindow) -> None:
     window.runner.execute("NEW")
     panel = window.layers_panel
@@ -165,6 +226,111 @@ def test_toggles_change_the_layer(window: MainWindow) -> None:
     assert plot_item.icon().cacheKey() != plottable_icon
     assert not plot_item.flags() & Qt.ItemFlag.ItemIsUserCheckable
     assert document.undo_history == ["LAYER", "LAYER", "LAYER", "LAYER", "LAYER"]
+
+
+def test_layer_linetype_selector_lists_loaded_types_and_lineweight_menu_edits(
+    window: MainWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    window.runner.execute("NEW")
+    panel = window.layers_panel
+    document = window.session.active
+    assert document is not None
+    layer_id = panel.layer_id_at(0)
+    assert layer_id is not None
+    document.set_linetype("DASHED", "Dashed", [0.5, -0.25])
+    panel.refresh()
+    linetype_cell = panel.table.cellWidget(0, LINETYPE)
+    assert linetype_cell is not None
+    preview_labels = linetype_cell.findChildren(QLabel)
+    assert any(
+        label.pixmap() is not None and not label.pixmap().isNull() for label in preview_labels
+    )
+
+    selections = []
+
+    def choose_linetype(doc: CadDocument, current: str, _report: object, _parent: object) -> str:
+        selections.append((doc, current))
+        return "DASHED"
+
+    monkeypatch.setattr(layers_panel, "choose_linetype", choose_linetype)
+    panel._on_click(0, LINETYPE)
+    assert selections == [(document, "Continuous")]
+    layer = document.get_layer(layer_id)
+    assert layer.linetype == "DASHED"
+    assert cell(panel, 0, LINETYPE).text() == "DASHED"
+
+    menus = []
+    monkeypatch.setattr(layers_panel, "popup", lambda menu, _position: menus.append(menu))
+    panel._on_click(0, LINEWEIGHT)
+    quarter_mm = next(action for action in menus[-1].actions() if action.text() == "0.25 mm")
+    quarter_mm.trigger()
+
+    layer = document.get_layer(layer_id)
+    assert layer.lineweight == "0.25 mm"
+    assert cell(panel, 0, LINEWEIGHT).text() == "0.25 mm"
+    assert document.undo_history[-1] == "LAYER"
+
+
+def test_layer_linetype_load_returns_loaded_pattern_to_selector(
+    window: MainWindow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Select Linetype's Load... loads what is picked, the session hears of
+    it, and it comes back selected for the layer."""
+    window.runner.execute("NEW")
+    document = window.session.active
+    assert document is not None
+    lin_file = tmp_path / "sample.lin"
+    lin_file.write_text("*DASHED,Dashed pattern\nA,0.5,-0.25\n", encoding="utf-8")
+    heard: list[DocumentChanged] = []
+    window.session.bus.subscribe(DocumentChanged, heard.append)
+
+    def load(self: LoadLinetypesDialog) -> int:
+        self.load_file(lin_file)
+        self.select(["DASHED"])
+        self.load_selected()
+        return self.result()
+
+    def select(self: SelectLinetypeDialog) -> int:
+        self._load_linetypes()
+        self._accept_selection()
+        return self.result()
+
+    monkeypatch.setattr(LoadLinetypesDialog, "exec", load)
+    monkeypatch.setattr(SelectLinetypeDialog, "exec", select)
+    panel = window.layers_panel
+    layer_id = panel.layer_id_at(0)
+    assert layer_id is not None
+    panel._on_click(0, LINETYPE)
+
+    assert document.get_layer(layer_id).linetype == "DASHED"
+    assert heard, "loading reached the session, and so the viewport"
+    assert document.undo_history[-2:] == ["LINETYPE", "LAYER"]
+
+
+def test_layer_transparency_dialog_edits_percentage(
+    window: MainWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    window.runner.execute("NEW")
+    panel = window.layers_panel
+    document = window.session.active
+    assert document is not None
+    layer_id = panel.layer_id_at(0)
+    assert layer_id is not None
+
+    selected = []
+
+    def choose_forty_percent(*_args: object) -> tuple[int, bool]:
+        selected.append((40, True))
+        return 40, True
+
+    monkeypatch.setattr("arqstudiocad.ui.layers_panel.QInputDialog.getInt", choose_forty_percent)
+    panel._on_click(0, TRANSPARENCY)
+    assert selected == [(40, True)]
+
+    layer = document.get_layer(layer_id)
+    assert layer.transparency == "40%"
+    assert cell(panel, 0, TRANSPARENCY).text() == "40%"
+    assert document.undo_history[-1] == "LAYER"
 
 
 def test_a_refused_change_is_reported_and_undone_in_the_table(window: MainWindow) -> None:
@@ -614,3 +780,184 @@ def test_selected_spline_properties_show_it_and_edit_a_point(window: MainWindow)
     window.session.select(document, [spline_id])
     rows = dict(panel.rows())
     assert rows["Method"] == "*Varies*" and "X" not in rows
+
+
+def test_selection_properties_edit_linetype_and_its_scale(window: MainWindow) -> None:
+    """As AutoCAD's Properties palette: the linetype chosen among ByLayer,
+    ByBlock and the loaded ones, each with its preview; its own scale
+    typed; each change one undo step for the whole selection."""
+    window.runner.execute("NEW")
+    document = window.session.active
+    assert document is not None
+    document.load_linetypes([("DASHED", "Dashed", [1.0, -1.0]), ("CENTER", "Center", [2.0, -1.0])])
+    line_id, _ = document.add_line((0, 0), (10, 0))
+    circle_id, changes = document.add_circle((5, 5), 2)
+    document.set_entity_linetype([circle_id], "center")
+    window.session.report(document, changes)
+    window.session.select(document, [line_id, circle_id])
+
+    panel = window.properties_panel
+    rows = dict(panel.rows())
+    assert rows["Linetype"] == "*Varies*"
+    assert rows["Linetype scale"] == "1"
+    combo = panel.grid.tree.itemWidget(property_item(window, "Linetype"), 1)
+    assert isinstance(combo, QComboBox)
+    items = [combo.itemText(index) for index in range(combo.count())]
+    assert items[:3] == ["*Varies*", "ByLayer", "ByBlock"]
+    assert {"Continuous", "DASHED", "CENTER"} <= set(items[3:])
+    dashed = combo.findData("DASHED")
+    assert not combo.itemIcon(dashed).isNull(), "each linetype shows its line"
+
+    combo.setCurrentIndex(dashed)
+    entities = document.get_entities([line_id, circle_id])
+    assert [entity.linetype for entity in entities] == ["DASHED", "DASHED"]
+    assert document.undo_history[-1] == "CHPROP"
+    assert dict(panel.rows())["Linetype"] == "DASHED"
+
+    property_item(window, "Linetype scale").setText(1, "2.5")
+    entities = document.get_entities([line_id, circle_id])
+    assert [entity.linetype_scale for entity in entities] == [2.5, 2.5]
+    # Not a scale: refused, said, nothing changed.
+    for wrong in ("0", "-1", "abc", "2,5"):
+        property_item(window, "Linetype scale").setText(1, wrong)
+        assert [e.linetype_scale for e in document.get_entities([line_id])] == [2.5], wrong
+        assert last_line(window).endswith("The linetype scale must be a number greater than 0.")
+    assert dict(panel.rows())["Linetype scale"] == "2.5"
+
+    # One undo step each, for both entities at once.
+    window.runner.execute("UNDO")
+    assert [e.linetype_scale for e in document.get_entities([line_id, circle_id])] == [1.0, 1.0]
+    window.runner.execute("UNDO")
+    entities = document.get_entities([line_id, circle_id])
+    assert [entity.linetype for entity in entities] == ["ByLayer", "CENTER"]
+
+
+def test_with_nothing_selected_properties_set_the_current_linetype_and_scale(
+    window: MainWindow,
+) -> None:
+    """As AutoCAD's Properties palette with nothing selected: the linetype
+    and scale what is drawn next takes (CELTYPE, CELTSCALE)."""
+    window.runner.execute("NEW")
+    document = window.session.active
+    assert document is not None
+    document.load_linetypes([("DASHED", "Dashed", [1.0, -1.0])])
+    window.session.select(document, [])
+    panel = window.properties_panel
+    panel.refresh()
+    rows = dict(panel.rows())
+    assert rows["Current linetype"] == "ByLayer"
+    assert rows["Current linetype scale"] == "1"
+    combo = panel.grid.tree.itemWidget(property_item(window, "Current linetype"), 1)
+    assert isinstance(combo, QComboBox)
+    combo.setCurrentIndex(combo.findData("DASHED"))
+    assert document.current_linetype == "DASHED"
+    property_item(window, "Current linetype scale").setText(1, "3")
+    assert document.current_linetype_scale == 3.0
+    property_item(window, "Current linetype scale").setText(1, "-1")
+    assert document.current_linetype_scale == 3.0, "refused"
+    assert document.undo_history[-2:] == ["CELTYPE", "CELTSCALE"]
+
+    window.runner.execute("LINE")
+    window.runner.execute("0,0")
+    window.runner.execute("5,0")
+    window.runner.cancel()
+    (line,) = document.get_entities()
+    assert (line.linetype, line.linetype_scale) == ("DASHED", 3.0), "drawn with them"
+
+
+def test_layer_columns_fit_their_content_and_titles_shorten(window: MainWindow) -> None:
+    """Columns as wide as what they hold (maintainer, 2026-12-01): a title
+    longer than its column's icons or text is cut with an ellipsis, its
+    full text a tooltip; a column can still be dragged wider."""
+    window.runner.execute("NEW")
+    document = window.session.active
+    assert document is not None
+    _layer, changes = document.create_layer("A rather long layer name for walls")
+    window.session.report(document, changes)
+    table = window.layers_panel.table
+    header = table.horizontalHeader()
+    metrics = header.fontMetrics()
+    titles = {
+        column: str(table.model().headerData(column, Qt.Orientation.Horizontal))
+        for column in range(table.columnCount())
+    }
+    for column, title in titles.items():
+        tip = table.model().headerData(
+            column, Qt.Orientation.Horizontal, Qt.ItemDataRole.ToolTipRole
+        )
+        assert tip == title, f"column {column}: the whole title as a tooltip"
+        assert header.sectionResizeMode(column) == QHeaderView.ResizeMode.Interactive
+    # An icon column: as wide as its icon; a longer title shortened.
+    for column in (CURRENT, ON, FROZEN, LOCKED, PLOT):
+        assert header.sectionSize(column) <= 48, titles[column]
+    for column in (CURRENT, FROZEN, LOCKED):
+        assert header.sectionSize(column) < metrics.horizontalAdvance(titles[column]) + 12
+    assert header.textElideMode() == Qt.TextElideMode.ElideRight
+    # A text column: its longest text whole.
+    name = metrics.horizontalAdvance("A rather long layer name for walls")
+    assert header.sectionSize(NAME) >= name
+    # The linetype's name and its preview, a widget in the cell.
+    widget = table.cellWidget(0, LINETYPE)
+    assert widget is not None
+    assert header.sectionSize(LINETYPE) >= widget.sizeHint().width()
+
+
+def test_a_selected_cell_keeps_its_own_colours(window: MainWindow) -> None:
+    """The selection is a cell's background, never a tint over its own
+    colours (maintainer, 2026-11-29): a red layer's swatch stays pure red
+    while its row is selected."""
+    window.runner.execute("NEW")
+    document = window.session.active
+    assert document is not None
+    layer, changes = document.create_layer("Red")
+    window.session.report(document, changes)
+    window.session.report(document, document.set_layer_color(layer, CadColor.from_index(1)))
+    table = window.layers_panel.table
+    assert isinstance(table.itemDelegate(), KeepColoursDelegate)
+    assert isinstance(window.budget_panel.table.itemDelegate(), KeepColoursDelegate)
+    assert isinstance(window.properties_panel.grid.tree.itemDelegate(), KeepColoursDelegate)
+    row = next(
+        r for r in range(table.rowCount()) if (item := table.item(r, NAME)) and item.text() == "Red"
+    )
+    table.selectRow(row)
+    table.scrollTo(table.model().index(row, COLOR))
+    cell = table.visualRect(table.model().index(row, COLOR))
+    image = table.viewport().grab(cell).toImage()
+    pure_red = sum(
+        1
+        for y in range(image.height())
+        for x in range(image.width())
+        if image.pixelColor(x, y) == QColor(255, 0, 0)
+    )
+    assert pure_red > 20, "the swatch untinted"
+
+
+def test_a_steady_icon_looks_the_same_selected() -> None:
+    pixmap = QPixmap(14, 14)
+    pixmap.fill(QColor(255, 0, 0))
+    icon = steady_icon(pixmap)
+    normal = icon.pixmap(14, 14, QIcon.Mode.Normal).toImage()
+    assert icon.pixmap(14, 14, QIcon.Mode.Selected).toImage() == normal
+    assert icon.pixmap(14, 14, QIcon.Mode.Active).toImage() == normal
+
+
+def test_the_delegate_untints_any_icon_and_swatches_are_steady(qtbot: QtBot) -> None:
+    # Each on its own: the delegate for any icon a view shows, the swatch
+    # for lists that draw it without that delegate (a combo box's).
+    pixmap = QPixmap(14, 14)
+    pixmap.fill(QColor(255, 0, 0))
+    plain = QIcon(pixmap)  # Qt tints its Selected mode
+    view = QTableWidget(1, 1)
+    qtbot.addWidget(view)
+    item = QTableWidgetItem("x")
+    item.setIcon(plain)
+    view.setItem(0, 0, item)
+    delegate = KeepColoursDelegate(view)
+    option = QStyleOptionViewItem()
+    option.state = QStyle.StateFlag.State_Selected | QStyle.StateFlag.State_Enabled
+    option.decorationSize = QSize(14, 14)
+    delegate.initStyleOption(option, view.model().index(0, 0))
+    shown = option.icon.pixmap(14, 14, QIcon.Mode.Selected).toImage()
+    assert shown == pixmap.toImage()
+    red = layers_panel.swatch(CadColor.from_index(1))
+    assert red.pixmap(14, 14, QIcon.Mode.Selected).toImage() == red.pixmap(14, 14).toImage()

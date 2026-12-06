@@ -10,7 +10,8 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use arq_render::{
-    Camera, GpuBackend, GpuRenderer, Overlay, OverlayItem, OverlayLabel, Scene, Style, View, render,
+    Camera, ComplexGlyph, GlyphRotationMode, GpuBackend, GpuRenderer, LineweightDisplay, Overlay,
+    OverlayItem, OverlayLabel, Scene, Style, View, render,
 };
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
@@ -20,10 +21,21 @@ use crate::changes::CadChangeSet;
 use crate::documents::CadDocument;
 use crate::errors::IntoPy;
 use crate::values::{CadBounds2, PyPoint, PyVector};
+use arq_core::KeptView;
 
 type SpatialSnap = (&'static str, (f64, f64, f64), (f64, f64));
 
 type ProjectedAxes = ((f64, f64), [(f64, f64); 3]);
+type PyComplexGlyph = (
+    String,
+    usize,
+    f64,
+    f64,
+    String,
+    f64,
+    f64,
+    Vec<Vec<(f64, f64)>>,
+);
 
 struct State {
     scene: Scene,
@@ -49,6 +61,47 @@ impl CadView {
     }
 }
 
+impl CadView {
+    /// Keeps what the camera shows in the drawing, its view, center and
+    /// height (ADR 0030 D2): not an edit, saved with its next save.
+    fn keep(&self, state: &State) -> PyResult<()> {
+        let (view, camera) = (state.scene.view(), state.camera);
+        self.document
+            .get()
+            .edit_core(|cad| {
+                cad.keep_view(view.direction(), camera.center(), camera.shown_height())
+            })
+            .py()
+    }
+}
+
+/// Shows on `camera` what `kept` keeps when its view is `scene`'s and it
+/// shows some of the drawing; else all of the drawing. Whether the kept
+/// view was shown.
+fn show_kept(camera: &mut Camera, scene: &Scene, kept: Option<KeptView>) -> bool {
+    let frame = kept
+        .filter(|k| View::of_kept(*k) == scene.view())
+        .and_then(View::kept_frame);
+    if let Some((center, height)) = frame {
+        let mut shown = *camera;
+        shown.show(center, height);
+        // A kept view that shows none of the drawing (a file's default
+        // viewport, say) would open on an empty screen: all is shown then.
+        let sees = match (scene.bounds(), shown.visible()) {
+            (Some(drawn), Some(seen)) => drawn.intersects(seen, arq_geometry::Tolerance::default()),
+            _ => true,
+        };
+        if sees {
+            *camera = shown;
+            return true;
+        }
+    }
+    if let Some(bounds) = scene.bounds() {
+        camera.fit(bounds);
+    }
+    false
+}
+
 #[pymethods]
 impl CadView {
     /// A `width` × `height` view of `document`, showing all of it from the
@@ -65,9 +118,8 @@ impl CadView {
             })
             .py()?;
         let mut camera = Camera::new(width, height);
-        if let Some(bounds) = scene.bounds() {
-            camera.fit(bounds);
-        }
+        let kept = doc.read_core(|cad| cad.document().kept_view()).py()?;
+        show_kept(&mut camera, &scene, kept);
         Ok(Self {
             document,
             state: Mutex::new(State {
@@ -103,10 +155,44 @@ impl CadView {
         py.detach(|| {
             let mut state = self.state();
             let view = state.scene.view();
+            let glyphs = state.scene.complex_glyphs();
             state.scene = doc.read_core(|cad| Scene::build_in(cad.document(), view))?;
+            state.scene.set_complex_glyphs(glyphs);
             Ok::<_, arq_core::CadError>(())
         })
         .py()
+    }
+
+    /// Supplies vector strokes for SHX shape elements in loaded linetypes.
+    /// The application resolves files; the renderer receives copied geometry.
+    fn set_linetype_glyphs(&self, glyphs: Vec<PyComplexGlyph>) -> PyResult<bool> {
+        let glyphs = glyphs
+            .into_iter()
+            .map(
+                |(linetype, segment_index, scale, rotation, mode, x, y, paths)| {
+                    let rotation_mode = match mode.as_str() {
+                        "relative" => GlyphRotationMode::Relative,
+                        "absolute" => GlyphRotationMode::Absolute,
+                        "upright" => GlyphRotationMode::Upright,
+                        _ => {
+                            return Err(PyValueError::new_err(
+                                "linetype glyph rotation mode is invalid",
+                            ));
+                        }
+                    };
+                    Ok(ComplexGlyph {
+                        linetype,
+                        segment_index,
+                        scale,
+                        rotation,
+                        rotation_mode,
+                        offset: [x, y],
+                        paths,
+                    })
+                },
+            )
+            .collect::<PyResult<Vec<_>>>()?;
+        Ok(self.state().scene.set_complex_glyphs(glyphs))
     }
 
     /// Which way the model is seen (ADR 0030): `"top"` (the plan),
@@ -130,14 +216,17 @@ impl CadView {
             if state.scene.view() == view {
                 return Ok(());
             }
+            let glyphs = state.scene.complex_glyphs();
             state.scene = doc.read_core(|cad| Scene::build_in(cad.document(), view))?;
+            state.scene.set_complex_glyphs(glyphs);
             if let Some(bounds) = state.scene.bounds() {
                 state.camera.fit(bounds);
             }
             // What is shown, as AutoCAD would show it on opening.
             let camera = state.camera;
-            let height = f64::from(camera.size().1) / camera.scale();
-            doc.edit_core(|cad| cad.keep_view(view.direction(), camera.center(), height))
+            doc.edit_core(|cad| {
+                cad.keep_view(view.direction(), camera.center(), camera.shown_height())
+            })
         })
         .py()
     }
@@ -265,26 +354,48 @@ impl CadView {
     }
 
     /// Shows everything drawn (zoom extents); `False` when nothing is.
-    fn zoom_extents(&self) -> bool {
+    /// What it shows is kept in the drawing (ADR 0030 D2).
+    fn zoom_extents(&self) -> PyResult<bool> {
         let mut state = self.state();
-        match state.scene.bounds() {
-            Some(bounds) => {
-                state.camera.fit(bounds);
-                true
-            }
-            None => false,
-        }
+        let Some(bounds) = state.scene.bounds() else {
+            return Ok(false);
+        };
+        state.camera.fit(bounds);
+        self.keep(&state)?;
+        Ok(true)
+    }
+
+    /// Shows what the drawing keeps (ADR 0030 D2, as AutoCAD opens it):
+    /// its center and height, when its view is the one shown and they
+    /// show some of the drawing; else everything drawn. Keeps nothing:
+    /// for opening, and for a window still finding its size. Returns
+    /// whether the kept view was shown.
+    fn zoom_kept(&self) -> PyResult<bool> {
+        let kept = self
+            .document
+            .get()
+            .read_core(|cad| cad.document().kept_view())
+            .py()?;
+        let mut state = self.state();
+        let State { scene, camera, .. } = &mut *state;
+        Ok(show_kept(camera, scene, kept))
     }
 
     /// Zooms by `factor` (above 1 closer) about the pixel `(x, y)`, which
-    /// keeps showing the same world point: zooming with the wheel.
-    fn zoom_at(&self, x: f64, y: f64, factor: f64) {
-        self.state().camera.zoom_at(x, y, factor);
+    /// keeps showing the same world point: zooming with the wheel. Kept in
+    /// the drawing (ADR 0030 D2).
+    fn zoom_at(&self, x: f64, y: f64, factor: f64) -> PyResult<()> {
+        let mut state = self.state();
+        state.camera.zoom_at(x, y, factor);
+        self.keep(&state)
     }
 
-    /// Moves the view by a drag of `(dx, dy)` pixels.
-    fn pan(&self, dx: f64, dy: f64) {
-        self.state().camera.pan(dx, dy);
+    /// Moves the view by a drag of `(dx, dy)` pixels. Kept in the drawing
+    /// (ADR 0030 D2).
+    fn pan(&self, dx: f64, dy: f64) -> PyResult<()> {
+        let mut state = self.state();
+        state.camera.pan(dx, dy);
+        self.keep(&state)
     }
 
     /// Pixel `(x, y)` to world coordinates; outside the plan, to the
@@ -588,6 +699,57 @@ impl CadView {
     #[setter]
     fn set_background(&self, rgb: (u8, u8, u8)) {
         self.state().style.background = [rgb.0, rgb.1, rgb.2];
+    }
+
+    /// How lineweights are shown (ADR 0047): `(default_mm, scale,
+    /// pixel_ratio)`, LWDEFAULT in millimetres, the display scale (1.0 is
+    /// 100 %) and Qt's device pixel ratio; or `None`, every stroke one pixel
+    /// wide (LWDISPLAY off, as at first). A value not finite, or not
+    /// positive (but LWDEFAULT, which may be 0.00 mm, as AutoCAD's), raises
+    /// `ValueError`.
+    #[getter]
+    fn lineweights(&self) -> Option<(f64, f64, f64)> {
+        self.state()
+            .style
+            .lineweights
+            .map(|d| (d.default_mm, d.scale, d.pixel_ratio))
+    }
+
+    #[setter]
+    fn set_lineweights(&self, shown: Option<(f64, f64, f64)>) -> PyResult<()> {
+        let display = match shown {
+            None => None,
+            Some((default_mm, scale, pixel_ratio)) => {
+                let usable = |v: f64| v.is_finite() && v > 0.0;
+                let default_usable = default_mm.is_finite() && default_mm >= 0.0;
+                if !(default_usable && usable(scale) && usable(pixel_ratio)) {
+                    return Err(PyValueError::new_err(format!(
+                        "lineweights {shown:?}: a default of 0 mm or more, a scale and a \
+                         pixel ratio above 0, all finite"
+                    )));
+                }
+                Some(LineweightDisplay {
+                    default_mm,
+                    scale,
+                    pixel_ratio,
+                })
+            }
+        };
+        self.state().style.lineweights = display;
+        Ok(())
+    }
+
+    /// Whether transparency is shown (TRANSPARENCYDISPLAY, ADR 0048): each
+    /// entity blended at its own; when not, every entity opaque. Shown at
+    /// first, as AutoCAD's.
+    #[getter]
+    fn transparency(&self) -> bool {
+        self.state().style.transparency
+    }
+
+    #[setter]
+    fn set_transparency(&self, shown: bool) {
+        self.state().style.transparency = shown;
     }
 
     fn __repr__(&self) -> String {

@@ -1,0 +1,52 @@
+Startup after #272 on the reference machine, 2026-11-29
+
+LMDE 7, Linux 6.12.118, Intel Core i7-2600, GeForce GT 730 on nouveau,
+Mesa 25.0.7 (OpenGL 4.3), X11 (Cinnamon) at 1920 x 1080 and 60 Hz.
+A fresh boot, desktop idle (no browser, video or streaming program; load
+below 1.5 at the start), no nouveau trap from start to end. Series
+18:47-18:50.
+
+#272 sets the application's ID before Qt starts, and only when a desktop
+file of that name is installed. AGENTS.md asks a change to start-up to be
+measured again on the reference machine; #272 left that run here. From a
+source checkout, as here, no desktop file is installed: the ID is no
+longer set, so Qt no longer registers it with the desktop portal.
+
+Builds, each a release build by uv sync in a detached copy:
+  4172d16  main before #272
+  ed3a781  the merge of #272
+  c5f1505  main today (#285 merged)
+
+Harness, kept outside the repository (SHA-256):
+  startup_timing.py   0ae59d218e281c8cba480a7b9d67a4f2c5adfc58eadd2e5be6950385ce54d3b7
+  startup_child.py    d912559f857a3a48328f80c4cf828c09f6ca65e51cd09aebe86e37418a7084f9
+  startup_series.sh   f5d55e47262fe1372bb5e5d3498b97796a202390487392b3b016e84c9a97f42b
+As 2026-11-19/resolution-and-startup.txt: startup_child.py builds the
+application as application.run does, step by step; it now follows each
+version's run, the ID set before the application when the version has
+desktop_file_name, after it otherwise. Five starts in fresh processes,
+fresh XDG_CONFIG_HOME and XDG_DATA_HOME, LANG=C.UTF-8, each asked at once
+to open the generated 100,000-line DXF; then one idle process opening it
+five times. Three rounds, the three builds alternated in each; the 15
+starts and 15 idle opens of each build pooled.
+
+Median ms from the launch:     before #272    #272     main today
+  window shown                      563.7     559.7       561.5
+  renderer chosen (OpenGL)          924.4     908.6       912.2
+  GPU survey done                  1288.8    1285.4      1307.3
+  drawing opened, asked at start   1179.4    1166.0      1072.6
+Idle, from the ask:
+  drawing opened                    472.9     477.6       383.4
+  first frame                       616.0     621.2       533.1
+
+#272 against the build before it: 0.98-1.01 at every step, within the
+noise; its check costs about 48 µs (its PR), not seen here. The renderer
+is OpenGL in every start.
+
+Main today opens the drawing in 0.81 of the time and paints it first in
+0.87: the scene's build after #268 and #285.
+
+The very first start of each build took 3.5-4.4 s to its window (4369,
+3515 and 3555 ms), every other start 535-703 ms: the first process to
+load that copy's files, not yet in the page cache. The medians are not
+moved by them.

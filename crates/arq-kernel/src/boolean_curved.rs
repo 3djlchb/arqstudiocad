@@ -1,6 +1,8 @@
-//! Booleans of solids with cylindrical and conical faces (ADR 0033,
-//! delivery 2): planes, circular cylinders and circular cones, bounded by
-//! lines, circles, ellipses, and arcs of parabolas and hyperbolas.
+//! Booleans of solids with cylindrical, conical and spherical faces (ADR
+//! 0033, deliveries 2 and 3.1): planes, circular cylinders, circular cones
+//! and spheres, bounded by lines, circles, ellipses, and arcs of parabolas
+//! and hyperbolas. A sphere meets planes only; its face is split in its
+//! stereographic image (`sphere`).
 //!
 //! # Method
 //!
@@ -43,8 +45,10 @@ use crate::brep::{Body, BodyBuilder, BrepError, Coedge, Edge, Face, Loop, Lump, 
 use crate::chart::frame;
 use crate::curve::{Curve, EllipseCurve, LineCurve};
 use crate::nurbs::NurbsCurve;
-use crate::surface::{Plane, Surface};
+use crate::surface::{Plane, Sphere, Surface};
 use crate::tessellate::ellipse_parameter;
+
+mod sphere;
 
 /// A directed piece of an edge in space.
 #[derive(Clone, Copy, Debug)]
@@ -309,6 +313,9 @@ enum Domain {
         sigma: f64,
         x0: f64,
     },
+    /// A sphere, in its stereographic image from a pole where nothing
+    /// happens (ADR 0033 delivery 3.1).
+    Sphere(sphere::Image),
 }
 
 impl Domain {
@@ -332,6 +339,7 @@ impl Domain {
                     .and_then(|r| (r - axis * k).normalized())
                     .map_or(axis, |n| n * sigma)
             }
+            Self::Sphere(image) => image.normal(p),
         }
     }
 
@@ -339,7 +347,7 @@ impl Domain {
     /// a plane.
     fn radius_at(&self, h: f64) -> f64 {
         match *self {
-            Self::Plane { .. } => 1.0,
+            Self::Plane { .. } | Self::Sphere(_) => 1.0,
             Self::Cone { r, k, .. } => r + k * h,
         }
     }
@@ -355,7 +363,7 @@ impl Domain {
     /// How far `p` lies from a cone's axis.
     fn off_axis(&self, p: Point3) -> f64 {
         match *self {
-            Self::Plane { .. } => 0.0,
+            Self::Plane { .. } | Self::Sphere(_) => 0.0,
             Self::Cone { origin, axis, .. } => {
                 let d = p - origin;
                 (d - axis * d.dot(axis)).length()
@@ -383,6 +391,7 @@ impl Domain {
                 let x = sigma * d.dot(e2).atan2(d.dot(e1));
                 [x0 + (x - x0).rem_euclid(TAU), d.dot(axis)]
             }
+            Self::Sphere(image) => image.flat(p),
         }
     }
 
@@ -403,6 +412,7 @@ impl Domain {
                 let (s, c) = (sigma * q[0]).sin_cos();
                 origin + (e1 * c + e2 * s) * (r + k * q[1]) + axis * q[1]
             }
+            Self::Sphere(image) => image.lift(q),
         }
     }
 }
@@ -439,14 +449,16 @@ struct Part {
 /// edges of lines, ellipses and conic arcs (rational quadratic NURBS), and
 /// a cone's apex.
 pub(crate) fn takes(body: &Body) -> bool {
-    body.faces()
-        .iter()
-        .all(|f| matches!(f.surface, Surface::Plane(_) | Surface::Cone(_)))
-        && body.edges().iter().all(|e| match &e.curve {
-            Some(Curve::Line(_) | Curve::Ellipse(_)) => true,
-            Some(Curve::Nurbs(n)) => conic_of(n).is_some(),
-            None => e.start == e.end,
-        })
+    body.faces().iter().all(|f| {
+        matches!(
+            f.surface,
+            Surface::Plane(_) | Surface::Cone(_) | Surface::Sphere(_)
+        )
+    }) && body.edges().iter().all(|e| match &e.curve {
+        Some(Curve::Line(_) | Curve::Ellipse(_)) => true,
+        Some(Curve::Nurbs(n)) => conic_of(n).is_some(),
+        None => e.start == e.end,
+    })
 }
 
 /// A NURBS curve that is one rational quadratic arc: its ends, its control
@@ -467,7 +479,11 @@ pub(crate) fn boolean(a: &Body, b: &Body, op: Op) -> Result<Option<Body>, Boolea
         }
     }
     let tol = tolerance_of(&extent)?;
-    let (sa, sb) = (read(a, tol)?, read(b, tol)?);
+    let (mut sa, mut sb) = (read(a, tol)?, read(b, tol)?);
+    // A sphere's pole away from where the other solid will cut it too.
+    let (fa, fb) = (sa.faces.clone(), sb.faces.clone());
+    repole(&mut sa, &fb, tol)?;
+    repole(&mut sb, &fa, tol)?;
     let mut parts = Vec::new();
     for (own, other, first) in [(&sa, &sb, true), (&sb, &sa, false)] {
         for (face, region) in own.faces.iter().zip(&own.regions) {
@@ -505,9 +521,12 @@ pub(crate) fn boolean(a: &Body, b: &Body, op: Op) -> Result<Option<Body>, Boolea
             }
         }
     }
-    let parts = merge_coplanar(parts, tol)?;
+    let mut parts = merge_coplanar(parts, tol)?;
     if parts.is_empty() {
         return Ok(None);
+    }
+    for part in &mut parts {
+        poled_away(part);
     }
     assemble(&parts, tol).map(Some)
 }
@@ -519,7 +538,7 @@ fn merge_coplanar(parts: Vec<Part>, tol: Tolerance) -> Result<Vec<Part>, Boolean
     let t = tol.linear();
     let outward = |p: &Part| match p.domain {
         Domain::Plane { n, origin, .. } => Some((if p.flipped { -n } else { n }, origin)),
-        Domain::Cone { .. } => None,
+        Domain::Cone { .. } | Domain::Sphere(_) => None,
     };
     let mut groups: Vec<Vec<Part>> = Vec::new();
     let mut out = Vec::new();
@@ -732,7 +751,8 @@ fn read(body: &Body, tol: Tolerance) -> Result<CSolid, BooleanError> {
                 loops.push(spans);
             }
         }
-        if loops.is_empty() {
+        let whole = matches!(face.surface, Surface::Sphere(_));
+        if loops.is_empty() && !whole {
             return Err(BooleanError::NotSolid);
         }
         let domain = match &face.surface {
@@ -763,6 +783,15 @@ fn read(body: &Body, tol: Tolerance) -> Result<CSolid, BooleanError> {
                     sigma: if face.reversed { -1.0 } else { 1.0 },
                     x0: 0.0,
                 }
+            }
+            Surface::Sphere(ball) => {
+                let points: Vec<Point3> = loops.iter().flatten().flat_map(samples).collect();
+                Domain::Sphere(sphere_image(
+                    ball.center(),
+                    ball.radius(),
+                    face.reversed,
+                    &points,
+                ))
             }
             _ => return Err(BooleanError::Curved),
         };
@@ -848,6 +877,8 @@ fn span_of(body: &Body, edge: &Edge) -> Result<Span, BooleanError> {
 fn trim_on(domain: &Domain, span: &Span) -> Result<Trim, BooleanError> {
     let pt = |q: [f64; 2]| Point2::new(q[0], q[1]).map_err(geometry);
     match (*domain, *span) {
+        // A sphere holds circles only: each a circle of its image.
+        (Domain::Sphere(image), span) => sphere::trim_of(&image, &span),
         (Domain::Plane { origin, u, v, .. }, Span::Line { from, to }) => {
             let f = |p: Point3| [(p - origin).dot(u), (p - origin).dot(v)];
             Ok(Trim::Segment {
@@ -1040,6 +1071,9 @@ fn quiet_start<'a>(trims: impl Iterator<Item = &'a Trim>) -> f64 {
 /// brought into the window and closed by the seam, and on a cone by its
 /// apex's line where the region reaches it.
 fn close(domain: &Domain, trims: Vec<Trim>, tol: Tolerance) -> Result<CurvedRegion, BooleanError> {
+    if let Domain::Sphere(ball) = *domain {
+        return close_sphere(&ball, trims, tol);
+    }
     let Domain::Cone { x0, .. } = *domain else {
         return Ok(CurvedRegion::from_trims(&trims, tol));
     };
@@ -1235,6 +1269,19 @@ fn framed(
     for (g, r) in other.faces.iter().zip(&other.regions) {
         cuts.extend(cut(face, g, r, tol)?);
     }
+    if let Domain::Sphere(ball) = face.domain
+        && cuts.is_empty()
+    {
+        // No curve of the other solid on the sphere: it lies wholly inside
+        // the other solid, or wholly outside it.
+        let whole = close_sphere(&ball, Vec::new(), tol)?;
+        let side = if inside_solid(face.domain.lift([0.0, 0.0]), other, tol) {
+            whole
+        } else {
+            CurvedRegion::from_trims(&[], tol)
+        };
+        return Ok((face.clone(), region.clone(), side.clone(), side));
+    }
     let Domain::Cone { .. } = face.domain else {
         let (inner, outer) = sides(&face.domain, &cuts, tol)?;
         return Ok((face.clone(), region.clone(), inner, outer));
@@ -1304,6 +1351,7 @@ fn height(domain: &Domain, p: Point3) -> f64 {
             let h = d.dot(axis);
             sigma * ((d - axis * h).length() - (r + k * h)) / k.hypot(1.0)
         }
+        Domain::Sphere(image) => image.height(p),
     }
 }
 
@@ -1338,6 +1386,20 @@ fn cut(
             } else {
                 return Err(BooleanError::Curved);
             }
+        }
+        // A plane cuts a sphere in a circle (delivery 3.1).
+        (Domain::Plane { origin, n, .. }, Domain::Sphere(ball))
+        | (Domain::Sphere(ball), Domain::Plane { origin, n, .. }) => {
+            sphere::plane_sphere(origin, n, ball.center, ball.r, t)
+                .into_iter()
+                .collect()
+        }
+        // A sphere with a cylinder, a cone or a sphere: delivery 3.3 and 4.
+        (Domain::Sphere(_), _) | (_, Domain::Sphere(_)) => {
+            if apart(face, g, t) {
+                return Ok(Vec::new());
+            }
+            return Err(BooleanError::Curved);
         }
     };
     let mut out = Vec::new();
@@ -1796,6 +1858,11 @@ fn section(
 /// Whether two cylindrical faces lie apart: their regions' boxes in space.
 fn apart(a: &CFace, b: &CFace, t: f64) -> bool {
     let bounds = |f: &CFace| {
+        // A sphere's face lies within its ball's box, edges or none.
+        if let Domain::Sphere(ball) = f.domain {
+            let r = Vector3::new(ball.r, ball.r, ball.r).ok()?;
+            return arq_geometry::Bounds3::from_points([ball.center - r, ball.center + r]);
+        }
         let pts: Vec<Point3> = f
             .loops
             .iter()
@@ -1870,7 +1937,7 @@ fn inside_parts(
             }
             out
         }
-        Domain::Plane { .. } => vec![(image, 0.0, 1.0)],
+        Domain::Plane { .. } | Domain::Sphere(_) => vec![(image, 0.0, 1.0)],
     };
     // The curve's parameter at `w` of a piece of its image, from `s0` to `s1`.
     let along = |trim: &Trim, w: f64, s0: f64, s1: f64| {
@@ -2023,7 +2090,10 @@ fn assemble(parts: &[Part], tol: Tolerance) -> Result<Body, BooleanError> {
                 loops.push(uses);
             }
         }
-        if !loops.is_empty() {
+        // A whole sphere's part keeps no edge: its region is the square
+        // round its pole alone.
+        let whole = matches!(part.domain, Domain::Sphere(_)) && !part.region.is_empty();
+        if !loops.is_empty() || whole {
             faces.push((index, loops));
             apexes.push(apex_of(part, t).map(|p| pool.weld(p)));
         }
@@ -2276,6 +2346,12 @@ fn lift_contour(domain: &Domain, contour: &[Trim], t: f64) -> Result<Vec<Span>, 
                     weight,
                 });
             }
+            (Domain::Sphere(ball), trim) => {
+                // A side of the square round the pole is not an edge.
+                if let Some(span) = sphere::span_of(&ball, &trim)? {
+                    out.push(span);
+                }
+            }
             _ => return Err(BooleanError::NonManifold),
         }
     }
@@ -2524,6 +2600,18 @@ fn ray_hits(domain: &Domain, p: Point3, w: Vector3) -> Vec<f64> {
                 .filter(|s| rho + k * wa * s >= 0.0)
                 .collect()
         }
+        Domain::Sphere(ball) => {
+            // |p + s w − center| = r.
+            let d = p - ball.center;
+            let (qa, qb, qc) = (w.dot(w), 2.0 * d.dot(w), d.dot(d) - ball.r * ball.r);
+            let disc = qb * qb - 4.0 * qa * qc;
+            if qa <= 1e-300 || disc < 0.0 {
+                Vec::new()
+            } else {
+                let root = disc.sqrt();
+                vec![(-qb - root) / (2.0 * qa), (-qb + root) / (2.0 * qa)]
+            }
+        }
     }
 }
 
@@ -2712,6 +2800,121 @@ impl Pool {
     }
 }
 
+/// Each of `own`'s spheres given a pole away from its own edges and from
+/// every circle where a plane of `other`'s faces cuts it, so no section
+/// passes near the pole; its region again in the image from there.
+fn repole(own: &mut CSolid, other: &[CFace], tol: Tolerance) -> Result<(), BooleanError> {
+    let t = tol.linear();
+    for (face, region) in own.faces.iter_mut().zip(own.regions.iter_mut()) {
+        let Domain::Sphere(ball) = face.domain else {
+            continue;
+        };
+        let mut points: Vec<Point3> = face.loops.iter().flatten().flat_map(samples).collect();
+        for g in other {
+            if let Domain::Plane { origin, n, .. } = g.domain
+                && let Some(circle) = sphere::plane_sphere(origin, n, ball.center, ball.r, t)
+            {
+                points.extend(samples(&circle));
+            }
+        }
+        face.domain = Domain::Sphere(sphere_image(ball.center, ball.r, ball.sigma < 0.0, &points));
+        let trims: Vec<Trim> = face
+            .loops
+            .iter()
+            .flatten()
+            .map(|s| trim_on(&face.domain, s))
+            .collect::<Result<_, _>>()?;
+        *region = close(&face.domain, trims, tol)?;
+    }
+    Ok(())
+}
+
+/// Whether `p` lies inside the solid read as `solid`: a ray from it crosses
+/// its faces an odd number of times.
+fn inside_solid(p: Point3, solid: &CSolid, tol: Tolerance) -> bool {
+    let t = tol.linear();
+    let w = Vector3::new(0.531_234_567_8, 0.312_345_678_9, 0.758_946_638_4)
+        .and_then(|w| w.normalized())
+        .expect("finite");
+    let mut crossings = 0;
+    for (face, region) in solid.faces.iter().zip(&solid.regions) {
+        for s in ray_hits(&face.domain, p, w) {
+            if s <= t {
+                continue;
+            }
+            let q = face.domain.flat(p + w * s);
+            if let Ok(at) = Point2::new(q[0], q[1])
+                && inside_face(&face.domain, region, at, tol)
+            {
+                crossings += 1;
+            }
+        }
+    }
+    crossings % 2 == 1
+}
+
+/// A sphere's part with its surface's poles turned away from its edges: the
+/// same sphere, measured where its angles are even (an edge near a pole of
+/// them keeps the measure from converging).
+fn poled_away(part: &mut Part) {
+    let (Surface::Sphere(s), Domain::Sphere(ball)) = (&part.surface, part.domain) else {
+        return;
+    };
+    let points: Vec<Point3> = part
+        .region
+        .contours()
+        .iter()
+        .flatten()
+        .filter(|t| matches!(t, Trim::Ellipse { .. }))
+        .flat_map(|t| (0..=16).map(move |i| t.point(i as f64 / 16.0)))
+        .map(|q| ball.lift([q.x(), q.y()]))
+        .collect();
+    if let Some(axis) = sphere::quiet_axis(s.center(), &points)
+        && let Ok(turned) = Sphere::with_pole(s.center(), s.radius(), axis)
+    {
+        part.surface = Surface::Sphere(turned);
+    }
+}
+
+/// Points along a span, to choose a sphere's pole away from it.
+fn samples(span: &Span) -> impl Iterator<Item = Point3> + '_ {
+    (0..=32).map(move |i| span.point(i as f64 / 32.0))
+}
+
+/// The image of the sphere about `center` of radius `r` from the pole
+/// farthest from `points`; its outside toward the center when `reversed`.
+fn sphere_image(center: Point3, r: f64, reversed: bool, points: &[Point3]) -> sphere::Image {
+    let (pole, angle) = sphere::quiet_pole(center, points);
+    let sigma = if reversed { -1.0 } else { 1.0 };
+    sphere::Image::new(center, r, pole, sigma, sphere::reach_for(r, angle))
+}
+
+/// A sphere's region in its image from its trims, the face on their left.
+/// A face round the pole is the outside of its curves' images: closed by a
+/// square far beyond them, its sides no edges of the face.
+fn close_sphere(
+    ball: &sphere::Image,
+    trims: Vec<Trim>,
+    tol: Tolerance,
+) -> Result<CurvedRegion, BooleanError> {
+    let bounded = CurvedRegion::from_trims(&trims, tol);
+    if !trims.is_empty() && bounded.area() > 0.0 {
+        return Ok(bounded);
+    }
+    let l = ball.reach;
+    let corner = |x: f64, y: f64| Point2::new(x * l, y * l).map_err(geometry);
+    let square = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
+    let mut all = trims;
+    for k in 0..4 {
+        let (a, b) = (square[k], square[(k + 1) % 4]);
+        all.push(Trim::Segment {
+            from: corner(a.0, a.1)?,
+            to: corner(b.0, b.1)?,
+        });
+    }
+    Ok(CurvedRegion::from_trims(&all, tol))
+}
+
 fn geometry(e: arq_geometry::GeometryError) -> BooleanError {
     BooleanError::Brep(BrepError::Geometry(e))
 }
@@ -2727,3 +2930,7 @@ mod cone_tests;
 #[cfg(test)]
 #[path = "boolean_parallel_tests.rs"]
 mod parallel_tests;
+
+#[cfg(test)]
+#[path = "boolean_sphere_tests.rs"]
+mod sphere_tests;

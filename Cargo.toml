@@ -32,7 +32,7 @@ pyo3 = "0.29.3"
 # DWG/DXF engine (ADR 0017): AcadRust from crates.io, pinned to the exact version
 # measured. Upgrade only deliberately, after the round-trip corpus and
 # tools/dwg-bench pass, and record it in ADR 0017's log.
-acadrust = "=0.6.8"
+acadrust = "=0.6.9"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -82,8 +82,9 @@ opt-level = 3
 # vertex has one, so a constant width (43) is read by every reader.
 # A DXF text value is read without a second copy or three searches (14%
 # fewer instructions reading a 100,000-line DXF).
-# The DWG reader's bounds check is inlined and AC18 pages are decompressed
-# by block copies (14% fewer instructions reading a 100,000-line DWG).
-# Immutable tag: arqstudiocad/on-ea66abe-dwg-read.
+# Upstream e80876a (AcadRust 0.6.9) merged into our fork (2026-12-06):
+# overlaps keep upstream's, our changes adapted onto it
+# (docs/testing/acadrust-069-upgrade.md).
+# Immutable tag: arqstudiocad/on-e80876a.
 # THIRD_PARTY.md lists the patches and provenance.
-acadrust = { git = "https://github.com/3djlchb/acadrust", rev = "b8014d061d545355958f99f5aaeba362dc831247" }
+acadrust = { git = "https://github.com/3djlchb/acadrust", rev = "05e0aea504853f9ab3520bec506d036402c89eff" }

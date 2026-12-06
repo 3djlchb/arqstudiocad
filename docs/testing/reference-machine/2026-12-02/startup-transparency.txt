@@ -1,0 +1,34 @@
+Startup with Show/Hide Transparency (ADR 0048 delivery 3) on the
+reference machine, 2026-12-02
+
+LMDE 7, Linux 6.12.118, Intel Core i7-2600, GeForce GT 730 on nouveau,
+Mesa 25.0.7 (OpenGL 4.3), X11 (Cinnamon) at 1920 x 1080 and 60 Hz.
+Desktop idle, no nouveau trap from start to end.
+
+The delivery adds a status bar switch and reads one setting when the
+main window starts: it touches start-up, so it is measured here (AGENTS.md).
+Builds: main d9a5fc7 and this branch at 160285d, release, in copies of
+their own. Three rounds alternated; each round five fresh starts and one
+idle opening per build, every process with fresh XDG_CONFIG_HOME and
+XDG_DATA_HOME, as on 2026-11-29 (2026-11-29/startup.txt). The drawing is
+generated: 100,000 lines.
+
+Harnesses, kept outside the repository (SHA-256):
+  startup_timing.py      0ae59d218e281c8cba480a7b9d67a4f2c5adfc58eadd2e5be6950385ce54d3b7
+  startup_child.py       d912559f857a3a48328f80c4cf828c09f6ca65e51cd09aebe86e37418a7084f9
+  startup_series_tr.sh   9a84a8fe5a5eb532d55a1d3f30fddd20e68063c1f2701e1abb0a8fb7ecc8493c
+
+Medians of the three rounds' medians (ms); ratio branch / main:
+
+  step                           main d9a5fc7  branch 160285d  ratio   rounds main / branch
+  start -> window                       569.7           573.1  1.006   [577.1, 569.7, 559.1] / [569.8, 573.1, 576.8]
+  start -> renderer chosen              928.9           923.4  0.994   [928.9, 959.4, 924.4] / [951.5, 917.2, 923.4]
+  start -> survey done                 1278.9          1271.8  0.995   [1274.4, 1310.5, 1278.9] / [1271.8, 1264.1, 1280.4]
+  start -> drawing opened              1077.5          1068.9  0.992   [1072.8, 1102.6, 1077.5] / [1036.1, 1068.9, 1070.5]
+  idle: ask -> opened                   373.3           384.0  1.029   [371.9, 373.3, 375.9] / [370.5, 384.2, 384.0]
+  idle: ask -> finished                 464.5           473.2  1.019   [463.9, 467.5, 464.5] / [462.5, 473.2, 481.6]
+  idle: ask -> frame                    537.0           543.6  1.012   [531.9, 537.0, 539.1] / [532.4, 543.6, 548.2]
+
+Verdict: every step within 3 % of main, the rounds overlapping (start to
+window 559-577 ms on main, 570-577 on the branch). Nothing to see at
+start-up.

@@ -13,7 +13,7 @@ from arqstudiocad.commands import (
     ClashChoice,
     ViewControl,
 )
-from arqstudiocad.core import CadBlockData, CadDocument
+from arqstudiocad.core import CadBlockData, CadChangeSet, CadDocument
 from arqstudiocad.currencies import CurrencyRegister
 
 
@@ -51,6 +51,7 @@ class QuietUi:
     save_path: Path | None = None
     #: Where the budget is exported (None: cancelled).
     export_path: Path | None = None
+    mass_report_path: Path | None = None
     save_changes: Literal["yes", "no", "cancel"] = "no"
     overwrite_damaged: Literal["overwrite", "save_as", "cancel"] = "cancel"
     accept_losses: bool = False
@@ -118,6 +119,10 @@ class QuietUi:
     def choose_budget_export_path(self, suggested: str) -> Path | None:
         self.asked.append(f"export {suggested}")
         return self.export_path
+
+    def choose_mass_report_path(self, suggested: str) -> Path | None:
+        self.asked.append(f"mass report {suggested}")
+        return self.mass_report_path
 
     def ask_save_changes(self, name: str) -> Literal["yes", "no", "cancel"]:
         self.asked.append(f"changes {name}")
@@ -212,6 +217,11 @@ class QuietUi:
     def show_panel(self, name: str) -> bool:
         self.panels_shown.append(name)
         return True if self.panel_for is None else self.panel_for(name)
+
+    def show_linetype_manager(
+        self, document: CadDocument, report: Callable[[CadChangeSet], object]
+    ) -> bool:
+        return True
 
     def show_options(self) -> bool:
         self.options_shown += 1

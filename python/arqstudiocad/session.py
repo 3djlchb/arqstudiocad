@@ -22,7 +22,9 @@ from arqstudiocad.events import (
     DocumentOpened,
     DocumentSaved,
     EventBus,
+    LineweightDisplayChanged,
     SelectionChanged,
+    TransparencyDisplayChanged,
 )
 from arqstudiocad.i18n import tr
 from arqstudiocad.points import Point
@@ -45,6 +47,9 @@ class Session:
         self._polygons: dict[int, dict[int, list[tuple[Point, ...]]]] = {}
         #: How points are picked: running snaps, ORTHO, the cursor.
         self.drafting = Drafting(bus)
+        # Whether transparency is shown (TRANSPARENCYDISPLAY, ADR 0048 D1):
+        # the user's, on at first, the same for every drawing.
+        self._transparency_display = True
         # Block editors (ADR 0023 D3): each edits a block of a document.
         self._editors: dict[int, tuple[CadDocument, str]] = {}
         #: The template the Blocks palette shows (ADR 0025 D7): read-only,
@@ -124,6 +129,29 @@ class Session:
         changes = self.report(document, document.rename_block(old, new))
         self.bus.publish(BlockRenamed(document.id, old, new))
         return changes
+
+    def set_lineweight_display(self, document: CadDocument, shown: bool) -> None:
+        """Shows or hides ``document``'s lineweights (LWDISPLAY, ADR 0047
+        D1), saved with it but no edit: no undo step, and the drawing as
+        modified as it was. Announced only when it changes."""
+        if document.lineweight_display == shown:
+            return
+        document.lineweight_display = shown
+        self.bus.publish(LineweightDisplayChanged(document.id, shown))
+
+    @property
+    def transparency_display(self) -> bool:
+        """Whether transparency is shown (TRANSPARENCYDISPLAY, ADR 0048 D1)."""
+        return self._transparency_display
+
+    def set_transparency_display(self, shown: bool) -> None:
+        """Shows or hides transparency in every drawing (TRANSPARENCYDISPLAY,
+        ADR 0048 D1): the user's setting, no edit of any drawing. Announced
+        only when it changes."""
+        if self._transparency_display == shown:
+            return
+        self._transparency_display = shown
+        self.bus.publish(TransparencyDisplayChanged(shown))
 
     def block_used(self, source: CadDocument, name: str, how: str) -> None:
         """Tells everyone block ``name`` of ``source`` was created or

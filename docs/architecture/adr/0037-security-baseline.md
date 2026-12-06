@@ -69,7 +69,7 @@ blows up memory is fixed and kept as a regression test in the stable
 - **Repository settings,** set by the maintainer on GitHub: private
   vulnerability reporting and Dependabot alerts on.
 
-**D4 — Signed installers** before the first release (milestone 04.6):
+**D4 — Signed installers** before the first release (milestone 04.18 since 2026-12-06):
 SignPath Foundation, free for open-source projects, for Windows; an Apple
 Developer account and notarization for macOS. Until then the installers
 stay unsigned, as packaging says.
@@ -90,7 +90,7 @@ stay unsigned, as packaging says.
 - **Fuzzing (D2)** adds nightly Rust in one crate and one workflow only.
   Its findings become stable regression tests.
 - **Release criteria:** the first release gains signed installers among
-  its criteria (milestone 04.6).
+  its criteria (milestone 04.18 since 2026-12-06).
 
 ## Note (2026-11-11): D2 done
 

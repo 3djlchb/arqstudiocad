@@ -61,8 +61,10 @@ from arqstudiocad.events import (
     Event,
     EventBus,
     LanguageChanged,
+    LineweightDisplayChanged,
     OptionsChanged,
     SelectionChanged,
+    TransparencyDisplayChanged,
     WorkStarted,
 )
 from arqstudiocad.i18n import available_languages, current_language, set_language, tr
@@ -87,7 +89,7 @@ from arqstudiocad.ui.budget_panel import BudgetPanel
 from arqstudiocad.ui.command_window import CommandWindow
 from arqstudiocad.ui.context_menu import inside, model_space_menu
 from arqstudiocad.ui.document_tabs import DocumentTabs
-from arqstudiocad.ui.drafting_bar import DraftingBar
+from arqstudiocad.ui.drafting_bar import DraftingBar, LineweightSwitch, TransparencySwitch
 from arqstudiocad.ui.event_bridge import QtEventBridge
 from arqstudiocad.ui.history_panel import HistoryPanel
 from arqstudiocad.ui.layers_panel import LayersPanel
@@ -110,6 +112,9 @@ from arqstudiocad.ui.workspace_switcher import WorkspaceSwitcher, budget_moved_s
 from arqstudiocad.workspaces import BLOCK_EDITOR, WorkspaceRegistry, builtin_workspaces
 
 LANGUAGE_SETTING = "language"
+#: Whether transparency is shown (TRANSPARENCYDISPLAY, ADR 0048 D1): the
+#: user's, kept with the application's settings, on at first.
+TRANSPARENCY_SETTING = "transparency_display"
 #: Initial height of the command window, in pixels.
 COMMAND_WINDOW_HEIGHT = 140
 
@@ -147,6 +152,10 @@ class MainWindow(QMainWindow):
         self.events = QtEventBridge(self.bus, self)
         self.events.language_changed.connect(self._on_language_changed)
         self.session = Session(self.bus)
+        if settings is not None:
+            shown = settings.value(TRANSPARENCY_SETTING, True)
+            # An INI file keeps it as text; anything else, on.
+            self.session.set_transparency_display(shown not in (False, "false"))
         self.viewports: dict[int, Viewport] = {}
         self.ui = (
             ui
@@ -277,6 +286,14 @@ class MainWindow(QMainWindow):
         self.statusBar().addPermanentWidget(self.drafting_bar)
         self.addAction(self.drafting_bar.osnap_action)
         self.addAction(self.drafting_bar.ortho_action)
+        # Show/Hide Lineweight: the active drawing's LWDISPLAY (ADR 0047 D1).
+        self.lineweight_switch = LineweightSwitch(self.session, self.events)
+        self.statusBar().addPermanentWidget(self.lineweight_switch)
+        self.events.lineweight_display_changed.connect(self._on_lineweight_display_changed)
+        # Show/Hide Transparency: the user's TRANSPARENCYDISPLAY (ADR 0048 D1).
+        self.transparency_switch = TransparencySwitch(self.session, self.events)
+        self.statusBar().addPermanentWidget(self.transparency_switch)
+        self.events.transparency_display_changed.connect(self._on_transparency_display_changed)
         self.events.command_prompt.connect(self._on_command_prompt)
         self.events.command_finished.connect(self._end_point_prompts)
         self.events.command_cancelled.connect(self._end_point_prompts)
@@ -460,6 +477,8 @@ class MainWindow(QMainWindow):
         self.command_actions.retranslate()
         self.command_window.retranslate()
         self.drafting_bar.retranslate()
+        self.lineweight_switch.retranslate()
+        self.transparency_switch.retranslate()
         self.layers_panel.retranslate()
         self.properties_panel.retranslate()
         self.history_panel.retranslate()
@@ -696,13 +715,29 @@ class MainWindow(QMainWindow):
         """What a right-click with nothing selected does (ADR 0029 D4)."""
         return self._options.right_click
 
+    def _on_lineweight_display_changed(self, event: LineweightDisplayChanged) -> None:
+        """A drawing shows or hides its lineweights: its viewports draw again."""
+        for viewport in self.viewports.values():
+            if viewport.document.id == event.document_id:
+                viewport.show_lineweights()
+
+    def _on_transparency_display_changed(self, event: TransparencyDisplayChanged) -> None:
+        """Transparency shown or hidden: kept, and every viewport follows."""
+        if self._settings is not None:
+            self._settings.setValue(TRANSPARENCY_SETTING, event.shown)
+        for viewport in self.viewports.values():
+            viewport.show_transparency(event.shown)
+
     def _style_viewport(self, viewport: Viewport) -> None:
         """The settings that shape ``viewport``: its crosshair, its snap
-        markers, its wheel's zoom, and a block editor's background."""
+        markers, its wheel's zoom, lineweights and transparency as shown, and
+        a block editor's background."""
         values = self._options
         viewport.set_crosshair(values.crosshair)
         viewport.set_marker_color(values.marker_color)
         viewport.set_wheel(values.zoom_factor, values.zoom_wheel_reversed)
+        viewport.set_lineweights(values.lineweight_default, values.lineweight_scale / 100)
+        viewport.show_transparency(self.session.transparency_display)
         if self.session.block_editor_of(viewport.document) is not None:
             color = QColor(values.block_editor_background)
             viewport.set_background((color.red(), color.green(), color.blue()))

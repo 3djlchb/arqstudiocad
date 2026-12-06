@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
 )
 
 from arqstudiocad.i18n import tr
+from arqstudiocad.ui.panel_style import title_band_color
 
 AUTO_HIDE_SETTING = "panels/auto_hidden"
 #: How wide (or tall) each unpinned panel slides out, as the user left it.
@@ -119,7 +120,10 @@ class PanelTitleBar(QWidget):
 
     def __init__(self, dock: QDockWidget, pinned: bool = True) -> None:
         super().__init__(dock)
-        self.title = QLabel(dock.windowTitle())
+        # In capitals, as AutoCAD writes a palette's title (maintainer,
+        # 2026-12-01); the dock keeps its own title as written.
+        self.title = QLabel(dock.windowTitle().upper())
+        self.active = False
         self.mode = QToolButton()
         self.mode.setAutoRaise(True)
         self.floating = dock.isFloating()
@@ -136,9 +140,20 @@ class PanelTitleBar(QWidget):
         for button in (self.mode, self.pin, self.close_button):
             button.setIconSize(QSize(12, 12))
             row.addWidget(button)
-        dock.windowTitleChanged.connect(self.title.setText)
+        dock.windowTitleChanged.connect(lambda title: self.title.setText(title.upper()))
         self.set_pinned(pinned)
         self.set_floating(self.floating)
+
+    def set_active(self, active: bool) -> None:
+        """Marks the palette holding the focus: its band turns orange."""
+        if active != self.active:
+            self.active = active
+            self.update()
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 (Qt API)
+        # The band, from the theme's palette as it is now.
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), title_band_color(QApplication.palette(self), self.active))
 
     def set_pinned(self, pinned: bool) -> None:
         self.pinned = pinned
@@ -164,14 +179,14 @@ class SideTab(QAbstractButton):
         super().__init__()
         self.dock = dock
         self.side = side
-        self.setText(dock.windowTitle())
+        self.setText(dock.windowTitle().upper())
         self.setObjectName(f"tab_{dock.objectName()}")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAttribute(Qt.WidgetAttribute.WA_Hover)
         dock.windowTitleChanged.connect(self._on_title)
 
     def _on_title(self, title: str) -> None:
-        self.setText(title)
+        self.setText(title.upper())
         self.updateGeometry()
 
     def sizeHint(self) -> QSize:  # noqa: N802 (Qt API)
@@ -321,6 +336,8 @@ class AutoHide(QObject):
         self._settings = settings
         self.panels = list(panels)
         self.title_bars: dict[QDockWidget, PanelTitleBar] = {}
+        #: The time of the last click a palette was marked by.
+        self._last_press = -1
         #: The unpinned panels: the side each was docked on, its tab, its overlay.
         self.sides: dict[QDockWidget, Side] = {}
         self.tabs: dict[QDockWidget, SideTab] = {}
@@ -370,6 +387,8 @@ class AutoHide(QObject):
         app = QApplication.instance()
         if app is not None:
             app.installEventFilter(self)
+        if isinstance(app, QApplication):
+            app.focusChanged.connect(self._focus_changed)
 
     # Pinning
 
@@ -733,8 +752,44 @@ class AutoHide(QObject):
     def _under_mouse(widget: QWidget) -> bool:
         return widget.isVisible() and widget.rect().contains(widget.mapFromGlobal(QCursor.pos()))
 
+    def active_panel(self) -> QDockWidget | None:
+        """The palette holding the focus, whose title shows it."""
+        return next((dock for dock, bar in self.title_bars.items() if bar.active), None)
+
+    def _focus_changed(self, _old: QWidget | None, new: QWidget | None) -> None:
+        """Marks the palette the focus went into; none when it left them
+        (to the drawing, the command line)."""
+        self._mark_active(new)
+
+    def _mark_active(self, widget: QWidget | None) -> None:
+        """Marks the palette ``widget`` is in, the one being used: its
+        title turns orange, the others' back to grey."""
+        overlaid = {overlay: dock for dock, overlay in self.overlays.items()}
+        holder: QWidget | None = widget
+        while holder is not None and holder not in self.title_bars and holder not in overlaid:
+            holder = holder.parentWidget()
+        # A rolled-out panel's contents sit in its overlay, under its own bar.
+        active = overlaid.get(holder, holder) if isinstance(holder, Overlay) else holder
+        for dock, bar in self.title_bars.items():
+            bar.set_active(dock is active)
+            if dock in self.overlays:
+                self.overlays[dock].title_bar.set_active(dock is active)
+
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802 (Qt API)
         kind = event.type()
+        if (
+            kind == QEvent.Type.MouseButtonPress
+            and isinstance(event, QMouseEvent)
+            and isinstance(watched, QWidget)
+            and event.timestamp() != self._last_press
+            and watched.window() in (self._window, *(o for o in self.overlays.values()))
+        ):
+            # A click marks the palette clicked in, as the focus does: a
+            # table may take a click without the focus moving. Only the
+            # widget clicked: the press then passes up to its parents, the
+            # window last, with the same time.
+            self._last_press = event.timestamp()
+            self._mark_active(watched)
         if kind == QEvent.Type.Enter and isinstance(watched, SideTab):
             if self.open is not None:
                 # Already looking through the panels: the next one at once.

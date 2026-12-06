@@ -39,6 +39,7 @@ from arqstudiocad.commands.stretch import STRETCH_COMMAND
 from arqstudiocad.commands.trimming import TRIM_COMMANDS
 from arqstudiocad.commands.views import VIEW_COMMANDS
 from arqstudiocad.core import (
+    CadChangeSet,
     CadDocument,
     LossyConversionError,
     OverwritesDamagedError,
@@ -351,6 +352,19 @@ def layer(ctx: CommandContext) -> CommandScript:
     yield
 
 
+def linetype(ctx: CommandContext) -> CommandScript:
+    """Opens the linetype manager for the active drawing."""
+    document = ctx.document()
+
+    def report(changes: CadChangeSet) -> object:
+        return ctx.session.report(document, changes)
+
+    if ctx.ui is None or not ctx.ui.show_linetype_manager(document, report):
+        raise CommandCancelledError(tr("The linetype manager is not available here."))
+    return
+    yield
+
+
 def options(ctx: CommandContext) -> CommandScript:
     """Opens the Options dialog (ADR 0029 D3), with or without a drawing."""
     if ctx.ui is None or not ctx.ui.show_options():
@@ -387,6 +401,7 @@ BUILTIN_COMMANDS = (
     Command("REDO", redo),
     Command("ZOOM", zoom, ("Z",)),
     Command("LAYER", layer, ("LA",)),
+    Command("LINETYPE", linetype, ("LT",)),
     Command("BLOCKSPALETTE", blocks_palette),
     Command("PROPERTIES", properties, ("PR",)),
     Command("OPTIONS", options, ("OP",)),

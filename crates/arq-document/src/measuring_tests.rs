@@ -288,3 +288,43 @@ fn a_curved_solid_scales_with_its_reference() {
     close(total.area, 4.0 * PI * 9.0);
     at(total.bounds.max(), 8.0, 3.0, 3.0);
 }
+
+#[test]
+fn solids_together_have_their_second_moments_about_the_common_centroid() {
+    // Two unit-free 2 × 2 × 2 boxes, at x = 1 and x = 5: each ∫ξ² = 8 × 4/12
+    // about its own centroid; together about x = 3 each adds 8 × 2².
+    let (doc, ids) = drawing(vec![
+        solid(&primitives::build_box([1.0, 0.0, 0.0], 2.0, 2.0, 2.0)),
+        solid(&primitives::build_box([5.0, 0.0, 0.0], 2.0, 2.0, 2.0)),
+    ]);
+    let total = measured(&doc, &ids).total.unwrap();
+    at(total.centroid, 3.0, 0.0, 0.0);
+    let [xx, yy, zz, xy, yz, zx] = total.central.expect("with inertia").0;
+    let own = 8.0 * 4.0 / 12.0;
+    close(xx, 2.0 * own + 2.0 * 8.0 * 4.0);
+    close(yy, 2.0 * own);
+    close(zz, 2.0 * own);
+    for product in [xy, yz, zx] {
+        close(product, 0.0);
+    }
+}
+
+#[test]
+fn a_turned_reference_turns_its_solids_moments() {
+    // A 4 × 2 × 2 box in a block turned a quarter: its long side along Y.
+    let (mut doc, ids) = drawing(vec![solid(&primitives::build_box(
+        [0.0, 0.0, 0.0],
+        4.0,
+        2.0,
+        2.0,
+    ))]);
+    doc.create_block("LARGA", Point2::new(0.0, 0.0).unwrap(), &ids)
+        .unwrap();
+    let placed = doc
+        .insert_block("LARGA", Point2::new(7.0, 0.0).unwrap(), 1.0, FRAC_PI_2)
+        .unwrap();
+    let total = measured(&doc, &[placed]).total.unwrap();
+    let [xx, yy, ..] = total.central.unwrap().0;
+    close(xx, 16.0 * 4.0 / 12.0);
+    close(yy, 16.0 * 16.0 / 12.0);
+}

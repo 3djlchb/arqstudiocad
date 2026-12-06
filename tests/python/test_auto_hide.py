@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QEvent, QPointF, QRect, QSettings, Qt
-from PySide6.QtGui import QEnterEvent, QMouseEvent
+from PySide6.QtGui import QColor, QEnterEvent, QMouseEvent, QPalette
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QWidget
 from pytestqt.qtbot import QtBot
@@ -14,6 +14,7 @@ from arqstudiocad.events import WorkFinished, WorkStarted
 from arqstudiocad.i18n import set_language
 from arqstudiocad.ui.auto_hide import HOVER_DELAY_MS, AutoHide, PanelTitleBar, SideTab
 from arqstudiocad.ui.main_window import MainWindow
+from arqstudiocad.ui.panel_style import title_band_color
 
 RIGHT = Qt.DockWidgetArea.RightDockWidgetArea
 LEFT = Qt.DockWidgetArea.LeftDockWidgetArea
@@ -96,7 +97,7 @@ def test_unpinning_collapses_to_a_tab_on_its_side(qtbot: QtBot) -> None:
         pins(window).title_bars[other].pin.click()
     assert not pins(window).is_pinned(window.layers_panel)
     assert not window.layers_panel.isVisible()
-    assert tab(window).text() == "Layers" and tab(window).side == RIGHT
+    assert tab(window).text() == "LAYERS" and tab(window).side == RIGHT
     assert pins(window).bars[RIGHT].isVisible()
     assert tab(window).height() > tab(window).width(), "written along the side"
     assert not pins(window).overlays[window.layers_panel].isVisible()
@@ -262,7 +263,8 @@ def test_pins_and_tabs_follow_the_language(qtbot: QtBot) -> None:
     title_bar(window).pin.click()
     try:
         window.change_language("es")
-        assert tab(window).text() == "Capas"
+        assert tab(window).text() == "CAPAS"
+        assert pins(window).title_bars[window.history_panel].title.text() == "HISTORIAL"
         assert pins(window).overlays[window.layers_panel].title_bar.pin.toolTip() == (
             "Mantener abierto"
         )
@@ -571,3 +573,49 @@ def test_tab_groups_survive_a_restart(qtbot: QtBot, tmp_path: Path) -> None:
     hide.overlays[again.layers_panel].title_bar.pin.click()
     assert hide.is_pinned(again.properties_panel), "still pinned back as one"
     assert not hide.is_pinned(again.history_panel)
+
+
+def test_titles_are_in_capitals_on_a_lighter_band(qtbot: QtBot) -> None:
+    """As AutoCAD writes a palette's title (maintainer, 2026-12-01), on a
+    grey lighter than the palette's own, in either theme."""
+    window = make_window(qtbot)
+    bar = title_bar(window)
+    assert bar.title.text() == "LAYERS"
+    assert window.layers_panel.windowTitle() == "Layers", "the panel keeps its own"
+    for window_color in (QColor(32, 36, 42), QColor(240, 240, 240)):
+        palette = QPalette()
+        palette.setColor(QPalette.ColorRole.Window, window_color)
+        band = title_band_color(palette, active=False)
+        assert band.lightness() > window_color.lightness(), window_color.name()
+        orange = title_band_color(palette, active=True)
+        assert orange.red() > orange.blue() and orange != band, "greyish orange"
+    shown = bar.grab().toImage().pixelColor(2, 2)
+    assert shown == title_band_color(QApplication.palette(bar), active=False)
+
+
+def test_the_palette_holding_the_focus_shows_it_in_its_title(qtbot: QtBot) -> None:
+    window = make_window(qtbot)
+    layers = title_bar(window)
+    history = pins(window).title_bars[window.history_panel]
+    assert not layers.active and not history.active
+    # A click in a palette marks it; one in the drawing, none.
+    QTest.mouseClick(window.layers_panel.table.viewport(), Qt.MouseButton.LeftButton)
+    assert layers.active and not history.active
+    assert pins(window).active_panel() is window.layers_panel
+    QTest.mouseClick(window.history_panel.widget(), Qt.MouseButton.LeftButton)
+    assert history.active and not layers.active
+    central = window.centralWidget()
+    assert central is not None
+    QTest.mouseClick(central, Qt.MouseButton.LeftButton)
+    assert pins(window).active_panel() is None, "back in the drawing"
+    # The focus moving by keyboard does the same.
+    pins(window)._focus_changed(None, window.layers_panel.table)
+    assert layers.active
+    pins(window)._focus_changed(None, window.command_window)
+    assert not layers.active, "the focus left the palettes"
+    # A rolled-out panel: its overlay's own bar shows it.
+    layers.pin.click()
+    hover(tab(window))
+    overlay = pins(window).overlays[window.layers_panel]
+    QTest.mouseClick(window.layers_panel.table.viewport(), Qt.MouseButton.LeftButton)
+    assert overlay.title_bar.active

@@ -122,6 +122,10 @@
   "LINE": [
     "LINEA"
   ],
+  "LINETYPE": [
+    "TIPOLINEA"
+  ],
+  "LWDISPLAY": [],
   "MASSPROP": [
     "PROPFIS"
   ],
@@ -205,6 +209,7 @@
   "TORUS": [
     "TOROIDE"
   ],
+  "TRANSPARENCYDISPLAY": [],
   "TRIM": [
     "RECORTA"
   ],

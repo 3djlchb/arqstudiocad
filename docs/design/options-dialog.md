@@ -82,7 +82,10 @@ menus; those menus stay, and the dialog shows the same settings.
   Crosshair (default), Arrow, Small cross; Crosshair color, Object-snap
   marker color, Command-line text color — swatch + `#RRGGBB` field, empty =
   automatic contrast; help about leaving it empty.
-- *Lineweight*: Display scale in model space (100 %).
+- *Lineweight*: Default lineweight, LWDEFAULT (0.25 mm, one of AutoCAD's);
+  Display scale in model space (100 %, 25–400 %). Shown since ADR 0047
+  (2026-11-29), with help saying lineweights show while the status bar's
+  Show/Hide Lineweight (LWDISPLAY) is on.
 
 **Drawing** (`05-drawing.png`)
 - *Drawing*: Drawing rotation (0, degrees) with help "(SNAPANG)"; Polar

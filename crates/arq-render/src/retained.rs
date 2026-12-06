@@ -18,7 +18,8 @@ use arq_core::Shape;
 use arq_geometry::{Bounds2, Point2, Tolerance};
 
 use crate::camera::Camera;
-use crate::raster::{ARC_TOLERANCE_PX, POINT_PX, Style, clip, clip_polygon, ink};
+use crate::lineweights::stroke_pixels;
+use crate::raster::{ARC_TOLERANCE_PX, POINT_PX, Style, alpha, clip, clip_polygon, contains, ink};
 use crate::scene::{Scene, shape_bounds};
 
 /// How many views the region reaches beyond the view on each side.
@@ -28,6 +29,9 @@ const REGION_VIEWS: f64 = 4.0;
 const BAND: f64 = 2.0;
 /// `along` of a solid segment: not dashed.
 pub(crate) const SOLID: f32 = -1.0;
+/// Runs are counted up to this, then from 1 again: every key below 2^24,
+/// exact as a depth (ADR 0048 D3).
+const RUNS: u32 = (1 << 24) - 1;
 
 /// One vertex of a line, as the GPU reads it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -41,8 +45,12 @@ pub(crate) struct Vertex {
     /// World distance from the segment's start, for dashes; [`SOLID`] when
     /// not dashed.
     pub(crate) along: f32,
-    /// The color, opaque.
+    /// The color, its alpha the opacity (ADR 0048 D3).
     pub(crate) rgba: [u8; 4],
+    /// The key of the run it belongs to, when translucent colors are
+    /// drawn: each pixel is blended once a key (ADR 0048 D3). A run is an
+    /// entity's in one color, its fills and strokes alike. 0 otherwise.
+    pub(crate) key: u32,
 }
 
 /// What the geometry was built for.
@@ -50,6 +58,10 @@ pub(crate) struct Vertex {
 struct Key {
     revision: u64,
     background: [u8; 3],
+    /// How lineweights were shown, or not (ADR 0047).
+    lineweights: Option<crate::LineweightDisplay>,
+    /// Whether transparency was shown (ADR 0048).
+    transparency: bool,
     /// The scale arcs were flattened for.
     scale: f64,
     region: Bounds2,
@@ -62,7 +74,8 @@ pub(crate) struct Retained {
     /// The region's center, in world coordinates.
     pub(crate) origin: (f64, f64),
     /// Triangle-list vertices: three per filled triangle, clipped to the
-    /// region, drawn under the lines (ADR 0038).
+    /// region, drawn under the lines (ADR 0038); then six per wide stroke
+    /// (ADR 0047 D4), over the fills and under the one-pixel lines.
     pub(crate) triangles: Vec<Vertex>,
     /// Line-list vertices: two per segment.
     pub(crate) vertices: Vec<Vertex>,
@@ -76,6 +89,9 @@ pub(crate) struct Retained {
     /// rule), which the CPU draws; the joints between an arc's chords need
     /// none, the next chord draws them.
     pub(crate) ends: Vec<Vertex>,
+    /// Whether some color is translucent: then each vertex has its key, and
+    /// the GPU blends and keeps the keys in its depth (ADR 0048 D3).
+    pub(crate) translucent: bool,
 }
 
 impl Retained {
@@ -88,41 +104,110 @@ impl Retained {
         let key = Key {
             revision: scene.revision(),
             background: style.background,
+            lineweights: style.lineweights,
+            transparency: style.transparency,
             scale: camera.scale(),
             region,
         };
+        let translucent = style.transparency && scene.translucent();
         let mut builder = Builder {
             origin: (center.x(), center.y()),
             region,
             fine_scale: camera.scale() * BAND,
             coarse_scale: camera.scale() / BAND,
             rgba: [0, 0, 0, 255],
+            linetype: Vec::new(),
+            linetype_scale: 1.0,
+            complex_glyphs: Vec::new(),
+            marker_indices: Vec::new(),
+            linetype_phase: 0.0,
             triangles: Vec::new(),
+            wide: Vec::new(),
+            width: None,
             vertices: Vec::new(),
             dots: Vec::new(),
             ends: Vec::new(),
+            run: 0,
         };
+        let mut runs = 0;
         let tol = Tolerance::default();
         for entry in scene.entries() {
             if !entry.bounds.is_some_and(|b| b.intersects(region, tol)) {
                 continue;
             }
+            // As the CPU: an entry seen whole, or of one shape, is not boxed
+            // shape by shape.
+            let whole = entry.items.len() == 1 || entry.bounds.is_some_and(|b| contains(region, b));
+            builder.set_linetype(
+                &entry.style.pattern,
+                entry.style.scale,
+                &entry.style.complex_glyphs,
+                camera.scale(),
+            );
+            // Each entity blends on its own, opaque ones too: with keys in
+            // the depth, every fragment of a run is tested, and a pixel an
+            // opaque entity painted must not stop the next one.
+            let mut last_rgba = None;
+            let mut current: Option<&arq_core::LineStyle> = None;
             for item in &entry.items {
-                if !shape_bounds(&item.shape).intersects(region, tol) {
+                if !(whole || shape_bounds(&item.shape).intersects(region, tol)) {
                     continue;
                 }
-                let [r, g, b] = ink(item.color, style);
-                builder.rgba = [r, g, b, 255];
+                if item.linetype.as_deref() != current {
+                    current = item.linetype.as_deref();
+                    match current {
+                        Some(style) => {
+                            let (pattern, scale, glyphs) = scene.item_linetype(style);
+                            builder.set_linetype(pattern, scale, &glyphs, camera.scale());
+                        }
+                        None => builder.set_linetype(
+                            &entry.style.pattern,
+                            entry.style.scale,
+                            &entry.style.complex_glyphs,
+                            camera.scale(),
+                        ),
+                    }
+                }
+                // As the CPU: a placeholder's dashes and a point's cross
+                // stay one pixel wide (ADR 0047 D4).
+                let lineweight = item
+                    .linetype
+                    .as_deref()
+                    .map_or(entry.style.lineweight, |l| l.lineweight);
+                let px = match item.shape {
+                    Shape::Placeholder(_) | Shape::Point(_) => 1,
+                    _ => stroke_pixels(style.lineweights, lineweight),
+                };
+                builder.width = (px > 1).then_some(px as f32);
+                let [r, g, b] = ink(item.color, style.background);
+                let opacity = if translucent {
+                    let transparency = item
+                        .linetype
+                        .as_deref()
+                        .map_or(entry.style.transparency, |l| l.transparency);
+                    alpha(transparency)
+                } else {
+                    255
+                };
+                builder.rgba = [r, g, b, opacity];
+                if translucent && last_rgba != Some(builder.rgba) {
+                    last_rgba = Some(builder.rgba);
+                    runs = if runs >= RUNS { 1 } else { runs + 1 };
+                    builder.run = runs;
+                }
                 builder.add(&item.shape);
             }
         }
+        let mut triangles = builder.triangles;
+        triangles.append(&mut builder.wide);
         Some(Self {
             key,
             origin: builder.origin,
-            triangles: builder.triangles,
+            triangles,
             vertices: builder.vertices,
             dots: builder.dots,
             ends: builder.ends,
+            translucent,
         })
     }
 
@@ -132,6 +217,8 @@ impl Retained {
         let scale = camera.scale();
         key.revision == scene.revision()
             && key.background == style.background
+            && key.lineweights == style.lineweights
+            && key.transparency == style.transparency
             && scale <= key.scale * BAND
             && scale >= key.scale / BAND
             && camera
@@ -152,13 +239,6 @@ fn around(view: Bounds2) -> Option<Bounds2> {
     view.expanded(REGION_VIEWS * w.max(h)).ok()
 }
 
-fn contains(outer: Bounds2, inner: Bounds2) -> bool {
-    outer.min().x() <= inner.min().x()
-        && outer.min().y() <= inner.min().y()
-        && outer.max().x() >= inner.max().x()
-        && outer.max().y() >= inner.max().y()
-}
-
 struct Builder {
     origin: (f64, f64),
     region: Bounds2,
@@ -167,20 +247,58 @@ struct Builder {
     /// The band's smallest scale, where segments are shortest on screen.
     coarse_scale: f64,
     rgba: [u8; 4],
+    linetype: Vec<f64>,
+    linetype_scale: f64,
+    complex_glyphs: Vec<std::sync::Arc<super::linetype::ComplexGlyph>>,
+    marker_indices: Vec<usize>,
+    linetype_phase: f64,
     triangles: Vec<Vertex>,
+    /// The wide strokes' triangles, drawn after the fills (ADR 0047 D4).
+    wide: Vec<Vertex>,
+    /// The width of the strokes being added, in pixels, when wider than one.
+    width: Option<f32>,
     vertices: Vec<Vertex>,
     dots: Vec<Vertex>,
     ends: Vec<Vertex>,
+    /// The run what is added belongs to, when translucent colors are drawn.
+    run: u32,
 }
 
 impl Builder {
+    /// Draws what follows with `pattern` at `scale` (world units), its
+    /// shapes `glyphs`; continuous when too fine to show at `px_per_unit`,
+    /// as the CPU draws it. Its phase starts over.
+    fn set_linetype(
+        &mut self,
+        pattern: &[f64],
+        scale: f64,
+        glyphs: &[std::sync::Arc<super::linetype::ComplexGlyph>],
+        px_per_unit: f64,
+    ) {
+        self.linetype.clear();
+        self.complex_glyphs.clear();
+        if !super::linetype::too_fine(pattern, scale * px_per_unit) {
+            self.linetype.extend_from_slice(pattern);
+            self.complex_glyphs.extend_from_slice(glyphs);
+        }
+        self.linetype_scale = scale;
+        self.marker_indices = self
+            .complex_glyphs
+            .iter()
+            .map(|glyph| glyph.segment_index)
+            .collect();
+        self.linetype_phase = 0.0;
+    }
+
     fn add(&mut self, shape: &Shape) {
         match *shape {
             Shape::Line(l) => {
                 self.segment(l.start(), l.end(), false);
-                self.dot_if_tiny(l.start(), l.end());
-                self.end(l.start());
-                self.end(l.end());
+                if self.linetype.is_empty() {
+                    self.dot_if_tiny(l.start(), l.end());
+                    self.end(l.start());
+                    self.end(l.end());
+                }
             }
             Shape::Circle(c) => self.arc(c.center(), c.radius(), 0.0, std::f64::consts::TAU),
             Shape::Arc(a) => self.arc(a.center(), a.radius(), a.start_angle(), a.sweep()),
@@ -274,29 +392,142 @@ impl Builder {
     /// A segment clipped to the region in `f64`.
     fn segment(&mut self, a: Point2, b: Point2, dashed: bool) {
         let (min, max) = (self.region.min(), self.region.max());
-        let Some((a, b)) = clip(
+        let clipped = clip(
             (a.x(), a.y()),
             (b.x(), b.y()),
             min.x(),
             min.y(),
             max.x(),
             max.y(),
-        ) else {
+        );
+        if !dashed && !self.linetype.is_empty() {
+            let mut parts = Vec::new();
+            let mut phase = self.linetype_phase;
+            super::linetype::split_segment_with_markers(
+                (a.x(), a.y()),
+                (b.x(), b.y()),
+                &self.linetype,
+                self.linetype_scale,
+                &mut phase,
+                clipped,
+                &self.marker_indices,
+                |part| parts.push(part),
+            );
+            self.linetype_phase = phase;
+            for part in parts {
+                match part {
+                    super::linetype::PatternPart::Dash(start, end) => {
+                        if let (Ok(start), Ok(end)) =
+                            (Point2::new(start.0, start.1), Point2::new(end.0, end.1))
+                        {
+                            self.push_clipped_segment(start, end, false);
+                            self.dot_if_tiny(start, end);
+                            self.end(start);
+                            self.end(end);
+                        }
+                    }
+                    super::linetype::PatternPart::Dot(point) => {
+                        if let Ok(point) = Point2::new(point.0, point.1) {
+                            self.dot((point.x(), point.y()));
+                        }
+                    }
+                    super::linetype::PatternPart::Marker(index, point, tangent) => {
+                        // A complex linetype's shapes stay one pixel wide,
+                        // as AutoCAD draws them (ADR 0047 D4).
+                        let width = self.width.take();
+                        if let Some(glyph) = self
+                            .complex_glyphs
+                            .iter()
+                            .find(|glyph| glyph.segment_index == index)
+                        {
+                            for (start, end) in super::linetype::glyph_segments(
+                                glyph,
+                                point,
+                                tangent,
+                                self.linetype_scale,
+                                false,
+                            ) {
+                                let visible = clip(start, end, min.x(), min.y(), max.x(), max.y());
+                                if let Some((a, b)) = visible
+                                    && let (Ok(a), Ok(b)) =
+                                        (Point2::new(a.0, a.1), Point2::new(b.0, b.1))
+                                {
+                                    self.push_clipped_segment(a, b, false);
+                                    self.dot_if_tiny(a, b);
+                                    self.end(a);
+                                    self.end(b);
+                                }
+                            }
+                        }
+                        self.width = width;
+                    }
+                }
+            }
             return;
-        };
-        let length = (b.0 - a.0).hypot(b.1 - a.1);
+        }
+        let Some((a, b)) = clipped else { return };
+        self.push_clipped_segment(
+            Point2::new(a.0, a.1).expect("clipped finite point"),
+            Point2::new(b.0, b.1).expect("clipped finite point"),
+            dashed,
+        );
+    }
+
+    fn push_clipped_segment(&mut self, a: Point2, b: Point2, dashed: bool) {
+        if let Some(width) = self.width
+            && !dashed
+        {
+            let direction = (b.x() - a.x(), a.y() - b.y()); // on screen, y down
+            self.wide_quad((a.x(), a.y()), (b.x(), b.y()), direction, width, 0.0);
+            return;
+        }
+        let length = a.distance_to(b);
         let (start, end) = if dashed {
             (0.0, length as f32)
         } else {
             (SOLID, SOLID)
         };
-        self.push(a, [0.0, 0.0], start);
-        self.push(b, [0.0, 0.0], end);
+        self.push((a.x(), a.y()), [0.0, 0.0], start);
+        self.push((b.x(), b.y()), [0.0, 0.0], end);
+    }
+
+    /// A wide stroke from `a` to `b` (world), `direction` its direction on
+    /// screen: two triangles, their corners offset on screen, so the stroke
+    /// keeps its width in pixels at any zoom. `reach` lengthens it at each
+    /// end, in pixels: half a pixel for a dot, as the CPU's.
+    fn wide_quad(
+        &mut self,
+        a: (f64, f64),
+        b: (f64, f64),
+        direction: (f64, f64),
+        width: f32,
+        reach: f32,
+    ) {
+        let [s0, s1, e0, e1] = crate::lineweights::corner_offsets(direction, width);
+        let length = direction.0.hypot(direction.1);
+        let (ux, uy) = if length > 0.0 && length.is_finite() {
+            ((direction.0 / length) as f32, (direction.1 / length) as f32)
+        } else {
+            (1.0, 0.0)
+        };
+        let out = |o: [f32; 2], sign: f32| [o[0] + sign * reach * ux, o[1] + sign * reach * uy];
+        let corners = [
+            self.vertex(a, out(s0, -1.0), SOLID),
+            self.vertex(a, out(s1, -1.0), SOLID),
+            self.vertex(b, out(e0, 1.0), SOLID),
+            self.vertex(b, out(e1, 1.0), SOLID),
+        ];
+        for i in [0, 1, 2, 0, 2, 3] {
+            self.wide.push(corners[i]);
+        }
     }
 
     /// A dot at the middle of a line that can be shorter than a pixel
     /// within the band, when that middle is in the region.
     fn dot_if_tiny(&mut self, a: Point2, b: Point2) {
+        if self.width.is_some() {
+            return; // a wide stroke is never thinner than its width
+        }
         let mid = Point2::new((a.x() + b.x()) / 2.0, (a.y() + b.y()) / 2.0);
         if let Ok(mid) = mid
             && a.distance_to(b) * self.coarse_scale < 1.0
@@ -308,14 +539,19 @@ impl Builder {
 
     /// An end of a line or an arc, when it is in the region.
     fn end(&mut self, p: Point2) {
-        if self.region.contains_point(p, Tolerance::default()) {
+        if self.width.is_none() && self.region.contains_point(p, Tolerance::default()) {
             let vertex = self.vertex((p.x(), p.y()), [0.0, 0.0], SOLID);
             self.ends.push(vertex);
         }
     }
 
-    /// One pixel at `p`.
+    /// One pixel at `p`; a square as wide as a wide stroke, as the CPU
+    /// draws a dot: a pixel-long stroke.
     fn dot(&mut self, (x, y): (f64, f64)) {
+        if let Some(width) = self.width {
+            self.wide_quad((x, y), (x, y), (1.0, 0.0), width, 0.5);
+            return;
+        }
         let vertex = self.vertex((x, y), [0.0, 0.0], SOLID);
         self.dots.push(vertex);
     }
@@ -340,6 +576,7 @@ impl Builder {
             offset,
             along,
             rgba: self.rgba,
+            key: self.run,
         }
     }
 }

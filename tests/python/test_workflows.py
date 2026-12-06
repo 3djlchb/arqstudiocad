@@ -1,6 +1,7 @@
 """The CI workflows keep ADR 0037's hardening: a read-only token, every
 action pinned to a commit, checkouts without stored credentials, the Python
-audit, and Dependabot keeping the pins current."""
+audit, and Dependabot keeping the pins current; and every job stops at a
+time limit of its own."""
 
 import re
 from pathlib import Path
@@ -86,3 +87,20 @@ def test_an_action_is_pinned_to_the_same_commit_everywhere() -> None:
             pins.setdefault(found[1], set()).add(found[2])
     apart = {action: commits for action, commits in pins.items() if len(commits) > 1}
     assert not apart, f"one commit per action in every workflow: {apart}"
+
+
+@pytest.mark.parametrize("workflow", WORKFLOWS, ids=lambda w: w.name)
+def test_every_job_has_a_time_limit(workflow: Path) -> None:
+    # A hung runner otherwise holds a pull request for GitHub's six hours.
+    text = workflow.read_text(encoding="utf-8")
+    jobs_text = text[text.index("\njobs:\n") :]
+    # Each job is a key two spaces in, up to the next one.
+    jobs = re.split(r"(?m)^  (?=[\w-]+:$)", jobs_text)[1:]
+    assert jobs, "a workflow with no jobs"
+    for job in jobs:
+        name = job.split(":", 1)[0]
+        limit = re.search(r"(?m)^    timeout-minutes: (.+)$", job)
+        assert limit, f"give job {name} a timeout-minutes"
+        value = limit.group(1)
+        if value.isdigit():
+            assert 5 <= int(value) <= 360, f"{name}: {value} minutes"

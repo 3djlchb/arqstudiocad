@@ -320,3 +320,24 @@ fn a_kept_view_is_no_step_and_survives_undo_and_redo() {
     cad.cancel_group().unwrap();
     assert_eq!(kept(&cad), [1.0, 0.0, 0.0]);
 }
+
+#[test]
+fn lwdisplay_is_no_step_and_survives_undo_and_redo() {
+    let mut cad = CadDocument::new();
+    // A change that brings the header back when undone: LTSCALE.
+    cad.set_global_linetype_scale(2.0).unwrap();
+    let saved = cad.snapshot();
+    cad.mark_saved(&saved);
+    cad.set_lineweight_display(true);
+    assert!(!cad.is_modified(), "not an edit");
+    assert_eq!(cad.undo_name(), Some("LTSCALE"), "no step of its own");
+    let shown = |cad: &CadDocument| cad.document().lineweight_display();
+    cad.undo().unwrap();
+    assert!(shown(&cad), "the header undone, LWDISPLAY kept");
+    assert_eq!(cad.document().global_linetype_scale(), 1.0);
+    cad.redo().unwrap();
+    assert!(shown(&cad));
+    cad.set_lineweight_display(false);
+    cad.undo().unwrap();
+    assert!(!shown(&cad));
+}

@@ -39,8 +39,8 @@ pub use brep::{
     Shell, ShellId, Vertex, VertexId,
 };
 pub use curve::{Curve, EllipseCurve, LineCurve};
-pub use measure::{MassProperties, MeasureError};
-pub use nurbs::{NurbsCurve, NurbsSurface};
+pub use measure::{MassProperties, MeasureError, SecondMoments};
+pub use nurbs::{NurbsCurve, NurbsSurface, SampleGrid};
 pub use primitives::{
     ExtrusionError, ProfileError, ProfilePiece, RevolutionError, RevolutionFrame,
 };

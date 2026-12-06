@@ -13,6 +13,8 @@ use crate::scene::Scene;
 
 const DARK: Style = Style {
     background: [33, 40, 48],
+    lineweights: None,
+    transparency: true,
 };
 
 fn p(x: f64, y: f64) -> Point2 {
@@ -60,6 +62,111 @@ fn a_line_lands_on_its_pixels() {
 }
 
 #[test]
+fn layer_assigned_linetype_is_visible_in_the_cpu_viewport() {
+    let mut cad = CadDocument::new();
+    cad.load_linetypes(&[arq_core::LinetypeDefinition {
+        name: "DASHED".to_owned(),
+        description: "Dashed".to_owned(),
+        pattern: vec![5.0, -5.0],
+        complex: Vec::new(),
+    }])
+    .unwrap();
+    let (layer, _) = cad.create_layer("Dashed layer").unwrap();
+    cad.set_layer_linetype(layer, "DASHED").unwrap();
+    let (line, _) = cad.add_line(p(-30.0, -0.5), p(30.0, -0.5)).unwrap();
+    cad.set_entity_layer(&[line], layer).unwrap();
+
+    let img = render(&scene_of(&cad), &camera(), DARK);
+    assert_eq!(pixel(&img, 22, 50), [255, 255, 255]);
+    assert!(is_background(&img, 27, 50, DARK), "the first gap is empty");
+    assert_eq!(pixel(&img, 32, 50), [255, 255, 255]);
+}
+
+#[test]
+fn each_entity_starts_its_pattern_even_when_drawn_like_the_one_before() {
+    // Two lines on one dashed layer share one style; the second still
+    // starts with a dash. Had the first's 27 units carried over, it would
+    // start 7 units in, in a gap.
+    let mut cad = CadDocument::new();
+    cad.load_linetypes(&[arq_core::LinetypeDefinition {
+        name: "DASHED".to_owned(),
+        description: "Dashed".to_owned(),
+        pattern: vec![5.0, -5.0],
+        complex: Vec::new(),
+    }])
+    .unwrap();
+    let (layer, _) = cad.create_layer("Dashed layer").unwrap();
+    cad.set_layer_linetype(layer, "DASHED").unwrap();
+    let (first, _) = cad.add_line(p(-30.0, -0.5), p(-3.0, -0.5)).unwrap();
+    let (second, _) = cad.add_line(p(3.0, -0.5), p(30.0, -0.5)).unwrap();
+    cad.set_entity_layer(&[first, second], layer).unwrap();
+
+    let img = render(&scene_of(&cad), &camera(), DARK);
+    assert_eq!(
+        pixel(&img, 55, 50),
+        [255, 255, 255],
+        "its first dash, 3 to 8"
+    );
+    assert!(is_background(&img, 60, 50, DARK), "its first gap, 8 to 13");
+    assert_eq!(pixel(&img, 65, 50), [255, 255, 255], "its second dash");
+    // As the second line alone draws it.
+    cad.delete_entities(&[first]).unwrap();
+    let alone = render(&scene_of(&cad), &camera(), DARK);
+    for x in 50..85 {
+        assert_eq!(pixel(&img, x, 50), pixel(&alone, x, 50), "column {x}");
+    }
+}
+
+#[test]
+fn a_resolved_shx_shape_is_drawn_at_its_linetype_pattern_anchor() {
+    let mut cad = CadDocument::new();
+    cad.load_linetypes(&[arq_core::LinetypeDefinition {
+        name: "GAS".to_owned(),
+        description: "Gas".to_owned(),
+        pattern: vec![10.0, -10.0],
+        complex: vec![arq_core::LinetypeComplexDefinition {
+            segment_index: 0,
+            content: arq_core::LinetypeComplexContent::Shape {
+                name: "MARK".to_owned(),
+                shape_file: "symbols.shx".to_owned(),
+            },
+            scale: 0.5,
+            rotation: 0.0,
+            rotation_mode: arq_core::LinetypeRotationMode::Relative,
+            offset: [0.0, 0.0],
+        }],
+    }])
+    .unwrap();
+    let (layer, _) = cad.create_layer("Gas layer").unwrap();
+    cad.set_layer_linetype(layer, "GAS").unwrap();
+    let (line, _) = cad.add_line(p(-30.0, -0.5), p(30.0, -0.5)).unwrap();
+    cad.set_entity_layer(&[line], layer).unwrap();
+    let mut scene = scene_of(&cad);
+    scene.set_complex_glyphs(vec![crate::ComplexGlyph {
+        linetype: "GAS".to_owned(),
+        segment_index: 0,
+        scale: 0.5,
+        rotation: 0.0,
+        rotation_mode: crate::GlyphRotationMode::Relative,
+        offset: [0.0, 0.0],
+        paths: vec![vec![
+            (0.0, 0.0),
+            (3.0, 0.0),
+            (3.0, 3.0),
+            (0.0, 3.0),
+            (0.0, 0.0),
+        ]],
+    }]);
+
+    let image = render(&scene, &camera(), DARK);
+    assert_eq!(pixel(&image, 20, 50), [255, 255, 255], "the dash remains");
+    assert!(
+        (46..50).any(|y| (29..35).any(|x| pixel(&image, x, y) == [255, 255, 255])),
+        "the shape has strokes above the line at the end of its dash"
+    );
+}
+
+#[test]
 fn colors_and_a_light_background() {
     let mut cad = CadDocument::new();
     let (red, _) = cad.add_line(p(-30.0, 10.5), p(30.0, 10.5)).unwrap(); // row 39
@@ -77,6 +184,8 @@ fn colors_and_a_light_background() {
     cad.add_line(p(-30.0, -20.5), p(30.0, -20.5)).unwrap(); // row 70, ACI 7
     let light = Style {
         background: [250, 250, 250],
+        lineweights: None,
+        transparency: true,
     };
     let img = render(&scene_of(&cad), &camera(), light);
     assert_eq!(pixel(&img, 50, 39), [255, 0, 0]);
@@ -241,6 +350,7 @@ fn a_preview_is_inked_on_transparency_and_fitted() {
     let item = |a: (f64, f64), b: (f64, f64)| DrawItem {
         shape: Shape::Line(Line::new(p(a.0, a.1), p(b.0, b.1)).unwrap()),
         color: Color::Index(1),
+        linetype: None,
     };
     // A square far from the origin: it fills the preview whatever its place.
     let square = [
@@ -291,6 +401,7 @@ fn a_preview_keeps_each_shape_color_on_its_background() {
     let line = |y: f64, color: Color| DrawItem {
         shape: Shape::Line(Line::new(p(0.0, y), p(10.0, y)).unwrap()),
         color,
+        linetype: None,
     };
     let items = [line(0.0, Color::Index(1)), line(10.0, Color::Index(7))];
     // The colors of the strokes, back from premultiplied alpha.
@@ -382,12 +493,15 @@ struct Recorder {
 }
 
 impl Sink for Recorder {
-    fn style(&mut self, _: [u8; 3], _: bool) {}
+    fn style(&mut self, _: [u8; 4], _: bool, _: u32) {}
     fn segment(&mut self, _: (f32, f32), _: (f32, f32)) {
         self.calls.push('s');
     }
     fn triangle(&mut self, _: (f32, f32), _: (f32, f32), _: (f32, f32)) {
         self.calls.push('t');
+    }
+    fn wide(&mut self, _: (f32, f32), _: (f32, f32), _: f32) {
+        self.calls.push('w');
     }
 }
 
@@ -469,6 +583,8 @@ fn an_ellipse_draws_the_pixels_its_chords_drew() {
     }
     let light = Style {
         background: [250, 250, 250],
+        lineweights: None,
+        transparency: true,
     };
     for style in [DARK, light] {
         assert_eq!(
@@ -497,11 +613,13 @@ fn spline_and_chords() -> (Scene, Scene) {
         .map(|l| arq_core::DrawItem {
             shape: arq_core::Shape::Line(l),
             color,
+            linetype: None,
         })
         .collect();
     let exact = vec![arq_core::DrawItem {
         shape: arq_core::Shape::Spline(std::sync::Arc::new(s)),
         color,
+        linetype: None,
     }];
     (Scene::from_items(exact), Scene::from_items(chords))
 }
@@ -512,6 +630,8 @@ fn a_spline_draws_the_pixels_its_chords_drew() {
     let (exact, chords) = spline_and_chords();
     let light = Style {
         background: [250, 250, 250],
+        lineweights: None,
+        transparency: true,
     };
     for style in [DARK, light] {
         assert_eq!(
@@ -532,9 +652,9 @@ struct TinySkia {
 }
 
 impl Sink for TinySkia {
-    fn style(&mut self, rgb: [u8; 3], dashed: bool) {
+    fn style(&mut self, [r, g, b, _]: [u8; 4], dashed: bool, _: u32) {
         self.flush();
-        self.rgb = Some(rgb);
+        self.rgb = Some([r, g, b]);
         self.dashed = dashed;
     }
     fn segment(&mut self, a: (f32, f32), b: (f32, f32)) {
@@ -546,6 +666,9 @@ impl Sink for TinySkia {
         self.fill.line_to(b.0, b.1);
         self.fill.line_to(c.0, c.1);
         self.fill.close();
+    }
+    fn wide(&mut self, _: (f32, f32), _: (f32, f32), _: f32) {
+        unreachable!("the former painter knew no lineweights");
     }
 }
 
@@ -632,6 +755,8 @@ fn a_drawing_paints_the_pixels_tiny_skia_painted() {
             DARK,
             Style {
                 background: [255, 255, 255],
+                lineweights: None,
+                transparency: true,
             },
         ] {
             let expected = TinySkia::render(&scene, &camera, style);
@@ -662,12 +787,246 @@ fn a_drawing_paints_the_pixels_tiny_skia_painted() {
     let line = |x: f64| DrawItem {
         shape: Shape::Line(Line::new(p(x, -30.0), p(x + 20.0, 25.0)).unwrap()),
         color: Color::Index(4),
+        linetype: None,
     };
     let dashed = |x: f64| DrawItem {
         shape: Shape::Placeholder(arq_geometry::Bounds2::new(p(x, -20.3), p(x + 15.7, 10.4))),
         color: Color::Index(4),
+        linetype: None,
     };
     let scene = Scene::from_items(vec![line(-40.0), dashed(-35.0), line(-10.0), dashed(5.0)]);
     let expected = TinySkia::render(&scene, &camera(), DARK);
     assert!(render(&scene, &camera(), DARK) == expected);
+}
+
+#[test]
+fn a_pattern_too_fine_to_show_is_drawn_continuous() {
+    // A 1.8-unit pattern at one pixel per unit: its dashes and gaps cannot
+    // be told apart, so the line is drawn whole, as AutoCAD draws it; its
+    // 1.5-pixel gaps would leave pixels empty if they were drawn.
+    let mut cad = CadDocument::new();
+    cad.load_linetypes(&[arq_core::LinetypeDefinition {
+        name: "FINE".to_owned(),
+        description: "Fine".to_owned(),
+        pattern: vec![0.3, -1.5],
+        complex: Vec::new(),
+    }])
+    .unwrap();
+    let (layer, _) = cad.create_layer("Fine layer").unwrap();
+    cad.set_layer_linetype(layer, "FINE").unwrap();
+    let (line, _) = cad.add_line(p(-30.0, -0.5), p(30.0, -0.5)).unwrap();
+    cad.set_entity_layer(&[line], layer).unwrap();
+    let img = render(&scene_of(&cad), &camera(), DARK);
+    for x in 21..80 {
+        assert_eq!(pixel(&img, x, 50), [255, 255, 255], "column {x}");
+    }
+    // LTSCALE 10: 3-pixel dashes and 15-pixel gaps, drawn as such.
+    cad.set_global_linetype_scale(10.0).unwrap();
+    let img = render(&scene_of(&cad), &camera(), DARK);
+    assert_eq!(pixel(&img, 21, 50), [255, 255, 255]);
+    assert!(is_background(&img, 30, 50, DARK), "the first gap is empty");
+    assert_eq!(pixel(&img, 39, 50), [255, 255, 255]);
+}
+
+/// A block of three lines, each with its own linetype, inserted on a layer
+/// drawn CENTER: one DASHED of its own (row 50), one ByBlock (row 40),
+/// one ByLayer on a HIDDEN layer (row 60). Returns the drawing and the
+/// insert.
+pub(crate) fn block_of_three_linetypes() -> (CadDocument, arq_core::EntityId) {
+    let mut cad = CadDocument::new();
+    let definitions = [
+        ("DASHED", vec![5.0, -5.0]),
+        ("CENTER", vec![15.0, -5.0]),
+        ("HIDDEN", vec![3.0, -5.0]),
+    ]
+    .map(|(name, pattern)| arq_core::LinetypeDefinition {
+        name: name.to_owned(),
+        description: String::new(),
+        pattern,
+        complex: Vec::new(),
+    });
+    cad.load_linetypes(&definitions).unwrap();
+    let (hidden, _) = cad.create_layer("Hidden layer").unwrap();
+    cad.set_layer_linetype(hidden, "HIDDEN").unwrap();
+    let (center, _) = cad.create_layer("Center layer").unwrap();
+    cad.set_layer_linetype(center, "CENTER").unwrap();
+    let (own, _) = cad.add_line(p(-30.0, -0.5), p(30.0, -0.5)).unwrap();
+    cad.set_entity_linetype(&[own], "dashed").unwrap();
+    let (by_block, _) = cad.add_line(p(-30.0, 9.5), p(30.0, 9.5)).unwrap();
+    cad.set_entity_linetype(&[by_block], "ByBlock").unwrap();
+    let (by_layer, _) = cad.add_line(p(-30.0, -10.5), p(30.0, -10.5)).unwrap();
+    cad.set_entity_layer(&[by_layer], hidden).unwrap();
+    // Written out, as drawings from other programs have it.
+    cad.set_entity_linetype(&[by_layer], "ByLayer").unwrap();
+    let (insert, _) = cad
+        .create_block("THREE", p(0.0, 0.0), &[own, by_block, by_layer])
+        .unwrap();
+    cad.set_entity_layer(&[insert], center).unwrap();
+    (cad, insert)
+}
+
+#[test]
+fn a_blocks_contents_are_drawn_each_by_its_own_linetype() {
+    let (cad, insert) = block_of_three_linetypes();
+    let names: Vec<_> = cad
+        .document()
+        .drawing(insert)
+        .unwrap()
+        .iter()
+        .map(|item| item.linetype.as_ref().map(|style| style.name.to_string()))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            Some("DASHED".to_owned()),
+            Some("CENTER".to_owned()),
+            Some("HIDDEN".to_owned())
+        ]
+    );
+    let img = render(&scene_of(&cad), &camera(), DARK);
+    // Its own DASHED: 5 on, 5 off.
+    assert_eq!(pixel(&img, 22, 50), [255, 255, 255]);
+    assert!(is_background(&img, 27, 50, DARK), "DASHED's first gap");
+    // ByBlock, the insert's CENTER: 15 on, 5 off.
+    assert_eq!(pixel(&img, 27, 40), [255, 255, 255], "CENTER's dash");
+    assert!(is_background(&img, 37, 40, DARK), "CENTER's first gap");
+    // ByLayer on its HIDDEN layer: 3 on, 5 off.
+    assert_eq!(pixel(&img, 21, 60), [255, 255, 255]);
+    assert!(is_background(&img, 25, 60, DARK), "HIDDEN's first gap");
+}
+
+/// Lineweights shown at 100 %, LWDEFAULT 0.25 mm (ADR 0047).
+const SHOWN: Style = Style {
+    background: [33, 40, 48],
+    lineweights: Some(crate::LineweightDisplay {
+        default_mm: 0.25,
+        scale: 1.0,
+        pixel_ratio: 1.0,
+    }),
+    transparency: true,
+};
+
+/// The rows lit in column `x`.
+fn lit_rows(img: &Image, x: u32, style: Style) -> Vec<u32> {
+    (0..img.height)
+        .filter(|&y| !is_background(img, x, y, style))
+        .collect()
+}
+
+/// A layer of `weight`, and a level line on it across the view at `y`.
+fn weighted_line(cad: &mut CadDocument, name: &str, weight: &str, y: f64) -> arq_core::EntityId {
+    let (layer, _) = cad.create_layer(name).unwrap();
+    cad.set_layer_lineweight(layer, weight).unwrap();
+    let (line, _) = cad.add_line(p(-40.0, y), p(40.0, y)).unwrap();
+    cad.set_entity_layer(&[line], layer).unwrap();
+    line
+}
+
+#[test]
+fn a_lineweight_is_drawn_as_wide_as_its_pixels_when_shown() {
+    let mut cad = CadDocument::new();
+    weighted_line(&mut cad, "half", "0.50 mm", -0.5); // 2 pixels, row 50
+    weighted_line(&mut cad, "thick", "2.11 mm", -30.5); // 8 pixels, row 80
+    let scene = scene_of(&cad);
+    let shown = render(&scene, &camera(), SHOWN);
+    let rows = lit_rows(&shown, 50, SHOWN);
+    let half: Vec<_> = rows.iter().copied().filter(|&y| y < 65).collect();
+    let thick: Vec<_> = rows.iter().copied().filter(|&y| y >= 65).collect();
+    assert_eq!(half.len(), 2, "{half:?}");
+    assert!(half.contains(&50), "{half:?}");
+    assert_eq!(thick.len(), 8, "{thick:?}");
+    assert!(thick.contains(&80), "{thick:?}");
+    // Square ends: half the width past each end, x -40 is column 10.
+    assert!(
+        !is_background(&shown, 7, 80, SHOWN),
+        "8 / 2 pixels past its start"
+    );
+    assert!(is_background(&shown, 4, 80, SHOWN), "no further");
+    // Not shown: one pixel each, as ever.
+    let hidden = render(&scene, &camera(), DARK);
+    assert_eq!(lit_rows(&hidden, 50, DARK), [50, 80]);
+}
+
+#[test]
+fn a_thin_line_crossing_a_wide_one_stays_on_top() {
+    let mut cad = CadDocument::new();
+    let (red, _) = cad.add_line(p(0.5, -40.0), p(0.5, 40.0)).unwrap();
+    cad.set_entity_color(&[red], Color::Index(1)).unwrap();
+    // Drawn after the red line, and wide: still under it.
+    weighted_line(&mut cad, "thick", "2.11 mm", -0.5);
+    let img = render(&scene_of(&cad), &camera(), SHOWN);
+    assert_eq!(
+        pixel(&img, 50, 50),
+        [255, 0, 0],
+        "the thin red over the wide"
+    );
+    assert_eq!(pixel(&img, 40, 50), [255, 255, 255], "the wide elsewhere");
+}
+
+#[test]
+fn default_takes_lwdefault_and_a_shown_hairline_draws_as_ever() {
+    let mut cad = CadDocument::new();
+    let (line, _) = cad.add_line(p(-40.0, -0.5), p(40.0, -0.5)).unwrap();
+    let (circle, _) = cad.add_circle(p(10.0, 20.0), 9.3).unwrap();
+    weighted_line(&mut cad, "thin", "0.25 mm", 10.5);
+    let scene = scene_of(&cad);
+    // Every lineweight one pixel: shown or not, the very same pixels.
+    assert!(render(&scene, &camera(), SHOWN) == render(&scene, &camera(), DARK));
+    // A wider LWDEFAULT widens what is drawn Default (layer 0's).
+    let wide_default = Style {
+        lineweights: Some(crate::LineweightDisplay {
+            default_mm: 0.53,
+            ..crate::LineweightDisplay::default()
+        }),
+        ..SHOWN
+    };
+    let img = render(&scene, &camera(), wide_default);
+    let near_line: Vec<_> = lit_rows(&img, 30, wide_default)
+        .into_iter()
+        .filter(|&y| (45..55).contains(&y))
+        .collect();
+    assert_eq!(near_line.len(), 2, "{near_line:?}");
+    let _ = (line, circle);
+}
+
+#[test]
+fn a_wide_dashed_line_keeps_its_gaps() {
+    let mut cad = CadDocument::new();
+    cad.load_linetypes(&[arq_core::LinetypeDefinition {
+        name: "DASHED".to_owned(),
+        description: "Dashed".to_owned(),
+        pattern: vec![10.0, -10.0],
+        complex: Vec::new(),
+    }])
+    .unwrap();
+    let line = weighted_line(&mut cad, "dashed", "1.00 mm", -0.5);
+    cad.set_entity_linetype(&[line], "DASHED").unwrap();
+    let img = render(&scene_of(&cad), &camera(), SHOWN);
+    // Dashes from x -40 (column 10): 10-20 drawn, 20-30 a gap, 30-40 drawn.
+    assert_eq!(lit_rows(&img, 15, SHOWN).len(), 4, "a dash, 4 pixels wide");
+    assert!(lit_rows(&img, 25, SHOWN).is_empty(), "the gap between");
+    assert_eq!(lit_rows(&img, 35, SHOWN).len(), 4);
+}
+
+#[test]
+fn a_point_on_a_wide_layer_is_still_drawn_as_its_cross() {
+    // A POINT of its own lineweight, 2.11 mm (group 370), as a file has it.
+    let dxf = "0\nSECTION\n2\nENTITIES\n0\nPOINT\n8\n0\n370\n211\n\
+               10\n0.5\n20\n-0.5\n30\n0\n0\nENDSEC\n0\nEOF\n";
+    let path = std::env::temp_dir().join(format!("wide-point-{}.dxf", std::process::id()));
+    std::fs::write(&path, dxf).unwrap();
+    let cad = CadDocument::open(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    let own: Vec<_> = cad
+        .document()
+        .model_space_styles()
+        .map(|s| s.lineweight)
+        .collect();
+    assert_eq!(own, [arq_core::LineweightSetting::Hundredths(211)]);
+    let img = render(&scene_of(&cad), &camera(), SHOWN);
+    assert!(
+        !is_background(&img, 50, 50, SHOWN),
+        "its cross, one pixel wide"
+    );
+    assert!(is_background(&img, 50, 54, SHOWN), "not 8 pixels wide");
 }

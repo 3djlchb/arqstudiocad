@@ -12,10 +12,48 @@ from arqstudiocad.core import CadError
 from arqstudiocad.i18n import tr
 
 #: The basic properties, as Property Settings lists them.
-BASIC = ("color", "layer", "linetype", "ltscale", "lineweight", "transparency", "thickness")
-#: The special properties the drawing model holds so far, in Property
-#: Settings' order.
-SPECIAL = ("text", "polyline")
+BASIC = (
+    "color",
+    "layer",
+    "linetype",
+    "ltscale",
+    "lineweight",
+    "transparency",
+    "thickness",
+    "plotstyle",
+)
+#: The special properties, in AutoCAD's Property Settings order.
+SPECIAL = (
+    "dimension",
+    "text",
+    "hatch",
+    "polyline",
+    "viewport",
+    "table",
+    "material",
+    "shadow",
+    "multileader",
+    "centerobject",
+)
+
+
+def unavailable(name: str) -> str | None:
+    """Why property ``name`` cannot be given yet, or None when it can: shown
+    in Property Settings, greyed, as AutoCAD lists it (maintainer,
+    2026-12-02)."""
+    reasons = {
+        "dimension": tr(
+            "A dimension is not drawn again from its style yet (milestone 04.3): "
+            "given now, it would still look as it did."
+        ),
+        "viewport": tr("Viewports come with layouts (milestone 04.5)."),
+        "centerobject": tr("Center marks and centerlines are not drawn yet."),
+    }
+    return reasons.get(name)
+
+
+#: Every property that can be given, as MATCHPROP starts.
+AVAILABLE = tuple(name for name in BASIC + SPECIAL if unavailable(name) is None)
 #: Where the chosen properties are remembered for the session.
 MEMORY = "MATCHPROP_SETTINGS"
 
@@ -30,8 +68,17 @@ def setting_label(name: str) -> str:
         "lineweight": tr("Lineweight"),
         "transparency": tr("Transparency"),
         "thickness": tr("Thickness"),
+        "plotstyle": tr("Plot style"),
+        "dimension": tr("Dimension"),
         "text": tr("Text"),
+        "hatch": tr("Hatch"),
         "polyline": tr("Polyline"),
+        "viewport": tr("Viewport"),
+        "table": tr("Table"),
+        "material": tr("Material"),
+        "shadow": tr("Shadow display"),
+        "multileader": tr("Multileader"),
+        "centerobject": tr("Center object"),
     }
     return labels[name]
 
@@ -44,7 +91,7 @@ def matchprop(ctx: CommandContext) -> CommandScript:
         return
     assert isinstance(picked, Picked)
     source = picked.entity_id
-    settings: frozenset[str] = ctx.remembered.setdefault(MEMORY, frozenset(BASIC + SPECIAL))
+    settings: frozenset[str] = ctx.remembered.setdefault(MEMORY, frozenset(AVAILABLE))
     _say_settings(ctx, settings)
     while True:
         answer = yield ctx.select(tr("Select destination object(s)"), [Option("S", tr("Settings"))])

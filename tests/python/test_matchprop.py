@@ -15,7 +15,8 @@ from arqstudiocad.ui.ribbon import RibbonGroupWidget
 
 EVERY = (
     "Current active settings: Color Layer Linetype Linetype scale Lineweight"
-    " Transparency Thickness Text Polyline"
+    " Transparency Thickness Plot style Text Hatch Polyline Table Material"
+    " Shadow display Multileader"
 )
 
 
@@ -68,7 +69,7 @@ def test_settings_choose_the_properties_and_are_remembered() -> None:
     h.run("MATCHPROP")
     h.runner.answer_entity(source, (0.5, 0.0))
     h.run("S")
-    assert ui.asked[-1].startswith("match settings color layer")
+    assert ui.asked[-1].startswith("match settings color hatch layer")
     assert h.messages()[-1] == "Current active settings: Color"
     choose(h, [target])
     h.run("")
@@ -115,8 +116,14 @@ def test_the_settings_dialog_checks_what_is_chosen(qtbot: QtBot) -> None:
         "lineweight",
         "transparency",
         "thickness",
+        "plotstyle",
         "text",
+        "hatch",
         "polyline",
+        "table",
+        "material",
+        "shadow",
+        "multileader",
     }
     assert dialog.chosen() == {"color", "polyline"}
     dialog.boxes["layer"].setChecked(True)
@@ -173,3 +180,28 @@ def test_the_binding_gives_a_texts_height_by_the_text_setting() -> None:
     assert changed == 1
     text = document.get_entity(target).text
     assert text is not None and text.height == 2.5 and text.content == "B-202"
+
+
+def test_what_cannot_be_given_yet_is_shown_greyed_with_the_reason(qtbot: QtBot) -> None:
+    # As AutoCAD lists them, greyed until the application can give them
+    # (maintainer, 2026-12-02); never chosen, even when remembered.
+    dialog = MatchSettingsDialog({"dimension", "viewport", "centerobject", "color"})
+    qtbot.addWidget(dialog)
+    assert set(dialog.unavailable) == {"dimension", "viewport", "centerobject"}
+    for name, box in dialog.unavailable.items():
+        assert not box.isEnabled(), name
+        assert not box.isChecked(), name
+        assert box.toolTip(), name
+    assert "04.3" in dialog.unavailable["dimension"].toolTip()
+    assert dialog.chosen() == {"color"}
+
+
+def test_the_binding_knows_every_setting_the_command_offers() -> None:
+    from arqstudiocad.commands.matchprop import AVAILABLE
+
+    document = CadApplication().create_document("matchprop-names")
+    source, _ = document.add_polyline([((0, 0), 0), ((1, 0), 0)], width=0.5)
+    target, _ = document.add_polyline([((0, 2), 0), ((1, 2), 0)])
+    changed, _, _ = document.match_properties(source, [target], list(AVAILABLE))
+    assert changed == 1
+    assert dict(document.get_entity(target).details)["Constant width"] == "0.500000"

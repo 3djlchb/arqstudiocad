@@ -101,6 +101,35 @@ impl View {
         View::from_direction(kept.direction).unwrap_or_default()
     }
 
+    /// Where a kept view looks and how much it shows, as a camera takes
+    /// them: its center on the view's plane through the origin (the kept
+    /// center is from its target) and its height. `None` when the view is
+    /// not one this one draws (turned, or none of the ten), its height is
+    /// not a positive number, or it is the codec's own default viewport (a
+    /// new drawing's, or one a file lacked: the plan about the origin, 10
+    /// high), which no one chose: the caller shows all instead.
+    pub fn kept_frame(kept: KeptView) -> Option<((f64, f64), f64)> {
+        let untouched = kept.direction == [0.0, 0.0, 1.0]
+            && kept.target == [0.0; 3]
+            && kept.center == (0.0, 0.0)
+            && kept.height == 10.0;
+        if untouched {
+            return None;
+        }
+        let view = View::of_kept(kept);
+        let matches = kept.twist.abs() < 1e-9 && View::from_direction(kept.direction) == Some(view);
+        let height = kept.height;
+        if !matches || !(height.is_finite() && height > 0.0) {
+            return None;
+        }
+        let (right, up) = view.axes();
+        let center = (
+            kept.center.0 + dot(kept.target, right),
+            kept.center.1 + dot(kept.target, up),
+        );
+        (center.0.is_finite() && center.1.is_finite()).then_some((center, height))
+    }
+
     /// From the model toward the viewer, as AutoCAD's VIEWDIR.
     pub fn direction(self) -> [f64; 3] {
         match self {

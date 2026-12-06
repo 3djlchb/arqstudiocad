@@ -21,6 +21,8 @@ fn plan(g: impl Into<Geometry2>) -> PlanGeometry {
 fn sample() -> Document {
     let mut doc = Document::new();
     let walls = doc.create_layer("MUROS").unwrap();
+    doc.set_layer_lineweight(walls, "0.25 mm").unwrap();
+    doc.set_layer_transparency(walls, 40).unwrap();
     doc.add_entity(
         plan(Line::new(p(0.0, 0.0), p(123.456, 7.0)).unwrap()),
         walls,
@@ -29,6 +31,36 @@ fn sample() -> Document {
     doc.add_entity(plan(Circle::new(p(5.0, 5.0), 2.0).unwrap()), walls)
         .unwrap();
     doc
+}
+
+#[test]
+fn layer_lineweight_changes_are_detected() {
+    let doc = sample();
+    let mut back = doc.snapshot();
+    let walls = back.layer_by_name("MUROS").unwrap().id();
+    back.set_layer_lineweight(walls, "0.50 mm").unwrap();
+
+    let differences = doc.validate_roundtrip(&back);
+    assert_eq!(differences.len(), 1);
+    assert!(
+        differences[0].starts_with("changed: was Layer"),
+        "{differences:?}"
+    );
+}
+
+#[test]
+fn layer_transparency_changes_are_detected() {
+    let doc = sample();
+    let mut back = doc.snapshot();
+    let walls = back.layer_by_name("MUROS").unwrap().id();
+    back.set_layer_transparency(walls, 50).unwrap();
+
+    let differences = doc.validate_roundtrip(&back);
+    assert_eq!(differences.len(), 1);
+    assert!(
+        differences[0].starts_with("changed: was Layer"),
+        "{differences:?}"
+    );
 }
 
 /// Every file in `dir`, by name.
@@ -98,7 +130,13 @@ fn old_versions_may_lose_what_they_cannot_hold() {
     let mut back = doc.snapshot();
     back.set_entity_color(id, Color::Index(5)).unwrap();
     back.set_layer_plottable(walls, true).unwrap();
-    assert_eq!(doc.validate_roundtrip(&back).len(), 2, "2018 keeps both");
+    back.set_layer_transparency(walls, 0).unwrap();
+    assert_eq!(
+        doc.validate_roundtrip(&back).len(),
+        2,
+        "2018 keeps the layer and entity differences"
+    );
+    back.set_layer_lineweight(walls, "Default").unwrap();
     back.cad_mut().version = acadrust::types::DxfVersion::AC1014;
     assert!(
         doc.validate_roundtrip(&back).is_empty(),
@@ -356,4 +394,36 @@ fn a_lost_xref_unload_marker_is_still_refused_without_replacing_the_target() {
     );
     assert!(kept.unwrap().exists());
     assert_eq!(fs::read(path).unwrap(), b"previous file");
+}
+
+#[test]
+fn a_fit_point_spline_keeps_its_curve_through_dxf() {
+    // A spline of fit points alone, as DWG keeps one. Since AcadRust 0.6.9
+    // DXF writes its control points and knots too, so its box (its control
+    // points') grows though the curve is the same: still the same drawing.
+    let mut spline = acadrust::entities::Spline::new();
+    spline.degree = 3;
+    // Out of the plan, as Autodesk's conference room's are: its box is
+    // what the read-back check compares.
+    spline.fit_points = [
+        (0.0, 0.0, 0.0),
+        (4.0, 3.0, 1.0),
+        (8.0, -2.0, 3.0),
+        (12.0, 5.0, 2.0),
+    ]
+    .iter()
+    .map(|&(x, y, z)| acadrust::types::Vector3::new(x, y, z))
+    .collect();
+    let mut cad = acadrust::CadDocument::new();
+    cad.add_entity(acadrust::EntityType::Spline(spline))
+        .unwrap();
+    let doc = crate::Document::from_engine(cad);
+    let back = crate::Document::from_dxf_bytes(doc.to_dxf_bytes().unwrap()).unwrap();
+    let id = doc.entities()[0].id();
+    assert_ne!(
+        doc.entity(id).unwrap().bounds(),
+        back.entity(id).unwrap().bounds(),
+        "the box changed with the control points"
+    );
+    assert_eq!(doc.validate_roundtrip(&back), Vec::<String>::new());
 }

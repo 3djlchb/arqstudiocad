@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
-from arqstudiocad.core import CadBlockData, CadDocument, CadError
+from arqstudiocad.core import CadBlockData, CadChangeSet, CadDocument, CadError
 from arqstudiocad.currencies import CurrencyRegister
 from arqstudiocad.events import (
     CommandCancelled,
@@ -258,6 +258,11 @@ class UiServices(Protocol):
         ``suggested`` (ADR 0028 D6); None if it was cancelled."""
         ...
 
+    def choose_mass_report_path(self, suggested: str) -> Path | None:
+        """Where to write MASSPROP's analysis, a ``.mpr`` file as
+        AutoCAD's, starting from ``suggested``; None if it was cancelled."""
+        ...
+
     def ask_save_changes(self, name: str) -> Literal["yes", "no", "cancel"]: ...
     def report_recovered(self, name: str, problems: Sequence[str]) -> None:
         """Warns that ``name`` was damaged and opened by recovery."""
@@ -357,6 +362,13 @@ class UiServices(Protocol):
     def view(self, document: CadDocument) -> ViewControl | None: ...
     def show_panel(self, name: str) -> bool:
         """Shows and raises a panel (``"layers"``…); False if there is none."""
+        ...
+
+    def show_linetype_manager(
+        self, document: CadDocument, report: Callable[[CadChangeSet], object]
+    ) -> bool:
+        """Opens the current drawing's linetype manager; each change it
+        makes goes to ``report`` as it is made."""
         ...
 
     def show_options(self) -> bool:

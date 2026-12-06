@@ -28,9 +28,12 @@ use arq_geometry::{Arc, BandVertex, Bounds2, Circle, Line, Point2, Point3, Toler
 use arq_kernel::Wireframe;
 
 use crate::document::Document;
+use crate::entities::EntityStyle;
 use crate::entity::{Color, EntityId};
+use crate::lineweights::{Lineweight, LineweightSetting};
 use crate::ocs::plan_normal;
 use crate::translate::{codec_bounds, color_from_codec, handle, plan_of, text_layout};
+use crate::transparency::{Transparency, TransparencySetting};
 
 /// How deep blocks may nest before expansion stops (AutoCAD drawings rarely
 /// pass 5; this only guards against pathological files).
@@ -96,6 +99,26 @@ pub struct DrawItem {
     pub shape: Shape,
     /// Its resolved color.
     pub color: Color,
+    /// The linetype it is drawn with, when it is not its entity's: a block's
+    /// contents, each by its own (its layer's when ByLayer, the insert's
+    /// when ByBlock). None: the entity's own, which the renderer resolves.
+    pub linetype: Option<Shared<LineStyle>>,
+}
+
+/// A linetype, lineweight and transparency as resolved for drawing: the
+/// linetype's name in the drawing, the entity's own scale (CELTSCALE when
+/// drawn), the lineweight (ADR 0047 D2) and the transparency (ADR 0048
+/// D2), never ByLayer or ByBlock.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LineStyle {
+    /// The linetype's name, as the drawing's table has it.
+    pub name: Shared<str>,
+    /// The entity's linetype scale, a positive number.
+    pub scale: f64,
+    /// The lineweight it is drawn with.
+    pub lineweight: Lineweight,
+    /// The transparency it is drawn with.
+    pub transparency: Transparency,
 }
 
 /// One polyline to draw in space, in world coordinates: what a view from
@@ -127,6 +150,13 @@ struct LayerStyle {
 struct Painter<'a> {
     doc: &'a Document,
     layers: HashMap<String, LayerStyle>,
+    /// Each layer's linetype, lineweight and transparency by its name in
+    /// capitals, for a block's contents drawn ByLayer: looked up once, as a
+    /// layer's own lookup counts its objects.
+    layer_linetypes: HashMap<String, (Shared<str>, Lineweight, Transparency)>,
+    /// The layer last looked up and its style, as named: entities come in
+    /// runs on one layer, so most lookups need no hashing.
+    last_layer: RefCell<Option<(String, LayerStyle)>>,
     /// Draw what off and frozen layers hide too (an extent, not a picture).
     every_layer: bool,
     /// Where what is drawn goes placed in space, when it is wanted there.
@@ -142,6 +172,8 @@ struct Context {
     insert_layer: Option<String>,
     /// The resolved color of the innermost insert, for ByBlock.
     insert_color: Option<Color>,
+    /// The resolved linetype of the innermost insert, for ByBlock.
+    insert_linetype: Option<LineStyle>,
     /// Block names being expanded, outermost first, to stop cycles.
     blocks: Vec<String>,
     /// Where the innermost block places its contents, when not where they
@@ -231,6 +263,21 @@ impl Document {
             .collect()
     }
 
+    /// [`Self::drawing_all`], each entity with its own style
+    /// ([`Self::model_space_styles`]): in one walk of model space, for a
+    /// viewport's scene.
+    pub fn drawing_all_with_styles(&self) -> Vec<(EntityStyle<'_>, Vec<DrawItem>)> {
+        let painter = Painter::new(self);
+        self.cad()
+            .model_space_entities()
+            .map(|e| {
+                let mut out = Vec::new();
+                painter.emit(e, &Context::top(), &mut out);
+                (crate::entities::entity_style(e), out)
+            })
+            .collect()
+    }
+
     /// What one entity draws placed in space (ADR 0030), visible parts
     /// only; `None` if no entity has this id.
     pub fn space_drawing(&self, id: EntityId) -> Option<Vec<SpaceItem>> {
@@ -268,6 +315,7 @@ impl Context {
         Self {
             insert_layer: None,
             insert_color: None,
+            insert_linetype: None,
             blocks: Vec::new(),
             placement: None,
         }
@@ -276,8 +324,19 @@ impl Context {
 
 impl<'a> Painter<'a> {
     fn new(doc: &'a Document) -> Self {
-        let layers = doc
-            .layers()
+        let all = doc.layers_uncounted();
+        let layer_linetypes = all
+            .iter()
+            .map(|l| {
+                let style = (
+                    Shared::from(l.linetype()),
+                    l.drawn_lineweight(),
+                    l.drawn_transparency(),
+                );
+                (l.name().to_uppercase(), style)
+            })
+            .collect();
+        let layers = all
             .into_iter()
             .map(|l| {
                 let style = LayerStyle {
@@ -291,6 +350,8 @@ impl<'a> Painter<'a> {
         Self {
             doc,
             layers,
+            layer_linetypes,
+            last_layer: RefCell::default(),
             every_layer: false,
             space: None,
             references: None,
@@ -313,15 +374,15 @@ impl<'a> Painter<'a> {
     }
 
     fn style(&self, layer: &str) -> LayerStyle {
-        let style = self
-            .layers
-            .get(&layer.to_uppercase())
-            .copied()
-            .unwrap_or(LayerStyle {
-                shown: true,
-                frozen: false,
-                color: DEFAULT_COLOR,
-            });
+        let cached = match &*self.last_layer.borrow() {
+            Some((name, style)) if name == layer => Some(*style),
+            _ => None,
+        };
+        let style = cached.unwrap_or_else(|| {
+            let style = self.layer_style(layer);
+            *self.last_layer.borrow_mut() = Some((layer.to_owned(), style));
+            style
+        });
         if self.every_layer {
             LayerStyle {
                 shown: true,
@@ -333,13 +394,33 @@ impl<'a> Painter<'a> {
         }
     }
 
+    /// The style of `layer`, matched in upper case; a layer not in the
+    /// table is shown, thawed and in color 7.
+    fn layer_style(&self, layer: &str) -> LayerStyle {
+        // Most names are ASCII with no lower-case letter, already their own
+        // key: no copy for those.
+        let found = if layer
+            .bytes()
+            .all(|b| b.is_ascii() && !b.is_ascii_lowercase())
+        {
+            self.layers.get(layer)
+        } else {
+            self.layers.get(&layer.to_uppercase())
+        };
+        found.copied().unwrap_or(LayerStyle {
+            shown: true,
+            frozen: false,
+            color: DEFAULT_COLOR,
+        })
+    }
+
     /// The layer an entity is drawn on: inside a block, layer "0" means the
     /// insert's layer.
-    fn effective_layer(&self, e: &EntityType, ctx: &Context) -> String {
+    fn effective_layer<'e>(&self, e: &'e EntityType, ctx: &'e Context) -> &'e str {
         let own = e.as_entity().layer();
         match &ctx.insert_layer {
-            Some(outer) if own == "0" => outer.clone(),
-            _ => own.to_owned(),
+            Some(outer) if own == "0" => outer,
+            _ => own,
         }
     }
 
@@ -353,13 +434,59 @@ impl<'a> Painter<'a> {
         }
     }
 
+    /// The linetype, lineweight and transparency `e` is drawn with, as seen
+    /// on `layer` inside `ctx`: each its own, its layer's when ByLayer, the
+    /// insert's when ByBlock (ADR 0047 D2 for the lineweight, ADR 0048 D2
+    /// for the transparency).
+    fn resolve_linetype(&self, e: &EntityType, layer: &str, ctx: &Context) -> LineStyle {
+        let common = e.as_entity().common();
+        let own = common.linetype.as_str();
+        // As in `layer_style`: an upper-case ASCII name is its own key.
+        let on_layer = if layer
+            .bytes()
+            .all(|b| b.is_ascii() && !b.is_ascii_lowercase())
+        {
+            self.layer_linetypes.get(layer)
+        } else {
+            self.layer_linetypes.get(&layer.to_uppercase())
+        };
+        let lineweight = LineweightSetting::from_codec(common.line_weight).resolve(
+            on_layer.map_or(Lineweight::Default, |(_, lineweight, _)| *lineweight),
+            ctx.insert_linetype.as_ref().map(|l| l.lineweight),
+        );
+        let transparency = TransparencySetting::from_codec(common.transparency).resolve(
+            on_layer.map_or(Transparency::OPAQUE, |(_, _, transparency)| *transparency),
+            ctx.insert_linetype.as_ref().map(|l| l.transparency),
+        );
+        let name: Shared<str> = if own.is_empty() || own.eq_ignore_ascii_case("ByLayer") {
+            on_layer.map_or_else(|| "Continuous".into(), |(name, _, _)| name.clone())
+        } else if own.eq_ignore_ascii_case("ByBlock") {
+            ctx.insert_linetype
+                .as_ref()
+                .map_or_else(|| "Continuous".into(), |l| l.name.clone())
+        } else {
+            own.into()
+        };
+        let scale = common.linetype_scale;
+        LineStyle {
+            name,
+            scale: if scale.is_finite() && scale > 0.0 {
+                scale
+            } else {
+                1.0
+            },
+            lineweight,
+            transparency,
+        }
+    }
+
     /// Adds what to draw for `e`.
     fn emit(&self, e: &EntityType, ctx: &Context, out: &mut Vec<DrawItem>) {
         if e.as_entity().is_invisible() || ctx.blocks.len() > MAX_DEPTH {
             return;
         }
         let layer = self.effective_layer(e, ctx);
-        let style = self.style(&layer);
+        let style = self.style(layer);
         // A frozen layer hides everything on it, a block's contents included.
         // An off layer hides only what is drawn on it: inside a block on an
         // off layer, entities on layer "0" take that layer and hide, the rest
@@ -381,7 +508,7 @@ impl<'a> Painter<'a> {
             references.borrow_mut().extend(points);
             return;
         }
-        let color = self.resolve_color(color_from_codec(e.as_entity().color()), &layer, ctx);
+        let color = self.resolve_color(color_from_codec(e.as_entity().color()), layer, ctx);
         if let Some(space) = &self.space
             && let Some(paths) = self.own_points(e, ctx)
         {
@@ -397,7 +524,13 @@ impl<'a> Painter<'a> {
         // plane; what it holds (a block, its parts) was placed already.
         let start = out.len();
         let space_start = self.space.as_ref().map_or(0, |s| s.borrow().len());
-        let mut push = |shape| out.push(DrawItem { shape, color });
+        let mut push = |shape| {
+            out.push(DrawItem {
+                shape,
+                color,
+                linetype: None,
+            })
+        };
 
         match e {
             EntityType::Line(l) => {
@@ -414,7 +547,9 @@ impl<'a> Painter<'a> {
                     arq_geometry::Geometry2::Ellipse(e) => Shape::Ellipse(e),
                     arq_geometry::Geometry2::Spline(s) => Shape::Spline(s),
                 }),
-                None => self.placeholder(e, color, out), // on a tilted plane
+                // On a tilted plane: as it is seen from above, its points
+                // projected, edge-on a line when the plane stands upright.
+                None => outline_tilted(e, color, out),
             },
             EntityType::Point(p) => {
                 if let Ok(pt) = Point2::new(p.location.x, p.location.y) {
@@ -448,6 +583,7 @@ impl<'a> Painter<'a> {
                 out.extend(polyline_band(p).into_iter().map(|t| DrawItem {
                     shape: Shape::Triangle(t),
                     color,
+                    linetype: None,
                 }));
             }
             EntityType::Ellipse(el) => outline_ellipse(el, color, out),
@@ -455,6 +591,7 @@ impl<'a> Painter<'a> {
                 Some(spline) => out.push(DrawItem {
                     shape: Shape::Spline(Shared::new(spline)),
                     color,
+                    linetype: None,
                 }),
                 // Out of the plan, or not one we read: as the codec draws it.
                 None => self.emit_parts(e, ctx, out, color),
@@ -475,13 +612,46 @@ impl<'a> Painter<'a> {
                     }
                 },
             },
-            EntityType::Insert(ins) => self.expand_insert(ins, &layer, color, ctx, out),
+            EntityType::Insert(ins) => self.expand_insert(ins, layer, color, ctx, out),
+            // Its glyph, seen from above.
+            EntityType::Light(light) => {
+                use crate::light_glyph::PlanPiece;
+                let pieces = self.light_glyph(light).map(|g| g.plan());
+                for piece in pieces.into_iter().flatten() {
+                    match piece {
+                        PlanPiece::Circle { center, radius } => {
+                            let circle = Point2::new(center.x, center.y)
+                                .and_then(|c| Circle::new(c, radius));
+                            if let Ok(circle) = circle {
+                                push(Shape::Circle(circle));
+                            }
+                        }
+                        PlanPiece::Path(path) => {
+                            for pair in path.windows(2) {
+                                let (a, b) = ((pair[0].x, pair[0].y), (pair[1].x, pair[1].y));
+                                if let Some(shape @ Shape::Line(_)) = segment(a, b) {
+                                    push(shape);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             EntityType::Dimension(dim) => {
                 // AutoCAD stores what it drew in an anonymous block, in
                 // world coordinates; draw that, or decompose without one.
                 let name = &dim.base().block_name;
                 if !name.is_empty() && self.doc.cad().block_records.get(name).is_some() {
-                    self.expand_block(name, &Transform::identity(), &layer, color, ctx, out);
+                    let linetype = self.resolve_linetype(e, layer, ctx);
+                    self.expand_block(
+                        name,
+                        &Transform::identity(),
+                        layer,
+                        color,
+                        &linetype,
+                        ctx,
+                        out,
+                    );
                 } else {
                     self.emit_parts(e, ctx, out, color);
                 }
@@ -495,6 +665,17 @@ impl<'a> Painter<'a> {
             | EntityType::Seqend(_) => {}
             _ => self.emit_parts(e, ctx, out, color),
         }
+        // Inside a block, what this entity drew keeps its own linetype; what
+        // its contents drew has theirs already.
+        if !ctx.blocks.is_empty() && out.len() > start {
+            // One for all its items, as small to keep as a pointer.
+            let linetype = Shared::new(self.resolve_linetype(e, layer, ctx));
+            for item in &mut out[start..] {
+                if item.linetype.is_none() {
+                    item.linetype = Some(Shared::clone(&linetype));
+                }
+            }
+        }
         if let Some(space) = &self.space {
             let z = plane_z(e);
             let items = out.drain(start..).filter_map(|item| raised(item, z));
@@ -503,6 +684,10 @@ impl<'a> Painter<'a> {
             // Its parts reached space their own way; the walls follow all.
             if let EntityType::LwPolyline(p) = e {
                 let walls = polyline_walls(p, &space[space_start..], color);
+                space.extend(walls);
+            }
+            if let EntityType::Text(t) = e {
+                let walls = text_walls(t, &space[space_start..], color);
                 space.extend(walls);
             }
         }
@@ -514,15 +699,50 @@ impl<'a> Painter<'a> {
     /// `None` for what is drawn by its plan shapes.
     fn own_points(&self, e: &EntityType, ctx: &Context) -> Option<Vec<Vec<Point3>>> {
         let paths = match e {
-            EntityType::Line(l) => vec![[l.start, l.end].into_iter().filter_map(point3).collect()],
-            EntityType::Point(p) => vec![point3(p.location).into_iter().collect()],
-            EntityType::Circle(c) => vec![ocs_arc(c.normal, c.center, c.radius, 0.0, TAU)],
+            // With a thickness, each drawn again that far along its normal,
+            // an edge up from its ends (ADR 0030 D1, as ADR 0038 D4 draws a
+            // polyline's).
+            EntityType::Line(l) => {
+                let path: Vec<Point3> = [l.start, l.end].into_iter().filter_map(point3).collect();
+                let posts = path.clone();
+                thickened(vec![path], l.normal, l.thickness, &posts)
+            }
+            EntityType::Point(p) => {
+                let at: Vec<Point3> = point3(p.location).into_iter().collect();
+                // A point with a thickness is a line up from it.
+                thickened(vec![at.clone()], p.normal, p.thickness, &at)
+                    .into_iter()
+                    .filter(|path| p.thickness == 0.0 || path.len() == 2)
+                    .collect()
+            }
+            EntityType::Circle(c) => {
+                let path = ocs_arc(c.normal, c.center, c.radius, 0.0, TAU);
+                // Edges up as many as the drawing's ISOLINES, as a solid
+                // cylinder's (at least four).
+                let n = self.isolines().max(4);
+                let posts: Vec<Point3> = (0..n)
+                    .flat_map(|k| {
+                        let t = TAU * k as f64 / n as f64;
+                        ocs_arc(c.normal, c.center, c.radius, t, t)
+                            .into_iter()
+                            .take(1)
+                    })
+                    .collect();
+                thickened(vec![path], c.normal, c.thickness, &posts)
+            }
             EntityType::Arc(a) => {
                 let mut end = a.end_angle;
                 while end <= a.start_angle {
                     end += TAU;
                 }
-                vec![ocs_arc(a.normal, a.center, a.radius, a.start_angle, end)]
+                let path = ocs_arc(a.normal, a.center, a.radius, a.start_angle, end);
+                let posts: Vec<Point3> = path
+                    .first()
+                    .into_iter()
+                    .chain(path.last())
+                    .copied()
+                    .collect();
+                thickened(vec![path], a.normal, a.thickness, &posts)
             }
             EntityType::Ellipse(el) => {
                 vec![ellipse_points(el).into_iter().filter_map(point3).collect()]
@@ -542,6 +762,13 @@ impl<'a> Painter<'a> {
                     .map(|line| line.iter().filter_map(place).collect())
                     .collect()
             }
+            EntityType::Light(light) => self
+                .light_glyph(light)
+                .map(|g| g.paths())
+                .unwrap_or_default()
+                .into_iter()
+                .map(|path| path.into_iter().filter_map(point3).collect())
+                .collect(),
             _ => return None,
         };
         Some(
@@ -550,6 +777,14 @@ impl<'a> Painter<'a> {
                 .filter(|p: &Vec<Point3>| !p.is_empty())
                 .collect(),
         )
+    }
+
+    /// A light's glyph (`light_glyph.rs`), as the drawing's
+    /// LIGHTGLYPHDISPLAY and units say.
+    fn light_glyph(&self, light: &acadrust::entities::Light) -> Option<crate::light_glyph::Glyph> {
+        let header = &self.doc.cad().header;
+        let size = crate::light_glyph::glyph_size(header.insertion_units, header.measurement);
+        crate::light_glyph::glyph(light, header.light_glyph_display != 0, size)
     }
 
     /// The drawing's ISOLINES, the lines drawn on each curved face of a
@@ -671,6 +906,17 @@ impl<'a> Painter<'a> {
         if parts.is_empty() {
             parts = e.flatten();
         }
+        // A polyline's pieces take its thickness; its walls are drawn once,
+        // for the whole polyline (ADR 0038 D4), not again for each piece.
+        if matches!(e, EntityType::LwPolyline(_)) {
+            for part in &mut parts {
+                match part {
+                    EntityType::Line(l) => l.thickness = 0.0,
+                    EntityType::Arc(a) => a.thickness = 0.0,
+                    _ => {}
+                }
+            }
+        }
         if parts.is_empty() {
             return self.placeholder(e, color, out);
         }
@@ -693,6 +939,7 @@ impl<'a> Painter<'a> {
             out.push(DrawItem {
                 shape: Shape::Placeholder(b),
                 color,
+                linetype: None,
             });
         }
     }
@@ -707,6 +954,7 @@ impl<'a> Painter<'a> {
         ctx: &Context,
         out: &mut Vec<DrawItem>,
     ) {
+        let linetype = self.resolve_linetype(&EntityType::Insert(ins.clone()), layer, ctx);
         let Some(record) = self.doc.cad().block_records.get(&ins.block_name) else {
             return;
         };
@@ -727,13 +975,14 @@ impl<'a> Painter<'a> {
                     xref_marker(label, base, &t, color, out);
                 }
             } else {
-                self.expand_block(&ins.block_name, &t, layer, color, ctx, out);
+                self.expand_block(&ins.block_name, &t, layer, color, &linetype, ctx, out);
             }
         }
         // Attribute values already sit in world coordinates.
         let inner = Context {
             insert_layer: Some(layer.to_owned()),
             insert_color: Some(color),
+            insert_linetype: Some(linetype.clone()),
             ..ctx.clone()
         };
         for attribute in &ins.attributes {
@@ -743,12 +992,14 @@ impl<'a> Painter<'a> {
 
     /// Draws the entities of block `name` moved by `t`, as seen from an
     /// insert on `layer` with `color`.
+    #[allow(clippy::too_many_arguments)]
     fn expand_block(
         &self,
         name: &str,
         t: &Transform,
         layer: &str,
         color: Color,
+        linetype: &LineStyle,
         ctx: &Context,
         out: &mut Vec<DrawItem>,
     ) {
@@ -761,6 +1012,7 @@ impl<'a> Painter<'a> {
         let inner = Context {
             insert_layer: Some(layer.to_owned()),
             insert_color: Some(color),
+            insert_linetype: Some(linetype.clone()),
             blocks,
             placement: (!identity).then_some(*t),
         };
@@ -813,12 +1065,12 @@ pub(crate) fn insert_copies(ins: &Insert, base: Vector3) -> Vec<Transform> {
     copies
 }
 
-/// Whether a block record is an external reference's.
+/// Whether a block record is an external reference's: by its flags, as
+/// AutoCAD tells. A plain block can still carry a path, the file it was
+/// once made from (Autodesk's DesignCenter blocks keep one), and is drawn
+/// as the block it is, never as a reference to that file.
 pub(crate) fn is_xref(record: &acadrust::tables::BlockRecord) -> bool {
-    record.flags.is_xref
-        || record.flags.is_xref_overlay
-        || record.flags.is_xref_unloaded
-        || !record.xref_path.is_empty()
+    record.flags.is_xref || record.flags.is_xref_overlay || record.flags.is_xref_unloaded
 }
 
 /// A derived filename label, never inserted into the persistent document.
@@ -848,7 +1100,11 @@ fn xref_marker(label: &str, base: Vector3, t: &Transform, color: Color, out: &mu
     let start = out.len();
     for (a, b) in laid.strokes {
         if let Some(shape) = segment(map(a), map(b)) {
-            out.push(DrawItem { shape, color });
+            out.push(DrawItem {
+                shape,
+                color,
+                linetype: None,
+            });
         }
     }
     if let Some(bounds) = out[start..]
@@ -861,6 +1117,7 @@ fn xref_marker(label: &str, base: Vector3, t: &Transform, color: Color, out: &mu
             DrawItem {
                 shape: Shape::Text(bounds),
                 color,
+                linetype: None,
             },
         );
     }
@@ -1025,17 +1282,48 @@ pub(crate) fn spline_fit(sp: &Spline) -> Option<arq_geometry::SplineFit> {
 
 /// An ellipse seen in plan: itself when it lies in the plan, else segments
 /// between points on it.
+/// A circle or arc on a tilted plane, seen from above: its points, those
+/// it is drawn by in space, projected onto the plan.
+fn outline_tilted(e: &EntityType, color: Color, out: &mut Vec<DrawItem>) {
+    let points = match e {
+        EntityType::Circle(c) => ocs_arc(c.normal, c.center, c.radius, 0.0, TAU),
+        EntityType::Arc(a) => {
+            let mut end = a.end_angle;
+            while end <= a.start_angle {
+                end += TAU;
+            }
+            ocs_arc(a.normal, a.center, a.radius, a.start_angle, end)
+        }
+        _ => return,
+    };
+    for pair in points.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        if let Some(shape) = segment((a.x(), a.y()), (b.x(), b.y())) {
+            out.push(DrawItem {
+                shape,
+                color,
+                linetype: None,
+            });
+        }
+    }
+}
+
 fn outline_ellipse(el: &Ellipse, color: Color, out: &mut Vec<DrawItem>) {
     if let Some(ellipse) = plan_ellipse(el) {
         out.push(DrawItem {
             shape: Shape::Ellipse(ellipse),
             color,
+            linetype: None,
         });
         return;
     }
     for pair in ellipse_points(el).windows(2) {
         if let Some(shape) = segment((pair[0].x, pair[0].y), (pair[1].x, pair[1].y)) {
-            out.push(DrawItem { shape, color });
+            out.push(DrawItem {
+                shape,
+                color,
+                linetype: None,
+            });
         }
     }
 }
@@ -1232,6 +1520,77 @@ fn polyline_walls(p: &LwPolyline, raised: &[SpaceItem], color: Color) -> Vec<Spa
     out
 }
 
+/// `paths` and, with a `thickness`, the same again moved that far along
+/// `normal` and an edge between each of `posts` and its moved copy; a
+/// negative thickness goes the other way. Without one, `paths` alone.
+fn thickened(
+    mut paths: Vec<Vec<Point3>>,
+    normal: Vector3,
+    thickness: f64,
+    posts: &[Point3],
+) -> Vec<Vec<Point3>> {
+    let length = (normal.x * normal.x + normal.y * normal.y + normal.z * normal.z).sqrt();
+    if thickness == 0.0 || !thickness.is_finite() || !(length.is_finite() && length > 0.0) {
+        return paths;
+    }
+    let f = thickness / length;
+    let (dx, dy, dz) = (normal.x * f, normal.y * f, normal.z * f);
+    let moved = |q: &Point3| Point3::new(q.x() + dx, q.y() + dy, q.z() + dz).ok();
+    let tops: Vec<Vec<Point3>> = paths
+        .iter()
+        .map(|path| path.iter().filter_map(moved).collect())
+        .collect();
+    paths.extend(tops);
+    paths.extend(
+        posts
+            .iter()
+            .filter_map(|q| moved(q).map(|top| vec![*q, top])),
+    );
+    paths
+}
+
+/// A text's letters again `thickness` along its normal, and an edge up
+/// from each end of their strokes, each point once: AutoCAD's wireframe
+/// of a text with a thickness (ADR 0030 D1). Its box, for picking, does
+/// not rise. Nothing for a text on a tilted plane, drawn by its box.
+fn text_walls(t: &acadrust::entities::Text, raised: &[SpaceItem], color: Color) -> Vec<SpaceItem> {
+    let Some(normal) = plan_normal(t.normal.x, t.normal.y, t.normal.z) else {
+        return Vec::new();
+    };
+    if t.thickness == 0.0 || !t.thickness.is_finite() {
+        return Vec::new();
+    }
+    let rise = normal.map_point(0.0, 0.0, t.thickness).2;
+    let lift = |q: &Point3| Point3::new(q.x(), q.y(), q.z() + rise).ok();
+    let strokes: Vec<&SpaceItem> = raised.iter().filter(|item| !item.text_box).collect();
+    let mut out: Vec<SpaceItem> = strokes
+        .iter()
+        .map(|item| SpaceItem {
+            points: item.points.iter().filter_map(lift).collect(),
+            color,
+            text_box: false,
+        })
+        .collect();
+    let mut seen = std::collections::HashSet::new();
+    for item in &strokes {
+        let ends = item.points.first().into_iter().chain(item.points.last());
+        for &low in ends {
+            let key = (low.x().to_bits(), low.y().to_bits(), low.z().to_bits());
+            if !seen.insert(key) {
+                continue;
+            }
+            if let Some(high) = lift(&low) {
+                out.push(SpaceItem {
+                    points: vec![low, high],
+                    color,
+                    text_box: false,
+                });
+            }
+        }
+    }
+    out
+}
+
 /// A plan shape raised to the height `z`.
 fn raised(item: DrawItem, z: f64) -> Option<SpaceItem> {
     let at = |x: f64, y: f64| Point3::new(x, y, z).ok();
@@ -1305,7 +1664,11 @@ fn outline_body(
     for line in wire.edges.iter().chain(&wire.isolines) {
         for pair in line.windows(2) {
             if let Some(shape) = segment(plan(pair[0]), plan(pair[1])) {
-                out.push(DrawItem { shape, color });
+                out.push(DrawItem {
+                    shape,
+                    color,
+                    linetype: None,
+                });
             }
         }
     }

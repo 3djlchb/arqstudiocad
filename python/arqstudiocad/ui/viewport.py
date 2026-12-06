@@ -104,6 +104,7 @@ from arqstudiocad.i18n import tr
 from arqstudiocad.points import Point, ortho
 from arqstudiocad.ui.block_drag import dragged_block
 from arqstudiocad.ui.crosshair import Crosshair, crosshair_rects, crosshair_strokes
+from arqstudiocad.ui.linetype_render import linetype_shape_glyphs
 from arqstudiocad.ui.overlay import (
     RGBA,
     Fill,
@@ -117,6 +118,19 @@ from arqstudiocad.ui.overlay import (
 )
 from arqstudiocad.ui.overlay import paint as paint_overlay
 from arqstudiocad.ui.world_axes import world_axes_overlay
+
+#: LWDEFAULT at first: the width of a lineweight ``Default``, in millimetres
+#: (ADR 0047 D2).
+LINEWEIGHT_DEFAULT_MM = 0.25
+#: AutoCAD's lineweights, in millimetres: the choices for LWDEFAULT.
+LINEWEIGHTS_MM = (
+    0.0, 0.05, 0.09, 0.13, 0.15, 0.18, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5,
+    0.53, 0.6, 0.7, 0.8, 0.9, 1.0, 1.06, 1.2, 1.4, 1.58, 2.0, 2.11,
+)  # fmt: skip
+#: The display scale in model space, in percent: 100 at first, from 25 to
+#: 400 (ADR 0047 D2).
+LINEWEIGHT_SCALE = 100
+LINEWEIGHT_SCALES = (25, 400)
 
 #: How much one wheel notch (120 eighths of a degree) zooms, in percent:
 #: the default of Options > User preferences > Zoom, and its bounds.
@@ -257,11 +271,17 @@ class Viewport(QWidget):
         self.document = document
         self.drafting = drafting
         self.view = CadView(document, 1, 1)
+        self.view.set_linetype_glyphs(linetype_shape_glyphs(document))
+        # LWDEFAULT in millimetres and the display scale, the user's
+        # (Options, ADR 0047 D2), for when the drawing shows lineweights.
+        self._lineweights = (LINEWEIGHT_DEFAULT_MM, 1.0)
+        self.show_lineweights()
         self._image: QImage | None = None
         self._pixels: bytes = b""  # keeps the image's memory alive
         self._dirty = True
-        # Show the whole drawing at whatever size the widget ends up, until
-        # the user zooms or pans (a new tab starts tiny, then grows).
+        # Show what the drawing keeps (ADR 0030 D2), or all of it, at
+        # whatever size the widget ends up, until the user zooms or pans (a
+        # new tab starts tiny, then grows).
         self._auto_fit = True
         self._drag: QPointF | None = None
         # Selection: what the session says is selected, what the cursor
@@ -359,7 +379,15 @@ class Viewport(QWidget):
 
     def apply(self, changes: CadChangeSet) -> None:
         """Follows a change of the document."""
-        if self.view.update(changes):
+        changed = self.view.update(changes)
+        if (
+            changes.document_changed
+            or changes.layers_created
+            or changes.layers_modified
+            or changes.layers_deleted
+        ):
+            changed = self.view.set_linetype_glyphs(linetype_shape_glyphs(self.document)) or changed
+        if changed:
             self._redraw()
         if self._hover is not None and self._hover in changes.deleted:
             self._hover = None
@@ -544,8 +572,10 @@ class Viewport(QWidget):
     def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 (Qt API)
         ratio = self.devicePixelRatioF()
         self.view.resize(max(1, round(self.width() * ratio)), max(1, round(self.height() * ratio)))
+        # The window may have moved to a screen of another pixel ratio.
+        self.show_lineweights()
         if self._auto_fit:
-            self.view.zoom_extents()
+            self.view.zoom_kept()
         self._redraw()
 
     def wheelEvent(self, event: QWheelEvent) -> None:  # noqa: N802 (Qt API)
@@ -834,6 +864,33 @@ class Viewport(QWidget):
         if marker != self._marker:
             self._marker = marker
             self.update()
+
+    def set_lineweights(self, default_mm: float, scale: float) -> None:
+        """LWDEFAULT in millimetres and the display scale (1.0 is 100 %),
+        the user's settings (ADR 0047 D2): used while the drawing shows its
+        lineweights."""
+        self._lineweights = (default_mm, scale)
+        self.show_lineweights()
+
+    def show_transparency(self, shown: bool) -> None:
+        """Draws each entity at its transparency, or every one opaque
+        (TRANSPARENCYDISPLAY, ADR 0048 D1); drawn again only when that
+        changes."""
+        if self.view.transparency != shown:
+            self.view.transparency = shown
+            self._redraw()
+
+    def show_lineweights(self) -> None:
+        """Draws lineweights as the drawing's LWDISPLAY says (ADR 0047 D1),
+        at the user's settings and this screen's pixel ratio; drawn again
+        only when that changes."""
+        shown = None
+        if self.document.is_open and self.document.lineweight_display:
+            default_mm, scale = self._lineweights
+            shown = (default_mm, scale, self.devicePixelRatioF())
+        if self.view.lineweights != shown:
+            self.view.lineweights = shown
+            self._redraw()
 
     def set_background(self, rgb: tuple[int, int, int]) -> None:
         """The drawing's background, drawn again."""

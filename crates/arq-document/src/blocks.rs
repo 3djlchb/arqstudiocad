@@ -111,7 +111,7 @@ impl Document {
             .cad()
             .block_records
             .iter()
-            .filter(|b| !b.is_anonymous() && !b.is_layout() && b.xref_path.is_empty())
+            .filter(|b| !b.is_anonymous() && !b.is_layout() && !crate::drawing::is_xref(b))
             .filter(|b| !b.is_model_space() && !b.is_paper_space())
             .map(|b| b.name.clone())
             .collect();
@@ -504,7 +504,7 @@ impl Document {
         insert.set_y_scale(scale);
         insert.set_z_scale(scale);
         insert.rotation = rotation;
-        insert.common.layer = self.current_layer().name().to_owned();
+        insert.common.layer = self.current_layer_uncounted().name().to_owned();
         // Attributes from the definition, placed as the reference places
         // the block's contents.
         let placed = Transform::from_translation(Vector3::new(-base.x, -base.y, -base.z))
@@ -531,7 +531,8 @@ impl Document {
                 insert.attributes.push(attribute);
             }
         }
-        let h = self.cad_mut().add_entity(EntityType::Insert(insert))?;
+        let drawn = self.drawn(EntityType::Insert(insert));
+        let h = self.cad_mut().add_entity(drawn)?;
         if let Some(EntityType::Insert(insert)) = self.cad_mut().get_entity_mut(h) {
             for attribute in &mut insert.attributes {
                 attribute.common.owner_handle = h;

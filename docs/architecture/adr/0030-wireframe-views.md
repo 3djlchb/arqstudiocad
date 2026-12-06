@@ -114,9 +114,14 @@ Each choice marked *(maintainer)* was made by the maintainer on
   - **Outside the plan, for now:** picking, selecting, object snaps,
     ORTHO, grips and picked points wait; the status bar says so where
     the cursor's coordinates were, and -VIEW tells to type points.
-  - **Not yet:** thickness (D1), kept for a later step. Lightweight
-    polylines' thickness is drawn since 2026-11-12 ([ADR 0038](0038-filled-shapes.md)
-    D4); other entities' still waits.
+  - **Thickness (D1):** lightweight polylines' is drawn since 2026-11-12
+    ([ADR 0038](0038-filled-shapes.md) D4); lines', arcs', circles' and
+    points' since 2026-12-04, the same way: drawn again that far along
+    their normal, an edge up from a line's or an arc's ends, from a
+    circle at as many points as ISOLINES (four at least), a point a line
+    up. Texts' since 2026-12-06: the letters again that far along the
+    normal, an edge up from each end of a stroke, each point once, the
+    box (for picking) not raised; attributes keep no thickness.
 - **Step 2, working in a view (2026-11-03):**
   - **Selection:** picking, windows and crossings run on the view's
     projected scene (`Scene::pick`, `Scene::select_window`), by the
@@ -149,10 +154,27 @@ Each choice marked *(maintainer)* was made by the maintainer on
     tables as they were, the viewport's too; the document keeps the view
     chosen since and keeps it again after.
   - Zooms and pans after the view is chosen are not kept yet.
+- **Step 4, zooms and pans kept (2026-12-04; maintainer: always, as
+  AutoCAD, and opened on):**
+  - **Kept:** every zoom (the wheel, ZOOM, zoom extents) and pan keeps
+    the view's center and height in the `*Active` viewport, in plan as in
+    the other views, as choosing a view does: not an edit, no undo step,
+    saved with the drawing's next save.
+  - **Opening:** a drawing opens on the center and height it keeps when
+    its view is the one shown (D2, step 3), as AutoCAD opens it; the
+    center is from the viewport's target. All of it is shown instead when
+    the kept view is not one of ours, its height is not a positive
+    number, it shows none of the drawing, or it is the codec's own default
+    (the plan about the origin, 10 high: a new drawing's, or one a file
+    lacked), which no one chose.
+  - **Showing it keeps nothing:** a window finding its size shows the
+    kept view again without writing it.
 
 - **Accepted (maintainer, 2026-11-03)** with two items still to do:
   thickness (D1), and the zooms and pans made after a view is chosen,
-  which the drawing does not keep yet (D2).
+  which the drawing does not keep yet (D2). Thickness done 2026-12-04
+  but for texts (step 1), texts' 2026-12-06; zooms and pans kept
+  2026-12-04 (step 4). Both items done.
 
 ## Consequences
 
@@ -161,7 +183,10 @@ Each choice marked *(maintainer)* was made by the maintainer on
 - The document gains a 3D drawing of every entity beside its plan one; it
   is derived data, never saved.
 - 2D entities on tilted planes (read-only, ADR 0011 D3.3) are drawn where
-  they lie in 3D; the plan shows them as now.
+  they lie in 3D; the plan shows them as now. Since 2026-12-03 a circle or
+  arc on a tilted plane is drawn in plan by the same points projected, as
+  it is seen from above (edge-on a line when its plane stands upright),
+  no longer as its box; it stays read-only.
 - Selection and zoom gain a projection; snaps and grips keep their plan
   code until the user coordinate systems arrive.
 

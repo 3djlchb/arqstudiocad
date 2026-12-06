@@ -20,6 +20,7 @@ use arq_geometry::{Bounds3, Point3, Vector3};
 
 use crate::brep::{Body, Edge, Face};
 use crate::curve::{Curve, EllipseCurve};
+use crate::nurbs::SampleGrid;
 use crate::surface::Surface;
 
 /// What to draw of a body: polylines through 3D points.
@@ -200,11 +201,16 @@ pub(crate) fn guides_of(face: &Face, boundary: &[(Point3, Point3)]) -> Option<(G
     let reach = Bounds3::from_points(boundary.iter().map(|(a, _)| *a))
         .map_or(0.0, |b| b.size().length())
         * NEAR;
+    // A NURBS face's normal is looked for from one grid, made once.
+    let grid = match &face.surface {
+        Surface::Nurbs(s) => Some(s.sample_grid()),
+        _ => None,
+    };
     let guides: Vec<Guide> = boundary
         .iter()
         .filter_map(|&(a, b)| {
             let along = b - a;
-            let n = outward(face, a.midpoint(b))?;
+            let n = outward_from(face, a.midpoint(b), grid.as_ref())?;
             Some(Guide {
                 a,
                 along,
@@ -360,6 +366,12 @@ fn height_range(
 /// The face's outward unit normal near `p`: the surface's, turned when
 /// the face is reversed.
 pub(crate) fn outward(face: &Face, p: Point3) -> Option<Vector3> {
+    outward_from(face, p, None)
+}
+
+/// [`outward`], a NURBS face's normal looked for from `grid`, its
+/// surface's sample grid, when given: the same normal.
+fn outward_from(face: &Face, p: Point3, grid: Option<&SampleGrid>) -> Option<Vector3> {
     let n = match face.surface {
         Surface::Plane(s) => Some(s.normal()),
         Surface::Cone(s) => {
@@ -387,7 +399,10 @@ pub(crate) fn outward(face: &Face, p: Point3) -> Option<Vector3> {
             let tube = s.center() + radial * s.major_radius();
             (p - tube).normalized().ok()
         }
-        Surface::Nurbs(ref s) => s.normal_near(p),
+        Surface::Nurbs(ref s) => match grid {
+            Some(grid) => s.normal_near_from(grid, p),
+            None => s.normal_near(p),
+        },
     }?;
     Some(if face.reversed { -n } else { n })
 }

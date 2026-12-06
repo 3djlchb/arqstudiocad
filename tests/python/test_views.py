@@ -270,3 +270,96 @@ def test_choosing_a_view_does_not_modify_the_drawing(tmp_path: Path) -> None:
     assert not document.is_modified
     CadView(document, 200, 100).view = "front"
     assert not document.is_modified and not document.can_undo
+
+
+# Zooms and pans kept in the drawing, and shown on opening (ADR 0030 D2;
+# maintainer, 2026-12-04: always, as AutoCAD keeps them)
+
+
+def corners(view: CadView) -> tuple[tuple[float, float], tuple[float, float]]:
+    """What the view shows: its top-left and bottom-right in the model."""
+    return view.to_world(0, 0), view.to_world(view.width, view.height)
+
+
+def near(a: tuple[tuple[float, float], ...], b: tuple[tuple[float, float], ...]) -> bool:
+    return all(
+        abs(x - y) < 1e-6 * (1 + abs(x))
+        for p, q in zip(a, b, strict=True)
+        for x, y in zip(p, q, strict=True)
+    )
+
+
+@pytest.mark.parametrize("name", ["top", "seiso"])
+def test_a_zoom_and_a_pan_are_kept_and_the_drawing_opens_on_them(tmp_path: Path, name: str) -> None:
+    app = CadApplication()
+    document = app.create_document("zoom")
+    document.add_line((0, 0), (100, 0))
+    document.add_line((0, 0), (0, 50))
+    path = tmp_path / "zoom.dwg"
+    document.save(path)
+    steps = list(document.undo_history)
+    view = CadView(document, 400, 300)
+    view.view = name
+    view.zoom_at(120, 80, 3.0)
+    view.pan(-25, 10)
+    shown = corners(view)
+    # Not an edit: no undo step, the drawing as saved.
+    assert not document.is_modified and list(document.undo_history) == steps
+    document.save(path)
+    reopened = CadView(app.open_document(path), 400, 300)
+    assert reopened.view == name
+    assert near(corners(reopened), shown), (corners(reopened), shown)
+
+
+def test_a_kept_view_showing_none_of_the_drawing_opens_on_all_of_it(tmp_path: Path) -> None:
+    app = CadApplication()
+    document = app.create_document("lejos")
+    document.add_line((0, 0), (10, 0))
+    view = CadView(document, 200, 100)
+    view.pan(1e6, 0)  # far off the line
+    document.save(tmp_path / "lejos.dxf")
+    reopened = CadView(app.open_document(tmp_path / "lejos.dxf"), 200, 100)
+    (left, _), (right, _) = corners(reopened)
+    assert left < 0 and right > 10, "the line in view"
+
+
+def test_showing_the_kept_view_keeps_nothing(tmp_path: Path) -> None:
+    # Opening, and a window finding its size, show the kept view without
+    # writing it again: another window size, saved, opens as it was.
+    app = CadApplication()
+    document = app.create_document("ventana")
+    document.add_line((0, 0), (100, 0))
+    view = CadView(document, 400, 300)
+    view.zoom_at(200, 150, 4.0)
+    shown = corners(view)
+    path = tmp_path / "ventana.dwg"
+    document.save(path)
+    other = app.open_document(path)
+    wide = CadView(other, 800, 300)
+    wide.resize(1000, 300)
+    assert wide.zoom_kept()
+    other.save(path)
+    assert near(corners(CadView(app.open_document(path), 400, 300)), shown)
+
+
+def test_the_viewport_opens_on_the_kept_view(qtbot: QtBot, tmp_path: Path) -> None:
+    app = CadApplication()
+    document = app.create_document("ventana")
+    document.add_line((0, 0), (100, 0))
+    view = CadView(document, 300, 200)
+    view.zoom_at(150, 100, 5.0)
+    middle = view.to_world(150, 100)
+    height = view.to_world(0, 0)[1] - view.to_world(0, 200)[1]
+    path = tmp_path / "ventana.dxf"
+    document.save(path)
+    viewport = Viewport(app.open_document(path))
+    qtbot.addWidget(viewport)
+    viewport.resize(300, 200)
+    viewport.show()
+    qtbot.waitExposed(viewport)
+    shown = viewport.view
+    seen = shown.to_world(shown.width / 2, shown.height / 2)
+    assert abs(seen[0] - middle[0]) < 1e-6 and abs(seen[1] - middle[1]) < 1e-6
+    # The drawing's height, whatever the screen's pixel ratio.
+    seen_height = shown.to_world(0, 0)[1] - shown.to_world(0, shown.height)[1]
+    assert abs(seen_height - height) < 1e-6 * height

@@ -130,7 +130,7 @@ impl Document {
     /// and states.
     fn add_missing_layers(&mut self, editor: &Document) -> DocumentResult<()> {
         for layer in editor.layers() {
-            if self.layer_by_name(layer.name()).is_some() {
+            if self.layer_by_name_uncounted(layer.name()).is_some() {
                 continue;
             }
             let id = self.create_layer(layer.name())?;

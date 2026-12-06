@@ -124,7 +124,7 @@ def select_objects(
     chosen = ctx.session.selection(document)
     if not edits:
         return chosen
-    locked = {layer.name for layer in document.get_layers() if layer.is_locked}
+    locked = {layer.name for layer in document.get_layers(count_objects=False) if layer.is_locked}
     on_locked = {e.id for e in document.get_entities(chosen) if e.layer in locked}
     if on_locked:
         ctx.message(locked_message(len(on_locked)))
@@ -528,7 +528,7 @@ def on_locked_layer(ctx: CommandContext, document: CadDocument, entity_id: int) 
     """Whether the object picked is on a locked layer, said if so: a
     command that edits one picked object asks for another, rather than let
     the core refuse it with its own words."""
-    locked = {layer.name for layer in document.get_layers() if layer.is_locked}
+    locked = {layer.name for layer in document.get_layers(count_objects=False) if layer.is_locked}
     if document.get_entity(entity_id).layer not in locked:
         return False
     ctx.message(locked_message(1))

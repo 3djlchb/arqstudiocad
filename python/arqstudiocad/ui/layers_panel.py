@@ -1,9 +1,10 @@
 """The layers panel (ADR 0013, D5.6), opened by the LAYER command.
 
 A table of the active drawing's layers: current, name, on, frozen, locked,
-color, linetype, plotted. Every change goes through the session, so it is one
-undo step, reaches the viewport and the other panels by events, and a refused
-change (freezing the current layer…) is reported on the command line.
+color, linetype, lineweight, transparency, object count, description and plotted. Every change goes
+through the session, so it is one undo step, reaches the viewport and the
+other panels by events, and a refused change (freezing the current layer…) is
+reported on the command line.
 """
 
 from collections.abc import Callable
@@ -15,7 +16,10 @@ from PySide6.QtWidgets import (
     QApplication,
     QDockWidget,
     QHBoxLayout,
+    QInputDialog,
+    QLabel,
     QMenu,
+    QMessageBox,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
@@ -35,11 +39,59 @@ from arqstudiocad.ui.color_picker import (
 )
 from arqstudiocad.ui.color_picker import color_name as color_name
 from arqstudiocad.ui.event_bridge import QtEventBridge
-from arqstudiocad.ui.panel_style import apply_data_view_style, apply_panel_action_style
+from arqstudiocad.ui.fitted_columns import fit_columns_to_content
+from arqstudiocad.ui.linetype_preview import linetype_preview
+from arqstudiocad.ui.linetype_select_dialog import choose_linetype
+from arqstudiocad.ui.panel_style import (
+    apply_data_view_style,
+    apply_panel_action_style,
+    steady_icon,
+)
 from arqstudiocad.ui.popup import popup
 
-CURRENT, NAME, ON, FROZEN, LOCKED, PLOT, COLOR, LINETYPE = range(8)
+(
+    CURRENT,
+    NAME,
+    ON,
+    FROZEN,
+    LOCKED,
+    PLOT,
+    COLOR,
+    LINETYPE,
+    LINEWEIGHT,
+    TRANSPARENCY,
+    OBJECTS,
+    DESCRIPTION,
+) = range(12)
 LAYER_ID = Qt.ItemDataRole.UserRole
+
+_LINEWEIGHTS = (
+    "Default",
+    "0.00 mm",
+    "0.05 mm",
+    "0.09 mm",
+    "0.13 mm",
+    "0.15 mm",
+    "0.18 mm",
+    "0.20 mm",
+    "0.25 mm",
+    "0.30 mm",
+    "0.35 mm",
+    "0.40 mm",
+    "0.50 mm",
+    "0.53 mm",
+    "0.60 mm",
+    "0.70 mm",
+    "0.80 mm",
+    "0.90 mm",
+    "1.00 mm",
+    "1.06 mm",
+    "1.20 mm",
+    "1.40 mm",
+    "1.58 mm",
+    "2.00 mm",
+    "2.11 mm",
+)
 
 
 @cache
@@ -67,7 +119,16 @@ def _quick_color_choices() -> tuple[CadColor, ...]:
 def swatch(color: CadColor) -> QIcon:
     pixmap = QPixmap(14, 14)
     pixmap.fill(QColor(*color.display_rgb()))
-    return QIcon(pixmap)
+    return steady_icon(pixmap)
+
+
+def _lineweight_label(value: str) -> str:
+    if value == "Default":
+        return tr("Default")
+    if not value.endswith(" mm"):
+        return value
+    number, _unit = value.split(" ", maxsplit=1)
+    return tr("{value} mm", value=number)
 
 
 class LayersPanel(QDockWidget):
@@ -80,6 +141,13 @@ class LayersPanel(QDockWidget):
         self.setObjectName("layers_panel")
         self._session = session
         self._filling = False
+        self._linetype_patterns: dict[
+            str,
+            tuple[
+                tuple[float, ...],
+                tuple[tuple[int, str, str, str, float, float, str, float, float], ...],
+            ],
+        ] = {}
 
         self.new_button = QPushButton()
         self.delete_button = QPushButton()
@@ -95,7 +163,7 @@ class LayersPanel(QDockWidget):
             buttons.addWidget(button)
         buttons.addStretch(1)
 
-        self.table = QTableWidget(0, 8)
+        self.table = QTableWidget(0, 12)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table.verticalHeader().hide()
@@ -140,6 +208,10 @@ class LayersPanel(QDockWidget):
                 tr("Plot"),
                 tr("Color"),
                 tr("Linetype"),
+                tr("Lineweight"),
+                tr("Transparency"),
+                tr("Layer objects"),
+                tr("Description"),
             ]
         )
         self.refresh()
@@ -149,6 +221,11 @@ class LayersPanel(QDockWidget):
         document = self._session.active
         layers = [] if document is None else document.get_layers()
         current = None if document is None else document.current_layer.id
+        details = [] if document is None else document.get_linetype_definition_details()
+        self._linetype_patterns = {
+            name.casefold(): (tuple(pattern), tuple(complex))
+            for name, _description, pattern, complex in details
+        }
         self._filling = True
         try:
             self.table.setRowCount(len(layers))
@@ -157,7 +234,7 @@ class LayersPanel(QDockWidget):
         finally:
             self._filling = False
         self._body.setEnabled(document is not None)
-        self.table.resizeColumnsToContents()
+        fit_columns_to_content(self.table)
 
     def _fill_row(self, row: int, layer: CadLayerInfo, current: bool) -> None:
         def cell(text: str = "", editable: bool = False) -> QTableWidgetItem:
@@ -194,12 +271,44 @@ class LayersPanel(QDockWidget):
         )
         self.table.setItem(row, PLOT, plot_item)
         self.table.setItem(row, COLOR, color)
-        self.table.setItem(row, LINETYPE, cell(layer.linetype))
+        linetype_item = cell(layer.linetype)
+        pattern, complex = self._linetype_patterns.get(layer.linetype.casefold(), ((), ()))
+        self.table.setItem(row, LINETYPE, linetype_item)
+        preview = QLabel()
+        preview.setPixmap(linetype_preview(pattern, complex).pixmap(64, 16))
+        preview.setFixedSize(64, 18)
+        preview.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        linetype_cell = QWidget(self.table)
+        linetype_layout = QHBoxLayout(linetype_cell)
+        linetype_layout.setContentsMargins(4, 0, 5, 0)
+        linetype_layout.setSpacing(4)
+        linetype_layout.addWidget(QLabel(layer.linetype, linetype_cell))
+        linetype_layout.addStretch(1)
+        linetype_layout.addWidget(preview)
+        linetype_cell.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.table.setCellWidget(row, LINETYPE, linetype_cell)
+        self.table.setItem(row, LINEWEIGHT, cell(_lineweight_label(layer.lineweight)))
+        self.table.setItem(row, TRANSPARENCY, cell(layer.transparency))
+        count = cell(str(layer.object_count))
+        count.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.table.setItem(row, OBJECTS, count)
+        description = cell(layer.description)
+        description.setToolTip(layer.description)
+        self.table.setItem(row, DESCRIPTION, description)
 
     def _on_document_changed(self, event: DocumentChanged) -> None:
         changes = event.changes
         tables = changes.layers_created or changes.layers_modified or changes.layers_deleted
-        if tables or changes.document_changed:
+        if (
+            tables
+            or changes.document_changed
+            or changes.created
+            or changes.modified
+            or changes.deleted
+            or changes.blocks_created
+            or changes.blocks_modified
+            or changes.blocks_deleted
+        ):
             self.refresh()
 
     # Changing the drawing
@@ -254,6 +363,15 @@ class LayersPanel(QDockWidget):
         if self._edit(lambda d: d.set_layer_color(layer_id, color)):
             remember_color(color)
 
+    def set_linetype(self, layer_id: int, name: str) -> None:
+        self._edit(lambda d: d.set_layer_linetype(layer_id, name))
+
+    def set_lineweight(self, layer_id: int, value: str) -> None:
+        self._edit(lambda d: d.set_layer_lineweight(layer_id, value))
+
+    def set_transparency(self, layer_id: int, percent: int) -> None:
+        self._edit(lambda d: d.set_layer_transparency(layer_id, percent))
+
     def _on_item_changed(self, item: QTableWidgetItem) -> None:
         if self._filling or item.column() != NAME:
             return
@@ -298,7 +416,60 @@ class LayersPanel(QDockWidget):
                 plottable = document.get_layer(layer_id).is_plottable
                 self._edit(lambda d: d.set_layer_plottable(layer_id, not plottable))
             return
-        if column != COLOR:
+        if column == TRANSPARENCY:
+            document = self._session.active
+            if document is None:
+                return
+            current = document.get_layer(layer_id).transparency
+            current_value = int(current.removesuffix("%")) if current.endswith("%") else 0
+            current_value = min(current_value, 90)
+            percent, accepted = QInputDialog.getInt(
+                self,
+                tr("Layer transparency"),
+                tr("Transparency (0-90%)"),
+                current_value,
+                0,
+                90,
+                1,
+            )
+            if accepted:
+                self.set_transparency(layer_id, percent)
+            return
+        if column == DESCRIPTION:
+            document = self._session.active
+            if document is None:
+                return
+            current = document.get_layer(layer_id).description
+            description, accepted = QInputDialog.getMultiLineText(
+                self,
+                tr("Layer description"),
+                tr("Description (up to 256 characters)"),
+                current,
+            )
+            if not accepted:
+                return
+            if len(description) > 256:
+                QMessageBox.warning(
+                    self,
+                    tr("Layer description"),
+                    tr("Layer description must not exceed 256 characters."),
+                )
+                return
+            self._edit(lambda d: d.set_layer_description(layer_id, description))
+            return
+        if column == LINETYPE:
+            document = self._session.active
+            if document is None:
+                return
+            current = document.get_layer(layer_id).linetype
+            drawing = document
+            name = choose_linetype(
+                drawing, current, lambda changes: self._session.report(drawing, changes), self
+            )
+            if name is not None:
+                self.set_linetype(layer_id, name)
+            return
+        if column not in (COLOR, LINETYPE, LINEWEIGHT):
             return
         menu = QMenu(self)
         menu.setStyleSheet(
@@ -307,16 +478,31 @@ class LayersPanel(QDockWidget):
             "border-bottom: 1px solid rgba(0, 140, 255, 230); "
             "color: palette(text); }"
         )
-        choices = _quick_color_choices()
-        for choice_index, choice in enumerate(choices):
-            if choice_index == 9:
+        if column == COLOR:
+            choices = _quick_color_choices()
+            for choice_index, choice in enumerate(choices):
+                if choice_index == 9:
+                    menu.addSeparator()
+                action = menu.addAction(swatch(choice), color_name(choice))
+                action.triggered.connect(
+                    lambda _checked=False, c=choice: self.set_color(layer_id, c)
+                )
+            if len(choices) == 9:
                 menu.addSeparator()
-            action = menu.addAction(swatch(choice), color_name(choice))
-            action.triggered.connect(lambda _checked=False, c=choice: self.set_color(layer_id, c))
-        if len(choices) == 9:
-            menu.addSeparator()
-        other = menu.addAction(tr("More colors…"))
-        other.triggered.connect(lambda: self._pick_color(layer_id))
+            other = menu.addAction(tr("More colors…"))
+            other.triggered.connect(lambda: self._pick_color(layer_id))
+        elif column == LINEWEIGHT:
+            document = self._session.active
+            if document is None:
+                return
+            current = document.get_layer(layer_id).lineweight
+            for value in _LINEWEIGHTS:
+                action = menu.addAction(_lineweight_label(value))
+                action.setCheckable(True)
+                action.setChecked(value == current)
+                action.triggered.connect(
+                    lambda _checked=False, selected=value: self.set_lineweight(layer_id, selected)
+                )
         item = self.table.item(row, column)
         if item is not None:
             rect = self.table.visualItemRect(item)

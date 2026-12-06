@@ -1,0 +1,49 @@
+The cursor's hover in a view, picked by boxes first, on the reference
+machine, 2026-12-03
+
+LMDE 7, Linux 6.12.118, Intel Core i7-2600, GeForce GT 730 on nouveau,
+Mesa 25.0.7 (OpenGL 4.3), X11 (Cinnamon) at 1920 x 1080 and 60 Hz. A
+fresh boot, desktop idle, no nouveau trap from start to end.
+
+Found while ranking the performance leftovers: in SW Isometric, the CPU
+viewport's idle cursor took 7.4 ms a move against 1.5 ms in plan (100,000
+lines). perf put it in arq_document::pick::distance and hypot: outside
+the plan, the hover picks through Scene::pick, which measured every shape
+of the drawing on each move. The fix passes over the entities whose box
+lies beyond the aperture; the same entity is picked (a test compares it
+with measuring every shape).
+
+Builds: main 0d806e6 and the branch at 2fdfaeb, release, in copies of
+their own. The drawing: cursor_frames.py's generated 100,000 lines.
+
+Harnesses, kept outside the repository (SHA-256):
+  cursor_frames.py  4b01c469cba2dc10246c8066ae1e5d30d039e27a8eb2d9d7acbcfc51679b2482
+  pick_series.sh    24ed94092c7aeeffddbb98063f50abcd8563fa10653d2484f047d195ec1ce8c8
+cursor_frames.py: the real MainWindow, a 1098 x 347 viewport, synthetic
+mouse moves (Qt events, not a hand), the cursor idle and while ID asks
+for a point; OpenGL on the GT 730, or the CPU through safe mode. Three
+rounds alternated.
+
+Medians of three rounds (each round's median and p95 over its frames):
+
+  renderer view   state                main           branch  ratio   rounds' medians, main / branch
+                           median (p95), ms median (p95), ms
+  cpu      top    idle        1.84 (  2.47)    2.23 (  2.44)  1.212   [1.84, 1.69, 2.05] / [2.23, 1.7, 2.24]
+  cpu      top    command     1.37 (  1.86)    1.63 (  2.21)  1.190   [1.37, 1.25, 1.7] / [1.76, 1.46, 1.63]
+  cpu      swiso  idle        7.49 ( 12.81)    2.85 (  3.85)  0.381   [7.24, 8.03, 7.49] / [2.85, 3.17, 2.72]
+  cpu      swiso  command     1.81 (  2.27)    1.68 (  2.09)  0.928   [1.81, 1.78, 2.02] / [1.68, 1.88, 1.56]
+  gpu      top    idle       16.41 ( 16.47)   16.41 ( 16.47)  1.000   [16.53, 16.41, 16.41] / [16.4, 16.53, 16.41]
+  gpu      top    command    16.41 ( 16.51)   16.41 ( 16.60)  1.000   [16.49, 16.41, 16.41] / [16.41, 16.54, 16.41]
+  gpu      swiso  idle       16.52 ( 16.61)   16.39 ( 16.48)  0.992   [16.52, 16.54, 16.49] / [16.53, 16.39, 16.39]
+  gpu      swiso  command    16.53 ( 16.58)   16.40 ( 16.58)  0.992   [16.54, 16.53, 16.51] / [16.41, 16.4, 16.39]
+
+The plan view does not pick through Scene::pick; its difference in the
+three rounds (1.84 against 2.23 ms idle) was measured again in six more
+rounds alternated, the CPU in plan only:
+  idle     main 1.89 ms, branch 1.85 ms, ratio 0.981
+  command  main 1.38 ms, branch 1.36 ms, ratio 0.986
+
+Verdict: the CPU's idle cursor in SW Isometric from 7.5 ms to 2.9 ms a
+move (0.38), its p95 from 12.8 to 3.9 ms, near the plan's 1.9 ms; the
+plan unchanged; the GPU at the display's rate either way, the pick
+hidden within its frame.
