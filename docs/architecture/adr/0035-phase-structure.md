@@ -67,6 +67,11 @@ The first release is a milestone of phase 04, after the parametric engine
 | 04.5 | Plotting to PDF |
 | 04.6 | **The first release** |
 
+*Amended 2026-12-06 (maintainer):* five milestones come before the
+release: 04.6 Text fonts, 04.7 Missing fonts, 04.8 Leaders, 04.9
+Attributes and 04.10 Dynamic blocks; the first release is 04.11, its exit
+criterion below unchanged.
+
 Its exit criterion, beyond master plan §14:
 
 - OpenGL drawing black on the Intel UHD 630 fixed, or excluded with the
