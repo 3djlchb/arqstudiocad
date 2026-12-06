@@ -395,3 +395,35 @@ fn a_lost_xref_unload_marker_is_still_refused_without_replacing_the_target() {
     assert!(kept.unwrap().exists());
     assert_eq!(fs::read(path).unwrap(), b"previous file");
 }
+
+#[test]
+fn a_fit_point_spline_keeps_its_curve_through_dxf() {
+    // A spline of fit points alone, as DWG keeps one. Since AcadRust 0.6.9
+    // DXF writes its control points and knots too, so its box (its control
+    // points') grows though the curve is the same: still the same drawing.
+    let mut spline = acadrust::entities::Spline::new();
+    spline.degree = 3;
+    // Out of the plan, as Autodesk's conference room's are: its box is
+    // what the read-back check compares.
+    spline.fit_points = [
+        (0.0, 0.0, 0.0),
+        (4.0, 3.0, 1.0),
+        (8.0, -2.0, 3.0),
+        (12.0, 5.0, 2.0),
+    ]
+    .iter()
+    .map(|&(x, y, z)| acadrust::types::Vector3::new(x, y, z))
+    .collect();
+    let mut cad = acadrust::CadDocument::new();
+    cad.add_entity(acadrust::EntityType::Spline(spline))
+        .unwrap();
+    let doc = crate::Document::from_engine(cad);
+    let back = crate::Document::from_dxf_bytes(doc.to_dxf_bytes().unwrap()).unwrap();
+    let id = doc.entities()[0].id();
+    assert_ne!(
+        doc.entity(id).unwrap().bounds(),
+        back.entity(id).unwrap().bounds(),
+        "the box changed with the control points"
+    );
+    assert_eq!(doc.validate_roundtrip(&back), Vec::<String>::new());
+}
