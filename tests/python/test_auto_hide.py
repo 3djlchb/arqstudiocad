@@ -50,10 +50,14 @@ def tab(window: MainWindow) -> SideTab:
     return pins(window).tabs[window.layers_panel]
 
 
-def hover(widget: SideTab) -> None:
-    """The mouse comes onto a side tab and rests there past the delay."""
+def hover(qtbot: QtBot, window: MainWindow, widget: SideTab) -> None:
+    """The mouse comes onto a side tab and rests there until its panel is out.
+
+    Waiting for the panel, not for a fixed time, so that a slow machine is not
+    a failure: the delay itself is checked where it matters.
+    """
     QApplication.sendEvent(widget, QEnterEvent(QPointF(2, 2), QPointF(2, 2), QPointF(2, 2)))
-    QTest.qWait(HOVER_DELAY_MS + 100)
+    qtbot.waitUntil(lambda: pins(window).open is widget.dock)
 
 
 def test_panels_start_pinned_with_a_pin_in_the_title(qtbot: QtBot) -> None:
@@ -109,7 +113,7 @@ def test_unpinning_collapses_to_a_tab_on_its_side(qtbot: QtBot) -> None:
 def test_hovering_the_tab_slides_the_panel_out_over_the_drawing(qtbot: QtBot) -> None:
     window = make_window(qtbot)
     title_bar(window).pin.click()
-    hover(tab(window))
+    hover(qtbot, window, tab(window))
     overlay = pins(window).overlays[window.layers_panel]
     assert overlay.isVisible() and pins(window).open is window.layers_panel
     central = drawing(window)
@@ -141,7 +145,7 @@ def test_leaving_it_slides_it_back_unless_it_has_the_keyboard(
 ) -> None:
     window = make_window(qtbot)
     title_bar(window).pin.click()
-    hover(tab(window))
+    hover(qtbot, window, tab(window))
     overlay = pins(window).overlays[window.layers_panel]
     monkeypatch.setattr(AutoHide, "_under_mouse", staticmethod(lambda widget: widget is overlay))
     pins(window)._check_leave()
@@ -162,7 +166,7 @@ def test_pinning_again_keeps_it_open_where_it_was(qtbot: QtBot) -> None:
     window.addDockWidget(LEFT, window.history_panel)
     pins(window).title_bars[window.history_panel].pin.click()
     assert pins(window).tabs[window.history_panel].side == LEFT
-    hover(pins(window).tabs[window.history_panel])
+    hover(qtbot, window, pins(window).tabs[window.history_panel])
     overlay = pins(window).overlays[window.history_panel]
     assert overlay.geometry().left() == drawing(window).left()
     assert overlay.title_bar.pin.toolTip() == "Keep open"
@@ -239,8 +243,8 @@ def test_one_panel_slides_out_at_a_time(qtbot: QtBot) -> None:
     window = make_window(qtbot)
     title_bar(window).pin.click()
     pins(window).title_bars[window.history_panel].pin.click()
-    hover(tab(window))
-    hover(pins(window).tabs[window.history_panel])
+    hover(qtbot, window, tab(window))
+    hover(qtbot, window, pins(window).tabs[window.history_panel])
     assert pins(window).overlays[window.history_panel].isVisible()
     assert not pins(window).overlays[window.layers_panel].isVisible()
 
@@ -278,7 +282,7 @@ def test_pins_and_tabs_follow_the_language(qtbot: QtBot) -> None:
 def test_the_open_panel_follows_the_window_size(qtbot: QtBot) -> None:
     window = make_window(qtbot)
     title_bar(window).pin.click()
-    hover(tab(window))
+    hover(qtbot, window, tab(window))
     overlay = pins(window).overlays[window.layers_panel]
     window.resize(1300, 800)
     qtbot.waitUntil(lambda: overlay.geometry().right() == drawing(window).right())
@@ -550,8 +554,7 @@ def test_resting_on_a_tab_slides_its_panel_out_after_a_delay(qtbot: QtBot) -> No
     QTest.qWait(HOVER_DELAY_MS + 100)
     assert hide.open is None, "passing over the edge opens nothing"
     QApplication.sendEvent(layers, enter)
-    QTest.qWait(HOVER_DELAY_MS + 100)
-    assert hide.open is window.layers_panel, "resting there, it slides out"
+    qtbot.waitUntil(lambda: hide.open is window.layers_panel)  # resting there, it slides out
     QApplication.sendEvent(hide.tabs[window.history_panel], enter)
     assert hide.open is window.history_panel, "one already out: the next at once"
     hide.collapse()
@@ -615,7 +618,7 @@ def test_the_palette_holding_the_focus_shows_it_in_its_title(qtbot: QtBot) -> No
     assert not layers.active, "the focus left the palettes"
     # A rolled-out panel: its overlay's own bar shows it.
     layers.pin.click()
-    hover(tab(window))
+    hover(qtbot, window, tab(window))
     overlay = pins(window).overlays[window.layers_panel]
     QTest.mouseClick(window.layers_panel.table.viewport(), Qt.MouseButton.LeftButton)
     assert overlay.title_bar.active
