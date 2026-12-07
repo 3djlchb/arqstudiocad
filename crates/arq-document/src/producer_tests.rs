@@ -31,6 +31,14 @@ fn each_producer_is_known_by_what_its_app_info_says() {
          licensed application.",
     );
     assert_eq!(Producer::of(Some(&teigha)), Producer::Oda);
+    // ProgeCAD 2026, as its DWG 2018 writes it (Windows laptop, 2026-12-06):
+    // IntelliCAD's own name, icad, though built on the ODA's Teigha.
+    let progecad = info(
+        "<ProductInformation name =\"icad\" CompanyName = \"Open Design Alliance\"          build_version=\"0.0\" registry_version=\"24.12\" install_id_string=\"ODA\"          registry_localeID=\"1033\"/>",
+        "Teigha(R) 24.12.0.0",
+        "This file was last saved by an Open Design Alliance (ODA) application or an ODA          licensed application.",
+    );
+    assert_eq!(Producer::of(Some(&progecad)), Producer::IntelliCad);
     // The others, by the names they give themselves (to confirm).
     for (name, producer) in [
         ("progeCAD 2026 Professional", Producer::IntelliCad),

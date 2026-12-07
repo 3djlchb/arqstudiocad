@@ -72,7 +72,9 @@ impl Producer {
         let has = |words: &[&str]| words.iter().any(|w| said.contains(w));
         if has(&["autocad", "autodesk"]) {
             Self::AutoCad
-        } else if has(&["progecad", "intellicad"]) {
+        } else if has(&["progecad", "intellicad"]) || product.eq_ignore_ascii_case("icad") {
+            // ProgeCAD's DWG names its product icad, IntelliCAD's own name,
+            // with the ODA's Teigha as its version: before the ODA.
             Self::IntelliCad
         } else if has(&["bricscad", "bricsys"]) {
             Self::BricsCad

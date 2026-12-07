@@ -33,7 +33,8 @@ Since 2026-11-26 (ADR 0045 delivery 1), from a DWG's AppInfo section:
 | AutoCAD | `name ="AutoCAD"`, a Trusted DWG comment | LibreDWG's 2004–2013 samples; Autodesk's 18 sample files, AutoCAD 17.0 to 18.1 |
 | The ODA's Teigha | `name ="Teigha®"`, an Open Design Alliance comment | LibreDWG's 2018 `Constraints.dwg` |
 | Ours | our product name, given by `product.py` | our own saves |
-| ProgeCAD, BricsCAD, ARES Commander, GstarCAD, Edificius, Vectorworks | to confirm: known by the names they give themselves | none yet |
+| ProgeCAD | `name ="icad"`, IntelliCAD's own name, with `CompanyName = "Open Design Alliance"`, the version `Teigha(R) 24.12.0.0` and the ODA's comment; known by `icad`, before the ODA's Teigha | ProgeCAD 2026 Professional's DWG 2018, saved on the Windows laptop (2026-12-06); its DXF names nobody |
+| BricsCAD, ARES Commander, GstarCAD, Edificius, Vectorworks | to confirm: known by the names they give themselves | none yet |
 
 A DXF, and a DWG before 2004, carry no AppInfo: their producer is unknown.
 
