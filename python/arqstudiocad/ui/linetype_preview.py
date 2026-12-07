@@ -4,24 +4,34 @@ from functools import cache
 from itertools import pairwise
 
 from PySide6.QtCore import QPointF, Qt
-from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QIcon, QPainter, QPalette, QPen, QPixmap
+from PySide6.QtWidgets import QApplication
 
 from arqstudiocad.ui.panel_style import steady_icon
 from arqstudiocad.ui.shx_shapes import shape_strokes
 
 
-@cache
 def linetype_preview(
     pattern: tuple[float, ...],
     complex_items: tuple[tuple[int, str, str, str, float, float, str, float, float], ...] = (),
 ) -> QIcon:
-    """Returns a compact preview for a dash/gap/dot/text/shape pattern."""
+    """Returns a compact preview for a dash/gap/dot/text/shape pattern, in
+    the theme's text color, so it reads on both themes."""
+    color = QApplication.palette().color(QPalette.ColorRole.Text).name()
+    return _preview(pattern, complex_items, color)
+
+
+@cache
+def _preview(
+    pattern: tuple[float, ...],
+    complex_items: tuple[tuple[int, str, str, str, float, float, str, float, float], ...],
+    color: str,
+) -> QIcon:
     pixmap = QPixmap(64, 16)
     pixmap.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    color = QColor(190, 190, 190)
-    painter.setPen(QPen(color, 1.4))
+    painter.setPen(QPen(QColor(color), 1.4))
     by_segment = {item[0]: item for item in complex_items}
     if not pattern:
         painter.drawLine(2, 8, 62, 8)

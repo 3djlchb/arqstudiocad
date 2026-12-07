@@ -713,7 +713,9 @@ class BlocksPanel(QDockWidget):
         self.details.restyle()
         # Previews are drawn over the theme's Base color: drawn again.
         self.previews.clear()
-        colors = self.palette()
+        # The application's, the theme just set: the panel's own may still
+        # hold the last theme's.
+        colors = QApplication.palette(self)
         muted = colors.color(QPalette.ColorRole.PlaceholderText).name()
         window = colors.color(QPalette.ColorRole.Window).name()
         button = colors.color(QPalette.ColorRole.Button).name()
