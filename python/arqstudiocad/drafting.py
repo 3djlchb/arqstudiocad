@@ -14,7 +14,10 @@ class Drafting:
         self._bus = bus
         self._osnap = True
         self._snaps = DEFAULT_SNAPS
+        #: The same, in AutoCAD's order: asked for at every cursor move.
+        self._ordered = _ordered(DEFAULT_SNAPS)
         self._ortho = False
+        self._otrack = True
         #: Where the cursor is, in world coordinates: the direction of a
         #: distance typed alone (direct distance entry).
         self.cursor: Point | None = None
@@ -30,12 +33,27 @@ class Drafting:
     @property
     def snaps(self) -> tuple[str, ...]:
         """The running snaps chosen, by AutoCAD's key, in AutoCAD's order."""
-        return tuple(k for k in SNAP_KEYS if k in self._snaps)
+        return self._ordered
 
     @property
     def ortho(self) -> bool:
         """Whether ORTHO is on (F8)."""
         return self._ortho
+
+    @property
+    def otrack(self) -> bool:
+        """Whether object snap tracking is on (F11), as AutoCAD's at first."""
+        return self._otrack
+
+    def tracking(self, snaps: tuple[str, ...] | None = None) -> tuple[bool, bool, bool]:
+        """What tracks the next point: object snap tracking (on, with the
+        running snaps on, or with a snap typed for it), Extension and
+        Parallel (running or typed). ``snaps``: :meth:`active_snaps`, if
+        the caller has it already."""
+        if snaps is None:
+            snaps = self.active_snaps()
+        otrack = self._otrack and bool(snaps)
+        return otrack, "EXT" in snaps, "PAR" in snaps
 
     def active_snaps(self) -> tuple[str, ...]:
         """The snaps that apply to the next point: the typed one (none for
@@ -58,6 +76,12 @@ class Drafting:
             raise ValueError(f"unknown object snaps: {sorted(unknown)}")
         if frozenset(keys) != self._snaps:
             self._snaps = frozenset(keys)
+            self._ordered = _ordered(self._snaps)
+            self._publish()
+
+    def set_otrack(self, on: bool) -> None:
+        if on != self._otrack:
+            self._otrack = on
             self._publish()
 
     def set_ortho(self, on: bool) -> None:
@@ -66,7 +90,11 @@ class Drafting:
             self._publish()
 
     def _publish(self) -> None:
-        self._bus.publish(DraftingChanged(self._osnap, self.snaps, self._ortho))
+        self._bus.publish(DraftingChanged(self._osnap, self.snaps, self._ortho, self._otrack))
+
+
+def _ordered(keys: frozenset[str]) -> tuple[str, ...]:
+    return tuple(k for k in SNAP_KEYS if k in keys)
 
 
 def snaps_text(keys: tuple[str, ...] | frozenset[str]) -> str:

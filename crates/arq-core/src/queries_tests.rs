@@ -104,6 +104,11 @@ fn queries_ignore_layer_state() {
         .unwrap()
         .is_none()
     );
+    assert!(cad.track_curve(p(0.0, 0.0), 0.5).unwrap().is_none());
+    assert!(
+        cad.track_curve(p(0.0, 0.0), f64::NAN).is_err(),
+        "a bad aperture"
+    );
     assert!(cad.bounds().is_some());
 }
 
@@ -171,6 +176,11 @@ fn indexed_interactions_match_the_exact_full_drawing_queries() {
                 cad.pick(cursor, aperture).unwrap(),
                 cad.document().pick(cursor, aperture),
                 "pick at {cursor:?} with aperture {aperture}"
+            );
+            assert_eq!(
+                cad.track_curve(cursor, aperture).unwrap(),
+                cad.document().track_curve(cursor, aperture),
+                "tracking curve at {cursor:?} with aperture {aperture}"
             );
             for active_modes in modes {
                 assert_eq!(

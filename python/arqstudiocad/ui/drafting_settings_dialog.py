@@ -1,7 +1,8 @@
 """Drafting Settings (DSETTINGS), as AutoCAD's: this version holds its
-Object Snap tab (milestone 02.16), whether the running snaps are on (F3) and
-which, each with its AutoSnap marker, in AutoCAD's two columns, with Select
-All and Clear All. OK gives the choice to the session's
+Object Snap tab (milestone 02.16): whether the running snaps are on (F3),
+whether object snap tracking is (F11), and which snaps, each with its
+AutoSnap marker, in AutoCAD's two columns, with Select All and Clear All.
+OK gives the choice to the session's
 :class:`~arqstudiocad.drafting.Drafting`; Cancel leaves it as it was."""
 
 from PySide6.QtWidgets import (
@@ -24,7 +25,7 @@ from arqstudiocad.ui.snap_menu import marker_icon
 from arqstudiocad.ui.viewport import snap_name
 
 #: The first column's snaps, as AutoCAD's; the others go in the second.
-FIRST_COLUMN = 7
+FIRST_COLUMN = 8
 
 
 class DraftingSettingsDialog(QDialog):
@@ -38,6 +39,11 @@ class DraftingSettingsDialog(QDialog):
 
         self.osnap_box = QCheckBox(tr("Object Snap On (F3)"))
         self.osnap_box.setChecked(drafting.osnap)
+        self.otrack_box = QCheckBox(tr("Object Snap Tracking On (F11)"))
+        self.otrack_box.setChecked(drafting.otrack)
+        switches = QHBoxLayout()
+        switches.addWidget(self.osnap_box)
+        switches.addWidget(self.otrack_box)
 
         modes = QGroupBox(tr("Object Snap modes"))
         grid = QGridLayout(modes)
@@ -68,7 +74,7 @@ class DraftingSettingsDialog(QDialog):
         page = QWidget()
         page.setObjectName("object_snap_tab")
         page_layout = QVBoxLayout(page)
-        page_layout.addWidget(self.osnap_box)
+        page_layout.addLayout(switches)
         page_layout.addLayout(body)
         self.tabs = QTabWidget()
         self.tabs.addTab(page, tr("Object Snap"))
@@ -89,6 +95,7 @@ class DraftingSettingsDialog(QDialog):
         """OK: the session's drafting takes the choice."""
         self._drafting.set_snaps(self.chosen())
         self._drafting.set_osnap(self.osnap_box.isChecked())
+        self._drafting.set_otrack(self.otrack_box.isChecked())
         super().accept()
 
     def _check_all(self, on: bool) -> None:

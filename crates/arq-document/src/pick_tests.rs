@@ -1019,3 +1019,63 @@ fn whole_object_snaps_wait_for_their_mode() {
     assert_eq!(snap_in(&doc, 10.9, 5.1, &[Center, GeometricCenter]), None);
     assert_eq!(snap_in(&doc, 21.0, 0.1, &[Insertion]), None);
 }
+
+// Object snap tracking's curves (milestone 02.16)
+
+fn tracked(doc: &Document, x: f64, y: f64, aperture: f64) -> Option<crate::pick::TrackCurve> {
+    doc.track_curve(p(x, y), aperture)
+}
+
+#[test]
+fn tracking_finds_the_line_or_arc_under_the_cursor() {
+    use crate::pick::TrackCurve;
+    let s = sample();
+    match tracked(&s.doc, 2.0, 0.3, 0.5) {
+        Some(TrackCurve::Line(l)) => {
+            assert!(near(l.start(), p(0.0, 0.0)) && near(l.end(), p(10.0, 0.0)));
+        }
+        other => panic!("the line, not {other:?}"),
+    }
+    match tracked(&s.doc, 30.0, 2.2, 0.5) {
+        Some(TrackCurve::Arc(a)) => {
+            assert!(near(a.center(), p(30.0, 0.0)));
+            assert!((a.radius() - 2.0).abs() < 1e-12);
+            assert!(a.start_angle().abs() < 1e-12 && (a.end_angle() - PI).abs() < 1e-12);
+        }
+        other => panic!("the arc, not {other:?}"),
+    }
+}
+
+#[test]
+fn tracking_finds_a_blocks_segments_but_not_circles_texts_or_hidden_lines() {
+    use crate::pick::TrackCurve;
+    let s = sample();
+    // The door block draws (10,5)-(11,5): one of its segments.
+    match tracked(&s.doc, 10.5, 5.1, 0.3) {
+        Some(TrackCurve::Line(l)) => assert!(near(l.start(), p(10.0, 5.0))),
+        other => panic!("the block's segment, not {other:?}"),
+    }
+    assert_eq!(
+        tracked(&s.doc, 22.0, 0.0, 0.3),
+        None,
+        "a circle has no ends"
+    );
+    assert_eq!(tracked(&s.doc, 40.2, 0.2, 0.1), None, "a text");
+    assert_eq!(tracked(&s.doc, 5.0, 10.0, 0.3), None, "on an off layer");
+    assert_eq!(tracked(&s.doc, 5.0, 20.0, 0.3), None, "on a frozen layer");
+    assert_eq!(tracked(&s.doc, 2.0, 3.0, 0.5), None, "nothing that close");
+    assert_eq!(tracked(&s.doc, 2.0, 0.0, f64::NAN), None);
+    assert_eq!(tracked(&s.doc, 2.0, 0.0, -1.0), None);
+}
+
+#[test]
+fn tracking_takes_the_closest_curve() {
+    use crate::pick::TrackCurve;
+    let s = sample();
+    // Near where the crossing line (5,-5)-(5,5) meets the first one,
+    // closer to the crossing line.
+    match tracked(&s.doc, 5.1, 0.4, 1.0) {
+        Some(TrackCurve::Line(l)) => assert!(near(l.start(), p(5.0, -5.0))),
+        other => panic!("the crossing line, not {other:?}"),
+    }
+}

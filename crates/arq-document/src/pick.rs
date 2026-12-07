@@ -10,7 +10,7 @@ use arq_geometry::snap::{
     SnapKind, SnapPoint, intersection_points, key_points, nearest_point, perpendicular_points,
     tangent_points,
 };
-use arq_geometry::{Bounds2, Geometry2, Line, Point2, SelectionPolygon, Tolerance};
+use arq_geometry::{Arc, Bounds2, Geometry2, Line, Point2, SelectionPolygon, Tolerance};
 
 use crate::document::Document;
 use crate::drawing::{DrawItem, Shape};
@@ -313,6 +313,78 @@ impl Document {
         }
         None
     }
+}
+
+/// A straight or circular segment drawn under the cursor, for object snap
+/// tracking (milestone 02.16): Extension follows a line or an arc past its
+/// ends, Parallel a line's direction. A polyline's or a block's segments
+/// count one by one, as they are drawn.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TrackCurve {
+    /// A line, or a polyline's straight segment.
+    Line(Line),
+    /// An arc, or a polyline's bulged segment.
+    Arc(Arc),
+}
+
+impl Document {
+    /// The line or arc drawn closest to `cursor`, within `aperture` (world
+    /// units); on a tie, the one drawn last. `None` if none is that close,
+    /// or the aperture is not a finite distance.
+    pub fn track_curve(&self, cursor: Point2, aperture: f64) -> Option<TrackCurve> {
+        if !(aperture.is_finite() && aperture >= 0.0) {
+            return None;
+        }
+        track_curve_among(self.drawing_all(), cursor, aperture)
+    }
+
+    /// [`Document::track_curve`] among broad-phase candidates supplied in
+    /// drawing order.
+    pub fn track_curve_candidates(
+        &self,
+        cursor: Point2,
+        aperture: f64,
+        candidates: &[EntityId],
+    ) -> Option<TrackCurve> {
+        if !(aperture.is_finite() && aperture >= 0.0) {
+            return None;
+        }
+        track_curve_among(self.drawing_entities(candidates), cursor, aperture)
+    }
+}
+
+fn track_curve_among(
+    drawings: Vec<(EntityId, Vec<DrawItem>)>,
+    cursor: Point2,
+    aperture: f64,
+) -> Option<TrackCurve> {
+    let mut best: Option<(TrackCurve, f64)> = None;
+    for (_, items) in &drawings {
+        // A text's letters are drawn as lines after its box: not segments.
+        let mut texts: Vec<Bounds2> = Vec::new();
+        for item in items {
+            let (curve, d) = match item.shape {
+                Shape::Text(b) => {
+                    texts.push(b);
+                    continue;
+                }
+                Shape::Line(l) if texts.iter().any(|b| in_box(*b, l)) => continue,
+                Shape::Line(l) => (TrackCurve::Line(l), l.distance_to(cursor)),
+                Shape::Arc(a) => (TrackCurve::Arc(a), a.distance_to(cursor)),
+                _ => continue,
+            };
+            // `<=`: on a tie, the one drawn later.
+            if d <= aperture && best.is_none_or(|(_, b)| d <= b) {
+                best = Some((curve, d));
+            }
+        }
+    }
+    best.map(|(curve, _)| curve)
+}
+
+/// Whether a line lies in a text's box: one of its letters' strokes.
+fn in_box(b: Bounds2, l: Line) -> bool {
+    b.contains_point(l.start(), TOL) && b.contains_point(l.end(), TOL)
 }
 
 /// [`Document::pick`] among shapes drawn elsewhere: in a view's plane

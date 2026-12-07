@@ -106,19 +106,46 @@ camera's transform, so hovering and selecting never re-render the drawing.
   drawing: as their keys, not `OSMODE`'s bits, so a snap added later needs
   none, and a key a version does not know is left out.
 - At a point prompt, typing a mode's English key (`END`, `MID`, `CEN`,
-  `GCE`, `NOD`, `QUA`, `INT`, `INS`, `PER`, `TAN`, `NEA`) forces it for
-  that point, and `NON` (or `NONE`) turns the snaps off for it. Since
-  milestone 02.16 (2026-12-07), `FROM` (a base point, then an offset from
-  it) and `M2P` (or `MTP`: the middle of two points) give the point from
-  others, and Shift or Ctrl + right-click opens AutoCAD's object snap menu
-  with all of them, which types the chosen key on the command line.
+  `GCE`, `NOD`, `QUA`, `INT`, `EXT`, `INS`, `PER`, `TAN`, `NEA`, `PAR`)
+  forces it for that point, and `NON` (or `NONE`) turns the snaps off for
+  it. Since milestone 02.16 (2026-12-07), `FROM` (a base point, then an
+  offset from it) and `M2P` (or `MTP`: the middle of two points) give the
+  point from others, and Shift or Ctrl + right-click opens AutoCAD's object
+  snap menu with all of them, which types the chosen key on the command
+  line.
 - Snaps work on blocks and polylines too, through their drawn segments, and
   between any two entities for intersections. They are computed in Rust
   within an aperture in pixels around the cursor; the marker is AutoCAD's
   glyph for the kind, with its translated name beside it.
 - **ORTHO**, on and off with **F8** and from the status bar, keeps the next
-  point horizontal or vertical from the last one. Polar and object tracking
-  come later.
+  point horizontal or vertical from the last one. Polar tracking comes
+  later (milestone 02.17).
+- **Object snap tracking** *(milestone 02.16, 2026-12-07)*, on and off with
+  **F11**, from the status bar and in Drafting Settings, on at first and
+  kept in the user's settings as AutoCAD keeps `AUTOSNAP`:
+  - with the running snaps on, resting the cursor on a snap point for a
+    moment (400 ms) **acquires** it, shown by a small plus; resting on it
+    again lets it go; at most seven are kept, and all are let go when the
+    command ends;
+  - each acquired point gives a horizontal and a vertical **alignment
+    path** (AutoCAD's "track orthogonally only"); a path within the
+    aperture takes the point onto it, two crossing near the cursor give
+    their crossing; the paths are drawn dotted and a tooltip gives each
+    one's snap, distance and angle (`Endpoint: 25 < 90°`);
+  - **Extension** (`EXT`) and **Parallel** (`PAR`), running snaps and typed
+    keys like the others: an endpoint acquired at the end of a line or arc
+    also gives its extension, past the line's end or round the arc's
+    circle; resting on a line acquires its direction, and once there is a
+    last point, the path through it parallel to the line is offered;
+  - a snap point under the cursor wins over tracking, and tracking over
+    ORTHO;
+  - in the plan, at the commands' point prompts; not yet for ID's points
+    read in space nor in the 3D views.
+
+  The core finds the line or arc under the cursor, blocks' and polylines'
+  segments included and texts' letters left out
+  (`Document::track_curve`); acquiring and the paths are the
+  application's, as ORTHO is.
 
 ### D6 — Typing points and values *(maintainer)*
 

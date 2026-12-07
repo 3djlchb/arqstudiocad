@@ -10,7 +10,7 @@ use arq_geometry::{Bounds2, Point2, SelectionPolygon};
 
 use crate::error::{CadError, CadResult};
 use crate::history::CadDocument;
-use crate::{EntityId, Grip};
+use crate::{EntityId, Grip, TrackCurve};
 
 impl CadDocument {
     /// The box around every model-space entity that has plan bounds; `None`
@@ -230,6 +230,21 @@ impl CadDocument {
         Ok(self
             .document()
             .snap_candidates(cursor, aperture, modes, from, &candidates))
+    }
+
+    /// The line or arc drawn under `cursor` within `aperture` (world
+    /// units), for object snap tracking's Extension and Parallel
+    /// (milestone 02.16). See
+    /// [`Document::track_curve`](arq_document::Document::track_curve).
+    pub fn track_curve(&self, cursor: Point2, aperture: f64) -> CadResult<Option<TrackCurve>> {
+        check_aperture(aperture)?;
+        let Some(area) = aperture_area(cursor, aperture) else {
+            return Ok(self.document().track_curve(cursor, aperture));
+        };
+        let candidates = self.query_entities(area);
+        Ok(self
+            .document()
+            .track_curve_candidates(cursor, aperture, &candidates))
     }
 }
 

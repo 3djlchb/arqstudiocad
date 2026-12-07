@@ -253,12 +253,13 @@ class CommandPrompt(Event):
 
 @dataclass(frozen=True, slots=True)
 class DraftingChanged(Event):
-    """The running object snaps (on and which, by AutoCAD's key) or ORTHO
-    changed (ADR 0016 D5)."""
+    """The running object snaps (on and which, by AutoCAD's key), ORTHO or
+    object snap tracking changed (ADR 0016 D5)."""
 
     osnap: bool
     snaps: tuple[str, ...]
     ortho: bool
+    otrack: bool
 
 
 @dataclass(frozen=True, slots=True)

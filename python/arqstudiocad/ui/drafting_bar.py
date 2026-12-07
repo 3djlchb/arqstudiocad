@@ -1,5 +1,6 @@
 """The status bar's drafting switches (ADR 0016 D5): running object snaps
-(F3; a right click chooses which) and ORTHO (F8), shown and changed as the
+(F3; a right click chooses which), object snap tracking (F11) and ORTHO
+(F8), shown and changed as the
 session's :class:`~arqstudiocad.drafting.Drafting` says; the active
 drawing's Show/Hide Lineweight (ADR 0047 D1); and Show/Hide Transparency,
 the user's (ADR 0048 D1). Each shows its
@@ -28,8 +29,8 @@ if TYPE_CHECKING:
 
 
 class DraftingBar(QWidget):
-    """OSNAP and ORTHO buttons; their actions carry F3 and F8, so the window
-    that adds them gets the shortcuts."""
+    """OSNAP, OTRACK and ORTHO buttons; their actions carry F3, F11 and F8,
+    so the window that adds them gets the shortcuts."""
 
     def __init__(
         self, drafting: Drafting, events: QtEventBridge, parent: QWidget | None = None
@@ -43,6 +44,12 @@ class DraftingBar(QWidget):
         self.osnap_action.setShortcut(QKeySequence(Qt.Key.Key_F3))
         self.osnap_action.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
         self.osnap_action.toggled.connect(drafting.set_osnap)
+
+        self.otrack_action = QAction(self)
+        self.otrack_action.setCheckable(True)
+        self.otrack_action.setShortcut(QKeySequence(Qt.Key.Key_F11))
+        self.otrack_action.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
+        self.otrack_action.toggled.connect(drafting.set_otrack)
 
         self.ortho_action = QAction(self)
         self.ortho_action.setCheckable(True)
@@ -69,9 +76,11 @@ class DraftingBar(QWidget):
         self.osnap_button.customContextMenuRequested.connect(
             lambda at: popup(self.snaps_menu, self.osnap_button.mapToGlobal(at))
         )
+        self.otrack_button = QToolButton()
+        self.otrack_button.setDefaultAction(self.otrack_action)
         self.ortho_button = QToolButton()
         self.ortho_button.setDefaultAction(self.ortho_action)
-        for button in (self.osnap_button, self.ortho_button):
+        for button in (self.osnap_button, self.otrack_button, self.ortho_button):
             button.setIconSize(QSize(18, 18))
             # On: the selection focus, as a ribbon toggle's (ADR 0025 D2).
             button.setStyleSheet(toggle_focus_style())
@@ -80,9 +89,10 @@ class DraftingBar(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(2)
         layout.addWidget(self.osnap_button)
+        layout.addWidget(self.otrack_button)
         layout.addWidget(self.ortho_button)
 
-        self._show(DraftingChanged(drafting.osnap, drafting.snaps, drafting.ortho))
+        self._show(DraftingChanged(drafting.osnap, drafting.snaps, drafting.ortho, drafting.otrack))
         events.drafting_changed.connect(self._show)
         self.retranslate()
 
@@ -92,6 +102,7 @@ class DraftingBar(QWidget):
         name stays the tooltip's and the accessible one."""
         for switch, action, button in (
             ("OSNAP", self.osnap_action, self.osnap_button),
+            ("OTRACK", self.otrack_action, self.otrack_button),
             ("ORTHO", self.ortho_action, self.ortho_button),
         ):
             icon = drafting_icon(switch, theme)
@@ -105,6 +116,10 @@ class DraftingBar(QWidget):
     def retranslate(self) -> None:
         self.osnap_action.setText(tr("OSNAP"))
         self.osnap_action.setToolTip(tr("Object snaps (F3). Right-click to choose them."))
+        self.otrack_action.setText(tr("OTRACK"))
+        self.otrack_action.setToolTip(
+            tr("Object snap tracking (F11): pause over a snap point to track from it.")
+        )
         self.ortho_action.setText(tr("ORTHO"))
         self.ortho_action.setToolTip(tr("Orthogonal mode (F8)"))
         for key, action in self.snap_actions.items():
@@ -113,7 +128,11 @@ class DraftingBar(QWidget):
 
     def _show(self, event: DraftingChanged) -> None:
         """Shows the drafting state without echoing it back."""
-        for action, on in [(self.osnap_action, event.osnap), (self.ortho_action, event.ortho)]:
+        for action, on in [
+            (self.osnap_action, event.osnap),
+            (self.otrack_action, event.otrack),
+            (self.ortho_action, event.ortho),
+        ]:
             action.blockSignals(True)
             action.setChecked(on)
             action.blockSignals(False)

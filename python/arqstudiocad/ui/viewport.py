@@ -57,7 +57,7 @@ import time
 from collections.abc import Callable
 from typing import Literal, NamedTuple
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QColor,
     QContextMenuEvent,
@@ -101,10 +101,22 @@ from arqstudiocad.core import (
 from arqstudiocad.drafting import Drafting
 from arqstudiocad.events import Drag
 from arqstudiocad.i18n import tr
-from arqstudiocad.points import Point, ortho
+from arqstudiocad.points import TRACKING_SNAPS, Point, ortho
+from arqstudiocad.tracking import (
+    Acquired,
+    AcquiredParallel,
+    AcquiredPoint,
+    ArcExtension,
+    ArcPath,
+    LineExtension,
+    LinePath,
+    Tracked,
+    Tracker,
+)
 from arqstudiocad.ui.block_drag import dragged_block
 from arqstudiocad.ui.crosshair import Crosshair, crosshair_rects, crosshair_strokes
 from arqstudiocad.ui.linetype_render import linetype_shape_glyphs
+from arqstudiocad.ui.number_format import number_locale
 from arqstudiocad.ui.overlay import (
     RGBA,
     Fill,
@@ -158,6 +170,13 @@ FILL_ALPHA = 40
 SNAP_PIXELS = 10
 #: Half the size of a snap marker, in logical pixels.
 MARKER_PIXELS = 6
+#: No tracking: object snap tracking, Extension and Parallel all off.
+_NO_TRACKING = (False, False, False)
+#: How long the cursor rests on a snap point before object snap tracking
+#: acquires it, in milliseconds (milestone 02.16).
+ACQUIRE_MS = 400
+#: Half the size of an acquired point's plus sign, in logical pixels.
+ACQUIRED_PIXELS = 4
 #: Half the side of a grip, in logical pixels (AutoCAD's GRIPSIZE is 5).
 GRIP_PIXELS = 5
 #: The hot grip, the one being edited (AutoCAD's red).
@@ -184,12 +203,26 @@ def snap_name(kind: str) -> str:
         "NOD": tr("Node"),
         "QUA": tr("Quadrant"),
         "INT": tr("Intersection"),
+        "EXT": tr("Extension"),
         "INS": tr("Insertion"),
         "PER": tr("Perpendicular"),
         "TAN": tr("Tangent"),
         "NEA": tr("Nearest"),
+        "PAR": tr("Parallel"),
     }
     return names.get(kind, kind)
+
+
+def tracking_label(tracked: Tracked) -> str:
+    """Object snap tracking's tooltip, as AutoCAD's: each path's snap, its
+    distance from where it starts and its angle, ``Endpoint: 12.5 < 0°``;
+    at a crossing of two paths, their angles alone."""
+    locale = number_locale()
+    parts = []
+    for kind, distance, angle in tracked.labels:
+        shown = "" if distance is None else locale.toString(distance, "g", 10) + " "
+        parts.append(f"{snap_name(kind)}: {shown}< {locale.toString(angle, 'g', 10)}°")
+    return ", ".join(parts)
 
 
 #: Seconds within which a keyboard context-menu event follows the Shift+F10
@@ -314,6 +347,17 @@ class Viewport(QWidget):
         self._target: Point | None = None
         self._snap: CadSnap | None = None
         self._dragged: Drag | None = None  # what follows the cursor from the base
+        # Object snap tracking (milestone 02.16): what is acquired, where
+        # it takes the point now, and what the cursor rests on, acquired
+        # once it has rested there ACQUIRE_MS.
+        self._tracker = Tracker()
+        self._tracked: Tracked | None = None
+        self._pending: Acquired | None = None
+        self._aimed_at: QPointF | None = None
+        self._acquire_timer = QTimer(self)
+        self._acquire_timer.setSingleShot(True)
+        self._acquire_timer.setInterval(ACQUIRE_MS)
+        self._acquire_timer.timeout.connect(self._acquire)
         # Grips of the selection, and the one being edited.
         self._grips: tuple[CadGrip, ...] = ()
         self._hot: CadGrip | None = None
@@ -471,6 +515,8 @@ class Viewport(QWidget):
         self._entity_path = []
         self._fence_anchor = None
         self._press = self._band = None
+        self._acquire_timer.stop()
+        self._pending = self._tracked = None
         if self._asking:
             self._asking, self._base, self._target, self._snap = False, None, None, None
             self.update()
@@ -832,6 +878,8 @@ class Viewport(QWidget):
         self.update()
 
     def leaveEvent(self, event: object) -> None:  # noqa: N802 (Qt API)
+        self._acquire_timer.stop()
+        self._pending = None
         self._set_hover(None)
         self._move_crosshair(None)
 
@@ -988,19 +1036,121 @@ class Viewport(QWidget):
             return
         world = self.view.to_world(*self._physical(position))
         snaps = self.drafting.active_snaps() if self.drafting is not None else ()
+        # Extension and Parallel are tracking's, not the core's.
+        point_snaps = [k for k in snaps if k not in TRACKING_SNAPS]
+        aperture = SNAP_PIXELS * self.devicePixelRatioF() / self.view.scale
         found = None
-        if snaps:
-            aperture = SNAP_PIXELS * self.devicePixelRatioF() / self.view.scale
-            found = self.document.snap(world, aperture, list(snaps), last_point=self._base)
+        if point_snaps:
+            found = self.document.snap(world, aperture, point_snaps, last_point=self._base)
+        self._aimed_at = position
+        switches = self.drafting.tracking(snaps) if self.drafting is not None else _NO_TRACKING
+        self._watch(world, aperture, found, switches)
+        tracked = self._track(world, aperture, switches) if found is None else None
         if found is not None:
             target = found.point
+        elif tracked is not None:
+            target = tracked.point
         elif self.drafting is not None and self.drafting.ortho and self._base is not None:
             target = ortho(self._base, world)
         else:
             target = world
-        if (target, found) != (self._target, self._snap):
-            self._target, self._snap = target, found
+        if (target, found, tracked) != (self._target, self._snap, self._tracked):
+            self._target, self._snap, self._tracked = target, found, tracked
             self.update()
+
+    # Object snap tracking (milestone 02.16)
+
+    def _track(
+        self, world: Point, aperture: float, switches: tuple[bool, bool, bool]
+    ) -> Tracked | None:
+        """Where tracking takes the point; ``switches``: object snap
+        tracking, Extension and Parallel, each on or off."""
+        otrack, ext, par = switches
+        if not (otrack or ext or par) or not self._tracker.acquired:
+            return None
+        return self._tracker.track(
+            world, aperture, otrack=otrack, ext=ext, par=par, base=self._base
+        )
+
+    def _watch(
+        self,
+        world: Point,
+        aperture: float,
+        found: CadSnap | None,
+        switches: tuple[bool, bool, bool],
+    ) -> None:
+        """What the cursor rests on, acquired if it stays there: the snap
+        point under it; or, for Parallel, the line under it."""
+        otrack, ext, par = switches
+        candidate: Acquired | None = None
+        if found is not None and found.kind != "NEA" and (otrack or ext):
+            extension = self._extension(world, aperture, found) if ext else None
+            if otrack or extension is not None:
+                candidate = AcquiredPoint(found.kind, found.point, extension)
+        elif par and self._base is not None and (found is None or found.kind == "NEA"):
+            curve = self.document.track_curve(world, aperture)
+            if curve is not None and curve[0] == "line":
+                candidate = AcquiredParallel(curve[1], curve[2], world)
+        if candidate != self._pending:
+            self._pending = candidate
+            if candidate is None:
+                self._acquire_timer.stop()
+            else:
+                self._acquire_timer.start()
+
+    def _extension(
+        self, world: Point, aperture: float, found: CadSnap
+    ) -> LineExtension | ArcExtension | None:
+        """The extension past ``found``'s point, when it ends the line or
+        arc under the cursor."""
+        if found.kind != "END":
+            return None
+        curve = self.document.track_curve(world, aperture)
+        if curve is None:
+            return None
+        tolerance = aperture * 1e-6
+
+        def at(p: Point) -> bool:
+            return math.dist(p, found.point) <= tolerance
+
+        if curve[0] == "line":
+            _, start, end = curve
+            if at(end):
+                return LineExtension(start, end)
+            return LineExtension(end, start) if at(start) else None
+        _, center, radius, start_angle, end_angle = curve
+        for angle in (start_angle, end_angle):
+            point = (center[0] + radius * math.cos(angle), center[1] + radius * math.sin(angle))
+            if at(point):
+                return ArcExtension(center, radius, start_angle, end_angle, found.point)
+        return None
+
+    def _acquire(self) -> None:
+        """The cursor rested on what :meth:`_watch` saw: it is acquired, or
+        let go if it was."""
+        if self._pending is None or not self._asking:
+            return
+        self._tracker.toggle(self._pending)
+        if self._aimed_at is not None:
+            self._aim(self._aimed_at)
+        self.update()
+
+    @property
+    def acquired(self) -> tuple[Acquired, ...]:
+        """The points and lines object snap tracking has acquired."""
+        return self._tracker.acquired
+
+    @property
+    def tracked(self) -> Tracked | None:
+        """Where object snap tracking takes the point now, if it does."""
+        return self._tracked
+
+    def clear_tracking(self) -> None:
+        """The command ended: nothing stays acquired, as AutoCAD's."""
+        self._tracker.clear()
+        self._acquire_timer.stop()
+        self._pending = self._tracked = None
+        self.update()
 
     # Helpers
 
@@ -1257,6 +1407,7 @@ class Viewport(QWidget):
                     )
                 )
             return
+        self._acquired_items(out)
         if self._target is None:
             return
         at = self.screen_point(self._target)
@@ -1269,6 +1420,65 @@ class Viewport(QWidget):
             out.items.extend(marker(self._snap.kind, to, MARKER_PIXELS, color, 2.0))
             label = (at.x() + MARKER_PIXELS + 4, at.y() - MARKER_PIXELS - 4)
             out.labels.append(Label(label, snap_name(self._snap.kind), color))
+        elif self._tracked is not None:
+            self._tracked_items(out, self._tracked)
+
+    def _acquired_items(self, out: Overlay) -> None:
+        """A small plus on each acquired point, and the Parallel glyph where
+        a line was acquired, as AutoCAD's."""
+        color = rgba(self._marker)
+        r = ACQUIRED_PIXELS
+        for item in self._tracker.acquired:
+            if isinstance(item, AcquiredPoint):
+                q = self.screen_point(item.point)
+                x, y = q.x(), q.y()
+                out.items.append(Stroke(((x - r, y), (x + r, y)), color, 1.0))
+                out.items.append(Stroke(((x, y - r), (x, y + r)), color, 1.0))
+            else:
+                q = self.screen_point(item.at)
+                out.items.extend(marker("PAR", (q.x(), q.y()), MARKER_PIXELS, color, 1.5))
+
+    def _tracked_items(self, out: Overlay, tracked: Tracked) -> None:
+        """The alignment paths, dotted, through the tracked point to the
+        view's edge; a small cross on the point; the tooltip."""
+        color = rgba(self._marker)
+        at = self.screen_point(tracked.point)
+        far = float(self.width() + self.height())
+        for path in tracked.paths:
+            if isinstance(path, LinePath):
+                o = self.screen_point(path.origin)
+                dx, dy = at.x() - o.x(), at.y() - o.y()
+                length = math.hypot(dx, dy)
+                if length == 0.0:
+                    continue
+                end = (at.x() + dx / length * far, at.y() + dy / length * far)
+                out.items.append(Stroke(((o.x(), o.y()), end), color, 1.0, dashed=True))
+            else:
+                out.items.append(
+                    Stroke(self._arc_path_pixels(path, tracked.point), color, 1.0, dashed=True)
+                )
+        r = ACQUIRED_PIXELS
+        x, y = at.x(), at.y()
+        out.items.append(Stroke(((x - r, y - r), (x + r, y + r)), color, 1.0))
+        out.items.append(Stroke(((x - r, y + r), (x + r, y - r)), color, 1.0))
+        label = (x + MARKER_PIXELS + 4, y + MARKER_PIXELS + 14)
+        out.labels.append(Label(label, tracking_label(tracked), color))
+
+    def _arc_path_pixels(self, path: ArcPath, point: Point) -> tuple[tuple[float, float], ...]:
+        """An arc's extension from its end to ``point``, round its circle."""
+        cx, cy = path.center
+        start = math.atan2(path.end[1] - cy, path.end[0] - cx)
+        stop = math.atan2(point[1] - cy, point[0] - cx)
+        sweep = (stop - start + math.pi) % math.tau - math.pi
+        steps = max(2, math.ceil(abs(sweep) / (math.pi / 36)))
+        pixels = []
+        for i in range(steps + 1):
+            angle = start + sweep * i / steps
+            q = self.screen_point(
+                (cx + path.radius * math.cos(angle), cy + path.radius * math.sin(angle))
+            )
+            pixels.append((q.x(), q.y()))
+        return tuple(pixels)
 
     def screen_point(self, point: Point) -> QPointF:
         """Where a point of the XY plane is seen, in logical pixels, in any

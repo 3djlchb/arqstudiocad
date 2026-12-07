@@ -19,7 +19,7 @@ use arq_core::{
     BlockData, BlockDefinition, BlockObjects, CadApplication as CoreApplication,
     CadChangeSet as ChangeSet, CadDocument as CoreDocument, CadError, ClashChoice, Currencies,
     DocumentId, EntityId, LayerId, LinetypeComplexContent, LinetypeComplexDefinition,
-    LinetypeDefinition, LinetypeRotationMode, MatchSettings, Money,
+    LinetypeDefinition, LinetypeRotationMode, MatchSettings, Money, TrackCurve,
 };
 use arq_geometry::{Geometry2, Line, SelectionPolygon, Tolerance, selection_polygons};
 use pyo3::exceptions::{PyTypeError, PyValueError};
@@ -493,6 +493,29 @@ impl CadDocument {
             .read(|cad| cad.snap(cursor.0, aperture, &modes, from))?
             .py()?;
         Ok(found.map(CadSnap))
+    }
+
+    /// The line or arc drawn under `cursor` within `aperture` (world
+    /// units), for object snap tracking's Extension and Parallel (milestone
+    /// 02.16): `("line", start, end)` or `("arc", center, radius,
+    /// start_angle, end_angle)`, the arc counterclockwise, angles in
+    /// radians; None if there is none.
+    fn track_curve(&self, cursor: PyPoint, aperture: f64) -> PyResult<Option<PyTrackCurve>> {
+        let found = self.read(|cad| cad.track_curve(cursor.0, aperture))?.py()?;
+        Ok(found.map(|curve| match curve {
+            TrackCurve::Line(l) => PyTrackCurve::Line((
+                "line",
+                (l.start().x(), l.start().y()),
+                (l.end().x(), l.end().y()),
+            )),
+            TrackCurve::Arc(a) => PyTrackCurve::Arc((
+                "arc",
+                (a.center().x(), a.center().y()),
+                a.radius(),
+                a.start_angle(),
+                a.end_angle(),
+            )),
+        }))
     }
 
     /// The grips of `entity_ids` (ADR 0016 D7), entity by entity in the
@@ -2096,4 +2119,11 @@ fn combination(out: arq_core::Combined, changes: arq_core::CadChangeSet) -> Comb
         arq_core::Combination::Unreadable(ids) => ("unreadable", None, ids),
     };
     (code, solid, stopping, out.not_solids, CadChangeSet(changes))
+}
+
+/// [`TrackCurve`] as Python sees it: a tuple led by its kind.
+#[derive(IntoPyObject)]
+enum PyTrackCurve {
+    Line((&'static str, (f64, f64), (f64, f64))),
+    Arc((&'static str, (f64, f64), f64, f64, f64)),
 }

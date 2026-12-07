@@ -144,6 +144,19 @@ def marker(kind: str, at: XY, r: float, color: RGBA, width: float) -> list[Strok
                 closed=True,
             )
         ]
+    if kind == "EXT":
+        # A line running on in dashes, as AutoCAD's.
+        return [
+            line((x - r, y + r), (x - r / 3, y + r / 3)),
+            line((x, y), (x + r / 3, y - r / 3)),
+            line((x + 2 * r / 3, y - 2 * r / 3), (x + r, y - r)),
+        ]
+    if kind == "PAR":
+        # Two parallel strokes.
+        return [
+            line((x - r, y + r / 2), (x + r / 2, y - r)),
+            line((x - r / 2, y + r), (x + r, y - r / 2)),
+        ]
     # NEA: an hourglass
     return [line((x - r, y - r), (x + r, y - r), (x - r, y + r), (x + r, y + r), closed=True)]
 
