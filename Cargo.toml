@@ -86,5 +86,9 @@ opt-level = 3
 # overlaps keep upstream's, our changes adapted onto it
 # (docs/testing/acadrust-069-upgrade.md).
 # Immutable tag: arqstudiocad/on-e80876a.
+# An XRECORD the document adds answers to its dictionary as its reactor,
+# so ProgeCAD's AUDIT accepts a table's roundtrip record
+# (docs/testing/xrecord-reactors.md).
+# Immutable tag: arqstudiocad/on-e80876a-xrecord-reactors.
 # THIRD_PARTY.md lists the patches and provenance.
-acadrust = { git = "https://github.com/3djlchb/acadrust", rev = "05e0aea504853f9ab3520bec506d036402c89eff" }
+acadrust = { git = "https://github.com/3djlchb/acadrust", rev = "3a9f0df2c8d9d3894c06799ee348f961853b968a" }

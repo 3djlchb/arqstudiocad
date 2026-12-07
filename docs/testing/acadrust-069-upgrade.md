@@ -109,4 +109,7 @@ reference machine measures it too (AGENTS.md).
 2. DXF table cells without the 0x40000 value-present bit in group 91.
 3. The default dimension style's text style on `example_2000.dwg` (AUDIT).
 4. Tables written to DXF through upstream's round-trip content.
+   Checked 2026-12-06: ProgeCAD reopens them with the same entities, but
+   its AUDIT found the round-trip record invalid without its dictionary as
+   reactor, corrected in fork `3a9f0df` ([report](xrecord-reactors.md)).
 5. The R2004 lofted surface's extra modeler body.
