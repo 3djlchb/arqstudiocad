@@ -109,6 +109,12 @@ class CommandWindow(QDockWidget):
         empty line repeats the last command."""
         self._send()
 
+    def submit(self, text: str) -> None:
+        """``text`` typed and sent, as a menu that types for the user does
+        (the object snap menu): shown in the history as typed."""
+        self.input.setText(text)
+        self._send()
+
     def type_key(self, event: QKeyEvent) -> None:
         """A key typed elsewhere (the viewport): the command line takes it,
         shown if it was closed, as AutoCAD's does."""

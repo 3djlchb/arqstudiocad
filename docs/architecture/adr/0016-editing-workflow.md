@@ -100,7 +100,11 @@ camera's transform, so hovering and selecting never re-render the drawing.
   Midpoint, Center and Intersection are on by default.
 - At a point prompt, typing a mode's English key (`END`, `MID`, `CEN`,
   `GCE`, `NOD`, `QUA`, `INT`, `INS`, `PER`, `TAN`, `NEA`) forces it for
-  that point.
+  that point, and `NON` (or `NONE`) turns the snaps off for it. Since
+  milestone 02.16 (2026-12-07), `FROM` (a base point, then an offset from
+  it) and `M2P` (or `MTP`: the middle of two points) give the point from
+  others, and Shift or Ctrl + right-click opens AutoCAD's object snap menu
+  with all of them, which types the chosen key on the command line.
 - Snaps work on blocks and polylines too, through their drawn segments, and
   between any two entities for intersections. They are computed in Rust
   within an aperture in pixels around the cursor; the marker is AutoCAD's
