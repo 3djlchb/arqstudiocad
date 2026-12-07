@@ -138,7 +138,7 @@ def test_small_buttons_fill_columns_of_three_and_show_names_without_artwork(
         button, row, column, span = _position(modify, command)
         assert (row, column, span) == (index % ROWS, index // ROWS, 1), command
         assert button.height() == ROW_HEIGHT, command
-        if window.command_actions[command].icon().isNull():
+        if command in window.command_actions and window.command_actions[command].icon().isNull():
             assert button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonTextOnly, command
 
 

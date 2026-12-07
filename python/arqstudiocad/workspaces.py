@@ -8,7 +8,7 @@ Titles are functions calling ``tr()``, so they follow the language. No Qt
 here: discipline plugins declare theirs the same way.
 """
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from typing import Literal, get_args
 
@@ -31,6 +31,36 @@ class Toolbar:
     commands: tuple[str | None, ...]
 
 
+#: The start of a ribbon button's name that is a drop-down list only, not
+#: a command (AutoCAD's Array button).
+MENU_PREFIX = "menu:"
+
+
+def command_of(item: str) -> str:
+    """The command of a button or drop-down item: ``"CIRCLE 2P"``, the
+    circle by two points, is CIRCLE answered with 2P, as typed."""
+    return item.split(" ", 1)[0]
+
+
+@dataclass(frozen=True)
+class DropDown:
+    """A ribbon button's drop-down list (AutoCAD's split buttons;
+    maintainer, 2026-12-07). ``name`` is the button: a command, which a
+    click runs while its arrow opens the list, or a :data:`MENU_PREFIX`
+    name, which a click opens, shown as ``title``. ``items`` are commands,
+    or a command and the option it starts with (``"CIRCLE 2P"``)."""
+
+    name: str
+    items: tuple[str, ...]
+    title: Title | None = None
+
+    def __post_init__(self) -> None:
+        if self.name.startswith(MENU_PREFIX) and self.title is None:
+            raise ValueError(f"drop-down {self.name!r} needs a title")
+        if not self.items:
+            raise ValueError(f"drop-down {self.name!r} has no items")
+
+
 @dataclass(frozen=True)
 class RibbonGroup:
     """Buttons with a title underneath, inside a ribbon tab."""
@@ -42,6 +72,28 @@ class RibbonGroup:
     #: small, stacked three to a column (Open CAD Studio's ribbon,
     #: maintainer 2026-12-07).
     large: frozenset[str] = frozenset()
+    #: The buttons with a drop-down list, each named in ``commands``.
+    dropdowns: tuple[DropDown, ...] = ()
+
+    def __post_init__(self) -> None:
+        for dropdown in self.dropdowns:
+            if dropdown.name not in self.commands:
+                raise ValueError(f"drop-down {dropdown.name!r} is not a button of {self.name!r}")
+        for name in self.commands:
+            if name.startswith(MENU_PREFIX) and self.dropdown(name) is None:
+                raise ValueError(f"button {name!r} of {self.name!r} has no drop-down")
+
+    def dropdown(self, name: str) -> DropDown | None:
+        """The drop-down list of button ``name``, if it has one."""
+        return next((d for d in self.dropdowns if d.name == name), None)
+
+    def items(self) -> set[str]:
+        """Its commands and drop-down items, without the drop-down-only
+        buttons."""
+        names = {name for name in self.commands if not name.startswith(MENU_PREFIX)}
+        for dropdown in self.dropdowns:
+            names.update(dropdown.items)
+        return names
 
 
 #: The context of the block editor's contextual ribbon tab.
@@ -84,8 +136,33 @@ class Discipline:
         names = {name for toolbar in self.toolbars for name in toolbar.commands if name}
         for tab in self.ribbon:
             for group in tab.groups:
-                names.update(group.commands)
+                names.update(command_of(item) for item in group.items())
         return names
+
+    def items(self) -> set[str]:
+        """Every action the discipline shows: its commands, and the
+        drop-downs' commands started with an option (``"CIRCLE 2P"``)."""
+        names = {name for toolbar in self.toolbars for name in toolbar.commands if name}
+        for tab in self.ribbon:
+            for group in tab.groups:
+                names.update(group.items())
+        return names
+
+
+def ordered_tabs(discipline: Discipline, names: Iterable[str] = ()) -> tuple[RibbonTab, ...]:
+    """The discipline's ribbon tabs in the user's order (the Manage tab's
+    Configuration, maintainer 2026-12-07): the tabs ``names`` gives, in that
+    order, then any it leaves out (a tab added since) in the default order;
+    contextual tabs always last. Unknown or repeated names are ignored."""
+    fixed = [tab for tab in discipline.ribbon if tab.context is None]
+    by_name = {tab.name: tab for tab in fixed}
+    chosen: list[RibbonTab] = []
+    for name in names:
+        tab = by_name.pop(name, None)
+        if tab is not None:
+            chosen.append(tab)
+    chosen += [tab for tab in fixed if tab.name in by_name]
+    return (*chosen, *(tab for tab in discipline.ribbon if tab.context is not None))
 
 
 def layout_title(layout: Layout) -> str:
@@ -123,38 +200,64 @@ CAD = Discipline(
             lambda: tr("Home"),
             (
                 RibbonGroup("file", lambda: tr("File"), ("NEW", "OPEN", "SAVE", "SAVEAS", "CLOSE")),
+                RibbonGroup("history", lambda: tr("History"), ("UNDO", "REDO")),
+                # Open CAD Studio's Home tab (ADR 0049; the ribbon mockup,
+                # maintainer 2026-12-07): Draw, Modify, Text, Layers, Block,
+                # Properties, with AutoCAD's drop-down buttons.
                 RibbonGroup(
                     "draw",
                     lambda: tr("Draw"),
                     ("LINE", "PLINE", "CIRCLE", "ARC", "RECTANG", "ELLIPSE", "SPLINE"),
                     large=frozenset({"LINE", "PLINE", "CIRCLE", "ARC"}),
+                    dropdowns=(
+                        DropDown("CIRCLE", ("CIRCLE", "CIRCLE 2P", "CIRCLE 3P")),
+                        DropDown("ARC", ("ARC", "ARC C")),
+                    ),
                 ),
                 RibbonGroup(
                     "modify",
                     lambda: tr("Modify"),
                     (
                         "MOVE",
-                        "STRETCH",
                         "COPY",
+                        "STRETCH",
                         "ROTATE",
-                        "SCALE",
                         "MIRROR",
-                        "OFFSET",
+                        "SCALE",
                         "TRIM",
-                        "EXTEND",
-                        "BREAK",
-                        "JOIN",
-                        "ARRAYRECT",
-                        "ARRAYPOLAR",
-                        "ARRAYPATH",
                         "FILLET",
-                        "CHAMFER",
+                        "menu:array",
                         "ERASE",
                         "EXPLODE",
+                        "OFFSET",
+                        "BREAK",
+                        "JOIN",
+                    ),
+                    dropdowns=(
+                        DropDown("TRIM", ("TRIM", "EXTEND")),
+                        DropDown("FILLET", ("FILLET", "CHAMFER")),
+                        DropDown(
+                            "menu:array",
+                            ("ARRAYRECT", "ARRAYPOLAR", "ARRAYPATH"),
+                            title=lambda: tr("Array"),
+                        ),
                     ),
                 ),
-                RibbonGroup("history", lambda: tr("History"), ("UNDO", "REDO")),
+                RibbonGroup(
+                    "home_text",
+                    lambda: tr("Text"),
+                    ("menu:text",),
+                    large=frozenset({"menu:text"}),
+                    dropdowns=(DropDown("menu:text", ("MTEXT", "TEXT"), title=lambda: tr("Text")),),
+                ),
                 RibbonGroup("layers", lambda: tr("Layers"), ("LAYER",), large=frozenset({"LAYER"})),
+                RibbonGroup(
+                    "home_block",
+                    lambda: tr("Block"),
+                    ("INSERT", "BLOCK", "BEDIT"),
+                    large=frozenset({"INSERT"}),
+                    dropdowns=(DropDown("INSERT", ("INSERT", "BLOCKSPALETTE")),),
+                ),
                 RibbonGroup(
                     "properties",
                     lambda: tr("Properties"),
@@ -227,6 +330,25 @@ CAD = Discipline(
                     lambda: tr("Palettes"),
                     ("BLOCKSPALETTE", "LAYER", "PROPERTIES", "BUDGET"),
                     large=frozenset({"BLOCKSPALETTE", "LAYER", "PROPERTIES", "BUDGET"}),
+                ),
+            ),
+        ),
+        # Tools that manage the interface itself (maintainer, 2026-12-07):
+        # Configuration, whose first item orders the ribbon's tabs.
+        RibbonTab(
+            "manage",
+            lambda: tr("Manage"),
+            (
+                RibbonGroup(
+                    "interface",
+                    lambda: tr("Interface"),
+                    ("menu:settings",),
+                    large=frozenset({"menu:settings"}),
+                    dropdowns=(
+                        DropDown(
+                            "menu:settings", ("RIBBONTABS",), title=lambda: tr("Configuration")
+                        ),
+                    ),
                 ),
             ),
         ),

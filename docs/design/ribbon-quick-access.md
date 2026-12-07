@@ -31,6 +31,8 @@ bar and bring it back from the quick access toolbar, as AutoCAD does.
    each command's icon where it has one (Draw › Line … Spline).
 3. **Ribbon tabs**: Home, 3D, Insert, Annotate, View (today's tabs, Open CAD
    Studio's order: drafting, modeling, insert, annotate, view).
+   *Built (ADR 0049 D8):* a Manage tab is added last. Its Configuration list
+   opens Ribbon Tab Order…, where the user sets the tabs' order.
 4. **Ribbon** (§4), then model space.
 
 ## 3. Quick access toolbar (`02-quick-access-menu.png`, `03-menu-bar-hidden.png`)
@@ -53,7 +55,8 @@ bar and bring it back from the quick access toolbar, as AutoCAD does.
 
 Large buttons: 32 px icon over the name, three rows high. Small buttons:
 16 px icon beside the name, 22 px rows. Small buttons fill columns of three,
-top to bottom (implemented, without the drop-downs ▾ and the combos).
+top to bottom (implemented with the drop-downs ▾, ADR 0049 D8; the combos
+are still to come).
 
 | Group | Large | Small (columns, top to bottom) |
 |---|---|---|

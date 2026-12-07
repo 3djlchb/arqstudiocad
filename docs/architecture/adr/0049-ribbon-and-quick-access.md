@@ -147,6 +147,35 @@ The Home tab's groups follow Open CAD Studio's order (brief §4).
 - They show and set the current values, as AutoCAD's. They are designed in
   that pull request against this ADR's row height.
 
+### D8 — Drop-downs, the Manage tab and the user's tab order
+
+*Added (maintainer, 2026-12-07).* The Home groups follow the brief's §4
+table, drop-downs included, and the tabs' order is the user's:
+
+- A ribbon button may have a **drop-down list** (`DropDown` in
+  `workspaces.py`). A command's button is AutoCAD's split button: a click
+  runs the command, its arrow opens the list (Circle, Arc, Trim, Fillet,
+  Insert). A `menu:` name is a button that only opens its list, shown with
+  its title and its first item's icon (Array, Text, Configuration).
+- An item may be a command and the option it starts with (`CIRCLE 2P`,
+  `CIRCLE 3P`, `ARC C`): its action runs the command and answers its first
+  prompt with the option, as typing it would.
+- The list belongs to the button, not to the shared `QAction`, so the menu
+  bar's item stays a command and never becomes a submenu.
+- A **Manage** tab comes last, before contextual tabs. Its Interface group
+  holds the commands that arrange the interface. The first one is
+  **Configuration**, a list whose first item is **Ribbon Tab Order…**
+  (`RIBBONTABS`).
+- `RIBBONTABS` lists the discipline's tabs. The user moves them with Move
+  Up and Move Down or by dragging, or restores the Default Order. OK
+  applies the new order at once and keeps the tab in front.
+- The order is remembered per discipline (`workspace/<discipline>/ribbon_tabs`).
+  The default order (today's: Home, Insert, Annotate, 3D, View, Manage)
+  leaves no setting behind. A tab the saved order does not name, such as a
+  newly added one, takes its default place after the named ones; an unknown
+  name is ignored. Contextual tabs (Block Editor) are not listed, and always
+  come after the others.
+
 ### D7 — Who does what
 
 | Work | Who |

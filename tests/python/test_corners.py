@@ -207,7 +207,7 @@ def test_fillet_and_chamfer_are_in_the_modify_group_menu_and_toolbar(qtbot: QtBo
     for name, text in (("FILLET", "&Fillet"), ("CHAMFER", "C&hamfer")):
         action = window.command_actions[name]
         assert action.text() == text
-        assert action in [b.defaultAction() for b in groups["modify"].buttons]
+        assert action in groups["modify"].actions_shown()
         assert action in menus["&Modify"].actions()
         assert any(action in bar.actions() for bar in window.findChildren(QToolBar))
 

@@ -91,7 +91,7 @@ def test_array_action_is_shared_and_translated(qtbot: QtBot) -> None:
     menus = {m.title(): m for m in window.menuBar().findChildren(QMenu)}
     assert action in menus["&Modify"].actions()
     groups = {g.group.name: g for g in window.findChildren(RibbonGroupWidget)}
-    assert action in [b.defaultAction() for b in groups["modify"].buttons]
+    assert action in groups["modify"].actions_shown()
     assert any(action in bar.actions() for bar in window.findChildren(QToolBar))
     window.change_language("es")
     assert action.text() == "&Matriz rectangular"

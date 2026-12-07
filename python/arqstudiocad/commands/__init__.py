@@ -389,6 +389,11 @@ class UiServices(Protocol):
         until it closes; False if there is none."""
         ...
 
+    def show_ribbon_tab_order(self) -> bool:
+        """Opens the ribbon's tab order (RIBBONTABS) until it closes; False
+        if there is none (no ribbon, or no window)."""
+        ...
+
 
 class CommandCancelledError(Exception):
     """Raised inside a command to stop it as cancelled, with a reason."""
