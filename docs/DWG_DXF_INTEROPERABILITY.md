@@ -525,3 +525,15 @@ found it. The [correction](testing/lwpolyline-dxf-width.md) in fork `81b8de1`
 (immutable tag `arqstudiocad/on-ea66abe-lwpolyline-dxf-width`, red test
 `9a6d8ef`, stacked on `f10cc74`) writes vertex widths only when some vertex
 has one, as the DWG writer encodes them.
+
+### A table's round-trip record and its dictionary (2026-12-06)
+
+The writer adds an `ACAD_XREC_ROUNDTRIP` XRECORD to a saved table, holding
+its modern content, but left the record without its dictionary as reactor.
+AutoCAD and ProgeCAD write every dictionary entry with one, and ProgeCAD's
+AUDIT found ours invalid: Autodesk's blocks and tables samples, saved by us,
+gave two more errors each. The
+[correction](testing/xrecord-reactors.md) in fork `3a9f0df` (immutable tag
+`arqstudiocad/on-e80876a-xrecord-reactors`, red test `7893938`, stacked on
+`05e0aea`) sets the reactor on every record the document adds this way;
+ProgeCAD's AUDIT on our saves then equals the originals'.
