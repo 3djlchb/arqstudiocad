@@ -4,7 +4,7 @@ it through the session, and every change is a ``DraftingChanged`` event.
 """
 
 from arqstudiocad.events import DraftingChanged, EventBus
-from arqstudiocad.points import DEFAULT_SNAPS, SNAP_KEYS, Point
+from arqstudiocad.points import DEFAULT_SNAPS, NO_SNAP, SNAP_KEYS, Point
 
 
 class Drafting:
@@ -38,8 +38,10 @@ class Drafting:
         return self._ortho
 
     def active_snaps(self) -> tuple[str, ...]:
-        """The snaps that apply to the next point: the typed one, else the
-        running ones when they are on, else none."""
+        """The snaps that apply to the next point: the typed one (none for
+        None, ``NON``), else the running ones when they are on, else none."""
+        if self.override == NO_SNAP:
+            return ()
         if self.override is not None:
             return (self.override,)
         return self.snaps if self._osnap else ()

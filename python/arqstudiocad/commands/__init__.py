@@ -44,6 +44,7 @@ from arqstudiocad.points import (
     ortho,
     parse_point,
     parse_point3,
+    point_helper_key,
     snap_key,
 )
 from arqstudiocad.session import Session
@@ -588,6 +589,16 @@ class CommandRegistry:
         return sorted(self._lookup.keys() | localized)
 
 
+@dataclass(slots=True)
+class _PointHelper:
+    """A point given in several (AutoCAD's From and Mid Between 2 Points):
+    the prompt it answers, which helper, and the points given so far."""
+
+    answers: Prompt
+    kind: Literal["FROM", "M2P"]
+    points: list[tuple[float, float]] = field(default_factory=list)
+
+
 class CommandRunner:
     """Runs one command at a time from typed lines."""
 
@@ -599,6 +610,7 @@ class CommandRunner:
         self._prompt: Prompt | None = None
         self._last: Command | None = None
         self._busy: Background | None = None
+        self._helper: _PointHelper | None = None
 
     @property
     def bus(self) -> EventBus:
@@ -613,6 +625,18 @@ class CommandRunner:
     def prompt(self) -> Prompt | None:
         """What the running command is asking for."""
         return self._prompt
+
+    @property
+    def takes_points(self) -> bool:
+        """Whether the running command asks for a point now, which object
+        snaps, From and Mid Between 2 Points can give (the Shift +
+        right-click menu)."""
+        return self._prompt is not None and self._prompt.picks
+
+    @property
+    def spatial(self) -> bool:
+        """Whether that point is read in space (ID in a 3D view)."""
+        return self._prompt is not None and self._prompt.spatial
 
     @property
     def last(self) -> Command | None:
@@ -778,6 +802,10 @@ class CommandRunner:
             drafting.override = None
             self._advance(lambda script: script.send(key))
             return
+        helper = point_helper_key(typed)
+        if helper is not None:
+            self._start_helper(prompt, helper)
+            return
         snap = snap_key(typed)
         if snap is not None:
             if prompt.spatial and snap not in SPATIAL_SNAPS:
@@ -816,11 +844,51 @@ class CommandRunner:
         drafting.override = None
         self._send_point(prompt, point)
 
+    def _start_helper(self, prompt: Prompt, kind: str) -> None:
+        """From or Mid Between 2 Points at ``prompt``: its own prompts come
+        first, then the point they make answers ``prompt``."""
+        if prompt.spatial or self._helper is not None:
+            self.context.message(
+                tr("FROM and M2P are not available here.")
+                if prompt.spatial
+                else tr("Finish the point being given first.")
+            )
+            self._show(prompt)
+            return
+        assert kind in ("FROM", "M2P")
+        self._helper = _PointHelper(prompt, "FROM" if kind == "FROM" else "M2P")
+        self.context.session.drafting.override = None
+        first = tr("Base point") if kind == "FROM" else tr("First point of mid")
+        self._prompt = Prompt(first, "point")
+        self._show(self._prompt)
+
+    def _helper_point(self, point: tuple[float, float]) -> None:
+        """A point given to From or Mid Between 2 Points: the next prompt,
+        or the point they make sent where it was asked for."""
+        helper = self._helper
+        assert helper is not None
+        helper.points.append(point)
+        if len(helper.points) == 1:
+            second = tr("<Offset>") if helper.kind == "FROM" else tr("Second point of mid")
+            # From the first point: an offset typed relative to it, and
+            # the rubber band.
+            self._prompt = Prompt(second, "point", base=point)
+            self._show(self._prompt)
+            return
+        (ax, ay), (bx, by) = helper.points
+        made = (bx, by) if helper.kind == "FROM" else ((ax + bx) / 2, (ay + by) / 2)
+        self._helper = None
+        self._prompt = helper.answers
+        self._send_point(helper.answers, made)
+
     def _send_point(
         self, prompt: Prompt, point: tuple[float, float] | tuple[float, float, float]
     ) -> None:
         """A point answers a point prompt, gives a distance prompt the
         distance from its base and an angle prompt the direction from it."""
+        if self._helper is not None:
+            self._helper_point((point[0], point[1]))
+            return
         if prompt.spatial:
             spatial = (point[0], point[1], point[2] if len(point) == 3 else 0.0)
             if not all(math.isfinite(value) for value in spatial):
@@ -980,6 +1048,7 @@ class CommandRunner:
         self._script = None
         self._command = None
         self._prompt = None
+        self._helper = None
         self.context.session.drafting.override = None
 
 

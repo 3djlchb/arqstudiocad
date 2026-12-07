@@ -259,6 +259,9 @@ class Viewport(QWidget):
     #: context menu would open, a ``QPoint`` on the screen, and whether the
     #: keyboard asked (True) or the right button (False).
     context_requested = Signal(object, bool)
+    #: A right-click with Shift or Ctrl held: the object snap menu, as
+    #: AutoCAD's (milestone 02.16), where it opens on the screen.
+    snap_menu_requested = Signal(object)
     #: The GPU presented its first frame since it was attached (ADR 0034 D5).
     gpu_presented = Signal()
     #: The GPU stopped drawing, and why; the viewport draws on the CPU.
@@ -735,7 +738,10 @@ class Viewport(QWidget):
 
     def contextMenuEvent(self, event: QContextMenuEvent) -> None:  # noqa: N802 (Qt API)
         event.accept()
-        if event.reason() == QContextMenuEvent.Reason.Mouse:
+        held = Qt.KeyboardModifier.ShiftModifier | Qt.KeyboardModifier.ControlModifier
+        if event.reason() == QContextMenuEvent.Reason.Mouse and event.modifiers() & held:
+            self.snap_menu_requested.emit(event.globalPos())
+        elif event.reason() == QContextMenuEvent.Reason.Mouse:
             self.context_requested.emit(event.globalPos(), False)
         elif time.monotonic() - self._menu_key_at > MENU_KEY_ECHO:
             self.context_requested.emit(self.menu_point(), True)

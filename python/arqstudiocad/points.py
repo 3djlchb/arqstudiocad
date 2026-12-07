@@ -19,6 +19,9 @@ from arqstudiocad.i18n import tr
 
 type Point = tuple[float, float]
 
+#: None: no object snap for the next point, whatever the running snaps.
+NO_SNAP = "NON"
+
 #: The object snaps by AutoCAD's key, as the core names them, in the order
 #: AutoCAD lists them.
 SNAP_KEYS: tuple[str, ...] = (
@@ -35,8 +38,15 @@ SNAP_KEYS: tuple[str, ...] = (
     "NEA",
 )
 
-#: The snaps a 3D view finds, by their points in space (ID).
-SPATIAL_SNAPS: frozenset[str] = frozenset({"END", "MID", "CEN", "GCE", "NOD", "QUA", "INS"})
+#: The snaps a 3D view finds, by their points in space (ID), and None.
+SPATIAL_SNAPS: frozenset[str] = frozenset(
+    {"END", "MID", "CEN", "GCE", "NOD", "QUA", "INS", NO_SNAP}
+)
+
+#: Point input made of more than one point, as AutoCAD's: From (a base
+#: point, then an offset from it) and Mid Between 2 Points, by the keys
+#: typed for them.
+POINT_HELPERS: dict[str, str] = {"FROM": "FROM", "FRO": "FROM", "M2P": "M2P", "MTP": "M2P"}
 
 #: The running snaps on by default (ADR 0016 D5).
 DEFAULT_SNAPS: frozenset[str] = frozenset({"END", "MID", "CEN", "INT"})
@@ -47,9 +57,17 @@ class PointSyntaxError(ValueError):
 
 
 def snap_key(text: str) -> str | None:
-    """The snap key typed (``end``, ``MID``…), if it is one."""
+    """The snap key typed (``end``, ``MID``…), if it is one; ``NON`` (or
+    ``NONE``) for no snap."""
     key = text.strip().upper()
+    if key in (NO_SNAP, "NONE"):
+        return NO_SNAP
     return key if key in SNAP_KEYS else None
+
+
+def point_helper_key(text: str) -> str | None:
+    """``FROM`` or ``M2P`` when that is what was typed (``fro``, ``mtp``…)."""
+    return POINT_HELPERS.get(text.strip().upper())
 
 
 def parse_point(text: str, last: Point | None = None, toward: Point | None = None) -> Point:

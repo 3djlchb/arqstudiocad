@@ -106,6 +106,7 @@ from arqstudiocad.ui.properties_panel import PropertiesPanel
 from arqstudiocad.ui.qt_services import QtUiServices
 from arqstudiocad.ui.qt_translations import QtTranslations
 from arqstudiocad.ui.recent_menu import RecentFilesMenu
+from arqstudiocad.ui.snap_menu import snap_menu
 from arqstudiocad.ui.theme import THEME_SETTING, THEMES, Theme, apply_theme, as_theme, theme_title
 from arqstudiocad.ui.viewport import GPU_VIEWPORT_ENV, Viewport, window_system
 from arqstudiocad.ui.workspace_switcher import WorkspaceSwitcher, budget_moved_setting
@@ -660,6 +661,9 @@ class MainWindow(QMainWindow):
         viewport.context_requested.connect(
             lambda at, keyboard: self._on_context_requested(viewport, document, at, keyboard)
         )
+        viewport.snap_menu_requested.connect(
+            lambda at: self._on_snap_menu_requested(viewport, document, at)
+        )
         # A block dragged from the Blocks palette is placed by INSERT (ADR 0025 D5).
         viewport.block_drag_entered.connect(self.blocks_panel.start_drop_insert)
         viewport.block_drag_ended.connect(self.blocks_panel.end_drop_insert)
@@ -688,6 +692,20 @@ class MainWindow(QMainWindow):
             self._repeat_last()
             return
         menu = model_space_menu(self.runner.last, viewport, self._repeat_last, self._open_options)
+        self.context_menu = menu
+        area = QRect(viewport.mapToGlobal(QPoint(0, 0)), viewport.size())
+        popup(menu, inside(menu, at, area))
+
+    def _on_snap_menu_requested(
+        self, viewport: Viewport, document: CadDocument, at: QPoint
+    ) -> None:
+        """Shift or Ctrl + right-click: at a point prompt, the object snap
+        menu at ``at``, kept inside the drawing (milestone 02.16); anywhere
+        else, a right-click."""
+        if not self.runner.takes_points:
+            self._on_context_requested(viewport, document, at)
+            return
+        menu = snap_menu(viewport, self.command_window.submit, spatial=self.runner.spatial)
         self.context_menu = menu
         area = QRect(viewport.mapToGlobal(QPoint(0, 0)), viewport.size())
         popup(menu, inside(menu, at, area))
