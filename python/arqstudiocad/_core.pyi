@@ -147,7 +147,7 @@ class CadBounds2:
     def __eq__(self, value: object, /) -> bool: ...
     def __hash__(self) -> int: ...
 
-type _SnapKey = Literal["END", "MID", "CEN", "QUA", "INT", "PER", "TAN", "NEA"]
+type _SnapKey = Literal["END", "MID", "CEN", "GCE", "NOD", "QUA", "INT", "INS", "PER", "TAN", "NEA"]
 
 type _GripKey = Literal["END", "MID", "CEN", "QUA", "INS", "VTX"]
 

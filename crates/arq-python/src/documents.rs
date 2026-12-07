@@ -476,8 +476,9 @@ impl CadDocument {
     }
 
     /// The object snap under `cursor` within `aperture` (world units) among
-    /// the active `modes` (AutoCAD keys: END, MID, CEN, QUA, INT, PER, TAN,
-    /// NEA); `last_point` is needed for PER and TAN (ADR 0016 D5).
+    /// the active `modes` (AutoCAD keys: END, MID, CEN, GCE, NOD, QUA, INT,
+    /// INS, PER, TAN, NEA); `last_point` is needed for PER and TAN (ADR 0016
+    /// D5).
     #[pyo3(signature = (cursor, aperture, modes, last_point = None))]
     fn snap(
         &self,

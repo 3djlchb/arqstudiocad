@@ -147,11 +147,13 @@ impl Document {
     /// Perpendicular and Tangent need.
     ///
     /// As AutoCAD: a point snap (Endpoint, Midpoint, Quadrant,
-    /// Intersection) whose point lies within the aperture wins, the closest
-    /// first; else Center, Perpendicular or Tangent of a curve the cursor
-    /// rests on, wherever their point is; Nearest last. Snaps work on what
-    /// is drawn, blocks and polylines included, and Intersection between
-    /// any two curves.
+    /// Intersection, Node) whose point lies within the aperture wins, the
+    /// closest first; else Center, Perpendicular or Tangent of a curve of
+    /// the object the cursor rests on, or that object's Insertion or
+    /// Geometric center, wherever their point is; Nearest last. Snaps work
+    /// on what is drawn, blocks and polylines included, and Intersection
+    /// between any two curves; Insertion and Geometric center on the
+    /// object itself, not on what a block holds.
     pub fn snap(
         &self,
         cursor: Point2,
@@ -195,21 +197,45 @@ impl Document {
         from: Option<Point2>,
     ) -> Option<SnapPoint> {
         let on = |kind: SnapKind| modes.contains(&kind);
-        let shapes: Vec<Shape> = drawings
-            .into_iter()
-            .flat_map(|(_, items)| items)
-            .map(|item| item.shape)
-            .collect();
-        // The curves the cursor rests on, closest first.
-        let mut near: Vec<(Geometry2, f64)> = shapes
-            .iter()
-            .filter_map(curve)
-            .map(|g| {
-                let d = g.distance_to(cursor);
-                (g, d)
-            })
-            .filter(|(_, d)| *d <= aperture)
-            .collect();
+        // The objects the cursor rests on, closest first, each with its
+        // curves that are within the aperture; and those curves, closest
+        // first. One distance a shape.
+        let mut objects: Vec<(EntityId, f64, std::ops::Range<usize>)> = Vec::new();
+        let mut near: Vec<(Geometry2, f64)> = Vec::new();
+        let mut nodes: Vec<Point2> = Vec::new();
+        for (id, items) in drawings {
+            let first = near.len();
+            let mut closest = f64::INFINITY;
+            for item in items {
+                let d = match curve(&item.shape) {
+                    Some(g) => {
+                        let d = g.distance_to(cursor);
+                        if d <= aperture {
+                            near.push((g, d));
+                        }
+                        d
+                    }
+                    None => {
+                        let d = distance(&item.shape, cursor);
+                        if let Shape::Point(p) = item.shape
+                            && d <= aperture
+                        {
+                            nodes.push(p);
+                        }
+                        d
+                    }
+                };
+                closest = closest.min(d);
+            }
+            if closest <= aperture {
+                near[first..].sort_by(|a, b| a.1.total_cmp(&b.1));
+                objects.push((id, closest, first..near.len()));
+            } else {
+                near.truncate(first);
+            }
+        }
+        objects.sort_by(|a, b| a.1.total_cmp(&b.1));
+        let by_object = near.clone();
         near.sort_by(|a, b| a.1.total_cmp(&b.1));
 
         let within = |p: &SnapPoint| p.point.distance_to(cursor) <= aperture;
@@ -233,27 +259,49 @@ impl Document {
                 }
             }
         }
+        if on(SnapKind::Node) {
+            points.extend(nodes.into_iter().map(|p| SnapPoint {
+                kind: SnapKind::Node,
+                point: p,
+            }));
+        }
         if let Some(p) = closest(points) {
             return Some(p);
         }
 
-        // The curve under the cursor decides; its point may be far away.
-        for (g, _) in &near {
+        // The object under the cursor decides; its point may be far away.
+        let whole = [SnapKind::Insertion, SnapKind::GeometricCenter];
+        for (id, _, curves) in &objects {
             let mut found: Vec<SnapPoint> = Vec::new();
-            if on(SnapKind::Center) {
-                found.extend(
-                    key_points(g)
-                        .into_iter()
-                        .filter(|p| p.kind == SnapKind::Center),
-                );
+            for (g, _) in &by_object[curves.clone()] {
+                if on(SnapKind::Center) {
+                    found.extend(
+                        key_points(g)
+                            .into_iter()
+                            .filter(|p| p.kind == SnapKind::Center),
+                    );
+                }
+                if let Some(from) = from {
+                    if on(SnapKind::Perpendicular) {
+                        found.extend(perpendicular_points(g, from, TOL));
+                    }
+                    if on(SnapKind::Tangent) {
+                        found.extend(tangent_points(g, from, TOL));
+                    }
+                }
             }
-            if let Some(from) = from {
-                if on(SnapKind::Perpendicular) {
-                    found.extend(perpendicular_points(g, from, TOL));
-                }
-                if on(SnapKind::Tangent) {
-                    found.extend(tangent_points(g, from, TOL));
-                }
+            if whole.iter().any(|&kind| on(kind)) {
+                found.extend(
+                    self.object_points3(*id)
+                        .into_iter()
+                        .filter(|(kind, _)| on(*kind))
+                        .filter_map(|(kind, p)| {
+                            Some(SnapPoint {
+                                kind,
+                                point: Point2::new(p.x(), p.y()).ok()?,
+                            })
+                        }),
+                );
             }
             if let Some(p) = closest(found) {
                 return Some(p);

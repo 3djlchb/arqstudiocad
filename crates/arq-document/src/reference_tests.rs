@@ -142,3 +142,80 @@ fn solid_references_are_topological_vertices_not_isoline_samples() {
     assert!(has(&p, Endpoint, (5., 6., 11.)));
     assert!(doc.reference_points3(&[u64::MAX]).is_empty());
 }
+
+#[test]
+fn a_point_object_is_a_node_in_space() {
+    let doc = dxf(
+        LAYERS,
+        &[],
+        &[&["0", "POINT", "8", "0", "10", "1", "20", "2", "30", "3"]],
+    );
+    let ids: Vec<_> = doc.entities().iter().map(|e| e.id()).collect();
+    let p = doc.reference_points3(&ids);
+    assert!(has(&p, arq_geometry::snap::SnapKind::Node, (1., 2., 3.)));
+    assert!(!p.iter().any(|(k, _)| *k == Endpoint), "{p:?}");
+}
+
+#[test]
+fn whole_object_points_sit_in_space_in_the_object_s_own_plane() {
+    use arq_geometry::snap::SnapKind::{GeometricCenter, Insertion};
+    let doc = dxf(
+        LAYERS,
+        &[],
+        &[
+            // A text at elevation 4, left on the baseline.
+            &[
+                "0", "TEXT", "8", "0", "10", "1", "20", "2", "30", "4", "40", "1", "1", "A",
+            ],
+            // An MTEXT, in world coordinates.
+            &[
+                "0", "MTEXT", "8", "0", "10", "5", "20", "6", "30", "7", "40", "1", "1", "B",
+            ],
+            // A 2×2 closed polyline at elevation 3, upside down (normal
+            // -Z): its OCS x runs along world -x.
+            &[
+                "0",
+                "LWPOLYLINE",
+                "8",
+                "0",
+                "90",
+                "4",
+                "70",
+                "1",
+                "38",
+                "3",
+                "10",
+                "0",
+                "20",
+                "0",
+                "10",
+                "2",
+                "20",
+                "0",
+                "10",
+                "2",
+                "20",
+                "2",
+                "10",
+                "0",
+                "20",
+                "2",
+                "210",
+                "0",
+                "220",
+                "0",
+                "230",
+                "-1",
+            ],
+        ],
+    );
+    let ids: Vec<_> = doc.entities().iter().map(|e| e.id()).collect();
+    assert!(has(&doc.object_points3(ids[0]), Insertion, (1., 2., 4.)));
+    assert!(has(&doc.object_points3(ids[1]), Insertion, (5., 6., 7.)));
+    assert!(has(
+        &doc.object_points3(ids[2]),
+        GeometricCenter,
+        (-1., 1., -3.)
+    ));
+    assert!(doc.object_points3(u64::MAX).is_empty());
+}

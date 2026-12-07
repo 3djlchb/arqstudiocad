@@ -202,6 +202,16 @@ impl Document {
         painter.references.unwrap().into_inner()
     }
 
+    /// The object snaps entity `id` gives as a whole, in world coordinates:
+    /// Insertion and Geometric center (milestone 02.16). Empty for an
+    /// unknown id.
+    pub fn object_points3(&self, id: EntityId) -> Vec<(arq_geometry::snap::SnapKind, Point3)> {
+        self.cad()
+            .get_entity(handle(id))
+            .map(crate::references::object_points)
+            .unwrap_or_default()
+    }
+
     /// What to draw for one entity, visible parts only; `None` if no entity
     /// has this id. Empty when it is hidden (off or frozen layer, invisible
     /// flag) or has nothing to draw (a viewport, an infinite line).

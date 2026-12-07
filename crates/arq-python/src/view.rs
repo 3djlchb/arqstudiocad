@@ -423,8 +423,10 @@ impl CadView {
     }
 
     /// Exact XYZ reference point nearest the cursor in screen pixels.
-    /// END/MID/CEN/QUA only; other modes do not invent a depth. Equal screen
-    /// distances prefer the point nearest the viewer. No document mutation.
+    /// END/MID/CEN/GCE/NOD/QUA/INS only; other modes do not invent a depth.
+    /// Equal screen distances prefer the point nearest the viewer; CEN, INS
+    /// and GCE of the object under the cursor come after, wherever their
+    /// point is. No document mutation.
     fn snap_point3(
         &self,
         x: f64,
@@ -490,15 +492,31 @@ impl CadView {
                 ));
             }
         }
-        if best.is_none() && modes.iter().any(|m| m.eq_ignore_ascii_case("CEN")) {
+        let wanted = |kind: arq_core::SnapKind| {
+            modes
+                .iter()
+                .any(|mode| mode.eq_ignore_ascii_case(kind.name()))
+        };
+        let whole = [
+            arq_core::SnapKind::Center,
+            arq_core::SnapKind::Insertion,
+            arq_core::SnapKind::GeometricCenter,
+        ];
+        if best.is_none() && whole.into_iter().any(wanted) {
             let at = arq_geometry::Point2::new(u, v)
                 .map_err(|e| PyValueError::new_err(e.to_string()))?;
             if let Some(id) = state.scene.pick_candidates(&ids, at, radius) {
-                let centers = doc
-                    .read_core(|cad| cad.document().reference_points3(&[id]))
+                let found = doc
+                    .read_core(|cad| {
+                        let document = cad.document();
+                        let mut points = document.reference_points3(&[id]);
+                        points.retain(|(kind, _)| *kind == arq_core::SnapKind::Center);
+                        points.extend(document.object_points3(id));
+                        points
+                    })
                     .py()?;
-                for (kind, point) in centers {
-                    if kind != arq_core::SnapKind::Center {
+                for (kind, point) in found {
+                    if !whole.contains(&kind) || !wanted(kind) {
                         continue;
                     }
                     let (u, v) = state.scene.view().project(point);

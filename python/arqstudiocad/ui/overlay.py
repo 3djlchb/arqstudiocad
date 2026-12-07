@@ -113,6 +113,37 @@ def marker(kind: str, at: XY, r: float, color: RGBA, width: float) -> list[Strok
         ]
     if kind == "TAN":
         return [line(*circle(at, r), closed=True), line((x - r, y - r), (x + r, y - r))]
+    if kind == "NOD":
+        # A circle crossed.
+        d = r * math.sqrt(0.5)
+        return [
+            line(*circle(at, r), closed=True),
+            line((x - d, y - d), (x + d, y + d)),
+            line((x - d, y + d), (x + d, y - d)),
+        ]
+    if kind == "GCE":
+        # A circle with a cross through its middle.
+        return [
+            line(*circle(at, r), closed=True),
+            line((x - r, y), (x + r, y)),
+            line((x, y - r), (x, y + r)),
+        ]
+    if kind == "INS":
+        # Two squares, one over the other's corner.
+        h = r / 3
+        return [
+            line(
+                (x - r, y - r),
+                (x + h, y - r),
+                (x + h, y - h),
+                (x + r, y - h),
+                (x + r, y + r),
+                (x - h, y + r),
+                (x - h, y + h),
+                (x - r, y + h),
+                closed=True,
+            )
+        ]
     # NEA: an hourglass
     return [line((x - r, y - r), (x + r, y - r), (x - r, y + r), (x + r, y + r), closed=True)]
 

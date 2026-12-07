@@ -214,6 +214,21 @@ def test_pick_window_and_snaps() -> None:
     assert doc.snap((50, 50), 0.5, ["END"]) is None
 
 
+def test_whole_object_snaps_by_their_keys() -> None:
+    """Insertion and Geometric center (02.16): the object under the cursor
+    gives its point, wherever it is."""
+    doc = CadApplication().create_document("vacio")
+    doc.add_text("AB", (40, 0), 1, 0)
+    corners = [(0, 0), (4, 0), (4, 2), (0, 2)]
+    doc.add_polyline([(c, 0.0) for c in corners], closed=True)
+    insertion = doc.snap((40.6, 0.5), 0.5, ["INS"])
+    assert insertion is not None and (insertion.kind, insertion.point) == ("INS", (40.0, 0.0))
+    center = doc.snap((1, 0.1), 0.5, ["gce"])
+    assert center is not None and center.kind == "GCE"
+    assert center.point == pytest.approx((2.0, 1.0))
+    assert doc.snap((1, 0.1), 0.5, ["NOD", "INS"]) is None
+
+
 def test_bad_apertures_and_snap_keys_are_refused() -> None:
     doc = CadApplication().create_document("vacio")
     doc.add_line((0, 0), (10, 0))

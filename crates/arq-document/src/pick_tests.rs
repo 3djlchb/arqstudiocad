@@ -830,3 +830,192 @@ fn a_fence_meets_a_spline_to_trim() {
         "Quick TRIM's broad phase too"
     );
 }
+
+/// Object snaps of milestone 02.16: a POINT at (3, 3); the PUERTA block at
+/// (10, 5) with an attribute hung at (12, 7); a closed polyline, a 4×2
+/// rectangle from (20, 0) whose top bows out in a half circle (bulge 1
+/// from (24, 2) to (20, 2)); the same polyline open, moved to y = 10; a
+/// closed spline of degree one round the square (30, 0)-(32, 2); a TEXT
+/// centered on (50, 0).
+fn whole_object_sample() -> Document {
+    let point = ["0", "POINT", "8", "0", "10", "3", "20", "3", "30", "0"];
+    let door = [
+        "0", "INSERT", "8", "0", "66", "1", "2", "PUERTA", "10", "10", "20", "5", "30",
+        "0", //
+        "0", "ATTRIB", "8", "0", "10", "12", "20", "7", "30", "0", "40", "0.5", "1", "P1", "2",
+        "TAG", "70", "0", //
+        "0", "SEQEND", "8", "0",
+    ];
+    let closed = [
+        "0",
+        "LWPOLYLINE",
+        "8",
+        "0",
+        "90",
+        "4",
+        "70",
+        "1", //
+        "10",
+        "20",
+        "20",
+        "0",
+        "10",
+        "24",
+        "20",
+        "0",
+        "10",
+        "24",
+        "20",
+        "2",
+        "42",
+        "1",
+        "10",
+        "20",
+        "20",
+        "2",
+    ];
+    let open = [
+        "0",
+        "LWPOLYLINE",
+        "8",
+        "0",
+        "90",
+        "4",
+        "70",
+        "0", //
+        "10",
+        "20",
+        "20",
+        "10",
+        "10",
+        "24",
+        "20",
+        "10",
+        "10",
+        "24",
+        "20",
+        "12",
+        "42",
+        "1",
+        "10",
+        "20",
+        "20",
+        "12",
+    ];
+    let spline = [
+        "0", "SPLINE", "8", "0", "70", "9", "71", "1", "72", "7", "73", "5", //
+        "40", "0", "40", "0", "40", "1", "40", "2", "40", "3", "40", "4", "40", "4", //
+        "10", "30", "20", "0", "30", "0", "10", "32", "20", "0", "30", "0", "10", "32", "20", "2",
+        "30", "0", "10", "30", "20", "2", "30", "0", "10", "30", "20", "0", "30", "0",
+    ];
+    let text = [
+        "0", "TEXT", "8", "0", "10", "49", "20", "0", "30", "0", "40", "1", "1", "AB", "72", "1",
+        "11", "50", "21", "0", "31", "0",
+    ];
+    let door_def = door_block();
+    let doc = dxf(
+        LAYERS,
+        &[&door_def],
+        &[&point, &door, &closed, &open, &spline, &text],
+    );
+    assert_eq!(doc.drawing_all().len(), 6, "every object read");
+    doc
+}
+
+fn snap_in(doc: &Document, x: f64, y: f64, modes: &[SnapKind]) -> Option<(SnapKind, Point2)> {
+    doc.snap(p(x, y), 0.5, modes, None)
+        .map(|sp| (sp.kind, sp.point))
+}
+
+fn snapped(found: Option<(SnapKind, Point2)>, kind: SnapKind, at: Point2) {
+    let (k, point) = found.unwrap_or_else(|| panic!("no snap; expected {kind:?} at {at:?}"));
+    assert_eq!(k, kind, "{point:?}");
+    assert!(near(point, at), "{kind:?} at {point:?}, not {at:?}");
+}
+
+#[test]
+fn node_snaps_to_a_point_object_within_the_aperture() {
+    let doc = whole_object_sample();
+    snapped(snap_in(&doc, 3.3, 2.8, &[Node]), Node, p(3.0, 3.0));
+    assert_eq!(
+        snap_in(&doc, 3.8, 3.0, &[Node]),
+        None,
+        "out of the aperture"
+    );
+    assert_eq!(
+        snap_in(&doc, 3.1, 3.0, &[Endpoint]),
+        None,
+        "a point is no endpoint"
+    );
+}
+
+#[test]
+fn insertion_is_where_a_block_reference_or_its_attribute_hangs() {
+    let doc = whole_object_sample();
+    // Resting on the door's leaf, far from its insertion point.
+    snapped(
+        snap_in(&doc, 10.9, 5.1, &[Insertion]),
+        Insertion,
+        p(10.0, 5.0),
+    );
+    // On its attribute: the attribute's own insertion point.
+    snapped(
+        snap_in(&doc, 12.4, 7.2, &[Insertion]),
+        Insertion,
+        p(12.0, 7.0),
+    );
+    // A point snap within the aperture comes first.
+    snapped(
+        snap_in(&doc, 10.9, 5.1, &[Endpoint, Insertion]),
+        Endpoint,
+        p(11.0, 5.0),
+    );
+}
+
+#[test]
+fn insertion_of_a_text_is_its_justification_point() {
+    let doc = whole_object_sample();
+    // Centered: its alignment point, not its first.
+    snapped(
+        snap_in(&doc, 49.6, 0.4, &[Insertion]),
+        Insertion,
+        p(50.0, 0.0),
+    );
+}
+
+#[test]
+fn geometric_center_is_the_centroid_of_what_a_closed_polyline_encloses() {
+    let doc = whole_object_sample();
+    // The rectangle (area 8, centroid y 1) and the half disc of radius 2
+    // on top (area 2π, centroid 2 + 8/(3π)).
+    let half = 2.0 * PI;
+    let y = (8.0 * 1.0 + half * (2.0 + 8.0 / (3.0 * PI))) / (8.0 + half);
+    // Resting on its bottom edge.
+    snapped(
+        snap_in(&doc, 21.0, 0.1, &[GeometricCenter]),
+        GeometricCenter,
+        p(22.0, y),
+    );
+    assert_eq!(
+        snap_in(&doc, 21.0, 10.1, &[GeometricCenter]),
+        None,
+        "an open polyline has none"
+    );
+}
+
+#[test]
+fn geometric_center_of_a_closed_spline() {
+    let doc = whole_object_sample();
+    snapped(
+        snap_in(&doc, 31.0, 0.1, &[GeometricCenter]),
+        GeometricCenter,
+        p(31.0, 1.0),
+    );
+}
+
+#[test]
+fn whole_object_snaps_wait_for_their_mode() {
+    let doc = whole_object_sample();
+    assert_eq!(snap_in(&doc, 10.9, 5.1, &[Center, GeometricCenter]), None);
+    assert_eq!(snap_in(&doc, 21.0, 0.1, &[Insertion]), None);
+}

@@ -7,14 +7,14 @@ use crate::spline::{MAX_DEGREE, Spline};
 use crate::vector::Vector2;
 
 /// Five-point Gauss–Legendre: nodes on [-1, 1] and their weights.
-const GAUSS_X: [f64; 5] = [
+pub(crate) const GAUSS_X: [f64; 5] = [
     0.0,
     0.538_469_310_105_683_1,
     -0.538_469_310_105_683_1,
     0.906_179_845_938_664,
     -0.906_179_845_938_664,
 ];
-const GAUSS_W: [f64; 5] = [
+pub(crate) const GAUSS_W: [f64; 5] = [
     0.568_888_888_888_888_9,
     0.478_628_670_499_366_5,
     0.478_628_670_499_366_5,

@@ -72,6 +72,20 @@ def drawing(tmp_path: Path) -> CadDocument:
             "20",
             "20",
         ],
+        ["POINT", "10", "100", "20", "5", "30", "6"],
+        ["TEXT", "10", "120", "20", "5", "30", "2", "40", "1", "1", "AB"],
+        # A closed 4 by 2 polyline at elevation 3.
+        [
+            "LWPOLYLINE",
+            "90",
+            "4",
+            "70",
+            "1",
+            "38",
+            "3",
+            *("10", "140", "20", "0", "10", "144", "20", "0"),
+            *("10", "144", "20", "2", "10", "140", "20", "2"),
+        ],
     ]
     codes = ["0", "SECTION", "2", "ENTITIES"]
     for entity in entities:
@@ -100,6 +114,8 @@ def screen3(view: CadView, point: tuple[float, float, float]) -> tuple[float, fl
         ("CEN", (30.0, 20.0, 7.0)),
         ("MID", (50.0 + 2 * math.sqrt(2), 20.0 + 2 * math.sqrt(2), 9.0)),
         ("MID", (62.0, 18.0, 12.0)),
+        ("NOD", (100.0, 5.0, 6.0)),
+        ("INS", (120.0, 5.0, 2.0)),
     ],
 )
 def test_capture_returns_exact_model_xyz_in_each_view(
@@ -118,6 +134,19 @@ def test_capture_returns_exact_model_xyz_in_each_view(
     assert snap[1] == pytest.approx(point)
     assert snap[2] == pytest.approx(screen)
     assert not document.is_modified and not document.can_undo
+
+
+@pytest.mark.parametrize("name", ["top", "swiso"])
+def test_geometric_center_comes_from_the_closed_polyline_under_the_cursor(
+    tmp_path: Path, name: str
+) -> None:
+    document = drawing(tmp_path)
+    view = CadView(document, 800, 600)
+    view.view = name
+    edge = screen3(view, (141.0, 0.0, 3.0))
+    snap = view.snap_point3(*edge, 3, ["GCE"])
+    assert snap is not None and snap[0] == "GCE"
+    assert snap[1] == pytest.approx((142.0, 1.0, 3.0))
 
 
 def test_solid_overlapping_vertices_prefer_frontmost_real_vertex() -> None:
@@ -239,7 +268,7 @@ def test_id_rejects_unimplemented_snap_override_and_can_be_cancelled() -> None:
     h = Harness()
     h.runner.execute("ID")
     h.runner.execute("INT")
-    assert h.messages()[-1] == "ID supports END, MID, CEN and QUA object snaps."
+    assert h.messages()[-1] == "ID supports END, MID, CEN, GCE, NOD, QUA and INS object snaps."
     assert h.runner.active == "IDPOINT"
     assert h.session.drafting.override is None
     h.runner.cancel()

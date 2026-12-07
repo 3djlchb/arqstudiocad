@@ -79,7 +79,7 @@ pub enum Geometry2 { Line(Line), Circle(Circle), Arc(Arc) }
 
 pub struct Transform2 { /* similarity: move, rotate, uniform scale, mirror */ }
 pub fn intersect(a: Geometry2, b: Geometry2, tol: Tolerance) -> Intersections; // points + overlaps
-pub mod snap;  // END, MID, CEN, QUA, INT, PER, TAN, NEA points
+pub mod snap;  // END, MID, CEN, GCE, NOD, QUA, INT, INS, PER, TAN, NEA points
 
 // arq-document (ADR 0011): the drawing, stored in AcadRust's database.
 pub struct Document { /* codec document, private */ }   // open/save/snapshot, entities, layers

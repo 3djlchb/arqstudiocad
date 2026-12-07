@@ -169,7 +169,7 @@ pub(crate) fn text_data(e: &EntityType) -> Option<TextData> {
 
 /// A TEXT anchors at its insertion point when left-justified on the
 /// baseline, else at its alignment point (ADR 0022 D3); in its OCS.
-fn text_anchor_ocs(t: &acadrust::Text) -> (f64, f64) {
+pub(crate) fn text_anchor_ocs(t: &acadrust::Text) -> (f64, f64) {
     use acadrust::entities::{TextHorizontalAlignment as H, TextVerticalAlignment as V};
     let first = (t.insertion_point.x, t.insertion_point.y);
     if matches!(t.horizontal_alignment, H::Left | H::Aligned | H::Fit)

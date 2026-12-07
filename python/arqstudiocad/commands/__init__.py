@@ -38,7 +38,14 @@ from arqstudiocad.events import (
     WorkStarted,
 )
 from arqstudiocad.i18n import fold_name, localized_commands, tr
-from arqstudiocad.points import PointSyntaxError, ortho, parse_point, parse_point3, snap_key
+from arqstudiocad.points import (
+    SPATIAL_SNAPS,
+    PointSyntaxError,
+    ortho,
+    parse_point,
+    parse_point3,
+    snap_key,
+)
 from arqstudiocad.session import Session
 
 log = logging.getLogger(__name__)
@@ -773,8 +780,10 @@ class CommandRunner:
             return
         snap = snap_key(typed)
         if snap is not None:
-            if prompt.spatial and snap not in ("END", "MID", "CEN", "QUA"):
-                self.context.message(tr("ID supports END, MID, CEN and QUA object snaps."))
+            if prompt.spatial and snap not in SPATIAL_SNAPS:
+                self.context.message(
+                    tr("ID supports END, MID, CEN, GCE, NOD, QUA and INS object snaps.")
+                )
                 self._show(prompt)
                 return
             drafting.override = snap
