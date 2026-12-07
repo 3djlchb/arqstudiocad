@@ -92,6 +92,8 @@ choice as an approximation. Evidence: `CommandWindow.__init__`:38,
 and the Draw group (LINE, PLINE, RECTANG, CIRCLE, ARC, ELLIPSE, SPLINE) to
 16 and 32 px drawing SVG variants in both themes. Folders, names and
 the house style: [resources/icons/README.md](../../resources/icons/README.md).
+The Modify group (MOVE to EXPLODE, `modify_icon_files`) has 16 and 32 px
+drawings in both themes.
 Theme directories are `dark-themes` and `clear-themes`; unmapped commands return an empty
 QIcon and the Ribbon uses text only. Layers use state SVGs, theme-dependent
 lock icons and generated 14 × 14 color swatches. Pin icons are painted in

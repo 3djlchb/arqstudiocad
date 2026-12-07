@@ -12,12 +12,13 @@ reaches them through `arqstudiocad.paths.icons_dir()`; commands through
 |---|---|---|---|
 | `icons_actions/` | File and history: New, Open, Save, Save As, Undo, Redo | Ribbon File and History groups, classic Standard toolbar, File and Edit menus | `command_icon` |
 | `icons_draw/` | The Draw group: Line, Polyline, Rectangle, Circle, Arc, Ellipse, Spline | Ribbon Home › Draw, classic Draw toolbar, Draw menu | `command_icon`, `draw_icon_files` |
+| `icons_modify/` | The Modify group: Move, Copy, Stretch, Rotate, Scale, Mirror, Offset, Trim, Extend, Break, Join, the three arrays, Fillet, Chamfer, Erase, Explode | Ribbon Home › Modify, classic Modify toolbar, Modify menu | `command_icon`, `modify_icon_files` |
 | `icons_layers/` | Layer states (current, on/off, frozen, locked, plotted) and the Layers palette | Layers panel | `layers_panel` |
 | `icons_snaps/` | Drafting switches (ORTHO, OSNAP, snap display) | Status bar | `drafting_icon` |
 | `io.github._3djlchb.ArqStudioCAD.svg` | The application's icon | Desktop, window | packaging |
 
 A group without artwork yet has no folder; it gets one, named after its
-ribbon group, with its first icon: `icons_modify/` (Modify), then for
+ribbon group, with its first icon, for
 instance `icons_annotate/` (Text), `icons_block/` (Block), `icons_modeling/`
 (3D Modeling and Solid Editing), `icons_view/` (Navigate, Views, Palettes).
 An icon used by one group only lives in that group's folder; one shared by
@@ -38,7 +39,7 @@ themes (the layer states) sit in the folder itself.
 - Single-size icons: `<name>.svg` (actions, drawn at 24 and scaled) or
   `<name>-<size>.svg` (status bar switches at 18).
 
-## House style (draw commands)
+## House style (draw and modify commands)
 
 - `viewBox="0 0 24 24"` at every size, `fill="none"`, round caps and joins.
 - Stroke: `#D4D7DC` on dark themes, `#3D434B` on light ones.
@@ -46,7 +47,13 @@ themes (the layer states) sit in the folder itself.
 - Orange `#FF8A1F` dots mark the points the command asks for (a line's two
   ends, a rectangle's opposite corners, a circle's center), radius by size:
   16 → 2.5; 32 → 2.
+- Modify icons give each stroke a role, on a `<g>` holding its stroke:
+  the theme's color for what is there, the same at `stroke-opacity="0.45"`
+  for what goes or was there before (a trimmed end, a moved object's
+  start), and orange for what the command makes or changes; orange dots
+  still mark the points it asks for (a base point, a center). The light
+  theme's drawings differ from the dark ones in color only.
 - Plain SVG: no editor metadata, embedded images or styles.
 
-`tests/python/test_command_icons.py` checks the sizes, the folders and this
-style for the newest drawings.
+`tests/python/test_command_icons.py` and `test_modify_icons.py` check the
+sizes, the folders and this style for the newest drawings.
