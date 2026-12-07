@@ -182,8 +182,8 @@ def test_shift_right_click_at_a_point_prompt_opens_the_snap_menu(window: MainWin
     menu = opened(window)
     keys = [a.objectName() or "-" for a in menu.actions()]
     assert keys == [
-        *("FROM", "M2P", "-", "END", "MID", "-", "INT", "-"),
-        *("CEN", "GCE", "QUA", "TAN", "-", "PER", "NOD", "INS", "NEA", "-", "NON"),
+        *("FROM", "M2P", "-", "END", "MID", "-", "INT", "EXT", "-"),
+        *("CEN", "GCE", "QUA", "TAN", "-", "PER", "PAR", "NOD", "INS", "NEA", "-", "NON"),
         *("-", "DSETTINGS"),
     ]
     texts = {a.objectName(): a.text() for a in menu.actions()}

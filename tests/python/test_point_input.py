@@ -191,9 +191,9 @@ def test_drafting_switches_publish_and_decide_the_active_snaps() -> None:
     d.set_osnap(False)
     d.set_osnap(False)
     assert seen == [
-        DraftingChanged(True, ("END", "MID", "CEN", "INT"), True),
-        DraftingChanged(True, ("END", "QUA"), True),
-        DraftingChanged(False, ("END", "QUA"), True),
+        DraftingChanged(True, ("END", "MID", "CEN", "INT"), True, True),
+        DraftingChanged(True, ("END", "QUA"), True, True),
+        DraftingChanged(False, ("END", "QUA"), True, True),
     ]
     assert d.active_snaps() == ()
     d.set_osnap(True)

@@ -32,11 +32,17 @@ SNAP_KEYS: tuple[str, ...] = (
     "NOD",
     "QUA",
     "INT",
+    "EXT",
     "INS",
     "PER",
     "TAN",
     "NEA",
+    "PAR",
 )
+
+#: The snaps object snap tracking finds, from what the cursor acquired
+#: (:mod:`arqstudiocad.tracking`), not the core: Extension and Parallel.
+TRACKING_SNAPS: frozenset[str] = frozenset({"EXT", "PAR"})
 
 #: The snaps a 3D view finds, by their points in space (ID), and None.
 SPATIAL_SNAPS: frozenset[str] = frozenset(

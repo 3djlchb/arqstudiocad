@@ -95,7 +95,7 @@ pub use linetypes::{
 pub use lineweights::{Lineweight, LineweightSetting};
 pub use matching::MatchSettings;
 pub use measuring::{SolidMeasures, Unmeasured};
-pub use pick::{pick_among, select_among};
+pub use pick::{TrackCurve, pick_among, select_among};
 pub use producer::{Producer, set_writer};
 pub use reading::Recovery;
 pub use revolving::{Revolved, Unrevolved};

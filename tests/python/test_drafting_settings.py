@@ -27,7 +27,8 @@ def test_the_snaps_are_kept_as_their_keys_in_autocads_order() -> None:
 
 def test_kept_snaps_are_read_back_and_unknown_ones_left_out() -> None:
     assert snaps_from_text("END,INT,NEA") == frozenset({"END", "INT", "NEA"})
-    assert snaps_from_text(" end , PAR,MID") == frozenset({"END", "MID"}), "a later version's PAR"
+    assert snaps_from_text(" end , XYZ,MID") == frozenset({"END", "MID"}), "a later version's XYZ"
+    assert snaps_from_text("EXT,PAR") == frozenset({"EXT", "PAR"})
     assert snaps_from_text("") == frozenset(), "none chosen is a choice"
     assert snaps_from_text(None) is None, "nothing kept"
     assert snaps_from_text(["END"]) is None
@@ -203,7 +204,7 @@ def test_with_nothing_kept_the_defaults_stay(qtbot: QtBot, tmp_path: Path) -> No
 def test_a_later_versions_snaps_still_open(qtbot: QtBot, tmp_path: Path) -> None:
     settings = settings_at(tmp_path)
     settings.setValue(OSNAP_SETTING, True)
-    settings.setValue(SNAPS_SETTING, "END,PAR,EXT")
+    settings.setValue(SNAPS_SETTING, "END,XYZ,QQQ")
     window = MainWindow(ui=QuietUi(), settings=settings)
     qtbot.addWidget(window)
     assert window.session.drafting.snaps == ("END",)

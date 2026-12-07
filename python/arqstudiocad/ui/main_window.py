@@ -123,6 +123,9 @@ TRANSPARENCY_SETTING = "transparency_display"
 #: 02.16): the user's, as AutoCAD keeps OSMODE, not the drawing's.
 OSNAP_SETTING = "osnap"
 SNAPS_SETTING = "osnap_snaps"
+#: Whether object snap tracking is on (F11): the user's, as AutoCAD keeps
+#: AUTOSNAP.
+OTRACK_SETTING = "otrack"
 #: Initial height of the command window, in pixels.
 COMMAND_WINDOW_HEIGHT = 140
 
@@ -301,6 +304,7 @@ class MainWindow(QMainWindow):
         self.drafting_bar = DraftingBar(self.session.drafting, self.events)
         self.statusBar().addPermanentWidget(self.drafting_bar)
         self.addAction(self.drafting_bar.osnap_action)
+        self.addAction(self.drafting_bar.otrack_action)
         self.addAction(self.drafting_bar.ortho_action)
         self.drafting_bar.settings_action.triggered.connect(self.show_drafting_settings)
         # Show/Hide Lineweight: the active drawing's LWDISPLAY (ADR 0047 D1).
@@ -771,12 +775,16 @@ class MainWindow(QMainWindow):
         snaps = snaps_from_text(settings.value(SNAPS_SETTING))
         if snaps is not None:
             self.session.drafting.set_snaps(snaps)
+        otrack = settings.value(OTRACK_SETTING)
+        if otrack is not None:
+            self.session.drafting.set_otrack(otrack not in (False, "false"))
 
     def _on_drafting_changed(self, event: DraftingChanged) -> None:
         """The running snaps changed, however: kept for the next session."""
         if self._settings is not None:
             self._settings.setValue(OSNAP_SETTING, event.osnap)
             self._settings.setValue(SNAPS_SETTING, snaps_text(event.snaps))
+            self._settings.setValue(OTRACK_SETTING, event.otrack)
 
     def show_drafting_settings(self) -> bool:
         """DSETTINGS, or a snap menu's settings item: the window, modal.
@@ -1154,8 +1162,11 @@ class MainWindow(QMainWindow):
                 viewport.end_point()
 
     def _end_point_prompts(self, event: Event) -> None:
+        """The command ended: no point is asked for, and what object snap
+        tracking acquired is let go."""
         for viewport in self.viewports.values():
             viewport.end_point()
+            viewport.clear_tracking()
 
     def _on_selection_changed(self, event: SelectionChanged) -> None:
         viewport = self.viewports.get(event.document_id)
