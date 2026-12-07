@@ -62,6 +62,14 @@ override this data, not a second mechanism.
   three-row layout with a quick access toolbar and a menu bar toggle is
   proposed in [ribbon-quick-access.md](../../design/ribbon-quick-access.md),
   undecided.
+  *Changed again (maintainer, 2026-12-07), replacing the one row of 54 px
+  icons:* Open CAD Studio's sizes, so icons take less of the screen. Groups
+  are three rows high: large buttons (32 px icon over the name, the three
+  rows) and small ones (16 px icon beside the name, 22 px rows) that fill
+  columns top to bottom; each group says which commands are large. Command
+  icons are drawn at 16 and 32 px only, and the classic toolbars show them
+  at 16 px, as AutoCAD's. The quick access toolbar, the menu bar toggle and
+  the ribbon combos stay undecided.
 - **Status bar:** ORTHO shows its icon alone, as AutoCAD's, where the theme
   has one (the dark theme, for now), and its name otherwise; the name stays
   its tooltip and accessible name *(maintainer, 2026-10-25)*.

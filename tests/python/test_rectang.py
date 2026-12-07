@@ -259,7 +259,7 @@ def test_rectang_is_in_the_draw_group_menu_and_toolbar(qtbot: QtBot) -> None:
     assert rectang.text() == "&Rectangle"
     groups = {g.group.name: g for g in window.findChildren(RibbonGroupWidget)}
     draw = [b.defaultAction() for b in groups["draw"].buttons]
-    assert draw[2] == rectang, "right after Polyline"
+    assert draw[4] == rectang, "the first small button, after the large Arc (Open CAD Studio)"
     menus = {m.title(): m for m in window.menuBar().findChildren(QMenu)}
     assert rectang in menus["&Draw"].actions()
     assert any(rectang in bar.actions() for bar in window.findChildren(QToolBar))
