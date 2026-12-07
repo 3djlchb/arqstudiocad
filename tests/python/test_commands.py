@@ -226,6 +226,10 @@ class FakeUi:
         self.asked.append("drafting settings")
         return True
 
+    def show_ribbon_tab_order(self) -> bool:
+        self.asked.append("ribbon tab order")
+        return True
+
 
 # The registry
 

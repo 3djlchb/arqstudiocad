@@ -42,6 +42,12 @@ def layout_setting(discipline: str) -> str:
     return f"workspace/{discipline}/layout"
 
 
+def tab_order_setting(discipline: str) -> str:
+    """The user's order of ``discipline``'s ribbon tabs, names separated by
+    commas (RIBBONTABS, maintainer 2026-12-07); none: the default order."""
+    return f"workspace/{discipline}/ribbon_tabs"
+
+
 @dataclass
 class DisciplineWidgets:
     """What the window shows for one discipline."""
@@ -190,6 +196,26 @@ class WorkspaceSwitcher:
             key = state_setting(self.discipline.name, self.layout)
             self._settings.setValue(key, self._window.saveState())
 
+    def tab_order(self, discipline: str) -> tuple[str, ...]:
+        """The user's order of ``discipline``'s ribbon tabs; empty for the
+        default one."""
+        value = self._setting(tab_order_setting(discipline))
+        if not isinstance(value, str):
+            return ()
+        return tuple(name for name in value.split(",") if name)
+
+    def set_tab_order(self, discipline: str, names: tuple[str, ...]) -> None:
+        """Orders ``discipline``'s ribbon tabs as ``names`` and remembers
+        it; empty: back to the default order."""
+        if self._settings is not None:
+            if names:
+                self._settings.setValue(tab_order_setting(discipline), ",".join(names))
+            else:
+                self._settings.remove(tab_order_setting(discipline))
+        built = self._built.get(discipline)
+        if built is not None and built.ribbon is not None:
+            built.ribbon.set_order(names)
+
     def widgets(self, discipline: str) -> DisciplineWidgets | None:
         """What was built for ``discipline``, if it has been shown."""
         return self._built.get(discipline)
@@ -231,7 +257,7 @@ class WorkspaceSwitcher:
             self._place(toolbar)
             built.toolbars.append(toolbar)
         if discipline.ribbon:
-            built.ribbon = Ribbon(discipline, self._actions)
+            built.ribbon = Ribbon(discipline, self._actions, order=self.tab_order(discipline.name))
             built.ribbon.set_context(self.context)
             bar = QToolBar(self._window)
             bar.setObjectName(f"ribbon_bar_{discipline.name}")

@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
+    QMenu,
     QScrollArea,
     QSizePolicy,
     QStackedWidget,
@@ -30,7 +31,14 @@ from PySide6.QtWidgets import (
 
 from arqstudiocad.ui.command_icons import LARGE_ICON, SMALL_ICON
 from arqstudiocad.ui.panel_style import toggle_focus_style
-from arqstudiocad.workspaces import Discipline, RibbonGroup
+from arqstudiocad.workspaces import (
+    MENU_PREFIX,
+    Discipline,
+    DropDown,
+    RibbonGroup,
+    RibbonTab,
+    ordered_tabs,
+)
 
 #: Small buttons stacked in one column of a group, and the rows a large
 #: button spans.
@@ -51,11 +59,13 @@ class RibbonGroupWidget(QFrame):
         self.buttons: list[QToolButton] = []
         grid = QGridLayout()
         grid.setSpacing(ROW_GAP)
+        #: The drop-down-only buttons and their titles, named again on a
+        #: language change.
+        self._titled: list[tuple[QToolButton, DropDown]] = []
         col, row = 0, 0
         for name in group.commands:
-            button = QToolButton()
-            button.setDefaultAction(actions[name])
-            has_icon = not actions[name].icon().isNull()
+            button = self._button(name, group.dropdown(name), actions)
+            has_icon = not button.icon().isNull()
             if name in group.large:
                 if row:  # a large button starts a column of its own
                     col, row = col + 1, 0
@@ -74,7 +84,7 @@ class RibbonGroupWidget(QFrame):
                     col, row = col + 1, 0
             button.setToolButtonStyle(style if has_icon else Qt.ToolButtonStyle.ToolButtonTextOnly)
             button.setAutoRaise(True)
-            if actions[name].isCheckable():
+            if name in actions and actions[name].isCheckable():
                 # Pressed while what it toggles is open (ADR 0025 D2).
                 button.setStyleSheet(toggle_focus_style())
             self.buttons.append(button)
@@ -87,8 +97,55 @@ class RibbonGroupWidget(QFrame):
         column.addWidget(self.title)
         self.retranslate()
 
+    def _button(
+        self, name: str, dropdown: DropDown | None, actions: Mapping[str, QAction]
+    ) -> QToolButton:
+        """A command's button; with a drop-down, AutoCAD's split button (a
+        click runs the command, the arrow opens the list) or, for a
+        drop-down-only name, a button that opens the list. The list is the
+        button's own, never the shared action's: the menu bar shows that
+        action too, and would turn it into a submenu."""
+        button = QToolButton()
+        button.setObjectName(f"ribbon_button_{name.lower().replace(':', '_')}")
+        if not name.startswith(MENU_PREFIX):
+            button.setDefaultAction(actions[name])
+        if dropdown is None:
+            return button
+        menu = QMenu(button)
+        for item in dropdown.items:
+            menu.addAction(actions[item])
+        button.setMenu(menu)
+        if name.startswith(MENU_PREFIX):
+            button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+            # It shows its first item's icon, following the theme.
+            first = actions[dropdown.items[0]]
+            button.setIcon(first.icon())
+            first.changed.connect(lambda: button.setIcon(first.icon()))
+            self._titled.append((button, dropdown))
+        else:
+            button.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
+        return button
+
+    def actions_shown(self) -> list[QAction]:
+        """Every action the group offers: its buttons' and their drop-down
+        lists', in order."""
+        found: list[QAction] = []
+        for button in self.buttons:
+            action = button.defaultAction()
+            if action is not None and action not in found:
+                found.append(action)
+            menu = button.menu()
+            if menu is not None:
+                found += [a for a in menu.actions() if a not in found]
+        return found
+
     def retranslate(self) -> None:
         self.title.setText(self.group.title())
+        for button, dropdown in self._titled:
+            assert dropdown.title is not None
+            button.setText(dropdown.title())
+            button.setToolTip(dropdown.title())
+            button.setAccessibleName(dropdown.title())
 
 
 class RibbonPage(QScrollArea):
@@ -131,7 +188,11 @@ class Ribbon(QTabWidget):
     folded_changed = Signal(bool)
 
     def __init__(
-        self, discipline: Discipline, actions: Mapping[str, QAction], parent: QWidget | None = None
+        self,
+        discipline: Discipline,
+        actions: Mapping[str, QAction],
+        parent: QWidget | None = None,
+        order: tuple[str, ...] = (),
     ) -> None:
         super().__init__(parent)
         self.discipline = discipline
@@ -139,6 +200,7 @@ class Ribbon(QTabWidget):
         self.setDocumentMode(True)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
         self.groups: list[RibbonGroupWidget] = []
+        self._pages: dict[str, RibbonPage] = {}
         for tab in discipline.ribbon:
             page = QWidget()
             page.setObjectName(f"ribbon_tab_{tab.name}")
@@ -149,14 +211,33 @@ class Ribbon(QTabWidget):
                 row.addWidget(widget)
                 self.groups.append(widget)
             row.addStretch(1)
-            self.addTab(RibbonPage(page), "")
+            self._pages[tab.name] = RibbonPage(page)
+        #: The tabs as shown, in the user's order.
+        self.tabs: tuple[RibbonTab, ...] = ()
+        self._context: str | None = None
         self._folded = False
         self.tabBar().tabBarDoubleClicked.connect(self._on_double_click)
-        self.set_context(None)
+        self.set_order(order)
+
+    def set_order(self, names: tuple[str, ...]) -> None:
+        """Shows the tabs in the user's order (:func:`ordered_tabs`),
+        keeping the one in front."""
+        current = self.tabs[self.currentIndex()].name if self.count() else None
+        self.tabs = ordered_tabs(self.discipline, names)
+        self.blockSignals(True)
+        while self.count():
+            self.removeTab(0)
+        for tab in self.tabs:
+            self.addTab(self._pages[tab.name], "")
+        self.blockSignals(False)
         self.retranslate()
+        self.set_context(self._context)
+        names_shown = [tab.name for tab in self.tabs]
+        if current in names_shown:
+            self.setCurrentIndex(names_shown.index(current))
 
     def retranslate(self) -> None:
-        for index, tab in enumerate(self.discipline.ribbon):
+        for index, tab in enumerate(self.tabs):
             self.setTabText(index, tab.title())
         for group in self.groups:
             group.retranslate()
@@ -164,9 +245,10 @@ class Ribbon(QTabWidget):
     def set_context(self, context: str | None) -> None:
         """Shows the contextual tabs of ``context`` only, and brings the
         first of them forward when it starts; leaving it, the first tab."""
-        current = self.discipline.ribbon[self.currentIndex()] if self.count() else None
+        self._context = context
+        current = self.tabs[self.currentIndex()] if self.count() else None
         entering = None
-        for index, tab in enumerate(self.discipline.ribbon):
+        for index, tab in enumerate(self.tabs):
             shown = tab.context is None or tab.context == context
             self.setTabVisible(index, shown)
             if tab.context is not None and shown and entering is None:

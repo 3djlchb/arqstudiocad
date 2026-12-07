@@ -126,11 +126,13 @@ def window(qtbot: QtBot) -> MainWindow:
 
 def test_the_ribbon_and_the_modify_menu_show_the_icons(window: MainWindow) -> None:
     (modify,) = [g for g in window.findChildren(RibbonGroupWidget) if g.group.name == "modify"]
-    assert set(modify.group.commands) == set(MODIFY_COMMANDS)
-    for command, button in zip(modify.group.commands, modify.buttons, strict=True):
-        assert button.defaultAction() is window.command_actions[command], command
-        assert not button.icon().isNull(), command
-        assert button.toolButtonStyle() != Qt.ToolButtonStyle.ToolButtonTextOnly, command
+    assert modify.group.items() == set(MODIFY_COMMANDS)
+    assert set(modify.actions_shown()) == {window.command_actions[c] for c in MODIFY_COMMANDS}
+    for name, button in zip(modify.group.commands, modify.buttons, strict=True):
+        if name in window.command_actions:
+            assert button.defaultAction() is window.command_actions[name], name
+        assert not button.icon().isNull(), name
+        assert button.toolButtonStyle() != Qt.ToolButtonStyle.ToolButtonTextOnly, name
     for command in MODIFY_COMMANDS:
         assert not window.command_actions[command].icon().isNull(), command
 

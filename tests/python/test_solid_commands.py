@@ -253,7 +253,7 @@ def test_massprop_is_in_the_3d_tab_and_the_tools_menu(qtbot: QtBot) -> None:
     qtbot.addWidget(window)
     ribbon = window.findChildren(Ribbon)[0]
     tabs = [ribbon.tabText(i) for i in range(ribbon.count()) if ribbon.isTabVisible(i)]
-    assert tabs == ["Home", "Insert", "Annotate", "3D", "View"]
+    assert tabs == ["Home", "Insert", "Annotate", "3D", "View", "Manage"]
     groups = {g.group.name: g for g in window.findChildren(RibbonGroupWidget)}
     massprop = window.command_actions["MASSPROP"]
     assert [b.defaultAction() for b in groups["analysis"].buttons] == [massprop]

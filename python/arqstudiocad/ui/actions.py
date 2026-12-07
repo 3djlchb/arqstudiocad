@@ -15,6 +15,7 @@ from arqstudiocad.commands.views import VIEWS, view_titles
 from arqstudiocad.i18n import tr
 from arqstudiocad.ui.command_icons import command_icon
 from arqstudiocad.ui.theme import Theme
+from arqstudiocad.workspaces import command_of
 
 #: Commands with an action, and their standard shortcuts.
 SHORTCUTS: dict[str, QKeySequence | QKeySequence.StandardKey | None] = {
@@ -32,6 +33,7 @@ SHORTCUTS: dict[str, QKeySequence | QKeySequence.StandardKey | None] = {
     "BUDGET": None,
     "OPTIONS": None,
     "DSETTINGS": None,
+    "RIBBONTABS": None,
     "LINE": None,
     "PLINE": None,
     "RECTANG": None,
@@ -99,6 +101,7 @@ def labels() -> dict[str, str]:
         "BUDGET": tr("B&udget"),
         "OPTIONS": tr("&Options…"),
         "DSETTINGS": tr("&Drafting Settings…"),
+        "RIBBONTABS": tr("Ribbon &Tab Order…"),
         "LINE": tr("&Line"),
         "PLINE": tr("&Polyline"),
         "RECTANG": tr("&Rectangle"),
@@ -148,6 +151,21 @@ def labels() -> dict[str, str]:
     }
 
 
+#: Commands started with an option, for the ribbon's drop-downs (AutoCAD's
+#: Circle and Arc buttons): each runs its command and answers its first
+#: prompt with the option, as typed.
+VARIANTS = ("CIRCLE 2P", "CIRCLE 3P", "ARC C")
+
+
+def variant_labels() -> dict[str, str]:
+    """Each variant's text in the interface language."""
+    return {
+        "CIRCLE 2P": tr("Circle, &2 Points"),
+        "CIRCLE 3P": tr("Circle, &3 Points"),
+        "ARC C": tr("Arc, &Center, Start, End"),
+    }
+
+
 class CommandActions:
     """The actions of every command in :data:`SHORTCUTS`."""
 
@@ -164,6 +182,12 @@ class CommandActions:
             action.setStatusTip(name)
             action.triggered.connect(lambda checked=False, n=name: self._triggered(n, checked))
             self.by_command[name] = action
+        for key in VARIANTS:
+            action = QAction(parent)
+            action.setObjectName("action_" + key.lower().replace(" ", "_"))
+            action.setStatusTip(key)
+            action.triggered.connect(lambda checked=False, k=key: self.run_with_option(k))
+            self.by_command[key] = action
         #: AutoCAD's preset views (ADR 0030 D5): -VIEW's drop-down in the
         #: ribbon, View > 3D Views in the menu bar.
         self.views_menu = QMenu(parent)
@@ -179,10 +203,21 @@ class CommandActions:
     def __getitem__(self, name: str) -> QAction:
         return self.by_command[name]
 
+    def __contains__(self, name: object) -> bool:
+        return name in self.by_command
+
     def run(self, name: str) -> None:
         command = self._runner.registry.find(name)
         if command is not None:
             self._runner.start(command)
+
+    def run_with_option(self, key: str) -> None:
+        """Runs a :data:`VARIANTS` key's command, answering its first prompt
+        with the option, as typing ``CIRCLE`` and then ``2P``."""
+        name, option = key.split(" ", 1)
+        self.run(name)
+        if self._runner.active == name:
+            self._runner.execute(option)
 
     def show_view(self, name: str) -> None:
         """Sees the model from view ``name`` through -VIEW, as typing it."""
@@ -212,10 +247,10 @@ class CommandActions:
     def set_theme(self, theme: Theme) -> None:
         """Refresh command icons for the active theme."""
         for name, action in self.by_command.items():
-            action.setIcon(command_icon(name, theme))
+            action.setIcon(command_icon(command_of(name), theme))
 
     def retranslate(self) -> None:
-        for name, text in labels().items():
+        for name, text in (labels() | variant_labels()).items():
             self.by_command[name].setText(text)
         self.views_menu.setTitle(labels()["-VIEW"])
         for name, title in view_titles().items():

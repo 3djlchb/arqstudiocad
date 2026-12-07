@@ -187,14 +187,17 @@ def test_ribbon_tabs_groups_and_buttons(qtbot: QtBot) -> None:
         "Annotate",
         "3D",
         "View",
+        "Manage",
     ]
     titles = [group.title.text() for group in shown.groups]
     assert titles == [
         "File",
+        "History",
         "Draw",
         "Modify",
-        "History",
+        "Text",
         "Layers",
+        "Block",
         "Properties",
         "Block",
         "Text",
@@ -204,6 +207,7 @@ def test_ribbon_tabs_groups_and_buttons(qtbot: QtBot) -> None:
         "Navigate",
         "Views",
         "Palettes",
+        "Interface",
         "Block Editor",
     ], "the block editor's contextual tab included, though hidden"
     new_button = shown.groups[0].buttons[0]

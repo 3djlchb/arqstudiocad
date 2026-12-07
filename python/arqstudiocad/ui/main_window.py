@@ -109,6 +109,7 @@ from arqstudiocad.ui.properties_panel import PropertiesPanel
 from arqstudiocad.ui.qt_services import QtUiServices
 from arqstudiocad.ui.qt_translations import QtTranslations
 from arqstudiocad.ui.recent_menu import RecentFilesMenu
+from arqstudiocad.ui.ribbon_tab_order_dialog import ask_ribbon_tab_order, default_order
 from arqstudiocad.ui.snap_menu import snap_menu
 from arqstudiocad.ui.theme import THEME_SETTING, THEMES, Theme, apply_theme, as_theme, theme_title
 from arqstudiocad.ui.viewport import GPU_VIEWPORT_ENV, Viewport, window_system
@@ -179,6 +180,7 @@ class MainWindow(QMainWindow):
                 settings,
                 self.show_options,
                 self.show_drafting_settings,
+                self.show_ribbon_tab_order,
             )
         )
         self.worker = worker if worker is not None else QtWorker(self)
@@ -785,6 +787,18 @@ class MainWindow(QMainWindow):
             self._settings.setValue(OSNAP_SETTING, event.osnap)
             self._settings.setValue(SNAPS_SETTING, snaps_text(event.snaps))
             self._settings.setValue(OTRACK_SETTING, event.otrack)
+
+    def show_ribbon_tab_order(self) -> bool:
+        """RIBBONTABS, the Manage tab's Configuration: the shown discipline's tab
+        order, modal; the default order is kept as no setting at all."""
+        discipline = self.workspaces.discipline
+        if discipline is None:
+            return False
+        names = ask_ribbon_tab_order(self, discipline, self.workspaces.tab_order(discipline.name))
+        if names is not None:
+            chosen = () if names == default_order(discipline) else names
+            self.workspaces.set_tab_order(discipline.name, chosen)
+        return True
 
     def show_drafting_settings(self) -> bool:
         """DSETTINGS, or a snap menu's settings item: the window, modal.

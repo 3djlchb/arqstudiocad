@@ -382,6 +382,15 @@ def drafting_settings(ctx: CommandContext) -> CommandScript:
     yield
 
 
+def ribbon_tabs(ctx: CommandContext) -> CommandScript:
+    """Opens the ribbon's tab order (the Manage tab's Settings, maintainer
+    2026-12-07): the user orders the tabs, kept in their settings."""
+    if ctx.ui is None or not ctx.ui.show_ribbon_tab_order():
+        raise CommandCancelledError(tr("The ribbon's tab order is not available here."))
+    return
+    yield
+
+
 def properties(ctx: CommandContext) -> CommandScript:
     """Opens the Properties panel, as AutoCAD's PROPERTIES (Ctrl+1), with
     or without a drawing (ADR 0025 D2)."""
@@ -416,6 +425,7 @@ BUILTIN_COMMANDS = (
     Command("OPTIONS", options, ("OP",)),
     # AutoCAD's OSNAP opens the same window at its Object Snap tab.
     Command("DSETTINGS", drafting_settings, ("DS", "SE", "OS", "OSNAP")),
+    Command("RIBBONTABS", ribbon_tabs),
     Command("IDPOINT", id_, ("ID",)),
     Command("DISTANCE", dist, ("DI", "DIST")),
 )
