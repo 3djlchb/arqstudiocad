@@ -1,0 +1,66 @@
+AcadRust 0.6.9 (#321) reading and writing, on the reference machine,
+2026-12-07
+
+LMDE 7, Linux 6.12.118, Intel Core i7-2600, GeForce GT 730 on nouveau,
+Mesa 25.0.7 (OpenGL 4.3), X11 (Cinnamon) at 1920 x 1080 and 60 Hz.
+Desktop idle. The CPU only.
+
+#321 asks for it: the engine's upgrade touches opening and saving. On
+the development machine it read 33 DWGs in 0.85 and wrote them in 0.92 of
+the time, colorwh.dwg's write the one slower (1.20). Builds: main just
+before it (52fa010) and just after it (52c2f99), release, in copies of
+their own.
+
+Drawings: Autodesk's 18 public sample DWGs, read in place and saved only
+into a temporary folder removed after each run; and the generated
+100,000-line DWG and DXF (2026-11-22). The LibreDWG corpus #321 also
+used is not on this machine.
+
+Harnesses, kept outside the repository (SHA-256):
+  codec_rw.py   f0a49f801e0ad33efc2bee5de65fd5ddcdd7ed32939eaa29518a6517bcc58a52
+  codec_run.sh  2fe819b4c9a135508a4f4eae434ae65d0f98ab9b70f7598024c8da8ffce494f4
+codec_rw.py: in a fresh process, the drawing opened five times and saved
+five times in its own format; the medians. Three rounds alternated.
+
+Medians of three rounds (ms); ratio after / before:
+
+  drawing                                        read before    after  ratio write before    after  ratio
+  architectural_-_annotation_scaling_and_multile       14.58    12.79  0.877        46.11    43.73  0.948
+  architectural_example-imperial.dwg                    6.63     5.69  0.858        40.00    35.08  0.877
+  blocks_and_tables_-_imperial.dwg                     18.51    15.95  0.862        70.61    67.59  0.957
+  blocks_and_tables_-_metric.dwg                       19.23    18.09  0.941        81.48    77.55  0.952
+  civil_example-imperial.dwg                            5.19     4.48  0.863        31.19    29.01  0.930
+  colorwh.dwg                                          69.62    69.84  1.003       201.45   206.86  1.027
+  lineweights.dwg                                       1.83     1.75  0.956         9.93     9.77  0.984
+  mechanical_example-imperial.dwg                       4.55     4.03  0.886        28.45    27.33  0.961
+  plot_screening_and_fill_patterns.dwg                  4.73     4.61  0.975        36.97    35.81  0.969
+  tablet.dwg                                           26.57    26.25  0.988       124.94   124.73  0.998
+  title_block-ansi.dwg                                  3.53     3.49  0.989        19.22    18.60  0.968
+  title_block-arch.dwg                                  3.64     3.50  0.962        19.15    18.95  0.990
+  title_block-iso.dwg                                   3.74     3.37  0.901        19.13    18.43  0.963
+  truetype.dwg                                          5.30     5.35  1.009        19.80    21.37  1.079
+  visualization_-_aerial.dwg                            6.53     6.06  0.928       140.90   136.44  0.968
+  visualization_-_condominium_with_skylight.dwg      1484.59  1502.38  1.012      3072.94  3069.28  0.999
+  visualization_-_conference_room.dwg                 713.38   696.17  0.976      1540.22  1506.12  0.978
+  visualization_-_sun_and_sky_demo.dwg                 11.31    10.99  0.972       110.88   107.88  0.973
+  lines-100000.dwg                                    192.31   193.45  1.006       475.60   491.28  1.033
+  lines-100000.dxf                                    308.23   326.20  1.058       679.38   751.64  1.106
+  Autodesk samples, total                             2403.5   2394.8  0.996       5613.4   5554.5  0.990
+  everything, total                                   2904.0   2914.4  1.004       6768.4   6797.4  1.004
+
+The two visualization samples weigh most of the samples' totals; their
+time is their NURBS solids' isolines (2026-12-04/isolines.txt), not the
+codec. Without them the samples read in 0.955 and write in 0.979 of the
+time.
+
+The generated DXF, each round (ms):
+  read   52fa010  308.23  305.85  308.59     52c2f99  324.70  326.20  341.41
+  write  52fa010  677.36  679.38  680.96     52c2f99  746.95  751.64  786.57
+colorwh.dwg's write, each round: 200.2 214.5 201.5 against 206.4 206.9
+209.0 (1.03, not 1.20 here).
+
+Verdict: DWG as #321 found, or better for colorwh.dwg: most small files
+read 3-14 % faster, the rest within noise. DXF, which #321 did not measure,
+is slower at 100,000 lines: reading 1.06, writing 1.11, the rounds not
+overlapping. Left as a finding for the engine (the fork's DXF reader and
+writer); not looked into here.
