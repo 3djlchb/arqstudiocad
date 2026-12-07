@@ -1,0 +1,36 @@
+The GPU seen close, the oddity of 2026-11-15, on the reference machine,
+2026-12-07
+
+LMDE 7, Linux 6.12.118, Intel Core i7-2600, GeForce GT 730 on nouveau,
+Mesa 25.0.7 (OpenGL 4.3), X11 (Cinnamon) at 1920 x 1080 and 60 Hz. A
+fresh boot, desktop idle, no nouveau trap from start to end.
+
+On 2026-11-15 (2026-11-15/benchmarks.txt) the raster benchmark's GPU
+drew 100,000 entities at 1080p in 18.3 ms, and 1 % of them, zoomed in,
+in 23.0 ms: slower seen close, left to look into. Until #315 that
+benchmark could not get that far (its drawing took minutes to build, see
+2026-12-04/layer-count-scan.txt).
+
+cargo bench --locked -p arq-render --bench raster -- GPU, with
+ARQ_GPU_BACKEND=opengl, the bench profile, Criterion's estimates
+[low median high], each build run twice in this boot, ten minutes allowed:
+
+  main 6d1b805      GPU render all            [37.614 ms 37.815 ms 37.991 ms]
+                    GPU render 1% (zoomed in) [38.565 ms 38.757 ms 38.960 ms]
+  22fe1e4 (11-15)   GPU render all            [36.534 ms 37.088 ms 37.403 ms]
+                    GPU render 1% (zoomed in) [37.099 ms 37.476 ms 37.804 ms]
+  main 6d1b805      GPU render all            [35.833 ms 36.311 ms 36.689 ms]
+                    GPU render 1% (zoomed in) [36.964 ms 37.157 ms 37.382 ms]
+
+- Seen close is now within 1-3 % of the whole drawing, in the build of
+  2026-11-15 as in main's: the oddity is gone, not by any change of ours.
+- Both builds take about twice the 18.3 ms of 2026-11-15: the build that
+  gave it then gives 37 ms now, so the code did not slow down; the
+  machine's environment did, for this path. perf put about a third of
+  the time in a C library copy, the image read back from the GPU, which
+  only the benchmark, the tests and the renderer's probe (a small image)
+  do. The application draws to its window and reads nothing back; its
+  GPU frames stay at the display's rate (2026-12-01/transparency.txt).
+
+Verdict: nothing to fix. The benchmark's GPU numbers are no longer
+comparable with 2026-11-15's; compare builds only within one boot.
