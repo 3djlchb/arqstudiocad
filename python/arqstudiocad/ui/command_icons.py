@@ -2,8 +2,10 @@
 
 from pathlib import Path
 
-from PySide6.QtCore import QSize
-from PySide6.QtGui import QIcon
+from PySide6.QtCore import QRect, QRectF, QSize, Qt
+from PySide6.QtGui import QIcon, QIconEngine, QPainter, QPixmap
+from PySide6.QtSvg import QSvgRenderer
+from PySide6.QtWidgets import QApplication, QStyleOption
 
 from arqstudiocad.paths import icons_dir
 from arqstudiocad.ui.theme import Theme
@@ -16,11 +18,19 @@ _ACTION_ICONS = {
     "UNDO": "undo.svg",
     "REDO": "redo.svg",
 }
-_DRAW_ICONS = {"LINE": "line", "PLINE": "polyline", "CIRCLE": "circle", "ARC": "arc"}
-#: The sizes drawn for each theme; the dark theme has 18 and 54 px too
-#: (maintainer, 2026-10-25), the light one until its artwork arrives
-#: scales its 48 px drawing.
-_DRAW_SIZES = {"dark": (18, 24, 32, 48, 54), "light": (24, 32, 48)}
+#: The Draw group's commands, each drawn in ``icons_draw`` (resources/icons/README.md).
+_DRAW_ICONS = {
+    "LINE": "line",
+    "PLINE": "polyline",
+    "RECTANG": "rectangle",
+    "CIRCLE": "circle",
+    "ARC": "arc",
+    "ELLIPSE": "ellipse",
+    "SPLINE": "spline",
+}
+#: The sizes each draw command is drawn at, in both themes: 18 for menus and
+#: small buttons, 54 for the ribbon (maintainer, 2026-10-25).
+_DRAW_SIZES = (18, 24, 32, 48, 54)
 #: The drafting switches' icons, by switch; dark theme only for now.
 _DRAFTING_ICONS = {"ORTHO": "orthogonal-18.svg", "OSNAP": "snap-reference-18.svg"}
 #: The side of the icons on ribbon buttons, one per row (maintainer,
@@ -37,10 +47,64 @@ def command_icon(command: str, theme: Theme) -> QIcon:
     if action_icon is not None:
         return QIcon(str(root / "icons_actions" / theme_directory / action_icon))
 
-    icon = QIcon()
-    for size, path in draw_icon_files(command, theme).items():
-        icon.addFile(str(path), QSize(size, size))
-    return icon
+    files = draw_icon_files(command, theme)
+    return QIcon(SizedSvgEngine(files)) if files else QIcon()
+
+
+class SizedSvgEngine(QIconEngine):
+    """Draws each size from its own SVG file.
+
+    Qt's SVG icon engine keeps one file per mode and state, the last one
+    added, and scales it to every size; this one picks the drawing made for
+    the size asked (the smallest at least that big, else the largest), by
+    its logical size, and renders it at the screen's pixel ratio."""
+
+    def __init__(self, files: dict[int, Path]) -> None:
+        super().__init__()
+        self._files = dict(sorted(files.items()))
+        self._renderers: dict[int, QSvgRenderer] = {}
+        #: Drawn pixmaps, so repainting a button (hover) renders nothing.
+        self._pixmaps: dict[tuple[int, int, int, float], QPixmap] = {}
+
+    def _renderer(self, side: int) -> QSvgRenderer:
+        size = next((s for s in self._files if s >= side), max(self._files))
+        renderer = self._renderers.get(size)
+        if renderer is None:
+            renderer = self._renderers[size] = QSvgRenderer(str(self._files[size]))
+        return renderer
+
+    def scaledPixmap(  # noqa: N802 (Qt's name)
+        self, size: QSize, mode: QIcon.Mode, state: QIcon.State, scale: float
+    ) -> QPixmap:
+        key = (size.width(), size.height(), mode.value, scale)
+        cached = self._pixmaps.get(key)
+        if cached is not None:
+            return cached
+        pixmap = QPixmap(size * scale)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        self._renderer(min(size.width(), size.height())).render(painter, QRectF(pixmap.rect()))
+        painter.end()
+        pixmap.setDevicePixelRatio(scale)
+        if mode == QIcon.Mode.Disabled and isinstance(app := QApplication.instance(), QApplication):
+            pixmap = app.style().generatedIconPixmap(mode, pixmap, QStyleOption())
+        self._pixmaps[key] = pixmap
+        return pixmap
+
+    def pixmap(self, size: QSize, mode: QIcon.Mode, state: QIcon.State) -> QPixmap:
+        return self.scaledPixmap(size, mode, state, 1.0)
+
+    def paint(self, painter: QPainter, rect: QRect, mode: QIcon.Mode, state: QIcon.State) -> None:
+        scale = painter.device().devicePixelRatioF() if painter.device() else 1.0
+        painter.drawPixmap(rect, self.scaledPixmap(rect.size(), mode, state, scale))
+
+    def availableSizes(  # noqa: N802 (Qt's name)
+        self, mode: QIcon.Mode = QIcon.Mode.Normal, state: QIcon.State = QIcon.State.Off
+    ) -> list[QSize]:
+        return [QSize(s, s) for s in self._files]
+
+    def clone(self) -> QIconEngine:
+        return SizedSvgEngine(self._files)
 
 
 def draw_icon_files(command: str, theme: Theme) -> dict[int, Path]:
@@ -51,10 +115,7 @@ def draw_icon_files(command: str, theme: Theme) -> dict[int, Path]:
         return {}
     theme_directory = "dark-themes" if theme == "dark" else "clear-themes"
     folder = icons_dir() / "icons_draw" / theme_directory
-    return {
-        size: folder / f"{draw_icon}-{size}.svg"
-        for size in _DRAW_SIZES["dark" if theme == "dark" else "light"]
-    }
+    return {size: folder / f"{draw_icon}-{size}.svg" for size in _DRAW_SIZES}
 
 
 def drafting_icon(switch: str, theme: Theme) -> QIcon:
