@@ -113,3 +113,11 @@ def apply_theme(app: QApplication, theme: Theme) -> None:
     )
     app.setStyle("Fusion")
     app.setPalette(palette(theme))
+    # A widget with a style sheet of its own (the status bar's switches, the
+    # ribbon's toggles) keeps the palette it was polished with, the other
+    # theme's text on the other theme's buttons: polished again, it takes
+    # this one's.
+    for widget in app.allWidgets():
+        if widget.styleSheet():
+            widget.style().unpolish(widget)
+            widget.style().polish(widget)
