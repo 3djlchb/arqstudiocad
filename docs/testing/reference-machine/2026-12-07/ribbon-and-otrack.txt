@@ -1,0 +1,49 @@
+Start-up with the ribbon and its icons (#330-#338), and object snap
+tracking's cursor (#337), on the reference machine, 2026-12-07
+
+LMDE 7, Linux 6.12.121 (updated from 6.12.118 since 2026-12-04), Intel
+Core i7-2600, GeForce GT 730 on nouveau, Mesa 25.0.7 (OpenGL 4.3), X11
+(Cinnamon) at 1920 x 1080 and 60 Hz. A fresh boot, desktop idle, no
+browser open, no nouveau trap from start to end.
+
+#330, #331, #332, #333, #334 and #338 each left start-up to measure on
+the reference machine (the draw and modify icons, two drafting settings
+read at start, the three-row ribbon, its drop-downs and a Manage tab);
+#337 left its cursor (object snap tracking works out what the cursor
+rests on, at each move). Release builds in copies of their own.
+
+Harnesses, kept outside the repository (SHA-256):
+  startup_timing.py  0ae59d218e281c8cba480a7b9d67a4f2c5adfc58eadd2e5be6950385ce54d3b7
+  startup_child.py   d912559f857a3a48328f80c4cf828c09f6ca65e51cd09aebe86e37418a7084f9
+  cursor_frames.py   4b01c469cba2dc10246c8066ae1e5d30d039e27a8eb2d9d7acbcfc51679b2482
+  ribbon_run.sh      b2a5264c821675dd6f172a13e375dc0a7abfcdc925afc9a53f6ec33b5cf78da4
+startup_timing.py as on 2026-11-29 and 2026-12-02: five fresh starts and
+one idle opening per run, a generated 100,000-line drawing. cursor_frames.py
+as on 2026-12-03: the real MainWindow, ID's cursor in plan, idle and while
+ID asks, OpenGL on the GT 730 or the CPU through safe mode. Three rounds
+alternated each.
+
+  (A) Start-up, main before #330 (b96c420) against main with #330-#338 (fd022b1)
+      medians of three rounds' medians (ms); ratio after / before
+    start -> window                 595.0    598.7  1.006   [599.0, 595.0, 585.0] / [598.7, 599.4, 578.2]
+    start -> renderer chosen        950.3    946.2  0.996   [942.4, 972.8, 950.3] / [946.2, 964.9, 943.3]
+    start -> survey done           1328.9   1319.9  0.993   [1328.9, 1350.9, 1323.4] / [1319.9, 1333.0, 1298.4]
+    start -> drawing opened        1154.3   1130.3  0.979   [1138.0, 1157.0, 1154.3] / [1130.3, 1143.9, 1099.6]
+    idle: ask -> opened             422.0    403.3  0.956   [413.1, 426.7, 422.0] / [403.1, 403.3, 406.2]
+    idle: ask -> finished           497.2    484.4  0.974   [494.3, 505.0, 497.2] / [484.4, 477.3, 485.7]
+    idle: ask -> frame              564.8    553.1  0.979   [564.8, 569.9, 561.8] / [554.3, 546.2, 553.1]
+  
+  (B) #337's cursor, ID in plan, main before #337 (a1edf32) against after (d750cc7)
+      medians of three rounds (median, p95 of each round's frames, ms)
+    cpu idle       2.01 (  2.64)   1.94 (  2.87)  0.965   [2.18, 2.01, 1.81] / [1.94, 1.41, 2.38]
+    cpu command    1.61 (  2.07)   1.55 (  1.90)  0.963   [1.65, 1.61, 1.52] / [1.59, 1.32, 1.55]
+    gpu idle      16.41 ( 16.57)  16.41 ( 16.51)  1.000   [16.41, 16.43, 16.41] / [16.4, 16.43, 16.41]
+    gpu command   16.40 ( 16.59)  16.43 ( 16.58)  1.002   [16.4, 16.4, 16.53] / [16.41, 16.48, 16.43]
+
+Each build's first start of a round took 5-14 s (its Python files
+compiled, its caches filled); the medians are of the five.
+
+Verdict: start-up with the ribbon, its icons, the settings and the
+drop-downs within 1 % of before #330 to the window, opening 2-4 %
+sooner; object snap tracking's cursor within noise on the CPU, the GPU
+at the display's rate. Nothing to see.
