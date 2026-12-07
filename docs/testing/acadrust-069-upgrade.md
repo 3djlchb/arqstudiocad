@@ -104,6 +104,9 @@ reference machine measures it too (AGENTS.md).
 
 ## To check on Windows (ProgeCAD)
 
+Step by step, with the commands and what to record:
+[acadrust-069-progecad-checks.md](acadrust-069-progecad-checks.md).
+
 1. Legacy table cell edge visibility: upstream reads 1 as invisible; our
    earlier validation read 1 as visible.
 2. DXF table cells without the 0x40000 value-present bit in group 91.
