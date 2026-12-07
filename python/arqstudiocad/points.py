@@ -19,8 +19,24 @@ from arqstudiocad.i18n import tr
 
 type Point = tuple[float, float]
 
-#: The object snaps by AutoCAD's key, as the core names them.
-SNAP_KEYS: tuple[str, ...] = ("END", "MID", "CEN", "QUA", "INT", "PER", "TAN", "NEA")
+#: The object snaps by AutoCAD's key, as the core names them, in the order
+#: AutoCAD lists them.
+SNAP_KEYS: tuple[str, ...] = (
+    "END",
+    "MID",
+    "CEN",
+    "GCE",
+    "NOD",
+    "QUA",
+    "INT",
+    "INS",
+    "PER",
+    "TAN",
+    "NEA",
+)
+
+#: The snaps a 3D view finds, by their points in space (ID).
+SPATIAL_SNAPS: frozenset[str] = frozenset({"END", "MID", "CEN", "GCE", "NOD", "QUA", "INS"})
 
 #: The running snaps on by default (ADR 0016 D5).
 DEFAULT_SNAPS: frozenset[str] = frozenset({"END", "MID", "CEN", "INT"})

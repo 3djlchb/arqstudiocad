@@ -30,6 +30,12 @@ pub enum SnapKind {
     Tangent,
     /// Point of the curve closest to the cursor.
     Nearest,
+    /// A point object (AutoCAD's Node).
+    Node,
+    /// Where a block reference, a text or an attribute is inserted.
+    Insertion,
+    /// The centroid of the area a closed polyline or spline encloses.
+    GeometricCenter,
 }
 
 impl SnapKind {
@@ -44,6 +50,9 @@ impl SnapKind {
             Self::Perpendicular => "PER",
             Self::Tangent => "TAN",
             Self::Nearest => "NEA",
+            Self::Node => "NOD",
+            Self::Insertion => "INS",
+            Self::GeometricCenter => "GCE",
         }
     }
 }

@@ -6,6 +6,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen, QPolygonF
 from pytestqt.qtbot import QtBot
 
+from arqstudiocad.points import SNAP_KEYS
 from arqstudiocad.ui import overlay as overlay_module
 from arqstudiocad.ui.overlay import (
     CIRCLE_SEGMENTS,
@@ -38,7 +39,7 @@ def rgb(image: QImage, x: int, y: int) -> tuple[int, int, int]:
 
 
 def test_every_snap_has_its_glyph() -> None:
-    kinds = ("END", "MID", "CEN", "QUA", "INT", "PER", "TAN", "NEA")
+    kinds = SNAP_KEYS
     glyphs = {kind: marker(kind, (50.0, 50.0), 6.0, BLUE, 2.0) for kind in kinds}
     assert all(glyphs.values()), "something for every kind"
     assert len({str(g) for g in glyphs.values()}) == len(kinds), "all different"

@@ -95,10 +95,12 @@ camera's transform, so hovering and selecting never re-render the drawing.
 - **Running object snaps**, on and off with **F3** and from the status bar,
   where the active modes are chosen: Endpoint, Midpoint, Center, Quadrant,
   Intersection, Perpendicular, Tangent, Nearest (the kinds of
-  `arq-geometry`'s snaps). Endpoint, Midpoint, Center and Intersection are
-  on by default.
+  `arq-geometry`'s snaps); since milestone 02.16 (2026-12-07) also
+  Geometric Center, Node and Insertion, in AutoCAD's order. Endpoint,
+  Midpoint, Center and Intersection are on by default.
 - At a point prompt, typing a mode's English key (`END`, `MID`, `CEN`,
-  `QUA`, `INT`, `PER`, `TAN`, `NEA`) forces it for that point.
+  `GCE`, `NOD`, `QUA`, `INT`, `INS`, `PER`, `TAN`, `NEA`) forces it for
+  that point.
 - Snaps work on blocks and polylines too, through their drawn segments, and
   between any two entities for intersections. They are computed in Rust
   within an aperture in pixels around the cursor; the marker is AutoCAD's

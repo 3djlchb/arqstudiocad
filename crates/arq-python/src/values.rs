@@ -1032,12 +1032,15 @@ fn corners(fillet: f64, chamfer: (f64, f64)) -> PyResult<Corners> {
 
 /// Adds the value classes to the module.
 /// Every object snap, by AutoCAD's key.
-const SNAP_KINDS: [SnapKind; 8] = [
+const SNAP_KINDS: [SnapKind; 11] = [
     SnapKind::Endpoint,
     SnapKind::Midpoint,
     SnapKind::Center,
+    SnapKind::GeometricCenter,
+    SnapKind::Node,
     SnapKind::Quadrant,
     SnapKind::Intersection,
+    SnapKind::Insertion,
     SnapKind::Perpendicular,
     SnapKind::Tangent,
     SnapKind::Nearest,
@@ -1053,7 +1056,7 @@ pub fn snap_kinds(keys: &[String]) -> PyResult<Vec<SnapKind>> {
                 .find(|k| k.name().eq_ignore_ascii_case(key))
                 .ok_or_else(|| {
                     PyValueError::new_err(format!(
-                        "unknown object snap {key:?}: use END, MID, CEN, QUA, INT, PER, TAN or NEA"
+                        "unknown object snap {key:?}: use END, MID, CEN, GCE, NOD, QUA, INT, INS, PER, TAN or NEA"
                     ))
                 })
         })
@@ -1073,7 +1076,8 @@ impl CadSnap {
         ("kind", "point")
     }
 
-    /// The snap's AutoCAD key: END, MID, CEN, QUA, INT, PER, TAN or NEA.
+    /// The snap's AutoCAD key: END, MID, CEN, GCE, NOD, QUA, INT, INS, PER,
+    /// TAN or NEA.
     #[getter]
     fn kind(&self) -> &'static str {
         self.0.kind.name()
