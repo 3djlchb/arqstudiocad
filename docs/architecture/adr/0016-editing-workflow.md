@@ -97,7 +97,14 @@ camera's transform, so hovering and selecting never re-render the drawing.
   Intersection, Perpendicular, Tangent, Nearest (the kinds of
   `arq-geometry`'s snaps); since milestone 02.16 (2026-12-07) also
   Geometric Center, Node and Insertion, in AutoCAD's order. Endpoint,
-  Midpoint, Center and Intersection are on by default.
+  Midpoint, Center and Intersection are on by default. Since milestone
+  02.16 (2026-12-07) the Drafting Settings window (`DSETTINGS`; `DS`, `SE`,
+  `OS`, `OSNAP`) chooses them too, in its Object Snap tab, also reached from
+  the status bar's snap menu and the Shift + right-click one without ending
+  the command running. Whether they are on and which are the **user's**,
+  kept in the application's settings as AutoCAD keeps `OSMODE`, not in the
+  drawing: as their keys, not `OSMODE`'s bits, so a snap added later needs
+  none, and a key a version does not know is left out.
 - At a point prompt, typing a mode's English key (`END`, `MID`, `CEN`,
   `GCE`, `NOD`, `QUA`, `INT`, `INS`, `PER`, `TAN`, `NEA`) forces it for
   that point, and `NON` (or `NONE`) turns the snaps off for it. Since

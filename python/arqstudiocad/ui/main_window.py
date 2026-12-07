@@ -51,6 +51,7 @@ from arqstudiocad.core import (
     OverwritesDamagedError,
 )
 from arqstudiocad.credits import load_credits
+from arqstudiocad.drafting import snaps_from_text, snaps_text
 from arqstudiocad.events import (
     ActiveDocumentChanged,
     CommandMessage,
@@ -58,6 +59,7 @@ from arqstudiocad.events import (
     DocumentChanged,
     DocumentClosed,
     DocumentOpened,
+    DraftingChanged,
     Event,
     EventBus,
     LanguageChanged,
@@ -90,6 +92,7 @@ from arqstudiocad.ui.command_window import CommandWindow
 from arqstudiocad.ui.context_menu import inside, model_space_menu
 from arqstudiocad.ui.document_tabs import DocumentTabs
 from arqstudiocad.ui.drafting_bar import DraftingBar, LineweightSwitch, TransparencySwitch
+from arqstudiocad.ui.drafting_settings_dialog import ask_drafting_settings
 from arqstudiocad.ui.event_bridge import QtEventBridge
 from arqstudiocad.ui.history_panel import HistoryPanel
 from arqstudiocad.ui.layers_panel import LayersPanel
@@ -116,6 +119,10 @@ LANGUAGE_SETTING = "language"
 #: Whether transparency is shown (TRANSPARENCYDISPLAY, ADR 0048 D1): the
 #: user's, kept with the application's settings, on at first.
 TRANSPARENCY_SETTING = "transparency_display"
+#: Whether the running object snaps are on (F3) and which (milestone
+#: 02.16): the user's, as AutoCAD keeps OSMODE, not the drawing's.
+OSNAP_SETTING = "osnap"
+SNAPS_SETTING = "osnap_snaps"
 #: Initial height of the command window, in pixels.
 COMMAND_WINDOW_HEIGHT = 140
 
@@ -157,11 +164,19 @@ class MainWindow(QMainWindow):
             shown = settings.value(TRANSPARENCY_SETTING, True)
             # An INI file keeps it as text; anything else, on.
             self.session.set_transparency_display(shown not in (False, "false"))
+            self._restore_drafting(settings)
         self.viewports: dict[int, Viewport] = {}
         self.ui = (
             ui
             if ui is not None
-            else QtUiServices(self, self.viewport_for, self.show_panel, settings, self.show_options)
+            else QtUiServices(
+                self,
+                self.viewport_for,
+                self.show_panel,
+                settings,
+                self.show_options,
+                self.show_drafting_settings,
+            )
         )
         self.worker = worker if worker is not None else QtWorker(self)
         #: The graphics checks' own thread: the renderer's probe and the
@@ -287,6 +302,7 @@ class MainWindow(QMainWindow):
         self.statusBar().addPermanentWidget(self.drafting_bar)
         self.addAction(self.drafting_bar.osnap_action)
         self.addAction(self.drafting_bar.ortho_action)
+        self.drafting_bar.settings_action.triggered.connect(self.show_drafting_settings)
         # Show/Hide Lineweight: the active drawing's LWDISPLAY (ADR 0047 D1).
         self.lineweight_switch = LineweightSwitch(self.session, self.events)
         self.statusBar().addPermanentWidget(self.lineweight_switch)
@@ -295,6 +311,7 @@ class MainWindow(QMainWindow):
         self.transparency_switch = TransparencySwitch(self.session, self.events)
         self.statusBar().addPermanentWidget(self.transparency_switch)
         self.events.transparency_display_changed.connect(self._on_transparency_display_changed)
+        self.events.drafting_changed.connect(self._on_drafting_changed)
         self.events.command_prompt.connect(self._on_command_prompt)
         self.events.command_finished.connect(self._end_point_prompts)
         self.events.command_cancelled.connect(self._end_point_prompts)
@@ -378,6 +395,7 @@ class MainWindow(QMainWindow):
         self._inquiry_menu = self._tools_menu.addMenu("")
         self._inquiry_menu.addAction(self.command_actions["MASSPROP"])
         self._tools_menu.addSeparator()
+        self._tools_menu.addAction(self.command_actions["DSETTINGS"])
         self._tools_menu.addAction(self.command_actions["OPTIONS"])
 
         self.workspaces = WorkspaceSwitcher(
@@ -705,7 +723,12 @@ class MainWindow(QMainWindow):
         if not self.runner.takes_points:
             self._on_context_requested(viewport, document, at)
             return
-        menu = snap_menu(viewport, self.command_window.submit, spatial=self.runner.spatial)
+        menu = snap_menu(
+            viewport,
+            self.command_window.submit,
+            spatial=self.runner.spatial,
+            settings=self.show_drafting_settings,
+        )
         self.context_menu = menu
         area = QRect(viewport.mapToGlobal(QPoint(0, 0)), viewport.size())
         popup(menu, inside(menu, at, area))
@@ -738,6 +761,29 @@ class MainWindow(QMainWindow):
         for viewport in self.viewports.values():
             if viewport.document.id == event.document_id:
                 viewport.show_lineweights()
+
+    def _restore_drafting(self, settings: QSettings) -> None:
+        """The running snaps the user left on and chosen, if kept."""
+        on = settings.value(OSNAP_SETTING)
+        if on is not None:
+            # An INI file keeps it as text.
+            self.session.drafting.set_osnap(on not in (False, "false"))
+        snaps = snaps_from_text(settings.value(SNAPS_SETTING))
+        if snaps is not None:
+            self.session.drafting.set_snaps(snaps)
+
+    def _on_drafting_changed(self, event: DraftingChanged) -> None:
+        """The running snaps changed, however: kept for the next session."""
+        if self._settings is not None:
+            self._settings.setValue(OSNAP_SETTING, event.osnap)
+            self._settings.setValue(SNAPS_SETTING, snaps_text(event.snaps))
+
+    def show_drafting_settings(self) -> bool:
+        """DSETTINGS, or a snap menu's settings item: the window, modal.
+        From a menu it opens without ending the command running, as
+        AutoCAD's transparent 'DSETTINGS."""
+        ask_drafting_settings(self, self.session.drafting)
+        return True
 
     def _on_transparency_display_changed(self, event: TransparencyDisplayChanged) -> None:
         """Transparency shown or hidden: kept, and every viewport follows."""

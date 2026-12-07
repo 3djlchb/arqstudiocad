@@ -184,6 +184,7 @@ def test_shift_right_click_at_a_point_prompt_opens_the_snap_menu(window: MainWin
     assert keys == [
         *("FROM", "M2P", "-", "END", "MID", "-", "INT", "-"),
         *("CEN", "GCE", "QUA", "TAN", "-", "PER", "NOD", "INS", "NEA", "-", "NON"),
+        *("-", "DSETTINGS"),
     ]
     texts = {a.objectName(): a.text() for a in menu.actions()}
     assert texts["M2P"] == "Mid Between 2 Points" and texts["NOD"] == "Node"
@@ -225,7 +226,7 @@ def test_id_reading_points_in_space_offers_only_the_snaps_found_there(
     assert window.runner.spatial
     right_click(viewport_of(window))
     enabled = {a.objectName() for a in opened(window).actions() if a.isEnabled()}
-    assert enabled == {"END", "MID", "CEN", "GCE", "NOD", "QUA", "INS", "NON", ""}
+    assert enabled == {"END", "MID", "CEN", "GCE", "NOD", "QUA", "INS", "NON", "DSETTINGS", ""}
     opened(window).close()
 
 

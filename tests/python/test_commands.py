@@ -222,6 +222,10 @@ class FakeUi:
         self.asked.append("options")
         return True
 
+    def show_drafting_settings(self) -> bool:
+        self.asked.append("drafting settings")
+        return True
+
 
 # The registry
 

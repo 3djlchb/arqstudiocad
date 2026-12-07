@@ -58,9 +58,16 @@ def item_name(key: str) -> str:
     return names.get(key) or snap_name(key)
 
 
-def snap_menu(parent: QWidget, send: Callable[[str], None], spatial: bool = False) -> QMenu:
+def snap_menu(
+    parent: QWidget,
+    send: Callable[[str], None],
+    spatial: bool = False,
+    settings: Callable[[], object] | None = None,
+) -> QMenu:
     """The menu; an item sends its key. ``spatial``: the point is read in
-    space (ID in a 3D view), where only the snaps found there are offered."""
+    space (ID in a 3D view), where only the snaps found there are offered.
+    ``settings``, if given, opens Drafting Settings: the last item, Osnap
+    Settings, as AutoCAD's."""
     menu = QMenu(parent)
     color = parent.palette().text().color()
     ratio = parent.devicePixelRatioF()
@@ -74,4 +81,9 @@ def snap_menu(parent: QWidget, send: Callable[[str], None], spatial: bool = Fals
                 item.setIcon(marker_icon(key, color, ratio))
             item.setEnabled(not spatial or key in SPATIAL_SNAPS)
             item.triggered.connect(lambda _checked=False, k=key: send(k))
+    if settings is not None:
+        menu.addSeparator()
+        item = menu.addAction(tr("&Osnap Settings…"))
+        item.setObjectName("DSETTINGS")
+        item.triggered.connect(lambda _checked=False: settings())
     return menu

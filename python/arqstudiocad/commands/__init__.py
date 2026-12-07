@@ -384,6 +384,11 @@ class UiServices(Protocol):
         False if there is none."""
         ...
 
+    def show_drafting_settings(self) -> bool:
+        """Opens the Drafting Settings window (DSETTINGS, milestone 02.16)
+        until it closes; False if there is none."""
+        ...
+
 
 class CommandCancelledError(Exception):
     """Raised inside a command to stop it as cancelled, with a reason."""

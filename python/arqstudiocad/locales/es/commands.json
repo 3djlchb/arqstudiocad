@@ -85,6 +85,10 @@
   "DISTANCE": [
     "DISTANCIA"
   ],
+  "DSETTINGS": [
+    "PARAMSDIB",
+    "REFENT"
+  ],
   "ELLIPSE": [
     "ELIPSE"
   ],
