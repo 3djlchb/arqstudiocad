@@ -1,0 +1,187 @@
+# 0049. The ribbon, its icons, the quick access toolbar and the menu bar toggle
+
+Date: 2026-12-07 · Status: Proposed · Amends [0015](0015-workspaces.md) (the ribbon layout; the menu bar in the Ribbon layout) · Builds on [0013](0013-application-shell.md) D5.1
+
+## Context
+
+ADR 0015 gave the Ribbon layout one row of 54 px buttons (maintainer,
+2026-10-25) and kept the menu bar in both layouts. On 2026-12-07 the
+maintainer reviewed an interactive mockup of a ribbon in the manner of
+AutoCAD and Open CAD Studio
+([ribbon-quick-access.md](../../design/ribbon-quick-access.md)). The brief
+left four questions open (§7). The maintainer decided them that day:
+
+1. **Three rows**, as AutoCAD's, replacing the one row.
+2. The **menu bar can be hidden** and shown again from the quick access
+   toolbar's drop-down, remembered between sessions (AutoCAD's `MENUBAR`)
+   and shown by default.
+3. **New, Open, Save, Save As, Undo and Redo** move to the quick access
+   toolbar and leave the ribbon.
+4. The **layer and property combos** in the ribbon come in a pull request
+   of their own, later.
+
+Two pull requests, made in Claude Desktop with Claude Design and merged on
+2026-12-07, have since built part of this and set the parameters that later
+work must follow:
+
+- **#332** built decision 1 with Open CAD Studio's sizes, so icons take
+  less of the screen. Groups are three 22 px rows high. Command icons are
+  drawn at 16 and 32 px only, and the classic toolbars show them at 16 px.
+  It changed ADR 0015's ribbon note; the 18 px small icons the brief first
+  proposed were retired with the 24, 48 and 54 px drawings.
+- **#333** drew the Modify group's eighteen icons at those sizes. It
+  extended the house style with roles for what is there, what goes and
+  what the command makes.
+
+Still to build: the quick access toolbar, moving the File and History
+groups out of the ribbon, the menu bar toggle, and the combos. The question
+of where the quick access toolbar goes was answered by the maintainer on
+2026-12-07: a row of its own (D3).
+
+Two agents work on the interface: Claude Design (with Claude Desktop) and
+Claude Code. They need one record of the parameters and of who does what,
+so neither redraws or rebuilds what the other has made.
+
+## Decision
+
+### D1 — The ribbon's geometry (built in #332)
+
+These values are binding. A change to one is the maintainer's decision,
+recorded as a dated note in this ADR, and made in the code and in its
+tests together.
+
+| Parameter | Value | Where |
+|---|---|---|
+| Rows in a group | 3 | `ribbon.ROWS` |
+| Row height | 22 px | `ribbon.ROW_HEIGHT` |
+| Gap between rows | 2 px | `ribbon.ROW_GAP` |
+| Large button | 32 px icon over the name, three rows high (70 px) | `command_icons.LARGE_ICON`, `ribbon.LARGE_HEIGHT` |
+| Small button | 16 px icon beside the name, one row | `command_icons.SMALL_ICON` |
+| Small buttons | fill columns of three, top to bottom; a large button after small ones starts its own column | `RibbonGroupWidget` |
+| Which buttons are large | each group's `large` set, as data | `workspaces.RibbonGroup.large` |
+| Classic toolbars | 16 px icons, as AutoCAD's | `workspace_switcher` |
+
+What ADR 0015 already decided still holds:
+
+- the groups as data in `arqstudiocad.workspaces`, one `QAction` per
+  command;
+- folding the ribbon by double-clicking a tab;
+- a tab wider than the window scrolls sideways;
+- a button's name as its tooltip and accessible name.
+
+The Home tab's groups follow Open CAD Studio's order (brief §4).
+
+### D2 — Command icons (#332, #333)
+
+- **Sizes:** each icon is drawn at 16 and 32 px, in both themes
+  (`dark-themes`, `clear-themes`), one file per size
+  (`<drawing>-<size>.svg`).
+- **Which file is shown:** `command_icons.SizedSvgEngine` draws the 32 px
+  file from 24 px up (Open CAD Studio's `LARGE_ART_MIN`) and the 16 px one
+  below. No size is scaled from another's file.
+- **Folders:** each ribbon group has its own folder, named after it:
+  `icons_draw/`, `icons_modify/`, and then for instance `icons_annotate/`,
+  `icons_block/`, `icons_modeling/`, `icons_view/`. A group gets its folder
+  with its first icon.
+- **House style,** written out in
+  [resources/icons/README.md](../../../resources/icons/README.md), which is
+  the authority for its details:
+  - `viewBox="0 0 24 24"` at both sizes, no fill, round caps and joins;
+  - stroke widths 2.25 at 16 px and 1.5 at 32 px;
+  - orange `#FF8A1F` dots of radius 2.5 at 16 px and 2 at 32 px mark the
+    points the command asks for;
+  - in modify icons, each stroke has a role:
+    - the theme's color for what is there;
+    - the same color at opacity 0.45 for what goes or was there before;
+    - orange for what the command makes or changes.
+  - The light and dark drawings differ in color only.
+  - Plain SVG: no editor metadata, embedded images or styles.
+- **Without artwork,** a command shows its name alone, never a placeholder
+  image.
+- **Tests:** a new group's icons come with a test of their sizes, folder and
+  style, as `test_command_icons.py` and `test_modify_icons.py`.
+
+### D3 — The quick access toolbar: a row of its own
+
+- In the **Ribbon layout**, the quick access toolbar is a **row of its own,
+  directly under the operating system's title bar**. The window keeps its
+  native frame. The title bar is not drawn by the application, because a
+  frameless window has to redo dragging, snapping to screen edges, resizing
+  and the window buttons on Windows, macOS, X11 and Wayland, and Wayland
+  restricts it.
+- Its buttons show the icon only, at 16 px. A button's tooltip and
+  accessible name are its command's text. They are, in order: New, Open…,
+  Save, Save As…, a separator, Undo, Redo, and last the **Customize Quick
+  Access Toolbar** drop-down (brief §3). They are the same `QAction`s as the
+  menus, so the shortcuts and the enabled states are shared.
+- The **Classic layout** has no quick access toolbar: its Standard toolbar
+  holds New, Open, Save, Undo and Redo, and its File menu Save As.
+- Letting the user add or remove buttons (AutoCAD's customization) is
+  later work, with the user customization ADR 0015 leaves for later.
+
+### D4 — File and History leave the ribbon
+
+- The ribbon's File and History groups are removed. New, Open, Save, Save
+  As, Undo and Redo are in the quick access toolbar.
+- Close stays in the File menu, on the drawing's tab and on its shortcut.
+- Every command stays reachable from the menus, the command line or its
+  shortcut (brief §8).
+
+### D5 — Hiding the menu bar (amends ADR 0015)
+
+- The quick access toolbar's drop-down has a muted title and one item:
+  - **Hide Menu Bar** while the menu bar shows;
+  - **Show Menu Bar** while it is hidden.
+- Choosing the item hides or shows the menu bar at once.
+- The choice is the **user's**, kept in the application's settings (ADR
+  0029 D5) as AutoCAD keeps `MENUBAR`, and shown by default.
+- It applies to the Ribbon layout only. The **Classic layout always shows
+  the menu bar**, which is how it reaches its commands.
+- ADR 0015's "the menu bar stays in both" now reads: it stays in Classic,
+  and in Ribbon unless the user hides it.
+
+### D6 — The layer and property combos, later
+
+- The current layer, color, linetype and lineweight combos (brief §4) come
+  in a pull request of their own, after D3 to D5.
+- They show and set the current values, as AutoCAD's. They are designed in
+  that pull request against this ADR's row height.
+
+### D7 — Who does what
+
+| Work | Who |
+|---|---|
+| Icon artwork (SVG, D2), mockups, the design briefs in `docs/design/` and their screenshots | Claude Design, with Claude Desktop |
+| Layout code (ribbon, quick access toolbar, menus), settings, commands, catalogs (`tr()`), tests of behavior, ADRs | Claude Code |
+| Reviewing mockups and icons, and deciding | the maintainer |
+
+- An icon pull request carries its SVGs, their mapping in
+  `command_icons.py` and the style test. A layout pull request does not
+  draw icons: a command without artwork shows its name (D2).
+- Before interface work, each agent reads this ADR, the brief and the
+  icons README. Each also follows the repository's rules: check open pull
+  requests and branches first, use its own working copy and branch name,
+  and never stack one pull request on another.
+- A new design question goes to the brief's open decisions, and the
+  maintainer's answer comes here as a dated note.
+
+## Consequences
+
+- The layout's numbers live in a few named constants and in one README, so
+  both agents build to the same values, and a test fails if they drift.
+- The window keeps its native frame on every platform, at the cost of one
+  row of height that a custom title bar would not use. The
+  ribbon tab bar and the hidden menu bar give it back.
+- With the menu bar hidden, the Ribbon layout loses no command. Tests check
+  this.
+- Deliveries, each with its tests, Spanish catalog entries and both themes:
+  1. the quick access toolbar row, and the File and History groups out of
+     the ribbon (D3, D4);
+  2. the menu bar toggle, remembered (D5);
+  3. the layer and property combos (D6).
+- Each delivery is checked at 1366 × 768 for no clipped group titles (brief
+  §8).
+- These deliveries, #332 and #333 touch start-up, so they are measured on
+  the reference machine. That measurement is still pending for #332 and
+  #333.
+- When accepted, ADR 0015's status reads "amended by 0049".
