@@ -692,3 +692,61 @@ fn cut_spheres_read_back_the_same() {
         }
     }
 }
+
+/// Tori cut by flat-faced solids (ADR 0033 delivery 3.2): faces of a torus
+/// bounded by circles round its axis and round its tube, one turned inside
+/// out as a groove, and a whole torus as a void.
+fn cut_tori() -> Vec<(&'static str, Body)> {
+    let ring = Body::torus(p(0.0, 0.0, 0.0), 2.0, 0.5).unwrap();
+    let cube = |lo: (f64, f64, f64), hi: (f64, f64, f64)| {
+        Body::cuboid(p(lo.0, lo.1, lo.2), p(hi.0, hi.1, hi.2)).unwrap()
+    };
+    vec![
+        (
+            "half across",
+            ring.intersection(&cube((-3.0, -3.0, 0.0), (3.0, 3.0, 1.0)))
+                .unwrap()
+                .unwrap(),
+        ),
+        (
+            "a quarter",
+            ring.intersection(&cube((0.0, 0.0, -1.0), (3.0, 3.0, 1.0)))
+                .unwrap()
+                .unwrap(),
+        ),
+        (
+            "less a slab",
+            ring.difference(&cube((-3.0, -3.0, -0.2), (3.0, 3.0, 0.3)))
+                .unwrap()
+                .unwrap(),
+        ),
+        (
+            "a groove",
+            cube((-3.0, -3.0, -1.0), (3.0, 3.0, 0.0))
+                .difference(&ring)
+                .unwrap()
+                .unwrap(),
+        ),
+        (
+            "a void",
+            cube((-3.0, -3.0, -1.0), (3.0, 3.0, 1.0))
+                .difference(&ring)
+                .unwrap()
+                .unwrap(),
+        ),
+    ]
+}
+
+#[test]
+fn cut_tori_read_back_the_same() {
+    for (name, body) in cut_tori() {
+        let sat = sat_of(&body).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let measures = body.mass_properties().unwrap();
+        for back in read_back(&sat) {
+            back.check(Tolerance::DEFAULT)
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(back.faces().len(), body.faces().len(), "{name}");
+            same(&back.mass_properties().unwrap(), &measures);
+        }
+    }
+}

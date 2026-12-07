@@ -285,6 +285,38 @@ As ADR 0032 D4, for the new kinds:
   - **Not yet:** the commands keep refusing spheres until 3.4, with its
     evidence; a sphere with a cylinder or a cone is 3.3, two spheres
     delivery 4.
+- **3.2 (done, 2026-12-06):** tori with planes across their axis or
+  through it, in the kernel.
+  - **Domain:** a ring torus's face is split in its two angles, round the
+    axis and round the tube, in a window of one turn each way that starts
+    where nothing happens. A plane across the axis cuts two circles round
+    it, a plane through the axis two round the tube; both are lines there,
+    kept exact. A plane missing the torus cuts nothing.
+  - **Two seams:** a region crossing the window's edges is closed along
+    them. Which side of an edge is inside follows from the way each curve
+    crosses it; an edge no curve crosses is inside as the window's corner
+    is. Pieces the window cut are joined again across both seams.
+  - **Uncut faces:** a face no curve of the other solid crosses lies wholly
+    inside it or wholly outside it, told by a ray: a torus's face by most of
+    five points beside it (one may touch, a ring tangent to a box), any
+    other face by a point of its region. Until now only a sphere's was;
+    this keeps a solid in a torus's tube, its faces' planes clear of the
+    torus, as a void. A flat face clear of the torus is found exactly: the
+    distance to the tube's center circle changes no faster than the point
+    moves.
+  - **Refused:** a plane at an angle to the axis, or along it off it, that
+    meets the torus (its section is a quartic, delivery 4); an apple or
+    lemon torus; a torus with a cylinder, a cone, a sphere or a torus.
+  - **Evidence:** exact volumes for a ring halved across and through its
+    axis, a quarter, a band between two planes, a ring less a slab (two
+    lumps), a ring under a slab, a ring and a box united, a ring-shaped
+    void, a half-round groove and its half, the groove cut by a turned
+    sector, half a ring cut again, a cube in the tube; the volume
+    identities on 30 sectors turned about the axis between random heights,
+    crossing the ring, holding its band whole and missing it; cut tori
+    written as ACIS, SAT and SAB, and read back measuring the same.
+  - **Not yet:** the commands keep refusing tori until 3.4, with its
+    evidence; a torus with a cylinder or a cone on its axis is 3.3.
 
 ## Consequences
 

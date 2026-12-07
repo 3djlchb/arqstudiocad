@@ -1,8 +1,10 @@
-//! Booleans of solids with cylindrical, conical and spherical faces (ADR
-//! 0033, deliveries 2 and 3.1): planes, circular cylinders, circular cones
-//! and spheres, bounded by lines, circles, ellipses, and arcs of parabolas
-//! and hyperbolas. A sphere meets planes only; its face is split in its
-//! stereographic image (`sphere`).
+//! Booleans of solids with cylindrical, conical, spherical and toroidal
+//! faces (ADR 0033, deliveries 2, 3.1 and 3.2): planes, circular cylinders,
+//! circular cones, spheres and ring tori, bounded by lines, circles,
+//! ellipses, and arcs of parabolas and hyperbolas. A sphere meets planes
+//! only; its face is split in its stereographic image (`sphere`). A torus
+//! meets planes across its axis or through it only; its face is split in
+//! its two angles (`torus`).
 //!
 //! # Method
 //!
@@ -49,6 +51,7 @@ use crate::surface::{Plane, Sphere, Surface};
 use crate::tessellate::ellipse_parameter;
 
 mod sphere;
+mod torus;
 
 /// A directed piece of an edge in space.
 #[derive(Clone, Copy, Debug)]
@@ -316,6 +319,8 @@ enum Domain {
     /// A sphere, in its stereographic image from a pole where nothing
     /// happens (ADR 0033 delivery 3.1).
     Sphere(sphere::Image),
+    /// A ring torus, in its two angles (ADR 0033 delivery 3.2).
+    Torus(torus::Grid),
 }
 
 impl Domain {
@@ -340,15 +345,17 @@ impl Domain {
                     .map_or(axis, |n| n * sigma)
             }
             Self::Sphere(image) => image.normal(p),
+            Self::Torus(grid) => grid.normal(p),
         }
     }
 
-    /// The radius at height `h` of a cone, its scale along the angle; 1 on
-    /// a plane.
-    fn radius_at(&self, h: f64) -> f64 {
+    /// How long a step of `x` and of `y` is on the surface at `y`: on a
+    /// cone the radius there and 1, on a torus its circles' radii.
+    fn scales(&self, y: f64) -> (f64, f64) {
         match *self {
-            Self::Plane { .. } | Self::Sphere(_) => 1.0,
-            Self::Cone { r, k, .. } => r + k * h,
+            Self::Plane { .. } | Self::Sphere(_) => (1.0, 1.0),
+            Self::Cone { r, k, .. } => (r + k * y, 1.0),
+            Self::Torus(grid) => grid.scales(y),
         }
     }
 
@@ -363,7 +370,7 @@ impl Domain {
     /// How far `p` lies from a cone's axis.
     fn off_axis(&self, p: Point3) -> f64 {
         match *self {
-            Self::Plane { .. } | Self::Sphere(_) => 0.0,
+            Self::Plane { .. } | Self::Sphere(_) | Self::Torus(_) => 0.0,
             Self::Cone { origin, axis, .. } => {
                 let d = p - origin;
                 (d - axis * d.dot(axis)).length()
@@ -392,6 +399,7 @@ impl Domain {
                 [x0 + (x - x0).rem_euclid(TAU), d.dot(axis)]
             }
             Self::Sphere(image) => image.flat(p),
+            Self::Torus(grid) => grid.flat(p),
         }
     }
 
@@ -413,6 +421,7 @@ impl Domain {
                 origin + (e1 * c + e2 * s) * (r + k * q[1]) + axis * q[1]
             }
             Self::Sphere(image) => image.lift(q),
+            Self::Torus(grid) => grid.lift(q),
         }
     }
 }
@@ -453,7 +462,7 @@ pub(crate) fn takes(body: &Body) -> bool {
         matches!(
             f.surface,
             Surface::Plane(_) | Surface::Cone(_) | Surface::Sphere(_)
-        )
+        ) || matches!(&f.surface, Surface::Torus(t) if torus::is_ring(t.major_radius(), t.minor_radius()))
     }) && body.edges().iter().all(|e| match &e.curve {
         Some(Curve::Line(_) | Curve::Ellipse(_)) => true,
         Some(Curve::Nurbs(n)) => conic_of(n).is_some(),
@@ -538,7 +547,7 @@ fn merge_coplanar(parts: Vec<Part>, tol: Tolerance) -> Result<Vec<Part>, Boolean
     let t = tol.linear();
     let outward = |p: &Part| match p.domain {
         Domain::Plane { n, origin, .. } => Some((if p.flipped { -n } else { n }, origin)),
-        Domain::Cone { .. } | Domain::Sphere(_) => None,
+        Domain::Cone { .. } | Domain::Sphere(_) | Domain::Torus(_) => None,
     };
     let mut groups: Vec<Vec<Part>> = Vec::new();
     let mut out = Vec::new();
@@ -650,6 +659,9 @@ fn joined_parts(regions: &[CurvedRegion], tol: Tolerance) -> Vec<Vec<usize>> {
 /// in two: a piece meeting the window's right edge over some heights is one
 /// face with the piece meeting its left edge over the same heights.
 fn across_seam(domain: &Domain, pieces: Vec<CurvedRegion>, tol: Tolerance) -> Vec<CurvedRegion> {
+    if let Domain::Torus(grid) = *domain {
+        return torus::across_seams(&grid, pieces, tol);
+    }
     let Domain::Cone { x0, .. } = *domain else {
         return pieces;
     };
@@ -751,7 +763,7 @@ fn read(body: &Body, tol: Tolerance) -> Result<CSolid, BooleanError> {
                 loops.push(spans);
             }
         }
-        let whole = matches!(face.surface, Surface::Sphere(_));
+        let whole = matches!(face.surface, Surface::Sphere(_) | Surface::Torus(_));
         if loops.is_empty() && !whole {
             return Err(BooleanError::NotSolid);
         }
@@ -793,6 +805,21 @@ fn read(body: &Body, tol: Tolerance) -> Result<CSolid, BooleanError> {
                     &points,
                 ))
             }
+            Surface::Torus(ring) if torus::is_ring(ring.major_radius(), ring.minor_radius()) => {
+                let axis = ring.axis();
+                let e1 = ring.reference();
+                Domain::Torus(torus::Grid {
+                    center: ring.center(),
+                    axis,
+                    e1,
+                    e2: axis.cross(e1),
+                    big: ring.major_radius(),
+                    small: ring.minor_radius(),
+                    sigma: if face.reversed { -1.0 } else { 1.0 },
+                    x0: 0.0,
+                    y0: 0.0,
+                })
+            }
             _ => return Err(BooleanError::Curved),
         };
         faces.push(CFace {
@@ -825,6 +852,12 @@ fn read(body: &Body, tol: Tolerance) -> Result<CSolid, BooleanError> {
             .flatten()
             .map(|s| trim_on(&face.domain, s))
             .collect::<Result<_, _>>()?;
+        if let Domain::Torus(grid) = &mut face.domain {
+            // A face without loops is the whole torus.
+            (grid.x0, grid.y0) = torus::quiet(trims.iter());
+            regions.push(torus::close(grid, &trims, face.loops.is_empty(), tol)?);
+            continue;
+        }
         regions.push(close(&face.domain, trims, tol)?);
     }
     Ok(CSolid { faces, regions })
@@ -879,6 +912,8 @@ fn trim_on(domain: &Domain, span: &Span) -> Result<Trim, BooleanError> {
     match (*domain, *span) {
         // A sphere holds circles only: each a circle of its image.
         (Domain::Sphere(image), span) => sphere::trim_of(&image, &span),
+        // A torus holds circles round its axis and round its tube only.
+        (Domain::Torus(grid), span) => torus::trim_of(&grid, &span),
         (Domain::Plane { origin, u, v, .. }, Span::Line { from, to }) => {
             let f = |p: Point3| [(p - origin).dot(u), (p - origin).dot(v)];
             Ok(Trim::Segment {
@@ -1073,6 +1108,9 @@ fn quiet_start<'a>(trims: impl Iterator<Item = &'a Trim>) -> f64 {
 fn close(domain: &Domain, trims: Vec<Trim>, tol: Tolerance) -> Result<CurvedRegion, BooleanError> {
     if let Domain::Sphere(ball) = *domain {
         return close_sphere(&ball, trims, tol);
+    }
+    if let Domain::Torus(grid) = *domain {
+        return torus::close(&grid, &trims, false, tol);
     }
     let Domain::Cone { x0, .. } = *domain else {
         return Ok(CurvedRegion::from_trims(&trims, tol));
@@ -1282,6 +1320,22 @@ fn framed(
         };
         return Ok((face.clone(), region.clone(), side.clone(), side));
     }
+    if let Domain::Torus(grid) = face.domain {
+        return framed_torus(face, grid, &cuts, other, tol);
+    }
+    if cuts.is_empty() {
+        // No curve of the other solid on the face: it lies wholly inside the
+        // other solid or wholly outside it (a small solid in a torus's tube,
+        // its faces' planes kept off the torus), told by a ray.
+        let inside =
+            interior_point(&face.domain, region, tol).is_some_and(|p| inside_solid(p, other, tol));
+        let side = if inside {
+            region.clone()
+        } else {
+            CurvedRegion::from_trims(&[], tol)
+        };
+        return Ok((face.clone(), region.clone(), side.clone(), side));
+    }
     let Domain::Cone { .. } = face.domain else {
         let (inner, outer) = sides(&face.domain, &cuts, tol)?;
         return Ok((face.clone(), region.clone(), inner, outer));
@@ -1298,6 +1352,53 @@ fn framed(
     }
     let region = close(&moved.domain, own, tol)?;
     let (inner, outer) = sides(&moved.domain, &cuts, tol)?;
+    Ok((moved, region, inner, outer))
+}
+
+/// A torus's face framed: its window started away from its own curves and
+/// the section's, its region and the other solid's sides on it. A side no
+/// curve bounds is all of the torus or none of it, told by points a hair to
+/// that side of five points spread over it, most of them (one may touch the
+/// other solid, a ring tangent to a box).
+fn framed_torus(
+    face: &CFace,
+    mut grid: torus::Grid,
+    cuts: &[(Trim, Reach)],
+    other: &CSolid,
+    tol: Tolerance,
+) -> Result<(CFace, CurvedRegion, CurvedRegion, CurvedRegion), BooleanError> {
+    let own: Vec<Trim> = face
+        .loops
+        .iter()
+        .flatten()
+        .map(|s| trim_on(&face.domain, s))
+        .collect::<Result<_, _>>()?;
+    (grid.x0, grid.y0) = torus::quiet(own.iter().chain(cuts.iter().map(|(t, _)| t)));
+    let mut moved = face.clone();
+    moved.domain = Domain::Torus(grid);
+    let region = torus::close(&grid, &own, face.loops.is_empty(), tol)?;
+    let hair = 1e3 * tol.linear();
+    let beside = |sign: f64| {
+        let votes = (0..5)
+            .filter(|&k| {
+                let k = k as f64;
+                let at = grid.lift([grid.x0 + 0.3 + 1.3 * k, grid.y0 + 0.2 + 2.1 * k]);
+                inside_solid(at + grid.normal(at) * (sign * hair), other, tol)
+            })
+            .count();
+        votes >= 3
+    };
+    let side = |want: Reach, sign: f64| -> Result<CurvedRegion, BooleanError> {
+        let trims: Vec<Trim> = cuts
+            .iter()
+            .filter(|(_, r)| *r == Reach::Both || *r == want)
+            .map(|(t, _)| *t)
+            .collect();
+        let whole = trims.is_empty() && beside(sign);
+        torus::close(&grid, &trims, whole, tol)
+    };
+    let inner = side(Reach::Inner, -1.0)?;
+    let outer = side(Reach::Outer, 1.0)?;
     Ok((moved, region, inner, outer))
 }
 
@@ -1352,6 +1453,7 @@ fn height(domain: &Domain, p: Point3) -> f64 {
             sigma * ((d - axis * h).length() - (r + k * h)) / k.hypot(1.0)
         }
         Domain::Sphere(image) => image.height(p),
+        Domain::Torus(grid) => grid.height(p),
     }
 }
 
@@ -1394,8 +1496,23 @@ fn cut(
                 .into_iter()
                 .collect()
         }
-        // A sphere with a cylinder, a cone or a sphere: delivery 3.3 and 4.
-        (Domain::Sphere(_), _) | (_, Domain::Sphere(_)) => {
+        // A plane across a torus's axis or through it cuts it in circles
+        // (delivery 3.2); other planes meeting it are refused.
+        (Domain::Plane { origin, n, .. }, Domain::Torus(grid))
+        | (Domain::Torus(grid), Domain::Plane { origin, n, .. }) => {
+            let flat = if let Domain::Plane { .. } = face.domain {
+                face
+            } else {
+                g
+            };
+            if apart(face, g, t) || torus::clear(&grid, &flat_points(flat), t) {
+                return Ok(Vec::new());
+            }
+            torus::plane_torus(origin, n, &grid, t)?
+        }
+        // A sphere or a torus with a cylinder, a cone, a sphere or a torus:
+        // delivery 3.3 and 4.
+        (Domain::Sphere(_) | Domain::Torus(_), _) | (_, Domain::Sphere(_) | Domain::Torus(_)) => {
             if apart(face, g, t) {
                 return Ok(Vec::new());
             }
@@ -1855,6 +1972,36 @@ fn section(
     })
 }
 
+/// A point inside a face's region, in space: a little to the left of one
+/// of its trims' middles, where the region holds it.
+fn interior_point(domain: &Domain, region: &CurvedRegion, tol: Tolerance) -> Option<Point3> {
+    for trim in region.contours().iter().flatten() {
+        let (p, q) = (trim.point(0.5), trim.point(0.5001));
+        let (dx, dy) = (q.x() - p.x(), q.y() - p.y());
+        let len = dx.hypot(dy);
+        if len == 0.0 {
+            continue;
+        }
+        let size = (trim.start() - trim.end()).length().max(len * 1e4);
+        for step in [1e-3, 1e-5, 1e-7] {
+            let probe = Point2::new(
+                p.x() - dy / len * step * size,
+                p.y() + dx / len * step * size,
+            )
+            .ok()?;
+            if region.contains(probe, tol) == arq_geometry::Containment::Inside {
+                return Some(domain.lift([probe.x(), probe.y()]));
+            }
+        }
+    }
+    None
+}
+
+/// Points along a face's loops.
+fn flat_points(f: &CFace) -> Vec<Point3> {
+    f.loops.iter().flatten().flat_map(samples).collect()
+}
+
 /// Whether two cylindrical faces lie apart: their regions' boxes in space.
 fn apart(a: &CFace, b: &CFace, t: f64) -> bool {
     let bounds = |f: &CFace| {
@@ -1862,6 +2009,12 @@ fn apart(a: &CFace, b: &CFace, t: f64) -> bool {
         if let Domain::Sphere(ball) = f.domain {
             let r = Vector3::new(ball.r, ball.r, ball.r).ok()?;
             return arq_geometry::Bounds3::from_points([ball.center - r, ball.center + r]);
+        }
+        // A torus's, within the box round the whole torus.
+        if let Domain::Torus(grid) = f.domain {
+            let r = grid.reach();
+            let r = Vector3::new(r, r, r).ok()?;
+            return arq_geometry::Bounds3::from_points([grid.center - r, grid.center + r]);
         }
         let pts: Vec<Point3> = f
             .loops
@@ -1937,6 +2090,8 @@ fn inside_parts(
             }
             out
         }
+        // A circle's angle runs evenly along its line on a torus.
+        Domain::Torus(grid) => torus::window(&grid, &image, t)?,
         Domain::Plane { .. } | Domain::Sphere(_) => vec![(image, 0.0, 1.0)],
     };
     // The curve's parameter at `w` of a piece of its image, from `s0` to `s1`.
@@ -2005,18 +2160,18 @@ fn side_of_edge(
     let t = tol.linear();
     let (p, q) = (trim.point(at), trim.point((at + 1e-3).min(1.0)));
     let (dx, dy) = (q.x() - p.x(), q.y() - p.y());
-    // On a cylinder or a cone x is an angle: steps measured along the
-    // surface, at its radius there.
-    let scale = g.domain.radius_at(p.y());
-    let len = (dx * scale).hypot(dy);
-    if len == 0.0 || scale <= 0.0 {
+    // On a cylinder, a cone or a torus x (and on a torus y) is an angle:
+    // steps measured along the surface, at its radii there.
+    let (sx, sy) = g.domain.scales(p.y());
+    let len = (dx * sx).hypot(dy * sy);
+    if len == 0.0 || sx <= 0.0 || sy <= 0.0 {
         return None;
     }
     let step = 1e3 * t;
     for sign in [1.0, -1.0] {
         let probe = Point2::new(
-            p.x() - sign * dy / len * step / scale,
-            p.y() + sign * dx * scale / len * step,
+            p.x() - sign * dy * sy / len * step / sx,
+            p.y() + sign * dx * sx / len * step / sy,
         )
         .ok()?;
         if inside_face(&g.domain, region, probe, tol) {
@@ -2033,6 +2188,21 @@ fn side_of_edge(
 /// either side.
 fn inside_face(domain: &Domain, region: &CurvedRegion, q: Point2, tol: Tolerance) -> bool {
     let inside = |p: Point2| region.contains(p, tol) == arq_geometry::Containment::Inside;
+    if let Domain::Torus(grid) = *domain {
+        return torus::beside(&grid, q, tol.linear())
+            .into_iter()
+            .any(inside);
+    }
+    if let Domain::Sphere(ball) = *domain {
+        // Beyond the square round the pole: the part round the pole, which
+        // no curve comes near, as a point just inside the square tells.
+        let far = q.x().abs().max(q.y().abs());
+        if far >= ball.reach {
+            let k = 0.99 * ball.reach / far;
+            return Point2::new(q.x() * k, q.y() * k).is_ok_and(inside);
+        }
+        return inside(q);
+    }
     let Domain::Cone { x0, .. } = *domain else {
         return inside(q);
     };
@@ -2042,7 +2212,7 @@ fn inside_face(domain: &Domain, region: &CurvedRegion, q: Point2, tol: Tolerance
         return inside(q);
     }
     // A hair: a hundred tolerances along the circle there.
-    let hair = (100.0 * t / domain.radius_at(q.y()).max(t)).min(0.1);
+    let hair = (100.0 * t / domain.scales(q.y()).0.max(t)).min(0.1);
     [x0 + hair, x0 + TAU - hair]
         .into_iter()
         .filter_map(|x| Point2::new(x, q.y()).ok())
@@ -2090,9 +2260,10 @@ fn assemble(parts: &[Part], tol: Tolerance) -> Result<Body, BooleanError> {
                 loops.push(uses);
             }
         }
-        // A whole sphere's part keeps no edge: its region is the square
-        // round its pole alone.
-        let whole = matches!(part.domain, Domain::Sphere(_)) && !part.region.is_empty();
+        // A whole sphere's or torus's part keeps no edge: its region is the
+        // square round the sphere's pole, or the torus's window, alone.
+        let whole =
+            matches!(part.domain, Domain::Sphere(_) | Domain::Torus(_)) && !part.region.is_empty();
         if !loops.is_empty() || whole {
             faces.push((index, loops));
             apexes.push(apex_of(part, t).map(|p| pool.weld(p)));
@@ -2349,6 +2520,12 @@ fn lift_contour(domain: &Domain, contour: &[Trim], t: f64) -> Result<Vec<Span>, 
             (Domain::Sphere(ball), trim) => {
                 // A side of the square round the pole is not an edge.
                 if let Some(span) = sphere::span_of(&ball, &trim)? {
+                    out.push(span);
+                }
+            }
+            (Domain::Torus(grid), trim) => {
+                // Nor is an edge of a torus's window.
+                if let Some(span) = torus::span_of(&grid, &trim, t)? {
                     out.push(span);
                 }
             }
@@ -2612,6 +2789,7 @@ fn ray_hits(domain: &Domain, p: Point3, w: Vector3) -> Vec<f64> {
                 vec![(-qb - root) / (2.0 * qa), (-qb + root) / (2.0 * qa)]
             }
         }
+        Domain::Torus(grid) => torus::ray_hits(&grid, p, w),
     }
 }
 
@@ -2934,3 +3112,7 @@ mod parallel_tests;
 #[cfg(test)]
 #[path = "boolean_sphere_tests.rs"]
 mod sphere_tests;
+
+#[cfg(test)]
+#[path = "boolean_torus_tests.rs"]
+mod torus_tests;
