@@ -373,6 +373,15 @@ def options(ctx: CommandContext) -> CommandScript:
     yield
 
 
+def drafting_settings(ctx: CommandContext) -> CommandScript:
+    """Opens the Drafting Settings window (milestone 02.16), with or without
+    a drawing: the running object snaps, kept in the user's settings."""
+    if ctx.ui is None or not ctx.ui.show_drafting_settings():
+        raise CommandCancelledError(tr("The Drafting Settings window is not available here."))
+    return
+    yield
+
+
 def properties(ctx: CommandContext) -> CommandScript:
     """Opens the Properties panel, as AutoCAD's PROPERTIES (Ctrl+1), with
     or without a drawing (ADR 0025 D2)."""
@@ -405,6 +414,8 @@ BUILTIN_COMMANDS = (
     Command("BLOCKSPALETTE", blocks_palette),
     Command("PROPERTIES", properties, ("PR",)),
     Command("OPTIONS", options, ("OP",)),
+    # AutoCAD's OSNAP opens the same window at its Object Snap tab.
+    Command("DSETTINGS", drafting_settings, ("DS", "SE", "OS", "OSNAP")),
     Command("IDPOINT", id_, ("ID",)),
     Command("DISTANCE", dist, ("DI", "DIST")),
 )

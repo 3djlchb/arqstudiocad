@@ -58,6 +58,10 @@ class DraftingBar(QWidget):
             action.setCheckable(True)
             action.toggled.connect(self._choose_snaps)
             self.snap_actions[key] = action
+        # Its last item opens Drafting Settings, as AutoCAD's.
+        self.snaps_menu.addSeparator()
+        self.settings_action = self.snaps_menu.addAction("")
+        self.settings_action.setObjectName("object_snap_settings")
 
         self.osnap_button = QToolButton()
         self.osnap_button.setDefaultAction(self.osnap_action)
@@ -105,6 +109,7 @@ class DraftingBar(QWidget):
         self.ortho_action.setToolTip(tr("Orthogonal mode (F8)"))
         for key, action in self.snap_actions.items():
             action.setText(snap_name(key))
+        self.settings_action.setText(tr("Object Snap &Settings…"))
 
     def _show(self, event: DraftingChanged) -> None:
         """Shows the drafting state without echoing it back."""

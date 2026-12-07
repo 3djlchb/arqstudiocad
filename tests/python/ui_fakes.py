@@ -103,6 +103,7 @@ class QuietUi:
     panels_shown: list[str] = field(default_factory=list)
     #: How many times the Options dialog was opened.
     options_shown: int = 0
+    drafting_settings_shown: int = 0
 
     def choose_open_path(self) -> Path | None:
         self.asked.append("open")
@@ -225,4 +226,8 @@ class QuietUi:
 
     def show_options(self) -> bool:
         self.options_shown += 1
+        return True
+
+    def show_drafting_settings(self) -> bool:
+        self.drafting_settings_shown += 1
         return True

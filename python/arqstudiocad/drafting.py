@@ -67,3 +67,19 @@ class Drafting:
 
     def _publish(self) -> None:
         self._bus.publish(DraftingChanged(self._osnap, self.snaps, self._ortho))
+
+
+def snaps_text(keys: tuple[str, ...] | frozenset[str]) -> str:
+    """The running snaps as the user's settings keep them: their keys in
+    AutoCAD's order, comma-separated (milestone 02.16). Kept as text, not
+    AutoCAD's OSMODE bits, so a snap added later needs no new bit."""
+    return ",".join(k for k in SNAP_KEYS if k in keys)
+
+
+def snaps_from_text(text: object) -> frozenset[str] | None:
+    """The running snaps :func:`snaps_text` kept; None if there is nothing
+    to read. A key this version does not know is left out, so settings
+    written by a later version still open."""
+    if not isinstance(text, str):
+        return None
+    return frozenset(k.strip().upper() for k in text.split(",")) & frozenset(SNAP_KEYS)
