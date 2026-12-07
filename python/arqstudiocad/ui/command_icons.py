@@ -32,6 +32,30 @@ _DRAW_ICONS = {
 #: (maintainer, 2026-12-07): 16 for menus, small buttons and toolbars, 32 for
 #: large buttons.
 _DRAW_SIZES = (16, 32)
+#: The Modify group's commands, each drawn in ``icons_modify``
+#: (resources/icons/README.md).
+_MODIFY_ICONS = {
+    "MOVE": "move",
+    "COPY": "copy",
+    "STRETCH": "stretch",
+    "ROTATE": "rotate",
+    "SCALE": "scale",
+    "MIRROR": "mirror",
+    "OFFSET": "offset",
+    "TRIM": "trim",
+    "EXTEND": "extend",
+    "BREAK": "break",
+    "JOIN": "join",
+    "ARRAYRECT": "array-rectangular",
+    "ARRAYPOLAR": "array-polar",
+    "ARRAYPATH": "array-path",
+    "FILLET": "fillet",
+    "CHAMFER": "chamfer",
+    "ERASE": "erase",
+    "EXPLODE": "explode",
+}
+#: The sizes each modify command is drawn at, the draw commands' own.
+_MODIFY_SIZES = _DRAW_SIZES
 #: The drafting switches' icons, by switch; dark theme only for now.
 _DRAFTING_ICONS = {"ORTHO": "orthogonal-18.svg", "OSNAP": "snap-reference-18.svg"}
 #: The icons' sides: small buttons, menus and classic toolbars; large ribbon
@@ -49,7 +73,7 @@ def command_icon(command: str, theme: Theme) -> QIcon:
     if action_icon is not None:
         return QIcon(str(root / "icons_actions" / theme_directory / action_icon))
 
-    files = draw_icon_files(command, theme)
+    files = draw_icon_files(command, theme) or modify_icon_files(command, theme)
     return QIcon(SizedSvgEngine(files)) if files else QIcon()
 
 
@@ -120,6 +144,17 @@ def draw_icon_files(command: str, theme: Theme) -> dict[int, Path]:
     theme_directory = "dark-themes" if theme == "dark" else "clear-themes"
     folder = icons_dir() / "icons_draw" / theme_directory
     return {size: folder / f"{draw_icon}-{size}.svg" for size in _DRAW_SIZES}
+
+
+def modify_icon_files(command: str, theme: Theme) -> dict[int, Path]:
+    """A modify command's drawings for ``theme``, by size in pixels; none
+    for a command without artwork."""
+    modify_icon = _MODIFY_ICONS.get(command)
+    if modify_icon is None:
+        return {}
+    theme_directory = "dark-themes" if theme == "dark" else "clear-themes"
+    folder = icons_dir() / "icons_modify" / theme_directory
+    return {size: folder / f"{modify_icon}-{size}.svg" for size in _MODIFY_SIZES}
 
 
 def drafting_icon(switch: str, theme: Theme) -> QIcon:
