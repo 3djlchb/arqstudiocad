@@ -76,6 +76,8 @@ override this data, not a second mechanism.
 - **Status bar:** ORTHO shows its icon alone, as AutoCAD's, where the theme
   has one (the dark theme, for now), and its name otherwise; the name stays
   its tooltip and accessible name *(maintainer, 2026-10-25)*.
+  *Changed (maintainer, 2026-12-07):* ORTHO and OSNAP have icons in both
+  themes, as the Layers panel's states, each in its theme's colors.
 - **Classic** shows the discipline's toolbars.
 - The **menu bar stays in both** for now (File, Edit, View, Tools, Help);
   a ribbon application menu may replace it later.

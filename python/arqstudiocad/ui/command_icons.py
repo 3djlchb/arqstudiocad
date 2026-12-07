@@ -56,7 +56,7 @@ _MODIFY_ICONS = {
 }
 #: The sizes each modify command is drawn at, the draw commands' own.
 _MODIFY_SIZES = _DRAW_SIZES
-#: The drafting switches' icons, by switch; dark theme only for now.
+#: The drafting switches' icons, by switch, in both themes.
 _DRAFTING_ICONS = {"ORTHO": "orthogonal-18.svg", "OSNAP": "snap-reference-18.svg"}
 #: The icons' sides: small buttons, menus and classic toolbars; large ribbon
 #: buttons (Open CAD Studio's ``SMALL_ICON`` and ``LARGE_ICON``).
@@ -158,9 +158,10 @@ def modify_icon_files(command: str, theme: Theme) -> dict[int, Path]:
 
 
 def drafting_icon(switch: str, theme: Theme) -> QIcon:
-    """A drafting switch's icon (ORTHO); null where there is no artwork for
-    ``theme`` yet, so the switch shows its name instead."""
+    """A drafting switch's icon (ORTHO, OSNAP) in ``theme``'s colors; null
+    for a switch without artwork, which shows its name instead."""
     name = _DRAFTING_ICONS.get(switch)
-    if name is None or theme != "dark":
+    if name is None:
         return QIcon()
-    return QIcon(str(icons_dir() / "icons_snaps" / "dark-themes" / name))
+    theme_directory = "dark-themes" if theme == "dark" else "clear-themes"
+    return QIcon(str(icons_dir() / "icons_snaps" / theme_directory / name))

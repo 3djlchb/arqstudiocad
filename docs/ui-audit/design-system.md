@@ -95,8 +95,8 @@ the house style: [resources/icons/README.md](../../resources/icons/README.md).
 The Modify group (MOVE to EXPLODE, `modify_icon_files`) has 16 and 32 px
 drawings in both themes.
 Theme directories are `dark-themes` and `clear-themes`; unmapped commands return an empty
-QIcon and the Ribbon uses text only. Layers use state SVGs, theme-dependent
-lock icons and generated 14 × 14 color swatches. Pin icons are painted in
+QIcon and the Ribbon uses text only. Layers use state SVGs drawn for each theme
+(lock included) and generated 14 × 14 color swatches. Pin icons are painted in
 the current text color. Sources:
 [command_icons.py](../../python/arqstudiocad/ui/command_icons.py), `command_icon`:21;
 `RibbonGroupWidget.__init__`; `LayersPanel._fill_row`, `_lock_state_icon`:49,

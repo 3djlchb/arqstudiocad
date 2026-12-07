@@ -25,8 +25,14 @@ An icon used by one group only lives in that group's folder; one shared by
 several lives with the group that owns the command.
 
 Inside a folder, icons that change with the theme sit in `dark-themes/` and
-`clear-themes/`, with the same file names in both. Icons that read on both
-themes (the layer states) sit in the folder itself.
+`clear-themes/`, with the same file names in both, every icon drawn in
+colors that read on its theme's backgrounds (maintainer, 2026-12-07): no
+icon is shared by both themes. The Layers panel's states use, on dark
+themes, grey `#A3AAB3` for off, cyan `#00C8FF` for frozen, locked and
+plotted, green `#1DB954` for current; on light ones, grey `#7D848C`, blue
+`#0B6FA6` and green `#15803D`. The bulb stays orange `#FF8A1F` and the
+not-plotted slash red `#E5484D` in both. `test_layer_snap_icons.py` checks a
+3:1 contrast on the theme's backgrounds.
 
 ## Names and sizes
 

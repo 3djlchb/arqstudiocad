@@ -82,9 +82,11 @@ def test_the_draw_icons_follow_the_house_style(command: str) -> None:
 
 
 @pytest.mark.parametrize("switch", ["ORTHO", "OSNAP"])
-def test_the_drafting_switches_have_icons_in_the_dark_theme_only(switch: str) -> None:
-    assert not drafting_icon(switch, "dark").isNull()
-    assert drafting_icon(switch, "light").isNull()
+def test_the_drafting_switches_have_icons_in_both_themes(qtbot: QtBot, switch: str) -> None:
+    # qtbot: drawing a pixmap needs the application.
+    dark, light = drafting_icon(switch, "dark"), drafting_icon(switch, "light")
+    assert not dark.isNull() and not light.isNull()
+    assert dark.pixmap(18, 18).toImage() != light.pixmap(18, 18).toImage(), "each its colors"
     assert drafting_icon("POLAR", "dark").isNull(), "no artwork yet"
 
 
@@ -170,9 +172,7 @@ def test_every_group_is_three_rows_high_at_most(window: MainWindow) -> None:
         assert grid.sizeHint().height() <= LARGE_HEIGHT, group.group.name
 
 
-def test_the_switches_show_their_icon_alone_and_their_name_without_artwork(
-    window: MainWindow,
-) -> None:
+def test_the_switches_show_their_theme_s_icon_alone(window: MainWindow) -> None:
     bar = window.drafting_bar
     switches = [
         (bar.ortho_action, bar.ortho_button, "ORTHO", "Orthogonal mode (F8)"),
@@ -190,13 +190,16 @@ def test_the_switches_show_their_icon_alone_and_their_name_without_artwork(
         assert action.text() == name and action.toolTip() == tip, (
             "the name stays for tooltips and screen readers"
         )
+    dark = [action.icon().pixmap(18, 18).toImage() for action, *_ in switches]
     window.change_theme("light")
-    for action, button, name, _ in switches:
-        assert button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonTextOnly, name
-        assert action.icon().isNull()
-    window.change_theme("dark")
-    for _, button, name, _ in switches:
+    for (action, button, name, _), was in zip(switches, dark, strict=True):
         assert button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly, name
+        shown = action.icon().pixmap(18, 18).toImage()
+        assert shown == drafting_icon(name, "light").pixmap(18, 18).toImage() != was, name
+    window.change_theme("dark")
+    for (action, button, name, _), was in zip(switches, dark, strict=True):
+        assert button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly, name
+        assert action.icon().pixmap(18, 18).toImage() == was, name
 
 
 def test_a_ribbon_wider_than_the_window_scrolls_sideways(qtbot: QtBot, window: MainWindow) -> None:
