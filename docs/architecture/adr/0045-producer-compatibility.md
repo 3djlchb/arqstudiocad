@@ -135,6 +135,12 @@ goes through it.
    producer show what tells them apart. The other producers are known by
    the names they give themselves, to confirm against their own drawings,
    ProgeCAD's first.
+
+   ProgeCAD confirmed (2026-12-06, the Windows laptop): its DWG 2018 names
+   its product `icad`, IntelliCAD's own name, with the ODA's company,
+   Teigha version and comment, so it was read as the ODA's. `icad` is
+   now IntelliCAD, before the ODA's names. Its DXF names nobody, as
+   expected ([table](../../testing/producer-forms.md)).
 2. **The forms table:** the cases above, each checked against AutoCAD's
    public samples; SP3's AutoCAD form first, since ours changed in #259.
 
