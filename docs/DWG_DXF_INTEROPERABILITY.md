@@ -537,3 +537,14 @@ gave two more errors each. The
 `arqstudiocad/on-e80876a-xrecord-reactors`, red test `7893938`, stacked on
 `05e0aea`) sets the reactor on every record the document adds this way;
 ProgeCAD's AUDIT on our saves then equals the originals'.
+
+### A sky background in DXF (2026-12-06)
+
+The DXF writer wrote a sky background's class version (group 90) before its
+sun. ProgeCAD writes the sun alone, and its AUDIT found every background with
+a 90 invalid: Autodesk's aerial and sun and sky samples, saved by us as DXF,
+went from 4 to 15 errors. The [correction](testing/sky-background-dxf.md) in
+fork `b2038ec` (immutable tag `arqstudiocad/on-e80876a-sky-background-dxf`,
+red test `2051c76`, stacked on `3a9f0df`) writes the sun alone and reads a
+background without a 90 as version 1. ProgeCAD's AUDIT on our saves, DWG and
+DXF, then equals the originals'.

@@ -74,5 +74,5 @@ deleted afterwards.
 ## Still open
 
 The two visualization samples with a sky background (aerial and sun and sky)
-go from 4 to 15 AUDIT errors when saved by us: the background's dictionary
-entries and camera ownership. That is a separate correction.
+went from 4 to 15 AUDIT errors when saved by us as DXF. That was a separate
+correction, [the sky background in DXF](sky-background-dxf.md).

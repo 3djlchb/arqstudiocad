@@ -90,5 +90,8 @@ opt-level = 3
 # so ProgeCAD's AUDIT accepts a table's roundtrip record
 # (docs/testing/xrecord-reactors.md).
 # Immutable tag: arqstudiocad/on-e80876a-xrecord-reactors.
+# A sky background is written in DXF as ProgeCAD writes it, without a
+# class version (docs/testing/sky-background-dxf.md).
+# Immutable tag: arqstudiocad/on-e80876a-sky-background-dxf.
 # THIRD_PARTY.md lists the patches and provenance.
-acadrust = { git = "https://github.com/3djlchb/acadrust", rev = "3a9f0df2c8d9d3894c06799ee348f961853b968a" }
+acadrust = { git = "https://github.com/3djlchb/acadrust", rev = "b2038ecc7c92663eba4238c589d21ef44eb4ed5a" }
