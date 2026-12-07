@@ -70,12 +70,17 @@ override this data, not a second mechanism.
   icons are drawn at 16 and 32 px only, and the classic toolbars show them
   at 16 px, as AutoCAD's. The quick access toolbar, the menu bar toggle and
   the ribbon combos stay undecided.
+  *Changed (maintainer, 2026-12-07):* the ribbon's parameters, the icons'
+  house style, the quick access toolbar and the ribbon combos are decided in
+  [ADR 0049](0049-ribbon-and-quick-access.md).
 - **Status bar:** ORTHO shows its icon alone, as AutoCAD's, where the theme
   has one (the dark theme, for now), and its name otherwise; the name stays
   its tooltip and accessible name *(maintainer, 2026-10-25)*.
 - **Classic** shows the discipline's toolbars.
 - The **menu bar stays in both** for now (File, Edit, View, Tools, Help);
   a ribbon application menu may replace it later.
+  *Changed (maintainer, 2026-12-07; ADR 0049 D5):* it stays in Classic, and
+  in Ribbon unless the user hides it from the quick access toolbar.
 - Panels and the command window behave as AutoCAD's palettes in both
   layouts: each moves, floats, and docks on any side of the window, side by
   side or as tabs, and a tab group drags as one; panels docked left or right

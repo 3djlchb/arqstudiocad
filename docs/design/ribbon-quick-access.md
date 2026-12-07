@@ -1,8 +1,10 @@
 # Ribbon layout, quick access toolbar and menu bar toggle — design brief
 
-Status: proposal from the maintainer's review of an interactive mockup
-(2026-12-07). Only the draw icons are implemented (this brief's §6); the
-rest waits for the decisions in §7.
+Status: decided (maintainer, 2026-12-07), recorded in
+[ADR 0049](../architecture/adr/0049-ribbon-and-quick-access.md), which
+binds over this brief where they differ. Built: the three-row ribbon and the
+draw and modify icons (#332, #333). To build: the quick access toolbar, the
+menu bar toggle and the combos.
 Related decisions: ADR 0006 (i18n), ADR 0013 (application shell), ADR 0015
 (workspaces: ribbon, menu bar).
 Layout reference: Open CAD Studio's ribbon (GPL-3.0, credited in
@@ -22,6 +24,8 @@ bar and bring it back from the quick access toolbar, as AutoCAD does.
 
 1. **Title strip**: application icon, the **quick access toolbar**, the
    drawing's name centered.
+   *Decided otherwise (ADR 0049 D3):* the operating system's own title
+   bar, then the quick access toolbar in a row of its own.
 2. **Menu bar**, as `main_window.py` builds it today: File, Edit, View,
    Tools, Insert, Draw, Modify, Help, with their mnemonics. Its menus show
    each command's icon where it has one (Draw › Line … Spline).
@@ -98,10 +102,16 @@ Every other text is already in the catalogs.
 
 1. *Decided (maintainer, 2026-12-07; ADR 0015):* three rows with 32/16 px
    icons (§4), replacing one row with 54 px icons.
-2. Hiding the menu bar (§3) against ADR 0015's "the menu bar stays in
-   both"; accepting it amends that ADR.
-3. File and History move to the quick access toolbar (§3).
-4. The layer and property combos in the ribbon (§4).
+2. *Decided (maintainer, 2026-12-07; ADR 0049 D5):* the menu bar can be
+   hidden from the quick access toolbar (§3), in the Ribbon layout only,
+   remembered and shown by default; this amends ADR 0015.
+3. *Decided (maintainer, 2026-12-07; ADR 0049 D4):* File and History move
+   to the quick access toolbar (§3).
+4. *Decided (maintainer, 2026-12-07; ADR 0049 D6):* the layer and property
+   combos in the ribbon (§4), in a pull request of their own, later.
+5. *Decided (maintainer, 2026-12-07; ADR 0049 D3):* the quick access
+   toolbar is a row of its own under the operating system's title bar; the
+   window keeps its native frame (not the title strip of §2).
 
 ## 8. Acceptance criteria (once decided)
 
