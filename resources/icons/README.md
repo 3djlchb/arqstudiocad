@@ -13,14 +13,17 @@ reaches them through `arqstudiocad.paths.icons_dir()`; commands through
 | `icons_actions/` | File and history: New, Open, Save, Save As, Undo, Redo | Ribbon File and History groups, classic Standard toolbar, File and Edit menus | `command_icon` |
 | `icons_draw/` | The Draw group: Line, Polyline, Rectangle, Circle, Arc, Ellipse, Spline | Ribbon Home › Draw, classic Draw toolbar, Draw menu | `command_icon`, `draw_icon_files` |
 | `icons_modify/` | The Modify group: Move, Copy, Stretch, Rotate, Scale, Mirror, Offset, Trim, Extend, Break, Join, the three arrays, Fillet, Chamfer, Erase, Explode | Ribbon Home › Modify, classic Modify toolbar, Modify menu | `command_icon`, `modify_icon_files` |
-| `icons_layers/` | Layer states (current, on/off, frozen, locked, plotted) and the Layers palette | Layers panel | `layers_panel` |
+| `icons_annotate/` | The Text group: Multiline Text, Single Line Text | Ribbon Home › Text (its drop-down shows Multiline Text's), Draw menu | `command_icon`, `home_icon_files` |
+| `icons_layers/` | Layer states (current, on/off, frozen, locked, plotted) and the Layers palette; the Layers command (`layer-properties-<size>.svg`) | Layers panel; ribbon Home › Layers | `layers_panel`; `command_icon`, `home_icon_files` |
+| `icons_block/` | The Block group: Insert, Create Block, Edit Block | Ribbon Home › Block, Insert menu | `command_icon`, `home_icon_files` |
+| `icons_properties/` | The Properties group: Match Properties | Ribbon Home › Properties | `command_icon`, `home_icon_files` |
 | `icons_snaps/` | Drafting switches (ORTHO, OSNAP, snap display) | Status bar | `drafting_icon` |
 | `io.github._3djlchb.ArqStudioCAD.svg` | The application's icon | Desktop, window | packaging |
 
 A group without artwork yet has no folder; it gets one, named after its
 ribbon group, with its first icon, for
-instance `icons_annotate/` (Text), `icons_block/` (Block), `icons_modeling/`
-(3D Modeling and Solid Editing), `icons_view/` (Navigate, Views, Palettes).
+instance `icons_modeling/` (3D Modeling and Solid Editing), `icons_view/`
+(Navigate, Views, Palettes).
 An icon used by one group only lives in that group's folder; one shared by
 several lives with the group that owns the command.
 
@@ -45,7 +48,7 @@ not-plotted slash red `#E5484D` in both. `test_layer_snap_icons.py` checks a
 - Single-size icons: `<name>.svg` (actions, drawn at 24 and scaled) or
   `<name>-<size>.svg` (status bar switches at 18).
 
-## House style (draw and modify commands)
+## House style (command icons)
 
 - `viewBox="0 0 24 24"` at every size, `fill="none"`, round caps and joins.
 - Stroke: `#D4D7DC` on dark themes, `#3D434B` on light ones.
@@ -61,5 +64,13 @@ not-plotted slash red `#E5484D` in both. `test_layer_snap_icons.py` checks a
   theme's drawings differ from the dark ones in color only.
 - Plain SVG: no editor metadata, embedded images or styles.
 
-`tests/python/test_command_icons.py` and `test_modify_icons.py` check the
-sizes, the folders and this style for the newest drawings.
+- The Text, Layers, Block and Properties icons (maintainer, 2026-12-07,
+  reviewed on the ribbon mockup's canvas; Text in its option A) use the same
+  roles: orange for what the command makes or works on (the text, the
+  current layer, the block, the pencil, the brush), the theme's color for
+  the rest. A block is drawn as a square with a diagonal in Insert and Edit
+  Block.
+
+`tests/python/test_command_icons.py`, `test_modify_icons.py` and
+`test_home_icons.py` check the sizes, the folders and this style for the
+newest drawings.

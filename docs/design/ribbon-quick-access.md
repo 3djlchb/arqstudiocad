@@ -71,6 +71,9 @@ The layer and property combos are new to the ribbon (Open CAD Studio has
 them); they show and set the current values, as AutoCAD's. Commands without
 an icon yet show a dashed square in the mockup; in the application they
 show their name alone until their artwork arrives.
+*Drawn (maintainer, 2026-12-07):* Text, Layers, Insert, Create Block, Edit
+Block and Match Properties, in `icons_annotate/`, `icons_layers/`,
+`icons_block/` and `icons_properties/`; the mockup shows them now.
 
 ## 5. Internationalization
 
