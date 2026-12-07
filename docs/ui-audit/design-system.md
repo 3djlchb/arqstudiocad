@@ -67,7 +67,7 @@ Sources: `panel_style` constants, `theme.DARK`, `Viewport` constants.
 | Viewport | Minimum 64 × 64; render width/height = rounded logical size × DPR | `Viewport.__init__`:132, `resizeEvent`:285 |
 | Pick / drag threshold | Pick half-aperture 4; drag threshold 4 logical px | `PICK_PIXELS`, `DRAG_PIXELS` |
 | Snap / grips | Snap half-aperture 10; marker half-size 6; grip half-side 5 | `SNAP_PIXELS`, `MARKER_PIXELS`, `GRIP_PIXELS` |
-| Ribbon | Three buttons per column, grid spacing 2; group margins `(4,2,4,2)`; icon 24 × 24 | [ribbon.py](../../python/arqstudiocad/ui/ribbon.py), `ROWS`:32, `RibbonGroupWidget.__init__`:36 |
+| Ribbon | Three rows of 22 px, grid spacing 2; large buttons 32 × 32 icon over the name, three rows high (70 px); small buttons 16 × 16 icon beside the name; group margins `(4,2,4,2)`; classic toolbars 16 × 16 | [ribbon.py](../../python/arqstudiocad/ui/ribbon.py), `ROWS`:32, `RibbonGroupWidget.__init__`:36 |
 | Ribbon page | Margins 2 on all sides; trailing stretch | `Ribbon.__init__`:76 |
 | Layers | Row height 25; body margins 3; spacing 2; action-row spacing 4 | [layers_panel.py](../../python/arqstudiocad/ui/layers_panel.py), `LayersPanel.__init__`:75 |
 | Generic panel table | Default row height 26; actual row-height handling differs for list/tree/table | `apply_data_view_style` |
@@ -90,7 +90,7 @@ choice as an approximation. Evidence: `CommandWindow.__init__`:38,
 
 `command_icon` maps NEW, OPEN, SAVE, SAVEAS, UNDO and REDO to action SVGs,
 and the Draw group (LINE, PLINE, RECTANG, CIRCLE, ARC, ELLIPSE, SPLINE) to
-18/24/32/48/54 px drawing SVG variants in both themes. Folders, names and
+16 and 32 px drawing SVG variants in both themes. Folders, names and
 the house style: [resources/icons/README.md](../../resources/icons/README.md).
 Theme directories are `dark-themes` and `clear-themes`; unmapped commands return an empty
 QIcon and the Ribbon uses text only. Layers use state SVGs, theme-dependent

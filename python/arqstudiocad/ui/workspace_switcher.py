@@ -10,11 +10,12 @@ keeps its own arrangement. The current discipline and layout are remembered.
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
-from PySide6.QtCore import QByteArray, QSettings, Qt
+from PySide6.QtCore import QByteArray, QSettings, QSize, Qt
 from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import QMainWindow, QMenu, QToolBar, QToolButton
 
 from arqstudiocad.i18n import tr
+from arqstudiocad.ui.command_icons import SMALL_ICON
 from arqstudiocad.ui.ribbon import Ribbon
 from arqstudiocad.workspaces import LAYOUTS, Discipline, Layout, WorkspaceRegistry, layout_title
 
@@ -219,6 +220,8 @@ class WorkspaceSwitcher:
         for data in discipline.toolbars:
             toolbar = QToolBar(self._window)
             toolbar.setObjectName(f"toolbar_{discipline.name}_{data.name}")
+            # AutoCAD's classic toolbars: small icons (maintainer, 2026-12-07).
+            toolbar.setIconSize(QSize(SMALL_ICON, SMALL_ICON))
             for name in data.commands:
                 if name is None:
                     toolbar.addSeparator()

@@ -1,10 +1,11 @@
 """The ribbon (ADR 0015): tabs holding groups of tool buttons.
 
 Qt has no ribbon, so this is a tab widget whose pages are rows of groups,
-each group its buttons with its title underneath. Buttons show command icons
-when available, :data:`RIBBON_ICON` pixels, and their names underneath,
-in columns of :data:`ROWS` buttons: one for now, so they stand side by side
-as AutoCAD's large buttons (maintainer, 2026-10-25). A tab wider than the
+each group its buttons with its title underneath. As Open CAD Studio's
+ribbon (maintainer, 2026-12-07), a group's large buttons are three rows
+high, a :data:`LARGE_ICON` icon over the name, and its small ones stand
+three to a column, :data:`ROW_HEIGHT` high, a :data:`SMALL_ICON` icon
+beside the name; a command without artwork shows its name alone. A tab wider than the
 window scrolls sideways rather than widen the window. Double-clicking a tab
 folds the ribbon to its tab bar, and again unfolds it.
 """
@@ -27,13 +28,18 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from arqstudiocad.ui.command_icons import RIBBON_ICON
+from arqstudiocad.ui.command_icons import LARGE_ICON, SMALL_ICON
 from arqstudiocad.ui.panel_style import toggle_focus_style
 from arqstudiocad.workspaces import Discipline, RibbonGroup
 
-#: Buttons stacked in one column of a group: one, for now (maintainer,
-#: 2026-10-25).
-ROWS = 1
+#: Small buttons stacked in one column of a group, and the rows a large
+#: button spans.
+ROWS = 3
+#: A small button's height, and the gap between rows (Open CAD Studio's
+#: ``ROW_H`` and ``GAP``); a large button spans the three rows.
+ROW_HEIGHT = 22
+ROW_GAP = 2
+LARGE_HEIGHT = ROWS * ROW_HEIGHT + (ROWS - 1) * ROW_GAP
 
 
 class RibbonGroupWidget(QFrame):
@@ -44,20 +50,33 @@ class RibbonGroupWidget(QFrame):
         self.setFrameShape(QFrame.Shape.StyledPanel)
         self.buttons: list[QToolButton] = []
         grid = QGridLayout()
-        grid.setSpacing(2)
-        for index, name in enumerate(group.commands):
+        grid.setSpacing(ROW_GAP)
+        col, row = 0, 0
+        for name in group.commands:
             button = QToolButton()
             button.setDefaultAction(actions[name])
-            if not actions[name].icon().isNull():
-                button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
-                button.setIconSize(QSize(RIBBON_ICON, RIBBON_ICON))
+            has_icon = not actions[name].icon().isNull()
+            if name in group.large:
+                if row:  # a large button starts a column of its own
+                    col, row = col + 1, 0
+                style = Qt.ToolButtonStyle.ToolButtonTextUnderIcon
+                button.setIconSize(QSize(LARGE_ICON, LARGE_ICON))
+                button.setFixedHeight(LARGE_HEIGHT)
+                grid.addWidget(button, 0, col, ROWS, 1)
+                col += 1
             else:
-                button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+                style = Qt.ToolButtonStyle.ToolButtonTextBesideIcon
+                button.setIconSize(QSize(SMALL_ICON, SMALL_ICON))
+                button.setFixedHeight(ROW_HEIGHT)
+                grid.addWidget(button, row, col, Qt.AlignmentFlag.AlignLeft)
+                row += 1
+                if row == ROWS:
+                    col, row = col + 1, 0
+            button.setToolButtonStyle(style if has_icon else Qt.ToolButtonStyle.ToolButtonTextOnly)
             button.setAutoRaise(True)
             if actions[name].isCheckable():
                 # Pressed while what it toggles is open (ADR 0025 D2).
                 button.setStyleSheet(toggle_focus_style())
-            grid.addWidget(button, index % ROWS, index // ROWS)
             self.buttons.append(button)
         self.title = QLabel()
         self.title.setAlignment(Qt.AlignmentFlag.AlignCenter)

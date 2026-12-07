@@ -1,55 +1,71 @@
-"""Command and drafting icons (maintainer, 2026-10-25): the ribbon's draw
-commands at 54 px, one button per row, and ORTHO's icon in the status bar
+"""Command and drafting icons at Open CAD Studio's sizes (maintainer,
+2026-12-07): 16 and 32 px drawings, a ribbon of large and small buttons in
+three rows, classic toolbars at 16 px, and ORTHO's icon in the status bar
 where the theme has artwork for it."""
 
-import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QRectF, QSize, Qt
-from PySide6.QtGui import QIcon, QImage, QPainter
+from PySide6.QtGui import QAction, QIcon, QImage, QPainter
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QGridLayout, QToolBar, QToolButton
 from pytestqt.qtbot import QtBot
 from ui_fakes import QuietUi
 
 from arqstudiocad.ui.command_icons import (
-    RIBBON_ICON,
+    LARGE_ICON,
+    SMALL_ICON,
     command_icon,
     drafting_icon,
     draw_icon_files,
 )
 from arqstudiocad.ui.main_window import MainWindow
-from arqstudiocad.ui.ribbon import Ribbon, RibbonGroupWidget, RibbonPage
+from arqstudiocad.ui.ribbon import (
+    LARGE_HEIGHT,
+    ROW_HEIGHT,
+    ROWS,
+    Ribbon,
+    RibbonGroupWidget,
+    RibbonPage,
+)
 from arqstudiocad.ui.theme import THEMES, Theme
+from arqstudiocad.workspaces import RibbonGroup
 
 DRAW_COMMANDS = ["LINE", "PLINE", "RECTANG", "CIRCLE", "ARC", "ELLIPSE", "SPLINE"]
 
 
 @pytest.mark.parametrize("command", DRAW_COMMANDS)
-def test_the_draw_commands_have_artwork_at_every_size_in_both_themes(
+def test_the_draw_commands_have_16_and_32_px_artwork_in_both_themes(
     qtbot: QtBot, command: str
 ) -> None:
     # qtbot: drawing a pixmap needs the application.
+    assert (SMALL_ICON, LARGE_ICON) == (16, 32), "Open CAD Studio's sizes"
     for theme in THEMES:
         files = draw_icon_files(command, theme)
-        assert sorted(files) == [18, 24, 32, 48, 54], theme
+        assert sorted(files) == [16, 32], theme
         assert all(p.is_file() for p in files.values()), theme
-        pixmap = command_icon(command, theme).pixmap(54, 54)
-        assert not pixmap.isNull() and pixmap.width() == 54
+        pixmap = command_icon(command, theme).pixmap(32, 32)
+        assert not pixmap.isNull() and pixmap.width() == 32
     assert draw_icon_files("ERASE", "dark") == {} and command_icon("ERASE", "dark").isNull()
+
+
+def test_only_the_16_and_32_px_drawings_are_left() -> None:
+    """The 18, 24, 48 and 54 px drawings went with the one-row ribbon."""
+    folder = draw_icon_files("LINE", "dark")[16].parent.parent
+    sizes = {p.stem.rsplit("-", 1)[1] for p in folder.glob("*/*.svg")}
+    assert sizes == {"16", "32"}
 
 
 #: The house style of the draw icons (resources/icons/README.md): one 24-unit
 #: drawing, its stroke and pick-point dots sized for each pixel size.
 STROKE = {"dark": "#D4D7DC", "light": "#3D434B"}
-METRICS = {18: (2.0, 2.5), 24: (2.0, 2.25), 32: (1.5, 2.0), 48: (1.25, 1.75), 54: (1.2, 1.7)}
-NEW_DRAWINGS = ["RECTANG", "ELLIPSE", "SPLINE"]
+METRICS = {16: (2.25, 2.5), 32: (1.5, 2.0)}
 
 
-@pytest.mark.parametrize("command", NEW_DRAWINGS)
-def test_the_new_draw_icons_follow_the_house_style(command: str) -> None:
+@pytest.mark.parametrize("command", DRAW_COMMANDS)
+def test_the_draw_icons_follow_the_house_style(command: str) -> None:
     for theme in THEMES:
         for size, path in draw_icon_files(command, theme).items():
             root = ET.parse(path).getroot()
@@ -63,16 +79,6 @@ def test_the_new_draw_icons_follow_the_house_style(command: str) -> None:
                 assert shape.get("stroke") == STROKE[theme], path.name
                 assert float(shape.get("stroke-width", "0")) == width, path.name
             assert all(float(d.get("r", "0")) == radius for d in dots), path.name
-
-
-def test_the_light_theme_draws_its_own_18_and_54_px_icons() -> None:
-    """No longer scaled from 48 px: each size is drawn with its own stroke."""
-    for command in DRAW_COMMANDS:
-        for size in (18, 54):
-            text = draw_icon_files(command, "light")[size].read_text()
-            assert STROKE["light"] in text and STROKE["dark"] not in text, (command, size)
-            widths = {float(w) for w in re.findall(r'stroke-width="([0-9.]+)"', text)}
-            assert widths == {METRICS[size][0]}, (command, size)
 
 
 @pytest.mark.parametrize("switch", ["ORTHO", "OSNAP"])
@@ -92,18 +98,76 @@ def window(qtbot: QtBot) -> MainWindow:
     return w
 
 
-def test_the_ribbon_has_one_button_per_row_at_54_px(window: MainWindow) -> None:
-    groups = window.findChildren(RibbonGroupWidget)
-    assert groups
-    for group in groups:
-        grid = group.findChild(QGridLayout)
-        assert grid is not None
-        assert grid.rowCount() == 1, f"{group.group.name}: one row"
-    (draw,) = [g for g in groups if "LINE" in g.group.commands]
-    for command in DRAW_COMMANDS:
-        button = draw.buttons[draw.group.commands.index(command)]
-        assert button.iconSize() == QSize(RIBBON_ICON, RIBBON_ICON) == QSize(54, 54), command
+def _position(group: RibbonGroupWidget, command: str) -> tuple[QToolButton, int, int, int]:
+    """A command's button and its row, column and row span in its group."""
+    button = group.buttons[group.group.commands.index(command)]
+    grid = group.findChild(QGridLayout)
+    assert grid is not None
+    position: tuple[int, int, int, int] = grid.getItemPosition(grid.indexOf(button))  # type: ignore[assignment]
+    row, column, row_span, _ = position
+    return button, row, column, row_span
+
+
+def test_the_draw_group_has_large_and_small_buttons_in_three_rows(window: MainWindow) -> None:
+    """Open CAD Studio's Draw panel: Line, Polyline, Circle and Arc large,
+    then Rectangle, Ellipse and Spline stacked in one column."""
+    (draw,) = [g for g in window.findChildren(RibbonGroupWidget) if g.group.name == "draw"]
+    assert (ROWS, ROW_HEIGHT, LARGE_HEIGHT) == (3, 22, 70)
+    for column, command in enumerate(["LINE", "PLINE", "CIRCLE", "ARC"]):
+        button, row, at, span = _position(draw, command)
+        assert (row, at, span) == (0, column, ROWS), command
+        assert button.iconSize() == QSize(LARGE_ICON, LARGE_ICON), command
         assert button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonTextUnderIcon, command
+        assert button.height() == LARGE_HEIGHT, command
+    for row, command in enumerate(["RECTANG", "ELLIPSE", "SPLINE"]):
+        button, at_row, at, span = _position(draw, command)
+        assert (at_row, at, span) == (row, 4, 1), command
+        assert button.iconSize() == QSize(SMALL_ICON, SMALL_ICON), command
+        assert button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonTextBesideIcon, command
+        assert button.height() == ROW_HEIGHT, command
+
+
+def test_small_buttons_fill_columns_of_three_and_show_names_without_artwork(
+    window: MainWindow,
+) -> None:
+    (modify,) = [g for g in window.findChildren(RibbonGroupWidget) if g.group.name == "modify"]
+    assert not modify.group.large, "Open CAD Studio's Modify panel: small buttons only"
+    for index, command in enumerate(modify.group.commands):
+        button, row, column, span = _position(modify, command)
+        assert (row, column, span) == (index % ROWS, index // ROWS, 1), command
+        assert button.height() == ROW_HEIGHT, command
+        if window.command_actions[command].icon().isNull():
+            assert button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonTextOnly, command
+
+
+def test_small_buttons_after_a_large_one_share_the_next_column(window: MainWindow) -> None:
+    (block,) = [g for g in window.findChildren(RibbonGroupWidget) if g.group.name == "block"]
+    assert block.group.commands[0] == "INSERT" and block.group.large == {"INSERT"}
+    assert _position(block, "INSERT")[1:] == (0, 0, ROWS)
+    assert _position(block, "BLOCK")[1:] == (0, 1, 1)
+    assert _position(block, "BEDIT")[1:] == (1, 1, 1)
+
+
+def test_a_large_button_after_small_ones_starts_its_own_column(qtbot: QtBot) -> None:
+    actions = {name: QAction(name) for name in ("A", "B", "BIG", "C")}
+    group = RibbonGroupWidget(
+        RibbonGroup("test", lambda: "Test", ("A", "B", "BIG", "C"), large=frozenset({"BIG"})),
+        actions,
+    )
+    qtbot.addWidget(group)
+    assert _position(group, "A")[1:] == (0, 0, 1)
+    assert _position(group, "B")[1:] == (1, 0, 1)
+    assert _position(group, "BIG")[1:] == (0, 1, ROWS), "not under B"
+    assert _position(group, "C")[1:] == (0, 2, 1)
+
+
+def test_every_group_is_three_rows_high_at_most(window: MainWindow) -> None:
+    """Compact, as Open CAD Studio's: no group taller than a large button
+    and its title."""
+    for group in window.findChildren(RibbonGroupWidget):
+        grid = group.findChild(QGridLayout)
+        assert grid is not None and grid.rowCount() <= ROWS, group.group.name
+        assert grid.sizeHint().height() <= LARGE_HEIGHT, group.group.name
 
 
 def test_the_switches_show_their_icon_alone_and_their_name_without_artwork(
@@ -136,8 +200,8 @@ def test_the_switches_show_their_icon_alone_and_their_name_without_artwork(
 
 
 def test_a_ribbon_wider_than_the_window_scrolls_sideways(qtbot: QtBot, window: MainWindow) -> None:
-    """One button per row makes a tab wide: it scrolls, so the window can
-    still be narrow (small screens)."""
+    """A tab wider than the window scrolls, so the window can still be
+    narrow (small screens)."""
     pages = window.findChildren(RibbonPage)
     widest = max(pages, key=lambda p: p.sizeHint().width())
     content = widest.widget()
@@ -152,22 +216,23 @@ def test_a_ribbon_wider_than_the_window_scrolls_sideways(qtbot: QtBot, window: M
     ), "room for the buttons and the scroll bar"
 
 
-def test_the_classic_draw_toolbar_shows_the_draw_icons_in_both_themes(window: MainWindow) -> None:
+def test_the_classic_draw_toolbar_shows_16_px_icons_in_both_themes(window: MainWindow) -> None:
     """The classic layout's toolbars share the ribbon's actions, so they show
-    the same artwork, at the toolbar's size, and follow the theme."""
+    the same artwork, AutoCAD's small size, and follow the theme."""
     window.workspaces.show(None, "classic")
     (toolbar,) = [t for t in window.findChildren(QToolBar) if t.objectName() == "toolbar_cad_draw"]
     assert toolbar.isVisible()
-    side = toolbar.iconSize().width()
+    assert toolbar.iconSize() == QSize(SMALL_ICON, SMALL_ICON)
     for theme in ("light", "dark"):
         window.change_theme(theme)
         for command in DRAW_COMMANDS:
             button = toolbar.widgetForAction(window.command_actions[command])
             assert isinstance(button, QToolButton), command
             assert button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly, command
-            shown = button.icon().pixmap(side, side).toImage()
-            drawn = QIcon(str(draw_icon_files(command, theme)[24])).pixmap(side, side).toImage()
-            assert shown == drawn, f"{theme} {command}: the theme's own drawing"
+            assert button.iconSize() == QSize(SMALL_ICON, SMALL_ICON), command
+            shown = button.icon().pixmap(SMALL_ICON, SMALL_ICON).toImage()
+            drawn = QIcon(str(draw_icon_files(command, theme)[16])).pixmap(16, 16).toImage()
+            assert shown == drawn, f"{theme} {command}: the theme's own 16 px drawing"
 
 
 def _rendered(path: Path, side: int) -> QImage:
@@ -180,22 +245,23 @@ def _rendered(path: Path, side: int) -> QImage:
 
 
 @pytest.mark.parametrize("theme", THEMES)
-def test_each_size_draws_its_own_file(qtbot: QtBot, theme: Theme) -> None:
-    """Not the last file scaled, as Qt's SVG engine does: the menus' 16 px
-    take the 18 px drawing, a 2x screen the logical size's drawing."""
+def test_each_size_draws_the_drawing_made_for_it(qtbot: QtBot, theme: Theme) -> None:
+    """Not the last file scaled, as Qt's SVG engine does: the 16 px drawing
+    below 24 px, the 32 px one from 24 px up (Open CAD Studio's
+    ``LARGE_ART_MIN``), and a 2x screen the logical size's drawing."""
     files = draw_icon_files("RECTANG", theme)
     icon = command_icon("RECTANG", theme)
-    for asked, drawing in ((16, 18), (18, 18), (24, 24), (32, 32), (40, 48), (54, 54), (64, 54)):
+    for asked, drawing in ((12, 16), (16, 16), (18, 16), (23, 16), (24, 32), (32, 32), (54, 32)):
         shown = (
             icon.pixmap(QSize(asked, asked))
             .toImage()
             .convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
         )
         assert shown == _rendered(files[drawing], asked), (asked, drawing)
-    sharp = icon.pixmap(QSize(24, 24), 2.0)
-    assert sharp.devicePixelRatio() == 2.0 and sharp.width() == 48
+    sharp = icon.pixmap(QSize(16, 16), 2.0)
+    assert sharp.devicePixelRatio() == 2.0 and sharp.width() == 32
     assert sharp.toImage().convertToFormat(QImage.Format.Format_ARGB32_Premultiplied) == (
-        _rendered(files[24], 48)
-    ), "the 24 px drawing, twice as sharp"
-    disabled = icon.pixmap(QSize(24, 24), QIcon.Mode.Disabled).toImage()
-    assert not disabled.isNull() and disabled != icon.pixmap(QSize(24, 24)).toImage()
+        _rendered(files[16], 32)
+    ), "the 16 px drawing, twice as sharp"
+    disabled = icon.pixmap(QSize(16, 16), QIcon.Mode.Disabled).toImage()
+    assert not disabled.isNull() and disabled != icon.pixmap(QSize(16, 16)).toImage()

@@ -29,11 +29,12 @@ themes (the layer states) sit in the folder itself.
 
 ## Names and sizes
 
-- Command icons: `<drawing>-<size>.svg`, one file per pixel size: 18 (menus,
-  small buttons), 24, 32, 48 and 54 (ribbon buttons). Both themes have every
-  size. `command_icons.SizedSvgEngine` draws each size from its own file
-  (the smallest at least as big as asked, so menus' 16 px use the 18 px
-  drawing); Qt's SVG engine would scale the last file added to every size.
+- Command icons: `<drawing>-<size>.svg`, one file per pixel size, Open CAD
+  Studio's two (maintainer, 2026-12-07): 16 (menus, small ribbon buttons,
+  classic toolbars) and 32 (large ribbon buttons). Both themes have both.
+  `command_icons.SizedSvgEngine` draws each size from its own file: the 32 px
+  drawing from 24 px up (Open CAD Studio's `LARGE_ART_MIN`), the 16 px one
+  below; Qt's SVG engine would scale the last file added to every size.
 - Single-size icons: `<name>.svg` (actions, drawn at 24 and scaled) or
   `<name>-<size>.svg` (status bar switches at 18).
 
@@ -41,10 +42,10 @@ themes (the layer states) sit in the folder itself.
 
 - `viewBox="0 0 24 24"` at every size, `fill="none"`, round caps and joins.
 - Stroke: `#D4D7DC` on dark themes, `#3D434B` on light ones.
-- Stroke width by size: 18 and 24 px → 2; 32 → 1.5; 48 → 1.25; 54 → 1.2.
+- Stroke width by size: 16 px → 2.25; 32 → 1.5.
 - Orange `#FF8A1F` dots mark the points the command asks for (a line's two
   ends, a rectangle's opposite corners, a circle's center), radius by size:
-  18 → 2.5; 24 → 2.25; 32 → 2; 48 → 1.75; 54 → 1.7.
+  16 → 2.5; 32 → 2.
 - Plain SVG: no editor metadata, embedded images or styles.
 
 `tests/python/test_command_icons.py` checks the sizes, the folders and this

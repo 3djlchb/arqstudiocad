@@ -31,7 +31,7 @@ bar and bring it back from the quick access toolbar, as AutoCAD does.
 
 ## 3. Quick access toolbar (`02-quick-access-menu.png`, `03-menu-bar-hidden.png`)
 
-- Buttons, icon only (18 px), tooltip and accessible name = the command's
+- Buttons, icon only (16 px), tooltip and accessible name = the command's
   text: New, Open…, Save, Save As… | Undo, Redo. These leave the ribbon's
   File and History groups.
 - Last, a **drop-down button** (a bar over a down chevron), accessible name
@@ -48,8 +48,8 @@ bar and bring it back from the quick access toolbar, as AutoCAD does.
 ## 4. Home tab groups (Open CAD Studio's order)
 
 Large buttons: 32 px icon over the name, three rows high. Small buttons:
-18 px icon beside the name, one row of three. Small buttons fill columns
-top to bottom.
+16 px icon beside the name, 22 px rows. Small buttons fill columns of three,
+top to bottom (implemented, without the drop-downs ▾ and the combos).
 
 | Group | Large | Small (columns, top to bottom) |
 |---|---|---|
@@ -84,19 +84,20 @@ Every other text is already in the catalogs.
 - Rectangle (two opposite corners), Ellipse (an axis's two ends and the
   other half axis) and Spline (its fit points) join Line, Polyline, Circle
   and Arc in `resources/icons/icons_draw/`.
-- Both themes have every size, 18, 24, 32, 48 and 54 px; the light theme no
-  longer scales its 48 px drawing.
+- Both themes have both sizes, 16 and 32 px, Open CAD Studio's
+  (maintainer, 2026-12-07; the 18, 24, 48 and 54 px drawings are retired).
+  The 32 px drawing serves from 24 px up, the 16 px one below.
 - Each size is drawn from its own file (`SizedSvgEngine`): before, Qt's SVG
-  engine scaled the 54 px drawing to every size, menus and toolbars
+  engine scaled the last drawing added to every size, menus and toolbars
   included.
-- The classic layout's Draw toolbar shows the same icons at its size
-  (24 px), since it shares the ribbon's actions, and follows the theme.
+- The classic layout's Draw toolbar shows the same icons at 16 px, as
+  AutoCAD's, since it shares the ribbon's actions, and follows the theme.
 - House style: `resources/icons/README.md`.
 
 ## 7. Open decisions (maintainer)
 
-1. Three rows with 32/18 px icons (§4) against today's one row with 54 px
-   icons (maintainer, 2026-10-25; ADR 0015).
+1. *Decided (maintainer, 2026-12-07; ADR 0015):* three rows with 32/16 px
+   icons (§4), replacing one row with 54 px icons.
 2. Hiding the menu bar (§3) against ADR 0015's "the menu bar stays in
    both"; accepting it amends that ADR.
 3. File and History move to the quick access toolbar (§3).
@@ -118,7 +119,7 @@ Rendered from the interactive mockup the maintainer reviewed (English
 source strings; dark theme unless named):
 
 - `ribbon-quick-access/00-draw-icons.png` — the draw icons, both themes,
-  every size.
+  at the sizes reviewed first (18 to 54 px, retired since).
 - `ribbon-quick-access/01-menu-bar-draw-menu.png` — menu bar shown, Draw
   open.
 - `ribbon-quick-access/02-quick-access-menu.png` — the drop-down, Hide

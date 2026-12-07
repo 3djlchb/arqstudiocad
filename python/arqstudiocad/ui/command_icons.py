@@ -28,14 +28,16 @@ _DRAW_ICONS = {
     "ELLIPSE": "ellipse",
     "SPLINE": "spline",
 }
-#: The sizes each draw command is drawn at, in both themes: 18 for menus and
-#: small buttons, 54 for the ribbon (maintainer, 2026-10-25).
-_DRAW_SIZES = (18, 24, 32, 48, 54)
+#: The sizes each command icon is drawn at, in both themes, Open CAD Studio's
+#: (maintainer, 2026-12-07): 16 for menus, small buttons and toolbars, 32 for
+#: large buttons.
+_DRAW_SIZES = (16, 32)
 #: The drafting switches' icons, by switch; dark theme only for now.
 _DRAFTING_ICONS = {"ORTHO": "orthogonal-18.svg", "OSNAP": "snap-reference-18.svg"}
-#: The side of the icons on ribbon buttons, one per row (maintainer,
-#: 2026-10-25).
-RIBBON_ICON = 54
+#: The icons' sides: small buttons, menus and classic toolbars; large ribbon
+#: buttons (Open CAD Studio's ``SMALL_ICON`` and ``LARGE_ICON``).
+SMALL_ICON = 16
+LARGE_ICON = 32
 
 
 def command_icon(command: str, theme: Theme) -> QIcon:
@@ -55,9 +57,10 @@ class SizedSvgEngine(QIconEngine):
     """Draws each size from its own SVG file.
 
     Qt's SVG icon engine keeps one file per mode and state, the last one
-    added, and scales it to every size; this one picks the drawing made for
-    the size asked (the smallest at least that big, else the largest), by
-    its logical size, and renders it at the screen's pixel ratio."""
+    added, and scales it to every size; this one picks, by the logical size
+    asked, the largest drawing at most a third bigger than it (else the
+    smallest): with 16 and 32 px drawings, 32 from 24 px up, as Open CAD
+    Studio's ``LARGE_ART_MIN``. It renders it at the screen's pixel ratio."""
 
     def __init__(self, files: dict[int, Path]) -> None:
         super().__init__()
@@ -67,7 +70,8 @@ class SizedSvgEngine(QIconEngine):
         self._pixmaps: dict[tuple[int, int, int, float], QPixmap] = {}
 
     def _renderer(self, side: int) -> QSvgRenderer:
-        size = next((s for s in self._files if s >= side), max(self._files))
+        fitting = [s for s in self._files if 3 * s <= 4 * side]
+        size = max(fitting) if fitting else min(self._files)
         renderer = self._renderers.get(size)
         if renderer is None:
             renderer = self._renderers[size] = QSvgRenderer(str(self._files[size]))

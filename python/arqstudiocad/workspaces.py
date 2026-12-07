@@ -38,6 +38,10 @@ class RibbonGroup:
     name: str
     title: Title
     commands: tuple[str, ...]
+    #: The commands shown as large buttons, three rows high; the others are
+    #: small, stacked three to a column (Open CAD Studio's ribbon,
+    #: maintainer 2026-12-07).
+    large: frozenset[str] = frozenset()
 
 
 #: The context of the block editor's contextual ribbon tab.
@@ -122,7 +126,8 @@ CAD = Discipline(
                 RibbonGroup(
                     "draw",
                     lambda: tr("Draw"),
-                    ("LINE", "PLINE", "RECTANG", "CIRCLE", "ARC", "ELLIPSE", "SPLINE"),
+                    ("LINE", "PLINE", "CIRCLE", "ARC", "RECTANG", "ELLIPSE", "SPLINE"),
+                    large=frozenset({"LINE", "PLINE", "CIRCLE", "ARC"}),
                 ),
                 RibbonGroup(
                     "modify",
@@ -149,22 +154,38 @@ CAD = Discipline(
                     ),
                 ),
                 RibbonGroup("history", lambda: tr("History"), ("UNDO", "REDO")),
-                RibbonGroup("layers", lambda: tr("Layers"), ("LAYER",)),
-                RibbonGroup("properties", lambda: tr("Properties"), ("MATCHPROP",)),
+                RibbonGroup("layers", lambda: tr("Layers"), ("LAYER",), large=frozenset({"LAYER"})),
+                RibbonGroup(
+                    "properties",
+                    lambda: tr("Properties"),
+                    ("MATCHPROP",),
+                    large=frozenset({"MATCHPROP"}),
+                ),
             ),
         ),
         # Blocks, as AutoCAD's Insert tab (ADR 0023 D4).
         RibbonTab(
             "insert",
             lambda: tr("Insert"),
-            (RibbonGroup("block", lambda: tr("Block"), ("INSERT", "BLOCK", "BEDIT")),),
+            (
+                RibbonGroup(
+                    "block",
+                    lambda: tr("Block"),
+                    ("INSERT", "BLOCK", "BEDIT"),
+                    large=frozenset({"INSERT"}),
+                ),
+            ),
         ),
         # Annotation tools, as AutoCAD's Annotate tab: texts first; dimensions,
         # leaders and tables join them in phase 04.
         RibbonTab(
             "annotate",
             lambda: tr("Annotate"),
-            (RibbonGroup("text", lambda: tr("Text"), ("MTEXT", "TEXT")),),
+            (
+                RibbonGroup(
+                    "text", lambda: tr("Text"), ("MTEXT", "TEXT"), large=frozenset({"MTEXT"})
+                ),
+            ),
         ),
         # Measuring, creating and editing solids (maintainer, 2026-10-31):
         # making them first, then combining them (ADR 0032 D5), then
@@ -178,27 +199,34 @@ CAD = Discipline(
                     "modeling",
                     lambda: tr("Modeling"),
                     ("BOX", "WEDGE", "CYLINDER", "CONE", "SPHERE", "TORUS", "EXTRUDE", "REVOLVE"),
+                    large=frozenset({"EXTRUDE", "REVOLVE"}),
                 ),
                 RibbonGroup(
                     "solid_editing",
                     lambda: tr("Solid Editing"),
                     ("UNION", "SUBTRACT", "INTERSECT"),
+                    large=frozenset({"UNION", "SUBTRACT", "INTERSECT"}),
                 ),
-                RibbonGroup("analysis", lambda: tr("Analysis"), ("MASSPROP",)),
+                RibbonGroup(
+                    "analysis", lambda: tr("Analysis"), ("MASSPROP",), large=frozenset({"MASSPROP"})
+                ),
             ),
         ),
         RibbonTab(
             "view",
             lambda: tr("View"),
             (
-                RibbonGroup("navigate", lambda: tr("Navigate"), ("ZOOM",)),
+                RibbonGroup(
+                    "navigate", lambda: tr("Navigate"), ("ZOOM",), large=frozenset({"ZOOM"})
+                ),
                 # AutoCAD's preset views, in a drop-down (ADR 0030 D5).
-                RibbonGroup("views", lambda: tr("Views"), ("-VIEW",)),
+                RibbonGroup("views", lambda: tr("Views"), ("-VIEW",), large=frozenset({"-VIEW"})),
                 # Palettes, each button pressed while its palette is open (ADR 0025 D2).
                 RibbonGroup(
                     "palettes",
                     lambda: tr("Palettes"),
                     ("BLOCKSPALETTE", "LAYER", "PROPERTIES", "BUDGET"),
+                    large=frozenset({"BLOCKSPALETTE", "LAYER", "PROPERTIES", "BUDGET"}),
                 ),
             ),
         ),
@@ -207,7 +235,14 @@ CAD = Discipline(
         RibbonTab(
             "block_editor",
             lambda: tr("Block Editor"),
-            (RibbonGroup("block_editor", lambda: tr("Block Editor"), ("BSAVE", "BCLOSE")),),
+            (
+                RibbonGroup(
+                    "block_editor",
+                    lambda: tr("Block Editor"),
+                    ("BSAVE", "BCLOSE"),
+                    large=frozenset({"BSAVE", "BCLOSE"}),
+                ),
+            ),
             context=BLOCK_EDITOR,
         ),
     ),
