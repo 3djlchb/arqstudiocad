@@ -54,6 +54,14 @@ override this data, not a second mechanism.
   draw commands, in the dark theme; the light theme scales its 48 px
   drawings until its own arrive). A tab wider than the window scrolls
   sideways, so the ribbon never sets the window's width.
+  *Changed (maintainer, 2026-12-07):* the light theme has its own drawings
+  at every size, and Rectangle, Ellipse and Spline have icons too
+  ([resources/icons/README.md](../../../resources/icons/README.md)); each
+  size is drawn from its own file in the ribbon, the menus and the classic
+  toolbars, which share the same actions. A
+  three-row layout with a quick access toolbar and a menu bar toggle is
+  proposed in [ribbon-quick-access.md](../../design/ribbon-quick-access.md),
+  undecided.
 - **Status bar:** ORTHO shows its icon alone, as AutoCAD's, where the theme
   has one (the dark theme, for now), and its name otherwise; the name stays
   its tooltip and accessible name *(maintainer, 2026-10-25)*.

@@ -89,8 +89,10 @@ choice as an approximation. Evidence: `CommandWindow.__init__`:38,
 ## Icons and resources
 
 `command_icon` maps NEW, OPEN, SAVE, SAVEAS, UNDO and REDO to action SVGs,
-and LINE/CIRCLE/ARC to 24/32/48 px drawing SVG variants. Theme directories
-are `dark-themes` and `clear-themes`; unmapped commands return an empty
+and the Draw group (LINE, PLINE, RECTANG, CIRCLE, ARC, ELLIPSE, SPLINE) to
+18/24/32/48/54 px drawing SVG variants in both themes. Folders, names and
+the house style: [resources/icons/README.md](../../resources/icons/README.md).
+Theme directories are `dark-themes` and `clear-themes`; unmapped commands return an empty
 QIcon and the Ribbon uses text only. Layers use state SVGs, theme-dependent
 lock icons and generated 14 × 14 color swatches. Pin icons are painted in
 the current text color. Sources:
