@@ -94,19 +94,20 @@ _LINEWEIGHTS = (
 )
 
 
-@cache
 def _layer_state_icon(name: str) -> QIcon:
-    return QIcon(str(icons_dir() / "icons_layers" / name))
+    """A layer state's icon, drawn for the active theme (maintainer,
+    2026-12-07): each theme's folder holds the same names in its colors."""
+    dark = QApplication.palette().color(QPalette.ColorRole.Window).lightness() < 128
+    return _themed_icon("dark-themes" if dark else "clear-themes", name)
+
+
+@cache
+def _themed_icon(folder: str, name: str) -> QIcon:
+    return QIcon(str(icons_dir() / "icons_layers" / folder / name))
 
 
 def _lock_state_icon(locked: bool) -> QIcon:
-    dark = QApplication.palette().color(QPalette.ColorRole.Window).lightness() < 128
-    folder = "dark-themes" if dark else "clear-themes"
-    if dark:
-        filename = "lock-on-dark.svg" if locked else "lock-off-dark.svg"
-    else:
-        filename = "lock-on.svg" if locked else "lock-off.svg"
-    return _layer_state_icon(f"{folder}/{filename}")
+    return _layer_state_icon("lock-on.svg" if locked else "lock-off.svg")
 
 
 def _quick_color_choices() -> tuple[CadColor, ...]:
