@@ -48,7 +48,7 @@ def test_the_draw_commands_have_16_and_32_px_artwork_in_both_themes(
         assert all(p.is_file() for p in files.values()), theme
         pixmap = command_icon(command, theme).pixmap(32, 32)
         assert not pixmap.isNull() and pixmap.width() == 32
-    assert draw_icon_files("ERASE", "dark") == {} and command_icon("ERASE", "dark").isNull()
+    assert draw_icon_files("ZOOM", "dark") == {} and command_icon("ZOOM", "dark").isNull()
 
 
 def test_only_the_16_and_32_px_drawings_are_left() -> None:
