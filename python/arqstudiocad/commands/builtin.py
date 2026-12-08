@@ -383,12 +383,28 @@ def drafting_settings(ctx: CommandContext) -> CommandScript:
 
 
 def ribbon_tabs(ctx: CommandContext) -> CommandScript:
-    """Opens the ribbon's tab order (the Manage tab's Settings, maintainer
+    """Opens the ribbon's tab order (the Manage tab's Configuration, maintainer
     2026-12-07): the user orders the tabs, kept in their settings."""
     if ctx.ui is None or not ctx.ui.show_ribbon_tab_order():
         raise CommandCancelledError(tr("The ribbon's tab order is not available here."))
     return
     yield
+
+
+def menubar(ctx: CommandContext) -> CommandScript:
+    """MENUBAR (ADR 0049 D5): shows (1) or hides (0) the menu bar in the
+    Ribbon layout, as AutoCAD's system variable; the user's setting, as the
+    quick access toolbar's Show/Hide Menu Bar. The Classic layout always
+    shows it."""
+    session = ctx.session
+    while True:
+        value = yield ctx.number(
+            tr("Enter new value for MENUBAR"), default=1 if session.menu_bar else 0, zero=True
+        )
+        if value in (0, 1):
+            break
+        ctx.message(tr("MENUBAR is 0 (menu bar hidden) or 1 (shown)."))
+    session.set_menu_bar(value == 1)
 
 
 def properties(ctx: CommandContext) -> CommandScript:
@@ -426,6 +442,7 @@ BUILTIN_COMMANDS = (
     # AutoCAD's OSNAP opens the same window at its Object Snap tab.
     Command("DSETTINGS", drafting_settings, ("DS", "SE", "OS", "OSNAP")),
     Command("RIBBONTABS", ribbon_tabs),
+    Command("MENUBAR", menubar),
     Command("IDPOINT", id_, ("ID",)),
     Command("DISTANCE", dist, ("DI", "DIST")),
 )

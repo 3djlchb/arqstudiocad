@@ -199,8 +199,8 @@ CAD = Discipline(
             "home",
             lambda: tr("Home"),
             (
-                RibbonGroup("file", lambda: tr("File"), ("NEW", "OPEN", "SAVE", "SAVEAS", "CLOSE")),
-                RibbonGroup("history", lambda: tr("History"), ("UNDO", "REDO")),
+                # New, Open, Save, Save As, Undo and Redo are in the quick
+                # access toolbar, Close in the File menu (ADR 0049 D4).
                 # Open CAD Studio's Home tab (ADR 0049; the ribbon mockup,
                 # maintainer 2026-12-07): Draw, Modify, Text, Layers, Block,
                 # Properties, with AutoCAD's drop-down buttons.

@@ -50,6 +50,9 @@ bar and bring it back from the quick access toolbar, as AutoCAD does.
   `MENUBAR`: 0 hidden, 1 shown). Default: shown.
 - With the menu bar hidden, every command stays reachable from the ribbon,
   the command line and shortcuts; Alt still opens nothing (as AutoCAD).
+- *Built (2026-12-07; ADR 0049 D5's note):* as described here, under the
+  system's title bar (§7.5). The command line's MENUBAR sets the same
+  setting.
 
 ## 4. Home tab groups (Open CAD Studio's order)
 

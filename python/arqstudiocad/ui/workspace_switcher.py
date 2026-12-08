@@ -83,6 +83,10 @@ class WorkspaceSwitcher:
         #: Called after an arrangement is restored, and before a reset.
         self.after_restore: list[Callable[[], None]] = []
         self.before_reset: list[Callable[[], None]] = []
+        #: Called with the layout once a workspace is shown or reset: what
+        #: the window shows only in one layout follows it (the quick access
+        #: toolbar, the hidden menu bar; ADR 0049 D3, D5).
+        self.layout_shown: list[Callable[[Layout], None]] = []
         self.discipline: Discipline | None = None
         self.layout: Layout | None = None
         #: The context of the ribbons' contextual tabs (see ``set_context``).
@@ -172,6 +176,8 @@ class WorkspaceSwitcher:
             action.setEnabled(each in chosen.layouts)
         self.layout_actions[new_layout].setChecked(True)
         self._update_button()
+        for follow in self.layout_shown:
+            follow(new_layout)
 
     def reset(self) -> None:
         """Puts the panels back where the window first placed them and the
@@ -188,6 +194,9 @@ class WorkspaceSwitcher:
                 toolbar.setVisible(self.layout == "classic")
             if built.ribbon_bar is not None:
                 built.ribbon_bar.setVisible(self.layout == "ribbon")
+        if self.layout is not None:
+            for follow in self.layout_shown:
+                follow(self.layout)
         self.save_state()
 
     def save_state(self) -> None:
@@ -271,6 +280,11 @@ class WorkspaceSwitcher:
         self._built[discipline.name] = built
         self.retranslate()
         return built
+
+    def ribbon_bar(self) -> QToolBar | None:
+        """The current discipline's ribbon row, if it has one built."""
+        built = self._built.get(self.discipline.name) if self.discipline is not None else None
+        return built.ribbon_bar if built is not None else None
 
     def _place(self, toolbar: QToolBar) -> None:
         """Docks ``toolbar`` at the top, on the row just above ``above``."""

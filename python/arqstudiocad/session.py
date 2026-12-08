@@ -23,6 +23,7 @@ from arqstudiocad.events import (
     DocumentSaved,
     EventBus,
     LineweightDisplayChanged,
+    MenuBarChanged,
     SelectionChanged,
     TransparencyDisplayChanged,
 )
@@ -50,6 +51,9 @@ class Session:
         # Whether transparency is shown (TRANSPARENCYDISPLAY, ADR 0048 D1):
         # the user's, on at first, the same for every drawing.
         self._transparency_display = True
+        # Whether the menu bar shows in the Ribbon layout (MENUBAR, ADR 0049
+        # D5): the user's, shown at first.
+        self._menu_bar = True
         # Block editors (ADR 0023 D3): each edits a block of a document.
         self._editors: dict[int, tuple[CadDocument, str]] = {}
         #: The template the Blocks palette shows (ADR 0025 D7): read-only,
@@ -152,6 +156,21 @@ class Session:
             return
         self._transparency_display = shown
         self.bus.publish(TransparencyDisplayChanged(shown))
+
+    @property
+    def menu_bar(self) -> bool:
+        """Whether the menu bar shows in the Ribbon layout (MENUBAR, ADR 0049
+        D5)."""
+        return self._menu_bar
+
+    def set_menu_bar(self, shown: bool) -> None:
+        """Shows or hides the menu bar in the Ribbon layout (MENUBAR, ADR
+        0049 D5): the user's setting, no edit of any drawing. Announced only
+        when it changes."""
+        if self._menu_bar == shown:
+            return
+        self._menu_bar = shown
+        self.bus.publish(MenuBarChanged(shown))
 
     def block_used(self, source: CadDocument, name: str, how: str) -> None:
         """Tells everyone block ``name`` of ``source`` was created or

@@ -1,0 +1,251 @@
+"""The quick access toolbar and the menu bar toggle (ADR 0049 D3 to D5; the
+ribbon brief §3, §8): a row of its own above the ribbon in the Ribbon layout,
+New, Open, Save, Save As, Undo and Redo there instead of the ribbon's File
+and History groups, and Hide/Show Menu Bar, the user's MENUBAR, which the
+Classic layout ignores."""
+
+import itertools
+from pathlib import Path
+
+import pytest
+from PySide6.QtCore import QSettings, QSize, Qt
+from PySide6.QtWidgets import QToolBar, QToolButton, QWidget
+from pytestqt.qtbot import QtBot
+from test_commands import harness
+from test_workspaces import make_window, ribbon, switcher
+
+from arqstudiocad.events import CommandMessage, MenuBarChanged
+from arqstudiocad.i18n import set_language, tr
+from arqstudiocad.ui.main_window import MENU_BAR_SETTING, MainWindow
+from arqstudiocad.ui.quick_access import QUICK_ACCESS
+from arqstudiocad.ui.ribbon import RibbonPage
+from arqstudiocad.workspaces import builtin_workspaces
+
+COMMANDS = ["NEW", "OPEN", "SAVE", "SAVEAS", "UNDO", "REDO"]
+
+
+def settings_at(tmp_path: Path) -> QSettings:
+    return QSettings(str(tmp_path / "q.ini"), QSettings.Format.IniFormat)
+
+
+def rows_are_right(window: MainWindow) -> None:
+    """The quick access toolbar shows on a row of its own, the first at the
+    top, just above the ribbon."""
+    quick = window.quick_access
+    bar = window.workspaces.ribbon_bar()
+    assert bar is not None and quick.isVisible() and bar.isVisible()
+    assert window.toolBarArea(quick) == Qt.ToolBarArea.TopToolBarArea
+    top = quick.geometry()
+    assert top.bottom() < bar.geometry().top(), "above the ribbon"
+    for toolbar in window.findChildren(QToolBar):
+        if toolbar is not quick and toolbar.isVisible():
+            area = window.toolBarArea(toolbar)
+            if area == Qt.ToolBarArea.TopToolBarArea:
+                assert toolbar.geometry().top() > top.bottom(), toolbar.objectName()
+
+
+# The toolbar
+
+
+def test_it_holds_the_menus_actions_icon_only(qtbot: QtBot) -> None:
+    window = make_window(qtbot)
+    quick = window.quick_access
+    assert QUICK_ACCESS == ("NEW", "OPEN", "SAVE", "SAVEAS", None, "UNDO", "REDO")
+    actions = [a for a in quick.actions() if not a.isSeparator()]
+    shown = [window.command_actions[name] for name in COMMANDS]
+    assert actions[: len(COMMANDS)] == shown, "the menus' own actions, in order"
+    separators = [i for i, a in enumerate(quick.actions()) if a.isSeparator()]
+    assert separators == [4], "between Save As and Undo"
+    assert quick.iconSize() == QSize(16, 16)
+    assert not quick.isMovable() and not quick.isFloatable()
+    for action in shown:
+        button = quick.widgetForAction(action)
+        assert isinstance(button, QToolButton), action.objectName()
+        assert button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly
+        assert not button.icon().isNull(), action.objectName()
+        # Qt's own tooltip: the command's text, without its "&" and "…".
+        name = action.text().replace("&", "").removesuffix("…")
+        assert button.toolTip() == name, "the command's text"
+    customize = quick.customize_button
+    title = "Customize Quick Access Toolbar"
+    assert customize.toolTip() == customize.accessibleName() == title
+    assert quick.customize_menu.actions()[0].text() == title
+    assert not quick.customize_menu.actions()[0].isEnabled(), "a muted title"
+    assert quick.customize_menu.actions()[1].isSeparator()
+    assert quick.customize_menu.actions()[2] is quick.menu_bar_action
+    assert quick.actions()[-1] is not None and quick.widgetForAction(quick.actions()[-1]) is (
+        customize
+    ), "the drop-down last"
+
+
+def test_its_buttons_run_their_commands(qtbot: QtBot) -> None:
+    window = make_window(qtbot)
+    button = window.quick_access.widgetForAction(window.command_actions["NEW"])
+    assert isinstance(button, QToolButton)
+    button.click()
+    assert window.session.active is not None
+
+
+def test_it_is_the_first_row_in_ribbon_only(qtbot: QtBot, tmp_path: Path) -> None:
+    settings = settings_at(tmp_path)
+    window = make_window(qtbot, settings)
+    window.runner.execute("NEW")  # the drawings' tab strip shows too
+    rows_are_right(window)
+    switcher(window).show(None, "classic")
+    assert not window.quick_access.isVisible(), "Classic has its Standard toolbar"
+    switcher(window).show(None, "ribbon")
+    rows_are_right(window)
+    switcher(window).reset()
+    rows_are_right(window)
+    switcher(window).save_state()
+    # A restored arrangement keeps it first.
+    again = make_window(qtbot, settings_at(tmp_path))
+    rows_are_right(again)
+
+
+def test_the_ribbon_has_no_file_or_history_group() -> None:
+    for discipline in builtin_workspaces():
+        for tab in discipline.ribbon:
+            for group in tab.groups:
+                assert group.name not in ("file", "history"), group.name
+                assert not set(COMMANDS) & group.items(), group.name
+
+
+def test_close_and_the_quick_access_commands_stay_in_the_menus(qtbot: QtBot) -> None:
+    window = make_window(qtbot)
+    in_menus = {
+        action
+        for menu in window.menuBar().findChildren(type(window._file_menu))
+        for action in menu.actions()
+    }
+    for name in [*COMMANDS, "CLOSE"]:
+        assert window.command_actions[name] in in_menus, name
+
+
+def home_fits_1366_px(qtbot: QtBot, language: str) -> None:
+    window = make_window(qtbot)
+    window.resize(1366, 768)
+    page = ribbon(window).currentWidget()
+    assert isinstance(page, RibbonPage)
+    qtbot.waitUntil(lambda: window.width() == 1366 and page.viewport().width() > 1300)
+    groups = page.widget()
+    assert groups is not None
+    assert groups.sizeHint().width() <= page.viewport().width(), language
+    # The groups touch, as the mockup's, whatever the font.
+    shown = [g for g in ribbon(window).groups if g.isVisible()]
+    for before, after in itertools.pairwise(shown):
+        gap = after.geometry().left() - before.geometry().right() - 1
+        assert 0 <= gap <= 2, (before.group.name, after.group.name, gap)
+
+
+def test_the_home_tab_fits_1366_px_in_english_and_spanish(qtbot: QtBot) -> None:
+    """The brief's §8: no group cut at 1366 x 768, now that File and
+    History left the ribbon."""
+    for language in ("en", "es"):
+        assert set_language(language)
+        try:
+            home_fits_1366_px(qtbot, language)
+        finally:
+            set_language("en")
+
+
+# The menu bar
+
+
+def test_the_drop_down_hides_and_shows_the_menu_bar(qtbot: QtBot, tmp_path: Path) -> None:
+    settings = settings_at(tmp_path)
+    window = make_window(qtbot, settings)
+    item = window.quick_access.menu_bar_action
+    assert window.menuBar().isVisible() and item.text() == "Hide Menu Bar"
+    tall = window.workspaces.ribbon_bar()
+    assert tall is not None
+    top = tall.geometry().top()
+    item.trigger()
+    assert not window.menuBar().isVisible() and item.text() == "Show Menu Bar"
+    assert window.session.menu_bar is False
+    qtbot.waitUntil(lambda: tall.geometry().top() < top)
+    assert settings.value(MENU_BAR_SETTING) in (False, "false"), "the user's"
+    rows_are_right(window)
+    # Classic always shows it, and has no drop-down to show it again.
+    switcher(window).show(None, "classic")
+    assert window.menuBar().isVisible()
+    switcher(window).show(None, "ribbon")
+    assert not window.menuBar().isVisible()
+    # Remembered between sessions.
+    again = make_window(qtbot, settings_at(tmp_path))
+    assert not again.menuBar().isVisible()
+    assert again.quick_access.menu_bar_action.text() == "Show Menu Bar"
+    again.quick_access.menu_bar_action.trigger()
+    assert again.menuBar().isVisible() and again.session.menu_bar is True
+    assert again.quick_access.menu_bar_action.text() == "Hide Menu Bar"
+
+
+def test_shortcuts_work_with_the_menu_bar_hidden(qtbot: QtBot) -> None:
+    """A shortcut acts only through a shown widget holding its action: the
+    window holds every command's."""
+    window = make_window(qtbot)
+    window.quick_access.menu_bar_action.trigger()
+    assert not window.menuBar().isVisible()
+    for name, action in window.command_actions.by_command.items():
+        if action.shortcut().isEmpty():
+            continue
+        holders = [w for w in action.associatedObjects() if isinstance(w, QWidget)]
+        assert any(w.isVisible() for w in holders), name
+
+
+def test_the_texts_follow_the_language(qtbot: QtBot) -> None:
+    window = make_window(qtbot)
+    try:
+        window.change_language("es")
+        quick = window.quick_access
+        assert quick.customize_button.toolTip() == tr("Customize Quick Access Toolbar")
+        assert quick.customize_button.toolTip() == "Personalizar barra de acceso rápido"
+        assert quick.menu_bar_action.text() == "Ocultar barra de menús"
+        quick.menu_bar_action.trigger()
+        assert quick.menu_bar_action.text() == "Mostrar barra de menús"
+        assert quick.windowTitle() == "Barra de acceso rápido"
+    finally:
+        set_language("en")
+
+
+def test_the_drop_down_s_drawing_follows_the_theme(qtbot: QtBot) -> None:
+    window = make_window(qtbot)
+    seen = []
+    for theme in ("light", "dark"):
+        window.change_theme(theme)
+        icon = window.quick_access.customize_button.icon()
+        assert not icon.isNull(), theme
+        seen.append(icon.pixmap(16, 16).toImage())
+    assert seen[0] != seen[1], "each theme's colors"
+
+
+# MENUBAR
+
+
+def test_menubar_sets_the_menu_bar_as_autocad_s_variable() -> None:
+    h = harness()
+    assert h.session.menu_bar is True
+    h.run("MENUBAR")
+    assert h.prompts()[-1] == "Enter new value for MENUBAR <1>:"
+    h.run("2")
+    assert h.messages()[-1] == "MENUBAR is 0 (menu bar hidden) or 1 (shown)."
+    h.run("0")
+    assert h.session.menu_bar is False and h.runner.active is None
+    assert h.of(MenuBarChanged) == [MenuBarChanged(False)]
+    h.run("MENUBAR", "0")
+    assert h.of(MenuBarChanged) == [MenuBarChanged(False)], "announced only on a change"
+    h.run("MENUBAR", "")
+    assert h.session.menu_bar is False, "Enter keeps it"
+    h.run("MENUBAR", "1")
+    assert h.session.menu_bar is True
+    assert not [m for m in h.of(CommandMessage) if "Unknown" in m.text]
+
+
+@pytest.mark.parametrize("value", ["0", "1"])
+def test_menubar_moves_the_window_s_menu_bar(qtbot: QtBot, value: str) -> None:
+    window = make_window(qtbot)
+    window.runner.execute("MENUBAR")
+    window.runner.execute(value)
+    assert window.menuBar().isVisible() is (value == "1")
+    shown = "Hide Menu Bar" if value == "1" else "Show Menu Bar"
+    assert window.quick_access.menu_bar_action.text() == shown

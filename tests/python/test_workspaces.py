@@ -191,8 +191,6 @@ def test_ribbon_tabs_groups_and_buttons(qtbot: QtBot) -> None:
     ]
     titles = [group.title.text() for group in shown.groups]
     assert titles == [
-        "File",
-        "History",
         "Draw",
         "Modify",
         "Text",
@@ -210,10 +208,8 @@ def test_ribbon_tabs_groups_and_buttons(qtbot: QtBot) -> None:
         "Interface",
         "Block Editor",
     ], "the block editor's contextual tab included, though hidden"
-    new_button = shown.groups[0].buttons[0]
-    assert new_button.defaultAction() is window.command_actions["NEW"]
-    new_button.click()
-    assert window.session.active is not None
+    line_button = shown.groups[0].buttons[0]
+    assert line_button.defaultAction() is window.command_actions["LINE"]
 
 
 def test_double_clicking_a_tab_folds_the_ribbon(qtbot: QtBot) -> None:
@@ -234,7 +230,7 @@ def test_workspaces_follow_the_language(qtbot: QtBot) -> None:
     try:
         window.change_language("es")
         assert ribbon(window).tabText(0) == tr("Home") == "Inicio"
-        assert ribbon(window).groups[0].title.text() == "Archivo"
+        assert ribbon(window).groups[0].title.text() == "Dibujo"
         assert switcher(window).button.text() == "Dibujo 2D · Cinta de opciones"
         assert switcher(window).menu.title() == "&Espacio de trabajo"
         switcher(window).show(None, "classic")
