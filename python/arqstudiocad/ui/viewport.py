@@ -55,6 +55,7 @@ import math
 import os
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Literal, NamedTuple
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt, QTimer, Signal
@@ -66,6 +67,7 @@ from PySide6.QtGui import (
     QDragLeaveEvent,
     QDragMoveEvent,
     QDropEvent,
+    QFontMetricsF,
     QGuiApplication,
     QImage,
     QKeyEvent,
@@ -114,7 +116,12 @@ from arqstudiocad.tracking import (
     Tracker,
 )
 from arqstudiocad.ui.block_drag import dragged_block
-from arqstudiocad.ui.crosshair import Crosshair, crosshair_rects, crosshair_strokes
+from arqstudiocad.ui.crosshair import (
+    Crosshair,
+    crosshair_color,
+    crosshair_rects,
+    crosshair_strokes,
+)
 from arqstudiocad.ui.linetype_render import linetype_shape_glyphs
 from arqstudiocad.ui.number_format import number_locale
 from arqstudiocad.ui.overlay import (
@@ -184,6 +191,31 @@ HOT = QColor(230, 40, 40)
 
 #: Snap markers and their names (AutoCAD's AutoSnap color).
 MARKER = QColor(255, 200, 0)
+#: The marker's half size and the aperture's half side, smallest and
+#: largest, in logical pixels (AutoCAD's APERTURE takes 1 to 50).
+MARKER_SIZES = (1, 20)
+APERTURES = (1, 50)
+#: Where AutoSnap's tooltip goes from the crosshair, below and to the right,
+#: and the room round its text, in logical pixels.
+TOOLTIP_OFFSET = (16.0, 20.0)
+TOOLTIP_PADDING = 3.0
+
+
+@dataclass(frozen=True)
+class AutoSnap:
+    """How object snaps show, as AutoCAD's Drafting options (milestone
+    02.16): the marker, the magnet that locks the crosshair on the snap
+    point, the tooltip naming it (AUTOSNAP's 1, 4 and 2), the aperture box
+    (APBOX), the marker's half size and the aperture's half side (APERTURE),
+    in logical pixels. The user's, not the drawing's."""
+
+    marker: bool = True
+    magnet: bool = True
+    tooltip: bool = True
+    aperture_box: bool = False
+    marker_size: int = MARKER_PIXELS
+    aperture: int = SNAP_PIXELS
+
 
 #: Forces viewports to present with the GPU on this backend (``opengl``,
 #: ``vulkan``), skipping the choice at start (ADR 0034 D5): for tests and
@@ -208,6 +240,7 @@ def snap_name(kind: str) -> str:
         "PER": tr("Perpendicular"),
         "TAN": tr("Tangent"),
         "NEA": tr("Nearest"),
+        "APP": tr("Apparent Intersection"),
         "PAR": tr("Parallel"),
     }
     return names.get(kind, kind)
@@ -237,6 +270,30 @@ MODEL_SPACE_BACKGROUND = (33, 40, 48)
 #: stays white on it (maintainer, 2026-10-25). The default of Options >
 #: Display > Block editor.
 BLOCK_EDITOR_BACKGROUND = (96, 96, 96)
+
+
+class _SpaceSearch(NamedTuple):
+    """Where the cursor's snap search was in a 3D view: the physical pixel,
+    the aperture there in pixels, the modes."""
+
+    x: float
+    y: float
+    reach: float
+    modes: list[str]
+
+
+class _PlanSearch(NamedTuple):
+    """Where the cursor's snap search was in the plan: the world point, the
+    aperture in world units, the modes, the last point."""
+
+    world: Point
+    aperture: float
+    modes: list[str]
+    base: Point | None
+
+
+#: A search to make again for every snap, when Tab asks.
+type _EverySnap = _SpaceSearch | _PlanSearch
 
 
 class SpatialSnap(NamedTuple):
@@ -346,6 +403,13 @@ class Viewport(QWidget):
         self._base: Point | None = None
         self._target: Point | None = None
         self._snap: CadSnap | None = None
+        # The snaps under the cursor, the first taken until Tab steps on:
+        # those the cursor's search found first (``_quick``), all of them
+        # once Tab asks, searched again as ``_every`` says, then spent.
+        self._snaps: tuple[CadSnap, ...] | tuple[SpatialSnap, ...] = ()
+        self._quick: tuple[CadSnap, ...] | tuple[SpatialSnap, ...] = ()
+        self._every: _EverySnap | None = None
+        self._snap_index = 0
         self._dragged: Drag | None = None  # what follows the cursor from the base
         # Object snap tracking (milestone 02.16): what is acquired, where
         # it takes the point now, and what the cursor rests on, acquired
@@ -368,6 +432,10 @@ class Viewport(QWidget):
         self._crosshair = Crosshair()
         #: The snap markers' color (Options > Display).
         self._marker = MARKER
+        #: How snaps show (Options > Drafting).
+        self._autosnap = AutoSnap()
+        #: The tooltip's font measured, until the font changes.
+        self._tooltip_metrics: QFontMetricsF | None = None
         #: One wheel notch's zoom factor, and whether forward zooms out
         #: (Options > User preferences > Zoom).
         self._wheel_step = WHEEL_STEP
@@ -500,6 +568,8 @@ class Viewport(QWidget):
         self._spatial = spatial
         self._polygon_points = polygon
         self._target = self._snap = None
+        self._snaps = self._quick = ()
+        self._snap_index, self._every = 0, None
         self._set_hover(None)
         self.update()
 
@@ -517,6 +587,8 @@ class Viewport(QWidget):
         self._press = self._band = None
         self._acquire_timer.stop()
         self._pending = self._tracked = None
+        self._snaps = self._quick = ()
+        self._snap_index, self._every = 0, None
         if self._asking:
             self._asking, self._base, self._target, self._snap = False, None, None, None
             self.update()
@@ -575,6 +647,12 @@ class Viewport(QWidget):
         # (_set_native, before the GPU attaches), drops that attribute.
         return None
 
+    def changeEvent(self, event: QEvent) -> None:  # noqa: N802 (Qt API)
+        if event.type() == QEvent.Type.FontChange:
+            # The tooltip is measured again in the new font.
+            self._tooltip_metrics = None
+        super().changeEvent(event)
+
     def showEvent(self, event: QShowEvent) -> None:  # noqa: N802 (Qt API)
         super().showEvent(event)
         if self._gpu_backend is not None and not self._gpu:
@@ -593,6 +671,15 @@ class Viewport(QWidget):
             # winId() would make a window for a widget going away; showEvent
             # attaches when it is shown again.
             self._attach_gpu()
+        if (
+            event.type() == QEvent.Type.KeyPress
+            and isinstance(event, QKeyEvent)
+            and event.key() in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab)
+            and self.cycle_snap(-1 if event.key() == Qt.Key.Key_Backtab else 1)
+        ):
+            # Tab steps through the snaps under the cursor, not the focus.
+            event.accept()
+            return True
         return super().event(event)
 
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 (Qt API)
@@ -922,6 +1009,17 @@ class Viewport(QWidget):
             self._marker = marker
             self.update()
 
+    @property
+    def autosnap(self) -> AutoSnap:
+        """How object snaps show."""
+        return self._autosnap
+
+    def set_autosnap(self, value: AutoSnap) -> None:
+        """Object snaps shown as ``value`` says (Options > Drafting)."""
+        if value != self._autosnap:
+            self._autosnap = value
+            self.update()
+
     def set_lineweights(self, default_mm: float, scale: float) -> None:
         """LWDEFAULT in millimetres and the display scale (1.0 is 100 %),
         the user's settings (ADR 0047 D2): used while the drawing shows its
@@ -957,8 +1055,32 @@ class Viewport(QWidget):
 
     @property
     def cursor_at(self) -> QPointF | None:
-        """Where the crosshair is drawn, or None when it is not."""
+        """Where the cursor is over the drawing, or None when it is away or
+        the view is being panned."""
         return self._cursor_at
+
+    @property
+    def crosshair_at(self) -> QPointF | None:
+        """Where the crosshair is drawn, or None when it is not: at the
+        cursor, or locked on the snap under it by AutoSnap's magnet."""
+        if self._cursor_at is None:
+            return None
+        if self._asking and self._autosnap.magnet:
+            snapped = self._snap_screen()
+            if snapped is not None:
+                return snapped
+        return self._cursor_at
+
+    def _snap_screen(self) -> QPointF | None:
+        """Where the snap under the cursor is seen, if there is one."""
+        if self._spatial:
+            if self._snap3 is None:
+                return None
+            ratio = self.devicePixelRatioF()
+            return QPointF(self._snap3.screen[0] / ratio, self._snap3.screen[1] / ratio)
+        if self._snap is None or self._target is None:
+            return None
+        return self.screen_point(self._target)
 
     def _rest_cursor(self) -> Qt.CursorShape:
         """The system cursor over the drawing: hidden under the crosshair,
@@ -972,13 +1094,19 @@ class Viewport(QWidget):
         not the drawing."""
         if position == self._cursor_at:
             return
+        # Where the crosshair was and goes: at the cursor, or where the
+        # magnet holds it, then nothing to repaint.
+        before = self.crosshair_at
+        self._cursor_at = position
+        after = self.crosshair_at
+        if before == after:
+            return
         area = QRectF(self.rect())
         region = QRegion()
-        for at in (self._cursor_at, position):
+        for at in (before, after):
             if at is not None:
                 for rect in crosshair_rects(self._crosshair, at, area, PICK_PIXELS):
                     region += rect
-        self._cursor_at = position
         if not region.isEmpty():
             self.update(region)
 
@@ -1009,11 +1137,14 @@ class Viewport(QWidget):
         there, else the cursor kept by ORTHO, else the cursor. In another
         view, the point of the XY plane under the cursor, without snaps or
         ORTHO for now; none where the plane is seen edge on."""
+        pixels = self._autosnap.aperture
         if self._spatial:
             modes = list(self.drafting.active_snaps()) if self.drafting is not None else []
-            found3 = self.view.snap_point3(
-                *self._physical(position), SNAP_PIXELS * self.devicePixelRatioF(), modes
-            )
+            (x, y), reach = self._physical(position), pixels * self.devicePixelRatioF()
+            quick3 = tuple(SpatialSnap(*s) for s in self.view.snap_points3(x, y, reach, modes))
+            self._keep_cycle(quick3, _SpaceSearch(x, y, reach, modes))
+            found3 = self._snaps[self._snap_index] if self._snaps else None
+            assert found3 is None or isinstance(found3, SpatialSnap)
             plane = self.view.plane_point(*self._physical(position)) if found3 is None else None
             target3 = (
                 found3[1] if found3 is not None else ((*plane, 0.0) if plane is not None else None)
@@ -1022,7 +1153,7 @@ class Viewport(QWidget):
             if (target3, found3) != (self._target3, self._snap3):
                 self._target3, self._snap3, self._target, self._snap = (
                     target3,
-                    (SpatialSnap(*found3) if found3 is not None else None),
+                    found3,
                     target,
                     None,
                 )
@@ -1038,10 +1169,13 @@ class Viewport(QWidget):
         snaps = self.drafting.active_snaps() if self.drafting is not None else ()
         # Extension and Parallel are tracking's, not the core's.
         point_snaps = [k for k in snaps if k not in TRACKING_SNAPS]
-        aperture = SNAP_PIXELS * self.devicePixelRatioF() / self.view.scale
-        found = None
+        aperture = pixels * self.devicePixelRatioF() / self.view.scale
+        quick: tuple[CadSnap, ...] = ()
         if point_snaps:
-            found = self.document.snap(world, aperture, point_snaps, last_point=self._base)
+            quick = tuple(self.document.snaps(world, aperture, point_snaps, self._base))
+        self._keep_cycle(quick, _PlanSearch(world, aperture, point_snaps, self._base))
+        found = self._snaps[self._snap_index] if self._snaps else None
+        assert found is None or isinstance(found, CadSnap)
         self._aimed_at = position
         switches = self.drafting.tracking(snaps) if self.drafting is not None else _NO_TRACKING
         self._watch(world, aperture, found, switches)
@@ -1057,6 +1191,60 @@ class Viewport(QWidget):
         if (target, found, tracked) != (self._target, self._snap, self._tracked):
             self._target, self._snap, self._tracked = target, found, tracked
             self.update()
+
+    def _keep_cycle(
+        self,
+        quick: tuple[CadSnap, ...] | tuple[SpatialSnap, ...],
+        every: "_EverySnap",
+    ) -> None:
+        """The snaps the cursor's search found first, and how to find them
+        all: the one Tab stepped to stays while the search finds the same,
+        else the first is taken again."""
+        if quick != self._quick:
+            self._snaps = self._quick = quick
+            self._snap_index = 0
+            self._every = every
+        elif self._every is not None:
+            self._every = every
+
+    def _every_snap(self, every: "_EverySnap") -> tuple[CadSnap, ...] | tuple[SpatialSnap, ...]:
+        """Every snap where the cursor's search was, as ``every`` says."""
+        if isinstance(every, _SpaceSearch):
+            found = self.view.snap_points3(every.x, every.y, every.reach, every.modes, True)
+            return tuple(SpatialSnap(*snap) for snap in found)
+        if not every.modes:
+            return ()
+        return tuple(
+            self.document.snaps(every.world, every.aperture, every.modes, every.base, True)
+        )
+
+    @property
+    def snaps(self) -> tuple[CadSnap, ...] | tuple[SpatialSnap, ...]:
+        """Every object snap under the cursor, at a point prompt."""
+        return self._snaps
+
+    def cycle_snap(self, step: int = 1) -> bool:
+        """Tab: the next snap under the cursor (the one before for
+        ``step`` -1), as AutoCAD's AutoSnap; False when there are not two
+        to step between."""
+        if not self._asking:
+            return False
+        if self._every is not None:
+            # Every snap only now: the cursor's search finds the first alone.
+            current = self._snaps[self._snap_index] if self._snaps else None
+            self._snaps, self._every = self._every_snap(self._every), None
+            self._snap_index = self._snaps.index(current) if current in self._snaps else 0
+        if len(self._snaps) < 2:
+            return False
+        self._snap_index = (self._snap_index + step) % len(self._snaps)
+        chosen = self._snaps[self._snap_index]
+        if isinstance(chosen, SpatialSnap):
+            self._snap3, self._target3 = chosen, chosen.point
+            self._target = chosen.point[:2]
+        else:
+            self._snap, self._target, self._tracked = chosen, chosen.point, None
+        self.update()
+        return True
 
     # Object snap tracking (milestone 02.16)
 
@@ -1232,16 +1420,18 @@ class Viewport(QWidget):
                 (x / ratio, y / ratio) for x, y in (self.view.to_screen(*point) for point in fence)
             )
             out.items.append(Stroke(pixels, text, 1.0, dashed=True))
-        if self._cursor_at is not None:
+        crosshair = self.crosshair_at
+        if crosshair is not None:
             out.items.extend(
                 crosshair_strokes(
                     self._crosshair,
-                    self._cursor_at,
+                    crosshair,
                     QRectF(self.rect()),
                     PICK_PIXELS,
                     QColor(*self.view.background),
                 )
             )
+            self._aperture_items(out, crosshair)
         return out
 
     def _outline_strokes(
@@ -1391,21 +1581,12 @@ class Viewport(QWidget):
         out.items.append(Stroke(pixels, text, 1.0))
 
     def _point_items(self, out: Overlay, text: RGBA) -> None:
-        """The rubber band from the last point and the snap marker."""
+        """The rubber band from the last point, the snap's marker and its
+        tooltip, as AutoSnap's settings say."""
         if self._spatial:
-            if self._snap3 is not None:
-                kind, _, screen = self._snap3
-                ratio = self.devicePixelRatioF()
-                to = (screen[0] / ratio, screen[1] / ratio)
-                color = rgba(self._marker)
-                out.items.extend(marker(kind, to, MARKER_PIXELS, color, 2.0))
-                out.labels.append(
-                    Label(
-                        (to[0] + MARKER_PIXELS + 4, to[1] - MARKER_PIXELS - 4),
-                        snap_name(kind),
-                        color,
-                    )
-                )
+            at = self._snap_screen()
+            if self._snap3 is not None and at is not None:
+                self._snap_items(out, self._snap3.kind, at)
             return
         self._acquired_items(out)
         if self._target is None:
@@ -1416,12 +1597,52 @@ class Viewport(QWidget):
             base = self.screen_point(self._base)
             out.items.append(Stroke(((base.x(), base.y()), to), text, 1.0, dashed=True))
         if self._snap is not None:
-            color = rgba(self._marker)
-            out.items.extend(marker(self._snap.kind, to, MARKER_PIXELS, color, 2.0))
-            label = (at.x() + MARKER_PIXELS + 4, at.y() - MARKER_PIXELS - 4)
-            out.labels.append(Label(label, snap_name(self._snap.kind), color))
+            self._snap_items(out, self._snap.kind, at)
         elif self._tracked is not None:
             self._tracked_items(out, self._tracked)
+
+    def _snap_items(self, out: Overlay, kind: str, at: QPointF) -> None:
+        """A snap's marker at ``at`` and its tooltip by the crosshair."""
+        if self._autosnap.marker:
+            size = self._autosnap.marker_size
+            out.items.extend(marker(kind, (at.x(), at.y()), size, rgba(self._marker), 2.0))
+        if self._autosnap.tooltip:
+            self._tooltip_items(out, self.crosshair_at or at, snap_name(kind))
+
+    def _tooltip_items(self, out: Overlay, anchor: QPointF, text: str) -> None:
+        """AutoSnap's tooltip: ``text`` in a box below and to the right of
+        ``anchor``, the other side where the view ends, in the theme's
+        tooltip colors."""
+        if self._tooltip_metrics is None:
+            self._tooltip_metrics = QFontMetricsF(self.font())
+        metrics = self._tooltip_metrics
+        pad = TOOLTIP_PADDING
+        width = metrics.horizontalAdvance(text) + 2 * pad
+        height = metrics.height() + 2 * pad
+        dx, dy = TOOLTIP_OFFSET
+        x, y = anchor.x() + dx, anchor.y() + dy
+        if x + width > self.width():
+            x = anchor.x() - dx - width
+        if y + height > self.height():
+            y = anchor.y() - dy - height
+        palette = self.palette()
+        corners = ((x, y), (x + width, y + height))
+        out.items.append(Fill(*corners, rgba(palette.toolTipBase().color())))
+        border = rgba(palette.toolTipText().color())
+        out.items.append(Stroke(rectangle(*corners), border, 1.0, closed=True, crisp=True))
+        baseline = (x + pad, y + pad + metrics.ascent())
+        out.labels.append(Label(baseline, text, rgba(palette.toolTipText().color())))
+
+    def _aperture_items(self, out: Overlay, at: QPointF) -> None:
+        """The aperture box round the crosshair at a point prompt with
+        snaps on, when AutoSnap shows it (APBOX)."""
+        snaps = self.drafting.active_snaps() if self.drafting is not None else ()
+        if not (self._asking and self._autosnap.aperture_box and snaps):
+            return
+        r = self._autosnap.aperture
+        color = rgba(crosshair_color(self._crosshair, QColor(*self.view.background)))
+        box = rectangle((at.x() - r, at.y() - r), (at.x() + r, at.y() + r))
+        out.items.append(Stroke(box, color, 1.0, closed=True, crisp=True))
 
     def _acquired_items(self, out: Overlay) -> None:
         """A small plus on each acquired point, and the Parallel glyph where
@@ -1436,7 +1657,8 @@ class Viewport(QWidget):
                 out.items.append(Stroke(((x, y - r), (x, y + r)), color, 1.0))
             else:
                 q = self.screen_point(item.at)
-                out.items.extend(marker("PAR", (q.x(), q.y()), MARKER_PIXELS, color, 1.5))
+                size = self._autosnap.marker_size
+                out.items.extend(marker("PAR", (q.x(), q.y()), size, color, 1.5))
 
     def _tracked_items(self, out: Overlay, tracked: Tracked) -> None:
         """The alignment paths, dotted, through the tracked point to the
@@ -1461,8 +1683,7 @@ class Viewport(QWidget):
         x, y = at.x(), at.y()
         out.items.append(Stroke(((x - r, y - r), (x + r, y + r)), color, 1.0))
         out.items.append(Stroke(((x - r, y + r), (x + r, y - r)), color, 1.0))
-        label = (x + MARKER_PIXELS + 4, y + MARKER_PIXELS + 14)
-        out.labels.append(Label(label, tracking_label(tracked), color))
+        self._tooltip_items(out, at, tracking_label(tracked))
 
     def _arc_path_pixels(self, path: ArcPath, point: Point) -> tuple[tuple[float, float], ...]:
         """An arc's extension from its end to ``point``, round its circle."""

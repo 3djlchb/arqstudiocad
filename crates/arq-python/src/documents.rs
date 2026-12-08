@@ -477,7 +477,7 @@ impl CadDocument {
 
     /// The object snap under `cursor` within `aperture` (world units) among
     /// the active `modes` (AutoCAD keys: END, MID, CEN, GCE, NOD, QUA, INT,
-    /// INS, PER, TAN, NEA); `last_point` is needed for PER and TAN (ADR 0016
+    /// INS, PER, TAN, NEA, APP); `last_point` is needed for PER and TAN (ADR 0016
     /// D5).
     #[pyo3(signature = (cursor, aperture, modes, last_point = None))]
     fn snap(
@@ -493,6 +493,27 @@ impl CadDocument {
             .read(|cad| cad.snap(cursor.0, aperture, &modes, from))?
             .py()?;
         Ok(found.map(CadSnap))
+    }
+
+    /// The object snaps for the cursor, as :meth:`snap` takes them: the
+    /// first is :meth:`snap`'s, the rest what Tab steps through
+    /// (milestone 02.16), each place once; with `every` all of them, else
+    /// only those of the first kind that finds one, as cheap as :meth:`snap`.
+    #[pyo3(signature = (cursor, aperture, modes, last_point = None, every = false))]
+    fn snaps(
+        &self,
+        cursor: PyPoint,
+        aperture: f64,
+        modes: Vec<String>,
+        last_point: Option<PyPoint>,
+        every: bool,
+    ) -> PyResult<Vec<CadSnap>> {
+        let modes = snap_kinds(&modes)?;
+        let from = last_point.map(|p| p.0);
+        let found = self
+            .read(|cad| cad.snaps(cursor.0, aperture, &modes, from, every))?
+            .py()?;
+        Ok(found.into_iter().map(CadSnap).collect())
     }
 
     /// The line or arc drawn under `cursor` within `aperture` (world

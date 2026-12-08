@@ -222,14 +222,31 @@ impl CadDocument {
         modes: &[SnapKind],
         from: Option<Point2>,
     ) -> CadResult<Option<SnapPoint>> {
+        Ok(self
+            .snaps(cursor, aperture, modes, from, false)?
+            .into_iter()
+            .next())
+    }
+
+    /// The object snaps for the cursor, the first as [`Self::snap`]'s,
+    /// the rest what Tab steps through; all of them with `every`. See
+    /// [`Document::snaps`](arq_document::Document::snaps).
+    pub fn snaps(
+        &self,
+        cursor: Point2,
+        aperture: f64,
+        modes: &[SnapKind],
+        from: Option<Point2>,
+        every: bool,
+    ) -> CadResult<Vec<SnapPoint>> {
         check_aperture(aperture)?;
         let Some(area) = aperture_area(cursor, aperture) else {
-            return Ok(self.document().snap(cursor, aperture, modes, from));
+            return Ok(self.document().snaps(cursor, aperture, modes, from, every));
         };
         let candidates = self.query_entities(area);
         Ok(self
             .document()
-            .snap_candidates(cursor, aperture, modes, from, &candidates))
+            .snaps_candidates(cursor, aperture, modes, from, &candidates, every))
     }
 
     /// The line or arc drawn under `cursor` within `aperture` (world

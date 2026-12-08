@@ -153,7 +153,9 @@ impl Document {
     /// Geometric center, wherever their point is; Nearest last. Snaps work
     /// on what is drawn, blocks and polylines included, and Intersection
     /// between any two curves; Insertion and Geometric center on the
-    /// object itself, not on what a block holds.
+    /// object itself, not on what a block holds. In the plan everything is
+    /// seen where it crosses, so Apparent intersection finds what
+    /// Intersection finds, under its own name when Intersection is off.
     pub fn snap(
         &self,
         cursor: Point2,
@@ -161,10 +163,30 @@ impl Document {
         modes: &[SnapKind],
         from: Option<Point2>,
     ) -> Option<SnapPoint> {
+        self.snaps(cursor, aperture, modes, from, false)
+            .into_iter()
+            .next()
+    }
+
+    /// The object snaps for the cursor, in the order [`Document::snap`]
+    /// chooses: its first is that snap, the rest what Tab steps through
+    /// (AutoCAD's AutoSnap). One a place: a point found again under
+    /// another kind is left out. With `every`, all of them; without, only
+    /// those of the first kind that finds one (the point snaps within the
+    /// aperture, or the snaps of the object under the cursor, or Nearest),
+    /// as cheap as finding the first.
+    pub fn snaps(
+        &self,
+        cursor: Point2,
+        aperture: f64,
+        modes: &[SnapKind],
+        from: Option<Point2>,
+        every: bool,
+    ) -> Vec<SnapPoint> {
         if !(aperture.is_finite() && aperture >= 0.0) || modes.is_empty() {
-            return None;
+            return Vec::new();
         }
-        self.snap_drawings(self.drawing_all(), cursor, aperture, modes, from)
+        self.snap_drawings(self.drawing_all(), cursor, aperture, modes, from, every)
     }
 
     /// Snaps exactly among broad-phase candidates supplied in drawing order.
@@ -176,8 +198,24 @@ impl Document {
         from: Option<Point2>,
         candidates: &[EntityId],
     ) -> Option<SnapPoint> {
+        self.snaps_candidates(cursor, aperture, modes, from, candidates, false)
+            .into_iter()
+            .next()
+    }
+
+    /// Every snap, as [`Document::snaps`], among broad-phase candidates
+    /// supplied in drawing order.
+    pub fn snaps_candidates(
+        &self,
+        cursor: Point2,
+        aperture: f64,
+        modes: &[SnapKind],
+        from: Option<Point2>,
+        candidates: &[EntityId],
+        every: bool,
+    ) -> Vec<SnapPoint> {
         if !(aperture.is_finite() && aperture >= 0.0) || modes.is_empty() {
-            return None;
+            return Vec::new();
         }
         self.snap_drawings(
             self.drawing_entities(candidates),
@@ -185,6 +223,7 @@ impl Document {
             aperture,
             modes,
             from,
+            every,
         )
     }
 
@@ -195,7 +234,8 @@ impl Document {
         aperture: f64,
         modes: &[SnapKind],
         from: Option<Point2>,
-    ) -> Option<SnapPoint> {
+        every: bool,
+    ) -> Vec<SnapPoint> {
         let on = |kind: SnapKind| modes.contains(&kind);
         // The objects the cursor rests on, closest first, each with its
         // curves that are within the aperture; and those curves, closest
@@ -239,12 +279,13 @@ impl Document {
         near.sort_by(|a, b| a.1.total_cmp(&b.1));
 
         let within = |p: &SnapPoint| p.point.distance_to(cursor) <= aperture;
-        let closest = |points: Vec<SnapPoint>| {
-            points.into_iter().min_by(|a, b| {
+        // Closest first; a tie keeps the order found.
+        let by_distance = |points: &mut Vec<SnapPoint>| {
+            points.sort_by(|a, b| {
                 a.point
                     .distance_to(cursor)
                     .total_cmp(&b.point.distance_to(cursor))
-            })
+            });
         };
 
         let mut points: Vec<SnapPoint> = near
@@ -252,10 +293,22 @@ impl Document {
             .flat_map(|(g, _)| key_points(g))
             .filter(|p| p.kind != SnapKind::Center && on(p.kind) && within(p))
             .collect();
-        if on(SnapKind::Intersection) {
+        let crossing = if on(SnapKind::Intersection) {
+            Some(SnapKind::Intersection)
+        } else if on(SnapKind::ApparentIntersection) {
+            Some(SnapKind::ApparentIntersection)
+        } else {
+            None
+        };
+        if let Some(kind) = crossing {
             for (i, (a, _)) in near.iter().enumerate() {
                 for (b, _) in &near[i + 1..] {
-                    points.extend(intersection_points(a, b, TOL).into_iter().filter(within));
+                    points.extend(
+                        intersection_points(a, b, TOL)
+                            .into_iter()
+                            .filter(within)
+                            .map(|p| SnapPoint { kind, ..p }),
+                    );
                 }
             }
         }
@@ -265,9 +318,11 @@ impl Document {
                 point: p,
             }));
         }
-        if let Some(p) = closest(points) {
-            return Some(p);
+        by_distance(&mut points);
+        if !every && !points.is_empty() {
+            return distinct_places(points);
         }
+        let mut out = points;
 
         // The object under the cursor decides; its point may be far away.
         let whole = [SnapKind::Insertion, SnapKind::GeometricCenter];
@@ -303,16 +358,35 @@ impl Document {
                         }),
                 );
             }
-            if let Some(p) = closest(found) {
-                return Some(p);
+            by_distance(&mut found);
+            let any = !found.is_empty();
+            out.extend(found);
+            if !every && any {
+                return distinct_places(out);
             }
         }
 
-        if on(SnapKind::Nearest) {
-            return near.first().map(|(g, _)| nearest_point(g, cursor));
+        if on(SnapKind::Nearest)
+            && let Some((g, _)) = near.first()
+        {
+            out.push(nearest_point(g, cursor));
         }
-        None
+        distinct_places(out)
     }
+}
+
+/// `points` in their order, each place once: the first found there stays.
+fn distinct_places(points: Vec<SnapPoint>) -> Vec<SnapPoint> {
+    let mut out: Vec<SnapPoint> = Vec::with_capacity(points.len());
+    for p in points {
+        if !out
+            .iter()
+            .any(|q| q.point.distance_to(p.point) <= TOL.linear())
+        {
+            out.push(p);
+        }
+    }
+    out
 }
 
 /// A straight or circular segment drawn under the cursor, for object snap

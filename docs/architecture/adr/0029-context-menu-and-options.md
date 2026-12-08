@@ -166,7 +166,9 @@ nothing.
     view yet), the grid. Lineweight (the default lineweight and the display
     scale in model space) is shown since ADR 0047 (2026-11-29);
   - the Drawing section, which needs a header-variable API and polar
-    tracking;
+    tracking. Its AutoSnap settings are shown since milestone 02.16, in a
+    Drafting section (see the note of 2026-12-07); its AutoTrack settings
+    wait for polar tracking (02.17);
   - 3D modeling, which waits for the 3D viewport;
   - Selection: PICKADD, PICKDRAG, selection-area effects;
   - SpaceMouse and the navigation style;
@@ -343,3 +345,13 @@ ADR 0034 D6.3 and is a section of its own since 2026-11-10, after the
 maintainer's mockup (`09-graphics.png`, [brief](../../design/options-dialog.md)):
 what draws this session, read only, and the graphics card and its API,
 applied at once ([ADR 0034](0034-gpu-viewport-direct-path.md), "After 02.7").
+
+## Note (2026-12-07)
+
+A **Drafting** section, after User preferences, as AutoCAD's: AutoSnap
+settings (Marker, Magnet, Display AutoSnap tooltip, Display AutoSnap
+aperture box, the first three on and the box off, as AutoCAD's) and the
+sizes (the AutoSnap marker's half size, 1 to 20 pixels, 6 at first; the
+aperture's half side, APERTURE, 1 to 50, 10 at first). They are the
+user's, kept as the others are (D5), not the drawing's; the marker's color
+stays in Display (milestone 02.16, [ADR 0016](0016-editing-workflow.md) D5).

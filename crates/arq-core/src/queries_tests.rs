@@ -190,6 +190,20 @@ fn indexed_interactions_match_the_exact_full_drawing_queries() {
                         .snap(cursor, aperture, active_modes, Some(p(40.0, 1.0))),
                     "snap at {cursor:?} with aperture {aperture} and {active_modes:?}"
                 );
+                for every in [false, true] {
+                    assert_eq!(
+                        cad.snaps(cursor, aperture, active_modes, Some(p(40.0, 1.0)), every)
+                            .unwrap(),
+                        cad.document().snaps(
+                            cursor,
+                            aperture,
+                            active_modes,
+                            Some(p(40.0, 1.0)),
+                            every
+                        ),
+                        "snaps at {cursor:?} with aperture {aperture} and {active_modes:?}"
+                    );
+                }
             }
         }
     }

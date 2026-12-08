@@ -106,7 +106,8 @@ camera's transform, so hovering and selecting never re-render the drawing.
   drawing: as their keys, not `OSMODE`'s bits, so a snap added later needs
   none, and a key a version does not know is left out.
 - At a point prompt, typing a mode's English key (`END`, `MID`, `CEN`,
-  `GCE`, `NOD`, `QUA`, `INT`, `EXT`, `INS`, `PER`, `TAN`, `NEA`, `PAR`)
+  `GCE`, `NOD`, `QUA`, `INT`, `EXT`, `INS`, `PER`, `TAN`, `NEA`, `APP`,
+  `PAR`)
   forces it for that point, and `NON` (or `NONE`) turns the snaps off for
   it. Since milestone 02.16 (2026-12-07), `FROM` (a base point, then an
   offset from it) and `M2P` (or `MTP`: the middle of two points) give the
@@ -117,6 +118,32 @@ camera's transform, so hovering and selecting never re-render the drawing.
   between any two entities for intersections. They are computed in Rust
   within an aperture in pixels around the cursor; the marker is AutoCAD's
   glyph for the kind, with its translated name beside it.
+- **Apparent intersection** (`APP`) *(milestone 02.16, 2026-12-07)*: where
+  two of what is drawn seem to cross as they are seen. In the plan that is
+  where they cross, so it finds what Intersection finds, under its own name
+  when Intersection is off. In a 3D view (ID's points in space) it is the
+  point of the nearer of the two where its picture crosses the other's:
+  exact between straight edges, and between a straight edge and a circle's
+  arc (the plane through the edge along the line of sight cuts the
+  circle); between two circles' arcs, refined by Newton's method from where
+  their chords cross; ellipses, splines and a solid's other curved edges
+  by the chords they are drawn with. At one place a point snap (an end, a
+  middle) wins over it. The extended apparent intersection of two
+  objects' extensions comes later.
+- **AutoSnap** *(milestone 02.16, 2026-12-07)*, as AutoCAD shows it, set
+  in Options > Drafting (the user's, as `AUTOSNAP`, `APBOX` and
+  `APERTURE` are AutoCAD's, not the drawing's): the **marker**; the
+  **magnet**, which locks the crosshair onto the snap point; the
+  **tooltip**, the snap's name in a box in the theme's tooltip colors
+  below and to the right of the crosshair (above or to the left where the
+  view ends), the tracking tooltip boxed alike; the **aperture box** round
+  the crosshair at a point prompt with snaps on, off at first; the
+  marker's size and the aperture's. Snaps keep working with the marker,
+  tooltip or magnet off. **Tab** (Shift + Tab back) steps through every
+  snap under the cursor, in the order the first is chosen, each place
+  once, in the plan and in the 3D views, over the drawing or on an empty
+  command line; the one stepped to stays while the cursor rests on the
+  same snaps, and a click takes it.
 - **ORTHO**, on and off with **F8** and from the status bar, keeps the next
   point horizontal or vertical from the last one. Polar tracking comes
   later (milestone 02.17).

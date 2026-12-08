@@ -10,12 +10,14 @@
 //! | What to draw, kept up to date from change sets | [`Scene`] |
 //! | Which part of the plan is shown | [`Camera`] |
 //! | Which way the model is seen | [`View`] |
+//! | Where two things seem to cross in a 3D view | [`apparent_intersections`] |
 //! | Paint it into an image on the CPU | [`render`] → [`Image`], with a [`Style`] |
 //! | Paint the same image on the GPU, offscreen | [`GpuRenderer`] |
 //! | A block's preview, in its colors on transparency | [`preview`] |
 //! | ACI colors | [`aci_rgb`], [`aci_rgb_on`] |
 
 mod aci;
+mod apparent;
 mod camera;
 mod gpu;
 mod gpu_overlay;
@@ -31,6 +33,7 @@ mod scene;
 mod view;
 
 pub use aci::{aci_rgb, aci_rgb_on, luminance};
+pub use apparent::{Apparent, apparent_intersections};
 pub use camera::Camera;
 pub use gpu::GpuRenderer;
 pub use gpu_probe::{

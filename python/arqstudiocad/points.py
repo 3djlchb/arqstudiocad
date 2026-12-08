@@ -37,6 +37,7 @@ SNAP_KEYS: tuple[str, ...] = (
     "PER",
     "TAN",
     "NEA",
+    "APP",
     "PAR",
 )
 
@@ -44,9 +45,10 @@ SNAP_KEYS: tuple[str, ...] = (
 #: (:mod:`arqstudiocad.tracking`), not the core: Extension and Parallel.
 TRACKING_SNAPS: frozenset[str] = frozenset({"EXT", "PAR"})
 
-#: The snaps a 3D view finds, by their points in space (ID), and None.
+#: The snaps a 3D view finds, by their points in space (ID), and None:
+#: Apparent intersection there is where two seem to cross as seen.
 SPATIAL_SNAPS: frozenset[str] = frozenset(
-    {"END", "MID", "CEN", "GCE", "NOD", "QUA", "INS", NO_SNAP}
+    {"END", "MID", "CEN", "GCE", "NOD", "QUA", "INS", "APP", NO_SNAP}
 )
 
 #: Point input made of more than one point, as AutoCAD's: From (a base

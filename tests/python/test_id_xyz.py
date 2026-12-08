@@ -14,7 +14,8 @@ from ui_fakes import QuietUi
 from arqstudiocad.core import CadApplication, CadDocument, CadView
 from arqstudiocad.i18n import set_language
 from arqstudiocad.ui.main_window import MainWindow
-from arqstudiocad.ui.viewport import Viewport
+from arqstudiocad.ui.overlay import Fill
+from arqstudiocad.ui.viewport import TOOLTIP_OFFSET, Viewport
 
 
 @pytest.mark.parametrize("language", ["en", "es"])
@@ -200,8 +201,23 @@ def test_id_click_carries_xyz_and_projects_the_marker_at_its_true_height(
         QApplication.sendEvent(viewport, event)
         if kind == QEvent.Type.MouseMove:
             assert viewport.snap is not None and viewport.snap.kind == "MID"
-            label = next(label for label in viewport.overlay().labels if label.text == "Midpoint")
-            assert label.at == pytest.approx((at.x() + 10, at.y() - 10))
+            # The magnet holds the crosshair on the marker, and the tooltip
+            # is boxed below and to the right of it.
+            snapped = viewport.crosshair_at
+            assert snapped is not None
+            assert (snapped.x(), snapped.y()) == pytest.approx((at.x(), at.y()))
+            overlay = viewport.overlay()
+            label = next(label for label in overlay.labels if label.text == "Midpoint")
+            box = next(
+                item
+                for item in overlay.items
+                if isinstance(item, Fill)
+                and item.min[0] < label.at[0] < item.max[0]
+                and item.min[1] < label.at[1] < item.max[1]
+            )
+            assert box.min == pytest.approx(
+                (at.x() + TOOLTIP_OFFSET[0], at.y() + TOOLTIP_OFFSET[1])
+            )
     assert history(window)[-1] == "X = 6.0000     Y = 7.0000     Z = 8.0000"
     assert not viewport._spatial and viewport._snap3 is None and viewport._target3 is None
     assert not doc.is_modified and not doc.can_undo
