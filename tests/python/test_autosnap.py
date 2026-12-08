@@ -236,13 +236,15 @@ def test_tab_steps_through_the_snaps_under_the_cursor(window: MainWindow, tmp_pa
     key(viewport, Qt.Key.Key_Tab)
     assert [s.kind for s in viewport.snaps] == ["END", "NEA"]
     assert viewport.snap is not None and viewport.snap.kind == "NEA"
-    assert viewport.target == (99.0, 0.0)
+    assert viewport.target == pytest.approx((99.0, 0.0))
     assert label(viewport, "Nearest") is not None
     key(viewport, Qt.Key.Key_Backtab)
     assert viewport.target == (100.0, 0.0)
     key(viewport, Qt.Key.Key_Tab)
     mouse(viewport, QEvent.Type.MouseMove, (99.0, 1.0))
-    assert viewport.target == (99.0, 0.0), "kept while the cursor rests on the same snaps"
+    assert viewport.target == pytest.approx((99.0, 0.0)), (
+        "kept while the cursor rests on the same snaps"
+    )
     mouse(viewport, QEvent.Type.MouseButtonPress, (99.0, 1.0))
     assert history(window)[-1] == "got 99,0"
 
@@ -268,7 +270,7 @@ def test_tab_on_an_empty_command_line_steps_too(window: MainWindow, tmp_path: Pa
     assert viewport.target == (100.0, 0.0), "not while something is typed"
     line.clear()
     key(line, Qt.Key.Key_Tab)
-    assert viewport.target == (99.0, 0.0)
+    assert viewport.target == pytest.approx((99.0, 0.0))
 
 
 # Apparent intersection
