@@ -100,6 +100,12 @@ The Home tab's groups follow Open CAD Studio's order (brief §4).
   image.
 - **Tests:** a new group's icons come with a test of their sizes, folder and
   style, as `test_command_icons.py` and `test_modify_icons.py`.
+- *Added (maintainer, 2026-12-07):* the mockup's last dashed buttons
+  (Text, Layers, Insert, Create Block, Edit Block, Match Properties) were
+  drawn in this style and reviewed on the mockup's canvas, where the
+  maintainer chose Text's option A. They live in `icons_annotate/`,
+  `icons_layers/`, `icons_block/` and `icons_properties/`, and
+  `test_home_icons.py` checks them.
 
 ### D3 — The quick access toolbar: a row of its own
 
