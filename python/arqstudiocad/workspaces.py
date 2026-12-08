@@ -40,8 +40,12 @@ MENU_PREFIX = "menu:"
 CONTROL_PREFIX = "control:"
 #: The layer new entities go to, chosen from the drawing's layers.
 CURRENT_LAYER = CONTROL_PREFIX + "current_layer"
+#: The color new entities get (CECOLOR).
+CURRENT_COLOR = CONTROL_PREFIX + "current_color"
 #: The linetype new entities get (CELTYPE).
 CURRENT_LINETYPE = CONTROL_PREFIX + "current_linetype"
+#: The lineweight new entities get (CELWEIGHT).
+CURRENT_LINEWEIGHT = CONTROL_PREFIX + "current_lineweight"
 
 
 def command_of(item: str) -> str:
@@ -291,9 +295,13 @@ CAD = Discipline(
                 RibbonGroup(
                     "properties",
                     lambda: tr("Properties"),
-                    ("MATCHPROP", CURRENT_LINETYPE),
+                    ("MATCHPROP", CURRENT_COLOR, CURRENT_LINETYPE, CURRENT_LINEWEIGHT),
                     large=frozenset({"MATCHPROP"}),
-                    control_widths=((CURRENT_LINETYPE, 130),),
+                    control_widths=(
+                        (CURRENT_COLOR, 130),
+                        (CURRENT_LINETYPE, 130),
+                        (CURRENT_LINEWEIGHT, 130),
+                    ),
                 ),
             ),
         ),

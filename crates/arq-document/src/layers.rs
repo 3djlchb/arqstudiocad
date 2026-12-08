@@ -128,7 +128,7 @@ fn transparency_text(transparency: CodecTransparency) -> String {
     }
 }
 
-fn lineweight_text(weight: CodecLineWeight) -> String {
+pub(crate) fn lineweight_text(weight: CodecLineWeight) -> String {
     match weight {
         CodecLineWeight::ByLayer => "ByLayer".to_owned(),
         CodecLineWeight::ByBlock => "ByBlock".to_owned(),
@@ -137,12 +137,12 @@ fn lineweight_text(weight: CodecLineWeight) -> String {
     }
 }
 
-const STANDARD_LINEWEIGHTS: [i16; 24] = [
+pub(crate) const STANDARD_LINEWEIGHTS: [i16; 24] = [
     0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200,
     211,
 ];
 
-fn parse_lineweight(value: &str) -> DocumentResult<CodecLineWeight> {
+pub(crate) fn parse_lineweight(value: &str) -> DocumentResult<CodecLineWeight> {
     if value == "Default" {
         return Ok(CodecLineWeight::Default);
     }

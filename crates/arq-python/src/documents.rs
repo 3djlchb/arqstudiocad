@@ -690,6 +690,31 @@ impl CadDocument {
         self.change(|cad| cad.set_current_linetype(name))
     }
 
+    /// The current color (CECOLOR), which what is drawn next takes.
+    #[getter]
+    fn current_color(&self) -> PyResult<CadColor> {
+        self.read(|cad| CadColor(cad.document().current_color()))
+    }
+
+    /// Sets the current color (CECOLOR): ByLayer, ByBlock, an index or
+    /// RGB, in one undo step.
+    fn set_current_color(&self, color: CadColor) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.set_current_color(color.0))
+    }
+
+    /// The current lineweight (CELWEIGHT), which what is drawn next takes:
+    /// `ByLayer`, `ByBlock`, `Default` or `"0.25 mm"`.
+    #[getter]
+    fn current_lineweight(&self) -> PyResult<String> {
+        self.read(|cad| cad.document().current_lineweight())
+    }
+
+    /// Sets the current lineweight (CELWEIGHT), as `current_lineweight`
+    /// shows it, in one undo step.
+    fn set_current_lineweight(&self, value: &str) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.set_current_lineweight(value))
+    }
+
     /// The current linetype scale (CELTSCALE), which what is drawn next takes.
     #[getter]
     fn current_linetype_scale(&self) -> PyResult<f64> {

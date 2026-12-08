@@ -59,9 +59,8 @@ bar and bring it back from the quick access toolbar, as AutoCAD does.
 Large buttons: 32 px icon over the name, three rows high. Small buttons:
 16 px icon beside the name, 22 px rows. Small buttons fill columns of three,
 top to bottom (implemented with the drop-downs ▾, ADR 0049 D8). A combo
-takes a small button's place, one row high (ADR 0049 D6); the layer and
-linetype combos are built, the color and lineweight ones come with the
-current color and lineweight in the core.
+takes a small button's place, one row high (ADR 0049 D6); all four are
+built.
 
 | Group | Large | Small (columns, top to bottom) |
 |---|---|---|
@@ -70,7 +69,7 @@ current color and lineweight in the core.
 | Text | Text ▾ (Multiline, Single Line) | — |
 | Layers | Layers… | the current layer combo |
 | Block | Insert ▾ | Create Block…, Edit Block… |
-| Properties | Match Properties | color, linetype and lineweight combos (ByLayer); the linetype one built, alone on the first row until the other two arrive |
+| Properties | Match Properties | color, linetype and lineweight combos (ByLayer) |
 
 The layer and property combos are new to the ribbon (Open CAD Studio has
 them); they show and set the current values, as AutoCAD's. Commands without

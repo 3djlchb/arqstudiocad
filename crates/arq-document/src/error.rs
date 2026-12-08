@@ -113,6 +113,12 @@ pub enum DocumentError {
     InvalidLinetype(String),
     /// A linetype scale must be a finite number greater than zero.
     InvalidLinetypeScale(f64),
+    /// The current color (CECOLOR) is ByLayer, ByBlock, an ACI index or
+    /// RGB, never no color.
+    InvalidCurrentColor,
+    /// The current lineweight (CELWEIGHT) is `ByLayer`, `ByBlock`,
+    /// `Default` or an AutoCAD standard value in mm.
+    InvalidLineWeight(String),
     /// An ACI color index must be 1 to 255 (0 means ByBlock).
     InvalidColorIndex(u8),
     /// A frozen layer cannot be the current layer.
@@ -215,6 +221,13 @@ impl fmt::Display for DocumentError {
             Self::InvalidLinetypeScale(value) => {
                 write!(f, "linetype scale {value} is not a number greater than 0")
             }
+            Self::InvalidCurrentColor => {
+                write!(
+                    f,
+                    "the current color must be ByLayer, ByBlock, an index or RGB"
+                )
+            }
+            Self::InvalidLineWeight(value) => write!(f, "invalid lineweight {value:?}"),
             Self::InvalidColorIndex(i) => {
                 write!(f, "color index {i} is not 1 to 255 (0 means ByBlock)")
             }

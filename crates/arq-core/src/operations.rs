@@ -1316,6 +1316,22 @@ impl CadDocument {
         Ok(changes)
     }
 
+    /// Sets the current color (CECOLOR), which what is drawn next takes,
+    /// in one undo step: ByLayer, ByBlock, an index 1 to 255 or RGB.
+    pub fn set_current_color(&mut self, color: Color) -> CadResult<ChangeSet> {
+        let ((), changes) = self.transact("CECOLOR", |doc| Ok(doc.set_current_color(color)?))?;
+        Ok(changes)
+    }
+
+    /// Sets the current lineweight (CELWEIGHT), which what is drawn next
+    /// takes, in one undo step: `ByLayer`, `ByBlock`, `Default` or a
+    /// standard value as layers show it (`"0.25 mm"`).
+    pub fn set_current_lineweight(&mut self, value: &str) -> CadResult<ChangeSet> {
+        let ((), changes) =
+            self.transact("CELWEIGHT", |doc| Ok(doc.set_current_lineweight(value)?))?;
+        Ok(changes)
+    }
+
     /// Sets the current linetype scale (CELTSCALE), which what is drawn
     /// next takes, in one undo step: a number above zero.
     pub fn set_current_linetype_scale(&mut self, scale: f64) -> CadResult<ChangeSet> {

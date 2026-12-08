@@ -69,7 +69,7 @@ def test_properties_color_list_stops_at_light_gray_then_shows_recents(
     assert CadColor.from_index(10) not in colors
     assert choices[-1].value == _PICK_COLOR
 
-    layer_menu_colors = layers_panel._quick_color_choices()
+    layer_menu_colors = layers_panel.quick_color_choices()
     assert [color.index for color in layer_menu_colors if color.index is not None] == [
         *list(range(1, 10)),
         42,

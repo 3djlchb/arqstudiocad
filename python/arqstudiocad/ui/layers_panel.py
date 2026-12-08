@@ -65,7 +65,8 @@ from arqstudiocad.ui.popup import popup
 ) = range(12)
 LAYER_ID = Qt.ItemDataRole.UserRole
 
-_LINEWEIGHTS = (
+#: A layer's lineweights to choose from, as AutoCAD lists them.
+LINEWEIGHTS = (
     "Default",
     "0.00 mm",
     "0.05 mm",
@@ -110,7 +111,7 @@ def _lock_state_icon(locked: bool) -> QIcon:
     return _layer_state_icon("lock-on.svg" if locked else "lock-off.svg")
 
 
-def _quick_color_choices() -> tuple[CadColor, ...]:
+def quick_color_choices() -> tuple[CadColor, ...]:
     """Standard colors followed by distinct colors used recently this session."""
     standard = tuple(CadColor.from_index(index) for index in range(1, 10))
     recent = tuple(color for color in recent_colors() if color not in standard)
@@ -123,7 +124,7 @@ def swatch(color: CadColor) -> QIcon:
     return steady_icon(pixmap)
 
 
-def _lineweight_label(value: str) -> str:
+def lineweight_label(value: str) -> str:
     if value == "Default":
         return tr("Default")
     if not value.endswith(" mm"):
@@ -288,7 +289,7 @@ class LayersPanel(QDockWidget):
         linetype_layout.addWidget(preview)
         linetype_cell.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.table.setCellWidget(row, LINETYPE, linetype_cell)
-        self.table.setItem(row, LINEWEIGHT, cell(_lineweight_label(layer.lineweight)))
+        self.table.setItem(row, LINEWEIGHT, cell(lineweight_label(layer.lineweight)))
         self.table.setItem(row, TRANSPARENCY, cell(layer.transparency))
         count = cell(str(layer.object_count))
         count.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
@@ -480,7 +481,7 @@ class LayersPanel(QDockWidget):
             "color: palette(text); }"
         )
         if column == COLOR:
-            choices = _quick_color_choices()
+            choices = quick_color_choices()
             for choice_index, choice in enumerate(choices):
                 if choice_index == 9:
                     menu.addSeparator()
@@ -497,8 +498,8 @@ class LayersPanel(QDockWidget):
             if document is None:
                 return
             current = document.get_layer(layer_id).lineweight
-            for value in _LINEWEIGHTS:
-                action = menu.addAction(_lineweight_label(value))
+            for value in LINEWEIGHTS:
+                action = menu.addAction(lineweight_label(value))
                 action.setCheckable(True)
                 action.setChecked(value == current)
                 action.triggered.connect(
