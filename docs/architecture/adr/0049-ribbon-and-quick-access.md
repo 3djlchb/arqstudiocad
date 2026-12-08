@@ -169,6 +169,32 @@ The Home tab's groups follow Open CAD Studio's order (brief §4).
 - They show and set the current values, as AutoCAD's. They are designed in
   that pull request against this ADR's row height.
 
+*Built, part 1 (2026-12-08):* the current layer and current linetype
+combos, with the core's API as it stands.
+
+- A ribbon group names a combo as data, a `control:` entry in its
+  commands (`CURRENT_LAYER`, `CURRENT_LINETYPE` in `workspaces.py`), with
+  its width; `workspaces.py` stays free of Qt. The window gives the ribbon
+  a factory for each control (`ui/ribbon_controls.py`); a ribbon built
+  without one leaves the control out.
+- A control takes a small button's place: one row, 22 px high, at the
+  mockup's width (170 px for the layer, 130 px for a property).
+- Each combo follows the drawing in front and its changes (an undo, a layer
+  made current elsewhere, renamed or recolored, a linetype loaded).
+  Choosing an entry is one change through the session, one undo step. A
+  refused one is reported on the command line and the combo shows the
+  drawing as it is.
+- The layer combo shows each layer's color swatch and name. A frozen layer
+  is listed but cannot be chosen, as the core refuses it.
+- The linetype combo lists ByLayer, ByBlock, then the loaded linetypes.
+- The color and lineweight combos wait for the current color and lineweight
+  in the core (CECOLOR, CELWEIGHT), with their DWG/DXF round trip, in a
+  pull request of their own.
+- With the combos, the Home tab is wider than 1366 px: about 1460 px in
+  English and 1610 px in Spanish with the application's fonts on Linux. It
+  scrolls sideways, as any tab wider than the window does. No group title
+  is clipped.
+
 ### D8 — Drop-downs, the Manage tab and the user's tab order
 
 *Added (maintainer, 2026-12-07).* The Home groups follow the brief's §4
@@ -229,7 +255,8 @@ table, drop-downs included, and the tabs' order is the user's:
   1. the quick access toolbar row, and the File and History groups out of
      the ribbon (D3, D4), built;
   2. the menu bar toggle, remembered (D5), built;
-  3. the layer and property combos (D6).
+  3. the layer and property combos (D6): the layer and linetype ones
+     built; color and lineweight to come.
 - Each delivery is checked at 1366 × 768 for no clipped group titles (brief
   §8).
 - These deliveries, #332 and #333 touch start-up, so they are measured on

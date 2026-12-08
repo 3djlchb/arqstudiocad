@@ -5,12 +5,14 @@ each group its buttons with its title underneath. As Open CAD Studio's
 ribbon (maintainer, 2026-12-07), a group's large buttons are three rows
 high, a :data:`LARGE_ICON` icon over the name, and its small ones stand
 three to a column, :data:`ROW_HEIGHT` high, a :data:`SMALL_ICON` icon
-beside the name; a command without artwork shows its name alone. A tab wider than the
+beside the name; a command without artwork shows its name alone. A
+control (the current layer's list, ADR 0049 D6) takes a small button's
+place, one row high, built by a factory the window gives. A tab wider than the
 window scrolls sideways rather than widen the window. Double-clicking a tab
 folds the ribbon to its tab bar, and again unfolds it.
 """
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QAction, QResizeEvent
@@ -32,6 +34,7 @@ from PySide6.QtWidgets import (
 from arqstudiocad.ui.command_icons import LARGE_ICON, SMALL_ICON
 from arqstudiocad.ui.panel_style import toggle_focus_style
 from arqstudiocad.workspaces import (
+    CONTROL_PREFIX,
     MENU_PREFIX,
     Discipline,
     DropDown,
@@ -51,14 +54,26 @@ LARGE_HEIGHT = ROWS * ROW_HEIGHT + (ROWS - 1) * ROW_GAP
 #: The gap between a tab's groups.
 GROUP_GAP = 2
 
+#: Builds a ribbon control (a ``CONTROL_PREFIX`` name) for the window.
+ControlFactory = Callable[[], QWidget]
+
 
 class RibbonGroupWidget(QFrame):
-    def __init__(self, group: RibbonGroup, actions: Mapping[str, QAction]) -> None:
+    def __init__(
+        self,
+        group: RibbonGroup,
+        actions: Mapping[str, QAction],
+        controls: Mapping[str, ControlFactory] | None = None,
+    ) -> None:
+        """``controls`` builds the group's controls; one it does not name
+        is left out (a ribbon without a drawing session, in a test)."""
         super().__init__()
         self.group = group
         self.setObjectName(f"ribbon_group_{group.name}")
         self.setFrameShape(QFrame.Shape.StyledPanel)
         self.buttons: list[QToolButton] = []
+        #: The group's controls by name, as built.
+        self.controls: dict[str, QWidget] = {}
         grid = QGridLayout()
         grid.setSpacing(ROW_GAP)
         #: The drop-down-only buttons and their titles, named again on a
@@ -66,6 +81,21 @@ class RibbonGroupWidget(QFrame):
         self._titled: list[tuple[QToolButton, DropDown]] = []
         col, row = 0, 0
         for name in group.commands:
+            if name.startswith(CONTROL_PREFIX):
+                factory = (controls or {}).get(name)
+                if factory is None:
+                    continue
+                control = factory()
+                control.setFixedHeight(ROW_HEIGHT)
+                width = group.control_width(name)
+                if width is not None:
+                    control.setFixedWidth(width)
+                grid.addWidget(control, row, col, Qt.AlignmentFlag.AlignLeft)
+                self.controls[name] = control
+                row += 1
+                if row == ROWS:
+                    col, row = col + 1, 0
+                continue
             button = self._button(name, group.dropdown(name), actions)
             has_icon = not button.icon().isNull()
             if name in group.large:
@@ -143,6 +173,10 @@ class RibbonGroupWidget(QFrame):
 
     def retranslate(self) -> None:
         self.title.setText(self.group.title())
+        for control in self.controls.values():
+            retranslate = getattr(control, "retranslate", None)
+            if callable(retranslate):
+                retranslate()
         for button, dropdown in self._titled:
             assert dropdown.title is not None
             button.setText(dropdown.title())
@@ -195,6 +229,7 @@ class Ribbon(QTabWidget):
         actions: Mapping[str, QAction],
         parent: QWidget | None = None,
         order: tuple[str, ...] = (),
+        controls: Mapping[str, ControlFactory] | None = None,
     ) -> None:
         super().__init__(parent)
         self.discipline = discipline
@@ -212,7 +247,7 @@ class Ribbon(QTabWidget):
             # fits 1366 px in English and Spanish (brief §8).
             row.setSpacing(GROUP_GAP)
             for group in tab.groups:
-                widget = RibbonGroupWidget(group, actions)
+                widget = RibbonGroupWidget(group, actions, controls)
                 row.addWidget(widget)
                 self.groups.append(widget)
             row.addStretch(1)

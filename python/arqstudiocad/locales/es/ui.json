@@ -105,6 +105,7 @@
   "A currency a block's cost uses stays active, and the principal currency is proposed first for a new cost.": "Una moneda que usa el costo de un bloque sigue activa, y la moneda principal se propone primero para un costo nuevo.",
   "A dimension is not drawn again from its style yet (milestone 04.3): given now, it would still look as it did.": "Una cota aún no se vuelve a dibujar a partir de su estilo (hito 04.3): si se igualara ahora, seguiría viéndose como antes.",
   "A distance alone needs a last point.": "Una distancia sola necesita un punto anterior.",
+  "A frozen layer cannot be current.": "Una capa inutilizada no puede ser la actual.",
   "A path array must contain between 2 and 100000 items.": "Una matriz de camino debe contener entre 2 y 100000 elementos.",
   "A point is x,y or x,y,z.": "Un punto se indica como x,y o x,y,z.",
   "A point is x,y.": "Un punto se escribe x,y.",

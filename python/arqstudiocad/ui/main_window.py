@@ -116,6 +116,7 @@ from arqstudiocad.ui.qt_services import QtUiServices
 from arqstudiocad.ui.qt_translations import QtTranslations
 from arqstudiocad.ui.quick_access import QuickAccessToolbar
 from arqstudiocad.ui.recent_menu import RecentFilesMenu
+from arqstudiocad.ui.ribbon_controls import ribbon_controls
 from arqstudiocad.ui.ribbon_tab_order_dialog import ask_ribbon_tab_order, default_order
 from arqstudiocad.ui.snap_menu import snap_menu
 from arqstudiocad.ui.theme import THEME_SETTING, THEMES, Theme, apply_theme, as_theme, theme_title
@@ -438,6 +439,7 @@ class MainWindow(QMainWindow):
             workspaces if workspaces is not None else builtin_workspaces(),
             settings,
             above=self.tabs_strip,
+            controls=ribbon_controls(self.session, self.events),
         )
         self._view_menu.addSeparator()
         self._view_menu.addMenu(self.workspaces.menu)

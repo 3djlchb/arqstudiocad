@@ -34,6 +34,14 @@ class Toolbar:
 #: The start of a ribbon button's name that is a drop-down list only, not
 #: a command (AutoCAD's Array button).
 MENU_PREFIX = "menu:"
+#: The start of a ribbon entry's name that is a control the window builds,
+#: not a command: a list one row high, as AutoCAD's Layer and Properties
+#: controls (ADR 0049 D6). Kept as data here, without Qt.
+CONTROL_PREFIX = "control:"
+#: The layer new entities go to, chosen from the drawing's layers.
+CURRENT_LAYER = CONTROL_PREFIX + "current_layer"
+#: The linetype new entities get (CELTYPE).
+CURRENT_LINETYPE = CONTROL_PREFIX + "current_linetype"
 
 
 def command_of(item: str) -> str:
@@ -74,6 +82,9 @@ class RibbonGroup:
     large: frozenset[str] = frozenset()
     #: The buttons with a drop-down list, each named in ``commands``.
     dropdowns: tuple[DropDown, ...] = ()
+    #: The width of each :data:`CONTROL_PREFIX` entry in ``commands``, in
+    #: pixels (the mockup's: 170 for the layer, 130 for a property).
+    control_widths: tuple[tuple[str, int], ...] = ()
 
     def __post_init__(self) -> None:
         for dropdown in self.dropdowns:
@@ -82,15 +93,28 @@ class RibbonGroup:
         for name in self.commands:
             if name.startswith(MENU_PREFIX) and self.dropdown(name) is None:
                 raise ValueError(f"button {name!r} of {self.name!r} has no drop-down")
+            if name.startswith(CONTROL_PREFIX) and name in self.large:
+                raise ValueError(f"control {name!r} of {self.name!r} is one row high")
+        for name, width in self.control_widths:
+            if not name.startswith(CONTROL_PREFIX) or name not in self.commands:
+                raise ValueError(f"{name!r} is not a control of {self.name!r}")
+            if width <= 0:
+                raise ValueError(f"control {name!r} of {self.name!r} needs a width")
 
     def dropdown(self, name: str) -> DropDown | None:
         """The drop-down list of button ``name``, if it has one."""
         return next((d for d in self.dropdowns if d.name == name), None)
 
+    def control_width(self, name: str) -> int | None:
+        """The width of control ``name``, if the group gives one."""
+        return dict(self.control_widths).get(name)
+
     def items(self) -> set[str]:
         """Its commands and drop-down items, without the drop-down-only
-        buttons."""
-        names = {name for name in self.commands if not name.startswith(MENU_PREFIX)}
+        buttons and the controls."""
+        names = {
+            name for name in self.commands if not name.startswith((MENU_PREFIX, CONTROL_PREFIX))
+        }
         for dropdown in self.dropdowns:
             names.update(dropdown.items)
         return names
@@ -250,7 +274,13 @@ CAD = Discipline(
                     large=frozenset({"menu:text"}),
                     dropdowns=(DropDown("menu:text", ("MTEXT", "TEXT"), title=lambda: tr("Text")),),
                 ),
-                RibbonGroup("layers", lambda: tr("Layers"), ("LAYER",), large=frozenset({"LAYER"})),
+                RibbonGroup(
+                    "layers",
+                    lambda: tr("Layers"),
+                    ("LAYER", CURRENT_LAYER),
+                    large=frozenset({"LAYER"}),
+                    control_widths=((CURRENT_LAYER, 170),),
+                ),
                 RibbonGroup(
                     "home_block",
                     lambda: tr("Block"),
@@ -261,8 +291,9 @@ CAD = Discipline(
                 RibbonGroup(
                     "properties",
                     lambda: tr("Properties"),
-                    ("MATCHPROP",),
+                    ("MATCHPROP", CURRENT_LINETYPE),
                     large=frozenset({"MATCHPROP"}),
+                    control_widths=((CURRENT_LINETYPE, 130),),
                 ),
             ),
         ),
