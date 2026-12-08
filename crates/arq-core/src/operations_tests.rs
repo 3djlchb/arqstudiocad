@@ -3465,3 +3465,92 @@ fn the_current_linetype_is_not_deleted_though_nothing_uses_it() {
     cad.set_current_linetype("ByLayer").unwrap();
     cad.delete_linetype("PHANTOM").unwrap();
 }
+
+#[test]
+fn what_is_drawn_takes_the_current_color_and_lineweight_and_copies_keep_theirs() {
+    let mut cad = CadDocument::new();
+    let style = |cad: &CadDocument, id| {
+        let e = cad.document().entity(id).unwrap();
+        (e.color(), e.lineweight().to_owned())
+    };
+    let by_layer = (Color::ByLayer, "ByLayer".to_owned());
+    // As a new drawing comes: ByLayer, what is drawn as before.
+    assert_eq!(cad.document().current_color(), Color::ByLayer);
+    assert_eq!(cad.document().current_lineweight(), "ByLayer");
+    let (before, _) = cad.add_line(p(0.0, 0.0), p(4.0, 0.0)).unwrap();
+    assert_eq!(style(&cad, before), by_layer);
+    let whole = Ellipse::new(p(20.0, 0.0), v(4.0, 0.0), 0.5, 0.0, std::f64::consts::TAU).unwrap();
+    let (ellipse, _) = cad.add_ellipse(whole).unwrap();
+
+    cad.set_current_color(Color::Index(1)).unwrap();
+    cad.set_current_lineweight("0.50 mm").unwrap();
+    assert_eq!(cad.document().current_color(), Color::Index(1));
+    assert_eq!(cad.document().current_lineweight(), "0.50 mm");
+    let square = [(p(0.0, 0.0), 0.0), (p(1.0, 0.0), 0.0), (p(1.0, 1.0), 0.0)];
+    let drawn = [
+        cad.add_line(p(0.0, 1.0), p(4.0, 1.0)).unwrap().0,
+        cad.add_circle(p(0.0, 0.0), 1.0).unwrap().0,
+        cad.add_arc(p(0.0, 0.0), 1.0, 0.0, 1.0).unwrap().0,
+        cad.add_polyline(&square, true).unwrap().0,
+        cad.add_text("A", p(0.0, 0.0), 1.0, 0.0).unwrap().0,
+        cad.add_mtext("B", p(0.0, 0.0), 1.0, 0.0, 10.0, "TopLeft")
+            .unwrap()
+            .0,
+        cad.add_box(
+            arq_geometry::Point3::new(0.0, 0.0, 0.0).unwrap(),
+            arq_geometry::Point3::new(1.0, 1.0, 1.0).unwrap(),
+        )
+        .unwrap()
+        .0,
+    ];
+    let red = (Color::Index(1), "0.50 mm".to_owned());
+    for id in drawn {
+        assert_eq!(style(&cad, id), red, "entity {id}");
+    }
+    // A copy, an array and an offset keep their source's.
+    let (copies, _) = cad.copy_entities(&[before], v(0.0, 5.0)).unwrap();
+    let (array, _) = cad
+        .rectangular_array(&[before], 1, 2, 1.0, 10.0, 0.0)
+        .unwrap();
+    let (offset, _) = cad.offset_curve(ellipse, Some(1.0), p(20.0, 5.0)).unwrap();
+    for id in copies.into_iter().chain(array).chain([offset]) {
+        assert_eq!(style(&cad, id), by_layer, "entity {id}");
+    }
+
+    // True color, ByBlock and Default are ones to choose.
+    let rgb = Color::Rgb {
+        r: 10,
+        g: 20,
+        b: 30,
+    };
+    cad.set_current_color(rgb).unwrap();
+    cad.set_current_lineweight("Default").unwrap();
+    let (line, _) = cad.add_line(p(0.0, 9.0), p(4.0, 9.0)).unwrap();
+    assert_eq!(style(&cad, line), (rgb, "Default".to_owned()));
+    cad.set_current_color(Color::ByBlock).unwrap();
+    cad.set_current_lineweight("ByBlock").unwrap();
+    let (line, _) = cad.add_line(p(0.0, 8.0), p(4.0, 8.0)).unwrap();
+    assert_eq!(style(&cad, line), (Color::ByBlock, "ByBlock".to_owned()));
+
+    // No color, index 0 or a lineweight AutoCAD has not: refused.
+    for refused in [Color::None, Color::Index(0)] {
+        assert!(cad.set_current_color(refused).is_err(), "{refused:?}");
+    }
+    for refused in ["0.51 mm", "0.5 mm", "bylayer", "-0.25 mm", "", "2.12 mm"] {
+        assert!(cad.set_current_lineweight(refused).is_err(), "{refused:?}");
+    }
+    assert_eq!(cad.document().current_color(), Color::ByBlock);
+    assert_eq!(cad.document().current_lineweight(), "ByBlock");
+    // Each change one undo step, as the command names it.
+    cad.set_current_color(Color::Index(3)).unwrap();
+    assert_eq!(cad.undo_name(), Some("CECOLOR"));
+    cad.undo().unwrap();
+    assert_eq!(cad.document().current_color(), Color::ByBlock);
+    cad.set_current_lineweight("0.25 mm").unwrap();
+    assert_eq!(cad.undo_name(), Some("CELWEIGHT"));
+    cad.undo().unwrap();
+    assert_eq!(cad.document().current_lineweight(), "ByBlock");
+    // Choosing the current one again records nothing.
+    assert!(cad.set_current_color(Color::ByBlock).unwrap().is_empty());
+    assert!(cad.set_current_lineweight("ByBlock").unwrap().is_empty());
+}

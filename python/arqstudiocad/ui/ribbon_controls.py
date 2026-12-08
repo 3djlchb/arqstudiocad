@@ -1,5 +1,6 @@
 """The ribbon's controls (ADR 0049 D6): lists one row high that show and
-change what new entities get, as AutoCAD's Layer and Properties controls.
+change what new entities get (the current layer, color, linetype and
+lineweight), as AutoCAD's Layer and Properties controls.
 
 Each list follows the active drawing: it is filled again when another
 drawing comes to the front and when the drawing changes (an undo, a layer
@@ -14,15 +15,21 @@ from PySide6.QtCore import QSize
 from PySide6.QtGui import QStandardItemModel
 from PySide6.QtWidgets import QComboBox, QWidget
 
-from arqstudiocad.core import CadChangeSet, CadDocument, CadError
+from arqstudiocad.core import CadChangeSet, CadColor, CadDocument, CadError
 from arqstudiocad.events import CommandMessage, DocumentChanged, Event
 from arqstudiocad.i18n import tr
 from arqstudiocad.session import Session
+from arqstudiocad.ui.color_picker import ColorPickerDialog, color_name, remember_color
 from arqstudiocad.ui.event_bridge import QtEventBridge
-from arqstudiocad.ui.layers_panel import swatch
+from arqstudiocad.ui.layers_panel import LINEWEIGHTS, lineweight_label, quick_color_choices, swatch
 from arqstudiocad.ui.linetype_manager_dialog import current_text
 from arqstudiocad.ui.ribbon import ControlFactory
-from arqstudiocad.workspaces import CURRENT_LAYER, CURRENT_LINETYPE
+from arqstudiocad.workspaces import (
+    CURRENT_COLOR,
+    CURRENT_LAYER,
+    CURRENT_LINETYPE,
+    CURRENT_LINEWEIGHT,
+)
 
 #: The color swatch beside a layer's name, as the mockup's.
 SWATCH = 10
@@ -66,6 +73,9 @@ class _CurrentControl(QComboBox):
         if self._filling or document is None or index < 0:
             return
         operation = self._choose(index)
+        if operation is None:  # nothing chosen after all
+            self.refresh()
+            return
         try:
             self._session.edit(document, operation)
         except CadError as error:
@@ -75,7 +85,7 @@ class _CurrentControl(QComboBox):
     def _fill(self, document: CadDocument) -> None:
         raise NotImplementedError
 
-    def _choose(self, index: int) -> Callable[[CadDocument], CadChangeSet]:
+    def _choose(self, index: int) -> Callable[[CadDocument], CadChangeSet] | None:
         raise NotImplementedError
 
 
@@ -142,9 +152,101 @@ class CurrentLinetypeControl(_CurrentControl):
         return lambda document: document.set_current_linetype(name)
 
 
+def index_of(combo: QComboBox, value: object) -> int:
+    """The index of the entry holding ``value``, by equality; -1 if none."""
+    return next((i for i in range(combo.count()) if combo.itemData(i) == value), -1)
+
+
+#: The color list's last entry, which opens the color picker.
+MORE_COLORS = "more"
+
+
+def _by_text(value: str) -> str:
+    """ByLayer and ByBlock in the user's language; anything else as it is."""
+    return {"ByLayer": tr("ByLayer"), "ByBlock": tr("ByBlock")}.get(value, value)
+
+
+class CurrentColorControl(_CurrentControl):
+    """The color new entities get (CECOLOR): ByLayer, shown in the current
+    layer's color, ByBlock, the standard and recent colors, the current one
+    if it is none of them, and More colors…, which opens the color picker."""
+
+    def __init__(
+        self, session: Session, events: QtEventBridge, parent: QWidget | None = None
+    ) -> None:
+        super().__init__(session, events, parent)
+        self.setObjectName("ribbon_current_color")
+        self.setIconSize(QSize(SWATCH, SWATCH))
+        self.refresh()
+
+    def retranslate(self) -> None:
+        self.setToolTip(tr("Current color"))
+        self.setAccessibleName(tr("Current color"))
+        super().retranslate()
+
+    def _fill(self, document: CadDocument) -> None:
+        current = document.current_color
+        by_layer = CadColor.by_layer()
+        self.addItem(swatch(document.current_layer.color), tr("ByLayer"), by_layer)
+        by_block = CadColor.by_block()
+        self.addItem(swatch(by_block), tr("ByBlock"), by_block)
+        colors = list(quick_color_choices())
+        if current.kind in ("index", "rgb") and current not in colors:
+            colors.append(current)
+        for color in colors:
+            self.addItem(swatch(color), color_name(color), color)
+        self.addItem(tr("More colors…"), MORE_COLORS)
+        # By equality: Qt's findData compares Python objects by identity.
+        self.setCurrentIndex(index_of(self, current))
+
+    def _choose(self, index: int) -> Callable[[CadDocument], CadChangeSet] | None:
+        chosen = self.itemData(index)
+        if chosen == MORE_COLORS:
+            document = self._session.active
+            picker = ColorPickerDialog(
+                None if document is None else document.current_color, parent=self
+            )
+            if picker.exec() != ColorPickerDialog.DialogCode.Accepted:
+                return None
+            chosen = picker.selected_color()
+        if not isinstance(chosen, CadColor):
+            return None
+        color = chosen
+        remember_color(color)
+        return lambda document: document.set_current_color(color)
+
+
+class CurrentLineweightControl(_CurrentControl):
+    """The lineweight new entities get (CELWEIGHT): ByLayer, ByBlock,
+    Default or one of AutoCAD's standard lineweights."""
+
+    def __init__(
+        self, session: Session, events: QtEventBridge, parent: QWidget | None = None
+    ) -> None:
+        super().__init__(session, events, parent)
+        self.setObjectName("ribbon_current_lineweight")
+        self.refresh()
+
+    def retranslate(self) -> None:
+        self.setToolTip(tr("Current lineweight"))
+        self.setAccessibleName(tr("Current lineweight"))
+        super().retranslate()
+
+    def _fill(self, document: CadDocument) -> None:
+        for value in ("ByLayer", "ByBlock", *LINEWEIGHTS):
+            self.addItem(_by_text(lineweight_label(value)), value)
+        self.setCurrentIndex(self.findData(document.current_lineweight))
+
+    def _choose(self, index: int) -> Callable[[CadDocument], CadChangeSet] | None:
+        value = str(self.itemData(index))
+        return lambda document: document.set_current_lineweight(value)
+
+
 def ribbon_controls(session: Session, events: QtEventBridge) -> Mapping[str, ControlFactory]:
     """What builds each ribbon control, for the window's ribbons."""
     return {
         CURRENT_LAYER: lambda: CurrentLayerControl(session, events),
         CURRENT_LINETYPE: lambda: CurrentLinetypeControl(session, events),
+        CURRENT_COLOR: lambda: CurrentColorControl(session, events),
+        CURRENT_LINEWEIGHT: lambda: CurrentLineweightControl(session, events),
     }

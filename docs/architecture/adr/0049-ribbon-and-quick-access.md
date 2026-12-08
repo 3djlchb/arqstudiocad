@@ -187,13 +187,40 @@ combos, with the core's API as it stands.
 - The layer combo shows each layer's color swatch and name. A frozen layer
   is listed but cannot be chosen, as the core refuses it.
 - The linetype combo lists ByLayer, ByBlock, then the loaded linetypes.
-- The color and lineweight combos wait for the current color and lineweight
-  in the core (CECOLOR, CELWEIGHT), with their DWG/DXF round trip, in a
-  pull request of their own.
+- The color and lineweight combos waited for the current color and
+  lineweight in the core; part 2 adds both.
 - With the combos, the Home tab is wider than 1366 px: about 1460 px in
   English and 1610 px in Spanish with the application's fonts on Linux. It
   scrolls sideways, as any tab wider than the window does. No group title
   is clipped.
+
+*Built, part 2 (2026-12-08):* the current color and lineweight, in the core
+and in the ribbon.
+
+- The core keeps the current color (CECOLOR) and lineweight (CELWEIGHT) in
+  the drawing's header, as it keeps the current linetype. What is drawn
+  next takes them. A copy, an array, an offset or an exploded part keeps
+  its source's, as with the linetype. Each change is one undo step, named
+  CECOLOR or CELWEIGHT.
+- The color is ByLayer, ByBlock, an index 1 to 255 or RGB; no color and
+  index 0 are refused. The lineweight is ByLayer, ByBlock, Default or one
+  of AutoCAD's 24 standard values, written as layers show theirs
+  (`"0.25 mm"`). A value a file carries that no entity may take reads as
+  ByLayer.
+- The DWG and DXF codecs already read and write both header variables;
+  tests check the round trip. DXF's header holds CECOLOR as an index only
+  (group 62), as AutoCAD writes it, so a true color reads back from DXF as
+  its nearest index; DWG keeps it.
+- Opening the saved files in AutoCAD and ProgeCAD is still to be checked,
+  on the Windows laptop.
+- The Properties group holds the three combos the mockup shows, top to
+  bottom: color, linetype, lineweight, each 130 px.
+- The color combo lists ByLayer (its swatch the current layer's color),
+  ByBlock, the nine standard colors, the colors used recently, the current
+  one if it is none of these, and More colors…, which opens the color
+  picker. Cancelling the picker changes nothing.
+- The lineweight combo lists ByLayer, ByBlock, Default and the standard
+  values.
 
 ### D8 — Drop-downs, the Manage tab and the user's tab order
 

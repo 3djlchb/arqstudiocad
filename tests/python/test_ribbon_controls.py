@@ -1,23 +1,35 @@
 """The ribbon's controls (ADR 0049 D6): the current layer's list in the
-Layers group and the current linetype's in the Properties group, one row
-high and as wide as the mockup's, following the active drawing and changing
-it as one undo step."""
+Layers group and the current color's, linetype's and lineweight's in the
+Properties group, one row high and as wide as the mockup's, following the
+active drawing and changing it as one undo step."""
 
 import pytest
 from PySide6.QtGui import QAction, QStandardItemModel
+from PySide6.QtWidgets import QComboBox
 from pytestqt.qtbot import QtBot
 from test_workspaces import make_window, ribbon
 
-from arqstudiocad.core import CadColor
+import arqstudiocad.ui.ribbon_controls as ribbon_controls
+from arqstudiocad.core import CadColor, CadError
 from arqstudiocad.events import CommandMessage
 from arqstudiocad.i18n import set_language
+from arqstudiocad.ui.color_picker import ColorPickerDialog
 from arqstudiocad.ui.main_window import MainWindow
 from arqstudiocad.ui.ribbon import ROW_HEIGHT, Ribbon, RibbonGroupWidget
-from arqstudiocad.ui.ribbon_controls import CurrentLayerControl, CurrentLinetypeControl
+from arqstudiocad.ui.ribbon_controls import (
+    MORE_COLORS,
+    CurrentColorControl,
+    CurrentLayerControl,
+    CurrentLinetypeControl,
+    CurrentLineweightControl,
+    index_of,
+)
 from arqstudiocad.workspaces import (
     CAD,
+    CURRENT_COLOR,
     CURRENT_LAYER,
     CURRENT_LINETYPE,
+    CURRENT_LINEWEIGHT,
     Discipline,
     RibbonGroup,
     RibbonTab,
@@ -40,7 +52,19 @@ def linetype_control(window: MainWindow) -> CurrentLinetypeControl:
     return control
 
 
-def entries(control: CurrentLayerControl | CurrentLinetypeControl) -> list[str]:
+def color_control(window: MainWindow) -> CurrentColorControl:
+    control = group_of(window, "properties").controls[CURRENT_COLOR]
+    assert isinstance(control, CurrentColorControl)
+    return control
+
+
+def lineweight_control(window: MainWindow) -> CurrentLineweightControl:
+    control = group_of(window, "properties").controls[CURRENT_LINEWEIGHT]
+    assert isinstance(control, CurrentLineweightControl)
+    return control
+
+
+def entries(control: QComboBox) -> list[str]:
     return [control.itemText(i) for i in range(control.count())]
 
 
@@ -52,8 +76,15 @@ def test_the_home_groups_name_the_controls_at_the_mockup_s_widths() -> None:
     groups = {group.name: group for group in home.groups}
     assert groups["layers"].commands == ("LAYER", CURRENT_LAYER)
     assert groups["layers"].control_width(CURRENT_LAYER) == 170
-    assert groups["properties"].commands == ("MATCHPROP", CURRENT_LINETYPE)
-    assert groups["properties"].control_width(CURRENT_LINETYPE) == 130
+    properties = groups["properties"]
+    assert properties.commands == (
+        "MATCHPROP",
+        CURRENT_COLOR,
+        CURRENT_LINETYPE,
+        CURRENT_LINEWEIGHT,
+    ), "the mockup's order, top to bottom"
+    for control in (CURRENT_COLOR, CURRENT_LINETYPE, CURRENT_LINEWEIGHT):
+        assert properties.control_width(control) == 130
 
 
 def test_a_control_is_no_command() -> None:
@@ -99,9 +130,19 @@ def test_a_ribbon_without_its_controls_leaves_them_out(qtbot: QtBot) -> None:
 
 def test_a_control_takes_a_small_button_s_place(qtbot: QtBot) -> None:
     window = make_window(qtbot)
-    for control, width in ((layer_control(window), 170), (linetype_control(window), 130)):
+    shown = (
+        (layer_control(window), 170),
+        (color_control(window), 130),
+        (linetype_control(window), 130),
+        (lineweight_control(window), 130),
+    )
+    for control, width in shown:
         assert control.height() == ROW_HEIGHT
         assert control.width() == width
+    rows = [color_control(window), linetype_control(window), lineweight_control(window)]
+    tops = [control.geometry().top() for control in rows]
+    assert tops == sorted(tops) and len(set(tops)) == 3, "three rows, color first"
+    assert len({control.geometry().left() for control in rows}) == 1, "one column"
     group = group_of(window, "layers")
     large = group.buttons[0]
     control = layer_control(window)
@@ -222,3 +263,147 @@ def test_the_controls_speak_the_user_s_language(qtbot: QtBot) -> None:
         set_language("en")
         window.retranslate()
     assert linetype_control(window).currentText() == "ByLayer"
+
+
+# The current color
+
+
+def test_the_color_list_offers_bylayer_byblock_and_the_standard_colors(qtbot: QtBot) -> None:
+    window = make_window(qtbot)
+    document = window.session.new_document()
+    layer_id = document.current_layer.id
+    window.session.report(document, document.set_layer_color(layer_id, CadColor.from_index(3)))
+    control = color_control(window)
+    colors = [control.itemData(i) for i in range(control.count())]
+    assert colors[:2] == [CadColor.by_layer(), CadColor.by_block()]
+    assert colors[2:11] == [CadColor.from_index(i) for i in range(1, 10)]
+    assert colors[-1] == MORE_COLORS
+    assert control.currentText() == "ByLayer"
+    green = control.itemIcon(0).pixmap(10, 10).toImage().pixelColor(5, 5)
+    assert (green.red(), green.green(), green.blue()) == (0, 255, 0), "the layer's color"
+
+
+def test_choosing_a_color_makes_it_current_as_one_undo_step(qtbot: QtBot) -> None:
+    window = make_window(qtbot)
+    document = window.session.new_document()
+    control = color_control(window)
+    control.activated.emit(index_of(control, CadColor.from_index(5)))
+    assert document.current_color == CadColor.from_index(5)
+    assert control.currentText() == "Blue"
+    window.session.report(document, document.undo())
+    assert document.current_color == CadColor.by_layer()
+    assert control.currentData() == CadColor.by_layer(), "it follows the undo"
+    window.session.edit(document, lambda d: d.set_current_color(CadColor.by_block()))
+    assert control.currentData() == CadColor.by_block(), "and a change made elsewhere"
+
+
+def test_more_colors_opens_the_picker_and_a_true_color_is_listed(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    window = make_window(qtbot)
+    document = window.session.new_document()
+    control = color_control(window)
+    picked = CadColor.from_rgb(10, 20, 30)
+    answers = [True, False]
+    picks = [picked, CadColor.from_rgb(40, 50, 60)]
+
+    class Picker:
+        DialogCode = ColorPickerDialog.DialogCode
+
+        def __init__(self, current: CadColor | None, parent: object) -> None:
+            assert current == document.current_color
+
+        def exec(self) -> object:
+            accepted = answers.pop(0)
+            return self.DialogCode.Accepted if accepted else self.DialogCode.Rejected
+
+        def selected_color(self) -> CadColor:
+            return picks.pop(0)
+
+    monkeypatch.setattr(ribbon_controls, "ColorPickerDialog", Picker)
+    control.activated.emit(control.findData(MORE_COLORS))
+    assert document.current_color == picked
+    assert control.currentData() == picked
+    assert control.currentText() == "10,20,30"
+    undo_steps = len(document.undo_history)
+    control.setCurrentIndex(control.findData(MORE_COLORS))
+    control.activated.emit(control.currentIndex())  # cancelled this time
+    assert document.current_color == picked
+    assert len(document.undo_history) == undo_steps, "nothing recorded"
+    assert control.currentData() == picked, "the list shows the drawing as it is"
+
+
+def test_a_current_true_color_set_elsewhere_is_listed(qtbot: QtBot) -> None:
+    window = make_window(qtbot)
+    document = window.session.new_document()
+    control = color_control(window)
+    unseen = CadColor.from_rgb(1, 2, 3)  # never picked here, so not recent
+    window.session.edit(document, lambda d: d.set_current_color(unseen))
+    assert control.currentData() == unseen
+    assert control.currentText() == "1,2,3"
+
+
+# The current lineweight
+
+
+def test_the_lineweight_list_offers_bylayer_byblock_default_and_the_standard_ones(
+    qtbot: QtBot,
+) -> None:
+    window = make_window(qtbot)
+    window.session.new_document()
+    control = lineweight_control(window)
+    values = [control.itemData(i) for i in range(control.count())]
+    assert values[:3] == ["ByLayer", "ByBlock", "Default"]
+    assert "0.25 mm" in values and values[-1] == "2.11 mm"
+    assert len(values) == 3 + 24, "AutoCAD's 24 standard lineweights"
+    assert control.currentText() == "ByLayer"
+
+
+def test_choosing_a_lineweight_makes_it_current_as_one_undo_step(qtbot: QtBot) -> None:
+    window = make_window(qtbot)
+    document = window.session.new_document()
+    control = lineweight_control(window)
+    control.activated.emit(control.findData("0.50 mm"))
+    assert document.current_lineweight == "0.50 mm"
+    window.session.report(document, document.undo())
+    assert document.current_lineweight == "ByLayer"
+    assert control.currentData() == "ByLayer", "it follows the undo"
+    window.session.edit(document, lambda d: d.set_current_lineweight("Default"))
+    assert control.currentData() == "Default", "and a change made elsewhere"
+
+
+def test_the_property_lists_speak_the_user_s_language(qtbot: QtBot) -> None:
+    window = make_window(qtbot)
+    document = window.session.new_document()
+    window.session.edit(document, lambda d: d.set_current_lineweight("0.25 mm"))
+    try:
+        set_language("es")
+        window.retranslate()
+        assert color_control(window).currentText() == "Por capa"
+        assert color_control(window).toolTip() == "Color actual"
+        assert color_control(window).itemText(color_control(window).count() - 1) == "Más colores…"
+        lineweights = lineweight_control(window)
+        assert lineweights.itemText(0) == "Por capa"
+        assert lineweights.itemText(2) == "Por defecto"
+        assert lineweights.currentText() == "0.25 mm"
+        assert lineweights.toolTip() == "Grosor de línea actual"
+    finally:
+        set_language("en")
+        window.retranslate()
+
+
+# The core's API, as the lists use it
+
+
+def test_the_core_refuses_a_current_color_or_lineweight_no_entity_may_take(
+    qtbot: QtBot,
+) -> None:
+    window = make_window(qtbot)
+    document = window.session.new_document()
+    for refused in ("0.51 mm", "bylayer", "", "2.12 mm"):
+        with pytest.raises(CadError):
+            document.set_current_lineweight(refused)
+    assert document.current_lineweight == "ByLayer"
+    changes = document.set_current_color(CadColor.from_index(2))
+    assert changes.document_changed
+    assert document.undo_name == "CECOLOR"
