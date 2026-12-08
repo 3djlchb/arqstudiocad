@@ -157,7 +157,10 @@ The Home tab's groups follow Open CAD Studio's order (brief §4).
   - The window holds every command's action, so the shortcuts still work
     with the menu bar hidden.
   - With File and History gone, a tab's groups touch, 2 px apart as the
-    mockup's: the Home tab fits 1366 px in English and Spanish.
+    mockup's. With the Linux development machine's fonts, the Home tab then
+    fits 1366 px in English and Spanish (Spanish needs 1347 of 1358 px).
+    The width depends on each system's fonts, so it is checked by hand, not
+    by a test; on Windows it is still to be checked.
 
 ### D6 — The layer and property combos, later
 
