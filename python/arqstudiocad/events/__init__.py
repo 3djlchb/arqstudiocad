@@ -43,6 +43,7 @@ __all__ = [
     "EventBus",
     "LanguageChanged",
     "LineweightDisplayChanged",
+    "MenuBarChanged",
     "OptionsChanged",
     "SelectionChanged",
     "Subscription",
@@ -138,6 +139,14 @@ class LineweightDisplayChanged(Event):
     D1): kept in the drawing, but no edit of it."""
 
     document_id: int
+    shown: bool
+
+
+@dataclass(frozen=True, slots=True)
+class MenuBarChanged(Event):
+    """The menu bar was shown or hidden (MENUBAR, ADR 0049 D5): the user's
+    setting, the Ribbon layout's; the Classic layout always shows it."""
+
     shown: bool
 
 

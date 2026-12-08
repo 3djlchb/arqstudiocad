@@ -10,7 +10,7 @@ reaches them through `arqstudiocad.paths.icons_dir()`; commands through
 
 | Folder | What it holds | Where it shows | Loaded by |
 |---|---|---|---|
-| `icons_actions/` | File and history: New, Open, Save, Save As, Undo, Redo | Ribbon File and History groups, classic Standard toolbar, File and Edit menus | `command_icon` |
+| `icons_actions/` | File and history: New, Open, Save, Save As, Undo, Redo; the quick access toolbar's drop-down (`customize-quick-access.svg`) | Quick access toolbar, classic Standard toolbar, File and Edit menus | `command_icon`, `quick_access` |
 | `icons_draw/` | The Draw group: Line, Polyline, Rectangle, Circle, Arc, Ellipse, Spline | Ribbon Home › Draw, classic Draw toolbar, Draw menu | `command_icon`, `draw_icon_files` |
 | `icons_modify/` | The Modify group: Move, Copy, Stretch, Rotate, Scale, Mirror, Offset, Trim, Extend, Break, Join, the three arrays, Fillet, Chamfer, Erase, Explode | Ribbon Home › Modify, classic Modify toolbar, Modify menu | `command_icon`, `modify_icon_files` |
 | `icons_annotate/` | The Text group: Multiline Text, Single Line Text | Ribbon Home › Text (its drop-down shows Multiline Text's), Draw menu | `command_icon`, `home_icon_files` |

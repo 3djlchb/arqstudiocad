@@ -64,6 +64,7 @@ from arqstudiocad.events import (
     EventBus,
     LanguageChanged,
     LineweightDisplayChanged,
+    MenuBarChanged,
     OptionsChanged,
     SelectionChanged,
     TransparencyDisplayChanged,
@@ -108,18 +109,22 @@ from arqstudiocad.ui.popup import popup
 from arqstudiocad.ui.properties_panel import PropertiesPanel
 from arqstudiocad.ui.qt_services import QtUiServices
 from arqstudiocad.ui.qt_translations import QtTranslations
+from arqstudiocad.ui.quick_access import QuickAccessToolbar
 from arqstudiocad.ui.recent_menu import RecentFilesMenu
 from arqstudiocad.ui.ribbon_tab_order_dialog import ask_ribbon_tab_order, default_order
 from arqstudiocad.ui.snap_menu import snap_menu
 from arqstudiocad.ui.theme import THEME_SETTING, THEMES, Theme, apply_theme, as_theme, theme_title
 from arqstudiocad.ui.viewport import GPU_VIEWPORT_ENV, Viewport, window_system
 from arqstudiocad.ui.workspace_switcher import WorkspaceSwitcher, budget_moved_setting
-from arqstudiocad.workspaces import BLOCK_EDITOR, WorkspaceRegistry, builtin_workspaces
+from arqstudiocad.workspaces import BLOCK_EDITOR, Layout, WorkspaceRegistry, builtin_workspaces
 
 LANGUAGE_SETTING = "language"
 #: Whether transparency is shown (TRANSPARENCYDISPLAY, ADR 0048 D1): the
 #: user's, kept with the application's settings, on at first.
 TRANSPARENCY_SETTING = "transparency_display"
+#: Whether the menu bar shows in the Ribbon layout (MENUBAR, ADR 0049 D5):
+#: the user's, kept with the application's settings, shown at first.
+MENU_BAR_SETTING = "menubar"
 #: Whether the running object snaps are on (F3) and which (milestone
 #: 02.16): the user's, as AutoCAD keeps OSMODE, not the drawing's.
 OSNAP_SETTING = "osnap"
@@ -168,6 +173,8 @@ class MainWindow(QMainWindow):
             shown = settings.value(TRANSPARENCY_SETTING, True)
             # An INI file keeps it as text; anything else, on.
             self.session.set_transparency_display(shown not in (False, "false"))
+            menu_bar = settings.value(MENU_BAR_SETTING, True)
+            self.session.set_menu_bar(menu_bar not in (False, "false"))
             self._restore_drafting(settings)
         self.viewports: dict[int, Viewport] = {}
         self.ui = (
@@ -290,6 +297,14 @@ class MainWindow(QMainWindow):
         self.tabs_strip.setFloatable(False)
         self.tabs_strip.toggleViewAction().setVisible(False)
         self.tabs_strip.addWidget(self.tabs.bar)
+        # The quick access toolbar (ADR 0049 D3): the first row at the top,
+        # under the system's title bar, in the Ribbon layout only.
+        self.quick_access = QuickAccessToolbar(
+            self.command_actions.by_command, self._toggle_menu_bar, self
+        )
+        self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.quick_access)
+        self.addToolBarBreak(Qt.ToolBarArea.TopToolBarArea)
+        self.quick_access.hide()
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.tabs_strip)
         self.tabs_strip.hide()
         self.setCentralWidget(self._stack)
@@ -318,6 +333,7 @@ class MainWindow(QMainWindow):
         self.transparency_switch = TransparencySwitch(self.session, self.events)
         self.statusBar().addPermanentWidget(self.transparency_switch)
         self.events.transparency_display_changed.connect(self._on_transparency_display_changed)
+        self.events.menu_bar_changed.connect(self._on_menu_bar_changed)
         self.events.drafting_changed.connect(self._on_drafting_changed)
         self.events.command_prompt.connect(self._on_command_prompt)
         self.events.command_finished.connect(self._end_point_prompts)
@@ -387,6 +403,7 @@ class MainWindow(QMainWindow):
             self.theme = as_theme(settings.value(THEME_SETTING)) or THEMES[0]
         self.command_actions.set_theme(self.theme)
         self.drafting_bar.set_theme(self.theme)
+        self.quick_access.set_theme(self.theme)
         self._theme_menu = self._tools_menu.addMenu("")
         self._theme_group = QActionGroup(self)
         self.theme_actions: dict[Theme, QAction] = {}
@@ -479,12 +496,18 @@ class MainWindow(QMainWindow):
         self._about_action = self._help_menu.addAction("")
         self._about_action.triggered.connect(self.show_about)
 
+        # The commands' shortcuts work with the menu bar hidden (ADR 0049
+        # D5): an action's shortcut needs a shown widget holding it.
+        self.addActions(list(self.command_actions.by_command.values()))
+        self.addAction(self._exit_action)
+
         self.resize(1024, 700)
         self.retranslate()
         self.workspaces.after_restore.append(self._budget_in_palettes)
         self.workspaces.after_restore.append(self.auto_hide.keep_hidden)
         self.workspaces.after_restore.append(self._keep_tabs_strip_last)
         self.workspaces.before_reset.append(self.auto_hide.pin_all)
+        self.workspaces.layout_shown.append(self._show_layout_rows)
         self.workspaces.show_remembered()
         self.auto_hide.restore()
         self.choose_renderer()
@@ -501,6 +524,7 @@ class MainWindow(QMainWindow):
         self._edit_menu.setTitle(tr("&Edit"))
         self._view_menu.setTitle(tr("&View"))
         self.command_actions.retranslate()
+        self.quick_access.retranslate()
         self.command_window.retranslate()
         self.drafting_bar.retranslate()
         self.lineweight_switch.retranslate()
@@ -558,6 +582,7 @@ class MainWindow(QMainWindow):
         self.theme = theme
         self.command_actions.set_theme(theme)
         self.drafting_bar.set_theme(theme)
+        self.quick_access.set_theme(theme)
         self.theme_actions[theme].setChecked(True)
         if self._settings is not None:
             self._settings.setValue(THEME_SETTING, theme)
@@ -1041,6 +1066,39 @@ class MainWindow(QMainWindow):
             panel.setHidden(hidden)
         if self._settings is not None:
             self._settings.setValue(key, True)
+
+    def _toggle_menu_bar(self) -> None:
+        """The quick access toolbar's Hide/Show Menu Bar (ADR 0049 D5)."""
+        self.session.set_menu_bar(not self.session.menu_bar)
+
+    def _on_menu_bar_changed(self, event: MenuBarChanged) -> None:
+        """MENUBAR changed: kept, and the window follows."""
+        if self._settings is not None:
+            self._settings.setValue(MENU_BAR_SETTING, event.shown)
+        if self.workspaces.layout is not None:
+            self._show_layout_rows(self.workspaces.layout)
+
+    def _show_layout_rows(self, layout: Layout) -> None:
+        """The rows one layout shows (ADR 0049 D3, D5): in Ribbon, the quick
+        access toolbar first, and the menu bar unless the user hid it; in
+        Classic, the menu bar always, no quick access toolbar."""
+        ribbon = layout == "ribbon"
+        self.quick_access.show_menu_bar_state(self.session.menu_bar)
+        self.menuBar().setVisible(not ribbon or self.session.menu_bar)
+        if ribbon:
+            self._keep_quick_access_first()
+        self.quick_access.setVisible(ribbon)
+
+    def _keep_quick_access_first(self) -> None:
+        """The quick access toolbar on a row of its own, just above the
+        ribbon, whatever arrangement was restored."""
+        ribbon_bar = self.workspaces.ribbon_bar()
+        if ribbon_bar is None:
+            return
+        self.removeToolBar(self.quick_access)
+        self.removeToolBarBreak(ribbon_bar)
+        self.insertToolBar(ribbon_bar, self.quick_access)
+        self.insertToolBarBreak(ribbon_bar)
 
     def _keep_tabs_strip_last(self) -> None:
         """A restored arrangement may put the tab strip beside the ribbon

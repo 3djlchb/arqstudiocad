@@ -34,7 +34,8 @@ work must follow:
   what the command makes.
 
 Still to build: the quick access toolbar, moving the File and History
-groups out of the ribbon, the menu bar toggle, and the combos. The question
+groups out of the ribbon, the menu bar toggle, and the combos. *(All but
+the combos have since been built: D5's note.)* The question
 of where the quick access toolbar goes was answered by the maintainer on
 2026-12-07: a row of its own (D3).
 
@@ -145,6 +146,21 @@ The Home tab's groups follow Open CAD Studio's order (brief §4).
   the menu bar**, which is how it reaches its commands.
 - ADR 0015's "the menu bar stays in both" now reads: it stays in Classic,
   and in Ribbon unless the user hides it.
+- *Built (2026-12-07), D3 to D5:*
+  - `ui/quick_access.py` holds the toolbar. The window keeps it on the
+    first row, just above the ribbon, even when a saved arrangement is
+    restored or the layout is reset.
+  - The drop-down's drawing (a bar over a chevron, as the mockup) is
+    `icons_actions/<theme>/customize-quick-access.svg`.
+  - The setting is the user's `menubar`, which the command line also sets
+    with **MENUBAR** (0 hidden, 1 shown), as AutoCAD's system variable.
+  - The window holds every command's action, so the shortcuts still work
+    with the menu bar hidden.
+  - With File and History gone, a tab's groups touch, 2 px apart as the
+    mockup's. With the Linux development machine's fonts, the Home tab then
+    fits 1366 px in English and Spanish (Spanish needs 1347 of 1358 px).
+    The width depends on each system's fonts, so it is checked by hand, not
+    by a test; on Windows it is still to be checked.
 
 ### D6 — The layer and property combos, later
 
@@ -211,8 +227,8 @@ table, drop-downs included, and the tabs' order is the user's:
   this.
 - Deliveries, each with its tests, Spanish catalog entries and both themes:
   1. the quick access toolbar row, and the File and History groups out of
-     the ribbon (D3, D4);
-  2. the menu bar toggle, remembered (D5);
+     the ribbon (D3, D4), built;
+  2. the menu bar toggle, remembered (D5), built;
   3. the layer and property combos (D6).
 - Each delivery is checked at 1366 × 768 for no clipped group titles (brief
   §8).

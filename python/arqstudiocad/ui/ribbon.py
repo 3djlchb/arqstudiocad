@@ -48,6 +48,8 @@ ROWS = 3
 ROW_HEIGHT = 22
 ROW_GAP = 2
 LARGE_HEIGHT = ROWS * ROW_HEIGHT + (ROWS - 1) * ROW_GAP
+#: The gap between a tab's groups.
+GROUP_GAP = 2
 
 
 class RibbonGroupWidget(QFrame):
@@ -206,6 +208,9 @@ class Ribbon(QTabWidget):
             page.setObjectName(f"ribbon_tab_{tab.name}")
             row = QHBoxLayout(page)
             row.setContentsMargins(2, 2, 2, 2)
+            # Groups side by side, as the mockup's (ADR 0049): the Home tab
+            # fits 1366 px in English and Spanish (brief §8).
+            row.setSpacing(GROUP_GAP)
             for group in tab.groups:
                 widget = RibbonGroupWidget(group, actions)
                 row.addWidget(widget)
