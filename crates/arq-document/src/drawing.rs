@@ -295,6 +295,18 @@ impl Document {
         Some(Painter::in_space(self).space_of(entity))
     }
 
+    /// What the entities `ids` draw placed in space, each visible part,
+    /// in the order of `ids`; an unknown id draws nothing. One painter for
+    /// all: the layer table is read once (Apparent intersection's
+    /// candidates, milestone 02.16).
+    pub fn space_drawing_of(&self, ids: &[EntityId]) -> Vec<SpaceItem> {
+        let painter = Painter::in_space(self);
+        ids.iter()
+            .filter_map(|&id| self.cad().get_entity(handle(id)))
+            .flat_map(|entity| painter.space_of(entity))
+            .collect()
+    }
+
     /// What every model-space entity draws placed in space, in drawing
     /// order.
     pub fn space_drawing_all(&self) -> Vec<(EntityId, Vec<SpaceItem>)> {

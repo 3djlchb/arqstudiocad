@@ -7,6 +7,8 @@ while a command asks for text, Esc cancels, Up/Down recall earlier lines,
 and command names complete as they are typed.
 """
 
+from collections.abc import Callable
+
 from PySide6.QtCore import QEvent, QObject, QStringListModel, Qt
 from PySide6.QtGui import QFontDatabase, QKeyEvent
 from PySide6.QtWidgets import (
@@ -43,6 +45,9 @@ class CommandWindow(QDockWidget):
         self._runner = runner
         self._recall: list[str] = []
         self._recall_index = 0
+        #: Tab with nothing typed: the next snap under the cursor, when the
+        #: drawing has one to step to (AutoSnap); set by the main window.
+        self.snap_cycle: Callable[[int], bool] | None = None
 
         self.history = QPlainTextEdit()
         self.history.setReadOnly(True)
@@ -152,6 +157,13 @@ class CommandWindow(QDockWidget):
             key = event.key()
             if key == Qt.Key.Key_Escape:
                 self.escape()
+                return True
+            if (
+                key in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab)
+                and not self.input.text()
+                and self.snap_cycle is not None
+                and self.snap_cycle(-1 if key == Qt.Key.Key_Backtab else 1)
+            ):
                 return True
             if key == Qt.Key.Key_Space and not self._typing_text():
                 self._send()

@@ -434,6 +434,14 @@ class CadDocument:
         modes: Sequence[str],
         last_point: _PointLike | None = None,
     ) -> CadSnap | None: ...
+    def snaps(
+        self,
+        cursor: _PointLike,
+        aperture: float,
+        modes: Sequence[str],
+        last_point: _PointLike | None = None,
+        every: bool = False,
+    ) -> list[CadSnap]: ...
     def track_curve(
         self, cursor: _PointLike, aperture: float
     ) -> (
@@ -1092,6 +1100,9 @@ class CadView:
     def snap_point3(
         self, x: float, y: float, aperture: float, modes: Sequence[str]
     ) -> tuple[str, tuple[float, float, float], _Point] | None: ...
+    def snap_points3(
+        self, x: float, y: float, aperture: float, modes: Sequence[str], every: bool = False
+    ) -> list[tuple[str, tuple[float, float, float], _Point]]: ...
     def pick(self, x: float, y: float, aperture: float) -> int | None: ...
     def select_window(
         self, x0: float, y0: float, x1: float, y1: float, crossing: bool

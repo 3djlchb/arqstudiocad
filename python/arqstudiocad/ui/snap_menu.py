@@ -22,7 +22,7 @@ ICON = 16
 GROUPS: tuple[tuple[str, ...], ...] = (
     ("FROM", "M2P"),
     ("END", "MID"),
-    ("INT", "EXT"),
+    ("INT", "APP", "EXT"),
     ("CEN", "GCE", "QUA", "TAN"),
     ("PER", "PAR", "NOD", "INS", "NEA"),
     (NO_SNAP,),

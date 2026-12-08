@@ -4,9 +4,9 @@ Reset section, OK, Apply and Cancel. Modal; it remembers its size and the
 last section shown. Only settings whose feature exists are shown: this
 version holds General (language and theme), Display (the crosshair, the
 snap markers' and command line's colors, the block editor's background, the
-lineweights' default and display scale, the renderer and its antialiasing)
-and User preferences (the wheel's zoom, what a right-click in model space
-does).
+lineweights' default and display scale, the renderer and its antialiasing),
+User preferences (the wheel's zoom, what a right-click in model space
+does) and Drafting (AutoSnap's marker, magnet, tooltip and aperture).
 """
 
 from collections.abc import Callable, Sequence
@@ -58,15 +58,18 @@ from arqstudiocad.ui.number_format import with_cad_numbers
 from arqstudiocad.ui.options_widgets import ColorField, CrosshairPreview, color_value
 from arqstudiocad.ui.theme import THEMES, Theme, theme_title
 from arqstudiocad.ui.viewport import (
+    APERTURES,
     BLOCK_EDITOR_BACKGROUND,
     LINEWEIGHT_DEFAULT_MM,
     LINEWEIGHT_SCALE,
     LINEWEIGHT_SCALES,
     LINEWEIGHTS_MM,
     MARKER,
+    MARKER_SIZES,
     MODEL_SPACE_BACKGROUND,
     WHEEL_PERCENT,
     WHEEL_PERCENTS,
+    AutoSnap,
 )
 
 #: The primary color: the current section and OK, white text on it at
@@ -121,10 +124,30 @@ class Options:
     graphics_card: str = AUTOMATIC
     renderer: str = AUTOMATIC
     antialias: bool = False
+    #: AutoSnap (milestone 02.16): the marker, the magnet and the tooltip
+    #: (AUTOSNAP), the aperture box (APBOX), the marker's half size and the
+    #: aperture's half side (APERTURE), in pixels.
+    autosnap_marker: bool = True
+    autosnap_magnet: bool = True
+    autosnap_tooltip: bool = True
+    aperture_box: bool = False
+    marker_size: int = AutoSnap().marker_size
+    aperture: int = AutoSnap().aperture
 
     @property
     def crosshair(self) -> Crosshair:
         return Crosshair(self.crosshair_size, self.crosshair_type, self.crosshair_color)
+
+    @property
+    def autosnap(self) -> AutoSnap:
+        return AutoSnap(
+            self.autosnap_marker,
+            self.autosnap_magnet,
+            self.autosnap_tooltip,
+            self.aperture_box,
+            self.marker_size,
+            self.aperture,
+        )
 
 
 #: Each section's defaults are these values for its settings.
@@ -143,8 +166,25 @@ SECTIONS: dict[str, tuple[str, ...]] = {
         "lineweight_scale",
     ),
     "user_preferences": ("zoom_wheel_reversed", "zoom_factor", "right_click"),
+    "drafting": (
+        "autosnap_marker",
+        "autosnap_magnet",
+        "autosnap_tooltip",
+        "aperture_box",
+        "marker_size",
+        "aperture",
+    ),
     "graphics": ("graphics_card", "renderer", "antialias"),
 }
+#: The settings kept as a check box's state.
+SWITCHES = (
+    "zoom_wheel_reversed",
+    "antialias",
+    "autosnap_marker",
+    "autosnap_magnet",
+    "autosnap_tooltip",
+    "aperture_box",
+)
 #: The settings kept under ``options/``; language and theme keep their own
 #: keys, shared with the Tools menu (ADR 0029 D5).
 STORED = {
@@ -175,6 +215,7 @@ def section_title(key: str) -> str:
         "general": tr("General"),
         "display": tr("Display"),
         "user_preferences": tr("User preferences"),
+        "drafting": tr("Drafting"),
         "graphics": tr("Graphics"),
     }[key]
 
@@ -186,8 +227,13 @@ def checked(name: str, saved: object) -> Any:
         return next((value for value in RIGHT_CLICKS if value == saved), None)
     if name == "crosshair_type":
         return next((value for value in CROSSHAIR_TYPES if value == saved), None)
-    if name in ("crosshair_size", "zoom_factor"):
-        low, high = SIZES if name == "crosshair_size" else WHEEL_PERCENTS
+    if name in ("crosshair_size", "zoom_factor", "marker_size", "aperture"):
+        low, high = {
+            "crosshair_size": SIZES,
+            "zoom_factor": WHEEL_PERCENTS,
+            "marker_size": MARKER_SIZES,
+            "aperture": APERTURES,
+        }[name]
         try:
             number = int(str(saved))
         except ValueError:
@@ -212,7 +258,7 @@ def checked(name: str, saved: object) -> Any:
         # A card's name: one this machine may no longer have is kept, and
         # the choice says so.
         return saved if isinstance(saved, str) and saved else None
-    if name in ("zoom_wheel_reversed", "antialias"):
+    if name in SWITCHES:
         # An INI file keeps it as text.
         if saved is True or saved == "true":
             return True
@@ -373,6 +419,8 @@ class OptionsDialog(QDialog):
             self._display_page(rows)
         elif key == "graphics":
             self._graphics_page(rows)
+        elif key == "drafting":
+            self._drafting_page(rows)
         elif key == "user_preferences":
             self.zoom_group = QGroupBox()
             self.zoom_wheel_reversed = QCheckBox()
@@ -520,6 +568,60 @@ class OptionsDialog(QDialog):
         self._helps += [self.size_help, self.preview_caption]
         for field in self._color_fields():
             field.changed.connect(self._changed)
+
+    def _drafting_page(self, rows: QVBoxLayout) -> None:
+        """Drafting, as AutoCAD's: AutoSnap's settings, the marker's size
+        and the aperture's (milestone 02.16)."""
+        self.autosnap_group = QGroupBox()
+        self.autosnap_marker = QCheckBox()
+        self.autosnap_magnet = QCheckBox()
+        self.autosnap_tooltip = QCheckBox()
+        self.aperture_box = QCheckBox()
+        for box in self._autosnap_boxes():
+            box.toggled.connect(self._changed)
+        self.autosnap_help = QLabel()
+        self.autosnap_help.setWordWrap(True)
+        self._group(
+            rows,
+            self.autosnap_group,
+            [(None, box) for box in self._autosnap_boxes()],
+            [self.autosnap_help],
+        )
+        self.sizes_group = QGroupBox()
+        self.marker_size_label = QLabel()
+        self.marker_size_spin, marker_box = self._pixels_row(MARKER_SIZES)
+        self.aperture_label = QLabel()
+        self.aperture_spin, aperture_box = self._pixels_row(APERTURES)
+        self._group(
+            rows,
+            self.sizes_group,
+            [(self.marker_size_label, marker_box), (self.aperture_label, aperture_box)],
+        )
+
+    def _autosnap_boxes(self) -> tuple[QCheckBox, ...]:
+        return (
+            self.autosnap_marker,
+            self.autosnap_magnet,
+            self.autosnap_tooltip,
+            self.aperture_box,
+        )
+
+    def _pixels_row(self, sizes: tuple[int, int]) -> tuple[QSpinBox, QWidget]:
+        """A size in pixels: a slider and its number, the number the value."""
+        slider = QSlider(Qt.Orientation.Horizontal)
+        spin = with_cad_numbers(QSpinBox())
+        for control in (slider, spin):
+            control.setRange(*sizes)
+        slider.valueChanged.connect(spin.setValue)
+        spin.valueChanged.connect(slider.setValue)
+        spin.valueChanged.connect(self._changed)
+        box = QWidget()
+        line = QHBoxLayout(box)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.addWidget(slider, 1)
+        line.addWidget(spin)
+        line.addWidget(QLabel("px"))
+        return spin, box
 
     def _graphics_page(self, rows: QVBoxLayout) -> None:
         """Graphics, after the maintainer's mockup (`09-graphics.png`): what
@@ -712,6 +814,22 @@ class OptionsDialog(QDialog):
                 "status bar (LWDISPLAY)."
             )
         )
+        self.autosnap_group.setTitle(tr("AutoSnap settings"))
+        self.autosnap_marker.setText(tr("Marker"))
+        self.autosnap_magnet.setText(tr("Magnet"))
+        self.autosnap_tooltip.setText(tr("Display AutoSnap tooltip"))
+        self.aperture_box.setText(tr("Display AutoSnap aperture box (APBOX)"))
+        self.autosnap_help.setText(
+            tr(
+                "The magnet locks the crosshair onto the snap point. Tab steps through the "
+                "snaps under the cursor. The marker's color is in Display."
+            )
+        )
+        self.sizes_group.setTitle(tr("Sizes"))
+        self.marker_size_label.setText(tr("AutoSnap marker size"))
+        self.marker_size_spin.setAccessibleName(tr("AutoSnap marker size, in pixels"))
+        self.aperture_label.setText(tr("Aperture size (APERTURE)"))
+        self.aperture_spin.setAccessibleName(tr("Aperture size, in pixels"))
         self.session_group.setTitle(tr("This session"))
         self.session_card_label.setText(tr("Graphics card"))
         self.session_driver_label.setText(tr("Driver"))
@@ -788,6 +906,12 @@ class OptionsDialog(QDialog):
             self.lineweight_scale.setValue(self.pending.lineweight_scale)
             self._fill_cards()
             self.antialias.setChecked(self.pending.antialias)
+            self.autosnap_marker.setChecked(self.pending.autosnap_marker)
+            self.autosnap_magnet.setChecked(self.pending.autosnap_magnet)
+            self.autosnap_tooltip.setChecked(self.pending.autosnap_tooltip)
+            self.aperture_box.setChecked(self.pending.aperture_box)
+            self.marker_size_spin.setValue(self.pending.marker_size)
+            self.aperture_spin.setValue(self.pending.aperture)
         finally:
             self._filling = False
         self.apply_button.setEnabled(self.pending != self.applied)
@@ -947,6 +1071,12 @@ class OptionsDialog(QDialog):
             graphics_card=str(card) if card else self.pending.graphics_card,
             renderer=renderer if renderer in renderer_settings() else self.pending.renderer,
             antialias=self.antialias.isChecked(),
+            autosnap_marker=self.autosnap_marker.isChecked(),
+            autosnap_magnet=self.autosnap_magnet.isChecked(),
+            autosnap_tooltip=self.autosnap_tooltip.isChecked(),
+            aperture_box=self.aperture_box.isChecked(),
+            marker_size=self.marker_size_spin.value(),
+            aperture=self.aperture_spin.value(),
             **{self._field_name(field): field.value() for field in self._color_fields()},
         )
         self.apply_button.setEnabled(self.pending != self.applied)

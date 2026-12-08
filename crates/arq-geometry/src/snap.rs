@@ -36,6 +36,10 @@ pub enum SnapKind {
     Insertion,
     /// The centroid of the area a closed polyline or spline encloses.
     GeometricCenter,
+    /// Where two curves seem to meet as they are seen: in the plan, where
+    /// they cross; in another view, the point of the nearer one where it
+    /// crosses the other in the picture (AutoCAD's Apparent intersection).
+    ApparentIntersection,
 }
 
 impl SnapKind {
@@ -53,6 +57,7 @@ impl SnapKind {
             Self::Node => "NOD",
             Self::Insertion => "INS",
             Self::GeometricCenter => "GCE",
+            Self::ApparentIntersection => "APP",
         }
     }
 }

@@ -198,6 +198,7 @@ class MainWindow(QMainWindow):
         )
         self.command_actions = CommandActions(self.runner, self)
         self.command_window = CommandWindow(self.runner, self.events, self)
+        self.command_window.snap_cycle = self._cycle_snap
         self.command_window.set_text_color(self._options.command_line_color)
         #: The model-space context menu shown last (ADR 0029 D1).
         self.context_menu: QMenu | None = None
@@ -816,11 +817,12 @@ class MainWindow(QMainWindow):
 
     def _style_viewport(self, viewport: Viewport) -> None:
         """The settings that shape ``viewport``: its crosshair, its snap
-        markers, its wheel's zoom, lineweights and transparency as shown, and
-        a block editor's background."""
+        markers and how AutoSnap shows them, its wheel's zoom, lineweights
+        and transparency as shown, and a block editor's background."""
         values = self._options
         viewport.set_crosshair(values.crosshair)
         viewport.set_marker_color(values.marker_color)
+        viewport.set_autosnap(values.autosnap)
         viewport.set_wheel(values.zoom_factor, values.zoom_wheel_reversed)
         viewport.set_lineweights(values.lineweight_default, values.lineweight_scale / 100)
         viewport.show_transparency(self.session.transparency_display)
@@ -1174,6 +1176,13 @@ class MainWindow(QMainWindow):
                 viewport.ask_entity(multiple=event.multiple)
             else:
                 viewport.end_point()
+
+    def _cycle_snap(self, step: int) -> bool:
+        """Tab on the command line: the next snap under the cursor in the
+        active drawing, as Tab over the drawing steps to it."""
+        active = self.session.active
+        viewport = self.viewports.get(active.id) if active is not None else None
+        return viewport is not None and viewport.cycle_snap(step)
 
     def _end_point_prompts(self, event: Event) -> None:
         """The command ended: no point is asked for, and what object snap

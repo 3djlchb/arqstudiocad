@@ -422,11 +422,8 @@ impl CadView {
         )
     }
 
-    /// Exact XYZ reference point nearest the cursor in screen pixels.
-    /// END/MID/CEN/GCE/NOD/QUA/INS only; other modes do not invent a depth.
-    /// Equal screen distances prefer the point nearest the viewer; CEN, INS
-    /// and GCE of the object under the cursor come after, wherever their
-    /// point is. No document mutation.
+    /// Exact XYZ reference point nearest the cursor in screen pixels: the
+    /// first of [`Self::snap_points3`], or `None`.
     fn snap_point3(
         &self,
         x: f64,
@@ -434,14 +431,45 @@ impl CadView {
         aperture: f64,
         modes: Vec<String>,
     ) -> PyResult<Option<SpatialSnap>> {
+        Ok(self
+            .snap_points3(x, y, aperture, modes, false)?
+            .into_iter()
+            .next())
+    }
+
+    /// Every snap in space for the cursor, the one to take first, the rest
+    /// what Tab steps through (milestone 02.16). END/MID/CEN/GCE/NOD/QUA/INS
+    /// and APP only; other modes do not invent a depth. The points within
+    /// the aperture come closest first, each place once, the one nearest
+    /// the viewer kept (a point snap rather than APP); then CEN, INS and
+    /// GCE of the object under the cursor, wherever their point is. APP
+    /// is where two of what is drawn seem to cross, on the nearer one
+    /// ([`arq_render::apparent_intersections`]). With `every`, all of
+    /// them; without, the points within the aperture when there are any,
+    /// else the object's, as cheap as finding the first. No document
+    /// mutation.
+    #[pyo3(signature = (x, y, aperture, modes, every = false))]
+    fn snap_points3(
+        &self,
+        x: f64,
+        y: f64,
+        aperture: f64,
+        modes: Vec<String>,
+        every: bool,
+    ) -> PyResult<Vec<SpatialSnap>> {
         if ![x, y, aperture].iter().all(|v| v.is_finite()) || aperture < 0.0 {
             return Err(PyValueError::new_err(
                 "cursor and aperture must be finite; aperture must be nonnegative",
             ));
         }
         if modes.is_empty() {
-            return Ok(None);
+            return Ok(Vec::new());
         }
+        let wanted = |kind: arq_core::SnapKind| {
+            modes
+                .iter()
+                .any(|mode| mode.eq_ignore_ascii_case(kind.name()))
+        };
         let state = self.state();
         let (u, v) = state.camera.to_world(x, y);
         let radius = aperture / state.camera.scale();
@@ -456,53 +484,90 @@ impl CadView {
         let dir = view.direction();
         let direction = arq_geometry::Vector3::new(dir[0], dir[1], dir[2])
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let apparent = wanted(arq_core::SnapKind::ApparentIntersection);
         let doc = self.document.get();
-        let (ids, points) = doc
+        let (ids, points, paths) = doc
             .read_core(|cad| {
                 let ids = cad.query_point_ray(origin, direction, radius)?;
-                let points = cad.document().reference_points3(&ids);
-                Ok::<_, arq_core::CadError>((ids, points))
+                let document = cad.document();
+                let points = document.reference_points3(&ids);
+                let paths: Vec<Vec<arq_geometry::Point3>> = if apparent {
+                    document
+                        .space_drawing_of(&ids)
+                        .into_iter()
+                        .filter(|item| !item.text_box)
+                        .map(|item| item.points)
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                Ok::<_, arq_core::CadError>((ids, points, paths))
             })
             .py()?
             .py()?;
-        let direction = state.scene.view().direction();
-        let mut best: Option<(f64, f64, SpatialSnap)> = None;
-        let tie = arq_geometry::Tolerance::default().linear();
+        let depth_of = |p: arq_geometry::Point3| p.x() * dir[0] + p.y() * dir[1] + p.z() * dir[2];
+        // (distance, depth, whether a point snap, the snap)
+        let mut near: Vec<(f64, f64, bool, SpatialSnap)> = Vec::new();
         for (kind, point) in points {
-            if !modes
-                .iter()
-                .any(|mode| mode.eq_ignore_ascii_case(kind.name()))
-            {
+            if !wanted(kind) {
                 continue;
             }
-            let (u, v) = state.scene.view().project(point);
-            let screen = state.camera.to_screen(u, v);
+            let (pu, pv) = view.project(point);
+            let screen = state.camera.to_screen(pu, pv);
             let distance = (screen.0 - x).hypot(screen.1 - y);
-            let depth =
-                point.x() * direction[0] + point.y() * direction[1] + point.z() * direction[2];
-            if distance <= aperture
-                && best.as_ref().is_none_or(|(d, z, _)| {
-                    distance < *d - tie || ((distance - d).abs() <= tie && depth > *z)
-                })
-            {
-                best = Some((
+            if distance <= aperture {
+                near.push((
                     distance,
-                    depth,
+                    depth_of(point),
+                    true,
                     (kind.name(), (point.x(), point.y(), point.z()), screen),
                 ));
             }
         }
-        let wanted = |kind: arq_core::SnapKind| {
-            modes
-                .iter()
-                .any(|mode| mode.eq_ignore_ascii_case(kind.name()))
-        };
+        for found in arq_render::apparent_intersections(&paths, view, (u, v), radius) {
+            let screen = state.camera.to_screen(found.at.0, found.at.1);
+            let distance = (screen.0 - x).hypot(screen.1 - y);
+            let p = found.point;
+            near.push((
+                distance,
+                depth_of(p),
+                false,
+                (
+                    arq_core::SnapKind::ApparentIntersection.name(),
+                    (p.x(), p.y(), p.z()),
+                    screen,
+                ),
+            ));
+        }
+        near.sort_by(|a, b| a.0.total_cmp(&b.0).then(b.1.total_cmp(&a.1)));
+        let tie = arq_geometry::Tolerance::default().linear();
+        let mut out: Vec<(f64, f64, bool, SpatialSnap)> = Vec::with_capacity(near.len());
+        for item in near {
+            let same = |kept: &&mut (f64, f64, bool, SpatialSnap)| {
+                (kept.3.2.0 - item.3.2.0).hypot(kept.3.2.1 - item.3.2.1) <= tie
+            };
+            match out.iter_mut().find(same) {
+                // A point snap wins over APP at one place, then the
+                // point nearest the viewer.
+                Some(kept)
+                    if (item.2 && !kept.2) || (item.2 == kept.2 && item.1 > kept.1 + tie) =>
+                {
+                    *kept = item;
+                }
+                Some(_) => {}
+                None => out.push(item),
+            }
+        }
+        let mut out: Vec<SpatialSnap> = out.into_iter().map(|item| item.3).collect();
+        if !every && !out.is_empty() {
+            return Ok(out);
+        }
         let whole = [
             arq_core::SnapKind::Center,
             arq_core::SnapKind::Insertion,
             arq_core::SnapKind::GeometricCenter,
         ];
-        if best.is_none() && whole.into_iter().any(wanted) {
+        if whole.into_iter().any(wanted) {
             let at = arq_geometry::Point2::new(u, v)
                 .map_err(|e| PyValueError::new_err(e.to_string()))?;
             if let Some(id) = state.scene.pick_candidates(&ids, at, radius) {
@@ -515,24 +580,31 @@ impl CadView {
                         points
                     })
                     .py()?;
+                let mut object: Vec<(f64, SpatialSnap)> = Vec::new();
                 for (kind, point) in found {
                     if !whole.contains(&kind) || !wanted(kind) {
                         continue;
                     }
-                    let (u, v) = state.scene.view().project(point);
-                    let screen = state.camera.to_screen(u, v);
+                    let (pu, pv) = view.project(point);
+                    let screen = state.camera.to_screen(pu, pv);
                     let distance = (screen.0 - x).hypot(screen.1 - y);
-                    if best.as_ref().is_none_or(|(d, _, _)| distance < *d) {
-                        best = Some((
-                            distance,
-                            0.0,
-                            (kind.name(), (point.x(), point.y(), point.z()), screen),
-                        ));
+                    object.push((
+                        distance,
+                        (kind.name(), (point.x(), point.y(), point.z()), screen),
+                    ));
+                }
+                object.sort_by(|a, b| a.0.total_cmp(&b.0));
+                for (_, snap) in object {
+                    if !out
+                        .iter()
+                        .any(|kept| (kept.2.0 - snap.2.0).hypot(kept.2.1 - snap.2.1) <= tie)
+                    {
+                        out.push(snap);
                     }
                 }
             }
         }
-        Ok(best.map(|(_, _, snap)| snap))
+        Ok(out)
     }
 
     /// The entity drawn under pixel `(x, y)`, within `aperture` pixels, in

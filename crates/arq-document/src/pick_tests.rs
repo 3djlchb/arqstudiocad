@@ -309,6 +309,57 @@ fn nearest_is_the_last_resort_and_point_snaps_come_first() {
 }
 
 #[test]
+fn apparent_intersection_in_the_plan_finds_what_intersection_finds() {
+    let s = sample();
+    assert_eq!(
+        snap(&s, 5.2, 0.2, &[ApparentIntersection], None),
+        Some((ApparentIntersection, p(5.0, 0.0))),
+        "by its own name"
+    );
+    assert_eq!(
+        snap(&s, 5.2, 0.2, &[Intersection, ApparentIntersection], None),
+        Some((Intersection, p(5.0, 0.0))),
+        "Intersection's when both are on"
+    );
+    assert_eq!(snap(&s, 7.0, 0.2, &[ApparentIntersection], None), None);
+}
+
+#[test]
+fn every_snap_comes_in_the_order_snap_takes_each_place_once() {
+    let s = sample();
+    let modes = [Midpoint, Intersection, Perpendicular, Nearest];
+    let from = Some(p(7.0, 3.0));
+    let all = s.doc.snaps(p(5.2, 0.2), 0.5, &modes, from, true);
+    assert_eq!(
+        all.first().copied(),
+        s.doc.snap(p(5.2, 0.2), 0.5, &modes, from)
+    );
+    // Without every one, the point snaps within the aperture alone: the
+    // object's Perpendicular and Nearest wait for Tab.
+    let first = s.doc.snaps(p(5.2, 0.2), 0.5, &modes, from, false);
+    assert_eq!(first[..], all[..1], "{first:?}");
+    let none_near = s.doc.snaps(p(2.0, 0.1), 0.5, &modes, from, false);
+    assert_eq!(
+        none_near.iter().map(|q| q.kind).collect::<Vec<_>>(),
+        [Perpendicular],
+        "the object's snaps when no point snap is near, not yet Nearest"
+    );
+    // The two lines' middles and their crossing are one place, found
+    // first as a middle.
+    assert_eq!((all[0].kind, all[0].point), (Midpoint, p(5.0, 0.0)));
+    for (i, a) in all.iter().enumerate() {
+        for b in &all[i + 1..] {
+            assert!(!near(a.point, b.point), "{all:?}");
+        }
+    }
+    let has = |kind, at| all.iter().any(|q| q.kind == kind && near(q.point, at));
+    assert!(has(Perpendicular, p(7.0, 0.0)), "{all:?}");
+    assert!(has(Perpendicular, p(5.0, 3.0)), "{all:?}");
+    assert_eq!(all.last().map(|q| q.kind), Some(Nearest), "{all:?}");
+    assert!(s.doc.snaps(p(5.2, 0.2), 0.5, &[], None, true).is_empty());
+}
+
+#[test]
 fn snaps_ignore_hidden_layers_inactive_modes_and_bad_apertures() {
     let s = sample();
     assert_eq!(snap(&s, 0.1, 10.1, &[Endpoint], None), None, "off layer");

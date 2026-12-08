@@ -105,6 +105,13 @@ def marker(kind: str, at: XY, r: float, color: RGBA, width: float) -> list[Strok
         return [line((x, y - r), (x + r, y), (x, y + r), (x - r, y), closed=True)]
     if kind == "INT":
         return [line((x - r, y - r), (x + r, y + r)), line((x - r, y + r), (x + r, y - r))]
+    if kind == "APP":
+        # Intersection's cross in a square, as AutoCAD's.
+        return [
+            line(*rectangle((x - r, y - r), (x + r, y + r)), closed=True),
+            line((x - r, y - r), (x + r, y + r)),
+            line((x - r, y + r), (x + r, y - r)),
+        ]
     if kind == "PER":
         return [
             line((x - r, y + r), (x + r, y + r)),
