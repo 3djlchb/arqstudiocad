@@ -1,5 +1,6 @@
-"""Object snap tracking (OTRACK, F11) and the Extension and Parallel snaps,
-as AutoCAD's (milestone 02.16). No Qt: the viewport says what the cursor
+"""Object snap tracking (OTRACK, F11), the Extension and Parallel snaps
+(milestone 02.16) and polar tracking (POLAR, F10, milestone 02.17), as
+AutoCAD's. No Qt: the viewport says what the cursor
 rests on and where it is; this says what is acquired and where tracking
 takes the point.
 
@@ -12,6 +13,9 @@ takes the point.
   gives the line's extension past it, or the arc's around its circle.
 - With Parallel, pausing over a line acquires its direction; once there is
   a last point, the path through it parallel to the line is offered.
+- With polar tracking, the last point gives a path at each multiple of
+  the increment angle, from the X axis; only the one nearest the cursor's
+  direction is offered.
 - A path within the aperture of the cursor takes the point onto it; where
   two paths cross, near the cursor, the point goes to their crossing.
 
@@ -78,7 +82,8 @@ type Acquired = AcquiredPoint | AcquiredParallel
 class LinePath:
     """A straight alignment path from ``origin`` along ``direction`` (a unit
     vector), to the tracked point. ``kind``: what it follows, a snap key
-    (OTRACK from that snap's point), ``EXT`` or ``PAR``."""
+    (OTRACK from that snap's point), ``EXT``, ``PAR`` or ``POLAR`` (from
+    the last point)."""
 
     kind: str
     origin: Point
@@ -141,10 +146,12 @@ class Tracker:
         ext: bool,
         par: bool,
         base: Point | None,
+        polar: float | None = None,
     ) -> Tracked | None:
         """Where the point goes with the cursor at ``cursor``, or None if no
         path is within ``aperture``. ``base``: the last point, which
-        Parallel tracks from."""
+        Parallel and polar tracking track from; ``polar``: polar tracking's
+        increment in radians, None while it is off."""
         near: list[tuple[float, Point, Path]] = []
         for item in self._acquired:
             if isinstance(item, AcquiredPoint):
@@ -163,6 +170,12 @@ class Tracker:
                     found = _along(LinePath("PAR", base, parallel), cursor, aperture)
                     if found is not None:
                         near.append(found)
+        # Last, so that a path of the acquired points lying along the polar
+        # one is named instead: Extension or Parallel says more.
+        if polar is not None and base is not None:
+            found = _polar(base, polar, cursor, aperture)
+            if found is not None:
+                near.append(found)
         if not near:
             return None
         crossing = _crossing(near, cursor, aperture)
@@ -192,6 +205,37 @@ def _along(path: LinePath, cursor: Point, aperture: float) -> tuple[float, Point
         path = LinePath(path.kind, path.origin, (-dx, -dy))
         t, dx, dy = -t, -dx, -dy
     return off, (ox + t * dx, oy + t * dy), path
+
+
+def _polar(
+    base: Point, increment: float, cursor: Point, aperture: float
+) -> tuple[float, Point, Path] | None:
+    """The cursor taken onto the polar path nearest its direction from
+    ``base``, if it is within the aperture of it, and away from ``base``."""
+    angle = math.atan2(cursor[1] - base[1], cursor[0] - base[0]) % math.tau
+    # The multiples on either side, counted counterclockwise from the X
+    # axis up to a turn: past the last one comes 0°, not another multiple,
+    # when the increment does not divide the turn.
+    below = math.floor(angle / increment) * increment
+    above = min(below + increment, math.tau)
+    nearest = below if angle - below <= above - angle else above
+    direction = _direction(nearest)
+    dx, dy = direction
+    t = (cursor[0] - base[0]) * dx + (cursor[1] - base[1]) * dy
+    off = abs((cursor[0] - base[0]) * dy - (cursor[1] - base[1]) * dx)
+    if off > aperture or t <= aperture:
+        return None
+    return off, (base[0] + t * dx, base[1] + t * dy), LinePath("POLAR", base, direction)
+
+
+def _direction(angle: float) -> Point:
+    """The unit vector at ``angle`` (radians); exact along the axes, so a
+    point tracked horizontally or vertically keeps its other coordinate."""
+    quarters = angle / (math.pi / 2)
+    whole = round(quarters)
+    if abs(quarters - whole) < 1e-12:
+        return ((1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0))[whole % 4]
+    return (math.cos(angle), math.sin(angle))
 
 
 def _extended(
@@ -283,6 +327,9 @@ def _label(path: Path, point: Point, *, with_distance: bool) -> tuple[str, float
         return ("EXT", swept * path.radius if with_distance else None, angle % 360.0)
     distance = math.dist(path.origin, point)
     angle = math.degrees(math.atan2(path.direction[1], path.direction[0])) % 360.0
+    if path.kind == "POLAR":
+        # A multiple of the increment, 22.5° rather than 22.499999999999996°.
+        angle = round(angle, 9) % 360.0
     return (path.kind, distance if with_distance else None, _tidy(angle))
 
 

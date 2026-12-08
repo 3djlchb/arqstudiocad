@@ -1,6 +1,7 @@
 """Point prompts (ADR 0016 D5, D6): typed in AutoCAD's syntax or picked in
 the viewport with running snaps and ORTHO; the status bar's switches."""
 
+import math
 from pathlib import Path
 
 import pytest
@@ -191,9 +192,9 @@ def test_drafting_switches_publish_and_decide_the_active_snaps() -> None:
     d.set_osnap(False)
     d.set_osnap(False)
     assert seen == [
-        DraftingChanged(True, ("END", "MID", "CEN", "INT"), True, True),
-        DraftingChanged(True, ("END", "QUA"), True, True),
-        DraftingChanged(False, ("END", "QUA"), True, True),
+        DraftingChanged(True, ("END", "MID", "CEN", "INT"), True, True, False, math.pi / 2),
+        DraftingChanged(True, ("END", "QUA"), True, True, False, math.pi / 2),
+        DraftingChanged(False, ("END", "QUA"), True, True, False, math.pi / 2),
     ]
     assert d.active_snaps() == ()
     d.set_osnap(True)

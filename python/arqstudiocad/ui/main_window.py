@@ -51,7 +51,12 @@ from arqstudiocad.core import (
     OverwritesDamagedError,
 )
 from arqstudiocad.credits import load_credits
-from arqstudiocad.drafting import snaps_from_text, snaps_text
+from arqstudiocad.drafting import (
+    polar_increment_from_text,
+    polar_increment_text,
+    snaps_from_text,
+    snaps_text,
+)
 from arqstudiocad.events import (
     ActiveDocumentChanged,
     CommandMessage,
@@ -132,6 +137,10 @@ SNAPS_SETTING = "osnap_snaps"
 #: Whether object snap tracking is on (F11): the user's, as AutoCAD keeps
 #: AUTOSNAP.
 OTRACK_SETTING = "otrack"
+#: Whether polar tracking is on (F10) and its increment angle, in degrees
+#: (milestone 02.17): the user's, as AutoCAD keeps AUTOSNAP and POLARANG.
+POLAR_SETTING = "polar"
+POLAR_INCREMENT_SETTING = "polar_increment"
 #: Initial height of the command window, in pixels.
 COMMAND_WINDOW_HEIGHT = 140
 
@@ -323,6 +332,7 @@ class MainWindow(QMainWindow):
         self.statusBar().addPermanentWidget(self.drafting_bar)
         self.addAction(self.drafting_bar.osnap_action)
         self.addAction(self.drafting_bar.otrack_action)
+        self.addAction(self.drafting_bar.polar_action)
         self.addAction(self.drafting_bar.ortho_action)
         self.drafting_bar.settings_action.triggered.connect(self.show_drafting_settings)
         # Show/Hide Lineweight: the active drawing's LWDISPLAY (ADR 0047 D1).
@@ -806,6 +816,12 @@ class MainWindow(QMainWindow):
         otrack = settings.value(OTRACK_SETTING)
         if otrack is not None:
             self.session.drafting.set_otrack(otrack not in (False, "false"))
+        polar = settings.value(POLAR_SETTING)
+        if polar is not None:
+            self.session.drafting.set_polar(polar not in (False, "false"))
+        increment = polar_increment_from_text(settings.value(POLAR_INCREMENT_SETTING))
+        if increment is not None:
+            self.session.drafting.set_polar_increment(increment)
 
     def _on_drafting_changed(self, event: DraftingChanged) -> None:
         """The running snaps changed, however: kept for the next session."""
@@ -813,6 +829,10 @@ class MainWindow(QMainWindow):
             self._settings.setValue(OSNAP_SETTING, event.osnap)
             self._settings.setValue(SNAPS_SETTING, snaps_text(event.snaps))
             self._settings.setValue(OTRACK_SETTING, event.otrack)
+            self._settings.setValue(POLAR_SETTING, event.polar)
+            self._settings.setValue(
+                POLAR_INCREMENT_SETTING, polar_increment_text(event.polar_increment)
+            )
 
     def show_ribbon_tab_order(self) -> bool:
         """RIBBONTABS, the Manage tab's Configuration: the shown discipline's tab

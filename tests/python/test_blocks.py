@@ -191,6 +191,7 @@ def test_a_drag_without_band_draws_no_rubber_band(window: MainWindow, tmp_path: 
 
     viewport = plan(window, tmp_path)  # a line (0,0)-(100,0), a circle at (50,40)
     window.session.drafting.set_osnap(False)
+    window.session.drafting.set_polar(False)  # its path would lie on the strip too
     # The band alone: the crosshair's arm would lie on the strip.
     viewport.set_crosshair(Crosshair(type="arrow"))
 
