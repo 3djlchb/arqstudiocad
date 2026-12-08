@@ -241,6 +241,11 @@ optional document tests. The same 34-input integrated matrix has 63 verified
 saves, five loss blocks and no semantic errors; only the two intended DXF rows
 change. All four strict product outputs match the independently observed
 artifacts byte for byte. Product adoption awaits PR review and merge.
+The [Surface correction](testing/surface-dxf-preservation.md) (fork
+`b4a331d`, 2026-12-07, from Codex's investigation) reads LibreDWG's R2004
+Surface edge parameters whole and saves that drawing as DXF, the last
+Surface loss; its DXF's associative network ownership and the DXF-to-DWG
+save stay open.
 Milestones 03.4 and 03.5 remain in progress.
 
 ## Phase 04 — Associative technical documentation ○
