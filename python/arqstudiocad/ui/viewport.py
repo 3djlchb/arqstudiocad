@@ -242,6 +242,7 @@ def snap_name(kind: str) -> str:
         "NEA": tr("Nearest"),
         "APP": tr("Apparent Intersection"),
         "PAR": tr("Parallel"),
+        "POLAR": tr("Polar"),
     }
     return names.get(kind, kind)
 
@@ -587,6 +588,8 @@ class Viewport(QWidget):
         self._press = self._band = None
         self._acquire_timer.stop()
         self._pending = self._tracked = None
+        if self.drafting is not None:
+            self.drafting.polar_toward = None
         self._snaps = self._quick = ()
         self._snap_index, self._every = 0, None
         if self._asking:
@@ -1138,6 +1141,9 @@ class Viewport(QWidget):
         view, the point of the XY plane under the cursor, without snaps or
         ORTHO for now; none where the plane is seen edge on."""
         pixels = self._autosnap.aperture
+        if self.drafting is not None:
+            # Set again below when polar tracking holds the cursor.
+            self.drafting.polar_toward = None
         if self._spatial:
             modes = list(self.drafting.active_snaps()) if self.drafting is not None else []
             (x, y), reach = self._physical(position), pixels * self.devicePixelRatioF()
@@ -1179,7 +1185,17 @@ class Viewport(QWidget):
         self._aimed_at = position
         switches = self.drafting.tracking(snaps) if self.drafting is not None else _NO_TRACKING
         self._watch(world, aperture, found, switches)
-        tracked = self._track(world, aperture, switches) if found is None else None
+        polar = (
+            self.drafting.polar_increment
+            if self.drafting is not None and self.drafting.polar
+            else None
+        )
+        tracked = self._track(world, aperture, switches, polar) if found is None else None
+        on_polar = tracked is not None and any(
+            isinstance(p, LinePath) and p.kind == "POLAR" for p in tracked.paths
+        )
+        if self.drafting is not None and tracked is not None and on_polar:
+            self.drafting.polar_toward = tracked.point
         if found is not None:
             target = found.point
         elif tracked is not None:
@@ -1249,15 +1265,21 @@ class Viewport(QWidget):
     # Object snap tracking (milestone 02.16)
 
     def _track(
-        self, world: Point, aperture: float, switches: tuple[bool, bool, bool]
+        self,
+        world: Point,
+        aperture: float,
+        switches: tuple[bool, bool, bool],
+        polar: float | None = None,
     ) -> Tracked | None:
         """Where tracking takes the point; ``switches``: object snap
-        tracking, Extension and Parallel, each on or off."""
+        tracking, Extension and Parallel, each on or off; ``polar``: polar
+        tracking's increment, None while it is off (milestone 02.17)."""
         otrack, ext, par = switches
-        if not (otrack or ext or par) or not self._tracker.acquired:
+        tracks_acquired = (otrack or ext or par) and bool(self._tracker.acquired)
+        if not tracks_acquired and (polar is None or self._base is None):
             return None
         return self._tracker.track(
-            world, aperture, otrack=otrack, ext=ext, par=par, base=self._base
+            world, aperture, otrack=otrack, ext=ext, par=par, base=self._base, polar=polar
         )
 
     def _watch(

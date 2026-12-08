@@ -145,8 +145,24 @@ camera's transform, so hovering and selecting never re-render the drawing.
   command line; the one stepped to stays while the cursor rests on the
   same snaps, and a click takes it.
 - **ORTHO**, on and off with **F8** and from the status bar, keeps the next
-  point horizontal or vertical from the last one. Polar tracking comes
-  later (milestone 02.17).
+  point horizontal or vertical from the last one.
+- **Polar tracking** *(milestone 02.17, PR 1, 2026-12-07)*, on and off with
+  **F10** and from the status bar, on at first; ORTHO and polar tracking
+  turn each other off, as AutoCAD's. With a last point, the cursor near a
+  multiple of the **increment angle** (`POLARANG`, 90° at first; the
+  status bar button's right-click menu offers AutoCAD's 90, 45, 30, 22.5,
+  18, 15, 10 and 5), counted counterclockwise from the X axis, goes onto
+  that path, drawn dotted, with the tooltip `Polar: 70 < 90°`; along the
+  axes the point keeps its other coordinate exactly. A distance typed
+  alone then follows the path, not the cursor. A snap point wins over the
+  path; an acquired point's path crossing it near the cursor gives the
+  crossing, and one lying along it is named instead. On and the
+  increment are the user's, kept with the application's settings as
+  AutoCAD keeps `AUTOSNAP` and `POLARANG`, the increment in degrees.
+  Additional angles, angles measured from the last segment and object
+  snap tracking along the polar angles come with the Drafting Settings
+  window's Polar Tracking tab (PR 2); PolarSnap, a kind of snap (F9),
+  with the grid and snap (milestone 02.18; maintainer, 2026-12-07).
 - **Object snap tracking** *(milestone 02.16, 2026-12-07)*, on and off with
   **F11**, from the status bar and in Drafting Settings, on at first and
   kept in the user's settings as AutoCAD keeps `AUTOSNAP`:

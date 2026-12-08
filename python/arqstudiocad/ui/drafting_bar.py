@@ -1,24 +1,27 @@
 """The status bar's drafting switches (ADR 0016 D5): running object snaps
-(F3; a right click chooses which), object snap tracking (F11) and ORTHO
-(F8), shown and changed as the
+(F3; a right click chooses which), object snap tracking (F11), polar
+tracking (F10; a right click chooses its increment angle, milestone 02.17)
+and ORTHO (F8), shown and changed as the
 session's :class:`~arqstudiocad.drafting.Drafting` says; the active
 drawing's Show/Hide Lineweight (ADR 0047 D1); and Show/Hide Transparency,
 the user's (ADR 0048 D1). Each shows its
 icon where the theme has one, and while on, the panels' selection focus,
 as the ribbon's toggles (maintainer, 2026-10-25)."""
 
+import math
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import QHBoxLayout, QMenu, QToolButton, QWidget
 
-from arqstudiocad.drafting import Drafting
+from arqstudiocad.drafting import POLAR_INCREMENTS, Drafting
 from arqstudiocad.events import DraftingChanged
 from arqstudiocad.i18n import tr
 from arqstudiocad.points import SNAP_KEYS
 from arqstudiocad.ui.command_icons import drafting_icon
 from arqstudiocad.ui.event_bridge import QtEventBridge
+from arqstudiocad.ui.number_format import number_locale
 from arqstudiocad.ui.panel_style import toggle_focus_style
 from arqstudiocad.ui.popup import popup
 from arqstudiocad.ui.theme import Theme
@@ -29,8 +32,8 @@ if TYPE_CHECKING:
 
 
 class DraftingBar(QWidget):
-    """OSNAP, OTRACK and ORTHO buttons; their actions carry F3, F11 and F8,
-    so the window that adds them gets the shortcuts."""
+    """OSNAP, OTRACK, POLAR and ORTHO buttons; their actions carry F3, F11,
+    F10 and F8, so the window that adds them gets the shortcuts."""
 
     def __init__(
         self, drafting: Drafting, events: QtEventBridge, parent: QWidget | None = None
@@ -50,6 +53,12 @@ class DraftingBar(QWidget):
         self.otrack_action.setShortcut(QKeySequence(Qt.Key.Key_F11))
         self.otrack_action.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
         self.otrack_action.toggled.connect(drafting.set_otrack)
+
+        self.polar_action = QAction(self)
+        self.polar_action.setCheckable(True)
+        self.polar_action.setShortcut(QKeySequence(Qt.Key.Key_F10))
+        self.polar_action.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
+        self.polar_action.toggled.connect(drafting.set_polar)
 
         self.ortho_action = QAction(self)
         self.ortho_action.setCheckable(True)
@@ -76,11 +85,29 @@ class DraftingBar(QWidget):
         self.osnap_button.customContextMenuRequested.connect(
             lambda at: popup(self.snaps_menu, self.osnap_button.mapToGlobal(at))
         )
+        # Polar tracking's increment: a menu on the POLAR button's right
+        # click, AutoCAD's angles, one checked.
+        self.polar_menu = QMenu(self)
+        self.polar_menu.setObjectName("polar_menu")
+        self.increment_actions: dict[float, QAction] = {}
+        for degrees in POLAR_INCREMENTS:
+            action = self.polar_menu.addAction("")
+            action.setCheckable(True)
+            action.triggered.connect(lambda _checked=False, d=degrees: self._choose_increment(d))
+            self.increment_actions[degrees] = action
+
         self.otrack_button = QToolButton()
         self.otrack_button.setDefaultAction(self.otrack_action)
+        self.polar_button = QToolButton()
+        self.polar_button.setDefaultAction(self.polar_action)
+        self.polar_button.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.polar_button.customContextMenuRequested.connect(
+            lambda at: popup(self.polar_menu, self.polar_button.mapToGlobal(at))
+        )
         self.ortho_button = QToolButton()
         self.ortho_button.setDefaultAction(self.ortho_action)
-        for button in (self.osnap_button, self.otrack_button, self.ortho_button):
+        buttons = (self.osnap_button, self.otrack_button, self.polar_button, self.ortho_button)
+        for button in buttons:
             button.setIconSize(QSize(18, 18))
             # On: the selection focus, as a ribbon toggle's (ADR 0025 D2).
             button.setStyleSheet(toggle_focus_style())
@@ -90,9 +117,20 @@ class DraftingBar(QWidget):
         layout.setSpacing(2)
         layout.addWidget(self.osnap_button)
         layout.addWidget(self.otrack_button)
+        # AutoCAD's order, read from the right: ORTHO, POLAR, OTRACK, OSNAP.
+        layout.addWidget(self.polar_button)
         layout.addWidget(self.ortho_button)
 
-        self._show(DraftingChanged(drafting.osnap, drafting.snaps, drafting.ortho, drafting.otrack))
+        self._show(
+            DraftingChanged(
+                drafting.osnap,
+                drafting.snaps,
+                drafting.ortho,
+                drafting.otrack,
+                drafting.polar,
+                drafting.polar_increment,
+            )
+        )
         events.drafting_changed.connect(self._show)
         self.retranslate()
 
@@ -103,6 +141,7 @@ class DraftingBar(QWidget):
         for switch, action, button in (
             ("OSNAP", self.osnap_action, self.osnap_button),
             ("OTRACK", self.otrack_action, self.otrack_button),
+            ("POLAR", self.polar_action, self.polar_button),
             ("ORTHO", self.ortho_action, self.ortho_button),
         ):
             icon = drafting_icon(switch, theme)
@@ -120,6 +159,12 @@ class DraftingBar(QWidget):
         self.otrack_action.setToolTip(
             tr("Object snap tracking (F11): pause over a snap point to track from it.")
         )
+        self.polar_action.setText(tr("POLAR"))
+        self.polar_action.setToolTip(
+            tr("Polar tracking (F10). Right-click to choose its increment angle.")
+        )
+        for degrees, action in self.increment_actions.items():
+            action.setText(number_locale().toString(degrees, "g", 10) + "°")
         self.ortho_action.setText(tr("ORTHO"))
         self.ortho_action.setToolTip(tr("Orthogonal mode (F8)"))
         for key, action in self.snap_actions.items():
@@ -131,6 +176,7 @@ class DraftingBar(QWidget):
         for action, on in [
             (self.osnap_action, event.osnap),
             (self.otrack_action, event.otrack),
+            (self.polar_action, event.polar),
             (self.ortho_action, event.ortho),
         ]:
             action.blockSignals(True)
@@ -140,6 +186,16 @@ class DraftingBar(QWidget):
             action.blockSignals(True)
             action.setChecked(key in event.snaps)
             action.blockSignals(False)
+        # The increment checked when it is one of the menu's; none otherwise.
+        shown = math.degrees(event.polar_increment)
+        for degrees, action in self.increment_actions.items():
+            action.setChecked(math.isclose(degrees, shown, rel_tol=1e-12))
+
+    def _choose_increment(self, degrees: float) -> None:
+        """An angle of the POLAR menu chosen: it stays checked, chosen
+        again too, and the others are unchecked when it changes."""
+        self._drafting.set_polar_increment(math.radians(degrees))
+        self.increment_actions[degrees].setChecked(True)
 
     def _choose_snaps(self) -> None:
         self._drafting.set_snaps(

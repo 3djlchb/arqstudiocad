@@ -838,8 +838,9 @@ class CommandRunner:
                 return
         try:
             # A distance alone goes where the cursor points, kept
-            # horizontal or vertical under ORTHO, as AutoCAD's.
-            toward = drafting.cursor
+            # horizontal or vertical under ORTHO, or along the polar path
+            # the cursor is on, as AutoCAD's.
+            toward = drafting.polar_toward or drafting.cursor
             if drafting.ortho and prompt.base is not None and toward is not None:
                 toward = ortho(prompt.base, toward)
             point = (
