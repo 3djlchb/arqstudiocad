@@ -1,7 +1,6 @@
 """Point prompts (ADR 0016 D5, D6): typed in AutoCAD's syntax or picked in
 the viewport with running snaps and ORTHO; the status bar's switches."""
 
-import math
 from pathlib import Path
 
 import pytest
@@ -28,6 +27,7 @@ from arqstudiocad.events import (
 )
 from arqstudiocad.i18n import set_language
 from arqstudiocad.session import Session
+from arqstudiocad.tracking import PolarSettings
 from arqstudiocad.ui.main_window import MainWindow
 from arqstudiocad.ui.panel_style import SELECTION_BACKGROUND
 from arqstudiocad.ui.viewport import Viewport
@@ -192,9 +192,9 @@ def test_drafting_switches_publish_and_decide_the_active_snaps() -> None:
     d.set_osnap(False)
     d.set_osnap(False)
     assert seen == [
-        DraftingChanged(True, ("END", "MID", "CEN", "INT"), True, True, False, math.pi / 2),
-        DraftingChanged(True, ("END", "QUA"), True, True, False, math.pi / 2),
-        DraftingChanged(False, ("END", "QUA"), True, True, False, math.pi / 2),
+        DraftingChanged(True, ("END", "MID", "CEN", "INT"), True, True, False, PolarSettings()),
+        DraftingChanged(True, ("END", "QUA"), True, True, False, PolarSettings()),
+        DraftingChanged(False, ("END", "QUA"), True, True, False, PolarSettings()),
     ]
     assert d.active_snaps() == ()
     d.set_osnap(True)

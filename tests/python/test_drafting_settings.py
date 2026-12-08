@@ -14,7 +14,7 @@ from arqstudiocad.events import EventBus
 from arqstudiocad.i18n import set_language, tr
 from arqstudiocad.points import DEFAULT_SNAPS, SNAP_KEYS
 from arqstudiocad.ui import main_window as main_window_module
-from arqstudiocad.ui.drafting_settings_dialog import DraftingSettingsDialog
+from arqstudiocad.ui.drafting_settings_dialog import OBJECT_SNAP_TAB, DraftingSettingsDialog
 from arqstudiocad.ui.main_window import OSNAP_SETTING, SNAPS_SETTING, MainWindow
 
 # How the settings keep the running snaps, no Qt
@@ -46,7 +46,8 @@ def test_the_tab_shows_the_running_snaps(qtbot: QtBot, drafting: Drafting) -> No
     drafting.set_osnap(False)
     dialog = DraftingSettingsDialog(drafting)
     qtbot.addWidget(dialog)
-    assert dialog.tabs.tabText(0) == "Object Snap"
+    assert dialog.tabs.tabText(1) == "Object Snap"
+    assert dialog.tabs.currentIndex() == 1, "DSETTINGS opens at it"
     assert not dialog.osnap_box.isChecked()
     assert list(dialog.snap_boxes) == list(SNAP_KEYS)
     assert dialog.chosen() == DEFAULT_SNAPS
@@ -89,7 +90,7 @@ def test_the_window_in_spanish(qtbot: QtBot, drafting: Drafting) -> None:
         dialog = DraftingSettingsDialog(drafting)
         qtbot.addWidget(dialog)
         assert dialog.windowTitle() == "Parámetros de dibujo"
-        assert dialog.tabs.tabText(0) == "Referencia a objetos"
+        assert dialog.tabs.tabText(1) == "Referencia a objetos"
         assert dialog.osnap_box.text() == "Referencia a objetos activada (F3)"
     finally:
         set_language("en")
@@ -119,12 +120,12 @@ def test_the_tools_menu_offers_it(window: MainWindow) -> None:
 
 
 @pytest.fixture
-def opened(monkeypatch: pytest.MonkeyPatch) -> list[Drafting]:
-    """The windows opened, by the drafting they were given."""
-    shown: list[Drafting] = []
+def opened(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Drafting, str]]:
+    """The windows opened, by the drafting they were given and the tab."""
+    shown: list[tuple[Drafting, str]] = []
 
-    def ask(_parent: object, drafting: Drafting) -> bool:
-        shown.append(drafting)
+    def ask(_parent: object, drafting: Drafting, tab: str = OBJECT_SNAP_TAB) -> bool:
+        shown.append((drafting, tab))
         return True
 
     monkeypatch.setattr(main_window_module, "ask_drafting_settings", ask)
@@ -132,16 +133,16 @@ def opened(monkeypatch: pytest.MonkeyPatch) -> list[Drafting]:
 
 
 def test_the_osnap_buttons_menu_ends_with_its_settings(
-    window: MainWindow, opened: list[Drafting]
+    window: MainWindow, opened: list[tuple[Drafting, str]]
 ) -> None:
     bar = window.drafting_bar
     assert bar.snaps_menu.actions()[-1] is bar.settings_action
     bar.settings_action.trigger()
-    assert opened == [window.session.drafting]
+    assert opened == [(window.session.drafting, OBJECT_SNAP_TAB)]
 
 
 def test_the_snap_menus_item_opens_it_without_ending_the_command(
-    qtbot: QtBot, window: MainWindow, opened: list[Drafting]
+    qtbot: QtBot, window: MainWindow, opened: list[tuple[Drafting, str]]
 ) -> None:
     window.show()
     qtbot.waitExposed(window)
@@ -160,7 +161,7 @@ def test_the_snap_menus_item_opens_it_without_ending_the_command(
     assert item.objectName() == "DSETTINGS"
     item.trigger()
     menu.close()
-    assert opened == [window.session.drafting]
+    assert opened == [(window.session.drafting, OBJECT_SNAP_TAB)]
     assert window.runner.active == "LINE", "as AutoCAD's transparent 'DSETTINGS"
 
 

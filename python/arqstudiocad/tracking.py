@@ -8,14 +8,17 @@ takes the point.
   pausing over it again lets it go. At most :data:`MAX_ACQUIRED` are kept,
   the oldest dropped first, until the command ends.
 - With OTRACK on, each acquired point gives a horizontal and a vertical
-  **alignment path** (AutoCAD's "Track orthogonally only").
+  **alignment path** (AutoCAD's "Track orthogonally only"), or, while
+  polar tracking is on and set to, a path at each polar angle ("Track
+  using all polar angle settings").
 - With Extension, an endpoint acquired at the end of a line or an arc also
   gives the line's extension past it, or the arc's around its circle.
 - With Parallel, pausing over a line acquires its direction; once there is
   a last point, the path through it parallel to the line is offered.
 - With polar tracking, the last point gives a path at each multiple of
-  the increment angle, from the X axis; only the one nearest the cursor's
-  direction is offered.
+  the increment angle and, when they are used, at each additional angle;
+  counted from the X axis, or from the last segment when measured
+  relative to it; only the one nearest the cursor's direction is offered.
 - A path within the aperture of the cursor takes the point onto it; where
   two paths cross, near the cursor, the point goes to their crossing.
 
@@ -30,6 +33,9 @@ from arqstudiocad.points import Point
 
 #: The tracking points kept at once, as AutoCAD's.
 MAX_ACQUIRED = 7
+
+#: The additional polar angles kept at once, as AutoCAD's.
+MAX_ADDITIONAL = 10
 
 #: How close two directions are to be parallel (radians, sine of the angle).
 _PARALLEL = 1e-9
@@ -79,15 +85,35 @@ type Acquired = AcquiredPoint | AcquiredParallel
 
 
 @dataclass(frozen=True, slots=True)
+class PolarSettings:
+    """Polar tracking's angles, as AutoCAD's ``POLARANG``, ``POLARADDANG``
+    and ``POLARMODE``, in radians: the ``increment``, whose multiples are
+    tracked; the ``additional`` angles, tracked alone, not their multiples,
+    when ``use_additional``; whether they are measured ``relative`` to the
+    last segment rather than the X axis; and whether object snap tracking
+    follows them (``track_all``) rather than only the horizontal and the
+    vertical."""
+
+    increment: float = math.pi / 2
+    additional: tuple[float, ...] = ()
+    use_additional: bool = False
+    relative: bool = False
+    track_all: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class LinePath:
     """A straight alignment path from ``origin`` along ``direction`` (a unit
     vector), to the tracked point. ``kind``: what it follows, a snap key
-    (OTRACK from that snap's point), ``EXT``, ``PAR`` or ``POLAR`` (from
-    the last point)."""
+    (OTRACK from that snap's point), ``EXT``, ``PAR``, ``POLAR`` or
+    ``RELPOLAR`` (from the last point, measured from the X axis or from the
+    last segment). ``reference``: the angle its own is shown from, the last
+    segment's for ``RELPOLAR``."""
 
     kind: str
     origin: Point
     direction: Point
+    reference: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,16 +172,22 @@ class Tracker:
         ext: bool,
         par: bool,
         base: Point | None,
-        polar: float | None = None,
+        polar: PolarSettings | None = None,
+        segment: tuple[Point, Point] | None = None,
     ) -> Tracked | None:
         """Where the point goes with the cursor at ``cursor``, or None if no
         path is within ``aperture``. ``base``: the last point, which
         Parallel and polar tracking track from; ``polar``: polar tracking's
-        increment in radians, None while it is off."""
+        angles, None while it is off; ``segment``: the last segment, which
+        relative polar angles are measured from."""
         near: list[tuple[float, Point, Path]] = []
         for item in self._acquired:
             if isinstance(item, AcquiredPoint):
-                if otrack:
+                if otrack and polar is not None and polar.track_all:
+                    found = _polar(item.point, item.kind, polar, None, cursor, aperture)
+                    if found is not None:
+                        near.append(found)
+                elif otrack:
                     for direction in ((1.0, 0.0), (0.0, 1.0)):
                         found = _along(LinePath(item.kind, item.point, direction), cursor, aperture)
                         if found is not None:
@@ -173,7 +205,9 @@ class Tracker:
         # Last, so that a path of the acquired points lying along the polar
         # one is named instead: Extension or Parallel says more.
         if polar is not None and base is not None:
-            found = _polar(base, polar, cursor, aperture)
+            reference = _segment_angle(segment) if polar.relative else None
+            kind = "POLAR" if reference is None else "RELPOLAR"
+            found = _polar(base, kind, polar, reference, cursor, aperture)
             if found is not None:
                 near.append(found)
         if not near:
@@ -202,30 +236,59 @@ def _along(path: LinePath, cursor: Point, aperture: float) -> tuple[float, Point
     if off > aperture or abs(t) <= aperture:
         return None
     if t < 0:  # the path runs the way the cursor went
-        path = LinePath(path.kind, path.origin, (-dx, -dy))
+        path = LinePath(path.kind, path.origin, (-dx, -dy), path.reference)
         t, dx, dy = -t, -dx, -dy
     return off, (ox + t * dx, oy + t * dy), path
 
 
 def _polar(
-    base: Point, increment: float, cursor: Point, aperture: float
+    origin: Point,
+    kind: str,
+    polar: PolarSettings,
+    reference: float | None,
+    cursor: Point,
+    aperture: float,
 ) -> tuple[float, Point, Path] | None:
-    """The cursor taken onto the polar path nearest its direction from
-    ``base``, if it is within the aperture of it, and away from ``base``."""
-    angle = math.atan2(cursor[1] - base[1], cursor[0] - base[0]) % math.tau
-    # The multiples on either side, counted counterclockwise from the X
-    # axis up to a turn: past the last one comes 0°, not another multiple,
-    # when the increment does not divide the turn.
+    """The cursor taken onto the polar path from ``origin`` nearest its
+    direction, if it is within the aperture of it, and away from
+    ``origin``. The angles are counted from ``reference``, the X axis when
+    None."""
+    start = 0.0 if reference is None else reference
+    angle = (math.atan2(cursor[1] - origin[1], cursor[0] - origin[0]) - start) % math.tau
+    # The multiples on either side, counted counterclockwise up to a turn:
+    # past the last one comes 0°, not another multiple, when the increment
+    # does not divide the turn.
+    increment = polar.increment
     below = math.floor(angle / increment) * increment
     above = min(below + increment, math.tau)
     nearest = below if angle - below <= above - angle else above
-    direction = _direction(nearest)
+    if polar.use_additional:
+        for extra in polar.additional:
+            if _apart(extra, angle) < _apart(nearest, angle):
+                nearest = extra
+    direction = _direction(start + nearest)
     dx, dy = direction
-    t = (cursor[0] - base[0]) * dx + (cursor[1] - base[1]) * dy
-    off = abs((cursor[0] - base[0]) * dy - (cursor[1] - base[1]) * dx)
+    t = (cursor[0] - origin[0]) * dx + (cursor[1] - origin[1]) * dy
+    off = abs((cursor[0] - origin[0]) * dy - (cursor[1] - origin[1]) * dx)
     if off > aperture or t <= aperture:
         return None
-    return off, (base[0] + t * dx, base[1] + t * dy), LinePath("POLAR", base, direction)
+    path = LinePath(kind, origin, direction, start)
+    return off, (origin[0] + t * dx, origin[1] + t * dy), path
+
+
+def _apart(a: float, b: float) -> float:
+    """How far apart two angles are, either way round (radians)."""
+    return abs(_signed_angle(a, b))
+
+
+def _segment_angle(segment: tuple[Point, Point] | None) -> float | None:
+    """The direction of the last segment, None without one."""
+    if segment is None:
+        return None
+    (ax, ay), (bx, by) = segment
+    if (ax, ay) == (bx, by):
+        return None
+    return math.atan2(by - ay, bx - ax)
 
 
 def _direction(angle: float) -> Point:
@@ -308,7 +371,7 @@ def _toward(path: LinePath, point: Point) -> LinePath:
     """``path`` pointing from its origin to ``point``."""
     (ox, oy), (dx, dy) = path.origin, path.direction
     if (point[0] - ox) * dx + (point[1] - oy) * dy < 0:
-        return LinePath(path.kind, path.origin, (-dx, -dy))
+        return LinePath(path.kind, path.origin, (-dx, -dy), path.reference)
     return path
 
 
@@ -326,10 +389,10 @@ def _label(path: Path, point: Point, *, with_distance: bool) -> tuple[str, float
         angle = math.degrees(math.atan2(point[1] - cy, point[0] - cx))
         return ("EXT", swept * path.radius if with_distance else None, angle % 360.0)
     distance = math.dist(path.origin, point)
-    angle = math.degrees(math.atan2(path.direction[1], path.direction[0])) % 360.0
-    if path.kind == "POLAR":
-        # A multiple of the increment, 22.5° rather than 22.499999999999996°.
-        angle = round(angle, 9) % 360.0
+    angle = math.degrees(math.atan2(path.direction[1], path.direction[0]) - path.reference)
+    # A multiple of the increment, 22.5° rather than 22.499999999999996°;
+    # nothing shown, with ten significant digits, is lost.
+    angle = round(angle % 360.0, 9) % 360.0
     return (path.kind, distance if with_distance else None, _tidy(angle))
 
 

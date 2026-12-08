@@ -95,6 +95,11 @@ class DraftingBar(QWidget):
             action.setCheckable(True)
             action.triggered.connect(lambda _checked=False, d=degrees: self._choose_increment(d))
             self.increment_actions[degrees] = action
+        # Its last item opens Drafting Settings at the Polar Tracking tab,
+        # as AutoCAD's.
+        self.polar_menu.addSeparator()
+        self.polar_settings_action = self.polar_menu.addAction("")
+        self.polar_settings_action.setObjectName("polar_tracking_settings")
 
         self.otrack_button = QToolButton()
         self.otrack_button.setDefaultAction(self.otrack_action)
@@ -128,7 +133,7 @@ class DraftingBar(QWidget):
                 drafting.ortho,
                 drafting.otrack,
                 drafting.polar,
-                drafting.polar_increment,
+                drafting.polar_settings,
             )
         )
         events.drafting_changed.connect(self._show)
@@ -165,6 +170,7 @@ class DraftingBar(QWidget):
         )
         for degrees, action in self.increment_actions.items():
             action.setText(number_locale().toString(degrees, "g", 10) + "°")
+        self.polar_settings_action.setText(tr("&Tracking Settings…"))
         self.ortho_action.setText(tr("ORTHO"))
         self.ortho_action.setToolTip(tr("Orthogonal mode (F8)"))
         for key, action in self.snap_actions.items():
@@ -187,7 +193,7 @@ class DraftingBar(QWidget):
             action.setChecked(key in event.snaps)
             action.blockSignals(False)
         # The increment checked when it is one of the menu's; none otherwise.
-        shown = math.degrees(event.polar_increment)
+        shown = math.degrees(event.polar_settings.increment)
         for degrees, action in self.increment_actions.items():
             action.setChecked(math.isclose(degrees, shown, rel_tol=1e-12))
 

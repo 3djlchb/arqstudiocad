@@ -112,6 +112,7 @@ from arqstudiocad.tracking import (
     ArcPath,
     LineExtension,
     LinePath,
+    PolarSettings,
     Tracked,
     Tracker,
 )
@@ -243,6 +244,7 @@ def snap_name(kind: str) -> str:
         "APP": tr("Apparent Intersection"),
         "PAR": tr("Parallel"),
         "POLAR": tr("Polar"),
+        "RELPOLAR": tr("Relative Polar"),
     }
     return names.get(kind, kind)
 
@@ -423,6 +425,10 @@ class Viewport(QWidget):
         self._acquire_timer.setSingleShot(True)
         self._acquire_timer.setInterval(ACQUIRE_MS)
         self._acquire_timer.timeout.connect(self._acquire)
+        # The command's last segment, from the base before to the base now,
+        # which relative polar angles are measured from (milestone 02.17).
+        self._previous_base: Point | None = None
+        self._segment: tuple[Point, Point] | None = None
         # Grips of the selection, and the one being edited.
         self._grips: tuple[CadGrip, ...] = ()
         self._hot: CadGrip | None = None
@@ -565,6 +571,10 @@ class Viewport(QWidget):
         """A command asks for a point, from ``base`` if it has one; ``drag``
         follows the cursor from it."""
         self.end_point()
+        if base is not None and not spatial:
+            if self._previous_base is not None and base != self._previous_base:
+                self._segment = (self._previous_base, base)
+            self._previous_base = base
         self._asking, self._base, self._dragged = True, base, drag
         self._spatial = spatial
         self._polygon_points = polygon
@@ -1186,13 +1196,13 @@ class Viewport(QWidget):
         switches = self.drafting.tracking(snaps) if self.drafting is not None else _NO_TRACKING
         self._watch(world, aperture, found, switches)
         polar = (
-            self.drafting.polar_increment
+            self.drafting.polar_settings
             if self.drafting is not None and self.drafting.polar
             else None
         )
         tracked = self._track(world, aperture, switches, polar) if found is None else None
         on_polar = tracked is not None and any(
-            isinstance(p, LinePath) and p.kind == "POLAR" for p in tracked.paths
+            isinstance(p, LinePath) and p.kind in ("POLAR", "RELPOLAR") for p in tracked.paths
         )
         if self.drafting is not None and tracked is not None and on_polar:
             self.drafting.polar_toward = tracked.point
@@ -1269,7 +1279,7 @@ class Viewport(QWidget):
         world: Point,
         aperture: float,
         switches: tuple[bool, bool, bool],
-        polar: float | None = None,
+        polar: PolarSettings | None = None,
     ) -> Tracked | None:
         """Where tracking takes the point; ``switches``: object snap
         tracking, Extension and Parallel, each on or off; ``polar``: polar
@@ -1279,7 +1289,14 @@ class Viewport(QWidget):
         if not tracks_acquired and (polar is None or self._base is None):
             return None
         return self._tracker.track(
-            world, aperture, otrack=otrack, ext=ext, par=par, base=self._base, polar=polar
+            world,
+            aperture,
+            otrack=otrack,
+            ext=ext,
+            par=par,
+            base=self._base,
+            polar=polar,
+            segment=self._segment,
         )
 
     def _watch(
@@ -1356,8 +1373,10 @@ class Viewport(QWidget):
         return self._tracked
 
     def clear_tracking(self) -> None:
-        """The command ended: nothing stays acquired, as AutoCAD's."""
+        """The command ended: nothing stays acquired, nor its last
+        segment, as AutoCAD's."""
         self._tracker.clear()
+        self._previous_base = self._segment = None
         self._acquire_timer.stop()
         self._pending = self._tracked = None
         self.update()
