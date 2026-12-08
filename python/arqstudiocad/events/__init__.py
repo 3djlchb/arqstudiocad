@@ -21,6 +21,7 @@ from typing import Literal
 
 from arqstudiocad.core import CadBounds2, CadChangeSet
 from arqstudiocad.splines import SplineShape
+from arqstudiocad.tracking import PolarSettings
 
 __all__ = [
     "ActiveDocumentChanged",
@@ -263,15 +264,15 @@ class CommandPrompt(Event):
 @dataclass(frozen=True, slots=True)
 class DraftingChanged(Event):
     """The running object snaps (on and which, by AutoCAD's key), ORTHO,
-    object snap tracking or polar tracking (on, and its increment in
-    radians) changed (ADR 0016 D5, milestone 02.17)."""
+    object snap tracking or polar tracking (on, and its angles) changed
+    (ADR 0016 D5, milestone 02.17)."""
 
     osnap: bool
     snaps: tuple[str, ...]
     ortho: bool
     otrack: bool
     polar: bool
-    polar_increment: float
+    polar_settings: PolarSettings
 
 
 @dataclass(frozen=True, slots=True)

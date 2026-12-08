@@ -159,10 +159,21 @@ camera's transform, so hovering and selecting never re-render the drawing.
   crossing, and one lying along it is named instead. On and the
   increment are the user's, kept with the application's settings as
   AutoCAD keeps `AUTOSNAP` and `POLARANG`, the increment in degrees.
-  Additional angles, angles measured from the last segment and object
-  snap tracking along the polar angles come with the Drafting Settings
-  window's Polar Tracking tab (PR 2); PolarSnap, a kind of snap (F9),
-  with the grid and snap (milestone 02.18; maintainer, 2026-12-07).
+  The Drafting Settings window's **Polar Tracking tab** *(PR 2,
+  2026-12-08)*, before Object Snap as AutoCAD's, opened by the POLAR
+  menu's last item, Tracking Settings: polar tracking on; the increment,
+  AutoCAD's eight offered or any typed above 0° and below 360°; up to ten
+  **additional angles** (`POLARADDANG`), each tracked alone, not its
+  multiples, while used, added with New and edited in place, taken off
+  with Delete; **object snap tracking** only horizontal and vertical, or
+  along every polar angle while polar tracking is on (`POLARMODE`'s
+  "track using all polar angle settings"), measured from the X axis; and
+  the polar angles measured **absolute** or **relative to the last
+  segment**, the one between the command's last two points, from the X
+  axis while there is none, with the tooltip `Relative Polar: 10 < 90°`.
+  An angle that is not one keeps the window open, saying which. All are
+  the user's, as AutoCAD keeps them. PolarSnap, a kind of snap (F9),
+  comes with the grid and snap (milestone 02.18; maintainer, 2026-12-07).
 - **Object snap tracking** *(milestone 02.16, 2026-12-07)*, on and off with
   **F11**, from the status bar and in Drafting Settings, on at first and
   kept in the user's settings as AutoCAD keeps `AUTOSNAP`:

@@ -52,6 +52,8 @@ from arqstudiocad.core import (
 )
 from arqstudiocad.credits import load_credits
 from arqstudiocad.drafting import (
+    additional_angles_from_text,
+    additional_angles_text,
     polar_increment_from_text,
     polar_increment_text,
     snaps_from_text,
@@ -98,7 +100,11 @@ from arqstudiocad.ui.command_window import CommandWindow
 from arqstudiocad.ui.context_menu import inside, model_space_menu
 from arqstudiocad.ui.document_tabs import DocumentTabs
 from arqstudiocad.ui.drafting_bar import DraftingBar, LineweightSwitch, TransparencySwitch
-from arqstudiocad.ui.drafting_settings_dialog import ask_drafting_settings
+from arqstudiocad.ui.drafting_settings_dialog import (
+    OBJECT_SNAP_TAB,
+    POLAR_TAB,
+    ask_drafting_settings,
+)
 from arqstudiocad.ui.event_bridge import QtEventBridge
 from arqstudiocad.ui.history_panel import HistoryPanel
 from arqstudiocad.ui.layers_panel import LayersPanel
@@ -141,6 +147,14 @@ OTRACK_SETTING = "otrack"
 #: (milestone 02.17): the user's, as AutoCAD keeps AUTOSNAP and POLARANG.
 POLAR_SETTING = "polar"
 POLAR_INCREMENT_SETTING = "polar_increment"
+#: The rest of the Polar Tracking tab, the user's too, as AutoCAD keeps
+#: POLARADDANG and POLARMODE: the additional angles in degrees, whether
+#: they are used, whether angles are measured from the last segment and
+#: whether object snap tracking follows every polar angle.
+POLAR_ADDITIONAL_SETTING = "polar_additional"
+POLAR_USE_ADDITIONAL_SETTING = "polar_use_additional"
+POLAR_RELATIVE_SETTING = "polar_relative"
+OTRACK_POLAR_SETTING = "otrack_polar"
 #: Initial height of the command window, in pixels.
 COMMAND_WINDOW_HEIGHT = 140
 
@@ -334,7 +348,10 @@ class MainWindow(QMainWindow):
         self.addAction(self.drafting_bar.otrack_action)
         self.addAction(self.drafting_bar.polar_action)
         self.addAction(self.drafting_bar.ortho_action)
-        self.drafting_bar.settings_action.triggered.connect(self.show_drafting_settings)
+        self.drafting_bar.settings_action.triggered.connect(lambda: self.show_drafting_settings())
+        self.drafting_bar.polar_settings_action.triggered.connect(
+            lambda: self.show_drafting_settings(POLAR_TAB)
+        )
         # Show/Hide Lineweight: the active drawing's LWDISPLAY (ADR 0047 D1).
         self.lineweight_switch = LineweightSwitch(self.session, self.events)
         self.statusBar().addPermanentWidget(self.lineweight_switch)
@@ -819,9 +836,26 @@ class MainWindow(QMainWindow):
         polar = settings.value(POLAR_SETTING)
         if polar is not None:
             self.session.drafting.set_polar(polar not in (False, "false"))
+        polar_settings = self.session.drafting.polar_settings
         increment = polar_increment_from_text(settings.value(POLAR_INCREMENT_SETTING))
         if increment is not None:
-            self.session.drafting.set_polar_increment(increment)
+            polar_settings = replace(polar_settings, increment=increment)
+        additional = additional_angles_from_text(settings.value(POLAR_ADDITIONAL_SETTING))
+        if additional is not None:
+            polar_settings = replace(polar_settings, additional=additional)
+
+        def switch(key: str, kept: bool) -> bool:
+            value = settings.value(key)
+            # An INI file keeps it as text.
+            return kept if value is None else value not in (False, "false")
+
+        polar_settings = replace(
+            polar_settings,
+            use_additional=switch(POLAR_USE_ADDITIONAL_SETTING, polar_settings.use_additional),
+            relative=switch(POLAR_RELATIVE_SETTING, polar_settings.relative),
+            track_all=switch(OTRACK_POLAR_SETTING, polar_settings.track_all),
+        )
+        self.session.drafting.set_polar_settings(polar_settings)
 
     def _on_drafting_changed(self, event: DraftingChanged) -> None:
         """The running snaps changed, however: kept for the next session."""
@@ -830,9 +864,14 @@ class MainWindow(QMainWindow):
             self._settings.setValue(SNAPS_SETTING, snaps_text(event.snaps))
             self._settings.setValue(OTRACK_SETTING, event.otrack)
             self._settings.setValue(POLAR_SETTING, event.polar)
+            polar = event.polar_settings
+            self._settings.setValue(POLAR_INCREMENT_SETTING, polar_increment_text(polar.increment))
             self._settings.setValue(
-                POLAR_INCREMENT_SETTING, polar_increment_text(event.polar_increment)
+                POLAR_ADDITIONAL_SETTING, additional_angles_text(polar.additional)
             )
+            self._settings.setValue(POLAR_USE_ADDITIONAL_SETTING, polar.use_additional)
+            self._settings.setValue(POLAR_RELATIVE_SETTING, polar.relative)
+            self._settings.setValue(OTRACK_POLAR_SETTING, polar.track_all)
 
     def show_ribbon_tab_order(self) -> bool:
         """RIBBONTABS, the Manage tab's Configuration: the shown discipline's tab
@@ -846,11 +885,11 @@ class MainWindow(QMainWindow):
             self.workspaces.set_tab_order(discipline.name, chosen)
         return True
 
-    def show_drafting_settings(self) -> bool:
-        """DSETTINGS, or a snap menu's settings item: the window, modal.
-        From a menu it opens without ending the command running, as
-        AutoCAD's transparent 'DSETTINGS."""
-        ask_drafting_settings(self, self.session.drafting)
+    def show_drafting_settings(self, tab: str = OBJECT_SNAP_TAB) -> bool:
+        """DSETTINGS, or a snap menu's settings item: the window, modal, at
+        ``tab``. From a menu it opens without ending the command running,
+        as AutoCAD's transparent 'DSETTINGS."""
+        ask_drafting_settings(self, self.session.drafting, tab)
         return True
 
     def _on_transparency_display_changed(self, event: TransparencyDisplayChanged) -> None:

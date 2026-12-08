@@ -5,9 +5,11 @@ and the commands share it through the session, and every change is a
 """
 
 import math
+from dataclasses import replace
 
 from arqstudiocad.events import DraftingChanged, EventBus
 from arqstudiocad.points import DEFAULT_SNAPS, NO_SNAP, SNAP_KEYS, Point
+from arqstudiocad.tracking import MAX_ADDITIONAL, PolarSettings
 
 #: The increment angles the status bar's POLAR menu offers, in degrees, as
 #: AutoCAD's.
@@ -28,7 +30,7 @@ class Drafting:
         self._ortho = False
         self._otrack = True
         self._polar = True
-        self._polar_increment = DEFAULT_POLAR_INCREMENT
+        self._polar_settings = PolarSettings(DEFAULT_POLAR_INCREMENT)
         #: Where the cursor is, in world coordinates: the direction of a
         #: distance typed alone (direct distance entry).
         self.cursor: Point | None = None
@@ -68,8 +70,14 @@ class Drafting:
     @property
     def polar_increment(self) -> float:
         """Polar tracking's increment angle (POLARANG), in radians: the
-        paths go at its multiples from the X axis."""
-        return self._polar_increment
+        paths go at its multiples."""
+        return self._polar_settings.increment
+
+    @property
+    def polar_settings(self) -> PolarSettings:
+        """Polar tracking's angles and how they are measured (the Drafting
+        Settings window's Polar Tracking tab)."""
+        return self._polar_settings
 
     def tracking(self, snaps: tuple[str, ...] | None = None) -> tuple[bool, bool, bool]:
         """What tracks the next point: object snap tracking (on, with the
@@ -129,10 +137,24 @@ class Drafting:
     def set_polar_increment(self, radians: float) -> None:
         """Polar tracking's increment; one that is not finite, or not more
         than nothing and less than a turn, is an error."""
-        if not (math.isfinite(radians) and 0.0 < radians < math.tau):
-            raise ValueError(f"polar increment out of range: {radians!r}")
-        if radians != self._polar_increment:
-            self._polar_increment = radians
+        self.set_polar_settings(replace(self._polar_settings, increment=radians))
+
+    def set_polar_settings(self, settings: PolarSettings) -> None:
+        """Polar tracking's angles. The increment as for
+        :meth:`set_polar_increment`; an additional angle not finite, or
+        more than :data:`~arqstudiocad.tracking.MAX_ADDITIONAL` of them, is
+        an error. The additional angles are kept within a turn, each once,
+        in the order given."""
+        if not _is_increment(settings.increment):
+            raise ValueError(f"polar increment out of range: {settings.increment!r}")
+        if not all(math.isfinite(a) for a in settings.additional):
+            raise ValueError(f"additional polar angle not finite: {settings.additional!r}")
+        additional = tuple(dict.fromkeys(a % math.tau for a in settings.additional))
+        if len(additional) > MAX_ADDITIONAL:
+            raise ValueError(f"more than {MAX_ADDITIONAL} additional polar angles")
+        settings = replace(settings, additional=additional)
+        if settings != self._polar_settings:
+            self._polar_settings = settings
             self._publish()
 
     def _publish(self) -> None:
@@ -143,7 +165,7 @@ class Drafting:
                 self._ortho,
                 self._otrack,
                 self._polar,
-                self._polar_increment,
+                self._polar_settings,
             )
         )
 
@@ -168,10 +190,27 @@ def snaps_from_text(text: object) -> frozenset[str] | None:
     return frozenset(k.strip().upper() for k in text.split(",")) & frozenset(SNAP_KEYS)
 
 
-def polar_increment_text(radians: float) -> str:
-    """Polar tracking's increment as the user's settings keep it: in
-    degrees, as AutoCAD shows POLARANG, ``22.5`` rather than radians."""
+def _is_increment(radians: float) -> bool:
+    return math.isfinite(radians) and 0.0 < radians < math.tau
+
+
+def angle_text(radians: float) -> str:
+    """An angle as the user's settings keep it: in degrees, as AutoCAD
+    shows POLARANG, ``22.5`` rather than radians."""
     return repr(round(math.degrees(radians), 9))
+
+
+def polar_increment_text(radians: float) -> str:
+    """Polar tracking's increment as the user's settings keep it."""
+    return angle_text(radians)
+
+
+def _angle_from_text(text: str) -> float | None:
+    try:
+        radians = math.radians(float(text))
+    except ValueError:
+        return None
+    return radians if math.isfinite(radians) else None
 
 
 def polar_increment_from_text(text: object) -> float | None:
@@ -179,8 +218,22 @@ def polar_increment_from_text(text: object) -> float | None:
     there is nothing to read or it is not an increment."""
     if not isinstance(text, str):
         return None
-    try:
-        radians = math.radians(float(text))
-    except ValueError:
+    radians = _angle_from_text(text)
+    return radians if radians is not None and _is_increment(radians) else None
+
+
+def additional_angles_text(angles: tuple[float, ...]) -> str:
+    """The additional polar angles as the user's settings keep them: in
+    degrees, comma-separated (POLARADDANG keeps them so, semicolons)."""
+    return ",".join(angle_text(a) for a in angles)
+
+
+def additional_angles_from_text(text: object) -> tuple[float, ...] | None:
+    """The angles :func:`additional_angles_text` kept, in radians; None if
+    there is nothing to read. An unreadable one is left out, and those past
+    :data:`~arqstudiocad.tracking.MAX_ADDITIONAL`."""
+    if not isinstance(text, str):
         return None
-    return radians if math.isfinite(radians) and 0.0 < radians < math.tau else None
+    read = (_angle_from_text(part) for part in text.split(",") if part.strip())
+    angles = tuple(dict.fromkeys(a % math.tau for a in read if a is not None))
+    return angles[:MAX_ADDITIONAL]
