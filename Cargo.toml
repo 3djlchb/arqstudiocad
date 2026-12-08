@@ -93,5 +93,9 @@ opt-level = 3
 # A sky background is written in DXF as ProgeCAD writes it, without a
 # class version (docs/testing/sky-background-dxf.md).
 # Immutable tag: arqstudiocad/on-e80876a-sky-background-dxf.
+# A native R2004 Surface's ellipse and plane action read and written as
+# stored, and an associative curve read from a drawing written only in the
+# layout its version reads (docs/testing/surface-dxf-preservation.md).
+# Immutable tag: arqstudiocad/on-e80876a-surface-preservation.
 # THIRD_PARTY.md lists the patches and provenance.
-acadrust = { git = "https://github.com/3djlchb/acadrust", rev = "b2038ecc7c92663eba4238c589d21ef44eb4ed5a" }
+acadrust = { git = "https://github.com/3djlchb/acadrust", rev = "b4a331d8e483c1fbf25770e021569236644a0b61" }

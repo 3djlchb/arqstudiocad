@@ -375,8 +375,8 @@ def test_new_save_open_close_from_the_command_line(tmp_path: Path) -> None:
 CONSTRAINTS_2010 = (
     Path(__file__).resolve().parents[2] / "target/corpus/libredwg/2010/Constraints.dwg"
 )
-#: LibreDWG's 2004 lofted surfaces: two edge action parameters the engine
-#: keeps undecoded.
+#: LibreDWG's 2004 lofted surfaces: its two edge action parameters, ellipses
+#: stored with four scalars, decoded since fork b4a331d.
 SURFACE_2004 = Path(__file__).resolve().parents[2] / "target/corpus/libredwg/2004/Surface.dwg"
 
 
@@ -390,20 +390,16 @@ def regression_drawing(path: Path) -> Path:
     return path
 
 
-def test_open_notes_objects_kept_undecoded() -> None:
+def test_open_reads_old_layouts_once_kept_undecoded() -> None:
+    # Both drawings once opened with objects kept undecoded and a note
+    # saying so; both are now read whole, and OPEN notes nothing.
     h = harness()
-    h.run("OPEN", str(regression_drawing(SURFACE_2004)))
-    doc = h.session.active
-    assert doc is not None and doc.recovery_problems == []
-    kept = ["ACDBASSOCEDGEACTIONPARAM (2E3)", "ACDBASSOCEDGEACTIONPARAM (50F)"]
-    assert doc.undecoded_objects == kept
-    assert h.messages()[-1] == (
-        "2 objects the program cannot read yet are kept as they are: " + ", ".join(kept)
-    )
-    # The constraint group's old layout, once kept so, is read since 0.6.6.
-    h.run("OPEN", str(regression_drawing(CONSTRAINTS_2010)))
-    constraints = h.session.active
-    assert constraints is not None and constraints.undecoded_objects == []
+    for drawing in (SURFACE_2004, CONSTRAINTS_2010):
+        h.run("OPEN", str(regression_drawing(drawing)))
+        doc = h.session.active
+        assert doc is not None and doc.recovery_problems == []
+        assert doc.undecoded_objects == [], drawing.name
+        assert h.messages()[-1].startswith(f"Opened {drawing.name}:"), h.messages()[-1]
 
 
 def test_a_recovered_drawing_is_reported_and_not_saved_over_unasked(tmp_path: Path) -> None:

@@ -49,8 +49,8 @@ def test_a_file_with_nothing_to_recover_is_refused(app: CadApplication, tmp_path
 
 
 def test_a_drawing_read_intact_keeps_nothing_undecoded(app: CadApplication, tmp_path: Path) -> None:
-    # A drawing that has such objects (LibreDWG's 2004 Surface.dwg) is
-    # fetched for `test_open_notes_objects_kept_undecoded`.
+    # LibreDWG's 2004 Surface.dwg had such objects until fork b4a331d
+    # (`test_open_reads_old_layouts_once_kept_undecoded`).
     doc = app.create_document("x")
     doc.add_line((0, 0), (1, 1))
     doc.save(tmp_path / "x.dwg")

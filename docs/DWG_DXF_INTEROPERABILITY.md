@@ -548,3 +548,18 @@ fork `b2038ec` (immutable tag `arqstudiocad/on-e80876a-sky-background-dxf`,
 red test `2051c76`, stacked on `3a9f0df`) writes the sun alone and reads a
 background without a 90 as version 1. ProgeCAD's AUDIT on our saves, DWG and
 DXF, then equals the originals'.
+
+### R2004 Surface associative data (2026-12-07)
+
+LibreDWG's `2004/Surface.dwg` opened with two edge action parameters kept
+undecoded and could not be saved as DXF (7 → 5 parameters). Its R2004
+ellipses store four scalars, not five; its plane surface action has no
+empty-value tail; its revolved action lost its final flag in DXF. The
+[correction](testing/surface-dxf-preservation.md) in fork `b4a331d`
+(immutable tag `arqstudiocad/on-e80876a-surface-preservation`, from Codex's
+investigation, stacked on `b2038ec`) reads and writes them as stored, and
+writes an associative curve read from a drawing only in the layout its
+target version reads. ProgeCAD 2026 reopens our DWG and DXF with the nine
+associative objects equal to the original's, AUDIT 0 on the DWG. Still open,
+as before the correction: our DXF's AUDIT finds the associative network's five
+actions owned twice, and that DXF saved as DWG does not open in ProgeCAD.
