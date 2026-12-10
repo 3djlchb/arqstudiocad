@@ -12,16 +12,18 @@ as the ribbon's toggles (maintainer, 2026-10-25)."""
 
 import math
 from dataclasses import replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import QHBoxLayout, QMenu, QToolButton, QWidget
 
+from arqstudiocad.core import CadDocument, CadGridSnap
 from arqstudiocad.drafting import POLAR_INCREMENTS, Drafting
 from arqstudiocad.events import DraftingChanged
 from arqstudiocad.i18n import tr
 from arqstudiocad.points import SNAP_KEYS
+from arqstudiocad.snapping import ISOPLANES, SNAP_TYPES, next_isoplane
 from arqstudiocad.tracking import PolarSettings
 from arqstudiocad.ui.command_icons import drafting_icon
 from arqstudiocad.ui.custom_mark import MarkedMenu
@@ -262,23 +264,32 @@ def _custom_text(radians: float) -> str:
     return number_locale().toString(math.degrees(radians), "g", 10) + "°"
 
 
-class GridSwitch(QWidget):
-    """Grid display (GRIDMODE, F7, milestone 02.18), the status bar's
-    switch for the active drawing: it shows that drawing's grid and turns
-    it on and off, saved with the drawing but no edit of it. Disabled while
-    no drawing is open. Its action carries F7, so the window that adds it
-    gets the shortcut."""
+class DrawingSwitch(QWidget):
+    """A status bar switch for one of the active drawing's grid and snap
+    settings (milestone 02.18): it shows the setting ``FIELD`` of
+    :class:`~arqstudiocad.core.CadGridSnap` and turns it on and off, saved
+    with the drawing but no edit of it. Disabled while no drawing is open.
+    Its action carries ``KEY``, so the window that adds it gets the
+    shortcut."""
+
+    #: The setting shown, a ``CadGridSnap`` field.
+    FIELD = ""
+    #: The function key, if it has one.
+    KEY = Qt.Key.Key_unknown
+    #: The switch's name, its icon's too.
+    NAME = ""
 
     def __init__(
         self, session: "Session", events: QtEventBridge, parent: QWidget | None = None
     ) -> None:
         super().__init__(parent)
-        self.setObjectName("grid_switch")
+        self.setObjectName(f"{self.FIELD}_switch")
         self._session = session
         self.action = QAction(self)
         self.action.setCheckable(True)
-        self.action.setShortcut(QKeySequence(Qt.Key.Key_F7))
-        self.action.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
+        if Qt.Key.Key_unknown != self.KEY:
+            self.action.setShortcut(QKeySequence(self.KEY))
+            self.action.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
         self.action.toggled.connect(self._toggled)
         self.button = QToolButton()
         self.button.setDefaultAction(self.action)
@@ -295,12 +306,10 @@ class GridSwitch(QWidget):
             events.document_closed,
         ):
             signal.connect(lambda _event: self.show_active())
-        self.retranslate()
-        self.show_active()
 
     def set_theme(self, theme: Theme) -> None:
         """Its icon alone where the theme has one; its name otherwise."""
-        icon = drafting_icon("GRID", theme)
+        icon = drafting_icon(self.NAME, theme)
         self.action.setIcon(icon)
         self.button.setToolButtonStyle(
             Qt.ToolButtonStyle.ToolButtonTextOnly
@@ -308,23 +317,170 @@ class GridSwitch(QWidget):
             else Qt.ToolButtonStyle.ToolButtonIconOnly
         )
 
+    def _settings(self) -> "tuple[CadDocument, CadGridSnap] | None":
+        """The active drawing and its settings, while one is open."""
+        document = self._session.active
+        if document is None or not document.is_open:
+            return None
+        return document, document.grid_snap
+
+    def show_active(self) -> None:
+        """Shows the active drawing's setting without echoing it back."""
+        active = self._settings()
+        self.action.setEnabled(self._session.active is not None)
+        self.action.blockSignals(True)
+        self.action.setChecked(active is not None and bool(getattr(active[1], self.FIELD)))
+        self.action.blockSignals(False)
+
+    def _set(self, **changes: Any) -> None:
+        """Changes the active drawing's settings, if one is open."""
+        active = self._settings()
+        if active is not None:
+            document, settings = active
+            self._session.set_grid_snap(document, settings.replace(**changes))
+
+    def _toggled(self, on: bool) -> None:
+        self._set(**{self.FIELD: on})
+
+
+class GridSwitch(DrawingSwitch):
+    """Grid display (GRIDMODE, F7)."""
+
+    FIELD = "grid"
+    KEY = Qt.Key.Key_F7
+    NAME = "GRID"
+
+    def __init__(
+        self, session: "Session", events: QtEventBridge, parent: QWidget | None = None
+    ) -> None:
+        super().__init__(session, events, parent)
+        self.retranslate()
+        self.show_active()
+
     def retranslate(self) -> None:
         self.action.setText(tr("GRID"))
         self.action.setToolTip(tr("Display drawing grid (F7)"))
 
-    def show_active(self) -> None:
-        """Shows the active drawing's grid without echoing it back."""
-        document = self._session.active
-        shown = document is not None and document.is_open and document.grid_snap.grid
-        self.action.setEnabled(document is not None)
-        self.action.blockSignals(True)
-        self.action.setChecked(shown)
-        self.action.blockSignals(False)
 
-    def _toggled(self, on: bool) -> None:
-        document = self._session.active
-        if document is not None and document.is_open:
-            self._session.set_grid_snap(document, document.grid_snap.replace(grid=on))
+class SnapSwitch(DrawingSwitch):
+    """Snap mode (SNAPMODE, F9): the cursor taken to the snap's points, or
+    along tracking paths by steps (PolarSnap). A right click chooses which,
+    the user's SNAPTYPE, as AutoCAD's menu."""
+
+    FIELD = "snap"
+    KEY = Qt.Key.Key_F9
+    NAME = "SNAP"
+
+    def __init__(
+        self,
+        session: "Session",
+        events: QtEventBridge,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(session, events, parent)
+        self.menu = QMenu(self)
+        self.menu.setObjectName("snap_menu")
+        self.type_actions: dict[str, QAction] = {}
+        for snap_type in SNAP_TYPES:
+            action = self.menu.addAction("")
+            action.setCheckable(True)
+            action.setData(snap_type)
+            action.triggered.connect(lambda _checked=False, t=snap_type: self._choose_type(t))
+            self.type_actions[snap_type] = action
+        self.button.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.button.customContextMenuRequested.connect(
+            lambda at: popup(self.menu, self.button.mapToGlobal(at))
+        )
+        events.drafting_changed.connect(lambda _event: self._show_type())
+        self.retranslate()
+        self.show_active()
+        self._show_type()
+
+    def retranslate(self) -> None:
+        self.action.setText(tr("SNAP"))
+        self.action.setToolTip(tr("Snap mode (F9). Right-click to choose Polar Snap or Grid Snap."))
+        self.type_actions["polar"].setText(tr("&Polar Snap"))
+        self.type_actions["grid"].setText(tr("&Grid Snap"))
+
+    def _show_type(self) -> None:
+        chosen = self._session.drafting.snap_type
+        for snap_type, action in self.type_actions.items():
+            action.setChecked(snap_type == chosen)
+
+    def _choose_type(self, snap_type: str) -> None:
+        """A type chosen turns the snap on, as AutoCAD's menu does."""
+        self._session.drafting.set_snap_type(snap_type)
+        self._show_type()
+        self._set(snap=True)
+
+
+class IsodraftSwitch(DrawingSwitch):
+    """Isometric drafting (ISODRAFT): the snap, the grid, the crosshair
+    and ORTHO along an isometric plane's axes. A right click chooses the
+    plane; F5 steps to the next one (SNAPISOPAIR), as AutoCAD's."""
+
+    FIELD = "isometric"
+    NAME = "ISODRAFT"
+
+    def __init__(
+        self,
+        session: "Session",
+        events: QtEventBridge,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(session, events, parent)
+        #: F5: the next isometric plane.
+        self.isoplane_action = QAction(self)
+        self.isoplane_action.setObjectName("next_isoplane")
+        self.isoplane_action.setShortcut(QKeySequence(Qt.Key.Key_F5))
+        self.isoplane_action.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
+        self.isoplane_action.triggered.connect(self.next_isoplane)
+        self.menu = QMenu(self)
+        self.menu.setObjectName("isoplane_menu")
+        self.plane_actions: dict[str, QAction] = {}
+        for plane in ISOPLANES:
+            action = self.menu.addAction("")
+            action.setCheckable(True)
+            action.setData(plane)
+            action.triggered.connect(
+                lambda _checked=False, p=plane: self._set(isometric=True, isoplane=p)
+            )
+            self.plane_actions[plane] = action
+        self.button.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.button.customContextMenuRequested.connect(
+            lambda at: popup(self.menu, self.button.mapToGlobal(at))
+        )
+        self.retranslate()
+        self.show_active()
+
+    def retranslate(self) -> None:
+        self.action.setText(tr("ISODRAFT"))
+        self.action.setToolTip(
+            tr("Isometric drafting. Right-click to choose the plane; F5 steps to the next.")
+        )
+        self.isoplane_action.setText(tr("Next Isometric Plane"))
+        titles = {
+            "left": tr("Isoplane &Left"),
+            "top": tr("Isoplane &Top"),
+            "right": tr("Isoplane &Right"),
+        }
+        for plane, action in self.plane_actions.items():
+            action.setText(titles[plane])
+
+    def show_active(self) -> None:
+        super().show_active()
+        self.isoplane_action.setEnabled(self._session.active is not None)
+        active = self._settings()
+        for plane, action in self.plane_actions.items():
+            action.setChecked(
+                active is not None and active[1].isometric and active[1].isoplane == plane
+            )
+
+    def next_isoplane(self) -> None:
+        """F5: the next isometric plane, Left, Top, Right."""
+        active = self._settings()
+        if active is not None:
+            self._set(isoplane=next_isoplane(active[1].isoplane))
 
 
 class LineweightSwitch(QWidget):

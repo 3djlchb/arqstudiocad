@@ -122,6 +122,10 @@
   "INTERSECT": [
     "INTERSEC"
   ],
+  "ISODRAFT": [],
+  "ISOPLANE": [
+    "ISOPLANO"
+  ],
   "JOIN": [
     "UNIR"
   ],
@@ -211,6 +215,10 @@
   ],
   "SELECTBLOCK": [
     "SELECBLOQUE"
+  ],
+  "SNAP": [
+    "FORZCURSOR",
+    "FC"
   ],
   "SPHERE": [
     "ESFERA"

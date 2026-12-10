@@ -48,6 +48,7 @@ from arqstudiocad.points import (
     snap_key,
 )
 from arqstudiocad.session import Session
+from arqstudiocad.snapping import PLAIN_AXES, snap_axes
 
 log = logging.getLogger(__name__)
 
@@ -864,11 +865,14 @@ class CommandRunner:
                 return
         try:
             # A distance alone goes where the cursor points, kept
-            # horizontal or vertical under ORTHO, or along the polar path
-            # the cursor is on, as AutoCAD's.
+            # horizontal or vertical under ORTHO (along the snap's axes or
+            # the isometric plane's, 02.18), or along the polar path the
+            # cursor is on, as AutoCAD's.
             toward = drafting.polar_toward or drafting.cursor
             if drafting.ortho and prompt.base is not None and toward is not None:
-                toward = ortho(prompt.base, toward)
+                active = self.context.session.active
+                axes = snap_axes(active.grid_snap) if active is not None else PLAIN_AXES
+                toward = ortho(prompt.base, toward, axes)
             point = (
                 parse_point3(typed)
                 if prompt.spatial

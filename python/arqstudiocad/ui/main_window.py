@@ -1,6 +1,7 @@
 """Main window: document tabs, menus, the command window, the layers,
 properties and history panels, language switch and About."""
 
+import math
 import os
 import platform
 from collections.abc import Callable, Sequence
@@ -92,6 +93,7 @@ from arqstudiocad.renderer import (
     survey,
 )
 from arqstudiocad.session import Session
+from arqstudiocad.snapping import SNAP_TYPES
 from arqstudiocad.ui.actions import CommandActions
 from arqstudiocad.ui.auto_hide import AutoHide
 from arqstudiocad.ui.background import GRAPHICS_WORKERS, QtWorker
@@ -103,7 +105,9 @@ from arqstudiocad.ui.document_tabs import DocumentTabs
 from arqstudiocad.ui.drafting_bar import (
     DraftingBar,
     GridSwitch,
+    IsodraftSwitch,
     LineweightSwitch,
+    SnapSwitch,
     TransparencySwitch,
 )
 from arqstudiocad.ui.drafting_settings_dialog import (
@@ -188,6 +192,10 @@ POLAR_USE_ADDITIONAL_SETTING = "polar_use_additional"
 POLAR_ADDITIONAL_OFF_SETTING = "polar_additional_off"
 POLAR_RELATIVE_SETTING = "polar_relative"
 OTRACK_POLAR_SETTING = "otrack_polar"
+#: The snap's type and PolarSnap's distance (milestone 02.18): the user's,
+#: as AutoCAD keeps SNAPTYPE and POLARDIST, not the drawing's.
+SNAP_TYPE_SETTING = "snap_type"
+POLAR_DISTANCE_SETTING = "polar_distance"
 #: Initial height of the command window, in pixels.
 COMMAND_WINDOW_HEIGHT = 140
 
@@ -384,6 +392,10 @@ class MainWindow(QMainWindow):
         self.grid_switch = GridSwitch(self.session, self.events)
         self.statusBar().addPermanentWidget(self.grid_switch)
         self.addAction(self.grid_switch.action)
+        # Then the drawing's snap (F9).
+        self.snap_switch = SnapSwitch(self.session, self.events)
+        self.statusBar().addPermanentWidget(self.snap_switch)
+        self.addAction(self.snap_switch.action)
         self.events.grid_snap_changed.connect(self._on_grid_snap_changed)
         # Running snaps (F3) and ORTHO (F8): the window gets their shortcuts.
         self.drafting_bar = DraftingBar(self.session.drafting, self.events)
@@ -396,6 +408,10 @@ class MainWindow(QMainWindow):
         self.drafting_bar.polar_settings_action.triggered.connect(
             lambda: self.show_drafting_settings(POLAR_TAB)
         )
+        # Isometric drafting (F5), after the tracking switches, as AutoCAD's.
+        self.isodraft_switch = IsodraftSwitch(self.session, self.events)
+        self.statusBar().addPermanentWidget(self.isodraft_switch)
+        self.addAction(self.isodraft_switch.isoplane_action)
         # Show/Hide Lineweight: the active drawing's LWDISPLAY (ADR 0047 D1).
         self.lineweight_switch = LineweightSwitch(self.session, self.events)
         self.statusBar().addPermanentWidget(self.lineweight_switch)
@@ -489,6 +505,8 @@ class MainWindow(QMainWindow):
         self.command_actions.set_theme(self.theme)
         self.drafting_bar.set_theme(self.theme)
         self.grid_switch.set_theme(self.theme)
+        self.snap_switch.set_theme(self.theme)
+        self.isodraft_switch.set_theme(self.theme)
         self.quick_access.set_theme(self.theme)
         self._theme_menu = self._tools_menu.addMenu("")
         self._theme_group = QActionGroup(self)
@@ -618,6 +636,8 @@ class MainWindow(QMainWindow):
         self.drafting_bar.retranslate()
         self.lineweight_switch.retranslate()
         self.grid_switch.retranslate()
+        self.snap_switch.retranslate()
+        self.isodraft_switch.retranslate()
         self.transparency_switch.retranslate()
         self.layers_panel.retranslate()
         self.properties_panel.retranslate()
@@ -673,6 +693,8 @@ class MainWindow(QMainWindow):
         self.command_actions.set_theme(theme)
         self.drafting_bar.set_theme(theme)
         self.grid_switch.set_theme(theme)
+        self.snap_switch.set_theme(theme)
+        self.isodraft_switch.set_theme(theme)
         self.quick_access.set_theme(theme)
         self.theme_actions[theme].setChecked(True)
         if self._settings is not None:
@@ -940,6 +962,15 @@ class MainWindow(QMainWindow):
             track_all=switch(OTRACK_POLAR_SETTING, polar_settings.track_all),
         )
         self.session.drafting.set_polar_settings(polar_settings)
+        snap_type = settings.value(SNAP_TYPE_SETTING)
+        if snap_type in SNAP_TYPES:
+            self.session.drafting.set_snap_type(str(snap_type))
+        try:
+            distance = float(settings.value(POLAR_DISTANCE_SETTING, 0.0))  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            distance = -1.0
+        if math.isfinite(distance) and distance >= 0.0:
+            self.session.drafting.set_polar_distance(distance)
 
     def _on_drafting_changed(self, event: DraftingChanged) -> None:
         """The running snaps changed, however: kept for the next session."""
@@ -957,6 +988,8 @@ class MainWindow(QMainWindow):
             self._settings.setValue(POLAR_USE_ADDITIONAL_SETTING, polar.use_additional)
             self._settings.setValue(POLAR_RELATIVE_SETTING, polar.relative)
             self._settings.setValue(OTRACK_POLAR_SETTING, polar.track_all)
+            self._settings.setValue(SNAP_TYPE_SETTING, event.snap_type)
+            self._settings.setValue(POLAR_DISTANCE_SETTING, repr(event.polar_distance))
 
     def show_ribbon_tab_order(self) -> bool:
         """RIBBONTABS, the Manage tab's Configuration: the shown discipline's tab

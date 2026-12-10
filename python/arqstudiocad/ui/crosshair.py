@@ -16,6 +16,7 @@ on a light one. Painting needs no widget, so the Options dialog's preview
 paints the same crosshair.
 """
 
+import math
 from dataclasses import dataclass
 from typing import Literal
 
@@ -31,6 +32,8 @@ CROSSHAIR_TYPES: tuple[CrosshairType, ...] = ("crosshair", "arrow", "small")
 SIZES = (1, 100)
 #: Each arm of the small cross beyond the pick box, in logical pixels.
 SMALL_ARM = 8
+#: The crosshair's arms level and upright, in radians.
+PLAIN = (0.0, math.pi / 2)
 #: The automatic colors: on a dark background, on a light one.
 ON_DARK = QColor(255, 255, 255)
 ON_LIGHT = QColor(0, 0, 0)
@@ -58,12 +61,22 @@ def crosshair_color(style: Crosshair, background: QColor) -> QColor:
 
 
 def crosshair_lines(
-    style: Crosshair, at: QPointF, area: QRectF, pick: float, selecting: bool = False
+    style: Crosshair,
+    at: QPointF,
+    area: QRectF,
+    pick: float,
+    selecting: bool = False,
+    axes: tuple[float, float] = PLAIN,
 ) -> list[QLineF]:
     """The lines of the crosshair at ``at`` in ``area``, the pick box's
     half side ``pick`` (logical pixels): the arms, broken at the pick box,
     then the box's four sides. None for the arrow. ``selecting``: the
-    box's sides alone, whatever the type."""
+    box's sides alone, whatever the type. ``axes``: the arms' two
+    directions on screen, in radians counterclockwise from the right, as
+    the drawing's angles: the snap's turned axes, or the isometric
+    plane's (milestone 02.18); then every arm as long, halfway between
+    the across ones' and the up and down ones', as AutoCAD's isometric
+    crosshair."""
     if style.type == "arrow" and not selecting:
         return []
     if style.type == "small":
@@ -76,12 +89,31 @@ def crosshair_lines(
         across = max(pick, size * area.width() / 2)
         down = max(pick, size * area.height() / 2)
     x, y = at.x(), at.y()
-    arms = [
-        QLineF(x - across, y, x - pick, y),
-        QLineF(x + pick, y, x + across, y),
-        QLineF(x, y - down, x, y - pick),
-        QLineF(x, y + pick, x, y + down),
-    ]
+    if axes == PLAIN:
+        arms = [
+            QLineF(x - across, y, x - pick, y),
+            QLineF(x + pick, y, x + across, y),
+            QLineF(x, y - down, x, y - pick),
+            QLineF(x, y + pick, x, y + down),
+        ]
+    else:
+        arms = []
+        length = (across + down) / 2
+        for angle in axes:
+            # Screen Y grows down; an upright arm exactly upright, crisp.
+            dx, dy = round(math.cos(angle), 12), round(-math.sin(angle), 12)
+            # Leaving the pick box where the arm crosses its side.
+            gap = pick / max(abs(dx), abs(dy))
+            reach = max(length, gap)
+            for sign in (-1.0, 1.0):
+                arms.append(
+                    QLineF(
+                        x + sign * gap * dx,
+                        y + sign * gap * dy,
+                        x + sign * reach * dx,
+                        y + sign * reach * dy,
+                    )
+                )
     box = QRectF(x - pick, y - pick, 2 * pick, 2 * pick)
     sides = [
         QLineF(box.topLeft(), box.topRight()),
@@ -95,13 +127,19 @@ def crosshair_lines(
 
 
 def crosshair_rects(
-    style: Crosshair, at: QPointF, area: QRectF, pick: float, selecting: bool = False
+    style: Crosshair,
+    at: QPointF,
+    area: QRectF,
+    pick: float,
+    selecting: bool = False,
+    axes: tuple[float, float] = PLAIN,
 ) -> list[QRect]:
     """What a repaint must cover to draw or erase the crosshair: one thin
-    rectangle per line, never the whole area (ADR 0029 D6)."""
+    rectangle per line, never the whole area (ADR 0029 D6); a slanted
+    line's, the box around it."""
     return [
         QRectF(line.p1(), line.p2()).normalized().toAlignedRect().adjusted(-2, -2, 2, 2)
-        for line in crosshair_lines(style, at, area, pick, selecting)
+        for line in crosshair_lines(style, at, area, pick, selecting, axes)
     ]
 
 
@@ -131,11 +169,18 @@ def crosshair_strokes(
     pick: float,
     background: QColor,
     selecting: bool = False,
+    axes: tuple[float, float] = PLAIN,
 ) -> list[Stroke]:
     """The crosshair as the viewport's overlay draws it (ADR 0034 D4): one
-    crisp logical pixel wide, as :func:`paint_crosshair` paints it."""
+    crisp logical pixel wide, as :func:`paint_crosshair` paints it; its
+    slanted arms antialiased."""
     color = rgba(crosshair_color(style, background))
     return [
-        Stroke(((line.x1(), line.y1()), (line.x2(), line.y2())), color, 1.0, crisp=True)
-        for line in crosshair_lines(style, at, area, pick, selecting)
+        Stroke(
+            ((line.x1(), line.y1()), (line.x2(), line.y2())),
+            color,
+            1.0,
+            crisp=line.x1() == line.x2() or line.y1() == line.y2(),
+        )
+        for line in crosshair_lines(style, at, area, pick, selecting, axes)
     ]

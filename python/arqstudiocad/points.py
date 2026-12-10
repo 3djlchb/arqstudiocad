@@ -131,11 +131,22 @@ def parse_point3(text: str) -> tuple[float, float, float]:
     return (x, y, 0.0)
 
 
-def ortho(base: Point, point: Point) -> Point:
-    """``point`` kept horizontal or vertical from ``base``, whichever is
-    closer (ORTHO, ADR 0016 D5)."""
+def ortho(base: Point, point: Point, axes: tuple[float, float] = (0.0, math.pi / 2)) -> Point:
+    """``point`` kept on one of ``axes`` through ``base``, the closer
+    (ORTHO, ADR 0016 D5): horizontal or vertical, or the snap's turned axes
+    or the isometric plane's (milestone 02.18), in radians."""
     dx, dy = point[0] - base[0], point[1] - base[1]
-    return (point[0], base[1]) if abs(dx) >= abs(dy) else (base[0], point[1])
+    if axes == (0.0, math.pi / 2):
+        # Exactly the point's X or Y.
+        return (point[0], base[1]) if abs(dx) >= abs(dy) else (base[0], point[1])
+    best: Point = base
+    reach = -1.0
+    for angle in axes:
+        ux, uy = math.cos(angle), math.sin(angle)
+        t = dx * ux + dy * uy
+        if abs(t) > reach:
+            reach, best = abs(t), (base[0] + t * ux, base[1] + t * uy)
+    return best
 
 
 def _number(text: str) -> float:

@@ -1,5 +1,7 @@
 """How points are picked: running object snaps, ORTHO, polar tracking, the
-cursor (ADR 0016 D5, milestone 02.17). No Qt: the status bar, the viewport
+snap's type and PolarSnap's distance, the cursor (ADR 0016 D5, milestones
+02.17 and 02.18). The snap itself, on or off, its spacing and style, is
+the drawing's (:class:`~arqstudiocad.core.CadGridSnap`). No Qt: the status bar, the viewport
 and the commands share it through the session, and every change is a
 ``DraftingChanged`` event.
 """
@@ -9,6 +11,7 @@ from dataclasses import replace
 
 from arqstudiocad.events import DraftingChanged, EventBus
 from arqstudiocad.points import DEFAULT_SNAPS, NO_SNAP, SNAP_KEYS, Point
+from arqstudiocad.snapping import SNAP_TYPES, SnapType
 from arqstudiocad.tracking import MAX_ADDITIONAL, PolarSettings
 
 #: The increment angles the status bar's POLAR menu offers, in degrees:
@@ -31,6 +34,8 @@ class Drafting:
         self._otrack = True
         self._polar = True
         self._polar_settings = PolarSettings(DEFAULT_POLAR_INCREMENT)
+        self._snap_type: SnapType = "grid"
+        self._polar_distance = 0.0
         #: Where the cursor is, in world coordinates: the direction of a
         #: distance typed alone (direct distance entry).
         self.cursor: Point | None = None
@@ -78,6 +83,35 @@ class Drafting:
         """Polar tracking's angles and how they are measured (the Drafting
         Settings window's Polar Tracking tab)."""
         return self._polar_settings
+
+    @property
+    def snap_type(self) -> SnapType:
+        """The snap's type (SNAPTYPE, milestone 02.18): ``"grid"``, to the
+        snap's points, as AutoCAD's at first; or ``"polar"``, PolarSnap."""
+        return self._snap_type
+
+    @property
+    def polar_distance(self) -> float:
+        """PolarSnap's increment (POLARDIST); 0, as at first, takes the
+        snap's X spacing."""
+        return self._polar_distance
+
+    def set_snap_type(self, snap_type: str) -> None:
+        """The snap's type; one but ``"grid"`` and ``"polar"`` is an
+        error."""
+        if snap_type not in SNAP_TYPES:
+            raise ValueError(f"unknown snap type: {snap_type!r}")
+        if snap_type != self._snap_type:
+            self._snap_type = "polar" if snap_type == "polar" else "grid"
+            self._publish()
+
+    def set_polar_distance(self, distance: float) -> None:
+        """PolarSnap's increment; one not finite or below 0 is an error."""
+        if not (math.isfinite(distance) and distance >= 0.0):
+            raise ValueError(f"polar distance out of range: {distance!r}")
+        if distance != self._polar_distance:
+            self._polar_distance = distance
+            self._publish()
 
     def tracking(self, snaps: tuple[str, ...] | None = None) -> tuple[bool, bool, bool]:
         """What tracks the next point: object snap tracking (on, with the
@@ -174,6 +208,8 @@ class Drafting:
                 self._otrack,
                 self._polar,
                 self._polar_settings,
+                self._snap_type,
+                self._polar_distance,
             )
         )
 
