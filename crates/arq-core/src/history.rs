@@ -9,7 +9,7 @@
 
 use std::path::Path;
 
-use arq_document::{Change, ChangeSet, Document};
+use arq_document::{Change, ChangeSet, Document, GridSnap};
 
 use crate::error::{CadError, CadResult};
 use crate::spatial_index::SpatialIndex;
@@ -48,6 +48,9 @@ pub struct CadDocument {
     /// LWDISPLAY as last set (ADR 0047 D1), kept again after an undo or a
     /// redo for the same reason.
     lineweight_display: Option<bool>,
+    /// The grid and the snap as last set (02.18), kept again after an undo
+    /// or a redo for the same reason.
+    grid_snap: Option<GridSnap>,
 }
 
 /// What [`CadDocument::keep_view`] was given.
@@ -77,6 +80,7 @@ impl CadDocument {
             saved: 0,
             kept_view: None,
             lineweight_display: None,
+            grid_snap: None,
         }
     }
 
@@ -145,12 +149,24 @@ impl CadDocument {
         self.lineweight_display = Some(shown);
     }
 
-    /// The view last kept and LWDISPLAY as last set, again: undone or
-    /// redone changes may have brought back the viewport and the header as
-    /// they were before them.
+    /// Keeps the grid and the snap in the drawing (02.18; see
+    /// `Document::set_grid_snap`). Not an edit: no undo step, and the
+    /// drawing stays as modified as it was.
+    pub fn set_grid_snap(&mut self, settings: GridSnap) -> CadResult<()> {
+        self.doc.set_grid_snap(settings)?;
+        self.grid_snap = Some(settings);
+        Ok(())
+    }
+
+    /// The view last kept, LWDISPLAY and the grid and snap as last set,
+    /// again: undone or redone changes may have brought back the viewport
+    /// and the header as they were before them.
     fn keep_view_again(&mut self) -> CadResult<()> {
         if let Some(shown) = self.lineweight_display {
             self.doc.set_lineweight_display(shown);
+        }
+        if let Some(settings) = self.grid_snap {
+            self.doc.set_grid_snap(settings)?;
         }
         match self.kept_view {
             Some((direction, center, height)) => {

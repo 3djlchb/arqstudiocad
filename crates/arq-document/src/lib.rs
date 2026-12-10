@@ -42,6 +42,7 @@ mod entity;
 mod error;
 mod extruding;
 mod format;
+mod grid_snap;
 mod grips;
 mod inventory;
 mod kept_view;
@@ -84,6 +85,7 @@ pub use entity::{Color, Entity, EntityId, PlanGeometry, PolylineStyle, TextData}
 pub use error::{DocumentError, DocumentResult};
 pub use extruding::{Extruded, Unextruded};
 pub use format::FileFormat;
+pub use grid_snap::{GridSnap, IsoPlane, MOST_GRID_MAJOR};
 pub use grips::{Grip, GripKind};
 pub use inventory::Loss;
 pub use kept_view::KeptView;

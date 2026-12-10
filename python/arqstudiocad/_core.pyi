@@ -35,6 +35,7 @@ __all__ = [
     "CadEllipse",
     "CadEntityInfo",
     "CadError",
+    "CadGridSnap",
     "CadGrip",
     "CadGroup",
     "CadIoError",
@@ -505,6 +506,11 @@ class CadDocument:
     @lineweight_display.setter
     def lineweight_display(self, value: bool) -> None: ...
     @property
+    def grid_snap(self) -> CadGridSnap: ...
+    def set_grid_snap(self, settings: CadGridSnap) -> None: ...
+    @property
+    def limits(self) -> tuple[tuple[float, float], tuple[float, float]]: ...
+    @property
     def current_layer(self) -> CadLayerInfo: ...
     def add_line(self, start: _PointLike, end: _PointLike) -> tuple[int, CadChangeSet]: ...
     def add_box(
@@ -959,6 +965,71 @@ class CadSolidMeasures:
     __hash__: ClassVar[None]  # type: ignore[assignment]
 
 # Block data for budgets (ADR 0027)
+
+@final
+class CadGridSnap:
+    def __new__(
+        cls,
+        *,
+        grid: bool = True,
+        snap: bool = False,
+        grid_spacing: tuple[float, float] = ...,
+        snap_spacing: tuple[float, float] = ...,
+        snap_base: tuple[float, float] = ...,
+        snap_angle: float = 0.0,
+        isometric: bool = False,
+        isoplane: Literal["left", "top", "right"] = "left",
+        grid_major: int = 5,
+        adaptive: bool = True,
+        subdivide: bool = False,
+        beyond_limits: bool = False,
+        follow_ucs: bool = False,
+    ) -> CadGridSnap: ...
+    def replace(
+        self,
+        *,
+        grid: bool | None = None,
+        snap: bool | None = None,
+        grid_spacing: tuple[float, float] | None = None,
+        snap_spacing: tuple[float, float] | None = None,
+        snap_base: tuple[float, float] | None = None,
+        snap_angle: float | None = None,
+        isometric: bool | None = None,
+        isoplane: Literal["left", "top", "right"] | None = None,
+        grid_major: int | None = None,
+        adaptive: bool | None = None,
+        subdivide: bool | None = None,
+        beyond_limits: bool | None = None,
+        follow_ucs: bool | None = None,
+    ) -> CadGridSnap: ...
+    @property
+    def grid(self) -> bool: ...
+    @property
+    def snap(self) -> bool: ...
+    @property
+    def grid_spacing(self) -> tuple[float, float]: ...
+    @property
+    def snap_spacing(self) -> tuple[float, float]: ...
+    @property
+    def snap_base(self) -> tuple[float, float]: ...
+    @property
+    def snap_angle(self) -> float: ...
+    @property
+    def isometric(self) -> bool: ...
+    @property
+    def isoplane(self) -> Literal["left", "top", "right"]: ...
+    @property
+    def grid_major(self) -> int: ...
+    @property
+    def adaptive(self) -> bool: ...
+    @property
+    def subdivide(self) -> bool: ...
+    @property
+    def beyond_limits(self) -> bool: ...
+    @property
+    def follow_ucs(self) -> bool: ...
+    def __eq__(self, value: object, /) -> bool: ...
+    __hash__: ClassVar[None]  # type: ignore[assignment]
 
 @final
 class CadBlockData:
