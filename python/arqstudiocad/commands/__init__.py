@@ -736,8 +736,11 @@ class CommandRunner:
         picked = Picked(entity_id, point, shift)
         self._advance(lambda script: script.send(picked))
 
-    def answer_path(self, points: tuple[tuple[float, float], ...], shift: bool = False) -> None:
-        """A fence picked by the viewport; other entity prompts ignore it."""
+    def answer_path(
+        self, points: tuple[tuple[float, float], ...], shift: bool = False, crossing: bool = False
+    ) -> None:
+        """A fence, or a crossing rectangle by two corners, picked by the
+        viewport; other entity prompts ignore it."""
         prompt = self._prompt
         if (
             prompt is None
@@ -746,7 +749,7 @@ class CommandRunner:
             or self._refuse_while_busy()
         ):
             return
-        self._advance(lambda script: script.send(PickedPath(points, shift)))
+        self._advance(lambda script: script.send(PickedPath(points, shift, crossing)))
 
     def _answer_entity(self, prompt: Prompt, text: str) -> None:
         """A typed answer to an entity prompt: an option, Enter (the default,

@@ -12,9 +12,14 @@ one undo step. Lines, arcs, circles and lightweight polylines: a polyline
 trimmed in the middle becomes two, a closed one opens; an open one extends
 at its end segment. A spline extends straight along its end's tangent, the
 piece made part of it, as ProgeCAD extends one (ADR 0043 D4). Fences and
-crossing rectangles select several objects;
-Top-view cursor gestures provide a freehand or two-click fence. Each target
-is edited once per gesture, with the existing per-object undo behavior.
+crossing rectangles select several objects: in the top view, a drag in
+empty space, or a click there and another at the opposite corner, is a
+crossing rectangle, green and dashed, as AutoCAD's implied crossing
+(maintainer, 2026-12-10); Crossing types or picks its corners with the
+rectangle shown, and Fence keeps the fence. Each object the rectangle
+crosses is edited at the part it crosses, the rectangle followed from its
+first corner. Each target is edited once per gesture, with the existing
+per-object undo behavior.
 """
 
 from collections.abc import Generator
@@ -32,6 +37,7 @@ from arqstudiocad.commands import (
 )
 from arqstudiocad.commands.modify import done_selecting, locked_message, select_objects
 from arqstudiocad.core import CadDocument, CadEllipse, CadError, CadSpline, InvalidGeometryError
+from arqstudiocad.events import Drag
 from arqstudiocad.i18n import tr
 
 #: Quick ("Q") or Standard ("S"), shared by TRIM and EXTEND as AutoCAD's
@@ -98,6 +104,7 @@ def _trim_or_extend(ctx: CommandContext, extending: bool) -> CommandScript:
                     tr("Specify opposite corner") if crossing else tr("Specify next fence point"),
                     base=points[-1],
                     optional=not crossing,
+                    drag=Drag("crossing", band=False) if crossing else None,
                 )
                 if next_point is None:
                     break

@@ -773,7 +773,7 @@ class MainWindow(QMainWindow):
         viewport.point_picked.connect(self.runner.answer_point)
         viewport.entity_picked.connect(lambda found: self.runner.answer_entity(*found))
         viewport.entity_path_picked.connect(
-            lambda points, shift: self.runner.answer_path(points, shift)
+            lambda points, shift, crossing: self.runner.answer_path(points, shift, crossing)
         )
         viewport.key_typed.connect(self.command_window.type_key)
         viewport.grip_clicked.connect(self._edit_grip)

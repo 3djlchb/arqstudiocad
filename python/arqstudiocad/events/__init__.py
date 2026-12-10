@@ -217,7 +217,8 @@ class Drag:
     entities, moved, rotated, scaled or mirrored as the point picked at
     that moment would leave them, from the prompt's base point; or, for
     ``"rectangle"``, the rectangle RECTANG would draw from the base point
-    to it."""
+    to it; for ``"window"`` and ``"crossing"``, the selection rectangle
+    from the first corner to it, blue and solid or green and dashed."""
 
     kind: Literal[
         "move",
@@ -229,6 +230,8 @@ class Drag:
         "ellipse",
         "array_rect",
         "spline",
+        "window",
+        "crossing",
     ]
     entity_ids: tuple[int, ...] = ()
     #: Whether a rubber band joins the base point to the cursor.

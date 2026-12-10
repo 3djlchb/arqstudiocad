@@ -1,4 +1,6 @@
-"""AutoCAD 2021 multi-object TRIM/EXTEND, exercised without external CAD."""
+"""AutoCAD 2021 multi-object TRIM/EXTEND, exercised without external CAD:
+typed fences and crossings, and the mouse's crossing rectangle, a drag in
+empty space or two clicks there (maintainer, 2026-12-10)."""
 
 import pytest
 from PySide6.QtCore import QEvent, Qt
@@ -9,6 +11,8 @@ from ui_fakes import QuietUi
 
 from arqstudiocad.core import CadLine, InvalidGeometryError
 from arqstudiocad.ui.main_window import MainWindow
+from arqstudiocad.ui.overlay import Fill, Stroke
+from arqstudiocad.ui.viewport import CROSSING, Viewport
 
 
 def lines() -> tuple[Harness, list[int]]:
@@ -111,6 +115,15 @@ def drawing(qtbot: QtBot) -> tuple[MainWindow, list[int]]:
     return w, ids
 
 
+def crossing_box(viewport: Viewport) -> bool:
+    """Whether the overlay shows a crossing rectangle: green, dashed,
+    closed, over a light fill."""
+    green = (CROSSING.red(), CROSSING.green(), CROSSING.blue(), CROSSING.alpha())
+    items = viewport.overlay().items
+    edged = any(isinstance(i, Stroke) and i.color == green and i.dashed and i.closed for i in items)
+    return edged and any(isinstance(i, Fill) for i in items)
+
+
 def test_dragging_in_empty_space_trims_all_crossed_entities(
     drawing: tuple[MainWindow, list[int]],
 ) -> None:
@@ -124,7 +137,7 @@ def test_dragging_in_empty_space_trims_all_crossed_entities(
     mouse(viewport, QEvent.Type.MouseMove, (8, 12))
     assert doc.undo_history == before
     assert viewport._entity_path
-    assert viewport.overlay().items
+    assert crossing_box(viewport), "a crossing rectangle, not a freehand path"
     mouse(viewport, QEvent.Type.MouseButtonRelease, (8, 12), held=Qt.MouseButton.NoButton)
     for entity_id, y in zip(ids, (0, 5, 10), strict=True):
         assert doc.get_entity(entity_id).geometry == CadLine((0, y), (5, y))
@@ -132,7 +145,7 @@ def test_dragging_in_empty_space_trims_all_crossed_entities(
     assert not viewport._entity_path and viewport._fence_anchor is None
 
 
-def test_two_empty_clicks_make_a_fence_and_escape_discards_it(
+def test_two_empty_clicks_make_a_crossing_and_escape_discards_it(
     drawing: tuple[MainWindow, list[int]],
 ) -> None:
     w, ids = drawing
@@ -142,6 +155,8 @@ def test_two_empty_clicks_make_a_fence_and_escape_discards_it(
     w.runner.execute("TRIM")
     click(viewport, (8, -2))
     assert viewport._fence_anchor is not None
+    mouse(viewport, QEvent.Type.MouseMove, (9, 12), held=Qt.MouseButton.NoButton)
+    assert crossing_box(viewport), "the rectangle follows the cursor"
     click(viewport, (8, 12))
     assert doc.get_entity(ids[0]).geometry == CadLine((0, 0), (5, 0))
     click(viewport, (3, -2))
@@ -218,3 +233,88 @@ def test_cancel_during_drag_leaves_every_entity_unchanged(
     assert doc.undo_history == before
     assert doc.get_entity(ids[0]).geometry == CadLine((0, 0), (10, 0))
     assert not viewport._entity_path and viewport._fence_anchor is None
+
+
+@pytest.mark.parametrize(
+    ("first", "opposite"), [((7, -2), (9, 12)), ((9, 12), (7, -2)), ((7, 12), (9, -2))]
+)
+def test_a_crossing_rectangle_trims_parallel_lines_whichever_way_it_runs(
+    drawing: tuple[MainWindow, list[int]],
+    first: tuple[float, float],
+    opposite: tuple[float, float],
+) -> None:
+    """Three parallel lines cut by one across them: a rectangle over their
+    right halves trims them all, dragged or clicked, in any direction."""
+    w, ids = drawing
+    doc = w.session.active
+    assert doc is not None
+    viewport = w.viewports[doc.id]
+    w.runner.execute("TRIM")
+    mouse(viewport, QEvent.Type.MouseButtonPress, first)
+    mouse(viewport, QEvent.Type.MouseMove, opposite)
+    mouse(viewport, QEvent.Type.MouseButtonRelease, opposite, held=Qt.MouseButton.NoButton)
+    for entity_id, y in zip(ids, (0, 5, 10), strict=True):
+        assert doc.get_entity(entity_id).geometry == CadLine((0, y), (5, y))
+    for _ in ids:
+        w.runner.execute("U")
+    for entity_id, y in zip(ids, (0, 5, 10), strict=True):
+        assert doc.get_entity(entity_id).geometry == CadLine((0, y), (10, y)), "undone"
+    click(viewport, first)
+    click(viewport, opposite)
+    for entity_id, y in zip(ids, (0, 5, 10), strict=True):
+        assert doc.get_entity(entity_id).geometry == CadLine((0, y), (5, y)), "clicked too"
+
+
+def test_a_crossing_rectangle_extends_parallel_lines(
+    drawing: tuple[MainWindow, list[int]],
+) -> None:
+    w, ids = drawing
+    doc = w.session.active
+    assert doc is not None
+    _, changes = doc.add_line((15, -5), (15, 15))
+    w.session.report(doc, changes)
+    viewport = w.viewports[doc.id]
+    viewport.zoom_extents()
+    w.runner.execute("EXTEND")
+    click(viewport, (9, 12))
+    click(viewport, (7, -2))
+    for entity_id, y in zip(ids, (0, 5, 10), strict=True):
+        assert doc.get_entity(entity_id).geometry == CadLine((0, y), (15, y))
+
+
+def test_crossing_typed_shows_its_rectangle(drawing: tuple[MainWindow, list[int]]) -> None:
+    w, ids = drawing
+    doc = w.session.active
+    assert doc is not None
+    viewport = w.viewports[doc.id]
+    w.runner.execute("TRIM")
+    w.runner.execute("C")
+    w.runner.execute("7,-2")
+    mouse(viewport, QEvent.Type.MouseMove, (9, 12), held=Qt.MouseButton.NoButton)
+    assert crossing_box(viewport), "the crossing follows the cursor"
+    w.runner.execute("9,12")
+    for entity_id, y in zip(ids, (0, 5, 10), strict=True):
+        assert doc.get_entity(entity_id).geometry == CadLine((0, y), (5, y))
+
+
+@pytest.mark.parametrize("dragged", [False, True])
+def test_the_rectangle_takes_what_its_diagonal_misses(
+    drawing: tuple[MainWindow, list[int]], dragged: bool
+) -> None:
+    """A short line inside the rectangle, away from its diagonal: a crossing
+    takes it (erased, no edge bounds it), where a fence would not."""
+    w, _ = drawing
+    doc = w.session.active
+    assert doc is not None
+    short, changes = doc.add_line((7.5, 1), (8.5, 1))
+    w.session.report(doc, changes)
+    viewport = w.viewports[doc.id]
+    w.runner.execute("TRIM")
+    if dragged:
+        mouse(viewport, QEvent.Type.MouseButtonPress, (6, -2))
+        mouse(viewport, QEvent.Type.MouseMove, (9, 12))
+        mouse(viewport, QEvent.Type.MouseButtonRelease, (9, 12), held=Qt.MouseButton.NoButton)
+    else:
+        click(viewport, (6, -2))
+        click(viewport, (9, 12))
+    assert short not in [e.id for e in doc.get_entities()]
