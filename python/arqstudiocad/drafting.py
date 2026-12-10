@@ -11,9 +11,9 @@ from arqstudiocad.events import DraftingChanged, EventBus
 from arqstudiocad.points import DEFAULT_SNAPS, NO_SNAP, SNAP_KEYS, Point
 from arqstudiocad.tracking import MAX_ADDITIONAL, PolarSettings
 
-#: The increment angles the status bar's POLAR menu offers, in degrees, as
-#: AutoCAD's.
-POLAR_INCREMENTS = (90.0, 45.0, 30.0, 22.5, 18.0, 15.0, 10.0, 5.0)
+#: The increment angles the status bar's POLAR menu offers, in degrees:
+#: AutoCAD's, and 1° (maintainer, 2026-12-10).
+POLAR_INCREMENTS = (90.0, 45.0, 30.0, 22.5, 18.0, 15.0, 10.0, 5.0, 1.0)
 #: Polar tracking's increment at first (POLARANG), as AutoCAD's: 90°.
 DEFAULT_POLAR_INCREMENT = math.pi / 2
 
@@ -144,7 +144,7 @@ class Drafting:
         :meth:`set_polar_increment`; an additional angle not finite, or
         more than :data:`~arqstudiocad.tracking.MAX_ADDITIONAL` of them, is
         an error. The additional angles are kept within a turn, each once,
-        in the order given."""
+        in the order given; those turned off, only if listed."""
         if not _is_increment(settings.increment):
             raise ValueError(f"polar increment out of range: {settings.increment!r}")
         if not all(math.isfinite(a) for a in settings.additional):
@@ -152,7 +152,15 @@ class Drafting:
         additional = tuple(dict.fromkeys(a % math.tau for a in settings.additional))
         if len(additional) > MAX_ADDITIONAL:
             raise ValueError(f"more than {MAX_ADDITIONAL} additional polar angles")
-        settings = replace(settings, additional=additional)
+        if not all(math.isfinite(a) for a in settings.off):
+            raise ValueError(f"polar angle turned off not finite: {settings.off!r}")
+        # Matched within a turn: 40° turned off is -320° too.
+        off = tuple(
+            a
+            for a in additional
+            if any(math.isclose(_apart_angles(a, o), 0.0, abs_tol=1e-12) for o in settings.off)
+        )
+        settings = replace(settings, additional=additional, off=off)
         if settings != self._polar_settings:
             self._polar_settings = settings
             self._publish()
@@ -237,3 +245,9 @@ def additional_angles_from_text(text: object) -> tuple[float, ...] | None:
     read = (_angle_from_text(part) for part in text.split(",") if part.strip())
     angles = tuple(dict.fromkeys(a % math.tau for a in read if a is not None))
     return angles[:MAX_ADDITIONAL]
+
+
+def _apart_angles(a: float, b: float) -> float:
+    """How far apart two angles are, in radians, the short way round."""
+    apart = (a - b) % math.tau
+    return min(apart, math.tau - apart)

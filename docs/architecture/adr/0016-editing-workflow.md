@@ -162,10 +162,16 @@ camera's transform, so hovering and selecting never re-render the drawing.
   The Drafting Settings window's **Polar Tracking tab** *(PR 2,
   2026-12-08)*, before Object Snap as AutoCAD's, opened by the POLAR
   menu's last item, Tracking Settings: polar tracking on; the increment,
-  AutoCAD's eight offered or any typed above 0° and below 360°; up to ten
-  **additional angles** (`POLARADDANG`), each tracked alone, not its
-  multiples, while used, added with New and edited in place, taken off
-  with Delete; **object snap tracking** only horizontal and vertical, or
+  AutoCAD's eight and 1° offered (maintainer, 2026-12-10) or any typed
+  above 0° and below 360°; up to ten **additional angles**
+  (`POLARADDANG`), each tracked alone, not its multiples, while used:
+  typed in a field and added with Add or Enter, which turns their use
+  on, a repeated one refused and a count shown, edited in place by a
+  double click, taken off with Delete; each has its own check box, to turn
+  it off without taking it off the list, and the POLAR menu lists them
+  after the increments, marked as the user's (`33° (C)`, `(P)` in
+  Spanish, the mark to be settled), to turn each off and on there too,
+  one turned on turning their use on (maintainer, 2026-12-10); **object snap tracking** only horizontal and vertical, or
   along every polar angle while polar tracking is on (`POLARMODE`'s
   "track using all polar angle settings"), measured from the X axis; and
   the polar angles measured **absolute** or **relative to the last

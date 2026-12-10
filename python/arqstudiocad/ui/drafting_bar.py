@@ -1,6 +1,7 @@
 """The status bar's drafting switches (ADR 0016 D5): running object snaps
 (F3; a right click chooses which), object snap tracking (F11), polar
-tracking (F10; a right click chooses its increment angle, milestone 02.17)
+tracking (F10; a right click chooses its increment angle, milestone 02.17,
+and turns each additional angle, marked custom, off and on)
 and ORTHO (F8), shown and changed as the
 session's :class:`~arqstudiocad.drafting.Drafting` says; the active
 drawing's Show/Hide Lineweight (ADR 0047 D1); and Show/Hide Transparency,
@@ -9,6 +10,7 @@ icon where the theme has one, and while on, the panels' selection focus,
 as the ribbon's toggles (maintainer, 2026-10-25)."""
 
 import math
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QSize, Qt
@@ -19,6 +21,7 @@ from arqstudiocad.drafting import POLAR_INCREMENTS, Drafting
 from arqstudiocad.events import DraftingChanged
 from arqstudiocad.i18n import tr
 from arqstudiocad.points import SNAP_KEYS
+from arqstudiocad.tracking import PolarSettings
 from arqstudiocad.ui.command_icons import drafting_icon
 from arqstudiocad.ui.event_bridge import QtEventBridge
 from arqstudiocad.ui.number_format import number_locale
@@ -95,9 +98,15 @@ class DraftingBar(QWidget):
             action.setCheckable(True)
             action.triggered.connect(lambda _checked=False, d=degrees: self._choose_increment(d))
             self.increment_actions[degrees] = action
+        # Then the additional angles, the user's own, each turned off and on
+        # alone (maintainer, 2026-12-10), listed as the settings change.
+        self._custom_separator = self.polar_menu.addSeparator()
+        self._custom_separator.setVisible(False)
+        self.custom_actions: dict[float, QAction] = {}
+        self._custom_listed: tuple[float, ...] = ()
         # Its last item opens Drafting Settings at the Polar Tracking tab,
         # as AutoCAD's.
-        self.polar_menu.addSeparator()
+        self._settings_separator = self.polar_menu.addSeparator()
         self.polar_settings_action = self.polar_menu.addAction("")
         self.polar_settings_action.setObjectName("polar_tracking_settings")
 
@@ -170,6 +179,8 @@ class DraftingBar(QWidget):
         )
         for degrees, action in self.increment_actions.items():
             action.setText(number_locale().toString(degrees, "g", 10) + "°")
+        for radians, action in self.custom_actions.items():
+            action.setText(_custom_text(radians))
         self.polar_settings_action.setText(tr("&Tracking Settings…"))
         self.ortho_action.setText(tr("ORTHO"))
         self.ortho_action.setToolTip(tr("Orthogonal mode (F8)"))
@@ -196,6 +207,38 @@ class DraftingBar(QWidget):
         shown = math.degrees(event.polar_settings.increment)
         for degrees, action in self.increment_actions.items():
             action.setChecked(math.isclose(degrees, shown, rel_tol=1e-12))
+        self._show_custom(event.polar_settings)
+
+    def _show_custom(self, polar: PolarSettings) -> None:
+        """The additional angles in the POLAR menu, each checked while it
+        is tracked: the additional angles used and that one not off."""
+        if polar.additional != self._custom_listed:
+            for action in self.custom_actions.values():
+                self.polar_menu.removeAction(action)
+                action.deleteLater()
+            self.custom_actions = {}
+            for radians in polar.additional:
+                action = QAction(_custom_text(radians), self.polar_menu)
+                action.setCheckable(True)
+                action.triggered.connect(lambda checked, r=radians: self._turn_custom(r, checked))
+                self.polar_menu.insertAction(self._settings_separator, action)
+                self.custom_actions[radians] = action
+            self._custom_listed = polar.additional
+            self._custom_separator.setVisible(bool(polar.additional))
+        for radians, action in self.custom_actions.items():
+            action.blockSignals(True)
+            action.setChecked(polar.use_additional and radians not in polar.off)
+            action.blockSignals(False)
+
+    def _turn_custom(self, radians: float, on: bool) -> None:
+        """An additional angle of the POLAR menu turned on, which turns the
+        additional angles on too, or off; the others stay as they are."""
+        polar = self._drafting.polar_settings
+        off = tuple(a for a in polar.off if a != radians)
+        if on:
+            self._drafting.set_polar_settings(replace(polar, use_additional=True, off=off))
+        else:
+            self._drafting.set_polar_settings(replace(polar, off=(*off, radians)))
 
     def _choose_increment(self, degrees: float) -> None:
         """An angle of the POLAR menu chosen: it stays checked, chosen
@@ -207,6 +250,13 @@ class DraftingBar(QWidget):
         self._drafting.set_snaps(
             frozenset(k for k, action in self.snap_actions.items() if action.isChecked())
         )
+
+
+def _custom_text(radians: float) -> str:
+    """An additional angle as the POLAR menu lists it: in degrees, marked
+    as the user's own."""
+    degrees = number_locale().toString(math.degrees(radians), "g", 10)
+    return tr("{angle}° (C)", angle=degrees)
 
 
 class LineweightSwitch(QWidget):
