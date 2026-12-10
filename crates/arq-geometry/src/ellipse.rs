@@ -134,6 +134,57 @@ impl Ellipse {
         Self::new(self.center, self.major, self.ratio, s, e)
     }
 
+    /// The ellipse or arc `center + a·cos t + b·sin t`, for `t` from
+    /// `start` through `sweep` (radians, negative for clockwise), where `a`
+    /// and `b` are any two conjugate semi-diameters, as a circle in space
+    /// projects to: turned to its own axes, counterclockwise. A sweep of a
+    /// whole turn or more is the whole ellipse. Refused when `a` and `b`
+    /// lie along one line, the curve seen edge on, within
+    /// [`Tolerance::DEFAULT`]'s angle.
+    pub fn from_conjugate(
+        center: Point2,
+        a: Vector2,
+        b: Vector2,
+        start: f64,
+        sweep: f64,
+    ) -> GeometryResult<Self> {
+        if !(start.is_finite() && sweep.is_finite()) {
+            return Err(GeometryError::NonFinite { what: "Ellipse" });
+        }
+        let size = a.length().max(b.length());
+        if size == 0.0 {
+            return Err(GeometryError::ZeroLength);
+        }
+        let turn = a.cross(b);
+        if turn.abs() <= Tolerance::DEFAULT.angular() * size * size {
+            return Err(GeometryError::OutOfRange {
+                what: "ellipse ratio",
+            });
+        }
+        // Counterclockwise: run a mirrored one backwards, `t` as `-s`.
+        let (b, start, sweep) = if turn < 0.0 {
+            (-b, -start - sweep, sweep)
+        } else {
+            (b, start, sweep)
+        };
+        let (start, sweep) = if sweep < 0.0 {
+            (start + sweep, -sweep)
+        } else {
+            (start, sweep)
+        };
+        // The major semi-axis is the longest `a·cos θ + b·sin θ`, where
+        // `tan 2θ = 2a·b / (|a|² − |b|²)`; the minor one a quarter on.
+        let theta = 0.5 * (2.0 * a.dot(b)).atan2(a.length_squared() - b.length_squared());
+        let (sin, cos) = theta.sin_cos();
+        let major = a * cos + b * sin;
+        let minor = b * cos - a * sin;
+        let start = start - theta;
+        let end = if sweep >= TAU { start } else { start + sweep };
+        // No longer than the major one, but for rounding.
+        let ratio = (minor.length() / major.length()).min(1.0);
+        Self::new(center, major, ratio, start, end)
+    }
+
     /// The whole ellipse this arc lies on.
     pub fn whole(self) -> Self {
         Self {

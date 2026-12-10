@@ -240,3 +240,59 @@ fn an_arc_end_grip_slides_along_the_ellipse() {
     let whole = Ellipse::new(p(0.0, 0.0), v(5.0, 0.0), 0.6, 0.0, 0.0).unwrap();
     assert!(whole.with_end_at(true, p(1.0, 1.0)).is_err());
 }
+
+#[test]
+fn conjugate_semi_diameters_make_the_ellipse_they_draw() {
+    // What a circle in space projects to: any two conjugate semi-diameters,
+    // turned either way, run either way, cut or whole.
+    let c = p(1.0, -2.0);
+    let drawn = |a: Vector2, b: Vector2, t: f64| c + a * t.cos() + b * t.sin();
+    let cases = [
+        (v(3.0, 1.0), v(-1.0, 2.0), 0.3, 2.0),
+        (v(3.0, 1.0), v(1.0, -2.0), 0.3, 2.0),
+        (v(0.5, 0.0), v(0.0, 4.0), -1.0, 4.5),
+        (v(2.0, 2.0), v(-2.0, 1.0), 2.0, -1.5),
+        (v(2.0, 0.0), v(0.0, 2.0), 0.0, TAU),
+    ];
+    for (a, b, start, sweep) in cases {
+        let e = Ellipse::from_conjugate(c, a, b, start, sweep).unwrap();
+        for k in 0..=20 {
+            let q = drawn(a, b, start + sweep * k as f64 / 20.0);
+            assert!(e.distance_to(q) < 1e-9, "{a:?} {b:?}: {q:?} off it");
+        }
+        assert!((e.sweep() - sweep.abs()).abs() < 1e-9, "{a:?} {b:?}");
+        if sweep.abs() < TAU {
+            let (first, last) = e.ends().unwrap();
+            let ends = [drawn(a, b, start), drawn(a, b, start + sweep)];
+            assert!(
+                (near(first, ends[0]) && near(last, ends[1]))
+                    || (near(first, ends[1]) && near(last, ends[0])),
+                "{a:?} {b:?}: {first:?} {last:?} vs {ends:?}"
+            );
+            // Its middle is the middle of what was drawn.
+            let middle = drawn(a, b, start + sweep / 2.0);
+            assert!(near(
+                e.point_at_param(e.start_param() + e.sweep() / 2.0),
+                middle
+            ));
+        } else {
+            assert!(e.is_full());
+        }
+    }
+    // A circle, whichever way its radii are turned: the same circle,
+    // rounding never making its minor axis longer than its major one.
+    for k in 0..200 {
+        let a = Vector2::from_polar(2.0, 0.037 * k as f64).unwrap();
+        let e = Ellipse::from_conjugate(c, a, a.perp(), 0.0, TAU).unwrap();
+        assert!((e.ratio() - 1.0).abs() < 1e-12 && (e.major_axis().length() - 2.0).abs() < 1e-12);
+    }
+    // Radii a quarter apart by their angles, one of the pairs whose
+    // rounding makes the minor axis come out longer.
+    let (r, t) = (87.05146007523591_f64, 2.8361408832483814_f64);
+    let radius = |t: f64| v(r * t.cos(), r * t.sin());
+    let e = Ellipse::from_conjugate(c, radius(t), radius(t + FRAC_PI_2), 0.0, TAU).unwrap();
+    assert!((e.ratio() - 1.0).abs() < 1e-12);
+    // Seen edge on, along one line: no ellipse.
+    assert!(Ellipse::from_conjugate(c, v(2.0, 1.0), v(4.0, 2.0), 0.0, TAU).is_err());
+    assert!(Ellipse::from_conjugate(c, v(2.0, 1.0), v(1e-14, 0.0), 0.0, TAU).is_err());
+}

@@ -82,7 +82,8 @@ pub use arq_document::{
     LineStyle, LinetypeComplexContent, LinetypeComplexDefinition, LinetypeDefinition,
     LinetypeRotationMode, Lineweight, LineweightSetting, MAX_TRANSPARENCY_PERCENT, MassProperties,
     MatchSettings, MeasureError, Money, PlanGeometry, PolylineStyle, SecondMoments, Shape,
-    SolidMeasures, SpaceItem, TextData, Transparency, TransparencySetting, Unmeasured,
+    SolidMeasures, SpaceConic, SpaceItem, SpacePath, TextData, Transparency, TransparencySetting,
+    Unmeasured,
 };
 pub use arq_document::{
     Combination, Combined, Extruded, KeptView, Producer, ProfileError, Revolved, TrackCurve,

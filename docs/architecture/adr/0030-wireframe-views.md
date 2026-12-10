@@ -101,7 +101,15 @@ Each choice marked *(maintainer)* was made by the maintainer on
     ellipses and solids by their own 3D points (a circle on a tilted
     plane where it lies), everything else by its plan shapes raised to
     the height of its plane. A text's box stays, not drawn, to pick it
-    and count in the extent, as in plan.
+    and count in the extent, as in plan. Since 2026-12-10 circles, arcs
+    and ellipses, their own and those raised from plan shapes (a
+    polyline's arcs, a hatch's edges), thickness tops included, are kept
+    exactly (`SpacePath::Conic`: a center and two conjugate
+    semi-diameters), no longer as 128-segment polylines; a view projects
+    each to the one ellipse it looks like (`Ellipse::from_conjugate`),
+    drawn and picked as plan ellipses are, or to segments when seen edge
+    on. Measured with 100,000 lines, circles and arcs: a 3D view set in
+    0.11 of the time, the memory after it 0.20, drawing it 0.88.
   - **The scene knows its view** (`arq-render`'s `View`): in plan it is
     built as before; from another direction, of the polylines in space
     projected onto the view's plane. Camera, zoom, pan, rendering and the
