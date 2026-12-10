@@ -78,7 +78,7 @@ pub use blocks::{BlockDefinition, BlockInfo, BlockObjects, BlockReferences};
 pub use change::{Change, ChangeSet};
 pub use combining::{Combination, Combined};
 pub use document::Document;
-pub use drawing::{DrawItem, LineStyle, Shape, SpaceItem};
+pub use drawing::{CIRCLE_SEGMENTS, DrawItem, LineStyle, Shape, SpaceConic, SpaceItem, SpacePath};
 pub use entities::EntityStyle;
 pub use entity::{Color, Entity, EntityId, PlanGeometry, PolylineStyle, TextData};
 pub use error::{DocumentError, DocumentResult};

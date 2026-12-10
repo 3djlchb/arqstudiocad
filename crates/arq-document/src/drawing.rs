@@ -121,13 +121,12 @@ pub struct LineStyle {
     pub transparency: Transparency,
 }
 
-/// One polyline to draw in space, in world coordinates: what a view from
-/// another direction than the plan projects (ADR 0030). A single point is
-/// a point.
+/// One polyline or curve to draw in space, in world coordinates: what a
+/// view from another direction than the plan projects (ADR 0030).
 #[derive(Clone, Debug, PartialEq)]
 pub struct SpaceItem {
-    /// The points, joined in order.
-    pub points: Vec<Point3>,
+    /// What it draws.
+    pub path: SpacePath,
     /// Its resolved color.
     pub color: Color,
     /// A text's box, as [`Shape::Text`]: not drawn, it picks the text and
@@ -135,8 +134,84 @@ pub struct SpaceItem {
     pub text_box: bool,
 }
 
-/// Segments a full circle is drawn with in space.
-const CIRCLE_SEGMENTS: f64 = 128.0;
+impl SpaceItem {
+    /// Its points, a curve's along it as [`SpaceConic::flatten`] gives
+    /// them: for what needs points, not for drawing.
+    pub fn points(&self) -> std::borrow::Cow<'_, [Point3]> {
+        match &self.path {
+            SpacePath::Points(points) => std::borrow::Cow::Borrowed(points),
+            SpacePath::Conic(conic) => std::borrow::Cow::Owned(conic.flatten()),
+        }
+    }
+}
+
+/// What a [`SpaceItem`] draws.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SpacePath {
+    /// Points joined in order; a single one is a point.
+    Points(Vec<Point3>),
+    /// A circle, an ellipse or an arc of one, kept exactly: a view projects
+    /// it to one ellipse, not to the segments of a polyline.
+    Conic(Box<SpaceConic>),
+}
+
+impl SpacePath {
+    /// The same moved by `by`.
+    fn moved(&self, by: arq_geometry::Vector3) -> Self {
+        match self {
+            Self::Points(points) => Self::Points(points.iter().map(|&p| p + by).collect()),
+            Self::Conic(conic) => Self::Conic(Box::new(SpaceConic {
+                center: conic.center + by,
+                ..**conic
+            })),
+        }
+    }
+
+    /// Whether it draws nothing.
+    fn is_empty(&self) -> bool {
+        matches!(self, Self::Points(points) if points.is_empty())
+    }
+}
+
+/// A circle, an ellipse or an arc of one in space: the points
+/// `center + u·cos t + v·sin t` for `t` from `start` through `sweep`
+/// (radians, counterclockwise about `u × v`), `u` and `v` two conjugate
+/// semi-diameters (for a circle, two radii square to each other). A sweep
+/// of a whole turn is the whole curve.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpaceConic {
+    /// The center.
+    pub center: Point3,
+    /// The semi-diameter at parameter 0.
+    pub u: arq_geometry::Vector3,
+    /// The semi-diameter a quarter turn on.
+    pub v: arq_geometry::Vector3,
+    /// The parameter it starts at.
+    pub start: f64,
+    /// How far it runs, positive.
+    pub sweep: f64,
+}
+
+impl SpaceConic {
+    /// The point at parameter `t`.
+    pub fn point_at(&self, t: f64) -> Point3 {
+        let (sin, cos) = t.sin_cos();
+        self.center + self.u * cos + self.v * sin
+    }
+
+    /// Points along it, its ends included, as a circle in space has always
+    /// been drawn: [`CIRCLE_SEGMENTS`] a whole turn, four at least.
+    pub fn flatten(&self) -> Vec<Point3> {
+        let steps = ((self.sweep / TAU * CIRCLE_SEGMENTS).ceil() as usize).max(4);
+        (0..=steps)
+            .map(|i| self.point_at(self.start + self.sweep * i as f64 / steps as f64))
+            .collect()
+    }
+}
+
+/// Segments a full circle is flattened to in space, where points are
+/// needed ([`SpaceConic::flatten`]).
+pub const CIRCLE_SEGMENTS: f64 = 128.0;
 
 /// What the layer table says about drawing one layer.
 #[derive(Clone, Copy)]
@@ -534,8 +609,8 @@ impl<'a> Painter<'a> {
         if let Some(space) = &self.space
             && let Some(paths) = self.own_points(e, ctx)
         {
-            let items = paths.into_iter().map(|points| SpaceItem {
-                points,
+            let items = paths.into_iter().map(|path| SpaceItem {
+                path,
                 color,
                 text_box: false,
             });
@@ -719,56 +794,59 @@ impl<'a> Painter<'a> {
     /// them: a line may slope, a circle, arc or ellipse may lie on any
     /// plane, a solid is drawn by its edges and isolines (ADR 0024 step 2).
     /// `None` for what is drawn by its plan shapes.
-    fn own_points(&self, e: &EntityType, ctx: &Context) -> Option<Vec<Vec<Point3>>> {
-        let paths = match e {
+    fn own_points(&self, e: &EntityType, ctx: &Context) -> Option<Vec<SpacePath>> {
+        let paths: Vec<SpacePath> = match e {
             // With a thickness, each drawn again that far along its normal,
             // an edge up from its ends (ADR 0030 D1, as ADR 0038 D4 draws a
             // polyline's).
             EntityType::Line(l) => {
                 let path: Vec<Point3> = [l.start, l.end].into_iter().filter_map(point3).collect();
                 let posts = path.clone();
-                thickened(vec![path], l.normal, l.thickness, &posts)
+                thickened(vec![SpacePath::Points(path)], l.normal, l.thickness, &posts)
             }
             EntityType::Point(p) => {
                 let at: Vec<Point3> = point3(p.location).into_iter().collect();
                 // A point with a thickness is a line up from it.
-                thickened(vec![at.clone()], p.normal, p.thickness, &at)
-                    .into_iter()
-                    .filter(|path| p.thickness == 0.0 || path.len() == 2)
-                    .collect()
+                thickened(
+                    vec![SpacePath::Points(at.clone())],
+                    p.normal,
+                    p.thickness,
+                    &at,
+                )
+                .into_iter()
+                .filter(|path| {
+                    p.thickness == 0.0 || matches!(path, SpacePath::Points(q) if q.len() == 2)
+                })
+                .collect()
             }
             EntityType::Circle(c) => {
-                let path = ocs_arc(c.normal, c.center, c.radius, 0.0, TAU);
+                let Some(conic) = ocs_conic(c.normal, c.center, c.radius, 0.0, TAU) else {
+                    return Some(Vec::new());
+                };
                 // Edges up as many as the drawing's ISOLINES, as a solid
                 // cylinder's (at least four).
                 let n = self.isolines().max(4);
                 let posts: Vec<Point3> = (0..n)
-                    .flat_map(|k| {
-                        let t = TAU * k as f64 / n as f64;
-                        ocs_arc(c.normal, c.center, c.radius, t, t)
-                            .into_iter()
-                            .take(1)
-                    })
+                    .map(|k| conic.point_at(TAU * k as f64 / n as f64))
                     .collect();
-                thickened(vec![path], c.normal, c.thickness, &posts)
+                thickened(vec![conic_path(conic)], c.normal, c.thickness, &posts)
             }
             EntityType::Arc(a) => {
                 let mut end = a.end_angle;
                 while end <= a.start_angle {
                     end += TAU;
                 }
-                let path = ocs_arc(a.normal, a.center, a.radius, a.start_angle, end);
-                let posts: Vec<Point3> = path
-                    .first()
-                    .into_iter()
-                    .chain(path.last())
-                    .copied()
-                    .collect();
-                thickened(vec![path], a.normal, a.thickness, &posts)
+                let Some(conic) = ocs_conic(a.normal, a.center, a.radius, a.start_angle, end)
+                else {
+                    return Some(Vec::new());
+                };
+                let posts = [
+                    conic.point_at(conic.start),
+                    conic.point_at(conic.start + conic.sweep),
+                ];
+                thickened(vec![conic_path(conic)], a.normal, a.thickness, &posts)
             }
-            EntityType::Ellipse(el) => {
-                vec![ellipse_points(el).into_iter().filter_map(point3).collect()]
-            }
+            EntityType::Ellipse(el) => ellipse_conic(el).map(conic_path).into_iter().collect(),
             EntityType::Solid3D(_)
             | EntityType::Region(_)
             | EntityType::Body(_)
@@ -781,7 +859,7 @@ impl<'a> Painter<'a> {
                 wire.edges
                     .iter()
                     .chain(&wire.isolines)
-                    .map(|line| line.iter().filter_map(place).collect())
+                    .map(|line| SpacePath::Points(line.iter().filter_map(place).collect()))
                     .collect()
             }
             EntityType::Light(light) => self
@@ -789,16 +867,11 @@ impl<'a> Painter<'a> {
                 .map(|g| g.paths())
                 .unwrap_or_default()
                 .into_iter()
-                .map(|path| path.into_iter().filter_map(point3).collect())
+                .map(|path| SpacePath::Points(path.into_iter().filter_map(point3).collect()))
                 .collect(),
             _ => return None,
         };
-        Some(
-            paths
-                .into_iter()
-                .filter(|p: &Vec<Point3>| !p.is_empty())
-                .collect(),
-        )
+        Some(paths.into_iter().filter(|p| !p.is_empty()).collect())
     }
 
     /// A light's glyph (`light_glyph.rs`), as the drawing's
@@ -1519,12 +1592,14 @@ fn polyline_walls(p: &LwPolyline, raised: &[SpaceItem], color: Color) -> Vec<Spa
     }
     // Along the normal, in world Z: down for a mirrored plane.
     let rise = normal.map_point(0.0, 0.0, p.thickness).2;
-    let lift = |q: &Point3| Point3::new(q.x(), q.y(), q.z() + rise).ok();
+    let Ok(up) = arq_geometry::Vector3::new(0.0, 0.0, rise) else {
+        return Vec::new();
+    };
     let mut out: Vec<SpaceItem> = raised
         .iter()
         .filter(|item| !item.text_box)
         .map(|item| SpaceItem {
-            points: item.points.iter().filter_map(lift).collect(),
+            path: item.path.moved(up),
             color,
             text_box: false,
         })
@@ -1533,7 +1608,7 @@ fn polyline_walls(p: &LwPolyline, raised: &[SpaceItem], color: Color) -> Vec<Spa
         let (x, y, z) = normal.map_point(v.location.x, v.location.y, p.elevation);
         if let (Ok(low), Ok(high)) = (Point3::new(x, y, z), Point3::new(x, y, z + rise)) {
             out.push(SpaceItem {
-                points: vec![low, high],
+                path: SpacePath::Points(vec![low, high]),
                 color,
                 text_box: false,
             });
@@ -1546,29 +1621,76 @@ fn polyline_walls(p: &LwPolyline, raised: &[SpaceItem], color: Color) -> Vec<Spa
 /// `normal` and an edge between each of `posts` and its moved copy; a
 /// negative thickness goes the other way. Without one, `paths` alone.
 fn thickened(
-    mut paths: Vec<Vec<Point3>>,
+    mut paths: Vec<SpacePath>,
     normal: Vector3,
     thickness: f64,
     posts: &[Point3],
-) -> Vec<Vec<Point3>> {
+) -> Vec<SpacePath> {
     let length = (normal.x * normal.x + normal.y * normal.y + normal.z * normal.z).sqrt();
     if thickness == 0.0 || !thickness.is_finite() || !(length.is_finite() && length > 0.0) {
         return paths;
     }
     let f = thickness / length;
-    let (dx, dy, dz) = (normal.x * f, normal.y * f, normal.z * f);
-    let moved = |q: &Point3| Point3::new(q.x() + dx, q.y() + dy, q.z() + dz).ok();
-    let tops: Vec<Vec<Point3>> = paths
-        .iter()
-        .map(|path| path.iter().filter_map(moved).collect())
-        .collect();
+    let Ok(by) = arq_geometry::Vector3::new(normal.x * f, normal.y * f, normal.z * f) else {
+        return paths;
+    };
+    let tops: Vec<SpacePath> = paths.iter().map(|path| path.moved(by)).collect();
     paths.extend(tops);
-    paths.extend(
-        posts
-            .iter()
-            .filter_map(|q| moved(q).map(|top| vec![*q, top])),
-    );
+    paths.extend(posts.iter().map(|&q| SpacePath::Points(vec![q, q + by])));
     paths
+}
+
+/// A conic as a path to draw.
+fn conic_path(conic: SpaceConic) -> SpacePath {
+    SpacePath::Conic(Box::new(conic))
+}
+
+/// An arc of a circle in the OCS of `normal`, from `start` to `end`
+/// (radians, counterclockwise), in world coordinates; `None` if not finite.
+fn ocs_conic(
+    normal: Vector3,
+    center: Vector3,
+    radius: f64,
+    start: f64,
+    end: f64,
+) -> Option<SpaceConic> {
+    let ocs = ocs_to_world(normal);
+    let at = |x: f64, y: f64| point3(ocs.apply(Vector3::new(center.x + x, center.y + y, center.z)));
+    let middle = at(0.0, 0.0)?;
+    let u = at(radius, 0.0)? - middle;
+    let v = at(0.0, radius)? - middle;
+    let sweep = end - start;
+    (start.is_finite() && sweep.is_finite() && sweep > 0.0).then_some(SpaceConic {
+        center: middle,
+        u,
+        v,
+        start,
+        sweep: sweep.min(TAU),
+    })
+}
+
+/// An ellipse entity in world coordinates; `None` if not finite.
+fn ellipse_conic(el: &Ellipse) -> Option<SpaceConic> {
+    let major = el.major_axis;
+    let minor = el.normal.cross(&major).normalize() * (major.length() * el.minor_axis_ratio);
+    let (start, mut end) = if el.is_full() {
+        (0.0, TAU)
+    } else {
+        (el.start_parameter, el.end_parameter)
+    };
+    while end <= start {
+        end += TAU;
+    }
+    let vector = |v: Vector3| arq_geometry::Vector3::new(v.x, v.y, v.z).ok();
+    let sweep = end - start;
+    (start.is_finite() && sweep.is_finite()).then_some(())?;
+    Some(SpaceConic {
+        center: point3(el.center)?,
+        u: vector(major)?,
+        v: vector(minor)?,
+        start,
+        sweep: sweep.min(TAU),
+    })
 }
 
 /// A text's letters again `thickness` along its normal, and an edge up
@@ -1583,19 +1705,23 @@ fn text_walls(t: &acadrust::entities::Text, raised: &[SpaceItem], color: Color) 
         return Vec::new();
     }
     let rise = normal.map_point(0.0, 0.0, t.thickness).2;
-    let lift = |q: &Point3| Point3::new(q.x(), q.y(), q.z() + rise).ok();
+    let Ok(up) = arq_geometry::Vector3::new(0.0, 0.0, rise) else {
+        return Vec::new();
+    };
+    let lift = |q: &Point3| Some(*q + up);
     let strokes: Vec<&SpaceItem> = raised.iter().filter(|item| !item.text_box).collect();
     let mut out: Vec<SpaceItem> = strokes
         .iter()
         .map(|item| SpaceItem {
-            points: item.points.iter().filter_map(lift).collect(),
+            path: item.path.moved(up),
             color,
             text_box: false,
         })
         .collect();
     let mut seen = std::collections::HashSet::new();
     for item in &strokes {
-        let ends = item.points.first().into_iter().chain(item.points.last());
+        let points = item.points();
+        let ends = points.first().into_iter().chain(points.last());
         for &low in ends {
             let key = (low.x().to_bits(), low.y().to_bits(), low.z().to_bits());
             if !seen.insert(key) {
@@ -1603,7 +1729,7 @@ fn text_walls(t: &acadrust::entities::Text, raised: &[SpaceItem], color: Color) 
             }
             if let Some(high) = lift(&low) {
                 out.push(SpaceItem {
-                    points: vec![low, high],
+                    path: SpacePath::Points(vec![low, high]),
                     color,
                     text_box: false,
                 });
@@ -1616,7 +1742,20 @@ fn text_walls(t: &acadrust::entities::Text, raised: &[SpaceItem], color: Color) 
 /// A plan shape raised to the height `z`.
 fn raised(item: DrawItem, z: f64) -> Option<SpaceItem> {
     let at = |x: f64, y: f64| Point3::new(x, y, z).ok();
-    let up = Vector3::UNIT_Z;
+    let flat = |x: f64, y: f64| arq_geometry::Vector3::new(x, y, 0.0).ok();
+    let conic = |center: Point2, u: (f64, f64), v: (f64, f64), start: f64, sweep: f64| {
+        Some(SpaceItem {
+            path: conic_path(SpaceConic {
+                center: at(center.x(), center.y())?,
+                u: flat(u.0, u.1)?,
+                v: flat(v.0, v.1)?,
+                start,
+                sweep,
+            }),
+            color: item.color,
+            text_box: false,
+        })
+    };
     let points: Vec<Point3> = match &item.shape {
         // A fill is drawn in plan only; in space the curves stand for it.
         Shape::Triangle(_) => return None,
@@ -1625,29 +1764,28 @@ fn raised(item: DrawItem, z: f64) -> Option<SpaceItem> {
             .filter_map(|p| at(p.x(), p.y()))
             .collect(),
         Shape::Point(p) => at(p.x(), p.y()).into_iter().collect(),
-        Shape::Ellipse(e) => e
-            .flatten()
-            .into_iter()
-            .filter_map(|p| at(p.x(), p.y()))
-            .collect(),
+        Shape::Ellipse(e) => {
+            let (major, minor) = (e.major_axis(), e.minor_axis());
+            return conic(
+                e.center(),
+                (major.x(), major.y()),
+                (minor.x(), minor.y()),
+                e.start_param(),
+                e.sweep(),
+            );
+        }
         Shape::Spline(s) => s
             .flatten()
             .iter()
             .filter_map(|p| at(p.x(), p.y()))
             .collect(),
         Shape::Circle(c) => {
-            let center = Vector3::new(c.center().x(), c.center().y(), z);
-            ocs_arc(up, center, c.radius(), 0.0, TAU)
+            let r = c.radius();
+            return conic(c.center(), (r, 0.0), (0.0, r), 0.0, TAU);
         }
         Shape::Arc(a) => {
-            let center = Vector3::new(a.center().x(), a.center().y(), z);
-            ocs_arc(
-                up,
-                center,
-                a.radius(),
-                a.start_angle(),
-                a.start_angle() + a.sweep(),
-            )
+            let r = a.radius();
+            return conic(a.center(), (r, 0.0), (0.0, r), a.start_angle(), a.sweep());
         }
         Shape::Placeholder(b) | Shape::Text(b) => {
             let (lo, hi) = (b.min(), b.max());
@@ -1664,7 +1802,7 @@ fn raised(item: DrawItem, z: f64) -> Option<SpaceItem> {
         }
     };
     (!points.is_empty()).then_some(SpaceItem {
-        points,
+        path: SpacePath::Points(points),
         color: item.color,
         text_box: matches!(item.shape, Shape::Text(_)),
     })

@@ -118,7 +118,7 @@ fn a_drawing_shows_a_light_by_its_glyph() {
     assert_eq!(space.len(), 3);
     let top = space
         .iter()
-        .flat_map(|i| &i.points)
+        .flat_map(|i| i.points().into_owned())
         .map(|p| p.z())
         .fold(f64::MIN, f64::max);
     assert!((top - 3.15).abs() < 1e-9, "{top}");

@@ -583,7 +583,7 @@ impl CadView {
                         .space_drawing_of(&ids)
                         .into_iter()
                         .filter(|item| !item.text_box)
-                        .map(|item| item.points)
+                        .map(|item| item.points().into_owned())
                         .collect()
                 } else {
                     Vec::new()

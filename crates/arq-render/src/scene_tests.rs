@@ -76,12 +76,12 @@ fn a_text_box_picks_but_is_not_drawn() {
     // A text's box seen from the front: the box around it, as in plan.
     let corner = |x: f64, z: f64| arq_geometry::Point3::new(x, 0.0, z).unwrap();
     let item = SpaceItem {
-        points: vec![
+        path: SpacePath::Points(vec![
             corner(0.0, 0.0),
             corner(4.0, 0.0),
             corner(4.0, 1.0),
             corner(0.0, 0.0),
-        ],
+        ]),
         color: arq_core::Color::Index(7),
         text_box: true,
     };
@@ -433,4 +433,46 @@ fn what_a_scene_keeps_in_space_follows_the_entities() {
         Some(1),
         "end on: a point"
     );
+}
+
+#[test]
+fn a_circle_in_space_projects_to_one_exact_ellipse() {
+    // A circle about (1, 2, 3) in plan, seen from the southwest above: one
+    // ellipse through every point of it, not segments; seen from the front,
+    // edge on, a line across.
+    let point = |x: f64, y: f64, z: f64| arq_geometry::Point3::new(x, y, z).unwrap();
+    let vector = |x: f64, y: f64, z: f64| arq_geometry::Vector3::new(x, y, z).unwrap();
+    let conic = arq_core::SpaceConic {
+        center: point(1.0, 2.0, 3.0),
+        u: vector(2.0, 0.0, 0.0),
+        v: vector(0.0, 2.0, 0.0),
+        start: 0.5,
+        sweep: 2.0,
+    };
+    let item = SpaceItem {
+        path: SpacePath::Conic(Box::new(conic)),
+        color: arq_core::Color::Index(7),
+        text_box: false,
+    };
+    let shapes: Vec<_> = projected(std::slice::from_ref(&item), View::SwIso)
+        .into_iter()
+        .map(|i| i.shape)
+        .collect();
+    let [Shape::Ellipse(e)] = shapes[..] else {
+        panic!("{shapes:?}");
+    };
+    let flat = |q| {
+        let (x, y) = View::SwIso.project(q);
+        p(x, y)
+    };
+    for k in 0..=10 {
+        let on = flat(conic.point_at(conic.start + conic.sweep * k as f64 / 10.0));
+        assert!(e.distance_to(on) < 1e-9, "{on:?}");
+    }
+    let (first, last) = e.ends().unwrap();
+    assert!(first.distance_to(flat(conic.point_at(0.5))) < 1e-9);
+    assert!(last.distance_to(flat(conic.point_at(2.5))) < 1e-9);
+    let edge_on = projected(&[item], View::Front);
+    assert!(!edge_on.is_empty());
+    assert!(edge_on.iter().all(|i| matches!(i.shape, Shape::Line(_))));
 }

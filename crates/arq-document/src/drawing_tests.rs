@@ -914,7 +914,7 @@ fn a_sloped_line_keeps_its_ends_in_space() {
     )]);
     let items = in_space(&doc);
     assert_eq!(items.len(), 1);
-    let ends: Vec<_> = items[0].points.iter().map(|&p| xyz(p)).collect();
+    let ends: Vec<_> = items[0].points().iter().map(|&p| xyz(p)).collect();
     assert_eq!(ends, [(1.0, 2.0, 3.0), (4.0, 5.0, 6.0)]);
     assert_eq!(items[0].color, Color::Index(7));
     // In plan, as before.
@@ -936,14 +936,18 @@ fn square(elevation: f64, normal_z: f64) -> EntityType {
 fn a_polyline_is_raised_to_its_elevation() {
     let up = in_space(&engine(vec![square(5.0, 1.0)]));
     assert_eq!(up.len(), 4, "its four sides");
-    assert!(up.iter().flat_map(|i| &i.points).all(|p| xyz(*p).2 == 5.0));
+    assert!(
+        up.iter()
+            .flat_map(|i| i.points().into_owned())
+            .all(|p| xyz(p).2 == 5.0)
+    );
     // Seen from below its OCS, the elevation runs down and X turns over
     // (ADR 0011 D3.3): drawn where it is, as in plan.
     let down = in_space(&engine(vec![square(5.0, -1.0)]));
     let points: Vec<_> = down
         .iter()
-        .flat_map(|i| &i.points)
-        .map(|p| xyz(*p))
+        .flat_map(|i| i.points().into_owned())
+        .map(xyz)
         .collect();
     assert!(
         points.iter().all(|p| p.2 == -5.0 && p.0 <= 0.0),
@@ -963,7 +967,7 @@ fn a_circle_on_a_tilted_plane_is_drawn_where_it_lies() {
     let doc = engine(vec![EntityType::Circle(circle)]);
     let items = in_space(&doc);
     assert_eq!(items.len(), 1);
-    for p in &items[0].points {
+    for p in items[0].points().iter() {
         let (x, y, z) = xyz(*p);
         assert!(
             x == 7.0 && ((y * y + z * z).sqrt() - 2.0).abs() < 1e-6,
@@ -971,13 +975,13 @@ fn a_circle_on_a_tilted_plane_is_drawn_where_it_lies() {
         );
     }
     // All the way round, not its box.
-    let zs: Vec<f64> = items[0].points.iter().map(|&p| xyz(p).2).collect();
+    let zs: Vec<f64> = items[0].points().iter().map(|&p| xyz(p).2).collect();
     assert!(
         zs.contains(&2.0) && zs.contains(&-2.0) && zs.len() > 64,
         "{zs:?}"
     );
-    let first = items[0].points.first().map(|&p| xyz(p));
-    assert_eq!(first, items[0].points.last().map(|&p| xyz(p)), "closed");
+    let first = items[0].points().first().map(|&p| xyz(p));
+    assert_eq!(first, items[0].points().last().map(|&p| xyz(p)), "closed");
     // In plan, edge-on: a line on x = 7 from y -2 to 2, no longer its box
     // (2026-12-03).
     let plan = shapes(&doc);
@@ -1008,7 +1012,7 @@ fn a_text_is_raised_with_its_letters_and_its_box() {
         .filter(|i| matches!(i.shape, Shape::Line(_)))
         .count();
     // First its box, which only picks it (as in plan), then its letters.
-    assert!(items[0].text_box && items[0].points.len() == 5);
+    assert!(items[0].text_box && items[0].points().len() == 5);
     assert!(
         strokes > 0 && items[1..].iter().all(|i| !i.text_box) && items.len() == strokes + 1,
         "{} {strokes}",
@@ -1017,8 +1021,8 @@ fn a_text_is_raised_with_its_letters_and_its_box() {
     assert!(
         items
             .iter()
-            .flat_map(|i| &i.points)
-            .all(|p| xyz(*p).2 == 4.0)
+            .flat_map(|i| i.points().into_owned())
+            .all(|p| xyz(p).2 == 4.0)
     );
 }
 
@@ -1034,7 +1038,7 @@ fn a_block_reference_places_its_contents_in_space() {
         ]],
     );
     let items = in_space(&doc);
-    let ends: Vec<_> = items[0].points.iter().map(|&p| xyz(p)).collect();
+    let ends: Vec<_> = items[0].points().iter().map(|&p| xyz(p)).collect();
     assert_eq!(ends, [(10.0, 20.0, 30.0), (11.0, 20.0, 30.0)]);
     assert_eq!(items.len(), 2);
 }
@@ -1048,7 +1052,7 @@ fn a_solid_is_drawn_in_space_by_its_edges() {
     )]);
     let points: Vec<_> = in_space(&doc)
         .iter()
-        .flat_map(|i| i.points.clone())
+        .flat_map(|i| i.points().into_owned())
         .map(xyz)
         .collect();
     let extent = |axis: fn(&(f64, f64, f64)) -> f64| {
@@ -1091,8 +1095,8 @@ fn a_text_seen_from_below_lies_below() {
     assert!(
         items
             .iter()
-            .flat_map(|i| &i.points)
-            .all(|p| xyz(*p).2 == -4.0)
+            .flat_map(|i| i.points().into_owned())
+            .all(|p| xyz(p).2 == -4.0)
     );
 }
 
@@ -1105,7 +1109,7 @@ fn an_arc_across_zero_degrees_keeps_its_side() {
     arc.start_angle = 1.5 * PI;
     arc.end_angle = 0.5 * PI;
     let items = in_space(&engine(vec![EntityType::Arc(arc)]));
-    let points: Vec<_> = items[0].points.iter().map(|&p| xyz(p)).collect();
+    let points: Vec<_> = items[0].points().iter().map(|&p| xyz(p)).collect();
     assert_eq!(
         (points[0], *points.last().unwrap()),
         ((0.0, -1.0, 3.0), (0.0, 1.0, 3.0))
@@ -1124,8 +1128,8 @@ fn an_ellipse_is_drawn_at_its_height() {
     ellipse.minor_axis_ratio = 0.5;
     let items = in_space(&engine(vec![EntityType::Ellipse(ellipse)]));
     assert_eq!(items.len(), 1);
-    assert!(items[0].points.iter().all(|p| xyz(*p).2 == 5.0));
-    assert!(items[0].points.iter().any(|p| xyz(*p).0 == 2.0));
+    assert!(items[0].points().iter().all(|p| xyz(*p).2 == 5.0));
+    assert!(items[0].points().iter().any(|p| xyz(*p).0 == 2.0));
 }
 
 #[test]
@@ -1145,8 +1149,8 @@ fn a_solid_in_a_block_is_placed_where_its_reference_puts_it() {
     let points = doc.space_drawing(placed).unwrap();
     let xs: Vec<f64> = points
         .iter()
-        .flat_map(|i| &i.points)
-        .map(|&q| xyz(q).0)
+        .flat_map(|i| i.points().into_owned())
+        .map(|q| xyz(q).0)
         .collect();
     assert!(xs.iter().all(|&x| (99.0..=101.0).contains(&x)), "{xs:?}");
 }
@@ -1269,15 +1273,17 @@ fn a_thick_polyline_rises_in_space_and_its_band_stays_in_plan() {
     let at = |z: f64| {
         space
             .iter()
-            .filter(|s| s.points.len() == 2 && s.points.iter().all(|q| (q.z() - z).abs() < 1e-9))
+            .filter(|s| {
+                s.points().len() == 2 && s.points().iter().all(|q| (q.z() - z).abs() < 1e-9)
+            })
             .count()
     };
     assert_eq!(at(1.0), 4, "its sides at its elevation");
     assert_eq!(at(4.0), 4, "again, its thickness higher");
     let walls: Vec<_> = space
         .iter()
-        .filter(|s| s.points.len() == 2 && (s.points[0].z() - s.points[1].z()).abs() > 1e-9)
-        .map(|s| (xyz(s.points[0]), xyz(s.points[1])))
+        .filter(|s| s.points().len() == 2 && (s.points()[0].z() - s.points()[1].z()).abs() > 1e-9)
+        .map(|s| (xyz(s.points()[0]), xyz(s.points()[1])))
         .collect();
     assert_eq!(walls.len(), 4, "an edge up from each vertex");
     assert!(walls.contains(&((4.0, 2.0, 1.0), (4.0, 2.0, 4.0))));
@@ -1289,7 +1295,7 @@ fn a_thick_polyline_rises_in_space_and_its_band_stays_in_plan() {
         )]);
         let lowest = in_space(&doc)
             .iter()
-            .flat_map(|s| s.points.clone())
+            .flat_map(|s| s.points().into_owned())
             .map(|q| q.z())
             .fold(f64::INFINITY, f64::min);
         assert!(
@@ -1901,7 +1907,7 @@ fn a_circle_on_a_tilted_plane_is_seen_from_above_as_its_projection() {
 fn paths(doc: &Document) -> Vec<Vec<(f64, f64, f64)>> {
     in_space(doc)
         .iter()
-        .map(|item| item.points.iter().map(|&p| xyz(p)).collect())
+        .map(|item| item.points().iter().map(|&p| xyz(p)).collect())
         .collect()
 }
 
@@ -2001,21 +2007,21 @@ fn a_text_with_thickness_rises_letter_by_letter() {
     let strokes = &flat[1..];
     let ends: std::collections::HashSet<_> = strokes
         .iter()
-        .flat_map(|s| [s.points[0], *s.points.last().unwrap()])
+        .flat_map(|s| [s.points()[0], *s.points().last().unwrap()])
         .map(|p| (p.x().to_bits(), p.y().to_bits(), p.z().to_bits()))
         .collect();
     assert!(!strokes.is_empty());
     assert_eq!(items.len(), flat.len() + strokes.len() + ends.len());
-    assert!(items[0].text_box && items[0].points.iter().all(|p| xyz(*p).2 == 4.0));
+    assert!(items[0].text_box && items[0].points().iter().all(|p| xyz(*p).2 == 4.0));
     let tops = &items[flat.len()..flat.len() + strokes.len()];
     for (top, low) in tops.iter().zip(strokes) {
         let lifted: Vec<_> = low
-            .points
+            .points()
             .iter()
             .map(|&p| (xyz(p).0, xyz(p).1, 6.0))
             .collect();
         assert_eq!(
-            top.points.iter().map(|&p| xyz(p)).collect::<Vec<_>>(),
+            top.points().iter().map(|&p| xyz(p)).collect::<Vec<_>>(),
             lifted
         );
     }
@@ -2023,14 +2029,118 @@ fn a_text_with_thickness_rises_letter_by_letter() {
     assert!(
         edges
             .iter()
-            .all(|e| xyz(e.points[0]).2 == 4.0 && xyz(e.points[1]).2 == 6.0)
+            .all(|e| xyz(e.points()[0]).2 == 4.0 && xyz(e.points()[1]).2 == 6.0)
     );
     // Seen from below, a thickness goes down.
     let below = in_space(&engine(vec![text(2.0, v3(0.0, 0.0, -1.0))]));
     let lowest = below
         .iter()
-        .flat_map(|i| &i.points)
-        .map(|p| xyz(*p).2)
+        .flat_map(|i| i.points().into_owned())
+        .map(|p| xyz(p).2)
         .fold(f64::INFINITY, f64::min);
-    assert!(lowest < xyz(below[1].points[0]).2, "{lowest}");
+    assert!(lowest < xyz(below[1].points()[0]).2, "{lowest}");
+}
+
+#[test]
+fn circles_arcs_and_ellipses_stay_exact_in_space() {
+    // Each kept as the curve it is, never as segments, wherever it lies:
+    // a tilted circle with its top, an arc, an ellipse, a polyline's arc.
+    let conic = |item: &SpaceItem| match &item.path {
+        SpacePath::Conic(c) => **c,
+        other => panic!("not exact: {other:?}"),
+    };
+    let mut circle = acadrust::entities::Circle::new();
+    circle.center = v3(0.0, 0.0, 7.0);
+    circle.radius = 2.0;
+    circle.normal = v3(1.0, 0.0, 0.0);
+    circle.thickness = 3.0;
+    let items = in_space(&engine(vec![EntityType::Circle(circle)]));
+    assert_eq!(items.len(), 2 + 4, "the circle, its top and four edges");
+    let (low, high) = (conic(&items[0]), conic(&items[1]));
+    assert_eq!(xyz(low.center), (7.0, 0.0, 0.0));
+    assert_eq!(xyz(high.center), (10.0, 0.0, 0.0));
+    for k in 0..16 {
+        let q = low.point_at(k as f64);
+        let (x, y, z) = (q.x(), q.y(), q.z());
+        assert!((x - 7.0).abs() < 1e-12 && ((y * y + z * z).sqrt() - 2.0).abs() < 1e-9);
+    }
+    assert!(
+        items[2..]
+            .iter()
+            .all(|i| matches!(&i.path, SpacePath::Points(p) if p.len() == 2))
+    );
+
+    let mut arc = acadrust::entities::Arc::new();
+    arc.radius = 2.0;
+    arc.start_angle = 0.0;
+    arc.end_angle = PI / 2.0;
+    let items = in_space(&engine(vec![EntityType::Arc(arc)]));
+    let a = conic(&items[0]);
+    assert_eq!(xyz(a.point_at(a.start)), (2.0, 0.0, 0.0));
+    assert_eq!(xyz(a.point_at(a.start + a.sweep)), (0.0, 2.0, 0.0));
+
+    let mut ellipse = Ellipse::new();
+    ellipse.center = v3(1.0, 1.0, 4.0);
+    ellipse.major_axis = v3(3.0, 0.0, 0.0);
+    ellipse.minor_axis_ratio = 0.5;
+    let items = in_space(&engine(vec![EntityType::Ellipse(ellipse)]));
+    let e = conic(&items[0]);
+    assert_eq!(xyz(e.point_at(0.0)), (4.0, 1.0, 4.0));
+    assert_eq!(xyz(e.point_at(PI / 2.0)), (1.0, 2.5, 4.0));
+    assert!((e.sweep - TAU).abs() < 1e-12);
+
+    // A polyline's arc segment, raised with the polyline and its wall.
+    let mut pl = LwPolyline::new();
+    pl.add_point_with_bulge(Vector2::new(0.0, 0.0), 1.0);
+    pl.add_point_with_bulge(Vector2::new(2.0, 0.0), 0.0);
+    pl.elevation = 1.0;
+    pl.thickness = 2.0;
+    let items = in_space(&engine(vec![EntityType::LwPolyline(pl)]));
+    let raised: Vec<_> = items
+        .iter()
+        .filter(|i| matches!(i.path, SpacePath::Conic(_)))
+        .map(conic)
+        .collect();
+
+    assert_eq!(raised.len(), 2, "the arc and its copy above");
+    assert_eq!(xyz(raised[0].center), (1.0, 0.0, 1.0));
+    assert_eq!(xyz(raised[1].center), (1.0, 0.0, 3.0));
+    // Where points are wanted, as many as it was drawn with before.
+    assert_eq!(items[0].points().len(), 65);
+}
+
+#[test]
+fn plan_curves_raised_into_space_stay_exact() {
+    // What reaches space by its plan shapes (a hatch's edges, a
+    // dimension's arcs): raised to its height as the curve it is.
+    let raise = |shape: Shape| {
+        let item = DrawItem {
+            shape,
+            color: Color::Index(1),
+            linetype: None,
+        };
+        match raised(item, 4.0).map(|i| i.path) {
+            Some(SpacePath::Conic(c)) => *c,
+            other => panic!("not exact: {other:?}"),
+        }
+    };
+    let ends = |c: &SpaceConic| (xyz(c.point_at(c.start)), xyz(c.point_at(c.start + c.sweep)));
+    let arc = arq_geometry::Arc::new(p(1.0, 1.0), 2.0, 0.0, PI / 2.0).unwrap();
+    let a = raise(Shape::Arc(arc));
+    assert_eq!(ends(&a), ((3.0, 1.0, 4.0), (1.0, 3.0, 4.0)));
+    let circle = Circle::new(p(1.0, 1.0), 2.0).unwrap();
+    let c = raise(Shape::Circle(circle));
+    assert_eq!(xyz(c.center), (1.0, 1.0, 4.0));
+    assert!((c.sweep - TAU).abs() < 1e-12);
+    let ellipse = arq_geometry::Ellipse::new(
+        p(0.0, 0.0),
+        arq_geometry::Vector2::new(0.0, 3.0).unwrap(),
+        0.5,
+        0.0,
+        PI,
+    )
+    .unwrap();
+    let e = raise(Shape::Ellipse(ellipse));
+    assert_eq!(ends(&e), ((0.0, 3.0, 4.0), (0.0, -3.0, 4.0)));
+    assert_eq!(xyz(e.point_at(e.start + e.sweep / 2.0)), (-1.5, 0.0, 4.0));
 }

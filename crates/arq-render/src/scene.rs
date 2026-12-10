@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use arq_core::{
     CadChangeSet, Document, DrawItem, EntityId, EntityStyle, Lineweight, LineweightSetting, Shape,
-    SpaceItem, Transparency, TransparencySetting, pick_among, select_among,
+    SpaceConic, SpaceItem, SpacePath, Transparency, TransparencySetting, pick_among, select_among,
 };
 use arq_geometry::{Bounds2, Line, Point2};
 
@@ -479,13 +479,25 @@ impl Scene {
 }
 
 /// Polylines in space as segments on `view`'s plane, in their colors; a
-/// polyline of one point, or one seen end on, as a point; a text's box as
-/// the box around its projection, which picks it.
+/// polyline of one point, or one seen end on, as a point; a circle, an
+/// ellipse or an arc of one as the ellipse it projects to, exactly, or as
+/// segments when seen edge on; a text's box as the box around its
+/// projection, which picks it.
 fn projected(items: &[SpaceItem], view: View) -> Vec<DrawItem> {
     let mut out = Vec::new();
     for item in items {
+        if let SpacePath::Conic(conic) = &item.path
+            && let Some(ellipse) = projected_conic(conic, view)
+        {
+            out.push(DrawItem {
+                shape: Shape::Ellipse(ellipse),
+                color: item.color,
+                linetype: None,
+            });
+            continue;
+        }
         let points: Vec<Point2> = item
-            .points
+            .points()
             .iter()
             .filter_map(|&p| {
                 let (x, y) = view.project(p);
@@ -520,6 +532,26 @@ fn projected(items: &[SpaceItem], view: View) -> Vec<DrawItem> {
         }
     }
     out
+}
+
+/// The ellipse `conic` projects to on `view`'s plane; `None` seen edge on.
+fn projected_conic(conic: &SpaceConic, view: View) -> Option<arq_geometry::Ellipse> {
+    let (cx, cy) = view.project(conic.center);
+    let center = Point2::new(cx, cy).ok()?;
+    // A projection is linear: the semi-diameters project to conjugate ones.
+    let flat = |v: arq_geometry::Vector3| {
+        let (x0, y0) = view.project(conic.center);
+        let (x1, y1) = view.project(conic.center + v);
+        arq_geometry::Vector2::new(x1 - x0, y1 - y0).ok()
+    };
+    arq_geometry::Ellipse::from_conjugate(
+        center,
+        flat(conic.u)?,
+        flat(conic.v)?,
+        conic.start,
+        conic.sweep,
+    )
+    .ok()
 }
 
 /// The linetypes a scene draws its entities in, each name and pattern
