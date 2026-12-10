@@ -24,6 +24,7 @@ from arqstudiocad.events import (
     EventBus,
     LineweightDisplayChanged,
     MenuBarChanged,
+    NavigationDisplayChanged,
     SelectionChanged,
     TransparencyDisplayChanged,
 )
@@ -54,6 +55,9 @@ class Session:
         # Whether the menu bar shows in the Ribbon layout (MENUBAR, ADR 0049
         # D5): the user's, shown at first.
         self._menu_bar = True
+        # Whether the view cube and the navigation bar show over model space
+        # (NAVVCUBE, NAVBAR, ADR 0050 D1): the user's, shown at first.
+        self._navigation = (True, True)
         # Block editors (ADR 0023 D3): each edits a block of a document.
         self._editors: dict[int, tuple[CadDocument, str]] = {}
         #: The template the Blocks palette shows (ADR 0025 D7): read-only,
@@ -171,6 +175,28 @@ class Session:
             return
         self._menu_bar = shown
         self.bus.publish(MenuBarChanged(shown))
+
+    @property
+    def navigation_display(self) -> tuple[bool, bool]:
+        """Whether the view cube and the navigation bar show (NAVVCUBE,
+        NAVBAR, ADR 0050 D1)."""
+        return self._navigation
+
+    def set_navigation_display(
+        self, view_cube: bool | None = None, navigation_bar: bool | None = None
+    ) -> None:
+        """Shows or hides the view cube, the navigation bar or both, in
+        every viewport: the user's settings, no edit of any drawing. What is
+        not given stays. Announced only when it changes."""
+        cube, bar = self._navigation
+        shown = (
+            cube if view_cube is None else view_cube,
+            bar if navigation_bar is None else navigation_bar,
+        )
+        if shown == self._navigation:
+            return
+        self._navigation = shown
+        self.bus.publish(NavigationDisplayChanged(*shown))
 
     def block_used(self, source: CadDocument, name: str, how: str) -> None:
         """Tells everyone block ``name`` of ``source`` was created or

@@ -25,6 +25,7 @@ from PySide6.QtGui import (
     QFontMetricsF,
     QImage,
     QPainter,
+    QPainterPath,
     QPen,
     QPolygonF,
     QTransform,
@@ -36,6 +37,9 @@ type RGBA = tuple[int, int, int, int]
 type XY = tuple[float, float]
 #: Segments of a circle drawn as a polygon: a marker is a few pixels wide.
 CIRCLE_SEGMENTS = 24
+#: How wide the outline round an outlined text's letters is, in logical
+#: pixels (ADR 0050 D3).
+OUTLINE_WIDTH = 0.6
 
 
 @dataclass(frozen=True)
@@ -217,15 +221,19 @@ def text_picture(
     center: XY,
     across: XY = (1.0, 0.0),
     down: XY = (0.0, 1.0),
+    outline: RGBA | None = None,
 ) -> Picture | None:
     """``text`` painted by Qt at the screen's pixel ``ratio``, centred on
     ``center``, a logical pixel of it along ``across`` and ``down``: an
-    affine map that slants and scales it onto a view cube's face. ``None``
-    for an empty text."""
+    affine map that slants and scales it onto a view cube's face. With an
+    ``outline``, each letter is ringed in that color, about 0.6 px wide
+    (the current face's name, ADR 0050 D3). ``None`` for an empty text."""
     metrics = QFontMetricsF(font)
     width, height = metrics.horizontalAdvance(text), metrics.height()
     if width <= 0 or height <= 0:
         return None
+    pad = OUTLINE_WIDTH if outline is not None else 0.0
+    width, height = width + 2 * pad, height + 2 * pad
     image = QImage(
         math.ceil(width * ratio),
         math.ceil(height * ratio),
@@ -235,9 +243,16 @@ def text_picture(
     image.setDevicePixelRatio(ratio)
     painter = QPainter(image)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    painter.setFont(font)
-    painter.setPen(QColor(*color))
-    painter.drawText(QPointF(0, metrics.ascent()), text)
+    if outline is None:
+        painter.setFont(font)
+        painter.setPen(QColor(*color))
+        painter.drawText(QPointF(0, metrics.ascent()), text)
+    else:
+        path = QPainterPath()
+        path.addText(QPointF(pad, pad + metrics.ascent()), font, text)
+        # A stroke twice the outline's width, half of it under the fill.
+        painter.strokePath(path, QPen(QColor(*outline), 2 * OUTLINE_WIDTH))
+        painter.fillPath(path, QColor(*color))
     painter.end()
     (ax, ay), (dx, dy) = across, down
     at = (center[0] - (ax * width + dx * height) / 2, center[1] - (ay * width + dy * height) / 2)

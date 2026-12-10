@@ -212,6 +212,10 @@ class ViewControl(Protocol):
 
     def zoom_extents(self) -> bool: ...
     def zoom(self, factor: float) -> None: ...
+    def set_panning(self, on: bool) -> None:
+        """Pans with the left button until turned off (PAN, ADR 0050 D4)."""
+        ...
+
     def set_view(self, name: str) -> None:
         """Sees the model from a preset view (ADR 0030): ``"top"`` (the
         plan), ``"bottom"``, ``"front"``, ``"back"``, ``"left"``,

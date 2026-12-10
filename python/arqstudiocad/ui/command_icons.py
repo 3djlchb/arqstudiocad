@@ -88,6 +88,7 @@ _OTHER_ICONS = {
     "MASSPROP": ("icons_modeling", "mass-properties"),
     # View: Navigate, Views and Palettes (Blocks also in Home's Insert list).
     "ZOOM": ("icons_view", "zoom"),
+    "PAN": ("icons_view", "pan"),
     "-VIEW": ("icons_view", "views-3d"),
     "BLOCKSPALETTE": ("icons_view", "blocks-palette"),
     "PROPERTIES": ("icons_view", "properties-palette"),
@@ -106,6 +107,9 @@ _OTHER_ICONS = {
 #: the drawing's name in ``icons_marks``. ``custom``, the user's own, is a
 #: filled silhouette, a recorded exception to the stroked house style.
 _MARKS = {"custom": "custom"}
+#: The navigation bar's buttons that run no command (ADR 0050 D4): by
+#: button, the drawing's name in ``icons_view``. Its Pan button is PAN's.
+_NAVIGATION = {"home": "home-view", "extents": "zoom-extents"}
 #: The drafting switches' icons, by switch, in both themes.
 _DRAFTING_ICONS = {"ORTHO": "orthogonal-18.svg", "OSNAP": "snap-reference-18.svg"}
 #: The icons' sides: small buttons, menus and classic toolbars; large ribbon
@@ -252,6 +256,27 @@ def mark_icon(mark: str, theme: Theme) -> QIcon:
     """A mark (``custom``) in ``theme``'s colors, each size from its own
     drawing; null for a mark without artwork."""
     files = mark_icon_files(mark, theme)
+    return QIcon(SizedSvgEngine(files)) if files else QIcon()
+
+
+def navigation_icon_files(button: str, theme: Theme) -> dict[int, Path]:
+    """A navigation bar button's drawings for ``theme`` (``home``,
+    ``extents``; ``pan`` is PAN's), by size in pixels; none for a button
+    without artwork."""
+    if button == "pan":
+        return other_icon_files("PAN", theme)
+    name = _NAVIGATION.get(button)
+    if name is None:
+        return {}
+    theme_directory = "dark-themes" if theme == "dark" else "clear-themes"
+    folder = icons_dir() / "icons_view" / theme_directory
+    return {size: folder / f"{name}-{size}.svg" for size in _DRAW_SIZES}
+
+
+def navigation_icon(button: str, theme: Theme) -> QIcon:
+    """A navigation bar button's icon in ``theme``'s colors, each size from
+    its own drawing; null for a button without artwork."""
+    files = navigation_icon_files(button, theme)
     return QIcon(SizedSvgEngine(files)) if files else QIcon()
 
 

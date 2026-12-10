@@ -47,6 +47,15 @@ Enter during a command.
 
 Keys typed in the viewport go to the command line (:attr:`Viewport.key_typed`),
 as in AutoCAD, where typing anywhere answers the command.
+
+Over the drawing, in its top right corner, are the view cube and the
+navigation bar (ADR 0050 D3, D4; :mod:`arqstudiocad.ui.view_cube`), each of
+which the user may hide (:meth:`Viewport.show_navigation`). A click on
+them is never a selection nor a picked point, and the cursor is an arrow
+over them: a face, a top corner or a compass letter sets its preset view;
+Home sees the model from the SW isometric, all of it; Zoom Extents zooms
+to the extents; Pan asks for PAN (:attr:`Viewport.pan_requested`), which
+pans with the left button (:meth:`Viewport.set_panning`).
 """
 
 import contextlib
@@ -84,7 +93,7 @@ from PySide6.QtGui import (
     QWheelEvent,
     QWindow,
 )
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QToolTip, QWidget
 
 from arqstudiocad import ellipses, splines
 from arqstudiocad.core import (
@@ -123,6 +132,7 @@ from arqstudiocad.ui.crosshair import (
     crosshair_rects,
     crosshair_strokes,
 )
+from arqstudiocad.ui.custom_mark import palette_theme
 from arqstudiocad.ui.linetype_render import linetype_shape_glyphs
 from arqstudiocad.ui.number_format import number_locale
 from arqstudiocad.ui.overlay import (
@@ -137,6 +147,9 @@ from arqstudiocad.ui.overlay import (
     to_core,
 )
 from arqstudiocad.ui.overlay import paint as paint_overlay
+from arqstudiocad.ui.view_cube import Controls, Hit, State, Target
+from arqstudiocad.ui.view_cube import controls as navigation_controls
+from arqstudiocad.ui.view_cube import hit as control_hit
 from arqstudiocad.ui.world_axes import world_axes_overlay
 
 #: LWDEFAULT at first: the width of a lineweight ``Default``, in millimetres
@@ -361,6 +374,8 @@ class Viewport(QWidget):
     gpu_presented = Signal()
     #: The GPU stopped drawing, and why; the viewport draws on the CPU.
     gpu_stopped = Signal(str)
+    #: The navigation bar's Pan was clicked: PAN starts, or ends if it runs.
+    pan_requested = Signal()
 
     def __init__(
         self,
@@ -437,6 +452,14 @@ class Viewport(QWidget):
         # Grips of the selection, and the one being edited.
         self._grips: tuple[CadGrip, ...] = ()
         self._hot: CadGrip | None = None
+        # The view cube and the navigation bar (ADR 0050): whether each
+        # shows, the control under the cursor, whether the left button pans
+        # (PAN), and the controls as last drawn, for what they show.
+        self._show_cube = True
+        self._show_bar = True
+        self._control_hover: Target | None = None
+        self._panning = False
+        self._controls: tuple[State, Controls] | None = None
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         #: How the crosshair looks, and where it is (logical pixels; None
@@ -479,6 +502,40 @@ class Viewport(QWidget):
         changed = self.view.zoom_extents()
         self._redraw()
         return changed
+
+    def home(self) -> None:
+        """The home view (ADR 0050 D4): the SW isometric, all of it."""
+        self.set_view("swiso")
+        self.zoom_extents()
+
+    @property
+    def panning(self) -> bool:
+        """Whether the left button pans (PAN, ADR 0050 D4)."""
+        return self._panning
+
+    def set_panning(self, on: bool) -> None:
+        """Pans with the left button, as AutoCAD's PAN, or stops."""
+        if on == self._panning:
+            return
+        self._panning = on
+        self._press = self._band = None
+        if self._drag is None:
+            self.setCursor(self._rest_cursor())
+        self.update()
+
+    def show_navigation(self, cube: bool, bar: bool) -> None:
+        """Shows or hides the view cube and the navigation bar (ADR 0050
+        D1)."""
+        if (cube, bar) == (self._show_cube, self._show_bar):
+            return
+        self._show_cube, self._show_bar = cube, bar
+        self._control_hover = None
+        self.update()
+
+    @property
+    def navigation_shown(self) -> tuple[bool, bool]:
+        """Whether the view cube and the navigation bar show."""
+        return self._show_cube, self._show_bar
 
     def zoom(self, factor: float) -> None:
         """Zooms about the middle of the view."""
@@ -704,6 +761,14 @@ class Viewport(QWidget):
         if event.type() == QEvent.Type.FontChange:
             # The tooltip is measured again in the new font.
             self._tooltip_metrics = None
+        if event.type() in (
+            QEvent.Type.FontChange,
+            QEvent.Type.LanguageChange,
+            QEvent.Type.PaletteChange,
+        ):
+            # The cube's names and colors, drawn again.
+            self._controls = None
+            self.update()
         super().changeEvent(event)
 
     def showEvent(self, event: QShowEvent) -> None:  # noqa: N802 (Qt API)
@@ -782,7 +847,15 @@ class Viewport(QWidget):
         event.accept()
 
     def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802 (Qt API)
-        if event.button() == Qt.MouseButton.MiddleButton:
+        if event.button() == Qt.MouseButton.LeftButton:
+            found = self.control_at(event.position())
+            if found is not None:
+                self._activate(found.target)
+                event.accept()
+                return
+        if event.button() == Qt.MouseButton.MiddleButton or (
+            event.button() == Qt.MouseButton.LeftButton and self._panning
+        ):
             self._drag = event.position()
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
             # The hand alone while panning.
@@ -830,9 +903,11 @@ class Viewport(QWidget):
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802 (Qt API)
         position = event.position()
+        if self._drag is None and self._over_control(position):
+            return
         if self._drag is None:
             self._move_crosshair(position)
-        if self._drag is not None and event.buttons() & Qt.MouseButton.MiddleButton:
+        if self._drag is not None and event.buttons() & self._pan_buttons():
             ratio = self.devicePixelRatioF()
             delta = position - self._drag
             self._drag = position
@@ -859,7 +934,9 @@ class Viewport(QWidget):
             self.update()
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802 (Qt API)
-        if event.button() == Qt.MouseButton.MiddleButton:
+        if event.button() == Qt.MouseButton.MiddleButton or (
+            event.button() == Qt.MouseButton.LeftButton and self._panning and self._drag is not None
+        ):
             self._drag = None
             self.setCursor(self._rest_cursor())
             self._move_crosshair(event.position())
@@ -913,6 +990,11 @@ class Viewport(QWidget):
         if event.button() == Qt.MouseButton.MiddleButton:
             self.zoom_extents()
             event.accept()
+            return
+        if event.button() == Qt.MouseButton.LeftButton and (
+            self._panning or self.control_at(event.position()) is not None
+        ):
+            event.accept()  # a second click on a control, or panning
             return
         if event.button() == Qt.MouseButton.LeftButton and not self._asking:
             picked = self.pick_at(event.position())
@@ -1018,6 +1100,9 @@ class Viewport(QWidget):
         self.update()
 
     def leaveEvent(self, event: object) -> None:  # noqa: N802 (Qt API)
+        if self._control_hover is not None:
+            self._control_hover = None
+            self.update()
         self._acquire_timer.stop()
         self._pending = None
         self._set_hover(None)
@@ -1138,7 +1223,9 @@ class Viewport(QWidget):
     def _rest_cursor(self) -> Qt.CursorShape:
         """The system cursor over the drawing: hidden under the crosshair,
         or the arrow when that is the type chosen and no objects are being
-        selected."""
+        selected; an open hand while PAN pans with the left button."""
+        if self._panning:
+            return Qt.CursorShape.OpenHandCursor
         if self._crosshair.type == "arrow" and not self._selecting:
             return Qt.CursorShape.ArrowCursor
         return Qt.CursorShape.BlankCursor
@@ -1517,7 +1604,81 @@ class Viewport(QWidget):
                 )
             )
             self._aperture_items(out, crosshair)
+        if self._show_cube or self._show_bar:
+            out.items.extend(self._navigation().items)
         return out
+
+    # The view cube and the navigation bar (ADR 0050)
+
+    def _navigation(self) -> Controls:
+        """The cube and the bar as they show now, drawn again only when
+        what they show changed."""
+        _, axes = self.view.world_axes
+        state = State(
+            width=self.width(),
+            axes=tuple((x, y) for x, y in axes),
+            view=self.view.view,
+            theme=palette_theme(self.palette()),
+            ratio=self.devicePixelRatioF(),
+            background=self.view.background,
+            hover=self._control_hover,
+            panning=self._panning,
+            cube=self._show_cube,
+            bar=self._show_bar,
+        )
+        if self._controls is None or self._controls[0] != state:
+            self._controls = (state, navigation_controls(state, self.font()))
+        return self._controls[1]
+
+    def control_at(self, position: QPointF) -> Hit | None:
+        """The cube's or the bar's control under ``position``, if any."""
+        if not (self._show_cube or self._show_bar):
+            return None
+        return control_hit(self._navigation().hits, (position.x(), position.y()))
+
+    def _over_control(self, position: QPointF) -> bool:
+        """Follows the cursor over the controls: the arrow, the hovered
+        control lit and its tooltip, no crosshair. Whether it is over one."""
+        found = self.control_at(position)
+        target = None if found is None else found.target
+        if target != self._control_hover:
+            was = self._control_hover
+            self._control_hover = target
+            self.update()
+            if target is None:
+                QToolTip.hideText()
+                if was is not None:
+                    self.setCursor(self._rest_cursor())
+            else:
+                self.setCursor(Qt.CursorShape.ArrowCursor)
+                if found is not None and found.tip:
+                    QToolTip.showText(self.mapToGlobal(position.toPoint()), found.tip, self)
+                else:
+                    QToolTip.hideText()
+        if found is None:
+            return False
+        self._move_crosshair(None)
+        self._set_hover(None)
+        return True
+
+    def _activate(self, target: Target) -> None:
+        """Does what a click on a control asks."""
+        kind, name = target
+        if kind == "view" and name is not None:
+            self.set_view(name)
+        elif kind == "home":
+            self.home()
+        elif kind == "extents":
+            self.zoom_extents()
+        elif kind == "pan":
+            self.pan_requested.emit()
+
+    def _pan_buttons(self) -> Qt.MouseButton:
+        """The buttons that pan when dragged: the middle one, and the left
+        one while PAN runs."""
+        if self._panning:
+            return Qt.MouseButton.MiddleButton | Qt.MouseButton.LeftButton
+        return Qt.MouseButton.MiddleButton
 
     def _outline_strokes(
         self,

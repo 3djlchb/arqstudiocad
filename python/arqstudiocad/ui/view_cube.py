@@ -1,0 +1,462 @@
+"""The view cube and the navigation bar, over model space (ADR 0050 D3, D4).
+
+Both are part of the viewport's overlay (ADR 0050 D5): filled polygons,
+strokes and pictures in logical pixels, which either painter draws. The
+cube is drawn from the view's own direction, taken from the core's
+projected world axes, so it turns as the view turns. Clicks are tested here
+too, against the same shapes: :func:`hit` says which control, if any, is
+under a point.
+
+What a control does is the viewport's: a :data:`Target` names it.
+"""
+
+import math
+from collections.abc import Sequence
+from dataclasses import dataclass
+from functools import cache
+from typing import Literal
+
+from PySide6.QtCore import QSize
+from PySide6.QtGui import QFont, QFontMetricsF, QImage
+
+from arqstudiocad.i18n import tr
+from arqstudiocad.ui.command_icons import SMALL_ICON, navigation_icon
+from arqstudiocad.ui.overlay import (
+    RGBA,
+    XY,
+    Picture,
+    Polygon,
+    Stroke,
+    circle,
+    text_picture,
+)
+from arqstudiocad.ui.theme import Theme
+
+type Vector = tuple[float, float, float]
+#: What a control does: a preset view, or one of the navigation bar's
+#: buttons.
+type Target = tuple[Literal["view"], str] | tuple[Literal["home", "pan", "extents"], None]
+
+#: Half the cube's side, in logical pixels (a side of about 60, ADR 0050 D3).
+CUBE_HALF = 30.0
+#: The box the cube and its compass take, and its place from the
+#: viewport's top right corner, in logical pixels (mockup C).
+CUBE_BOX = 170.0
+CUBE_RIGHT = 18.0
+CUBE_TOP = 8.0
+#: The cube's center in its box.
+CUBE_CENTER = (85.0, 78.0)
+#: The compass ring's and its letters' radii, in half sides of the cube,
+#: on the plane of the cube's bottom.
+RING_RADIUS = 1.85
+LETTER_RADIUS = 2.2
+#: The custom view tag's row under the cube, kept even when it is hidden
+#: (ADR 0050 D3), and the coordinate system selector under it.
+TAG_TOP = CUBE_TOP + CUBE_BOX - 6.0
+TAG_HEIGHT = 24.0
+SELECTOR_TOP = TAG_TOP + TAG_HEIGHT + 4.0
+SELECTOR_HEIGHT = 18.0
+#: The navigation bar: its top, its buttons' side and the space round them.
+BAR_TOP = 246.0
+BUTTON = 30.0
+BAR_PADDING = 2.0
+BAR_GAP = 2.0
+#: The orange of what is current or the user's (ADR 0050 D1).
+ORANGE = (255, 138, 31)
+#: How opaque the current face's orange is (ADR 0050 D3), a hovered face's,
+#: and a face otherwise, 0 to 255.
+CURRENT_ALPHA = 166
+HOVER_ALPHA = 115
+FACE_ALPHA = 235
+#: The radius of a top corner's dot, of the current one's, and how far a
+#: click reaches round one, in logical pixels.
+CORNER_DOT = 5.0
+CURRENT_CORNER_DOT = 7.0
+CORNER_REACH = 7.0
+#: How far a click reaches round a compass letter, in logical pixels.
+LETTER_REACH = 9.0
+
+
+@dataclass(frozen=True)
+class Face:
+    """A face of the cube: the view it sets, its outward normal and the
+    directions its name runs along and down, in world coordinates."""
+
+    view: str
+    normal: Vector
+    across: Vector
+    down: Vector
+
+
+#: The faces, read as AutoCAD's ViewCube: the top from the front, the sides
+#: upright from outside.
+FACES = (
+    Face("top", (0, 0, 1), (1, 0, 0), (0, -1, 0)),
+    Face("bottom", (0, 0, -1), (1, 0, 0), (0, 1, 0)),
+    Face("front", (0, -1, 0), (1, 0, 0), (0, 0, -1)),
+    Face("back", (0, 1, 0), (-1, 0, 0), (0, 0, -1)),
+    Face("left", (-1, 0, 0), (0, -1, 0), (0, 0, -1)),
+    Face("right", (1, 0, 0), (0, 1, 0), (0, 0, -1)),
+)
+#: The top corners and the isometric view each sets.
+CORNERS: dict[str, Vector] = {
+    "swiso": (-1, -1, 1),
+    "seiso": (1, -1, 1),
+    "neiso": (1, 1, 1),
+    "nwiso": (-1, 1, 1),
+}
+#: The compass letters: where each points, in degrees from east, and the
+#: view that looks from that side.
+COMPASS = (("N", 90.0, "back"), ("E", 0.0, "right"), ("S", 270.0, "front"), ("W", 180.0, "left"))
+
+
+@dataclass(frozen=True)
+class Colors:
+    """A theme's colors for the cube and the bar (mockup C)."""
+
+    face: RGBA
+    line: RGBA
+    text: RGBA
+    bar: RGBA
+    border: RGBA
+    hover: RGBA
+    ring: RGBA
+
+
+COLORS: dict[Theme, Colors] = {
+    "dark": Colors(
+        face=(58, 63, 71, FACE_ALPHA),
+        line=(107, 116, 128, 255),
+        text=(224, 224, 224, 255),
+        bar=(43, 43, 46, 224),
+        border=(70, 70, 76, 255),
+        hover=(58, 58, 62, 255),
+        ring=(138, 150, 163, 204),
+    ),
+    "light": Colors(
+        face=(242, 241, 240, FACE_ALPHA),
+        line=(159, 158, 157, 255),
+        text=(61, 67, 75, 255),
+        bar=(242, 241, 240, 235),
+        border=(184, 183, 182, 255),
+        hover=(226, 225, 224, 255),
+        ring=(138, 150, 163, 204),
+    ),
+}
+
+
+def face_names() -> dict[str, str]:
+    """Each face's name, in capitals, in the interface language. Written as
+    literal tr() calls so the translation test sees every one."""
+    return {
+        "top": tr("TOP"),
+        "bottom": tr("BOTTOM"),
+        "front": tr("FRONT"),
+        "back": tr("BACK"),
+        "left": tr("LEFT"),
+        "right": tr("RIGHT"),
+    }
+
+
+def compass_letters() -> dict[str, str]:
+    """The compass's letters in the interface language."""
+    return {
+        "N": tr("N"),
+        "E": tr("E"),
+        "S": tr("S"),
+        "W": tr("W"),
+    }
+
+
+def button_tips() -> dict[str, str]:
+    """The navigation bar's tooltips."""
+    return {"home": tr("Home"), "pan": tr("Pan"), "extents": tr("Zoom Extents")}
+
+
+@dataclass(frozen=True)
+class Basis:
+    """The view's directions in world coordinates: screen right, screen up
+    and toward the viewer."""
+
+    right: Vector
+    up: Vector
+    toward: Vector
+
+    @classmethod
+    def from_axes(cls, axes: Sequence[XY]) -> "Basis":
+        """From the core's projected world axes (``CadView.world_axes``):
+        each axis's screen direction, y down."""
+        right = _unit((axes[0][0], axes[1][0], axes[2][0]))
+        up = _unit((-axes[0][1], -axes[1][1], -axes[2][1]))
+        return cls(right, up, _unit(_cross(right, up)))
+
+    def project(self, center: XY, p: Vector, scale: float = CUBE_HALF) -> XY:
+        """Where point ``p`` of the cube (half side 1) is seen."""
+        return (center[0] + _dot(p, self.right) * scale, center[1] - _dot(p, self.up) * scale)
+
+    def direction(self, v: Vector) -> XY:
+        """A logical pixel along ``v`` on screen: a face's text map."""
+        return (_dot(v, self.right), -_dot(v, self.up))
+
+
+@dataclass(frozen=True)
+class Hit:
+    """A control's place, a convex polygon or a circle round ``center``,
+    and what a click there does."""
+
+    target: Target
+    polygon: tuple[XY, ...] = ()
+    center: XY | None = None
+    radius: float = 0.0
+    tip: str = ""
+
+    def contains(self, at: XY) -> bool:
+        if self.center is not None:
+            return math.hypot(at[0] - self.center[0], at[1] - self.center[1]) <= self.radius
+        return _inside(self.polygon, at)
+
+
+@dataclass
+class Controls:
+    """The cube and the bar as drawn: the overlay's items, and the
+    controls' places, front first, for :func:`hit`."""
+
+    items: list[Stroke | Polygon | Picture]
+    hits: list[Hit]
+
+
+@dataclass(frozen=True)
+class State:
+    """What the controls show: everything their look depends on."""
+
+    width: int
+    axes: tuple[XY, ...]
+    view: str
+    theme: Theme
+    ratio: float
+    background: tuple[int, int, int]
+    hover: Target | None = None
+    panning: bool = False
+    cube: bool = True
+    bar: bool = True
+
+
+def cube_center(width: float) -> XY:
+    """The cube's center in a viewport ``width`` logical pixels wide."""
+    return (width - CUBE_RIGHT - CUBE_BOX + CUBE_CENTER[0], CUBE_TOP + CUBE_CENTER[1])
+
+
+def controls(state: State, font: QFont) -> Controls:
+    """The cube, its compass and selector, and the navigation bar, as
+    ``state`` says, in ``font``'s family."""
+    out = Controls([], [])
+    colors = COLORS[state.theme]
+    if state.cube:
+        _cube(out, state, colors, font)
+    if state.bar:
+        _bar(out, state, colors)
+    # The cube's shapes were added back to front; a click takes the front.
+    out.hits.reverse()
+    return out
+
+
+def hit(hits: Sequence[Hit], at: XY) -> Hit | None:
+    """The control under ``at``, if any."""
+    for found in hits:
+        if found.contains(at):
+            return found
+    return None
+
+
+def _cube(out: Controls, state: State, colors: Colors, font: QFont) -> None:
+    basis = Basis.from_axes(state.axes)
+    center = cube_center(state.width)
+    light = _lightness(state.background) > 127.5
+    letter_color = (30, 30, 30, 255) if light else (230, 237, 243, 255)
+    # The compass, under the cube.
+    ring = tuple(
+        basis.project(
+            center,
+            (
+                math.cos(2 * math.pi * i / 48) * RING_RADIUS,
+                math.sin(2 * math.pi * i / 48) * RING_RADIUS,
+                -1.0,
+            ),
+        )
+        for i in range(48)
+    )
+    out.items.append(Stroke(ring, colors.ring, 5.0, closed=True))
+    letters = compass_letters()
+    small = _font(font, 11.0, QFont.Weight.DemiBold)
+    for key, degrees, view in COMPASS:
+        angle = math.radians(degrees)
+        side = (math.cos(angle), math.sin(angle), 0.0)
+        if _dot(side, basis.toward) < -0.9:
+            continue  # right behind the cube, seen from its side
+        at = basis.project(center, (side[0] * LETTER_RADIUS, side[1] * LETTER_RADIUS, -1.0))
+        hovered = state.hover == ("view", view)
+        color = (*ORANGE, 255) if hovered else letter_color
+        picture = text_picture(letters[key], color, small, state.ratio, at)
+        if picture is not None:
+            out.items.append(picture)
+        out.hits.append(Hit(("view", view), center=at, radius=LETTER_REACH))
+    # The faces seen, back to front.
+    names = face_names()
+    faces = [f for f in FACES if _dot(f.normal, basis.toward) > 0.01]
+    faces.sort(key=lambda f: _dot(f.normal, basis.toward))
+    for face in faces:
+        corners = tuple(
+            basis.project(
+                center,
+                _add(face.normal, _scaled(face.across, a), _scaled(face.down, b)),
+            )
+            for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))
+        )
+        current = state.view == face.view
+        hovered = state.hover == ("view", face.view)
+        if current:
+            fill: RGBA = (*ORANGE, CURRENT_ALPHA)
+        elif hovered:
+            fill = (*ORANGE, HOVER_ALPHA)
+        else:
+            fill = colors.face
+        out.items.append(Polygon(corners, fill))
+        edge = (*ORANGE, 255) if current else colors.line
+        out.items.append(Stroke(corners, edge, 1.0, closed=True))
+        name = names[face.view]
+        facing = _dot(face.normal, basis.toward)
+        if facing > 0.05:
+            size = min(0.34, 1.7 / (len(name) * 0.62)) * CUBE_HALF
+            alpha = round(255 * min(1.0, facing * 2.2))
+            picture = text_picture(
+                name,
+                (255, 255, 255, 255) if current else (*colors.text[:3], alpha),
+                _font(font, size, QFont.Weight.Bold),
+                state.ratio,
+                basis.project(center, face.normal),
+                basis.direction(face.across),
+                basis.direction(face.down),
+                outline=(0, 0, 0, 255) if current else None,
+            )
+            if picture is not None:
+                out.items.append(picture)
+        out.hits.append(Hit(("view", face.view), corners))
+    # The top corners: an isometric view each.
+    for view, corner in CORNERS.items():
+        if _dot(_unit(corner), basis.toward) < 0.3:
+            continue
+        at = basis.project(center, corner)
+        current = state.view == view
+        if current:
+            out.items.append(Polygon(circle(at, CURRENT_CORNER_DOT), (*ORANGE, 255)))
+        elif state.hover == ("view", view):
+            out.items.append(Polygon(circle(at, CORNER_DOT), (*ORANGE, 255)))
+        else:
+            out.items.append(Polygon(circle(at, CORNER_DOT), (*colors.line[:3], 90)))
+        out.hits.append(Hit(("view", view), center=at, radius=CORNER_REACH))
+    # The coordinate system selector: the World system alone, for now.
+    label = tr("WCS")
+    selector_font = _font(font, 11.0, QFont.Weight.Normal)
+    width = QFontMetricsF(selector_font).horizontalAdvance(label) + 20.0
+    left, top = center[0] - width / 2, SELECTOR_TOP
+    pill = _rounded((left, top), (left + width, top + SELECTOR_HEIGHT), SELECTOR_HEIGHT / 2)
+    out.items.append(Polygon(pill, colors.bar))
+    out.items.append(Stroke(pill, colors.border, 1.0, closed=True))
+    picture = text_picture(
+        label, colors.text, selector_font, state.ratio, (center[0], top + SELECTOR_HEIGHT / 2)
+    )
+    if picture is not None:
+        out.items.append(picture)
+
+
+def _bar(out: Controls, state: State, colors: Colors) -> None:
+    buttons: tuple[Literal["home", "pan", "extents"], ...] = ("home", "pan", "extents")
+    tips = button_tips()
+    left = cube_center(state.width)[0] - BUTTON / 2 - BAR_PADDING
+    width = BUTTON + 2 * BAR_PADDING
+    height = len(buttons) * BUTTON + (len(buttons) - 1) * BAR_GAP + 2 * BAR_PADDING
+    frame = _rounded((left, BAR_TOP), (left + width, BAR_TOP + height), 5.0)
+    out.items.append(Polygon(frame, colors.bar))
+    out.items.append(Stroke(frame, colors.border, 1.0, closed=True))
+    top = BAR_TOP + BAR_PADDING
+    for button in buttons:
+        a, b = (left + BAR_PADDING, top), (left + BAR_PADDING + BUTTON, top + BUTTON)
+        square = _rounded(a, b, 4.0)
+        if button == "pan" and state.panning:
+            out.items.append(Polygon(square, (*ORANGE, 56)))
+        elif state.hover == (button, None):
+            out.items.append(Polygon(square, colors.hover))
+        image = _icon_image(button, state.theme, state.ratio)
+        if not image.isNull():
+            corner = (a[0] + (BUTTON - SMALL_ICON) / 2, a[1] + (BUTTON - SMALL_ICON) / 2)
+            out.items.append(Picture(image, corner, (SMALL_ICON, 0.0), (0.0, SMALL_ICON)))
+        out.hits.append(Hit((button, None), square, tip=tips[button]))
+        top += BUTTON + BAR_GAP
+
+
+@cache
+def _icon_image(button: str, theme: Theme, ratio: float) -> QImage:
+    icon = navigation_icon(button, theme)
+    return icon.pixmap(QSize(SMALL_ICON, SMALL_ICON), ratio).toImage()
+
+
+def _font(base: QFont, pixels: float, weight: QFont.Weight) -> QFont:
+    font = QFont(base)
+    font.setPixelSize(max(1, round(pixels)))
+    font.setWeight(weight)
+    return font
+
+
+def _rounded(a: XY, b: XY, r: float) -> tuple[XY, ...]:
+    """A rectangle between ``a`` and ``b`` with corners of radius ``r``, as
+    a convex polygon."""
+    (x0, y0), (x1, y1) = a, b
+    r = min(r, (x1 - x0) / 2, (y1 - y0) / 2)
+    points: list[XY] = []
+    arcs = ((x1 - r, y0 + r, -90), (x1 - r, y1 - r, 0), (x0 + r, y1 - r, 90), (x0 + r, y0 + r, 180))
+    for cx, cy, start in arcs:
+        for i in range(5):
+            angle = math.radians(start + 90 * i / 4)
+            points.append((cx + r * math.cos(angle), cy + r * math.sin(angle)))
+    return tuple(points)
+
+
+def _inside(points: tuple[XY, ...], at: XY) -> bool:
+    """Whether ``at`` is inside convex polygon ``points`` or on its edge."""
+    if len(points) < 3:
+        return False
+    sign = 0.0
+    for (x0, y0), (x1, y1) in zip(points, points[1:] + points[:1], strict=True):
+        cross = (x1 - x0) * (at[1] - y0) - (y1 - y0) * (at[0] - x0)
+        if cross == 0:
+            continue
+        if sign == 0:
+            sign = cross
+        elif (cross > 0) != (sign > 0):
+            return False
+    return True
+
+
+def _lightness(rgb: tuple[int, int, int]) -> float:
+    return sum(c * w for c, w in zip(rgb, (0.299, 0.587, 0.114), strict=True))
+
+
+def _dot(a: Vector, b: Vector) -> float:
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def _cross(a: Vector, b: Vector) -> Vector:
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+def _unit(v: Vector) -> Vector:
+    length = math.sqrt(_dot(v, v))
+    return v if length == 0 else (v[0] / length, v[1] / length, v[2] / length)
+
+
+def _scaled(v: Vector, k: float) -> Vector:
+    return (v[0] * k, v[1] * k, v[2] * k)
+
+
+def _add(*vs: Vector) -> Vector:
+    return (sum(v[0] for v in vs), sum(v[1] for v in vs), sum(v[2] for v in vs))

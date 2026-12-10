@@ -45,6 +45,7 @@ __all__ = [
     "LanguageChanged",
     "LineweightDisplayChanged",
     "MenuBarChanged",
+    "NavigationDisplayChanged",
     "OptionsChanged",
     "SelectionChanged",
     "Subscription",
@@ -157,6 +158,16 @@ class TransparencyDisplayChanged(Event):
     the user's setting, the same for every drawing, no edit of any."""
 
     shown: bool
+
+
+@dataclass(frozen=True, slots=True)
+class NavigationDisplayChanged(Event):
+    """The view cube or the navigation bar was shown or hidden (NAVVCUBE,
+    NAVBAR, ADR 0050 D1): the user's settings, the same in every viewport,
+    no edit of any drawing."""
+
+    view_cube: bool
+    navigation_bar: bool
 
 
 @dataclass(frozen=True, slots=True)

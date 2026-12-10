@@ -359,7 +359,10 @@ CAD = Discipline(
             lambda: tr("View"),
             (
                 RibbonGroup(
-                    "navigate", lambda: tr("Navigate"), ("ZOOM",), large=frozenset({"ZOOM"})
+                    "navigate",
+                    lambda: tr("Navigate"),
+                    ("PAN", "ZOOM"),
+                    large=frozenset({"PAN", "ZOOM"}),
                 ),
                 # AutoCAD's preset views, in a drop-down (ADR 0030 D5).
                 RibbonGroup("views", lambda: tr("Views"), ("-VIEW",), large=frozenset({"-VIEW"})),

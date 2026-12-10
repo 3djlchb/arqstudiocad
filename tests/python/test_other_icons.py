@@ -18,6 +18,7 @@ from arqstudiocad.ui.command_icons import (
     draw_icon_files,
     home_icon_files,
     modify_icon_files,
+    navigation_icon_files,
     other_icon_files,
 )
 from arqstudiocad.ui.main_window import MainWindow
@@ -40,6 +41,7 @@ OTHER_COMMANDS = {
     "INTERSECT": "icons_modeling",
     "MASSPROP": "icons_modeling",
     "ZOOM": "icons_view",
+    "PAN": "icons_view",
     "-VIEW": "icons_view",
     "BLOCKSPALETTE": "icons_view",
     "PROPERTIES": "icons_view",
@@ -84,6 +86,10 @@ def test_the_new_folders_hold_only_these_drawings(folder: str) -> None:
             if f == folder
             for p in other_icon_files(c, theme).values()
         ]
+        if folder == "icons_view":
+            # The navigation bar's Home and Zoom Extents (ADR 0050 D4).
+            for button in ("home", "extents"):
+                files.extend(navigation_icon_files(button, theme).values())
         directory = files[0].parent
         assert {p.name for p in directory.glob("*.svg")} == {p.name for p in files}, theme
         assert not list(directory.parent.glob("*.svg")), "no icon for both themes"
