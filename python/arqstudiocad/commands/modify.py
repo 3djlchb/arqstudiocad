@@ -2,6 +2,13 @@
 ERASE, MOVE, COPY, ROTATE, SCALE, MIRROR and EXPLODE; OFFSET, in
 milestone 02.14 (ADR 0035 D4), which picks one object at a time.
 
+ROTATE and SCALE follow AutoCAD's prompts: after the base point, the angle
+or factor, or Copy (the source stays and a copy turns or grows; typed
+again, the source itself does) or Reference: an angle or length, typed or
+shown by two points, and the new one, typed, shown from the base point or,
+with Points, by two points; the objects turn by the difference or grow by
+the ratio. Every answer is remembered as the next default, as AutoCAD.
+
 Each works on what is selected when it starts (noun-verb) or asks "Select
 objects" (verb-noun), where the viewport selects as usual and ``ALL``,
 ``L`` (the last entity drawn) and ``P`` (the previous selection) add to it;
@@ -12,7 +19,7 @@ nothing; each command is one undo step and empties the selection when it
 ends.
 """
 
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from typing import Any
 
 from arqstudiocad.commands import (
@@ -41,8 +48,15 @@ from arqstudiocad.events import Drag
 from arqstudiocad.i18n import tr
 from arqstudiocad.points import Point
 
-#: The last rotation angle (radians), remembered as AutoCAD remembers it.
+#: The last rotation angle (radians), remembered as AutoCAD remembers it,
+#: and Reference's reference and new angles.
 ROTATION = "ROTATE_ANGLE"
+ROTATION_REFERENCE = "ROTATE_REFERENCE"
+ROTATION_NEW = "ROTATE_NEW_ANGLE"
+#: The last scale factor, and Reference's reference and new lengths.
+SCALE_FACTOR = "SCALE_FACTOR"
+SCALE_REFERENCE = "SCALE_REFERENCE"
+SCALE_NEW = "SCALE_NEW_LENGTH"
 #: OFFSET's distance (None for Through), whether it erases the source, and
 #: the layer of what it makes ("S" the source's, "C" the current one),
 #: kept for the session as AutoCAD keeps them (OFFSETDIST, OFFSETERASE).
@@ -229,35 +243,175 @@ def copy(ctx: CommandContext) -> CommandScript:
 
 
 def rotate(ctx: CommandContext) -> CommandScript:
-    """About a base point, by an angle typed in degrees or shown by a point;
-    the last angle is the default."""
+    """About a base point, by an angle typed in degrees or shown by a point,
+    the last one the default; or by Reference; the source or, with Copy, a
+    copy of it. As AutoCAD's."""
     document = ctx.document()
+    ctx.message(tr("Current positive angle in UCS: ANGDIR=counterclockwise ANGBASE=0"))
     ids = yield from _transformable(ctx, document)
     if not ids:
         return
     base = yield ctx.point(tr("Specify base point"))
-    angle = yield ctx.angle(
-        tr("Specify rotation angle"),
-        base=base,
-        default=ctx.remembered.get(ROTATION),
-        drag=Drag("rotate", ids),
-    )
-    ctx.session.report(document, document.rotate_entities(ids, base, angle))
-    ctx.remembered[ROTATION] = angle
+    copy = False
+    while True:
+        answer = yield ctx.angle(
+            tr("Specify rotation angle"),
+            base=base,
+            default=ctx.remembered.get(ROTATION, 0.0),
+            drag=Drag("rotate", ids),
+            options=[Option("C", tr("Copy")), Option("R", tr("Reference"))],
+        )
+        if answer == "C":
+            copy = not copy
+            ctx.message(
+                tr("Rotating a copy of the selected objects.")
+                if copy
+                else tr("Rotating the selected objects.")
+            )
+            continue
+        if answer == "R":
+            answer = yield from rotation_by_reference(ctx, base, ids)
+        break
+    ctx.remembered[ROTATION] = answer
+    _transform(ctx, document, "ROTATE", ids, copy, lambda d, i: d.rotate_entities(i, base, answer))
     done_selecting(ctx, document, ids)
 
 
 def scale(ctx: CommandContext) -> CommandScript:
     """About a base point, by a factor typed or shown as the distance from
-    the base point to a point."""
+    the base point to a point, the last one the default; or by Reference;
+    the source or, with Copy, a copy of it. As AutoCAD's."""
     document = ctx.document()
     ids = yield from _transformable(ctx, document)
     if not ids:
         return
     base = yield ctx.point(tr("Specify base point"))
-    factor = yield ctx.distance(tr("Specify scale factor"), base=base, drag=Drag("scale", ids))
-    ctx.session.report(document, document.scale_entities(ids, base, factor))
+    copy = False
+    while True:
+        answer = yield ctx.distance(
+            tr("Specify scale factor"),
+            base=base,
+            options=[Option("C", tr("Copy")), Option("R", tr("Reference"))],
+            default=ctx.remembered.get(SCALE_FACTOR, 1.0),
+            drag=Drag("scale", ids),
+        )
+        if answer == "C":
+            copy = not copy
+            ctx.message(
+                tr("Scaling a copy of the selected objects.")
+                if copy
+                else tr("Scaling the selected objects.")
+            )
+            continue
+        if answer == "R":
+            answer = yield from scale_by_reference(ctx, base, ids)
+        break
+    ctx.remembered[SCALE_FACTOR] = answer
+    _transform(ctx, document, "SCALE", ids, copy, lambda d, i: d.scale_entities(i, base, answer))
     done_selecting(ctx, document, ids)
+
+
+type Asking = Generator[Prompt | Background, Any, float]
+
+
+def rotation_by_reference(
+    ctx: CommandContext, base: Point, ids: Ids, *, points: bool = True
+) -> Asking:
+    """ROTATE's Reference: the reference angle, typed or shown by two
+    points, then the new angle, typed, shown from ``base`` or, with Points
+    (when ``points``), by two points. Returns the rotation, the new angle
+    less the reference one; both are remembered as the next defaults."""
+    reference = yield from reference_angle(ctx)
+    options = [Option("P", tr("Points"))] if points else []
+    new = yield ctx.angle(
+        tr("Specify the new angle"),
+        base=base,
+        default=ctx.remembered.get(ROTATION_NEW, 0.0),
+        drag=Drag("rotate", ids, reference=reference),
+        options=options,
+    )
+    if new == "P":
+        first = yield ctx.point(tr("Specify first point"))
+        new = yield ctx.angle(tr("Specify second point"), base=first)
+    ctx.remembered[ROTATION_NEW] = new
+    rotation: float = new - reference
+    return rotation
+
+
+def scale_by_reference(
+    ctx: CommandContext, base: Point, ids: Ids, *, points: bool = True
+) -> Asking:
+    """SCALE's Reference: the reference length, typed or shown by two
+    points, then the new length, typed, shown from ``base`` or, with Points
+    (when ``points``), by two points. Returns the factor, the new length
+    over the reference one; both are remembered as the next defaults."""
+    reference = yield from reference_length(ctx)
+    options = [Option("P", tr("Points"))] if points else []
+    new = yield ctx.distance(
+        tr("Specify new length"),
+        base=base,
+        options=options,
+        default=ctx.remembered.get(SCALE_NEW, 1.0),
+        drag=Drag("scale", ids, reference=reference),
+    )
+    if new == "P":
+        first = yield ctx.point(tr("Specify first point"))
+        new = yield ctx.distance(tr("Specify second point"), base=first)
+    ctx.remembered[SCALE_NEW] = new
+    factor: float = new / reference
+    return factor
+
+
+def reference_angle(ctx: CommandContext) -> Asking:
+    """Reference's reference angle: typed, or shown by two points, the
+    first picked or typed at the prompt, the second from it; remembered as
+    the next default."""
+    answer = yield ctx.angle(
+        tr("Specify the reference angle"),
+        base=None,
+        default=ctx.remembered.get(ROTATION_REFERENCE, 0.0),
+    )
+    if isinstance(answer, tuple):
+        answer = yield ctx.angle(tr("Specify second point"), base=answer)
+    ctx.remembered[ROTATION_REFERENCE] = answer
+    angle: float = answer
+    return angle
+
+
+def reference_length(ctx: CommandContext) -> Asking:
+    """Reference's reference length: typed, or shown by two points, the
+    first picked or typed at the prompt, the second from it; remembered as
+    the next default."""
+    answer = yield ctx.distance(
+        tr("Specify reference length"),
+        base=None,
+        default=ctx.remembered.get(SCALE_REFERENCE, 1.0),
+    )
+    if isinstance(answer, tuple):
+        answer = yield ctx.distance(tr("Specify second point"), base=answer)
+    ctx.remembered[SCALE_REFERENCE] = answer
+    length: float = answer
+    return length
+
+
+def _transform(
+    ctx: CommandContext,
+    document: CadDocument,
+    name: str,
+    ids: Ids,
+    copy: bool,
+    apply: Callable[[CadDocument, list[int]], CadChangeSet],
+) -> None:
+    """Applies ``apply`` to ``ids``, or with ``copy`` to a copy of them
+    left where they are, the copy and its change one undo step."""
+    if not copy:
+        ctx.session.report(document, apply(document, list(ids)))
+        return
+    with document.group(name) as group:
+        copies, _ = document.copy_entities(ids, (0.0, 0.0))
+        apply(document, copies)
+    if group.changes is not None:
+        ctx.session.report(document, group.changes)
 
 
 def mirror(ctx: CommandContext) -> CommandScript:

@@ -5,7 +5,11 @@ Clicking one makes it hot and starts a grip edit (:func:`grip_edit`), which
 asks on the command line, as AutoCAD: its first mode is Stretch, and Enter
 or Space cycles Stretch → Move → Rotate → Scale → Mirror around the hot
 grip. Base point picks another base, Copy makes each pick a copy (Enter
-then ends), Undo takes back the last copy, eXit ends. Stretch moves a
+then ends), Undo takes back the last copy, eXit ends. Rotate and Scale
+also offer Reference, as AutoCAD: a reference angle or length, typed or
+shown by two points, after which each answer is the new angle or length,
+the objects turned by the difference or grown by the ratio, until the mode
+changes. Stretch moves a
 line's end, changes a circle's radius by a quadrant, reshapes an arc by an
 end (through its midpoint and other end), sets an ellipse's semi-axis by
 the end of its axis and slides an elliptical arc's end along it (ADR 0041),
@@ -27,6 +31,7 @@ from arqstudiocad.commands import (
     Option,
     Prompt,
 )
+from arqstudiocad.commands.modify import reference_angle, reference_length
 from arqstudiocad.core import (
     CadArc,
     CadCircle,
@@ -77,15 +82,27 @@ def _edit(ctx: CommandContext, grip: CadGrip) -> CommandScript:
     mode = 0
     copy = False
     copies: list[list[int]] = []
+    # Rotate's reference angle or Scale's reference length, once given.
+    reference: float | None = None
     document.begin_group("GRIP")
     try:
         while True:
-            answer = yield _ask(ctx, MODES[mode], grip, base, movable)
+            answer = yield _ask(ctx, MODES[mode], grip, base, movable, reference)
             if answer is None:
                 if copy:
                     return  # Enter ends a run of copies
                 mode = (mode + 1) % len(MODES)
+                reference = None
                 continue
+            if answer == "R":
+                if MODES[mode] == "ROTATE":
+                    reference = yield from reference_angle(ctx)
+                else:
+                    reference = yield from reference_length(ctx)
+                continue
+            if reference is not None:
+                # The new angle or length: the turn or the factor from it.
+                answer = answer - reference if MODES[mode] == "ROTATE" else answer / reference
             if answer == "X":
                 return
             if answer == "B":
@@ -111,7 +128,12 @@ def _edit(ctx: CommandContext, grip: CadGrip) -> CommandScript:
 
 
 def _ask(
-    ctx: CommandContext, mode: str, grip: CadGrip, base: Point, movable: tuple[int, ...]
+    ctx: CommandContext,
+    mode: str,
+    grip: CadGrip,
+    base: Point,
+    movable: tuple[int, ...],
+    reference: float | None = None,
 ) -> Prompt:
     options = [
         Option("B", tr("Base point")),
@@ -119,6 +141,9 @@ def _ask(
         Option("U", tr("Undo")),
         Option("X", tr("Exit")),
     ]
+    if mode in ("ROTATE", "SCALE"):
+        # AutoCAD's order: Base point/Copy/Undo/Reference/eXit.
+        options.insert(3, Option("R", tr("Reference")))
     if mode == "STRETCH":
         # The generic drag overlay translates whole entities. A vertex grip
         # edits one point, so do not show a misleading whole-polyline preview.
@@ -129,12 +154,20 @@ def _ask(
         message = tr("** MOVE ** Specify move point")
         return ctx.point(message, base, options, optional=True, drag=Drag("move", movable))
     if mode == "ROTATE":
-        message = tr("** ROTATE ** Specify rotation angle")
-        drag = Drag("rotate", movable)
+        message = (
+            tr("** ROTATE ** Specify rotation angle")
+            if reference is None
+            else tr("** ROTATE ** Specify new angle")
+        )
+        drag = Drag("rotate", movable, reference=reference)
         return ctx.angle(message, base, drag=drag, options=options, optional=True)
     if mode == "SCALE":
-        message = tr("** SCALE ** Specify scale factor")
-        drag = Drag("scale", movable)
+        message = (
+            tr("** SCALE ** Specify scale factor")
+            if reference is None
+            else tr("** SCALE ** Specify new length")
+        )
+        drag = Drag("scale", movable, reference=reference)
         return ctx.distance(message, base, options, drag=drag, optional=True)
     message = tr("** MIRROR ** Specify second point")
     return ctx.point(message, base, options, optional=True, drag=Drag("mirror", movable))

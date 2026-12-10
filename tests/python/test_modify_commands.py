@@ -248,14 +248,14 @@ def test_rotate_by_a_typed_or_shown_angle_remembers_it() -> None:
     h = Harness()
     h.select(h.a)
     h.run("RO", "0,0")
-    assert h.prompt().text == "Specify rotation angle:"
+    assert h.prompt().text == "Specify rotation angle [Copy(C)/Reference(R)] <0>:"
     assert h.prompt().drag == Drag("rotate", (h.a,))
     h.run("90")
     start, end = h.line(h.a)
     assert start == pytest.approx((0.0, 0.0)) and end == pytest.approx((0.0, 10.0), abs=1e-9)
     h.select(h.a)
     h.run("ROTATE", "0,0")
-    assert h.prompt().text == "Specify rotation angle <90>:"
+    assert h.prompt().text == "Specify rotation angle [Copy(C)/Reference(R)] <90>:"
     h.runner.answer_point((0.0, 0.0))
     assert h.messages()[-1] == "A point on the base point shows no direction."
     h.runner.answer_point((-3.0, 0.0))  # 180 degrees

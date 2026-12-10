@@ -240,6 +240,10 @@ class Drag:
     polygons: tuple[tuple[int, tuple[tuple[float, float], ...]], ...] = ()
     #: ARRAYRECT's rows, columns and signed spacings, fixed before orientation.
     array: tuple[int, int, float, float] | None = None
+    #: ROTATE's and SCALE's Reference: the reference angle (radians) the
+    #: cursor's direction is turned from, or the reference length its
+    #: distance is divided by; None without one.
+    reference: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
