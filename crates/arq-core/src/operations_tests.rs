@@ -111,7 +111,7 @@ fn mirroring_an_arc_keeps_it_counterclockwise() {
 #[test]
 fn editing_a_read_only_entity_fails_the_whole_operation() {
     let mut doc = Document::new();
-    let text = doc.insert_point_for_tests(5.0, 5.0); // read-only (ADR 0022 made texts transformable)
+    let text = doc.insert_read_only_for_tests(5.0, 5.0); // a point out of the plan
     let mut cad = CadDocument::from_document(doc);
     let (line, _) = cad.add_line(p(0.0, 0.0), p(1.0, 0.0)).unwrap();
     cad.undo().unwrap();
@@ -989,7 +989,7 @@ fn copying_makes_one_undo_step() {
 #[test]
 fn copying_fails_whole_on_what_cannot_be_copied() {
     let mut doc = Document::new();
-    let text = doc.insert_point_for_tests(5.0, 5.0); // read-only (ADR 0022 made texts transformable)
+    let text = doc.insert_read_only_for_tests(5.0, 5.0); // a point out of the plan
     let mut cad = CadDocument::from_document(doc);
     let (line, _) = cad.add_line(p(0.0, 0.0), p(1.0, 0.0)).unwrap();
     let refused = cad.copy_entities(&[line, text], v(1.0, 0.0)).unwrap_err();

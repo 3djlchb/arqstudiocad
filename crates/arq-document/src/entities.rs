@@ -1706,6 +1706,17 @@ impl Document {
             .value()
     }
 
+    /// Inserts a POINT out of the plan, its normal along X: a kind that
+    /// still cannot be transformed (ADR 0016 D1).
+    pub fn insert_read_only_for_tests(&mut self, x: f64, y: f64) -> EntityId {
+        let mut point = acadrust::Point::from_coords(x, y, 0.0);
+        point.normal = acadrust::types::Vector3::new(1.0, 0.0, 0.0);
+        self.cad_mut()
+            .add_entity(acadrust::EntityType::Point(point))
+            .expect("adding a point")
+            .value()
+    }
+
     /// Inserts a single-line TEXT on layer "0", as a drawing from another
     /// CAD would contain.
     pub fn insert_text_for_tests(&mut self, value: &str, x: f64, y: f64) -> EntityId {
