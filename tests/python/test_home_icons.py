@@ -9,6 +9,7 @@ import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QToolButton
 from pytestqt.qtbot import QtBot
+from test_other_icons import OTHER_COMMANDS
 from ui_fakes import QuietUi
 
 from arqstudiocad.ui.command_icons import (
@@ -16,6 +17,7 @@ from arqstudiocad.ui.command_icons import (
     draw_icon_files,
     home_icon_files,
     modify_icon_files,
+    other_icon_files,
 )
 from arqstudiocad.ui.main_window import MainWindow
 from arqstudiocad.ui.ribbon import RibbonGroupWidget
@@ -51,7 +53,7 @@ def test_each_has_16_and_32_px_artwork_in_both_themes_in_its_group_s_folder(
         assert draw_icon_files(command, theme) == modify_icon_files(command, theme) == {}
         pixmap = command_icon(command, theme).pixmap(32, 32)
         assert not pixmap.isNull() and pixmap.width() == 32, theme
-    assert home_icon_files("LINE", "dark") == {} and home_icon_files("ZOOM", "dark") == {}
+    assert home_icon_files("LINE", "dark") == {} and home_icon_files("PURGE", "dark") == {}
 
 
 @pytest.mark.parametrize("folder", ["icons_annotate", "icons_block", "icons_properties"])
@@ -62,6 +64,13 @@ def test_the_new_folders_hold_only_these_drawings(folder: str) -> None:
             for c, f in HOME_COMMANDS.items()
             if f == folder
             for p in home_icon_files(c, theme).values()
+        ]
+        # The block editor's own, drawn later (test_other_icons.py).
+        files += [
+            p
+            for c, f in OTHER_COMMANDS.items()
+            if f == folder
+            for p in other_icon_files(c, theme).values()
         ]
         directory = files[0].parent
         assert {p.name for p in directory.glob("*.svg")} == {p.name for p in files}, theme

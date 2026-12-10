@@ -68,6 +68,40 @@ _HOME_ICONS = {
     "BEDIT": ("icons_block", "edit-block"),
     "MATCHPROP": ("icons_properties", "match-properties"),
 }
+#: The other tabs' commands with artwork, the block editor's and the menus'
+#: (maintainer, 2026-12-09, reviewed on the ribbon mockup's canvas), by
+#: command: the folder of their ribbon group or menu and the drawing's name
+#: (resources/icons/README.md).
+_OTHER_ICONS = {
+    # 3D: Modeling, Solid Editing and Analysis.
+    "BOX": ("icons_modeling", "box"),
+    "WEDGE": ("icons_modeling", "wedge"),
+    "CYLINDER": ("icons_modeling", "cylinder"),
+    "CONE": ("icons_modeling", "cone"),
+    "SPHERE": ("icons_modeling", "sphere"),
+    "TORUS": ("icons_modeling", "torus"),
+    "EXTRUDE": ("icons_modeling", "extrude"),
+    "REVOLVE": ("icons_modeling", "revolve"),
+    "UNION": ("icons_modeling", "union"),
+    "SUBTRACT": ("icons_modeling", "subtract"),
+    "INTERSECT": ("icons_modeling", "intersect"),
+    "MASSPROP": ("icons_modeling", "mass-properties"),
+    # View: Navigate, Views and Palettes (Blocks also in Home's Insert list).
+    "ZOOM": ("icons_view", "zoom"),
+    "-VIEW": ("icons_view", "views-3d"),
+    "BLOCKSPALETTE": ("icons_view", "blocks-palette"),
+    "PROPERTIES": ("icons_view", "properties-palette"),
+    "BUDGET": ("icons_view", "budget-palette"),
+    # Manage: Interface.
+    "RIBBONTABS": ("icons_manage", "ribbon-tab-order"),
+    # The block editor's contextual tab.
+    "BSAVE": ("icons_block", "block-save"),
+    "BCLOSE": ("icons_block", "block-close"),
+    # Menus: File and Tools.
+    "CLOSE": ("icons_actions", "close"),
+    "OPTIONS": ("icons_tools", "options"),
+    "DSETTINGS": ("icons_tools", "drafting-settings"),
+}
 #: The drafting switches' icons, by switch, in both themes.
 _DRAFTING_ICONS = {"ORTHO": "orthogonal-18.svg", "OSNAP": "snap-reference-18.svg"}
 #: The icons' sides: small buttons, menus and classic toolbars; large ribbon
@@ -89,6 +123,7 @@ def command_icon(command: str, theme: Theme) -> QIcon:
         draw_icon_files(command, theme)
         or modify_icon_files(command, theme)
         or home_icon_files(command, theme)
+        or other_icon_files(command, theme)
     )
     return QIcon(SizedSvgEngine(files)) if files else QIcon()
 
@@ -180,6 +215,19 @@ def home_icon_files(command: str, theme: Theme) -> dict[int, Path]:
     if home_icon is None:
         return {}
     folder_name, name = home_icon
+    theme_directory = "dark-themes" if theme == "dark" else "clear-themes"
+    folder = icons_dir() / folder_name / theme_directory
+    return {size: folder / f"{name}-{size}.svg" for size in _DRAW_SIZES}
+
+
+def other_icon_files(command: str, theme: Theme) -> dict[int, Path]:
+    """The drawings of a 3D, View or Manage command, the block editor's or a
+    menu's for ``theme``, by size in pixels; none for a command without
+    artwork."""
+    other_icon = _OTHER_ICONS.get(command)
+    if other_icon is None:
+        return {}
+    folder_name, name = other_icon
     theme_directory = "dark-themes" if theme == "dark" else "clear-themes"
     folder = icons_dir() / folder_name / theme_directory
     return {size: folder / f"{name}-{size}.svg" for size in _DRAW_SIZES}
