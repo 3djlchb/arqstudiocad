@@ -18,7 +18,7 @@ reaches them through `arqstudiocad.paths.icons_dir()`; commands through
 | `icons_block/` | The Block group: Insert, Create Block, Edit Block; the block editor's Save Block and Close Block Editor | Ribbon Home › Block, the Block Editor tab, Insert menu | `command_icon`, `home_icon_files`, `other_icon_files` |
 | `icons_properties/` | The Properties group: Match Properties | Ribbon Home › Properties | `command_icon`, `home_icon_files` |
 | `icons_modeling/` | The 3D tab: Box, Wedge, Cylinder, Cone, Sphere, Torus, Extrude, Revolve; Union, Subtract, Intersect; Mass Properties | Ribbon 3D › Modeling, Solid Editing, Analysis; the menus | `command_icon`, `other_icon_files` |
-| `icons_view/` | The View tab: Zoom, 3D Views; the Blocks, Properties and Budget palettes | Ribbon View › Navigate, Views, Palettes; Home › Block's Insert list (Blocks) | `command_icon`, `other_icon_files` |
+| `icons_view/` | The View tab: Zoom, Pan, 3D Views; the Blocks, Properties and Budget palettes; the navigation bar's Home (`home-view-<size>.svg`) and Zoom Extents (`zoom-extents-<size>.svg`) | Ribbon View › Navigate, Views, Palettes; Home › Block's Insert list (Blocks); the navigation bar over model space (ADR 0050 D4), whose Pan is PAN's icon | `command_icon`, `other_icon_files`; `navigation_icon` |
 | `icons_manage/` | The Manage tab: Ribbon Tab Order | Ribbon Manage › Interface (its Configuration list) | `command_icon`, `other_icon_files` |
 | `icons_tools/` | Options, Drafting Settings | Tools menu | `command_icon`, `other_icon_files` |
 | `icons_marks/` | Marks, not commands: the custom mark (`custom-<size>.svg`), beside what the user made (ADR 0050 D6) | The POLAR menu's and Drafting Settings' additional angles | `mark_icon`, `custom_mark` |

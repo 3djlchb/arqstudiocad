@@ -1,7 +1,9 @@
 """The view commands of ADR 0030: -VIEW sees the model from one of
 AutoCAD's preset views, PLAN from above again; LWDISPLAY, which shows or
-hides the drawing's lineweights (ADR 0047); and TRANSPARENCYDISPLAY, which
-shows or hides transparency in every drawing (ADR 0048).
+hides the drawing's lineweights (ADR 0047); TRANSPARENCYDISPLAY, which
+shows or hides transparency in every drawing (ADR 0048); PAN, which pans
+with the left button, and NAVVCUBE and NAVBAR, which show or hide the view
+cube and the navigation bar (ADR 0050).
 
 The views are wireframe, projected by the core. In every view a picked
 point falls on the XY plane, except where the view sees it edge on (Front,
@@ -91,6 +93,39 @@ def _show(ctx: CommandContext, control: ViewControl, name: str) -> None:
         ctx.message(tr("Object snaps, ORTHO and grips work in plan only, for now."))
 
 
+def pan(ctx: CommandContext) -> CommandScript:
+    """PAN, AutoCAD's (ADR 0050 D4): the left button pans the view until
+    Esc or Enter. Not an edit; the middle button pans as always."""
+    control = _control(ctx, ctx.document())
+    control.set_panning(True)
+    try:
+        yield ctx.ask(tr("Press Esc or Enter to exit"), optional=True)
+    finally:
+        control.set_panning(False)
+
+
+def _on_off(shown: bool) -> tuple[str, list[Option], str]:
+    """AutoCAD's ON/OFF prompt, the current state its default."""
+    options = [Option("ON", tr("ON")), Option("OFF", tr("OFF"))]
+    return tr("Enter an option"), options, "ON" if shown else "OFF"
+
+
+def navvcube(ctx: CommandContext) -> CommandScript:
+    """NAVVCUBE, AutoCAD's: shows or hides the view cube in every viewport
+    (ADR 0050 D1), the user's setting."""
+    session = ctx.session
+    choice = yield ctx.choose(*_on_off(session.navigation_display[0]))
+    session.set_navigation_display(view_cube=choice == "ON")
+
+
+def navbar(ctx: CommandContext) -> CommandScript:
+    """NAVBAR, AutoCAD's: shows or hides the navigation bar in every
+    viewport (ADR 0050 D1), the user's setting."""
+    session = ctx.session
+    choice = yield ctx.choose(*_on_off(session.navigation_display[1]))
+    session.set_navigation_display(navigation_bar=choice == "ON")
+
+
 #: The view commands, with AutoCAD's alias.
 def lwdisplay(ctx: CommandContext) -> CommandScript:
     """LWDISPLAY (ADR 0047 D1): shows (1) or hides (0) the drawing's
@@ -131,6 +166,9 @@ VIEW_COMMANDS = (
     Command("PLAN", plan),
     Command("LWDISPLAY", lwdisplay),
     Command("TRANSPARENCYDISPLAY", transparencydisplay),
+    Command("PAN", pan, ("P",)),
+    Command("NAVVCUBE", navvcube),
+    Command("NAVBAR", navbar),
 )
 
 __all__ = ["EDGE_ON", "VIEWS", "VIEW_COMMANDS", "view_titles"]

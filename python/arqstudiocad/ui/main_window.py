@@ -72,6 +72,7 @@ from arqstudiocad.events import (
     LanguageChanged,
     LineweightDisplayChanged,
     MenuBarChanged,
+    NavigationDisplayChanged,
     OptionsChanged,
     SelectionChanged,
     TransparencyDisplayChanged,
@@ -137,6 +138,10 @@ TRANSPARENCY_SETTING = "transparency_display"
 #: Whether the menu bar shows in the Ribbon layout (MENUBAR, ADR 0049 D5):
 #: the user's, kept with the application's settings, shown at first.
 MENU_BAR_SETTING = "menubar"
+#: Whether the view cube and the navigation bar show over model space
+#: (NAVVCUBE, NAVBAR, ADR 0050 D1): the user's, shown at first.
+VIEW_CUBE_SETTING = "navvcube"
+NAVIGATION_BAR_SETTING = "navbar"
 #: Whether the running object snaps are on (F3) and which (milestone
 #: 02.16): the user's, as AutoCAD keeps OSMODE, not the drawing's.
 OSNAP_SETTING = "osnap"
@@ -202,6 +207,11 @@ class MainWindow(QMainWindow):
             self.session.set_transparency_display(shown not in (False, "false"))
             menu_bar = settings.value(MENU_BAR_SETTING, True)
             self.session.set_menu_bar(menu_bar not in (False, "false"))
+            cube = settings.value(VIEW_CUBE_SETTING, True)
+            bar = settings.value(NAVIGATION_BAR_SETTING, True)
+            self.session.set_navigation_display(
+                cube not in (False, "false"), bar not in (False, "false")
+            )
             self._restore_drafting(settings)
         self.viewports: dict[int, Viewport] = {}
         self.ui = (
@@ -365,6 +375,7 @@ class MainWindow(QMainWindow):
         self.statusBar().addPermanentWidget(self.transparency_switch)
         self.events.transparency_display_changed.connect(self._on_transparency_display_changed)
         self.events.menu_bar_changed.connect(self._on_menu_bar_changed)
+        self.events.navigation_display_changed.connect(self._on_navigation_display_changed)
         self.events.drafting_changed.connect(self._on_drafting_changed)
         self.events.command_prompt.connect(self._on_command_prompt)
         self.events.command_finished.connect(self._end_point_prompts)
@@ -410,8 +421,22 @@ class MainWindow(QMainWindow):
 
         self._view_menu = menu_bar.addMenu("")
         self._view_menu.addAction(self.command_actions["ZOOM"])
+        self._view_menu.addAction(self.command_actions["PAN"])
         # AutoCAD's View > 3D Views (ADR 0030 D5).
         self._view_menu.addMenu(self.command_actions.views_menu)
+        # AutoCAD's View > Display: the view cube and the navigation bar
+        # (ADR 0050 D1).
+        self._view_cube_action = self._view_menu.addAction("")
+        self._view_cube_action.setCheckable(True)
+        self._view_cube_action.toggled.connect(
+            lambda on: self.session.set_navigation_display(view_cube=on)
+        )
+        self._navigation_bar_action = self._view_menu.addAction("")
+        self._navigation_bar_action.setCheckable(True)
+        self._navigation_bar_action.toggled.connect(
+            lambda on: self.session.set_navigation_display(navigation_bar=on)
+        )
+        self._show_navigation_state()
         self._view_menu.addSeparator()
         for panel in (*self.panels.values(), self.command_window):
             self._view_menu.addAction(panel.toggleViewAction())
@@ -555,6 +580,8 @@ class MainWindow(QMainWindow):
         self._exit_action.setText(tr("E&xit"))
         self._edit_menu.setTitle(tr("&Edit"))
         self._view_menu.setTitle(tr("&View"))
+        self._view_cube_action.setText(tr("View&Cube"))
+        self._navigation_bar_action.setText(tr("&Navigation Bar"))
         self.command_actions.retranslate()
         self.quick_access.retranslate()
         self.command_window.retranslate()
@@ -750,6 +777,7 @@ class MainWindow(QMainWindow):
         viewport.block_drag_entered.connect(self.blocks_panel.start_drop_insert)
         viewport.block_drag_ended.connect(self.blocks_panel.end_drop_insert)
         viewport.block_dropped.connect(self.blocks_panel.drop_insert_at)
+        viewport.pan_requested.connect(self._pan)
         self.viewports[event.document_id] = viewport
         self.tabs.addTab(viewport, document.name)
         self._show_tabs_strip()
@@ -908,6 +936,32 @@ class MainWindow(QMainWindow):
         for viewport in self.viewports.values():
             viewport.show_transparency(event.shown)
 
+    def _on_navigation_display_changed(self, event: NavigationDisplayChanged) -> None:
+        """The view cube or the navigation bar shown or hidden: kept, and
+        every viewport and the View menu follow."""
+        if self._settings is not None:
+            self._settings.setValue(VIEW_CUBE_SETTING, event.view_cube)
+            self._settings.setValue(NAVIGATION_BAR_SETTING, event.navigation_bar)
+        for viewport in self.viewports.values():
+            viewport.show_navigation(event.view_cube, event.navigation_bar)
+        self._show_navigation_state()
+
+    def _show_navigation_state(self) -> None:
+        """The View menu's items checked as the cube and the bar show."""
+        cube, bar = self.session.navigation_display
+        for action, shown in ((self._view_cube_action, cube), (self._navigation_bar_action, bar)):
+            if action.isChecked() != shown:
+                action.blockSignals(True)
+                action.setChecked(shown)
+                action.blockSignals(False)
+
+    def _pan(self) -> None:
+        """The navigation bar's Pan: PAN starts, or ends when it runs."""
+        if self.runner.active == "PAN":
+            self.runner.execute("")
+        else:
+            self.command_actions.run("PAN")
+
     def _style_viewport(self, viewport: Viewport) -> None:
         """The settings that shape ``viewport``: its crosshair, its snap
         markers and how AutoSnap shows them, its wheel's zoom, lineweights
@@ -920,6 +974,7 @@ class MainWindow(QMainWindow):
         viewport.set_wheel(values.zoom_factor, values.zoom_wheel_reversed)
         viewport.set_lineweights(values.lineweight_default, values.lineweight_scale / 100)
         viewport.show_transparency(self.session.transparency_display)
+        viewport.show_navigation(*self.session.navigation_display)
         if self.session.block_editor_of(viewport.document) is not None:
             color = QColor(values.block_editor_background)
             viewport.set_background((color.red(), color.green(), color.blue()))

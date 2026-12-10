@@ -328,8 +328,9 @@ def _misses(
 
 def test_the_gpu_draws_the_overlays_the_cpu_paints(tmp_path: Path) -> None:
     """One description, two painters (ADR 0034 D4): the selection, the
-    highlight, the grips, the window, the drop note and the crosshair look
-    the same on both, to within a pixel of antialiasing."""
+    highlight, the grips, the window, the drop note, the crosshair, the view
+    cube and the navigation bar look the same on both, to within a pixel of
+    antialiasing."""
     _need_window_pixels()
     backend = os.environ.get("ARQ_GPU_BACKEND") or "opengl"
     path, _, gpu_png = _shot(tmp_path, "gpu", backend)
@@ -357,6 +358,8 @@ def test_the_gpu_draws_the_overlays_the_cpu_paints(tmp_path: Path) -> None:
         ((230, 56, 56), "world X"),
         ((56, 217, 56), "world Y"),
         ((56, 115, 230), "world Z"),
+        # The navigation bar's icons and the view cube (ADR 0050 D5).
+        ((255, 138, 31), "navigation"),
     ):
         assert has(cpu, color) and has(gpu, color), what
 

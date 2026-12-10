@@ -61,6 +61,8 @@ def test_viewport_axes_stay_at_world_origin_through_pan_zoom_and_resize(
     document = CadApplication().create_document("axes")
     viewport = Viewport(document)
     qtbot.addWidget(viewport)
+    # The axes alone: the view cube and the bar stay in their corner.
+    viewport.show_navigation(False, False)
     viewport.resize(800, 600)
     viewport.view.resize(round(800 * ratio), round(600 * ratio))
     monkeypatch.setattr(viewport, "devicePixelRatioF", lambda: ratio)
