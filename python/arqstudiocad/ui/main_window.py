@@ -128,6 +128,12 @@ from arqstudiocad.ui.ribbon_tab_order_dialog import ask_ribbon_tab_order, defaul
 from arqstudiocad.ui.snap_menu import snap_menu
 from arqstudiocad.ui.theme import THEME_SETTING, THEMES, Theme, apply_theme, as_theme, theme_title
 from arqstudiocad.ui.viewport import GPU_VIEWPORT_ENV, Viewport, window_system
+from arqstudiocad.ui.viewport_menus import (
+    ViewPanel,
+    controls_menu,
+    display_titles,
+    style_menu,
+)
 from arqstudiocad.ui.workspace_switcher import WorkspaceSwitcher, budget_moved_setting
 from arqstudiocad.workspaces import BLOCK_EDITOR, Layout, WorkspaceRegistry, builtin_workspaces
 
@@ -142,6 +148,18 @@ MENU_BAR_SETTING = "menubar"
 #: (NAVVCUBE, NAVBAR, ADR 0050 D1): the user's, shown at first.
 VIEW_CUBE_SETTING = "navvcube"
 NAVIGATION_BAR_SETTING = "navbar"
+#: Whether the viewport controls and the world axes show (VPCONTROL,
+#: UCSICON, ADR 0050 D1): the user's, shown at first.
+VIEWPORT_CONTROLS_SETTING = "vpcontrol"
+WORLD_AXES_SETTING = "ucsicon"
+#: Each of what shows over model space, by its field of NavigationDisplay,
+#: and the setting it is kept as.
+DISPLAY_SETTINGS = {
+    "view_cube": VIEW_CUBE_SETTING,
+    "navigation_bar": NAVIGATION_BAR_SETTING,
+    "viewport_controls": VIEWPORT_CONTROLS_SETTING,
+    "world_axes": WORLD_AXES_SETTING,
+}
 #: Whether the running object snaps are on (F3) and which (milestone
 #: 02.16): the user's, as AutoCAD keeps OSMODE, not the drawing's.
 OSNAP_SETTING = "osnap"
@@ -207,10 +225,11 @@ class MainWindow(QMainWindow):
             self.session.set_transparency_display(shown not in (False, "false"))
             menu_bar = settings.value(MENU_BAR_SETTING, True)
             self.session.set_menu_bar(menu_bar not in (False, "false"))
-            cube = settings.value(VIEW_CUBE_SETTING, True)
-            bar = settings.value(NAVIGATION_BAR_SETTING, True)
             self.session.set_navigation_display(
-                cube not in (False, "false"), bar not in (False, "false")
+                **{
+                    field: settings.value(key, True) not in (False, "false")
+                    for field, key in DISPLAY_SETTINGS.items()
+                }
             )
             self._restore_drafting(settings)
         self.viewports: dict[int, Viewport] = {}
@@ -424,18 +443,16 @@ class MainWindow(QMainWindow):
         self._view_menu.addAction(self.command_actions["PAN"])
         # AutoCAD's View > 3D Views (ADR 0030 D5).
         self._view_menu.addMenu(self.command_actions.views_menu)
-        # AutoCAD's View > Display: the view cube and the navigation bar
-        # (ADR 0050 D1).
-        self._view_cube_action = self._view_menu.addAction("")
-        self._view_cube_action.setCheckable(True)
-        self._view_cube_action.toggled.connect(
-            lambda on: self.session.set_navigation_display(view_cube=on)
-        )
-        self._navigation_bar_action = self._view_menu.addAction("")
-        self._navigation_bar_action.setCheckable(True)
-        self._navigation_bar_action.toggled.connect(
-            lambda on: self.session.set_navigation_display(navigation_bar=on)
-        )
+        # AutoCAD's View > Display: the view cube, the navigation bar, the
+        # viewport controls and the world axes (ADR 0050 D1).
+        self.display_actions: dict[str, QAction] = {}
+        for field in DISPLAY_SETTINGS:
+            action = self._view_menu.addAction("")
+            action.setCheckable(True)
+            action.toggled.connect(
+                lambda on, field=field: self.session.set_navigation_display(**{field: on})
+            )
+            self.display_actions[field] = action
         self._show_navigation_state()
         self._view_menu.addSeparator()
         for panel in (*self.panels.values(), self.command_window):
@@ -580,8 +597,8 @@ class MainWindow(QMainWindow):
         self._exit_action.setText(tr("E&xit"))
         self._edit_menu.setTitle(tr("&Edit"))
         self._view_menu.setTitle(tr("&View"))
-        self._view_cube_action.setText(tr("View&Cube"))
-        self._navigation_bar_action.setText(tr("&Navigation Bar"))
+        for field, text in display_titles().items():
+            self.display_actions[field].setText(text)
         self.command_actions.retranslate()
         self.quick_access.retranslate()
         self.command_window.retranslate()
@@ -778,6 +795,9 @@ class MainWindow(QMainWindow):
         viewport.block_drag_ended.connect(self.blocks_panel.end_drop_insert)
         viewport.block_dropped.connect(self.blocks_panel.drop_insert_at)
         viewport.pan_requested.connect(self._pan)
+        viewport.menu_requested.connect(
+            lambda name, at: self._open_viewport_menu(viewport, name, at)
+        )
         self.viewports[event.document_id] = viewport
         self.tabs.addTab(viewport, document.name)
         self._show_tabs_strip()
@@ -937,23 +957,49 @@ class MainWindow(QMainWindow):
             viewport.show_transparency(event.shown)
 
     def _on_navigation_display_changed(self, event: NavigationDisplayChanged) -> None:
-        """The view cube or the navigation bar shown or hidden: kept, and
-        every viewport and the View menu follow."""
+        """The view cube, the navigation bar, the viewport controls or the
+        world axes shown or hidden: kept, and every viewport and the View
+        menu follow."""
+        shown = self.session.navigation_display
         if self._settings is not None:
-            self._settings.setValue(VIEW_CUBE_SETTING, event.view_cube)
-            self._settings.setValue(NAVIGATION_BAR_SETTING, event.navigation_bar)
+            for field, key in DISPLAY_SETTINGS.items():
+                self._settings.setValue(key, getattr(shown, field))
         for viewport in self.viewports.values():
-            viewport.show_navigation(event.view_cube, event.navigation_bar)
+            viewport.show_navigation(*shown)
         self._show_navigation_state()
 
     def _show_navigation_state(self) -> None:
-        """The View menu's items checked as the cube and the bar show."""
-        cube, bar = self.session.navigation_display
-        for action, shown in ((self._view_cube_action, cube), (self._navigation_bar_action, bar)):
-            if action.isChecked() != shown:
+        """The View menu's items checked as what they show."""
+        shown = self.session.navigation_display._asdict()
+        for field, action in self.display_actions.items():
+            if action.isChecked() != shown[field]:
                 action.blockSignals(True)
-                action.setChecked(shown)
+                action.setChecked(shown[field])
                 action.blockSignals(False)
+
+    def _open_viewport_menu(self, viewport: Viewport, name: str, at: QPoint) -> None:
+        """Opens a viewport control's menu at ``at`` (ADR 0050 D2), its
+        bracket lit while it is open."""
+        menu: QMenu
+        if name == "controls":
+            menu = controls_menu(
+                self,
+                self.session.navigation_display,
+                lambda field, on: self.session.set_navigation_display(**{field: on}),
+                viewport.home,
+            )
+        elif name == "view":
+            panel = ViewPanel(viewport.view_name, self)
+            panel.view_chosen.connect(viewport.set_view)
+            menu = panel
+        else:
+            menu = style_menu(self, viewport.visual_style, viewport.set_visual_style)
+        viewport.set_open_menu(name)
+        menu.aboutToHide.connect(lambda: viewport.set_open_menu(None))
+        menu.aboutToHide.connect(menu.deleteLater)
+        #: The viewport control's menu open now, if any.
+        self.viewport_menu = menu
+        menu.popup(at)
 
     def _pan(self) -> None:
         """The navigation bar's Pan: PAN starts, or ends when it runs."""

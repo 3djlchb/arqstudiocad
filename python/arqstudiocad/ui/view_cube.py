@@ -1,4 +1,5 @@
-"""The view cube and the navigation bar, over model space (ADR 0050 D3, D4).
+"""The view cube, the navigation bar and the viewport controls, over model
+space (ADR 0050 D2, D3, D4).
 
 Both are part of the viewport's overlay (ADR 0050 D5): filled polygons,
 strokes and pictures in logical pixels, which either painter draws. The
@@ -35,7 +36,9 @@ from arqstudiocad.ui.theme import Theme
 type Vector = tuple[float, float, float]
 #: What a control does: a preset view, or one of the navigation bar's
 #: buttons.
-type Target = tuple[Literal["view"], str] | tuple[Literal["home", "pan", "extents"], None]
+type Target = tuple[Literal["view", "menu"], str] | tuple[Literal["home", "pan", "extents"], None]
+#: The viewport controls' menus, in their order from the left (ADR 0050 D2).
+MENUS = ("controls", "view", "style")
 
 #: Half the cube's side, in logical pixels (a side of about 60, ADR 0050 D3).
 CUBE_HALF = 30.0
@@ -61,6 +64,17 @@ BAR_TOP = 246.0
 BUTTON = 30.0
 BAR_PADDING = 2.0
 BAR_GAP = 2.0
+#: The viewport controls: their top left corner, the room round each
+#: bracket's words and between brackets, and their text's size, in logical
+#: pixels (mockup C).
+BRACKETS_AT = (8.0, 6.0)
+BRACKET_PADDING = (4.0, 2.0)
+BRACKET_GAP = 1.0
+BRACKET_TEXT = 12.0
+#: The brackets' words on a dark background, and when their menu is open or
+#: the cursor is on them; then on a light one.
+BRACKET_DARK = ((207, 214, 222, 255), (255, 255, 255, 255))
+BRACKET_LIGHT = ((61, 67, 75, 255), (0, 0, 0, 255))
 #: The orange of what is current or the user's (ADR 0050 D1).
 ORANGE = (255, 138, 31)
 #: How opaque the current face's orange is (ADR 0050 D3), a hovered face's,
@@ -239,6 +253,11 @@ class State:
     panning: bool = False
     cube: bool = True
     bar: bool = True
+    #: The viewport controls' words, one per menu of :data:`MENUS`, as
+    #: ``[-]``; none while they are hidden.
+    brackets: tuple[str, ...] = ()
+    #: The menu open now, its bracket lit.
+    menu: str | None = None
 
 
 def cube_center(width: float) -> XY:
@@ -255,9 +274,35 @@ def controls(state: State, font: QFont) -> Controls:
         _cube(out, state, colors, font)
     if state.bar:
         _bar(out, state, colors)
+    if state.brackets:
+        _brackets(out, state, font)
     # The cube's shapes were added back to front; a click takes the front.
     out.hits.reverse()
     return out
+
+
+def _brackets(out: Controls, state: State, font: QFont) -> None:
+    """The viewport controls top left, AutoCAD's ``[-][Top · Parallel]
+    [2D Wireframe]``: words over the drawing, each opening its menu."""
+    normal, lit = BRACKET_LIGHT if _lightness(state.background) > 127.5 else BRACKET_DARK
+    text_font = _font(font, BRACKET_TEXT, QFont.Weight.Normal)
+    height = QFontMetricsF(text_font).height()
+    (x, y), (px, py) = BRACKETS_AT, BRACKET_PADDING
+    for menu, words in zip(MENUS, state.brackets, strict=True):
+        width = QFontMetricsF(text_font).horizontalAdvance(words)
+        on = state.menu == menu or state.hover == ("menu", menu)
+        middle = (x + px + width / 2, y + py + height / 2)
+        picture = text_picture(words, lit if on else normal, text_font, state.ratio, middle)
+        if picture is not None:
+            out.items.append(picture)
+        box = (
+            (x, y),
+            (x + width + 2 * px, y),
+            (x + width + 2 * px, y + height + 2 * py),
+            (x, y + height + 2 * py),
+        )
+        out.hits.append(Hit(("menu", menu), box))
+        x += width + 2 * px + BRACKET_GAP
 
 
 def hit(hits: Sequence[Hit], at: XY) -> Hit | None:
