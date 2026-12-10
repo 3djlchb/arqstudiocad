@@ -441,6 +441,7 @@ class MainWindow(QMainWindow):
         self._view_menu = menu_bar.addMenu("")
         self._view_menu.addAction(self.command_actions["ZOOM"])
         self._view_menu.addAction(self.command_actions["PAN"])
+        self._view_menu.addAction(self.command_actions["3DORBIT"])
         # AutoCAD's View > 3D Views (ADR 0030 D5).
         self._view_menu.addMenu(self.command_actions.views_menu)
         # AutoCAD's View > Display: the view cube, the navigation bar, the
@@ -800,7 +801,8 @@ class MainWindow(QMainWindow):
         viewport.block_drag_entered.connect(self.blocks_panel.start_drop_insert)
         viewport.block_drag_ended.connect(self.blocks_panel.end_drop_insert)
         viewport.block_dropped.connect(self.blocks_panel.drop_insert_at)
-        viewport.pan_requested.connect(self._pan)
+        viewport.pan_requested.connect(lambda: self._navigate("PAN"))
+        viewport.orbit_requested.connect(lambda: self._navigate("3DORBIT"))
         viewport.menu_requested.connect(
             lambda name, at: self._open_viewport_menu(viewport, name, at)
         )
@@ -1007,12 +1009,13 @@ class MainWindow(QMainWindow):
         self.viewport_menu = menu
         menu.popup(at)
 
-    def _pan(self) -> None:
-        """The navigation bar's Pan: PAN starts, or ends when it runs."""
-        if self.runner.active == "PAN":
+    def _navigate(self, command: str) -> None:
+        """The navigation bar's Pan or Orbit: its command (PAN, 3DORBIT)
+        starts, or ends when it runs."""
+        if self.runner.active == command:
             self.runner.execute("")
         else:
-            self.command_actions.run("PAN")
+            self.command_actions.run(command)
 
     def _style_viewport(self, viewport: Viewport) -> None:
         """The settings that shape ``viewport``: its crosshair, its snap

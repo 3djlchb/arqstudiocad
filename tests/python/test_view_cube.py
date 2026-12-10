@@ -70,6 +70,13 @@ def _axes_of(view: str) -> tuple[tuple[float, float], ...]:
     return tuple((x, y) for x, y in viewport.view.world_axes[1])
 
 
+def hit_center(polygon: Polygon) -> tuple[float, float]:
+    """The middle of a polygon's box."""
+    xs = [x for x, _ in polygon.points]
+    ys = [y for _, y in polygon.points]
+    return ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2)
+
+
 def button_center(index: int) -> tuple[float, float]:
     x = cube_center(WIDTH)[0]
     return (x, BAR_TOP + BAR_PADDING + index * (BUTTON + 2.0) + BUTTON / 2)
@@ -227,13 +234,13 @@ def test_hidden_controls_draw_and_catch_nothing(qtbot: QtBot) -> None:
 
 def test_the_bars_icons_follow_the_theme_and_pan_lights_while_panning(qtbot: QtBot) -> None:
     for theme in THEMES:
-        for button in ("home", "pan", "extents"):
+        for button in ("home", "pan", "extents", "orbit"):
             files = navigation_icon_files(button, theme)
             assert sorted(files) == [16, 32] and all(p.is_file() for p in files.values())
     icons = [
         p for p in controls(state(), QFont()).items if isinstance(p, Picture) and p.across[0] == 16
     ]
-    assert len(icons) == 3
+    assert len(icons) == 4
     dark = icons[0].image
     light_icons = [
         p
@@ -247,6 +254,14 @@ def test_the_bars_icons_follow_the_theme_and_pan_lights_while_panning(qtbot: QtB
         if isinstance(i, Polygon) and i.color[:3] == ORANGE and i.color[3] < 255
     ]
     assert len(lit) == 1, "Pan pressed while PAN runs"
+    assert hit_center(lit[0]) == pytest.approx(button_center(1), abs=0.5)
+    lit = [
+        i
+        for i in controls(state("bottom", orbiting=True), QFont()).items
+        if isinstance(i, Polygon) and i.color[:3] == ORANGE and i.color[3] < 255
+    ]
+    assert len(lit) == 1, "Orbit pressed while 3DORBIT runs"
+    assert hit_center(lit[0]) == pytest.approx(button_center(3), abs=0.5)
 
 
 def test_an_outlined_text_rings_each_letter() -> None:

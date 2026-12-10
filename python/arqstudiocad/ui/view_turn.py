@@ -1,6 +1,7 @@
 """The animated change of view (ADR 0050 D3, D7): the direction the model is
 seen from turns, over about a third of a second, from where it is to where
-a click on the view cube asked.
+a click on the view cube asked. And the orbit (3DORBIT, delivery 5b): a
+drag turns the direction about the world's Z, Z kept up.
 
 Here is only the geometry of a turn, a direction at each moment. The
 viewport times it, shows each step (`CadView.turn`, which only projects
@@ -18,6 +19,13 @@ type Vector = tuple[float, float, float]
 TURN_SECONDS = 1 / 3
 #: A step that took longer than this, in seconds, ends the turn at once.
 SLOW_STEP = 0.1
+#: How far an orbit turns for a logical pixel dragged, in radians: half a
+#: degree, a turn all round for 720 pixels.
+ORBIT_STEP = math.radians(0.5)
+#: How high above or below the XY plane an orbit goes, in radians. Short
+#: of straight above (the plan), where Z up no longer tells the screen's
+#: up and the picture would spin (the core takes Y up there).
+ORBIT_HEIGHT = math.radians(87)
 
 
 def unit(v: Vector) -> Vector:
@@ -61,6 +69,28 @@ def turned(start: Vector, end: Vector, s: float, about: Vector) -> Vector:
     if s >= 1:
         return end
     return _rotated(start, unit(axis), angle * s)
+
+
+def orbited(direction: Vector, screen_up: Vector, dx: float, dy: float) -> Vector:
+    """The direction ``direction`` (of length one) turns to for a drag of
+    ``dx``, ``dy`` logical pixels, as AutoCAD's 3DORBIT: the model follows
+    the hand. Across, it turns about the world's Z (to the right, the model
+    turns counterclockwise seen from above); down, it is seen from higher,
+    never past :data:`ORBIT_HEIGHT`. Seen from straight above or below, the
+    side it is seen from is the one under the screen's ``screen_up``."""
+    x, y, z = direction
+    if math.hypot(x, y) < 1e-9:
+        # Straight above, the viewer stands opposite the screen's up; below,
+        # on its side.
+        sign = -1.0 if z > 0 else 1.0
+        azimuth = math.atan2(sign * screen_up[1], sign * screen_up[0])
+    else:
+        azimuth = math.atan2(y, x)
+    height = math.asin(max(-1.0, min(1.0, z)))
+    azimuth -= dx * ORBIT_STEP
+    height = max(-ORBIT_HEIGHT, min(ORBIT_HEIGHT, height + dy * ORBIT_STEP))
+    across = math.cos(height)
+    return (across * math.cos(azimuth), across * math.sin(azimuth), math.sin(height))
 
 
 def _rotated(v: Vector, k: Vector, angle: float) -> Vector:

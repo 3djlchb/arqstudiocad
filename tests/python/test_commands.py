@@ -101,6 +101,7 @@ class FakeView:
     zooms: list[float] = field(default_factory=list)
     views: list[str] = field(default_factory=list)
     panning: list[bool] = field(default_factory=list)
+    orbiting: list[bool] = field(default_factory=list)
 
     def zoom_extents(self) -> bool:
         self.extents += 1
@@ -115,6 +116,9 @@ class FakeView:
 
     def set_panning(self, on: bool) -> None:
         self.panning.append(on)
+
+    def set_orbiting(self, on: bool) -> None:
+        self.orbiting.append(on)
 
 
 @dataclass

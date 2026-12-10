@@ -60,7 +60,11 @@ them is never a selection nor a picked point, and the cursor is an arrow
 over them: a face, a top corner or a compass letter sets its preset view;
 Home sees the model from the SW isometric, all of it; Zoom Extents zooms
 to the extents; Pan asks for PAN (:attr:`Viewport.pan_requested`), which
-pans with the left button (:meth:`Viewport.set_panning`). In its top left
+pans with the left button (:meth:`Viewport.set_panning`); Orbit asks for
+3DORBIT (:attr:`Viewport.orbit_requested`), which orbits with it
+(:meth:`Viewport.set_orbiting`), the cursor the Orbit sign. Dragging the
+cube orbits as well; a click on it, let go where it was pressed, sets its
+view. In its top left
 corner are the viewport controls, AutoCAD's ``[-][Top · Parallel][2D
 Wireframe]`` (ADR 0050 D2): a click on one asks for its menu
 (:attr:`Viewport.menu_requested`), which the window opens.
@@ -134,6 +138,7 @@ from arqstudiocad.tracking import (
     Tracker,
 )
 from arqstudiocad.ui.block_drag import dragged_block
+from arqstudiocad.ui.command_icons import orbit_cursor
 from arqstudiocad.ui.crosshair import (
     Crosshair,
     crosshair_color,
@@ -158,7 +163,16 @@ from arqstudiocad.ui.overlay import paint as paint_overlay
 from arqstudiocad.ui.view_cube import PRESET_DIRECTIONS, Controls, Hit, State, Target
 from arqstudiocad.ui.view_cube import controls as navigation_controls
 from arqstudiocad.ui.view_cube import hit as control_hit
-from arqstudiocad.ui.view_turn import SLOW_STEP, TURN_SECONDS, Vector, ease, same, turned, unit
+from arqstudiocad.ui.view_turn import (
+    SLOW_STEP,
+    TURN_SECONDS,
+    Vector,
+    ease,
+    orbited,
+    same,
+    turned,
+    unit,
+)
 from arqstudiocad.ui.viewport_menus import BUILT_STYLES, DEFAULT_STYLE, bracket_words
 from arqstudiocad.ui.world_axes import world_axes_overlay
 
@@ -398,6 +412,9 @@ class Viewport(QWidget):
     gpu_stopped = Signal(str)
     #: The navigation bar's Pan was clicked: PAN starts, or ends if it runs.
     pan_requested = Signal()
+    #: The navigation bar's Orbit was clicked: 3DORBIT starts, or ends if it
+    #: runs.
+    orbit_requested = Signal()
     #: A viewport control was clicked (ADR 0050 D2): which menu of
     #: ``view_cube.MENUS``, and where it opens, in global coordinates.
     menu_requested = Signal(str, QPoint)
@@ -504,6 +521,12 @@ class Viewport(QWidget):
         self._visual_style = DEFAULT_STYLE
         self._control_hover: Target | None = None
         self._panning = False
+        # 3DORBIT's orbit with the left button (ADR 0050 D7): whether it is
+        # on, and where an orbit being dragged last was; a press on the
+        # cube, which sets its view when let go, or orbits when dragged.
+        self._orbiting = False
+        self._orbit_at: QPointF | None = None
+        self._cube_press: tuple[QPointF, Hit] | None = None
         self._controls: tuple[State, Controls] | None = None
         # The animated change of view a click on the cube or Home starts
         # (ADR 0050 D3): where it turns from and to, when it began, and
@@ -625,6 +648,61 @@ class Viewport(QWidget):
         self._drop_gesture()
         if self._drag is None:
             self.setCursor(self._rest_cursor())
+        self.update()
+
+    @property
+    def orbiting(self) -> bool:
+        """Whether the left button orbits (3DORBIT, ADR 0050 D7)."""
+        return self._orbiting
+
+    def set_orbiting(self, on: bool) -> None:
+        """Orbits with the left button, as AutoCAD's 3DORBIT, or stops,
+        keeping where an orbit under way left the view."""
+        if on == self._orbiting:
+            return
+        self._orbiting = on
+        self._press = self._band = None
+        self._drop_gesture()
+        if self._orbit_at is not None:
+            self._end_orbit()
+        if self._drag is None:
+            self.setCursor(self._rest_cursor())
+        self.update()
+
+    def _start_orbit(self, at: QPointF) -> None:
+        """An orbit starts at ``at``: an animated turn stops where it is,
+        the controls are not lit, the cursor is the Orbit sign alone."""
+        self._turn_timer.stop()
+        self._turn = None
+        self._orbit_at = at
+        self._control_hover = None
+        QToolTip.hideText()
+        self._set_hover(None)
+        self._move_crosshair(None)
+        self.setCursor(orbit_cursor(self.devicePixelRatioF()))
+        self.update()
+
+    def _orbit_to(self, at: QPointF) -> None:
+        """Orbits for the drag from where the orbit last was to ``at``,
+        about the screen's center, Z up (:func:`view_turn.orbited`)."""
+        if self._orbit_at is None:
+            return
+        delta = at - self._orbit_at
+        self._orbit_at = at
+        if delta.isNull():
+            return
+        _, axes = self.view.world_axes
+        screen_up = (-axes[0][1], -axes[1][1], -axes[2][1])
+        self.view.turn(orbited(self.view.view_direction, screen_up, delta.x(), delta.y()))
+        self._auto_fit = False
+        self._hover = self._target = self._snap = None
+        self._redraw()
+
+    def _end_orbit(self) -> None:
+        """An orbit ends: the view it left is kept in the drawing."""
+        self._orbit_at = None
+        self.view.keep_view()
+        self.view_changed.emit(self.view.view)
         self.update()
 
     def show_navigation(
@@ -1022,7 +1100,15 @@ class Viewport(QWidget):
         if event.button() == Qt.MouseButton.LeftButton:
             found = self.control_at(event.position())
             if found is not None:
-                self._activate(found)
+                if found.target[0] in ("view", "look"):
+                    # The cube: its view when let go here, an orbit if dragged.
+                    self._cube_press = (event.position(), found)
+                else:
+                    self._activate(found)
+                event.accept()
+                return
+            if self._orbiting:
+                self._start_orbit(event.position())
                 event.accept()
                 return
         if event.button() == Qt.MouseButton.MiddleButton or (
@@ -1091,6 +1177,18 @@ class Viewport(QWidget):
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802 (Qt API)
         position = event.position()
+        left = bool(event.buttons() & Qt.MouseButton.LeftButton)
+        if self._orbit_at is not None:
+            if left:
+                self._orbit_to(position)
+            return
+        if self._cube_press is not None and left:
+            start = self._cube_press[0]
+            if _distance(position, start) > DRAG_PIXELS:
+                self._cube_press = None
+                self._start_orbit(start)
+                self._orbit_to(position)
+                return
         if self._drag is None and self._over_control(position):
             return
         if self._drag is None:
@@ -1130,6 +1228,19 @@ class Viewport(QWidget):
             self.update()
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802 (Qt API)
+        if event.button() == Qt.MouseButton.LeftButton and self._orbit_at is not None:
+            self._end_orbit()
+            self.setCursor(self._rest_cursor())
+            if not self._over_control(event.position()):
+                self._move_crosshair(event.position())
+            event.accept()
+            return
+        if event.button() == Qt.MouseButton.LeftButton and self._cube_press is not None:
+            found = self._cube_press[1]
+            self._cube_press = None
+            self._activate(found)
+            event.accept()
+            return
         if event.button() == Qt.MouseButton.MiddleButton or (
             event.button() == Qt.MouseButton.LeftButton and self._panning and self._drag is not None
         ):
@@ -1191,9 +1302,9 @@ class Viewport(QWidget):
             event.accept()
             return
         if event.button() == Qt.MouseButton.LeftButton and (
-            self._panning or self.control_at(event.position()) is not None
+            self._panning or self._orbiting or self.control_at(event.position()) is not None
         ):
-            event.accept()  # a second click on a control, or panning
+            event.accept()  # a second click on a control, or panning or orbiting
             return
         if event.button() == Qt.MouseButton.LeftButton and not self._asking:
             picked = self.pick_at(event.position())
@@ -1427,10 +1538,14 @@ class Viewport(QWidget):
             return None
         return self.screen_point(self._target)
 
-    def _rest_cursor(self) -> Qt.CursorShape:
+    def _rest_cursor(self) -> Qt.CursorShape | QCursor:
         """The system cursor over the drawing: hidden under the crosshair,
         or the arrow when that is the type chosen and no objects are being
-        selected; an open hand while PAN pans with the left button."""
+        selected; an open hand while PAN pans with the left button, the
+        Orbit sign while 3DORBIT orbits with it (never the four arrows,
+        which read as Pan)."""
+        if self._orbiting:
+            return orbit_cursor(self.devicePixelRatioF())
         if self._panning:
             return Qt.CursorShape.OpenHandCursor
         if self._crosshair.type == "arrow" and not self._selecting:
@@ -1903,6 +2018,7 @@ class Viewport(QWidget):
             background=self.view.background,
             hover=self._control_hover,
             panning=self._panning,
+            orbiting=self._orbiting,
             cube=self._show_cube,
             bar=self._show_bar,
             brackets=(
@@ -1963,6 +2079,8 @@ class Viewport(QWidget):
             self.zoom_extents()
         elif kind == "pan":
             self.pan_requested.emit()
+        elif kind == "orbit":
+            self.orbit_requested.emit()
 
     def _pan_buttons(self) -> Qt.MouseButton:
         """The buttons that pan when dragged: the middle one, and the left

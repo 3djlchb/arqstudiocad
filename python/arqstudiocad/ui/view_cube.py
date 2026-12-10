@@ -42,7 +42,7 @@ type Look = tuple[int, int, int]
 type Target = (
     tuple[Literal["view", "menu"], str]
     | tuple[Literal["look"], Look]
-    | tuple[Literal["home", "pan", "extents"], None]
+    | tuple[Literal["home", "pan", "extents", "orbit"], None]
 )
 #: The viewport controls' menus, in their order from the left (ADR 0050 D2).
 MENUS = ("controls", "view", "style")
@@ -220,7 +220,12 @@ def look_target(direction: Look) -> Target:
 
 def button_tips() -> dict[str, str]:
     """The navigation bar's tooltips."""
-    return {"home": tr("Home"), "pan": tr("Pan"), "extents": tr("Zoom Extents")}
+    return {
+        "home": tr("Home"),
+        "pan": tr("Pan"),
+        "extents": tr("Zoom Extents"),
+        "orbit": tr("Orbit"),
+    }
 
 
 @dataclass(frozen=True)
@@ -287,6 +292,8 @@ class State:
     background: tuple[int, int, int]
     hover: Target | None = None
     panning: bool = False
+    #: Whether 3DORBIT orbits with the left button, its button lit.
+    orbiting: bool = False
     cube: bool = True
     bar: bool = True
     #: The viewport controls' words, one per menu of :data:`MENUS`, as
@@ -521,7 +528,12 @@ def _mark_image(theme: Theme, ratio: float) -> QImage:
 
 
 def _bar(out: Controls, state: State, colors: Colors) -> None:
-    buttons: tuple[Literal["home", "pan", "extents"], ...] = ("home", "pan", "extents")
+    buttons: tuple[Literal["home", "pan", "extents", "orbit"], ...] = (
+        "home",
+        "pan",
+        "extents",
+        "orbit",
+    )
     tips = button_tips()
     left = cube_center(state.width)[0] - BUTTON / 2 - BAR_PADDING
     width = BUTTON + 2 * BAR_PADDING
@@ -533,7 +545,7 @@ def _bar(out: Controls, state: State, colors: Colors) -> None:
     for button in buttons:
         a, b = (left + BAR_PADDING, top), (left + BAR_PADDING + BUTTON, top + BUTTON)
         square = _rounded(a, b, 4.0)
-        if button == "pan" and state.panning:
+        if (button == "pan" and state.panning) or (button == "orbit" and state.orbiting):
             out.items.append(Polygon(square, (*ORANGE, 56)))
         elif state.hover == (button, None):
             out.items.append(Polygon(square, colors.hover))

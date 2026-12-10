@@ -42,6 +42,7 @@ OTHER_COMMANDS = {
     "MASSPROP": "icons_modeling",
     "ZOOM": "icons_view",
     "PAN": "icons_view",
+    "3DORBIT": "icons_view",
     "-VIEW": "icons_view",
     "BLOCKSPALETTE": "icons_view",
     "PROPERTIES": "icons_view",
