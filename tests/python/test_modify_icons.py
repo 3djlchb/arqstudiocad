@@ -59,7 +59,7 @@ def test_the_modify_commands_have_16_and_32_px_artwork_in_both_themes(
         assert draw_icon_files(command, theme) == {}, "one folder per command"
         pixmap = command_icon(command, theme).pixmap(32, 32)
         assert not pixmap.isNull() and pixmap.width() == 32, theme
-    assert modify_icon_files("LINE", "dark") == {} and modify_icon_files("ZOOM", "dark") == {}
+    assert modify_icon_files("LINE", "dark") == {} and modify_icon_files("PURGE", "dark") == {}
 
 
 def test_the_modify_folder_holds_only_these_drawings() -> None:

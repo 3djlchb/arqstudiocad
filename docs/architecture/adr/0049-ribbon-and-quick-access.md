@@ -107,6 +107,17 @@ The Home tab's groups follow Open CAD Studio's order (brief §4).
   maintainer chose Text's option A. They live in `icons_annotate/`,
   `icons_layers/`, `icons_block/` and `icons_properties/`, and
   `test_home_icons.py` checks them.
+- *Added (maintainer, 2026-12-09):* the rest of the ribbon's buttons were
+  drawn the same way and reviewed on the canvas, Budget with a dollar sign:
+  - the 3D tab's twelve;
+  - the View tab's five;
+  - the Manage tab's Ribbon Tab Order;
+  - the block editor's Save and Close;
+  - the menus' Close, Options and Drafting Settings.
+
+  They live in `icons_modeling/`, `icons_view/`, `icons_manage/`,
+  `icons_tools/`, `icons_block/` and `icons_actions/`, and
+  `test_other_icons.py` checks them. Every ribbon button now has artwork.
 
 ### D3 — The quick access toolbar: a row of its own
 

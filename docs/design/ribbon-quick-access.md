@@ -78,6 +78,8 @@ show their name alone until their artwork arrives.
 *Drawn (maintainer, 2026-12-07):* Text, Layers, Insert, Create Block, Edit
 Block and Match Properties, in `icons_annotate/`, `icons_layers/`,
 `icons_block/` and `icons_properties/`; the mockup shows them now.
+*Drawn (maintainer, 2026-12-09):* the 3D, View and Manage tabs' buttons and
+the block editor's (ADR 0049 D2); every ribbon button has an icon now.
 
 ## 5. Internationalization
 

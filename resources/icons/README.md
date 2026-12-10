@@ -10,20 +10,22 @@ reaches them through `arqstudiocad.paths.icons_dir()`; commands through
 
 | Folder | What it holds | Where it shows | Loaded by |
 |---|---|---|---|
-| `icons_actions/` | File and history: New, Open, Save, Save As, Undo, Redo; the quick access toolbar's drop-down (`customize-quick-access.svg`) | Quick access toolbar, classic Standard toolbar, File and Edit menus | `command_icon`, `quick_access` |
+| `icons_actions/` | File and history: New, Open, Save, Save As, Undo, Redo; the quick access toolbar's drop-down (`customize-quick-access.svg`); Close (`close-<size>.svg`) | Quick access toolbar, classic Standard toolbar, File and Edit menus | `command_icon`, `quick_access`; Close by `other_icon_files` |
 | `icons_draw/` | The Draw group: Line, Polyline, Rectangle, Circle, Arc, Ellipse, Spline | Ribbon Home › Draw, classic Draw toolbar, Draw menu | `command_icon`, `draw_icon_files` |
 | `icons_modify/` | The Modify group: Move, Copy, Stretch, Rotate, Scale, Mirror, Offset, Trim, Extend, Break, Join, the three arrays, Fillet, Chamfer, Erase, Explode | Ribbon Home › Modify, classic Modify toolbar, Modify menu | `command_icon`, `modify_icon_files` |
 | `icons_annotate/` | The Text group: Multiline Text, Single Line Text | Ribbon Home › Text (its drop-down shows Multiline Text's), Draw menu | `command_icon`, `home_icon_files` |
 | `icons_layers/` | Layer states (current, on/off, frozen, locked, plotted) and the Layers palette; the Layers command (`layer-properties-<size>.svg`) | Layers panel; ribbon Home › Layers | `layers_panel`; `command_icon`, `home_icon_files` |
-| `icons_block/` | The Block group: Insert, Create Block, Edit Block | Ribbon Home › Block, Insert menu | `command_icon`, `home_icon_files` |
+| `icons_block/` | The Block group: Insert, Create Block, Edit Block; the block editor's Save Block and Close Block Editor | Ribbon Home › Block, the Block Editor tab, Insert menu | `command_icon`, `home_icon_files`, `other_icon_files` |
 | `icons_properties/` | The Properties group: Match Properties | Ribbon Home › Properties | `command_icon`, `home_icon_files` |
+| `icons_modeling/` | The 3D tab: Box, Wedge, Cylinder, Cone, Sphere, Torus, Extrude, Revolve; Union, Subtract, Intersect; Mass Properties | Ribbon 3D › Modeling, Solid Editing, Analysis; the menus | `command_icon`, `other_icon_files` |
+| `icons_view/` | The View tab: Zoom, 3D Views; the Blocks, Properties and Budget palettes | Ribbon View › Navigate, Views, Palettes; Home › Block's Insert list (Blocks) | `command_icon`, `other_icon_files` |
+| `icons_manage/` | The Manage tab: Ribbon Tab Order | Ribbon Manage › Interface (its Configuration list) | `command_icon`, `other_icon_files` |
+| `icons_tools/` | Options, Drafting Settings | Tools menu | `command_icon`, `other_icon_files` |
 | `icons_snaps/` | Drafting switches (ORTHO, OSNAP, snap display) | Status bar | `drafting_icon` |
 | `io.github._3djlchb.ArqStudioCAD.svg` | The application's icon | Desktop, window | packaging |
 
 A group without artwork yet has no folder; it gets one, named after its
-ribbon group, with its first icon, for
-instance `icons_modeling/` (3D Modeling and Solid Editing), `icons_view/`
-(Navigate, Views, Palettes).
+ribbon group or menu, with its first icon.
 An icon used by one group only lives in that group's folder; one shared by
 several lives with the group that owns the command.
 
@@ -71,6 +73,13 @@ not-plotted slash red `#E5484D` in both. `test_layer_snap_icons.py` checks a
   the rest. A block is drawn as a square with a diagonal in Insert and Edit
   Block.
 
-`tests/python/test_command_icons.py`, `test_modify_icons.py` and
-`test_home_icons.py` check the sizes, the folders and this style for the
+- The 3D, View and Manage icons, the block editor's and the menus' Close,
+  Options and Drafting Settings (maintainer, 2026-12-09, reviewed on the
+  canvas; Budget with a dollar sign) use the same roles: the theme's color
+  for what is there, faded for what goes (the parts a Boolean drops), orange
+  for what the command makes or works on (an extrusion's volume, a
+  revolution's turn, a palette's contents) and the points it asks for.
+
+`tests/python/test_command_icons.py`, `test_modify_icons.py`,
+`test_home_icons.py` and `test_other_icons.py` check the sizes, the folders and this style for the
 newest drawings.
