@@ -46,7 +46,7 @@ In model space, over the drawing:
 |---|---|
 | Top left | The **viewport controls**: `[–]`, `[view · projection]` and `[visual style]` (D2) |
 | Top right | The **view cube**, with its compass and the coordinate system selector under it (D3) |
-| Under the cube | The **custom view** tag, only when the view is none of the presets (D3) |
+| Under the selector | The **custom view** tag, only when the view is none of the presets (D3) |
 | Under that, vertical | The **navigation bar**: Home, Pan, Zoom Extents, Orbit (D4) |
 
 - **Showing and hiding.** The cube, the navigation bar and the viewport
@@ -130,16 +130,24 @@ over the GPU surface, as the status bar's menus already do.
   - for an isometric view, its corner, at the cube's centre, is marked
     orange.
 - **Custom view.** When the view is none of the presets, a tag shows
-  under the cube. It is an outlined pill: a 1 px orange border, no fill,
-  light words and the custom mark (D6). It reads "Custom view" in the
+  under the coordinate system selector (moved there from between the cube
+  and the selector on 2026-12-10, at the maintainer's review of mockup
+  C). It is an outlined pill: a 1 px orange border, no fill, light words
+  and the custom mark (D6). The view bracket `[view · projection]` shows
+  the same mark before "Custom". It reads "Custom view" in the
   interface language. The tag keeps its space when hidden, so nothing
   moves when it comes and goes. This is the base on which named and
   saved views will build (ADR 0030 D6).
-- **What waits for orbit.** The edges, the bottom corners and dragging
-  the cube to orbit freely all need views other than the presets. They
-  come with orbit (D7, delivery 5). Until then:
-  - the cube offers only its faces, its top corners and the compass;
-  - the custom view tag cannot appear yet.
+- **Edges and corners (delivery 5a).** Each face the cube shows is cut
+  three by three, its outer bands 0.3 of the side: the middle is the
+  face, the bands its edges, the squares its corners, as AutoCAD's cube.
+  - A click on an edge looks between its two faces, on a bottom corner
+    from below; the view is a preset when the direction is one, else a
+    custom view.
+  - The zone under the pointer lights in orange on every face that holds
+    it, so an edge lights on both its faces.
+- **What waits for orbit.** Dragging the cube to orbit freely comes with
+  `3DORBIT` (D7, delivery 5b).
 
 ### D4 — The navigation bar
 
@@ -219,12 +227,25 @@ Each delivery is its own pull request, with its own tests (contract §12):
    - the settings to show and hide each;
    - the face names in English and Spanish.
 4. **The viewport controls and their menus** (D2).
-5. **Orbit and the custom view:**
-   - the core gains a free view direction, beside the ten presets,
-     kept in the drawing's active VPORT (ADR 0030 D2);
-   - `3DORBIT` and the Orbit button;
-   - the cube's edges, bottom corners and dragging;
-   - the custom view tag.
+5. **Orbit and the custom view**, in two pull requests (maintainer,
+   2026-12-09):
+   - **5a, the custom view:**
+     - the core gains a free view direction, beside the ten presets,
+       kept in the drawing's active VPORT (ADR 0030 D2, step 5). Z stays
+       up, as AutoCAD's `3DORBIT`; a turned view (`3DFORBIT`) comes with
+       free geometry, the horizontal phase;
+     - outside the plan the scene keeps each entity's 3D drawing, and a
+       change of view only projects it again;
+     - a change of view from the cube or Home is animated over a third
+       of a second, along the great circle between the two directions.
+       A step slower than a tenth of a second ends the turn at once;
+       commands, the menus and the View tab change the view at once;
+     - the cube's edges and bottom corners, the custom view tag and the
+       bracket's mark.
+   - **5b, orbit:** `3DORBIT` (Z up, about the screen's centre), the
+     Orbit button and dragging the cube. While Orbit is on, the cursor
+     is the Orbit sign, never the four arrows that read as Pan
+     (maintainer, 2026-12-10, mockup C).
 
    Snaps, ORTHO and grips stay as ADR 0030 D4 leaves them outside the
    plan.
@@ -232,7 +253,17 @@ Each delivery is its own pull request, with its own tests (contract §12):
 Later, outside this ADR:
 - perspective;
 - the visual styles other than wireframe (phase 09, rendering);
-- named views;
+- named views, as **custom views** (maintainer, 2026-12-10, tried in
+  mockup C): a fourth category under Projection in the
+  `[view · projection]` menu, with a list of the saved views and a
+  "Create custom view" button on its right that saves the view orbit
+  left, under a name. The tag under the selector then shows that name;
+- **viewport configurations** (AutoCAD's `VPORTS`, maintainer,
+  2026-12-10, tried in mockup C and the ribbon mockups): a button after
+  the visual style bracket, and a Model Viewports group in the View tab,
+  offering AutoCAD's twelve layouts. Each viewport keeps its own view;
+  the active one carries the cube, the bar and the brackets;
+- free orbit and turned views (`3DFORBIT`), with free geometry;
 - the coordinate system selector's other entries.
 
 ### D8 — Order of work
@@ -252,6 +283,8 @@ and snap (the maintainer, 2026-12-09). 02.18 adds its Grid entry to the
 - The custom mark becomes one shared sign for the user's own items. The
   "(C)" in POLAR's menu goes.
 - The custom view needs the core to hold a free view direction
-  (delivery 5). Until then the cube works only with the presets.
+  (delivery 5a, done). The scene keeps a 3D drawing per entity outside
+  the plan: changing view takes about half the time, at the cost of
+  more memory while a view other than the plan is shown.
 - Perspective and shading show in the menus, disabled, until they work
   (D2). Users see what is coming without options that do nothing.

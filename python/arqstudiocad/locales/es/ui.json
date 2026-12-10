@@ -365,6 +365,8 @@
   "Current settings: Mode={mode}, Distance 1={first}, Distance 2={second}": "Parámetros actuales: Modo={mode}, Distancia 1={first}, Distancia 2={second}",
   "Current settings: Mode={mode}, Length={length}, Angle={angle}": "Parámetros actuales: Modo={mode}, Longitud={length}, Ángulo={angle}",
   "Current settings: Mode={mode}, Radius={radius}": "Parámetros actuales: Modo={mode}, Radio={radius}",
+  "Custom": "Personalizada",
+  "Custom view": "Vista personalizada",
   "Customize Quick Access Toolbar": "Personalizar barra de acceso rápido",
   "Cutting edges": "Aristas de corte",
   "Cyan": "Cian",

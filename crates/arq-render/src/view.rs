@@ -1,15 +1,34 @@
-//! `View`: which way the model is seen (ADR 0030), AutoCAD's preset views.
+//! `View`: which way the model is seen (ADR 0030), AutoCAD's preset views
+//! or any other direction (ADR 0050 D7, delivery 5).
 //!
 //! A view projects in parallel onto the plane facing its direction, with
 //! Z up on screen except from above and below. The projected coordinates
 //! play the part the plan's X and Y play in plan, so the camera, zoom and
 //! pan work alike in every view.
+//!
+//! Every view keeps Z up on screen (Y from straight above or below): a view
+//! is its direction alone. A turned view, as AutoCAD's free orbit makes,
+//! comes with Free Geometry (phase 05); the drawing's viewport already
+//! keeps a turn for it.
 
 use arq_core::{Document, KeptView};
 use arq_geometry::Point3;
 
-/// One of AutoCAD's preset views. `Top` is the plan.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+/// A direction toward the viewer that is none of the preset views: of
+/// length one, finite. Only [`View::looking`] makes one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Direction([f64; 3]);
+
+impl Direction {
+    /// Its components.
+    pub fn get(self) -> [f64; 3] {
+        self.0
+    }
+}
+
+/// One of AutoCAD's preset views, or any other direction. `Top` is the
+/// plan.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum View {
     /// The plan, seen from above.
     #[default]
@@ -32,10 +51,13 @@ pub enum View {
     NeIso,
     /// From the northwest, above.
     NwIso,
+    /// From any other direction, as orbiting leaves it: AutoCAD's custom
+    /// view.
+    Custom(Direction),
 }
 
 impl View {
-    /// Every view, in AutoCAD's order.
+    /// Every preset view, in AutoCAD's order.
     pub const ALL: [View; 10] = [
         View::Top,
         View::Bottom,
@@ -49,7 +71,8 @@ impl View {
         View::NwIso,
     ];
 
-    /// Its name, as `-VIEW` takes it, in lowercase.
+    /// Its name, as `-VIEW` takes it, in lowercase; `custom` for any other
+    /// direction, which `-VIEW` does not take.
     pub fn name(self) -> &'static str {
         match self {
             View::Top => "top",
@@ -62,10 +85,28 @@ impl View {
             View::SeIso => "seiso",
             View::NeIso => "neiso",
             View::NwIso => "nwiso",
+            View::Custom(_) => "custom",
         }
     }
 
-    /// The view of `name`, ignoring case.
+    /// Whether it is one of the ten preset views.
+    pub fn is_preset(self) -> bool {
+        !matches!(self, View::Custom(_))
+    }
+
+    /// The view seen from `direction` (toward the viewer, of any length):
+    /// the preset one when it is a preset's, a custom one otherwise. `None`
+    /// for a direction of no length or not finite.
+    pub fn looking(direction: [f64; 3]) -> Option<View> {
+        let length = dot(direction, direction).sqrt();
+        if !(length.is_finite() && length > 0.0) {
+            return None;
+        }
+        let d = direction.map(|c| c / length);
+        Some(View::from_direction(d).unwrap_or(View::Custom(Direction(d))))
+    }
+
+    /// The preset view of `name`, ignoring case.
     pub fn from_name(name: &str) -> Option<View> {
         View::ALL
             .into_iter()
@@ -92,19 +133,19 @@ impl View {
         doc.kept_view().map_or_else(View::default, View::of_kept)
     }
 
-    /// A kept view when it is a preset one, not turned; else the plan, the
-    /// drawing's own view left as it is.
+    /// A kept view when it is not turned, preset or not; else the plan,
+    /// the drawing's own view left as it is.
     pub fn of_kept(kept: KeptView) -> View {
         if kept.twist.abs() >= 1e-9 {
             return View::Top;
         }
-        View::from_direction(kept.direction).unwrap_or_default()
+        View::looking(kept.direction).unwrap_or_default()
     }
 
     /// Where a kept view looks and how much it shows, as a camera takes
     /// them: its center on the view's plane through the origin (the kept
     /// center is from its target) and its height. `None` when the view is
-    /// not one this one draws (turned, or none of the ten), its height is
+    /// not one this one draws (turned), its height is
     /// not a positive number, or it is the codec's own default viewport (a
     /// new drawing's, or one a file lacked: the plan about the origin, 10
     /// high), which no one chose: the caller shows all instead.
@@ -117,7 +158,7 @@ impl View {
             return None;
         }
         let view = View::of_kept(kept);
-        let matches = kept.twist.abs() < 1e-9 && View::from_direction(kept.direction) == Some(view);
+        let matches = kept.twist.abs() < 1e-9 && View::looking(kept.direction) == Some(view);
         let height = kept.height;
         if !matches || !(height.is_finite() && height > 0.0) {
             return None;
@@ -143,15 +184,19 @@ impl View {
             View::SeIso => [1.0, -1.0, 1.0],
             View::NeIso => [1.0, 1.0, 1.0],
             View::NwIso => [-1.0, 1.0, 1.0],
+            View::Custom(direction) => direction.get(),
         }
     }
 
     /// The world directions of the screen's right and up: up is Z (Y
     /// from above and below) turned square to the line of sight, right is
-    /// up crossed with the direction toward the viewer.
+    /// up crossed with the direction toward the viewer. They are AutoCAD's
+    /// display coordinates, by its arbitrary axis algorithm: Y counts as
+    /// "from above or below" within 1/64 of the vertical, so a kept center
+    /// means the same here and there.
     pub fn axes(self) -> ([f64; 3], [f64; 3]) {
         let d = unit(self.direction());
-        let hint = if d[0] == 0.0 && d[1] == 0.0 {
+        let hint = if d[0].abs() < ARBITRARY_AXIS && d[1].abs() < ARBITRARY_AXIS {
             [0.0, 1.0, 0.0]
         } else {
             [0.0, 0.0, 1.0]
@@ -192,6 +237,10 @@ impl View {
         (dot(p, right), dot(p, up))
     }
 }
+
+/// How near the vertical a direction is taken as from above or below by
+/// AutoCAD's arbitrary axis algorithm.
+const ARBITRARY_AXIS: f64 = 1.0 / 64.0;
 
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]

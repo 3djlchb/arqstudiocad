@@ -276,6 +276,8 @@ def shown(qtbot: QtBot) -> Viewport:
     document = CadApplication().create_document("cube")
     document.add_line((0, 0), (100, 50))
     viewport = Viewport(document)
+    # What a click does, not how it turns there (test_view_turn's).
+    viewport.animate_turns = False
     qtbot.addWidget(viewport)
     viewport.resize(WIDTH, 500)
     viewport.show()

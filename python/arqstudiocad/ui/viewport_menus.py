@@ -65,7 +65,10 @@ def style_titles() -> dict[str, str]:
 
 
 def view_title(view: str) -> str:
-    """A preset view's name, as menus show it but without its accelerator."""
+    """A view's name, as menus show a preset's but without its
+    accelerator; "Custom" for any other direction (ADR 0050 D2)."""
+    if view == "custom":
+        return tr("Custom")
     return view_titles()[view].replace("&", "")
 
 

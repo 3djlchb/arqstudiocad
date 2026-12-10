@@ -62,6 +62,32 @@ impl CadView {
 }
 
 impl CadView {
+    /// Sees the model from `view`, showing all of it, and keeps it. The
+    /// view already seen keeps its zoom unless `always`.
+    fn see(&self, py: Python<'_>, view: View, always: bool) -> PyResult<()> {
+        let doc = self.document.get();
+        py.detach(|| {
+            let mut state = self.state();
+            if state.scene.view() == view {
+                if !always {
+                    return Ok(());
+                }
+            } else {
+                let turned = doc.read_core(|cad| state.scene.turned(cad.document(), view))?;
+                state.scene = turned;
+            }
+            if let Some(bounds) = state.scene.bounds() {
+                state.camera.fit(bounds);
+            }
+            // What is shown, as AutoCAD would show it on opening.
+            let camera = state.camera;
+            doc.edit_core(|cad| {
+                cad.keep_view(view.direction(), camera.center(), camera.shown_height())
+            })
+        })
+        .py()
+    }
+
     /// Keeps what the camera shows in the drawing, its view, center and
     /// height (ADR 0030 D2): not an edit, saved with its next save.
     fn keep(&self, state: &State) -> PyResult<()> {
@@ -73,6 +99,21 @@ impl CadView {
             })
             .py()
     }
+}
+
+/// The view seen from `direction`, or `ValueError`.
+fn looking((x, y, z): (f64, f64, f64)) -> PyResult<View> {
+    View::looking([x, y, z])
+        .ok_or_else(|| PyValueError::new_err(format!("no view direction: ({x}, {y}, {z})")))
+}
+
+fn dot3(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn unit3(v: [f64; 3]) -> [f64; 3] {
+    let length = dot3(v, v).sqrt();
+    v.map(|c| c / length)
 }
 
 /// Shows on `camera` what `kept` keeps when its view is `scene`'s and it
@@ -197,38 +238,81 @@ impl CadView {
 
     /// Which way the model is seen (ADR 0030): `"top"` (the plan),
     /// `"bottom"`, `"front"`, `"back"`, `"left"`, `"right"`, `"swiso"`,
-    /// `"seiso"`, `"neiso"` or `"nwiso"`.
+    /// `"seiso"`, `"neiso"` or `"nwiso"`; `"custom"` from any other
+    /// direction (ADR 0050 D7).
     #[getter]
     fn view(&self) -> &'static str {
         self.state().scene.view().name()
     }
 
-    /// Sees the model from another view, showing all of it, and keeps that
-    /// view in the drawing, saved with it (ADR 0030 D2; not an edit). The
-    /// same view keeps the zoom. An unknown name raises `ValueError`.
+    /// Sees the model from another preset view, showing all of it, and
+    /// keeps that view in the drawing, saved with it (ADR 0030 D2; not an
+    /// edit). The same view keeps the zoom. An unknown name, `"custom"`
+    /// among them, raises `ValueError`.
     #[setter]
     fn set_view(&self, py: Python<'_>, name: &str) -> PyResult<()> {
         let view = View::from_name(name)
             .ok_or_else(|| PyValueError::new_err(format!("unknown view {name:?}")))?;
+        self.see(py, view, false)
+    }
+
+    /// From the model toward the viewer, of length one: the view's own
+    /// direction, preset or custom (ADR 0050 D7).
+    #[getter]
+    fn view_direction(&self) -> (f64, f64, f64) {
+        let [x, y, z] = unit3(self.state().scene.view().direction());
+        (x, y, z)
+    }
+
+    /// Sees the model from `direction` (toward the viewer, of any length),
+    /// a preset's or any other, showing all of it, and keeps that view in
+    /// the drawing, as setting `view` does; all of it even when already
+    /// seen from there, as the view cube and Home show it. A direction of
+    /// no length or not finite raises `ValueError`.
+    fn see_from(&self, py: Python<'_>, direction: (f64, f64, f64)) -> PyResult<()> {
+        self.see(py, looking(direction)?, true)
+    }
+
+    /// Turns the view to `direction` about the point at the screen's
+    /// center, keeping the zoom: a step of an orbit or of an animated
+    /// change of view (ADR 0050 D7). Fast when the scene keeps its
+    /// entities in space (after the first view other than the plan). Kept
+    /// nowhere: :meth:`keep_view` keeps the view where it ends.
+    fn turn(&self, py: Python<'_>, direction: (f64, f64, f64)) -> PyResult<()> {
+        let view = looking(direction)?;
         let doc = self.document.get();
         py.detach(|| {
             let mut state = self.state();
-            if state.scene.view() == view {
+            let before = state.scene.view();
+            if before == view {
                 return Ok(());
             }
-            let glyphs = state.scene.complex_glyphs();
-            state.scene = doc.read_core(|cad| Scene::build_in(cad.document(), view))?;
-            state.scene.set_complex_glyphs(glyphs);
-            if let Some(bounds) = state.scene.bounds() {
-                state.camera.fit(bounds);
-            }
-            // What is shown, as AutoCAD would show it on opening.
-            let camera = state.camera;
-            doc.edit_core(|cad| {
-                cad.keep_view(view.direction(), camera.center(), camera.shown_height())
-            })
+            let turned = doc.read_core(|cad| state.scene.turned(cad.document(), view))?;
+            // The point at the screen's center, on the old view's plane
+            // through the origin, stays at the center.
+            let (across, up) = state.camera.center();
+            let (right, top) = before.axes();
+            let at: [f64; 3] = std::array::from_fn(|i| across * right[i] + up * top[i]);
+            let (right, top) = view.axes();
+            let height = state.camera.shown_height();
+            state.camera.show((dot3(at, right), dot3(at, top)), height);
+            state.scene = turned;
+            Ok::<(), arq_core::CadError>(())
         })
         .py()
+    }
+
+    /// Keeps the view shown now in the drawing, its direction, center and
+    /// height (ADR 0030 D2): where an orbit or an animation ends.
+    fn keep_view(&self) -> PyResult<()> {
+        self.keep(&self.state())
+    }
+
+    /// Whether the scene keeps its entities' polylines in space, so
+    /// :meth:`turn` only projects them.
+    #[getter]
+    fn keeps_space(&self) -> bool {
+        self.state().scene.keeps_space()
     }
 
     /// The image: `width * height * 4` bytes, RGBA, premultiplied alpha

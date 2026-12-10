@@ -283,6 +283,7 @@ def test_the_controls_menu_shows_and_hides_and_resets_the_view(
     assert viewport.navigation_shown == (True, True, True, False)
     assert not window.display_actions["world_axes"].isChecked(), "the View menu follows"
     by["reset"].trigger()
+    qtbot.waitUntil(lambda: not viewport.turning)
     assert viewport.view_name == "swiso", "Home: the SW isometric, all of it"
     menu.close()
 

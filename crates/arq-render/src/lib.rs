@@ -48,6 +48,6 @@ pub use outline::{
 pub use overlay::{Overlay, OverlayItem, OverlayLabel};
 pub use raster::{Image, Style, preview, render};
 pub use scene::Scene;
-pub use view::View;
+pub use view::{Direction, View};
 /// The wgpu the renderer is built on, for the boundary that makes surfaces.
 pub use wgpu;
