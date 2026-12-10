@@ -6,7 +6,8 @@ version holds General (language and theme), Display (the crosshair, the
 snap markers' and command line's colors, the block editor's background, the
 lineweights' default and display scale, the renderer and its antialiasing),
 User preferences (the wheel's zoom, what a right-click in model space
-does) and Drafting (AutoSnap's marker, magnet, tooltip and aperture).
+does), Drafting (AutoSnap's marker, magnet, tooltip and aperture) and
+Selection (the pick box's size).
 """
 
 from collections.abc import Callable, Sequence
@@ -67,6 +68,8 @@ from arqstudiocad.ui.viewport import (
     MARKER,
     MARKER_SIZES,
     MODEL_SPACE_BACKGROUND,
+    PICK_PIXELS,
+    PICKBOXES,
     WHEEL_PERCENT,
     WHEEL_PERCENTS,
     AutoSnap,
@@ -133,6 +136,9 @@ class Options:
     aperture_box: bool = False
     marker_size: int = AutoSnap().marker_size
     aperture: int = AutoSnap().aperture
+    #: The pick box's half side, in pixels (PICKBOX): the cursor while a
+    #: command selects objects, and how far from it a click picks.
+    pickbox: int = PICK_PIXELS
 
     @property
     def crosshair(self) -> Crosshair:
@@ -174,6 +180,7 @@ SECTIONS: dict[str, tuple[str, ...]] = {
         "marker_size",
         "aperture",
     ),
+    "selection": ("pickbox",),
     "graphics": ("graphics_card", "renderer", "antialias"),
 }
 #: The settings kept as a check box's state.
@@ -216,6 +223,7 @@ def section_title(key: str) -> str:
         "display": tr("Display"),
         "user_preferences": tr("User preferences"),
         "drafting": tr("Drafting"),
+        "selection": tr("Selection"),
         "graphics": tr("Graphics"),
     }[key]
 
@@ -227,12 +235,13 @@ def checked(name: str, saved: object) -> Any:
         return next((value for value in RIGHT_CLICKS if value == saved), None)
     if name == "crosshair_type":
         return next((value for value in CROSSHAIR_TYPES if value == saved), None)
-    if name in ("crosshair_size", "zoom_factor", "marker_size", "aperture"):
+    if name in ("crosshair_size", "zoom_factor", "marker_size", "aperture", "pickbox"):
         low, high = {
             "crosshair_size": SIZES,
             "zoom_factor": WHEEL_PERCENTS,
             "marker_size": MARKER_SIZES,
             "aperture": APERTURES,
+            "pickbox": PICKBOXES,
         }[name]
         try:
             number = int(str(saved))
@@ -421,6 +430,19 @@ class OptionsDialog(QDialog):
             self._graphics_page(rows)
         elif key == "drafting":
             self._drafting_page(rows)
+        elif key == "selection":
+            self.pickbox_group = QGroupBox()
+            self.pickbox_label = QLabel()
+            self.pickbox_spin, pickbox_box = self._pixels_row(PICKBOXES)
+            self.pickbox_spin.setObjectName("pickbox")
+            self.pickbox_help = QLabel()
+            self.pickbox_help.setWordWrap(True)
+            self._group(
+                rows,
+                self.pickbox_group,
+                [(self.pickbox_label, pickbox_box)],
+                [self.pickbox_help],
+            )
         elif key == "user_preferences":
             self.zoom_group = QGroupBox()
             self.zoom_wheel_reversed = QCheckBox()
@@ -830,6 +852,15 @@ class OptionsDialog(QDialog):
         self.marker_size_spin.setAccessibleName(tr("AutoSnap marker size, in pixels"))
         self.aperture_label.setText(tr("Aperture size (APERTURE)"))
         self.aperture_spin.setAccessibleName(tr("Aperture size, in pixels"))
+        self.pickbox_group.setTitle(tr("Pickbox size"))
+        self.pickbox_label.setText(tr("Pickbox size (PICKBOX)"))
+        self.pickbox_spin.setAccessibleName(tr("Pickbox size, in pixels"))
+        self.pickbox_help.setText(
+            tr(
+                "While a command asks you to select objects, the cursor is the pickbox "
+                "alone; the crosshair comes back when the selection ends."
+            )
+        )
         self.session_group.setTitle(tr("This session"))
         self.session_card_label.setText(tr("Graphics card"))
         self.session_driver_label.setText(tr("Driver"))
@@ -912,6 +943,7 @@ class OptionsDialog(QDialog):
             self.aperture_box.setChecked(self.pending.aperture_box)
             self.marker_size_spin.setValue(self.pending.marker_size)
             self.aperture_spin.setValue(self.pending.aperture)
+            self.pickbox_spin.setValue(self.pending.pickbox)
         finally:
             self._filling = False
         self.apply_button.setEnabled(self.pending != self.applied)
@@ -1077,6 +1109,7 @@ class OptionsDialog(QDialog):
             aperture_box=self.aperture_box.isChecked(),
             marker_size=self.marker_size_spin.value(),
             aperture=self.aperture_spin.value(),
+            pickbox=self.pickbox_spin.value(),
             **{self._field_name(field): field.value() for field in self._color_fields()},
         )
         self.apply_button.setEnabled(self.pending != self.applied)

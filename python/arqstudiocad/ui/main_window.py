@@ -916,6 +916,7 @@ class MainWindow(QMainWindow):
         viewport.set_crosshair(values.crosshair)
         viewport.set_marker_color(values.marker_color)
         viewport.set_autosnap(values.autosnap)
+        viewport.set_pickbox(values.pickbox)
         viewport.set_wheel(values.zoom_factor, values.zoom_wheel_reversed)
         viewport.set_lineweights(values.lineweight_default, values.lineweight_scale / 100)
         viewport.show_transparency(self.session.transparency_display)
@@ -1300,6 +1301,8 @@ class MainWindow(QMainWindow):
                 )
             elif event.entity and here:
                 viewport.ask_entity(multiple=event.multiple)
+            elif event.select and here:
+                viewport.ask_selection()
             else:
                 viewport.end_point()
 
