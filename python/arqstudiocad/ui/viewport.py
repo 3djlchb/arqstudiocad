@@ -155,9 +155,10 @@ from arqstudiocad.ui.overlay import (
     to_core,
 )
 from arqstudiocad.ui.overlay import paint as paint_overlay
-from arqstudiocad.ui.view_cube import Controls, Hit, State, Target
+from arqstudiocad.ui.view_cube import PRESET_DIRECTIONS, Controls, Hit, State, Target
 from arqstudiocad.ui.view_cube import controls as navigation_controls
 from arqstudiocad.ui.view_cube import hit as control_hit
+from arqstudiocad.ui.view_turn import SLOW_STEP, TURN_SECONDS, Vector, ease, same, turned, unit
 from arqstudiocad.ui.viewport_menus import BUILT_STYLES, DEFAULT_STYLE, bracket_words
 from arqstudiocad.ui.world_axes import world_axes_overlay
 
@@ -504,6 +505,14 @@ class Viewport(QWidget):
         self._control_hover: Target | None = None
         self._panning = False
         self._controls: tuple[State, Controls] | None = None
+        # The animated change of view a click on the cube or Home starts
+        # (ADR 0050 D3): where it turns from and to, when it began, and
+        # the axis between opposite directions; off for scripted use.
+        self.animate_turns = True
+        self._turn: tuple[Vector, Vector, float, Vector] | None = None
+        self._turn_timer = QTimer(self)
+        self._turn_timer.setInterval(15)
+        self._turn_timer.timeout.connect(self._turn_step)
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         #: How the crosshair looks, and where it is (logical pixels; None
@@ -548,9 +557,59 @@ class Viewport(QWidget):
         return changed
 
     def home(self) -> None:
-        """The home view (ADR 0050 D4): the SW isometric, all of it."""
-        self.set_view("swiso")
-        self.zoom_extents()
+        """The home view (ADR 0050 D4): the SW isometric, all of it,
+        turned to as the cube turns."""
+        self.turn_to(PRESET_DIRECTIONS["swiso"])
+
+    def turn_to(self, direction: tuple[float, float, float]) -> None:
+        """Turns the view to ``direction`` (toward the viewer, any length),
+        a preset's or any other, animated over about a third of a second
+        unless :attr:`animate_turns` is off (ADR 0050 D3), then shows all
+        of the model from there, kept in the drawing. A turn under way
+        turns on from where it is."""
+        end = unit(direction)
+        start = self.view.view_direction
+        self._turn_timer.stop()
+        self._turn = None
+        if not self.animate_turns or same(start, end):
+            self._end_turn(end)
+            return
+        _, axes = self.view.world_axes
+        screen_up = unit((-axes[0][1], -axes[1][1], -axes[2][1]))
+        self._turn = (start, end, time.perf_counter(), screen_up)
+        self._turn_timer.start()
+
+    @property
+    def turning(self) -> bool:
+        """Whether an animated change of view is under way."""
+        return self._turn is not None
+
+    def _turn_step(self) -> None:
+        if self._turn is None:
+            self._turn_timer.stop()
+            return
+        start, end, began, about = self._turn
+        s = (time.perf_counter() - began) / TURN_SECONDS
+        if s >= 1:
+            self._end_turn(end)
+            return
+        step = time.perf_counter()
+        self.view.turn(turned(start, end, ease(s), about))
+        if time.perf_counter() - step > SLOW_STEP:
+            # Too large a drawing to animate: straight to the end.
+            self._end_turn(end)
+            return
+        self._hover = self._target = self._snap = None
+        self._redraw()
+
+    def _end_turn(self, end: tuple[float, float, float]) -> None:
+        self._turn_timer.stop()
+        self._turn = None
+        self.view.see_from(end)
+        self._auto_fit = False
+        self._hover = self._target = self._snap = None
+        self.view_changed.emit(self.view.view)
+        self._redraw()
 
     @property
     def panning(self) -> bool:
@@ -624,7 +683,10 @@ class Viewport(QWidget):
         return self.view.view == "top"
 
     def set_view(self, name: str) -> None:
-        """Sees the model from view ``name`` (ADR 0030), all of it."""
+        """Sees the model from view ``name`` (ADR 0030), all of it, at
+        once: the commands' change of view."""
+        self._turn_timer.stop()
+        self._turn = None
         if name == self.view.view:
             return
         self.view.view = name
@@ -1891,8 +1953,10 @@ class Viewport(QWidget):
             left = min(x for x, _ in found.polygon)
             bottom = max(y for _, y in found.polygon)
             self.menu_requested.emit(name, self.mapToGlobal(QPointF(left, bottom).toPoint()))
-        elif kind == "view" and name is not None:
-            self.set_view(name)
+        elif kind == "view" and isinstance(name, str):
+            self.turn_to(PRESET_DIRECTIONS[name])
+        elif kind == "look" and isinstance(name, tuple):
+            self.turn_to((float(name[0]), float(name[1]), float(name[2])))
         elif kind == "home":
             self.home()
         elif kind == "extents":

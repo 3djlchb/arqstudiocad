@@ -169,6 +169,20 @@ Each choice marked *(maintainer)* was made by the maintainer on
     lacked), which no one chose.
   - **Showing it keeps nothing:** a window finding its size shows the
     kept view again without writing it.
+- **Step 5, any direction (2026-12-10, ADR 0050 delivery 5a):** the
+  view is no longer only one of the ten presets. `arq-render`'s `View`
+  gains a custom view, any unit direction with Z up (no turn), and a
+  direction within 1e-9 of a preset's is that preset.
+  - **Opening:** a drawing now opens in any direction its `*Active`
+    viewport keeps without a turn, not only in a preset's; a turned view
+    still opens in plan (turned views come with free geometry, the
+    horizontal phase).
+  - **Choosing or turning to a direction** keeps it as choosing a preset
+    does (step 3). While an animated change of view runs, its steps keep
+    nothing; its end does.
+  - **Speed:** outside the plan the scene keeps every entity's 3D
+    drawing; a change of view only projects it again. The plan's path is
+    unchanged.
 
 - **Accepted (maintainer, 2026-11-03)** with two items still to do:
   thickness (D1), and the zooms and pans made after a view is chosen,

@@ -369,3 +369,68 @@ fn picking_passes_over_far_entities_and_picks_what_measuring_every_one_picks() {
         );
     }
 }
+
+/// Every shape of `scene`, by entity, in order.
+fn shapes(scene: &Scene) -> Vec<(EntityId, Vec<Shape>)> {
+    scene
+        .entries()
+        .iter()
+        .map(|e| (e.id, e.items.iter().map(|i| i.shape.clone()).collect()))
+        .collect()
+}
+
+#[test]
+fn a_turned_scene_draws_what_one_built_there_draws() {
+    let mut cad = CadDocument::new();
+    cad.add_line(p(1.0, 2.0), p(5.0, 2.0)).unwrap();
+    cad.add_circle(p(3.0, 3.0), 2.0).unwrap();
+    cad.add_arc(p(-3.0, 1.0), 1.5, 0.2, 2.0).unwrap();
+    let doc = cad.document();
+    let plan = Scene::build(doc);
+    assert!(!plan.keeps_space(), "the plan needs no polylines in space");
+    let sw = plan.turned(doc, View::SwIso);
+    assert!(sw.keeps_space());
+    let free = View::looking([0.3, -0.8, 0.5]).unwrap();
+    for view in [free, View::Front, View::NeIso] {
+        let turned = sw.turned(doc, view);
+        assert_eq!(turned.view(), view);
+        assert_eq!(
+            shapes(&turned),
+            shapes(&Scene::build_in(doc, view)),
+            "{view:?}"
+        );
+        assert_eq!(turned.bounds(), Scene::build_in(doc, view).bounds());
+        assert!(turned.revision() != sw.revision(), "drawn anew");
+    }
+    // Back to the plan, and turned again: from what it kept.
+    let back = sw.turned(doc, View::Top);
+    assert_eq!(shapes(&back), shapes(&plan));
+    assert!(back.keeps_space(), "kept for the next turn");
+}
+
+#[test]
+fn what_a_scene_keeps_in_space_follows_the_entities() {
+    let mut cad = CadDocument::new();
+    let (line, _) = cad.add_line(p(1.0, 2.0), p(5.0, 2.0)).unwrap();
+    let (gone, _) = cad.add_circle(p(3.0, 3.0), 2.0).unwrap();
+    let mut scene = Scene::build_in(cad.document(), View::Front).turned(cad.document(), View::Top);
+    let changes = cad
+        .move_entities(&[line], Vector2::new(2.0, 0.0).unwrap())
+        .unwrap();
+    scene.update(cad.document(), &changes);
+    let changes = cad.delete_entities(&[gone]).unwrap();
+    scene.update(cad.document(), &changes);
+    let kept = |scene: &Scene| scene.space.as_ref().map_or(0, |space| space.len());
+    assert_eq!(kept(&scene), 1, "the deleted one no longer kept");
+    let (added, changes) = cad.add_line(p(0.0, 0.0), p(0.0, 1.0)).unwrap();
+    scene.update(cad.document(), &changes);
+    // Turned without the document's help: moved, deleted and added alike.
+    let front = scene.turned(&arq_core::Document::new(), View::Front);
+    assert_eq!(segments(&front), [((3.0, 0.0), (7.0, 0.0))]);
+    assert!(front.items(gone).is_none());
+    assert_eq!(
+        front.items(added).map(<[DrawItem]>::len),
+        Some(1),
+        "end on: a point"
+    );
+}

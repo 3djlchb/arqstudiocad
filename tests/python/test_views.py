@@ -30,7 +30,11 @@ ATMOS = Path(__file__).resolve().parents[2] / "target/corpus/libredwg/2007/ATMOS
 def test_solids_seen_from_the_front_stand_on_the_ground() -> None:
     document = CadApplication().open_document(regression_drawing(ATMOS))
     view = CadView(document, 400, 300)
-    assert view.view == "top"
+    # It opens as it was saved, looking down from the southeast at no
+    # preset's angle (ADR 0030 step 5).
+    assert view.view == "custom"
+    assert view.view_direction == pytest.approx((0.527473, 0.674833, 0.516112), abs=1e-6)
+    view.view = "top"
     above = view.bounds
     assert above is not None
     view.view = "front"

@@ -42,7 +42,6 @@ from arqstudiocad.commands import (
 from arqstudiocad.commands.blocks import edit_clicked
 from arqstudiocad.commands.builtin import DEFAULT_SAVE_EXTENSION, builtin_registry, open_command
 from arqstudiocad.commands.grips import grip_edit, shown_grips
-from arqstudiocad.commands.views import view_titles
 from arqstudiocad.core import (
     CadDocument,
     CadError,
@@ -133,6 +132,7 @@ from arqstudiocad.ui.viewport_menus import (
     controls_menu,
     display_titles,
     style_menu,
+    view_title,
 )
 from arqstudiocad.ui.workspace_switcher import WorkspaceSwitcher, budget_moved_setting
 from arqstudiocad.workspaces import BLOCK_EDITOR, Layout, WorkspaceRegistry, builtin_workspaces
@@ -1472,7 +1472,7 @@ class MainWindow(QMainWindow):
         if viewport.in_plan:
             self._view_notice.clear()
         else:
-            title = view_titles()[viewport.view_name].replace("&", "")
+            title = view_title(viewport.view_name)
             self._view_notice.setText(tr("{view}: snaps, ORTHO and grips in plan only", view=title))
 
     def _update_title(self, event: Event | None = None) -> None:

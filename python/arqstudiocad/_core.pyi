@@ -152,7 +152,17 @@ type _SnapKey = Literal["END", "MID", "CEN", "GCE", "NOD", "QUA", "INT", "INS", 
 type _GripKey = Literal["END", "MID", "CEN", "QUA", "INS", "VTX"]
 
 type _ViewName = Literal[
-    "top", "bottom", "front", "back", "left", "right", "swiso", "seiso", "neiso", "nwiso"
+    "top",
+    "bottom",
+    "front",
+    "back",
+    "left",
+    "right",
+    "swiso",
+    "seiso",
+    "neiso",
+    "nwiso",
+    "custom",
 ]
 
 @final
@@ -1077,6 +1087,13 @@ class CadView:
     def view(self) -> _ViewName: ...
     @view.setter
     def view(self, value: str) -> None: ...
+    @property
+    def view_direction(self) -> tuple[float, float, float]: ...
+    def see_from(self, direction: tuple[float, float, float]) -> None: ...
+    def turn(self, direction: tuple[float, float, float]) -> None: ...
+    def keep_view(self) -> None: ...
+    @property
+    def keeps_space(self) -> bool: ...
     def render(self) -> bytes: ...
     def attach_window(
         self,

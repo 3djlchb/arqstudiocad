@@ -114,9 +114,11 @@ fn a_kept_direction_names_its_view() {
     assert_eq!(View::kept_in(&doc), View::Top);
     doc.keep_view([-1.0, -1.0, 1.0], (0.0, 0.0), 10.0).unwrap();
     assert_eq!(View::kept_in(&doc), View::SwIso);
-    // A free direction, as AutoCAD's orbit leaves: shown in plan.
+    // A free direction, as AutoCAD's orbit leaves: shown from there
+    // (ADR 0050 D7).
     doc.keep_view([1.0, 2.0, 3.0], (0.0, 0.0), 10.0).unwrap();
-    assert_eq!(View::kept_in(&doc), View::Top);
+    assert_eq!(View::kept_in(&doc), View::looking([1.0, 2.0, 3.0]).unwrap());
+    assert_eq!(View::kept_in(&doc).name(), "custom");
     let turned = arq_core::KeptView {
         direction: [-1.0, -1.0, 1.0],
         target: [0.0; 3],
@@ -151,13 +153,21 @@ fn a_kept_frame_is_its_center_from_the_target_and_its_height() {
         ..plan
     };
     assert_eq!(View::kept_frame(front), Some(((105.0, 4.0), 40.0)));
-    // Not one of ours (turned, or a free direction) or no height: none.
+    // A free direction: across and up are its own.
+    let free = KeptView {
+        direction: [1.0, -2.0, 2.0],
+        ..plan
+    };
+    let (right, up) = View::looking(free.direction).unwrap().axes();
+    let ((x, y), height) = View::kept_frame(free).unwrap();
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    assert!((x - (5.0 + dot(plan.target, right))).abs() < 1e-9, "{x}");
+    assert!((y - (-3.0 + dot(plan.target, up))).abs() < 1e-9, "{y}");
+    assert_eq!(height, 40.0);
+    // Turned, or no height: none.
     for kept in [
         KeptView { twist: 0.3, ..plan },
-        KeptView {
-            direction: [1.0, 2.0, 3.0],
-            ..plan
-        },
+        KeptView { twist: 0.3, ..free },
         KeptView {
             height: 0.0,
             ..plan
@@ -176,4 +186,39 @@ fn a_kept_frame_is_its_center_from_the_target_and_its_height() {
     ] {
         assert_eq!(View::kept_frame(kept), None, "{kept:?}");
     }
+}
+
+#[test]
+fn any_direction_is_a_view_a_presets_is_the_preset() {
+    assert_eq!(
+        View::looking([0.0, 0.0, 5.0]),
+        Some(View::Top),
+        "any length"
+    );
+    assert_eq!(View::looking([-2.0, -2.0, 2.0]), Some(View::SwIso));
+    let free = View::looking([0.0, -2.0, 2.0]).unwrap();
+    assert!(!free.is_preset() && View::SwIso.is_preset());
+    assert_eq!(free.name(), "custom");
+    let h = 0.5f64.sqrt();
+    assert!(close(free.direction(), [0.0, -h, h]), "of length one");
+    assert_eq!(View::looking([0.0; 3]), None);
+    assert_eq!(View::looking([f64::INFINITY, 0.0, 1.0]), None);
+    assert_eq!(View::from_name("custom"), None, "-VIEW takes presets only");
+    // From the front and above, X runs right and Z leans up.
+    let (right, up) = free.axes();
+    assert!(close(right, [1.0, 0.0, 0.0]), "{right:?}");
+    assert!(close(up, [0.0, h, h]), "{up:?}");
+}
+
+#[test]
+fn near_the_vertical_y_is_up_as_autocads_arbitrary_axis() {
+    // Within 1/64 of the vertical AutoCAD takes Y as up; beyond, Z.
+    let near = View::looking([0.01, -0.01, 1.0]).unwrap();
+    let (right, up) = near.axes();
+    assert!(up[1] > 0.99 && right[0] > 0.99, "{right:?} {up:?}");
+    let farther = View::looking([0.02, 0.0, 1.0]).unwrap();
+    let (right, up) = farther.axes();
+    // Z turned square to a direction leaning east: up points west, and
+    // north is to the right.
+    assert!(up[0] < -0.99 && right[1] > 0.99, "{right:?} {up:?}");
 }

@@ -21,7 +21,7 @@ from PySide6.QtCore import QSize
 from PySide6.QtGui import QFont, QFontMetricsF, QImage
 
 from arqstudiocad.i18n import tr
-from arqstudiocad.ui.command_icons import SMALL_ICON, navigation_icon
+from arqstudiocad.ui.command_icons import SMALL_ICON, mark_icon, navigation_icon
 from arqstudiocad.ui.overlay import (
     RGBA,
     XY,
@@ -34,9 +34,16 @@ from arqstudiocad.ui.overlay import (
 from arqstudiocad.ui.theme import Theme
 
 type Vector = tuple[float, float, float]
-#: What a control does: a preset view, or one of the navigation bar's
-#: buttons.
-type Target = tuple[Literal["view", "menu"], str] | tuple[Literal["home", "pan", "extents"], None]
+#: The cube's directions other than the presets', an edge's or a bottom
+#: corner's: from the model toward the viewer, of whole numbers.
+type Look = tuple[int, int, int]
+#: What a control does: a preset view, a direction (an edge or a bottom
+#: corner of the cube), a menu, or one of the navigation bar's buttons.
+type Target = (
+    tuple[Literal["view", "menu"], str]
+    | tuple[Literal["look"], Look]
+    | tuple[Literal["home", "pan", "extents"], None]
+)
 #: The viewport controls' menus, in their order from the left (ADR 0050 D2).
 MENUS = ("controls", "view", "style")
 
@@ -53,12 +60,12 @@ CUBE_CENTER = (85.0, 78.0)
 #: on the plane of the cube's bottom.
 RING_RADIUS = 1.85
 LETTER_RADIUS = 2.2
-#: The custom view tag's row under the cube, kept even when it is hidden
-#: (ADR 0050 D3), and the coordinate system selector under it.
-TAG_TOP = CUBE_TOP + CUBE_BOX - 6.0
-TAG_HEIGHT = 24.0
-SELECTOR_TOP = TAG_TOP + TAG_HEIGHT + 4.0
+#: The coordinate system selector under the cube, and the custom view
+#: tag's row under it, kept even when it is hidden (ADR 0050 D3).
+SELECTOR_TOP = CUBE_TOP + CUBE_BOX - 4.0
 SELECTOR_HEIGHT = 18.0
+TAG_TOP = SELECTOR_TOP + SELECTOR_HEIGHT + 2.0
+TAG_HEIGHT = 24.0
 #: The navigation bar: its top, its buttons' side and the space round them.
 BAR_TOP = 246.0
 BUTTON = 30.0
@@ -89,6 +96,13 @@ CURRENT_CORNER_DOT = 7.0
 CORNER_REACH = 7.0
 #: How far a click reaches round a compass letter, in logical pixels.
 LETTER_REACH = 9.0
+#: How wide a face's edge and corner zones are, in half sides: as AutoCAD's
+#: ViewCube, each face is three by three zones, the middle its view, those
+#: along a side the edge's and those at a corner the corner's.
+EDGE_ZONE = 0.3
+#: The custom view tag's text size, and the room round its words.
+TAG_TEXT = 11.0
+TAG_PADDING = 8.0
 
 
 @dataclass(frozen=True)
@@ -114,6 +128,19 @@ FACES = (
 )
 #: The top corners and the isometric view each sets.
 CORNERS: dict[str, Vector] = {
+    "swiso": (-1, -1, 1),
+    "seiso": (1, -1, 1),
+    "neiso": (1, 1, 1),
+    "nwiso": (-1, 1, 1),
+}
+#: Each preset view's direction, from the model toward the viewer.
+PRESET_DIRECTIONS: dict[str, Look] = {
+    "top": (0, 0, 1),
+    "bottom": (0, 0, -1),
+    "front": (0, -1, 0),
+    "back": (0, 1, 0),
+    "left": (-1, 0, 0),
+    "right": (1, 0, 0),
     "swiso": (-1, -1, 1),
     "seiso": (1, -1, 1),
     "neiso": (1, 1, 1),
@@ -180,6 +207,15 @@ def compass_letters() -> dict[str, str]:
         "S": tr("S"),
         "W": tr("W"),
     }
+
+
+def look_target(direction: Look) -> Target:
+    """What a click toward ``direction`` does: its preset view when it is
+    one, else that direction."""
+    for view, preset in PRESET_DIRECTIONS.items():
+        if preset == direction:
+            return ("view", view)
+    return ("look", direction)
 
 
 def button_tips() -> dict[str, str]:
@@ -284,14 +320,26 @@ def controls(state: State, font: QFont) -> Controls:
 def _brackets(out: Controls, state: State, font: QFont) -> None:
     """The viewport controls top left, AutoCAD's ``[-][Top · Parallel]
     [2D Wireframe]``: words over the drawing, each opening its menu."""
-    normal, lit = BRACKET_LIGHT if _lightness(state.background) > 127.5 else BRACKET_DARK
+    light = _lightness(state.background) > 127.5
+    normal, lit = BRACKET_LIGHT if light else BRACKET_DARK
     text_font = _font(font, BRACKET_TEXT, QFont.Weight.Normal)
     height = QFontMetricsF(text_font).height()
     (x, y), (px, py) = BRACKETS_AT, BRACKET_PADDING
     for menu, words in zip(MENUS, state.brackets, strict=True):
         width = QFontMetricsF(text_font).horizontalAdvance(words)
         on = state.menu == menu or state.hover == ("menu", menu)
-        middle = (x + px + width / 2, y + py + height / 2)
+        # A custom view's bracket starts with the custom mark (ADR 0050 D2).
+        mark = 0.0
+        if menu == "view" and state.view not in PRESET_DIRECTIONS:
+            image = _mark_image("light" if light else "dark", state.ratio)
+            if not image.isNull():
+                top = y + py + (height - SMALL_ICON) / 2
+                out.items.append(
+                    Picture(image, (x + px, top), (SMALL_ICON, 0.0), (0.0, SMALL_ICON))
+                )
+                mark = SMALL_ICON + 3.0
+        width += mark
+        middle = (x + px + mark + (width - mark) / 2, y + py + height / 2)
         picture = text_picture(words, lit if on else normal, text_font, state.ratio, middle)
         if picture is not None:
             out.items.append(picture)
@@ -366,6 +414,10 @@ def _cube(out: Controls, state: State, colors: Colors, font: QFont) -> None:
         else:
             fill = colors.face
         out.items.append(Polygon(corners, fill))
+        zones = _zones(face, basis, center)
+        for zone, target in zones:
+            if state.hover == target and target != ("view", face.view):
+                out.items.append(Polygon(zone, (*ORANGE, HOVER_ALPHA)))
         edge = (*ORANGE, 255) if current else colors.line
         out.items.append(Stroke(corners, edge, 1.0, closed=True))
         name = names[face.view]
@@ -385,7 +437,7 @@ def _cube(out: Controls, state: State, colors: Colors, font: QFont) -> None:
             )
             if picture is not None:
                 out.items.append(picture)
-        out.hits.append(Hit(("view", face.view), corners))
+        out.hits.extend(Hit(target, zone) for zone, target in zones)
     # The top corners: an isometric view each.
     for view, corner in CORNERS.items():
         if _dot(_unit(corner), basis.toward) < 0.3:
@@ -399,6 +451,8 @@ def _cube(out: Controls, state: State, colors: Colors, font: QFont) -> None:
         else:
             out.items.append(Polygon(circle(at, CORNER_DOT), (*colors.line[:3], 90)))
         out.hits.append(Hit(("view", view), center=at, radius=CORNER_REACH))
+    if state.view not in PRESET_DIRECTIONS:
+        _custom_tag(out, state, center, font)
     # The coordinate system selector: the World system alone, for now.
     label = tr("WCS")
     selector_font = _font(font, 11.0, QFont.Weight.Normal)
@@ -412,6 +466,58 @@ def _cube(out: Controls, state: State, colors: Colors, font: QFont) -> None:
     )
     if picture is not None:
         out.items.append(picture)
+
+
+def _zones(face: Face, basis: "Basis", center: XY) -> list[tuple[tuple[XY, ...], Target]]:
+    """A face's three by three zones on screen, each with what a click
+    there does: the middle sets the face's view, a side its edge's, a
+    corner its corner's."""
+    inner = 1.0 - EDGE_ZONE
+    cuts = ((-1.0, -inner), (-inner, inner), (inner, 1.0))
+    zones = []
+    for i, (a0, a1) in enumerate(cuts):
+        for j, (b0, b1) in enumerate(cuts):
+            polygon = tuple(
+                basis.project(
+                    center,
+                    _add(face.normal, _scaled(face.across, a), _scaled(face.down, b)),
+                )
+                for a, b in ((a0, b0), (a1, b0), (a1, b1), (a0, b1))
+            )
+            # Toward the face, and its neighbour on each side reached.
+            look = _add(face.normal, _scaled(face.across, i - 1), _scaled(face.down, j - 1))
+            zones.append((polygon, look_target((round(look[0]), round(look[1]), round(look[2])))))
+    return zones
+
+
+def _custom_tag(out: Controls, state: State, center: XY, font: QFont) -> None:
+    """Under the cube, an outlined pill with the custom mark: the view is
+    none of the presets (ADR 0050 D3)."""
+    dark = _lightness(state.background) <= 127.5
+    words = tr("Custom view")
+    text_font = _font(font, TAG_TEXT, QFont.Weight.Normal)
+    text_width = QFontMetricsF(text_font).horizontalAdvance(words)
+    width = TAG_PADDING + SMALL_ICON + 5.0 + text_width + TAG_PADDING
+    left, top = center[0] - width / 2, TAG_TOP + 2.0
+    height = TAG_HEIGHT - 4.0
+    pill = _rounded((left, top), (left + width, top + height), height / 2)
+    out.items.append(Stroke(pill, (*ORANGE, 255), 1.0, closed=True))
+    image = _mark_image("dark" if dark else "light", state.ratio)
+    if not image.isNull():
+        corner = (left + TAG_PADDING, top + (height - SMALL_ICON) / 2)
+        out.items.append(Picture(image, corner, (SMALL_ICON, 0.0), (0.0, SMALL_ICON)))
+    ink = (230, 237, 243, 255) if dark else (30, 30, 30, 255)
+    middle = (left + TAG_PADDING + SMALL_ICON + 5.0 + text_width / 2, top + height / 2)
+    picture = text_picture(words, ink, text_font, state.ratio, middle)
+    if picture is not None:
+        out.items.append(picture)
+
+
+@cache
+def _mark_image(theme: Theme, ratio: float) -> QImage:
+    """The custom mark for drawing on model space: light on a dark
+    background (``"dark"``), dark on a light one."""
+    return mark_icon("custom", theme).pixmap(QSize(SMALL_ICON, SMALL_ICON), ratio).toImage()
 
 
 def _bar(out: Controls, state: State, colors: Colors) -> None:

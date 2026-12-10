@@ -5,6 +5,11 @@
 //! shapes; from any other direction, each entity's polylines in space
 //! projected onto the view's plane as segments, so the camera and the
 //! rasterizer draw every view alike.
+//!
+//! Outside the plan the scene keeps each entity's polylines in space once
+//! worked out, and kept up to date with the entities: turning to another
+//! direction ([`Scene::turned`]) only projects them again, fast enough to
+//! orbit and to animate a change of view (ADR 0050 delivery 5).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -83,7 +88,13 @@ pub struct Scene {
     /// Whether some entry is drawn translucent (ADR 0048): worked out when
     /// the entries change, not each frame.
     translucent: bool,
+    /// Each entity's polylines in space, once a view other than the plan
+    /// worked them out; shared by the scenes turned from this one.
+    space: Option<Arc<SpaceDrawings>>,
 }
+
+/// Each entity's polylines in space, by its id.
+type SpaceDrawings = HashMap<EntityId, Arc<[SpaceItem]>>;
 
 /// Revisions are unique across scenes, so a renderer that kept one scene's
 /// geometry never takes another scene for it.
@@ -102,14 +113,15 @@ impl Scene {
     /// The scene of every model-space entity of `doc`, seen from `view`.
     pub fn build_in(doc: &Document, view: View) -> Self {
         let mut styles = LineStyles::new(doc);
+        let mut space = (view != View::Top).then(SpaceDrawings::new);
         // Each model-space entity with its own linetype, in drawing order.
-        let drawn: Vec<_> = match view {
-            View::Top => doc
+        let drawn: Vec<_> = match &mut space {
+            None => doc
                 .drawing_all_with_styles()
                 .into_iter()
                 .map(|(own, items)| (own.id, Some(own), items))
                 .collect(),
-            _ => doc
+            Some(space) => doc
                 .space_drawing_all()
                 .into_iter()
                 .zip(doc.model_space_styles())
@@ -119,7 +131,9 @@ impl Scene {
                     } else {
                         doc.entity_style(id)
                     };
-                    (id, own, projected(&items, view))
+                    let shown = projected(&items, view);
+                    space.insert(id, items.into());
+                    (id, own, shown)
                 })
                 .collect(),
         };
@@ -161,10 +175,58 @@ impl Scene {
             view,
             revision: next_revision(),
             translucent: false,
+            space: space.map(Arc::new),
         };
         scene.reindex();
         scene.entries_changed();
         scene
+    }
+
+    /// This scene seen from `view`: its entities' polylines in space
+    /// projected again when it keeps them, without reading the document;
+    /// else built from `doc`, which must be the one it shows, up to date.
+    /// The complex linetypes' shapes are kept. The plan is always built
+    /// from `doc`, keeping the polylines in space for the next turn.
+    pub fn turned(&self, doc: &Document, view: View) -> Scene {
+        let mut scene = match (&self.space, view) {
+            (Some(space), view) if view != View::Top => Self {
+                entries: self
+                    .entries
+                    .iter()
+                    .map(|e| {
+                        let items = space
+                            .get(&e.id)
+                            .map_or_else(Vec::new, |items| projected(items, view));
+                        entry(e.id, items, e.style.clone())
+                    })
+                    .collect(),
+                index: self.index.clone(),
+                glyphs: self.glyphs.clone(),
+                patterns: self.patterns.clone(),
+                global_scale: self.global_scale,
+                view,
+                revision: next_revision(),
+                translucent: false,
+                space: Some(space.clone()),
+            },
+            _ => {
+                let mut scene = Self::build_in(doc, view);
+                if scene.space.is_none() {
+                    scene.space.clone_from(&self.space);
+                }
+                scene.glyphs = self.glyphs.clone();
+                attach_glyphs(&mut scene.entries, &scene.glyphs);
+                scene
+            }
+        };
+        scene.entries_changed();
+        scene
+    }
+
+    /// Whether the scene keeps its entities' polylines in space, so
+    /// [`Scene::turned`] only projects them.
+    pub fn keeps_space(&self) -> bool {
+        self.space.is_some()
     }
 
     /// Whether some entity is drawn translucent: without one, transparency
@@ -260,6 +322,7 @@ impl Scene {
             view: View::Top,
             revision: next_revision(),
             translucent: false,
+            space: None,
         };
         scene.reindex();
         scene.entries_changed();
@@ -289,6 +352,10 @@ impl Scene {
             let gone: std::collections::HashSet<_> = changes.deleted().iter().collect();
             self.entries.retain(|e| !gone.contains(&e.id));
             self.reindex();
+            if let Some(space) = &mut self.space {
+                let space = Arc::make_mut(space);
+                space.retain(|id, _| !gone.contains(id));
+            }
         }
         let mut styles = LineStyles::new(doc);
         for &id in changes.modified() {
@@ -368,11 +435,27 @@ impl Scene {
         self.entries.iter().map(|e| (e.id, e.items.as_slice()))
     }
 
-    /// What entity `id` draws in this scene's view.
-    fn drawing(&self, doc: &Document, id: EntityId) -> Option<Vec<DrawItem>> {
+    /// What entity `id` draws in this scene's view, keeping its polylines
+    /// in space up to date when the scene keeps them.
+    fn drawing(&mut self, doc: &Document, id: EntityId) -> Option<Vec<DrawItem>> {
+        if let Some(space) = &mut self.space {
+            let space = Arc::make_mut(space);
+            match doc.space_drawing(id) {
+                Some(items) => {
+                    space.insert(id, items.into());
+                }
+                None => {
+                    space.remove(&id);
+                }
+            }
+        }
         match self.view {
             View::Top => doc.drawing(id),
-            view => doc.space_drawing(id).map(|items| projected(&items, view)),
+            view => self
+                .space
+                .as_ref()
+                .and_then(|space| space.get(&id))
+                .map(|items| projected(items, view)),
         }
     }
 
