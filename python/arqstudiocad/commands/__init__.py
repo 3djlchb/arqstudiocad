@@ -221,6 +221,11 @@ class ViewControl(Protocol):
         """Pans with the left button until turned off (PAN, ADR 0050 D4)."""
         ...
 
+    def set_orbiting(self, on: bool) -> None:
+        """Orbits with the left button until turned off (3DORBIT, ADR 0050
+        D7)."""
+        ...
+
     def set_view(self, name: str) -> None:
         """Sees the model from a preset view (ADR 0030): ``"top"`` (the
         plan), ``"bottom"``, ``"front"``, ``"back"``, ``"left"``,

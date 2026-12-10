@@ -2,9 +2,9 @@
 AutoCAD's preset views, PLAN from above again; LWDISPLAY, which shows or
 hides the drawing's lineweights (ADR 0047); TRANSPARENCYDISPLAY, which
 shows or hides transparency in every drawing (ADR 0048); PAN, which pans
-with the left button; NAVVCUBE, NAVBAR, VPCONTROL and UCSICON, which show
-or hide the view cube, the navigation bar, the viewport controls and the
-world axes (ADR 0050).
+with the left button; 3DORBIT, which orbits with it; NAVVCUBE, NAVBAR,
+VPCONTROL and UCSICON, which show or hide the view cube, the navigation
+bar, the viewport controls and the world axes (ADR 0050).
 
 The views are wireframe, projected by the core. In every view a picked
 point falls on the XY plane, except where the view sees it edge on (Front,
@@ -105,6 +105,19 @@ def pan(ctx: CommandContext) -> CommandScript:
         control.set_panning(False)
 
 
+def orbit(ctx: CommandContext) -> CommandScript:
+    """3DORBIT, AutoCAD's (ADR 0050 D7): the left button orbits the view
+    about the screen's center, Z kept up, until Esc or Enter. Not an edit;
+    where the orbit leaves the view is kept in the drawing, as a view set
+    from the cube."""
+    control = _control(ctx, ctx.document())
+    control.set_orbiting(True)
+    try:
+        yield ctx.ask(tr("Press Esc or Enter to exit"), optional=True)
+    finally:
+        control.set_orbiting(False)
+
+
 def _on_off(shown: bool) -> tuple[str, list[Option], str]:
     """AutoCAD's ON/OFF prompt, the current state its default."""
     options = [Option("ON", tr("ON")), Option("OFF", tr("OFF"))]
@@ -194,6 +207,7 @@ VIEW_COMMANDS = (
     Command("LWDISPLAY", lwdisplay),
     Command("TRANSPARENCYDISPLAY", transparencydisplay),
     Command("PAN", pan, ("P",)),
+    Command("3DORBIT", orbit, ("3DO", "ORBIT")),
     Command("NAVVCUBE", navvcube),
     Command("NAVBAR", navbar),
     Command("VPCONTROL", vpcontrol),

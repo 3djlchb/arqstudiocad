@@ -1,9 +1,10 @@
 """Theme-aware icons for commands that have artwork."""
 
+from functools import cache
 from pathlib import Path
 
 from PySide6.QtCore import QRect, QRectF, QSize, Qt
-from PySide6.QtGui import QIcon, QIconEngine, QPainter, QPixmap
+from PySide6.QtGui import QCursor, QIcon, QIconEngine, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QApplication, QStyleOption
 
@@ -89,6 +90,7 @@ _OTHER_ICONS = {
     # View: Navigate, Views and Palettes (Blocks also in Home's Insert list).
     "ZOOM": ("icons_view", "zoom"),
     "PAN": ("icons_view", "pan"),
+    "3DORBIT": ("icons_view", "orbit"),
     "-VIEW": ("icons_view", "views-3d"),
     "BLOCKSPALETTE": ("icons_view", "blocks-palette"),
     "PROPERTIES": ("icons_view", "properties-palette"),
@@ -110,12 +112,16 @@ _MARKS = {"custom": "custom"}
 #: The navigation bar's buttons that run no command (ADR 0050 D4): by
 #: button, the drawing's name in ``icons_view``. Its Pan button is PAN's.
 _NAVIGATION = {"home": "home-view", "extents": "zoom-extents"}
+#: The navigation bar's buttons that run a command, by button: its icon.
+_NAVIGATION_COMMANDS = {"pan": "PAN", "orbit": "3DORBIT"}
 #: The drafting switches' icons, by switch, in both themes.
 _DRAFTING_ICONS = {"ORTHO": "orthogonal-18.svg", "OSNAP": "snap-reference-18.svg"}
 #: The icons' sides: small buttons, menus and classic toolbars; large ribbon
 #: buttons (Open CAD Studio's ``SMALL_ICON`` and ``LARGE_ICON``).
 SMALL_ICON = 16
 LARGE_ICON = 32
+#: A cursor's side, in logical pixels.
+CURSOR = 32
 
 
 def command_icon(command: str, theme: Theme) -> QIcon:
@@ -261,10 +267,10 @@ def mark_icon(mark: str, theme: Theme) -> QIcon:
 
 def navigation_icon_files(button: str, theme: Theme) -> dict[int, Path]:
     """A navigation bar button's drawings for ``theme`` (``home``,
-    ``extents``; ``pan`` is PAN's), by size in pixels; none for a button
-    without artwork."""
-    if button == "pan":
-        return other_icon_files("PAN", theme)
+    ``extents``; ``pan`` is PAN's, ``orbit`` 3DORBIT's), by size in pixels;
+    none for a button without artwork."""
+    if button in _NAVIGATION_COMMANDS:
+        return other_icon_files(_NAVIGATION_COMMANDS[button], theme)
     name = _NAVIGATION.get(button)
     if name is None:
         return {}
@@ -278,6 +284,15 @@ def navigation_icon(button: str, theme: Theme) -> QIcon:
     its own drawing; null for a button without artwork."""
     files = navigation_icon_files(button, theme)
     return QIcon(SizedSvgEngine(files)) if files else QIcon()
+
+
+@cache
+def orbit_cursor(ratio: float) -> QCursor:
+    """The Orbit sign as a cursor (ADR 0050 D7), drawn for a screen of
+    device pixel ratio ``ratio``, its hot spot in its middle: light with a
+    dark rim, seen on any background."""
+    pixmap = QIcon(str(icons_dir() / "cursors" / "orbit.svg")).pixmap(QSize(CURSOR, CURSOR), ratio)
+    return QCursor(pixmap, CURSOR // 2, CURSOR // 2)
 
 
 def drafting_icon(switch: str, theme: Theme) -> QIcon:

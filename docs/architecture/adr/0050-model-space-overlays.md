@@ -146,8 +146,12 @@ over the GPU surface, as the status bar's menus already do.
     custom view.
   - The zone under the pointer lights in orange on every face that holds
     it, so an edge lights on both its faces.
-- **What waits for orbit.** Dragging the cube to orbit freely comes with
-  `3DORBIT` (D7, delivery 5b).
+- **Dragging the cube (delivery 5b).** A press on the cube that moves
+  more than 4 pixels orbits as `3DORBIT` does (D4), the cursor the Orbit
+  sign, without starting the command; let go where it was pressed (within
+  those pixels), it is a click and sets the view of what was pressed. So a
+  click on the cube takes effect when the button is let go, not when it
+  is pressed.
 
 ### D4 — The navigation bar
 
@@ -158,7 +162,26 @@ The navigation bar is a vertical bar of 30 px buttons, with tooltips:
 | Home | The home view: SW Isometric, zoomed to the extents. Setting a home of one's own comes later |
 | Pan | Pans with the left button until Esc or Enter, as AutoCAD's `PAN` (new command; Spanish `ENCUADRE`). The middle button pans as today |
 | Zoom Extents | `ZOOM` Extents, in the current view |
-| Orbit | Orbits with the left button (`3DORBIT`): delivery 5. It is left out until then |
+| Orbit | Orbits with the left button (`3DORBIT`, new command; Spanish `3DORBITA`, alias `3DO`, delivery 5b): starts it, or ends it while it runs, lit in orange meanwhile, as Pan |
+
+**The orbit (delivery 5b)**, AutoCAD's constrained `3DORBIT`:
+- A drag turns the view about the point at the screen's centre, the zoom
+  kept, Z up. The model follows the hand: across, it turns about the
+  world's Z, to the right counterclockwise seen from above; down, it is
+  seen from higher. Half a degree a logical pixel, a whole turn for 720.
+- It goes no higher or lower than 87° from the XY plane. Straight above,
+  Z up no longer tells the screen's up (the core takes Y up there, ADR
+  0030 D2) and the picture would spin; from the plan or the bottom view,
+  the first drag leaves on the side that keeps the picture still.
+- Each step only projects the scene kept in space (delivery 5a); none is
+  kept until the button is let go, when the view is kept in the drawing,
+  as a view set from the cube. An animated turn under way stops where it
+  is. Not an edit.
+- While it runs the cursor is the Orbit sign (`resources/icons/cursors/
+  orbit.svg`), light with a dark rim so it shows on any background, never
+  the four arrows, which read as Pan (maintainer, 2026-12-10). Esc or
+  Enter ends it; the middle button still pans and the wheel zooms.
+- The View menu lists it under Pan.
 
 ### D5 — Drawn as overlays, by both painters
 
@@ -242,8 +265,8 @@ Each delivery is its own pull request, with its own tests (contract §12):
        commands, the menus and the View tab change the view at once;
      - the cube's edges and bottom corners, the custom view tag and the
        bracket's mark.
-   - **5b, orbit:** `3DORBIT` (Z up, about the screen's centre), the
-     Orbit button and dragging the cube. While Orbit is on, the cursor
+   - **5b, orbit:** `3DORBIT` (Z up, about the screen's centre, D4), the
+     Orbit button and dragging the cube (D3). While Orbit is on, the cursor
      is the Orbit sign, never the four arrows that read as Pan
      (maintainer, 2026-12-10, mockup C).
 
