@@ -55,6 +55,12 @@ from arqstudiocad.events import (
 )
 from arqstudiocad.session import Session
 
+#: What every "Select objects" prompt shows, with each option it takes.
+SELECT_OBJECTS = (
+    "Select objects [Window(W)/Crossing(C)/Window polygon(WP)/Crossing polygon(CP)/Fence(F)/"
+    "All/Last(L)/Previous(P)/Add(A)/Remove(R)/Undo(U)]:"
+)
+
 
 @dataclass
 class Harness:

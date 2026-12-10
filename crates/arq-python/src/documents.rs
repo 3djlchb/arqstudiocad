@@ -460,6 +460,23 @@ impl CadDocument {
         self.read(|cad| cad.select_crossing_polygon(&polygon))
     }
 
+    /// Visible objects wholly inside a simple polygon (WP, the window lasso).
+    fn select_window_polygon(&self, points: Vec<PyPoint>) -> PyResult<Vec<EntityId>> {
+        let polygon = SelectionPolygon::new(
+            points.into_iter().map(|p| p.0).collect(),
+            Tolerance::DEFAULT,
+        )
+        .map_err(CadError::from)
+        .py()?;
+        self.read(|cad| cad.select_window_polygon(&polygon))
+    }
+
+    /// Visible objects meeting a fence path (F, the fence lasso).
+    fn select_fence(&self, points: Vec<PyPoint>) -> PyResult<Vec<EntityId>> {
+        let path: Vec<_> = points.into_iter().map(|p| p.0).collect();
+        self.read(|cad| cad.select_fence(&path))
+    }
+
     /// Exact ordered TRIM/EXTEND fence picks; crossing uses two corners.
     #[pyo3(signature = (points, crossing = false))]
     fn fence_picks(

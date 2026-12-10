@@ -782,6 +782,12 @@ class MainWindow(QMainWindow):
         viewport.crossing_requested.connect(
             lambda ids, area: self.session.select(document, ids, crossing=area)
         )
+        viewport.polygon_requested.connect(
+            lambda ids, points: self.session.select(document, ids, polygon=points)
+        )
+        viewport.lasso_refused.connect(
+            lambda: self.runner.context.message(tr("The lasso crosses itself: draw it again."))
+        )
         viewport.deselect_requested.connect(lambda ids: self.session.deselect(document, ids))
         viewport.escape_pressed.connect(self.command_window.escape)
         viewport.context_requested.connect(
@@ -1017,6 +1023,7 @@ class MainWindow(QMainWindow):
         viewport.set_marker_color(values.marker_color)
         viewport.set_autosnap(values.autosnap)
         viewport.set_pickbox(values.pickbox)
+        viewport.set_lasso(values.lasso)
         viewport.set_wheel(values.zoom_factor, values.zoom_wheel_reversed)
         viewport.set_lineweights(values.lineweight_default, values.lineweight_scale / 100)
         viewport.show_transparency(self.session.transparency_display)
@@ -1398,12 +1405,16 @@ class MainWindow(QMainWindow):
             here = active is not None and document_id == active.id
             if event.point and here:
                 viewport.ask_point(
-                    event.base, event.drag, polygon=event.polygon, spatial=event.spatial
+                    event.base,
+                    event.drag,
+                    polygon=event.polygon,
+                    spatial=event.spatial,
+                    outline=event.outline,
                 )
             elif event.entity and here:
                 viewport.ask_entity(multiple=event.multiple)
             elif event.select and here:
-                viewport.ask_selection()
+                viewport.ask_selection(remove=event.remove)
             else:
                 viewport.end_point()
 

@@ -139,6 +139,10 @@ class Options:
     #: The pick box's half side, in pixels (PICKBOX): the cursor while a
     #: command selects objects, and how far from it a click picks.
     pickbox: int = PICK_PIXELS
+    #: Whether pressing in empty space and dragging draws a lasso
+    #: (AutoCAD's "Allow press and drag for Lasso"); off, it draws a
+    #: rectangle.
+    lasso: bool = True
 
     @property
     def crosshair(self) -> Crosshair:
@@ -180,7 +184,7 @@ SECTIONS: dict[str, tuple[str, ...]] = {
         "marker_size",
         "aperture",
     ),
-    "selection": ("pickbox",),
+    "selection": ("pickbox", "lasso"),
     "graphics": ("graphics_card", "renderer", "antialias"),
 }
 #: The settings kept as a check box's state.
@@ -191,6 +195,7 @@ SWITCHES = (
     "autosnap_magnet",
     "autosnap_tooltip",
     "aperture_box",
+    "lasso",
 )
 #: The settings kept under ``options/``; language and theme keep their own
 #: keys, shared with the Tools menu (ADR 0029 D5).
@@ -443,6 +448,13 @@ class OptionsDialog(QDialog):
                 [(self.pickbox_label, pickbox_box)],
                 [self.pickbox_help],
             )
+            self.lasso_group = QGroupBox()
+            self.lasso = QCheckBox()
+            self.lasso.setObjectName("lasso")
+            self.lasso.toggled.connect(self._changed)
+            self.lasso_help = QLabel()
+            self.lasso_help.setWordWrap(True)
+            self._group(rows, self.lasso_group, [(None, self.lasso)], [self.lasso_help])
         elif key == "user_preferences":
             self.zoom_group = QGroupBox()
             self.zoom_wheel_reversed = QCheckBox()
@@ -861,6 +873,15 @@ class OptionsDialog(QDialog):
                 "alone; the crosshair comes back when the selection ends."
             )
         )
+        self.lasso_group.setTitle(tr("Selection modes"))
+        self.lasso.setText(tr("Allow press and drag for Lasso"))
+        self.lasso_help.setText(
+            tr(
+                "Press in empty space and drag: to the right, a window lasso; to the left, "
+                "a crossing lasso; Space cycles window, crossing and fence. Off, the drag "
+                "draws a rectangle."
+            )
+        )
         self.session_group.setTitle(tr("This session"))
         self.session_card_label.setText(tr("Graphics card"))
         self.session_driver_label.setText(tr("Driver"))
@@ -944,6 +965,7 @@ class OptionsDialog(QDialog):
             self.marker_size_spin.setValue(self.pending.marker_size)
             self.aperture_spin.setValue(self.pending.aperture)
             self.pickbox_spin.setValue(self.pending.pickbox)
+            self.lasso.setChecked(self.pending.lasso)
         finally:
             self._filling = False
         self.apply_button.setEnabled(self.pending != self.applied)
@@ -1110,6 +1132,7 @@ class OptionsDialog(QDialog):
             marker_size=self.marker_size_spin.value(),
             aperture=self.aperture_spin.value(),
             pickbox=self.pickbox_spin.value(),
+            lasso=self.lasso.isChecked(),
             **{self._field_name(field): field.value() for field in self._color_fields()},
         )
         self.apply_button.setEnabled(self.pending != self.applied)

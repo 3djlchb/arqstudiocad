@@ -282,6 +282,10 @@ class CommandPrompt(Event):
     polygon: tuple[tuple[float, float], ...] = ()
     spatial: bool = False
     select: bool = False
+    #: How ``polygon`` is drawn ("window", "crossing" or "fence"), and
+    #: whether a select prompt removes what is selected.
+    outline: str = "crossing"
+    remove: bool = False
 
 
 @dataclass(frozen=True, slots=True)

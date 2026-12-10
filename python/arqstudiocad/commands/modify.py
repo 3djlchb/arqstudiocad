@@ -20,7 +20,7 @@ ends.
 """
 
 from collections.abc import Callable, Generator
-from typing import Any
+from typing import Any, Literal
 
 from arqstudiocad.commands import (
     Background,
@@ -68,73 +68,16 @@ type Ids = tuple[int, ...]
 type Selecting = Generator[Prompt | Background, Any, Ids]
 
 
-def select_objects(
-    ctx: CommandContext, document: CadDocument, *, edits: bool = True, windows: bool = False
-) -> Selecting:
+def select_objects(ctx: CommandContext, document: CadDocument, *, edits: bool = True) -> Selecting:
     """The entities to edit: the selection, or what the user selects now.
     Those on locked layers are left out when the command ``edits`` them;
     an inquiry keeps them, as AutoCAD's. Empty if nothing is left."""
     if not ctx.session.selection(document):
-        options = [Option("ALL", tr("All")), Option("L", tr("Last")), Option("P", tr("Previous"))]
-        if windows:
-            options += [
-                Option("C", tr("Crossing")),
-                Option("W", tr("Window")),
-                Option("CP", tr("Crossing polygon")),
-            ]
-        while (answer := (yield ctx.select(tr("Select objects"), options))) is not None:
-            if answer == "CP":
-                points = [(yield ctx.point(tr("Specify first polygon point")))]
-                while True:
-                    point = yield ctx.point(
-                        tr("Specify next polygon point or press Enter to finish"),
-                        base=points[-1],
-                        options=[Option("U", tr("Undo"))],
-                        optional=True,
-                        polygon=tuple(points),
-                    )
-                    if point == "U":
-                        if len(points) > 1:
-                            points.pop()
-                        else:
-                            ctx.message(tr("Nothing to undo."))
-                    elif point is None:
-                        break
-                    else:
-                        points.append(point)
-                try:
-                    found = tuple(document.select_crossing_polygon(points))
-                except InvalidGeometryError:
-                    ctx.message(
-                        tr(
-                            "Invalid crossing polygon: use at least three corners "
-                            "without self-crossings."
-                        )
-                    )
-                    continue
-                ctx.session.select(document, found, polygon=tuple(points))
-                ctx.message(tr("{count} found", count=len(found)))
-                continue
-            if answer in ("C", "W"):
-                first = yield ctx.point(tr("Specify first corner"))
-                second = yield ctx.point(tr("Specify opposite corner"), base=first)
-                area = CadBounds2(first, second)
-                found = tuple(document.select_window(area, crossing=answer == "C"))
-                ctx.session.select(document, found, crossing=area if answer == "C" else None)
-                ctx.message(tr("{count} found", count=len(found)))
-                continue
-            if answer == "ALL":
-                found = _all(document)
-            elif answer == "L":
-                found = _all(document)[-1:]
-            else:
-                # What still exists and can be selected.
-                selectable = set(_all(document))
-                found = tuple(
-                    i for i in ctx.remembered.get(_previous(document), ()) if i in selectable
-                )
-            ctx.session.select(document, found)
-            ctx.message(tr("{count} found", count=len(found)))
+        ctx.session.begin_selection_history(document)
+        try:
+            yield from _select(ctx, document)
+        finally:
+            ctx.session.end_selection_history(document)
     chosen = ctx.session.selection(document)
     if not edits:
         return chosen
@@ -144,6 +87,135 @@ def select_objects(
         ctx.message(locked_message(len(on_locked)))
         ctx.session.deselect(document, on_locked)
     return tuple(i for i in chosen if i not in on_locked)
+
+
+def _selection_options() -> list[Option]:
+    """What every "Select objects" takes typed, besides clicks, windows
+    and lassos in the viewport, as AutoCAD's."""
+    return [
+        Option("W", tr("Window")),
+        Option("C", tr("Crossing")),
+        Option("WP", tr("Window polygon")),
+        Option("CP", tr("Crossing polygon")),
+        Option("F", tr("Fence")),
+        Option("ALL", tr("All")),
+        Option("L", tr("Last")),
+        Option("P", tr("Previous")),
+        Option("A", tr("Add")),
+        Option("R", tr("Remove")),
+        Option("U", tr("Undo")),
+    ]
+
+
+def _select(ctx: CommandContext, document: CadDocument) -> Generator[Prompt, Any, None]:
+    """Selects until Enter: in the viewport, or by a typed option. Remove
+    turns selecting into removing until Add; Undo takes back the last
+    operation."""
+    remove = False
+    while True:
+        message = tr("Remove objects") if remove else tr("Select objects")
+        answer = yield ctx.select(message, _selection_options(), remove=remove)
+        if answer is None:
+            return
+        if answer in ("A", "R"):
+            remove = answer == "R"
+            continue
+        if answer == "U":
+            if not ctx.session.undo_selection(document):
+                ctx.message(tr("Nothing to undo."))
+            continue
+        typed = yield from _typed_selection(ctx, document, answer)
+        if typed is None:
+            continue
+        found, area, polygon = typed
+        ctx.message(tr("{count} found", count=len(found)))
+        if remove:
+            ctx.session.deselect(document, found)
+        else:
+            ctx.session.select(document, found, crossing=area, polygon=polygon)
+
+
+type Typed = tuple[Ids, CadBounds2 | None, tuple[Point, ...] | None]
+
+
+def _typed_selection(
+    ctx: CommandContext, document: CadDocument, answer: str
+) -> Generator[Prompt, Any, Typed | None]:
+    """What a typed option of "Select objects" finds; with a crossing's
+    window or polygon, which STRETCH reads. ``None`` if it found nothing
+    it could use (a polygon crossing itself, said so)."""
+    if answer in ("W", "C"):
+        crossing = answer == "C"
+        first = yield ctx.point(tr("Specify first corner"))
+        second = yield ctx.point(
+            tr("Specify opposite corner"),
+            base=first,
+            drag=Drag("crossing" if crossing else "window", band=False),
+        )
+        area = CadBounds2(first, second)
+        found = tuple(document.select_window(area, crossing=crossing))
+        return found, area if crossing else None, None
+    if answer in ("WP", "CP", "F"):
+        points = yield from _outline(ctx, answer)
+        if answer == "F":
+            return tuple(document.select_fence(points)), None, None
+        try:
+            if answer == "WP":
+                return tuple(document.select_window_polygon(points)), None, None
+            return tuple(document.select_crossing_polygon(points)), None, tuple(points)
+        except InvalidGeometryError:
+            ctx.message(
+                tr("Invalid crossing polygon: use at least three corners without self-crossings.")
+                if answer == "CP"
+                else tr(
+                    "Invalid window polygon: use at least three corners without self-crossings."
+                )
+            )
+            return None
+    if answer == "ALL":
+        return _all(document), None, None
+    if answer == "L":
+        return _all(document)[-1:], None, None
+    # Previous: what still exists and can be selected.
+    selectable = set(_all(document))
+    previous = ctx.remembered.get(_previous(document), ())
+    return tuple(i for i in previous if i in selectable), None, None
+
+
+def _outline(ctx: CommandContext, answer: str) -> Generator[Prompt, Any, list[Point]]:
+    """The corners of a window polygon (WP), a crossing polygon (CP) or the
+    points of a fence (F), until Enter; Undo takes back the last one."""
+    fence = answer == "F"
+    outline: Literal["window", "crossing", "fence"] = (
+        "fence" if fence else "window" if answer == "WP" else "crossing"
+    )
+    points: list[Point] = [
+        (
+            yield ctx.point(
+                tr("Specify first fence point") if fence else tr("Specify first polygon point")
+            )
+        )
+    ]
+    while True:
+        point = yield ctx.point(
+            tr("Specify next fence point or press Enter to finish")
+            if fence
+            else tr("Specify next polygon point or press Enter to finish"),
+            base=points[-1],
+            options=[Option("U", tr("Undo"))],
+            optional=True,
+            polygon=tuple(points),
+            outline=outline,
+        )
+        if point is None:
+            return points
+        if point == "U":
+            if len(points) > 1:
+                points.pop()
+            else:
+                ctx.message(tr("Nothing to undo."))
+        else:
+            points.append(point)
 
 
 def erase(ctx: CommandContext) -> CommandScript:

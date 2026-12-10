@@ -154,6 +154,7 @@ nothing.
 | User preferences | Zoom | Reverse wheel zoom (ZOOMWHEEL), Zoom factor in percent per notch (default 25, today's step) |
 | User preferences | Right-click in model space | With nothing selected: Show the context menu, or Repeat the last command; During a command: Acts as Enter |
 | Selection | Pickbox size | Pickbox size (PICKBOX), 1–20 px, default 4 (D6; maintainer, 2026-12-10) |
+| Selection | Selection modes | Allow press and drag for Lasso, default on; off, a drag draws a rectangle (ADR 0016 D3; maintainer, 2026-12-10) |
 
 **Notes on these settings:**
 

@@ -6,7 +6,8 @@ the interface go through it, never around it, so every change becomes an
 event. It has no Qt.
 """
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import NamedTuple
 
@@ -31,6 +32,13 @@ from arqstudiocad.events import (
 )
 from arqstudiocad.i18n import tr
 from arqstudiocad.points import Point
+
+#: A selection with its crossing windows and polygons, for Undo.
+type _Snapshot = tuple[
+    tuple[int, ...],
+    dict[int, tuple[CadBounds2, ...]],
+    dict[int, tuple[tuple[Point, ...], ...]],
+]
 
 
 class NavigationDisplay(NamedTuple):
@@ -58,6 +66,9 @@ class Session:
         # Crossing windows per selected entity; absent means selected whole.
         self._crossing: dict[int, dict[int, list[CadBounds2]]] = {}
         self._polygons: dict[int, dict[int, list[tuple[Point, ...]]]] = {}
+        # While a command's "Select objects" is open: the selection before
+        # each operation, for its Undo.
+        self._history: dict[int, list[_Snapshot]] = {}
         #: How points are picked: running snaps, ORTHO, the cursor.
         self.drafting = Drafting(bus)
         # Whether transparency is shown (TRANSPARENCYDISPLAY, ADR 0048 D1):
@@ -245,6 +256,7 @@ class Session:
         self._selection.pop(document.id, None)
         self._crossing.pop(document.id, None)
         self._polygons.pop(document.id, None)
+        self._history.pop(document.id, None)
         self.bus.publish(DocumentClosed(document.id))
         if self._active == document:
             self._active = None
@@ -282,6 +294,16 @@ class Session:
         polygon: tuple[Point, ...] | None = None,
     ) -> None:
         """Adds entities to the selection of ``document`` (a click, a window)."""
+        with self._recorded(document.id):
+            self._select(document, entity_ids, crossing, polygon)
+
+    def _select(
+        self,
+        document: CadDocument,
+        entity_ids: Iterable[int],
+        crossing: CadBounds2 | None,
+        polygon: tuple[Point, ...] | None,
+    ) -> None:
         current = self.selection(document)
         if (
             crossing is None
@@ -310,6 +332,10 @@ class Session:
 
     def deselect(self, document: CadDocument, entity_ids: Iterable[int]) -> None:
         """Removes entities from the selection of ``document`` (Shift+click)."""
+        with self._recorded(document.id):
+            self._deselect(document, entity_ids)
+
+    def _deselect(self, document: CadDocument, entity_ids: Iterable[int]) -> None:
         removed = set(entity_ids)
         for i in removed:
             self._crossing.get(document.id, {}).pop(i, None)
@@ -324,6 +350,44 @@ class Session:
         self._crossing.pop(document.id, None)
         self._polygons.pop(document.id, None)
         self._set_selection(document.id, ())
+
+    def begin_selection_history(self, document: CadDocument) -> None:
+        """A command's "Select objects" opens: each selection operation from
+        now on can be undone, as AutoCAD's Undo option."""
+        self._history[document.id] = []
+
+    def end_selection_history(self, document: CadDocument) -> None:
+        """The prompt closed: no more undoing."""
+        self._history.pop(document.id, None)
+
+    def undo_selection(self, document: CadDocument) -> bool:
+        """The selection as it was before its last operation since
+        :meth:`begin_selection_history`; ``False`` if there was none."""
+        steps = self._history.get(document.id)
+        if not steps:
+            return False
+        selection, crossing, polygons = steps.pop()
+        self._crossing[document.id] = {i: list(a) for i, a in crossing.items()}
+        self._polygons[document.id] = {i: list(p) for i, p in polygons.items()}
+        self._set_selection(document.id, selection)
+        return True
+
+    def _snapshot(self, document_id: int) -> _Snapshot:
+        return (
+            self._selection.get(document_id, ()),
+            {i: tuple(a) for i, a in self._crossing.get(document_id, {}).items()},
+            {i: tuple(p) for i, p in self._polygons.get(document_id, {}).items()},
+        )
+
+    @contextmanager
+    def _recorded(self, document_id: int) -> Iterator[None]:
+        """Runs a selection operation; while a history is open, remembers
+        the state before it if it changed anything."""
+        steps = self._history.get(document_id)
+        before = self._snapshot(document_id) if steps is not None else None
+        yield
+        if steps is not None and before is not None and before != self._snapshot(document_id):
+            steps.append(before)
 
     def _set_selection(self, document_id: int, entity_ids: tuple[int, ...]) -> None:
         provenances = (self._crossing.get(document_id), self._polygons.get(document_id))
