@@ -549,7 +549,9 @@ class Viewport(QWidget):
         if self._dragged.kind in ("rectangle", "stretch", "ellipse", "array_rect", "spline"):
             return None  # drawn from candidate geometry, not a rigid transform
         (bx, by), (tx, ty) = self._base, self._target
-        world = _world_transform(self._dragged.kind, (0.0, 0.0), (tx - bx, ty - by))
+        world = _world_transform(
+            self._dragged.kind, (0.0, 0.0), (tx - bx, ty - by), self._dragged.reference
+        )
         if world is None:
             return None
         # From the screen to the XY plane about the base point, the drag
@@ -1915,10 +1917,14 @@ class _SurfaceWatch(QObject):
         self.deleteLater()
 
 
-def _world_transform(kind: str, base: Point, target: Point) -> QTransform | None:
+def _world_transform(
+    kind: str, base: Point, target: Point, reference: float | None = None
+) -> QTransform | None:
     """The transform of the XY plane a drag from ``base`` to ``target``
     applies: moving, rotating, scaling or mirroring about the line between
-    them. None where they coincide and only a move has a meaning."""
+    them. With a ``reference`` (ROTATE's and SCALE's Reference), a rotation
+    turns from that angle and a scale divides by that length. None where
+    they coincide and only a move has a meaning."""
     (bx, by), (tx, ty) = base, target
     if kind == "move":
         return QTransform.fromTranslate(tx - bx, ty - by)
@@ -1929,9 +1935,10 @@ def _world_transform(kind: str, base: Point, target: Point) -> QTransform | None
     t.translate(bx, by)
     direction = math.atan2(ty - by, tx - bx)
     if kind == "rotate":
-        t.rotateRadians(direction)
+        t.rotateRadians(direction - (reference or 0.0))
     elif kind == "scale":
-        t.scale(distance, distance)
+        factor = distance / reference if reference else distance
+        t.scale(factor, factor)
     else:  # mirror about the line from base to target
         t.rotateRadians(direction)
         t.scale(1.0, -1.0)

@@ -462,7 +462,7 @@ class CommandContext:
     def distance(
         self,
         message: str,
-        base: tuple[float, float],
+        base: tuple[float, float] | None,
         options: Sequence[Option] = (),
         default: float | None = None,
         drag: Drag | None = None,
@@ -470,14 +470,16 @@ class CommandContext:
     ) -> Prompt:
         """A prompt for a distance from ``base`` (a radius, a scale factor);
         yield it to get a positive float, the key of one of ``options``, or
-        ``None`` for Enter if it is ``optional``."""
+        ``None`` for Enter if it is ``optional``. Without a ``base`` a point
+        picked or typed is sent as it is, ``(x, y)``: the first of two that
+        show a distance (SCALE's reference length)."""
         shown = None if default is None else f"{default:.10g}"
         return Prompt(message, "distance", tuple(options), shown, base, optional, drag)
 
     def angle(
         self,
         message: str,
-        base: tuple[float, float],
+        base: tuple[float, float] | None,
         default: float | None = None,
         drag: Drag | None = None,
         options: Sequence[Option] = (),
@@ -488,7 +490,9 @@ class CommandContext:
         ``base``; yield it to get radians, the key of one of ``options``, or
         ``None`` for Enter if it is ``optional``. ``default`` is in
         radians. A point's direction is measured from ``angle_base``, as a
-        typed angle is."""
+        typed angle is. Without a ``base`` a point picked or typed is sent
+        as it is, ``(x, y)``: the first of two that show an angle (ROTATE's
+        reference angle)."""
         shown = None if default is None else f"{math.degrees(default):.10g}"
         return Prompt(
             message, "angle", tuple(options), shown, base, optional, drag, angle_base=angle_base

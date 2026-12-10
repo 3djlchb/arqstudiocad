@@ -222,7 +222,8 @@ Clicking a grip makes it **hot** (red). Its first mode is **Stretch**
 (a line's end moves, a circle's quadrant changes the radius, a midpoint or
 center moves the entity); **Space or Enter** cycles **Stretch → Move →
 Rotate → Scale → Mirror** around the hot grip, with the options Base point,
-Copy (each pick makes a copy), Undo and eXit. Every grip edit is one undo
+Copy (each pick makes a copy), Undo and eXit, and Reference in Rotate and
+Scale (see D8's update). Every grip edit is one undo
 step; with Copy, the copies made in one session of the grip are one step.
 
 Details settled when building it (step 2.5.7): grips show only while no
@@ -246,6 +247,21 @@ transform the whole polyline.
 `ERASE`, with AutoCAD's aliases (`L`, `C`, `A`, `M`, `CO`/`CP`, `RO`, `SC`,
 `MI`, `E`). The core gains `copy_entities`. Commands that combine operations
 use groups (ADR 0011 D3.9).
+
+Update (2026-12-09, maintainer): `ROTATE` and `SCALE` take AutoCAD's whole
+flow. ROTATE first says how angles go (`ANGDIR=counterclockwise
+ANGBASE=0`); after the base point, `Specify rotation angle
+[Copy/Reference] <0>` or `Specify scale factor [Copy/Reference] <1>`, the
+last answer the default. **Copy** turns or scales a copy and leaves the
+source, the copy and its change one undo step; typed again, the source
+itself. **Reference**: the reference angle or length, typed or shown by
+two points (the first anywhere, the second from it), then the new one,
+typed, shown from the base point, with the preview turning from the
+reference or growing by the ratio, or with **Points** by two points
+anywhere; the objects turn by the difference or grow by the ratio. Every
+reference and new value is remembered as the next default. The Rotate
+and Scale grip modes offer Reference too, after Undo as AutoCAD's: once
+given, each answer is the new angle or length, until the mode changes.
 
 ### D9 — Command names in Spanish *(maintainer)*
 
