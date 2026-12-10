@@ -9,7 +9,8 @@ import math
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QEvent, QSettings
+from PySide6.QtCore import QEvent, QSettings, Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QDialog
 from pytestqt.qtbot import QtBot
 from test_point_input import from_origin, history, mouse, plan
@@ -42,6 +43,7 @@ from arqstudiocad.ui.drafting_settings_dialog import (
     DraftingSettingsDialog,
 )
 from arqstudiocad.ui.main_window import (
+    POLAR_ADDITIONAL_OFF_SETTING,
     POLAR_ADDITIONAL_SETTING,
     POLAR_INCREMENT_SETTING,
     POLAR_SETTING,
@@ -262,7 +264,7 @@ def test_the_status_bar_switch_and_its_angles(window: MainWindow) -> None:
     bar = window.drafting_bar
     drafting = window.session.drafting
     assert bar.polar_action.isChecked() and bar.polar_action.shortcut().toString() == "F10"
-    assert [a.text() for a in bar.polar_menu.actions()][:8] == [
+    assert [a.text() for a in bar.polar_menu.actions()][:9] == [
         "90°",
         "45°",
         "30°",
@@ -271,6 +273,7 @@ def test_the_status_bar_switch_and_its_angles(window: MainWindow) -> None:
         "15°",
         "10°",
         "5°",
+        "1°",
     ]
     assert bar.increment_actions[90.0].isChecked()
     bar.increment_actions[45.0].trigger()
@@ -278,6 +281,9 @@ def test_the_status_bar_switch_and_its_angles(window: MainWindow) -> None:
     assert [d for d, a in bar.increment_actions.items() if a.isChecked()] == [45.0]
     bar.increment_actions[45.0].trigger()  # chosen again: stays checked
     assert [d for d, a in bar.increment_actions.items() if a.isChecked()] == [45.0]
+    bar.increment_actions[1.0].trigger()  # the finest
+    assert drafting.polar_increment == math.radians(1.0)
+    bar.increment_actions[45.0].trigger()
     bar.ortho_action.trigger()  # F8: ORTHO on turns POLAR off
     assert bar.ortho_action.isChecked() and not bar.polar_action.isChecked()
     bar.polar_action.trigger()
@@ -339,6 +345,16 @@ def test_an_additional_angle_is_tracked_alone_when_used() -> None:
     assert near_axis is not None and near_axis.labels[0][2] == 0.0
 
 
+def test_an_additional_angle_turned_off_is_not_tracked() -> None:
+    at_33 = (100.0 * math.cos(math.radians(33.0)), 100.0 * math.sin(math.radians(33.0)) + 1.0)
+    at_40 = (100.0 * math.cos(math.radians(40.0)), 100.0 * math.sin(math.radians(40.0)) + 1.0)
+    both = (math.radians(33.0), math.radians(40.0))
+    settings = PolarSettings(QUARTER, both, use_additional=True, off=(math.radians(33.0),))
+    assert polar_track(at_33, settings) is None, "turned off"
+    tracked = polar_track(at_40, settings)
+    assert tracked is not None and tracked.labels[0][0::2] == ("POLAR", 40.0), "the other stays"
+
+
 def test_relative_angles_are_measured_from_the_last_segment() -> None:
     settings = PolarSettings(QUARTER, relative=True)
     segment = ((0.0, 0.0), (10.0, 10.0))  # 45°
@@ -385,6 +401,17 @@ def test_the_additional_angles_are_kept_within_a_turn_once_each() -> None:
     assert len(d.polar_settings.additional) == 2, "unchanged"
 
 
+def test_only_listed_angles_are_kept_turned_off() -> None:
+    d = Drafting(EventBus())
+    listed = (math.radians(33.0), math.radians(40.0))
+    d.set_polar_settings(
+        PolarSettings(QUARTER, listed, off=(math.radians(40.0) - math.tau, math.radians(50.0)))
+    )
+    assert d.polar_settings.off == pytest.approx((math.radians(40.0),)), "50° is not listed"
+    with pytest.raises(ValueError, match="not finite"):
+        d.set_polar_settings(PolarSettings(QUARTER, listed, off=(math.inf,)))
+
+
 def test_the_additional_angles_are_kept_in_degrees() -> None:
     angles = (math.radians(33.0), math.radians(127.5))
     assert additional_angles_text(angles) == "33.0,127.5"
@@ -411,7 +438,7 @@ def test_the_tab_shows_the_settings_and_ok_gives_them(qtbot: QtBot, drafting: Dr
     assert dialog.tabs.currentIndex() == 0 and dialog.tabs.tabText(0) == "Polar Tracking"
     assert dialog.polar_box.isChecked()
     assert dialog.increment_box.currentText() == "45"
-    assert [dialog.increment_box.itemText(i) for i in range(8)] == [
+    assert [dialog.increment_box.itemText(i) for i in range(dialog.increment_box.count())] == [
         "90",
         "45",
         "30",
@@ -420,15 +447,16 @@ def test_the_tab_shows_the_settings_and_ok_gives_them(qtbot: QtBot, drafting: Dr
         "15",
         "10",
         "5",
+        "1",
     ]
-    assert [dialog.additional_list.item(0).text()] == ["33"]
+    assert [dialog.additional_list.item(0).text()] == ["33°"]
     assert not dialog.additional_box.isChecked()
     assert dialog.relative.isChecked() and dialog.orthogonal_only.isChecked()
     dialog.increment_box.setCurrentText("7.5")
-    dialog.additional_box.setChecked(True)
-    dialog.new_angle.click()
-    dialog.additional_list.item(1).setText("-10")
-    dialog.new_angle.click()  # left empty: left out
+    dialog.angle_field.setText("-10")
+    dialog.add_angle.click()
+    assert dialog.additional_list.item(1).text() == "350°", "within a turn"
+    assert dialog.additional_box.isChecked(), "adding one uses them"
     dialog.all_polar.setChecked(True)
     dialog.absolute.setChecked(True)
     dialog.polar_box.setChecked(False)
@@ -459,28 +487,105 @@ def test_an_increment_that_is_none_keeps_the_window_open(
     assert drafting.polar and drafting.polar_increment == QUARTER, "nothing given"
 
 
-def test_an_additional_angle_that_is_none_keeps_it_open(qtbot: QtBot, drafting: Drafting) -> None:
+def test_an_angle_edited_into_none_keeps_it_open(qtbot: QtBot, drafting: Drafting) -> None:
+    drafting.set_polar_settings(PolarSettings(QUARTER, (math.radians(33.0),)))
     dialog = DraftingSettingsDialog(drafting)
     qtbot.addWidget(dialog)
-    dialog.new_angle.click()
-    dialog.additional_list.item(0).setText("north")
+    dialog.additional_list.item(0).setText("north")  # edited by a double click
     dialog.accept()
     assert dialog.result() != QDialog.DialogCode.Accepted
     assert dialog.problem.text() == "Not an angle: north"
     assert dialog.additional_list.currentRow() == 0
-    assert drafting.polar_settings.additional == ()
+    assert drafting.polar_settings.additional == (math.radians(33.0),), "nothing given"
 
 
-def test_new_stops_at_ten_and_delete_removes(qtbot: QtBot, drafting: Drafting) -> None:
+def test_an_edited_angle_is_read_with_or_without_its_degree_sign(
+    qtbot: QtBot, drafting: Drafting
+) -> None:
+    drafting.set_polar_settings(PolarSettings(QUARTER, (math.radians(33.0), math.radians(40.0))))
     dialog = DraftingSettingsDialog(drafting)
     qtbot.addWidget(dialog)
-    assert not dialog.delete_angle.isEnabled()
-    for _ in range(10):
-        dialog.new_angle.click()
-    assert dialog.additional_list.count() == 10 and not dialog.new_angle.isEnabled()
+    dialog.additional_list.item(0).setText("34")
+    dialog.additional_list.item(1).setText(" 41.5 ° ")
+    dialog.accept()
+    assert drafting.polar_settings.additional == pytest.approx(
+        (math.radians(34.0), math.radians(41.5))
+    )
+
+
+def add(dialog: DraftingSettingsDialog, text: str) -> None:
+    dialog.angle_field.setText(text)
+    dialog.add_angle.click()
+
+
+def test_add_takes_the_typed_angle_and_empties_the_field(qtbot: QtBot, drafting: Drafting) -> None:
+    dialog = DraftingSettingsDialog(drafting, tab=POLAR_TAB)
+    qtbot.addWidget(dialog)
+    assert dialog.additional_list.count() == 0
+    assert not dialog.add_angle.isEnabled(), "nothing typed yet"
+    assert dialog.angle_count.text() == "0 of 10"
+    dialog.angle_field.setText("33.5")
+    assert dialog.add_angle.isEnabled()
+    dialog.add_angle.click()
+    assert [dialog.additional_list.item(0).text()] == ["33.5°"]
+    assert dialog.angle_field.text() == "", "ready for the next"
+    assert dialog.additional_box.isChecked()
+    assert dialog.angle_count.text() == "1 of 10"
+    dialog.accept()
+    assert drafting.polar_settings.additional == (math.radians(33.5),)
+    assert drafting.polar_settings.use_additional
+
+
+def test_enter_in_the_field_adds_and_does_not_close(qtbot: QtBot, drafting: Drafting) -> None:
+    dialog = DraftingSettingsDialog(drafting, tab=POLAR_TAB)
+    qtbot.addWidget(dialog)
+    dialog.show()
+    qtbot.waitExposed(dialog)
+    dialog.angle_field.setFocus()
+    QTest.keyClicks(dialog.angle_field, "12")
+    QTest.keyClick(dialog.angle_field, Qt.Key.Key_Return)
+    QTest.keyClicks(dialog.angle_field, "48")
+    QTest.keyClick(dialog.angle_field, Qt.Key.Key_Enter)
+    assert dialog.isVisible() and dialog.result() != QDialog.DialogCode.Accepted
+    texts = [dialog.additional_list.item(i).text() for i in range(dialog.additional_list.count())]
+    assert texts == ["12°", "48°"]
+
+
+def test_add_refuses_what_is_no_new_angle(qtbot: QtBot, drafting: Drafting) -> None:
+    dialog = DraftingSettingsDialog(drafting)
+    qtbot.addWidget(dialog)
+    add(dialog, "north")
+    assert dialog.problem.text() == "Not an angle: north"
+    assert dialog.additional_list.count() == 0 and dialog.angle_field.text() == "north"
+    add(dialog, "30")
+    add(dialog, "390")  # 30° again, a turn on
+    assert dialog.problem.text() == "That angle is in the list already."
+    assert dialog.additional_list.count() == 1
+    add(dialog, "45")
+    assert dialog.problem.text() == "", "said once, then cleared"
+
+
+def test_add_stops_at_ten_and_delete_removes_the_selected(qtbot: QtBot, drafting: Drafting) -> None:
+    dialog = DraftingSettingsDialog(drafting)
+    qtbot.addWidget(dialog)
+    for degrees in range(10):
+        add(dialog, str(degrees + 1))
+    assert dialog.additional_list.count() == 10
+    dialog.angle_field.setText("50")
+    assert not dialog.add_angle.isEnabled()
+    dialog.add_angle.click()  # Enter would still try
+    dialog._add_typed_angle()
+    assert dialog.problem.text() == "Up to 10 additional angles."
+    assert dialog.additional_list.count() == 10
+    dialog.additional_list.clearSelection()
+    assert not dialog.delete_angle.isEnabled(), "nothing selected"
     dialog.additional_list.setCurrentRow(3)
+    assert dialog.delete_angle.isEnabled()
     dialog.delete_angle.click()
-    assert dialog.additional_list.count() == 9 and dialog.new_angle.isEnabled()
+    assert dialog.additional_list.count() == 9
+    assert "4°" not in [dialog.additional_list.item(i).text() for i in range(9)]
+    assert dialog.angle_count.text() == "9 of 10"
+    assert dialog.add_angle.isEnabled()
 
 
 def test_the_tab_in_spanish(qtbot: QtBot, drafting: Drafting) -> None:
@@ -491,6 +596,9 @@ def test_the_tab_in_spanish(qtbot: QtBot, drafting: Drafting) -> None:
         assert dialog.tabs.tabText(0) == "Rastreo polar"
         assert dialog.polar_box.text() == "Rastreo polar activado (F10)"
         assert dialog.relative.text() == "Relativo al último segmento"
+        assert dialog.additional_box.text() == "Usar ángulos adicionales"
+        assert dialog.add_angle.text() == "&Añadir"
+        assert dialog.angle_count.text() == "0 de 10"
     finally:
         set_language("en")
 
@@ -534,6 +642,69 @@ def test_relative_polar_in_a_line(window: MainWindow, tmp_path: Path) -> None:
     assert line.end == pytest.approx((30.0 - 10.0 / math.sqrt(2), 230.0 + 10.0 / math.sqrt(2)))
 
 
+def custom_texts(window: MainWindow) -> list[str]:
+    return [a.text() for a in window.drafting_bar.custom_actions.values()]
+
+
+def test_the_polar_menu_lists_the_users_angles_each_switched_alone(window: MainWindow) -> None:
+    bar = window.drafting_bar
+    drafting = window.session.drafting
+    assert bar.custom_actions == {} and not bar._custom_separator.isVisible()
+    at_33, at_127 = math.radians(33.0), math.radians(127.5)
+    drafting.set_polar_settings(PolarSettings(QUARTER, (at_33, at_127), use_additional=True))
+    assert custom_texts(window) == ["33° (C)", "127.5° (C)"]
+    actions = bar.polar_menu.actions()
+    assert actions.index(bar.custom_actions[at_33]) > actions.index(bar.increment_actions[1.0])
+    assert actions[-1] is bar.polar_settings_action, "still the last"
+    assert all(a.isCheckable() and a.isChecked() for a in bar.custom_actions.values())
+    bar.custom_actions[at_33].trigger()  # off: 127.5° stays on
+    assert drafting.polar_settings.off == (at_33,)
+    assert drafting.polar_settings.use_additional
+    assert not bar.custom_actions[at_33].isChecked() and bar.custom_actions[at_127].isChecked()
+    bar.custom_actions[at_33].trigger()  # on again
+    assert not drafting.polar_settings.off
+    # All unchecked while the additional angles are not used; one turned
+    # on uses them, the others as they were.
+    drafting.set_polar_settings(
+        PolarSettings(QUARTER, (at_33, at_127), use_additional=False, off=(at_127,))
+    )
+    assert not any(a.isChecked() for a in bar.custom_actions.values())
+    bar.custom_actions[at_33].trigger()
+    assert drafting.polar_settings.use_additional and drafting.polar_settings.off == (at_127,)
+    assert bar.custom_actions[at_33].isChecked() and not bar.custom_actions[at_127].isChecked()
+    drafting.set_polar_settings(PolarSettings(QUARTER))
+    assert bar.custom_actions == {}
+    assert bar.polar_menu.actions()[-1] is bar.polar_settings_action
+
+
+def test_the_users_angles_in_spanish(window: MainWindow) -> None:
+    window.session.drafting.set_polar_settings(PolarSettings(QUARTER, (math.radians(22.5),)))
+    try:
+        set_language("es")
+        window.drafting_bar.retranslate()
+        assert custom_texts(window) == ["22.5° (P)"]
+    finally:
+        set_language("en")
+        window.drafting_bar.retranslate()
+
+
+def test_each_angles_check_box_in_the_tab(qtbot: QtBot, drafting: Drafting) -> None:
+    at_33, at_40 = math.radians(33.0), math.radians(40.0)
+    drafting.set_polar_settings(PolarSettings(QUARTER, (at_33, at_40), True, off=(at_40,)))
+    dialog = DraftingSettingsDialog(drafting)
+    qtbot.addWidget(dialog)
+    first, second = dialog.additional_list.item(0), dialog.additional_list.item(1)
+    assert first.checkState() == Qt.CheckState.Checked
+    assert second.checkState() == Qt.CheckState.Unchecked
+    add(dialog, "50")
+    assert dialog.additional_list.item(2).checkState() == Qt.CheckState.Checked, "added: on"
+    first.setCheckState(Qt.CheckState.Unchecked)
+    second.setCheckState(Qt.CheckState.Checked)
+    dialog.accept()
+    assert drafting.polar_settings.off == (at_33,)
+    assert drafting.polar_settings.additional[1:] == pytest.approx((at_40, math.radians(50.0)))
+
+
 def test_the_tabs_settings_are_kept(qtbot: QtBot, tmp_path: Path) -> None:
     def settings() -> QSettings:
         return QSettings(str(tmp_path / "settings.ini"), QSettings.Format.IniFormat)
@@ -542,6 +713,7 @@ def test_the_tabs_settings_are_kept(qtbot: QtBot, tmp_path: Path) -> None:
         math.radians(15.0),
         (math.radians(33.0), math.radians(127.5)),
         use_additional=True,
+        off=(math.radians(127.5),),
         relative=True,
         track_all=True,
     )
@@ -549,6 +721,7 @@ def test_the_tabs_settings_are_kept(qtbot: QtBot, tmp_path: Path) -> None:
     qtbot.addWidget(first)
     first.session.drafting.set_polar_settings(chosen)
     assert settings().value(POLAR_ADDITIONAL_SETTING) == "33.0,127.5"
+    assert settings().value(POLAR_ADDITIONAL_OFF_SETTING) == "127.5"
     second = MainWindow(ui=QuietUi(), settings=settings())
     qtbot.addWidget(second)
     assert second.session.drafting.polar_settings == chosen

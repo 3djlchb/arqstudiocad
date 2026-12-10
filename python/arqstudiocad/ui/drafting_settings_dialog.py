@@ -1,8 +1,11 @@
 """Drafting Settings (DSETTINGS), as AutoCAD's, with two of its tabs.
 
 - **Polar Tracking** (milestone 02.17): whether polar tracking is on
-  (F10); its increment angle, AutoCAD's eight offered or any typed; the
-  additional angles, up to ten, and whether they are used; whether object
+  (F10); its increment angle, the status bar's nine offered or any typed;
+  the additional angles, up to ten, typed in a field and added with Add or
+  Enter, shown in degrees, each with its own check box to turn it off and
+  on, edited by a double click, removed with Delete, and whether they are
+  used, which adding one turns on (maintainer, 2026-12-10); whether object
   snap tracking follows only the horizontal and the vertical or every
   polar angle; whether angles are measured from the X axis or from the
   last segment.
@@ -17,7 +20,8 @@ the window open, saying which. Cancel leaves everything as it was."""
 
 import math
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
@@ -28,6 +32,7 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QListWidget,
     QListWidgetItem,
     QPushButton,
@@ -54,6 +59,13 @@ OBJECT_SNAP_TAB = "object_snap"
 
 def _degrees_text(radians: float) -> str:
     return number_locale().toString(round(math.degrees(radians), 9), "g", 10)
+
+
+def _degrees_from_text(text: str) -> float | None:
+    """An angle in degrees as typed or shown in the list, ``33.5`` or
+    ``33.5°``; None if it is not a finite number."""
+    number = parse_number(text.strip().removesuffix("°").strip())
+    return number if number is not None and math.isfinite(number) else None
 
 
 class DraftingSettingsDialog(QDialog):
@@ -134,27 +146,44 @@ class DraftingSettingsDialog(QDialog):
         for degrees in POLAR_INCREMENTS:
             self.increment_box.addItem(number_locale().toString(degrees, "g", 10))
         self.increment_box.setCurrentText(_degrees_text(polar.increment))
-        self.additional_box = QCheckBox(tr("Additional angles"))
+        self.additional_box = QCheckBox(tr("Use additional angles"))
         self.additional_box.setChecked(polar.use_additional)
+        # An angle typed here goes to the list with Add, or Enter.
+        self.angle_field = QLineEdit()
+        self.angle_field.setObjectName("additional_angle_field")
+        self.angle_field.setPlaceholderText(tr("e.g. 33.5"))
+        self.angle_field.installEventFilter(self)
+        self.angle_field.textChanged.connect(lambda _text: self._enable_angle_buttons())
+        self.add_angle = QPushButton(tr("&Add"))
+        self.add_angle.setAutoDefault(False)
+        self.add_angle.clicked.connect(self._add_typed_angle)
         self.additional_list = QListWidget()
         self.additional_list.setObjectName("additional_angles")
         for angle in polar.additional:
-            self._add_angle(_degrees_text(angle))
-        self.new_angle = QPushButton(tr("&New"))
-        self.new_angle.clicked.connect(self._new_angle)
+            self._add_angle(angle, angle not in polar.off)
+        self.additional_list.itemSelectionChanged.connect(self._enable_angle_buttons)
         self.delete_angle = QPushButton(tr("&Delete"))
+        self.delete_angle.setAutoDefault(False)
         self.delete_angle.clicked.connect(self._delete_angle)
+        self.angle_count = QLabel()
+        self.angle_count.setObjectName("additional_angle_count")
         self._enable_angle_buttons()
 
         angles = QGroupBox(tr("Polar Angle Settings"))
         grid = QGridLayout(angles)
-        grid.addWidget(QLabel(tr("Increment angle:")), 0, 0)
-        grid.addWidget(self.increment_box, 1, 0)
-        grid.addWidget(self.additional_box, 2, 0)
-        grid.addWidget(self.additional_list, 3, 0, 3, 1)
-        grid.addWidget(self.new_angle, 3, 1)
+        grid.addWidget(QLabel(tr("Increment angle:")), 0, 0, 1, 2)
+        grid.addWidget(self.increment_box, 1, 0, 1, 2)
+        grid.addWidget(self.additional_box, 2, 0, 1, 2)
+        typed = QHBoxLayout()
+        typed.addWidget(QLabel(tr("Angle:")))
+        typed.addWidget(self.angle_field, 1)
+        typed.addWidget(QLabel("°"))
+        grid.addLayout(typed, 3, 0)
+        grid.addWidget(self.add_angle, 3, 1)
+        grid.addWidget(self.additional_list, 4, 0, 3, 1)
         grid.addWidget(self.delete_angle, 4, 1)
-        grid.setRowStretch(5, 1)
+        grid.addWidget(self.angle_count, 5, 1)
+        grid.setRowStretch(6, 1)
 
         self.orthogonal_only = QRadioButton(tr("Track orthogonally only"))
         self.all_polar = QRadioButton(tr("Track using all polar angle settings"))
@@ -196,29 +225,74 @@ class DraftingSettingsDialog(QDialog):
         layout.addWidget(self.problem)
         return page
 
-    def _add_angle(self, text: str) -> QListWidgetItem:
-        item = QListWidgetItem(text)
-        item.setFlags(item.flags() | Qt.ItemFlag.ItemIsEditable)
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802 (Qt API)
+        """Enter in the angle field adds the angle, not OK."""
+        if (
+            watched is self.angle_field
+            and event.type() == QEvent.Type.KeyPress
+            and isinstance(event, QKeyEvent)
+            and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+        ):
+            self._add_typed_angle()
+            return True
+        return super().eventFilter(watched, event)
+
+    def _add_angle(self, radians: float, on: bool = True) -> QListWidgetItem:
+        """An additional angle in the list, within a turn, in degrees,
+        checked while it is tracked; a double click edits it."""
+        item = QListWidgetItem(_degrees_text(radians % math.tau) + "°")
+        item.setFlags(item.flags() | Qt.ItemFlag.ItemIsEditable | Qt.ItemFlag.ItemIsUserCheckable)
+        item.setCheckState(Qt.CheckState.Checked if on else Qt.CheckState.Unchecked)
         self.additional_list.addItem(item)
         return item
 
-    def _new_angle(self) -> None:
-        """New: an empty angle, edited in place, as AutoCAD's."""
-        item = self._add_angle("")
+    def _listed_degrees(self) -> list[float | None]:
+        return [
+            _degrees_from_text(self.additional_list.item(row).text())
+            for row in range(self.additional_list.count())
+        ]
+
+    def _add_typed_angle(self) -> None:
+        """Add: the angle typed goes to the list, and the additional
+        angles are used; the field empties for the next one. One that is
+        not an angle, is listed already or past the tenth says why."""
+        text = self.angle_field.text()
+        if not text.strip():
+            self.angle_field.setFocus()
+            return
+        degrees = _degrees_from_text(text)
+        if degrees is None:
+            self.problem.setText(tr("Not an angle: {text}", text=text.strip()))
+            self.angle_field.selectAll()
+            return
+        if self.additional_list.count() >= MAX_ADDITIONAL:
+            self.problem.setText(tr("Up to {count} additional angles.", count=MAX_ADDITIONAL))
+            return
+        listed = [d % 360.0 for d in self._listed_degrees() if d is not None]
+        if any(math.isclose(degrees % 360.0, d, abs_tol=1e-9) for d in listed):
+            self.problem.setText(tr("That angle is in the list already."))
+            self.angle_field.selectAll()
+            return
+        self.problem.clear()
+        item = self._add_angle(math.radians(degrees))
         self.additional_list.setCurrentItem(item)
-        self.additional_list.editItem(item)
+        self.additional_box.setChecked(True)
+        self.angle_field.clear()
+        self.angle_field.setFocus()
         self._enable_angle_buttons()
 
     def _delete_angle(self) -> None:
+        """Delete: the selected angle leaves the list."""
         row = self.additional_list.currentRow()
-        if row >= 0:
+        if row >= 0 and self.additional_list.currentItem().isSelected():
             self.additional_list.takeItem(row)
         self._enable_angle_buttons()
 
     def _enable_angle_buttons(self) -> None:
         count = self.additional_list.count()
-        self.new_angle.setEnabled(count < MAX_ADDITIONAL)
-        self.delete_angle.setEnabled(count > 0)
+        self.add_angle.setEnabled(count < MAX_ADDITIONAL and bool(self.angle_field.text().strip()))
+        self.delete_angle.setEnabled(bool(self.additional_list.selectedItems()))
+        self.angle_count.setText(tr("{count} of {limit}", count=count, limit=MAX_ADDITIONAL))
 
     def polar_chosen(self) -> PolarSettings | None:
         """The Polar Tracking tab's choice; None, saying why, when an
@@ -234,22 +308,26 @@ class DraftingSettingsDialog(QDialog):
             self.increment_box.setFocus()
             return None
         additional = []
+        off = []
         for row in range(self.additional_list.count()):
             item = self.additional_list.item(row)
             text = item.text().strip()
             if not text:
                 continue
-            angle = parse_number(text)
-            if angle is None or not math.isfinite(angle):
+            angle = _degrees_from_text(text)
+            if angle is None:
                 self.problem.setText(tr("Not an angle: {text}", text=text))
                 self.tabs.setCurrentIndex(0)
                 self.additional_list.setCurrentItem(item)
                 return None
             additional.append(math.radians(angle))
+            if item.checkState() != Qt.CheckState.Checked:
+                off.append(math.radians(angle))
         return PolarSettings(
             math.radians(increment),
             tuple(additional),
             use_additional=self.additional_box.isChecked(),
+            off=tuple(off),
             relative=self.relative.isChecked(),
             track_all=self.all_polar.isChecked(),
         )

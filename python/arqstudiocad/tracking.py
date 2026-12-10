@@ -89,7 +89,9 @@ class PolarSettings:
     """Polar tracking's angles, as AutoCAD's ``POLARANG``, ``POLARADDANG``
     and ``POLARMODE``, in radians: the ``increment``, whose multiples are
     tracked; the ``additional`` angles, tracked alone, not their multiples,
-    when ``use_additional``; whether they are measured ``relative`` to the
+    when ``use_additional``, but for those ``off``, kept in the list and
+    turned off one by one (maintainer, 2026-12-10); whether they are
+    measured ``relative`` to the
     last segment rather than the X axis; and whether object snap tracking
     follows them (``track_all``) rather than only the horizontal and the
     vertical."""
@@ -97,6 +99,7 @@ class PolarSettings:
     increment: float = math.pi / 2
     additional: tuple[float, ...] = ()
     use_additional: bool = False
+    off: tuple[float, ...] = ()
     relative: bool = False
     track_all: bool = False
 
@@ -264,7 +267,7 @@ def _polar(
     nearest = below if angle - below <= above - angle else above
     if polar.use_additional:
         for extra in polar.additional:
-            if _apart(extra, angle) < _apart(nearest, angle):
+            if extra not in polar.off and _apart(extra, angle) < _apart(nearest, angle):
                 nearest = extra
     direction = _direction(start + nearest)
     dx, dy = direction

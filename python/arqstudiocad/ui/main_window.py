@@ -154,6 +154,9 @@ POLAR_INCREMENT_SETTING = "polar_increment"
 #: whether object snap tracking follows every polar angle.
 POLAR_ADDITIONAL_SETTING = "polar_additional"
 POLAR_USE_ADDITIONAL_SETTING = "polar_use_additional"
+#: The additional angles turned off one by one, in degrees, as
+#: POLAR_ADDITIONAL_SETTING (maintainer, 2026-12-10).
+POLAR_ADDITIONAL_OFF_SETTING = "polar_additional_off"
 POLAR_RELATIVE_SETTING = "polar_relative"
 OTRACK_POLAR_SETTING = "otrack_polar"
 #: Initial height of the command window, in pixels.
@@ -845,6 +848,9 @@ class MainWindow(QMainWindow):
         additional = additional_angles_from_text(settings.value(POLAR_ADDITIONAL_SETTING))
         if additional is not None:
             polar_settings = replace(polar_settings, additional=additional)
+        off = additional_angles_from_text(settings.value(POLAR_ADDITIONAL_OFF_SETTING))
+        if off is not None:
+            polar_settings = replace(polar_settings, off=off)
 
         def switch(key: str, kept: bool) -> bool:
             value = settings.value(key)
@@ -871,6 +877,7 @@ class MainWindow(QMainWindow):
             self._settings.setValue(
                 POLAR_ADDITIONAL_SETTING, additional_angles_text(polar.additional)
             )
+            self._settings.setValue(POLAR_ADDITIONAL_OFF_SETTING, additional_angles_text(polar.off))
             self._settings.setValue(POLAR_USE_ADDITIONAL_SETTING, polar.use_additional)
             self._settings.setValue(POLAR_RELATIVE_SETTING, polar.relative)
             self._settings.setValue(OTRACK_POLAR_SETTING, polar.track_all)
