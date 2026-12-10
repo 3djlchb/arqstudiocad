@@ -139,8 +139,10 @@ def test_read_only_entities_can_be_erased_not_edited(tmp_path: Path) -> None:
         "31",
         "0",
     ]
-    # A POINT is still read-only (texts transform since ADR 0022).
-    codes += ["0", "POINT", "8", "0", "10", "5", "20", "5", "30", "0"]
+    # A POINT out of the plan is still read-only (texts transform since ADR
+    # 0022, points in the plan since 2026-12-10).
+    codes += ["0", "POINT", "8", "0", "10", "5", "20", "5", "30", "0", "210", "1", "220", "0"]
+    codes += ["230", "0"]
     codes += ["0", "ENDSEC", "0", "EOF", ""]
     path = tmp_path / "punto.dxf"
     path.write_text("\n".join(codes), encoding="ascii")

@@ -135,8 +135,9 @@ def test_objects_on_locked_layers_are_left_out() -> None:
 
 def test_objects_that_cannot_be_transformed_yet_stop_the_command(tmp_path: Path) -> None:
     path = tmp_path / "point.dxf"
+    # A point out of the plan: its normal along X.
     codes = ["0", "SECTION", "2", "ENTITIES", "0", "POINT", "8", "0", "10", "1", "20", "1"]
-    codes += ["30", "0", "0", "ENDSEC", "0", "EOF", ""]
+    codes += ["30", "0", "210", "1", "220", "0", "230", "0", "0", "ENDSEC", "0", "EOF", ""]
     path.write_text("\n".join(codes), encoding="ascii")
     h = Harness()
     document = h.session.open_document(path)
@@ -147,6 +148,42 @@ def test_objects_that_cannot_be_transformed_yet_stop_the_command(tmp_path: Path)
     assert h.runner.active is None
     h.run("ERASE")
     assert document.get_entities() == [], "erasing works on every kind"
+
+
+def test_move_takes_hatches_and_points_along(tmp_path: Path) -> None:
+    """A selection holding a hatch moved, copied and rotated, not refused
+    (maintainer, 2026-12-10)."""
+    path = tmp_path / "hatch.dxf"
+    codes = ["0", "SECTION", "2", "ENTITIES"]
+    codes += ["0", "LINE", "8", "0", "10", "0", "20", "0", "30", "0", "11", "10", "21", "0"]
+    codes += ["31", "0", "0", "POINT", "8", "0", "10", "5", "20", "5", "30", "0"]
+    codes += ["0", "HATCH", "8", "0", "10", "0", "20", "0", "30", "0", "210", "0", "220", "0"]
+    codes += ["230", "1", "2", "SOLID", "70", "1", "71", "0", "91", "1", "92", "2", "72", "0"]
+    codes += ["73", "1", "93", "4", "10", "0", "20", "0", "10", "2", "20", "0", "10", "2"]
+    codes += ["20", "2", "10", "0", "20", "2", "97", "0", "75", "0", "76", "1", "98", "0"]
+    codes += ["0", "ENDSEC", "0", "EOF", ""]
+    path.write_text("\n".join(codes), encoding="ascii")
+    h = Harness()
+    document = h.session.open_document(path)
+    ids = [e.id for e in document.get_entities()]
+    hatch = next(e.id for e in document.get_entities() if e.kind == "HATCH")
+
+    def hatch_box() -> tuple[float, float, float, float]:
+        box = document.get_entity(hatch).bounds
+        assert box is not None
+        return (box.min[0], box.min[1], box.max[0], box.max[1])
+
+    h.session.select(document, ids)
+    h.run("MOVE", "0,0", "100,50")
+    assert h.runner.active is None
+    assert not any("cannot be transformed" in m for m in h.messages())
+    assert hatch_box() == pytest.approx((100.0, 50.0, 102.0, 52.0))
+    h.session.select(document, [hatch])
+    h.run("COPY", "0,0", "0,10", "")
+    assert len(document.get_entities()) == 4, "a copy of the hatch"
+    h.session.select(document, [hatch])
+    h.run("ROTATE", "100,50", "90")
+    assert hatch_box() == pytest.approx((98.0, 50.0, 100.0, 52.0))
 
 
 def blocks(tmp_path: Path, attribute: bool = False) -> Path:

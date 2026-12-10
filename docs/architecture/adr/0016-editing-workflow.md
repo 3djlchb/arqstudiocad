@@ -31,12 +31,18 @@ milestone 2.7 to here, transformed **as a whole**:
   and column spacing taken where the transformation takes it.
 - LWPOLYLINE: vertices and bulges (a mirror flips the bulges' sign); its
   elevation is kept.
+- Since 2026-12-10 (maintainer), the simple kinds the codec carries
+  whole: **hatches** (boundaries, seed points, pattern angle, scale and
+  origin), **points**, **2D solids and traces** and **2D polylines** lying in
+  the plan; **3D polylines, 3D faces, rays and construction lines** wherever
+  they lie, in world coordinates. MOVE with a hatch in the selection had
+  stopped with "cannot be transformed yet: HATCH".
 - A copy is a new entity with the original's properties; links it cannot
   share (reactors, an extension dictionary, cached proxy graphics) are left
   out, and a block's attributes get handles of their own.
 
 Editing polyline vertices, exploding and editing a block's content stay in
-2.7. Every other kind (texts, hatches, dimensions…) can be selected, erased
+2.7. Every other kind (dimensions, leaders…) can be selected, erased
 and given another layer or color; transforming or copying one fails the
 whole operation with a clear message until its phase. Scaling is uniform.
 

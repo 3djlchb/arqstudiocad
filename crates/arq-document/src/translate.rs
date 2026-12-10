@@ -96,7 +96,7 @@ fn details(e: &EntityType) -> Vec<(String, String)> {
     }
 }
 
-/// Blocks and lightweight polylines drawn in plan, which move, rotate,
+/// Blocks, lightweight polylines and the simple kinds below, which move, rotate,
 /// scale, mirror and copy as a whole (ADR 0016, D1). A block array
 /// (MINSERT) too: its spacing follows the transformation
 /// ([`transform_whole`]).
@@ -114,6 +114,20 @@ pub(crate) fn is_whole_transformable(e: &EntityType) -> bool {
         | EntityType::Region(_)
         | EntityType::Body(_)
         | EntityType::Surface(_) => crate::acis::parsed(e).is_some(),
+        // Simple kinds the codec carries whole (maintainer, 2026-12-10):
+        // hatches with their boundaries, seeds and pattern, points, 2D
+        // solids (and traces) and 2D polylines in the plan; 3D polylines,
+        // 3D faces, rays and construction lines, in world coordinates,
+        // wherever they lie.
+        EntityType::Hatch(h) => plan_normal(h.normal.x, h.normal.y, h.normal.z).is_some(),
+        EntityType::Point(pt) => plan_normal(pt.normal.x, pt.normal.y, pt.normal.z).is_some(),
+        EntityType::Solid(s) => plan_normal(s.normal.x, s.normal.y, s.normal.z).is_some(),
+        EntityType::Polyline2D(p) => plan_normal(p.normal.x, p.normal.y, p.normal.z).is_some(),
+        EntityType::Polyline(_)
+        | EntityType::Polyline3D(_)
+        | EntityType::Face3D(_)
+        | EntityType::Ray(_)
+        | EntityType::XLine(_) => true,
         _ => false,
     }
 }

@@ -329,13 +329,14 @@ fn which_entities_transform_as_a_whole() {
 #[test]
 fn other_entities_are_refused() {
     let (mut doc, ids) = drawing_with(&[&minsert()]);
-    // A POINT is still refused; texts transform since ADR 0022, block
-    // arrays since their spacing follows.
+    // A POINT out of the plan is still refused; texts transform since ADR
+    // 0022, block arrays since their spacing follows, points in the plan
+    // since 2026-12-10.
+    let mut tilted = acadrust::Point::from_coords(1.0, 2.0, 0.0);
+    tilted.normal = acadrust::types::Vector3::new(1.0, 0.0, 0.0);
     let point = doc
         .cad_mut()
-        .add_entity(EntityType::Point(acadrust::Point::from_coords(
-            1.0, 2.0, 0.0,
-        )))
+        .add_entity(EntityType::Point(tilted))
         .unwrap()
         .value();
     let t = Transform2::translation(v(1.0, 0.0));
@@ -632,4 +633,207 @@ fn explode_drops_invisible_attributes() {
     let mut found: Vec<_> = texts(&doc).into_iter().map(|t| t.0).collect();
     found.sort();
     assert_eq!(found, ["C", "CONST"], "P7, invisible, is gone");
+}
+
+/// A solid-filled hatch on layer 0: a polyline square (0,0)-(2,2), its
+/// last side bulging out to (-1,1), and a seed point at (1,1).
+fn square_hatch() -> Vec<&'static str> {
+    vec![
+        "0", "HATCH", "8", "0", "10", "0", "20", "0", "30", "0", "210", "0", "220", "0", "230",
+        "1", "2", "SOLID", "70", "1", "71", "0", "91", "1", "92", "2", "72", "1", "73", "1", "93",
+        "4", "10", "0", "20", "0", "42", "0", "10", "2", "20", "0", "42", "0", "10", "2", "20",
+        "2", "42", "0", "10", "0", "20", "2", "42", "1", "97", "0", "75", "0", "76", "1", "98",
+        "1", "10", "1", "20", "1",
+    ]
+}
+
+/// A point, a 2D solid, a 2D polyline, a 3D polyline and a 3D face.
+fn simple_kinds() -> Vec<Vec<&'static str>> {
+    vec![
+        vec!["0", "POINT", "8", "0", "10", "3", "20", "4", "30", "0"],
+        vec![
+            "0", "SOLID", "8", "0", "10", "0", "20", "0", "11", "2", "21", "0", "12", "0", "22",
+            "1", "13", "2", "23", "1",
+        ],
+        vec![
+            "0", "POLYLINE", "8", "0", "66", "1", "10", "0", "20", "0", "30", "0", "70", "0", "0",
+            "VERTEX", "8", "0", "10", "1", "20", "1", "30", "0", "0", "VERTEX", "8", "0", "10",
+            "4", "20", "1", "30", "0", "0", "VERTEX", "8", "0", "10", "4", "20", "3", "30", "0",
+            "0", "SEQEND", "8", "0",
+        ],
+        vec![
+            "0", "POLYLINE", "8", "0", "66", "1", "10", "0", "20", "0", "30", "0", "70", "8", "0",
+            "VERTEX", "8", "0", "10", "-1", "20", "2", "30", "1", "70", "32", "0", "VERTEX", "8",
+            "0", "10", "3", "20", "5", "30", "2", "70", "32", "0", "SEQEND", "8", "0",
+        ],
+        vec![
+            "0", "3DFACE", "8", "0", "10", "5", "20", "5", "30", "0", "11", "7", "21", "5", "31",
+            "0", "12", "7", "22", "6", "32", "1", "13", "5", "23", "6", "33", "1",
+        ],
+    ]
+}
+
+/// Every point drawn for `id`: [`drawn_points`]' and the points and the
+/// filled triangles' corners besides.
+fn every_drawn_point(doc: &Document, id: EntityId) -> Vec<Point2> {
+    let mut points = drawn_points(doc, id);
+    for item in doc.drawing(id).unwrap() {
+        match item.shape {
+            Shape::Point(q) => points.push(q),
+            Shape::Triangle(corners) => points.extend(corners),
+            _ => {}
+        }
+    }
+    points
+}
+
+#[test]
+fn hatches_and_simple_kinds_are_drawn_where_the_transformation_puts_them() {
+    let hatch = square_hatch();
+    let simple = simple_kinds();
+    let mut all: Vec<&[&str]> = vec![&hatch];
+    all.extend(simple.iter().map(Vec::as_slice));
+    for (name, t) in transforms() {
+        let (mut doc, ids) = drawing_with(&all);
+        assert_eq!(ids.len(), 6);
+        for id in ids {
+            let kind = doc.entity(id).unwrap().kind();
+            assert!(doc.entity(id).unwrap().is_transformable(), "{kind}");
+            let before: Vec<_> = every_drawn_point(&doc, id)
+                .into_iter()
+                .map(|q| t.apply_point(q))
+                .collect();
+            assert!(!before.is_empty(), "{kind} is drawn");
+            doc.transform_entity(id, t).unwrap();
+            let after = every_drawn_point(&doc, id);
+            assert!(
+                same_points(&after, &before),
+                "{name} {kind}: {after:?} != {before:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_hatch_takes_its_seed_and_pattern_along() {
+    let (mut doc, ids) = drawing_with(&[&square_hatch()]);
+    let t = Transform2::rotation(p(0.0, 0.0), FRAC_PI_2)
+        .unwrap()
+        .then(Transform2::scaling(p(0.0, 0.0), 2.0).unwrap());
+    doc.transform_entity(ids[0], t).unwrap();
+    let Some(EntityType::Hatch(h)) = doc.cad().get_entity(acadrust::Handle::new(ids[0])) else {
+        panic!("not a hatch")
+    };
+    let seed = h.seed_points[0];
+    assert!(
+        (seed.x + 2.0).abs() < 1e-9 && (seed.y - 2.0).abs() < 1e-9,
+        "{seed:?}"
+    );
+    assert!(
+        (h.pattern_angle - FRAC_PI_2).abs() < 1e-9,
+        "{}",
+        h.pattern_angle
+    );
+    assert!((h.pattern_scale - 2.0).abs() < 1e-9, "{}", h.pattern_scale);
+}
+
+#[test]
+fn rays_and_construction_lines_move_and_turn() {
+    let (mut doc, _) = drawing_with(&[]);
+    let vector = |x, y| acadrust::types::Vector3::new(x, y, 0.0);
+    let ray = doc
+        .cad_mut()
+        .add_entity(EntityType::Ray(acadrust::entities::Ray::new(
+            vector(1.0, 0.0),
+            vector(1.0, 0.0),
+        )))
+        .unwrap()
+        .value();
+    let xline = doc
+        .cad_mut()
+        .add_entity(EntityType::XLine(acadrust::entities::XLine::new(
+            vector(0.0, 1.0),
+            vector(0.0, 1.0),
+        )))
+        .unwrap()
+        .value();
+    let t = Transform2::rotation(p(0.0, 0.0), FRAC_PI_2)
+        .unwrap()
+        .then(Transform2::translation(v(5.0, 0.0)));
+    for id in [ray, xline] {
+        assert!(doc.entity(id).unwrap().is_transformable());
+        doc.transform_entity(id, t).unwrap();
+        assert!(doc.copy_entity(id).is_ok());
+    }
+    let (base, direction) = match doc.cad().get_entity(acadrust::Handle::new(ray)) {
+        Some(EntityType::Ray(r)) => (r.base_point, r.direction),
+        other => panic!("not a ray: {other:?}"),
+    };
+    assert!(
+        (base.x - 5.0).abs() < 1e-9 && (base.y - 1.0).abs() < 1e-9,
+        "{base:?}"
+    );
+    assert!(
+        direction.x.abs() < 1e-9 && (direction.y - 1.0).abs() < 1e-9,
+        "{direction:?}"
+    );
+    let (base, direction) = match doc.cad().get_entity(acadrust::Handle::new(xline)) {
+        Some(EntityType::XLine(x)) => (x.base_point, x.direction),
+        other => panic!("not a construction line: {other:?}"),
+    };
+    assert!(
+        (base.x - 4.0).abs() < 1e-9 && base.y.abs() < 1e-9,
+        "{base:?}"
+    );
+    assert!(
+        (direction.x + 1.0).abs() < 1e-9 && direction.y.abs() < 1e-9,
+        "{direction:?}"
+    );
+}
+
+#[test]
+fn moved_hatches_and_simple_kinds_survive_saving() {
+    let hatch = square_hatch();
+    let simple = simple_kinds();
+    let mut all: Vec<&[&str]> = vec![&hatch];
+    all.extend(simple.iter().map(Vec::as_slice));
+    let (mut doc, ids) = drawing_with(&all);
+    let t = Transform2::rotation(p(1.0, 1.0), 0.6)
+        .unwrap()
+        .then(Transform2::translation(v(10.0, -4.0)));
+    let mut expected = Vec::new();
+    for id in &ids {
+        doc.transform_entity(*id, t).unwrap();
+        let copy = doc.copy_entity(*id).unwrap();
+        doc.transform_entity(copy, Transform2::translation(v(0.0, 20.0)))
+            .unwrap();
+        expected.push((
+            doc.entity(*id).unwrap().kind(),
+            every_drawn_point(&doc, *id),
+        ));
+        expected.push((
+            doc.entity(copy).unwrap().kind(),
+            every_drawn_point(&doc, copy),
+        ));
+    }
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["movido.dwg", "movido.dxf"] {
+        let path = dir.path().join(name);
+        doc.save(&path).unwrap();
+        let back = Document::open(&path).unwrap();
+        let found: Vec<_> = back
+            .entities()
+            .iter()
+            .map(|e| (e.kind(), every_drawn_point(&back, e.id())))
+            .collect();
+        assert_eq!(found.len(), expected.len(), "{name}");
+        for (kind, points) in &expected {
+            assert!(
+                found
+                    .iter()
+                    .any(|(k, f)| k == kind && same_points(f, points)),
+                "{name}: {kind} {points:?} not found back"
+            );
+        }
+    }
 }
