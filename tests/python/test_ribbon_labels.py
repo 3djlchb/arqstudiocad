@@ -145,8 +145,10 @@ def rows(image: QImage, red: bool) -> list[int]:
 
 @pytest.mark.parametrize("name", ["Insert Block", "Close Block Editor"])
 def test_every_large_icon_stands_at_one_height_and_its_name_fits(qtbot: QtBot, name: str) -> None:
-    # Its first word alone: one line, the same as its first line.
-    one, two = rendered(qtbot, name.split()[0]), rendered(qtbot, name)
+    # Its first line's letters as one word: one line, the same letters
+    # (whatever the font, their ink starts where the first line's does).
+    first = two_lines(name, QToolButton().fontMetrics()).split("\n")[0]
+    one, two = rendered(qtbot, first.replace(" ", "")), rendered(qtbot, name)
     assert one.height() == two.height() == LARGE_HEIGHT
     icon_one, icon_two = rows(one, red=True), rows(two, red=True)
     assert icon_one and icon_one == icon_two, "the icon at the same height"
@@ -156,7 +158,8 @@ def test_every_large_icon_stands_at_one_height_and_its_name_fits(qtbot: QtBot, n
     # single line stands, the second a line under it.
     assert text and min(text) > max(icon_two) and max(text) < LARGE_HEIGHT - 1
     tops = line_tops(text)
-    assert len(tops) == 2 and tops[0] == min(single)
+    # Within a pixel: where a line falls between pixels, its smoothing does.
+    assert len(tops) == 2 and abs(tops[0] - min(single)) <= 1
     assert tops[1] - tops[0] >= QFontMetrics(QToolButton().font()).height() - 3
 
 
