@@ -2,8 +2,9 @@
 AutoCAD's preset views, PLAN from above again; LWDISPLAY, which shows or
 hides the drawing's lineweights (ADR 0047); TRANSPARENCYDISPLAY, which
 shows or hides transparency in every drawing (ADR 0048); PAN, which pans
-with the left button, and NAVVCUBE and NAVBAR, which show or hide the view
-cube and the navigation bar (ADR 0050).
+with the left button; NAVVCUBE, NAVBAR, VPCONTROL and UCSICON, which show
+or hide the view cube, the navigation bar, the viewport controls and the
+world axes (ADR 0050).
 
 The views are wireframe, projected by the core. In every view a picked
 point falls on the XY plane, except where the view sees it edge on (Front,
@@ -114,7 +115,7 @@ def navvcube(ctx: CommandContext) -> CommandScript:
     """NAVVCUBE, AutoCAD's: shows or hides the view cube in every viewport
     (ADR 0050 D1), the user's setting."""
     session = ctx.session
-    choice = yield ctx.choose(*_on_off(session.navigation_display[0]))
+    choice = yield ctx.choose(*_on_off(session.navigation_display.view_cube))
     session.set_navigation_display(view_cube=choice == "ON")
 
 
@@ -122,8 +123,34 @@ def navbar(ctx: CommandContext) -> CommandScript:
     """NAVBAR, AutoCAD's: shows or hides the navigation bar in every
     viewport (ADR 0050 D1), the user's setting."""
     session = ctx.session
-    choice = yield ctx.choose(*_on_off(session.navigation_display[1]))
+    choice = yield ctx.choose(*_on_off(session.navigation_display.navigation_bar))
     session.set_navigation_display(navigation_bar=choice == "ON")
+
+
+def vpcontrol(ctx: CommandContext) -> CommandScript:
+    """VPCONTROL, AutoCAD's system variable (ADR 0050 D1): shows (1) or
+    hides (0) the viewport controls top left in every viewport, the
+    user's setting."""
+    session = ctx.session
+    while True:
+        value = yield ctx.number(
+            tr("Enter new value for VPCONTROL"),
+            default=1 if session.navigation_display.viewport_controls else 0,
+            zero=True,
+        )
+        if value in (0, 1):
+            break
+        ctx.message(tr("VPCONTROL is 0 (viewport controls hidden) or 1 (shown)."))
+    session.set_navigation_display(viewport_controls=value == 1)
+
+
+def ucsicon(ctx: CommandContext) -> CommandScript:
+    """UCSICON, AutoCAD's, ON and OFF only (ADR 0050 D1): shows or hides
+    the world axes at the origin in every viewport, the user's setting.
+    Its other options wait for user coordinate systems (ADR 0024 D5)."""
+    session = ctx.session
+    choice = yield ctx.choose(*_on_off(session.navigation_display.world_axes))
+    session.set_navigation_display(world_axes=choice == "ON")
 
 
 #: The view commands, with AutoCAD's alias.
@@ -169,6 +196,8 @@ VIEW_COMMANDS = (
     Command("PAN", pan, ("P",)),
     Command("NAVVCUBE", navvcube),
     Command("NAVBAR", navbar),
+    Command("VPCONTROL", vpcontrol),
+    Command("UCSICON", ucsicon),
 )
 
 __all__ = ["EDGE_ON", "VIEWS", "VIEW_COMMANDS", "view_titles"]

@@ -361,22 +361,22 @@ def test_panning_drags_with_the_left_button_and_selects_nothing(qtbot: QtBot) ->
 
 def test_navvcube_and_navbar_set_the_users_settings() -> None:
     h = Harness()
-    assert h.session.navigation_display == (True, True), "shown at first, as AutoCAD's"
+    assert h.session.navigation_display == (True,) * 4, "shown at first, as AutoCAD's"
     h.run("NAVVCUBE")
     assert h.prompt().text == "Enter an option [ON/OFF] <ON>:", "the setting's default"
     h.run("OFF")
-    assert h.session.navigation_display == (False, True)
+    assert h.session.navigation_display[:2] == (False, True)
     h.run("NAVBAR", "OFF", "NAVBAR", "OFF")
-    assert h.session.navigation_display == (False, False)
+    assert h.session.navigation_display[:2] == (False, False)
     said = [e for e in h.events if isinstance(e, NavigationDisplayChanged)]
     assert said == [
-        NavigationDisplayChanged(False, True),
-        NavigationDisplayChanged(False, False),
+        NavigationDisplayChanged(False, True, True, True),
+        NavigationDisplayChanged(False, False, True, True),
     ], "once for each change"
     h.run("NAVVCUBE")
     assert h.prompt().text == "Enter an option [ON/OFF] <OFF>:", "off now"
     h.run("ON")
-    assert h.session.navigation_display == (True, False)
+    assert h.session.navigation_display[:2] == (True, False)
     assert h.document.undo_history == [] and not h.document.is_modified, "no edit"
 
 
@@ -416,22 +416,25 @@ def test_every_viewport_and_the_view_menu_follow_the_settings(
 ) -> None:
     window = window_with(qtbot, settings)
     first = window.viewports[window.session.new_document().id]
-    assert first.navigation_shown == (True, True)
-    assert window._view_cube_action.isChecked() and window._navigation_bar_action.isChecked()
-    window._view_cube_action.trigger()
-    assert window.session.navigation_display == (False, True)
-    assert first.navigation_shown == (False, True)
+    assert first.navigation_shown == (True,) * 4
+    assert (
+        window.display_actions["view_cube"].isChecked()
+        and window.display_actions["navigation_bar"].isChecked()
+    )
+    window.display_actions["view_cube"].trigger()
+    assert window.session.navigation_display[:2] == (False, True)
+    assert first.navigation_shown[:2] == (False, True)
     window.runner.execute("NAVBAR")
     window.runner.execute("OFF")
-    assert not window._navigation_bar_action.isChecked(), "the menu shows the command's"
+    assert not window.display_actions["navigation_bar"].isChecked(), "the menu shows the command's"
     second = window.viewports[window.session.new_document().id]
-    assert second.navigation_shown == (False, False), "a drawing opened later"
+    assert second.navigation_shown[:2] == (False, False), "a drawing opened later"
     settings.sync()
     again = window_with(qtbot, QSettings(settings.fileName(), QSettings.Format.IniFormat))
-    assert again.session.navigation_display == (False, False), "kept"
-    assert not again._view_cube_action.isChecked()
+    assert again.session.navigation_display[:2] == (False, False), "kept"
+    assert not again.display_actions["view_cube"].isChecked()
     settings.setValue(VIEW_CUBE_SETTING, "maybe")
     settings.setValue(NAVIGATION_BAR_SETTING, "maybe")
     settings.sync()
     third = window_with(qtbot, QSettings(settings.fileName(), QSettings.Format.IniFormat))
-    assert third.session.navigation_display == (True, True), "unknown: shown, as at first"
+    assert third.session.navigation_display == (True,) * 4, "unknown: shown, as at first"

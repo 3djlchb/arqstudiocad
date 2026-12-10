@@ -162,12 +162,15 @@ class TransparencyDisplayChanged(Event):
 
 @dataclass(frozen=True, slots=True)
 class NavigationDisplayChanged(Event):
-    """The view cube or the navigation bar was shown or hidden (NAVVCUBE,
-    NAVBAR, ADR 0050 D1): the user's settings, the same in every viewport,
-    no edit of any drawing."""
+    """The view cube, the navigation bar, the viewport controls or the world
+    axes were shown or hidden (NAVVCUBE, NAVBAR, VPCONTROL, UCSICON, ADR
+    0050 D1): the user's settings, the same in every viewport, no edit of
+    any drawing. What shows now, all four."""
 
     view_cube: bool
     navigation_bar: bool
+    viewport_controls: bool
+    world_axes: bool
 
 
 @dataclass(frozen=True, slots=True)

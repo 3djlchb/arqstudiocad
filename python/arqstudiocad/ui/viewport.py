@@ -55,7 +55,10 @@ them is never a selection nor a picked point, and the cursor is an arrow
 over them: a face, a top corner or a compass letter sets its preset view;
 Home sees the model from the SW isometric, all of it; Zoom Extents zooms
 to the extents; Pan asks for PAN (:attr:`Viewport.pan_requested`), which
-pans with the left button (:meth:`Viewport.set_panning`).
+pans with the left button (:meth:`Viewport.set_panning`). In its top left
+corner are the viewport controls, AutoCAD's ``[-][Top · Parallel][2D
+Wireframe]`` (ADR 0050 D2): a click on one asks for its menu
+(:attr:`Viewport.menu_requested`), which the window opens.
 """
 
 import contextlib
@@ -150,6 +153,7 @@ from arqstudiocad.ui.overlay import paint as paint_overlay
 from arqstudiocad.ui.view_cube import Controls, Hit, State, Target
 from arqstudiocad.ui.view_cube import controls as navigation_controls
 from arqstudiocad.ui.view_cube import hit as control_hit
+from arqstudiocad.ui.viewport_menus import BUILT_STYLES, DEFAULT_STYLE, bracket_words
 from arqstudiocad.ui.world_axes import world_axes_overlay
 
 #: LWDEFAULT at first: the width of a lineweight ``Default``, in millimetres
@@ -376,6 +380,9 @@ class Viewport(QWidget):
     gpu_stopped = Signal(str)
     #: The navigation bar's Pan was clicked: PAN starts, or ends if it runs.
     pan_requested = Signal()
+    #: A viewport control was clicked (ADR 0050 D2): which menu of
+    #: ``view_cube.MENUS``, and where it opens, in global coordinates.
+    menu_requested = Signal(str, QPoint)
 
     def __init__(
         self,
@@ -457,6 +464,12 @@ class Viewport(QWidget):
         # (PAN), and the controls as last drawn, for what they show.
         self._show_cube = True
         self._show_bar = True
+        # The viewport controls top left and the world axes (ADR 0050 D1,
+        # D2), the menu open from them, and the visual style chosen there.
+        self._show_controls = True
+        self._show_axes = True
+        self._open_menu: str | None = None
+        self._visual_style = DEFAULT_STYLE
         self._control_hover: Target | None = None
         self._panning = False
         self._controls: tuple[State, Controls] | None = None
@@ -523,19 +536,43 @@ class Viewport(QWidget):
             self.setCursor(self._rest_cursor())
         self.update()
 
-    def show_navigation(self, cube: bool, bar: bool) -> None:
-        """Shows or hides the view cube and the navigation bar (ADR 0050
-        D1)."""
-        if (cube, bar) == (self._show_cube, self._show_bar):
+    def show_navigation(
+        self, cube: bool, bar: bool, controls: bool = True, axes: bool = True
+    ) -> None:
+        """Shows or hides the view cube, the navigation bar, the viewport
+        controls and the world axes (ADR 0050 D1)."""
+        if (cube, bar, controls, axes) == self.navigation_shown:
             return
         self._show_cube, self._show_bar = cube, bar
+        self._show_controls, self._show_axes = controls, axes
         self._control_hover = None
         self.update()
 
     @property
-    def navigation_shown(self) -> tuple[bool, bool]:
-        """Whether the view cube and the navigation bar show."""
-        return self._show_cube, self._show_bar
+    def navigation_shown(self) -> tuple[bool, bool, bool, bool]:
+        """Whether the view cube, the navigation bar, the viewport controls
+        and the world axes show."""
+        return self._show_cube, self._show_bar, self._show_controls, self._show_axes
+
+    @property
+    def visual_style(self) -> str:
+        """The visual style chosen in the viewport controls (ADR 0050 D2),
+        one of ``viewport_menus.BUILT_STYLES``: each draws what is drawn
+        today."""
+        return self._visual_style
+
+    def set_visual_style(self, style: str) -> None:
+        if style not in BUILT_STYLES:
+            raise ValueError(f"visual style {style!r} is not built")
+        if style != self._visual_style:
+            self._visual_style = style
+            self.update()
+
+    def set_open_menu(self, menu: str | None) -> None:
+        """Lights the bracket whose menu is open, or none."""
+        if menu != self._open_menu:
+            self._open_menu = menu
+            self.update()
 
     def zoom(self, factor: float) -> None:
         """Zooms about the middle of the view."""
@@ -850,7 +887,7 @@ class Viewport(QWidget):
         if event.button() == Qt.MouseButton.LeftButton:
             found = self.control_at(event.position())
             if found is not None:
-                self._activate(found.target)
+                self._activate(found)
                 event.accept()
                 return
         if event.button() == Qt.MouseButton.MiddleButton or (
@@ -1526,13 +1563,16 @@ class Viewport(QWidget):
         the CPU image, or drawn by the GPU."""
         origin, axes = self.view.world_axes
         ratio = self.devicePixelRatioF()
-        out = world_axes_overlay(
-            (origin[0] / ratio, origin[1] / ratio),
-            axes,
-            self.width(),
-            self.height(),
-            self.view.background,
-        )
+        if self._show_axes:
+            out = world_axes_overlay(
+                (origin[0] / ratio, origin[1] / ratio),
+                axes,
+                self.width(),
+                self.height(),
+                self.view.background,
+            )
+        else:
+            out = Overlay()
         text = rgba(self.palette().text().color())
         if self._selected:
             self._outline_strokes(out, self._selected, rgba(SELECTED), 2.0)
@@ -1604,7 +1644,7 @@ class Viewport(QWidget):
                 )
             )
             self._aperture_items(out, crosshair)
-        if self._show_cube or self._show_bar:
+        if self._show_cube or self._show_bar or self._show_controls:
             out.items.extend(self._navigation().items)
         return out
 
@@ -1625,6 +1665,10 @@ class Viewport(QWidget):
             panning=self._panning,
             cube=self._show_cube,
             bar=self._show_bar,
+            brackets=(
+                bracket_words(self.view.view, self._visual_style) if self._show_controls else ()
+            ),
+            menu=self._open_menu,
         )
         if self._controls is None or self._controls[0] != state:
             self._controls = (state, navigation_controls(state, self.font()))
@@ -1632,7 +1676,7 @@ class Viewport(QWidget):
 
     def control_at(self, position: QPointF) -> Hit | None:
         """The cube's or the bar's control under ``position``, if any."""
-        if not (self._show_cube or self._show_bar):
+        if not (self._show_cube or self._show_bar or self._show_controls):
             return None
         return control_hit(self._navigation().hits, (position.x(), position.y()))
 
@@ -1661,10 +1705,15 @@ class Viewport(QWidget):
         self._set_hover(None)
         return True
 
-    def _activate(self, target: Target) -> None:
+    def _activate(self, found: Hit) -> None:
         """Does what a click on a control asks."""
-        kind, name = target
-        if kind == "view" and name is not None:
+        kind, name = found.target
+        if kind == "menu" and name is not None:
+            # Under its bracket, from its left edge.
+            left = min(x for x, _ in found.polygon)
+            bottom = max(y for _, y in found.polygon)
+            self.menu_requested.emit(name, self.mapToGlobal(QPointF(left, bottom).toPoint()))
+        elif kind == "view" and name is not None:
             self.set_view(name)
         elif kind == "home":
             self.home()

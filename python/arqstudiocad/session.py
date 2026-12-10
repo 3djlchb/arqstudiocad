@@ -8,6 +8,7 @@ event. It has no Qt.
 
 from collections.abc import Callable, Iterable
 from pathlib import Path
+from typing import NamedTuple
 
 from arqstudiocad.core import CadApplication, CadBounds2, CadChangeSet, CadDocument
 from arqstudiocad.drafting import Drafting
@@ -30,6 +31,16 @@ from arqstudiocad.events import (
 )
 from arqstudiocad.i18n import tr
 from arqstudiocad.points import Point
+
+
+class NavigationDisplay(NamedTuple):
+    """What shows over model space, each the user's (ADR 0050 D1): all of
+    it at first, as AutoCAD."""
+
+    view_cube: bool = True
+    navigation_bar: bool = True
+    viewport_controls: bool = True
+    world_axes: bool = True
 
 
 class Session:
@@ -55,9 +66,10 @@ class Session:
         # Whether the menu bar shows in the Ribbon layout (MENUBAR, ADR 0049
         # D5): the user's, shown at first.
         self._menu_bar = True
-        # Whether the view cube and the navigation bar show over model space
-        # (NAVVCUBE, NAVBAR, ADR 0050 D1): the user's, shown at first.
-        self._navigation = (True, True)
+        # Whether the view cube, the navigation bar, the viewport controls
+        # and the world axes show over model space (NAVVCUBE, NAVBAR,
+        # VPCONTROL, UCSICON, ADR 0050 D1): the user's, shown at first.
+        self._navigation = NavigationDisplay()
         # Block editors (ADR 0023 D3): each edits a block of a document.
         self._editors: dict[int, tuple[CadDocument, str]] = {}
         #: The template the Blocks palette shows (ADR 0025 D7): read-only,
@@ -177,23 +189,30 @@ class Session:
         self.bus.publish(MenuBarChanged(shown))
 
     @property
-    def navigation_display(self) -> tuple[bool, bool]:
-        """Whether the view cube and the navigation bar show (NAVVCUBE,
-        NAVBAR, ADR 0050 D1)."""
+    def navigation_display(self) -> NavigationDisplay:
+        """What shows over model space (NAVVCUBE, NAVBAR, VPCONTROL,
+        UCSICON, ADR 0050 D1)."""
         return self._navigation
 
     def set_navigation_display(
-        self, view_cube: bool | None = None, navigation_bar: bool | None = None
+        self,
+        view_cube: bool | None = None,
+        navigation_bar: bool | None = None,
+        viewport_controls: bool | None = None,
+        world_axes: bool | None = None,
     ) -> None:
-        """Shows or hides the view cube, the navigation bar or both, in
-        every viewport: the user's settings, no edit of any drawing. What is
-        not given stays. Announced only when it changes."""
-        cube, bar = self._navigation
-        shown = (
-            cube if view_cube is None else view_cube,
-            bar if navigation_bar is None else navigation_bar,
+        """Shows or hides the view cube, the navigation bar, the viewport
+        controls or the world axes, in every viewport: the user's settings,
+        no edit of any drawing. What is not given stays. Announced only when
+        it changes."""
+        now = self._navigation
+        shown = NavigationDisplay(
+            now.view_cube if view_cube is None else view_cube,
+            now.navigation_bar if navigation_bar is None else navigation_bar,
+            now.viewport_controls if viewport_controls is None else viewport_controls,
+            now.world_axes if world_axes is None else world_axes,
         )
-        if shown == self._navigation:
+        if shown == now:
             return
         self._navigation = shown
         self.bus.publish(NavigationDisplayChanged(*shown))
