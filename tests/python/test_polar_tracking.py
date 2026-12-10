@@ -652,7 +652,8 @@ def test_the_polar_menu_lists_the_users_angles_each_switched_alone(window: MainW
     assert bar.custom_actions == {} and not bar._custom_separator.isVisible()
     at_33, at_127 = math.radians(33.0), math.radians(127.5)
     drafting.set_polar_settings(PolarSettings(QUARTER, (at_33, at_127), use_additional=True))
-    assert custom_texts(window) == ["33° (C)", "127.5° (C)"]
+    assert custom_texts(window) == ["33°", "127.5°"]
+    assert bar.polar_menu.marked == set(bar.custom_actions.values()), "the custom mark (ADR 0050)"
     actions = bar.polar_menu.actions()
     assert actions.index(bar.custom_actions[at_33]) > actions.index(bar.increment_actions[1.0])
     assert actions[-1] is bar.polar_settings_action, "still the last"
@@ -678,11 +679,15 @@ def test_the_polar_menu_lists_the_users_angles_each_switched_alone(window: MainW
 
 
 def test_the_users_angles_in_spanish(window: MainWindow) -> None:
+    """No letter to translate: the custom mark says they are the user's."""
     window.session.drafting.set_polar_settings(PolarSettings(QUARTER, (math.radians(22.5),)))
     try:
         set_language("es")
         window.drafting_bar.retranslate()
-        assert custom_texts(window) == ["22.5° (P)"]
+        assert custom_texts(window) == ["22.5°"]
+        assert window.drafting_bar.polar_menu.marked == set(
+            window.drafting_bar.custom_actions.values()
+        )
     finally:
         set_language("en")
         window.drafting_bar.retranslate()

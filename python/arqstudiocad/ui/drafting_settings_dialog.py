@@ -46,6 +46,7 @@ from arqstudiocad.drafting import POLAR_INCREMENTS, Drafting
 from arqstudiocad.i18n import tr
 from arqstudiocad.points import SNAP_KEYS
 from arqstudiocad.tracking import MAX_ADDITIONAL, PolarSettings
+from arqstudiocad.ui.custom_mark import MarkDelegate
 from arqstudiocad.ui.number_format import number_locale, parse_number
 from arqstudiocad.ui.snap_menu import marker_icon
 from arqstudiocad.ui.viewport import snap_name
@@ -159,6 +160,9 @@ class DraftingSettingsDialog(QDialog):
         self.add_angle.clicked.connect(self._add_typed_angle)
         self.additional_list = QListWidget()
         self.additional_list.setObjectName("additional_angles")
+        # Each additional angle is the user's own: the custom mark on its
+        # right (ADR 0050 D6).
+        self.additional_list.setItemDelegate(MarkDelegate(self.additional_list))
         for angle in polar.additional:
             self._add_angle(angle, angle not in polar.off)
         self.additional_list.itemSelectionChanged.connect(self._enable_angle_buttons)
