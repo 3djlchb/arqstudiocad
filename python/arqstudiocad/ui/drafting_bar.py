@@ -23,6 +23,7 @@ from arqstudiocad.i18n import tr
 from arqstudiocad.points import SNAP_KEYS
 from arqstudiocad.tracking import PolarSettings
 from arqstudiocad.ui.command_icons import drafting_icon
+from arqstudiocad.ui.custom_mark import MarkedMenu
 from arqstudiocad.ui.event_bridge import QtEventBridge
 from arqstudiocad.ui.number_format import number_locale
 from arqstudiocad.ui.panel_style import toggle_focus_style
@@ -90,7 +91,7 @@ class DraftingBar(QWidget):
         )
         # Polar tracking's increment: a menu on the POLAR button's right
         # click, AutoCAD's angles, one checked.
-        self.polar_menu = QMenu(self)
+        self.polar_menu = MarkedMenu(self)
         self.polar_menu.setObjectName("polar_menu")
         self.increment_actions: dict[float, QAction] = {}
         for degrees in POLAR_INCREMENTS:
@@ -214,6 +215,7 @@ class DraftingBar(QWidget):
         is tracked: the additional angles used and that one not off."""
         if polar.additional != self._custom_listed:
             for action in self.custom_actions.values():
+                self.polar_menu.unmark(action)
                 self.polar_menu.removeAction(action)
                 action.deleteLater()
             self.custom_actions = {}
@@ -222,6 +224,7 @@ class DraftingBar(QWidget):
                 action.setCheckable(True)
                 action.triggered.connect(lambda checked, r=radians: self._turn_custom(r, checked))
                 self.polar_menu.insertAction(self._settings_separator, action)
+                self.polar_menu.mark(action)
                 self.custom_actions[radians] = action
             self._custom_listed = polar.additional
             self._custom_separator.setVisible(bool(polar.additional))
@@ -253,10 +256,9 @@ class DraftingBar(QWidget):
 
 
 def _custom_text(radians: float) -> str:
-    """An additional angle as the POLAR menu lists it: in degrees, marked
-    as the user's own."""
-    degrees = number_locale().toString(math.degrees(radians), "g", 10)
-    return tr("{angle}° (C)", angle=degrees)
+    """An additional angle as the POLAR menu lists it, in degrees; the
+    custom mark on its right says it is the user's own (ADR 0050 D6)."""
+    return number_locale().toString(math.degrees(radians), "g", 10) + "°"
 
 
 class LineweightSwitch(QWidget):

@@ -1328,7 +1328,6 @@
   "this card does not offer it": "esta tarjeta no la ofrece",
   "this card fails its check with it": "esta tarjeta no supera la comprobación con ella",
   "virtual": "virtual",
-  "{angle}° (C)": "{angle}° (P)",
   "{api}: {why}.": "{api}: {why}.",
   "{app} {version} — CAD core {core}": "{app} {version} — núcleo CAD {core}",
   "{block} in {drawing}": "{block} en {drawing}",

@@ -102,6 +102,10 @@ _OTHER_ICONS = {
     "OPTIONS": ("icons_tools", "options"),
     "DSETTINGS": ("icons_tools", "drafting-settings"),
 }
+#: Marks beside what the user made, not commands (ADR 0050 D6): by mark,
+#: the drawing's name in ``icons_marks``. ``custom``, the user's own, is a
+#: filled silhouette, a recorded exception to the stroked house style.
+_MARKS = {"custom": "custom"}
 #: The drafting switches' icons, by switch, in both themes.
 _DRAFTING_ICONS = {"ORTHO": "orthogonal-18.svg", "OSNAP": "snap-reference-18.svg"}
 #: The icons' sides: small buttons, menus and classic toolbars; large ribbon
@@ -231,6 +235,24 @@ def other_icon_files(command: str, theme: Theme) -> dict[int, Path]:
     theme_directory = "dark-themes" if theme == "dark" else "clear-themes"
     folder = icons_dir() / folder_name / theme_directory
     return {size: folder / f"{name}-{size}.svg" for size in _DRAW_SIZES}
+
+
+def mark_icon_files(mark: str, theme: Theme) -> dict[int, Path]:
+    """A mark's drawings for ``theme``, by size in pixels; none for a mark
+    without artwork."""
+    name = _MARKS.get(mark)
+    if name is None:
+        return {}
+    theme_directory = "dark-themes" if theme == "dark" else "clear-themes"
+    folder = icons_dir() / "icons_marks" / theme_directory
+    return {size: folder / f"{name}-{size}.svg" for size in _DRAW_SIZES}
+
+
+def mark_icon(mark: str, theme: Theme) -> QIcon:
+    """A mark (``custom``) in ``theme``'s colors, each size from its own
+    drawing; null for a mark without artwork."""
+    files = mark_icon_files(mark, theme)
+    return QIcon(SizedSvgEngine(files)) if files else QIcon()
 
 
 def drafting_icon(switch: str, theme: Theme) -> QIcon:

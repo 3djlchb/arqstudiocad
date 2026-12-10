@@ -21,6 +21,7 @@ reaches them through `arqstudiocad.paths.icons_dir()`; commands through
 | `icons_view/` | The View tab: Zoom, 3D Views; the Blocks, Properties and Budget palettes | Ribbon View › Navigate, Views, Palettes; Home › Block's Insert list (Blocks) | `command_icon`, `other_icon_files` |
 | `icons_manage/` | The Manage tab: Ribbon Tab Order | Ribbon Manage › Interface (its Configuration list) | `command_icon`, `other_icon_files` |
 | `icons_tools/` | Options, Drafting Settings | Tools menu | `command_icon`, `other_icon_files` |
+| `icons_marks/` | Marks, not commands: the custom mark (`custom-<size>.svg`), beside what the user made (ADR 0050 D6) | The POLAR menu's and Drafting Settings' additional angles | `mark_icon`, `custom_mark` |
 | `icons_snaps/` | Drafting switches (ORTHO, OSNAP, snap display) | Status bar | `drafting_icon` |
 | `io.github._3djlchb.ArqStudioCAD.svg` | The application's icon | Desktop, window | packaging |
 
@@ -83,3 +84,9 @@ not-plotted slash red `#E5484D` in both. `test_layer_snap_icons.py` checks a
 `tests/python/test_command_icons.py`, `test_modify_icons.py`,
 `test_home_icons.py` and `test_other_icons.py` check the sizes, the folders and this style for the
 newest drawings.
+
+- **The custom mark is an exception** (ADR 0050 D6, maintainer
+  2026-12-09): a filled silhouette, head and shoulders, in the theme's
+  stroke color, nothing stroked and no background. Backgrounds are kept
+  for its later variants. On a highlighted row it is drawn in the
+  highlighted text's color.
