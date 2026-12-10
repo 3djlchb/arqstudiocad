@@ -7,6 +7,10 @@ cross the whole area (AutoCAD's CURSORSIZE). **Small cross** is a short
 fixed cross. Both have the pick box at the center, the arms broken around
 it. **Arrow** is the system arrow: nothing is drawn.
 
+While a command asks to select objects, every type draws the **pick box**
+alone, as AutoCAD's (maintainer, 2026-12-10); the chosen type comes back
+once the selection ends.
+
 An empty color means automatic contrast: light on a dark background, dark
 on a light one. Painting needs no widget, so the Options dialog's preview
 paints the same crosshair.
@@ -53,11 +57,14 @@ def crosshair_color(style: Crosshair, background: QColor) -> QColor:
     return ON_LIGHT if light > 0.5 else ON_DARK
 
 
-def crosshair_lines(style: Crosshair, at: QPointF, area: QRectF, pick: float) -> list[QLineF]:
+def crosshair_lines(
+    style: Crosshair, at: QPointF, area: QRectF, pick: float, selecting: bool = False
+) -> list[QLineF]:
     """The lines of the crosshair at ``at`` in ``area``, the pick box's
     half side ``pick`` (logical pixels): the arms, broken at the pick box,
-    then the box's four sides. None for the arrow."""
-    if style.type == "arrow":
+    then the box's four sides. None for the arrow. ``selecting``: the
+    box's sides alone, whatever the type."""
+    if style.type == "arrow" and not selecting:
         return []
     if style.type == "small":
         across = down = pick + SMALL_ARM
@@ -82,15 +89,19 @@ def crosshair_lines(style: Crosshair, at: QPointF, area: QRectF, pick: float) ->
         QLineF(box.bottomRight(), box.bottomLeft()),
         QLineF(box.bottomLeft(), box.topLeft()),
     ]
+    if selecting:
+        return sides
     return [line for line in arms if line.length() > 0] + sides
 
 
-def crosshair_rects(style: Crosshair, at: QPointF, area: QRectF, pick: float) -> list[QRect]:
+def crosshair_rects(
+    style: Crosshair, at: QPointF, area: QRectF, pick: float, selecting: bool = False
+) -> list[QRect]:
     """What a repaint must cover to draw or erase the crosshair: one thin
     rectangle per line, never the whole area (ADR 0029 D6)."""
     return [
         QRectF(line.p1(), line.p2()).normalized().toAlignedRect().adjusted(-2, -2, 2, 2)
-        for line in crosshair_lines(style, at, area, pick)
+        for line in crosshair_lines(style, at, area, pick, selecting)
     ]
 
 
@@ -114,12 +125,17 @@ def paint_crosshair(
 
 
 def crosshair_strokes(
-    style: Crosshair, at: QPointF, area: QRectF, pick: float, background: QColor
+    style: Crosshair,
+    at: QPointF,
+    area: QRectF,
+    pick: float,
+    background: QColor,
+    selecting: bool = False,
 ) -> list[Stroke]:
     """The crosshair as the viewport's overlay draws it (ADR 0034 D4): one
     crisp logical pixel wide, as :func:`paint_crosshair` paints it."""
     color = rgba(crosshair_color(style, background))
     return [
         Stroke(((line.x1(), line.y1()), (line.x2(), line.y2())), color, 1.0, crisp=True)
-        for line in crosshair_lines(style, at, area, pick)
+        for line in crosshair_lines(style, at, area, pick, selecting)
     ]

@@ -159,8 +159,10 @@ WHEEL_PERCENTS = (5, 100)
 #: The zoom factor of one notch by default.
 WHEEL_STEP = 1 + WHEEL_PERCENT / 100
 
-#: Half the side of the pick box, in logical pixels (AutoCAD's PICKBOX is 3).
+#: Half the side of the pick box, in logical pixels, by default (AutoCAD's
+#: PICKBOX is 3), and its bounds: Options > Selection's Pickbox size.
 PICK_PIXELS = 4
+PICKBOXES = (1, 20)
 
 #: How far the mouse must move, in logical pixels, before a press becomes a
 #: window instead of a click.
@@ -397,6 +399,9 @@ class Viewport(QWidget):
         self._asking = False
         self._picking_entity = False  # an entity prompt: a click picks one object
         self._multiple_entities = False
+        # Objects are being selected for a command: the pick box alone.
+        self._selecting = False
+        self._pickbox = PICK_PIXELS
         self._entity_path: list[Point] = []
         self._fence_anchor: Point | None = None
         self._polygon_points: tuple[Point, ...] = ()
@@ -595,6 +600,7 @@ class Viewport(QWidget):
         self._spatial, self._target3, self._snap3 = False, None, None
         self._picking_entity = False
         self._multiple_entities = False
+        self._show_selecting(False)
         self._entity_path = []
         self._fence_anchor = None
         self._press = self._band = None
@@ -616,6 +622,38 @@ class Viewport(QWidget):
         self.end_point()
         self._picking_entity = True
         self._multiple_entities = multiple
+        self._show_selecting(True)
+
+    def ask_selection(self) -> None:
+        """A command asks to select objects: the cursor is the pick box
+        alone, as AutoCAD's, until the prompt ends."""
+        self.end_point()
+        self._show_selecting(True)
+
+    @property
+    def selecting(self) -> bool:
+        """Whether a command is selecting objects: the cursor is the pick
+        box alone."""
+        return self._selecting
+
+    def _show_selecting(self, on: bool) -> None:
+        if on != self._selecting:
+            self._selecting = on
+            if self._drag is None:
+                self.setCursor(self._rest_cursor())
+            self.update()
+
+    @property
+    def pickbox(self) -> int:
+        """Half the side of the pick box, in logical pixels (PICKBOX)."""
+        return self._pickbox
+
+    def set_pickbox(self, pixels: int) -> None:
+        """The pick box's half side: how it is drawn and how far from the
+        cursor a click picks."""
+        if pixels != self._pickbox:
+            self._pickbox = pixels
+            self.update()
 
     @property
     def grips(self) -> tuple[CadGrip, ...]:
@@ -1099,8 +1137,9 @@ class Viewport(QWidget):
 
     def _rest_cursor(self) -> Qt.CursorShape:
         """The system cursor over the drawing: hidden under the crosshair,
-        or the arrow when that is the type chosen."""
-        if self._crosshair.type == "arrow":
+        or the arrow when that is the type chosen and no objects are being
+        selected."""
+        if self._crosshair.type == "arrow" and not self._selecting:
             return Qt.CursorShape.ArrowCursor
         return Qt.CursorShape.BlankCursor
 
@@ -1120,7 +1159,9 @@ class Viewport(QWidget):
         region = QRegion()
         for at in (before, after):
             if at is not None:
-                for rect in crosshair_rects(self._crosshair, at, area, PICK_PIXELS):
+                for rect in crosshair_rects(
+                    self._crosshair, at, area, self._pickbox, self._selecting
+                ):
                     region += rect
         if not region.isEmpty():
             self.update(region)
@@ -1132,8 +1173,8 @@ class Viewport(QWidget):
         view."""
         x, y = self._physical(position)
         if not self.in_plan:
-            return self.view.pick(x, y, PICK_PIXELS * self.devicePixelRatioF())
-        aperture = PICK_PIXELS * self.devicePixelRatioF() / self.view.scale
+            return self.view.pick(x, y, self._pickbox * self.devicePixelRatioF())
+        aperture = self._pickbox * self.devicePixelRatioF() / self.view.scale
         return self.document.pick(self.view.to_world(x, y), aperture)
 
     def select_in(self, start: QPointF, end: QPointF) -> tuple[int, ...]:
@@ -1470,8 +1511,9 @@ class Viewport(QWidget):
                     self._crosshair,
                     crosshair,
                     QRectF(self.rect()),
-                    PICK_PIXELS,
+                    self._pickbox,
                     QColor(*self.view.background),
+                    self._selecting,
                 )
             )
             self._aperture_items(out, crosshair)

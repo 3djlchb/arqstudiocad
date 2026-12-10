@@ -252,7 +252,8 @@ class CommandPrompt(Event):
     translated, e.g. ``"Zoom [Extents(E)/In(I)/Out(O)] <E>:"``. With
     ``point``, it asks for a point the viewport may pick; ``base`` is the
     last point, for ORTHO and the rubber band, and ``drag`` what follows the
-    cursor. With ``entity``, it asks for one object the viewport may pick."""
+    cursor. With ``entity``, it asks for one object the viewport may pick;
+    with ``select``, for objects to select."""
 
     name: str
     text: str
@@ -263,6 +264,7 @@ class CommandPrompt(Event):
     multiple: bool = False
     polygon: tuple[tuple[float, float], ...] = ()
     spatial: bool = False
+    select: bool = False
 
 
 @dataclass(frozen=True, slots=True)

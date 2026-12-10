@@ -1040,6 +1040,7 @@ class CommandRunner:
                 multiple=prompt.multiple,
                 polygon=prompt.polygon,
                 spatial=prompt.spatial,
+                select=prompt.kind == "select",
             )
         )
 

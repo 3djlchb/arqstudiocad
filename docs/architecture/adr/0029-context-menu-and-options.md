@@ -153,6 +153,7 @@ nothing.
 | Display | Block editor | Background color (default the current mid grey) |
 | User preferences | Zoom | Reverse wheel zoom (ZOOMWHEEL), Zoom factor in percent per notch (default 25, today's step) |
 | User preferences | Right-click in model space | With nothing selected: Show the context menu, or Repeat the last command; During a command: Acts as Enter |
+| Selection | Pickbox size | Pickbox size (PICKBOX), 1–20 px, default 4 (D6; maintainer, 2026-12-10) |
 
 **Notes on these settings:**
 
@@ -206,7 +207,13 @@ hand.
   size's percent of the viewport's half-width or half-height; at 100 %
   they cross the whole viewport (AutoCAD's CURSORSIZE).
 - **The pick box** (`PICK_PIXELS`) is drawn at the center, the arms broken
-  around it.
+  around it. Its half side is Options > Selection's **Pickbox size**
+  (`PICKBOX`, 1–20 px, default 4), which also sets how far from the cursor
+  a click picks (maintainer, 2026-12-10).
+- **While a command selects objects**, or asks for one object, the cursor
+  is the pick box alone, whatever the type, as AutoCAD's; the chosen type
+  comes back when the selection ends, finished or cancelled (maintainer,
+  2026-12-10).
 - **Arrow** is the system arrow; **Small cross** is a short fixed cross
   with the pick box.
 
