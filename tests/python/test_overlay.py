@@ -117,6 +117,7 @@ def _painted_item_by_item(overlay: Overlay) -> QImage:
             painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
             painter.fillRect(QRectF(QPointF(*item.min), QPointF(*item.max)), QColor(*item.color))
             continue
+        assert isinstance(item, Stroke)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, not item.crisp)
         pen = QPen(QColor(*item.color), item.width)
         if item.dashed:

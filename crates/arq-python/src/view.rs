@@ -313,8 +313,11 @@ impl CadView {
     /// Draws the view into the attached window with the GPU, the overlays
     /// over it (ADR 0034 D3, D4), in logical pixels scaled by `ratio`:
     /// `items` in order, each `("stroke", points, (r, g, b, a), width,
-    /// dashed, closed, crisp)` or `("fill", (x0, y0), (x1, y1), (r, g, b,
-    /// a))`; `labels` as `(x, y, width, height, pixels)` in physical pixels,
+    /// dashed, closed, crisp)`, `("fill", (x0, y0), (x1, y1), (r, g, b,
+    /// a))`, `("polygon", points, (r, g, b, a))` (convex) or `("picture",
+    /// width, height, pixels, at, across, down)`, an RGBA premultiplied
+    /// image on the parallelogram from `at` along `across` and `down`
+    /// (ADR 0050 D5); `labels` as `(x, y, width, height, pixels)` in physical pixels,
     /// RGBA premultiplied, as Qt painted them. Panning and zooming only move
     /// what the GPU keeps. On an error the window is detached and
     /// `RuntimeError` raised, so the caller draws with `render()` instead
@@ -855,6 +858,18 @@ type Rgba = (u8, u8, u8, u8);
 type StrokeTuple = (String, Vec<(f32, f32)>, Rgba, f32, bool, bool, bool);
 /// `("fill", (x0, y0), (x1, y1), rgba)`.
 type FillTuple = (String, (f32, f32), (f32, f32), Rgba);
+/// `("polygon", points, rgba)`.
+type PolygonTuple = (String, Vec<(f32, f32)>, Rgba);
+/// `("picture", width, height, pixels, at, across, down)`.
+type PictureTuple = (
+    String,
+    u32,
+    u32,
+    Vec<u8>,
+    (f32, f32),
+    (f32, f32),
+    (f32, f32),
+);
 
 /// The overlay the viewport described, from Python's tagged tuples.
 fn overlay(
@@ -885,6 +900,31 @@ fn overlay(
                     min: point(min),
                     max: point(max),
                     rgba: [rgba.0, rgba.1, rgba.2, rgba.3],
+                }
+            }
+            "polygon" => {
+                let (_, points, rgba): PolygonTuple = item.extract()?;
+                OverlayItem::Polygon {
+                    points: points.into_iter().map(point).collect(),
+                    rgba: [rgba.0, rgba.1, rgba.2, rgba.3],
+                }
+            }
+            "picture" => {
+                let (_, width, height, pixels, at, across, down): PictureTuple = item.extract()?;
+                if pixels.len() != width as usize * height as usize * 4 {
+                    return Err(PyValueError::new_err(format!(
+                        "a {width}x{height} picture needs {} bytes, not {}",
+                        width as usize * height as usize * 4,
+                        pixels.len()
+                    )));
+                }
+                OverlayItem::Picture {
+                    width,
+                    height,
+                    pixels,
+                    at: point(at),
+                    across: point(across),
+                    down: point(down),
                 }
             }
             other => {

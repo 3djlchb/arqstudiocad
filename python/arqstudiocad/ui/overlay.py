@@ -2,7 +2,10 @@
 
 The selection, the highlight, the grips, rubber bands, snap markers, the
 drop frame, the window, world axes and the crosshair are an :class:`Overlay`: strokes,
-fills and labels in logical pixels, in the order they are painted. The CPU
+fills and labels in logical pixels, in the order they are painted. The
+controls in the viewport's corners (ADR 0050 D5) add filled convex
+polygons and pictures: an image Qt painted (a slanted name, an icon) on
+the parallelogram an affine map gives. The CPU
 path paints it with ``QPainter`` over the rendered image (:func:`paint`);
 the GPU path hands it to the view, which draws it with wgpu
 (:func:`to_core`). One description, so the two cannot drift apart.
@@ -16,7 +19,16 @@ from typing import Any
 
 import shiboken6
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPen, QPolygonF
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QFontMetricsF,
+    QImage,
+    QPainter,
+    QPen,
+    QPolygonF,
+    QTransform,
+)
 
 #: A color with straight alpha, each part 0 to 255.
 type RGBA = tuple[int, int, int, int]
@@ -49,6 +61,28 @@ class Fill:
 
 
 @dataclass(frozen=True)
+class Polygon:
+    """A filled convex polygon, its corners in order, unsmoothed (a view
+    cube's face, a bar's background)."""
+
+    points: tuple[XY, ...]
+    color: RGBA
+
+
+@dataclass(frozen=True, eq=False)
+class Picture:
+    """An image on a parallelogram: its top-left corner at ``at``, its top
+    edge along ``across`` and its left edge along ``down``, from ``at``.
+    The image is in device pixels; the vectors are in logical ones, so a
+    picture of a text painted at the screen's pixel ratio keeps it sharp."""
+
+    image: QImage
+    at: XY
+    across: XY
+    down: XY
+
+
+@dataclass(frozen=True)
 class Label:
     """A text whose baseline starts at ``at``, as ``QPainter.drawText``."""
 
@@ -61,7 +95,7 @@ class Label:
 class Overlay:
     """Strokes and fills in the order they are painted; labels over them."""
 
-    items: list[Stroke | Fill] = field(default_factory=list)
+    items: list[Stroke | Fill | Polygon | Picture] = field(default_factory=list)
     labels: list[Label] = field(default_factory=list)
 
 
@@ -168,6 +202,55 @@ def marker(kind: str, at: XY, r: float, color: RGBA, width: float) -> list[Strok
     return [line((x - r, y - r), (x + r, y - r), (x - r, y + r), (x + r, y + r), closed=True)]
 
 
+def picture_at(image: QImage, at: XY) -> Picture:
+    """``image`` upright with its top-left corner at ``at``, at its own
+    size in logical pixels (an icon's pixmap)."""
+    size = image.deviceIndependentSize()
+    return Picture(image, at, (size.width(), 0.0), (0.0, size.height()))
+
+
+def text_picture(
+    text: str,
+    color: RGBA,
+    font: QFont,
+    ratio: float,
+    center: XY,
+    across: XY = (1.0, 0.0),
+    down: XY = (0.0, 1.0),
+) -> Picture | None:
+    """``text`` painted by Qt at the screen's pixel ``ratio``, centred on
+    ``center``, a logical pixel of it along ``across`` and ``down``: an
+    affine map that slants and scales it onto a view cube's face. ``None``
+    for an empty text."""
+    metrics = QFontMetricsF(font)
+    width, height = metrics.horizontalAdvance(text), metrics.height()
+    if width <= 0 or height <= 0:
+        return None
+    image = QImage(
+        math.ceil(width * ratio),
+        math.ceil(height * ratio),
+        QImage.Format.Format_RGBA8888_Premultiplied,
+    )
+    image.fill(Qt.GlobalColor.transparent)
+    image.setDevicePixelRatio(ratio)
+    painter = QPainter(image)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setFont(font)
+    painter.setPen(QColor(*color))
+    painter.drawText(QPointF(0, metrics.ascent()), text)
+    painter.end()
+    (ax, ay), (dx, dy) = across, down
+    at = (center[0] - (ax * width + dx * height) / 2, center[1] - (ay * width + dy * height) / 2)
+    return Picture(image, at, (ax * width, ay * width), (dx * height, dy * height))
+
+
+def _picture_transform(picture: Picture) -> QTransform:
+    """The map from the image's device pixels to logical pixels."""
+    w, h = picture.image.width(), picture.image.height()
+    (ax, ay), (dx, dy) = picture.across, picture.down
+    return QTransform(ax / w, ay / w, dx / h, dy / h, picture.at[0], picture.at[1])
+
+
 #: shiboken6's view of C++ memory, which also takes a wrapped pointer, a size
 #: and whether it is writable; its stub knows only ``VoidPtr(int)``.
 _VoidPtr: Any = shiboken6.VoidPtr
@@ -214,6 +297,25 @@ def paint(painter: QPainter, overlay: Overlay) -> None:
             painter.fillRect(QRectF(QPointF(*item.min), QPointF(*item.max)), QColor(*item.color))
             style = None
             continue
+        if isinstance(item, Polygon):
+            if len(item.points) >= 3:
+                painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QColor(*item.color))
+                painter.drawPolygon(_polygon(item.points))
+            style = None
+            continue
+        if isinstance(item, Picture):
+            image = item.image
+            if image.width() > 0 and image.height() > 0:
+                painter.save()
+                painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+                painter.setTransform(_picture_transform(item), True)
+                source = QRectF(0, 0, image.width(), image.height())
+                painter.drawImage(source, image, source)
+                painter.restore()
+            style = None
+            continue
         if len(item.points) < 2:
             continue
         # The painter's state changes only with the style: strokes come in
@@ -248,6 +350,23 @@ def to_core(
     for item in overlay.items:
         if isinstance(item, Fill):
             items.append(("fill", item.min, item.max, item.color))
+        elif isinstance(item, Polygon):
+            items.append(("polygon", list(item.points), item.color))
+        elif isinstance(item, Picture):
+            image = item.image.convertToFormat(QImage.Format.Format_RGBA8888_Premultiplied)
+            if image.width() > 0 and image.height() > 0:
+                items.append(
+                    (
+                        "picture",
+                        image.width(),
+                        image.height(),
+                        # 32 bits a pixel: Qt's rows carry no padding.
+                        bytes(image.constBits()),
+                        item.at,
+                        item.across,
+                        item.down,
+                    )
+                )
         else:
             items.append(
                 (

@@ -1,9 +1,10 @@
 //! The overlays on the GPU (ADR 0034 D3): the triangles of
-//! [`overlay::triangles`](crate::overlay) with their edges faded in the
-//! shader, then the texts Qt painted as textured quads, both blended over
-//! the drawing in the same pass.
+//! [`overlay::runs`](crate::overlay) with their edges faded in the shader,
+//! the pictures among them (ADR 0050 D5) as textured quads on their
+//! parallelograms, in the items' order, then the texts Qt painted as
+//! textured quads, all blended over the drawing in the same pass.
 
-use crate::overlay::{Overlay, OverlayVertex, triangles};
+use crate::overlay::{Overlay, OverlayItem, OverlayVertex, Run, ratio_of, runs};
 
 /// Bytes per overlay vertex: position, color, across and half.
 const OVERLAY_BYTES: u64 = 20;
@@ -88,6 +89,7 @@ pub(crate) struct OverlayPainter {
     label_layout: wgpu::PipelineLayout,
     image_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
+    smooth: wgpu::Sampler,
     samples: u32,
     pipelines: Vec<(
         wgpu::TextureFormat,
@@ -95,7 +97,8 @@ pub(crate) struct OverlayPainter {
         wgpu::RenderPipeline,
     )>,
     vertices: Option<wgpu::Buffer>,
-    count: u32,
+    runs: Vec<Run>,
+    pictures: Vec<(wgpu::Buffer, wgpu::BindGroup)>,
     labels: Vec<(wgpu::Buffer, wgpu::BindGroup)>,
 }
 
@@ -142,16 +145,25 @@ impl OverlayPainter {
         });
         // Nearest: a text is drawn at whole pixels, as Qt painted it.
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor::default());
+        // Linear: a picture is drawn turned and scaled, as QPainter's smooth
+        // transform draws it.
+        let smooth = device.create_sampler(&wgpu::SamplerDescriptor {
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
         Self {
             shader,
             stroke_layout,
             label_layout,
             image_layout,
             sampler,
+            smooth,
             samples,
             pipelines: Vec::new(),
             vertices: None,
-            count: 0,
+            runs: Vec::new(),
+            pictures: Vec::new(),
             labels: Vec::new(),
         }
     }
@@ -165,8 +177,8 @@ impl OverlayPainter {
         format: wgpu::TextureFormat,
     ) {
         self.ensure_pipelines(device, format);
-        let vertices = triangles(overlay);
-        self.count = vertices.len() as u32;
+        let (vertices, runs) = runs(overlay);
+        self.runs = runs;
         if !vertices.is_empty() {
             let data = stroke_bytes(&vertices);
             let size = data.len() as u64;
@@ -182,76 +194,119 @@ impl OverlayPainter {
                 queue.write_buffer(buffer, 0, &data);
             }
         }
-        // Texts are few and small: made again each frame.
+        // Pictures and texts are few and small: made again each frame.
+        let ratio = ratio_of(overlay);
+        self.pictures.clear();
+        for run in &self.runs {
+            let Run::Picture(index) = run else {
+                continue;
+            };
+            let item = &overlay.items[*index];
+            if let (
+                OverlayItem::Picture {
+                    width,
+                    height,
+                    pixels,
+                    ..
+                },
+                Some(corners),
+            ) = (item, item.corners(ratio))
+            {
+                let quad = self.textured(device, queue, *width, *height, pixels, corners, true);
+                self.pictures.push(quad);
+            }
+        }
         self.labels.clear();
         for label in &overlay.labels {
             if label.width == 0 || label.height == 0 {
                 continue;
             }
-            let size = wgpu::Extent3d {
-                width: label.width,
-                height: label.height,
-                depth_or_array_layers: 1,
-            };
-            let image = device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("ArqStudioCAD overlay text"),
-                size,
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-            });
-            queue.write_texture(
-                image.as_image_copy(),
-                &label.pixels,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(label.width * 4),
-                    rows_per_image: Some(label.height),
-                },
-                size,
-            );
-            let view = image.create_view(&Default::default());
-            let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("ArqStudioCAD overlay text"),
-                layout: &self.image_layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(&view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(&self.sampler),
-                    },
-                ],
-            });
             // Labels come in physical pixels, at whole ones.
             let [x, y] = label.at.map(|v| v as f32);
             let (w, h) = (label.width as f32, label.height as f32);
-            let corners = [
-                [x, y, 0.0, 0.0],
-                [x + w, y, 1.0, 0.0],
-                [x + w, y + h, 1.0, 1.0],
-                [x, y + h, 0.0, 1.0],
-            ];
-            let mut data = Vec::with_capacity(6 * LABEL_BYTES as usize);
-            for i in [0, 1, 2, 0, 2, 3] {
-                for f in corners[i] {
-                    data.extend_from_slice(&f.to_ne_bytes());
-                }
-            }
-            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("ArqStudioCAD overlay text quad"),
-                size: data.len() as u64,
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            queue.write_buffer(&buffer, 0, &data);
-            self.labels.push((buffer, bind_group));
+            let corners = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+            let quad = self.textured(
+                device,
+                queue,
+                label.width,
+                label.height,
+                &label.pixels,
+                corners,
+                false,
+            );
+            self.labels.push(quad);
         }
+    }
+
+    /// An image as a texture on a quad at `corners` (clockwise from its
+    /// top-left, physical pixels), sampled smoothly or at whole pixels.
+    #[allow(clippy::too_many_arguments)]
+    fn textured(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+        corners: [[f32; 2]; 4],
+        smooth: bool,
+    ) -> (wgpu::Buffer, wgpu::BindGroup) {
+        let size = wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        };
+        let image = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("ArqStudioCAD overlay image"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        queue.write_texture(
+            image.as_image_copy(),
+            pixels,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(width * 4),
+                rows_per_image: Some(height),
+            },
+            size,
+        );
+        let view = image.create_view(&Default::default());
+        let sampler = if smooth { &self.smooth } else { &self.sampler };
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("ArqStudioCAD overlay image"),
+            layout: &self.image_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(sampler),
+                },
+            ],
+        });
+        let uv = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+        let mut data = Vec::with_capacity(6 * LABEL_BYTES as usize);
+        for i in [0, 1, 2, 0, 2, 3] {
+            for f in [corners[i][0], corners[i][1], uv[i][0], uv[i][1]] {
+                data.extend_from_slice(&f32::to_ne_bytes(f));
+            }
+        }
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("ArqStudioCAD overlay image quad"),
+            size: data.len() as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        queue.write_buffer(&buffer, 0, &data);
+        (buffer, bind_group)
     }
 
     /// Draws what [`Self::prepare`] uploaded, over what the pass drew.
@@ -259,10 +314,27 @@ impl OverlayPainter {
         let Some((_, strokes, texts)) = self.pipelines.iter().find(|(f, _, _)| *f == format) else {
             return;
         };
-        if let (Some(buffer), true) = (&self.vertices, self.count > 0) {
-            pass.set_pipeline(strokes);
-            pass.set_vertex_buffer(0, buffer.slice(..u64::from(self.count) * OVERLAY_BYTES));
-            pass.draw(0..self.count, 0..1);
+        let mut pictures = self.pictures.iter();
+        for run in &self.runs {
+            match run {
+                Run::Triangles(range) => {
+                    let Some(buffer) = &self.vertices else {
+                        continue;
+                    };
+                    pass.set_pipeline(strokes);
+                    pass.set_vertex_buffer(0, buffer.slice(..u64::from(range.end) * OVERLAY_BYTES));
+                    pass.draw(range.clone(), 0..1);
+                }
+                Run::Picture(_) => {
+                    let Some((buffer, bind_group)) = pictures.next() else {
+                        continue;
+                    };
+                    pass.set_pipeline(texts);
+                    pass.set_bind_group(1, bind_group, &[]);
+                    pass.set_vertex_buffer(0, buffer.slice(..));
+                    pass.draw(0..6, 0..1);
+                }
+            }
         }
         if !self.labels.is_empty() {
             pass.set_pipeline(texts);

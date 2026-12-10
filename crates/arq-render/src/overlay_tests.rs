@@ -132,3 +132,113 @@ fn nothing_degenerate_is_drawn() {
     ));
     assert!(t.is_empty());
 }
+
+fn picture(at: [f32; 2], across: [f32; 2], down: [f32; 2]) -> OverlayItem {
+    OverlayItem::Picture {
+        width: 2,
+        height: 1,
+        pixels: [255, 0, 0, 255].repeat(2),
+        at,
+        across,
+        down,
+    }
+}
+
+#[test]
+fn a_polygon_is_a_fan_of_triangles_never_faded() {
+    let o = overlay(
+        vec![OverlayItem::Polygon {
+            points: vec![
+                [10.0, 10.0],
+                [30.0, 12.0],
+                [32.0, 30.0],
+                [12.0, 28.0],
+                [8.0, 20.0],
+            ],
+            rgba: BLUE,
+        }],
+        2.0,
+    );
+    let t = triangles(&o);
+    assert_eq!(t.len(), 9, "five corners, three triangles");
+    assert!(
+        t.chunks(3).all(|tri| tri[0].at == [20.0, 20.0]),
+        "fanned from the first"
+    );
+    assert_eq!(
+        bounds(&t),
+        ([16.0, 20.0], [64.0, 60.0]),
+        "scaled by the ratio"
+    );
+    assert!(t.iter().all(|v| v.half < 0.0 && v.rgba == BLUE));
+    let two = overlay(
+        vec![OverlayItem::Polygon {
+            points: vec![[0.0, 0.0], [5.0, 5.0]],
+            rgba: BLUE,
+        }],
+        1.0,
+    );
+    assert!(triangles(&two).is_empty(), "two points fill nothing");
+}
+
+#[test]
+fn a_picture_lies_on_its_maps_parallelogram() {
+    let item = picture([10.0, 20.0], [8.0, 4.0], [-2.0, 6.0]);
+    let corners = item.corners(2.0).expect("a picture");
+    assert_eq!(
+        corners,
+        [[20.0, 40.0], [36.0, 48.0], [32.0, 60.0], [16.0, 52.0]]
+    );
+    assert_eq!(
+        stroke(&[[0.0, 0.0], [1.0, 1.0]], 1.0, false, false).corners(1.0),
+        None
+    );
+}
+
+#[test]
+fn pictures_keep_their_place_among_the_triangles() {
+    let fill = |x: f32| OverlayItem::Fill {
+        min: [x, 0.0],
+        max: [x + 1.0, 1.0],
+        rgba: BLUE,
+    };
+    let o = overlay(
+        vec![
+            fill(0.0),
+            fill(2.0),
+            picture([0.0; 2], [2.0, 0.0], [0.0, 1.0]),
+            picture([0.0; 2], [2.0, 0.0], [0.0, 1.0]),
+            fill(4.0),
+        ],
+        1.0,
+    );
+    let (vertices, runs) = runs(&o);
+    assert_eq!(vertices.len(), 18);
+    assert_eq!(
+        runs,
+        vec![
+            Run::Triangles(0..12),
+            Run::Picture(2),
+            Run::Picture(3),
+            Run::Triangles(12..18)
+        ]
+    );
+    let broken = OverlayItem::Picture {
+        width: 2,
+        height: 2,
+        pixels: vec![0; 3],
+        at: [0.0; 2],
+        across: [1.0, 0.0],
+        down: [0.0, 1.0],
+    };
+    let (_, runs) = runs_of(vec![broken, fill(0.0)]);
+    assert_eq!(
+        runs,
+        vec![Run::Triangles(0..6)],
+        "a picture without its pixels is left out"
+    );
+}
+
+fn runs_of(items: Vec<OverlayItem>) -> (Vec<OverlayVertex>, Vec<Run>) {
+    runs(&overlay(items, 1.0))
+}
