@@ -22,7 +22,8 @@ def test_a_new_drawing_has_autocad_s_template() -> None:
     assert settings.grid and not settings.snap
     assert settings.grid_spacing == settings.snap_spacing == (0.5, 0.5)
     assert (settings.grid_major, settings.adaptive, settings.isoplane) == (5, True, "left")
-    assert not (settings.isometric or settings.subdivide or settings.beyond_limits)
+    assert settings.beyond_limits, "GRIDDISPLAY 3, as AutoCAD's since 2018"
+    assert not (settings.isometric or settings.subdivide)
 
 
 def test_replace_changes_only_what_it_is_given() -> None:
@@ -52,7 +53,7 @@ def test_kept_in_the_file_and_no_edit(app: CadApplication, tmp_path: Path, ext: 
         grid_major=10,
         adaptive=False,
         subdivide=True,
-        beyond_limits=True,
+        beyond_limits=False,
         follow_ucs=True,
     )
     doc.set_grid_snap(settings)

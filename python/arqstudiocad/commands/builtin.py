@@ -30,6 +30,7 @@ from arqstudiocad.commands.budget import BUDGET_COMMANDS
 from arqstudiocad.commands.corners import CORNER_COMMANDS
 from arqstudiocad.commands.draw import DRAW_COMMANDS
 from arqstudiocad.commands.ellipse import ELLIPSE_COMMAND
+from arqstudiocad.commands.grid import GRID_COMMANDS
 from arqstudiocad.commands.joining import JOIN_COMMAND
 from arqstudiocad.commands.matchprop import MATCHPROP_COMMAND
 from arqstudiocad.commands.modify import MODIFY_COMMANDS
@@ -470,5 +471,6 @@ def builtin_registry() -> CommandRegistry:
             *BUDGET_COMMANDS,
             *SOLID_COMMANDS,
             *VIEW_COMMANDS,
+            *GRID_COMMANDS,
         )
     )

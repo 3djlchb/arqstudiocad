@@ -982,7 +982,7 @@ class CadGridSnap:
         grid_major: int = 5,
         adaptive: bool = True,
         subdivide: bool = False,
-        beyond_limits: bool = False,
+        beyond_limits: bool = True,
         follow_ucs: bool = False,
     ) -> CadGridSnap: ...
     def replace(
@@ -1165,7 +1165,7 @@ class CadView:
     def keep_view(self) -> None: ...
     @property
     def keeps_space(self) -> bool: ...
-    def render(self) -> bytes: ...
+    def render(self, ratio: float = 1.0) -> bytes: ...
     def attach_window(
         self,
         backend: str,
@@ -1249,3 +1249,11 @@ class CadView:
     def transparency(self) -> bool: ...
     @transparency.setter
     def transparency(self, value: bool) -> None: ...
+    @property
+    def grid_colors(
+        self,
+    ) -> tuple[tuple[int, int, int, int], tuple[int, int, int, int]] | None: ...
+    @grid_colors.setter
+    def grid_colors(
+        self, value: tuple[tuple[int, int, int, int], tuple[int, int, int, int]] | None
+    ) -> None: ...

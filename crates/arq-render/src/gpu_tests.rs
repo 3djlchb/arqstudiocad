@@ -732,6 +732,63 @@ fn overlay_draws(gpu: &mut GpuRenderer) {
 }
 
 #[test]
+fn the_gpu_draws_the_grid_under_the_drawing_as_the_cpu() {
+    let _gpu = one_at_a_time();
+    for antialias in [false, true] {
+        let Some(mut gpu) = renderer(antialias) else {
+            return;
+        };
+        grid_draws(&mut gpu);
+    }
+}
+
+fn grid_draws(gpu: &mut GpuRenderer) {
+    let (scene, camera, items) = crate::grid::tests::under_a_line(crate::View::Top);
+    let cpu = crate::raster::render_over(&scene, &camera, DARK, &items, 1.0);
+    let under = Overlay {
+        items,
+        labels: vec![],
+        ratio: 1.0,
+    };
+    let img = gpu
+        .render_over(&scene, &camera, DARK, &under, &Overlay::default())
+        .expect("the grid under the drawing");
+    assert_eq!(pixel(&img, 60, 25), [10, 20, 30], "a minor column");
+    assert_eq!(pixel(&img, 50, 25), [40, 50, 60], "the major column");
+    assert_eq!(pixel(&img, 61, 25), DARK.background, "one pixel wide");
+    assert_eq!(pixel(&img, 60, 50), WHITE, "the drawing over the grid");
+    assert!(assert_same(&cpu, &img, DARK, &[WHITE], "the grid") > 0);
+    // The next frame without it: the underlay is not kept.
+    let (cpu, img) = both(gpu, &scene, &camera, DARK);
+    assert_eq!(pixel(&img, 60, 25), DARK.background, "no grid");
+    assert_same(&cpu, &img, DARK, &[WHITE], "no grid");
+    // Seen from the SW isometric: slanted lines, antialiased on both.
+    // In bright colors, which the comparison sees: the grid's faint ones
+    // are below its ghosts.
+    let (scene, camera, mut items) = crate::grid::tests::under_a_line(crate::View::SwIso);
+    assert!(
+        items
+            .iter()
+            .any(|i| matches!(i, OverlayItem::Stroke { crisp: false, .. }))
+    );
+    for item in &mut items {
+        if let OverlayItem::Stroke { rgba, .. } = item {
+            *rgba = [230, 120, 40, 255];
+        }
+    }
+    let cpu = crate::raster::render_over(&scene, &camera, DARK, &items, 1.0);
+    let under = Overlay {
+        items,
+        labels: vec![],
+        ratio: 1.0,
+    };
+    let img = gpu
+        .render_over(&scene, &camera, DARK, &under, &Overlay::default())
+        .expect("the slanted grid");
+    assert!(assert_same(&cpu, &img, DARK, &[WHITE], "the slanted grid") > 400);
+}
+
+#[test]
 fn every_card_of_a_backend_is_listed_and_one_checked_by_its_index() {
     let _gpu = one_at_a_time();
     // Listing creates no device: safe in this process for every backend. A

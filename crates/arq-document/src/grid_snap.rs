@@ -75,7 +75,8 @@ pub struct GridSnap {
     pub grid_major: u16,
     /// Fewer lines when zoomed out (GRIDDISPLAY 2).
     pub adaptive: bool,
-    /// More lines when zoomed in, down to the snap's (GRIDDISPLAY 4).
+    /// More lines when zoomed in, a GRIDMAJOR-th apart each time; only
+    /// when adaptive (GRIDDISPLAY 4).
     pub subdivide: bool,
     /// The grid beyond the limits (GRIDDISPLAY 1).
     pub beyond_limits: bool,
@@ -85,7 +86,8 @@ pub struct GridSnap {
 
 impl Default for GridSnap {
     /// AutoCAD's template, `acad.dwt`: the grid on, the snap off, both
-    /// half a unit, adaptive, a major line every five.
+    /// half a unit, adaptive and beyond the limits (GRIDDISPLAY 3, since
+    /// AutoCAD 2018), a major line every five.
     fn default() -> Self {
         Self {
             grid: true,
@@ -99,7 +101,7 @@ impl Default for GridSnap {
             grid_major: 5,
             adaptive: true,
             subdivide: false,
-            beyond_limits: false,
+            beyond_limits: true,
             follow_ucs: false,
         }
     }
