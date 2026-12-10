@@ -23,6 +23,7 @@ mod changes;
 mod documents;
 mod errors;
 mod gpu;
+mod grid_snap;
 mod info;
 mod values;
 mod view;
@@ -52,6 +53,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     gpu::register(m)?;
     documents::register(m)?;
     info::register(m)?;
+    grid_snap::register(m)?;
     changes::register(m)?;
     values::register(m)?;
     view::register(m)?;

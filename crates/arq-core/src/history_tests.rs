@@ -322,6 +322,40 @@ fn a_kept_view_is_no_step_and_survives_undo_and_redo() {
 }
 
 #[test]
+fn grid_snap_settings_are_no_step_and_survive_undo_and_redo() {
+    let mut cad = CadDocument::new();
+    // A change that brings the tables and the header back when undone.
+    cad.set_global_linetype_scale(2.0).unwrap();
+    let saved = cad.snapshot();
+    cad.mark_saved(&saved);
+    let on = arq_document::GridSnap {
+        snap: true,
+        snap_spacing: (0.25, 0.25),
+        ..arq_document::GridSnap::default()
+    };
+    cad.set_grid_snap(on).unwrap();
+    assert!(!cad.is_modified(), "not an edit");
+    assert_eq!(cad.undo_name(), Some("LTSCALE"), "no step of its own");
+    // Undoing it brings back the drawing's structure as it was, the
+    // viewport too: the grid and snap stay as set since.
+    cad.undo().unwrap();
+    assert_eq!(cad.document().grid_snap(), on);
+    cad.redo().unwrap();
+    assert_eq!(cad.document().grid_snap(), on);
+    let refused = arq_document::GridSnap {
+        snap_spacing: (0.0, 0.0),
+        ..on
+    };
+    assert!(cad.set_grid_snap(refused).is_err());
+    cad.undo().unwrap();
+    assert_eq!(
+        cad.document().grid_snap(),
+        on,
+        "the refused ones never kept"
+    );
+}
+
+#[test]
 fn lwdisplay_is_no_step_and_survives_undo_and_redo() {
     let mut cad = CadDocument::new();
     // A change that brings the header back when undone: LTSCALE.

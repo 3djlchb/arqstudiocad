@@ -44,6 +44,9 @@ impl Document {
     pub fn new() -> Self {
         let mut doc = Self::from_cad(CadDocument::new());
         doc.producer = crate::Producer::Ours;
+        // The grid and the snap of AutoCAD's template (02.18).
+        doc.set_grid_snap(crate::GridSnap::default())
+            .expect("the template's grid and snap are valid");
         doc
     }
 

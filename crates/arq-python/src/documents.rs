@@ -27,6 +27,7 @@ use pyo3::prelude::*;
 
 use crate::changes::{CadChangeSet, CadGroup};
 use crate::errors::IntoPy;
+use crate::grid_snap::CadGridSnap;
 use crate::info::{
     CadBlockData, CadBlockInfo, CadCurrency, CadEntityInfo, CadLayerInfo, CadSolidMeasures,
 };
@@ -791,6 +792,28 @@ impl CadDocument {
             cad.set_lineweight_display(shown);
             Ok(())
         })
+    }
+
+    /// The grid and the snap the drawing keeps (02.18): AutoCAD's
+    /// template's in a new drawing, the file's in one opened.
+    #[getter]
+    fn grid_snap(&self) -> PyResult<CadGridSnap> {
+        Ok(CadGridSnap(self.read(|cad| cad.document().grid_snap())?))
+    }
+
+    /// Keeps the grid and the snap in the drawing. Not an edit: no undo
+    /// step, and the drawing stays as modified as it was. Raises, and
+    /// keeps nothing, when a value is not one it can keep: a snap spacing
+    /// not above zero, a negative grid spacing, a value not finite, a major
+    /// lines' interval outside 1 to 100.
+    fn set_grid_snap(&self, settings: CadGridSnap) -> PyResult<()> {
+        self.edit(|cad| cad.set_grid_snap(settings.0))
+    }
+
+    /// The model's limits (LIMMIN, LIMMAX): lower left and upper right.
+    #[getter]
+    fn limits(&self) -> PyResult<((f64, f64), (f64, f64))> {
+        self.read(|cad| cad.document().limits())
     }
 
     /// The layer new entities go to.
