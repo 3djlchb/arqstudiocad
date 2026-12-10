@@ -1328,6 +1328,7 @@
   "this card does not offer it": "esta tarjeta no la ofrece",
   "this card fails its check with it": "esta tarjeta no supera la comprobación con ella",
   "virtual": "virtual",
+  "{angle}° is an increment the POLAR menu offers already.": "{angle}° ya es un incremento del menú POLAR.",
   "{api}: {why}.": "{api}: {why}.",
   "{app} {version} — CAD core {core}": "{app} {version} — núcleo CAD {core}",
   "{block} in {drawing}": "{block} en {drawing}",

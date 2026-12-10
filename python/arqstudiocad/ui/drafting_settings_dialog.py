@@ -5,7 +5,9 @@
   the additional angles, up to ten, typed in a field and added with Add or
   Enter, shown in degrees, each with its own check box to turn it off and
   on, edited by a double click, removed with Delete, and whether they are
-  used, which adding one turns on (maintainer, 2026-12-10); whether object
+  used, which adding one turns on (maintainer, 2026-12-10); one the POLAR
+  menu offers as an increment is refused, so the menu never lists an
+  angle twice (maintainer, 2026-12-10); whether object
   snap tracking follows only the horizontal and the vertical or every
   polar angle; whether angles are measured from the X axis or from the
   last segment.
@@ -60,6 +62,19 @@ OBJECT_SNAP_TAB = "object_snap"
 
 def _degrees_text(radians: float) -> str:
     return number_locale().toString(round(math.degrees(radians), 9), "g", 10)
+
+
+def _offered_increment(degrees: float) -> str | None:
+    """Why an additional angle is refused when the POLAR menu offers it as
+    an increment already, within a turn; None when it does not."""
+    within = degrees % 360.0
+    for offered in POLAR_INCREMENTS:
+        if math.isclose(within, offered, abs_tol=1e-9):
+            return tr(
+                "{angle}° is an increment the POLAR menu offers already.",
+                angle=number_locale().toString(offered, "g", 10),
+            )
+    return None
 
 
 def _degrees_from_text(text: str) -> float | None:
@@ -272,6 +287,10 @@ class DraftingSettingsDialog(QDialog):
         if self.additional_list.count() >= MAX_ADDITIONAL:
             self.problem.setText(tr("Up to {count} additional angles.", count=MAX_ADDITIONAL))
             return
+        if (offered := _offered_increment(degrees)) is not None:
+            self.problem.setText(offered)
+            self.angle_field.selectAll()
+            return
         listed = [d % 360.0 for d in self._listed_degrees() if d is not None]
         if any(math.isclose(degrees % 360.0, d, abs_tol=1e-9) for d in listed):
             self.problem.setText(tr("That angle is in the list already."))
@@ -321,6 +340,11 @@ class DraftingSettingsDialog(QDialog):
             angle = _degrees_from_text(text)
             if angle is None:
                 self.problem.setText(tr("Not an angle: {text}", text=text))
+                self.tabs.setCurrentIndex(0)
+                self.additional_list.setCurrentItem(item)
+                return None
+            if (offered := _offered_increment(angle)) is not None:
+                self.problem.setText(offered)
                 self.tabs.setCurrentIndex(0)
                 self.additional_list.setCurrentItem(item)
                 return None

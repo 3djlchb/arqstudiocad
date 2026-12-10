@@ -557,19 +557,54 @@ def test_add_refuses_what_is_no_new_angle(qtbot: QtBot, drafting: Drafting) -> N
     add(dialog, "north")
     assert dialog.problem.text() == "Not an angle: north"
     assert dialog.additional_list.count() == 0 and dialog.angle_field.text() == "north"
-    add(dialog, "30")
-    add(dialog, "390")  # 30° again, a turn on
+    add(dialog, "33")
+    add(dialog, "393")  # 33° again, a turn on
     assert dialog.problem.text() == "That angle is in the list already."
     assert dialog.additional_list.count() == 1
-    add(dialog, "45")
+    add(dialog, "46")
     assert dialog.problem.text() == "", "said once, then cleared"
+
+
+@pytest.mark.parametrize(("typed", "shown"), [("1", "1"), ("22.5", "22.5"), ("-270", "90")])
+def test_add_refuses_an_increment_the_menu_offers(
+    qtbot: QtBot, drafting: Drafting, typed: str, shown: str
+) -> None:
+    dialog = DraftingSettingsDialog(drafting)
+    qtbot.addWidget(dialog)
+    add(dialog, typed)
+    assert dialog.problem.text() == f"{shown}° is an increment the POLAR menu offers already."
+    assert dialog.additional_list.count() == 0 and dialog.angle_field.text() == typed
+
+
+def test_an_angle_edited_into_an_offered_increment_keeps_it_open(
+    qtbot: QtBot, drafting: Drafting
+) -> None:
+    drafting.set_polar_settings(PolarSettings(QUARTER, (math.radians(20.0),)))
+    dialog = DraftingSettingsDialog(drafting)
+    qtbot.addWidget(dialog)
+    dialog.additional_list.item(0).setText("1")  # edited by a double click
+    dialog.accept()
+    assert dialog.result() != QDialog.DialogCode.Accepted
+    assert dialog.problem.text() == "1° is an increment the POLAR menu offers already."
+    assert drafting.polar_settings.additional == (math.radians(20.0),), "nothing given"
+
+
+def test_the_refusal_in_spanish(qtbot: QtBot, drafting: Drafting) -> None:
+    try:
+        set_language("es")
+        dialog = DraftingSettingsDialog(drafting)
+        qtbot.addWidget(dialog)
+        add(dialog, "1")
+        assert dialog.problem.text() == "1° ya es un incremento del menú POLAR."
+    finally:
+        set_language("en")
 
 
 def test_add_stops_at_ten_and_delete_removes_the_selected(qtbot: QtBot, drafting: Drafting) -> None:
     dialog = DraftingSettingsDialog(drafting)
     qtbot.addWidget(dialog)
     for degrees in range(10):
-        add(dialog, str(degrees + 1))
+        add(dialog, str(degrees + 31))
     assert dialog.additional_list.count() == 10
     dialog.angle_field.setText("50")
     assert not dialog.add_angle.isEnabled()
@@ -583,7 +618,7 @@ def test_add_stops_at_ten_and_delete_removes_the_selected(qtbot: QtBot, drafting
     assert dialog.delete_angle.isEnabled()
     dialog.delete_angle.click()
     assert dialog.additional_list.count() == 9
-    assert "4°" not in [dialog.additional_list.item(i).text() for i in range(9)]
+    assert "34°" not in [dialog.additional_list.item(i).text() for i in range(9)]
     assert dialog.angle_count.text() == "9 of 10"
     assert dialog.add_angle.isEnabled()
 
