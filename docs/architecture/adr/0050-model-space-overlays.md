@@ -88,16 +88,14 @@ The controls are three bracketed words in AutoCAD's manner:
 These menus are Qt popups, which are windows of their own. They open
 over the GPU surface, as the status bar's menus already do.
 
-**What is not built yet** *(proposed, the maintainer to confirm)*:
-- Perspective and every visual style other than wireframe are **left
-  out** of the menus until they are built. The menus show only what
-  works.
-- So today the style bracket reads `[2D Wireframe]` in plan and
-  `[Wireframe]` in the other views. These are AutoCAD's names for what
-  is drawn now.
-- The mockup lists Hidden, Shaded, Shaded with Edges and X-Ray. They are
-  the menu's intended shape: rendering and shading will fill it
-  (ADR 0014).
+**What is not built yet** *(maintainer, 2026-12-09)*:
+- Perspective and the visual styles not yet built (Hidden, Shaded,
+  Shaded with Edges, X-Ray) are **shown disabled**:
+  - they are greyed and do nothing when clicked;
+  - they are marked "Coming later";
+  - each is enabled when its function is programmed (ADR 0014).
+- The enabled styles are 2D Wireframe and Wireframe, AutoCAD's names
+  for what is drawn now. The style bracket reads one of them.
 
 ### D3 — The view cube
 
@@ -124,7 +122,11 @@ over the GPU surface, as the status bar's menus already do.
   ADR 0030 D5 says, it is not an edit.
 - **The current view.** When the view is a preset, it is marked in
   orange:
-  - for an orthographic view, its face is filled orange with white words;
+  - for an orthographic view, its face is filled with orange at 65 %
+    opacity (30 % more transparent than solid, maintainer 2026-12-09).
+    Only the fill is transparent. The face's name stays flat, opaque
+    white, with a thin black outline round each letter (about 0.6 px), so
+    it reads on the lighter fill;
   - for an isometric view, its corner, at the cube's centre, is marked
     orange.
 - **Custom view.** When the view is none of the presets, a tag shows
@@ -251,5 +253,5 @@ and snap (the maintainer, 2026-12-09). 02.18 adds its Grid entry to the
   "(C)" in POLAR's menu goes.
 - The custom view needs the core to hold a free view direction
   (delivery 5). Until then the cube works only with the presets.
-- Perspective and shading stay out of the menus until they work.
-  *(Proposed; see D2.)*
+- Perspective and shading show in the menus, disabled, until they work
+  (D2). Users see what is coming without options that do nothing.
