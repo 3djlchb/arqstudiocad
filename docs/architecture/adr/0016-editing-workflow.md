@@ -166,7 +166,8 @@ camera's transform, so hovering and selecting never re-render the drawing.
   above 0° and below 360°; up to ten **additional angles**
   (`POLARADDANG`), each tracked alone, not its multiples, while used:
   typed in a field and added with Add or Enter, which turns their use
-  on, a repeated one refused and a count shown, edited in place by a
+  on, a repeated one refused, and one the POLAR menu offers as an
+  increment (maintainer, 2026-12-10), and a count shown, edited in place by a
   double click, taken off with Delete; each has its own check box, to turn
   it off without taking it off the list, and the POLAR menu lists them
   after the increments, marked as the user's (`33° (C)`, `(P)` in
