@@ -11,14 +11,18 @@ are copied. Work starts from main `d5a2fc8`, after STRETCH's PR #180.
 At the TRIM or EXTEND object prompt:
 
 - An ordinary click still picks one object immediately.
-- Press the left button in empty space, hold it and draw a path across
-  several objects; release to apply the operation. The path appears as a
-  dashed overlay and changes no geometry before release.
-- Alternatively, click an empty point and then another point to use the
-  segment between them as a two-point fence.
+- Since 2026-12-10 (maintainer), the mouse in empty space gives a
+  **crossing rectangle**, as AutoCAD's implied crossing: press the left
+  button there, drag to the opposite corner and release; or click there,
+  then click the opposite corner. The rectangle follows the cursor green
+  and dashed, lightly filled, whichever way it runs, and changes no
+  geometry before it is complete. Until then a freehand path or a
+  two-point fence came from the same gestures; parallel lines were hard to
+  take with them.
 - Hold Shift during the gesture to extend in TRIM, or trim in EXTEND.
 - `F` (Fence) accepts a sequence of points; Enter completes the fence.
-- `C` (Crossing) accepts opposite corners of a rectangle and applies the
+- `C` (Crossing) accepts opposite corners of a rectangle, typed or picked,
+  the rectangle shown from the first corner to the cursor, and applies the
   operation immediately after the second corner.
 - Quick and Standard retain their current meaning and selected boundaries.
   Enter finishes the command; Esc discards an unfinished fence.
@@ -61,9 +65,10 @@ shader, backend, codec or dependency change is included.
 ## Acceptance example
 
 Draw horizontal lines `(0,0)-(10,0)`, `(0,5)-(10,5)` and `(0,10)-(10,10)`,
-then a vertical cutting line `(5,-5)-(5,15)`. Start TRIM and drag from
-`(8,-2)` to `(8,12)` starting in empty space. All three right-hand portions
-are removed, leaving their ends at x = 5. Add a boundary at x = 15 and use
+then a vertical cutting line `(5,-5)-(5,15)`. Start TRIM and drag a
+rectangle from `(7,-2)` to `(9,12)` starting in empty space, or click
+those two corners. All three right-hand portions are removed, leaving their
+ends at x = 5. Add a boundary at x = 15 and use
 Shift with the same gesture to extend the lines to it. `U` reverses the
 last individual edit; Esc during an unfinished gesture changes nothing.
 

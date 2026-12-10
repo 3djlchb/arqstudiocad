@@ -341,7 +341,10 @@ class Viewport(QWidget):
     #: An object picked at an entity prompt: ``(entity_id, (x, y), shift)``,
     #: the world point clicked and whether Shift was held.
     entity_picked = Signal(object)
-    entity_path_picked = Signal(object, bool)
+    #: A crossing rectangle at a multiple-entity prompt (TRIM, EXTEND):
+    #: ``(first, opposite)`` world corners, whether Shift was held, and
+    #: whether it is a crossing (always, from the mouse).
+    entity_path_picked = Signal(object, bool, bool)
     #: A key typed in the viewport, for the command line (a ``QKeyEvent``).
     key_typed = Signal(object)
     #: A grip was clicked (a ``CadGrip``): it should be edited.
@@ -417,6 +420,9 @@ class Viewport(QWidget):
         # Objects are being selected for a command: the pick box alone.
         self._selecting = False
         self._pickbox = PICK_PIXELS
+        # A multiple-entity prompt's crossing rectangle: its first corner
+        # while the button is held, or kept after a click until the
+        # opposite corner's click.
         self._entity_path: list[Point] = []
         self._fence_anchor: Point | None = None
         self._polygon_points: tuple[Point, ...] = ()
@@ -608,7 +614,15 @@ class Viewport(QWidget):
         transform the point under the cursor would apply to them."""
         if self._dragged is None or self._base is None or self._target is None:
             return None
-        if self._dragged.kind in ("rectangle", "stretch", "ellipse", "array_rect", "spline"):
+        if self._dragged.kind in (
+            "rectangle",
+            "stretch",
+            "ellipse",
+            "array_rect",
+            "spline",
+            "window",
+            "crossing",
+        ):
             return None  # drawn from candidate geometry, not a rigid transform
         (bx, by), (tx, ty) = self._base, self._target
         world = _world_transform(
@@ -877,11 +891,17 @@ class Viewport(QWidget):
                 shift = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
                 if self._multiple_entities and self.in_plan and at is not None:
                     if self._fence_anchor is not None:
+                        # The opposite corner: a crossing, as AutoCAD's.
                         anchor = self._fence_anchor
                         self._fence_anchor = None
-                        self.entity_path_picked.emit((anchor, at), self._path_shift or shift)
+                        self.update()
+                        if at != anchor:
+                            self.entity_path_picked.emit(
+                                (anchor, at), self._path_shift or shift, True
+                            )
                     elif picked is None:
                         self._press = event.position()
+                        self._band = None
                         self._entity_path = [at]
                         self._path_shift = shift
                     else:
@@ -916,10 +936,8 @@ class Viewport(QWidget):
             self._redraw()
         elif self._press is not None and event.buttons() & Qt.MouseButton.LeftButton:
             if self._multiple_entities:
-                at = self.view.plane_point(*self._physical(position))
-                if at is not None and _distance(position, self._press) > DRAG_PIXELS:
-                    if not self._entity_path or at != self._entity_path[-1]:
-                        self._entity_path.append(at)
+                if self._band is not None or _distance(position, self._press) > DRAG_PIXELS:
+                    self._band = position
                     self.update()
             elif self._band is not None or _distance(position, self._press) > DRAG_PIXELS:
                 self._band = position
@@ -930,7 +948,7 @@ class Viewport(QWidget):
             self._set_hover(self.pick_at(position))
         self._follow_cursor(position)
         if self._fence_anchor is not None:
-            # The old rubber band spans more than the crosshair's dirty region.
+            # The rectangle spans more than the crosshair's dirty region.
             self.update()
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802 (Qt API)
@@ -947,19 +965,19 @@ class Viewport(QWidget):
             and self._press is not None
             and self._multiple_entities
         ):
-            path = tuple(self._entity_path)
-            self._press = None
+            first = self._entity_path[0] if self._entity_path else None
+            dragged = self._band is not None
+            self._press = self._band = None
             self._entity_path = []
-            if len(path) > 1:
-                at = self.view.plane_point(*self._physical(event.position()))
-                if at is not None and at != path[-1]:
-                    path += (at,)
+            at = self.view.plane_point(*self._physical(event.position()))
+            if first is not None and dragged and at is not None and at != first:
                 shift = self._path_shift or bool(
                     event.modifiers() & Qt.KeyboardModifier.ShiftModifier
                 )
-                self.entity_path_picked.emit(path, shift)
-            elif path:
-                self._fence_anchor = path[0]
+                self.entity_path_picked.emit((first, at), shift, True)
+            elif first is not None and not dragged:
+                # A click: the first corner, the opposite one clicked next.
+                self._fence_anchor = first
             self.update()
             event.accept()
             return
@@ -1546,6 +1564,7 @@ class Viewport(QWidget):
         self._grip_items(out)
         if self._asking:
             self._rectangle_items(out, text)
+            self._selection_box_items(out)
             self._ellipse_items(out, text)
             self._spline_items(out, text)
             self._array_rect_items(out, text)
@@ -1558,7 +1577,7 @@ class Viewport(QWidget):
             out.labels.append(
                 Label((12.0, 22.0), tr("Drop to insert {name}", name=self._drop_name), text)
             )
-        if self._press is not None and self._band is not None:
+        if self._press is not None and self._band is not None and not self._multiple_entities:
             crossing = self._band.x() < self._press.x()
             color = QColor(CROSSING if crossing else SELECTED)
             box = QRectF(self._press, self._band).normalized()
@@ -1578,19 +1597,13 @@ class Viewport(QWidget):
                 out.items.append(
                     Stroke(pixels, rgba(QColor(CROSSING)), 1.0, dashed=True, closed=True)
                 )
-        fence = list(self._entity_path)
-        if self._fence_anchor is not None:
-            fence = [self._fence_anchor]
-            if self._cursor_at is not None:
-                at = self.view.plane_point(*self._physical(self._cursor_at))
-                if at is not None:
-                    fence.append(at)
-        if len(fence) > 1:
-            ratio = self.devicePixelRatioF()
-            pixels = tuple(
-                (x / ratio, y / ratio) for x, y in (self.view.to_screen(*point) for point in fence)
-            )
-            out.items.append(Stroke(pixels, text, 1.0, dashed=True))
+        # TRIM's and EXTEND's crossing rectangle: from its first corner to
+        # the cursor, green and dashed whichever way it runs.
+        corner = self._entity_path[0] if self._entity_path else self._fence_anchor
+        opposite = self._band if self._entity_path else self._cursor_at
+        if self._multiple_entities and corner is not None and opposite is not None:
+            first = self.screen_point(corner)
+            self._crossing_box(out, (first.x(), first.y()), (opposite.x(), opposite.y()))
         crosshair = self.crosshair_at
         if crosshair is not None:
             out.items.extend(
@@ -1679,6 +1692,20 @@ class Viewport(QWidget):
         if self._panning:
             return Qt.MouseButton.MiddleButton | Qt.MouseButton.LeftButton
         return Qt.MouseButton.MiddleButton
+
+    def _crossing_box(
+        self, out: Overlay, a: tuple[float, float], b: tuple[float, float], crossing: bool = True
+    ) -> None:
+        """A selection rectangle between two corners, in logical pixels:
+        a crossing's green and dashed, a window's blue and solid, lightly
+        filled."""
+        color = QColor(CROSSING if crossing else SELECTED)
+        box = QRectF(QPointF(*a), QPointF(*b)).normalized()
+        a, b = (box.left(), box.top()), (box.right(), box.bottom())
+        fill = QColor(color)
+        fill.setAlpha(FILL_ALPHA)
+        out.items.append(Fill(a, b, rgba(fill)))
+        out.items.append(Stroke(rectangle(a, b), rgba(color), 1.0, dashed=crossing, closed=True))
 
     def _outline_strokes(
         self,
@@ -1772,6 +1799,17 @@ class Viewport(QWidget):
             return CadRectangle(base, target, dragged.rotation)
         except InvalidGeometryError:
             return None  # the cursor on a side's line: no area yet
+
+    def _selection_box_items(self, out: Overlay) -> None:
+        """A window or crossing being given by its corners, typed or
+        picked: from the first corner to the cursor."""
+        dragged, base, target = self._dragged, self._base, self._target
+        if dragged is None or dragged.kind not in ("window", "crossing"):
+            return
+        if base is None or target is None:
+            return
+        a, b = self.screen_point(base), self.screen_point(target)
+        self._crossing_box(out, (a.x(), a.y()), (b.x(), b.y()), dragged.kind == "crossing")
 
     def _rectangle_items(self, out: Overlay, text: RGBA) -> None:
         """The rectangle being drawn, following the cursor, its corners
