@@ -3,16 +3,26 @@ its icon, as AutoCAD's, so the button is no wider than its longer line
 (maintainer, 2026-12-10)."""
 
 import pytest
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QPoint, QSize, Qt
 from PySide6.QtGui import QAction, QColor, QFontMetrics, QIcon, QImage, QPixmap
-from PySide6.QtWidgets import QToolButton
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QMenu, QToolButton
 from pytestqt.qtbot import QtBot
 from test_workspaces import make_window, ribbon
 
 from arqstudiocad.i18n import set_language
 from arqstudiocad.ui.command_icons import LARGE_ICON
 from arqstudiocad.ui.main_window import MainWindow
-from arqstudiocad.ui.ribbon import LARGE_HEIGHT, LargeButton, RibbonGroupWidget, two_lines
+from arqstudiocad.ui.ribbon import (
+    LARGE_ARROW,
+    LARGE_ARROW_GAP,
+    LARGE_GAP,
+    LARGE_HEIGHT,
+    LARGE_MARGIN,
+    LargeButton,
+    RibbonGroupWidget,
+    two_lines,
+)
 from arqstudiocad.workspaces import DropDown, RibbonGroup
 
 
@@ -110,6 +120,15 @@ def rendered(qtbot: QtBot, name: str) -> QImage:
     return image
 
 
+NONE = Qt.KeyboardModifier.NoModifier
+
+
+def line_tops(found: list[int]) -> list[int]:
+    """The first row of each line of text, a gap of three rows or less
+    being within one line (thin strokes leave rows bare)."""
+    return [y for y in found if not any(y - k in found for k in (1, 2, 3))]
+
+
 def rows(image: QImage, red: bool) -> list[int]:
     """The rows holding red (the icon) or dark (the name) pixels."""
     found = []
@@ -136,6 +155,99 @@ def test_every_large_icon_stands_at_one_height_and_its_name_fits(qtbot: QtBot, n
     # Its lines under the icon and inside the button: the first where a
     # single line stands, the second a line under it.
     assert text and min(text) > max(icon_two) and max(text) < LARGE_HEIGHT - 1
-    tops = [y for y in text if y - 1 not in text]
+    tops = line_tops(text)
     assert len(tops) == 2 and tops[0] == min(single)
     assert tops[1] - tops[0] >= QFontMetrics(QToolButton().font()).height() - 3
+
+
+def split(qtbot: QtBot, name: str = "Insert Block") -> tuple[LargeButton, QAction, list[str]]:
+    """A large split button as the ribbon builds one, its action, and the
+    list's openings."""
+    red = QPixmap(LARGE_ICON, LARGE_ICON)
+    red.fill(QColor("red"))
+    action = QAction(QIcon(red), name)
+    button = LargeButton()
+    qtbot.addWidget(button)
+    button.setIconSize(QSize(LARGE_ICON, LARGE_ICON))
+    button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+    button.setAutoRaise(True)
+    button.setDefaultAction(action)
+    menu = QMenu(button)
+    menu.addAction("Other")
+    button.setMenu(menu)
+    button.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
+    button.resize(button.sizeHint())
+    button.show()
+    qtbot.waitExposed(button)
+    opened: list[str] = []
+    button.showMenu = lambda: opened.append("list")  # type: ignore[method-assign]
+    return button, action, opened
+
+
+def test_a_split_button_runs_from_its_icon_and_lists_from_its_name(qtbot: QtBot) -> None:
+    # As AutoCAD's: the icon above runs the command, the name and its
+    # arrow below open the list, its whole width either way.
+    button, action, opened = split(qtbot)
+    ran: list[bool] = []
+    action.triggered.connect(lambda: ran.append(True))
+    right = button.width() - 2
+    for x in (button.width() // 2, right):
+        QTest.mouseClick(button, Qt.MouseButton.LeftButton, NONE, QPoint(x, LARGE_ICON // 2))
+    assert ran == [True, True] and opened == []
+    for x in (button.width() // 2, right, 2):
+        QTest.mouseClick(button, Qt.MouseButton.LeftButton, NONE, QPoint(x, LARGE_HEIGHT - 10))
+    assert ran == [True, True] and opened == ["list", "list", "list"]
+
+
+def test_an_arrow_follows_the_name_of_a_button_with_a_list(qtbot: QtBot) -> None:
+    button, _, _ = split(qtbot)
+    plain = LargeButton()
+    qtbot.addWidget(plain)
+    plain.setIconSize(QSize(LARGE_ICON, LARGE_ICON))
+    plain.setDefaultAction(QAction("Insert Block"))
+    # The arrow after the longer line, "Block", widens it by its own width
+    # only; no arrow at its side as Qt's.
+    metrics = QFontMetrics(button.font())
+    assert metrics.horizontalAdvance("Insert") > metrics.horizontalAdvance("Block")
+    grown = metrics.horizontalAdvance("Block") + LARGE_ARROW_GAP + LARGE_ARROW
+    extra = max(0, grown - metrics.horizontalAdvance("Insert"))
+    assert button.sizeHint().width() - plain.sizeHint().width() == extra
+    # Drawn after the last line: ink right of "Block", in its rows.
+    image = QImage(button.size(), QImage.Format.Format_RGB32)
+    image.fill(QColor("white"))
+    button.render(image)
+    tops = line_tops(rows(image, red=False))
+    # Where the arrow is drawn: after "Block", the two centered together.
+    arrow = (button.width() - grown) // 2 + metrics.horizontalAdvance("Block") + LARGE_ARROW_GAP
+    line = metrics.height()
+    ink = [
+        (x, y)
+        for x in range(arrow + 1, arrow + LARGE_ARROW - 1)
+        for y in range(tops[-1], min(tops[-1] + line, LARGE_HEIGHT - 2))
+        if image.pixelColor(x, y).value() < 200
+    ]
+    assert ink, "the arrow after the name"
+
+
+def lit(qtbot: QtBot, part: str | None) -> QImage:
+    """A split button drawn with the mouse over ``part``."""
+    button, _, _ = split(qtbot)
+    if part is not None:
+        y = LARGE_ICON // 2 if part == "upper" else LARGE_HEIGHT - 10
+        QTest.mouseMove(button, QPoint(button.width() // 2, y))
+        qtbot.waitUntil(lambda: button._hover == part)
+    image = QImage(button.size(), QImage.Format.Format_RGB32)
+    image.fill(QColor("white"))
+    button.render(image)
+    return image
+
+
+def test_each_part_of_a_split_button_lights_on_its_own(qtbot: QtBot) -> None:
+    calm, upper, lower = lit(qtbot, None), lit(qtbot, "upper"), lit(qtbot, "lower")
+    at = LARGE_MARGIN + LARGE_ICON + LARGE_GAP
+    top = (0, 0, calm.width(), at)
+    bottom = (0, at, calm.width(), calm.height() - at)
+    assert upper.copy(*top) != calm.copy(*top)
+    assert upper.copy(*bottom) == calm.copy(*bottom)
+    assert lower.copy(*bottom) != calm.copy(*bottom)
+    assert lower.copy(*top) == calm.copy(*top)
