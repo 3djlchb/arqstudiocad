@@ -301,8 +301,9 @@ class CommandPrompt(Event):
 @dataclass(frozen=True, slots=True)
 class DraftingChanged(Event):
     """The running object snaps (on and which, by AutoCAD's key), ORTHO,
-    object snap tracking or polar tracking (on, and its angles) changed
-    (ADR 0016 D5, milestone 02.17)."""
+    object snap tracking or polar tracking (on, and its angles), the snap's
+    type or PolarSnap's distance changed (ADR 0016 D5, milestones 02.17 and
+    02.18)."""
 
     osnap: bool
     snaps: tuple[str, ...]
@@ -310,6 +311,10 @@ class DraftingChanged(Event):
     otrack: bool
     polar: bool
     polar_settings: PolarSettings
+    #: SNAPTYPE: ``"grid"`` or ``"polar"`` (PolarSnap).
+    snap_type: str = "grid"
+    #: POLARDIST: PolarSnap's increment; 0, the snap's X spacing.
+    polar_distance: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)

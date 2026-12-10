@@ -177,12 +177,17 @@ class Tracker:
         base: Point | None,
         polar: PolarSettings | None = None,
         segment: tuple[Point, Point] | None = None,
+        step: float | None = None,
     ) -> Tracked | None:
         """Where the point goes with the cursor at ``cursor``, or None if no
         path is within ``aperture``. ``base``: the last point, which
         Parallel and polar tracking track from; ``polar``: polar tracking's
         angles, None while it is off; ``segment``: the last segment, which
-        relative polar angles are measured from."""
+        relative polar angles are measured from; ``step``: PolarSnap's
+        increment (milestone 02.18), the distance along a straight path
+        from its origin taken to its nearest multiple, one at least, or
+        None while PolarSnap is off. A crossing of two paths is not
+        stepped: it is a point of both."""
         near: list[tuple[float, Point, Path]] = []
         for item in self._acquired:
             if isinstance(item, AcquiredPoint):
@@ -219,6 +224,10 @@ class Tracker:
         if crossing is not None:
             return crossing
         _, point, path = min(near, key=lambda n: n[0])
+        if step is not None and step > 0.0 and isinstance(path, LinePath):
+            (ox, oy), (dx, dy) = path.origin, path.direction
+            t = max(1, round(math.hypot(point[0] - ox, point[1] - oy) / step)) * step
+            point = (ox + t * dx, oy + t * dy)
         return Tracked(point, (path,), (_label(path, point, with_distance=True),))
 
 

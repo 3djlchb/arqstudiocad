@@ -125,6 +125,7 @@ from arqstudiocad.drafting import Drafting
 from arqstudiocad.events import Drag
 from arqstudiocad.i18n import tr
 from arqstudiocad.points import TRACKING_SNAPS, Point, ortho
+from arqstudiocad.snapping import PLAIN_AXES, polar_step, snap_axes, snap_point
 from arqstudiocad.tracking import (
     Acquired,
     AcquiredParallel,
@@ -433,6 +434,8 @@ class Viewport(QWidget):
         self.view.set_linetype_glyphs(linetype_shape_glyphs(document))
         # The grid under the drawing, as the drawing's settings say (02.18).
         self.view.grid_colors = grid_colors(self.view.background)
+        #: The drawing's grid and snap, read again when they change.
+        self._grid_snap = document.grid_snap
         # LWDEFAULT in millimetres and the display scale, the user's
         # (Options, ADR 0047 D2), for when the drawing shows lineweights.
         self._lineweights = (LINEWEIGHT_DEFAULT_MM, 1.0)
@@ -485,6 +488,10 @@ class Viewport(QWidget):
         self._base: Point | None = None
         self._target: Point | None = None
         self._snap: CadSnap | None = None
+        #: The snap's point the cursor is taken to, while the snap is on
+        #: and to the grid (F9, milestone 02.18), at a point prompt in plan:
+        #: the crosshair is drawn there.
+        self._snapped: Point | None = None
         # The snaps under the cursor, the first taken until Tab steps on:
         # those the cursor's search found first (``_quick``), all of them
         # once Tab asks, searched again as ``_every`` says, then spent.
@@ -625,7 +632,7 @@ class Viewport(QWidget):
             # Too large a drawing to animate: straight to the end.
             self._end_turn(end)
             return
-        self._hover = self._target = self._snap = None
+        self._hover = self._target = self._snap = self._snapped = None
         self._redraw()
 
     def _end_turn(self, end: tuple[float, float, float]) -> None:
@@ -633,7 +640,7 @@ class Viewport(QWidget):
         self._turn = None
         self.view.see_from(end)
         self._auto_fit = False
-        self._hover = self._target = self._snap = None
+        self._hover = self._target = self._snap = self._snapped = None
         self.view_changed.emit(self.view.view)
         self._redraw()
 
@@ -698,7 +705,7 @@ class Viewport(QWidget):
         screen_up = (-axes[0][1], -axes[1][1], -axes[2][1])
         self.view.turn(orbited(self.view.view_direction, screen_up, delta.x(), delta.y()))
         self._auto_fit = False
-        self._hover = self._target = self._snap = None
+        self._hover = self._target = self._snap = self._snapped = None
         self._redraw()
 
     def _end_orbit(self) -> None:
@@ -772,7 +779,7 @@ class Viewport(QWidget):
             return
         self.view.view = name
         self._auto_fit = False
-        self._hover = self._target = self._snap = None
+        self._hover = self._target = self._snap = self._snapped = None
         self.view_changed.emit(name)
         self._redraw()
 
@@ -864,7 +871,7 @@ class Viewport(QWidget):
         self._spatial = spatial
         self._polygon_points = polygon
         self._polygon_outline = outline
-        self._target = self._snap = None
+        self._target = self._snap = self._snapped = None
         self._snaps = self._quick = ()
         self._snap_index, self._every = 0, None
         self._set_hover(None)
@@ -894,6 +901,7 @@ class Viewport(QWidget):
         self._snap_index, self._every = 0, None
         if self._asking:
             self._asking, self._base, self._target, self._snap = False, None, None, None
+            self._snapped = None
             self.update()
         elif had_fence:
             self.update()
@@ -1404,6 +1412,7 @@ class Viewport(QWidget):
         if not self._asking:
             self._aim(event.position())
             dropped, self._target, self._snap = self._target, None, None
+            self._snapped = None
         self._drop_name = None
         self.update()
         if target is not None:
@@ -1514,9 +1523,18 @@ class Viewport(QWidget):
             self._redraw()
 
     def show_grid(self) -> None:
-        """Draws the grid again, its settings changed in the drawing
-        (02.18): on or off, its spacing, its look."""
+        """The drawing's grid and snap changed (02.18): the grid drawn
+        again, the crosshair along the snap's axes."""
+        if self.document.is_open:
+            self._grid_snap = self.document.grid_snap
         self._redraw()
+
+    @property
+    def crosshair_axes(self) -> tuple[float, float]:
+        """The crosshair's two directions, in radians: the snap's turned
+        axes or the isometric plane's, in plan; level and upright in other
+        views (milestone 02.18)."""
+        return snap_axes(self._grid_snap) if self.in_plan else PLAIN_AXES
 
     @property
     def cursor_at(self) -> QPointF | None:
@@ -1534,6 +1552,8 @@ class Viewport(QWidget):
             snapped = self._snap_screen()
             if snapped is not None:
                 return snapped
+        if self._asking and self._snapped is not None:
+            return self.screen_point(self._snapped)
         return self._cursor_at
 
     def _snap_screen(self) -> QPointF | None:
@@ -1575,10 +1595,11 @@ class Viewport(QWidget):
             return
         area = QRectF(self.rect())
         region = QRegion()
+        axes = self.crosshair_axes
         for at in (before, after):
             if at is not None:
                 for rect in crosshair_rects(
-                    self._crosshair, at, area, self._pickbox, self._selecting
+                    self._crosshair, at, area, self._pickbox, self._selecting, axes
                 ):
                     region += rect
         if not region.isEmpty():
@@ -1673,6 +1694,9 @@ class Viewport(QWidget):
         if self.drafting is not None:
             # Set again below when polar tracking holds the cursor.
             self.drafting.polar_toward = None
+        if self._spatial or not self.in_plan:
+            # The snap works in plan only, as ORTHO and object snaps.
+            self._snapped = None
         if self._spatial:
             modes = list(self.drafting.active_snaps()) if self.drafting is not None else []
             (x, y), reach = self._physical(position), pixels * self.devicePixelRatioF()
@@ -1701,6 +1725,18 @@ class Viewport(QWidget):
                 self.update()
             return
         world = self.view.to_world(*self._physical(position))
+        # The snap (F9, milestone 02.18): the cursor taken to the snap's
+        # nearest point; or, PolarSnap, along a tracking path by steps.
+        # Object snaps still find what is under the cursor itself.
+        settings = self._grid_snap
+        snap_type = self.drafting.snap_type if self.drafting is not None else "grid"
+        snapping = settings.snap and self.drafting is not None
+        cursor = snap_point(world, settings) if snapping and snap_type == "grid" else world
+        step = (
+            polar_step(settings, self.drafting.polar_distance)
+            if snapping and snap_type == "polar" and self.drafting is not None
+            else None
+        )
         snaps = self.drafting.active_snaps() if self.drafting is not None else ()
         # Extension and Parallel are tracking's, not the core's.
         point_snaps = [k for k in snaps if k not in TRACKING_SNAPS]
@@ -1719,7 +1755,7 @@ class Viewport(QWidget):
             if self.drafting is not None and self.drafting.polar
             else None
         )
-        tracked = self._track(world, aperture, switches, polar) if found is None else None
+        tracked = self._track(cursor, aperture, switches, polar, step) if found is None else None
         on_polar = tracked is not None and any(
             isinstance(p, LinePath) and p.kind in ("POLAR", "RELPOLAR") for p in tracked.paths
         )
@@ -1730,11 +1766,18 @@ class Viewport(QWidget):
         elif tracked is not None:
             target = tracked.point
         elif self.drafting is not None and self.drafting.ortho and self._base is not None:
-            target = ortho(self._base, world)
+            target = ortho(self._base, cursor, snap_axes(settings))
         else:
-            target = world
-        if (target, found, tracked) != (self._target, self._snap, self._tracked):
+            target = cursor
+        snapped = cursor if cursor is not world else None
+        if (target, found, tracked, snapped) != (
+            self._target,
+            self._snap,
+            self._tracked,
+            self._snapped,
+        ):
             self._target, self._snap, self._tracked = target, found, tracked
+            self._snapped = snapped
             self.update()
 
     def _keep_cycle(
@@ -1799,10 +1842,12 @@ class Viewport(QWidget):
         aperture: float,
         switches: tuple[bool, bool, bool],
         polar: PolarSettings | None = None,
+        step: float | None = None,
     ) -> Tracked | None:
         """Where tracking takes the point; ``switches``: object snap
         tracking, Extension and Parallel, each on or off; ``polar``: polar
-        tracking's increment, None while it is off (milestone 02.17)."""
+        tracking's increment, None while it is off (milestone 02.17);
+        ``step``: PolarSnap's increment, None while it is off (02.18)."""
         otrack, ext, par = switches
         tracks_acquired = (otrack or ext or par) and bool(self._tracker.acquired)
         if not tracks_acquired and (polar is None or self._base is None):
@@ -1816,6 +1861,7 @@ class Viewport(QWidget):
             base=self._base,
             polar=polar,
             segment=self._segment,
+            step=step,
         )
 
     def _watch(
@@ -2005,6 +2051,7 @@ class Viewport(QWidget):
                     self._pickbox,
                     QColor(*self.view.background),
                     self._selecting,
+                    self.crosshair_axes,
                 )
             )
             self._aperture_items(out, crosshair)
