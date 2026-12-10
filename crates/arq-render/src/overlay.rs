@@ -1,12 +1,15 @@
 //! The overlays drawn over the drawing (ADR 0034 D3, D4): the selection,
-//! the highlight, grips, rubber bands, snap markers, the crosshair and the
-//! texts, as the viewport describes them once for both renderers.
+//! the highlight, grips, rubber bands, snap markers, the crosshair, the
+//! texts, and the controls in its corners (ADR 0050 D5), as the viewport
+//! describes them once for both renderers.
 //!
 //! The viewport paints this description with `QPainter` over the CPU's
 //! image, or hands it here for the GPU. Strokes and fills become triangles
 //! on the CPU (a few hundred a frame), their edges antialiased in the
 //! shader by their distance to the stroke's middle, so no multisampling is
-//! needed. Texts come as small images Qt painted, drawn as textured quads.
+//! needed. Texts come as small images Qt painted, drawn as textured quads;
+//! so do the pictures among the items (a slanted name, an icon), each on
+//! the parallelogram its affine map gives, in its place in the order.
 //!
 //! Coordinates are the widget's logical pixels, origin top-left, y down;
 //! the device pixel ratio scales them to the GPU's physical pixels.
@@ -39,6 +42,62 @@ pub enum OverlayItem {
         /// Color, straight alpha.
         rgba: [u8; 4],
     },
+    /// A filled convex polygon, unsmoothed (a view cube's face, a bar's
+    /// background).
+    Polygon {
+        /// Its corners in order, at least three to draw anything.
+        points: Vec<[f32; 2]>,
+        /// Color, straight alpha.
+        rgba: [u8; 4],
+    },
+    /// An image Qt painted (a text, an icon), drawn on the parallelogram
+    /// an affine map gives: its top-left corner at `at`, its top edge
+    /// along `across`, its left edge along `down`, smoothly sampled.
+    Picture {
+        /// Width in pixels.
+        width: u32,
+        /// Height in pixels.
+        height: u32,
+        /// `width * height * 4` bytes, RGBA, premultiplied alpha.
+        pixels: Vec<u8>,
+        /// Where its top-left corner goes.
+        at: [f32; 2],
+        /// Its top edge, from `at`.
+        across: [f32; 2],
+        /// Its left edge, from `at`.
+        down: [f32; 2],
+    },
+}
+
+impl OverlayItem {
+    /// A picture's four corners in physical pixels, clockwise from its
+    /// top-left; `None` for any other item.
+    pub(crate) fn corners(&self, ratio: f32) -> Option<[[f32; 2]; 4]> {
+        let OverlayItem::Picture {
+            at, across, down, ..
+        } = self
+        else {
+            return None;
+        };
+        let a = scale(*at, ratio);
+        let (x, y) = (scale(*across, ratio), scale(*down, ratio));
+        Some([
+            a,
+            [a[0] + x[0], a[1] + x[1]],
+            [a[0] + x[0] + y[0], a[1] + x[1] + y[1]],
+            [a[0] + y[0], a[1] + y[1]],
+        ])
+    }
+}
+
+/// A run of the overlay's items as the GPU draws them: triangles from the
+/// shared list, or one picture, in the items' order.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Run {
+    /// Vertices `start..end` of the triangle list.
+    Triangles(std::ops::Range<u32>),
+    /// The item at this index, a picture.
+    Picture(usize),
 }
 
 /// A text Qt painted, to be drawn as it is.
@@ -87,16 +146,59 @@ pub(crate) struct OverlayVertex {
     pub(crate) half: f32,
 }
 
-/// The overlay's strokes and fills as a triangle list, in order.
-pub(crate) fn triangles(overlay: &Overlay) -> Vec<OverlayVertex> {
-    let ratio = if overlay.ratio > 0.0 {
+/// Physical pixels per logical pixel, one where none is given.
+pub(crate) fn ratio_of(overlay: &Overlay) -> f32 {
+    if overlay.ratio > 0.0 {
         overlay.ratio
     } else {
         1.0
-    };
+    }
+}
+
+/// The overlay's strokes, fills and polygons as a triangle list, in order.
+#[cfg(test)]
+pub(crate) fn triangles(overlay: &Overlay) -> Vec<OverlayVertex> {
+    runs(overlay).0
+}
+
+/// The overlay's strokes, fills and polygons as one triangle list, and the
+/// runs to draw, the pictures between them, in the items' order.
+pub(crate) fn runs(overlay: &Overlay) -> (Vec<OverlayVertex>, Vec<Run>) {
+    let ratio = ratio_of(overlay);
     let mut out = Vec::new();
-    for item in &overlay.items {
+    let mut runs = Vec::new();
+    let mut start = 0u32;
+    for (index, item) in overlay.items.iter().enumerate() {
         match item {
+            OverlayItem::Picture {
+                width,
+                height,
+                pixels,
+                ..
+            } => {
+                let end = out.len() as u32;
+                if end > start {
+                    runs.push(Run::Triangles(start..end));
+                }
+                start = end;
+                let fits = pixels.len() == *width as usize * *height as usize * 4;
+                if *width > 0 && *height > 0 && fits {
+                    runs.push(Run::Picture(index));
+                }
+            }
+            OverlayItem::Polygon { points, rgba } => {
+                let points: Vec<[f32; 2]> = points.iter().map(|&p| scale(p, ratio)).collect();
+                for i in 1..points.len().saturating_sub(1) {
+                    for p in [points[0], points[i], points[i + 1]] {
+                        out.push(OverlayVertex {
+                            at: p,
+                            rgba: *rgba,
+                            across: 0.0,
+                            half: -1.0,
+                        });
+                    }
+                }
+            }
             OverlayItem::Fill { min, max, rgba } => {
                 let (a, b) = (scale(*min, ratio), scale(*max, ratio));
                 let corners = [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]];
@@ -134,7 +236,11 @@ pub(crate) fn triangles(overlay: &Overlay) -> Vec<OverlayVertex> {
             }
         }
     }
-    out
+    let end = out.len() as u32;
+    if end > start {
+        runs.push(Run::Triangles(start..end));
+    }
+    (out, runs)
 }
 
 fn scale(p: [f32; 2], ratio: f32) -> [f32; 2] {

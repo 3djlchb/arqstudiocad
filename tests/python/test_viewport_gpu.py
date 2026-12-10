@@ -61,6 +61,21 @@ def test_attaching_needs_a_known_backend_and_a_real_window() -> None:
     assert len(v.render()) == 200 * 100 * 4, "the CPU keeps rendering"
 
 
+def test_the_view_reads_polygons_and_pictures() -> None:
+    """Read before the window is wanted: a well-formed item gets as far as
+    the missing window, a malformed one is a ValueError (ADR 0050 D5)."""
+    v = view()
+    polygon = ("polygon", [(0.0, 0.0), (9.0, 0.0), (0.0, 9.0)], (1, 2, 3, 4))
+    picture = ("picture", 2, 1, bytes(8), (0.0, 0.0), (4.0, 0.0), (0.0, 2.0))
+    with pytest.raises(RuntimeError, match="no window attached"):
+        v.present([polygon, picture])
+    short = ("picture", 2, 2, bytes(8), (0.0, 0.0), (4.0, 0.0), (0.0, 2.0))
+    with pytest.raises(ValueError, match="2x2 picture needs 16 bytes, not 8"):
+        v.present([short])
+    with pytest.raises(ValueError, match="unknown overlay item"):
+        v.present([("hexagon", 1)])
+
+
 @pytest.fixture
 def qt_messages() -> Iterator[list[str]]:
     """Qt's messages while the test runs."""
@@ -256,9 +271,11 @@ OVERLAY_SCRIPT = textwrap.dedent(
 )
 
 
-def _shot(tmp_path: Path, name: str, backend: str | None) -> tuple[str, tuple[int, int, int], Path]:
+def _shot(
+    tmp_path: Path, name: str, backend: str | None, source: str | None = None
+) -> tuple[str, tuple[int, int, int], Path]:
     script = tmp_path / "overlay.py"
-    script.write_text(OVERLAY_SCRIPT, encoding="utf-8")
+    script.write_text(OVERLAY_SCRIPT if source is None else source, encoding="utf-8")
     env = dict(os.environ, QT_QPA_PLATFORM="xcb")
     env.pop(GPU_VIEWPORT_ENV, None)
     if backend is not None:
@@ -279,20 +296,12 @@ def _shot(tmp_path: Path, name: str, backend: str | None) -> tuple[str, tuple[in
     return path, (r, g, b), out
 
 
-def test_the_gpu_draws_the_overlays_the_cpu_paints(tmp_path: Path) -> None:
-    """One description, two painters (ADR 0034 D4): the selection, the
-    highlight, the grips, the window, the drop note and the crosshair look
-    the same on both, to within a pixel of antialiasing."""
-    _need_window_pixels()
-    backend = os.environ.get("ARQ_GPU_BACKEND") or "opengl"
-    path, _, gpu_png = _shot(tmp_path, "gpu", backend)
-    if path != "gpu":
-        if REQUIRED:
-            pytest.fail("ARQ_GPU_TESTS=require, but the GPU did not attach")
-        pytest.skip(f"no {backend} adapter for a window here")
-    path, (br, bg, bb), cpu_png = _shot(tmp_path, "cpu", None)
-    assert path == "cpu"
-    gpu, cpu = QImage(str(gpu_png)), QImage(str(cpu_png))
+def _misses(
+    cpu: QImage, gpu: QImage, background: tuple[int, int, int]
+) -> list[tuple[str, int, int]]:
+    """Pixels one path drew clearly that the other did not draw within a
+    pixel of: antialiasing may differ by a pixel, a missing item does not."""
+    br, bg, bb = background
     assert (gpu.width(), gpu.height()) == (cpu.width(), cpu.height())
 
     def contrast(image: QImage, x: int, y: int) -> int:
@@ -314,6 +323,24 @@ def test_the_gpu_draws_the_overlays_the_cpu_paints(tmp_path: Path) -> None:
             for one, other, name in ((cpu, gpu, "the GPU"), (gpu, cpu, "the CPU")):
                 if contrast(one, x, y) > clear and not near(other, x, y):
                     misses.append((name, x, y))
+    return misses
+
+
+def test_the_gpu_draws_the_overlays_the_cpu_paints(tmp_path: Path) -> None:
+    """One description, two painters (ADR 0034 D4): the selection, the
+    highlight, the grips, the window, the drop note and the crosshair look
+    the same on both, to within a pixel of antialiasing."""
+    _need_window_pixels()
+    backend = os.environ.get("ARQ_GPU_BACKEND") or "opengl"
+    path, _, gpu_png = _shot(tmp_path, "gpu", backend)
+    if path != "gpu":
+        if REQUIRED:
+            pytest.fail("ARQ_GPU_TESTS=require, but the GPU did not attach")
+        pytest.skip(f"no {backend} adapter for a window here")
+    path, (br, bg, bb), cpu_png = _shot(tmp_path, "cpu", None)
+    assert path == "cpu"
+    gpu, cpu = QImage(str(gpu_png)), QImage(str(cpu_png))
+    misses = _misses(cpu, gpu, (br, bg, bb))
     # Measured on the reference machine: none; a missing overlay, hundreds.
     assert not misses, misses[:20]
 
@@ -500,3 +527,112 @@ def test_a_new_native_window_takes_the_gpu_only_while_shown(
     viewport.hide()
     QApplication.sendEvent(viewport, QEvent(QEvent.Type.WinIdChange))
     assert attached == [], "hidden: nothing attached"
+
+
+SHAPES_SCRIPT = textwrap.dedent(
+    """
+    import sys, time
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QFont, QGuiApplication, QImage
+    from PySide6.QtWidgets import QApplication
+    from arqstudiocad.core import CadApplication
+    from arqstudiocad.ui.command_icons import mark_icon
+    from arqstudiocad.ui.overlay import Fill, Overlay, Polygon, Stroke, picture_at, text_picture
+    from arqstudiocad.ui.viewport import Viewport
+
+    app = QApplication([])
+    viewport = Viewport(CadApplication().create_document("Plano"))
+    viewport.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)
+    viewport.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+    viewport.setGeometry(100, 100, 400, 300)
+    ratio = viewport.devicePixelRatioF()
+    font = QFont()
+    font.setPixelSize(14)
+    font.setBold(True)
+    # A face of a view cube: an orange parallelogram, its name slanted on
+    # it, outlined; a bar's background and an icon on it, upright.
+    face = ((220.0, 60.0), (330.0, 100.0), (330.0, 200.0), (220.0, 160.0))
+    name = text_picture("FRONTAL", (255, 255, 255, 255), font, ratio, (275.0, 130.0),
+                        (110 / 117, 40 / 117), (0.0, 1.0))
+    icon = mark_icon("custom", "dark").pixmap(32, 32).toImage()
+    icon.setDevicePixelRatio(1.0)
+
+    def overlay():
+        return Overlay([
+            Polygon(face, (255, 138, 31, 166)),
+            name,
+            Stroke(face, (255, 138, 31, 255), 1.5, closed=True),
+            Fill((30.0, 40.0), (70.0, 200.0), (45, 52, 61, 230)),
+            picture_at(icon, (34.0, 60.0)),
+            Polygon(((120.0, 220.0), (180.0, 250.0), (90.0, 280.0)), (56, 217, 56, 255)),
+        ])
+
+    viewport.overlay = overlay
+    viewport.show()
+    viewport.raise_()
+    for _ in range(30):
+        app.processEvents()
+        time.sleep(0.02)
+
+    def grab():
+        viewport.repaint()
+        for _ in range(3):
+            app.processEvents()
+            time.sleep(0.03)
+        return QGuiApplication.primaryScreen().grabWindow(int(viewport.winId())).toImage()
+
+    shot, previous = grab(), None
+    for _ in range(60):
+        if shot == previous:
+            break
+        previous, shot = shot, grab()
+    else:
+        sys.exit("the window never settled on screen")
+    shot.save(sys.argv[1])
+    path = "gpu" if viewport.gpu is not None else "cpu"
+    print(path, *viewport.view.background)
+    viewport.deleteLater()
+    for _ in range(5):
+        app.processEvents()
+    """
+)
+
+
+def test_the_gpu_draws_polygons_and_pictures_as_the_cpu_paints(tmp_path: Path) -> None:
+    """The view cube's pieces (ADR 0050 D5): a translucent face with its
+    name slanted on it, a bar's background with an icon, a triangle; the
+    same on both paths, to within a pixel of antialiasing."""
+    _need_window_pixels()
+    backend = os.environ.get("ARQ_GPU_BACKEND") or "opengl"
+    path, _, gpu_png = _shot(tmp_path, "gpu", backend, SHAPES_SCRIPT)
+    if path != "gpu":
+        if REQUIRED:
+            pytest.fail("ARQ_GPU_TESTS=require, but the GPU did not attach")
+        pytest.skip(f"no {backend} adapter for a window here")
+    path, background, cpu_png = _shot(tmp_path, "cpu", None, SHAPES_SCRIPT)
+    assert path == "cpu"
+    gpu, cpu = QImage(str(gpu_png)), QImage(str(cpu_png))
+    misses = _misses(cpu, gpu, background)
+    assert not misses, misses[:20]
+
+    def at(image: QImage, x: int, y: int) -> tuple[int, int, int]:
+        return _rgb(image.pixelColor(x, y))
+
+    for image in (cpu, gpu):
+        assert at(image, 150, 250) == (56, 217, 56), "the triangle"
+        face = at(image, 240, 160)
+        assert face[0] > 150 and face[2] < 120, f"the translucent face: {face}"
+        assert at(image, 50, 150) != background, "the bar"
+        letters = [at(image, x, y) for x in range(240, 312) for y in range(110, 155)]
+        assert any(min(c) > 200 for c in letters), "the face's name, white"
+        mark = [at(image, x, y) for x in range(34, 66) for y in range(60, 92)]
+        assert any(min(c) > 180 for c in mark), "the icon"
+    # Each path's pixels near the other's: the slanted name and the icon's
+    # smooth edges may differ by a few levels, not by more.
+    far = [
+        (x, y)
+        for y in range(40, 290)
+        for x in range(20, 340)
+        if max(abs(a - b) for a, b in zip(at(cpu, x, y), at(gpu, x, y), strict=True)) > 96
+    ]
+    assert len(far) < 40, far[:20]

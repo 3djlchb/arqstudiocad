@@ -646,6 +646,80 @@ fn overlay_draws(gpu: &mut GpuRenderer) {
     assert_eq!(pixel(&img, 63, 60), bg);
     assert_eq!(pixel(&img, 60, 62), bg);
 
+    // A convex polygon, filled flat: a diamond around (50, 50).
+    let diamond = OverlayItem::Polygon {
+        points: vec![[50.0, 30.0], [70.0, 50.0], [50.0, 70.0], [30.0, 50.0]],
+        rgba: BLUE,
+    };
+    let img = draw(gpu, vec![diamond.clone()], vec![], 1.0);
+    assert_eq!(pixel(&img, 50, 50), blue);
+    assert_eq!(pixel(&img, 50, 33), blue, "near its top corner");
+    assert_eq!(pixel(&img, 35, 35), bg, "outside its side");
+
+    // A picture on its parallelogram, in its place among the items: over
+    // the diamond, under the fill drawn after it. Two red pixels stretched
+    // over 20 by 10, from (40, 45).
+    let red = OverlayItem::Picture {
+        width: 2,
+        height: 1,
+        pixels: [255, 0, 0, 255].repeat(2),
+        at: [40.0, 45.0],
+        across: [20.0, 0.0],
+        down: [0.0, 10.0],
+    };
+    let green = OverlayItem::Fill {
+        min: [55.0, 45.0],
+        max: [65.0, 55.0],
+        rgba: [0, 200, 0, 255],
+    };
+    let img = draw(gpu, vec![diamond, red, green], vec![], 1.0);
+    assert_eq!(
+        pixel(&img, 45, 50),
+        [255, 0, 0],
+        "the picture over the diamond"
+    );
+    assert_eq!(
+        pixel(&img, 58, 50),
+        [0, 200, 0],
+        "the fill over the picture"
+    );
+    assert_eq!(pixel(&img, 50, 40), blue, "the diamond outside the picture");
+    assert_eq!(pixel(&img, 38, 50), blue, "the picture starts at x = 40");
+
+    // Sampled smoothly, as QPainter's smooth transform: red to blue across
+    // 20 pixels blends between them in the middle, not a hard step.
+    let ramp = OverlayItem::Picture {
+        width: 2,
+        height: 1,
+        pixels: [[255, 0, 0, 255], [0, 0, 255, 255]].concat(),
+        at: [40.0, 80.0],
+        across: [20.0, 0.0],
+        down: [0.0, 10.0],
+    };
+    let img = draw(gpu, vec![ramp], vec![], 1.0);
+    let [r, g, b] = pixel(&img, 50, 85);
+    assert!(
+        r > 60 && b > 60 && g < 10,
+        "blended in the middle: {:?}",
+        [r, g, b]
+    );
+    assert_eq!(pixel(&img, 41, 85), [255, 0, 0], "red at its left");
+    assert_eq!(pixel(&img, 58, 85), [0, 0, 255], "blue at its right");
+
+    // Slanted: its top edge going down-right, its left edge down-left.
+    let slanted = OverlayItem::Picture {
+        width: 2,
+        height: 1,
+        pixels: [255, 0, 0, 255].repeat(2),
+        at: [20.0, 20.0],
+        across: [20.0, 20.0],
+        down: [-10.0, 10.0],
+    };
+    let img = draw(gpu, vec![slanted], vec![], 1.0);
+    assert_eq!(pixel(&img, 25, 30), [255, 0, 0], "inside the parallelogram");
+    assert_eq!(pixel(&img, 30, 22), bg, "above its top edge");
+    assert_eq!(pixel(&img, 22, 20), bg, "beside its corner");
+
     // Twice the pixels per logical pixel: places and widths doubled.
     let img = draw(
         gpu,
