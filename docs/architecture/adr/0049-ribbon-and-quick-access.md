@@ -57,6 +57,7 @@ tests together.
 | Row height | 22 px | `ribbon.ROW_HEIGHT` |
 | Gap between rows | 2 px | `ribbon.ROW_GAP` |
 | Large button | 32 px icon over the name, three rows high (70 px) | `command_icons.LARGE_ICON`, `ribbon.LARGE_HEIGHT` |
+| Large button's name | two words or more on two lines, broken where the longer line is shortest, so the button is as wide as that line (maintainer, 2026-12-10); the icon at the same height in every large button; with a list, the arrow after the name, a split button's icon running it and its name opening the list | `ribbon.two_lines`, `ribbon.LargeButton` |
 | Small button | 16 px icon beside the name, one row | `command_icons.SMALL_ICON` |
 | Small buttons | fill columns of three, top to bottom; a large button after small ones starts its own column | `RibbonGroupWidget` |
 | Which buttons are large | each group's `large` set, as data | `workspaces.RibbonGroup.large` |
@@ -71,6 +72,20 @@ What ADR 0015 already decided still holds:
 - a button's name as its tooltip and accessible name.
 
 The Home tab's groups follow Open CAD Studio's order (brief §4).
+
+**Large names on two lines (maintainer, 2026-12-10).** A large button's
+name of two words or more stands on two lines under its icon, as
+AutoCAD's ("Insertar / bloque", "Igualar / propiedades"), to keep the
+ribbon's width for the commands to come; this holds for every tab, every
+language and every large button added later. The break is made when the
+name is shown, never in the catalogs; the action, the tooltip and the
+accessible name keep the name whole. A large button with a list shows
+AutoCAD's arrow after its name, not at its side; a split button runs its
+command from its icon and opens its list from its name and arrow, each
+part lit on its own (maintainer, 2026-12-10). Measured in Spanish, the
+Home tab's Insert Block 114 to 59 px and Match Properties 128 to 81 px,
+and the ribbon's groups together 3668 to 3232 px (2840 in English, from
+3196).
 
 ### D2 — Command icons (#332, #333)
 

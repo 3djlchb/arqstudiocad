@@ -7,16 +7,28 @@ high, a :data:`LARGE_ICON` icon over the name, and its small ones stand
 three to a column, :data:`ROW_HEIGHT` high, a :data:`SMALL_ICON` icon
 beside the name; a command without artwork shows its name alone. A
 control (the current layer's list, ADR 0049 D6) takes a small button's
-place, one row high, built by a factory the window gives. A tab wider than the
+place, one row high, built by a factory the window gives. A large
+button's name of two words or more is set on two lines under its icon,
+as AutoCAD's, so the button is as wide as its longer line, not its whole
+name (maintainer, 2026-12-10). A tab wider than the
 window scrolls sideways rather than widen the window. Double-clicking a tab
 folds the ribbon to its tab bar, and again unfolds it.
 """
 
 from collections.abc import Callable, Mapping
 
-from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QAction, QResizeEvent
+from PySide6.QtCore import QEvent, QRect, QSize, Qt, Signal
+from PySide6.QtGui import (
+    QAction,
+    QActionEvent,
+    QFontMetrics,
+    QIcon,
+    QMouseEvent,
+    QPaintEvent,
+    QResizeEvent,
+)
 from PySide6.QtWidgets import (
+    QAbstractButton,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -25,6 +37,10 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QSizePolicy,
     QStackedWidget,
+    QStyle,
+    QStyleOption,
+    QStyleOptionToolButton,
+    QStylePainter,
     QTabWidget,
     QToolButton,
     QVBoxLayout,
@@ -53,6 +69,216 @@ ROW_GAP = 2
 LARGE_HEIGHT = ROWS * ROW_HEIGHT + (ROWS - 1) * ROW_GAP
 #: The gap between a tab's groups.
 GROUP_GAP = 2
+
+
+def two_lines(name: str, metrics: QFontMetrics) -> str:
+    """``name`` on two lines, broken at the space that makes the longer
+    line shortest (the first line the shorter on a tie, as AutoCAD sets
+    "Insert / Block"); a name of one word stays whole."""
+    words = name.split()
+    if len(words) < 2:
+        return name
+
+    def longer(at: int) -> int:
+        first, second = " ".join(words[:at]), " ".join(words[at:])
+        return max(metrics.horizontalAdvance(first), metrics.horizontalAdvance(second))
+
+    at = min(range(1, len(words)), key=lambda at: (longer(at), at))
+    return " ".join(words[:at]) + "\n" + " ".join(words[at:])
+
+
+#: A large button's margin around its icon and name, and the gap between
+#: them: the icon at the same height in every large button, one line of
+#: name or two (:class:`LargeButton`).
+LARGE_MARGIN = 3
+LARGE_GAP = 1
+#: The arrow after a large button's name when it has a list, as AutoCAD
+#: draws it, and its gap from the name.
+LARGE_ARROW = 7
+LARGE_ARROW_GAP = 3
+
+
+class LargeButton(QToolButton):
+    """A large button: its name on two lines under its icon when it has
+    two words or more (:func:`two_lines`). The name is its action's, or
+    the one :meth:`set_name` gives a list-only button, and stays whole as
+    its accessible name; the action, its tooltip and the catalogs never
+    hold the break. The style draws its frame and its arrow; the icon is
+    drawn at the top, as in every large button, and the name's lines
+    close under it, so two fit in :data:`LARGE_HEIGHT`. With a list, an
+    arrow follows the name, as AutoCAD's; a split button runs its command
+    from its icon and opens its list from its name, each part lit on its
+    own (maintainer, 2026-12-10)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._name: str | None = None
+        #: The part under the mouse, and whether the list is open.
+        self._hover: str | None = None
+        self._open = False
+        self.setMouseTracking(True)
+
+    def name(self) -> str:
+        """Its name, whole."""
+        if self._name is not None:
+            return self._name
+        action = self.defaultAction()
+        return action.iconText() if action is not None else self.text().replace("\n", " ")
+
+    def set_name(self, name: str) -> None:
+        """Names a button without an action of its own."""
+        self._name = name
+        self._wrap()
+
+    def _wrap(self) -> None:
+        name = self.name()
+        self.setText(two_lines(name, self.fontMetrics()))
+        self.setAccessibleName(name)
+
+    def setDefaultAction(self, action: QAction) -> None:  # noqa: N802 (Qt API)
+        super().setDefaultAction(action)
+        self._wrap()
+
+    def actionEvent(self, event: QActionEvent) -> None:  # noqa: N802 (Qt API)
+        # Qt sets the action's text again on every change of it (a new
+        # language): broken again after it.
+        super().actionEvent(event)
+        if event.type() == QEvent.Type.ActionChanged and event.action() is self.defaultAction():
+            self._wrap()
+
+    def changeEvent(self, event: QEvent) -> None:  # noqa: N802 (Qt API)
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.FontChange:
+            self._wrap()
+
+    def _split(self) -> int | None:
+        """Where a split button's parts meet, as AutoCAD's: its icon above
+        runs the command, its name and arrow below open the list. None for
+        a button that is not split."""
+        if self.popupMode() != QToolButton.ToolButtonPopupMode.MenuButtonPopup or not self.menu():
+            return None
+        return LARGE_MARGIN + self.iconSize().height() + LARGE_GAP
+
+    def _part(self, y: float) -> str:
+        split = self._split()
+        return "upper" if split is None or y < split else "lower"
+
+    def sizeHint(self) -> QSize:  # noqa: N802 (Qt API)
+        lines = self.text().split("\n")
+        metrics = self.fontMetrics()
+        widths = [metrics.horizontalAdvance(line) for line in lines]
+        if self.menu():
+            # Its arrow after the name's last line.
+            widths[-1] += LARGE_ARROW_GAP + LARGE_ARROW
+        width = max(self.iconSize().width(), *widths) + 2 * LARGE_MARGIN + 4
+        return QSize(width, LARGE_HEIGHT)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 (Qt API)
+        return self.sizeHint()
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802 (Qt API)
+        if self._split() is None:
+            super().mousePressEvent(event)
+            return
+        below = self._part(event.position().y()) == "lower"
+        if event.button() == Qt.MouseButton.LeftButton and below:
+            self._open = True
+            self.update()
+            try:
+                self.showMenu()
+            finally:
+                self._open = False
+                self.update()
+            return
+        # The icon: a button, not Qt's arrow at its side.
+        QAbstractButton.mousePressEvent(self, event)
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802 (Qt API)
+        super().mouseMoveEvent(event)
+        part = self._part(event.position().y())
+        if part != self._hover:
+            self._hover = part
+            self.update()
+
+    def leaveEvent(self, event: QEvent) -> None:  # noqa: N802 (Qt API)
+        super().leaveEvent(event)
+        self._hover = None
+        self.update()
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 (Qt API)
+        option = QStyleOptionToolButton()
+        self.initStyleOption(option)
+        icon, text = QIcon(option.icon), option.text
+        # The frame and the hover as the style draws them; the icon, the
+        # name and the arrow after it drawn here.
+        option.icon, option.text = QIcon(), ""
+        option.features &= ~(
+            QStyleOptionToolButton.ToolButtonFeature.HasMenu
+            | QStyleOptionToolButton.ToolButtonFeature.MenuButtonPopup
+        )
+        option.subControls = QStyle.SubControl.SC_ToolButton
+        painter = QStylePainter(self)
+        split = self._split()
+        if split is None:
+            painter.drawComplexControl(QStyle.ComplexControl.CC_ToolButton, option)
+        else:
+            # Each part lit on its own, as AutoCAD's.
+            lit = QStyle.StateFlag.State_MouseOver | QStyle.StateFlag.State_Raised
+            pressed = QStyle.StateFlag.State_Sunken
+            plain = option.state & ~(lit | pressed)
+            parts = (
+                ("upper", QRect(0, 0, self.width(), split), self.isDown()),
+                ("lower", QRect(0, split, self.width(), self.height() - split), self._open),
+            )
+            for name, rect, down in parts:
+                one = QStyleOptionToolButton(option)
+                one.rect = rect
+                one.state = plain
+                if self._hover == name and self.isEnabled():
+                    one.state |= lit
+                if down:
+                    one.state |= pressed | lit
+                painter.drawComplexControl(QStyle.ComplexControl.CC_ToolButton, one)
+        area = self.rect()
+        size = self.iconSize()
+        top = area.top() + LARGE_MARGIN
+        if not icon.isNull():
+            mode = (
+                QIcon.Mode.Disabled
+                if not self.isEnabled()
+                else QIcon.Mode.Active
+                if self.underMouse() and self.autoRaise()
+                else QIcon.Mode.Normal
+            )
+            state = QIcon.State.On if self.isChecked() else QIcon.State.Off
+            pixmap = icon.pixmap(size, self.devicePixelRatioF(), mode, state)
+            left = area.left() + (area.width() - size.width()) // 2
+            painter.drawPixmap(left, top, pixmap)
+            top += size.height() + LARGE_GAP
+        metrics = self.fontMetrics()
+        line = metrics.height()
+        lines = text.split("\n")
+        for index, words in enumerate(lines):
+            width = metrics.horizontalAdvance(words)
+            arrow = bool(self.menu()) and index == len(lines) - 1
+            whole = width + (LARGE_ARROW_GAP + LARGE_ARROW if arrow else 0)
+            left = area.left() + (area.width() - whole) // 2
+            painter.drawItemText(
+                QRect(left, top, width + 1, line),
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop,
+                self.palette(),
+                self.isEnabled(),
+                words,
+                self.foregroundRole(),
+            )
+            if arrow:
+                # AutoCAD's arrow, after the name: the list is there.
+                mark = QStyleOption()
+                mark.initFrom(self)
+                mark.rect = QRect(left + width + LARGE_ARROW_GAP, top, LARGE_ARROW, line)
+                painter.drawPrimitive(QStyle.PrimitiveElement.PE_IndicatorArrowDown, mark)
+            top += line
+
 
 #: Builds a ribbon control (a ``CONTROL_PREFIX`` name) for the window.
 ControlFactory = Callable[[], QWidget]
@@ -96,7 +322,7 @@ class RibbonGroupWidget(QFrame):
                 if row == ROWS:
                     col, row = col + 1, 0
                 continue
-            button = self._button(name, group.dropdown(name), actions)
+            button = self._button(name, group.dropdown(name), actions, name in group.large)
             has_icon = not button.icon().isNull()
             if name in group.large:
                 if row:  # a large button starts a column of its own
@@ -130,14 +356,18 @@ class RibbonGroupWidget(QFrame):
         self.retranslate()
 
     def _button(
-        self, name: str, dropdown: DropDown | None, actions: Mapping[str, QAction]
+        self,
+        name: str,
+        dropdown: DropDown | None,
+        actions: Mapping[str, QAction],
+        large: bool,
     ) -> QToolButton:
         """A command's button; with a drop-down, AutoCAD's split button (a
         click runs the command, the arrow opens the list) or, for a
         drop-down-only name, a button that opens the list. The list is the
         button's own, never the shared action's: the menu bar shows that
         action too, and would turn it into a submenu."""
-        button = QToolButton()
+        button = LargeButton() if large else QToolButton()
         button.setObjectName(f"ribbon_button_{name.lower().replace(':', '_')}")
         if not name.startswith(MENU_PREFIX):
             button.setDefaultAction(actions[name])
@@ -179,9 +409,12 @@ class RibbonGroupWidget(QFrame):
                 retranslate()
         for button, dropdown in self._titled:
             assert dropdown.title is not None
-            button.setText(dropdown.title())
+            if isinstance(button, LargeButton):
+                button.set_name(dropdown.title())
+            else:
+                button.setText(dropdown.title())
+                button.setAccessibleName(dropdown.title())
             button.setToolTip(dropdown.title())
-            button.setAccessibleName(dropdown.title())
 
 
 class RibbonPage(QScrollArea):
