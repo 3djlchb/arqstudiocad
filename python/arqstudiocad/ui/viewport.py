@@ -8,10 +8,15 @@ middle-button double click zooms to the extents, as in AutoCAD; a left
 double click on an entity asks to edit it (a block: BEDIT, ADR 0023 D3).
 
 Selection, as AutoCAD (ADR 0016 D3, D4): a click adds the entity under the
-cursor and Shift+click removes it; dragging left to right is a window (blue,
-solid: what lies wholly inside), right to left a crossing (green, dashed:
-whatever it touches); Esc, as on the command line, cancels the running command
-and empties the selection. What is selected is drawn
+cursor and Shift+click removes it; a click in empty space starts a
+rectangle, ended by a click at the opposite corner: left to right a window
+(blue, solid: what lies wholly inside), right to left a crossing (green,
+dashed: whatever it touches). Pressing in empty space and dragging draws a
+lasso, a window lasso to the right and a crossing lasso to the left,
+Space turning it to a crossing, a fence and a window again; with the lasso
+off in Options, the drag is a rectangle (maintainer, 2026-12-10). While a
+command's Remove is on, what is selected so is removed. Esc, as on the
+command line, cancels the running command and empties the selection. What is selected is drawn
 blue and whatever the cursor rests on thicker, as an overlay painted over
 the image: hovering and selecting never re-render the drawing. The viewport
 only asks for selection changes (its signals); the session decides and
@@ -184,6 +189,10 @@ PICKBOXES = (1, 20)
 #: How far the mouse must move, in logical pixels, before a press becomes a
 #: window instead of a click.
 DRAG_PIXELS = 4
+#: How far apart, in logical pixels, a lasso's corners are taken.
+LASSO_STEP = 6
+#: The lasso's kinds in the order Space turns them, as AutoCAD's.
+LASSO_KINDS = ("window", "crossing", "fence")
 
 #: Selected entities and the window rectangle (OpenCADStudio's blue).
 SELECTED = QColor(30, 144, 255)
@@ -337,6 +346,11 @@ class Viewport(QWidget):
     crossing_requested = Signal(object, object)
     #: Entities to remove from the selection (Shift+click or Shift+window).
     deselect_requested = Signal(object)
+    #: Entities a crossing lasso selected, and its world corners, which
+    #: STRETCH reads as a crossing polygon.
+    polygon_requested = Signal(object, object)
+    #: A lasso that crossed itself selects nothing; the user is told.
+    lasso_refused = Signal()
     #: Esc: the running command should be cancelled and the selection
     #: emptied, as Esc does on the command line.
     escape_pressed = Signal()
@@ -426,6 +440,16 @@ class Viewport(QWidget):
         self._multiple_entities = False
         # Objects are being selected for a command: the pick box alone.
         self._selecting = False
+        # A command's Remove: what is selected is taken off instead.
+        self._removing = False
+        # The lasso (on unless Options turns it off): its corners while
+        # the button is held, in logical pixels, and its kind; a rectangle
+        # started by a click in empty space waits here for its other corner.
+        self._lasso_on = True
+        self._lasso: list[QPointF] = []
+        self._lasso_kind = LASSO_KINDS[0]
+        self._window_anchor: QPointF | None = None
+        self._swallow_release = False
         self._pickbox = PICK_PIXELS
         # A multiple-entity prompt's crossing rectangle: its first corner
         # while the button is held, or kept after a click until the
@@ -433,6 +457,7 @@ class Viewport(QWidget):
         self._entity_path: list[Point] = []
         self._fence_anchor: Point | None = None
         self._polygon_points: tuple[Point, ...] = ()
+        self._polygon_outline = "crossing"
         self._path_shift = False
         #: When Shift+F10 last asked for the context menu (``time.monotonic``).
         self._menu_key_at = -MENU_KEY_ECHO
@@ -538,6 +563,7 @@ class Viewport(QWidget):
             return
         self._panning = on
         self._press = self._band = None
+        self._drop_gesture()
         if self._drag is None:
             self.setCursor(self._rest_cursor())
         self.update()
@@ -682,6 +708,7 @@ class Viewport(QWidget):
         *,
         polygon: tuple[Point, ...] = (),
         spatial: bool = False,
+        outline: str = "crossing",
     ) -> None:
         """A command asks for a point, from ``base`` if it has one; ``drag``
         follows the cursor from it."""
@@ -693,6 +720,7 @@ class Viewport(QWidget):
         self._asking, self._base, self._dragged = True, base, drag
         self._spatial = spatial
         self._polygon_points = polygon
+        self._polygon_outline = outline
         self._target = self._snap = None
         self._snaps = self._quick = ()
         self._snap_index, self._every = 0, None
@@ -705,6 +733,8 @@ class Viewport(QWidget):
             bool(self._entity_path) or self._fence_anchor is not None or bool(self._polygon_points)
         )
         self._polygon_points = ()
+        self._polygon_outline = "crossing"
+        self._removing = False
         self._spatial, self._target3, self._snap3 = False, None, None
         self._picking_entity = False
         self._multiple_entities = False
@@ -712,6 +742,7 @@ class Viewport(QWidget):
         self._entity_path = []
         self._fence_anchor = None
         self._press = self._band = None
+        self._drop_gesture()
         self._acquire_timer.stop()
         self._pending = self._tracked = None
         if self.drafting is not None:
@@ -732,10 +763,12 @@ class Viewport(QWidget):
         self._multiple_entities = multiple
         self._show_selecting(True)
 
-    def ask_selection(self) -> None:
+    def ask_selection(self, *, remove: bool = False) -> None:
         """A command asks to select objects: the cursor is the pick box
-        alone, as AutoCAD's, until the prompt ends."""
+        alone, as AutoCAD's, until the prompt ends; with ``remove``, what
+        is selected is removed from the selection."""
         self.end_point()
+        self._removing = remove
         self._show_selecting(True)
 
     @property
@@ -749,6 +782,32 @@ class Viewport(QWidget):
             self._selecting = on
             if self._drag is None:
                 self.setCursor(self._rest_cursor())
+            self.update()
+
+    @property
+    def lasso(self) -> bool:
+        """Whether pressing in empty space and dragging draws a lasso
+        (Options > Selection), else a rectangle."""
+        return self._lasso_on
+
+    def set_lasso(self, on: bool) -> None:
+        self._lasso_on = on
+
+    @property
+    def removing(self) -> bool:
+        """Whether a command's Remove is on: selecting removes."""
+        return self._removing
+
+    def set_removing(self, on: bool) -> None:
+        self._removing = on
+
+    def _drop_gesture(self) -> None:
+        """Forgets a lasso being drawn and a rectangle's first corner."""
+        had = bool(self._lasso) or self._window_anchor is not None
+        self._lasso = []
+        self._window_anchor = None
+        self._swallow_release = False
+        if had:
             self.update()
 
     @property
@@ -947,6 +1006,15 @@ class Viewport(QWidget):
                     self.entity_picked.emit((picked, at, shift))
                 event.accept()
                 return
+            if self._window_anchor is not None:
+                # The rectangle's other corner.
+                first_corner = self._window_anchor
+                self._window_anchor = None
+                self._swallow_release = True
+                self._finish_box(first_corner, event.position(), self._removes(event))
+                self.update()
+                event.accept()
+                return
             grip = self.grip_at(event.position())
             if grip is not None:
                 self.grip_clicked.emit(grip)
@@ -954,6 +1022,7 @@ class Viewport(QWidget):
                 return
             self._press = event.position()
             self._band = None
+            self._lasso = []
             event.accept()
             return
         super().mousePressEvent(event)
@@ -976,15 +1045,25 @@ class Viewport(QWidget):
                 if self._band is not None or _distance(position, self._press) > DRAG_PIXELS:
                     self._band = position
                     self.update()
+            elif self._lasso:
+                if _distance(position, self._lasso[-1]) >= LASSO_STEP:
+                    self._lasso.append(position)
+                    self.update()
             elif self._band is not None or _distance(position, self._press) > DRAG_PIXELS:
-                self._band = position
+                if self._lasso_on and self.in_plan and self._band is None:
+                    # A lasso, its kind by which way it set off.
+                    self._lasso = [self._press, position]
+                    left = position.x() < self._press.x()
+                    self._lasso_kind = "crossing" if left else "window"
+                else:
+                    self._band = position
                 self.update()
         elif self._asking:
             self._aim(position)
         else:
             self._set_hover(self.pick_at(position))
         self._follow_cursor(position)
-        if self._fence_anchor is not None:
+        if self._fence_anchor is not None or self._window_anchor is not None:
             # The rectangle spans more than the crosshair's dirty region.
             self.update()
 
@@ -1018,25 +1097,28 @@ class Viewport(QWidget):
             self.update()
             event.accept()
             return
+        if event.button() == Qt.MouseButton.LeftButton and self._swallow_release:
+            # The click that ended a rectangle.
+            self._swallow_release = False
+            event.accept()
+            return
         if event.button() == Qt.MouseButton.LeftButton and self._press is not None:
-            remove = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
-            if self._band is not None:
-                found = self.select_in(self._press, self._band)
+            remove = self._removes(event)
+            press, band, lasso = self._press, self._band, self._lasso
+            self._press = self._band = None
+            self._lasso = []
+            self.update()
+            if len(lasso) >= 3:
+                self._finish_lasso([*lasso, event.position()], remove)
+            elif band is not None or lasso:
+                self._finish_box(press, band or event.position(), remove)
             else:
                 picked = self.pick_at(event.position())
-                found = () if picked is None else (picked,)
-            area = None
-            if self._band is not None and self.in_plan and self._band.x() < self._press.x():
-                a = self.view.to_world(*self._physical(self._press))
-                b = self.view.to_world(*self._physical(self._band))
-                area = CadBounds2(a, b)
-            self._press = self._band = None
-            self.update()
-            if found:
-                if area is not None and not remove:
-                    self.crossing_requested.emit(found, area)
+                if picked is not None:
+                    (self.deselect_requested if remove else self.select_requested).emit((picked,))
                 else:
-                    (self.deselect_requested if remove else self.select_requested).emit(found)
+                    # A click in empty space: a rectangle's first corner.
+                    self._window_anchor = press
             event.accept()
             return
         super().mouseReleaseEvent(event)
@@ -1086,8 +1168,16 @@ class Viewport(QWidget):
             self.context_requested.emit(self.menu_point(), True)
             event.accept()
             return
+        if event.key() == Qt.Key.Key_Space and self._lasso:
+            # Space turns the lasso to its next kind, as AutoCAD's.
+            at = LASSO_KINDS.index(self._lasso_kind)
+            self._lasso_kind = LASSO_KINDS[(at + 1) % len(LASSO_KINDS)]
+            self.update()
+            event.accept()
+            return
         if event.key() == Qt.Key.Key_Escape:
             self._press = self._band = None
+            self._drop_gesture()
             self.update()
             self.escape_pressed.emit()
             event.accept()
@@ -1318,6 +1408,64 @@ class Viewport(QWidget):
             return self.view.pick(x, y, self._pickbox * self.devicePixelRatioF())
         aperture = self._pickbox * self.devicePixelRatioF() / self.view.scale
         return self.document.pick(self.view.to_world(x, y), aperture)
+
+    def _removes(self, event: QMouseEvent) -> bool:
+        """Whether this gesture removes: Shift held, or Remove on."""
+        return self._removing or bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+
+    def _finish_box(self, start: QPointF, end: QPointF, remove: bool) -> None:
+        """A rectangle from ``start`` to ``end``: selects, or removes, a
+        window's or a crossing's objects, as it runs."""
+        found = self.select_in(start, end)
+        if not found:
+            return
+        if remove:
+            self.deselect_requested.emit(found)
+        elif end.x() < start.x() and self.in_plan:
+            a = self.view.to_world(*self._physical(start))
+            b = self.view.to_world(*self._physical(end))
+            self.crossing_requested.emit(found, CadBounds2(a, b))
+        else:
+            self.select_requested.emit(found)
+
+    def _finish_lasso(self, corners: list[QPointF], remove: bool) -> None:
+        """A lasso through ``corners`` (logical pixels): its window's,
+        crossing's or fence's objects selected, or removed. One that
+        crosses itself selects nothing and says so."""
+        # A point where the last one was (the release, after the last move)
+        # would make an edge of no length, which the core refuses.
+        kept = [corners[0]]
+        for at in corners[1:]:
+            if _distance(at, kept[-1]) >= 1.0:
+                kept.append(at)
+        kind = self._lasso_kind
+        if len(kept) < (2 if kind == "fence" else 3):
+            return
+        world = [self.view.to_world(*self._physical(at)) for at in kept]
+        try:
+            if kind == "fence":
+                found = tuple(self.document.select_fence(world))
+            elif kind == "window":
+                found = tuple(self.document.select_window_polygon(world))
+            else:
+                found = tuple(self.document.select_crossing_polygon(world))
+        except CadError:
+            self.lasso_refused.emit()
+            return
+        if not found:
+            return
+        if remove:
+            self.deselect_requested.emit(found)
+        elif kind == "crossing":
+            self.polygon_requested.emit(found, tuple(world))
+        else:
+            self.select_requested.emit(found)
+
+    @property
+    def lasso_kind(self) -> str | None:
+        """The lasso being drawn: ``"window"``, ``"crossing"`` or
+        ``"fence"``; None while there is none."""
+        return self._lasso_kind if self._lasso else None
 
     def select_in(self, start: QPointF, end: QPointF) -> tuple[int, ...]:
         """What a window from ``start`` to ``end`` selects: left to right a
@@ -1634,9 +1782,26 @@ class Viewport(QWidget):
                 polygon_corners.append(self._target)
             if len(polygon_corners) > 1:
                 pixels = tuple((at.x(), at.y()) for at in map(self.screen_point, polygon_corners))
+                window = self._polygon_outline == "window"
                 out.items.append(
-                    Stroke(pixels, rgba(QColor(CROSSING)), 1.0, dashed=True, closed=True)
+                    Stroke(
+                        pixels,
+                        rgba(QColor(SELECTED if window else CROSSING)),
+                        1.0,
+                        dashed=not window,
+                        closed=self._polygon_outline != "fence",
+                    )
                 )
+        # A rectangle started by a click, to the cursor; a lasso.
+        if self._window_anchor is not None and self._cursor_at is not None:
+            anchor, at = self._window_anchor, self._cursor_at
+            self._crossing_box(out, (anchor.x(), anchor.y()), (at.x(), at.y()), at.x() < anchor.x())
+        if len(self._lasso) > 1:
+            fence = self._lasso_kind == "fence"
+            window = self._lasso_kind == "window"
+            edge = rgba(QColor(SELECTED if window else CROSSING))
+            pixels = tuple((at.x(), at.y()) for at in self._lasso)
+            out.items.append(Stroke(pixels, edge, 1.0, dashed=not window, closed=not fence))
         # TRIM's and EXTEND's crossing rectangle: from its first corner to
         # the cursor, green and dashed whichever way it runs.
         corner = self._entity_path[0] if self._entity_path else self._fence_anchor

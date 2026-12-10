@@ -132,6 +132,30 @@ impl CadDocument {
             .select_polygon_candidates(polygon, &candidates)
     }
 
+    /// Selects visible entities wholly inside a validated polygon (WP, the
+    /// window lasso), in drawing order.
+    pub fn select_window_polygon(&self, polygon: &SelectionPolygon) -> Vec<EntityId> {
+        let candidates = self.query_entities(polygon.bounds());
+        self.document()
+            .select_window_polygon_candidates(polygon, &candidates)
+    }
+
+    /// Selects visible entities meeting a fence path (F, the fence lasso),
+    /// in drawing order; none for a path of fewer than two points.
+    pub fn select_fence(&self, path: &[Point2]) -> Vec<EntityId> {
+        let Some(bounds) = Bounds2::from_points(path.iter().copied()) else {
+            return Vec::new();
+        };
+        if path.len() < 2 {
+            return Vec::new();
+        }
+        let broad = bounds
+            .expanded(arq_geometry::Tolerance::DEFAULT.linear())
+            .unwrap_or(bounds);
+        let candidates = self.query_entities(broad);
+        self.document().select_fence_candidates(path, &candidates)
+    }
+
     /// Ordered TRIM/EXTEND picks along a fence, or a clockwise crossing
     /// rectangle given by two opposite corners. Each entity occurs once.
     /// This read-only query never changes geometry or history.

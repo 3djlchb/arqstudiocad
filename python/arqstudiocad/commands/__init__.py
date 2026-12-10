@@ -152,6 +152,11 @@ class Prompt:
     signed: bool = False
     multiple: bool = False
     polygon: tuple[tuple[float, float], ...] = ()
+    #: How ``polygon`` is drawn: a window polygon's blue and solid, a
+    #: crossing polygon's green and dashed, a fence's green, dashed and open.
+    outline: Literal["window", "crossing", "fence"] = "crossing"
+    #: A select prompt's: whether selecting removes (the Remove option).
+    remove: bool = False
     #: Read-only XYZ input for ID; ordinary point prompts remain XY.
     spatial: bool = False
     #: An angle prompt's: the direction, radians, a point's direction from
@@ -445,6 +450,7 @@ class CommandContext:
         polygon: tuple[tuple[float, float], ...] = (),
         *,
         spatial: bool = False,
+        outline: Literal["window", "crossing", "fence"] = "crossing",
     ) -> Prompt:
         """A prompt for a point (ADR 0016 D6); yield it to get ``(x, y)``,
         or the key of one of ``options``, or ``None`` for Enter if it is
@@ -461,6 +467,7 @@ class CommandContext:
             drag,
             polygon=polygon,
             spatial=spatial,
+            outline=outline,
         )
 
     def distance(
@@ -534,11 +541,14 @@ class CommandContext:
             message, "entity", tuple(options), default, optional=optional, multiple=multiple
         )
 
-    def select(self, message: str, options: Sequence[Option] = ()) -> Prompt:
+    def select(
+        self, message: str, options: Sequence[Option] = (), *, remove: bool = False
+    ) -> Prompt:
         """A prompt while the user selects in the viewport (ADR 0016 D3);
         yield it to get ``None`` when Enter ends the selection, or the key
-        of one of ``options``."""
-        return Prompt(message, "select", tuple(options))
+        of one of ``options``. With ``remove``, what the user selects is
+        removed from the selection."""
+        return Prompt(message, "select", tuple(options), remove=remove)
 
     def background(self, task: Callable[[], Any], message: str) -> Background:
         """Work for a worker thread; yield it to get its result."""
@@ -1048,6 +1058,8 @@ class CommandRunner:
                 polygon=prompt.polygon,
                 spatial=prompt.spatial,
                 select=prompt.kind == "select",
+                outline=prompt.outline,
+                remove=prompt.remove,
             )
         )
 

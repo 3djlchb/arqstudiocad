@@ -54,7 +54,10 @@ drawing primitives of ADR 0013 D5.2):
 - `pick(point, aperture)`: the entity whose drawn geometry passes closest
   to the point within the aperture (world units), topmost on ties;
 - `select_window(area, crossing)`: entities wholly inside the area
-  (window), or whose geometry touches it (crossing) — exact, not by box.
+  (window), or whose geometry touches it (crossing) — exact, not by box;
+- `select_window_polygon(points)`, `select_crossing_polygon(points)` and
+  `select_fence(points)`: the same for a polygon that does not cross
+  itself, and what a fence's segments meet *(2026-12-10)*.
 
 Entities on off or frozen layers are never picked; on locked layers they
 are picked but every operation refuses them (as today). Queries still scan
@@ -69,13 +72,30 @@ the reference machine within one frame for the maintainer's drawings
 - Dragging **left to right** is a **window** (blue, solid: what lies wholly
   inside); **right to left** a **crossing** (green, dashed: whatever it
   touches).
+- As AutoCAD's since 2015 *(maintainer, 2026-12-10)*: a **click in empty
+  space** starts a rectangle that the **next click** ends, window or
+  crossing by the same rule, wherever that click lands; Esc forgets the
+  first corner. **Pressing in empty space and dragging** draws a **lasso**
+  in the plan view: a window lasso when the drag starts to the right, a
+  crossing lasso to the left, and **Space** cycles window, crossing and
+  fence while the button is held. A lasso crossing itself selects nothing
+  and says so. Options > Selection's **Allow press and drag for Lasso**
+  (on by default) turns it off, the drag then drawing the rectangle; a
+  drag too short for a lasso, and any drag outside the plan view, draws
+  the rectangle too. Shift with any of them removes.
 - Selecting first and then running a command (noun–verb) and running a
   command that asks "Select objects:" (verb–noun) both work; at that prompt
   the same gestures apply and Enter ends the selection. An editing command
   empties the selection when it finishes.
 - At "Select objects:", `ALL` (everything that can be selected), `L` (the
   last entity drawn) and `P` (the previous editing command's selection)
-  add to the selection *(maintainer, 2026-10-15)*.
+  add to the selection *(maintainer, 2026-10-15)*. Every "Select objects:"
+  also takes, typed, `W` and `C` (a window or crossing by two corners),
+  `WP` and `CP` (a window or crossing polygon) and `F` (a fence), each
+  drawn as it is given; `R` turns selecting into removing ("Remove
+  objects:") until `A`; `U` takes back the last operation of the prompt,
+  a click, a rectangle or lasso, or a typed option *(maintainer,
+  2026-12-10)*.
 - Entities on locked layers are left out of an editing command with a
   message ("2 were on a locked layer."), as in AutoCAD, and the command
   goes on with the rest *(maintainer, 2026-10-15)*.
@@ -93,7 +113,8 @@ the reference machine within one frame for the maintainer's drawings
 As OpenCADStudio: what is selected is drawn in **blue** with its grips as
 blue squares; whatever the cursor rests on is **highlighted** before the
 click (drawn thicker). Window and crossing rectangles are translucent blue
-and green. All of it is an overlay painted over the rendered image with the
+and green; lassos and polygons are outlined in the same colors, solid for
+a window and dashed for a crossing, a fence dashed green and open. All of it is an overlay painted over the rendered image with the
 camera's transform, so hovering and selecting never re-render the drawing.
 
 ### D5 — Object snaps and ORTHO *(maintainer)*

@@ -10,7 +10,7 @@ use arq_geometry::snap::{
     SnapKind, SnapPoint, intersection_points, key_points, nearest_point, perpendicular_points,
     tangent_points,
 };
-use arq_geometry::{Arc, Bounds2, Geometry2, Line, Point2, SelectionPolygon, Tolerance};
+use arq_geometry::{Arc, Bounds2, Geometry2, Line, Point2, SelectionPolygon, Tolerance, intersect};
 
 use crate::document::Document;
 use crate::drawing::{DrawItem, Shape};
@@ -86,6 +86,49 @@ impl Document {
                 items
                     .iter()
                     .any(|item| touches_polygon(&item.shape, polygon))
+            })
+            .map(|(id, _)| id)
+            .collect()
+    }
+
+    /// Window-polygon selection (AutoCAD's WP, and the window lasso): the
+    /// visible candidates every drawn item of which lies wholly inside the
+    /// polygon, touching neither its edges nor outside it.
+    pub fn select_window_polygon_candidates(
+        &self,
+        polygon: &SelectionPolygon,
+        candidates: &[EntityId],
+    ) -> Vec<EntityId> {
+        let edges = polygon_edges(polygon);
+        self.drawing_entities(candidates)
+            .into_iter()
+            .filter(|(_, items)| {
+                !items.is_empty()
+                    && items
+                        .iter()
+                        .all(|item| inside_polygon(&item.shape, polygon, &edges))
+            })
+            .map(|(id, _)| id)
+            .collect()
+    }
+
+    /// Fence selection (AutoCAD's F, and the fence lasso): the visible
+    /// candidates whose drawn geometry meets one of the path's segments.
+    pub fn select_fence_candidates(
+        &self,
+        path: &[Point2],
+        candidates: &[EntityId],
+    ) -> Vec<EntityId> {
+        let segments: Vec<Line> = path
+            .windows(2)
+            .filter_map(|pair| Line::new(pair[0], pair[1]).ok())
+            .collect();
+        self.drawing_entities(candidates)
+            .into_iter()
+            .filter(|(_, items)| {
+                items
+                    .iter()
+                    .any(|item| segments.iter().any(|&s| meets_segment(&item.shape, s)))
             })
             .map(|(id, _)| id)
             .collect()
@@ -617,6 +660,72 @@ fn touches_polygon(shape: &Shape, polygon: &SelectionPolygon) -> bool {
     }
 }
 
+/// A selection polygon's edges, as curves to intersect.
+fn polygon_edges(polygon: &SelectionPolygon) -> Vec<Geometry2> {
+    let corners = polygon.vertices();
+    (0..corners.len())
+        .filter_map(|i| Line::new(corners[i], corners[(i + 1) % corners.len()]).ok())
+        .map(Geometry2::from)
+        .collect()
+}
+
+/// Whether a shape lies wholly inside the polygon: a point of it inside and
+/// none of its outline meeting an edge.
+fn inside_polygon(shape: &Shape, polygon: &SelectionPolygon, edges: &[Geometry2]) -> bool {
+    if !polygon.bounds().contains(shape.bounds(), TOL) {
+        return false;
+    }
+    let clear = |g: &Geometry2| edges.iter().all(|e| intersect(g, e, TOL).is_empty());
+    if let Some(curve) = curve(shape) {
+        return polygon.contains(curve.point_at(0.0), TOL) && clear(&curve);
+    }
+    match *shape {
+        Shape::Point(point) => polygon.contains(point, TOL),
+        Shape::Text(bounds) | Shape::Placeholder(bounds) => {
+            bounds
+                .corners()
+                .iter()
+                .all(|&point| polygon.contains(point, TOL))
+                && edges_of(bounds).iter().all(clear)
+        }
+        Shape::Triangle(triangle) => {
+            triangle.iter().all(|&point| polygon.contains(point, TOL))
+                && triangle_edges(triangle).iter().all(clear)
+        }
+        _ => unreachable!("curves handled above"),
+    }
+}
+
+/// Whether a shape meets a fence segment.
+fn meets_segment(shape: &Shape, segment: Line) -> bool {
+    let reach = Bounds2::new(segment.start(), segment.end());
+    if !reach.intersects(shape.bounds(), TOL) {
+        return false;
+    }
+    let fence: Geometry2 = segment.into();
+    let crossed = |g: &Geometry2| !intersect(g, &fence, TOL).is_empty();
+    if let Some(curve) = curve(shape) {
+        return crossed(&curve);
+    }
+    match *shape {
+        Shape::Point(point) => segment.distance_to(point) <= TOL.linear(),
+        Shape::Text(bounds) | Shape::Placeholder(bounds) => {
+            bounds.contains_point(segment.start(), TOL) || edges_of(bounds).iter().any(crossed)
+        }
+        Shape::Triangle(triangle) => {
+            in_triangle(triangle, segment.start()) || triangle_edges(triangle).iter().any(crossed)
+        }
+        _ => unreachable!("curves handled above"),
+    }
+}
+
+fn triangle_edges([a, b, c]: [Point2; 3]) -> Vec<Geometry2> {
+    [(a, b), (b, c), (c, a)]
+        .into_iter()
+        .filter_map(|(p, q)| Line::new(p, q).ok().map(Geometry2::from))
+        .collect()
+}
+
 /// Whether `q` lies in the triangle, its edges included.
 fn in_triangle([a, b, c]: [Point2; 3], q: Point2) -> bool {
     let side = |u: Point2, w: Point2| (w - u).cross(q - u);
@@ -626,6 +735,10 @@ fn in_triangle([a, b, c]: [Point2; 3], q: Point2) -> bool {
 
 /// The edges of a box; none of zero length (a flat box is one segment, a
 /// point box has no edges).
+fn edges_of(area: Bounds2) -> Vec<Geometry2> {
+    edges(area)
+}
+
 fn edges(area: Bounds2) -> Vec<Geometry2> {
     let [a, b, c, d] = area.corners();
     [(a, b), (b, c), (c, d), (d, a)]

@@ -11,7 +11,7 @@ from typing import cast
 import pytest
 from PySide6.QtWidgets import QMenu
 from pytestqt.qtbot import QtBot
-from test_commands import Harness, harness, regression_drawing
+from test_commands import SELECT_OBJECTS, Harness, harness, regression_drawing
 from ui_fakes import QuietUi
 
 from arqstudiocad.commands.solids import refusals, report
@@ -587,7 +587,7 @@ def test_extrude_makes_solids_of_closed_profiles() -> None:
 def test_extrude_selects_then_asks_the_height_down_or_by_two_points() -> None:
     h, document, ids = profiles()
     h.run("EXT")
-    assert h.prompts()[-1] == "Select objects [All/Last(L)/Previous(P)]:"
+    assert h.prompts()[-1] == SELECT_OBJECTS
     h.session.select(document, [ids[0]])
     h.run("", "-2")
     (box,) = solids_of(document)
@@ -821,7 +821,7 @@ def volume_of(document: CadDocument, solid: int) -> float:
 def test_union_makes_one_solid_of_the_first_chosen() -> None:
     h, document, ids = boxes(((0, 0, 0), (2, 2, 2)), ((1, 1, 1), (3, 3, 3)))
     h.run("UNION")
-    assert h.prompts()[-1] == "Select objects [All/Last(L)/Previous(P)]:"
+    assert h.prompts()[-1] == SELECT_OBJECTS
     h.session.select(document, ids)
     h.run("")
     assert h.of(CommandFinished)[-1].name == "UNION"
@@ -871,11 +871,11 @@ def test_subtract_asks_what_to_subtract_from_then_what_to_subtract() -> None:
     )
     h.run("SUBTRACT")
     assert h.messages()[-1] == "Select solids to subtract from…"
-    assert h.prompts()[-1] == "Select objects [All/Last(L)/Previous(P)]:"
+    assert h.prompts()[-1] == SELECT_OBJECTS
     h.session.select(document, ids[:2])
     h.run("")
     assert h.messages()[-1] == "Select solids to subtract…"
-    assert h.prompts()[-1] == "Select objects [All/Last(L)/Previous(P)]:"
+    assert h.prompts()[-1] == SELECT_OBJECTS
     h.session.select(document, ids[2:])
     h.run("")
     assert h.of(CommandFinished)[-1].name == "SUBTRACT"

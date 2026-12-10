@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from pytestqt.qtbot import QtBot
+from test_commands import SELECT_OBJECTS
 from ui_fakes import QuietUi
 
 from arqstudiocad.commands import CommandContext, CommandRunner
@@ -130,7 +131,7 @@ def test_standard_mode_cuts_at_the_edges_chosen_and_is_remembered() -> None:
     assert h.prompt().text == "Enter a mode option [Quick(Q)/Standard(S)] <Q>:"
     h.run("S")
     assert h.messages()[-1] == "Select cutting edges..."
-    assert h.prompt().text == "Select objects [All/Last(L)/Previous(P)]:"
+    assert h.prompt().text == SELECT_OBJECTS
     h.session.select(h.document, [a])
     h.run("")
     assert h.prompt().text == TRIM_PROMPT

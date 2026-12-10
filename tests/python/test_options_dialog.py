@@ -88,6 +88,7 @@ def test_general_holds_the_language_and_the_theme(qtbot: QtBot) -> None:
         "AutoSnap settings",
         "Sizes",
         "Pickbox size",
+        "Selection modes",
         "This session",
         "Choice",
     ]
@@ -170,6 +171,7 @@ def test_a_language_applied_names_the_dialog_again(qtbot: QtBot) -> None:
             "Parámetros de AutoSnap",
             "Tamaños",
             "Tamaño del cuadro de selección",
+            "Modos de selección",
             "Esta sesión",
             "Elección",
         ]

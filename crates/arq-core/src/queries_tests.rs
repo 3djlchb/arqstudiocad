@@ -397,3 +397,75 @@ fn crossing_picks_include_contained_curves_without_picking_the_box_center() {
             .is_err()
     );
 }
+
+fn polygon(corners: &[(f64, f64)]) -> SelectionPolygon {
+    SelectionPolygon::new(
+        corners.iter().map(|&(x, y)| p(x, y)).collect(),
+        Tolerance::DEFAULT,
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_window_polygon_takes_only_what_lies_wholly_inside() {
+    // A concave L: the square (0,0)-(10,10) without its upper right quarter.
+    let mut cad = CadDocument::new();
+    let (inside, _) = cad.add_line(p(1.0, 1.0), p(4.0, 2.0)).unwrap();
+    let (circle, _) = cad.add_circle(p(2.0, 7.0), 1.0).unwrap();
+    // In the square's box but in the cut-out quarter: not inside the L.
+    let (notch, _) = cad.add_line(p(7.0, 7.0), p(8.0, 8.0)).unwrap();
+    // Crossing the L's edge: touched, not inside.
+    let (crossing, _) = cad.add_line(p(2.0, 2.0), p(12.0, 2.0)).unwrap();
+    let (outside, _) = cad.add_circle(p(20.0, 20.0), 1.0).unwrap();
+    // Starting inside, leaving through the cut-out quarter, within the box.
+    let (leaving, _) = cad.add_line(p(1.0, 9.0), p(8.0, 9.0)).unwrap();
+    // A polyline whose first segment is inside and second is not.
+    let (bent, _) = cad
+        .add_polyline(
+            &[(p(1.0, 3.0), 0.0), (p(4.0, 3.0), 0.0), (p(4.0, 12.0), 0.0)],
+            false,
+        )
+        .unwrap();
+    let l = polygon(&[
+        (0.0, 0.0),
+        (10.0, 0.0),
+        (10.0, 5.0),
+        (5.0, 5.0),
+        (5.0, 10.0),
+        (0.0, 10.0),
+    ]);
+    assert_eq!(cad.select_window_polygon(&l), [inside, circle]);
+    let mut touched = cad.select_crossing_polygon(&l);
+    touched.sort_unstable();
+    let mut expected = vec![inside, circle, crossing, leaving, bent];
+    expected.sort_unstable();
+    assert_eq!(
+        touched, expected,
+        "the crossing polygon takes the crossing line too"
+    );
+    assert!(!touched.contains(&notch) && !touched.contains(&outside));
+}
+
+#[test]
+fn a_fence_takes_what_its_segments_meet() {
+    let mut cad = CadDocument::new();
+    let ids: Vec<_> = [0.0, 5.0, 10.0]
+        .iter()
+        .map(|&y| cad.add_line(p(0.0, y), p(10.0, y)).unwrap().0)
+        .collect();
+    let (circle, _) = cad.add_circle(p(20.0, 5.0), 2.0).unwrap();
+    let (beside, _) = cad.add_line(p(30.0, 0.0), p(30.0, 10.0)).unwrap();
+    // Past the fence's end, its box overlapping the fence's: in reach, not met.
+    let (short_of, _) = cad.add_circle(p(21.5, 4.5), 1.6).unwrap();
+    // Down through the two upper lines, then across to the circle.
+    let path = [p(5.0, 12.0), p(5.0, 3.0), p(20.0, 3.0)];
+    assert_eq!(cad.select_fence(&path), [ids[1], ids[2], circle]);
+    assert!(!cad.select_fence(&path).contains(&beside));
+    assert!(!cad.select_fence(&path).contains(&short_of));
+    assert!(
+        cad.select_fence(&[p(5.0, 12.0)]).is_empty(),
+        "one point is no fence"
+    );
+    // A segment ending on a line still meets it.
+    assert_eq!(cad.select_fence(&[p(5.0, -3.0), p(5.0, 0.0)]), [ids[0]]);
+}

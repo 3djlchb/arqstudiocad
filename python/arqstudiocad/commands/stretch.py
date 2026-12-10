@@ -24,7 +24,7 @@ def stretch(ctx: CommandContext) -> CommandScript:
     view = None if ctx.ui is None else ctx.ui.view(document)
     if view is not None and not view.in_plan:
         raise CommandCancelledError(tr("STRETCH currently requires the Top view. Use PLAN first."))
-    ids = yield from select_objects(ctx, document, windows=True)
+    ids = yield from select_objects(ctx, document)
     if not ids:
         return
     windows = ctx.session.crossing_selection(document)

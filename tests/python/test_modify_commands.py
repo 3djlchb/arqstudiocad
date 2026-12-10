@@ -8,6 +8,7 @@ from PySide6.QtCore import QEvent, QPointF, Qt
 from PySide6.QtGui import QKeyEvent, QKeySequence
 from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
+from test_commands import SELECT_OBJECTS
 from test_point_input import mouse, plan
 from ui_fakes import QuietUi
 
@@ -85,7 +86,7 @@ def test_erase_takes_the_selection_first_and_empties_it() -> None:
 def test_select_objects_takes_clicks_until_enter() -> None:
     h = Harness()
     h.run("E")
-    assert h.prompt().text == "Select objects [All/Last(L)/Previous(P)]:"
+    assert h.prompt().text == SELECT_OBJECTS
     assert not h.prompt().point, "the viewport selects, it does not pick points"
     h.select(h.b)  # what a click in the viewport does
     h.run("xyz")
@@ -366,7 +367,10 @@ def test_spanish_names_of_the_editing_commands() -> None:
         "DESCOMPONER": "EXPLODE",
     }
     h.run("BORRA")
-    assert h.prompt().text == "Designe objetos [Todo(ALL)/Último(L)/Previo(P)]:"
+    assert h.prompt().text == (
+        "Designe objetos [Ventana(W)/Captura(C)/Polígono de ventana(WP)/Polígono de cruce(CP)/"
+        "Borde(F)/Todo(ALL)/Último(L)/Previo(P)/Añadir(A)/Quitar(R)/Deshacer(U)]:"
+    )
 
 
 # In the window

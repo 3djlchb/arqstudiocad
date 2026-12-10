@@ -36,7 +36,7 @@ def rectangular_array(ctx: CommandContext) -> CommandScript:
         ctx.message(tr("Use PLAN to switch to the Top view before using ARRAYRECT."))
         return
     ctx.message(tr("Rectangular array: independent copies (non-associative)."))
-    ids = yield from select_objects(ctx, document, windows=True)
+    ids = yield from select_objects(ctx, document)
     if not ids:
         return
     rows = yield from _count(ctx, tr("Enter number of rows"), ctx.remembered.get("ARRAY_ROWS", 4))
@@ -107,7 +107,7 @@ def polar_array(ctx: CommandContext) -> CommandScript:
         ctx.message(tr("Use PLAN to switch to the Top view before using ARRAYPOLAR."))
         return
     ctx.message(tr("Polar array: independent copies (non-associative)."))
-    ids = yield from select_objects(ctx, document, windows=True)
+    ids = yield from select_objects(ctx, document)
     if not ids:
         return
     center = yield ctx.point(tr("Specify center point of array"))
@@ -156,7 +156,7 @@ def path_array(ctx: CommandContext) -> CommandScript:
         ctx.message(tr("Use PLAN to switch to the Top view before using ARRAYPATH."))
         return
     ctx.message(tr("Path array: independent copies (non-associative)."))
-    ids = yield from select_objects(ctx, document, windows=True)
+    ids = yield from select_objects(ctx, document)
     if not ids:
         return
     base = yield ctx.point(tr("Specify array base point"))
