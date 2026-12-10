@@ -15,10 +15,11 @@ from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 from test_modify_commands import Harness
-from test_selection import click, drag, mouse, plan
+from test_selection import click, drag, mouse
+from test_selection import plan as drawing
 from ui_fakes import QuietUi
 
-from arqstudiocad.core import CadBounds2
+from arqstudiocad.core import CadBounds2, CadDocument
 from arqstudiocad.events import EventBus
 from arqstudiocad.session import Session
 from arqstudiocad.ui.main_window import MainWindow
@@ -40,6 +41,16 @@ def window(qtbot: QtBot) -> MainWindow:
     w.show()
     qtbot.waitExposed(w)
     return w
+
+
+def plan(window: MainWindow, tmp_path: Path) -> tuple[CadDocument, Viewport, list[int]]:
+    """test_selection's plan, without the view cube, the navigation bar and
+    the viewport controls: they take the clicks that land on them, and
+    where they fall over the drawing depends on the window's size, which
+    differs between platforms."""
+    document, viewport, ids = drawing(window, tmp_path)
+    viewport.show_navigation(False, False, False)
+    return document, viewport, ids
 
 
 def options(window: MainWindow, **changes: Any) -> None:
@@ -206,6 +217,7 @@ def test_shift_removes_with_a_rectangle_and_a_lasso(window: MainWindow, tmp_path
 def test_with_the_lasso_off_a_drag_draws_a_rectangle(window: MainWindow, tmp_path: Path) -> None:
     document, viewport, (_, _, circle) = plan(window, tmp_path)
     options(window, lasso=False)
+    viewport.show_navigation(False, False, False)
     assert not viewport.lasso
     lasso(viewport, [(35, 10), (70, 10), (70, 40)])
     assert viewport.lasso_kind is None
