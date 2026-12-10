@@ -563,3 +563,15 @@ target version reads. ProgeCAD 2026 reopens our DWG and DXF with the nine
 associative objects equal to the original's, AUDIT 0 on the DWG. Still open,
 as before the correction: our DXF's AUDIT finds the associative network's five
 actions owned twice, and that DXF saved as DWG does not open in ProgeCAD.
+
+### A DXF save's dry run for the CLASSES counts (2026-12-10)
+
+Since AcadRust 0.6.9 a DXF save of AC1018 or later wrote the whole drawing
+twice, the first time only to count the classes' records for the CLASSES
+section (upstream `d77ff158`): on the reference machine a 100,000-line DXF
+wrote 1.39 times as slowly in the engine. The
+[correction](testing/dxf-class-count-dry-run.md) in fork `bb8d6f6`
+(immutable tag `arqstudiocad/on-e80876a-dxf-dry-run`, stacked on `b4a331d`)
+writes only the sections and records the dry run counts. The bytes written
+are the same, checked on 20 drawings, and 100,000 lines write in 0.80 of the
+time. Reading such a DXF is still 1.06 times as slow as before 0.6.9.
