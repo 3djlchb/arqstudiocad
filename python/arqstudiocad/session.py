@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import NamedTuple
 
-from arqstudiocad.core import CadApplication, CadBounds2, CadChangeSet, CadDocument
+from arqstudiocad.core import CadApplication, CadBounds2, CadChangeSet, CadDocument, CadGridSnap
 from arqstudiocad.drafting import Drafting
 from arqstudiocad.events import (
     ActiveDocumentChanged,
@@ -24,6 +24,7 @@ from arqstudiocad.events import (
     DocumentOpened,
     DocumentSaved,
     EventBus,
+    GridSnapChanged,
     LineweightDisplayChanged,
     MenuBarChanged,
     NavigationDisplayChanged,
@@ -160,6 +161,16 @@ class Session:
         changes = self.report(document, document.rename_block(old, new))
         self.bus.publish(BlockRenamed(document.id, old, new))
         return changes
+
+    def set_grid_snap(self, document: CadDocument, settings: CadGridSnap) -> None:
+        """Keeps ``settings``, the grid and the snap, in ``document``
+        (02.18): saved with it but no edit, as LWDISPLAY. Announced only
+        when they change. A value the drawing cannot keep raises
+        the core's ``InvalidGeometryError`` and keeps nothing."""
+        if document.grid_snap == settings:
+            return
+        document.set_grid_snap(settings)
+        self.bus.publish(GridSnapChanged(document.id, settings))
 
     def set_lineweight_display(self, document: CadDocument, shown: bool) -> None:
         """Shows or hides ``document``'s lineweights (LWDISPLAY, ADR 0047

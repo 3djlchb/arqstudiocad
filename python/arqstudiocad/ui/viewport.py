@@ -146,6 +146,7 @@ from arqstudiocad.ui.crosshair import (
     crosshair_strokes,
 )
 from arqstudiocad.ui.custom_mark import palette_theme
+from arqstudiocad.ui.grid import grid_colors
 from arqstudiocad.ui.linetype_render import linetype_shape_glyphs
 from arqstudiocad.ui.number_format import number_locale
 from arqstudiocad.ui.overlay import (
@@ -430,6 +431,8 @@ class Viewport(QWidget):
         self.drafting = drafting
         self.view = CadView(document, 1, 1)
         self.view.set_linetype_glyphs(linetype_shape_glyphs(document))
+        # The grid under the drawing, as the drawing's settings say (02.18).
+        self.view.grid_colors = grid_colors(self.view.background)
         # LWDEFAULT in millimetres and the display scale, the user's
         # (Options, ADR 0047 D2), for when the drawing shows lineweights.
         self._lineweights = (LINEWEIGHT_DEFAULT_MM, 1.0)
@@ -1507,7 +1510,13 @@ class Viewport(QWidget):
         """The drawing's background, drawn again."""
         if tuple(self.view.background) != rgb:
             self.view.background = rgb
+            self.view.grid_colors = grid_colors(rgb)
             self._redraw()
+
+    def show_grid(self) -> None:
+        """Draws the grid again, its settings changed in the drawing
+        (02.18): on or off, its spacing, its look."""
+        self._redraw()
 
     @property
     def cursor_at(self) -> QPointF | None:
@@ -2514,7 +2523,7 @@ class Viewport(QWidget):
                 self.setAttribute(attribute, on)
 
     def _render(self) -> None:
-        self._pixels = self.view.render()
+        self._pixels = self.view.render(self.devicePixelRatioF())
         image = QImage(
             self._pixels,
             self.view.width,

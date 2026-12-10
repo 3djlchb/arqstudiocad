@@ -20,6 +20,7 @@ use crate::aci::aci_rgb_on;
 use crate::camera::Camera;
 use crate::hairline::{Hairlines, Opaque, Plot, Stamps, Translucent};
 use crate::lineweights::stroke_pixels;
+use crate::overlay::OverlayItem;
 use crate::scene::{Entry, Scene, shape_bounds};
 
 /// How far a flattened arc may stray from the true curve, in pixels.
@@ -73,12 +74,26 @@ pub struct Image {
 
 /// Paints `scene` as `camera` sees it.
 pub fn render(scene: &Scene, camera: &Camera, style: Style) -> Image {
+    render_over(scene, camera, style, &[], 1.0)
+}
+
+/// Paints `scene` as `camera` sees it over `under`, strokes in logical
+/// pixels (`ratio` physical ones each) painted on the background first:
+/// the grid (milestone 02.18), as the GPU draws it before its scene.
+pub fn render_over(
+    scene: &Scene,
+    camera: &Camera,
+    style: Style,
+    under: &[OverlayItem],
+    ratio: f32,
+) -> Image {
     let [r, g, b] = style.background;
     paint(
         scene,
         camera,
         style,
         tiny_skia::Color::from_rgba8(r, g, b, 255),
+        (under, ratio),
     )
 }
 
@@ -110,11 +125,19 @@ pub fn preview(items: &[DrawItem], size: u32, background: [u8; 3], ink: Option<[
             transparency: false,
         },
         tiny_skia::Color::TRANSPARENT,
+        (&[], 1.0),
     )
 }
 
-/// Paints `scene` as `camera` sees it over `fill`.
-fn paint(scene: &Scene, camera: &Camera, style: Style, fill: tiny_skia::Color) -> Image {
+/// Paints `scene` as `camera` sees it over `fill`, and over the strokes
+/// `under` holds.
+fn paint(
+    scene: &Scene,
+    camera: &Camera,
+    style: Style,
+    fill: tiny_skia::Color,
+    (under, ratio): (&[OverlayItem], f32),
+) -> Image {
     let (width, height) = camera.size();
     // Painted with a margin all round, wider than the trace's clipping pad,
     // then cut out: tiny-skia never clips a hairline itself, which shifted
@@ -123,6 +146,7 @@ fn paint(scene: &Scene, camera: &Camera, style: Style, fill: tiny_skia::Color) -
     let mut pixmap =
         Pixmap::new(width + 2 * margin, height + 2 * margin).expect("a camera is at least 1x1");
     pixmap.fill(fill);
+    paint_under(&mut pixmap, under, ratio, MARGIN_PX);
     let mut sink = PixmapSink {
         pixmap,
         path: PathBuilder::new(),
@@ -145,6 +169,72 @@ fn paint(scene: &Scene, camera: &Camera, style: Style, fill: tiny_skia::Color) -
         width,
         height,
         pixels,
+    }
+}
+
+/// Paints the strokes of `under`, in logical pixels, onto `pixmap` whose
+/// view starts `margin` pixels in, as the GPU's overlay painter draws them:
+/// a crisp one over whole pixels, through their middles and covering its
+/// end pixels; any other antialiased. Other items are not drawn under.
+///
+/// An antialiased one opaque and a pixel wide, the grid's slanted lines, is
+/// a [`Hairlines`] line, as the drawing's: through tiny-skia, an isometric
+/// grid's long lines cost over twice the drawing's own time.
+fn paint_under(pixmap: &mut Pixmap, under: &[OverlayItem], ratio: f32, margin: f32) {
+    let (w, h) = (pixmap.width(), pixmap.height());
+    for item in under {
+        let OverlayItem::Stroke {
+            points,
+            rgba,
+            width,
+            crisp,
+            ..
+        } = item
+        else {
+            continue;
+        };
+        let width = (width * ratio).max(1.0);
+        let at = |p: [f32; 2]| {
+            let (x, y) = (p[0] * ratio, p[1] * ratio);
+            if *crisp {
+                (x.floor() + 0.5 + margin, y.floor() + 0.5 + margin)
+            } else {
+                (x + margin, y + margin)
+            }
+        };
+        let [r, g, b, alpha] = *rgba;
+        let mut paint = Paint::default();
+        paint.set_color_rgba8(r, g, b, alpha);
+        let half = width / 2.0;
+        for pair in points.windows(2) {
+            let (from, to) = (at(pair[0]), at(pair[1]));
+            if *crisp && (from.0 == to.0 || from.1 == to.1) {
+                paint.anti_alias = false;
+                let rect = tiny_skia::Rect::from_ltrb(
+                    from.0.min(to.0) - half,
+                    from.1.min(to.1) - half,
+                    from.0.max(to.0) + half,
+                    from.1.max(to.1) + half,
+                );
+                if let Some(rect) = rect {
+                    pixmap.fill_rect(rect, &paint, Transform::identity(), None);
+                }
+            } else if alpha == 255 && width <= 1.0 {
+                Hairlines::new(pixmap.data_mut(), w, h, [r, g, b]).line(from, to);
+            } else {
+                paint.anti_alias = true;
+                let mut path = PathBuilder::new();
+                path.move_to(from.0, from.1);
+                path.line_to(to.0, to.1);
+                if let Some(path) = path.finish() {
+                    let stroke = Stroke {
+                        width,
+                        ..Stroke::default()
+                    };
+                    pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+                }
+            }
+        }
     }
 }
 

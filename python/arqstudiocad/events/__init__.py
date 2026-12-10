@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from arqstudiocad.core import CadBounds2, CadChangeSet
+from arqstudiocad.core import CadBounds2, CadChangeSet, CadGridSnap
 from arqstudiocad.splines import SplineShape
 from arqstudiocad.tracking import PolarSettings
 
@@ -42,6 +42,7 @@ __all__ = [
     "Drag",
     "Event",
     "EventBus",
+    "GridSnapChanged",
     "LanguageChanged",
     "LineweightDisplayChanged",
     "MenuBarChanged",
@@ -133,6 +134,15 @@ class DocumentChanged(Event):
 
     document_id: int
     changes: CadChangeSet
+
+
+@dataclass(frozen=True, slots=True)
+class GridSnapChanged(Event):
+    """A document's grid or snap settings changed (02.18): kept in the
+    drawing, but no edit of it."""
+
+    document_id: int
+    settings: CadGridSnap
 
 
 @dataclass(frozen=True, slots=True)

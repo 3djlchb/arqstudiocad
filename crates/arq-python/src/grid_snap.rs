@@ -56,7 +56,7 @@ impl CadGridSnap {
         grid_major = 5,
         adaptive = true,
         subdivide = false,
-        beyond_limits = false,
+        beyond_limits = true,
         follow_ucs = false,
     ))]
     #[allow(clippy::too_many_arguments)]
@@ -205,7 +205,8 @@ impl CadGridSnap {
         self.0.adaptive
     }
 
-    /// More lines when zoomed in, down to the snap's (GRIDDISPLAY 4).
+    /// More lines when zoomed in, a GRIDMAJOR-th apart each time; only
+    /// when adaptive (GRIDDISPLAY 4).
     #[getter]
     fn subdivide(&self) -> bool {
         self.0.subdivide

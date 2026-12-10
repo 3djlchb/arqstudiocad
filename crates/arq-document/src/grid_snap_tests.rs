@@ -33,6 +33,10 @@ fn a_new_drawing_has_autocad_s_template_grid_and_snap() {
         ((0.5, 0.5), (0.5, 0.5))
     );
     assert_eq!((settings.grid_major, settings.adaptive), (5, true));
+    assert!(
+        settings.beyond_limits && !settings.subdivide,
+        "GRIDDISPLAY 3"
+    );
 }
 
 #[test]

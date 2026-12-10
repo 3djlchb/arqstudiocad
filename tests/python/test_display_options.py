@@ -420,7 +420,10 @@ def test_the_snap_marker_is_painted_in_the_chosen_color(window: MainWindow, tmp_
 
 
 def test_a_new_background_is_drawn_at_once(window: MainWindow) -> None:
-    viewport = window.viewports[window.session.new_document().id]
+    document = window.session.new_document()
+    # The background alone, without the grid's lines (02.18) over it.
+    window.session.set_grid_snap(document, document.grid_snap.replace(grid=False))
+    viewport = window.viewports[document.id]
     viewport.grab()  # the drawing rendered once, on its own background
     viewport.set_background((0x33, 0x66, 0x99))
     assert viewport.grab().toImage().pixelColor(3, 3) == QColor("#336699")

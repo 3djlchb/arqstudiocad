@@ -196,6 +196,11 @@ pub struct GpuRenderer {
     window: Option<Window>,
     errors: Arc<Mutex<Option<String>>>,
     overlay: OverlayPainter,
+    /// What is drawn under the drawing, the grid (02.18): painted by a
+    /// painter of its own, so the scene kept is untouched.
+    under: OverlayPainter,
+    /// Whether this frame has anything under the drawing.
+    has_under: bool,
     /// Keeps the surface's instance alive.
     _instance: Option<wgpu::Instance>,
 }
@@ -404,6 +409,7 @@ impl GpuRenderer {
         });
 
         let overlay = OverlayPainter::new(&device, &layout, samples);
+        let under = OverlayPainter::new(&device, &layout, samples);
         let renderer = Self {
             adapter: GpuProbeResult {
                 backend: backend.name().to_owned(),
@@ -432,6 +438,8 @@ impl GpuRenderer {
             window: None,
             errors,
             overlay,
+            under,
+            has_under: false,
             _instance: instance,
         };
         renderer.check()?;
@@ -464,6 +472,19 @@ impl GpuRenderer {
         scene: &Scene,
         camera: &Camera,
         style: Style,
+        overlay: &Overlay,
+    ) -> Result<(), String> {
+        self.present_over(scene, camera, style, &Overlay::default(), overlay)
+    }
+
+    /// [`Self::present`], with `under` drawn on the background before the
+    /// drawing: the grid (milestone 02.18).
+    pub fn present_over(
+        &mut self,
+        scene: &Scene,
+        camera: &Camera,
+        style: Style,
+        under: &Overlay,
         overlay: &Overlay,
     ) -> Result<(), String> {
         let (width, height) = camera.size();
@@ -525,6 +546,7 @@ impl GpuRenderer {
         let pipelines = self.pipelines_for(format, translucent);
         self.overlay
             .prepare(&self.device, &self.queue, overlay, format);
+        self.prepare_under(under, format);
         let mut encoder = self.device.create_command_encoder(&Default::default());
         self.pass(
             &mut encoder,
@@ -550,6 +572,19 @@ impl GpuRenderer {
         style: Style,
         overlay: &Overlay,
     ) -> Result<Image, String> {
+        self.render_over(scene, camera, style, &Overlay::default(), overlay)
+    }
+
+    /// [`Self::render`], with `under` drawn on the background before the
+    /// drawing, as [`crate::render_over`] paints it.
+    pub fn render_over(
+        &mut self,
+        scene: &Scene,
+        camera: &Camera,
+        style: Style,
+        under: &Overlay,
+        overlay: &Overlay,
+    ) -> Result<Image, String> {
         let (width, height) = camera.size();
         self.prepare(scene, camera, style)?;
         if !self
@@ -563,6 +598,7 @@ impl GpuRenderer {
         let pipelines = self.pipelines_for(OFFSCREEN, translucent);
         self.overlay
             .prepare(&self.device, &self.queue, overlay, OFFSCREEN);
+        self.prepare_under(under, OFFSCREEN);
         if translucent
             && let Some(target) = self.offscreen.as_mut()
             && target.keys.is_none()
@@ -787,6 +823,30 @@ impl GpuRenderer {
     ) {
         let keys = keys.filter(|_| pipelines.translucent);
         let [r, g, b] = style.background.map(|c| f64::from(c) / 255.0);
+        let mut load = wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a: 1.0 });
+        if self.has_under {
+            // The background and the grid in a pass of their own, which
+            // keeps no run keys, then the drawing over them.
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("ArqStudioCAD renderer under"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target,
+                    ops: wgpu::Operations {
+                        load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_bind_group(0, &self.bind_group, &[]);
+            self.under.draw(&mut pass, format);
+            load = wgpu::LoadOp::Load;
+        }
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("ArqStudioCAD renderer lines"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -794,7 +854,7 @@ impl GpuRenderer {
                 depth_slice: None,
                 resolve_target,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a: 1.0 }),
+                    load,
                     store: wgpu::StoreOp::Store,
                 },
             })],
@@ -864,6 +924,14 @@ impl GpuRenderer {
         // The overlay's pipelines read the view, as the drawing's do.
         pass.set_bind_group(0, &self.bind_group, &[]);
         self.overlay.draw(&mut pass, format);
+    }
+
+    /// Uploads what is drawn under the drawing this frame, if anything.
+    fn prepare_under(&mut self, under: &Overlay, format: wgpu::TextureFormat) {
+        self.has_under = !under.is_empty();
+        if self.has_under {
+            self.under.prepare(&self.device, &self.queue, under, format);
+        }
     }
 
     /// The pipelines for a target format, blended and keyed or not.

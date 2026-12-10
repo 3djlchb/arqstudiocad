@@ -10,8 +10,8 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use arq_render::{
-    Camera, ComplexGlyph, GlyphRotationMode, GpuBackend, GpuRenderer, LineweightDisplay, Overlay,
-    OverlayItem, OverlayLabel, Scene, Style, View, render,
+    Camera, ComplexGlyph, GlyphRotationMode, GpuBackend, GpuRenderer, Grid, GridLook,
+    LineweightDisplay, Overlay, OverlayItem, OverlayLabel, Scene, Style, View, render_over,
 };
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
@@ -22,6 +22,8 @@ use crate::documents::CadDocument;
 use crate::errors::IntoPy;
 use crate::values::{CadBounds2, PyPoint, PyVector};
 use arq_core::KeptView;
+
+type GridColors = (Rgba, Rgba);
 
 type SpatialSnap = (&'static str, (f64, f64, f64), (f64, f64));
 
@@ -43,6 +45,8 @@ struct State {
     style: Style,
     /// The GPU presenting into a window, when attached.
     gpu: Option<GpuRenderer>,
+    /// The grid's colors, or `None`: no grid drawn (02.18).
+    grid: Option<GridLook>,
 }
 
 /// A view of a document: what it draws, where the camera looks, and the
@@ -58,6 +62,28 @@ impl CadView {
     fn state(&self) -> MutexGuard<'_, State> {
         // Nothing in the view can be left half-updated by a panic: recover.
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The grid's lines as the view shows them, `ratio` physical pixels a
+    /// logical one, from the drawing's settings read now; none when the
+    /// view draws no grid or the drawing is closed.
+    fn grid_lines(&self, state: &State, ratio: f32) -> Vec<OverlayItem> {
+        let Some(look) = state.grid else {
+            return Vec::new();
+        };
+        let read = self.document.get().read_core(|cad| {
+            let doc = cad.document();
+            (doc.grid_snap(), doc.limits())
+        });
+        let Ok((settings, limits)) = read else {
+            return Vec::new();
+        };
+        Grid {
+            settings,
+            limits,
+            look,
+        }
+        .strokes(state.scene.view(), &state.camera, ratio)
     }
 }
 
@@ -168,6 +194,7 @@ impl CadView {
                 camera,
                 style: Style::default(),
                 gpu: None,
+                grid: None,
             }),
         })
     }
@@ -316,11 +343,15 @@ impl CadView {
     }
 
     /// The image: `width * height * 4` bytes, RGBA, premultiplied alpha
-    /// (`QImage.Format.Format_RGBA8888_Premultiplied`), rows top to bottom.
-    fn render<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
+    /// (`QImage.Format.Format_RGBA8888_Premultiplied`), rows top to bottom;
+    /// the grid under the drawing, its lines spaced for `ratio`, Qt's
+    /// device pixel ratio.
+    #[pyo3(signature = (ratio = 1.0))]
+    fn render<'py>(&self, py: Python<'py>, ratio: f32) -> Bound<'py, PyBytes> {
         let image = py.detach(|| {
             let state = self.state();
-            render(&state.scene, &state.camera, state.style)
+            let under = self.grid_lines(&state, ratio);
+            render_over(&state.scene, &state.camera, state.style, &under, ratio)
         });
         PyBytes::new(py, &image.pixels)
     }
@@ -417,16 +448,22 @@ impl CadView {
         let overlay = overlay(&items, labels, ratio)?;
         py.detach(|| {
             let mut state = self.state();
+            let under = Overlay {
+                items: self.grid_lines(&state, ratio),
+                labels: Vec::new(),
+                ratio,
+            };
             let State {
                 scene,
                 camera,
                 style,
                 gpu,
+                ..
             } = &mut *state;
             let Some(renderer) = gpu.as_mut() else {
                 return Err("no window attached".to_owned());
             };
-            let result = renderer.present(scene, camera, *style, &overlay);
+            let result = renderer.present_over(scene, camera, *style, &under, &overlay);
             if result.is_err() {
                 *gpu = None;
             }
@@ -876,6 +913,27 @@ impl CadView {
     #[setter]
     fn set_background(&self, rgb: (u8, u8, u8)) {
         self.state().style.background = [rgb.0, rgb.1, rgb.2];
+    }
+
+    /// The grid's colors, `(minor, major)`, each `(r, g, b, a)` straight
+    /// alpha; or `None`, no grid drawn, as at first. Drawn under the
+    /// drawing, on its XY plane, as the drawing's grid settings say when
+    /// the view is drawn (02.18).
+    #[getter]
+    fn grid_colors(&self) -> Option<GridColors> {
+        self.state().grid.map(|look| {
+            let t = |c: [u8; 4]| (c[0], c[1], c[2], c[3]);
+            (t(look.minor), t(look.major))
+        })
+    }
+
+    #[setter]
+    fn set_grid_colors(&self, colors: Option<GridColors>) {
+        let a = |c: Rgba| [c.0, c.1, c.2, c.3];
+        self.state().grid = colors.map(|(minor, major)| GridLook {
+            minor: a(minor),
+            major: a(major),
+        });
     }
 
     /// How lineweights are shown (ADR 0047): `(default_mm, scale,

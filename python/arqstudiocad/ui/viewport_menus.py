@@ -85,10 +85,13 @@ def controls_menu(
     shown: NavigationDisplay,
     show: Callable[[str, bool], None],
     reset: Callable[[], None],
+    grid: bool | None = None,
+    show_grid: Callable[[bool], None] | None = None,
 ) -> QMenu:
     """``[-]``'s menu: what shows over model space, checked, then Reset
     View. ``show`` gets a :class:`NavigationDisplay` field and whether it
-    is to show. Grid joins it with milestone 02.18."""
+    is to show. ``grid``: whether the drawing shows its grid (02.18),
+    ``show_grid`` turning it on or off; no Grid item without them."""
     menu = QMenu(parent)
     titles = display_titles()
     for field in ("view_cube", "navigation_bar", "world_axes"):
@@ -97,6 +100,12 @@ def controls_menu(
         action.setChecked(getattr(shown, field))
         action.setData(field)
         action.toggled.connect(partial(show, field))
+    if grid is not None and show_grid is not None:
+        grid_action = menu.addAction(tr("&Grid"))
+        grid_action.setCheckable(True)
+        grid_action.setChecked(grid)
+        grid_action.setData("grid")
+        grid_action.toggled.connect(show_grid)
     menu.addSeparator()
     reset_action = menu.addAction(tr("&Reset View"))
     reset_action.setData("reset")

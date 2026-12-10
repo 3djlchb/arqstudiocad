@@ -68,6 +68,7 @@ from arqstudiocad.events import (
     DraftingChanged,
     Event,
     EventBus,
+    GridSnapChanged,
     LanguageChanged,
     LineweightDisplayChanged,
     MenuBarChanged,
@@ -99,7 +100,12 @@ from arqstudiocad.ui.budget_panel import BudgetPanel
 from arqstudiocad.ui.command_window import CommandWindow
 from arqstudiocad.ui.context_menu import inside, model_space_menu
 from arqstudiocad.ui.document_tabs import DocumentTabs
-from arqstudiocad.ui.drafting_bar import DraftingBar, LineweightSwitch, TransparencySwitch
+from arqstudiocad.ui.drafting_bar import (
+    DraftingBar,
+    GridSwitch,
+    LineweightSwitch,
+    TransparencySwitch,
+)
 from arqstudiocad.ui.drafting_settings_dialog import (
     OBJECT_SNAP_TAB,
     POLAR_TAB,
@@ -374,6 +380,11 @@ class MainWindow(QMainWindow):
         self.statusBar().addPermanentWidget(self._busy)
         self.statusBar().addPermanentWidget(self._view_notice)
         self.statusBar().addPermanentWidget(self._coordinates)
+        # The active drawing's grid (F7, 02.18), first, as AutoCAD's.
+        self.grid_switch = GridSwitch(self.session, self.events)
+        self.statusBar().addPermanentWidget(self.grid_switch)
+        self.addAction(self.grid_switch.action)
+        self.events.grid_snap_changed.connect(self._on_grid_snap_changed)
         # Running snaps (F3) and ORTHO (F8): the window gets their shortcuts.
         self.drafting_bar = DraftingBar(self.session.drafting, self.events)
         self.statusBar().addPermanentWidget(self.drafting_bar)
@@ -477,6 +488,7 @@ class MainWindow(QMainWindow):
             self.theme = as_theme(settings.value(THEME_SETTING)) or THEMES[0]
         self.command_actions.set_theme(self.theme)
         self.drafting_bar.set_theme(self.theme)
+        self.grid_switch.set_theme(self.theme)
         self.quick_access.set_theme(self.theme)
         self._theme_menu = self._tools_menu.addMenu("")
         self._theme_group = QActionGroup(self)
@@ -605,6 +617,7 @@ class MainWindow(QMainWindow):
         self.command_window.retranslate()
         self.drafting_bar.retranslate()
         self.lineweight_switch.retranslate()
+        self.grid_switch.retranslate()
         self.transparency_switch.retranslate()
         self.layers_panel.retranslate()
         self.properties_panel.retranslate()
@@ -659,6 +672,7 @@ class MainWindow(QMainWindow):
         self.theme = theme
         self.command_actions.set_theme(theme)
         self.drafting_bar.set_theme(theme)
+        self.grid_switch.set_theme(theme)
         self.quick_access.set_theme(theme)
         self.theme_actions[theme].setChecked(True)
         if self._settings is not None:
@@ -876,6 +890,12 @@ class MainWindow(QMainWindow):
         """What a right-click with nothing selected does (ADR 0029 D4)."""
         return self._options.right_click
 
+    def _on_grid_snap_changed(self, event: GridSnapChanged) -> None:
+        """A drawing's grid changed: its viewports draw it again."""
+        for viewport in self.viewports.values():
+            if viewport.document.id == event.document_id:
+                viewport.show_grid()
+
     def _on_lineweight_display_changed(self, event: LineweightDisplayChanged) -> None:
         """A drawing shows or hides its lineweights: its viewports draw again."""
         for viewport in self.viewports.values():
@@ -995,6 +1015,10 @@ class MainWindow(QMainWindow):
                 self.session.navigation_display,
                 lambda field, on: self.session.set_navigation_display(**{field: on}),
                 viewport.home,
+                viewport.document.grid_snap.grid,
+                lambda on: self.session.set_grid_snap(
+                    viewport.document, viewport.document.grid_snap.replace(grid=on)
+                ),
             )
         elif name == "view":
             panel = ViewPanel(viewport.view_name, self)

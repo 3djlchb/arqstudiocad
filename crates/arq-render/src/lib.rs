@@ -13,6 +13,7 @@
 //! | Where two things seem to cross in a 3D view | [`apparent_intersections`] |
 //! | Paint it into an image on the CPU | [`render`] → [`Image`], with a [`Style`] |
 //! | Paint the same image on the GPU, offscreen | [`GpuRenderer`] |
+//! | The grid under the drawing, for both renderers | [`Grid`] |
 //! | A block's preview, in its colors on transparency | [`preview`] |
 //! | ACI colors | [`aci_rgb`], [`aci_rgb_on`] |
 
@@ -22,6 +23,7 @@ mod camera;
 mod gpu;
 mod gpu_overlay;
 mod gpu_probe;
+mod grid;
 mod hairline;
 mod linetype;
 mod lineweights;
@@ -40,13 +42,14 @@ pub use gpu_probe::{
     GpuAdapterInfo, GpuBackend, GpuProbeResult, list_gpu_adapters, probe_gpu_adapter,
     probe_gpu_backend,
 };
+pub use grid::{Grid, GridLook, MIN_GAP_PX};
 pub use linetype::{ComplexGlyph, GlyphRotationMode};
 pub use lineweights::LineweightDisplay;
 pub use outline::{
     ArrayOutline, Polyline, outline, path_outline, rectangular_array_outline, shapes_outline,
 };
 pub use overlay::{Overlay, OverlayItem, OverlayLabel};
-pub use raster::{Image, Style, preview, render};
+pub use raster::{Image, Style, preview, render, render_over};
 pub use scene::Scene;
 pub use view::{Direction, View};
 /// The wgpu the renderer is built on, for the boundary that makes surfaces.

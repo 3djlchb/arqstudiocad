@@ -5,7 +5,8 @@ and turns each additional angle, marked custom, off and on)
 and ORTHO (F8), shown and changed as the
 session's :class:`~arqstudiocad.drafting.Drafting` says; the active
 drawing's Show/Hide Lineweight (ADR 0047 D1); and Show/Hide Transparency,
-the user's (ADR 0048 D1). Each shows its
+the user's (ADR 0048 D1); and the active drawing's grid (F7, milestone
+02.18). Each shows its
 icon where the theme has one, and while on, the panels' selection focus,
 as the ribbon's toggles (maintainer, 2026-10-25)."""
 
@@ -259,6 +260,71 @@ def _custom_text(radians: float) -> str:
     """An additional angle as the POLAR menu lists it, in degrees; the
     custom mark on its right says it is the user's own (ADR 0050 D6)."""
     return number_locale().toString(math.degrees(radians), "g", 10) + "°"
+
+
+class GridSwitch(QWidget):
+    """Grid display (GRIDMODE, F7, milestone 02.18), the status bar's
+    switch for the active drawing: it shows that drawing's grid and turns
+    it on and off, saved with the drawing but no edit of it. Disabled while
+    no drawing is open. Its action carries F7, so the window that adds it
+    gets the shortcut."""
+
+    def __init__(
+        self, session: "Session", events: QtEventBridge, parent: QWidget | None = None
+    ) -> None:
+        super().__init__(parent)
+        self.setObjectName("grid_switch")
+        self._session = session
+        self.action = QAction(self)
+        self.action.setCheckable(True)
+        self.action.setShortcut(QKeySequence(Qt.Key.Key_F7))
+        self.action.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
+        self.action.toggled.connect(self._toggled)
+        self.button = QToolButton()
+        self.button.setDefaultAction(self.action)
+        self.button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        self.button.setIconSize(QSize(18, 18))
+        # On: the selection focus, as the other switches.
+        self.button.setStyleSheet(toggle_focus_style())
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.button)
+        for signal in (
+            events.active_document_changed,
+            events.grid_snap_changed,
+            events.document_closed,
+        ):
+            signal.connect(lambda _event: self.show_active())
+        self.retranslate()
+        self.show_active()
+
+    def set_theme(self, theme: Theme) -> None:
+        """Its icon alone where the theme has one; its name otherwise."""
+        icon = drafting_icon("GRID", theme)
+        self.action.setIcon(icon)
+        self.button.setToolButtonStyle(
+            Qt.ToolButtonStyle.ToolButtonTextOnly
+            if icon.isNull()
+            else Qt.ToolButtonStyle.ToolButtonIconOnly
+        )
+
+    def retranslate(self) -> None:
+        self.action.setText(tr("GRID"))
+        self.action.setToolTip(tr("Display drawing grid (F7)"))
+
+    def show_active(self) -> None:
+        """Shows the active drawing's grid without echoing it back."""
+        document = self._session.active
+        shown = document is not None and document.is_open and document.grid_snap.grid
+        self.action.setEnabled(document is not None)
+        self.action.blockSignals(True)
+        self.action.setChecked(shown)
+        self.action.blockSignals(False)
+
+    def _toggled(self, on: bool) -> None:
+        document = self._session.active
+        if document is not None and document.is_open:
+            self._session.set_grid_snap(document, document.grid_snap.replace(grid=on))
 
 
 class LineweightSwitch(QWidget):

@@ -26,6 +26,7 @@ from arqstudiocad.events import (
     DraftingChanged,
     Event,
     EventBus,
+    GridSnapChanged,
     LanguageChanged,
     LineweightDisplayChanged,
     MenuBarChanged,
@@ -59,6 +60,7 @@ class QtEventBridge(QObject):
     drafting_changed = Signal(object)
     command_message = Signal(object)
     language_changed = Signal(object)
+    grid_snap_changed = Signal(object)
     lineweight_display_changed = Signal(object)
     options_changed = Signal(object)
     transparency_display_changed = Signal(object)
@@ -87,6 +89,7 @@ class QtEventBridge(QObject):
             DraftingChanged: self.drafting_changed,
             CommandMessage: self.command_message,
             LanguageChanged: self.language_changed,
+            GridSnapChanged: self.grid_snap_changed,
             LineweightDisplayChanged: self.lineweight_display_changed,
             OptionsChanged: self.options_changed,
             TransparencyDisplayChanged: self.transparency_display_changed,

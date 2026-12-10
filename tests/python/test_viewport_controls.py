@@ -276,8 +276,11 @@ def test_the_controls_menu_shows_and_hides_and_resets_the_view(
     viewport.set_view("front")
     menu = open_menu(window, viewport, "controls")
     by = {a.data(): a for a in menu.actions() if a.data()}
-    assert list(by) == ["view_cube", "navigation_bar", "world_axes", "reset"]
-    assert all(by[f].isChecked() for f in ("view_cube", "navigation_bar", "world_axes"))
+    assert list(by) == ["view_cube", "navigation_bar", "world_axes", "grid", "reset"]
+    assert all(by[f].isChecked() for f in ("view_cube", "navigation_bar", "world_axes", "grid"))
+    by["grid"].trigger()
+    assert not viewport.document.grid_snap.grid, "the drawing's grid, off (02.18)"
+    assert not window.grid_switch.action.isChecked(), "the status bar follows"
     by["world_axes"].trigger()
     assert not window.session.navigation_display.world_axes
     assert viewport.navigation_shown == (True, True, True, False)
