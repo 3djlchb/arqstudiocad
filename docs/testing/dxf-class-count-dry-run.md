@@ -78,5 +78,7 @@ alternated rounds on the reference machine:
 | tablet.dwg | 20.2 ms | 15.0 ms | 0.74 |
 | visualization_-_conference_room.dwg | 89.4 ms | 83.1 ms | 0.93 |
 
-The application's save and open on the reference machine are in
-[the floor report](reference-machine/2026-12-10/dxf-dry-run.txt).
+The application's save, three alternated rounds on the reference machine
+([the floor report](reference-machine/2026-12-10/dxf-dry-run.txt)): 0.93
+at 100,000 lines, 0.92 at 100,000 arcs and circles, 0.96 for colorwh; the
+20 DXFs' saves 0.98 in all, their opening unchanged (1.00).
