@@ -1,0 +1,73 @@
+Reading a DXF without three passes' extra cost, on the reference machine,
+2026-12-10 and -11
+
+LMDE 7, Linux 6.12.121, Intel Core i7-2600, GeForce GT 730 on nouveau,
+Mesa 25.0.7 (OpenGL 4.3), X11 (Cinnamon) at 1920 x 1080 and 60 Hz.
+Desktop idle, no browser open. The CPU only.
+
+The pin moves to AcadRust b4c00cb (dxf-read-passes.md). Builds: main
+(b8af12e) and the branch (de356c7), release, in copies of their own.
+
+Drawings: Autodesk's 18 public sample DWGs written to DXF by the engine,
+and the generated 100,000-line and 100,000-arc-and-circle DXFs (all as the
+engine writes them, outside the repository), and the minimal 100,000-line
+DXF of 2026-11-22 (only an ENTITIES section). Each saved only into a
+temporary folder removed after each run.
+
+Harnesses, kept outside the repository (SHA-256):
+  codec_rw.py       f0a49f801e0ad33efc2bee5de65fd5ddcdd7ed32939eaa29518a6517bcc58a52
+  dxfread_run.sh    757ba49a09ef16873b8d5deace80e48585bc3dfffe19b16b5fcf828145064c04
+  codec_dxf.rs      07febb34b0b25f03d00d998193bd31e005b2964e9beb67382d5f5dc301a22c87
+  dxf_read_bench.rs c2bacbc3d0039fabb733af2e6a56b29e22a9273312908bb3cb65a353e6c761d7
+codec_rw.py (as on 2026-12-07): in a fresh process, the drawing opened
+five times and saved five times in its own format; the medians. Three
+rounds alternated. nouveau GPU traps: none during the series.
+
+Medians of three rounds (ms); ratio after / before:
+
+  drawing                                        open before    after  ratio  save before    after  ratio
+  architectural_-_annotation_scaling_and_multile       20.83    20.14  0.967        45.00    43.05  0.957
+  architectural_example-imperial.dxf                    9.11     9.37  1.029        27.66    31.13  1.125
+  arcs.dxf                                            422.29   416.10  0.985       719.34   712.15  0.990
+  blocks_and_tables_-_imperial.dxf                     30.37    30.51  1.005        62.26    63.34  1.017
+  blocks_and_tables_-_metric.dxf                       35.48    34.62  0.976        73.65    74.78  1.015
+  civil_example-imperial.dxf                            7.16     7.28  1.017        23.21    24.23  1.044
+  colorwh.dxf                                         213.92   211.19  0.987       366.80   365.42  0.996
+  lines-100000 complete                               412.07   407.28  0.988       699.95   690.01  0.986
+  lineweights.dxf                                       2.01     2.04  1.015         6.59     6.75  1.024
+  mechanical_example-imperial.dxf                       6.80     6.67  0.981        22.35    22.69  1.015
+  plot_screening_and_fill_patterns.dxf                  5.56     5.54  0.996        24.64    25.56  1.037
+  tablet.dxf                                           41.33    40.76  0.986       130.98   128.31  0.980
+  title_block-ansi.dxf                                  5.02     5.02  1.000        15.48    15.84  1.023
+  title_block-arch.dxf                                  5.10     5.15  1.010        15.52    16.10  1.037
+  title_block-iso.dxf                                   5.19     5.06  0.975        15.34    15.91  1.037
+  truetype.dxf                                          5.28     5.37  1.017        14.88    15.10  1.015
+  visualization_-_aerial.dxf                            9.98    10.17  1.019        90.59    94.77  1.046
+  visualization_-_condominium_with_skylight.dxf      1558.42  1545.30  0.992      3186.71  3200.93  1.004
+  visualization_-_conference_room.dxf                 703.14   701.04  0.997      1505.92  1504.19  0.999
+  visualization_-_sun_and_sky_demo.dxf                 15.66    15.58  0.995        91.22    92.34  1.012
+  lines-100000 minimal                                330.10   322.88  0.978       704.61   690.45  0.980
+  total                                               3844.8   3807.1  0.990       7842.7   7833.1  0.999
+
+Opening a 100,000-line DXF, each round (ms):
+  complete  b8af12e  425.73  409.93  412.07   de356c7  401.66  407.28  408.06
+  minimal   b8af12e  329.85  337.51  330.10   de356c7  320.73  327.36  322.88
+
+In Rust, codec_dxf (the engine's read from bytes, and Document::open),
+medians of seven, each round:
+  complete  engine read  b8af12e 310.7 307.2 318.3   de356c7 308.6 300.3 313.0
+            open         b8af12e 336.0 333.2 340.8   de356c7 343.0 323.1 348.5
+  minimal   engine read  b8af12e 223.8 225.8 224.8   de356c7 213.6 210.4 217.8
+            open         b8af12e 248.8 244.5 251.8   de356c7 236.2 235.1 237.6
+
+The engine alone built in the fork (dxf_read_bench, medians of eleven,
+the median of five rounds): complete 321.7 -> 304.3 ms (0.95, 0.6.8 300.4),
+minimal 218.6 -> 210.7 ms (0.96, 0.6.8 199.5).
+
+Verdict: the minimal DXF opens in 0.95 of the time in Rust and 0.98 from
+Python, its rounds not overlapping; the complete one 0.99 from Python, within
+the rounds' spread in Rust. Over the 21 DXFs opening is 0.99 and saving 1.00
+(the small saves 0.96-1.12 on 6-90 ms, noise). The fork's own build gains
+0.95 on the complete DXF too; why the application's build gains less there
+is not looked into. The rest of 0.6.9's reading slowdown is spread over the
+reader.
