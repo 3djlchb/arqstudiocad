@@ -1,0 +1,80 @@
+The CPU trace: the fills' pass without reading every item, and the last
+ink kept, on the reference machine, 2026-12-11
+
+LMDE 7, Linux 6.12.121, Intel Core i7-2600, GeForce GT 730 on nouveau
+(not used: CPU only, no window). Desktop idle, no browser open.
+
+Why: task 6's leftover "arc flattening, 36 % of paint" (2026-12-04). A perf
+profile of 100,000 circles and arcs at extents (CadView.render, 1,098 x
+347), a build of main f43cc19 with line tables, found the arcs' own
+flattening (cos, sin) under 1 % and instead:
+
+  one load in trace, raster.rs `matches!(item.shape, Shape::Triangle(_))`:
+    each entity's first item read, in the fills' pass as in the strokes',
+    each entity's items a heap block of their own              18.6 %
+  ink() for every entity, all of them one color                ~4.7 %
+  clip() of every segment, the hairlines (cap, anti_hairline)  the rest
+
+The change:
+- an entry knows whether some item is a fill, worked out when it is made;
+  the fills' pass skips the others without reading their items;
+- the tracer keeps the last color it inked and its ink;
+- the entry's box is kept beside a flag, not as an Option, so both flags
+  fit where the option's tag was and an entry stays 80 bytes (a test
+  keeps it so). A first version with the flag added made it 88 bytes: 0.87-
+  0.95 at extents but 1.03-1.09 seen 20 times closer, where the frame is
+  the walk over the entries.
+The trace sends the same calls in the same order.
+
+Builds, release with line tables, in copies of their own: main f43cc19
+(before) and the branch's c6e9c20 (after); the first version 5b08fc1.
+
+Harnesses, outside the repository (SHA-256):
+  render_loop.py        40b9259df14956268008d8b2d9ab016eebb9df665c44b010f33c7030b655fe6e
+  render_hash.py        e5be9a413920a7d4d704bd6911a944e931c74082cbaa6a13f3aa9c6ec06069fb
+  cpu_trace_series.sh   90de5f90fd0d4c1f88c658791c2dbaaab79fb1fef79f012a48959734579012d6
+  cpu_trace_summary.py  52ba36f55ae37665ac18fd2d4620ffc486a55a4048f9e0abecbd5f8a716b6b76
+render_loop.py: CadView.render at 1,098 x 347, 60 renders, the median; at
+extents and 20 times closer. Three rounds, the builds alternated. The
+drawings, generated and public (2026-11-29 and 2026-12-04): arcs.dxf
+(50,000 circles and 50,000 arcs of 270 degrees), plain.dxf (100,000
+lines), linetypes.dxf (100,000 lines in six linetypes), weights.dxf
+(100,000 lines in three lineweights), glass.dxf (100,000 lines, half at
+50 % transparency); and Autodesk's colorwh.dwg (36,095 SOLIDs), read in
+place.
+
+A. Medians of the three rounds' medians, ms (the rounds' own in
+brackets):
+
+  drawing         zoom   before                      after                       ratio
+  arcs.dxf        1      12.19 [12.37 12.11 12.19]   10.37 [10.37 10.35 10.37]   0.851
+                  20      3.19 [ 3.14  3.19  3.19]    3.10 [ 3.11  3.09  3.10]   0.972
+  plain.dxf       1      13.54 [13.54 13.47 13.56]   11.46 [11.48 11.46 11.43]   0.846
+                  20      1.72 [ 1.72  1.72  1.73]    1.63 [ 1.69  1.62  1.63]   0.948
+  linetypes.dxf   1      16.73 [16.83 16.72 16.73]   14.57 [14.56 14.57 14.64]   0.871
+                  20      1.91 [ 2.11  1.90  1.91]    1.82 [ 1.83  1.82  1.82]   0.953
+  weights.dxf     1      14.02 [14.02 13.91 14.10]   11.93 [12.05 11.91 11.93]   0.851
+                  20      1.85 [ 1.91  1.85  1.80]    1.73 [ 1.74  1.73  1.72]   0.935
+  glass.dxf       1      17.50 [17.50 17.55 17.49]   15.11 [15.13 14.96 15.11]   0.863
+                  20      2.37 [ 2.38  2.37  2.34]    2.30 [ 2.30  2.32  2.29]   0.970
+  colorwh.dwg     1      20.64 [20.53 20.78 20.64]   19.17 [19.17 19.31 19.07]   0.929
+                  20      0.70 [ 0.73  0.70  0.70]    0.66 [ 0.66  0.65  0.66]   0.943
+
+The rounds do not overlap on any drawing at either zoom. colorwh.dwg,
+all fills, gains least at extents: its fills' pass reads every item still.
+
+B. Pixels: the twelve images (six drawings, two zooms) hash the same
+before and after (render_hash.py):
+
+  arcs.dxf       69c5be20e4bc  a5b153834351
+  plain.dxf      09c12f5c8837  7b7775fd7b3d
+  linetypes.dxf  5f580f7818d3  5ede44c4f4a2
+  weights.dxf    5f580f7818d3  f3115069cfff
+  glass.dxf      5d751dd138ed  1cff2c88a5b6
+  colorwh.dwg    a8afd2b81a90  e363b33f0749
+
+Verdict: a CPU frame 0.85-0.87 of before at extents on 100,000 entities
+of lines or arcs, 0.93 on colorwh.dwg, and 0.94-0.97 seen close; the
+same pixels. The arcs' flattening itself was not the cost; what is left
+of a frame of 100,000 arcs is the clipping and the hairlines of their
+half-million short chords.
