@@ -1,6 +1,6 @@
 # 0054. The GPU projects the views other than the plan
 
-Date: 2026-12-11 · Status: Proposed · Builds on [0030](0030-wireframe-views.md) D3 (Rust projects the views), [0034](0034-gpu-viewport-direct-path.md) D2 (the drawing retained on the GPU) and [0050](0050-model-space-overlays.md) D4 (orbit) · Would amend [0030](0030-wireframe-views.md) D3 for the GPU path only
+Date: 2026-12-11 · Status: Proposed (its choices made by the maintainer, 2026-12-11) · Builds on [0030](0030-wireframe-views.md) D3 (Rust projects the views), [0034](0034-gpu-viewport-direct-path.md) D2 (the drawing retained on the GPU) and [0050](0050-model-space-overlays.md) D4 (orbit) · Would amend [0030](0030-wireframe-views.md) D3 for the GPU path only
 
 ## Context
 
@@ -94,18 +94,29 @@ after projecting. Fills (`Shape::Triangle`) project vertex by vertex.
 ### D5 — Linetypes in the views
 
 Today a pattern is cut along the projected segment, in drawing units of
-the plane of view. That cut depends on the direction, so it is open
-question 1.
+the plane of view, so the cut depends on the direction. The maintainer
+chose (2026-12-11) to cut it along the segment in space instead,
+foreshortened with the view, as AutoCAD draws a pattern in the object's
+plane:
 
-### D6 — The CPU is unchanged and stays the referee
+- the shader cuts it, from each instance's length in space, so entities
+  with a pattern are not rebuilt at each step;
+- the CPU's trace cuts it the same way, so patterns in the views look
+  different from today on both renderers;
+- the plan is unchanged: there the segment in space and the projected one
+  are the same.
+
+### D6 — The CPU keeps its projection and stays the referee
 
 - The CPU rasterizer keeps projecting with `Scene::turned`. It is the
   fallback (ADR 0013 D5.8), and its orbit already fits the floor better.
 - The GPU's offscreen image in a view other than the plan is compared
   with the CPU's.
 - Projecting in `f32` instead of `f64` may move an edge by a pixel where
-  a coordinate falls on a pixel's boundary. Whether the comparison allows
-  that is open question 2.
+  a coordinate falls on a pixel's boundary. The maintainer chose
+  (2026-12-11) that the comparison allow an edge one pixel off, in the
+  views only. The CPU keeps projecting in `f64`, and the plan's
+  comparison stays exact.
 
 ### D7 — The scene's projection while orbiting
 
@@ -116,8 +127,15 @@ it for the following, so `Scene::turned` still runs:
 - the box of the view.
 
 Once the GPU projects, the turn itself (15.6 ms on colorwh.dwg) is most of
-a step. Building the projected scene only when the orbit stops, or when
-something asks for it, is open question 3.
+a step. The maintainer chose (2026-12-11) to build the projected scene
+only when it is needed:
+
+- when the orbit or the cube's turn stops;
+- when a pick, a snap, a hover or the view's box asks for it.
+
+The GPU's step is then its frame alone. On the CPU path the rasterizer
+still needs the projected scene at each step, so it builds the scene as
+today.
 
 ### D8 — The order of work
 
@@ -126,28 +144,27 @@ Each delivery is its own pull request, measured on the reference machine:
 1. Far mode, one-pixel strokes and fills, the shader projecting. Uniforms
    for the view's axes.
 2. Dots, wide strokes and points' crosses in the shader (D4).
-3. Linetypes, as question 1 decides.
-4. Near mode, and question 3 if chosen.
+3. Linetypes cut in space (D5), on both renderers.
+4. Near mode, and the projected scene built only when needed (D7).
 
 The goal for delivery 1 is the orbit step on the GPU below the CPU's on
-colorwh.dwg and tablet.dwg, on the floor machine. With question 3, the
-goal is the display's rate.
+colorwh.dwg and tablet.dwg, on the floor machine. With the projected
+scene built only when needed (delivery 4), the goal is the display's rate.
 
-## Open questions *(maintainer)*
+## The maintainer's choices (2026-12-11)
 
-1. **Linetypes in the views.**
-   - (a) Keep today's look: cut along the projected segment, entities with
-     a pattern rebuilt at each step, a small part of most drawings.
-   - (b) Cut along the segment in space, foreshortened with the view, as
-     AutoCAD draws them in the object's plane: done in the shader, but it
-     changes how patterns look in the views, on the CPU too.
-2. **The equivalence test in the views.** Exact as in plan, which needs
-   the CPU to project in `f32` too, or within one pixel's edge in the
-   views only.
-3. **The projected scene while orbiting.** Built at each step as today,
-   or only when the orbit or the cube's turn stops and when a pick, a snap
-   or the view's box needs it. The second makes the GPU's step its frame
-   alone.
+1. **Linetypes in the views:** cut along the segment in space,
+   foreshortened with the view, as AutoCAD (D5).
+   - Rejected: today's look, cut along the projected segment, which
+     rebuilds the entities with a pattern at each step.
+2. **The equivalence test in the views:** within one pixel's edge, in the
+   views only (D6).
+   - Rejected: exact as in plan, which needs the CPU to project in `f32`
+     too.
+3. **The projected scene while orbiting:** built only when the orbit or
+   the cube's turn stops, and when a pick, a snap, a hover or the view's
+   box needs it (D7).
+   - Rejected: built at each step as today.
 
 ## Consequences
 
@@ -161,8 +178,9 @@ goal is the display's rate.
   three coordinates each: about 40 bytes, against two 28-byte vertices in
   plan. It is measured on the reference machine with the 100,000-entity
   drawing in delivery 1.
-- **Nothing changes for the CPU path or the document.** No file format,
-  API or command changes.
+- **The CPU path changes only in the views' linetypes** (D5): patterns
+  cut in space, as on the GPU. Nothing changes for the document: no file
+  format, API or command changes.
 - **Room for later modules.** A perspective camera, the views' shading
   (ADR 0031) and BIM's 3D views (ADR 0014) can build on a view kept as a
   uniform.
