@@ -1,0 +1,66 @@
+The curved booleans' cost after #376 (ADR 0033 3.3), on the reference
+machine, 2026-12-11
+
+LMDE 7, Linux 6.12.121, Intel Core i7-2600 (CPU only). Desktop idle, no
+browser.
+
+Why: #376 changed how every curved boolean tells an uncut face inside or
+outside. One probe point became several, and the farthest from the
+other solid's surfaces is kept. Cylinders and cones, which the commands
+already combine, go through it too, and its cost was not measured here.
+Spheres and tori stay refused by the commands until 3.4.
+
+Harness, outside the repository (SHA-256):
+  boolbench.rs  7c0a27f0e18499070c43ef5edd520fea5764dee7b9df724c4a4f2c7c0d63344c
+A release build (the workspace's profile: thin LTO, one codegen unit)
+calling arq-kernel's booleans on six pairs each run produces:
+- a 10 box minus a cylinder of radius 3 through it, minus one ending
+  inside it (blind), and minus one of radius 2 wholly inside (a void);
+- two parallel cylinders crossing, united;
+- the box minus a cone through it, and minus one wholly inside.
+Every case leaves faces no curve crosses. Each case is timed in batches
+of about 0.3 s, and the median of five batches is kept. Before: 4ff2c0e,
+main just before #376. After: 5681ae7, current main. Between the two,
+arq-kernel and arq-geometry differ only by #376. Three runs of each,
+alternated, ten seconds apart. A cylinder and a cone together are
+refused by both (not yet combined), so no case has one.
+
+Microseconds per boolean, the median of the three runs (each run's own
+median of five batches in brackets):
+
+                            faces   before                        after                         ratio
+  box - cylinder through      7     7669.7 (7726.3 7657.9 7669.7)  7989.0 (7989.0 7985.1 8028.0)  1.042
+  box - cylinder blind        8     7717.5 (7761.4 7717.5 7692.2)  7943.9 (7972.7 7905.8 7943.9)  1.029
+  box - cylinder inside       9     4683.3 (4704.5 4658.4 4683.3)  4876.1 (4921.2 4863.8 4876.1)  1.041
+  cylinder + cylinder         6     8949.5 (8966.3 8901.5 8949.5)  9154.6 (9154.6 9198.6 9091.3)  1.023
+  box - cone through          7     6848.8 (6882.2 6848.8 6840.2)  7142.9 (7205.1 7117.2 7142.9)  1.043
+  box - cone inside           9     4699.4 (4699.4 4693.1 4726.6)  4905.7 (4964.1 4905.7 4899.1)  1.044
+
+The runs do not overlap: every run after is slower than every run before,
+by 0.2 to 0.3 ms a boolean. The faces kept are the same.
+
+Where a curved boolean's time goes (perf, the after build, all six
+cases; the same shares before):
+- libm's hypot 20 %;
+- the curved regions' crossings 8 % and projection 4 %;
+- the face integrals of measuring solids (FaceIntegral) about 12 %.
+The integrals come from two places:
+- boolean() measures both inputs, mass_properties(), only for their
+  bounds, which set the tolerance;
+- each shell of the result is measured for its signed volume.
+Timed on its own (boolbench_measure_probe.rs,
+467f18d041af2157ce038fb7dc276b49168617f5899b44ea19c7a0d9c67169b6):
+- the box 0.19 ms, the cylinder 0.64 ms, the cone 0.66 ms;
+- the box minus the cylinder, as a result, 1.48 ms.
+So the inputs' bounds alone are about a tenth of a box minus a cylinder.
+The bounds are exact only through the integration: which faces are the
+rest of their surface, and where they close in a pole. The tolerance is
+1e-9 of the size, so a cheaper box would change the tolerance and,
+near it, results. That is the kernel's decision, not this machine's: left
+as an observation, no change made.
+
+Verdict: #376 costs 1.02 to 1.04 times as much in the curved booleans
+the commands already run, 0.2 to 0.3 ms on 5 to 9 ms. That is accepted:
+one boolean per command, far under a frame's worth of waiting. If curved
+booleans are ever run in bulk (arrays of holes, regeneration in 04.1),
+measuring the inputs only for their bounds is the first tenth to recover.
