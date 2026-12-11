@@ -47,6 +47,7 @@ __all__ = [
     "CadSolidMeasures",
     "CadSpline",
     "CadText",
+    "CadUnits",
     "CadView",
     "DamagedFileError",
     "DocumentNotFoundError",
@@ -68,6 +69,10 @@ __all__ = [
 
 # Public versions of these two live in arqstudiocad.core.
 type _Point = tuple[float, float]
+
+_LengthType = Literal["scientific", "decimal", "engineering", "architectural", "fractional"]
+_AngleType = Literal["decimal_degrees", "deg_min_sec", "grads", "radians", "surveyor"]
+_Lighting = Literal["american", "international"]
 
 class _PointLike(Protocol):
     def __len__(self) -> int: ...
@@ -590,6 +595,9 @@ class CadDocument:
         self, name: str, point: _PointLike, scale: float = 1.0, rotation: float = 0.0
     ) -> tuple[int, CadChangeSet]: ...
     @property
+    def units(self) -> CadUnits: ...
+    def set_units(self, units: CadUnits) -> CadChangeSet: ...
+    @property
     def insertion_units(self) -> int: ...
     @property
     def linear_precision(self) -> int: ...
@@ -1052,6 +1060,55 @@ class CadGridSnap:
     def beyond_limits(self) -> bool: ...
     @property
     def follow_ucs(self) -> bool: ...
+    def __eq__(self, value: object, /) -> bool: ...
+    __hash__: ClassVar[None]  # type: ignore[assignment]
+
+@final
+class CadUnits:
+    def __new__(
+        cls,
+        *,
+        length_type: _LengthType = "decimal",
+        length_precision: int = 4,
+        angle_type: _AngleType = "decimal_degrees",
+        angle_precision: int = 0,
+        angle_base: float = 0.0,
+        clockwise: bool = False,
+        insertion_units: int = 0,
+        lighting: _Lighting = "international",
+        unit_mode: int = 0,
+    ) -> CadUnits: ...
+    def replace(
+        self,
+        *,
+        length_type: _LengthType | None = None,
+        length_precision: int | None = None,
+        angle_type: _AngleType | None = None,
+        angle_precision: int | None = None,
+        angle_base: float | None = None,
+        clockwise: bool | None = None,
+        insertion_units: int | None = None,
+        lighting: _Lighting | None = None,
+        unit_mode: int | None = None,
+    ) -> CadUnits: ...
+    @property
+    def length_type(self) -> _LengthType: ...
+    @property
+    def length_precision(self) -> int: ...
+    @property
+    def angle_type(self) -> _AngleType: ...
+    @property
+    def angle_precision(self) -> int: ...
+    @property
+    def angle_base(self) -> float: ...
+    @property
+    def clockwise(self) -> bool: ...
+    @property
+    def insertion_units(self) -> int: ...
+    @property
+    def lighting(self) -> _Lighting: ...
+    @property
+    def unit_mode(self) -> int: ...
     def __eq__(self, value: object, /) -> bool: ...
     __hash__: ClassVar[None]  # type: ignore[assignment]
 

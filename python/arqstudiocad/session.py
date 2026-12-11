@@ -11,7 +11,14 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import NamedTuple
 
-from arqstudiocad.core import CadApplication, CadBounds2, CadChangeSet, CadDocument, CadGridSnap
+from arqstudiocad.core import (
+    CadApplication,
+    CadBounds2,
+    CadChangeSet,
+    CadDocument,
+    CadGridSnap,
+    CadUnits,
+)
 from arqstudiocad.drafting import Drafting
 from arqstudiocad.events import (
     ActiveDocumentChanged,
@@ -30,6 +37,7 @@ from arqstudiocad.events import (
     NavigationDisplayChanged,
     SelectionChanged,
     TransparencyDisplayChanged,
+    UnitsChanged,
 )
 from arqstudiocad.i18n import tr
 from arqstudiocad.points import Point
@@ -70,6 +78,9 @@ class Session:
         # While a command's "Select objects" is open: the selection before
         # each operation, for its Undo.
         self._history: dict[int, list[_Snapshot]] = {}
+        # Each document's units as last announced (ADR 0053), to tell when
+        # an edit, its undo or its redo changed them.
+        self._units: dict[int, CadUnits] = {}
         #: How points are picked: running snaps, ORTHO, the cursor.
         self.drafting = Drafting(bus)
         # Whether transparency is shown (TRANSPARENCYDISPLAY, ADR 0048 D1):
@@ -172,6 +183,13 @@ class Session:
         document.set_grid_snap(settings)
         self.bus.publish(GridSnapChanged(document.id, settings))
 
+    def set_units(self, document: CadDocument, units: CadUnits) -> CadChangeSet:
+        """Sets ``document``'s units, as UNITS (ADR 0053 D1): an edit, one
+        undo step, announced as ``DocumentChanged`` and ``UnitsChanged``.
+        Units equal to the drawing's change nothing. A value the drawing
+        cannot keep raises the core's error and changes nothing."""
+        return self.edit(document, lambda d: d.set_units(units))
+
     def set_lineweight_display(self, document: CadDocument, shown: bool) -> None:
         """Shows or hides ``document``'s lineweights (LWDISPLAY, ADR 0047
         D1), saved with it but no edit: no undo step, and the drawing as
@@ -268,6 +286,7 @@ class Session:
         self._crossing.pop(document.id, None)
         self._polygons.pop(document.id, None)
         self._history.pop(document.id, None)
+        self._units.pop(document.id, None)
         self.bus.publish(DocumentClosed(document.id))
         if self._active == document:
             self._active = None
@@ -427,6 +446,10 @@ class Session:
             self.bus.publish(DocumentChanged(document.id, changes))
             if changes.document_changed:
                 self.bus.publish(ActiveLayerChanged(document.id, document.current_layer.id))
+                units = document.units
+                if self._units.get(document.id) != units:
+                    self._units[document.id] = units
+                    self.bus.publish(UnitsChanged(document.id, units))
             if changes.deleted:
                 # What no longer exists is no longer selected (an erase, an
                 # undo of a creation).
@@ -435,6 +458,7 @@ class Session:
 
     def _adopt(self, document: CadDocument) -> CadDocument:
         self._documents.append(document)
+        self._units[document.id] = document.units
         self.bus.publish(DocumentOpened(document.id, document.name, document.path))
         self.activate(document)
         return document

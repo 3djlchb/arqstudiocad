@@ -226,10 +226,13 @@ def _imperial_drawing(tmp_path: Path) -> CadDocument:
     path = tmp_path / "inches.dxf"
     app.save_document(new.id, path)
     text = path.read_text(encoding="utf-8")
-    marker = "$INSUNITS\n 70\n"
-    start = text.index(marker) + len(marker)
-    end = text.index("\n", start)
-    path.write_text(text[:start] + "     1" + text[end:], encoding="utf-8")
+    # A new drawing is metric (MEASUREMENT 1, ADR 0053 D2): both changed.
+    for variable, value in (("$INSUNITS", "     1"), ("$MEASUREMENT", "     0")):
+        marker = f"{variable}\n 70\n"
+        start = text.index(marker) + len(marker)
+        end = text.index("\n", start)
+        text = text[:start] + value + text[end:]
+    path.write_text(text, encoding="utf-8")
     document = app.open_document(path)
     assert document.insertion_units == 1 and document.is_imperial
     return document

@@ -70,6 +70,7 @@ mod text_layout;
 mod tiled_viewports;
 mod translate;
 mod transparency;
+mod units;
 mod verify;
 
 pub use acis_write::Unwritable;
@@ -108,3 +109,6 @@ pub use solid::Untranslated;
 pub use text_layout::text_strokes;
 pub use tiled_viewports::{TiledViewport, ViewportLayout};
 pub use transparency::{MAX_TRANSPARENCY_PERCENT, Transparency, TransparencySetting};
+pub use units::{
+    AngleType, LAST_INSERTION_UNITS, LengthType, LightingUnits, MOST_PRECISION, Units,
+};

@@ -31,6 +31,7 @@ use crate::grid_snap::CadGridSnap;
 use crate::info::{
     CadBlockData, CadBlockInfo, CadCurrency, CadEntityInfo, CadLayerInfo, CadSolidMeasures,
 };
+use crate::units::CadUnits;
 use crate::values::{
     CadArc, CadBounds2, CadCircle, CadColor, CadEllipse, CadGrip, CadLine, CadSnap, CadSpline,
     PyPoint, PyVector, snap_kinds,
@@ -1179,6 +1180,22 @@ impl CadDocument {
         rotation: f64,
     ) -> PyResult<(EntityId, CadChangeSet)> {
         self.create(|cad| cad.insert_block(name, point.0, scale, rotation))
+    }
+
+    /// The drawing's units (ADR 0053); a value AutoCAD does not offer is
+    /// read as the nearest one it does.
+    #[getter]
+    fn units(&self) -> PyResult<CadUnits> {
+        Ok(CadUnits(self.read(|cad| cad.document().units())?))
+    }
+
+    /// Sets the drawing's units, as UNITS: an edit, one undo step named
+    /// ``UNITS``. Units equal to the drawing's change nothing. Raises, and
+    /// changes nothing, when a value is not one the drawing can keep: a
+    /// precision above 8, an angle base not finite, an INSUNITS code out of
+    /// 0 to 24, a unit mode other than 0 or 1.
+    fn set_units(&self, units: CadUnits) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.set_units(units.0))
     }
 
     /// The drawing's insertion units, as DWG's INSUNITS code: a new
