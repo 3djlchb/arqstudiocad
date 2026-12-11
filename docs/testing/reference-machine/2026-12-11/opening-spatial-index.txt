@@ -1,0 +1,63 @@
+Opening: where its time goes, and the spatial index's entry kept small,
+on the reference machine, 2026-12-11
+
+LMDE 7, Linux 6.12.121, Intel Core i7-2600 (CPU only, no window).
+Desktop idle, no browser open, after a clean reboot.
+
+Why: task 6's leftover, opening (2026-12-04: "spread out; bulk_load about
+8 %, the DWG bit reader about 10 %"). A perf profile of opening the
+generated 100,000-line DWG and DXF 40 times each in one process
+(CadApplication.open_document), a build of main 28c7392 with line tables,
+self time by crate:
+
+                                        DWG (171 ms)   DXF (289 ms)
+  AcadRust, the codec (the fork)          55 %           ~60 %
+    of it the DWG bit reader              ~12 %
+  libc (malloc, free, copies)             22 %            15 %
+  the kernel (page faults)                 5 %             1 %
+  rstar, building the spatial index        7 %             9 %
+  the rest of arq-core and arq-document   ~3 %            ~5 %
+
+Opening is the codec's: what is ours is the spatial index, and of it the
+R-tree's bulk load, which moves every entry many times while it
+partitions them. Its entry kept the box twice (Bounds2 and the envelope
+made from it), 80 bytes.
+
+The change: the entry keeps the envelope alone, whose corners are the
+box's own, and gives the box back from it; a change compares envelopes.
+48 bytes. A test checks the index against every entity looked at, built
+by adding, built at once from a file, and through moves, deletions and
+undo; another keeps the entry at 48 bytes.
+
+Builds, release with line tables, in copies of their own: main 28c7392
+(before) and the branch's a0fed89 (after).
+
+Harnesses, outside the repository (SHA-256):
+  open_loop.py    17a69e28a3ad69dedbe450db3192b1e07168ba7142cf13693c9a788e8cfa8e2e
+  open_series.sh  47e5eba74e8c5a7ea4f887e9881b14b67b1780d57ef29638d5235fef1bc2c576
+open_loop.py: CadApplication.open_document ten times in one process, each
+document closed, the median. Three rounds, the builds alternated. The
+generated 100,000-line DWG and DXF, and Autodesk's 19 public sample DWGs
+read in place.
+
+A. Medians of the three rounds' medians, ms (the rounds' own in brackets):
+
+  drawing                                      before    after  ratio
+  lines-100000.dwg                             160.98   156.38  0.971  [163.23 160.08 160.98] [156.38 159.58 154.89]
+  lines-100000.dxf                             272.43   258.12  0.947  [271.84 272.43 279.85] [267.09 256.68 258.12]
+  colorwh.dwg                                   58.25    56.60  0.972  [58.25 58.49 58.16] [55.02 57.79 56.60]
+  tablet.dwg                                    22.40    22.02  0.983  rounds overlap
+  visualization_-_condominium_with_skylight   1469.80  1469.37  1.000  rounds overlap
+  visualization_-_conference_room              689.13   688.07  0.998  rounds overlap
+  the other 15 samples, 1.5-15 ms each                          0.97-1.05, rounds overlapping
+                                                                but for mechanical_example-imperial,
+                                                                3.47 -> 3.56 ms (1.026)
+  total of the 21                             2763.9   2740.4   0.991
+
+The rounds do not overlap for the 100,000-line drawings and colorwh.dwg;
+on the small samples, a few ms each, the change is within their noise.
+
+Verdict: opening 100,000 lines 0.97 (DWG) and 0.95 (DXF) of before,
+colorwh.dwg 0.97; the rest unchanged. What is left of opening is the
+codec's (the fork's reader and its allocations): the DWG bit reader,
+about a tenth of a DWG's opening, is the next candidate, in the fork.
