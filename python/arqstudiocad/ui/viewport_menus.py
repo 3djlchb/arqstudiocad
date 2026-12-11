@@ -7,13 +7,14 @@ own, so they open over the GPU's surface as the status bar's menus do.
 What is not built yet shows disabled, marked "Coming later" (ADR 0050 D2):
 Perspective and the visual styles other than wireframe. The view panel
 lists the drawing's named views, its custom views, and saves the view
-shown under a name (ADR 0051).
+shown under a name (ADR 0051). The current viewport's fourth bracket opens
+the twelve tiled viewport layouts (ADR 0052).
 """
 
 from collections.abc import Callable, Sequence
 from functools import partial
 
-from PySide6.QtCore import QPoint, QPointF, Qt, Signal
+from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup, QColor, QIcon, QPainter, QPixmap, QPolygonF
 from PySide6.QtWidgets import (
     QComboBox,
@@ -30,6 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from arqstudiocad.commands.views import view_titles
+from arqstudiocad.core import CadDocument
 from arqstudiocad.i18n import tr
 from arqstudiocad.session import NavigationDisplay
 
@@ -430,3 +432,112 @@ def style_icon(style: str, ratio: float = 2.0) -> QIcon:
         painter.drawPolygon(polygon)
     painter.end()
     return QIcon(pixmap)
+
+
+#: A layout's picture, in logical pixels (mockup C's 50 by 32), and the
+#: blue of its largest viewport, the one that becomes current.
+LAYOUT_PICTURE = (50, 32)
+_LARGEST = QColor(10, 155, 224, 89)
+
+
+def layout_titles() -> dict[str, str]:
+    """AutoCAD's twelve viewport layouts' names, in its order (ADR 0052 D3)."""
+    return {
+        "single": tr("Single"),
+        "two-vertical": tr("Two: Vertical"),
+        "two-horizontal": tr("Two: Horizontal"),
+        "three-right": tr("Three: Right"),
+        "three-left": tr("Three: Left"),
+        "three-above": tr("Three: Above"),
+        "three-below": tr("Three: Below"),
+        "three-vertical": tr("Three: Vertical"),
+        "three-horizontal": tr("Three: Horizontal"),
+        "four-equal": tr("Four: Equal"),
+        "four-right": tr("Four: Right"),
+        "four-left": tr("Four: Left"),
+    }
+
+
+Tile = tuple[float, float, float, float]
+
+
+def layout_of(tiles: Sequence[Tile]) -> str | None:
+    """The layout whose viewports are ``tiles``, in any order, if any."""
+
+    def key(found: Sequence[Tile]) -> list[tuple[int, ...]]:
+        return sorted(tuple(round(v * 1e6) for v in tile) for tile in found)
+
+    shown = key(tiles)
+    for name in CadDocument.viewport_layouts():
+        if key(CadDocument.viewport_layout_tiles(name)) == shown:
+            return name
+    return None
+
+
+def layout_icon(layout: str, color: QColor, ratio: float = 2.0) -> QIcon:
+    """``layout``'s viewports drawn as rectangles, the largest filled."""
+    width, height = LAYOUT_PICTURE
+    pixmap = QPixmap(round(width * ratio), round(height * ratio))
+    pixmap.setDevicePixelRatio(ratio)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    tiles = CadDocument.viewport_layout_tiles(layout)
+    largest = max(range(len(tiles)), key=lambda i: _area(tiles[i]) - i * 1e-9)
+    painter = QPainter(pixmap)
+    pen = painter.pen()
+    stroke = QColor(color)
+    stroke.setAlphaF(0.7)
+    pen.setColor(stroke)
+    pen.setWidthF(1.0)
+    painter.setPen(pen)
+    inner_w, inner_h = width - 2, height - 2
+    for index, (x0, y0, x1, y1) in enumerate(tiles):
+        # Y up on the unit square, down on the picture.
+        rect = QRectF(
+            1 + x0 * inner_w, 1 + (1 - y1) * inner_h, (x1 - x0) * inner_w, (y1 - y0) * inner_h
+        )
+        painter.setBrush(_LARGEST if index == largest else Qt.BrushStyle.NoBrush)
+        painter.drawRect(rect)
+    painter.end()
+    return QIcon(pixmap)
+
+
+def _area(tile: Tile) -> float:
+    return (tile[2] - tile[0]) * (tile[3] - tile[1])
+
+
+class LayoutsPanel(QMenu):
+    """The layouts' bracket's panel (ADR 0052 D5, mockup C): the twelve
+    layouts in three columns, each its picture over its name, the one
+    shown checked."""
+
+    #: A layout was chosen, by the core's name.
+    layout_chosen = Signal(str)
+
+    def __init__(self, current: str | None, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        body = QWidget(self)
+        layout = QVBoxLayout(body)
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setSpacing(6)
+        layout.addWidget(_heading(tr("Viewports")))
+        grid = QGridLayout()
+        grid.setSpacing(4)
+        #: The layouts' buttons, by name.
+        self.buttons: dict[str, QToolButton] = {}
+        color = self.palette().color(self.foregroundRole())
+        for index, (name, title) in enumerate(layout_titles().items()):
+            button = _button(title, name == current)
+            button.setIcon(layout_icon(name, color))
+            button.setIconSize(QSize(*LAYOUT_PICTURE))
+            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+            button.clicked.connect(partial(self._choose, name))
+            grid.addWidget(button, index // 3, index % 3)
+            self.buttons[name] = button
+        layout.addLayout(grid)
+        action = QWidgetAction(self)
+        action.setDefaultWidget(body)
+        self.addAction(action)
+
+    def _choose(self, name: str) -> None:
+        self.close()
+        self.layout_chosen.emit(name)

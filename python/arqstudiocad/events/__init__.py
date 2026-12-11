@@ -51,6 +51,7 @@ __all__ = [
     "SelectionChanged",
     "Subscription",
     "TransparencyDisplayChanged",
+    "ViewportsChanged",
     "WorkFinished",
     "WorkStarted",
 ]
@@ -143,6 +144,15 @@ class GridSnapChanged(Event):
 
     document_id: int
     settings: CadGridSnap
+
+
+@dataclass(frozen=True, slots=True)
+class ViewportsChanged(Event):
+    """A document's tiled viewports changed (ADR 0052): a layout chosen,
+    two joined, or another one made current. Kept in the drawing, but no
+    edit of it."""
+
+    document_id: int
 
 
 @dataclass(frozen=True, slots=True)

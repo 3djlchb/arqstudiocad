@@ -869,6 +869,20 @@ impl CadDocument {
             .collect()
     }
 
+    /// The viewports of the layout named `layout` on model space's unit
+    /// square, each ``(x0, y0, x1, y1)``, Y up, read left to right and top
+    /// to bottom. Raises for a name not in :meth:`viewport_layouts`.
+    #[staticmethod]
+    fn viewport_layout_tiles(layout: &str) -> PyResult<Vec<(f64, f64, f64, f64)>> {
+        let layout = arq_core::ViewportLayout::from_name(layout)
+            .ok_or_else(|| PyValueError::new_err(format!("no viewport layout {layout:?}")))?;
+        Ok(layout
+            .tiles()
+            .into_iter()
+            .map(|[a, b, c, d]| (a, b, c, d))
+            .collect())
+    }
+
     /// Applies the layout named `layout` (see :meth:`viewport_layouts`) to
     /// model space, or within the viewport `within`, which it divides.
     /// Every new viewport takes the view, grid and snap of the one

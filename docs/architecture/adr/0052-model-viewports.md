@@ -123,9 +123,18 @@ Three deliveries, each its own pull request:
   current viewport's, so 02.18 and ADR 0030 keep working unchanged with
   one viewport.
 - Each viewport builds its own scene from the same document: memory and
-  rebuild time grow with the number shown. Delivery 2 measures it with
-  four viewports against one, on the development machine and then on the
-  reference machine.
+  rebuild time grow with the number shown. Delivery 2 measured four
+  viewports against one on the development machine
+  ([report](../../testing/tiled-viewports-cost.md)): panning the current
+  one costs what one costs, an edit drawn in all four 1.3 to 1.6 times as
+  much, and four viewports of 100,000 entities take 180 MB more on the CPU
+  path and 402 MB more with the GPU. The reference machine measures it
+  next with `tools/gpu_viewport_check.py`. Sharing the scene, or the GPU's
+  buffers, between viewports is left for when a measurement asks for it.
+- In the window (delivery 2) each drawing's tab holds its viewports. The
+  window's view of a drawing for commands is its current viewport's; a
+  prompt waiting for a point moves to the viewport made current. Edits,
+  the selection and the grips show in every viewport.
 - Undo and redo leave the VPORT table as it is (delivery 1). Before,
   undoing any change to a table brought back all the tables, the
   viewports' too, and arq-core set the kept view and the grid again after

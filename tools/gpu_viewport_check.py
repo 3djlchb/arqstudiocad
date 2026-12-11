@@ -11,6 +11,9 @@ CPU, it opens a real viewport in a window of its own and:
 
 - times panning and zooming a generated drawing (``--entities``, 100,000 by
   default);
+- splits it into four tiled viewports (ADR 0052) and times panning the
+  current one and all four drawing again, as after an edit, and how much
+  memory the three more take;
 - draws a small scene with every overlay (selection, highlight, grips, a
   window, a dropped block's note, the crosshair) and saves its pixels as
   shown on screen;
@@ -125,6 +128,11 @@ def report(entities: int) -> int:
         say(f"  drawn by: {result['drawn_by']}")
         say(f"  pan  median {result['pan'][0]} ms, p95 {result['pan'][1]} ms")
         say(f"  zoom median {result['zoom'][0]} ms, p95 {result['zoom'][1]} ms")
+        tiled = result["tiled"]
+        say(f"  four tiled, drawn by: {tiled['drawn_by']}")
+        say(f"  four tiled, pan the current median {tiled['pan'][0]} ms, p95 {tiled['pan'][1]} ms")
+        say(f"  four tiled, all four median {tiled['all'][0]} ms, p95 {tiled['all'][1]} ms")
+        say(f"  four tiled, memory +{tiled['memory_mb']} MB over one")
         say()
 
     if "cpu" in runs:
@@ -192,6 +200,7 @@ def child(name: str, entities: int, out: Path) -> int:
     zoom = frames(lambda i: viewport.view.zoom_at(600, 325, 1.03 if i % 30 < 15 else 1 / 1.03))
     viewport.deleteLater()
     settle(app, 0.2)
+    tiled = four_tiled(app, big)
     big.close()
 
     # Overlays: a small scene with all of them, at a working zoom.
@@ -227,10 +236,65 @@ def child(name: str, entities: int, out: Path) -> int:
                 "drawn_by": list(drawn_by) if drawn_by else "the CPU",
                 "pan": pan,
                 "zoom": zoom,
+                "tiled": tiled,
             }
         )
     )
     return 0
+
+
+def four_tiled(app: Any, document: Any) -> dict[str, Any]:
+    """``document`` in four tiled viewports (ADR 0052) in one window: panning
+    the current one, and all four drawn again as after an edit, each
+    viewport on its own surface; and the memory the three more take."""
+    from PySide6.QtCore import Qt
+
+    from arqstudiocad.ui.model_space import ModelSpace
+    from arqstudiocad.ui.viewport import Viewport
+
+    def resident_mb() -> float:
+        try:
+            pages = int(Path("/proc/self/statm").read_text().split()[1])
+        except OSError:  # not Linux: not measured
+            return 0.0
+        return pages * os.sysconf("SC_PAGE_SIZE") / 2**20
+
+    before = resident_mb()
+    document.apply_viewport_layout("four-equal")
+    space = ModelSpace(document, lambda key: Viewport(document, viewport=key))
+    space.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)
+    space.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+    space.setGeometry(100, 100, 1200, 650)
+    space.show()
+    space.raise_()
+    settle(app, 1.0)
+    panes = space.pane_list()
+    for pane in panes:
+        pane.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+    memory = round(resident_mb() - before) if before else "not measured"
+    drawn_by = [list(p.gpu) if p.gpu else "the CPU" for p in panes]
+
+    def frames(shown: list[Any], action: Callable[[int], None]) -> tuple[float, float]:
+        times: list[float] = []
+        for i in range(60):
+            action(i)
+            for pane in shown:
+                pane._redraw()
+            start = time.perf_counter()
+            for pane in shown:
+                pane.repaint()
+            times.append((time.perf_counter() - start) * 1e3)
+        times = times[3:]
+        p95 = sorted(times)[int(len(times) * 0.95) - 1]
+        return round(statistics.median(times), 1), round(p95, 1)
+
+    current = panes[0]
+    pan = frames([current], lambda i: current.view.pan(7.0 if i % 20 < 10 else -7.0, 3.0))
+    every = frames(panes, lambda i: None)
+    space.deleteLater()
+    settle(app, 0.2)
+    document.apply_viewport_layout("single")
+    return {"drawn_by": drawn_by, "pan": pan, "all": every, "memory_mb": memory}
 
 
 def capture(viewport: Any) -> Any:
