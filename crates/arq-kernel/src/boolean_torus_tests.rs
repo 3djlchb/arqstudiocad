@@ -261,7 +261,7 @@ fn a_plane_along_the_axis_off_it_is_refused() {
 }
 
 #[test]
-fn a_ring_with_a_cylinder_is_refused_until_delivery_3_3() {
+fn a_ring_with_a_cylinder_off_its_axis_is_refused_until_delivery_4() {
     let r = ring((0.0, 0.0, 0.0), 2.0, 0.5);
     let c = Body::cylinder(p(2.0, 0.0, -1.0), 0.3, 2.0).unwrap();
     assert!(matches!(r.union(&c), Err(BooleanError::Curved)));

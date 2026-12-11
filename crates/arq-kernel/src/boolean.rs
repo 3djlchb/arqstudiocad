@@ -49,9 +49,9 @@ use crate::surface::{Plane, Surface};
 /// Why two solids have no boolean in this version.
 #[derive(Clone, Debug, PartialEq)]
 pub enum BooleanError {
-    /// A face or an edge this version does not combine: a sphere's, a
-    /// torus's or a NURBS surface's face, or two curved faces meeting other
-    /// than cylinders with parallel axes.
+    /// A face or an edge this version does not combine: a NURBS surface's
+    /// face, or two curved faces meeting other than cylinders with parallel
+    /// axes, or a sphere or a torus and a cylinder or a cone on its axis.
     Curved,
     /// A body encloses no volume: a face without area, or faces turned in.
     NotSolid,
@@ -66,7 +66,7 @@ impl fmt::Display for BooleanError {
         match self {
             Self::Curved => write!(
                 f,
-                "only solids of planes, cylinders and cones are supported, curved faces meeting flat ones or cylinders with parallel axes"
+                "only solids of planes, cylinders, cones, spheres and tori are supported, curved faces meeting flat ones, cylinders with parallel axes, or spheres and tori with cylinders and cones on their axis"
             ),
             Self::NotSolid => write!(f, "a body does not enclose a volume"),
             Self::NonManifold => write!(f, "the result's faces do not close"),
@@ -110,8 +110,9 @@ impl Body {
     /// the boolean itself ([`BooleanError::Curved`]).
     pub fn combinable(&self) -> bool {
         // The kernel takes spheres with planes since delivery 3.1, tori with
-        // planes across or through their axis since 3.2; the commands, with
-        // their evidence, from 3.4 (ADR 0033).
+        // planes across or through their axis since 3.2, both with cylinders
+        // and cones on their axis since 3.3; the commands, with their
+        // evidence, from 3.4 (ADR 0033).
         let sphere = self.faces().iter().any(|f| {
             matches!(
                 f.surface,

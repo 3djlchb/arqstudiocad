@@ -317,6 +317,47 @@ As ADR 0032 D4, for the new kinds:
     written as ACIS, SAT and SAB, and read back measuring the same.
   - **Not yet:** the commands keep refusing tori until 3.4, with its
     evidence; a torus with a cylinder or a cone on its axis is 3.3.
+- **3.3 (done, 2026-12-10):** spheres and tori with cylinders and cones on
+  their axis, in the kernel.
+  - **Section:** a sphere's center or a torus's axis on the cone's axis,
+    the cone's radius `r + k h` meets the round surface where
+    `(r + k h − R)² + (h − c)² = ρ²` (R = 0 on a sphere): at most two
+    heights, each a circle round the axis on the cone's nappe. Every
+    domain already holds such circles exactly: a line across a cone's or a
+    torus's window, a circle in a sphere's image. Off the axis, the pair
+    stays refused (delivery 4).
+  - **Touching:** where the two heights are one within the tolerance (a
+    dome on a drum of its radius, a ball in a tube of its size, a ring in a
+    drum as wide as it, a ball in a cone that holds it), the surfaces only
+    touch. One leaves the other on one side, in a sliver of no width that
+    ends on the circle:
+    - where the round face goes on to both sides of the circle, the
+      sliver's two curves cancel and none is kept;
+    - where the circle is its edge (a dome on a drum), its one curve is
+      kept for that side, run with the other solid on its left: toward the
+      circle when the sliver lies inside that solid, away from it
+      otherwise. It cancels the curve the drum's top leaves there, so each
+      side's pieces lying on each other run opposite ways are dropped
+      before the side is closed.
+  - **Uncut faces:** a face no curve crosses is told inside or outside by
+    the point of it farthest from the other solid's surfaces, among points
+    beside its trims (a sphere's, spread over it): a point where the solids
+    only touch tells nothing.
+  - **Evidence:** exact volumes for a drilled ball (a napkin ring), a blind
+    hole, a short drum inside a ball (a void), a drum holding a ball, a
+    ball through both ends of a drum, a dome on a drum (three faces), a
+    ball in a tube of its size, a sector cut by a cone from the center, a
+    countersink, a ring split along its tube's center circle (Pappus), a
+    ring cut by a short drum and bitten by a post, a ring in a drum
+    touching its side, half a ring in a drum touching its rim, a ball in a
+    cone touching it all round, the same turned off the vertical; the
+    volume identities on 40 balls and rings with cylinders and cones of
+    random radii and heights, crossing them, holding them, missing them,
+    every fourth turned. Each rule checked by sabotage.
+  - **Not yet:** the commands keep refusing spheres and tori until 3.4,
+    with its evidence (ACIS round trip, Truck, ProgeCAD); a sphere or a
+    torus with a cylinder or a cone off its axis, and two of them, are
+    delivery 4.
 
 ## Consequences
 
