@@ -101,7 +101,9 @@ over the GPU surface, as the status bar's menus already do.
 
 - **Shape.** The cube is drawn from the same view direction as the
   drawing, in parallel projection. It turns as the view turns:
-  - its side is about 60 logical pixels;
+  - its side is about 42 logical pixels, its compass to scale: 30%
+    smaller than the first 60, and 6 pixels from the viewport's right
+    edge (maintainer, 2026-12-11, mockup C revised);
   - a compass ring lies under it, with N, E, S and W;
   - under the compass is the coordinate system selector. It reads "WCS"
     and is the only entry until user coordinate systems exist
@@ -154,6 +156,10 @@ over the GPU surface, as the status bar's menus already do.
   is pressed.
 
 ### D4 — The navigation bar
+
+The bar stands on the viewport's right, as mockup A's, centred under the
+cube, below the coordinate system selector and the custom view tag's row
+(maintainer, 2026-12-11).
 
 The navigation bar is a vertical bar of 30 px buttons, with tooltips:
 
