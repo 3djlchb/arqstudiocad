@@ -67,25 +67,62 @@ impl Error for DependencyGraphError {}
 /// An edge from `prerequisite` to `dependent` means that the dependent must be
 /// regenerated after its prerequisite changes. The graph contains no evaluators
 /// and does not mutate a CAD document.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+///
+/// Besides the edges both ways, it keeps a topological rank for each node,
+/// every edge going from a lower rank to a higher one (Pearce and Kelly's
+/// dynamic topological order). An edge that keeps that order cannot close a
+/// cycle and is taken without a search; one that does not is searched for
+/// only among the nodes ranked between its ends, which are then reordered.
+/// Removing a node touches only its own edges. Without the ranks and the
+/// edges backwards, removing a tenth of 100,000 nodes took 6.5 s and a
+/// chain of 20,000 built from its end 26 s (2026-12-11).
+#[derive(Clone, Debug, Default)]
 pub struct DependencyGraph {
     dependents: BTreeMap<DependencyNode, BTreeSet<DependencyNode>>,
+    prerequisites: BTreeMap<DependencyNode, BTreeSet<DependencyNode>>,
+    rank: BTreeMap<DependencyNode, u64>,
+    next_rank: u64,
 }
+
+/// Two graphs are equal when they hold the same nodes and edges, whatever
+/// order they were built in.
+impl PartialEq for DependencyGraph {
+    fn eq(&self, other: &Self) -> bool {
+        self.dependents == other.dependents
+    }
+}
+
+impl Eq for DependencyGraph {}
 
 impl DependencyGraph {
     /// Adds a node. Adding an existing node is a no-op.
     pub fn add_node(&mut self, node: DependencyNode) {
-        self.dependents.entry(node).or_default();
+        if self.dependents.contains_key(&node) {
+            return;
+        }
+        self.dependents.insert(node, BTreeSet::new());
+        self.prerequisites.insert(node, BTreeSet::new());
+        self.rank.insert(node, self.next_rank);
+        self.next_rank += 1;
     }
 
     /// Removes a node and every edge to or from it. Returns whether it existed.
     pub fn remove_node(&mut self, node: DependencyNode) -> bool {
-        if self.dependents.remove(&node).is_none() {
+        let Some(dependents) = self.dependents.remove(&node) else {
             return false;
+        };
+        let prerequisites = self.prerequisites.remove(&node).unwrap_or_default();
+        for dependent in dependents {
+            if let Some(incoming) = self.prerequisites.get_mut(&dependent) {
+                incoming.remove(&node);
+            }
         }
-        for outgoing in self.dependents.values_mut() {
-            outgoing.remove(&node);
+        for prerequisite in prerequisites {
+            if let Some(outgoing) = self.dependents.get_mut(&prerequisite) {
+                outgoing.remove(&node);
+            }
         }
+        self.rank.remove(&node);
         true
     }
 
@@ -114,16 +151,28 @@ impl DependencyGraph {
         {
             return Ok(());
         }
-        if self.reaches(dependent, prerequisite) {
-            return Err(DependencyGraphError::Cycle {
-                prerequisite,
-                dependent,
-            });
+        let (low, high) = (self.rank[&dependent], self.rank[&prerequisite]);
+        if high > low {
+            // Against the order: what the dependent leads to, ranked no
+            // higher than the prerequisite, and what leads to the
+            // prerequisite, ranked no lower than the dependent.
+            let Some(forward) = self.reached(dependent, high, prerequisite) else {
+                return Err(DependencyGraphError::Cycle {
+                    prerequisite,
+                    dependent,
+                });
+            };
+            let backward = self.reaching(prerequisite, low);
+            self.reorder(backward, forward);
         }
         self.dependents
             .get_mut(&prerequisite)
             .expect("validated dependency node")
             .insert(dependent);
+        self.prerequisites
+            .get_mut(&dependent)
+            .expect("validated dependency node")
+            .insert(prerequisite);
         Ok(())
     }
 
@@ -133,9 +182,14 @@ impl DependencyGraph {
         prerequisite: DependencyNode,
         dependent: DependencyNode,
     ) -> bool {
-        self.dependents
+        let removed = self
+            .dependents
             .get_mut(&prerequisite)
-            .is_some_and(|nodes| nodes.remove(&dependent))
+            .is_some_and(|nodes| nodes.remove(&dependent));
+        if removed && let Some(incoming) = self.prerequisites.get_mut(&dependent) {
+            incoming.remove(&prerequisite);
+        }
+        removed
     }
 
     /// Plans affected dependents in deterministic regeneration order.
@@ -211,25 +265,68 @@ impl DependencyGraph {
         self.dependents.len()
     }
 
-    fn reaches(&self, start: DependencyNode, target: DependencyNode) -> bool {
-        let mut seen = BTreeSet::new();
+    /// The nodes `start` leads to, itself included, ranked no higher than
+    /// `bound`; `None` when `target` is among them, which the new edge would
+    /// close a cycle through.
+    fn reached(
+        &self,
+        start: DependencyNode,
+        bound: u64,
+        target: DependencyNode,
+    ) -> Option<Vec<DependencyNode>> {
+        let mut seen = BTreeSet::from([start]);
         let mut pending = vec![start];
         while let Some(node) = pending.pop() {
-            if node == target {
-                return true;
-            }
-            if seen.insert(node)
-                && let Some(dependents) = self.dependents.get(&node)
-            {
-                pending.extend(dependents.iter().copied());
+            for &next in &self.dependents[&node] {
+                if next == target {
+                    return None;
+                }
+                if self.rank[&next] <= bound && seen.insert(next) {
+                    pending.push(next);
+                }
             }
         }
-        false
+        Some(seen.into_iter().collect())
+    }
+
+    /// The nodes leading to `start`, itself included, ranked no lower than
+    /// `bound`.
+    fn reaching(&self, start: DependencyNode, bound: u64) -> Vec<DependencyNode> {
+        let mut seen = BTreeSet::from([start]);
+        let mut pending = vec![start];
+        while let Some(node) = pending.pop() {
+            for &next in &self.prerequisites[&node] {
+                if self.rank[&next] >= bound && seen.insert(next) {
+                    pending.push(next);
+                }
+            }
+        }
+        seen.into_iter().collect()
+    }
+
+    /// Gives the ranks the two sets hold, lowest first, to the nodes
+    /// leading to the prerequisite and then to those the dependent leads
+    /// to, each set in its own order: the new edge then goes up the order.
+    fn reorder(&mut self, backward: Vec<DependencyNode>, forward: Vec<DependencyNode>) {
+        let by_rank = |nodes: Vec<DependencyNode>, rank: &BTreeMap<DependencyNode, u64>| {
+            let mut ranked: Vec<_> = nodes.into_iter().map(|n| (rank[&n], n)).collect();
+            ranked.sort_unstable();
+            ranked
+        };
+        let backward = by_rank(backward, &self.rank);
+        let forward = by_rank(forward, &self.rank);
+        let mut pool: Vec<u64> = backward.iter().chain(&forward).map(|&(r, _)| r).collect();
+        pool.sort_unstable();
+        for (&(_, node), rank) in backward.iter().chain(&forward).zip(pool) {
+            self.rank.insert(node, rank);
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::collections::{BTreeMap, BTreeSet};
+
     use super::{DependencyGraph, DependencyGraphError, DependencyNode};
 
     fn node(value: u64) -> DependencyNode {
@@ -298,6 +395,155 @@ mod tests {
             Err(DependencyGraphError::UnknownNode(node(2)))
         );
         assert_eq!(graph, before);
+    }
+
+    /// The graph as it was first written: every edge searched in full for a
+    /// cycle, every node scanned on a removal. What the ranked graph must
+    /// answer, operation by operation.
+    #[derive(Default)]
+    struct Plain {
+        dependents: BTreeMap<DependencyNode, BTreeSet<DependencyNode>>,
+    }
+
+    impl Plain {
+        fn add_dependency(
+            &mut self,
+            prerequisite: DependencyNode,
+            dependent: DependencyNode,
+        ) -> Result<(), DependencyGraphError> {
+            if !self.dependents.contains_key(&prerequisite) {
+                return Err(DependencyGraphError::UnknownNode(prerequisite));
+            }
+            if !self.dependents.contains_key(&dependent) {
+                return Err(DependencyGraphError::UnknownNode(dependent));
+            }
+            if prerequisite == dependent {
+                return Err(DependencyGraphError::SelfDependency(prerequisite));
+            }
+            let mut seen = BTreeSet::new();
+            let mut pending = vec![dependent];
+            while let Some(node) = pending.pop() {
+                if node == prerequisite {
+                    return Err(DependencyGraphError::Cycle {
+                        prerequisite,
+                        dependent,
+                    });
+                }
+                if seen.insert(node) {
+                    pending.extend(self.dependents[&node].iter().copied());
+                }
+            }
+            self.dependents
+                .get_mut(&prerequisite)
+                .unwrap()
+                .insert(dependent);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn the_ranked_graph_answers_as_the_plain_one() {
+        // A fixed pseudo-random run of every operation over 40 nodes.
+        let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+        let mut next = move |n: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state % n
+        };
+        let mut graph = DependencyGraph::default();
+        let mut plain = Plain::default();
+        for step in 0..20_000 {
+            let (a, b) = (node(next(40)), node(next(40)));
+            match next(10) {
+                0 => {
+                    graph.add_node(a);
+                    plain.dependents.entry(a).or_default();
+                }
+                1 => {
+                    let existed = plain.dependents.remove(&a).is_some();
+                    for outgoing in plain.dependents.values_mut() {
+                        outgoing.remove(&a);
+                    }
+                    assert_eq!(graph.remove_node(a), existed, "step {step}");
+                }
+                2 | 3 => {
+                    let existed = plain.dependents.get_mut(&a).is_some_and(|d| d.remove(&b));
+                    assert_eq!(graph.remove_dependency(a, b), existed, "step {step}");
+                }
+                _ => {
+                    let expected = plain.add_dependency(a, b);
+                    assert_eq!(graph.add_dependency(a, b), expected, "step {step}");
+                }
+            }
+            assert_eq!(graph.dependents, plain.dependents, "step {step}");
+            // Every edge goes up the order, and the edges backwards match.
+            for (prerequisite, dependents) in &graph.dependents {
+                for dependent in dependents {
+                    assert!(
+                        graph.rank[prerequisite] < graph.rank[dependent],
+                        "step {step}"
+                    );
+                    assert!(graph.prerequisites[dependent].contains(prerequisite));
+                }
+            }
+            let backwards: usize = graph.prerequisites.values().map(BTreeSet::len).sum();
+            let forwards: usize = graph.dependents.values().map(BTreeSet::len).sum();
+            assert_eq!(backwards, forwards, "step {step}");
+            if step % 50 == 0 && graph.contains_node(a) {
+                let order = graph.regeneration_order([a]).unwrap();
+                // Each node planned after every planned node it depends on.
+                for (i, n) in order.iter().enumerate() {
+                    for earlier in &order[i + 1..] {
+                        assert!(!graph.dependents[earlier].contains(n), "step {step}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_chain_built_from_its_end_and_a_wide_fan_removed() {
+        // Each the case that took seconds before the ranks (2026-12-11).
+        let mut chain = DependencyGraph::default();
+        for value in 0..20_000 {
+            chain.add_node(node(value));
+        }
+        for value in (0..19_999).rev() {
+            chain.add_dependency(node(value), node(value + 1)).unwrap();
+        }
+        assert_eq!(chain.regeneration_order([node(0)]).unwrap().len(), 19_999);
+        assert!(matches!(
+            chain.add_dependency(node(19_999), node(0)),
+            Err(DependencyGraphError::Cycle { .. })
+        ));
+
+        let mut fan = DependencyGraph::default();
+        for value in 0..100_000 {
+            fan.add_node(node(value));
+        }
+        for value in 1..100_000 {
+            fan.add_dependency(node(0), node(value)).unwrap();
+        }
+        for value in 90_000..100_000 {
+            assert!(fan.remove_node(node(value)));
+        }
+        assert_eq!(fan.regeneration_order([node(0)]).unwrap().len(), 89_999);
+    }
+
+    #[test]
+    fn graphs_alike_are_equal_whatever_their_order() {
+        let mut one = DependencyGraph::default();
+        let mut other = DependencyGraph::default();
+        for value in [1, 2, 3] {
+            one.add_node(node(value));
+        }
+        for value in [3, 2, 1] {
+            other.add_node(node(value));
+        }
+        one.add_dependency(node(2), node(1)).unwrap();
+        other.add_dependency(node(2), node(1)).unwrap();
+        assert_eq!(one, other);
     }
 
     #[test]

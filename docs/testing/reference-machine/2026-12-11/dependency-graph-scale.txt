@@ -1,0 +1,57 @@
+The parametric dependency graph at scale (04.1, ADR 0046), on the
+reference machine, 2026-12-11
+
+LMDE 7, Linux 6.12.121, Intel Core i7-2600 (CPU only). Desktop idle.
+
+Why: task 7, the reference machine's pass over 04.1. Its first delivery,
+`DependencyGraph` in arq-core, has no caller yet (no evaluators, no
+document, no Python). Reading it found two costs that grow with the square
+of the graph:
+
+- removing a node scanned every other node for edges to it;
+- adding an edge searched everything the dependent leads to for a cycle,
+  so a chain built from its end searched the whole chain at each edge.
+
+The change: the graph keeps its edges both ways, so removing a node
+touches only its own edges; and a topological rank for each node (Pearce
+and Kelly's dynamic topological order), every edge going up the order. An
+edge that keeps the order cannot close a cycle and is taken without a
+search; one that does not is searched for only among the nodes ranked
+between its ends, which are then reordered. The regeneration plan is
+unchanged, still deterministic. Graphs with the same nodes and edges are
+equal whatever order they were built in.
+
+Tests: a fixed pseudo-random run of 20,000 operations against the graph as
+first written, operation by operation (results, edges, plans), with every
+edge going up the order; the two cases below as a test of their own.
+
+Harness, outside the repository (SHA-256):
+  depbench/main.rs  1a65319cdccc1cb6736266d54de032ffec7a1c3986d0501418f3080e5576e059
+A release build calling arq-core: a fan (one node, every other its
+dependent, as an array or dimensions on one line) of 10,000 and 100,000
+nodes, built, regenerated whole and a tenth of it removed; a chain of
+1,000 to 20,000 nodes built from its start and from its end, regenerated.
+Before: main 0305149. After: the branch. Three runs of each, alternated,
+before and after, ten seconds apart; ms:
+
+                                   before (3 runs)            after (3 runs)
+  fan 10,000    add the edges        4.0     2.9     3.3      3.7   4.8   4.7
+                regenerate all       4.0     2.9     2.9      3.2   4.0   2.9
+                remove a tenth      49.8    47.9    44.6      0.4   0.5   0.4
+  fan 100,000   add the edges       31.3    31.5    37.1     43.0  42.2  42.0
+                regenerate all      33.7    33.5    33.5     36.4  36.2  36.7
+                remove a tenth    5609.6  5516.8  5458.5      4.0   4.0   4.2
+  chain 1,000   from the start       0.2     0.2     0.3      0.3   0.3   0.3
+                from the end        47.2    46.5    46.5      0.3   0.3   0.3
+  chain 10,000  from the start       2.6     2.6     3.2      3.4   3.2   3.2
+                from the end      5595.5  5583.5  5576.2      3.2   3.3   3.2
+                regenerate           4.2     4.2     4.2      4.3   4.3   4.5
+  chain 20,000  from the start       5.3     5.3     6.5      6.9   6.7   7.0
+                from the end     23485.9 23343.4 23319.8      6.8   6.7   7.2
+                regenerate           8.9     8.9     9.1      9.6   9.9   9.7
+
+Verdict: removing nodes and building edges against the order no longer
+grow with the square of the graph: 5.5 s to 4 ms and 23 s to 7 ms at
+these sizes. Adding edges in order costs 1.3 times as much (the edges
+kept both ways and the ranks), about 10 ms more for 100,000 edges;
+regenerating costs 1.1 times as much at 100,000 nodes, about 3 ms.
