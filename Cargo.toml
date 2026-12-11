@@ -105,5 +105,8 @@ opt-level = 3
 # 0.6.8: the same document, opened in 0.95-0.99 of the time
 # (docs/testing/dxf-read-passes.md).
 # Immutable tag: arqstudiocad/on-e80876a-dxf-read-passes.
+# A DWG's VPORT table read in VPORT_CONTROL's order, as DXF keeps it: the
+# current tiled viewport stays first (ADR 0052, docs/testing/dwg-vport-order.md).
+# Immutable tag: arqstudiocad/on-e80876a-vport-order.
 # THIRD_PARTY.md lists the patches and provenance.
-acadrust = { git = "https://github.com/3djlchb/acadrust", rev = "b4c00cb32e3dca9139fdc7a283f42b84a0662682" }
+acadrust = { git = "https://github.com/3djlchb/acadrust", rev = "96a089e79a2f980792f0efb2356e04cc818505d4" }

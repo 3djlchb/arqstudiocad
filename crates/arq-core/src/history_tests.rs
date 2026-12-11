@@ -399,3 +399,33 @@ fn a_named_view_is_saved_renamed_and_deleted_as_undo_steps() {
         "a refused one is no step"
     );
 }
+
+#[test]
+fn viewports_are_no_step_and_undo_leaves_each_view_where_it_was() {
+    use arq_document::ViewportLayout;
+    let mut cad = CadDocument::new();
+    cad.create_layer("MUROS").unwrap();
+    let shown = cad
+        .apply_viewport_layout(ViewportLayout::TwoVertical, None)
+        .unwrap();
+    let (left, right) = (shown[0].id, shown[1].id);
+    cad.keep_view_in(right, [1.0, 0.0, 0.0], (2.0, 3.0), 40.0)
+        .unwrap();
+    cad.keep_view([0.0, 0.0, 1.0], (5.0, 5.0), 10.0).unwrap();
+    cad.set_current_viewport(right).unwrap();
+    cad.undo().unwrap();
+    let doc = cad.document();
+    assert_eq!(doc.current_viewport(), Some(right));
+    assert_eq!(doc.kept_view_of(right).unwrap().center, (2.0, 3.0));
+    assert_eq!(doc.kept_view_of(left).unwrap().center, (5.0, 5.0));
+    assert!(!cad.can_undo(), "the layer was the only step");
+    cad.redo().unwrap();
+    assert_eq!(
+        cad.document().kept_view_of(right).unwrap().center,
+        (2.0, 3.0)
+    );
+    assert_eq!(
+        cad.document().kept_view_of(left).unwrap().center,
+        (5.0, 5.0)
+    );
+}

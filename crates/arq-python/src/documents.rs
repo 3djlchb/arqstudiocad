@@ -227,6 +227,21 @@ pub struct CadDocument {
     id: DocumentId,
 }
 
+/// A tiled viewport, as Python sees it: its identity, lower left and
+/// upper right corners.
+type PyTile = (u64, (f64, f64), (f64, f64));
+
+fn tiles(shown: Vec<arq_core::TiledViewport>) -> Vec<PyTile> {
+    shown
+        .into_iter()
+        .map(|v| (v.id, v.lower_left, v.upper_right))
+        .collect()
+}
+
+fn no_viewport(viewport: u64) -> PyErr {
+    PyValueError::new_err(format!("no viewport {viewport}"))
+}
+
 impl CadDocument {
     /// Runs `f` with read access, for this call only.
     pub fn read<R>(&self, f: impl FnOnce(&CoreDocument) -> R) -> PyResult<R> {
@@ -808,6 +823,69 @@ impl CadDocument {
     /// lines' interval outside 1 to 100.
     fn set_grid_snap(&self, settings: CadGridSnap) -> PyResult<()> {
         self.edit(|cad| cad.set_grid_snap(settings.0))
+    }
+
+    /// The grid and the snap of the tiled viewport `viewport` (ADR 0052
+    /// D2). Raises when there is no such viewport.
+    fn grid_snap_of(&self, viewport: u64) -> PyResult<CadGridSnap> {
+        self.read(|cad| cad.document().grid_snap_of(viewport))?
+            .map(CadGridSnap)
+            .ok_or_else(|| no_viewport(viewport))
+    }
+
+    /// Keeps the grid and the snap of the tiled viewport `viewport`, as
+    /// :meth:`set_grid_snap` keeps the current one's. Not an edit.
+    fn set_grid_snap_of(&self, viewport: u64, settings: CadGridSnap) -> PyResult<()> {
+        self.edit(|cad| cad.set_grid_snap_of(viewport, settings.0))
+    }
+
+    /// The tiled viewports (ADR 0052), the current one first: each its
+    /// identity and its lower left and upper right corners on model
+    /// space's unit square, Y up. One filling it when the drawing's do not
+    /// tile it.
+    #[getter]
+    fn viewports(&self) -> PyResult<Vec<PyTile>> {
+        self.read(|cad| tiles(cad.document().tiled_viewports()))
+    }
+
+    /// The current viewport's identity, if the drawing has one.
+    #[getter]
+    fn current_viewport(&self) -> PyResult<Option<u64>> {
+        self.read(|cad| cad.document().current_viewport())
+    }
+
+    /// Makes `viewport` the current one. Not an edit.
+    fn set_current_viewport(&self, viewport: u64) -> PyResult<()> {
+        self.edit(|cad| cad.set_current_viewport(viewport))
+    }
+
+    /// The viewport layouts, in AutoCAD's order: ``"single"``,
+    /// ``"two-vertical"`` and the rest.
+    #[staticmethod]
+    fn viewport_layouts() -> Vec<&'static str> {
+        arq_core::ViewportLayout::ALL
+            .iter()
+            .map(|l| l.name())
+            .collect()
+    }
+
+    /// Applies the layout named `layout` (see :meth:`viewport_layouts`) to
+    /// model space, or within the viewport `within`, which it divides.
+    /// Every new viewport takes the view, grid and snap of the one
+    /// divided; the largest becomes current. Returns the viewports, as
+    /// :attr:`viewports`. Not an edit.
+    #[pyo3(signature = (layout, within = None))]
+    fn apply_viewport_layout(&self, layout: &str, within: Option<u64>) -> PyResult<Vec<PyTile>> {
+        let layout = arq_core::ViewportLayout::from_name(layout)
+            .ok_or_else(|| PyValueError::new_err(format!("no viewport layout {layout:?}")))?;
+        self.edit(|cad| cad.apply_viewport_layout(layout, within))
+            .map(tiles)
+    }
+
+    /// Joins `other` to `dominant`, which keeps its view, grid and snap;
+    /// they must share a whole side. Not an edit.
+    fn join_viewports(&self, dominant: u64, other: u64) -> PyResult<()> {
+        self.edit(|cad| cad.join_viewports(dominant, other))
     }
 
     /// The model's limits (LIMMIN, LIMMAX): lower left and upper right.

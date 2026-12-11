@@ -586,3 +586,14 @@ stacked on `bb8d6f6`) does that work only where it is needed. The document
 read is the same, checked on 39 drawings. The application opens a
 100,000-line DXF in 0.95-0.99 of the time; the rest of the slowdown is
 spread over the reader.
+
+### Reading a DWG: the VPORT table's order (2026-12-11)
+
+A drawing tiled in viewports (ADR 0052) keeps the current one first in the
+VPORT table. The DWG reader put the table's records in handle order, so a
+drawing saved with a newer viewport current read back with another one
+current. The [correction](testing/dwg-vport-order.md) in fork `96a089e`
+(immutable tag `arqstudiocad/on-e80876a-vport-order`, stacked on `b4c00cb`)
+reads the table in VPORT_CONTROL's order, as DXF keeps it. The corpus's 21
+DWGs read the same; none is tiled, so AutoCAD's and ProgeCAD's order is
+still to check on the Windows laptop.

@@ -55,6 +55,8 @@ struct State {
 #[pyclass(frozen, module = "arqstudiocad._core")]
 pub struct CadView {
     document: Py<CadDocument>,
+    /// The tiled viewport it shows (ADR 0052), or `None`: the current one.
+    viewport: Option<u64>,
     state: Mutex<State>,
 }
 
@@ -73,7 +75,11 @@ impl CadView {
         };
         let read = self.document.get().read_core(|cad| {
             let doc = cad.document();
-            (doc.grid_snap(), doc.limits())
+            let settings = self
+                .viewport
+                .and_then(|id| doc.grid_snap_of(id))
+                .unwrap_or_else(|| doc.grid_snap());
+            (settings, doc.limits())
         });
         let Ok((settings, limits)) = read else {
             return Vec::new();
@@ -107,9 +113,7 @@ impl CadView {
             }
             // What is shown, as AutoCAD would show it on opening.
             let camera = state.camera;
-            doc.edit_core(|cad| {
-                cad.keep_view(view.direction(), camera.center(), camera.shown_height())
-            })
+            doc.edit_core(|cad| keep_in(cad, self.viewport, view, camera))
         })
         .py()
     }
@@ -120,10 +124,34 @@ impl CadView {
         let (view, camera) = (state.scene.view(), state.camera);
         self.document
             .get()
-            .edit_core(|cad| {
-                cad.keep_view(view.direction(), camera.center(), camera.shown_height())
-            })
+            .edit_core(|cad| keep_in(cad, self.viewport, view, camera))
             .py()
+    }
+}
+
+/// Keeps what `camera` shows from `view` in the tiled viewport
+/// `viewport`, or in the current one; nothing when that viewport is gone.
+fn keep_in(
+    cad: &mut arq_core::CadDocument,
+    viewport: Option<u64>,
+    view: View,
+    camera: Camera,
+) -> arq_core::CadResult<()> {
+    let (direction, center, height) = (view.direction(), camera.center(), camera.shown_height());
+    match viewport {
+        None => cad.keep_view(direction, center, height),
+        Some(id) if cad.document().kept_view_of(id).is_some() => {
+            cad.keep_view_in(id, direction, center, height)
+        }
+        Some(_) => Ok(()),
+    }
+}
+
+/// The view the tiled viewport `viewport` keeps, or the current one.
+fn kept_of(doc: &arq_core::Document, viewport: Option<u64>) -> Option<KeptView> {
+    match viewport {
+        None => doc.kept_view(),
+        Some(id) => doc.kept_view_of(id),
     }
 }
 
@@ -184,23 +212,38 @@ fn show_kept(camera: &mut Camera, scene: &Scene, kept: Option<KeptView>) -> bool
 #[pymethods]
 impl CadView {
     /// A `width` × `height` view of `document`, showing all of it from the
-    /// view the drawing keeps (ADR 0030 D2).
+    /// view the drawing keeps (ADR 0030 D2): the tiled viewport
+    /// `viewport`'s (ADR 0052), or the current one's. Raises when the
+    /// drawing has no such viewport.
     #[new]
-    fn new(py: Python<'_>, document: Py<CadDocument>, width: u32, height: u32) -> PyResult<Self> {
+    #[pyo3(signature = (document, width, height, viewport = None))]
+    fn new(
+        py: Python<'_>,
+        document: Py<CadDocument>,
+        width: u32,
+        height: u32,
+        viewport: Option<u64>,
+    ) -> PyResult<Self> {
         let doc = document.get();
+        let kept = doc
+            .read_core(|cad| kept_of(cad.document(), viewport))
+            .py()?;
+        if let (Some(id), None) = (viewport, kept) {
+            return Err(PyValueError::new_err(format!("no viewport {id}")));
+        }
         let scene = py
             .detach(|| {
                 doc.read_core(|cad| {
-                    let doc = cad.document();
-                    Scene::build_in(doc, View::kept_in(doc))
+                    let view = kept.map_or_else(View::default, View::of_kept);
+                    Scene::build_in(cad.document(), view)
                 })
             })
             .py()?;
         let mut camera = Camera::new(width, height);
-        let kept = doc.read_core(|cad| cad.document().kept_view()).py()?;
         show_kept(&mut camera, &scene, kept);
         Ok(Self {
             document,
+            viewport,
             state: Mutex::new(State {
                 scene,
                 camera,
@@ -215,6 +258,12 @@ impl CadView {
     #[getter]
     fn document(&self, py: Python<'_>) -> Py<CadDocument> {
         self.document.clone_ref(py)
+    }
+
+    /// The tiled viewport shown (ADR 0052), or `None`: the current one.
+    #[getter]
+    fn viewport(&self) -> Option<u64> {
+        self.viewport
     }
 
     /// Brings the view up to date after a change; returns whether anything
@@ -382,9 +431,7 @@ impl CadView {
             let shown = fitted(&state.camera, height, named.width);
             state.camera.show(center, shown);
             let camera = state.camera;
-            doc.edit_core(|cad| {
-                cad.keep_view(view.direction(), camera.center(), camera.shown_height())
-            })
+            doc.edit_core(|cad| keep_in(cad, self.viewport, view, camera))
         })
         .py()?;
         Ok(true)
@@ -577,7 +624,7 @@ impl CadView {
         let kept = self
             .document
             .get()
-            .read_core(|cad| cad.document().kept_view())
+            .read_core(|cad| kept_of(cad.document(), self.viewport))
             .py()?;
         let mut state = self.state();
         let State { scene, camera, .. } = &mut *state;

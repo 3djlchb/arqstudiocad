@@ -396,7 +396,16 @@ impl Document {
 
     fn swap_structure(&mut self, change: &mut Change) {
         if let Some(other) = change.structure.take() {
-            let displaced = self.cad_mut().swap_structure(*other);
+            let seed = self.cad().header.handle_seed;
+            let mut displaced = self.cad_mut().swap_structure(*other);
+            // The viewports, their views, grids and snaps are no edit (ADR
+            // 0030 D2, 02.18, ADR 0052): undo and redo leave them as they
+            // are now.
+            std::mem::swap(&mut self.cad_mut().vports, &mut displaced.vports);
+            // A handle given out since, to a new viewport, is never given
+            // out again.
+            let header = &mut self.cad_mut().header;
+            header.handle_seed = header.handle_seed.max(seed);
             change.structure = Some(Box::new(displaced));
         }
     }
