@@ -82,7 +82,7 @@ def send_mouse(
 
 def test_an_opened_drawing_is_shown_whole(window: MainWindow, tmp_path: Path) -> None:
     _, viewport = open_plan(window, tmp_path)
-    assert window.tabs.currentWidget() is viewport
+    assert window._shown_viewport() is viewport
     assert viewport.view.shape_count == 5
     assert lit(viewport, 50, 0) and lit(viewport, 100, 25) and lit(viewport, 50, 25)
     assert not lit(viewport, 75, 10), "inside the rectangle, off the diagonal"
@@ -153,9 +153,9 @@ def test_each_document_has_its_view(window: MainWindow, tmp_path: Path) -> None:
     window.runner.execute("NEW")
     second = window.session.active
     assert second is not None and second != first
-    assert window.tabs.currentWidget() is window.viewports[second.id]
+    assert window._shown_viewport() is window.viewports[second.id]
     window.session.activate(first)
-    assert window.tabs.currentWidget() is first_view
+    assert window._shown_viewport() is first_view
     window.runner.execute("CLOSE")
     window.runner.execute("CLOSE")
     assert window.viewports == {}

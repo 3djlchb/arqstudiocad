@@ -38,6 +38,7 @@ from arqstudiocad.events import (
     SelectionChanged,
     TransparencyDisplayChanged,
     UnitsChanged,
+    ViewportsChanged,
 )
 from arqstudiocad.i18n import tr
 from arqstudiocad.points import Point
@@ -182,6 +183,36 @@ class Session:
             return
         document.set_grid_snap(settings)
         self.bus.publish(GridSnapChanged(document.id, settings))
+
+    def apply_viewport_layout(
+        self, document: CadDocument, layout: str, within: int | None = None
+    ) -> None:
+        """Applies the viewport layout ``layout`` to ``document``'s model
+        space, or within its viewport ``within`` (ADR 0052 D3): kept in
+        the drawing, but no edit. Announced, with the grid of the viewport
+        now current."""
+        document.apply_viewport_layout(layout, within)
+        self._viewports_changed(document)
+
+    def join_viewports(self, document: CadDocument, dominant: int, other: int) -> None:
+        """Joins ``other`` to ``dominant`` (ADR 0052 D3); raises, and
+        changes nothing, unless they share a whole side."""
+        document.join_viewports(dominant, other)
+        self._viewports_changed(document)
+
+    def set_current_viewport(self, document: CadDocument, viewport: int) -> None:
+        """Makes ``viewport`` ``document``'s current viewport (ADR 0052
+        D4): the status bar's grid and snap become its own. Announced only
+        when it changes."""
+        if document.current_viewport == viewport:
+            return
+        document.set_current_viewport(viewport)
+        self._viewports_changed(document)
+
+    def _viewports_changed(self, document: CadDocument) -> None:
+        self.bus.publish(ViewportsChanged(document.id))
+        # The current viewport's grid and snap are the drawing's now.
+        self.bus.publish(GridSnapChanged(document.id, document.grid_snap))
 
     def set_units(self, document: CadDocument, units: CadUnits) -> CadChangeSet:
         """Sets ``document``'s units, as UNITS (ADR 0053 D1): an edit, one

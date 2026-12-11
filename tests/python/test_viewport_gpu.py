@@ -639,3 +639,107 @@ def test_the_gpu_draws_polygons_and_pictures_as_the_cpu_paints(tmp_path: Path) -
         if max(abs(a - b) for a, b in zip(at(cpu, x, y), at(gpu, x, y), strict=True)) > 96
     ]
     assert len(far) < 40, far[:20]
+
+
+TILED_SCRIPT = textwrap.dedent(
+    """
+    import json, sys, time
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QGuiApplication
+    from PySide6.QtWidgets import QApplication
+    from arqstudiocad.core import CadApplication
+    from arqstudiocad.ui.model_space import ModelSpace
+    from arqstudiocad.ui.viewport import Viewport
+
+    app = QApplication([])
+    document = CadApplication().create_document("Plano")
+    for i in range(40):
+        document.add_line((i * 5.0, 0.0), (i * 5.0 + 3.0, 60.0))
+    document.add_circle((100.0, 30.0), 25.0)
+    # A viewport alone first: whether this machine attaches a GPU at all.
+    probe = Viewport(document)
+    probe.resize(200, 150)
+    probe.show()
+    for _ in range(20):
+        app.processEvents()
+        time.sleep(0.02)
+    alone = probe.gpu
+    probe.deleteLater()
+    for _ in range(5):
+        app.processEvents()
+    document.apply_viewport_layout("four-equal")
+    space = ModelSpace(document, lambda key: Viewport(document, viewport=key))
+    space.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)
+    space.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+    space.resize(800, 600)
+    space.show()
+    space.raise_()
+    for _ in range(40):
+        app.processEvents()
+        time.sleep(0.02)
+    panes = space.pane_list()
+    for pane in panes:
+        pane.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        pane.zoom_extents()
+
+    def grab(pane):
+        pane.repaint()
+        for _ in range(3):
+            app.processEvents()
+            time.sleep(0.03)
+        return QGuiApplication.primaryScreen().grabWindow(int(pane.winId())).toImage()
+
+    def lit(pane) -> int:
+        image, previous = grab(pane), None
+        for _ in range(60):
+            if image == previous:
+                break
+            previous, image = image, grab(pane)
+        bg = pane.view.background
+        return sum(
+            1
+            for y in range(0, image.height(), 2)
+            for x in range(0, image.width(), 2)
+            if max(abs(c - b) for c, b in zip(image.pixelColor(x, y).getRgb()[:3], bg)) > 60
+        )
+
+    result = {
+        "alone": alone,
+        "gpu": [pane.gpu for pane in panes],
+        "lit": [lit(pane) for pane in panes],
+    }
+    space.deleteLater()
+    for _ in range(5):
+        app.processEvents()
+    print(json.dumps(result))
+    """
+)
+
+
+def test_four_tiled_viewports_each_presented_by_the_gpu(tmp_path: Path) -> None:
+    """ADR 0052 D6: each tiled viewport has its own GPU surface, all four
+    presented at once."""
+    _need_window_pixels()
+    backend = os.environ.get("ARQ_GPU_BACKEND") or "opengl"
+    env = dict(os.environ, QT_QPA_PLATFORM="xcb", **{GPU_VIEWPORT_ENV: backend})
+    script = tmp_path / "tiled.py"
+    script.write_text(TILED_SCRIPT, encoding="utf-8")
+    done = subprocess.run(
+        [sys.executable, str(script)],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env=env,
+        check=False,
+        cwd=tmp_path,
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    result = json.loads(done.stdout.strip().splitlines()[-1])
+    if result["alone"] is None:
+        if REQUIRED:
+            pytest.fail("ARQ_GPU_TESTS=require, but the GPU did not attach")
+        pytest.skip(f"no {backend} adapter for a window here")
+    assert all(gpu is not None for gpu in result["gpu"]), "each tiled viewport its own"
+    assert len(result["gpu"]) == 4
+    assert all(gpu[0] == backend for gpu in result["gpu"])
+    assert all(count > 50 for count in result["lit"]), result["lit"]
