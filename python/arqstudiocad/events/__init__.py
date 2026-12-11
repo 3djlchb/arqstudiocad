@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from arqstudiocad.core import CadBounds2, CadChangeSet, CadGridSnap
+from arqstudiocad.core import CadBounds2, CadChangeSet, CadGridSnap, CadUnits
 from arqstudiocad.splines import SplineShape
 from arqstudiocad.tracking import PolarSettings
 
@@ -51,6 +51,7 @@ __all__ = [
     "SelectionChanged",
     "Subscription",
     "TransparencyDisplayChanged",
+    "UnitsChanged",
     "ViewportsChanged",
     "WorkFinished",
     "WorkStarted",
@@ -144,6 +145,15 @@ class GridSnapChanged(Event):
 
     document_id: int
     settings: CadGridSnap
+
+
+@dataclass(frozen=True, slots=True)
+class UnitsChanged(Event):
+    """A document's units changed (ADR 0053): by UNITS, an edit, or by
+    undoing or redoing one."""
+
+    document_id: int
+    units: CadUnits
 
 
 @dataclass(frozen=True, slots=True)

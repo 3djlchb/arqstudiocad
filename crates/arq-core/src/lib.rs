@@ -77,6 +77,12 @@ mod spatial_index;
 pub use app::{CadApplication, DocumentId};
 pub use arq_document::ChangeSet as CadChangeSet;
 pub use arq_document::{
+    AngleType, Combination, Combined, Extruded, GridSnap, IsoPlane, KeptView, LAST_INSERTION_UNITS,
+    LengthType, LightingUnits, MOST_GRID_MAJOR, MOST_PRECISION, NamedView, Producer, ProfileError,
+    Revolved, TiledViewport, TrackCurve, Unextruded, Units, Unrevolved, Unwritable, ViewportLayout,
+    pick_among, select_among, set_writer, text_strokes,
+};
+pub use arq_document::{
     BlockData, BlockDefinition, BlockInfo, BlockObjects, ClashChoice, Color, Currencies, Currency,
     Document, DrawItem, Entity, EntityId, EntityStyle, FileFormat, Grip, GripKind, Layer, LayerId,
     LineStyle, LinetypeComplexContent, LinetypeComplexDefinition, LinetypeDefinition,
@@ -84,11 +90,6 @@ pub use arq_document::{
     MatchSettings, MeasureError, Money, PlanGeometry, PolylineStyle, SecondMoments, Shape,
     SolidMeasures, SpaceConic, SpaceItem, SpacePath, TextData, Transparency, TransparencySetting,
     Unmeasured,
-};
-pub use arq_document::{
-    Combination, Combined, Extruded, GridSnap, IsoPlane, KeptView, MOST_GRID_MAJOR, NamedView,
-    Producer, ProfileError, Revolved, TiledViewport, TrackCurve, Unextruded, Unrevolved,
-    Unwritable, ViewportLayout, pick_among, select_among, set_writer, text_strokes,
 };
 pub use arq_geometry::snap::{SnapKind, SnapPoint};
 pub use dependency_graph::{DependencyGraph, DependencyGraphError, DependencyNode};
