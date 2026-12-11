@@ -435,7 +435,10 @@ def test_the_tab_shows_the_settings_and_ok_gives_them(qtbot: QtBot, drafting: Dr
     drafting.set_polar_settings(PolarSettings(EIGHTH, (math.radians(33.0),), relative=True))
     dialog = DraftingSettingsDialog(drafting, tab=POLAR_TAB)
     qtbot.addWidget(dialog)
-    assert dialog.tabs.currentIndex() == 0 and dialog.tabs.tabText(0) == "Polar Tracking"
+    assert (
+        dialog.tabs.currentWidget() is dialog.polar_page
+        and dialog.tabs.tabText(1) == "Polar Tracking"
+    )
     assert dialog.polar_box.isChecked()
     assert dialog.increment_box.currentText() == "45"
     assert [dialog.increment_box.itemText(i) for i in range(dialog.increment_box.count())] == [
@@ -483,7 +486,7 @@ def test_an_increment_that_is_none_keeps_the_window_open(
     dialog.accept()
     assert dialog.result() != QDialog.DialogCode.Accepted
     assert "increment angle" in dialog.problem.text()
-    assert dialog.tabs.currentIndex() == 0, "the tab that says why"
+    assert dialog.tabs.currentWidget() is dialog.polar_page, "the tab that says why"
     assert drafting.polar and drafting.polar_increment == QUARTER, "nothing given"
 
 
@@ -628,7 +631,7 @@ def test_the_tab_in_spanish(qtbot: QtBot, drafting: Drafting) -> None:
         set_language("es")
         dialog = DraftingSettingsDialog(drafting)
         qtbot.addWidget(dialog)
-        assert dialog.tabs.tabText(0) == "Rastreo polar"
+        assert dialog.tabs.tabText(1) == "Rastreo polar"
         assert dialog.polar_box.text() == "Rastreo polar activado (F10)"
         assert dialog.relative.text() == "Relativo al último segmento"
         assert dialog.additional_box.text() == "Usar ángulos adicionales"
@@ -641,7 +644,9 @@ def test_the_tab_in_spanish(qtbot: QtBot, drafting: Drafting) -> None:
 def test_the_polar_menu_opens_the_tab(window: MainWindow, monkeypatch: pytest.MonkeyPatch) -> None:
     opened: list[str] = []
 
-    def ask(_parent: object, _drafting: Drafting, tab: str = OBJECT_SNAP_TAB) -> bool:
+    def ask(
+        _parent: object, _drafting: Drafting, tab: str = OBJECT_SNAP_TAB, _grid_snap: object = None
+    ) -> bool:
         opened.append(tab)
         return True
 

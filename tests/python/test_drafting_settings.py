@@ -46,8 +46,8 @@ def test_the_tab_shows_the_running_snaps(qtbot: QtBot, drafting: Drafting) -> No
     drafting.set_osnap(False)
     dialog = DraftingSettingsDialog(drafting)
     qtbot.addWidget(dialog)
-    assert dialog.tabs.tabText(1) == "Object Snap"
-    assert dialog.tabs.currentIndex() == 1, "DSETTINGS opens at it"
+    assert dialog.tabs.tabText(2) == "Object Snap"
+    assert dialog.tabs.currentIndex() == 2, "DSETTINGS opens at it"
     assert not dialog.osnap_box.isChecked()
     assert list(dialog.snap_boxes) == list(SNAP_KEYS)
     assert dialog.chosen() == DEFAULT_SNAPS
@@ -90,7 +90,7 @@ def test_the_window_in_spanish(qtbot: QtBot, drafting: Drafting) -> None:
         dialog = DraftingSettingsDialog(drafting)
         qtbot.addWidget(dialog)
         assert dialog.windowTitle() == "Parámetros de dibujo"
-        assert dialog.tabs.tabText(1) == "Referencia a objetos"
+        assert dialog.tabs.tabText(2) == "Referencia a objetos"
         assert dialog.osnap_box.text() == "Referencia a objetos activada (F3)"
     finally:
         set_language("en")
@@ -124,7 +124,9 @@ def opened(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Drafting, str]]:
     """The windows opened, by the drafting they were given and the tab."""
     shown: list[tuple[Drafting, str]] = []
 
-    def ask(_parent: object, drafting: Drafting, tab: str = OBJECT_SNAP_TAB) -> bool:
+    def ask(
+        _parent: object, drafting: Drafting, tab: str = OBJECT_SNAP_TAB, _grid_snap: object = None
+    ) -> bool:
         shown.append((drafting, tab))
         return True
 

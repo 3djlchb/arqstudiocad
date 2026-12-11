@@ -46,6 +46,7 @@ from arqstudiocad.commands.grips import grip_edit, shown_grips
 from arqstudiocad.core import (
     CadDocument,
     CadError,
+    CadGridSnap,
     CadGrip,
     LossyConversionError,
     OverwritesDamagedError,
@@ -113,6 +114,7 @@ from arqstudiocad.ui.drafting_bar import (
 from arqstudiocad.ui.drafting_settings_dialog import (
     OBJECT_SNAP_TAB,
     POLAR_TAB,
+    SNAP_GRID_TAB,
     ask_drafting_settings,
 )
 from arqstudiocad.ui.event_bridge import QtEventBridge
@@ -396,6 +398,12 @@ class MainWindow(QMainWindow):
         self.snap_switch = SnapSwitch(self.session, self.events)
         self.statusBar().addPermanentWidget(self.snap_switch)
         self.addAction(self.snap_switch.action)
+        # Their menus' last item: the Snap and Grid tab, as AutoCAD's.
+        for settings_action in (
+            self.grid_switch.settings_action,
+            self.snap_switch.settings_action,
+        ):
+            settings_action.triggered.connect(lambda: self.show_drafting_settings(SNAP_GRID_TAB))
         self.events.grid_snap_changed.connect(self._on_grid_snap_changed)
         # Running snaps (F3) and ORTHO (F8): the window gets their shortcuts.
         self.drafting_bar = DraftingBar(self.session.drafting, self.events)
@@ -1007,7 +1015,16 @@ class MainWindow(QMainWindow):
         """DSETTINGS, or a snap menu's settings item: the window, modal, at
         ``tab``. From a menu it opens without ending the command running,
         as AutoCAD's transparent 'DSETTINGS."""
-        ask_drafting_settings(self, self.session.drafting, tab)
+        document = self.session.active
+        open_now = document is not None and document.is_open
+        chosen = ask_drafting_settings(
+            self,
+            self.session.drafting,
+            tab,
+            document.grid_snap if document is not None and open_now else None,
+        )
+        if isinstance(chosen, CadGridSnap) and document is not None and open_now:
+            self.session.set_grid_snap(document, chosen)
         return True
 
     def _on_transparency_display_changed(self, event: TransparencyDisplayChanged) -> None:
