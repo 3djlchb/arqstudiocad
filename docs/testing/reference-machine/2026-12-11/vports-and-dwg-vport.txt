@@ -1,0 +1,79 @@
+Tiled viewports (#381) and the DWG reader's viewport table (#378), on the
+reference machine, 2026-12-11
+
+LMDE 7, Linux 6.12.121, Intel Core i7-2600, GeForce GT 730 on nouveau,
+Mesa 25.0.7 (OpenGL 4.3), X11 (Cinnamon) at 1920 x 1080 and 60 Hz.
+Desktop idle, no browser open, the monitor kept on (a monitor off makes
+every GPU frame about a second, 2026-12-10). nouveau GPU traps: none.
+
+The runs #381 asks for (ADR 0052 D6: several GPU surfaces at once) and
+#378 leaves to measure (it reads one more control record from a DWG).
+Builds, release, in copies of their own: main a2fb269 for #381; main
+before #378 (f9e1193) and after it (d3d5b1c).
+
+Harnesses (SHA-256); the series and the codec harness outside the
+repository:
+  tools/gpu_viewport_check.py  6d63187c1fd7393502bfa288f1a67cfa1c736ac18eec9c7be5a9fcedf66ff699
+  vports_series.sh             eb526ab1b72787442b87225407f47ac549cc5b70a9a4ddd4ad7d517782d501e5
+  codec_rw.py                  f0a49f801e0ad33efc2bee5de65fd5ddcdd7ed32939eaa29518a6517bcc58a52
+  rw_summary.py                994ce7eb4187f0156436b298aed3f821677e8f5de18f8b6f6d0538504d5e4105
+Three rounds; in each, the tool once, then the codec harness on both
+builds alternated.
+
+A. Tiled viewports, tools/gpu_viewport_check.py, 100,000 lines, circles
+and arcs, 1,200 x 650. Each run's median (p95), ms:
+
+  OpenGL, GT 730            run 1         run 2         run 3
+  one: pan                  16.6 (16.8)   16.6 (16.7)   16.6 (16.7)
+  one: zoom                 16.6 (16.9)   16.6 (16.9)   16.6 (16.7)
+  four: pan the current     16.6 (16.7)   16.6 (16.7)   16.6 (16.8)
+  four: all drawn again     16.6 (21.8)   16.6 (18.3)   16.6 (17.7)
+  memory, four over one     +228 MB       +227 MB       +226 MB
+
+  CPU, i7-2600              run 1         run 2         run 3
+  one: pan                  19.0 (24.9)   18.4 (20.7)   18.2 (22.6)
+  one: zoom                 30.0 (33.3)   30.0 (33.6)   28.9 (32.1)
+  four: pan the current      9.7 (15.5)    9.1 (14.6)    9.7 (14.6)
+  four: all drawn again     45.0 (48.1)   44.6 (45.7)   45.4 (46.5)
+  memory, four over one     +171 MB       +171 MB       +171 MB
+
+  Overlays, OpenGL against the CPU: 0 pixels apart in each run.
+
+The GPU presents at the display's rate, so a frame that fits reads 16.6
+ms: four viewports drawn together fit, the p95 at most 21.8 ms. The 128
+ms frames seen twice in six runs on the development machine did not
+appear. The GPU's memory for four is +227 MB here against +402 MB there
+(the driver's buffers differ). On the CPU, panning the current of four
+costs half of panning one, as there; all four drawn again, as after an
+edit, take 45 ms (19.8 ms there), under three frames at 60 Hz.
+
+B. #378, Autodesk's 18 public sample DWGs read in place and the generated
+100,000-line DWG, each opened five times and saved five times in a fresh
+process, saved only into a temporary folder; medians of three rounds (ms),
+ratio after / before:
+
+  drawing                                        read before    after  ratio write before    after  ratio
+  architectural_-_annotation_scaling_and_multile       13.56    13.10  0.966        43.61    43.16  0.990
+  architectural_example-imperial.dwg                    5.95     5.59  0.939        34.49    35.04  1.016
+  blocks_and_tables_-_imperial.dwg                     15.48    15.67  1.012        66.50    67.05  1.008
+  blocks_and_tables_-_metric.dwg                       17.41    17.36  0.997        86.84    85.34  0.983
+  civil_example-imperial.dwg                            4.51     4.43  0.982        28.76    29.96  1.042
+  colorwh.dwg                                          71.36    68.55  0.961       205.63   209.07  1.017
+  lineweights.dwg                                       1.67     1.64  0.982         9.75     9.52  0.976
+  mechanical_example-imperial.dwg                       3.93     3.92  0.997        27.78    27.43  0.987
+  plot_screening_and_fill_patterns.dwg                  4.58     4.68  1.022        36.41    35.31  0.970
+  tablet.dwg                                           26.39    25.76  0.976       127.75   123.93  0.970
+  title_block-ansi.dwg                                  3.50     3.46  0.989        19.01    19.06  1.003
+  title_block-arch.dwg                                  3.51     3.41  0.972        18.46    18.56  1.005
+  title_block-iso.dwg                                   3.54     3.35  0.946        18.87    18.62  0.987
+  truetype.dwg                                          5.45     5.41  0.993        20.61    20.84  1.011
+  visualization_-_aerial.dwg                            6.18     6.21  1.005       137.12   136.57  0.996
+  visualization_-_condominium_with_skylight.dwg      1470.11  1476.48  1.004      3069.33  3054.34  0.995
+  visualization_-_conference_room.dwg                 698.71   693.10  0.992      1503.11  1501.03  0.999
+  visualization_-_sun_and_sky_demo.dwg                 11.04    10.91  0.988       108.02   107.79  0.998
+  lines-100000.dwg                                    192.90   191.92  0.995       483.31   491.33  1.017
+  total                                               2559.8   2554.9  0.998       6045.4   6033.9  0.998
+
+Opening 1.00 and saving 1.00 over the 19 drawings, each within the
+rounds' noise (0.94-1.04 on drawings of a few ms): reading one more
+control record costs nothing measurable.

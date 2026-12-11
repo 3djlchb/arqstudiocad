@@ -4,8 +4,10 @@ Measured on 2026-12-11 for delivery 2 of
 [ADR 0052](../architecture/adr/0052-model-viewports.md), on the development
 machine (Ryzen 9 5900X, RTX 3070 Ti, Linux, X11, a 120 Hz screen), which is
 not the reference machine
-([reference machine](reference-machine.md)). The reference machine runs the
-same tool next; its rows go in that table.
+([reference machine](reference-machine.md)). The reference machine's rows,
+measured the same day
+([report](reference-machine/2026-12-11/vports-and-dwg-vport.txt)), are in
+the first table.
 
 Each tiled viewport is a `Viewport` of its own: its own render scene built
 from the same document, and with the GPU, its own surface.
@@ -19,10 +21,13 @@ The tool's generated drawing of 100,000 lines, circles and arcs, in a
 |---|---|---|---|---|
 | Vulkan, RTX 3070 Ti | 8.3 ms | 8.3 ms | 8.3 ms (p95 9.0) | +402 MB |
 | CPU | 8.3 ms | 4.1 ms | 19.8 ms (p95 24.3) | +180 MB |
+| OpenGL, GT 730 (reference machine) | 16.6 ms | 16.6 ms | 16.6 ms (p95 17.7–21.8) | +227 MB |
+| CPU, i7-2600 (reference machine) | 18.2–19.0 ms | 9.1–9.7 ms | 44.6–45.4 ms (p95 45.7–48.1) | +171 MB |
 
 - With the GPU every frame here waits for the screen's refresh (8.3 ms at
-  120 Hz), so these times cannot show what the GPU's own work costs: the
-  reference machine's can.
+  120 Hz), so these times cannot show what the GPU's own work costs. On the
+  reference machine (60 Hz) four viewports drawn together also fit a frame,
+  the p95 at most 21.8 ms, and the 128 ms frames did not appear in three runs.
 - Working, only the current viewport is drawn again as it is panned or
   zoomed; all four are drawn again after an edit. On the CPU each
   viewport's frame is smaller, so panning the current one of four costs
@@ -46,5 +51,5 @@ three runs:
 With Vulkan, zooming every viewport of four took the screen's refresh as one
 did, in six runs of six (ratios 0.97–1.01). In two of six earlier runs, all
 four drawn together took 128 ms a frame; it did not come back in the next
-nine runs, and the current viewport alone never did. Watch for it on the
-reference machine.
+nine runs, and the current viewport alone never did. On the reference
+machine it did not appear in three runs.
