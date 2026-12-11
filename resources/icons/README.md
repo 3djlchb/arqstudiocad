@@ -23,7 +23,7 @@ reaches them through `arqstudiocad.paths.icons_dir()`; commands through
 | `icons_tools/` | Options, Drafting Settings | Tools menu | `command_icon`, `other_icon_files` |
 | `icons_marks/` | Marks, not commands: the custom mark (`custom-<size>.svg`), beside what the user made (ADR 0050 D6) | The POLAR menu's and Drafting Settings' additional angles | `mark_icon`, `custom_mark` |
 | `cursors/` | Cursors, one drawing for both themes, light with a dark rim, its hot spot in the middle: Orbit's (`orbit.svg`, ADR 0050 D7) | Over model space while 3DORBIT runs or the view cube is dragged | `orbit_cursor` |
-| `icons_snaps/` | Drafting switches (ORTHO, OSNAP, snap display) | Status bar | `drafting_icon` |
+| `icons_snaps/` | The status bar's switches, 18 px: Grid (`grid-18.svg`), Snap (`snap-18.svg`), OSNAP, OTRACK (`object-tracking-18.svg`), POLAR (`polar-tracking-18.svg`), ORTHO, ISODRAFT (`isodraft-18.svg`), LWT (`lineweight-18.svg`) and Transparency (`transparency-18.svg`, the checkerboard of see-through images); snap display. The newer ones in the house's grey and orange (maintainer, 2026-12-10, proposal B of the canvas) | Status bar | `drafting_icon` |
 | `io.github._3djlchb.ArqStudioCAD.svg` | The application's icon | Desktop, window | packaging |
 
 A group without artwork yet has no folder; it gets one, named after its

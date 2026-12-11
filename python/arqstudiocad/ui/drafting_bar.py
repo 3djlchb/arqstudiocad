@@ -15,7 +15,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtGui import QAction, QIcon, QKeySequence
 from PySide6.QtWidgets import QHBoxLayout, QMenu, QToolButton, QWidget
 
 from arqstudiocad.core import CadDocument, CadGridSnap
@@ -162,13 +162,7 @@ class DraftingBar(QWidget):
             ("POLAR", self.polar_action, self.polar_button),
             ("ORTHO", self.ortho_action, self.ortho_button),
         ):
-            icon = drafting_icon(switch, theme)
-            action.setIcon(icon)
-            button.setToolButtonStyle(
-                Qt.ToolButtonStyle.ToolButtonTextOnly
-                if icon.isNull()
-                else Qt.ToolButtonStyle.ToolButtonIconOnly
-            )
+            _show_icon(action, button, drafting_icon(switch, theme))
 
     def retranslate(self) -> None:
         self.osnap_action.setText(tr("OSNAP"))
@@ -258,6 +252,19 @@ class DraftingBar(QWidget):
         )
 
 
+def _show_icon(action: QAction, button: QToolButton, icon: QIcon) -> None:
+    """A status bar switch shows ``icon`` alone, at 18 pixels, as AutoCAD's
+    (maintainer, 2026-10-25); its name where there is no icon. The name
+    stays the tooltip's and the accessible one."""
+    action.setIcon(icon)
+    button.setIconSize(QSize(18, 18))
+    button.setToolButtonStyle(
+        Qt.ToolButtonStyle.ToolButtonTextOnly
+        if icon.isNull()
+        else Qt.ToolButtonStyle.ToolButtonIconOnly
+    )
+
+
 def _custom_text(radians: float) -> str:
     """An additional angle as the POLAR menu lists it, in degrees; the
     custom mark on its right says it is the user's own (ADR 0050 D6)."""
@@ -309,13 +316,7 @@ class DrawingSwitch(QWidget):
 
     def set_theme(self, theme: Theme) -> None:
         """Its icon alone where the theme has one; its name otherwise."""
-        icon = drafting_icon(self.NAME, theme)
-        self.action.setIcon(icon)
-        self.button.setToolButtonStyle(
-            Qt.ToolButtonStyle.ToolButtonTextOnly
-            if icon.isNull()
-            else Qt.ToolButtonStyle.ToolButtonIconOnly
-        )
+        _show_icon(self.action, self.button, drafting_icon(self.NAME, theme))
 
     def _settings(self) -> "tuple[CadDocument, CadGridSnap] | None":
         """The active drawing and its settings, while one is open."""
@@ -489,6 +490,8 @@ class LineweightSwitch(QWidget):
     changes it, saved with the drawing but no edit of it. Disabled while no
     drawing is open."""
 
+    NAME = "LWT"
+
     def __init__(
         self, session: "Session", events: QtEventBridge, parent: QWidget | None = None
     ) -> None:
@@ -519,6 +522,10 @@ class LineweightSwitch(QWidget):
         self.action.setText(tr("LWT"))
         self.action.setToolTip(tr("Show/Hide Lineweight (LWDISPLAY)"))
 
+    def set_theme(self, theme: Theme) -> None:
+        """Its icon alone where the theme has one; its name otherwise."""
+        _show_icon(self.action, self.button, drafting_icon(self.NAME, theme))
+
     def show_active(self) -> None:
         """Shows the active drawing's setting without echoing it back."""
         document = self._session.active
@@ -538,6 +545,8 @@ class TransparencySwitch(QWidget):
     """Show/Hide Transparency (TRANSPARENCYDISPLAY, ADR 0048 D1), the status
     bar's switch: the user's setting, the same for every drawing and kept
     with the application's settings, no edit of any drawing."""
+
+    NAME = "TRANSPARENCY"
 
     def __init__(
         self, session: "Session", events: QtEventBridge, parent: QWidget | None = None
@@ -563,6 +572,10 @@ class TransparencySwitch(QWidget):
     def retranslate(self) -> None:
         self.action.setText(tr("TPY"))
         self.action.setToolTip(tr("Show/Hide Transparency (TRANSPARENCYDISPLAY)"))
+
+    def set_theme(self, theme: Theme) -> None:
+        """Its icon alone where the theme has one; its name otherwise."""
+        _show_icon(self.action, self.button, drafting_icon(self.NAME, theme))
 
     def show_setting(self) -> None:
         """Shows the setting without echoing it back."""

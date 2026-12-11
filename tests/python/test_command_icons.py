@@ -3,6 +3,7 @@
 three rows, classic toolbars at 16 px, and ORTHO's icon in the status bar
 where the theme has artwork for it."""
 
+import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from PySide6.QtWidgets import QGridLayout, QToolBar, QToolButton
 from pytestqt.qtbot import QtBot
 from ui_fakes import QuietUi
 
+from arqstudiocad.paths import icons_dir
 from arqstudiocad.ui.command_icons import (
     LARGE_ICON,
     SMALL_ICON,
@@ -81,13 +83,31 @@ def test_the_draw_icons_follow_the_house_style(command: str) -> None:
             assert all(float(d.get("r", "0")) == radius for d in dots), path.name
 
 
-@pytest.mark.parametrize("switch", ["ORTHO", "OSNAP"])
+#: The status bar's switches, each with its icon (maintainer, 2026-12-10:
+#: proposal B of the canvas, the house's grey and orange).
+SWITCHES = ("GRID", "SNAP", "OSNAP", "OTRACK", "POLAR", "ORTHO", "ISODRAFT", "LWT", "TRANSPARENCY")
+
+
+@pytest.mark.parametrize("switch", SWITCHES)
 def test_the_drafting_switches_have_icons_in_both_themes(qtbot: QtBot, switch: str) -> None:
     # qtbot: drawing a pixmap needs the application.
     dark, light = drafting_icon(switch, "dark"), drafting_icon(switch, "light")
     assert not dark.isNull() and not light.isNull()
     assert dark.pixmap(18, 18).toImage() != light.pixmap(18, 18).toImage(), "each its colors"
-    assert drafting_icon("POLAR", "dark").isNull(), "no artwork yet"
+    assert drafting_icon("DYN", "dark").isNull(), "none for a switch without artwork"
+
+
+def test_the_new_switch_icons_follow_the_house_style() -> None:
+    """The theme's grey for what is there and the house orange for what the
+    switch acts on, in every new drawing (the older ORTHO and OSNAP keep
+    their single grey)."""
+    names = ("grid", "snap", "isodraft", "object-tracking", "polar-tracking", "lineweight")
+    for name in (*names, "transparency"):
+        for theme, folder in (("dark", "dark-themes"), ("light", "clear-themes")):
+            text = (icons_dir() / "icons_snaps" / folder / f"{name}-18.svg").read_text()
+            colors = {c.upper() for c in re.findall(r"#[0-9a-fA-F]{6}\b", text)}
+            assert colors == {STROKE[theme].upper(), "#FF8A1F"}, (name, theme)
+            assert 'width="18" height="18" viewBox="0 0 24 24"' in text, name
 
 
 @pytest.fixture
@@ -175,25 +195,34 @@ def test_every_group_is_three_rows_high_at_most(window: MainWindow) -> None:
 def test_the_switches_show_their_theme_s_icon_alone(window: MainWindow) -> None:
     bar = window.drafting_bar
     switches = [
-        (bar.ortho_action, bar.ortho_button, "ORTHO", "Orthogonal mode (F8)"),
+        (window.grid_switch.action, window.grid_switch.button, "GRID", "GRID"),
+        (window.snap_switch.action, window.snap_switch.button, "SNAP", "SNAP"),
+        (bar.osnap_action, bar.osnap_button, "OSNAP", "OSNAP"),
+        (bar.otrack_action, bar.otrack_button, "OTRACK", "OTRACK"),
+        (bar.polar_action, bar.polar_button, "POLAR", "POLAR"),
+        (bar.ortho_action, bar.ortho_button, "ORTHO", "ORTHO"),
+        (window.isodraft_switch.action, window.isodraft_switch.button, "ISODRAFT", "ISODRAFT"),
+        (window.lineweight_switch.action, window.lineweight_switch.button, "LWT", "LWT"),
         (
-            bar.osnap_action,
-            bar.osnap_button,
-            "OSNAP",
-            "Object snaps (F3). Right-click to choose them.",
+            window.transparency_switch.action,
+            window.transparency_switch.button,
+            "TRANSPARENCY",
+            "TPY",
         ),
     ]
+    assert {name for _, _, name, _ in switches} == set(SWITCHES)
     assert window.theme == "dark"
-    for action, button, name, tip in switches:
+    for action, button, name, text in switches:
         assert button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly, name
-        assert not action.icon().isNull() and button.iconSize() == QSize(18, 18)
-        assert action.text() == name and action.toolTip() == tip, (
+        assert not action.icon().isNull() and button.iconSize() == QSize(18, 18), name
+        assert action.text().startswith(text) and action.toolTip(), (
             "the name stays for tooltips and screen readers"
         )
     dark = [action.icon().pixmap(18, 18).toImage() for action, *_ in switches]
     window.change_theme("light")
     for (action, button, name, _), was in zip(switches, dark, strict=True):
         assert button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly, name
+        assert button.iconSize() == QSize(18, 18), name
         shown = action.icon().pixmap(18, 18).toImage()
         assert shown == drafting_icon(name, "light").pixmap(18, 18).toImage() != was, name
     window.change_theme("dark")
