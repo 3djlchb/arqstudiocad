@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use arq_document::{
     BlockData, BlockDefinition, BlockObjects, ChangeSet, ClashChoice, Color, Combined, Currencies,
     Document, DocumentError, Entity, EntityId, Extruded, LayerId, LinetypeDefinition,
-    MatchSettings, PlanGeometry, PolylineStyle, Revolved,
+    MatchSettings, PlanGeometry, PolylineStyle, Revolved, Units,
 };
 use arq_geometry::{
     Arc, Chain, Circle, CrossingArea, Ellipse, Geometry2, GeometryError, JoinPath, Line, Point2,
@@ -1291,6 +1291,14 @@ impl CadDocument {
             }
             Ok(())
         })?;
+        Ok(summary)
+    }
+
+    /// Sets the drawing's units, as UNITS (ADR 0053 D1): one undo step
+    /// named `UNITS`; units equal to the drawing's change nothing and make
+    /// no step.
+    pub fn set_units(&mut self, units: Units) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("UNITS", |doc| Ok(doc.set_units(units)?))?;
         Ok(summary)
     }
 
