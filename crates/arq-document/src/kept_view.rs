@@ -6,10 +6,11 @@
 //! undo step and leaves the drawing unmodified. A view never chosen here
 //! leaves the viewport as the file had it.
 
+use acadrust::tables::VPort;
 use arq_geometry::{GeometryError, Vector3};
 
 use crate::document::Document;
-use crate::error::DocumentResult;
+use crate::error::{DocumentError, DocumentResult};
 
 /// The name of the model's current viewport in the VPORT table.
 const ACTIVE: &str = "*Active";
@@ -34,15 +35,31 @@ impl Document {
     /// The view the drawing keeps; `None` when it has no `*Active`
     /// viewport.
     pub fn kept_view(&self) -> Option<KeptView> {
-        let vport = self.cad().vports.get(ACTIVE)?;
-        let (d, t) = (vport.view_direction, vport.view_target);
-        Some(KeptView {
-            direction: [d.x, d.y, d.z],
-            target: [t.x, t.y, t.z],
-            twist: vport.view_twist,
-            center: (vport.view_center.x, vport.view_center.y),
-            height: vport.view_height,
-        })
+        self.cad().vports.get(ACTIVE).map(read_kept)
+    }
+
+    /// The view the tiled viewport `viewport` keeps (ADR 0052); `None`
+    /// when there is no such viewport.
+    pub fn kept_view_of(&self, viewport: u64) -> Option<KeptView> {
+        self.tiled_entry(viewport).map(read_kept)
+    }
+
+    /// Keeps a parallel view in the tiled viewport `viewport`, as
+    /// [`Document::keep_view`] keeps the current one's (ADR 0052). Not an
+    /// edit; refused when there is no such viewport.
+    pub fn keep_view_in(
+        &mut self,
+        viewport: u64,
+        direction: [f64; 3],
+        center: (f64, f64),
+        height: f64,
+    ) -> DocumentResult<()> {
+        check_view(direction, center, height)?;
+        let vport = self
+            .tiled_entry_mut(viewport)
+            .ok_or(DocumentError::ViewportNotFound(viewport))?;
+        write_kept(vport, direction, center, height);
+        Ok(())
     }
 
     /// Keeps a parallel view in the drawing: seen from `direction`, without
@@ -55,31 +72,53 @@ impl Document {
         center: (f64, f64),
         height: f64,
     ) -> DocumentResult<()> {
-        let [x, y, z] = direction;
-        Vector3::new(x, y, z)?.normalized()?;
-        if !(center.0.is_finite() && center.1.is_finite()) {
-            return Err(GeometryError::NonFinite {
-                what: "view center",
-            }
-            .into());
-        }
-        if !(height.is_finite() && height > 0.0) {
-            return Err(GeometryError::NegativeOrNonFinite {
-                what: "view height",
-            }
-            .into());
-        }
+        check_view(direction, center, height)?;
         if let Some(vport) = self.cad_mut().vports.get_mut(ACTIVE) {
-            vport.view_direction = acadrust::types::Vector3::new(x, y, z);
-            // The view's plane through the origin: its center is then the
-            // view's own across and up.
-            vport.view_target = acadrust::types::Vector3::new(0.0, 0.0, 0.0);
-            vport.view_twist = 0.0;
-            vport.view_center = acadrust::types::Vector2::new(center.0, center.1);
-            vport.view_height = height;
+            write_kept(vport, direction, center, height);
         }
         Ok(())
     }
+}
+
+/// A viewport's view.
+fn read_kept(vport: &VPort) -> KeptView {
+    let (d, t) = (vport.view_direction, vport.view_target);
+    KeptView {
+        direction: [d.x, d.y, d.z],
+        target: [t.x, t.y, t.z],
+        twist: vport.view_twist,
+        center: (vport.view_center.x, vport.view_center.y),
+        height: vport.view_height,
+    }
+}
+
+fn check_view(direction: [f64; 3], center: (f64, f64), height: f64) -> DocumentResult<()> {
+    let [x, y, z] = direction;
+    Vector3::new(x, y, z)?.normalized()?;
+    if !(center.0.is_finite() && center.1.is_finite()) {
+        return Err(GeometryError::NonFinite {
+            what: "view center",
+        }
+        .into());
+    }
+    if !(height.is_finite() && height > 0.0) {
+        return Err(GeometryError::NegativeOrNonFinite {
+            what: "view height",
+        }
+        .into());
+    }
+    Ok(())
+}
+
+fn write_kept(vport: &mut VPort, direction: [f64; 3], center: (f64, f64), height: f64) {
+    let [x, y, z] = direction;
+    vport.view_direction = acadrust::types::Vector3::new(x, y, z);
+    // The view's plane through the origin: its center is then the view's
+    // own across and up.
+    vport.view_target = acadrust::types::Vector3::new(0.0, 0.0, 0.0);
+    vport.view_twist = 0.0;
+    vport.view_center = acadrust::types::Vector2::new(center.0, center.1);
+    vport.view_height = height;
 }
 
 #[cfg(test)]

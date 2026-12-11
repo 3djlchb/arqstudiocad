@@ -9,7 +9,7 @@
 
 use std::path::Path;
 
-use arq_document::{Change, ChangeSet, Document, GridSnap};
+use arq_document::{Change, ChangeSet, Document, GridSnap, TiledViewport, ViewportLayout};
 
 use crate::error::{CadError, CadResult};
 use crate::spatial_index::SpatialIndex;
@@ -41,20 +41,12 @@ pub struct CadDocument {
     next_serial: u64,
     /// State last saved or opened (see [`CadDocument::state`]).
     saved: u64,
-    /// The view last kept (ADR 0030 D2): undoing or redoing a table change
-    /// brings back all the tables as they were, the viewport's too, so it
-    /// is kept again after.
-    kept_view: Option<KeptViewArgs>,
-    /// LWDISPLAY as last set (ADR 0047 D1), kept again after an undo or a
-    /// redo for the same reason.
+    /// LWDISPLAY as last set (ADR 0047 D1): undoing or redoing a change
+    /// brings back the header as it was, so it is set again after. The
+    /// viewports, their views, grids and snaps are left as they are by
+    /// undo and redo themselves (ADR 0052).
     lineweight_display: Option<bool>,
-    /// The grid and the snap as last set (02.18), kept again after an undo
-    /// or a redo for the same reason.
-    grid_snap: Option<GridSnap>,
 }
-
-/// What [`CadDocument::keep_view`] was given.
-type KeptViewArgs = ([f64; 3], (f64, f64), f64);
 
 impl CadDocument {
     /// A new, empty drawing.
@@ -78,9 +70,7 @@ impl CadDocument {
             group: None,
             next_serial: 1,
             saved: 0,
-            kept_view: None,
             lineweight_display: None,
-            grid_snap: None,
         }
     }
 
@@ -136,9 +126,7 @@ impl CadDocument {
         center: (f64, f64),
         height: f64,
     ) -> CadResult<()> {
-        self.doc.keep_view(direction, center, height)?;
-        self.kept_view = Some((direction, center, height));
-        Ok(())
+        Ok(self.doc.keep_view(direction, center, height)?)
     }
 
     /// Shows or hides lineweights (LWDISPLAY, ADR 0047 D1), saved with the
@@ -153,27 +141,55 @@ impl CadDocument {
     /// `Document::set_grid_snap`). Not an edit: no undo step, and the
     /// drawing stays as modified as it was.
     pub fn set_grid_snap(&mut self, settings: GridSnap) -> CadResult<()> {
-        self.doc.set_grid_snap(settings)?;
-        self.grid_snap = Some(settings);
-        Ok(())
+        Ok(self.doc.set_grid_snap(settings)?)
     }
 
-    /// The view last kept, LWDISPLAY and the grid and snap as last set,
-    /// again: undone or redone changes may have brought back the viewport
-    /// and the header as they were before them.
+    /// Keeps a view in the tiled viewport `viewport` (ADR 0052; see
+    /// `Document::keep_view_in`). Not an edit.
+    pub fn keep_view_in(
+        &mut self,
+        viewport: u64,
+        direction: [f64; 3],
+        center: (f64, f64),
+        height: f64,
+    ) -> CadResult<()> {
+        Ok(self.doc.keep_view_in(viewport, direction, center, height)?)
+    }
+
+    /// Keeps the grid and the snap of the tiled viewport `viewport` (ADR
+    /// 0052 D2). Not an edit.
+    pub fn set_grid_snap_of(&mut self, viewport: u64, settings: GridSnap) -> CadResult<()> {
+        Ok(self.doc.set_grid_snap_of(viewport, settings)?)
+    }
+
+    /// Makes `viewport` the current one (ADR 0052 D4). Not an edit.
+    pub fn set_current_viewport(&mut self, viewport: u64) -> CadResult<()> {
+        Ok(self.doc.set_current_viewport(viewport)?)
+    }
+
+    /// Applies a viewport layout to model space or within one viewport
+    /// (ADR 0052 D3; see `Document::apply_viewport_layout`). Not an edit.
+    pub fn apply_viewport_layout(
+        &mut self,
+        layout: ViewportLayout,
+        within: Option<u64>,
+    ) -> CadResult<Vec<TiledViewport>> {
+        Ok(self.doc.apply_viewport_layout(layout, within)?)
+    }
+
+    /// Joins two viewports that share a whole side (ADR 0052 D3). Not an
+    /// edit.
+    pub fn join_viewports(&mut self, dominant: u64, other: u64) -> CadResult<()> {
+        Ok(self.doc.join_viewports(dominant, other)?)
+    }
+
+    /// LWDISPLAY as last set, again: undone or redone changes may have
+    /// brought back the header as it was before them.
     fn keep_view_again(&mut self) -> CadResult<()> {
         if let Some(shown) = self.lineweight_display {
             self.doc.set_lineweight_display(shown);
         }
-        if let Some(settings) = self.grid_snap {
-            self.doc.set_grid_snap(settings)?;
-        }
-        match self.kept_view {
-            Some((direction, center, height)) => {
-                Ok(self.doc.keep_view(direction, center, height)?)
-            }
-            None => Ok(()),
-        }
+        Ok(())
     }
 
     /// Runs `f` as one transaction named `name` (the undo step's name, an

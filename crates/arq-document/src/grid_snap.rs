@@ -8,6 +8,7 @@
 //! LWDISPLAY (ADR 0047 D1): no change is recorded, so it makes no undo
 //! step and leaves the drawing as modified as it was.
 
+use acadrust::tables::VPort;
 use arq_geometry::GeometryError;
 
 use crate::document::Document;
@@ -153,28 +154,28 @@ impl Document {
     /// The grid and the snap the drawing keeps; AutoCAD's template's when
     /// it has no `*Active` viewport.
     pub fn grid_snap(&self) -> GridSnap {
-        let Some(vport) = self.cad().vports.get(ACTIVE) else {
-            return GridSnap::default();
-        };
-        let flags = &vport.grid_flags;
-        GridSnap {
-            grid: vport.grid_on,
-            snap: vport.snap_on,
-            grid_spacing: (vport.grid_spacing.x, vport.grid_spacing.y),
-            snap_spacing: (vport.snap_spacing.x, vport.snap_spacing.y),
-            snap_base: (vport.snap_base.x, vport.snap_base.y),
-            snap_angle: vport.snap_rotation,
-            isometric: vport.snap_style,
-            isoplane: IsoPlane::of_code(vport.snap_isopair),
-            // A drawing may hold what AutoCAD would not take.
-            grid_major: u16::try_from(vport.grid_major)
-                .unwrap_or(1)
-                .clamp(1, MOST_GRID_MAJOR),
-            adaptive: flags.adaptive,
-            subdivide: flags.subdivision,
-            beyond_limits: flags.beyond_limits,
-            follow_ucs: flags.follow_dynamic,
-        }
+        self.cad()
+            .vports
+            .get(ACTIVE)
+            .map_or_else(GridSnap::default, read_grid_snap)
+    }
+
+    /// The grid and the snap of the tiled viewport `viewport` (ADR 0052
+    /// D2); `None` when the drawing has no such viewport.
+    pub fn grid_snap_of(&self, viewport: u64) -> Option<GridSnap> {
+        self.tiled_entry(viewport).map(read_grid_snap)
+    }
+
+    /// Keeps the grid and the snap of the tiled viewport `viewport` (ADR
+    /// 0052 D2). Not an edit; refused as [`Document::set_grid_snap`], or
+    /// when there is no such viewport.
+    pub fn set_grid_snap_of(&mut self, viewport: u64, settings: GridSnap) -> DocumentResult<()> {
+        settings.check()?;
+        let vport = self
+            .tiled_entry_mut(viewport)
+            .ok_or(DocumentError::ViewportNotFound(viewport))?;
+        write_grid_snap(vport, settings);
+        Ok(())
     }
 
     /// Keeps the grid and the snap in the drawing. Not an edit (see the
@@ -184,20 +185,7 @@ impl Document {
     pub fn set_grid_snap(&mut self, settings: GridSnap) -> DocumentResult<()> {
         settings.check()?;
         if let Some(vport) = self.cad_mut().vports.get_mut(ACTIVE) {
-            use acadrust::types::Vector2;
-            vport.grid_on = settings.grid;
-            vport.snap_on = settings.snap;
-            vport.grid_spacing = Vector2::new(settings.grid_spacing.0, settings.grid_spacing.1);
-            vport.snap_spacing = Vector2::new(settings.snap_spacing.0, settings.snap_spacing.1);
-            vport.snap_base = Vector2::new(settings.snap_base.0, settings.snap_base.1);
-            vport.snap_rotation = settings.snap_angle;
-            vport.snap_style = settings.isometric;
-            vport.snap_isopair = settings.isoplane.code();
-            vport.grid_major = settings.grid_major as i16;
-            vport.grid_flags.adaptive = settings.adaptive;
-            vport.grid_flags.subdivision = settings.subdivide;
-            vport.grid_flags.beyond_limits = settings.beyond_limits;
-            vport.grid_flags.follow_dynamic = settings.follow_ucs;
+            write_grid_snap(vport, settings);
         }
         Ok(())
     }
@@ -209,6 +197,47 @@ impl Document {
         let (low, high) = (header.model_space_limits_min, header.model_space_limits_max);
         ((low.x, low.y), (high.x, high.y))
     }
+}
+
+/// A viewport's grid and snap.
+fn read_grid_snap(vport: &VPort) -> GridSnap {
+    let flags = &vport.grid_flags;
+    GridSnap {
+        grid: vport.grid_on,
+        snap: vport.snap_on,
+        grid_spacing: (vport.grid_spacing.x, vport.grid_spacing.y),
+        snap_spacing: (vport.snap_spacing.x, vport.snap_spacing.y),
+        snap_base: (vport.snap_base.x, vport.snap_base.y),
+        snap_angle: vport.snap_rotation,
+        isometric: vport.snap_style,
+        isoplane: IsoPlane::of_code(vport.snap_isopair),
+        // A drawing may hold what AutoCAD would not take.
+        grid_major: u16::try_from(vport.grid_major)
+            .unwrap_or(1)
+            .clamp(1, MOST_GRID_MAJOR),
+        adaptive: flags.adaptive,
+        subdivide: flags.subdivision,
+        beyond_limits: flags.beyond_limits,
+        follow_ucs: flags.follow_dynamic,
+    }
+}
+
+/// Keeps a viewport's grid and snap.
+fn write_grid_snap(vport: &mut VPort, settings: GridSnap) {
+    use acadrust::types::Vector2;
+    vport.grid_on = settings.grid;
+    vport.snap_on = settings.snap;
+    vport.grid_spacing = Vector2::new(settings.grid_spacing.0, settings.grid_spacing.1);
+    vport.snap_spacing = Vector2::new(settings.snap_spacing.0, settings.snap_spacing.1);
+    vport.snap_base = Vector2::new(settings.snap_base.0, settings.snap_base.1);
+    vport.snap_rotation = settings.snap_angle;
+    vport.snap_style = settings.isometric;
+    vport.snap_isopair = settings.isoplane.code();
+    vport.grid_major = settings.grid_major as i16;
+    vport.grid_flags.adaptive = settings.adaptive;
+    vport.grid_flags.subdivision = settings.subdivide;
+    vport.grid_flags.beyond_limits = settings.beyond_limits;
+    vport.grid_flags.follow_dynamic = settings.follow_ucs;
 }
 
 #[cfg(test)]

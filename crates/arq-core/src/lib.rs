@@ -87,8 +87,8 @@ pub use arq_document::{
 };
 pub use arq_document::{
     Combination, Combined, Extruded, GridSnap, IsoPlane, KeptView, MOST_GRID_MAJOR, NamedView,
-    Producer, ProfileError, Revolved, TrackCurve, Unextruded, Unrevolved, Unwritable, pick_among,
-    select_among, set_writer, text_strokes,
+    Producer, ProfileError, Revolved, TiledViewport, TrackCurve, Unextruded, Unrevolved,
+    Unwritable, ViewportLayout, pick_among, select_among, set_writer, text_strokes,
 };
 pub use arq_geometry::snap::{SnapKind, SnapPoint};
 pub use dependency_graph::{DependencyGraph, DependencyGraphError, DependencyNode};

@@ -91,6 +91,24 @@ def test_the_view_draws_the_drawing_s_grid_under_it() -> None:
     assert pixel(view.render(), view, at_one, row) == DARK, "no colors, no grid"
 
 
+def test_a_view_of_a_tiled_viewport_draws_that_viewport_s_grid() -> None:
+    """ADR 0052 D2: each viewport has its own grid; the current one's is
+    the drawing's ``grid_snap``."""
+    doc = CadApplication().create_document("ventanas")
+    plain_view(doc)
+    _, other = (tile[0] for tile in doc.apply_viewport_layout("two-vertical"))
+    second = CadView(doc, 200, 200, other)
+    second.background = DARK
+    second.grid_colors = (MINOR, MAJOR)
+    at_zero = column(second, 0.0)
+    row = math.floor(second.to_screen(0.0, 0.0)[1]) - 3
+    assert 0 <= at_zero < 200 and 0 <= row < 200, "on screen"
+    assert pixel(second.render(), second, at_zero, row) == MAJOR[:3], "its grid, copied"
+    doc.set_grid_snap_of(other, doc.grid_snap_of(other).replace(grid=False))
+    assert pixel(second.render(), second, at_zero, row) == DARK, "turned off in it"
+    assert doc.grid_snap.grid, "not in the current one"
+
+
 def test_the_session_sets_the_grid_and_says_so_once() -> None:
     h = Harness()
     off = h.document.grid_snap.replace(grid=False)

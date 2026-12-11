@@ -67,6 +67,7 @@ mod table_style_verify;
 #[cfg(test)]
 mod test_dxf;
 mod text_layout;
+mod tiled_viewports;
 mod translate;
 mod transparency;
 mod verify;
@@ -105,4 +106,5 @@ pub use reading::Recovery;
 pub use revolving::{Revolved, Unrevolved};
 pub use solid::Untranslated;
 pub use text_layout::text_strokes;
+pub use tiled_viewports::{TiledViewport, ViewportLayout};
 pub use transparency::{MAX_TRANSPARENCY_PERCENT, Transparency, TransparencySetting};
