@@ -1,0 +1,126 @@
+Model space overlays, the custom view, the grid and orbit (ADR 0050, 02.18)
+on the reference machine, 2026-12-10
+
+LMDE 7, Linux 6.12.121, Intel Core i7-2600, GeForce GT 730 on nouveau,
+Mesa 25.0.7 (OpenGL 4.3), X11 (Cinnamon) at 1920 x 1080 and 60 Hz.
+Desktop idle, no browser open. The GPU on OpenGL, and the CPU.
+
+The runs #354, #357, #358, #363, #367 and #368 left for this machine
+(AGENTS.md: they touch the GPU, drawing, or memory). Builds, release, in
+copies of their own:
+  bdcdf9f  main before #354         4b67863  main after #354
+  f675a52  main before #363         1c54e51  main after #363
+  8fb50b3  main after #364          a218b97  main today (all of them)
+
+Harnesses, kept outside the repository (SHA-256):
+  adr50_frames.py   b29d63320ee0cb138b2ec7602bfa6fca54a770a1a51b7e73397066528fcc0370
+  freeview.py       25959987a3466ee85f75329f6dbaea0c6d400f21b0e0df46e63173b9262a5aea
+  grid_cpu.py       03a94637dd6c603c7cdd0ad78f01a8524fed5ea50d38d76ae9d198d0e46779ab
+  adr50_summary.py  fd5dcb9caef2ae234d90f67b0a08fc0e1decb20e31ed2f7dc8cd3181dc35023b
+  adr50_series.sh   f3ccb3394c98e13634396c6218dabe90af9c3363bf29e19d8d784e3e0aa7d340
+Each run a fresh process; three rounds, builds alternated within each.
+adr50_frames.py: a Viewport in a window of its own, 1200 x 650, as
+tools/gpu_viewport_check.py; a frame is the action, _redraw() and
+repaint(); passes of 60 frames, the first three dropped, each pass from
+the whole drawing in view after a warm-up pass dropped; panning goes back
+and forth. Controls shown and hidden in the order on, off, off, on; the
+grid off, on, on, off. freeview.py and grid_cpu.py: CadView alone, as #363
+and #367 measured. nouveau GPU traps: none during the series.
+
+Two things this machine showed about measuring, kept in the harness:
+- With the monitor off (DPMS, after 30 minutes idle) every GPU frame takes
+  about a second: the present waits for a refresh that does not come. The
+  series wakes the monitor before each run and runs again any run that
+  ends with it off (none did).
+- The GPU here presents at the display's rate: a frame that fits is 16.6
+  ms whatever it costs. For the GPU what the numbers show is whether
+  frames are missed (the p95), not what they cost.
+
+A. Controls over model space (#354; #357 and #358)
+Viewport frames, 100,000 lines, circles and arcs (the tool's drawing).
+Medians over the rounds of each pass's median / p95 (ms):
+
+  renderer  build    controls   pan             zoom
+  GPU       bdcdf9f  -          16.64 / 16.73   16.63 / 16.73
+  GPU       4b67863  -          16.64 / 16.71   16.64 / 16.71
+  GPU       a218b97  hidden     16.63 / 16.73   16.64 / 16.73
+  GPU       a218b97  shown      16.63 / 16.75   16.63 / 16.80
+  CPU       bdcdf9f  -          20.77 / 22.29   36.16 / 41.61
+  CPU       4b67863  -          20.47 / 21.32   35.87 / 41.42
+  CPU       a218b97  hidden     18.75 / 21.16   36.42 / 42.08
+  CPU       a218b97  shown      20.41 / 22.05   37.52 / 43.56
+
+#354 (overlay polygons and pictures): 0.99 on the CPU, the GPU unchanged.
+The controls shown (#357, #358): on the CPU pan 1.09 and zoom 1.03, about
+1.1-1.7 ms a frame (0.4 ms on the development machine); on the GPU no
+frame missed. tools/gpu_viewport_check.py on a218b97, the controls in its
+overlay scene: OpenGL against the CPU, 0 pixels apart.
+
+B. The custom view (#363, #364)
+CadView on the CPU, 1600 x 900, the same drawing. Medians of three rounds
+(ms; memory: peak resident, MB):
+
+  build    first   to 3D   render  to plan  peak plan  peak 3D  turn step
+  before   41.2    1893.5  597.0   129.6    190.2      1161.9   -
+  #363     38.7    1947.9  570.8   131.4    190.2      1430.1   1099.2
+  #364     39.2     685.5  512.4    96.1    189.4       261.4    554.2
+
+#363 here: the peak in 3D 1.23, as on the development machine, and the
+change to a 3D view 1.03, not 0.45. #364 (circles and arcs exact in
+space) answers both: against before #363 the change to 3D 0.36, a 3D
+render 0.86, back to plan 0.74, the peak in 3D 0.22. Each build's three
+peaks were within 1.1 MB of one another. A turn step at 100,000 entities takes 0.55 s,
+over SLOW_STEP (0.1 s): a drawing this large turns at once, not animated,
+as designed.
+
+C. The grid (#367), a new drawing's grid (adaptive, beyond the limits)
+20,000 lines. Medians of three rounds (ms), the grid off and on:
+
+  CPU render 1920 x 1080, plan     7.55  ->  8.23   1.09
+  CPU render 1920 x 1080, SW iso   8.73  -> 10.07   1.15
+  viewport CPU pan, plan          10.09  -> 10.20   1.01
+  viewport CPU pan, SW iso        11.11  -> 11.74   1.06
+  viewport GPU pan, plan          16.63  -> 16.63   1.00 (p95 16.73)
+  viewport GPU pan, SW iso        16.63  -> 16.63   1.00 (p95 16.74)
+On the development machine 1.04 and 1.18 for the CPU render. The opened
+DXF's own grid stays within its small limits and draws almost nothing:
+the harness checked that the grid it measures changes the pixels, on the
+CPU and on the GPU.
+
+D. Orbit (#368): one orbit step and its frame, seen from SW iso,
+Autodesk's 18 public sample DWGs read in place. Medians of three rounds
+of each run's median (ms):
+
+  drawing                                         GPU    p95    CPU    p95
+  architectural_-_annotation_scaling_and_multile  14.52  14.64   8.48  11.09
+  architectural_example-imperial                  16.38  16.54   8.92  11.58
+  blocks_and_tables_-_imperial                    15.51  15.77   9.58  13.94
+  blocks_and_tables_-_metric                      15.45  16.24   7.11   9.17
+  civil_example-imperial                          16.10  16.24   8.37  11.92
+  colorwh                                         39.51  42.69  24.95  27.06
+  lineweights                                     16.18  16.26   8.68  12.20
+  mechanical_example-imperial                     16.01  16.20   7.93  11.70
+  plot_screening_and_fill_patterns                15.95  16.14   8.11  12.00
+  tablet                                          22.96  23.83  15.52  16.45
+  title_block-ansi                                16.38  16.48   8.57   9.65
+  title_block-arch                                16.37  16.45   8.66  12.32
+  title_block-iso                                 16.41  16.52   9.00  12.64
+  truetype                                        13.80  15.40  10.44  13.25
+  visualization_-_aerial                          16.57  16.68   9.80  14.00
+  visualization_-_condominium_with_skylight       16.13  19.16   6.98   9.31
+  visualization_-_conference_room                 13.86  15.38  10.09  11.69
+  visualization_-_sun_and_sky_demo                16.41  16.54  10.39  13.34
+
+On the CPU a step and its frame take 7-10 ms on most samples, 15.5 ms for
+tablet.dwg and 25 ms for colorwh.dwg (6-12 ms on the development machine
+over its corpus). On the GPU most samples present at the display's rate;
+colorwh.dwg (39.5 ms) and tablet.dwg (23 ms) are slower than on the CPU.
+Each step is a new direction, which the GPU likely pays for in work the
+CPU path does not do; not looked into here, a finding for the GPU viewport.
+
+Verdict: nothing in the block misses a frame on the GPU at 100,000
+entities. On the CPU the controls cost 3-9 % of a frame and the grid 1-6 %
+in the viewport (9-15 % of a bare render). The custom view's memory, worse
+with #363, is far better since #364 than before #363 (0.22). Orbit is
+smooth on both renderers but for the two heaviest samples, where the GPU
+is the slower of the two.
