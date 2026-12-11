@@ -27,6 +27,7 @@ class Zooms:
     views: list[str] = field(default_factory=list)
     panning: list[bool] = field(default_factory=list)
     orbiting: list[bool] = field(default_factory=list)
+    zooming: list[bool] = field(default_factory=list)
 
     def zoom_extents(self) -> bool:
         self.extents += 1
@@ -44,6 +45,9 @@ class Zooms:
 
     def set_orbiting(self, on: bool) -> None:
         self.orbiting.append(on)
+
+    def set_zooming(self, on: bool) -> None:
+        self.zooming.append(on)
 
     def frame(self) -> tuple[tuple[float, float, float], tuple[float, float], float, float]:
         return ((0.0, 0.0, 1.0), (5.0, 6.0), 40.0, 60.0)

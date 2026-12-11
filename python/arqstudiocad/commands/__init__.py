@@ -222,6 +222,11 @@ class ViewControl(Protocol):
         """Pans with the left button until turned off (PAN, ADR 0050 D4)."""
         ...
 
+    def set_zooming(self, on: bool) -> None:
+        """Zooms in real time with the left button until turned off
+        (RTZOOM)."""
+        ...
+
     def set_orbiting(self, on: bool) -> None:
         """Orbits with the left button until turned off (3DORBIT, ADR 0050
         D7)."""

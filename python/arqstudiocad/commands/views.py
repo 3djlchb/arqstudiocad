@@ -159,6 +159,18 @@ def pan(ctx: CommandContext) -> CommandScript:
         control.set_panning(False)
 
 
+def rtzoom(ctx: CommandContext) -> CommandScript:
+    """RTZOOM, AutoCAD's real-time zoom: dragging up with the left button
+    zooms in, down zooms out, about the middle of the view, until Esc or
+    Enter; the cursor is a magnifier. Not an edit."""
+    control = _control(ctx, ctx.document())
+    control.set_zooming(True)
+    try:
+        yield ctx.ask(tr("Press Esc or Enter to exit"), optional=True)
+    finally:
+        control.set_zooming(False)
+
+
 def orbit(ctx: CommandContext) -> CommandScript:
     """3DORBIT, AutoCAD's (ADR 0050 D7): the left button orbits the view
     about the screen's center, Z kept up, until Esc or Enter. Not an edit;
@@ -261,6 +273,7 @@ VIEW_COMMANDS = (
     Command("LWDISPLAY", lwdisplay),
     Command("TRANSPARENCYDISPLAY", transparencydisplay),
     Command("PAN", pan, ("P",)),
+    Command("RTZOOM", rtzoom),
     Command("3DORBIT", orbit, ("3DO", "ORBIT")),
     Command("NAVVCUBE", navvcube),
     Command("NAVBAR", navbar),

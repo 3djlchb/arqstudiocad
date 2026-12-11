@@ -90,6 +90,7 @@ _OTHER_ICONS = {
     # View: Navigate, Views and Palettes (Blocks also in Home's Insert list).
     "ZOOM": ("icons_view", "zoom"),
     "PAN": ("icons_view", "pan"),
+    "RTZOOM": ("icons_view", "zoom"),
     "3DORBIT": ("icons_view", "orbit"),
     "-VIEW": ("icons_view", "views-3d"),
     "BLOCKSPALETTE": ("icons_view", "blocks-palette"),
@@ -111,9 +112,11 @@ _OTHER_ICONS = {
 _MARKS = {"custom": "custom"}
 #: The navigation bar's buttons that run no command (ADR 0050 D4): by
 #: button, the drawing's name in ``icons_view``. Its Pan button is PAN's.
+#: ``extents``, Zoom Extents, is no longer on the bar (RTZOOM's Zoom took
+#: its place, 2026-12-11); its drawing stays for a Zoom flyout.
 _NAVIGATION = {"home": "home-view", "extents": "zoom-extents"}
 #: The navigation bar's buttons that run a command, by button: its icon.
-_NAVIGATION_COMMANDS = {"pan": "PAN", "orbit": "3DORBIT"}
+_NAVIGATION_COMMANDS = {"pan": "PAN", "zoom": "RTZOOM", "orbit": "3DORBIT"}
 #: The drafting switches' icons, by switch, in both themes.
 _DRAFTING_ICONS = {
     "GRID": "grid-18.svg",
@@ -277,7 +280,8 @@ def mark_icon(mark: str, theme: Theme) -> QIcon:
 
 def navigation_icon_files(button: str, theme: Theme) -> dict[int, Path]:
     """A navigation bar button's drawings for ``theme`` (``home``,
-    ``extents``; ``pan`` is PAN's, ``orbit`` 3DORBIT's), by size in pixels;
+    ``extents``; ``pan`` is PAN's, ``zoom`` RTZOOM's, ``orbit`` 3DORBIT's),
+    by size in pixels;
     none for a button without artwork."""
     if button in _NAVIGATION_COMMANDS:
         return other_icon_files(_NAVIGATION_COMMANDS[button], theme)
@@ -303,6 +307,16 @@ def orbit_cursor(ratio: float) -> QCursor:
     dark rim, seen on any background."""
     pixmap = QIcon(str(icons_dir() / "cursors" / "orbit.svg")).pixmap(QSize(CURSOR, CURSOR), ratio)
     return QCursor(pixmap, CURSOR // 2, CURSOR // 2)
+
+
+@cache
+def zoom_cursor(ratio: float) -> QCursor:
+    """RTZOOM's magnifier, with its plus and minus, as a cursor, drawn for
+    a screen of device pixel ratio ``ratio``, its hot spot in the lens's
+    middle: light with a dark rim, seen on any background."""
+    pixmap = QIcon(str(icons_dir() / "cursors" / "zoom.svg")).pixmap(QSize(CURSOR, CURSOR), ratio)
+    # The lens's middle, (10, 10) of the drawing's 24.
+    return QCursor(pixmap, CURSOR * 10 // 24, CURSOR * 10 // 24)
 
 
 def drafting_icon(switch: str, theme: Theme) -> QIcon:
