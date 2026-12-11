@@ -222,3 +222,18 @@ fn near_the_vertical_y_is_up_as_autocads_arbitrary_axis() {
     // north is to the right.
     assert!(up[0] < -0.99 && right[1] > 0.99, "{right:?} {up:?}");
 }
+
+#[test]
+fn a_named_view_s_frame_may_be_the_plan_about_the_origin() {
+    // ADR 0051: a view saved there under a name is someone's choice.
+    let plan = KeptView {
+        direction: [0.0, 0.0, 1.0],
+        target: [0.0; 3],
+        twist: 0.0,
+        center: (0.0, 0.0),
+        height: 10.0,
+    };
+    assert_eq!(View::kept_frame(plan), None);
+    assert_eq!(View::frame(plan), Some(((0.0, 0.0), 10.0)));
+    assert_eq!(View::frame(KeptView { twist: 0.3, ..plan }), None);
+}

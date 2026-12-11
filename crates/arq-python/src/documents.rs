@@ -1985,6 +1985,45 @@ impl CadDocument {
         self.change(|cad| cad.set_entity_linetype_scale(&entity_ids, scale))
     }
 
+    /// The names of the drawing's named views of model space (ADR 0051),
+    /// by name, ignoring case.
+    fn named_views(&self) -> PyResult<Vec<String>> {
+        self.read_core(|cad| {
+            cad.document()
+                .named_views()
+                .into_iter()
+                .map(|v| v.name)
+                .collect()
+        })
+        .py()
+    }
+
+    /// Saves a named view of model space (ADR 0051): seen from
+    /// `direction`, its middle at `center` on the view's plane (across
+    /// and up), `height` model units high and `width` wide; one of that
+    /// name is redefined. One undo step, as AutoCAD's.
+    fn save_named_view(
+        &self,
+        name: &str,
+        direction: (f64, f64, f64),
+        center: (f64, f64),
+        height: f64,
+        width: f64,
+    ) -> PyResult<CadChangeSet> {
+        let (x, y, z) = direction;
+        self.change(|cad| cad.save_named_view(name, [x, y, z], center, height, width))
+    }
+
+    /// Renames a named view; only its case may change, too.
+    fn rename_named_view(&self, old: &str, new: &str) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.rename_named_view(old, new))
+    }
+
+    /// Deletes a named view.
+    fn delete_named_view(&self, name: &str) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.delete_named_view(name))
+    }
+
     /// Creates a layer with AutoCAD's defaults; returns its id.
     fn create_layer(&self, name: &str) -> PyResult<(LayerId, CadChangeSet)> {
         self.create(|cad| cad.create_layer(name))

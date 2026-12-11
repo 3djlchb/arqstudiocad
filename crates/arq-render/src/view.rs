@@ -157,6 +157,13 @@ impl View {
         if untouched {
             return None;
         }
+        View::frame(kept)
+    }
+
+    /// Where a view kept by the drawing, its own or a named one (ADR
+    /// 0051), looks and how much it shows high, as a camera takes them;
+    /// `None` when it is turned or its height is not a positive number.
+    pub fn frame(kept: KeptView) -> Option<((f64, f64), f64)> {
         let view = View::of_kept(kept);
         let matches = kept.twist.abs() < 1e-9 && View::looking(kept.direction) == Some(view);
         let height = kept.height;

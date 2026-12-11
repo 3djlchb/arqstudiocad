@@ -45,6 +45,13 @@ class Zooms:
     def set_orbiting(self, on: bool) -> None:
         self.orbiting.append(on)
 
+    def frame(self) -> tuple[tuple[float, float, float], tuple[float, float], float, float]:
+        return ((0.0, 0.0, 1.0), (5.0, 6.0), 40.0, 60.0)
+
+    def see_named(self, name: str) -> bool:
+        self.views.append(f"named:{name}")
+        return True
+
 
 @dataclass
 class QuietUi:

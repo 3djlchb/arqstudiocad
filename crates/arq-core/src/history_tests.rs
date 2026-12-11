@@ -375,3 +375,27 @@ fn lwdisplay_is_no_step_and_survives_undo_and_redo() {
     cad.undo().unwrap();
     assert!(!shown(&cad));
 }
+
+// Named views (ADR 0051): each change is one undo step named VIEW.
+#[test]
+fn a_named_view_is_saved_renamed_and_deleted_as_undo_steps() {
+    let mut cad = CadDocument::new();
+    let saved = cad
+        .save_named_view("Oficina", [0.0, 0.0, 1.0], (1.0, 2.0), 10.0, 16.0)
+        .unwrap();
+    assert!(saved.document_changed());
+    cad.rename_named_view("Oficina", "Sala").unwrap();
+    cad.delete_named_view("Sala").unwrap();
+    assert_eq!(cad.undo_names(), ["VIEW", "VIEW", "VIEW"]);
+    cad.undo().unwrap();
+    assert_eq!(cad.document().named_views()[0].name, "Sala");
+    cad.undo().unwrap();
+    cad.undo().unwrap();
+    assert!(cad.document().named_views().is_empty());
+    assert!(cad.rename_named_view("Nada", "Otra").is_err());
+    assert_eq!(
+        cad.undo_names(),
+        Vec::<&str>::new(),
+        "a refused one is no step"
+    );
+}

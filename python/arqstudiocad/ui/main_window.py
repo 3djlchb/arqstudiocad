@@ -44,6 +44,7 @@ from arqstudiocad.commands.blocks import edit_clicked
 from arqstudiocad.commands.builtin import DEFAULT_SAVE_EXTENSION, builtin_registry, open_command
 from arqstudiocad.commands.grips import grip_edit, shown_grips
 from arqstudiocad.core import (
+    CadChangeSet,
     CadDocument,
     CadError,
     CadGridSnap,
@@ -1075,8 +1076,23 @@ class MainWindow(QMainWindow):
                 ),
             )
         elif name == "view":
-            panel = ViewPanel(viewport.view_name, self)
+            document = viewport.document
+            panel = ViewPanel(viewport.view_name, self, document.named_views(), viewport.named_view)
             panel.view_chosen.connect(viewport.set_view)
+            panel.named_chosen.connect(viewport.see_named)
+            panel.save_requested.connect(
+                lambda name: self._edit_named_views(
+                    document, lambda d: d.save_named_view(name, *viewport.frame())
+                )
+            )
+            panel.rename_requested.connect(
+                lambda old, new: self._edit_named_views(
+                    document, lambda d: d.rename_named_view(old, new)
+                )
+            )
+            panel.delete_requested.connect(
+                lambda name: self._edit_named_views(document, lambda d: d.delete_named_view(name))
+            )
             menu = panel
         else:
             menu = style_menu(self, viewport.visual_style, viewport.set_visual_style)
@@ -1086,6 +1102,17 @@ class MainWindow(QMainWindow):
         #: The viewport control's menu open now, if any.
         self.viewport_menu = menu
         menu.popup(at)
+
+    def _edit_named_views(
+        self, document: CadDocument, operation: Callable[[CadDocument], CadChangeSet]
+    ) -> None:
+        """Saves, renames or deletes a named view from the view panel
+        (ADR 0051): one undo step; a refused one is reported on the command
+        line."""
+        try:
+            self.session.edit(document, operation)
+        except CadError as error:
+            self.session.bus.publish(CommandMessage(tr("Error: {message}", message=str(error))))
 
     def _navigate(self, command: str) -> None:
         """The navigation bar's Pan or Orbit: its command (PAN, 3DORBIT)

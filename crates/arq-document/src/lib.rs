@@ -53,6 +53,7 @@ mod lineweights;
 mod matching;
 mod measuring;
 mod model;
+mod named_views;
 mod ocs;
 mod pick;
 mod producer;
@@ -97,6 +98,7 @@ pub use linetypes::{
 pub use lineweights::{Lineweight, LineweightSetting};
 pub use matching::MatchSettings;
 pub use measuring::{SolidMeasures, Unmeasured};
+pub use named_views::NamedView;
 pub use pick::{TrackCurve, pick_among, select_among};
 pub use producer::{Producer, set_writer};
 pub use reading::Recovery;

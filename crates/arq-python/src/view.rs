@@ -127,6 +127,18 @@ impl CadView {
     }
 }
 
+/// The height to show so that a view `height` high and `width` wide is all
+/// in sight in `camera`'s window, as AutoCAD fits a restored view.
+fn fitted(camera: &Camera, height: f64, width: f64) -> f64 {
+    let (w, h) = camera.size();
+    let across = if width.is_finite() && width > 0.0 {
+        width * f64::from(h) / f64::from(w)
+    } else {
+        0.0
+    };
+    height.max(across)
+}
+
 /// The view seen from `direction`, or `ValueError`.
 fn looking((x, y, z): (f64, f64, f64)) -> PyResult<View> {
     View::looking([x, y, z])
@@ -333,6 +345,73 @@ impl CadView {
     /// height (ADR 0030 D2): where an orbit or an animation ends.
     fn keep_view(&self) -> PyResult<()> {
         self.keep(&self.state())
+    }
+
+    /// What is shown now, as a named view keeps it (ADR 0051): the
+    /// direction it is seen from (toward the viewer, of length one), the
+    /// middle on the view's plane (across and up), and how many model
+    /// units it shows high and wide.
+    fn frame(&self) -> ((f64, f64, f64), (f64, f64), f64, f64) {
+        let state = self.state();
+        let [x, y, z] = unit3(state.scene.view().direction());
+        let camera = state.camera;
+        let width = f64::from(camera.size().0) / camera.scale();
+        ((x, y, z), camera.center(), camera.shown_height(), width)
+    }
+
+    /// Shows the drawing's named view `name` (ADR 0051), all it kept in
+    /// sight, high and wide, and keeps it, as AutoCAD restores one; returns
+    /// whether it was shown: not when there is none of that name, or it is
+    /// turned (a twist, which these views do not draw).
+    fn see_named(&self, py: Python<'_>, name: &str) -> PyResult<bool> {
+        let doc = self.document.get();
+        let named = doc.read_core(|cad| cad.document().named_view(name)).py()?;
+        let Some(named) = named else {
+            return Ok(false);
+        };
+        let Some((center, height)) = View::frame(named.view) else {
+            return Ok(false);
+        };
+        let view = View::of_kept(named.view);
+        py.detach(|| {
+            let mut state = self.state();
+            if state.scene.view() != view {
+                let turned = doc.read_core(|cad| state.scene.turned(cad.document(), view))?;
+                state.scene = turned;
+            }
+            let shown = fitted(&state.camera, height, named.width);
+            state.camera.show(center, shown);
+            let camera = state.camera;
+            doc.edit_core(|cad| {
+                cad.keep_view(view.direction(), camera.center(), camera.shown_height())
+            })
+        })
+        .py()?;
+        Ok(true)
+    }
+
+    /// The named view shown now, as :meth:`see_named` shows it (ADR 0051):
+    /// the same direction, middle and size; `None` once the view is
+    /// turned, zoomed or panned away from every one.
+    #[getter]
+    fn named_view(&self) -> PyResult<Option<String>> {
+        let views = self
+            .document
+            .get()
+            .read_core(|cad| cad.document().named_views())
+            .py()?;
+        let state = self.state();
+        let (view, camera) = (state.scene.view(), state.camera);
+        let near = |a: f64, b: f64, size: f64| (a - b).abs() <= 1e-6 * size;
+        Ok(views.into_iter().find_map(|named| {
+            let (center, height) = View::frame(named.view)?;
+            let shown = fitted(&camera, height, named.width);
+            let same = View::of_kept(named.view) == view
+                && near(camera.shown_height(), shown, shown)
+                && near(camera.center().0, center.0, shown)
+                && near(camera.center().1, center.1, shown);
+            same.then_some(named.name)
+        }))
     }
 
     /// Whether the scene keeps its entities' polylines in space, so

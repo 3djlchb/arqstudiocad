@@ -76,7 +76,8 @@ def test_view_sees_the_model_from_a_preset_view() -> None:
     h.session.new_document()
     h.run("-VIEW")
     assert h.prompts()[-1] == (
-        "Enter an option [Top/Bottom/Front/Back/Left/Right/SWiso/SEiso/NEiso/NWiso]:"
+        "Enter an option [?/Delete(D)/Restore(R)/Save(S)/"
+        "Top/Bottom/Front/Back/Left/Right/SWiso/SEiso/NEiso/NWiso]:"
     )
     h.run("swiso")
     assert view.views == ["swiso"]
@@ -98,7 +99,9 @@ def test_vista_and_planta_in_spanish() -> None:
     set_language("es")
     try:
         h.run("-VISTA")
-        assert h.prompts()[-1].startswith("Indique una opción [Superior(TOP)/Inferior(BOTTOM)/")
+        assert h.prompts()[-1].startswith(
+            "Indique una opción [?/Eliminar(D)/Restituir(R)/Guardar(S)/Superior(TOP)/"
+        )
         h.run("isoSO", "PLANTA")
     finally:
         set_language("en")

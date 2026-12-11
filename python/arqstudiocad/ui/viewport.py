@@ -783,6 +783,29 @@ class Viewport(QWidget):
         self.view_changed.emit(name)
         self._redraw()
 
+    def frame(self) -> tuple[tuple[float, float, float], tuple[float, float], float, float]:
+        """What is shown, as a named view keeps it (ADR 0051): the
+        direction, the middle on the view's plane, the height and width."""
+        return self.view.frame()
+
+    def see_named(self, name: str) -> bool:
+        """Shows the drawing's named view ``name`` at once (ADR 0051), all
+        it kept in sight, and keeps it; whether there was one to show."""
+        self._turn_timer.stop()
+        self._turn = None
+        if not self.view.see_named(name):
+            return False
+        self._auto_fit = False
+        self._hover = self._target = self._snap = self._snapped = None
+        self.view_changed.emit(self.view.view)
+        self._redraw()
+        return True
+
+    @property
+    def named_view(self) -> str | None:
+        """The named view shown now, if any (ADR 0051)."""
+        return self.view.named_view
+
     def apply(self, changes: CadChangeSet) -> None:
         """Follows a change of the document."""
         changed = self.view.update(changes)
@@ -2065,10 +2088,12 @@ class Viewport(QWidget):
         """The cube and the bar as they show now, drawn again only when
         what they show changed."""
         _, axes = self.view.world_axes
+        named = self.view.named_view if self._show_cube or self._show_controls else None
         state = State(
             width=self.width(),
             axes=tuple((x, y) for x, y in axes),
             view=self.view.view,
+            named=named,
             theme=palette_theme(self.palette()),
             ratio=self.devicePixelRatioF(),
             background=self.view.background,
@@ -2078,7 +2103,9 @@ class Viewport(QWidget):
             cube=self._show_cube,
             bar=self._show_bar,
             brackets=(
-                bracket_words(self.view.view, self._visual_style) if self._show_controls else ()
+                bracket_words(self.view.view, self._visual_style, named)
+                if self._show_controls
+                else ()
             ),
             menu=self._open_menu,
         )

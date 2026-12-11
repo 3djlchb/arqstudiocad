@@ -234,6 +234,17 @@ class ViewControl(Protocol):
         ``"nwiso"``."""
         ...
 
+    def frame(self) -> tuple[tuple[float, float, float], tuple[float, float], float, float]:
+        """What is shown, as a named view keeps it (ADR 0051): the
+        direction it is seen from, the middle on the view's plane, and
+        the height and width shown."""
+        ...
+
+    def see_named(self, name: str) -> bool:
+        """Shows the drawing's named view ``name`` (ADR 0051); whether
+        there was one to show."""
+        ...
+
 
 #: What the Block Definition dialog does with the objects (ADR 0023 D2a).
 type BlockObjectsChoice = Literal["retain", "convert", "delete"]

@@ -86,8 +86,8 @@ pub use arq_document::{
     Unmeasured,
 };
 pub use arq_document::{
-    Combination, Combined, Extruded, GridSnap, IsoPlane, KeptView, MOST_GRID_MAJOR, Producer,
-    ProfileError, Revolved, TrackCurve, Unextruded, Unrevolved, Unwritable, pick_among,
+    Combination, Combined, Extruded, GridSnap, IsoPlane, KeptView, MOST_GRID_MAJOR, NamedView,
+    Producer, ProfileError, Revolved, TrackCurve, Unextruded, Unrevolved, Unwritable, pick_among,
     select_among, set_writer, text_strokes,
 };
 pub use arq_geometry::snap::{SnapKind, SnapPoint};

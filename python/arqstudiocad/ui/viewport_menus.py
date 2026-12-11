@@ -5,17 +5,22 @@ The brackets themselves are drawn by the viewport's overlay
 (:mod:`arqstudiocad.ui.view_cube`); these are Qt popups, windows of their
 own, so they open over the GPU's surface as the status bar's menus do.
 What is not built yet shows disabled, marked "Coming later" (ADR 0050 D2):
-Perspective and the visual styles other than wireframe.
+Perspective and the visual styles other than wireframe. The view panel
+lists the drawing's named views, its custom views, and saves the view
+shown under a name (ADR 0051).
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from functools import partial
 
-from PySide6.QtCore import QPointF, Qt, Signal
+from PySide6.QtCore import QPoint, QPointF, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup, QColor, QIcon, QPainter, QPixmap, QPolygonF
 from PySide6.QtWidgets import (
+    QComboBox,
     QGridLayout,
+    QHBoxLayout,
     QLabel,
+    QLineEdit,
     QMenu,
     QSizePolicy,
     QToolButton,
@@ -64,19 +69,22 @@ def style_titles() -> dict[str, str]:
     }
 
 
-def view_title(view: str) -> str:
+def view_title(view: str, named: str | None = None) -> str:
     """A view's name, as menus show a preset's but without its
-    accelerator; "Custom" for any other direction (ADR 0050 D2)."""
+    accelerator; "Custom" for any other direction (ADR 0050 D2); the
+    named view's own name while it is the one shown (ADR 0051)."""
+    if named is not None:
+        return named
     if view == "custom":
         return tr("Custom")
     return view_titles()[view].replace("&", "")
 
 
-def bracket_words(view: str, style: str) -> tuple[str, str, str]:
+def bracket_words(view: str, style: str, named: str | None = None) -> tuple[str, str, str]:
     """The three brackets' words, AutoCAD's ``[-][Top · Parallel][2D
-    Wireframe]``: the view is one of the presets, the projection parallel
-    until perspective is built."""
-    projection = tr("{view} · Parallel", view=view_title(view))
+    Wireframe]``: the view is one of the presets, or the named view
+    shown, the projection parallel until perspective is built."""
+    projection = tr("{view} · Parallel", view=view_title(view, named))
     return ("[-]", f"[{projection}]", f"[{style_titles()[style]}]")
 
 
@@ -113,14 +121,41 @@ def controls_menu(
     return menu
 
 
+def free_view_name(taken: Sequence[str]) -> str:
+    """The first of View1, View2… that no view in ``taken`` has, as a new
+    layer's name (names ignore case)."""
+    names = {name.upper() for name in taken}
+    number = 1
+    while tr("View{number}", number=number).upper() in names:
+        number += 1
+    return tr("View{number}", number=number)
+
+
 class ViewPanel(QMenu):
     """``[view · projection]``'s panel: the six orthographic views, the
-    four isometric ones and the projection, the current ones checked."""
+    four isometric ones, the projection, the current ones checked; then
+    the drawing's custom views (ADR 0051): a list to show one again and
+    Create custom view, which saves the view shown under a name. A right
+    click on the list renames or deletes the view in it."""
 
     #: A view was chosen, by the core's name.
     view_chosen = Signal(str)
+    #: A named view was chosen, by its name.
+    named_chosen = Signal(str)
+    #: The view shown is to be saved under this name.
+    save_requested = Signal(str)
+    #: A named view is to be renamed: its name, then the new one.
+    rename_requested = Signal(str, str)
+    #: A named view is to be deleted, by its name.
+    delete_requested = Signal(str)
 
-    def __init__(self, current: str, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        current: str,
+        parent: QWidget | None = None,
+        named_views: Sequence[str] = (),
+        named: str | None = None,
+    ) -> None:
         super().__init__(parent)
         body = QWidget(self)
         layout = QVBoxLayout(body)
@@ -153,12 +188,150 @@ class ViewPanel(QMenu):
         switch.addWidget(self.parallel, 0, 0)
         switch.addWidget(self.perspective, 0, 1)
         layout.addLayout(switch)
+        self._names = tuple(named_views)
+        self._custom_views(layout, named)
         action = QWidgetAction(self)
         action.setDefaultWidget(body)
         self.addAction(action)
 
+    def _custom_views(self, layout: QVBoxLayout, named: str | None) -> None:
+        """Mockup C's custom views: the list, with Not saved first, and
+        Create custom view on its right; under them, the name being given
+        while saving or renaming, with Save and Cancel."""
+        layout.addWidget(_heading(tr("Custom views")))
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        #: The named views, after "Not saved": the one shown chosen.
+        self.views = QComboBox()
+        self.views.setAccessibleName(tr("Custom views"))
+        self.views.addItem(tr("Not saved"), None)
+        for name in self._names:
+            self.views.addItem(name, name)
+        self.views.setCurrentIndex(0 if named is None else self.views.findData(named))
+        self.views.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.views.activated.connect(self._pick)
+        self.views.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.views.customContextMenuRequested.connect(self._views_menu)
+        list_view = self.views.view()
+        list_view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        list_view.customContextMenuRequested.connect(self._list_menu)
+        row.addWidget(self.views)
+        self.create_button = QToolButton()
+        self.create_button.setText(tr("Create custom view"))
+        self.create_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        self.create_button.clicked.connect(self._start_saving)
+        # The view shown is already one of them: nothing new to save.
+        self.create_button.setEnabled(named is None)
+        self.create_button.setToolTip(
+            tr("Saves the view shown, as seen and as zoomed, under a name")
+            if named is None
+            else tr("Already saved")
+        )
+        row.addWidget(self.create_button)
+        layout.addLayout(row)
+        #: The row that names a view: the name, Save and Cancel; hidden
+        #: until Create custom view or Rename.
+        self.naming = QWidget()
+        naming = QHBoxLayout(self.naming)
+        naming.setContentsMargins(0, 0, 0, 0)
+        naming.setSpacing(6)
+        self.name = QLineEdit()
+        self.name.setAccessibleName(tr("View name"))
+        self.name.textChanged.connect(self._name_changed)
+        self.name.returnPressed.connect(self._save)
+        naming.addWidget(self.name)
+        self.save_button = QToolButton()
+        self.save_button.setText(tr("Save"))
+        self.save_button.clicked.connect(self._save)
+        naming.addWidget(self.save_button)
+        cancel = QToolButton()
+        cancel.setText(tr("Cancel"))
+        cancel.clicked.connect(self._stop_naming)
+        naming.addWidget(cancel)
+        self.naming.hide()
+        layout.addWidget(self.naming)
+        #: The named view being renamed; None while saving a new one.
+        self.renaming: str | None = None
+
     def _choose(self, view: str) -> None:
         self.view_chosen.emit(view)
+        self.close()
+
+    def _pick(self, index: int) -> None:
+        name = self.views.itemData(index)
+        if name is not None:
+            self.named_chosen.emit(name)
+            self.close()
+
+    def _start_saving(self) -> None:
+        self.renaming = None
+        self._start_naming(free_view_name(self._names))
+
+    def start_renaming(self, name: str) -> None:
+        """Names the named view ``name`` anew in the naming row."""
+        self.renaming = name
+        self._start_naming(name)
+
+    def _start_naming(self, text: str) -> None:
+        self.naming.show()
+        self.name.setText(text)
+        self._name_changed(text)
+        self.name.selectAll()
+        self.name.setFocus()
+        self.adjustSize()
+
+    def _stop_naming(self) -> None:
+        self.naming.hide()
+        self.renaming = None
+        self.adjustSize()
+
+    def _name_changed(self, text: str) -> None:
+        """Save says Replace when the name is another named view's, which
+        saving redefines, as AutoCAD's -VIEW Save; nothing to save while
+        there is no name."""
+        name = text.strip().upper()
+        same = self.renaming is not None and name == self.renaming.upper()
+        clash = name in {n.upper() for n in self._names} and not same
+        saving = self.renaming is None
+        self.save_button.setText(tr("Replace") if clash and saving else tr("Save"))
+        # A rename never takes another view's name.
+        self.save_button.setEnabled(bool(name) and (saving or not clash))
+
+    def _save(self) -> None:
+        name = self.name.text().strip()
+        if not self.save_button.isEnabled() or not name:
+            return
+        if self.renaming is None:
+            self.save_requested.emit(name)
+        elif name != self.renaming:
+            self.rename_requested.emit(self.renaming, name)
+        self.close()
+
+    def _views_menu(self, at: QPoint) -> None:
+        name = self.views.currentData()
+        if name is not None:
+            self.named_view_menu(name).popup(self.views.mapToGlobal(at))
+
+    def _list_menu(self, at: QPoint) -> None:
+        list_view = self.views.view()
+        name = list_view.indexAt(at).data(Qt.ItemDataRole.UserRole)
+        if name is not None:
+            self.views.hidePopup()
+            self.named_view_menu(name).popup(list_view.mapToGlobal(at))
+
+    def named_view_menu(self, name: str) -> QMenu:
+        """A named view's right-click menu: Rename and Delete."""
+        menu = QMenu(self)
+        rename = menu.addAction(tr("&Rename"))
+        rename.setData("rename")
+        rename.triggered.connect(lambda: self.start_renaming(name))
+        delete = menu.addAction(tr("&Delete"))
+        delete.setData("delete")
+        delete.triggered.connect(lambda: self._delete(name))
+        return menu
+
+    def _delete(self, name: str) -> None:
+        self.delete_requested.emit(name)
         self.close()
 
 
