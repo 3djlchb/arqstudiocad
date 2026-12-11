@@ -161,7 +161,7 @@ The navigation bar is a vertical bar of 30 px buttons, with tooltips:
 |---|---|
 | Home | The home view: SW Isometric, zoomed to the extents. Setting a home of one's own comes later |
 | Pan | Pans with the left button until Esc or Enter, as AutoCAD's `PAN` (new command; Spanish `ENCUADRE`). The middle button pans as today |
-| Zoom Extents | `ZOOM` Extents, in the current view |
+| Zoom | Zooms in real time with the left button until Esc or Enter, as AutoCAD's `RTZOOM` (new command): up zooms in, down out, about the middle of the view, half the view's height for twice or half the size; the cursor a magnifier with its plus and minus. Starts it, or ends it while it runs, lit in orange meanwhile, as Pan. (Until 2026-12-11 it was `ZOOM` Extents, which left PAN's hand up when pressed during PAN; the maintainer chose the real-time zoom. Zoom Extents stays as `ZOOM` E and a double click of the middle button) |
 | Orbit | Orbits with the left button (`3DORBIT`, new command; Spanish `3DORBITA`, alias `3DO`, delivery 5b): starts it, or ends it while it runs, lit in orange meanwhile, as Pan |
 
 **The orbit (delivery 5b)**, AutoCAD's constrained `3DORBIT`:

@@ -215,7 +215,7 @@ def test_clicks_find_faces_corners_letters_and_buttons(qtbot: QtBot) -> None:
     north = (cx, cy - LETTER_RADIUS * CUBE_HALF)
     at = hit(drawn.hits, north)
     assert at is not None and at.target == ("view", "back")
-    for index, button in enumerate(("home", "pan", "extents")):
+    for index, button in enumerate(("home", "pan", "zoom")):
         at = hit(drawn.hits, button_center(index))
         assert at is not None and at.target == (button, None) and at.tip, button
     assert hit(drawn.hits, (100, 300)) is None, "the drawing"
@@ -234,7 +234,7 @@ def test_hidden_controls_draw_and_catch_nothing(qtbot: QtBot) -> None:
 
 def test_the_bars_icons_follow_the_theme_and_pan_lights_while_panning(qtbot: QtBot) -> None:
     for theme in THEMES:
-        for button in ("home", "pan", "extents", "orbit"):
+        for button in ("home", "pan", "zoom", "orbit"):
             files = navigation_icon_files(button, theme)
             assert sorted(files) == [16, 32] and all(p.is_file() for p in files.values())
     icons = [
@@ -255,6 +255,13 @@ def test_the_bars_icons_follow_the_theme_and_pan_lights_while_panning(qtbot: QtB
     ]
     assert len(lit) == 1, "Pan pressed while PAN runs"
     assert hit_center(lit[0]) == pytest.approx(button_center(1), abs=0.5)
+    lit = [
+        i
+        for i in controls(state("bottom", zooming=True), QFont()).items
+        if isinstance(i, Polygon) and i.color[:3] == ORANGE and i.color[3] < 255
+    ]
+    assert len(lit) == 1, "Zoom pressed while RTZOOM runs"
+    assert hit_center(lit[0]) == pytest.approx(button_center(2), abs=0.5)
     lit = [
         i
         for i in controls(state("bottom", orbiting=True), QFont()).items
@@ -336,14 +343,11 @@ def test_the_cursor_is_an_arrow_over_the_controls(qtbot: QtBot) -> None:
     assert viewport.crosshair_at is not None
 
 
-def test_home_extents_and_pan_buttons(qtbot: QtBot) -> None:
+def test_home_zoom_and_pan_buttons(qtbot: QtBot) -> None:
     viewport = shown(qtbot)
     viewport.zoom(8.0)
-    zoomed = viewport.view.scale
-    QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, NONE, point(button_center(2)))
-    assert viewport.view.scale < zoomed, "Zoom Extents: all of it"
-    assert viewport.view_name == "top", "in the current view"
-    viewport.zoom(8.0)
+    with qtbot.waitSignal(viewport.zoom_requested):
+        QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, NONE, point(button_center(2)))
     QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, NONE, point(button_center(0)))
     assert viewport.view_name == "swiso", "Home: the SW isometric"
     home = viewport.view.scale

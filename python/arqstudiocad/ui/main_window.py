@@ -852,6 +852,7 @@ class MainWindow(QMainWindow):
         viewport.block_dropped.connect(self.blocks_panel.drop_insert_at)
         viewport.pan_requested.connect(lambda: self._navigate("PAN"))
         viewport.orbit_requested.connect(lambda: self._navigate("3DORBIT"))
+        viewport.zoom_requested.connect(lambda: self._navigate("RTZOOM"))
         viewport.menu_requested.connect(
             lambda name, at: self._open_viewport_menu(viewport, name, at)
         )
@@ -1115,8 +1116,8 @@ class MainWindow(QMainWindow):
             self.session.bus.publish(CommandMessage(tr("Error: {message}", message=str(error))))
 
     def _navigate(self, command: str) -> None:
-        """The navigation bar's Pan or Orbit: its command (PAN, 3DORBIT)
-        starts, or ends when it runs."""
+        """The navigation bar's Pan, Zoom or Orbit: its command (PAN,
+        RTZOOM, 3DORBIT) starts, or ends when it runs."""
         if self.runner.active == command:
             self.runner.execute("")
         else:

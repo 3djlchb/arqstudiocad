@@ -58,8 +58,10 @@ navigation bar (ADR 0050 D3, D4; :mod:`arqstudiocad.ui.view_cube`), each of
 which the user may hide (:meth:`Viewport.show_navigation`). A click on
 them is never a selection nor a picked point, and the cursor is an arrow
 over them: a face, a top corner or a compass letter sets its preset view;
-Home sees the model from the SW isometric, all of it; Zoom Extents zooms
-to the extents; Pan asks for PAN (:attr:`Viewport.pan_requested`), which
+Home sees the model from the SW isometric, all of it; Zoom asks for
+RTZOOM (:attr:`Viewport.zoom_requested`), which zooms in real time with
+the left button (:meth:`Viewport.set_zooming`), the cursor a magnifier;
+Pan asks for PAN (:attr:`Viewport.pan_requested`), which
 pans with the left button (:meth:`Viewport.set_panning`); Orbit asks for
 3DORBIT (:attr:`Viewport.orbit_requested`), which orbits with it
 (:meth:`Viewport.set_orbiting`), the cursor the Orbit sign. Dragging the
@@ -139,7 +141,7 @@ from arqstudiocad.tracking import (
     Tracker,
 )
 from arqstudiocad.ui.block_drag import dragged_block
-from arqstudiocad.ui.command_icons import orbit_cursor
+from arqstudiocad.ui.command_icons import orbit_cursor, zoom_cursor
 from arqstudiocad.ui.crosshair import (
     Crosshair,
     crosshair_color,
@@ -417,6 +419,9 @@ class Viewport(QWidget):
     #: The navigation bar's Orbit was clicked: 3DORBIT starts, or ends if it
     #: runs.
     orbit_requested = Signal()
+    #: The navigation bar's Zoom was clicked: RTZOOM starts, or ends if it
+    #: runs.
+    zoom_requested = Signal()
     #: A viewport control was clicked (ADR 0050 D2): which menu of
     #: ``view_cube.MENUS``, and where it opens, in global coordinates.
     menu_requested = Signal(str, QPoint)
@@ -536,6 +541,10 @@ class Viewport(QWidget):
         # cube, which sets its view when let go, or orbits when dragged.
         self._orbiting = False
         self._orbit_at: QPointF | None = None
+        # RTZOOM's zoom with the left button: whether it is on, and where
+        # a zoom being dragged last was.
+        self._zooming = False
+        self._zoom_from: QPointF | None = None
         self._cube_press: tuple[QPointF, Hit] | None = None
         self._controls: tuple[State, Controls] | None = None
         # The animated change of view a click on the cube or Home starts
@@ -659,6 +668,35 @@ class Viewport(QWidget):
         if self._drag is None:
             self.setCursor(self._rest_cursor())
         self.update()
+
+    @property
+    def zooming(self) -> bool:
+        """Whether the left button zooms in real time (RTZOOM)."""
+        return self._zooming
+
+    def set_zooming(self, on: bool) -> None:
+        """Zooms in real time with the left button, as AutoCAD's RTZOOM,
+        or stops."""
+        if on == self._zooming:
+            return
+        self._zooming = on
+        self._press = self._band = None
+        self._drop_gesture()
+        self._zoom_from = None
+        if self._drag is None:
+            self.setCursor(self._rest_cursor())
+        self.update()
+
+    def _zoom_to(self, at: QPointF) -> None:
+        """Zooms for the drag from where the zoom last was to ``at``, about
+        the middle of the view, as AutoCAD's real-time zoom: up in, down
+        out, half the view's height for twice or half the size."""
+        if self._zoom_from is None:
+            return
+        rise = self._zoom_from.y() - at.y()
+        self._zoom_from = at
+        if rise:
+            self.zoom(2.0 ** (rise / max(1.0, self.height() / 2)))
 
     @property
     def orbiting(self) -> bool:
@@ -1145,6 +1183,14 @@ class Viewport(QWidget):
                 self._start_orbit(event.position())
                 event.accept()
                 return
+            if self._zooming:
+                self._zoom_from = event.position()
+                self._control_hover = None
+                QToolTip.hideText()
+                self._set_hover(None)
+                self._move_crosshair(None)
+                event.accept()
+                return
         if event.button() == Qt.MouseButton.MiddleButton or (
             event.button() == Qt.MouseButton.LeftButton and self._panning
         ):
@@ -1216,6 +1262,10 @@ class Viewport(QWidget):
             if left:
                 self._orbit_to(position)
             return
+        if self._zoom_from is not None:
+            if left:
+                self._zoom_to(position)
+            return
         if self._cube_press is not None and left:
             start = self._cube_press[0]
             if _distance(position, start) > DRAG_PIXELS:
@@ -1262,6 +1312,12 @@ class Viewport(QWidget):
             self.update()
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802 (Qt API)
+        if event.button() == Qt.MouseButton.LeftButton and self._zoom_from is not None:
+            self._zoom_from = None
+            if not self._over_control(event.position()):
+                self._move_crosshair(event.position())
+            event.accept()
+            return
         if event.button() == Qt.MouseButton.LeftButton and self._orbit_at is not None:
             self._end_orbit()
             self.setCursor(self._rest_cursor())
@@ -1336,9 +1392,12 @@ class Viewport(QWidget):
             event.accept()
             return
         if event.button() == Qt.MouseButton.LeftButton and (
-            self._panning or self._orbiting or self.control_at(event.position()) is not None
+            self._panning
+            or self._orbiting
+            or self._zooming
+            or self.control_at(event.position()) is not None
         ):
-            event.accept()  # a second click on a control, or panning or orbiting
+            event.accept()  # a second click on a control, or panning, orbiting or zooming
             return
         if event.button() == Qt.MouseButton.LeftButton and not self._asking:
             picked = self.pick_at(event.position())
@@ -1598,6 +1657,8 @@ class Viewport(QWidget):
         which read as Pan)."""
         if self._orbiting:
             return orbit_cursor(self.devicePixelRatioF())
+        if self._zooming:
+            return zoom_cursor(self.devicePixelRatioF())
         if self._panning:
             return Qt.CursorShape.OpenHandCursor
         if self._crosshair.type == "arrow" and not self._selecting:
@@ -2100,6 +2161,7 @@ class Viewport(QWidget):
             hover=self._control_hover,
             panning=self._panning,
             orbiting=self._orbiting,
+            zooming=self._zooming,
             cube=self._show_cube,
             bar=self._show_bar,
             brackets=(
@@ -2158,8 +2220,8 @@ class Viewport(QWidget):
             self.turn_to((float(name[0]), float(name[1]), float(name[2])))
         elif kind == "home":
             self.home()
-        elif kind == "extents":
-            self.zoom_extents()
+        elif kind == "zoom":
+            self.zoom_requested.emit()
         elif kind == "pan":
             self.pan_requested.emit()
         elif kind == "orbit":
