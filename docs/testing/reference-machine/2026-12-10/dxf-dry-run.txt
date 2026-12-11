@@ -1,0 +1,64 @@
+A DXF save's dry run for the CLASSES counts, on the reference machine,
+2026-12-10
+
+LMDE 7, Linux 6.12.121, Intel Core i7-2600, GeForce GT 730 on nouveau,
+Mesa 25.0.7 (OpenGL 4.3), X11 (Cinnamon) at 1920 x 1080 and 60 Hz.
+Desktop idle, no browser open. The CPU only.
+
+The pin moves to AcadRust bb8d6f6 (dxf-class-count-dry-run.md): the dry
+run a DXF save makes to count class records writes only what it counts.
+The engine's write alone was measured there; this is the application's
+open and save. Builds: main (8fb50b3) and the branch (229354e), release,
+in copies of their own.
+
+Drawings: Autodesk's 18 public sample DWGs rewritten to DXF by the engine
+(the files the byte comparison used, outside the repository), and the
+generated 100,000-line and 100,000-arc-and-circle DXFs. Each saved only
+into a temporary folder removed after each run.
+
+Harnesses, kept outside the repository (SHA-256):
+  codec_rw.py     f0a49f801e0ad33efc2bee5de65fd5ddcdd7ed32939eaa29518a6517bcc58a52
+  dxfsave_run.sh  c2fa731e9f86c6f1e7d6a296e6f72717e5865e4336662d4e078128a393eadb32
+  rw_summary.py   994ce7eb4187f0156436b298aed3f821677e8f5de18f8b6f6d0538504d5e4105
+codec_rw.py (as on 2026-12-07): in a fresh process, the drawing opened
+five times and saved five times in its own format; the medians. Three
+rounds alternated. nouveau GPU traps: none during the series.
+
+Medians of three rounds (ms); ratio after / before:
+
+  drawing                                        read before    after  ratio write before    after  ratio
+  architectural_-_annotation_scaling_and_multile       21.03    20.37  0.969        44.49    42.54  0.956
+  architectural_example-imperial.dxf                    9.60     9.09  0.947        26.93    27.09  1.006
+  arcs.dxf                                            421.66   416.60  0.988       781.25   716.54  0.917
+  blocks_and_tables_-_imperial.dxf                     29.96    30.27  1.010        63.72    62.30  0.978
+  blocks_and_tables_-_metric.dxf                       34.64    34.73  1.003        74.48    73.37  0.985
+  civil_example-imperial.dxf                            7.11     7.23  1.017        23.26    23.18  0.997
+  colorwh.dxf                                         210.86   209.19  0.992       380.00   364.75  0.960
+  lines-100000.dxf                                    404.94   406.13  1.003       744.09   694.20  0.933
+  lineweights.dxf                                       2.05     1.98  0.966         6.46     6.77  1.048
+  mechanical_example-imperial.dxf                       6.57     6.50  0.989        22.46    21.75  0.968
+  plot_screening_and_fill_patterns.dxf                  5.80     5.56  0.959        24.58    24.69  1.004
+  tablet.dxf                                           40.90    41.63  1.018       129.51   128.89  0.995
+  title_block-ansi.dxf                                  5.01     4.91  0.980        15.43    15.29  0.991
+  title_block-arch.dxf                                  5.05     4.94  0.978        15.55    15.37  0.988
+  title_block-iso.dxf                                   5.05     4.98  0.986        15.48    15.33  0.990
+  truetype.dxf                                          5.44     5.31  0.976        15.49    14.75  0.952
+  visualization_-_aerial.dxf                            9.76     9.86  1.010        90.73    91.16  1.005
+  visualization_-_condominium_with_skylight.dxf      1549.73  1541.62  0.995      3183.52  3200.24  1.005
+  visualization_-_conference_room.dxf                 699.92   722.18  1.032      1500.24  1499.64  1.000
+  visualization_-_sun_and_sky_demo.dxf                 15.32    15.57  1.016        90.38    90.12  0.997
+  total                                               3490.4   3498.7  1.002       7248.1   7128.0  0.983
+
+The three largest saves, each round (ms):
+  lines-100000.dxf  8fb50b3  741.39  744.09  748.45   229354e  694.20  694.23  694.00
+  arcs.dxf          8fb50b3  782.43  778.84  781.25   229354e  714.48  716.54  716.93
+  colorwh.dxf       8fb50b3  380.00  378.35  381.81   229354e  364.75  362.06  366.83
+
+Verdict: saving a DXF is faster where the drawing is large: 0.93 at
+100,000 lines, 0.92 at 100,000 arcs and circles, 0.96 for colorwh, the
+rounds not overlapping; the small samples within noise (0.95-1.05 on
+saves of 6-90 ms). The 20 saves total 0.98. Opening is unchanged (1.00),
+as it should be: the change is in the writer only. Most of the 1.11
+found on 2026-12-07 at 100,000 lines is recovered: 694 ms now, against
+679 ms before AcadRust 0.6.9 and 752 ms after it that day (another day,
+so a guide, not a ratio). Reading's 1.06 is still open.

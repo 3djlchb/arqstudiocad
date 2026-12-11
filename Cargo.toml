@@ -97,5 +97,9 @@ opt-level = 3
 # stored, and an associative curve read from a drawing written only in the
 # layout its version reads (docs/testing/surface-dxf-preservation.md).
 # Immutable tag: arqstudiocad/on-e80876a-surface-preservation.
+# A DXF save's dry run for the CLASSES counts writes only the sections and
+# records it counts: the same bytes, 1.25 times as fast at 100,000 lines
+# (docs/testing/dxf-class-count-dry-run.md).
+# Immutable tag: arqstudiocad/on-e80876a-dxf-dry-run.
 # THIRD_PARTY.md lists the patches and provenance.
-acadrust = { git = "https://github.com/3djlchb/acadrust", rev = "b4a331d8e483c1fbf25770e021569236644a0b61" }
+acadrust = { git = "https://github.com/3djlchb/acadrust", rev = "bb8d6f638227e4742c1152cc5a5fcb2ef327e43b" }
