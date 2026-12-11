@@ -6,7 +6,8 @@ Found on 2026-12-07 on the reference machine, measuring the
 writing were as the upgrade found, but a 100,000-line DXF, which #321 did not
 measure, wrote 1.11 times as slowly and read 1.06 times as slowly. Corrected
 on 2026-12-10 in our AcadRust fork (ADR 0017 D2), for writing; reading is
-still slower (below).
+still slower (below), corrected later the same day
+([reading's correction](dxf-read-passes.md)).
 
 ## Where the time went
 
