@@ -301,10 +301,16 @@ fn curved_solids_are_refused() {
     let ring = Body::torus(p(1.0, 1.0, 1.0), 0.8, 0.2).unwrap();
     let kept = a.intersection(&ring).unwrap().unwrap();
     assert!(close(volume(&kept), 2.0 * PI * PI * 0.8 * 0.04));
-    // A sphere with a cylinder waits for delivery 3.3, a torus with a
-    // cylinder too.
-    assert_eq!(c.union(&ball), Err(BooleanError::Curved));
-    assert_eq!(c.union(&ring), Err(BooleanError::Curved));
+    // A sphere and a torus with a cylinder on their axis too (delivery
+    // 3.3): the ball touches the column's side from inside it, the ring
+    // stands clear round it.
+    assert!(close(volume(&c.union(&ball).unwrap()), PI * 0.25 * 4.0));
+    let both = volume(&c.union(&ring).unwrap());
+    assert!(close(both, PI * 0.25 * 4.0 + 2.0 * PI * PI * 0.8 * 0.04));
+    // Off their axis, they wait for delivery 4.
+    let aside = Body::cylinder(p(1.2, 1.0, -1.0), 0.5, 4.0).unwrap();
+    assert_eq!(aside.union(&ball), Err(BooleanError::Curved));
+    assert_eq!(aside.union(&ring), Err(BooleanError::Curved));
 }
 
 #[test]

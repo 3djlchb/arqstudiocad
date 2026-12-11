@@ -1,9 +1,10 @@
 //! Booleans of solids with cylindrical, conical, spherical and toroidal
-//! faces (ADR 0033, deliveries 2, 3.1 and 3.2): planes, circular cylinders,
-//! circular cones, spheres and ring tori, bounded by lines, circles,
-//! ellipses, and arcs of parabolas and hyperbolas. A sphere meets planes
-//! only; its face is split in its stereographic image (`sphere`). A torus
-//! meets planes across its axis or through it only; its face is split in
+//! faces (ADR 0033, deliveries 2, 3.1, 3.2 and 3.3): planes, circular
+//! cylinders, circular cones, spheres and ring tori, bounded by lines,
+//! circles, ellipses, and arcs of parabolas and hyperbolas. A sphere meets
+//! planes, and cylinders and cones on its axis; its face is split in its
+//! stereographic image (`sphere`). A torus meets planes across its axis or
+//! through it, and cylinders and cones on its axis; its face is split in
 //! its two angles (`torus`).
 //!
 //! # Method
@@ -35,7 +36,9 @@
 //! Cylinders and cones meet flat faces, and cylinders meet cylinders whose
 //! axes are parallel (delivery 2.3c): their sides cross in lines along the
 //! axes, or lie on one cylinder, whose section the ends round them bound.
-//! Other curved faces meeting are delivery 4.
+//! A sphere or a torus and a cylinder or a cone on its axis cross in
+//! circles round it, or touch along one (delivery 3.3). Other curved faces
+//! meeting are delivery 4.
 
 use std::collections::HashMap;
 use std::f64::consts::{PI, TAU};
@@ -1313,7 +1316,14 @@ fn framed(
         // No curve of the other solid on the sphere: it lies wholly inside
         // the other solid, or wholly outside it.
         let whole = close_sphere(&ball, Vec::new(), tol)?;
-        let side = if inside_solid(face.domain.lift([0.0, 0.0]), other, tol) {
+        // Points spread over it, the clearest of the other solid.
+        let spread = (0..9).map(|k| {
+            let (s, c) = (k as f64 * 0.7 + 0.3).sin_cos();
+            let far = ball.r * (0.5 + 0.5 * k as f64);
+            face.domain.lift([far * c, far * s])
+        });
+        let probe = clearest(spread, other).unwrap_or_else(|| face.domain.lift([0.0, 0.0]));
+        let side = if inside_solid(probe, other, tol) {
             whole
         } else {
             CurvedRegion::from_trims(&[], tol)
@@ -1327,8 +1337,8 @@ fn framed(
         // No curve of the other solid on the face: it lies wholly inside the
         // other solid or wholly outside it (a small solid in a torus's tube,
         // its faces' planes kept off the torus), told by a ray.
-        let inside =
-            interior_point(&face.domain, region, tol).is_some_and(|p| inside_solid(p, other, tol));
+        let inside = clearest(interior_points(&face.domain, region, tol), other)
+            .is_some_and(|p| inside_solid(p, other, tol));
         let side = if inside {
             region.clone()
         } else {
@@ -1409,21 +1419,88 @@ fn sides(
     cuts: &[(Trim, Reach)],
     tol: Tolerance,
 ) -> Result<(CurvedRegion, CurvedRegion), BooleanError> {
-    let pick = |want: Reach| {
-        cuts.iter()
-            .filter(|(_, r)| *r == Reach::Both || *r == want)
-            .map(|(t, _)| *t)
-            .collect::<Vec<_>>()
+    let t = tol.linear();
+    let pick = |want: Reach| -> Result<Vec<Trim>, BooleanError> {
+        let mut trims = Vec::new();
+        for (trim, _) in cuts.iter().filter(|(_, r)| *r == Reach::Both || *r == want) {
+            // In a cone's window, so pieces of one circle line up.
+            match *domain {
+                Domain::Cone { x0, .. } => trims.extend(into_window(trim, x0, t)?),
+                _ => trims.push(*trim),
+            }
+        }
+        Ok(cancelled(trims, t))
     };
     // In general position every piece bounds both sides: one section.
     if cuts.iter().all(|(_, r)| *r == Reach::Both) {
-        let both = close(domain, pick(Reach::Both), tol)?;
+        let both = close(domain, pick(Reach::Both)?, tol)?;
         return Ok((both.clone(), both));
     }
     Ok((
-        close(domain, pick(Reach::Inner), tol)?,
-        close(domain, pick(Reach::Outer), tol)?,
+        close(domain, pick(Reach::Inner)?, tol)?,
+        close(domain, pick(Reach::Outer)?, tol)?,
     ))
+}
+
+/// `trims` without the pairs lying on each other run opposite ways: they
+/// bound a sliver of no width, as where a surface only touches the face
+/// along an edge of the other solid (a dome on a drum, ADR 0033 delivery
+/// 3.3).
+fn cancelled(trims: Vec<Trim>, t: f64) -> Vec<Trim> {
+    // Each split where another's end lies on it, so overlapping pieces of
+    // one curve share their ends.
+    let mut pieces = Vec::new();
+    for (i, trim) in trims.iter().enumerate() {
+        let mut cuts = vec![0.0, 1.0];
+        for (j, other) in trims.iter().enumerate() {
+            if i == j {
+                continue;
+            }
+            for q in [other.start(), other.end()] {
+                let (at, d) = trim.closest(q);
+                if d <= t {
+                    cuts.push(at);
+                }
+            }
+        }
+        cuts.sort_by(f64::total_cmp);
+        cuts.dedup_by(|a, b| (*a - *b).abs() <= 1e-9);
+        for w in cuts.windows(2) {
+            let piece = trim.part(w[0], w[1]);
+            if (piece.start() - piece.end()).length() > t
+                || (piece.point(0.5) - piece.start()).length() > t
+            {
+                pieces.push(piece);
+            }
+        }
+    }
+    let opposite = |a: &Trim, b: &Trim| {
+        [0.0, 0.5, 1.0].iter().all(|&s| {
+            let (p, q) = (a.point(s), b.point(1.0 - s));
+            (p.x() - q.x()).hypot(p.y() - q.y()) <= t
+        })
+    };
+    let mut gone = vec![false; pieces.len()];
+    for i in 0..pieces.len() {
+        if gone[i] {
+            continue;
+        }
+        if let Some(j) =
+            (i + 1..pieces.len()).find(|&j| !gone[j] && opposite(&pieces[i], &pieces[j]))
+        {
+            gone[i] = true;
+            gone[j] = true;
+        }
+    }
+    if !gone.contains(&true) {
+        // Nothing cancelled: the trims as they came.
+        return trims;
+    }
+    pieces
+        .into_iter()
+        .zip(gone)
+        .filter_map(|(piece, gone)| (!gone).then_some(piece))
+        .collect()
 }
 
 /// Which side of a face a piece of the other solid's section bounds: a
@@ -1510,8 +1587,22 @@ fn cut(
             }
             torus::plane_torus(origin, n, &grid, t)?
         }
-        // A sphere or a torus with a cylinder, a cone, a sphere or a torus:
-        // delivery 3.3 and 4.
+        // A sphere or a torus with a cylinder or a cone on its axis cuts it
+        // in circles round that axis (delivery 3.3).
+        (Domain::Sphere(_) | Domain::Torus(_), Domain::Cone { .. })
+        | (Domain::Cone { .. }, Domain::Sphere(_) | Domain::Torus(_))
+            if coaxial(&face.domain, &g.domain, t).is_some() =>
+        {
+            let Some(found) = coaxial(&face.domain, &g.domain, t) else {
+                return Err(BooleanError::Curved);
+            };
+            if let Some(circle) = found.touching {
+                return touching(&circle, face, g, region, tol);
+            }
+            found.crossings
+        }
+        // A sphere or a torus with a cylinder or a cone off its axis, a
+        // sphere or a torus: delivery 4.
         (Domain::Sphere(_) | Domain::Torus(_), _) | (_, Domain::Sphere(_) | Domain::Torus(_)) => {
             if apart(face, g, t) {
                 return Ok(Vec::new());
@@ -1706,6 +1797,159 @@ fn cylinder_cylinder(a: &Domain, b: &Domain, t: f64) -> Option<Vec<Span>> {
             })
             .collect(),
     )
+}
+
+/// Where a sphere or a ring torus meets a cylinder or a cone on its axis
+/// (ADR 0033 delivery 3.3): the circles round the common axis at the
+/// heights where the cone's radius reaches the round surface, on the
+/// cone's nappe.
+struct Coaxial {
+    /// Where the surfaces cross.
+    crossings: Vec<Span>,
+    /// Where they only touch, along one circle (a dome on a drum of its
+    /// radius, a ball in a tube of its size).
+    touching: Option<Span>,
+}
+
+/// The circles where a sphere or a ring torus and a cylinder or a cone on
+/// its axis meet ([`Coaxial`]); `None` when the two are not a sphere or a
+/// torus and a cone or a cylinder whose axis runs through the sphere's
+/// center or along the torus's axis, which wait for delivery 4.
+fn coaxial(a: &Domain, b: &Domain, t: f64) -> Option<Coaxial> {
+    let (round, cone) = match (*a, *b) {
+        (Domain::Sphere(_) | Domain::Torus(_), Domain::Cone { .. }) => (*a, *b),
+        (Domain::Cone { .. }, Domain::Sphere(_) | Domain::Torus(_)) => (*b, *a),
+        _ => return None,
+    };
+    let Domain::Cone {
+        origin,
+        axis,
+        r,
+        k,
+        e1,
+        e2,
+        ..
+    } = cone
+    else {
+        return None;
+    };
+    // The round surface: its center on the axis, and the circle its points
+    // keep `small` from (a sphere's, of radius 0, is its center).
+    let (center, big, small) = match round {
+        Domain::Sphere(ball) => (ball.center, 0.0, ball.r),
+        Domain::Torus(grid) => {
+            if grid.axis.cross(axis).length() > 1e-9 {
+                return None;
+            }
+            (grid.center, grid.big, grid.small)
+        }
+        _ => return None,
+    };
+    let d = center - origin;
+    let c = d.dot(axis);
+    if (d - axis * c).length() > t {
+        return None;
+    }
+    // At height h from the center the cone's radius is s + k h + big with
+    // s = r + k c − big, and its circle lies on the round surface where
+    // (s + k h)² + h² = small².
+    let s = r + k * c - big;
+    let qa = 1.0 + k * k;
+    let disc = small * small * qa - s * s;
+    // The circle at height h, on the cone's own nappe, its radius positive:
+    // one shrunk to its apex is a point, no curve.
+    let circle = |h: f64| {
+        let rho = s + k * h + big;
+        (rho > t).then(|| Span::Arc {
+            center: center + axis * h,
+            a: e1 * rho,
+            b: e2 * rho,
+            start: 0.0,
+            sweep: TAU,
+        })
+    };
+    let mut out = Coaxial {
+        crossings: Vec::new(),
+        touching: None,
+    };
+    if disc < -(2.0 * small * t) {
+        // Apart.
+    } else if disc <= 0.0 || 2.0 * disc.sqrt() / qa.sqrt() <= t {
+        // Touching: the two circles one, within the tolerance.
+        out.touching = circle(-s * k / qa);
+    } else {
+        out.crossings = [-1.0, 1.0]
+            .iter()
+            .filter_map(|&sign| circle((-s * k + sign * disc.sqrt()) / qa))
+            .collect();
+    }
+    Some(out)
+}
+
+/// Where `g` only touches `face`'s surface along `circle` (ADR 0033
+/// delivery 3.3): g's surface leaves the face's on one side, in a sliver
+/// of the other solid's section that ends on the circle. Where g's face
+/// goes on to both sides of the circle, the sliver's two curves bound
+/// nothing and none is kept; where the circle is g's edge (a dome on a
+/// drum), its one curve is, run with the other solid on its left, for the
+/// side g leaves the face to.
+fn touching(
+    circle: &Span,
+    face: &CFace,
+    g: &CFace,
+    region: &CurvedRegion,
+    tol: Tolerance,
+) -> Result<Vec<(Trim, Reach)>, BooleanError> {
+    let t = tol.linear();
+    let mut out = Vec::new();
+    for (part, _) in inside_parts(circle, face, g, region, tol)? {
+        let at = part.point(0.5);
+        let Ok(along) = part.derivative(0.5).normalized() else {
+            continue;
+        };
+        let nf = face.domain.normal(at);
+        // Square to the circle, along the surfaces: on the part's left.
+        let left = nf.cross(along);
+        // A ten-thousandth of the circle's radius: well past the tolerance,
+        // small beside the surfaces' bends.
+        let radius = match *circle {
+            Span::Arc { a, .. } => a.length(),
+            _ => 0.0,
+        };
+        let step = (1e-4 * radius).max(1e3 * t);
+        // Which way g's face goes from the circle, and a point of g's
+        // surface there.
+        let into = |sign: f64| {
+            let q = g.domain.flat(at + left * (sign * step));
+            Point2::new(q[0], q[1]).is_ok_and(|q| inside_face(&g.domain, region, q, tol))
+        };
+        // Going on to both sides, the sliver's two curves cancel.
+        let up = match (into(1.0), into(-1.0)) {
+            (true, false) => 1.0,
+            (false, true) => -1.0,
+            _ => continue,
+        };
+        let on_g = g.domain.lift(g.domain.flat(at + left * (up * step)));
+        // The side of the face g leaves it to, and whether the sliver
+        // between them, toward the circle, is inside g's solid: it lies
+        // beyond g's surface from the face's.
+        let dev = height(&face.domain, on_g).signum();
+        if dev == 0.0 {
+            continue;
+        }
+        let beyond = dev * nf.dot(g.domain.normal(at));
+        // The other solid on the part's left: toward the circle (against
+        // `up`) when the sliver is inside it, away from it otherwise.
+        let toward = if beyond < 0.0 { -up } else { up };
+        let part = if toward < 0.0 { part.reversed() } else { part };
+        let side = if dev < 0.0 {
+            Reach::Inner
+        } else {
+            Reach::Outer
+        };
+        out.push((trim_on(&face.domain, &part)?, side));
+    }
+    Ok(out)
 }
 
 /// The heights along a cone's axis that two faces span, its apex among
@@ -1972,29 +2216,54 @@ fn section(
     })
 }
 
-/// A point inside a face's region, in space: a little to the left of one
-/// of its trims' middles, where the region holds it.
-fn interior_point(domain: &Domain, region: &CurvedRegion, tol: Tolerance) -> Option<Point3> {
+/// Points inside a face's region, in space: a little to the left of its
+/// trims at a quarter, half and three quarters of their length, where the
+/// region holds them.
+fn interior_points(domain: &Domain, region: &CurvedRegion, tol: Tolerance) -> Vec<Point3> {
+    let mut out = Vec::new();
     for trim in region.contours().iter().flatten() {
-        let (p, q) = (trim.point(0.5), trim.point(0.5001));
-        let (dx, dy) = (q.x() - p.x(), q.y() - p.y());
-        let len = dx.hypot(dy);
-        if len == 0.0 {
-            continue;
-        }
-        let size = (trim.start() - trim.end()).length().max(len * 1e4);
-        for step in [1e-3, 1e-5, 1e-7] {
-            let probe = Point2::new(
-                p.x() - dy / len * step * size,
-                p.y() + dx / len * step * size,
-            )
-            .ok()?;
-            if region.contains(probe, tol) == arq_geometry::Containment::Inside {
-                return Some(domain.lift([probe.x(), probe.y()]));
+        for at in [0.5, 0.25, 0.75] {
+            let (p, q) = (trim.point(at), trim.point(at + 1e-4));
+            let (dx, dy) = (q.x() - p.x(), q.y() - p.y());
+            let len = dx.hypot(dy);
+            if len == 0.0 {
+                continue;
+            }
+            let size = (trim.start() - trim.end()).length().max(len * 1e4);
+            for step in [1e-3, 1e-5, 1e-7] {
+                let Ok(probe) = Point2::new(
+                    p.x() - dy / len * step * size,
+                    p.y() + dx / len * step * size,
+                ) else {
+                    continue;
+                };
+                if region.contains(probe, tol) == arq_geometry::Containment::Inside {
+                    out.push(domain.lift([probe.x(), probe.y()]));
+                    break;
+                }
             }
         }
     }
-    None
+    out
+}
+
+/// Of `points`, the one farthest from the other solid's surfaces, so that a
+/// ray from it tells inside from outside: a point where the solids only
+/// touch (a ball in a tube of its size, at the tube's middle) tells
+/// nothing (ADR 0033 delivery 3.3).
+fn clearest(points: impl IntoIterator<Item = Point3>, other: &CSolid) -> Option<Point3> {
+    let clearance = |p: Point3| {
+        other
+            .faces
+            .iter()
+            .map(|g| height(&g.domain, p).abs())
+            .fold(f64::INFINITY, f64::min)
+    };
+    points
+        .into_iter()
+        .map(|p| (clearance(p), p))
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, p)| p)
 }
 
 /// Points along a face's loops.
@@ -2994,6 +3263,15 @@ fn repole(own: &mut CSolid, other: &[CFace], tol: Tolerance) -> Result<(), Boole
             {
                 points.extend(samples(&circle));
             }
+            if let Some(found) = coaxial(&face.domain, &g.domain, t) {
+                points.extend(
+                    found
+                        .crossings
+                        .iter()
+                        .chain(&found.touching)
+                        .flat_map(samples),
+                );
+            }
         }
         face.domain = Domain::Sphere(sphere_image(ball.center, ball.r, ball.sigma < 0.0, &points));
         let trims: Vec<Trim> = face
@@ -3116,3 +3394,7 @@ mod sphere_tests;
 #[cfg(test)]
 #[path = "boolean_torus_tests.rs"]
 mod torus_tests;
+
+#[cfg(test)]
+#[path = "boolean_coaxial_tests.rs"]
+mod coaxial_tests;

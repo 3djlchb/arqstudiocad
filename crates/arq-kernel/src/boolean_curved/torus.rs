@@ -8,9 +8,10 @@
 //!
 //! - **Its circles are lines there:** a circle round the axis (a plane
 //!   across it cuts the torus in two) is `y` constant; a circle round the
-//!   tube (a plane through the axis cuts it in two) is `x` constant. Other
-//!   curves (a plane at an angle, or along the axis off it, cuts a quartic)
-//!   are refused until delivery 4.
+//!   tube (a plane through the axis cuts it in two) is `x` constant; a
+//!   cylinder or a cone on the axis cuts it in circles round the axis too
+//!   (delivery 3.3). Other curves (a plane at an angle, or along the axis
+//!   off it, cuts a quartic) are refused until delivery 4.
 //! - **Two seams:** a region crossing the window's edges is closed along
 //!   them. Which side of an edge is inside follows from the way each curve
 //!   crosses it, the region on its left; an edge no curve crosses is inside
