@@ -1,6 +1,6 @@
 # 0050. Model space overlays: viewport controls, view cube, navigation bar and the custom mark
 
-Date: 2026-12-09 · Status: Proposed · Builds on [0030](0030-wireframe-views.md) (the preset views) and [0034](0034-gpu-viewport-direct-path.md) D3–D4 (overlays drawn by both painters) · Amends [0030](0030-wireframe-views.md) D6 (orbit moves into this ADR's last delivery)
+Date: 2026-12-09 · Status: Accepted (maintainer, 2026-12-10, after its five deliveries) · Builds on [0030](0030-wireframe-views.md) (the preset views) and [0034](0034-gpu-viewport-direct-path.md) D3–D4 (overlays drawn by both painters) · Amends [0030](0030-wireframe-views.md) D6 (orbit moves into this ADR's last delivery)
 
 ## Context
 
