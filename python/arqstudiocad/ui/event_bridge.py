@@ -34,6 +34,7 @@ from arqstudiocad.events import (
     OptionsChanged,
     SelectionChanged,
     TransparencyDisplayChanged,
+    ViewportsChanged,
     WorkFinished,
     WorkStarted,
 )
@@ -66,6 +67,7 @@ class QtEventBridge(QObject):
     transparency_display_changed = Signal(object)
     navigation_display_changed = Signal(object)
     menu_bar_changed = Signal(object)
+    viewports_changed = Signal(object)
     work_started = Signal(object)
     work_finished = Signal(object)
 
@@ -95,6 +97,7 @@ class QtEventBridge(QObject):
             TransparencyDisplayChanged: self.transparency_display_changed,
             NavigationDisplayChanged: self.navigation_display_changed,
             MenuBarChanged: self.menu_bar_changed,
+            ViewportsChanged: self.viewports_changed,
             WorkStarted: self.work_started,
             WorkFinished: self.work_finished,
         }

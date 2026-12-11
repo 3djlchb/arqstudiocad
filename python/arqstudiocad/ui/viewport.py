@@ -116,6 +116,7 @@ from arqstudiocad.core import (
     CadDocument,
     CadEllipse,
     CadError,
+    CadGridSnap,
     CadGrip,
     CadRectangle,
     CadSnap,
@@ -232,6 +233,11 @@ _NO_TRACKING = (False, False, False)
 ACQUIRE_MS = 400
 #: Half the size of an acquired point's plus sign, in logical pixels.
 ACQUIRED_PIXELS = 4
+#: A tiled viewport's frame (ADR 0052 D4, mockup C): the current one's in
+#: the selection blue of a dark and of a light theme, the others' grey.
+FRAME_DARK: RGBA = (10, 155, 224, 255)
+FRAME_LIGHT: RGBA = (11, 111, 166, 255)
+FRAME_IDLE: RGBA = (74, 85, 96, 255)
 #: Half the side of a grip, in logical pixels (AutoCAD's GRIPSIZE is 5).
 GRIP_PIXELS = 5
 #: The hot grip, the one being edited (AutoCAD's red).
@@ -425,22 +431,33 @@ class Viewport(QWidget):
     #: A viewport control was clicked (ADR 0050 D2): which menu of
     #: ``view_cube.MENUS``, and where it opens, in global coordinates.
     menu_requested = Signal(str, QPoint)
+    #: A click in a tiled viewport not current (ADR 0052 D4): it asks to
+    #: become current, and the click does nothing else.
+    activate_requested = Signal()
 
     def __init__(
         self,
         document: CadDocument,
         parent: QWidget | None = None,
         drafting: Drafting | None = None,
+        viewport: int | None = None,
     ) -> None:
         super().__init__(parent)
         self.document = document
         self.drafting = drafting
-        self.view = CadView(document, 1, 1)
+        #: The drawing's tiled viewport shown (ADR 0052), or ``None``: its
+        #: current one, whichever it is.
+        self.viewport_id = viewport
+        #: Whether it is the current viewport, and whether it is framed,
+        #: one of several (ADR 0052 D4).
+        self._current = True
+        self._framed = False
+        self.view = CadView(document, 1, 1, viewport)
         self.view.set_linetype_glyphs(linetype_shape_glyphs(document))
         # The grid under the drawing, as the drawing's settings say (02.18).
         self.view.grid_colors = grid_colors(self.view.background)
-        #: The drawing's grid and snap, read again when they change.
-        self._grid_snap = document.grid_snap
+        #: This viewport's grid and snap, read again when they change.
+        self._grid_snap = self._read_grid_snap()
         # LWDEFAULT in millimetres and the display scale, the user's
         # (Options, ADR 0047 D2), for when the drawing shows lineweights.
         self._lineweights = (LINEWEIGHT_DEFAULT_MM, 1.0)
@@ -1158,6 +1175,9 @@ class Viewport(QWidget):
         self._redraw()
 
     def wheelEvent(self, event: QWheelEvent) -> None:  # noqa: N802 (Qt API)
+        if not self._current:
+            event.accept()
+            return
         notches = event.angleDelta().y() / 120
         if notches:
             x, y = self._physical(event.position())
@@ -1169,6 +1189,12 @@ class Viewport(QWidget):
         event.accept()
 
     def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802 (Qt API)
+        if not self._current:
+            # A click only makes it current, as AutoCAD's (ADR 0052 D4).
+            if event.button() == Qt.MouseButton.LeftButton:
+                self.activate_requested.emit()
+            event.accept()
+            return
         if event.button() == Qt.MouseButton.LeftButton:
             found = self.control_at(event.position())
             if found is not None:
@@ -1256,6 +1282,9 @@ class Viewport(QWidget):
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802 (Qt API)
+        if not self._current:
+            event.accept()
+            return
         position = event.position()
         left = bool(event.buttons() & Qt.MouseButton.LeftButton)
         if self._orbit_at is not None:
@@ -1312,6 +1341,9 @@ class Viewport(QWidget):
             self.update()
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802 (Qt API)
+        if not self._current:
+            event.accept()
+            return
         if event.button() == Qt.MouseButton.LeftButton and self._zoom_from is not None:
             self._zoom_from = None
             if not self._over_control(event.position()):
@@ -1387,6 +1419,9 @@ class Viewport(QWidget):
         super().mouseReleaseEvent(event)
 
     def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:  # noqa: N802 (Qt API)
+        if not self._current:
+            event.accept()
+            return
         if event.button() == Qt.MouseButton.MiddleButton:
             self.zoom_extents()
             event.accept()
@@ -1409,6 +1444,8 @@ class Viewport(QWidget):
 
     def contextMenuEvent(self, event: QContextMenuEvent) -> None:  # noqa: N802 (Qt API)
         event.accept()
+        if not self._current:
+            return
         held = Qt.KeyboardModifier.ShiftModifier | Qt.KeyboardModifier.ControlModifier
         if event.reason() == QContextMenuEvent.Reason.Mouse and event.modifiers() & held:
             self.snap_menu_requested.emit(event.globalPos())
@@ -1608,8 +1645,37 @@ class Viewport(QWidget):
         """The drawing's grid and snap changed (02.18): the grid drawn
         again, the crosshair along the snap's axes."""
         if self.document.is_open:
-            self._grid_snap = self.document.grid_snap
+            self._grid_snap = self._read_grid_snap()
         self._redraw()
+
+    def _read_grid_snap(self) -> CadGridSnap:
+        """This viewport's grid and snap (ADR 0052 D2)."""
+        if self.viewport_id is None:
+            return self.document.grid_snap
+        return self.document.grid_snap_of(self.viewport_id)
+
+    @property
+    def current(self) -> bool:
+        """Whether this is the drawing's current viewport (ADR 0052 D4)."""
+        return self._current
+
+    def set_tiled(self, current: bool, framed: bool) -> None:
+        """Shows it as one of the drawing's tiled viewports: the current one
+        with the controls, the cube and the bar, the others with their
+        controls' words dimmed and nothing else; framed when there are
+        several, the current one's frame lit (ADR 0052 D4)."""
+        if (current, framed) == (self._current, self._framed):
+            return
+        self._current, self._framed = current, framed
+        if not current:
+            self._control_hover = None
+            self._move_crosshair(None)
+            self._set_hover(None)
+            self.setCursor(Qt.CursorShape.ArrowCursor)
+        else:
+            self.setCursor(self._rest_cursor())
+        self._controls = None
+        self.update()
 
     @property
     def crosshair_axes(self) -> tuple[float, float]:
@@ -2141,7 +2207,22 @@ class Viewport(QWidget):
             self._aperture_items(out, crosshair)
         if self._show_cube or self._show_bar or self._show_controls:
             out.items.extend(self._navigation().items)
+        if self._framed:
+            out.items.append(self._frame())
         return out
+
+    def _frame(self) -> Stroke:
+        """A tiled viewport's frame (ADR 0052 D4, mockup C): the current
+        one's lit and wider."""
+        width = 2.0 if self._current else 1.0
+        if self._current:
+            color = FRAME_LIGHT if palette_theme(self.palette()) == "light" else FRAME_DARK
+        else:
+            color = FRAME_IDLE
+        inset = width / 2
+        right, bottom = self.width() - inset, self.height() - inset
+        corners = ((inset, inset), (right, inset), (right, bottom), (inset, bottom))
+        return Stroke(corners, color, width, closed=True)
 
     # The view cube and the navigation bar (ADR 0050)
 
@@ -2162,22 +2243,27 @@ class Viewport(QWidget):
             panning=self._panning,
             orbiting=self._orbiting,
             zooming=self._zooming,
-            cube=self._show_cube,
-            bar=self._show_bar,
+            cube=self._show_cube and self._current,
+            bar=self._show_bar and self._current,
             brackets=(
-                bracket_words(self.view.view, self._visual_style, named)
+                # The current viewport's controls end in the layouts' bracket.
+                (*bracket_words(self.view.view, self._visual_style, named), "")
+                if self._show_controls and self._current
+                else bracket_words(self.view.view, self._visual_style, named)
                 if self._show_controls
                 else ()
             ),
             menu=self._open_menu,
+            dim=not self._current,
         )
         if self._controls is None or self._controls[0] != state:
             self._controls = (state, navigation_controls(state, self.font()))
         return self._controls[1]
 
     def control_at(self, position: QPointF) -> Hit | None:
-        """The cube's or the bar's control under ``position``, if any."""
-        if not (self._show_cube or self._show_bar or self._show_controls):
+        """The cube's or the bar's control under ``position``, if any: none
+        but in the current viewport."""
+        if not self._current or not (self._show_cube or self._show_bar or self._show_controls):
             return None
         return control_hit(self._navigation().hits, (position.x(), position.y()))
 

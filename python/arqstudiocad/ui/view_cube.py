@@ -44,8 +44,10 @@ type Target = (
     | tuple[Literal["look"], Look]
     | tuple[Literal["home", "pan", "zoom", "orbit"], None]
 )
-#: The viewport controls' menus, in their order from the left (ADR 0050 D2).
-MENUS = ("controls", "view", "style")
+#: The viewport controls' menus, in their order from the left (ADR 0050
+#: D2), the tiled viewports' layouts last, in the current viewport only
+#: (ADR 0052 D5).
+MENUS = ("controls", "view", "style", "vports")
 
 #: Half the cube's side, in logical pixels (a side of about 60, ADR 0050 D3).
 CUBE_HALF = 30.0
@@ -82,6 +84,11 @@ BRACKET_TEXT = 12.0
 #: the cursor is on them; then on a light one.
 BRACKET_DARK = ((207, 214, 222, 255), (255, 255, 255, 255))
 BRACKET_LIGHT = ((61, 67, 75, 255), (0, 0, 0, 255))
+#: How opaque a tiled viewport's words are when it is not current (ADR
+#: 0052 D4, mockup C's 0.7), 0 to 255.
+DIM_ALPHA = 178
+#: The side of the window drawn in the layouts' bracket, in logical pixels.
+LAYOUTS_ICON = 13.0
 #: The orange of what is current or the user's (ADR 0050 D1).
 ORANGE = (255, 138, 31)
 #: How opaque the current face's orange is (ADR 0050 D3), a hovered face's,
@@ -305,6 +312,9 @@ class State:
     brackets: tuple[str, ...] = ()
     #: The menu open now, its bracket lit.
     menu: str | None = None
+    #: A tiled viewport not current (ADR 0052 D4): its words dimmed and
+    #: nothing to click.
+    dim: bool = False
 
 
 def cube_center(width: float) -> XY:
@@ -333,10 +343,23 @@ def _brackets(out: Controls, state: State, font: QFont) -> None:
     [2D Wireframe]``: words over the drawing, each opening its menu."""
     light = _lightness(state.background) > 127.5
     normal, lit = BRACKET_LIGHT if light else BRACKET_DARK
+    if state.dim:
+        normal = (*normal[:3], DIM_ALPHA)
     text_font = _font(font, BRACKET_TEXT, QFont.Weight.Normal)
     height = QFontMetricsF(text_font).height()
     (x, y), (px, py) = BRACKETS_AT, BRACKET_PADDING
-    for menu, words in zip(MENUS, state.brackets, strict=True):
+    for menu, words in zip(MENUS, state.brackets, strict=False):
+        if menu == "vports":
+            on = state.menu == menu or state.hover == ("menu", menu)
+            width = _layouts_bracket(out, (x + px, y + py), height, lit if on else normal, state)
+            box = (
+                (x, y),
+                (x + width + 2 * px, y),
+                (x + width + 2 * px, y + height + 2 * py),
+                (x, y + height + 2 * py),
+            )
+            out.hits.append(Hit(("menu", menu), box, tip=tr("Viewports")))
+            break
         width = QFontMetricsF(text_font).horizontalAdvance(words)
         on = state.menu == menu or state.hover == ("menu", menu)
         # A custom view's bracket starts with the custom mark (ADR 0050 D2).
@@ -360,8 +383,49 @@ def _brackets(out: Controls, state: State, font: QFont) -> None:
             (x + width + 2 * px, y + height + 2 * py),
             (x, y + height + 2 * py),
         )
-        out.hits.append(Hit(("menu", menu), box))
+        if not state.dim:
+            out.hits.append(Hit(("menu", menu), box))
         x += width + 2 * px + BRACKET_GAP
+
+
+def _layouts_bracket(out: Controls, at: XY, height: float, color: RGBA, state: State) -> float:
+    """The layouts' bracket, ``[▦▾]`` (mockup C): a window in four, an
+    arrow, between brackets drawn as lines; returns its width."""
+    x, y = at
+    middle = y + height / 2
+    half = LAYOUTS_ICON / 2
+    top, bottom = middle - half, middle + half
+
+    def bracket(left: float, inward: float) -> None:
+        out.items.append(
+            Stroke(
+                ((left + inward, top), (left, top), (left, bottom), (left + inward, bottom)),
+                color,
+                1.2,
+            )
+        )
+
+    bracket(x + 1.0, 3.0)
+    left = x + 6.0
+    window = (
+        (left, top + 2),
+        (left + LAYOUTS_ICON, top + 2),
+        (left + LAYOUTS_ICON, bottom - 2),
+        (left, bottom - 2),
+    )
+    out.items.append(Stroke(window, color, 1.5, closed=True))
+    across = left + LAYOUTS_ICON / 2
+    out.items.append(Stroke(((across, top + 2), (across, bottom - 2)), color, 1.5))
+    out.items.append(Stroke(((left, middle), (left + LAYOUTS_ICON, middle)), color, 1.5))
+    arrow = left + LAYOUTS_ICON + 3.0
+    out.items.append(
+        Polygon(
+            ((arrow, middle - 1.5), (arrow + 6.0, middle - 1.5), (arrow + 3.0, middle + 2.0)), color
+        )
+    )
+    end = arrow + 9.0
+    bracket(end, -3.0)
+    return end + 1.0 - x
 
 
 def hit(hits: Sequence[Hit], at: XY) -> Hit | None:

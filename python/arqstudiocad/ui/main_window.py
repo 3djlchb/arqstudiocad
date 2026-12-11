@@ -79,6 +79,7 @@ from arqstudiocad.events import (
     OptionsChanged,
     SelectionChanged,
     TransparencyDisplayChanged,
+    ViewportsChanged,
     WorkStarted,
 )
 from arqstudiocad.i18n import available_languages, current_language, set_language, tr
@@ -121,6 +122,7 @@ from arqstudiocad.ui.drafting_settings_dialog import (
 from arqstudiocad.ui.event_bridge import QtEventBridge
 from arqstudiocad.ui.history_panel import HistoryPanel
 from arqstudiocad.ui.layers_panel import LayersPanel
+from arqstudiocad.ui.model_space import ModelSpace
 from arqstudiocad.ui.options_dialog import (
     Options,
     OptionsDialog,
@@ -141,9 +143,11 @@ from arqstudiocad.ui.snap_menu import snap_menu
 from arqstudiocad.ui.theme import THEME_SETTING, THEMES, Theme, apply_theme, as_theme, theme_title
 from arqstudiocad.ui.viewport import GPU_VIEWPORT_ENV, Viewport, window_system
 from arqstudiocad.ui.viewport_menus import (
+    LayoutsPanel,
     ViewPanel,
     controls_menu,
     display_titles,
+    layout_of,
     style_menu,
     view_title,
 )
@@ -249,7 +253,13 @@ class MainWindow(QMainWindow):
                 }
             )
             self._restore_drafting(settings)
+        #: Each open drawing's current viewport, the one commands use.
         self.viewports: dict[int, Viewport] = {}
+        #: Each open drawing's tab: its tiled viewports (ADR 0052).
+        self.model_spaces: dict[int, ModelSpace] = {}
+        #: The point, object or selection a command asks for now, given to
+        #: the current viewport, and to the next if another becomes current.
+        self._prompt: CommandPrompt | None = None
         self.ui = (
             ui
             if ui is not None
@@ -406,6 +416,7 @@ class MainWindow(QMainWindow):
         ):
             settings_action.triggered.connect(lambda: self.show_drafting_settings(SNAP_GRID_TAB))
         self.events.grid_snap_changed.connect(self._on_grid_snap_changed)
+        self.events.viewports_changed.connect(self._on_viewports_changed)
         # Running snaps (F3) and ORTHO (F8): the window gets their shortcuts.
         self.drafting_bar = DraftingBar(self.session.drafting, self.events)
         self.statusBar().addPermanentWidget(self.drafting_bar)
@@ -771,8 +782,35 @@ class MainWindow(QMainWindow):
     # Viewports: one per open document; the active one is shown.
 
     def viewport_for(self, document: CadDocument) -> ViewControl | None:
-        """The view of ``document``, for commands such as ZOOM."""
+        """The current view of ``document``, for commands such as ZOOM."""
         return self.viewports.get(document.id)
+
+    def _panes(self, document_id: int | None = None) -> list[Viewport]:
+        """Every view of every drawing, or of the drawing ``document_id``."""
+        return [
+            pane
+            for key, space in self.model_spaces.items()
+            if document_id is None or key == document_id
+            for pane in space.pane_list()
+        ]
+
+    def _on_viewports_changed(self, event: ViewportsChanged) -> None:
+        """A drawing's viewports changed (ADR 0052): shown again as it
+        keeps them, a command's prompt given to the current one, the
+        selection and grips to the new ones."""
+        space = self.model_spaces.get(event.document_id)
+        if space is None:
+            return
+        was = self.viewports.get(event.document_id)
+        selected = was.selected if was is not None else ()
+        for pane in space.arrange():
+            pane.show_selection(selected)
+        current = space.current
+        self.viewports[event.document_id] = current
+        if current is not was and self._prompt is not None:
+            self._on_command_prompt(self._prompt)
+        self._refresh_grips()
+        self._show_view(current)
 
     def _document(self, document_id: int) -> CadDocument | None:
         return next((d for d in self.session.documents if d.id == document_id), None)
@@ -805,7 +843,17 @@ class MainWindow(QMainWindow):
         document = self._document(event.document_id)
         if document is None or event.document_id in self.viewports:
             return
-        viewport = Viewport(document, drafting=self.session.drafting)
+        space = ModelSpace(document, partial(self._make_pane, document))
+        self.model_spaces[event.document_id] = space
+        self.viewports[event.document_id] = space.current
+        self.tabs.addTab(space, document.name)
+        self._show_tabs_strip()
+        self._update_tab_titles()
+
+    def _make_pane(self, document: CadDocument, viewport_id: int | None) -> Viewport:
+        """A view of ``document``'s tiled viewport ``viewport_id`` (ADR
+        0052), styled and connected as every viewport is."""
+        viewport = Viewport(document, drafting=self.session.drafting, viewport=viewport_id)
         self._style_viewport(viewport)
         viewport.gpu_presented.connect(self._gpu_presented)
         viewport.gpu_stopped.connect(self._gpu_stopped)
@@ -856,10 +904,11 @@ class MainWindow(QMainWindow):
         viewport.menu_requested.connect(
             lambda name, at: self._open_viewport_menu(viewport, name, at)
         )
-        self.viewports[event.document_id] = viewport
-        self.tabs.addTab(viewport, document.name)
-        self._show_tabs_strip()
-        self._update_tab_titles()
+        if viewport_id is not None:
+            viewport.activate_requested.connect(
+                lambda: self.session.set_current_viewport(document, viewport_id)
+            )
+        return viewport
 
     def _on_context_requested(
         self, viewport: Viewport, document: CadDocument, at: QPoint, keyboard: bool = False
@@ -928,15 +977,13 @@ class MainWindow(QMainWindow):
 
     def _on_grid_snap_changed(self, event: GridSnapChanged) -> None:
         """A drawing's grid changed: its viewports draw it again."""
-        for viewport in self.viewports.values():
-            if viewport.document.id == event.document_id:
-                viewport.show_grid()
+        for viewport in self._panes(event.document_id):
+            viewport.show_grid()
 
     def _on_lineweight_display_changed(self, event: LineweightDisplayChanged) -> None:
         """A drawing shows or hides its lineweights: its viewports draw again."""
-        for viewport in self.viewports.values():
-            if viewport.document.id == event.document_id:
-                viewport.show_lineweights()
+        for viewport in self._panes(event.document_id):
+            viewport.show_lineweights()
 
     def _restore_drafting(self, settings: QSettings) -> None:
         """The running snaps the user left on and chosen, if kept."""
@@ -1037,7 +1084,7 @@ class MainWindow(QMainWindow):
         """Transparency shown or hidden: kept, and every viewport follows."""
         if self._settings is not None:
             self._settings.setValue(TRANSPARENCY_SETTING, event.shown)
-        for viewport in self.viewports.values():
+        for viewport in self._panes():
             viewport.show_transparency(event.shown)
 
     def _on_navigation_display_changed(self, event: NavigationDisplayChanged) -> None:
@@ -1048,7 +1095,7 @@ class MainWindow(QMainWindow):
         if self._settings is not None:
             for field, key in DISPLAY_SETTINGS.items():
                 self._settings.setValue(key, getattr(shown, field))
-        for viewport in self.viewports.values():
+        for viewport in self._panes():
             viewport.show_navigation(*shown)
         self._show_navigation_state()
 
@@ -1095,6 +1142,14 @@ class MainWindow(QMainWindow):
                 lambda name: self._edit_named_views(document, lambda d: d.delete_named_view(name))
             )
             menu = panel
+        elif name == "vports":
+            document = viewport.document
+            tiles = [(*low, *high) for _, low, high in document.viewports]
+            layouts = LayoutsPanel(layout_of(tiles), self)
+            layouts.layout_chosen.connect(
+                lambda layout: self.session.apply_viewport_layout(document, layout)
+            )
+            menu = layouts
         else:
             menu = style_menu(self, viewport.visual_style, viewport.set_visual_style)
         viewport.set_open_menu(name)
@@ -1166,9 +1221,9 @@ class MainWindow(QMainWindow):
                 self._sentinel.disarm()
             self.choose_renderer()
         elif "antialias" in keys:
-            for viewport in self.viewports.values():
+            for viewport in self._panes():
                 self._give_renderer(viewport)
-        for viewport in self.viewports.values():
+        for viewport in self._panes():
             self._style_viewport(viewport)
         self.command_window.set_text_color(values.command_line_color)
         if keys:
@@ -1250,7 +1305,7 @@ class MainWindow(QMainWindow):
         self._renderer = choice
         if not choice.quiet:
             self.runner.context.message(choice.message())
-        for viewport in self.viewports.values():
+        for viewport in self._panes():
             self._give_renderer(viewport)
 
     def _give_renderer(self, viewport: Viewport) -> None:
@@ -1317,20 +1372,21 @@ class MainWindow(QMainWindow):
         active = self.session.active
         editing = active is not None and self.session.block_editor_of(active) is not None
         self.workspaces.set_context(BLOCK_EDITOR if editing else None)
-        viewport = None if event.document_id is None else self.viewports.get(event.document_id)
-        if viewport is None:
+        space = None if event.document_id is None else self.model_spaces.get(event.document_id)
+        if space is None:
             self._stack.setCurrentWidget(self._welcome)
             self._coordinates.clear()
             return
         self._stack.setCurrentWidget(self.tabs)
-        self.tabs.setCurrentWidget(viewport)
+        self.tabs.setCurrentWidget(space)
 
     def _on_document_closed(self, event: DocumentClosed) -> None:
-        viewport = self.viewports.pop(event.document_id, None)
-        if viewport is not None:
-            self.tabs.removeTab(self.tabs.indexOf(viewport))
+        self.viewports.pop(event.document_id, None)
+        space = self.model_spaces.pop(event.document_id, None)
+        if space is not None:
+            self.tabs.removeTab(self.tabs.indexOf(space))
             self._show_tabs_strip()
-            viewport.deleteLater()
+            space.deleteLater()
 
     def _budget_in_palettes(self) -> None:
         """An arrangement saved before the Budget panel became a palette
@@ -1400,23 +1456,23 @@ class MainWindow(QMainWindow):
         self.tabs_strip.setVisible(self.tabs.count() > 0)
 
     def _on_tab_chosen(self, index: int) -> None:
-        viewport = self.tabs.widget(index)
-        if isinstance(viewport, Viewport) and viewport.document.is_open:
-            self.session.activate(viewport.document)
-            self._show_view(viewport)
+        space = self.tabs.widget(index)
+        if isinstance(space, ModelSpace) and space.document.is_open:
+            self.session.activate(space.document)
+            self._show_view(space.current)
 
     def _on_tab_close_requested(self, index: int) -> None:
-        viewport = self.tabs.widget(index)
-        if isinstance(viewport, Viewport):
-            self.session.activate(viewport.document)
+        space = self.tabs.widget(index)
+        if isinstance(space, ModelSpace):
+            self.session.activate(space.document)
             self.command_actions.run("CLOSE")
 
     def _update_tab_titles(self, event: Event | None = None) -> None:
-        for viewport in self.viewports.values():
-            document = viewport.document
+        for space in self.model_spaces.values():
+            document = space.document
             if not document.is_open:
                 continue
-            index = self.tabs.indexOf(viewport)
+            index = self.tabs.indexOf(space)
             self.tabs.setTabText(index, document.name + ("*" if document.is_modified else ""))
             path = document.path
             self.tabs.setTabToolTip(index, str(path) if path is not None else document.name)
@@ -1502,16 +1558,18 @@ class MainWindow(QMainWindow):
         return False
 
     def _on_document_changed(self, event: DocumentChanged) -> None:
-        viewport = self.viewports.get(event.document_id)
-        if viewport is not None:
+        for viewport in self._panes(event.document_id):
             viewport.apply(event.changes)
         self._refresh_grips()
 
     def _on_command_prompt(self, event: CommandPrompt) -> None:
-        """A point prompt lets the active viewport pick the point."""
+        """A point prompt lets the active drawing's current viewport pick
+        the point; another made current takes the prompt over (ADR 0052 D4)."""
+        self._prompt = event
         active = self.session.active
-        for document_id, viewport in self.viewports.items():
-            here = active is not None and document_id == active.id
+        current = self.viewports.get(active.id) if active is not None else None
+        for viewport in self._panes():
+            here = viewport is current
             if event.point and here:
                 viewport.ask_point(
                     event.base,
@@ -1537,13 +1595,13 @@ class MainWindow(QMainWindow):
     def _end_point_prompts(self, event: Event) -> None:
         """The command ended: no point is asked for, and what object snap
         tracking acquired is let go."""
-        for viewport in self.viewports.values():
+        self._prompt = None
+        for viewport in self._panes():
             viewport.end_point()
             viewport.clear_tracking()
 
     def _on_selection_changed(self, event: SelectionChanged) -> None:
-        viewport = self.viewports.get(event.document_id)
-        if viewport is not None:
+        for viewport in self._panes(event.document_id):
             viewport.show_selection(event.entity_ids)
         self._refresh_grips()
 
@@ -1563,11 +1621,11 @@ class MainWindow(QMainWindow):
         but a grip edit."""
         idle = self.runner.active in (None, "GRIP")
         for document in self.session.documents:
-            viewport = self.viewports.get(document.id)
-            if viewport is None or not document.is_open:
+            if document.id not in self.model_spaces or not document.is_open:
                 continue
             grips = tuple(shown_grips(self.session, document)) if idle else ()
-            viewport.show_grips(grips, self._hot_grip if idle else None)
+            for viewport in self._panes(document.id):
+                viewport.show_grips(grips, self._hot_grip if idle else None)
 
     def _show_coordinates(self, x: float, y: float) -> None:
         self._coordinates.setText(f"{x:.4f}, {y:.4f}")
@@ -1575,7 +1633,7 @@ class MainWindow(QMainWindow):
     def _show_view(self, viewport: Viewport) -> None:
         """Outside the plan the status bar says what waits for it, beside
         the cursor's coordinates (ADR 0030 D4)."""
-        if viewport is not self.tabs.currentWidget():
+        if viewport is not self._shown_viewport():
             return
         self._coordinates.clear()
         if viewport.in_plan:
@@ -1583,6 +1641,11 @@ class MainWindow(QMainWindow):
         else:
             title = view_title(viewport.view_name)
             self._view_notice.setText(tr("{view}: snaps, ORTHO and grips in plan only", view=title))
+
+    def _shown_viewport(self) -> Viewport | None:
+        """The current viewport of the drawing whose tab is shown."""
+        space = self.tabs.currentWidget()
+        return space.current if isinstance(space, ModelSpace) else None
 
     def _update_title(self, event: Event | None = None) -> None:
         """``name* — App``: the active drawing, starred while modified."""

@@ -10,7 +10,7 @@ from pytestqt.qtbot import QtBot
 from ui_fakes import QuietUi
 
 from arqstudiocad.ui.main_window import MainWindow
-from arqstudiocad.ui.viewport import Viewport
+from arqstudiocad.ui.model_space import ModelSpace
 from arqstudiocad.workspaces import LAYOUTS, Layout
 
 
@@ -78,9 +78,9 @@ def test_dragging_a_tab_keeps_each_tab_with_its_drawing(qtbot: QtBot) -> None:
     window.tabs.bar.moveTab(0, 2)
     assert [window.tabs.tabText(i) for i in range(3)] == [names[1], names[2], names[0]]
     for index in range(3):
-        viewport = window.tabs.widget(index)
-        assert isinstance(viewport, Viewport)
-        assert viewport.document.name == window.tabs.tabText(index)
+        space = window.tabs.widget(index)
+        assert isinstance(space, ModelSpace)
+        assert space.document.name == window.tabs.tabText(index)
     assert window.tabs.currentWidget() is window.tabs.widget(window.tabs.bar.currentIndex())
     window.tabs.bar.setCurrentIndex(0)
     active = window.session.active
@@ -88,7 +88,7 @@ def test_dragging_a_tab_keeps_each_tab_with_its_drawing(qtbot: QtBot) -> None:
     window.tabs.bar.moveTab(0, 1)  # the current tab itself
     assert window.tabs.bar.currentIndex() == 1
     current = window.tabs.currentWidget()
-    assert isinstance(current, Viewport) and current.document.name == names[1]
+    assert isinstance(current, ModelSpace) and current.document.name == names[1]
 
 
 def test_the_tab_follows_the_active_drawing(qtbot: QtBot) -> None:

@@ -98,7 +98,8 @@ def test_three_brackets_top_left_each_its_menu(qtbot: QtBot) -> None:
     pictures = [i for i in drawn.items if isinstance(i, Picture)]
     assert len(pictures) == 3, "one text each"
     hits = menu_hits(drawn)
-    assert [h.target for h in hits] == [("menu", m) for m in reversed(MENUS)], "front first"
+    # The layouts' bracket only shows with several tiled viewports' words.
+    assert [h.target for h in hits] == [("menu", m) for m in reversed(MENUS[:3])], "front first"
     boxes = [h.polygon for h in reversed(hits)]
     lefts = [min(x for x, _ in b) for b in boxes]
     rights = [max(x for x, _ in b) for b in boxes]
@@ -179,7 +180,8 @@ def test_the_brackets_follow_the_view_and_the_style(qtbot: QtBot) -> None:
     viewport.set_visual_style("wireframe")
     viewport._navigation()
     assert viewport._controls is not None
-    assert viewport._controls[0].brackets == bracket_words("front", "wireframe")
+    # The current viewport's controls end in the layouts' bracket (ADR 0052).
+    assert viewport._controls[0].brackets == (*bracket_words("front", "wireframe"), "")
     with pytest.raises(ValueError, match="not built"):
         viewport.set_visual_style("shaded")
     assert viewport.visual_style == "wireframe", "unchanged"
