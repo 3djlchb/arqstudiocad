@@ -513,3 +513,14 @@ fn a_polyline_in_space_is_its_segments_on_the_plane() {
     );
     assert_eq!(shapes(&[item(vec![])]), []);
 }
+
+#[test]
+fn an_entry_stays_eighty_bytes() {
+    // The renderers walk every entry each frame; seen close, that walk is
+    // the frame. Its flags sit where an optional box's tag would.
+    assert!(
+        std::mem::size_of::<Entry>() <= 80,
+        "{}",
+        std::mem::size_of::<Entry>()
+    );
+}

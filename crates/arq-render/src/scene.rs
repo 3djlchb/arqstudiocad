@@ -30,10 +30,26 @@ use crate::view::Projection;
 pub(crate) struct Entry {
     pub(crate) id: EntityId,
     pub(crate) items: Vec<DrawItem>,
-    pub(crate) bounds: Option<Bounds2>,
+    /// Its box, when `boxed`: kept apart from the flag, not as an
+    /// `Option`, so the flags below fit where the option's tag was and an
+    /// entry stays 80 bytes (see [`Entry::bounds`]).
+    boxes: Bounds2,
+    boxed: bool,
+    /// Whether some item is a fill: the CPU's pass for the fills passes by
+    /// the others without reading their items, each a read from memory of
+    /// its own (a fifth of a frame of 100,000 arcs on the reference
+    /// machine, 2026-12-11).
+    pub(crate) fills: bool,
     /// The linetype it is drawn in, shared by every entity drawn alike: an
     /// entry stays small, as the renderers walk every one each frame.
     pub(crate) style: Arc<EntryStyle>,
+}
+
+impl Entry {
+    /// The box around its shapes; `None` when it has none.
+    pub(crate) fn bounds(&self) -> Option<Bounds2> {
+        self.boxed.then_some(self.boxes)
+    }
 }
 
 /// A linetype as an entity is drawn in it.
@@ -389,7 +405,7 @@ impl Scene {
     pub fn bounds(&self) -> Option<Bounds2> {
         self.entries
             .iter()
-            .filter_map(|e| e.bounds)
+            .filter_map(Entry::bounds)
             .reduce(Bounds2::union)
     }
 
@@ -424,7 +440,7 @@ impl Scene {
         pick_among(
             self.entries
                 .iter()
-                .filter(|e| e.bounds.as_ref().is_some_and(near))
+                .filter(|e| e.bounds().as_ref().is_some_and(near))
                 .map(|e| (e.id, e.items.as_slice())),
             at,
             aperture,
@@ -784,10 +800,14 @@ fn entry(id: EntityId, items: Vec<DrawItem>, style: Arc<EntryStyle>) -> Entry {
     } else {
         style
     };
+    let fills = items.iter().any(|i| matches!(i.shape, Shape::Triangle(_)));
+    let nowhere = Bounds2::from_point(Point2::new(0.0, 0.0).expect("the origin"));
     Entry {
         id,
         items,
-        bounds,
+        boxes: bounds.unwrap_or(nowhere),
+        boxed: bounds.is_some(),
+        fills,
         style,
     }
 }

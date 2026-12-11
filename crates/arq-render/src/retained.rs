@@ -132,12 +132,13 @@ impl Retained {
         let mut runs = 0;
         let tol = Tolerance::default();
         for entry in scene.entries() {
-            if !entry.bounds.is_some_and(|b| b.intersects(region, tol)) {
+            if !entry.bounds().is_some_and(|b| b.intersects(region, tol)) {
                 continue;
             }
             // As the CPU: an entry seen whole, or of one shape, is not boxed
             // shape by shape.
-            let whole = entry.items.len() == 1 || entry.bounds.is_some_and(|b| contains(region, b));
+            let whole =
+                entry.items.len() == 1 || entry.bounds().is_some_and(|b| contains(region, b));
             builder.set_linetype(
                 &entry.style.pattern,
                 entry.style.scale,

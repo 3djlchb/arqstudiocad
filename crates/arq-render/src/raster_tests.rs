@@ -191,6 +191,30 @@ fn colors_and_a_light_background() {
     assert_eq!(pixel(&img, 50, 39), [255, 0, 0]);
     assert_eq!(pixel(&img, 50, 60), [10, 200, 30]);
     assert_eq!(pixel(&img, 50, 70), [0, 0, 0], "ACI 7 is black on light");
+    // The same scene on dark: each line in its own ink, whatever was inked
+    // before it, ACI 7 white again.
+    let img = render(&scene_of(&cad), &camera(), DARK);
+    assert_eq!(pixel(&img, 50, 39), [255, 0, 0]);
+    assert_eq!(pixel(&img, 50, 60), [10, 200, 30]);
+    assert_eq!(pixel(&img, 50, 70), [255, 255, 255]);
+}
+
+#[test]
+fn colors_alternating_and_repeated_keep_their_ink() {
+    // Red, red, ACI 7, red: a color inked again after another is not the
+    // other's.
+    let mut cad = CadDocument::new();
+    for (i, color) in [1, 1, 7, 1].into_iter().enumerate() {
+        let y = 20.5 - 10.0 * i as f64; // rows 29, 39, 49, 59
+        let (id, _) = cad.add_line(p(-30.0, y), p(30.0, y)).unwrap();
+        cad.set_entity_color(&[id], Color::Index(color)).unwrap();
+    }
+    let img = render(&scene_of(&cad), &camera(), DARK);
+    let rows: Vec<_> = [29, 39, 49, 59].map(|r| pixel(&img, 50, r)).to_vec();
+    assert_eq!(
+        rows,
+        [[255, 0, 0], [255, 0, 0], [255, 255, 255], [255, 0, 0]]
+    );
 }
 
 #[test]
@@ -522,6 +546,26 @@ fn fills_come_before_every_stroke() {
     let mut sink = Recorder::default();
     trace(&scene_of(&cad), &camera(), DARK, &mut sink);
     assert!(!sink.calls.contains(&'t') && sink.calls.contains(&'s'));
+}
+
+#[test]
+fn an_entry_knows_whether_it_fills() {
+    // The fills' pass passes by the entries that have none, and still
+    // fills those that have, among lines before and after them.
+    let mut cad = CadDocument::new();
+    cad.add_line(p(0.0, -40.0), p(0.0, 40.0)).unwrap();
+    wide_frame(&mut cad, 6.0);
+    wide_frame(&mut cad, 0.0);
+    cad.add_circle(p(0.0, 0.0), 5.0).unwrap();
+    let scene = scene_of(&cad);
+    let fills: Vec<_> = scene.entries().iter().map(|e| e.fills).collect();
+    assert_eq!(fills, [false, true, false, false]);
+    let mut sink = Recorder::default();
+    trace(&scene, &camera(), DARK, &mut sink);
+    let triangles = sink.calls.iter().filter(|&&c| c == 't').count();
+    assert!(triangles >= 8, "the wide frame's four sides: {triangles}");
+    let first_segment = sink.calls.iter().position(|&c| c == 's').unwrap();
+    assert!(sink.calls[..first_segment].iter().all(|&c| c == 't'));
 }
 
 #[test]
