@@ -34,6 +34,11 @@ pub(crate) struct Entry {
     /// The linetype it is drawn in, shared by every entity drawn alike: an
     /// entry stays small, as the renderers walk every one each frame.
     pub(crate) style: Arc<EntryStyle>,
+    /// Whether some item is a fill: the CPU's pass for the fills passes by
+    /// the others without reading their items, each a read from memory of
+    /// its own (a fifth of a frame of 100,000 arcs on the reference
+    /// machine, 2026-12-11).
+    pub(crate) fills: bool,
 }
 
 /// A linetype as an entity is drawn in it.
@@ -784,11 +789,13 @@ fn entry(id: EntityId, items: Vec<DrawItem>, style: Arc<EntryStyle>) -> Entry {
     } else {
         style
     };
+    let fills = items.iter().any(|i| matches!(i.shape, Shape::Triangle(_)));
     Entry {
         id,
         items,
         bounds,
         style,
+        fills,
     }
 }
 
