@@ -23,6 +23,7 @@ use arq_geometry::{Bounds2, Line, Point2};
 
 use crate::View;
 use crate::linetype::ComplexGlyph;
+use crate::view::Projection;
 
 /// One entity's shapes and their box.
 #[derive(Clone, Debug)]
@@ -121,21 +122,23 @@ impl Scene {
                 .into_iter()
                 .map(|(own, items)| (own.id, Some(own), items))
                 .collect(),
-            Some(space) => doc
-                .space_drawing_all()
-                .into_iter()
-                .zip(doc.model_space_styles())
-                .map(|((id, items), own)| {
-                    let own = if own.id == id {
-                        Some(own)
-                    } else {
-                        doc.entity_style(id)
-                    };
-                    let shown = projected(&items, view);
-                    space.insert(id, items.into());
-                    (id, own, shown)
-                })
-                .collect(),
+            Some(space) => {
+                let projection = view.projection();
+                doc.space_drawing_all()
+                    .into_iter()
+                    .zip(doc.model_space_styles())
+                    .map(|((id, items), own)| {
+                        let own = if own.id == id {
+                            Some(own)
+                        } else {
+                            doc.entity_style(id)
+                        };
+                        let shown = projected(&items, &projection);
+                        space.insert(id, items.into());
+                        (id, own, shown)
+                    })
+                    .collect()
+            }
         };
         // Entities come in runs on one layer and linetype: one like the one
         // before takes its style, without a lookup.
@@ -189,26 +192,29 @@ impl Scene {
     /// from `doc`, keeping the polylines in space for the next turn.
     pub fn turned(&self, doc: &Document, view: View) -> Scene {
         let mut scene = match (&self.space, view) {
-            (Some(space), view) if view != View::Top => Self {
-                entries: self
-                    .entries
-                    .iter()
-                    .map(|e| {
-                        let items = space
-                            .get(&e.id)
-                            .map_or_else(Vec::new, |items| projected(items, view));
-                        entry(e.id, items, e.style.clone())
-                    })
-                    .collect(),
-                index: self.index.clone(),
-                glyphs: self.glyphs.clone(),
-                patterns: self.patterns.clone(),
-                global_scale: self.global_scale,
-                view,
-                revision: next_revision(),
-                translucent: false,
-                space: Some(space.clone()),
-            },
+            (Some(space), view) if view != View::Top => {
+                let projection = view.projection();
+                Self {
+                    entries: self
+                        .entries
+                        .iter()
+                        .map(|e| {
+                            let items = space
+                                .get(&e.id)
+                                .map_or_else(Vec::new, |items| projected(items, &projection));
+                            entry(e.id, items, e.style.clone())
+                        })
+                        .collect(),
+                    index: self.index.clone(),
+                    glyphs: self.glyphs.clone(),
+                    patterns: self.patterns.clone(),
+                    global_scale: self.global_scale,
+                    view,
+                    revision: next_revision(),
+                    translucent: false,
+                    space: Some(space.clone()),
+                }
+            }
             _ => {
                 let mut scene = Self::build_in(doc, view);
                 if scene.space.is_none() {
@@ -455,7 +461,7 @@ impl Scene {
                 .space
                 .as_ref()
                 .and_then(|space| space.get(&id))
-                .map(|items| projected(items, view)),
+                .map(|items| projected(items, &view.projection())),
         }
     }
 
@@ -483,11 +489,11 @@ impl Scene {
 /// ellipse or an arc of one as the ellipse it projects to, exactly, or as
 /// segments when seen edge on; a text's box as the box around its
 /// projection, which picks it.
-fn projected(items: &[SpaceItem], view: View) -> Vec<DrawItem> {
+fn projected(items: &[SpaceItem], projection: &Projection) -> Vec<DrawItem> {
     let mut out = Vec::new();
     for item in items {
         if let SpacePath::Conic(conic) = &item.path
-            && let Some(ellipse) = projected_conic(conic, view)
+            && let Some(ellipse) = projected_conic(conic, projection)
         {
             out.push(DrawItem {
                 shape: Shape::Ellipse(ellipse),
@@ -496,14 +502,6 @@ fn projected(items: &[SpaceItem], view: View) -> Vec<DrawItem> {
             });
             continue;
         }
-        let points: Vec<Point2> = item
-            .points()
-            .iter()
-            .filter_map(|&p| {
-                let (x, y) = view.project(p);
-                Point2::new(x, y).ok()
-            })
-            .collect();
         let mut push = |shape| {
             out.push(DrawItem {
                 shape,
@@ -511,38 +509,49 @@ fn projected(items: &[SpaceItem], view: View) -> Vec<DrawItem> {
                 linetype: None,
             })
         };
+        // Point by point, without collecting them: an orbit projects every
+        // point of the drawing at each step.
+        let space_points = item.points();
+        let points = space_points.iter().filter_map(|&p| {
+            let (x, y) = projection.project(p);
+            Point2::new(x, y).ok()
+        });
         if item.text_box {
-            let around = points
-                .iter()
-                .map(|&p| Bounds2::from_point(p))
-                .reduce(Bounds2::union);
+            let around = points.map(Bounds2::from_point).reduce(Bounds2::union);
             if let Some(b) = around {
                 push(Shape::Text(b));
             }
             continue;
         }
-        let segments: Vec<Line> = points
-            .windows(2)
-            .filter_map(|pair| Line::new(pair[0], pair[1]).ok())
-            .collect();
-        match (segments.is_empty(), points.first()) {
-            (false, _) => segments.into_iter().for_each(|l| push(Shape::Line(l))),
-            (true, Some(&p)) => push(Shape::Point(p)),
-            (true, None) => {}
+        let mut first = None;
+        let mut previous: Option<Point2> = None;
+        let mut any_segment = false;
+        for p in points {
+            first.get_or_insert(p);
+            if let Some(q) = previous
+                && let Ok(l) = Line::new(q, p)
+            {
+                push(Shape::Line(l));
+                any_segment = true;
+            }
+            previous = Some(p);
+        }
+        if let (false, Some(p)) = (any_segment, first) {
+            push(Shape::Point(p));
         }
     }
     out
 }
 
-/// The ellipse `conic` projects to on `view`'s plane; `None` seen edge on.
-fn projected_conic(conic: &SpaceConic, view: View) -> Option<arq_geometry::Ellipse> {
-    let (cx, cy) = view.project(conic.center);
+/// The ellipse `conic` projects to on the view's plane; `None` seen edge
+/// on.
+fn projected_conic(conic: &SpaceConic, projection: &Projection) -> Option<arq_geometry::Ellipse> {
+    let (cx, cy) = projection.project(conic.center);
     let center = Point2::new(cx, cy).ok()?;
     // A projection is linear: the semi-diameters project to conjugate ones.
     let flat = |v: arq_geometry::Vector3| {
-        let (x0, y0) = view.project(conic.center);
-        let (x1, y1) = view.project(conic.center + v);
-        arq_geometry::Vector2::new(x1 - x0, y1 - y0).ok()
+        let (x1, y1) = projection.project(conic.center + v);
+        arq_geometry::Vector2::new(x1 - cx, y1 - cy).ok()
     };
     arq_geometry::Ellipse::from_conjugate(
         center,

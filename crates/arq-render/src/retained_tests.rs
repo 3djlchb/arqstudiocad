@@ -161,8 +161,10 @@ fn points_dots_and_dashes() {
     cad.add_circle(p(0.0, 0.0), 0.01).unwrap();
     cad.add_line(p(10.0, 10.0), p(11.5, 10.0)).unwrap();
     cad.add_line(p(20.0, 20.0), p(22.5, 20.0)).unwrap();
+    // Exactly two units, a pixel at the band's coarse end: not a dot.
+    cad.add_line(p(-20.0, 20.0), p(-20.0, 22.0)).unwrap();
     let r = Retained::build(&Scene::build(cad.document()), &camera(), DARK).unwrap();
-    assert_eq!(r.vertices.len(), 4, "both lines, not the circle");
+    assert_eq!(r.vertices.len(), 6, "the lines, not the circle");
     let dots: Vec<_> = r.dots.iter().map(|v| world(&r, v)).collect();
     assert_eq!(dots, [(0.0, 0.0), (10.75, 10.0)], "the long line has none");
 }

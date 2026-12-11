@@ -239,9 +239,31 @@ impl View {
 
     /// Where a point falls on the view's plane: across, and up.
     pub fn project(self, p: Point3) -> (f64, f64) {
+        self.projection().project(p)
+    }
+
+    /// The view's axes taken once, to project many points: what
+    /// [`Self::project`] gives, without working the axes out again for
+    /// each point.
+    pub fn projection(self) -> Projection {
         let (right, up) = self.axes();
+        Projection { right, up }
+    }
+}
+
+/// Points onto a view's plane, its axes worked out once
+/// ([`View::projection`]).
+#[derive(Clone, Copy, Debug)]
+pub struct Projection {
+    right: [f64; 3],
+    up: [f64; 3],
+}
+
+impl Projection {
+    /// Where a point falls on the view's plane: across, and up.
+    pub fn project(&self, p: Point3) -> (f64, f64) {
         let p = [p.x(), p.y(), p.z()];
-        (dot(p, right), dot(p, up))
+        (dot(p, self.right), dot(p, self.up))
     }
 }
 

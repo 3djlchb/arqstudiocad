@@ -85,7 +85,7 @@ fn a_text_box_picks_but_is_not_drawn() {
         color: arq_core::Color::Index(7),
         text_box: true,
     };
-    let shapes: Vec<_> = projected(&[item], View::Front)
+    let shapes: Vec<_> = projected(&[item], &View::Front.projection())
         .into_iter()
         .map(|i| i.shape)
         .collect();
@@ -454,7 +454,7 @@ fn a_circle_in_space_projects_to_one_exact_ellipse() {
         color: arq_core::Color::Index(7),
         text_box: false,
     };
-    let shapes: Vec<_> = projected(std::slice::from_ref(&item), View::SwIso)
+    let shapes: Vec<_> = projected(std::slice::from_ref(&item), &View::SwIso.projection())
         .into_iter()
         .map(|i| i.shape)
         .collect();
@@ -472,7 +472,44 @@ fn a_circle_in_space_projects_to_one_exact_ellipse() {
     let (first, last) = e.ends().unwrap();
     assert!(first.distance_to(flat(conic.point_at(0.5))) < 1e-9);
     assert!(last.distance_to(flat(conic.point_at(2.5))) < 1e-9);
-    let edge_on = projected(&[item], View::Front);
+    let edge_on = projected(&[item], &View::Front.projection());
     assert!(!edge_on.is_empty());
     assert!(edge_on.iter().all(|i| matches!(i.shape, Shape::Line(_))));
+}
+
+#[test]
+fn a_polyline_in_space_is_its_segments_on_the_plane() {
+    // A repeated point gives no segment; a polyline seen end on, a point.
+    let at = |x: f64, y: f64, z: f64| arq_geometry::Point3::new(x, y, z).unwrap();
+    let item = |points| SpaceItem {
+        path: SpacePath::Points(points),
+        color: arq_core::Color::Index(7),
+        text_box: false,
+    };
+    let shapes = |items: &[SpaceItem]| -> Vec<Shape> {
+        projected(items, &View::Front.projection())
+            .into_iter()
+            .map(|i| i.shape)
+            .collect()
+    };
+    let line = |a, b| Shape::Line(Line::new(a, b).unwrap());
+    assert_eq!(
+        shapes(&[item(vec![
+            at(0.0, 0.0, 0.0),
+            at(2.0, 5.0, 0.0),
+            at(2.0, 9.0, 0.0),
+            at(2.0, 0.0, 3.0),
+        ])]),
+        [
+            line(p(0.0, 0.0), p(2.0, 0.0)),
+            line(p(2.0, 0.0), p(2.0, 3.0))
+        ],
+        "the repeated point is skipped, the next segment drawn"
+    );
+    assert_eq!(
+        shapes(&[item(vec![at(1.0, 0.0, 2.0), at(1.0, 8.0, 2.0)])]),
+        [Shape::Point(p(1.0, 2.0))],
+        "seen end on"
+    );
+    assert_eq!(shapes(&[item(vec![])]), []);
 }
