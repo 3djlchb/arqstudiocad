@@ -280,7 +280,7 @@ Later, outside this ADR:
   mockup C): a fourth category under Projection in the
   `[view · projection]` menu, with a list of the saved views and a
   "Create custom view" button on its right that saves the view orbit
-  left, under a name. The tag under the selector then shows that name;
+  left, under a name. The tag under the selector then shows that name (taken up by [ADR 0051](0051-named-views.md), 2026-12-10);
 - **viewport configurations** (AutoCAD's `VPORTS`, maintainer,
   2026-12-10, tried in mockup C and the ribbon mockups): a button after
   the visual style bracket, and a Model Viewports group in the View tab,

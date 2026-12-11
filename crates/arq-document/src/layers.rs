@@ -168,7 +168,7 @@ pub(crate) fn parse_lineweight(value: &str) -> DocumentResult<CodecLineWeight> {
 
 /// DWG symbol-table name rules, plus no surrounding spaces and at most 255
 /// characters.
-fn validate_name(name: &str) -> DocumentResult<()> {
+pub(crate) fn validate_name(name: &str) -> DocumentResult<()> {
     let forbidden = |c: char| {
         c.is_control()
             || matches!(

@@ -291,6 +291,8 @@ class State:
     ratio: float
     background: tuple[int, int, int]
     hover: Target | None = None
+    #: The named view shown, if any (ADR 0051): its name under the cube.
+    named: str | None = None
     panning: bool = False
     #: Whether 3DORBIT orbits with the left button, its button lit.
     orbiting: bool = False
@@ -337,7 +339,7 @@ def _brackets(out: Controls, state: State, font: QFont) -> None:
         on = state.menu == menu or state.hover == ("menu", menu)
         # A custom view's bracket starts with the custom mark (ADR 0050 D2).
         mark = 0.0
-        if menu == "view" and state.view not in PRESET_DIRECTIONS:
+        if menu == "view" and (state.view not in PRESET_DIRECTIONS or state.named is not None):
             image = _mark_image("light" if light else "dark", state.ratio)
             if not image.isNull():
                 top = y + py + (height - SMALL_ICON) / 2
@@ -458,7 +460,7 @@ def _cube(out: Controls, state: State, colors: Colors, font: QFont) -> None:
         else:
             out.items.append(Polygon(circle(at, CORNER_DOT), (*colors.line[:3], 90)))
         out.hits.append(Hit(("view", view), center=at, radius=CORNER_REACH))
-    if state.view not in PRESET_DIRECTIONS:
+    if state.view not in PRESET_DIRECTIONS or state.named is not None:
         _custom_tag(out, state, center, font)
     # The coordinate system selector: the World system alone, for now.
     label = tr("WCS")
@@ -499,9 +501,10 @@ def _zones(face: Face, basis: "Basis", center: XY) -> list[tuple[tuple[XY, ...],
 
 def _custom_tag(out: Controls, state: State, center: XY, font: QFont) -> None:
     """Under the cube, an outlined pill with the custom mark: the view is
-    none of the presets (ADR 0050 D3)."""
+    none of the presets (ADR 0050 D3), or a named view, whose name it
+    shows (ADR 0051)."""
     dark = _lightness(state.background) <= 127.5
-    words = tr("Custom view")
+    words = tr("Custom view") if state.named is None else state.named
     text_font = _font(font, TAG_TEXT, QFont.Weight.Normal)
     text_width = QFontMetricsF(text_font).horizontalAdvance(words)
     width = TAG_PADDING + SMALL_ICON + 5.0 + text_width + TAG_PADDING

@@ -1294,6 +1294,35 @@ impl CadDocument {
         Ok(summary)
     }
 
+    /// Saves a named view of model space (ADR 0051): seen from
+    /// `direction`, its middle at `center` on the view's plane, `height`
+    /// high and `width` wide; one of that name is redefined.
+    pub fn save_named_view(
+        &mut self,
+        name: &str,
+        direction: [f64; 3],
+        center: (f64, f64),
+        height: f64,
+        width: f64,
+    ) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("VIEW", |doc| {
+            Ok(doc.save_named_view(name, direction, center, height, width)?)
+        })?;
+        Ok(summary)
+    }
+
+    /// Renames a named view (ADR 0051).
+    pub fn rename_named_view(&mut self, old: &str, new: &str) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("VIEW", |doc| Ok(doc.rename_named_view(old, new)?))?;
+        Ok(summary)
+    }
+
+    /// Deletes a named view (ADR 0051).
+    pub fn delete_named_view(&mut self, name: &str) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("VIEW", |doc| Ok(doc.delete_named_view(name)?))?;
+        Ok(summary)
+    }
+
     /// Creates a layer with AutoCAD's defaults.
     pub fn create_layer(&mut self, name: &str) -> CadResult<(LayerId, ChangeSet)> {
         self.transact("LAYER", |doc| Ok(doc.create_layer(name)?))

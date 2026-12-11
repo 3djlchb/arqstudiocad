@@ -1,5 +1,6 @@
 """The view commands of ADR 0030: -VIEW sees the model from one of
-AutoCAD's preset views, PLAN from above again; LWDISPLAY, which shows or
+AutoCAD's preset views, and saves, shows again, lists and deletes named
+views (ADR 0051); PLAN sees it from above again; LWDISPLAY, which shows or
 hides the drawing's lineweights (ADR 0047); TRANSPARENCYDISPLAY, which
 shows or hides transparency in every drawing (ADR 0048); PAN, which pans
 with the left button; 3DORBIT, which orbits with it; NAVVCUBE, NAVBAR,
@@ -12,6 +13,8 @@ Back, Left, Right): there points are typed. Object snaps, ORTHO and grips
 work in plan only, for now.
 """
 
+from functools import partial
+
 from arqstudiocad.commands import (
     Command,
     CommandCancelledError,
@@ -20,7 +23,7 @@ from arqstudiocad.commands import (
     Option,
     ViewControl,
 )
-from arqstudiocad.core import CadDocument
+from arqstudiocad.core import CadChangeSet, CadDocument
 from arqstudiocad.i18n import tr
 
 #: The preset views, by the name the core takes, in AutoCAD's order.
@@ -29,9 +32,20 @@ VIEWS = ("top", "bottom", "front", "back", "left", "right", "swiso", "seiso", "n
 EDGE_ON = ("front", "back", "left", "right")
 
 
+#: -VIEW's options for named views (ADR 0051), AutoCAD's and its letters.
+NAMED = ("?", "D", "R", "S")
+
+
 def view_options() -> list[Option]:
-    """-VIEW's options, AutoCAD's: typed by their English names. Written as
-    literal tr() calls so the translation test sees every one."""
+    """-VIEW's options, AutoCAD's: its named views' (ADR 0051), then the
+    preset views, typed by their English names. Written as literal tr()
+    calls so the translation test sees every one."""
+    named = [
+        Option("?", "?"),
+        Option("D", tr("Delete")),
+        Option("R", tr("Restore")),
+        Option("S", tr("Save")),
+    ]
     labels = (
         tr("Top"),
         tr("Bottom"),
@@ -44,7 +58,8 @@ def view_options() -> list[Option]:
         tr("NEiso"),
         tr("NWiso"),
     )
-    return [Option(name.upper(), label) for name, label in zip(VIEWS, labels, strict=True)]
+    presets = [Option(name.upper(), label) for name, label in zip(VIEWS, labels, strict=True)]
+    return named + presets
 
 
 def view_titles() -> dict[str, str]:
@@ -64,11 +79,50 @@ def view_titles() -> dict[str, str]:
 
 
 def view(ctx: CommandContext) -> CommandScript:
-    """-VIEW, AutoCAD's, its preset views only: the named views of its
-    View Manager come later."""
-    control = _control(ctx, ctx.document())
+    """-VIEW, AutoCAD's: a preset view, or its named views (ADR 0051): ?
+    lists them, Delete deletes some, Restore shows one again and Save
+    saves the view shown, as seen and as zoomed. Saving and deleting are
+    edits, each one undo step."""
+    document = ctx.document()
+    control = _control(ctx, document)
     choice = yield ctx.choose(tr("Enter an option"), view_options())
-    _show(ctx, control, choice.lower())
+    if choice == "?":
+        names = document.named_views()
+        ctx.message(tr("Saved model views: {names}", names=", ".join(names) or tr("none")))
+    elif choice == "D":
+        typed = yield ctx.ask(tr("Enter view name(s) to delete"))
+        for name in _names(typed):
+            ctx.session.edit(document, partial(_delete_named, name=name))
+    elif choice == "R":
+        name = (yield ctx.ask(tr("Enter view name to restore"))).strip()
+        if not control.see_named(name):
+            raise CommandCancelledError(tr('Cannot find view "{name}".', name=name))
+    elif choice == "S":
+        name = (yield ctx.ask(tr("Enter view name to save"))).strip()
+        taken = {n.upper(): n for n in document.named_views()}
+        if name.upper() in taken:
+            options = [Option("Y", tr("Yes")), Option("N", tr("No"))]
+            replace = yield ctx.choose(
+                tr('View "{name}" already exists. Replace it?', name=taken[name.upper()]),
+                options,
+                default="N",
+            )
+            if replace != "Y":
+                return
+        frame = control.frame()
+        ctx.session.edit(document, lambda d: d.save_named_view(name, *frame))
+    else:
+        _show(ctx, control, choice.lower())
+
+
+def _delete_named(document: CadDocument, name: str) -> CadChangeSet:
+    return document.delete_named_view(name)
+
+
+def _names(typed: str) -> list[str]:
+    """The names in a list typed as AutoCAD's -VIEW takes it: separated
+    by commas."""
+    return [name.strip() for name in typed.split(",") if name.strip()]
 
 
 def plan(ctx: CommandContext) -> CommandScript:
