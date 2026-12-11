@@ -515,6 +515,8 @@ class MainWindow(QMainWindow):
         self.grid_switch.set_theme(self.theme)
         self.snap_switch.set_theme(self.theme)
         self.isodraft_switch.set_theme(self.theme)
+        self.lineweight_switch.set_theme(self.theme)
+        self.transparency_switch.set_theme(self.theme)
         self.quick_access.set_theme(self.theme)
         self._theme_menu = self._tools_menu.addMenu("")
         self._theme_group = QActionGroup(self)
@@ -703,6 +705,8 @@ class MainWindow(QMainWindow):
         self.grid_switch.set_theme(theme)
         self.snap_switch.set_theme(theme)
         self.isodraft_switch.set_theme(theme)
+        self.lineweight_switch.set_theme(theme)
+        self.transparency_switch.set_theme(theme)
         self.quick_access.set_theme(theme)
         self.theme_actions[theme].setChecked(True)
         if self._settings is not None:

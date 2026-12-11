@@ -115,7 +115,17 @@ _NAVIGATION = {"home": "home-view", "extents": "zoom-extents"}
 #: The navigation bar's buttons that run a command, by button: its icon.
 _NAVIGATION_COMMANDS = {"pan": "PAN", "orbit": "3DORBIT"}
 #: The drafting switches' icons, by switch, in both themes.
-_DRAFTING_ICONS = {"ORTHO": "orthogonal-18.svg", "OSNAP": "snap-reference-18.svg"}
+_DRAFTING_ICONS = {
+    "GRID": "grid-18.svg",
+    "SNAP": "snap-18.svg",
+    "OSNAP": "snap-reference-18.svg",
+    "OTRACK": "object-tracking-18.svg",
+    "POLAR": "polar-tracking-18.svg",
+    "ORTHO": "orthogonal-18.svg",
+    "ISODRAFT": "isodraft-18.svg",
+    "LWT": "lineweight-18.svg",
+    "TRANSPARENCY": "transparency-18.svg",
+}
 #: The icons' sides: small buttons, menus and classic toolbars; large ribbon
 #: buttons (Open CAD Studio's ``SMALL_ICON`` and ``LARGE_ICON``).
 SMALL_ICON = 16
