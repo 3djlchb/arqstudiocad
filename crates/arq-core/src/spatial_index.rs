@@ -6,11 +6,14 @@ use arq_document::{ChangeSet, Document, EntityId};
 use arq_geometry::{Bounds2, Tolerance};
 use rstar::{AABB, RTree, RTreeObject};
 
+/// An entity in the tree: its box kept once, as the envelope, whose corners
+/// are the box's own. 48 bytes, not 80 with the box kept twice: building
+/// the tree moves every entry many times, which took a tenth of opening
+/// 100,000 lines on the reference machine (2026-12-11).
 #[derive(Clone, Debug, PartialEq)]
 struct Entry {
     id: EntityId,
     order: usize,
-    bounds: Bounds2,
     envelope: AABB<[f64; 2]>,
 }
 
@@ -19,9 +22,18 @@ impl Entry {
         Self {
             id,
             order,
-            bounds,
             envelope: envelope(bounds),
         }
+    }
+
+    /// Its box, the very one it was made from.
+    fn bounds(&self) -> Option<Bounds2> {
+        let [x0, y0] = self.envelope.lower();
+        let [x1, y1] = self.envelope.upper();
+        Some(Bounds2::new(
+            arq_geometry::Point2::new(x0, y0).ok()?,
+            arq_geometry::Point2::new(x1, y1).ok()?,
+        ))
     }
 }
 
@@ -86,7 +98,7 @@ impl SpatialIndex {
         let mut candidates: Vec<_> = self
             .tree
             .locate_in_envelope_intersecting(envelope(search))
-            .filter(|entry| entry.bounds.intersects(area, tol))
+            .filter(|entry| entry.bounds().is_some_and(|b| b.intersects(area, tol)))
             .map(|entry| (entry.order, entry.id))
             .collect();
         candidates.sort_unstable();
@@ -99,7 +111,7 @@ impl SpatialIndex {
         }
         for &id in change.modified().iter().chain(change.created()) {
             let bounds = document.entity(id).and_then(|entity| entity.bounds());
-            if self.entries.get(&id).map(|entry| entry.bounds) == bounds {
+            if self.entries.get(&id).map(|entry| entry.envelope) == bounds.map(envelope) {
                 continue;
             }
             self.remove(id);
@@ -127,4 +139,19 @@ fn envelope(bounds: Bounds2) -> AABB<[f64; 2]> {
     let min = bounds.min();
     let max = bounds.max();
     AABB::from_corners([min.x(), min.y()], [max.x(), max.y()])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Entry;
+
+    #[test]
+    fn an_entry_keeps_its_box_once() {
+        // Building the tree moves every entry many times: it stays small.
+        assert!(
+            std::mem::size_of::<Entry>() <= 48,
+            "{}",
+            std::mem::size_of::<Entry>()
+        );
+    }
 }

@@ -469,3 +469,64 @@ fn a_fence_takes_what_its_segments_meet() {
     // A segment ending on a line still meets it.
     assert_eq!(cad.select_fence(&[p(5.0, -3.0), p(5.0, 0.0)]), [ids[0]]);
 }
+
+/// Every entity whose box touches `area`, in drawing order, by looking at
+/// each: what the index must answer.
+fn every_touching(cad: &CadDocument, area: Bounds2) -> Vec<arq_document::EntityId> {
+    let tol = Tolerance::default();
+    cad.document()
+        .entity_bounds()
+        .filter(|(_, b)| b.intersects(area, tol))
+        .map(|(id, _)| id)
+        .collect()
+}
+
+#[test]
+fn the_index_answers_as_every_entity_looked_at_through_edits() {
+    // Lines, circles and arcs on a grid, with boxes touching at their edges
+    // and points of zero size; then moved, deleted and undone.
+    let mut cad = CadDocument::new();
+    let mut ids = Vec::new();
+    for i in 0..400 {
+        let (x, y) = (f64::from(i % 20) * 2.0, f64::from(i / 20) * 2.0);
+        let (id, _) = match i % 4 {
+            0 => cad.add_line(p(x, y), p(x + 2.0, y)).unwrap(),
+            1 => cad.add_circle(p(x, y), 0.75).unwrap(),
+            2 => cad.add_arc(p(x, y), 1.0, 0.3, 2.0).unwrap(),
+            _ => cad.add_line(p(x, y), p(x, y + 1e-3)).unwrap(),
+        };
+        ids.push(id);
+    }
+    let areas = [
+        area(-1.0, -1.0, 41.0, 41.0),
+        area(4.0, 4.0, 6.0, 6.0),
+        area(2.0, 0.0, 2.0, 0.0),
+        area(10.25, 7.5, 13.0, 9.0),
+        area(-5.0, -5.0, -1.5, -1.5),
+    ];
+    let check = |cad: &CadDocument, stage: &str| {
+        for a in areas {
+            assert_eq!(
+                cad.query_entities(a),
+                every_touching(cad, a),
+                "{stage} {a:?}"
+            );
+        }
+    };
+    check(&cad, "built by adding");
+    // Opened from a file, the index is built at once, not entity by entity.
+    let file = std::env::temp_dir().join(format!("arq-index-{}.dxf", std::process::id()));
+    cad.save(&file).unwrap();
+    let reopened = CadDocument::open(&file).unwrap();
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(reopened.document().entity_bounds().count(), 400);
+    check(&reopened, "built at once");
+    cad.move_entities(&ids[..50], arq_geometry::Vector2::new(0.5, 0.25).unwrap())
+        .unwrap();
+    check(&cad, "moved");
+    cad.delete_entities(&ids[100..150]).unwrap();
+    check(&cad, "deleted");
+    cad.undo().unwrap();
+    cad.undo().unwrap();
+    check(&cad, "undone");
+}
