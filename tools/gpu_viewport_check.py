@@ -253,11 +253,11 @@ def four_tiled(app: Any, document: Any) -> dict[str, Any]:
     from arqstudiocad.ui.viewport import Viewport
 
     def resident_mb() -> float:
-        try:
-            pages = int(Path("/proc/self/statm").read_text().split()[1])
-        except OSError:  # not Linux: not measured
+        if sys.platform != "linux":  # read from /proc: not measured elsewhere
             return 0.0
-        return pages * os.sysconf("SC_PAGE_SIZE") / 2**20
+        pages = int(Path("/proc/self/statm").read_text().split()[1])
+        page_size: int = os.sysconf("SC_PAGE_SIZE")
+        return pages * page_size / 2**20
 
     before = resident_mb()
     document.apply_viewport_layout("four-equal")
