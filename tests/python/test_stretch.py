@@ -6,7 +6,8 @@ from pathlib import Path
 import pytest
 from pytestqt.qtbot import QtBot
 from test_modify_commands import Harness
-from test_selection import drag, plan
+from test_selection import drag
+from test_selection_lasso import plan  # without the controls over the drawing
 from ui_fakes import QuietUi
 
 from arqstudiocad.core import CadBounds2, CadLine, InvalidGeometryError

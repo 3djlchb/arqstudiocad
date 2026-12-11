@@ -47,27 +47,34 @@ type Target = (
 #: The viewport controls' menus, in their order from the left (ADR 0050 D2).
 MENUS = ("controls", "view", "style")
 
-#: Half the cube's side, in logical pixels (a side of about 60, ADR 0050 D3).
-CUBE_HALF = 30.0
+#: Half the cube's side, in logical pixels (a side of about 42, ADR 0050
+#: D3: 30% smaller than at first, its compass too; maintainer, 2026-12-11).
+CUBE_HALF = 21.0
 #: The box the cube and its compass take, and its place from the
-#: viewport's top right corner, in logical pixels (mockup C).
-CUBE_BOX = 170.0
-CUBE_RIGHT = 18.0
+#: viewport's top right corner, in logical pixels (mockup C): close to the
+#: right edge, not touching it.
+CUBE_BOX = 120.0
+CUBE_RIGHT = 6.0
 CUBE_TOP = 8.0
 #: The cube's center in its box.
-CUBE_CENTER = (85.0, 78.0)
+CUBE_CENTER = (60.0, 55.0)
 #: The compass ring's and its letters' radii, in half sides of the cube,
 #: on the plane of the cube's bottom.
 RING_RADIUS = 1.85
 LETTER_RADIUS = 2.2
+#: The ring's width and the compass letters' size, in logical pixels.
+RING_WIDTH = 3.5
+LETTER_TEXT = 10.0
 #: The coordinate system selector under the cube, and the custom view
 #: tag's row under it, kept even when it is hidden (ADR 0050 D3).
 SELECTOR_TOP = CUBE_TOP + CUBE_BOX - 4.0
 SELECTOR_HEIGHT = 18.0
 TAG_TOP = SELECTOR_TOP + SELECTOR_HEIGHT + 2.0
 TAG_HEIGHT = 24.0
-#: The navigation bar: its top, its buttons' side and the space round them.
-BAR_TOP = 246.0
+#: The navigation bar, centred under the cube on the right, as mockup A's:
+#: its top, under the custom view tag's row; its buttons' side and the
+#: space round them.
+BAR_TOP = TAG_TOP + TAG_HEIGHT + 12.0
 BUTTON = 30.0
 BAR_PADDING = 2.0
 BAR_GAP = 2.0
@@ -91,8 +98,8 @@ HOVER_ALPHA = 115
 FACE_ALPHA = 235
 #: The radius of a top corner's dot, of the current one's, and how far a
 #: click reaches round one, in logical pixels.
-CORNER_DOT = 5.0
-CURRENT_CORNER_DOT = 7.0
+CORNER_DOT = 3.5
+CURRENT_CORNER_DOT = 5.0
 CORNER_REACH = 7.0
 #: How far a click reaches round a compass letter, in logical pixels.
 LETTER_REACH = 9.0
@@ -387,9 +394,9 @@ def _cube(out: Controls, state: State, colors: Colors, font: QFont) -> None:
         )
         for i in range(48)
     )
-    out.items.append(Stroke(ring, colors.ring, 5.0, closed=True))
+    out.items.append(Stroke(ring, colors.ring, RING_WIDTH, closed=True))
     letters = compass_letters()
-    small = _font(font, 11.0, QFont.Weight.DemiBold)
+    small = _font(font, LETTER_TEXT, QFont.Weight.DemiBold)
     for key, degrees, view in COMPASS:
         angle = math.radians(degrees)
         side = (math.cos(angle), math.sin(angle), 0.0)
@@ -508,7 +515,10 @@ def _custom_tag(out: Controls, state: State, center: XY, font: QFont) -> None:
     text_font = _font(font, TAG_TEXT, QFont.Weight.Normal)
     text_width = QFontMetricsF(text_font).horizontalAdvance(words)
     width = TAG_PADDING + SMALL_ICON + 5.0 + text_width + TAG_PADDING
-    left, top = center[0] - width / 2, TAG_TOP + 2.0
+    # Under the cube, but never past the viewport's right edge: the cube
+    # is close to it, a view's name may be long.
+    left = min(center[0] - width / 2, state.width - CUBE_RIGHT - width)
+    top = TAG_TOP + 2.0
     height = TAG_HEIGHT - 4.0
     pill = _rounded((left, top), (left + width, top + height), height / 2)
     out.items.append(Stroke(pill, (*ORANGE, 255), 1.0, closed=True))

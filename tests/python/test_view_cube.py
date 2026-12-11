@@ -25,7 +25,7 @@ from arqstudiocad.ui.main_window import (
     VIEW_CUBE_SETTING,
     MainWindow,
 )
-from arqstudiocad.ui.overlay import Overlay, Picture, Polygon, paint, text_picture
+from arqstudiocad.ui.overlay import Overlay, Picture, Polygon, Stroke, paint, text_picture
 from arqstudiocad.ui.theme import THEMES
 from arqstudiocad.ui.view_cube import (
     BAR_PADDING,
@@ -101,7 +101,7 @@ def test_in_plan_only_the_top_face_shows_filled_orange(qtbot: QtBot) -> None:
     xs = sorted({round(x) for x, _ in face.points})
     ys = sorted({round(y) for _, y in face.points})
     assert xs == [round(cx - CUBE_HALF), round(cx + CUBE_HALF)]
-    assert ys == [round(cy - CUBE_HALF), round(cy + CUBE_HALF)], "a side of 60"
+    assert ys == [round(cy - CUBE_HALF), round(cy + CUBE_HALF)], "a side of 42"
     # Not current: the theme's color.
     bottom = controls(state(view="bottom"), QFont())
     assert all(
@@ -455,3 +455,24 @@ def test_every_viewport_and_the_view_menu_follow_the_settings(
     settings.sync()
     third = window_with(qtbot, QSettings(settings.fileName(), QSettings.Format.IniFormat))
     assert third.session.navigation_display == (True,) * 4, "unknown: shown, as at first"
+
+
+def test_the_cube_is_small_and_right_the_bar_under_it(qtbot: QtBot) -> None:
+    """Mockup C as revised (maintainer, 2026-12-11): the cube and its
+    compass 30% smaller than at first, close to the right edge without
+    touching it; the navigation bar on the right, as mockup A's, centred
+    under the cube and below the custom view tag's row."""
+    assert pytest.approx(0.7 * 60) == 2 * CUBE_HALF, "30% smaller than its first side of 60"
+    cx, cy = cube_center(WIDTH)
+    assert WIDTH - 30 < cx + LETTER_RADIUS * CUBE_HALF < WIDTH - 8, "E close to the edge"
+    # Nothing drawn reaches the edge: not the ring, nor a long view name.
+    drawn = controls(state("swiso", named="A view with a rather long name"), QFont())
+    xs = [x for i in drawn.items if isinstance(i, Polygon | Stroke) for x, _ in i.points]
+    xs += [i.at[0] + i.across[0] for i in drawn.items if isinstance(i, Picture)]
+    assert max(xs) <= WIDTH - 6 + 0.5
+    home = next(h for h in drawn.hits if h.target == ("home", None))
+    left = min(x for x, _ in home.polygon)
+    right = max(x for x, _ in home.polygon)
+    assert (left + right) / 2 == pytest.approx(cx, abs=0.5), "centred under the cube"
+    assert min(y for _, y in home.polygon) == pytest.approx(BAR_TOP + BAR_PADDING, abs=0.5)
+    assert cy + LETTER_RADIUS * CUBE_HALF + 40 <= BAR_TOP, "under the selector and the tag"
