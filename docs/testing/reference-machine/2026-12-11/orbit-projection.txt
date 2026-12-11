@@ -1,0 +1,97 @@
+Orbit: the view's axes once a projection, and no unused square roots, on
+the reference machine, 2026-12-11
+
+LMDE 7, Linux 6.12.121, Intel Core i7-2600, GeForce GT 730 on nouveau,
+Mesa 25.0.7 (OpenGL 4.3), X11 (Cinnamon) at 1920 x 1080 and 60 Hz.
+Desktop idle, no browser open, the monitor kept on and checked after each
+run. nouveau GPU traps: none during the series (counted after every run;
+the series stops at the first).
+
+Why: 2026-12-10's block (adr0050-block.txt, D) found orbit slower on the
+GPU than on the CPU for colorwh.dwg and tablet.dwg. A perf profile of the
+GPU orbit of colorwh.dwg (36,095 SOLIDs, seen from SW iso as 4 lines
+each), share of all samples:
+
+  CadView.turn -> Scene::turned               31 %  the same on both paths
+    scene::projected                          22 %
+      View::axes, for every point              5.5 %
+  present_over -> Retained::build             ~30 %  the GPU path only
+    raster::clip                               5 %
+    hypot (lengths a solid line never uses)    6 %
+    malloc / realloc                          ~7 %
+  queue.write_buffer (the upload)              7 %
+
+The change: View::projection works the axes out once and View::project
+uses it, so the numbers are the same to the bit; `projected` walks the
+points without collecting them or the segments; the retained builder
+measures a segment only when it is dashed and tells a line shorter than a
+pixel by its squared length.
+
+Builds, release, in copies of their own: main bc400c9 (before) and the
+branch's ca0d68a (after).
+
+Harnesses, outside the repository (SHA-256):
+  orbit_split.py   36453b277deedc4237ed40d3d095a11bcdee8638f3134b6b652c397d3963f0fe
+  orbit_series.sh  07040facf01d9263bf263fc364dcb489aaae0cf42c44f7624865299b4dd0d0cd
+  pixel_turned.py  a14f123c8e7dc3dd1136d5112da6556dee6b134d672abe373c450908098f9ae4
+orbit_split.py: a Viewport of 1,200 x 650 seen from SW iso, 60 orbit
+steps (the first three dropped), each timed in three parts: the turn
+(CadView.turn, the scene built again), the frame after it (on the GPU the
+retained vertices built, uploaded and presented; on the CPU the raster),
+and the same view drawn again unchanged. Three rounds, the builds
+alternated. Autodesk's public sample DWGs read in place.
+
+A. Each round's median, ms: before (r1 r2 r3) | after (r1 r2 r3)
+
+  colorwh     GPU turn              28.10 27.82 27.82 | 15.56 15.33 15.68
+              GPU frame after turn  43.72 38.84 38.28 | 36.46 37.22 35.83
+              GPU frame unchanged    9.77  9.81  9.73 |  9.78  9.80  9.76
+              CPU turn              28.05 27.89 28.55 | 15.66 15.73 15.91
+              CPU frame after turn  25.20 25.28 25.28 | 25.48 25.05 25.71
+              CPU frame unchanged   25.57 25.87 24.82 | 25.43 25.36 26.01
+  tablet      GPU turn               5.55  5.56  5.50 |  3.11  3.13  3.12
+              GPU frame after turn  23.94 23.87 23.90 | 21.89 22.29 22.25
+              GPU frame unchanged    4.87  4.87  4.94 |  8.10  7.73  7.84
+              CPU turn               5.93  5.87  5.74 |  3.45  3.79  3.43
+              CPU frame after turn  15.54 15.42 15.40 | 15.88 15.97 15.52
+              CPU frame unchanged   15.13 15.14 14.63 | 15.10 15.04 15.29
+  mechanical  GPU turn               0.52  0.52  0.78 |  0.27  0.34  0.31
+  _example-   GPU frame after turn  16.15 16.12 15.90 | 16.39 16.36 16.37
+  imperial    GPU frame unchanged   16.63 16.64 16.62 | 16.64 16.63 16.63
+              CPU turn               0.61  0.54  0.54 |  0.29  0.29  0.28
+              CPU frame after turn   8.11  8.57  8.43 |  8.46  8.82  8.43
+              CPU frame unchanged    6.20  7.21  7.03 |  6.67  6.60  6.18
+
+B. Medians of the three rounds, after / before:
+
+                         turn   frame after   a step (turn + frame), ms
+  colorwh      GPU       0.56      0.94        66.66 -> 52.02   0.78
+               CPU       0.56      1.01        53.25 -> 41.14   0.77
+  tablet       GPU       0.56      0.93        29.43 -> 25.37   0.86
+               CPU       0.59      1.03        21.29 -> 19.33   0.91
+  mechanical   GPU       0.60      1.02        16.67 -> 16.68   1.00
+               CPU       0.54      1.00         8.97 ->  8.75   0.98
+
+The rounds do not overlap for the turn on any drawing, nor for the GPU's
+frame after a turn on colorwh and tablet. The CPU's frames do not change
+(the raster is untouched). On the GPU a frame waits for the display's
+60 Hz: mechanical's step stays at one refresh; tablet's frame drawn again
+unchanged waits longer after (4.9 -> 7.8 ms) because the step before it
+ends sooner, the three together still two refreshes (34.3 -> 33.2 ms).
+
+C. Pixels: the CPU's image (CadView.render, 1,200 x 650) of each of the
+three drawings from SW iso and after ten orbit steps hashes the same
+before and after (pixel_turned.py). The GPU's image is not compared here:
+grabbing GPU windows from the screen came before a run of nouveau traps
+that froze the desktop earlier the same day (49 traps in cinnamon, then
+one in Xorg that killed its channel); the retained vertices are checked
+by the unit tests instead.
+
+Verdict: a turn costs 0.54-0.60 of before on every drawing and both
+renderers; a whole orbit step 0.77 on colorwh.dwg and 0.86-0.91 on
+tablet.dwg; the light drawing stays at the display's rate on the GPU.
+The GPU is still the slower renderer while orbiting colorwh.dwg and
+tablet.dwg: it builds and uploads the retained vertices again at each
+step (the frame after a turn, 36 ms against the CPU's 25 on colorwh).
+Projecting on the GPU, the vertices kept in space and the view a uniform,
+would remove that and needs an ADR.

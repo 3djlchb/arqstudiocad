@@ -481,9 +481,9 @@ impl Builder {
             self.wide_quad((a.x(), a.y()), (b.x(), b.y()), direction, width, 0.0);
             return;
         }
-        let length = a.distance_to(b);
+        // Only a dashed segment needs its length, a square root.
         let (start, end) = if dashed {
-            (0.0, length as f32)
+            (0.0, a.distance_to(b) as f32)
         } else {
             (SOLID, SOLID)
         };
@@ -528,9 +528,14 @@ impl Builder {
         if self.width.is_some() {
             return; // a wide stroke is never thinner than its width
         }
+        // Shorter than a pixel, squared: no square root for each line.
+        let (dx, dy) = (b.x() - a.x(), b.y() - a.y());
+        let tiny = (dx * dx + dy * dy) * (self.coarse_scale * self.coarse_scale) < 1.0;
+        if !tiny {
+            return;
+        }
         let mid = Point2::new((a.x() + b.x()) / 2.0, (a.y() + b.y()) / 2.0);
         if let Ok(mid) = mid
-            && a.distance_to(b) * self.coarse_scale < 1.0
             && self.region.contains_point(mid, Tolerance::default())
         {
             self.dot((mid.x(), mid.y()));

@@ -237,3 +237,30 @@ fn a_named_view_s_frame_may_be_the_plan_about_the_origin() {
     assert_eq!(View::frame(plan), Some(((0.0, 0.0), 10.0)));
     assert_eq!(View::frame(KeptView { twist: 0.3, ..plan }), None);
 }
+
+#[test]
+fn a_projection_projects_as_its_view() {
+    // Its axes are worked out once; each point lands where the view puts it,
+    // to the bit.
+    let free = View::looking([0.3, -2.0, 1.1]).unwrap();
+    let near_vertical = View::looking([0.001, 0.001, 1.0]).unwrap();
+    let points = [p(0.0, 0.0, 0.0), p(1.0, -2.0, 3.5), p(-4e6, 7e5, -12.25)];
+    for view in [
+        View::Top,
+        View::Front,
+        View::Left,
+        View::SwIso,
+        View::NeIso,
+        free,
+        near_vertical,
+    ] {
+        let projection = view.projection();
+        for &point in &points {
+            let (right, up) = view.axes();
+            let q = [point.x(), point.y(), point.z()];
+            let by_axes = (dot(q, right), dot(q, up));
+            assert_eq!(projection.project(point), by_axes, "{view:?} {point:?}");
+            assert_eq!(view.project(point), by_axes, "{view:?} {point:?}");
+        }
+    }
+}
