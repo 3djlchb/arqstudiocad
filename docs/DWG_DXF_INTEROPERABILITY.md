@@ -575,3 +575,14 @@ wrote 1.39 times as slowly in the engine. The
 writes only the sections and records the dry run counts. The bytes written
 are the same, checked on 20 drawings, and 100,000 lines write in 0.80 of the
 time. Reading such a DXF is still 1.06 times as slow as before 0.6.9.
+
+### Reading a DXF: the passes over every entity (2026-12-10)
+
+The rest of 0.6.9's slowdown was in reading: three passes over every entity
+that the reader added after reading the sections, each doing for every entity
+work that only a few need. The [correction](testing/dxf-read-passes.md) in
+fork `b4c00cb` (immutable tag `arqstudiocad/on-e80876a-dxf-read-passes`,
+stacked on `bb8d6f6`) does that work only where it is needed. The document
+read is the same, checked on 39 drawings. The application opens a
+100,000-line DXF in 0.95-0.99 of the time; the rest of the slowdown is
+spread over the reader.
