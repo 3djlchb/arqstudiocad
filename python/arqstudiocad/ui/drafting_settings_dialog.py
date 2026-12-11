@@ -1,5 +1,8 @@
-"""Drafting Settings (DSETTINGS), as AutoCAD's, with two of its tabs.
+"""Drafting Settings (DSETTINGS), as AutoCAD's, with three of its tabs.
 
+- **Snap and Grid** (milestone 02.18): the active drawing's snap and grid,
+  and the user's snap type and polar distance
+  (:mod:`arqstudiocad.ui.snap_grid_tab`).
 - **Polar Tracking** (milestone 02.17): whether polar tracking is on
   (F10); its increment angle, the status bar's nine offered or any typed;
   the additional angles, up to ten, typed in a field and added with Add or
@@ -17,8 +20,10 @@
   All.
 
 OK gives the choice to the session's
-:class:`~arqstudiocad.drafting.Drafting`; an angle that is not one keeps
-the window open, saying which. Cancel leaves everything as it was."""
+:class:`~arqstudiocad.drafting.Drafting`, and the drawing's snap and grid
+to whoever opened the window (:attr:`DraftingSettingsDialog.grid_snap`);
+a value that is not one keeps the window open, saying which. Cancel
+leaves everything as it was."""
 
 import math
 
@@ -44,18 +49,21 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from arqstudiocad.core import CadGridSnap
 from arqstudiocad.drafting import POLAR_INCREMENTS, Drafting
 from arqstudiocad.i18n import tr
 from arqstudiocad.points import SNAP_KEYS
 from arqstudiocad.tracking import MAX_ADDITIONAL, PolarSettings
 from arqstudiocad.ui.custom_mark import MarkDelegate
 from arqstudiocad.ui.number_format import number_locale, parse_number
+from arqstudiocad.ui.snap_grid_tab import SnapGridTab
 from arqstudiocad.ui.snap_menu import marker_icon
 from arqstudiocad.ui.viewport import snap_name
 
 #: The first column's snaps, as AutoCAD's; the others go in the second.
 FIRST_COLUMN = 8
 #: The tabs the window opens at, by name.
+SNAP_GRID_TAB = "snap_grid"
 POLAR_TAB = "polar"
 OBJECT_SNAP_TAB = "object_snap"
 
@@ -85,16 +93,27 @@ def _degrees_from_text(text: str) -> float | None:
 
 
 class DraftingSettingsDialog(QDialog):
-    """The Polar Tracking and Object Snap tabs, set as ``drafting`` is."""
+    """The Snap and Grid, Polar Tracking and Object Snap tabs, set as
+    ``drafting`` and ``grid_snap``, the active drawing's (None with no
+    drawing open), are."""
 
     def __init__(
-        self, drafting: Drafting, parent: QWidget | None = None, tab: str = OBJECT_SNAP_TAB
+        self,
+        drafting: Drafting,
+        parent: QWidget | None = None,
+        tab: str = OBJECT_SNAP_TAB,
+        *,
+        grid_snap: CadGridSnap | None = None,
     ) -> None:
         super().__init__(parent)
         self.setObjectName("drafting_settings_dialog")
         self.setWindowTitle(tr("Drafting Settings"))
         self._drafting = drafting
-        polar_page = self._polar_page(drafting)
+        #: The drawing's snap and grid as OK left them; None until then, or
+        #: with no drawing open.
+        self.grid_snap: CadGridSnap | None = None
+        self.snap_grid_page = SnapGridTab(grid_snap, drafting.snap_type, drafting.polar_distance)
+        polar_page = self.polar_page = self._polar_page(drafting)
 
         self.osnap_box = QCheckBox(tr("Object Snap On (F3)"))
         self.osnap_box.setChecked(drafting.osnap)
@@ -136,10 +155,12 @@ class DraftingSettingsDialog(QDialog):
         page_layout.addLayout(switches)
         page_layout.addLayout(body)
         self.tabs = QTabWidget()
-        # AutoCAD's order: Polar Tracking before Object Snap.
+        # AutoCAD's order: Snap and Grid, Polar Tracking, Object Snap.
+        self.tabs.addTab(self.snap_grid_page, tr("Snap and Grid"))
         self.tabs.addTab(polar_page, tr("Polar Tracking"))
         self.tabs.addTab(page, tr("Object Snap"))
-        self.tabs.setCurrentWidget(polar_page if tab == POLAR_TAB else page)
+        pages = {SNAP_GRID_TAB: self.snap_grid_page, POLAR_TAB: polar_page}
+        self.tabs.setCurrentWidget(pages.get(tab, page))
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -327,7 +348,7 @@ class DraftingSettingsDialog(QDialog):
             self.problem.setText(
                 tr("The increment angle must be a number of degrees above 0 and below 360.")
             )
-            self.tabs.setCurrentIndex(0)
+            self.tabs.setCurrentWidget(self.polar_page)
             self.increment_box.setFocus()
             return None
         additional = []
@@ -340,12 +361,12 @@ class DraftingSettingsDialog(QDialog):
             angle = _degrees_from_text(text)
             if angle is None:
                 self.problem.setText(tr("Not an angle: {text}", text=text))
-                self.tabs.setCurrentIndex(0)
+                self.tabs.setCurrentWidget(self.polar_page)
                 self.additional_list.setCurrentItem(item)
                 return None
             if (offered := _offered_increment(angle)) is not None:
                 self.problem.setText(offered)
-                self.tabs.setCurrentIndex(0)
+                self.tabs.setCurrentWidget(self.polar_page)
                 self.additional_list.setCurrentItem(item)
                 return None
             additional.append(math.radians(angle))
@@ -366,9 +387,16 @@ class DraftingSettingsDialog(QDialog):
     def accept(self) -> None:
         """OK: the session's drafting takes the choice, unless an angle is
         not one."""
+        snap_grid = self.snap_grid_page.chosen()
+        if snap_grid is None:
+            self.tabs.setCurrentWidget(self.snap_grid_page)
+            return
         polar = self.polar_chosen()
         if polar is None:
             return
+        self._drafting.set_snap_type(snap_grid.snap_type)
+        self._drafting.set_polar_distance(snap_grid.polar_distance)
+        self.grid_snap = snap_grid.settings
         self._drafting.set_polar_settings(polar)
         self._drafting.set_polar(self.polar_box.isChecked())
         self._drafting.set_snaps(self.chosen())
@@ -382,8 +410,15 @@ class DraftingSettingsDialog(QDialog):
 
 
 def ask_drafting_settings(
-    parent: QWidget | None, drafting: Drafting, tab: str = OBJECT_SNAP_TAB
-) -> bool:
-    """Shows the window, modal, at ``tab``; True if it was closed with OK."""
-    dialog = DraftingSettingsDialog(drafting, parent, tab)
-    return dialog.exec() == QDialog.DialogCode.Accepted
+    parent: QWidget | None,
+    drafting: Drafting,
+    tab: str = OBJECT_SNAP_TAB,
+    grid_snap: CadGridSnap | None = None,
+) -> CadGridSnap | bool | None:
+    """Shows the window, modal, at ``tab``, the active drawing's snap and
+    grid ``grid_snap`` in it. False if it was cancelled; else the drawing's
+    snap and grid as chosen, or None with no drawing open."""
+    dialog = DraftingSettingsDialog(drafting, parent, tab, grid_snap=grid_snap)
+    if dialog.exec() != QDialog.DialogCode.Accepted:
+        return False
+    return dialog.grid_snap

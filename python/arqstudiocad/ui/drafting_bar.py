@@ -354,12 +354,22 @@ class GridSwitch(DrawingSwitch):
         self, session: "Session", events: QtEventBridge, parent: QWidget | None = None
     ) -> None:
         super().__init__(session, events, parent)
+        # A right click: the Snap and Grid tab, as AutoCAD's Grid Settings.
+        self.menu = QMenu(self)
+        self.menu.setObjectName("grid_menu")
+        self.settings_action = self.menu.addAction("")
+        self.settings_action.setObjectName("grid_settings")
+        self.button.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.button.customContextMenuRequested.connect(
+            lambda at: popup(self.menu, self.button.mapToGlobal(at))
+        )
         self.retranslate()
         self.show_active()
 
     def retranslate(self) -> None:
         self.action.setText(tr("GRID"))
-        self.action.setToolTip(tr("Display drawing grid (F7)"))
+        self.action.setToolTip(tr("Display drawing grid (F7). Right-click for its settings."))
+        self.settings_action.setText(tr("&Grid Settings…"))
 
 
 class SnapSwitch(DrawingSwitch):
@@ -387,6 +397,10 @@ class SnapSwitch(DrawingSwitch):
             action.setData(snap_type)
             action.triggered.connect(lambda _checked=False, t=snap_type: self._choose_type(t))
             self.type_actions[snap_type] = action
+        # Its last item opens the Snap and Grid tab, as AutoCAD's.
+        self.menu.addSeparator()
+        self.settings_action = self.menu.addAction("")
+        self.settings_action.setObjectName("snap_settings")
         self.button.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.button.customContextMenuRequested.connect(
             lambda at: popup(self.menu, self.button.mapToGlobal(at))
@@ -401,6 +415,7 @@ class SnapSwitch(DrawingSwitch):
         self.action.setToolTip(tr("Snap mode (F9). Right-click to choose Polar Snap or Grid Snap."))
         self.type_actions["polar"].setText(tr("&Polar Snap"))
         self.type_actions["grid"].setText(tr("&Grid Snap"))
+        self.settings_action.setText(tr("&Snap Settings…"))
 
     def _show_type(self) -> None:
         chosen = self._session.drafting.snap_type
