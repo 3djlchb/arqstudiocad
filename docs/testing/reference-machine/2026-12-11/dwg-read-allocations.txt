@@ -1,0 +1,88 @@
+The DWG reader's allocations (AcadRust fork a36f572), on the reference
+machine, 2026-12-11
+
+LMDE 7, Linux 6.12.121, Intel Core i7-2600 (CPU only). Desktop idle, no
+browser.
+
+Why: the profile of opening (opening-spatial-index.txt) left the codec as
+most of opening a DWG. A DWG's reading is memory-bound: IPC about 0.9, and
+malloc, free and the kernel about a quarter of it (dwg-bit-reader, the
+same day). This run counts its allocations and removes the wasted ones.
+
+Harnesses, outside the repository (SHA-256). Each is copied into the
+fork's examples/ to build:
+  dwg_alloc_count.rs  0c8ad87c79918959f97d6a5e9b9817946e17a1b6c1b512e52e4abe24b79ae250
+  dwg_alloc_sites.rs  62a12461756df527c955f3e0d28a82e17eb0f3a3cad917ff71491a0e0a957b3e
+  dwg_read_bench.rs   45ccae7f0cf38efdaf61c02d3e7b2aab2c57050f4712c705d1ef510eb150e669
+  dwg_read_digest.rs  15e42a626f5c8459e3e75211473f9b2c5401a5618d3c3e43c57a069bda510335
+  open_loop.py        17a69e28a3ad69dedbe450db3192b1e07168ba7142cf13693c9a788e8cfa8e2e
+  open_series.sh      47e5eba74e8c5a7ea4f887e9881b14b67b1780d57ef29638d5235fef1bc2c576
+What each does:
+- dwg_alloc_count: one read, counting the allocator's calls.
+- dwg_alloc_sites: one allocation in 500 sampled with its backtrace, by
+  source line.
+- dwg_read_bench: the read alone, 15 times from memory, the median.
+- dwg_read_digest: each DWG read, then written as DXF and as DWG, a digest
+  of each output.
+- open_loop and open_series: the application's opening, as in
+  opening-spatial-index.txt.
+
+A. Where the allocations are. The generated 100,000-line DWG makes
+711,539 allocations per read, seven per line. The 1,911 samples (one in
+500) fall on seven sites, 243 to 283 samples each:
+- the record's bytes, copied for its readers;
+- the record kept verbatim (RawRecord), and its bytes copied again into it;
+- the entity's Arc;
+- the layer's name;
+- the default layer's name "0", twice: once in EntityCommon::new() for the
+  common data, once in Line::new(). Both are replaced at once.
+The correction builds the common data on the layer read, and lines,
+points, circles and arcs whole. The other types still build a default
+entity first.
+
+B. Allocations per read, 96a089e (the pin) and a36f572:
+
+  drawing            before     after
+  lines-100000.dwg   711,539   512,003  -28 %
+  colorwh.dwg        261,691   226,206  -14 %
+  tablet.dwg          66,587    57,293  -14 %
+
+C. The read alone, lines-100000.dwg, 15 reads per run, three runs
+alternated, perf stat (toolchain 1.99.0):
+
+  run  build   median ms   instructions   cycles     page faults
+  r1   before   110.76      1.773e10       1.945e10    233,000
+  r1   after    108.79      1.714e10       1.943e10    250,247
+  r2   before   111.05      1.770e10       1.936e10    230,175
+  r2   after    110.96      1.713e10       1.923e10    246,906
+  r3   before   110.80      1.774e10       1.956e10    235,938
+  r3   after    110.30      1.705e10       1.940e10    228,670
+
+Instructions 0.966 in every run. Cycles and time unchanged within the
+runs' spread. A first trial (stable toolchain, one perf stat each) showed
+cycles -6.5 % and page faults -15 %; the three runs above do not bear it
+out.
+
+D. Opening in the application. Builds: main fba5b4d with the pin, and the
+same with the fork's a36f572 by path. Ten openings per process, three
+rounds alternated; medians of the rounds' medians, in ms:
+
+  drawing                            before     after  ratio
+  lines-100000.dwg                   155.92    152.90  0.981  rounds apart
+  lines-100000.dxf                   260.44    256.74  0.986  rounds overlap (DXF reader unchanged)
+  colorwh.dwg                         55.72     54.09  0.971  rounds overlap
+  tablet.dwg                          22.66     22.47  0.992  rounds overlap
+  Autodesk's other 16 samples                    0.92-1.06  rounds overlap
+  all 20 drawings                   2742.7    2739.4   0.999
+
+E. The same documents. The 21 DWGs of the codec corpus, Autodesk's 18
+samples and the 100,000-line DWG were read at 96a089e and at a36f572,
+then written as DXF and as DWG. All 80 outputs had the same digest and
+length, and a second run gave the same again.
+
+Verdict: the same documents, read with 14 to 28 % fewer allocations and
+3.4 % fewer instructions. In time, opening a 100,000-line DWG takes 0.98
+(3 ms of 156); the reader alone and the other drawings are unchanged
+within the spread. Pinned by the maintainer's choice. What remains is the
+record's bytes copied twice and an Arc per entity, which would change the
+fork's public RawRecord.
