@@ -375,12 +375,17 @@ CAD = Discipline(
                 ),
             ),
         ),
-        # Tools that manage the interface itself (maintainer, 2026-12-07):
-        # Configuration, whose first item orders the ribbon's tabs.
+        # Tools that manage the drawing (ADR 0053 D6, maintainer
+        # 2026-12-12: Units now; Limits, Purge and Rename later) and the
+        # interface itself (maintainer, 2026-12-07): Configuration, whose
+        # first item orders the ribbon's tabs.
         RibbonTab(
             "manage",
             lambda: tr("Manage"),
             (
+                RibbonGroup(
+                    "drawing", lambda: tr("Drawing"), ("UNITS",), large=frozenset({"UNITS"})
+                ),
                 RibbonGroup(
                     "interface",
                     lambda: tr("Interface"),

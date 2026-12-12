@@ -11,9 +11,10 @@ from arqstudiocad.commands import (
     BlockDefinitionState,
     BlockDialogAction,
     ClashChoice,
+    UnitsDialogAction,
     ViewControl,
 )
-from arqstudiocad.core import CadBlockData, CadChangeSet, CadDocument
+from arqstudiocad.core import CadBlockData, CadChangeSet, CadDocument, CadUnits
 from arqstudiocad.currencies import CurrencyRegister
 
 
@@ -99,6 +100,11 @@ class QuietUi:
     purge_answer: tuple[list[str], bool] | None = None
     purge_shown: int = 0
     purge_confirm: bool = True
+    #: The Drawing Units dialog's answers, in turn: why it closes and the
+    #: units it then holds (None: cancelled); what each showed, and whether
+    #: its Direction Control was open first.
+    units_dialog: list[tuple[UnitsDialogAction, CadUnits] | None] = field(default_factory=list)
+    units_shown: list[tuple[CadUnits, bool]] = field(default_factory=list)
     #: The Currencies dialog's answer (None: cancelled), and the registers
     #: it was shown.
     currencies_answer: CurrencyRegister | None = None
@@ -187,6 +193,12 @@ class QuietUi:
     def ask_purge_block(self, name: str) -> bool:
         self.asked.append(f"purge {name}")
         return self.purge_confirm
+
+    def edit_units(
+        self, units: CadUnits, direction: bool
+    ) -> tuple[UnitsDialogAction, CadUnits] | None:
+        self.units_shown.append((units, direction))
+        return self.units_dialog.pop(0) if self.units_dialog else None
 
     def edit_currencies(self, document: CadDocument) -> CurrencyRegister | None:
         self.currencies_shown.append(

@@ -26,6 +26,7 @@ from arqstudiocad.commands import (
     Option,
     Prompt,
     UiServices,
+    UnitsDialogAction,
     ViewControl,
 )
 from arqstudiocad.commands.builtin import _write, builtin_registry
@@ -35,6 +36,7 @@ from arqstudiocad.core import (
     CadChangeSet,
     CadDocument,
     CadError,
+    CadUnits,
     LossyConversionError,
     SaveNotVerifiedError,
 )
@@ -214,6 +216,11 @@ class FakeUi:
 
     def ask_purge_block(self, name: str) -> bool:
         return False
+
+    def edit_units(
+        self, units: CadUnits, direction: bool
+    ) -> tuple[UnitsDialogAction, CadUnits] | None:
+        return None
 
     def edit_currencies(self, document: CadDocument) -> CurrencyRegister | None:
         return None

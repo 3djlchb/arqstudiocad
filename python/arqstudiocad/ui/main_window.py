@@ -477,6 +477,12 @@ class MainWindow(QMainWindow):
             if name == "OPEN":
                 self._file_menu.addMenu(self.recent_menu)
         self._file_menu.addSeparator()
+        # The application menu's Drawing Utilities (ADR 0053 D6, maintainer
+        # 2026-12-12), until that menu has a delivery of its own (ADR 0049).
+        self._utilities_menu = self._file_menu.addMenu("")
+        for name in ("UNITS", "PURGE"):
+            self._utilities_menu.addAction(self.command_actions[name])
+        self._file_menu.addSeparator()
         self._exit_action = self._file_menu.addAction("")
         self._exit_action.setShortcut(QKeySequence.StandardKey.Quit)
         self._exit_action.triggered.connect(self.close)
@@ -565,6 +571,12 @@ class MainWindow(QMainWindow):
         self._insert_menu.addSeparator()
         for name in ("BEDIT", "BSAVE", "BCLOSE"):
             self._insert_menu.addAction(self.command_actions[name])
+        # AutoCAD's classic Format menu, after Insert (ADR 0053 D6).
+        self._format_menu = menu_bar.addMenu("")
+        for name in ("LAYER", "LINETYPE", "RENAME"):
+            self._format_menu.addAction(self.command_actions[name])
+        self._format_menu.addSeparator()
+        self._format_menu.addAction(self.command_actions["UNITS"])
         self._draw_menu = menu_bar.addMenu("")
         for name in (
             "LINE",
@@ -647,6 +659,7 @@ class MainWindow(QMainWindow):
         self._update_title()
         self._file_menu.setTitle(tr("&File"))
         self.recent_menu.retranslate()
+        self._utilities_menu.setTitle(tr("Drawing &Utilities"))
         self._exit_action.setText(tr("E&xit"))
         self._edit_menu.setTitle(tr("&Edit"))
         self._view_menu.setTitle(tr("&View"))
@@ -676,6 +689,7 @@ class MainWindow(QMainWindow):
         for theme, theme_action in self.theme_actions.items():
             theme_action.setText(theme_title(theme))
         self._insert_menu.setTitle(tr("&Insert"))
+        self._format_menu.setTitle(tr("F&ormat"))
         self._draw_menu.setTitle(tr("&Draw"))
         self._modify_menu.setTitle(tr("&Modify"))
         self._solid_editing_menu.setTitle(tr("&Solid Editing"))

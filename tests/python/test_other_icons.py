@@ -48,6 +48,7 @@ OTHER_COMMANDS = {
     "PROPERTIES": "icons_view",
     "BUDGET": "icons_view",
     "RIBBONTABS": "icons_manage",
+    "UNITS": "icons_manage",
     "BSAVE": "icons_block",
     "BCLOSE": "icons_block",
     "CLOSE": "icons_actions",
@@ -170,7 +171,7 @@ def test_a_command_still_without_artwork_shows_its_name_alone(qtbot: QtBot) -> N
     assert button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonTextOnly
 
 
-@pytest.mark.parametrize("command", ["CLOSE", "OPTIONS", "DSETTINGS"])
+@pytest.mark.parametrize("command", ["CLOSE", "OPTIONS", "DSETTINGS", "UNITS"])
 def test_the_menus_show_them(qtbot: QtBot, command: str) -> None:
     window = MainWindow(ui=QuietUi())
     qtbot.addWidget(window)

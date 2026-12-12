@@ -19,7 +19,7 @@ reaches them through `arqstudiocad.paths.icons_dir()`; commands through
 | `icons_properties/` | The Properties group: Match Properties | Ribbon Home › Properties | `command_icon`, `home_icon_files` |
 | `icons_modeling/` | The 3D tab: Box, Wedge, Cylinder, Cone, Sphere, Torus, Extrude, Revolve; Union, Subtract, Intersect; Mass Properties | Ribbon 3D › Modeling, Solid Editing, Analysis; the menus | `command_icon`, `other_icon_files` |
 | `icons_view/` | The View tab: Zoom, Pan, Orbit (`orbit-<size>.svg`), 3D Views; the Blocks, Properties and Budget palettes; the navigation bar's Home (`home-view-<size>.svg`) and Zoom Extents (`zoom-extents-<size>.svg`) | Ribbon View › Navigate, Views, Palettes; Home › Block's Insert list (Blocks); the View menu; the navigation bar over model space (ADR 0050 D4), whose Pan is PAN's icon, Zoom RTZOOM's (ZOOM's magnifier) and Orbit 3DORBIT's | `command_icon`, `other_icon_files`; `navigation_icon` |
-| `icons_manage/` | The Manage tab: Ribbon Tab Order | Ribbon Manage › Interface (its Configuration list) | `command_icon`, `other_icon_files` |
+| `icons_manage/` | The Manage tab: Units (`units-<size>.svg`), Ribbon Tab Order | Ribbon Manage › Drawing, Interface (its Configuration list); Units also in the Format menu and File › Drawing Utilities | `command_icon`, `other_icon_files` |
 | `icons_tools/` | Options, Drafting Settings | Tools menu | `command_icon`, `other_icon_files` |
 | `icons_marks/` | Marks, not commands: the custom mark (`custom-<size>.svg`), beside what the user made (ADR 0050 D6) | The POLAR menu's and Drafting Settings' additional angles | `mark_icon`, `custom_mark` |
 | `cursors/` | Cursors, one drawing for both themes, light with a dark rim: Orbit's (`orbit.svg`, ADR 0050 D7), its hot spot in the middle; the real-time zoom's magnifier with its plus and minus (`zoom.svg`, ADR 0050 D4), its hot spot in the lens's middle | Over model space while 3DORBIT runs or the view cube is dragged; while RTZOOM runs | `orbit_cursor`, `zoom_cursor` |
@@ -81,6 +81,10 @@ not-plotted slash red `#E5484D` in both. `test_layer_snap_icons.py` checks a
   for what is there, faded for what goes (the parts a Boolean drops), orange
   for what the command makes or works on (an extrusion's volume, a
   revolution's turn, a palette's contents) and the points it asks for.
+
+- The Units icon (ADR 0053 D6, maintainer 2026-12-12, option B of the
+  canvas) is a ruler on the diagonal in the theme's color, its tick marks
+  in orange: the lengths the command sets.
 
 `tests/python/test_command_icons.py`, `test_modify_icons.py`,
 `test_home_icons.py` and `test_other_icons.py` check the sizes, the folders and this style for the

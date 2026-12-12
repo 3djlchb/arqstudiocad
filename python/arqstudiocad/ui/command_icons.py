@@ -96,7 +96,8 @@ _OTHER_ICONS = {
     "BLOCKSPALETTE": ("icons_view", "blocks-palette"),
     "PROPERTIES": ("icons_view", "properties-palette"),
     "BUDGET": ("icons_view", "budget-palette"),
-    # Manage: Interface.
+    # Manage: Drawing and Interface.
+    "UNITS": ("icons_manage", "units"),
     "RIBBONTABS": ("icons_manage", "ribbon-tab-order"),
     # The block editor's contextual tab.
     "BSAVE": ("icons_block", "block-save"),

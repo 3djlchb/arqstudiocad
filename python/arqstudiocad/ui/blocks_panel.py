@@ -419,6 +419,9 @@ def units_name(code: int) -> str:
         19: tr("Light years"),
         20: tr("Parsecs"),
         21: tr("US survey feet"),
+        22: tr("US survey inches"),
+        23: tr("US survey yards"),
+        24: tr("US survey miles"),
     }
     return names.get(code, tr("Unitless"))
 
