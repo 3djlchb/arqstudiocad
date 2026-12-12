@@ -77,10 +77,11 @@ mod spatial_index;
 pub use app::{CadApplication, DocumentId};
 pub use arq_document::ChangeSet as CadChangeSet;
 pub use arq_document::{
-    AngleType, Combination, Combined, Extruded, GridSnap, IsoPlane, KeptView, LAST_INSERTION_UNITS,
-    LengthType, LightingUnits, MOST_GRID_MAJOR, MOST_PRECISION, NamedView, Producer, ProfileError,
-    Revolved, TiledViewport, TrackCurve, Unextruded, Units, Unrevolved, Unwritable, ViewportLayout,
-    pick_among, select_among, set_writer, text_strokes,
+    AngleKind, AngleType, Combination, Combined, Extruded, FULL_DIGITS, GridSnap, IsoPlane,
+    KeptView, LAST_INSERTION_UNITS, LengthType, LightingUnits, MOST_GRID_MAJOR, MOST_PRECISION,
+    NamedView, Precision, Producer, ProfileError, Revolved, TiledViewport, TrackCurve, Unextruded,
+    Units, Unrevolved, Unwritable, ViewportLayout, pick_among, select_among, set_writer,
+    text_strokes,
 };
 pub use arq_document::{
     BlockData, BlockDefinition, BlockInfo, BlockObjects, ClashChoice, Color, Currencies, Currency,

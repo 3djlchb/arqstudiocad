@@ -71,6 +71,7 @@ mod tiled_viewports;
 mod translate;
 mod transparency;
 mod units;
+mod units_text;
 mod verify;
 
 pub use acis_write::Unwritable;
@@ -112,3 +113,4 @@ pub use transparency::{MAX_TRANSPARENCY_PERCENT, Transparency, TransparencySetti
 pub use units::{
     AngleType, LAST_INSERTION_UNITS, LengthType, LightingUnits, MOST_PRECISION, Units,
 };
+pub use units_text::{AngleKind, FULL_DIGITS, Precision};
