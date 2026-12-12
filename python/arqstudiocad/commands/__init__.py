@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
-from arqstudiocad.core import CadBlockData, CadChangeSet, CadDocument, CadError
+from arqstudiocad.core import CadBlockData, CadChangeSet, CadDocument, CadError, CadUnits
 from arqstudiocad.currencies import CurrencyRegister
 from arqstudiocad.events import (
     CommandCancelled,
@@ -256,6 +256,9 @@ type BlockObjectsChoice = Literal["retain", "convert", "delete"]
 #: Why the Block Definition dialog closed: OK, to pick on screen, or to
 #: edit the drawing's currencies (ADR 0027 step 4b).
 type BlockDialogAction = Literal["ok", "pick_point", "select_objects", "currencies"]
+#: Why the Drawing Units dialog closed: OK, or to pick the base angle in
+#: the drawing (Direction Control's Pick an Angle, ADR 0053 D6).
+type UnitsDialogAction = Literal["ok", "pick_angle"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -360,6 +363,14 @@ class UiServices(Protocol):
     def ask_purge_block(self, name: str) -> bool:
         """Whether to purge block ``name`` from the drawing (the Blocks
         palette's Purge)."""
+        ...
+
+    def edit_units(
+        self, units: CadUnits, direction: bool
+    ) -> tuple[UnitsDialogAction, CadUnits] | None:
+        """The Drawing Units dialog filled from ``units`` (UNITS, ADR 0053
+        D6), its Direction Control open first when ``direction``: why it
+        closed and the units it holds then; None if it was cancelled."""
         ...
 
     def edit_currencies(self, document: CadDocument) -> CurrencyRegister | None:

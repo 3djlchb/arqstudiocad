@@ -14,9 +14,10 @@ from arqstudiocad.commands import (
     BlockDialogAction,
     BlockObjectsChoice,
     ClashChoice,
+    UnitsDialogAction,
     ViewControl,
 )
-from arqstudiocad.core import CadBlockData, CadChangeSet, CadDocument
+from arqstudiocad.core import CadBlockData, CadChangeSet, CadDocument, CadUnits
 from arqstudiocad.currencies import CurrencyRegister
 from arqstudiocad.i18n import tr
 from arqstudiocad.ui import (
@@ -30,6 +31,7 @@ from arqstudiocad.ui import (
     purge_dialog,
     rename_block_dialog,
     text_dialog,
+    units_dialog,
 )
 
 #: The Block Definition dialog's last choice for the objects (ADR 0023 D2a).
@@ -271,6 +273,11 @@ class QtUiServices:
         )
         box.setDefaultButton(QMessageBox.StandardButton.No)
         return box.exec() == QMessageBox.StandardButton.Yes
+
+    def edit_units(
+        self, units: CadUnits, direction: bool
+    ) -> tuple[UnitsDialogAction, CadUnits] | None:
+        return units_dialog.edit_units(units, direction, self._parent)
 
     def ask_redefine_block(self, name: str, references: int) -> bool:
         if references == 1:

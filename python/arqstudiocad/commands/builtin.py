@@ -38,6 +38,7 @@ from arqstudiocad.commands.solids import SOLID_COMMANDS
 from arqstudiocad.commands.spline import SPLINE_COMMAND
 from arqstudiocad.commands.stretch import STRETCH_COMMAND
 from arqstudiocad.commands.trimming import TRIM_COMMANDS
+from arqstudiocad.commands.units import UNITS_COMMANDS
 from arqstudiocad.commands.views import VIEW_COMMANDS
 from arqstudiocad.core import (
     CadChangeSet,
@@ -472,5 +473,6 @@ def builtin_registry() -> CommandRegistry:
             *SOLID_COMMANDS,
             *VIEW_COMMANDS,
             *GRID_COMMANDS,
+            *UNITS_COMMANDS,
         )
     )

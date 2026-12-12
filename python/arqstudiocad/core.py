@@ -6,7 +6,7 @@ interface. Points are returned as ``(x, y)`` tuples and accepted as any two
 numbers (tuple, list, NumPy array).
 """
 
-from typing import Protocol, SupportsFloat
+from typing import Literal, Protocol, SupportsFloat
 
 from arqstudiocad._core import (
     CadApplication,
@@ -59,6 +59,14 @@ type Point = tuple[float, float]
 """A point or vector as the core returns it."""
 
 
+#: The drawing's length types, in LUNITS's order (1 to 5), and its angle
+#: types, in AUNITS's (0 to 4), as :class:`CadUnits` names them (ADR 0053).
+type LengthType = Literal["scientific", "decimal", "engineering", "architectural", "fractional"]
+type AngleType = Literal["decimal_degrees", "deg_min_sec", "grads", "radians", "surveyor"]
+#: LIGHTINGUNITS's units for the intensity of lighting.
+type LightingUnits = Literal["international", "american"]
+
+
 class PointLike(Protocol):
     """A point or vector as the core accepts it: any two numbers, such as a
     tuple, a list or a NumPy array of shape (2,)."""
@@ -68,6 +76,7 @@ class PointLike(Protocol):
 
 
 __all__ = [
+    "AngleType",
     "CadApplication",
     "CadArc",
     "CadBlockData",
@@ -101,6 +110,8 @@ __all__ = [
     "InvalidGeometryError",
     "InvalidOperationError",
     "LayerNotFoundError",
+    "LengthType",
+    "LightingUnits",
     "LossyConversionError",
     "OverwritesDamagedError",
     "Point",
