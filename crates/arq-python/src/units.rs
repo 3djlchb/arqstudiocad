@@ -1,7 +1,8 @@
 //! `CadUnits`: the drawing's units (milestone 04.2, ADR 0053), a value
-//! made in Python to be set with `CadDocument.set_units`.
+//! made in Python to be set with `CadDocument.set_units`, and lengths and
+//! angles written and read in them by the core (D3, D5).
 
-use arq_core::{AngleType, LengthType, LightingUnits, Units};
+use arq_core::{AngleKind, AngleType, LengthType, LightingUnits, Precision, Units};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
@@ -200,6 +201,36 @@ impl CadUnits {
         self.0.unit_mode
     }
 
+    /// `value`, a length in model units, written in these units: with
+    /// LUPREC, or with `full` the most each type holds (ten significant
+    /// digits; feet and inches to 1/256"), as inquiries write it.
+    #[pyo3(signature = (value, *, full = false))]
+    fn length_text(&self, value: f64, full: bool) -> String {
+        self.0.length_text(value, precision(full))
+    }
+
+    /// `radians` written in these units: a `direction` from ANGBASE in the
+    /// sense of ANGDIR (a bearing as it points), or else a size as it is;
+    /// with AUPREC, or with `full` the most each type holds.
+    #[pyo3(signature = (radians, *, direction = true, full = false))]
+    fn angle_text(&self, radians: f64, direction: bool, full: bool) -> String {
+        self.0.angle_text(radians, kind(direction), precision(full))
+    }
+
+    /// The length `text` says, in model units, read as AutoCAD reads it in
+    /// these units; None when it is not one.
+    fn parse_length(&self, text: &str) -> Option<f64> {
+        self.0.parse_length(text)
+    }
+
+    /// The angle `text` says, in radians from East, counterclockwise: a
+    /// `direction` read from ANGBASE in the sense of ANGDIR (a bearing as
+    /// it points), or else a size as it is; None when it is not one.
+    #[pyo3(signature = (text, *, direction = true))]
+    fn parse_angle(&self, text: &str, direction: bool) -> Option<f64> {
+        self.0.parse_angle(text, kind(direction))
+    }
+
     fn __repr__(&self) -> String {
         let u = self.0;
         format!(
@@ -214,6 +245,22 @@ impl CadUnits {
             name_of(&LIGHTING, u.lighting),
             u.unit_mode,
         )
+    }
+}
+
+fn precision(full: bool) -> Precision {
+    if full {
+        Precision::Full
+    } else {
+        Precision::Drawing
+    }
+}
+
+fn kind(direction: bool) -> AngleKind {
+    if direction {
+        AngleKind::Direction
+    } else {
+        AngleKind::Size
     }
 }
 
