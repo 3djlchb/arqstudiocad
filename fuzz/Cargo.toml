@@ -39,4 +39,4 @@ debug = 1
 # The same AcadRust as the application: this line must match the root
 # Cargo.toml's (tests/python/test_workflows.py checks it).
 [patch.crates-io]
-acadrust = { git = "https://github.com/3djlchb/acadrust", rev = "96a089e79a2f980792f0efb2356e04cc818505d4" }
+acadrust = { git = "https://github.com/3djlchb/acadrust", rev = "a36f572098e9426601056e745035b3e322a39626" }
