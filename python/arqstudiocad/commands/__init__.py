@@ -162,8 +162,19 @@ class Prompt:
     spatial: bool = False
     #: An angle prompt's: the direction, radians, a point's direction from
     #: the base is measured from (ELLIPSE's arc angles, from its first
-    #: axis); a typed angle is already measured from it.
-    angle_base: float = 0.0
+    #: axis); a typed angle is already measured from it. None: from the
+    #: drawing's ANGBASE for an ``amount``, from East for an orientation.
+    angle_base: float | None = None
+    #: An angle prompt's: whether it asks for a rotation amount, a relative
+    #: angle (AutoLISP's getangle: ROTATE's angle, an angle to fill), rather
+    #: than an orientation, an absolute direction (getorient: a text's
+    #: rotation). Typed, both are read from ANGBASE in ANGDIR's sense; an
+    #: amount is sent measured from ANGBASE, counterclockwise, an
+    #: orientation from East (ADR 0053 D5).
+    amount: bool = False
+    #: A distance or angle prompt's default, as sent on Enter: exact,
+    #: whatever its shown text rounds (``default``).
+    value: float | None = None
 
     @property
     def picks(self) -> bool:
@@ -518,7 +529,9 @@ class CommandContext:
         picked or typed is sent as it is, ``(x, y)``: the first of two that
         show a distance (SCALE's reference length)."""
         shown = None if default is None else f"{default:.10g}"
-        return Prompt(message, "distance", tuple(options), shown, base, optional, drag)
+        return Prompt(
+            message, "distance", tuple(options), shown, base, optional, drag, value=default
+        )
 
     def angle(
         self,
@@ -528,18 +541,31 @@ class CommandContext:
         drag: Drag | None = None,
         options: Sequence[Option] = (),
         optional: bool = False,
-        angle_base: float = 0.0,
+        angle_base: float | None = None,
+        *,
+        amount: bool = False,
     ) -> Prompt:
-        """A prompt for an angle, typed in degrees or shown by a point from
-        ``base``; yield it to get radians, the key of one of ``options``, or
-        ``None`` for Enter if it is ``optional``. ``default`` is in
-        radians. A point's direction is measured from ``angle_base``, as a
-        typed angle is. Without a ``base`` a point picked or typed is sent
+        """A prompt for an angle, typed in the drawing's angle units or
+        shown by a point from ``base``; yield it to get radians, the key of
+        one of ``options``, or ``None`` for Enter if it is ``optional``.
+        ``default`` is in radians. An orientation is sent from East,
+        counterclockwise; an ``amount`` (a rotation) from the drawing's
+        ANGBASE, or from ``angle_base`` when given, as a point's direction
+        is (ADR 0053 D5). Without a ``base`` a point picked or typed is sent
         as it is, ``(x, y)``: the first of two that show an angle (ROTATE's
         reference angle)."""
         shown = None if default is None else f"{math.degrees(default):.10g}"
         return Prompt(
-            message, "angle", tuple(options), shown, base, optional, drag, angle_base=angle_base
+            message,
+            "angle",
+            tuple(options),
+            shown,
+            base,
+            optional,
+            drag,
+            angle_base=angle_base,
+            amount=amount,
+            value=default,
         )
 
     def number(
@@ -809,7 +835,7 @@ class CommandRunner:
             self._advance(lambda script: script.send(key))
             return
         try:
-            point = parse_point(typed)
+            point = parse_point(typed, units=self._units())
         except PointSyntaxError as error:
             self.context.message(str(error))
             self._show(prompt)
@@ -882,13 +908,20 @@ class CommandRunner:
             self._show(prompt)
             return
         if prompt.kind in ("distance", "angle"):
-            number = _number(typed)
+            units = self._units()
+            if not text and prompt.value is not None:
+                # Enter: the default as it is, not as its text rounds it.
+                number: float | None = prompt.value
+            elif prompt.kind == "distance":
+                number = units.parse_length(typed)
+            else:
+                number = self._typed_angle(prompt, typed, units)
             if number is not None:
                 drafting.override = None
                 if prompt.kind == "distance":
                     self._send_distance(prompt, number)
                 else:
-                    self._send_angle(prompt, math.radians(number))
+                    self._send_angle(prompt, number)
                 return
         try:
             # A distance alone goes where the cursor points, kept
@@ -901,9 +934,9 @@ class CommandRunner:
                 axes = snap_axes(active.grid_snap) if active is not None else PLAIN_AXES
                 toward = ortho(prompt.base, toward, axes)
             point = (
-                parse_point3(typed)
+                parse_point3(typed, self._units())
                 if prompt.spatial
-                else parse_point(typed, last=prompt.base, toward=toward)
+                else parse_point(typed, last=prompt.base, toward=toward, units=self._units())
             )
         except PointSyntaxError as error:
             self.context.message(str(error))
@@ -974,9 +1007,33 @@ class CommandRunner:
                 self.context.message(tr("A point on the base point shows no direction."))
                 self._show(prompt)
             else:
-                self._send_angle(prompt, math.atan2(dy, dx) - prompt.angle_base)
+                self._send_angle(prompt, math.atan2(dy, dx) - self._angle_base(prompt))
         else:
             self._advance(lambda script: script.send(point2))
+
+    def _units(self) -> CadUnits:
+        """The active drawing's units, which typed lengths and angles are
+        read in; AutoCAD's metric defaults without a drawing."""
+        document = self.context.session.active
+        return document.units if document is not None else CadUnits()
+
+    def _angle_base(self, prompt: Prompt) -> float:
+        """Where ``prompt``'s angle is measured from: its own base, else the
+        drawing's ANGBASE for an amount (getangle), East for an
+        orientation (getorient)."""
+        if prompt.angle_base is not None:
+            return prompt.angle_base
+        return self._units().angle_base if prompt.amount else 0.0
+
+    def _typed_angle(self, prompt: Prompt, typed: str, units: CadUnits) -> float | None:
+        """The angle ``typed`` at ``prompt`` in the drawing's units, read
+        from ANGBASE in ANGDIR's sense: an orientation from East, an amount
+        as far from ANGBASE as it turns (ADR 0053 D5); None if it is not
+        one."""
+        direction = units.parse_angle(typed)
+        if direction is None:
+            return None
+        return direction - units.angle_base if prompt.amount else direction
 
     def _send_angle(self, prompt: Prompt, angle: float) -> None:
         if not math.isfinite(angle):

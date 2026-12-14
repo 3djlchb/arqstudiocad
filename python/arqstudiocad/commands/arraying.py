@@ -123,6 +123,7 @@ def polar_array(ctx: CommandContext) -> CommandScript:
             tr("Specify angle to fill"),
             center,
             default=ctx.remembered.get("POLAR_FILL_ANGLE", math.tau),
+            amount=True,
         )
         if fill != 0 and abs(fill) <= math.tau:
             break

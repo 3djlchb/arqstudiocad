@@ -287,7 +287,7 @@ def test_rotate_by_a_typed_or_shown_angle_remembers_it() -> None:
     h.select(h.a)
     h.run("RO", "0,0")
     assert h.prompt().text == "Specify rotation angle [Copy(C)/Reference(R)] <0>:"
-    assert h.prompt().drag == Drag("rotate", (h.a,))
+    assert h.prompt().drag == Drag("rotate", (h.a,), reference=0.0), "measured from ANGBASE"
     h.run("90")
     start, end = h.line(h.a)
     assert start == pytest.approx((0.0, 0.0)) and end == pytest.approx((0.0, 10.0), abs=1e-9)

@@ -136,9 +136,24 @@ calls it through the API and does not duplicate it.
     `N45d30'15"E`;
   - a direction is measured from ANGBASE in the sense of ANGDIR, at every
     angle prompt and after `<` in a point (`@10<90`). A bearing is absolute;
+  - what a prompt makes of it follows AutoLISP's documented pair
+    (getangle and getorient, AutoCAD AutoLISP reference, 2016):
+    - **an orientation** (getorient: a text's rotation, a rectangle's, an
+      array's, ROTATE's reference and new angles, `<` in a point) is the
+      direction typed, kept from East, counterclockwise;
+    - **a rotation amount** (getangle: ROTATE's angle and its grip's, an
+      angle to fill, an elliptical arc's angles) turns as far as typed, in
+      ANGDIR's sense, whatever ANGBASE is; a point picked shows it from
+      ANGBASE, counterclockwise. "Use getangle when you need a rotation
+      amount (a relative angle). Use getorient to obtain an orientation
+      (an absolute angle).";
   - AutoCAD's angle overrides `<<` and `<<<` are brought as AutoCAD has
     them. Their exact meaning is checked against AutoCAD's documentation
-    or behaviour before the fourth delivery, not guessed.
+    or behaviour, not guessed. No official Autodesk text was found
+    (2026-12-13; only an informal Autodesk developer blog post of 2025,
+    which shows `<<90` pointing North with angle 0 to the South). They are
+    left out until they are tried in AutoCAD or ProgeCAD and the result is
+    recorded here (maintainer, 2026-12-13); meanwhile typing them says so.
 - **What stays in degrees:** settings kept by the user rather than the
   drawing, such as POLARANG and POLARADDANG, stay in degrees, as AutoCAD
   keeps them.
@@ -187,7 +202,8 @@ The ADR comes first, in its own pull request. Then four pull requests:
    `-UNITS`, the Format and application menus, and the ribbon button.
 4. **Across the application:** coordinates, Properties, prompts and their
    defaults, tooltips, typed points and angles, and the inquiries (D4,
-   D5).
+   D5). In two pull requests (maintainer, 2026-12-13): 4a, what is typed;
+   4b, what is shown.
 
 ## Consequences
 

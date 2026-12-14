@@ -159,6 +159,11 @@ def _ask(
             if reference is None
             else tr("** ROTATE ** Specify new angle")
         )
+        if reference is None:
+            # A rotation amount, measured from ANGBASE (ADR 0053 D5).
+            angle_base = ctx.document().units.angle_base
+            drag = Drag("rotate", movable, reference=angle_base)
+            return ctx.angle(message, base, drag=drag, options=options, optional=True, amount=True)
         drag = Drag("rotate", movable, reference=reference)
         return ctx.angle(message, base, drag=drag, options=options, optional=True)
     if mode == "SCALE":

@@ -15,6 +15,7 @@ No Qt here: the command window and the viewport both use it.
 
 import math
 
+from arqstudiocad.core import CadUnits
 from arqstudiocad.i18n import tr
 
 type Point = tuple[float, float]
@@ -78,9 +79,19 @@ def point_helper_key(text: str) -> str | None:
     return POINT_HELPERS.get(text.strip().upper())
 
 
-def parse_point(text: str, last: Point | None = None, toward: Point | None = None) -> Point:
+def parse_point(
+    text: str,
+    last: Point | None = None,
+    toward: Point | None = None,
+    units: CadUnits | None = None,
+) -> Point:
     """The point ``text`` names. ``last`` is the last point (for ``@`` and a
-    lone distance), ``toward`` where the cursor is (for a lone distance)."""
+    lone distance), ``toward`` where the cursor is (for a lone distance).
+    Lengths and the angle after ``<`` are read in the drawing's ``units``
+    (ADR 0053 D5): feet and inches, degrees, minutes and seconds, a
+    bearing; the angle is a direction, from ANGBASE in ANGDIR's sense.
+    Without ``units``, AutoCAD's metric defaults: decimals and degrees."""
+    units = units or CadUnits()
     s = text.strip().replace(" ", "")
     if not s:
         raise PointSyntaxError(tr("Enter a point."))
@@ -94,8 +105,14 @@ def parse_point(text: str, last: Point | None = None, toward: Point | None = Non
     base = last if relative and last is not None else (0.0, 0.0)
     if "<" in s:
         distance_text, angle_text = s.split("<", 1)
-        distance, angle = _number(distance_text), _number(angle_text)
-        radians = math.radians(angle)
+        if angle_text.startswith("<"):
+            # Their meaning waits to be checked against AutoCAD
+            # (maintainer, 2026-12-13).
+            raise PointSyntaxError(tr("The angle overrides << and <<< are not available yet."))
+        distance = _length(distance_text, units)
+        radians = units.parse_angle(angle_text)
+        if radians is None:
+            raise PointSyntaxError(tr("{text} is not an angle.", text=angle_text or "?"))
         return _finite(
             (base[0] + distance * math.cos(radians), base[1] + distance * math.sin(radians))
         )
@@ -103,11 +120,11 @@ def parse_point(text: str, last: Point | None = None, toward: Point | None = Non
         parts = s.split(",")
         if len(parts) not in (2, 3):
             raise PointSyntaxError(tr("A point is x,y."))
-        x, y = _number(parts[0]), _number(parts[1])
+        x, y = _length(parts[0], units), _length(parts[1], units)
         return _finite((base[0] + x, base[1] + y))
     if relative:
         raise PointSyntaxError(tr("After @, type dx,dy or distance<angle."))
-    distance = _number(s)
+    distance = _length(s, units)
     if last is None:
         raise PointSyntaxError(tr("A distance alone needs a last point."))
     if toward is None or toward == last:
@@ -117,17 +134,18 @@ def parse_point(text: str, last: Point | None = None, toward: Point | None = Non
     return _finite((last[0] + dx / length * distance, last[1] + dy / length * distance))
 
 
-def parse_point3(text: str) -> tuple[float, float, float]:
+def parse_point3(text: str, units: CadUnits | None = None) -> tuple[float, float, float]:
     """Read-only XYZ input for ID; omitted Z is on the world XY plane.
 
     Other point prompts retain their existing 2D parsing and drafting rules.
     """
+    units = units or CadUnits()
     parts = text.strip().replace(" ", "").split(",")
     if len(parts) > 3:
         raise PointSyntaxError(tr("A point is x,y or x,y,z."))
     if len(parts) == 3 and not text.strip().startswith("@"):
-        return (_number(parts[0]), _number(parts[1]), _number(parts[2]))
-    x, y = parse_point(text)
+        return (_length(parts[0], units), _length(parts[1], units), _length(parts[2], units))
+    x, y = parse_point(text, units=units)
     return (x, y, 0.0)
 
 
@@ -149,13 +167,12 @@ def ortho(base: Point, point: Point, axes: tuple[float, float] = (0.0, math.pi /
     return best
 
 
-def _number(text: str) -> float:
-    try:
-        value = float(text)
-    except ValueError:
-        raise PointSyntaxError(tr("{text} is not a number.", text=text or "?")) from None
-    if not math.isfinite(value):
-        raise PointSyntaxError(tr("{text} is not a number.", text=text))
+def _length(text: str, units: CadUnits) -> float:
+    """A length typed in ``units``: decimal or scientific always, feet and
+    inches or fractions as AutoCAD reads them."""
+    value = units.parse_length(text)
+    if value is None:
+        raise PointSyntaxError(tr("{text} is not a number.", text=text or "?"))
     return value
 
 
