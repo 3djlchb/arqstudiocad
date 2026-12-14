@@ -14,7 +14,6 @@ says how many were too short), and two segments of one polyline picked
 cut the corner they share.
 """
 
-import math
 from collections.abc import Generator
 from functools import partial
 from typing import Any
@@ -55,8 +54,9 @@ DEFAULTS: dict[str, Any] = {
 type Asking[T] = Generator[Prompt | Background, Any, T]
 
 
-def _shown(value: float) -> str:
-    return f"{value:.10g}"
+def _shown(ctx: CommandContext, value: float) -> str:
+    """A length setting in the drawing's units (ADR 0053 D4)."""
+    return ctx.units().length_text(value)
 
 
 def _mode(memory: dict[str, Any]) -> str:
@@ -73,7 +73,7 @@ def fillet(ctx: CommandContext) -> CommandScript:
         tr(
             "Current settings: Mode={mode}, Radius={radius}",
             mode=_mode(memory),
-            radius=_shown(memory[FILLET_RADIUS]),
+            radius=_shown(ctx, memory[FILLET_RADIUS]),
         )
     )
     multiple, steps = False, 0
@@ -276,8 +276,8 @@ def _say_chamfer(ctx: CommandContext, memory: dict[str, Any]) -> None:
             tr(
                 "Current settings: Mode={mode}, Distance 1={first}, Distance 2={second}",
                 mode=_mode(memory),
-                first=_shown(memory[CHAMFER_FIRST]),
-                second=_shown(memory[CHAMFER_SECOND]),
+                first=_shown(ctx, memory[CHAMFER_FIRST]),
+                second=_shown(ctx, memory[CHAMFER_SECOND]),
             )
         )
     else:
@@ -285,8 +285,8 @@ def _say_chamfer(ctx: CommandContext, memory: dict[str, Any]) -> None:
             tr(
                 "Current settings: Mode={mode}, Length={length}, Angle={angle}",
                 mode=_mode(memory),
-                length=_shown(memory[CHAMFER_LENGTH]),
-                angle=_shown(math.degrees(memory[CHAMFER_ANGLE])),
+                length=_shown(ctx, memory[CHAMFER_LENGTH]),
+                angle=ctx.units().angle_text(memory[CHAMFER_ANGLE], direction=False),
             )
         )
 
@@ -383,7 +383,7 @@ def _corner_of_polyline(ctx: CommandContext, document: CadDocument, cut: Any) ->
 
 def _radius(ctx: CommandContext, memory: dict[str, Any]) -> Asking[None]:
     memory[FILLET_RADIUS] = yield ctx.number(
-        tr("Specify fillet radius"), default=memory[FILLET_RADIUS], zero=True
+        tr("Specify fillet radius"), default=memory[FILLET_RADIUS], zero=True, measure="length"
     )
 
 
@@ -399,9 +399,14 @@ def _chamfer_setting(ctx: CommandContext, memory: dict[str, Any], key: str) -> A
     """CHAMFER's Distance, Angle and Method."""
     if key == "D":
         first = yield ctx.number(
-            tr("Specify first chamfer distance"), default=memory[CHAMFER_FIRST], zero=True
+            tr("Specify first chamfer distance"),
+            default=memory[CHAMFER_FIRST],
+            zero=True,
+            measure="length",
         )
-        second = yield ctx.number(tr("Specify second chamfer distance"), default=first, zero=True)
+        second = yield ctx.number(
+            tr("Specify second chamfer distance"), default=first, zero=True, measure="length"
+        )
         memory[CHAMFER_FIRST], memory[CHAMFER_SECOND] = first, second
         memory[CHAMFER_METHOD] = "D"
     elif key == "A":
@@ -409,13 +414,14 @@ def _chamfer_setting(ctx: CommandContext, memory: dict[str, Any], key: str) -> A
             tr("Specify chamfer length on the first line"),
             default=memory[CHAMFER_LENGTH],
             zero=True,
+            measure="length",
         )
-        degrees = yield ctx.number(
+        memory[CHAMFER_ANGLE] = yield ctx.number(
             tr("Specify chamfer angle from the first line"),
-            default=math.degrees(memory[CHAMFER_ANGLE]),
+            default=memory[CHAMFER_ANGLE],
             zero=True,
+            measure="angle",
         )
-        memory[CHAMFER_ANGLE] = math.radians(degrees)
         memory[CHAMFER_METHOD] = "A"
     else:
         memory[CHAMFER_METHOD] = yield ctx.choose(

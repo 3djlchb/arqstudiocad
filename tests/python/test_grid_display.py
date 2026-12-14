@@ -128,7 +128,7 @@ def test_grid_turns_it_on_and_off_and_sets_its_spacing() -> None:
     h.run("GRID")
     assert h.prompt().text == (
         "Specify grid spacing(X) or "
-        "[ON/OFF/Snap(S)/Major(M)/aDaptive(D)/Limits(L)/Follow(F)/Aspect(A)] <0.5>:"
+        "[ON/OFF/Snap(S)/Major(M)/aDaptive(D)/Limits(L)/Follow(F)/Aspect(A)] <0.5000>:"
     )
     h.run("OFF")
     assert not h.document.grid_snap.grid and h.runner.active is None

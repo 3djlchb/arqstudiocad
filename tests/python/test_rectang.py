@@ -377,7 +377,7 @@ def same_path(
 def test_fillet_rounds_the_corners(tmp_path: Path) -> None:
     h = Harness()
     h.run("RECTANG", "F")
-    assert h.prompt().text == "Specify fillet radius for rectangles <0>:"
+    assert h.prompt().text == "Specify fillet radius for rectangles <0.0000>:"
     assert not h.prompt().point, "a radius is typed"
     h.run("0.5")
     assert h.prompt().text == FIRST, "then the first corner again"
@@ -400,7 +400,7 @@ def test_fillet_rounds_the_corners(tmp_path: Path) -> None:
     assert h.document.undo_history == ["RECTANG"]
     # Remembered: the next rectangle says so and rounds its corners too.
     h.run("RECTANG")
-    assert h.messages()[-1] == "Current rectangle modes: Fillet=0.5"
+    assert h.messages()[-1] == "Current rectangle modes: Fillet=0.5000"
     h.run("10,0", "12,2")
     assert len(saved_path(h, tmp_path)) == 8
 
@@ -411,9 +411,9 @@ def test_chamfer_cuts_each_corner_as_progecad_does(tmp_path: Path) -> None:
     # draws it (docs/testing/commands-02-14-windows.md).
     h = Harness()
     h.run("RECTANG", "C")
-    assert h.prompt().text == "Specify first chamfer distance for rectangles <0>:"
+    assert h.prompt().text == "Specify first chamfer distance for rectangles <0.0000>:"
     h.run("1")
-    assert h.prompt().text == "Specify second chamfer distance for rectangles <1>:", (
+    assert h.prompt().text == "Specify second chamfer distance for rectangles <1.0000>:", (
         "the second defaults to the first"
     )
     h.run("0.5", "0,0", "4,2")
@@ -431,7 +431,7 @@ def test_chamfer_cuts_each_corner_as_progecad_does(tmp_path: Path) -> None:
         ],
     )
     h.run("RECTANG")
-    assert h.messages()[-1] == "Current rectangle modes: Chamfer=1 x 0.5"
+    assert h.messages()[-1] == "Current rectangle modes: Chamfer=1.0000 x 0.5000"
     assert h.prompt().text == FIRST
 
 
@@ -442,7 +442,9 @@ def test_fillet_and_chamfer_replace_each_other_and_zero_squares_them(tmp_path: P
     path = saved_path(h, tmp_path)
     assert len(path) == 8 and all(b == 0.0 for _, b in path), "the chamfer replaced the fillet"
     h.run("RECTANG", "F")
-    assert h.prompt().text == "Specify fillet radius for rectangles <0>:", "the fillet was cleared"
+    assert h.prompt().text == "Specify fillet radius for rectangles <0.0000>:", (
+        "the fillet was cleared"
+    )
     h.run("0", "0,0", "4,2")
     assert same_path(
         saved_path(h, tmp_path),
@@ -460,7 +462,7 @@ def test_a_radius_must_be_zero_or_more(typed: str) -> None:
     h = Harness()
     h.run("RECTANG", "F", typed)
     assert h.messages()[-1] == "Type a number zero or greater."
-    assert h.prompt().text == "Specify fillet radius for rectangles <0>:"
+    assert h.prompt().text == "Specify fillet radius for rectangles <0.0000>:"
 
 
 def test_corners_too_large_leave_the_rectangle_square(tmp_path: Path) -> None:
@@ -529,13 +531,13 @@ def details_of(document: CadDocument) -> dict[str, str]:
 def test_elevation_thickness_and_width_are_kept_in_the_polyline(tmp_path: Path) -> None:
     h = Harness()
     h.run("RECTANG", "E")
-    assert h.prompt().text == "Specify the elevation for rectangles <0>:"
+    assert h.prompt().text == "Specify the elevation for rectangles <0.0000>:"
     h.run("-2.5")
     assert h.prompt().text == FIRST
     h.run("T")
-    assert h.prompt().text == "Specify thickness for rectangles <0>:"
+    assert h.prompt().text == "Specify thickness for rectangles <0.0000>:"
     h.run("-3", "W")
-    assert h.prompt().text == "Specify line width for rectangles <0>:"
+    assert h.prompt().text == "Specify line width for rectangles <0.0000>:"
     h.run("0.25", "0,0", "4,2")
     shown = details_of(h.document)
     assert (shown["Elevation"], shown["Thickness"], shown["Constant width"]) == (
@@ -561,11 +563,12 @@ def test_the_modes_are_remembered_and_said_together() -> None:
     h.run("RECTANG", "F", "0.5", "E", "2", "T", "3", "W", "0.25", "0,0", "4,2")
     h.run("RECTANG")
     assert h.messages()[-1] == (
-        "Current rectangle modes: Fillet=0.5  Elevation=2  Thickness=3  Line width=0.25"
+        "Current rectangle modes: Fillet=0.5000  Elevation=2.0000  Thickness=3.0000"
+        "  Line width=0.2500"
     )
     # Remembered as defaults; zero takes each away.
     h.run("E")
-    assert h.prompt().text == "Specify the elevation for rectangles <2>:"
+    assert h.prompt().text == "Specify the elevation for rectangles <2.0000>:"
     h.run("0", "T", "0", "W", "0", "F", "0", "0,0", "1,1")
     shown = details_of(h.document)
     assert (shown["Elevation"], shown["Thickness"], shown["Constant width"]) == (
@@ -583,14 +586,14 @@ def test_elevation_and_thickness_take_any_number_width_none_below_zero() -> None
     h = Harness()
     h.run("RECTANG", "E", "abc")
     assert h.messages()[-1] == "Type a number."
-    assert h.prompt().text == "Specify the elevation for rectangles <0>:"
+    assert h.prompt().text == "Specify the elevation for rectangles <0.0000>:"
     h.run("inf")
     assert h.messages()[-1] == "Type a number."
     h.run("-1e3", "T", "nan")
     assert h.messages()[-1] == "Type a number."
     h.run("0", "W", "-0.5")
     assert h.messages()[-1] == "Type a number zero or greater."
-    assert h.prompt().text == "Specify line width for rectangles <0>:"
+    assert h.prompt().text == "Specify line width for rectangles <0.0000>:"
     h.run("0", "0,0", "1,1")
     assert details_of(h.document)["Elevation"] == "-1000.000000"
 

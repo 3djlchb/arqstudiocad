@@ -405,19 +405,17 @@ def _axis_line(
 
 
 def _revolution_angle(ctx: CommandContext) -> Generator[Prompt, Any, float]:
-    """The angle in degrees, typed; 360 by default, the last one after; its
-    radians (ADR 0010)."""
-    last = ctx.remembered.get(REVOLVE_ANGLE, 360.0)
+    """The angle, typed in the drawing's angle units, its sign the sense
+    about the axis; a full turn by default, the last one after; in
+    radians, a full turn at most (ADR 0053)."""
+    last = ctx.remembered.get(REVOLVE_ANGLE, math.tau)
     while True:
-        typed = yield ctx.ask(tr("Specify angle of revolution"), default=f"{last:.10g}")
-        try:
-            degrees = float(typed)
-        except ValueError:
-            ctx.message(tr("The angle must be a number."))
-            continue
-        if math.isfinite(degrees) and degrees != 0.0:
-            ctx.remembered[REVOLVE_ANGLE] = degrees
-            return math.radians(max(-360.0, min(360.0, degrees)))
+        angle = yield ctx.number(
+            tr("Specify angle of revolution"), default=last, signed=True, measure="angle"
+        )
+        if angle != 0.0:
+            ctx.remembered[REVOLVE_ANGLE] = angle
+            return max(-math.tau, min(math.tau, float(angle)))
         ctx.message(tr("The angle cannot be zero."))
 
 
@@ -469,17 +467,10 @@ def _radius(
 
 
 def _top_radius(ctx: CommandContext, last: float) -> Generator[Prompt, Any, float]:
-    """A cone's top radius: 0 or more, typed; ``last`` by default."""
-    while True:
-        typed = yield ctx.ask(tr("Specify top radius"), default=f"{last:.10g}")
-        try:
-            radius = float(typed)
-        except ValueError:
-            ctx.message(tr("The radius must be a number."))
-            continue
-        if math.isfinite(radius) and radius >= 0.0:
-            return radius
-        ctx.message(tr("The radius cannot be negative."))
+    """A cone's top radius: 0 or more, typed in the drawing's units;
+    ``last`` by default."""
+    radius = yield ctx.number(tr("Specify top radius"), default=last, zero=True, measure="length")
+    return float(radius)
 
 
 def _sized(
@@ -504,26 +495,24 @@ def _height(
     """A height, typed (negative: down) or the distance between two points
     (2Point); the last one, kept as ``remembered``, by default; or the key
     of one of ``more`` options."""
-    last = ctx.remembered.get(remembered)
-    shown = None if last is None else f"{last:.10g}"
     two_points = Option("2P", tr("2Point"))
     while True:
-        typed = yield Prompt(tr("Specify height"), "text", (two_points, *more), shown)
-        chosen = typed.strip().upper()
-        for option in more:
-            if chosen in (option.key, option.label.upper()):
-                return option.key
-        if typed.strip().upper() in (two_points.key, two_points.label.upper()):
+        answer = yield ctx.number(
+            tr("Specify height"),
+            default=ctx.remembered.get(remembered),
+            signed=True,
+            options=(two_points, *more),
+            measure="length",
+        )
+        if answer in (option.key for option in more):
+            return str(answer)
+        if answer == two_points.key:
             a = yield ctx.point(tr("Specify first point"))
             b = yield ctx.point(tr("Specify second point"), base=a)
             height = math.dist(a, b)
         else:
-            try:
-                height = float(typed)
-            except ValueError:
-                ctx.message(tr("The height must be a number."))
-                continue
-        if math.isfinite(height) and height != 0.0:
+            height = float(answer)
+        if height != 0.0:
             ctx.remembered[remembered] = height
             return height
         ctx.message(tr("The height cannot be zero."))
