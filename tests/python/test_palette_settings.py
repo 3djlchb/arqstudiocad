@@ -456,27 +456,29 @@ def test_the_front_stays_in_front_when_palettes_move(qtbot: QtBot) -> None:
     assert window.properties_panel in docked_at(window, RIGHT), "its tab in front"
 
 
-def thickest(qtbot: QtBot, window: MainWindow, side: str) -> int:
-    """How thick ``side`` may grow in this window, the viewport and the
-    other palettes at their least: a window on a small screen (Windows CI)
-    has less room. The side is left as it was."""
+def side_range(qtbot: QtBot, window: MainWindow, side: str) -> tuple[int, int]:
+    """How thin and how thick ``side`` may be in this window: its palettes
+    at their least, or the viewport and the others at theirs. A window on
+    a small screen (Windows CI) has less room. The side is left as it
+    was."""
     before = window.side_size(side) or 0
-    window.set_side_size(side, 5000)
-    settle(qtbot)
-    most = window.side_size(side) or 0
+    found = []
+    for size in (1, 5000):
+        window.set_side_size(side, size)
+        settle(qtbot)
+        found.append(window.side_size(side) or 0)
     window.set_side_size(side, before)
     settle(qtbot)
-    return most
+    return found[0], found[1]
 
 
 def test_sides_keep_their_thickness_and_share_their_length(qtbot: QtBot) -> None:
     window = make_window(qtbot)
     dialog = dialog_of(window)
     settle(qtbot)
-    before = window.side_size(RIGHT) or 0
-    most = thickest(qtbot, window, RIGHT)
-    assert most > before + 20, "room to grow"
-    target = (before + most) // 2
+    least, most = side_range(qtbot, window, RIGHT)
+    assert most - least > 40, "room to change"
+    target = (least + most) // 2
     window.set_side_size(RIGHT, target)
     settle(qtbot)
     assert abs((window.side_size(RIGHT) or 0) - target) <= 2
@@ -497,7 +499,7 @@ def test_a_side_newly_filled_takes_its_default(qtbot: QtBot) -> None:
     dialog.set_location("history", LEFT)
     settle(qtbot)
     size = window.side_size(LEFT)
-    assert size == min(300, thickest(qtbot, window, LEFT)), "300, room allowing"
+    assert size == min(300, side_range(qtbot, window, LEFT)[1]), "300, room allowing"
     assert window.side_size(TOP) is None
 
 
@@ -552,16 +554,18 @@ def test_the_preview_sets_a_side_thickness(qtbot: QtBot) -> None:
     settle(qtbot)
     preview = dialog.preview
     before = window.side_size(RIGHT) or 0
-    room = thickest(qtbot, window, RIGHT) - before
-    assert room > 20, "room to grow"
-    # Half the room, in the preview's pixels.
-    moved = room / 2 * preview.scale()
+    least, most = side_range(qtbot, window, RIGHT)
+    assert most - least > 40, "room to change"
+    # Toward the middle of the range, in the preview's pixels: wider is to
+    # the left.
+    moved = round(((least + most) // 2 - before) * preview.scale())
+    assert abs(moved) >= 3, "a drag the preview can show"
     edge = preview.edge(RIGHT)
     assert edge is not None
     start = edge.center()
     drag(qtbot, preview, start, start - QPointF(moved, 0))
     settle(qtbot)
-    grown = round(round(moved) / preview.scale())
+    grown = round(moved / preview.scale())
     assert abs((window.side_size(RIGHT) or 0) - (before + grown)) <= 4
 
 
