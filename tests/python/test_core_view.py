@@ -150,20 +150,21 @@ def test_a_closed_document(doc: CadDocument) -> None:
 def test_rendering_releases_the_gil(tmp_path: Path) -> None:
     doc = CadApplication().open_document(big_dxf(tmp_path / "grande.dxf", 200_000))
     view = CadView(doc, 2000, 2000)
-    start = time.perf_counter()
-    view.render()
-    once = time.perf_counter() - start
-    # Fast machines (CI runners among them) draw it in well under 0.1 s:
-    # render as many times as it takes to measure for about half a second.
-    times = max(1, math.ceil(0.5 / once))
+    # Fast machines (CI runners among them) draw it in well under 0.1 s,
+    # and the first render, which fills caches, is far slower than the
+    # rest: render for half a second, however long each render takes.
+    renders = 0
 
     def render_repeatedly() -> None:
-        for _ in range(times):
+        nonlocal renders
+        until = time.perf_counter() + 0.5
+        while renders == 0 or time.perf_counter() < until:
             view.render()
+            renders += 1
 
     share, elapsed = share_of_time_other_threads_ran(render_repeatedly)
     doc.close()
-    assert elapsed > 0.1, f"{times} renders took {elapsed:.3f} s: too short to tell"
+    assert elapsed > 0.1, f"{renders} renders took {elapsed:.3f} s: too short to tell"
     assert share > 0.3, f"other threads ran {share:.0%} of the time while rendering"
 
 
