@@ -53,6 +53,9 @@ OTHER_COMMANDS = {
     "PROPERTIES": "icons_view",
     "BUDGET": "icons_view",
     "RIBBONTABS": "icons_manage",
+    "CUI": "icons_manage",
+    "ALIASEDIT": "icons_manage",
+    "TOOLBAR": "icons_manage",
     "UNITS": "icons_manage",
     "BSAVE": "icons_block",
     "BCLOSE": "icons_block",
@@ -195,6 +198,7 @@ def test_a_command_still_without_artwork_shows_its_name_alone(qtbot: QtBot) -> N
         "PURGE",
         "DISTANCE",
         "IDPOINT",
+        "CUI",
     ],
 )
 def test_the_menus_show_them(qtbot: QtBot, command: str) -> None:
@@ -204,6 +208,19 @@ def test_the_menus_show_them(qtbot: QtBot, command: str) -> None:
     assert not action.icon().isNull()
     menus = window.menuBar().findChildren(QMenu)
     assert any(action in menu.actions() for menu in menus), "in a menu"
+
+
+def test_interface_settings_commands_have_drawings_of_their_own() -> None:
+    """CUI, ALIASEDIT and TOOLBAR borrowed Ribbon Tab Order's and Rename's
+    drawings until their own (maintainer, 2026-12-14): each is now its
+    own, unlike any other command's."""
+    for theme in THEMES:
+        own = {
+            c: other_icon_files(c, theme)[32].read_text(encoding="utf-8") for c in OTHER_COMMANDS
+        }
+        for command in ("CUI", "ALIASEDIT", "TOOLBAR"):
+            same = [c for c, text in own.items() if text == own[command] and c != command]
+            assert not same, (command, same)
 
 
 def test_a_theme_change_redraws_them_in_its_colors(qtbot: QtBot) -> None:
