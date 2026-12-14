@@ -1002,6 +1002,9 @@ class MainWindow(QMainWindow):
         if front:
             dock.raise_()
             focus_into(dock)
+            if dock is not self.command_window:
+                # Its title turns orange now, the dialog holding the focus.
+                self.auto_hide.mark_active(dock)
 
     def close_palette(self, dock: QDockWidget) -> None:
         """Closes ``dock``, a panel or the command line."""
@@ -1041,6 +1044,7 @@ class MainWindow(QMainWindow):
                 self.set_palette_order,
             )
             self.palettes_dialog = PaletteSettingsDialog(self.palettes(), hooks, self)
+            self.auto_hide.active_changed.connect(self.palettes_dialog.follow_active)
         self.palettes_dialog.refresh()
         self.palettes_dialog.show()
         self.palettes_dialog.raise_()

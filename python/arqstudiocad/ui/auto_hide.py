@@ -25,7 +25,7 @@ palette to its title bar or opens it again; folded, it is still open.
 
 from collections.abc import Callable, Iterable, Mapping
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSettings, QSize, Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSettings, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QIcon, QMouseEvent, QPainter, QPaintEvent, QPixmap
 from PySide6.QtWidgets import (
     QAbstractButton,
@@ -351,6 +351,9 @@ class Overlay(QFrame):
 
 class AutoHide(QObject):
     """The pins of ``window``'s panels and the tabs of the unpinned ones."""
+
+    #: The palette holding the focus changed: the dock, or None.
+    active_changed = Signal(object)
 
     def __init__(
         self,
@@ -845,10 +848,19 @@ class AutoHide(QObject):
             holder = holder.parentWidget()
         # A rolled-out panel's contents sit in its overlay, under its own bar.
         active = overlaid.get(holder, holder) if isinstance(holder, Overlay) else holder
+        before = self.active_panel()
         for dock, bar in self.title_bars.items():
             bar.set_active(dock is active)
             if dock in self.overlays:
                 self.overlays[dock].title_bar.set_active(dock is active)
+        if self.active_panel() is not before:
+            self.active_changed.emit(self.active_panel())
+
+    def mark_active(self, dock: QDockWidget) -> None:
+        """Marks ``dock`` as the palette being used, as the focus going
+        into it does: brought to the front from Palette Settings, whose
+        window holds the focus meanwhile."""
+        self._mark_active(dock)
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802 (Qt API)
         kind = event.type()
