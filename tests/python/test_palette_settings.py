@@ -7,7 +7,8 @@ dragging its row; a stacked palette's title folds it to its title bar."""
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QSettings, Qt
+from PySide6.QtCore import QPoint, QSettings, Qt
+from PySide6.QtGui import QDragLeaveEvent, QDragMoveEvent
 from PySide6.QtWidgets import QDockWidget
 from pytestqt.qtbot import QtBot
 from test_auto_hide import make_window
@@ -26,7 +27,7 @@ from arqstudiocad.ui.palette_layout import (
     merged,
     tab_order,
 )
-from arqstudiocad.ui.palettes_dialog import PaletteSettingsDialog
+from arqstudiocad.ui.palettes_dialog import FAINT, MODE, NAME, TAG, PaletteSettingsDialog
 from arqstudiocad.ui.ribbon import RibbonGroupWidget
 
 
@@ -39,7 +40,9 @@ def dialog_of(window: MainWindow) -> PaletteSettingsDialog:
 
 def checked(dialog: PaletteSettingsDialog) -> list[str]:
     return [
-        name for name, item in dialog.items.items() if item.checkState(0) == Qt.CheckState.Checked
+        name
+        for name, item in dialog.items.items()
+        if item.checkState(NAME) == Qt.CheckState.Checked
     ]
 
 
@@ -120,7 +123,7 @@ def test_it_lists_every_palette_with_its_state_and_modes(qtbot: QtBot) -> None:
         "command_line",
     ]
     assert checked(dialog) == ["layers", "properties", "history", "command_line"]
-    assert all(not dialog.items[n].icon(0).isNull() for n in dialog.order()), "each its icon"
+    assert all(not dialog.items[n].icon(NAME).isNull() for n in dialog.order()), "each its icon"
     assert list(dialog.mode_buttons["layers"]) == [TAB, STACK, FLOAT]
     assert list(dialog.mode_buttons["command_line"]) == [BOTTOM, FLOAT]
     pressed = {
@@ -149,15 +152,15 @@ def test_marking_opens_in_front_and_unmarking_passes_the_front(qtbot: QtBot) -> 
     window = make_window(qtbot)
     dialog = dialog_of(window)
     item = dialog.items["blocks"]
-    item.setCheckState(0, Qt.CheckState.Checked)
+    item.setCheckState(NAME, Qt.CheckState.Checked)
     assert not window.blocks_panel.isHidden() and dialog.front == "blocks"
-    assert tabs(window)[0] == "layers" and "In front" in item.text(0)
+    assert tabs(window)[0] == "layers" and item.text(TAG) == "In front"
     assert window.blocks_panel.visibleRegion().isEmpty() is False, "raised among its tabs"
-    item.setCheckState(0, Qt.CheckState.Unchecked)
+    item.setCheckState(NAME, Qt.CheckState.Unchecked)
     assert window.blocks_panel.isHidden()
     assert dialog.front == "layers", "the first open one takes the front"
-    assert "In front" in dialog.items["layers"].text(0)
-    assert "In front" not in item.text(0)
+    assert dialog.items["layers"].text(TAG) == "In front"
+    assert item.text(TAG) == ""
 
 
 def test_a_double_click_brings_a_closed_palette_to_the_front(qtbot: QtBot) -> None:
@@ -165,7 +168,7 @@ def test_a_double_click_brings_a_closed_palette_to_the_front(qtbot: QtBot) -> No
     dialog = dialog_of(window)
     dialog.list.itemDoubleClicked.emit(dialog.items["budget"], 0)
     assert not window.budget_panel.isHidden() and dialog.front == "budget"
-    assert dialog.items["budget"].checkState(0) == Qt.CheckState.Checked
+    assert dialog.items["budget"].checkState(NAME) == Qt.CheckState.Checked
 
 
 def test_all_on_and_all_off(qtbot: QtBot) -> None:
@@ -266,7 +269,7 @@ def test_dragging_a_row_orders_the_tabs_and_the_stacked_palettes(qtbot: QtBot) -
     dialog.list.insertTopLevelItem(0, item)
     dialog._dropped()
     assert tabs(window) == ["properties", "blocks", "layers"]
-    assert dialog.list.itemWidget(dialog.items["properties"], 1) is not None, "its modes again"
+    assert dialog.list.itemWidget(dialog.items["properties"], MODE) is not None, "its modes again"
     dialog.set_mode("properties", STACK)
     dialog.move_palette("history", 0)
     qtbot.waitUntil(lambda: window.history_panel.y() != window.properties_panel.y())
@@ -297,3 +300,73 @@ def test_the_palettes_without_a_command_have_their_own_icon(qtbot: QtBot, name: 
     window = make_window(qtbot)
     (palette,) = [p for p in window.palettes() if p.name == name]
     assert not palette.icon().isNull()
+
+
+# As the approved boards draw it (2026-12-14)
+
+
+def test_rows_look_as_the_boards(qtbot: QtBot) -> None:
+    window = make_window(qtbot)
+    dialog = dialog_of(window)
+    header = dialog.list.headerItem()
+    assert header is not None and (header.text(NAME), header.text(MODE)) == ("Palette", "Mode")
+    assert dialog.items["layers"].text(0) == "\u283f", "the grip"
+    rows = {name: row for row, name in enumerate(dialog.order())}
+    opened = {rows[n] for n in ("layers", "properties", "history", "command_line")}
+    assert dialog.list.open_rows == opened, "open rows framed"
+    dialog.bring_to_front("properties")
+    assert dialog.list.front_row == rows["properties"], "the front one ringed"
+    assert dialog.items["properties"].text(TAG) == "In front"
+    assert dialog.mode_faint["blocks"].opacity() == FAINT, "a closed palette's modes faint"
+    assert dialog.mode_faint["layers"].opacity() == 1.0
+    assert not dialog.list.showDropIndicator(), "the orange line instead"
+    set_language("es")
+    try:
+        dialog.retranslate()
+        assert (header.text(NAME), header.text(MODE)) == ("Paleta", "Modo")
+        assert dialog.items["properties"].text(TAG) == "al frente"
+    finally:
+        set_language("en")
+
+
+def test_the_front_palette_has_the_focus_and_the_focus_the_front(qtbot: QtBot) -> None:
+    window = make_window(qtbot)
+    dialog = dialog_of(window)
+    dialog.bring_to_front("properties")
+    assert window.auto_hide.active_panel() is window.properties_panel, "its title orange"
+    window.auto_hide.mark_active(window.history_panel)  # the user works in History
+    assert dialog.front == "history" and dialog.items["history"].text(TAG) == "In front"
+    assert dialog.items["properties"].text(TAG) == ""
+
+
+def test_a_dragged_row_shows_where_it_lands(qtbot: QtBot) -> None:
+    window = make_window(qtbot)
+    dialog = dialog_of(window)
+    dialog.show()
+    qtbot.waitExposed(dialog)
+    rect = dialog.list.visualItemRect(dialog.items["blocks"])
+    mime = dialog.list.mimeData([dialog.items["layers"]])
+    assert mime is not None
+    for y, line in ((rect.top() + 2, rect.top()), (rect.bottom() - 2, rect.bottom())):
+        move = QDragMoveEvent(
+            QPoint(rect.center().x(), y),
+            Qt.DropAction.MoveAction,
+            mime,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        dialog.list.dragMoveEvent(move)
+        assert dialog.list.drop_line == line
+    dialog.list.dragLeaveEvent(QDragLeaveEvent())
+    assert dialog.list.drop_line is None
+
+
+def test_the_modes_follow_the_theme(qtbot: QtBot) -> None:
+    window = make_window(qtbot)
+    dialog = dialog_of(window)
+    widget = dialog.list.itemWidget(dialog.items["layers"], MODE)
+    assert widget is not None
+    window.change_theme("dark")
+    assert "#1e1e20" in widget.styleSheet(), "the dark theme's base"
+    window.change_theme("light")
+    assert "#ffffff" in widget.styleSheet()

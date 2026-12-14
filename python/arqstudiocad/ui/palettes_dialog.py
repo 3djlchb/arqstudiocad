@@ -11,24 +11,46 @@ front"; a double click on a row brings its palette to the front, opening
 it if it was closed. Closing the one in front passes the front to another
 open one. Changes apply at once; the dialog is not modal, so it may stay
 open while drawing, and it follows the palettes as they change
-elsewhere."""
+elsewhere, the front one too: the palette holding the focus in the window.
+
+As the approved boards draw it (2026-12-14): a grip, the box, the icon and
+the name, "In front" in the accent color, the modes, under the headers
+Palette and Mode; an open palette's row framed in the selection color, the
+front one ringed twice; the chosen mode filled, the modes of a closed
+palette faint; an orange line where a dragged row will land."""
 
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QBrush, QColor, QDropEvent, QIcon
+from PySide6.QtCore import QModelIndex, QPersistentModelIndex, Qt, QTimer
+from PySide6.QtGui import (
+    QBrush,
+    QColor,
+    QDragLeaveEvent,
+    QDragMoveEvent,
+    QDropEvent,
+    QFont,
+    QIcon,
+    QPainter,
+    QPaintEvent,
+    QPen,
+)
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QButtonGroup,
     QDialog,
     QDialogButtonBox,
     QDockWidget,
+    QGraphicsOpacityEffect,
     QHBoxLayout,
     QHeaderView,
     QPushButton,
+    QStyle,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
     QToolButton,
     QTreeWidget,
     QTreeWidgetItem,
@@ -38,6 +60,14 @@ from PySide6.QtWidgets import (
 
 from arqstudiocad.i18n import tr
 from arqstudiocad.ui.palette_layout import BOTTOM, FLOAT, PANEL_MODES, STACK, TAB
+
+#: The list's columns: the grip, the box with the icon and name, "In
+#: front", the modes.
+GRIP, NAME, TAG, MODE = range(4)
+#: The line where a dragged row lands, as the boards draw it.
+DROP_COLOR = QColor("#FF8A1F")
+#: How faint a closed palette's modes are.
+FAINT = 0.55
 
 
 def mode_titles() -> dict[str, str]:
@@ -80,21 +110,92 @@ class PaletteHooks:
     set_order: Callable[[list[str]], None]
 
 
+class UnselectedDelegate(QStyledItemDelegate):
+    """Draws a cell as if never selected: the boards frame and ring the
+    rows instead of filling the current one."""
+
+    def paint(
+        self,
+        painter: QPainter,
+        option: QStyleOptionViewItem,
+        index: QModelIndex | QPersistentModelIndex,
+    ) -> None:
+        plain = QStyleOptionViewItem(option)
+        plain.state &= ~QStyle.StateFlag.State_Selected
+        plain.state &= ~QStyle.StateFlag.State_HasFocus
+        super().paint(painter, plain, index)
+
+
 class PaletteList(QTreeWidget):
     """The rows, dragged by the mouse to change their order; dropped
-    between rows only, never into one."""
+    between rows only, never into one. An open palette's row is framed, the
+    front one's ringed; Qt's own selection is not drawn."""
 
     def __init__(self, dropped: Callable[[], None], parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._dropped = dropped
         self.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
         self.setDefaultDropAction(Qt.DropAction.MoveAction)
-        self.setDropIndicatorShown(True)
+        self.setDropIndicatorShown(False)
+        self.setItemDelegate(UnselectedDelegate(self))
+        #: The rows of the open palettes, and the front one's.
+        self.open_rows: set[int] = set()
+        self.front_row: int | None = None
+        #: Where the dragged row will land, in the viewport; none outside a drag.
+        self.drop_line: int | None = None
+
+    def drawRow(  # noqa: N802 (Qt API)
+        self,
+        painter: QPainter,
+        option: QStyleOptionViewItem,
+        index: QModelIndex | QPersistentModelIndex,
+    ) -> None:
+        plain = QStyleOptionViewItem(option)
+        plain.state &= ~QStyle.StateFlag.State_Selected
+        plain.state &= ~QStyle.StateFlag.State_HasFocus
+        super().drawRow(painter, plain, index)
+        row = index.row()
+        if row not in self.open_rows:
+            return
+        color = self.palette().highlight().color()
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(color, 1))
+        painter.drawRoundedRect(option.rect.adjusted(3, 3, -4, -4), 3, 3)
+        if row == self.front_row:
+            painter.drawRoundedRect(option.rect.adjusted(1, 1, -2, -2), 4, 4)
+        painter.restore()
+
+    def dragMoveEvent(self, event: QDragMoveEvent) -> None:  # noqa: N802 (Qt API)
+        super().dragMoveEvent(event)
+        index = self.indexAt(event.position().toPoint())
+        line = None
+        if index.isValid():
+            rect = self.visualRect(index)
+            below = event.position().y() > rect.center().y()
+            line = rect.bottom() if below else rect.top()
+        if line != self.drop_line:
+            self.drop_line = line
+            self.viewport().update()
+
+    def dragLeaveEvent(self, event: QDragLeaveEvent) -> None:  # noqa: N802 (Qt API)
+        super().dragLeaveEvent(event)
+        self.drop_line = None
+        self.viewport().update()
 
     def dropEvent(self, event: QDropEvent) -> None:  # noqa: N802 (Qt API)
+        self.drop_line = None
         super().dropEvent(event)
         # After Qt has moved the row: its widgets are rebuilt from the order.
         QTimer.singleShot(0, self._dropped)
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 (Qt API)
+        super().paintEvent(event)
+        if self.drop_line is None:
+            return
+        painter = QPainter(self.viewport())
+        painter.setPen(QPen(DROP_COLOR, 3))
+        painter.drawLine(0, self.drop_line, self.viewport().width(), self.drop_line)
 
 
 class PaletteSettingsDialog(QDialog):
@@ -115,15 +216,24 @@ class PaletteSettingsDialog(QDialog):
         self.front: str | None = None
         self._syncing = False
         self.list = PaletteList(self._dropped, self)
-        self.list.setColumnCount(2)
-        self.list.setHeaderHidden(True)
+        self.list.setColumnCount(4)
         self.list.setRootIsDecorated(False)
         self.list.setUniformRowHeights(True)
-        self.list.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        self.list.header().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        self.list.setStyleSheet("QTreeWidget::item { padding: 5px 2px; }")
+        header = self.list.header()
+        header.setSectionsClickable(False)
+        header.setStretchLastSection(False)
+        for column, mode in (
+            (GRIP, QHeaderView.ResizeMode.ResizeToContents),
+            (NAME, QHeaderView.ResizeMode.ResizeToContents),
+            (TAG, QHeaderView.ResizeMode.Stretch),
+            (MODE, QHeaderView.ResizeMode.ResizeToContents),
+        ):
+            header.setSectionResizeMode(column, mode)
         self.items: dict[str, QTreeWidgetItem] = {}
-        #: Each row's mode buttons, by mode.
+        #: Each row's mode buttons, by mode, and their faintness.
         self.mode_buttons: dict[str, dict[str, QToolButton]] = {}
+        self.mode_faint: dict[str, QGraphicsOpacityEffect] = {}
         self.list.itemChanged.connect(self._changed)
         self.list.itemDoubleClicked.connect(self._double_clicked)
         self.all_on = QPushButton(self)
@@ -146,7 +256,7 @@ class PaletteSettingsDialog(QDialog):
             palette.dock.dockLocationChanged.connect(lambda _area: self.refresh())
         self._rebuild()
         self.retranslate()
-        self.resize(460, 320)
+        self.resize(520, 340)
 
     # The rows
 
@@ -159,7 +269,7 @@ class PaletteSettingsDialog(QDialog):
         for index in range(self.list.topLevelItemCount()):
             item = self.list.topLevelItem(index)
             if item is not None:
-                names.append(item.data(0, Qt.ItemDataRole.UserRole))
+                names.append(item.data(NAME, Qt.ItemDataRole.UserRole))
         return names
 
     def _window_order(self) -> list[str]:
@@ -174,6 +284,10 @@ class PaletteSettingsDialog(QDialog):
             self.list.clear()
             self.items.clear()
             self.mode_buttons.clear()
+            self.mode_faint.clear()
+            muted = self.palette().placeholderText()
+            small = QFont(self.font())
+            small.setPointSizeF(max(1.0, small.pointSizeF() * 0.9))
             for name in self._window_order():
                 item = QTreeWidgetItem(self.list)
                 item.setFlags(
@@ -182,9 +296,14 @@ class PaletteSettingsDialog(QDialog):
                     | Qt.ItemFlag.ItemIsUserCheckable
                     | Qt.ItemFlag.ItemIsDragEnabled
                 )
-                item.setData(0, Qt.ItemDataRole.UserRole, name)
+                item.setData(NAME, Qt.ItemDataRole.UserRole, name)
+                # The grip a row is dragged by, as the boards draw it.
+                item.setText(GRIP, "\u283f")
+                item.setForeground(GRIP, muted)
+                item.setFont(TAG, small)
+                item.setForeground(TAG, self.palette().highlight())
                 self.items[name] = item
-                self.list.setItemWidget(item, 1, self._mode_widget(self._palette(name)))
+                self.list.setItemWidget(item, MODE, self._mode_widget(self._palette(name)))
         finally:
             self._syncing = False
         self.refresh()
@@ -192,6 +311,10 @@ class PaletteSettingsDialog(QDialog):
     def _mode_widget(self, palette: Palette) -> QWidget:
         """A row's modes, one pressed at a time."""
         widget = QWidget()
+        widget.setStyleSheet(self._mode_style())
+        faint = QGraphicsOpacityEffect(widget)
+        widget.setGraphicsEffect(faint)
+        self.mode_faint[palette.name] = faint
         row = QHBoxLayout(widget)
         row.setContentsMargins(0, 0, 4, 0)
         row.setSpacing(0)
@@ -212,10 +335,26 @@ class PaletteSettingsDialog(QDialog):
         self.mode_buttons[palette.name] = buttons
         return widget
 
+    def _mode_style(self) -> str:
+        """The modes' look in the theme as it is now: the chosen one filled
+        with the selection color, as the boards draw it."""
+        # The application's: the theme as it is, even before this dialog
+        # takes it.
+        colors = QApplication.palette(self)
+        return (
+            f"QToolButton {{ border: 1px solid {colors.mid().color().name()}; padding: 2px 9px;"
+            f" background: {colors.base().color().name()};"
+            f" color: {colors.text().color().name()}; }}"
+            f"QToolButton:checked {{ background: {colors.highlight().color().name()};"
+            f" color: {colors.highlightedText().color().name()};"
+            f" border-color: {colors.highlight().color().name()}; }}"
+        )
+
     def retranslate(self) -> None:
         self.setWindowTitle(tr("Palette Settings"))
         self.all_on.setText(tr("Activate &All"))
         self.all_off.setText(tr("&Deactivate All"))
+        self.list.setHeaderLabels(["", tr("Palette"), "", tr("Mode")])
         titles = mode_titles()
         for buttons in self.mode_buttons.values():
             for mode, button in buttons.items():
@@ -239,26 +378,49 @@ class PaletteSettingsDialog(QDialog):
         self._syncing = True
         try:
             on = QColor(self.palette().highlight().color())
-            on.setAlpha(48)
-            for palette in self.palettes:
-                item = self.items[palette.name]
-                shown = self.is_open(palette.name)
-                title = palette.dock.windowTitle()
-                if palette.name == self.front:
-                    title = f"{title}  · {tr('In front')}"
-                item.setText(0, title)
-                item.setIcon(0, palette.icon())
-                item.setCheckState(0, Qt.CheckState.Checked if shown else Qt.CheckState.Unchecked)
+            on.setAlpha(36)
+            style = self._mode_style()
+            for faint in self.mode_faint.values():
+                widget = faint.parent()
+                if isinstance(widget, QWidget) and widget.styleSheet() != style:
+                    widget.setStyleSheet(style)
+            self.list.open_rows = set()
+            self.list.front_row = None
+            for row, name in enumerate(self.order()):
+                palette = self._palette(name)
+                item = self.items[name]
+                shown = self.is_open(name)
+                item.setText(NAME, palette.dock.windowTitle())
+                item.setIcon(NAME, palette.icon())
+                item.setCheckState(
+                    NAME, Qt.CheckState.Checked if shown else Qt.CheckState.Unchecked
+                )
+                item.setText(TAG, tr("In front") if name == self.front else "")
                 brush = QBrush(on) if shown else QBrush()
-                item.setBackground(0, brush)
-                item.setBackground(1, brush)
+                for column in (GRIP, NAME, TAG, MODE):
+                    item.setBackground(column, brush)
+                if shown:
+                    self.list.open_rows.add(row)
+                if name == self.front:
+                    self.list.front_row = row
+                self.mode_faint[name].setOpacity(1.0 if shown else FAINT)
                 mode = self._hooks.mode(palette.dock)
-                for name, button in self.mode_buttons[palette.name].items():
-                    button.setChecked(name == mode)
+                for key, button in self.mode_buttons[name].items():
+                    button.setChecked(key == mode)
             if self.front is not None:
                 self.list.setCurrentItem(self.items[self.front])
+            self.list.viewport().update()
         finally:
             self._syncing = False
+
+    def follow_active(self, dock: QDockWidget | None) -> None:
+        """The palette holding the focus in the window comes to the front
+        here too, as the boards show it; leaving the palettes changes
+        nothing."""
+        name = next((p.name for p in self.palettes if p.dock is dock), None)
+        if name is not None and name != self.front:
+            self.front = name
+            self.refresh()
 
     # What the rows do
 
@@ -311,13 +473,13 @@ class PaletteSettingsDialog(QDialog):
         self._rebuild()
 
     def _changed(self, item: QTreeWidgetItem, column: int) -> None:
-        if self._syncing or column != 0:
+        if self._syncing or column != NAME:
             return
-        name = item.data(0, Qt.ItemDataRole.UserRole)
-        self.set_open(name, item.checkState(0) == Qt.CheckState.Checked)
+        name = item.data(NAME, Qt.ItemDataRole.UserRole)
+        self.set_open(name, item.checkState(NAME) == Qt.CheckState.Checked)
 
     def _double_clicked(self, item: QTreeWidgetItem, _column: int) -> None:
-        self.bring_to_front(item.data(0, Qt.ItemDataRole.UserRole))
+        self.bring_to_front(item.data(NAME, Qt.ItemDataRole.UserRole))
 
 
 def focus_into(dock: QDockWidget) -> None:
