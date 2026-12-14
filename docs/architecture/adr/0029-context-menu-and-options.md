@@ -87,6 +87,10 @@ another drawing becomes active.
 
 ### D2 — Right-click during a command acts as Enter *(maintainer)*
 
+*Amended 2026-12-14: during a command the right button opens the
+command's menu when what it asks for has options, as AutoCAD's default;
+see the note of that date.*
+
 **What it does:** while a command runs, a right-click in the viewport acts
 as Enter, as AutoCAD's default:
 
@@ -152,14 +156,15 @@ nothing.
 | Display | Crosshair | Size 1–100 % (default 5), Type (Crosshair, Arrow, Small cross), Crosshair color, Object-snap marker color, Command-line text color, the live preview (D6) |
 | Display | Block editor | Background color (default the current mid grey) |
 | User preferences | Zoom | Reverse wheel zoom (ZOOMWHEEL), Zoom factor in percent per notch (default 25, today's step) |
-| User preferences | Right-click in model space | With nothing selected: Show the context menu, or Repeat the last command; During a command: Acts as Enter |
+| User preferences | Right-click in model space | With nothing selected: Show the context menu, or Repeat the last command; During a command: Acts as Enter, Shortcut menu: always enabled, or Shortcut menu: enabled when command options are present (the default since 2026-12-14) |
 | Selection | Pickbox size | Pickbox size (PICKBOX), 1–20 px, default 4 (D6; maintainer, 2026-12-10) |
 | Selection | Selection modes | Allow press and drag for Lasso, default on; off, a drag draws a rectangle (ADR 0016 D3; maintainer, 2026-12-10) |
 
 **Notes on these settings:**
 
-- "During a command" offers only Acts as Enter until a command's options
-  menu exists. It is shown so the setting is visible where it will grow.
+- "During a command" offered only Acts as Enter until a command's options
+  menu existed; since 2026-12-14 it has AutoCAD's three choices (see the
+  note of that date).
 - **Hidden for now**, with the features they wait for:
   - Files: locations and the default template;
   - Open and save: the default save format (contract §10 keeps a
@@ -363,3 +368,34 @@ sizes (the AutoSnap marker's half size, 1 to 20 pixels, 6 at first; the
 aperture's half side, APERTURE, 1 to 50, 10 at first). They are the
 user's, kept as the others are (D5), not the drawing's; the marker's color
 stays in Display (milestone 02.16, [ADR 0016](0016-editing-workflow.md) D5).
+
+## Note (2026-12-14)
+
+**The command's menu**, the later work D2 left, comes as AutoCAD's
+(maintainer, 2026-12-14: Enter alone left a command's options out of
+reach of the mouse, and a second right-click, the command ended,
+repeated it).
+
+- **A right-click during a command** follows AutoCAD's Command Mode, a
+  new choice in User preferences › Right-click in model space › During a
+  command:
+  - **Acts as Enter**, as before;
+  - **Shortcut menu: always enabled**;
+  - **Shortcut menu: enabled when command options are present**, the
+    default, as AutoCAD's.
+- **"Select objects" counts as having no options**: AutoCAD lists none
+  there, and a right-click ends the selection, the commonest Enter of
+  all; ours lists its ways to select, which the menu shows only when it
+  is always enabled.
+- **The menu**, AutoCAD's order:
+  - **Enter**, the default item, sending what is typed as the key does;
+  - **Cancel**, as Esc;
+  - the prompt's options, each as if its key were typed, the default
+    option in bold;
+  - at a point prompt, **Snap Overrides**, the object snap menu
+    (milestone 02.16).
+- **The Menu key and Shift+F10** open it whatever the setting, as they
+  open the model-space menu (D4).
+- **Later**, with what they need: Recent Input, and Pan and Zoom, which
+  wait for transparent commands; AutoCAD's time-sensitive right-click.
+- **Shift or Ctrl + right-click** still opens the object snap menu alone.

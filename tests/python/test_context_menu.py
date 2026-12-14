@@ -1,8 +1,10 @@
 """The model-space context menu (ADR 0029 D1, D2): a right-click, the Menu
 key or Shift+F10 opens Repeat {command} and Options… with nothing selected
-and no command running; during a command a right-click acts as Enter. With the
-user's preference, a right-click repeats the last command instead. And
-OPTIONS (OP, OPCIONES), which the menu's Options… runs."""
+and no command running; during a command, as AutoCAD's, the command's menu
+(Enter, Cancel, the prompt's options, the object snaps) when what it asks
+for has options, Enter otherwise, by the user's preference. With the user's
+preference, a right-click repeats the last command instead. And OPTIONS
+(OP, OPCIONES), which the menu's Options… runs."""
 
 import pytest
 from PySide6.QtCore import QEvent, QPoint, QRect, Qt
@@ -12,11 +14,11 @@ from pytestqt.qtbot import QtBot
 from test_blocks import Harness
 from ui_fakes import QuietUi
 
-from arqstudiocad.commands import Command, CommandContext, CommandScript
+from arqstudiocad.commands import Command, CommandContext, CommandScript, Option, Prompt
 from arqstudiocad.core import CadDocument
 from arqstudiocad.events import CommandCancelled
 from arqstudiocad.i18n import command_display_name, set_language
-from arqstudiocad.ui.context_menu import inside, model_space_menu
+from arqstudiocad.ui.context_menu import command_menu, inside, model_space_menu
 from arqstudiocad.ui.main_window import MainWindow
 from arqstudiocad.ui.options_dialog import Options
 from arqstudiocad.ui.viewport import Viewport
@@ -154,15 +156,132 @@ def test_over_an_object_it_opens_with_a_selection_it_does_not(window: MainWindow
     assert window.context_menu is None, "the object menu is later work"
 
 
-def test_during_a_command_a_right_click_is_enter(window: MainWindow) -> None:
+def names(menu: QMenu) -> list[str]:
+    return [a.objectName() or ("-" if a.isSeparator() else a.text()) for a in menu.actions()]
+
+
+def test_during_a_command_a_prompt_with_options_opens_its_menu(window: MainWindow) -> None:
     document, viewport = drawing(window)
     window.runner.execute("LINE")
     window.runner.execute("0,0")
     window.runner.execute("10,0")
     right_click(viewport)
-    assert window.runner.active is None, "LINE ended, as with Enter"
-    assert window.context_menu is None
+    menu = opened(window)
+    assert window.runner.active == "LINE", "not Enter: the menu"
+    assert names(menu) == ["enter", "cancel", "-", "option:U", "-", "snaps"]
+    texts = [a.text() for a in menu.actions()]
+    assert texts[:2] == ["&Enter", "&Cancel"] and texts[3] == "Undo"
+    assert menu.defaultAction() is menu.actions()[0] is menu.activeAction()
+    snaps = menu.actions()[5].menu()
+    assert isinstance(snaps, QMenu) and snaps.title() == "&Snap Overrides"
+    assert "END" in [a.objectName() for a in snaps.actions()]
+    # Undo, as if typed: back to the first segment's start.
+    menu.actions()[3].trigger()
+    assert window.runner.active == "LINE"
+    assert window.runner.prompt is not None and window.runner.prompt.base == (0.0, 0.0)
+    window.runner.execute("5,5")
+    right_click(viewport)
+    opened(window).actions()[0].trigger()
+    assert window.runner.active is None, "Enter ended LINE"
     assert [e.kind for e in document.get_entities()] == ["LINE"]
+
+
+def test_without_options_a_right_click_is_enter(window: MainWindow) -> None:
+    document, viewport = drawing(window)
+    line, _ = document.add_line((0, 0), (1, 0))
+    window.runner.execute("ERASE")
+    window.session.select(document, [line])
+    # Select objects lists its ways to select, which AutoCAD's does not.
+    assert window.runner.prompt is not None and window.runner.prompt.kind == "select"
+    right_click(viewport)
+    assert window.context_menu is None
+    assert window.runner.active is None, "the selection ended, as with Enter"
+    assert document.get_entities() == []
+    window.runner.execute("LINE")
+    assert window.runner.prompt is not None and not window.runner.prompt.options
+    right_click(viewport)
+    assert window.context_menu is None
+    assert window.runner.active == "LINE", "Enter at the first point asks again"
+
+
+def test_the_menus_cancel_cancels_the_command(window: MainWindow) -> None:
+    document, viewport = drawing(window)
+    window.runner.execute("LINE")
+    window.runner.execute("0,0")
+    window.command_window.input.setText("3,3")
+    right_click(viewport)
+    opened(window).actions()[1].trigger()
+    assert window.runner.active is None
+    assert window.command_window.input.text() == ""
+    assert document.get_entities() == []
+
+
+def test_a_right_click_during_a_command_as_the_user_prefers(window: MainWindow) -> None:
+    _, viewport = drawing(window)
+    window.apply_options(Options(right_click_command="menu"))
+    window.runner.execute("LINE")
+    right_click(viewport)
+    menu = opened(window)
+    assert names(menu) == ["enter", "cancel", "-", "snaps"], "always, options or not"
+    menu.close()
+    window.runner.cancel()
+    window.runner.execute("ERASE")
+    right_click(viewport)
+    assert "option:W" in names(opened(window)), "Select objects too"
+    opened(window).close()
+    window.runner.cancel()
+    window.runner.execute("LINE")
+    window.runner.execute("0,0")
+    window.apply_options(Options(right_click_command="enter"))
+    window.context_menu = None
+    right_click(viewport)
+    assert window.context_menu is None
+    assert window.runner.active is None, "Enter ended LINE"
+
+
+def test_the_keys_open_the_command_menu_whatever_the_right_button_does(
+    window: MainWindow,
+) -> None:
+    _, viewport = drawing(window)
+    window.apply_options(Options(right_click_command="enter"))
+    window.runner.execute("LINE")
+    QApplication.sendEvent(
+        viewport, QContextMenuEvent(QContextMenuEvent.Reason.Keyboard, QPoint(0, 0), QPoint(0, 0))
+    )
+    assert names(opened(window))[:2] == ["enter", "cancel"]
+    assert window.runner.active == "LINE"
+
+
+def test_the_command_menu_marks_the_default_option(window: MainWindow) -> None:
+    _, viewport = drawing(window)
+    prompt = Prompt("Pick", "option", (Option("A", "Alpha"), Option("B", "B&W")), default="b")
+    chosen: list[str] = []
+    menu = command_menu(prompt, viewport, lambda: None, lambda: None, chosen.append)
+    assert names(menu) == ["enter", "cancel", "-", "option:A", "option:B"]
+    alpha, black = menu.actions()[3:]
+    assert black.text() == "B&&W", "an ampersand shown, not a mnemonic"
+    assert black.font().bold() and not alpha.font().bold()
+    black.trigger()
+    assert chosen == ["B"]
+
+
+def test_the_command_menu_in_spanish(window: MainWindow) -> None:
+    _, viewport = drawing(window)
+    try:
+        set_language("es")
+        window.runner.execute("LINEA")
+        window.runner.execute("0,0")
+        window.runner.execute("10,0")
+        right_click(viewport)
+        menu = opened(window)
+        texts = [a.text() for a in menu.actions()]
+        assert texts[:2] == ["&Intro", "&Cancelar"]
+        snaps = menu.actions()[-1].menu()
+        assert isinstance(snaps, QMenu)
+        assert snaps.title() == "&Modificaciones de referencia a objetos"
+        menu.close()
+    finally:
+        set_language("en")
 
 
 def test_the_keyboard_opens_it_once(window: MainWindow) -> None:
@@ -252,7 +371,8 @@ def test_a_right_click_can_repeat_at_once(window: MainWindow) -> None:
     window.runner.execute("0,0")
     window.runner.execute("10,0")
     right_click(viewport)
-    assert window.runner.active is None, "during a command: Enter"
+    assert window.runner.active == "LINE", "during a command: its menu, not a repeat"
+    opened(window).close()
 
 
 def test_the_keys_open_the_menu_whatever_the_right_button_does(window: MainWindow) -> None:

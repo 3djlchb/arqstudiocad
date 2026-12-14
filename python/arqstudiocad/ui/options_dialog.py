@@ -93,6 +93,13 @@ RIGHT_CLICK_SETTING = "options/right_click"
 type RightClick = Literal["menu", "repeat"]
 RIGHT_CLICKS: tuple[RightClick, ...] = ("menu", "repeat")
 
+#: A right-click during a command, as AutoCAD's Command Mode (ADR 0029 D2,
+#: amended 2026-12-14): Enter; the command's menu always; or the menu when
+#: what the command asks for has options, Enter otherwise (AutoCAD's
+#: default).
+type RightClickCommand = Literal["enter", "menu", "options"]
+RIGHT_CLICK_COMMANDS: tuple[RightClickCommand, ...] = ("enter", "menu", "options")
+
 
 @dataclass(frozen=True)
 class Options:
@@ -102,6 +109,7 @@ class Options:
     language: str = ""
     theme: Theme = THEMES[0]
     right_click: RightClick = RIGHT_CLICKS[0]
+    right_click_command: RightClickCommand = "options"
     #: The wheel: forward zooms out when reversed (ZOOMWHEEL), and each
     #: notch zooms by ``zoom_factor`` percent.
     zoom_wheel_reversed: bool = False
@@ -175,7 +183,12 @@ SECTIONS: dict[str, tuple[str, ...]] = {
         "lineweight_default",
         "lineweight_scale",
     ),
-    "user_preferences": ("zoom_wheel_reversed", "zoom_factor", "right_click"),
+    "user_preferences": (
+        "zoom_wheel_reversed",
+        "zoom_factor",
+        "right_click",
+        "right_click_command",
+    ),
     "drafting": (
         "autosnap_marker",
         "autosnap_magnet",
@@ -238,6 +251,8 @@ def checked(name: str, saved: object) -> Any:
     not one this version takes."""
     if name == "right_click":
         return next((value for value in RIGHT_CLICKS if value == saved), None)
+    if name == "right_click_command":
+        return next((value for value in RIGHT_CLICK_COMMANDS if value == saved), None)
     if name == "crosshair_type":
         return next((value for value in CROSSHAIR_TYPES if value == saved), None)
     if name in ("crosshair_size", "zoom_factor", "marker_size", "aperture", "pickbox"):
@@ -484,11 +499,11 @@ class OptionsDialog(QDialog):
             self.right_click = QComboBox()
             self.right_click.setObjectName("right_click")
             self.right_click.currentIndexChanged.connect(self._changed)
-            # One choice until a command has a menu of its options (ADR 0029
-            # D4); shown so the setting is where it will grow.
+            # AutoCAD's Command Mode (ADR 0029 D2, amended 2026-12-14).
             self.during_command_label = QLabel()
             self.during_command = QComboBox()
             self.during_command.setObjectName("during_command")
+            self.during_command.currentIndexChanged.connect(self._changed)
             self._group(
                 rows,
                 self.right_click_group,
@@ -935,7 +950,19 @@ class OptionsDialog(QDialog):
                 max(0, self.right_click.findData(self.pending.right_click))
             )
             self.during_command.clear()
-            self.during_command.addItem(tr("Acts as Enter"), "enter")
+            for value, title in zip(
+                RIGHT_CLICK_COMMANDS,
+                (
+                    tr("Acts as Enter"),
+                    tr("Shortcut menu: always enabled"),
+                    tr("Shortcut menu: enabled when command options are present"),
+                ),
+                strict=True,
+            ):
+                self.during_command.addItem(title, value)
+            self.during_command.setCurrentIndex(
+                max(0, self.during_command.findData(self.pending.right_click_command))
+            )
             self.zoom_wheel_reversed.setChecked(self.pending.zoom_wheel_reversed)
             self.zoom_spin.setValue(self.pending.zoom_factor)
             self.size_spin.setValue(self.pending.crosshair_size)
@@ -1105,6 +1132,7 @@ class OptionsDialog(QDialog):
         language = self.language.currentData()
         theme = self.theme.currentData()
         right_click = self.right_click.currentData()
+        during = self.during_command.currentData()
         kind = self.crosshair_type.currentData()
         lineweight = self.lineweight_default.currentData()
         renderer = self.renderer.currentData()
@@ -1114,6 +1142,9 @@ class OptionsDialog(QDialog):
             language=str(language) if language is not None else "",
             theme=theme if theme in THEMES else self.pending.theme,
             right_click=right_click if right_click in RIGHT_CLICKS else self.pending.right_click,
+            right_click_command=(
+                during if during in RIGHT_CLICK_COMMANDS else self.pending.right_click_command
+            ),
             zoom_wheel_reversed=self.zoom_wheel_reversed.isChecked(),
             zoom_factor=self.zoom_spin.value(),
             crosshair_size=self.size_spin.value(),
