@@ -1,6 +1,7 @@
-"""The icons of the 3D, View and Manage tabs, the block editor's and three
-menu commands (maintainer, 2026-12-09, reviewed on the ribbon mockup's
-canvas; Budget with a dollar sign): drawn at Open CAD Studio's 16 and 32 px
+"""The icons of the 3D, View and Manage tabs, the block editor's and the
+menus' commands (maintainer, 2026-12-09, reviewed on the ribbon mockup's
+canvas; Budget with a dollar sign; Linetype, Rename, Purge, Distance and
+ID Point, 2026-12-14): drawn at Open CAD Studio's 16 and 32 px
 in both themes, in the house style, each in its ribbon group's or menu's
 folder, and shown wherever the command is."""
 
@@ -13,6 +14,7 @@ from PySide6.QtWidgets import QMenu, QToolButton
 from pytestqt.qtbot import QtBot
 from ui_fakes import QuietUi
 
+from arqstudiocad.commands.views import VIEWS
 from arqstudiocad.ui.command_icons import (
     command_icon,
     draw_icon_files,
@@ -20,6 +22,7 @@ from arqstudiocad.ui.command_icons import (
     modify_icon_files,
     navigation_icon_files,
     other_icon_files,
+    view_icon_files,
 )
 from arqstudiocad.ui.main_window import MainWindow
 from arqstudiocad.ui.ribbon import Ribbon, RibbonGroupWidget
@@ -54,6 +57,11 @@ OTHER_COMMANDS = {
     "CLOSE": "icons_actions",
     "OPTIONS": "icons_tools",
     "DSETTINGS": "icons_tools",
+    "DISTANCE": "icons_tools",
+    "IDPOINT": "icons_tools",
+    "LINETYPE": "icons_properties",
+    "RENAME": "icons_manage",
+    "PURGE": "icons_manage",
 }
 STROKE = {"dark": "#D4D7DC", "light": "#3D434B"}
 ACCENT = "#FF8A1F"
@@ -92,6 +100,9 @@ def test_the_new_folders_hold_only_these_drawings(folder: str) -> None:
             # The navigation bar's Home and Zoom Extents (ADR 0050 D4).
             for button in ("home", "extents"):
                 files.extend(navigation_icon_files(button, theme).values())
+            # -VIEW's preset views.
+            for view in VIEWS:
+                files.extend(view_icon_files(view, theme).values())
         directory = files[0].parent
         assert {p.name for p in directory.glob("*.svg")} == {p.name for p in files}, theme
         assert not list(directory.parent.glob("*.svg")), "no icon for both themes"
@@ -161,17 +172,30 @@ def test_the_ribbon_shows_them(qtbot: QtBot) -> None:
 def test_a_command_still_without_artwork_shows_its_name_alone(qtbot: QtBot) -> None:
     """Every ribbon button has artwork now; one a discipline adds without
     any still shows its name, never a placeholder (ADR 0049 D2)."""
-    assert command_icon("PURGE", "dark").isNull()
-    purge = QAction("Purge")
-    group = RibbonGroup("g", lambda: "G", ("PURGE",))
+    assert command_icon("GRIP", "dark").isNull()
+    grip = QAction("Grip")
+    group = RibbonGroup("g", lambda: "G", ("GRIP",))
     discipline = Discipline("d", lambda: "D", (RibbonTab("t", lambda: "T", (group,)),))
-    ribbon = Ribbon(discipline, {"PURGE": purge})
+    ribbon = Ribbon(discipline, {"GRIP": grip})
     qtbot.addWidget(ribbon)
     (button,) = ribbon.groups[0].buttons
     assert button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonTextOnly
 
 
-@pytest.mark.parametrize("command", ["CLOSE", "OPTIONS", "DSETTINGS", "UNITS"])
+@pytest.mark.parametrize(
+    "command",
+    [
+        "CLOSE",
+        "OPTIONS",
+        "DSETTINGS",
+        "UNITS",
+        "LINETYPE",
+        "RENAME",
+        "PURGE",
+        "DISTANCE",
+        "IDPOINT",
+    ],
+)
 def test_the_menus_show_them(qtbot: QtBot, command: str) -> None:
     window = MainWindow(ui=QuietUi())
     qtbot.addWidget(window)

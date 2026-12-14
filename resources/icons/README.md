@@ -10,17 +10,17 @@ reaches them through `arqstudiocad.paths.icons_dir()`; commands through
 
 | Folder | What it holds | Where it shows | Loaded by |
 |---|---|---|---|
-| `icons_actions/` | File and history: New, Open, Save, Save As, Undo, Redo; the quick access toolbar's drop-down (`customize-quick-access.svg`); Close (`close-<size>.svg`) | Quick access toolbar, classic Standard toolbar, File and Edit menus | `command_icon`, `quick_access`; Close by `other_icon_files` |
-| `icons_draw/` | The Draw group: Line, Polyline, Rectangle, Circle, Arc, Ellipse, Spline | Ribbon Home › Draw, classic Draw toolbar, Draw menu | `command_icon`, `draw_icon_files` |
+| `icons_actions/` | File and history: New, Open, Save, Save As, Undo, Redo; the quick access toolbar's drop-down (`customize-quick-access.svg`); Close (`close-<size>.svg`); Open Recent (`recent-files-<size>.svg`) | Quick access toolbar, classic Standard toolbar, File and Edit menus | `command_icon`, `quick_access`; Close by `other_icon_files`; Open Recent by `recent_files_icon` |
+| `icons_draw/` | The Draw group: Line, Polyline, Rectangle, Circle, Arc, Ellipse, Spline; the Circle and Arc drop-downs' ways (`circle-2p`, `circle-3p`, `arc-center`) | Ribbon Home › Draw, classic Draw toolbar, Draw menu | `command_icon`, `draw_icon_files` |
 | `icons_modify/` | The Modify group: Move, Copy, Stretch, Rotate, Scale, Mirror, Offset, Trim, Extend, Break, Join, the three arrays, Fillet, Chamfer, Erase, Explode | Ribbon Home › Modify, classic Modify toolbar, Modify menu | `command_icon`, `modify_icon_files` |
 | `icons_annotate/` | The Text group: Multiline Text, Single Line Text | Ribbon Home › Text (its drop-down shows Multiline Text's), Draw menu | `command_icon`, `home_icon_files` |
 | `icons_layers/` | Layer states (current, on/off, frozen, locked, plotted) and the Layers palette; the Layers command (`layer-properties-<size>.svg`) | Layers panel; ribbon Home › Layers | `layers_panel`; `command_icon`, `home_icon_files` |
 | `icons_block/` | The Block group: Insert, Create Block, Edit Block; the block editor's Save Block and Close Block Editor | Ribbon Home › Block, the Block Editor tab, Insert menu | `command_icon`, `home_icon_files`, `other_icon_files` |
-| `icons_properties/` | The Properties group: Match Properties | Ribbon Home › Properties | `command_icon`, `home_icon_files` |
+| `icons_properties/` | The Properties group: Match Properties; Linetype (`linetype-<size>.svg`) | Ribbon Home › Properties; Linetype in the Format menu | `command_icon`, `home_icon_files`; Linetype by `other_icon_files` |
 | `icons_modeling/` | The 3D tab: Box, Wedge, Cylinder, Cone, Sphere, Torus, Extrude, Revolve; Union, Subtract, Intersect; Mass Properties | Ribbon 3D › Modeling, Solid Editing, Analysis; the menus | `command_icon`, `other_icon_files` |
-| `icons_view/` | The View tab: Zoom, Pan, Orbit (`orbit-<size>.svg`), 3D Views; the Blocks, Properties and Budget palettes; the navigation bar's Home (`home-view-<size>.svg`) and Zoom Extents (`zoom-extents-<size>.svg`) | Ribbon View › Navigate, Views, Palettes; Home › Block's Insert list (Blocks); the View menu; the navigation bar over model space (ADR 0050 D4), whose Pan is PAN's icon, Zoom RTZOOM's (ZOOM's magnifier) and Orbit 3DORBIT's | `command_icon`, `other_icon_files`; `navigation_icon` |
-| `icons_manage/` | The Manage tab: Units (`units-<size>.svg`), Ribbon Tab Order | Ribbon Manage › Drawing, Interface (its Configuration list); Units also in the Format menu and File › Drawing Utilities | `command_icon`, `other_icon_files` |
-| `icons_tools/` | Options, Drafting Settings | Tools menu | `command_icon`, `other_icon_files` |
+| `icons_view/` | The View tab: Zoom, Pan, Orbit (`orbit-<size>.svg`), 3D Views; the Blocks, Properties and Budget palettes; the navigation bar's Home (`home-view-<size>.svg`) and Zoom Extents (`zoom-extents-<size>.svg`); -VIEW's ten preset views (`view-top`, `view-sw-iso`…) | Ribbon View › Navigate, Views, Palettes; Home › Block's Insert list (Blocks); the View menu; the navigation bar over model space (ADR 0050 D4), whose Pan is PAN's icon, Zoom RTZOOM's (ZOOM's magnifier) and Orbit 3DORBIT's; 3D Views' list | `command_icon`, `other_icon_files`; `navigation_icon`; `view_icon` |
+| `icons_manage/` | The Manage tab: Units (`units-<size>.svg`), Ribbon Tab Order; Rename, Purge | Ribbon Manage › Drawing, Interface (its Configuration list); Units also in the Format menu and File › Drawing Utilities; Rename in the Format menu, Purge in File › Drawing Utilities | `command_icon`, `other_icon_files` |
+| `icons_tools/` | Options, Drafting Settings; Distance, ID Point | Tools menu; Tools › Inquiry | `command_icon`, `other_icon_files` |
 | `icons_marks/` | Marks, not commands: the custom mark (`custom-<size>.svg`), beside what the user made (ADR 0050 D6) | The POLAR menu's and Drafting Settings' additional angles | `mark_icon`, `custom_mark` |
 | `cursors/` | Cursors, one drawing for both themes, light with a dark rim: Orbit's (`orbit.svg`, ADR 0050 D7), its hot spot in the middle; the real-time zoom's magnifier with its plus and minus (`zoom.svg`, ADR 0050 D4), its hot spot in the lens's middle | Over model space while 3DORBIT runs or the view cube is dragged; while RTZOOM runs | `orbit_cursor`, `zoom_cursor` |
 | `icons_snaps/` | The status bar's switches, 18 px: Grid (`grid-18.svg`), Snap (`snap-18.svg`), OSNAP, OTRACK (`object-tracking-18.svg`), POLAR (`polar-tracking-18.svg`), ORTHO, ISODRAFT (`isodraft-18.svg`), LWT (`lineweight-18.svg`) and Transparency (`transparency-18.svg`, the checkerboard of see-through images); snap display. The newer ones in the house's grey and orange (maintainer, 2026-12-10, proposal B of the canvas) | Status bar | `drafting_icon` |
@@ -87,8 +87,15 @@ not-plotted slash red `#E5484D` in both. `test_layer_snap_icons.py` checks a
   in orange: the lengths the command sets.
 
 `tests/python/test_command_icons.py`, `test_modify_icons.py`,
-`test_home_icons.py` and `test_other_icons.py` check the sizes, the folders and this style for the
-newest drawings.
+`test_home_icons.py`, `test_other_icons.py` and `test_view_variant_icons.py` check the sizes,
+the folders and this style for the newest drawings.
+
+- **The preset views are an exception** (maintainer 2026-12-14): the
+  3D Views cube with the face seen filled in translucent orange
+  (`fill-opacity` 0.35); a face behind the cube (Bottom, Right, Back)
+  shows the cube's hidden edges dashed, in the theme's stroke color, as
+  seen through it. The isometric views put a pick point on the top
+  corner they are seen from.
 
 - **The custom mark is an exception** (ADR 0050 D6, maintainer
   2026-12-09): a filled silhouette, head and shoulders, in the theme's

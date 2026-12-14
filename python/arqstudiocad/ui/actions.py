@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QMenu, QWidget
 from arqstudiocad.commands import CommandRunner
 from arqstudiocad.commands.views import VIEWS, view_titles
 from arqstudiocad.i18n import tr
-from arqstudiocad.ui.command_icons import command_icon
+from arqstudiocad.ui.command_icons import command_icon, view_icon
 from arqstudiocad.ui.theme import Theme
 from arqstudiocad.workspaces import command_of
 
@@ -40,6 +40,8 @@ SHORTCUTS: dict[str, QKeySequence | QKeySequence.StandardKey | None] = {
     "RENAME": None,
     "PURGE": None,
     "UNITS": None,
+    "DISTANCE": None,
+    "IDPOINT": None,
     "LINE": None,
     "PLINE": None,
     "RECTANG": None,
@@ -114,6 +116,8 @@ def labels() -> dict[str, str]:
         "RENAME": tr("&Rename…"),
         "PURGE": tr("&Purge…"),
         "UNITS": tr("&Units…"),
+        "DISTANCE": tr("&Distance"),
+        "IDPOINT": tr("&ID Point"),
         "LINE": tr("&Line"),
         "PLINE": tr("&Polyline"),
         "RECTANG": tr("&Rectangle"),
@@ -257,9 +261,13 @@ class CommandActions:
             self.by_command[name].setChecked(is_open())
 
     def set_theme(self, theme: Theme) -> None:
-        """Refresh command icons for the active theme."""
+        """Refresh command icons for the active theme: a variant's own, else
+        its command's; and the preset views'."""
         for name, action in self.by_command.items():
-            action.setIcon(command_icon(command_of(name), theme))
+            icon = command_icon(name, theme)
+            action.setIcon(icon if not icon.isNull() else command_icon(command_of(name), theme))
+        for name, action in self.view_actions.items():
+            action.setIcon(view_icon(name, theme))
 
     def retranslate(self) -> None:
         for name, text in (labels() | variant_labels()).items():
