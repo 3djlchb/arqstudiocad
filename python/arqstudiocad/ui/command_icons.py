@@ -110,6 +110,7 @@ _OTHER_ICONS = {
     # The Manage tab's Configuration (ADR 0055 D1), as the mockup shows it.
     "CUI": ("icons_manage", "ribbon-tab-order"),
     "ALIASEDIT": ("icons_manage", "rename"),
+    "TOOLBAR": ("icons_manage", "ribbon-tab-order"),
     # The block editor's contextual tab.
     "BSAVE": ("icons_block", "block-save"),
     "BCLOSE": ("icons_block", "block-close"),

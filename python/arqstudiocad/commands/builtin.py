@@ -419,6 +419,16 @@ def alias_edit(ctx: CommandContext) -> CommandScript:
     yield
 
 
+def toolbar(ctx: CommandContext) -> CommandScript:
+    """TOOLBAR, as AutoCAD's: opens Interface Settings at its Toolbars page
+    (ADR 0055 D5), where the toolbars and the quick access toolbar get
+    their buttons."""
+    if ctx.ui is None or not ctx.ui.show_interface_settings("toolbars"):
+        raise CommandCancelledError(tr("Interface Settings is not available here."))
+    return
+    yield
+
+
 def menubar(ctx: CommandContext) -> CommandScript:
     """MENUBAR (ADR 0049 D5): shows (1) or hides (0) the menu bar in the
     Ribbon layout, as AutoCAD's system variable; the user's setting, as the
@@ -472,6 +482,7 @@ BUILTIN_COMMANDS = (
     Command("RIBBONTABS", ribbon_tabs),
     Command("CUI", interface_settings),
     Command("ALIASEDIT", alias_edit),
+    Command("TOOLBAR", toolbar, ("TO",)),
     Command("MENUBAR", menubar),
     Command("IDPOINT", id_, ("ID",)),
     Command("DISTANCE", dist, ("DI", "DIST")),

@@ -17,9 +17,8 @@ from test_workspaces import make_window, ribbon, switcher
 from arqstudiocad.events import CommandMessage, MenuBarChanged
 from arqstudiocad.i18n import set_language, tr
 from arqstudiocad.ui.main_window import MENU_BAR_SETTING, MainWindow
-from arqstudiocad.ui.quick_access import QUICK_ACCESS
 from arqstudiocad.ui.ribbon import RibbonPage
-from arqstudiocad.workspaces import builtin_workspaces
+from arqstudiocad.workspaces import QUICK_ACCESS, builtin_workspaces
 
 COMMANDS = ["NEW", "OPEN", "SAVE", "SAVEAS", "UNDO", "REDO"]
 
@@ -72,7 +71,9 @@ def test_it_holds_the_menus_actions_icon_only(qtbot: QtBot) -> None:
     assert quick.customize_menu.actions()[0].text() == title
     assert not quick.customize_menu.actions()[0].isEnabled(), "a muted title"
     assert quick.customize_menu.actions()[1].isSeparator()
-    assert quick.customize_menu.actions()[2] is quick.menu_bar_action
+    assert quick.customize_menu.actions()[2] is quick.more_action
+    assert quick.more_action.text() == "More Commands…" and quick.more_action.isVisible()
+    assert quick.customize_menu.actions()[3] is quick.menu_bar_action
     assert quick.actions()[-1] is not None and quick.widgetForAction(quick.actions()[-1]) is (
         customize
     ), "the drop-down last"

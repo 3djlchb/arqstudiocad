@@ -8,7 +8,7 @@ Titles are functions calling ``tr()``, so they follow the language. No Qt
 here: discipline plugins declare theirs the same way.
 """
 
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Container, Iterable, Iterator
 from dataclasses import dataclass, replace
 from typing import Literal, get_args
 
@@ -22,13 +22,24 @@ LAYOUTS: tuple[Layout, ...] = get_args(Layout)
 Title = Callable[[], str]
 
 
+#: A toolbar's buttons in order; ``None`` is a separator.
+ToolbarItems = tuple[str | None, ...]
+
+
 @dataclass(frozen=True)
 class Toolbar:
     """A Classic toolbar; ``None`` in ``commands`` is a separator."""
 
     name: str
     title: Title
-    commands: tuple[str | None, ...]
+    commands: ToolbarItems
+
+
+#: The quick access toolbar's name among the toolbars the user edits
+#: (Interface Settings, ADR 0055 D5); no Classic toolbar takes it.
+QUICK_ACCESS_TOOLBAR = "quick_access"
+#: The quick access toolbar's own buttons (ADR 0049 D3).
+QUICK_ACCESS: ToolbarItems = ("NEW", "OPEN", "SAVE", "SAVEAS", None, "UNDO", "REDO")
 
 
 #: The start of a ribbon button's name that is a drop-down list only, not
@@ -224,6 +235,42 @@ class Discipline:
             for group in tab.groups:
                 names.update(group.items())
         return names
+
+
+def default_toolbars(discipline: Discipline) -> dict[str, ToolbarItems]:
+    """The toolbars the user can edit, as they come (ADR 0055 D5): the quick
+    access toolbar, then the discipline's Classic toolbars."""
+    bars = {QUICK_ACCESS_TOOLBAR: QUICK_ACCESS}
+    bars.update((toolbar.name, toolbar.commands) for toolbar in discipline.toolbars)
+    return bars
+
+
+def kept_items(items: Iterable[object], known: Container[str]) -> ToolbarItems:
+    """A toolbar's buttons as read back: a separator, or a ``known`` command
+    once (a toolbar shows an action once); anything else is left out."""
+    kept: list[str | None] = []
+    for item in items:
+        if item is None:
+            kept.append(None)
+        elif isinstance(item, str) and item in known and item not in kept:
+            kept.append(item)
+    return tuple(kept)
+
+
+def group_commands(group: RibbonGroup) -> tuple[str, ...]:
+    """The commands a ribbon group offers a toolbar, in its order: its
+    buttons, each drop-down's items in its place; not its controls or
+    panels."""
+    names: list[str] = []
+    for name in group.commands:
+        if name.startswith(MENU_PREFIX):
+            dropdown = group.dropdown(name)
+            names += dropdown.items if dropdown is not None else ()
+        elif not name.startswith((CONTROL_PREFIX, PANEL_PREFIX)):
+            names.append(name)
+            dropdown = group.dropdown(name)
+            names += dropdown.items if dropdown is not None else ()
+    return tuple(dict.fromkeys(names))
 
 
 def ordered_tabs(discipline: Discipline, names: Iterable[str] = ()) -> tuple[RibbonTab, ...]:

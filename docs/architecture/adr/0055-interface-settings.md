@@ -158,6 +158,28 @@ for them.
 - `ALIASEDIT`, as AutoCAD's, opens the dialog at this page (Spanish
   `EDITALIAS`).
 
+### D9 — Delivery 3, as built (2026-12-14)
+
+- `workspaces.py`: `ToolbarItems`, `QUICK_ACCESS` (moved from
+  `ui/quick_access.py`) and `QUICK_ACCESS_TOOLBAR`; `default_toolbars`
+  (the quick access toolbar first, then the discipline's Classic ones);
+  `kept_items` (a separator, or a known command once: a toolbar shows an
+  action once); `group_commands` (a group's commands and drop-down items
+  in its order, not its controls or panels).
+- `workspace_switcher.py`: `workspace/<discipline>/toolbar/<name>` (JSON,
+  null a separator), `read_toolbar`, `toolbar_items`, `shown_items`,
+  `set_toolbar_items` (rebuilds a Classic toolbar at once) and
+  `toolbars_changed`.
+- The quick access toolbar is now data: `set_items`, kept per discipline
+  as the other toolbars, and its ▾ offers **More Commands…**, which opens
+  this page (as the mockup).
+- The **Toolbars** page: the commands by ribbon tab and group, Add and
+  Remove, the toolbar chosen (quick access first), Move Up, Move Down,
+  Separator, Reset Toolbar, a note and a preview. A command already on the
+  toolbar is not added twice: the page says so and points at it.
+- `TOOLBAR` (alias `TO`, Spanish `BARRAHERR`), as AutoCAD's, opens the
+  dialog at this page.
+
 ## Consequences
 
 - One place for everything about the interface. AutoCAD users find it as
@@ -168,4 +190,4 @@ for them.
   It does not rebuild the whole ribbon.
 - Delivery 2 changes how a typed name becomes a command: the user's aliases
   come before the catalogs' aliases. Delivery 3 makes the quick access
-  toolbar data instead of code.
+  toolbar data instead of code (done in delivery 3, D9).

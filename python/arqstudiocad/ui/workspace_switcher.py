@@ -8,7 +8,7 @@ keeps its own arrangement. The current discipline and layout are remembered.
 """
 
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Container, Mapping
 from dataclasses import dataclass, field
 
 from PySide6.QtCore import QByteArray, QSettings, QSize, Qt
@@ -23,7 +23,10 @@ from arqstudiocad.workspaces import (
     Arrangement,
     Discipline,
     Layout,
+    ToolbarItems,
     WorkspaceRegistry,
+    default_toolbars,
+    kept_items,
     layout_title,
 )
 
@@ -61,6 +64,27 @@ def tab_arrangement_setting(discipline: str, tab: str) -> str:
     ``tab`` (Interface Settings, ADR 0055 D3), as JSON: a list of each
     group's name and its buttons; none: the discipline's own."""
     return f"workspace/{discipline}/ribbon_tab/{tab}"
+
+
+def toolbar_setting(discipline: str, toolbar: str) -> str:
+    """The user's buttons of ``discipline``'s toolbar ``toolbar`` (the quick
+    access toolbar's included; Interface Settings, ADR 0055 D5), as JSON: a
+    list of command names, null a separator; none: the toolbar's own."""
+    return f"workspace/{discipline}/toolbar/{toolbar}"
+
+
+def read_toolbar(value: object, known: Container[str]) -> ToolbarItems | None:
+    """A toolbar's buttons read back from the settings, each ``known``
+    command once; None if it is not a list."""
+    if not isinstance(value, str):
+        return None
+    try:
+        data = json.loads(value)
+    except ValueError:
+        return None
+    if not isinstance(data, list):
+        return None
+    return kept_items(data, known)
 
 
 def read_arrangement(value: object) -> Arrangement | None:
@@ -132,6 +156,8 @@ class WorkspaceSwitcher:
         #: the window shows only in one layout follows it (the quick access
         #: toolbar, the hidden menu bar; ADR 0049 D3, D5).
         self.layout_shown: list[Callable[[Layout], None]] = []
+        #: Called when the user gives a toolbar other buttons.
+        self.toolbars_changed: list[Callable[[], None]] = []
         self.discipline: Discipline | None = None
         self.layout: Layout | None = None
         #: The context of the ribbons' contextual tabs (see ``set_context``).
@@ -290,6 +316,45 @@ class WorkspaceSwitcher:
         if built is not None and built.ribbon is not None:
             built.ribbon.set_arrangement(tab, arrangement)
 
+    def toolbar_items(self, discipline: str, toolbar: str) -> ToolbarItems | None:
+        """The user's buttons of ``discipline``'s toolbar ``toolbar``; None
+        for the toolbar's own."""
+        return read_toolbar(self._setting(toolbar_setting(discipline, toolbar)), self._actions)
+
+    def shown_items(self, discipline: Discipline, toolbar: str) -> ToolbarItems:
+        """The buttons ``discipline``'s toolbar ``toolbar`` shows: the
+        user's, else its own."""
+        mine = self.toolbar_items(discipline.name, toolbar)
+        return mine if mine is not None else default_toolbars(discipline).get(toolbar, ())
+
+    def set_toolbar_items(self, discipline: str, toolbar: str, items: ToolbarItems | None) -> None:
+        """Gives ``discipline``'s toolbar ``toolbar`` the buttons ``items``
+        and remembers them; None: back to its own. A Classic toolbar is
+        rebuilt at once; the quick access toolbar is the window's, which
+        follows ``toolbars_changed``."""
+        if self._settings is not None:
+            key = toolbar_setting(discipline, toolbar)
+            if items is None:
+                self._settings.remove(key)
+            else:
+                self._settings.setValue(key, json.dumps(list(items)))
+        shown = self._registry.get(discipline)
+        built = self._built.get(discipline)
+        if shown is not None and built is not None:
+            for widget, data in zip(built.toolbars, shown.toolbars, strict=True):
+                if data.name == toolbar:
+                    self._fill(widget, self.shown_items(shown, toolbar))
+        for follow in self.toolbars_changed:
+            follow()
+
+    def _fill(self, toolbar: QToolBar, items: ToolbarItems) -> None:
+        toolbar.clear()
+        for name in items:
+            if name is None:
+                toolbar.addSeparator()
+            elif name in self._actions:
+                toolbar.addAction(self._actions[name])
+
     def widgets(self, discipline: str) -> DisciplineWidgets | None:
         """What was built for ``discipline``, if it has been shown."""
         return self._built.get(discipline)
@@ -322,11 +387,7 @@ class WorkspaceSwitcher:
             toolbar.setObjectName(f"toolbar_{discipline.name}_{data.name}")
             # AutoCAD's classic toolbars: small icons (maintainer, 2026-12-07).
             toolbar.setIconSize(QSize(SMALL_ICON, SMALL_ICON))
-            for name in data.commands:
-                if name is None:
-                    toolbar.addSeparator()
-                else:
-                    toolbar.addAction(self._actions[name])
+            self._fill(toolbar, self.shown_items(discipline, data.name))
             toolbar.hide()
             self._place(toolbar)
             built.toolbars.append(toolbar)

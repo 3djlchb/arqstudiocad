@@ -13,13 +13,18 @@ Its second page, Command Aliases (ADR 0055 D4), lists every alias, one row
 each, as AutoCAD's ALIASEDIT: the user adds, changes and deletes their own,
 and turns the built-in ones off or on again.
 
+Its third page, Toolbars (ADR 0055 D5), gives the quick access toolbar and
+the Classic toolbars their buttons: the commands, by ribbon tab and group,
+on the left; the toolbar chosen on the right, its buttons added, removed,
+moved, a separator put in, or reset, with a preview. No toolbar is created.
+
 OK gives the choices; Cancel leaves the interface as it was.
 """
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QAction, QIcon
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -40,6 +45,7 @@ from PySide6.QtWidgets import (
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
+    QToolBar,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -54,18 +60,23 @@ from arqstudiocad.workspaces import (
     CONTROL_PREFIX,
     MENU_PREFIX,
     PANEL_PREFIX,
+    QUICK_ACCESS_TOOLBAR,
     Arrangement,
     Discipline,
     RibbonGroup,
     RibbonTab,
+    ToolbarItems,
+    default_toolbars,
+    group_commands,
     ordered_tabs,
     placed_buttons,
     tab_arrangement,
 )
 
-#: The pages, by name: what RIBBONTABS and ALIASEDIT open on.
+#: The pages, by name: what RIBBONTABS, ALIASEDIT and TOOLBAR open on.
 RIBBON_TABS_PAGE = "ribbon_tabs"
 ALIASES_PAGE = "aliases"
+TOOLBARS_PAGE = "toolbars"
 
 #: The command whose icon a ribbon control shows here: the controls have
 #: none of their own.
@@ -107,6 +118,8 @@ class Choices:
     #: The user's aliases and the built-in ones turned off; None when the
     #: page was not shown (no command registry given).
     aliases: AliasSettings | None = field(default=None)
+    #: Each toolbar's buttons by its name; None when the page was not shown.
+    toolbars: Mapping[str, ToolbarItems] | None = field(default=None)
 
 
 class RibbonTabsPage(QWidget):
@@ -792,6 +805,272 @@ class AliasesPage(QWidget):
         return action.icon() if action is not None else QIcon()
 
 
+class ToolbarsPage(QWidget):
+    """The Toolbars page: the commands, by ribbon tab and group, on the
+    left; the toolbar chosen on the right, with its buttons and a preview."""
+
+    def __init__(
+        self,
+        discipline: Discipline,
+        toolbars: Mapping[str, ToolbarItems],
+        actions: Mapping[str, QAction],
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.setObjectName("toolbars_page")
+        self._actions = actions
+        self._defaults = default_toolbars(discipline)
+        titles = {toolbar.name: toolbar.title for toolbar in discipline.toolbars}
+        #: Each toolbar's buttons as edited here, given with OK.
+        self._items = {
+            bar: list(toolbars.get(bar, default)) for bar, default in self._defaults.items()
+        }
+        self._tabs = [tab for tab in ordered_tabs(discipline) if tab.context is None]
+
+        # The commands, on the left.
+        self.tab_box = QComboBox()
+        self.tab_box.setObjectName("toolbar_ribbon_tab")
+        for tab in self._tabs:
+            self.tab_box.addItem(tab.title(), tab.name)
+        self.tab_box.currentIndexChanged.connect(lambda _: self._show_commands())
+        self.command_tree = QTreeWidget()
+        self.command_tree.setObjectName("toolbar_commands")
+        self.command_tree.setHeaderHidden(True)
+        self.command_tree.currentItemChanged.connect(lambda *_: self._update_buttons())
+        self.command_tree.itemDoubleClicked.connect(lambda *_: self.add())
+        left = QVBoxLayout()
+        left.addWidget(QLabel(tr("Commands, by ribbon group")))
+        left.addWidget(self.tab_box)
+        left.addWidget(self.command_tree, 1)
+
+        self.add_button = QPushButton(tr("&Add →"))
+        self.add_button.clicked.connect(self.add)
+        self.remove_button = QPushButton(tr("← &Remove"))
+        self.remove_button.clicked.connect(self.remove)
+        middle = QVBoxLayout()
+        middle.addStretch(1)
+        middle.addWidget(self.add_button)
+        middle.addWidget(self.remove_button)
+        middle.addStretch(1)
+
+        # The toolbar, on the right.
+        self.bar_box = QComboBox()
+        self.bar_box.setObjectName("toolbar_chosen")
+        for bar in self._defaults:
+            title = tr("Quick Access Toolbar") if bar == QUICK_ACCESS_TOOLBAR else titles[bar]()
+            self.bar_box.addItem(title, bar)
+        self.bar_box.currentIndexChanged.connect(lambda _: self._show_bar())
+        self.bar_list = QListWidget()
+        self.bar_list.setObjectName("toolbar_items")
+        self.bar_list.currentRowChanged.connect(lambda _: self._update_buttons())
+        self.up_button = QPushButton(tr("Move &Up"))
+        self.up_button.clicked.connect(lambda: self._move(-1))
+        self.down_button = QPushButton(tr("Move &Down"))
+        self.down_button.clicked.connect(lambda: self._move(1))
+        self.separator_button = QPushButton(tr("&Separator"))
+        self.separator_button.clicked.connect(self.add_separator)
+        self.reset_button = QPushButton(tr("Reset &Toolbar"))
+        self.reset_button.clicked.connect(self.reset)
+        bar_buttons = QVBoxLayout()
+        for button in (self.up_button, self.down_button, self.separator_button, self.reset_button):
+            bar_buttons.addWidget(button)
+        bar_buttons.addStretch(1)
+        bar_row = QHBoxLayout()
+        bar_row.addWidget(self.bar_list, 1)
+        bar_row.addLayout(bar_buttons)
+        self.note = QLabel()
+        self.note.setObjectName("toolbar_note")
+        self.note.setWordWrap(True)
+        self.preview = QToolBar()
+        self.preview.setObjectName("toolbar_preview")
+        self.preview.setIconSize(QSize(SMALL_ICON, SMALL_ICON))
+        right = QVBoxLayout()
+        bar_label = QLabel(tr("Toolbar"))
+        right.addWidget(bar_label)
+        right.addWidget(self.bar_box)
+        right.addLayout(bar_row, 1)
+        right.addWidget(self.note)
+        right.addWidget(QLabel(tr("Toolbar preview")))
+        right.addWidget(self.preview)
+
+        layout = QHBoxLayout(self)
+        layout.addLayout(left, 3)
+        layout.addLayout(middle)
+        layout.addLayout(right, 3)
+        self._show_commands()
+        self._show_bar()
+
+    # What was chosen
+
+    def toolbars(self) -> dict[str, ToolbarItems]:
+        """Every toolbar's buttons as edited here."""
+        return {bar: tuple(items) for bar, items in self._items.items()}
+
+    @property
+    def current_bar(self) -> str:
+        return str(self.bar_box.currentData())
+
+    def choose_bar(self, bar: str) -> None:
+        self.bar_box.setCurrentIndex(self.bar_box.findData(bar))
+
+    def choose_tab(self, tab: str) -> None:
+        self.tab_box.setCurrentIndex(self.tab_box.findData(tab))
+
+    def choose_command(self, name: str) -> None:
+        """Chooses ``name`` among the commands on the left."""
+        for index in range(self.command_tree.topLevelItemCount()):
+            group = self.command_tree.topLevelItem(index)
+            for child in range(group.childCount() if group is not None else 0):
+                item = group.child(child) if group is not None else None
+                if item is not None and item.data(0, Qt.ItemDataRole.UserRole) == name:
+                    self.command_tree.setCurrentItem(item)
+                    return
+
+    def shown_commands(self) -> list[tuple[str, list[str]]]:
+        """The groups on the left and their commands, as shown."""
+        shown = []
+        for index in range(self.command_tree.topLevelItemCount()):
+            group = self.command_tree.topLevelItem(index)
+            if group is None:
+                continue
+            names = [
+                str(child.data(0, Qt.ItemDataRole.UserRole))
+                for child in (group.child(i) for i in range(group.childCount()))
+                if child is not None
+            ]
+            shown.append((group.text(0), names))
+        return shown
+
+    def preview_items(self) -> list[str | None]:
+        """The preview's buttons: each command, None a separator."""
+        return [
+            None if action.isSeparator() else action.data() for action in self.preview.actions()
+        ]
+
+    # Changes
+
+    def add(self) -> None:
+        """Puts the command chosen on the left after the button chosen on
+        the right, else last; a command already on the toolbar says so."""
+        item = self.command_tree.currentItem()
+        if item is None or item.parent() is None:
+            return
+        name = str(item.data(0, Qt.ItemDataRole.UserRole))
+        items = self._items[self.current_bar]
+        if name in items:
+            self.note.setText(
+                tr("{command} is already on this toolbar.").format(command=self._label(name))
+            )
+            self.note.setStyleSheet("color: palette(highlight);")
+            self.bar_list.setCurrentRow(items.index(name))
+            return
+        self._insert(name)
+
+    def add_separator(self) -> None:
+        self._insert(None)
+
+    def remove(self) -> None:
+        row = self.bar_list.currentRow()
+        items = self._items[self.current_bar]
+        if 0 <= row < len(items):
+            del items[row]
+            self._show_bar(min(row, len(items) - 1))
+
+    def reset(self) -> None:
+        """The toolbar chosen back to its own buttons."""
+        self._items[self.current_bar] = list(self._defaults[self.current_bar])
+        self._show_bar()
+
+    def _insert(self, name: str | None) -> None:
+        items = self._items[self.current_bar]
+        row = self.bar_list.currentRow()
+        at = row + 1 if 0 <= row < len(items) else len(items)
+        items.insert(at, name)
+        self._show_bar(at)
+
+    def _move(self, step: int) -> None:
+        items = self._items[self.current_bar]
+        row = self.bar_list.currentRow()
+        to = row + step
+        if 0 <= row < len(items) and 0 <= to < len(items):
+            items[row], items[to] = items[to], items[row]
+            self._show_bar(to)
+
+    # Shown
+
+    def _show_commands(self) -> None:
+        self.command_tree.clear()
+        index = self.tab_box.currentIndex()
+        if not 0 <= index < len(self._tabs):
+            return
+        for group in self._tabs[index].groups:
+            names = [name for name in group_commands(group) if name in self._actions]
+            if not names:
+                continue
+            group_item = QTreeWidgetItem([group.title()])
+            group_item.setFlags(Qt.ItemFlag.ItemIsEnabled)
+            self.command_tree.addTopLevelItem(group_item)
+            for name in names:
+                item = QTreeWidgetItem([f"{self._label(name)}   {name}"])
+                item.setIcon(0, self._icon(name))
+                item.setData(0, Qt.ItemDataRole.UserRole, name)
+                group_item.addChild(item)
+            group_item.setExpanded(True)
+        self._update_buttons()
+
+    def _show_bar(self, chosen: int | None = None) -> None:
+        items = self._items[self.current_bar]
+        self.bar_list.blockSignals(True)
+        self.bar_list.clear()
+        for name in items:
+            if name is None:
+                entry = QListWidgetItem("──────── " + tr("separator"))
+            else:
+                entry = QListWidgetItem(self._icon(name), f"{self._label(name)}   {name}")
+            self.bar_list.addItem(entry)
+        if chosen is not None and 0 <= chosen < len(items):
+            self.bar_list.setCurrentRow(chosen)
+        self.bar_list.blockSignals(False)
+        self.preview.clear()
+        for name in items:
+            if name is None:
+                self.preview.addSeparator()
+            else:
+                action = self.preview.addAction(self._icon(name), self._label(name))
+                action.setData(name)
+        self.note.setStyleSheet("")
+        self.note.setText(
+            tr(
+                "Over the ribbon, by the window's title. Its ▾ also offers More "
+                "Commands…, which opens this page."
+            )
+            if self.current_bar == QUICK_ACCESS_TOOLBAR
+            else tr("In the Classic layout.")
+        )
+        self._update_buttons()
+
+    def _update_buttons(self) -> None:
+        item = self.command_tree.currentItem()
+        self.add_button.setEnabled(item is not None and item.parent() is not None)
+        row = self.bar_list.currentRow()
+        count = self.bar_list.count()
+        chosen = 0 <= row < count
+        self.remove_button.setEnabled(chosen)
+        self.up_button.setEnabled(chosen and row > 0)
+        self.down_button.setEnabled(chosen and row < count - 1)
+        self.reset_button.setEnabled(
+            self._items[self.current_bar] != list(self._defaults[self.current_bar])
+        )
+
+    def _label(self, name: str) -> str:
+        action = self._actions.get(name)
+        return plain(action.text()) if action is not None else name
+
+    def _icon(self, name: str) -> QIcon:
+        action = self._actions.get(name)
+        return action.icon() if action is not None else QIcon()
+
+
 class InterfaceSettingsDialog(QDialog):
     """Interface Settings, its pages in tabs."""
 
@@ -804,9 +1083,11 @@ class InterfaceSettingsDialog(QDialog):
         page: str = RIBBON_TABS_PAGE,
         parent: QWidget | None = None,
         registry: CommandRegistry | None = None,
+        toolbars: Mapping[str, ToolbarItems] | None = None,
     ) -> None:
         """``registry``: the commands whose aliases the Command Aliases page
-        edits; without one, the page is not shown."""
+        edits; ``toolbars``: each toolbar's buttons now, which the Toolbars
+        page edits. Without one, its page is not shown."""
         super().__init__(parent)
         self.setObjectName("interface_settings_dialog")
         self.setWindowTitle(tr("Interface Settings"))
@@ -819,6 +1100,11 @@ class InterfaceSettingsDialog(QDialog):
             self.aliases = AliasesPage(registry, actions)
             self.pages.addTab(self.aliases, tr("Command Aliases"))
             names.append(ALIASES_PAGE)
+        self.toolbars: ToolbarsPage | None = None
+        if toolbars is not None:
+            self.toolbars = ToolbarsPage(discipline, toolbars, actions)
+            self.pages.addTab(self.toolbars, tr("Toolbars"))
+            names.append(TOOLBARS_PAGE)
         if page in names:
             self.pages.setCurrentIndex(names.index(page))
         buttons = QDialogButtonBox(
@@ -834,7 +1120,8 @@ class InterfaceSettingsDialog(QDialog):
     def choices(self) -> Choices:
         chosen = self.ribbon_tabs.choices()
         aliases = self.aliases.settings() if self.aliases is not None else None
-        return Choices(chosen.order, chosen.arrangements, aliases)
+        toolbars = self.toolbars.toolbars() if self.toolbars is not None else None
+        return Choices(chosen.order, chosen.arrangements, aliases, toolbars)
 
 
 def ask_interface_settings(
@@ -845,10 +1132,11 @@ def ask_interface_settings(
     actions: Mapping[str, QAction],
     page: str = RIBBON_TABS_PAGE,
     registry: CommandRegistry | None = None,
+    toolbars: Mapping[str, ToolbarItems] | None = None,
 ) -> Choices | None:
     """Shows the dialog, modal; the choices made with OK, None on Cancel."""
     dialog = InterfaceSettingsDialog(
-        discipline, order, arrangements, actions, page, parent, registry
+        discipline, order, arrangements, actions, page, parent, registry, toolbars
     )
     if dialog.exec() != QDialog.DialogCode.Accepted:
         return None
