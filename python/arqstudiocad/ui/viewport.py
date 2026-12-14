@@ -409,6 +409,9 @@ class Viewport(QWidget):
     entity_double_clicked = Signal(int)
     #: The view changed (its name, ``"top"`` for the plan; ADR 0030).
     view_changed = Signal(str)
+    #: Redrawn: a view or a visual style kept in the drawing may have
+    #: modified it (as AutoCAD), for the window to show.
+    redrawn = Signal()
     #: A click at a point prompt in a view that sees the XY plane edge on:
     #: the point must be typed (ADR 0030 D4).
     point_refused = Signal()
@@ -553,7 +556,8 @@ class Viewport(QWidget):
         self._show_controls = True
         self._show_axes = True
         self._open_menu: str | None = None
-        self._visual_style = DEFAULT_STYLE
+        # As the drawing keeps it for this viewport, when one built.
+        self._visual_style = self._kept_style()
         self._control_hover: Target | None = None
         self._panning = False
         # 3DORBIT's orbit with the left button (ADR 0050 D7): whether it is
@@ -799,11 +803,30 @@ class Viewport(QWidget):
         return self._visual_style
 
     def set_visual_style(self, style: str) -> None:
+        """Shows ``style`` here and keeps it in the drawing, this
+        viewport's, saved with it: not an edit, but the drawing is
+        modified."""
         if style not in BUILT_STYLES:
             raise ValueError(f"visual style {style!r} is not built")
         if style != self._visual_style:
             self._visual_style = style
-            self.update()
+            viewport = self._kept_viewport()
+            if viewport is not None:
+                self.document.set_visual_style_of(viewport, style)
+            self._redraw()
+
+    def _kept_viewport(self) -> int | None:
+        """The drawing's viewport this one shows."""
+        if self.viewport_id is not None:
+            return self.viewport_id
+        return self.document.current_viewport
+
+    def _kept_style(self) -> str:
+        """The visual style the drawing keeps for this viewport, when one
+        built; else the default."""
+        viewport = self._kept_viewport()
+        kept = None if viewport is None else self.document.visual_style_of(viewport)
+        return kept if kept in BUILT_STYLES else DEFAULT_STYLE
 
     def set_open_menu(self, menu: str | None) -> None:
         """Lights the bracket whose menu is open, or none."""
@@ -2654,6 +2677,7 @@ class Viewport(QWidget):
     def _redraw(self) -> None:
         self._dirty = True
         self.update()
+        self.redrawn.emit()
 
     # The GPU (ADR 0034)
 

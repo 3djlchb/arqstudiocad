@@ -36,7 +36,8 @@ def test_id_reports_xyz_without_editing(language: str, typed: str, expected: str
     assert h.prompts()[-1].spatial
     h.runner.execute(typed)
     assert h.messages()[-1] == expected
-    assert not document.is_modified and not document.can_undo
+    # No step; the views it was seen from modify it (as AutoCAD).
+    assert not document.can_undo
     assert h.runner.active is None
 
 
@@ -134,7 +135,8 @@ def test_capture_returns_exact_model_xyz_in_each_view(
     assert snap[0] == kind
     assert snap[1] == pytest.approx(point)
     assert snap[2] == pytest.approx(screen)
-    assert not document.is_modified and not document.can_undo
+    # No step; the views it was seen from modify it (as AutoCAD).
+    assert not document.can_undo
 
 
 @pytest.mark.parametrize("name", ["top", "swiso"])
@@ -220,7 +222,8 @@ def test_id_click_carries_xyz_and_projects_the_marker_at_its_true_height(
             )
     assert history(window)[-1] == "X = 6     Y = 7     Z = 8"
     assert not viewport._spatial and viewport._snap3 is None and viewport._target3 is None
-    assert not doc.is_modified and not doc.can_undo
+    # No step; the views it was seen from modify it (as AutoCAD).
+    assert not doc.can_undo
 
 
 def test_free_click_uses_xy_plane_and_cancel_restores_2d_input(qtbot: QtBot) -> None:

@@ -47,7 +47,7 @@ def test_a_layout_is_no_edit_and_the_largest_is_current() -> None:
     assert near(corners(shown[0]), (0.0, 0.0, 2 / 3, 1.0)), "the large one, left"
     assert document.viewports == shown
     assert not document.can_undo, "no undo step"
-    assert not document.is_modified
+    assert document.is_modified, "but modified, as AutoCAD"
 
 
 def test_each_view_keeps_its_own_viewport_and_grid() -> None:

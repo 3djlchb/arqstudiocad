@@ -16,6 +16,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMenu
 from pytestqt.qtbot import QtBot
 from test_trim import Harness
+from ui_fakes import QuietUi
 
 from arqstudiocad.core import CadApplication
 from arqstudiocad.events import NavigationDisplayChanged
@@ -238,7 +239,8 @@ def settings(tmp_path: Path) -> QSettings:
 
 
 def window_with(qtbot: QtBot, settings: QSettings) -> MainWindow:
-    w = MainWindow(settings)
+    # Quiet: a view changed modifies the drawing, and closing asks.
+    w = MainWindow(settings, ui=QuietUi())
     qtbot.addWidget(w)
     w.show()
     qtbot.waitExposed(w)

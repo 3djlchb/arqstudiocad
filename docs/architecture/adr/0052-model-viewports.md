@@ -37,8 +37,9 @@ them.
 - A drawing opens with its viewports, here and in AutoCAD or ProgeCAD.
 - The current viewport is written first.
 - Choosing a layout, joining, activating and each viewport's view are not
-  edits, as the kept view is not: no undo step and no modified mark, but
-  saved with the drawing.
+  edits, as the kept view is not: no undo step, but saved with the
+  drawing. *Amended 2026-12-13 (below): a layout, a join, a view and a
+  visual style now modify the drawing, as AutoCAD.*
 - A drawing whose viewports do not tile the unit square (gaps, overlaps)
   opens in its current viewport alone. The other entries are kept as they
   were until a layout is chosen.
@@ -168,3 +169,27 @@ Delivery 3, as built (the View tab approved on the canvas, 2026-12-11):
 - The order AutoCAD and ProgeCAD give `*Active` entries (the current
   first) is checked in ProgeCAD on the Windows machine. Any difference is
   recorded here. No drawing in the corpus is tiled.
+
+## Amendment: what each viewport shows is kept (maintainer, 2026-12-13)
+
+Each viewport keeps what the user made it show, preset or custom, through
+saving, closing and opening again:
+
+- **The view** (direction, center, height) was already kept in each
+  viewport's `*Active` entry (D1, ADR 0030 D2).
+- **The visual style** is kept there too, as AutoCAD keeps it: the
+  handle of the drawing's VISUALSTYLE object of that name (DXF 348), when
+  the drawing has one, and the older render mode (DXF 281) always. On
+  reading, the object's name wins; a drawing without objects is read by
+  its render mode. A style not yet built (ADR 0050 D2) opens as 2D
+  Wireframe. That AutoCAD and ProgeCAD open on the style written here is
+  still to be checked on a machine that has them.
+- **Modified, as AutoCAD:** another view (a zoom, a pan, a preset, a
+  named view, an orbit), another visual style, a layout or a join
+  modifies the drawing, so closing asks to save it. Still no undo step,
+  and undo leaves them. Activating a viewport, the grid and snap, and
+  lineweight display stay as they were: they do not modify the drawing.
+  Opening a drawing or resizing the window keeps nothing and modifies
+  nothing.
+- The core counts these changes beside the history (`CadDocument`); a
+  save, or a snapshot marked saved, takes the count with it.

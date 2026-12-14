@@ -50,7 +50,7 @@ def test_vports_asks_autocad_s_options_three_right_by_default() -> None:
     h.run("")
     assert layout_of(tiles(document)) == "three-right"
     assert h.runner.active is None
-    assert not document.is_modified, "not an edit"
+    assert document.is_modified, "no undo step, but modified, as AutoCAD"
 
 
 def test_two_three_and_four_divide_the_current_viewport() -> None:

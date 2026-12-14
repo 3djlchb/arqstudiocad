@@ -272,13 +272,14 @@ def test_a_drawing_opens_in_the_view_it_keeps(tmp_path: Path) -> None:
     assert CadView(app.open_document(tmp_path / "planta.dxf"), 200, 100).view == "top"
 
 
-def test_choosing_a_view_does_not_modify_the_drawing(tmp_path: Path) -> None:
+def test_choosing_a_view_modifies_the_drawing_with_no_step(tmp_path: Path) -> None:
     app = CadApplication()
     document = app.create_document("vista")
     document.save(tmp_path / "limpio.dwg")
     assert not document.is_modified
     CadView(document, 200, 100).view = "front"
-    assert not document.is_modified and not document.can_undo
+    assert document.is_modified, "as AutoCAD: closing asks to save it"
+    assert not document.can_undo
 
 
 # Zooms and pans kept in the drawing, and shown on opening (ADR 0030 D2;
@@ -312,8 +313,8 @@ def test_a_zoom_and_a_pan_are_kept_and_the_drawing_opens_on_them(tmp_path: Path,
     view.zoom_at(120, 80, 3.0)
     view.pan(-25, 10)
     shown = corners(view)
-    # Not an edit: no undo step, the drawing as saved.
-    assert not document.is_modified and list(document.undo_history) == steps
+    # Not an edit, no undo step; but the drawing is modified, as AutoCAD.
+    assert document.is_modified and list(document.undo_history) == steps
     document.save(path)
     reopened = CadView(app.open_document(path), 400, 300)
     assert reopened.view == name

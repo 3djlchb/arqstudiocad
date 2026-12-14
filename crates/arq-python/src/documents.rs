@@ -897,6 +897,20 @@ impl CadDocument {
             .map(tiles)
     }
 
+    /// The visual style the tiled viewport `viewport` keeps
+    /// (``"2dwireframe"``, ``"wireframe"``...), saved with the drawing;
+    /// `None` when there is no such viewport.
+    fn visual_style_of(&self, viewport: u64) -> PyResult<Option<&'static str>> {
+        self.read(|cad| cad.document().visual_style_of(viewport))
+    }
+
+    /// Keeps `style` as the tiled viewport `viewport`'s visual style,
+    /// saved with the drawing. Not an edit; another style makes the
+    /// drawing modified.
+    fn set_visual_style_of(&self, viewport: u64, style: &str) -> PyResult<()> {
+        self.edit(|cad| cad.set_visual_style_of(viewport, style))
+    }
+
     /// Joins `other` to `dominant`, which keeps its view, grid and snap;
     /// they must share a whole side. Not an edit.
     fn join_viewports(&self, dominant: u64, other: u64) -> PyResult<()> {

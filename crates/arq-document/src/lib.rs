@@ -73,6 +73,7 @@ mod transparency;
 mod units;
 mod units_text;
 mod verify;
+mod visual_styles;
 
 pub use acis_write::Unwritable;
 pub use arq_kernel::ProfileError;

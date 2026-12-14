@@ -300,7 +300,7 @@ fn a_kept_view_is_no_step_and_survives_undo_and_redo() {
     let saved = cad.snapshot();
     cad.mark_saved(&saved);
     cad.keep_view([-1.0, -1.0, 1.0], (2.0, 3.0), 40.0).unwrap();
-    assert!(!cad.is_modified(), "not an edit");
+    assert!(cad.is_modified(), "another view modifies it, as AutoCAD");
     assert_eq!(cad.undo_name(), Some("LAYER"), "no step of its own");
     // Undoing a table change brings back the tables as they were: the
     // view stays the one kept since.
@@ -427,5 +427,44 @@ fn viewports_are_no_step_and_undo_leaves_each_view_where_it_was() {
     assert_eq!(
         cad.document().kept_view_of(left).unwrap().center,
         (5.0, 5.0)
+    );
+}
+
+#[test]
+fn what_is_seen_modifies_the_drawing_until_saved_and_undo_leaves_it() {
+    use arq_document::ViewportLayout;
+    let mut cad = CadDocument::new();
+    let current = cad.document().current_viewport().unwrap();
+    cad.keep_view([0.0, 0.0, 1.0], (5.0, 5.0), 10.0).unwrap();
+    let saved = cad.snapshot();
+    cad.mark_saved(&saved);
+    cad.keep_view([0.0, 0.0, 1.0], (5.0, 5.0), 10.0).unwrap();
+    assert!(!cad.is_modified(), "the view kept already");
+    cad.set_visual_style_of(current, "2dwireframe").unwrap();
+    assert!(!cad.is_modified(), "the style it had");
+    cad.set_visual_style_of(current, "wireframe").unwrap();
+    assert!(cad.is_modified(), "another visual style");
+    let saved = cad.snapshot();
+    cad.mark_saved(&saved);
+    assert!(!cad.is_modified(), "saved");
+    cad.create_layer("MUROS").unwrap();
+    cad.keep_view_in(current, [1.0, 0.0, 0.0], (0.0, 0.0), 10.0)
+        .unwrap();
+    cad.undo().unwrap();
+    assert!(cad.is_modified(), "undo leaves the view changed");
+    let dir = tempfile::tempdir().unwrap();
+    cad.save(dir.path().join("visto.dxf")).unwrap();
+    assert!(!cad.is_modified(), "saved");
+    cad.apply_viewport_layout(ViewportLayout::TwoVertical, None)
+        .unwrap();
+    assert!(cad.is_modified(), "a viewport layout");
+    let saved = cad.snapshot();
+    cad.mark_saved(&saved);
+    let shown = cad.document().tiled_viewports();
+    cad.join_viewports(shown[0].id, shown[1].id).unwrap();
+    assert!(cad.is_modified(), "viewports joined");
+    assert!(
+        cad.set_visual_style_of(current, "sketchy").is_err(),
+        "an unknown style"
     );
 }
