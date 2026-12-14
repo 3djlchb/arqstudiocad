@@ -21,6 +21,7 @@ use arq_core::{CadDocument, Color, DrawItem, Shape};
 use arq_geometry::{Bounds2, Point2};
 
 use super::*;
+use crate::View;
 use crate::overlay::{Overlay, OverlayItem, OverlayLabel};
 use crate::raster::render;
 
@@ -1008,4 +1009,92 @@ fn the_gpu_blends_as_the_cpu_does() {
         assert_eq!(t::pixel(&img, 50, 50), white);
         assert_same(&cpu, &img, off, &[white], "transparency off");
     }
+}
+
+/// Where both images are fully inside a face (every neighbor drawn alike
+/// by the CPU), the GPU's color is the CPU's within `tolerance` in each
+/// channel: the same light, the same formula (ADR 0057 D5).
+fn assert_same_shades(cpu: &Image, gpu: &Image, tolerance: u8, case: &str) -> usize {
+    let (w, h) = (cpu.width, cpu.height);
+    let mut compared = 0;
+    for y in 1..h - 1 {
+        for x in 1..w - 1 {
+            let c = pixel(cpu, x, y);
+            let flat = (-1..=1).all(|dy: i32| {
+                (-1..=1).all(|dx: i32| {
+                    let n = pixel(cpu, (x as i32 + dx) as u32, (y as i32 + dy) as u32);
+                    (0..3).all(|k| n[k].abs_diff(c[k]) <= 1)
+                })
+            });
+            if !flat {
+                continue;
+            }
+            let g = pixel(gpu, x, y);
+            assert!(
+                (0..3).all(|k| g[k].abs_diff(c[k]) <= tolerance),
+                "{case}: at ({x}, {y}) the GPU shades {g:?}, the CPU {c:?}"
+            );
+            compared += 1;
+        }
+    }
+    compared
+}
+
+#[test]
+fn the_gpu_shades_what_the_cpu_shades() {
+    let _gpu = one_at_a_time();
+    for antialias in [false, true] {
+        let Some(mut gpu) = renderer(antialias) else {
+            return;
+        };
+        shades_what_the_cpu_shades(&mut gpu);
+    }
+}
+
+fn shades_what_the_cpu_shades(gpu: &mut GpuRenderer) {
+    let point = |x, y, z| arq_geometry::Point3::new(x, y, z).unwrap();
+    let mut cad = CadDocument::new();
+    cad.add_box(point(-10.0, -10.0, 0.0), point(10.0, 10.0, 10.0))
+        .unwrap();
+    cad.add_sphere(point(25.0, 25.0, 5.0), 8.0).unwrap();
+    // A line under the box: hidden where the box covers it from above.
+    cad.add_line(p(-40.0, 0.5), p(40.0, 0.5)).unwrap();
+    let turned = View::looking([0.3, -0.8, 0.5]).unwrap();
+    for view in [View::Top, View::SwIso, View::Front, turned] {
+        let scene = Scene::build_styled(cad.document(), view, true);
+        let mut camera = Camera::new(120, 100);
+        camera.fit(scene.bounds().unwrap());
+        for style in [DARK, LIGHT] {
+            let case = format!("{} on {:?}", view.name(), style.background);
+            let (cpu, img) = both(gpu, &scene, &camera, style);
+            let lit = assert_same(&cpu, &img, style, &[], &case);
+            assert!(lit > 600, "{case}: {lit} pixels drawn");
+            let compared = assert_same_shades(&cpu, &img, 3, &case);
+            assert!(compared > 300, "{case}: {compared} pixels compared");
+        }
+    }
+    // Lineweights shown: a thick line across the box, hidden under it but
+    // wide beside it, on the GPU as on the CPU.
+    let shown = Style {
+        lineweights: Some(crate::LineweightDisplay::default()),
+        ..DARK
+    };
+    let mut thick = CadDocument::new();
+    thick
+        .add_box(point(-10.0, -10.0, 0.0), point(10.0, 10.0, 10.0))
+        .unwrap();
+    let (layer, _) = thick.create_layer("thick").unwrap();
+    thick.set_layer_lineweight(layer, "2.11 mm").unwrap();
+    let (line, _) = thick.add_line(p(-40.0, 0.5), p(40.0, 0.5)).unwrap();
+    thick.set_entity_layer(&[line], layer).unwrap();
+    let scene = Scene::build_styled(thick.document(), View::Top, true);
+    let (cpu, img) = both(gpu, &scene, &Camera::new(100, 100), shown);
+    assert_same(&cpu, &img, shown, &[WHITE], "a wide line shaded");
+    assert_eq!(pixel(&img, 50, 47), [222, 222, 222], "under the top");
+    assert_eq!(pixel(&img, 15, 47), WHITE, "wide beside the box");
+    // The line, hidden under the box's top, beside it shown, on the GPU.
+    let scene = Scene::build_styled(cad.document(), View::Top, true);
+    let (_, img) = both(gpu, &scene, &Camera::new(100, 100), DARK);
+    assert_eq!(pixel(&img, 50, 49), [222, 222, 222], "under the top");
+    assert_eq!(pixel(&img, 15, 49), WHITE, "beside the box");
 }

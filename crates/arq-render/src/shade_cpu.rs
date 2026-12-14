@@ -14,11 +14,8 @@ use crate::camera::Camera;
 use crate::hairline::{Hairlines, Opaque, Plot, Stamps, Translucent};
 use crate::lineweights::{corner_offsets, stroke_pixels};
 use crate::raster::{POINT_PX, Style, alpha, clip, fill_convex, ink};
-use crate::shade::{Shade, Vertex, lit};
+use crate::shade::{LINE_DEPTH_BIAS, Shade, Vertex, lit};
 
-/// How far behind the faces a line may lie and still be drawn, in the
-/// depth's range: a line on a face is drawn over it.
-pub(crate) const LINE_DEPTH_BIAS: f32 = 2e-4;
 /// Segments are clipped this far beyond the canvas, in pixels.
 const PAD_PX: f64 = 4.0;
 

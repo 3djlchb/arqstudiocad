@@ -23,6 +23,7 @@ mod camera;
 mod gpu;
 mod gpu_overlay;
 mod gpu_probe;
+mod gpu_shade;
 mod grid;
 mod hairline;
 mod linetype;

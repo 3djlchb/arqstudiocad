@@ -23,6 +23,13 @@ use arq_geometry::{Bounds2, Point2, Point3};
 use crate::View;
 use crate::scene::Entry;
 
+/// How far behind the faces a line may lie and still be drawn, in the
+/// depth's range: a line on a face is drawn over it, on the CPU and the
+/// GPU alike.
+pub(crate) const LINE_DEPTH_BIAS: f32 = 2e-4;
+/// [`LINE_DEPTH_BIAS`] as the GPU's shader writes it.
+pub(crate) const LINE_DEPTH_BIAS_TEXT: &str = "0.0002";
+
 /// The share of a face's color it shows unlit.
 pub(crate) const AMBIENT: f32 = 0.3;
 /// The share the light adds, facing it squarely.
