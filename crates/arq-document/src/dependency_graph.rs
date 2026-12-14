@@ -201,19 +201,32 @@ impl DependencyGraph {
         &self,
         changed: impl IntoIterator<Item = DependencyNode>,
     ) -> Result<Vec<DependencyNode>, DependencyGraphError> {
-        let changed: BTreeSet<_> = changed.into_iter().collect();
+        self.regeneration_order_with(changed, [])
+    }
+
+    /// As [`Self::regeneration_order`], but the `stale` nodes, changed
+    /// themselves, are planned too: a dependent edited directly still
+    /// follows what it depends on.
+    pub fn regeneration_order_with(
+        &self,
+        changed: impl IntoIterator<Item = DependencyNode>,
+        stale: impl IntoIterator<Item = DependencyNode>,
+    ) -> Result<Vec<DependencyNode>, DependencyGraphError> {
+        let stale: BTreeSet<_> = stale.into_iter().collect();
+        let changed: BTreeSet<_> = changed.into_iter().chain(stale.iter().copied()).collect();
         for node in &changed {
             if !self.dependents.contains_key(node) {
                 return Err(DependencyGraphError::UnknownNode(*node));
             }
         }
 
-        let mut affected = BTreeSet::new();
+        let mut affected = stale.clone();
         let mut pending: VecDeque<_> = changed.iter().copied().collect();
         while let Some(node) = pending.pop_front() {
             if let Some(dependents) = self.dependents.get(&node) {
                 for dependent in dependents {
-                    if !changed.contains(dependent) && affected.insert(*dependent) {
+                    let planned = !changed.contains(dependent) || stale.contains(dependent);
+                    if planned && affected.insert(*dependent) {
                         pending.push_back(*dependent);
                     }
                 }
@@ -354,6 +367,34 @@ mod tests {
             [node(4), node(5)]
         );
         assert!(graph.regeneration_order([]).unwrap().is_empty());
+    }
+
+    #[test]
+    fn plans_stale_nodes_changed_themselves_in_order() {
+        let mut graph = DependencyGraph::default();
+        for value in 1..=4 {
+            graph.add_node(node(value));
+        }
+        graph.add_dependency(node(1), node(2)).unwrap();
+        graph.add_dependency(node(2), node(3)).unwrap();
+        graph.add_dependency(node(1), node(4)).unwrap();
+
+        // 1 and 2 changed, 2 is stale: 2 before its dependent 3; 4 too.
+        assert_eq!(
+            graph
+                .regeneration_order_with([node(1), node(2)], [node(2)])
+                .unwrap(),
+            [node(2), node(3), node(4)]
+        );
+        // 3 changed alone and stale: only itself.
+        assert_eq!(
+            graph.regeneration_order_with([], [node(3)]).unwrap(),
+            [node(3)]
+        );
+        assert_eq!(
+            graph.regeneration_order_with([], [node(9)]),
+            Err(DependencyGraphError::UnknownNode(node(9)))
+        );
     }
 
     #[test]

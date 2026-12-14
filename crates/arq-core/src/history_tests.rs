@@ -1,6 +1,6 @@
 //! Tests of transactions, groups and undo/redo (a submodule of `history`).
 
-use arq_document::{Entity, Layer, LayerId};
+use arq_document::{Entity, EntityId, Layer, LayerId};
 use arq_geometry::{Point2, Vector2};
 
 use super::*;
@@ -467,4 +467,56 @@ fn what_is_seen_modifies_the_drawing_until_saved_and_undo_leaves_it() {
         cad.set_visual_style_of(current, "sketchy").is_err(),
         "an unknown style"
     );
+}
+
+/// A line from (0,0) to (10,0) and a dimension associative to it, followed
+/// by the evaluator of the tests (ADR 0056).
+fn associative_drawing() -> (CadDocument, EntityId, EntityId) {
+    let mut doc = Document::new();
+    let zero = doc.layer_by_name("0").unwrap().id();
+    let line = arq_geometry::Line::new(p(0.0, 0.0), p(10.0, 0.0)).unwrap();
+    let measured = doc
+        .add_entity(arq_document::PlanGeometry::new(line.into()), zero)
+        .unwrap();
+    let dim = doc.associate_dimension_for_tests(measured);
+    (CadDocument::from_document(doc), measured, dim)
+}
+
+#[test]
+fn an_operation_regenerates_dependents_in_its_own_undo_step() {
+    let (mut cad, measured, dim) = associative_drawing();
+    let summary = cad.move_entities(&[measured], v(0.0, 5.0)).unwrap();
+    assert_eq!(summary.modified(), [measured, dim]);
+    let points = cad.document().dimension_points_for_tests(dim);
+    assert_eq!(points, ((0.0, 5.0), (10.0, 5.0)));
+
+    cad.undo().unwrap();
+    let points = cad.document().dimension_points_for_tests(dim);
+    assert_eq!(points, ((0.0, 0.0), (10.0, 0.0)));
+    assert!(
+        !cad.can_undo(),
+        "the move and its regeneration are one step"
+    );
+}
+
+#[test]
+fn an_evaluator_error_fails_the_operation_and_makes_no_step() {
+    let (mut cad, measured, dim) = associative_drawing();
+    let before = state(&cad);
+    // The evaluator of the tests has no solution for a line ending at 666.
+    let error = cad.move_entities(&[measured], v(656.0, 0.0)).unwrap_err();
+    assert!(error.to_string().contains("no solution"), "{error}");
+    assert_eq!(state(&cad), before);
+    assert!(!cad.can_undo());
+    assert!(cad.document().is_associative(dim));
+}
+
+#[test]
+fn erasing_what_a_dimension_measures_dissociates_it_until_undone() {
+    let (mut cad, measured, dim) = associative_drawing();
+    let summary = cad.delete_entities(&[measured]).unwrap();
+    assert_eq!(summary.dissociated(), [dim]);
+    assert!(!cad.document().is_associative(dim));
+    cad.undo().unwrap();
+    assert!(cad.document().is_associative(dim));
 }

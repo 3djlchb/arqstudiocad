@@ -36,6 +36,13 @@ impl CadChangeSet {
         PyTuple::new(py, self.0.deleted())
     }
 
+    /// Entities no longer associative: what they depended on is gone or
+    /// gives them no place (ADR 0056 D3).
+    #[getter]
+    fn dissociated<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
+        PyTuple::new(py, self.0.dissociated())
+    }
+
     /// Layers created.
     #[getter]
     fn layers_created<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {

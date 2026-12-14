@@ -35,6 +35,9 @@ pub struct Document {
     /// The program the drawing was read from (ADR 0045 D1); ours for one
     /// made here.
     producer: crate::Producer,
+    /// The links between dependents and what they depend on, and their
+    /// evaluators (ADR 0056).
+    pub(crate) associativity: crate::associativity::Associativity,
     /// The name the file's AppInfo gave that program, when it gave one.
     producer_name: Option<String>,
 }
@@ -74,6 +77,7 @@ impl Document {
             wireframes: crate::solid::WireframeCache::default(),
             producer: crate::Producer::Unknown,
             producer_name: None,
+            associativity: crate::associativity::Associativity::default(),
         };
         doc.producer = crate::Producer::of(doc.cad.app_info.as_ref());
         doc.producer_name = doc
@@ -87,6 +91,7 @@ impl Document {
             doc.cad.app_info = Some(writer);
         }
         doc.rebuild_model();
+        doc.derive_links();
         doc
     }
 
@@ -308,6 +313,7 @@ impl Document {
             wireframes: crate::solid::WireframeCache::default(),
             producer: self.producer.clone(),
             producer_name: self.producer_name.clone(),
+            associativity: self.associativity.clone(),
         }
     }
 

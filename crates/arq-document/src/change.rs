@@ -32,6 +32,7 @@ pub struct ChangeSet {
     blocks_modified: Vec<String>,
     blocks_deleted: Vec<String>,
     document: bool,
+    dissociated: Vec<EntityId>,
 }
 
 impl ChangeSet {
@@ -76,6 +77,11 @@ impl ChangeSet {
     pub fn document_changed(&self) -> bool {
         self.document
     }
+    /// Dependents no longer associative: what they depended on was erased
+    /// or no longer gives them a place (ADR 0056 D3).
+    pub fn dissociated(&self) -> &[EntityId] {
+        &self.dissociated
+    }
     /// Whether nothing changed.
     pub fn is_empty(&self) -> bool {
         *self == Self::default()
@@ -94,6 +100,8 @@ impl ChangeSet {
             blocks_modified: self.blocks_modified.clone(),
             blocks_deleted: self.blocks_created.clone(),
             document: self.document,
+            // Undone, a dissociation associates again: nothing dissociates.
+            dissociated: Vec::new(),
         }
     }
 
@@ -165,6 +173,14 @@ impl ChangeSet {
             blocks_modified,
             blocks_deleted,
             document: self.document || next.document,
+            dissociated: self
+                .dissociated
+                .iter()
+                .chain(&next.dissociated)
+                .copied()
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect(),
         }
     }
 }
@@ -202,6 +218,18 @@ pub(crate) struct Recording {
     /// Blocks whose data changed (ADR 0027), by name.
     blocks: BTreeSet<String>,
     document: bool,
+    /// Entity images taken from the recorder before the change ends, to
+    /// see what it touched so far (ADR 0056 D2); the first image of each
+    /// entity is its state before the change.
+    taken: Vec<(Handle, Option<Shared<EntityType>>)>,
+    dissociated: BTreeSet<EntityId>,
+}
+
+impl Recording {
+    /// Every entity whose image was taken so far.
+    pub(crate) fn taken_handles(&self) -> BTreeSet<Handle> {
+        self.taken.iter().map(|(h, _)| *h).collect()
+    }
 }
 
 impl Document {
@@ -225,8 +253,25 @@ impl Document {
             layers_deleted: BTreeSet::new(),
             blocks: BTreeSet::new(),
             document: false,
+            taken: Vec::new(),
+            dissociated: BTreeSet::new(),
         });
         Ok(())
+    }
+
+    /// Takes the images the recorder holds so far into the recording, so
+    /// what the change touched can be read before it ends.
+    pub(crate) fn take_touched(&mut self) {
+        if let Some(rec) = self.recording.as_mut() {
+            let more = rec.recorder.take_before_images();
+            rec.taken.extend(more);
+        }
+    }
+
+    pub(crate) fn note_dissociated(&mut self, id: EntityId) {
+        if let Some(rec) = self.recording.as_mut() {
+            rec.dissociated.insert(id);
+        }
     }
 
     /// Ends recording and returns the change.
@@ -254,7 +299,15 @@ impl Document {
         let in_model = |e: &EntityType| !definitions.contains(&e.common().owner_handle);
         // The definitions whose contents the change touched.
         let mut touched: BTreeSet<Handle> = BTreeSet::new();
-        for (handle, before) in rec.recorder.take_before_images() {
+        // An entity's first image is its state before the change; one
+        // taken again after an earlier take is a state within it.
+        let mut seen = BTreeSet::new();
+        let all = rec
+            .taken
+            .into_iter()
+            .chain(rec.recorder.take_before_images())
+            .filter(|(handle, _)| seen.insert(*handle));
+        for (handle, before) in all {
             let after = self.cad().get_entity_arc(handle);
             let id = handle.value();
             for side in [&before, &after].into_iter().flatten() {
@@ -322,6 +375,11 @@ impl Document {
             .collect();
         summary.layers_deleted = rec.layers_deleted.into_iter().collect();
         summary.document = rec.document;
+        summary.dissociated = rec.dissociated.into_iter().collect();
+        if structure.is_some() {
+            // Tables or objects changed: the associative ones maybe too.
+            self.derive_links();
+        }
         Ok(Change {
             images,
             structure,
@@ -392,6 +450,10 @@ impl Document {
             self.sync_entity(img.handle.value());
         }
         self.sync_layers();
+        if change.structure.is_some() {
+            // The objects as they were: the links derived from them again.
+            self.derive_links();
+        }
     }
 
     fn swap_structure(&mut self, change: &mut Change) {
