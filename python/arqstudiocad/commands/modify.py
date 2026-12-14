@@ -319,7 +319,14 @@ def rotate(ctx: CommandContext) -> CommandScript:
     the last one the default; or by Reference; the source or, with Copy, a
     copy of it. As AutoCAD's."""
     document = ctx.document()
-    ctx.message(tr("Current positive angle in UCS: ANGDIR=counterclockwise ANGBASE=0"))
+    units = document.units
+    ctx.message(
+        tr(
+            "Current positive angle in UCS: ANGDIR={sense} ANGBASE={base}",
+            sense=tr("clockwise") if units.clockwise else tr("counterclockwise"),
+            base=units.replace(angle_base=0.0, clockwise=False).angle_text(units.angle_base),
+        )
+    )
     ids = yield from _transformable(ctx, document)
     if not ids:
         return
@@ -330,8 +337,10 @@ def rotate(ctx: CommandContext) -> CommandScript:
             tr("Specify rotation angle"),
             base=base,
             default=ctx.remembered.get(ROTATION, 0.0),
-            drag=Drag("rotate", ids),
+            # A rotation amount, measured from ANGBASE (ADR 0053 D5).
+            drag=Drag("rotate", ids, reference=units.angle_base),
             options=[Option("C", tr("Copy")), Option("R", tr("Reference"))],
+            amount=True,
         )
         if answer == "C":
             copy = not copy

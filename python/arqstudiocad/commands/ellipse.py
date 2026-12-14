@@ -55,7 +55,9 @@ def ellipse(ctx: CommandContext) -> CommandScript:
         drag=shape,
     )
     if distance == "R":
-        rotation = yield ctx.angle(tr("Specify rotation around major axis"), base=center)
+        rotation = yield ctx.angle(
+            tr("Specify rotation around major axis"), base=center, angle_base=0.0, amount=True
+        )
         whole = _make(lambda: CadEllipse.from_rotation(center, first, rotation))
     else:
         whole = _make(lambda: CadEllipse.from_axis(center, first, distance))
@@ -88,11 +90,12 @@ def _arc(
         options=[Option("P", tr("Parameter"))],
         drag=shown,
         angle_base=axis,
+        amount=True,
     )
     if start == "P":
         parameters = True
         start = yield ctx.angle(
-            tr("Specify start parameter"), base=center, drag=shown, angle_base=axis
+            tr("Specify start parameter"), base=center, drag=shown, angle_base=axis, amount=True
         )
     following = Drag("ellipse", band=True, ellipse=(center, first, other, start, parameters))
     end_options = [Option("I", tr("Included angle"))]
@@ -104,14 +107,21 @@ def _arc(
         options=end_options,
         drag=following,
         angle_base=axis,
+        amount=True,
     )
     if end == "P":
         parameters = True
         end = yield ctx.angle(
-            tr("Specify end parameter"), base=center, drag=following, angle_base=axis
+            tr("Specify end parameter"),
+            base=center,
+            drag=following,
+            angle_base=axis,
+            amount=True,
         )
     elif end == "I":
-        included = yield ctx.angle(tr("Specify included angle for arc"), base=center)
+        included = yield ctx.angle(
+            tr("Specify included angle for arc"), base=center, angle_base=0.0, amount=True
+        )
         end = start + included
     return _make(lambda: whole.arc(first, start, end, parameters))
 

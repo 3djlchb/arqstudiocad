@@ -150,11 +150,12 @@ def test_a_radius_is_also_the_distance_to_a_point() -> None:
 def test_a_radius_must_be_positive() -> None:
     h = Harness()
     h.run("CIRCLE", "0,0")
-    for typed in ("0", "-3", "nan", "1,1"):
+    for typed in ("0", "-3", "1,1"):
         h.run("0,0" if typed == "1,1" else typed)
         assert h.messages()[-1] == "The distance must be greater than zero."
-    h.run("abc")
-    assert h.messages()[-1] == "abc is not a number."
+    for typed in ("abc", "nan"):
+        h.run(typed)
+        assert h.messages()[-1] == f"{typed} is not a number."
     assert h.runner.active == "CIRCLE" and h.curves() == []
 
 
