@@ -24,6 +24,7 @@ from arqstudiocad.ui.units_dialog import (
     length_precisions,
     sample_lines,
 )
+from arqstudiocad.workspaces import CAD
 
 # The command, with the dialog's answers decided by the test
 
@@ -371,6 +372,11 @@ def test_the_manage_tab_has_a_drawing_group(window: MainWindow) -> None:
     assert drawing.group.commands == ("UNITS",) and "UNITS" in drawing.group.large
     (button,) = drawing.buttons
     assert button.defaultAction() is window.command_actions["UNITS"]
+
+
+def test_the_manage_tab_has_interface_then_drawing() -> None:
+    (manage,) = [t for t in CAD.ribbon if t.name == "manage"]
+    assert [g.name for g in manage.groups] == ["interface", "drawing"]
 
 
 def test_the_menu_item_runs_units(window: MainWindow) -> None:

@@ -206,8 +206,8 @@ def test_ribbon_tabs_groups_and_buttons(qtbot: QtBot) -> None:
         "Views",
         "Model Viewports",
         "Palettes",
-        "Drawing",
         "Interface",
+        "Drawing",
         "Block Editor",
     ], "the block editor's contextual tab included, though hidden"
     line_button = shown.groups[0].buttons[0]

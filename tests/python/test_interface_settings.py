@@ -317,7 +317,7 @@ def test_configuration_and_tools_open_it(qtbot: QtBot, monkeypatch: pytest.Monke
     shown = ribbon(window)
     manage = next(i for i in range(shown.count()) if shown.tabs[i].name == "manage")
     shown.setCurrentIndex(manage)
-    button = shown.tab_groups("manage")[-1].buttons[0]
+    button = shown.tab_groups("manage")[0].buttons[0]
     assert isinstance(button, LargeButton) and button.name() == "Configuration"
     assert button.defaultAction() is window.command_actions["CUI"]
     cui = window.command_actions["CUI"]

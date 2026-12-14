@@ -570,15 +570,16 @@ CAD = Discipline(
             "manage",
             lambda: tr("Manage"),
             (
-                RibbonGroup(
-                    "drawing", lambda: tr("Drawing"), ("UNITS",), large=frozenset({"UNITS"})
-                ),
+                # Interface first (maintainer, 2026-12-14).
                 RibbonGroup(
                     "interface",
                     lambda: tr("Interface"),
                     ("CUI",),
                     large=frozenset({"CUI"}),
                     titles=(("CUI", lambda: tr("Configuration")),),
+                ),
+                RibbonGroup(
+                    "drawing", lambda: tr("Drawing"), ("UNITS",), large=frozenset({"UNITS"})
                 ),
             ),
         ),
