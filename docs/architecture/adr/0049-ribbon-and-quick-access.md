@@ -136,6 +136,9 @@ and the ribbon's groups together 3668 to 3232 px (2840 in English, from
 
 ### D3 — The quick access toolbar: a row of its own
 
+*Its buttons are the user's since ADR 0055 D5 (delivery 3, 2026-12-14): Interface
+Settings' Toolbars page, kept per workspace; its ▾ adds More Commands….*
+
 - In the **Ribbon layout**, the quick access toolbar is a **row of its own,
   directly under the operating system's title bar**. The window keeps its
   native frame. The title bar is not drawn by the application, because a

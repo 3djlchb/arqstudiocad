@@ -34,7 +34,7 @@ from arqstudiocad.ui.interface_settings_dialog import (
     ask_interface_settings,
 )
 from arqstudiocad.ui.main_window import ALIASES_SETTING, MainWindow
-from arqstudiocad.workspaces import builtin_workspaces
+from arqstudiocad.workspaces import builtin_workspaces, default_toolbars
 
 CAD = next(d for d in builtin_workspaces() if d.name == "cad")
 
@@ -320,6 +320,7 @@ def test_the_window_applies_keeps_and_forgets_the_aliases(
         window.command_actions.by_command,
         ALIASES_PAGE,
         window.runner.registry,
+        default_toolbars(CAD),
     )
     assert window.runner.registry.find("RR") is not None, "used at once"
     assert window.runner.registry.find("L") is None

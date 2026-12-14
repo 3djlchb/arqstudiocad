@@ -161,11 +161,13 @@ from arqstudiocad.ui.viewport_menus import (
 from arqstudiocad.ui.workspace_switcher import WorkspaceSwitcher, budget_moved_setting
 from arqstudiocad.workspaces import (
     BLOCK_EDITOR,
+    QUICK_ACCESS_TOOLBAR,
     VIEWPORTS_PANEL,
     VIEWS_PANEL,
     Layout,
     WorkspaceRegistry,
     builtin_workspaces,
+    default_toolbars,
     tab_arrangement,
 )
 
@@ -405,7 +407,10 @@ class MainWindow(QMainWindow):
         # The quick access toolbar (ADR 0049 D3): the first row at the top,
         # under the system's title bar, in the Ribbon layout only.
         self.quick_access = QuickAccessToolbar(
-            self.command_actions.by_command, self._toggle_menu_bar, self
+            self.command_actions.by_command,
+            self._toggle_menu_bar,
+            self,
+            lambda: self.runner.execute("TOOLBAR"),
         )
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.quick_access)
         self.addToolBarBreak(Qt.ToolBarArea.TopToolBarArea)
@@ -680,6 +685,10 @@ class MainWindow(QMainWindow):
         self.workspaces.after_restore.append(self._keep_tabs_strip_last)
         self.workspaces.before_reset.append(self.auto_hide.pin_all)
         self.workspaces.layout_shown.append(self._show_layout_rows)
+        # The quick access toolbar shows the discipline's (ADR 0055 D5).
+        self.workspaces.layout_shown.append(lambda _layout: self._show_quick_access_items())
+        self.workspaces.toolbars_changed.append(self._show_quick_access_items)
+        self._show_quick_access_items()
         self.workspaces.show_remembered()
         self.auto_hide.restore()
         self.choose_renderer()
@@ -1101,7 +1110,8 @@ class MainWindow(QMainWindow):
 
     def show_interface_settings(self, page: str = "") -> bool:
         """CUI, the Manage tab's Configuration, RIBBONTABS at its Ribbon
-        Tabs page or ALIASEDIT at its Command Aliases page (ADR 0055):
+        Tabs page, ALIASEDIT at its Command Aliases page, or TOOLBAR and the
+        quick access toolbar's More Commands… at its Toolbars page (ADR 0055):
         Interface Settings for the shown discipline, modal. What is left as
         it comes is kept as no setting at all."""
         discipline = self.workspaces.discipline
@@ -1121,6 +1131,10 @@ class MainWindow(QMainWindow):
             self.command_actions.by_command,
             page or RIBBON_TABS_PAGE,
             self.runner.registry,
+            {
+                bar: self.workspaces.shown_items(discipline, bar)
+                for bar in default_toolbars(discipline)
+            },
         )
         if choices is None:
             return True
@@ -1141,6 +1155,13 @@ class MainWindow(QMainWindow):
             kept = None if placed is None or placed == tab_arrangement(tab) else placed
             if kept != self.workspaces.tab_arrangement(name, tab.name):
                 self.workspaces.set_tab_arrangement(name, tab.name, kept)
+        defaults = default_toolbars(discipline)
+        for bar, items in (choices.toolbars or {}).items():
+            if bar not in defaults:
+                continue
+            mine = None if items == defaults[bar] else items
+            if mine != self.workspaces.toolbar_items(name, bar):
+                self.workspaces.set_toolbar_items(name, bar, mine)
         return True
 
     def show_drafting_settings(self, tab: str = OBJECT_SNAP_TAB) -> bool:
@@ -1571,6 +1592,15 @@ class MainWindow(QMainWindow):
             self._settings.setValue(MENU_BAR_SETTING, event.shown)
         if self.workspaces.layout is not None:
             self._show_layout_rows(self.workspaces.layout)
+
+    def _show_quick_access_items(self) -> None:
+        """The quick access toolbar's buttons: the shown discipline's, as
+        the user chose them or as they come."""
+        discipline = self.workspaces.discipline
+        if discipline is not None:
+            items = self.workspaces.shown_items(discipline, QUICK_ACCESS_TOOLBAR)
+            if items != self.quick_access.items:
+                self.quick_access.set_items(items)
 
     def _show_layout_rows(self, layout: Layout) -> None:
         """The rows one layout shows (ADR 0049 D3, D5): in Ribbon, the quick
