@@ -112,5 +112,10 @@ opt-level = 3
 # and arcs built whole: no default layer name made only to be replaced (28%
 # fewer allocations reading a 100,000-line DWG; docs/testing/dwg-read-allocations.md).
 # Immutable tag: arqstudiocad/on-e80876a-dwg-read-allocations.
+# An associative network saved as DXF and back as DWG opens in ProgeCAD:
+# the drawing's classes in its order, AutoCAD's reference types, the
+# revolved action's final flag and a generic ACIS attribute's SAB tags
+# (docs/testing/surface-dxf-preservation.md).
+# Immutable tag: arqstudiocad/on-e80876a-assoc-network-dxf.
 # THIRD_PARTY.md lists the patches and provenance.
-acadrust = { git = "https://github.com/3djlchb/acadrust", rev = "a36f572098e9426601056e745035b3e322a39626" }
+acadrust = { git = "https://github.com/3djlchb/acadrust", rev = "f85baa03a0cc25c40b370540d5a3e7b49a8532ef" }
