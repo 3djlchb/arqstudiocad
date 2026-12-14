@@ -11,6 +11,7 @@ from test_point_input import from_origin, history, mouse, plan
 from ui_fakes import QuietUi
 
 from arqstudiocad.commands import Command
+from arqstudiocad.core import CadUnits
 from arqstudiocad.i18n import set_language
 from arqstudiocad.tracking import AcquiredParallel, AcquiredPoint, LineExtension, Tracked
 from arqstudiocad.ui.drafting_settings_dialog import DraftingSettingsDialog
@@ -65,7 +66,7 @@ def test_the_tracked_point_is_where_a_click_puts_it(
     mouse(viewport, QEvent.Type.MouseMove, (100.3, 25.0))  # above it
     tracked = viewport.tracked
     assert tracked is not None and viewport.target == (100.0, 25.0)
-    assert tracking_label(tracked) == "Endpoint: 25 < 90°"
+    assert tracking_label(tracked, CadUnits()) == "Endpoint: 25.0000 < 90°"
     dashed = [i for i in viewport.overlay().items if isinstance(i, Stroke) and i.dashed]
     assert dashed, "the alignment path is drawn dotted"
     mouse(viewport, QEvent.Type.MouseButtonPress, (100.3, 25.0))
@@ -81,7 +82,10 @@ def test_two_acquired_points_cross(qtbot: QtBot, window: MainWindow, tmp_path: P
     mouse(viewport, QEvent.Type.MouseMove, (100.4, 39.6))
     assert viewport.target == (100.0, 40.0)
     tracked = viewport.tracked
-    assert tracked is not None and tracking_label(tracked) == "Endpoint: < 90°, Center: < 0°"
+    assert (
+        tracked is not None
+        and tracking_label(tracked, CadUnits()) == "Endpoint: < 90°, Center: < 0°"
+    )
 
 
 def test_resting_again_lets_it_go_and_the_command_end_clears_all(
@@ -112,7 +116,7 @@ def test_extension_is_acquired_at_a_lines_end(
     mouse(viewport, QEvent.Type.MouseMove, (130.0, 0.6))
     assert viewport.target == (130.0, 0.0)
     tracked = viewport.tracked
-    assert tracked is not None and tracking_label(tracked) == "Extension: 30 < 0°"
+    assert tracked is not None and tracking_label(tracked, CadUnits()) == "Extension: 30.0000 < 0°"
 
 
 def test_parallel_is_acquired_on_a_line_once_there_is_a_last_point(
@@ -129,7 +133,7 @@ def test_parallel_is_acquired_on_a_line_once_there_is_a_last_point(
     mouse(viewport, QEvent.Type.MouseMove, (45.0, 60.5))
     assert viewport.target == pytest.approx((45.0, 60.0))
     tracked = viewport.tracked
-    assert tracked is not None and tracking_label(tracked) == "Parallel: 25 < 0°"
+    assert tracked is not None and tracking_label(tracked, CadUnits()) == "Parallel: 25.0000 < 0°"
 
 
 def test_a_snap_point_wins_over_tracking(qtbot: QtBot, window: MainWindow, tmp_path: Path) -> None:
@@ -185,6 +189,6 @@ def test_the_tooltip_in_spanish() -> None:
     tracked = Tracked((0.0, 0.0), (), (("EXT", 12.5, 30.0),))
     try:
         set_language("es")
-        assert tracking_label(tracked) == "Extensión: 12.5 < 30°"
+        assert tracking_label(tracked, CadUnits()) == "Extensión: 12.5000 < 30°"
     finally:
         set_language("en")

@@ -181,14 +181,33 @@ class Prompt:
         """Whether a point picked in the viewport answers it."""
         return self.kind in ("point", "distance", "angle")
 
-    def shown(self) -> str:
-        """The prompt as the command window shows it."""
+    def shown(self, units: CadUnits | None = None) -> str:
+        """The prompt as the command window shows it; a distance or an
+        angle default in ``units``, the drawing's, with its precision
+        (ADR 0053 D4), AutoCAD's metric defaults without them."""
         text = self.message
         if self.options:
             text += " [" + "/".join(o.shown() for o in self.options) + "]"
-        if self.default:
-            text += f" <{self.default}>"
+        default = self._default_text(units or CadUnits())
+        if default:
+            text += f" <{default}>"
         return text + ":"
+
+    def _default_text(self, units: CadUnits) -> str | None:
+        """The default as shown: a distance or angle ``value`` written in
+        ``units`` so that typing it back gives it (ADR 0053 D5), anything
+        else as it is."""
+        if self.value is None or not math.isfinite(self.value):
+            return self.default
+        if self.kind == "distance":
+            return units.length_text(self.value)
+        if self.kind != "angle":
+            return self.default
+        if self.amount:
+            # Typed, an amount is read from ANGBASE in ANGDIR's sense: its
+            # size, signed as ANGDIR turns.
+            return units.angle_text(-self.value if units.clockwise else self.value, direction=False)
+        return units.angle_text(self.value)
 
 
 @dataclass(frozen=True, slots=True)
@@ -473,6 +492,12 @@ class CommandContext:
         if document is None:
             raise CommandCancelledError(tr("No drawing is open."))
         return document
+
+    def units(self) -> CadUnits:
+        """The active drawing's units, which lengths and angles are shown
+        in (ADR 0053); AutoCAD's metric defaults without a drawing."""
+        document = self.session.active
+        return document.units if document is not None else CadUnits()
 
     def choose(self, message: str, options: Sequence[Option], default: str | None = None) -> Prompt:
         """A prompt for one of ``options``; yield it to get the chosen key."""
@@ -1013,9 +1038,8 @@ class CommandRunner:
 
     def _units(self) -> CadUnits:
         """The active drawing's units, which typed lengths and angles are
-        read in; AutoCAD's metric defaults without a drawing."""
-        document = self.context.session.active
-        return document.units if document is not None else CadUnits()
+        read in and defaults shown in."""
+        return self.context.units()
 
     def _angle_base(self, prompt: Prompt) -> float:
         """Where ``prompt``'s angle is measured from: its own base, else the
@@ -1142,7 +1166,7 @@ class CommandRunner:
         self.bus.publish(
             CommandPrompt(
                 self.active or "",
-                prompt.shown(),
+                prompt.shown(self._units()),
                 prompt.picks,
                 prompt.base,
                 prompt.drag,

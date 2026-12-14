@@ -143,7 +143,7 @@ def test_properties_edit_an_mtexts_paragraphs_in_the_window(
     panel = window.properties_panel
     assert panel.grid.caption.text() == "Multiline text"
     rows = dict(panel.rows())
-    assert (rows["Contents"], rows["Width"]) == ("Uno ¶ Dos", "25")
+    assert (rows["Contents"], rows["Width"]) == ("Uno ¶ Dos", "25.0000")
     asked: list[str] = []
 
     def answer(parent: object, title: str, text: str = "") -> str:

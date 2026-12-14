@@ -411,7 +411,7 @@ def test_id_takes_the_apparent_intersection_in_a_3d_view(
             magnet = viewport.crosshair_at
             assert magnet is not None
             assert math.dist((magnet.x(), magnet.y()), (sx / ratio, sy / ratio)) < 1e-6
-    assert history(window)[-1] == "X = 50.0000     Y = -30.0000     Z = 30.0000"
+    assert history(window)[-1] == "X = 50     Y = -30     Z = 30"
 
 
 def test_tab_steps_through_the_snaps_in_a_3d_view(window: MainWindow, tmp_path: Path) -> None:
@@ -452,4 +452,4 @@ def test_tab_steps_through_the_snaps_in_a_3d_view(window: MainWindow, tmp_path: 
             Qt.KeyboardModifier.NoModifier,
         )
         QApplication.sendEvent(viewport, event)
-    assert history(window)[-1] == "X = 30.0000     Y = 20.0000     Z = 7.0000"
+    assert history(window)[-1] == "X = 30     Y = 20     Z = 7"

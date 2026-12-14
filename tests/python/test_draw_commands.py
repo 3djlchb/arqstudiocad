@@ -128,11 +128,11 @@ def test_circle_by_center_and_radius_remembers_the_radius() -> None:
     h.run("2.5")
     assert h.curves() == [CadCircle((10.0, 10.0), 2.5)]
     h.run("C", "0,0")
-    assert h.prompt().text == "Specify radius of circle [Diameter(D)] <2.5>:"
+    assert h.prompt().text == "Specify radius of circle [Diameter(D)] <2.5000>:"
     h.run("")
     assert h.curves()[-1] == CadCircle((0.0, 0.0), 2.5)
     h.run("C", "0,0", "D")
-    assert h.prompt().text == "Specify diameter of circle <5>:"
+    assert h.prompt().text == "Specify diameter of circle <5.0000>:"
     h.run("8")
     assert h.curves()[-1] == CadCircle((0.0, 0.0), 4.0)
 

@@ -22,9 +22,9 @@ from arqstudiocad.ui.viewport import TOOLTIP_OFFSET, Viewport
 @pytest.mark.parametrize(
     ("typed", "expected"),
     [
-        ("3,4,5", "X = 3.0000     Y = 4.0000     Z = 5.0000"),
-        ("-2,7,-12.5", "X = -2.0000     Y = 7.0000     Z = -12.5000"),
-        ("3,4", "X = 3.0000     Y = 4.0000     Z = 0.0000"),
+        ("3,4,5", "X = 3     Y = 4     Z = 5"),
+        ("-2,7,-12.5", "X = -2     Y = 7     Z = -12.5"),
+        ("3,4", "X = 3     Y = 4     Z = 0"),
     ],
 )
 def test_id_reports_xyz_without_editing(language: str, typed: str, expected: str) -> None:
@@ -48,7 +48,7 @@ def test_invalid_z_keeps_id_waiting_without_an_edit(typed: str) -> None:
     assert h.runner.active == "IDPOINT"
     assert not h.messages()[-1].startswith("X =")
     h.runner.execute("1,2,3")
-    assert h.messages()[-1].endswith("Z = 3.0000")
+    assert h.messages()[-1].endswith("Z = 3")
 
 
 def drawing(tmp_path: Path) -> CadDocument:
@@ -218,7 +218,7 @@ def test_id_click_carries_xyz_and_projects_the_marker_at_its_true_height(
             assert box.min == pytest.approx(
                 (at.x() + TOOLTIP_OFFSET[0], at.y() + TOOLTIP_OFFSET[1])
             )
-    assert history(window)[-1] == "X = 6.0000     Y = 7.0000     Z = 8.0000"
+    assert history(window)[-1] == "X = 6     Y = 7     Z = 8"
     assert not viewport._spatial and viewport._snap3 is None and viewport._target3 is None
     assert not doc.is_modified and not doc.can_undo
 

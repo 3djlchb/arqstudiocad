@@ -49,6 +49,7 @@ from arqstudiocad.core import (
     CadError,
     CadGridSnap,
     CadGrip,
+    CadUnits,
     LossyConversionError,
     OverwritesDamagedError,
 )
@@ -1646,7 +1647,11 @@ class MainWindow(QMainWindow):
                 viewport.show_grips(grips, self._hot_grip if idle else None)
 
     def _show_coordinates(self, x: float, y: float) -> None:
-        self._coordinates.setText(f"{x:.4f}, {y:.4f}")
+        """The cursor's coordinates, in the drawing's units with its
+        precision, as AutoCAD's status bar shows them (ADR 0053 D4)."""
+        document = self.session.active
+        units = document.units if document is not None else CadUnits()
+        self._coordinates.setText(f"{units.length_text(x)}, {units.length_text(y)}")
 
     def _show_view(self, viewport: Viewport) -> None:
         """Outside the plan the status bar says what waits for it, beside

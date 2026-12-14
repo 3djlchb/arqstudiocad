@@ -101,9 +101,9 @@ def test_a_corner_on_a_side_line_is_asked_again() -> None:
 def test_dimensions_then_a_point_picks_the_quarter() -> None:
     h = Harness()
     h.run("RECTANG", "1,1", "D")
-    assert h.prompt().text == "Specify length for rectangles <10>:", "AutoCAD's default"
+    assert h.prompt().text == "Specify length for rectangles <10.0000>:", "AutoCAD's default"
     h.run("6")
-    assert h.prompt().text == "Specify width for rectangles <10>:"
+    assert h.prompt().text == "Specify width for rectangles <10.0000>:"
     h.run("2")
     assert h.prompt().text == OTHER
     assert h.prompt().drag == Drag("rectangle", band=False, rotation=0.0, size=(6.0, 2.0))
@@ -111,7 +111,7 @@ def test_dimensions_then_a_point_picks_the_quarter() -> None:
     assert h.vertices() == [(1.0, 1.0), (1.0, 3.0), (-5.0, 3.0), (-5.0, 1.0)]
     # Remembered for the next rectangle; Enter takes them.
     h.run("RECTANG", "0,0", "D")
-    assert h.prompt().text == "Specify length for rectangles <6>:"
+    assert h.prompt().text == "Specify length for rectangles <6.0000>:"
     h.run("", "")
     h.run("1,-1")
     assert h.vertices() == [(0.0, 0.0), (0.0, -2.0), (6.0, -2.0), (6.0, 0.0)]
@@ -124,14 +124,14 @@ def test_area_with_the_length_or_the_width() -> None:
     h.run("12")
     assert h.prompt().text == "Calculate rectangle dimensions based on [Length(L)/Width(W)] <L>:"
     h.run("W")
-    assert h.prompt().text == "Enter rectangle width <10>:"
+    assert h.prompt().text == "Enter rectangle width <10.0000>:"
     h.run("3")
     assert h.vertices() == [(0.0, 0.0), (4.0, 0.0), (4.0, 3.0), (0.0, 3.0)]
     # The area and its side are remembered, Length by default too.
     h.run("RECTANG", "10,0", "A", "")
     assert h.prompt().text == "Calculate rectangle dimensions based on [Length(L)/Width(W)] <W>:"
     h.run("L")
-    assert h.prompt().text == "Enter rectangle length <10>:"
+    assert h.prompt().text == "Enter rectangle length <10.0000>:"
     h.run("6")
     assert h.vertices() == [(10.0, 0.0), (16.0, 0.0), (16.0, 2.0), (10.0, 2.0)]
 

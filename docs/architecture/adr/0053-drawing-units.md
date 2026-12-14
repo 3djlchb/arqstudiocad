@@ -122,6 +122,15 @@ calls it through the API and does not duplicate it.
   rule of 2026-12-04.
 - **Rounding:** a value shown rounded never rounds the geometry. A
   Properties field writes back only a value that was typed.
+- **Directions and sizes** (04.2 PR 4b): an arc's start and end angles, a
+  text's rotation, DIST's angle and tracking's angles are shown as
+  directions, from ANGBASE in ANGDIR's sense. An arc's delta angle, an
+  ellipse's angles (from its major axis), a text's oblique angle and a
+  relative polar angle are shown as sizes. A rotation amount's default
+  is shown signed as ANGDIR turns, so that typed back it turns as much.
+- **Areas** in Properties: with LUPREC in decimal and scientific units; a
+  plain number in the others, until AREA's report decides how square
+  feet and inches are written.
 
 ### D5 — Typed as AutoCAD
 
