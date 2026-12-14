@@ -1,0 +1,99 @@
+The Shaded visual style on the reference machine, 2026-12-14 (ADR 0057
+D8, delivery 1)
+
+LMDE 7, Linux 6.12.121, Intel Core i7-2600, the CPU drawing. Desktop
+idle, no browser. No GPU step was run.
+
+Why: ADR 0057 D8 says delivery 1 is not done until it is measured here
+with the CPU drawing: a drawing of curved solids, orbiting it in Shaded,
+which must stay interactive (100 ms a step), and the first
+triangulation. Its numbers decide the chord's limits.
+
+How: tools/shaded_measure.py from a release build of 6364a46 (main after
+#415, the workspace's profile with line tables added). Each run:
+- builds a grid of N curved solids, a quarter each spheres, cylinders,
+  cones and tori;
+- opens a 1280x800 CadView in SW Isometric and zooms to extents;
+- times switching to Shaded the first time (every solid triangulated,
+  chord 1/200 of its size) and again from the cache;
+- orbits 24 steps of 5 degrees, each turning the view and drawing it,
+  first in Shaded, then in 3D wireframe.
+Three runs at 400 solids, a minute apart; one run each at 100 and 200.
+The script's "Machine:" line is left out here.
+
+400 curved solids, three runs:
+
+                                     run 1    run 2    run 3   median
+  Wireframe scene (ms)                  26       26       27       26
+  First Shaded scene, triangulating   2964     2967     3014     2967
+  Shaded again, from the cache         139      139      138      139
+  Orbit in Shaded, median step       348.3    343.9    342.3    343.9
+  Orbit in Shaded, worst step        386.8    386.5    388.6    386.8
+  Orbit in 3D wireframe, median       23.2     22.5     22.9     22.9
+  Shaded / wireframe, median step    15.01    15.27    14.96    15.01
+
+Verdict: not interactive. A Shaded orbit step takes 344 ms, 3.4 times
+the 100 ms limit; the 3D wireframe orbit of the same drawing takes 23 ms.
+
+How it grows with the number of solids (one run each; 400 is the
+median above):
+
+  Solids   First triangulation   Shaded step median / worst   Wireframe
+     100        802 ms                 130.4 / 151.5 ms          7.7 ms
+     200       1636 ms                 209.0 / 234.5 ms         13.4 ms
+     400       2967 ms                 343.9 / 386.8 ms         22.9 ms
+
+Triangulating costs about 7.5 ms a solid. A Shaded step is about 60 ms
+plus 0.7 ms a solid, so even 100 solids are over the limit.
+
+Against the development machine (the ADR's amendment to D3, same
+drawing and chord): triangulating 1.6 s there, 3.0 s here (1.9 times);
+an orbit step 150 ms there, 344 ms here (2.3 times).
+
+Where a step's time goes. perf (999 Hz) over a harness that orbits 150
+steps in Shaded at 400 solids, so the orbit is most of the profile.
+It times the view's turn and its drawing apart: turn 194.6 ms, render
+83.5 ms (median). That is 278 ms a step, less than the 344 ms above,
+because these 150 steps go all the way round and the script's 24 do not.
+The share is what matters here. Harness, outside the repository
+(SHA-256):
+  shaded_orbit_profile.py  405052620a86fbd9cac0e1ad7b632c48e27b2772befa823609d95312ab39e11f
+
+  Samples   Function
+  28.3 %    Scene::entries_changed, with Shade::new inlined: every vertex
+            projected and lit again on each turn
+  15.2 %    the collect in Shade::new that sets every vertex's depth, a
+            second pass over all vertices into new vectors
+  19.3 %    shade_cpu Canvas::triangle: the faces through the depth
+            buffer, two edge functions and a division a pixel
+   6.7 %    raster::paint
+   4.7 %    floor and ceil, called from libm, not inlined
+   about 7 %  kernel page faults and clearing, malloc and free: new
+            vectors and a new depth buffer every step
+   about 4 %  triangulation, before the orbit
+
+So about two thirds of a step is rebuilding the shaded scene when the
+view turns, all of it proportional to the vertices, and about a third is
+drawing the triangles.
+
+What it means for the chord (ADR 0057 D3, D8). A mesh's vertices grow
+about as 1/chord. To bring 400 solids to 100 ms only by the chord, the
+per-solid part would have to drop from 0.7 ms to about 0.1 ms: about 7
+times fewer vertices, a chord near 1/30 of a solid's size, which no
+longer looks round. The chord alone does not make Shaded interactive on
+the CPU here. What the profile points at:
+- not rebuilding Shade's vertices on every turn, or doing it in one pass
+  without the second collect;
+- reusing the depth buffer and vectors between frames;
+- a cheaper triangle loop (edge functions stepped per pixel, no
+  division).
+These are a code change, not measured here.
+
+Note on ADR 0057 D4. It says that on the reference machine the CPU is
+what draws, "since its Vulkan is software". Vulkan is software here
+(llvmpipe only), but the application draws on the GT 730 through OpenGL
+(ADR 0007; the renderer check of 2026-11-20 and the driver check of
+2026-11-27 in reference-machine.md). So a user on this machine would see
+the GPU's Shaded pass (gpu_shade.rs), which this measurement does not
+cover. Measuring it means GPU work under the care rules after the
+nouveau freeze of 2026-12-11. It is left for a decision.
