@@ -7,9 +7,10 @@ dragging its row; a stacked palette's title folds it to its title bar."""
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QPoint, QSettings, Qt
-from PySide6.QtGui import QDragLeaveEvent, QDragMoveEvent
-from PySide6.QtWidgets import QDockWidget
+from PySide6.QtCore import QEvent, QPoint, QPointF, QSettings, Qt
+from PySide6.QtGui import QDragLeaveEvent, QDragMoveEvent, QMouseEvent
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QDockWidget, QWidget
 from pytestqt.qtbot import QtBot
 from test_auto_hide import make_window
 from test_commands import FakeUi, harness
@@ -21,10 +22,16 @@ from arqstudiocad.ui.auto_hide import PanelTitleBar
 from arqstudiocad.ui.main_window import MainWindow
 from arqstudiocad.ui.palette_layout import (
     BOTTOM,
+    DOCKED,
     FLOAT,
+    LEFT,
+    RIGHT,
     STACK,
     TAB,
+    TOP,
+    docked_at,
     merged,
+    separator_at,
     tab_order,
 )
 from arqstudiocad.ui.palettes_dialog import FAINT, MODE, NAME, TAG, PaletteSettingsDialog
@@ -125,7 +132,7 @@ def test_it_lists_every_palette_with_its_state_and_modes(qtbot: QtBot) -> None:
     assert checked(dialog) == ["layers", "properties", "history", "command_line"]
     assert all(not dialog.items[n].icon(NAME).isNull() for n in dialog.order()), "each its icon"
     assert list(dialog.mode_buttons["layers"]) == [TAB, STACK, FLOAT]
-    assert list(dialog.mode_buttons["command_line"]) == [BOTTOM, FLOAT]
+    assert list(dialog.mode_buttons["command_line"]) == [DOCKED, FLOAT]
     pressed = {
         n: [m for m, b in bs.items() if b.isChecked()] for n, bs in dialog.mode_buttons.items()
     }
@@ -135,7 +142,7 @@ def test_it_lists_every_palette_with_its_state_and_modes(qtbot: QtBot) -> None:
         "blocks": [TAB],
         "budget": [TAB],
         "history": [STACK],
-        "command_line": [BOTTOM],
+        "command_line": [DOCKED],
     }
     set_language("es")
     try:
@@ -143,7 +150,7 @@ def test_it_lists_every_palette_with_its_state_and_modes(qtbot: QtBot) -> None:
         assert dialog.windowTitle() == "Configuración de paletas"
         texts = [b.text() for b in dialog.mode_buttons["layers"].values()]
         assert texts == ["Pestaña", "Apilada", "Flotante"]
-        assert dialog.mode_buttons["command_line"][BOTTOM].text() == "Abajo"
+        assert dialog.mode_buttons["command_line"][DOCKED].text() == "Acoplada"
     finally:
         set_language("en")
 
@@ -210,7 +217,7 @@ def test_a_mode_puts_the_palette_there(qtbot: QtBot) -> None:
     assert window.palette_mode(window.layers_panel) == STACK
     dialog.set_mode("command_line", FLOAT)
     assert window.command_window.isFloating()
-    dialog.set_mode("command_line", BOTTOM)
+    dialog.set_mode("command_line", DOCKED)
     assert not window.command_window.isFloating()
     assert window.dockWidgetArea(window.command_window) == Qt.DockWidgetArea.BottomDockWidgetArea
     assert not window.blocks_panel.isVisible(), "a closed palette stays closed"
@@ -370,3 +377,248 @@ def test_the_modes_follow_the_theme(qtbot: QtBot) -> None:
     assert "#1e1e20" in widget.styleSheet(), "the dark theme's base"
     window.change_theme("light")
     assert "#ffffff" in widget.styleSheet()
+
+
+# Palette Layout (ADR 0058 delivery 1)
+
+
+def settle(qtbot: QtBot) -> None:
+    """The window's layout done, as after the user's change."""
+    qtbot.wait(50)
+
+
+def test_two_pages(qtbot: QtBot) -> None:
+    window = make_window(qtbot)
+    dialog = dialog_of(window)
+    titles = [dialog.pages.tabText(i) for i in range(dialog.pages.count())]
+    assert titles == ["Palette Layout", "Custom Palettes"]
+    assert dialog.pages.currentIndex() == 0
+    set_language("es")
+    try:
+        dialog.retranslate()
+        assert dialog.pages.tabText(0) == "Distribución de paletas"
+        assert [b.text() for b in dialog.location_buttons["layers"].values()] == [
+            "Der",
+            "Izq",
+            "Sup",
+            "Inf",
+        ]
+        assert dialog.location_buttons["layers"][LEFT].toolTip() == "Izquierda"
+    finally:
+        set_language("en")
+
+
+def test_a_side_puts_the_palette_there(qtbot: QtBot) -> None:
+    window = make_window(qtbot)
+    dialog = dialog_of(window)
+    assert list(dialog.location_buttons["command_line"]) == [TOP, BOTTOM]
+    assert dialog.location_buttons["layers"][RIGHT].isChecked()
+    dialog.set_location("history", LEFT)
+    history = window.history_panel
+    assert window.dockWidgetArea(history) == Qt.DockWidgetArea.LeftDockWidgetArea
+    assert window.palette_location(history) == LEFT
+    assert dialog.location_buttons["history"][LEFT].isChecked()
+    assert window.dockWidgetArea(window.layers_panel) == Qt.DockWidgetArea.RightDockWidgetArea
+    dialog.set_location("command_line", TOP)
+    assert window.dockWidgetArea(window.command_window) == Qt.DockWidgetArea.TopDockWidgetArea
+    dialog.set_location("properties", BOTTOM)
+    properties = window.properties_panel
+    assert window.dockWidgetArea(properties) == Qt.DockWidgetArea.BottomDockWidgetArea
+    assert not window.tabifiedDockWidgets(properties), "alone there: no tabs"
+
+
+def test_a_floating_palette_keeps_where_it_docks(qtbot: QtBot) -> None:
+    window = make_window(qtbot)
+    dialog = dialog_of(window)
+    layers = window.layers_panel
+    dialog.set_mode("properties", FLOAT)  # behind Layers, beyond the window
+    assert window.geometry().contains(window.properties_panel.frameGeometry().topLeft()), (
+        "floated over the viewport, where it is seen"
+    )
+    dialog.set_mode("layers", FLOAT)
+    dialog.set_location("layers", LEFT)
+    assert layers.isFloating(), "still floating"
+    assert window.palette_location(layers) == LEFT
+    assert dialog.location_faint["layers"].opacity() == FAINT, "faint while floating"
+    dialog.set_mode("layers", TAB)
+    assert not layers.isFloating()
+    assert window.dockWidgetArea(layers) == Qt.DockWidgetArea.LeftDockWidgetArea
+    assert dialog.location_faint["layers"].opacity() == 1.0
+
+
+def test_the_front_stays_in_front_when_palettes_move(qtbot: QtBot) -> None:
+    window = make_window(qtbot)
+    dialog = dialog_of(window)
+    dialog.bring_to_front("properties")
+    dialog.set_location("history", LEFT)
+    assert dialog.front == "properties"
+    settle(qtbot)
+    assert window.properties_panel in docked_at(window, RIGHT), "its tab in front"
+
+
+def roomy_window(qtbot: QtBot) -> MainWindow:
+    """A window wide enough for a side to change: with Windows' wider
+    fonts, Layers needs 318 pixels and the rest of 1100 leaves 338."""
+    window = make_window(qtbot)
+    window.resize(1600, 800)
+    settle(qtbot)
+    return window
+
+
+def side_range(qtbot: QtBot, window: MainWindow, side: str) -> tuple[int, int]:
+    """How thin and how thick ``side`` may be in this window: its palettes
+    at their least, or the viewport and the others at theirs. A window on
+    a small screen (Windows CI) has less room. The side is left as it
+    was."""
+    before = window.side_size(side) or 0
+    found = []
+    for size in (1, 5000):
+        window.set_side_size(side, size)
+        settle(qtbot)
+        found.append(window.side_size(side) or 0)
+    window.set_side_size(side, before)
+    settle(qtbot)
+    return found[0], found[1]
+
+
+def test_sides_keep_their_thickness_and_share_their_length(qtbot: QtBot) -> None:
+    window = roomy_window(qtbot)
+    dialog = dialog_of(window)
+    settle(qtbot)
+    least, most = side_range(qtbot, window, RIGHT)
+    assert most - least > 40, f"room to change: {least} to {most}"
+    target = (least + most) // 2
+    window.set_side_size(RIGHT, target)
+    settle(qtbot)
+    assert abs((window.side_size(RIGHT) or 0) - target) <= 2
+    # Properties, whose least height leaves room to share (Blocks needs
+    # more than a third of this window).
+    dialog.set_mode("properties", STACK)
+    settle(qtbot)
+    assert abs((window.side_size(RIGHT) or 0) - target) <= 2, "kept"
+    heights = [d.height() for d in docked_at(window, RIGHT)]
+    assert len(heights) == 3 and max(heights) - min(heights) <= 40, heights
+    text = dialog.sizes.text()
+    assert f"Right: {window.side_size(RIGHT)} px" in text and "Top: \u2014" in text
+
+
+def test_a_side_newly_filled_takes_its_default(qtbot: QtBot) -> None:
+    window = make_window(qtbot)
+    dialog = dialog_of(window)
+    dialog.set_location("history", LEFT)
+    settle(qtbot)
+    size = window.side_size(LEFT)
+    assert size == min(300, side_range(qtbot, window, LEFT)[1]), "300, room allowing"
+    assert window.side_size(TOP) is None
+
+
+def test_the_separators_along_a_side_do_not_move(qtbot: QtBot) -> None:
+    window = make_window(qtbot)
+    settle(qtbot)
+    first, _second = docked_at(window, RIGHT)
+    gap = QPoint(first.geometry().center().x(), first.geometry().bottom() + 2)
+    assert separator_at(window, gap) == RIGHT
+    assert separator_at(window, first.geometry().center()) is None
+    before = first.height()
+    for kind in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseMove):
+        event = QMouseEvent(
+            kind,
+            QPointF(gap),
+            QPointF(window.mapToGlobal(gap)),
+            Qt.MouseButton.LeftButton
+            if kind == QEvent.Type.MouseButtonPress
+            else Qt.MouseButton.NoButton,
+            Qt.MouseButton.LeftButton
+            if kind == QEvent.Type.MouseButtonPress
+            else Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        assert window.fixed_separators.eventFilter(window, event), "taken here"
+    QTest.mousePress(window, Qt.MouseButton.LeftButton, pos=gap)
+    QTest.mouseMove(window, gap + QPoint(0, 80))
+    QTest.mouseRelease(window, Qt.MouseButton.LeftButton, pos=gap + QPoint(0, 80))
+    settle(qtbot)
+    assert first.height() == before
+
+
+def test_folding_is_for_the_sides_only(qtbot: QtBot) -> None:
+    window = make_window(qtbot)
+    dialog = dialog_of(window)
+    assert not bar(window.history_panel).fold.isHidden()
+    dialog.set_location("history", BOTTOM)
+    assert bar(window.history_panel).fold.isHidden(), "across the bottom: no fold"
+
+
+def drag(qtbot: QtBot, widget: QWidget, start: QPointF, end: QPointF) -> None:
+    QTest.mousePress(widget, Qt.MouseButton.LeftButton, pos=start.toPoint())
+    QTest.mouseMove(widget, end.toPoint())
+    QTest.mouseRelease(widget, Qt.MouseButton.LeftButton, pos=end.toPoint())
+
+
+def test_the_preview_sets_a_side_thickness(qtbot: QtBot) -> None:
+    window = roomy_window(qtbot)
+    dialog = dialog_of(window)
+    dialog.show()
+    qtbot.waitExposed(dialog)
+    settle(qtbot)
+    preview = dialog.preview
+    before = window.side_size(RIGHT) or 0
+    least, most = side_range(qtbot, window, RIGHT)
+    assert most - least > 40, "room to change"
+    # Toward the middle of the range, in the preview's pixels: wider is to
+    # the left.
+    moved = round(((least + most) // 2 - before) * preview.scale())
+    assert abs(moved) >= 3, "a drag the preview can show"
+    edge = preview.edge(RIGHT)
+    assert edge is not None
+    start = edge.center()
+    drag(qtbot, preview, start, start - QPointF(moved, 0))
+    settle(qtbot)
+    grown = round(moved / preview.scale())
+    assert abs((window.side_size(RIGHT) or 0) - (before + grown)) <= 4
+
+
+def test_the_preview_moves_and_sizes_a_floating_palette(qtbot: QtBot) -> None:
+    window = make_window(qtbot)
+    dialog = dialog_of(window)
+    dialog.set_mode("layers", FLOAT)
+    layers = window.layers_panel
+    layers.setGeometry(window.geometry().x() + 300, window.geometry().y() + 250, 260, 300)
+    dialog.show()
+    qtbot.waitExposed(dialog)
+    settle(qtbot)
+    preview = dialog.preview
+    size = layers.size()
+    corner = preview.corner(layers).center()
+    drag(qtbot, preview, corner, corner + QPointF(10, 10))
+    grown = round(10 / preview.scale())
+    assert abs(layers.width() - (size.width() + grown)) <= 3
+    assert abs(layers.height() - (size.height() + grown)) <= 3
+    place = layers.pos()
+    title = preview.title(layers).center()
+    drag(qtbot, preview, title, title + QPointF(-10, 0))
+    assert abs(layers.pos().x() - (place.x() - round(10 / preview.scale()))) <= 3
+
+
+def test_reset_puts_every_palette_back(qtbot: QtBot) -> None:
+    window = make_window(qtbot)
+    dialog = dialog_of(window)
+    dialog.set_location("history", LEFT)
+    dialog.set_mode("layers", FLOAT)
+    dialog.set_location("command_line", TOP)
+    dialog.reset.click()
+    assert not window.layers_panel.isFloating()
+    assert window.palette_location(window.history_panel) == RIGHT
+    assert window.palette_mode(window.history_panel) == STACK
+    assert window.palette_location(window.command_window) == BOTTOM
+    assert dialog.location_buttons["history"][RIGHT].isChecked()
+
+
+def test_sides_are_kept(qtbot: QtBot, tmp_path: Path) -> None:
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.Format.IniFormat)
+    window = make_window(qtbot, settings)
+    dialog = dialog_of(window)
+    dialog.set_mode("history", FLOAT)
+    dialog.set_location("history", LEFT)
+    again = make_window(qtbot, settings)
+    assert again._palette_locations["history"] == LEFT

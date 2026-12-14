@@ -144,16 +144,28 @@ from arqstudiocad.ui.options_dialog import (
 )
 from arqstudiocad.ui.palette_layout import (
     BOTTOM,
+    COMMAND_LINE_LOCATIONS,
     COMMAND_LINE_MODES,
+    DOCKED,
     FLOAT,
+    LEFT,
+    LOCATIONS,
+    LOCATIONS_SETTING,
     MODES_SETTING,
     ORDER_SETTING,
     PANEL_MODES,
+    RIGHT,
     STACK,
     TAB,
+    FixedSeparators,
     arrange,
+    docked_at,
+    location_of,
     merged,
+    set_thickness,
+    share_length,
     tab_order,
+    thickness,
 )
 from arqstudiocad.ui.palettes_dialog import (
     Palette,
@@ -249,6 +261,26 @@ COMMAND_WINDOW_HEIGHT = 140
 #: The palettes as Palette Settings lists them at first: the panels, then
 #: the command line.
 PALETTE_ORDER = ("layers", "properties", "blocks", "budget", "history", "command_line")
+#: How thick a side newly given palettes is: the left or the right, the top
+#: or the bottom (ADR 0058 D3).
+DEFAULT_SIDE_SIZE = 300
+#: The palettes' modes at first: the panels as tabs, History stacked under
+#: them, the command line docked.
+DEFAULT_PALETTE_MODES = {
+    "layers": TAB,
+    "properties": TAB,
+    "blocks": TAB,
+    "budget": TAB,
+    "history": STACK,
+    "command_line": DOCKED,
+}
+DEFAULT_BAND_SIZE = 180
+#: Their sides at first: the panels on the right, the command line at the
+#: bottom.
+DEFAULT_PALETTE_LOCATIONS = {
+    **{name: RIGHT for name in PALETTE_ORDER if name != "command_line"},
+    "command_line": BOTTOM,
+}
 
 
 class MainWindow(QMainWindow):
@@ -408,27 +440,36 @@ class MainWindow(QMainWindow):
         #: first time it opens; its button pressed while any palette is.
         self.palettes_dialog: PaletteSettingsDialog | None = None
         #: The modes and order chosen there last (Palette Settings).
-        self._palette_modes: dict[str, str] = {
-            "layers": TAB,
-            "properties": TAB,
-            "blocks": TAB,
-            "budget": TAB,
-            "history": STACK,
-        }
+        self._palette_modes: dict[str, str] = dict(DEFAULT_PALETTE_MODES)
         self._palette_order: list[str] = list(PALETTE_ORDER)
+        #: The sides chosen last (ADR 0058 D2): a floating palette docks
+        #: there again.
+        self._palette_locations: dict[str, str] = dict(DEFAULT_PALETTE_LOCATIONS)
         if settings is not None:
             saved = settings.value(MODES_SETTING)
             for item in saved.split(",") if isinstance(saved, str) and saved else []:
                 name, _, mode = item.partition(":")
-                if name in PALETTE_ORDER and mode in (*PANEL_MODES, BOTTOM):
+                if name in PALETTE_ORDER and mode in (*PANEL_MODES, DOCKED):
                     self._palette_modes[name] = mode
+            saved = settings.value(LOCATIONS_SETTING)
+            for item in saved.split(",") if isinstance(saved, str) and saved else []:
+                name, _, place = item.partition(":")
+                places = COMMAND_LINE_LOCATIONS if name == "command_line" else LOCATIONS
+                if name in PALETTE_ORDER and place in places:
+                    self._palette_locations[name] = place
             saved = settings.value(ORDER_SETTING)
             names = saved.split(",") if isinstance(saved, str) and saved else []
             if sorted(names) == sorted(PALETTE_ORDER):
                 self._palette_order = names
+        # Docked palettes change only their side's thickness (ADR 0058 D3).
+        self.fixed_separators = FixedSeparators(self)
         self.command_actions.toggle("PALETTES", self._palettes_unpressed, self.any_palette_open)
         for dock in (*self.panels.values(), self.command_window):
             dock.toggleViewAction().toggled.connect(lambda _on: self._show_palettes_state())
+        # A palette opened or closed on a side: the places there share
+        # its length again (ADR 0058 D3).
+        for dock in self.palette_docks().values():
+            dock.visibilityChanged.connect(self._share_later)
         # A stacked palette's title gets its arrow, wherever it is put.
         for dock in self.panels.values():
             for signal in (dock.topLevelChanged, dock.dockLocationChanged):
@@ -896,6 +937,7 @@ class MainWindow(QMainWindow):
                 docks[name],
                 partial(icon, name),
                 COMMAND_LINE_MODES if name == "command_line" else PANEL_MODES,
+                COMMAND_LINE_LOCATIONS if name == "command_line" else LOCATIONS,
             )
             for name in PALETTE_ORDER
         ]
@@ -906,12 +948,12 @@ class MainWindow(QMainWindow):
 
     def palette_mode(self, dock: QDockWidget) -> str:
         """``dock``'s mode as the window shows it: floating, among tabs,
-        stacked alone in its column, or, for the command line, at the
-        bottom. A palette alone in its place keeps the mode chosen for it."""
+        stacked along its side, or, for the command line, docked. A palette
+        alone in its place keeps the mode chosen for it."""
         if dock.isFloating():
             return FLOAT
         if dock is self.command_window:
-            return BOTTOM
+            return DOCKED
         if self.tabifiedDockWidgets(dock):
             return TAB
         name = next(n for n, d in self.panels.items() if d is dock)
@@ -932,6 +974,42 @@ class MainWindow(QMainWindow):
         )
         return merged(order, [names[d] for d in stacked])
 
+    def _palette_name(self, dock: QDockWidget) -> str:
+        return next(n for n, d in self.palette_docks().items() if d is dock)
+
+    def palette_location(self, dock: QDockWidget) -> str:
+        """The side ``dock`` is docked on, as the window shows it; a
+        floating or closed one's, the side it docks on again."""
+        name = self._palette_name(dock)
+        if not dock.isFloating():
+            side = location_of(self.dockWidgetArea(dock))
+            sides = COMMAND_LINE_LOCATIONS if dock is self.command_window else LOCATIONS
+            if side is not None and side in sides:
+                return side
+        return self._palette_locations.get(name, BOTTOM if name == "command_line" else RIGHT)
+
+    def set_palette_location(self, dock: QDockWidget, side: str) -> None:
+        """Puts ``dock`` on ``side``, the others where they are; a floating
+        one stays floating, to dock there again."""
+        if dock is not self.command_window and not self.auto_hide.is_pinned(dock):
+            self.auto_hide.pin(dock)
+        sides = self._palette_sides()
+        sides[self._palette_name(dock)] = side
+        modes = {name: self.palette_mode(d) for name, d in self.palette_docks().items()}
+        self._arrange_palettes(modes, self.palette_order(), sides)
+
+    def _palette_sides(self) -> dict[str, str]:
+        return {name: self.palette_location(d) for name, d in self.palette_docks().items()}
+
+    def side_size(self, side: str) -> int | None:
+        """How thick ``side`` is in pixels, None when no palette is docked
+        there (ADR 0058 D3)."""
+        return thickness(self, side)
+
+    def set_side_size(self, side: str, size: int) -> None:
+        """Makes ``side`` ``size`` pixels thick."""
+        set_thickness(self, side, size)
+
     def set_palette_mode(self, dock: QDockWidget, mode: str) -> None:
         """Puts ``dock`` in ``mode``, the others where they are."""
         if dock is not self.command_window and not self.auto_hide.is_pinned(dock):
@@ -939,50 +1017,85 @@ class MainWindow(QMainWindow):
         modes = {name: self.palette_mode(d) for name, d in self.palette_docks().items()}
         name = next(n for n, d in self.palette_docks().items() if d is dock)
         modes[name] = mode
-        self._arrange_palettes(modes, self.palette_order())
+        self._arrange_palettes(modes, self.palette_order(), self._palette_sides())
 
     def set_palette_order(self, order: list[str]) -> None:
         """Places the palettes in ``order``, each in its mode."""
         modes = {name: self.palette_mode(d) for name, d in self.palette_docks().items()}
-        self._arrange_palettes(modes, order)
+        self._arrange_palettes(modes, order, self._palette_sides())
 
-    def _arrange_palettes(self, modes: dict[str, str], order: list[str]) -> None:
-        """The palettes as ``modes`` and ``order`` say, remembered; those
-        collapsed to a side tab stay there."""
+    def _arrange_palettes(
+        self, modes: dict[str, str], order: list[str], sides: dict[str, str]
+    ) -> None:
+        """The palettes as ``modes``, ``order`` and ``sides`` say,
+        remembered; those collapsed to a side tab stay there. Each side
+        keeps its thickness; one newly filled takes a default."""
         self._palette_modes = dict(modes)
         self._palette_order = list(order)
+        self._palette_locations = dict(sides)
         if self._settings is not None:
             self._settings.setValue(
                 MODES_SETTING, ",".join(f"{n}:{m}" for n, m in self._palette_modes.items())
             )
             self._settings.setValue(ORDER_SETTING, ",".join(self._palette_order))
+            self._settings.setValue(
+                LOCATIONS_SETTING,
+                ",".join(f"{n}:{s}" for n, s in self._palette_locations.items()),
+            )
+        before = {side: thickness(self, side) for side in LOCATIONS}
+        # The palette in front of each group of tabs stays in front.
+        fronts = [dock for side in LOCATIONS for dock in docked_at(self, side)]
         docks = self.palette_docks()
         pinned = [
             name
             for name in order
             if docks[name] is self.command_window or self.auto_hide.is_pinned(docks[name])
         ]
-        docked = [
-            docks[n]
-            for n in pinned
-            if modes[n] in (TAB, STACK) and not docks[n].isFloating() and not docks[n].isHidden()
-        ]
-        area = self.dockWidgetArea(docked[0]) if docked else Qt.DockWidgetArea.RightDockWidgetArea
-        if area not in (
-            Qt.DockWidgetArea.LeftDockWidgetArea,
-            Qt.DockWidgetArea.RightDockWidgetArea,
-        ):
-            area = Qt.DockWidgetArea.RightDockWidgetArea
-        arrange(self, [(docks[n], modes[n]) for n in pinned], area)
+        arrange(self, [(docks[n], modes[n], sides[n]) for n in pinned])
+        for side in LOCATIONS:
+            size = before[side]
+            if size is None:
+                size = DEFAULT_SIDE_SIZE if side in (RIGHT, LEFT) else DEFAULT_BAND_SIZE
+            set_thickness(self, side, size)
+            share_length(self, side)
+        for dock in fronts:
+            if self.tabifiedDockWidgets(dock):
+                dock.raise_()
         self.update_folds()
+
+    def _share_later(self, _shown: bool) -> None:
+        # A bound method: disconnected when the window goes, as its docks
+        # hide.
+        QTimer.singleShot(0, self, self.share_sides)
+
+    def share_sides(self) -> None:
+        """The places along each side, of one length each."""
+        for side in LOCATIONS:
+            share_length(self, side)
+
+    def reset_palettes(self) -> None:
+        """Palette Settings' Reset: every palette back in its first mode,
+        side and order, each side its first thickness; open or closed as
+        it is."""
+        for dock in self.panels.values():
+            if not self.auto_hide.is_pinned(dock):
+                self.auto_hide.pin(dock)
+        self._arrange_palettes(
+            dict(DEFAULT_PALETTE_MODES), list(PALETTE_ORDER), dict(DEFAULT_PALETTE_LOCATIONS)
+        )
+        for side in (RIGHT, LEFT):
+            set_thickness(self, side, DEFAULT_SIDE_SIZE)
 
     def update_folds(self) -> None:
         """The arrow on each stacked palette's title, none on the others."""
         for dock in self.panels.values():
+            # Folded along the left and the right only: across the top and
+            # the bottom, a palette is as tall as the others there.
             stacked = (
                 self.auto_hide.is_pinned(dock)
                 and not dock.isFloating()
                 and self.palette_mode(dock) == STACK
+                and self.palette_location(dock) in (RIGHT, LEFT)
             )
             self.auto_hide.set_foldable(dock, stacked)
 
@@ -1042,6 +1155,12 @@ class MainWindow(QMainWindow):
                 self.set_palette_mode,
                 self.palette_order,
                 self.set_palette_order,
+                self.palette_location,
+                self.set_palette_location,
+                self.side_size,
+                self.set_side_size,
+                self.reset_palettes,
+                self,
             )
             self.palettes_dialog = PaletteSettingsDialog(self.palettes(), hooks, self)
             self.auto_hide.active_changed.connect(self.palettes_dialog.follow_active)
