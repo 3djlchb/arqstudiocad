@@ -252,9 +252,19 @@ def tab_arrangement(tab: RibbonTab) -> Arrangement:
     return tuple((group.name, group.commands) for group in tab.groups)
 
 
+def group_order(tab: RibbonTab, arrangement: Arrangement) -> tuple[str, ...]:
+    """``tab``'s groups in the order ``arrangement`` gives them (the Ribbon
+    Tabs page, maintainer 2026-12-14): its known groups once, then any it
+    leaves out (one added since) in the tab's own order."""
+    names = [group.name for group in tab.groups]
+    given = [name for name, _buttons in arrangement if name in names]
+    ordered = list(dict.fromkeys(given))
+    return tuple(ordered + [name for name in names if name not in ordered])
+
+
 def placed_buttons(tab: RibbonTab, arrangement: Arrangement) -> Arrangement:
-    """Every group of ``tab``, in its order, with the buttons
-    ``arrangement`` places in it, as :func:`arranged_tab` places them; a
+    """Every group of ``tab``, in the order ``arrangement`` gives them, with
+    the buttons it places in each, as :func:`arranged_tab` places them; a
     group may be left with none."""
     owner = {name for group in tab.groups for name in group.commands}
     placed: dict[str, list[str]] = {group.name: [] for group in tab.groups}
@@ -268,21 +278,22 @@ def placed_buttons(tab: RibbonTab, arrangement: Arrangement) -> Arrangement:
                 seen.add(name)
     for group in tab.groups:
         placed[group.name] += [name for name in group.commands if name not in seen]
-    return tuple((group.name, tuple(placed[group.name])) for group in tab.groups)
+    return tuple((name, tuple(placed[name])) for name in group_order(tab, arrangement))
 
 
 def arranged_tab(tab: RibbonTab, arrangement: Arrangement) -> RibbonTab:
-    """``tab`` with its buttons where ``arrangement`` puts them, each only
-    within its own tab (ADR 0055 D3): a button keeps its size, drop-down
-    list, panel and width in whichever group it goes. A button the
-    arrangement leaves out (one added since) comes last in its own group;
+    """``tab`` with its groups in the order ``arrangement`` gives and its
+    buttons where it puts them, each only within its own tab (ADR 0055 D3):
+    a button keeps its size, drop-down list, panel and width in whichever
+    group it goes. A button the arrangement leaves out (one added since)
+    comes last in its own group, a group it leaves out last in the tab;
     unknown names, other tabs' buttons, repeated ones and unknown groups
     are ignored. A group left with no button is not shown."""
     owner = {name: group for group in tab.groups for name in group.commands}
-    placed = dict(placed_buttons(tab, arrangement))
+    by_name = {group.name: group for group in tab.groups}
     groups = []
-    for group in tab.groups:
-        names = placed[group.name]
+    for group_name, names in placed_buttons(tab, arrangement):
+        group = by_name[group_name]
         if not names:
             continue
         dropdowns = (owner[name].dropdown(name) for name in names)

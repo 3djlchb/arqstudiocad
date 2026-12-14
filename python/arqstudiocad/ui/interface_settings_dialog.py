@@ -4,8 +4,9 @@ Settings.
 
 Its first page, Ribbon Tabs, has two parts. The upper one orders the
 discipline's tabs (what RIBBONTABS ordered alone before, ADR 0049 D6). The
-lower one places the buttons of the tab chosen above: each moves within its
-group or to the group before or after it, but never to another tab. A
+lower one places the groups and buttons of the tab chosen above: a group
+moves left or right within its tab; a button within its group or to the
+group before or after it; neither ever to another tab. A
 preview shows the tab as the ribbon will. Contextual tabs (Block Editor)
 are not listed: they show only in their context.
 
@@ -172,8 +173,10 @@ class RibbonTabsPage(QWidget):
         self.button_tree.currentItemChanged.connect(lambda *_: self._button_chosen())
         self.left_button = QPushButton(tr("Move &Left"))
         self.left_button.clicked.connect(lambda: self._shift(-1))
+        self.left_button.setToolTip(tr("The group or the button chosen, to the left"))
         self.right_button = QPushButton(tr("Move &Right"))
         self.right_button.clicked.connect(lambda: self._shift(1))
+        self.right_button.setToolTip(tr("The group or the button chosen, to the right"))
         self.previous_button = QPushButton(tr("To &Previous Group"))
         self.previous_button.clicked.connect(lambda: self._regroup(-1))
         self.next_button = QPushButton(tr("To &Next Group"))
@@ -203,8 +206,8 @@ class RibbonTabsPage(QWidget):
         preview_side.addWidget(preview_scroll, 1)
         note = QLabel(
             tr(
-                "Each button moves only within its own tab: within its group, or to "
-                "another group of the same tab."
+                "Groups and buttons move only within their own tab: a group left or "
+                "right, a button within its group or to another group of the tab."
             )
         )
         note.setWordWrap(True)
@@ -248,6 +251,22 @@ class RibbonTabsPage(QWidget):
         if item is None or item.parent() is None:
             return None
         return str(item.data(0, Qt.ItemDataRole.UserRole))
+
+    @property
+    def current_group(self) -> str | None:
+        """The group chosen itself below, not one of its buttons, if any."""
+        item = self.button_tree.currentItem()
+        if item is None or item.parent() is not None:
+            return None
+        return str(item.data(0, Qt.ItemDataRole.UserRole))
+
+    def choose_group(self, name: str) -> None:
+        """Chooses group ``name`` of the tab shown below, as a click would."""
+        for index in range(self.button_tree.topLevelItemCount()):
+            group = self.button_tree.topLevelItem(index)
+            if group is not None and group.data(0, Qt.ItemDataRole.UserRole) == name:
+                self.button_tree.setCurrentItem(group)
+                return
 
     def choose_button(self, name: str) -> None:
         """Chooses button ``name`` of the tab shown below."""
@@ -294,7 +313,7 @@ class RibbonTabsPage(QWidget):
 
     # The chosen tab's buttons
 
-    def _show_buttons(self, chosen: str | None = None) -> None:
+    def _show_buttons(self, chosen: str | None = None, group: str | None = None) -> None:
         name = self.current_tab
         self.button_tree.clear()
         if name is None:
@@ -306,7 +325,12 @@ class RibbonTabsPage(QWidget):
         titles = {group.name: group.title() for group in tab.groups}
         for group_name, names in self._placed[name]:
             group_item = QTreeWidgetItem([titles[group_name]])
-            group_item.setFlags(Qt.ItemFlag.ItemIsEnabled)
+            group_item.setData(0, Qt.ItemDataRole.UserRole, group_name)
+            # Chosen, a group moves as a whole (maintainer, 2026-12-14).
+            group_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
+            font = group_item.font(0)
+            font.setBold(True)
+            group_item.setFont(0, font)
             self.button_tree.addTopLevelItem(group_item)
             for button in names:
                 item = QTreeWidgetItem([self._title(button)])
@@ -316,6 +340,8 @@ class RibbonTabsPage(QWidget):
             group_item.setExpanded(True)
         if chosen is not None:
             self.choose_button(chosen)
+        elif group is not None:
+            self.choose_group(group)
         self._update_buttons()
         self._show_preview()
 
@@ -330,8 +356,16 @@ class RibbonTabsPage(QWidget):
         return None
 
     def _shift(self, step: int) -> None:
+        name, group = self.current_tab, self.current_group
+        if name is not None and group is not None:
+            placed = self._placed[name]
+            g = next(i for i, (n, _b) in enumerate(placed) if n == group)
+            h = g + step
+            if 0 <= h < len(placed):
+                placed[g], placed[h] = placed[h], placed[g]
+                self._show_buttons(group=group)
+            return
         at = self._where()
-        name = self.current_tab
         if at is None or name is None:
             return
         g, i = at
@@ -377,8 +411,12 @@ class RibbonTabsPage(QWidget):
         name = self.current_tab
         placed = self._placed[name] if name is not None else []
         size = len(placed[at[0]][1]) if at is not None else 0
-        self.left_button.setEnabled(at is not None and at[1] > 0)
-        self.right_button.setEnabled(at is not None and at[1] < size - 1)
+        group = self.current_group
+        g = next((i for i, (n, _b) in enumerate(placed) if n == group), None)
+        self.left_button.setEnabled((at is not None and at[1] > 0) or (g is not None and g > 0))
+        self.right_button.setEnabled(
+            (at is not None and at[1] < size - 1) or (g is not None and g < len(placed) - 1)
+        )
         self.previous_button.setEnabled(at is not None and at[0] > 0)
         self.next_button.setEnabled(at is not None and at[0] < len(placed) - 1)
         self.reset_button.setEnabled(name is not None)
@@ -404,6 +442,12 @@ class RibbonTabsPage(QWidget):
             frame = QFrame()
             frame.setFrameShape(QFrame.Shape.StyledPanel)
             frame.setObjectName(f"preview_{group_name}")
+            if group_name == self.current_group:
+                # The chosen group, lit as the list lights it.
+                frame.setStyleSheet(
+                    f"QFrame#preview_{group_name} {{ border: 1px solid palette(highlight); }}"
+                )
+                frame.setProperty("chosen", True)
             column = QVBoxLayout(frame)
             column.setContentsMargins(4, 4, 4, 2)
             grid = QGridLayout()
@@ -426,10 +470,27 @@ class RibbonTabsPage(QWidget):
             self._preview_row.addWidget(frame)
         self._preview_row.addStretch(1)
 
+    def preview_group(self) -> str | None:
+        """The group the preview lights, if any."""
+        for frame in self.preview.findChildren(QFrame):
+            if frame.property("chosen"):
+                return frame.objectName().removeprefix("preview_")
+        return None
+
+    def preview_groups(self) -> list[str]:
+        """The preview's groups, in order."""
+        found = []
+        for index in range(self._preview_row.count()):
+            item = self._preview_row.itemAt(index)
+            frame = item.widget() if item is not None else None
+            if isinstance(frame, QFrame):
+                found.append(frame.objectName().removeprefix("preview_"))
+        return found
+
     def preview_chosen(self) -> str | None:
         """The button the preview lights, if any."""
         for label in self.preview.findChildren(QLabel):
-            if label.property("chosen") and not label.isHidden():
+            if label.property("chosen"):
                 return label.objectName().removeprefix("preview_button_")
         return None
 
