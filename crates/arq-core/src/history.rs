@@ -238,6 +238,9 @@ impl CadDocument {
     /// Runs `f` as one transaction named `name` (the undo step's name, an
     /// English command name such as `MOVE`).
     ///
+    /// The dependents of what `f` changed are regenerated before the change
+    /// is committed (ADR 0056 D2), in the same undo step.
+    ///
     /// On success the change is committed: outside a group it becomes one
     /// undo step and clears redo; inside a group it joins the group's step.
     /// Returns `f`'s value and what this change did. On failure everything
@@ -248,7 +251,13 @@ impl CadDocument {
         f: impl FnOnce(&mut Document) -> CadResult<T>,
     ) -> CadResult<(T, ChangeSet)> {
         self.doc.begin_change()?;
-        let value = match f(&mut self.doc) {
+        // What depends on what `f` changed is regenerated in the same
+        // change, before it is committed (ADR 0056 D2).
+        let done = f(&mut self.doc).and_then(|value| {
+            self.doc.regenerate_dependents()?;
+            Ok(value)
+        });
+        let value = match done {
             Ok(value) => value,
             Err(e) => {
                 self.doc.rollback_change()?;

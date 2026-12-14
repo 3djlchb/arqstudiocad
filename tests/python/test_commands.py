@@ -591,6 +591,31 @@ def test_with_an_interface_losses_are_asked_in_a_dialog(tmp_path: Path) -> None:
     assert document.saved == [tmp_path / "plano.dxf"]
 
 
+@dataclass
+class _Dissociating:
+    """What an erase that dissociates two dimensions reports (ADR 0056 D3);
+    no evaluator follows links in this version, so the core makes none."""
+
+    is_empty: bool = False
+    document_changed: bool = False
+    deleted: tuple[int, ...] = (7,)
+    dissociated: tuple[int, ...] = (8, 9)
+
+
+def test_dissociated_objects_are_told_on_the_command_line() -> None:
+    h = harness()
+    h.run("NEW")
+    doc = h.session.active
+    assert doc is not None
+    line, _ = doc.add_line((0, 0), (1, 0))
+    erased = doc.delete_entities([line])
+    assert erased.dissociated == ()
+    h.session.report(doc, erased)
+    assert "Objects no longer associative" not in " ".join(h.messages())
+    h.session.report(doc, cast(CadChangeSet, _Dissociating()))
+    assert h.messages()[-1] == "Objects no longer associative: 2."
+
+
 def test_undo_and_redo_report_their_changes() -> None:
     h = harness()
     h.run("NEW")

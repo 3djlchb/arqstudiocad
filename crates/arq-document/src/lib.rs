@@ -23,11 +23,15 @@
 //! | Layers | [`Document::layers`] → [`Layer`], [`Document::create_layer`]… |
 //! | Block data and currencies for budgets | [`Document::block_data`] → [`BlockData`], [`Document::currencies`] → [`Currencies`] |
 //! | Record, undo and redo a change | [`Document::begin_change`] → [`Change`], [`ChangeSet`] |
+//! | Associative dependents regenerated in each change (ADR 0056) | [`Document::set_evaluator`] → [`Evaluator`], [`Document::links`], [`Document::regenerate_dependents`] |
 //! | Check the own model against the engine | [`Document::check_model`] |
 //! | Errors | [`DocumentError`] |
 
 mod acis;
 mod acis_write;
+mod associativity;
+#[cfg(any(test, feature = "test-support"))]
+mod associativity_support;
 mod block_copy;
 mod block_data;
 mod block_editor;
@@ -35,6 +39,7 @@ mod blocks;
 mod change;
 mod combining;
 mod current_style;
+mod dependency_graph;
 mod document;
 mod drawing;
 mod entities;
@@ -78,11 +83,13 @@ mod visual_styles;
 pub use acis_write::Unwritable;
 pub use arq_kernel::ProfileError;
 pub use arq_kernel::{MassProperties, MeasureError, SecondMoments};
+pub use associativity::{EvaluateError, Evaluator, Link, LinkKind, Regenerated};
 pub use block_copy::ClashChoice;
 pub use block_data::{BlockData, Currencies, Currency, Money};
 pub use blocks::{BlockDefinition, BlockInfo, BlockObjects, BlockReferences};
 pub use change::{Change, ChangeSet};
 pub use combining::{Combination, Combined};
+pub use dependency_graph::{DependencyGraph, DependencyGraphError, DependencyNode};
 pub use document::Document;
 pub use drawing::{CIRCLE_SEGMENTS, DrawItem, LineStyle, Shape, SpaceConic, SpaceItem, SpacePath};
 pub use entities::EntityStyle;

@@ -137,6 +137,14 @@ pub enum DocumentError {
     NoChangeInProgress,
     /// A geometric value is invalid.
     Geometry(arq_geometry::GeometryError),
+    /// An associative dependent could not be regenerated (ADR 0056 D2):
+    /// the operation that changed what it depends on fails whole.
+    Regeneration {
+        /// The dependent.
+        id: u64,
+        /// What its evaluator said.
+        reason: String,
+    },
 }
 
 impl From<arq_geometry::GeometryError> for DocumentError {
@@ -199,6 +207,9 @@ impl fmt::Display for DocumentError {
                 write!(f, "polyline {id} has no vertex {index}")
             }
             Self::UnsupportedOperation(message) => write!(f, "{message}"),
+            Self::Regeneration { id, reason } => {
+                write!(f, "entity {id} could not be regenerated: {reason}")
+            }
             Self::InvalidText(why) => write!(f, "{why}"),
             Self::InvalidBlockName(why) => write!(f, "{why}"),
             Self::InvalidBlockData(why) => write!(f, "{why}"),

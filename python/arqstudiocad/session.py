@@ -26,6 +26,7 @@ from arqstudiocad.events import (
     BlockRenamed,
     BlockSaved,
     BlockUsed,
+    CommandMessage,
     DocumentChanged,
     DocumentClosed,
     DocumentOpened,
@@ -485,6 +486,13 @@ class Session:
                 # What no longer exists is no longer selected (an erase, an
                 # undo of a creation).
                 self.deselect(document, changes.deleted)
+            if changes.dissociated:
+                # What they depended on is gone (ADR 0056 D3), as AutoCAD
+                # says when it dissociates.
+                count = len(changes.dissociated)
+                self.bus.publish(
+                    CommandMessage(tr("Objects no longer associative: {count}.", count=count))
+                )
         return changes
 
     def _adopt(self, document: CadDocument) -> CadDocument:
