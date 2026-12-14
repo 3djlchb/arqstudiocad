@@ -76,10 +76,17 @@ fn layer_assigned_linetype_is_visible_in_the_cpu_viewport() {
     let (line, _) = cad.add_line(p(-30.0, -0.5), p(30.0, -0.5)).unwrap();
     cad.set_entity_layer(&[line], layer).unwrap();
 
+    // Fitted to its ends, as AutoCAD's: 60 units are a dash, 5 repetitions
+    // and 5 left over, shared by the first and the last dash (x -30 to
+    // -22.5 and 22.5 to 30, columns 20 to 27.5 and 72.5 to 80).
     let img = render(&scene_of(&cad), &camera(), DARK);
-    assert_eq!(pixel(&img, 22, 50), [255, 255, 255]);
-    assert!(is_background(&img, 27, 50, DARK), "the first gap is empty");
-    assert_eq!(pixel(&img, 32, 50), [255, 255, 255]);
+    assert_eq!(pixel(&img, 20, 50), [255, 255, 255], "it starts on a dash");
+    assert_eq!(pixel(&img, 26, 50), [255, 255, 255]);
+    assert!(is_background(&img, 30, 50, DARK), "the first gap is empty");
+    assert_eq!(pixel(&img, 35, 50), [255, 255, 255]);
+    assert!(is_background(&img, 70, 50, DARK), "the last gap is empty");
+    assert_eq!(pixel(&img, 74, 50), [255, 255, 255]);
+    assert_eq!(pixel(&img, 79, 50), [255, 255, 255], "it ends on a dash");
 }
 
 #[test]
@@ -159,9 +166,11 @@ fn a_resolved_shx_shape_is_drawn_at_its_linetype_pattern_anchor() {
     }]);
 
     let image = render(&scene, &camera(), DARK);
+    // The first dash, grown by 5 units (60 = 10 + 2 x 20 + 10 left over),
+    // runs from x -30 to -15: its shape there, at column 35.
     assert_eq!(pixel(&image, 20, 50), [255, 255, 255], "the dash remains");
     assert!(
-        (46..50).any(|y| (29..35).any(|x| pixel(&image, x, y) == [255, 255, 255])),
+        (46..50).any(|y| (34..40).any(|x| pixel(&image, x, y) == [255, 255, 255])),
         "the shape has strokes above the line at the end of its dash"
     );
 }
@@ -375,6 +384,7 @@ fn a_preview_is_inked_on_transparency_and_fitted() {
         shape: Shape::Line(Line::new(p(a.0, a.1), p(b.0, b.1)).unwrap()),
         color: Color::Index(1),
         linetype: None,
+        run: None,
     };
     // A square far from the origin: it fills the preview whatever its place.
     let square = [
@@ -426,6 +436,7 @@ fn a_preview_keeps_each_shape_color_on_its_background() {
         shape: Shape::Line(Line::new(p(0.0, y), p(10.0, y)).unwrap()),
         color,
         linetype: None,
+        run: None,
     };
     let items = [line(0.0, Color::Index(1)), line(10.0, Color::Index(7))];
     // The colors of the strokes, back from premultiplied alpha.
@@ -658,12 +669,14 @@ fn spline_and_chords() -> (Scene, Scene) {
             shape: arq_core::Shape::Line(l),
             color,
             linetype: None,
+            run: None,
         })
         .collect();
     let exact = vec![arq_core::DrawItem {
         shape: arq_core::Shape::Spline(std::sync::Arc::new(s)),
         color,
         linetype: None,
+        run: None,
     }];
     (Scene::from_items(exact), Scene::from_items(chords))
 }
@@ -832,11 +845,13 @@ fn a_drawing_paints_the_pixels_tiny_skia_painted() {
         shape: Shape::Line(Line::new(p(x, -30.0), p(x + 20.0, 25.0)).unwrap()),
         color: Color::Index(4),
         linetype: None,
+        run: None,
     };
     let dashed = |x: f64| DrawItem {
         shape: Shape::Placeholder(arq_geometry::Bounds2::new(p(x, -20.3), p(x + 15.7, 10.4))),
         color: Color::Index(4),
         linetype: None,
+        run: None,
     };
     let scene = Scene::from_items(vec![line(-40.0), dashed(-35.0), line(-10.0), dashed(5.0)]);
     let expected = TinySkia::render(&scene, &camera(), DARK);
@@ -864,12 +879,14 @@ fn a_pattern_too_fine_to_show_is_drawn_continuous() {
     for x in 21..80 {
         assert_eq!(pixel(&img, x, 50), [255, 255, 255], "column {x}");
     }
-    // LTSCALE 10: 3-pixel dashes and 15-pixel gaps, drawn as such.
+    // LTSCALE 10: 3-pixel dashes and 15-pixel gaps, drawn as such, the
+    // first dash grown to reach the end: x -30 to -25.5, then -10.5 to
+    // -7.5 (columns 39.5 to 42.5).
     cad.set_global_linetype_scale(10.0).unwrap();
     let img = render(&scene_of(&cad), &camera(), DARK);
     assert_eq!(pixel(&img, 21, 50), [255, 255, 255]);
     assert!(is_background(&img, 30, 50, DARK), "the first gap is empty");
-    assert_eq!(pixel(&img, 39, 50), [255, 255, 255]);
+    assert_eq!(pixel(&img, 41, 50), [255, 255, 255]);
 }
 
 /// A block of three lines, each with its own linetype, inserted on a layer
@@ -928,13 +945,14 @@ fn a_blocks_contents_are_drawn_each_by_its_own_linetype() {
         ]
     );
     let img = render(&scene_of(&cad), &camera(), DARK);
-    // Its own DASHED: 5 on, 5 off.
+    // Each fitted to its ends. Its own DASHED: 5 on, 5 off, the first
+    // dash to column 27.5.
     assert_eq!(pixel(&img, 22, 50), [255, 255, 255]);
-    assert!(is_background(&img, 27, 50, DARK), "DASHED's first gap");
-    // ByBlock, the insert's CENTER: 15 on, 5 off.
+    assert!(is_background(&img, 30, 50, DARK), "DASHED's first gap");
+    // ByBlock, the insert's CENTER: 15 on, 5 off, the first dash to 37.5.
     assert_eq!(pixel(&img, 27, 40), [255, 255, 255], "CENTER's dash");
-    assert!(is_background(&img, 37, 40, DARK), "CENTER's first gap");
-    // ByLayer on its HIDDEN layer: 3 on, 5 off.
+    assert!(is_background(&img, 40, 40, DARK), "CENTER's first gap");
+    // ByLayer on its HIDDEN layer: 3 on, 5 off, the first dash to 23.5.
     assert_eq!(pixel(&img, 21, 60), [255, 255, 255]);
     assert!(is_background(&img, 25, 60, DARK), "HIDDEN's first gap");
 }
@@ -1046,10 +1064,11 @@ fn a_wide_dashed_line_keeps_its_gaps() {
     let line = weighted_line(&mut cad, "dashed", "1.00 mm", -0.5);
     cad.set_entity_linetype(&[line], "DASHED").unwrap();
     let img = render(&scene_of(&cad), &camera(), SHOWN);
-    // Dashes from x -40 (column 10): 10-20 drawn, 20-30 a gap, 30-40 drawn.
+    // Fitted from x -40 (column 10): the first dash grown to 15 (10-25),
+    // 25-35 a gap, 35-45 drawn.
     assert_eq!(lit_rows(&img, 15, SHOWN).len(), 4, "a dash, 4 pixels wide");
-    assert!(lit_rows(&img, 25, SHOWN).is_empty(), "the gap between");
-    assert_eq!(lit_rows(&img, 35, SHOWN).len(), 4);
+    assert!(lit_rows(&img, 30, SHOWN).is_empty(), "the gap between");
+    assert_eq!(lit_rows(&img, 40, SHOWN).len(), 4);
 }
 
 #[test]
@@ -1073,4 +1092,30 @@ fn a_point_on_a_wide_layer_is_still_drawn_as_its_cross() {
         "its cross, one pixel wide"
     );
     assert!(is_background(&img, 50, 54, SHOWN), "not 8 pixels wide");
+}
+
+#[test]
+fn a_dashed_circle_keeps_its_pattern_along_its_chords() {
+    // A circle is drawn in short chords: the pattern runs on across them,
+    // so its gaps show; were each chord a curve of its own, shorter than a
+    // dash, the circle would be drawn whole.
+    let mut cad = CadDocument::new();
+    cad.load_linetypes(&[arq_core::LinetypeDefinition {
+        name: "DASHED".to_owned(),
+        description: "Dashed".to_owned(),
+        pattern: vec![5.0, -5.0],
+        complex: Vec::new(),
+    }])
+    .unwrap();
+    let (circle, _) = cad.add_circle(p(0.0, 0.0), 30.0).unwrap();
+    cad.set_entity_linetype(&[circle], "DASHED").unwrap();
+    let img = render(&scene_of(&cad), &camera(), DARK);
+    let lit = (0..360)
+        .filter(|&degrees| {
+            let a = f64::from(degrees).to_radians();
+            let (x, y) = (50.0 + 30.0 * a.cos(), 50.0 - 30.0 * a.sin());
+            !is_background(&img, x.round() as u32, y.round() as u32, DARK)
+        })
+        .count();
+    assert!((90..270).contains(&lit), "about half drawn: {lit} of 360");
 }

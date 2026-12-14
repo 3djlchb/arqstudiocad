@@ -70,13 +70,15 @@ fn bylayer_pattern_is_retained_as_world_space_dashes() {
         .collect();
     assert_eq!(
         dashes,
+        // Fitted to its ends, as AutoCAD's: the 5 units left over are
+        // shared by the first and the last dash, both reaching the ends.
         [
-            (-30.0, -25.0),
-            (-20.0, -15.0),
-            (-10.0, -5.0),
-            (0.0, 5.0),
-            (10.0, 15.0),
-            (20.0, 25.0)
+            (-30.0, -22.5),
+            (-17.5, -12.5),
+            (-7.5, -2.5),
+            (2.5, 7.5),
+            (12.5, 17.5),
+            (22.5, 30.0)
         ]
     );
 }
@@ -126,11 +128,13 @@ fn points_dots_and_dashes() {
             shape: Shape::Point(p(10.0, 10.0)),
             color: Color::Index(2),
             linetype: None,
+            run: None,
         },
         DrawItem {
             shape: Shape::Placeholder(Bounds2::new(p(-20.0, -20.0), p(0.0, -10.0))),
             color: Color::Index(4),
             linetype: None,
+            run: None,
         },
     ];
     let scene = Scene::from_items(items);
@@ -330,12 +334,14 @@ fn a_spline_keeps_the_vertices_its_chords_kept() {
             shape: Shape::Line(l),
             color,
             linetype: None,
+            run: None,
         })
         .collect();
     let exact = vec![DrawItem {
         shape: Shape::Spline(std::sync::Arc::new(s)),
         color,
         linetype: None,
+        run: None,
     }];
     let a = Retained::build(&Scene::from_items(exact), &camera(), DARK).unwrap();
     let b = Retained::build(&Scene::from_items(chords), &camera(), DARK).unwrap();
@@ -343,4 +349,36 @@ fn a_spline_keeps_the_vertices_its_chords_kept() {
     assert_eq!(a.dots, b.dots);
     assert_eq!(a.ends, b.ends);
     assert!(!a.vertices.is_empty());
+}
+
+#[test]
+fn a_dashed_circle_keeps_its_pattern_along_its_chords() {
+    // As the CPU: the pattern runs on across the circle's chords, its
+    // dashes about half its length, not the whole circle.
+    let mut cad = CadDocument::new();
+    cad.load_linetypes(&[arq_core::LinetypeDefinition {
+        name: "DASHED".to_owned(),
+        description: "Dashed".to_owned(),
+        pattern: vec![5.0, -5.0],
+        complex: Vec::new(),
+    }])
+    .unwrap();
+    let (circle, _) = cad.add_circle(p(0.0, 0.0), 30.0).unwrap();
+    cad.set_entity_linetype(&[circle], "DASHED").unwrap();
+    let r = Retained::build(&Scene::build(cad.document()), &camera(), DARK).unwrap();
+    let drawn: f64 = r
+        .vertices
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| {
+            let (a, b) = (world(&r, &pair[0]), world(&r, &pair[1]));
+            (b.0 - a.0).hypot(b.1 - a.1)
+        })
+        .sum();
+    let around = std::f64::consts::TAU * 30.0;
+    assert!(
+        (0.4 * around..0.6 * around).contains(&drawn),
+        "{drawn} of {around}"
+    );
 }

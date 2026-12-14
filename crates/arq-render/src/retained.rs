@@ -120,7 +120,8 @@ impl Retained {
             linetype_scale: 1.0,
             complex_glyphs: Vec::new(),
             marker_indices: Vec::new(),
-            linetype_phase: 0.0,
+            fit: None,
+            run_at: 0.0,
             triangles: Vec::new(),
             wide: Vec::new(),
             width: None,
@@ -196,7 +197,7 @@ impl Retained {
                     runs = if runs >= RUNS { 1 } else { runs + 1 };
                     builder.run = runs;
                 }
-                builder.add(&item.shape);
+                builder.add(&item.shape, item.run.as_deref().copied());
             }
         }
         let mut triangles = builder.triangles;
@@ -252,7 +253,10 @@ struct Builder {
     linetype_scale: f64,
     complex_glyphs: Vec<std::sync::Arc<super::linetype::ComplexGlyph>>,
     marker_indices: Vec<usize>,
-    linetype_phase: f64,
+    /// The pattern's fit on the curve being drawn, and how far along it the
+    /// next segment starts, in drawing units; None: drawn solid.
+    fit: Option<super::linetype::Fit>,
+    run_at: f64,
     triangles: Vec<Vertex>,
     /// The wide strokes' triangles, drawn after the fills (ADR 0047 D4).
     wide: Vec<Vertex>,
@@ -288,10 +292,92 @@ impl Builder {
             .iter()
             .map(|glyph| glyph.segment_index)
             .collect();
-        self.linetype_phase = 0.0;
+        self.fit = None;
     }
 
-    fn add(&mut self, shape: &Shape) {
+    /// Lays the pattern held on a curve `length` long, the next segment
+    /// `from` along it: each curve's pattern its own, fitted to its ends,
+    /// as the CPU lays it.
+    /// The length is only measured for a pattern: most lines have none.
+    fn begin_run(&mut self, length: impl FnOnce() -> f64, from: f64) {
+        self.fit = (!self.linetype.is_empty())
+            .then(|| super::linetype::fit(&self.linetype, self.linetype_scale, length()));
+        self.run_at = from;
+    }
+
+    /// `shape`, its pattern fitted to it, or to the curve `run` says it is
+    /// part of.
+    fn add(&mut self, shape: &Shape, run: Option<arq_core::RunPart>) {
+        // A point's cross, a placeholder's box: solid.
+        self.fit = None;
+        match *shape {
+            Shape::Line(l) => {
+                match run {
+                    Some(part) => self.begin_run(|| part.length, part.from),
+                    None => self.begin_run(|| l.length(), 0.0),
+                }
+                self.draw(shape);
+            }
+            Shape::Circle(c) => {
+                if !self.linetype.is_empty()
+                    && let Some(length) = self.arc_length(c.radius(), std::f64::consts::TAU)
+                {
+                    self.begin_run(|| length, 0.0);
+                }
+                self.draw(shape);
+            }
+            Shape::Arc(a) => {
+                match run {
+                    Some(part) => self.begin_run(|| part.length, part.from),
+                    None if !self.linetype.is_empty() => {
+                        if let Some(length) = self.arc_length(a.radius(), a.sweep()) {
+                            self.begin_run(|| length, 0.0);
+                        }
+                    }
+                    None => {}
+                }
+                self.draw(shape);
+            }
+            Shape::Ellipse(e) => self.chords(&e.flatten()),
+            Shape::Spline(ref s) => self.chords(s.flatten()),
+            _ => self.draw(shape),
+        }
+    }
+
+    /// A curve by its points, chord by chord, each as the line it used to
+    /// be (ADR 0040, ADR 0042), its pattern fitted to it whole.
+    fn chords(&mut self, points: &[Point2]) {
+        self.begin_run(
+            || points.windows(2).map(|w| w[0].distance_to(w[1])).sum(),
+            0.0,
+        );
+        for w in points.windows(2) {
+            if let Ok(chord) = arq_geometry::Line::new(w[0], w[1]) {
+                self.draw(&Shape::Line(chord));
+            }
+        }
+    }
+
+    /// How many chords an arc of `radius` and `sweep` is drawn with; None
+    /// when it is smaller than a pixel and drawn with none.
+    fn arc_chords(&self, radius: f64, sweep: f64) -> Option<usize> {
+        let r_px = radius * self.fine_scale;
+        if r_px < 0.5 {
+            return None;
+        }
+        // Largest angle step whose chord stays within the tolerance.
+        let step = 2.0 * (1.0 - (ARC_TOLERANCE_PX / r_px).min(1.0)).acos();
+        Some(((sweep / step).ceil() as usize).clamp(2, 4096))
+    }
+
+    /// The length of the chords an arc is drawn with, which its pattern is
+    /// fitted to.
+    fn arc_length(&self, radius: f64, sweep: f64) -> Option<f64> {
+        let n = self.arc_chords(radius, sweep)? as f64;
+        Some(n * 2.0 * radius * (sweep.abs() / (2.0 * n)).sin())
+    }
+
+    fn draw(&mut self, shape: &Shape) {
         match *shape {
             Shape::Line(l) => {
                 self.segment(l.start(), l.end(), false);
@@ -318,22 +404,9 @@ impl Builder {
                 self.segment(p3, p0, true);
             }
             Shape::Triangle(t) => self.triangle(t),
-            // Chord by chord, each as the line it used to be (ADR 0040).
-            Shape::Ellipse(e) => {
-                for w in e.flatten().windows(2) {
-                    if let Ok(chord) = arq_geometry::Line::new(w[0], w[1]) {
-                        self.add(&Shape::Line(chord));
-                    }
-                }
-            }
-            // And a spline, by the codec's own points (ADR 0042).
-            Shape::Spline(ref s) => {
-                for w in s.flatten().windows(2) {
-                    if let Ok(chord) = arq_geometry::Line::new(w[0], w[1]) {
-                        self.add(&Shape::Line(chord));
-                    }
-                }
-            }
+            // Chord by chord (ADR 0040, ADR 0042), laid by `add`.
+            Shape::Ellipse(e) => self.chords(&e.flatten()),
+            Shape::Spline(ref s) => self.chords(s.flatten()),
         }
     }
 
@@ -362,13 +435,9 @@ impl Builder {
         {
             self.dot((center.x(), center.y()));
         }
-        let r_px = radius * self.fine_scale;
-        if r_px < 0.5 {
+        let Some(n) = self.arc_chords(radius, sweep) else {
             return;
-        }
-        // Largest angle step whose chord stays within the tolerance.
-        let step = 2.0 * (1.0 - (ARC_TOLERANCE_PX / r_px).min(1.0)).acos();
-        let n = ((sweep / step).ceil() as usize).clamp(2, 4096);
+        };
         let (cx, cy) = (center.x(), center.y());
         let point = |i: usize| {
             let a = start + sweep * (i as f64) / (n as f64);
@@ -401,20 +470,20 @@ impl Builder {
             max.x(),
             max.y(),
         );
-        if !dashed && !self.linetype.is_empty() {
+        if let Some(fit) = self.fit.filter(|_| !dashed && !self.linetype.is_empty()) {
             let mut parts = Vec::new();
-            let mut phase = self.linetype_phase;
-            super::linetype::split_segment_with_markers(
+            super::linetype::split_fitted(
                 (a.x(), a.y()),
                 (b.x(), b.y()),
+                self.run_at,
+                &fit,
                 &self.linetype,
                 self.linetype_scale,
-                &mut phase,
                 clipped,
                 &self.marker_indices,
                 |part| parts.push(part),
             );
-            self.linetype_phase = phase;
+            self.run_at += a.distance_to(b);
             for part in parts {
                 match part {
                     super::linetype::PatternPart::Dash(start, end) => {

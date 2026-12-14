@@ -108,6 +108,7 @@ pub fn preview(items: &[DrawItem], size: u32, background: [u8; 3], ink: Option<[
             shape: item.shape.clone(),
             color: ink.map_or(item.color, |[r, g, b]| Color::Rgb { r, g, b }),
             linetype: None,
+            run: None,
         })
         .collect();
     let scene = Scene::from_items(shown);
@@ -299,7 +300,8 @@ pub(crate) fn trace(scene: &Scene, camera: &Camera, style: Style, sink: &mut imp
         linetype_scale: 1.0,
         complex_glyphs: Vec::new(),
         marker_indices: Vec::new(),
-        linetype_phase: 0.0,
+        fit: None,
+        run_at: 0.0,
         legacy_dashed: false,
         emit: Emit::All,
         width: f64::from(width),
@@ -379,9 +381,7 @@ pub(crate) fn trace(scene: &Scene, camera: &Camera, style: Style, sink: &mut imp
             }
             if !fills {
                 let style = std::sync::Arc::as_ptr(&entry.style);
-                if holding == Some(style) {
-                    tracer.restart_pattern();
-                } else {
+                if holding != Some(style) {
                     tracer.set_linetype(
                         &entry.style.pattern,
                         entry.style.scale * camera.scale(),
@@ -449,7 +449,7 @@ pub(crate) fn trace(scene: &Scene, camera: &Camera, style: Style, sink: &mut imp
                 } else {
                     tracer.set_color(item.color, dashed);
                 }
-                tracer.add(camera, &item.shape);
+                tracer.add(camera, &item.shape, item.run.as_deref());
             }
         }
     }
@@ -502,7 +502,10 @@ struct Tracer<'a, S: Sink> {
     linetype_scale: f64,
     complex_glyphs: Vec<std::sync::Arc<super::linetype::ComplexGlyph>>,
     marker_indices: Vec<usize>,
-    linetype_phase: f64,
+    /// The pattern's fit on the curve being drawn, and how far along it the
+    /// next segment starts, in pixels; None: drawn solid.
+    fit: Option<super::linetype::Fit>,
+    run_at: f64,
     legacy_dashed: bool,
     /// What this pass's strokes become.
     emit: Emit,
@@ -539,13 +542,17 @@ impl<S: Sink> Tracer<'_, S> {
             .iter()
             .map(|glyph| glyph.segment_index)
             .collect();
-        self.linetype_phase = 0.0;
+        self.fit = None;
     }
 
-    /// Starts the pattern held again, as `set_linetype` does: each entity's
-    /// from its own start.
-    fn restart_pattern(&mut self) {
-        self.linetype_phase = 0.0;
+    /// Lays the pattern held on a curve `length` pixels long, the next
+    /// segment `from` pixels along it: each curve's pattern its own,
+    /// fitted to its ends.
+    /// The length is only measured for a pattern: most lines have none.
+    fn begin_run(&mut self, length: impl FnOnce() -> f64, from: f64) {
+        self.fit = (!self.linetype.is_empty() && !self.legacy_dashed)
+            .then(|| super::linetype::fit(&self.linetype, self.linetype_scale, length()));
+        self.run_at = from;
     }
 
     /// [`ink`] on this trace's background, the last color's kept.
@@ -586,14 +593,42 @@ impl<S: Sink> Tracer<'_, S> {
         }
     }
 
-    fn add(&mut self, camera: &Camera, shape: &Shape) {
+    fn add(&mut self, camera: &Camera, shape: &Shape, run: Option<&arq_core::RunPart>) {
         let screen = |p: arq_geometry::Point2| camera.to_screen(p.x(), p.y());
+        // A point's cross, a placeholder's box: solid.
+        self.fit = None;
         match *shape {
-            Shape::Line(l) => self.segment(screen(l.start()), screen(l.end())),
-            Shape::Circle(c) => {
-                self.arc(camera, c.center(), c.radius(), 0.0, std::f64::consts::TAU);
+            Shape::Line(l) => {
+                let (a, b) = (screen(l.start()), screen(l.end()));
+                match run {
+                    Some(part) => {
+                        let scale = camera.scale();
+                        self.begin_run(|| part.length * scale, part.from * scale);
+                    }
+                    None => self.begin_run(|| (b.0 - a.0).hypot(b.1 - a.1), 0.0),
+                }
+                self.segment(a, b);
             }
-            Shape::Arc(a) => self.arc(camera, a.center(), a.radius(), a.start_angle(), a.sweep()),
+            Shape::Circle(c) => {
+                self.arc(
+                    camera,
+                    c.center(),
+                    c.radius(),
+                    0.0,
+                    std::f64::consts::TAU,
+                    None,
+                );
+            }
+            Shape::Arc(a) => {
+                self.arc(
+                    camera,
+                    a.center(),
+                    a.radius(),
+                    a.start_angle(),
+                    a.sweep(),
+                    run.copied(),
+                );
+            }
             Shape::Point(p) => {
                 let (x, y) = screen(p);
                 self.segment((x - POINT_PX, y), (x + POINT_PX, y));
@@ -609,21 +644,9 @@ impl<S: Sink> Tracer<'_, S> {
                 self.segment(p3, p0);
             }
             // Chord by chord, as ellipses have always been drawn (ADR 0040).
-            Shape::Ellipse(e) => {
-                for w in e.flatten().windows(2) {
-                    if w[0] != w[1] {
-                        self.segment(screen(w[0]), screen(w[1]));
-                    }
-                }
-            }
+            Shape::Ellipse(e) => self.chords(e.flatten().into_iter().map(screen).collect()),
             // And splines, by the codec's own points (ADR 0042).
-            Shape::Spline(ref s) => {
-                for w in s.flatten().windows(2) {
-                    if w[0] != w[1] {
-                        self.segment(screen(w[0]), screen(w[1]));
-                    }
-                }
-            }
+            Shape::Spline(ref s) => self.chords(s.flatten().iter().map(|&p| screen(p)).collect()),
             Shape::Triangle(t) => {
                 let pad = PAD_PX;
                 let corners = t.map(screen);
@@ -636,7 +659,24 @@ impl<S: Sink> Tracer<'_, S> {
         }
     }
 
-    /// An arc as a polyline fine enough for its size on screen.
+    /// A curve by its points on screen, its pattern fitted to it whole.
+    fn chords(&mut self, points: Vec<(f64, f64)>) {
+        let length = || {
+            points
+                .windows(2)
+                .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
+                .sum()
+        };
+        self.begin_run(length, 0.0);
+        for w in points.windows(2) {
+            if w[0] != w[1] {
+                self.segment(w[0], w[1]);
+            }
+        }
+    }
+
+    /// An arc as a polyline fine enough for its size on screen; its
+    /// pattern fitted to it, or to the polyline `run` says it is part of.
     fn arc(
         &mut self,
         camera: &Camera,
@@ -644,6 +684,7 @@ impl<S: Sink> Tracer<'_, S> {
         radius: f64,
         start: f64,
         sweep: f64,
+        run: Option<arq_core::RunPart>,
     ) {
         let r_px = radius * camera.scale();
         let (cx, cy) = (center.x(), center.y());
@@ -658,6 +699,20 @@ impl<S: Sink> Tracer<'_, S> {
             let a = start + sweep * (i as f64) / (n as f64);
             camera.to_screen(cx + radius * a.cos(), cy + radius * a.sin())
         };
+        // Its chords' length, which the pattern is fitted to.
+        match run {
+            Some(part) => {
+                let scale = camera.scale();
+                self.begin_run(|| part.length * scale, part.from * scale);
+            }
+            None => {
+                let chords = n as f64;
+                self.begin_run(
+                    || chords * 2.0 * r_px * (sweep.abs() / (2.0 * chords)).sin(),
+                    0.0,
+                );
+            }
+        }
         let mut previous = point(0);
         for i in 1..=n {
             let next = point(i);
@@ -670,20 +725,23 @@ impl<S: Sink> Tracer<'_, S> {
     fn segment(&mut self, a: (f64, f64), b: (f64, f64)) {
         let pad = PAD_PX;
         let visible = clip(a, b, -pad, -pad, self.width + pad, self.height + pad);
-        if !self.linetype.is_empty() && !self.legacy_dashed {
+        if let Some(fit) = self
+            .fit
+            .filter(|_| !self.linetype.is_empty() && !self.legacy_dashed)
+        {
             let mut parts = Vec::new();
-            let mut phase = self.linetype_phase;
-            super::linetype::split_segment_with_markers(
+            super::linetype::split_fitted(
                 a,
                 b,
+                self.run_at,
+                &fit,
                 &self.linetype,
                 self.linetype_scale,
-                &mut phase,
                 visible,
                 &self.marker_indices,
                 |part| parts.push(part),
             );
-            self.linetype_phase = phase;
+            self.run_at += (b.0 - a.0).hypot(b.1 - a.1);
             for part in parts {
                 match part {
                     super::linetype::PatternPart::Dash(start, end) => self.stroke(

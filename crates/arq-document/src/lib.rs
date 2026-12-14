@@ -91,7 +91,10 @@ pub use change::{Change, ChangeSet};
 pub use combining::{Combination, Combined};
 pub use dependency_graph::{DependencyGraph, DependencyGraphError, DependencyNode};
 pub use document::Document;
-pub use drawing::{CIRCLE_SEGMENTS, DrawItem, LineStyle, Shape, SpaceConic, SpaceItem, SpacePath};
+pub use drawing::{
+    CIRCLE_SEGMENTS, DrawItem, LineStyle, RunPart, Shape, SpaceConic, SpaceItem, SpacePath,
+    join_run,
+};
 pub use entities::EntityStyle;
 pub use entity::{Color, Entity, EntityId, PlanGeometry, PolylineStyle, TextData};
 pub use error::{DocumentError, DocumentResult};

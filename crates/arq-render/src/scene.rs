@@ -515,14 +515,17 @@ fn projected(items: &[SpaceItem], projection: &Projection) -> Vec<DrawItem> {
                 shape: Shape::Ellipse(ellipse),
                 color: item.color,
                 linetype: None,
+                run: None,
             });
             continue;
         }
+        let pieces = out.len();
         let mut push = |shape| {
             out.push(DrawItem {
                 shape,
                 color: item.color,
                 linetype: None,
+                run: None,
             })
         };
         // Point by point, without collecting them: an orbit projects every
@@ -555,6 +558,8 @@ fn projected(items: &[SpaceItem], projection: &Projection) -> Vec<DrawItem> {
         if let (false, Some(p)) = (any_segment, first) {
             push(Shape::Point(p));
         }
+        // A polyline cut in segments: its linetype fitted to it whole.
+        arq_core::join_run(&mut out[pieces..]);
     }
     out
 }
