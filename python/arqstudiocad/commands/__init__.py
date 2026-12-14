@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
+from arqstudiocad.commands.aliases import AliasRow, AliasSettings
 from arqstudiocad.core import CadBlockData, CadChangeSet, CadDocument, CadError, CadUnits
 from arqstudiocad.currencies import CurrencyRegister
 from arqstudiocad.events import (
@@ -37,7 +38,7 @@ from arqstudiocad.events import (
     WorkFinished,
     WorkStarted,
 )
-from arqstudiocad.i18n import fold_name, localized_commands, tr
+from arqstudiocad.i18n import current_language, fold_name, localized_commands, tr
 from arqstudiocad.points import (
     SPATIAL_SNAPS,
     PointSyntaxError,
@@ -708,6 +709,8 @@ class CommandRegistry:
     def __init__(self, commands: Iterable[Command] = ()) -> None:
         self._commands: dict[str, Command] = {}
         self._lookup: dict[str, Command] = {}
+        #: The user's aliases and the built-in ones turned off (ADR 0055 D4).
+        self._aliases = AliasSettings()
         for command in commands:
             self.register(command)
 
@@ -732,11 +735,92 @@ class CommandRegistry:
         key = fold_name(typed)
         if key.startswith("_"):
             return self._lookup.get(key[1:])
+        mine = self._aliases.user.get(key)
+        if mine is not None and mine in self._commands:
+            return self._commands[mine]
+        if key in self._aliases.disabled and key not in self._commands:
+            return None
         found = self._lookup.get(key)
         if found is None:
             english = localized_commands().get(key)
             found = None if english is None else self._commands.get(english)
         return found
+
+    # The user's aliases (ADR 0055 D4)
+
+    @property
+    def alias_settings(self) -> AliasSettings:
+        """The user's aliases and the built-in ones turned off."""
+        return self._aliases
+
+    def set_alias_settings(self, settings: AliasSettings) -> None:
+        """Uses ``settings`` from now on. A user alias of a command that is
+        not registered is ignored; so is turning off a command's name,
+        which is not an alias."""
+        user = {
+            alias: command
+            for alias, command in settings.user.items()
+            if command in self._commands and alias not in self._commands
+        }
+        disabled = frozenset(a for a in settings.disabled if a not in self._commands)
+        self._aliases = AliasSettings(user, disabled)
+
+    def command_names(self) -> list[str]:
+        """Every command's English name, sorted."""
+        return sorted(command.name for command in self._commands.values())
+
+    def alias_rows(self, settings: AliasSettings | None = None) -> list[AliasRow]:
+        """Every alias, the built-in ones (each command's English aliases,
+        then the active language's names) and the user's, as the Command
+        Aliases page lists them, with ``settings`` (else those in use). A
+        built-in alias the user's replaces, or that is turned off, is
+        listed as not working."""
+        chosen = self._aliases if settings is None else settings
+        mine = {a: c for a, c in chosen.user.items() if c in self._commands}
+        rows = []
+        for command in self._commands.values():
+            for alias in command.aliases:
+                key = fold_name(alias)
+                works = key not in chosen.disabled and key not in mine
+                rows.append(AliasRow(key, command.name, "en", False, works))
+        language = current_language()
+        for name, english in localized_commands().items():
+            key = fold_name(name)
+            if english not in self._commands or key in self._lookup:
+                continue
+            works = key not in chosen.disabled and key not in mine
+            rows.append(AliasRow(key, english, language, False, works))
+        rows += [AliasRow(alias, command, "", True) for alias, command in mine.items()]
+        return rows
+
+    def alias_problem(
+        self,
+        alias: str,
+        command: str,
+        replacing: str | None = None,
+        settings: AliasSettings | None = None,
+    ) -> str | None:
+        """Why ``alias`` cannot be a user alias of ``command`` (an English
+        name), or None if it can, with ``settings`` (else those in use).
+        ``replacing``: the user alias being edited, which may keep its
+        name."""
+        chosen = self._aliases if settings is None else settings
+        key = fold_name(alias)
+        bare = key.removeprefix("-")
+        if not key or not bare.isascii() or not bare.replace("_", "").isalnum():
+            return tr("An alias is letters, digits and underscores, as a command's name.")
+        if bare.startswith("_"):
+            return tr("An alias cannot start with an underscore.")
+        if fold_name(command) not in self._commands:
+            return tr("There is no command {command}.").format(command=command)
+        if key in self._commands:
+            return tr("{alias} is the name of a command.").format(alias=key)
+        other = chosen.user.get(key)
+        if other is not None and key != (fold_name(replacing) if replacing else None):
+            return tr("{alias} is already a user alias of {command}.").format(
+                alias=key, command=other
+            )
+        return None
 
     def names(self) -> list[str]:
         """Every command name and alias, the active language's too, sorted,
@@ -746,7 +830,9 @@ class CommandRegistry:
             for name, english in localized_commands().items()
             if english in self._commands and name not in self._lookup
         }
-        return sorted(self._lookup.keys() | localized)
+        shown = (self._lookup.keys() | localized) - (self._aliases.disabled - self._commands.keys())
+        mine = {a for a, c in self._aliases.user.items() if c in self._commands}
+        return sorted(shown | mine)
 
 
 @dataclass(slots=True)

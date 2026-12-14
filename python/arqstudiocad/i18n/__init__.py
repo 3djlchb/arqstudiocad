@@ -158,6 +158,14 @@ def available_languages() -> list[LanguagePack]:
     return sorted(_installed().values(), key=lambda pack: pack.name.casefold())
 
 
+def language_name(code: str) -> str:
+    """An installed language's own name (English for ``en``), else its code."""
+    if code == SOURCE_LANGUAGE:
+        return "English"
+    pack = _installed().get(code)
+    return pack.name if pack is not None else code
+
+
 def set_language(code: str) -> bool:
     """Make `code` the active language. Returns False if it is not installed."""
     global _active
