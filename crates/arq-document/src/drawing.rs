@@ -272,9 +272,12 @@ struct Painter<'a> {
     every_layer: bool,
     /// Where what is drawn goes placed in space, when it is wanted there.
     space: Option<RefCell<Vec<SpaceItem>>>,
-    /// Where the faces go, in the shaded visual styles (ADR 0057): an
-    /// entity with faces shows them alone, without its lines.
+    /// Where the faces go, in the shaded visual styles (ADR 0057). The
+    /// entity's lines are placed in space too, as ever: they pick it.
     faces: Option<RefCell<Vec<crate::faces::FaceItem>>>,
+    /// Inside an entity that gave its faces: what it draws in parts gives
+    /// none again.
+    faces_given: std::cell::Cell<bool>,
     references: Option<RefCell<Vec<(arq_geometry::snap::SnapKind, Point3)>>>,
 }
 
@@ -433,7 +436,8 @@ impl Document {
 
     /// What every model-space entity draws placed in space and the faces it
     /// shows, in drawing order, for the shaded visual styles (ADR 0057): an
-    /// entity with faces shows them alone, without its lines.
+    /// entity with faces is shaded by them alone, its lines only picking
+    /// it; one without is drawn by its lines.
     pub fn shaded_all(&self) -> Vec<(EntityId, Vec<SpaceItem>, Vec<crate::faces::FaceItem>)> {
         let painter = Painter::shaded(self);
         self.cad()
@@ -512,6 +516,7 @@ impl<'a> Painter<'a> {
             every_layer: false,
             space: None,
             faces: None,
+            faces_given: std::cell::Cell::new(false),
             references: None,
         }
     }
@@ -699,14 +704,31 @@ impl<'a> Painter<'a> {
         }
         let color = self.resolve_color(color_from_codec(e.as_entity().color()), layer, ctx);
         if let Some(faces) = &self.faces
+            && !self.faces_given.get()
             && let Some(found) = self.faces_of(e, ctx)
         {
             faces.borrow_mut().push(crate::faces::FaceItem {
                 faces: found,
                 color,
             });
+            self.faces_given.set(true);
+            self.emit_lines(e, ctx, out, layer, color);
+            self.faces_given.set(false);
             return;
         }
+        self.emit_lines(e, ctx, out, layer, color);
+    }
+
+    /// What `e` draws as lines, on `layer` in `color`: in plan into `out`,
+    /// or placed in space.
+    fn emit_lines(
+        &self,
+        e: &EntityType,
+        ctx: &Context,
+        out: &mut Vec<DrawItem>,
+        layer: &str,
+        color: Color,
+    ) {
         if let Some(space) = &self.space
             && let Some(paths) = self.own_points(e, ctx)
         {

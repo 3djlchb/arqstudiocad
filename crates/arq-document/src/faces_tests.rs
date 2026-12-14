@@ -26,6 +26,14 @@ fn engine(entities: Vec<EntityType>) -> Document {
     Document::from_engine(cad)
 }
 
+/// Every polyline in space of the whole drawing.
+fn in_space(doc: &Document) -> Vec<SpaceItem> {
+    doc.space_drawing_all()
+        .into_iter()
+        .flat_map(|(_, items)| items)
+        .collect()
+}
+
 /// The lines and faces of the whole drawing in the shaded styles.
 fn shaded(doc: &Document) -> (Vec<SpaceItem>, Vec<FaceItem>) {
     let mut lines = Vec::new();
@@ -71,7 +79,7 @@ fn a_solid_shows_its_faces_and_no_lines() {
     // A box 2 × 4 × 10: 2 (8 + 20 + 40) = 136.
     let doc = engine(vec![box_solid([0.0, 0.0, 5.0], 2.0, 4.0, 10.0)]);
     let (lines, faces) = shaded(&doc);
-    assert!(lines.is_empty(), "its edges are not drawn in Shaded");
+    assert_eq!(lines, in_space(&doc), "its edges, to pick it by");
     assert_eq!(faces.len(), 1);
     assert!((area(&faces, true) - 136.0).abs() < 1e-9);
     let f = &faces[0].faces;
@@ -96,7 +104,7 @@ fn a_solid_in_a_block_is_shaded_where_its_reference_puts_it() {
         .insert_block("CAJA", Point2::new(100.0, 0.0).unwrap(), 1.0, 0.0)
         .unwrap();
     let (lines, faces) = doc.shaded(placed).unwrap();
-    assert!(lines.is_empty());
+    assert_eq!(lines, doc.space_drawing(placed).unwrap());
     let xs: Vec<f64> = faces[0].faces.points.iter().map(|p| p.x()).collect();
     assert!(xs.iter().all(|&x| (99.0..=101.0).contains(&x)), "{xs:?}");
     assert!((area(&faces, true) - 136.0).abs() < 1e-9);
@@ -134,11 +142,11 @@ fn a_3dface_is_two_triangles_or_one() {
         v(0.0, 2.0, 0.0),
         v(0.0, 2.0, 0.0),
     );
-    let (lines, faces) = shaded(&engine(vec![
+    let faces = shaded(&engine(vec![
         EntityType::Face3D(square),
         EntityType::Face3D(triangle),
-    ]));
-    assert!(lines.is_empty());
+    ]))
+    .1;
     assert_eq!(faces[0].faces.triangles.len(), 2);
     assert_eq!(faces[1].faces.triangles.len(), 1);
     assert!((area(&faces[..1], true) - 1.0).abs() < 1e-12);
@@ -198,7 +206,10 @@ fn meshes_show_their_faces() {
         EntityType::Mesh(mesh),
     ]))
     .1;
-    let areas: Vec<f64> = faces.iter().map(|f| area(std::slice::from_ref(f), true)).collect();
+    let areas: Vec<f64> = faces
+        .iter()
+        .map(|f| area(std::slice::from_ref(f), true))
+        .collect();
     assert_eq!(areas, [1.0, 2.0, 4.0]);
     // Closed in M: the last row joins the first, a strip folded back.
     grid.flags |= PolygonMeshFlags::CLOSED_M;
@@ -212,12 +223,11 @@ fn a_thickness_raises_walls_and_closed_outlines_are_capped() {
     let mut wall = Line::from_points(v(0.0, 0.0, 0.0), v(4.0, 0.0, 0.0));
     wall.thickness = 3.0;
     let plain = Line::from_points(v(0.0, 0.0, 0.0), v(4.0, 0.0, 0.0));
-    let (lines, faces) = shaded(&engine(vec![
-        EntityType::Line(wall),
-        EntityType::Line(plain),
-    ]));
-    assert_eq!(lines.len(), 1, "the plain line alone");
-    assert!((area(&faces, true) - 12.0).abs() < 1e-12);
+    let doc = engine(vec![EntityType::Line(wall), EntityType::Line(plain)]);
+    let all = doc.shaded_all();
+    assert_eq!(all[0].2.len(), 1, "the wall");
+    assert!(all[1].2.is_empty(), "the plain line has none");
+    assert!((area(&all[0].2, true) - 12.0).abs() < 1e-12);
 
     // A circle of radius 1 and 2 up: 2 π · 2 + 2 π, flattened.
     let mut circle = Circle::new();
@@ -256,14 +266,6 @@ fn a_wide_polyline_shows_its_band() {
     pl.add_point_with_bulge(Vector2::new(0.0, 0.0), 0.0);
     pl.add_point_with_bulge(Vector2::new(4.0, 0.0), 0.0);
     pl.constant_width = 1.0;
-    let (lines, faces) = shaded(&engine(vec![EntityType::LwPolyline(pl)]));
-    assert!(lines.is_empty());
+    let faces = shaded(&engine(vec![EntityType::LwPolyline(pl)])).1;
     assert!((area(&faces, true) - 4.0).abs() < 1e-12);
-}
-
-#[test]
-fn the_wireframe_styles_see_no_change() {
-    let doc = engine(vec![box_solid([0.0, 0.0, 5.0], 2.0, 4.0, 10.0)]);
-    let all = doc.space_drawing_all();
-    assert!(!all[0].1.is_empty(), "the edges, as before");
 }
