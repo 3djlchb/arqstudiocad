@@ -7,6 +7,7 @@ keeps its own arrangement. The current discipline and layout are remembered.
 "Reset layout" puts panels and toolbars back where they start.
 """
 
+import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
@@ -17,7 +18,14 @@ from PySide6.QtWidgets import QMainWindow, QMenu, QToolBar, QToolButton
 from arqstudiocad.i18n import tr
 from arqstudiocad.ui.command_icons import SMALL_ICON
 from arqstudiocad.ui.ribbon import ControlFactory, PanelFactory, Ribbon
-from arqstudiocad.workspaces import LAYOUTS, Discipline, Layout, WorkspaceRegistry, layout_title
+from arqstudiocad.workspaces import (
+    LAYOUTS,
+    Arrangement,
+    Discipline,
+    Layout,
+    WorkspaceRegistry,
+    layout_title,
+)
 
 DISCIPLINE_SETTING = "workspace/discipline"
 
@@ -46,6 +54,37 @@ def tab_order_setting(discipline: str) -> str:
     """The user's order of ``discipline``'s ribbon tabs, names separated by
     commas (RIBBONTABS, maintainer 2026-12-07); none: the default order."""
     return f"workspace/{discipline}/ribbon_tabs"
+
+
+def tab_arrangement_setting(discipline: str, tab: str) -> str:
+    """The user's placing of the buttons of ``discipline``'s ribbon tab
+    ``tab`` (Interface Settings, ADR 0055 D3), as JSON: a list of each
+    group's name and its buttons; none: the discipline's own."""
+    return f"workspace/{discipline}/ribbon_tab/{tab}"
+
+
+def read_arrangement(value: object) -> Arrangement | None:
+    """An arrangement read back from the settings; None if it is not one."""
+    if not isinstance(value, str):
+        return None
+    try:
+        data = json.loads(value)
+    except ValueError:
+        return None
+    if not isinstance(data, list):
+        return None
+    groups = []
+    for entry in data:
+        if (
+            not isinstance(entry, list)
+            or len(entry) != 2
+            or not isinstance(entry[0], str)
+            or not isinstance(entry[1], list)
+            or not all(isinstance(name, str) for name in entry[1])
+        ):
+            return None
+        groups.append((entry[0], tuple(entry[1])))
+    return tuple(groups)
 
 
 @dataclass
@@ -231,6 +270,26 @@ class WorkspaceSwitcher:
         if built is not None and built.ribbon is not None:
             built.ribbon.set_order(names)
 
+    def tab_arrangement(self, discipline: str, tab: str) -> Arrangement | None:
+        """The user's placing of the buttons of ``discipline``'s ribbon tab
+        ``tab``; None for the discipline's own."""
+        return read_arrangement(self._setting(tab_arrangement_setting(discipline, tab)))
+
+    def set_tab_arrangement(
+        self, discipline: str, tab: str, arrangement: Arrangement | None
+    ) -> None:
+        """Places the buttons of ``discipline``'s ribbon tab ``tab`` as
+        ``arrangement`` and remembers it; None: back to the discipline's."""
+        if self._settings is not None:
+            key = tab_arrangement_setting(discipline, tab)
+            if arrangement is None:
+                self._settings.remove(key)
+            else:
+                self._settings.setValue(key, json.dumps([[g, list(n)] for g, n in arrangement]))
+        built = self._built.get(discipline)
+        if built is not None and built.ribbon is not None:
+            built.ribbon.set_arrangement(tab, arrangement)
+
     def widgets(self, discipline: str) -> DisciplineWidgets | None:
         """What was built for ``discipline``, if it has been shown."""
         return self._built.get(discipline)
@@ -278,6 +337,11 @@ class WorkspaceSwitcher:
                 order=self.tab_order(discipline.name),
                 controls=self._controls,
                 panels=self._panels,
+                arrangements={
+                    tab.name: arranged
+                    for tab in discipline.ribbon
+                    if (arranged := self.tab_arrangement(discipline.name, tab.name)) is not None
+                },
             )
             built.ribbon.set_context(self.context)
             bar = QToolBar(self._window)

@@ -53,11 +53,14 @@ from arqstudiocad.workspaces import (
     CONTROL_PREFIX,
     MENU_PREFIX,
     PANEL_PREFIX,
+    Arrangement,
     Discipline,
     DropDown,
     Panel,
     RibbonGroup,
     RibbonTab,
+    Title,
+    arranged_tab,
     ordered_tabs,
 )
 
@@ -314,6 +317,8 @@ class RibbonGroupWidget(QFrame):
         self._titled: list[tuple[QToolButton, DropDown | Panel]] = []
         #: The panel buttons: their menus offer no actions.
         self._panel_buttons: list[QToolButton] = []
+        #: The command buttons with a name of their own on the ribbon.
+        self._named: list[tuple[QToolButton, Title]] = []
         col, row = 0, 0
         for name in group.commands:
             if name.startswith(CONTROL_PREFIX):
@@ -339,6 +344,9 @@ class RibbonGroupWidget(QFrame):
                 button = self._panel_button(spec, panel_factory, actions, name in group.large)
             else:
                 button = self._button(name, group.dropdown(name), actions, name in group.large)
+                own = group.button_title(name)
+                if own is not None:
+                    self._named.append((button, own))
             has_icon = not button.icon().isNull()
             if name in group.large:
                 if row:  # a large button starts a column of its own
@@ -445,6 +453,12 @@ class RibbonGroupWidget(QFrame):
             retranslate = getattr(control, "retranslate", None)
             if callable(retranslate):
                 retranslate()
+        for button, title in self._named:
+            if isinstance(button, LargeButton):
+                button.set_name(title())
+            else:
+                button.setText(title())
+                button.setAccessibleName(title())
         for button, dropdown in self._titled:
             assert dropdown.title is not None
             if isinstance(button, LargeButton):
@@ -502,34 +516,78 @@ class Ribbon(QTabWidget):
         order: tuple[str, ...] = (),
         controls: Mapping[str, ControlFactory] | None = None,
         panels: Mapping[str, PanelFactory] | None = None,
+        arrangements: Mapping[str, Arrangement] | None = None,
     ) -> None:
+        """``arrangements``: the user's placing of a tab's buttons, by tab
+        name (ADR 0055 D3); a tab without one shows the discipline's."""
         super().__init__(parent)
         self.discipline = discipline
         self.setObjectName(f"ribbon_{discipline.name}")
         self.setDocumentMode(True)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
-        self.groups: list[RibbonGroupWidget] = []
+        self._actions = actions
+        self._controls = controls
+        self._panels = panels
+        self._tab_groups: dict[str, list[RibbonGroupWidget]] = {}
         self._pages: dict[str, RibbonPage] = {}
         for tab in discipline.ribbon:
-            page = QWidget()
-            page.setObjectName(f"ribbon_tab_{tab.name}")
-            row = QHBoxLayout(page)
-            row.setContentsMargins(2, 2, 2, 2)
-            # Groups side by side, as the mockup's (ADR 0049): the Home tab
-            # fits 1366 px in English and Spanish (brief §8).
-            row.setSpacing(GROUP_GAP)
-            for group in tab.groups:
-                widget = RibbonGroupWidget(group, actions, controls, panels)
-                row.addWidget(widget)
-                self.groups.append(widget)
-            row.addStretch(1)
-            self._pages[tab.name] = RibbonPage(page)
+            arrangement = (arrangements or {}).get(tab.name)
+            self._pages[tab.name] = self._page(tab, arrangement)
         #: The tabs as shown, in the user's order.
         self.tabs: tuple[RibbonTab, ...] = ()
         self._context: str | None = None
         self._folded = False
         self.tabBar().tabBarDoubleClicked.connect(self._on_double_click)
         self.set_order(order)
+
+    @property
+    def groups(self) -> list[RibbonGroupWidget]:
+        """Every tab's groups as shown, tab by tab in the discipline's
+        order."""
+        return [group for tab in self.discipline.ribbon for group in self._tab_groups[tab.name]]
+
+    def tab_groups(self, name: str) -> list[RibbonGroupWidget]:
+        """Tab ``name``'s groups as shown."""
+        return list(self._tab_groups[name])
+
+    def set_arrangement(self, name: str, arrangement: Arrangement | None) -> None:
+        """Shows tab ``name``'s buttons as ``arrangement`` places them
+        (ADR 0055 D3), or as the discipline does for ``None``; the tab in
+        front stays in front."""
+        tab = next(tab for tab in self.discipline.ribbon if tab.name == name)
+        old = self._pages[name]
+        page = self._page(tab, arrangement)
+        self._pages[name] = page
+        index = self.indexOf(old)
+        if index >= 0:
+            current = self.currentIndex()
+            self.blockSignals(True)
+            self.removeTab(index)
+            self.insertTab(index, page, "")
+            self.setCurrentIndex(current)
+            self.blockSignals(False)
+            self.retranslate()
+            self.set_context(self._context)
+        old.deleteLater()
+
+    def _page(self, tab: RibbonTab, arrangement: Arrangement | None) -> "RibbonPage":
+        """Tab ``tab``'s page, its groups side by side."""
+        shown = tab if arrangement is None else arranged_tab(tab, arrangement)
+        page = QWidget()
+        page.setObjectName(f"ribbon_tab_{tab.name}")
+        row = QHBoxLayout(page)
+        row.setContentsMargins(2, 2, 2, 2)
+        # Groups side by side, as the mockup's (ADR 0049): the Home tab
+        # fits 1366 px in English and Spanish (brief §8).
+        row.setSpacing(GROUP_GAP)
+        widgets = []
+        for group in shown.groups:
+            widget = RibbonGroupWidget(group, self._actions, self._controls, self._panels)
+            row.addWidget(widget)
+            widgets.append(widget)
+        row.addStretch(1)
+        self._tab_groups[tab.name] = widgets
+        return RibbonPage(page)
 
     def set_order(self, names: tuple[str, ...]) -> None:
         """Shows the tabs in the user's order (:func:`ordered_tabs`),

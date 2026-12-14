@@ -258,8 +258,8 @@ class FakeUi:
         self.asked.append("drafting settings")
         return True
 
-    def show_ribbon_tab_order(self) -> bool:
-        self.asked.append("ribbon tab order")
+    def show_interface_settings(self, page: str = "") -> bool:
+        self.asked.append(f"interface settings {page}".strip())
         return True
 
 

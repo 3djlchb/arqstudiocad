@@ -266,7 +266,9 @@ table, drop-downs included, and the tabs' order is the user's:
 - A **Manage** tab comes last, before contextual tabs. Its Interface group
   holds the commands that arrange the interface. The first one is
   **Configuration**, a list whose first item is **Ribbon Tab Order…**
-  (`RIBBONTABS`).
+  (`RIBBONTABS`). *Since ADR 0055 (2026-12-13), Configuration is a button
+  that opens Interface Settings (`CUI`), and `RIBBONTABS` opens its Ribbon
+  Tabs page, where the tabs are ordered as below.*
 - `RIBBONTABS` lists the discipline's tabs. The user moves them with Move
   Up and Move Down or by dragging, or restores the Default Order. OK
   applies the new order at once and keeps the tab in front.

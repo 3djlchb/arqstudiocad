@@ -493,9 +493,10 @@ class UiServices(Protocol):
         until it closes; False if there is none."""
         ...
 
-    def show_ribbon_tab_order(self) -> bool:
-        """Opens the ribbon's tab order (RIBBONTABS) until it closes; False
-        if there is none (no ribbon, or no window)."""
+    def show_interface_settings(self, page: str = "") -> bool:
+        """Opens Interface Settings (CUI, ADR 0055) until it closes, at
+        ``page`` (``"ribbon_tabs"`` for RIBBONTABS), at its first page for
+        ``""``; False if there is none (no ribbon, or no window)."""
         ...
 
 

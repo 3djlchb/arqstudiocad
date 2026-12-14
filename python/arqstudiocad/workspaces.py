@@ -9,7 +9,7 @@ here: discipline plugins declare theirs the same way.
 """
 
 from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal, get_args
 
 from arqstudiocad.i18n import tr
@@ -115,6 +115,9 @@ class RibbonGroup:
     control_widths: tuple[tuple[str, int], ...] = ()
     #: The :data:`PANEL_PREFIX` buttons, each named in ``commands``.
     panels: tuple[Panel, ...] = ()
+    #: A command button's own name on the ribbon, where it differs from its
+    #: menu label (Configuration for CUI, ADR 0055 D1).
+    titles: tuple[tuple[str, Title], ...] = ()
 
     def __post_init__(self) -> None:
         for panel in self.panels:
@@ -130,6 +133,11 @@ class RibbonGroup:
                 raise ValueError(f"button {name!r} of {self.name!r} has no panel")
             if name.startswith(CONTROL_PREFIX) and name in self.large:
                 raise ValueError(f"control {name!r} of {self.name!r} is one row high")
+        for name, _title in self.titles:
+            if name not in self.commands or name.startswith(
+                (MENU_PREFIX, CONTROL_PREFIX, PANEL_PREFIX)
+            ):
+                raise ValueError(f"{name!r} is not a command button of {self.name!r}")
         for name, width in self.control_widths:
             if not name.startswith(CONTROL_PREFIX) or name not in self.commands:
                 raise ValueError(f"{name!r} is not a control of {self.name!r}")
@@ -143,6 +151,10 @@ class RibbonGroup:
     def panel(self, name: str) -> Panel | None:
         """The panel of button ``name``, if it opens one."""
         return next((p for p in self.panels if p.name == name), None)
+
+    def button_title(self, name: str) -> Title | None:
+        """Button ``name``'s own name on the ribbon, if the group gives one."""
+        return dict(self.titles).get(name)
 
     def control_width(self, name: str) -> int | None:
         """The width of control ``name``, if the group gives one."""
@@ -228,6 +240,70 @@ def ordered_tabs(discipline: Discipline, names: Iterable[str] = ()) -> tuple[Rib
             chosen.append(tab)
     chosen += [tab for tab in fixed if tab.name in by_name]
     return (*chosen, *(tab for tab in discipline.ribbon if tab.context is not None))
+
+
+#: A ribbon tab's buttons as the user placed them (Interface Settings,
+#: ADR 0055 D3): each group's name and its buttons, in order.
+Arrangement = tuple[tuple[str, tuple[str, ...]], ...]
+
+
+def tab_arrangement(tab: RibbonTab) -> Arrangement:
+    """``tab``'s buttons as the discipline places them."""
+    return tuple((group.name, group.commands) for group in tab.groups)
+
+
+def placed_buttons(tab: RibbonTab, arrangement: Arrangement) -> Arrangement:
+    """Every group of ``tab``, in its order, with the buttons
+    ``arrangement`` places in it, as :func:`arranged_tab` places them; a
+    group may be left with none."""
+    owner = {name for group in tab.groups for name in group.commands}
+    placed: dict[str, list[str]] = {group.name: [] for group in tab.groups}
+    seen: set[str] = set()
+    for group_name, names in arrangement:
+        if group_name not in placed:
+            continue
+        for name in names:
+            if name in owner and name not in seen:
+                placed[group_name].append(name)
+                seen.add(name)
+    for group in tab.groups:
+        placed[group.name] += [name for name in group.commands if name not in seen]
+    return tuple((group.name, tuple(placed[group.name])) for group in tab.groups)
+
+
+def arranged_tab(tab: RibbonTab, arrangement: Arrangement) -> RibbonTab:
+    """``tab`` with its buttons where ``arrangement`` puts them, each only
+    within its own tab (ADR 0055 D3): a button keeps its size, drop-down
+    list, panel and width in whichever group it goes. A button the
+    arrangement leaves out (one added since) comes last in its own group;
+    unknown names, other tabs' buttons, repeated ones and unknown groups
+    are ignored. A group left with no button is not shown."""
+    owner = {name: group for group in tab.groups for name in group.commands}
+    placed = dict(placed_buttons(tab, arrangement))
+    groups = []
+    for group in tab.groups:
+        names = placed[group.name]
+        if not names:
+            continue
+        dropdowns = (owner[name].dropdown(name) for name in names)
+        panels = (owner[name].panel(name) for name in names)
+        widths = ((name, owner[name].control_width(name)) for name in names)
+        groups.append(
+            replace(
+                group,
+                commands=names,
+                large=frozenset(name for name in names if name in owner[name].large),
+                dropdowns=tuple(d for d in dropdowns if d is not None),
+                panels=tuple(p for p in panels if p is not None),
+                control_widths=tuple((n, w) for n, w in widths if w is not None),
+                titles=tuple(
+                    (name, title)
+                    for name in names
+                    if (title := owner[name].button_title(name)) is not None
+                ),
+            )
+        )
+    return replace(tab, groups=tuple(groups))
 
 
 def layout_title(layout: Layout) -> str:
@@ -430,8 +506,8 @@ CAD = Discipline(
         ),
         # Tools that manage the drawing (ADR 0053 D6, maintainer
         # 2026-12-12: Units now; Limits, Purge and Rename later) and the
-        # interface itself (maintainer, 2026-12-07): Configuration, whose
-        # first item orders the ribbon's tabs.
+        # interface itself: Configuration opens Interface Settings (ADR
+        # 0055 D1; before, a list whose item ordered the tabs).
         RibbonTab(
             "manage",
             lambda: tr("Manage"),
@@ -442,13 +518,9 @@ CAD = Discipline(
                 RibbonGroup(
                     "interface",
                     lambda: tr("Interface"),
-                    ("menu:settings",),
-                    large=frozenset({"menu:settings"}),
-                    dropdowns=(
-                        DropDown(
-                            "menu:settings", ("RIBBONTABS",), title=lambda: tr("Configuration")
-                        ),
-                    ),
+                    ("CUI",),
+                    large=frozenset({"CUI"}),
+                    titles=(("CUI", lambda: tr("Configuration")),),
                 ),
             ),
         ),

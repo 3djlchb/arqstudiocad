@@ -57,14 +57,14 @@ class QtUiServices:
         settings: QSettings | None = None,
         options: Callable[[], bool] | None = None,
         drafting_settings: Callable[[], bool] | None = None,
-        ribbon_tab_order: Callable[[], bool] | None = None,
+        interface_settings: Callable[[str], bool] | None = None,
     ) -> None:
         self._parent = parent
         self._views = views
         self._panels = panels
         self._options = options
         self._drafting_settings = drafting_settings
-        self._ribbon_tab_order = ribbon_tab_order
+        self._interface_settings = interface_settings
         self._settings = settings
         self.last_folder = ""
 
@@ -320,8 +320,8 @@ class QtUiServices:
     def show_drafting_settings(self) -> bool:
         return self._drafting_settings is not None and self._drafting_settings()
 
-    def show_ribbon_tab_order(self) -> bool:
-        return self._ribbon_tab_order is not None and self._ribbon_tab_order()
+    def show_interface_settings(self, page: str = "") -> bool:
+        return self._interface_settings is not None and self._interface_settings(page)
 
     def show_linetype_manager(
         self, document: CadDocument, report: Callable[[CadChangeSet], object]

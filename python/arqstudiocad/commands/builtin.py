@@ -393,10 +393,19 @@ def drafting_settings(ctx: CommandContext) -> CommandScript:
 
 
 def ribbon_tabs(ctx: CommandContext) -> CommandScript:
-    """Opens the ribbon's tab order (the Manage tab's Configuration, maintainer
-    2026-12-07): the user orders the tabs, kept in their settings."""
-    if ctx.ui is None or not ctx.ui.show_ribbon_tab_order():
+    """Opens Interface Settings at its Ribbon Tabs page (ADR 0055 D1): the
+    user orders the tabs and places their buttons, kept in their settings."""
+    if ctx.ui is None or not ctx.ui.show_interface_settings("ribbon_tabs"):
         raise CommandCancelledError(tr("The ribbon's tab order is not available here."))
+    return
+    yield
+
+
+def interface_settings(ctx: CommandContext) -> CommandScript:
+    """Opens Interface Settings (ADR 0055): the Manage tab's Configuration
+    and Tools > Interface Settings."""
+    if ctx.ui is None or not ctx.ui.show_interface_settings():
+        raise CommandCancelledError(tr("Interface Settings is not available here."))
     return
     yield
 
@@ -452,6 +461,7 @@ BUILTIN_COMMANDS = (
     # AutoCAD's OSNAP opens the same window at its Object Snap tab.
     Command("DSETTINGS", drafting_settings, ("DS", "SE", "OS", "OSNAP")),
     Command("RIBBONTABS", ribbon_tabs),
+    Command("CUI", interface_settings),
     Command("MENUBAR", menubar),
     Command("IDPOINT", id_, ("ID",)),
     Command("DISTANCE", dist, ("DI", "DIST")),
