@@ -597,3 +597,19 @@ current. The [correction](testing/dwg-vport-order.md) in fork `96a089e`
 reads the table in VPORT_CONTROL's order, as DXF keeps it. The corpus's 21
 DWGs read the same; none is tiled, so AutoCAD's and ProgeCAD's order is
 still to check on the Windows laptop.
+
+### An associative network through DXF and back to DWG (2026-12-13)
+
+A drawing read from DXF has no DWG records to repeat, so `Surface.dwg`'s
+associative objects, saved as DXF and that DXF as DWG, were encoded anew,
+and ProgeCAD refused the result. The
+[correction](testing/surface-dxf-preservation.md#the-dxf-round-trip-2026-12-13)
+in fork `f85baa0` (immutable tag `arqstudiocad/on-e80876a-assoc-network-dxf`,
+stacked on `a36f572`) reads a DXF's classes first in its order and with its
+fields, writes associative references with AutoCAD's reference types, reads
+and writes the revolved action's final flag in DWG, and tags a generic ACIS
+attribute's enums and 64-bit value in SAB. ProgeCAD 2026 now opens that DWG
+with the original's entities and associative objects. Its AUDIT finds one
+error, the lofted surface's material: a surface's second ACIS body, its
+profile's edges, is not carried through DXF. The DXF's five AUDIT errors are
+ProgeCAD's own: its own DXF of the original gives the same five.

@@ -91,12 +91,82 @@ not stop an ordinary save.
 
 ## Still open, found on the way
 
-Both are the same with the previous pin (its DXF saved accepting the loss),
-so not this correction's; they are now reachable because the DXF save is no
-longer refused.
+Both were the same with the previous pin (its DXF saved accepting the loss),
+so not this correction's; they became reachable once the DXF save was no
+longer refused. The second is corrected below.
 
 - **Our DXF's AUDIT:** 5 errors, "Duplicate ownership of reference" for the
   five actions of the associative network `2DC` (`2DF`, `34E`, `367`, `412`,
   `50B`). The DWG save has none.
-- **DXF to DWG:** our DXF reopened and saved as DWG is refused by ProgeCAD
-  ("Object improperly read"), though our own read-back verifies it.
+- **DXF to DWG:** our DXF reopened and saved as DWG was refused by ProgeCAD
+  ("Object improperly read"), though our own read-back verified it.
+
+## The DXF round trip (2026-12-13)
+
+A drawing read from DXF has no DWG records to repeat, so its associative
+objects are encoded anew, and four faults showed. Our own read-back could
+not show them: our reader does not check a reference's type, and reads what
+our writer writes.
+
+Fork `f85baa0` (immutable tag `arqstudiocad/on-e80876a-assoc-network-dxf`,
+stacked on `a36f572`):
+
+| Fault | Red test | Fix |
+|---|---|---|
+| A DXF's classes renumbered in the held defaults' order | `de46453` | `5b4ad5c` |
+| Associative references written with other reference types | `bddc21e` | `6c0feae` |
+| The revolved action's final flag left out of DWG | `7d7ba53` | `95e8e9f` |
+| A generic ACIS attribute's enums and 64-bit value untagged in SAB | `0748207` | `d57a244` |
+
+- **Classes.** A DXF's classes were merged into the defaults the document
+  holds, in their order and with their fields. They are now read first, in
+  the file's order and with its fields, numbered from 500 as read; the
+  defaults the file does not name follow.
+- **Reference types.** As AutoCAD writes them: a path parameter owns its
+  parameters (hard owner, DXF 360); an edge parameter's parameter and a
+  surface action's surface dependency are soft pointers (DXF 330).
+- **The revolved action's final flag** (DXF 290, already written to DXF) is
+  read and written in DWG after its class version. A record written without
+  it, as our writer did before, still reads: the reader takes the flag only
+  when the record holds one more bit.
+- **SAB.** A generic attribute (`int64_attrib-name_attrib-gen-attrib`, an
+  `AcProfileEdgeIndex`) stores four enums before its name and a 64-bit value
+  after it. Converted from SAT, all five were written as 32-bit integers, and
+  ProgeCAD found the extruded, revolved and swept surfaces' modeler data
+  empty ("Data stream is empty") and removed it.
+
+Evidence:
+
+- **Fork:** nine new tests (three on classes, three reference types read
+  back from the written record, the flag kept in AC1018 and AC1032, a record
+  without it still read, the attribute's SAB tags) and two on the sample
+  (its classes in order through DXF; all five surfaces' SAB equal after
+  DWG → DXF → DWG); full default suite 4,000 passed, 0 failed, 100 ignored.
+  Nine sabotages, each caught by its test.
+- **Application:** Rust (1,441) and Python (2,178) suites; the codec
+  samples' eleven corpus tests; Autodesk's 18 samples round-tripped and
+  edited (only the condominium's five known boxes, NURBS solids).
+- **ProgeCAD 2026** (2026-12-13, the application's build): the four files
+  open; the 18 entities' and the nine associative objects' 280 captured
+  lines (`entget`, 16 decimals) equal the original's in each.
+
+| ProgeCAD 2026 | Opens | AUDIT errors | Captured lines unlike the original |
+|---|---|---|---|
+| Original | yes | 0 | — |
+| Our DWG 2004 | yes | 0 | 0 of 280 |
+| Our DXF 2004 | yes | 5 | 0 of 280 |
+| Our DXF saved as DWG 2004 | yes (refused before) | 1 | 0 of 280 |
+
+Still open:
+
+- **Our DXF's five AUDIT errors** are ProgeCAD's: its own DXF of the
+  original (AC1032, 2026-12-08), reopened, gives the same five on the same
+  actions. Nothing to correct in the codec.
+- **The lofted surface's material** (one error on the DXF saved as DWG:
+  `AcDbLoftedSurface(34D)`, material `35A` invalid, set to ByLayer). A
+  surface's second ACIS body, the profile's edges and curves
+  (`extra_acis_data`), is not written to DXF nor read from it, so the DWG
+  made from our DXF lacks it. Carrying it through DXF is a codec change of
+  its own.
+- ProgeCAD audits 203 objects in the DWG made from our DXF and 212 in our
+  direct DWG; not yet explained.
