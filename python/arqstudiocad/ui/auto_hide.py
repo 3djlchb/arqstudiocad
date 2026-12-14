@@ -17,6 +17,10 @@ back where it was; dragging and double-clicking the title still do too. A
 floating panel keeps its pin: unpinned, it rolls up to its title bar when
 the mouse leaves it and rolls down when the mouse comes back, as an
 AutoCAD palette set to auto-hide.
+
+A palette stacked in the column, not among tabs, shows an arrow before its
+name (Palette Settings, maintainer 2026-12-14): clicking it folds the
+palette to its title bar or opens it again; folded, it is still open.
 """
 
 from collections.abc import Callable, Iterable, Mapping
@@ -109,6 +113,28 @@ def mode_icon(floating: bool, color: QColor) -> QIcon:
     return QIcon(pixmap)
 
 
+def fold_icon(folded: bool, color: QColor) -> QIcon:
+    """A drawn arrow: down while the palette is open, right while folded."""
+    pixmap = QPixmap(16, 16)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(color)
+    points = (
+        [QPoint(5, 3), QPoint(12, 8), QPoint(5, 13)]
+        if folded
+        else [QPoint(3, 5), QPoint(13, 5), QPoint(8, 12)]
+    )
+    painter.drawPolygon(points)
+    painter.end()
+    return QIcon(pixmap)
+
+
+#: A widget's largest size, Qt's QWIDGETSIZE_MAX.
+WIDGET_SIZE_MAX = 16777215
+
+
 def is_vertical(side: Side) -> bool:
     return side in (Qt.DockWidgetArea.LeftDockWidgetArea, Qt.DockWidgetArea.RightDockWidgetArea)
 
@@ -124,6 +150,12 @@ class PanelTitleBar(QWidget):
         # 2026-12-01); the dock keeps its own title as written.
         self.title = QLabel(dock.windowTitle().upper())
         self.active = False
+        #: The arrow of a stacked palette, hidden for the others.
+        self.fold = QToolButton()
+        self.fold.setAutoRaise(True)
+        self.fold.setIconSize(QSize(12, 12))
+        self.fold.hide()
+        self.folded = False
         self.mode = QToolButton()
         self.mode.setAutoRaise(True)
         self.floating = dock.isFloating()
@@ -136,6 +168,7 @@ class PanelTitleBar(QWidget):
         row = QHBoxLayout(self)
         row.setContentsMargins(4, 1, 1, 1)
         row.setSpacing(0)
+        row.addWidget(self.fold)
         row.addWidget(self.title, 1)
         for button in (self.mode, self.pin, self.close_button):
             button.setIconSize(QSize(12, 12))
@@ -161,6 +194,11 @@ class PanelTitleBar(QWidget):
         self.pin.setIcon(pin_icon(pinned, QApplication.palette(self).windowText().color()))
         self.retranslate()
 
+    def set_folded(self, folded: bool) -> None:
+        self.folded = folded
+        self.fold.setIcon(fold_icon(folded, QApplication.palette(self).windowText().color()))
+        self.retranslate()
+
     def set_floating(self, floating: bool) -> None:
         self.floating = floating
         self.mode.setIcon(mode_icon(floating, QApplication.palette(self).windowText().color()))
@@ -170,6 +208,7 @@ class PanelTitleBar(QWidget):
         self.mode.setToolTip(tr("Dock") if self.floating else tr("Float"))
         self.pin.setToolTip(tr("Auto-hide") if self.pinned else tr("Keep open"))
         self.close_button.setToolTip(tr("Close"))
+        self.fold.setToolTip(tr("Expand") if self.folded else tr("Collapse"))
 
 
 class SideTab(QAbstractButton):
@@ -349,6 +388,8 @@ class AutoHide(QObject):
         self.rolled: dict[QDockWidget, int] = {}
         #: A rolled-up panel's own minimum width, held at its width meanwhile.
         self._min_widths: dict[QDockWidget, int] = {}
+        #: The stacked palettes folded to their title bar.
+        self.folded: set[QDockWidget] = set()
         self.open: QDockWidget | None = None
         self._enabled = True
         self.bars: dict[Side, QToolBar] = {}
@@ -369,6 +410,10 @@ class AutoHide(QObject):
             title.mode.clicked.connect(lambda _checked=False, d=dock: self.toggle_floating(d))
             title.pin.clicked.connect(lambda _checked=False, d=dock: self._pin_clicked(d))
             title.close_button.clicked.connect(dock.close)
+            title.fold.clicked.connect(
+                lambda _checked=False, d=dock: self.fold(d, d not in self.folded)
+            )
+            title.set_folded(False)
             dock.topLevelChanged.connect(
                 lambda floating, d=dock: self._top_level_changed(d, bool(floating))
             )
@@ -401,6 +446,7 @@ class AutoHide(QObject):
         unpinned panel."""
         if not self.is_pinned(dock) or (side is None and dock.isFloating()):
             return False
+        self.set_foldable(dock, False)
         side = side if side is not None else self._window.dockWidgetArea(dock)
         if side not in SIDES:
             return False
@@ -508,7 +554,35 @@ class AutoHide(QObject):
         """The mode button: a docked panel floats, a floating one docks back
         where it was. An unpinned panel is pinned first, docked, then floats."""
         self.pin(dock)
+        self.set_foldable(dock, False)
         dock.setFloating(not dock.isFloating())
+
+    # Folding a stacked palette (maintainer, 2026-12-14)
+
+    def set_foldable(self, dock: QDockWidget, foldable: bool) -> None:
+        """Shows the arrow on ``dock``'s title while it is stacked; hiding
+        it opens the palette again."""
+        if not foldable:
+            self.fold(dock, False)
+        self.title_bars[dock].fold.setVisible(foldable)
+
+    def fold(self, dock: QDockWidget, folded: bool) -> None:
+        """Folds ``dock`` to its title bar, or opens it again."""
+        if folded == (dock in self.folded):
+            return
+        contents = dock.widget()
+        bar = self.title_bars[dock]
+        if folded:
+            self.folded.add(dock)
+            if contents is not None:
+                contents.hide()
+            dock.setMaximumHeight(bar.sizeHint().height() + 2)
+        else:
+            self.folded.discard(dock)
+            dock.setMaximumHeight(WIDGET_SIZE_MAX)
+            if contents is not None:
+                contents.show()
+        bar.set_folded(folded)
 
     def _pin_clicked(self, dock: QDockWidget) -> None:
         if dock.isFloating():
@@ -655,6 +729,7 @@ class AutoHide(QObject):
         for bar in self.title_bars.values():
             bar.set_pinned(bar.pinned)
             bar.set_floating(bar.floating)
+            bar.set_folded(bar.folded)
         for overlay in self.overlays.values():
             overlay.title_bar.set_pinned(overlay.title_bar.pinned)
             overlay.title_bar.set_floating(overlay.title_bar.floating)

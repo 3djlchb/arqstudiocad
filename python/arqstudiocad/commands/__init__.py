@@ -500,6 +500,11 @@ class UiServices(Protocol):
         ``""``; False if there is none (no ribbon, or no window)."""
         ...
 
+    def show_palettes(self) -> bool:
+        """Opens Active Palettes (PALETTES), not modal: every palette with
+        a box that opens or closes it; False if there is none."""
+        ...
+
 
 class CommandCancelledError(Exception):
     """Raised inside a command to stop it as cancelled, with a reason."""

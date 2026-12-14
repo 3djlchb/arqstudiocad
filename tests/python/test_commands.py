@@ -262,6 +262,10 @@ class FakeUi:
         self.asked.append(f"interface settings {page}".strip())
         return True
 
+    def show_palettes(self) -> bool:
+        self.asked.append("palettes")
+        return True
+
 
 # The registry
 

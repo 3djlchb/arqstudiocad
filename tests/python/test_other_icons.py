@@ -22,6 +22,7 @@ from arqstudiocad.ui.command_icons import (
     modify_icon_files,
     navigation_icon_files,
     other_icon_files,
+    palette_icon_files,
     view_icon_files,
 )
 from arqstudiocad.ui.main_window import MainWindow
@@ -52,6 +53,7 @@ OTHER_COMMANDS = {
     "BLOCKSPALETTE": "icons_view",
     "PROPERTIES": "icons_view",
     "BUDGET": "icons_view",
+    "PALETTES": "icons_view",
     "RIBBONTABS": "icons_manage",
     "CUI": "icons_manage",
     "ALIASEDIT": "icons_manage",
@@ -108,6 +110,9 @@ def test_the_new_folders_hold_only_these_drawings(folder: str) -> None:
             # -VIEW's preset views.
             for view in VIEWS:
                 files.extend(view_icon_files(view, theme).values())
+            # The palettes without a command, for Palette Settings.
+            for palette in ("history", "command_line"):
+                files.extend(palette_icon_files(palette, theme).values())
         directory = files[0].parent
         assert {p.name for p in directory.glob("*.svg")} == {p.name for p in files}, theme
         assert not list(directory.parent.glob("*.svg")), "no icon for both themes"

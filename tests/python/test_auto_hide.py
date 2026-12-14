@@ -81,7 +81,10 @@ def test_the_title_bar_floats_and_closes(qtbot: QtBot) -> None:
     assert row is not None
     items = [row.itemAt(i) for i in range(row.count())]
     order = [item.widget() for item in items if item is not None]
-    assert order == [bar.title, bar.mode, bar.pin, bar.close_button], "the mode before the pin"
+    assert order == [bar.fold, bar.title, bar.mode, bar.pin, bar.close_button], (
+        "the mode before the pin"
+    )
+    assert bar.fold.isHidden(), "among tabs: no arrow to fold"
     QTest.mouseDClick(bar.title, Qt.MouseButton.LeftButton)
     assert window.layers_panel.isFloating(), "double-clicking the title still floats it"
     assert not bar.pin.isHidden(), "a floating panel keeps its pin: it rolls up"

@@ -429,6 +429,15 @@ def toolbar(ctx: CommandContext) -> CommandScript:
     yield
 
 
+def palettes(ctx: CommandContext) -> CommandScript:
+    """PALETTES (maintainer, 2026-12-14): Active Palettes, the View tab's
+    Palettes button, every palette with a box that opens or closes it."""
+    if ctx.ui is None or not ctx.ui.show_palettes():
+        raise CommandCancelledError(tr("Palette Settings is not available here."))
+    return
+    yield
+
+
 def menubar(ctx: CommandContext) -> CommandScript:
     """MENUBAR (ADR 0049 D5): shows (1) or hides (0) the menu bar in the
     Ribbon layout, as AutoCAD's system variable; the user's setting, as the
@@ -483,6 +492,7 @@ BUILTIN_COMMANDS = (
     Command("CUI", interface_settings),
     Command("ALIASEDIT", alias_edit),
     Command("TOOLBAR", toolbar, ("TO",)),
+    Command("PALETTES", palettes, repeat=False),
     Command("MENUBAR", menubar),
     Command("IDPOINT", id_, ("ID",)),
     Command("DISTANCE", dist, ("DI", "DIST")),
