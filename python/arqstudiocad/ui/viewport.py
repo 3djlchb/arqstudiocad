@@ -2233,6 +2233,8 @@ class Viewport(QWidget):
         named = self.view.named_view if self._show_cube or self._show_controls else None
         state = State(
             width=self.width(),
+            # Only a tiled viewport may be too short for the bar under the cube.
+            height=self.height() if self._framed else 0,
             axes=tuple((x, y) for x, y in axes),
             view=self.view.view,
             named=named,

@@ -97,6 +97,10 @@ _OTHER_ICONS = {
     "RTZOOM": ("icons_view", "zoom"),
     "3DORBIT": ("icons_view", "orbit"),
     "-VIEW": ("icons_view", "views-3d"),
+    # Model Viewports (ADR 0052 D5, maintainer 2026-12-11): the layouts'
+    # panel and Join, -VPORTS answered with J.
+    "-VPORTS": ("icons_view", "viewports"),
+    "-VPORTS J": ("icons_view", "viewports-join"),
     "BLOCKSPALETTE": ("icons_view", "blocks-palette"),
     "PROPERTIES": ("icons_view", "properties-palette"),
     "BUDGET": ("icons_view", "budget-palette"),

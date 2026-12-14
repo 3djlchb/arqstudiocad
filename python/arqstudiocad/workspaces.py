@@ -38,6 +38,15 @@ MENU_PREFIX = "menu:"
 #: not a command: a list one row high, as AutoCAD's Layer and Properties
 #: controls (ADR 0049 D6). Kept as data here, without Qt.
 CONTROL_PREFIX = "control:"
+#: The start of a ribbon button's name that opens a panel the window
+#: builds, not a list of commands: the viewport's own panels, the same as
+#: its brackets' (ADR 0052 D5, the View tab approved on 2026-12-11).
+PANEL_PREFIX = "panel:"
+#: The view panel of the current viewport: its views, projection and
+#: custom views.
+VIEWS_PANEL = PANEL_PREFIX + "views"
+#: The twelve viewport layouts.
+VIEWPORTS_PANEL = PANEL_PREFIX + "viewports"
 #: The layer new entities go to, chosen from the drawing's layers.
 CURRENT_LAYER = CONTROL_PREFIX + "current_layer"
 #: The color new entities get (CECOLOR).
@@ -74,6 +83,21 @@ class DropDown:
 
 
 @dataclass(frozen=True)
+class Panel:
+    """A :data:`PANEL_PREFIX` button: shown as ``title`` with command
+    ``icon``'s icon and an arrow; a click opens the panel the window
+    builds for ``name``."""
+
+    name: str
+    title: Title
+    icon: str
+
+    def __post_init__(self) -> None:
+        if not self.name.startswith(PANEL_PREFIX):
+            raise ValueError(f"panel {self.name!r} is not named {PANEL_PREFIX}…")
+
+
+@dataclass(frozen=True)
 class RibbonGroup:
     """Buttons with a title underneath, inside a ribbon tab."""
 
@@ -89,14 +113,21 @@ class RibbonGroup:
     #: The width of each :data:`CONTROL_PREFIX` entry in ``commands``, in
     #: pixels (the mockup's: 170 for the layer, 130 for a property).
     control_widths: tuple[tuple[str, int], ...] = ()
+    #: The :data:`PANEL_PREFIX` buttons, each named in ``commands``.
+    panels: tuple[Panel, ...] = ()
 
     def __post_init__(self) -> None:
+        for panel in self.panels:
+            if panel.name not in self.commands:
+                raise ValueError(f"panel {panel.name!r} is not a button of {self.name!r}")
         for dropdown in self.dropdowns:
             if dropdown.name not in self.commands:
                 raise ValueError(f"drop-down {dropdown.name!r} is not a button of {self.name!r}")
         for name in self.commands:
             if name.startswith(MENU_PREFIX) and self.dropdown(name) is None:
                 raise ValueError(f"button {name!r} of {self.name!r} has no drop-down")
+            if name.startswith(PANEL_PREFIX) and self.panel(name) is None:
+                raise ValueError(f"button {name!r} of {self.name!r} has no panel")
             if name.startswith(CONTROL_PREFIX) and name in self.large:
                 raise ValueError(f"control {name!r} of {self.name!r} is one row high")
         for name, width in self.control_widths:
@@ -109,15 +140,21 @@ class RibbonGroup:
         """The drop-down list of button ``name``, if it has one."""
         return next((d for d in self.dropdowns if d.name == name), None)
 
+    def panel(self, name: str) -> Panel | None:
+        """The panel of button ``name``, if it opens one."""
+        return next((p for p in self.panels if p.name == name), None)
+
     def control_width(self, name: str) -> int | None:
         """The width of control ``name``, if the group gives one."""
         return dict(self.control_widths).get(name)
 
     def items(self) -> set[str]:
         """Its commands and drop-down items, without the drop-down-only
-        buttons and the controls."""
+        buttons, the panels and the controls."""
         names = {
-            name for name in self.commands if not name.startswith((MENU_PREFIX, CONTROL_PREFIX))
+            name
+            for name in self.commands
+            if not name.startswith((MENU_PREFIX, CONTROL_PREFIX, PANEL_PREFIX))
         }
         for dropdown in self.dropdowns:
             names.update(dropdown.items)
@@ -364,8 +401,24 @@ CAD = Discipline(
                     ("PAN", "ZOOM"),
                     large=frozenset({"PAN", "ZOOM"}),
                 ),
-                # AutoCAD's preset views, in a drop-down (ADR 0030 D5).
-                RibbonGroup("views", lambda: tr("Views"), ("-VIEW",), large=frozenset({"-VIEW"})),
+                # The current viewport's view panel, its bracket's (ADR
+                # 0030 D5, ADR 0051; maintainer 2026-12-11).
+                RibbonGroup(
+                    "views",
+                    lambda: tr("Views"),
+                    (VIEWS_PANEL,),
+                    large=frozenset({VIEWS_PANEL}),
+                    panels=(Panel(VIEWS_PANEL, lambda: tr("3D Views"), "-VIEW"),),
+                ),
+                # AutoCAD's Model Viewports (ADR 0052 D5): the twelve
+                # layouts, the fourth bracket's, and Join.
+                RibbonGroup(
+                    "viewports",
+                    lambda: tr("Model Viewports"),
+                    (VIEWPORTS_PANEL, "-VPORTS J"),
+                    large=frozenset({VIEWPORTS_PANEL}),
+                    panels=(Panel(VIEWPORTS_PANEL, lambda: tr("Viewports"), "-VPORTS"),),
+                ),
                 # Palettes, each button pressed while its palette is open (ADR 0025 D2).
                 RibbonGroup(
                     "palettes",

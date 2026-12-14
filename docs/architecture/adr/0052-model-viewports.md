@@ -116,6 +116,25 @@ Three deliveries, each its own pull request:
 3. **The commands and the ribbon:** `-VPORTS` and the View tab's Model
    Viewports group.
 
+Delivery 3, as built (the View tab approved on the canvas, 2026-12-11):
+
+- `-VPORTS` offers Join, SIngle, 2 (Vertical by default), 3 (Right by
+  default) and 4. 2, 3 and 4 divide the current viewport. During Join a
+  click in a viewport that is not current makes it current and picks it
+  too, as AutoCAD's; Enter at the dominant one's prompt keeps the
+  current one.
+- The View tab's Views group holds 3D Views. It opens the current
+  viewport's view panel, its bracket's (views, projection, custom
+  views), shown again for it each time. The menu bar's View › 3D Views
+  keeps the ten presets.
+- The Model Viewports group holds Viewports, the twelve layouts of the
+  fourth bracket, which replace every viewport (D3), and Join, which
+  runs `-VPORTS` Join.
+- The ribbon's panels are buttons of their own kind, named `panel:` in
+  the workspace data, as the controls are named `control:`.
+- A tiled viewport too short for the navigation bar under the cube shows
+  it beside the cube (ADR 0050 D4).
+
 ## Consequences
 
 - The core gains viewports by identity (the codec's handle) beside the
