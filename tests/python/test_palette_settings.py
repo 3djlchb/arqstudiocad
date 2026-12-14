@@ -456,6 +456,15 @@ def test_the_front_stays_in_front_when_palettes_move(qtbot: QtBot) -> None:
     assert window.properties_panel in docked_at(window, RIGHT), "its tab in front"
 
 
+def roomy_window(qtbot: QtBot) -> MainWindow:
+    """A window wide enough for a side to change: with Windows' wider
+    fonts, Layers needs 318 pixels and the rest of 1100 leaves 338."""
+    window = make_window(qtbot)
+    window.resize(1600, 800)
+    settle(qtbot)
+    return window
+
+
 def side_range(qtbot: QtBot, window: MainWindow, side: str) -> tuple[int, int]:
     """How thin and how thick ``side`` may be in this window: its palettes
     at their least, or the viewport and the others at theirs. A window on
@@ -473,11 +482,11 @@ def side_range(qtbot: QtBot, window: MainWindow, side: str) -> tuple[int, int]:
 
 
 def test_sides_keep_their_thickness_and_share_their_length(qtbot: QtBot) -> None:
-    window = make_window(qtbot)
+    window = roomy_window(qtbot)
     dialog = dialog_of(window)
     settle(qtbot)
     least, most = side_range(qtbot, window, RIGHT)
-    assert most - least > 40, "room to change"
+    assert most - least > 40, f"room to change: {least} to {most}"
     target = (least + most) // 2
     window.set_side_size(RIGHT, target)
     settle(qtbot)
@@ -547,7 +556,7 @@ def drag(qtbot: QtBot, widget: QWidget, start: QPointF, end: QPointF) -> None:
 
 
 def test_the_preview_sets_a_side_thickness(qtbot: QtBot) -> None:
-    window = make_window(qtbot)
+    window = roomy_window(qtbot)
     dialog = dialog_of(window)
     dialog.show()
     qtbot.waitExposed(dialog)
