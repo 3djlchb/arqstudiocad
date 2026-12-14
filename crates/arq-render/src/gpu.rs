@@ -24,6 +24,7 @@ use std::time::Duration;
 use crate::camera::Camera;
 use crate::gpu_overlay::OverlayPainter;
 use crate::gpu_probe::{GpuBackend, GpuProbeResult, offscreen_adapter};
+use crate::gpu_shade::ShadedGeometry;
 use crate::overlay::Overlay;
 use crate::raster::{DASH_PX, Image, Style};
 use crate::retained::{Retained, Vertex};
@@ -40,7 +41,8 @@ const VERTEX_BYTES: u64 = 24;
 /// 0048 D3): drawings without one keep the smaller vertex.
 const KEYED_VERTEX_BYTES: u64 = 28;
 /// The depth that keeps each pixel's last run key (ADR 0048 D3): exact for
-/// every key below 2^24.
+/// every key below 2^24. In the shaded styles it keeps depths instead (ADR
+/// 0057 D4).
 const KEYS: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 const SHADER: &str = r"
@@ -201,8 +203,31 @@ pub struct GpuRenderer {
     under: OverlayPainter,
     /// Whether this frame has anything under the drawing.
     has_under: bool,
+    /// The shaded styles' shader (ADR 0057 D4).
+    shaded_shader: wgpu::ShaderModule,
+    /// Its pipelines by target format and kind.
+    shaded_pipelines: Vec<((wgpu::TextureFormat, Shaded), wgpu::RenderPipeline)>,
+    /// What a shaded scene draws, as uploaded.
+    shaded: Option<ShadedGeometry>,
+    shaded_vertices: Option<wgpu::Buffer>,
+    /// Whether this frame draws a shaded scene: then the depth attachment
+    /// holds depths, not run keys.
+    shading: bool,
     /// Keeps the surface's instance alive.
     _instance: Option<wgpu::Instance>,
+}
+
+/// What a shaded pipeline draws (ADR 0057 D4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shaded {
+    /// Opaque faces, writing the depth.
+    Faces,
+    /// Wide lines as triangles, tested against the depth.
+    Wide,
+    /// Lines, tested against the depth.
+    Lines,
+    /// Translucent faces, blended where seen, writing no depth.
+    Translucent,
 }
 
 /// The fills as triangles (ADR 0038), the segments as lines, and what can
@@ -408,6 +433,10 @@ impl GpuRenderer {
             }],
         });
 
+        let shaded_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("ArqStudioCAD renderer shaded"),
+            source: wgpu::ShaderSource::Wgsl(crate::gpu_shade::shader_source().into()),
+        });
         let overlay = OverlayPainter::new(&device, &layout, samples);
         let under = OverlayPainter::new(&device, &layout, samples);
         let renderer = Self {
@@ -440,6 +469,11 @@ impl GpuRenderer {
             overlay,
             under,
             has_under: false,
+            shaded_shader,
+            shaded_pipelines: Vec::new(),
+            shaded: None,
+            shaded_vertices: None,
+            shading: false,
             _instance: instance,
         };
         renderer.check()?;
@@ -522,8 +556,9 @@ impl GpuRenderer {
                 wgpu::TextureUsages::RENDER_ATTACHMENT,
             ));
         }
-        let translucent = self.retained.as_ref().is_some_and(|r| r.translucent);
-        if translucent && window.keys.is_none() {
+        let translucent = !self.shading && self.retained.as_ref().is_some_and(|r| r.translucent);
+        let depth = translucent || self.shading;
+        if depth && window.keys.is_none() {
             window.keys = Some(texture(
                 &self.device,
                 width,
@@ -541,9 +576,10 @@ impl GpuRenderer {
         let keys = window
             .keys
             .as_ref()
-            .filter(|_| translucent)
+            .filter(|_| depth)
             .map(|t| t.create_view(&Default::default()));
         let pipelines = self.pipelines_for(format, translucent);
+        self.shaded_pipelines_for(format);
         self.overlay
             .prepare(&self.device, &self.queue, overlay, format);
         self.prepare_under(under, format);
@@ -594,12 +630,14 @@ impl GpuRenderer {
         {
             self.offscreen = Some(self.new_offscreen(width, height));
         }
-        let translucent = self.retained.as_ref().is_some_and(|r| r.translucent);
+        let translucent = !self.shading && self.retained.as_ref().is_some_and(|r| r.translucent);
+        let depth = translucent || self.shading;
         let pipelines = self.pipelines_for(OFFSCREEN, translucent);
+        self.shaded_pipelines_for(OFFSCREEN);
         self.overlay
             .prepare(&self.device, &self.queue, overlay, OFFSCREEN);
         self.prepare_under(under, OFFSCREEN);
-        if translucent
+        if depth
             && let Some(target) = self.offscreen.as_mut()
             && target.keys.is_none()
         {
@@ -618,7 +656,7 @@ impl GpuRenderer {
         let keys = target
             .keys
             .as_ref()
-            .filter(|_| translucent)
+            .filter(|_| depth)
             .map(|t| t.create_view(&Default::default()));
         let resolved = target.resolved.create_view(&Default::default());
         let multisampled = target
@@ -697,6 +735,10 @@ impl GpuRenderer {
     /// Builds and uploads the drawing if what is kept no longer serves,
     /// then sets the camera.
     fn prepare(&mut self, scene: &Scene, camera: &Camera, style: Style) -> Result<(), String> {
+        self.shading = false;
+        if let Some(shade) = scene.shade() {
+            return self.prepare_shaded(shade, scene.revision(), camera, style);
+        }
         if !self
             .retained
             .as_ref()
@@ -717,7 +759,79 @@ impl GpuRenderer {
         let Some(retained) = &self.retained else {
             unreachable!("built just above");
         };
-        let (cx, cy) = retained.center(camera);
+        let center = retained.center(camera);
+        self.set_view(center, camera);
+        Ok(())
+    }
+
+    /// Builds and uploads a shaded scene's geometry if what is kept no
+    /// longer serves, then sets the camera (ADR 0057 D4).
+    fn prepare_shaded(
+        &mut self,
+        shade: &crate::shade::Shade,
+        revision: u64,
+        camera: &Camera,
+        style: Style,
+    ) -> Result<(), String> {
+        if !self
+            .shaded
+            .as_ref()
+            .is_some_and(|g| g.serves(revision, style))
+        {
+            let geometry = ShadedGeometry::build(shade, revision, style);
+            let all = [
+                &geometry.faces,
+                &geometry.wide,
+                &geometry.lines,
+                &geometry.translucent,
+            ];
+            let count: usize = all.iter().map(|v| v.len()).sum();
+            let bytes = count as u64 * VERTEX_BYTES;
+            if bytes > self.max_buffer {
+                return Err(format!(
+                    "{count} shaded vertices exceed the GPU's {}-byte buffers",
+                    self.max_buffer
+                ));
+            }
+            let needed = bytes.max(VERTEX_BYTES * 2);
+            if !self
+                .shaded_vertices
+                .as_ref()
+                .is_some_and(|b| b.size() >= needed)
+            {
+                let size = (needed + needed / 2).min(self.max_buffer).max(needed);
+                self.shaded_vertices = Some(self.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("ArqStudioCAD renderer shaded"),
+                    size: size.next_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT),
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                }));
+            }
+            let mut data = Vec::with_capacity(bytes as usize);
+            for v in all.into_iter().flatten() {
+                for f in [v.at[0], v.at[1], v.offset[0], v.offset[1], v.along] {
+                    data.extend_from_slice(&f.to_ne_bytes());
+                }
+                data.extend_from_slice(&v.rgba);
+            }
+            if let (Some(buffer), false) = (&self.shaded_vertices, data.is_empty()) {
+                self.queue.write_buffer(buffer, 0, &data);
+            }
+            self.shaded = Some(geometry);
+            self.builds += 1;
+        }
+        let Some(geometry) = &self.shaded else {
+            unreachable!("built just above");
+        };
+        let (x, y) = camera.center();
+        let center = (x - geometry.origin.0, y - geometry.origin.1);
+        self.set_view(center, camera);
+        self.shading = true;
+        Ok(())
+    }
+
+    /// Sets the camera, its center relative to the geometry's origin.
+    fn set_view(&self, (cx, cy): (f64, f64), camera: &Camera) {
         let (width, height) = camera.size();
         let [on, off] = DASH_PX;
         let view = [
@@ -732,7 +846,6 @@ impl GpuRenderer {
         ];
         let bytes: Vec<u8> = view.iter().flat_map(|v| v.to_ne_bytes()).collect();
         self.queue.write_buffer(&self.uniform, 0, &bytes);
-        Ok(())
     }
 
     /// Uploads the triangles, then the lines, the dots and the ends.
@@ -821,7 +934,7 @@ impl GpuRenderer {
         style: Style,
         format: wgpu::TextureFormat,
     ) {
-        let keys = keys.filter(|_| pipelines.translucent);
+        let keys = keys.filter(|_| pipelines.translucent || self.shading);
         let [r, g, b] = style.background.map(|c| f64::from(c) / 255.0);
         let mut load = wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a: 1.0 });
         if self.has_under {
@@ -872,6 +985,39 @@ impl GpuRenderer {
             multiview_mask: None,
         });
         pass.set_bind_group(0, &self.bind_group, &[]);
+        if self.shading {
+            self.draw_shaded(&mut pass, format);
+        } else {
+            self.draw_retained(&mut pass, pipelines);
+        }
+        if keys.is_none() {
+            self.overlay.draw(&mut pass, format);
+            return;
+        }
+        drop(pass);
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("ArqStudioCAD renderer overlay"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view,
+                depth_slice: None,
+                resolve_target,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        // The overlay's pipelines read the view, as the drawing's do.
+        pass.set_bind_group(0, &self.bind_group, &[]);
+        self.overlay.draw(&mut pass, format);
+    }
+
+    /// The drawing kept for the wireframe styles: fills, lines, then dots.
+    fn draw_retained(&self, pass: &mut wgpu::RenderPass<'_>, pipelines: &Pipelines) {
         // In the buffer: the triangles, the lines, the dots, then the ends.
         let fills = self.triangle_count;
         let total = fills + self.line_count + self.dot_count + self.end_count;
@@ -900,30 +1046,166 @@ impl GpuRenderer {
             pass.set_pipeline(&pipelines.dots);
             pass.draw(fills + self.line_count..last, 0..1);
         }
-        if keys.is_none() {
-            self.overlay.draw(&mut pass, format);
+    }
+
+    /// A shaded scene (ADR 0057 D4): opaque faces writing the depth, wide
+    /// lines and lines tested against it, then translucent faces blended.
+    fn draw_shaded(&self, pass: &mut wgpu::RenderPass<'_>, format: wgpu::TextureFormat) {
+        let Some(g) = &self.shaded else {
+            return;
+        };
+        let counts = [
+            (Shaded::Faces, g.faces.len()),
+            (Shaded::Wide, g.wide.len()),
+            (Shaded::Lines, g.lines.len()),
+            (Shaded::Translucent, g.translucent.len()),
+        ];
+        let total: usize = counts.iter().map(|(_, n)| n).sum();
+        let Some(buffer) = &self.shaded_vertices else {
+            return;
+        };
+        if total == 0 {
             return;
         }
-        drop(pass);
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("ArqStudioCAD renderer overlay"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view,
-                depth_slice: None,
-                resolve_target,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
+        pass.set_vertex_buffer(0, buffer.slice(..total as u64 * VERTEX_BYTES));
+        let mut first = 0;
+        for (kind, n) in counts {
+            let n = n as u32;
+            let made = self
+                .shaded_pipelines
+                .iter()
+                .find(|(key, _)| *key == (format, kind));
+            if let (true, Some((_, pipeline))) = (n > 0, made) {
+                pass.set_pipeline(pipeline);
+                pass.draw(first..first + n, 0..1);
+            }
+            first += n;
+        }
+    }
+
+    /// The shaded pipelines for a target format, made once, when this
+    /// frame draws a shaded scene.
+    fn shaded_pipelines_for(&mut self, format: wgpu::TextureFormat) {
+        if self.shading {
+            for kind in [
+                Shaded::Faces,
+                Shaded::Wide,
+                Shaded::Lines,
+                Shaded::Translucent,
+            ] {
+                self.shaded_pipeline(format, kind);
+            }
+        }
+    }
+
+    /// A shaded pipeline for a target format, made once.
+    fn shaded_pipeline(
+        &mut self,
+        format: wgpu::TextureFormat,
+        kind: Shaded,
+    ) -> wgpu::RenderPipeline {
+        let wanted = (format, kind);
+        if let Some((_, p)) = self.shaded_pipelines.iter().find(|(key, _)| *key == wanted) {
+            return p.clone();
+        }
+        let attribute = |format, offset, shader_location| wgpu::VertexAttribute {
+            format,
+            offset,
+            shader_location,
+        };
+        let attributes = [
+            attribute(wgpu::VertexFormat::Float32x2, 0, 0),
+            attribute(wgpu::VertexFormat::Float32x2, 8, 1),
+            attribute(wgpu::VertexFormat::Float32, 16, 2),
+            attribute(wgpu::VertexFormat::Unorm8x4, 20, 3),
+        ];
+        let blend = wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::SrcAlpha,
+                dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                operation: wgpu::BlendOperation::Add,
+            },
+            alpha: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::One,
+                dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                operation: wgpu::BlendOperation::Add,
+            },
+        };
+        let (topology, entry, write, compare, blended) = match kind {
+            Shaded::Faces => (
+                wgpu::PrimitiveTopology::TriangleList,
+                "vs_face",
+                true,
+                wgpu::CompareFunction::Less,
+                false,
+            ),
+            Shaded::Wide => (
+                wgpu::PrimitiveTopology::TriangleList,
+                "vs_line",
+                false,
+                wgpu::CompareFunction::LessEqual,
+                true,
+            ),
+            Shaded::Lines => (
+                wgpu::PrimitiveTopology::LineList,
+                "vs_line",
+                false,
+                wgpu::CompareFunction::LessEqual,
+                true,
+            ),
+            Shaded::Translucent => (
+                wgpu::PrimitiveTopology::TriangleList,
+                "vs_face",
+                false,
+                wgpu::CompareFunction::Less,
+                true,
+            ),
+        };
+        let pipeline = self
+            .device
+            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("ArqStudioCAD renderer shaded"),
+                layout: Some(&self.pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &self.shaded_shader,
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: VERTEX_BYTES,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &attributes,
+                    })],
                 },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
-        // The overlay's pipelines read the view, as the drawing's do.
-        pass.set_bind_group(0, &self.bind_group, &[]);
-        self.overlay.draw(&mut pass, format);
+                primitive: wgpu::PrimitiveState {
+                    topology,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: KEYS,
+                    depth_write_enabled: Some(write),
+                    depth_compare: Some(compare),
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                multisample: wgpu::MultisampleState {
+                    count: self.samples,
+                    ..Default::default()
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &self.shaded_shader,
+                    entry_point: Some("fs_shaded"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: blended.then_some(blend),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            });
+        self.shaded_pipelines.push((wanted, pipeline.clone()));
+        pipeline
     }
 
     /// Uploads what is drawn under the drawing this frame, if anything.

@@ -84,12 +84,12 @@ pub use arq_document::{
 };
 pub use arq_document::{
     BlockData, BlockDefinition, BlockInfo, BlockObjects, ClashChoice, Color, Currencies, Currency,
-    Document, DrawItem, Entity, EntityId, EntityStyle, FileFormat, Grip, GripKind, Layer, LayerId,
-    LineStyle, LinetypeComplexContent, LinetypeComplexDefinition, LinetypeDefinition,
-    LinetypeRotationMode, Lineweight, LineweightSetting, MAX_TRANSPARENCY_PERCENT, MassProperties,
-    MatchSettings, MeasureError, Money, PlanGeometry, PolylineStyle, RunPart, SecondMoments, Shape,
-    SolidMeasures, SpaceConic, SpaceItem, SpacePath, TextData, Transparency, TransparencySetting,
-    Unmeasured, join_run,
+    Document, DrawItem, Entity, EntityId, EntityStyle, FaceItem, Faces, FileFormat, Grip, GripKind,
+    Layer, LayerId, LineStyle, LinetypeComplexContent, LinetypeComplexDefinition,
+    LinetypeDefinition, LinetypeRotationMode, Lineweight, LineweightSetting,
+    MAX_TRANSPARENCY_PERCENT, MassProperties, MatchSettings, MeasureError, Money, PlanGeometry,
+    PolylineStyle, RunPart, SecondMoments, Shaded, Shape, SolidMeasures, SpaceConic, SpaceItem,
+    SpacePath, TextData, Transparency, TransparencySetting, Unmeasured, join_run,
 };
 pub use arq_document::{DependencyGraph, DependencyGraphError, DependencyNode};
 pub use arq_geometry::snap::{SnapKind, SnapPoint};

@@ -23,6 +23,7 @@ mod camera;
 mod gpu;
 mod gpu_overlay;
 mod gpu_probe;
+mod gpu_shade;
 mod grid;
 mod hairline;
 mod linetype;
@@ -32,6 +33,8 @@ mod overlay;
 mod raster;
 mod retained;
 mod scene;
+mod shade;
+mod shade_cpu;
 mod view;
 
 pub use aci::{aci_rgb, aci_rgb_on, luminance};

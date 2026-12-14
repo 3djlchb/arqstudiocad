@@ -66,6 +66,8 @@ CURRENT_COLOR = CONTROL_PREFIX + "current_color"
 CURRENT_LINETYPE = CONTROL_PREFIX + "current_linetype"
 #: The lineweight new entities get (CELWEIGHT).
 CURRENT_LINEWEIGHT = CONTROL_PREFIX + "current_lineweight"
+#: The current viewport's visual style (ADR 0057 D7).
+VISUAL_STYLE = CONTROL_PREFIX + "visual_style"
 
 
 def command_of(item: str) -> str:
@@ -553,6 +555,14 @@ CAD = Discipline(
                     (VIEWPORTS_PANEL, "-VPORTS J"),
                     large=frozenset({VIEWPORTS_PANEL}),
                     panels=(Panel(VIEWPORTS_PANEL, lambda: tr("Viewports"), "-VPORTS"),),
+                ),
+                # The current viewport's visual style, each with its
+                # picture (ADR 0057 D7), as AutoCAD's Visual Styles list.
+                RibbonGroup(
+                    "visual_styles",
+                    lambda: tr("Visual Styles"),
+                    (VISUAL_STYLE,),
+                    control_widths=((VISUAL_STYLE, 150),),
                 ),
                 # Palettes: one button, Active Palettes, pressed while any
                 # palette is open (maintainer, 2026-12-14; each palette had

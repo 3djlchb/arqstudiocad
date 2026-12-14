@@ -313,6 +313,17 @@ class ViewControl(Protocol):
         there was one to show."""
         ...
 
+    @property
+    def visual_style(self) -> str:
+        """The viewport's visual style (ADR 0057), by the name kept here:
+        ``"2dwireframe"``, ``"wireframe"``, ``"shaded"``..."""
+        ...
+
+    def set_visual_style(self, style: str) -> None:
+        """Shows the viewport in a visual style already built, keeping it
+        in the drawing."""
+        ...
+
 
 #: What the Block Definition dialog does with the objects (ADR 0023 D2a).
 type BlockObjectsChoice = Literal["retain", "convert", "delete"]

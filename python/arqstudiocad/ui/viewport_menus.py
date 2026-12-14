@@ -30,17 +30,11 @@ from PySide6.QtWidgets import (
     QWidgetAction,
 )
 
-from arqstudiocad.commands.views import view_titles
+from arqstudiocad.commands.views import BUILT_STYLES, style_titles, view_titles
 from arqstudiocad.core import CadDocument
 from arqstudiocad.i18n import tr
 from arqstudiocad.session import NavigationDisplay
 
-#: AutoCAD's visual styles, in its order, by the name kept here.
-VISUAL_STYLES = ("2dwireframe", "wireframe", "hidden", "shaded", "shadededges", "xray")
-#: The ones drawn now: both are what the viewport draws today.
-BUILT_STYLES = ("2dwireframe", "wireframe")
-#: The style a viewport starts in, AutoCAD's for 2D drafting.
-DEFAULT_STYLE = "2dwireframe"
 #: The view panel's views: orthographic in a 3 x 2 grid, isometric in 2 x 2.
 ORTHOGRAPHIC = ("top", "bottom", "left", "right", "front", "back")
 ISOMETRIC = ("swiso", "seiso", "neiso", "nwiso")
@@ -56,18 +50,6 @@ def display_titles() -> dict[str, str]:
         "navigation_bar": tr("&Navigation Bar"),
         "viewport_controls": tr("Viewport &Controls"),
         "world_axes": tr("&World Axes"),
-    }
-
-
-def style_titles() -> dict[str, str]:
-    """Each visual style's name, AutoCAD's."""
-    return {
-        "2dwireframe": tr("2D Wireframe"),
-        "wireframe": tr("Wireframe"),
-        "hidden": tr("Hidden"),
-        "shaded": tr("Shaded"),
-        "shadededges": tr("Shaded with Edges"),
-        "xray": tr("X-Ray"),
     }
 
 

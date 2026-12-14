@@ -84,6 +84,7 @@ from arqstudiocad.events import (
     SelectionChanged,
     TransparencyDisplayChanged,
     ViewportsChanged,
+    VisualStyleChanged,
     WorkStarted,
 )
 from arqstudiocad.i18n import available_languages, current_language, set_language, tr
@@ -651,7 +652,7 @@ class MainWindow(QMainWindow):
             workspaces if workspaces is not None else builtin_workspaces(),
             settings,
             above=self.tabs_strip,
-            controls=ribbon_controls(self.session, self.events),
+            controls=ribbon_controls(self.session, self.events, self._current_view),
             panels={
                 VIEWS_PANEL: self._ribbon_view_panel,
                 VIEWPORTS_PANEL: self._ribbon_layouts_panel,
@@ -1073,6 +1074,11 @@ class MainWindow(QMainWindow):
             self.auto_hide.close(panel)
 
     # Viewports: one per open document; the active one is shown.
+
+    def _current_view(self) -> ViewControl | None:
+        """The current viewport of the active drawing, if any."""
+        document = self.session.active
+        return None if document is None else self.viewport_for(document)
 
     def viewport_for(self, document: CadDocument) -> ViewControl | None:
         """The current view of ``document``, for commands such as ZOOM."""
@@ -1508,13 +1514,18 @@ class MainWindow(QMainWindow):
             )
             menu = layouts
         else:
-            menu = style_menu(self, viewport.visual_style, viewport.set_visual_style)
+            menu = style_menu(self, viewport.visual_style, partial(self._set_style, viewport))
         viewport.set_open_menu(name)
         menu.aboutToHide.connect(lambda: viewport.set_open_menu(None))
         menu.aboutToHide.connect(menu.deleteLater)
         #: The viewport control's menu open now, if any.
         self.viewport_menu = menu
         menu.popup(at)
+
+    def _set_style(self, viewport: Viewport, style: str) -> None:
+        """Shows ``viewport`` in ``style``, as its bracket's menu chose."""
+        viewport.set_visual_style(style)
+        self.session.bus.publish(VisualStyleChanged(viewport.document.id))
 
     def _connect_view_panel(self, panel: ViewPanel, pane: Callable[[], Viewport | None]) -> None:
         """What a view panel's choices do, to the viewport ``pane`` gives

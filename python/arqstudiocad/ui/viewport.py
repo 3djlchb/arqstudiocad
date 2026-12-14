@@ -111,6 +111,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QToolTip, QWidget
 
 from arqstudiocad import ellipses, splines
+from arqstudiocad.commands.views import BUILT_STYLES, DEFAULT_STYLE, SHADED_STYLES
 from arqstudiocad.core import (
     CadBounds2,
     CadChangeSet,
@@ -179,7 +180,7 @@ from arqstudiocad.ui.view_turn import (
     turned,
     unit,
 )
-from arqstudiocad.ui.viewport_menus import BUILT_STYLES, DEFAULT_STYLE, bracket_words
+from arqstudiocad.ui.viewport_menus import bracket_words
 from arqstudiocad.ui.world_axes import world_axes_overlay
 
 #: LWDEFAULT at first: the width of a lineweight ``Default``, in millimetres
@@ -564,6 +565,7 @@ class Viewport(QWidget):
         self._open_menu: str | None = None
         # As the drawing keeps it for this viewport, when one built.
         self._visual_style = self._kept_style()
+        self.view.shaded = self._visual_style in SHADED_STYLES
         self._control_hover: Target | None = None
         self._panning = False
         # 3DORBIT's orbit with the left button (ADR 0050 D7): whether it is
@@ -804,8 +806,7 @@ class Viewport(QWidget):
     @property
     def visual_style(self) -> str:
         """The visual style chosen in the viewport controls (ADR 0050 D2),
-        one of ``viewport_menus.BUILT_STYLES``: each draws what is drawn
-        today."""
+        one of ``viewport_menus.BUILT_STYLES``."""
         return self._visual_style
 
     def set_visual_style(self, style: str) -> None:
@@ -816,6 +817,7 @@ class Viewport(QWidget):
             raise ValueError(f"visual style {style!r} is not built")
         if style != self._visual_style:
             self._visual_style = style
+            self.view.shaded = style in SHADED_STYLES
             viewport = self._kept_viewport()
             if viewport is not None:
                 self.document.set_visual_style_of(viewport, style)

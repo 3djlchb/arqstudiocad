@@ -109,6 +109,41 @@ def test_vista_and_planta_in_spanish() -> None:
     assert view.views == ["swiso", "top"]
 
 
+def test_vscurrent_sets_the_visual_style() -> None:
+    view = FakeView()
+    h = harness(FakeUi(the_view=view))
+    h.session.new_document()
+    h.run("VSCURRENT")
+    assert h.prompts()[-1] == (
+        "Enter an option [2dwireframe(2)/Wireframe(W)/Hidden(H)/Shaded(S)/"
+        "shaded with Edges(E)/X-ray(X)/CUrrent(CU)] <2>:"
+    )
+    h.run("S")
+    assert view.visual_style == "shaded"
+    h.run("VS", "CU")
+    assert h.messages()[-1] == "Current visual style: Shaded"
+    # Not built yet: refused, the style kept.
+    h.run("SHADEMODE", "H")
+    assert h.messages()[-1] == "The Hidden visual style is not built yet."
+    assert view.visual_style == "shaded"
+    h.run("SHADEMODE", "2")
+    assert view.visual_style == "2dwireframe"
+
+
+def test_estilovisual_in_spanish() -> None:
+    view = FakeView()
+    h = harness(FakeUi(the_view=view))
+    h.session.new_document()
+    set_language("es")
+    try:
+        h.run("ESTILOVISUAL", "S")
+        assert view.visual_style == "shaded"
+        h.run("EV", "W")
+    finally:
+        set_language("en")
+    assert view.visual_style == "wireframe"
+
+
 def test_without_a_view_the_view_cannot_change() -> None:
     h = harness(FakeUi())
     h.session.new_document()

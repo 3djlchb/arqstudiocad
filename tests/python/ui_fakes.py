@@ -29,6 +29,10 @@ class Zooms:
     panning: list[bool] = field(default_factory=list)
     orbiting: list[bool] = field(default_factory=list)
     zooming: list[bool] = field(default_factory=list)
+    visual_style: str = "2dwireframe"
+
+    def set_visual_style(self, style: str) -> None:
+        self.visual_style = style
 
     def zoom_extents(self) -> bool:
         self.extents += 1

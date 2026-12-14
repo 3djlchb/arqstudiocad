@@ -53,6 +53,7 @@ __all__ = [
     "TransparencyDisplayChanged",
     "UnitsChanged",
     "ViewportsChanged",
+    "VisualStyleChanged",
     "WorkFinished",
     "WorkStarted",
 ]
@@ -154,6 +155,14 @@ class UnitsChanged(Event):
 
     document_id: int
     units: CadUnits
+
+
+@dataclass(frozen=True, slots=True)
+class VisualStyleChanged(Event):
+    """A viewport of a document was given another visual style (ADR 0057
+    D7). Kept in the drawing, but no edit of it."""
+
+    document_id: int
 
 
 @dataclass(frozen=True, slots=True)

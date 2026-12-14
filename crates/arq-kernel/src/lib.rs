@@ -16,6 +16,7 @@
 //! | A face's surface | [`Surface`]: [`Plane`], [`Cone`], [`EllipticCylinder`], [`Sphere`], [`Torus`], [`NurbsSurface`] |
 //! | Why parts are no body | [`BrepError`] |
 //! | What to draw of a body | [`Body::wireframe`] → [`Wireframe`] |
+//! | Its faces to shade, as triangles | [`Body::mesh`] → [`Mesh`] |
 //! | Union, intersection, difference of planar solids | [`Body::union`], [`Body::intersection`], [`Body::difference`] → [`BooleanError`] |
 //! | Its volume, area, centroid and bounds | [`Body::mass_properties`] → [`MassProperties`] |
 //!
@@ -28,6 +29,7 @@ mod brep;
 mod chart;
 mod curve;
 mod measure;
+mod mesh;
 mod nurbs;
 mod primitives;
 mod surface;
@@ -40,6 +42,7 @@ pub use brep::{
 };
 pub use curve::{Curve, EllipseCurve, LineCurve};
 pub use measure::{MassProperties, MeasureError, SecondMoments};
+pub use mesh::{Mesh, triangulate_polygon};
 pub use nurbs::{NurbsCurve, NurbsSurface, SampleGrid};
 pub use primitives::{
     ExtrusionError, ProfileError, ProfilePiece, RevolutionError, RevolutionFrame,
