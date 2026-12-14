@@ -286,7 +286,7 @@ Each delivery is its own pull request, with its own tests (contract §12):
 
 Later, outside this ADR:
 - perspective;
-- the visual styles other than wireframe (phase 09, rendering);
+- the visual styles other than wireframe (taken up by [ADR 0057](0057-visual-styles.md), 2026-12-14: Shaded, Shaded with Edges, Hidden and X-Ray, milestone 02.20);
 - named views, as **custom views** (maintainer, 2026-12-10, tried in
   mockup C): a fourth category under Projection in the
   `[view · projection]` menu, with a list of the saved views and a
