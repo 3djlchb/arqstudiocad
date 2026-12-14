@@ -132,6 +132,9 @@ Each choice marked *(maintainer)* was made by the maintainer on
     up. Texts' since 2026-12-06: the letters again that far along the
     normal, an edge up from each end of a stroke, each point once, the
     box (for picking) not raised; attributes keep no thickness.
+    Compared with ProgeCAD on 2026-12-14: it raises an edge at every
+    facet of an arc or a circle, whatever ISOLINES says, for the
+    maintainer ([report](../../testing/thickness-edges-progecad.md)).
 - **Step 2, working in a view (2026-11-03):**
   - **Selection:** picking, windows and crossings run on the view's
     projected scene (`Scene::pick`, `Scene::select_window`), by the

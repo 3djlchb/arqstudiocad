@@ -11,6 +11,10 @@ as are the sky backgrounds found along the way
 ([sky-background-dxf.md](sky-background-dxf.md)). Everything below is still
 open. The pin is fork `b2038ec` (tag `arqstudiocad/on-e80876a-sky-background-dxf`).
 
+Status, 2026-12-14: every step is done, run against the pin of that day,
+fork `f85baa0` (tag `arqstudiocad/on-e80876a-assoc-network-dxf`), not
+`b2038ec`. The results are in the table at the end.
+
 ## Before starting
 
 1. Rescan the repository ([AI agent workflow](../AI_AGENT_WORKFLOW.md)):
@@ -110,7 +114,7 @@ differences, or values that change (not only flags), are a regression.
 instead of ours ([report](progecad-r2000-dimtxsty.md): two AUDIT errors with
 the earlier pin, none after our fix).
 
-1. Open `target/corpus/acadrust/example_2000.dwg` in ArqStudioCAD and save
+1. Open `target/corpus/libredwg/example_2000.dwg` in ArqStudioCAD and save
    it as DWG 2000 to a new folder.
 2. Open that file in ProgeCAD and run `AUDIT` with "Fix errors" set to No.
    Also audit the original for comparison.
@@ -180,10 +184,10 @@ Record: what ProgeCAD draws for each, with a screenshot kept locally
 
 | Step | Date | Result |
 |---|---|---|
-| 1. Native table tests | | |
-| 2. Edge visibility | | |
-| 3. DXF value-present bit | | |
-| 4. `example_2000.dwg` AUDIT | | |
-| 5. R2004 lofted surface | | |
-| 6. MASSPROP `.mpr` | | |
-| 7. Thickness edges | | |
+| 1. Native table tests | 2026-12-14 | The five commands pass: 3, 2, 6, 12 and 4 tests, 0 failed, 0 ignored; again with the three outputs set, the same |
+| 2. Edge visibility | 2026-12-14 | ProgeCAD reopens our DWG 2007 and our DWG from DXF with 0 of 249 properties unlike the original DWG's, the cells' edge groups among them: no border's visibility changed. The borders were not looked at on screen |
+| 3. DXF value-present bit | 2026-12-14 | Our DXF: 52 differences from the original DWG, all CELL_VALUE group 93, 6 → 0, the same 52 as ProgeCAD's own DXF; 0 against ProgeCAD's own DXF (the earlier five border records are gone). No regression |
+| 4. `example_2000.dwg` AUDIT | 2026-12-14 | AUDIT 0 errors on the original (447 objects) and 0 on ours saved as DWG 2000 (450) |
+| 5. R2004 lofted surface | 2026-12-14 | Original, our DWG 2004 and our DXF: 18 entities, 5 surfaces, the same captured properties; AUDIT 0, 0 and 5 (the DXF's five are ProgeCAD's own, [report](surface-dxf-preservation.md#the-dxf-round-trip-2026-12-13)). In the SE isometric view our DWG is the original pixel for pixel; our DXF shows fewer isolines on three surfaces, exactly as ProgeCAD's own DXF of the original does. DWG 2018: the application saves in a drawing's own version; the codec refuses AC1032, the associative curves holding R2004's scalars (by design, [report](surface-dxf-preservation.md#the-correction)) |
+| 6. MASSPROP `.mpr` | 2026-12-14 | Our values exact at LUPREC 2, 4 and 8, ProgeCAD's approximate; labels, layout, lines and encoding differ, for the maintainer ([report](massprop-mpr-progecad.md)) |
+| 7. Thickness edges | 2026-12-14 | Lines, polylines and texts drawn alike; ProgeCAD raises an edge at every facet of an arc or a circle whatever ISOLINES says, ours ISOLINES edges for a circle and end edges for an arc, for the maintainer; the point not run, nothing makes one ([report](thickness-edges-progecad.md)) |
