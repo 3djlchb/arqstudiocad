@@ -1,6 +1,6 @@
 # 0058. Palette Settings: where each palette goes, its size, and custom palettes
 
-Date: 2026-12-14 · Status: Proposed (its mockup approved by the maintainer, 2026-12-14) · Builds on [0015](0015-workspaces.md) (panels, pins and tabs), [0025](0025-blocks-palette.md) D2 (the Palettes group and Palette Settings, amended 2026-12-14), [0050](0050-model-space-overlays.md) D6 (the custom mark) and [0055](0055-interface-settings.md) (what the user changes in the interface is kept per workspace)
+Date: 2026-12-14 · Status: Proposed (its mockup and its choices approved by the maintainer, 2026-12-14) · Builds on [0015](0015-workspaces.md) (panels, pins and tabs), [0025](0025-blocks-palette.md) D2 (the Palettes group and Palette Settings, amended 2026-12-14), [0050](0050-model-space-overlays.md) D6 (the custom mark) and [0055](0055-interface-settings.md) (what the user changes in the interface is kept per workspace)
 
 ## Context
 
@@ -73,8 +73,7 @@ Dragging a palette in the window with the mouse still works as in Qt
 **Docked palettes**, as tabs or stacked: only the thickness of their side
 changes.
 - On the left and the right, that is the width.
-- On the top and the bottom, it is the height. This is a default, open to
-  the maintainer, since the request speaks of width only.
+- On the top and the bottom, it is the height (maintainer, 2026-12-14).
 
 Along their side, docked palettes **share the length** equally. The
 separator between two of them does not move. Folding one gives its length
@@ -158,11 +157,11 @@ palette joins the group shown when it is made.
 Showing a group opens its palettes and closes the other custom ones. The
 built-in palettes are left as they are.
 
-### D8 — Where they are kept
+### D8 — Where they are kept *(maintainer)*
 
 Custom palettes and groups are the **user's**: they are kept for every
 session and every workspace, in the user's settings folder, as one JSON
-file. This is a default, open to the maintainer.
+file, not per workspace (maintainer, 2026-12-14).
 
 Export and Import write and read that file's format, for one palette or
 several. AutoCAD's `.xtp` files are studied later, on Windows, with
