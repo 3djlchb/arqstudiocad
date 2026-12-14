@@ -1,0 +1,334 @@
+# 0059. Dimensions
+
+Date: 2026-12-14 · Status: Proposed (its choices made by the maintainer, 2026-12-14) · Milestone 04.3 · Builds on [0056](0056-parametric-engine-in-the-document.md) (the parametric engine in the document; this ADR is its D7 step 3), [0053](0053-drawing-units.md) (the drawing's units and their formatter), [0022](0022-text-entities.md) (texts), [0023](0023-blocks.md) (blocks), [0038](0038-filled-shapes.md) (filled shapes), [0045](0045-producer-compatibility.md) (written as AutoCAD and ProgeCAD both read) and [0017](0017-dwg-dxf-engine-strategy.md) D5 (keep what is not understood)
+
+## Context
+
+A dimension is the first thing an architect's drawing needs after its
+geometry. Ours reads and keeps dimensions but cannot make or edit them.
+
+### What ours has today
+
+- **The codec**, our AcadRust fork (ADR 0017 D2):
+  - reads and writes every kind of dimension (aligned, linear, radius,
+    diameter, angular by two lines and by three points, ordinate, arc
+    length, jogged radius);
+  - reads and writes dimension styles (85 fields, every DIMxxx variable)
+    and the `AcDbDimAssoc` objects of associative dimensions;
+  - has a simplified decomposition of a dimension into lines and a text,
+    used when an entity is exploded.
+- **The document** draws a dimension by the anonymous block AutoCAD
+  stored with it (`*Dn`). When there is no block, it draws the codec's
+  decomposition.
+- **The parametric engine** (ADR 0056, PR #405) is in the document. It
+  derives links from `AcDbDimAssoc`, regenerates dependents inside each
+  change, and dissociates a dependent whose reference is gone. It has no
+  real evaluator yet: dimensions are to be its first.
+- **There are no dimension commands.** The Annotate tab holds texts only,
+  and MATCHPROP lists Dimension greyed until 04.3.
+
+### What the samples hold (2026-12-14)
+
+A read-only probe went through Autodesk's 18 sample drawings (ADR 0045
+D4, read where they are, never copied) and LibreDWG's samples.
+- **Autodesk's samples hold 72 dimensions.**
+  - 70 are linear, rotated or not; 2 are diameter dimensions.
+  - **44 have no block.** They are in the architectural, civil and
+    mechanical examples, all with a text override. AutoCAD draws them
+    from their definition points and their style. Ours shows the codec's
+    simplified decomposition.
+  - Seven are associative, all in one drawing (annotation scaling and
+    multileaders). Their references snap to lines and one block reference:
+    - snap 1, endpoint (five);
+    - snap 6, intersection (one), with its second object;
+    - snap 13, start point (one).
+- **LibreDWG's `example_2000.dwg`** holds ten dimensions (aligned,
+  linear, angular, ordinate, and one of another kind). Eight are
+  associative, to lightweight
+  polylines, an old-style polyline and an arc, by snaps 1 (endpoint),
+  3 (center) and 13 (start point).
+- **The association's first field** is a bit mask of the slots in use: 1
+  first point, 2 second, 4 third, 8 fourth. The samples hold 1, 2, 3, 7
+  and 15.
+- **Header:** DIMASSOC is 2 in every drawing with dimensions and in the
+  visualization examples, 1 in the others.
+
+## Decision
+
+The maintainer chose the following on 2026-12-14.
+
+### D1 — Linear and aligned first, then the rest
+
+**Delivery order:**
+1. Linear (`DIMLINEAR`: horizontal, vertical or rotated) and aligned
+   (`DIMALIGNED`), associative from the start, as the engine's first
+   real evaluator.
+2. Radius and diameter (`DIMRADIUS`, `DIMDIAMETER`).
+3. Angular (`DIMANGULAR`: two lines, an arc, a circle, three points).
+4. Baseline and continued (`DIMBASELINE`, `DIMCONTINUE`).
+5. Then arc length (`DIMARC`), ordinate (`DIMORDINATE`), jogged radius
+   (`DIMJOGGED`) and AutoCAD's single `DIM` command, which picks the
+   kind from what is selected.
+
+Each kind brings its evaluator and its piece of the generator (D2).
+**Until a kind is made:**
+- it is drawn by its stored block, as today;
+- the generator draws it once its piece exists;
+- it is kept as read.
+
+### D2 — Our own generator, in Rust, makes the dimension's block
+
+AutoCAD stores what a dimension draws in an anonymous block, `*Dn`, in
+world coordinates. Ours does the same, with its own generator.
+
+**What it is:**
+- a pure Rust function in `arq-document`;
+- it takes the dimension's definition points, its kind, its style with
+  the dimension's overrides (D3) and the drawing's units;
+- it returns the block's contents. The same inputs always give the same
+  block.
+
+**What the block holds, as AutoCAD's:**
+- the extension lines and the dimension line, split around the text when
+  the style says so;
+- the arrowheads: a filled shape for closed filled (ADR 0038), lines for
+  oblique and architectural ticks, a dot, or none;
+- the text as an MTEXT (ADR 0022), its measurement formatted by D3;
+- points on layer DEFPOINTS at the definition points.
+
+**When it runs:**
+- when a dimension is created;
+- when its points, text or style change: by a command, a grip,
+  Properties, or regeneration through the engine (D4);
+- for every dimension of a style that changed.
+
+The new block replaces the old in the same change and undo step (ADR
+0056 D2). The dimension's `block_name` and its measurement
+(`actual_measurement`) are written with it.
+
+**A dimension with no block:**
+- it is drawn by the generator, once its kind has a piece;
+- nothing is written to the file until the dimension is edited, so
+  opening and saving does not change the drawing;
+- what the generator makes for drawing is cached with the drawing and
+  rebuilt when the dimension changes.
+
+The codec's decomposition is not the base. It stays the codec's, for
+`explode` without a document. EXPLODE of a dimension in ours gives the
+generator's block contents, as AutoCAD gives its block's.
+
+### D3 — Styles: the drawing's, their main variables, the manager later
+
+**Which styles:**
+- the dimension styles the drawing keeps;
+- each dimension's overrides, which AutoCAD keeps in the entity's
+  `ACAD` `DSTYLE` extended data, read for the supported variables and
+  kept for the others;
+- a new drawing gets acadiso.dwt's ISO-25, current, beside Standard,
+  following ADR 0053 D2 (a new drawing as AutoCAD's metric template).
+
+**What the generator honours first:**
+- overall scale: DIMSCALE;
+- sizes:
+  - DIMTXT, the text height;
+  - DIMASZ, the arrow size;
+  - DIMEXO, the extension line offset;
+  - DIMEXE, the extension past the dimension line;
+  - DIMGAP, the gap round the text;
+  - DIMDLE, the dimension line past the ticks;
+- arrows: DIMBLK, DIMBLK1, DIMBLK2, DIMSAH, as closed filled, oblique,
+  architectural tick, dot or none; any other named block is drawn as that
+  block;
+- text placement:
+  - DIMTAD, above or centred;
+  - DIMJUST, the horizontal place;
+  - DIMTIH and DIMTOH, horizontal or aligned;
+  - DIMTIX and DIMATFIT, the fit inside or outside;
+  - DIMTMOVE, how a moved text is placed;
+- text style: DIMTXSTY;
+- measurement text: DIMLUNIT, DIMDEC, DIMRND, DIMZIN, DIMDSEP, DIMPOST
+  and DIMLFAC. It is formatted by ADR 0053's formatter, with the drawing's
+  precision rule;
+- suppression: DIMSE1, DIMSE2, DIMSD1, DIMSD2;
+- colours, linetypes and lineweights: DIMCLRD, DIMCLRE, DIMCLRT,
+  DIMLTYPE, DIMLTEX1, DIMLTEX2, DIMLWD, DIMLWE.
+
+A user text replaces the measurement, and its `<>` stands for the
+measurement, as in AutoCAD.
+
+**What waits:**
+- every other variable is kept as read, and the generator ignores it;
+- tolerances and alternate units are drawn in a later delivery of 04.3;
+  until then, a dimension that uses them keeps its stored block, and is
+  not regenerated until they are drawn.
+
+**The Dimension Style Manager** (`DIMSTYLE`) comes in its own delivery
+of 04.3. Until then, styles are chosen from those the drawing has, in the
+Annotate tab and in Properties.
+
+### D4 — DIMASSOC as AutoCAD, and what a dimension can snap to
+
+**DIMASSOC** is kept in the drawing, as AutoCAD keeps it, and read and
+set by the `DIMASSOC` command:
+- **2, associative.** The default in a new drawing. A dimension made on
+  objects is linked to them by an `AcDbDimAssoc` and regenerated when
+  they change.
+- **1, non-associative.** A dimension is one entity, with its block, but
+  not linked.
+- **0, exploded.** A dimension is made as its block's lines, arrows and
+  text, as AutoCAD does.
+
+**What an associative dimension can snap to, first:**
+- the snaps:
+  - endpoint (1);
+  - midpoint (2);
+  - center (3);
+  - intersection (6), with its second object;
+  - start point (13);
+- the objects: lines, arcs, circles and lightweight polylines.
+
+The numbers are the snap kinds `AcDbOsnapPointRef` keeps. Those in the
+samples (1, 3, 6, 13) fix the numbering, and midpoint is taken from it.
+Other snaps and objects (old-style polylines, block references,
+ellipses, splines) join later. Until then, a link that uses them is kept
+as read, and its dimension stays as stored (ADR 0056 D1).
+
+**The evaluator:**
+- it is the engine's first real evaluator (ADR 0056 D4);
+- for each slot in use, it finds the point its reference names on the
+  object as it is now, with the same kernel code object snaps use;
+- it moves the dimension's definition points there, keeps the dimension
+  line's offset, and has the generator make the block again (D2);
+- a point that can no longer be found dissociates the dimension, as ADR
+  0056 D3 says.
+
+**What is written:** an `AcDbDimAssoc` as AutoCAD writes it:
+- the slots' bit mask;
+- each reference's snap, object, sub-entity, place along the object and
+  last point;
+- the dimension's reactor to it.
+
+The form follows Autodesk's samples (ADR 0045 D3 and D4), and is checked
+in ProgeCAD on the Windows laptop before the delivery is done.
+
+### D5 — Editing a dimension
+
+- **Transforms:** MOVE, COPY, ROTATE, SCALE, MIRROR and ARRAY transform a
+  dimension's points and make its block again. An associative dimension
+  moved apart from its objects dissociates, as AutoCAD's does. One moved
+  with its objects stays associative and is regenerated.
+- **STRETCH** moves the definition points inside the window, as AutoCAD
+  does.
+- **Grips, as AutoCAD's:**
+  - the extension lines' origins;
+  - the dimension line's ends, which move the line;
+  - the text, which moves the text by DIMTMOVE.
+  Grip menus come later.
+- **Properties:** style, user text, text position and the main overrides
+  of D3, with the measurement read-only. A change is one undo step and
+  makes the block again.
+- **Deleting:** erasing an object a dimension is linked to dissociates
+  the dimension (ADR 0056 D3).
+- **Exploding** gives the block's contents (D2).
+- **MATCHPROP** copies the dimension style and its overrides, which ends
+  the Dimension line kept greyed since 02.14.
+
+### D6 — Commands, as AutoCAD's
+
+**`DIMLINEAR`:**
+- "Specify first extension line origin or <select object>:";
+- the second origin;
+- "Specify dimension line location or
+  [Mtext/Text/Angle/Horizontal/Vertical/Rotated]:".
+
+**`DIMALIGNED`:** the same, with [Mtext/Text/Angle].
+
+**For both:**
+- the dimension follows the cursor while its line is placed;
+- the measurement is shown on the command line once placed, in the
+  drawing's units.
+- **`<select object>`** takes a line, an arc or a polyline segment, as
+  AutoCAD does, and links both ends.
+- **Each origin picked with an object snap** is linked by that snap when
+  DIMASSOC is 2.
+
+**Spanish names (ADR 0016):** AutoCAD's Spanish names, `ACOLINEAL` and
+`ACOALINEADA`, to be confirmed against a Spanish AutoCAD before the
+delivery is done. The later commands bring theirs.
+
+**The Annotate tab:**
+- gains a Dimensions group: the current dimension style, the dimension
+  commands as they are made, and DIMASSOC's state;
+- the dimension icons are designed in the house style (grey and orange)
+  and reviewed before they are used.
+
+### D7 — What it costs is measured
+
+- **Opening:**
+  - a drawing's dimensions with no block are generated for drawing when
+    first drawn, not on reading;
+  - building the links is ADR 0056 D6's cost;
+  - both are measured before and after on the development machine, and on
+    the reference machine if a ratio worsens (AGENTS.md).
+- **Editing:**
+  - an edit makes again only the blocks of the dimensions it changed or
+    regenerated;
+  - a style change makes again those of its dimensions;
+  - an edit that touches no dimension and nothing a dimension depends on
+    costs nothing new.
+
+### D8 — Deliveries
+
+1. **This ADR.**
+2. **The generator and the styles (Rust only):**
+   - linear and aligned dimensions' blocks made from their style (D2,
+     D3);
+   - ISO-25 in a new drawing;
+   - linear and aligned dimensions with no block drawn by it.
+   The architectural, civil and mechanical examples' dimensions are then
+   drawn as AutoCAD draws them.
+3. **`DIMLINEAR` and `DIMALIGNED`, non-associative (DIMASSOC 1 and 0),**
+   with editing (D5), Properties, the Annotate tab's group and the
+   Spanish names.
+4. **Associativity:**
+   - DIMASSOC 2 and the `DIMASSOC` command;
+   - the evaluator (D4) and `AcDbDimAssoc` written;
+   - the snaps and objects of D4;
+   - checked in ProgeCAD on the Windows laptop.
+5. **Radius and diameter.**
+6. **Angular.**
+7. **Baseline and continued.**
+8. **The Dimension Style Manager.**
+9. **Arc length, ordinate, jogged radius, tolerances and alternate
+   units, and `DIM`.**
+
+## Consequences
+
+- **What the user sees first:**
+  - delivery 2 changes nothing to make, but the 44 Autodesk dimensions
+    with no block are drawn as in AutoCAD;
+  - delivery 3 makes the first dimensions;
+  - delivery 4 makes them follow their objects.
+- **The engine:** it gets its first real evaluator in delivery 4. Its
+  test evaluators stay for the engine's own tests.
+- **Files:**
+  - a drawing round-trips as before;
+  - a dimension ours made, edited or regenerated is written with its block
+    and, when associative, its `AcDbDimAssoc`, in the form AutoCAD writes,
+    so AutoCAD and ProgeCAD redraw and keep it;
+  - what ours does not draw or evaluate is kept as read.
+- **What this ADR does not decide:**
+  - annotative dimensions (04.14);
+  - dimensions in paper space linked through a viewport to model space
+    (the association's `trans_space`), which wait for layouts (04.5);
+  - DIMREASSOCIATE, DIMDISASSOCIATE, DIMEDIT, DIMTEDIT, DIMSPACE and
+    DIMBREAK, which come after the deliveries above;
+  - no new library.
+- **Python API:** it grows by the commands' needs only:
+  - making a dimension;
+  - reading its kind, measurement and style;
+  - the styles' names;
+  - DIMASSOC.
+  Python never builds a dimension's block: the core does (technical
+  contract).
+- **Roadmap:** 04.3's row records this ADR and its deliveries.
