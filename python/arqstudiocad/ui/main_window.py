@@ -426,6 +426,9 @@ class MainWindow(QMainWindow):
             settings_action.triggered.connect(lambda: self.show_drafting_settings(SNAP_GRID_TAB))
         self.events.grid_snap_changed.connect(self._on_grid_snap_changed)
         self.events.viewports_changed.connect(self._on_viewports_changed)
+        # Changing the viewports modifies the drawing (as AutoCAD).
+        self.events.viewports_changed.connect(self._update_tab_titles)
+        self.events.viewports_changed.connect(self._update_title)
         # Running snaps (F3) and ORTHO (F8): the window gets their shortcuts.
         self.drafting_bar = DraftingBar(self.session.drafting, self.events)
         self.statusBar().addPermanentWidget(self.drafting_bar)
@@ -894,6 +897,7 @@ class MainWindow(QMainWindow):
         )
         viewport.cursor_moved.connect(self._show_coordinates)
         viewport.view_changed.connect(lambda _: self._show_view(viewport))
+        viewport.redrawn.connect(lambda: self._show_modified(document))
         viewport.point_refused.connect(
             lambda: self.runner.context.message(
                 tr("This view sees the XY plane edge on: type the point.")
@@ -1568,6 +1572,17 @@ class MainWindow(QMainWindow):
         if isinstance(space, ModelSpace):
             self.session.activate(space.document)
             self.command_actions.run("CLOSE")
+
+    def _show_modified(self, document: CadDocument) -> None:
+        """Stars the drawing's tab and the title when a view or a visual
+        style kept in it modified it (as AutoCAD); cheap when they show it
+        already."""
+        space = self.model_spaces.get(document.id)
+        if space is None or not document.is_open:
+            return
+        if self.tabs.tabText(self.tabs.indexOf(space)).endswith("*") != document.is_modified:
+            self._update_tab_titles()
+            self._update_title()
 
     def _update_tab_titles(self, event: Event | None = None) -> None:
         for space in self.model_spaces.values():

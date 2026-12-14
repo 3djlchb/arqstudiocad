@@ -46,6 +46,12 @@ pub struct CadDocument {
     /// viewports, their views, grids and snaps are left as they are by
     /// undo and redo themselves (ADR 0052).
     lineweight_display: Option<bool>,
+    /// Changes of what is seen, saved with the drawing though not edits:
+    /// views, visual styles, viewport layouts (maintainer, 2026-12-13, as
+    /// AutoCAD). Each makes the drawing modified, and undo leaves them.
+    views: u64,
+    /// `views` when last saved or opened.
+    saved_views: u64,
 }
 
 impl CadDocument {
@@ -71,6 +77,8 @@ impl CadDocument {
             next_serial: 1,
             saved: 0,
             lineweight_display: None,
+            views: 0,
+            saved_views: 0,
         }
     }
 
@@ -79,6 +87,7 @@ impl CadDocument {
     pub fn save(&mut self, path: impl AsRef<Path>) -> CadResult<()> {
         self.doc.save(path)?;
         self.saved = self.state();
+        self.saved_views = self.views;
         Ok(())
     }
 
@@ -88,6 +97,7 @@ impl CadDocument {
         Snapshot {
             doc: self.doc.snapshot(),
             state: self.state(),
+            views: self.views,
         }
     }
 
@@ -95,15 +105,25 @@ impl CadDocument {
     /// stays in the state the snapshot was taken from.
     pub fn mark_saved(&mut self, snapshot: &Snapshot) {
         self.saved = snapshot.state;
+        self.saved_views = snapshot.views;
     }
 
     /// Whether the drawing differs from the last saved or opened state.
-    /// Undoing back to that state makes it unmodified again.
+    /// Undoing back to that state makes it unmodified again, unless what
+    /// is seen changed meanwhile (a view, a visual style, the viewports).
     pub fn is_modified(&self) -> bool {
         self.group
             .as_ref()
             .is_some_and(|g| !g.step.changes.is_empty())
             || self.state() != self.saved
+            || self.views != self.saved_views
+    }
+
+    /// Records a change of what is seen, when there was one.
+    fn seen(&mut self, changed: bool) {
+        if changed {
+            self.views += 1;
+        }
     }
 
     /// The state the history is in: the serial of the last applied step, or
@@ -118,15 +138,19 @@ impl CadDocument {
     }
 
     /// Keeps the view the drawing is seen from, saved with it (ADR 0030
-    /// D2; see `Document::keep_view`). Not an edit: no undo step, and the
-    /// drawing stays as modified as it was.
+    /// D2; see `Document::keep_view`). Not an edit: no undo step; a view
+    /// other than the one kept makes the drawing modified, as AutoCAD.
     pub fn keep_view(
         &mut self,
         direction: [f64; 3],
         center: (f64, f64),
         height: f64,
     ) -> CadResult<()> {
-        Ok(self.doc.keep_view(direction, center, height)?)
+        let before = self.doc.kept_view();
+        self.doc.keep_view(direction, center, height)?;
+        let changed = self.doc.kept_view() != before;
+        self.seen(changed);
+        Ok(())
     }
 
     /// Shows or hides lineweights (LWDISPLAY, ADR 0047 D1), saved with the
@@ -145,7 +169,8 @@ impl CadDocument {
     }
 
     /// Keeps a view in the tiled viewport `viewport` (ADR 0052; see
-    /// `Document::keep_view_in`). Not an edit.
+    /// `Document::keep_view_in`). Not an edit; a view other than the one
+    /// kept makes the drawing modified.
     pub fn keep_view_in(
         &mut self,
         viewport: u64,
@@ -153,7 +178,20 @@ impl CadDocument {
         center: (f64, f64),
         height: f64,
     ) -> CadResult<()> {
-        Ok(self.doc.keep_view_in(viewport, direction, center, height)?)
+        let before = self.doc.kept_view_of(viewport);
+        self.doc.keep_view_in(viewport, direction, center, height)?;
+        let changed = self.doc.kept_view_of(viewport) != before;
+        self.seen(changed);
+        Ok(())
+    }
+
+    /// Keeps the visual style of the tiled viewport `viewport` (see
+    /// `Document::set_visual_style_of`). Not an edit; another style makes
+    /// the drawing modified.
+    pub fn set_visual_style_of(&mut self, viewport: u64, style: &str) -> CadResult<()> {
+        let changed = self.doc.set_visual_style_of(viewport, style)?;
+        self.seen(changed);
+        Ok(())
     }
 
     /// Keeps the grid and the snap of the tiled viewport `viewport` (ADR
@@ -168,19 +206,24 @@ impl CadDocument {
     }
 
     /// Applies a viewport layout to model space or within one viewport
-    /// (ADR 0052 D3; see `Document::apply_viewport_layout`). Not an edit.
+    /// (ADR 0052 D3; see `Document::apply_viewport_layout`). Not an edit;
+    /// the drawing is modified.
     pub fn apply_viewport_layout(
         &mut self,
         layout: ViewportLayout,
         within: Option<u64>,
     ) -> CadResult<Vec<TiledViewport>> {
-        Ok(self.doc.apply_viewport_layout(layout, within)?)
+        let made = self.doc.apply_viewport_layout(layout, within)?;
+        self.seen(true);
+        Ok(made)
     }
 
     /// Joins two viewports that share a whole side (ADR 0052 D3). Not an
-    /// edit.
+    /// edit; the drawing is modified.
     pub fn join_viewports(&mut self, dominant: u64, other: u64) -> CadResult<()> {
-        Ok(self.doc.join_viewports(dominant, other)?)
+        self.doc.join_viewports(dominant, other)?;
+        self.seen(true);
+        Ok(())
     }
 
     /// LWDISPLAY as last set, again: undone or redone changes may have
@@ -396,6 +439,7 @@ impl CadDocument {
 pub struct Snapshot {
     doc: Document,
     state: u64,
+    views: u64,
 }
 
 impl Snapshot {

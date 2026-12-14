@@ -81,7 +81,9 @@ Each choice marked *(maintainer)* was made by the maintainer on
   button.
 - **Menu:** View > 3D Views lists them, as AutoCAD's.
 - Changing the view is not an edit: no undo step, the drawing is not
-  modified (only saved with its view, D2).
+  modified (only saved with its view, D2). *Amended 2026-12-13 (ADR 0052,
+  amendment): it modifies the drawing, as AutoCAD, still with no undo
+  step.*
 
 ### D6 — What waits
 
@@ -154,7 +156,8 @@ Each choice marked *(maintainer)* was made by the maintainer on
     picture. A view never chosen here leaves the viewport as the file
     had it: nothing is rewritten unasked.
   - **Not an edit:** keeping a view records no change, makes no undo
-    step and leaves the drawing as modified as it was; it is saved with
+    step and leaves the drawing as modified as it was (*until 2026-12-13:
+    another view now modifies it, ADR 0052 amendment*); it is saved with
     the drawing's next save. Our view axes are AutoCAD's display
     coordinates (its arbitrary axis algorithm on the direction), so the
     center needs no conversion.

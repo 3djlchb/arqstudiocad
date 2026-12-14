@@ -84,6 +84,8 @@ The controls are three bracketed words in AutoCAD's manner:
   word reads "Custom", with the custom mark (D6) before it.
 - **`[visual style]`** lists the visual styles, each with a small
   picture of a cube drawn in that style.
+  The style chosen is each viewport's, saved with the drawing (ADR 0052,
+  amendment of 2026-12-13).
 
 These menus are Qt popups, which are windows of their own. They open
 over the GPU surface, as the status bar's menus already do.

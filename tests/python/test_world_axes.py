@@ -49,7 +49,8 @@ def test_projected_world_axes_follow_every_view(
     assert new_origin != origin
     assert new_axes == axes, "zoom never changes indicator size"
     assert document.get_entities() == [], "an overlay is never drawing geometry"
-    assert not document.is_modified and not document.can_undo
+    # No step; the zoom and the pan modify it (as AutoCAD).
+    assert document.is_modified and not document.can_undo
 
 
 @pytest.mark.parametrize("ratio", [1.0, 2.0])
