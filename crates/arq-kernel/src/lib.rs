@@ -42,7 +42,7 @@ pub use brep::{
 };
 pub use curve::{Curve, EllipseCurve, LineCurve};
 pub use measure::{MassProperties, MeasureError, SecondMoments};
-pub use mesh::Mesh;
+pub use mesh::{Mesh, triangulate_polygon};
 pub use nurbs::{NurbsCurve, NurbsSurface, SampleGrid};
 pub use primitives::{
     ExtrusionError, ProfileError, ProfilePiece, RevolutionError, RevolutionFrame,

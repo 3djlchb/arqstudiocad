@@ -78,11 +78,7 @@ impl WireframeCache {
     /// not translate yet.
     pub(crate) fn get(&self, e: &acadrust::EntityType, isolines: usize) -> Option<Arc<Wireframe>> {
         let data = crate::acis::acis_data(e)?;
-        let mut hasher = DefaultHasher::new();
-        data.is_binary.hash(&mut hasher);
-        data.sat_data.hash(&mut hasher);
-        data.sab_data.hash(&mut hasher);
-        let key = (hasher.finish(), isolines);
+        let key = (data_hash(data), isolines);
         let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(found) = entries.get(&key) {
             return found.clone();
@@ -100,6 +96,53 @@ impl WireframeCache {
         }
         entries.insert(key, wire.clone());
         wire
+    }
+}
+
+/// The hash of an ACIS body's data.
+fn data_hash(data: &acadrust::entities::solid3d::AcisData) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    data.is_binary.hash(&mut hasher);
+    data.sat_data.hash(&mut hasher);
+    data.sab_data.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// ACIS bodies' faces as triangles (ADR 0057 D3), keyed by the hash of
+/// their data as [`WireframeCache`] keys theirs, with the wireframe's
+/// chord, so faces meet the edges it draws. `None` records a body that
+/// does not translate, or not fully: a body whose vertices stray from its
+/// surfaces is drawn by its edges.
+#[derive(Default)]
+pub(crate) struct MeshCache {
+    entries: Mutex<HashMap<u64, Option<Arc<crate::faces::Faces>>>>,
+}
+
+impl MeshCache {
+    /// The faces of ACIS body `e`, worked out once per data.
+    pub(crate) fn get(&self, e: &acadrust::EntityType) -> Option<Arc<crate::faces::Faces>> {
+        let key = data_hash(crate::acis::acis_data(e)?);
+        let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(found) = entries.get(&key) {
+            return found.clone();
+        }
+        let faces = body_to_draw(e)
+            .filter(|(_, check)| *check == Check::Full)
+            .map(|(body, _)| {
+                let size = reach(&body).filter(|s| *s > 0.0).unwrap_or(1.0);
+                let mesh = body.mesh(size * 1e-3);
+                Arc::new(crate::faces::Faces {
+                    points: mesh.points,
+                    normals: mesh.normals,
+                    triangles: mesh.triangles,
+                })
+            })
+            .filter(|f| !f.is_empty());
+        if entries.len() >= CACHED_WIREFRAMES {
+            entries.clear();
+        }
+        entries.insert(key, faces.clone());
+        faces
     }
 }
 

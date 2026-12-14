@@ -32,6 +32,8 @@ pub struct Document {
     undecoded: Vec<String>,
     /// ACIS bodies' wireframes, by their data (see `solid.rs`).
     pub(crate) wireframes: crate::solid::WireframeCache,
+    /// ACIS bodies' faces as triangles, by their data (ADR 0057 D3).
+    pub(crate) meshes: crate::solid::MeshCache,
     /// The program the drawing was read from (ADR 0045 D1); ours for one
     /// made here.
     producer: crate::Producer,
@@ -75,6 +77,7 @@ impl Document {
             recovery: None,
             undecoded: Vec::new(),
             wireframes: crate::solid::WireframeCache::default(),
+            meshes: crate::solid::MeshCache::default(),
             producer: crate::Producer::Unknown,
             producer_name: None,
             associativity: crate::associativity::Associativity::default(),
@@ -311,6 +314,7 @@ impl Document {
             recovery: self.recovery.clone(),
             undecoded: self.undecoded.clone(),
             wireframes: crate::solid::WireframeCache::default(),
+            meshes: crate::solid::MeshCache::default(),
             producer: self.producer.clone(),
             producer_name: self.producer_name.clone(),
             associativity: self.associativity.clone(),

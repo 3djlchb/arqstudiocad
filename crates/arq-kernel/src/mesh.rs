@@ -925,6 +925,26 @@ fn bridge(outer: &[u32], mut holes: Vec<&[u32]>, verts: &[V]) -> Vec<u32> {
     ring
 }
 
+/// A simple polygon cut into triangles, as indices into `points`; either
+/// winding. A cap of a closed outline (ADR 0057 D2). Nothing for fewer than
+/// three points.
+pub fn triangulate_polygon(points: &[(f64, f64)]) -> Vec<[u32; 3]> {
+    let verts: Vec<V> = points
+        .iter()
+        .map(|&uv| V {
+            uv,
+            p: Point3::ORIGIN,
+        })
+        .collect();
+    let mut ring: Vec<u32> = (0..points.len() as u32).collect();
+    if signed_area(points.iter().copied()) < 0.0 {
+        ring.reverse();
+    }
+    let mut out = Vec::new();
+    ear_clip(&ring, &verts, &mut out);
+    out.into_iter().flatten().collect()
+}
+
 /// The ring cut into triangles, counterclockwise in `(u, v)`, by clipping
 /// ears; vertices are looked for through a grid of buckets.
 fn ear_clip(ring: &[u32], verts: &[V], out: &mut Vec<Option<[u32; 3]>>) {

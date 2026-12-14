@@ -272,6 +272,9 @@ struct Painter<'a> {
     every_layer: bool,
     /// Where what is drawn goes placed in space, when it is wanted there.
     space: Option<RefCell<Vec<SpaceItem>>>,
+    /// Where the faces go, in the shaded visual styles (ADR 0057): an
+    /// entity with faces shows them alone, without its lines.
+    faces: Option<RefCell<Vec<crate::faces::FaceItem>>>,
     references: Option<RefCell<Vec<(arq_geometry::snap::SnapKind, Point3)>>>,
 }
 
@@ -428,6 +431,27 @@ impl Document {
             .collect()
     }
 
+    /// What every model-space entity draws placed in space and the faces it
+    /// shows, in drawing order, for the shaded visual styles (ADR 0057): an
+    /// entity with faces shows them alone, without its lines.
+    pub fn shaded_all(&self) -> Vec<(EntityId, Vec<SpaceItem>, Vec<crate::faces::FaceItem>)> {
+        let painter = Painter::shaded(self);
+        self.cad()
+            .model_space_entities()
+            .map(|e| {
+                let (lines, faces) = painter.shaded_of(e);
+                (e.as_entity().handle().value(), lines, faces)
+            })
+            .collect()
+    }
+
+    /// What one entity draws placed in space and the faces it shows, as
+    /// [`Document::shaded_all`]; `None` if no entity has this id.
+    pub fn shaded(&self, id: EntityId) -> Option<(Vec<SpaceItem>, Vec<crate::faces::FaceItem>)> {
+        let entity = self.cad().get_entity(handle(id))?;
+        Some(Painter::shaded(self).shaded_of(entity))
+    }
+
     /// What to draw for model-space entities selected by a caller's broad
     /// phase, preserving the order of `ids`.
     pub(crate) fn drawing_entities(&self, ids: &[EntityId]) -> Vec<(EntityId, Vec<DrawItem>)> {
@@ -487,6 +511,7 @@ impl<'a> Painter<'a> {
             last_layer: RefCell::default(),
             every_layer: false,
             space: None,
+            faces: None,
             references: None,
         }
     }
@@ -497,6 +522,37 @@ impl<'a> Painter<'a> {
             space: Some(RefCell::default()),
             ..Self::new(doc)
         }
+    }
+
+    /// A painter that places what it draws in space, and gathers faces
+    /// for the shaded visual styles.
+    fn shaded(doc: &'a Document) -> Self {
+        Self {
+            faces: Some(RefCell::default()),
+            ..Self::in_space(doc)
+        }
+    }
+
+    /// What `e` draws placed in space and the faces it shows; its lines
+    /// alone unless gathering faces.
+    fn shaded_of(&self, e: &EntityType) -> (Vec<SpaceItem>, Vec<crate::faces::FaceItem>) {
+        let lines = self.space_of(e);
+        let faces = self.faces.as_ref().map(RefCell::take).unwrap_or_default();
+        (lines, faces)
+    }
+
+    /// The faces `e` shows in the shaded styles, placed where its block
+    /// puts it; `None` for what is drawn by its lines.
+    fn faces_of(&self, e: &EntityType, ctx: &Context) -> Option<Shared<crate::faces::Faces>> {
+        let faces = if crate::acis::is_body(e) {
+            self.doc.meshes.get(e)?
+        } else {
+            Shared::new(crate::faces::faces_of(e)?)
+        };
+        Some(match &ctx.placement {
+            Some(t) if crate::acis::is_body(e) => Shared::new(faces.placed(t)),
+            _ => faces,
+        })
     }
 
     /// What `e` draws placed in space; nothing unless painting in space.
@@ -642,6 +698,15 @@ impl<'a> Painter<'a> {
             return;
         }
         let color = self.resolve_color(color_from_codec(e.as_entity().color()), layer, ctx);
+        if let Some(faces) = &self.faces
+            && let Some(found) = self.faces_of(e, ctx)
+        {
+            faces.borrow_mut().push(crate::faces::FaceItem {
+                faces: found,
+                color,
+            });
+            return;
+        }
         if let Some(space) = &self.space
             && let Some(paths) = self.own_points(e, ctx)
         {
@@ -1542,13 +1607,19 @@ fn ellipse_points(el: &Ellipse) -> Vec<Vector3> {
 }
 
 /// A point in space, `None` if not finite.
-fn point3(v: Vector3) -> Option<Point3> {
+pub(crate) fn point3(v: Vector3) -> Option<Point3> {
     Point3::new(v.x, v.y, v.z).ok()
 }
 
 /// Points along an arc of a circle in the OCS of `normal`, from `start` to
 /// `end` (radians, counterclockwise), in world coordinates.
-fn ocs_arc(normal: Vector3, center: Vector3, radius: f64, start: f64, end: f64) -> Vec<Point3> {
+pub(crate) fn ocs_arc(
+    normal: Vector3,
+    center: Vector3,
+    radius: f64,
+    start: f64,
+    end: f64,
+) -> Vec<Point3> {
     let ocs = ocs_to_world(normal);
     let sweep = end - start;
     let steps = ((sweep / TAU * CIRCLE_SEGMENTS).ceil() as usize).max(4);
@@ -1567,7 +1638,7 @@ fn ocs_arc(normal: Vector3, center: Vector3, radius: f64, start: f64, end: f64) 
 
 /// The world height of the plane `e` draws in, for an entity in plan
 /// (normal up or down); 0 when it has none or lies on a tilted plane.
-fn plane_z(e: &EntityType) -> f64 {
+pub(crate) fn plane_z(e: &EntityType) -> f64 {
     let (normal, z) = match e {
         EntityType::Text(t) => (t.normal, t.insertion_point.z),
         EntityType::AttributeEntity(a) => (a.normal, a.insertion_point.z),
@@ -1586,7 +1657,7 @@ fn plane_z(e: &EntityType) -> f64 {
 /// coordinates (ADR 0038): its constant width when it has one, else each
 /// vertex's start and end widths. None on a tilted plane, which is drawn
 /// by its curves only.
-fn polyline_band(p: &LwPolyline) -> Vec<[Point2; 3]> {
+pub(crate) fn polyline_band(p: &LwPolyline) -> Vec<[Point2; 3]> {
     let constant = p.constant_width;
     let wide = constant > 0.0
         || p.vertices
