@@ -308,12 +308,33 @@ def test_prompts_answers_defaults_and_invalid_options() -> None:
     assert h.messages() == ["Invalid option."]
     assert h.prompts()[-1] == "Pick [Apple(A)/Banana(B)] <A>:", "asked again"
     h.run("banana")  # the label works too
-    h.run("")  # a text prompt without default asks again
-    assert h.prompts()[-1] == "Say:" and h.runner.active == "ASK"
+    assert h.prompts()[-1] == "Say:"
     h.run("hello")
     assert h.messages()[-1] == "B hello"
     assert h.of(CommandFinished) == [CommandFinished("ASK")]
+
+
+def test_an_empty_enter_with_nothing_to_take_ends_the_command() -> None:
+    # As AutoCAD's: Enter at CIRCLE's center point ends CIRCLE, quietly.
+    h = harness(registry=CommandRegistry([Command("ASK", asking)]))
+    h.run("ask", "")  # Pick takes its default, A
+    assert h.prompts()[-1] == "Say:" and h.runner.active == "ASK"
+    h.run("  ")
     assert h.runner.active is None
+    assert h.of(CommandCancelled) == [CommandCancelled("ASK", "ended by Enter")]
+    assert "*Cancel*" not in h.messages()
+    assert h.of(CommandFinished) == []
+
+
+def test_an_empty_enter_still_ends_a_selection_and_an_optional_point() -> None:
+    h = harness()
+    h.run("NEW", "LINE", "0,0", "10,0", "")
+    assert h.runner.active is None and h.of(CommandCancelled) == [], "LINE ended, as always"
+    h.run("ERASE", "")
+    assert h.of(CommandCancelled) == [], "Enter ended the selection, not ERASE"
+    h.run("LINE", "FROM", "")
+    assert h.runner.active == "LINE", "From's base point asks again"
+    assert h.of(CommandCancelled) == []
 
 
 def test_enter_repeats_the_last_command_and_esc_cancels() -> None:

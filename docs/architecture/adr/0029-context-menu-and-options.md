@@ -399,3 +399,18 @@ repeated it).
 - **Later**, with what they need: Recent Input, and Pan and Zoom, which
   wait for transparent commands; AutoCAD's time-sensitive right-click.
 - **Shift or Ctrl + right-click** still opens the object snap menu alone.
+
+**Follow-up, the same day** (maintainer: a right-click on empty model
+space still repeated the last command, several times, before the menu
+came):
+
+- **A right-click's menu opens when the button is let go**, on every
+  platform, as Windows' and AutoCAD's. X11 asked for it on the press:
+  the menu opened under the cursor with its first item active, and the
+  release, the mouse moved a little, ran it (Repeat, or Enter).
+- **An empty Enter with nothing to take ends the command**, quietly, as
+  AutoCAD's: at a prompt with no default that is not optional (CIRCLE's
+  center point), where it asked again. A selection still takes Enter as
+  its end, an optional point (LINE's next) as before, and From's and Mid
+  Between 2 Points' prompts still ask again. So Enter, typed, from a
+  right-click or from the menu, leaves no command running there.
