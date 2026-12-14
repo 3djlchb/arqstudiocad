@@ -183,6 +183,16 @@ fn collect(
 type Segment = ((f64, f64), (f64, f64));
 
 /// One line of text in font units: its strokes and its advance width.
+/// How wide the widest line of an MTEXT's `value` is drawn at `height`
+/// and `width_factor`, in drawing units.
+pub(crate) fn mtext_width(value: &str, height: f64, width_factor: f64) -> f64 {
+    let scale = height / CAP * width_factor.abs().max(1e-6);
+    plain_mtext(value)
+        .iter()
+        .map(|line| line_strokes(line).1 * scale)
+        .fold(0.0, f64::max)
+}
+
 fn line_strokes(text: &str) -> (Vec<Segment>, f64) {
     let font = font();
     let mut segments = Vec::new();
