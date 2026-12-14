@@ -890,6 +890,29 @@ impl<'a> Painter<'a> {
                         ctx,
                         out,
                     );
+                } else if crate::dimension_block::is_constraint(self.doc.cad(), e) {
+                    // A dimensional constraint: decomposed as before, until
+                    // 2D constraints are made (ADR 0059, 2026-12-14).
+                    self.emit_parts(e, ctx, out, color);
+                } else if let Some(parts) = crate::dimension_block::generate(
+                    self.doc.cad(),
+                    dim,
+                    &e.as_entity().common().layer,
+                ) {
+                    // None stored: drawn as our generator makes its block
+                    // (ADR 0059 D2), nothing written.
+                    let linetype = self.resolve_linetype(e, layer, ctx);
+                    let name = format!("*D:{}", e.as_entity().handle().value());
+                    self.expand_entities(
+                        &name,
+                        parts.iter(),
+                        &Transform::identity(),
+                        layer,
+                        color,
+                        &linetype,
+                        ctx,
+                        out,
+                    );
                 } else {
                     self.emit_parts(e, ctx, out, color);
                 }
@@ -1240,6 +1263,31 @@ impl<'a> Painter<'a> {
         ctx: &Context,
         out: &mut Vec<DrawItem>,
     ) {
+        self.expand_entities(
+            name,
+            self.doc.cad().entities_in_block(name),
+            t,
+            layer,
+            color,
+            linetype,
+            ctx,
+            out,
+        );
+    }
+
+    /// Draws `entities` as the contents of a block `name` placed by `t`.
+    #[allow(clippy::too_many_arguments)]
+    fn expand_entities<'e>(
+        &self,
+        name: &str,
+        entities: impl IntoIterator<Item = &'e EntityType>,
+        t: &Transform,
+        layer: &str,
+        color: Color,
+        linetype: &LineStyle,
+        ctx: &Context,
+        out: &mut Vec<DrawItem>,
+    ) {
         if ctx.blocks.iter().any(|b| b.eq_ignore_ascii_case(name)) {
             return; // a block inside itself: stop
         }
@@ -1253,7 +1301,7 @@ impl<'a> Painter<'a> {
             blocks,
             placement: (!identity).then_some(*t),
         };
-        for child in self.doc.cad().entities_in_block(name) {
+        for child in entities {
             if matches!(child, EntityType::AttributeDefinition(_)) {
                 continue; // definitions are drawn through the insert's values
             }

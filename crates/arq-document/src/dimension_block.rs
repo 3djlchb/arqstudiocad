@@ -1,0 +1,602 @@
+//! Our own generator of a dimension's block (ADR 0059 D2): what AutoCAD
+//! stores in a dimension's anonymous `*Dn` block, made from the
+//! dimension's definition points and its style, in world coordinates and
+//! in AutoCAD's order: the extension lines, the dimension line, the
+//! arrowheads, the text and the definition points on layer Defpoints.
+//!
+//! It is a pure function of the drawing as it is: the same dimension and
+//! style always give the same entities. It makes linear and aligned
+//! dimensions (ADR 0059 D1); for any other kind, a dimension out of the
+//! XY plane, an oblique one, or one whose style asks for what it does not
+//! draw yet (tolerances, alternate units), it gives nothing, and the
+//! dimension keeps what it had.
+//!
+//! The measures follow AutoCAD's own blocks (LibreDWG's `example_2000.dwg`
+//! samples, ISO-25): the extension lines start DIMEXO from the measured
+//! point and pass DIMEXE beyond the dimension line; a closed filled arrow
+//! is a SOLID DIMASZ long and DIMASZ/3 wide, the dimension line running
+//! between the arrows; a text above the line has its middle DIMGAP plus
+//! 7/12 of its height from it.
+
+use acadrust::entities::{Dimension, Insert, Line, LwPolyline, LwVertex, Point, Solid};
+use acadrust::objects::ObjectType;
+use acadrust::types::{Color, LineWeight, Vector2, Vector3};
+use acadrust::{CadDocument, EntityType, MText};
+
+use crate::dimension_style::{DimensionStyle, overrides};
+use crate::dimension_text::dimension_text;
+
+/// Half an arrow's width, in arrow sizes: AutoCAD's closed filled arrow
+/// is three times as long as it is wide.
+const HALF_WIDTH: f64 = 1.0 / 6.0;
+/// Where a text above its dimension line has its middle, past DIMGAP, in
+/// text heights.
+const ABOVE: f64 = 7.0 / 12.0;
+/// The layer AutoCAD puts a dimension's definition points on.
+const DEFPOINTS: &str = "Defpoints";
+
+/// What a dimension's ends are drawn with.
+#[derive(Clone, Debug, PartialEq)]
+enum Arrow {
+    ClosedFilled,
+    Closed,
+    Open,
+    Oblique,
+    ArchTick,
+    Dot,
+    None,
+    /// A block of the drawing, inserted at the end.
+    Block(String),
+}
+
+impl Arrow {
+    /// The arrow a style's block name means. A named block the drawing has
+    /// is inserted, as AutoCAD inserts it; AutoCAD's own arrows, when the
+    /// drawing lacks their block, are drawn as AutoCAD defines them.
+    fn of(cad: &CadDocument, name: &str) -> Self {
+        if name.is_empty() {
+            return Self::ClosedFilled;
+        }
+        if cad.block_records.get(name).is_some() {
+            return Self::Block(name.to_owned());
+        }
+        match name.to_ascii_uppercase().as_str() {
+            "_CLOSED" | "_CLOSEDBLANK" => Self::Closed,
+            "_OPEN" | "_OPEN90" | "_OPEN30" => Self::Open,
+            "_OBLIQUE" => Self::Oblique,
+            "_ARCHTICK" => Self::ArchTick,
+            "_DOT" | "_DOTSMALL" | "_DOTBLANK" => Self::Dot,
+            "_NONE" => Self::None,
+            _ => Self::ClosedFilled,
+        }
+    }
+
+    /// A tick, which the dimension line runs through and which never goes
+    /// outside the extension lines.
+    fn is_tick(&self) -> bool {
+        matches!(self, Self::Oblique | Self::ArchTick)
+    }
+
+    /// How far from the end the dimension line stops, in arrow sizes.
+    fn inset(&self) -> f64 {
+        match self {
+            Self::ClosedFilled | Self::Closed => 1.0,
+            _ => 0.0,
+        }
+    }
+}
+
+/// The geometry of a linear or aligned dimension, in its plane.
+struct Frame {
+    /// The measured points.
+    p: [Vector3; 2],
+    /// Where the extension lines meet the dimension line.
+    d: [Vector3; 2],
+    /// The definition point on the dimension line, as stored.
+    definition: Vector3,
+    /// The measurement, before DIMLFAC.
+    measured: f64,
+    /// Text placed where the user put it.
+    text_at: Option<Vector3>,
+}
+
+/// Whether `dim` is one of AutoCAD's dimensional constraints, a dimension
+/// the associative network drives (2D constraints, milestone 04.1): drawn
+/// as the codec decomposes it until constraints are made (the
+/// maintainer's choice, 2026-12-14).
+pub(crate) fn is_constraint(cad: &CadDocument, entity: &EntityType) -> bool {
+    entity.as_entity().common().reactors.iter().any(|h| {
+        matches!(cad.objects.get(h), Some(ObjectType::Associative(a))
+            if a.dxf_name.eq_ignore_ascii_case("ACDBASSOCDEPENDENCY"))
+    })
+}
+
+/// The entities of `dim`'s block, on `layer`, or `None` when the
+/// generator does not make this dimension.
+pub(crate) fn generate(cad: &CadDocument, dim: &Dimension, layer: &str) -> Option<Vec<EntityType>> {
+    let base = dim.base();
+    let n = base.normal;
+    if n.x.abs() > 1e-9 || n.y.abs() > 1e-9 || n.z <= 0.0 {
+        return None;
+    }
+    let frame = frame(dim)?;
+    let style =
+        DimensionStyle::resolve(cad, &base.style_name, overrides(&base.common.extended_data));
+    if style.unsupported {
+        return None;
+    }
+    let mut out = Vec::new();
+    Builder {
+        cad,
+        style: &style,
+        layer,
+        frame: &frame,
+        user: base.text_override(),
+        out: &mut out,
+    }
+    .build()?;
+    Some(out)
+}
+
+fn frame(dim: &Dimension) -> Option<Frame> {
+    let (p1, p2, definition, user) = match dim {
+        Dimension::Linear(l) => {
+            if l.ext_line_rotation.abs() > 1e-12 {
+                return None;
+            }
+            let u = Vector3::new(l.rotation.cos(), l.rotation.sin(), 0.0);
+            let on = |p: Vector3| {
+                let along = (p - l.definition_point).dot(&u);
+                l.definition_point + u * along
+            };
+            let d = [on(l.first_point), on(l.second_point)];
+            let measured = (d[1] - d[0]).length();
+            return finite(Frame {
+                p: [l.first_point, l.second_point],
+                d,
+                definition: l.definition_point,
+                measured,
+                text_at: l
+                    .base
+                    .text_user_positioned
+                    .then_some(l.base.text_middle_point),
+            });
+        }
+        Dimension::Aligned(a) => {
+            if a.ext_line_rotation.abs() > 1e-12 {
+                return None;
+            }
+            (a.first_point, a.second_point, a.definition_point, &a.base)
+        }
+        _ => return None,
+    };
+    let offset = definition - p2;
+    finite(Frame {
+        p: [p1, p2],
+        d: [p1 + offset, definition],
+        definition,
+        measured: (p2 - p1).length(),
+        text_at: user.text_user_positioned.then_some(user.text_middle_point),
+    })
+}
+
+fn finite(frame: Frame) -> Option<Frame> {
+    let points = frame
+        .p
+        .iter()
+        .chain(&frame.d)
+        .chain(std::iter::once(&frame.definition));
+    let ok = points
+        .into_iter()
+        .all(|v| v.x.is_finite() && v.y.is_finite() && v.z.is_finite())
+        && frame.measured.is_finite()
+        && (frame.d[1] - frame.d[0]).length() > 1e-12;
+    ok.then_some(frame)
+}
+
+struct Builder<'a> {
+    cad: &'a CadDocument,
+    style: &'a DimensionStyle,
+    layer: &'a str,
+    frame: &'a Frame,
+    user: Option<&'a str>,
+    out: &'a mut Vec<EntityType>,
+}
+
+/// Where the text goes and how big it is.
+struct Placed {
+    middle: Vector3,
+    /// Its reading direction.
+    along: Vector3,
+    width: f64,
+    height: f64,
+}
+
+impl Builder<'_> {
+    fn build(mut self) -> Option<()> {
+        let s = self.style;
+        let k = s.factor();
+        let size = |v: f64| if v.is_finite() { v.max(0.0) * k } else { 0.0 };
+        let (asz, gap, txt) = (size(s.arrow_size), size(s.gap), size(s.text_height));
+        let (exo, exe, dle, tsz) = (
+            size(s.ext_offset),
+            size(s.ext_extension),
+            size(s.line_extension),
+            size(s.tick_size),
+        );
+        let f = self.frame;
+        let span = f.d[1] - f.d[0];
+        let length = span.length();
+        let u = span * (1.0 / length);
+        let arrows = if tsz > 0.0 {
+            [Arrow::Oblique, Arrow::Oblique]
+        } else {
+            [
+                Arrow::of(self.cad, &s.arrows[0]),
+                Arrow::of(self.cad, &s.arrows[1]),
+            ]
+        };
+        let arrow_size = if tsz > 0.0 { tsz } else { asz };
+        let ticks = arrows.iter().all(Arrow::is_tick);
+        let factor = if s.length_factor.is_finite() {
+            s.length_factor
+        } else {
+            1.0
+        };
+        let text = dimension_text(self.user, f.measured * factor, s);
+        let text_style = self.cad.text_styles.get(&s.text_style);
+        let width_factor = text_style.map_or(1.0, |t| t.width_factor);
+        let width = text.as_deref().map_or(0.0, |t| {
+            crate::text_layout::mtext_width(t, txt, width_factor)
+        });
+        let text_room = if text.is_some() {
+            width + 2.0 * gap
+        } else {
+            0.0
+        };
+        let centred = s.text_above == 0;
+
+        // What fits between the extension lines (DIMATFIT 3, best fit).
+        let arrows_room = if ticks { 0.0 } else { 2.0 * arrow_size };
+        let both = if centred {
+            arrows_room + text_room
+        } else {
+            arrows_room.max(text_room)
+        };
+        let (arrows_in, text_in) = if length >= both || (s.text_inside && length >= arrows_room) {
+            (true, true)
+        } else if length >= text_room && !ticks {
+            (false, true)
+        } else if length >= arrows_room {
+            (true, s.text_inside)
+        } else {
+            (false, s.text_inside)
+        };
+
+        // Extension lines.
+        for i in 0..2 {
+            if s.suppress_ext[i] {
+                continue;
+            }
+            let (p, d) = (f.p[i], f.d[i]);
+            let reach = d - p;
+            let far = reach.length();
+            if far <= 1e-12 {
+                continue;
+            }
+            let e = reach * (1.0 / far);
+            if exo >= far + exe {
+                continue;
+            }
+            let mut line = Line::from_points(p + e * exo, d + e * exe);
+            self.lines_style(
+                &mut line.common,
+                s.ext_color,
+                s.ext_weight,
+                &s.ext_linetypes[i],
+            );
+            self.out.push(EntityType::Line(line));
+        }
+
+        // The text's place.
+        let placed = text
+            .as_ref()
+            .map(|_| self.place(u, length, width, txt, gap, arrow_size, text_in));
+
+        // Dimension line.
+        let mut pieces: Vec<(f64, f64)> = Vec::new();
+        if ticks {
+            pieces.push((-dle, length + dle));
+        } else if arrows_in {
+            pieces.push((
+                arrows[0].inset() * arrow_size,
+                length - arrows[1].inset() * arrow_size,
+            ));
+        } else {
+            pieces.push((-2.0 * arrow_size, -arrows[0].inset() * arrow_size));
+            pieces.push((
+                length + arrows[1].inset() * arrow_size,
+                length + 2.0 * arrow_size,
+            ));
+            if s.line_inside {
+                pieces.push((0.0, length));
+            }
+        }
+        if let Some(t) = &placed {
+            let at = (t.middle - f.d[0]).dot(&u);
+            let half = t.width / 2.0 * t.along.dot(&u).abs()
+                + t.height * ABOVE * perpendicular(t.along).dot(&u).abs();
+            if !text_in && !centred {
+                // The line runs on under a text placed outside.
+                let reach = at + half;
+                if reach > length {
+                    pieces.push((length, reach));
+                } else if at - half < 0.0 {
+                    pieces.push((at - half, 0.0));
+                }
+            }
+            if centred {
+                pieces = cut(&pieces, at - half - gap, at + half + gap);
+            }
+        }
+        if s.suppress_line[0] {
+            pieces = cut(&pieces, f64::NEG_INFINITY, length / 2.0);
+        }
+        if s.suppress_line[1] {
+            pieces = cut(&pieces, length / 2.0, f64::INFINITY);
+        }
+        for (a, b) in pieces {
+            if b - a <= 1e-12 {
+                continue;
+            }
+            let mut line = Line::from_points(f.d[0] + u * a, f.d[0] + u * b);
+            self.lines_style(
+                &mut line.common,
+                s.line_color,
+                s.line_weight,
+                &s.line_linetype,
+            );
+            self.out.push(EntityType::Line(line));
+        }
+
+        // Arrowheads: each points out of the dimension, or in when outside.
+        for (i, arrow) in arrows.iter().enumerate() {
+            if s.suppress_line[i] {
+                continue;
+            }
+            let outward = if i == 0 { u * -1.0 } else { u };
+            let points = if arrows_in || arrow.is_tick() {
+                outward
+            } else {
+                outward * -1.0
+            };
+            self.arrow(arrow, f.d[i], points, u, arrow_size);
+        }
+
+        // Text.
+        if let (Some(value), Some(t)) = (text, placed) {
+            let mut m = MText::new();
+            m.value = value;
+            m.insertion_point = t.middle;
+            m.height = txt;
+            m.rotation = t.along.y.atan2(t.along.x).rem_euclid(std::f64::consts::TAU);
+            m.dwg_x_direction = None;
+            m.style = text_style.map_or_else(|| s.text_style.clone(), |t| t.name.clone());
+            m.attachment_point = acadrust::entities::AttachmentPoint::MiddleCenter;
+            m.rectangle_width = 0.0;
+            self.common(&mut m.common, s.text_color, -2);
+            self.out.push(EntityType::MText(Box::new(m)));
+        }
+
+        // Definition points.
+        let layer = self
+            .cad
+            .layers
+            .iter()
+            .find(|l| l.name.eq_ignore_ascii_case(DEFPOINTS))
+            .map_or_else(|| DEFPOINTS.to_owned(), |l| l.name.clone());
+        for at in [f.p[0], f.p[1], f.definition] {
+            let mut point = Point::new();
+            point.location = at;
+            point.common.layer = layer.clone();
+            point.common.color = Color::ByBlock;
+            self.out.push(EntityType::Point(point));
+        }
+        Some(())
+    }
+
+    /// Where the text's middle goes, and its reading direction.
+    #[allow(clippy::too_many_arguments)]
+    fn place(
+        &self,
+        u: Vector3,
+        length: f64,
+        width: f64,
+        height: f64,
+        gap: f64,
+        arrow_size: f64,
+        inside: bool,
+    ) -> Placed {
+        let s = self.style;
+        let f = self.frame;
+        let horizontal = if inside {
+            s.inside_horizontal
+        } else {
+            s.outside_horizontal
+        };
+        let line = readable(u);
+        let along = if horizontal {
+            Vector3::new(1.0, 0.0, 0.0)
+        } else {
+            line
+        };
+        if let Some(at) = f.text_at {
+            return Placed {
+                middle: at,
+                along,
+                width,
+                height,
+            };
+        }
+        let half_along =
+            width / 2.0 * along.dot(&u).abs() + height * ABOVE * perpendicular(along).dot(&u).abs();
+        let at = if !inside {
+            length + 2.0 * arrow_size + gap + half_along
+        } else {
+            match s.justification {
+                1 => arrow_size + gap + half_along,
+                2 => length - arrow_size - gap - half_along,
+                _ => length / 2.0,
+            }
+        };
+        let mut middle = f.d[0] + u * at;
+        if s.text_above != 0 {
+            let up = perpendicular(line);
+            let clear = width / 2.0 * along.dot(&up).abs()
+                + height * ABOVE * perpendicular(along).dot(&up).abs();
+            middle = middle + up * (gap + clear);
+        }
+        Placed {
+            middle,
+            along,
+            width,
+            height,
+        }
+    }
+
+    /// Draws `arrow` with its tip at `tip`, pointing along `points`; a
+    /// SOLID's corners in AutoCAD's order, across the dimension line `u`.
+    fn arrow(&mut self, arrow: &Arrow, tip: Vector3, points: Vector3, u: Vector3, size: f64) {
+        let s = self.style;
+        let across = perpendicular(u);
+        let back = tip - points * size;
+        // `local(x, y)`: x along the arrow (its tip at 0, its tail at −1),
+        // y across it, in arrow sizes.
+        let side = perpendicular(points);
+        let local = |x: f64, y: f64| tip + points * (x * size) + side * (y * size);
+        match arrow {
+            Arrow::None => {}
+            Arrow::ClosedFilled => {
+                let hw = across * (HALF_WIDTH * size);
+                let mut solid = Solid::new(back + hw, back - hw, tip, tip);
+                self.common(&mut solid.common, s.line_color, s.line_weight);
+                self.out.push(EntityType::Solid(solid));
+            }
+            Arrow::Closed => {
+                let (a, b) = (local(-1.0, HALF_WIDTH), local(-1.0, -HALF_WIDTH));
+                for (from, to) in [(tip, a), (a, b), (b, tip)] {
+                    self.line(from, to);
+                }
+            }
+            Arrow::Open => {
+                self.line(tip, local(-1.0, HALF_WIDTH));
+                self.line(tip, local(-1.0, -HALF_WIDTH));
+            }
+            Arrow::Oblique => self.line(local(-0.5, -0.5), local(0.5, 0.5)),
+            Arrow::ArchTick => {
+                let mut pl =
+                    LwPolyline::from_points(vec![flat(local(-0.5, -0.5)), flat(local(0.5, 0.5))]);
+                pl.constant_width = 0.15 * size;
+                pl.elevation = tip.z;
+                self.common(&mut pl.common, s.line_color, s.line_weight);
+                self.out.push(EntityType::LwPolyline(pl));
+            }
+            Arrow::Dot => {
+                // A donut: two half circles, as wide as they are round.
+                let radius = 0.125 * size;
+                let mut pl = LwPolyline::new();
+                for x in [-radius, radius] {
+                    let mut v = LwVertex::new(flat(tip + points * x));
+                    v.bulge = 1.0;
+                    pl.vertices.push(v);
+                }
+                pl.is_closed = true;
+                pl.constant_width = 2.0 * radius;
+                pl.elevation = tip.z;
+                self.common(&mut pl.common, s.line_color, s.line_weight);
+                self.out.push(EntityType::LwPolyline(pl));
+            }
+            Arrow::Block(name) => {
+                let mut insert = Insert::new(name.clone(), tip).with_scale(size, size, size);
+                insert.rotation = points.y.atan2(points.x).rem_euclid(std::f64::consts::TAU);
+                self.common(&mut insert.common, s.line_color, s.line_weight);
+                self.out.push(EntityType::Insert(insert));
+            }
+        }
+    }
+
+    fn line(&mut self, from: Vector3, to: Vector3) {
+        let s = self.style;
+        let mut line = Line::from_points(from, to);
+        self.lines_style(
+            &mut line.common,
+            s.line_color,
+            s.line_weight,
+            &s.line_linetype,
+        );
+        self.out.push(EntityType::Line(line));
+    }
+
+    fn lines_style(
+        &self,
+        common: &mut acadrust::entities::EntityCommon,
+        color: i16,
+        weight: i16,
+        linetype: &str,
+    ) {
+        self.common(common, color, weight);
+        common.linetype = if linetype.is_empty() {
+            "ByBlock".to_owned()
+        } else {
+            linetype.to_owned()
+        };
+    }
+
+    fn common(&self, common: &mut acadrust::entities::EntityCommon, color: i16, weight: i16) {
+        common.layer = self.layer.to_owned();
+        common.color = Color::from_index(color);
+        common.line_weight = LineWeight::from_value(weight);
+    }
+}
+
+/// `v` turned a quarter turn counterclockwise, in the XY plane.
+fn perpendicular(v: Vector3) -> Vector3 {
+    Vector3::new(-v.y, v.x, 0.0)
+}
+
+/// The direction a text along `u` reads in: left to right, or upwards
+/// when vertical, as AutoCAD keeps a dimension's text readable.
+fn readable(u: Vector3) -> Vector3 {
+    let eps = 1e-9;
+    if u.x < -eps || (u.x.abs() <= eps && u.y < 0.0) {
+        Vector3::new(-u.x, -u.y, 0.0)
+    } else {
+        Vector3::new(u.x, u.y, 0.0)
+    }
+}
+
+/// `pieces`, intervals along the dimension line, without `[from, to]`.
+fn cut(pieces: &[(f64, f64)], from: f64, to: f64) -> Vec<(f64, f64)> {
+    let mut out = Vec::new();
+    for &(a, b) in pieces {
+        if to <= a || from >= b {
+            out.push((a, b));
+            continue;
+        }
+        if from > a {
+            out.push((a, from));
+        }
+        if to < b {
+            out.push((to, b));
+        }
+    }
+    out
+}
+
+fn flat(v: Vector3) -> Vector2 {
+    Vector2::new(v.x, v.y)
+}
+
+#[cfg(test)]
+#[path = "dimension_block_tests.rs"]
+mod tests;

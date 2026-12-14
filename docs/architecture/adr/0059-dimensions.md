@@ -34,9 +34,16 @@ D4, read where they are, never copied) and LibreDWG's samples.
 - **Autodesk's samples hold 72 dimensions.**
   - 70 are linear, rotated or not; 2 are diameter dimensions.
   - **44 have no block.** They are in the architectural, civil and
-    mechanical examples, all with a text override. AutoCAD draws them
-    from their definition points and their style. Ours shows the codec's
-    simplified decomposition.
+    mechanical examples, and their texts read `name=value`
+    (`bldDEPTH=50'-0"`).
+    - When this ADR was written they were taken for ordinary dimensions
+      drawn from their points and style.
+    - Delivery 2 found (2026-12-14) that they are AutoCAD's
+      **dimensional constraints**: each is a reactor of an
+      `ACDBASSOCDEPENDENCY` of the associative network, which drives it.
+      They are 2D constraints (04.1), not dimensions.
+    - Every ordinary dimension in the samples has its block.
+    - Ours shows them by the codec's simplified decomposition, as before.
   - Seven are associative, all in one drawing (annotation scaling and
     multileaders). Their references snap to lines and one block reference:
     - snap 1, endpoint (five);
@@ -107,11 +114,16 @@ The new block replaces the old in the same change and undo step (ADR
 (`actual_measurement`) are written with it.
 
 **A dimension with no block:**
-- it is drawn by the generator, once its kind has a piece;
+- it is drawn by the generator, once its kind has a piece. Drawings from
+  other programs write some DXF dimensions this way;
 - nothing is written to the file until the dimension is edited, so
   opening and saving does not change the drawing;
-- what the generator makes for drawing is cached with the drawing and
-  rebuilt when the dimension changes.
+- the generator runs when the dimension is drawn, and the drawing's own
+  caches keep what it made, as for any entity;
+- **a dimensional constraint** (a dimension an `ACDBASSOCDEPENDENCY`
+  drives) is not drawn by the generator. It keeps the codec's
+  decomposition until 2D constraints are made (the maintainer's choice,
+  2026-12-14).
 
 The codec's decomposition is not the base. It stays the codec's, for
 `explode` without a document. EXPLODE of a dimension in ours gives the
@@ -284,9 +296,11 @@ delivery is done. The later commands bring theirs.
    - linear and aligned dimensions' blocks made from their style (D2,
      D3);
    - ISO-25 in a new drawing;
-   - linear and aligned dimensions with no block drawn by it.
-   The architectural, civil and mechanical examples' dimensions are then
-   drawn as AutoCAD draws them.
+   - linear and aligned dimensions with no block drawn by it, but
+     dimensional constraints.
+   The generator is checked against the blocks AutoCAD stored: every
+   linear and aligned dimension of LibreDWG's `example_2000.dwg` comes
+   out the same.
 3. **`DIMLINEAR` and `DIMALIGNED`, non-associative (DIMASSOC 1 and 0),**
    with editing (D5), Properties, the Annotate tab's group and the
    Spanish names.
@@ -305,8 +319,10 @@ delivery is done. The later commands bring theirs.
 ## Consequences
 
 - **What the user sees first:**
-  - delivery 2 changes nothing to make, but the 44 Autodesk dimensions
-    with no block are drawn as in AutoCAD;
+  - delivery 2 shows little: a dimension AutoCAD made already has its
+    block, so it is drawn as before. Only ordinary dimensions stored with
+    no block, as some other programs write them, are drawn by the
+    generator;
   - delivery 3 makes the first dimensions;
   - delivery 4 makes them follow their objects.
 - **The engine:** it gets its first real evaluator in delivery 4. Its

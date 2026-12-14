@@ -54,6 +54,8 @@ impl Document {
             .expect("the template's grid and snap are valid");
         // Its units, as acadiso.dwt's without units (ADR 0053 D2).
         doc.start_units();
+        // Its dimension styles, as acadiso.dwt's (ADR 0059 D3).
+        doc.start_dimension_styles();
         doc
     }
 
