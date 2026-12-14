@@ -236,9 +236,12 @@ fn draws_what_the_cpu_draws(gpu: &mut GpuRenderer) {
     cad.set_entity_layer(&[line], layer).unwrap();
     let scene = Scene::build(cad.document());
     let (cpu, img) = both(gpu, &scene, &camera, DARK);
+    // Fitted to its ends: the first dash to column 27.5, the last from
+    // 72.5 to the end.
     assert_eq!(pixel(&img, 22, 50), WHITE);
-    assert_eq!(pixel(&img, 27, 50), DARK.background);
-    assert_eq!(pixel(&img, 32, 50), WHITE);
+    assert_eq!(pixel(&img, 30, 50), DARK.background);
+    assert_eq!(pixel(&img, 35, 50), WHITE);
+    assert_eq!(pixel(&img, 79, 50), WHITE, "it ends on a dash");
     assert!(assert_same(&cpu, &img, DARK, &[WHITE], "layer linetype") > 0);
 
     // Too fine to show: continuous in both, the same pixels.
@@ -264,7 +267,7 @@ fn draws_what_the_cpu_draws(gpu: &mut GpuRenderer) {
     let scene = Scene::build(cad.document());
     let (cpu, img) = both(gpu, &scene, &camera, DARK);
     assert_eq!(img.pixels.len(), cpu.pixels.len());
-    assert_eq!(pixel(&img, 27, 50), DARK.background, "DASHED's gap");
+    assert_eq!(pixel(&img, 30, 50), DARK.background, "DASHED's gap");
     assert_eq!(pixel(&img, 27, 40), WHITE, "CENTER's dash");
     assert_eq!(pixel(&img, 25, 60), DARK.background, "HIDDEN's gap");
     assert!(assert_same(&cpu, &img, DARK, &[WHITE], "a block's linetypes") > 0);
@@ -311,7 +314,8 @@ fn draws_what_the_cpu_draws(gpu: &mut GpuRenderer) {
     }]);
     let (cpu, img) = both(gpu, &scene, &camera, DARK);
     assert!(
-        (46..50).any(|y| (29..35).any(|x| pixel(&cpu, x, y) == WHITE)),
+        // At the end of the first dash, grown to x -15 (column 35).
+        (46..50).any(|y| (34..40).any(|x| pixel(&cpu, x, y) == WHITE)),
         "CPU reference contains the SHX strokes"
     );
     assert!(assert_same(&cpu, &img, DARK, &[WHITE], "complex SHX linetype") > 0);
@@ -362,11 +366,13 @@ fn draws_what_the_cpu_draws(gpu: &mut GpuRenderer) {
             shape: Shape::Point(p(-20.5, 20.5)),
             color: Color::Index(2),
             linetype: None,
+            run: None,
         },
         DrawItem {
             shape: Shape::Placeholder(Bounds2::new(p(-10.5, -30.5), p(40.5, 10.5))),
             color: Color::Index(4),
             linetype: None,
+            run: None,
         },
     ];
     let scene = Scene::from_items(items);

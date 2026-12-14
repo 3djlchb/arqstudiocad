@@ -524,3 +524,24 @@ fn an_entry_stays_eighty_bytes() {
         std::mem::size_of::<Entry>()
     );
 }
+
+#[test]
+fn a_polyline_in_space_is_one_run_for_its_linetype() {
+    // Seen from the front, a polyline of 3 then 4 projects to two lines,
+    // its linetype fitted to both as one curve; a line, to one of its own.
+    let at = |x: f64, z: f64| arq_geometry::Point3::new(x, 0.0, z).unwrap();
+    let item = |points| SpaceItem {
+        path: SpacePath::Points(points),
+        color: arq_core::Color::Index(7),
+        text_box: false,
+    };
+    let items = [
+        item(vec![at(0.0, 0.0), at(3.0, 0.0), at(3.0, 4.0)]),
+        item(vec![at(5.0, 0.0), at(9.0, 0.0)]),
+    ];
+    let runs: Vec<_> = projected(&items, &View::Front.projection())
+        .into_iter()
+        .map(|i| i.run.as_deref().map(|r| (r.from, r.length)))
+        .collect();
+    assert_eq!(runs, [Some((0.0, 7.0)), Some((3.0, 7.0)), None]);
+}

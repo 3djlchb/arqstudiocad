@@ -2118,6 +2118,7 @@ fn plan_curves_raised_into_space_stay_exact() {
             shape,
             color: Color::Index(1),
             linetype: None,
+            run: None,
         };
         match raised(item, 4.0).map(|i| i.path) {
             Some(SpacePath::Conic(c)) => *c,
@@ -2143,4 +2144,39 @@ fn plan_curves_raised_into_space_stay_exact() {
     let e = raise(Shape::Ellipse(ellipse));
     assert_eq!(ends(&e), ((0.0, 3.0, 4.0), (0.0, -3.0, 4.0)));
     assert_eq!(xyz(e.point_at(e.start + e.sweep / 2.0)), (-1.5, 0.0, 4.0));
+}
+
+#[test]
+fn a_polyline_with_plinegen_is_one_run_for_its_linetype() {
+    // An L of 3 and 4 with an arc of a quarter turn, radius 1, at its end.
+    let polyline = |plinegen: bool| {
+        let mut pl = LwPolyline::new();
+        pl.add_point_with_bulge(Vector2::new(0.0, 0.0), 0.0);
+        pl.add_point_with_bulge(Vector2::new(3.0, 0.0), 0.0);
+        pl.add_point_with_bulge(Vector2::new(3.0, 4.0), (std::f64::consts::PI / 8.0).tan());
+        pl.add_point_with_bulge(Vector2::new(2.0, 5.0), 0.0);
+        pl.plinegen = plinegen;
+        plan_of_one(EntityType::LwPolyline(pl))
+    };
+    // Without PLINEGEN, AutoCAD's default, each segment its own.
+    assert!(polyline(false).iter().all(|i| i.run.is_none()));
+    let whole = polyline(true);
+    let length = 7.0 + std::f64::consts::FRAC_PI_2;
+    let runs: Vec<_> = whole
+        .iter()
+        .filter(|i| !matches!(i.shape, Shape::Triangle(_)))
+        .map(|i| {
+            i.run
+                .as_deref()
+                .map(|r| ((r.from * 1e9).round() / 1e9, r.length))
+        })
+        .collect();
+    assert_eq!(
+        runs,
+        [
+            Some((0.0, length)),
+            Some((3.0, length)),
+            Some((7.0, length))
+        ]
+    );
 }

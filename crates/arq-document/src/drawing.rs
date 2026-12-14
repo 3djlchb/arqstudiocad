@@ -103,6 +103,42 @@ pub struct DrawItem {
     /// contents, each by its own (its layer's when ByLayer, the insert's
     /// when ByBlock). None: the entity's own, which the renderer resolves.
     pub linetype: Option<Shared<LineStyle>>,
+    /// Where it lies on a longer curve drawn in pieces, whose linetype is
+    /// fitted to the whole curve: a polyline with PLINEGEN, or one in
+    /// space seen from a view. None: the shape is a curve of its own, its
+    /// linetype fitted to it alone. Shared: most items have none, and an
+    /// item stays small.
+    pub run: Option<Shared<RunPart>>,
+}
+
+/// Marks `items`, the segments of one curve, as one run, so its linetype
+/// is fitted to the whole curve, not to each segment.
+pub fn join_run(items: &mut [DrawItem]) {
+    if items.len() < 2 {
+        return;
+    }
+    let length_of = |item: &DrawItem| match item.shape {
+        Shape::Line(l) => l.length(),
+        Shape::Arc(a) => a.radius() * a.sweep().abs(),
+        _ => 0.0,
+    };
+    let length: f64 = items.iter().map(length_of).sum();
+    let mut from = 0.0;
+    for item in items {
+        let piece = length_of(item);
+        item.run = Some(Shared::new(RunPart { from, length }));
+        from += piece;
+    }
+}
+
+/// A piece's place on the curve it was cut from, in drawing units: how far
+/// along the curve it starts, and the curve's whole length.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RunPart {
+    /// The curve's length before this piece.
+    pub from: f64,
+    /// The whole curve's length.
+    pub length: f64,
 }
 
 /// A linetype, lineweight and transparency as resolved for drawing: the
@@ -626,6 +662,7 @@ impl<'a> Painter<'a> {
                 shape,
                 color,
                 linetype: None,
+                run: None,
             })
         };
 
@@ -675,12 +712,19 @@ impl<'a> Painter<'a> {
             },
             EntityType::LwPolyline(p) => {
                 // Its curves, as the codec breaks it down; then the band its
-                // width covers (ADR 0038).
+                // width covers (ADR 0038). With PLINEGEN its linetype runs
+                // on through the vertices, fitted to the whole polyline; else
+                // each segment's starts and ends on a dash, as AutoCAD's.
+                let parts = out.len();
                 self.emit_parts(e, ctx, out, color);
+                if p.plinegen {
+                    join_run(&mut out[parts..]);
+                }
                 out.extend(polyline_band(p).into_iter().map(|t| DrawItem {
                     shape: Shape::Triangle(t),
                     color,
                     linetype: None,
+                    run: None,
                 }));
             }
             EntityType::Ellipse(el) => outline_ellipse(el, color, out),
@@ -689,6 +733,7 @@ impl<'a> Painter<'a> {
                     shape: Shape::Spline(Shared::new(spline)),
                     color,
                     linetype: None,
+                    run: None,
                 }),
                 // Out of the plan, or not one we read: as the codec draws it.
                 None => self.emit_parts(e, ctx, out, color),
@@ -1035,6 +1080,7 @@ impl<'a> Painter<'a> {
                 shape: Shape::Placeholder(b),
                 color,
                 linetype: None,
+                run: None,
             });
         }
     }
@@ -1199,6 +1245,7 @@ fn xref_marker(label: &str, base: Vector3, t: &Transform, color: Color, out: &mu
                 shape,
                 color,
                 linetype: None,
+                run: None,
             });
         }
     }
@@ -1213,6 +1260,7 @@ fn xref_marker(label: &str, base: Vector3, t: &Transform, color: Color, out: &mu
                 shape: Shape::Text(bounds),
                 color,
                 linetype: None,
+                run: None,
             },
         );
     }
@@ -1398,6 +1446,7 @@ fn outline_tilted(e: &EntityType, color: Color, out: &mut Vec<DrawItem>) {
                 shape,
                 color,
                 linetype: None,
+                run: None,
             });
         }
     }
@@ -1409,6 +1458,7 @@ fn outline_ellipse(el: &Ellipse, color: Color, out: &mut Vec<DrawItem>) {
             shape: Shape::Ellipse(ellipse),
             color,
             linetype: None,
+            run: None,
         });
         return;
     }
@@ -1418,6 +1468,7 @@ fn outline_ellipse(el: &Ellipse, color: Color, out: &mut Vec<DrawItem>) {
                 shape,
                 color,
                 linetype: None,
+                run: None,
             });
         }
     }
@@ -1828,6 +1879,7 @@ fn outline_body(
                     shape,
                     color,
                     linetype: None,
+                    run: None,
                 });
             }
         }

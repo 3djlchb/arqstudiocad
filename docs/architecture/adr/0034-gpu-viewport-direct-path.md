@@ -109,8 +109,11 @@ drawing, in the same frame:
   the selection color and width, so selecting uploads nothing.
 - **Grips, rectangles, rubber band, crosshair and snap glyphs:** a few
   hundred vertices built each frame, translucent fills blended.
-- **Dashes** are cut along each segment from its start, as the rasterizer
-  and #146's renderer cut them.
+- **Dashes** are cut along each curve as the rasterizer cuts them: the
+  pattern is fitted to the curve's length so a curve starts and ends on a
+  dash, the end dashes grown or shrunk alike (amended 2026-12-14: they were
+  cut from each segment's start, so a curve could end in a gap). A
+  polyline with PLINEGEN, and a polyline projected from 3D, is one curve.
 - **Texts** (the snap's name, the drop note) are painted by Qt, so `tr()`,
   the font and right-to-left text keep working, into small images uploaded
   only when the text changes and drawn as quads where Qt places them.

@@ -134,11 +134,13 @@ pub(crate) fn block_contents() -> Scene {
             shape: line(-0.5),
             color: Color::Index(7),
             linetype: style(50),
+            run: None,
         },
         DrawItem {
             shape: line(-10.5),
             color: Color::Index(1),
             linetype: style(0),
+            run: None,
         },
     ])
 }
