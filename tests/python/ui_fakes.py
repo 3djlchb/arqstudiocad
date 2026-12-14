@@ -129,7 +129,8 @@ class QuietUi:
     #: How many times the Options dialog was opened.
     options_shown: int = 0
     drafting_settings_shown: int = 0
-    ribbon_tab_order_shown: int = 0
+    #: The pages Interface Settings was opened at.
+    interface_settings_shown: list[str] = field(default_factory=list)
 
     def choose_open_path(self) -> Path | None:
         self.asked.append("open")
@@ -264,6 +265,6 @@ class QuietUi:
         self.drafting_settings_shown += 1
         return True
 
-    def show_ribbon_tab_order(self) -> bool:
-        self.ribbon_tab_order_shown += 1
+    def show_interface_settings(self, page: str = "") -> bool:
+        self.interface_settings_shown.append(page)
         return True

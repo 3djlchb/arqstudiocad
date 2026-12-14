@@ -150,8 +150,8 @@ def test_they_follow_the_house_style(command: str) -> None:
 
 def test_the_ribbon_shows_them(qtbot: QtBot) -> None:
     """Every ribbon button now has artwork, in every tab, the contextual
-    block editor's included; the Manage tab's Configuration list shows
-    its first item's."""
+    block editor's included; the Manage tab's Configuration (CUI, ADR
+    0055) shows the icon the tab order had."""
     window = MainWindow(ui=QuietUi())
     qtbot.addWidget(window)
     ribbons = window.findChildren(Ribbon)
@@ -167,8 +167,7 @@ def test_the_ribbon_shows_them(qtbot: QtBot) -> None:
     groups = {g.group.name: g for g in window.findChildren(RibbonGroupWidget)}
     settings = groups["interface"].buttons[0]
     assert isinstance(settings, QToolButton)
-    ribbon_tabs = window.command_actions["RIBBONTABS"]
-    assert settings.icon().cacheKey() == ribbon_tabs.icon().cacheKey()
+    assert settings.defaultAction() is window.command_actions["CUI"]
 
 
 def test_a_command_still_without_artwork_shows_its_name_alone(qtbot: QtBot) -> None:

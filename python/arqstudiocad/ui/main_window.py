@@ -123,6 +123,11 @@ from arqstudiocad.ui.drafting_settings_dialog import (
 )
 from arqstudiocad.ui.event_bridge import QtEventBridge
 from arqstudiocad.ui.history_panel import HistoryPanel
+from arqstudiocad.ui.interface_settings_dialog import (
+    RIBBON_TABS_PAGE,
+    ask_interface_settings,
+    default_order,
+)
 from arqstudiocad.ui.layers_panel import LayersPanel
 from arqstudiocad.ui.model_space import ModelSpace
 from arqstudiocad.ui.options_dialog import (
@@ -140,7 +145,6 @@ from arqstudiocad.ui.qt_translations import QtTranslations
 from arqstudiocad.ui.quick_access import QuickAccessToolbar
 from arqstudiocad.ui.recent_menu import RecentFilesMenu
 from arqstudiocad.ui.ribbon_controls import ribbon_controls
-from arqstudiocad.ui.ribbon_tab_order_dialog import ask_ribbon_tab_order, default_order
 from arqstudiocad.ui.snap_menu import snap_menu
 from arqstudiocad.ui.theme import THEME_SETTING, THEMES, Theme, apply_theme, as_theme, theme_title
 from arqstudiocad.ui.viewport import GPU_VIEWPORT_ENV, Viewport, window_system
@@ -161,6 +165,7 @@ from arqstudiocad.workspaces import (
     Layout,
     WorkspaceRegistry,
     builtin_workspaces,
+    tab_arrangement,
 )
 
 LANGUAGE_SETTING = "language"
@@ -279,7 +284,7 @@ class MainWindow(QMainWindow):
                 settings,
                 self.show_options,
                 self.show_drafting_settings,
-                self.show_ribbon_tab_order,
+                self.show_interface_settings,
             )
         )
         self.worker = worker if worker is not None else QtWorker(self)
@@ -564,6 +569,7 @@ class MainWindow(QMainWindow):
             self._inquiry_menu.addAction(self.command_actions[name])
         self._tools_menu.addSeparator()
         self._tools_menu.addAction(self.command_actions["DSETTINGS"])
+        self._tools_menu.addAction(self.command_actions["CUI"])
         self._tools_menu.addAction(self.command_actions["OPTIONS"])
 
         self.workspaces = WorkspaceSwitcher(
@@ -1081,16 +1087,39 @@ class MainWindow(QMainWindow):
             self._settings.setValue(SNAP_TYPE_SETTING, event.snap_type)
             self._settings.setValue(POLAR_DISTANCE_SETTING, repr(event.polar_distance))
 
-    def show_ribbon_tab_order(self) -> bool:
-        """RIBBONTABS, the Manage tab's Configuration: the shown discipline's tab
-        order, modal; the default order is kept as no setting at all."""
+    def show_interface_settings(self, page: str = "") -> bool:
+        """CUI, the Manage tab's Configuration, or RIBBONTABS at its Ribbon
+        Tabs page (ADR 0055): Interface Settings for the shown discipline,
+        modal. What is left as the discipline has it is kept as no setting
+        at all."""
         discipline = self.workspaces.discipline
         if discipline is None:
             return False
-        names = ask_ribbon_tab_order(self, discipline, self.workspaces.tab_order(discipline.name))
-        if names is not None:
-            chosen = () if names == default_order(discipline) else names
-            self.workspaces.set_tab_order(discipline.name, chosen)
+        name = discipline.name
+        arrangements = {
+            tab.name: arranged
+            for tab in discipline.ribbon
+            if (arranged := self.workspaces.tab_arrangement(name, tab.name)) is not None
+        }
+        choices = ask_interface_settings(
+            self,
+            discipline,
+            self.workspaces.tab_order(name),
+            arrangements,
+            self.command_actions.by_command,
+            page or RIBBON_TABS_PAGE,
+        )
+        if choices is None:
+            return True
+        order = () if choices.order == default_order(discipline) else choices.order
+        self.workspaces.set_tab_order(name, order)
+        for tab in discipline.ribbon:
+            if tab.context is not None:
+                continue
+            placed = choices.arrangements.get(tab.name)
+            kept = None if placed is None or placed == tab_arrangement(tab) else placed
+            if kept != self.workspaces.tab_arrangement(name, tab.name):
+                self.workspaces.set_tab_arrangement(name, tab.name, kept)
         return True
 
     def show_drafting_settings(self, tab: str = OBJECT_SNAP_TAB) -> bool:
