@@ -107,10 +107,11 @@ _OTHER_ICONS = {
     # Manage: Drawing and Interface.
     "UNITS": ("icons_manage", "units"),
     "RIBBONTABS": ("icons_manage", "ribbon-tab-order"),
-    # The Manage tab's Configuration (ADR 0055 D1), as the mockup shows it.
-    "CUI": ("icons_manage", "ribbon-tab-order"),
-    "ALIASEDIT": ("icons_manage", "rename"),
-    "TOOLBAR": ("icons_manage", "ribbon-tab-order"),
+    # Interface Settings (ADR 0055) and its pages' commands, their own
+    # drawings (maintainer, 2026-12-14, proposal A of each).
+    "CUI": ("icons_manage", "interface-settings"),
+    "ALIASEDIT": ("icons_manage", "edit-aliases"),
+    "TOOLBAR": ("icons_manage", "toolbars"),
     # The block editor's contextual tab.
     "BSAVE": ("icons_block", "block-save"),
     "BCLOSE": ("icons_block", "block-close"),
