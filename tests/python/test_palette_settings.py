@@ -456,25 +456,49 @@ def test_the_front_stays_in_front_when_palettes_move(qtbot: QtBot) -> None:
     assert window.properties_panel in docked_at(window, RIGHT), "its tab in front"
 
 
+def thickest(qtbot: QtBot, window: MainWindow, side: str) -> int:
+    """How thick ``side`` may grow in this window, the viewport and the
+    other palettes at their least: a window on a small screen (Windows CI)
+    has less room. The side is left as it was."""
+    before = window.side_size(side) or 0
+    window.set_side_size(side, 5000)
+    settle(qtbot)
+    most = window.side_size(side) or 0
+    window.set_side_size(side, before)
+    settle(qtbot)
+    return most
+
+
 def test_sides_keep_their_thickness_and_share_their_length(qtbot: QtBot) -> None:
     window = make_window(qtbot)
     dialog = dialog_of(window)
     settle(qtbot)
-    window.set_side_size(RIGHT, 380)
+    before = window.side_size(RIGHT) or 0
+    most = thickest(qtbot, window, RIGHT)
+    assert most > before + 20, "room to grow"
+    target = (before + most) // 2
+    window.set_side_size(RIGHT, target)
     settle(qtbot)
-    assert abs((window.side_size(RIGHT) or 0) - 380) <= 2
+    assert abs((window.side_size(RIGHT) or 0) - target) <= 2
     # Properties, whose least height leaves room to share (Blocks needs
     # more than a third of this window).
     dialog.set_mode("properties", STACK)
     settle(qtbot)
-    assert abs((window.side_size(RIGHT) or 0) - 380) <= 2, "kept"
+    assert abs((window.side_size(RIGHT) or 0) - target) <= 2, "kept"
     heights = [d.height() for d in docked_at(window, RIGHT)]
     assert len(heights) == 3 and max(heights) - min(heights) <= 40, heights
+    text = dialog.sizes.text()
+    assert f"Right: {window.side_size(RIGHT)} px" in text and "Top: \u2014" in text
+
+
+def test_a_side_newly_filled_takes_its_default(qtbot: QtBot) -> None:
+    window = make_window(qtbot)
+    dialog = dialog_of(window)
     dialog.set_location("history", LEFT)
     settle(qtbot)
-    assert window.side_size(LEFT) == 300, "a side newly filled: its default"
+    size = window.side_size(LEFT)
+    assert size == min(300, thickest(qtbot, window, LEFT)), "300, room allowing"
     assert window.side_size(TOP) is None
-    assert "Right: 3" in dialog.sizes.text() and "Top: \u2014" in dialog.sizes.text()
 
 
 def test_the_separators_along_a_side_do_not_move(qtbot: QtBot) -> None:
@@ -528,12 +552,16 @@ def test_the_preview_sets_a_side_thickness(qtbot: QtBot) -> None:
     settle(qtbot)
     preview = dialog.preview
     before = window.side_size(RIGHT) or 0
+    room = thickest(qtbot, window, RIGHT) - before
+    assert room > 20, "room to grow"
+    # Half the room, in the preview's pixels.
+    moved = room / 2 * preview.scale()
     edge = preview.edge(RIGHT)
     assert edge is not None
     start = edge.center()
-    drag(qtbot, preview, start, start - QPointF(20, 0))
+    drag(qtbot, preview, start, start - QPointF(moved, 0))
     settle(qtbot)
-    grown = round(20 / preview.scale())
+    grown = round(round(moved) / preview.scale())
     assert abs((window.side_size(RIGHT) or 0) - (before + grown)) <= 4
 
 
