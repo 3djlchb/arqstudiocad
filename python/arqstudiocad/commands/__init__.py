@@ -135,8 +135,8 @@ class Prompt:
     ``base`` is the last point, for relative input, ORTHO and the rubber
     band; ``drag`` what follows the cursor. An empty answer takes
     ``default`` when there is one; else an ``optional`` point prompt
-    receives ``None`` (Enter ends LINE), and any other prompt is asked
-    again.
+    receives ``None`` (Enter ends LINE), and any other prompt but a
+    selection ends the command, as AutoCAD's (CIRCLE's center point).
     """
 
     message: str
@@ -1012,6 +1012,9 @@ class CommandRunner:
     def _answer(self, text: str) -> None:
         prompt = self._prompt
         assert prompt is not None
+        if not text.strip() and self._enter_ends(prompt):
+            self._end_by_enter()
+            return
         if prompt.kind == "entity":
             self._answer_entity(prompt, text)
             return
@@ -1035,6 +1038,30 @@ class CommandRunner:
             self._show(prompt)  # ask again
             return
         self._advance(lambda script: script.send(answer))
+
+    def _enter_ends(self, prompt: Prompt) -> bool:
+        """Whether an empty Enter ends the command, as AutoCAD's: at a
+        prompt with nothing to take for it, no default and not optional,
+        which would otherwise ask again (CIRCLE's center point). A
+        selection takes Enter as its end; From's and Mid Between 2 Points'
+        prompts go back to the point they help with."""
+        return (
+            prompt.kind != "select"
+            and prompt.default is None
+            and prompt.value is None
+            and not prompt.optional
+            and self._helper is None
+        )
+
+    def _end_by_enter(self) -> None:
+        """Ends the running command at an empty Enter, quietly, as AutoCAD's:
+        what it already did stays, as when Esc cancels it."""
+        assert self._command is not None
+        script, name = self._script, self._command.name
+        self._clear()
+        if script is not None:
+            script.close()
+        self.bus.publish(CommandCancelled(name, "ended by Enter"))
 
     def _answer_point(self, prompt: Prompt, text: str) -> None:
         """A typed answer to a point or distance prompt: an option, a snap

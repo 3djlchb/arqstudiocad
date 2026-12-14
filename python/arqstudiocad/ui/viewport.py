@@ -46,7 +46,8 @@ point is typed (:attr:`Viewport.point_refused`). Object snaps, ORTHO and
 grips work in plan only, for now.
 
 A right-click, the Menu key or Shift+F10 asks for the context menu
-(:attr:`Viewport.context_requested`, ADR 0029 D1); the window decides what
+(:attr:`Viewport.context_requested`, ADR 0029 D1), a right-click when the
+button is let go, whatever the platform; the window decides what
 it does: the menu, a repeat (a right-click, by the user's preference), or
 Enter during a command.
 
@@ -513,6 +514,11 @@ class Viewport(QWidget):
         self._path_shift = False
         #: When Shift+F10 last asked for the context menu (``time.monotonic``).
         self._menu_key_at = -MENU_KEY_ECHO
+        # The right button held, and a menu it asked for while held: opened
+        # when it is let go, as Windows' and AutoCAD's are, so the release
+        # never lands on the menu's first item and runs it.
+        self._right_down = False
+        self._right_pending: tuple[QPoint, bool] | None = None
         self._base: Point | None = None
         self._target: Point | None = None
         self._snap: CadSnap | None = None
@@ -1215,6 +1221,9 @@ class Viewport(QWidget):
         event.accept()
 
     def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802 (Qt API)
+        if event.button() == Qt.MouseButton.RightButton:
+            self._right_down = True
+            self._right_pending = None
         if not self._current:
             # A click only makes it current, as AutoCAD's (ADR 0052 D4).
             if event.button() == Qt.MouseButton.LeftButton:
@@ -1367,6 +1376,13 @@ class Viewport(QWidget):
             self.update()
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802 (Qt API)
+        if event.button() == Qt.MouseButton.RightButton:
+            self._right_down = False
+            pending, self._right_pending = self._right_pending, None
+            if pending is not None:
+                self._ask_menu(*pending)
+            event.accept()
+            return
         if not self._current:
             event.accept()
             return
@@ -1473,13 +1489,23 @@ class Viewport(QWidget):
         if not self._current:
             return
         held = Qt.KeyboardModifier.ShiftModifier | Qt.KeyboardModifier.ControlModifier
-        if event.reason() == QContextMenuEvent.Reason.Mouse and event.modifiers() & held:
-            self.snap_menu_requested.emit(event.globalPos())
-        elif event.reason() == QContextMenuEvent.Reason.Mouse:
-            self.context_requested.emit(event.globalPos(), False)
+        if event.reason() == QContextMenuEvent.Reason.Mouse:
+            snaps = bool(event.modifiers() & held)
+            if self._right_down:
+                # X11 asks on the press: wait for the release.
+                self._right_pending = (event.globalPos(), snaps)
+            else:
+                self._ask_menu(event.globalPos(), snaps)
         elif time.monotonic() - self._menu_key_at > MENU_KEY_ECHO:
             self.context_requested.emit(self.menu_point(), True)
         # Else Shift+F10, already asked for when it was pressed.
+
+    def _ask_menu(self, at: QPoint, snaps: bool) -> None:
+        """A right-click's menu: the object snaps' with Shift or Ctrl."""
+        if snaps:
+            self.snap_menu_requested.emit(at)
+        else:
+            self.context_requested.emit(at, False)
 
     def menu_point(self) -> QPoint:
         """Where a menu opened from the keyboard goes: at the cursor, or at

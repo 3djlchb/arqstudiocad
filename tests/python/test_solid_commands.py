@@ -763,22 +763,22 @@ def test_solids_move_copy_rotate_scale_and_mirror_as_a_whole() -> None:
         return total
 
     h.session.select(document, [box])
-    h.run("MOVE", "", "0,0", "10,0")
+    h.run("MOVE", "0,0", "10,0")
     assert measure().centroid == pytest.approx((11.0, 1.5, 2.0))
     h.session.select(document, [box])
-    h.run("ROTATE", "", "10,0", "90")
+    h.run("ROTATE", "10,0", "90")
     assert measure().centroid == pytest.approx((8.5, 1.0, 2.0))
     h.session.select(document, [box])
-    h.run("SCALE", "", "10,0", "2")
+    h.run("SCALE", "10,0", "2")
     m = measure()
     assert m.volume == pytest.approx(192.0)
     assert m.centroid == pytest.approx((7.0, 2.0, 4.0)), "taller too"
     h.session.select(document, [box])
-    h.run("MIRROR", "", "0,0", "0,1", "Y")
+    h.run("MIRROR", "0,0", "0,1", "Y")
     assert measure().centroid == pytest.approx((-7.0, 2.0, 4.0))
     assert measure().volume == pytest.approx(192.0)
     h.session.select(document, [box])
-    h.run("COPY", "", "0,0", "0,20", "")
+    h.run("COPY", "0,0", "0,20", "")
     copies = solids_of(document)
     assert len(copies) == 2
     assert sorted(c.centroid[1] for c in copies) == pytest.approx([2.0, 22.0])

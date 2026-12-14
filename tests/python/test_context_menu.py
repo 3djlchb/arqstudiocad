@@ -9,6 +9,7 @@ preference, a right-click repeats the last command instead. And OPTIONS
 import pytest
 from PySide6.QtCore import QEvent, QPoint, QRect, Qt
 from PySide6.QtGui import QContextMenuEvent, QKeyEvent
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMenu
 from pytestqt.qtbot import QtBot
 from test_blocks import Harness
@@ -156,6 +157,60 @@ def test_over_an_object_it_opens_with_a_selection_it_does_not(window: MainWindow
     assert window.context_menu is None, "the object menu is later work"
 
 
+def press_right(viewport: Viewport, at: QPoint = CLICK, shift: bool = False) -> None:
+    """The right button pressed, and the context-menu event X11 sends with
+    the press."""
+    modifiers = Qt.KeyboardModifier.ShiftModifier if shift else Qt.KeyboardModifier.NoModifier
+    QTest.mousePress(viewport, Qt.MouseButton.RightButton, modifiers, at)
+    event = QContextMenuEvent(
+        QContextMenuEvent.Reason.Mouse, at, viewport.mapToGlobal(at), modifiers
+    )
+    QApplication.sendEvent(viewport, event)
+
+
+def test_a_right_click_opens_the_menu_when_let_go(window: MainWindow) -> None:
+    # On X11 the menu was opened on the press, under the cursor, its first
+    # item active: the release, the mouse moved a little, ran Repeat.
+    _, viewport = drawing(window)
+    window.runner.execute("LINE")
+    window.runner.cancel()
+    press_right(viewport)
+    assert window.context_menu is None, "not while the button is held"
+    QTest.mouseRelease(viewport, Qt.MouseButton.RightButton, pos=CLICK)
+    menu = opened(window)
+    assert window.runner.active is None, "the release ran nothing"
+    assert menu.pos() == viewport.mapToGlobal(CLICK)
+    menu.close()
+    # During a command, the same: its menu, and nothing chosen.
+    window.runner.execute("LINE")
+    window.runner.execute("0,0")
+    window.runner.execute("10,0")
+    window.context_menu = None
+    press_right(viewport)
+    assert window.context_menu is None
+    QTest.mouseRelease(viewport, Qt.MouseButton.RightButton, pos=CLICK)
+    assert names(opened(window))[0] == "enter"
+    assert window.runner.active == "LINE"
+    opened(window).close()
+
+
+def test_a_shift_right_click_opens_the_snaps_when_let_go(window: MainWindow) -> None:
+    _, viewport = drawing(window)
+    window.runner.execute("LINE")
+    press_right(viewport, shift=True)
+    assert window.context_menu is None
+    QTest.mouseRelease(viewport, Qt.MouseButton.RightButton, pos=CLICK)
+    assert "END" in [a.objectName() for a in opened(window).actions()]
+    opened(window).close()
+
+
+def test_a_release_without_a_menu_asked_opens_none(window: MainWindow) -> None:
+    _, viewport = drawing(window)
+    QTest.mousePress(viewport, Qt.MouseButton.RightButton, pos=CLICK)
+    QTest.mouseRelease(viewport, Qt.MouseButton.RightButton, pos=CLICK)
+    assert window.context_menu is None
+
+
 def names(menu: QMenu) -> list[str]:
     return [a.objectName() or ("-" if a.isSeparator() else a.text()) for a in menu.actions()]
 
@@ -201,7 +256,7 @@ def test_without_options_a_right_click_is_enter(window: MainWindow) -> None:
     assert window.runner.prompt is not None and not window.runner.prompt.options
     right_click(viewport)
     assert window.context_menu is None
-    assert window.runner.active == "LINE", "Enter at the first point asks again"
+    assert window.runner.active is None, "Enter at the first point ends LINE"
 
 
 def test_the_menus_cancel_cancels_the_command(window: MainWindow) -> None:
