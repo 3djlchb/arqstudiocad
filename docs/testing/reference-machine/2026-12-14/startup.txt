@@ -1,0 +1,94 @@
+Start-up after a week of interface work (#341-#421), and with #422's
+Palette Layout, on the reference machine, 2026-12-14
+
+LMDE 7, Linux 6.12.121, Intel Core i7-2600, GeForce GT 730 on nouveau,
+Mesa 25.0.7 (OpenGL 4.3), X11 (Cinnamon) at 1920 x 1080 and 60 Hz.
+Desktop idle, no browser open, no nouveau trap from start to end (the
+count is checked before every run).
+
+Why: start-up was last measured here on 2026-12-07, at fd022b1. Since
+then about 80 pull requests have merged (#341 to #421), many of them in
+the interface: settings (#403), toolbars (#406), icons (#410), active
+palettes (#414), units, the ribbon's current-property combos, the view
+cube, the grid. #422 (Palette Layout, ADR 0058 delivery 1, open) adds an
+event filter to the main window. Release builds in copies of their own:
+  fd022b1  main as measured on 2026-12-07 (the reference)
+  0f451c9  main today
+  ab31242  #422's head
+
+Harnesses, kept outside the repository (SHA-256):
+  startup_timing.py       0ae59d218e281c8cba480a7b9d67a4f2c5adfc58eadd2e5be6950385ce54d3b7
+  startup_child.py        d912559f857a3a48328f80c4cf828c09f6ca65e51cd09aebe86e37418a7084f9
+  startup_series_1214.sh  e8b909274c0d2ba78006b718666e9b44943b33a06164d3bd0823e0236169829d
+  startup_phases.py       04154e3c258bae15edebd34651f0046c77a00371bdac6bb2ea45356abfa89f91
+  phases_series.sh        6f43838c46bc35216a8dfdefc0c4a30c4811a45a1119ec99f4b16faccc4869d0
+startup_timing.py and startup_child.py as on 2026-12-07 (application.run
+has not changed since): five fresh starts and one idle opening of a
+generated 100,000-line drawing per run. Three rounds, the three builds
+alternated, ten seconds apart.
+
+(A) Start-up, medians of three rounds' medians (ms)
+
+                               fd022b1  0f451c9  ab31242  main/ref  #422/main
+  start -> window                590.9    672.7    671.0    1.138     0.997
+  start -> renderer chosen       942.1   1027.1   1016.9    1.090     0.990
+  start -> survey done          1310.1   1381.9   1384.6    1.055     1.002
+  start -> drawing opened       1108.9   1176.7   1175.5    1.061     0.999
+  idle: ask -> opened            400.7    393.2    393.3    0.981     1.000
+  idle: ask -> finished          481.2    501.8    511.5    1.043     1.019
+  idle: ask -> frame             551.2    567.5    582.9    1.030     1.027
+
+  Each round (fd022b1 / 0f451c9 / ab31242):
+  start -> window       [606.2, 590.2, 590.9] / [668.5, 674.4, 672.7] / [666.1, 671.0, 671.8]
+  idle: ask -> frame    [540.9, 553.9, 551.2] / [567.5, 575.8, 564.6] / [582.9, 590.8, 579.8]
+
+The window now shows 82 ms later than a week ago (+14 %), in every
+round, and everything after it moves by about as much. On 2026-12-07
+the same harness gave 598.7 ms at fd022b1, so the reference is steady.
+#422 changes nothing up to the window. Its idle opening reaches the
+first frame 15 ms later (+2.7 %), in every round. Small, but the ranges
+do not overlap. The cause is not looked into.
+
+(B) Where main's 82 ms are. startup_phases.py builds the application as
+application.run does and marks: imports done, QApplication and theme,
+MainWindow() built, shown. Five runs each, alternated (ms since the
+process began; the sixth run of each was under cProfile, not counted):
+
+             imports    app   window built   shown
+  fd022b1      303      378       575         594
+  0f451c9      339      418       652.5       672
+
+Between the marks: imports +36 ms, QApplication and theme +4, MainWindow()
++37, show() +1.
+
+- Imports, +29 to +36 ms. `import arqstudiocad.ui.main_window` alone,
+  four times each, alternated: 185-190 ms against 213-222 ms. Qt and
+  _core are unchanged. -X importtime shows the modules that are new
+  since fd022b1 cost about 21 ms on their own. The largest are
+  ui.view_cube (4.4 ms), commands.grid (3.6), ui.palettes_dialog (2.6),
+  ui.interface_settings_dialog (2.5), commands.aliases (2.0),
+  ui.snap_grid_tab (1.4) and ui.ribbon_controls (1.1). The dialogs among
+  them are imported at start-up, though no dialog opens then.
+- Building the window, about +37 ms. A cProfile of one build each (the
+  profiler inflates every time, so read it for where, not how much):
+  - the ribbon's new pages and panels, and its current-property combos
+    (ribbon_controls), are the most;
+  - the workspace switcher's widgets grew;
+  - the icon lookups resolve paths again on each call
+    (paths.package_dir: Path(__file__).resolve() every time).
+  - Timed without the profiler, the first QComboBox.setIconSize at
+    start-up costs about 22 ms (the current layer's combo); the next
+    ones about 1 ms. Qt builds the combo's popup on the first call, so
+    whichever combo comes first pays it.
+
+Not measured here: how much each pull request adds on its own. The rule
+is that a change that may cost start-up is measured before and after;
+these came in without that, and together they add 82 ms to the window
+on the floor.
+
+Verdict: main's start-up to the window regressed 14 % in a week (591 ->
+673 ms), split between imports (about +30 ms) and building the
+window (about +37 ms). Leads for whoever takes it: import the dialogs when they
+open, cache the icon and package paths, and create the ribbon's combos
+(or their first popup) after the window is shown. #422 is neutral at
+start-up; its idle opening is 2.7 % slower to the first frame.
