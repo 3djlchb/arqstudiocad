@@ -10,12 +10,13 @@ from functools import partial
 from html import escape
 from pathlib import Path
 
-from PySide6.QtCore import QLocale, QPoint, QRect, QSettings, Qt, qVersion
+from PySide6.QtCore import QLocale, QPoint, QRect, QSettings, Qt, QTimer, qVersion
 from PySide6.QtGui import (
     QAction,
     QActionGroup,
     QCloseEvent,
     QColor,
+    QIcon,
     QKeySequence,
 )
 from PySide6.QtWidgets import (
@@ -105,6 +106,7 @@ from arqstudiocad.ui.auto_hide import AutoHide
 from arqstudiocad.ui.background import GRAPHICS_WORKERS, QtWorker
 from arqstudiocad.ui.blocks_panel import BlocksPanel
 from arqstudiocad.ui.budget_panel import BudgetPanel
+from arqstudiocad.ui.command_icons import command_icon, palette_icon
 from arqstudiocad.ui.command_window import CommandWindow
 from arqstudiocad.ui.context_menu import command_menu, inside, model_space_menu
 from arqstudiocad.ui.document_tabs import DocumentTabs
@@ -138,6 +140,25 @@ from arqstudiocad.ui.options_dialog import (
     changed_keys,
     save_options,
     saved_options,
+)
+from arqstudiocad.ui.palette_layout import (
+    BOTTOM,
+    COMMAND_LINE_MODES,
+    FLOAT,
+    MODES_SETTING,
+    ORDER_SETTING,
+    PANEL_MODES,
+    STACK,
+    TAB,
+    arrange,
+    merged,
+    tab_order,
+)
+from arqstudiocad.ui.palettes_dialog import (
+    Palette,
+    PaletteHooks,
+    PaletteSettingsDialog,
+    focus_into,
 )
 from arqstudiocad.ui.popup import popup
 from arqstudiocad.ui.properties_panel import PropertiesPanel
@@ -224,6 +245,9 @@ SNAP_TYPE_SETTING = "snap_type"
 POLAR_DISTANCE_SETTING = "polar_distance"
 #: Initial height of the command window, in pixels.
 COMMAND_WINDOW_HEIGHT = 140
+#: The palettes as Palette Settings lists them at first: the panels, then
+#: the command line.
+PALETTE_ORDER = ("layers", "properties", "blocks", "budget", "history", "command_line")
 
 
 class MainWindow(QMainWindow):
@@ -290,6 +314,7 @@ class MainWindow(QMainWindow):
                 self.show_options,
                 self.show_drafting_settings,
                 self.show_interface_settings,
+                self.show_palettes,
             )
         )
         self.worker = worker if worker is not None else QtWorker(self)
@@ -378,6 +403,37 @@ class MainWindow(QMainWindow):
         self._palette_button("LAYER", self.layers_panel)
         self._palette_button("PROPERTIES", self.properties_panel)
         self._palette_button("BUDGET", self.budget_panel)
+        #: Active Palettes (PALETTES, maintainer 2026-12-14), made the
+        #: first time it opens; its button pressed while any palette is.
+        self.palettes_dialog: PaletteSettingsDialog | None = None
+        #: The modes and order chosen there last (Palette Settings).
+        self._palette_modes: dict[str, str] = {
+            "layers": TAB,
+            "properties": TAB,
+            "blocks": TAB,
+            "budget": TAB,
+            "history": STACK,
+        }
+        self._palette_order: list[str] = list(PALETTE_ORDER)
+        if settings is not None:
+            saved = settings.value(MODES_SETTING)
+            for item in saved.split(",") if isinstance(saved, str) and saved else []:
+                name, _, mode = item.partition(":")
+                if name in PALETTE_ORDER and mode in (*PANEL_MODES, BOTTOM):
+                    self._palette_modes[name] = mode
+            saved = settings.value(ORDER_SETTING)
+            names = saved.split(",") if isinstance(saved, str) and saved else []
+            if sorted(names) == sorted(PALETTE_ORDER):
+                self._palette_order = names
+        self.command_actions.toggle("PALETTES", self._palettes_unpressed, self.any_palette_open)
+        for dock in (*self.panels.values(), self.command_window):
+            dock.toggleViewAction().toggled.connect(lambda _on: self._show_palettes_state())
+        # A stacked palette's title gets its arrow, wherever it is put.
+        for dock in self.panels.values():
+            for signal in (dock.topLevelChanged, dock.dockLocationChanged):
+                signal.connect(lambda *_args: QTimer.singleShot(0, self.update_folds))
+        self._show_palettes_state()
+        self.update_folds()
         for signal in (
             self.events.active_document_changed,
             self.events.document_saved,
@@ -539,6 +595,7 @@ class MainWindow(QMainWindow):
             self.display_actions[field] = action
         self._show_navigation_state()
         self._view_menu.addSeparator()
+        self._view_menu.addAction(self.command_actions["PALETTES"])
         for panel in (*self.panels.values(), self.command_window):
             self._view_menu.addAction(panel.toggleViewAction())
 
@@ -708,6 +765,9 @@ class MainWindow(QMainWindow):
         for field, text in display_titles().items():
             self.display_actions[field].setText(text)
         self.command_actions.retranslate()
+        self._show_palettes_state()
+        if self.palettes_dialog is not None:
+            self.palettes_dialog.retranslate()
         self.quick_access.retranslate()
         self.command_window.retranslate()
         self.drafting_bar.retranslate()
@@ -768,6 +828,8 @@ class MainWindow(QMainWindow):
         self.blocks_panel.restyle()
         self.budget_panel.restyle()
         self.theme = theme
+        if self.palettes_dialog is not None:
+            self.palettes_dialog.refresh()
         self.command_actions.set_theme(theme)
         self.drafting_bar.set_theme(theme)
         self.grid_switch.set_theme(theme)
@@ -808,6 +870,180 @@ class MainWindow(QMainWindow):
             return self.auto_hide.expand(panel)
         panel.show()
         panel.raise_()
+        return True
+
+    def palettes(self) -> list[Palette]:
+        """Every palette of the window, as Active Palettes lists them: the
+        panels, then the command line."""
+        icons = {
+            "layers": "LAYER",
+            "properties": "PROPERTIES",
+            "blocks": "BLOCKSPALETTE",
+            "budget": "BUDGET",
+        }
+        docks = self.palette_docks()
+
+        def icon(name: str) -> QIcon:
+            command = icons.get(name)
+            if command is not None:
+                return command_icon(command, self.theme)
+            return palette_icon(name, self.theme)
+
+        return [
+            Palette(
+                name,
+                docks[name],
+                partial(icon, name),
+                COMMAND_LINE_MODES if name == "command_line" else PANEL_MODES,
+            )
+            for name in PALETTE_ORDER
+        ]
+
+    def palette_docks(self) -> dict[str, QDockWidget]:
+        """Every palette's dock by name, the command line's included."""
+        return {**self.panels, "command_line": self.command_window}
+
+    def palette_mode(self, dock: QDockWidget) -> str:
+        """``dock``'s mode as the window shows it: floating, among tabs,
+        stacked alone in its column, or, for the command line, at the
+        bottom. A palette alone in its place keeps the mode chosen for it."""
+        if dock.isFloating():
+            return FLOAT
+        if dock is self.command_window:
+            return BOTTOM
+        if self.tabifiedDockWidgets(dock):
+            return TAB
+        name = next(n for n, d in self.panels.items() if d is dock)
+        chosen = self._palette_modes.get(name)
+        return chosen if chosen in (TAB, STACK) else STACK
+
+    def palette_order(self) -> list[str]:
+        """The palettes' order, by name: the user's, with the tabs and the
+        stacked palettes as the window shows them now."""
+        docks = self.palette_docks()
+        names = {dock: name for name, dock in docks.items()}
+        order = list(self._palette_order)
+        tabs = [names[d] for d in tab_order(self, self.panels.values())]
+        order = merged(order, [n for n in tabs if n in order])
+        stacked = sorted(
+            (d for d in self.panels.values() if not d.isHidden() and self.palette_mode(d) == STACK),
+            key=lambda d: d.geometry().y(),
+        )
+        return merged(order, [names[d] for d in stacked])
+
+    def set_palette_mode(self, dock: QDockWidget, mode: str) -> None:
+        """Puts ``dock`` in ``mode``, the others where they are."""
+        if dock is not self.command_window and not self.auto_hide.is_pinned(dock):
+            self.auto_hide.pin(dock)
+        modes = {name: self.palette_mode(d) for name, d in self.palette_docks().items()}
+        name = next(n for n, d in self.palette_docks().items() if d is dock)
+        modes[name] = mode
+        self._arrange_palettes(modes, self.palette_order())
+
+    def set_palette_order(self, order: list[str]) -> None:
+        """Places the palettes in ``order``, each in its mode."""
+        modes = {name: self.palette_mode(d) for name, d in self.palette_docks().items()}
+        self._arrange_palettes(modes, order)
+
+    def _arrange_palettes(self, modes: dict[str, str], order: list[str]) -> None:
+        """The palettes as ``modes`` and ``order`` say, remembered; those
+        collapsed to a side tab stay there."""
+        self._palette_modes = dict(modes)
+        self._palette_order = list(order)
+        if self._settings is not None:
+            self._settings.setValue(
+                MODES_SETTING, ",".join(f"{n}:{m}" for n, m in self._palette_modes.items())
+            )
+            self._settings.setValue(ORDER_SETTING, ",".join(self._palette_order))
+        docks = self.palette_docks()
+        pinned = [
+            name
+            for name in order
+            if docks[name] is self.command_window or self.auto_hide.is_pinned(docks[name])
+        ]
+        docked = [
+            docks[n]
+            for n in pinned
+            if modes[n] in (TAB, STACK) and not docks[n].isFloating() and not docks[n].isHidden()
+        ]
+        area = self.dockWidgetArea(docked[0]) if docked else Qt.DockWidgetArea.RightDockWidgetArea
+        if area not in (
+            Qt.DockWidgetArea.LeftDockWidgetArea,
+            Qt.DockWidgetArea.RightDockWidgetArea,
+        ):
+            area = Qt.DockWidgetArea.RightDockWidgetArea
+        arrange(self, [(docks[n], modes[n]) for n in pinned], area)
+        self.update_folds()
+
+    def update_folds(self) -> None:
+        """The arrow on each stacked palette's title, none on the others."""
+        for dock in self.panels.values():
+            stacked = (
+                self.auto_hide.is_pinned(dock)
+                and not dock.isFloating()
+                and self.palette_mode(dock) == STACK
+            )
+            self.auto_hide.set_foldable(dock, stacked)
+
+    def palette_open(self, dock: QDockWidget) -> bool:
+        """Whether ``dock``, a panel or the command line, is open."""
+        if dock is self.command_window:
+            return not dock.isHidden()
+        return self.panel_open(dock)
+
+    def open_palette(self, dock: QDockWidget, front: bool) -> None:
+        """Opens ``dock``; when ``front``, raised among its tabs with the
+        cursor in it."""
+        if dock is not self.command_window and not self.auto_hide.is_pinned(dock):
+            self.auto_hide.expand(dock)
+        else:
+            dock.show()
+        if front:
+            dock.raise_()
+            focus_into(dock)
+
+    def close_palette(self, dock: QDockWidget) -> None:
+        """Closes ``dock``, a panel or the command line."""
+        if dock is self.command_window:
+            dock.close()
+        else:
+            self.close_panel(dock)
+
+    def any_palette_open(self) -> bool:
+        """Whether some palette is open: Active Palettes' button pressed."""
+        return any(self.palette_open(p.dock) for p in self.palettes())
+
+    def _show_palettes_state(self) -> None:
+        """Active Palettes' button pressed while some palette is open, its
+        name with how many are."""
+        action = self.command_actions["PALETTES"]
+        count = sum(self.palette_open(p.dock) for p in self.palettes())
+        action.setChecked(count > 0)
+        action.setText(tr("Active Palettes ({count})").format(count=count))
+
+    def _palettes_unpressed(self) -> None:
+        """The pressed button clicked: the dialog all the same, the button
+        as the palettes are."""
+        self.command_actions.run("PALETTES")
+        self._show_palettes_state()
+
+    def show_palettes(self) -> bool:
+        """PALETTES: Palette Settings, not modal, one for the window."""
+        if self.palettes_dialog is None:
+            hooks = PaletteHooks(
+                self.palette_open,
+                self.open_palette,
+                self.close_palette,
+                self.palette_mode,
+                self.set_palette_mode,
+                self.palette_order,
+                self.set_palette_order,
+            )
+            self.palettes_dialog = PaletteSettingsDialog(self.palettes(), hooks, self)
+        self.palettes_dialog.refresh()
+        self.palettes_dialog.show()
+        self.palettes_dialog.raise_()
+        self.palettes_dialog.activateWindow()
         return True
 
     def _palette_button(self, command: str, palette: QDockWidget) -> None:

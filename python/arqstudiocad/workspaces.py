@@ -545,20 +545,23 @@ CAD = Discipline(
                     panels=(Panel(VIEWS_PANEL, lambda: tr("3D Views"), "-VIEW"),),
                 ),
                 # AutoCAD's Model Viewports (ADR 0052 D5): the twelve
-                # layouts, the fourth bracket's, and Join.
+                # layouts, the fourth bracket's, and Join; named Viewports
+                # (maintainer, 2026-12-14).
                 RibbonGroup(
                     "viewports",
-                    lambda: tr("Model Viewports"),
+                    lambda: tr("Viewports"),
                     (VIEWPORTS_PANEL, "-VPORTS J"),
                     large=frozenset({VIEWPORTS_PANEL}),
                     panels=(Panel(VIEWPORTS_PANEL, lambda: tr("Viewports"), "-VPORTS"),),
                 ),
-                # Palettes, each button pressed while its palette is open (ADR 0025 D2).
+                # Palettes: one button, Active Palettes, pressed while any
+                # palette is open (maintainer, 2026-12-14; each palette had
+                # its own button, ADR 0025 D2).
                 RibbonGroup(
                     "palettes",
                     lambda: tr("Palettes"),
-                    ("BLOCKSPALETTE", "LAYER", "PROPERTIES", "BUDGET"),
-                    large=frozenset({"BLOCKSPALETTE", "LAYER", "PROPERTIES", "BUDGET"}),
+                    ("PALETTES",),
+                    large=frozenset({"PALETTES"}),
                 ),
             ),
         ),

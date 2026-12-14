@@ -73,6 +73,25 @@ per workspace like every panel (ADR 0015).
   a checkable item, like every panel, and the item and the button always
   agree *(maintainer, 2026-10-22)*.
 - The palette starts closed on first run, as AutoCAD's does.
+- *Amended (maintainer, 2026-12-14, approved on the canvas):* the
+  Palettes group holds **one** large button, **Active Palettes (n)**
+  (`PALETTES`, Spanish `PALETAS`), pressed while any palette is open. It
+  opens **Palette Settings**, a dialog that is not modal and lists every
+  palette, History and the command line included:
+  - each with a box that opens or closes it; a palette opened there comes
+    to the front with the cursor in it, and a double click on its row does
+    the same;
+  - each with its **mode**: a **tab** sharing a place with the others,
+    **stacked** in the column, or **floating**; the command line **at the
+    bottom** or floating;
+  - one **order**, set by dragging the rows: the tabs' from left to right,
+    the stacked palettes' from top to bottom, each within its mode;
+  - Activate All and Deactivate All.
+
+  A stacked palette's title shows an arrow that **folds** it to its title
+  bar or opens it again; folded, it is still open. Each palette's own
+  command (BLOCKSPALETTE, LAYER, PROPERTIES, BUDGET) still toggles it from
+  the menus and the shortcuts. The pin keeps its role (ADR 0015).
 
 ### D3 — Previews in Rust, updated from change sets *(maintainer)*
 

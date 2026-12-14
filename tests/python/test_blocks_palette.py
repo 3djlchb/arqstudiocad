@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from PySide6.QtCore import QEvent, QMimeData, QPointF, QSettings, QSize, Qt, QUrl
 from PySide6.QtGui import (
+    QAction,
     QColor,
     QDragEnterEvent,
     QDragLeaveEvent,
@@ -18,7 +19,7 @@ from PySide6.QtGui import (
     QImage,
     QPalette,
 )
-from PySide6.QtWidgets import QApplication, QMenu, QPushButton, QToolButton, QWidget
+from PySide6.QtWidgets import QApplication, QMenu, QPushButton, QWidget
 from pytestqt.qtbot import QtBot
 from ui_fakes import QuietUi
 
@@ -80,11 +81,11 @@ def opened(window: MainWindow) -> BlocksPanel:
     return window.blocks_panel
 
 
-def palette_button(window: MainWindow, command: str = "BLOCKSPALETTE") -> QToolButton:
-    groups = {g.group.name: g for g in window.findChildren(RibbonGroupWidget)}
-    action = window.command_actions[command]
-    (button,) = [b for b in groups["palettes"].buttons if b.defaultAction() is action]
-    return button
+def palette_button(window: MainWindow, command: str = "BLOCKSPALETTE") -> QAction:
+    """A palette's command, pressed while its palette is open: its
+    shortcut's and its menus', the ribbon having Palette Settings' one
+    button since 2026-12-14."""
+    return window.command_actions[command]
 
 
 def test_the_palette_lists_the_drawings_blocks_and_filters_them(window: MainWindow) -> None:
@@ -109,16 +110,20 @@ def test_the_view_tab_button_toggles_the_palette_with_the_layers_focus(
 ) -> None:
     panel, action = window.blocks_panel, window.command_actions["BLOCKSPALETTE"]
     button = palette_button(window)
-    assert button.defaultAction() is action and button.isCheckable()
-    assert SELECTION_BACKGROUND in button.styleSheet() and SELECTION_LINE in button.styleSheet()
+    assert button is action and button.isCheckable()
+    groups = {g.group.name: g for g in window.findChildren(RibbonGroupWidget)}
+    (ribbon_button,) = groups["palettes"].buttons
+    assert ribbon_button.defaultAction() is window.command_actions["PALETTES"]
+    assert SELECTION_BACKGROUND in ribbon_button.styleSheet()
+    assert SELECTION_LINE in ribbon_button.styleSheet()
     assert action.shortcut().toString() == "Ctrl+3"
     assert panel.isHidden() and not button.isChecked(), "closed on first run, no focus"
 
-    button.click()
+    button.trigger()
     assert window.panel_open(panel) and button.isChecked(), "open: the button has focus"
     view_item = panel.toggleViewAction()
     assert view_item.isChecked(), "the View menu agrees"
-    button.click()
+    button.trigger()
     assert panel.isHidden() and not button.isChecked() and not view_item.isChecked()
 
     view_item.trigger()  # from the View menu
@@ -150,10 +155,10 @@ def test_blockspalette_opens_it_in_english_and_spanish(window: MainWindow) -> No
 
 def test_an_unpinned_palette_counts_as_open(window: MainWindow) -> None:
     panel, button = window.blocks_panel, palette_button(window)
-    button.click()
+    button.trigger()
     assert window.auto_hide.unpin(panel)
     assert button.isChecked(), "collapsed to its side tab, still open"
-    button.click()
+    button.trigger()
     assert window.auto_hide.is_pinned(panel) and panel.isHidden() and not button.isChecked()
 
 
@@ -348,13 +353,12 @@ def test_the_insert_options_fold_and_speak_spanish(window: MainWindow) -> None:
 # Step 2d: Properties and Layers join the Palettes group (ADR 0025 D2)
 
 
-def test_the_palettes_group_holds_blocks_layers_and_properties(window: MainWindow) -> None:
+def test_the_palettes_group_holds_palette_settings_alone(window: MainWindow) -> None:
     groups = {g.group.name: g for g in window.findChildren(RibbonGroupWidget)}
     shown = [b.defaultAction() for b in groups["palettes"].buttons]
     actions = window.command_actions
-    # The Budget panel joins them (ADR 0028 D1).
-    palettes = ("BLOCKSPALETTE", "LAYER", "PROPERTIES", "BUDGET")
-    assert shown == [actions[name] for name in palettes]
+    # One button since 2026-12-14 (maintainer); each palette's command stays.
+    assert shown == [actions["PALETTES"]]
     assert actions["PROPERTIES"].shortcut().toString() == "Ctrl+1"
     assert actions["PROPERTIES"].text() == "&Properties"
     for command in ("LAYER", "PROPERTIES"):
@@ -363,9 +367,9 @@ def test_the_palettes_group_holds_blocks_layers_and_properties(window: MainWindo
 
 def test_the_properties_button_toggles_its_panel(window: MainWindow) -> None:
     panel, button = window.properties_panel, palette_button(window, "PROPERTIES")
-    button.click()
+    button.trigger()
     assert panel.isHidden() and not button.isChecked()
-    button.click()
+    button.trigger()
     assert not panel.isHidden() and button.isChecked()
     window.close_panel(panel)
     for line in ("PROPERTIES", "PR"):
@@ -383,12 +387,12 @@ def test_the_properties_button_toggles_its_panel(window: MainWindow) -> None:
 def test_a_refused_command_leaves_its_button_up(window: MainWindow) -> None:
     """LAYER needs a drawing: pressed without one, the button does not stay down."""
     panel, button = window.layers_panel, palette_button(window, "LAYER")
-    button.click()
+    button.trigger()
     assert panel.isHidden() and not button.isChecked()
-    button.click()  # no drawing: LAYER refuses
+    button.trigger()  # no drawing: LAYER refuses
     assert panel.isHidden() and not button.isChecked()
     window.session.new_document()
-    button.click()
+    button.trigger()
     assert not panel.isHidden() and button.isChecked()
 
 

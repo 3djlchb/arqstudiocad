@@ -104,6 +104,9 @@ _OTHER_ICONS = {
     "BLOCKSPALETTE": ("icons_view", "blocks-palette"),
     "PROPERTIES": ("icons_view", "properties-palette"),
     "BUDGET": ("icons_view", "budget-palette"),
+    # Active Palettes (maintainer, 2026-12-14): the View tab's one
+    # Palettes button, its dialog listing every palette.
+    "PALETTES": ("icons_view", "active-palettes"),
     # Manage: Drawing and Interface.
     "UNITS": ("icons_manage", "units"),
     "RIBBONTABS": ("icons_manage", "ribbon-tab-order"),
@@ -149,6 +152,9 @@ _RECENT_FILES = "recent-files"
 #: the drawing's name in ``icons_marks``. ``custom``, the user's own, is a
 #: filled silhouette, a recorded exception to the stroked house style.
 _MARKS = {"custom": "custom"}
+#: The palettes without a command of their own, by their panel's name:
+#: their drawings in ``icons_view``, for Active Palettes' list.
+_PALETTES = {"history": "history-palette", "command_line": "command-line-palette"}
 #: The navigation bar's buttons that run no command (ADR 0050 D4): by
 #: button, the drawing's name in ``icons_view``. Its Pan button is PAN's.
 #: ``extents``, Zoom Extents, is no longer on the bar (RTZOOM's Zoom took
@@ -314,6 +320,24 @@ def view_icon(view: str, theme: Theme) -> QIcon:
     """A preset view's icon in ``theme``'s colors, each size from its own
     drawing; null for a view without artwork."""
     files = view_icon_files(view, theme)
+    return QIcon(SizedSvgEngine(files)) if files else QIcon()
+
+
+def palette_icon_files(palette: str, theme: Theme) -> dict[int, Path]:
+    """The drawings of a palette without a command of its own (``history``,
+    ``command_line``) for ``theme``, by size in pixels; none for another."""
+    name = _PALETTES.get(palette)
+    if name is None:
+        return {}
+    theme_directory = "dark-themes" if theme == "dark" else "clear-themes"
+    folder = icons_dir() / "icons_view" / theme_directory
+    return {size: folder / f"{name}-{size}.svg" for size in _DRAW_SIZES}
+
+
+def palette_icon(palette: str, theme: Theme) -> QIcon:
+    """A palette's icon without a command of its own, in ``theme``'s
+    colors; null for another."""
+    files = palette_icon_files(palette, theme)
     return QIcon(SizedSvgEngine(files)) if files else QIcon()
 
 

@@ -204,7 +204,7 @@ def test_ribbon_tabs_groups_and_buttons(qtbot: QtBot) -> None:
         "Analysis",
         "Navigate",
         "Views",
-        "Model Viewports",
+        "Viewports",
         "Palettes",
         "Interface",
         "Drawing",

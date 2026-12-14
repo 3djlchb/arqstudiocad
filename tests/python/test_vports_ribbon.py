@@ -136,7 +136,7 @@ def groups(window: object) -> dict[str, RibbonGroupWidget]:
 def test_the_view_tab_has_model_viewports_with_the_layouts_and_join(qtbot: QtBot) -> None:
     window, document, space = opened(qtbot)
     group = groups(window)["viewports"]
-    assert group.title.text() == "Model Viewports"
+    assert group.title.text() == "Viewports", "named Viewports (maintainer, 2026-12-14)"
     layouts, join = group.buttons
     assert layouts.toolTip() == "Viewports"
     assert not layouts.icon().isNull() and not join.icon().isNull()
