@@ -5,7 +5,8 @@ hides the drawing's lineweights (ADR 0047); TRANSPARENCYDISPLAY, which
 shows or hides transparency in every drawing (ADR 0048); PAN, which pans
 with the left button; 3DORBIT, which orbits with it; NAVVCUBE, NAVBAR,
 VPCONTROL and UCSICON, which show or hide the view cube, the navigation
-bar, the viewport controls and the world axes (ADR 0050).
+bar, the viewport controls and the world axes (ADR 0050); -VPORTS, which
+divides the current tiled viewport, joins two or keeps one (ADR 0052).
 
 The views are wireframe, projected by the core. In every view a picked
 point falls on the XY plane, except where the view sees it edge on (Front,
@@ -23,7 +24,7 @@ from arqstudiocad.commands import (
     Option,
     ViewControl,
 )
-from arqstudiocad.core import CadChangeSet, CadDocument
+from arqstudiocad.core import CadChangeSet, CadDocument, CadError
 from arqstudiocad.i18n import tr
 
 #: The preset views, by the name the core takes, in AutoCAD's order.
@@ -184,6 +185,77 @@ def orbit(ctx: CommandContext) -> CommandScript:
         control.set_orbiting(False)
 
 
+#: -VPORTS 2's and 3's configurations, by key: the core's layout.
+TWO = {"H": "two-horizontal", "V": "two-vertical"}
+THREE = {
+    "H": "three-horizontal",
+    "V": "three-vertical",
+    "A": "three-above",
+    "B": "three-below",
+    "L": "three-left",
+    "R": "three-right",
+}
+
+
+def vports(ctx: CommandContext) -> CommandScript:
+    """-VPORTS, AutoCAD's (ADR 0052 D5): 2, 3 and 4 divide the current
+    viewport, SIngle keeps it alone, Join merges two that share a whole
+    side, each picked by a click in it (Enter: the current one). Kept in
+    the drawing, no edit; the named configurations wait."""
+    document = ctx.document()
+    session = ctx.session
+    options = [
+        Option("J", tr("Join")),
+        Option("SI", tr("SIngle")),
+        Option("2", "2"),
+        Option("3", "3"),
+        Option("4", "4"),
+    ]
+    choice = yield ctx.choose(tr("Enter an option"), options, default="3")
+    current = document.current_viewport
+    if choice == "SI":
+        session.apply_viewport_layout(document, "single")
+    elif choice == "J":
+        # Enter keeps the current one, AutoCAD's default.
+        yield ctx.point(
+            tr("Select dominant viewport <current viewport>"), optional=True, viewport=True
+        )
+        dominant = document.current_viewport
+        yield ctx.point(tr("Select viewport to join"), viewport=True)
+        other = document.current_viewport
+        if dominant is None or other is None or other == dominant:
+            raise CommandCancelledError(tr("Select another viewport to join."))
+        try:
+            session.join_viewports(document, dominant, other)
+        except CadError as error:
+            raise CommandCancelledError(
+                tr("The viewports do not share a whole side: they cannot be joined.")
+            ) from error
+    elif choice == "2":
+        key = yield ctx.choose(
+            tr("Enter a configuration option"),
+            [Option("H", tr("Horizontal")), Option("V", tr("Vertical"))],
+            default="V",
+        )
+        session.apply_viewport_layout(document, TWO[key], current)
+    elif choice == "3":
+        key = yield ctx.choose(
+            tr("Enter a configuration option"),
+            [
+                Option("H", tr("Horizontal")),
+                Option("V", tr("Vertical")),
+                Option("A", tr("Above")),
+                Option("B", tr("Below")),
+                Option("L", tr("Left")),
+                Option("R", tr("Right")),
+            ],
+            default="R",
+        )
+        session.apply_viewport_layout(document, THREE[key], current)
+    else:
+        session.apply_viewport_layout(document, "four-equal", current)
+
+
 def _on_off(shown: bool) -> tuple[str, list[Option], str]:
     """AutoCAD's ON/OFF prompt, the current state its default."""
     options = [Option("ON", tr("ON")), Option("OFF", tr("OFF"))]
@@ -279,6 +351,7 @@ VIEW_COMMANDS = (
     Command("NAVBAR", navbar),
     Command("VPCONTROL", vpcontrol),
     Command("UCSICON", ucsicon),
+    Command("-VPORTS", vports),
 )
 
 __all__ = ["EDGE_ON", "VIEWS", "VIEW_COMMANDS", "view_titles"]

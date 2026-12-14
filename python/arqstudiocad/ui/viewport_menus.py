@@ -138,7 +138,9 @@ class ViewPanel(QMenu):
     four isometric ones, the projection, the current ones checked; then
     the drawing's custom views (ADR 0051): a list to show one again and
     Create custom view, which saves the view shown under a name. A right
-    click on the list renames or deletes the view in it."""
+    click on the list renames or deletes the view in it. The ribbon's 3D
+    Views keeps one and shows it again for the current viewport
+    (:meth:`show_state`)."""
 
     #: A view was chosen, by the core's name.
     view_chosen = Signal(str)
@@ -159,6 +161,14 @@ class ViewPanel(QMenu):
         named: str | None = None,
     ) -> None:
         super().__init__(parent)
+        self.show_state(current, named_views, named)
+
+    def show_state(
+        self, current: str, named_views: Sequence[str] = (), named: str | None = None
+    ) -> None:
+        """Shows ``current`` and the named views anew, in the interface's
+        language: built again, as when it was made."""
+        self.clear()
         body = QWidget(self)
         layout = QVBoxLayout(body)
         layout.setContentsMargins(8, 8, 8, 8)
@@ -537,6 +547,14 @@ class LayoutsPanel(QMenu):
         action = QWidgetAction(self)
         action.setDefaultWidget(body)
         self.addAction(action)
+
+    def show_current(self, current: str | None) -> None:
+        """Checks the layout shown now, ``current``, and only it; the
+        pictures drawn again in the theme's text color."""
+        color = self.palette().color(self.foregroundRole())
+        for name, button in self.buttons.items():
+            button.setChecked(name == current)
+            button.setIcon(layout_icon(name, color))
 
     def _choose(self, name: str) -> None:
         self.close()

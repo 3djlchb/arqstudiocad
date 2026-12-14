@@ -15,6 +15,7 @@ from arqstudiocad.ui.actions import VARIANTS
 from arqstudiocad.ui.command_icons import (
     command_icon,
     draw_icon_files,
+    other_icon_files,
     recent_files_icon,
     recent_files_icon_files,
     view_icon,
@@ -37,7 +38,7 @@ def _image(icon: QIcon) -> object:
 @pytest.mark.parametrize("variant", VARIANTS)
 def test_each_way_has_its_own_drawing_unlike_its_command(qtbot: QtBot, variant: str) -> None:
     for theme in THEMES:
-        files = draw_icon_files(variant, theme)
+        files = draw_icon_files(variant, theme) or other_icon_files(variant, theme)
         assert sorted(files) == [16, 32] and all(p.is_file() for p in files.values()), theme
         own = command_icon(variant, theme)
         assert not own.isNull(), theme

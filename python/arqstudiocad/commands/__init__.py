@@ -160,6 +160,9 @@ class Prompt:
     remove: bool = False
     #: Read-only XYZ input for ID; ordinary point prompts remain XY.
     spatial: bool = False
+    #: A point prompt that picks a tiled viewport (-VPORTS Join, ADR 0052
+    #: D5): a click in another viewport makes it current and answers too.
+    viewport: bool = False
     #: An angle prompt's: the direction, radians, a point's direction from
     #: the base is measured from (ELLIPSE's arc angles, from its first
     #: axis); a typed angle is already measured from it. None: from the
@@ -520,12 +523,14 @@ class CommandContext:
         *,
         spatial: bool = False,
         outline: Literal["window", "crossing", "fence"] = "crossing",
+        viewport: bool = False,
     ) -> Prompt:
         """A prompt for a point (ADR 0016 D6); yield it to get ``(x, y)``,
         or the key of one of ``options``, or ``None`` for Enter if it is
         ``optional``. ``base`` is the last point; ``drag`` follows the
         cursor from it. ``spatial`` requests read-only XYZ input for ID,
-        without enabling 3D editing in other commands."""
+        without enabling 3D editing in other commands. ``viewport`` picks
+        a tiled viewport: the command reads the current one after it."""
         return Prompt(
             message,
             "point",
@@ -537,6 +542,7 @@ class CommandContext:
             polygon=polygon,
             spatial=spatial,
             outline=outline,
+            viewport=viewport,
         )
 
     def distance(

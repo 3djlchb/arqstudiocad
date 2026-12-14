@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QStackedWidget,
     QToolBar,
+    QWidget,
 )
 
 from arqstudiocad import _core
@@ -153,7 +154,14 @@ from arqstudiocad.ui.viewport_menus import (
     view_title,
 )
 from arqstudiocad.ui.workspace_switcher import WorkspaceSwitcher, budget_moved_setting
-from arqstudiocad.workspaces import BLOCK_EDITOR, Layout, WorkspaceRegistry, builtin_workspaces
+from arqstudiocad.workspaces import (
+    BLOCK_EDITOR,
+    VIEWPORTS_PANEL,
+    VIEWS_PANEL,
+    Layout,
+    WorkspaceRegistry,
+    builtin_workspaces,
+)
 
 LANGUAGE_SETTING = "language"
 #: Whether transparency is shown (TRANSPARENCYDISPLAY, ADR 0048 D1): the
@@ -565,6 +573,10 @@ class MainWindow(QMainWindow):
             settings,
             above=self.tabs_strip,
             controls=ribbon_controls(self.session, self.events),
+            panels={
+                VIEWS_PANEL: self._ribbon_view_panel,
+                VIEWPORTS_PANEL: self._ribbon_layouts_panel,
+            },
         )
         self._view_menu.addSeparator()
         self._view_menu.addMenu(self.workspaces.menu)
@@ -924,9 +936,7 @@ class MainWindow(QMainWindow):
             lambda name, at: self._open_viewport_menu(viewport, name, at)
         )
         if viewport_id is not None:
-            viewport.activate_requested.connect(
-                lambda: self.session.set_current_viewport(document, viewport_id)
-            )
+            viewport.activate_requested.connect(lambda: self._activate_pane(document, viewport_id))
         return viewport
 
     def _on_context_requested(
@@ -1145,21 +1155,7 @@ class MainWindow(QMainWindow):
         elif name == "view":
             document = viewport.document
             panel = ViewPanel(viewport.view_name, self, document.named_views(), viewport.named_view)
-            panel.view_chosen.connect(viewport.set_view)
-            panel.named_chosen.connect(viewport.see_named)
-            panel.save_requested.connect(
-                lambda name: self._edit_named_views(
-                    document, lambda d: d.save_named_view(name, *viewport.frame())
-                )
-            )
-            panel.rename_requested.connect(
-                lambda old, new: self._edit_named_views(
-                    document, lambda d: d.rename_named_view(old, new)
-                )
-            )
-            panel.delete_requested.connect(
-                lambda name: self._edit_named_views(document, lambda d: d.delete_named_view(name))
-            )
+            self._connect_view_panel(panel, lambda: viewport)
             menu = panel
         elif name == "vports":
             document = viewport.document
@@ -1177,6 +1173,93 @@ class MainWindow(QMainWindow):
         #: The viewport control's menu open now, if any.
         self.viewport_menu = menu
         menu.popup(at)
+
+    def _connect_view_panel(self, panel: ViewPanel, pane: Callable[[], Viewport | None]) -> None:
+        """What a view panel's choices do, to the viewport ``pane`` gives
+        when chosen: its bracket's, or the current one for the ribbon's."""
+
+        def on(act: Callable[[Viewport], object]) -> None:
+            viewport = pane()
+            if viewport is not None:
+                act(viewport)
+
+        panel.view_chosen.connect(lambda view: on(lambda v: v.set_view(view)))
+        panel.named_chosen.connect(lambda name: on(lambda v: v.see_named(name)))
+        panel.save_requested.connect(
+            lambda name: on(
+                lambda v: self._edit_named_views(
+                    v.document, lambda d: d.save_named_view(name, *v.frame())
+                )
+            )
+        )
+        panel.rename_requested.connect(
+            lambda old, new: on(
+                lambda v: self._edit_named_views(
+                    v.document, lambda d: d.rename_named_view(old, new)
+                )
+            )
+        )
+        panel.delete_requested.connect(
+            lambda name: on(
+                lambda v: self._edit_named_views(v.document, lambda d: d.delete_named_view(name))
+            )
+        )
+
+    def _current_pane(self) -> Viewport | None:
+        """The active drawing's current viewport, if a drawing is open."""
+        active = self.session.active
+        return self.viewports.get(active.id) if active is not None else None
+
+    def _ribbon_view_panel(self, parent: QWidget) -> QMenu:
+        """The View tab's 3D Views: the current viewport's view panel, its
+        bracket's, shown again for it each time it opens (maintainer,
+        2026-12-11)."""
+        panel = ViewPanel("", parent)
+
+        def show_current() -> None:
+            viewport = self._current_pane()
+            if viewport is None:
+                panel.show_state("")
+            else:
+                panel.show_state(
+                    viewport.view_name, viewport.document.named_views(), viewport.named_view
+                )
+            panel.setEnabled(viewport is not None)
+
+        panel.aboutToShow.connect(show_current)
+        self._connect_view_panel(panel, self._current_pane)
+        return panel
+
+    def _ribbon_layouts_panel(self, parent: QWidget) -> QMenu:
+        """The View tab's Viewports: the twelve layouts, the fourth
+        bracket's, the active drawing's checked; one chosen replaces every
+        viewport (ADR 0052 D3)."""
+        panel = LayoutsPanel(None, parent)
+
+        def show_current() -> None:
+            active = self.session.active
+            tiles = [(*low, *high) for _, low, high in active.viewports] if active else []
+            panel.show_current(layout_of(tiles))
+            panel.setEnabled(active is not None)
+
+        def lay_out(layout: str) -> None:
+            active = self.session.active
+            if active is not None:
+                self.session.apply_viewport_layout(active, layout)
+
+        panel.aboutToShow.connect(show_current)
+        panel.layout_chosen.connect(lay_out)
+        return panel
+
+    def _activate_pane(self, document: CadDocument, viewport_id: int) -> None:
+        """A click on a viewport that is not current makes it current (ADR
+        0052 D4); while a command picks a viewport (-VPORTS Join) the click
+        answers it too, as AutoCAD's."""
+        self.session.set_current_viewport(document, viewport_id)
+        prompt = self.runner.prompt
+        if prompt is not None and prompt.viewport:
+            # The command reads the viewport made current, not the point.
+            self.runner.answer_point((0.0, 0.0))
 
     def _edit_named_views(
         self, document: CadDocument, operation: Callable[[CadDocument], CadChangeSet]

@@ -20,6 +20,7 @@ from arqstudiocad.i18n import set_language
 from arqstudiocad.ui.main_window import MainWindow
 from arqstudiocad.ui.ribbon import RibbonGroupWidget
 from arqstudiocad.ui.viewport import Viewport
+from arqstudiocad.ui.viewport_menus import ViewPanel
 
 ATMOS = Path(__file__).resolve().parents[2] / "target/corpus/libredwg/2007/ATMOS-DC22S.dwg"
 
@@ -144,9 +145,10 @@ def test_the_views_are_in_the_view_menu_and_the_ribbon(window: MainWindow) -> No
     menus = {m.title(): m for m in window.menuBar().findChildren(QMenu)}
     assert views.menuAction() in menus["&View"].actions()
     groups = {g.group.name: g for g in window.findChildren(RibbonGroupWidget)}
+    # The ribbon's opens the viewport's view panel instead (ADR 0052 D5).
     (button,) = groups["views"].buttons
-    assert button.defaultAction() is action
-    assert button.popupMode() == QToolButton.ToolButtonPopupMode.MenuButtonPopup
+    assert button.defaultAction() is None and isinstance(button.menu(), ViewPanel)
+    assert button.popupMode() == QToolButton.ToolButtonPopupMode.InstantPopup
 
 
 def at_pixel(viewport: Viewport, kind: QEvent.Type, pixel: tuple[float, float]) -> None:

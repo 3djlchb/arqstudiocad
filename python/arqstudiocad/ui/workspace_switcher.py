@@ -16,7 +16,7 @@ from PySide6.QtWidgets import QMainWindow, QMenu, QToolBar, QToolButton
 
 from arqstudiocad.i18n import tr
 from arqstudiocad.ui.command_icons import SMALL_ICON
-from arqstudiocad.ui.ribbon import ControlFactory, Ribbon
+from arqstudiocad.ui.ribbon import ControlFactory, PanelFactory, Ribbon
 from arqstudiocad.workspaces import LAYOUTS, Discipline, Layout, WorkspaceRegistry, layout_title
 
 DISCIPLINE_SETTING = "workspace/discipline"
@@ -68,10 +68,12 @@ class WorkspaceSwitcher:
         settings: QSettings | None = None,
         above: QToolBar | None = None,
         controls: Mapping[str, ControlFactory] | None = None,
+        panels: Mapping[str, PanelFactory] | None = None,
     ) -> None:
         """``above``: a top toolbar the workspace's toolbars and ribbon stay
         above (the drawings' tab strip), each new one on the row before it.
-        ``controls``: what builds the ribbons' controls (ADR 0049 D6)."""
+        ``controls``: what builds the ribbons' controls (ADR 0049 D6);
+        ``panels``: their panels (ADR 0052 D5)."""
         if len(registry) == 0:
             raise ValueError("no discipline to show")
         self._window = window
@@ -80,6 +82,7 @@ class WorkspaceSwitcher:
         self._settings = settings
         self._above = above
         self._controls = controls
+        self._panels = panels
         self._built: dict[str, DisciplineWidgets] = {}
         #: The panels as the window placed them, before any workspace.
         self._default_state = window.saveState()
@@ -274,6 +277,7 @@ class WorkspaceSwitcher:
                 self._actions,
                 order=self.tab_order(discipline.name),
                 controls=self._controls,
+                panels=self._panels,
             )
             built.ribbon.set_context(self.context)
             bar = QToolBar(self._window)

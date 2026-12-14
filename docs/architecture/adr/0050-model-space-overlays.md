@@ -160,6 +160,9 @@ over the GPU surface, as the status bar's menus already do.
 The bar stands on the viewport's right, as mockup A's, centred under the
 cube, below the coordinate system selector and the custom view tag's row
 (maintainer, 2026-12-11).
+A tiled viewport too short for it there (ADR 0052) shows it beside the
+cube, on its left, from the cube's top, as mockup C's fallback (ADR 0052
+delivery 3); model space shown whole keeps it under the cube.
 
 The navigation bar is a vertical bar of 30 px buttons, with tooltips:
 

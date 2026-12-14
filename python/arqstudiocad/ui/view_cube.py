@@ -80,6 +80,12 @@ BAR_TOP = TAG_TOP + TAG_HEIGHT + 12.0
 BUTTON = 30.0
 BAR_PADDING = 2.0
 BAR_GAP = 2.0
+#: A viewport too short for the bar under the cube (a tiled one, ADR 0052)
+#: shows it beside the cube, on its left, at the cube's top, as mockup C's
+#: fallback: this far from the cube's box, and kept this far from the
+#: viewport's bottom.
+BAR_BESIDE_GAP = 8.0
+BAR_MARGIN = 8.0
 #: The viewport controls: their top left corner, the room round each
 #: bracket's words and between brackets, and their text's size, in logical
 #: pixels (mockup C).
@@ -322,11 +328,28 @@ class State:
     #: A tiled viewport not current (ADR 0052 D4): its words dimmed and
     #: nothing to click.
     dim: bool = False
+    #: A tiled viewport's height, logical pixels; 0 for model space shown
+    #: whole: the bar goes under the cube.
+    height: int = 0
 
 
 def cube_center(width: float) -> XY:
     """The cube's center in a viewport ``width`` logical pixels wide."""
     return (width - CUBE_RIGHT - CUBE_BOX + CUBE_CENTER[0], CUBE_TOP + CUBE_CENTER[1])
+
+
+#: The navigation bar's height: its four buttons, their gaps and padding.
+BAR_HEIGHT = 4 * BUTTON + 3 * BAR_GAP + 2 * BAR_PADDING
+
+
+def bar_corner(width: float, height: float = 0) -> XY:
+    """The navigation bar's top left corner in a viewport ``width`` by
+    ``height`` logical pixels: under the cube, centred on it, where it fits
+    (or the height is unknown, 0); else beside the cube on its left."""
+    if not height or height >= BAR_TOP + BAR_HEIGHT + BAR_MARGIN:
+        return (cube_center(width)[0] - BUTTON / 2 - BAR_PADDING, BAR_TOP)
+    right = width - CUBE_RIGHT - CUBE_BOX - BAR_BESIDE_GAP
+    return (right - BUTTON - 2 * BAR_PADDING, CUBE_TOP)
 
 
 def controls(state: State, font: QFont) -> Controls:
@@ -614,13 +637,13 @@ def _bar(out: Controls, state: State, colors: Colors) -> None:
         "orbit",
     )
     tips = button_tips()
-    left = cube_center(state.width)[0] - BUTTON / 2 - BAR_PADDING
     width = BUTTON + 2 * BAR_PADDING
     height = len(buttons) * BUTTON + (len(buttons) - 1) * BAR_GAP + 2 * BAR_PADDING
-    frame = _rounded((left, BAR_TOP), (left + width, BAR_TOP + height), 5.0)
+    left, bar_top = bar_corner(state.width, state.height)
+    frame = _rounded((left, bar_top), (left + width, bar_top + height), 5.0)
     out.items.append(Polygon(frame, colors.bar))
     out.items.append(Stroke(frame, colors.border, 1.0, closed=True))
-    top = BAR_TOP + BAR_PADDING
+    top = bar_top + BAR_PADDING
     for button in buttons:
         a, b = (left + BAR_PADDING, top), (left + BAR_PADDING + BUTTON, top + BUTTON)
         square = _rounded(a, b, 4.0)

@@ -52,8 +52,10 @@ from arqstudiocad.ui.panel_style import toggle_focus_style
 from arqstudiocad.workspaces import (
     CONTROL_PREFIX,
     MENU_PREFIX,
+    PANEL_PREFIX,
     Discipline,
     DropDown,
+    Panel,
     RibbonGroup,
     RibbonTab,
     ordered_tabs,
@@ -282,6 +284,9 @@ class LargeButton(QToolButton):
 
 #: Builds a ribbon control (a ``CONTROL_PREFIX`` name) for the window.
 ControlFactory = Callable[[], QWidget]
+#: Builds a ribbon panel (a ``PANEL_PREFIX`` name), the button its parent:
+#: a menu the window fills before it shows (ADR 0052 D5).
+PanelFactory = Callable[[QWidget], QMenu]
 
 
 class RibbonGroupWidget(QFrame):
@@ -290,9 +295,11 @@ class RibbonGroupWidget(QFrame):
         group: RibbonGroup,
         actions: Mapping[str, QAction],
         controls: Mapping[str, ControlFactory] | None = None,
+        panels: Mapping[str, PanelFactory] | None = None,
     ) -> None:
-        """``controls`` builds the group's controls; one it does not name
-        is left out (a ribbon without a drawing session, in a test)."""
+        """``controls`` builds the group's controls and ``panels`` its
+        panels; one they do not name is left out (a ribbon without a
+        drawing session, in a test)."""
         super().__init__()
         self.group = group
         self.setObjectName(f"ribbon_group_{group.name}")
@@ -304,7 +311,9 @@ class RibbonGroupWidget(QFrame):
         grid.setSpacing(ROW_GAP)
         #: The drop-down-only buttons and their titles, named again on a
         #: language change.
-        self._titled: list[tuple[QToolButton, DropDown]] = []
+        self._titled: list[tuple[QToolButton, DropDown | Panel]] = []
+        #: The panel buttons: their menus offer no actions.
+        self._panel_buttons: list[QToolButton] = []
         col, row = 0, 0
         for name in group.commands:
             if name.startswith(CONTROL_PREFIX):
@@ -322,7 +331,14 @@ class RibbonGroupWidget(QFrame):
                 if row == ROWS:
                     col, row = col + 1, 0
                 continue
-            button = self._button(name, group.dropdown(name), actions, name in group.large)
+            if name.startswith(PANEL_PREFIX):
+                panel_factory = (panels or {}).get(name)
+                spec = group.panel(name)
+                if panel_factory is None or spec is None:
+                    continue
+                button = self._panel_button(spec, panel_factory, actions, name in group.large)
+            else:
+                button = self._button(name, group.dropdown(name), actions, name in group.large)
             has_icon = not button.icon().isNull()
             if name in group.large:
                 if row:  # a large button starts a column of its own
@@ -388,11 +404,33 @@ class RibbonGroupWidget(QFrame):
             button.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
         return button
 
+    def _panel_button(
+        self,
+        spec: Panel,
+        factory: PanelFactory,
+        actions: Mapping[str, QAction],
+        large: bool,
+    ) -> QToolButton:
+        """A button that opens a panel, as a drop-down-only one opens its
+        list: ``spec``'s title and its command's icon, following the theme."""
+        button = LargeButton() if large else QToolButton()
+        button.setObjectName(f"ribbon_button_{spec.name.lower().replace(':', '_')}")
+        button.setMenu(factory(button))
+        button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        source = actions[spec.icon]
+        button.setIcon(source.icon())
+        source.changed.connect(lambda: button.setIcon(source.icon()))
+        self._titled.append((button, spec))
+        self._panel_buttons.append(button)
+        return button
+
     def actions_shown(self) -> list[QAction]:
         """Every action the group offers: its buttons' and their drop-down
-        lists', in order."""
+        lists', in order; a panel offers none."""
         found: list[QAction] = []
         for button in self.buttons:
+            if button in self._panel_buttons:
+                continue
             action = button.defaultAction()
             if action is not None and action not in found:
                 found.append(action)
@@ -463,6 +501,7 @@ class Ribbon(QTabWidget):
         parent: QWidget | None = None,
         order: tuple[str, ...] = (),
         controls: Mapping[str, ControlFactory] | None = None,
+        panels: Mapping[str, PanelFactory] | None = None,
     ) -> None:
         super().__init__(parent)
         self.discipline = discipline
@@ -480,7 +519,7 @@ class Ribbon(QTabWidget):
             # fits 1366 px in English and Spanish (brief §8).
             row.setSpacing(GROUP_GAP)
             for group in tab.groups:
-                widget = RibbonGroupWidget(group, actions, controls)
+                widget = RibbonGroupWidget(group, actions, controls, panels)
                 row.addWidget(widget)
                 self.groups.append(widget)
             row.addStretch(1)

@@ -47,6 +47,8 @@ OTHER_COMMANDS = {
     "PAN": "icons_view",
     "3DORBIT": "icons_view",
     "-VIEW": "icons_view",
+    "-VPORTS": "icons_view",
+    "-VPORTS J": "icons_view",
     "BLOCKSPALETTE": "icons_view",
     "PROPERTIES": "icons_view",
     "BUDGET": "icons_view",
