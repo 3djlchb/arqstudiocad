@@ -1,10 +1,14 @@
 """Palette Settings (PALETTES; maintainer, 2026-12-14, proposal A of the
-canvas board with modes and order): every palette of the window in one
-list. Each row has a box that opens or closes its palette and its mode:
-a tab sharing a place with others, stacked in the column, or floating
-(the command line: at the bottom or floating). Dragging a row sets the
-order, the tabs' from left to right and the stacked palettes' from top
-to bottom.
+canvas board with modes and order; ADR 0058): two pages. On the first,
+Palette Layout, every palette of the window in one list. Each row has a
+box that opens or closes its palette, its mode: a tab sharing a place with
+others, stacked along its side, or floating (the command line: docked or
+floating), and its side of the viewport: right, left, top or bottom (the
+command line: top or bottom), where a floating one docks again. Dragging a
+row sets the order, the tabs' from left to right and the stacked
+palettes' along their side. Beside the list, the window in small
+(``palette_preview``), which edits the sizes too. The second page, Custom
+Palettes, comes with ADR 0058's second delivery.
 
 A palette marked opens in front, the cursor in it, its row tagged "In
 front"; a double click on a row brings its palette to the front, opening
@@ -47,10 +51,13 @@ from PySide6.QtWidgets import (
     QGraphicsOpacityEffect,
     QHBoxLayout,
     QHeaderView,
+    QLabel,
+    QMainWindow,
     QPushButton,
     QStyle,
     QStyledItemDelegate,
     QStyleOptionViewItem,
+    QTabWidget,
     QToolButton,
     QTreeWidget,
     QTreeWidgetItem,
@@ -59,11 +66,23 @@ from PySide6.QtWidgets import (
 )
 
 from arqstudiocad.i18n import tr
-from arqstudiocad.ui.palette_layout import BOTTOM, FLOAT, PANEL_MODES, STACK, TAB
+from arqstudiocad.ui.palette_layout import (
+    BOTTOM,
+    DOCKED,
+    FLOAT,
+    LEFT,
+    LOCATIONS,
+    PANEL_MODES,
+    RIGHT,
+    STACK,
+    TAB,
+    TOP,
+)
+from arqstudiocad.ui.palette_preview import PalettePreview
 
 #: The list's columns: the grip, the box with the icon and name, "In
-#: front", the modes.
-GRIP, NAME, TAG, MODE = range(4)
+#: front", the modes, the sides.
+GRIP, NAME, TAG, MODE, LOCATION = range(5)
 #: The line where a dragged row lands, as the boards draw it.
 DROP_COLOR = QColor("#FF8A1F")
 #: How faint a closed palette's modes are.
@@ -75,8 +94,18 @@ def mode_titles() -> dict[str, str]:
         TAB: tr("Tab"),
         STACK: tr("Stacked"),
         FLOAT: tr("Floating"),
-        BOTTOM: tr("At the Bottom"),
+        DOCKED: tr("Docked"),
     }
+
+
+def location_titles() -> dict[str, str]:
+    """The sides, short, as the location buttons show them."""
+    return {RIGHT: tr("R"), LEFT: tr("L"), TOP: tr("T"), BOTTOM: tr("B")}
+
+
+def location_names() -> dict[str, str]:
+    """The sides in full, as the buttons' tips and the sizes name them."""
+    return {RIGHT: tr("Right"), LEFT: tr("Left"), TOP: tr("Top"), BOTTOM: tr("Bottom")}
 
 
 @dataclass(frozen=True)
@@ -88,6 +117,7 @@ class Palette:
     dock: QDockWidget
     icon: Callable[[], QIcon]
     modes: tuple[str, ...] = PANEL_MODES
+    locations: tuple[str, ...] = LOCATIONS
 
 
 @dataclass(frozen=True)
@@ -108,6 +138,18 @@ class PaletteHooks:
     order: Callable[[], list[str]]
     #: Places them in this order.
     set_order: Callable[[list[str]], None]
+    #: Its side as the window shows it; a floating one's, where it docks.
+    location: Callable[[QDockWidget], str]
+    #: Puts it on another side.
+    set_location: Callable[[QDockWidget, str], None]
+    #: How thick a side is, None when nothing is docked there.
+    side_size: Callable[[str], int | None]
+    #: Makes a side so thick.
+    set_side_size: Callable[[str, int], None]
+    #: Puts every palette back where it was at first.
+    reset: Callable[[], None]
+    #: The window, drawn in the preview.
+    window: QMainWindow
 
 
 class UnselectedDelegate(QStyledItemDelegate):
@@ -215,8 +257,10 @@ class PaletteSettingsDialog(QDialog):
         #: The palette last brought to the front from here, while open.
         self.front: str | None = None
         self._syncing = False
+        #: While the window rearranges its palettes for the dialog.
+        self._rearranging = False
         self.list = PaletteList(self._dropped, self)
-        self.list.setColumnCount(4)
+        self.list.setColumnCount(5)
         self.list.setRootIsDecorated(False)
         self.list.setUniformRowHeights(True)
         self.list.setStyleSheet("QTreeWidget::item { padding: 5px 2px; }")
@@ -228,35 +272,67 @@ class PaletteSettingsDialog(QDialog):
             (NAME, QHeaderView.ResizeMode.ResizeToContents),
             (TAG, QHeaderView.ResizeMode.Stretch),
             (MODE, QHeaderView.ResizeMode.ResizeToContents),
+            (LOCATION, QHeaderView.ResizeMode.ResizeToContents),
         ):
             header.setSectionResizeMode(column, mode)
         self.items: dict[str, QTreeWidgetItem] = {}
         #: Each row's mode buttons, by mode, and their faintness.
         self.mode_buttons: dict[str, dict[str, QToolButton]] = {}
         self.mode_faint: dict[str, QGraphicsOpacityEffect] = {}
+        #: Each row's side buttons, by side, and their faintness.
+        self.location_buttons: dict[str, dict[str, QToolButton]] = {}
+        self.location_faint: dict[str, QGraphicsOpacityEffect] = {}
         self.list.itemChanged.connect(self._changed)
         self.list.itemDoubleClicked.connect(self._double_clicked)
         self.all_on = QPushButton(self)
         self.all_on.clicked.connect(lambda: self.set_all(True))
         self.all_off = QPushButton(self)
         self.all_off.clicked.connect(lambda: self.set_all(False))
+        self.reset = QPushButton(self)
+        self.reset.clicked.connect(self.reset_layout)
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         self.buttons.rejected.connect(self.close)
+        self.preview = PalettePreview(
+            hooks.window,
+            lambda: [p.dock for p in self.palettes],
+            hooks.side_size,
+            self._set_side_size,
+        )
+        #: Each side's thickness, under the preview.
+        self.sizes = QLabel()
+        layout_page = QWidget()
+        beside = QHBoxLayout()
+        beside.addWidget(self.list, 3)
+        drawn = QVBoxLayout()
+        drawn.addWidget(self.preview, 1)
+        drawn.addWidget(self.sizes)
+        beside.addLayout(drawn, 2)
         row = QHBoxLayout()
         row.addWidget(self.all_on)
         row.addWidget(self.all_off)
+        row.addWidget(self.reset)
         row.addStretch(1)
-        row.addWidget(self.buttons)
+        page = QVBoxLayout(layout_page)
+        page.addLayout(beside)
+        page.addLayout(row)
+        #: Custom Palettes, made in ADR 0058's second delivery.
+        self.custom_note = QLabel()
+        self.custom_note.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.custom_note.setWordWrap(True)
+        self.custom_note.setEnabled(False)
+        self.pages = QTabWidget(self)
+        self.pages.addTab(layout_page, "")
+        self.pages.addTab(self.custom_note, "")
         layout = QVBoxLayout(self)
-        layout.addWidget(self.list)
-        layout.addLayout(row)
+        layout.addWidget(self.pages)
+        layout.addWidget(self.buttons)
         for palette in self.palettes:
             palette.dock.toggleViewAction().toggled.connect(lambda _on: self.refresh())
             palette.dock.topLevelChanged.connect(lambda _on: self.refresh())
             palette.dock.dockLocationChanged.connect(lambda _area: self.refresh())
         self._rebuild()
         self.retranslate()
-        self.resize(520, 340)
+        self.resize(1180, 460)
 
     # The rows
 
@@ -285,6 +361,8 @@ class PaletteSettingsDialog(QDialog):
             self.items.clear()
             self.mode_buttons.clear()
             self.mode_faint.clear()
+            self.location_buttons.clear()
+            self.location_faint.clear()
             muted = self.palette().placeholderText()
             small = QFont(self.font())
             small.setPointSizeF(max(1.0, small.pointSizeF() * 0.9))
@@ -304,6 +382,7 @@ class PaletteSettingsDialog(QDialog):
                 item.setForeground(TAG, self.palette().highlight())
                 self.items[name] = item
                 self.list.setItemWidget(item, MODE, self._mode_widget(self._palette(name)))
+                self.list.setItemWidget(item, LOCATION, self._location_widget(self._palette(name)))
         finally:
             self._syncing = False
         self.refresh()
@@ -335,6 +414,39 @@ class PaletteSettingsDialog(QDialog):
         self.mode_buttons[palette.name] = buttons
         return widget
 
+    def _location_widget(self, palette: Palette) -> QWidget:
+        """A row's sides, one pressed at a time."""
+        widget = QWidget()
+        widget.setStyleSheet(self._mode_style())
+        faint = QGraphicsOpacityEffect(widget)
+        widget.setGraphicsEffect(faint)
+        self.location_faint[palette.name] = faint
+        row = QHBoxLayout(widget)
+        row.setContentsMargins(0, 0, 4, 0)
+        row.setSpacing(0)
+        group = QButtonGroup(widget)
+        buttons: dict[str, QToolButton] = {}
+        for side in palette.locations:
+            button = QToolButton(widget)
+            button.setCheckable(True)
+            button.clicked.connect(
+                lambda _checked=False, d=palette.dock, s=side: self._set_location(d, s)
+            )
+            group.addButton(button)
+            row.addWidget(button)
+            buttons[side] = button
+        row.addStretch(1)
+        self.location_buttons[palette.name] = buttons
+        self._name_locations(buttons)
+        return widget
+
+    @staticmethod
+    def _name_locations(buttons: dict[str, QToolButton]) -> None:
+        titles, names = location_titles(), location_names()
+        for side, button in buttons.items():
+            button.setText(titles[side])
+            button.setToolTip(names[side])
+
     def _mode_style(self) -> str:
         """The modes' look in the theme as it is now: the chosen one filled
         with the selection color, as the boards draw it."""
@@ -342,7 +454,7 @@ class PaletteSettingsDialog(QDialog):
         # takes it.
         colors = QApplication.palette(self)
         return (
-            f"QToolButton {{ border: 1px solid {colors.mid().color().name()}; padding: 2px 9px;"
+            f"QToolButton {{ border: 1px solid {colors.mid().color().name()}; padding: 2px 6px;"
             f" background: {colors.base().color().name()};"
             f" color: {colors.text().color().name()}; }}"
             f"QToolButton:checked {{ background: {colors.highlight().color().name()};"
@@ -354,7 +466,13 @@ class PaletteSettingsDialog(QDialog):
         self.setWindowTitle(tr("Palette Settings"))
         self.all_on.setText(tr("Activate &All"))
         self.all_off.setText(tr("&Deactivate All"))
-        self.list.setHeaderLabels(["", tr("Palette"), "", tr("Mode")])
+        self.reset.setText(tr("&Reset"))
+        self.pages.setTabText(0, tr("Palette Layout"))
+        self.pages.setTabText(1, tr("Custom Palettes"))
+        self.custom_note.setText(tr("Making palettes of your own comes in a later version."))
+        self.list.setHeaderLabels(["", tr("Palette"), "", tr("Mode"), tr("Location")])
+        for buttons in self.location_buttons.values():
+            self._name_locations(buttons)
         titles = mode_titles()
         for buttons in self.mode_buttons.values():
             for mode, button in buttons.items():
@@ -368,7 +486,7 @@ class PaletteSettingsDialog(QDialog):
         """Each row as its palette is: checked and tinted while open, its
         mode pressed, the front one tagged, in the window's order; the front
         passed on when its palette closed."""
-        if self._syncing:
+        if self._syncing or self._rearranging:
             return
         if self._window_order() != self.order():
             self._rebuild()
@@ -380,7 +498,7 @@ class PaletteSettingsDialog(QDialog):
             on = QColor(self.palette().highlight().color())
             on.setAlpha(36)
             style = self._mode_style()
-            for faint in self.mode_faint.values():
+            for faint in (*self.mode_faint.values(), *self.location_faint.values()):
                 widget = faint.parent()
                 if isinstance(widget, QWidget) and widget.styleSheet() != style:
                     widget.setStyleSheet(style)
@@ -407,9 +525,16 @@ class PaletteSettingsDialog(QDialog):
                 mode = self._hooks.mode(palette.dock)
                 for key, button in self.mode_buttons[name].items():
                     button.setChecked(key == mode)
+                # Faint while floating: where it docks again.
+                self.location_faint[name].setOpacity(1.0 if shown and mode != FLOAT else FAINT)
+                side = self._hooks.location(palette.dock)
+                for key, button in self.location_buttons[name].items():
+                    button.setChecked(key == side)
             if self.front is not None:
                 self.list.setCurrentItem(self.items[self.front])
             self.list.viewport().update()
+            self.show_sizes()
+            self.preview.update()
         finally:
             self._syncing = False
 
@@ -451,8 +576,45 @@ class PaletteSettingsDialog(QDialog):
             return
         self.refresh()
 
+    def _rearrange(self, change: Callable[[], None]) -> None:
+        """``change`` made to the window, the rows shown after it only: on
+        the way, the palettes leave their places and come back, and the
+        front must not pass to another as if they had closed."""
+        self._rearranging = True
+        try:
+            change()
+        finally:
+            self._rearranging = False
+
     def _set_mode(self, dock: QDockWidget, mode: str) -> None:
-        self._hooks.set_mode(dock, mode)
+        self._rearrange(lambda: self._hooks.set_mode(dock, mode))
+        self.refresh()
+
+    def _set_location(self, dock: QDockWidget, side: str) -> None:
+        self._rearrange(lambda: self._hooks.set_location(dock, side))
+        self.refresh()
+
+    def set_location(self, name: str, side: str) -> None:
+        """Puts ``name`` on ``side``, as its button does."""
+        self._set_location(self._palette(name).dock, side)
+
+    def _set_side_size(self, side: str, size: int) -> None:
+        self._hooks.set_side_size(side, size)
+        self.show_sizes()
+
+    def show_sizes(self) -> None:
+        """Each side's thickness under the preview, a dash for an empty one."""
+        names = location_names()
+        parts = []
+        for side in LOCATIONS:
+            size = self._hooks.side_size(side)
+            shown = tr("{size} px", size=size) if size is not None else "\u2014"
+            parts.append(f"{names[side]}: {shown}")
+        self.sizes.setText("  \u00b7  ".join(parts))
+
+    def reset_layout(self) -> None:
+        """Every palette back where it was at first."""
+        self._rearrange(self._hooks.reset)
         self.refresh()
 
     def set_mode(self, name: str, mode: str) -> None:
@@ -464,12 +626,13 @@ class PaletteSettingsDialog(QDialog):
         row there does."""
         order = [n for n in self.order() if n != name]
         order.insert(max(0, min(index, len(order))), name)
-        self._hooks.set_order(order)
+        self._rearrange(lambda: self._hooks.set_order(order))
         self._rebuild()
 
     def _dropped(self) -> None:
         """A row dragged elsewhere: the window takes the new order."""
-        self._hooks.set_order(self.order())
+        order = self.order()
+        self._rearrange(lambda: self._hooks.set_order(order))
         self._rebuild()
 
     def _changed(self, item: QTreeWidgetItem, column: int) -> None:

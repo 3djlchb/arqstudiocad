@@ -196,6 +196,45 @@ Three deliveries, each its own pull request:
 
 The Hatch tool is enabled with milestone 04.4 (Hatches).
 
+### D10 — Delivery 1, as built (2026-12-14)
+
+- **Two pages.** Palette Settings has its two tabs. Custom Palettes says
+  that it comes in a later version.
+- **Location column.** Each row has a Location column: R, L, T, B
+  (Spanish *Der, Izq, Sup, Inf*), with each side's full name as the tip.
+  - The command line has T and B only. Its modes are now Docked and
+    Floating; "At the Bottom" is gone.
+  - A floating palette's sides are drawn faint, and so are a closed one's.
+    Choosing a side keeps it floating, and it docks there when it docks
+    again.
+  - The sides are kept in the settings (`panels/palette_locations`), as
+    the modes and the order are.
+- **Building the window** (`palette_layout.arrange`). On each side, its
+  tabs go first, then the stacked and docked palettes after them along
+  the side.
+  - Along a side means down the left and the right, and across the top
+    and the bottom.
+  - Each side keeps its thickness. A side newly given palettes is 300
+    pixels thick on the left or the right, and 180 at the top or the
+    bottom.
+  - A palette just made floating is put over the viewport, where it can
+    be seen.
+  - The palette in front of each group of tabs stays in front.
+- **Fixed separators** (`FixedSeparators`). The separators between places
+  along a side neither move nor show the resize cursor.
+  - The places share the side's length whenever one opens or closes, as
+    equally as their least sizes allow. (Blocks needs about 530 pixels of
+    height.)
+  - Only stacked palettes on the left or the right fold.
+- **The preview** (`palette_preview.PalettePreview`). It draws the window
+  as it is: the ribbon, the viewport, each place with its title and its
+  tabs, and the floating palettes.
+  - The orange dashed inner edges set each side's thickness.
+  - A floating palette's corner ◢ sizes it, and its title moves it.
+  - Each side's thickness is written under the preview.
+- **Reset** (*Restablecer*) puts every palette back in its first mode,
+  side and order.
+
 ## Consequences
 
 - The window's docks are arranged from data: modes, locations, order and
