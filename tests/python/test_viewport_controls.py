@@ -18,6 +18,7 @@ from pytestqt.qtbot import QtBot
 from test_trim import Harness
 from ui_fakes import QuietUi
 
+from arqstudiocad.commands.views import BUILT_STYLES, VISUAL_STYLES
 from arqstudiocad.core import CadApplication
 from arqstudiocad.events import NavigationDisplayChanged
 from arqstudiocad.i18n import SOURCE_LANGUAGE, set_language
@@ -38,13 +39,7 @@ from arqstudiocad.ui.view_cube import (
     hit,
 )
 from arqstudiocad.ui.viewport import Viewport
-from arqstudiocad.ui.viewport_menus import (
-    BUILT_STYLES,
-    VISUAL_STYLES,
-    ViewPanel,
-    bracket_words,
-    style_menu,
-)
+from arqstudiocad.ui.viewport_menus import ViewPanel, bracket_words, style_menu
 
 TOP_AXES = ((1.0, 0.0), (0.0, -1.0), (0.0, 0.0))
 WIDTH = 800
@@ -184,11 +179,24 @@ def test_the_brackets_follow_the_view_and_the_style(qtbot: QtBot) -> None:
     # The current viewport's controls end in the layouts' bracket (ADR 0052).
     assert viewport._controls[0].brackets == (*bracket_words("front", "wireframe"), "")
     with pytest.raises(ValueError, match="not built"):
-        viewport.set_visual_style("shaded")
+        viewport.set_visual_style("hidden")
     assert viewport.visual_style == "wireframe", "unchanged"
     viewport.show_navigation(False, False, False)
     assert viewport._navigation().items == [] and viewport._navigation().hits == []
     assert viewport.control_at(QPointF(*BRACKETS_AT) + QPointF(4, 4)) is None
+
+
+def test_shaded_draws_the_view_shaded_and_is_kept(qtbot: QtBot) -> None:
+    viewport = shown(qtbot)
+    assert not viewport.view.shaded, "2D wireframe at first"
+    viewport.set_visual_style("shaded")
+    assert viewport.view.shaded and viewport.visual_style == "shaded"
+    kept = viewport.document.visual_style_of(viewport._kept_viewport())
+    assert kept == "shaded", "kept in the drawing"
+    viewport.set_view("swiso")
+    assert viewport.view.shaded, "turning keeps it"
+    viewport.set_visual_style("wireframe")
+    assert not viewport.view.shaded
 
 
 def test_hidden_world_axes_are_not_drawn(qtbot: QtBot) -> None:
@@ -223,8 +231,8 @@ def test_the_styles_not_built_yet_are_disabled_and_coming_later(qtbot: QtBot) ->
     menu = style_menu(parent, "2dwireframe", chosen.append)
     actions = menu.actions()
     assert [a.data() for a in actions] == list(VISUAL_STYLES)
-    assert [a.data() for a in actions if a.isEnabled()] == ["2dwireframe", "wireframe"]
-    assert BUILT_STYLES == ("2dwireframe", "wireframe"), "both are what is drawn today"
+    assert [a.data() for a in actions if a.isEnabled()] == ["2dwireframe", "wireframe", "shaded"]
+    assert BUILT_STYLES == ("2dwireframe", "wireframe", "shaded"), "ADR 0057 delivery 1"
     assert all(a.text().endswith("\tComing later") for a in actions if not a.isEnabled())
     assert [a.data() for a in actions if a.isChecked()] == ["2dwireframe"]
     assert [a.data() for a in actions if a.font().bold()] == ["2dwireframe"]

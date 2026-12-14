@@ -232,6 +232,7 @@
   "SELECTBLOCK": [
     "SELECBLOQUE"
   ],
+  "SHADEMODE": [],
   "SNAP": [
     "FORZCURSOR",
     "FC"
@@ -268,6 +269,10 @@
     "UNIDADES"
   ],
   "VPCONTROL": [],
+  "VSCURRENT": [
+    "ESTILOVISUAL",
+    "EV"
+  ],
   "WEDGE": [
     "CUNA"
   ],

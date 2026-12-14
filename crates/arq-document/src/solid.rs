@@ -130,7 +130,7 @@ impl MeshCache {
             .filter(|(_, check)| *check == Check::Full)
             .map(|(body, _)| {
                 let size = reach(&body).filter(|s| *s > 0.0).unwrap_or(1.0);
-                let mesh = body.mesh(size * 1e-3);
+                let mesh = body.mesh(size * 5e-3);
                 Arc::new(crate::faces::Faces {
                     points: mesh.points,
                     normals: mesh.normals,

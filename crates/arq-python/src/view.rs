@@ -285,7 +285,8 @@ impl CadView {
             let mut state = self.state();
             let view = state.scene.view();
             let glyphs = state.scene.complex_glyphs();
-            state.scene = doc.read_core(|cad| Scene::build_in(cad.document(), view))?;
+            let shaded = state.scene.shaded();
+            state.scene = doc.read_core(|cad| Scene::build_styled(cad.document(), view, shaded))?;
             state.scene.set_complex_glyphs(glyphs);
             Ok::<_, arq_core::CadError>(())
         })
@@ -331,6 +332,27 @@ impl CadView {
     #[getter]
     fn view(&self) -> &'static str {
         self.state().scene.view().name()
+    }
+
+    /// Whether the view is drawn shaded (ADR 0057): faces lit, hiding what
+    /// lies behind them, every view projected from space, the plan
+    /// included; else in wireframe.
+    #[getter]
+    fn shaded(&self) -> bool {
+        self.state().scene.shaded()
+    }
+
+    /// Draws the view shaded or in wireframe; the camera stays.
+    #[setter]
+    fn set_shaded(&self, py: Python<'_>, shaded: bool) -> PyResult<()> {
+        let doc = self.document.get();
+        py.detach(|| {
+            let mut state = self.state();
+            let styled = doc.read_core(|cad| state.scene.styled(cad.document(), shaded))?;
+            state.scene = styled;
+            Ok::<_, arq_core::CadError>(())
+        })
+        .py()
     }
 
     /// Sees the model from another preset view, showing all of it, and

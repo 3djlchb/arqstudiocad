@@ -1,6 +1,7 @@
 """The ribbon's controls (ADR 0049 D6): lists one row high that show and
 change what new entities get (the current layer, color, linetype and
-lineweight), as AutoCAD's Layer and Properties controls.
+lineweight), as AutoCAD's Layer and Properties controls; and the current
+viewport's visual style (ADR 0057 D7), as its Visual Styles list.
 
 Each list follows the active drawing: it is filled again when another
 drawing comes to the front and when the drawing changes (an undo, a layer
@@ -15,8 +16,10 @@ from PySide6.QtCore import QSize
 from PySide6.QtGui import QStandardItemModel
 from PySide6.QtWidgets import QComboBox, QWidget
 
+from arqstudiocad.commands import ViewControl
+from arqstudiocad.commands.views import BUILT_STYLES, style_titles
 from arqstudiocad.core import CadChangeSet, CadColor, CadDocument, CadError
-from arqstudiocad.events import CommandMessage, DocumentChanged, Event
+from arqstudiocad.events import CommandMessage, DocumentChanged, Event, VisualStyleChanged
 from arqstudiocad.i18n import tr
 from arqstudiocad.session import Session
 from arqstudiocad.ui.color_picker import ColorPickerDialog, color_name, remember_color
@@ -24,11 +27,13 @@ from arqstudiocad.ui.event_bridge import QtEventBridge
 from arqstudiocad.ui.layers_panel import LINEWEIGHTS, lineweight_label, quick_color_choices, swatch
 from arqstudiocad.ui.linetype_manager_dialog import current_text
 from arqstudiocad.ui.ribbon import ControlFactory
+from arqstudiocad.ui.viewport_menus import style_icon
 from arqstudiocad.workspaces import (
     CURRENT_COLOR,
     CURRENT_LAYER,
     CURRENT_LINETYPE,
     CURRENT_LINEWEIGHT,
+    VISUAL_STYLE,
 )
 
 #: The color swatch beside a layer's name, as the mockup's.
@@ -242,9 +247,77 @@ class CurrentLineweightControl(_CurrentControl):
         return lambda document: document.set_current_lineweight(value)
 
 
-def ribbon_controls(session: Session, events: QtEventBridge) -> Mapping[str, ControlFactory]:
-    """What builds each ribbon control, for the window's ribbons."""
+class VisualStyleControl(QComboBox):
+    """The current viewport's visual style (ADR 0057 D7), each with its
+    picture, as AutoCAD's Visual Styles list: those not built yet are
+    disabled. Choosing one shows it there, kept in the drawing."""
+
+    def __init__(
+        self,
+        session: Session,
+        events: QtEventBridge,
+        viewport: Callable[[], ViewControl | None],
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._session = session
+        self._viewport = viewport
+        self._filling = False
+        self.setObjectName("ribbon_visual_style")
+        self.setIconSize(QSize(STYLE_ICON, STYLE_ICON))
+        self.activated.connect(self._on_activated)
+        events.active_document_changed.connect(self.refresh)
+        events.viewports_changed.connect(self.refresh)
+        events.visual_style_changed.connect(self.refresh)
+        self.retranslate()
+
+    def retranslate(self) -> None:
+        self.setToolTip(tr("Visual style"))
+        self.setAccessibleName(tr("Visual style"))
+        self.refresh()
+
+    def refresh(self, event: Event | None = None) -> None:
+        """Fills the list, the current viewport's style chosen."""
+        view = self._viewport()
+        model = self.model()
+        self._filling = True
+        try:
+            self.clear()
+            for style, title in style_titles().items():
+                self.addItem(style_icon(style), title, style)
+                if style not in BUILT_STYLES and isinstance(model, QStandardItemModel):
+                    item = model.item(self.count() - 1)
+                    item.setEnabled(False)
+                    item.setToolTip(tr("Coming later"))
+            if view is not None:
+                self.setCurrentIndex(index_of(self, view.visual_style))
+        finally:
+            self._filling = False
+        self.setEnabled(view is not None)
+
+    def _on_activated(self, index: int) -> None:
+        view = self._viewport()
+        document = self._session.active
+        style = self.itemData(index)
+        if self._filling or view is None or document is None or style not in BUILT_STYLES:
+            return
+        view.set_visual_style(str(style))
+        self._session.bus.publish(VisualStyleChanged(document.id))
+
+
+#: The side of a style's picture in the ribbon's list, in logical pixels.
+STYLE_ICON = 16
+
+
+def ribbon_controls(
+    session: Session,
+    events: QtEventBridge,
+    viewport: Callable[[], ViewControl | None] = lambda: None,
+) -> Mapping[str, ControlFactory]:
+    """What builds each ribbon control, for the window's ribbons; the
+    visual style's shows the viewport ``viewport`` gives."""
     return {
+        VISUAL_STYLE: lambda: VisualStyleControl(session, events, viewport),
         CURRENT_LAYER: lambda: CurrentLayerControl(session, events),
         CURRENT_LINETYPE: lambda: CurrentLinetypeControl(session, events),
         CURRENT_COLOR: lambda: CurrentColorControl(session, events),

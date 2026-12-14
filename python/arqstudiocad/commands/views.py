@@ -6,9 +6,10 @@ shows or hides transparency in every drawing (ADR 0048); PAN, which pans
 with the left button; 3DORBIT, which orbits with it; NAVVCUBE, NAVBAR,
 VPCONTROL and UCSICON, which show or hide the view cube, the navigation
 bar, the viewport controls and the world axes (ADR 0050); -VPORTS, which
-divides the current tiled viewport, joins two or keeps one (ADR 0052).
+divides the current tiled viewport, joins two or keeps one (ADR 0052);
+VSCURRENT and SHADEMODE, which set the viewport's visual style (ADR 0057).
 
-The views are wireframe, projected by the core. In every view a picked
+The views are projected by the core, in wireframe or shaded. In every view a picked
 point falls on the XY plane, except where the view sees it edge on (Front,
 Back, Left, Right): there points are typed. Object snaps, ORTHO and grips
 work in plan only, for now.
@@ -25,12 +26,63 @@ from arqstudiocad.commands import (
     ViewControl,
 )
 from arqstudiocad.core import CadChangeSet, CadDocument, CadError
+from arqstudiocad.events import VisualStyleChanged
 from arqstudiocad.i18n import tr
 
 #: The preset views, by the name the core takes, in AutoCAD's order.
 VIEWS = ("top", "bottom", "front", "back", "left", "right", "swiso", "seiso", "neiso", "nwiso")
 #: The views that see the XY plane edge on, where points are typed.
 EDGE_ON = ("front", "back", "left", "right")
+
+
+#: AutoCAD's visual styles, in its order, by the name kept here (ADR 0050
+#: D2, ADR 0057).
+VISUAL_STYLES = ("2dwireframe", "wireframe", "hidden", "shaded", "shadededges", "xray")
+#: The ones drawn now (ADR 0057): the wireframes, and Shaded.
+BUILT_STYLES = ("2dwireframe", "wireframe", "shaded")
+#: The styles that draw faces, hiding what lies behind them.
+SHADED_STYLES = ("hidden", "shaded", "shadededges", "xray")
+#: The style a viewport starts in, AutoCAD's for 2D drafting.
+DEFAULT_STYLE = "2dwireframe"
+#: VSCURRENT's option keys, AutoCAD's, for each style; CUrrent says which
+#: is current.
+STYLE_KEYS = {
+    "2dwireframe": "2",
+    "wireframe": "W",
+    "hidden": "H",
+    "shaded": "S",
+    "shadededges": "E",
+    "xray": "X",
+}
+
+
+def style_titles() -> dict[str, str]:
+    """Each visual style's name, AutoCAD's."""
+    return {
+        "2dwireframe": tr("2D Wireframe"),
+        "wireframe": tr("Wireframe"),
+        "hidden": tr("Hidden"),
+        "shaded": tr("Shaded"),
+        "shadededges": tr("Shaded with Edges"),
+        "xray": tr("X-Ray"),
+    }
+
+
+def style_options() -> list[Option]:
+    """VSCURRENT's options, AutoCAD's, as its prompt writes them. Written
+    as literal tr() calls so the translation test sees every one."""
+    labels = (
+        tr("2dwireframe"),
+        tr("Wireframe"),
+        tr("Hidden"),
+        tr("Shaded"),
+        tr("shaded with Edges"),
+        tr("X-ray"),
+    )
+    styles = [
+        Option(STYLE_KEYS[style], label) for style, label in zip(VISUAL_STYLES, labels, strict=True)
+    ]
+    return [*styles, Option("CU", tr("CUrrent"))]
 
 
 #: -VIEW's options for named views (ADR 0051), AutoCAD's and its letters.
@@ -147,6 +199,28 @@ def _show(ctx: CommandContext, control: ViewControl, name: str) -> None:
         ctx.message(tr("Type points in this view: it sees the XY plane edge on."))
     if name != "top":
         ctx.message(tr("Object snaps, ORTHO and grips work in plan only, for now."))
+
+
+def vscurrent(ctx: CommandContext) -> CommandScript:
+    """VSCURRENT, AutoCAD's (ADR 0057 D7): sets the current viewport's
+    visual style, kept in the drawing; CUrrent says which it is. A style
+    not built yet is refused. Not an edit. SHADEMODE runs it."""
+    control = _control(ctx, ctx.document())
+    current = control.visual_style
+    choice = yield ctx.choose(
+        tr("Enter an option"), style_options(), default=STYLE_KEYS.get(current, "2")
+    )
+    titles = style_titles()
+    if choice == "CU":
+        ctx.message(tr("Current visual style: {style}", style=titles.get(current, current)))
+        return
+    style = next(s for s, key in STYLE_KEYS.items() if key == choice)
+    if style not in BUILT_STYLES:
+        raise CommandCancelledError(
+            tr("The {style} visual style is not built yet.", style=titles[style])
+        )
+    control.set_visual_style(style)
+    ctx.session.bus.publish(VisualStyleChanged(ctx.document().id))
 
 
 def pan(ctx: CommandContext) -> CommandScript:
@@ -342,6 +416,8 @@ def transparencydisplay(ctx: CommandContext) -> CommandScript:
 VIEW_COMMANDS = (
     Command("-VIEW", view, ("-V",)),
     Command("PLAN", plan),
+    Command("VSCURRENT", vscurrent, ("VS",)),
+    Command("SHADEMODE", vscurrent),
     Command("LWDISPLAY", lwdisplay),
     Command("TRANSPARENCYDISPLAY", transparencydisplay),
     Command("PAN", pan, ("P",)),
@@ -354,4 +430,14 @@ VIEW_COMMANDS = (
     Command("-VPORTS", vports),
 )
 
-__all__ = ["EDGE_ON", "VIEWS", "VIEW_COMMANDS", "view_titles"]
+__all__ = [
+    "BUILT_STYLES",
+    "DEFAULT_STYLE",
+    "EDGE_ON",
+    "SHADED_STYLES",
+    "VIEWS",
+    "VIEW_COMMANDS",
+    "VISUAL_STYLES",
+    "style_titles",
+    "view_titles",
+]

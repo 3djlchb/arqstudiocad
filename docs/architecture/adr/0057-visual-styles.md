@@ -169,6 +169,31 @@ Its numbers, and the chord limits they lead to, are added to that table.
 Shading costs nothing in the two wireframe styles: their path does not
 change.
 
+### Amendments from delivery 1
+
+What building Shaded taught, kept here so that deliveries 2–4 start
+from it:
+
+- **D3, the chord.** A mesh is worked out once per solid, not per zoom
+  band: its chord is 1/200 of the solid's size. 1/1000, as the wireframe's
+  isolines, made 400 curved solids take 5.9 s to triangulate and 635 ms a
+  CPU orbit step on the development machine; 1/200 takes 1.6 s and
+  150 ms, and still looks round. A finer mesh when zoomed in is later.
+- **D5, the light.** The light is worked out per vertex, in Rust, for
+  both renderers, and handed to them lit: Gouraud on the GPU too, not per
+  fragment in WGSL. One formula, in one place, and the two renderers'
+  pixels agree without a tolerance for the difference.
+- **D4 and ADR 0048, translucency.** In a shaded style the GPU's key
+  attachment holds the depth. Translucent faces and lines are drawn last,
+  blended, tested against the depth but not writing it, without ADR
+  0048's run keys: where two translucent runs overlap they add up.
+- **Known limits of delivery 1:**
+  - lines are drawn continuous in shaded styles: their linetypes wait;
+  - a hatch gives no faces, since it is drawn as outlines only;
+  - on the development machine a CPU orbit step of 400 curved solids is
+    still over 100 ms (D8): the reference machine's numbers decide the
+    chord's limits.
+
 ## Consequences
 
 - Delivery 1 is the largest: kernel triangulation, the faces cache, a

@@ -10,6 +10,7 @@ from pytestqt.qtbot import QtBot
 from test_workspaces import make_window, ribbon
 
 import arqstudiocad.ui.ribbon_controls as ribbon_controls
+from arqstudiocad.commands.views import BUILT_STYLES, VISUAL_STYLES
 from arqstudiocad.core import CadColor, CadError
 from arqstudiocad.events import CommandMessage
 from arqstudiocad.i18n import set_language
@@ -22,14 +23,17 @@ from arqstudiocad.ui.ribbon_controls import (
     CurrentLayerControl,
     CurrentLinetypeControl,
     CurrentLineweightControl,
+    VisualStyleControl,
     index_of,
 )
+from arqstudiocad.ui.viewport import Viewport
 from arqstudiocad.workspaces import (
     CAD,
     CURRENT_COLOR,
     CURRENT_LAYER,
     CURRENT_LINETYPE,
     CURRENT_LINEWEIGHT,
+    VISUAL_STYLE,
     Discipline,
     RibbonGroup,
     RibbonTab,
@@ -407,3 +411,30 @@ def test_the_core_refuses_a_current_color_or_lineweight_no_entity_may_take(
     changes = document.set_current_color(CadColor.from_index(2))
     assert changes.document_changed
     assert document.undo_name == "CECOLOR"
+
+
+# The visual style (ADR 0057 D7)
+
+
+def test_the_visual_style_list_shows_and_sets_the_current_viewport_s(qtbot: QtBot) -> None:
+    window = make_window(qtbot)
+    control = group_of(window, "visual_styles").controls[VISUAL_STYLE]
+    assert isinstance(control, VisualStyleControl)
+    assert not control.isEnabled(), "no drawing open"
+    document = window.session.new_document()
+    viewport = window.viewport_for(document)
+    assert isinstance(viewport, Viewport)
+    assert control.isEnabled()
+    assert [control.itemData(i) for i in range(control.count())] == list(VISUAL_STYLES)
+    model = control.model()
+    assert isinstance(model, QStandardItemModel)
+    built = [control.itemData(i) for i in range(control.count()) if model.item(i).isEnabled()]
+    assert built == list(BUILT_STYLES), "those not built yet are disabled"
+    assert not any(control.itemIcon(i).isNull() for i in range(control.count()))
+    assert control.currentData() == "2dwireframe"
+    control.activated.emit(index_of(control, "shaded"))
+    assert viewport.visual_style == "shaded" and viewport.view.shaded
+    # Set from the bracket's menu: the list follows.
+    window._set_style(viewport, "wireframe")
+    assert control.currentData() == "wireframe"
+    assert not viewport.view.shaded
