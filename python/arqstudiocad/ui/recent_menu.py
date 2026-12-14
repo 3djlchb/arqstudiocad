@@ -9,6 +9,8 @@ from PySide6.QtWidgets import QMenu, QWidget
 
 from arqstudiocad.i18n import tr
 from arqstudiocad.recent_files import RecentFiles
+from arqstudiocad.ui.command_icons import recent_files_icon
+from arqstudiocad.ui.theme import Theme
 
 #: Where the list is kept in the settings.
 RECENT_FILES_SETTING = "recent_files"
@@ -41,6 +43,10 @@ class RecentFilesMenu(QMenu):
     def clear_list(self) -> None:
         self.recent.clear()
         self._changed()
+
+    def set_theme(self, theme: Theme) -> None:
+        """Its icon, a sheet and a clock, in ``theme``'s colors."""
+        self.setIcon(recent_files_icon(theme))
 
     def retranslate(self) -> None:
         self.setTitle(tr("Open &Recent"))

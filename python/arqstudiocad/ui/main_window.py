@@ -536,6 +536,7 @@ class MainWindow(QMainWindow):
         self.lineweight_switch.set_theme(self.theme)
         self.transparency_switch.set_theme(self.theme)
         self.quick_access.set_theme(self.theme)
+        self.recent_menu.set_theme(self.theme)
         self._theme_menu = self._tools_menu.addMenu("")
         self._theme_group = QActionGroup(self)
         self.theme_actions: dict[Theme, QAction] = {}
@@ -549,7 +550,9 @@ class MainWindow(QMainWindow):
         self._tools_menu.addSeparator()
         # Measuring, as AutoCAD's Tools > Inquiry.
         self._inquiry_menu = self._tools_menu.addMenu("")
-        self._inquiry_menu.addAction(self.command_actions["MASSPROP"])
+        # AutoCAD's order: Distance, then Mass Properties, then ID Point.
+        for name in ("DISTANCE", "MASSPROP", "IDPOINT"):
+            self._inquiry_menu.addAction(self.command_actions[name])
         self._tools_menu.addSeparator()
         self._tools_menu.addAction(self.command_actions["DSETTINGS"])
         self._tools_menu.addAction(self.command_actions["OPTIONS"])
@@ -734,6 +737,7 @@ class MainWindow(QMainWindow):
         self.lineweight_switch.set_theme(theme)
         self.transparency_switch.set_theme(theme)
         self.quick_access.set_theme(theme)
+        self.recent_menu.set_theme(theme)
         self.theme_actions[theme].setChecked(True)
         if self._settings is not None:
             self._settings.setValue(THEME_SETTING, theme)

@@ -28,6 +28,10 @@ _DRAW_ICONS = {
     "ARC": "arc",
     "ELLIPSE": "ellipse",
     "SPLINE": "spline",
+    # The Circle and Arc drop-downs' ways (maintainer, 2026-12-14).
+    "CIRCLE 2P": "circle-2p",
+    "CIRCLE 3P": "circle-3p",
+    "ARC C": "arc-center",
 }
 #: The sizes each command icon is drawn at, in both themes, Open CAD Studio's
 #: (maintainer, 2026-12-07): 16 for menus, small buttons and toolbars, 32 for
@@ -106,7 +110,32 @@ _OTHER_ICONS = {
     "CLOSE": ("icons_actions", "close"),
     "OPTIONS": ("icons_tools", "options"),
     "DSETTINGS": ("icons_tools", "drafting-settings"),
+    "DISTANCE": ("icons_tools", "distance"),
+    "IDPOINT": ("icons_tools", "id-point"),
+    # Menus: Format and File > Drawing Utilities (maintainer, 2026-12-14).
+    "LINETYPE": ("icons_properties", "linetype"),
+    "RENAME": ("icons_manage", "rename"),
+    "PURGE": ("icons_manage", "purge"),
 }
+#: -VIEW's preset views (ADR 0030 D5), by view: the drawing's name in
+#: ``icons_view``, a cube with the face seen filled; a face behind the cube
+#: shows its hidden edges dashed, the isometric views a dot on the corner
+#: seen from (maintainer, 2026-12-14). Fills and dashes are a recorded
+#: exception to the stroked house style.
+_VIEWS = {
+    "top": "view-top",
+    "bottom": "view-bottom",
+    "front": "view-front",
+    "back": "view-back",
+    "left": "view-left",
+    "right": "view-right",
+    "swiso": "view-sw-iso",
+    "seiso": "view-se-iso",
+    "neiso": "view-ne-iso",
+    "nwiso": "view-nw-iso",
+}
+#: File > Open Recent's drawing in ``icons_actions``: a sheet and a clock.
+_RECENT_FILES = "recent-files"
 #: Marks beside what the user made, not commands (ADR 0050 D6): by mark,
 #: the drawing's name in ``icons_marks``. ``custom``, the user's own, is a
 #: filled silhouette, a recorded exception to the stroked house style.
@@ -259,6 +288,36 @@ def other_icon_files(command: str, theme: Theme) -> dict[int, Path]:
     theme_directory = "dark-themes" if theme == "dark" else "clear-themes"
     folder = icons_dir() / folder_name / theme_directory
     return {size: folder / f"{name}-{size}.svg" for size in _DRAW_SIZES}
+
+
+def view_icon_files(view: str, theme: Theme) -> dict[int, Path]:
+    """A preset view's drawings for ``theme`` (``top``, ``swiso``), by size
+    in pixels; none for a view without artwork."""
+    name = _VIEWS.get(view)
+    if name is None:
+        return {}
+    theme_directory = "dark-themes" if theme == "dark" else "clear-themes"
+    folder = icons_dir() / "icons_view" / theme_directory
+    return {size: folder / f"{name}-{size}.svg" for size in _DRAW_SIZES}
+
+
+def view_icon(view: str, theme: Theme) -> QIcon:
+    """A preset view's icon in ``theme``'s colors, each size from its own
+    drawing; null for a view without artwork."""
+    files = view_icon_files(view, theme)
+    return QIcon(SizedSvgEngine(files)) if files else QIcon()
+
+
+def recent_files_icon_files(theme: Theme) -> dict[int, Path]:
+    """File > Open Recent's drawings for ``theme``, by size in pixels."""
+    theme_directory = "dark-themes" if theme == "dark" else "clear-themes"
+    folder = icons_dir() / "icons_actions" / theme_directory
+    return {size: folder / f"{_RECENT_FILES}-{size}.svg" for size in _DRAW_SIZES}
+
+
+def recent_files_icon(theme: Theme) -> QIcon:
+    """File > Open Recent's icon in ``theme``'s colors."""
+    return QIcon(SizedSvgEngine(recent_files_icon_files(theme)))
 
 
 def mark_icon_files(mark: str, theme: Theme) -> dict[int, Path]:
