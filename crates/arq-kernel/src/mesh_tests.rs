@@ -61,6 +61,16 @@ fn checked(body: &Body, share: f64) -> Mesh {
     for t in &mesh.triangles {
         let [a, b, c] = t.map(|i| mesh.points[i as usize]);
         let facing = (b - a).cross(c - a);
+        // A triangle with no area, its corners in a row, faces no way:
+        // the sign of its cross product is rounding, and differs between
+        // platforms' sine and cosine (Windows' CI, 2026-12-14).
+        let longest = [b - a, c - b, a - c]
+            .map(|e| e.length())
+            .into_iter()
+            .fold(0.0, f64::max);
+        if facing.length() <= 1e-9 * longest * longest {
+            continue;
+        }
         let normal = t
             .iter()
             .fold(Vector3::ZERO, |s, &i| s + mesh.normals[i as usize]);
