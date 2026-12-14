@@ -1,0 +1,186 @@
+# 0057. Visual styles: Shaded, Shaded with Edges, Hidden and X-Ray
+
+Date: 2026-12-14 · Status: Proposed (its choices made by the maintainer, 2026-12-14) · Milestone 02.20 · Builds on [0050](0050-model-space-overlays.md) D2 (the style bracket), [0052](0052-model-viewports.md) (each viewport keeps its style), [0024](0024-3d-document-model.md) D4 (seeing a body), [0031](0031-free-geometry.md) D5 (shading on the CPU), [0054](0054-gpu-projection.md) (the GPU projects the views) and [0013](0013-application-shell.md) D5.8 (the floor)
+
+## Context
+
+The viewport controls' `[visual style]` bracket (ADR 0050 D2) lists
+AutoCAD's six classic styles:
+- 2D Wireframe and Wireframe are built; they draw what is drawn today;
+- Hidden, Shaded, Shaded with Edges and X-Ray are shown disabled,
+  "Coming later".
+
+Each tiled viewport already keeps its style in the drawing, as AutoCAD
+does (ADR 0052, amendment of 2026-12-13; `arq-document`'s
+`visual_styles.rs`). It writes the handle of the VISUALSTYLE object and
+the older render mode, and it reads either back. So the file side is
+done. What is missing is drawing them.
+
+Today nothing has faces:
+- the kernel turns a body into its **wireframe** only: edges and isolines
+  (`Body::wireframe`, ADR 0024 D4);
+- the scene holds lines, conics and flat fills;
+- neither renderer tests depth:
+  - the CPU rasterizer draws in order;
+  - the GPU's depth attachment holds the translucency keys (ADR 0048 D3),
+    not a distance.
+
+ADR 0031 D5 had already asked the CPU to shade free forms: triangles, a
+fixed light, a depth buffer, edges over them, kept as the GPU's fallback.
+This ADR builds that for every object and both renderers.
+
+The maintainer wants these four styles now, and more later (Realistic,
+Conceptual, Shades of Gray, Sketchy) on the same ground.
+
+## Decision
+
+### D1 — The order: Shaded first *(maintainer)*
+
+The styles come in four deliveries, each its own PR, each building on the
+one before:
+
+1. **Faces, depth and Shaded** (D2–D5): the triangles, the depth buffer
+   in both renderers, the Shaded style, and the commands (D7).
+2. **Shaded with Edges:** D6's edges drawn over the faces.
+3. **Hidden:** faces in the background color, edges and silhouettes drawn
+   (D6).
+4. **X-Ray:** faces half transparent, edges seen through them.
+
+Each style is enabled in the bracket's menu when its delivery lands (ADR
+0050 D2's rule); until then it stays "Coming later".
+
+### D2 — What has faces: as AutoCAD *(maintainer)*
+
+In the four styles, these objects show faces:
+- **Solids, regions, bodies and surfaces:** their B-rep faces,
+  triangulated by the kernel (D3).
+- **3DFACE, polyface and polygon meshes, and MESH:** their own faces,
+  as they are (MESH at its cage until free geometry smooths it, ADR 0031).
+- **2D objects with a thickness:** the walls ADR 0038 D4 draws as lines
+  become faces; closed ones (circles, closed polylines, 2D SOLID and TRACE)
+  are capped top and bottom, as AutoCAD caps them.
+
+Everything else (lines, arcs, polylines without thickness, text,
+dimensions, hatches) is drawn as today, as lines and flat fills, but it
+takes part in the depth test: a solid in front hides it.
+
+Blocks show their contents' faces, placed by the insert.
+
+### D3 — Triangles in the kernel, kept in the document's cache
+
+- `arq-kernel` learns `Body::mesh(chord)`. It returns each face as
+  triangles that stray at most `chord` from its surface, each vertex with
+  its surface normal, so that curved faces shade smoothly. A face is
+  trimmed by its loops, with the same left-of-the-loop rule the
+  isolines use (ADR 0024 D4).
+- The chord follows the view's zoom band, as conics do (ADR 0054). A mesh
+  is worked out once per band and kept beside the wireframes in the
+  document's cache. It is derived, never saved, and dropped when its
+  entity changes (contract §8).
+- The other faces of D2 are made in `arq-document`, as the walls are now.
+- The whole of it is Rust. Python never sees a triangle (contract,
+  ADR 0001).
+
+### D4 — Depth, in both renderers *(maintainer)*
+
+The four styles draw on **both** the GPU and the CPU, from the first
+delivery:
+- the CPU is the GPU's fallback (ADR 0013 D5.8);
+- on the reference machine it is what draws, since its Vulkan is software
+  (ADR 0007);
+- a style the CPU did not draw would leave the floor without it.
+
+In a style other than the two wireframes, both renderers:
+- **project every view through the space path**, the plan included:
+  AutoCAD shades the top view too. The 2D wireframe's plan shapes stay as
+  they are;
+- **test depth.** The depth is taken relative to the view, between the
+  near and far planes of the scene's box, so survey coordinates keep
+  their precision (ADR 0013 D5.3):
+  - the GPU gets a depth attachment of its own for this, beside the
+    translucency keys;
+  - the CPU gets a depth buffer, one `f32` per pixel.
+
+The two renderers are tested against each other, as ADR 0054 tests the
+projection: same scene, same view, the same pixels within a tolerance.
+
+### D5 — Shading
+
+- **Light:** AutoCAD's default lighting. It is a light that follows the
+  viewpoint, from the viewer's upper left, plus an ambient term, so that
+  no face is black. There are no shadows or textures.
+- **Color:** a face takes its object's color (ByLayer, ByBlock, ACI or
+  true color), lit by the light.
+- **Smooth shading:** the vertex normals are interpolated across the
+  triangle (Gouraud on the CPU, per fragment on the GPU; the test
+  tolerance allows for the difference).
+- **Back faces** are drawn, lit from their side: a surface or an open
+  mesh has two.
+- **Transparency** (ADR 0048) applies to faces as it does to lines.
+- **One formula:** the same shading code is used by both renderers, in
+  Rust and in WGSL, with a test that they agree.
+
+### D6 — Edges and silhouettes
+
+| Style | Faces | Edges | Edges behind faces |
+|---|---|---|---|
+| Shaded | lit | none | — |
+| Shaded with Edges | lit | the wireframe's edges and isolines, in the object's color | hidden |
+| Hidden | the background color | edges and **silhouettes** | hidden |
+| X-Ray | lit, 50 % opaque | edges and isolines | seen through the faces |
+
+- In Shaded with Edges and in Hidden, edges are drawn just in front of
+  the faces they lie on (a small depth offset), so they do not flicker.
+- A **silhouette** is where a curved face turns away from the viewer: the
+  edges of the mesh between a triangle that faces the viewer and one that
+  does not. They are worked out per view on the CPU from the mesh's
+  adjacency, and handed to both renderers as lines. Planar faces have
+  none: their edges are their outline.
+- Lines that are not edges (D2's "everything else") are drawn as in
+  wireframe, under the depth test.
+
+### D7 — Commands and the View tab *(maintainer)*
+
+- **`VSCURRENT`** (alias `VS`, es `ESTILOVISUAL` with alias `EV`):
+  - it asks for the style with AutoCAD's options:
+    `[2dwireframe/Wireframe/Hidden/Shaded/shaded with Edges/X-ray/Current]`;
+  - a style not yet built is refused with a message, not offered;
+  - it changes the current viewport's style, as the bracket does.
+- **`SHADEMODE`** runs `VSCURRENT`, as in AutoCAD.
+- **The View tab gets a Visual Styles group:** a combo of the styles, with
+  each style's picture (the cube of ADR 0050 D2), showing the current
+  viewport's.
+- **The Visual Styles Manager** (`VISUALSTYLES`, editing and creating
+  styles) comes later.
+
+The style is the viewport's, kept in the drawing; changing it modifies
+the drawing but is not an edit and is not undone (ADR 0052).
+
+### D8 — Measured on the floor
+
+Delivery 1 does not ship until it is measured on the reference machine
+(`docs/testing/reference-machine.md`), with the CPU drawing. The
+measurement is:
+- a drawing of solids with many curved faces;
+- orbiting it in Shaded, which must stay interactive;
+- the time to triangulate it the first time.
+
+Its numbers, and the chord limits they lead to, are added to that table.
+Shading costs nothing in the two wireframe styles: their path does not
+change.
+
+## Consequences
+
+- Delivery 1 is the largest: kernel triangulation, the faces cache, a
+  depth buffer in the CPU rasterizer, a depth attachment and a lit
+  pipeline on the GPU, the shared shading formula, VSCURRENT/SHADEMODE
+  and the View tab's group. Deliveries 2–4 reuse it with little new
+  machinery (silhouettes are the one new algorithm, in delivery 3).
+- The plan view in a shaded style goes through the space path, which is
+  slower than the plan shapes. Only those styles pay for it.
+- Picking is unchanged: it still picks by projected edges (ADR 0030),
+  even where a face hides the edge. Picking the nearest face, as AutoCAD
+  does in shaded styles, is later, with ADR 0031 D6's picking in 3D.
+- Plotting a shaded viewport (`SHADEPLOT`), the other styles and the
+  Visual Styles Manager are later. The menu keeps listing only the six.
+- ADR 0050's "later" list takes this ADR for its visual styles.
