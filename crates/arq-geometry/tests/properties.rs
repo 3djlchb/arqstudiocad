@@ -472,9 +472,17 @@ proptest! {
         let tol = tol_for(magnitude(base) + 300.0);
         for s in snap::perpendicular_points(&g, from, TOL) {
             prop_assert!(g.contains_point(s.point, tol));
-            let Ok(to_from) = (from - s.point).normalized() else { continue };
-            let cos = to_from.dot(snap::tangent_direction(&g, s.point));
-            prop_assert!(cos.abs() <= 1e-6, "angle off 90° by cos = {cos}");
+            let to_from = from - s.point;
+            let Ok(direction) = to_from.normalized() else { continue };
+            let cos = direction.dot(snap::tangent_direction(&g, s.point));
+            // The point is found within `tol`, so seen from close by, the
+            // angle is off by up to `tol` over the distance: `from` may lie
+            // a hair from the curve.
+            let off = cos.abs() * to_from.length();
+            prop_assert!(
+                cos.abs() <= 1e-6 || off <= tol.linear(),
+                "angle off 90° by cos = {cos}, {off} along the tangent"
+            );
         }
     }
 
