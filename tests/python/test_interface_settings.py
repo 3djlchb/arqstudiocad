@@ -237,7 +237,7 @@ def test_configuration_and_tools_open_it(qtbot: QtBot, monkeypatch: pytest.Monke
     asked: list[str] = []
 
     def ask(*args: object) -> None:
-        asked.append(str(args[-1]))
+        asked.append(str(args[5]))
 
     monkeypatch.setattr(main_window_module, "ask_interface_settings", ask)
     window = MainWindow()

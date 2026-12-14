@@ -41,6 +41,7 @@ from arqstudiocad.commands import (
     ViewControl,
     Worker,
 )
+from arqstudiocad.commands.aliases import AliasSettings
 from arqstudiocad.commands.blocks import edit_clicked
 from arqstudiocad.commands.builtin import DEFAULT_SAVE_EXTENSION, builtin_registry, open_command
 from arqstudiocad.commands.grips import grip_edit, shown_grips
@@ -175,6 +176,8 @@ TRANSPARENCY_SETTING = "transparency_display"
 #: Whether the menu bar shows in the Ribbon layout (MENUBAR, ADR 0049 D5):
 #: the user's, kept with the application's settings, shown at first.
 MENU_BAR_SETTING = "menubar"
+#: The user's command aliases, as JSON (ADR 0055 D4).
+ALIASES_SETTING = "aliases"
 #: Whether the view cube and the navigation bar show over model space
 #: (NAVVCUBE, NAVBAR, ADR 0050 D1): the user's, shown at first.
 VIEW_CUBE_SETTING = "navvcube"
@@ -300,6 +303,11 @@ class MainWindow(QMainWindow):
         self.runner = CommandRunner(
             builtin_registry(), CommandContext(self.session, self.ui, self.worker)
         )
+        # The user's command aliases, one set for every workspace (ADR 0055 D4).
+        if settings is not None:
+            self.runner.registry.set_alias_settings(
+                AliasSettings.from_json(settings.value(ALIASES_SETTING))
+            )
         self.command_actions = CommandActions(self.runner, self)
         self.command_window = CommandWindow(self.runner, self.events, self)
         self.command_window.snap_cycle = self._cycle_snap
@@ -1092,10 +1100,10 @@ class MainWindow(QMainWindow):
             self._settings.setValue(POLAR_DISTANCE_SETTING, repr(event.polar_distance))
 
     def show_interface_settings(self, page: str = "") -> bool:
-        """CUI, the Manage tab's Configuration, or RIBBONTABS at its Ribbon
-        Tabs page (ADR 0055): Interface Settings for the shown discipline,
-        modal. What is left as the discipline has it is kept as no setting
-        at all."""
+        """CUI, the Manage tab's Configuration, RIBBONTABS at its Ribbon
+        Tabs page or ALIASEDIT at its Command Aliases page (ADR 0055):
+        Interface Settings for the shown discipline, modal. What is left as
+        it comes is kept as no setting at all."""
         discipline = self.workspaces.discipline
         if discipline is None:
             return False
@@ -1112,9 +1120,18 @@ class MainWindow(QMainWindow):
             arrangements,
             self.command_actions.by_command,
             page or RIBBON_TABS_PAGE,
+            self.runner.registry,
         )
         if choices is None:
             return True
+        if choices.aliases is not None:
+            self.runner.registry.set_alias_settings(choices.aliases)
+            if self._settings is not None:
+                aliases = self.runner.registry.alias_settings
+                if aliases.empty:
+                    self._settings.remove(ALIASES_SETTING)
+                else:
+                    self._settings.setValue(ALIASES_SETTING, aliases.to_json())
         order = () if choices.order == default_order(discipline) else choices.order
         self.workspaces.set_tab_order(name, order)
         for tab in discipline.ribbon:

@@ -133,6 +133,31 @@ for them.
 - `UiServices.show_ribbon_tab_order` becomes
   `show_interface_settings(page)`.
 
+### D8 — Delivery 2, as built (2026-12-14)
+
+- `commands/aliases.py`: `AliasSettings`, the user's aliases (each to an
+  English command name) and the built-in aliases turned off, every name
+  folded as a typed one; kept as JSON in the `aliases` setting and read
+  defensively (a damaged setting leaves the built-in aliases). `AliasRow`
+  is one row of the page.
+- `CommandRegistry.find` looks a typed name up in this order: `_NAME`
+  (English, never changed); the user's alias; a built-in alias turned off
+  finds nothing; then the English names and aliases and the active
+  language's names, as before (ADR 0006). A command's own name is never
+  an alias: it cannot be turned off, and no user alias takes it.
+- `CommandRegistry.alias_settings`, `set_alias_settings`, `alias_rows`,
+  `alias_problem` and `command_names`. `names()`, for completion, adds the
+  user's aliases and leaves out those turned off.
+- The **Command Aliases** page: a search (by alias, command or its shown
+  name), Sort by (alias or command), Show (all, English, the active
+  language, the user's, turned off, commands without an alias), the table
+  (Alias, Command, Name, Language, Origin) and the form: New, Save Change,
+  Delete for a user alias or Turn Off / Turn On for a built-in one, and
+  Restore Defaults. A refused alias says why and adds nothing. OK applies
+  at once; the built-in aliases alone leave no setting.
+- `ALIASEDIT`, as AutoCAD's, opens the dialog at this page (Spanish
+  `EDITALIAS`).
+
 ## Consequences
 
 - One place for everything about the interface. AutoCAD users find it as

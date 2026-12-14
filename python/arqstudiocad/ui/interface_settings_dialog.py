@@ -6,29 +6,39 @@ Its first page, Ribbon Tabs, has two parts. The upper one orders the
 discipline's tabs (what RIBBONTABS ordered alone before, ADR 0049 D6). The
 lower one places the buttons of the tab chosen above: each moves within its
 group or to the group before or after it, but never to another tab. A
-preview shows the tab as the ribbon will. OK gives the choices; Cancel
-leaves the interface as it was. Contextual tabs (Block Editor) are not
-listed: they show only in their context.
+preview shows the tab as the ribbon will. Contextual tabs (Block Editor)
+are not listed: they show only in their context.
+
+Its second page, Command Aliases (ADR 0055 D4), lists every alias, one row
+each, as AutoCAD's ALIASEDIT: the user adds, changes and deletes their own,
+and turns the built-in ones off or on again.
+
+OK gives the choices; Cancel leaves the interface as it was.
 """
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QIcon
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QComboBox,
     QDialog,
     QDialogButtonBox,
     QFrame,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
+    QLineEdit,
     QListWidget,
     QListWidgetItem,
     QPushButton,
     QScrollArea,
+    QTableWidget,
+    QTableWidgetItem,
     QTabWidget,
     QTreeWidget,
     QTreeWidgetItem,
@@ -36,7 +46,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from arqstudiocad.i18n import tr
+from arqstudiocad.commands import CommandRegistry
+from arqstudiocad.commands.aliases import AliasRow, AliasSettings
+from arqstudiocad.i18n import current_language, fold_name, language_name, tr
 from arqstudiocad.ui.command_icons import SMALL_ICON
 from arqstudiocad.workspaces import (
     CONTROL_PREFIX,
@@ -51,8 +63,9 @@ from arqstudiocad.workspaces import (
     tab_arrangement,
 )
 
-#: The pages, by name: what RIBBONTABS opens on.
+#: The pages, by name: what RIBBONTABS and ALIASEDIT open on.
 RIBBON_TABS_PAGE = "ribbon_tabs"
+ALIASES_PAGE = "aliases"
 
 #: The command whose icon a ribbon control shows here: the controls have
 #: none of their own.
@@ -91,6 +104,9 @@ class Choices:
 
     order: tuple[str, ...]
     arrangements: Mapping[str, Arrangement]
+    #: The user's aliases and the built-in ones turned off; None when the
+    #: page was not shown (no command registry given).
+    aliases: AliasSettings | None = field(default=None)
 
 
 class RibbonTabsPage(QWidget):
@@ -470,6 +486,312 @@ class RibbonTabsPage(QWidget):
         return action.icon() if action is not None else QIcon()
 
 
+#: What the Show list of the Command Aliases page offers.
+ALL, ENGLISH, LANGUAGE, YOURS, OFF, WITHOUT = "all", "en", "language", "user", "off", "none"
+
+
+class AliasesPage(QWidget):
+    """The Command Aliases page: every alias in a table, a search, a sort
+    and a filter, and the form that adds, changes, deletes, turns off and
+    on."""
+
+    def __init__(
+        self,
+        registry: CommandRegistry,
+        actions: Mapping[str, QAction],
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.setObjectName("aliases_page")
+        self._registry = registry
+        self._actions = actions
+        current = registry.alias_settings
+        #: The aliases as edited here, applied with OK.
+        self._user = dict(current.user)
+        self._disabled = set(current.disabled)
+        self._rows: list[AliasRow | str] = []
+
+        self.search = QLineEdit()
+        self.search.setObjectName("alias_search")
+        self.search.setPlaceholderText(tr("Search for an alias or a command"))
+        self.search.setClearButtonEnabled(True)
+        self.search.textChanged.connect(lambda _: self._fill())
+        self.sort = QComboBox()
+        self.sort.addItem(tr("Alias"), "alias")
+        self.sort.addItem(tr("Command"), "command")
+        self.sort.currentIndexChanged.connect(lambda _: self._fill())
+        self.show_list = QComboBox()
+        self.show_list.addItem(tr("All aliases"), ALL)
+        self.show_list.addItem(language_name("en"), ENGLISH)
+        if current_language() != "en":
+            self.show_list.addItem(language_name(current_language()), LANGUAGE)
+        self.show_list.addItem(tr("User"), YOURS)
+        self.show_list.addItem(tr("Turned off"), OFF)
+        self.show_list.addItem(tr("Commands without an alias"), WITHOUT)
+        self.show_list.currentIndexChanged.connect(lambda _: self._fill())
+        top = QHBoxLayout()
+        top.addWidget(self.search, 1)
+        top.addWidget(QLabel(tr("Sort by")))
+        top.addWidget(self.sort)
+        top.addWidget(QLabel(tr("Show")))
+        top.addWidget(self.show_list)
+
+        self.table = QTableWidget(0, 5)
+        self.table.setObjectName("alias_table")
+        self.table.setHorizontalHeaderLabels(
+            [tr("Alias"), tr("Command"), tr("Name"), tr("Language"), tr("Origin")]
+        )
+        self.table.verticalHeader().hide()
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        header = self.table.horizontalHeader()
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        self.table.itemSelectionChanged.connect(self._row_chosen)
+
+        self.alias_edit = QLineEdit()
+        self.alias_edit.setObjectName("alias_edit")
+        self.alias_edit.textChanged.connect(lambda _: self._update_buttons())
+        self.command_box = QComboBox()
+        self.command_box.setObjectName("alias_command")
+        self.command_box.setEditable(True)
+        for name in registry.command_names():
+            self.command_box.addItem(self._icon(name), name)
+        self.command_box.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self.command_box.currentTextChanged.connect(lambda _: self._update_buttons())
+        self.new_button = QPushButton(tr("&New"))
+        self.new_button.clicked.connect(self._add)
+        self.change_button = QPushButton(tr("&Save Change"))
+        self.change_button.clicked.connect(self._change)
+        self.remove_button = QPushButton(tr("&Delete"))
+        self.remove_button.clicked.connect(self._remove_or_toggle)
+        self.defaults_button = QPushButton(tr("&Restore Defaults"))
+        self.defaults_button.clicked.connect(self._defaults)
+        form = QHBoxLayout()
+        form.addWidget(QLabel(tr("Alias")))
+        form.addWidget(self.alias_edit)
+        form.addWidget(QLabel(tr("Command")))
+        form.addWidget(self.command_box, 1)
+        form.addWidget(self.new_button)
+        form.addWidget(self.change_button)
+        form.addWidget(self.remove_button)
+        form.addStretch(1)
+        form.addWidget(self.defaults_button)
+        self.hint = QLabel()
+        self.hint.setObjectName("alias_hint")
+        self.hint.setWordWrap(True)
+
+        layout = QVBoxLayout(self)
+        layout.addLayout(top)
+        layout.addWidget(self.table, 1)
+        layout.addLayout(form)
+        layout.addWidget(self.hint)
+        self._fill()
+
+    # What was chosen
+
+    def settings(self) -> AliasSettings:
+        """The aliases as edited here."""
+        return AliasSettings(dict(self._user), frozenset(self._disabled))
+
+    def shown(self) -> list[tuple[str, str, str, str, str]]:
+        """The table's rows as shown: alias, command, name, language,
+        origin."""
+        return [
+            tuple(  # type: ignore[misc]
+                (self.table.item(row, col) or QTableWidgetItem()).text() for col in range(5)
+            )
+            for row in range(self.table.rowCount())
+        ]
+
+    def choose(self, alias: str) -> None:
+        """Chooses the row of ``alias``, as a click would."""
+        key = fold_name(alias)
+        for row, entry in enumerate(self._rows):
+            if isinstance(entry, AliasRow) and entry.alias == key:
+                self.table.selectRow(row)
+                return
+
+    # The table
+
+    def _fill(self, chosen: str | None = None) -> None:
+        settings = self.settings()
+        rows: list[AliasRow | str] = []
+        show = self.show_list.currentData()
+        if show == WITHOUT:
+            having = {row.command for row in self._registry.alias_rows(settings) if row.enabled}
+            rows = [name for name in self._registry.command_names() if name not in having]
+        else:
+            for entry in self._registry.alias_rows(settings):
+                if (
+                    (show == ENGLISH and entry.language != "en")
+                    or (show == LANGUAGE and (entry.user or entry.language == "en"))
+                    or (show == YOURS and not entry.user)
+                    or (show == OFF and (entry.user or entry.enabled))
+                ):
+                    continue
+                rows.append(entry)
+        needle = fold_name(self.search.text())
+        if needle:
+            rows = [
+                r
+                for r in rows
+                if needle in (r if isinstance(r, str) else f"{r.alias} {r.command}")
+                or needle in fold_name(self._label(r if isinstance(r, str) else r.command))
+            ]
+        by_command = self.sort.currentData() == "command"
+
+        def key(r: AliasRow | str) -> tuple[str, str]:
+            if isinstance(r, str):
+                return (r, "")
+            return (r.command, r.alias) if by_command else (r.alias, r.command)
+
+        rows.sort(key=key)
+        self._rows = rows
+        self.table.blockSignals(True)
+        self.table.setRowCount(len(rows))
+        for index, row in enumerate(rows):
+            if isinstance(row, str):
+                cells = ["", row, self._label(row), "", ""]
+            else:
+                cells = [
+                    row.alias,
+                    row.command,
+                    self._label(row.command),
+                    "—" if row.user else row.language.upper(),
+                    self._origin(row),
+                ]
+            for col, text in enumerate(cells):
+                item = QTableWidgetItem(text)
+                if col == 1:
+                    item.setIcon(self._icon(cells[1]))
+                if not isinstance(row, str) and not row.enabled:
+                    item.setForeground(self.palette().placeholderText())
+                self.table.setItem(index, col, item)
+        self.table.resizeColumnsToContents()
+        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        self.table.blockSignals(False)
+        if chosen is not None:
+            self.choose(chosen)
+        self._row_chosen()
+
+    def _origin(self, row: AliasRow) -> str:
+        if row.user:
+            return tr("User")
+        if row.alias in self._user:
+            return tr("Built-in, replaced")
+        return tr("Built-in") if row.enabled else tr("Built-in, off")
+
+    def _current(self) -> AliasRow | str | None:
+        rows = self.table.selectionModel().selectedRows()
+        if not rows:
+            return None
+        index = rows[0].row()
+        return self._rows[index] if 0 <= index < len(self._rows) else None
+
+    def _row_chosen(self) -> None:
+        row = self._current()
+        if isinstance(row, AliasRow):
+            self.alias_edit.setText(row.alias)
+            self.command_box.setCurrentText(row.command)
+        elif isinstance(row, str):
+            self.alias_edit.clear()
+            self.command_box.setCurrentText(row)
+        self._update_buttons()
+
+    def _update_buttons(self) -> None:
+        row = self._current()
+        mine = isinstance(row, AliasRow) and row.user
+        builtin = isinstance(row, AliasRow) and not row.user
+        self.new_button.setEnabled(bool(self.alias_edit.text().strip()))
+        self.change_button.setEnabled(mine)
+        self.remove_button.setEnabled(mine or builtin)
+        if builtin and isinstance(row, AliasRow) and row.alias in self._disabled:
+            self.remove_button.setText(tr("Turn O&n"))
+        elif builtin:
+            self.remove_button.setText(tr("Turn O&ff"))
+        else:
+            self.remove_button.setText(tr("&Delete"))
+        self.defaults_button.setEnabled(bool(self._user or self._disabled))
+        self.hint.setStyleSheet("")
+        if mine:
+            self.hint.setText(tr("A user alias: it can be changed and deleted."))
+        elif builtin:
+            self.hint.setText(
+                tr(
+                    "A built-in alias: it can be turned off, not deleted. A user alias "
+                    "of the same name replaces it."
+                )
+            )
+        elif isinstance(row, str):
+            self.hint.setText(tr("A command without an alias: type one and press New."))
+        else:
+            self.hint.setText("")
+
+    # Changes
+
+    def _command(self) -> str:
+        return fold_name(self.command_box.currentText())
+
+    def _add(self) -> None:
+        alias, command = fold_name(self.alias_edit.text()), self._command()
+        problem = self._registry.alias_problem(alias, command, settings=self.settings())
+        if problem is not None:
+            self._warn(problem)
+            return
+        self._user[alias] = command
+        self._fill(alias)
+
+    def _change(self) -> None:
+        row = self._current()
+        if not isinstance(row, AliasRow) or not row.user:
+            return
+        alias, command = fold_name(self.alias_edit.text()), self._command()
+        problem = self._registry.alias_problem(
+            alias, command, replacing=row.alias, settings=self.settings()
+        )
+        if problem is not None:
+            self._warn(problem)
+            return
+        del self._user[row.alias]
+        self._user[alias] = command
+        self._fill(alias)
+
+    def _warn(self, problem: str) -> None:
+        """Shows why an alias is refused, in the accent colour."""
+        self.hint.setText(problem)
+        self.hint.setStyleSheet("color: palette(highlight);")
+
+    def _remove_or_toggle(self) -> None:
+        row = self._current()
+        if not isinstance(row, AliasRow):
+            return
+        if row.user:
+            del self._user[row.alias]
+            self._fill()
+            return
+        if row.alias in self._disabled:
+            self._disabled.discard(row.alias)
+        else:
+            self._disabled.add(row.alias)
+        self._fill(row.alias)
+
+    def _defaults(self) -> None:
+        self._user.clear()
+        self._disabled.clear()
+        self._fill()
+
+    # A command's name and icon
+
+    def _label(self, command: str) -> str:
+        action = self._actions.get(command)
+        return plain(action.text()) if action is not None else ""
+
+    def _icon(self, command: str) -> QIcon:
+        action = self._actions.get(command)
+        return action.icon() if action is not None else QIcon()
+
+
 class InterfaceSettingsDialog(QDialog):
     """Interface Settings, its pages in tabs."""
 
@@ -481,7 +803,10 @@ class InterfaceSettingsDialog(QDialog):
         actions: Mapping[str, QAction],
         page: str = RIBBON_TABS_PAGE,
         parent: QWidget | None = None,
+        registry: CommandRegistry | None = None,
     ) -> None:
+        """``registry``: the commands whose aliases the Command Aliases page
+        edits; without one, the page is not shown."""
         super().__init__(parent)
         self.setObjectName("interface_settings_dialog")
         self.setWindowTitle(tr("Interface Settings"))
@@ -489,6 +814,11 @@ class InterfaceSettingsDialog(QDialog):
         self.ribbon_tabs = RibbonTabsPage(discipline, order, arrangements, actions)
         self.pages.addTab(self.ribbon_tabs, tr("Ribbon Tabs"))
         names = [RIBBON_TABS_PAGE]
+        self.aliases: AliasesPage | None = None
+        if registry is not None:
+            self.aliases = AliasesPage(registry, actions)
+            self.pages.addTab(self.aliases, tr("Command Aliases"))
+            names.append(ALIASES_PAGE)
         if page in names:
             self.pages.setCurrentIndex(names.index(page))
         buttons = QDialogButtonBox(
@@ -502,7 +832,9 @@ class InterfaceSettingsDialog(QDialog):
         self.resize(920, 640)
 
     def choices(self) -> Choices:
-        return self.ribbon_tabs.choices()
+        chosen = self.ribbon_tabs.choices()
+        aliases = self.aliases.settings() if self.aliases is not None else None
+        return Choices(chosen.order, chosen.arrangements, aliases)
 
 
 def ask_interface_settings(
@@ -512,9 +844,12 @@ def ask_interface_settings(
     arrangements: Mapping[str, Arrangement],
     actions: Mapping[str, QAction],
     page: str = RIBBON_TABS_PAGE,
+    registry: CommandRegistry | None = None,
 ) -> Choices | None:
     """Shows the dialog, modal; the choices made with OK, None on Cancel."""
-    dialog = InterfaceSettingsDialog(discipline, order, arrangements, actions, page, parent)
+    dialog = InterfaceSettingsDialog(
+        discipline, order, arrangements, actions, page, parent, registry
+    )
     if dialog.exec() != QDialog.DialogCode.Accepted:
         return None
     return dialog.choices()
