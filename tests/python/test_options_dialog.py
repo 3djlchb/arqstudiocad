@@ -26,6 +26,8 @@ from arqstudiocad.ui.options_dialog import (
     Options,
     OptionsDialog,
     changed_keys,
+    save_options,
+    saved_options,
     saved_right_click,
 )
 from arqstudiocad.ui.theme import THEME_SETTING, apply_theme
@@ -287,10 +289,13 @@ def test_user_preferences_says_what_a_right_click_does(qtbot: QtBot) -> None:
     ]
     assert d.right_click.currentData() == "menu"
     assert d.during_command_label.text() == "During a command"
-    # One choice until a command has a menu of its own (ADR 0029 D4).
+    # AutoCAD's Command Mode, its default too (ADR 0029 D2, amended 2026-12-14).
     assert [d.during_command.itemText(i) for i in range(d.during_command.count())] == [
-        "Acts as Enter"
+        "Acts as Enter",
+        "Shortcut menu: always enabled",
+        "Shortcut menu: enabled when command options are present",
     ]
+    assert d.during_command.currentData() == "options"
     assert d.during_command.isEnabled()
     assert not d.right_click_label.font().bold() and d.right_click_group.font().bold()
     assert not d.during_command_label.font().bold(), "every row, not just the first"
@@ -298,8 +303,9 @@ def test_user_preferences_says_what_a_right_click_does(qtbot: QtBot) -> None:
     assert muted.startswith("color:")
     assert d.right_click_label.styleSheet() == d.during_command_label.styleSheet() == muted
     d.right_click.setCurrentIndex(d.right_click.findData("repeat"))
+    d.during_command.setCurrentIndex(d.during_command.findData("enter"))
     d.ok_button.click()
-    assert applied.calls == [Options("", "dark", "repeat")]
+    assert applied.calls == [Options("", "dark", "repeat", "enter")]
 
 
 def test_reset_section_resets_only_its_own_settings(qtbot: QtBot) -> None:
@@ -365,6 +371,16 @@ def test_the_right_click_setting_as_saved(tmp_path: Path) -> None:
     assert saved_right_click(settings) == "repeat"
     settings.setValue(RIGHT_CLICK_SETTING, "later")
     assert saved_right_click(settings) == "menu", "unknown: the default"
+
+
+def test_the_right_click_during_a_command_as_saved(tmp_path: Path) -> None:
+    settings = QSettings(str(tmp_path / "c.ini"), QSettings.Format.IniFormat)
+    assert saved_options(settings).right_click_command == "options", "AutoCAD's default"
+    save_options(settings, Options(right_click_command="menu"), ("right_click_command",))
+    assert settings.value("options/right_click_command") == "menu"
+    assert saved_options(settings).right_click_command == "menu"
+    settings.setValue("options/right_click_command", "later")
+    assert saved_options(settings).right_click_command == "options", "unknown: the default"
 
 
 def test_changed_keys_names_each_setting() -> None:

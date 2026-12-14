@@ -2,6 +2,11 @@
 with no command running and nothing selected opens Repeat {command}, which
 starts what an empty Enter starts, and Options…. Before any command it reads
 "Repeat last command", disabled, so the menu keeps its shape.
+
+During a command, a right-click opens the command's menu, as AutoCAD's
+(ADR 0029 D2, amended 2026-12-14): Enter, Cancel, the options of what it
+asks for and, at a point prompt, the object snaps; by the user's
+preference only when the prompt has options, always, or never (Enter).
 """
 
 from collections.abc import Callable
@@ -10,7 +15,7 @@ from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPalette, QPen, QPixmap
 from PySide6.QtWidgets import QMenu, QWidget
 
-from arqstudiocad.commands import Command
+from arqstudiocad.commands import Command, Prompt
 from arqstudiocad.i18n import command_display_name, tr
 
 #: The icons' side, in logical pixels.
@@ -87,6 +92,47 @@ def model_space_menu(
     )
     settings.setObjectName("options")
     settings.triggered.connect(options)
+    return menu
+
+
+def command_menu(
+    prompt: Prompt,
+    parent: QWidget,
+    enter: Callable[[], None],
+    cancel: Callable[[], None],
+    choose: Callable[[str], None],
+    snaps: QMenu | None = None,
+) -> QMenu:
+    """The menu during a command, as AutoCAD's: Enter, the default item,
+    and Cancel; then each of ``prompt``'s options, its default in bold,
+    which ``choose`` receives by key, as if typed; then ``snaps``, the
+    object snaps, at a point prompt."""
+    menu = QMenu(parent)
+    item = menu.addAction(tr("&Enter"))
+    item.setObjectName("enter")
+    item.triggered.connect(lambda _checked=False: enter())
+    menu.setDefaultAction(item)
+    menu.setActiveAction(item)
+    item = menu.addAction(tr("&Cancel"))
+    item.setObjectName("cancel")
+    item.triggered.connect(lambda _checked=False: cancel())
+    if prompt.options:
+        menu.addSeparator()
+    for option in prompt.options:
+        # The label alone, as AutoCAD's menu shows it; Qt's & would hide.
+        item = menu.addAction(option.label.replace("&", "&&"))
+        item.setObjectName(f"option:{option.key}")
+        if prompt.default is not None and prompt.default.upper() == option.key.upper():
+            font = item.font()
+            font.setBold(True)
+            item.setFont(font)
+        item.triggered.connect(lambda _checked=False, key=option.key: choose(key))
+    if snaps is not None:
+        menu.addSeparator()
+        snaps.setTitle(tr("&Snap Overrides"))
+        snaps.setParent(menu, snaps.windowFlags())
+        snaps.menuAction().setObjectName("snaps")
+        menu.addMenu(snaps)
     return menu
 
 

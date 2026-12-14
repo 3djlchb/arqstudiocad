@@ -106,7 +106,7 @@ from arqstudiocad.ui.background import GRAPHICS_WORKERS, QtWorker
 from arqstudiocad.ui.blocks_panel import BlocksPanel
 from arqstudiocad.ui.budget_panel import BudgetPanel
 from arqstudiocad.ui.command_window import CommandWindow
-from arqstudiocad.ui.context_menu import inside, model_space_menu
+from arqstudiocad.ui.context_menu import command_menu, inside, model_space_menu
 from arqstudiocad.ui.document_tabs import DocumentTabs
 from arqstudiocad.ui.drafting_bar import (
     DraftingBar,
@@ -970,12 +970,13 @@ class MainWindow(QMainWindow):
         self, viewport: Viewport, document: CadDocument, at: QPoint, keyboard: bool = False
     ) -> None:
         """A right-click, the Menu key or Shift+F10 on the drawing (ADR 0029
-        D1, D2): Enter during a command; with nothing selected, the context
+        D1, D2): during a command, its menu or Enter (:meth:`_on_command_context`);
+        with nothing selected, the context
         menu at ``at``, kept inside the drawing, or for a right-click the
         last command repeated when the user prefers it (D4); with a
         selection, nothing yet (the object menu is later work)."""
         if self.runner.active is not None:
-            self.command_window.enter()
+            self._on_command_context(viewport, at, keyboard)
             return
         if self.session.selection(document):
             return
@@ -985,6 +986,40 @@ class MainWindow(QMainWindow):
             self._repeat_last()
             return
         menu = model_space_menu(self.runner.last, viewport, self._repeat_last, self._open_options)
+        self.context_menu = menu
+        area = QRect(viewport.mapToGlobal(QPoint(0, 0)), viewport.size())
+        popup(menu, inside(menu, at, area))
+
+    def _on_command_context(self, viewport: Viewport, at: QPoint, keyboard: bool) -> None:
+        """During a command, as AutoCAD's Command Mode (ADR 0029 D2, amended
+        2026-12-14): the command's menu, by the user's preference always or
+        when what it asks for has options, Enter otherwise; the keys always
+        open the menu, as they ask for one."""
+        prompt = self.runner.prompt
+        mode = self._options.right_click_command
+        # "Select objects" counts as having none: AutoCAD lists none there,
+        # and a right-click ends the selection, the commonest Enter of all.
+        options = prompt is not None and bool(prompt.options) and prompt.kind != "select"
+        wanted = keyboard or mode == "menu" or (mode == "options" and options)
+        if prompt is None or not wanted:
+            self.command_window.enter()
+            return
+        snaps = None
+        if self.runner.takes_points:
+            snaps = snap_menu(
+                viewport,
+                self.command_window.submit,
+                spatial=self.runner.spatial,
+                settings=self.show_drafting_settings,
+            )
+        menu = command_menu(
+            prompt,
+            viewport,
+            self.command_window.enter,
+            self.command_window.escape,
+            self.command_window.submit,
+            snaps,
+        )
         self.context_menu = menu
         area = QRect(viewport.mapToGlobal(QPoint(0, 0)), viewport.size())
         popup(menu, inside(menu, at, area))
