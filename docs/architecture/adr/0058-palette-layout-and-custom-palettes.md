@@ -1,0 +1,213 @@
+# 0058. Palette Settings: where each palette goes, its size, and custom palettes
+
+Date: 2026-12-14 · Status: Proposed (its mockup approved by the maintainer, 2026-12-14) · Builds on [0015](0015-workspaces.md) (panels, pins and tabs), [0025](0025-blocks-palette.md) D2 (the Palettes group and Palette Settings, amended 2026-12-14), [0050](0050-model-space-overlays.md) D6 (the custom mark) and [0055](0055-interface-settings.md) (what the user changes in the interface is kept per workspace)
+
+## Context
+
+The View tab's Palettes group has a single button, **Active Palettes (n)**
+(`PALETTES`). It opens **Palette Settings**, a dialog that does not block
+the window. Each palette (Layers, Properties, Blocks, Budget, History and
+the command line) has:
+- a box that opens or closes it;
+- a mode: a tab, stacked, or floating;
+- a place in one order, set by dragging its row.
+
+A palette brought to the front there takes the focus. A stacked palette
+folds to its title bar. This was built in #414, and #418 made it match its
+mockup.
+
+The maintainer asked for three more things (2026-12-14):
+- **Where each palette goes:** to the right, left, top or bottom of the
+  viewport. The dialog should show the result in a preview beside the
+  list.
+- **Sizes:** a palette docked as a tab or stacked changes only its
+  **width**. A floating one changes its width and its height.
+- **Custom palettes:** the user can make their own palettes, taking
+  **AutoCAD's tool palettes** as the reference (`TOOLPALETTES` and its
+  Customize dialog). Each one is listed in the layout page like any other
+  palette, with the custom mark (ADR 0050 D6) at the start of its row.
+
+The mockup is the canvas board "Configuración de paletas v2". The
+maintainer approved it on 2026-12-14, after these changes:
+- the custom palettes page taken from AutoCAD's tool palettes;
+- each custom palette in the layout page, with its icon.
+
+## Decision
+
+### D1 — Two pages *(maintainer)*
+
+Palette Settings has two tabs:
+1. **Palette Layout** (*Distribución de paletas*): the list as it is
+   today, with a **Location** column added, and the preview to its right
+   (D2 to D4).
+2. **Custom Palettes** (*Paletas personalizadas*): making and filling the
+   user's own palettes (D5 to D8).
+
+`PALETTES` opens the dialog on the first page. AutoCAD's `CUSTOMIZE`
+opens it on the second; its Spanish name is `PERSONALIZAR`. Ctrl+3 stays
+with the Blocks palette (ADR 0025 D2).
+
+### D2 — Location *(maintainer)*
+
+Each palette is placed on the **right, left, top or bottom** of the
+viewport (*Der / Izq / Sup / Inf*). The command line only goes at the top
+or the bottom.
+
+A floating palette keeps a location too: it is where the palette docks
+again. In its row that location is drawn faint.
+
+Several palettes in the **Tab** mode at the same location share one
+place, as tabs. Each palette in the **Stacked** mode at a location takes
+its own stretch of that side.
+
+Where these go, as the window builds them:
+- the tabs, then the stacked palettes, in the user's order;
+- along a side: top to bottom on the left and the right, left to right on
+  the top and the bottom.
+
+Dragging a palette in the window with the mouse still works as in Qt
+(ADR 0015). The dialog reads back where the palette went.
+
+### D3 — Sizes *(maintainer)*
+
+**Docked palettes**, as tabs or stacked: only the thickness of their side
+changes.
+- On the left and the right, that is the width.
+- On the top and the bottom, it is the height. This is a default, open to
+  the maintainer, since the request speaks of width only.
+
+Along their side, docked palettes **share the length** equally. The
+separator between two of them does not move. Folding one gives its length
+to the others.
+
+**Floating palettes** change their **width and height**.
+
+The sizes are kept with the window's arrangement, per workspace
+(ADR 0015, ADR 0055).
+
+### D4 — The preview *(maintainer)*
+
+To the right of the list, a small picture of the window shows:
+- the ribbon and the viewport;
+- each side's palettes, as tabs or stacked, with their arrows to fold;
+- the floating palettes, over the viewport.
+
+It follows every change in the list at once. It can also be edited:
+- dragging a side's inner edge (⇔, or ⇕ at the top and the bottom) sets
+  the thickness of that side;
+- dragging a floating palette's corner (◢) sets its width and height;
+- dragging a floating palette's title moves it.
+
+Each change applies to the window at once, as the list's changes do.
+Under the preview, each side's size is written in pixels.
+
+### D5 — Custom palettes are AutoCAD's tool palettes *(maintainer)*
+
+A custom palette holds **tools**: buttons that each do one thing. There
+are five kinds, as AutoCAD has them:
+
+| Tool | What it does | Its properties |
+|---|---|---|
+| **Command** | runs a command line, as AutoCAD's macro (`^C^C_LINE`: cancel, then run) | the command line, the layer and the color it sets first |
+| **Block** | inserts a block, through `INSERT` | the block and its source (the drawing or a template), scale, rotation, explode, layer |
+| **Hatch** | hatches with a pattern | pattern, scale, angle, layer; enabled when hatches exist (04.4) |
+| **Text** | a heading between tools; does nothing | its text |
+| **Separator** | a line between tools; does nothing | none |
+
+The page has three columns:
+1. **The palettes.** New, Delete, Export… and Import…. Under them, the
+   **palette groups**: each group names some palettes, and one group is
+   shown at a time (D7).
+2. **The palette.** Its name, and its tools in order, dragged by a grip
+   to reorder. Clicking a tool shows its properties. Under the list, five
+   buttons, *+ Command*, *+ Block*, *+ Hatch*, *+ Text* and *+ Separator*,
+   each open a list of what can be added.
+3. **The tool's properties**, then the **view options**, then a preview
+   of the palette.
+   - The view options are AutoCAD's: icon only, icon and text, or a list;
+     small, medium or large.
+   - The preview shows, as side tabs, the custom palettes that share the
+     palette's place.
+
+As in AutoCAD, a tool can also be added by dragging onto the palette:
+- an object from the drawing, which makes a tool with its properties;
+- a block from the Blocks palette;
+- a command from the ribbon.
+
+Dragging comes in a later delivery (D9).
+
+### D6 — Each custom palette is a palette *(maintainer)*
+
+Each custom palette is a row in Palette Layout, like the built-in ones.
+- The **custom mark** (ADR 0050 D6, `icons_marks/custom`) is drawn at the
+  start of its row, where the built-in palettes have their icons. On a
+  highlighted row it takes the highlighted text's color.
+- It has a box, a mode, a location and a place in the order.
+- A new one starts open, as a tab on the right, and in front.
+
+Several custom palettes as tabs in the same place make what AutoCAD calls
+the Tool Palettes window. Here that window is not a separate object: it is
+those palettes sharing a place.
+
+### D7 — Palette groups *(maintainer)*
+
+A group is a named set of custom palettes, as AutoCAD's palette groups
+are. The first group, *All Palettes*, holds every custom palette; a new
+palette joins the group shown when it is made.
+
+Showing a group opens its palettes and closes the other custom ones. The
+built-in palettes are left as they are.
+
+### D8 — Where they are kept
+
+Custom palettes and groups are the **user's**: they are kept for every
+session and every workspace, in the user's settings folder, as one JSON
+file. This is a default, open to the maintainer.
+
+Export and Import write and read that file's format, for one palette or
+several. AutoCAD's `.xtp` files are studied later, on Windows, with
+samples (see the producer compatibility rule).
+
+The modes, locations, order and sizes of all palettes, custom ones
+included, are kept with the window's arrangement, per workspace (D3).
+
+### D9 — Order of work
+
+Three deliveries, each its own pull request:
+
+1. **Palette Layout:**
+   - the Location column;
+   - building the window from modes, locations and order on the four
+     sides;
+   - the sizes, including the fixed separators along a side;
+   - the editable preview;
+   - the dialog's two tabs, the second one empty until delivery 2.
+2. **Custom palettes:**
+   - making, naming, deleting and ordering palettes;
+   - the Command, Block, Text and Separator tools with their properties;
+   - the view options;
+   - the groups;
+   - each palette as a row in Palette Layout, with the custom mark;
+   - kept in the user's file;
+   - `CUSTOMIZE`.
+3. **Adding by dragging, and Export/Import:**
+   - tools added by dragging from the drawing, the Blocks palette and the
+     ribbon;
+   - Export and Import.
+
+The Hatch tool is enabled with milestone 04.4 (Hatches).
+
+## Consequences
+
+- The window's docks are arranged from data: modes, locations, order and
+  sizes. What the user drags with the mouse is read back into that data.
+  The dialog and the window therefore cannot disagree.
+- Holding the separators along a side means watching the main window's
+  mouse presses on its separators. Qt has no switch for it, so this is
+  code of our own, tested like the rest.
+- A custom palette's tools run through the command runner, as the ribbon's
+  buttons do. They change the drawing only through commands, so undo and
+  the change sets stay as they are (contract).
+- The tool palettes' file is the user's data. It is read defensively: an
+  unknown tool or a missing block is shown greyed with the reason, never
+  dropped.
