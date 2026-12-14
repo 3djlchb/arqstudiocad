@@ -157,8 +157,13 @@ fn paint(
         run: 0,
         stamps: None,
     };
-    trace(scene, camera, style, &mut sink);
-    sink.flush();
+    match scene.shade() {
+        Some(shade) => crate::shade_cpu::paint(shade, camera, style, &mut sink.pixmap, MARGIN_PX),
+        None => {
+            trace(scene, camera, style, &mut sink);
+            sink.flush();
+        }
+    }
     let full = sink.pixmap.take();
     let (row, stride) = (width as usize * 4, (width + 2 * margin) as usize * 4);
     let mut pixels = Vec::with_capacity(row * height as usize);
@@ -970,7 +975,7 @@ impl PixmapSink {
 /// `width` × `height` pixels: every pixel whose center is inside, as a
 /// triangle is rasterized without antialiasing. A row's span holds the
 /// centers from its left edge up to, not on, its right one.
-fn fill_convex(plot: &mut impl Plot, width: u32, height: u32, corners: &[(f32, f32)]) {
+pub(crate) fn fill_convex(plot: &mut impl Plot, width: u32, height: u32, corners: &[(f32, f32)]) {
     if corners
         .iter()
         .any(|c| !(c.0.is_finite() && c.1.is_finite()))

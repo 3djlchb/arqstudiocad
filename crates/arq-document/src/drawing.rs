@@ -278,6 +278,8 @@ struct Painter<'a> {
     /// Inside an entity that gave its faces: what it draws in parts gives
     /// none again.
     faces_given: std::cell::Cell<bool>,
+    /// Which of the lines placed in space are an entity's that gave faces.
+    faced: RefCell<Vec<std::ops::Range<usize>>>,
     references: Option<RefCell<Vec<(arq_geometry::snap::SnapKind, Point3)>>>,
 }
 
@@ -435,23 +437,18 @@ impl Document {
     }
 
     /// What every model-space entity draws placed in space and the faces it
-    /// shows, in drawing order, for the shaded visual styles (ADR 0057): an
-    /// entity with faces is shaded by them alone, its lines only picking
-    /// it; one without is drawn by its lines.
-    pub fn shaded_all(&self) -> Vec<(EntityId, Vec<SpaceItem>, Vec<crate::faces::FaceItem>)> {
+    /// shows, in drawing order, for the shaded visual styles (ADR 0057).
+    pub fn shaded_all(&self) -> Vec<(EntityId, crate::faces::Shaded)> {
         let painter = Painter::shaded(self);
         self.cad()
             .model_space_entities()
-            .map(|e| {
-                let (lines, faces) = painter.shaded_of(e);
-                (e.as_entity().handle().value(), lines, faces)
-            })
+            .map(|e| (e.as_entity().handle().value(), painter.shaded_of(e)))
             .collect()
     }
 
     /// What one entity draws placed in space and the faces it shows, as
     /// [`Document::shaded_all`]; `None` if no entity has this id.
-    pub fn shaded(&self, id: EntityId) -> Option<(Vec<SpaceItem>, Vec<crate::faces::FaceItem>)> {
+    pub fn shaded(&self, id: EntityId) -> Option<crate::faces::Shaded> {
         let entity = self.cad().get_entity(handle(id))?;
         Some(Painter::shaded(self).shaded_of(entity))
     }
@@ -517,6 +514,7 @@ impl<'a> Painter<'a> {
             space: None,
             faces: None,
             faces_given: std::cell::Cell::new(false),
+            faced: RefCell::default(),
             references: None,
         }
     }
@@ -540,10 +538,18 @@ impl<'a> Painter<'a> {
 
     /// What `e` draws placed in space and the faces it shows; its lines
     /// alone unless gathering faces.
-    fn shaded_of(&self, e: &EntityType) -> (Vec<SpaceItem>, Vec<crate::faces::FaceItem>) {
+    fn shaded_of(&self, e: &EntityType) -> crate::faces::Shaded {
         let lines = self.space_of(e);
         let faces = self.faces.as_ref().map(RefCell::take).unwrap_or_default();
-        (lines, faces)
+        let mut faced = vec![false; lines.len()];
+        for range in self.faced.take() {
+            faced[range].fill(true);
+        }
+        crate::faces::Shaded {
+            lines,
+            faced,
+            faces,
+        }
     }
 
     /// The faces `e` shows in the shaded styles, placed where its block
@@ -711,9 +717,12 @@ impl<'a> Painter<'a> {
                 faces: found,
                 color,
             });
+            let placed = || self.space.as_ref().map_or(0, |s| s.borrow().len());
+            let from = placed();
             self.faces_given.set(true);
             self.emit_lines(e, ctx, out, layer, color);
             self.faces_given.set(false);
+            self.faced.borrow_mut().push(from..placed());
             return;
         }
         self.emit_lines(e, ctx, out, layer, color);

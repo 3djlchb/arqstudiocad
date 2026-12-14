@@ -100,7 +100,7 @@ pub use entities::EntityStyle;
 pub use entity::{Color, Entity, EntityId, PlanGeometry, PolylineStyle, TextData};
 pub use error::{DocumentError, DocumentResult};
 pub use extruding::{Extruded, Unextruded};
-pub use faces::{FaceItem, Faces};
+pub use faces::{FaceItem, Faces, Shaded};
 pub use format::FileFormat;
 pub use grid_snap::{GridSnap, IsoPlane, MOST_GRID_MAJOR};
 pub use grips::{Grip, GripKind};

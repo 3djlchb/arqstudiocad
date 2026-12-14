@@ -88,8 +88,8 @@ pub use arq_document::{
     Layer, LayerId, LineStyle, LinetypeComplexContent, LinetypeComplexDefinition,
     LinetypeDefinition, LinetypeRotationMode, Lineweight, LineweightSetting,
     MAX_TRANSPARENCY_PERCENT, MassProperties, MatchSettings, MeasureError, Money, PlanGeometry,
-    PolylineStyle, RunPart, SecondMoments, Shape, SolidMeasures, SpaceConic, SpaceItem, SpacePath,
-    TextData, Transparency, TransparencySetting, Unmeasured, join_run,
+    PolylineStyle, RunPart, SecondMoments, Shaded, Shape, SolidMeasures, SpaceConic, SpaceItem,
+    SpacePath, TextData, Transparency, TransparencySetting, Unmeasured, join_run,
 };
 pub use arq_document::{DependencyGraph, DependencyGraphError, DependencyNode};
 pub use arq_geometry::snap::{SnapKind, SnapPoint};

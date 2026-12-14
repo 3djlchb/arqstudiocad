@@ -38,9 +38,10 @@ fn in_space(doc: &Document) -> Vec<SpaceItem> {
 fn shaded(doc: &Document) -> (Vec<SpaceItem>, Vec<FaceItem>) {
     let mut lines = Vec::new();
     let mut faces = Vec::new();
-    for (_, l, f) in doc.shaded_all() {
-        lines.extend(l);
-        faces.extend(f);
+    for (_, s) in doc.shaded_all() {
+        assert_eq!(s.faced.len(), s.lines.len());
+        lines.extend(s.lines);
+        faces.extend(s.faces);
     }
     (lines, faces)
 }
@@ -103,8 +104,10 @@ fn a_solid_in_a_block_is_shaded_where_its_reference_puts_it() {
     let placed = doc
         .insert_block("CAJA", Point2::new(100.0, 0.0).unwrap(), 1.0, 0.0)
         .unwrap();
-    let (lines, faces) = doc.shaded(placed).unwrap();
-    assert_eq!(lines, doc.space_drawing(placed).unwrap());
+    let shaded = doc.shaded(placed).unwrap();
+    assert_eq!(shaded.lines, doc.space_drawing(placed).unwrap());
+    assert!(shaded.faced.iter().all(|&f| f), "the solid's edges");
+    let faces = shaded.faces;
     let xs: Vec<f64> = faces[0].faces.points.iter().map(|p| p.x()).collect();
     assert!(xs.iter().all(|&x| (99.0..=101.0).contains(&x)), "{xs:?}");
     assert!((area(&faces, true) - 136.0).abs() < 1e-9);
@@ -225,9 +228,11 @@ fn a_thickness_raises_walls_and_closed_outlines_are_capped() {
     let plain = Line::from_points(v(0.0, 0.0, 0.0), v(4.0, 0.0, 0.0));
     let doc = engine(vec![EntityType::Line(wall), EntityType::Line(plain)]);
     let all = doc.shaded_all();
-    assert_eq!(all[0].2.len(), 1, "the wall");
-    assert!(all[1].2.is_empty(), "the plain line has none");
-    assert!((area(&all[0].2, true) - 12.0).abs() < 1e-12);
+    assert_eq!(all[0].1.faces.len(), 1, "the wall");
+    assert!(all[0].1.faced.iter().all(|&f| f));
+    assert!(all[1].1.faces.is_empty(), "the plain line has none");
+    assert_eq!(all[1].1.faced, [false], "and is drawn");
+    assert!((area(&all[0].1.faces, true) - 12.0).abs() < 1e-12);
 
     // A circle of radius 1 and 2 up: 2 π · 2 + 2 π, flattened.
     let mut circle = Circle::new();
@@ -268,4 +273,37 @@ fn a_wide_polyline_shows_its_band() {
     pl.constant_width = 1.0;
     let faces = shaded(&engine(vec![EntityType::LwPolyline(pl)])).1;
     assert!((area(&faces, true) - 4.0).abs() < 1e-12);
+}
+
+#[test]
+fn in_a_block_only_what_has_faces_hides_its_lines() {
+    // A block of a box and a loose line: the box's edges are faced, the
+    // line is not.
+    let mut cad = acadrust::CadDocument::new();
+    let solid = cad
+        .add_entity(box_solid([0.0, 0.0, 5.0], 2.0, 4.0, 10.0))
+        .unwrap()
+        .value();
+    let line = cad
+        .add_entity(EntityType::Line(Line::from_points(
+            v(5.0, 0.0, 0.0),
+            v(6.0, 0.0, 0.0),
+        )))
+        .unwrap()
+        .value();
+    let mut doc = Document::from_engine(cad);
+    doc.create_block("MIXTO", Point2::ORIGIN, &[solid, line])
+        .unwrap();
+    let placed = doc.insert_block("MIXTO", Point2::ORIGIN, 1.0, 0.0).unwrap();
+    let shaded = doc.shaded(placed).unwrap();
+    let shown: Vec<&SpaceItem> = shaded
+        .lines
+        .iter()
+        .zip(&shaded.faced)
+        .filter(|(_, faced)| !**faced)
+        .map(|(line, _)| line)
+        .collect();
+    assert_eq!(shown.len(), 1, "the loose line");
+    assert!(shaded.faced.iter().filter(|&&f| f).count() > 1, "the edges");
+    assert_eq!(shaded.faces.len(), 1);
 }

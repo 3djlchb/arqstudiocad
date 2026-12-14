@@ -21,6 +21,7 @@ use acadrust::EntityType;
 use acadrust::types::{Transform, Vector3 as CodecVector};
 use arq_geometry::{Point3, Vector3};
 
+use crate::SpaceItem;
 use crate::drawing::{ocs_arc, ocs_to_world, plane_z, point3, polyline_band};
 use crate::entity::Color;
 
@@ -44,6 +45,20 @@ pub struct FaceItem {
     pub faces: Arc<Faces>,
     /// The color they are shaded in.
     pub color: Color,
+}
+
+/// What an entity shows in the shaded styles.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Shaded {
+    /// Its lines placed in space, every one, as in the wireframe: they pick
+    /// it.
+    pub lines: Vec<SpaceItem>,
+    /// For each of `lines`, whether it is the edge of something with faces
+    /// (a solid's, a thickness's): hidden in Shaded, where the faces stand
+    /// for it.
+    pub faced: Vec<bool>,
+    /// Its faces, placed, in their colors.
+    pub faces: Vec<FaceItem>,
 }
 
 impl Faces {

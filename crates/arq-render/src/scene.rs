@@ -23,6 +23,7 @@ use arq_geometry::{Bounds2, Line, Point2};
 
 use crate::View;
 use crate::linetype::ComplexGlyph;
+use crate::shade::{EntityFaces, FaceDrawings, Shade};
 use crate::view::Projection;
 
 /// One entity's shapes and their box.
@@ -108,6 +109,18 @@ pub struct Scene {
     /// Each entity's polylines in space, once a view other than the plan
     /// worked them out; shared by the scenes turned from this one.
     space: Option<Arc<SpaceDrawings>>,
+    /// Drawn in a shaded visual style (ADR 0057): each entity's faces kept
+    /// beside its polylines in space, and what they show from the view.
+    shading: Option<Shading>,
+}
+
+/// What a shaded scene keeps.
+#[derive(Clone, Debug, Default)]
+struct Shading {
+    /// Each entity's faces, from any view.
+    faces: Arc<FaceDrawings>,
+    /// The faces and lines seen from the scene's view, with depth.
+    shade: Arc<Shade>,
 }
 
 /// Each entity's polylines in space, by its id.
@@ -129,10 +142,35 @@ impl Scene {
 
     /// The scene of every model-space entity of `doc`, seen from `view`.
     pub fn build_in(doc: &Document, view: View) -> Self {
+        Self::build_styled(doc, view, false)
+    }
+
+    /// The scene of every model-space entity of `doc`, seen from `view`,
+    /// shaded or in wireframe. Shaded, every view is projected from space,
+    /// the plan included (ADR 0057 D4).
+    pub fn build_styled(doc: &Document, view: View, shaded: bool) -> Self {
         let mut styles = LineStyles::new(doc);
-        let mut space = (view != View::Top).then(SpaceDrawings::new);
+        let mut space = (view != View::Top || shaded).then(SpaceDrawings::new);
+        let mut faces = FaceDrawings::new();
         // Each model-space entity with its own linetype, in drawing order.
         let drawn: Vec<_> = match &mut space {
+            Some(space) if shaded => {
+                let projection = view.projection();
+                doc.shaded_all()
+                    .into_iter()
+                    .zip(doc.model_space_styles())
+                    .map(|((id, drawn), own)| {
+                        let own = if own.id == id {
+                            Some(own)
+                        } else {
+                            doc.entity_style(id)
+                        };
+                        let shown = projected(&drawn.lines, &projection);
+                        keep_shaded(space, &mut faces, id, drawn);
+                        (id, own, shown)
+                    })
+                    .collect()
+            }
             None => doc
                 .drawing_all_with_styles()
                 .into_iter()
@@ -195,6 +233,10 @@ impl Scene {
             revision: next_revision(),
             translucent: false,
             space: space.map(Arc::new),
+            shading: shaded.then(|| Shading {
+                faces: Arc::new(faces),
+                shade: Arc::default(),
+            }),
         };
         scene.reindex();
         scene.entries_changed();
@@ -207,8 +249,9 @@ impl Scene {
     /// The complex linetypes' shapes are kept. The plan is always built
     /// from `doc`, keeping the polylines in space for the next turn.
     pub fn turned(&self, doc: &Document, view: View) -> Scene {
+        let shaded = self.shading.is_some();
         let mut scene = match (&self.space, view) {
-            (Some(space), view) if view != View::Top => {
+            (Some(space), view) if view != View::Top || shaded => {
                 let projection = view.projection();
                 Self {
                     entries: self
@@ -229,10 +272,14 @@ impl Scene {
                     revision: next_revision(),
                     translucent: false,
                     space: Some(space.clone()),
+                    shading: self.shading.as_ref().map(|s| Shading {
+                        faces: s.faces.clone(),
+                        shade: Arc::default(),
+                    }),
                 }
             }
             _ => {
-                let mut scene = Self::build_in(doc, view);
+                let mut scene = Self::build_styled(doc, view, shaded);
                 if scene.space.is_none() {
                     scene.space.clone_from(&self.space);
                 }
@@ -257,9 +304,35 @@ impl Scene {
         self.translucent
     }
 
+    /// Whether it is drawn in a shaded visual style (ADR 0057).
+    pub fn shaded(&self) -> bool {
+        self.shading.is_some()
+    }
+
+    /// This scene drawn shaded or in wireframe, built from `doc`, which
+    /// must be the one it shows, up to date; itself, unchanged, when it is
+    /// drawn so already. The complex linetypes' shapes are kept.
+    pub fn styled(&self, doc: &Document, shaded: bool) -> Scene {
+        if shaded == self.shaded() {
+            return self.clone();
+        }
+        let mut scene = Self::build_styled(doc, self.view, shaded);
+        scene.glyphs = self.glyphs.clone();
+        attach_glyphs(&mut scene.entries, &scene.glyphs);
+        scene
+    }
+
+    /// What a shaded scene draws from its view; `None` in wireframe.
+    pub(crate) fn shade(&self) -> Option<&Shade> {
+        self.shading.as_ref().map(|s| s.shade.as_ref())
+    }
+
     /// Works out what depends on every entry, once they changed.
     fn entries_changed(&mut self) {
         self.translucent = any_translucent(&self.entries);
+        if let (Some(shading), Some(space)) = (&mut self.shading, &self.space) {
+            shading.shade = Arc::new(Shade::new(&self.entries, space, &shading.faces, self.view));
+        }
     }
 
     /// The pattern, its scale (the drawing's LTSCALE times the item's) and
@@ -345,6 +418,7 @@ impl Scene {
             revision: next_revision(),
             translucent: false,
             space: None,
+            shading: None,
         };
         scene.reindex();
         scene.entries_changed();
@@ -365,7 +439,7 @@ impl Scene {
             || changes.document_changed();
         if tables {
             let glyphs = self.glyphs.clone();
-            *self = Self::build_in(doc, self.view);
+            *self = Self::build_styled(doc, self.view, self.shading.is_some());
             self.glyphs = glyphs;
             attach_glyphs(&mut self.entries, &self.glyphs);
             return true;
@@ -377,6 +451,9 @@ impl Scene {
             if let Some(space) = &mut self.space {
                 let space = Arc::make_mut(space);
                 space.retain(|id, _| !gone.contains(id));
+            }
+            if let Some(shading) = &mut self.shading {
+                Arc::make_mut(&mut shading.faces).retain(|id, _| !gone.contains(id));
             }
         }
         let mut styles = LineStyles::new(doc);
@@ -460,6 +537,19 @@ impl Scene {
     /// What entity `id` draws in this scene's view, keeping its polylines
     /// in space up to date when the scene keeps them.
     fn drawing(&mut self, doc: &Document, id: EntityId) -> Option<Vec<DrawItem>> {
+        if let (Some(space), Some(shading)) = (&mut self.space, &mut self.shading) {
+            let space = Arc::make_mut(space);
+            let faces = Arc::make_mut(&mut shading.faces);
+            match doc.shaded(id) {
+                Some(drawn) => keep_shaded(space, faces, id, drawn),
+                None => {
+                    space.remove(&id);
+                    faces.remove(&id);
+                }
+            }
+            let items = space.get(&id)?;
+            return Some(projected(items, &self.view.projection()));
+        }
         if let Some(space) = &mut self.space {
             let space = Arc::make_mut(space);
             match doc.space_drawing(id) {
@@ -497,6 +587,28 @@ impl Scene {
             .enumerate()
             .map(|(i, e)| (e.id, i))
             .collect();
+    }
+}
+
+/// Keeps what entity `id` shows shaded: its lines in `space`, its faces,
+/// when it has any, in `faces`.
+fn keep_shaded(
+    space: &mut SpaceDrawings,
+    faces: &mut FaceDrawings,
+    id: EntityId,
+    drawn: arq_core::Shaded,
+) {
+    space.insert(id, drawn.lines.into());
+    if drawn.faces.is_empty() {
+        faces.remove(&id);
+    } else {
+        faces.insert(
+            id,
+            Arc::new(EntityFaces {
+                faced: drawn.faced,
+                faces: drawn.faces,
+            }),
+        );
     }
 }
 
