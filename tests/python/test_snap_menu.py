@@ -80,7 +80,7 @@ def test_a_helper_answers_a_distance_prompt_too() -> None:
     h.runner.execute("m2p")
     h.runner.execute("6,0")
     h.runner.execute("6,16")
-    assert h.messages()[-2].startswith("Distance = 10.0000")
+    assert h.messages()[-2].startswith("Distance = 10,")
 
 
 def test_a_snap_typed_inside_a_helper_is_for_its_next_point() -> None:

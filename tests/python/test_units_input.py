@@ -128,7 +128,7 @@ def test_enter_takes_the_default_exactly() -> None:
     h.run("ROTATE", "0,0", "1r")
     h.select(h.a)
     h.run("ROTATE", "0,0")
-    assert h.prompt().text.endswith("<57.29577951>:"), "shown rounded"
+    assert h.prompt().text.endswith("<57>:"), "shown rounded"
     h.run("")
     (x, y) = h.line(h.a)[1]
     assert math.atan2(y, x) == pytest.approx(2.0, abs=1e-14), "sent as it was"

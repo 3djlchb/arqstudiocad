@@ -22,6 +22,7 @@ from arqstudiocad.core import (
     CadLine,
     CadSpline,
     CadText,
+    CadUnits,
 )
 from arqstudiocad.currencies import format_amount, parse_amount, register_of
 from arqstudiocad.events import CommandMessage, DocumentChanged, Event, SelectionChanged
@@ -65,7 +66,16 @@ def version_text(code: str) -> str:
 def drawing_properties(document: CadDocument) -> list[Section]:
     """The sections the panel shows for ``document``."""
     bounds = document.get_bounds()
-    extents = "—" if bounds is None else f"{bounds.width:.4f} x {bounds.height:.4f}"
+    units = document.units
+    extents = (
+        "—"
+        if bounds is None
+        else tr(
+            "{width} x {height}",
+            width=units.length_text(bounds.width),
+            height=units.length_text(bounds.height),
+        )
+    )
     path = document.path
     return [
         Section(
@@ -197,7 +207,7 @@ def selection_properties(
         sections.append(block_data_section(document, block, currency))
     texts = [entity.text for entity in entities]
     if all(text is not None for text in texts):
-        sections.append(_text_section([text for text in texts if text is not None]))
+        sections.append(_text_section([text for text in texts if text is not None], document.units))
     geometries = [entity.geometry for entity in entities]
     geometry_type = type(geometries[0])
     if (
@@ -205,11 +215,11 @@ def selection_properties(
         and all(type(geometry) is geometry_type for geometry in geometries)
         and isinstance(geometries[0], (CadLine, CadCircle, CadArc, CadEllipse))
     ):
-        sections.append(_geometry_section(entities, geometries))
+        sections.append(_geometry_section(entities, geometries, document.units))
     elif len(kinds) == 1 and all(isinstance(g, CadSpline) for g in geometries):
         sections.append(_spline_section(document, entities, spline_point))
     else:
-        sections.append(_extent_section(entities))
+        sections.append(_extent_section(entities, document.units))
     return caption, sections
 
 
@@ -225,6 +235,7 @@ def _spline_section(
     closing and knots, and its length, shown; one spline's fit point or
     control vertex, chosen by its number, its coordinates editable as its
     grip is."""
+    units = document.units
     splines = [document.spline(entity.id) for entity in entities]
     shown = [s for s in splines if s is not None]
     rows: list[tuple[str, str] | Property] = []
@@ -258,14 +269,14 @@ def _spline_section(
                 Property(
                     f"spline.{axis}",
                     tr(name),
-                    format_number(points[index][axis]),
+                    units.length_text(points[index][axis]),
                     editable=True,
                 )
             )
-    rows.append((tr("Length"), _number_text(_common([s.length for s in shown]))))
+    rows.append((tr("Length"), _length_text(units, _common([s.length for s in shown]))))
     elevations = [entity.elevation for entity in entities]
     if elevations and all(elevation is not None for elevation in elevations):
-        rows.append((tr("Elevation"), _number_text(_common(elevations))))
+        rows.append((tr("Elevation"), _length_text(units, _common(elevations))))
     return Section("geometry", tr("Geometry"), rows)
 
 
@@ -331,17 +342,25 @@ def block_data_section(document: CadDocument, name: str, currency: str | None = 
     return Section("block_data", tr("Block data"), rows)
 
 
-def _geometry_section(entities: Sequence[CadEntityInfo], geometries: Sequence[object]) -> Section:
+def _geometry_section(
+    entities: Sequence[CadEntityInfo], geometries: Sequence[object], units: CadUnits
+) -> Section:
+    """A line's, circle's, arc's or ellipse's rows: lengths and angles in
+    the drawing's units with its precision (ADR 0053 D4), as AutoCAD's
+    Properties palette shows them; ratios as numbers, and areas too but
+    in decimal or scientific units."""
     first = geometries[0]
     rows: list[tuple[str, str] | Property] = []
 
-    def numeric(key: str, label: str, values: Sequence[float], *, editable: bool) -> None:
+    def numeric(
+        key: str, label: str, values: Sequence[float], *, editable: bool, kind: str = "length"
+    ) -> None:
         value = _common(values)
         rows.append(
             Property(
                 key,
                 tr(label),
-                _number_text(value),
+                _value_text(units, value, kind),
                 editable=editable,
             )
         )
@@ -373,7 +392,13 @@ def _geometry_section(entities: Sequence[CadEntityInfo], geometries: Sequence[ob
             [circle.length for circle in circles],
             editable=False,
         )
-        numeric("area", "Area", [math.pi * circle.radius**2 for circle in circles], editable=False)
+        numeric(
+            "area",
+            "Area",
+            [math.pi * circle.radius**2 for circle in circles],
+            editable=False,
+            kind="area",
+        )
     elif isinstance(first, CadArc):
         arcs = [geometry for geometry in geometries if isinstance(geometry, CadArc)]
         for name, index in (("Center X", 0), ("Center Y", 1)):
@@ -388,37 +413,34 @@ def _geometry_section(entities: Sequence[CadEntityInfo], geometries: Sequence[ob
             numeric(
                 f"geometry.{name}",
                 "Start angle" if name == "start_angle" else "End angle",
-                [math.degrees(getattr(arc, name)) for arc in arcs],
+                [getattr(arc, name) for arc in arcs],
                 editable=True,
+                kind="direction",
             )
         numeric("length", "Length", [arc.length for arc in arcs], editable=False)
         numeric(
             "delta",
             "Delta angle",
-            [math.degrees(_arc_sweep(arc)) for arc in arcs],
+            [_arc_sweep(arc) for arc in arcs],
             editable=False,
+            kind="size",
         )
         numeric(
             "area",
             "Area",
             [0.5 * arc.radius**2 * _arc_sweep(arc) for arc in arcs],
             editable=False,
+            kind="area",
         )
     elif isinstance(first, CadEllipse):
         _ellipse_rows([g for g in geometries if isinstance(g, CadEllipse)], numeric)
     elevations = [entity.elevation for entity in entities]
     if elevations and all(elevation is not None for elevation in elevations):
-        elevation = _common(elevations)
-        rows.append(
-            (
-                tr("Elevation"),
-                _number_text(elevation),
-            )
-        )
+        rows.append((tr("Elevation"), _length_text(units, _common(elevations))))
     return Section("geometry", tr("Geometry"), rows)
 
 
-def _text_section(texts: Sequence[CadText]) -> Section:
+def _text_section(texts: Sequence[CadText], units: CadUnits) -> Section:
     """Content, height and rotation, editable where the core allows it
     (ADR 0022); the rest is shown."""
     sizes = all(text.sizes_editable for text in texts)
@@ -438,13 +460,13 @@ def _text_section(texts: Sequence[CadText]) -> Section:
         Property(
             "text.height",
             tr("Height"),
-            _number_text(_common([text.height for text in texts])),
+            _length_text(units, _common([text.height for text in texts])),
             editable=sizes,
         ),
         Property(
             "text.rotation",
             tr("Rotation"),
-            _number_text(_common([math.degrees(text.rotation) for text in texts])),
+            _angle_text(units, _common([text.rotation for text in texts])),
             editable=sizes,
         ),
         (tr("Style"), _metadata_text(_common([text.style for text in texts]))),
@@ -454,13 +476,13 @@ def _text_section(texts: Sequence[CadText]) -> Section:
         ),
         (tr("Width factor"), _number_text(_common([text.width_factor for text in texts]))),
         *(
-            [(tr("Width"), _number_text(_common([text.width for text in texts])))]
+            [(tr("Width"), _length_text(units, _common([text.width for text in texts])))]
             if multiline
             else []
         ),
         (
             tr("Oblique angle"),
-            _number_text(_common([math.degrees(text.oblique) for text in texts])),
+            _angle_text(units, _common([text.oblique for text in texts]), direction=False),
         ),
     ]
     return Section("text", tr("Text"), rows)
@@ -488,13 +510,13 @@ def justification_name(name: str) -> str:
     return names.get(name, name)
 
 
-def _extent_section(entities: Sequence[CadEntityInfo]) -> Section:
+def _extent_section(entities: Sequence[CadEntityInfo], units: CadUnits) -> Section:
     bounds = [entity.bounds for entity in entities]
     if any(bound is None for bound in bounds):
         value = tr("*Varies*")
     else:
         sizes = [
-            (format_number(bound.width), format_number(bound.height))
+            (units.length_text(bound.width), units.length_text(bound.height))
             for bound in bounds
             if bound is not None
         ]
@@ -508,12 +530,7 @@ def _extent_section(entities: Sequence[CadEntityInfo]) -> Section:
     elevation = _common([entity.elevation for entity in entities])
     rows: list[tuple[str, str]] = [(tr("Extents"), value)]
     if any(entity.elevation is not None for entity in entities):
-        rows.append(
-            (
-                tr("Elevation"),
-                _number_text(elevation),
-            )
-        )
+        rows.append((tr("Elevation"), _length_text(units, elevation)))
     return Section("geometry", tr("Geometry"), rows)
 
 
@@ -629,6 +646,32 @@ def _number_text(value: float | str | None) -> str:
     return format_number(value) if isinstance(value, (int, float)) else tr("*Varies*")
 
 
+def _length_text(units: CadUnits, value: float | str | None) -> str:
+    """A length in the drawing's units, or *Varies*."""
+    return units.length_text(value) if isinstance(value, (int, float)) else tr("*Varies*")
+
+
+def _angle_text(units: CadUnits, value: float | str | None, *, direction: bool = True) -> str:
+    """An angle, radians, in the drawing's units: a direction from ANGBASE
+    in ANGDIR's sense, or a size as it is; or *Varies*."""
+    if not isinstance(value, (int, float)):
+        return tr("*Varies*")
+    return units.angle_text(value, direction=direction)
+
+
+def _value_text(units: CadUnits, value: float | str | None, kind: str) -> str:
+    """``value`` as a row of ``kind`` shows it: a length, an angle (a
+    direction or a size) or a plain number."""
+    if kind == "length":
+        return _length_text(units, value)
+    if kind in ("direction", "size"):
+        return _angle_text(units, value, direction=kind == "direction")
+    if kind == "area" and units.length_type in ("decimal", "scientific"):
+        # In square units, with the drawing's decimals, as AutoCAD's.
+        return _length_text(units, value)
+    return _number_text(value)
+
+
 def _arc_sweep(arc: CadArc) -> float:
     return (arc.end_angle - arc.start_angle) % (2.0 * math.pi)
 
@@ -644,14 +687,16 @@ def _ellipse_rows(ellipses: Sequence[CadEllipse], numeric: Any) -> None:
     numeric("geometry.major_radius", "Major radius", majors, editable=True)
     minors = [m * e.ratio for m, e in zip(majors, ellipses, strict=True)]
     numeric("geometry.minor_radius", "Minor radius", minors, editable=True)
-    numeric("geometry.ratio", "Radius ratio", [e.ratio for e in ellipses], editable=True)
+    ratios = [e.ratio for e in ellipses]
+    numeric("geometry.ratio", "Radius ratio", ratios, editable=True, kind="number")
     for name, index in (("Major axis X", 0), ("Major axis Y", 1)):
         numeric(f"major.{index}", name, [e.major_axis[index] for e in ellipses], editable=False)
     if not any(e.is_full for e in ellipses):
-        starts = [math.degrees(ellipse_angle(e, e.start_param)) for e in ellipses]
-        numeric("geometry.start_angle", "Start angle", starts, editable=True)
-        ends = [math.degrees(ellipse_angle(e, e.end_param)) for e in ellipses]
-        numeric("geometry.end_angle", "End angle", ends, editable=True)
+        # From the major axis: sizes, not directions.
+        starts = [ellipse_angle(e, e.start_param) for e in ellipses]
+        numeric("geometry.start_angle", "Start angle", starts, editable=True, kind="size")
+        ends = [ellipse_angle(e, e.end_param) for e in ellipses]
+        numeric("geometry.end_angle", "End angle", ends, editable=True, kind="size")
         for label, at, index in (
             ("Start X", 0, 0),
             ("Start Y", 0, 1),
@@ -664,7 +709,7 @@ def _ellipse_rows(ellipses: Sequence[CadEllipse], numeric: Any) -> None:
     areas = [
         0.5 * m * n * _ellipse_sweep(e) for m, n, e in zip(majors, minors, ellipses, strict=True)
     ]
-    numeric("area", "Area", areas, editable=False)
+    numeric("area", "Area", areas, editable=False, kind="area")
 
 
 def ellipse_angle(ellipse: CadEllipse, param: float) -> float:
@@ -713,9 +758,9 @@ def _replace_geometry_value(
         elif parts[1] == "radius":
             radius = value
         elif parts[1] == "start_angle":
-            start_angle = math.radians(value)
+            start_angle = value
         elif parts[1] == "end_angle":
-            end_angle = math.radians(value)
+            end_angle = value
         return CadArc(center, radius, start_angle, end_angle)
     raise ValueError(str(value))
 
@@ -724,7 +769,7 @@ def _replace_ellipse_value(
     ellipse: CadEllipse, name: str, rest: list[str], value: float
 ) -> CadEllipse:
     """``ellipse`` with one of its Properties rows set: its center, a radius
-    (the longer becoming the major), its ratio, or an arc's angle (degrees
+    (the longer becoming the major), its ratio, or an arc's angle (radians
     from the major axis)."""
     start, end = (0.0, 0.0) if ellipse.is_full else (ellipse.start_param, ellipse.end_param)
     if name == "center":
@@ -735,7 +780,7 @@ def _replace_ellipse_value(
         return ellipse.with_semi_axis(name == "major_radius", value)
     if name == "ratio":
         return CadEllipse(ellipse.center, ellipse.major_axis, value, start, end)
-    param = ellipse_param(ellipse, math.radians(value))
+    param = ellipse_param(ellipse, value)
     if name == "start_angle":
         return CadEllipse(ellipse.center, ellipse.major_axis, ellipse.ratio, param, end)
     return CadEllipse(ellipse.center, ellipse.major_axis, ellipse.ratio, start, param)
@@ -865,7 +910,20 @@ class PropertiesPanel(QDockWidget):
     def _edit_geometry(
         self, document: CadDocument, ids: Sequence[int], key: str, text: str
     ) -> None:
-        value = parse_number(text)
+        """One geometry row for every selected object, one undo step: a
+        length or an angle typed in the drawing's units, a ratio as a
+        number (ADR 0053 D5)."""
+        units = document.units
+        name = key.split(".")[1]
+        if name == "ratio":
+            value = parse_number(text)
+        elif name in ("start_angle", "end_angle"):
+            arcs = all(isinstance(e.geometry, CadArc) for e in document.get_entities(ids))
+            # An arc's angles are directions; an ellipse's, from its
+            # major axis, are sizes.
+            value = units.parse_angle(text, direction=arcs)
+        else:
+            value = units.parse_length(text)
         if value is None or not math.isfinite(value):
             raise ValueError(text)
         with document.group("PROPERTIES") as group:
@@ -880,7 +938,7 @@ class PropertiesPanel(QDockWidget):
     ) -> None:
         """One coordinate of the spline's point shown, as its grip moves it
         (ADR 0043 D4)."""
-        value = parse_number(text)
+        value = document.units.parse_length(text)
         if value is None or not math.isfinite(value):
             raise ValueError(text)
         (entity_id,) = ids
@@ -911,14 +969,14 @@ class PropertiesPanel(QDockWidget):
             content = text
             self._session.edit(document, lambda doc: doc.set_text(ids, content=content))
             return
-        value = parse_number(text)
+        units = document.units
+        value = units.parse_length(text) if key == "text.height" else units.parse_angle(text)
         if value is None or not math.isfinite(value):
             raise ValueError(text)
         if key == "text.height":
             self._session.edit(document, lambda doc: doc.set_text(ids, height=value))
         else:
-            angle = math.radians(value)
-            self._session.edit(document, lambda doc: doc.set_text(ids, rotation=angle))
+            self._session.edit(document, lambda doc: doc.set_text(ids, rotation=value))
 
     def _edit_block_data(
         self, document: CadDocument, ids: Sequence[int], key: str, value: object

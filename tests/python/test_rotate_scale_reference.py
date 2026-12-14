@@ -108,12 +108,12 @@ def test_scale_offers_copy_and_reference_and_remembers_the_factor() -> None:
     h = Harness()
     h.select(h.a)
     h.run("SC", "0,0")
-    assert h.prompt().text == "Specify scale factor [Copy(C)/Reference(R)] <1>:"
+    assert h.prompt().text == "Specify scale factor [Copy(C)/Reference(R)] <1.0000>:"
     h.run("2")
     assert h.flat(h.a) == pytest.approx((0.0, 0.0, 20.0, 0.0))
     h.select(h.a)
     h.run("SC", "0,0")
-    assert h.prompt().text == "Specify scale factor [Copy(C)/Reference(R)] <2>:"
+    assert h.prompt().text == "Specify scale factor [Copy(C)/Reference(R)] <2.0000>:"
 
 
 def test_scale_copy_keeps_the_source() -> None:
@@ -135,17 +135,17 @@ def test_scale_by_reference_typed() -> None:
     h = Harness()
     h.select(h.a)
     h.run("SC", "0,0", "R")
-    assert h.prompt().text == "Specify reference length <1>:"
+    assert h.prompt().text == "Specify reference length <1.0000>:"
     h.run("10")
-    assert h.prompt().text == "Specify new length [Points(P)] <1>:"
+    assert h.prompt().text == "Specify new length [Points(P)] <1.0000>:"
     assert h.prompt().drag == Drag("scale", (h.a,), reference=10.0)
     h.run("25")
     assert h.flat(h.a) == pytest.approx((0.0, 0.0, 25.0, 0.0))
     h.select(h.a)
     h.run("SC", "0,0", "R")
-    assert h.prompt().text == "Specify reference length <10>:"
+    assert h.prompt().text == "Specify reference length <10.0000>:"
     h.run("")
-    assert h.prompt().text == "Specify new length [Points(P)] <25>:"
+    assert h.prompt().text == "Specify new length [Points(P)] <25.0000>:"
 
 
 def test_scale_by_reference_shown_by_points() -> None:
@@ -176,7 +176,7 @@ def test_a_zero_reference_or_new_length_is_refused() -> None:
     h.select(h.a)
     h.run("SC", "0,0", "R", "0")
     assert h.messages()[-1] == "The distance must be greater than zero."
-    assert h.prompt().text == "Specify reference length <1>:", "asked again"
+    assert h.prompt().text == "Specify reference length <1.0000>:", "asked again"
     h.runner.answer_point((5.0, 5.0))
     h.runner.answer_point((5.0, 5.0))  # the same point: no length
     assert h.messages()[-1] == "The distance must be greater than zero."
@@ -242,7 +242,7 @@ def test_the_scale_grip_mode_by_reference_by_two_points() -> None:
     start_grip(h, "", "", "")  # … → SCALE
     assert "Reference(R)" in h.prompt().text
     h.run("R")
-    assert h.prompt().text == "Specify reference length <1>:"
+    assert h.prompt().text == "Specify reference length <1.0000>:"
     h.runner.answer_point((0.0, 0.0))
     h.runner.answer_point((10.0, 0.0))
     assert h.prompt().text.startswith("** SCALE ** Specify new length [")

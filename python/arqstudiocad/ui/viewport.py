@@ -121,6 +121,7 @@ from arqstudiocad.core import (
     CadRectangle,
     CadSnap,
     CadSpline,
+    CadUnits,
     CadView,
     InvalidGeometryError,
 )
@@ -152,7 +153,6 @@ from arqstudiocad.ui.crosshair import (
 from arqstudiocad.ui.custom_mark import palette_theme
 from arqstudiocad.ui.grid import grid_colors
 from arqstudiocad.ui.linetype_render import linetype_shape_glyphs
-from arqstudiocad.ui.number_format import number_locale
 from arqstudiocad.ui.overlay import (
     RGBA,
     Fill,
@@ -302,15 +302,18 @@ def snap_name(kind: str) -> str:
     return names.get(kind, kind)
 
 
-def tracking_label(tracked: Tracked) -> str:
+def tracking_label(tracked: Tracked, units: CadUnits) -> str:
     """Object snap tracking's tooltip, as AutoCAD's: each path's snap, its
-    distance from where it starts and its angle, ``Endpoint: 12.5 < 0°``;
-    at a crossing of two paths, their angles alone."""
-    locale = number_locale()
+    distance from where it starts and its angle, ``Endpoint: 12.5000 <
+    0°``; at a crossing of two paths, their angles alone. In the drawing's
+    units with its precision (ADR 0053 D4): a relative polar angle is a
+    size, the rest are directions."""
+    degrees = units.angle_type == "decimal_degrees"
     parts = []
     for kind, distance, angle in tracked.labels:
-        shown = "" if distance is None else locale.toString(distance, "g", 10) + " "
-        parts.append(f"{snap_name(kind)}: {shown}< {locale.toString(angle, 'g', 10)}°")
+        shown = "" if distance is None else units.length_text(distance) + " "
+        written = units.angle_text(math.radians(angle), direction=kind != "RELPOLAR")
+        parts.append(f"{snap_name(kind)}: {shown}< {written}{'°' if degrees else ''}")
     return ", ".join(parts)
 
 
@@ -2594,7 +2597,7 @@ class Viewport(QWidget):
         x, y = at.x(), at.y()
         out.items.append(Stroke(((x - r, y - r), (x + r, y + r)), color, 1.0))
         out.items.append(Stroke(((x - r, y + r), (x + r, y - r)), color, 1.0))
-        self._tooltip_items(out, at, tracking_label(tracked))
+        self._tooltip_items(out, at, tracking_label(tracked, self.document.units))
 
     def _arc_path_pixels(self, path: ArcPath, point: Point) -> tuple[tuple[float, float], ...]:
         """An arc's extension from its end to ``point``, round its circle."""

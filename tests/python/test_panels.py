@@ -488,9 +488,9 @@ def test_selected_line_properties_edit_geometry_as_one_undo_step(window: MainWin
     panel = window.properties_panel
     assert panel.grid.caption.text() == "Line"
     rows = dict(panel.rows())
-    assert rows["Start X"] == "1"
-    assert rows["End Y"] == "4"
-    assert rows["Length"] == "2.82842712475"
+    assert rows["Start X"] == "1.0000"
+    assert rows["End Y"] == "4.0000"
+    assert rows["Length"] == "2.8284"
     assert rows["Linetype"] == "ByLayer"
     assert rows["Lineweight"] == "ByLayer"
 
@@ -498,7 +498,7 @@ def test_selected_line_properties_edit_geometry_as_one_undo_step(window: MainWin
     geometry = document.get_entity(line_id).geometry
     assert isinstance(geometry, CadLine) and geometry.start == (5.0, 2.0)
     assert document.undo_history[-1] == "PROPERTIES"
-    assert dict(panel.rows())["Start X"] == "5"
+    assert dict(panel.rows())["Start X"] == "5.0000"
 
     window.runner.execute("UNDO")
     geometry = document.get_entity(line_id).geometry
@@ -518,8 +518,8 @@ def test_the_panel_writes_and_reads_numbers_as_cad_does_in_any_language(
     window.session.report(document, changes)
     window.session.select(document, [line_id])
     rows = dict(window.properties_panel.rows())
-    assert rows["Start X"] == "0.5"
-    assert rows["End X"] == "12345.25"
+    assert rows["Start X"] == "0.5000"
+    assert rows["End X"] == "12345.2500"
 
     property_item(window, "Start X").setText(1, "2,5")
     geometry = document.get_entity(line_id).geometry
@@ -598,9 +598,9 @@ def test_selected_circle_shows_derived_values_and_rejects_invalid_radius(
     window.session.select(document, [circle_id])
 
     rows = dict(window.properties_panel.rows())
-    assert rows["Center X"] == "2"
-    assert rows["Circumference"] == "12.5663706144"
-    assert rows["Area"] == "12.5663706144"
+    assert rows["Center X"] == "2.0000"
+    assert rows["Circumference"] == "12.5664"
+    assert rows["Area"] == "12.5664"
     property_item(window, "Radius").setText(1, "-1")
     geometry = document.get_entity(circle_id).geometry
     assert isinstance(geometry, CadCircle) and geometry.radius == 2.0
@@ -620,7 +620,7 @@ def test_selected_arc_angles_are_displayed_and_edited_in_degrees(
 
     rows = dict(window.properties_panel.rows())
     assert rows["Start angle"] == "0"
-    assert rows["End angle"] == "57.2957795131"
+    assert rows["End angle"] == "57"
     property_item(window, "End angle").setText(1, "90")
     geometry = document.get_entity(arc_id).geometry
     assert isinstance(geometry, CadArc)
@@ -706,14 +706,16 @@ def test_selected_ellipse_properties_show_and_edit_it_as_autocad(window: MainWin
     panel = window.properties_panel
     assert panel.grid.caption.text() == "Ellipse"
     rows = dict(panel.rows())
-    assert (rows["Center X"], rows["Center Y"]) == ("1", "2")
-    assert (rows["Major radius"], rows["Minor radius"], rows["Radius ratio"]) == ("5", "3", "0.6")
-    assert (rows["Major axis X"], rows["Major axis Y"]) == ("5", "0")
+    assert (rows["Center X"], rows["Center Y"]) == ("1.0000", "2.0000")
+    radii = (rows["Major radius"], rows["Minor radius"], rows["Radius ratio"])
+    assert radii == ("5.0000", "3.0000", "0.6")
+    assert (rows["Major axis X"], rows["Major axis Y"]) == ("5.0000", "0.0000")
     assert (rows["Start angle"], rows["End angle"]) == ("0", "90")
-    assert (rows["Start X"], rows["Start Y"], rows["End X"], rows["End Y"]) == ("6", "2", "1", "5")
-    assert float(rows["Area"]) == pytest.approx(0.25 * math.pi * 15)
+    ends = (rows["Start X"], rows["Start Y"], rows["End X"], rows["End Y"])
+    assert ends == ("6.0000", "2.0000", "1.0000", "5.0000")
+    assert float(rows["Area"]) == pytest.approx(0.25 * math.pi * 15, abs=5e-5)
     quarter = CadEllipse((1, 2), (5, 0), 0.6, 0.0, math.pi / 2)
-    assert float(rows["Length"]) == pytest.approx(quarter.length)
+    assert float(rows["Length"]) == pytest.approx(quarter.length, abs=5e-5)
 
     def geometry() -> CadEllipse:
         found = document.get_entity(ellipse_id).geometry
@@ -756,13 +758,13 @@ def test_selected_spline_properties_show_it_and_edit_a_point(window: MainWindow)
     rows = dict(panel.rows())
     assert (rows["Method"], rows["Degree"], rows["Closed"]) == ("Fit", "3", "No")
     assert rows["Knots"] == "Square root"
-    assert (rows["Fit point"], rows["X"], rows["Y"]) == ("1", "0", "0")
+    assert (rows["Fit point"], rows["X"], rows["Y"]) == ("1", "0.0000", "0.0000")
     spline = document.spline(spline_id)
-    assert spline is not None and float(rows["Length"]) == pytest.approx(spline.length)
+    assert spline is not None and float(rows["Length"]) == pytest.approx(spline.length, abs=5e-5)
     # The third fit point, moved by its Y.
     panel.grid.property_edited.emit("spline.point", 2)
     rows = dict(panel.rows())
-    assert (rows["Fit point"], rows["X"], rows["Y"]) == ("3", "7", "1")
+    assert (rows["Fit point"], rows["X"], rows["Y"]) == ("3", "7.0000", "1.0000")
     property_item(window, "Y").setText(1, "-1")
     moved = document.spline(spline_id)
     assert moved is not None and moved.fit_points[2] == (7.0, -1.0)

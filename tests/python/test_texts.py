@@ -141,7 +141,7 @@ def test_the_text_command_writes_one_text_per_line() -> None:
     h.run("TEXT")
     assert h.prompt() == "Specify start point of text:"
     h.run("0,0")
-    assert h.prompt() == "Specify height <2.5>:"
+    assert h.prompt() == "Specify height <2.5000>:"
     h.run("3")
     assert h.prompt() == "Specify rotation angle of text <0>:"
     h.run("")
@@ -154,7 +154,7 @@ def test_the_text_command_writes_one_text_per_line() -> None:
     assert second.anchor == pytest.approx((0.0, -5.0)), "5/3 of a height below"
     assert h.document.undo_history[-1] == "TEXT" and len(h.document.undo_history) == 1
     h.run("DT", "10,0")
-    assert h.prompt() == "Specify height <3>:", "the last height"
+    assert h.prompt() == "Specify height <3.0000>:", "the last height"
     h.run("", "90", "Vertical", "Next", "")
     third, fourth = h.texts()[2:]
     assert third.rotation == pytest.approx(math.pi / 2)
@@ -193,7 +193,7 @@ def test_properties_show_and_edit_a_text(window: MainWindow) -> None:
     panel = window.properties_panel
     assert panel.grid.caption.text() == "Text"
     rows = dict(panel.rows())
-    assert (rows["Contents"], rows["Height"], rows["Rotation"]) == ("Hola", "2", "0")
+    assert (rows["Contents"], rows["Height"], rows["Rotation"]) == ("Hola", "2.0000", "0")
     assert (rows["Style"], rows["Justification"], rows["Width factor"]) == ("Standard", "Left", "1")
     assert property_item(window, "Contents").flags() & Qt.ItemFlag.ItemIsEditable
 
@@ -206,7 +206,7 @@ def test_properties_show_and_edit_a_text(window: MainWindow) -> None:
     assert text.height == 5.0 and text.rotation == pytest.approx(math.pi / 2)
     property_item(window, "Height").setText(1, "0")
     assert text_of(document, a).height == 5.0, "refused and reported"
-    assert dict(panel.rows())["Height"] == "5"
+    assert dict(panel.rows())["Height"] == "5.0000"
 
 
 def test_properties_keep_formatted_mtext_read_only(window: MainWindow, tmp_path: Path) -> None:

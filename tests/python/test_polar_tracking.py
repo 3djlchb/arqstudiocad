@@ -17,7 +17,7 @@ from test_point_input import from_origin, history, mouse, plan
 from ui_fakes import QuietUi
 
 from arqstudiocad.commands import Command
-from arqstudiocad.core import CadLine
+from arqstudiocad.core import CadLine, CadUnits
 from arqstudiocad.drafting import (
     DEFAULT_POLAR_INCREMENT,
     Drafting,
@@ -143,10 +143,10 @@ def test_an_acquired_points_path_along_the_polar_one_is_named_instead() -> None:
 
 def test_the_tooltip_names_polar_in_spanish() -> None:
     tracked = track((100.0, 3.0))
-    assert tracked is not None and tracking_label(tracked) == "Polar: 100 < 0°"
+    assert tracked is not None and tracking_label(tracked, CadUnits()) == "Polar: 100.0000 < 0°"
     try:
         set_language("es")
-        assert tracking_label(tracked) == "Polar: 100 < 0°"
+        assert tracking_label(tracked, CadUnits()) == "Polar: 100.0000 < 0°"
     finally:
         set_language("en")
 
@@ -209,7 +209,7 @@ def test_the_click_takes_the_polar_point(window: MainWindow, tmp_path: Path) -> 
     mouse(viewport, QEvent.Type.MouseMove, (0.4, 70.0))
     assert viewport.target == (0.0, 70.0)
     tracked = viewport.tracked
-    assert tracked is not None and tracking_label(tracked) == "Polar: 70 < 90°"
+    assert tracked is not None and tracking_label(tracked, CadUnits()) == "Polar: 70.0000 < 90°"
     mouse(viewport, QEvent.Type.MouseButtonPress, (0.4, 70.0))
     assert history(window)[-1] == "got 0,70"
 
@@ -667,12 +667,14 @@ def test_relative_polar_in_a_line(window: MainWindow, tmp_path: Path) -> None:
     window.runner.execute("0,200")
     mouse(viewport, QEvent.Type.MouseMove, (100.0, 201.0))
     tracked = viewport.tracked
-    assert tracked is not None and tracking_label(tracked) == "Polar: 100 < 0°", "no segment yet"
+    assert tracked is not None and tracking_label(tracked, CadUnits()) == "Polar: 100.0000 < 0°", (
+        "no segment yet"
+    )
     window.runner.execute("@30,30")  # a segment at 45°
     mouse(viewport, QEvent.Type.MouseMove, (0.0, 261.0))  # 135° from (30,230)
     tracked = viewport.tracked
     assert tracked is not None and tracked.labels[0][0::2] == ("RELPOLAR", 90.0)
-    assert tracking_label(tracked).startswith("Relative Polar: ")
+    assert tracking_label(tracked, CadUnits()).startswith("Relative Polar: ")
     window.runner.execute("10")  # along the path, at 90° to the segment
     window.runner.execute("")
     document = window.session.active

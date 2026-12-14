@@ -322,27 +322,35 @@ def id_(ctx: CommandContext) -> CommandScript:
     """IDPOINT, AutoCAD's ID: the coordinates of a point, typed or picked."""
     ctx.document()
     point = yield ctx.point(tr("Specify point"), spatial=True)
-    x, y, z = point
-    ctx.message(tr("X = {x:.4f}     Y = {y:.4f}     Z = {z:.4f}", x=x, y=y, z=z))
+    units = ctx.units()
+    x, y, z = (units.length_text(value, full=True) for value in point)
+    ctx.message(tr("X = {x}     Y = {y}     Z = {z}", x=x, y=y, z=z))
 
 
 def dist(ctx: CommandContext) -> CommandScript:
     """DISTANCE, AutoCAD's DIST: the distance between two points, typed or picked,
-    with a rubber band from the first; the angle in the XY plane (degrees,
-    ADR 0010) and the deltas, as AutoCAD reports them."""
+    with a rubber band from the first; the angle in the XY plane, a
+    direction, and the deltas, as AutoCAD reports them, in the drawing's
+    units with ten significant digits (ADR 0053 D4)."""
     ctx.document()
     first = yield ctx.point(tr("Specify first point"))
     second = yield ctx.point(tr("Specify second point"), base=first)
     dx, dy = second[0] - first[0], second[1] - first[1]
-    angle = math.degrees(math.atan2(dy, dx)) % 360.0
+    units = ctx.units()
     ctx.message(
         tr(
-            "Distance = {distance},  Angle in XY plane = {angle}°",
-            distance=f"{math.hypot(dx, dy):.4f}",
-            angle=f"{angle:.4f}",
+            "Distance = {distance},  Angle in XY plane = {angle}",
+            distance=units.length_text(math.hypot(dx, dy), full=True),
+            angle=units.angle_text(math.atan2(dy, dx), full=True),
         )
     )
-    ctx.message(f"Delta X = {dx:.4f},  Delta Y = {dy:.4f}")
+    ctx.message(
+        tr(
+            "Delta X = {dx},  Delta Y = {dy}",
+            dx=units.length_text(dx, full=True),
+            dy=units.length_text(dy, full=True),
+        )
+    )
 
 
 def layer(ctx: CommandContext) -> CommandScript:
