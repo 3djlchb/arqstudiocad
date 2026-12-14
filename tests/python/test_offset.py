@@ -92,7 +92,7 @@ def test_a_line_is_offset_to_the_side_shown_as_one_undo_step() -> None:
     assert h.runner.active is None
     # The distance is remembered.
     h.run("OFFSET")
-    assert h.prompt().text == f"{DISTANCE} <2>:"
+    assert h.prompt().text == f"{DISTANCE} <2.0000>:"
 
 
 def test_a_typed_point_on_the_object_picks_it() -> None:

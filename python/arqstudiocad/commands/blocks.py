@@ -235,10 +235,9 @@ def place_block(
             if answer == "S":
                 scale = yield from _number(ctx, tr("Specify scale factor"), scale, positive=True)
             elif answer == "R":
-                degrees = yield from _number(
-                    ctx, tr("Specify rotation angle"), math.degrees(rotation)
+                rotation = yield ctx.number(
+                    tr("Specify rotation angle"), default=rotation, signed=True, measure="direction"
                 )
-                rotation = math.radians(degrees)
             else:
                 ctx.session.report(document, document.move_entities([shown], answer))
                 if explode:

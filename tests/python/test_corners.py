@@ -68,10 +68,10 @@ class Harness:
 def test_fillet_rounds_the_corner_with_the_radius_set() -> None:
     h = Harness()
     h.run("FILLET")
-    assert h.messages()[-1] == "Current settings: Mode=Trim, Radius=0"
+    assert h.messages()[-1] == "Current settings: Mode=Trim, Radius=0.0000"
     assert h.prompt().text == FIRST and h.prompt().entity
     h.run("R")
-    assert h.prompt().text == "Specify fillet radius <0>:"
+    assert h.prompt().text == "Specify fillet radius <0.0000>:"
     h.run("2")
     assert h.prompt().text == FIRST
     h.runner.answer_entity(h.a, (5.0, 0.0))
@@ -85,7 +85,7 @@ def test_fillet_rounds_the_corner_with_the_radius_set() -> None:
     assert arc.center == pytest.approx((2.0, 2.0)) and arc.radius == pytest.approx(2.0)
     assert h.document.undo_history[-1] == "FILLET"
     h.run("FILLET")
-    assert h.messages()[-1] == "Current settings: Mode=Trim, Radius=2", "remembered"
+    assert h.messages()[-1] == "Current settings: Mode=Trim, Radius=2.0000", "remembered"
 
 
 def test_shift_on_the_second_makes_a_sharp_corner() -> None:
@@ -153,12 +153,12 @@ def test_a_line_and_an_arc_are_filleted() -> None:
 def test_chamfer_by_distances_and_by_angle() -> None:
     h = Harness()
     h.run("CHAMFER")
-    assert h.messages()[-1] == "Current settings: Mode=Trim, Distance 1=0, Distance 2=0"
+    assert h.messages()[-1] == "Current settings: Mode=Trim, Distance 1=0.0000, Distance 2=0.0000"
     assert h.prompt().text == FIRST_LINE
     h.run("D")
-    assert h.prompt().text == "Specify first chamfer distance <0>:"
+    assert h.prompt().text == "Specify first chamfer distance <0.0000>:"
     h.run("2")
-    assert h.prompt().text == "Specify second chamfer distance <2>:", "the first by default"
+    assert h.prompt().text == "Specify second chamfer distance <2.0000>:", "the first by default"
     h.run("3")
     h.runner.answer_entity(h.a, (5.0, 0.0))
     assert h.prompt().text == SECOND_LINE
@@ -169,12 +169,12 @@ def test_chamfer_by_distances_and_by_angle() -> None:
     # By length and angle: 2 along the first, at 60°: 2√3 along the second.
     h2 = Harness()
     h2.run("CHAMFER", "A")
-    assert h2.prompt().text == "Specify chamfer length on the first line <0>:"
+    assert h2.prompt().text == "Specify chamfer length on the first line <0.0000>:"
     h2.run("2", "60")
     h2.corner()
     assert h2.ends(h2.b)[0] == (0.0, round(2.0 * math.sqrt(3.0), 9))
     h2.run("CHAMFER")
-    assert h2.messages()[-1] == "Current settings: Mode=Trim, Length=2, Angle=60"
+    assert h2.messages()[-1] == "Current settings: Mode=Trim, Length=2.0000, Angle=60"
 
 
 def test_chamfer_method_switches_back_and_lines_only() -> None:

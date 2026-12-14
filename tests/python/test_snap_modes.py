@@ -152,7 +152,9 @@ def test_the_crosshair_follows_the_isometric_plane() -> None:
 def test_snap_and_its_options() -> None:
     h = Harness()
     h.run("SNAP")
-    assert h.prompt().text == ("Specify snap spacing or [ON/OFF/Aspect(A)/Style(S)/Type(T)] <0.5>:")
+    assert h.prompt().text == (
+        "Specify snap spacing or [ON/OFF/Aspect(A)/Style(S)/Type(T)] <0.5000>:"
+    )
     h.run("2")
     assert h.document.grid_snap.snap, "a spacing turns it on"
     assert h.document.grid_snap.snap_spacing == (2.0, 2.0)

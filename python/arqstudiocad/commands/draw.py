@@ -27,6 +27,7 @@ from arqstudiocad.core import (
     CadDocument,
     CadLine,
     CadRectangle,
+    CadUnits,
     InvalidGeometryError,
 )
 from arqstudiocad.events import Drag
@@ -375,7 +376,7 @@ def _rectangle_first_corner(
     and the next ones, as AutoCAD's: Chamfer or Fillet for the corners
     (one replaces the other, zero squares them), and the polyline's
     Elevation, Thickness and Width. The modes not at zero are said first."""
-    modes = _rectangle_modes(memory)
+    modes = _rectangle_modes(memory, ctx.units())
     if modes:
         ctx.message(tr("Current rectangle modes: {modes}", modes=modes))
     options = [
@@ -393,11 +394,13 @@ def _rectangle_first_corner(
                 tr("Specify first chamfer distance for rectangles"),
                 default=memory[RECTANG_CHAMFER][0],
                 zero=True,
+                measure="length",
             )
             second_distance = yield ctx.number(
                 tr("Specify second chamfer distance for rectangles"),
                 default=first_distance,
                 zero=True,
+                measure="length",
             )
             memory[RECTANG_CHAMFER] = (first_distance, second_distance)
             memory[RECTANG_FILLET] = 0.0
@@ -407,6 +410,7 @@ def _rectangle_first_corner(
                 tr("Specify fillet radius for rectangles"),
                 default=memory[RECTANG_FILLET],
                 zero=True,
+                measure="length",
             )
             memory[RECTANG_CHAMFER] = (0.0, 0.0)
             continue
@@ -415,6 +419,7 @@ def _rectangle_first_corner(
                 tr("Specify the elevation for rectangles"),
                 default=memory[RECTANG_ELEVATION],
                 signed=True,
+                measure="length",
             )
             continue
         if answer == "T":
@@ -422,6 +427,7 @@ def _rectangle_first_corner(
                 tr("Specify thickness for rectangles"),
                 default=memory[RECTANG_THICKNESS],
                 signed=True,
+                measure="length",
             )
             continue
         if answer == "W":
@@ -429,18 +435,17 @@ def _rectangle_first_corner(
                 tr("Specify line width for rectangles"),
                 default=memory[RECTANG_LINE_WIDTH],
                 zero=True,
+                measure="length",
             )
             continue
         corner: Point = answer
         return corner
 
 
-def _rectangle_modes(memory: dict[str, Any]) -> str:
+def _rectangle_modes(memory: dict[str, Any], units: CadUnits) -> str:
     """RECTANG's modes not at zero, as AutoCAD lists them: the corners,
-    then elevation, thickness and width."""
-
-    def shown(value: float) -> str:
-        return f"{value:.10g}"
+    then elevation, thickness and width, in the drawing's units."""
+    shown = units.length_text
 
     fillet, chamfer = memory[RECTANG_FILLET], memory[RECTANG_CHAMFER]
     modes = []

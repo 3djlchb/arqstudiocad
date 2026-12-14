@@ -212,7 +212,9 @@ The ADR comes first, in its own pull request. Then four pull requests:
 4. **Across the application:** coordinates, Properties, prompts and their
    defaults, tooltips, typed points and angles, and the inquiries (D4,
    D5). In two pull requests (maintainer, 2026-12-13): 4a, what is typed;
-   4b, what is shown.
+   4b, what is shown. A third, 4c, gives the same to the prompts that
+   only take a number but ask for a length or an angle (a fillet radius,
+   a spacing, a revolution angle).
 
 ## Consequences
 

@@ -331,7 +331,7 @@ def test_box_asks_again_for_what_makes_no_box() -> None:
     assert h.messages()[:3] == [
         "The box needs a length and a width.",
         "The height cannot be zero.",
-        "The height must be a number.",
+        "Type a number.",
     ]
     assert [m.volume for m in solids] == pytest.approx([6.0])
 
@@ -443,7 +443,7 @@ def test_cone_to_a_point_or_a_top_radius() -> None:
     assert pointed.centroid[2] == pytest.approx(1.0)
     assert h.prompts()[2] == "Specify height [2Point(2P)/Top radius(T)]:"
     h, _, (frustum,) = boxed("CONE", "0,0", "3", "T", "1", "4")
-    assert h.prompts()[3] == "Specify top radius <0>:"
+    assert h.prompts()[3] == "Specify top radius <0.0000>:"
     assert frustum.volume == pytest.approx(math.pi * 4 / 3 * (9 + 3 + 1))
     # Wider at the top than at the base, and downward.
     _, _, (flared,) = boxed("CONE", "0,0", "1", "T", "2", "-3")
@@ -453,7 +453,7 @@ def test_cone_to_a_point_or_a_top_radius() -> None:
 
 def test_a_top_radius_must_be_a_number_not_below_zero() -> None:
     h, _, (m,) = boxed("CONE", "0,0", "3", "T", "wide", "-1", "0", "4")
-    assert h.messages()[:2] == ["The radius must be a number.", "The radius cannot be negative."]
+    assert h.messages()[:2] == ["Type a number zero or greater."] * 2
     assert m.volume == pytest.approx(12 * math.pi)
 
 
@@ -715,7 +715,7 @@ def test_revolve_says_why_it_left_profiles() -> None:
     h.run("REVOLVE", "0,0", "0,0", "0,1", "cero", "0", "45")
     assert h.messages()[-3:] == [
         "The axis needs two different points.",
-        "The angle must be a number.",
+        "Type a number.",
         "The angle cannot be zero.",
     ]
     (eighth,) = solids_of(document)

@@ -55,6 +55,7 @@ def rectangular_array(ctx: CommandContext) -> CommandScript:
                 tr("Specify distance between rows"),
                 default=ctx.remembered.get("ARRAY_ROW_SPACING", 1.0),
                 signed=True,
+                measure="length",
             )
             if row_spacing == 0:
                 ctx.message(tr("Spacing must be nonzero."))
@@ -64,6 +65,7 @@ def rectangular_array(ctx: CommandContext) -> CommandScript:
                 tr("Specify distance between columns"),
                 default=ctx.remembered.get("ARRAY_COLUMN_SPACING", 1.0),
                 signed=True,
+                measure="length",
             )
             if column_spacing == 0:
                 ctx.message(tr("Spacing must be nonzero."))

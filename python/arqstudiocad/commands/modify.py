@@ -591,6 +591,7 @@ def _offset_settings(ctx: CommandContext, memory: dict[str, Any]) -> CommandScri
         answer = yield ctx.number(
             tr("Specify offset distance"),
             default="T" if distance is None else distance,
+            measure="length",
             options=[
                 Option("T", tr("Through")),
                 Option("E", tr("Erase")),

@@ -63,7 +63,9 @@ def grid(ctx: CommandContext) -> CommandScript:
         Option("A", tr("Aspect")),
     ]
     spacing = settings.grid_spacing[0]
-    answer = yield ctx.number(tr("Specify grid spacing(X) or"), spacing, zero=True, options=options)
+    answer = yield ctx.number(
+        tr("Specify grid spacing(X) or"), spacing, zero=True, options=options, measure="length"
+    )
     changed: CadGridSnap | None = None
     if isinstance(answer, float):
         changed = settings.replace(grid=True, grid_spacing=(answer, answer))
@@ -94,8 +96,12 @@ def grid(ctx: CommandContext) -> CommandScript:
             ctx.message(tr("The Aspect option is not available while the snap is isometric."))
             return
         across, up = settings.grid_spacing
-        across = yield ctx.number(tr("Specify the horizontal spacing(X)"), across, zero=True)
-        up = yield ctx.number(tr("Specify the vertical spacing(Y)"), up, zero=True)
+        across = yield ctx.number(
+            tr("Specify the horizontal spacing(X)"), across, zero=True, measure="length"
+        )
+        up = yield ctx.number(
+            tr("Specify the vertical spacing(Y)"), up, zero=True, measure="length"
+        )
         assert isinstance(across, float) and isinstance(up, float)
         changed = settings.replace(grid=True, grid_spacing=(across, up))
     if changed is not None:
@@ -104,7 +110,7 @@ def grid(ctx: CommandContext) -> CommandScript:
 
 def _spacing(ctx: CommandContext, message: str, now: float) -> Generator[Prompt, Any, float]:
     """A spacing above zero."""
-    value = yield ctx.number(message, now)
+    value = yield ctx.number(message, now, measure="length")
     assert isinstance(value, float)
     return value
 
@@ -123,7 +129,7 @@ def snap(ctx: CommandContext) -> CommandScript:
     ]
     across, up = settings.snap_spacing
     now = up if settings.isometric else across
-    answer = yield ctx.number(tr("Specify snap spacing or"), now, options=options)
+    answer = yield ctx.number(tr("Specify snap spacing or"), now, options=options, measure="length")
     changed: CadGridSnap | None = None
     if isinstance(answer, float):
         changed = settings.replace(snap=True, snap_spacing=(answer, answer))
@@ -147,7 +153,10 @@ def snap(ctx: CommandContext) -> CommandScript:
             changed = settings.replace(isometric=True, snap_spacing=(across, up))
         else:
             spacing = yield ctx.number(
-                tr("Specify snap spacing or"), across, options=[Option("A", tr("Aspect"))]
+                tr("Specify snap spacing or"),
+                across,
+                options=[Option("A", tr("Aspect"))],
+                measure="length",
             )
             if spacing == "A":
                 across = yield from _spacing(ctx, tr("Specify horizontal spacing"), across)

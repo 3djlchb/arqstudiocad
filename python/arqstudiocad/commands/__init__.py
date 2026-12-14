@@ -172,9 +172,14 @@ class Prompt:
     #: amount is sent measured from ANGBASE, counterclockwise, an
     #: orientation from East (ADR 0053 D5).
     amount: bool = False
-    #: A distance or angle prompt's default, as sent on Enter: exact,
-    #: whatever its shown text rounds (``default``).
+    #: A distance, angle or measured number prompt's default, as sent on
+    #: Enter: exact, whatever its shown text rounds (``default``).
     value: float | None = None
+    #: A number prompt's: what its number measures, which it is shown and
+    #: typed in: a plain number (a count, a scale, an area), a length (a
+    #: fillet radius, a spacing), an angle's size (a chamfer angle) or a
+    #: direction (a block's rotation), in the drawing's units (ADR 0053).
+    measure: Literal["number", "length", "angle", "direction"] = "number"
 
     @property
     def picks(self) -> bool:
@@ -199,6 +204,8 @@ class Prompt:
         else as it is."""
         if self.value is None or not math.isfinite(self.value):
             return self.default
+        if self.kind == "number":
+            return self._measured_text(self.value, units)
         if self.kind == "distance":
             return units.length_text(self.value)
         if self.kind != "angle":
@@ -208,6 +215,28 @@ class Prompt:
             # size, signed as ANGDIR turns.
             return units.angle_text(-self.value if units.clockwise else self.value, direction=False)
         return units.angle_text(self.value)
+
+    def _measured_text(self, value: float, units: CadUnits) -> str | None:
+        """A number prompt's default as what it measures writes it."""
+        if self.measure == "length":
+            return units.length_text(value)
+        if self.measure == "angle":
+            return units.angle_text(value, direction=False)
+        if self.measure == "direction":
+            return units.angle_text(value)
+        return self.default
+
+    def read(self, typed: str, units: CadUnits) -> float | None:
+        """A number prompt's ``typed`` answer, read as what it measures
+        is: a length or an angle in the drawing's units, radians for an
+        angle; None if it is not one."""
+        if self.measure == "length":
+            return units.parse_length(typed)
+        if self.measure == "angle":
+            return units.parse_angle(typed, direction=False)
+        if self.measure == "direction":
+            return units.parse_angle(typed)
+        return _number(typed)
 
 
 @dataclass(frozen=True, slots=True)
@@ -600,15 +629,27 @@ class CommandContext:
         zero: bool = False,
         signed: bool = False,
         options: Sequence[Option] = (),
+        measure: Literal["number", "length", "angle", "direction"] = "number",
     ) -> Prompt:
-        """A prompt for a number greater than zero that is not a distance
-        (an area), only typed; or zero too, when ``zero`` (a fillet radius,
-        where zero means none); or any number, when ``signed`` (an
-        elevation). Yield it to get a float, or the key of one of
-        ``options``; ``default`` may be one of their keys (OFFSET's
-        ``<Through>``)."""
-        shown = default if isinstance(default, str) or default is None else f"{default:.10g}"
-        return Prompt(message, "number", tuple(options), shown, zero=zero, signed=signed)
+        """A prompt for a number greater than zero, only typed; or zero
+        too, when ``zero`` (a fillet radius, where zero means none); or any
+        number, when ``signed`` (an elevation). Yield it to get a float, or
+        the key of one of ``options``; ``default`` may be one of their keys
+        (OFFSET's ``<Through>``). A ``measure`` other than a plain number
+        is shown and typed in the drawing's units: a length, or an angle's
+        size or a direction, in radians (ADR 0053)."""
+        exact = None if isinstance(default, str) or default is None else float(default)
+        shown = default if isinstance(default, str) or default is None else f"{exact:.10g}"
+        return Prompt(
+            message,
+            "number",
+            tuple(options),
+            shown,
+            zero=zero,
+            signed=signed,
+            value=exact,
+            measure=measure,
+        )
 
     def entity(
         self,
@@ -1074,7 +1115,11 @@ class CommandRunner:
         if key is not None:
             self._advance(lambda script: script.send(key))
             return
-        number = _number(typed) if typed else None
+        if not text and prompt.value is not None:
+            # Enter: the default as it is, not as its text rounds it.
+            number: float | None = prompt.value
+        else:
+            number = prompt.read(typed, self._units()) if typed else None
         if number is None or not math.isfinite(number):
             least_ok = False
         elif prompt.signed:
