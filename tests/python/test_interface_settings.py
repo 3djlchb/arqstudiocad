@@ -6,7 +6,8 @@ workspace and shown at once."""
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QSettings, Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QDialog
 from pytestqt.qtbot import QtBot
 from test_commands import FakeUi, harness
@@ -34,6 +35,7 @@ from arqstudiocad.workspaces import (
     RibbonTab,
     arranged_tab,
     builtin_workspaces,
+    group_order,
     placed_buttons,
     tab_arrangement,
 )
@@ -76,8 +78,27 @@ def test_an_arrangement_moves_buttons_within_the_tab_only() -> None:
     assert group_of(shown, "modify").dropdown("menu:array") is None
     assert "PROPERTIES" not in group_of(shown, "layers").commands
     assert group_of(shown, "layers").commands == group_of(HOME, "layers").commands
-    # Buttons left out come last in their own group, as the discipline's.
-    assert [g.name for g in shown.groups] == [g.name for g in HOME.groups]
+    # The groups it names in its order, those it leaves out after, as the tab's.
+    named = ["draw", "modify", "layers"]
+    assert [g.name for g in shown.groups] == named + [
+        g.name for g in HOME.groups if g.name not in named
+    ]
+
+
+def test_an_arrangement_orders_the_tab_s_groups() -> None:
+    """Groups move as a whole within their tab (maintainer, 2026-12-14)."""
+    names = [group.name for group in HOME.groups]
+    flipped = tuple(reversed(tab_arrangement(HOME)))
+    shown = arranged_tab(HOME, flipped)
+    assert [g.name for g in shown.groups] == list(reversed(names))
+    for group in shown.groups:
+        assert group == group_of(HOME, group.name), "each group whole, as it was"
+    assert group_order(HOME, (("modify", ()), ("modify", ()), ("nope", ()))) == (
+        "modify",
+        *(n for n in names if n != "modify"),
+    ), "once each, unknown ignored, those left out after in the tab's order"
+    assert [g for g, _ in placed_buttons(HOME, flipped)] == list(reversed(names))
+    assert group_order(HOME, ()) == tuple(names)
 
 
 def test_a_moved_button_keeps_its_size_panel_title_and_width() -> None:
@@ -210,6 +231,57 @@ def test_buttons_move_within_their_group_and_to_its_neighbours(qtbot: QtBot) -> 
     assert dict(page.choices().arrangements["home"])["draw"][-1] == draw[0]
     page.reset_button.click()
     assert page.choices().arrangements["home"] == tab_arrangement(HOME)
+
+
+def test_groups_move_whole_within_their_tab(qtbot: QtBot) -> None:
+    """A group chosen moves left or right with its buttons, in every tab
+    (maintainer, 2026-12-14); a button chosen still moves as before."""
+    window = make_window(qtbot)
+    dialog = make_dialog(qtbot, window)
+    page = dialog.ribbon_tabs
+    names = [group.name for group in HOME.groups]
+    dialog.show()
+    tree = page.button_tree
+    modify = tree.topLevelItem(1)
+    assert modify is not None
+    QTest.mouseClick(
+        tree.viewport(), Qt.MouseButton.LeftButton, pos=tree.visualItemRect(modify).center()
+    )
+    assert page.current_group == "modify", "a click chooses a group"
+    assert modify.isSelected()
+    page.choose_group("draw")
+    assert page.current_group == "draw" and page.current_button is None
+    assert page.preview_group() == "draw", "lit in the preview"
+    assert not page.left_button.isEnabled(), "already first"
+    assert not page.previous_button.isEnabled() and not page.next_button.isEnabled()
+    page.right_button.click()
+    order = [g for g, _ in page.choices().arrangements["home"]]
+    assert order == [names[1], "draw", *names[2:]]
+    assert page.current_group == "draw", "the moved group stays chosen"
+    assert page.preview_groups() == order, "the preview follows"
+    assert dict(page.choices().arrangements["home"])["draw"] == group_of(HOME, "draw").commands
+    page.left_button.click()
+    assert [g for g, _ in page.choices().arrangements["home"]] == names
+    page.choose_group(names[-1])
+    assert not page.right_button.isEnabled(), "already last"
+    page.left_button.click()
+    assert [g for g, _ in page.choices().arrangements["home"]][-2] == names[-1]
+    # Every tab, the View tab's too.
+    page.tab_list.setCurrentRow(4)
+    view = [group.name for group in VIEW.groups]
+    page.choose_group(view[0])
+    page.right_button.click()
+    assert [g for g, _ in page.choices().arrangements["view"]][:2] == [view[1], view[0]]
+    page.reset_button.click()
+    assert page.choices().arrangements["view"] == tab_arrangement(VIEW)
+
+
+def test_the_ribbon_shows_the_groups_in_the_user_s_order(qtbot: QtBot) -> None:
+    window = make_window(qtbot)
+    flipped = tuple(reversed(tab_arrangement(HOME)))
+    window.workspaces.set_tab_arrangement("cad", "home", flipped)
+    shown = [widget.group.name for widget in ribbon(window).tab_groups("home")]
+    assert shown == [group.name for group in reversed(HOME.groups)]
 
 
 def test_ok_gives_the_choices_and_cancel_none(

@@ -58,7 +58,13 @@ buttons, panels and controls. A button can:
 - go to the group before or after it in the same tab, as the last button
   of the group before or the first of the group after.
 
-**A button never leaves its tab.** Buttons are not added, removed or hidden
+A **group** can also be chosen and moved left or right within its tab, with
+all its buttons, in every tab *(maintainer, 2026-12-14)*. The arrangement
+already lists the groups in order, so the settings saved before keep
+working: a group it leaves out (one added since) comes last, an unknown one
+is ignored (`group_order`). The chosen group is outlined in the preview.
+
+**A button never leaves its tab, nor does a group.** Buttons are not added, removed or hidden
 here. Reset Tab puts the tab back as the discipline has it. A preview shows
 the tab's groups with their buttons' icons.
 
