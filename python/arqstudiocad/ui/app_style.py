@@ -57,9 +57,8 @@ class AppStyle(QProxyStyle):
         sub: QStyle.SubControl,
         widget: QWidget | None = None,
     ) -> QRect:
-        if widget is None:
-            return super().subControlRect(control, option, sub)
-        rect = super().subControlRect(control, option, sub, widget)
+        # Qt takes no widget here; PySide6's stub asks for one.
+        rect = super().subControlRect(control, option, sub, widget)  # type: ignore[arg-type]
         if (
             control == QStyle.ComplexControl.CC_ComboBox
             and sub == QStyle.SubControl.SC_ComboBoxListBoxPopup
