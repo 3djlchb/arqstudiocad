@@ -151,3 +151,50 @@ fn depth_runs_from_near_to_far() {
     let high = depths.iter().copied().fold(f32::NEG_INFINITY, f32::max);
     assert_eq!((low, high), (0.0, 1.0));
 }
+
+#[test]
+fn rounding_without_libm_agrees_with_it() {
+    for v in [
+        0.0, 0.25, 0.5, 0.999_999, 1.0, 1.000_001, 7.5, 1279.0, 1279.4,
+    ] {
+        assert_eq!(super::ceil(v), v.ceil() as usize, "ceil {v}");
+        assert_eq!(super::floor(v), v.floor() as usize, "floor {v}");
+    }
+}
+
+/// The pixels a lone triangle paints on a 4 × 4 canvas.
+fn painted(corners: [(f64, f64); 3]) -> Vec<(usize, usize)> {
+    let canvas = super::Canvas {
+        width: 4,
+        height: 4,
+    };
+    let mut pixels = vec![0u8; 4 * 4 * 4];
+    let mut depth = vec![f32::INFINITY; 4 * 4];
+    let corners = corners.map(|at| (at, 0.5, 1.0));
+    canvas.triangle(&mut pixels, &mut depth, corners, [200, 100, 50], 255);
+    (0..16)
+        .filter(|i| depth[*i].is_finite())
+        .map(|i| (i % 4, i / 4))
+        .collect()
+}
+
+#[test]
+fn a_triangle_paints_the_pixels_whose_centers_it_covers() {
+    // Covering pixel (1, 1)'s center only.
+    assert_eq!(painted([(1.2, 1.2), (1.9, 1.3), (1.4, 1.9)]), vec![(1, 1)]);
+    // Covering no center at all, as most of a curved solid's do.
+    assert!(painted([(1.6, 1.6), (1.9, 1.6), (1.7, 1.9)]).is_empty());
+    // Off the canvas, on any side, or with a corner not a number.
+    assert!(painted([(-3.0, 1.0), (-1.0, 1.0), (-2.0, 3.0)]).is_empty());
+    assert!(painted([(5.0, 1.0), (7.0, 1.0), (6.0, 3.0)]).is_empty());
+    assert!(painted([(1.0, 1.0), (f64::NAN, 1.0), (2.0, 3.0)]).is_empty());
+    // A large one covers every pixel, its rows stepped across.
+    assert_eq!(
+        painted([(-10.0, -10.0), (30.0, -10.0), (-10.0, 30.0)]).len(),
+        16
+    );
+    // Half the canvas, below its diagonal: pixel centers on it count.
+    let half = painted([(0.0, 0.0), (4.0, 4.0), (0.0, 4.0)]);
+    assert_eq!(half.len(), 10, "{half:?}");
+    assert!(half.iter().all(|&(x, y)| x <= y), "{half:?}");
+}

@@ -104,118 +104,164 @@ impl Shade {
             toward[1] + 0.5 * (up[1] - right[1]),
             toward[2] + 0.5 * (up[2] - right[2]),
         ]);
-        let place = |p: Point3| {
+        let along = |p: &Point3| dot([p.x(), p.y(), p.z()], toward);
+        let across = |p: &Point3| {
             let q = [p.x(), p.y(), p.z()];
-            ((dot(q, right), dot(q, up)), dot(q, toward))
+            (dot(q, right), dot(q, up))
         };
-        // Depths along the line of sight, toward the viewer, in f64 until
-        // the scene's range is known.
-        let mut near = f64::NEG_INFINITY;
-        let mut far = f64::INFINITY;
-        let mut reach = |d: f64| {
-            near = near.max(d);
-            far = far.min(d);
-        };
-        let mut face_runs = Vec::new();
-        let mut line_runs = Vec::new();
+        // What is drawn: each entity's faces, then the lines of what has
+        // none.
+        let mut face_items = Vec::new();
+        let mut line_items = Vec::new();
         for entry in entries {
             let own = faces.get(&entry.id);
             for item in own.iter().flat_map(|f| &f.faces) {
-                let f = &item.faces;
-                let vertices: Vec<(Vertex, f64)> = f
-                    .points
-                    .iter()
-                    .zip(&f.normals)
-                    .map(|(&p, n)| {
-                        let (at, d) = place(p);
-                        reach(d);
-                        let facing = dot([n.x(), n.y(), n.z()], light).abs() as f32;
-                        let vertex = Vertex {
-                            at,
-                            depth: 0.0,
-                            light: AMBIENT + DIFFUSE * facing,
-                        };
-                        (vertex, d)
-                    })
-                    .collect();
-                face_runs.push((
-                    FaceRun {
-                        color: item.color,
-                        transparency: entry.style.transparency,
-                        vertices: Vec::new(),
-                        faces: Arc::clone(&item.faces),
-                        bounds: bounds_of(vertices.iter().map(|(v, _)| v.at)),
-                    },
-                    vertices,
-                ));
+                face_items.push((item, entry));
             }
             let Some(lines) = space.get(&entry.id) else {
                 continue;
             };
             let faced = own.map_or(&[][..], |f| f.faced.as_slice());
             for (i, item) in lines.iter().enumerate() {
-                if item.text_box || faced.get(i).copied().unwrap_or(false) {
-                    continue;
+                if !item.text_box && !faced.get(i).copied().unwrap_or(false) {
+                    // A conic's points are worked out: once, for both passes.
+                    line_items.push((item, item.points(), entry));
                 }
-                let points: Vec<(Vertex, f64)> = item
-                    .points()
-                    .iter()
-                    .map(|&p| {
-                        let (at, d) = place(p);
-                        reach(d);
-                        let vertex = Vertex {
-                            at,
-                            depth: 0.0,
-                            light: 1.0,
-                        };
-                        (vertex, d)
-                    })
-                    .collect();
-                line_runs.push((
-                    LineRun {
-                        color: item.color,
-                        transparency: entry.style.transparency,
-                        lineweight: entry.style.lineweight,
-                        points: Vec::new(),
-                        bounds: bounds_of(points.iter().map(|(v, _)| v.at)),
-                    },
-                    points,
-                ));
+            }
+        }
+        // The scene's range along the line of sight, toward the viewer, in
+        // f64: a pass that only reads, so each vertex is then written once,
+        // its depth known (a turn of a shaded orbit does all this again).
+        let mut near = f64::NEG_INFINITY;
+        let mut far = f64::INFINITY;
+        let points = face_items
+            .iter()
+            .flat_map(|(item, _)| &item.faces.points)
+            .chain(line_items.iter().flat_map(|(_, points, _)| points.iter()));
+        // Plain comparisons, a vertex at a time: `f64::max` minds NaN, and
+        // a point is never one.
+        for p in points {
+            let d = along(p);
+            if d > near {
+                near = d;
+            }
+            if d < far {
+                far = d;
             }
         }
         let range = near - far;
-        let depth = |d: f64| {
-            if range > 0.0 && range.is_finite() {
-                ((near - d) / range).clamp(0.0, 1.0) as f32
+        // A multiplication a vertex, not a division.
+        let scale = if range > 0.0 && range.is_finite() {
+            1.0 / range
+        } else {
+            0.0
+        };
+        let depth = |p: &Point3| {
+            if scale > 0.0 {
+                ((near - along(p)) * scale).clamp(0.0, 1.0) as f32
             } else {
                 0.0
             }
         };
-        let settle = |points: Vec<(Vertex, f64)>| {
-            points
-                .into_iter()
-                .map(|(v, d)| Vertex {
-                    depth: depth(d),
-                    ..v
-                })
-                .collect()
-        };
-        Shade {
-            faces: face_runs
-                .into_iter()
-                .map(|(run, vertices)| FaceRun {
-                    vertices: settle(vertices),
-                    ..run
-                })
-                .collect(),
-            lines: line_runs
-                .into_iter()
-                .map(|(run, points)| LineRun {
-                    points: settle(points),
-                    ..run
-                })
-                .collect(),
+        let faces = face_items
+            .into_iter()
+            .map(|(item, entry)| {
+                let f = &item.faces;
+                let mut bounds = Reach::default();
+                let vertices = f
+                    .points
+                    .iter()
+                    .zip(&f.normals)
+                    .map(|(p, n)| {
+                        let at = across(p);
+                        bounds.add(at);
+                        let facing = dot([n.x(), n.y(), n.z()], light).abs() as f32;
+                        Vertex {
+                            at,
+                            depth: depth(p),
+                            light: AMBIENT + DIFFUSE * facing,
+                        }
+                    })
+                    .collect();
+                FaceRun {
+                    color: item.color,
+                    transparency: entry.style.transparency,
+                    vertices,
+                    faces: Arc::clone(&item.faces),
+                    bounds: bounds.bounds(),
+                }
+            })
+            .collect();
+        let lines = line_items
+            .into_iter()
+            .map(|(item, points, entry)| {
+                let mut bounds = Reach::default();
+                let points = points
+                    .iter()
+                    .map(|p| {
+                        let at = across(p);
+                        bounds.add(at);
+                        Vertex {
+                            at,
+                            depth: depth(p),
+                            light: 1.0,
+                        }
+                    })
+                    .collect();
+                LineRun {
+                    color: item.color,
+                    transparency: entry.style.transparency,
+                    lineweight: entry.style.lineweight,
+                    points,
+                    bounds: bounds.bounds(),
+                }
+            })
+            .collect();
+        Shade { faces, lines }
+    }
+}
+
+/// The box of the finite points added to it, kept as plain numbers until
+/// asked for: as [`Bounds2`] of each point and their union, a vertex at a
+/// time, it cost a shaded orbit's turn more than the vertex itself.
+struct Reach {
+    min: (f64, f64),
+    max: (f64, f64),
+}
+
+impl Default for Reach {
+    fn default() -> Self {
+        Reach {
+            min: (f64::INFINITY, f64::INFINITY),
+            max: (f64::NEG_INFINITY, f64::NEG_INFINITY),
         }
+    }
+}
+
+impl Reach {
+    fn add(&mut self, (x, y): (f64, f64)) {
+        if !(x.is_finite() && y.is_finite()) {
+            return;
+        }
+        // Plain comparisons: `f64::min` minds NaN, a branch each.
+        if x < self.min.0 {
+            self.min.0 = x;
+        }
+        if x > self.max.0 {
+            self.max.0 = x;
+        }
+        if y < self.min.1 {
+            self.min.1 = y;
+        }
+        if y > self.max.1 {
+            self.max.1 = y;
+        }
+    }
+
+    fn bounds(&self) -> Option<Bounds2> {
+        let min = Point2::new(self.min.0, self.min.1).ok()?;
+        let max = Point2::new(self.max.0, self.max.1).ok()?;
+        Some(Bounds2::new(min, max))
     }
 }
 
@@ -223,13 +269,6 @@ impl Shade {
 /// CPU and on the GPU alike.
 pub(crate) fn lit(rgb: [u8; 3], light: f32) -> [f32; 3] {
     rgb.map(|c| f32::from(c) * light.clamp(0.0, 1.0))
-}
-
-fn bounds_of(points: impl Iterator<Item = (f64, f64)>) -> Option<Bounds2> {
-    points
-        .filter_map(|(x, y)| Point2::new(x, y).ok())
-        .map(Bounds2::from_point)
-        .reduce(Bounds2::union)
 }
 
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
