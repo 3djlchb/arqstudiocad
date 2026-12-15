@@ -160,6 +160,7 @@ from arqstudiocad.ui.palette_layout import (
     RIGHT,
     STACK,
     TAB,
+    ArrangementWatcher,
     FixedSeparators,
     arrange,
     docked_at,
@@ -481,6 +482,11 @@ class MainWindow(QMainWindow):
         self._palettes_placed = False
         #: Whether a workspace's arrangement kept was put back.
         self.arrangement_restored = False
+        #: The palettes' sizes, places and modes kept soon after each
+        #: change, in the workspace's arrangement (ADR 0058 D8).
+        self.arrangement_watcher = ArrangementWatcher(self, self._keep_arrangement)
+        for watched in self.palette_docks().values():
+            self.arrangement_watcher.watch(watched)
         # Docked palettes change only their side's thickness (ADR 0058 D3).
         self.fixed_separators = FixedSeparators(self)
         self.command_actions.toggle("PALETTES", self._palettes_unpressed, self.any_palette_open)
@@ -1054,6 +1060,7 @@ class MainWindow(QMainWindow):
     def set_side_size(self, side: str, size: int) -> None:
         """Makes ``side`` ``size`` pixels thick."""
         set_thickness(self, side, size)
+        self.arrangement_watcher.poke()
 
     def set_palette_mode(self, dock: QDockWidget, mode: str) -> None:
         """Puts ``dock`` in ``mode``, the others where they are."""
@@ -1123,8 +1130,16 @@ class MainWindow(QMainWindow):
         self._palettes_placed = True
         self.arrangement_restored = True
 
+    def _keep_arrangement(self) -> None:
+        """The window's arrangement kept for the workspace, once the
+        palettes are placed and shown: never one not laid out yet."""
+        if isValid(self) and self._palettes_placed and self.isVisible():
+            self.workspaces.save_state()
+
     def _keep_palette_layout(self) -> None:
-        """The palettes' modes, order and sides into the settings."""
+        """The palettes' modes, order and sides into the settings, and the
+        window's arrangement soon after."""
+        self.arrangement_watcher.poke()
         if self._settings is None:
             return
         self._settings.setValue(
@@ -1143,6 +1158,7 @@ class MainWindow(QMainWindow):
         title bar, its place among them, followed by the dialog."""
         self.panels[key] = dock
         self.auto_hide.add_panel(dock, 200)
+        self.arrangement_watcher.watch(dock)
         if self.dockWidgetArea(dock) == Qt.DockWidgetArea.NoDockWidgetArea:
             self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, dock)
         # Bound methods: disconnected when the window goes.

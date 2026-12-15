@@ -393,6 +393,8 @@ class AutoHide(QObject):
         self._min_widths: dict[QDockWidget, int] = {}
         #: The stacked palettes folded to their title bar.
         self.folded: set[QDockWidget] = set()
+        #: A folded palette's contents' own maximum height, given back.
+        self._content_heights: dict[QDockWidget, int] = {}
         self.open: QDockWidget | None = None
         self._enabled = True
         self.bars: dict[Side, QToolBar] = {}
@@ -464,7 +466,14 @@ class AutoHide(QObject):
             self.open = None
         self.panels.remove(dock)
         self.title_bars.pop(dock)
-        for kept in (self._useful, self.groups, self._sizes, self.rolled, self._min_widths):
+        for kept in (
+            self._useful,
+            self.groups,
+            self._sizes,
+            self.rolled,
+            self._min_widths,
+            self._content_heights,
+        ):
             kept.pop(dock, None)
         self.rolling.discard(dock)
         self.folded.discard(dock)
@@ -606,16 +615,20 @@ class AutoHide(QObject):
             return
         contents = dock.widget()
         bar = self.title_bars[dock]
+        # The contents are made no taller, never hidden: a dock whose
+        # contents are hidden is held to its title's width by Qt, and its
+        # side could be made no wider (maintainer, 2026-12-14).
         if folded:
             self.folded.add(dock)
             if contents is not None:
-                contents.hide()
+                self._content_heights[dock] = contents.maximumHeight()
+                contents.setMaximumHeight(0)
             dock.setMaximumHeight(bar.sizeHint().height() + 2)
         else:
             self.folded.discard(dock)
             dock.setMaximumHeight(WIDGET_SIZE_MAX)
             if contents is not None:
-                contents.show()
+                contents.setMaximumHeight(self._content_heights.pop(dock, WIDGET_SIZE_MAX))
         bar.set_folded(folded)
 
     def _pin_clicked(self, dock: QDockWidget) -> None:

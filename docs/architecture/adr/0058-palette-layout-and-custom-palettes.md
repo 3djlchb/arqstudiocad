@@ -298,6 +298,22 @@ before. The command line stays docked at the bottom.
   there is none, the modes, order and sides kept by Palette Settings are
   used.
 
+### D13 — Kept at once; folding keeps the width *(maintainer, 2026-12-14)*
+
+- **Kept at once.** The window's arrangement is kept in the user's
+  settings for each workspace, as before. That covers each side's
+  thickness, the floating palettes' sizes and places, the modes and the
+  sides.
+  - It is now kept half a second after the palettes stop changing, not
+    only when the program quits. A program stopped some other way loses
+    nothing.
+  - The custom palettes' file keeps only what they hold, the same for
+    every workspace (D8).
+- **Folding keeps the width.** A folded stacked palette keeps its side as
+  wide as it was, and the side can still be made wider or narrower.
+  - Its contents are made no taller, never hidden. Qt holds a dock whose
+    contents are hidden to its title's width.
+
 ## Consequences
 
 - The window's docks are arranged from data: modes, locations, order and

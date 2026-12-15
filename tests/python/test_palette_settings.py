@@ -236,6 +236,26 @@ def test_an_unpinned_palette_is_pinned_to_take_its_mode(qtbot: QtBot) -> None:
 # Folding a stacked palette
 
 
+def test_folded_palettes_keep_their_side_as_wide_and_let_it_widen(qtbot: QtBot) -> None:
+    # Maintainer, 2026-12-14: folded, a stacked palette's side could be
+    # made no wider, held to its title's width.
+    window = roomy_window(qtbot)
+    dialog = dialog_of(window)
+    for name in ("layers", "properties"):
+        dialog.set_mode(name, STACK)
+    settle(qtbot)
+    before = window.side_size(RIGHT)
+    assert before is not None
+    for dock in docked_at(window, RIGHT):
+        window.auto_hide.fold(dock, True)
+    settle(qtbot)
+    assert window.side_size(RIGHT) == before, "as wide as it was"
+    dialog._set_side_size(RIGHT, before + 60)
+    settle(qtbot)
+    assert window.side_size(RIGHT) == before + 60, "and wider still"
+    assert all(d.width() == before + 60 for d in docked_at(window, RIGHT))
+
+
 def test_a_stacked_palette_folds_to_its_title_and_stays_open(qtbot: QtBot) -> None:
     window = make_window(qtbot)
     history, layers = window.history_panel, window.layers_panel
@@ -244,17 +264,17 @@ def test_a_stacked_palette_folds_to_its_title_and_stays_open(qtbot: QtBot) -> No
     assert bar(history).fold.toolTip() == "Collapse"
     bar(history).fold.click()
     contents = history.widget()
-    assert contents is not None and contents.isHidden()
+    assert contents is not None and contents.maximumHeight() == 0, "no taller"
     assert history.maximumHeight() <= bar(history).sizeHint().height() + 2
     assert bar(history).fold.toolTip() == "Expand"
     assert window.palette_open(history), "folded, still open"
     dialog = dialog_of(window)
     assert "history" in checked(dialog)
     bar(history).fold.click()
-    assert not contents.isHidden() and history.maximumHeight() > 1000
+    assert contents.maximumHeight() > 1000 and history.maximumHeight() > 1000
     bar(history).fold.click()
     dialog.set_mode("history", TAB)
-    assert not contents.isHidden(), "a tab opens again"
+    assert contents.maximumHeight() > 1000, "a tab opens again"
     assert bar(history).fold.isHidden()
     dialog.set_mode("layers", STACK)
     assert not bar(layers).fold.isHidden(), "stacked: the arrow"
@@ -457,10 +477,10 @@ def test_the_front_stays_in_front_when_palettes_move(qtbot: QtBot) -> None:
     assert window.properties_panel in docked_at(window, RIGHT), "its tab in front"
 
 
-def roomy_window(qtbot: QtBot) -> MainWindow:
+def roomy_window(qtbot: QtBot, settings: QSettings | None = None) -> MainWindow:
     """A window wide enough for a side to change: with Windows' wider
     fonts, Layers needs 318 pixels and the rest of 1100 leaves 338."""
-    window = make_window(qtbot)
+    window = make_window(qtbot, settings)
     window.resize(1600, 800)
     settle(qtbot)
     return window
@@ -665,3 +685,29 @@ def test_a_palette_made_floating_fits_inside_the_viewport(qtbot: QtBot) -> None:
         place_floating(window, dock, index)
         margin = 40 + 30 * index
         assert viewport.adjusted(margin, margin, -margin, -margin).contains(dock.geometry())
+
+
+def test_what_the_user_leaves_is_kept_without_quitting(qtbot: QtBot, tmp_path: Path) -> None:
+    # Maintainer, 2026-12-14: sizes, modes and sides kept at once, in the
+    # workspace's arrangement, even if the program never quits normally.
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.Format.IniFormat)
+    window = roomy_window(qtbot, settings)
+    dialog = dialog_of(window)
+    dialog.set_mode("properties", STACK)
+    dialog.set_location("history", LEFT)
+    dialog.set_mode("layers", FLOAT)
+    settle(qtbot)
+    window.set_side_size(RIGHT, 380)
+    window.set_side_size(LEFT, 250)
+    window.layers_panel.resize(400, 500)
+    settle(qtbot)
+    assert (window.side_size(RIGHT), window.side_size(LEFT)) == (380, 250)
+    qtbot.waitUntil(lambda: not window.arrangement_watcher.timer.isActive())
+    settings.sync()
+    # No close: as if the program stopped here.
+    again = roomy_window(qtbot, settings)
+    assert again.arrangement_restored
+    assert again.side_size(RIGHT) == 380 and again.side_size(LEFT) == 250
+    assert again.palette_mode(again.properties_panel) == STACK
+    assert again.palette_location(again.history_panel) == LEFT
+    assert again.layers_panel.isFloating() and again.layers_panel.size().toTuple() == (400, 500)
