@@ -119,6 +119,9 @@ keyboard.
   below the control, `maxVisibleItems` rows tall, instead of Fusion's
   popup over the control (delivery 1: `ui/app_style.py`). No list sets its
   own rows; the Predefined Lists tab (D5) is where a list gets others.
+- The list is as wide as its longest row, never narrower than its
+  control: Qt widens only its popup, so a row longer than the control
+  (a color name in Windows' font) was cut short.
 - A test goes through every dropdown of the window and its dialogs, and
   fails on one that opens with more than its rows.
 

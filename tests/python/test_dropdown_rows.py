@@ -40,8 +40,10 @@ def rows_shown(qtbot: QtBot, box: QComboBox) -> int:
     shown = sum(
         1
         for row in range(box.count())
-        if area.contains(view.visualRect(view.model().index(row, column)))
+        if area.top() <= view.visualRect(view.model().index(row, column)).top()
+        and view.visualRect(view.model().index(row, column)).bottom() <= area.bottom()
     )
+    assert view.sizeHintForColumn(column) <= area.width(), f"{box.objectName()}: a row is cut short"
     scrolls = view.verticalScrollBar().maximum() > 0
     rows = [view.visualRect(view.model().index(row, column)) for row in range(box.count())]
     seen = (
@@ -115,6 +117,18 @@ def test_a_dialog_s_long_dropdown_opens_with_ten_rows(qtbot: QtBot, app: QApplic
     assert dialog.insertion in found, "21 insertion units"
     for box in found:
         assert rows_shown(qtbot, box) == DROPDOWN_ROWS
+
+
+def test_a_list_is_as_wide_as_its_longest_row(qtbot: QtBot, app: QApplication) -> None:
+    box = QComboBox()
+    qtbot.addWidget(box)
+    box.addItems([f"Row {n}" for n in range(5)] + ["A layer name far longer than its control"])
+    box.setFixedWidth(60)
+    box.show()
+    rows_shown(qtbot, box)
+    box.showPopup()
+    assert box.view().width() > 60, "the list keeps the control's width"
+    box.hidePopup()
 
 
 def test_the_theme_gives_the_application_its_style(app: QApplication) -> None:
