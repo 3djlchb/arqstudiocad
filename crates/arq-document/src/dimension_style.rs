@@ -43,6 +43,10 @@ pub(crate) struct DimensionStyle {
     pub(crate) outside_horizontal: bool,
     /// DIMTIX: the text always inside.
     pub(crate) text_inside: bool,
+    /// DIMTMOVE: how a text the user moved is placed. 0 moves the
+    /// dimension line with it, 1 joins it to the line with a leader, 2
+    /// leaves it where it was put.
+    pub(crate) text_movement: i16,
     /// DIMTOFL: the dimension line drawn between the extension lines even
     /// when the arrows are outside.
     pub(crate) line_inside: bool,
@@ -129,6 +133,7 @@ impl DimensionStyle {
             inside_horizontal: d.dimtih,
             outside_horizontal: d.dimtoh,
             text_inside: d.dimtix,
+            text_movement: d.dimtmove,
             line_inside: d.dimtofl,
             unit_format: d.dimlunit,
             decimals: d.dimdec,
@@ -192,6 +197,7 @@ impl DimensionStyle {
                 73 => self.inside_horizontal = flag,
                 74 => self.outside_horizontal = flag,
                 174 => self.text_inside = flag,
+                279 => self.text_movement = int,
                 172 => self.line_inside = flag,
                 277 => self.unit_format = int,
                 271 => self.decimals = int,

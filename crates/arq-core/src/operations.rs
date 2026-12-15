@@ -1236,6 +1236,35 @@ impl CadDocument {
         })
     }
 
+    /// Drags grip `index` of dimension `id` to `point` (ADR 0059 D5): an
+    /// extension line's origin (0, 1), the dimension line through one of
+    /// its ends (2, 3) or the text (4), by DIMTMOVE; one GRIP step, its
+    /// block made again.
+    pub fn set_dimension_grip(
+        &mut self,
+        id: EntityId,
+        index: usize,
+        point: Point2,
+    ) -> CadResult<ChangeSet> {
+        self.edit_entities("GRIP", &[id], |doc, _| {
+            Ok(doc.set_dimension_grip(id, index, point)?)
+        })
+    }
+
+    /// What dimension `id` draws with grip `index` at `point`, for the
+    /// grip's preview; changes nothing.
+    pub fn dimension_grip_preview(
+        &self,
+        id: EntityId,
+        index: usize,
+        point: Point2,
+    ) -> CadResult<Vec<arq_document::Shape>> {
+        let doc = self.document();
+        let entity = doc.entity(id).ok_or(CadError::EntityNotFound(id))?;
+        check_unlocked(doc, &entity)?;
+        Ok(doc.dimension_grip_shapes(id, index, point)?)
+    }
+
     /// Puts point `index` of spline `id`, a fit point or a vertex of its own,
     /// at `point` (its grip, its Properties; ADR 0043 D4): one GRIP step.
     pub fn set_spline_point(

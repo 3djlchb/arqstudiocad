@@ -271,6 +271,7 @@ class Drag:
         "array_rect",
         "spline",
         "dimension",
+        "dimension_grip",
         "window",
         "crossing",
     ]
@@ -296,6 +297,9 @@ class Drag:
     #: DIMLINEAR's and DIMALIGNED's (ADR 0059): the dimension so far; the
     #: cursor gives where its line goes.
     dimension: DimensionShape | None = None
+    #: A dimension's grip being dragged (ADR 0059 D5): its index and where
+    #: it is; the cursor moves it as far as from the prompt's base point.
+    grip: tuple[int, tuple[float, float]] | None = None
     #: Selection provenance captured once, rather than queried per mouse move.
     crossing: tuple[tuple[int, CadBounds2], ...] = ()
     polygons: tuple[tuple[int, tuple[tuple[float, float], ...]], ...] = ()

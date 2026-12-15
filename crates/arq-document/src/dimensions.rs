@@ -179,9 +179,10 @@ impl Document {
             let base = dim.base_mut();
             base.block_name = owner.0;
             base.actual_measurement = measurement;
-            if let Some(at) = text_middle
-                && !base.text_user_positioned
-            {
+            // Where the text is drawn, which its grip shows: a moved text
+            // the dimension line follows (DIMTMOVE 0) sits where its style
+            // places it on the line.
+            if let Some(at) = text_middle {
                 base.text_middle_point = at;
             }
         }

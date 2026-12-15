@@ -946,6 +946,7 @@ class Viewport(QWidget):
             "array_rect",
             "spline",
             "dimension",
+            "dimension_grip",
             "window",
             "crossing",
         ):
@@ -2553,9 +2554,12 @@ class Viewport(QWidget):
         """The dimension being placed, following the cursor (ADR 0059): as
         the core will make it, with the current dimension style."""
         dragged, target = self._dragged, self._target
-        if dragged is None or dragged.kind != "dimension" or dragged.dimension is None:
+        if dragged is None or target is None:
             return
-        if target is None:
+        if dragged.kind == "dimension_grip":
+            self._dimension_grip_items(out, text)
+            return
+        if dragged.kind != "dimension" or dragged.dimension is None:
             return
         shape = dragged.dimension
         try:
@@ -2568,6 +2572,24 @@ class Viewport(QWidget):
                 text=shape.text,
                 text_angle=shape.text_angle,
             )
+        except CadError:
+            return  # no dimension there: nothing to show
+        ratio = self.devicePixelRatioF()
+        out.items.extend(Stroke(_logical(path, ratio), text, 1.0) for path in paths)
+
+    def _dimension_grip_items(self, out: Overlay, text: RGBA) -> None:
+        """A dimension's grip being dragged (ADR 0059 D5): the dimension as
+        the grip would leave it, moved as far as the cursor from the base
+        point."""
+        dragged, base, target = self._dragged, self._base, self._target
+        if dragged is None or dragged.grip is None or base is None or target is None:
+            return
+        if not dragged.entity_ids:
+            return
+        index, (gx, gy) = dragged.grip
+        point = (gx + target[0] - base[0], gy + target[1] - base[1])
+        try:
+            paths = self.view.dimension_grip_outlines(dragged.entity_ids[0], index, point)
         except CadError:
             return  # no dimension there: nothing to show
         ratio = self.devicePixelRatioF()

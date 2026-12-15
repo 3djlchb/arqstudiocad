@@ -1717,6 +1717,34 @@ impl CadDocument {
         self.change(|cad| cad.set_spline_point(entity_id, index, point.0))
     }
 
+    /// Drags grip `index` of dimension `entity_id` to `point`: an
+    /// extension line's origin (0, 1), the dimension line through one of
+    /// its ends (2, 3), or its text (4), as DIMTMOVE says; its block made
+    /// again (ADR 0059 D5). A shape that measures nothing is an
+    /// `InvalidGeometryError`.
+    fn set_dimension_grip(
+        &self,
+        entity_id: EntityId,
+        index: usize,
+        point: PyPoint,
+    ) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.set_dimension_grip(entity_id, index, point.0))
+    }
+
+    /// Refuses, as `set_dimension_grip` would, grip `index` of dimension
+    /// `entity_id` at `point`, changing nothing: checked before an edit
+    /// within a group, which a refusal would undo.
+    fn check_dimension_grip(
+        &self,
+        entity_id: EntityId,
+        index: usize,
+        point: PyPoint,
+    ) -> PyResult<()> {
+        self.read(|cad| cad.dimension_grip_preview(entity_id, index, point.0))?
+            .py()?;
+        Ok(())
+    }
+
     /// Spline `entity_id` with its point `index` at `point`, as its grip
     /// leaves it, changing nothing; refused where no spline would be.
     fn spline_with_point(

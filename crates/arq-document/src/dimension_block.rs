@@ -150,6 +150,12 @@ pub(crate) fn generate(cad: &CadDocument, dim: &Dimension, layer: &str) -> Optio
     Some(out)
 }
 
+/// Where `dim`'s dimension line meets its extension lines, first then
+/// second, for a dimension the generator draws.
+pub(crate) fn line_ends(dim: &Dimension) -> Option<[Vector3; 2]> {
+    frame(dim).map(|f| f.d)
+}
+
 fn frame(dim: &Dimension) -> Option<Frame> {
     let (p1, p2, definition, user) = match dim {
         Dimension::Linear(l) => {
@@ -274,6 +280,13 @@ impl Builder<'_> {
             0.0
         };
         let centred = s.text_above == 0;
+        // A text the user moved (DIMTMOVE): it takes no room between the
+        // extension lines, and is inside them when it lies between them.
+        let moved_inside = f
+            .text_at
+            .is_some_and(|at| (0.0..=length).contains(&(at - f.d[0]).dot(&u)));
+        // The dimension line follows a moved text (DIMTMOVE 0).
+        let follows = f.text_at.is_none() || s.text_movement == 0;
 
         // What fits between the extension lines (DIMATFIT 3, best fit).
         let arrows_room = if ticks { 0.0 } else { 2.0 * arrow_size };
@@ -282,7 +295,9 @@ impl Builder<'_> {
         } else {
             arrows_room.max(text_room)
         };
-        let (arrows_in, text_in) = if length >= both || (s.text_inside && length >= arrows_room) {
+        let (arrows_in, text_in) = if f.text_at.is_some() {
+            (length >= arrows_room, moved_inside)
+        } else if length >= both || (s.text_inside && length >= arrows_room) {
             (true, true)
         } else if length >= text_room && !ticks {
             (false, true)
@@ -322,7 +337,8 @@ impl Builder<'_> {
             .as_ref()
             .map(|_| self.place(u, length, width, txt, gap, arrow_size, text_in, arrows_in));
 
-        // Dimension line.
+        // Dimension line, and a moved text's leader (DIMTMOVE 1).
+        let mut leader = None;
         let mut pieces: Vec<(f64, f64)> = Vec::new();
         if ticks {
             pieces.push((-dle, length + dle));
@@ -345,7 +361,12 @@ impl Builder<'_> {
             let at = (t.middle - f.d[0]).dot(&u);
             let half = t.width / 2.0 * t.along.dot(&u).abs()
                 + t.height * ABOVE * perpendicular(t.along).dot(&u).abs();
-            if !text_in && !centred {
+            let n = perpendicular(u);
+            let across = t.width / 2.0 * t.along.dot(&n).abs()
+                + t.height * ABOVE * perpendicular(t.along).dot(&n).abs();
+            let off = (t.middle - f.d[0]).dot(&n).abs();
+            let on_line = off <= across + gap + 1e-9 * (1.0 + length);
+            if !text_in && !centred && follows {
                 // The line runs on under a text placed outside, a gap past
                 // its end.
                 // With the arrows outside too, the piece past the arrow
@@ -364,8 +385,11 @@ impl Builder<'_> {
                     }
                 }
             }
-            if centred {
+            if centred && on_line {
                 pieces = cut(&pieces, at - half - gap, at + half + gap);
+            }
+            if s.text_movement == 1 && !follows && !on_line {
+                leader = Some(self.leader_end(f.d[0] + u * (length / 2.0), t, gap));
             }
         }
         if s.suppress_line[0] {
@@ -386,6 +410,9 @@ impl Builder<'_> {
                 &s.line_linetype,
             );
             self.out.push(EntityType::Line(line));
+        }
+        if let Some(end) = leader {
+            self.line(f.d[0] + u * (length / 2.0), end);
         }
 
         // Arrowheads: each points out of the dimension, or in when outside.
@@ -460,7 +487,11 @@ impl Builder<'_> {
             None if horizontal => Vector3::new(1.0, 0.0, 0.0),
             None => line,
         };
-        if let Some(at) = f.text_at {
+        // Left where it was put (DIMTMOVE 1 and 2); with its line, where
+        // along it it was put (DIMTMOVE 0).
+        if let Some(at) = f.text_at
+            && s.text_movement != 0
+        {
             return Placed {
                 middle: at,
                 along,
@@ -473,7 +504,9 @@ impl Builder<'_> {
         // Outside, past the second arrow: one arrow size from it when the
         // arrows are inside, two when they are outside too, then the gap
         // (as AutoCAD and ProgeCAD place it).
-        let at = if !inside {
+        let at = if let Some(user) = f.text_at {
+            (user - f.d[0]).dot(&u)
+        } else if !inside {
             let past = if arrows_in { 1.0 } else { 2.0 };
             length + past * arrow_size + gap + half_along
         } else {
@@ -495,6 +528,18 @@ impl Builder<'_> {
             along,
             width,
             height,
+        }
+    }
+
+    /// Where a leader from `from` meets text `t`: the nearer of its two
+    /// ends, `gap` beyond it.
+    fn leader_end(&self, from: Vector3, t: &Placed, gap: f64) -> Vector3 {
+        let reach = t.along * (t.width / 2.0 + gap);
+        let (a, b) = (t.middle - reach, t.middle + reach);
+        if (a - from).length() <= (b - from).length() {
+            a
+        } else {
+            b
         }
     }
 
