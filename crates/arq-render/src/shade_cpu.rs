@@ -44,6 +44,7 @@ pub(crate) fn paint(
     let opacity = |t| if style.transparency { alpha(t) } else { 255 };
     let pixels = pixmap.data_mut();
     let canvas = Canvas { width, height };
+    let mut on_screen: Vec<(f64, f64)> = Vec::new();
     // Opaque faces, writing the depth.
     for run in shade
         .faces
@@ -54,10 +55,14 @@ pub(crate) fn paint(
             continue;
         }
         let rgb = ink(run.color, style.background);
+        // Each vertex placed on screen once: it is the corner of several
+        // triangles.
+        on_screen.clear();
+        on_screen.extend(run.vertices.iter().map(screen));
         for t in &run.faces.triangles {
             let corners = t.map(|i| {
                 let v = &run.vertices[i as usize];
-                (screen(v), v.depth, v.light)
+                (on_screen[i as usize], v.depth, v.light)
             });
             canvas.triangle(pixels, &mut depth, corners, rgb, 255);
         }
@@ -132,10 +137,12 @@ pub(crate) fn paint(
         }
         let rgb = ink(run.color, style.background);
         let a = opacity(run.transparency);
+        on_screen.clear();
+        on_screen.extend(run.vertices.iter().map(screen));
         for t in &run.faces.triangles {
             let corners = t.map(|i| {
                 let v = &run.vertices[i as usize];
-                (screen(v), v.depth, v.light)
+                (on_screen[i as usize], v.depth, v.light)
             });
             canvas.triangle(pixels, &mut depth, corners, rgb, a);
         }
@@ -203,33 +210,47 @@ impl Canvas {
         alpha: u8,
     ) {
         let [(a, za, la), (b, zb, lb), (c, zc, lc)] = corners;
+        let (w, h) = (f64::from(self.width), f64::from(self.height));
+        // Plain comparisons, not `f64::min`, whose care for NaN costs a
+        // branch each: a NaN corner is let go by the finite test below.
+        let least = |p: f64, q: f64| if p < q { p } else { q };
+        let most = |p: f64, q: f64| if p > q { p } else { q };
+        let min_x = least(least(a.0, b.0), c.0);
+        let max_x = most(most(a.0, b.0), c.0);
+        let min_y = least(least(a.1, b.1), c.1);
+        let max_y = most(most(a.1, b.1), c.1);
+        // Pixels whose centers x + 0.5 lie in [min, max]. Most triangles of
+        // a curved solid cover no center at all: they are let go here,
+        // first, before anything else is worked out.
+        let (right, bottom) = (least(max_x - 0.5, w - 1.0), least(max_y - 0.5, h - 1.0));
+        let (left, top) = (most(min_x - 0.5, 0.0), most(min_y - 0.5, 0.0));
+        if !(left <= right && top <= bottom) {
+            return;
+        }
+        let (x0, x1) = (ceil(left), floor(right));
+        let (y0, y1) = (ceil(top), floor(bottom));
+        if x0 > x1 || y0 > y1 {
+            return;
+        }
         let finite = [a, b, c].iter().all(|p| p.0.is_finite() && p.1.is_finite());
         let area = edge(a, b, c);
         if !finite || area.abs() < 1e-12 {
             return;
         }
-        let (w, h) = (f64::from(self.width), f64::from(self.height));
-        let min_x = a.0.min(b.0).min(c.0);
-        let max_x = a.0.max(b.0).max(c.0);
-        let min_y = a.1.min(b.1).min(c.1);
-        let max_y = a.1.max(b.1).max(c.1);
-        // Pixels whose centers x + 0.5 lie in [min, max].
-        let x0 = (min_x - 0.5).ceil().max(0.0);
-        let x1 = (max_x - 0.5).floor().min(w - 1.0);
-        let y0 = (min_y - 0.5).ceil().max(0.0);
-        let y1 = (max_y - 0.5).floor().min(h - 1.0);
-        if x0 > x1 || y0 > y1 {
-            return;
-        }
         let rgb = (rgb, [la, lb, lc]);
         let row = self.width as usize;
         let alpha_u16 = u16::from(alpha);
-        for y in y0 as usize..=y1 as usize {
+        let inverse = 1.0 / area;
+        // The edge functions step by a constant a pixel to the right.
+        let (step_a, step_b) = (-(c.1 - b.1), -(a.1 - c.1));
+        for y in y0..=y1 {
             let py = y as f64 + 0.5;
-            for x in x0 as usize..=x1 as usize {
-                let p = (x as f64 + 0.5, py);
-                let wa = edge(b, c, p) / area;
-                let wb = edge(c, a, p) / area;
+            let first = (x0 as f64 + 0.5, py);
+            let (mut ea, mut eb) = (edge(b, c, first), edge(c, a, first));
+            for x in x0..=x1 {
+                let (wa, wb) = (ea * inverse, eb * inverse);
+                ea += step_a;
+                eb += step_b;
                 let wc = 1.0 - wa - wb;
                 if wa < 0.0 || wb < 0.0 || wc < 0.0 {
                     continue;
@@ -246,19 +267,35 @@ impl Canvas {
                 if alpha == 255 {
                     depth[i] = z;
                     for k in 0..3 {
-                        pixel[k] = color[k].round() as u8;
+                        // Rounded as `round` does for these, without a call.
+                        pixel[k] = (color[k] + 0.5) as u8;
                     }
                     pixel[3] = 255;
                 } else {
                     let inv = 255 - alpha_u16;
                     for k in 0..3 {
-                        let s = color[k].round() as u16;
+                        let s = (color[k] + 0.5) as u16;
                         pixel[k] = ((u16::from(pixel[k]) * inv + s * alpha_u16 + 127) / 255) as u8;
                     }
                 }
             }
         }
     }
+}
+
+/// The least integer at or above `v`, which lies between 0 and the
+/// canvas's size: one `i32` conversion, where `f64::ceil` is a call into
+/// libm on the floor's CPU target and an `f64` to `usize` conversion a
+/// branchy sequence, each a few times a triangle.
+fn ceil(v: f64) -> usize {
+    let t = v as i32;
+    (t + i32::from(f64::from(t) < v)) as usize
+}
+
+/// The greatest integer at or below `v`, which lies between 0 and the
+/// canvas's size, as [`ceil`].
+fn floor(v: f64) -> usize {
+    (v as i32) as usize
 }
 
 /// Twice the signed area of `a, b, c`.
