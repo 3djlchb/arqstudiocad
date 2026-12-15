@@ -129,6 +129,14 @@ array or a dynamic block.
   own data.
 - **Output:** the dependent's new state, or an error. It edits nothing
   itself; the document writes what it returns, inside the change (D2).
+- **Since the first real evaluator** (ADR 0059 D4, 2026-12-15):
+  - it also reads what the change has touched so far, since the
+    drawing's own record (the samples' last points) seldom says whether
+    an object or the dependent moved;
+  - it may return its association as it is to be kept (a reference
+    dropped, a place along an object written again), or that nothing
+    changed;
+  - an evaluator may decline a link, which is then kept as read.
 - **Where:**
   - evaluators are kept by kind in the document, Rust only;
   - there are no Python evaluators: the core never calls Python (the

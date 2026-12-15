@@ -1429,6 +1429,17 @@ impl CadDocument {
         Ok(changes)
     }
 
+    /// Sets DIMASSOC (ADR 0059 D4), in one undo step: 2 associative, 1
+    /// non-associative, 0 exploded; anything else refused.
+    pub fn set_dimension_associativity(&mut self, value: i16) -> CadResult<ChangeSet> {
+        let ((), changes) =
+            self.transact(
+                "DIMASSOC",
+                |doc| Ok(doc.set_dimension_associativity(value)?),
+            )?;
+        Ok(changes)
+    }
+
     /// Sets the current lineweight (CELWEIGHT), which what is drawn next
     /// takes, in one undo step: `ByLayer`, `ByBlock`, `Default` or a
     /// standard value as layers show it (`"0.25 mm"`).

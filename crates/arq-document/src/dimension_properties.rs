@@ -85,6 +85,8 @@ pub struct DimensionProperties {
     /// Whether the first and second extension lines are drawn (DIMSE1,
     /// DIMSE2 off).
     pub extension_lines: [bool; 2],
+    /// Whether it follows the objects it measures (ADR 0059 D4).
+    pub associative: bool,
 }
 
 /// One property of a dimension to change.
@@ -226,6 +228,7 @@ impl Document {
             text_movement: style.text_movement,
             arrows: [arrow_name(first), arrow_name(second)],
             extension_lines: [!style.suppress_ext[0], !style.suppress_ext[1]],
+            associative: self.is_associative(id),
         })
     }
 

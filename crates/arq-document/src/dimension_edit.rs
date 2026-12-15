@@ -149,6 +149,49 @@ fn apply(dim: &mut Dimension, edit: &DimensionEdit) -> DocumentResult<()> {
     Ok(())
 }
 
+/// Moves `dim`'s measured points to `first` and `second`, those given, as
+/// an associative dimension follows its objects (ADR 0059 D4): a linear
+/// dimension's line moves with the point nearer to it, its shorter
+/// extension line keeping its length; an aligned one's stays as far from
+/// its points. A text the user placed moves as the line does. Refused for
+/// a dimension that would measure nothing.
+pub(crate) fn follow(
+    dim: &mut Dimension,
+    first: Option<Point2>,
+    second: Option<Point2>,
+) -> DocumentResult<()> {
+    let before = line_ends(dim);
+    let mut edit = DimensionEdit {
+        first,
+        second,
+        ..DimensionEdit::default()
+    };
+    if let Dimension::Linear(l) = dim {
+        let n = Vector3::new(-l.rotation.sin(), l.rotation.cos(), 0.0);
+        let lift = |p: Vector3| (l.definition_point - p).dot(&n);
+        let (a, b) = (lift(l.first_point), lift(l.second_point));
+        let (from, to) = if a.abs() <= b.abs() {
+            (l.first_point, first)
+        } else {
+            (l.second_point, second)
+        };
+        if let Some(to) = to {
+            let moved = Vector3::new(to.x(), to.y(), from.z) - from;
+            edit.line = plan(l.definition_point + n * moved.dot(&n));
+        }
+    }
+    apply(dim, &edit)?;
+    let after = line_ends(dim);
+    let base = dim.base_mut();
+    if base.text_user_positioned
+        && let (Some([a0, b0]), Some([a1, b1])) = (before, after)
+    {
+        let shift = ((a1 - a0) + (b1 - b0)) * 0.5;
+        base.text_middle_point = base.text_middle_point + Vector3::new(shift.x, shift.y, 0.0);
+    }
+    Ok(())
+}
+
 /// The direction of `dim`'s dimension line.
 fn line_direction(dim: &Dimension) -> Option<Vector3> {
     let [a, b] = line_ends(dim)?;

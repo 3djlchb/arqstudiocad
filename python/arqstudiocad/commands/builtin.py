@@ -28,7 +28,11 @@ from arqstudiocad.commands.blocks import BLOCK_COMMANDS, close_block_editor, sav
 from arqstudiocad.commands.breaking import BREAK_COMMAND
 from arqstudiocad.commands.budget import BUDGET_COMMANDS
 from arqstudiocad.commands.corners import CORNER_COMMANDS
-from arqstudiocad.commands.dimensioning import DIMALIGNED_COMMAND, DIMLINEAR_COMMAND
+from arqstudiocad.commands.dimensioning import (
+    DIMALIGNED_COMMAND,
+    DIMASSOC_COMMAND,
+    DIMLINEAR_COMMAND,
+)
 from arqstudiocad.commands.draw import DRAW_COMMANDS
 from arqstudiocad.commands.ellipse import ELLIPSE_COMMAND
 from arqstudiocad.commands.grid import GRID_COMMANDS
@@ -521,6 +525,7 @@ def builtin_registry() -> CommandRegistry:
             SPLINE_COMMAND,
             DIMLINEAR_COMMAND,
             DIMALIGNED_COMMAND,
+            DIMASSOC_COMMAND,
             *MODIFY_COMMANDS,
             STRETCH_COMMAND,
             BREAK_COMMAND,

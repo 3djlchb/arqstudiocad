@@ -130,5 +130,23 @@ def _object_ends(
         ctx.message(tr("Select a line or an arc."))
 
 
+def dimassoc(ctx: CommandContext) -> CommandScript:
+    """DIMASSOC (ADR 0059 D4), as AutoCAD's system variable, kept in the
+    drawing: 2 makes dimensions associative, 1 non-associative, 0 exploded.
+    One undo step; dimensions already made keep what they are."""
+    document = ctx.document()
+    while True:
+        value = yield ctx.number(
+            tr("Enter new value for DIMASSOC"),
+            default=document.dimension_associativity,
+            zero=True,
+        )
+        if value in (0, 1, 2):
+            break
+        ctx.message(tr("DIMASSOC is 0 (exploded), 1 (non-associative) or 2 (associative)."))
+    ctx.session.edit(document, lambda doc: doc.set_dimension_associativity(int(value)))
+
+
 DIMLINEAR_COMMAND = Command("DIMLINEAR", dimlinear, ("DLI",))
 DIMALIGNED_COMMAND = Command("DIMALIGNED", dimaligned, ("DAL",))
+DIMASSOC_COMMAND = Command("DIMASSOC", dimassoc)

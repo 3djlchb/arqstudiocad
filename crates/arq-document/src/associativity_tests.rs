@@ -69,7 +69,7 @@ fn links_are_derived_only_for_kinds_with_an_evaluator() {
     let measured = doc.add_entity(line((0.0, 0.0), (10.0, 0.0)), zero).unwrap();
     let dim = dimension(&mut doc, (0.0, 0.0), (10.0, 0.0));
     let association = associate(&mut doc, dim, &[Handle::new(measured)]);
-    doc.derive_links();
+    doc.clear_evaluators();
     assert!(
         doc.links().is_empty(),
         "no evaluator: kept as read, not followed"
@@ -316,7 +316,12 @@ fn a_reference_changed_twice_undoes_to_its_state_before_the_change() {
 fn an_evaluator_must_give_back_the_same_entity() {
     struct Swaps;
     impl Evaluator for Swaps {
-        fn regenerate(&self, cad: &CadDocument, link: &Link) -> Result<Regenerated, EvaluateError> {
+        fn regenerate(
+            &self,
+            cad: &CadDocument,
+            link: &Link,
+            _touched: &std::collections::BTreeSet<Handle>,
+        ) -> Result<Regenerated, EvaluateError> {
             let mut other = cad.get_entity(link.references[0]).unwrap().clone();
             other.common_mut().handle = link.dependent;
             Ok(Regenerated::Entity(Box::new(other)))

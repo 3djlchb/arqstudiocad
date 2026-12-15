@@ -90,6 +90,11 @@ def dimension_sections(document: CadDocument, entities: Sequence[CadEntityInfo])
     def number(value: object) -> str:
         return format_number(value) if isinstance(value, float) else tr("*Varies*")
 
+    def yes_no(value: object) -> str:
+        if value == VARIES:
+            return tr("*Varies*")
+        return tr("Yes") if value else tr("No")
+
     def text_row(key: str, name: str, shown: str) -> Property:
         return Property(key, name, shown, editable=editable)
 
@@ -117,6 +122,7 @@ def dimension_sections(document: CadDocument, entities: Sequence[CadEntityInfo])
         choice_row("dimension.style", tr("Dim style"), style, [(s, s) for s in styles]),
         text_row("dimension.scale", tr("Dim scale overall"), number(common(lambda d: d.scale))),
         (tr("Measurement"), length(measured)),
+        (tr("Associative"), yes_no(common(lambda d: d.associative))),
         text_row("dimension.text", tr("Text override"), shown_text),
         text_row("dimension.text_x", tr("Text pos X"), length(position[0])),
         text_row("dimension.text_y", tr("Text pos Y"), length(position[1])),
