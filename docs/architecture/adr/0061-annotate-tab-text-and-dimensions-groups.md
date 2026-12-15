@@ -37,9 +37,9 @@ list, with that item's icon and name:
 
 Two buttons with the same list share what they remember.
 
-*Proposed by Claude Code, to confirm:* what the buttons remember is kept
-between sessions, with the workspace's ribbon settings, as the tab order
-is (ADR 0049 D8). A drawing does not carry it.
+What the buttons remember is kept between sessions, with the workspace's
+ribbon settings, as the tab order is (ADR 0049 D8). A drawing does not
+carry it (maintainer, 2026-12-15).
 
 Circle, Arc and the other split buttons stay as they are.
 
