@@ -1,0 +1,99 @@
+The CPU's shaded orbit split across the cores, on the reference machine,
+2026-12-15 (ADR 0057 D8)
+
+LMDE 7, Linux 6.12.121, Intel Core i7-2600 (4 cores, 8 threads), the CPU
+drawing. No GPU step: the GPU tests ran on llvmpipe only
+(ARQ_GPU_BACKEND=vulkan), and there was no nouveau trap. Desktop idle, no
+browser.
+
+Why: after feature/shaded-orbit (#445), one thread, an orbit step in
+Shaded of 400 curved solids still took about 200 ms here, not
+interactive (reference-machine/2026-12-15/shaded-orbit.txt). The next
+step decided there was to use the four cores, with std::thread::scope
+and no new dependency.
+
+What changed (feature/shaded-threads), in arq-render only:
+- A small module, parts.rs, splits work over scoped threads, one per
+  thread the system reports. It does so only when there is enough work:
+  at least 20,000 vertices per part. The parts come back in order.
+- Shade::new works out the depth range and then the vertices in parts
+  of about the same number of vertices: faces and lines apart.
+- The CPU's shaded pass paints its faces, opaque and then translucent,
+  in bands of rows, one band per thread. A run is skipped in a band its
+  bounds do not reach. The lines stay on one thread, between the two.
+- The result is the same byte for byte, however many parts or bands. A
+  pixel's triangles are painted in the same order in any band, and the
+  parts' runs are put back in order. Tests check it for several splits.
+
+Found on the way: the first version joined the parts' runs with
+[Vec<FaceRun>]::concat, which clones each run. So every vertex was copied
+again on the calling thread, and a turn gained only 102 -> 93 ms (perf:
+memcpy in Shade's own frame, page faults up eleven times). The runs are
+now moved out of their parts instead. That first version is not in the
+series below.
+
+How: tools/shaded_measure.py as on 2026-12-14, with 400 curved solids at
+1280x800, the first triangulation, the cached rebuild, and 24 orbit
+steps in Shaded and in 3D wireframe. Main (f80e90a, #445 merged) and the
+branch (bc755da) alternate, three runs each. The script's "Machine:"
+line is left out.
+
+                                    main f80e90a              branch bc755da
+                                 run 1  run 2  run 3    run 1  run 2  run 3
+  First Shaded scene (ms)         2942   2849   2907     2811   2801   2792
+  Again, from the cache             102     98     96       60     60     59
+  Orbit in Shaded, median        199.5  228.4  201.9     99.0  100.9  102.2
+  Orbit in Shaded, worst         271.7  258.5  267.5    108.4  108.6  106.2
+  Orbit in 3D wireframe, median   22.4   22.5   22.7     23.9   24.4   25.0
+
+  Medians: an orbit step 201.9 -> 100.9 ms (**0.500**); the worst 267.5
+  -> 108.4 ms; the cached rebuild 98 -> 60 ms. Triangulating is
+  unchanged, as it should be.
+
+The wireframe's step looked about 2 ms slower in that series. There, it
+runs right after the Shaded orbit in the same process. On its own
+(wire_only.py, 48 steps with turn and render, three rounds alternated)
+it is the same: main 26.2, 25.8, 25.5 ms; branch 25.3, 26.8, 26.2 ms. No
+wireframe code changed.
+
+The turn and the drawing apart (orbit_ab.sh, 48 steps, three rounds
+alternated):
+                 turn               render
+  main           92.8  93.5  122.9  91.0  90.8  92.7
+  branch         61.9  63.0   62.9  34.1  33.3  33.9
+The drawing scales with the cores (about 2.7 times). The turn does not
+go below about 62 ms. With a thread count forced for the trial only (not
+in the code): 1 thread 105 ms, 2 threads 69, 4 threads 70, 8 threads
+65. Keeping malloc from returning memory, or a single arena, changed
+nothing (64 ms). A turn reads and writes each vertex once, so beyond
+two threads it waits on memory, not on the cores.
+
+Harnesses, kept outside the repository (SHA-256):
+  threads_series.sh        622083501741f3a420eba8a6bedb3ad0d7bbb35c00c7f8d8c2570039d727e48d
+  orbit_ab.sh              4a622103bd2db50bd34349c3dc37042093268b41cb2099aeb86ab8cb6e544187
+  shaded_orbit_profile.py  405052620a86fbd9cac0e1ad7b632c48e27b2772befa823609d95312ab39e11f
+  turn_only.py             e77a9c1d889bdef18fe5a08f5cb27203d614ce3f7dbdc3bd2d602b6214e80ed7
+  wire_only.py             60243a7ff20916730312724668070c04c7da3c646638bc472db3cb97a4092a30
+
+Verdict: the four cores bring the step to half of main, about 100 ms.
+That is at the interactive line, not clearly under it, with 400 curved
+solids. Since 2026-12-14 the step went 343.9 -> 100.9 ms. The worst
+step is now close to the median (about 108 ms), so the orbit is even.
+What is left is mostly the turn, bound by memory: about 62 of the 100
+ms. Making it smaller means less data per vertex, not more threads. For
+example, f32 screen positions instead of f64 would change the precision
+argument of ADR 0013 D5.3, and needs its own decision.
+
+Checks:
+- arq-render's tests pass (165), the CPU-against-GPU shading comparison
+  among them, on llvmpipe.
+- New tests: parts in order and covering everything, weights shared, no
+  empty part; bands covering each row once; a triangle limited to its
+  band's rows; Shade split into 1, 2, 3, 7 and 64 parts the same; the
+  faces painted in 1, 2, 3, 7, 103 and 500 bands the same image, with
+  opaque and translucent faces and lines. Reaching one row too few in a
+  band's test fails the image test.
+- cargo test --workspace passes on llvmpipe (1585 tests).
+- The Python suite passes offscreen (2435 passed, 3 skipped, the GPU
+  viewport tests left out under the care rules).
+- cargo fmt, clippy -D warnings, ruff and mypy are clean.

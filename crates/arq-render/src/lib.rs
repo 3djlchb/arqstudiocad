@@ -30,6 +30,7 @@ mod linetype;
 mod lineweights;
 mod outline;
 mod overlay;
+mod parts;
 mod raster;
 mod retained;
 mod scene;

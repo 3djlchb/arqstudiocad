@@ -327,6 +327,19 @@ impl Scene {
         self.shading.as_ref().map(|s| s.shade.as_ref())
     }
 
+    /// The shade of a shaded scene worked out again, split into `parts`.
+    #[cfg(test)]
+    pub(crate) fn shade_in_parts(&self, parts: usize) -> Option<Shade> {
+        let (shading, space) = (self.shading.as_ref()?, self.space.as_ref()?);
+        Some(Shade::in_parts(
+            &self.entries,
+            space,
+            &shading.faces,
+            self.view,
+            |_| parts,
+        ))
+    }
+
     /// Works out what depends on every entry, once they changed.
     fn entries_changed(&mut self) {
         self.translucent = any_translucent(&self.entries);
