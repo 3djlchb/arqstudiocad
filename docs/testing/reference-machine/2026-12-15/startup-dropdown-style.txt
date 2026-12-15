@@ -1,0 +1,81 @@
+Start-up: the dropdowns' style off the application, and the package
+folder resolved once, on the reference machine, 2026-12-15
+
+LMDE 7, Linux 6.12.121, Intel Core i7-2600, GeForce GT 730 on nouveau,
+Mesa 25.0.7 (OpenGL 4.3), X11 (Cinnamon) at 1920 x 1080 and 60 Hz.
+A fresh boot, no nouveau trap from start to end (checked before every
+run). The desktop was idle and no browser was open; the series waited
+for the load to fall under 1.5 after the boot.
+
+Why: on 2026-12-14 main showed its window 82 ms later than on
+2026-12-07 (reference-machine/2026-12-14/startup.txt). This is the fix
+that report pointed to. Profiling current main (d26921b) found a larger
+cost, which arrived after that report: ADR 0060 D4's style for dropdowns
+(merged 2026-12-15) was a QProxyStyle written in Python and set as the
+application's style. Qt asked its styleHint thousands of times while
+building the window (8,416 calls in one cProfile), for every widget,
+though only dropdowns need it.
+
+The change (fix/startup-lazy):
+- the application keeps Fusion itself;
+- every dropdown is a Dropdown (ui/app_style.py), which carries the
+  dropdowns' style, DropdownStyle; a test refuses a plain QComboBox in
+  the sources;
+- paths.package_dir is resolved once (functools.cache): every icon's
+  path starts there, about 180 calls at start-up.
+
+Harnesses, kept outside the repository (SHA-256):
+  startup_timing.py       0ae59d218e281c8cba480a7b9d67a4f2c5adfc58eadd2e5be6950385ce54d3b7
+  startup_child.py        d912559f857a3a48328f80c4cf828c09f6ca65e51cd09aebe86e37418a7084f9
+  startup_series_1215.sh  b4e5f069f04bc2abe8aac40850734a107dbffe22e12249f37ceda67a1226b556
+  startup_phases_cpu.py   8df00f3e27d14351fe4c328d65e54e5c03d4ee775bdfdb967dc8fc1ea31ba872
+  variant_cpu.py          b83f370159b9e74ab16b70114b2c943f10eed1689caac8c1a3014af6218e5196
+  variants_series.sh      7e0ff07582f747b52d1e72571b7e9dad13fb17d106f81c797ad0d687082fff34
+  phases_cpu_ab.sh        1e4ccdd4b8238d5ad1e0c78a422734f72598e0dc848b53e542762948386be3f9
+
+(A) Each part alone, on main, with no GPU: the offscreen platform, safe
+mode (CPU), the window built and shown as application.run does. Eight
+rounds, the four variants alternated; medians, ms since the process
+began:
+
+  variant                       imports   window built   shown   total
+  main as it is                   353.8       311.4       48.5   724.0
+  package_dir cached              357.1       296.9       48.0   710.7
+  plain Fusion, no Python style   359.9       237.8       36.8   643.5
+  both                            364.6       220.8       36.9   630.1
+
+The Python style cost about 81 ms, the path lookups about 13 ms.
+
+(B) The branch against main, the same harness, eight rounds alternated:
+
+                    imports   window built   shown   total
+  main d26921b        347.9       305.1       47.8   711.0
+  fix/startup-lazy    348.4       219.4       36.2   609.5
+
+(C) In X on the GT 730: startup_timing.py as on 2026-12-14, five fresh
+starts and one idle opening of a generated 100,000-line drawing per
+run, three rounds alternated. Medians of the three rounds' medians (ms):
+
+                               main   branch   ratio   rounds (main / branch)
+  start -> window             795.1    708.5   0.891   [795.1, 810.0, 786.4] / [711.3, 704.2, 708.5]
+  start -> renderer chosen   1121.1   1031.3   0.920   [1116.9, 1121.1, 1125.6] / [1041.5, 1013.1, 1031.3]
+  start -> survey done       1482.1   1395.0   0.941   [1438.6, 1482.1, 1504.1] / [1430.2, 1395.0, 1384.7]
+  start -> drawing opened    1323.2   1219.3   0.921   [1323.2, 1325.0, 1306.7] / [1231.2, 1219.3, 1212.1]
+  idle: ask -> opened         396.1    389.8   0.984
+  idle: ask -> finished       508.6    502.4   0.988
+  idle: ask -> frame          582.1    572.7   0.984
+
+Verdict: the window shows 87 ms sooner (0.891), in every round, and
+everything after it moves by about as much. Main had grown to 795 ms
+since 2026-12-14 (672.7 ms at 0f451c9), the dropdowns' style most of
+it; with the change it is at 708.5 ms. That is still 36 ms over
+2026-12-14 and 118 ms over 2026-12-07 (590.9 ms), from the other
+interface work merged since. The change leaves the imports as they
+were. Left for later, not tried: importing the dialogs when they
+open, and building the ribbon's combos after the window shows (the
+first combo's popup, about 22 ms).
+
+Checks: the Python suite passes offscreen (2403 passed, 35 skipped,
+the GPU viewport tests left out under the care rules). Three sabotages
+each fail the dropdown tests: a Dropdown without its style, the style
+set on the application again, and a plain QComboBox in a dialog.
