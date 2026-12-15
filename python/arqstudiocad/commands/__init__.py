@@ -42,6 +42,7 @@ from arqstudiocad.i18n import current_language, fold_name, localized_commands, t
 from arqstudiocad.points import (
     SPATIAL_SNAPS,
     PointSyntaxError,
+    dropped_z,
     ortho,
     parse_point,
     parse_point3,
@@ -1146,6 +1147,8 @@ class CommandRunner:
             self._show(prompt)
             return
         drafting.override = None
+        if not prompt.spatial and dropped_z(typed, self._units()) is not None:
+            self.context.message(tr("Z is ignored: this point is on the XY plane."))
         self._send_point(prompt, point)
 
     def _start_helper(self, prompt: Prompt, kind: str) -> None:

@@ -3,12 +3,17 @@
 Angles are in degrees here, the boundary where people type them (ADR 0010);
 counterclockwise from the X axis.
 
-- ``x,y``: absolute;
+- ``x,y``: absolute; ``#x,y`` too, as AutoCAD's Dynamic Input marks it;
 - ``@dx,dy``: relative to the last point; ``@`` alone is the last point;
 - ``@distance<angle``: relative polar;
-- ``distance<angle``: absolute polar (from the origin);
+- ``distance<angle``: absolute polar (from the origin), ``#`` allowed;
+- ``*`` before the coordinates (``*x,y``, ``@*dx,dy``): in the world
+  coordinate system, the only one there is until a UCS;
 - a lone ``distance``: that far from the last point toward the cursor
   (direct distance entry).
+
+On the XY plane a Z typed as ``x,y,z`` is dropped; :func:`dropped_z` says
+when one was, so the command line can say so.
 
 No Qt here: the command window and the viewport both use it.
 """
@@ -96,12 +101,19 @@ def parse_point(
     if not s:
         raise PointSyntaxError(tr("Enter a point."))
     relative = s.startswith("@")
-    if relative:
-        if last is None:
+    absolute = s.startswith("#")
+    if relative or absolute:
+        if relative and last is None:
             raise PointSyntaxError(tr("There is no last point."))
         s = s[1:]
-        if not s:
+        if relative and not s:
+            assert last is not None
             return last
+    # World coordinates: the coordinates typed, there being no UCS yet.
+    world = s.startswith("*")
+    s = s.removeprefix("*")
+    if (absolute or world) and "," not in s and "<" not in s:
+        raise PointSyntaxError(tr("After # or *, type x,y or distance<angle."))
     base = last if relative and last is not None else (0.0, 0.0)
     if "<" in s:
         distance_text, angle_text = s.split("<", 1)
@@ -140,13 +152,24 @@ def parse_point3(text: str, units: CadUnits | None = None) -> tuple[float, float
     Other point prompts retain their existing 2D parsing and drafting rules.
     """
     units = units or CadUnits()
-    parts = text.strip().replace(" ", "").split(",")
+    typed = text.strip().replace(" ", "")
+    parts = typed.removeprefix("#").removeprefix("*").split(",")
     if len(parts) > 3:
         raise PointSyntaxError(tr("A point is x,y or x,y,z."))
-    if len(parts) == 3 and not text.strip().startswith("@"):
+    if len(parts) == 3 and not typed.startswith("@"):
         return (_length(parts[0], units), _length(parts[1], units), _length(parts[2], units))
     x, y = parse_point(text, units=units)
     return (x, y, 0.0)
+
+
+def dropped_z(text: str, units: CadUnits | None = None) -> float | None:
+    """The Z of a point typed as ``x,y,z`` (or ``@dx,dy,dz``) when it is
+    not zero: a point on the XY plane drops it. None otherwise."""
+    parts = text.strip().replace(" ", "").split(",")
+    if len(parts) != 3 or "<" in text:
+        return None
+    z = (units or CadUnits()).parse_length(parts[2])
+    return z if z is not None and z != 0.0 else None
 
 
 def ortho(base: Point, point: Point, axes: tuple[float, float] = (0.0, math.pi / 2)) -> Point:
