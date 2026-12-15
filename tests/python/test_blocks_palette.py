@@ -27,7 +27,7 @@ from arqstudiocad.commands import ClashChoice
 from arqstudiocad.core import CadChangeSet, CadColor, CadDocument
 from arqstudiocad.i18n import set_language
 from arqstudiocad.paths import sample_template
-from arqstudiocad.ui.block_drag import BLOCK_MIME, block_mime, dragged_block
+from arqstudiocad.ui.block_drag import BLOCK_MIME, block_mime, dragged_block, dragged_block_source
 from arqstudiocad.ui.blocks_panel import (
     RECENT_SETTING,
     SESSION_SETTING,
@@ -857,6 +857,19 @@ def test_a_template_block_dropped_on_the_drawing_lands_there(
     assert "Column_30x30" not in document.block_names and placed not in {
         e.id for e in document.get_entities()
     }
+
+
+def test_a_dragged_block_says_which_file_it_comes_from(qtbot: QtBot, window: MainWindow) -> None:
+    """For a custom palette it is dropped on (ADR 0058 D14)."""
+    drawing_with_blocks(window, "Mesa")
+    panel = opened(window)
+    panel.select("Mesa")
+    assert dragged_block_source(panel.grid.mimeData([panel.grid.currentItem()])) == ""
+    panel = with_template(qtbot, window)
+    panel.select("Column_30x30")
+    mime = panel.grid.mimeData([panel.grid.currentItem()])
+    assert dragged_block_source(mime) == str(sample_template())
+    assert dragged_block_source(QMimeData()) == ""
 
 
 def test_a_clashing_template_block_is_asked_about_and_cancel_changes_nothing(

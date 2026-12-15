@@ -10,10 +10,12 @@ The tools are of five kinds:
 - a separator, a line between tools.
 
 They are the user's, for every session and workspace, kept in one JSON
-file (D8). The file is read defensively: a tool of a kind this version
-does not know is kept as it was, shown greyed with the reason, and written
-back unchanged; a file that cannot be read is left alone and the user
-starts with none, never with the file overwritten."""
+file (D8), and taken to another computer by exporting some of them to a
+file of the same form and importing it there (D14). The file is read
+defensively: a tool of a kind this version does not know is kept as it
+was, shown greyed with the reason, and written back unchanged; a file that
+cannot be read is left alone and the user starts with none, never with
+the file overwritten."""
 
 from __future__ import annotations
 
@@ -50,7 +52,10 @@ class Tool:
     the rest is what its kind uses: a command's ``macro``; a block's
     ``block``, the file it comes from (``source``, empty for the drawing),
     ``scale``, ``rotation`` in degrees and ``explode``; a hatch's
-    ``pattern``, ``scale`` and ``rotation`` (its angle). ``raw`` keeps a
+    ``pattern``, ``scale`` and ``rotation`` (its angle). A command's or a
+    block's ``layer`` and ``color`` (``ByLayer``, ``ByBlock``, an index or
+    ``r,g,b``) are those of the object it was dragged from: kept, and used
+    once the core can set them for one command (D14). ``raw`` keeps a
     tool of an unknown kind as it was read."""
 
     kind: str
@@ -62,6 +67,8 @@ class Tool:
     scale: float = 1.0
     rotation: float = 0.0
     explode: bool = False
+    layer: str = ""
+    color: str = ""
     raw: Mapping[str, Any] | None = None
 
     @property
@@ -86,6 +93,8 @@ class Tool:
             }
         elif self.kind == HATCH:
             data |= {"pattern": self.pattern, "scale": self.scale, "rotation": self.rotation}
+        if self.kind in (COMMAND, BLOCK):
+            data |= {k: v for k, v in (("layer", self.layer), ("color", self.color)) if v}
         return data
 
     @staticmethod
@@ -107,6 +116,8 @@ class Tool:
                 scale=_number(data, "scale", 1.0),
                 rotation=_number(data, "rotation", 0.0),
                 explode=bool(data.get("explode", False)),
+                layer=_text(data, "layer"),
+                color=_text(data, "color"),
             )
         except ValueError:
             return Tool(str(kind), label=str(data.get("label", "")), raw=dict(data))
@@ -129,6 +140,32 @@ def _number(data: Mapping[str, Any], key: str, default: float) -> float:
 def command_tool(command: str, label: str) -> Tool:
     """A tool that runs ``command``, as AutoCAD writes its macro."""
     return Tool(COMMAND, label=label, macro=f"^C^C_{command}")
+
+
+#: The command that draws an object of each kind (its DXF name), for a tool
+#: made by dragging the object onto a palette, as AutoCAD's (D14).
+ENTITY_COMMANDS = {
+    "LINE": "LINE",
+    "XLINE": "XLINE",
+    "RAY": "RAY",
+    "CIRCLE": "CIRCLE",
+    "ARC": "ARC",
+    "ELLIPSE": "ELLIPSE",
+    "LWPOLYLINE": "PLINE",
+    "POLYLINE": "PLINE",
+    "SPLINE": "SPLINE",
+    "POINT": "POINT",
+    "TEXT": "TEXT",
+    "MTEXT": "MTEXT",
+    "REGION": "REGION",
+    "DIMENSION_LINEAR": "DIMLINEAR",
+    "DIMENSION_ALIGNED": "DIMALIGNED",
+    "DIMENSION_RADIUS": "DIMRADIUS",
+    "DIMENSION_DIAMETER": "DIMDIAMETER",
+    "DIMENSION_ANGULAR_2LINE": "DIMANGULAR",
+    "DIMENSION_ANGULAR_3POINT": "DIMANGULAR",
+    "DIMENSION_ORDINATE": "DIMORDINATE",
+}
 
 
 def macro_inputs(macro: str) -> tuple[bool, list[str]]:
@@ -353,6 +390,88 @@ class ToolPalettes:
             unread_palettes=unread_palettes,
             unread_groups=unread_groups,
         )
+
+
+def unique_name(name: str, taken: Iterable[str]) -> str:
+    """``name``, or ``name (2)``, ``name (3)``… when it is taken already
+    (compared without case)."""
+    used = {t.casefold() for t in taken}
+    if name.casefold() not in used:
+        return name
+    index = 2
+    while f"{name} ({index})".casefold() in used:
+        index += 1
+    return f"{name} ({index})"
+
+
+def exported(
+    palettes: ToolPalettes, palette_ids: Iterable[int], group_id: int | None = None
+) -> dict[str, Any]:
+    """The contents of a file of exported palettes (D14): the palettes
+    ``palette_ids``, in their order, and the group ``group_id`` with them
+    (never the first group, which holds all and needs no exporting)."""
+    wanted = set(palette_ids)
+    chosen = [p.to_json() for p in palettes.palettes if p.id in wanted]
+    groups = [
+        replace(g, palettes=tuple(i for i in g.palettes if i in wanted)).to_json()
+        for g in palettes.groups
+        if g.id == group_id and g.id != ALL_GROUP
+    ]
+    return {"format": FORMAT, "palettes": chosen, "groups": groups}
+
+
+@dataclass(frozen=True)
+class Imported:
+    """What an import added: the new palettes and groups, and how many of
+    the file's palettes could not be read."""
+
+    palettes: tuple[ToolPalette, ...]
+    groups: tuple[PaletteGroup, ...]
+    unread: int
+
+
+def import_into(palettes: ToolPalettes, data: object) -> Imported:
+    """Adds to ``palettes`` those of an exported file's contents (D14),
+    each as a new palette, in the group shown too, as one made here; a name
+    already used gets a number after it, never replacing anything. The
+    file's groups come as new groups of the palettes added. Raises
+    ValueError when the contents hold no palette that can be read."""
+    read = ToolPalettes.from_json(data)
+    if not read.palettes:
+        raise ValueError("no palettes")
+    ids: dict[int, int] = {}
+    added: list[ToolPalette] = []
+    for palette in read.palettes:
+        name = unique_name(palette.name, (p.name for p in palettes.palettes))
+        made = palettes.new_palette(name)
+        made = replace(palette, id=made.id, name=name)
+        palettes.update(made)
+        ids[palette.id] = made.id
+        added.append(made)
+    groups: list[PaletteGroup] = []
+    for group in read.groups:
+        if group.id == ALL_GROUP:
+            continue
+        name = unique_name(group.name, (g.name for g in palettes.groups))
+        made_group = palettes.new_group(name)
+        for old in group.palettes:
+            if old in ids:
+                palettes.set_member(made_group.id, ids[old], True)
+        groups.append(palettes.group(made_group.id))
+    return Imported(tuple(added), tuple(groups), len(read.unread_palettes))
+
+
+def read_exported(path: Path) -> object:
+    """The contents of an exported file, as read; OSError or ValueError
+    when it cannot be read."""
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def write_exported(contents: Mapping[str, Any], path: Path) -> None:
+    """Writes an exported file whole or not at all."""
+    partial = path.with_name(path.name + ".tmp")
+    partial.write_text(json.dumps(contents, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.replace(partial, path)
 
 
 def _items(value: object) -> Iterator[Any]:

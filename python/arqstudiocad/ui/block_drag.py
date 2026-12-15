@@ -10,10 +10,13 @@ from PySide6.QtCore import QMimeData
 BLOCK_MIME = "application/x-arqstudiocad-block"
 
 
-def block_mime(document_id: int, name: str) -> QMimeData:
-    """The drag of block ``name`` of the drawing ``document_id``."""
+def block_mime(document_id: int, name: str, source: str = "") -> QMimeData:
+    """The drag of block ``name`` of the drawing ``document_id``; ``source``,
+    the file it comes from, empty for the drawing's own: a custom palette
+    dropped on keeps it (ADR 0058 D14)."""
     mime = QMimeData()
-    mime.setData(BLOCK_MIME, json.dumps({"document": document_id, "name": name}).encode())
+    data = {"document": document_id, "name": name, "source": source}
+    mime.setData(BLOCK_MIME, json.dumps(data).encode())
     return mime
 
 
@@ -29,3 +32,11 @@ def dragged_block(mime: QMimeData) -> tuple[int, str] | None:
     if not isinstance(document, int) or not isinstance(name, str) or not name:
         return None
     return document, name
+
+
+def dragged_block_source(mime: QMimeData) -> str:
+    """The file a dragged block comes from; empty for the drawing's own."""
+    if dragged_block(mime) is None:
+        return ""
+    source = json.loads(bytes(mime.data(BLOCK_MIME).data()).decode()).get("source", "")
+    return source if isinstance(source, str) else ""

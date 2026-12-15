@@ -1528,7 +1528,9 @@ class BlocksPanel(QDockWidget):
         if self._source == "recent" and self.recent_problem(self._recent_rows[row]) is not None:
             return None
         self._dragged = row
-        return block_mime(document.id, item.text(NAME))
+        source, load = self._inserting_from(row)
+        path = load if load is not None else (source.path if source is not None else None)
+        return block_mime(document.id, item.text(NAME), str(path) if path is not None else "")
 
     def edit_selected(self) -> None:
         """Opens the selected block in the block editor, through BEDIT."""

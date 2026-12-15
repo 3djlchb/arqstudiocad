@@ -3,7 +3,9 @@ AutoCAD's Customize dialog for tool palettes, in three columns:
 
 1. the palettes, made, deleted and ordered here, and the palette groups:
    one shown at a time, which opens its palettes and closes the other
-   custom ones; the group chosen lists which palettes are in it;
+   custom ones; the group chosen lists which palettes are in it; a
+   palette or a group exported to a file, and palettes imported from
+   one (D14);
 2. the palette chosen: its name and its tools in order, dragged to
    reorder, chosen to see their properties, removed by their ✕; under
    them, what can be added, by kind: commands from the ribbon, the
@@ -18,6 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QFont, QIcon
@@ -26,6 +29,7 @@ from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
     QDoubleSpinBox,
+    QFileDialog,
     QFormLayout,
     QFrame,
     QHBoxLayout,
@@ -33,6 +37,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QMenu,
     QPushButton,
     QRadioButton,
     QScrollArea,
@@ -60,6 +65,10 @@ from arqstudiocad.tool_palettes import (
     ToolPalette,
     ToolPalettes,
     command_tool,
+    exported,
+    import_into,
+    read_exported,
+    write_exported,
 )
 from arqstudiocad.ui.tool_palette_view import IconOf, ToolPaletteView, tool_problem
 
@@ -195,9 +204,18 @@ class CustomPalettesPage(QWidget):
         self.delete_button = QPushButton()
         self.delete_button.clicked.connect(self.delete_palette)
         self.export_button = QPushButton()
+        self.export_menu = QMenu(self.export_button)
+        self.export_palette_action = self.export_menu.addAction("")
+        self.export_palette_action.triggered.connect(self.export_palette)
+        self.export_group_action = self.export_menu.addAction("")
+        self.export_group_action.triggered.connect(self.export_group)
+        self.export_button.setMenu(self.export_menu)
         self.import_button = QPushButton()
-        for later in (self.export_button, self.import_button):
-            later.setEnabled(False)
+        self.import_button.clicked.connect(self.import_palettes)
+        #: What the last export or import did, or why it could not.
+        self.file_note = QLabel()
+        self.file_note.setWordWrap(True)
+        self.file_note.hide()
         self.groups_title = QLabel()
         self.group_list = QTreeWidget()
         self.group_list.setHeaderHidden(True)
@@ -228,6 +246,7 @@ class CustomPalettesPage(QWidget):
         for button in (self.new_button, self.delete_button, self.export_button, self.import_button):
             buttons.addWidget(button)
         first.addLayout(buttons)
+        first.addWidget(self.file_note)
         first.addWidget(self.groups_title)
         first.addWidget(self.group_list, 1)
         group_buttons = QHBoxLayout()
@@ -351,10 +370,10 @@ class CustomPalettesPage(QWidget):
         self.no_palettes.setText(tr("There are no palettes yet. Press New."))
         self.new_button.setText(tr("&New"))
         self.delete_button.setText(tr("Delete"))
-        self.export_button.setText(tr("Export…"))
+        self.export_button.setText(tr("Export"))
+        self.export_palette_action.setText(tr("This Palette…"))
         self.import_button.setText(tr("Import…"))
-        for later in (self.export_button, self.import_button):
-            later.setToolTip(tr("Comes in a later version."))
+        self.import_button.setToolTip(tr("Adds the palettes of a file exported here or elsewhere."))
         self.groups_title.setText(tr("Palette Groups"))
         self.new_group_button.setText(tr("New Group"))
         self.delete_group_button.setText(tr("Delete Group"))
@@ -369,8 +388,8 @@ class CustomPalettesPage(QWidget):
         self.kinds.setTabEnabled(ADD_KINDS.index(HATCH), False)
         self.drag_note.setText(
             tr(
-                "Adding a tool by dragging onto the palette an object of the drawing, a block "
-                "of the Blocks palette or a command of the ribbon comes in a later version."
+                "A tool is also added by dragging onto the palette, in the window, an object "
+                "of the drawing, a block of the Blocks palette or a command of the ribbon."
             )
         )
         self.properties_title.setText(tr("Tool Properties"))
@@ -413,6 +432,8 @@ class CustomPalettesPage(QWidget):
                 self.palette_list.setCurrentItem(item)
         self.no_palettes.setVisible(not model.palettes)
         self.delete_button.setEnabled(self.chosen is not None)
+        self.export_button.setEnabled(bool(model.palettes))
+        self.export_palette_action.setEnabled(self.chosen is not None)
 
     def _show_groups(self) -> None:
         model = self.model()
@@ -441,6 +462,10 @@ class CustomPalettesPage(QWidget):
         self.group_members_title.setText(
             tr("Palettes in «{name}»", name=group_name(model, self.group_chosen))
         )
+        self.export_group_action.setText(
+            tr("Group «{name}»…", name=group_name(model, self.group_chosen))
+        )
+        self.export_group_action.setEnabled(bool(model.in_group(self.group_chosen)))
         while self.group_members.count():
             taken = self.group_members.takeAt(0)
             gone = taken.widget() if taken is not None else None
@@ -612,6 +637,20 @@ class CustomPalettesPage(QWidget):
             explode.setChecked(tool.explode)
             explode.toggled.connect(lambda on: self._set_tool(explode=on))
             self.form.addRow(tr("Explode"), explode)
+        if tool.kind in (COMMAND, BLOCK) and (tool.layer or tool.color):
+            # Those of the object it was dragged from, kept for later (D14).
+            later = tr("Kept with the tool; used once a tool can set them.")
+            for key, title, value in (
+                ("layer", tr("Layer"), tool.layer),
+                ("color", tr("Color"), tool.color),
+            ):
+                if value:
+                    shown = QLineEdit(value)
+                    shown.setObjectName(key)
+                    shown.setReadOnly(True)
+                    shown.setEnabled(False)
+                    shown.setToolTip(later)
+                    self.form.addRow(title, shown)
 
     # Changing
 
@@ -632,6 +671,76 @@ class CustomPalettesPage(QWidget):
         self._changed(palette.id)
         self.name_edit.setFocus()
         self.name_edit.selectAll()
+
+    # Exporting and importing (D14)
+
+    def ask_export_path(self, name: str) -> Path | None:
+        """Where to export to, asked; None when cancelled."""
+        chosen, _filter = QFileDialog.getSaveFileName(
+            self, tr("Export Palettes"), f"{name}.json", tr("Palettes (*.json)")
+        )
+        if not chosen:
+            return None
+        path = Path(chosen)
+        return path if path.suffix else path.with_suffix(".json")
+
+    def ask_import_path(self) -> Path | None:
+        """The file to import, asked; None when cancelled."""
+        chosen, _filter = QFileDialog.getOpenFileName(
+            self, tr("Import Palettes"), "", tr("Palettes (*.json);;All files (*)")
+        )
+        return Path(chosen) if chosen else None
+
+    def _note(self, text: str) -> None:
+        self.file_note.setText(text)
+        self.file_note.setVisible(bool(text))
+
+    def export_palette(self) -> None:
+        """Exports the palette chosen to a file."""
+        palette = self.chosen_palette()
+        if palette is not None:
+            self._export(palette_name(palette), (palette.id,), None)
+
+    def export_group(self) -> None:
+        """Exports the group chosen, with its palettes, to a file."""
+        model = self.model()
+        members = model.in_group(self.group_chosen)
+        if members:
+            self._export(group_name(model, self.group_chosen), members, self.group_chosen)
+
+    def _export(self, name: str, palette_ids: tuple[int, ...], group_id: int | None) -> None:
+        path = self.ask_export_path(name)
+        if path is None:
+            return
+        try:
+            write_exported(exported(self.model(), palette_ids, group_id), path)
+        except OSError as error:
+            self._note(tr("The palettes could not be exported: {error}", error=str(error)))
+            return
+        self._note(
+            tr("{count} palettes exported to {file}.", count=len(palette_ids), file=path.name)
+        )
+
+    def import_palettes(self) -> None:
+        """Adds the palettes of a file; the first of them chosen."""
+        path = self.ask_import_path()
+        if path is None:
+            return
+        try:
+            added = import_into(self.model(), read_exported(path))
+        except (OSError, ValueError) as error:
+            reason = str(error) if isinstance(error, OSError) else tr("it holds no palettes")
+            self._note(tr("{file} could not be imported: {reason}", file=path.name, reason=reason))
+            return
+        note = tr(
+            "{count} palettes imported from {file}.", count=len(added.palettes), file=path.name
+        )
+        if added.unread:
+            note += " " + tr("{count} could not be read.", count=added.unread)
+        self.chosen = added.palettes[0].id
+        self.tool_index = None
+        self._changed(added.palettes[0].id)
+        self._note(note)
 
     def delete_palette(self) -> None:
         if self.chosen is None:
