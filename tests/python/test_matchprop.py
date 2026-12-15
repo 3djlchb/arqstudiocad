@@ -15,7 +15,7 @@ from arqstudiocad.ui.ribbon import RibbonGroupWidget
 
 EVERY = (
     "Current active settings: Color Layer Linetype Linetype scale Lineweight"
-    " Transparency Thickness Plot style Text Hatch Polyline Table Material"
+    " Transparency Thickness Plot style Dimension Text Hatch Polyline Table Material"
     " Shadow display Multileader"
 )
 
@@ -69,7 +69,7 @@ def test_settings_choose_the_properties_and_are_remembered() -> None:
     h.run("MATCHPROP")
     h.runner.answer_entity(source, (0.5, 0.0))
     h.run("S")
-    assert ui.asked[-1].startswith("match settings color hatch layer")
+    assert ui.asked[-1].startswith("match settings color dimension hatch layer")
     assert h.messages()[-1] == "Current active settings: Color"
     choose(h, [target])
     h.run("")
@@ -117,6 +117,7 @@ def test_the_settings_dialog_checks_what_is_chosen(qtbot: QtBot) -> None:
         "transparency",
         "thickness",
         "plotstyle",
+        "dimension",
         "text",
         "hatch",
         "polyline",
@@ -187,13 +188,13 @@ def test_what_cannot_be_given_yet_is_shown_greyed_with_the_reason(qtbot: QtBot) 
     # (maintainer, 2026-12-02); never chosen, even when remembered.
     dialog = MatchSettingsDialog({"dimension", "viewport", "centerobject", "color"})
     qtbot.addWidget(dialog)
-    assert set(dialog.unavailable) == {"dimension", "viewport", "centerobject"}
+    assert set(dialog.unavailable) == {"viewport", "centerobject"}
     for name, box in dialog.unavailable.items():
         assert not box.isEnabled(), name
         assert not box.isChecked(), name
         assert box.toolTip(), name
-    assert "04.3" in dialog.unavailable["dimension"].toolTip()
-    assert dialog.chosen() == {"color"}
+    assert "04.5" in dialog.unavailable["viewport"].toolTip()
+    assert dialog.chosen() == {"dimension", "color"}
 
 
 def test_the_binding_knows_every_setting_the_command_offers() -> None:

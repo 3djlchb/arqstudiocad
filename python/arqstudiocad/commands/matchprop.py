@@ -42,10 +42,6 @@ def unavailable(name: str) -> str | None:
     in Property Settings, greyed, as AutoCAD lists it (maintainer,
     2026-12-02)."""
     reasons = {
-        "dimension": tr(
-            "A dimension is not drawn again from its style yet (milestone 04.3): "
-            "given now, it would still look as it did."
-        ),
         "viewport": tr("Viewports come with layouts (milestone 04.5)."),
         "centerobject": tr("Center marks and centerlines are not drawn yet."),
     }

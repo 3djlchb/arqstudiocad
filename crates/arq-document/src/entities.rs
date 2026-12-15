@@ -1631,7 +1631,8 @@ impl Document {
         common.layer = name;
         common.layer_handle = Some(acadrust::Handle::new(layer));
         self.sync_entity(id);
-        Ok(())
+        // A dimension's block is drawn on its layer (ADR 0059 D2).
+        self.refresh_dimension(id)
     }
 
     /// Sets the color of an entity of any type.

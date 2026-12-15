@@ -1,6 +1,7 @@
 """The drawing and selected-entity properties panel (ADR 0016, D10). With
 references of one block selected, its Block data group shows and edits
-the block definition's budget data (ADR 0027 step 5)."""
+the block definition's budget data (ADR 0027 step 5); with dimensions,
+their style, text and main overrides (ADR 0059 D5)."""
 
 import math
 from collections.abc import Sequence
@@ -35,6 +36,7 @@ from arqstudiocad.ui.color_picker import (
     recent_colors,
     remember_color,
 )
+from arqstudiocad.ui.dimension_properties import dimension_sections, edit_dimension
 from arqstudiocad.ui.event_bridge import QtEventBridge
 from arqstudiocad.ui.linetype_preview import linetype_preview
 from arqstudiocad.ui.number_format import format_number, parse_number
@@ -202,6 +204,7 @@ def selection_properties(
         general.append((detail_labels.get(name, name), _metadata_text(value)))
 
     sections = [Section("general", tr("General"), general)]
+    sections.extend(dimension_sections(document, entities))
     block = selected_block(document, entities)
     if block is not None:
         sections.append(block_data_section(document, block, currency))
@@ -900,6 +903,8 @@ class PropertiesPanel(QDockWidget):
                 self._edit_text(document, ids, key, str(value))
             elif key.startswith("block_data."):
                 self._edit_block_data(document, ids, key, value)
+            elif key.startswith("dimension."):
+                edit_dimension(self._session, document, ids, key, value)
         except (CadError, ValueError, OverflowError) as error:
             message = (
                 str(error)

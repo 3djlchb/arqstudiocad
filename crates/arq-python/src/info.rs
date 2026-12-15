@@ -140,6 +140,97 @@ fn geometry_to_py(py: Python<'_>, g: Geometry2) -> PyResult<Bound<'_, PyAny>> {
     })
 }
 
+/// A linear or aligned dimension's properties as they were when read
+/// (ADR 0059 D5): its style, text and measurement, and its style's main
+/// variables with its own overrides.
+#[pyclass(frozen, eq, skip_from_py_object, module = "arqstudiocad._core")]
+#[derive(Clone, PartialEq)]
+pub struct CadDimension(pub arq_core::DimensionProperties);
+
+#[pymethods]
+impl CadDimension {
+    /// The dimension style's name.
+    #[getter]
+    fn style(&self) -> &str {
+        &self.0.style
+    }
+
+    /// The text instead of the measurement (`<>` standing for it), or None.
+    #[getter]
+    fn text(&self) -> Option<&str> {
+        self.0.text.as_deref()
+    }
+
+    /// Where its text's middle is.
+    #[getter]
+    fn text_position(&self) -> (f64, f64) {
+        (self.0.text_position.x(), self.0.text_position.y())
+    }
+
+    /// What it measures, in drawing units.
+    #[getter]
+    fn measurement(&self) -> f64 {
+        self.0.measurement
+    }
+
+    /// Whether the program makes it again, so that it can be changed.
+    #[getter]
+    fn editable(&self) -> bool {
+        self.0.editable
+    }
+
+    /// DIMSCALE.
+    #[getter]
+    fn scale(&self) -> f64 {
+        self.0.scale
+    }
+
+    /// DIMTXT.
+    #[getter]
+    fn text_height(&self) -> f64 {
+        self.0.text_height
+    }
+
+    /// DIMASZ.
+    #[getter]
+    fn arrow_size(&self) -> f64 {
+        self.0.arrow_size
+    }
+
+    /// DIMDEC.
+    #[getter]
+    fn decimals(&self) -> i16 {
+        self.0.decimals
+    }
+
+    /// DIMTAD: 0 centred on its line, otherwise above it.
+    #[getter]
+    fn text_above(&self) -> i16 {
+        self.0.text_above
+    }
+
+    /// DIMTMOVE: 0 the line moves with the text, 1 a leader, 2 neither.
+    #[getter]
+    fn text_movement(&self) -> i16 {
+        self.0.text_movement
+    }
+
+    /// The first and second arrows: `""` closed filled, `"_ARCHTICK"`…,
+    /// or another block's name.
+    #[getter]
+    fn arrows(&self) -> (String, String) {
+        let [a, b] = &self.0.arrows;
+        (a.clone(), b.clone())
+    }
+
+    /// Whether the first and second extension lines are drawn.
+    #[getter]
+    fn extension_lines(&self) -> (bool, bool) {
+        let [a, b] = self.0.extension_lines;
+        (a, b)
+    }
+}
+
 /// A TEXT or MTEXT as it was when read (ADR 0022).
 #[pyclass(frozen, eq, skip_from_py_object, module = "arqstudiocad._core")]
 #[derive(Clone, PartialEq)]
@@ -738,5 +829,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<CadBlockInfo>()?;
     m.add_class::<CadLayerInfo>()?;
     m.add_class::<CadText>()?;
+    m.add_class::<CadDimension>()?;
     Ok(())
 }

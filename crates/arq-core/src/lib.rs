@@ -75,7 +75,6 @@ mod spatial_index;
 
 pub use app::{CadApplication, DocumentId};
 pub use arq_document::ChangeSet as CadChangeSet;
-pub use arq_document::DimensionSpec;
 pub use arq_document::{
     AngleKind, AngleType, Combination, Combined, Extruded, FULL_DIGITS, GridSnap, IsoPlane,
     KeptView, LAST_INSERTION_UNITS, LengthType, LightingUnits, MOST_GRID_MAJOR, MOST_PRECISION,
@@ -92,6 +91,7 @@ pub use arq_document::{
     PolylineStyle, RunPart, SecondMoments, Shaded, Shape, SolidMeasures, SpaceConic, SpaceItem,
     SpacePath, TextData, Transparency, TransparencySetting, Unmeasured, join_run,
 };
+pub use arq_document::{DIMENSION_ARROWS, DimensionProperties, DimensionProperty, DimensionSpec};
 pub use arq_document::{DependencyGraph, DependencyGraphError, DependencyNode};
 pub use arq_geometry::snap::{SnapKind, SnapPoint};
 pub use error::{CadError, CadResult};

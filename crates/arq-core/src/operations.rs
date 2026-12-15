@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use arq_document::{
     BlockData, BlockDefinition, BlockObjects, ChangeSet, ClashChoice, Color, Combined, Currencies,
-    DimensionSpec, Document, DocumentError, Entity, EntityId, Extruded, LayerId,
+    DimensionProperty, DimensionSpec, Document, DocumentError, Entity, EntityId, Extruded, LayerId,
     LinetypeDefinition, MatchSettings, PlanGeometry, PolylineStyle, Revolved, Units,
 };
 use arq_geometry::{
@@ -1233,6 +1233,19 @@ impl CadDocument {
     ) -> CadResult<ChangeSet> {
         self.edit_entities("GRIP", &[id], |doc, _| {
             Ok(doc.set_polyline_vertex(id, vertex_index, point)?)
+        })
+    }
+
+    /// Changes `property` of the dimensions `ids` (their Properties, ADR
+    /// 0059 D5): one PROPERTIES step, each dimension's block made again;
+    /// all or none.
+    pub fn set_dimension_property(
+        &mut self,
+        ids: &[EntityId],
+        property: &DimensionProperty,
+    ) -> CadResult<ChangeSet> {
+        self.edit_entities("PROPERTIES", ids, |doc, e| {
+            Ok(doc.set_dimension_property(e.id(), property)?)
         })
     }
 
