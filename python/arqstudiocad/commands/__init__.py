@@ -533,6 +533,10 @@ class CommandContext:
     #: Values commands remember from one run to the next, as AutoCAD's
     #: system variables (``CIRCLERAD``: the last circle radius).
     remembered: dict[str, Any] = field(default_factory=dict)
+    #: The object snap the last point answer was picked on (a snap key
+    #: such as ``"END"``), or None for a typed or free point: what an
+    #: associative dimension follows (ADR 0059 D4).
+    snapped: str | None = None
 
     def message(self, text: str) -> None:
         """A line for the command window's history."""
@@ -962,13 +966,20 @@ class CommandRunner:
         self.context.message(tr("*Cancel*"))
         self.bus.publish(CommandCancelled(name, reason or "cancelled by the user"))
 
-    def answer_point(self, point: tuple[float, float] | tuple[float, float, float]) -> None:
+    def answer_point(
+        self,
+        point: tuple[float, float] | tuple[float, float, float],
+        snap: str | None = None,
+    ) -> None:
         """A point picked in the viewport, already snapped (ADR 0016 D5):
-        the answer to a point or distance prompt; ignored at any other."""
+        the answer to a point or distance prompt; ignored at any other.
+        ``snap`` is the key of the object snap it was picked on."""
         prompt = self._prompt
         if prompt is None or not prompt.picks or self._refuse_while_busy():
             return
         self.context.session.drafting.override = None
+        # A point made by From or Mid Between 2 Points is on no snap.
+        self.context.snapped = snap if self._helper is None else None
         self._send_point(prompt, point)
 
     def answer_entity(
@@ -1186,6 +1197,7 @@ class CommandRunner:
         made = (bx, by) if helper.kind == "FROM" else ((ax + bx) / 2, (ay + by) / 2)
         self._helper = None
         self._prompt = helper.answers
+        self.context.snapped = None
         self._send_point(helper.answers, made)
 
     def _send_point(

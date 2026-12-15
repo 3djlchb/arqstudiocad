@@ -529,3 +529,248 @@ fn erasing_the_object_dissociates_and_a_followed_one_is_saved() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// Made associative by DIMLINEAR and DIMALIGNED (delivery 4b).
+
+use arq_geometry::snap::SnapKind;
+
+use crate::DimensionAnchor;
+
+fn snapped(snap: SnapKind) -> Option<DimensionAnchor> {
+    Some(DimensionAnchor { snap, entity: None })
+}
+
+/// A dimension made as DIMLINEAR makes it, its points picked by `anchors`.
+fn anchored(
+    doc: &mut Document,
+    a: (f64, f64),
+    b: (f64, f64),
+    at: (f64, f64),
+    anchors: [Option<DimensionAnchor>; 2],
+) -> EntityId {
+    doc.add_dimension_anchored(
+        &DimensionSpec {
+            aligned: false,
+            first: p(a.0, a.1),
+            second: p(b.0, b.1),
+            location: p(at.0, at.1),
+            rotation: 0.0,
+            text: None,
+            text_angle: None,
+        },
+        anchors,
+    )
+    .unwrap()[0]
+}
+
+/// The association written for `dim`, from its extension dictionary.
+fn written(doc: &Document, dim: EntityId) -> (Handle, AssocDimensionAssociation) {
+    let link = doc
+        .links()
+        .into_iter()
+        .find(|l| l.dependent == Handle::new(dim))
+        .expect("a link");
+    (link.association, association(doc, link.association).clone())
+}
+
+#[test]
+fn a_dimension_picked_by_endpoints_is_written_as_autocad_writes_it() {
+    let mut doc = Document::new();
+    let measured = add(&mut doc, line((0.0, 0.0), (100.0, 0.0)));
+    let d = anchored(
+        &mut doc,
+        (0.0, 0.0),
+        (100.0, 0.0),
+        (50.0, 20.0),
+        [snapped(SnapKind::Endpoint), snapped(SnapKind::Endpoint)],
+    );
+    assert!(doc.is_associative(d));
+    let (handle, a) = written(&doc, d);
+    assert_eq!(a.associativity, 3, "both slots");
+    let [first, second] = [&a.references[0][0], &a.references[1][0]];
+    assert_eq!(
+        (
+            first.osnap_type,
+            first.osnap_distance,
+            second.osnap_type,
+            second.osnap_distance
+        ),
+        (START, 0.0, ENDPOINT, 1.0)
+    );
+    assert_eq!(first.xrefs, [Handle::new(measured)]);
+    assert_eq!(first.osnap_point.z, 2e50, "the last point unset");
+    // Tied as AutoCAD ties them: the dictionary's entry, the reactors.
+    let entity = doc.cad().get_entity(Handle::new(d)).unwrap();
+    let dictionary = entity.common().xdictionary_handle.expect("its dictionary");
+    let Some(ObjectType::Dictionary(dict)) = doc.cad().objects.get(&dictionary) else {
+        panic!("no dictionary");
+    };
+    assert!(dict.entries.contains(&("ACAD_DIMASSOC".to_owned(), handle)));
+    assert!(entity.common().reactors.contains(&handle));
+    let line_entity = doc.cad().get_entity(Handle::new(measured)).unwrap();
+    assert!(line_entity.common().reactors.contains(&handle));
+    // And it follows.
+    operation(&mut doc, |doc| {
+        doc.set_plan_geometry(measured, line((0.0, 0.0), (130.0, 0.0)))
+    })
+    .unwrap();
+    assert_eq!(points(&doc, d)[1], (130.0, 0.0));
+}
+
+#[test]
+fn every_snap_of_d4_finds_its_object() {
+    let mut doc = Document::new();
+    let poly = square(&mut doc);
+    let circle = add(
+        &mut doc,
+        PlanGeometry::new(Circle::new(p(200.0, 50.0), 10.0).unwrap().into()),
+    );
+    let across = add(&mut doc, line((290.0, 0.0), (310.0, 0.0)));
+    let up = add(&mut doc, line((300.0, -10.0), (300.0, 10.0)));
+    // A polyline's vertex and the middle of its top segment.
+    let d = anchored(
+        &mut doc,
+        (100.0, 0.0),
+        (50.0, 100.0),
+        (75.0, 130.0),
+        [snapped(SnapKind::Endpoint), snapped(SnapKind::Midpoint)],
+    );
+    let (_, a) = written(&doc, d);
+    let [first, second] = [&a.references[0][0], &a.references[1][0]];
+    assert_eq!(first.xrefs, [Handle::new(poly)]);
+    assert_eq!(
+        (first.main_gs_marker, first.osnap_distance),
+        (1, 1.0),
+        "segment 1's end"
+    );
+    assert_eq!(
+        (
+            second.osnap_type,
+            second.main_gs_marker,
+            second.osnap_distance
+        ),
+        (MIDPOINT, 3, 0.5),
+        "the middle, at half its parameter as AutoCAD writes it"
+    );
+    // A circle's center and an intersection.
+    let d = anchored(
+        &mut doc,
+        (200.0, 50.0),
+        (300.0, 0.0),
+        (250.0, 80.0),
+        [snapped(SnapKind::Center), snapped(SnapKind::Intersection)],
+    );
+    let (_, a) = written(&doc, d);
+    assert_eq!(a.references[0][0].xrefs, [Handle::new(circle)]);
+    let crossing = &a.references[1][0];
+    assert_eq!(crossing.osnap_type, INTERSECTION);
+    let mut both = vec![crossing.xrefs[0], crossing.intersection_objects[0]];
+    both.sort();
+    assert_eq!(both, [Handle::new(across), Handle::new(up)]);
+    operation(&mut doc, |doc| {
+        doc.transform_entity(up, shift(5.0, 0.0))?;
+        doc.transform_entity(circle, shift(0.0, -10.0))
+    })
+    .unwrap();
+    assert_eq!(points(&doc, d)[..2], [(200.0, 40.0), (305.0, 0.0)]);
+}
+
+#[test]
+fn a_point_no_object_gives_is_left_free() {
+    let mut doc = Document::new();
+    let measured = add(&mut doc, line((0.0, 0.0), (100.0, 0.0)));
+    // The second point picked with no snap; a Quadrant is not followed.
+    let d = anchored(
+        &mut doc,
+        (0.0, 0.0),
+        (100.0, 40.0),
+        (50.0, 60.0),
+        [snapped(SnapKind::Endpoint), None],
+    );
+    let (_, a) = written(&doc, d);
+    assert_eq!(a.associativity, 1);
+    assert!(a.references[1].is_empty());
+    let objects = doc.cad().objects.len();
+    let free = anchored(
+        &mut doc,
+        (0.0, 50.0),
+        (100.0, 50.0),
+        (50.0, 70.0),
+        [snapped(SnapKind::Endpoint), snapped(SnapKind::Quadrant)],
+    );
+    assert!(!doc.is_associative(free), "no object at (0,50); a quadrant");
+    assert_eq!(doc.cad().objects.len(), objects, "nothing written");
+    let _ = measured;
+}
+
+#[test]
+fn the_object_picked_comes_first_among_those_through_the_point() {
+    let mut doc = Document::new();
+    let first = add(&mut doc, line((0.0, 0.0), (100.0, 0.0)));
+    let _other = add(&mut doc, line((0.0, 0.0), (0.0, 100.0)));
+    let d = anchored(
+        &mut doc,
+        (0.0, 0.0),
+        (100.0, 0.0),
+        (50.0, 20.0),
+        [
+            Some(DimensionAnchor {
+                snap: SnapKind::Endpoint,
+                entity: Some(first),
+            }),
+            Some(DimensionAnchor {
+                snap: SnapKind::Endpoint,
+                entity: Some(first),
+            }),
+        ],
+    );
+    let (_, a) = written(&doc, d);
+    assert_eq!(a.references[0][0].xrefs, [Handle::new(first)]);
+}
+
+#[test]
+fn dimassoc_one_or_zero_makes_none_and_undo_takes_it_away() {
+    let mut doc = Document::new();
+    add(&mut doc, line((0.0, 0.0), (100.0, 0.0)));
+    let both = [snapped(SnapKind::Endpoint), snapped(SnapKind::Endpoint)];
+    doc.set_dimension_associativity(1).unwrap();
+    let d = anchored(&mut doc, (0.0, 0.0), (100.0, 0.0), (50.0, 20.0), both);
+    assert!(!doc.is_associative(d));
+    doc.set_dimension_associativity(2).unwrap();
+    let objects = doc.cad().objects.len();
+    doc.begin_change().unwrap();
+    let d = anchored(&mut doc, (0.0, 0.0), (100.0, 0.0), (50.0, 30.0), both);
+    let mut change = doc.commit_change().unwrap();
+    assert!(doc.is_associative(d));
+    doc.undo_change(&mut change).unwrap();
+    assert!(doc.links().is_empty());
+    assert_eq!(doc.cad().objects.len(), objects, "its association gone too");
+}
+
+#[test]
+fn a_dimension_made_associative_is_saved_and_followed_again() {
+    let dir = std::env::temp_dir().join(format!("arq-dimassoc-made-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut doc = Document::new();
+    let poly = square(&mut doc);
+    let d = anchored(
+        &mut doc,
+        (0.0, 0.0),
+        (100.0, 0.0),
+        (50.0, -20.0),
+        [snapped(SnapKind::Endpoint), snapped(SnapKind::Endpoint)],
+    );
+    for name in ["made.dwg", "made.dxf"] {
+        let path = dir.join(name);
+        doc.save(&path).unwrap();
+        let mut back = Document::open(&path).unwrap();
+        assert!(back.is_associative(d), "{name}");
+        operation(&mut back, |doc| {
+            set_vertex(doc, poly, 1, (120.0, 0.0));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(points(&back, d)[1], (120.0, 0.0), "{name}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

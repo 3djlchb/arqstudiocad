@@ -1605,9 +1605,13 @@ impl CadDocument {
     /// current dimension style on the current layer. `text` replaces the
     /// measurement (`<>` stands for it); `text_angle` turns the text
     /// (radians). Returns what it added: one dimension, or its parts with
-    /// DIMASSOC 0.
+    /// DIMASSOC 0. `snaps` are the object snaps the two points were picked
+    /// with (`"END"`, `"MID"`, `"CEN"`, `"INT"`, `"APP"`, or None), and
+    /// `picked` the object picked whole (`<select object>`): with DIMASSOC
+    /// 2 the dimension is associative to the objects they name (ADR 0059
+    /// D4).
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (first, second, location, aligned = false, rotation = 0.0, text = None, text_angle = None))]
+    #[pyo3(signature = (first, second, location, aligned = false, rotation = 0.0, text = None, text_angle = None, snaps = (None, None), picked = None))]
     fn add_dimension(
         &self,
         first: PyPoint,
@@ -1617,9 +1621,22 @@ impl CadDocument {
         rotation: f64,
         text: Option<String>,
         text_angle: Option<f64>,
+        snaps: (Option<String>, Option<String>),
+        picked: Option<EntityId>,
     ) -> PyResult<(Vec<EntityId>, CadChangeSet)> {
         let spec = dimension_spec(first, second, location, aligned, rotation, text, text_angle);
-        self.edit(|cad| cad.add_dimension(&spec))
+        let anchor = |key: Option<String>| -> PyResult<Option<arq_core::DimensionAnchor>> {
+            let Some(key) = key else { return Ok(None) };
+            let [snap] = snap_kinds(&[key])?[..] else {
+                return Ok(None);
+            };
+            Ok(Some(arq_core::DimensionAnchor {
+                snap,
+                entity: picked,
+            }))
+        };
+        let anchors = [anchor(snaps.0)?, anchor(snaps.1)?];
+        self.edit(|cad| cad.add_dimension_anchored(&spec, anchors))
             .map(|(ids, changes)| (ids, CadChangeSet(changes)))
     }
 
