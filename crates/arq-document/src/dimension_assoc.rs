@@ -50,10 +50,13 @@ pub(crate) struct DimensionFollows;
 
 impl Evaluator for DimensionFollows {
     fn follows(&self, cad: &CadDocument, association: &AssocDimensionAssociation) -> bool {
+        // One the generator does not make (an annotative one, 04.14) could
+        // not be drawn where it goes: kept as read, as stored.
         let measured = matches!(
             cad.get_entity(association.dimension),
             Some(EntityType::Dimension(d))
                 if matches!(d.as_ref(), Dimension::Linear(_) | Dimension::Aligned(_))
+                    && crate::dimension_block::generate(cad, d, &d.base().common.layer).is_some()
         );
         let [first, second, third, fourth] = &association.references;
         measured

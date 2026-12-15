@@ -467,7 +467,26 @@ fn what_the_evaluator_does_not_follow_is_kept_as_read() {
     {
         x.references[0][0].xrefs.push(Handle::new(measured));
     }
+    // One the generator does not make: an annotative one (04.14).
+    let annotative = linear(&mut doc, (0.0, 0.0), (100.0, 0.0), (50.0, 40.0));
+    associate(
+        &mut doc,
+        annotative,
+        [
+            Some(at(START, measured, 0.0)),
+            Some(at(ENDPOINT, measured, 1.0)),
+        ],
+    );
+    assert!(doc.is_associative(annotative), "until it is annotative");
+    if let Some(EntityType::Dimension(d)) = doc.cad_mut().get_entity_mut(Handle::new(annotative)) {
+        let mut record = acadrust::xdata::ExtendedDataRecord::new("AcadAnnotative");
+        record
+            .values
+            .push(acadrust::xdata::XDataValue::Integer16(1));
+        d.base_mut().common.extended_data.add_record(record);
+    }
     doc.derive_links();
+    assert!(!doc.is_associative(annotative));
     assert!(!doc.is_associative(quadrant));
     assert!(!doc.is_associative(nested));
     let change = operation(&mut doc, |doc| {
