@@ -43,8 +43,17 @@ def rows_shown(qtbot: QtBot, box: QComboBox) -> int:
         if area.contains(view.visualRect(view.model().index(row, column)))
     )
     scrolls = view.verticalScrollBar().maximum() > 0
+    rows = [view.visualRect(view.model().index(row, column)) for row in range(box.count())]
+    seen = (
+        f"{box.objectName()}: viewport {area.height()} px, popup {view.window().height()} px, "
+        f"rows {[(r.top(), r.height()) for r in rows[: box.maxVisibleItems() + 1]]}, "
+        f"horizontal bar {view.horizontalScrollBar().isVisible()}, "
+        f"screen {box.screen().availableGeometry().height()} px"
+    )
     box.hidePopup()
-    assert scrolls == (box.count() > box.maxVisibleItems()), box.objectName()
+    assert scrolls == (box.count() > box.maxVisibleItems()), seen
+    if shown != min(box.count(), box.maxVisibleItems()):
+        print(seen)
     return shown
 
 
