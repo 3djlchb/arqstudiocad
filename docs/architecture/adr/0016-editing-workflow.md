@@ -244,6 +244,13 @@ far in the cursor's direction (direct distance entry). On an empty command
 line, Enter or Space repeats the last command; Space works as Enter, as in
 AutoCAD.
 
+*Update (2026-12-15, maintainer):* AutoCAD's prefixes are read too: `#`
+marks a point absolute (`#x,y`, `#distance<angle`), as AutoCAD's Dynamic
+Input writes it, and `*` puts it in world coordinates (`*x,y`, `@*dx,dy`),
+the same as the coordinates typed while there is no UCS. A Z typed at a
+point on the XY plane (`x,y,z`) is still dropped, and the command line now
+says so; ID keeps it. Dynamic Input itself is a later decision (ADR 0062).
+
 ### D7 — Multifunction grips *(maintainer)*
 
 Grips show on selected entities (up to a limit, as AutoCAD's
