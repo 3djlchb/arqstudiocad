@@ -1,6 +1,6 @@
 # 0060. The Layers and Properties groups as AutoCAD's, and the dropdown lists
 
-Date: 2026-12-14 · Status: Proposed (the maintainer's choices, 2026-12-14; the Dropdown Lists tab's mockup on the canvas, board "Configuración de la interfaz: pestaña Listas desplegables") · Builds on [0049](0049-ribbon-and-quick-access.md) D6 (the ribbon's controls), [0055](0055-interface-settings.md) (Interface Settings) and [0047](0047-lineweight-display.md) (lineweights)
+Date: 2026-12-14 · Status: Proposed (the maintainer's choices, 2026-12-14; the mockups on the canvas, boards "Configuración de la interfaz: pestaña Listas desplegables" and "Listas propias del usuario") · Builds on [0049](0049-ribbon-and-quick-access.md) D6 (the ribbon's controls), [0055](0055-interface-settings.md) (Interface Settings), [0047](0047-lineweight-display.md) (lineweights), [0027](0027-block-data.md) (block data, amended by D6) and [0028](0028-budget-table.md) (the budget table)
 
 ## Context
 
@@ -146,13 +146,77 @@ These settings are the **user's**, the same for every workspace. They are
 kept in the settings file, each list by a fixed key (`dropdowns/<key>/…`).
 A list that has none uses the defaults.
 
-### D6 — Lists made by the user: to design *(maintainer)*
+### D6 — Lists made by the user *(maintainer, 2026-12-14; mockup)*
 
-The maintainer wants the tab to list, besides the application's own
-dropdowns, **new lists the user makes** (2026-12-14). What such a list
-is for, where it shows and what its rows do are not designed yet. They
-get their own mockup and an amendment to this ADR. Until then the tab
-lists the application's dropdowns only.
+The user makes their own lists of values and gives them to fields, so a
+field's value is chosen from the list instead of typed. The reference is
+AutoCAD Architecture: its *List Definitions* feed the *List* properties of
+its *Property Set Definitions*. IFC has the same idea in
+`IfcPropertyEnumeration`, which leaves room for BIM (ADR 0014). The
+mockup is the canvas board "Listas propias del usuario".
+
+**The block data's fields.** The block data of ADR 0027 D1 gains two
+fields and becomes seven, in this order: **Category, Subcategory, Type,
+Model, Material, Supplier and Cost** (maintainer, 2026-12-14).
+- Category › Subcategory › Type is a hierarchy. The budget groups by it
+  now, and later the unit prices and the budget's items
+  (*rubros*) are built from it.
+- Subcategory and Model are kept in the same XRECORD as the other fields
+  (ADR 0027 D4: name–value pairs, so an older version keeps them). A
+  drawing written before them has them empty.
+- The budget table (ADR 0028) groups by Category, then Subcategory.
+
+**A list** has a name and an ordered list of values. Each value has text,
+an optional code and an optional description. A list may **depend on
+another**: each of its values belongs to one value of the other. The
+lists for Subcategory and Type are made so: a subcategory belongs to a
+category, a type to a subcategory.
+
+**Where a list is kept** *(maintainer)*:
+- **In the drawing**: inside the DWG, in our dictionary of the root
+  dictionary, an XRECORD per list, as the currency register (ADR 0027
+  D4). It travels with the drawing and its budget. Read and saved as ADR
+  0027 D4 says: never failing on our data, checked by reading it back.
+- **In the user's library**: a file in the user's folder, as the custom
+  palettes (ADR 0058), for every drawing. When a field of a drawing uses
+  a library list, the list is copied into the drawing, so the drawing
+  never depends on a file another machine lacks.
+
+**The Lists dialog**, command `LISTS` (`LISTAS`), also opened by a button
+beside each field of the block data:
+- on the left, the lists, under *In this drawing* and *In my library*;
+  New, Duplicate, Delete, Import and Export (CSV and Excel, one row per
+  value);
+- in the middle, the values of the list chosen: value, code,
+  description, the value it belongs to (for a dependent list), and how
+  many blocks use it; ordered by dragging;
+- on the right, the list's settings:
+  - where it is kept: this drawing or my library;
+  - values: only the list's, or others may be typed (and then offered
+    to be added to it);
+  - order in the dropdown: as the list, or alphabetical;
+  - empty: allowed, with a first row *(none)*, or required;
+  - the fields that use it.
+
+**Changing a list** in the drawing is one undo step each:
+- renaming a value renames it in every block that has it;
+- a value in use is removed only after choosing which value replaces it
+  in those blocks;
+- a dependent field is emptied when the value above it changes and its
+  value no longer belongs there.
+
+**Fields that use a list** show it as a dropdown, with the rules of D4 and
+D5 (10 rows, a scroll bar, search when long): in the block data dialog,
+the Block Definition dialog and the Properties palette. A dependent field
+shows only the values of the one above it.
+
+**Later, each with its own design** *(maintainer)*:
+- **The user's own fields** (*+ Own field…*): a new field of the block
+  data, of type text, number or list.
+- **Properties of a volume**: named sets of fields given to a kind of
+  object (the solids, once they are measured, milestone 02.8), such as
+  Use, Floor finish and State. The same lists serve them.
+- Labels and tables from these values, and IFC property sets.
 
 ### D7 — Order of work
 
@@ -166,8 +230,12 @@ Each delivery is its own pull request:
 5. **The layer tools:** D3's commands, their icons (canvas review first)
    and their buttons.
 6. **The Dropdown Lists tab:** D5.
-
-D6 comes when it is designed.
+7. **Subcategory and Model:** D6's two new fields of the block data, in
+   the core, its XRECORD, the dialogs and the budget's grouping.
+8. **The lists:** D6's lists in the drawing, their dialog, and the block
+   data's fields as dropdowns.
+9. **The library and dependent lists:** D6's library file, the copy
+   into the drawing, dependent lists, and Import and Export.
 
 ## Consequences
 
