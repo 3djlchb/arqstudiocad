@@ -64,12 +64,22 @@ _MODIFY_SIZES = _DRAW_SIZES
 #: The Home tab's other commands with artwork, by command: the folder of
 #: their ribbon group and the drawing's name (Text, Layers, Block and
 #: Properties, maintainer 2026-12-07; resources/icons/README.md), and
-#: the Annotate tab's Dimensions (ADR 0059).
+#: the Annotate tab's Dimensions (ADR 0059; the other kinds drawn before
+#: their commands, proposal A of the canvas, ADR 0061 D6).
 _HOME_ICONS = {
     "MTEXT": ("icons_annotate", "text-multiline"),
     "TEXT": ("icons_annotate", "text"),
     "DIMLINEAR": ("icons_annotate", "dimlinear"),
     "DIMALIGNED": ("icons_annotate", "dimaligned"),
+    "DIM": ("icons_annotate", "dim"),
+    "DIMANGULAR": ("icons_annotate", "dimangular"),
+    "DIMRADIUS": ("icons_annotate", "dimradius"),
+    "DIMDIAMETER": ("icons_annotate", "dimdiameter"),
+    "DIMJOGGED": ("icons_annotate", "dimjogged"),
+    "DIMARC": ("icons_annotate", "dimarc"),
+    "DIMORDINATE": ("icons_annotate", "dimordinate"),
+    "DIMBASELINE": ("icons_annotate", "dimbaseline"),
+    "DIMCONTINUE": ("icons_annotate", "dimcontinue"),
     "LAYER": ("icons_layers", "layer-properties"),
     "INSERT": ("icons_block", "insert"),
     "BLOCK": ("icons_block", "create-block"),

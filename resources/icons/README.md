@@ -13,7 +13,7 @@ reaches them through `arqstudiocad.paths.icons_dir()`; commands through
 | `icons_actions/` | File and history: New, Open, Save, Save As, Undo, Redo; the quick access toolbar's drop-down (`customize-quick-access.svg`); Close (`close-<size>.svg`); Open Recent (`recent-files-<size>.svg`) | Quick access toolbar, classic Standard toolbar, File and Edit menus | `command_icon`, `quick_access`; Close by `other_icon_files`; Open Recent by `recent_files_icon` |
 | `icons_draw/` | The Draw group: Line, Polyline, Rectangle, Circle, Arc, Ellipse, Spline; the Circle and Arc drop-downs' ways (`circle-2p`, `circle-3p`, `arc-center`) | Ribbon Home › Draw, classic Draw toolbar, Draw menu | `command_icon`, `draw_icon_files` |
 | `icons_modify/` | The Modify group: Move, Copy, Stretch, Rotate, Scale, Mirror, Offset, Trim, Extend, Break, Join, the three arrays, Fillet, Chamfer, Erase, Explode | Ribbon Home › Modify, classic Modify toolbar, Modify menu | `command_icon`, `modify_icon_files` |
-| `icons_annotate/` | The Text group: Multiline Text, Single Line Text; the Dimensions group: Linear (`dimlinear-<size>.svg`), Aligned (`dimaligned-<size>.svg`) | Ribbon Home › Text (its drop-down shows Multiline Text's), Annotate › Text and Dimensions, Draw and Dimension menus | `command_icon`, `home_icon_files` |
+| `icons_annotate/` | The Text group: Multiline Text, Single Line Text; the Dimensions group: Linear (`dimlinear-<size>.svg`), Aligned (`dimaligned-<size>.svg`); drawn before their commands (ADR 0061 D6): Dimension (`dim`, DIM's), Angular (`dimangular`), Radius (`dimradius`), Diameter (`dimdiameter`), Jogged (`dimjogged`), Arc Length (`dimarc`), Ordinate (`dimordinate`), Baseline (`dimbaseline`), Continue (`dimcontinue`) | Ribbon Home › Text (its drop-down shows Multiline Text's), Annotate › Text and Dimensions, Draw and Dimension menus | `command_icon`, `home_icon_files` |
 | `icons_layers/` | Layer states (current, on/off, frozen, locked, plotted) and the Layers palette; the Layers command (`layer-properties-<size>.svg`) | Layers panel; ribbon Home › Layers | `layers_panel`; `command_icon`, `home_icon_files` |
 | `icons_block/` | The Block group: Insert, Create Block, Edit Block; the block editor's Save Block and Close Block Editor | Ribbon Home › Block, the Block Editor tab, Insert menu | `command_icon`, `home_icon_files`, `other_icon_files` |
 | `icons_properties/` | The Properties group: Match Properties; Linetype (`linetype-<size>.svg`) | Ribbon Home › Properties; Linetype in the Format menu | `command_icon`, `home_icon_files`; Linetype by `other_icon_files` |
@@ -74,6 +74,12 @@ not-plotted slash red `#E5484D` in both. `test_layer_snap_icons.py` checks a
   current layer, the block, the pencil, the brush), the theme's color for
   the rest. A block is drawn as a square with a diagonal in Insert and Edit
   Block.
+
+- The dimension icons (maintainer, 2026-12-07 and 2026-12-15, proposal A
+  of the canvas board "Iconos de los tipos de cota"): what is measured in
+  the theme's color, the dimension in orange with filled arrowheads,
+  orange dots at the points picked; extension lines of an earlier
+  dimension at `stroke-opacity="0.45"`.
 
 - The 3D, View and Manage icons, the block editor's and the menus' Close,
   Options and Drafting Settings (maintainer, 2026-12-09, reviewed on the
