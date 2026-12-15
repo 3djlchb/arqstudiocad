@@ -53,12 +53,19 @@ def _dimension(ctx: CommandContext, aligned: bool) -> CommandScript:
     first = yield ctx.point(
         tr("Specify first extension line origin or <select object>"), optional=True
     )
+    # The object snap each origin was picked on, and the object picked:
+    # what an associative dimension follows (ADR 0059 D4).
+    snaps: tuple[str | None, str | None]
+    picked: int | None = None
     if first is None:
-        first, second = yield from _object_ends(ctx, document)
+        first, second, picked = yield from _object_ends(ctx, document)
+        snaps = ("END", "END")
     else:
         assert isinstance(first, tuple)
+        first_snap = ctx.snapped
         second = yield ctx.point(tr("Specify second extension line origin"), base=first)
         assert isinstance(second, tuple)
+        snaps = (first_snap, ctx.snapped)
     if math.dist(first, second) <= 0.0:
         raise CommandCancelledError(tr("The two points must differ."))
     shape = DimensionShape(first, second, aligned=aligned)
@@ -95,7 +102,9 @@ def _dimension(ctx: CommandContext, aligned: bool) -> CommandScript:
     text, angle = shape.text, shape.text_angle
     try:
         measured = document.dimension_text(first, second, at, aligned, turned, text, angle)
-        _, changes = document.add_dimension(first, second, at, aligned, turned, text, angle)
+        _, changes = document.add_dimension(
+            first, second, at, aligned, turned, text, angle, snaps=snaps, picked=picked
+        )
     except (InvalidGeometryError, InvalidOperationError) as error:
         message = tr("That dimension cannot be made: {error}", error=error)
         raise CommandCancelledError(message) from error
@@ -116,17 +125,17 @@ def _angle(answer: object) -> float:
 
 def _object_ends(
     ctx: CommandContext, document: CadDocument
-) -> Generator[Prompt | Background, Any, tuple[Point, Point]]:
+) -> Generator[Prompt | Background, Any, tuple[Point, Point, int]]:
     """The two ends of a line or an arc picked (DIMLINEAR's <select
-    object>)."""
+    object>), and the object."""
     while True:
         picked = yield ctx.entity(tr("Select object to dimension"))
         assert isinstance(picked, Picked)
         geometry = document.get_entity(picked.entity_id).geometry
         if isinstance(geometry, CadLine):
-            return geometry.start, geometry.end
+            return geometry.start, geometry.end, picked.entity_id
         if isinstance(geometry, CadArc):
-            return geometry.start_point, geometry.end_point
+            return geometry.start_point, geometry.end_point, picked.entity_id
         ctx.message(tr("Select a line or an arc."))
 
 

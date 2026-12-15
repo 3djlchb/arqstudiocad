@@ -1480,7 +1480,9 @@ class MainWindow(QMainWindow):
                 tr("This view sees the XY plane edge on: type the point.")
             )
         )
-        viewport.point_picked.connect(self.runner.answer_point)
+        viewport.point_picked.connect(
+            lambda point: self.runner.answer_point(point, viewport.snap_key)
+        )
         viewport.entity_picked.connect(lambda found: self.runner.answer_entity(*found))
         viewport.entity_path_picked.connect(
             lambda points, shift, crossing: self.runner.answer_path(points, shift, crossing)

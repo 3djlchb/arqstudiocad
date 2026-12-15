@@ -687,6 +687,8 @@ class CadDocument:
         rotation: float = 0.0,
         text: str | None = None,
         text_angle: float | None = None,
+        snaps: tuple[str | None, str | None] = ...,
+        picked: int | None = None,
     ) -> tuple[list[int], CadChangeSet]: ...
     def dimension_text(
         self,
