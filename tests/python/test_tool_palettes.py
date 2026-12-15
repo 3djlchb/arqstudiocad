@@ -1,5 +1,6 @@
-"""Custom palettes' model and file (ADR 0058 D5, D7, D8): palettes of
-tools, palette groups, kept as one JSON file read defensively."""
+"""Custom palettes' model and file (ADR 0058 D5, D7, D8, D14): palettes of
+tools, palette groups, kept as one JSON file read defensively, exported
+and imported."""
 
 import json
 import logging
@@ -11,17 +12,24 @@ from arqstudiocad.tool_palettes import (
     ALL_GROUP,
     BLOCK,
     COMMAND,
+    ENTITY_COMMANDS,
     HATCH,
     LIST,
     SEPARATOR,
     TEXT,
     Tool,
+    ToolPalette,
     ToolPalettes,
     command_tool,
+    exported,
+    import_into,
     load,
     macro_command,
     macro_inputs,
+    read_exported,
     save,
+    unique_name,
+    write_exported,
 )
 
 # Macros
@@ -222,3 +230,132 @@ def test_a_file_that_is_not_an_object_reads_as_none(tmp_path: Path) -> None:
     path = tmp_path / "p.json"
     path.write_text("[1, 2]", encoding="utf-8")
     assert not load(path).readable
+
+
+# A tool's layer and color (D14)
+
+
+def test_a_tools_layer_and_color_are_kept_only_when_set() -> None:
+    plain = command_tool("LINE", "Line")
+    assert "layer" not in plain.to_json() and "color" not in plain.to_json()
+    dragged = Tool(COMMAND, label="Line", macro="^C^C_LINE", layer="Walls", color="1")
+    written = dragged.to_json()
+    assert written["layer"] == "Walls" and written["color"] == "1"
+    assert Tool.from_json(written) == dragged
+    block = Tool(BLOCK, label="Door", block="Door", color="ByBlock")
+    assert Tool.from_json(block.to_json()) == block
+    assert "layer" not in Tool(TEXT, label="x", layer="Walls").to_json(), "only commands, blocks"
+    odd = Tool.from_json({"kind": "command", "label": "x", "macro": "LINE", "layer": 3})
+    assert not odd.known, "a layer that is not text is kept as read"
+
+
+def test_every_object_kind_maps_to_a_command_that_exists() -> None:
+    from arqstudiocad.commands.builtin import builtin_registry
+
+    registry = builtin_registry()
+    missing = sorted({c for c in ENTITY_COMMANDS.values() if registry.find(c) is None})
+    # Those not written yet are refused when dragged, not offered broken.
+    later = {"XLINE", "RAY", "POINT", "REGION", "DIMRADIUS", "DIMDIAMETER", "DIMANGULAR"}
+    assert set(missing) <= later | {"DIMORDINATE"}
+    assert ENTITY_COMMANDS["LWPOLYLINE"] == "PLINE"
+    assert ENTITY_COMMANDS["DIMENSION_LINEAR"] == "DIMLINEAR"
+
+
+# Exporting and importing (D14)
+
+
+def sample() -> ToolPalettes:
+    palettes = ToolPalettes()
+    walls = palettes.new_palette("Walls")
+    doors = palettes.new_palette("Doors")
+    palettes.new_palette("Notes")
+    palettes.update(replace_tools(walls.id, palettes, (command_tool("LINE", "Line"),)))
+    palettes.update(
+        replace_tools(doors.id, palettes, (Tool(BLOCK, label="Door", block="Door", scale=2.0),))
+    )
+    group = palettes.new_group("Building")
+    palettes.set_member(group.id, walls.id, True)
+    palettes.set_member(group.id, doors.id, True)
+    return palettes
+
+
+def replace_tools(palette_id: int, palettes: ToolPalettes, tools: tuple[Tool, ...]) -> ToolPalette:
+    from dataclasses import replace
+
+    return replace(palettes.palette(palette_id), tools=tools)
+
+
+def test_a_palette_exports_alone_and_a_group_with_its_palettes() -> None:
+    palettes = sample()
+    walls, doors, _notes = palettes.palettes
+    one = exported(palettes, (doors.id,))
+    assert [p["name"] for p in one["palettes"]] == ["Doors"] and one["groups"] == []
+    assert one["palettes"][0]["tools"][0]["block"] == "Door"
+    building = palettes.groups[1]
+    both = exported(palettes, building.palettes, building.id)
+    assert [p["name"] for p in both["palettes"]] == ["Walls", "Doors"]
+    assert both["groups"] == [{"id": building.id, "name": "Building", "palettes": [1, 2]}]
+    everything = exported(palettes, (walls.id,), ALL_GROUP)
+    assert everything["groups"] == [], "the first group is never exported"
+
+
+def test_importing_adds_new_palettes_never_replacing_and_brings_the_groups(
+    tmp_path: Path,
+) -> None:
+    source = sample()
+    building = source.groups[1]
+    path = tmp_path / "building.json"
+    write_exported(exported(source, building.palettes, building.id), path)
+    target = ToolPalettes()
+    mine = target.new_palette("Doors")
+    target.new_group("Building")
+    added = import_into(target, read_exported(path))
+    assert [p.name for p in target.palettes] == ["Doors", "Walls", "Doors (2)"]
+    assert [p.id for p in added.palettes] == [2, 3], "new ids, after those there"
+    assert target.palette(mine.id).tools == (), "the one there is untouched"
+    assert target.palette(3).tools == (Tool(BLOCK, label="Door", block="Door", scale=2.0),)
+    (group,) = added.groups
+    assert group.name == "Building (2)" and group.palettes == (2, 3)
+    assert target.in_group(ALL_GROUP) == (1, 2, 3)
+    assert added.unread == 0
+    again = import_into(target, read_exported(path))
+    assert [p.name for p in again.palettes] == ["Walls (2)", "Doors (3)"]
+
+
+def test_imported_palettes_join_the_group_shown() -> None:
+    target = ToolPalettes()
+    shown = target.new_group("Mine")
+    target.shown = shown.id
+    added = import_into(target, exported(sample(), (1,)))
+    assert target.in_group(shown.id) == (added.palettes[0].id,)
+
+
+def test_an_import_with_no_palette_is_refused_and_changes_nothing() -> None:
+    target = ToolPalettes()
+    target.new_palette("Mine")
+    refused: list[object] = [{"format": 1, "palettes": []}, {"palettes": [{"name": "x"}]}, [], "x"]
+    for contents in refused:
+        with pytest.raises(ValueError):
+            import_into(target, contents)
+    assert [p.name for p in target.palettes] == ["Mine"] and len(target.groups) == 1
+
+
+def test_an_import_counts_the_palettes_it_could_not_read() -> None:
+    contents = exported(sample(), (1,))
+    contents["palettes"].append({"name": "no id"})
+    added = import_into(ToolPalettes(), contents)
+    assert len(added.palettes) == 1 and added.unread == 1
+
+
+def test_a_name_taken_gets_the_next_number() -> None:
+    assert unique_name("Walls", []) == "Walls"
+    assert unique_name("Walls", ["walls"]) == "Walls (2)", "case does not count"
+    assert unique_name("Walls", ["Walls", "Walls (2)"]) == "Walls (3)"
+    assert unique_name("", [""]) == " (2)"
+
+
+def test_an_exported_file_is_written_whole(tmp_path: Path) -> None:
+    path = tmp_path / "out.json"
+    write_exported(exported(sample(), (1, 2)), path)
+    assert not (tmp_path / "out.json.tmp").exists()
+    assert json.loads(path.read_text(encoding="utf-8"))["format"] == 1

@@ -17,7 +17,7 @@ folds the ribbon to its tab bar, and again unfolds it.
 
 from collections.abc import Callable, Mapping
 
-from PySide6.QtCore import QEvent, QRect, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QPointF, QRect, QSize, Qt, Signal
 from PySide6.QtGui import (
     QAction,
     QActionEvent,
@@ -29,6 +29,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QAbstractButton,
+    QApplication,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -292,6 +293,46 @@ ControlFactory = Callable[[], QWidget]
 PanelFactory = Callable[[QWidget], QMenu]
 
 
+#: A command button dragged out of the ribbon: the button and its command;
+#: True when a drag started (onto a custom palette, ADR 0058 D14).
+CommandDragged = Callable[[QToolButton, str], bool]
+
+
+class CommandDrag(QObject):
+    """Watches a command button: pressed and dragged past the drag
+    distance, it hands the command over (``dragged``) instead of clicking;
+    when nothing takes it, the button behaves as before."""
+
+    def __init__(self, button: QToolButton, command: str, dragged: CommandDragged) -> None:
+        super().__init__(button)
+        self._button = button
+        self._command = command
+        self._dragged = dragged
+        self._pressed: QPointF | None = None
+        button.installEventFilter(self)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802 (Qt API)
+        if not isinstance(event, QMouseEvent):
+            return False
+        if event.type() == QEvent.Type.MouseButtonPress:
+            left = event.button() == Qt.MouseButton.LeftButton
+            self._pressed = event.position() if left else None
+        elif event.type() == QEvent.Type.MouseButtonRelease:
+            self._pressed = None
+        elif (
+            event.type() == QEvent.Type.MouseMove
+            and self._pressed is not None
+            and event.buttons() & Qt.MouseButton.LeftButton
+            and (event.position() - self._pressed).manhattanLength()
+            >= QApplication.startDragDistance()
+        ):
+            self._pressed = None
+            if self._dragged(self._button, self._command):
+                self._button.setDown(False)
+                return True
+        return False
+
+
 class RibbonGroupWidget(QFrame):
     def __init__(
         self,
@@ -299,10 +340,12 @@ class RibbonGroupWidget(QFrame):
         actions: Mapping[str, QAction],
         controls: Mapping[str, ControlFactory] | None = None,
         panels: Mapping[str, PanelFactory] | None = None,
+        dragged: CommandDragged | None = None,
     ) -> None:
         """``controls`` builds the group's controls and ``panels`` its
         panels; one they do not name is left out (a ribbon without a
-        drawing session, in a test)."""
+        drawing session, in a test). ``dragged``: a command button dragged
+        out (D14)."""
         super().__init__()
         self.group = group
         self.setObjectName(f"ribbon_group_{group.name}")
@@ -344,6 +387,8 @@ class RibbonGroupWidget(QFrame):
                 button = self._panel_button(spec, panel_factory, actions, name in group.large)
             else:
                 button = self._button(name, group.dropdown(name), actions, name in group.large)
+                if dragged is not None and not name.startswith(MENU_PREFIX):
+                    CommandDrag(button, name.split(" ", 1)[0], dragged)
                 own = group.button_title(name)
                 if own is not None:
                     self._named.append((button, own))
@@ -517,9 +562,11 @@ class Ribbon(QTabWidget):
         controls: Mapping[str, ControlFactory] | None = None,
         panels: Mapping[str, PanelFactory] | None = None,
         arrangements: Mapping[str, Arrangement] | None = None,
+        dragged: CommandDragged | None = None,
     ) -> None:
         """``arrangements``: the user's placing of a tab's buttons, by tab
-        name (ADR 0055 D3); a tab without one shows the discipline's."""
+        name (ADR 0055 D3); a tab without one shows the discipline's.
+        ``dragged``: a command button dragged out (ADR 0058 D14)."""
         super().__init__(parent)
         self.discipline = discipline
         self.setObjectName(f"ribbon_{discipline.name}")
@@ -528,6 +575,7 @@ class Ribbon(QTabWidget):
         self._actions = actions
         self._controls = controls
         self._panels = panels
+        self._dragged = dragged
         self._tab_groups: dict[str, list[RibbonGroupWidget]] = {}
         self._pages: dict[str, RibbonPage] = {}
         for tab in discipline.ribbon:
@@ -582,7 +630,9 @@ class Ribbon(QTabWidget):
         row.setSpacing(GROUP_GAP)
         widgets = []
         for group in shown.groups:
-            widget = RibbonGroupWidget(group, self._actions, self._controls, self._panels)
+            widget = RibbonGroupWidget(
+                group, self._actions, self._controls, self._panels, self._dragged
+            )
             row.addWidget(widget)
             widgets.append(widget)
         row.addStretch(1)

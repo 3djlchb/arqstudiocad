@@ -409,6 +409,20 @@ def settle(qtbot: QtBot) -> None:
     qtbot.wait(50)
 
 
+def steady_height(qtbot: QtBot, widget: QWidget) -> int:
+    """``widget``'s height once the window's layout stops changing it: a
+    slow machine (macOS CI) may still be laying out after ``settle``."""
+    heights = [widget.height()]
+
+    def still() -> bool:
+        qtbot.wait(50)
+        heights.append(widget.height())
+        return heights[-1] == heights[-2]
+
+    qtbot.waitUntil(still, timeout=3000)
+    return heights[-1]
+
+
 def test_two_pages(qtbot: QtBot) -> None:
     window = make_window(qtbot)
     dialog = dialog_of(window)
@@ -550,7 +564,7 @@ def test_the_separators_along_a_side_do_not_move(qtbot: QtBot) -> None:
     gap = QPoint(first.geometry().center().x(), first.geometry().bottom() + 2)
     assert separator_at(window, gap) == RIGHT
     assert separator_at(window, first.geometry().center()) is None
-    before = first.height()
+    before = steady_height(qtbot, first)
     for kind in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseMove):
         event = QMouseEvent(
             kind,
@@ -568,8 +582,7 @@ def test_the_separators_along_a_side_do_not_move(qtbot: QtBot) -> None:
     QTest.mousePress(window, Qt.MouseButton.LeftButton, pos=gap)
     QTest.mouseMove(window, gap + QPoint(0, 80))
     QTest.mouseRelease(window, Qt.MouseButton.LeftButton, pos=gap + QPoint(0, 80))
-    settle(qtbot)
-    assert first.height() == before
+    assert steady_height(qtbot, first) == before
 
 
 def test_folding_is_for_the_sides_only(qtbot: QtBot) -> None:
