@@ -42,6 +42,7 @@ mod current_style;
 mod dependency_graph;
 mod dimension_block;
 mod dimension_edit;
+mod dimension_properties;
 mod dimension_style;
 mod dimension_text;
 mod dimensions;
@@ -96,6 +97,7 @@ pub use blocks::{BlockDefinition, BlockInfo, BlockObjects, BlockReferences};
 pub use change::{Change, ChangeSet};
 pub use combining::{Combination, Combined};
 pub use dependency_graph::{DependencyGraph, DependencyGraphError, DependencyNode};
+pub use dimension_properties::{DIMENSION_ARROWS, DimensionProperties, DimensionProperty};
 pub use dimensions::DimensionSpec;
 pub use document::Document;
 pub use drawing::{

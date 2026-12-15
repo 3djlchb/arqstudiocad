@@ -3655,3 +3655,46 @@ fn a_dimension_grip_and_stretch_are_one_step_each_and_undone() {
     assert_eq!(cad.undo_name(), Some("DIMLINEAR"));
     assert!(draws_line(&cad, dim, (2.5, 60.0), (97.5, 60.0)));
 }
+
+#[test]
+fn a_dimension_property_is_one_step_for_all_and_undone() {
+    let mut cad = CadDocument::new();
+    let (ids, _) = cad.add_dimension(&dimension_spec()).unwrap();
+    let dim = ids[0];
+    let mut other_spec = dimension_spec();
+    other_spec.location = p(50.0, 90.0);
+    let other = cad.add_dimension(&other_spec).unwrap().0[0];
+    cad.set_dimension_property(&[dim, other], &DimensionProperty::ArrowSize(5.0))
+        .unwrap();
+    assert_eq!(cad.undo_name(), Some("PROPERTIES"));
+    for id in [dim, other] {
+        let found = cad.document().dimension_properties(id).unwrap();
+        assert_eq!(found.arrow_size, 5.0);
+    }
+    assert!(
+        draws_line(&cad, dim, (5.0, 60.0), (95.0, 60.0)),
+        "drawn again"
+    );
+    cad.undo().unwrap();
+    assert!(draws_line(&cad, dim, (2.5, 60.0), (97.5, 60.0)));
+    assert_eq!(
+        cad.document()
+            .dimension_properties(other)
+            .unwrap()
+            .arrow_size,
+        2.5
+    );
+
+    // A line among them, or a value refused: nothing changes, no step.
+    let (line, _) = cad.add_line(p(0.0, -10.0), p(10.0, -10.0)).unwrap();
+    assert!(
+        cad.set_dimension_property(&[dim, line], &DimensionProperty::Scale(2.0))
+            .is_err()
+    );
+    assert!(
+        cad.set_dimension_property(&[dim], &DimensionProperty::Scale(-1.0))
+            .is_err()
+    );
+    assert_eq!(cad.undo_name(), Some("LINE"));
+    assert_eq!(cad.document().dimension_properties(dim).unwrap().scale, 1.0);
+}

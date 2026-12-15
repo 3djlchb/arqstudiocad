@@ -60,27 +60,38 @@ impl Arrow {
         if cad.block_records.get(name).is_some() {
             return Self::Block(name.to_owned());
         }
-        match name.to_ascii_uppercase().as_str() {
+        Self::builtin(name).unwrap_or(Self::ClosedFilled)
+    }
+
+    /// One of AutoCAD's own arrows, by its block's name.
+    fn builtin(name: &str) -> Option<Self> {
+        Some(match name.to_ascii_uppercase().as_str() {
             "_CLOSED" | "_CLOSEDBLANK" => Self::Closed,
             "_OPEN" | "_OPEN90" | "_OPEN30" => Self::Open,
             "_OBLIQUE" => Self::Oblique,
             "_ARCHTICK" => Self::ArchTick,
             "_DOT" | "_DOTSMALL" | "_DOTBLANK" => Self::Dot,
             "_NONE" => Self::None,
-            _ => Self::ClosedFilled,
-        }
+            _ => return None,
+        })
     }
 
     /// A tick, which the dimension line runs through and which never goes
-    /// outside the extension lines.
+    /// outside the extension lines. An AutoCAD arrow's block is what its
+    /// name says.
     fn is_tick(&self) -> bool {
-        matches!(self, Self::Oblique | Self::ArchTick)
+        match self {
+            Self::Oblique | Self::ArchTick => true,
+            Self::Block(name) => Self::builtin(name).is_some_and(|a| a.is_tick()),
+            _ => false,
+        }
     }
 
     /// How far from the end the dimension line stops, in arrow sizes.
     fn inset(&self) -> f64 {
         match self {
             Self::ClosedFilled | Self::Closed => 1.0,
+            Self::Block(name) => Self::builtin(name).map_or(0.0, |a| a.inset()),
             _ => 0.0,
         }
     }
@@ -670,6 +681,45 @@ fn cut(pieces: &[(f64, f64)], from: f64, to: f64) -> Vec<(f64, f64)> {
         }
     }
     out
+}
+
+/// The contents of AutoCAD's arrow block `name` (`_ArchTick`…), one unit
+/// long, its tip at the origin pointing along +X, as the generator draws
+/// that arrow: what a dimension inserts at its ends when its style names
+/// the block. `None` for a name that is not one of AutoCAD's arrows.
+pub(crate) fn arrow_block(cad: &CadDocument, name: &str) -> Option<Vec<EntityType>> {
+    let arrow = if name.is_empty() {
+        Arrow::ClosedFilled
+    } else {
+        Arrow::builtin(name)?
+    };
+    let style = DimensionStyle::resolve(cad, "", &[]);
+    let style = DimensionStyle {
+        line_color: 0,
+        line_weight: -2,
+        line_linetype: String::new(),
+        ..style
+    };
+    let frame = Frame {
+        p: [Vector3::new(0.0, 0.0, 0.0); 2],
+        d: [Vector3::new(-1.0, 0.0, 0.0), Vector3::new(0.0, 0.0, 0.0)],
+        definition: Vector3::new(0.0, 0.0, 0.0),
+        measured: 1.0,
+        text_at: None,
+        text_angle: None,
+    };
+    let mut out = Vec::new();
+    let mut builder = Builder {
+        cad,
+        style: &style,
+        layer: "0",
+        frame: &frame,
+        user: None,
+        out: &mut out,
+    };
+    let x = Vector3::new(1.0, 0.0, 0.0);
+    builder.arrow(&arrow, Vector3::new(0.0, 0.0, 0.0), x, x, 1.0);
+    Some(out)
 }
 
 fn flat(v: Vector3) -> Vector2 {

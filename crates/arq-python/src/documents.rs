@@ -29,7 +29,8 @@ use crate::changes::{CadChangeSet, CadGroup};
 use crate::errors::IntoPy;
 use crate::grid_snap::CadGridSnap;
 use crate::info::{
-    CadBlockData, CadBlockInfo, CadCurrency, CadEntityInfo, CadLayerInfo, CadSolidMeasures,
+    CadBlockData, CadBlockInfo, CadCurrency, CadDimension, CadEntityInfo, CadLayerInfo,
+    CadSolidMeasures,
 };
 use crate::units::CadUnits;
 use crate::values::{
@@ -1760,6 +1761,57 @@ impl CadDocument {
         Ok(CadSpline { spline, fit })
     }
 
+    /// Dimension `entity_id`'s properties (ADR 0059 D5); None for anything
+    /// but a dimension.
+    fn dimension(&self, entity_id: EntityId) -> PyResult<Option<CadDimension>> {
+        self.read(|cad| {
+            cad.document()
+                .dimension_properties(entity_id)
+                .map(CadDimension)
+        })
+    }
+
+    /// The names of the drawing's dimension styles.
+    fn dimension_styles(&self) -> PyResult<Vec<String>> {
+        self.read(|cad| cad.document().dimension_styles())
+    }
+
+    /// Changes property `name` of the dimensions `entity_ids` to `value`,
+    /// one PROPERTIES step, their blocks made again (ADR 0059 D5): "style"
+    /// (a style's name), "text" (a string, or None for the measurement),
+    /// "scale", "text_height", "arrow_size" (numbers), "decimals",
+    /// "text_above", "text_movement" (integers), "arrow1", "arrow2" (""
+    /// closed filled, "_CLOSED", "_OPEN", "_ARCHTICK", "_OBLIQUE", "_DOT",
+    /// "_NONE") and "extension_line1", "extension_line2" (shown or not).
+    fn set_dimension_property(
+        &self,
+        entity_ids: Vec<EntityId>,
+        name: &str,
+        value: &Bound<'_, PyAny>,
+    ) -> PyResult<CadChangeSet> {
+        use arq_core::DimensionProperty as P;
+        let property = match name {
+            "style" => P::Style(value.extract()?),
+            "text" => P::Text(value.extract()?),
+            "scale" => P::Scale(value.extract()?),
+            "text_height" => P::TextHeight(value.extract()?),
+            "arrow_size" => P::ArrowSize(value.extract()?),
+            "decimals" => P::Decimals(value.extract()?),
+            "text_above" => P::TextAbove(value.extract()?),
+            "text_movement" => P::TextMovement(value.extract()?),
+            "arrow1" => P::Arrow(0, value.extract()?),
+            "arrow2" => P::Arrow(1, value.extract()?),
+            "extension_line1" => P::ExtensionLine(0, value.extract()?),
+            "extension_line2" => P::ExtensionLine(1, value.extract()?),
+            other => {
+                return Err(PyValueError::new_err(format!(
+                    "unknown dimension property: {other}"
+                )));
+            }
+        };
+        self.change(|cad| cad.set_dimension_property(&entity_ids, &property))
+    }
+
     /// Spline `entity_id` lying in the plan, with the fit it keeps when made
     /// through fit points; None for anything else.
     fn spline(&self, entity_id: EntityId) -> PyResult<Option<CadSpline>> {
@@ -1973,6 +2025,7 @@ impl CadDocument {
                 "hatch" => &mut chosen.hatch,
                 "table" => &mut chosen.table,
                 "multileader" => &mut chosen.multileader,
+                "dimension" => &mut chosen.dimension,
                 other => {
                     return Err(PyValueError::new_err(format!(
                         "unknown MATCHPROP setting: {other}"

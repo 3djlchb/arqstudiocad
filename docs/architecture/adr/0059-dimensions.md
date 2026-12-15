@@ -335,6 +335,15 @@ delivery is done. The later commands bring theirs.
      the style, the user text, the text position and the measurement,
      these overrides (maintainer, 2026-12-15): DIMSCALE, DIMTXT, DIMASZ,
      DIMDEC, DIMTAD, DIMTMOVE, DIMBLK1 and DIMBLK2, DIMSE1 and DIMSE2.
+     Each is kept as AutoCAD keeps an override, in the dimension's
+     `DSTYLE` xdata, and the dimension is drawn again from it. An arrow
+     is AutoCAD's block of that name (`_Open`, `_ArchTick`, `_Oblique`,
+     `_Dot`, `_None`…), made in the drawing when it is not there, and
+     drawn as the generator draws that arrow; closed filled is the null
+     handle. MATCHPROP's Dimension gives the source's style and
+     overrides, and a dimension whose layer or colour changes is drawn
+     again so its parts follow. An annotative dimension is shown, not
+     edited (04.14);
 4. **Associativity:**
    - DIMASSOC 2 and the `DIMASSOC` command;
    - the evaluator (D4) and `AcDbDimAssoc` written;

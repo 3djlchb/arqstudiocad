@@ -58,12 +58,16 @@ Layers toolbar, through one shared action.
   ProgeCAD gives less, a short pull request takes it out. The
   justification is never given, as it would move the text about its
   point.
-- **Shown greyed, not given yet** (maintainer, 2026-12-02): Dimension,
-  Viewport and Center object are listed as AutoCAD lists them, disabled,
-  each with a tooltip saying why. A dimension is not drawn again from its
-  style until milestone 04.3, so its style given now would change nothing
-  seen; viewports come with layouts (04.5); center marks and centerlines
-  are not drawn. Each is enabled with the milestone that holds it.
+- **Shown greyed, not given yet** (maintainer, 2026-12-02): Viewport and
+  Center object are listed as AutoCAD lists them, disabled, each with a
+  tooltip saying why: viewports come with layouts (04.5); center marks and
+  centerlines are not drawn. Each is enabled with the milestone that holds
+  it.
+- **Dimension** (ADR 0059, delivery 3c): the source's dimension style and
+  its overrides (the ACAD `DSTYLE` xdata) are given, and the target is
+  drawn again from them; its measurement, text override and text position
+  stay its own. A target whose properties changed in any other way is also
+  drawn again, so a new layer or colour reaches its lines and text.
 - **Table and multileader:** only the style's handle is given; the
   application does not draw them again from it yet, so the change shows
   in AutoCAD and in the file, not in the viewport.

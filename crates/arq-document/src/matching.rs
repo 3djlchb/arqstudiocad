@@ -4,9 +4,9 @@
 //! lineweight, transparency) and its thickness; a polyline's width and
 //! linetype generation; a text's style, height, width factor and oblique
 //! angle; the plot style, material and shadow display; a hatch's pattern;
-//! a table's and a multileader's style (maintainer, 2026-12-02). A
-//! dimension's style waits for dimensions to be drawn again from it
-//! (milestone 04.3): given now, it would still be drawn as it was.
+//! a table's and a multileader's style (maintainer, 2026-12-02); a
+//! dimension's style and its overrides (ADR 0059 D5), the dimension drawn
+//! again from them.
 
 use acadrust::EntityType;
 use acadrust::entities::LwPolyline;
@@ -55,6 +55,8 @@ pub struct MatchSettings {
     pub table: bool,
     /// Between multileaders, the multileader style.
     pub multileader: bool,
+    /// Between dimensions, the dimension style and its overrides.
+    pub dimension: bool,
 }
 
 impl MatchSettings {
@@ -75,6 +77,7 @@ impl MatchSettings {
         hatch: false,
         table: false,
         multileader: false,
+        dimension: false,
     };
 
     /// Every property, as AutoCAD starts.
@@ -94,6 +97,7 @@ impl MatchSettings {
         hatch: true,
         table: true,
         multileader: true,
+        dimension: true,
     };
 }
 
@@ -370,7 +374,12 @@ impl Document {
             *entity = copy;
             self.sync_entity(target);
         }
-        Ok(changed)
+        let matched = settings.dimension && self.match_dimension(source, target)?;
+        if changed && !matched {
+            // Its block's parts are on its layer.
+            self.refresh_dimension(target)?;
+        }
+        Ok(changed || matched)
     }
 }
 
