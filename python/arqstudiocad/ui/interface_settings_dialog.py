@@ -56,6 +56,7 @@ from PySide6.QtWidgets import (
 from arqstudiocad.commands import CommandRegistry
 from arqstudiocad.commands.aliases import AliasRow, AliasSettings
 from arqstudiocad.i18n import current_language, fold_name, language_name, tr
+from arqstudiocad.ui.app_style import Dropdown
 from arqstudiocad.ui.command_icons import SMALL_ICON
 from arqstudiocad.workspaces import (
     CONTROL_PREFIX,
@@ -590,11 +591,11 @@ class AliasesPage(QWidget):
         self.search.setPlaceholderText(tr("Search for an alias or a command"))
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(lambda _: self._fill())
-        self.sort = QComboBox()
+        self.sort = Dropdown()
         self.sort.addItem(tr("Alias"), "alias")
         self.sort.addItem(tr("Command"), "command")
         self.sort.currentIndexChanged.connect(lambda _: self._fill())
-        self.show_list = QComboBox()
+        self.show_list = Dropdown()
         self.show_list.addItem(tr("All aliases"), ALL)
         self.show_list.addItem(language_name("en"), ENGLISH)
         if current_language() != "en":
@@ -626,7 +627,7 @@ class AliasesPage(QWidget):
         self.alias_edit = QLineEdit()
         self.alias_edit.setObjectName("alias_edit")
         self.alias_edit.textChanged.connect(lambda _: self._update_buttons())
-        self.command_box = QComboBox()
+        self.command_box = Dropdown()
         self.command_box.setObjectName("alias_command")
         self.command_box.setEditable(True)
         for name in registry.command_names():
@@ -889,7 +890,7 @@ class ToolbarsPage(QWidget):
         self._tabs = [tab for tab in ordered_tabs(discipline) if tab.context is None]
 
         # The commands, on the left.
-        self.tab_box = QComboBox()
+        self.tab_box = Dropdown()
         self.tab_box.setObjectName("toolbar_ribbon_tab")
         for tab in self._tabs:
             self.tab_box.addItem(tab.title(), tab.name)
@@ -915,7 +916,7 @@ class ToolbarsPage(QWidget):
         middle.addStretch(1)
 
         # The toolbar, on the right.
-        self.bar_box = QComboBox()
+        self.bar_box = Dropdown()
         self.bar_box.setObjectName("toolbar_chosen")
         for bar in self._defaults:
             title = tr("Quick Access Toolbar") if bar == QUICK_ACCESS_TOOLBAR else titles[bar]()

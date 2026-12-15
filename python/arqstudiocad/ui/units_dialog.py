@@ -29,6 +29,7 @@ from arqstudiocad.commands import UnitsDialogAction
 from arqstudiocad.commands.units import east_counterclockwise
 from arqstudiocad.core import AngleType, CadUnits, LengthType, LightingUnits
 from arqstudiocad.i18n import tr
+from arqstudiocad.ui.app_style import Dropdown
 from arqstudiocad.ui.blocks_panel import units_name
 
 #: The INSUNITS codes the dialog lists, AutoCAD's: 22 to 24 (US survey
@@ -187,22 +188,22 @@ class UnitsDialog(QDialog):
         #: Why it closed: OK, or Pick an Angle in Direction Control.
         self.action: UnitsDialogAction = "ok"
 
-        self.length_type = QComboBox()
+        self.length_type = Dropdown()
         for length_kind, name in length_type_names().items():
             self.length_type.addItem(name, length_kind)
-        self.length_precision = QComboBox()
-        self.angle_type = QComboBox()
+        self.length_precision = Dropdown()
+        self.angle_type = Dropdown()
         for angle_kind, name in angle_type_names().items():
             self.angle_type.addItem(name, angle_kind)
-        self.angle_precision = QComboBox()
+        self.angle_precision = Dropdown()
         self.clockwise = QCheckBox(tr("Clockwise"))
-        self.insertion = QComboBox()
+        self.insertion = Dropdown()
         codes = list(INSERTION_UNITS)
         if units.insertion_units not in codes:
             codes.append(units.insertion_units)
         for code in codes:
             self.insertion.addItem(units_name(code), code)
-        self.lighting = QComboBox()
+        self.lighting = Dropdown()
         lighting: dict[LightingUnits, str] = {
             "international": tr("International"),
             "american": tr("American"),

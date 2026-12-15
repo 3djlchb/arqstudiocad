@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from arqstudiocad.i18n import tr
+from arqstudiocad.ui.app_style import Dropdown
 from arqstudiocad.ui.panel_style import (
     KeepColoursDelegate,
     apply_property_grid_style,
@@ -250,7 +251,7 @@ class PropertyGrid(QWidget):
                         title.addChild(row)
                         row.setData(1, EDIT_KEY, prop.key)
                         if prop.choices:
-                            editor = QComboBox(self.tree)
+                            editor = Dropdown(self.tree)
                             editor.setEditable(prop.searchable)
                             if prop.searchable:
                                 editor.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
