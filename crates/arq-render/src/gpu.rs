@@ -210,6 +210,8 @@ pub struct GpuRenderer {
     /// What a shaded scene draws, as uploaded.
     shaded: Option<ShadedGeometry>,
     shaded_vertices: Option<wgpu::Buffer>,
+    /// The shaded faces' triangles, by index into `shaded_vertices`.
+    shaded_indices: Option<wgpu::Buffer>,
     /// Whether this frame draws a shaded scene: then the depth attachment
     /// holds depths, not run keys.
     shading: bool,
@@ -473,6 +475,7 @@ impl GpuRenderer {
             shaded_pipelines: Vec::new(),
             shaded: None,
             shaded_vertices: None,
+            shaded_indices: None,
             shading: false,
             _instance: instance,
         };
@@ -778,44 +781,57 @@ impl GpuRenderer {
             .as_ref()
             .is_some_and(|g| g.serves(revision, style))
         {
-            let geometry = ShadedGeometry::build(shade, revision, style);
-            let all = [
-                &geometry.faces,
-                &geometry.wide,
-                &geometry.lines,
-                &geometry.translucent,
-            ];
-            let count: usize = all.iter().map(|v| v.len()).sum();
-            let bytes = count as u64 * VERTEX_BYTES;
-            if bytes > self.max_buffer {
+            // Made again in the memory it has: a turn of an orbit rebuilds
+            // it every step.
+            let mut geometry = self.shaded.take();
+            let indices_changed = match &mut geometry {
+                Some(g) => g.rebuild(shade, revision, style),
+                None => {
+                    geometry = Some(ShadedGeometry::build(shade, revision, style));
+                    true
+                }
+            };
+            let Some(geometry) = geometry else {
+                unreachable!("built just above");
+            };
+            let count = geometry.vertex_count();
+            let bytes = geometry.vertices.len() as u64;
+            let index_bytes = geometry.indices.len() as u64 * 4;
+            if bytes.max(index_bytes) > self.max_buffer {
                 return Err(format!(
-                    "{count} shaded vertices exceed the GPU's {}-byte buffers",
+                    "{count} shaded vertices or {} indices exceed the GPU's {}-byte buffers",
+                    geometry.indices.len(),
                     self.max_buffer
                 ));
             }
-            let needed = bytes.max(VERTEX_BYTES * 2);
-            if !self
-                .shaded_vertices
-                .as_ref()
-                .is_some_and(|b| b.size() >= needed)
-            {
-                let size = (needed + needed / 2).min(self.max_buffer).max(needed);
-                self.shaded_vertices = Some(self.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("ArqStudioCAD renderer shaded"),
-                    size: size.next_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT),
-                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                }));
+            sized(
+                &self.device,
+                &mut self.shaded_vertices,
+                bytes.max(VERTEX_BYTES * 2),
+                self.max_buffer,
+                wgpu::BufferUsages::VERTEX,
+            );
+            let indices_grew = sized(
+                &self.device,
+                &mut self.shaded_indices,
+                index_bytes.max(8),
+                self.max_buffer,
+                wgpu::BufferUsages::INDEX,
+            );
+            if let (Some(buffer), false) = (&self.shaded_vertices, geometry.vertices.is_empty()) {
+                self.queue.write_buffer(buffer, 0, &geometry.vertices);
             }
-            let mut data = Vec::with_capacity(bytes as usize);
-            for v in all.into_iter().flatten() {
-                for f in [v.at[0], v.at[1], v.offset[0], v.offset[1], v.along] {
-                    data.extend_from_slice(&f.to_ne_bytes());
+            // The indices only when the faces changed, or their buffer is
+            // new: an orbit keeps them.
+            if indices_changed || indices_grew {
+                let data: Vec<u8> = geometry
+                    .indices
+                    .iter()
+                    .flat_map(|i| i.to_ne_bytes())
+                    .collect();
+                if let (Some(buffer), false) = (&self.shaded_indices, data.is_empty()) {
+                    self.queue.write_buffer(buffer, 0, &data);
                 }
-                data.extend_from_slice(&v.rgba);
-            }
-            if let (Some(buffer), false) = (&self.shaded_vertices, data.is_empty()) {
-                self.queue.write_buffer(buffer, 0, &data);
             }
             self.shaded = Some(geometry);
             self.builds += 1;
@@ -1051,35 +1067,42 @@ impl GpuRenderer {
     /// A shaded scene (ADR 0057 D4): opaque faces writing the depth, wide
     /// lines and lines tested against it, then translucent faces blended.
     fn draw_shaded(&self, pass: &mut wgpu::RenderPass<'_>, format: wgpu::TextureFormat) {
-        let Some(g) = &self.shaded else {
+        let (Some(g), Some(vertices), Some(indices)) =
+            (&self.shaded, &self.shaded_vertices, &self.shaded_indices)
+        else {
             return;
         };
-        let counts = [
-            (Shaded::Faces, g.faces.len()),
-            (Shaded::Wide, g.wide.len()),
-            (Shaded::Lines, g.lines.len()),
-            (Shaded::Translucent, g.translucent.len()),
-        ];
-        let total: usize = counts.iter().map(|(_, n)| n).sum();
-        let Some(buffer) = &self.shaded_vertices else {
-            return;
-        };
+        let total = g.vertex_count() as u64;
         if total == 0 {
             return;
         }
-        pass.set_vertex_buffer(0, buffer.slice(..total as u64 * VERTEX_BYTES));
-        let mut first = 0;
-        for (kind, n) in counts {
-            let n = n as u32;
-            let made = self
-                .shaded_pipelines
+        pass.set_vertex_buffer(0, vertices.slice(..total * VERTEX_BYTES));
+        let pipeline = |kind| {
+            self.shaded_pipelines
                 .iter()
-                .find(|(key, _)| *key == (format, kind));
-            if let (true, Some((_, pipeline))) = (n > 0, made) {
-                pass.set_pipeline(pipeline);
-                pass.draw(first..first + n, 0..1);
+                .find(|(key, _)| *key == (format, kind))
+                .map(|(_, p)| p)
+        };
+        let all = g.indices.len() as u32;
+        if all > 0 {
+            pass.set_index_buffer(
+                indices.slice(..u64::from(all) * 4),
+                wgpu::IndexFormat::Uint32,
+            );
+        }
+        if let (true, Some(p)) = (g.opaque > 0, pipeline(Shaded::Faces)) {
+            pass.set_pipeline(p);
+            pass.draw_indexed(0..g.opaque, 0, 0..1);
+        }
+        for (kind, range) in [(Shaded::Wide, &g.wide), (Shaded::Lines, &g.lines)] {
+            if let (false, Some(p)) = (range.is_empty(), pipeline(kind)) {
+                pass.set_pipeline(p);
+                pass.draw(range.clone(), 0..1);
             }
-            first += n;
+        }
+        if let (true, Some(p)) = (all > g.opaque, pipeline(Shaded::Translucent)) {
+            pass.set_pipeline(p);
+            pass.draw_indexed(g.opaque..all, 0, 0..1);
         }
     }
 
@@ -1397,6 +1420,29 @@ fn texture(
         usage,
         view_formats: &[],
     })
+}
+
+/// `slot` made a buffer of at least `needed` bytes for `usage`, and
+/// written to, if it is not one already: half as large again, so a growing
+/// scene does not make it anew every time. Whether it was made.
+fn sized(
+    device: &wgpu::Device,
+    slot: &mut Option<wgpu::Buffer>,
+    needed: u64,
+    max: u64,
+    usage: wgpu::BufferUsages,
+) -> bool {
+    if slot.as_ref().is_some_and(|b| b.size() >= needed) {
+        return false;
+    }
+    let size = (needed + needed / 2).min(max).max(needed);
+    *slot = Some(device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("ArqStudioCAD renderer shaded"),
+        size: size.next_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT),
+        usage: usage | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    }));
+    true
 }
 
 #[cfg(test)]
