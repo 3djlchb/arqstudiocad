@@ -18,6 +18,7 @@ from ui_fakes import QuietUi
 
 from arqstudiocad.core import CadArc
 from arqstudiocad.dimensions import DimensionShape, rotation
+from arqstudiocad.i18n import set_language
 from arqstudiocad.ui.main_window import MainWindow
 from arqstudiocad.ui.overlay import Stroke
 from arqstudiocad.ui.ribbon import RibbonGroupWidget
@@ -216,3 +217,14 @@ def test_the_viewport_draws_the_dimension_following_the_cursor(
     assert action.text() == "&Lineal"
     assert menus["Dime&nsion"].title() == "A&cotar"
     assert groups["dimensions"].title.text() == "Cotas"
+
+
+def test_the_commands_take_autocads_spanish_names() -> None:
+    # As Autodesk's Spanish help names them (maintainer, 2026-12-15).
+    h = Harness()
+    set_language("es")
+    for typed, name in (("ACOLINEAL", "DIMLINEAR"), ("ACOALINEADA", "DIMALIGNED")):
+        found = h.runner.registry.find(typed)
+        assert found is not None and found.name == name
+    h.run("ACOLINEAL", "0,0", "100,0", "50,10")
+    assert h.document.undo_history[-1] == "DIMLINEAR"

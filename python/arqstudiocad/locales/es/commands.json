@@ -100,8 +100,12 @@
   "CYLINDER": [
     "CILINDRO"
   ],
-  "DIMALIGNED": [],
-  "DIMLINEAR": [],
+  "DIMALIGNED": [
+    "ACOALINEADA"
+  ],
+  "DIMLINEAR": [
+    "ACOLINEAL"
+  ],
   "DISTANCE": [
     "DISTANCIA"
   ],
