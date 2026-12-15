@@ -9,8 +9,8 @@ use std::collections::BTreeMap;
 
 use arq_document::{
     BlockData, BlockDefinition, BlockObjects, ChangeSet, ClashChoice, Color, Combined, Currencies,
-    Document, DocumentError, Entity, EntityId, Extruded, LayerId, LinetypeDefinition,
-    MatchSettings, PlanGeometry, PolylineStyle, Revolved, Units,
+    DimensionSpec, Document, DocumentError, Entity, EntityId, Extruded, LayerId,
+    LinetypeDefinition, MatchSettings, PlanGeometry, PolylineStyle, Revolved, Units,
 };
 use arq_geometry::{
     Arc, Chain, Circle, CrossingArea, Ellipse, Geometry2, GeometryError, JoinPath, Line, Point2,
@@ -194,6 +194,29 @@ impl CadDocument {
     /// World plane at elevation 0 (SPLINE's Fit method, ADR 0042).
     pub fn add_fit_spline(&mut self, fit: &SplineFit) -> CadResult<(EntityId, ChangeSet)> {
         self.transact("SPLINE", |doc| Ok(doc.add_fit_spline(fit, 0.0)?))
+    }
+
+    /// Makes the linear or aligned dimension `spec` describes, with the
+    /// current dimension style, on the current layer (DIMLINEAR,
+    /// DIMALIGNED; ADR 0059): one entity, or its parts with DIMASSOC 0.
+    pub fn add_dimension(&mut self, spec: &DimensionSpec) -> CadResult<(Vec<EntityId>, ChangeSet)> {
+        let name = if spec.aligned {
+            "DIMALIGNED"
+        } else {
+            "DIMLINEAR"
+        };
+        self.transact(name, |doc| Ok(doc.add_dimension(spec)?))
+    }
+
+    /// What the dimension `spec` describes draws and its text, the
+    /// measurement as its style writes it (`None` when hidden): the preview
+    /// of DIMLINEAR and DIMALIGNED. Changes nothing.
+    pub fn dimension_preview(
+        &self,
+        spec: &DimensionSpec,
+    ) -> CadResult<(Vec<arq_document::Shape>, Option<String>)> {
+        let doc = self.document();
+        Ok((doc.dimension_shapes(spec)?, doc.dimension_text(spec)?))
     }
 
     /// Draws a circle on the current layer.
@@ -1234,7 +1257,11 @@ impl CadDocument {
             for id in ids {
                 let entity = doc.entity(id).ok_or(CadError::EntityNotFound(id))?;
                 check_unlocked(doc, &entity)?;
-                created.extend(doc.explode_insert(id)?);
+                if entity.kind().starts_with("DIMENSION") {
+                    created.extend(doc.explode_dimension(id)?);
+                } else {
+                    created.extend(doc.explode_insert(id)?);
+                }
             }
             Ok(created)
         })

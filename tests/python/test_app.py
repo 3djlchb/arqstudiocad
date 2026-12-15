@@ -53,6 +53,7 @@ def test_window_switches_language(qtbot: QtBot) -> None:
         "&Insertar",
         "F&ormato",
         "&Dibujo",
+        "A&cotar",
         "&Modificar",
         "Ay&uda",
     ]

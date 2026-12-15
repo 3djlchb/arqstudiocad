@@ -43,6 +43,7 @@ mod dependency_graph;
 mod dimension_block;
 mod dimension_style;
 mod dimension_text;
+mod dimensions;
 mod document;
 mod drawing;
 mod entities;
@@ -94,6 +95,7 @@ pub use blocks::{BlockDefinition, BlockInfo, BlockObjects, BlockReferences};
 pub use change::{Change, ChangeSet};
 pub use combining::{Combination, Combined};
 pub use dependency_graph::{DependencyGraph, DependencyGraphError, DependencyNode};
+pub use dimensions::DimensionSpec;
 pub use document::Document;
 pub use drawing::{
     CIRCLE_SEGMENTS, DrawItem, LineStyle, RunPart, Shape, SpaceConic, SpaceItem, SpacePath,

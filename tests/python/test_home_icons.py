@@ -27,6 +27,8 @@ from arqstudiocad.ui.theme import THEMES
 HOME_COMMANDS = {
     "MTEXT": "icons_annotate",
     "TEXT": "icons_annotate",
+    "DIMLINEAR": "icons_annotate",
+    "DIMALIGNED": "icons_annotate",
     "LAYER": "icons_layers",
     "INSERT": "icons_block",
     "BLOCK": "icons_block",

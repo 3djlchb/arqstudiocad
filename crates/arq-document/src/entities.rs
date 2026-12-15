@@ -1275,6 +1275,14 @@ impl Document {
             return Err(DocumentError::NotEditable { id, kind });
         }
         let spline = matches!(raw, EntityType::Spline(_));
+        let dimension = matches!(raw, EntityType::Dimension(_));
+        if dimension {
+            self.check_dimension_transform(id, t)?;
+        }
+        let raw = self
+            .cad_mut()
+            .get_entity_mut(handle(id))
+            .ok_or(DocumentError::EntityNotFound(id))?;
         transform_whole(raw, t);
         if let Some(history) = crate::acis::history_of(raw) {
             self.drop_history(history);
@@ -1283,6 +1291,9 @@ impl Document {
         // only (ADR 0043 D4).
         if spline {
             self.sync_entity(id);
+        }
+        if dimension {
+            self.follow_dimension(id, t)?;
         }
         Ok(())
     }
@@ -1323,7 +1334,14 @@ impl Document {
             let kind = original.as_entity().entity_type();
             return Err(DocumentError::NotEditable { id, kind });
         }
-        self.clone_entity(id, Handle::NULL)
+        let copy = self.clone_entity(id, Handle::NULL)?;
+        if matches!(
+            self.cad().get_entity(handle(copy)),
+            Some(EntityType::Dimension(_))
+        ) {
+            self.own_dimension_copy(copy)?;
+        }
+        Ok(copy)
     }
 
     /// Deletes an entity of any type (erasing needs no geometry, D3.4).

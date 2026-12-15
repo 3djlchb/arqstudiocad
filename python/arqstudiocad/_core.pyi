@@ -674,6 +674,26 @@ class CadDocument:
         height: float | None = None,
         rotation: float | None = None,
     ) -> CadChangeSet: ...
+    def add_dimension(
+        self,
+        first: _PointLike,
+        second: _PointLike,
+        location: _PointLike,
+        aligned: bool = False,
+        rotation: float = 0.0,
+        text: str | None = None,
+        text_angle: float | None = None,
+    ) -> tuple[list[int], CadChangeSet]: ...
+    def dimension_text(
+        self,
+        first: _PointLike,
+        second: _PointLike,
+        location: _PointLike,
+        aligned: bool = False,
+        rotation: float = 0.0,
+        text: str | None = None,
+        text_angle: float | None = None,
+    ) -> str | None: ...
     def add_circle(self, center: _PointLike, radius: float) -> tuple[int, CadChangeSet]: ...
     def add_ellipse(self, ellipse: CadEllipse) -> tuple[int, CadChangeSet]: ...
     def add_spline(self, spline: CadSpline) -> tuple[int, CadChangeSet]: ...
@@ -1330,6 +1350,16 @@ class CadView:
         polygons: Sequence[tuple[int, Sequence[_PointLike]]],
     ) -> list[list[_Point]]: ...
     def outlines(self, entity_ids: _Ids) -> list[list[_Point]]: ...
+    def dimension_outlines(
+        self,
+        first: _PointLike,
+        second: _PointLike,
+        location: _PointLike,
+        aligned: bool = False,
+        rotation: float = 0.0,
+        text: str | None = None,
+        text_angle: float | None = None,
+    ) -> list[list[_Point]]: ...
     @property
     def width(self) -> int: ...
     @property

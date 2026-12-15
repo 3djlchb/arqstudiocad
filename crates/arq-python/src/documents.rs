@@ -1585,6 +1585,50 @@ impl CadDocument {
         self.change(|cad| cad.set_text(&entity_ids, content.as_deref(), height, rotation))
     }
 
+    /// Makes a linear dimension (its line at `rotation`, radians) or, when
+    /// `aligned`, an aligned one, between `first` and `second`, its line
+    /// through `location` (DIMLINEAR, DIMALIGNED; ADR 0059), with the
+    /// current dimension style on the current layer. `text` replaces the
+    /// measurement (`<>` stands for it); `text_angle` turns the text
+    /// (radians). Returns what it added: one dimension, or its parts with
+    /// DIMASSOC 0.
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (first, second, location, aligned = false, rotation = 0.0, text = None, text_angle = None))]
+    fn add_dimension(
+        &self,
+        first: PyPoint,
+        second: PyPoint,
+        location: PyPoint,
+        aligned: bool,
+        rotation: f64,
+        text: Option<String>,
+        text_angle: Option<f64>,
+    ) -> PyResult<(Vec<EntityId>, CadChangeSet)> {
+        let spec = dimension_spec(first, second, location, aligned, rotation, text, text_angle);
+        self.edit(|cad| cad.add_dimension(&spec))
+            .map(|(ids, changes)| (ids, CadChangeSet(changes)))
+    }
+
+    /// The text the dimension of [`add_dimension`]'s arguments would show,
+    /// the measurement as the current style writes it; None when hidden.
+    /// Changes nothing.
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (first, second, location, aligned = false, rotation = 0.0, text = None, text_angle = None))]
+    fn dimension_text(
+        &self,
+        first: PyPoint,
+        second: PyPoint,
+        location: PyPoint,
+        aligned: bool,
+        rotation: f64,
+        text: Option<String>,
+        text_angle: Option<f64>,
+    ) -> PyResult<Option<String>> {
+        let spec = dimension_spec(first, second, location, aligned, rotation, text, text_angle);
+        self.read(|cad| cad.dimension_preview(&spec).map(|(_, text)| text))?
+            .py()
+    }
+
     /// Draws a circle on the current layer.
     fn add_circle(&self, center: PyPoint, radius: f64) -> PyResult<(EntityId, CadChangeSet)> {
         self.create(|cad| cad.add_circle(center.0, radius))
@@ -2374,4 +2418,27 @@ fn combination(out: arq_core::Combined, changes: arq_core::CadChangeSet) -> Comb
 enum PyTrackCurve {
     Line((&'static str, (f64, f64), (f64, f64))),
     Arc((&'static str, (f64, f64), f64, f64, f64)),
+}
+
+/// The dimension DIMLINEAR and DIMALIGNED describe, from Python's
+/// arguments.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn dimension_spec(
+    first: PyPoint,
+    second: PyPoint,
+    location: PyPoint,
+    aligned: bool,
+    rotation: f64,
+    text: Option<String>,
+    text_angle: Option<f64>,
+) -> arq_core::DimensionSpec {
+    arq_core::DimensionSpec {
+        aligned,
+        first: first.0,
+        second: second.0,
+        location: location.0,
+        rotation,
+        text,
+        text_angle,
+    }
 }

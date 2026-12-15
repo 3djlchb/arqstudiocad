@@ -123,6 +123,12 @@ pub(crate) fn is_whole_transformable(e: &EntityType) -> bool {
         EntityType::Point(pt) => plan_normal(pt.normal.x, pt.normal.y, pt.normal.z).is_some(),
         EntityType::Solid(s) => plan_normal(s.normal.x, s.normal.y, s.normal.z).is_some(),
         EntityType::Polyline2D(p) => plan_normal(p.normal.x, p.normal.y, p.normal.z).is_some(),
+        // Dimensions in the plan, their blocks made again or carried
+        // (ADR 0059 D5).
+        EntityType::Dimension(d) => {
+            let n = d.base().normal;
+            plan_normal(n.x, n.y, n.z).is_some()
+        }
         EntityType::Polyline(_)
         | EntityType::Polyline3D(_)
         | EntityType::Face3D(_)

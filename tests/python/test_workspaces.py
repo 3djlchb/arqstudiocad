@@ -199,6 +199,7 @@ def test_ribbon_tabs_groups_and_buttons(qtbot: QtBot) -> None:
         "Properties",
         "Block",
         "Text",
+        "Dimensions",
         "Modeling",
         "Solid Editing",
         "Analysis",
