@@ -1,0 +1,142 @@
+# 0062. Dynamic Input
+
+Date: 2026-12-15 · Status: Proposed (the maintainer's choices, 2026-12-15) · Builds on [0016](0016-editing-workflow.md) D5 (snaps, Tab cycling them) and D6 (typing points, amended 2026-12-15 for `#` and `*`), [0053](0053-drawing-units.md) (values shown and typed in the drawing's units), [0010](0010-geometry-conventions.md) (degrees at the boundary)
+
+## Context
+
+The maintainer enters coordinates as in AutoCAD: type X, go on to Y, then
+Z, beside the cursor, without looking at the command line (2026-12-15).
+In AutoCAD this is **Dynamic Input**. Today the application has only the
+command line:
+
+- `x,y`, `@dx,dy`, `@distance<angle`, `distance<angle` and a lone
+  distance are read there (ADR 0016 D6). Since 2026-12-15, `#` (absolute)
+  and `*` (world) are also read there, and a Z typed at a point on the XY
+  plane is dropped with a message.
+- Nothing is shown or typed beside the cursor. There is no `DYNMODE` and
+  no F12.
+- Tab, in the viewport and in the command line, cycles the object snaps
+  under the cursor (ADR 0016 D5).
+
+What AutoCAD does ([DYNMODE](https://help.autodesk.com/cloudhelp/2022/ENU/AutoCAD-LT/files/GUID-1ED138FF-2679-45C4-9C2C-332A821C9D12.htm),
+[DYNPICOORDS](https://help.autodesk.com/cloudhelp/2022/ENU/AutoCAD-LT/files/GUID-87D649DF-8474-4F55-806E-604906030B36.htm),
+[DYNPIFORMAT](https://help.autodesk.com/cloudhelp/2022/ENU/AutoCAD-LT/files/GUID-03D36D36-D734-43C3-BA4D-EA68C573F73C.htm),
+[Coordinate Entry with Dynamic Input](https://help.autodesk.com/cloudhelp/2024/ENU/AutoCAD-DidYouKnow/files/GUID-683349C0-E5C2-4E16-8846-5523E71172A9.htm),
+[Dynamic Input tab](https://help.autodesk.com/cloudhelp/2021/ENU/AutoCAD-LT/files/GUID-38EC86CF-D96A-455F-A5DE-2CDA23C28FC4.htm)):
+
+- **`DYNMODE`** turns the parts on, and F12 toggles it. Its values are
+  0 (off, the prompts too), 1 (pointer input), 2 (dimensional input) and
+  3 (both, the initial value). A negative value is off but remembers which
+  parts were on.
+- **Pointer input.** At a point prompt, tooltips beside the cursor show
+  its coordinates:
+  - the first point is X and Y;
+  - the next points follow `DYNPIFORMAT`: polar (distance and angle, the
+    initial 0) or Cartesian;
+  - they follow `DYNPICOORDS`: relative (the initial 0) or absolute.
+  - Typing goes into the first field. A comma moves to the next field
+    (X to Y, and a third value is Z); `<` moves to the angle.
+  - `#` makes the entry absolute and `@` makes it relative; `*` makes it
+    world coordinates.
+- **Dimensional input.** At the next point, and on a grip, the length and
+  the angle are shown as fields on the rubber band. Tab moves between
+  them. A value typed then Tab **locks** it (a lock icon), and the cursor
+  is constrained to it. A comma or `<` switches to pointer input.
+- **Dynamic prompts** (`DYNPROMPT`) show the command's prompt beside the
+  cursor. The Down arrow opens its options as a menu.
+- Enter accepts and Esc cancels, as at the command line. The settings are
+  on the Drafting Settings dialog's Dynamic Input tab.
+
+## Decision
+
+### D1 — As AutoCAD's, on by default *(maintainer)*
+
+Dynamic Input is built as AutoCAD's, with its system variables:
+
+- `DYNMODE` is 3 by default, so pointer and dimensional input are on.
+  F12 and a status bar button toggle it.
+- `DYNPICOORDS` is 0 (relative), `DYNPIFORMAT` is 0 (polar) and
+  `DYNPROMPT` is 1.
+- They are user settings, kept as AutoCAD keeps them (the registry, here
+  the application's settings), not in the drawing.
+- `DYNMODE` and the others are also commands that ask for their value, as
+  `DIMASSOC` does.
+
+### D2 — Typing in the fields *(maintainer)*
+
+- **Entry.** What is typed with Dynamic Input on goes into the field beside
+  the cursor, not the command line. The command line shows the same answer
+  when it is accepted, so its history stays complete.
+- **Comma and `<`.** A comma moves to the next field: X, then Y, then Z.
+  Z is a third value, as in AutoCAD; there is no Z tooltip. A Z on the XY
+  plane is dropped and said, as on the command line (ADR 0016 D6). `<`
+  moves to the angle.
+- **Tab, as AutoCAD:**
+  - with nothing typed, Tab still cycles the object snaps under the
+    cursor (ADR 0016 D5);
+  - once a value is typed, Tab moves to the next field and locks the value
+    just typed;
+  - Shift+Tab goes back.
+- **The next points** are relative by default (`DYNPICOORDS` 0). `#` makes
+  one absolute, `@` relative and `*` world, read by the same parser as the
+  command line (`points.parse_point`).
+- **Values.** They are shown and read in the drawing's units and precision
+  (ADR 0053): feet and inches, degrees/minutes/seconds, and so on.
+- **Options.** A typed option key, an object snap key, `FROM` or `M2P`
+  works as on the command line.
+- **Enter and Esc.** Enter accepts, and Esc cancels as at the command
+  line.
+
+### D3 — Three deliveries *(maintainer)*
+
+1. **Pointer input.**
+   - The X/Y tooltips at every point prompt, as typed (D2): the comma, Z
+     as a third value, Tab as D2, `#`/`@`/`*`.
+   - `DYNMODE` (its pointer bit), `DYNPICOORDS` and `DYNPIFORMAT`.
+   - F12, the status bar button, and the Dynamic Input tab of Drafting
+     Settings for these settings.
+2. **Dimensional input.**
+   - The length and angle fields on the rubber band, at a next point and
+     at a grip.
+   - Tab locks a field, and the cursor is constrained to it.
+   - The comma or `<` switches to pointer input.
+   - `DYNMODE`'s dimensional bit.
+3. **Dynamic prompts.**
+   - The prompt beside the cursor, the Down arrow's options menu, and
+     `DYNPROMPT`.
+   - The tooltips' appearance settings (`DYNTOOLTIPS` and its dialog).
+
+Each delivery is one pull request. The first comes after the work in
+progress, as the roadmap orders it.
+
+### D4 — Where it lives
+
+- **Python and Qt only.** Dynamic Input is drawing aid input; the core is
+  unchanged.
+- **The tooltips** are viewport overlays ([ADR 0050](0050-model-space-overlays.md)), drawn above the
+  drawing like tracking's tooltip. The typing goes to the same runner
+  entry point as the command line (`CommandRunner.execute`), so a
+  command cannot tell where its answer came from.
+- **Keys.** The viewport keeps the keyboard focus while a field is being
+  typed into. Keys it does not use still go to the command line, as now.
+- **Tab.** The snap cycling of ADR 0016 D5 checks first whether a field
+  has text.
+
+## Consequences
+
+- **What the user sees.** Coordinates are typed beside the cursor as in
+  AutoCAD, and the habit of typing `10,15` then Enter works unchanged with
+  the fields. Someone who prefers the command line turns it off with F12.
+- **The relative default.** With Dynamic Input on, a second point typed as
+  `10,15` is now relative to the first, as in AutoCAD, where today it is
+  absolute. This is the main behaviour change. It is said in the release
+  notes, and `#` or F12 gives back absolute points.
+- **Tab.** Tab keeps cycling snaps until something is typed, so ADR 0016
+  D5's behaviour is unchanged for a user who does not type.
+- **Tests.** Each delivery has tests that drive the fields with key
+  events, as the command line's tests do, and the parser stays shared, so
+  one set of syntax tests covers both.
+- **Left out.** Dynamic Input in 3D views (pointer input there gives X, Y
+  and Z with the view's plane in mind) is left until the 3D views take
+  typed points beyond ID. AutoCAD's dynamic UCS has no UCS to work with
+  here yet.
