@@ -163,6 +163,7 @@ from arqstudiocad.ui.palette_layout import (
     ArrangementWatcher,
     FixedSeparators,
     arrange,
+    clear_of,
     docked_at,
     location_of,
     merged,
@@ -2233,7 +2234,15 @@ class MainWindow(QMainWindow):
 
     def _show_tabs_strip(self) -> None:
         """The tab strip shows while a drawing is open."""
+        appears = self.tabs.count() > 0 and self.tabs_strip.isHidden()
         self.tabs_strip.setVisible(self.tabs.count() > 0)
+        if appears:
+            # The drawings' tabs push the viewport down: a floating palette
+            # placed over it moves down with it, not left over the tabs.
+            layout = self.layout()
+            if layout is not None:
+                layout.activate()
+            clear_of(self, self.tabs_strip, self.palette_docks().values())
 
     def _on_tab_chosen(self, index: int) -> None:
         space = self.tabs.widget(index)

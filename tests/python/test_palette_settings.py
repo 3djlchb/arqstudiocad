@@ -7,6 +7,7 @@ dragging its row; a stacked palette's title folds it to its title bar."""
 from pathlib import Path
 
 import pytest
+from docked_palettes import docked_palettes
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QSettings, Qt
 from PySide6.QtGui import QDragLeaveEvent, QDragMoveEvent, QMouseEvent
 from PySide6.QtTest import QTest
@@ -479,9 +480,18 @@ def test_the_front_stays_in_front_when_palettes_move(qtbot: QtBot) -> None:
 
 def roomy_window(qtbot: QtBot, settings: QSettings | None = None) -> MainWindow:
     """A window wide enough for a side to change: with Windows' wider
-    fonts, Layers needs 318 pixels and the rest of 1100 leaves 338."""
-    window = make_window(qtbot, settings)
+    fonts, Layers needs 318 pixels and the rest of 1100 leaves 338. It has
+    its size before it is first shown, as the program's window: an
+    arrangement kept is put back at that size, not clamped to a smaller
+    one."""
+    ui = QuietUi()
+    window = MainWindow(settings, ui=ui)
+    ui.panel_for = window.show_panel
+    qtbot.addWidget(window)
     window.resize(1600, 800)
+    window.show()
+    qtbot.waitExposed(window)
+    docked_palettes(window)
     settle(qtbot)
     return window
 
