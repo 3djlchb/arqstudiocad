@@ -1,0 +1,86 @@
+The Shaded orbit drawn by the GPU, on the reference machine, 2026-12-15
+(ADR 0057 D4, D8)
+
+LMDE 7, Linux 6.12.121, Intel Core i7-2600, GeForce GT 730 on nouveau,
+Mesa 25.0.7 (OpenGL 4.3), X11 (Cinnamon) at 1920 x 1080 and 60 Hz.
+Desktop idle, no browser. GPU care rules (after the freeze of
+2026-12-11): the nouveau traps were counted before and after every GPU
+run, and the series was ready to stop at the first new one. There was
+none, from start to end. The monitor was kept on, and there were no
+screen grabs.
+
+Why: ADR 0057 D4 says the CPU is what draws on the reference machine,
+since its Vulkan is software. In fact the application draws with OpenGL
+on the GT 730 here (ADR 0007, milestone 02.7), so that is what a user
+of this machine gets in Shaded. The CPU's Shaded orbit was measured on
+2026-12-14 and made faster in #445 and #446. The GPU's was never
+measured (reference-machine/2026-12-14/shaded.txt, "left for a
+decision"); this run measures it.
+
+How: a real viewport, 1280 x 800, in a window of its own. It shows
+tools/shaded_measure.py's 400 curved solids, seen from swiso in the
+Shaded style. 27 orbit steps of 5 degrees go round from 225 degrees,
+and the first three are dropped. Each step is split into the view's
+turn (CadView.turn, the shaded vertices worked out again) and the frame
+that follows (repaint). Then the same view is drawn again, unchanged.
+The GPU is forced with ARQ_GPU_VIEWPORT=opengl; without it, the CPU
+draws. Main (9333d7b, #446 merged), release build. Three rounds, GPU and
+CPU alternated, with five seconds between runs. Medians and p95, ms:
+
+                           GPU (OpenGL, GT 730)          CPU
+                          r1      r2      r3       r1      r2      r3
+  Orbit step, median   457.7   459.3   459.5    109.2   110.1   108.0
+  Orbit step, p95      461.4   461.0   465.9    115.8   113.3   112.6
+  Turn, median          60.6    60.8    60.7     64.1    64.1    63.2
+  Frame after a turn   397.2   398.2   398.3     45.1    44.4    44.3
+  Frame unchanged      128.8   140.8   140.7     44.1    44.5    44.3
+  First Shaded frame    3202    3254    3226     2939    2863    2862
+
+  Medians: an orbit step takes 459.3 ms on the GPU and 109.2 ms on the
+  CPU, so the GPU is 4.2 times slower. The turn is the same on both;
+  the difference is the frame.
+
+Where the GPU's frame goes (perf, one GPU run of the same steps, the
+CPU's side):
+- The main thread is busy for most of the run: 17,542 samples at 999
+  Hz in a window of 23.5 s.
+- About 12,400 of those samples are in building and uploading the
+  shaded vertices: GpuRenderer::present_over (ShadedGeometry::build and
+  the byte packing inlined) 5,613, roundf 2,501, page clearing for new
+  memory 1,762, and copies 2,533 (libc, unsymbolized).
+- Spread over the 28 builds (the first frame and 27 turns), that is
+  about 400 ms each: the frame after a turn is CPU work, not waiting
+  for the card.
+- What the code does on each build:
+  - every triangle expanded to three 28-byte vertices (no index
+    buffer);
+  - each vertex's lit color rounded through roundf, a call into libm;
+  - the vertices gathered into new vectors, then packed field by field
+    into another new byte vector, then copied into the upload;
+  - all of it on one thread.
+- The frame drawn unchanged, with nothing rebuilt, takes 129-141 ms.
+  That is the card drawing the triangles. By default, nouveau does not
+  raise a Kepler card's clocks; that was not checked here.
+
+Verdict: in Shaded, the default renderer on the reference machine is
+4.2 times slower than the CPU. Both stay over the 100 ms interactive
+line with 400 curved solids. Most of the GPU's step is the CPU's build
+and upload of its vertices on each turn. Making that cheap is a change
+in arq-render, and the maintainer decided on 2026-12-15 to do it next:
+- indexed vertices, about six times less data;
+- no roundf;
+- memory kept from one build to the next;
+- the build split across the cores.
+The card's own drawing, about 135 ms, would remain. Projecting the views
+on the GPU (ADR 0054) would remove the per-turn upload altogether.
+
+ADR 0057 D4's reason for testing both renderers stands: the CPU is the
+fallback. But its statement that the CPU draws on the reference machine
+is not what happens: OpenGL on the GT 730 does, as measured here.
+
+Harnesses, kept outside the repository (SHA-256):
+  orbit_shaded.py          95b8858b055f99e7c7e7cc654cca715e7d632fe90a8f99ccd254917d77cd90cc
+  orbit_shaded_series.sh   309afa0eaab58d72ce174cf0f8d6913cda3cecd6273a76f650c1ce76ec9f5024
+orbit_shaded.py follows orbit_split.py of 2026-12-11 (#386) for the
+Shaded style. The series checks the traps and the monitor after every
+run.
