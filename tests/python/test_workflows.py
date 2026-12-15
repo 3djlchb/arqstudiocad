@@ -104,3 +104,18 @@ def test_every_job_has_a_time_limit(workflow: Path) -> None:
         value = limit.group(1)
         if value.isdigit():
             assert 5 <= int(value) <= 360, f"{name}: {value} minutes"
+
+
+def test_a_pull_request_runs_two_macos_jobs_and_main_runs_them_all() -> None:
+    # macOS arm64 runners are short, and a job not taken in 15 minutes is
+    # cancelled: a pull request asks for macOS's Rust and its minimum
+    # Python only, a push to main for every version.
+    text = (GITHUB / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert 'python: ["3.12", "3.13", "3.14"]' in text
+    exclude = re.search(r"(?m)^        exclude: \$\{\{ (.+) \}\}$", text)
+    assert exclude, "the python job's matrix excludes by event"
+    gated, _, otherwise = exclude.group(1).partition(" || ")
+    assert gated.startswith("github.event_name == 'pull_request' && fromJSON(")
+    assert otherwise == "fromJSON('[]')", "a push to main excludes nothing"
+    left_out = re.findall(r'\{"os":"([\w.-]+)","python":"([\d.]+)"\}', gated)
+    assert left_out == [("macos-15", "3.13"), ("macos-15", "3.14")]
