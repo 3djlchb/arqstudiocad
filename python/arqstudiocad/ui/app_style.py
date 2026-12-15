@@ -1,5 +1,6 @@
-"""The application's style: Fusion, with every dropdown opening as a list
-of at most its visible rows and a scroll bar on its right (ADR 0060 D4).
+"""The application's style: Fusion, and every dropdown a `Dropdown`, which
+opens as a list of at most its visible rows and a scroll bar on its right
+(ADR 0060 D4).
 
 Fusion opens a dropdown that cannot be typed in as a "popup" laid over the
 control. Qt sizes that popup to all its rows and ignores
@@ -12,7 +13,11 @@ this style too, so the rule holds for them.
 Qt widens only the overlaid popup to its longest row; a list opened below
 its control kept the control's width and cut a longer row short (a color
 name on Windows). Here the list is as wide as its longest row, never
-narrower than its control."""
+narrower than its control.
+
+Only the dropdowns get `DropdownStyle`: as the application's style, Qt
+asked its Python `styleHint` thousands of times for every widget, which
+cost start-up about 80 ms on the reference machine (2026-12-15)."""
 
 from PySide6.QtCore import QRect
 from PySide6.QtWidgets import (
@@ -32,8 +37,8 @@ from PySide6.QtWidgets import (
 DROPDOWN_ROWS = 10
 
 
-class AppStyle(QProxyStyle):
-    """Fusion, its dropdowns opening as lists of their visible rows."""
+class DropdownStyle(QProxyStyle):
+    """Fusion, a dropdown opening as a list of its visible rows."""
 
     def name(self) -> str:
         """Fusion's: what the style is, for whoever asks its name."""
@@ -83,6 +88,27 @@ def popup_width(box: QComboBox) -> int:
 
 
 def install_style(app: QApplication) -> None:
-    """Gives ``app`` the application's style, as ``setStyle("Fusion")``
-    did: every widget polished again."""
-    app.setStyle(AppStyle(QStyleFactory.create("Fusion")))
+    """Gives ``app`` the application's style, Fusion: every widget polished
+    again."""
+    app.setStyle(QStyleFactory.create("Fusion"))
+
+
+_dropdown_style: DropdownStyle | None = None
+
+
+def dropdown_style() -> DropdownStyle:
+    """The one style every dropdown shares, made once it is first asked."""
+    global _dropdown_style
+    if _dropdown_style is None:
+        _dropdown_style = DropdownStyle(QStyleFactory.create("Fusion"))
+    return _dropdown_style
+
+
+class Dropdown(QComboBox):
+    """Every dropdown of the application: a QComboBox that opens as a list
+    of at most ``maxVisibleItems`` rows, as wide as its longest row. A
+    style sheet over it still draws it, through its style."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setStyle(dropdown_style())

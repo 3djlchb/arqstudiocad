@@ -113,12 +113,18 @@ as AutoCAD's:
 Every dropdown of the application opens with at most **10 rows**. The
 rest are reached with a scroll bar on its right, the mouse wheel or the
 keyboard.
-- The application's style does it for every list at once: the ribbon's,
-  the palettes' (Properties, Layers, Blocks), the property grid's choice
-  cells and the dialogs'. It is Fusion, whose dropdowns open as a list
-  below the control, `maxVisibleItems` rows tall, instead of Fusion's
-  popup over the control (delivery 1: `ui/app_style.py`). No list sets its
-  own rows; the Predefined Lists tab (D5) is where a list gets others.
+- One style does it for every list at once: the ribbon's, the palettes'
+  (Properties, Layers, Blocks), the property grid's choice cells and the
+  dialogs'. It is Fusion, whose dropdowns open as a list below the
+  control, `maxVisibleItems` rows tall, instead of Fusion's popup over the
+  control (delivery 1: `ui/app_style.py`). No list sets its own rows; the
+  Predefined Lists tab (D5) is where a list gets others.
+- That style is the dropdowns' own, not the application's: every
+  dropdown is a `Dropdown`, which carries it, and the application keeps
+  Fusion. As the application's style, its `styleHint`, written in
+  Python, was asked thousands of times for every widget, and start-up
+  took about 80 ms more on the reference machine (2026-12-15). A test
+  refuses a plain `QComboBox` anywhere in the sources.
 - The list is as wide as its longest row, never narrower than its
   control: Qt widens only its popup, so a row longer than the control
   (a color name in Windows' font) was cut short.

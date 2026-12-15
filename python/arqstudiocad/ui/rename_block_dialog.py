@@ -4,7 +4,6 @@ blocks are renamed for now, and not dynamic ones until the parametric
 engine (milestone 04.1)."""
 
 from PySide6.QtWidgets import (
-    QComboBox,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
@@ -17,6 +16,7 @@ from PySide6.QtWidgets import (
 
 from arqstudiocad.core import CadDocument
 from arqstudiocad.i18n import tr
+from arqstudiocad.ui.app_style import Dropdown
 from arqstudiocad.ui.block_definition_dialog import FORBIDDEN
 
 
@@ -30,7 +30,7 @@ class RenameBlockDialog(QDialog):
         self.setObjectName("rename_block_dialog")
         self.setWindowTitle(tr("Rename"))
         self.document = document
-        self.old = QComboBox()
+        self.old = Dropdown()
         self.old.addItems(document.block_names)
         if chosen is not None:
             found = next(

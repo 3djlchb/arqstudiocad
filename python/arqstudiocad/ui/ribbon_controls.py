@@ -22,6 +22,7 @@ from arqstudiocad.core import CadChangeSet, CadColor, CadDocument, CadError
 from arqstudiocad.events import CommandMessage, DocumentChanged, Event, VisualStyleChanged
 from arqstudiocad.i18n import tr
 from arqstudiocad.session import Session
+from arqstudiocad.ui.app_style import Dropdown
 from arqstudiocad.ui.color_picker import ColorPickerDialog, color_name, remember_color
 from arqstudiocad.ui.event_bridge import QtEventBridge
 from arqstudiocad.ui.layers_panel import LINEWEIGHTS, lineweight_label, quick_color_choices, swatch
@@ -40,7 +41,7 @@ from arqstudiocad.workspaces import (
 SWATCH = 10
 
 
-class _CurrentControl(QComboBox):
+class _CurrentControl(Dropdown):
     """A list of the active drawing's choices, the current one shown."""
 
     def __init__(
@@ -247,7 +248,7 @@ class CurrentLineweightControl(_CurrentControl):
         return lambda document: document.set_current_lineweight(value)
 
 
-class VisualStyleControl(QComboBox):
+class VisualStyleControl(Dropdown):
     """The current viewport's visual style (ADR 0057 D7), each with its
     picture, as AutoCAD's Visual Styles list: those not built yet are
     disabled. Choosing one shows it there, kept in the drawing."""

@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 from arqstudiocad.core import CadBlockData, CadDocument, CadError
 from arqstudiocad.currencies import format_amount, parse_amount, register_of
 from arqstudiocad.i18n import tr
+from arqstudiocad.ui.app_style import Dropdown
 from arqstudiocad.ui.currencies_dialog import ok_cancel
 
 #: The longest text a field holds, as the core accepts.
@@ -62,7 +63,7 @@ class BlockDataFields(QWidget):
             field.setMaxLength(MAX_TEXT)
 
         # The cost: an amount and one of the active currencies.
-        self.currency = QComboBox()
+        self.currency = Dropdown()
         active = [c for c in self.register.currencies if c.is_active]
         active.sort(key=lambda c: c.code != self.register.principal)
         for currency in active:
@@ -142,7 +143,7 @@ class BlockDataFields(QWidget):
         return ""
 
     def _suggesting(self, values: list[str], current: str) -> QComboBox:
-        box = QComboBox()
+        box = Dropdown()
         box.setEditable(True)
         box.addItems(values)
         box.setCurrentText(current)

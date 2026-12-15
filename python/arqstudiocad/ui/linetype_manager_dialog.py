@@ -12,7 +12,6 @@ from PySide6.QtCore import QPoint, Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
-    QComboBox,
     QDialog,
     QDialogButtonBox,
     QFileDialog,
@@ -32,6 +31,7 @@ from PySide6.QtWidgets import (
 
 from arqstudiocad.core import CadChangeSet, CadDocument, CadError
 from arqstudiocad.i18n import tr
+from arqstudiocad.ui.app_style import Dropdown
 from arqstudiocad.ui.linetype_files import lin_text, read_lin, resolve_shape_numbers
 from arqstudiocad.ui.linetype_load_dialog import LoadLinetypesDialog, Report
 from arqstudiocad.ui.linetype_select_dialog import (
@@ -66,7 +66,7 @@ class LinetypeManagerDialog(QDialog):
         self.setWindowTitle(tr("Linetype Manager"))
         self.setMinimumSize(560, 420)
 
-        self._filter = QComboBox(self)
+        self._filter = Dropdown(self)
         self._filter.addItem(tr("Show all linetypes"), ALL)
         self._filter.addItem(tr("Show all used linetypes"), USED)
         self._invert = QCheckBox(tr("Invert filter"), self)

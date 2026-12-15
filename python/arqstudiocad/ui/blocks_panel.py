@@ -45,7 +45,6 @@ from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
     QCheckBox,
-    QComboBox,
     QDockWidget,
     QDoubleSpinBox,
     QGridLayout,
@@ -96,6 +95,7 @@ from arqstudiocad.paths import sample_template
 from arqstudiocad.recent_blocks import CREATED, FROM_TEMPLATE, RecentBlock, RecentBlocks, used_text
 from arqstudiocad.recent_files import RecentFiles, same_file
 from arqstudiocad.session import Session
+from arqstudiocad.ui.app_style import Dropdown
 from arqstudiocad.ui.block_drag import block_mime
 from arqstudiocad.ui.event_bridge import QtEventBridge
 from arqstudiocad.ui.number_format import with_cad_numbers
@@ -527,7 +527,7 @@ class BlocksPanel(QDockWidget):
         self.source_caption.setWordWrap(True)
         # The Template source's row: the templates used last, and a folder
         # button to load another.
-        self.template_combo = QComboBox()
+        self.template_combo = Dropdown()
         self.template_combo.setObjectName("blocks_template")
         self.template_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.template_combo.activated.connect(self._on_template_chosen)

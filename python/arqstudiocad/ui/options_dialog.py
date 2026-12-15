@@ -48,6 +48,7 @@ from arqstudiocad.renderer import (
     renderer_settings,
     renderer_title,
 )
+from arqstudiocad.ui.app_style import Dropdown
 from arqstudiocad.ui.crosshair import (
     CROSSHAIR_TYPES,
     SIZES,
@@ -434,12 +435,12 @@ class OptionsDialog(QDialog):
         if key == "general":
             self.language_group = QGroupBox()
             self.language_label = QLabel()
-            self.language = QComboBox()
+            self.language = Dropdown()
             self.language.setObjectName("language")
             self.language.currentIndexChanged.connect(self._changed)
             self.theme_group = QGroupBox()
             self.theme_label = QLabel()
-            self.theme = QComboBox()
+            self.theme = Dropdown()
             self.theme.setObjectName("theme")
             self.theme.currentIndexChanged.connect(self._changed)
             self._group(rows, self.language_group, [(self.language_label, self.language)])
@@ -496,12 +497,12 @@ class OptionsDialog(QDialog):
             )
             self.right_click_group = QGroupBox()
             self.right_click_label = QLabel()
-            self.right_click = QComboBox()
+            self.right_click = Dropdown()
             self.right_click.setObjectName("right_click")
             self.right_click.currentIndexChanged.connect(self._changed)
             # AutoCAD's Command Mode (ADR 0029 D2, amended 2026-12-14).
             self.during_command_label = QLabel()
-            self.during_command = QComboBox()
+            self.during_command = Dropdown()
             self.during_command.setObjectName("during_command")
             self.during_command.currentIndexChanged.connect(self._changed)
             self._group(
@@ -550,7 +551,7 @@ class OptionsDialog(QDialog):
         size_row.addLayout(size_column, 1)
         size_row.addLayout(preview_column)
         self.type_label = QLabel()
-        self.crosshair_type = QComboBox()
+        self.crosshair_type = Dropdown()
         self.crosshair_type.setObjectName("crosshair_type")
         self.crosshair_type.currentIndexChanged.connect(self._changed)
         self.crosshair_color_label = QLabel()
@@ -587,7 +588,7 @@ class OptionsDialog(QDialog):
         )
         self.lineweight_group = QGroupBox()
         self.lineweight_default_label = QLabel()
-        self.lineweight_default = QComboBox()
+        self.lineweight_default = Dropdown()
         self.lineweight_default.setObjectName("lineweight_default")
         self.lineweight_default.currentIndexChanged.connect(self._changed)
         self.lineweight_scale_label = QLabel()
@@ -713,11 +714,11 @@ class OptionsDialog(QDialog):
         )
         self.graphics_group = QGroupBox()
         self.card_label = QLabel()
-        self.card = QComboBox()
+        self.card = Dropdown()
         self.card.setObjectName("graphics_card")
         self.card.currentIndexChanged.connect(self._card_changed)
         self.renderer_label = QLabel()
-        self.renderer = QComboBox()
+        self.renderer = Dropdown()
         self.renderer.setObjectName("renderer")
         self.renderer.currentIndexChanged.connect(self._changed)
         self.check_button = QPushButton()

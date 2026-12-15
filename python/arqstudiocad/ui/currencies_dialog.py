@@ -46,6 +46,7 @@ from arqstudiocad.currencies import (
     shown_name,
 )
 from arqstudiocad.i18n import tr
+from arqstudiocad.ui.app_style import Dropdown
 from arqstudiocad.ui.number_format import with_cad_numbers
 
 #: The table's columns.
@@ -181,10 +182,10 @@ class CurrenciesDialog(QDialog):
         # How amounts are written (maintainer, 2026-10-27).
         thousands, decimal = document.number_format
         names = {",": tr("Comma (,)"), ".": tr("Point (.)"), " ": tr("Space")}
-        self.thousands = QComboBox()
+        self.thousands = Dropdown()
         for separator in THOUSANDS:
             self.thousands.addItem(names[separator], separator)
-        self.decimal = QComboBox()
+        self.decimal = Dropdown()
         for separator in DECIMAL:
             self.decimal.addItem(names[separator], separator)
         self.thousands.setCurrentIndex(THOUSANDS.index(thousands))
@@ -322,7 +323,7 @@ class CurrenciesDialog(QDialog):
             item.setFlags(flags)
             self.table.setItem(row, column, item)
         # Its own way of writing amounts, or the drawing's (General).
-        formats = QComboBox()
+        formats = Dropdown()
         formats.addItem(self._general_text(), None)
         for pair in FORMATS:
             formats.addItem(format_amount("1250.50", *pair), pair)

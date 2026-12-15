@@ -32,7 +32,6 @@ from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
-    QComboBox,
     QDialog,
     QDialogButtonBox,
     QGridLayout,
@@ -54,6 +53,7 @@ from arqstudiocad.drafting import POLAR_INCREMENTS, Drafting
 from arqstudiocad.i18n import tr
 from arqstudiocad.points import SNAP_KEYS
 from arqstudiocad.tracking import MAX_ADDITIONAL, PolarSettings
+from arqstudiocad.ui.app_style import Dropdown
 from arqstudiocad.ui.custom_mark import MarkDelegate
 from arqstudiocad.ui.number_format import number_locale, parse_number
 from arqstudiocad.ui.snap_grid_tab import SnapGridTab
@@ -177,7 +177,7 @@ class DraftingSettingsDialog(QDialog):
         self.polar_box = QCheckBox(tr("Polar Tracking On (F10)"))
         self.polar_box.setChecked(drafting.polar)
 
-        self.increment_box = QComboBox()
+        self.increment_box = Dropdown()
         self.increment_box.setObjectName("increment_angle")
         self.increment_box.setEditable(True)
         for degrees in POLAR_INCREMENTS:

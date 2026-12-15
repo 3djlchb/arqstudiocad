@@ -10,7 +10,6 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
-    QComboBox,
     QDialog,
     QDialogButtonBox,
     QDoubleSpinBox,
@@ -30,6 +29,7 @@ from PySide6.QtWidgets import (
 from arqstudiocad.commands import BlockDefinitionState, BlockDialogAction, BlockObjectsChoice
 from arqstudiocad.core import CadBlockData, CadDocument
 from arqstudiocad.i18n import tr
+from arqstudiocad.ui.app_style import Dropdown
 from arqstudiocad.ui.block_data_dialog import BlockDataFields
 from arqstudiocad.ui.blocks_panel import units_name
 from arqstudiocad.ui.number_format import with_cad_numbers
@@ -61,7 +61,7 @@ class BlockDefinitionDialog(QDialog):
         #: Why it closed: OK, or to pick on screen.
         self.action: BlockDialogAction = "ok"
 
-        self.name = QComboBox()
+        self.name = Dropdown()
         self.name.setEditable(True)
         self.name.addItems(document.block_names)
         self.name.setCurrentText(state.name)
@@ -119,7 +119,7 @@ class BlockDefinitionDialog(QDialog):
         self.scale_uniformly.setChecked(state.scale_uniformly)
         self.explodable = QCheckBox(tr("Allow exploding"))
         self.explodable.setChecked(state.explodable)
-        self.units = QComboBox()
+        self.units = Dropdown()
         for code in UNITS:
             self.units.addItem(units_name(code), code)
         self.units.setCurrentIndex(max(0, self.units.findData(state.units)))

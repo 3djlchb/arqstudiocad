@@ -17,7 +17,6 @@ from functools import partial
 from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup, QColor, QIcon, QPainter, QPixmap, QPolygonF
 from PySide6.QtWidgets import (
-    QComboBox,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -34,6 +33,7 @@ from arqstudiocad.commands.views import BUILT_STYLES, style_titles, view_titles
 from arqstudiocad.core import CadDocument
 from arqstudiocad.i18n import tr
 from arqstudiocad.session import NavigationDisplay
+from arqstudiocad.ui.app_style import Dropdown
 
 #: The view panel's views: orthographic in a 3 x 2 grid, isometric in 2 x 2.
 ORTHOGRAPHIC = ("top", "bottom", "left", "right", "front", "back")
@@ -196,7 +196,7 @@ class ViewPanel(QMenu):
         row = QHBoxLayout()
         row.setSpacing(6)
         #: The named views, after "Not saved": the one shown chosen.
-        self.views = QComboBox()
+        self.views = Dropdown()
         self.views.setAccessibleName(tr("Custom views"))
         self.views.addItem(tr("Not saved"), None)
         for name in self._names:
