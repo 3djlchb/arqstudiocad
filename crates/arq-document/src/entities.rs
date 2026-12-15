@@ -44,6 +44,8 @@ enum StretchPlan {
         path: WorldPolyline,
         targets: Vec<(usize, Point2)>,
     },
+    /// A dimension, its points inside moved (ADR 0059 D5).
+    Dimension(Box<EntityType>),
 }
 
 impl Document {
@@ -72,6 +74,7 @@ impl Document {
             StretchPlan::Move => self.transform_entity(id, Transform2::translation(offset)),
             StretchPlan::Curve(plan) => self.set_plan_geometry(id, plan),
             StretchPlan::Fit(fit, z) => self.set_fit_spline(id, &fit, z),
+            StretchPlan::Dimension(dimension) => self.put_dimension(id, *dimension),
             StretchPlan::Polyline { targets, .. } => {
                 for (index, point) in targets {
                     self.set_polyline_vertex(id, index, point)?;
@@ -100,6 +103,7 @@ impl Document {
             StretchPlan::Unchanged => Ok(Vec::new()),
             StretchPlan::Curve(plan) => Ok(vec![curve(plan.geometry())]),
             StretchPlan::Fit(fit, _) => Ok(vec![Shape::Spline(std::sync::Arc::new(fit.spline()?))]),
+            StretchPlan::Dimension(dimension) => Ok(self.dimension_entity_shapes(&dimension)),
             StretchPlan::Polyline { path, .. } => {
                 let count = if path.closed {
                     path.vertices.len()
@@ -412,6 +416,14 @@ impl Document {
                     return self.stretch_spline(id, &spline, plan.elevation(), &inside, offset);
                 }
             }
+        }
+        if e.kind().starts_with("DIMENSION") {
+            use crate::dimension_edit::Stretched;
+            return Ok(match self.dimension_stretched(id, &inside, offset)? {
+                None => StretchPlan::Unchanged,
+                Some(Stretched::Whole) => StretchPlan::Move,
+                Some(Stretched::Edited(dimension)) => StretchPlan::Dimension(dimension),
+            });
         }
         if e.kind() == "LWPOLYLINE" {
             let grips = self.grips(&[id]);

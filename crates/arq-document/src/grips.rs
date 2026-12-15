@@ -2,7 +2,9 @@
 //! edit them. Lines show their ends and midpoint; circles their center and
 //! quadrants; arcs their ends, midpoint and center; a block its insertion
 //! point and a lightweight polyline each vertex (milestone 02.8); a TEXT or
-//! MTEXT its anchor (ADR 0022).
+//! MTEXT its anchor (ADR 0022); a linear or aligned dimension its
+//! extension lines' origins, its dimension line's ends and its text (ADR
+//! 0059 D5).
 
 use arq_geometry::{Geometry2, Point2, Tolerance};
 
@@ -29,6 +31,9 @@ pub enum GripKind {
     FitPoint,
     /// A spline's control vertex.
     ControlVertex,
+    /// A dimension's point, by its index: the extension lines' origins,
+    /// the dimension line's ends, the text (`dimension_edit`).
+    Dimension,
 }
 
 impl GripKind {
@@ -43,6 +48,7 @@ impl GripKind {
             Self::Vertex => "VTX",
             Self::FitPoint => "FIT",
             Self::ControlVertex => "CV",
+            Self::Dimension => "DIM",
         }
     }
 }
@@ -56,8 +62,8 @@ pub struct Grip {
     pub kind: GripKind,
     /// Where it is, in world coordinates.
     pub point: Point2,
-    /// Zero-based polyline vertex, spline fit point or control vertex, or
-    /// `None` for other grip kinds.
+    /// Zero-based polyline vertex, spline fit point or control vertex,
+    /// a dimension's point, or `None` for other grip kinds.
     pub vertex_index: Option<usize>,
 }
 
@@ -139,7 +145,11 @@ impl Document {
                     }
                 },
                 None if e.is_transformable() => {
-                    if let Some(acadrust::EntityType::LwPolyline(polyline)) =
+                    if let Some(points) = self.dimension_grip_points(id) {
+                        for (i, point) in points.into_iter().enumerate() {
+                            add(GripKind::Dimension, point, Some(i));
+                        }
+                    } else if let Some(acadrust::EntityType::LwPolyline(polyline)) =
                         self.cad().get_entity(handle(id))
                     {
                         if let Some(normal) = crate::ocs::plan_normal(

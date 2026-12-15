@@ -1042,6 +1042,24 @@ impl CadView {
         Ok(arq_render::shapes_outline(&shapes, &state.camera))
     }
 
+    /// Dimension `entity_id` with grip `index` dragged to `point`, in
+    /// pixels, as polylines: the grip's preview (`CadDocument.
+    /// set_dimension_grip`). Changes nothing.
+    fn dimension_grip_outlines(
+        &self,
+        entity_id: u64,
+        index: usize,
+        point: PyPoint,
+    ) -> PyResult<Vec<Vec<(f64, f64)>>> {
+        let shapes = self
+            .document
+            .get()
+            .read(|cad| cad.dimension_grip_preview(entity_id, index, point.0))?
+            .py()?;
+        let state = self.state();
+        Ok(arq_render::shapes_outline(&shapes, &state.camera))
+    }
+
     /// Width in pixels.
     #[getter]
     fn width(&self) -> u32 {

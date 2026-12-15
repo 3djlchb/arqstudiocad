@@ -303,7 +303,8 @@ delivery is done. The later commands bring theirs.
    out the same.
 3. **`DIMLINEAR` and `DIMALIGNED`, non-associative (DIMASSOC 1 and 0),**
    with editing (D5), Properties, the Annotate tab's group and the
-   Spanish names. In two pull requests (maintainer, 2026-12-14):
+   Spanish names. In pull requests (maintainer, 2026-12-14; the last
+   split in two, 2026-12-15):
    - 3a: the two commands with their options and the preview following
      the cursor, each dimension written with its own `*Dn` block as AutoCAD
      writes it (with DIMASSOC 0, its parts instead), the Annotate tab's
@@ -315,7 +316,25 @@ delivery is done. The later commands bring theirs.
      constraint stored with a block (LibreDWG's samples have one), whose
      block is carried, never made again; the Spanish command names
      wait for the maintainer to confirm them;
-   - 3b: grips, STRETCH, Properties and MATCHPROP of dimensions.
+   - 3b: grips and STRETCH of dimensions. A linear or aligned dimension
+     the generator makes has five grips: the extension lines' origins,
+     the dimension line's ends and the text. An origin moves its point,
+     a linear dimension's line staying where it is and an aligned one's
+     staying as far from its points; a line end moves the line through
+     it. The text follows DIMTMOVE: 0 takes the dimension line with it,
+     the text's middle where it was put; 2 leaves the line; 1 leaves it
+     too and draws a leader from the line's middle to the nearer end of
+     the text, a gap before it (the maintainer's choice, 2026-12-15; to be
+     checked in ProgeCAD on the Windows laptop). STRETCH moves the
+     points inside its window the same way, the text's middle among
+     them, and the whole dimension when its measured points and line are
+     all inside. The dimension follows the grip as it is dragged. Those
+     the generator does not make have no grips, and STRETCH only moves
+     them whole;
+   - 3c: Properties and MATCHPROP of dimensions. Properties shows, besides
+     the style, the user text, the text position and the measurement,
+     these overrides (maintainer, 2026-12-15): DIMSCALE, DIMTXT, DIMASZ,
+     DIMDEC, DIMTAD, DIMTMOVE, DIMBLK1 and DIMBLK2, DIMSE1 and DIMSE2.
 4. **Associativity:**
    - DIMASSOC 2 and the `DIMASSOC` command;
    - the evaluator (D4) and `AcDbDimAssoc` written;

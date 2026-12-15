@@ -15,7 +15,9 @@ end (through its midpoint and other end), sets an ellipse's semi-axis by
 the end of its axis and slides an elliptical arc's end along it (ADR 0041),
 moves an entity by its midpoint, center or insertion point, moves one
 polyline vertex at a time, and a spline's fit point (the spline fitted
-again) or control vertex (ADR 0043 D4). Move,
+again) or control vertex (ADR 0043 D4), and a dimension's extension line
+origin, dimension line or text (ADR 0059 D5), the dimension shown as the
+grip would leave it. Move,
 Rotate, Scale and Mirror apply to every selected entity that can be transformed.
 A grip edit is one
 undo step and keeps the selection.
@@ -56,8 +58,8 @@ MODES = ("STRETCH", "MOVE", "ROTATE", "SCALE", "MIRROR")
 MOVING = {"MID", "CEN", "INS", "VTX"}
 
 #: Grips that move one point of their entity: a polyline's vertex, a
-#: spline's fit point or control vertex.
-POINTS = {"VTX", "FIT", "CV"}
+#: spline's fit point or control vertex, a dimension's point.
+POINTS = {"VTX", "FIT", "CV", "DIM"}
 
 
 def shown_grips(session: Session, document: CadDocument) -> list[CadGrip]:
@@ -148,6 +150,10 @@ def _ask(
         # The generic drag overlay translates whole entities. A vertex grip
         # edits one point, so do not show a misleading whole-polyline preview.
         drag = Drag("move", (grip.entity_id,)) if grip.kind in MOVING - POINTS else None
+        if grip.kind == "DIM" and grip.vertex_index is not None:
+            # A dimension is drawn again as the grip leaves it.
+            where = (grip.vertex_index, grip.point)
+            drag = Drag("dimension_grip", (grip.entity_id,), grip=where)
         message = tr("** STRETCH ** Specify stretch point")
         return ctx.point(message, base=base, options=options, optional=True, drag=drag)
     if mode == "MOVE":
@@ -220,6 +226,8 @@ def _stretch(
     ctx: CommandContext, document: CadDocument, grip: CadGrip, target: Point, copy: bool
 ) -> list[int] | None:
     entity_id = grip.entity_id
+    if grip.kind == "DIM":
+        return _stretch_dimension(ctx, document, grip, target, copy)
     shape = None
     if grip.kind in ("FIT", "CV"):
         # Checked first: a refusal within the grip edit's group undoes it.
@@ -252,6 +260,27 @@ def _stretch(
         changes = document.move_entities([entity_id], offset)
     else:
         changes = document.set_entity_geometry(entity_id, shape)
+    ctx.session.report(document, changes)
+    return [entity_id] if copy else []
+
+
+def _stretch_dimension(
+    ctx: CommandContext, document: CadDocument, grip: CadGrip, target: Point, copy: bool
+) -> list[int] | None:
+    """A dimension's point moved by its grip (ADR 0059 D5); with Copy, a
+    copy's. A shape that measures nothing is refused."""
+    assert grip.vertex_index is not None
+    entity_id = grip.entity_id
+    try:
+        # Checked first: a refusal within the grip edit's group undoes it.
+        document.check_dimension_grip(entity_id, grip.vertex_index, target)
+    except InvalidGeometryError:
+        ctx.message(tr("The object cannot take that shape."))
+        return None
+    if copy:
+        (entity_id,), changes = document.copy_entities([entity_id], (0.0, 0.0))
+        ctx.session.report(document, changes)
+    changes = document.set_dimension_grip(entity_id, grip.vertex_index, target)
     ctx.session.report(document, changes)
     return [entity_id] if copy else []
 

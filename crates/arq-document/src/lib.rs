@@ -41,6 +41,7 @@ mod combining;
 mod current_style;
 mod dependency_graph;
 mod dimension_block;
+mod dimension_edit;
 mod dimension_style;
 mod dimension_text;
 mod dimensions;

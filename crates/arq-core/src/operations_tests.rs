@@ -3615,3 +3615,43 @@ fn a_failed_dimension_changes_nothing() {
     assert_eq!(cad.undo_name(), None);
     assert!(cad.dimension_preview(&spec).is_err());
 }
+
+#[test]
+fn a_dimension_grip_and_stretch_are_one_step_each_and_undone() {
+    let mut cad = CadDocument::new();
+    let (ids, _) = cad.add_dimension(&dimension_spec()).unwrap();
+    let dim = ids[0];
+    let preview = cad
+        .dimension_grip_preview(dim, 3, Point2::new(100.0, 80.0).unwrap())
+        .unwrap();
+    assert!(!preview.is_empty());
+    assert!(
+        draws_line(&cad, dim, (2.5, 60.0), (97.5, 60.0)),
+        "a preview changes nothing"
+    );
+    cad.set_dimension_grip(dim, 3, Point2::new(100.0, 80.0).unwrap())
+        .unwrap();
+    assert_eq!(cad.undo_name(), Some("GRIP"));
+    assert!(draws_line(&cad, dim, (2.5, 80.0), (97.5, 80.0)));
+    cad.undo().unwrap();
+    assert!(draws_line(&cad, dim, (2.5, 60.0), (97.5, 60.0)));
+
+    let window = arq_geometry::Bounds2::new(
+        Point2::new(90.0, -10.0).unwrap(),
+        Point2::new(110.0, 70.0).unwrap(),
+    );
+    cad.stretch_entities(&[dim], v(20.0, 0.0), &[(dim, window)])
+        .unwrap();
+    assert_eq!(cad.undo_name(), Some("STRETCH"));
+    assert!(draws_line(&cad, dim, (2.5, 60.0), (117.5, 60.0)));
+    cad.undo().unwrap();
+    assert!(draws_line(&cad, dim, (2.5, 60.0), (97.5, 60.0)));
+
+    // Refused: nothing changes, no step.
+    assert!(
+        cad.set_dimension_grip(dim, 1, Point2::new(0.0, 40.0).unwrap())
+            .is_err()
+    );
+    assert_eq!(cad.undo_name(), Some("DIMLINEAR"));
+    assert!(draws_line(&cad, dim, (2.5, 60.0), (97.5, 60.0)));
+}
