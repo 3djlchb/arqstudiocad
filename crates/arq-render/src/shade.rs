@@ -251,11 +251,19 @@ impl Shade {
         let faces = each_part(&face_items, face_parts, face_work, |part| {
             part.iter().map(face_run).collect::<Vec<_>>()
         })
-        .concat();
+        // Moved, not cloned as `concat` would: a run's vertices are
+        // written once.
+        .into_iter()
+        .flatten()
+        .collect();
         let lines = each_part(&line_items, line_parts, line_work, |part| {
             part.iter().map(line_run).collect::<Vec<_>>()
         })
-        .concat();
+        // Moved, not cloned as `concat` would: a run's vertices are
+        // written once.
+        .into_iter()
+        .flatten()
+        .collect();
         Shade { faces, lines }
     }
 }
