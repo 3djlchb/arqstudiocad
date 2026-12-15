@@ -223,6 +223,31 @@ as read, and its dimension stays as stored (ADR 0056 D1).
 The form follows Autodesk's samples (ADR 0045 D3 and D4), and is checked
 in ProgeCAD on the Windows laptop before the delivery is done.
 
+**What the samples' references hold** (read-only probe, 2026-12-15, of
+LibreDWG's `example_2000.dwg` and Autodesk's annotation scaling sample):
+- the place along the object (`osnap_distance`) is a line's or a
+  polyline segment's parameter from 0 at its start to 1 at its end, an
+  arc's angle (its end written past its start, `a1 + 2π`), and for an
+  intersection the place on the first object;
+- a lightweight polyline's segment is named by its GS marker: segment
+  `k` runs from vertex `k - 1` to vertex `k`, the closing one back to
+  vertex 0;
+- the last point is almost always unset (a height of `2e50`), so it
+  cannot tell whether the object or the dimension moved: the evaluator
+  asks what the change touched instead;
+- a reference through a block names the block reference and the object
+  in it; one of these is kept as read until block references join.
+
+**Following, as AutoCAD (maintainer, 2026-12-15):** a point whose object
+moved follows it, the dimension's block made again; a linear
+dimension's line moves with the point nearer to it, its shorter
+extension line keeping its length; an aligned one's stays as far from
+its points. A point the dimension itself moved away from its object (a
+MOVE of the dimension alone, a grip or STRETCH of an extension line's
+origin) is freed, its reference dropped; with none left, the dimension
+is no longer associative. Moving the dimension line or the text frees
+nothing.
+
 ### D5 — Editing a dimension
 
 - **Transforms:** MOVE, COPY, ROTATE, SCALE, MIRROR and ARRAY transform a
@@ -344,11 +369,16 @@ delivery is done. The later commands bring theirs.
      overrides, and a dimension whose layer or colour changes is drawn
      again so its parts follow. An annotative dimension is shown, not
      edited (04.14);
-4. **Associativity:**
-   - DIMASSOC 2 and the `DIMASSOC` command;
-   - the evaluator (D4) and `AcDbDimAssoc` written;
-   - the snaps and objects of D4;
-   - checked in ProgeCAD on the Windows laptop.
+4. **Associativity**, in two pull requests (maintainer, 2026-12-15):
+   - 4a: the evaluator (D4), the engine's first real one, set in every
+     drawing: the associative linear and aligned dimensions a drawing
+     holds follow their lines, arcs, circles and lightweight polylines;
+     the `DIMASSOC` command, one undo step; Properties says whether a
+     dimension is associative;
+   - 4b: `DIMLINEAR` and `DIMALIGNED` make them associative with DIMASSOC
+     2, by the snaps of D4 or `<select object>`, the `AcDbDimAssoc`
+     written as AutoCAD writes it, and checked in ProgeCAD on the
+     Windows laptop.
 5. **Radius and diameter.**
 6. **Angular.**
 7. **Baseline and continued.**

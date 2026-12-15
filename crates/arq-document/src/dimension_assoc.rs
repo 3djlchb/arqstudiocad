@@ -1,0 +1,354 @@
+//! Associative dimensions follow their objects (ADR 0059 D4, delivery 4a):
+//! the parametric engine's first real evaluator (ADR 0056 D4).
+//!
+//! An `AcDbDimAssoc` names, for each of a dimension's measured points, an
+//! object snap on an object, as AutoCAD's samples write it:
+//! - the snap: endpoint (1), midpoint (2), center (3), intersection (6)
+//!   with its second object, start point (13);
+//! - the object, and on a lightweight polyline the segment (its GS
+//!   marker: segment `k` runs from vertex `k - 1` to vertex `k`);
+//! - a place along it (`osnap_distance`): 0 at a line's or a segment's
+//!   start and 1 at its end, an angle on an arc or a circle, the place on
+//!   the first object for an intersection.
+//!
+//! The evaluator finds each point on the object as it is now. When it
+//! moved because the object did, the dimension follows it, its block made
+//! again. When it moved because the dimension itself was edited alone (a
+//! MOVE of the dimension, a grip or STRETCH of an extension line's
+//! origin), that point no longer holds, as AutoCAD's: its reference is
+//! dropped, and a dimension left with none is no longer associative.
+//!
+//! Followed: linear (rotated) and aligned dimensions, the first two slots,
+//! one reference each, on lines, arcs, circles and lightweight polylines
+//! in the plan. Anything else is kept as read, its dimension as stored.
+
+use std::collections::BTreeSet;
+
+use acadrust::entities::Dimension;
+use acadrust::objects::{AssocDimensionAssociation, AssocDimensionReference};
+use acadrust::types::Vector3;
+use acadrust::{CadDocument, EntityType, Handle};
+use arq_geometry::snap::intersection_points;
+use arq_geometry::{Arc, Circle, Geometry2, Line, Point2, Tolerance};
+
+use crate::associativity::{EvaluateError, Evaluator, Link, Regenerated};
+
+/// AutoCAD's snap kinds, as `AcDbOsnapPointRef` keeps them.
+const ENDPOINT: u8 = 1;
+const MIDPOINT: u8 = 2;
+const CENTER: u8 = 3;
+const INTERSECTION: u8 = 6;
+const START: u8 = 13;
+
+/// How close a point is to where its reference puts it to be the same.
+fn same(a: Point2, b: Point2) -> bool {
+    a.distance_to(b) <= 1e-9 * (1.0 + a.x().abs().max(a.y().abs()))
+}
+
+/// The evaluator of associative dimensions.
+pub(crate) struct DimensionFollows;
+
+impl Evaluator for DimensionFollows {
+    fn follows(&self, cad: &CadDocument, association: &AssocDimensionAssociation) -> bool {
+        let measured = matches!(
+            cad.get_entity(association.dimension),
+            Some(EntityType::Dimension(d))
+                if matches!(d.as_ref(), Dimension::Linear(_) | Dimension::Aligned(_))
+        );
+        let [first, second, third, fourth] = &association.references;
+        measured
+            && third.is_empty()
+            && fourth.is_empty()
+            && !(first.is_empty() && second.is_empty())
+            && [first, second]
+                .into_iter()
+                .all(|slot| slot.len() <= 1 && slot.iter().all(|r| supported(cad, r)))
+    }
+
+    fn regenerate(
+        &self,
+        cad: &CadDocument,
+        link: &Link,
+        touched: &BTreeSet<Handle>,
+    ) -> Result<Regenerated, EvaluateError> {
+        let Some(EntityType::Dimension(dim)) = cad.get_entity(link.dependent) else {
+            return Ok(Regenerated::Dissociate);
+        };
+        let Some(association) = association_of(cad, link.association) else {
+            return Ok(Regenerated::Dissociate);
+        };
+        let mut association = association.clone();
+        let edited = touched.contains(&link.dependent);
+        let now = measured_points(dim);
+        let mut moved: [Option<Point2>; 2] = [None, None];
+        for (slot, at) in now.iter().enumerate() {
+            let Some(reference) = association.references[slot].first_mut() else {
+                continue;
+            };
+            let objects_edited = reference
+                .xrefs
+                .iter()
+                .chain(&reference.intersection_objects)
+                .any(|h| touched.contains(h));
+            let (Some(found), Some(at)) = (place(cad, reference, *at), *at) else {
+                association.references[slot].clear();
+                continue;
+            };
+            if same(found.point, at) {
+                continue;
+            }
+            if edited && !objects_edited {
+                // The dimension's own point moved away from its object.
+                association.references[slot].clear();
+                continue;
+            }
+            reference.osnap_distance = found.along;
+            moved[slot] = Some(found.point);
+        }
+        let original = association_of(cad, link.association);
+        if moved == [None, None] {
+            return Ok(if original == Some(&association) {
+                Regenerated::Unchanged
+            } else {
+                Regenerated::Followed {
+                    entity: None,
+                    association: Box::new(association),
+                }
+            });
+        }
+        let mut followed = dim.clone();
+        if crate::dimension_edit::follow(&mut followed, moved[0], moved[1]).is_err() {
+            // Its points met: it measures nothing, as AutoCAD's then.
+            return Ok(Regenerated::Dissociate);
+        }
+        let layer = followed.base().common.layer.clone();
+        if crate::dimension_block::generate(cad, &followed, &layer).is_none() {
+            return Ok(Regenerated::Unchanged); // drawn by its stored block
+        }
+        let mut entity = EntityType::Dimension(followed);
+        // Written from its fields: the bytes it was read from would say
+        // where it was.
+        entity.common_mut().raw_record = None;
+        Ok(Regenerated::Followed {
+            entity: Some(Box::new(entity)),
+            association: Box::new(association),
+        })
+    }
+}
+
+fn association_of(cad: &CadDocument, handle: Handle) -> Option<&AssocDimensionAssociation> {
+    use acadrust::objects::{AssociativeData, ObjectType};
+    match cad.objects.get(&handle) {
+        Some(ObjectType::Associative(o)) => match &o.data {
+            AssociativeData::DimensionAssociation(a) => Some(a),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// A linear or aligned dimension's measured points, in plan.
+fn measured_points(dim: &Dimension) -> [Option<Point2>; 2] {
+    let plan = |v: Vector3| Point2::new(v.x, v.y).ok();
+    match dim {
+        Dimension::Linear(l) => [plan(l.first_point), plan(l.second_point)],
+        Dimension::Aligned(a) => [plan(a.first_point), plan(a.second_point)],
+        _ => [None, None],
+    }
+}
+
+/// Whether the evaluator follows `reference`: a snap and objects it knows.
+fn supported(cad: &CadDocument, reference: &AssocDimensionReference) -> bool {
+    let known = |h: &Handle| {
+        matches!(
+            cad.get_entity(*h),
+            Some(
+                EntityType::Line(_)
+                    | EntityType::Arc(_)
+                    | EntityType::Circle(_)
+                    | EntityType::LwPolyline(_)
+            )
+        )
+    };
+    let crossing = if reference.osnap_type == INTERSECTION {
+        reference.intersection_objects.len() == 1 && known(&reference.intersection_objects[0])
+    } else {
+        reference.intersection_objects.is_empty()
+    };
+    reference.class_name == "AcDbOsnapPointRef"
+        && matches!(
+            reference.osnap_type,
+            ENDPOINT | MIDPOINT | CENTER | INTERSECTION | START
+        )
+        && reference.xrefs.len() == 1
+        && known(&reference.xrefs[0])
+        && crossing
+        && reference.xref_paths.is_empty()
+        && reference.intersection_xref_paths.is_empty()
+}
+
+/// Where a reference puts its point, and its place along its object.
+struct Found {
+    point: Point2,
+    along: f64,
+}
+
+/// One curve of an object, as a reference names it, and whether it runs
+/// against its parameter (a polyline's segment bulging clockwise).
+fn curve_of(cad: &CadDocument, handle: Handle, marker: i32) -> Option<(Geometry2, bool)> {
+    let flat = |n: Vector3| n.x.abs() < 1e-12 && n.y.abs() < 1e-12 && n.z > 0.0;
+    let at = |x: f64, y: f64| Point2::new(x, y).ok();
+    match cad.get_entity(handle)? {
+        EntityType::Line(l) => {
+            let line = Line::new(at(l.start.x, l.start.y)?, at(l.end.x, l.end.y)?).ok()?;
+            Some((line.into(), false))
+        }
+        EntityType::Arc(a) if flat(a.normal) => {
+            let arc = Arc::new(
+                at(a.center.x, a.center.y)?,
+                a.radius,
+                a.start_angle,
+                a.end_angle,
+            )
+            .ok()?;
+            Some((arc.into(), false))
+        }
+        EntityType::Circle(c) if flat(c.normal) => {
+            let circle = Circle::new(at(c.center.x, c.center.y)?, c.radius).ok()?;
+            Some((circle.into(), false))
+        }
+        EntityType::LwPolyline(p) if flat(p.normal) => {
+            let n = p.vertices.len();
+            let segments = if p.is_closed { n } else { n.saturating_sub(1) };
+            let k = usize::try_from(marker).ok()?;
+            if k == 0 || k > segments {
+                return None;
+            }
+            let (a, b) = (&p.vertices[k - 1], &p.vertices[k % n]);
+            let (start, end) = (
+                at(a.location.x, a.location.y)?,
+                at(b.location.x, b.location.y)?,
+            );
+            if a.bulge == 0.0 {
+                Some((Line::new(start, end).ok()?.into(), false))
+            } else {
+                let (arc, reversed) = Arc::from_bulge(start, end, a.bulge).ok()?;
+                Some((arc.into(), reversed))
+            }
+        }
+        _ => None,
+    }
+}
+
+/// The point at `t` along `curve` (0 its start, 1 its end; an angle on a
+/// whole circle).
+fn point_along(curve: &Geometry2, reversed: bool, t: f64) -> Option<Point2> {
+    match *curve {
+        Geometry2::Line(l) => Some(l.point_at(t)),
+        Geometry2::Arc(a) if reversed => Some(a.point_at(1.0 - t)),
+        Geometry2::Arc(a) => Some(a.point_at(t)),
+        Geometry2::Circle(c) => Some(c.point_at_angle(t)),
+        _ => None,
+    }
+}
+
+/// An angle's distance to another, round the circle.
+fn turn_between(a: f64, b: f64) -> f64 {
+    let d = (a - b).rem_euclid(std::f64::consts::TAU);
+    d.min(std::f64::consts::TAU - d)
+}
+
+/// Where `reference` puts its point now; `None` when its object no longer
+/// gives one. `at` is where the dimension has it, to choose among
+/// intersections.
+fn place(
+    cad: &CadDocument,
+    reference: &AssocDimensionReference,
+    at: Option<Point2>,
+) -> Option<Found> {
+    let object = *reference.xrefs.first()?;
+    let (curve, reversed) = curve_of(cad, object, reference.main_gs_marker)?;
+    let along = reference.osnap_distance;
+    let whole_arc = matches!(cad.get_entity(object), Some(EntityType::Arc(_)));
+    let found = |point| Some(Found { point, along });
+    match (reference.osnap_type, &curve) {
+        (CENTER, Geometry2::Arc(a)) => found(a.center()),
+        (CENTER, Geometry2::Circle(c)) => found(c.center()),
+        (MIDPOINT, Geometry2::Line(l)) => found(l.midpoint()),
+        (MIDPOINT, Geometry2::Arc(a)) => found(a.midpoint()),
+        // An arc's ends are kept by their angle: the nearer end to it.
+        (ENDPOINT | START, Geometry2::Arc(a)) if whole_arc => {
+            // The end it was written at, else the nearer; the end when
+            // both are as near (it grew or shrank from it).
+            let start = turn_between(along, a.start_angle());
+            let end = turn_between(along, a.end_angle());
+            let exact = 1e-12;
+            if start <= exact || (end > exact && start < end) {
+                Some(Found {
+                    point: a.start_point(),
+                    along: a.start_angle(),
+                })
+            } else {
+                let mut angle = a.end_angle();
+                if angle < a.start_angle() {
+                    angle += std::f64::consts::TAU;
+                }
+                Some(Found {
+                    point: a.end_point(),
+                    along: angle,
+                })
+            }
+        }
+        (ENDPOINT | START, Geometry2::Line(_) | Geometry2::Arc(_)) => {
+            found(point_along(&curve, reversed, along.clamp(0.0, 1.0))?)
+        }
+        (INTERSECTION, _) => {
+            let other = *reference.intersection_objects.first()?;
+            let (second, _) = curve_of(cad, other, reference.intersection_gs_marker)?;
+            let near = if whole_arc {
+                match &curve {
+                    Geometry2::Arc(a) => Some(a.circle().point_at_angle(along)),
+                    _ => None,
+                }
+            } else {
+                point_along(&curve, reversed, along)
+            }
+            .or(at)?;
+            intersection_points(&curve, &second, Tolerance::DEFAULT)
+                .into_iter()
+                .map(|s| s.point)
+                .min_by(|a, b| a.distance_to(near).total_cmp(&b.distance_to(near)))
+                .and_then(found)
+        }
+        _ => None,
+    }
+}
+
+impl crate::Document {
+    /// DIMASSOC, kept in the drawing as AutoCAD keeps it (ADR 0059 D4): 2,
+    /// associative, a new drawing's; 1, non-associative; 0, exploded.
+    pub fn dimension_associativity(&self) -> i16 {
+        self.cad().header.dimension_associativity
+    }
+
+    /// Sets DIMASSOC: 0, 1 or 2; anything else is refused, the drawing
+    /// unchanged. Dimensions already made keep what they are.
+    pub fn set_dimension_associativity(&mut self, value: i16) -> crate::DocumentResult<()> {
+        if !(0..=2).contains(&value) {
+            return Err(crate::DocumentError::UnsupportedOperation(format!(
+                "DIMASSOC is 0, 1 or 2, not {value}"
+            )));
+        }
+        if self.dimension_associativity() == value {
+            return Ok(());
+        }
+        self.touch_structure();
+        self.cad_mut().header.dimension_associativity = value;
+        self.note_document();
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[path = "dimension_assoc_tests.rs"]
+mod tests;

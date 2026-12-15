@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
 
-use acadrust::objects::{AssociativeData, ObjectType};
+use acadrust::objects::{AssocDimensionAssociation, AssociativeData, ObjectType};
 use acadrust::{CadDocument, EntityType, Handle};
 
 use crate::dependency_graph::{DependencyGraph, DependencyNode};
@@ -52,6 +52,20 @@ pub struct Link {
 pub enum Regenerated {
     /// Its new state, the same entity: same handle and kind.
     Entity(Box<EntityType>),
+    /// Nothing to do: it is where its references put it.
+    Unchanged,
+    /// Its new state, if it changed, and its association as it is now: a
+    /// reference that no longer holds dropped (a dimension's point moved
+    /// away from its object, as AutoCAD's), a place along its object
+    /// written again. An association left with no reference dissociates
+    /// the dependent.
+    Followed {
+        /// The dependent's new state, or `None` when only its association
+        /// changed.
+        entity: Option<Box<EntityType>>,
+        /// The association as it is to be kept.
+        association: Box<AssocDimensionAssociation>,
+    },
     /// Its references no longer give it a place (the point a snap named is
     /// gone): it stays as it was, no longer associative (ADR 0056 D3).
     Dissociate,
@@ -71,8 +85,21 @@ impl fmt::Display for EvaluateError {
 /// Regenerates one kind of dependent (ADR 0056 D4): a pure function of
 /// the drawing as it is and the link, which edits nothing itself.
 pub trait Evaluator: Send + Sync {
-    /// The dependent's new state, read from its references in `cad`.
-    fn regenerate(&self, cad: &CadDocument, link: &Link) -> Result<Regenerated, EvaluateError>;
+    /// The dependent's new state, read from its references in `cad`;
+    /// `touched` holds what the change has edited so far, the dependent
+    /// itself maybe among them.
+    fn regenerate(
+        &self,
+        cad: &CadDocument,
+        link: &Link,
+        touched: &BTreeSet<Handle>,
+    ) -> Result<Regenerated, EvaluateError>;
+
+    /// Whether this evaluator follows the dimension `association` links: one
+    /// it does not is kept as read, its dimension as stored (ADR 0059 D4).
+    fn follows(&self, _cad: &CadDocument, _association: &AssocDimensionAssociation) -> bool {
+        true
+    }
 }
 
 /// The links, their graph and the evaluators, owned by the document.
@@ -129,9 +156,7 @@ impl Associativity {
         let AssociativeData::DimensionAssociation(association) = &object.data else {
             return None;
         };
-        if !self.evaluators.contains_key(&LinkKind::Dimension) {
-            return None;
-        }
+        let evaluator = self.evaluators.get(&LinkKind::Dimension)?;
         // From paper space to model space through a viewport waits for
         // layouts (04.5); a reference into an xref too.
         if association.trans_space {
@@ -157,7 +182,7 @@ impl Associativity {
         if !exists(&dependent) || references.is_empty() || !references.iter().all(exists) {
             return None;
         }
-        if references.contains(&dependent) {
+        if references.contains(&dependent) || !evaluator.follows(cad, association) {
             return None;
         }
         Some(Link {
@@ -201,6 +226,13 @@ impl Document {
     /// what they reference.
     pub fn set_evaluator(&mut self, kind: LinkKind, evaluator: Arc<dyn Evaluator>) {
         self.associativity.evaluators.insert(kind, evaluator);
+        self.derive_links();
+    }
+
+    /// No evaluator set: nothing followed, every link kept as read.
+    #[cfg(test)]
+    pub(crate) fn clear_evaluators(&mut self) {
+        self.associativity.evaluators.clear();
         self.derive_links();
     }
 
@@ -271,8 +303,22 @@ impl Document {
                 continue;
             }
             let evaluator = Arc::clone(&self.associativity.evaluators[&link.kind]);
-            match evaluator.regenerate(self.cad(), &link) {
+            match evaluator.regenerate(self.cad(), &link, &touched) {
                 Ok(Regenerated::Entity(entity)) => self.write_regenerated(&link, entity)?,
+                Ok(Regenerated::Unchanged) => {}
+                Ok(Regenerated::Followed {
+                    entity,
+                    association,
+                }) => {
+                    if association.references.iter().all(Vec::is_empty) {
+                        self.dissociate(&link);
+                        continue;
+                    }
+                    if let Some(entity) = entity {
+                        self.write_regenerated(&link, entity)?;
+                    }
+                    self.write_association(&link, *association);
+                }
                 Ok(Regenerated::Dissociate) => self.dissociate(&link),
                 Err(error) => {
                     return Err(DocumentError::Regeneration {
@@ -299,10 +345,48 @@ impl Document {
                 reason: "the evaluator made another entity".into(),
             });
         }
+        let dimension = matches!(entity.as_ref(), EntityType::Dimension(_));
         self.cad_mut()
             .replace_entity_arc(link.dependent, Arc::from(entity));
+        // A dimension is drawn by its block: made again from where it is
+        // now (ADR 0059 D2), when the generator makes it; one it does not
+        // keeps the block it has.
+        if dimension {
+            self.write_dimension_block(link.dependent)?;
+        }
         self.sync_entity(id);
         Ok(())
+    }
+
+    /// Keeps `association` as `link`'s association object, when it
+    /// changed: a reference it no longer names loses its reactor to it.
+    fn write_association(&mut self, link: &Link, association: AssocDimensionAssociation) {
+        let unchanged = matches!(
+            self.cad().objects.get(&link.association),
+            Some(ObjectType::Associative(o))
+                if matches!(&o.data, AssociativeData::DimensionAssociation(a) if *a == association)
+        );
+        if unchanged {
+            return;
+        }
+        self.touch_structure();
+        let named: BTreeSet<Handle> = association
+            .references
+            .iter()
+            .flatten()
+            .flat_map(|r| r.xrefs.iter().chain(&r.intersection_objects))
+            .copied()
+            .collect();
+        let handle = link.association;
+        let cad = self.cad_mut();
+        if let Some(ObjectType::Associative(o)) = cad.objects.get_mut(&handle) {
+            o.data = AssociativeData::DimensionAssociation(association);
+        }
+        for reference in link.references.iter().filter(|r| !named.contains(r)) {
+            if let Some(entity) = cad.get_entity_mut(*reference) {
+                entity.common_mut().reactors.retain(|h| *h != handle);
+            }
+        }
     }
 
     /// `link`'s dependent no longer associative (ADR 0056 D3): its

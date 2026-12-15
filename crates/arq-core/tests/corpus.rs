@@ -1489,3 +1489,59 @@ fn local_autocad_drawings_name_autocad() {
     assert!(wrong.is_empty(), "not named AutoCAD: {wrong:?}");
     eprintln!("{} DWG saved by AutoCAD, all named so", dwgs.len());
 }
+
+/// LibreDWG's `example_2000.dwg` keeps six dimensions associative to one
+/// closed polyline, as AutoCAD writes them (snaps 1 and 13, the segment
+/// by its GS marker; ADR 0059 D4): the four linear ones follow it when it
+/// moves, its angular and radial ones are kept as stored, not followed
+/// yet.
+#[test]
+#[ignore = "needs the regression drawings: uv run python tools/fetch_codec_samples.py"]
+fn codec_associative_dimensions_follow_their_polyline() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/corpus/libredwg");
+    let mut cad = CadDocument::open(root.join("example_2000.dwg")).expect("example");
+    let followed: [EntityId; 4] = [0x467, 0x47F, 0x497, 0x4AF];
+    let kept: [EntityId; 3] = [0x399, 0x43B, 0x453];
+    for id in followed {
+        assert!(cad.document().is_associative(id), "{id:#x} followed");
+    }
+    for id in kept {
+        assert!(!cad.document().is_associative(id), "{id:#x} kept as read");
+    }
+    let bounds = |cad: &CadDocument, id: EntityId| {
+        let b = cad
+            .document()
+            .entity(id)
+            .expect("there")
+            .bounds()
+            .expect("drawn");
+        (b.min(), b.max())
+    };
+    let before: Vec<_> = followed
+        .iter()
+        .chain(&kept)
+        .map(|&id| bounds(&cad, id))
+        .collect();
+    let offset = Vector2::new(10.0, 20.0).unwrap();
+    cad.move_entities(&[0x419], offset)
+        .expect("the polyline moves");
+    for (i, &id) in followed.iter().chain(&kept).enumerate() {
+        let (low, high) = bounds(&cad, id);
+        let (was_low, was_high) = before[i];
+        let moved = (low - was_low, high - was_high);
+        let expected = if i < followed.len() {
+            offset
+        } else {
+            Vector2::new(0.0, 0.0).unwrap()
+        };
+        for v in [moved.0, moved.1] {
+            assert!((v - expected).length() < 1e-6, "{id:#x} moved by {v:?}");
+        }
+    }
+    assert!(followed.iter().all(|&id| cad.document().is_associative(id)));
+    cad.undo().expect("undone");
+    for (i, &id) in followed.iter().chain(&kept).enumerate() {
+        let (low, high) = bounds(&cad, id);
+        assert!((low - before[i].0).length() < 1e-9 && (high - before[i].1).length() < 1e-9);
+    }
+}

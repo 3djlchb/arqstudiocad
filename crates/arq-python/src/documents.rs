@@ -737,6 +737,19 @@ impl CadDocument {
         self.change(|cad| cad.set_current_color(color.0))
     }
 
+    /// DIMASSOC (ADR 0059 D4), kept in the drawing: 2 associative (a new
+    /// drawing's), 1 non-associative, 0 exploded.
+    #[getter]
+    fn dimension_associativity(&self) -> PyResult<i16> {
+        self.read(|cad| cad.document().dimension_associativity())
+    }
+
+    /// Sets DIMASSOC, in one undo step; a value other than 0, 1 or 2
+    /// raises, the drawing unchanged.
+    fn set_dimension_associativity(&self, value: i16) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.set_dimension_associativity(value))
+    }
+
     /// The current lineweight (CELWEIGHT), which what is drawn next takes:
     /// `ByLayer`, `ByBlock`, `Default` or `"0.25 mm"`.
     #[getter]

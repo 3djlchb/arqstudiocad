@@ -229,6 +229,12 @@ impl CadDimension {
         let [a, b] = self.0.extension_lines;
         (a, b)
     }
+
+    /// Whether it follows the objects it measures (ADR 0059 D4).
+    #[getter]
+    fn associative(&self) -> bool {
+        self.0.associative
+    }
 }
 
 /// A TEXT or MTEXT as it was when read (ADR 0022).

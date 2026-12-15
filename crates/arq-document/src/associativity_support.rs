@@ -20,7 +20,12 @@ use crate::document::Document;
 pub(crate) struct FollowEnds;
 
 impl Evaluator for FollowEnds {
-    fn regenerate(&self, cad: &CadDocument, link: &Link) -> Result<Regenerated, EvaluateError> {
+    fn regenerate(
+        &self,
+        cad: &CadDocument,
+        link: &Link,
+        _touched: &std::collections::BTreeSet<Handle>,
+    ) -> Result<Regenerated, EvaluateError> {
         let (a, b) = match cad.get_entity(link.references[0]) {
             Some(EntityType::Line(l)) => (l.start, l.end),
             Some(EntityType::Dimension(d)) => match d.as_ref() {
@@ -53,12 +58,17 @@ impl Evaluator for FollowEnds {
 pub(crate) struct Refuses;
 
 impl Evaluator for Refuses {
-    fn regenerate(&self, cad: &CadDocument, link: &Link) -> Result<Regenerated, EvaluateError> {
+    fn regenerate(
+        &self,
+        cad: &CadDocument,
+        link: &Link,
+        _touched: &std::collections::BTreeSet<Handle>,
+    ) -> Result<Regenerated, EvaluateError> {
         match cad.get_entity(link.references[0]) {
             Some(EntityType::Line(l)) if l.end.x == 666.0 => {
                 Err(EvaluateError("no solution".into()))
             }
-            _ => FollowEnds.regenerate(cad, link),
+            _ => FollowEnds.regenerate(cad, link, _touched),
         }
     }
 }

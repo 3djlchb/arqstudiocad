@@ -96,7 +96,12 @@ impl Document {
             doc.cad.app_info = Some(writer);
         }
         doc.rebuild_model();
-        doc.derive_links();
+        // Associative dimensions follow their objects (ADR 0059 D4); the
+        // links are derived as it is set.
+        doc.set_evaluator(
+            crate::associativity::LinkKind::Dimension,
+            std::sync::Arc::new(crate::dimension_assoc::DimensionFollows),
+        );
         doc
     }
 
