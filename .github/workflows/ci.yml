@@ -1,8 +1,10 @@
 name: CI
 
 # Every pull request to main and every push to main, on every platform, and by
-# hand (ADR 0014, amending ADR 0005). It adds platforms not available locally
-# (macOS, Windows ARM); it does not replace the local checks (AGENTS.md).
+# hand (ADR 0014, amending ADR 0005); a pull request runs fewer Python
+# versions on macOS (see the python job). It adds platforms not available
+# locally (macOS, Windows ARM); it does not replace the local checks
+# (AGENTS.md).
 on:
   pull_request:
     branches: [main]
@@ -80,6 +82,12 @@ jobs:
         # Minimum supported (3.12), the version bundled in every package
         # (3.13, ADR 0009) and the newest (3.14).
         python: ["3.12", "3.13", "3.14"]
+        # GitHub's macOS arm64 runners are short: a job not taken within
+        # 15 minutes is cancelled ("not acquired by Runner ... capacity
+        # constraints"), and four macOS jobs a pull request made that
+        # common (#422, #424, #442). A pull request runs macOS's Rust and
+        # its minimum Python only; every push to main runs all three.
+        exclude: ${{ github.event_name == 'pull_request' && fromJSON('[{"os":"macos-15","python":"3.13"},{"os":"macos-15","python":"3.14"}]') || fromJSON('[]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
