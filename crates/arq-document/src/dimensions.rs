@@ -122,6 +122,19 @@ impl Document {
     /// dimension is made exploded, as its block's lines, arrows and text
     /// (ADR 0059 D4); otherwise it is one entity with its block.
     pub fn add_dimension(&mut self, spec: &DimensionSpec) -> DocumentResult<Vec<EntityId>> {
+        self.add_dimension_anchored(spec, [None, None])
+    }
+
+    /// As [`Document::add_dimension`], its points given by `anchors` (the
+    /// object snaps they were picked with): with DIMASSOC 2 the dimension
+    /// is made associative to the objects they name, as AutoCAD's (ADR
+    /// 0059 D4); a point picked with no snap, or none an object gives, is
+    /// left free.
+    pub fn add_dimension_anchored(
+        &mut self,
+        spec: &DimensionSpec,
+        anchors: [Option<crate::DimensionAnchor>; 2],
+    ) -> DocumentResult<Vec<EntityId>> {
         let dim = self.dimension_of(spec)?;
         let layer = dim.base().common.layer.clone();
         self.ensure_defpoints()?;
@@ -149,6 +162,9 @@ impl Document {
             ));
         }
         self.sync_entity(h.value());
+        if self.cad().header.dimension_associativity == 2 && anchors.iter().any(Option::is_some) {
+            self.associate_dimension(h.value(), anchors)?;
+        }
         Ok(vec![h.value()])
     }
 

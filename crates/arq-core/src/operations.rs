@@ -200,12 +200,23 @@ impl CadDocument {
     /// current dimension style, on the current layer (DIMLINEAR,
     /// DIMALIGNED; ADR 0059): one entity, or its parts with DIMASSOC 0.
     pub fn add_dimension(&mut self, spec: &DimensionSpec) -> CadResult<(Vec<EntityId>, ChangeSet)> {
+        self.add_dimension_anchored(spec, [None, None])
+    }
+
+    /// As [`CadDocument::add_dimension`], its points picked by `anchors`:
+    /// with DIMASSOC 2, associative to the objects they name (ADR 0059
+    /// D4), in the same undo step.
+    pub fn add_dimension_anchored(
+        &mut self,
+        spec: &DimensionSpec,
+        anchors: [Option<arq_document::DimensionAnchor>; 2],
+    ) -> CadResult<(Vec<EntityId>, ChangeSet)> {
         let name = if spec.aligned {
             "DIMALIGNED"
         } else {
             "DIMLINEAR"
         };
-        self.transact(name, |doc| Ok(doc.add_dimension(spec)?))
+        self.transact(name, |doc| Ok(doc.add_dimension_anchored(spec, anchors)?))
     }
 
     /// What the dimension `spec` describes draws and its text, the

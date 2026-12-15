@@ -98,6 +98,7 @@ pub use blocks::{BlockDefinition, BlockInfo, BlockObjects, BlockReferences};
 pub use change::{Change, ChangeSet};
 pub use combining::{Combination, Combined};
 pub use dependency_graph::{DependencyGraph, DependencyGraphError, DependencyNode};
+pub use dimension_assoc::DimensionAnchor;
 pub use dimension_properties::{DIMENSION_ARROWS, DimensionProperties, DimensionProperty};
 pub use dimensions::DimensionSpec;
 pub use document::Document;

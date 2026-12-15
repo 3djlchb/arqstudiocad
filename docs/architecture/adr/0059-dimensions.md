@@ -380,7 +380,13 @@ the same help. System variables keep their English names, as in AutoCAD
    - 4b: `DIMLINEAR` and `DIMALIGNED` make them associative with DIMASSOC
      2, by the snaps of D4 or `<select object>`, the `AcDbDimAssoc`
      written as AutoCAD writes it, and checked in ProgeCAD on the
-     Windows laptop.
+     Windows laptop. Each point picked on a snap is tied to the object
+     it lies on, the object picked first (the one `<select object>`
+     names), then the last drawn; a point typed, or on no supported
+     object, stays free, so a dimension may follow one end only, as
+     AutoCAD's. The undo step that makes the dimension makes its
+     association. The check in ProgeCAD is
+     [listed](../../testing/progecad-associative-dimensions.md).
 5. **Radius and diameter.**
 6. **Angular.**
 7. **Baseline and continued.**

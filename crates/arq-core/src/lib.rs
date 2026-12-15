@@ -91,7 +91,9 @@ pub use arq_document::{
     PolylineStyle, RunPart, SecondMoments, Shaded, Shape, SolidMeasures, SpaceConic, SpaceItem,
     SpacePath, TextData, Transparency, TransparencySetting, Unmeasured, join_run,
 };
-pub use arq_document::{DIMENSION_ARROWS, DimensionProperties, DimensionProperty, DimensionSpec};
+pub use arq_document::{
+    DIMENSION_ARROWS, DimensionAnchor, DimensionProperties, DimensionProperty, DimensionSpec,
+};
 pub use arq_document::{DependencyGraph, DependencyGraphError, DependencyNode};
 pub use arq_geometry::snap::{SnapKind, SnapPoint};
 pub use error::{CadError, CadResult};

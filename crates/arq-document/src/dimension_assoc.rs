@@ -327,7 +327,257 @@ fn place(
     }
 }
 
+/// How a dimension's measured point was given, for it to be associative
+/// (ADR 0059 D4, delivery 4b): the object snap it was picked with, and the
+/// object picked when the user picked one whole (`<select object>`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DimensionAnchor {
+    /// The snap: endpoint, midpoint, center or intersection (apparent
+    /// intersection counted as one, as in the plan they are the same).
+    pub snap: arq_geometry::snap::SnapKind,
+    /// The object it is on, when known; otherwise the drawing's objects
+    /// through the point are looked at.
+    pub entity: Option<crate::EntityId>,
+}
+
+/// AutoCAD's snap number for `snap`, when a dimension follows it.
+fn snap_number(snap: arq_geometry::snap::SnapKind) -> Option<u8> {
+    use arq_geometry::snap::SnapKind as K;
+    match snap {
+        K::Endpoint => Some(ENDPOINT),
+        K::Midpoint => Some(MIDPOINT),
+        K::Center => Some(CENTER),
+        K::Intersection | K::ApparentIntersection => Some(INTERSECTION),
+        _ => None,
+    }
+}
+
+/// The curves of `handle` a reference can name: the object itself, or a
+/// lightweight polyline's segments by their GS marker.
+fn curves(cad: &CadDocument, handle: Handle) -> Vec<(i32, Geometry2, bool)> {
+    let markers: Vec<i32> = match cad.get_entity(handle) {
+        Some(EntityType::Line(_) | EntityType::Arc(_) | EntityType::Circle(_)) => vec![0],
+        Some(EntityType::LwPolyline(p)) => {
+            let n = p.vertices.len();
+            let segments = if p.is_closed { n } else { n.saturating_sub(1) };
+            (1..=segments)
+                .filter_map(|k| i32::try_from(k).ok())
+                .collect()
+        }
+        _ => Vec::new(),
+    };
+    markers
+        .into_iter()
+        .filter_map(|m| curve_of(cad, handle, m).map(|(g, reversed)| (m, g, reversed)))
+        .collect()
+}
+
+/// Where `point` lies along `curve` as a reference keeps it: a line's or a
+/// segment's parameter from 0 to 1, an arc's or a circle's angle.
+fn along_of(
+    cad: &CadDocument,
+    handle: Handle,
+    curve: &Geometry2,
+    reversed: bool,
+    point: Point2,
+) -> f64 {
+    let whole_arc = matches!(cad.get_entity(handle), Some(EntityType::Arc(_)));
+    match *curve {
+        Geometry2::Line(l) => {
+            let v = l.vector();
+            let w = point - l.start();
+            (w.x() * v.x() + w.y() * v.y()) / (v.x() * v.x() + v.y() * v.y())
+        }
+        Geometry2::Circle(c) => (point.y() - c.center().y()).atan2(point.x() - c.center().x()),
+        Geometry2::Arc(a) => {
+            let angle = (point.y() - a.center().y()).atan2(point.x() - a.center().x());
+            let turned = (angle - a.start_angle()).rem_euclid(std::f64::consts::TAU);
+            if whole_arc {
+                a.start_angle() + turned
+            } else {
+                let t = turned / a.sweep();
+                if reversed { 1.0 - t } else { t }
+            }
+        }
+        _ => 0.0,
+    }
+}
+
+/// The reference that puts a point at `point` by `anchor`'s snap, as
+/// AutoCAD writes it: `None` when no line, arc, circle or lightweight
+/// polyline gives it there. The object `anchor` names comes first; else
+/// the last drawn, as the one seen on top.
+fn reference_at(
+    cad: &CadDocument,
+    anchor: DimensionAnchor,
+    point: Point2,
+) -> Option<AssocDimensionReference> {
+    let snap = snap_number(anchor.snap)?;
+    let mut handles: Vec<Handle> = cad
+        .entities()
+        .filter(|e| {
+            matches!(
+                e,
+                EntityType::Line(_)
+                    | EntityType::Arc(_)
+                    | EntityType::Circle(_)
+                    | EntityType::LwPolyline(_)
+            )
+        })
+        .map(|e| e.common().handle)
+        .collect();
+    handles.sort_by_key(|h| std::cmp::Reverse(*h));
+    if let Some(first) = anchor.entity.map(Handle::new) {
+        handles.retain(|h| *h != first);
+        handles.insert(0, first);
+    }
+    // The curves through the point, in that order.
+    let through: Vec<(Handle, i32, Geometry2, bool)> = handles
+        .iter()
+        .flat_map(|h| {
+            curves(cad, *h)
+                .into_iter()
+                .filter(|(_, g, _)| {
+                    snap == CENTER
+                        || g.distance_to(point)
+                            <= 1e-9 * (1.0 + point.x().abs().max(point.y().abs()))
+                })
+                .map(move |(m, g, r)| (*h, m, g, r))
+        })
+        .collect();
+    let reference =
+        |object: Handle, marker: i32, kind: u8, along: f64, other: Option<(Handle, i32)>| {
+            AssocDimensionReference {
+                class_name: "AcDbOsnapPointRef".into(),
+                osnap_type: kind,
+                xrefs: vec![object],
+                main_subent_type: 2,
+                main_gs_marker: marker,
+                osnap_distance: along,
+                // Unset, as AutoCAD writes it.
+                osnap_point: Vector3::new(0.0, 0.0, 2e50),
+                intersection_objects: other.map(|(h, _)| h).into_iter().collect(),
+                intersection_subent_type: if other.is_some() { 2 } else { 0 },
+                intersection_gs_marker: other.map_or(0, |(_, m)| m),
+                ..AssocDimensionReference::default()
+            }
+        };
+    let holds = |r: &AssocDimensionReference| {
+        place(cad, r, Some(point)).is_some_and(|f| same(f.point, point))
+    };
+    for (i, (h, m, g, reversed)) in through.iter().enumerate() {
+        let candidates: Vec<AssocDimensionReference> = match snap {
+            ENDPOINT => {
+                let start = reference(*h, *m, START, along_of(cad, *h, g, *reversed, point), None);
+                let end = reference(
+                    *h,
+                    *m,
+                    ENDPOINT,
+                    along_of(cad, *h, g, *reversed, point),
+                    None,
+                );
+                // A line's or a segment's ends are its parameter's 0 and 1.
+                let at_ends = |mut r: AssocDimensionReference, t: f64| {
+                    if !matches!(cad.get_entity(*h), Some(EntityType::Arc(_))) {
+                        r.osnap_distance = t;
+                    }
+                    r
+                };
+                vec![at_ends(start, 0.0), at_ends(end, 1.0)]
+            }
+            MIDPOINT => vec![reference(*h, *m, MIDPOINT, 0.5, None)],
+            CENTER => vec![reference(*h, *m, CENTER, 0.0, None)],
+            INTERSECTION => through[i + 1..]
+                .iter()
+                .filter(|(o, om, _, _)| (o, om) != (h, m))
+                .map(|(o, om, _, _)| {
+                    reference(
+                        *h,
+                        *m,
+                        INTERSECTION,
+                        along_of(cad, *h, g, *reversed, point),
+                        Some((*o, *om)),
+                    )
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        if let Some(found) = candidates.into_iter().find(|r| holds(r)) {
+            return Some(found);
+        }
+    }
+    None
+}
+
 impl crate::Document {
+    /// Makes dimension `id` associative by `anchors`, its first and second
+    /// points' (ADR 0059 D4, delivery 4b), as AutoCAD writes it: an
+    /// `AcDbDimAssoc` in the dimension's extension dictionary, its slots'
+    /// mask, each reference's snap, object, segment and place, and the
+    /// reactors that tie them. A point no object gives is left free; with
+    /// none, nothing is written. Returns whether it is associative.
+    pub(crate) fn associate_dimension(
+        &mut self,
+        id: crate::EntityId,
+        anchors: [Option<DimensionAnchor>; 2],
+    ) -> crate::DocumentResult<bool> {
+        use acadrust::objects::{AssociativeData, AssociativeObject, ObjectType};
+        let h = Handle::new(id);
+        let Some(EntityType::Dimension(dim)) = self.cad().get_entity(h) else {
+            return Err(crate::DocumentError::EntityNotFound(id));
+        };
+        let points = measured_points(dim);
+        let mut association = AssocDimensionAssociation {
+            dimension: h,
+            ..AssocDimensionAssociation::default()
+        };
+        for (slot, anchor) in anchors.iter().enumerate() {
+            let (Some(anchor), Some(point)) = (anchor, points[slot]) else {
+                continue;
+            };
+            if let Some(reference) = reference_at(self.cad(), *anchor, point) {
+                association.associativity |= 1 << slot;
+                association.references[slot].push(reference);
+            }
+        }
+        if association.associativity == 0 {
+            return Ok(false);
+        }
+        let named: Vec<Handle> = {
+            let mut named = Vec::new();
+            for r in association.references.iter().flatten() {
+                for o in r.xrefs.iter().chain(&r.intersection_objects) {
+                    if !named.contains(o) {
+                        named.push(*o);
+                    }
+                }
+            }
+            named
+        };
+        self.touch_structure();
+        let cad = self.cad_mut();
+        let handle = cad.allocate_handle();
+        let dictionary = cad.ensure_extension_dictionary(h);
+        if let Some(ObjectType::Dictionary(d)) = cad.objects.get_mut(&dictionary) {
+            d.entries.push(("ACAD_DIMASSOC".into(), handle));
+        }
+        let mut object = AssociativeObject::new("DIMASSOC", "AcDbDimAssoc");
+        object.handle = handle;
+        object.owner = dictionary;
+        object.reactors = vec![dictionary];
+        object.data = AssociativeData::DimensionAssociation(association);
+        cad.objects.insert(handle, ObjectType::Associative(object));
+        for reference in named.iter().copied().chain(std::iter::once(h)) {
+            if let Some(entity) = cad.get_entity_mut(reference)
+                && !entity.common().reactors.contains(&handle)
+            {
+                entity.common_mut().reactors.push(handle);
+            }
+        }
+        self.derive_links();
+        Ok(self.is_associative(id))
+    }
+
     /// DIMASSOC, kept in the drawing as AutoCAD keeps it (ADR 0059 D4): 2,
     /// associative, a new drawing's; 1, non-associative; 0, exploded.
     pub fn dimension_associativity(&self) -> i16 {

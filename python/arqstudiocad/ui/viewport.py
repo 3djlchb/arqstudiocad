@@ -941,6 +941,13 @@ class Viewport(QWidget):
         return self._snap3 if self._spatial else self._snap
 
     @property
+    def snap_key(self) -> str | None:
+        """The key of the object snap under the cursor on the XY plane
+        (``"END"``), or None: what an associative dimension's point
+        follows (ADR 0059 D4)."""
+        return None if self._spatial or self._snap is None else self._snap.kind
+
+    @property
     def preview(self) -> QTransform | None:
         """How the dragged entities are drawn now, in physical pixels: the
         transform the point under the cursor would apply to them."""
