@@ -11,6 +11,7 @@ from ui_fakes import QuietUi
 
 from arqstudiocad.ui.main_window import MainWindow
 from arqstudiocad.ui.model_space import ModelSpace
+from arqstudiocad.ui.palette_layout import FLOATING_MARGIN
 from arqstudiocad.workspaces import LAYOUTS, Layout
 
 
@@ -34,6 +35,19 @@ def test_the_strip_shows_while_a_drawing_is_open(qtbot: QtBot) -> None:
     assert window.tabs_strip.isVisible() and window.tabs.bar.count() == 1
     window.runner.execute("CLOSE")
     assert not window.tabs_strip.isVisible()
+
+
+def test_a_floating_palette_starts_below_the_drawings_tabs(qtbot: QtBot) -> None:
+    # Placed while no drawing is open, a floating palette leaves room for
+    # the tabs that show with the first drawing: they never cover it.
+    window = make_window(qtbot)
+    layers = window.layers_panel
+    assert layers.isFloating() and not window.tabs_strip.isVisible()
+    window.runner.execute("NEW")
+    qtbot.waitUntil(lambda: window.tabs.bar.isVisible())
+    strip = window.tabs_strip
+    viewport_top = top_in_window(window, strip) + strip.height()
+    assert top_in_window(window, layers) >= viewport_top + FLOATING_MARGIN
 
 
 @pytest.mark.parametrize("layout", LAYOUTS)
