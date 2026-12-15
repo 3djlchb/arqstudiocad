@@ -249,7 +249,9 @@ part of this ADR.
       for other CAD applications, so in their precision: every value
       with the drawing's LUPREC decimals (4 by default), as AutoCAD
       writes it; the screen keeps every digit that holds (maintainer,
-      2026-12-04). ProgeCAD's file is to compare on Windows.
+      2026-12-04). Compared with ProgeCAD's on 2026-12-14: our values
+      exact, ProgeCAD's approximate; the form differs, for the
+      maintainer ([report](../../testing/massprop-mpr-progecad.md)).
 - **Step 4, create, the plan (maintainer, 2026-11-03):**
   - **Built by us:** a new solid is built in our B-rep, and our own
     writer turns the B-rep into ACIS records, which AcadRust serializes

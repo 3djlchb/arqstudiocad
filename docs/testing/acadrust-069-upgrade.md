@@ -109,10 +109,21 @@ Step by step, with the commands and what to record:
 
 1. Legacy table cell edge visibility: upstream reads 1 as invisible; our
    earlier validation read 1 as visible.
+   Checked 2026-12-14: ProgeCAD reopens our DWG 2007 and our DWG from DXF
+   with every table property equal to the original's, the edges included
+   ([steps](acadrust-069-progecad-checks.md)).
 2. DXF table cells without the 0x40000 value-present bit in group 91.
+   Checked 2026-12-14: our DXF differs from the original only where
+   ProgeCAD's own DXF does (52 CELL_VALUE flags), and not at all from
+   ProgeCAD's own DXF.
 3. The default dimension style's text style on `example_2000.dwg` (AUDIT).
+   Checked 2026-12-14: AUDIT 0 on the original and 0 on ours.
 4. Tables written to DXF through upstream's round-trip content.
    Checked 2026-12-06: ProgeCAD reopens them with the same entities, but
    its AUDIT found the round-trip record invalid without its dictionary as
    reactor, corrected in fork `3a9f0df` ([report](xrecord-reactors.md)).
 5. The R2004 lofted surface's extra modeler body.
+   Checked 2026-12-14: our DWG 2004 opens in ProgeCAD as the original, AUDIT
+   0, drawn the same pixel for pixel; our DXF as ProgeCAD's own DXF
+   ([steps](acadrust-069-progecad-checks.md),
+   [report](surface-dxf-preservation.md)).
