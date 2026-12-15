@@ -206,9 +206,11 @@ def place_floating(window: QMainWindow, dock: QDockWidget, index: int = 0) -> No
     little lower and to the right of the one before."""
     central = window.centralWidget()
     area = central.geometry() if central is not None else window.rect()
-    width = max(dock.minimumSizeHint().width(), min(320, area.width()))
-    height = max(dock.minimumSizeHint().height(), min(420, area.height()))
-    corner = window.mapToGlobal(area.topLeft()) + QPoint(40 + 30 * index, 40 + 30 * index)
+    margin = 40 + 30 * index
+    # Inside the viewport, with the margin it starts at on every side.
+    width = max(dock.minimumSizeHint().width(), min(320, area.width() - 2 * margin))
+    height = max(dock.minimumSizeHint().height(), min(420, area.height() - 2 * margin))
+    corner = window.mapToGlobal(area.topLeft()) + QPoint(margin, margin)
     dock.setGeometry(QRect(corner, QSize(width, height)))
 
 

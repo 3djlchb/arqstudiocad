@@ -5,6 +5,7 @@ from functools import partial
 from pathlib import Path
 
 import pytest
+from docked_palettes import docked_palettes
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QPixmap
 from PySide6.QtWidgets import (
@@ -70,7 +71,7 @@ def window(qtbot: QtBot, ui: QuietUi) -> MainWindow:
     w.resize(1100, 700)
     w.show()
     qtbot.waitExposed(w)
-    return w
+    return docked_palettes(w)
 
 
 def last_line(window: MainWindow) -> str:

@@ -438,6 +438,16 @@ def palettes(ctx: CommandContext) -> CommandScript:
     yield
 
 
+def customize(ctx: CommandContext) -> CommandScript:
+    """CUSTOMIZE (ADR 0058 D1): Palette Settings at its Custom Palettes
+    page, where the user makes palettes of their own, as AutoCAD's
+    Customize dialog for tool palettes."""
+    if ctx.ui is None or not ctx.ui.show_palettes("custom"):
+        raise CommandCancelledError(tr("Palette Settings is not available here."))
+    return
+    yield
+
+
 def menubar(ctx: CommandContext) -> CommandScript:
     """MENUBAR (ADR 0049 D5): shows (1) or hides (0) the menu bar in the
     Ribbon layout, as AutoCAD's system variable; the user's setting, as the
@@ -493,6 +503,7 @@ BUILTIN_COMMANDS = (
     Command("ALIASEDIT", alias_edit),
     Command("TOOLBAR", toolbar, ("TO",)),
     Command("PALETTES", palettes, repeat=False),
+    Command("CUSTOMIZE", customize, repeat=False),
     Command("MENUBAR", menubar),
     Command("IDPOINT", id_, ("ID",)),
     Command("DISTANCE", dist, ("DI", "DIST")),

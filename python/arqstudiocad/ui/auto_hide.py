@@ -409,19 +409,7 @@ class AutoHide(QObject):
             bar.hide()
             self.bars[side] = bar
         for dock in self.panels:
-            title = PanelTitleBar(dock)
-            title.mode.clicked.connect(lambda _checked=False, d=dock: self.toggle_floating(d))
-            title.pin.clicked.connect(lambda _checked=False, d=dock: self._pin_clicked(d))
-            title.close_button.clicked.connect(dock.close)
-            title.fold.clicked.connect(
-                lambda _checked=False, d=dock: self.fold(d, d not in self.folded)
-            )
-            title.set_folded(False)
-            dock.topLevelChanged.connect(
-                lambda floating, d=dock: self._top_level_changed(d, bool(floating))
-            )
-            dock.setTitleBarWidget(title)
-            self.title_bars[dock] = title
+            self._title(dock)
         self._leave_timer = QTimer(self)
         self._leave_timer.setInterval(LEAVE_DELAY_MS)
         self._leave_timer.timeout.connect(self._check_leave)
@@ -437,6 +425,49 @@ class AutoHide(QObject):
             app.installEventFilter(self)
         if isinstance(app, QApplication):
             app.focusChanged.connect(self._focus_changed)
+
+    def _title(self, dock: QDockWidget) -> None:
+        """``dock``'s title bar: its fold, name, mode, pin and close."""
+        title = PanelTitleBar(dock)
+        title.mode.clicked.connect(lambda _checked=False, d=dock: self.toggle_floating(d))
+        title.pin.clicked.connect(lambda _checked=False, d=dock: self._pin_clicked(d))
+        title.close_button.clicked.connect(dock.close)
+        title.fold.clicked.connect(
+            lambda _checked=False, d=dock: self.fold(d, d not in self.folded)
+        )
+        title.set_folded(False)
+        dock.topLevelChanged.connect(
+            lambda floating, d=dock: self._top_level_changed(d, bool(floating))
+        )
+        dock.setTitleBarWidget(title)
+        self.title_bars[dock] = title
+
+    def add_panel(self, dock: QDockWidget, useful: int | None = None) -> None:
+        """A panel made after the window, a custom palette (ADR 0058 D6),
+        pinned and folded as the others."""
+        if dock in self.title_bars:
+            return
+        self.panels.append(dock)
+        if useful is not None:
+            self._useful[dock] = useful
+        self._title(dock)
+
+    def remove_panel(self, dock: QDockWidget) -> None:
+        """A panel that goes, a deleted custom palette: pinned first, so
+        that no side tab or overlay is left of it."""
+        if dock not in self.title_bars:
+            return
+        if not self.is_pinned(dock):
+            self.pin(dock)
+        self.fold(dock, False)
+        if self.open is dock:
+            self.open = None
+        self.panels.remove(dock)
+        self.title_bars.pop(dock)
+        for kept in (self._useful, self.groups, self._sizes, self.rolled, self._min_widths):
+            kept.pop(dock, None)
+        self.rolling.discard(dock)
+        self.folded.discard(dock)
 
     # Pinning
 

@@ -270,6 +270,10 @@ class WorkspaceSwitcher:
                 follow(self.layout)
         self.save_state()
 
+    def remember_default(self) -> None:
+        """The window's arrangement now is the one ``reset`` puts back."""
+        self._default_state = self._window.saveState()
+
     def save_state(self) -> None:
         """Remembers the window's arrangement for the current workspace."""
         if self._settings is not None and self.discipline is not None and self.layout:

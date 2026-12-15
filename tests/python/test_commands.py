@@ -266,8 +266,8 @@ class FakeUi:
         self.asked.append(f"interface settings {page}".strip())
         return True
 
-    def show_palettes(self) -> bool:
-        self.asked.append("palettes")
+    def show_palettes(self, page: str = "") -> bool:
+        self.asked.append(f"palettes {page}".strip())
         return True
 
 

@@ -7,10 +7,10 @@ dragging its row; a stacked palette's title folds it to its title bar."""
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QEvent, QPoint, QPointF, QSettings, Qt
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QSettings, Qt
 from PySide6.QtGui import QDragLeaveEvent, QDragMoveEvent, QMouseEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QDockWidget, QWidget
+from PySide6.QtWidgets import QDockWidget, QMainWindow, QWidget
 from pytestqt.qtbot import QtBot
 from test_auto_hide import make_window
 from test_commands import FakeUi, harness
@@ -31,6 +31,7 @@ from arqstudiocad.ui.palette_layout import (
     TOP,
     docked_at,
     merged,
+    place_floating,
     separator_at,
     tab_order,
 )
@@ -607,11 +608,36 @@ def test_reset_puts_every_palette_back(qtbot: QtBot) -> None:
     dialog.set_mode("layers", FLOAT)
     dialog.set_location("command_line", TOP)
     dialog.reset.click()
-    assert not window.layers_panel.isFloating()
+    assert window.layers_panel.isFloating(), "floating at first (2026-12-14)"
     assert window.palette_location(window.history_panel) == RIGHT
-    assert window.palette_mode(window.history_panel) == STACK
+    assert window.palette_mode(window.history_panel) == TAB
     assert window.palette_location(window.command_window) == BOTTOM
     assert dialog.location_buttons["history"][RIGHT].isChecked()
+
+
+def test_at_first_palettes_are_tabs_but_layers_and_budget_float(qtbot: QtBot) -> None:
+    # Maintainer, 2026-12-14: the window as a new user first sees it.
+    window = MainWindow(ui=QuietUi())
+    qtbot.addWidget(window)
+    window.resize(1100, 700)
+    window.show()
+    qtbot.waitExposed(window)
+    layers, budget = window.layers_panel, window.budget_panel
+    assert layers.isFloating() and not layers.isHidden()
+    assert budget.isFloating() and budget.isHidden(), "closed, as before"
+    central = window.centralWidget()
+    assert central is not None
+    viewport = QRect(central.mapToGlobal(QPoint(0, 0)), central.size())
+    assert viewport.contains(layers.geometry()), "over the viewport, within it"
+    assert tabs(window) == ["properties", "history"]
+    assert window.palette_mode(window.blocks_panel) == TAB
+    assert window.palette_location(window.blocks_panel) == RIGHT
+    assert window.palette_mode(window.command_window) == DOCKED
+    # The workspace's reset puts back the same.
+    window.set_palette_mode(layers, TAB)
+    assert not layers.isFloating()
+    window.workspaces.reset()
+    assert layers.isFloating()
 
 
 def test_sides_are_kept(qtbot: QtBot, tmp_path: Path) -> None:
@@ -622,3 +648,20 @@ def test_sides_are_kept(qtbot: QtBot, tmp_path: Path) -> None:
     dialog.set_location("history", LEFT)
     again = make_window(qtbot, settings)
     assert again._palette_locations["history"] == LEFT
+
+
+def test_a_palette_made_floating_fits_inside_the_viewport(qtbot: QtBot) -> None:
+    window = QMainWindow()
+    central = QWidget()
+    window.setCentralWidget(central)
+    qtbot.addWidget(window)
+    window.resize(500, 360)
+    window.show()
+    qtbot.waitExposed(window)
+    viewport = QRect(central.mapToGlobal(QPoint(0, 0)), central.size())
+    for index in range(2):
+        dock = QDockWidget(window)
+        dock.setWidget(QWidget())
+        place_floating(window, dock, index)
+        margin = 40 + 30 * index
+        assert viewport.adjusted(margin, margin, -margin, -margin).contains(dock.geometry())

@@ -511,9 +511,10 @@ class UiServices(Protocol):
         ``""``; False if there is none (no ribbon, or no window)."""
         ...
 
-    def show_palettes(self) -> bool:
-        """Opens Active Palettes (PALETTES), not modal: every palette with
-        a box that opens or closes it; False if there is none."""
+    def show_palettes(self, page: str = "") -> bool:
+        """Opens Palette Settings (PALETTES), not modal: every palette with
+        a box that opens or closes it; at its Custom Palettes page for
+        ``"custom"`` (CUSTOMIZE, ADR 0058 D1); False if there is none."""
         ...
 
 
