@@ -311,7 +311,9 @@ delivery is done. The later commands bring theirs.
      SCALE, MIRROR, ERASE and EXPLODE of dimensions. A dimension the
      generator does not make (annotative, with tolerances, another kind)
      is moved, turned, mirrored and copied with its block as stored, and
-     SCALE refuses it (maintainer, 2026-12-14); the Spanish command names
+     SCALE refuses it (maintainer, 2026-12-14); so is a dimensional
+     constraint stored with a block (LibreDWG's samples have one), whose
+     block is carried, never made again; the Spanish command names
      wait for the maintainer to confirm them;
    - 3b: grips, STRETCH, Properties and MATCHPROP of dimensions.
 4. **Associativity:**

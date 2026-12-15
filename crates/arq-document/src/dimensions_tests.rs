@@ -362,3 +362,43 @@ fn the_preview_is_what_it_draws_without_its_points() {
     );
     assert_eq!(model_count(&doc), 0, "nothing added");
 }
+
+/// A dimensional constraint: a dependency of the associative network
+/// among its reactors (ADR 0059).
+fn constrain(doc: &mut Document, id: EntityId) {
+    use acadrust::objects::{AssociativeObject, ObjectType};
+    let handle = doc.cad_mut().allocate_handle();
+    let object = AssociativeObject {
+        dxf_name: "ACDBASSOCDEPENDENCY".into(),
+        ..AssociativeObject::default()
+    };
+    doc.cad_mut()
+        .objects
+        .insert(handle, ObjectType::Associative(object));
+    let Some(EntityType::Dimension(d)) = doc.cad_mut().get_entity_mut(Handle::new(id)) else {
+        panic!("not a dimension")
+    };
+    d.base_mut().common.reactors.push(handle);
+}
+
+#[test]
+fn a_constraint_carries_the_block_it_was_stored_with() {
+    // LibreDWG's example_2000.dwg, entity 894: a dimensional constraint
+    // with its *D block, drawn by it.
+    let mut doc = Document::new();
+    let id = doc.add_dimension(&usual()).unwrap()[0];
+    constrain(&mut doc, id);
+    let name = block_name(&doc, id);
+    let quarter = Transform2::rotation(p(0.0, 0.0), std::f64::consts::FRAC_PI_2).unwrap();
+    doc.transform_entity(id, quarter).unwrap();
+    assert_eq!(block_name(&doc, id), name);
+    let parts = block(&doc, id);
+    // Turned whole, its text too: not made again.
+    assert!(has_line(&parts, (-60.0, 2.5), (-60.0, 97.5)));
+    let t = text(&parts);
+    assert!((t.rotation - std::f64::consts::FRAC_PI_2).abs() < 1e-9);
+    let before = lines(&parts);
+    let scale = Transform2::scaling(p(0.0, 0.0), 2.0).unwrap();
+    assert!(doc.transform_entity(id, scale).is_err());
+    assert_eq!(lines(&block(&doc, id)), before, "nothing changed");
+}

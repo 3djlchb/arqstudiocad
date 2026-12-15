@@ -257,14 +257,20 @@ impl Document {
         let Some(e @ EntityType::Dimension(dim)) = self.cad().get_entity(Handle::new(id)) else {
             return Err(DocumentError::EntityNotFound(id));
         };
-        if (t.scale_factor() - 1.0).abs() <= 1e-12
-            || crate::dimension_block::is_constraint(self.cad(), e)
-        {
+        if (t.scale_factor() - 1.0).abs() <= 1e-12 {
             return Ok(());
         }
-        let layer = &dim.base().common.layer;
-        if crate::dimension_block::generate(self.cad(), dim, layer).is_some() {
-            return Ok(());
+        if crate::dimension_block::is_constraint(self.cad(), e) {
+            // Decomposed from its points when it has no block; its stored
+            // block is only carried.
+            if !self.has_dimension_block(dim) {
+                return Ok(());
+            }
+        } else {
+            let layer = &dim.base().common.layer;
+            if crate::dimension_block::generate(self.cad(), dim, layer).is_some() {
+                return Ok(());
+            }
         }
         Err(DocumentError::UnsupportedOperation(
             "this dimension cannot be scaled yet: it is not one the program makes again".to_owned(),
@@ -280,22 +286,21 @@ impl Document {
         let Some(e @ EntityType::Dimension(_)) = self.cad().get_entity(h) else {
             return Err(DocumentError::EntityNotFound(id));
         };
-        // A dimensional constraint keeps being drawn as the codec
-        // decomposes it (ADR 0059).
-        if crate::dimension_block::is_constraint(self.cad(), e) {
-            return Ok(());
-        }
-        if self.write_dimension_block(h)? {
+        // A dimensional constraint is not made again (ADR 0059): drawn
+        // as the codec decomposes it, or by the block it was stored with,
+        // which is carried.
+        let constraint = crate::dimension_block::is_constraint(self.cad(), e);
+        if !constraint && self.write_dimension_block(h)? {
             return Ok(());
         }
         self.check_dimension_transform(id, t)?;
         let Some(EntityType::Dimension(dim)) = self.cad().get_entity(h) else {
             return Err(DocumentError::EntityNotFound(id));
         };
-        let name = dim.base().block_name.clone();
-        if name.is_empty() {
+        if !self.has_dimension_block(dim) {
             return Ok(());
         }
+        let name = dim.base().block_name.clone();
         // A copy gets a block of its own before its contents move.
         let contents: Vec<EntityType> = self.cad().entities_in_block(&name).cloned().collect();
         let (own, owner) = self.own_dimension_block(h, &name)?;
@@ -307,6 +312,12 @@ impl Document {
             dim.base_mut().block_name = own;
         }
         Ok(())
+    }
+
+    /// Whether `dim` names a block the drawing has.
+    fn has_dimension_block(&self, dim: &acadrust::entities::Dimension) -> bool {
+        let name = &dim.base().block_name;
+        !name.is_empty() && self.cad().block_records.get(name).is_some()
     }
 
     /// Gives copy `id` of a dimension a block of its own: made again, or a
