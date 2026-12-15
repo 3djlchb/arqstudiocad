@@ -762,6 +762,10 @@ class MainWindow(QMainWindow):
             "BLOCK",
         ):
             self._draw_menu.addAction(self.command_actions[name])
+        # Dimensions, as AutoCAD's classic Dimension menu (ADR 0059).
+        self._dimension_menu = menu_bar.addMenu("")
+        for name in ("DIMLINEAR", "DIMALIGNED"):
+            self._dimension_menu.addAction(self.command_actions[name])
         # Solids, as AutoCAD's Draw > Modeling.
         self._modeling_menu = self._draw_menu.addMenu("")
         for name in (
@@ -870,6 +874,7 @@ class MainWindow(QMainWindow):
         self._insert_menu.setTitle(tr("&Insert"))
         self._format_menu.setTitle(tr("F&ormat"))
         self._draw_menu.setTitle(tr("&Draw"))
+        self._dimension_menu.setTitle(tr("Dime&nsion"))
         self._modify_menu.setTitle(tr("&Modify"))
         self._solid_editing_menu.setTitle(tr("&Solid Editing"))
         self._help_menu.setTitle(tr("&Help"))

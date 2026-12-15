@@ -33,7 +33,7 @@ const HALF_WIDTH: f64 = 1.0 / 6.0;
 /// text heights.
 const ABOVE: f64 = 7.0 / 12.0;
 /// The layer AutoCAD puts a dimension's definition points on.
-const DEFPOINTS: &str = "Defpoints";
+pub(crate) const DEFPOINTS: &str = "Defpoints";
 
 /// What a dimension's ends are drawn with.
 #[derive(Clone, Debug, PartialEq)]
@@ -98,6 +98,8 @@ struct Frame {
     measured: f64,
     /// Text placed where the user put it.
     text_at: Option<Vector3>,
+    /// The text's own angle (DIMLINEAR's Angle option), if any.
+    text_angle: Option<f64>,
 }
 
 /// Whether `dim` is one of AutoCAD's dimensional constraints, a dimension
@@ -117,6 +119,16 @@ pub(crate) fn generate(cad: &CadDocument, dim: &Dimension, layer: &str) -> Optio
     let base = dim.base();
     let n = base.normal;
     if n.x.abs() > 1e-9 || n.y.abs() > 1e-9 || n.z <= 0.0 {
+        return None;
+    }
+    // Annotative dimensions scale with the annotation scale (milestone
+    // 04.14): not made yet.
+    if base
+        .common
+        .extended_data
+        .get_record("AcadAnnotative")
+        .is_some()
+    {
         return None;
     }
     let frame = frame(dim)?;
@@ -160,6 +172,7 @@ fn frame(dim: &Dimension) -> Option<Frame> {
                     .base
                     .text_user_positioned
                     .then_some(l.base.text_middle_point),
+                text_angle: own_angle(l.base.text_rotation),
             });
         }
         Dimension::Aligned(a) => {
@@ -177,7 +190,13 @@ fn frame(dim: &Dimension) -> Option<Frame> {
         definition,
         measured: (p2 - p1).length(),
         text_at: user.text_user_positioned.then_some(user.text_middle_point),
+        text_angle: own_angle(user.text_rotation),
     })
+}
+
+/// A text rotation the user gave, or `None` for the style's own.
+fn own_angle(rotation: f64) -> Option<f64> {
+    (rotation.is_finite() && rotation.abs() > 1e-12).then_some(rotation)
 }
 
 fn finite(frame: Frame) -> Option<Frame> {
@@ -301,7 +320,7 @@ impl Builder<'_> {
         // The text's place.
         let placed = text
             .as_ref()
-            .map(|_| self.place(u, length, width, txt, gap, arrow_size, text_in));
+            .map(|_| self.place(u, length, width, txt, gap, arrow_size, text_in, arrows_in));
 
         // Dimension line.
         let mut pieces: Vec<(f64, f64)> = Vec::new();
@@ -327,12 +346,22 @@ impl Builder<'_> {
             let half = t.width / 2.0 * t.along.dot(&u).abs()
                 + t.height * ABOVE * perpendicular(t.along).dot(&u).abs();
             if !text_in && !centred {
-                // The line runs on under a text placed outside.
-                let reach = at + half;
+                // The line runs on under a text placed outside, a gap past
+                // its end.
+                // With the arrows outside too, the piece past the arrow
+                // runs on: one line, as AutoCAD and ProgeCAD draw it.
+                let reach = at + half + gap;
+                let back = at - half - gap;
                 if reach > length {
-                    pieces.push((length, reach));
-                } else if at - half < 0.0 {
-                    pieces.push((at - half, 0.0));
+                    match pieces.iter_mut().find(|p| !arrows_in && p.0 >= length) {
+                        Some(p) => p.1 = p.1.max(reach),
+                        None => pieces.push((length, reach)),
+                    }
+                } else if back < 0.0 {
+                    match pieces.iter_mut().find(|p| !arrows_in && p.1 <= 0.0) {
+                        Some(p) => p.0 = p.0.min(back),
+                        None => pieces.push((back, 0.0)),
+                    }
                 }
             }
             if centred {
@@ -416,6 +445,7 @@ impl Builder<'_> {
         gap: f64,
         arrow_size: f64,
         inside: bool,
+        arrows_in: bool,
     ) -> Placed {
         let s = self.style;
         let f = self.frame;
@@ -425,10 +455,10 @@ impl Builder<'_> {
             s.outside_horizontal
         };
         let line = readable(u);
-        let along = if horizontal {
-            Vector3::new(1.0, 0.0, 0.0)
-        } else {
-            line
+        let along = match f.text_angle {
+            Some(a) => Vector3::new(a.cos(), a.sin(), 0.0),
+            None if horizontal => Vector3::new(1.0, 0.0, 0.0),
+            None => line,
         };
         if let Some(at) = f.text_at {
             return Placed {
@@ -440,8 +470,12 @@ impl Builder<'_> {
         }
         let half_along =
             width / 2.0 * along.dot(&u).abs() + height * ABOVE * perpendicular(along).dot(&u).abs();
+        // Outside, past the second arrow: one arrow size from it when the
+        // arrows are inside, two when they are outside too, then the gap
+        // (as AutoCAD and ProgeCAD place it).
         let at = if !inside {
-            length + 2.0 * arrow_size + gap + half_along
+            let past = if arrows_in { 1.0 } else { 2.0 };
+            length + past * arrow_size + gap + half_along
         } else {
             match s.justification {
                 1 => arrow_size + gap + half_along,

@@ -110,7 +110,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QToolTip, QWidget
 
-from arqstudiocad import ellipses, splines
+from arqstudiocad import dimensions, ellipses, splines
 from arqstudiocad.commands.views import BUILT_STYLES, DEFAULT_STYLE, SHADED_STYLES
 from arqstudiocad.core import (
     CadBounds2,
@@ -945,6 +945,7 @@ class Viewport(QWidget):
             "ellipse",
             "array_rect",
             "spline",
+            "dimension",
             "window",
             "crossing",
         ):
@@ -2191,6 +2192,7 @@ class Viewport(QWidget):
             self._selection_box_items(out)
             self._ellipse_items(out, text)
             self._spline_items(out, text)
+            self._dimension_items(out, text)
             self._array_rect_items(out, text)
             self._point_items(out, text)
         if self._drop_name is not None:
@@ -2546,6 +2548,30 @@ class Viewport(QWidget):
             return
         pixels = tuple((q.x(), q.y()) for q in map(self.screen_point, shape.points()))
         out.items.append(Stroke(pixels, text, 1.0))
+
+    def _dimension_items(self, out: Overlay, text: RGBA) -> None:
+        """The dimension being placed, following the cursor (ADR 0059): as
+        the core will make it, with the current dimension style."""
+        dragged, target = self._dragged, self._target
+        if dragged is None or dragged.kind != "dimension" or dragged.dimension is None:
+            return
+        if target is None:
+            return
+        shape = dragged.dimension
+        try:
+            paths = self.view.dimension_outlines(
+                shape.first,
+                shape.second,
+                target,
+                aligned=shape.aligned,
+                rotation=dimensions.rotation(shape, target),
+                text=shape.text,
+                text_angle=shape.text_angle,
+            )
+        except CadError:
+            return  # no dimension there: nothing to show
+        ratio = self.devicePixelRatioF()
+        out.items.extend(Stroke(_logical(path, ratio), text, 1.0) for path in paths)
 
     def _point_items(self, out: Overlay, text: RGBA) -> None:
         """The rubber band from the last point, the snap's marker and its

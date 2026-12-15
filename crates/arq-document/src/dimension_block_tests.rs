@@ -181,6 +181,59 @@ fn a_short_dimension_puts_its_arrows_outside() {
 }
 
 #[test]
+fn a_text_outside_goes_past_the_second_arrow_its_line_one_piece() {
+    // ProgeCAD's "Cotas iso-25 y mas.dwg", *D23 and *D24: the text two
+    // arrow sizes past the second extension line with the arrows outside,
+    // one with them inside, then the gap; the line on under the text to a
+    // gap past it, one line with the arrow's own.
+    let doc = Document::new();
+    let width = crate::text_layout::mtext_width("1", 2.5, 1.0);
+    let dim = linear(v(0.0, 0.0), v(1.0, 0.0), v(1.0, 10.0), 0.0);
+    let parts = generate(doc.cad(), &dim, "0").unwrap();
+    let middle = 1.0 + 2.0 * 2.5 + 0.625 + width / 2.0;
+    assert!(near(
+        texts(&parts)[0].insertion_point,
+        (middle, 10.0 + 0.625 + 2.5 * 7.0 / 12.0)
+    ));
+    assert!(has_line(
+        &parts,
+        (1.0 + 2.5, 10.0),
+        (middle + width / 2.0 + 0.625, 10.0)
+    ));
+    assert!(has_line(&parts, (-5.0, 10.0), (-2.5, 10.0)));
+    assert_eq!(
+        lines(&parts).len(),
+        5,
+        "two extension lines and three pieces"
+    );
+
+    // Room for the arrows but not the text: one arrow size past it.
+    let mut dim = linear(v(0.0, 0.0), v(6.0, 0.0), v(6.0, 10.0), 0.0);
+    dim.base_mut().set_text_override(Some("WWWW".into()));
+    let width = crate::text_layout::mtext_width("WWWW", 2.5, 1.0);
+    assert!(width + 2.0 * 0.625 > 6.0, "the text does not fit");
+    let parts = generate(doc.cad(), &dim, "0").unwrap();
+    let solids = parts
+        .iter()
+        .filter_map(|e| match e {
+            EntityType::Solid(s) => Some(s.first_corner.x),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert!(solids[0] > 0.0 && solids[1] < 6.0, "the arrows inside");
+    let middle = 6.0 + 2.5 + 0.625 + width / 2.0;
+    assert!(near(
+        texts(&parts)[0].insertion_point,
+        (middle, 10.0 + 0.625 + 2.5 * 7.0 / 12.0)
+    ));
+    assert!(has_line(
+        &parts,
+        (6.0, 10.0),
+        (middle + width / 2.0 + 0.625, 10.0)
+    ));
+}
+
+#[test]
 fn a_centred_text_breaks_the_dimension_line() {
     let mut cad = Document::new().cad().clone();
     cad.dim_styles.get_mut("ISO-25").unwrap().dimtad = 0;

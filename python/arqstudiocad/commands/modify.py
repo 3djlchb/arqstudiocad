@@ -229,14 +229,15 @@ def erase(ctx: CommandContext) -> CommandScript:
 def explode(ctx: CommandContext) -> CommandScript:
     """Replaces selected block references with their transformed contents;
     those of a block that does not allow exploding are left, said so
-    (ADR 0023 D2a)."""
+    (ADR 0023 D2a). Dimensions become their lines, arrows and text (ADR
+    0059 D5)."""
     document = ctx.document()
     ids = yield from select_objects(ctx, document)
     if not ids:
         return
     selected = document.get_entities(ids)
-    if any(entity.kind != "INSERT" for entity in selected):
-        raise CommandCancelledError(tr("Only block references can be exploded."))
+    if any(entity.kind != "INSERT" and not _is_dimension(entity.kind) for entity in selected):
+        raise CommandCancelledError(tr("Only block references and dimensions can be exploded."))
     kept: set[str] = set()
     for entity in selected:
         name = dict(entity.details).get("Block name", "")
@@ -388,7 +389,14 @@ def scale(ctx: CommandContext) -> CommandScript:
             answer = yield from scale_by_reference(ctx, base, ids)
         break
     ctx.remembered[SCALE_FACTOR] = answer
-    _transform(ctx, document, "SCALE", ids, copy, lambda d, i: d.scale_entities(i, base, answer))
+    try:
+        _transform(
+            ctx, document, "SCALE", ids, copy, lambda d, i: d.scale_entities(i, base, answer)
+        )
+    except InvalidOperationError as error:
+        # A dimension the program does not make again keeps its block, whose
+        # text would no longer say its measurement (ADR 0059, delivery 3a).
+        raise CommandCancelledError(tr("These objects cannot be scaled yet.")) from error
     done_selecting(ctx, document, ids)
 
 
@@ -739,6 +747,11 @@ def _undo_offset(ctx: CommandContext, document: CadDocument, steps: int) -> int:
         return 0
     ctx.session.edit(document, lambda d: d.undo())
     return steps - 1
+
+
+def _is_dimension(kind: str) -> bool:
+    """Whether an entity of ``kind`` is a dimension, of any type."""
+    return kind.startswith("DIMENSION")
 
 
 def _transformable(ctx: CommandContext, document: CadDocument) -> Selecting:

@@ -1,0 +1,53 @@
+"""DIMLINEAR's and DIMALIGNED's dimension from what their prompts gave,
+one computation shared by the commands and the viewport's preview (ADR
+0059). The dimension itself, its block and its text, is the core's."""
+
+import math
+from dataclasses import dataclass
+
+type Point = tuple[float, float]
+
+
+@dataclass(frozen=True, slots=True)
+class DimensionShape:
+    """A dimension being placed: its two points and its options so far;
+    the cursor gives where its line goes."""
+
+    first: Point
+    second: Point
+    #: Aligned with its two points (DIMALIGNED), else linear.
+    aligned: bool = False
+    #: A linear dimension's line direction, radians, when the user fixed
+    #: it (Horizontal, Vertical, Rotated); None: horizontal or vertical as
+    #: the cursor lies (AutoCAD's).
+    rotation: float | None = None
+    #: The text instead of the measurement (``<>`` stands for it).
+    text: str | None = None
+    #: The text's angle, radians, when the user gave one.
+    text_angle: float | None = None
+
+
+def rotation(shape: DimensionShape, at: Point) -> float:
+    """The direction of ``shape``'s line with its line through ``at``:
+    the one fixed, or, for a linear dimension left free, horizontal when
+    ``at`` lies more above or below the two points than beside them,
+    vertical otherwise (AutoCAD's DIMLINEAR)."""
+    if shape.aligned:
+        (x1, y1), (x2, y2) = shape.first, shape.second
+        return math.atan2(y2 - y1, x2 - x1)
+    if shape.rotation is not None:
+        return shape.rotation
+    (x1, y1), (x2, y2) = shape.first, shape.second
+    beside = _outside(at[0], x1, x2)
+    above = _outside(at[1], y1, y2)
+    if above > beside:
+        return 0.0
+    if beside > above:
+        return math.pi / 2.0
+    return 0.0 if abs(x2 - x1) >= abs(y2 - y1) else math.pi / 2.0
+
+
+def _outside(value: float, a: float, b: float) -> float:
+    """How far ``value`` lies outside the range from ``a`` to ``b``."""
+    low, high = min(a, b), max(a, b)
+    return max(low - value, value - high, 0.0)

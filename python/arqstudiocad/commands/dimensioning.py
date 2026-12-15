@@ -1,0 +1,134 @@
+"""DIMLINEAR and DIMALIGNED, following AutoCAD's (ADR 0059, delivery 3a):
+two extension line origins, picked or taken from a line or an arc, then
+where the dimension line goes, the dimension following the cursor; its
+text, the text's angle and, for DIMLINEAR, the line's direction changed
+on the way. The dimension, its block and its text are the core's."""
+
+import math
+from collections.abc import Generator
+from dataclasses import replace
+from typing import Any
+
+from arqstudiocad.commands import (
+    Background,
+    Command,
+    CommandCancelledError,
+    CommandContext,
+    CommandScript,
+    Option,
+    Picked,
+    Prompt,
+)
+from arqstudiocad.core import (
+    CadArc,
+    CadDocument,
+    CadLine,
+    InvalidGeometryError,
+    InvalidOperationError,
+)
+from arqstudiocad.dimensions import DimensionShape, rotation
+from arqstudiocad.events import Drag
+from arqstudiocad.i18n import tr
+
+type Point = tuple[float, float]
+
+
+def dimlinear(ctx: CommandContext) -> CommandScript:
+    """A horizontal, vertical or rotated dimension."""
+    yield from _dimension(ctx, aligned=False)
+
+
+def dimaligned(ctx: CommandContext) -> CommandScript:
+    """A dimension parallel to the two points it measures."""
+    yield from _dimension(ctx, aligned=True)
+
+
+def _dimension(ctx: CommandContext, aligned: bool) -> CommandScript:
+    document = ctx.document()
+    view = None if ctx.ui is None else ctx.ui.view(document)
+    name = "DIMALIGNED" if aligned else "DIMLINEAR"
+    if view is not None and not view.in_plan:
+        ctx.message(tr("Use PLAN to switch to the Top view before using {name}.", name=name))
+        return
+    first = yield ctx.point(
+        tr("Specify first extension line origin or <select object>"), optional=True
+    )
+    if first is None:
+        first, second = yield from _object_ends(ctx, document)
+    else:
+        assert isinstance(first, tuple)
+        second = yield ctx.point(tr("Specify second extension line origin"), base=first)
+        assert isinstance(second, tuple)
+    if math.dist(first, second) <= 0.0:
+        raise CommandCancelledError(tr("The two points must differ."))
+    shape = DimensionShape(first, second, aligned=aligned)
+    options = [Option("T", tr("Text")), Option("A", tr("Angle"))]
+    if not aligned:
+        options += [
+            Option("H", tr("Horizontal")),
+            Option("V", tr("Vertical")),
+            Option("R", tr("Rotated")),
+        ]
+    while True:
+        answer = yield ctx.point(
+            tr("Specify dimension line location"),
+            options=options,
+            drag=Drag("dimension", band=False, dimension=shape),
+        )
+        if isinstance(answer, tuple):
+            break
+        if answer == "T":
+            text = yield ctx.ask(tr("Enter dimension text"), optional=True)
+            shape = replace(shape, text=text or None)
+        elif answer == "A":
+            angle = yield ctx.angle(tr("Specify angle of dimension text"), base=None)
+            shape = replace(shape, text_angle=_angle(angle))
+        elif answer == "H":
+            shape = replace(shape, rotation=0.0)
+        elif answer == "V":
+            shape = replace(shape, rotation=math.pi / 2.0)
+        elif answer == "R":
+            angle = yield ctx.angle(tr("Specify angle of dimension line"), base=None, default=0.0)
+            shape = replace(shape, rotation=_angle(angle))
+    at: Point = answer
+    turned = rotation(shape, at)
+    text, angle = shape.text, shape.text_angle
+    try:
+        measured = document.dimension_text(first, second, at, aligned, turned, text, angle)
+        _, changes = document.add_dimension(first, second, at, aligned, turned, text, angle)
+    except (InvalidGeometryError, InvalidOperationError) as error:
+        message = tr("That dimension cannot be made: {error}", error=error)
+        raise CommandCancelledError(message) from error
+    ctx.session.report(document, changes)
+    if measured is not None:
+        ctx.message(tr("Dimension text = {text}", text=measured))
+
+
+def _angle(answer: object) -> float:
+    """An angle prompt's answer: radians. A point picked with no base
+    comes as ``(x, y)``: its direction from the origin, as AutoCAD reads
+    a point typed there."""
+    if isinstance(answer, tuple):
+        return math.atan2(answer[1], answer[0])
+    assert isinstance(answer, float)
+    return answer
+
+
+def _object_ends(
+    ctx: CommandContext, document: CadDocument
+) -> Generator[Prompt | Background, Any, tuple[Point, Point]]:
+    """The two ends of a line or an arc picked (DIMLINEAR's <select
+    object>)."""
+    while True:
+        picked = yield ctx.entity(tr("Select object to dimension"))
+        assert isinstance(picked, Picked)
+        geometry = document.get_entity(picked.entity_id).geometry
+        if isinstance(geometry, CadLine):
+            return geometry.start, geometry.end
+        if isinstance(geometry, CadArc):
+            return geometry.start_point, geometry.end_point
+        ctx.message(tr("Select a line or an arc."))
+
+
+DIMLINEAR_COMMAND = Command("DIMLINEAR", dimlinear, ("DLI",))
+DIMALIGNED_COMMAND = Command("DIMALIGNED", dimaligned, ("DAL",))

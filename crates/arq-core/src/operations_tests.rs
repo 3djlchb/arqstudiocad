@@ -3554,3 +3554,64 @@ fn what_is_drawn_takes_the_current_color_and_lineweight_and_copies_keep_theirs()
     assert!(cad.set_current_color(Color::ByBlock).unwrap().is_empty());
     assert!(cad.set_current_lineweight("ByBlock").unwrap().is_empty());
 }
+
+fn dimension_spec() -> DimensionSpec {
+    DimensionSpec {
+        aligned: false,
+        first: p(0.0, 0.0),
+        second: p(100.0, 30.0),
+        location: p(50.0, 60.0),
+        rotation: 0.0,
+        text: None,
+        text_angle: None,
+    }
+}
+
+/// Whether dimension `id` draws its line from `a` to `b`.
+fn draws_line(cad: &CadDocument, id: EntityId, a: (f64, f64), b: (f64, f64)) -> bool {
+    let all = drawn_ends(cad, id);
+    let [a, b] = [a, b].map(|q| ends(&[q])[0]);
+    all.contains(&a) && all.contains(&b)
+}
+
+#[test]
+fn a_dimension_is_one_step_moved_exploded_and_undone() {
+    let mut cad = CadDocument::new();
+    let (ids, changes) = cad.add_dimension(&dimension_spec()).unwrap();
+    assert_eq!(changes.created(), ids);
+    assert!(
+        changes.layers_created().len() == 1,
+        "Defpoints, made with it"
+    );
+    assert_eq!(cad.undo_name(), Some("DIMLINEAR"));
+    let dim = ids[0];
+    assert!(draws_line(&cad, dim, (2.5, 60.0), (97.5, 60.0)));
+    let (shapes, text) = cad.dimension_preview(&dimension_spec()).unwrap();
+    assert!(!shapes.is_empty());
+    assert_eq!(text.as_deref(), Some("100"));
+
+    cad.move_entities(&[dim], v(0.0, 10.0)).unwrap();
+    assert!(draws_line(&cad, dim, (2.5, 70.0), (97.5, 70.0)));
+    cad.undo().unwrap();
+    assert!(draws_line(&cad, dim, (2.5, 60.0), (97.5, 60.0)));
+
+    let (parts, _) = cad.explode_entities(&[dim]).unwrap();
+    assert!(parts.len() > 3);
+    assert!(cad.document().entity(dim).is_none());
+    assert_eq!(cad.undo_name(), Some("EXPLODE"));
+    cad.undo().unwrap();
+    assert!(cad.document().entity(dim).is_some());
+    assert!(parts.iter().all(|&id| cad.document().entity(id).is_none()));
+    assert!(draws_line(&cad, dim, (2.5, 60.0), (97.5, 60.0)));
+}
+
+#[test]
+fn a_failed_dimension_changes_nothing() {
+    let mut cad = CadDocument::new();
+    let mut spec = dimension_spec();
+    spec.second = spec.first;
+    assert!(cad.add_dimension(&spec).is_err());
+    assert!(cad.document().entities().is_empty());
+    assert_eq!(cad.undo_name(), None);
+    assert!(cad.dimension_preview(&spec).is_err());
+}

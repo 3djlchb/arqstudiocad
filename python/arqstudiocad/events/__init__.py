@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Literal
 
 from arqstudiocad.core import CadBounds2, CadChangeSet, CadGridSnap, CadUnits
+from arqstudiocad.dimensions import DimensionShape
 from arqstudiocad.splines import SplineShape
 from arqstudiocad.tracking import PolarSettings
 
@@ -269,6 +270,7 @@ class Drag:
         "ellipse",
         "array_rect",
         "spline",
+        "dimension",
         "window",
         "crossing",
     ]
@@ -291,6 +293,9 @@ class Drag:
     #: SPLINE's (ADR 0042): its points so far and settings; the cursor
     #: gives the next point or the end tangent.
     spline: SplineShape | None = None
+    #: DIMLINEAR's and DIMALIGNED's (ADR 0059): the dimension so far; the
+    #: cursor gives where its line goes.
+    dimension: DimensionShape | None = None
     #: Selection provenance captured once, rather than queried per mouse move.
     crossing: tuple[tuple[int, CadBounds2], ...] = ()
     polygons: tuple[tuple[int, tuple[tuple[float, float], ...]], ...] = ()

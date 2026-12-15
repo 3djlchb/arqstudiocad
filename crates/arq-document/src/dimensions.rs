@@ -1,0 +1,389 @@
+//! Dimensions made and edited (ADR 0059 D2, D5, D6; delivery 3a): a
+//! linear or aligned dimension made from two points and where its line
+//! goes, its block written as AutoCAD writes it, and the dimensions of a
+//! drawing moved, turned, mirrored, scaled, copied and exploded.
+//!
+//! A dimension the generator makes (`dimension_block`) is made again
+//! after each edit; one it does not make yet (an annotative one, one with
+//! tolerances, another kind) is carried with the block it has, and is not
+//! scaled (the maintainer's choice, 2026-12-14): its measurement and text
+//! would no longer agree.
+
+use acadrust::entities::{Dimension, DimensionAligned, DimensionLinear};
+use acadrust::types::Vector3;
+use acadrust::{EntityType, Handle};
+use arq_geometry::{Point2, Transform2};
+
+use crate::document::Document;
+use crate::drawing::Shape;
+use crate::entity::EntityId;
+use crate::error::{DocumentError, DocumentResult};
+
+/// What DIMLINEAR and DIMALIGNED make: the two points measured, a point
+/// the dimension line passes through, and its text.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DimensionSpec {
+    /// Aligned with the two points (DIMALIGNED); otherwise linear, its line
+    /// at `rotation`.
+    pub aligned: bool,
+    /// The first extension line's origin.
+    pub first: Point2,
+    /// The second extension line's origin.
+    pub second: Point2,
+    /// A point the dimension line passes through.
+    pub location: Point2,
+    /// A linear dimension's line direction, radians: 0 horizontal, π/2
+    /// vertical, or any.
+    pub rotation: f64,
+    /// The text instead of the measurement; `<>` stands for it, a single
+    /// space shows none.
+    pub text: Option<String>,
+    /// The text's angle, radians, when the user gave one.
+    pub text_angle: Option<f64>,
+}
+
+impl Document {
+    /// The dimension `spec` describes, with the drawing's current dimension
+    /// style and the current layer and properties, not yet in the drawing.
+    fn dimension_of(&self, spec: &DimensionSpec) -> DocumentResult<Dimension> {
+        let finite = [spec.rotation, spec.text_angle.unwrap_or(0.0)];
+        if !finite.iter().all(|v| v.is_finite()) {
+            return Err(DocumentError::Geometry(
+                arq_geometry::GeometryError::NonFinite { what: "angle" },
+            ));
+        }
+        let v = |p: Point2| Vector3::new(p.x(), p.y(), 0.0);
+        let (p1, p2, at) = (v(spec.first), v(spec.second), v(spec.location));
+        if (p2 - p1).length() <= 1e-12 {
+            return Err(DocumentError::UnsupportedOperation(
+                "the two points are the same".to_owned(),
+            ));
+        }
+        let mut dim = if spec.aligned {
+            let along = (p2 - p1).normalize();
+            let across = Vector3::new(-along.y, along.x, 0.0);
+            let offset = across * (at - p1).dot(&across);
+            let mut d = DimensionAligned::new(p1, p2);
+            d.definition_point = p2 + offset;
+            d.base.definition_point = d.definition_point;
+            Dimension::Aligned(d)
+        } else {
+            let u = Vector3::new(spec.rotation.cos(), spec.rotation.sin(), 0.0);
+            let mut d = DimensionLinear::rotated(p1, p2, spec.rotation);
+            if d.measurement() <= 1e-12 {
+                return Err(DocumentError::UnsupportedOperation(
+                    "the points measure nothing along that direction".to_owned(),
+                ));
+            }
+            d.definition_point = at + u * (p2 - at).dot(&u);
+            d.base.definition_point = d.definition_point;
+            Dimension::Linear(d)
+        };
+        let base = dim.base_mut();
+        base.style_name = self.cad().header.current_dimstyle_name.clone();
+        if base.style_name.is_empty() {
+            base.style_name = "Standard".to_owned();
+        }
+        base.set_text_override(spec.text.clone());
+        base.text_rotation = spec.text_angle.unwrap_or(0.0);
+        base.common.layer = self.current_layer_uncounted().name().to_owned();
+        let EntityType::Dimension(dim) = self.drawn(EntityType::Dimension(Box::new(dim))) else {
+            unreachable!("drawn keeps the kind");
+        };
+        Ok(*dim)
+    }
+
+    /// What the dimension `spec` describes draws, for its preview: what
+    /// DIMLINEAR and DIMALIGNED show following the cursor, its definition
+    /// points and texts' boxes left out (its letters come as lines).
+    pub fn dimension_shapes(&self, spec: &DimensionSpec) -> DocumentResult<Vec<Shape>> {
+        let dim = self.dimension_of(spec)?;
+        Ok(self
+            .entity_drawing(&EntityType::Dimension(Box::new(dim)))
+            .into_iter()
+            .map(|item| item.shape)
+            .filter(|shape| !matches!(shape, Shape::Point(_) | Shape::Text(_)))
+            .collect())
+    }
+
+    /// The measurement the dimension `spec` describes shows, as its style
+    /// writes it; `None` when its text hides it.
+    pub fn dimension_text(&self, spec: &DimensionSpec) -> DocumentResult<Option<String>> {
+        let dim = self.dimension_of(spec)?;
+        let parts = crate::dimension_block::generate(self.cad(), &dim, "0").unwrap_or_default();
+        Ok(parts.into_iter().find_map(|e| match e {
+            EntityType::MText(m) => Some(m.value),
+            _ => None,
+        }))
+    }
+
+    /// Makes the dimension `spec` describes, on the current layer with the
+    /// current dimension style; returns what it added. With DIMASSOC 0 the
+    /// dimension is made exploded, as its block's lines, arrows and text
+    /// (ADR 0059 D4); otherwise it is one entity with its block.
+    pub fn add_dimension(&mut self, spec: &DimensionSpec) -> DocumentResult<Vec<EntityId>> {
+        let dim = self.dimension_of(spec)?;
+        let layer = dim.base().common.layer.clone();
+        self.ensure_defpoints()?;
+        if self.cad().header.dimension_associativity == 0 {
+            let parts =
+                crate::dimension_block::generate(self.cad(), &dim, &layer).ok_or_else(|| {
+                    DocumentError::UnsupportedOperation(
+                        "the current dimension style is not drawn yet".to_owned(),
+                    )
+                })?;
+            let entity = EntityType::Dimension(Box::new(dim));
+            let mut ids = Vec::new();
+            for part in parts {
+                let part = exploded_part(part, &entity);
+                ids.push(self.add_copy(part, Handle::NULL)?);
+            }
+            return Ok(ids);
+        }
+        let h = self
+            .cad_mut()
+            .add_entity(EntityType::Dimension(Box::new(dim)))?;
+        if !self.write_dimension_block(h)? {
+            return Err(DocumentError::UnsupportedOperation(
+                "the current dimension style is not drawn yet".to_owned(),
+            ));
+        }
+        self.sync_entity(h.value());
+        Ok(vec![h.value()])
+    }
+
+    /// Makes dimension `h`'s block again from its points and style; false
+    /// when the generator does not make this dimension, its block left as
+    /// it is. A block the dimension shares with another (a copy) is left to
+    /// it, and a new one written.
+    pub(crate) fn write_dimension_block(&mut self, h: Handle) -> DocumentResult<bool> {
+        let Some(EntityType::Dimension(dim)) = self.cad().get_entity(h) else {
+            return Err(DocumentError::EntityNotFound(h.value()));
+        };
+        let layer = dim.base().common.layer.clone();
+        let Some(parts) = crate::dimension_block::generate(self.cad(), dim, &layer) else {
+            return Ok(false);
+        };
+        let text_middle = parts.iter().find_map(|e| match e {
+            EntityType::MText(m) => Some(m.insertion_point),
+            _ => None,
+        });
+        let measurement = dim.measurement();
+        let name = dim.base().block_name.clone();
+        self.ensure_defpoints()?;
+        let owner = self.own_dimension_block(h, &name)?;
+        for part in parts {
+            self.add_copy(part, owner.1)?;
+        }
+        if let Some(EntityType::Dimension(dim)) = self.cad_mut().get_entity_mut(h) {
+            let base = dim.base_mut();
+            base.block_name = owner.0;
+            base.actual_measurement = measurement;
+            if let Some(at) = text_middle
+                && !base.text_user_positioned
+            {
+                base.text_middle_point = at;
+            }
+        }
+        Ok(true)
+    }
+
+    /// Dimension `h`'s own block, emptied, or a new one: its name and
+    /// handle.
+    fn own_dimension_block(&mut self, h: Handle, name: &str) -> DocumentResult<(String, Handle)> {
+        let shared = !name.is_empty()
+            && self.cad().entities().any(|e| {
+                e.as_entity().handle() != h
+                    && matches!(e, EntityType::Dimension(d)
+                        if d.base().block_name.eq_ignore_ascii_case(name))
+            });
+        self.touch_structure();
+        if !name.is_empty() && !shared && self.cad().block_records.get(name).is_some() {
+            let owner = self.clear_block(name)?;
+            let name = self
+                .cad()
+                .block_records
+                .get(name)
+                .map_or_else(|| name.to_owned(), |r| r.name.clone());
+            return Ok((name, owner));
+        }
+        let name = self.free_dimension_block_name();
+        let owner = self.add_block_record(&name, Vector3::new(0.0, 0.0, 0.0))?;
+        if let Some(record) = self.cad_mut().block_records.get_mut(&name) {
+            record.flags.anonymous = true;
+        }
+        Ok((name, owner))
+    }
+
+    /// Makes layer Defpoints, where dimensions' definition points go, if
+    /// the drawing has none yet: AutoCAD makes it with the first dimension.
+    fn ensure_defpoints(&mut self) -> DocumentResult<()> {
+        if !self
+            .cad()
+            .layers
+            .contains(crate::dimension_block::DEFPOINTS)
+        {
+            self.create_layer(crate::dimension_block::DEFPOINTS)?;
+        }
+        Ok(())
+    }
+
+    /// The first `*Dn` no block of the drawing is called.
+    fn free_dimension_block_name(&self) -> String {
+        let used = self
+            .cad()
+            .block_records
+            .iter()
+            .filter_map(|r| {
+                let rest = r
+                    .name
+                    .strip_prefix("*D")
+                    .or_else(|| r.name.strip_prefix("*d"))?;
+                rest.parse::<u64>().ok()
+            })
+            .max()
+            .unwrap_or(0);
+        format!("*D{}", used + 1)
+    }
+
+    /// Refuses to transform dimension `id` by `t` when it is a scale and
+    /// the generator does not make the dimension again: its text would
+    /// no longer say its measurement. Checked before anything changes.
+    pub(crate) fn check_dimension_transform(
+        &self,
+        id: EntityId,
+        t: Transform2,
+    ) -> DocumentResult<()> {
+        let Some(e @ EntityType::Dimension(dim)) = self.cad().get_entity(Handle::new(id)) else {
+            return Err(DocumentError::EntityNotFound(id));
+        };
+        if (t.scale_factor() - 1.0).abs() <= 1e-12 {
+            return Ok(());
+        }
+        if crate::dimension_block::is_constraint(self.cad(), e) {
+            // Decomposed from its points when it has no block; its stored
+            // block is only carried.
+            if !self.has_dimension_block(dim) {
+                return Ok(());
+            }
+        } else {
+            let layer = &dim.base().common.layer;
+            if crate::dimension_block::generate(self.cad(), dim, layer).is_some() {
+                return Ok(());
+            }
+        }
+        Err(DocumentError::UnsupportedOperation(
+            "this dimension cannot be scaled yet: it is not one the program makes again".to_owned(),
+        ))
+    }
+
+    /// After dimension `id` was transformed by `t`: its block made again,
+    /// or, when the generator does not make it, its block carried by `t`.
+    /// The latter is refused for a scale: its text would no longer say
+    /// its measurement.
+    pub(crate) fn follow_dimension(&mut self, id: EntityId, t: Transform2) -> DocumentResult<()> {
+        let h = Handle::new(id);
+        let Some(e @ EntityType::Dimension(_)) = self.cad().get_entity(h) else {
+            return Err(DocumentError::EntityNotFound(id));
+        };
+        // A dimensional constraint is not made again (ADR 0059): drawn
+        // as the codec decomposes it, or by the block it was stored with,
+        // which is carried.
+        let constraint = crate::dimension_block::is_constraint(self.cad(), e);
+        if !constraint && self.write_dimension_block(h)? {
+            return Ok(());
+        }
+        self.check_dimension_transform(id, t)?;
+        let Some(EntityType::Dimension(dim)) = self.cad().get_entity(h) else {
+            return Err(DocumentError::EntityNotFound(id));
+        };
+        if !self.has_dimension_block(dim) {
+            return Ok(());
+        }
+        let name = dim.base().block_name.clone();
+        // A copy gets a block of its own before its contents move.
+        let contents: Vec<EntityType> = self.cad().entities_in_block(&name).cloned().collect();
+        let (own, owner) = self.own_dimension_block(h, &name)?;
+        for mut part in contents {
+            crate::translate::transform_whole(&mut part, t);
+            self.add_copy(part, owner)?;
+        }
+        if let Some(EntityType::Dimension(dim)) = self.cad_mut().get_entity_mut(h) {
+            dim.base_mut().block_name = own;
+        }
+        Ok(())
+    }
+
+    /// Whether `dim` names a block the drawing has.
+    fn has_dimension_block(&self, dim: &acadrust::entities::Dimension) -> bool {
+        let name = &dim.base().block_name;
+        !name.is_empty() && self.cad().block_records.get(name).is_some()
+    }
+
+    /// Gives copy `id` of a dimension a block of its own: made again, or a
+    /// copy of the block it shares.
+    pub(crate) fn own_dimension_copy(&mut self, id: EntityId) -> DocumentResult<()> {
+        let h = Handle::new(id);
+        if self.write_dimension_block(h)? {
+            return Ok(());
+        }
+        self.follow_dimension(id, Transform2::IDENTITY)
+    }
+
+    /// Replaces dimension `id` with what its block draws (EXPLODE, ADR 0059
+    /// D5): its lines, arrows and text, on its layer, ByBlock taking its
+    /// own color, linetype and lineweight, and its definition points on
+    /// Defpoints, as AutoCAD leaves them. Returns the parts' ids.
+    pub fn explode_dimension(&mut self, id: EntityId) -> DocumentResult<Vec<EntityId>> {
+        let Some(entity @ EntityType::Dimension(dim)) = self.cad().get_entity(Handle::new(id))
+        else {
+            return Err(DocumentError::EntityNotFound(id));
+        };
+        let entity = entity.clone();
+        let name = dim.base().block_name.clone();
+        let layer = dim.base().common.layer.clone();
+        let parts: Vec<EntityType> = if self.cad().block_records.get(&name).is_some() {
+            self.cad().entities_in_block(&name).cloned().collect()
+        } else {
+            crate::dimension_block::generate(self.cad(), dim, &layer).unwrap_or_default()
+        };
+        if parts.is_empty() {
+            return Err(DocumentError::UnsupportedOperation(
+                "the dimension has nothing to explode into".to_owned(),
+            ));
+        }
+        let mut ids = Vec::with_capacity(parts.len());
+        for part in parts {
+            ids.push(self.add_copy(exploded_part(part, &entity), Handle::NULL)?);
+        }
+        self.delete_entity(id)?;
+        Ok(ids)
+    }
+}
+
+/// A part of a dimension's block made an entity of its own: on the
+/// dimension's layer when on layer 0, ByBlock properties taking the
+/// dimension's.
+fn exploded_part(mut part: EntityType, dimension: &EntityType) -> EntityType {
+    use acadrust::types::{Color, LineWeight};
+    let own = dimension.as_entity().common();
+    let common = part.common_mut();
+    if common.layer == "0" {
+        common.layer = own.layer.clone();
+    }
+    if common.color == Color::ByBlock {
+        common.color = own.color;
+    }
+    if common.linetype.eq_ignore_ascii_case("ByBlock") {
+        common.linetype = own.linetype.clone();
+        common.linetype_handle = own.linetype_handle;
+    }
+    if common.line_weight == LineWeight::ByBlock {
+        common.line_weight = own.line_weight;
+    }
+    part
+}
+
+#[cfg(test)]
+#[path = "dimensions_tests.rs"]
+mod tests;

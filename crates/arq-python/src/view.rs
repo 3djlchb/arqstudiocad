@@ -1015,6 +1015,33 @@ impl CadView {
         Ok(arq_render::shapes_outline(&shapes, &state.camera))
     }
 
+    /// The dimension DIMLINEAR or DIMALIGNED would make, in pixels, as
+    /// polylines: its preview following the cursor (arguments as
+    /// `CadDocument.add_dimension`). Changes nothing.
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (first, second, location, aligned = false, rotation = 0.0, text = None, text_angle = None))]
+    fn dimension_outlines(
+        &self,
+        first: PyPoint,
+        second: PyPoint,
+        location: PyPoint,
+        aligned: bool,
+        rotation: f64,
+        text: Option<String>,
+        text_angle: Option<f64>,
+    ) -> PyResult<Vec<Vec<(f64, f64)>>> {
+        let spec = crate::documents::dimension_spec(
+            first, second, location, aligned, rotation, text, text_angle,
+        );
+        let (shapes, _) = self
+            .document
+            .get()
+            .read(|cad| cad.dimension_preview(&spec))?
+            .py()?;
+        let state = self.state();
+        Ok(arq_render::shapes_outline(&shapes, &state.camera))
+    }
+
     /// Width in pixels.
     #[getter]
     fn width(&self) -> u32 {

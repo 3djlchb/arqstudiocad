@@ -491,14 +491,20 @@ CAD = Discipline(
                 ),
             ),
         ),
-        # Annotation tools, as AutoCAD's Annotate tab: texts first; dimensions,
-        # leaders and tables join them in phase 04.
+        # Annotation tools, as AutoCAD's Annotate tab: texts first, then
+        # dimensions (ADR 0059); leaders and tables join them in phase 04.
         RibbonTab(
             "annotate",
             lambda: tr("Annotate"),
             (
                 RibbonGroup(
                     "text", lambda: tr("Text"), ("MTEXT", "TEXT"), large=frozenset({"MTEXT"})
+                ),
+                RibbonGroup(
+                    "dimensions",
+                    lambda: tr("Dimensions"),
+                    ("DIMLINEAR", "DIMALIGNED"),
+                    large=frozenset({"DIMLINEAR"}),
                 ),
             ),
         ),

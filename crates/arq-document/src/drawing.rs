@@ -379,6 +379,13 @@ impl Document {
         out
     }
 
+    /// What `entity` draws, though it is not in the drawing (a preview).
+    pub(crate) fn entity_drawing(&self, entity: &EntityType) -> Vec<DrawItem> {
+        let mut out = Vec::new();
+        Painter::new(self).emit(entity, &Context::top(), &mut out);
+        out
+    }
+
     /// What to draw for every entity in model space, in drawing order.
     pub fn drawing_all(&self) -> Vec<(EntityId, Vec<DrawItem>)> {
         let painter = Painter::new(self);

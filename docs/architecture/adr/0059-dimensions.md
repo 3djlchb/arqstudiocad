@@ -303,7 +303,19 @@ delivery is done. The later commands bring theirs.
    out the same.
 3. **`DIMLINEAR` and `DIMALIGNED`, non-associative (DIMASSOC 1 and 0),**
    with editing (D5), Properties, the Annotate tab's group and the
-   Spanish names.
+   Spanish names. In two pull requests (maintainer, 2026-12-14):
+   - 3a: the two commands with their options and the preview following
+     the cursor, each dimension written with its own `*Dn` block as AutoCAD
+     writes it (with DIMASSOC 0, its parts instead), the Annotate tab's
+     Dimensions group and a Dimension menu, and MOVE, COPY, ROTATE,
+     SCALE, MIRROR, ERASE and EXPLODE of dimensions. A dimension the
+     generator does not make (annotative, with tolerances, another kind)
+     is moved, turned, mirrored and copied with its block as stored, and
+     SCALE refuses it (maintainer, 2026-12-14); so is a dimensional
+     constraint stored with a block (LibreDWG's samples have one), whose
+     block is carried, never made again; the Spanish command names
+     wait for the maintainer to confirm them;
+   - 3b: grips, STRETCH, Properties and MATCHPROP of dimensions.
 4. **Associativity:**
    - DIMASSOC 2 and the `DIMASSOC` command;
    - the evaluator (D4) and `AcDbDimAssoc` written;
