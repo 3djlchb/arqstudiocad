@@ -147,20 +147,25 @@ def test_the_viewport_draws_the_dimension_as_its_grip_leaves_it(
     window.session.drafting.set_osnap(False)
     window.session.select(document, [dim])
     grip = next(g for g in viewport.grips if g.vertex_index == 3)
-    mouse(viewport, QEvent.Type.MouseButtonPress, grip.point)
+    window.runner.start(grip_edit(grip))
     assert window.runner.active == "GRIP"
-    mouse(viewport, QEvent.Type.MouseMove, (100.0, 30.0))
+    # The cursor in the middle of the viewport, clear of its controls,
+    # whatever size the window has where the tests run.
+    ratio = viewport.devicePixelRatioF()
+    middle = viewport.view.to_world(viewport.width() * ratio / 2, viewport.height() * ratio / 2)
+    mouse(viewport, QEvent.Type.MouseMove, middle)
+    dragged = viewport._dragged
+    assert dragged is not None and dragged.kind == "dimension_grip"
     target = viewport.target
     assert target is not None
     paths = viewport.view.dimension_grip_outlines(dim, 3, target)
     assert len(paths) > 5
     # Each of its strokes drawn, where the grip would leave it.
-    ratio = viewport.devicePixelRatioF()
     expected = Counter(tuple((x / ratio, y / ratio) for x, y in p) for p in paths)
     shown = Counter(i.points for i in viewport.overlay().items if isinstance(i, Stroke))
     assert not expected - shown
-    mouse(viewport, QEvent.Type.MouseButtonPress, (100.0, 30.0))
+    mouse(viewport, QEvent.Type.MouseButtonPress, middle)
     assert document.undo_history[-1] == "GRIP"
-    assert next(g for g in viewport.grips if g.vertex_index == 3).point == pytest.approx(
-        target, abs=1e-6
-    )
+    # The line through the point picked, its end on the second extension line.
+    moved = next(g for g in viewport.grips if g.vertex_index == 3).point
+    assert moved == pytest.approx((100.0, target[1]), abs=1e-6)
