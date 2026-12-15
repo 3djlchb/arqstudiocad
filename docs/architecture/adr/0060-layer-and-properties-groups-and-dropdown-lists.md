@@ -1,6 +1,6 @@
 # 0060. The Layers and Properties groups as AutoCAD's, and the dropdown lists
 
-Date: 2026-12-14 · Status: Proposed (the maintainer's choices, 2026-12-14; the mockups on the canvas, boards "Configuración de la interfaz: pestaña Listas desplegables" and "Listas propias del usuario") · Builds on [0049](0049-ribbon-and-quick-access.md) D6 (the ribbon's controls), [0055](0055-interface-settings.md) (Interface Settings), [0047](0047-lineweight-display.md) (lineweights), [0027](0027-block-data.md) (block data, amended by D6) and [0028](0028-budget-table.md) (the budget table)
+Date: 2026-12-14 · Status: Proposed (the maintainer's choices, 2026-12-14; the mockups on the canvas: the board "Configuración de la interfaz" with both list tabs, to try, and the boards of each tab) · Builds on [0049](0049-ribbon-and-quick-access.md) D6 (the ribbon's controls), [0055](0055-interface-settings.md) (Interface Settings), [0047](0047-lineweight-display.md) (lineweights), [0027](0027-block-data.md) (block data, amended by D6) and [0028](0028-budget-table.md) (the budget table)
 
 ## Context
 
@@ -23,8 +23,9 @@ AutoCAD ([Autodesk, Properties panel](https://help.autodesk.com/cloudhelp/2023/E
 
 Found while reviewing them (2026-12-14):
 - **Every dropdown opens with all its rows.** Qt shows 10 rows and a
-  scroll bar by default. The application's style sheet replaces the
-  style's popup with one that ignores `maxVisibleItems`. A drawing with 31
+  scroll bar by default, but the application's style, Fusion, opens a
+  dropdown that cannot be typed in as a popup over the control, as tall
+  as all its rows, ignoring `maxVisibleItems`. A drawing with 31
   layers opened a list of 31 rows; the lineweight list opened all 27.
 - **The Properties palette shows the lineweight as text.** It cannot be
   changed there. The core has no operation to set an entity's lineweight:
@@ -112,16 +113,23 @@ as AutoCAD's:
 Every dropdown of the application opens with at most **10 rows**. The
 rest are reached with a scroll bar on its right, the mouse wheel or the
 keyboard.
-- One helper makes the style sheet keep the style's own popup, so that
-  `maxVisibleItems` holds. Every list built from then on uses it: the
-  ribbon's, the palettes' (Properties, Layers, Blocks), the property
-  grid's choice cells and the dialogs'.
+- The application's style does it for every list at once: the ribbon's,
+  the palettes' (Properties, Layers, Blocks), the property grid's choice
+  cells and the dialogs'. It is Fusion, whose dropdowns open as a list
+  below the control, `maxVisibleItems` rows tall, instead of Fusion's
+  popup over the control (delivery 1: `ui/app_style.py`). No list sets its
+  own rows; the Predefined Lists tab (D5) is where a list gets others.
+- The list is as wide as its longest row, never narrower than its
+  control: Qt widens only its popup, so a row longer than the control
+  (a color name in Windows' font) was cut short.
 - A test goes through every dropdown of the window and its dialogs, and
   fails on one that opens with more than its rows.
 
-### D5 — Interface Settings › Dropdown Lists *(maintainer; mockup)*
+### D5 — Interface Settings › Predefined Lists *(maintainer; mockup)*
 
-A new tab, after Toolbars, as the mockup shows:
+A new tab, **Predefined Lists**, after Toolbars, as the mockup shows (the
+maintainer named it so on 2026-12-15; the next tab, Custom Lists, holds
+D6):
 - **On the left:** every dropdown of the application, grouped by where it
   is (the ribbon by tab, each palette, the dialogs), with what it holds:
   the drawing's (layers, linetypes) or a fixed list. There is a search
@@ -153,7 +161,8 @@ field's value is chosen from the list instead of typed. The reference is
 AutoCAD Architecture: its *List Definitions* feed the *List* properties of
 its *Property Set Definitions*. IFC has the same idea in
 `IfcPropertyEnumeration`, which leaves room for BIM (ADR 0014). The
-mockup is the canvas board "Listas propias del usuario".
+mockup is the Custom Lists tab of the canvas board "Configuración de la
+interfaz", and the board of that tab.
 
 **The block data's fields.** The block data of ADR 0027 D1 gains two
 fields and becomes seven, in this order: **Category, Subcategory, Type,
@@ -182,8 +191,9 @@ category, a type to a subcategory.
   a library list, the list is copied into the drawing, so the drawing
   never depends on a file another machine lacks.
 
-**The Lists dialog**, command `LISTS` (`LISTAS`), also opened by a button
-beside each field of the block data:
+**Interface Settings › Custom Lists**, the tab after Predefined Lists
+(maintainer, 2026-12-15). The command `LISTS` (`LISTAS`) opens Interface
+Settings on it, and so does a button beside each field of the block data:
 - on the left, the lists, under *In this drawing* and *In my library*;
   New, Duplicate, Delete, Import and Export (CSV and Excel, one row per
   value);
@@ -229,10 +239,10 @@ Each delivery is its own pull request:
    and the layer rows with their states.
 5. **The layer tools:** D3's commands, their icons (canvas review first)
    and their buttons.
-6. **The Dropdown Lists tab:** D5.
+6. **The Predefined Lists tab:** D5.
 7. **Subcategory and Model:** D6's two new fields of the block data, in
    the core, its XRECORD, the dialogs and the budget's grouping.
-8. **The lists:** D6's lists in the drawing, their dialog, and the block
+8. **The lists:** D6's lists in the drawing, the Custom Lists tab, and the block
    data's fields as dropdowns.
 9. **The library and dependent lists:** D6's library file, the copy
    into the drawing, dependent lists, and Import and Export.
