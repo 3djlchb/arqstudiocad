@@ -290,8 +290,10 @@ nothing.
   DIMASSOC is 2.
 
 **Spanish names (ADR 0016):** AutoCAD's Spanish names, `ACOLINEAL` and
-`ACOALINEADA`, to be confirmed against a Spanish AutoCAD before the
-delivery is done. The later commands bring theirs.
+`ACOALINEADA`, as Autodesk's Spanish help names them (checked and chosen
+by the maintainer, 2026-12-15). The later commands bring theirs, from
+the same help. System variables keep their English names, as in AutoCAD
+(`DIMASSOC`).
 
 **The Annotate tab:**
 - gains a Dimensions group: the current dimension style, the dimension
@@ -339,8 +341,8 @@ delivery is done. The later commands bring theirs.
      is moved, turned, mirrored and copied with its block as stored, and
      SCALE refuses it (maintainer, 2026-12-14); so is a dimensional
      constraint stored with a block (LibreDWG's samples have one), whose
-     block is carried, never made again; the Spanish command names
-     wait for the maintainer to confirm them;
+     block is carried, never made again; the Spanish command names,
+     AutoCAD's, were added after it (maintainer, 2026-12-15);
    - 3b: grips and STRETCH of dimensions. A linear or aligned dimension
      the generator makes has five grips: the extension lines' origins,
      the dimension line's ends and the text. An origin moves its point,
