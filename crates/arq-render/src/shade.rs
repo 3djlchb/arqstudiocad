@@ -138,15 +138,27 @@ impl Shade {
             .iter()
             .flat_map(|(item, _)| &item.faces.points)
             .chain(line_items.iter().flat_map(|(_, points, _)| points.iter()));
+        // Plain comparisons, a vertex at a time: `f64::max` minds NaN, and
+        // a point is never one.
         for p in points {
             let d = along(p);
-            near = near.max(d);
-            far = far.min(d);
+            if d > near {
+                near = d;
+            }
+            if d < far {
+                far = d;
+            }
         }
         let range = near - far;
+        // A multiplication a vertex, not a division.
+        let scale = if range > 0.0 && range.is_finite() {
+            1.0 / range
+        } else {
+            0.0
+        };
         let depth = |p: &Point3| {
-            if range > 0.0 && range.is_finite() {
-                ((near - along(p)) / range).clamp(0.0, 1.0) as f32
+            if scale > 0.0 {
+                ((near - along(p)) * scale).clamp(0.0, 1.0) as f32
             } else {
                 0.0
             }
@@ -228,9 +240,21 @@ impl Default for Reach {
 
 impl Reach {
     fn add(&mut self, (x, y): (f64, f64)) {
-        if x.is_finite() && y.is_finite() {
-            self.min = (self.min.0.min(x), self.min.1.min(y));
-            self.max = (self.max.0.max(x), self.max.1.max(y));
+        if !(x.is_finite() && y.is_finite()) {
+            return;
+        }
+        // Plain comparisons: `f64::min` minds NaN, a branch each.
+        if x < self.min.0 {
+            self.min.0 = x;
+        }
+        if x > self.max.0 {
+            self.max.0 = x;
+        }
+        if y < self.min.1 {
+            self.min.1 = y;
+        }
+        if y > self.max.1 {
+            self.max.1 = y;
         }
     }
 
