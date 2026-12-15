@@ -5,6 +5,12 @@ Date: 2026-10-27 (accepted 2026-10-29) · Status: Accepted · Builds on [0006](0
 [0023](0023-blocks.md), [0025](0025-blocks-palette.md), and technical
 contract sections 3, 4, 6, 10 and 13.
 
+> **Amended by [ADR 0060](0060-layer-and-properties-groups-and-dropdown-lists.md) D6
+> (2026-12-14, proposed):** the block data has seven fields: Category,
+> Subcategory, Type, Model, Material, Supplier and Cost. Category ›
+> Subcategory › Type is a hierarchy, and a field's values may come from a
+> list the user makes. The text below keeps its history.
+
 ## Context
 
 The maintainer's drawings are mostly blocks, and the maintainer wants to
