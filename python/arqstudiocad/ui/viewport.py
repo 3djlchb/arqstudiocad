@@ -406,6 +406,9 @@ class Viewport(QWidget):
     #: That drag was dropped with no INSERT running yet (its clashes are
     #: asked about first): where, found as a click finds a point.
     block_dropped = Signal(object)
+    #: The selection was dragged out from one of its objects (ADR 0058
+    #: D14): its ids, to drag onto a custom palette.
+    selection_dragged = Signal(object)
     #: An entity was double-clicked with the left button (its id), with no
     #: point asked for: it should be edited.
     entity_double_clicked = Signal(int)
@@ -484,6 +487,10 @@ class Viewport(QWidget):
         self._hover: int | None = None
         self._press: QPointF | None = None
         self._band: QPointF | None = None  # the other corner while dragging a window
+        # A press on a selected object: dragged on, the selection is,
+        # while something can take it (a custom palette open).
+        self._drag_from: QPointF | None = None
+        self.can_drag_selection: Callable[[], bool] = lambda: False
         # A point prompt: whether one is open, its last point, and where a
         # click would put the point now (snapped or ORTHO) with its snap.
         self._spatial = False
@@ -1315,6 +1322,12 @@ class Viewport(QWidget):
             self._press = event.position()
             self._band = None
             self._lasso = []
+            picked = (
+                self.pick_at(event.position())
+                if self._selected and self.can_drag_selection()
+                else None
+            )
+            self._drag_from = event.position() if picked in self._selected else None
             event.accept()
             return
         super().mousePressEvent(event)
@@ -1340,6 +1353,17 @@ class Viewport(QWidget):
                 self._start_orbit(start)
                 self._orbit_to(position)
                 return
+        if (
+            self._drag_from is not None
+            and left
+            and _distance(position, self._drag_from) > DRAG_PIXELS
+        ):
+            # Not a window: the selection itself is dragged.
+            self._drag_from = self._press = self._band = None
+            self._lasso = []
+            self.update()
+            self.selection_dragged.emit(self._selected)
+            return
         if self._drag is None and self._over_control(position):
             return
         if self._drag is None:
@@ -1389,6 +1413,8 @@ class Viewport(QWidget):
         if not self._current:
             event.accept()
             return
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._drag_from = None
         if event.button() == Qt.MouseButton.LeftButton and self._zoom_from is not None:
             self._zoom_from = None
             if not self._over_control(event.position()):

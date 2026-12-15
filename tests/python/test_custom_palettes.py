@@ -1,18 +1,24 @@
 """Custom palettes in the window (ADR 0058 D5 to D8): Palette Settings'
 second page makes them, each one a palette of the window with the custom
 mark, its tools buttons that run a command or insert a block; palette
-groups; kept in the user's file and opened again on start."""
+groups; kept in the user's file and opened again on start; exported and
+imported, and tools made by dropping on a palette a command of the ribbon,
+a block of the Blocks palette or objects of the drawing (D14)."""
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
-from PySide6.QtCore import QSettings, Qt
+from PySide6.QtCore import QMimeData, QPoint, QPointF, QSettings, Qt
+from PySide6.QtGui import QDrag, QDropEvent
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QCheckBox, QDoubleSpinBox, QLineEdit, QToolButton
 from pytestqt.qtbot import QtBot
 from test_commands import FakeUi, harness
 from ui_fakes import QuietUi
 
+from arqstudiocad.core import CadColor
 from arqstudiocad.events import CommandCancelled
 from arqstudiocad.i18n import set_language
 from arqstudiocad.tool_palettes import (
@@ -27,11 +33,20 @@ from arqstudiocad.tool_palettes import (
     Tool,
     command_tool,
 )
+from arqstudiocad.ui.block_drag import block_mime, dragged_block, dragged_block_source
+from arqstudiocad.ui.custom_palettes import CustomPalettes
 from arqstudiocad.ui.custom_palettes_page import CustomPalettesPage
 from arqstudiocad.ui.main_window import MainWindow
 from arqstudiocad.ui.palette_layout import RIGHT, TAB, docked_at
 from arqstudiocad.ui.palettes_dialog import NAME, PaletteSettingsDialog
+from arqstudiocad.ui.tool_drag import (
+    command_mime,
+    dragged_command,
+    dragged_entities,
+    entities_mime,
+)
 from arqstudiocad.ui.tool_palette_view import ToolPaletteDock, tool_problem
+from arqstudiocad.ui.viewport import Viewport
 
 
 def make(qtbot: QtBot, folder: Path) -> MainWindow:
@@ -507,3 +522,335 @@ def test_with_no_arrangement_kept_custom_palettes_start_closed(
     walls = dock(window, 1)
     assert not window.panel_open(walls) and walls.windowTitle() == "Walls"
     assert window.palette_mode(walls) == TAB and window.palette_location(walls) == RIGHT
+
+
+# Exporting and importing (D14)
+
+
+def test_a_palette_exported_here_is_imported_in_another_window(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: Any
+) -> None:
+    here, there = tmp_path / "here", tmp_path / "there"
+    here.mkdir()
+    there.mkdir()
+    window = make(qtbot, here)
+    _dialog, page = customize(window)
+    assert not page.export_button.isEnabled(), "nothing to export yet"
+    page.new_palette()
+    named(page, "Walls")
+    page.add_tool(command_tool("LINE", "Line"))
+    assert page.export_button.isEnabled() and page.export_palette_action.isEnabled()
+    exported_to = tmp_path / "walls.json"
+    asked: list[str] = []
+
+    def ask(name: str) -> Path:
+        asked.append(name)
+        return exported_to
+
+    monkeypatch.setattr(page, "ask_export_path", ask)
+    page.export_palette()
+    assert asked == ["Walls"] and exported_to.is_file()
+    assert page.file_note.text() == "1 palettes exported to walls.json."
+
+    other = make(qtbot, there)
+    _dialog, other_page = customize(other)
+    other_page.new_palette()
+    named(other_page, "Walls")
+    monkeypatch.setattr(other_page, "ask_import_path", lambda: exported_to)
+    other_page.import_palettes()
+    model = other.custom_palettes.model
+    assert [p.name for p in model.palettes] == ["Walls", "Walls (2)"]
+    imported = model.palettes[1]
+    assert imported.tools == (command_tool("LINE", "Line"),)
+    assert other_page.chosen == imported.id and other_page.name_edit.text() == "Walls (2)"
+    assert dock(other, imported.id).isVisible(), "its dock made and open"
+    front = docked_at(other, RIGHT)
+    assert dock(other, imported.id) in front and dock(other, model.palettes[0].id) not in front
+    assert [p["name"] for p in saved(there)["palettes"]] == ["Walls", "Walls (2)"], "kept"
+    assert other_page.file_note.text() == "1 palettes imported from walls.json."
+    contents = json.loads(exported_to.read_text(encoding="utf-8"))
+    contents["palettes"].append({"name": "no id"})
+    exported_to.write_text(json.dumps(contents), encoding="utf-8")
+    other_page.import_palettes()
+    assert other_page.file_note.text() == (
+        "1 palettes imported from walls.json. 1 could not be read."
+    )
+
+
+def test_a_group_exports_with_its_palettes(qtbot: QtBot, tmp_path: Path, monkeypatch: Any) -> None:
+    window = make(qtbot, tmp_path)
+    _dialog, page = customize(window)
+    for name in ("Walls", "Doors", "Notes"):
+        page.new_palette()
+        named(page, name)
+    page.new_group()
+    group = window.custom_palettes.model.groups[-1]
+    walls, doors, _notes = window.custom_palettes.model.palettes
+    page.member_boxes[walls.id].setChecked(True)
+    page.member_boxes[doors.id].setChecked(True)
+    assert page.export_group_action.text() == "Group «New Group»…"
+    path = tmp_path / "group.json"
+    monkeypatch.setattr(page, "ask_export_path", lambda _name: path)
+    page.export_group()
+    written = json.loads(path.read_text(encoding="utf-8"))
+    assert [p["name"] for p in written["palettes"]] == ["Walls", "Doors"]
+    assert [g["id"] for g in written["groups"]] == [group.id]
+
+
+def test_a_file_that_cannot_be_imported_is_said_and_changes_nothing(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: Any
+) -> None:
+    window = make(qtbot, tmp_path)
+    _dialog, page = customize(window)
+    bad = tmp_path / "bad.json"
+    bad.write_text("not json", encoding="utf-8")
+    monkeypatch.setattr(page, "ask_import_path", lambda: bad)
+    page.import_palettes()
+    assert window.custom_palettes.model.palettes == []
+    assert page.file_note.isVisible()
+    assert page.file_note.text().startswith("bad.json could not be imported: ")
+    empty = tmp_path / "empty.json"
+    empty.write_text('{"palettes": []}', encoding="utf-8")
+    monkeypatch.setattr(page, "ask_import_path", lambda: empty)
+    page.import_palettes()
+    assert page.file_note.text() == "empty.json could not be imported: it holds no palettes"
+    monkeypatch.setattr(page, "ask_import_path", lambda: None)
+    page.import_palettes()
+    assert window.custom_palettes.model.palettes == [], "cancelled"
+
+
+# Dropping tools on a palette (D14)
+
+
+def palette_with(window: MainWindow, *tools: Tool) -> ToolPaletteDock:
+    model = window.custom_palettes.model
+    palette = model.new_palette("Mine")
+    from dataclasses import replace
+
+    model.update(replace(palette, tools=tools))
+    window.custom_palettes_changed(palette.id)
+    found = dock(window, palette.id)
+    assert found.isVisible()
+    return found
+
+
+def drop(on: ToolPaletteDock, mime: QMimeData, at: QPoint | None = None) -> None:
+    where = QPointF(at if at is not None else QPoint(on.width() // 2, on.height() - 5))
+    event = QDropEvent(
+        where,
+        Qt.DropAction.CopyAction,
+        mime,
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    on.dropEvent(event)
+
+
+def tools_of(window: MainWindow, palette_id: int) -> tuple[Tool, ...]:
+    return window.custom_palettes.model.palette(palette_id).tools
+
+
+def test_a_ribbon_command_dropped_on_a_palette_becomes_its_tool_where_dropped(
+    qtbot: QtBot, tmp_path: Path
+) -> None:
+    window = make(qtbot, tmp_path)
+    target = palette_with(window, command_tool("CIRCLE", "Circle"))
+    assert target.acceptDrops()
+    drop(target, command_mime("LINE"))
+    assert tools_of(window, target.palette_id) == (
+        command_tool("CIRCLE", "Circle"),
+        command_tool("LINE", "Line"),
+    ), "after the last, dropped below it"
+    first = target.view.widgets[0]
+    before = target.view.mapTo(target, first.geometry().topLeft()) + QPoint(1, 1)
+    drop(target, command_mime("MOVE"), before)
+    assert [t.macro for t in tools_of(window, target.palette_id)] == [
+        "^C^C_MOVE",
+        "^C^C_CIRCLE",
+        "^C^C_LINE",
+    ], "before the tool it was dropped on"
+    assert saved(tmp_path)["palettes"][0]["tools"][0]["macro"] == "^C^C_MOVE"
+    assert len(target.view.buttons) == 3, "the dock shows them"
+
+
+def test_a_tool_dropped_past_a_rows_end_goes_before_the_next_row(
+    qtbot: QtBot, tmp_path: Path
+) -> None:
+    window = make(qtbot, tmp_path)
+    target = palette_with(
+        window, command_tool("LINE", "Line"), Tool(SEPARATOR), command_tool("ARC", "Arc")
+    )
+    line = target.view.widgets[0]
+    at = line.mapTo(target.view, line.rect().center()) + QPoint(line.width(), 0)
+    assert target.view.index_at(at) == 1, "right of the first row: before the separator"
+    assert target.view.index_at(QPoint(0, target.view.height() + 50)) == 3, "below all: last"
+
+
+def test_a_palette_takes_only_what_makes_tools(qtbot: QtBot, tmp_path: Path) -> None:
+    window = make(qtbot, tmp_path)
+    plain = QMimeData()
+    plain.setText("LINE")
+    assert not CustomPalettes.takes(plain)
+    for mime in (command_mime("LINE"), block_mime(1, "Door"), entities_mime(1, (2,))):
+        assert CustomPalettes.takes(mime)
+    target = palette_with(window)
+    drop(target, plain)
+    assert tools_of(window, target.palette_id) == ()
+
+
+def test_a_block_dropped_from_the_blocks_palette_keeps_where_it_comes_from(
+    qtbot: QtBot, tmp_path: Path
+) -> None:
+    window = make(qtbot, tmp_path)
+    document = window.session.new_document()
+    line, _ = document.add_line((0, 0), (1, 1))
+    window.session.edit(document, lambda d: d.create_block("Door", (0, 0), [line])[1])
+    assert window.show_panel("blocks")
+    panel = window.blocks_panel
+    row = panel.table.topLevelItem(0)
+    assert row is not None
+    payload = panel.table.mimeData([row])
+    assert dragged_block(payload) == (document.id, "Door")
+    assert dragged_block_source(payload) == "", "the drawing's own"
+    target = palette_with(window)
+    drop(target, payload)
+    drop(target, block_mime(document.id, "Window", "/blocks/windows.dwg"))
+    assert tools_of(window, target.palette_id) == (
+        Tool(BLOCK, label="Door", block="Door"),
+        Tool(BLOCK, label="Window", block="Window", source="/blocks/windows.dwg"),
+    )
+
+
+def test_objects_dropped_make_tools_as_autocads(qtbot: QtBot, tmp_path: Path) -> None:
+    window = make(qtbot, tmp_path)
+    document = window.session.new_document()
+    line, _ = document.add_line((0, 0), (10, 0))
+    document.set_entity_color([line], CadColor.from_index(1))
+    circle, _ = document.add_circle((5, 5), 1)
+    window.session.edit(document, lambda d: d.create_block("Door", (0, 0), [circle])[1])
+    insert, _ = document.insert_block("Door", (3, 3), 2.0, 0.5)
+    dims, _ = document.add_dimension((0, 0), (10, 0), (5, 3))
+    target = palette_with(window)
+    drop(target, entities_mime(document.id, (line, insert, dims[0])))
+    made = tools_of(window, target.palette_id)
+    assert made[0] == Tool(COMMAND, label="Line", macro="^C^C_LINE", layer="0", color="1")
+    assert made[1].kind == BLOCK and made[1].block == "Door" and made[1].source == ""
+    assert made[1].scale == 2.0 and abs(made[1].rotation - 28.64789) < 1e-4
+    assert made[1].layer == "0" and made[1].color == "ByLayer"
+    assert made[2].macro == "^C^C_DIMLINEAR"
+
+
+def test_a_block_reference_of_a_saved_drawing_inserts_from_the_drawing_itself(
+    qtbot: QtBot, tmp_path: Path
+) -> None:
+    window = make(qtbot, tmp_path)
+    document = window.session.new_document()
+    path = tmp_path / "plan.dxf"
+    window.session.save(document, path)
+    # Made after saving: only the drawing in use has it, not its file.
+    line, _ = document.add_line((0, 0), (1, 1))
+    window.session.edit(document, lambda d: d.create_block("Door", (0, 0), [line])[1])
+    insert, _ = document.insert_block("Door", (3, 3))
+    target = palette_with(window)
+    drop(target, entities_mime(document.id, (insert,)))
+    (tool,) = tools_of(window, target.palette_id)
+    assert tool.source == str(path), "where it comes from, for other drawings"
+    before = {e.id for e in document.get_entities()}
+    window.custom_palettes.run(tool)
+    assert window.runner.active == "INSERT"
+    window.runner.answer_point((5.0, 5.0))
+    assert [e.kind for e in document.get_entities() if e.id not in before] == ["INSERT"]
+
+
+def test_objects_that_make_no_tool_are_told(qtbot: QtBot, tmp_path: Path) -> None:
+    window = make(qtbot, tmp_path)
+    document = window.session.new_document()
+    line, _ = document.add_line((0, 0), (10, 0))
+    target = palette_with(window)
+    other = window.session.new_document()
+    drop(target, entities_mime(document.id, (line,)))
+    assert window.session.active is other
+    assert tools_of(window, target.palette_id) == ()
+    assert window.statusBar().currentMessage() == "Only objects of the drawing in use make tools."
+
+    hatch = SimpleNamespace(kind="HATCH", layer="0", color=CadColor.by_layer(), details=[])
+    assert window.custom_palettes.entity_tool(hatch, other) is None  # type: ignore[arg-type]
+    xline = SimpleNamespace(kind="XLINE", layer="0", color=CadColor.by_layer(), details=[])
+    assert window.runner.registry.find("XLINE") is None
+    assert window.custom_palettes.entity_tool(xline, other) is None, "no XLINE here yet"  # type: ignore[arg-type]
+
+
+# Dragging onto a palette (D14)
+
+
+def drawing_view(window: MainWindow) -> Viewport:
+    document = window.session.active
+    assert document is not None
+    viewport = window.viewport_for(document)
+    assert isinstance(viewport, Viewport)
+    return viewport
+
+
+def test_the_selection_is_dragged_from_one_of_its_objects_while_a_palette_is_open(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: Any
+) -> None:
+    window = make(qtbot, tmp_path)
+    document = window.session.new_document()
+    line, _ = document.add_line((0, 0), (10, 0))
+    window.session.select(document, [line])
+    viewport = drawing_view(window)
+    assert viewport.selected == (line,)
+    monkeypatch.setattr(viewport, "pick_at", lambda _at: line)
+    started: list[QDrag] = []
+    monkeypatch.setattr(CustomPalettes, "start_drag", staticmethod(started.append))
+    press, far = QPoint(100, 100), QPoint(130, 100)
+
+    QTest.mousePress(viewport, Qt.MouseButton.LeftButton, pos=press)
+    QTest.mouseMove(viewport, far)
+    assert started == [], "no custom palette open: a window, as before"
+    QTest.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=far)
+
+    palette_with(window)
+    QTest.mousePress(viewport, Qt.MouseButton.LeftButton, pos=press)
+    QTest.mouseMove(viewport, far)
+    assert len(started) == 1
+    assert dragged_entities(started[0].mimeData()) == (document.id, (line,))
+    QTest.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=far)
+
+    monkeypatch.setattr(viewport, "pick_at", lambda _at: None)
+    QTest.mousePress(viewport, Qt.MouseButton.LeftButton, pos=press)
+    QTest.mouseMove(viewport, far)
+    assert len(started) == 1, "from empty space: a window"
+    QTest.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=far)
+
+
+def ribbon_button(window: MainWindow, name: str) -> QToolButton:
+    found = [
+        b
+        for b in window.findChildren(QToolButton, f"ribbon_button_{name}")
+        if b.isVisibleTo(window)
+    ]
+    assert found
+    return found[0]
+
+
+def test_a_ribbon_command_is_dragged_while_a_palette_is_open(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: Any
+) -> None:
+    window = make(qtbot, tmp_path)
+    window.session.new_document()
+    started: list[QDrag] = []
+    monkeypatch.setattr(CustomPalettes, "start_drag", staticmethod(started.append))
+    button = ribbon_button(window, "line")
+    press, far = QPoint(5, 5), QPoint(40, 5)
+    QTest.mousePress(button, Qt.MouseButton.LeftButton, pos=press)
+    QTest.mouseMove(button, far)
+    QTest.mouseRelease(button, Qt.MouseButton.LeftButton, pos=press)
+    assert started == [] and window.runner.active == "LINE", "no palette open: a click"
+    window.command_window.escape()
+
+    palette_with(window)
+    QTest.mousePress(button, Qt.MouseButton.LeftButton, pos=press)
+    QTest.mouseMove(button, far)
+    assert len(started) == 1 and dragged_command(started[0].mimeData()) == "LINE"
+    assert not button.isDown()

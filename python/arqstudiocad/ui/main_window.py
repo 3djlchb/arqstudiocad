@@ -732,6 +732,7 @@ class MainWindow(QMainWindow):
                 VIEWS_PANEL: self._ribbon_view_panel,
                 VIEWPORTS_PANEL: self._ribbon_layouts_panel,
             },
+            dragged=lambda button, command: self.custom_palettes.drag_command(button, command),
         )
         self._view_menu.addSeparator()
         self._view_menu.addMenu(self.workspaces.menu)
@@ -1508,6 +1509,11 @@ class MainWindow(QMainWindow):
         viewport.block_drag_entered.connect(self.blocks_panel.start_drop_insert)
         viewport.block_drag_ended.connect(self.blocks_panel.end_drop_insert)
         viewport.block_dropped.connect(self.blocks_panel.drop_insert_at)
+        # The selection dragged onto a custom palette (ADR 0058 D14).
+        viewport.can_drag_selection = self.custom_palettes.any_open
+        viewport.selection_dragged.connect(
+            lambda ids: self.custom_palettes.drag_objects(viewport, document.id, ids)
+        )
         viewport.pan_requested.connect(lambda: self._navigate("PAN"))
         viewport.orbit_requested.connect(lambda: self._navigate("3DORBIT"))
         viewport.zoom_requested.connect(lambda: self._navigate("RTZOOM"))
