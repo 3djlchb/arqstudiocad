@@ -105,7 +105,8 @@ The gear (D4) is drawn with its delivery.
 
 1. This ADR and the icons (D6).
 2. The split button that remembers (D1) and the Text group in Home and
-   Annotate (D2).
+   Annotate (D2): done, `RibbonMemory` in `ui/ribbon.py`,
+   kept under `workspace/<discipline>/ribbon_remembered`.
 3. The gear and Text Settings (D4).
 4. The Dimensions group's layout (D3), with Linear and Aligned. The other
    types join their rows as ADR 0059 makes them.

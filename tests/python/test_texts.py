@@ -232,8 +232,8 @@ def test_texts_are_in_the_annotate_tab_draw_menu_and_toolbar(window: MainWindow)
     assert (single.text(), multi.text()) == ("&Single Line Text", "&Multiline Text")
     menus = window.menuBar().findChildren(QMenu)
     groups = {g.group.name: g for g in window.findChildren(RibbonGroupWidget)}
-    text_group = [b.defaultAction() for b in groups["text"].buttons]
-    assert text_group == [multi, single], "the Text group of the Annotate tab"
+    # One button, Multiline Text, listing both (ADR 0061 D2).
+    assert groups["text"].actions_shown() == [multi, single], "the Annotate tab's Text group"
     assert single not in [b.defaultAction() for b in groups["draw"].buttons]
     ribbon = window.findChildren(Ribbon)[0]
     tabs = [ribbon.tabText(i) for i in range(ribbon.count()) if ribbon.isTabVisible(i)]

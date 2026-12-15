@@ -17,7 +17,13 @@ from PySide6.QtWidgets import QMainWindow, QMenu, QToolBar, QToolButton
 
 from arqstudiocad.i18n import tr
 from arqstudiocad.ui.command_icons import SMALL_ICON
-from arqstudiocad.ui.ribbon import CommandDragged, ControlFactory, PanelFactory, Ribbon
+from arqstudiocad.ui.ribbon import (
+    CommandDragged,
+    ControlFactory,
+    PanelFactory,
+    Ribbon,
+    RibbonMemory,
+)
 from arqstudiocad.workspaces import (
     LAYOUTS,
     Arrangement,
@@ -64,6 +70,26 @@ def tab_arrangement_setting(discipline: str, tab: str) -> str:
     ``tab`` (Interface Settings, ADR 0055 D3), as JSON: a list of each
     group's name and its buttons; none: the discipline's own."""
     return f"workspace/{discipline}/ribbon_tab/{tab}"
+
+
+def ribbon_memory_setting(discipline: str) -> str:
+    """What ``discipline``'s ribbon buttons that remember last showed (ADR
+    0061 D1), as JSON: each list's key and its item; none: their own."""
+    return f"workspace/{discipline}/ribbon_remembered"
+
+
+def read_remembered(value: object) -> dict[str, str]:
+    """What the buttons remember, read back from the settings; nothing if
+    it is not a JSON object of texts."""
+    if not isinstance(value, str):
+        return {}
+    try:
+        data = json.loads(value)
+    except ValueError:
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, str)}
 
 
 def toolbar_setting(discipline: str, toolbar: str) -> str:
@@ -406,6 +432,7 @@ class WorkspaceSwitcher:
                 controls=self._controls,
                 panels=self._panels,
                 dragged=self._dragged,
+                memory=self._ribbon_memory(discipline.name),
                 arrangements={
                     tab.name: arranged
                     for tab in discipline.ribbon
@@ -444,6 +471,18 @@ class WorkspaceSwitcher:
         if self.discipline is not None and self.layout is not None:
             self.button.setText(f"{self.discipline.title()} · {layout_title(self.layout)}")
             self.button.setToolTip(tr("Workspace"))
+
+    def _ribbon_memory(self, discipline: str) -> RibbonMemory:
+        """What ``discipline``'s split buttons remember, kept in the
+        settings between sessions (ADR 0061 D1)."""
+        key = ribbon_memory_setting(discipline)
+        settings = self._settings
+
+        def store(remembered: dict[str, str]) -> None:
+            if settings is not None:
+                settings.setValue(key, json.dumps(remembered, sort_keys=True))
+
+        return RibbonMemory(read_remembered(self._setting(key)), store)
 
     def _setting(self, key: str) -> object:
         return None if self._settings is None else self._settings.value(key)

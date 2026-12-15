@@ -107,7 +107,6 @@ def test_a_split_button_runs_its_command_and_lists_the_others(
     ("group_name", "name", "title", "items"),
     [
         ("modify", "menu:array", "Array", ["ARRAYRECT", "ARRAYPOLAR", "ARRAYPATH"]),
-        ("home_text", "menu:text", "Text", ["MTEXT", "TEXT"]),
     ],
 )
 def test_a_list_only_button_opens_its_list_under_its_title(

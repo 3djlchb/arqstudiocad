@@ -17,7 +17,7 @@ folds the ribbon to its tab bar, and again unfolds it.
 
 from collections.abc import Callable, Mapping
 
-from PySide6.QtCore import QEvent, QObject, QPointF, QRect, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QPointF, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QAction,
     QActionEvent,
@@ -301,9 +301,13 @@ CommandDragged = Callable[[QToolButton, str], bool]
 class CommandDrag(QObject):
     """Watches a command button: pressed and dragged past the drag
     distance, it hands the command over (``dragged``) instead of clicking;
-    when nothing takes it, the button behaves as before."""
+    when nothing takes it, the button behaves as before. ``command`` may be
+    asked for at the drag: a button that remembers hands over what it
+    shows (ADR 0061 D1)."""
 
-    def __init__(self, button: QToolButton, command: str, dragged: CommandDragged) -> None:
+    def __init__(
+        self, button: QToolButton, command: str | Callable[[], str], dragged: CommandDragged
+    ) -> None:
         super().__init__(button)
         self._button = button
         self._command = command
@@ -327,10 +331,41 @@ class CommandDrag(QObject):
             >= QApplication.startDragDistance()
         ):
             self._pressed = None
-            if self._dragged(self._button, self._command):
+            command = self._command if isinstance(self._command, str) else self._command()
+            if self._dragged(self._button, command):
                 self._button.setDown(False)
                 return True
         return False
+
+
+class RibbonMemory(QObject):
+    """What the split buttons that remember last showed (ADR 0061 D1), by
+    their list's :attr:`DropDown.memory_key`: buttons with the same list
+    share it. ``remembered`` is what it starts with, ``store`` keeps each
+    change (the workspace's settings)."""
+
+    changed = Signal(str, str)
+
+    def __init__(
+        self,
+        remembered: Mapping[str, str] | None = None,
+        store: Callable[[dict[str, str]], None] | None = None,
+    ) -> None:
+        super().__init__()
+        self._remembered = dict(remembered or {})
+        self._store = store
+
+    def get(self, key: str) -> str | None:
+        return self._remembered.get(key)
+
+    def set(self, key: str, item: str) -> None:
+        """Remembers ``item`` for the buttons of list ``key``, which show it."""
+        if self._remembered.get(key) == item:
+            return
+        self._remembered[key] = item
+        if self._store is not None:
+            self._store(dict(self._remembered))
+        self.changed.emit(key, item)
 
 
 class RibbonGroupWidget(QFrame):
@@ -341,13 +376,16 @@ class RibbonGroupWidget(QFrame):
         controls: Mapping[str, ControlFactory] | None = None,
         panels: Mapping[str, PanelFactory] | None = None,
         dragged: CommandDragged | None = None,
+        memory: RibbonMemory | None = None,
     ) -> None:
         """``controls`` builds the group's controls and ``panels`` its
         panels; one they do not name is left out (a ribbon without a
         drawing session, in a test). ``dragged``: a command button dragged
-        out (D14)."""
+        out (D14). ``memory``: what the buttons that remember share; one of
+        the group's own without it."""
         super().__init__()
         self.group = group
+        self._memory = memory if memory is not None else RibbonMemory()
         self.setObjectName(f"ribbon_group_{group.name}")
         self.setFrameShape(QFrame.Shape.StyledPanel)
         self.buttons: list[QToolButton] = []
@@ -360,6 +398,8 @@ class RibbonGroupWidget(QFrame):
         self._titled: list[tuple[QToolButton, DropDown | Panel]] = []
         #: The panel buttons: their menus offer no actions.
         self._panel_buttons: list[QToolButton] = []
+        #: What each button that remembers shows (ADR 0061 D1).
+        self._shown: dict[QToolButton, str] = {}
         #: The command buttons with a name of their own on the ribbon.
         self._named: list[tuple[QToolButton, Title]] = []
         col, row = 0, 0
@@ -388,7 +428,7 @@ class RibbonGroupWidget(QFrame):
             else:
                 button = self._button(name, group.dropdown(name), actions, name in group.large)
                 if dragged is not None and not name.startswith(MENU_PREFIX):
-                    CommandDrag(button, name.split(" ", 1)[0], dragged)
+                    CommandDrag(button, self._command_shown(button, name), dragged)
                 own = group.button_title(name)
                 if own is not None:
                     self._named.append((button, own))
@@ -446,6 +486,8 @@ class RibbonGroupWidget(QFrame):
         for item in dropdown.items:
             menu.addAction(actions[item])
         button.setMenu(menu)
+        if dropdown.remember:
+            self._remember(button, dropdown, actions)
         if name.startswith(MENU_PREFIX):
             button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
             # It shows its first item's icon, following the theme.
@@ -456,6 +498,54 @@ class RibbonGroupWidget(QFrame):
         else:
             button.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
         return button
+
+    def _command_shown(self, button: QToolButton, name: str) -> Callable[[], str]:
+        """The command ``button`` runs now: what it remembers, or its own."""
+        return lambda: self._shown.get(button, name).split(" ", 1)[0]
+
+    def _remember(
+        self, button: QToolButton, dropdown: DropDown, actions: Mapping[str, QAction]
+    ) -> None:
+        """Makes ``button`` show the item last picked from its list, here
+        or on any button with the same list (ADR 0061 D1). Running a
+        command elsewhere (the command line, the menu bar) changes
+        nothing: only a pick from the list does. Qt's menu reports its
+        actions run from anywhere, so a pick is one made while the list is
+        open: it runs just after the list hides."""
+        key = dropdown.memory_key
+        items = {actions[item]: item for item in dropdown.items}
+        open_list = [False]
+
+        def show(item: str | None) -> None:
+            if item in dropdown.items and actions[item] is not button.defaultAction():
+                button.setDefaultAction(actions[item])
+                self._shown[button] = item
+
+        def picked(action: QAction) -> None:
+            item = items.get(action)
+            if item is not None and open_list[0]:
+                self._memory.set(key, item)
+
+        def opened() -> None:
+            open_list[0] = True
+
+        def closed() -> None:
+            QTimer.singleShot(0, lambda: open_list.__setitem__(0, False))
+
+        def changed(changed_key: str, item: str) -> None:
+            if changed_key == key:
+                show(item)
+
+        show(self._memory.get(key))
+        menu = button.menu()
+        assert menu is not None
+        menu.triggered.connect(picked)
+        menu.aboutToShow.connect(opened)
+        menu.aboutToHide.connect(closed)
+        self._memory.changed.connect(changed)
+        # A rebuilt tab (Interface Settings) drops its buttons; the memory
+        # outlives them.
+        button.destroyed.connect(lambda: self._memory.changed.disconnect(changed))
 
     def _panel_button(
         self,
@@ -563,10 +653,13 @@ class Ribbon(QTabWidget):
         panels: Mapping[str, PanelFactory] | None = None,
         arrangements: Mapping[str, Arrangement] | None = None,
         dragged: CommandDragged | None = None,
+        memory: RibbonMemory | None = None,
     ) -> None:
         """``arrangements``: the user's placing of a tab's buttons, by tab
         name (ADR 0055 D3); a tab without one shows the discipline's.
-        ``dragged``: a command button dragged out (ADR 0058 D14)."""
+        ``dragged``: a command button dragged out (ADR 0058 D14).
+        ``memory``: what its split buttons remember (ADR 0061 D1), shared
+        by every tab; one of its own without it."""
         super().__init__(parent)
         self.discipline = discipline
         self.setObjectName(f"ribbon_{discipline.name}")
@@ -576,6 +669,7 @@ class Ribbon(QTabWidget):
         self._controls = controls
         self._panels = panels
         self._dragged = dragged
+        self.memory = memory if memory is not None else RibbonMemory()
         self._tab_groups: dict[str, list[RibbonGroupWidget]] = {}
         self._pages: dict[str, RibbonPage] = {}
         for tab in discipline.ribbon:
@@ -631,7 +725,7 @@ class Ribbon(QTabWidget):
         widgets = []
         for group in shown.groups:
             widget = RibbonGroupWidget(
-                group, self._actions, self._controls, self._panels, self._dragged
+                group, self._actions, self._controls, self._panels, self._dragged, self.memory
             )
             row.addWidget(widget)
             widgets.append(widget)

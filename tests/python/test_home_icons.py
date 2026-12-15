@@ -134,7 +134,7 @@ def test_the_ribbon_shows_them(qtbot: QtBot) -> None:
         return found.buttons[found.group.commands.index(name)]
 
     shown = {
-        ("home_text", "menu:text"): "MTEXT",  # its first item's icon
+        ("home_text", "MTEXT"): "MTEXT",  # until Single Line Text is picked
         ("layers", "LAYER"): "LAYER",
         ("home_block", "INSERT"): "INSERT",
         ("home_block", "BLOCK"): "BLOCK",
