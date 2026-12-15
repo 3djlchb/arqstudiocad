@@ -8,11 +8,15 @@
 //! faces are tested against it but do not write it, so they never hide
 //! what lies behind them.
 
+use std::ops::Range;
+
+use arq_geometry::Bounds2;
 use tiny_skia::Pixmap;
 
 use crate::camera::Camera;
 use crate::hairline::{Hairlines, Opaque, Plot, Stamps, Translucent};
 use crate::lineweights::{corner_offsets, stroke_pixels};
+use crate::parts::{each_band, parts_for};
 use crate::raster::{POINT_PX, Style, alpha, clip, fill_convex, ink};
 use crate::shade::{LINE_DEPTH_BIAS, Shade, Vertex, lit};
 
@@ -28,6 +32,19 @@ pub(crate) fn paint(
     pixmap: &mut Pixmap,
     margin: f32,
 ) {
+    let work = shade.faces.iter().map(|r| r.vertices.len()).sum();
+    paint_in_bands(shade, camera, style, pixmap, margin, parts_for(work));
+}
+
+/// [`paint`], the faces painted in `bands` bands of rows at once.
+pub(crate) fn paint_in_bands(
+    shade: &Shade,
+    camera: &Camera,
+    style: Style,
+    pixmap: &mut Pixmap,
+    margin: f32,
+    bands: usize,
+) {
     let Some(visible) = camera.visible() else {
         return;
     };
@@ -38,35 +55,46 @@ pub(crate) fn paint(
         let (x, y) = camera.to_screen(v.at.0, v.at.1);
         (x + margin, y + margin)
     };
-    let seen = |b: &Option<arq_geometry::Bounds2>| {
+    let seen = |b: &Option<Bounds2>| {
         b.is_some_and(|b| b.intersects(visible, arq_geometry::Tolerance::default()))
     };
     let opacity = |t| if style.transparency { alpha(t) } else { 255 };
     let pixels = pixmap.data_mut();
     let canvas = Canvas { width, height };
-    let mut on_screen: Vec<(f64, f64)> = Vec::new();
+    // The faces in bands of rows, a band a core, when there are enough of
+    // them: a pixel's triangles are painted in the same order in any band,
+    // so the image is the same however many there are.
+    let rows = (height as usize).div_ceil(bands.max(1));
+    let row = width as usize;
+    let faces = |opaque: bool, pixels: &mut [u8], depth: &mut [f32]| {
+        each_band(pixels, row * 4, depth, row, rows, |pixels, depth, first| {
+            let band = first..first + depth.len() / row.max(1);
+            let mut on_screen: Vec<(f64, f64)> = Vec::new();
+            for run in shade.faces.iter() {
+                let a = opacity(run.transparency);
+                if (a == 255) != opaque || !seen(&run.bounds) {
+                    continue;
+                }
+                if !run.bounds.is_some_and(|b| meets(camera, margin, b, &band)) {
+                    continue;
+                }
+                let rgb = ink(run.color, style.background);
+                // Each vertex placed on screen once: it is the corner of
+                // several triangles.
+                on_screen.clear();
+                on_screen.extend(run.vertices.iter().map(screen));
+                for t in &run.faces.triangles {
+                    let corners = t.map(|i| {
+                        let v = &run.vertices[i as usize];
+                        (on_screen[i as usize], v.depth, v.light)
+                    });
+                    canvas.triangle(pixels, depth, &band, corners, rgb, a);
+                }
+            }
+        });
+    };
     // Opaque faces, writing the depth.
-    for run in shade
-        .faces
-        .iter()
-        .filter(|r| opacity(r.transparency) == 255)
-    {
-        if !seen(&run.bounds) {
-            continue;
-        }
-        let rgb = ink(run.color, style.background);
-        // Each vertex placed on screen once: it is the corner of several
-        // triangles.
-        on_screen.clear();
-        on_screen.extend(run.vertices.iter().map(screen));
-        for t in &run.faces.triangles {
-            let corners = t.map(|i| {
-                let v = &run.vertices[i as usize];
-                (on_screen[i as usize], v.depth, v.light)
-            });
-            canvas.triangle(pixels, &mut depth, corners, rgb, 255);
-        }
-    }
+    faces(true, pixels, &mut depth);
     // Lines, tested against the faces.
     let mut stamps: Option<Stamps> = None;
     for (n, run) in shade.lines.iter().enumerate() {
@@ -131,22 +159,25 @@ pub(crate) fn paint(
         }
     }
     // Translucent faces, over what they let through.
-    for run in shade.faces.iter().filter(|r| opacity(r.transparency) < 255) {
-        if !seen(&run.bounds) {
-            continue;
-        }
-        let rgb = ink(run.color, style.background);
-        let a = opacity(run.transparency);
-        on_screen.clear();
-        on_screen.extend(run.vertices.iter().map(screen));
-        for t in &run.faces.triangles {
-            let corners = t.map(|i| {
-                let v = &run.vertices[i as usize];
-                (on_screen[i as usize], v.depth, v.light)
-            });
-            canvas.triangle(pixels, &mut depth, corners, rgb, a);
-        }
+    faces(false, pixels, &mut depth);
+}
+
+/// Whether `bounds`, on the view's plane, reach the screen's rows `band`.
+fn meets(camera: &Camera, margin: f64, bounds: Bounds2, band: &Range<usize>) -> bool {
+    let (min, max) = (bounds.min(), bounds.max());
+    let ys = [
+        camera.to_screen(min.x(), min.y()).1,
+        camera.to_screen(min.x(), max.y()).1,
+        camera.to_screen(max.x(), min.y()).1,
+        camera.to_screen(max.x(), max.y()).1,
+    ];
+    let (mut top, mut bottom) = (f64::INFINITY, f64::NEG_INFINITY);
+    for y in ys {
+        top = top.min(y + margin);
+        bottom = bottom.max(y + margin);
     }
+    // Rows whose centers y + 0.5 a triangle within may cover.
+    bottom - 0.5 >= band.start as f64 && top - 0.5 <= band.end as f64 - 1.0
 }
 
 /// The canvas's size, in pixels.
@@ -198,13 +229,15 @@ impl Canvas {
     }
 
     /// A triangle painted where it lies nearer than what is there, each
-    /// pixel whose center it covers, its depth and light interpolated from
-    /// its corners'. Opaque (`alpha` 255), it writes the depth; translucent,
-    /// it blends over and writes none.
+    /// pixel whose center it covers in the rows `band`, of which `pixels`
+    /// and `depth` hold, its depth and light interpolated from its
+    /// corners'. Opaque (`alpha` 255), it writes the depth; translucent, it
+    /// blends over and writes none.
     fn triangle(
         &self,
         pixels: &mut [u8],
         depth: &mut [f32],
+        band: &Range<usize>,
         corners: [Corner; 3],
         rgb: [u8; 3],
         alpha: u8,
@@ -222,8 +255,9 @@ impl Canvas {
         // Pixels whose centers x + 0.5 lie in [min, max]. Most triangles of
         // a curved solid cover no center at all: they are let go here,
         // first, before anything else is worked out.
-        let (right, bottom) = (least(max_x - 0.5, w - 1.0), least(max_y - 0.5, h - 1.0));
-        let (left, top) = (most(min_x - 0.5, 0.0), most(min_y - 0.5, 0.0));
+        let (first, last) = (band.start as f64, least(band.end as f64, h) - 1.0);
+        let (right, bottom) = (least(max_x - 0.5, w - 1.0), least(max_y - 0.5, last));
+        let (left, top) = (most(min_x - 0.5, 0.0), most(min_y - 0.5, first));
         if !(left <= right && top <= bottom) {
             return;
         }
@@ -257,7 +291,7 @@ impl Canvas {
                 }
                 let (wa, wb, wc) = (wa as f32, wb as f32, wc as f32);
                 let z = wa * za + wb * zb + wc * zc;
-                let i = y * row + x;
+                let i = (y - band.start) * row + x;
                 if z >= depth[i] {
                     continue;
                 }
