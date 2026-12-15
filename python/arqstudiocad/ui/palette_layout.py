@@ -18,7 +18,7 @@ from itertools import pairwise
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QTimer
 from PySide6.QtGui import QMouseEvent, QSinglePointEvent
-from PySide6.QtWidgets import QDockWidget, QMainWindow, QTabBar
+from PySide6.QtWidgets import QDockWidget, QMainWindow, QTabBar, QWidget
 
 #: The modes of a palette, and those of the command line.
 TAB, STACK, FLOAT, DOCKED = "tab", "stack", "float", "docked"
@@ -235,17 +235,33 @@ class ArrangementWatcher(QObject):
         return super().eventFilter(watched, event)
 
 
+#: How far inside the viewport the first floating palette starts.
+FLOATING_MARGIN = 40
+
+
 def place_floating(window: QMainWindow, dock: QDockWidget, index: int = 0) -> None:
     """Puts a palette just made floating over the viewport, each one a
     little lower and to the right of the one before."""
     central = window.centralWidget()
     area = central.geometry() if central is not None else window.rect()
-    margin = 40 + 30 * index
+    margin = FLOATING_MARGIN + 30 * index
     # Inside the viewport, with the margin it starts at on every side.
     width = max(dock.minimumSizeHint().width(), min(320, area.width() - 2 * margin))
     height = max(dock.minimumSizeHint().height(), min(420, area.height() - 2 * margin))
     corner = window.mapToGlobal(area.topLeft()) + QPoint(margin, margin)
     dock.setGeometry(QRect(corner, QSize(width, height)))
+
+
+def clear_of(window: QMainWindow, band: QWidget, docks: Iterable[QDockWidget]) -> None:
+    """Moves down, by ``band``'s height, each floating palette of ``docks``
+    whose top is now under ``band``, a strip just shown at the viewport's
+    top: it keeps its distance from the viewport and is not over the
+    strip."""
+    top = band.mapToGlobal(QPoint(0, 0)).y()
+    bottom = top + band.height()
+    for dock in docks:
+        if dock.isFloating() and dock.isVisible() and top <= dock.geometry().top() < bottom:
+            dock.move(dock.x(), dock.y() + band.height())
 
 
 def arrange(
