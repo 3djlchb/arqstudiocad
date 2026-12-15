@@ -15,6 +15,7 @@ from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication
 
 from arqstudiocad.i18n import tr
+from arqstudiocad.ui.app_style import install_style
 
 Theme = Literal["dark", "light"]
 #: The themes, the first one the default.
@@ -111,7 +112,7 @@ def apply_theme(app: QApplication, theme: Theme) -> None:
     app.styleHints().setColorScheme(
         Qt.ColorScheme.Light if theme == "light" else Qt.ColorScheme.Dark
     )
-    app.setStyle("Fusion")
+    install_style(app)
     app.setPalette(palette(theme))
     # A widget with a style sheet of its own (the status bar's switches, the
     # ribbon's toggles) keeps the palette it was polished with, the other
