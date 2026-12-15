@@ -1,0 +1,88 @@
+The CPU's shaded orbit made cheaper, one thread, on the reference
+machine, 2026-12-15 (ADR 0057 D8)
+
+LMDE 7, Linux 6.12.121, Intel Core i7-2600, the CPU drawing. No GPU
+step: the GPU tests ran on llvmpipe only (ARQ_GPU_BACKEND=vulkan), and
+there was no nouveau trap. Desktop idle, no browser.
+
+Why: on 2026-12-14 an orbit step in Shaded of 400 curved solids took
+344 ms here, not interactive (reference-machine/2026-12-14/shaded.txt).
+The profile there found two thirds of the step in rebuilding the shaded
+vertices on each turn, and one third in the triangles.
+
+What changed (feature/shaded-orbit), in arq-render only:
+- Shade::new reads the scene's depth range in a pass that only reads,
+  then writes each vertex once with its depth known. There are no
+  (Vertex, f64) vectors in between. A run's bounds are plain numbers,
+  not a Bounds2 for each point and their union. A conic's points are
+  worked out once for both passes. The depth is a multiplication by the
+  range's inverse, and the range and bounds use plain comparisons
+  (f64::min and max mind NaN, with a branch each).
+- The CPU's shaded pass places each vertex on screen once per run, not
+  once per triangle. A triangle that covers no pixel center, as most of
+  a curved solid's do at this size, is let go first. Its box uses plain
+  comparisons and is rounded through i32: f64::ceil is a call into libm
+  on the floor's CPU target, and an f64 to usize conversion is a
+  branchy sequence. Inside a triangle, the edge functions step by a
+  constant, and one multiplication replaces two divisions per pixel.
+  Colors are rounded as +0.5 and a cast, without roundf's call.
+
+How: tools/shaded_measure.py as on 2026-12-14, with 400 curved solids at
+1280x800, the first triangulation, the cached rebuild, and 24 orbit
+steps in Shaded and in 3D wireframe. Main (d6ca110) and the branch
+alternate, three runs each. The script's "Machine:" line is left out.
+
+                                    main d6ca110              branch
+                                 run 1  run 2  run 3    run 1  run 2  run 3
+  First Shaded scene (ms)         3152   3209   3274     3158   3203   3073
+  Again, from the cache            150    147    151      110    102    101
+  Orbit in Shaded, median        373.5  375.2  373.5    231.3  214.5  213.4
+  Orbit in Shaded, worst         423.9  425.8  440.6    286.8  273.8  281.8
+  Orbit in 3D wireframe, median   24.4   24.0   24.3     23.7   23.8   23.7
+
+  Medians: an orbit step 373.5 -> 214.5 ms (0.574); the worst 425.8 ->
+  281.8 ms; the cached rebuild 150 -> 102 ms. Triangulating and the
+  wireframe are unchanged, as they should be.
+
+Main's step had grown from 343.9 ms on 2026-12-14 (6364a46) to 373.5 ms.
+That change was not looked into; the comparison here is with main as it
+is today.
+
+The turn and the drawing apart (harnesses below, five rounds
+alternated, 48 steps going round from 225 degrees):
+                 turn    render
+  main           187.6   162.9
+  branch         113.9    99.3   (before the multiplication change)
+A turn alone, 80 steps, three rounds alternated, after it: main 159-190
+ms, branch 102-104 ms. One view rendered 60 times: main 164.5 ms, branch
+about 101 ms.
+
+Harnesses, kept outside the repository (SHA-256):
+  shaded_orbit_profile.py  405052620a86fbd9cac0e1ad7b632c48e27b2772befa823609d95312ab39e11f
+  orbit_ab.sh              4a622103bd2db50bd34349c3dc37042093268b41cb2099aeb86ab8cb6e544187
+  render_only.py           b93b9619e75b253dd05c6fd947ecc0ed25dfe977f45e8cfe74a33489fd7d3140
+  turn_only.py             e77a9c1d889bdef18fe5a08f5cb27203d614ce3f7dbdc3bd2d602b6214e80ed7
+
+Verdict: one thread brings the step to 0.57 of main. At about 215 ms it
+is still not interactive (100 ms), and the 400-solid scene needs about
+2.1 times more. What is left is the work itself:
+- a turn: four dot products a vertex, and the new vectors' memory;
+- the drawing: one setup per triangle, most of them covering no pixel
+  center.
+The next step decided (maintainer, 2026-12-15) is a separate change:
+split the work across the i7-2600's four cores with std::thread::scope,
+with no new dependency. Shade::new would work by groups of runs, and
+the rasterizer by bands of the image. The chord stays as ADR 0057 D3
+set it.
+
+Checks:
+- arq-render's tests pass, the CPU-against-GPU shading comparison among
+  them, run on llvmpipe with ARQ_GPU_TESTS=require.
+- Two new tests cover rounding without libm and the small triangles.
+  Breaking ceil, or the edge's step, fails them. Removing the rejection
+  of off-canvas triangles made the test hang instead of failing, in a
+  loop over an index made huge by a negative floor: the rejection is
+  what keeps that loop bounded.
+- The Python suite passes offscreen (2403 passed, 35 skipped, the GPU
+  viewport tests left out under the care rules).
+- cargo fmt, clippy -D warnings, ruff and mypy are clean.
