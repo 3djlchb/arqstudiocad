@@ -82,17 +82,29 @@ class DropDown:
     maintainer, 2026-12-07). ``name`` is the button: a command, which a
     click runs while its arrow opens the list, or a :data:`MENU_PREFIX`
     name, which a click opens, shown as ``title``. ``items`` are commands,
-    or a command and the option it starts with (``"CIRCLE 2P"``)."""
+    or a command and the option it starts with (``"CIRCLE 2P"``).
+
+    ``remember``: a split button that remembers (ADR 0061 D1). It shows
+    the item last picked from its list, ``name`` (one of its items) until
+    one is; buttons with the same items share what they remember."""
 
     name: str
     items: tuple[str, ...]
     title: Title | None = None
+    remember: bool = False
 
     def __post_init__(self) -> None:
         if self.name.startswith(MENU_PREFIX) and self.title is None:
             raise ValueError(f"drop-down {self.name!r} needs a title")
         if not self.items:
             raise ValueError(f"drop-down {self.name!r} has no items")
+        if self.remember and self.name not in self.items:
+            raise ValueError(f"drop-down {self.name!r} remembers, so it lists itself")
+
+    @property
+    def memory_key(self) -> str:
+        """What buttons with this list share what they remember by."""
+        return ",".join(self.items)
 
 
 @dataclass(frozen=True)
@@ -391,6 +403,10 @@ class WorkspaceRegistry:
         return len(self._disciplines)
 
 
+#: The Text button of Home and Annotate: Multiline Text until the user
+#: picks Single Line Text from its list (ADR 0061 D2).
+TEXT_DROPDOWN = DropDown("MTEXT", ("MTEXT", "TEXT"), remember=True)
+
 #: 2D drafting, the discipline of milestone 2.4.
 CAD = Discipline(
     name="cad",
@@ -447,9 +463,9 @@ CAD = Discipline(
                 RibbonGroup(
                     "home_text",
                     lambda: tr("Text"),
-                    ("menu:text",),
-                    large=frozenset({"menu:text"}),
-                    dropdowns=(DropDown("menu:text", ("MTEXT", "TEXT"), title=lambda: tr("Text")),),
+                    ("MTEXT",),
+                    large=frozenset({"MTEXT"}),
+                    dropdowns=(TEXT_DROPDOWN,),
                 ),
                 RibbonGroup(
                     "layers",
@@ -497,8 +513,13 @@ CAD = Discipline(
             "annotate",
             lambda: tr("Annotate"),
             (
+                # The same button as Home's, remembering with it (ADR 0061 D2).
                 RibbonGroup(
-                    "text", lambda: tr("Text"), ("MTEXT", "TEXT"), large=frozenset({"MTEXT"})
+                    "text",
+                    lambda: tr("Text"),
+                    ("MTEXT",),
+                    large=frozenset({"MTEXT"}),
+                    dropdowns=(TEXT_DROPDOWN,),
                 ),
                 RibbonGroup(
                     "dimensions",
