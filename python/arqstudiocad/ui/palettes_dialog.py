@@ -8,7 +8,7 @@ command line: top or bottom), where a floating one docks again. Dragging a
 row sets the order, the tabs' from left to right and the stacked
 palettes' along their side. Beside the list, the window in small
 (``palette_preview``), which edits the sizes too. The second page, Custom
-Palettes, comes with ADR 0058's second delivery.
+Palettes, makes the user's own palettes (``custom_palettes_page``).
 
 A palette marked opens in front, the cursor in it, its row tagged "In
 front"; a double click on a row brings its palette to the front, opening
@@ -64,6 +64,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 
 from arqstudiocad.i18n import tr
 from arqstudiocad.ui.palette_layout import (
@@ -248,7 +249,9 @@ class PaletteSettingsDialog(QDialog):
         palettes: Sequence[Palette],
         hooks: PaletteHooks,
         parent: QWidget | None = None,
+        custom: QWidget | None = None,
     ) -> None:
+        """``custom``: the second page, Custom Palettes (ADR 0058 D5)."""
         super().__init__(parent)
         self.setObjectName("palette-settings")
         self.setModal(False)
@@ -315,24 +318,53 @@ class PaletteSettingsDialog(QDialog):
         page = QVBoxLayout(layout_page)
         page.addLayout(beside)
         page.addLayout(row)
-        #: Custom Palettes, made in ADR 0058's second delivery.
-        self.custom_note = QLabel()
-        self.custom_note.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.custom_note.setWordWrap(True)
-        self.custom_note.setEnabled(False)
+        #: Custom Palettes (ADR 0058 D5 to D7).
+        self.custom = custom if custom is not None else QWidget()
         self.pages = QTabWidget(self)
         self.pages.addTab(layout_page, "")
-        self.pages.addTab(self.custom_note, "")
+        self.pages.addTab(self.custom, "")
+        self.pages.currentChanged.connect(lambda _index: self._page_shown())
         layout = QVBoxLayout(self)
         layout.addWidget(self.pages)
         layout.addWidget(self.buttons)
-        for palette in self.palettes:
-            palette.dock.toggleViewAction().toggled.connect(lambda _on: self.refresh())
-            palette.dock.topLevelChanged.connect(lambda _on: self.refresh())
-            palette.dock.dockLocationChanged.connect(lambda _area: self.refresh())
+        self._followed: set[QDockWidget] = set()
+        self._follow()
         self._rebuild()
         self.retranslate()
-        self.resize(1180, 460)
+        self.resize(1180, 560)
+
+    def _follow(self) -> None:
+        """The rows follow their palettes' changes made elsewhere."""
+        for palette in self.palettes:
+            dock = palette.dock
+            if dock in self._followed:
+                continue
+            self._followed.add(dock)
+            dock.toggleViewAction().toggled.connect(lambda _on: self.refresh())
+            dock.topLevelChanged.connect(lambda _on: self.refresh())
+            dock.dockLocationChanged.connect(lambda _area: self.refresh())
+            dock.destroyed.connect(lambda _obj=None, d=dock: self._followed.discard(d))
+
+    def set_palettes(self, palettes: Sequence[Palette]) -> None:
+        """The palettes listed now: a custom palette made or deleted."""
+        self.palettes = list(palettes)
+        known = {p.name for p in self.palettes}
+        if self.front is not None and self.front not in known:
+            self.front = None
+        self._follow()
+        self._rebuild()
+        refresh = getattr(self.custom, "refresh", None)
+        if callable(refresh):
+            refresh()
+
+    def show_page(self, index: int) -> None:
+        """Palette Layout (0) or Custom Palettes (1)."""
+        self.pages.setCurrentIndex(index)
+
+    def _page_shown(self) -> None:
+        refresh = getattr(self.custom, "refresh", None)
+        if self.pages.currentIndex() == 1 and callable(refresh):
+            refresh()
 
     # The rows
 
@@ -469,7 +501,9 @@ class PaletteSettingsDialog(QDialog):
         self.reset.setText(tr("&Reset"))
         self.pages.setTabText(0, tr("Palette Layout"))
         self.pages.setTabText(1, tr("Custom Palettes"))
-        self.custom_note.setText(tr("Making palettes of your own comes in a later version."))
+        retranslate = getattr(self.custom, "retranslate", None)
+        if callable(retranslate):
+            retranslate()
         self.list.setHeaderLabels(["", tr("Palette"), "", tr("Mode"), tr("Location")])
         for buttons in self.location_buttons.values():
             self._name_locations(buttons)
@@ -486,7 +520,8 @@ class PaletteSettingsDialog(QDialog):
         """Each row as its palette is: checked and tinted while open, its
         mode pressed, the front one tagged, in the window's order; the front
         passed on when its palette closed."""
-        if self._syncing or self._rearranging:
+        if self._syncing or self._rearranging or not isValid(self._hooks.window):
+            # The window going, its palettes hidden as it goes.
             return
         if self._window_order() != self.order():
             self._rebuild()

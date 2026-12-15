@@ -235,6 +235,85 @@ The Hatch tool is enabled with milestone 04.4 (Hatches).
 - **Reset** (*Restablecer*) puts every palette back in its first mode,
   side and order.
 
+### D11 — Delivery 2, as built (2026-12-14)
+
+- **The page** (`custom_palettes_page.CustomPalettesPage`) has the three
+  columns of D5.
+  - Palettes are made with New, named in the name box, deleted with
+    Delete and ordered by dragging them in the list. The window's tabs
+    follow that order.
+  - Export… and Import… are there, disabled, until delivery 3.
+  - Each tool's row has its grip, its kind, its name and a ✕ that
+    removes it.
+  - The add list offers, by kind: the ribbon's commands, each once, by
+    ribbon group; the blocks of the drawing and of the Blocks palette's
+    template; a heading; a separator. + Hatch is disabled until 04.4.
+  - A note says that adding by dragging comes later.
+- **Tools** (`tool_palettes`, pure Python).
+  - A command tool runs its macro as AutoCAD reads one: each `^C`
+    cancels, `;` and a space are Enter, `_` before a word is dropped. Each
+    part is typed in the command line, so the history shows it.
+  - A block tool starts `INSERT` with its block, scale, rotation and
+    explode; only the point is asked. A block from a file is read from
+    that file when it is not the template open.
+  - A tool that cannot be used is shown greyed, with the reason as its
+    tip: a hatch tool, a tool of a kind this version does not know, a
+    block whose file is not there. A block missing from the drawing is
+    told when the tool is used, because the drawing changes under the
+    palette.
+  - **Not built yet:** the layer and the color a tool sets first (D5).
+    The core has no current layer or color to set for one command and put
+    back after it. They come with that, in a later delivery.
+- **Each custom palette is a palette** (`custom_palettes.CustomPalettes`).
+  - Its dock has the panels' title bar: fold, mode, pin, close.
+  - It is a row in Palette Layout with the custom mark, after the
+    built-in panels and before the command line.
+  - A new one opens as a tab on the right, in front.
+  - Open or closed, and where, it comes back as the workspace's
+    arrangement kept it, as the built-in palettes do.
+- **Groups.** *All Palettes* holds every palette and cannot be removed
+  or edited. A group's box lists its palettes, each with a check box. Its
+  round button shows it: its palettes open and the other custom ones
+  close.
+- **The file** is `custom_palettes.json` in the user's settings folder,
+  or beside the INI file in portable mode.
+  - It is written whole or not at all: to a file beside it first, then
+    put in its place.
+  - Palettes, groups and tools that this version cannot read are written
+    back as they were read.
+  - A file that cannot be read at all is left alone. When the user next
+    changes their palettes, it is first set aside as
+    `custom_palettes.unreadable.json`, never written over.
+
+### D12 — The first places *(maintainer, 2026-12-14)*
+
+At first, every palette is a tab on the right, except **Layers** and
+**Budget**, which float over the viewport. Budget starts closed, as
+before. The command line stays docked at the bottom.
+
+- These are the places of a window with no arrangement kept: the first
+  start, and a workspace never arranged. Palette Settings' Reset and the
+  workspace's Reset both put them back.
+- A workspace's arrangement kept from before is put back as it was. If
+  there is none, the modes, order and sides kept by Palette Settings are
+  used.
+
+### D13 — Kept at once; folding keeps the width *(maintainer, 2026-12-14)*
+
+- **Kept at once.** The window's arrangement is kept in the user's
+  settings for each workspace, as before. That covers each side's
+  thickness, the floating palettes' sizes and places, the modes and the
+  sides.
+  - It is now kept half a second after the palettes stop changing, not
+    only when the program quits. A program stopped some other way loses
+    nothing.
+  - The custom palettes' file keeps only what they hold, the same for
+    every workspace (D8).
+- **Folding keeps the width.** A folded stacked palette keeps its side as
+  wide as it was, and the side can still be made wider or narrower.
+  - Its contents are made no taller, never hidden. Qt holds a dock whose
+    contents are hidden to its title's width.
+
 ## Consequences
 
 - The window's docks are arranged from data: modes, locations, order and

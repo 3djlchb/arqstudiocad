@@ -7,10 +7,10 @@ dragging its row; a stacked palette's title folds it to its title bar."""
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QEvent, QPoint, QPointF, QSettings, Qt
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QSettings, Qt
 from PySide6.QtGui import QDragLeaveEvent, QDragMoveEvent, QMouseEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QDockWidget, QWidget
+from PySide6.QtWidgets import QDockWidget, QMainWindow, QWidget
 from pytestqt.qtbot import QtBot
 from test_auto_hide import make_window
 from test_commands import FakeUi, harness
@@ -31,6 +31,7 @@ from arqstudiocad.ui.palette_layout import (
     TOP,
     docked_at,
     merged,
+    place_floating,
     separator_at,
     tab_order,
 )
@@ -235,6 +236,26 @@ def test_an_unpinned_palette_is_pinned_to_take_its_mode(qtbot: QtBot) -> None:
 # Folding a stacked palette
 
 
+def test_folded_palettes_keep_their_side_as_wide_and_let_it_widen(qtbot: QtBot) -> None:
+    # Maintainer, 2026-12-14: folded, a stacked palette's side could be
+    # made no wider, held to its title's width.
+    window = roomy_window(qtbot)
+    dialog = dialog_of(window)
+    for name in ("layers", "properties"):
+        dialog.set_mode(name, STACK)
+    settle(qtbot)
+    before = window.side_size(RIGHT)
+    assert before is not None
+    for dock in docked_at(window, RIGHT):
+        window.auto_hide.fold(dock, True)
+    settle(qtbot)
+    assert window.side_size(RIGHT) == before, "as wide as it was"
+    dialog._set_side_size(RIGHT, before + 60)
+    settle(qtbot)
+    assert window.side_size(RIGHT) == before + 60, "and wider still"
+    assert all(d.width() == before + 60 for d in docked_at(window, RIGHT))
+
+
 def test_a_stacked_palette_folds_to_its_title_and_stays_open(qtbot: QtBot) -> None:
     window = make_window(qtbot)
     history, layers = window.history_panel, window.layers_panel
@@ -243,17 +264,17 @@ def test_a_stacked_palette_folds_to_its_title_and_stays_open(qtbot: QtBot) -> No
     assert bar(history).fold.toolTip() == "Collapse"
     bar(history).fold.click()
     contents = history.widget()
-    assert contents is not None and contents.isHidden()
+    assert contents is not None and contents.maximumHeight() == 0, "no taller"
     assert history.maximumHeight() <= bar(history).sizeHint().height() + 2
     assert bar(history).fold.toolTip() == "Expand"
     assert window.palette_open(history), "folded, still open"
     dialog = dialog_of(window)
     assert "history" in checked(dialog)
     bar(history).fold.click()
-    assert not contents.isHidden() and history.maximumHeight() > 1000
+    assert contents.maximumHeight() > 1000 and history.maximumHeight() > 1000
     bar(history).fold.click()
     dialog.set_mode("history", TAB)
-    assert not contents.isHidden(), "a tab opens again"
+    assert contents.maximumHeight() > 1000, "a tab opens again"
     assert bar(history).fold.isHidden()
     dialog.set_mode("layers", STACK)
     assert not bar(layers).fold.isHidden(), "stacked: the arrow"
@@ -456,10 +477,10 @@ def test_the_front_stays_in_front_when_palettes_move(qtbot: QtBot) -> None:
     assert window.properties_panel in docked_at(window, RIGHT), "its tab in front"
 
 
-def roomy_window(qtbot: QtBot) -> MainWindow:
+def roomy_window(qtbot: QtBot, settings: QSettings | None = None) -> MainWindow:
     """A window wide enough for a side to change: with Windows' wider
     fonts, Layers needs 318 pixels and the rest of 1100 leaves 338."""
-    window = make_window(qtbot)
+    window = make_window(qtbot, settings)
     window.resize(1600, 800)
     settle(qtbot)
     return window
@@ -607,11 +628,36 @@ def test_reset_puts_every_palette_back(qtbot: QtBot) -> None:
     dialog.set_mode("layers", FLOAT)
     dialog.set_location("command_line", TOP)
     dialog.reset.click()
-    assert not window.layers_panel.isFloating()
+    assert window.layers_panel.isFloating(), "floating at first (2026-12-14)"
     assert window.palette_location(window.history_panel) == RIGHT
-    assert window.palette_mode(window.history_panel) == STACK
+    assert window.palette_mode(window.history_panel) == TAB
     assert window.palette_location(window.command_window) == BOTTOM
     assert dialog.location_buttons["history"][RIGHT].isChecked()
+
+
+def test_at_first_palettes_are_tabs_but_layers_and_budget_float(qtbot: QtBot) -> None:
+    # Maintainer, 2026-12-14: the window as a new user first sees it.
+    window = MainWindow(ui=QuietUi())
+    qtbot.addWidget(window)
+    window.resize(1100, 700)
+    window.show()
+    qtbot.waitExposed(window)
+    layers, budget = window.layers_panel, window.budget_panel
+    assert layers.isFloating() and not layers.isHidden()
+    assert budget.isFloating() and budget.isHidden(), "closed, as before"
+    central = window.centralWidget()
+    assert central is not None
+    viewport = QRect(central.mapToGlobal(QPoint(0, 0)), central.size())
+    assert viewport.contains(layers.geometry()), "over the viewport, within it"
+    assert tabs(window) == ["properties", "history"]
+    assert window.palette_mode(window.blocks_panel) == TAB
+    assert window.palette_location(window.blocks_panel) == RIGHT
+    assert window.palette_mode(window.command_window) == DOCKED
+    # The workspace's reset puts back the same.
+    window.set_palette_mode(layers, TAB)
+    assert not layers.isFloating()
+    window.workspaces.reset()
+    assert layers.isFloating()
 
 
 def test_sides_are_kept(qtbot: QtBot, tmp_path: Path) -> None:
@@ -622,3 +668,46 @@ def test_sides_are_kept(qtbot: QtBot, tmp_path: Path) -> None:
     dialog.set_location("history", LEFT)
     again = make_window(qtbot, settings)
     assert again._palette_locations["history"] == LEFT
+
+
+def test_a_palette_made_floating_fits_inside_the_viewport(qtbot: QtBot) -> None:
+    window = QMainWindow()
+    central = QWidget()
+    window.setCentralWidget(central)
+    qtbot.addWidget(window)
+    window.resize(500, 360)
+    window.show()
+    qtbot.waitExposed(window)
+    viewport = QRect(central.mapToGlobal(QPoint(0, 0)), central.size())
+    for index in range(2):
+        dock = QDockWidget(window)
+        dock.setWidget(QWidget())
+        place_floating(window, dock, index)
+        margin = 40 + 30 * index
+        assert viewport.adjusted(margin, margin, -margin, -margin).contains(dock.geometry())
+
+
+def test_what_the_user_leaves_is_kept_without_quitting(qtbot: QtBot, tmp_path: Path) -> None:
+    # Maintainer, 2026-12-14: sizes, modes and sides kept at once, in the
+    # workspace's arrangement, even if the program never quits normally.
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.Format.IniFormat)
+    window = roomy_window(qtbot, settings)
+    dialog = dialog_of(window)
+    dialog.set_mode("properties", STACK)
+    dialog.set_location("history", LEFT)
+    dialog.set_mode("layers", FLOAT)
+    settle(qtbot)
+    window.set_side_size(RIGHT, 380)
+    window.set_side_size(LEFT, 250)
+    window.layers_panel.resize(400, 500)
+    settle(qtbot)
+    assert (window.side_size(RIGHT), window.side_size(LEFT)) == (380, 250)
+    qtbot.waitUntil(lambda: not window.arrangement_watcher.timer.isActive())
+    settings.sync()
+    # No close: as if the program stopped here.
+    again = roomy_window(qtbot, settings)
+    assert again.arrangement_restored
+    assert again.side_size(RIGHT) == 380 and again.side_size(LEFT) == 250
+    assert again.palette_mode(again.properties_panel) == STACK
+    assert again.palette_location(again.history_panel) == LEFT
+    assert again.layers_panel.isFloating() and again.layers_panel.size().toTuple() == (400, 500)

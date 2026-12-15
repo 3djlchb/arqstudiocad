@@ -136,6 +136,7 @@ class QuietUi:
     #: The pages Interface Settings was opened at.
     interface_settings_shown: list[str] = field(default_factory=list)
     palettes_shown: int = 0
+    palette_pages: list[str] = field(default_factory=list)
 
     def choose_open_path(self) -> Path | None:
         self.asked.append("open")
@@ -274,6 +275,7 @@ class QuietUi:
         self.interface_settings_shown.append(page)
         return True
 
-    def show_palettes(self) -> bool:
+    def show_palettes(self, page: str = "") -> bool:
         self.palettes_shown += 1
+        self.palette_pages.append(page)
         return True

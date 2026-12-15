@@ -10,6 +10,7 @@ from arqstudiocad.i18n import SOURCE_LANGUAGE, available_languages
 from arqstudiocad.paths import portable_dir
 from arqstudiocad.product import APP_ID, APP_NAME, ORGANIZATION
 from arqstudiocad.renderer import CPU
+from arqstudiocad.tool_palettes import PALETTES_FILE
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QSettings
@@ -53,6 +54,19 @@ def sentinel_path() -> Path:
         location = QStandardPaths.StandardLocation.AppLocalDataLocation
         folder = Path(QStandardPaths.writableLocation(location))
     return folder / GPU_SENTINEL_FILE
+
+
+def custom_palettes_path() -> Path:
+    """Where the user's custom palettes are kept (ADR 0058 D8): beside the
+    INI file in portable mode, otherwise in the user's settings folder.
+    Requires the application and organization names to be set first."""
+    from PySide6.QtCore import QStandardPaths
+
+    folder = portable_dir()
+    if folder is None:
+        location = QStandardPaths.StandardLocation.AppConfigLocation
+        folder = Path(QStandardPaths.writableLocation(location))
+    return folder / PALETTES_FILE
 
 
 def qt_platform_for_gpu(
@@ -125,6 +139,11 @@ def run(language: str | None = None, safe_mode: bool = False) -> int:
     )
 
     apply_theme(app, as_theme(settings.value(THEME_SETTING)) or THEMES[0])
-    window = MainWindow(settings, safe_mode=safe_mode, sentinel=Sentinel(sentinel_path()))
+    window = MainWindow(
+        settings,
+        safe_mode=safe_mode,
+        sentinel=Sentinel(sentinel_path()),
+        palettes_file=custom_palettes_path(),
+    )
     window.show()
     return app.exec()

@@ -13,10 +13,10 @@ equally (ADR 0058 D3).
 The window reads them back as they are, so that a palette the user drags
 elsewhere with the mouse shows where it went."""
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from itertools import pairwise
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QTimer
 from PySide6.QtGui import QMouseEvent, QSinglePointEvent
 from PySide6.QtWidgets import QDockWidget, QMainWindow, QTabBar
 
@@ -201,14 +201,50 @@ class FixedSeparators(QObject):
         return super().eventFilter(watched, event)
 
 
+#: How long the palettes stay still before their arrangement is kept.
+KEEP_DELAY_MS = 500
+
+
+class ArrangementWatcher(QObject):
+    """Calls ``changed`` once the palettes watched stop moving, resizing,
+    opening or closing: what the user leaves is kept at once, not only
+    when the program quits (maintainer, 2026-12-14)."""
+
+    def __init__(self, parent: QObject, changed: Callable[[], None]) -> None:
+        super().__init__(parent)
+        self.timer = QTimer(self)
+        self.timer.setSingleShot(True)
+        self.timer.setInterval(KEEP_DELAY_MS)
+        self.timer.timeout.connect(changed)
+
+    def watch(self, dock: QDockWidget) -> None:
+        dock.installEventFilter(self)
+
+    def poke(self) -> None:
+        """Something changed: kept once all is still."""
+        self.timer.start()
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802 (Qt API)
+        if event.type() in (
+            QEvent.Type.Resize,
+            QEvent.Type.Move,
+            QEvent.Type.Show,
+            QEvent.Type.Hide,
+        ):
+            self.timer.start()
+        return super().eventFilter(watched, event)
+
+
 def place_floating(window: QMainWindow, dock: QDockWidget, index: int = 0) -> None:
     """Puts a palette just made floating over the viewport, each one a
     little lower and to the right of the one before."""
     central = window.centralWidget()
     area = central.geometry() if central is not None else window.rect()
-    width = max(dock.minimumSizeHint().width(), min(320, area.width()))
-    height = max(dock.minimumSizeHint().height(), min(420, area.height()))
-    corner = window.mapToGlobal(area.topLeft()) + QPoint(40 + 30 * index, 40 + 30 * index)
+    margin = 40 + 30 * index
+    # Inside the viewport, with the margin it starts at on every side.
+    width = max(dock.minimumSizeHint().width(), min(320, area.width() - 2 * margin))
+    height = max(dock.minimumSizeHint().height(), min(420, area.height() - 2 * margin))
+    corner = window.mapToGlobal(area.topLeft()) + QPoint(margin, margin)
     dock.setGeometry(QRect(corner, QSize(width, height)))
 
 

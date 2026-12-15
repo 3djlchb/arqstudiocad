@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pytest
+from docked_palettes import docked_palettes
 from PySide6.QtCore import QEvent, QPointF, QRect, QSettings, Qt
 from PySide6.QtGui import QColor, QEnterEvent, QMouseEvent, QPalette
 from PySide6.QtTest import QTest
@@ -28,7 +29,7 @@ def make_window(qtbot: QtBot, settings: QSettings | None = None) -> MainWindow:
     window.resize(1100, 700)
     window.show()
     qtbot.waitExposed(window)
-    return window
+    return docked_palettes(window)
 
 
 def drawing(window: MainWindow) -> QRect:

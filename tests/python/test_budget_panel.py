@@ -6,6 +6,7 @@ BUDGET (PRESUPUESTO) or its button in the Palettes group."""
 from pathlib import Path
 
 import pytest
+from docked_palettes import docked_palettes
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import QHeaderView, QTabBar
 from pytestqt.qtbot import QtBot
@@ -131,7 +132,7 @@ def window(qtbot: QtBot) -> MainWindow:
     w.resize(1100, 700)
     w.show()
     qtbot.waitExposed(w)
-    return w
+    return docked_palettes(w)
 
 
 def opened(window: MainWindow) -> CadDocument:
@@ -177,7 +178,7 @@ def _window_with(qtbot: QtBot, settings: QSettings) -> MainWindow:
     w.resize(1100, 700)
     w.show()
     qtbot.waitExposed(w)
-    return w
+    return docked_palettes(w)
 
 
 def _to_the_bottom(window: MainWindow) -> None:

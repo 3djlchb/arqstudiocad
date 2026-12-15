@@ -4,6 +4,7 @@ palettes, in both layouts (ADR 0015)."""
 from pathlib import Path
 
 import pytest
+from docked_palettes import docked_palettes
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import QDockWidget, QMainWindow
 from pytestqt.qtbot import QtBot
@@ -33,7 +34,7 @@ def make_window(qtbot: QtBot, settings: QSettings | None = None) -> MainWindow:
     window.resize(1100, 700)
     window.show()
     qtbot.waitExposed(window)
-    return window
+    return docked_palettes(window)
 
 
 def docks(window: MainWindow) -> list[QDockWidget]:
