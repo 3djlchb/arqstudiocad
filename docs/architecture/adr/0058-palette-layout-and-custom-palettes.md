@@ -133,7 +133,7 @@ As in AutoCAD, a tool can also be added by dragging onto the palette:
 - a block from the Blocks palette;
 - a command from the ribbon.
 
-Dragging comes in a later delivery (D9).
+Dragging comes in a later delivery (D9): delivery 3 (D14).
 
 ### D6 — Each custom palette is a palette *(maintainer)*
 
@@ -242,7 +242,7 @@ The Hatch tool is enabled with milestone 04.4 (Hatches).
   - Palettes are made with New, named in the name box, deleted with
     Delete and ordered by dragging them in the list. The window's tabs
     follow that order.
-  - Export… and Import… are there, disabled, until delivery 3.
+  - Export… and Import… are there, disabled, until delivery 3 (D14).
   - Each tool's row has its grip, its kind, its name and a ✕ that
     removes it.
   - The add list offers, by kind: the ribbon's commands, each once, by
@@ -313,6 +313,55 @@ before. The command line stays docked at the bottom.
   wide as it was, and the side can still be made wider or narrower.
   - Its contents are made no taller, never hidden. Qt holds a dock whose
     contents are hidden to its title's width.
+
+### D14 — Delivery 3, as built *(maintainer, 2026-12-14)*
+
+- **Dragging onto a palette.** What is dropped on a custom palette's dock
+  becomes its tools, put where it was dropped: before the tool under the
+  cursor, reading row by row, or last. The palette's file keeps them at
+  once.
+  - **A ribbon command.** A command button pressed and dragged out of the
+    ribbon makes a command tool, `^C^C_NAME`, named as the button.
+  - **A block of the Blocks palette.** It makes a block tool with the
+    block's source: empty for the drawing's own blocks, the template's
+    file, or the file a recent block came from. The drag now carries
+    that file; dropped on the drawing it works as before.
+  - **Objects of the drawing,** as AutoCAD's (maintainer). Pressed on a
+    selected object and dragged, the selection is dragged. Each object
+    makes one tool:
+    - a block reference makes a block tool, with its block, scale and
+      rotation, and the drawing's file as its source when the drawing is
+      saved. Run while that same drawing is in use, the tool inserts the
+      drawing's own block, unsaved changes included;
+    - another object makes a command tool with the command that draws it:
+      `LINE`, `CIRCLE`, `PLINE` for a polyline, `DIMLINEAR` for a rotated
+      dimension, and so on;
+    - an object with no such command here (a hatch, a solid, a radius
+      dimension before `DIMRADIUS`…) makes none. The status bar says how
+      many and which kinds.
+  - Only objects of the drawing in use make tools.
+  - The layer and the color of the object are kept with the tool, shown
+    greyed in its properties, and written to the file. They are used
+    once the core can set them for one command (D11).
+  - A drag starts only while a custom palette is open. Otherwise a press
+    on a selected object starts a window and a ribbon button clicks, as
+    before.
+  - Dropping a dragged selection on the drawing itself does nothing yet.
+    AutoCAD moves or copies it there; that is later.
+- **Export and Import,** in this file's own form (maintainer). AutoCAD's
+  `.xtp` waits for samples, on Windows (D8).
+  - Export offers *This Palette…* and *Group «name»…*: the palette chosen,
+    or the group chosen with its palettes. *All Palettes* exports every
+    palette and no group, since every user has that group already.
+  - Import adds each palette of the file as a new one, in the group shown,
+    as one made here. It never replaces anything: a name already used
+    gets a number, as *Walls (2)* (maintainer). The file's groups come as
+    new groups of the palettes added, named the same way.
+  - A file with no palette that can be read is refused and nothing
+    changes. Palettes of the file that cannot be read are counted and
+    left out.
+  - What the export or import did, or why it could not, is written under
+    the buttons.
 
 ## Consequences
 

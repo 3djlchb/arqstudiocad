@@ -2,15 +2,16 @@
 palette's view options say, icons only, icons with their names, or a list;
 a text tool a heading across, a separator a line. A click runs the tool.
 The same view shows the palette in its dock and in Palette Settings'
-preview."""
+preview. A command of the ribbon, a block of the Blocks palette or objects
+of the drawing dropped on a palette's dock become its tools there (D14)."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, QRect, QSize, Qt
-from PySide6.QtGui import QFont, QIcon
+from PySide6.QtCore import QMimeData, QPoint, QRect, QSize, Qt
+from PySide6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent, QFont, QIcon
 from PySide6.QtWidgets import (
     QDockWidget,
     QFrame,
@@ -40,6 +41,11 @@ from arqstudiocad.tool_palettes import (
 
 #: A tool's icon, by tool.
 IconOf = Callable[[Tool], QIcon]
+#: Whether a drag carries something a palette takes as tools.
+Takes = Callable[[QMimeData], bool]
+#: Something dropped on a palette: its id, the drag, the place among its
+#: tools it goes to.
+Dropped = Callable[[int, QMimeData, int], None]
 
 
 class FlowLayout(QLayout):
@@ -143,6 +149,8 @@ class ToolPaletteView(QWidget):
         #: The tools' buttons, in order: a text tool's and a separator's
         #: are None.
         self.buttons: list[QToolButton | None] = []
+        #: Each tool's widget, in order: its button, heading or line.
+        self.widgets: list[QWidget] = []
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
         #: What is shown, made anew for each palette shown.
@@ -163,6 +171,7 @@ class ToolPaletteView(QWidget):
         column.setContentsMargins(6, 6, 6, 6)
         column.setSpacing(4)
         self.buttons = []
+        self.widgets = []
         self.empty = None
         if palette is None or not palette.tools:
             self.empty = QLabel(tr("This palette has no tools yet."), self.body)
@@ -176,7 +185,9 @@ class ToolPaletteView(QWidget):
             if tool.kind in (TEXT, SEPARATOR):
                 row = None
                 self.buttons.append(None)
-                column.addWidget(self._divider(tool))
+                divider = self._divider(tool)
+                self.widgets.append(divider)
+                column.addWidget(divider)
                 continue
             if row is None:
                 holder = QWidget(self.body)
@@ -187,7 +198,20 @@ class ToolPaletteView(QWidget):
             button = self._button(tool, palette)
             row.addWidget(button)
             self.buttons.append(button)
+            self.widgets.append(button)
         column.addStretch(1)
+
+    def index_at(self, point: QPoint) -> int:
+        """Where a tool dropped at ``point`` (in this view) goes among the
+        tools: before the first one past it, reading row by row; last when
+        none is."""
+        for index, widget in enumerate(self.widgets):
+            rect = QRect(widget.mapTo(self, QPoint(0, 0)), widget.size())
+            if point.y() < rect.top():
+                return index
+            if point.y() <= rect.bottom() and point.x() < rect.center().x():
+                return index
+        return len(self.widgets)
 
     def _divider(self, tool: Tool) -> QWidget:
         if tool.kind == SEPARATOR:
@@ -231,9 +255,14 @@ class ToolPaletteDock(QDockWidget):
         icon_of: IconOf,
         run: Callable[[Tool], None],
         parent: QWidget | None = None,
+        takes: Takes | None = None,
+        dropped: Dropped | None = None,
     ) -> None:
         super().__init__(parent)
         self.palette_id = palette.id
+        self._takes = takes
+        self._dropped = dropped
+        self.setAcceptDrops(takes is not None and dropped is not None)
         self.setObjectName(f"tool_palette_{palette.id}")
         self.view = ToolPaletteView(icon_of, run)
         scroll = QScrollArea()
@@ -246,6 +275,28 @@ class ToolPaletteDock(QDockWidget):
     def set_palette(self, palette: ToolPalette) -> None:
         self.setWindowTitle(palette.name or tr("Untitled palette"))
         self.view.show_palette(palette)
+
+    # Dropping tools on it (D14)
+
+    def dragEnterEvent(self, event: QDragEnterEvent) -> None:  # noqa: N802 (Qt API)
+        self._consider(event)
+
+    def dragMoveEvent(self, event: QDragMoveEvent) -> None:  # noqa: N802 (Qt API)
+        self._consider(event)
+
+    def _consider(self, event: QDragMoveEvent) -> None:
+        if self._takes is not None and self._takes(event.mimeData()):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dropEvent(self, event: QDropEvent) -> None:  # noqa: N802 (Qt API)
+        if self._dropped is None or self._takes is None or not self._takes(event.mimeData()):
+            event.ignore()
+            return
+        event.acceptProposedAction()
+        at = self.view.mapFrom(self, event.position().toPoint())
+        self._dropped(self.palette_id, event.mimeData(), self.view.index_at(at))
 
 
 def command_of_tool(tool: Tool) -> str:
