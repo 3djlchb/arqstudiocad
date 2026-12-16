@@ -1,0 +1,90 @@
+The GPU's Shaded upload made cheap, on the reference machine,
+2026-12-15 (ADR 0057 D4, D8)
+
+LMDE 7, Linux 6.12.121, Intel Core i7-2600, GeForce GT 730 on nouveau,
+Mesa 25.0.7 (OpenGL 4.3), X11 (Cinnamon) at 1920 x 1080 and 60 Hz.
+Desktop idle, no browser. GPU care rules: the nouveau traps were counted
+before and after every GPU run, with no new one, and the monitor was
+kept on. There were no screen grabs. The shaded GPU test ran alone on
+the GT 730.
+
+Why: measured the same day (gpu-shaded.txt), the default renderer here,
+OpenGL on the GT 730, took 459 ms for a Shaded orbit step of 400 curved
+solids. The CPU took 109 ms. About 400 ms of each GPU step was the CPU
+building and uploading the vertices. The maintainer decided the same
+day to make that cheap.
+
+What changed (feature/gpu-shaded-upload), in arq-render only:
+- Indexed faces. Each face vertex is written once and the triangles are
+  drawn by index. Before, every triangle's three corners were written:
+  a curved solid's vertex is the corner of about six triangles.
+- Indices kept. They depend only on the faces, so an orbit keeps them
+  and uploads only the vertices. They are made again when the faces
+  change, or when a face's opacity does.
+- Bytes written once. The vertices are written straight into the bytes
+  uploaded, with no vector of vertices first and no packing afterwards.
+  The memory is kept from one build to the next.
+- Rounding as the CPU does it: the lit colors are rounded as +0.5 and a
+  cast, the way the CPU's pass rounds them, with no roundf.
+- Split across the cores. The face vertices are written in parts across
+  the cores (parts::each_part_into: each part writes its own stretch of
+  the output).
+- Draw order unchanged: opaque faces, wide lines, lines, then
+  translucent faces.
+
+How: floor-measure/scripts/orbit_shaded.py as in gpu-shaded.txt: a real
+1280 x 800 viewport, tools/shaded_measure.py's 400 curved solids from
+swiso in Shaded, 27 steps of 5 degrees, the first three dropped. The
+GPU is forced with ARQ_GPU_VIEWPORT=opengl. Main (9333d7b) and the
+branch (e181733) alternate on the GPU, three rounds, then each runs
+once on the CPU. Medians and p95, ms:
+
+                              main 9333d7b             branch e181733
+                           r1      r2      r3        r1      r2      r3
+  GPU orbit step, median 459.7   459.6   458.4     153.0   151.8   151.9
+  GPU orbit step, p95    472.5   465.0   460.2     154.8   153.9   154.3
+  Turn, median            61.2    61.5    61.0      61.1    61.0    61.1
+  Frame after a turn     398.2   397.4   396.7      91.2    90.5    90.4
+  Frame unchanged        128.8   128.8   128.8      88.3    88.2    88.2
+  First Shaded frame      3239    3230    3226      3029    2987    2979
+
+  On the CPU, once each: main step 108.1 ms, branch 108.0 ms. The CPU
+  path did not change, as it should not have.
+
+  Medians: a GPU orbit step 459.6 -> 151.9 ms (**0.33**). The frame
+  after a turn went 397.4 -> 90.5 ms. It is now within about 2 ms of
+  the frame drawn unchanged, so building and uploading the vertices
+  costs about 2 ms where it cost about 270. The unchanged frame itself
+  went 128.8 -> 88.2 ms. That is probably because, drawn by index, the
+  card can reuse a vertex it has just transformed instead of doing it
+  again for each of its triangles; this was not checked.
+
+Verdict: on the reference machine, Shaded on the GPU now takes 152 ms a
+step, a third of before. The CPU still does better here, at 108 ms. The
+GPU's step is the turn (61 ms, the same work for both renderers),
+plus the card drawing the triangles (88 ms). The card's part depends on
+the GT 730 under nouveau. Projecting the views on the GPU (ADR 0054)
+would not shorten it: the turn would go, but not the draw. Whether
+Automatic should prefer the CPU for the shaded styles on such a card is
+a question for the maintainer.
+
+Harnesses, kept outside the repository (SHA-256):
+  orbit_shaded.py          95b8858b055f99e7c7e7cc654cca715e7d632fe90a8f99ccd254917d77cd90cc
+  orbit_shaded_ab.sh       6711e6b77b7dee23fd112c341927a56216ad984e1fa9ed7202c38cd879d00df3
+
+Checks:
+- arq-render's tests pass on llvmpipe with ARQ_GPU_TESTS=require. The
+  GPU-against-CPU shading test also passes alone on the GT 730, with no
+  nouveau trap. It now has a glass box in front of opaque spheres:
+  translucent faces whose vertices come first but are drawn last.
+- New tests: a turn keeps the indices and rebuilds the same bytes as a
+  build from scratch; new faces make new indices; translucent faces are
+  indexed after the opaque ones, and all of them are opaque when
+  transparency is not shown; each part of each_part_into writes its own
+  stretch of the output.
+- Sabotage: indices without their run's base fail three tests, the GPU
+  one among them; translucent faces indexed first fail two.
+- cargo test --workspace on llvmpipe (1588 tests), the Python suite
+  offscreen (2435 passed, 3 skipped, the GPU viewport tests left out
+  under the care rules), cargo
+  fmt, clippy -D warnings, ruff and mypy are clean.
