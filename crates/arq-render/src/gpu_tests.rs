@@ -1097,4 +1097,26 @@ fn shades_what_the_cpu_shades(gpu: &mut GpuRenderer) {
     let (_, img) = both(gpu, &scene, &Camera::new(100, 100), DARK);
     assert_eq!(pixel(&img, 50, 49), [222, 222, 222], "under the top");
     assert_eq!(pixel(&img, 15, 49), WHITE, "beside the box");
+    // A glass box before an opaque sphere: its faces indexed after the
+    // sphere's, though its vertices come first, and blended over it.
+    let mut glass = CadDocument::new();
+    let (layer, _) = glass.create_layer("glass").unwrap();
+    glass.set_layer_transparency(layer, 50).unwrap();
+    let (front, _) = glass
+        .add_box(point(-10.0, -10.0, 0.0), point(10.0, 10.0, 10.0))
+        .unwrap();
+    glass.set_entity_layer(&[front], layer).unwrap();
+    glass.add_sphere(point(0.0, 0.0, 5.0), 6.0).unwrap();
+    glass.add_sphere(point(25.0, 25.0, 5.0), 8.0).unwrap();
+    for view in [View::Top, View::SwIso] {
+        let scene = Scene::build_styled(glass.document(), view, true);
+        let mut camera = Camera::new(120, 100);
+        camera.fit(scene.bounds().unwrap());
+        let case = format!("glass, {}", view.name());
+        let (cpu, img) = both(gpu, &scene, &camera, DARK);
+        let lit = assert_same(&cpu, &img, DARK, &[], &case);
+        assert!(lit > 600, "{case}: {lit} pixels drawn");
+        let compared = assert_same_shades(&cpu, &img, 3, &case);
+        assert!(compared > 300, "{case}: {compared} pixels compared");
+    }
 }

@@ -39,8 +39,31 @@ where
     T: Sync,
     R: Send,
 {
-    if parts <= 1 || items.len() <= 1 {
+    let slices = split(items, parts, weight);
+    if slices.len() == 1 {
         return vec![f(items)];
+    }
+    let f = &f;
+    thread::scope(|s| {
+        let rest: Vec<_> = slices[1..]
+            .iter()
+            .map(|&slice| s.spawn(move || f(slice)))
+            .collect();
+        let mut out = Vec::with_capacity(slices.len());
+        out.push(f(slices[0]));
+        out.extend(
+            rest.into_iter()
+                .map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e))),
+        );
+        out
+    })
+}
+
+/// `items` cut into at most `parts` consecutive slices of about the same
+/// `weight`, none empty unless `items` is.
+fn split<T>(items: &[T], parts: usize, weight: impl Fn(&T) -> usize) -> Vec<&[T]> {
+    if parts <= 1 || items.len() <= 1 {
+        return vec![items];
     }
     let parts = parts.min(items.len());
     let total: usize = items.iter().map(&weight).sum();
@@ -57,20 +80,46 @@ where
         }
     }
     slices.push(&items[start..]);
+    slices
+}
+
+/// `f` of consecutive slices of `items`, in `parts` parts of about the
+/// same `size`, each given its own stretch of `out`: `size` items of it an
+/// item, one after the other, as many as all of `items` take. Each part on
+/// its own thread, the first on this one.
+pub(crate) fn each_part_into<T, A>(
+    items: &[T],
+    parts: usize,
+    size: impl Fn(&T) -> usize,
+    out: &mut [A],
+    f: impl Fn(&[T], &mut [A]) + Sync,
+) where
+    T: Sync,
+    A: Send,
+{
+    let slices = split(items, parts, &size);
+    let mut rest = out;
+    let mut jobs = Vec::with_capacity(slices.len());
+    for slice in slices {
+        let n: usize = slice.iter().map(&size).sum();
+        let (here, after) = std::mem::take(&mut rest).split_at_mut(n);
+        jobs.push((slice, here));
+        rest = after;
+    }
     let f = &f;
+    let mut jobs = jobs.into_iter();
+    let Some((first, first_out)) = jobs.next() else {
+        return;
+    };
     thread::scope(|s| {
-        let rest: Vec<_> = slices[1..]
-            .iter()
-            .map(|&slice| s.spawn(move || f(slice)))
+        let rest: Vec<_> = jobs
+            .map(|(slice, out)| s.spawn(move || f(slice, out)))
             .collect();
-        let mut out = Vec::with_capacity(slices.len());
-        out.push(f(slices[0]));
-        out.extend(
-            rest.into_iter()
-                .map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e))),
-        );
-        out
-    })
+        f(first, first_out);
+        for h in rest {
+            h.join().unwrap_or_else(|e| std::panic::resume_unwind(e));
+        }
+    });
 }
 
 /// `f` of each band of `rows` rows of two row-major buffers, `a` with
@@ -144,6 +193,32 @@ mod tests {
     fn no_items_is_one_empty_part() {
         let got = each_part(&[] as &[u8], 4, |_| 1, <[u8]>::len);
         assert_eq!(got, vec![0]);
+    }
+
+    #[test]
+    fn parts_write_their_own_stretch_of_the_output() {
+        // Item k takes k + 1 places, each written with k.
+        let items: Vec<usize> = (0..50).collect();
+        let total: usize = items.iter().map(|k| k + 1).sum();
+        for parts in [1, 2, 3, 8, 100] {
+            let mut out = vec![usize::MAX; total];
+            each_part_into(
+                &items,
+                parts,
+                |k| k + 1,
+                &mut out,
+                |part, out| {
+                    let mut at = 0;
+                    for &k in part {
+                        out[at..at + k + 1].fill(k);
+                        at += k + 1;
+                    }
+                    assert_eq!(at, out.len(), "the part's stretch exactly");
+                },
+            );
+            let expected: Vec<usize> = items.iter().flat_map(|&k| vec![k; k + 1]).collect();
+            assert_eq!(out, expected, "{parts} parts");
+        }
     }
 
     #[test]
