@@ -318,6 +318,6 @@ table, drop-downs included, and the tabs' order is the user's:
 - Each delivery is checked at 1366 × 768 for no clipped group titles (brief
   §8).
 - These deliveries, #332 and #333 touch start-up, so they are measured on
-  the reference machine. That measurement is still pending for #332 and
-  #333.
+  the reference machine. #332 and #333 were measured there on 2026-12-07
+  ([report](../../testing/reference-machine/2026-12-07/ribbon-and-otrack.txt)).
 - When accepted, ADR 0015's status reads "amended by 0049".
