@@ -86,5 +86,5 @@ Checks:
   one among them; translucent faces indexed first fail two.
 - cargo test --workspace on llvmpipe (1588 tests), the Python suite
   offscreen (2435 passed, 3 skipped, the GPU viewport tests left out
-  under the care rules), cargo
-  fmt, clippy -D warnings, ruff and mypy are clean.
+  under the care rules), cargo fmt, clippy -D warnings, ruff and mypy
+  are clean.
