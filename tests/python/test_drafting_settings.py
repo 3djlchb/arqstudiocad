@@ -7,13 +7,12 @@ from pathlib import Path
 import pytest
 from PySide6.QtCore import QSettings
 from pytestqt.qtbot import QtBot
-from ui_fakes import QuietUi
+from ui_fakes import ASK_DRAFTING, QuietUi
 
 from arqstudiocad.drafting import Drafting, snaps_from_text, snaps_text
 from arqstudiocad.events import EventBus
 from arqstudiocad.i18n import set_language, tr
 from arqstudiocad.points import DEFAULT_SNAPS, SNAP_KEYS
-from arqstudiocad.ui import main_window as main_window_module
 from arqstudiocad.ui.drafting_settings_dialog import OBJECT_SNAP_TAB, DraftingSettingsDialog
 from arqstudiocad.ui.main_window import OSNAP_SETTING, SNAPS_SETTING, MainWindow
 
@@ -130,7 +129,7 @@ def opened(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Drafting, str]]:
         shown.append((drafting, tab))
         return True
 
-    monkeypatch.setattr(main_window_module, "ask_drafting_settings", ask)
+    monkeypatch.setattr(ASK_DRAFTING, ask)
     return shown
 
 

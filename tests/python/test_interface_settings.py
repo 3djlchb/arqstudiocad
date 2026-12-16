@@ -12,11 +12,11 @@ from PySide6.QtWidgets import QDialog
 from pytestqt.qtbot import QtBot
 from test_commands import FakeUi, harness
 from test_workspaces import make_window, ribbon
+from ui_fakes import ASK_INTERFACE
 
 from arqstudiocad.events import CommandCancelled
 from arqstudiocad.i18n import tr
 from arqstudiocad.ui import interface_settings_dialog as dialog_module
-from arqstudiocad.ui import main_window as main_window_module
 from arqstudiocad.ui.interface_settings_dialog import (
     RIBBON_TABS_PAGE,
     Choices,
@@ -311,7 +311,7 @@ def test_configuration_and_tools_open_it(qtbot: QtBot, monkeypatch: pytest.Monke
     def ask(*args: object) -> None:
         asked.append(str(args[5]))
 
-    monkeypatch.setattr(main_window_module, "ask_interface_settings", ask)
+    monkeypatch.setattr(ASK_INTERFACE, ask)
     window = MainWindow()
     qtbot.addWidget(window)
     shown = ribbon(window)
@@ -343,7 +343,7 @@ def test_the_choices_are_shown_remembered_and_reset(
     arrangements = {tab.name: tab_arrangement(tab) for tab in CAD.ribbon if tab.context is None}
     arrangements["home"] = placed_buttons(HOME, home)
     choices = Choices(order, arrangements)
-    monkeypatch.setattr(main_window_module, "ask_interface_settings", lambda *_: choices)
+    monkeypatch.setattr(ASK_INTERFACE, lambda *_: choices)
     ribbon(window).setCurrentIndex(1)  # Insert in front
     assert window.show_interface_settings()
     shown = ribbon(window)
@@ -372,7 +372,7 @@ def test_the_choices_are_shown_remembered_and_reset(
     default = Choices(
         DEFAULT, {tab.name: tab_arrangement(tab) for tab in CAD.ribbon if tab.context is None}
     )
-    monkeypatch.setattr(main_window_module, "ask_interface_settings", lambda *_: default)
+    monkeypatch.setattr(ASK_INTERFACE, lambda *_: default)
     assert window.show_interface_settings()
     assert settings.value(tab_order_setting("cad")) is None
     assert settings.value(tab_arrangement_setting("cad", "home")) is None
@@ -380,7 +380,7 @@ def test_the_choices_are_shown_remembered_and_reset(
     first = ribbon(window).tab_groups("home")[0].buttons[0]
     assert first.defaultAction() is window.command_actions[draw[0]]
     # Cancel changes nothing.
-    monkeypatch.setattr(main_window_module, "ask_interface_settings", lambda *_: None)
+    monkeypatch.setattr(ASK_INTERFACE, lambda *_: None)
     assert window.show_interface_settings()
     assert ribbon(window).tabs[0].name == "home"
 

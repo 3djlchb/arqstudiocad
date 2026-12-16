@@ -14,7 +14,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QDialog
 from pytestqt.qtbot import QtBot
 from test_point_input import from_origin, history, mouse, plan
-from ui_fakes import QuietUi
+from ui_fakes import ASK_DRAFTING, QuietUi
 
 from arqstudiocad.commands import Command
 from arqstudiocad.core import CadLine, CadUnits
@@ -36,7 +36,6 @@ from arqstudiocad.tracking import (
     Tracked,
     Tracker,
 )
-from arqstudiocad.ui import main_window as main_window_module
 from arqstudiocad.ui.drafting_settings_dialog import (
     OBJECT_SNAP_TAB,
     POLAR_TAB,
@@ -650,7 +649,7 @@ def test_the_polar_menu_opens_the_tab(window: MainWindow, monkeypatch: pytest.Mo
         opened.append(tab)
         return True
 
-    monkeypatch.setattr(main_window_module, "ask_drafting_settings", ask)
+    monkeypatch.setattr(ASK_DRAFTING, ask)
     bar = window.drafting_bar
     assert bar.polar_menu.actions()[-1] is bar.polar_settings_action
     bar.polar_settings_action.trigger()

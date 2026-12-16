@@ -17,6 +17,11 @@ from arqstudiocad.commands import (
 from arqstudiocad.core import CadBlockData, CadChangeSet, CadDocument, CadUnits
 from arqstudiocad.currencies import CurrencyRegister
 
+# Where a test puts its own answer for the settings windows: the main window
+# reads these functions from their modules when the window is opened.
+ASK_DRAFTING = "arqstudiocad.ui.drafting_settings_dialog.ask_drafting_settings"
+ASK_INTERFACE = "arqstudiocad.ui.interface_settings_dialog.ask_interface_settings"
+
 
 @dataclass
 class Zooms:

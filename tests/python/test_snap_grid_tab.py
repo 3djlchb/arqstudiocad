@@ -4,13 +4,12 @@ the status bar menus that open it."""
 
 import pytest
 from pytestqt.qtbot import QtBot
-from ui_fakes import QuietUi
+from ui_fakes import ASK_DRAFTING, QuietUi
 
 from arqstudiocad.core import CadGridSnap
 from arqstudiocad.drafting import Drafting
 from arqstudiocad.events import EventBus
 from arqstudiocad.i18n import set_language, tr
-from arqstudiocad.ui import main_window as main_window_module
 from arqstudiocad.ui.drafting_settings_dialog import (
     OBJECT_SNAP_TAB,
     SNAP_GRID_TAB,
@@ -298,7 +297,7 @@ def test_the_status_bar_menus_open_the_tab(
     window: MainWindow, monkeypatch: pytest.MonkeyPatch, switch: str
 ) -> None:
     asked = Asked(False)
-    monkeypatch.setattr(main_window_module, "ask_drafting_settings", asked)
+    monkeypatch.setattr(ASK_DRAFTING, asked)
     menu_switch = getattr(window, switch)
     assert menu_switch.menu.actions()[-1] is menu_switch.settings_action
     menu_switch.settings_action.trigger()
@@ -311,7 +310,7 @@ def test_ok_sets_the_drawing_s_snap_and_grid_without_an_edit(
     document = window.session.new_document()
     chosen = document.grid_snap.replace(snap=True, snap_spacing=(5.0, 5.0))
     asked = Asked(chosen)
-    monkeypatch.setattr(main_window_module, "ask_drafting_settings", asked)
+    monkeypatch.setattr(ASK_DRAFTING, asked)
     window.grid_switch.settings_action.trigger()
     assert asked.calls == [(SNAP_GRID_TAB, CadGridSnap())], "given the drawing's"
     assert document.grid_snap == chosen
@@ -323,6 +322,6 @@ def test_cancel_leaves_the_drawing_as_it_was(
     window: MainWindow, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     document = window.session.new_document()
-    monkeypatch.setattr(main_window_module, "ask_drafting_settings", Asked(False))
+    monkeypatch.setattr(ASK_DRAFTING, Asked(False))
     window.snap_switch.settings_action.trigger()
     assert document.grid_snap == CadGridSnap()

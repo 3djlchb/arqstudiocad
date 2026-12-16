@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QDialog
 from pytestqt.qtbot import QtBot
 from test_commands import FakeUi, harness
 from test_workspaces import make_window, with_bim
+from ui_fakes import ASK_INTERFACE
 
 from arqstudiocad.commands import CommandRegistry
 from arqstudiocad.commands.aliases import AliasRow, AliasSettings
@@ -19,7 +20,6 @@ from arqstudiocad.commands.builtin import builtin_registry
 from arqstudiocad.events import CommandCancelled, CommandStarted
 from arqstudiocad.i18n import current_language, set_language, tr
 from arqstudiocad.i18n import fold_name as fold
-from arqstudiocad.ui import main_window as main_window_module
 from arqstudiocad.ui.interface_settings_dialog import (
     ALIASES_PAGE,
     ALL,
@@ -310,7 +310,7 @@ def test_the_window_applies_keeps_and_forgets_the_aliases(
         asked.append(args)
         return Choices((), {}, mine)
 
-    monkeypatch.setattr(main_window_module, "ask_interface_settings", ask)
+    monkeypatch.setattr(ASK_INTERFACE, ask)
     window.runner.execute("ALIASEDIT")
     assert asked[-1] == (
         window,
@@ -326,11 +326,12 @@ def test_the_window_applies_keeps_and_forgets_the_aliases(
     assert window.runner.registry.find("L") is None
     again = make_window(qtbot, QSettings(path, QSettings.Format.IniFormat))
     assert again.runner.registry.alias_settings == mine, "kept for the next session"
-    monkeypatch.setattr(main_window_module, "ask_interface_settings", lambda *_: None)
+    monkeypatch.setattr(ASK_INTERFACE, lambda *_: None)
     again.show_interface_settings(ALIASES_PAGE)
     assert again.runner.registry.alias_settings == mine, "Cancel changes nothing"
     monkeypatch.setattr(
-        main_window_module, "ask_interface_settings", lambda *_: Choices((), {}, AliasSettings())
+        ASK_INTERFACE,
+        lambda *_: Choices((), {}, AliasSettings()),
     )
     again.show_interface_settings(ALIASES_PAGE)
     assert again.runner.registry.alias_settings == AliasSettings()

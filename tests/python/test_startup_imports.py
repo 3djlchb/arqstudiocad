@@ -1,0 +1,22 @@
+"""Start-up reads only what the first window needs: the settings windows'
+modules are read when they are first opened."""
+
+import subprocess
+import sys
+
+LATER = (
+    "arqstudiocad.ui.drafting_settings_dialog",
+    "arqstudiocad.ui.interface_settings_dialog",
+)
+
+
+def test_the_main_window_reads_the_settings_windows_only_when_opened() -> None:
+    probe = (
+        "import sys\n"
+        "import arqstudiocad.ui.main_window\n"
+        f"print(' '.join(m for m in {LATER!r} if m in sys.modules))\n"
+    )
+    shown = subprocess.run(
+        [sys.executable, "-c", probe], capture_output=True, text=True, check=True, timeout=120
+    )
+    assert shown.stdout.split() == []
