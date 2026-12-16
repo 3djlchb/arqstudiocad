@@ -7,6 +7,7 @@ import math
 
 import pytest
 from pytestqt.qtbot import QtBot
+from ribbon_groups import ribbon_groups
 from ui_fakes import QuietUi
 
 from arqstudiocad.commands import CommandContext, CommandRunner
@@ -198,11 +199,9 @@ def test_fillet_and_chamfer_in_spanish() -> None:
 def test_fillet_and_chamfer_are_in_the_modify_group_menu_and_toolbar(qtbot: QtBot) -> None:
     from PySide6.QtWidgets import QMenu, QToolBar
 
-    from arqstudiocad.ui.ribbon import RibbonGroupWidget
-
     window = MainWindow(ui=QuietUi())
     qtbot.addWidget(window)
-    groups = {g.group.name: g for g in window.findChildren(RibbonGroupWidget)}
+    groups = {g.group.name: g for g in ribbon_groups(window)}
     menus = {m.title(): m for m in window.menuBar().findChildren(QMenu)}
     for name, text in (("FILLET", "&Fillet"), ("CHAMFER", "C&hamfer")):
         action = window.command_actions[name]

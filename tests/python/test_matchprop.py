@@ -5,13 +5,13 @@ targets left, the dialog and the shared action."""
 import pytest
 from PySide6.QtWidgets import QMenu, QToolBar
 from pytestqt.qtbot import QtBot
+from ribbon_groups import ribbon_groups
 from test_trim import Harness
 from ui_fakes import QuietUi
 
 from arqstudiocad.core import CadApplication, CadColor
 from arqstudiocad.ui.main_window import MainWindow
 from arqstudiocad.ui.match_settings_dialog import MatchSettingsDialog
-from arqstudiocad.ui.ribbon import RibbonGroupWidget
 
 EVERY = (
     "Current active settings: Color Layer Linetype Linetype scale Lineweight"
@@ -138,7 +138,7 @@ def test_matchprop_action_is_shared_and_speaks_spanish(qtbot: QtBot) -> None:
     ui.view_for = window.viewport_for
     qtbot.addWidget(window)
     action = window.command_actions["MATCHPROP"]
-    groups = {g.group.name: g for g in window.findChildren(RibbonGroupWidget)}
+    groups = {g.group.name: g for g in ribbon_groups(window)}
     menus = {m.title(): m for m in window.menuBar().findChildren(QMenu)}
     assert action in menus["&Modify"].actions()
     assert action in [button.defaultAction() for button in groups["properties"].buttons]

@@ -13,6 +13,7 @@ from PySide6.QtGui import QDragLeaveEvent, QDragMoveEvent, QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QDockWidget, QMainWindow, QWidget
 from pytestqt.qtbot import QtBot
+from ribbon_groups import ribbon_groups
 from test_auto_hide import make_window
 from test_commands import FakeUi, harness
 from ui_fakes import QuietUi
@@ -37,7 +38,6 @@ from arqstudiocad.ui.palette_layout import (
     tab_order,
 )
 from arqstudiocad.ui.palettes_dialog import FAINT, MODE, NAME, TAG, PaletteSettingsDialog
-from arqstudiocad.ui.ribbon import RibbonGroupWidget
 
 
 def dialog_of(window: MainWindow) -> PaletteSettingsDialog:
@@ -71,7 +71,7 @@ def bar(dock: QDockWidget) -> PanelTitleBar:
 
 def test_the_view_tab_has_viewports_and_one_palettes_button(qtbot: QtBot) -> None:
     window = make_window(qtbot)
-    groups = {g.group.name: g for g in window.findChildren(RibbonGroupWidget)}
+    groups = {g.group.name: g for g in ribbon_groups(window)}
     assert groups["viewports"].title.text() == "Viewports"
     (button,) = groups["palettes"].buttons
     action = window.command_actions["PALETTES"]

@@ -8,6 +8,7 @@ from PySide6.QtCore import QEvent, QPointF, Qt
 from PySide6.QtGui import QKeyEvent, QKeySequence
 from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
+from ribbon_groups import ribbon_groups
 from test_commands import SELECT_OBJECTS
 from test_point_input import mouse, plan
 from ui_fakes import QuietUi
@@ -500,12 +501,10 @@ def test_esc_in_the_drawing_ends_an_editing_command(window: MainWindow, tmp_path
 def test_explode_is_in_the_modify_menu_ribbon_and_toolbar(window: MainWindow) -> None:
     from PySide6.QtWidgets import QMenu, QToolBar
 
-    from arqstudiocad.ui.ribbon import RibbonGroupWidget
-
     action = window.command_actions["EXPLODE"]
     assert action.text() == "E&xplode"
     assert any(action in menu.actions() for menu in window.menuBar().findChildren(QMenu))
-    groups = {g.group.name: g for g in window.findChildren(RibbonGroupWidget)}
+    groups = {g.group.name: g for g in ribbon_groups(window)}
     assert action in [b.defaultAction() for b in groups["modify"].buttons]
     toolbars = [bar for bar in window.findChildren(QToolBar) if action in bar.actions()]
     assert toolbars, "the Classic Modify toolbar"

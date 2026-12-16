@@ -8,6 +8,7 @@ import pytest
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QDialog, QDialogButtonBox
 from pytestqt.qtbot import QtBot
+from ribbon_groups import ribbon_groups
 from test_blocks import Harness
 from ui_fakes import QuietUi
 
@@ -16,7 +17,6 @@ from arqstudiocad.events import CommandCancelled
 from arqstudiocad.i18n import set_language
 from arqstudiocad.ui import units_dialog
 from arqstudiocad.ui.main_window import MainWindow
-from arqstudiocad.ui.ribbon import RibbonGroupWidget
 from arqstudiocad.ui.units_dialog import (
     DirectionDialog,
     UnitsDialog,
@@ -367,7 +367,7 @@ def test_file_offers_the_drawing_utilities(window: MainWindow) -> None:
 
 
 def test_the_manage_tab_has_a_drawing_group(window: MainWindow) -> None:
-    groups = {g.group.name: g for g in window.findChildren(RibbonGroupWidget)}
+    groups = {g.group.name: g for g in ribbon_groups(window)}
     drawing = groups["drawing"]
     assert drawing.group.commands == ("UNITS",) and "UNITS" in drawing.group.large
     (button,) = drawing.buttons

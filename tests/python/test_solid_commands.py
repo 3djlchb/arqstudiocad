@@ -11,6 +11,7 @@ from typing import cast
 import pytest
 from PySide6.QtWidgets import QMenu
 from pytestqt.qtbot import QtBot
+from ribbon_groups import ribbon_groups
 from test_commands import SELECT_OBJECTS, Harness, harness, regression_drawing
 from ui_fakes import QuietUi
 
@@ -19,7 +20,7 @@ from arqstudiocad.core import CadColor, CadDocument, CadMassProperties
 from arqstudiocad.events import CommandCancelled, CommandFinished, DocumentChanged
 from arqstudiocad.i18n import set_language
 from arqstudiocad.ui.main_window import MainWindow
-from arqstudiocad.ui.ribbon import Ribbon, RibbonGroupWidget
+from arqstudiocad.ui.ribbon import Ribbon
 
 CORPUS = Path(__file__).resolve().parents[2] / "target/corpus/libredwg"
 ATMOS = CORPUS / "2007/ATMOS-DC22S.dwg"
@@ -254,7 +255,7 @@ def test_massprop_is_in_the_3d_tab_and_the_tools_menu(qtbot: QtBot) -> None:
     ribbon = window.findChildren(Ribbon)[0]
     tabs = [ribbon.tabText(i) for i in range(ribbon.count()) if ribbon.isTabVisible(i)]
     assert tabs == ["Home", "Insert", "Annotate", "3D", "View", "Manage"]
-    groups = {g.group.name: g for g in window.findChildren(RibbonGroupWidget)}
+    groups = {g.group.name: g for g in ribbon_groups(window)}
     massprop = window.command_actions["MASSPROP"]
     assert [b.defaultAction() for b in groups["analysis"].buttons] == [massprop]
     assert groups["analysis"].title.text() == "Analysis"
@@ -349,10 +350,10 @@ def test_prismarect_in_spanish() -> None:
 def test_box_is_in_the_3d_tab_and_the_draw_menu(qtbot: QtBot) -> None:
     window = MainWindow(ui=QuietUi())
     qtbot.addWidget(window)
-    groups = {g.group.name: g for g in window.findChildren(RibbonGroupWidget)}
+    groups = {g.group.name: g for g in ribbon_groups(window)}
     box = window.command_actions["BOX"]
     assert groups["modeling"].buttons[0].defaultAction() is box
-    titles = [g.title.text() for g in window.findChildren(RibbonGroupWidget)]
+    titles = [g.title.text() for g in ribbon_groups(window)]
     assert titles.index("Modeling") + 2 == titles.index("Analysis")
     menus = {m.title(): m for m in window.menuBar().findChildren(QMenu)}
     assert box in menus["&Modeling"].actions()
@@ -406,7 +407,7 @@ def test_cuna_in_spanish_with_or_without_its_tilde() -> None:
 def test_wedge_is_beside_box(qtbot: QtBot) -> None:
     window = MainWindow(ui=QuietUi())
     qtbot.addWidget(window)
-    groups = {g.group.name: g for g in window.findChildren(RibbonGroupWidget)}
+    groups = {g.group.name: g for g in ribbon_groups(window)}
     actions = window.command_actions
     first_two = [b.defaultAction() for b in groups["modeling"].buttons][:2]
     assert first_two == [actions["BOX"], actions["WEDGE"]]
@@ -472,7 +473,7 @@ def test_cilindro_and_cono_in_spanish() -> None:
 def test_round_solids_follow_wedge(qtbot: QtBot) -> None:
     window = MainWindow(ui=QuietUi())
     qtbot.addWidget(window)
-    groups = {g.group.name: g for g in window.findChildren(RibbonGroupWidget)}
+    groups = {g.group.name: g for g in ribbon_groups(window)}
     actions = window.command_actions
     names = ["BOX", "WEDGE", "CYLINDER", "CONE"]
     shown = [b.defaultAction() for b in groups["modeling"].buttons]
@@ -528,7 +529,7 @@ def test_esfera_and_toroide_in_spanish() -> None:
 def test_all_six_primitives_in_the_modeling_group(qtbot: QtBot) -> None:
     window = MainWindow(ui=QuietUi())
     qtbot.addWidget(window)
-    groups = {g.group.name: g for g in window.findChildren(RibbonGroupWidget)}
+    groups = {g.group.name: g for g in ribbon_groups(window)}
     actions = window.command_actions
     names = ["BOX", "WEDGE", "CYLINDER", "CONE", "SPHERE", "TORUS", "EXTRUDE", "REVOLVE"]
     assert [b.defaultAction() for b in groups["modeling"].buttons] == [actions[n] for n in names]
@@ -966,12 +967,12 @@ def test_combining_in_spanish() -> None:
 def test_combining_is_in_the_3d_tab_and_the_modify_menu(qtbot: QtBot) -> None:
     window = MainWindow(ui=QuietUi())
     qtbot.addWidget(window)
-    groups = {g.group.name: g for g in window.findChildren(RibbonGroupWidget)}
+    groups = {g.group.name: g for g in ribbon_groups(window)}
     names = ("UNION", "SUBTRACT", "INTERSECT")
     actions = [window.command_actions[n] for n in names]
     assert [b.defaultAction() for b in groups["solid_editing"].buttons] == actions
     assert groups["solid_editing"].title.text() == "Solid Editing"
-    titles = [g.title.text() for g in window.findChildren(RibbonGroupWidget)]
+    titles = [g.title.text() for g in ribbon_groups(window)]
     at = titles.index("Modeling")
     assert titles[at : at + 3] == ["Modeling", "Solid Editing", "Analysis"]
     menus = {m.title(): m for m in window.menuBar().findChildren(QMenu)}

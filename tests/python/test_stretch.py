@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from pytestqt.qtbot import QtBot
+from ribbon_groups import ribbon_groups
 from test_modify_commands import Harness
 from test_selection import drag
 from test_selection_lasso import plan  # without the controls over the drawing
@@ -175,9 +176,8 @@ def test_mouse_crossing_reaches_the_command_and_the_ui(qtbot: QtBot, tmp_path: P
         window.runner.execute(line)
     assert document.get_entity(ids[0]).geometry == CadLine((0, 0), (110, 0))
     assert window.command_actions["STRETCH"].text() == "Stretc&h"
-    from arqstudiocad.ui.ribbon import RibbonGroupWidget
 
-    groups = [g for g in window.findChildren(RibbonGroupWidget) if g.group.name == "modify"]
+    groups = [g for g in ribbon_groups(window) if g.group.name == "modify"]
     assert any("STRETCH" in g.group.commands for g in groups)
 
 

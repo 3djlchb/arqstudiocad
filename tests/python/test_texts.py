@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from PySide6.QtCore import Qt
 from pytestqt.qtbot import QtBot
+from ribbon_groups import ribbon_groups
 from test_panels import property_item
 from ui_fakes import QuietUi
 
@@ -226,12 +227,12 @@ def test_properties_keep_formatted_mtext_read_only(window: MainWindow, tmp_path:
 def test_texts_are_in_the_annotate_tab_draw_menu_and_toolbar(window: MainWindow) -> None:
     from PySide6.QtWidgets import QMenu, QToolBar
 
-    from arqstudiocad.ui.ribbon import Ribbon, RibbonGroupWidget
+    from arqstudiocad.ui.ribbon import Ribbon
 
     single, multi = window.command_actions["TEXT"], window.command_actions["MTEXT"]
     assert (single.text(), multi.text()) == ("&Single Line Text", "&Multiline Text")
     menus = window.menuBar().findChildren(QMenu)
-    groups = {g.group.name: g for g in window.findChildren(RibbonGroupWidget)}
+    groups = {g.group.name: g for g in ribbon_groups(window)}
     # One button, Multiline Text, listing both (ADR 0061 D2).
     assert groups["text"].actions_shown() == [multi, single], "the Annotate tab's Text group"
     assert single not in [b.defaultAction() for b in groups["draw"].buttons]

@@ -349,6 +349,17 @@ class Overlay(QFrame):
         return contents
 
 
+#: The events :meth:`AutoHide.eventFilter` acts on.
+_WATCHED = frozenset(
+    {
+        QEvent.Type.MouseButtonPress,
+        QEvent.Type.Enter,
+        QEvent.Type.Leave,
+        QEvent.Type.Resize,
+    }
+)
+
+
 class AutoHide(QObject):
     """The pins of ``window``'s panels and the tabs of the unpinned ones."""
 
@@ -908,6 +919,10 @@ class AutoHide(QObject):
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802 (Qt API)
         kind = event.type()
+        # It sees every event of the application: the others are let go at
+        # once.
+        if kind not in _WATCHED:
+            return False
         if (
             kind == QEvent.Type.MouseButtonPress
             and isinstance(event, QMouseEvent)

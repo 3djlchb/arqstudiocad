@@ -3,11 +3,11 @@
 import pytest
 from PySide6.QtWidgets import QMenu, QToolBar
 from pytestqt.qtbot import QtBot
+from ribbon_groups import ribbon_groups
 from test_trim import Harness
 from ui_fakes import QuietUi
 
 from arqstudiocad.ui.main_window import MainWindow
-from arqstudiocad.ui.ribbon import RibbonGroupWidget
 
 
 def chosen() -> Harness:
@@ -114,7 +114,7 @@ def test_polar_action_shared_in_menu_ribbon_toolbar_and_spanish_catalog(qtbot: Q
     action = window.command_actions["ARRAYPOLAR"]
     menus = {m.title(): m for m in window.menuBar().findChildren(QMenu)}
     assert action in menus["&Modify"].actions()
-    groups = {g.group.name: g for g in window.findChildren(RibbonGroupWidget)}
+    groups = {g.group.name: g for g in ribbon_groups(window)}
     assert action in groups["modify"].actions_shown()
     assert any(action in bar.actions() for bar in window.findChildren(QToolBar))
     window.change_language("es")

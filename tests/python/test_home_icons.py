@@ -9,6 +9,7 @@ import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QToolButton
 from pytestqt.qtbot import QtBot
+from ribbon_groups import ribbon_groups
 from test_other_icons import OTHER_COMMANDS
 from ui_fakes import QuietUi
 
@@ -20,7 +21,6 @@ from arqstudiocad.ui.command_icons import (
     other_icon_files,
 )
 from arqstudiocad.ui.main_window import MainWindow
-from arqstudiocad.ui.ribbon import RibbonGroupWidget
 from arqstudiocad.ui.theme import THEMES
 
 #: Each command and its ribbon group's folder.
@@ -127,7 +127,7 @@ def test_they_follow_the_house_style(command: str) -> None:
 def test_the_ribbon_shows_them(qtbot: QtBot) -> None:
     window = MainWindow(ui=QuietUi())
     qtbot.addWidget(window)
-    groups = {g.group.name: g for g in window.findChildren(RibbonGroupWidget)}
+    groups = {g.group.name: g for g in ribbon_groups(window)}
 
     def button(group: str, name: str) -> QToolButton:
         found = groups[group]
