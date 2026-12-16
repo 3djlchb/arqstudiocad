@@ -609,13 +609,15 @@ class RibbonPage(QScrollArea):
     they are, so the ribbon never sets the window's width (small screens,
     ADR 0013 D5.8)."""
 
-    def __init__(self, page: QWidget) -> None:
+    def __init__(self, page: QWidget | None = None) -> None:
+        """``page``: its groups, or ``None`` until the tab is first shown."""
         super().__init__()
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setWidgetResizable(True)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        self.setWidget(page)
+        if page is not None:
+            self.setWidget(page)
 
     def _height(self) -> int:
         """The groups' height, and the scroll bar's while it shows."""
@@ -672,33 +674,57 @@ class Ribbon(QTabWidget):
         self.memory = memory if memory is not None else RibbonMemory()
         self._tab_groups: dict[str, list[RibbonGroupWidget]] = {}
         self._pages: dict[str, RibbonPage] = {}
+        self._arrangements: dict[str, Arrangement | None] = {}
+        # A tab's groups are made when it first comes to the front, or
+        # when they are asked for: most tabs are not opened at start-up,
+        # and making them all was most of the ribbon's cost then.
         for tab in discipline.ribbon:
-            arrangement = (arrangements or {}).get(tab.name)
-            self._pages[tab.name] = self._page(tab, arrangement)
+            self._arrangements[tab.name] = (arrangements or {}).get(tab.name)
+            self._pages[tab.name] = RibbonPage()
         #: The tabs as shown, in the user's order.
         self.tabs: tuple[RibbonTab, ...] = ()
         self._context: str | None = None
         self._folded = False
         self.tabBar().tabBarDoubleClicked.connect(self._on_double_click)
+        self.currentChanged.connect(self._fill_current)
         self.set_order(order)
 
     @property
     def groups(self) -> list[RibbonGroupWidget]:
         """Every tab's groups as shown, tab by tab in the discipline's
         order."""
-        return [group for tab in self.discipline.ribbon for group in self._tab_groups[tab.name]]
+        return [group for tab in self.discipline.ribbon for group in self._filled(tab.name)]
 
     def tab_groups(self, name: str) -> list[RibbonGroupWidget]:
         """Tab ``name``'s groups as shown."""
-        return list(self._tab_groups[name])
+        return list(self._filled(name))
+
+    def is_filled(self, name: str) -> bool:
+        """Whether tab ``name``'s groups have been made."""
+        return name in self._tab_groups
+
+    def _filled(self, name: str) -> list[RibbonGroupWidget]:
+        """Tab ``name``'s groups, made now if they were not yet."""
+        if name not in self._tab_groups:
+            tab = next(tab for tab in self.discipline.ribbon if tab.name == name)
+            page = self._pages[name]
+            # Each group translates itself as it is made.
+            page.setWidget(self._contents(tab, self._arrangements[name]))
+        return self._tab_groups[name]
+
+    def _fill_current(self, _index: int = -1) -> None:
+        """The tab in front made, if it was not yet."""
+        if 0 <= self.currentIndex() < len(self.tabs):
+            self._filled(self.tabs[self.currentIndex()].name)
 
     def set_arrangement(self, name: str, arrangement: Arrangement | None) -> None:
         """Shows tab ``name``'s buttons as ``arrangement`` places them
         (ADR 0055 D3), or as the discipline does for ``None``; the tab in
         front stays in front."""
-        tab = next(tab for tab in self.discipline.ribbon if tab.name == name)
         old = self._pages[name]
-        page = self._page(tab, arrangement)
+        self._arrangements[name] = arrangement
+        self._tab_groups.pop(name, None)
+        page = RibbonPage()
         self._pages[name] = page
         index = self.indexOf(old)
         if index >= 0:
@@ -710,10 +736,11 @@ class Ribbon(QTabWidget):
             self.blockSignals(False)
             self.retranslate()
             self.set_context(self._context)
+        self._fill_current()
         old.deleteLater()
 
-    def _page(self, tab: RibbonTab, arrangement: Arrangement | None) -> "RibbonPage":
-        """Tab ``tab``'s page, its groups side by side."""
+    def _contents(self, tab: RibbonTab, arrangement: Arrangement | None) -> QWidget:
+        """Tab ``tab``'s groups side by side."""
         shown = tab if arrangement is None else arranged_tab(tab, arrangement)
         page = QWidget()
         page.setObjectName(f"ribbon_tab_{tab.name}")
@@ -731,7 +758,7 @@ class Ribbon(QTabWidget):
             widgets.append(widget)
         row.addStretch(1)
         self._tab_groups[tab.name] = widgets
-        return RibbonPage(page)
+        return page
 
     def set_order(self, names: tuple[str, ...]) -> None:
         """Shows the tabs in the user's order (:func:`ordered_tabs`),
@@ -749,12 +776,15 @@ class Ribbon(QTabWidget):
         names_shown = [tab.name for tab in self.tabs]
         if current in names_shown:
             self.setCurrentIndex(names_shown.index(current))
+        self._fill_current()
 
     def retranslate(self) -> None:
         for index, tab in enumerate(self.tabs):
             self.setTabText(index, tab.title())
-        for group in self.groups:
-            group.retranslate()
+        # The tabs made so far: the others are translated as they are made.
+        for groups in self._tab_groups.values():
+            for group in groups:
+                group.retranslate()
 
     def set_context(self, context: str | None) -> None:
         """Shows the contextual tabs of ``context`` only, and brings the

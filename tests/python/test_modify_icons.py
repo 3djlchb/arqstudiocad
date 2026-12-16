@@ -12,11 +12,11 @@ from PySide6.QtGui import QImage, QPainter
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QToolBar, QToolButton
 from pytestqt.qtbot import QtBot
+from ribbon_groups import ribbon_groups
 from ui_fakes import QuietUi
 
 from arqstudiocad.ui.command_icons import command_icon, draw_icon_files, modify_icon_files
 from arqstudiocad.ui.main_window import MainWindow
-from arqstudiocad.ui.ribbon import RibbonGroupWidget
 from arqstudiocad.ui.theme import THEMES, Theme
 
 MODIFY_COMMANDS = [
@@ -125,7 +125,7 @@ def window(qtbot: QtBot) -> MainWindow:
 
 
 def test_the_ribbon_and_the_modify_menu_show_the_icons(window: MainWindow) -> None:
-    (modify,) = [g for g in window.findChildren(RibbonGroupWidget) if g.group.name == "modify"]
+    (modify,) = [g for g in ribbon_groups(window) if g.group.name == "modify"]
     assert modify.group.items() == set(MODIFY_COMMANDS)
     assert set(modify.actions_shown()) == {window.command_actions[c] for c in MODIFY_COMMANDS}
     for name, button in zip(modify.group.commands, modify.buttons, strict=True):

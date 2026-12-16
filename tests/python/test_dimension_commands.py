@@ -12,6 +12,7 @@ import pytest
 from PySide6.QtCore import QEvent
 from PySide6.QtWidgets import QMenu
 from pytestqt.qtbot import QtBot
+from ribbon_groups import ribbon_groups
 from test_point_input import mouse, plan
 from test_trim import Harness
 from ui_fakes import QuietUi
@@ -21,7 +22,6 @@ from arqstudiocad.dimensions import DimensionShape, rotation
 from arqstudiocad.i18n import set_language
 from arqstudiocad.ui.main_window import MainWindow
 from arqstudiocad.ui.overlay import Stroke
-from arqstudiocad.ui.ribbon import RibbonGroupWidget
 
 LOCATION = (
     "Specify dimension line location [Text(T)/Angle(A)/Horizontal(H)/Vertical(V)/Rotated(R)]:"
@@ -189,7 +189,7 @@ def test_the_viewport_draws_the_dimension_following_the_cursor(
     qtbot.waitExposed(window)
     viewport = plan(window, tmp_path)
     action = window.command_actions["DIMLINEAR"]
-    groups = {g.group.name: g for g in window.findChildren(RibbonGroupWidget)}
+    groups = {g.group.name: g for g in ribbon_groups(window)}
     menus = {m.title(): m for m in window.menuBar().findChildren(QMenu)}
     assert action in menus["Dime&nsion"].actions()
     assert window.command_actions["DIMALIGNED"] in menus["Dime&nsion"].actions()

@@ -6,6 +6,7 @@ import pytest
 from PySide6.QtCore import QEvent
 from PySide6.QtWidgets import QMenu, QToolBar
 from pytestqt.qtbot import QtBot
+from ribbon_groups import ribbon_groups
 from test_point_input import mouse, plan
 from test_trim import Harness
 from ui_fakes import QuietUi
@@ -13,7 +14,6 @@ from ui_fakes import QuietUi
 from arqstudiocad.core import CadArc, CadLine
 from arqstudiocad.events import DocumentChanged
 from arqstudiocad.ui.main_window import MainWindow
-from arqstudiocad.ui.ribbon import RibbonGroupWidget
 
 
 def test_break_pick_first_override_relative_input_and_atomic_undo() -> None:
@@ -105,7 +105,7 @@ def test_break_action_is_shared_and_viewport_clicks_answer_both_points(
     qtbot.waitExposed(window)
     viewport = plan(window, tmp_path)
     action = window.command_actions["BREAK"]
-    groups = {g.group.name: g for g in window.findChildren(RibbonGroupWidget)}
+    groups = {g.group.name: g for g in ribbon_groups(window)}
     menus = {m.title(): m for m in window.menuBar().findChildren(QMenu)}
     assert action in menus["&Modify"].actions()
     assert action in [button.defaultAction() for button in groups["modify"].buttons]

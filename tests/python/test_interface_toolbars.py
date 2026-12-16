@@ -12,10 +12,10 @@ from PySide6.QtWidgets import QDialog, QToolBar
 from pytestqt.qtbot import QtBot
 from test_commands import FakeUi, harness
 from test_workspaces import BIM, make_window, toolbars, with_bim
+from ui_fakes import ASK_INTERFACE
 
 from arqstudiocad.events import CommandCancelled
 from arqstudiocad.i18n import tr
-from arqstudiocad.ui import main_window as main_window_module
 from arqstudiocad.ui.interface_settings_dialog import (
     TOOLBARS_PAGE,
     Choices,
@@ -229,7 +229,8 @@ def test_ok_gives_the_toolbars_and_cancel_none(
 def test_more_commands_opens_the_page(qtbot: QtBot, monkeypatch: pytest.MonkeyPatch) -> None:
     asked: list[object] = []
     monkeypatch.setattr(
-        main_window_module, "ask_interface_settings", lambda *args: asked.append(args[5])
+        ASK_INTERFACE,
+        lambda *args: asked.append(args[5]),
     )
     window = MainWindow()
     qtbot.addWidget(window)
@@ -253,7 +254,7 @@ def test_the_window_shows_keeps_and_forgets_the_toolbars(
         given.append(args[-1])
         return Choices((), {}, None, mine)
 
-    monkeypatch.setattr(main_window_module, "ask_interface_settings", ask)
+    monkeypatch.setattr(ASK_INTERFACE, ask)
     window.show_interface_settings(TOOLBARS_PAGE)
     assert given == [default_toolbars(CAD)], "the toolbars as they are"
     assert shown(window.quick_access) == ["SAVE", None, "LINE"], "at once"
@@ -267,12 +268,11 @@ def test_the_window_shows_keeps_and_forgets_the_toolbars(
     given.clear()
     again.show_interface_settings(TOOLBARS_PAGE)
     assert given == [mine], "the dialog starts from the user's"
-    monkeypatch.setattr(main_window_module, "ask_interface_settings", lambda *_: None)
+    monkeypatch.setattr(ASK_INTERFACE, lambda *_: None)
     again.show_interface_settings(TOOLBARS_PAGE)
     assert shown(again.quick_access) == ["SAVE", None, "LINE"], "Cancel changes nothing"
     monkeypatch.setattr(
-        main_window_module,
-        "ask_interface_settings",
+        ASK_INTERFACE,
         lambda *_: Choices((), {}, None, default_toolbars(CAD)),
     )
     again.show_interface_settings(TOOLBARS_PAGE)

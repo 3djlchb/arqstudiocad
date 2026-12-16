@@ -9,6 +9,7 @@ import pytest
 from PySide6.QtCore import QEvent
 from PySide6.QtWidgets import QMenu, QToolBar
 from pytestqt.qtbot import QtBot
+from ribbon_groups import ribbon_groups
 from test_point_input import mouse, plan
 from test_trim import Harness
 from ui_fakes import QuietUi
@@ -18,7 +19,6 @@ from arqstudiocad.core import CadSpline
 from arqstudiocad.splines import SplineShape
 from arqstudiocad.ui.main_window import MainWindow
 from arqstudiocad.ui.overlay import Stroke
-from arqstudiocad.ui.ribbon import RibbonGroupWidget
 
 POINTS = [(0.0, 0.0), (3.0, 4.0), (7.0, 1.0), (9.0, 6.0)]
 TYPED = [f"{x:g},{y:g}" for x, y in POINTS]
@@ -179,7 +179,7 @@ def test_the_viewport_draws_the_spline_following_the_cursor(qtbot: QtBot, tmp_pa
     qtbot.waitExposed(window)
     viewport = plan(window, tmp_path)
     action = window.command_actions["SPLINE"]
-    groups = {g.group.name: g for g in window.findChildren(RibbonGroupWidget)}
+    groups = {g.group.name: g for g in ribbon_groups(window)}
     menus = {m.title(): m for m in window.menuBar().findChildren(QMenu)}
     assert action in menus["&Draw"].actions()
     assert action in [button.defaultAction() for button in groups["draw"].buttons]

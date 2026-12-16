@@ -21,6 +21,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QApplication, QMenu, QPushButton, QWidget
 from pytestqt.qtbot import QtBot
+from ribbon_groups import ribbon_groups
 from ui_fakes import QuietUi
 
 from arqstudiocad.commands import ClashChoice
@@ -44,7 +45,6 @@ from arqstudiocad.ui.blocks_panel import (
 )
 from arqstudiocad.ui.main_window import MainWindow
 from arqstudiocad.ui.panel_style import SELECTION_BACKGROUND, SELECTION_LINE
-from arqstudiocad.ui.ribbon import RibbonGroupWidget
 from arqstudiocad.ui.viewport import Viewport
 
 
@@ -111,7 +111,7 @@ def test_the_view_tab_button_toggles_the_palette_with_the_layers_focus(
     panel, action = window.blocks_panel, window.command_actions["BLOCKSPALETTE"]
     button = palette_button(window)
     assert button is action and button.isCheckable()
-    groups = {g.group.name: g for g in window.findChildren(RibbonGroupWidget)}
+    groups = {g.group.name: g for g in ribbon_groups(window)}
     (ribbon_button,) = groups["palettes"].buttons
     assert ribbon_button.defaultAction() is window.command_actions["PALETTES"]
     assert SELECTION_BACKGROUND in ribbon_button.styleSheet()
@@ -354,7 +354,7 @@ def test_the_insert_options_fold_and_speak_spanish(window: MainWindow) -> None:
 
 
 def test_the_palettes_group_holds_palette_settings_alone(window: MainWindow) -> None:
-    groups = {g.group.name: g for g in window.findChildren(RibbonGroupWidget)}
+    groups = {g.group.name: g for g in ribbon_groups(window)}
     shown = [b.defaultAction() for b in groups["palettes"].buttons]
     actions = window.command_actions
     # One button since 2026-12-14 (maintainer); each palette's command stays.

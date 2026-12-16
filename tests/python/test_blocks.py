@@ -8,6 +8,7 @@ from typing import Literal
 import pytest
 from PySide6.QtWidgets import QMessageBox, QWidget
 from pytestqt.qtbot import QtBot
+from ribbon_groups import ribbon_groups
 from ui_fakes import QuietUi
 
 from arqstudiocad.commands import CommandContext, CommandRunner
@@ -166,14 +167,14 @@ def window(qtbot: QtBot) -> MainWindow:
 def test_blocks_are_in_the_insert_tab_menus_and_toolbar(window: MainWindow) -> None:
     from PySide6.QtWidgets import QMenu, QToolBar
 
-    from arqstudiocad.ui.ribbon import Ribbon, RibbonGroupWidget
+    from arqstudiocad.ui.ribbon import Ribbon
 
     insert, block = window.command_actions["INSERT"], window.command_actions["BLOCK"]
     assert (insert.text(), block.text()) == ("&Insert Block…", "Create &Block…")
     ribbon = window.findChildren(Ribbon)[0]
     tabs = [ribbon.tabText(i) for i in range(ribbon.count()) if ribbon.isTabVisible(i)]
     assert tabs == ["Home", "Insert", "Annotate", "3D", "View", "Manage"]
-    groups = {g.group.name: g for g in window.findChildren(RibbonGroupWidget)}
+    groups = {g.group.name: g for g in ribbon_groups(window)}
     bedit = window.command_actions["BEDIT"]
     assert [b.defaultAction() for b in groups["block"].buttons] == [insert, block, bedit]
     menus = {m.title(): m for m in window.menuBar().findChildren(QMenu)}

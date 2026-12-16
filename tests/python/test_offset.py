@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from pytestqt.qtbot import QtBot
+from ribbon_groups import ribbon_groups
 from ui_fakes import QuietUi
 
 from arqstudiocad.commands import CommandContext, CommandRunner
@@ -374,13 +375,11 @@ def test_offset_in_spanish() -> None:
 def test_offset_is_in_the_modify_group_menu_and_toolbar(qtbot: QtBot) -> None:
     from PySide6.QtWidgets import QMenu, QToolBar
 
-    from arqstudiocad.ui.ribbon import RibbonGroupWidget
-
     window = MainWindow(ui=QuietUi())
     qtbot.addWidget(window)
     action = window.command_actions["OFFSET"]
     assert action.text() == "&Offset"
-    groups = {g.group.name: g for g in window.findChildren(RibbonGroupWidget)}
+    groups = {g.group.name: g for g in ribbon_groups(window)}
     assert action in [b.defaultAction() for b in groups["modify"].buttons]
     menus = {m.title(): m for m in window.menuBar().findChildren(QMenu)}
     assert action in menus["&Modify"].actions()

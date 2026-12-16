@@ -3,7 +3,6 @@ properties and history panels, language switch and About."""
 
 import math
 import os
-import platform
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from functools import partial
@@ -122,19 +121,8 @@ from arqstudiocad.ui.drafting_bar import (
     SnapSwitch,
     TransparencySwitch,
 )
-from arqstudiocad.ui.drafting_settings_dialog import (
-    OBJECT_SNAP_TAB,
-    POLAR_TAB,
-    SNAP_GRID_TAB,
-    ask_drafting_settings,
-)
 from arqstudiocad.ui.event_bridge import QtEventBridge
 from arqstudiocad.ui.history_panel import HistoryPanel
-from arqstudiocad.ui.interface_settings_dialog import (
-    RIBBON_TABS_PAGE,
-    ask_interface_settings,
-    default_order,
-)
 from arqstudiocad.ui.layers_panel import LayersPanel
 from arqstudiocad.ui.model_space import ModelSpace
 from arqstudiocad.ui.options_dialog import (
@@ -566,7 +554,7 @@ class MainWindow(QMainWindow):
             self.grid_switch.settings_action,
             self.snap_switch.settings_action,
         ):
-            settings_action.triggered.connect(lambda: self.show_drafting_settings(SNAP_GRID_TAB))
+            settings_action.triggered.connect(lambda: self.show_drafting_settings("snap_grid"))
         self.events.grid_snap_changed.connect(self._on_grid_snap_changed)
         self.events.viewports_changed.connect(self._on_viewports_changed)
         # Changing the viewports modifies the drawing (as AutoCAD).
@@ -581,7 +569,7 @@ class MainWindow(QMainWindow):
         self.addAction(self.drafting_bar.ortho_action)
         self.drafting_bar.settings_action.triggered.connect(lambda: self.show_drafting_settings())
         self.drafting_bar.polar_settings_action.triggered.connect(
-            lambda: self.show_drafting_settings(POLAR_TAB)
+            lambda: self.show_drafting_settings("polar")
         )
         # Isometric drafting (F5), after the tracking switches, as AutoCAD's.
         self.isodraft_switch = IsodraftSwitch(self.session, self.events)
@@ -1719,6 +1707,14 @@ class MainWindow(QMainWindow):
             for tab in discipline.ribbon
             if (arranged := self.workspaces.tab_arrangement(name, tab.name)) is not None
         }
+        # The dialog's module is read when it is first opened, not at
+        # start-up.
+        from arqstudiocad.ui.interface_settings_dialog import (
+            RIBBON_TABS_PAGE,
+            ask_interface_settings,
+            default_order,
+        )
+
         choices = ask_interface_settings(
             self,
             discipline,
@@ -1760,10 +1756,14 @@ class MainWindow(QMainWindow):
                 self.workspaces.set_toolbar_items(name, bar, mine)
         return True
 
-    def show_drafting_settings(self, tab: str = OBJECT_SNAP_TAB) -> bool:
+    def show_drafting_settings(self, tab: str = "object_snap") -> bool:
         """DSETTINGS, or a snap menu's settings item: the window, modal, at
-        ``tab``. From a menu it opens without ending the command running,
-        as AutoCAD's transparent 'DSETTINGS."""
+        ``tab`` (one of the dialog's ``*_TAB``). From a menu it opens without
+        ending the command running, as AutoCAD's transparent 'DSETTINGS."""
+        # The dialog's module is read when it is first opened, not at
+        # start-up.
+        from arqstudiocad.ui.drafting_settings_dialog import ask_drafting_settings
+
         document = self.session.active
         open_now = document is not None and document.is_open
         chosen = ask_drafting_settings(
@@ -2464,6 +2464,9 @@ class MainWindow(QMainWindow):
 
     def about_text(self) -> str:
         """Rich text for Help > About, credits taken from AUTHORS."""
+        # Read here, not at start-up: only this box needs it.
+        from platform import python_version
+
         parts = [
             f"<h3>{APP_NAME} {escape(_core.__version__)}</h3>",
             f"<p>{escape(tr('Open-source CAD for architecture and engineering.'))}</p>",
@@ -2473,7 +2476,7 @@ class MainWindow(QMainWindow):
                     "CAD core {core} · Qt {qt} · Python {python}",
                     core=_core.__version__,
                     qt=qVersion(),
-                    python=platform.python_version(),
+                    python=python_version(),
                 )
             )
             + "</p>",

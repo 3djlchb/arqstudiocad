@@ -3,6 +3,7 @@ Close, one undo step; its name in Spanish and its place in the interface.
 Every expected shape is worked out by hand."""
 
 from pytestqt.qtbot import QtBot
+from ribbon_groups import ribbon_groups
 from ui_fakes import QuietUi
 
 from arqstudiocad.commands import CommandContext, CommandRunner
@@ -130,13 +131,11 @@ def test_pline_in_spanish() -> None:
 def test_pline_is_in_the_draw_group_menu_and_toolbar(qtbot: QtBot) -> None:
     from PySide6.QtWidgets import QMenu, QToolBar
 
-    from arqstudiocad.ui.ribbon import RibbonGroupWidget
-
     window = MainWindow(ui=QuietUi())
     qtbot.addWidget(window)
     pline = window.command_actions["PLINE"]
     assert pline.text() == "&Polyline"
-    groups = {g.group.name: g for g in window.findChildren(RibbonGroupWidget)}
+    groups = {g.group.name: g for g in ribbon_groups(window)}
     draw = [b.defaultAction() for b in groups["draw"].buttons]
     assert draw[:2] == [window.command_actions["LINE"], pline], "right after Line"
     menus = {m.title(): m for m in window.menuBar().findChildren(QMenu)}

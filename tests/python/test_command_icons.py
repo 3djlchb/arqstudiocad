@@ -13,6 +13,7 @@ from PySide6.QtGui import QAction, QIcon, QImage, QPainter
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QGridLayout, QToolBar, QToolButton
 from pytestqt.qtbot import QtBot
+from ribbon_groups import ribbon_groups
 from ui_fakes import QuietUi
 
 from arqstudiocad.paths import icons_dir
@@ -133,7 +134,7 @@ def _position(group: RibbonGroupWidget, command: str) -> tuple[QToolButton, int,
 def test_the_draw_group_has_large_and_small_buttons_in_three_rows(window: MainWindow) -> None:
     """Open CAD Studio's Draw panel: Line, Polyline, Circle and Arc large,
     then Rectangle, Ellipse and Spline stacked in one column."""
-    (draw,) = [g for g in window.findChildren(RibbonGroupWidget) if g.group.name == "draw"]
+    (draw,) = [g for g in ribbon_groups(window) if g.group.name == "draw"]
     assert (ROWS, ROW_HEIGHT, LARGE_HEIGHT) == (3, 22, 70)
     for column, command in enumerate(["LINE", "PLINE", "CIRCLE", "ARC"]):
         button, row, at, span = _position(draw, command)
@@ -152,7 +153,7 @@ def test_the_draw_group_has_large_and_small_buttons_in_three_rows(window: MainWi
 def test_small_buttons_fill_columns_of_three_and_show_names_without_artwork(
     window: MainWindow,
 ) -> None:
-    (modify,) = [g for g in window.findChildren(RibbonGroupWidget) if g.group.name == "modify"]
+    (modify,) = [g for g in ribbon_groups(window) if g.group.name == "modify"]
     assert not modify.group.large, "Open CAD Studio's Modify panel: small buttons only"
     for index, command in enumerate(modify.group.commands):
         button, row, column, span = _position(modify, command)
@@ -163,7 +164,7 @@ def test_small_buttons_fill_columns_of_three_and_show_names_without_artwork(
 
 
 def test_small_buttons_after_a_large_one_share_the_next_column(window: MainWindow) -> None:
-    (block,) = [g for g in window.findChildren(RibbonGroupWidget) if g.group.name == "block"]
+    (block,) = [g for g in ribbon_groups(window) if g.group.name == "block"]
     assert block.group.commands[0] == "INSERT" and block.group.large == {"INSERT"}
     assert _position(block, "INSERT")[1:] == (0, 0, ROWS)
     assert _position(block, "BLOCK")[1:] == (0, 1, 1)
@@ -186,7 +187,7 @@ def test_a_large_button_after_small_ones_starts_its_own_column(qtbot: QtBot) -> 
 def test_every_group_is_three_rows_high_at_most(window: MainWindow) -> None:
     """Compact, as Open CAD Studio's: no group taller than a large button
     and its title."""
-    for group in window.findChildren(RibbonGroupWidget):
+    for group in ribbon_groups(window):
         grid = group.findChild(QGridLayout)
         assert grid is not None and grid.rowCount() <= ROWS, group.group.name
         assert grid.sizeHint().height() <= LARGE_HEIGHT, group.group.name

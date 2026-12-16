@@ -7,8 +7,9 @@ beside the cube."""
 
 import pytest
 from PySide6.QtGui import QFont
-from PySide6.QtWidgets import QToolButton
+from PySide6.QtWidgets import QToolButton, QWidget
 from pytestqt.qtbot import QtBot
+from ribbon_groups import ribbon_groups
 from test_commands import harness
 from test_view_cube import TOP_AXES
 from test_viewports_window import click, opened
@@ -129,8 +130,8 @@ def test_join_refuses_the_same_one_and_one_not_beside_it() -> None:
 # The ribbon
 
 
-def groups(window: object) -> dict[str, RibbonGroupWidget]:
-    return {g.group.name: g for g in window.findChildren(RibbonGroupWidget)}  # type: ignore[attr-defined]
+def groups(window: QWidget) -> dict[str, RibbonGroupWidget]:
+    return {g.group.name: g for g in ribbon_groups(window)}
 
 
 def test_the_view_tab_has_model_viewports_with_the_layouts_and_join(qtbot: QtBot) -> None:

@@ -10,6 +10,7 @@ import pytest
 from PySide6.QtCore import QEvent
 from PySide6.QtWidgets import QMenu, QToolBar
 from pytestqt.qtbot import QtBot
+from ribbon_groups import ribbon_groups
 from test_point_input import mouse, plan
 from test_trim import Harness
 from ui_fakes import QuietUi
@@ -17,7 +18,6 @@ from ui_fakes import QuietUi
 from arqstudiocad import ellipses
 from arqstudiocad.core import CadEllipse
 from arqstudiocad.ui.main_window import MainWindow
-from arqstudiocad.ui.ribbon import RibbonGroupWidget
 
 
 def drawn(h: Harness) -> tuple[tuple[float, float], tuple[float, float]]:
@@ -104,7 +104,7 @@ def test_the_viewport_draws_the_ellipse_following_the_cursor(qtbot: QtBot, tmp_p
     qtbot.waitExposed(window)
     viewport = plan(window, tmp_path)
     action = window.command_actions["ELLIPSE"]
-    groups = {g.group.name: g for g in window.findChildren(RibbonGroupWidget)}
+    groups = {g.group.name: g for g in ribbon_groups(window)}
     menus = {m.title(): m for m in window.menuBar().findChildren(QMenu)}
     assert action in menus["&Draw"].actions()
     assert action in [button.defaultAction() for button in groups["draw"].buttons]

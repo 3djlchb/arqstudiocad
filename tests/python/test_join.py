@@ -6,12 +6,12 @@ from math import pi
 import pytest
 from PySide6.QtWidgets import QMenu, QToolBar
 from pytestqt.qtbot import QtBot
+from ribbon_groups import ribbon_groups
 from test_trim import Harness
 from ui_fakes import QuietUi
 
 from arqstudiocad.core import CadArc, CadCircle, CadEllipse, CadSpline
 from arqstudiocad.ui.main_window import MainWindow
-from arqstudiocad.ui.ribbon import RibbonGroupWidget
 
 CANNOT_JOIN = "JOIN joins lines, arcs, elliptical arcs, splines and open polylines."
 
@@ -121,7 +121,7 @@ def test_join_action_is_shared_and_speaks_spanish(qtbot: QtBot) -> None:
     ui.view_for = window.viewport_for
     qtbot.addWidget(window)
     action = window.command_actions["JOIN"]
-    groups = {g.group.name: g for g in window.findChildren(RibbonGroupWidget)}
+    groups = {g.group.name: g for g in ribbon_groups(window)}
     menus = {m.title(): m for m in window.menuBar().findChildren(QMenu)}
     assert action in menus["&Modify"].actions()
     assert action in [button.defaultAction() for button in groups["modify"].buttons]

@@ -10,6 +10,7 @@ from PySide6.QtCore import QEvent, QPointF, Qt
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QApplication, QLabel, QMenu, QToolButton
 from pytestqt.qtbot import QtBot
+from ribbon_groups import ribbon_groups
 from test_commands import FakeUi, FakeView, harness, regression_drawing
 from test_selection import plan
 from ui_fakes import QuietUi
@@ -18,7 +19,6 @@ from arqstudiocad.core import CadApplication, CadView
 from arqstudiocad.events import CommandMessage
 from arqstudiocad.i18n import set_language
 from arqstudiocad.ui.main_window import MainWindow
-from arqstudiocad.ui.ribbon import RibbonGroupWidget
 from arqstudiocad.ui.viewport import Viewport
 from arqstudiocad.ui.viewport_menus import ViewPanel
 
@@ -179,7 +179,7 @@ def test_the_views_are_in_the_view_menu_and_the_ribbon(window: MainWindow) -> No
     assert titles[:3] == ["&Top", "&Bottom", "&Front"] and len(titles) == 10
     menus = {m.title(): m for m in window.menuBar().findChildren(QMenu)}
     assert views.menuAction() in menus["&View"].actions()
-    groups = {g.group.name: g for g in window.findChildren(RibbonGroupWidget)}
+    groups = {g.group.name: g for g in ribbon_groups(window)}
     # The ribbon's opens the viewport's view panel instead (ADR 0052 D5).
     (button,) = groups["views"].buttons
     assert button.defaultAction() is None and isinstance(button.menu(), ViewPanel)

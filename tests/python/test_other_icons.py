@@ -12,6 +12,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QMenu, QToolButton
 from pytestqt.qtbot import QtBot
+from ribbon_groups import ribbon_groups
 from ui_fakes import QuietUi
 
 from arqstudiocad.commands.views import VIEWS
@@ -26,7 +27,7 @@ from arqstudiocad.ui.command_icons import (
     view_icon_files,
 )
 from arqstudiocad.ui.main_window import MainWindow
-from arqstudiocad.ui.ribbon import Ribbon, RibbonGroupWidget
+from arqstudiocad.ui.ribbon import Ribbon
 from arqstudiocad.ui.theme import THEMES
 from arqstudiocad.workspaces import Discipline, RibbonGroup, RibbonTab
 
@@ -172,7 +173,7 @@ def test_the_ribbon_shows_them(qtbot: QtBot) -> None:
                 assert style != Qt.ToolButtonStyle.ToolButtonTextOnly, button.objectName()
             for action in group.actions_shown():
                 assert not action.icon().isNull(), action.text()
-    groups = {g.group.name: g for g in window.findChildren(RibbonGroupWidget)}
+    groups = {g.group.name: g for g in ribbon_groups(window)}
     settings = groups["interface"].buttons[0]
     assert isinstance(settings, QToolButton)
     assert settings.defaultAction() is window.command_actions["CUI"]
