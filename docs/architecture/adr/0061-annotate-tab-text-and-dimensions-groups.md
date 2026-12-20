@@ -1,6 +1,6 @@
-# 0061. The Text and Dimensions groups: buttons that remember, and a gear for a group's settings
+# 0061. The Text and Dimensions groups: buttons that remember, a group's panel, and a gear for its settings
 
-Date: 2026-12-15 · Status: Proposed (the maintainer's choices, 2026-12-15; the mockups on the canvas: the board "Cinta › Anotar › Cotas", to try, and the board "Iconos de los tipos de cota") · Builds on [0049](0049-ribbon-and-quick-access.md) D8 (drop-downs), amends [0059](0059-dimensions.md) D3's "Annotate tab" paragraph, and [0055](0055-interface-settings.md) (Interface Settings)
+Date: 2026-12-15, amended 2026-12-20 (D4's place, D7) · Status: Proposed (the maintainer's choices, 2026-12-15 and 2026-12-20; the mockups on the canvas: the board "Cinta › Anotar › Cotas", to try, and the board "Iconos de los tipos de cota") · Builds on [0049](0049-ribbon-and-quick-access.md) D8 (drop-downs), amends [0059](0059-dimensions.md) D3's "Annotate tab" paragraph, and [0055](0055-interface-settings.md) (Interface Settings)
 
 ## Context
 
@@ -21,9 +21,13 @@ Home it is a `menu:text` button listing Multiline Text and Single Line
 Text, in Annotate two plain buttons.
 
 Each group also has settings: text styles, dimension styles. Reaching them
-takes a trip to another tab or a command.
+takes a trip to another tab or a command. And some groups have more tools
+than fit in the ribbon's three rows: editing, finding and checking text;
+spacing, breaking and reassociating dimensions.
 
-The maintainer reviewed the mockups and decided (2026-12-15).
+The maintainer reviewed the mockups and decided (2026-12-15). On
+2026-12-20 the maintainer tried a panel under the group and the gear on
+the right of the group's name strip, and approved both.
 
 ## Decision
 
@@ -69,8 +73,10 @@ Linear. Each 0059 delivery adds its command to its row.
 
 ### D4 — A gear for the group's settings
 
-A small gear sits beside a group's name. It is 10 px, so the name strip
-keeps its height. A click opens that group's settings dialog.
+A small gear sits at the right end of a group's name strip, apart from
+the name and its ▾ (D7). It is 10 px, so the name strip keeps its height
+(maintainer, 2026-12-20; it was beside the name before). A click opens
+that group's settings dialog.
 - **First, as an experiment:** the Text group's gear opens **Text
   Settings**. It holds the current text style, its font, height, width
   factor and oblique angle, and Annotative, with a preview. In Home and in
@@ -101,6 +107,34 @@ The nine are Dimension (`DIM`), Angular, Radius, Diameter, Jogged, Arc
 Length, Ordinate, Baseline and Continue. Linear and Aligned keep theirs.
 The gear (D4) is drawn with its delivery.
 
+### D7 — A group's panel, under its name
+
+A group with more tools than fit in its three rows shows ▾ after its name
+(maintainer, 2026-12-20). The whole name and its ▾ are one button; a
+click opens the group's **panel**, a strip under the group, as wide as it
+needs. Another click on the name closes it, as do running a command from
+it, opening another panel or list, and changing tabs.
+- **What a panel holds.** The group's less used tools, in two columns,
+  each its name and, smaller, its command; and the group's current
+  settings that a list or a field sets in one step.
+- **Text** (Home and Annotate, the same panel): the current text style
+  and text height (`TEXTSIZE`), then Edit (`TEXTEDIT`), Find (`FIND`),
+  Spelling (`SPELL`), Justify (`JUSTIFYTEXT`), Scale (`SCALETEXT`) and
+  Change Case (`TCASE`). The style and height are those Text Settings
+  (D4) shows: a change in one shows in the other.
+- **Dimensions:** Space (`DIMSPACE`), Break (`DIMBREAK`), Reassociate
+  (`DIMREASSOCIATE`), Disassociate (`DIMDISASSOCIATE`), Override
+  (`DIMOVERRIDE`) and Update (`-DIMSTYLE` Apply).
+- **Groups without one,** such as Layers, show their name without ▾.
+- **A tool not made yet** is not shown, as in D3. A panel with nothing
+  made is not shown, and its group's name has no ▾. Each tool joins its
+  panel with its command.
+- **Its look is the house's own:** the ribbon's panel colors, an orange
+  top edge, no pin. The panel is a common ribbon idea; its drawing and
+  its gear are not AutoCAD's (D4).
+- **The classic layout** has no panels: the same commands are in its
+  menus and toolbars.
+
 ## Deliveries
 
 1. This ADR and the icons (D6).
@@ -110,6 +144,9 @@ The gear (D4) is drawn with its delivery.
 3. The gear and Text Settings (D4).
 4. The Dimensions group's layout (D3), with Linear and Aligned. The other
    types join their rows as ADR 0059 makes them.
+5. The group's panel (D7): the ▾ on the name strip and the panel, first
+   with Text's style and height; each tool joins its panel with its
+   command. The gear moves to the right with delivery 3.
 
 ## Consequences
 
@@ -120,6 +157,8 @@ The gear (D4) is drawn with its delivery.
 - A group's settings are one click away from its commands. Every settings
   dialog the gear opens must also have its command, for the keyboard and
   for the classic layout, which has no gear.
+- Less used tools stay one click from their group without widening the
+  ribbon; a panel grows with the commands, not the ribbon.
 - The icons are in the repository before their commands. Their mapping in
   `command_icons.py` is unused until each command exists. The style test
   checks them already.
