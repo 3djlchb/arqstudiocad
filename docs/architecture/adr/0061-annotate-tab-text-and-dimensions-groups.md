@@ -1,6 +1,6 @@
 # 0061. The Text and Dimensions groups: buttons that remember, a group's panel, and a gear for its settings
 
-Date: 2026-12-15, amended 2026-12-20 (D4's place, D7) · Status: Proposed (the maintainer's choices, 2026-12-15 and 2026-12-20; the mockups on the canvas: the board "Cinta › Anotar › Cotas", to try, and the board "Iconos de los tipos de cota") · Builds on [0049](0049-ribbon-and-quick-access.md) D8 (drop-downs), amends [0059](0059-dimensions.md) D3's "Annotate tab" paragraph, and [0055](0055-interface-settings.md) (Interface Settings)
+Date: 2026-12-15, amended 2026-12-20 (D4's place, D7) and 2026-12-21 (Text Styles) · Status: Proposed (the maintainer's choices, 2026-12-15, 2026-12-20 and 2026-12-21; the mockups on the canvas: the board "Cinta › Anotar › Cotas", to try, and the board "Iconos de los tipos de cota") · Builds on [0049](0049-ribbon-and-quick-access.md) D8 (drop-downs), amends [0059](0059-dimensions.md) D3's "Annotate tab" paragraph, and [0055](0055-interface-settings.md) (Interface Settings)
 
 ## Context
 
@@ -77,10 +77,30 @@ A small gear sits at the right end of a group's name strip, apart from
 the name and its ▾ (D7). It is 10 px, so the name strip keeps its height
 (maintainer, 2026-12-20; it was beside the name before). A click opens
 that group's settings dialog.
-- **First, as an experiment:** the Text group's gear opens **Text
-  Settings**. It holds the current text style, its font, height, width
-  factor and oblique angle, and Annotative, with a preview. In Home and in
-  Annotate it is the same dialog.
+- **First:** the Text group's gear opens **Text Styles**, the same
+  dialog as the `STYLE` command (Spanish `ESTILO`), in Home and in
+  Annotate. It was to be a smaller "Text Settings" as an experiment; on
+  2026-12-21 the maintainer chose the full manager, as AutoCAD's Text
+  Style dialog:
+  - **The drawing's styles** in a list, with New (a copy of the style
+    selected), Rename, Delete and Set Current. "Standard" cannot be
+    renamed or deleted; neither can a style from an external reference.
+    The current style and a style in use (by a text, a multiline text, an
+    attribute or a dimension style) cannot be deleted. A rename reaches
+    every text that names the style.
+  - **The selected style's settings:** its font, height (0 asks for one
+    each time), width factor (0.01 to 100), oblique angle (within ±85°)
+    and Annotative, with a preview, then Apply and Close.
+  - **What a change reaches is AutoCAD's.** A new font reaches every text
+    of the style, since a text names its style. The height, width factor
+    and oblique angle are copied into a single-line text when it is made,
+    so a change to them reaches the texts made after it; a multiline text
+    takes them from its style. A style of fixed height gives `TEXT` its
+    height, and `TEXT` does not ask it.
+  - **The fonts** are the system's TrueType fonts and the SHX fonts the
+    drawing names. The style keeps the font, and the preview shows it.
+    Texts are drawn in the built-in stroke font until the drawing's own
+    fonts arrive (milestone 04.7).
 - **Later:** Dimensions (dimension styles), Leaders and every group with
   settings get theirs.
 - **Groups without settings** have no gear.
@@ -120,7 +140,7 @@ it, opening another panel or list, and changing tabs.
 - **Text** (Home and Annotate, the same panel): the current text style
   and text height (`TEXTSIZE`), then Edit (`TEXTEDIT`), Find (`FIND`),
   Spelling (`SPELL`), Justify (`JUSTIFYTEXT`), Scale (`SCALETEXT`) and
-  Change Case (`TCASE`). The style and height are those Text Settings
+  Change Case (`TCASE`). The style and height are those Text Styles
   (D4) shows: a change in one shows in the other.
 - **Dimensions:** Space (`DIMSPACE`), Break (`DIMBREAK`), Reassociate
   (`DIMREASSOCIATE`), Disassociate (`DIMDISASSOCIATE`), Override
@@ -141,7 +161,15 @@ it, opening another panel or list, and changing tabs.
 2. The split button that remembers (D1) and the Text group in Home and
    Annotate (D2): done, `RibbonMemory` in `ui/ribbon.py`,
    kept under `workspace/<discipline>/ribbon_remembered`.
-3. The gear and Text Settings (D4).
+3. The gear and Text Styles (D4), in two pull requests:
+   - **3a**, the core and its Python API: the styles listed, made,
+     changed, renamed and deleted, the current style, each one undo step
+     named `STYLE`, and a new single-line text taking its style's width
+     factor, oblique angle and fixed height. A multiline text drawn with
+     its style's width and slant needs the style where text is laid out:
+     its own change.
+   - **3b**, the dialog, the `STYLE` command and the gear in Home and
+     Annotate.
 4. The Dimensions group's layout (D3), with Linear and Aligned. The other
    types join their rows as ADR 0059 makes them.
 5. The group's panel (D7): the ▾ on the name strip and the panel, first

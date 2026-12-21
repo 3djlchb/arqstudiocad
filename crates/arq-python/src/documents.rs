@@ -32,6 +32,7 @@ use crate::info::{
     CadBlockData, CadBlockInfo, CadCurrency, CadDimension, CadEntityInfo, CadLayerInfo,
     CadSolidMeasures,
 };
+use crate::text_styles::CadTextStyle;
 use crate::units::CadUnits;
 use crate::values::{
     CadArc, CadBounds2, CadCircle, CadColor, CadEllipse, CadGrip, CadLine, CadSnap, CadSpline,
@@ -2300,6 +2301,64 @@ impl CadDocument {
     /// Deletes a named view.
     fn delete_named_view(&self, name: &str) -> PyResult<CadChangeSet> {
         self.change(|cad| cad.delete_named_view(name))
+    }
+
+    /// The names of the drawing's text styles (ADR 0061 D4), by name,
+    /// ignoring case; the shape files of complex linetypes are not styles.
+    fn text_styles(&self) -> PyResult<Vec<String>> {
+        self.read(|cad| {
+            cad.document()
+                .text_styles()
+                .into_iter()
+                .map(|s| s.name)
+                .collect()
+        })
+    }
+
+    /// Text style `name`, ignoring case; None when the drawing has none.
+    fn text_style(&self, name: &str) -> PyResult<Option<CadTextStyle>> {
+        Ok(self
+            .read(|cad| cad.document().text_style(name))?
+            .map(CadTextStyle))
+    }
+
+    /// The current text style (TEXTSTYLE): new texts take it.
+    fn current_text_style(&self) -> PyResult<String> {
+        self.read(|cad| cad.document().current_text_style())
+    }
+
+    /// Whether a text, attribute or dimension style uses text style `name`.
+    fn text_style_in_use(&self, name: &str) -> PyResult<bool> {
+        self.read(|cad| cad.document().text_style_in_use(name))
+    }
+
+    /// Makes text style `name`, a copy of `like`'s settings or AutoCAD's
+    /// defaults; one undo step named STYLE, as are the four below.
+    #[pyo3(signature = (name, like = None))]
+    fn create_text_style(&self, name: &str, like: Option<&str>) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.create_text_style(name, like))
+    }
+
+    /// Sets text style `name`'s font, height, width factor, oblique angle
+    /// and Annotative from `style`; texts made before keep their own width
+    /// and slant, as AutoCAD's.
+    fn set_text_style(&self, name: &str, style: &CadTextStyle) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.set_text_style(name, &style.0))
+    }
+
+    /// Renames a text style, and the texts that name it with it.
+    fn rename_text_style(&self, old: &str, new: &str) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.rename_text_style(old, new))
+    }
+
+    /// Deletes a text style: not Standard, the current one or one in use.
+    fn delete_text_style(&self, name: &str) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.delete_text_style(name))
+    }
+
+    /// Makes a text style current (TEXTSTYLE).
+    fn set_current_text_style(&self, name: &str) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.set_current_text_style(name))
     }
 
     /// Creates a layer with AutoCAD's defaults; returns its id.

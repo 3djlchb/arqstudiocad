@@ -512,17 +512,21 @@ def text(ctx: CommandContext) -> CommandScript:
     the last, until an empty line (ADR 0022 D1). One undo step."""
     document = ctx.document()
     start = yield ctx.point(tr("Specify start point of text"))
-    height = yield ctx.distance(
-        tr("Specify height"),
-        base=start,
-        default=ctx.remembered.get(TEXT_HEIGHT, document.text_size),
+    # A style of fixed height gives it, and it is not asked (ADR 0061 D4).
+    height = _style_height(document) or (
+        yield ctx.distance(
+            tr("Specify height"),
+            base=start,
+            default=ctx.remembered.get(TEXT_HEIGHT, document.text_size),
+        )
     )
     rotation = yield ctx.angle(
         tr("Specify rotation angle of text"),
         base=start,
         default=ctx.remembered.get(TEXT_ROTATION, 0.0),
     )
-    ctx.remembered[TEXT_HEIGHT] = height
+    if not _style_height(document):
+        ctx.remembered[TEXT_HEIGHT] = height
     ctx.remembered[TEXT_ROTATION] = rotation
     # The next line starts this far below, across the reading direction.
     step = LINE_SPACING * height
@@ -543,7 +547,7 @@ def mtext(ctx: CommandContext) -> CommandScript:
     wrapped to the rectangle's width (ADR 0022 D6). Height, Justify and
     Rotation are options of the second corner. One undo step."""
     document = ctx.document()
-    height = ctx.remembered.get(TEXT_HEIGHT, document.text_size)
+    height = _style_height(document) or ctx.remembered.get(TEXT_HEIGHT, document.text_size)
     rotation = ctx.remembered.get(TEXT_ROTATION, 0.0)
     justify = ctx.remembered.get(MTEXT_JUSTIFY, "TL")
     first = yield ctx.point(tr("Specify first corner"))
@@ -590,6 +594,12 @@ def mtext(ctx: CommandContext) -> CommandScript:
     ctx.remembered[TEXT_HEIGHT] = height
     ctx.remembered[TEXT_ROTATION] = rotation
     ctx.remembered[MTEXT_JUSTIFY] = justify
+
+
+def _style_height(document: CadDocument) -> float:
+    """The current text style's fixed height; 0 when it asks for one."""
+    style = document.text_style(document.current_text_style())
+    return style.height if style is not None else 0.0
 
 
 def justification_label(key: str) -> str:

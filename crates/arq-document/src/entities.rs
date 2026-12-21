@@ -1453,7 +1453,8 @@ impl Document {
         let layer = self.current_layer_uncounted().name().to_owned();
         let style = self.current_text_style();
         let text = new_text(content, anchor, height, rotation, &layer, &style);
-        let drawn = self.drawn(text);
+        // The style's width factor and oblique angle, copied in (ADR 0061 D4).
+        let drawn = self.drawn(self.styled_text(text));
         let h = self.cad_mut().add_entity(drawn)?;
         self.sync_entity(h.value());
         Ok(h.value())
@@ -1558,17 +1559,6 @@ impl Document {
         let h = self.cad_mut().add_entity(drawn)?;
         self.sync_entity(h.value());
         Ok(h.value())
-    }
-
-    /// The current text style (TEXTSTYLE), or "Standard" when the drawing
-    /// lacks it.
-    fn current_text_style(&self) -> String {
-        let wanted = &self.cad().header.current_text_style_name;
-        if self.cad().text_styles.get(wanted).is_some() {
-            wanted.clone()
-        } else {
-            "Standard".to_owned()
-        }
     }
 
     /// Sets what is given of a text's content, height and rotation (world

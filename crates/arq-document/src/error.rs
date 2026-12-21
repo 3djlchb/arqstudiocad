@@ -107,6 +107,16 @@ pub enum DocumentError {
     InvalidViewName(String),
     /// The layer still has entities, so it cannot be deleted.
     LayerInUse(String),
+    /// No text style has this name (names ignore case).
+    TextStyleNotFound(String),
+    /// A text style with this name already exists (names ignore case).
+    TextStyleExists(String),
+    /// "Standard" and external styles cannot be renamed or deleted, nor
+    /// changed when external; the current style cannot be deleted.
+    ProtectedTextStyle(String),
+    /// A text, attribute or dimension style uses the text style, so it
+    /// cannot be deleted.
+    TextStyleInUse(String),
     /// A layer's own color must be an ACI index or RGB, not ByLayer/ByBlock.
     InvalidLayerColor,
     /// A layer linetype is not loaded in the drawing or is an entity-only mode.
@@ -222,6 +232,16 @@ impl fmt::Display for DocumentError {
             Self::ViewNotFound(name) => write!(f, "no view named {name:?}"),
             Self::ViewExists(name) => write!(f, "a view named {name:?} already exists"),
             Self::InvalidViewName(name) => write!(f, "{name:?} is not a valid view name"),
+            Self::TextStyleNotFound(name) => write!(f, "no text style named {name:?}"),
+            Self::TextStyleExists(name) => {
+                write!(f, "a text style named {name:?} already exists")
+            }
+            Self::ProtectedTextStyle(name) => {
+                write!(f, "text style {name:?} cannot be changed that way")
+            }
+            Self::TextStyleInUse(name) => {
+                write!(f, "text style {name:?} is in use and cannot be deleted")
+            }
             Self::LayerInUse(name) => write!(f, "layer {name:?} still has entities"),
             Self::InvalidLayerColor => {
                 write!(f, "a layer color must be a color index or RGB")
