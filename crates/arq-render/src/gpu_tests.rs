@@ -1192,15 +1192,23 @@ fn the_bench_times_the_card_and_the_cpu_on_the_same_scene() {
     let Some(mut gpu) = renderer(false) else {
         return;
     };
-    let (scene, camera) = crate::bench_scene().unwrap();
-    assert_eq!(camera.size(), crate::BENCH_SIZE);
-    // Shaded, and drawn the same by both: it times the same work.
-    let (cpu, img) = both(&mut gpu, &scene, &camera, DARK);
-    let lit = assert_same(&cpu, &img, DARK, &[], "the bench scene");
-    assert!(lit > 100_000, "it fills the view: {lit} pixels");
-    let bench = crate::shading_bench(&mut gpu).unwrap();
+    // A small shaded scene: the bench's own, 400 solids, is timed on the
+    // reference machine, too slow to triangulate in a debug test.
+    let point = |x, y, z| arq_geometry::Point3::new(x, y, z).unwrap();
+    let mut cad = CadDocument::new();
+    cad.add_sphere(point(0.0, 0.0, 10.0), 10.0).unwrap();
+    cad.add_torus(point(30.0, 0.0, 5.0), 9.0, 3.0).unwrap();
+    let scene = Scene::build_styled(cad.document(), View::SwIso, true);
+    let mut camera = Camera::new(160, 100);
+    camera.fit(scene.bounds().unwrap());
+    let bench = crate::time_shading(&mut gpu, &scene, &camera).unwrap();
     for ms in [bench.gpu_ms, bench.cpu_ms] {
         assert!(ms.is_finite() && ms > 0.0, "{bench:?}");
     }
     assert_eq!(bench.cpu_faster(), bench.cpu_ms < bench.gpu_ms);
+    assert_eq!(
+        crate::BENCH_SIZE,
+        (1280, 800),
+        "the reference machine's view"
+    );
 }

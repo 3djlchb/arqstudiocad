@@ -44,7 +44,9 @@ pub use aci::{aci_rgb, aci_rgb_on, luminance};
 pub use apparent::{Apparent, apparent_intersections};
 pub use camera::Camera;
 pub use gpu::GpuRenderer;
-pub use gpu_bench::{BENCH_SIZE, ShadingBench, bench_gpu_shading, bench_scene, shading_bench};
+pub use gpu_bench::{
+    BENCH_SIZE, ShadingBench, bench_gpu_shading, bench_scene, shading_bench, time_shading,
+};
 pub use gpu_probe::{
     GpuAdapterInfo, GpuBackend, GpuProbeResult, list_gpu_adapters, probe_gpu_adapter,
     probe_gpu_backend,

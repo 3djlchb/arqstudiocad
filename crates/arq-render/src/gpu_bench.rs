@@ -1,6 +1,12 @@
 //! Whether the CPU shades faster than a graphics card (ADR 0064 D2): a
-//! fixed shaded scene timed on both, the card's geometry already uploaded,
-//! as a frame is drawn while the cursor moves.
+//! fixed shaded scene timed on both, the card's geometry already uploaded.
+//!
+//! The scene is heavy on purpose: the 400 curved solids ADR 0057 D8 is
+//! measured with (`tools/shaded_measure.py`). A card's cost grows faster
+//! with the triangles than the CPU's: on the reference machine's GT 730
+//! the card drew 64 solids sooner than the CPU (12.9 against 17.7 ms) and
+//! 400 later (89 against 45 ms). Chosen on the heavy scene, a light
+//! drawing loses a few milliseconds where a heavy one gains tens.
 
 use std::time::Instant;
 
@@ -17,8 +23,9 @@ use crate::view::View;
 
 /// The scene's size in pixels: the reference machine's viewport.
 pub const BENCH_SIZE: (u32, u32) = (1280, 800);
-/// Solids along each side of the scene's square.
-const SIDE: u32 = 8;
+/// The scene's solids, and the distance between their centers.
+const SOLIDS: u32 = 400;
+const SPACING: f64 = 30.0;
 /// Frames drawn before the timed ones, and timed.
 const WARM: usize = 2;
 const TIMED: usize = 5;
@@ -39,22 +46,22 @@ impl ShadingBench {
     }
 }
 
-/// The fixed scene: spheres and boxes in a square, seen from the south-west
-/// in Shaded, filling the view.
+/// The fixed scene: [`SOLIDS`] curved solids in a square, sphere,
+/// cylinder, cone and torus in turn, as `tools/shaded_measure.py` makes
+/// them, seen from the south-west in Shaded, filling the view.
 pub fn bench_scene() -> Result<(Scene, Camera), String> {
     let point = |x, y, z| Point3::new(x, y, z).map_err(|e| e.to_string());
     let mut cad = CadDocument::new();
-    for i in 0..SIDE {
-        for j in 0..SIDE {
-            let (x, y) = (f64::from(i) * 12.0, f64::from(j) * 12.0);
-            if (i + j) % 2 == 0 {
-                cad.add_sphere(point(x, y, 5.0)?, 5.0)
-                    .map_err(|e| e.to_string())?;
-            } else {
-                cad.add_box(point(x - 4.0, y - 4.0, 0.0)?, point(x + 4.0, y + 4.0, 8.0)?)
-                    .map_err(|e| e.to_string())?;
-            }
-        }
+    let side = SOLIDS.isqrt();
+    for k in 0..SOLIDS {
+        let (x, y) = (f64::from(k % side) * SPACING, f64::from(k / side) * SPACING);
+        let added = match k % 4 {
+            0 => cad.add_sphere(point(x, y, 10.0)?, 10.0),
+            1 => cad.add_cylinder(point(x, y, 0.0)?, 8.0, 20.0),
+            2 => cad.add_cone(point(x, y, 0.0)?, 10.0, 3.0, 20.0),
+            _ => cad.add_torus(point(x, y, 5.0)?, 9.0, 3.0),
+        };
+        added.map_err(|e| e.to_string())?;
     }
     let scene = Scene::build_styled(cad.document(), View::SwIso, true);
     let mut camera = Camera::new(BENCH_SIZE.0, BENCH_SIZE.1);
@@ -62,17 +69,26 @@ pub fn bench_scene() -> Result<(Scene, Camera), String> {
     Ok((scene, camera))
 }
 
-/// Times [`bench_scene`] on `gpu` and on the CPU: the median of a few
-/// frames each, after a few untimed ones (the card's first frames upload
-/// the geometry and make the pipelines).
+/// Times [`bench_scene`] on `gpu` and on the CPU.
 pub fn shading_bench(gpu: &mut GpuRenderer) -> Result<ShadingBench, String> {
     let (scene, camera) = bench_scene()?;
+    time_shading(gpu, &scene, &camera)
+}
+
+/// Times `scene` as `camera` sees it on `gpu` and on the CPU: the median
+/// of a few frames each, after a few untimed ones (the card's first frames
+/// upload the geometry and make the pipelines).
+pub fn time_shading(
+    gpu: &mut GpuRenderer,
+    scene: &Scene,
+    camera: &Camera,
+) -> Result<ShadingBench, String> {
     let style = Style::default();
     let none = Overlay::default();
     let mut gpu_times = Vec::with_capacity(TIMED);
     for i in 0..WARM + TIMED {
         let start = Instant::now();
-        gpu.render(&scene, &camera, style, &none)?;
+        gpu.render(scene, camera, style, &none)?;
         if i >= WARM {
             gpu_times.push(start.elapsed().as_secs_f64() * 1000.0);
         }
@@ -80,7 +96,7 @@ pub fn shading_bench(gpu: &mut GpuRenderer) -> Result<ShadingBench, String> {
     let mut cpu_times = Vec::with_capacity(TIMED);
     for i in 0..WARM + TIMED {
         let start = Instant::now();
-        std::hint::black_box(render(&scene, &camera, style));
+        std::hint::black_box(render(scene, camera, style));
         if i >= WARM {
             cpu_times.push(start.elapsed().as_secs_f64() * 1000.0);
         }
