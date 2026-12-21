@@ -60,6 +60,7 @@ class QtUiServices:
         drafting_settings: Callable[[], bool] | None = None,
         interface_settings: Callable[[str], bool] | None = None,
         palettes: Callable[[str], bool] | None = None,
+        start_page: Callable[[], bool] | None = None,
     ) -> None:
         self._parent = parent
         self._views = views
@@ -68,6 +69,7 @@ class QtUiServices:
         self._drafting_settings = drafting_settings
         self._interface_settings = interface_settings
         self._palettes = palettes
+        self._start_page = start_page
         self._settings = settings
         self.last_folder = ""
 
@@ -328,6 +330,9 @@ class QtUiServices:
 
     def show_palettes(self, page: str = "") -> bool:
         return self._palettes is not None and self._palettes(page)
+
+    def show_start_page(self) -> bool:
+        return self._start_page is not None and self._start_page()
 
     def show_linetype_manager(
         self, document: CadDocument, report: Callable[[CadChangeSet], object]

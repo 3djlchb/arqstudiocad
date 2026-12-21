@@ -66,9 +66,10 @@ From the top:
 1. The application's name and icon. The name comes from
    `arqstudiocad.product` (`{app}` in `tr()`), never written in the page.
 2. **Open Files…**: the Open dialog, several files at once.
-3. **New Drawing**, a split button: a click starts a drawing from the
-   default template; its ▾ lists the templates (millimetres, metres,
-   inches, none) and **Browse Templates…**.
+3. **New Drawing**: `NEW`, an empty drawing, as today. Its ▾ with the
+   templates (millimetres, metres, inches, none) and **Browse Templates…**
+   comes once those templates exist, a delivery of its own (maintainer,
+   2026-12-21): today only a blocks library ships as a template.
 4. **Help and Support**: the manual or the help site, once they exist
    (D4); until then shown disabled, with a tooltip saying so.
 5. **What's New**: the release notes of the version installed, shipped
@@ -139,7 +140,7 @@ anew.
   wide. The columns and the list scroll vertically when they do not fit;
   nothing is cut.
 - **Focus order** (Tab): the document tab bar, Open Files, New Drawing,
-  its ▾, What's New, the check box, the search field, the two view
+  its ▾ (when it comes), What's New, the check box, the search field, the two view
   buttons, the recent files list. Disabled buttons are skipped.
 - **The recent files list** is one tab stop: the arrow keys move (up and
   down by a row in the grid), Home and End go to the ends, Enter opens,
@@ -150,17 +151,20 @@ anew.
 ## Deliveries
 
 1. The tab filling the window, the left column, the recent files list view
-   and the check box (D1, D2, D3 without previews, D4 empty, D6, D7).
+   and the check box (D1, D2, D3 without previews, D4 empty, D6, D7). The
+   pins are kept with the one list of recent drawings, so File › Open
+   Recent shows the pinned first too (ADR 0065 D2). The view buttons come
+   with the thumbnails.
 2. Previews: reading in the background and the thumbnails view (D3, D5).
 3. Writing the preview on save (D5).
 4. The manual, videos and references as each one exists (D4).
 
 ## Open questions
 
-- **New Drawing's click:** `NEW` with the default template, or a separate
-  `QNEW` as AutoCAD's, keeping `NEW` for the template dialog. To settle
-  against what `NEW` does today.
-- **Sizes:** "412 KB" (traditional units) or "412 KiB" (Qt's default).
+- **New Drawing's click:** settled (maintainer, 2026-12-21): `NEW` (alias
+  `QNEW`), an empty drawing, as it does today; the templates' ▾ later.
+- **Sizes:** settled (maintainer, 2026-12-21): "412 KB", traditional units
+  as Windows and AutoCAD show them, in the locale's decimals.
 - **What's New:** the release notes are not written yet; until they are,
   the button is disabled as Help is.
 - **Removing an entry** from the recent files (Delete, or the menu):

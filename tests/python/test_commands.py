@@ -276,6 +276,10 @@ class FakeUi:
         self.asked.append(f"palettes {page}".strip())
         return True
 
+    def show_start_page(self) -> bool:
+        self.asked.append("start page")
+        return True
+
 
 # The registry
 
