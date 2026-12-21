@@ -10,7 +10,7 @@ from functools import partial
 from html import escape
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QLocale, QObject, QPoint, QRect, QSettings, Qt, QTimer, qVersion
+from PySide6.QtCore import QLocale, QPoint, QRect, QSettings, Qt, QTimer, qVersion
 from PySide6.QtGui import (
     QAction,
     QActionGroup,
@@ -289,40 +289,43 @@ DEFAULT_PALETTE_LOCATIONS = {
 }
 
 
-class _LineFollows(QObject):
-    """Shows ``line`` while ``row`` shows: a hidden menu bar leaves no line."""
-
-    def __init__(self, line: QFrame, row: QWidget) -> None:
-        super().__init__(row)
-        self._line = line
-        line.setVisible(not row.isHidden())
-
-    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802 - Qt's name
-        if event.type() in (QEvent.Type.ShowToParent, QEvent.Type.HideToParent):
-            self._line.setVisible(event.type() == QEvent.Type.ShowToParent)
-        return False
-
-
-def top_rows(quick_access: QToolBar, menu_bar: QMenuBar) -> QWidget:
+class TopRows(QWidget):
     """The window's top rows, under the system's title bar (ADR 0049 D3, the
     ribbon brief §2): the quick access toolbar, then the menu bar, each
-    closed by a line as the approved mockup draws them. A hidden row takes
-    its line with it."""
-    rows = QWidget()
-    rows.setObjectName("top_rows")
-    layout = QVBoxLayout(rows)
-    layout.setContentsMargins(0, 0, 0, 0)
-    layout.setSpacing(0)
-    for row in (quick_access, menu_bar):
-        line = QFrame(rows)
-        line.setFrameShape(QFrame.Shape.HLine)
-        line.setFrameShadow(QFrame.Shadow.Plain)
-        line.setForegroundRole(QPalette.ColorRole.Mid)
-        line.setFixedHeight(1)
-        layout.addWidget(row)
-        layout.addWidget(line)
-        row.installEventFilter(_LineFollows(line, row))
-    return rows
+    closed by a line as the approved mockup draws them."""
+
+    def __init__(self, quick_access: QToolBar, menu_bar: QMenuBar) -> None:
+        super().__init__()
+        self.setObjectName("top_rows")
+        self.quick_access = quick_access
+        self.menu_bar = menu_bar
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        self.lines: list[QFrame] = []
+        for row in (quick_access, menu_bar):
+            line = QFrame(self)
+            line.setFrameShape(QFrame.Shape.HLine)
+            line.setFrameShadow(QFrame.Shadow.Plain)
+            line.setForegroundRole(QPalette.ColorRole.Mid)
+            line.setFixedHeight(1)
+            line.setVisible(not row.isHidden())
+            layout.addWidget(row)
+            layout.addWidget(line)
+            self.lines.append(line)
+
+    def show_rows(self, quick_access: bool, menu_bar: bool) -> None:
+        """Shows or hides each row with its line, and takes the new height
+        at once, not at Qt's next layout pass: the window's rows under them
+        move in the same step."""
+        for row, line, shown in zip(
+            (self.quick_access, self.menu_bar), self.lines, (quick_access, menu_bar), strict=True
+        ):
+            row.setVisible(shown)
+            line.setVisible(shown)
+        layout = self.layout()
+        if layout is not None:
+            layout.activate()
 
 
 class MainWindow(QMainWindow):
@@ -585,7 +588,7 @@ class MainWindow(QMainWindow):
         self.quick_access.hide()
         self._menu_bar = QMenuBar()
         self._menu_bar.setObjectName("menu_bar")
-        self.top_rows = top_rows(self.quick_access, self._menu_bar)
+        self.top_rows = TopRows(self.quick_access, self._menu_bar)
         self.setMenuWidget(self.top_rows)
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.tabs_strip)
         self.tabs_strip.hide()
@@ -2322,8 +2325,10 @@ class MainWindow(QMainWindow):
         Classic, the menu bar always, no quick access toolbar."""
         ribbon = layout == "ribbon"
         self.quick_access.show_menu_bar_state(self.session.menu_bar)
-        self.menuBar().setVisible(not ribbon or self.session.menu_bar)
-        self.quick_access.setVisible(ribbon)
+        self.top_rows.show_rows(ribbon, not ribbon or self.session.menu_bar)
+        window = self.layout()
+        if window is not None:
+            window.activate()
 
     def menuBar(self) -> QMenuBar:  # noqa: N802 - Qt's name
         """The menu bar, under the quick access toolbar: Qt's own would
