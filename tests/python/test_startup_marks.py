@@ -1,6 +1,6 @@
 """The start-up marks tool (tools/startup_marks.py): the recent lists it
-seeds, its medians, and one real start without a screen, every mark in
-order."""
+seeds, its medians, one real start without a screen, every mark in order,
+and the Recent Files list opened."""
 
 import importlib.util
 import json
@@ -9,6 +9,8 @@ import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
+
+import pytest
 
 TOOL = Path(__file__).resolve().parents[2] / "tools" / "startup_marks.py"
 
@@ -91,3 +93,69 @@ def test_one_start_without_a_screen_has_every_mark_in_order(tmp_path: Path) -> N
     # difference in binary floats is a hair over 0.05 (CI, 2026-12-21).
     assert result["medians"]["r"] == round(start["r"], 1)
     assert result["recent"] == 12 and result["platform"] == "offscreen"
+
+
+def test_the_recent_drawings_come_from_a_folder_by_name(tmp_path: Path) -> None:
+    tool = load_tool()
+    (tmp_path / "b").mkdir()
+    for name in ("b/Two.DWG", "one.dwg", "three.dxf", "notes.txt"):
+        (tmp_path / name).write_text("", encoding="ascii")
+    assert tool.drawings_in(tmp_path, 2) == [str(tmp_path / "one.dwg"), str(tmp_path / "three.dxf")]
+    assert len(tool.drawings_in(tmp_path, 3)) == 3
+    with pytest.raises(SystemExit, match="4 drawings asked for, 3"):
+        tool.drawings_in(tmp_path, 4)
+
+
+def test_the_list_summary_keeps_the_first_opening_apart() -> None:
+    tool = load_tool()
+
+    def opening(call: float, pictures: float | None, read: int) -> dict[str, object]:
+        return {
+            "call": call,
+            "shown": call + 5,
+            "pictures": pictures,
+            "pictures_read": read,
+            "rows": 10,
+        }
+
+    starts = [
+        {"recent_list": [opening(20.0, 200.0, 10), opening(10.0, None, 0), opening(12.0, None, 0)]},
+        {"recent_list": [opening(30.0, 260.0, 10), opening(14.0, None, 0)]},
+    ]
+    assert tool.list_summary(starts) == {
+        "first_call": 25.0,
+        "first_shown": 30.0,
+        "first_pictures": 230.0,
+        "again_call": 12.0,
+        "again_shown": 17.0,
+        "again_pictures": None,
+        "first_pictures_read": [10],
+        "again_pictures_read": [0],
+        "rows": [10],
+    }
+
+
+def test_the_recent_list_opened_without_a_screen(tmp_path: Path) -> None:
+    out = tmp_path / "marks.json"
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
+    env.pop("DISPLAY", None)
+    env.pop("WAYLAND_DISPLAY", None)
+    command = [sys.executable, str(TOOL), "--runs", "1", "--recent", "3", "--recent-list", "2"]
+    done = subprocess.run(
+        [*command, "--out", str(out)],
+        capture_output=True,
+        text=True,
+        timeout=300,
+        env=env,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    result = json.loads(out.read_text(encoding="utf-8"))
+    (start,) = result["starts"]
+    first, again = start["recent_list"]
+    for opening in (first, again):
+        assert opening["rows"] == 3
+        assert 0 < opening["call"] <= opening["shown"], opening
+    # Tiny DXF files keep no preview: nothing to read.
+    assert first["pictures_read"] == again["pictures_read"] == 0
+    assert result["recent_list_medians"]["rows"] == [3]

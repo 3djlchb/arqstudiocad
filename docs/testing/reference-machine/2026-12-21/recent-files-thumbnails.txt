@@ -1,0 +1,75 @@
+Recent Files with thumbnails (PR #469, ADR 0065 delivery 2) on the
+reference machine, 2026-12-21
+
+LMDE 7, Linux 6.12.122, Intel Core i7-2600, GeForce GT 730 on nouveau,
+Mesa 25.0.7 (OpenGL 4.3), X11 (Cinnamon) at 1920 x 1080 and 60 Hz.
+Freshly rebooted; desktop idle; no browser; Claude Desktop not started.
+The load was under 2 before the series. GPU care rules: the nouveau traps
+were counted before and after every run, with no new one (0 at the start
+of the boot, 0 at the end), and the monitor was kept on. There were no
+screen grabs.
+
+Why: #469 gives the quick access toolbar's Recent Files list a thumbnail
+per row and a larger preview. The development side measured opening the
+list with a worse ratio (first time 14.9 -> 19.8 ms, again 12.9 -> 21.1)
+and asked for the reference machine.
+
+Builds: main before #469 (327ef4f) and main with it (52cb3b0, the merge of
+a549ae8), each built with `uv sync`. The renderer is Automatic: OpenGL
+on the GT 730 in every start, the viewport's first frame on the GPU.
+
+How: tools/startup_marks.py as in this pull request (SHA-256
+27530252b5838ef69e1a1e6f364b0a710cd0e8509f57b83c849dd39b51371df5), run by
+floor-measure/scripts/recent_list_series.sh
+(9608e55a18afd8922685a9bba481f2ae2ac85fd2f43b30239d0b484ca02bed23):
+
+    startup_marks.py --runs 5 --startup 1 --recent 10 \
+        --recent-from <the Autodesk sample drawings> --recent-list 6
+
+- 10 recent drawings: Autodesk's public sample DWG files, the first 10 by
+  name, read where they are. Each keeps a preview.
+- Each start opens the list 6 times once it has settled, closing it in
+  between. The first opening reads the pictures; the next five find them
+  kept.
+- Three rounds alternated, 5 starts each: 15 first openings and 75 later
+  ones per build.
+
+ms; medians of the three rounds' medians:
+
+                                   before     with #469   ratio
+  Start-up, STARTUP 1:
+    window shown (a)                793.1      791.9      0.998
+    window responds (r)             901.3      899.9      0.998
+    first viewport frame (v)       1240.2     1234.4      0.995
+  Opening the list, first time:
+    the call returns                 56.1       54.4      0.97
+    the list painted                 64.3       73.2      1.14
+    the last picture read              -       100.9        -
+  Opening the list again:
+    the call returns                 55.6       60.7      1.09
+    the list painted                 62.2       68.4      1.10
+
+  Rounds, the list painted the first time: before 66.8 / 59.8 / 64.3;
+  with #469 73.2 / 81.5 / 63.3. Again: before 62.5 / 41.5 / 62.2; with
+  #469 67.7 / 71.2 / 68.4.
+
+  - Start-up does not change: within 2 ms, the noise.
+  - All 10 pictures are read at every first opening, and none at the
+    later ones. The last one arrives about 28 ms after the list paints
+    (101 ms from the click). In one first opening of 15 the last picture
+    came at 304 ms, the files perhaps not yet in the disk cache.
+  - The list shows about 9 ms later the first time (1.14) and 6 ms later
+    after that (1.10). The first time the cost is in the paint after the
+    call: 8 ms before, 19 ms with #469. The call itself is no slower. The
+    later openings' extra is in the call, probably filling the 10 rows
+    with their thumbnails (not profiled).
+  - Both builds take most of the time in the call itself, about 55 ms on
+    this machine: the menu and its rows laid out. That was already the
+    case before #469.
+  - The individual first openings spread widely: 39-70 ms before and
+    45-104 ms with #469.
+
+The ratios are smaller than on the development side (1.33 and 1.64).
+Every opening shows its list within about 70 ms and its pictures within
+about 100 ms: under a tenth of a second on the floor. No change is
+needed for #469.

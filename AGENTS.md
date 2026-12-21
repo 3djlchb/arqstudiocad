@@ -49,7 +49,7 @@ cargo deny check                               # dependency licenses + advisorie
 tools/new_worktree.ps1 <topic>                 # a task's own working copy (or .sh)
 bash tools/check_cpu_floor.sh                  # Linux/WSL + Intel SDE, before a release: tests on the floor CPU
 uv run python tools/gpu_viewport_check.py     # on a machine to try: the GPU viewport, timed and compared with the CPU
-uv run python tools/startup_marks.py          # start-up and the Start tab timed, marks as JSON (offscreen too)
+uv run python tools/startup_marks.py          # start-up, the Start tab and Recent Files timed, marks as JSON (offscreen too)
 ```
 
 One-time setup: `cargo install cargo-deny --locked` and `uv run pre-commit install`.
