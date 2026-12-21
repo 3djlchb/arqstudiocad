@@ -181,6 +181,9 @@ class WorkspaceSwitcher:
         #: Called after an arrangement is restored, and before a reset.
         self.after_restore: list[Callable[[], None]] = []
         self.before_reset: list[Callable[[], None]] = []
+        #: Called before another workspace or layout is shown, before the
+        #: current arrangement is saved (the start page gives it back).
+        self.before_show: list[Callable[[], None]] = []
         #: Called with the layout once a workspace is shown or reset: what
         #: the window shows only in one layout follows it (the quick access
         #: toolbar, the hidden menu bar; ADR 0049 D3, D5).
@@ -251,6 +254,8 @@ class WorkspaceSwitcher:
         )
         if chosen == self.discipline and new_layout == self.layout:
             return
+        for hook in self.before_show:
+            hook()
         self.save_state()
         widgets = self._widgets(chosen)
         for name, built in self._built.items():

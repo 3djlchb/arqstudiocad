@@ -451,6 +451,14 @@ def toolbar(ctx: CommandContext) -> CommandScript:
     yield
 
 
+def start_page(ctx: CommandContext) -> CommandScript:
+    """STARTPAGE (ADR 0063 D1): opens the Start tab, or brings it forward."""
+    if ctx.ui is None or not ctx.ui.show_start_page():
+        raise CommandCancelledError(tr("The start page is not available here."))
+    return
+    yield
+
+
 def palettes(ctx: CommandContext) -> CommandScript:
     """PALETTES (maintainer, 2026-12-14): Active Palettes, the View tab's
     Palettes button, every palette with a box that opens or closes it."""
@@ -528,6 +536,7 @@ BUILTIN_COMMANDS = (
     Command("PALETTES", palettes, repeat=False),
     Command("CUSTOMIZE", customize, repeat=False),
     Command("MENUBAR", menubar),
+    Command("STARTPAGE", start_page, repeat=False),
     Command("IDPOINT", id_, ("ID",)),
     Command("DISTANCE", dist, ("DI", "DIST")),
 )

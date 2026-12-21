@@ -146,4 +146,5 @@ def run(language: str | None = None, safe_mode: bool = False) -> int:
         palettes_file=custom_palettes_path(),
     )
     window.show()
+    window.start_up()
     return app.exec()

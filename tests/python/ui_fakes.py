@@ -289,3 +289,6 @@ class QuietUi:
         self.palettes_shown += 1
         self.palette_pages.append(page)
         return True
+
+    def show_start_page(self) -> bool:
+        return False

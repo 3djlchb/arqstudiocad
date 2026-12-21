@@ -34,6 +34,15 @@ class DocumentTabs(QStackedWidget):
         self.addWidget(widget)
         return self.bar.addTab(text)
 
+    def insertTab(self, index: int, widget: QWidget, text: str) -> int:  # noqa: N802 (as QTabWidget's)
+        """A tab at ``index``: the view goes to the same place in the stack."""
+        self.blockSignals(True)
+        try:
+            self.insertWidget(index, widget)
+        finally:
+            self.blockSignals(False)
+        return self.bar.insertTab(index, text)
+
     def removeTab(self, index: int) -> None:  # noqa: N802 (as QTabWidget's)
         widget = self.widget(index)
         if widget is not None:
