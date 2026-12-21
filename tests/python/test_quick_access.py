@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QFrame, QMenuBar, QToolBar, QToolButton, QWidget
 from pytestqt.qtbot import QtBot
 from test_commands import harness
 from test_workspaces import make_window, ribbon, switcher
+from ui_fakes import QuietUi
 
 from arqstudiocad.events import CommandMessage, MenuBarChanged
 from arqstudiocad.i18n import set_language, tr
@@ -142,6 +143,20 @@ def test_the_menu_bar_is_under_it_and_each_row_closed_by_a_line(qtbot: QtBot) ->
     assert menu.isVisible() and not window.quick_access.isVisible()
     assert not lines[0].isVisible() and lines[1].isVisible()
     qtbot.waitUntil(lambda: top(menu, window) == 0)  # Classic: the menu bar first
+
+
+def test_a_window_being_built_is_not_laid_out_before_it_shows(qtbot: QtBot, tmp_path: Path) -> None:
+    """Showing the rows lays the window out at once only when it shows: one
+    still being built would fit its restored palettes to a size it does not
+    keep (CI: a side kept at 380 px came back at 373)."""
+    window = MainWindow(settings_at(tmp_path), ui=QuietUi())
+    qtbot.addWidget(window)
+    assert not window.isVisible()
+    assert window.top_rows.width() != window.width(), "not laid out yet"
+    window.show()
+    qtbot.waitExposed(window)
+    assert window.top_rows.width() == window.width()
+    rows_are_right(window)
 
 
 def test_an_arrangement_saved_with_it_among_the_toolbars_does_not_move_it(

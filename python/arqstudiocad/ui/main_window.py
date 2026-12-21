@@ -2326,8 +2326,11 @@ class MainWindow(QMainWindow):
         ribbon = layout == "ribbon"
         self.quick_access.show_menu_bar_state(self.session.menu_bar)
         self.top_rows.show_rows(ribbon, not ribbon or self.session.menu_bar)
+        # The rows under them move in the same step, on a window shown: one
+        # still being built is laid out when shown, at its own size, so its
+        # restored palettes are not fitted to a size it does not keep.
         window = self.layout()
-        if window is not None:
+        if window is not None and self.isVisible():
             window.activate()
 
     def menuBar(self) -> QMenuBar:  # noqa: N802 - Qt's name
