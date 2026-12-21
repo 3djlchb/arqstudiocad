@@ -145,6 +145,21 @@ def test_the_menu_bar_is_under_it_and_each_row_closed_by_a_line(qtbot: QtBot) ->
     qtbot.waitUntil(lambda: top(menu, window) == 0)  # Classic: the menu bar first
 
 
+def test_the_rows_are_destroyed_before_the_actions_they_show(qtbot: QtBot) -> None:
+    """A window destroys its children in the order they were made. The top
+    rows, with the quick access toolbar and the menu bar, come before the
+    commands' actions: an action destroyed first took itself out of a
+    toolbar being torn down, and crashed (CI, 2026-12-21)."""
+    window = make_window(qtbot)
+    children = window.children()
+    rows = children.index(window.top_rows)
+    assert window.quick_access.parent() is window.top_rows
+    assert window.menuBar().parent() is window.top_rows
+    for action in window.command_actions.by_command.values():
+        assert action.parent() is window
+        assert children.index(action) > rows, action.objectName()
+
+
 def test_a_window_being_built_is_not_laid_out_before_it_shows(qtbot: QtBot, tmp_path: Path) -> None:
     """Showing the rows lays the window out at once only when it shows: one
     still being built would fit its restored palettes to a size it does not

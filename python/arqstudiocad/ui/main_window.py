@@ -292,18 +292,31 @@ DEFAULT_PALETTE_LOCATIONS = {
 class TopRows(QWidget):
     """The window's top rows, under the system's title bar (ADR 0049 D3, the
     ribbon brief §2): the quick access toolbar, then the menu bar, each
-    closed by a line as the approved mockup draws them."""
+    closed by a line as the approved mockup draws them.
 
-    def __init__(self, quick_access: QToolBar, menu_bar: QMenuBar) -> None:
-        super().__init__()
+    Made, a child of the window, before the window's actions: a child is
+    destroyed in the order it was made, so the rows go before the actions
+    they show. The other way round, each action dying took itself out of a
+    toolbar being torn down with the window, and crashed (CI, Linux and
+    macOS, 2026-12-21)."""
+
+    def __init__(self, window: QWidget) -> None:
+        super().__init__(window)
         self.setObjectName("top_rows")
-        self.quick_access = quick_access
-        self.menu_bar = menu_bar
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
+        self._layout = QVBoxLayout(self)
+        self._layout.setContentsMargins(0, 0, 0, 0)
+        self._layout.setSpacing(0)
         self.lines: list[QFrame] = []
-        for row in (quick_access, menu_bar):
+        #: The menu bar, made here so that it comes before the actions too.
+        self.menu_bar = QMenuBar(self)
+        self.menu_bar.setObjectName("menu_bar")
+
+    def add_rows(self, quick_access: QToolBar) -> None:
+        """The quick access toolbar, a child of these rows, then the menu
+        bar, each with its line."""
+        self.quick_access = quick_access
+        layout = self._layout
+        for row in (quick_access, self.menu_bar):
             line = QFrame(self)
             line.setFrameShape(QFrame.Shape.HLine)
             line.setFrameShadow(QFrame.Shadow.Plain)
@@ -421,6 +434,7 @@ class MainWindow(QMainWindow):
             self.runner.registry.set_alias_settings(
                 AliasSettings.from_json(settings.value(ALIASES_SETTING))
             )
+        self.top_rows = TopRows(self)
         self.command_actions = CommandActions(self.runner, self)
         self.command_window = CommandWindow(self.runner, self.events, self)
         self.command_window.snap_cycle = self._cycle_snap
@@ -582,13 +596,12 @@ class MainWindow(QMainWindow):
         self.quick_access = QuickAccessToolbar(
             self.command_actions.by_command,
             self._toggle_menu_bar,
-            self,
+            self.top_rows,
             lambda: self.runner.execute("TOOLBAR"),
         )
         self.quick_access.hide()
-        self._menu_bar = QMenuBar()
-        self._menu_bar.setObjectName("menu_bar")
-        self.top_rows = TopRows(self.quick_access, self._menu_bar)
+        self.top_rows.add_rows(self.quick_access)
+        self._menu_bar = self.top_rows.menu_bar
         self.setMenuWidget(self.top_rows)
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.tabs_strip)
         self.tabs_strip.hide()
