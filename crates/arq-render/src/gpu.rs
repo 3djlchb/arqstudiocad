@@ -514,7 +514,8 @@ impl GpuRenderer {
     }
 
     /// How many times the drawing was built and uploaded: once, then only
-    /// when the scene, the background, the zoom band or the region changed.
+    /// when the scene, the background, the zoom band or the region changed;
+    /// a shaded drawing's vertices when the scene or the style changed.
     pub fn builds(&self) -> u64 {
         self.builds
     }

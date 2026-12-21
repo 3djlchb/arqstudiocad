@@ -27,8 +27,8 @@ pub const BENCH_SIZE: (u32, u32) = (1280, 800);
 const SOLIDS: u32 = 400;
 const SPACING: f64 = 30.0;
 /// Frames drawn before the timed ones, and timed.
-const WARM: usize = 2;
-const TIMED: usize = 5;
+pub(crate) const WARM: usize = 2;
+pub(crate) const TIMED: usize = 5;
 
 /// What [`shading_bench`] found: each renderer's median frame, ms.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -77,18 +77,28 @@ pub fn shading_bench(gpu: &mut GpuRenderer) -> Result<ShadingBench, String> {
 
 /// Times `scene` as `camera` sees it on `gpu` and on the CPU: the median
 /// of a few frames each, after a few untimed ones (the card's first frames
-/// upload the geometry and make the pipelines).
+/// make the pipelines).
+///
+/// Each frame changes what the card holds, as each step of an orbit does:
+/// two backgrounds one shade apart, in turn, so the card's vertices are
+/// worked out and uploaded again every frame. Timing frames that change
+/// nothing misses that cost: on the reference machine's GT 730 it put the
+/// card level with the CPU (45 against 42 ms) where an orbit step costs it
+/// 159 ms against the CPU's 106.
 pub fn time_shading(
     gpu: &mut GpuRenderer,
     scene: &Scene,
     camera: &Camera,
 ) -> Result<ShadingBench, String> {
-    let style = Style::default();
+    let first = Style::default();
+    let mut second = first;
+    second.background[0] = first.background[0].wrapping_add(1);
+    let style = |i: usize| if i.is_multiple_of(2) { first } else { second };
     let none = Overlay::default();
     let mut gpu_times = Vec::with_capacity(TIMED);
     for i in 0..WARM + TIMED {
         let start = Instant::now();
-        gpu.render(scene, camera, style, &none)?;
+        gpu.render(scene, camera, style(i), &none)?;
         if i >= WARM {
             gpu_times.push(start.elapsed().as_secs_f64() * 1000.0);
         }
@@ -96,7 +106,7 @@ pub fn time_shading(
     let mut cpu_times = Vec::with_capacity(TIMED);
     for i in 0..WARM + TIMED {
         let start = Instant::now();
-        std::hint::black_box(render(scene, camera, style));
+        std::hint::black_box(render(scene, camera, style(i)));
         if i >= WARM {
             cpu_times.push(start.elapsed().as_secs_f64() * 1000.0);
         }

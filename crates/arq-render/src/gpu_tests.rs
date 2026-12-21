@@ -1201,7 +1201,15 @@ fn the_bench_times_the_card_and_the_cpu_on_the_same_scene() {
     let scene = Scene::build_styled(cad.document(), View::SwIso, true);
     let mut camera = Camera::new(160, 100);
     camera.fit(scene.bounds().unwrap());
+    let built = gpu.builds();
     let bench = crate::time_shading(&mut gpu, &scene, &camera).unwrap();
+    // Every frame changed what the card holds, as an orbit's steps do.
+    let frames = crate::gpu_bench::WARM + crate::gpu_bench::TIMED;
+    assert_eq!(
+        gpu.builds() - built,
+        frames as u64,
+        "built again each frame"
+    );
     for ms in [bench.gpu_ms, bench.cpu_ms] {
         assert!(ms.is_finite() && ms > 0.0, "{bench:?}");
     }
