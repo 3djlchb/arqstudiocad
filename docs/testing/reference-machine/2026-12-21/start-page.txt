@@ -1,0 +1,109 @@
+The start page (PR #461, ADR 0063 delivery 1) on the reference machine,
+2026-12-21
+
+LMDE 7, Linux 6.12.122, Intel Core i7-2600, GeForce GT 730 on nouveau,
+Mesa 25.0.7 (OpenGL 4.3), X11 (Cinnamon) at 1920 x 1080 and 60 Hz.
+Desktop idle: no browser, Claude Desktop closed (it uses the GPU), the
+load under 2 before the series. GPU care rules: the nouveau traps were
+counted before and after every run, with no new one (0 at the start of
+the boot, 0 at the end), and the monitor was kept on. There were no
+screen grabs.
+
+Why: the start page changes what the window opens on, and it hides and
+brings back the rest of the window when its tab comes forward or leaves.
+AGENTS.md has start-up changes measured here. The development side's
+numbers (cloud workspace, offscreen, no GPU) are in a comment on #461.
+
+Builds: main 6ba594f (the branch's base) and feature/start-page 8fb218e,
+each built with `uv sync`. The renderer is Automatic: OpenGL on the
+GT 730 in every start.
+
+How: tools/startup_marks.py (this pull request), as it was when measured:
+SHA-256 3b763b8cb9d535c15f746b66db3ba53e01100bdcf9e966e726660d61580a7a4e.
+The tool as committed differs only by lint fixes and imports the start page
+by name. It was run by floor-measure/scripts/start_page_series.sh
+(aa1b525112bc484b9854a24351de23b16b010cdcf8dfdbea313182c118ae3cad).
+Each start is a fresh process running `application.run`, with empty
+settings and STARTUP and the recent list seeded first. 12 recent drawings
+means the list's 10 plus 2 pinned. The marks are ms from just before the
+process started:
+- a: the window shown;
+- s: what it opens on is done (main: the same as a);
+- r: the event loop's first turn, when the window responds;
+- b: the renderer chosen;
+- v: the first viewport frame.
+
+Start-up: six cases, three rounds alternated, 5 starts each. Medians of
+the rounds' medians, ms:
+
+                              a       s       r       b       v    r ratio
+  main, 12 recent           683.1   683.1   719.5  1036.7     -     1.000
+  main, none                682.9   682.9   720.1  1013.3     -     1.001
+  STARTUP 0, 12 recent      688.0   719.4   762.3  1026.8     -     1.059
+  STARTUP 0, none           697.0   721.7   762.2  1022.6     -     1.059
+  STARTUP 1, 12 recent      691.6   729.1   773.6  1138.1  1149.0   1.075
+  STARTUP 1, none           688.5   729.4   768.8  1113.6  1124.8   1.069
+
+  Rounds of r: main 12: 726.3 / 719.5 / 718.2; main none: 720.1 / 731.8 /
+  712.7; STARTUP 0, 12: 762.3 / 767.9 / 762.3; STARTUP 0, none: 763.9 /
+  756.1 / 762.2; STARTUP 1, 12: 781.5 / 773.6 / 768.9; STARTUP 1, none:
+  773.9 / 754.8 / 768.8.
+
+  - The window is built and shown as before (a within 15 ms, the noise).
+  - The start page costs about 43 ms before the window responds (r,
+    1.059), every round: about 31 ms to make and show the page (s - a),
+    the first turn 6 ms longer, and the rest (a) within the noise. The
+    recent list makes no difference: 12 drawings or none, 762 ms either
+    way.
+  - STARTUP 1 opens a new drawing in the same place: 54 ms more (1.075)
+    than main's empty window. Main shows no drawing at start-up, so this
+    is not a slowdown of the same work. The GPU viewport's first frame
+    follows the renderer by 11 ms.
+  - The renderer's choice (b) is unchanged with STARTUP 0. With STARTUP 1
+    it is about 100 ms later, the new drawing being built in the
+    meantime.
+
+The tab switch (`--switch 10`, three runs): a start with STARTUP 0 and 12
+recent drawings, then a drawing of 100,000 lines opened on the GPU
+viewport. One palette was set to auto-hide (the history panel). Then 10
+times Start and back by the tab bar, as a click does. ms from the click:
+
+                                     run 1   run 2   run 3
+  To Start, the call returns          21.9    37.1    26.3
+  To Start, the page painted          33.7    48.0    39.9
+  Back, the call returns             162.2   170.1   161.5
+  Back, the viewport's first frame   186.2   193.5   188.1
+
+  - While Start is in front, the viewport paints nothing (0 frames in all
+    30). The ribbon, the palettes and the status bar are hidden.
+  - Coming back, the viewport always paints a frame on the GPU, within
+    0.3 s: none of the 30 returns lacked one. Each return paints two
+    frames, the second 10-29 ms after the first. Both are at the
+    viewport's size (951 x 445), so no frame was drawn at another size
+    on the way. Flicker cannot be seen by a tool; it was not looked at.
+  - The palettes, the auto-hidden one included, are back as they were:
+    the same visibility, floating, dock area, geometry and pin in all
+    three runs. The window's state is the same bytes as before Start.
+  - Closing the window with Start in front saves the arrangement from
+    before Start, byte for byte, in all three runs.
+
+Where coming back goes (cProfile on 4 returns, one more run, no trap;
+its times inflated by the profiler):
+- about 168 ms per return in the call. 106 ms of it is the drawing made
+  active again (session.activate, the DocumentActivated handlers):
+  - the properties panel's refresh, 47 ms; its drawing properties, 35 ms,
+    with get_bounds of the 100,000 lines, 15 ms;
+  - the ribbon's controls, 31 ms;
+  - the layers panel, 27 ms; get_layers is called 3 times, 20 ms in all.
+- FullWindow.leave, 33 ms; QMainWindow.restoreState is 28 ms of it.
+- Going to Start costs 25 ms. Most of it is session.activate(None)
+  (7 ms) and FullWindow.enter (7 ms).
+
+So the start page's own cost in a return is restoreState, about 30 ms.
+The other 106 ms come from the session: Start makes no drawing active
+(D1), so coming back activates the same drawing again and every panel
+refills. This is the same work as switching from one drawing to
+another; that switch was not measured here. Returning to the drawing
+that was active before Start could skip the refill, if the panels could
+tell it was the same drawing. The cost grows with the drawing. The
+development side's 56 ms was offscreen, with a smaller drawing.
