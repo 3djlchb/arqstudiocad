@@ -47,6 +47,9 @@ struct State {
     gpu: Option<GpuRenderer>,
     /// The grid's colors, or `None`: no grid drawn (02.18).
     grid: Option<GridLook>,
+    /// Whether the CPU paints the shaded styles and the GPU shows its
+    /// image (ADR 0064 D1).
+    shade_on_cpu: bool,
 }
 
 /// A view of a document: what it draws, where the camera looks, and the
@@ -250,6 +253,7 @@ impl CadView {
                 style: Style::default(),
                 gpu: None,
                 grid: None,
+                shade_on_cpu: false,
             }),
         })
     }
@@ -560,6 +564,19 @@ impl CadView {
         self.state().gpu = None;
     }
 
+    /// Whether the CPU paints the shaded styles and the GPU, presenting,
+    /// shows its image with the overlay over it (ADR 0064 D1). The
+    /// wireframe styles stay the GPU's.
+    #[getter]
+    fn shade_on_cpu(&self) -> bool {
+        self.state().shade_on_cpu
+    }
+
+    /// Lets the CPU paint the shaded styles while the GPU presents, or not.
+    fn set_shade_on_cpu(&self, on: bool) {
+        self.state().shade_on_cpu = on;
+    }
+
     /// `(backend, adapter, device_type)` of the GPU presenting into a window,
     /// or `None` when no window is attached.
     #[getter]
@@ -582,24 +599,46 @@ impl CadView {
     /// image on the parallelogram from `at` along `across` and `down`
     /// (ADR 0050 D5); `labels` as `(x, y, width, height, pixels)` in physical pixels,
     /// RGBA premultiplied, as Qt painted them. Panning and zooming only move
-    /// what the GPU keeps. On an error the window is detached and
-    /// `RuntimeError` raised, so the caller draws with `render()` instead
-    /// (ADR 0034 D5); a malformed item raises `ValueError`.
-    #[pyo3(signature = (items = Vec::new(), labels = Vec::new(), ratio = 1.0))]
+    /// what the GPU keeps. With `shade_on_cpu` and a shaded style the CPU
+    /// paints the drawing and the grid, and the GPU shows its picture with
+    /// the overlay over it (ADR 0064 D1); `fresh` False says nothing changed
+    /// but the overlay since the last frame, so the picture on the card is
+    /// drawn again. On an error the window is detached and `RuntimeError`
+    /// raised, so the caller draws with `render()` instead (ADR 0034 D5); a
+    /// malformed item raises `ValueError`.
+    #[pyo3(signature = (items = Vec::new(), labels = Vec::new(), ratio = 1.0, fresh = true))]
     fn present(
         &self,
         py: Python<'_>,
         items: Vec<Bound<'_, PyAny>>,
         labels: Vec<(i32, i32, u32, u32, Vec<u8>)>,
         ratio: f32,
+        fresh: bool,
     ) -> PyResult<()> {
         let overlay = overlay(&items, labels, ratio)?;
         py.detach(|| {
             let mut state = self.state();
-            let under = Overlay {
-                items: self.grid_lines(&state, ratio),
-                labels: Vec::new(),
-                ratio,
+            let on_cpu = state.shade_on_cpu && state.scene.shaded();
+            // The CPU paints again only what changed: else the GPU draws
+            // the picture it has.
+            let painted = (on_cpu
+                && (fresh
+                    || !state
+                        .gpu
+                        .as_ref()
+                        .is_some_and(|g| g.holds_image(state.camera.size()))))
+            .then(|| {
+                let under = self.grid_lines(&state, ratio);
+                render_over(&state.scene, &state.camera, state.style, &under, ratio)
+            });
+            let under = if on_cpu {
+                Overlay::default()
+            } else {
+                Overlay {
+                    items: self.grid_lines(&state, ratio),
+                    labels: Vec::new(),
+                    ratio,
+                }
             };
             let State {
                 scene,
@@ -611,7 +650,11 @@ impl CadView {
             let Some(renderer) = gpu.as_mut() else {
                 return Err("no window attached".to_owned());
             };
-            let result = renderer.present_over(scene, camera, *style, &under, &overlay);
+            let result = if on_cpu {
+                renderer.present_image(painted.as_ref(), camera, &overlay)
+            } else {
+                renderer.present_over(scene, camera, *style, &under, &overlay)
+            };
             if result.is_err() {
                 *gpu = None;
             }

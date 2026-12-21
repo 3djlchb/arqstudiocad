@@ -6,8 +6,8 @@
 use arq_render::wgpu;
 use arq_render::wgpu::rwh;
 use arq_render::{
-    GpuBackend, list_gpu_adapters as run_list, probe_gpu_adapter as run_adapter,
-    probe_gpu_backend as run_probe,
+    GpuBackend, bench_gpu_shading as run_bench, list_gpu_adapters as run_list,
+    probe_gpu_adapter as run_adapter, probe_gpu_backend as run_probe,
 };
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
@@ -53,6 +53,23 @@ fn probe_gpu_adapter(backend: &str, index: usize) -> PyResult<(String, String, S
         result.device_type,
         result.driver,
     ))
+}
+
+/// Times a fixed shaded scene on `backend`'s `adapter`-th card (or the one
+/// it prefers) and on the CPU, antialiased as the viewports are: `(gpu_ms,
+/// cpu_ms)`, each the median of a few frames (ADR 0064 D2). In a child
+/// process (ADR 0007).
+#[pyfunction]
+#[pyo3(signature = (backend, adapter = None, antialias = false))]
+fn bench_gpu_shading(
+    backend: &str,
+    adapter: Option<usize>,
+    antialias: bool,
+) -> PyResult<(f64, f64)> {
+    let backend = GpuBackend::parse(backend).map_err(PyValueError::new_err)?;
+    let bench = Python::attach(|py| py.detach(move || run_bench(backend, adapter, antialias)))
+        .map_err(PyRuntimeError::new_err)?;
+    Ok((bench.gpu_ms, bench.cpu_ms))
 }
 
 /// The window system a viewport's native window belongs to, as Qt runs on
@@ -204,5 +221,6 @@ unsafe fn win32_hinstance(_hwnd: isize) -> Option<std::num::NonZeroIsize> {
 pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(probe_gpu_backend, module)?)?;
     module.add_function(wrap_pyfunction!(list_gpu_adapters, module)?)?;
-    module.add_function(wrap_pyfunction!(probe_gpu_adapter, module)?)
+    module.add_function(wrap_pyfunction!(probe_gpu_adapter, module)?)?;
+    module.add_function(wrap_pyfunction!(bench_gpu_shading, module)?)
 }

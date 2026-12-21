@@ -184,6 +184,7 @@ def test_the_public_module_exports_every_native_class() -> None:
     native_exports = set(native.__all__) - {"__version__"}
     assert native_names <= native_exports, "native __all__ lists every class"
     assert native_exports - native_names == {
+        "bench_gpu_shading",
         "list_gpu_adapters",
         "probe_gpu_adapter",
         "probe_gpu_backend",

@@ -1120,3 +1120,87 @@ fn shades_what_the_cpu_shades(gpu: &mut GpuRenderer) {
         assert!(compared > 300, "{case}: {compared} pixels compared");
     }
 }
+
+#[test]
+fn the_gpu_shows_the_cpus_image_as_it_is() {
+    let _gpu = one_at_a_time();
+    for antialias in [false, true] {
+        let Some(mut gpu) = renderer(antialias) else {
+            return;
+        };
+        shows_the_cpus_image(&mut gpu);
+    }
+}
+
+/// ADR 0064 D1: the CPU's shaded picture, every pixel as the CPU painted
+/// it, the overlay over it, drawn again without a new upload.
+fn shows_the_cpus_image(gpu: &mut GpuRenderer) {
+    let point = |x, y, z| arq_geometry::Point3::new(x, y, z).unwrap();
+    let mut cad = CadDocument::new();
+    cad.add_box(point(-10.0, -10.0, 0.0), point(10.0, 10.0, 10.0))
+        .unwrap();
+    cad.add_sphere(point(25.0, 25.0, 5.0), 8.0).unwrap();
+    let scene = Scene::build_styled(cad.document(), View::SwIso, true);
+    let mut camera = Camera::new(120, 100);
+    camera.fit(scene.bounds().unwrap());
+    let cpu = render(&scene, &camera, DARK);
+    let none = Overlay::default();
+    assert!(!gpu.holds_image((120, 100)), "nothing on the card yet");
+    assert!(
+        gpu.render_image(None, &camera, &none).is_err(),
+        "nothing to draw again"
+    );
+    let shown = gpu.render_image(Some(&cpu), &camera, &none).unwrap();
+    assert_eq!(shown, cpu, "the CPU's pixels, unchanged");
+    assert!(gpu.holds_image((120, 100)));
+    assert_eq!(gpu.image_uploads(), 1);
+    // The overlay over it; the picture drawn again, not uploaded.
+    let green = Overlay {
+        items: vec![OverlayItem::Fill {
+            min: [10.0, 10.0],
+            max: [30.0, 20.0],
+            rgba: [0, 255, 0, 255],
+        }],
+        labels: Vec::new(),
+        ratio: 1.0,
+    };
+    let over = gpu.render_image(None, &camera, &green).unwrap();
+    assert_eq!(gpu.image_uploads(), 1, "drawn again from the card");
+    assert_eq!(pixel(&over, 20, 15), [0, 255, 0], "the overlay over it");
+    for (x, y) in [(5, 5), (60, 50), (100, 80), (40, 25)] {
+        assert_eq!(pixel(&over, x, y), pixel(&cpu, x, y), "({x}, {y})");
+    }
+    // A picture of another size is refused, and the one there stays.
+    let small = render(&scene, &Camera::new(60, 50), DARK);
+    assert!(gpu.render_image(Some(&small), &camera, &none).is_err());
+    assert!(gpu.holds_image((120, 100)));
+    // A view of another size takes its own picture.
+    let mut wide = Camera::new(160, 90);
+    wide.fit(scene.bounds().unwrap());
+    let cpu_wide = render(&scene, &wide, DARK);
+    assert!(gpu.render_image(None, &wide, &none).is_err());
+    assert_eq!(
+        gpu.render_image(Some(&cpu_wide), &wide, &none).unwrap(),
+        cpu_wide
+    );
+    assert_eq!(gpu.image_uploads(), 2);
+}
+
+#[test]
+fn the_bench_times_the_card_and_the_cpu_on_the_same_scene() {
+    let _gpu = one_at_a_time();
+    let Some(mut gpu) = renderer(false) else {
+        return;
+    };
+    let (scene, camera) = crate::bench_scene().unwrap();
+    assert_eq!(camera.size(), crate::BENCH_SIZE);
+    // Shaded, and drawn the same by both: it times the same work.
+    let (cpu, img) = both(&mut gpu, &scene, &camera, DARK);
+    let lit = assert_same(&cpu, &img, DARK, &[], "the bench scene");
+    assert!(lit > 100_000, "it fills the view: {lit} pixels");
+    let bench = crate::shading_bench(&mut gpu).unwrap();
+    for ms in [bench.gpu_ms, bench.cpu_ms] {
+        assert!(ms.is_finite() && ms > 0.0, "{bench:?}");
+    }
+    assert_eq!(bench.cpu_faster(), bench.cpu_ms < bench.gpu_ms);
+}

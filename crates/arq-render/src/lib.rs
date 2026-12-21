@@ -21,6 +21,8 @@ mod aci;
 mod apparent;
 mod camera;
 mod gpu;
+mod gpu_bench;
+mod gpu_image;
 mod gpu_overlay;
 mod gpu_probe;
 mod gpu_shade;
@@ -42,6 +44,7 @@ pub use aci::{aci_rgb, aci_rgb_on, luminance};
 pub use apparent::{Apparent, apparent_intersections};
 pub use camera::Camera;
 pub use gpu::GpuRenderer;
+pub use gpu_bench::{BENCH_SIZE, ShadingBench, bench_gpu_shading, bench_scene, shading_bench};
 pub use gpu_probe::{
     GpuAdapterInfo, GpuBackend, GpuProbeResult, list_gpu_adapters, probe_gpu_adapter,
     probe_gpu_backend,

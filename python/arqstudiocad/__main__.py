@@ -18,7 +18,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     backends = ("dx12", "vulkan", "opengl", "metal", "software")
     parser.add_argument("--gpu-probe", choices=backends, help=argparse.SUPPRESS)
     parser.add_argument("--gpu-adapters", choices=backends, help=argparse.SUPPRESS)
+    parser.add_argument("--gpu-shading-bench", choices=backends, help=argparse.SUPPRESS)
     parser.add_argument("--adapter", type=int, help=argparse.SUPPRESS)
+    parser.add_argument("--antialias", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument(
         "--lang", metavar="CODE", help="interface language for this session, e.g. en or es"
     )
@@ -47,6 +49,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             for name, kind, vendor, device in listed
         ]
         print(json.dumps({"backend": args.gpu_adapters, "adapters": adapters}))
+        return 0
+
+    if args.gpu_shading_bench:
+        from arqstudiocad import _core
+
+        try:
+            gpu_ms, cpu_ms = _core.bench_gpu_shading(
+                args.gpu_shading_bench, args.adapter, args.antialias
+            )
+        except Exception as exc:
+            print(json.dumps({"backend": args.gpu_shading_bench, "error": str(exc)}))
+            return 1
+        print(json.dumps({"gpu_ms": gpu_ms, "cpu_ms": cpu_ms}))
         return 0
 
     if args.gpu_probe:

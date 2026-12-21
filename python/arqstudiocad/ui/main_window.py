@@ -1,6 +1,7 @@
 """Main window: document tabs, menus, the command window, the layers,
 properties and history panels, language switch and About."""
 
+import logging
 import math
 import os
 from collections.abc import Callable, Sequence
@@ -88,17 +89,23 @@ from arqstudiocad.events import (
     VisualStyleChanged,
     WorkStarted,
 )
+from arqstudiocad.gpu import ShadingBench, bench_shading
 from arqstudiocad.i18n import available_languages, current_language, set_language, tr
 from arqstudiocad.product import APP_NAME
 from arqstudiocad.recent_files import same_file
 from arqstudiocad.renderer import (
     AUTOMATIC,
+    SHADED_ON_SETTING,
     CardState,
     Choice,
     Sentinel,
+    forced_shading,
+    keep_shading,
+    kept_shading,
     plan,
     probe,
     renderer_settings,
+    shading_key,
     survey,
 )
 from arqstudiocad.session import Session
@@ -197,6 +204,8 @@ from arqstudiocad.workspaces import (
     default_toolbars,
     tab_arrangement,
 )
+
+_log = logging.getLogger(__name__)
 
 LANGUAGE_SETTING = "language"
 #: Whether transparency is shown (TRANSPARENCYDISPLAY, ADR 0048 D1): the
@@ -306,6 +315,11 @@ class MainWindow(QMainWindow):
         self._sentinel = sentinel
         #: Counts the choices asked, so an older probe's answer is dropped.
         self._choosing = 0
+        #: Whether the CPU paints the shaded styles while the GPU presents
+        #: (ADR 0064): None until it is known for this card.
+        self._shade_on_cpu: bool | None = None
+        #: The cards whose shading is being, or could not be, timed.
+        self._benched: set[str] = set()
         #: The Options dialog's settings but language and theme (ADR 0029 D5).
         self._options = saved_options(settings)
         self.bus = bus if bus is not None else EventBus()
@@ -1456,6 +1470,7 @@ class MainWindow(QMainWindow):
         self._style_viewport(viewport)
         viewport.gpu_presented.connect(self._gpu_presented)
         viewport.gpu_stopped.connect(self._gpu_stopped)
+        viewport.shaded_shown.connect(self._shading_asked)
         self._give_renderer(viewport)
         viewport.entity_double_clicked.connect(
             lambda entity_id: self._edit_double_clicked(document, entity_id)
@@ -1995,6 +2010,8 @@ class MainWindow(QMainWindow):
                 self._sentinel.disarm()
             self.choose_renderer()
         elif "antialias" in keys:
+            # Antialiased, the card shades at another cost (ADR 0064 D2).
+            self._shade_on_cpu = self._known_shading()
             for viewport in self._panes():
                 self._give_renderer(viewport)
         for viewport in self._panes():
@@ -2079,8 +2096,56 @@ class MainWindow(QMainWindow):
         self._renderer = choice
         if not choice.quiet:
             self.runner.context.message(choice.message())
+        self._shade_on_cpu = self._known_shading()
         for viewport in self._panes():
             self._give_renderer(viewport)
+
+    def _known_shading(self) -> bool | None:
+        """Whether the CPU shades for this card (ADR 0064): as the variable
+        forces, as measured before, or None when it is still to measure."""
+        if not self._renderer.gpu:
+            return False
+        forced = forced_shading(os.environ)
+        if forced is not None:
+            return forced
+        stored = self._settings.value(SHADED_ON_SETTING) if self._settings else None
+        return kept_shading(stored, shading_key(self._renderer, self._options.antialias))
+
+    def _shading_asked(self) -> None:
+        """A shaded style is shown: times the card against the CPU in the
+        background, once per card and driver (ADR 0064 D2). The GPU shades
+        meanwhile, and if it cannot be timed."""
+        chosen = self._renderer
+        if not chosen.gpu or self._shade_on_cpu is not None or chosen.backend is None:
+            return
+        antialias = self._options.antialias
+        key = shading_key(chosen, antialias)
+        if key in self._benched:
+            return
+        self._benched.add(key)
+        backend, card = chosen.backend, chosen.card
+
+        def done(outcome: Outcome) -> None:
+            bench = outcome.value
+            if not isinstance(bench, ShadingBench) or bench.error is not None:
+                error = bench.error if isinstance(bench, ShadingBench) else outcome.error
+                _log.warning("the shaded styles could not be timed: %s", error)
+                return
+            if self._settings is not None:
+                stored = self._settings.value(SHADED_ON_SETTING)
+                self._settings.setValue(
+                    SHADED_ON_SETTING, keep_shading(stored, key, bench.cpu_faster)
+                )
+            _log.info(
+                "shaded styles timed: the card %.1f ms, the CPU %.1f ms", bench.gpu_ms, bench.cpu_ms
+            )
+            if self._renderer != chosen or self._options.antialias != antialias:
+                return  # the renderer changed meanwhile: its own answer counts
+            self._shade_on_cpu = bench.cpu_faster
+            for viewport in self._panes():
+                viewport.set_shade_on_cpu(bench.cpu_faster)
+
+        self.graphics_worker.run(lambda: bench_shading(backend, card, antialias), done)
 
     def _give_renderer(self, viewport: Viewport) -> None:
         backend = self._renderer.backend
@@ -2090,6 +2155,9 @@ class MainWindow(QMainWindow):
         chosen = self._renderer
         card = None if chosen.card is None else (chosen.card, chosen.adapter)
         viewport.set_gpu(backend, self._options.antialias, card)
+        viewport.set_shade_on_cpu(backend is not None and bool(self._shade_on_cpu))
+        if viewport.shaded:
+            self._shading_asked()
 
     def _gpu_presented(self) -> None:
         if self._sentinel is not None:

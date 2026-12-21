@@ -431,6 +431,9 @@ class Viewport(QWidget):
     gpu_presented = Signal()
     #: The GPU stopped drawing, and why; the viewport draws on the CPU.
     gpu_stopped = Signal(str)
+    #: A shaded style is shown (ADR 0064 D2): whether the CPU shades faster
+    #: than the card may be asked.
+    shaded_shown = Signal()
     #: The navigation bar's Pan was clicked: PAN starts, or ends if it runs.
     pan_requested = Signal()
     #: The navigation bar's Orbit was clicked: 3DORBIT starts, or ends if it
@@ -829,6 +832,26 @@ class Viewport(QWidget):
             if viewport is not None:
                 self.document.set_visual_style_of(viewport, style)
             self._redraw()
+            if self.shaded:
+                self.shaded_shown.emit()
+
+    @property
+    def shaded(self) -> bool:
+        """Whether a shaded style is shown (ADR 0057)."""
+        return self._visual_style in SHADED_STYLES
+
+    @property
+    def shade_on_cpu(self) -> bool:
+        """Whether the CPU paints the shaded styles while the GPU presents
+        (ADR 0064 D1)."""
+        return self.view.shade_on_cpu
+
+    def set_shade_on_cpu(self, on: bool) -> None:
+        """Lets the CPU paint the shaded styles while the GPU presents its
+        image, or the GPU shade them itself."""
+        if on != self.view.shade_on_cpu:
+            self.view.set_shade_on_cpu(on)
+            self._redraw()
 
     def _kept_viewport(self) -> int | None:
         """The drawing's viewport this one shows."""
@@ -1194,11 +1217,14 @@ class Viewport(QWidget):
             ratio = self.devicePixelRatioF()
             items, labels = to_core(self.overlay(), self.font(), ratio)
             try:
-                self.view.present(items, labels, ratio)
+                # Not fresh: only the overlay changed, and a picture the CPU
+                # painted (ADR 0064) is drawn again as it is.
+                self.view.present(items, labels, ratio, self._dirty)
             except RuntimeError as error:
                 self._gpu_failed(str(error))
                 self.update()
                 return
+            self._dirty = False
             if not self._presented:
                 self._presented = True
                 self.gpu_presented.emit()

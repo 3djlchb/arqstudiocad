@@ -15,8 +15,9 @@ until the user picks a renderer in Options.
 """
 
 import contextlib
+import json
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -329,3 +330,51 @@ class Sentinel:
     def disarm(self) -> None:
         with contextlib.suppress(OSError):
             self.path.unlink(missing_ok=True)
+
+
+#: Forces who paints the shaded styles while the GPU presents (ADR 0064
+#: D3), until Options has the setting: ``cpu`` or ``gpu``.
+SHADED_ON_ENV = "ARQ_SHADED_ON"
+#: Where the measured answers are kept (ADR 0064 D2): a JSON object, by
+#: :func:`shading_key`, True where the CPU shades faster.
+SHADED_ON_SETTING = "graphics/shaded_on"
+
+
+def forced_shading(environ: Mapping[str, str]) -> bool | None:
+    """True when ``SHADED_ON_ENV`` asks the CPU to shade, False the GPU,
+    None when it asks nothing."""
+    asked = environ.get(SHADED_ON_ENV, "").strip().lower()
+    return {"cpu": True, "gpu": False}.get(asked)
+
+
+def shading_key(choice: Choice, antialias: bool) -> str:
+    """What a measured answer holds for: the backend, the card, its driver
+    and version, and the antialiasing, so a new driver measures again."""
+    return "|".join(
+        (choice.backend or "", choice.adapter, choice.driver, "4x" if antialias else "1x")
+    )
+
+
+def _answers(stored: object) -> dict[str, bool]:
+    if not isinstance(stored, str):
+        return {}
+    try:
+        answers = json.loads(stored)
+    except json.JSONDecodeError:
+        return {}
+    if not isinstance(answers, dict):
+        return {}
+    return {k: v for k, v in answers.items() if isinstance(v, bool)}
+
+
+def kept_shading(stored: object, key: str) -> bool | None:
+    """The answer kept for ``key`` in ``SHADED_ON_SETTING``'s value, or None
+    when it was never measured."""
+    return _answers(stored).get(key)
+
+
+def keep_shading(stored: object, key: str, on_cpu: bool) -> str:
+    """``SHADED_ON_SETTING``'s value with ``key``'s answer kept."""
+    answers = _answers(stored)
+    answers[key] = on_cpu
+    return json.dumps(answers, sort_keys=True)
