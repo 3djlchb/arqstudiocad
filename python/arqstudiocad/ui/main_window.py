@@ -185,6 +185,7 @@ from arqstudiocad.ui.quick_access import QuickAccessToolbar
 from arqstudiocad.ui.recent_menu import RecentFilesMenu
 from arqstudiocad.ui.ribbon_controls import ribbon_controls
 from arqstudiocad.ui.snap_menu import snap_menu
+from arqstudiocad.ui.start_page import FullWindow, StartPage
 from arqstudiocad.ui.theme import THEME_SETTING, THEMES, Theme, apply_theme, as_theme, theme_title
 from arqstudiocad.ui.viewport import GPU_VIEWPORT_ENV, Viewport, window_system
 from arqstudiocad.ui.viewport_menus import (
@@ -212,6 +213,9 @@ from arqstudiocad.workspaces import (
 _log = logging.getLogger(__name__)
 
 LANGUAGE_SETTING = "language"
+#: AutoCAD's STARTUP: 0 shows the start page at start-up, 1 starts on a new
+#: drawing instead (ADR 0063 D1).
+STARTUP_SETTING = "startup"
 #: Whether transparency is shown (TRANSPARENCYDISPLAY, ADR 0048 D1): the
 #: user's, kept with the application's settings, on at first.
 TRANSPARENCY_SETTING = "transparency_display"
@@ -414,6 +418,7 @@ class MainWindow(QMainWindow):
                 self.show_drafting_settings,
                 self.show_interface_settings,
                 self.show_palettes,
+                self._show_start_page_command,
             )
         )
         self.worker = worker if worker is not None else QtWorker(self)
@@ -606,6 +611,12 @@ class MainWindow(QMainWindow):
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.tabs_strip)
         self.tabs_strip.hide()
         self.setCentralWidget(self._stack)
+        #: The start page (ADR 0063), made when first shown; and the rest of
+        #: the window hidden while it is in front (D1).
+        self.start_page: StartPage | None = None
+        self.full_window = FullWindow(
+            self, (self.tabs_strip,), self.auto_hide.collapse, self.auto_hide.keep_hidden
+        )
         self._coordinates = QLabel()
         #: What waits for the plan, in another view (ADR 0030 D4).
         self._view_notice = QLabel()
@@ -694,6 +705,8 @@ class MainWindow(QMainWindow):
             self._file_menu.addAction(self.command_actions[name])
             if name == "OPEN":
                 self._file_menu.addMenu(self.recent_menu)
+        self._start_page_action = self._file_menu.addAction("")
+        self._start_page_action.triggered.connect(lambda: self.runner.execute("STARTPAGE"))
         self._file_menu.addSeparator()
         # The application menu's Drawing Utilities (ADR 0053 D6, maintainer
         # 2026-12-12), until that menu has a delivery of its own (ADR 0049).
@@ -888,7 +901,10 @@ class MainWindow(QMainWindow):
         self.workspaces.after_restore.append(self._budget_in_palettes)
         self.workspaces.after_restore.append(self.auto_hide.keep_hidden)
         self.workspaces.after_restore.append(self._keep_tabs_strip_last)
+        self.workspaces.before_reset.append(self.full_window.leave)
         self.workspaces.before_reset.append(self.auto_hide.pin_all)
+        self.workspaces.before_show.append(self.full_window.leave)
+        self.workspaces.layout_shown.append(lambda _layout: self._fill_window_if_start())
         self.workspaces.layout_shown.append(self._show_layout_rows)
         # The quick access toolbar shows the discipline's (ADR 0055 D5).
         self.workspaces.layout_shown.append(lambda _layout: self._show_quick_access_items())
@@ -906,6 +922,10 @@ class MainWindow(QMainWindow):
         self._update_title()
         self._file_menu.setTitle(tr("&File"))
         self.recent_menu.retranslate()
+        self._start_page_action.setText(tr("Start &Page"))
+        if self.start_page is not None:
+            self.start_page.retranslate()
+            self.tabs.setTabText(self.tabs.indexOf(self.start_page), tr("Start"))
         self._utilities_menu.setTitle(tr("Drawing &Utilities"))
         self._exit_action.setText(tr("E&xit"))
         self._edit_menu.setTitle(tr("&Edit"))
@@ -989,6 +1009,8 @@ class MainWindow(QMainWindow):
         self.transparency_switch.set_theme(theme)
         self.quick_access.set_theme(theme)
         self.recent_menu.set_theme(theme)
+        if self.start_page is not None:
+            self.start_page.set_theme(theme)
         self.theme_actions[theme].setChecked(True)
         if self._settings is not None:
             self._settings.setValue(THEME_SETTING, theme)
@@ -1205,7 +1227,12 @@ class MainWindow(QMainWindow):
     def _keep_arrangement(self) -> None:
         """The window's arrangement kept for the workspace, once the
         palettes are placed and shown: never one not laid out yet."""
-        if isValid(self) and self._palettes_placed and self.isVisible():
+        if (
+            isValid(self)
+            and self._palettes_placed
+            and self.isVisible()
+            and not self.full_window.active
+        ):
             self.workspaces.save_state()
 
     def _keep_palette_layout(self) -> None:
@@ -2278,6 +2305,11 @@ class MainWindow(QMainWindow):
         editing = active is not None and self.session.block_editor_of(active) is not None
         self.workspaces.set_context(BLOCK_EDITOR if editing else None)
         space = None if event.document_id is None else self.model_spaces.get(event.document_id)
+        if space is None and self.start_page is not None:
+            self._stack.setCurrentWidget(self.tabs)
+            self.tabs.setCurrentWidget(self.start_page)
+            self._coordinates.clear()
+            return
         if space is None:
             self._stack.setCurrentWidget(self._welcome)
             self._coordinates.clear()
@@ -2374,14 +2406,85 @@ class MainWindow(QMainWindow):
                 layout.activate()
             clear_of(self, self.tabs_strip, self.palette_docks().values())
 
+    # The start page (ADR 0063)
+
+    @property
+    def shows_start_page_at_startup(self) -> bool:
+        """STARTUP 0, the default: the start page at start-up."""
+        value = None if self._settings is None else self._settings.value(STARTUP_SETTING, 0)
+        return str(value) != "1"
+
+    def start_up(self) -> None:
+        """What the window opens on, once shown: the start page, or a new
+        drawing with STARTUP 1 (ADR 0063 D1)."""
+        if self.shows_start_page_at_startup:
+            self.show_start_page()
+        else:
+            self.command_actions.run("NEW")
+
+    def show_start_page(self) -> None:
+        """Opens the Start tab, first of the tabs, or brings it forward."""
+        if self.start_page is None:
+            page = StartPage(self.recent_menu, self.theme, self.shows_start_page_at_startup)
+            page.set_theme(self.theme)
+            page.open_files_requested.connect(lambda: self.command_actions.run("OPEN"))
+            page.new_requested.connect(lambda: self.command_actions.run("NEW"))
+            page.recent_requested.connect(self._open_recent)
+            page.show_at_startup_changed.connect(self._set_startup)
+            self.start_page = page
+            self.tabs.insertTab(0, page, tr("Start"))
+        self._stack.setCurrentWidget(self.tabs)
+        self._show_tabs_strip()
+        if self.tabs.currentWidget() is self.start_page:
+            self._on_tab_chosen(self.tabs.indexOf(self.start_page))
+        else:
+            self.tabs.setCurrentWidget(self.start_page)
+        self.start_page.list.setFocus()
+
+    def _show_start_page_command(self) -> bool:
+        self.show_start_page()
+        return True
+
+    def close_start_page(self) -> None:
+        """Closes the Start tab; File > Start Page opens it again."""
+        page = self.start_page
+        if page is None:
+            return
+        self.start_page = None
+        self.full_window.leave()
+        self.tabs.removeTab(self.tabs.indexOf(page))
+        page.deleteLater()
+        self._show_tabs_strip()
+        if self.tabs.count() == 0:
+            self._stack.setCurrentWidget(self._welcome)
+
+    def _set_startup(self, show: bool) -> None:
+        if self._settings is not None:
+            self._settings.setValue(STARTUP_SETTING, 0 if show else 1)
+
+    def _fill_window_if_start(self) -> None:
+        """Another workspace shown while Start is in front: its arrangement
+        hides again."""
+        if self.start_page is not None and self.tabs.currentWidget() is self.start_page:
+            self.full_window.enter()
+
     def _on_tab_chosen(self, index: int) -> None:
         space = self.tabs.widget(index)
+        if space is not None and space is self.start_page:
+            # Commands that need a drawing are not available on Start (D1).
+            self.session.activate(None)
+            self.full_window.enter()
+            return
+        self.full_window.leave()
         if isinstance(space, ModelSpace) and space.document.is_open:
             self.session.activate(space.document)
             self._show_view(space.current)
 
     def _on_tab_close_requested(self, index: int) -> None:
         space = self.tabs.widget(index)
+        if space is not None and space is self.start_page:
+            self.close_start_page()
+            return
         if isinstance(space, ModelSpace):
             self.session.activate(space.document)
             self.command_actions.run("CLOSE")
@@ -2443,6 +2546,8 @@ class MainWindow(QMainWindow):
             if answer == "yes" and not self._save_on_quit(document):
                 event.ignore()
                 return
+        # Never the start page's state as the workspace's arrangement (D1).
+        self.full_window.leave()
         self.workspaces.save_state()
         for worker in {self.worker, self.graphics_worker}:
             if isinstance(worker, QtWorker):

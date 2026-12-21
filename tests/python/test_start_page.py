@@ -1,0 +1,227 @@
+"""The start page (ADR 0063, delivery 1): the Start tab filling the window,
+the recent drawings with their pins, STARTPAGE and STARTUP."""
+
+from pathlib import Path
+
+from PySide6.QtCore import QLocale, QSettings, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QDockWidget, QToolBar
+from pytestqt.qtbot import QtBot
+from ui_fakes import QuietUi
+
+from arqstudiocad.i18n import set_language
+from arqstudiocad.recent_files import LIMIT, RecentFiles
+from arqstudiocad.ui.main_window import STARTUP_SETTING, MainWindow
+from arqstudiocad.ui.recent_menu import (
+    RECENT_FILES_SETTING,
+    RECENT_PINNED_SETTING,
+    RecentFilesMenu,
+)
+from arqstudiocad.ui.start_page import NAME, PIN, WIDE, StartPage, file_size_text
+
+
+def drawing(path: Path) -> Path:
+    """A DXF with one line."""
+    codes = ["0", "SECTION", "2", "ENTITIES", "0", "LINE", "8", "0", "10", "0", "20", "0"]
+    codes += ["30", "0", "11", "1", "21", "0", "31", "0", "0", "ENDSEC", "0", "EOF", ""]
+    path.write_text("\n".join(codes), encoding="ascii")
+    return path
+
+
+def settings_at(tmp_path: Path) -> QSettings:
+    return QSettings(str(tmp_path / "settings.ini"), QSettings.Format.IniFormat)
+
+
+def make(qtbot: QtBot, settings: QSettings, ui: QuietUi | None = None) -> MainWindow:
+    window = MainWindow(settings, ui=ui if ui is not None else QuietUi())
+    qtbot.addWidget(window)
+    window.show()
+    return window
+
+
+def wait(qtbot: QtBot, window: MainWindow) -> None:
+    qtbot.waitUntil(lambda: window.runner.active is None, timeout=30_000)
+
+
+def shown_chrome(window: MainWindow) -> set[str]:
+    """The toolbars and palettes shown, and the status bar."""
+    names = {
+        w.objectName()
+        for w in (*window.findChildren(QToolBar), *window.findChildren(QDockWidget))
+        if w.parent() is window and w.isVisible()
+    }
+    if window.statusBar().isVisible():
+        names.add("status_bar")
+    return names
+
+
+def page_names(page: StartPage) -> list[str]:
+    items = (page.list.topLevelItem(i) for i in range(page.list.topLevelItemCount()))
+    return [item.text(NAME) for item in items if item is not None]
+
+
+# The list and its pins
+
+
+def test_pinned_drawings_come_first_and_do_not_count_towards_the_limit(tmp_path: Path) -> None:
+    recent = RecentFiles()
+    old, new = tmp_path / "old.dwg", tmp_path / "new.dwg"
+    recent.add(old)
+    recent.add(new)
+    recent.pin(old)
+    assert recent.paths == [old, new], "pinned first, whatever its age"
+    for i in range(LIMIT + 3):
+        recent.add(tmp_path / f"{i}.dwg")
+    assert recent.paths[0] == old and len(recent.paths) == LIMIT + 1
+    recent.pin(old, False)
+    assert old not in recent.paths, "unpinned, it is the oldest and leaves"
+    recent.add(old)
+    recent.pin(old)
+    recent.clear()
+    assert recent.paths == [old], "Clear keeps the pinned drawings (ADR 0065 D2)"
+    again = RecentFiles(recent.to_strings(), pinned=recent.pinned_strings())
+    assert again.paths == [old] and again.is_pinned(old)
+    recent.remove(old)
+    assert recent.paths == [] and recent.pinned == []
+
+
+def test_sizes_in_traditional_units() -> None:
+    english, spanish = QLocale(QLocale.Language.English), QLocale(QLocale.Language.Spanish)
+    assert file_size_text(421888, english) == "412 KB"
+    assert file_size_text(1677722, english) == "1.6 MB"
+    assert file_size_text(1677722, spanish) == "1,6 MB"
+    assert file_size_text(100, english) == "1 KB"
+
+
+# The page in the window
+
+
+def test_the_start_tab_fills_the_window_and_gives_it_back(qtbot: QtBot, tmp_path: Path) -> None:
+    settings = settings_at(tmp_path)
+    plano = drawing(tmp_path / "plano.dxf")
+    settings.setValue(RECENT_FILES_SETTING, [str(plano)])
+    window = make(qtbot, settings)
+    window.runner.execute("NEW")
+    before = shown_chrome(window)
+    assert window.command_window.objectName() in before and "status_bar" in before
+
+    window.show_start_page()
+    page = window.start_page
+    assert page is not None
+    assert window.tabs.indexOf(page) == 0 and window.tabs.tabText(0) == "Start"
+    assert window.tabs.currentWidget() is page
+    assert shown_chrome(window) == {"document_tabs"}, "only the document tabs stay (D1)"
+    assert window.session.active is None, "no drawing's commands on Start"
+    assert window.full_window.active
+
+    window.tabs.bar.setCurrentIndex(1)
+    assert shown_chrome(window) == before, "back as it was"
+    assert window.session.active is not None and window.session.active.name == "Drawing1"
+
+    window.tabs.bar.setCurrentIndex(0)
+    assert page_names(page) == ["plano.dxf"]
+    first = page.list.topLevelItem(0)
+    assert first is not None
+    page.list.setCurrentItem(first)
+    QTest.keyClick(page.list, Qt.Key.Key_Return)
+    wait(qtbot, window)
+    assert window.session.active is not None and window.session.active.name == "plano.dxf"
+    assert window.tabs.currentWidget() is not page and shown_chrome(window) == before
+
+
+def test_closing_start_and_startpage_opens_it_again(qtbot: QtBot, tmp_path: Path) -> None:
+    window = MainWindow(settings_at(tmp_path))  # the real dialogs' services
+    qtbot.addWidget(window)
+    window.show()
+    before = shown_chrome(window)
+    window.show_start_page()
+    window.tabs.tabCloseRequested.emit(0)
+    assert window.start_page is None and window.tabs.count() == 0
+    assert window._stack.currentWidget() is window._welcome
+    assert shown_chrome(window) == before
+    window.runner.execute("STARTPAGE")
+    assert window.start_page is not None and window.tabs.currentWidget() is window.start_page
+
+
+def test_the_page_pins_and_removes_in_the_one_list(qtbot: QtBot, tmp_path: Path) -> None:
+    settings = settings_at(tmp_path)
+    a, b = drawing(tmp_path / "a.dxf"), drawing(tmp_path / "b.dxf")
+    settings.setValue(RECENT_FILES_SETTING, [str(a), str(b)])
+    window = make(qtbot, settings)
+    window.show_start_page()
+    page = window.start_page
+    assert page is not None and page_names(page) == ["a.dxf", "b.dxf"]
+
+    second = page.list.topLevelItem(1)
+    assert second is not None
+    page.list.itemClicked.emit(second, PIN)
+    assert page_names(page) == ["b.dxf", "a.dxf"], "pinned first"
+    menu = [x.text() for x in window.recent_menu.actions() if not x.isSeparator()]
+    assert menu[0] == "&1 b.dxf", "File > Open Recent shows the pinned first too"
+    assert settings.value(RECENT_PINNED_SETTING) in ([str(b)], str(b))
+
+    unpinned = page.list.topLevelItem(1)
+    assert unpinned is not None
+    page.list.setCurrentItem(unpinned)
+    QTest.keyClick(page.list, Qt.Key.Key_Delete)
+    assert page_names(page) == ["b.dxf"], "Delete removes it from the list"
+    page.search.setText("zzz")
+    assert page._recent_stack.currentWidget() is page._empty
+    page.search.clear()
+    window.recent_menu.clear_list()
+    assert page_names(page) == ["b.dxf"], "the pinned drawing stays"
+
+
+def test_the_manuals_fold_into_the_left_column_on_small_screens(qtbot: QtBot) -> None:
+    page = StartPage(_menu(qtbot), "dark")
+    qtbot.addWidget(page)
+    page.resize(WIDE + 200, 700)
+    page.show()
+    assert page.manuals.parent() is page._right and page._right.isVisible()
+    page.resize(1366, 600)
+    assert page.manuals.parent() is page._left and not page._right.isVisible()
+    assert page._left.width() == 250
+    assert all(not link.isEnabled() for link in page.manual_links), "until they exist (D4)"
+    assert not page.help_button.isEnabled() and not page.news_button.isEnabled()
+
+
+def _menu(qtbot: QtBot) -> RecentFilesMenu:
+    menu = RecentFilesMenu(None)
+    qtbot.addWidget(menu)
+    return menu
+
+
+def test_startup_shows_the_page_or_a_new_drawing(qtbot: QtBot, tmp_path: Path) -> None:
+    settings = settings_at(tmp_path)
+    window = make(qtbot, settings)
+    window.start_up()
+    assert window.start_page is not None and window.session.documents == []
+    window.start_page.startup_box.setChecked(True)
+    assert str(settings.value(STARTUP_SETTING)) == "1"
+    later = make(qtbot, settings)
+    later.start_up()
+    assert later.start_page is None and len(later.session.documents) == 1
+
+
+def test_the_workspace_arrangement_is_not_saved_while_start_is_in_front(
+    qtbot: QtBot, tmp_path: Path
+) -> None:
+    window = make(qtbot, settings_at(tmp_path))
+    saved: list[bool] = []
+    window.workspaces.save_state = lambda: saved.append(window.full_window.active)  # type: ignore[method-assign]
+    window.show_start_page()
+    window._keep_arrangement()
+    assert saved == []
+    window.close()
+    assert saved == [False], "quitting gives the arrangement back first"
+
+
+def test_the_start_page_in_spanish(qtbot: QtBot, tmp_path: Path) -> None:
+    window = make(qtbot, settings_at(tmp_path))
+    window.show_start_page()
+    window.change_language("es")
+    set_language("es")
+    page = window.start_page
+    assert page is not None and window.tabs.tabText(0) == "Inicio"
+    assert page.open_button.text() == "Abrir archivos…"
+    assert page.startup_box.accessibleName() == "No mostrar la página de inicio al arrancar"

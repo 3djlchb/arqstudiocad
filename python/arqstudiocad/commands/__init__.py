@@ -526,6 +526,11 @@ class UiServices(Protocol):
         ``"custom"`` (CUSTOMIZE, ADR 0058 D1); False if there is none."""
         ...
 
+    def show_start_page(self) -> bool:
+        """Opens the Start tab, or brings it forward (STARTPAGE, ADR 0063
+        D1); False if there is none."""
+        ...
+
 
 class CommandCancelledError(Exception):
     """Raised inside a command to stop it as cancelled, with a reason."""

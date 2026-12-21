@@ -1,6 +1,9 @@
-"""File > Open Recent: the last drawings opened or saved, newest first,
-remembered in the settings across sessions. A click asks the window to
-open the drawing (:attr:`RecentFilesMenu.open_requested`)."""
+"""File > Open Recent: the last drawings opened or saved, the pinned first,
+then newest first, remembered in the settings across sessions. A click asks
+the window to open the drawing (:attr:`RecentFilesMenu.open_requested`).
+
+The menu holds the one list of recent drawings: the start page shows and
+changes the same one (ADR 0063 D3, ADR 0065 D2)."""
 
 from pathlib import Path
 
@@ -14,6 +17,15 @@ from arqstudiocad.ui.theme import Theme
 
 #: Where the list is kept in the settings.
 RECENT_FILES_SETTING = "recent_files"
+#: Where its pinned drawings are kept (ADR 0065: paths, then pins).
+RECENT_PINNED_SETTING = "recent_files_pinned"
+
+
+def _strings(value: object) -> list[str]:
+    """A list as QSettings reads it back: one item comes as a string."""
+    if isinstance(value, list):
+        return [str(v) for v in value]
+    return [value] if isinstance(value, str) and value else []
 
 
 class RecentFilesMenu(QMenu):
@@ -22,6 +34,8 @@ class RecentFilesMenu(QMenu):
 
     #: A recent drawing was chosen (its ``Path``).
     open_requested = Signal(object)
+    #: The list changed: an addition, a pin, a removal.
+    changed = Signal()
 
     def __init__(self, settings: QSettings | None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -29,11 +43,16 @@ class RecentFilesMenu(QMenu):
         self.setToolTipsVisible(True)
         self._settings = settings
         stored = [] if settings is None else settings.value(RECENT_FILES_SETTING, [])
-        self.recent = RecentFiles(stored if isinstance(stored, list) else [])
+        pinned = [] if settings is None else settings.value(RECENT_PINNED_SETTING, [])
+        self.recent = RecentFiles(_strings(stored), pinned=_strings(pinned))
         self.retranslate()
 
     def add(self, path: Path) -> None:
         self.recent.add(path)
+        self._changed()
+
+    def pin(self, path: Path, pinned: bool = True) -> None:
+        self.recent.pin(path, pinned)
         self._changed()
 
     def remove(self, path: Path) -> None:
@@ -55,7 +74,9 @@ class RecentFilesMenu(QMenu):
     def _changed(self) -> None:
         if self._settings is not None:
             self._settings.setValue(RECENT_FILES_SETTING, self.recent.to_strings())
+            self._settings.setValue(RECENT_PINNED_SETTING, self.recent.pinned_strings())
         self._rebuild()
+        self.changed.emit()
 
     def _rebuild(self) -> None:
         self.clear()
