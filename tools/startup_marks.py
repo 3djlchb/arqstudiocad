@@ -125,7 +125,11 @@ def _child(args: list[str], env: dict[str, str]) -> dict[str, Any]:
     )
     lines = [line for line in done.stdout.splitlines() if line.startswith("{")]
     if done.returncode != 0 or not lines:
-        raise RuntimeError(f"the child failed ({done.returncode}): {done.stderr[-1500:]}")
+        printed = "after" if lines else "before"
+        raise RuntimeError(
+            f"the child failed ({done.returncode}), {printed} printing its marks: "
+            f"{done.stderr[-1500:]}"
+        )
     result: dict[str, Any] = json.loads(lines[-1])
     return result
 
@@ -368,6 +372,14 @@ def child(switch: int, drawing: Path | None, recent_list: int = 0) -> int:
         recent_files_panel.RecentFilesPanel.paintEvent = panel_painted  # type: ignore[method-assign]
 
     def finish(result: dict[str, Any]) -> None:
+        # The background threads stopped first, as closing the window does
+        # (a child leaving with the preview thread running crashed on
+        # Windows CI, Python 3.14, from #469 on).
+        window = held.get("window")
+        for name in ("worker", "graphics_worker", "preview_worker"):
+            stop = getattr(getattr(window, name, None), "shutdown", None)
+            if callable(stop):
+                stop()
         print(json.dumps(result), flush=True)
         # No closing dialogs, no settings written after the measure.
         os._exit(0)
