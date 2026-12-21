@@ -4,6 +4,7 @@ which stay first whatever their age and do not count towards the limit
 (ADR 0063 D3, ADR 0065 D2). No Qt: the window stores the lists in its
 settings and builds the menu and the page from them."""
 
+import math
 import os
 from collections.abc import Iterable
 from pathlib import Path
@@ -13,10 +14,15 @@ from pathlib import Path
 LIMIT = 10
 
 
+def _key(path: Path) -> str:
+    """What :func:`same_file` compares."""
+    return os.path.normcase(os.path.abspath(path))
+
+
 def same_file(a: Path, b: Path) -> bool:
     """The same file, as the operating system compares names (Windows
     ignores case)."""
-    return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+    return _key(a) == _key(b)
 
 
 class RecentFiles:
@@ -28,8 +34,20 @@ class RecentFiles:
         paths: Iterable[str | Path] = (),
         limit: int = LIMIT,
         pinned: Iterable[str | Path] = (),
+        used: Iterable[str] = (),
     ) -> None:
+        """``used``: when each was last used, as :meth:`used_strings`
+        gives it; an entry that does not read so is left out."""
         self.limit = limit
+        self._used: dict[str, float] = {}
+        for entry in used:
+            seconds, _space, name = entry.partition(" ")
+            try:
+                when = float(seconds)
+            except ValueError:
+                continue
+            if name and math.isfinite(when):
+                self._used[_key(Path(name))] = when
         #: Every drawing kept, newest first, pinned or not.
         self._paths: list[Path] = []
         self._pinned: list[Path] = [Path(os.path.abspath(p)) for p in pinned if str(p)]
@@ -55,8 +73,16 @@ class RecentFiles:
     def is_pinned(self, path: Path) -> bool:
         return any(same_file(path, p) for p in self._pinned)
 
-    def add(self, path: Path) -> None:
-        """``path`` was opened or saved: it goes first (of its group)."""
+    def last_used(self, path: Path) -> float | None:
+        """When ``path`` was last opened or saved, in seconds since the
+        epoch; None when it was not kept (an older settings file)."""
+        return self._used.get(_key(path))
+
+    def add(self, path: Path, when: float | None = None) -> None:
+        """``path`` was opened or saved, at ``when`` if given: it goes
+        first (of its group)."""
+        if when is not None:
+            self._used[_key(path)] = when
         self._paths = [Path(os.path.abspath(path))] + [
             p for p in self._paths if not same_file(p, path)
         ]
@@ -88,6 +114,15 @@ class RecentFiles:
     def pinned_strings(self) -> list[str]:
         """The pinned drawings as settings store them."""
         return [str(p) for p in self.pinned]
+
+    def used_strings(self) -> list[str]:
+        """When each drawing was last used, as settings store it: the
+        seconds, a space, its path."""
+        return [
+            f"{int(when)} {path}"
+            for path in self._paths
+            if (when := self.last_used(path)) is not None
+        ]
 
     def _trim(self) -> None:
         kept: list[Path] = []

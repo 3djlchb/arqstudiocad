@@ -89,11 +89,26 @@ others.
 - `RECENT_FILES_BUTTON` (`menu:recent_files`) is in `QUICK_ACCESS` after
   Open. Interface Settings' Toolbars page offers it under a group of its
   own, Quick Access Toolbar, and refuses it on a Classic toolbar.
-- Rows show the file's **modified** date, as the start page does: the list
-  does not keep when each drawing was used yet. Keeping it is a change to
-  the list's settings, left for later.
+- Rows showed the file's **modified** date, as the start page does, until
+  delivery 2 kept when each drawing was used.
 - Open Containing Folder uses the system's file manager; Browse… opens the
   Open dialog in the drawing's folder, or the nearest one still there.
+
+*Built, delivery 2 (2026-12-21):*
+- The window's `Previews` (`ui/previews.py`) gives the pictures, one cache
+  with the start page. They are asked for once the list has shown, never at
+  start-up, and each shows as it is read. A name or folder too long for its
+  row ends in ….
+- The larger preview (`RecentPeek`) stands at the right of the list, or at
+  its left where the screen ends. It shows the row under the pointer or the
+  one chosen with the keyboard, the first as the list opens; not while
+  searching, nor with a ⋯ menu or the not-found notice open. It takes the
+  place of the row's tooltip.
+- **Last use** is kept beside the list, in the setting `recent_files_used`.
+  A drawing listed before that shows its file's date, and the preview says
+  Modified, not Used, until it is opened or saved again. The start page
+  keeps showing the modified date (ADR 0063).
+- Choosing a drawing already open moves it to the top of Recent too (D3).
 
 ## Consequences
 

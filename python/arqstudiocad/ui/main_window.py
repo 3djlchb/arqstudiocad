@@ -631,7 +631,13 @@ class MainWindow(QMainWindow):
         # The one list of recent drawings: File > Open Recent, the start page
         # and the quick access toolbar's Recent Files (ADR 0065).
         self.recent_menu = RecentFilesMenu(settings, self)
-        self.recent_popup = RecentFilesPopup(self.recent_menu, settings, self)
+        #: The recent drawings' previews (ADR 0063 D5), read on a thread of
+        #: their own: a slow drive never holds an opening or a save.
+        self.preview_worker: Worker = (
+            worker if worker is not None else QtWorker(self, 1, "arq-previews")
+        )
+        self.previews = Previews(self.preview_worker, self)
+        self.recent_popup = RecentFilesPopup(self.recent_menu, settings, self, self.previews)
         recent_panel = self.recent_popup.panel
         recent_panel.open_requested.connect(self._open_recent)
         recent_panel.open_dialog_requested.connect(lambda: self.runner.execute("OPEN"))
@@ -669,12 +675,6 @@ class MainWindow(QMainWindow):
         )
         #: The commands' actions disabled while the start page is in front.
         self._held_actions: list[QAction] = []
-        #: The recent drawings' previews (ADR 0063 D5), read on a thread of
-        #: their own: a slow drive never holds an opening or a save.
-        self.preview_worker: Worker = (
-            worker if worker is not None else QtWorker(self, 1, "arq-previews")
-        )
-        self.previews = Previews(self.preview_worker, self)
         self.runner.context.drawing_shown = lambda: not self.full_window.active
         self._coordinates = QLabel()
         #: What waits for the plan, in another view (ADR 0030 D4).
@@ -1602,6 +1602,7 @@ class MainWindow(QMainWindow):
         for document in self.session.documents:
             if document.path is not None and same_file(document.path, path):
                 self.session.activate(document)
+                self.recent_menu.add(document.path)  # used again: first in the list
                 return
         if not path.is_file():
             self.session.bus.publish(

@@ -3,32 +3,43 @@ button after Open, and its list of the recent drawings, the one of File >
 Open Recent and the start page."""
 
 import os
+import time
 from pathlib import Path, PureWindowsPath
 
 import pytest
-from PySide6.QtCore import QDateTime, QLocale, QSettings, Qt, QTime
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtCore import QDateTime, QLocale, QPoint, QSettings, Qt, QTime
+from PySide6.QtGui import QColor, QGuiApplication
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QToolButton
 from pytestqt.qtbot import QtBot
+from test_dwg_preview import LaterWorker, dwg, picture
 from ui_fakes import QuietUi
 
+from arqstudiocad.dwg_preview import PNG
 from arqstudiocad.i18n import set_language
 from arqstudiocad.ui.interface_settings_dialog import ToolbarsPage
 from arqstudiocad.ui.main_window import MainWindow
+from arqstudiocad.ui.previews import Previews
 from arqstudiocad.ui.qt_services import QtUiServices
 from arqstudiocad.ui.recent_files_panel import (
     BY_NAME,
     BY_TYPE,
+    ROW_HEIGHT,
     SORT_SETTING,
+    THUMBNAIL,
     RecentFilesPanel,
+    RecentFilesPopup,
     RecentRow,
     folder_text,
     in_order,
     matches,
     when_text,
 )
-from arqstudiocad.ui.recent_menu import RECENT_FILES_SETTING, RECENT_PINNED_SETTING
+from arqstudiocad.ui.recent_menu import (
+    RECENT_FILES_SETTING,
+    RECENT_PINNED_SETTING,
+    RecentFilesMenu,
+)
 from arqstudiocad.workspaces import QUICK_ACCESS_TOOLBAR, RECENT_FILES_BUTTON, builtin_workspaces
 
 
@@ -396,8 +407,125 @@ def test_a_quick_access_toolbar_without_it_stays_so(qtbot: QtBot, tmp_path: Path
     assert window.quick_access.widgetForAction(window.recent_button) is not None
 
 
-def test_a_row_shows_its_whole_path_on_the_pointer(qtbot: QtBot, tmp_path: Path) -> None:
-    (a,) = drawings(tmp_path, "a.dwg")
+# The thumbnails, the larger preview and the last use (delivery 2)
+
+
+def open_list(qtbot: QtBot, window: MainWindow) -> RecentFilesPanel:
+    window.recent_popup.popup(window.mapToGlobal(QPoint(20, 20)))
+    qtbot.waitUntil(window.recent_popup.isVisible)
+    panel = panel_of(window)
+    qtbot.waitUntil(lambda: panel.peek is not None and panel.peek.isVisible())
+    return panel
+
+
+def with_previews(
+    qtbot: QtBot, tmp_path: Path, names: tuple[str, ...]
+) -> tuple[RecentFilesPopup, list[Path], LaterWorker]:
+    """The list alone, its drawings' pictures read when the test asks."""
+    folder = tmp_path / "projects"
+    folder.mkdir()
+    paths = [dwg(folder / name, (PNG, picture("PNG", 240, 132))) for name in names]
+    menu = RecentFilesMenu(None)
+    qtbot.addWidget(menu)
+    for path in reversed(paths):
+        menu.add(path)
+    worker = LaterWorker()
+    popup = RecentFilesPopup(menu, None, None, Previews(worker))
+    qtbot.addWidget(popup)
+    return popup, paths, worker
+
+
+def test_the_pictures_are_asked_for_when_the_list_opens(qtbot: QtBot, tmp_path: Path) -> None:
+    popup, (a, b), worker = with_previews(qtbot, tmp_path, ("a.dwg", "b.dwg"))
+    assert worker.waiting == [], "nothing read before it opens"
+    popup.popup(QPoint(20, 20))
+    panel = popup.panel
+    qtbot.waitUntil(lambda: panel.peek is not None and panel.peek.isVisible())
+    qtbot.waitUntil(lambda: len(worker.waiting) == 2)
+    row = panel.row_widget(b)
+    assert row is not None and row.picture.picture is None
+    peek = panel.peek
+    assert peek is not None and peek.path == a and peek.no_picture.isVisible()
+    worker.work()
+    assert row.picture.picture is not None
+    assert peek.picture.picture is not None and not peek.no_picture.isVisible()
+    assert peek.grab().toImage().pixelColor(100, 60) == QColor("#204060")
+    popup.close()
+    assert not peek.isVisible(), "it goes with the list"
+    popup.popup(QPoint(20, 20))
+    again = panel.row_widget(b)
+    assert again is not None and again.picture.picture is not None, "kept: there at once"
+    popup.close()
+
+
+def test_the_preview_follows_the_pointer_and_the_keyboard(qtbot: QtBot, tmp_path: Path) -> None:
+    a, b = drawings(tmp_path, "a.dwg", "b.dxf")
+    window = make(qtbot, tmp_path, [a, b])
+    panel = open_list(qtbot, window)
+    peek = panel.peek
+    assert peek is not None and peek.path == a, "the chosen row, as the list opens"
+    QTest.keyClick(panel.rows, Qt.Key.Key_Down)
+    assert peek.path == b
+    assert peek.whole_path.accessibleName() == str(b)
+    assert peek.about.text().startswith("Modified ") and peek.about.text().endswith("· DXF")
+    row = panel.row_widget(a)
+    assert row is not None
+    row.entered.emit()
+    assert peek.path == a
+    panel.search.setText("b")
+    assert not peek.isVisible(), "not while searching"
+    window.recent_popup.close()
+
+
+def test_a_notice_takes_the_previews_place(qtbot: QtBot, tmp_path: Path) -> None:
+    gone = tmp_path / "gone.dwg"
+    window = make(qtbot, tmp_path, [gone])
+    panel = open_list(qtbot, window)
+    assert panel.peek is not None and panel.peek.about.text() == "Not found in its folder."
+    panel.open_path(gone)
+    assert not panel.peek.isVisible()
+    panel.show_peek(gone)
+    assert not panel.peek.isVisible()
+    window.recent_popup.close()
+
+
+def test_a_long_name_leaves_the_pin_in_sight(qtbot: QtBot, tmp_path: Path) -> None:
+    (a,) = drawings(tmp_path, "a_very_long_name_" * 8 + ".dwg")
     window = make(qtbot, tmp_path, [a])
-    row = panel_of(window).row_widget(a)
-    assert isinstance(row, RecentRow) and row.toolTip() == str(a)
+    panel = open_list(qtbot, window)
+    row = panel.row_widget(a)
+    assert isinstance(row, RecentRow)
+    assert row.height() == ROW_HEIGHT and row.picture.size() == THUMBNAIL
+    assert row.width() <= panel.rows.viewport().width()
+    assert row.more.geometry().right() <= row.width()
+    window.recent_popup.close()
+
+
+def test_the_last_use_is_kept_and_an_old_list_shows_the_files_date(
+    qtbot: QtBot, tmp_path: Path
+) -> None:
+    a, b = drawings(tmp_path, "a.dwg", "b.dwg")
+    window = make(qtbot, tmp_path, [a, b])
+    panel = panel_of(window)
+    window.recent_menu.add(b)
+    used, old = panel.row_widget(b), panel.row_widget(a)
+    assert used is not None and used.date.text().startswith("today ")
+    assert old is not None and old.date.text() == when_text(a.stat().st_mtime)
+    settings = settings_at(tmp_path)
+    settings.sync()
+    again = RecentFilesMenu(settings)
+    qtbot.addWidget(again)
+    assert again.recent.last_used(b) == pytest.approx(time.time(), abs=60)
+    assert again.recent.last_used(a) is None
+
+
+def test_choosing_a_drawing_already_open_moves_it_first(qtbot: QtBot, tmp_path: Path) -> None:
+    window = make(qtbot, tmp_path, [])
+    paths = [tmp_path / "a.dxf", tmp_path / "b.dxf"]
+    for path in paths:
+        document = window.session.new_document()
+        window.session.save(document, path)
+    assert window.recent_menu.recent.paths == [paths[1], paths[0]]
+    window._open_recent(paths[0])
+    assert window.session.active is not None and window.session.active.path == paths[0]
+    assert window.recent_menu.recent.paths == paths

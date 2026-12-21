@@ -1,11 +1,13 @@
-"""Recent Files in the quick access toolbar (ADR 0065, delivery 1): a button
+"""Recent Files in the quick access toolbar (ADR 0065): a button
 after Open whose ▾ opens the recent drawings as a list.
 
 The list is the one of File > Open Recent and the start page
 (:class:`RecentFilesMenu`): a pin, an opening or a removal here shows there
 too. Pinned drawings first, then the recent ones; each row has its shortcut
-1 to 9, a file icon (the thumbnails come with the start page's previews,
-delivery 2), its name, its folder, its date, its pin and a ⋯ menu. Search
+1 to 9, its thumbnail (the preview the drawing keeps, read in the
+background as the start page's; a file icon without one), its name, its
+folder, when it was last used, its pin and a ⋯ menu. The row under the
+pointer, or chosen with the keyboard, shows larger beside the list. Search
 filters by name and folder; the order (by last use, by name, by type) is
 kept in the settings. A drawing no longer found is struck through, and
 opening it offers to remove it, to look for it, or to keep it.
@@ -14,15 +16,31 @@ opening it offers to remove it, to look for it, or to keep it.
 from collections.abc import Iterable
 from pathlib import Path, PurePath
 
-from PySide6.QtCore import QDateTime, QLocale, QPoint, QSettings, QSize, Qt, QUrl, Signal
+from PySide6.QtCore import (
+    QDateTime,
+    QLocale,
+    QPoint,
+    QRect,
+    QSettings,
+    QSize,
+    Qt,
+    QTimer,
+    QUrl,
+    Signal,
+)
 from PySide6.QtGui import (
     QColor,
     QDesktopServices,
+    QEnterEvent,
     QFont,
+    QFontMetrics,
     QGuiApplication,
     QIcon,
     QKeyEvent,
+    QPainter,
+    QPaintEvent,
     QPalette,
+    QPixmap,
     QShowEvent,
 )
 from PySide6.QtWidgets import (
@@ -36,6 +54,7 @@ from PySide6.QtWidgets import (
     QMenu,
     QMessageBox,
     QPushButton,
+    QSizePolicy,
     QStyle,
     QToolButton,
     QVBoxLayout,
@@ -46,8 +65,9 @@ from PySide6.QtWidgets import (
 from arqstudiocad.i18n import tr
 from arqstudiocad.recent_files import same_file
 from arqstudiocad.ui.app_style import Dropdown
+from arqstudiocad.ui.previews import Previews
 from arqstudiocad.ui.recent_menu import RecentFilesMenu
-from arqstudiocad.ui.start_page_files import pin_icon
+from arqstudiocad.ui.start_page_files import corner_color, file_size_text, pin_icon
 from arqstudiocad.ui.theme import Theme
 
 #: Where the list's order is kept.
@@ -61,6 +81,19 @@ PATH_ROLE = Qt.ItemDataRole.UserRole
 WIDTH = 460
 #: The house orange of the panel's top edge (ADR 0061 D7).
 EDGE = "#FF8A1F"
+#: A row's height and its thumbnail, and the larger preview beside the list:
+#: its picture and its width, as the approved mockup's.
+ROW_HEIGHT = 40
+THUMBNAIL = QSize(56, 32)
+PEEK_PICTURE = QSize(252, 139)
+PEEK_WIDTH = 270
+#: The gap between the list and the preview.
+PEEK_GAP = 4
+#: The pictures are asked for this long after the list shows, in
+#: milliseconds: reading them would hold its first frame.
+PICTURES_AFTER = 20
+#: "not found", in the row's date.
+MISSING_COLOR = "#E5484D"
 #: The rows the list shows before it scrolls.
 VISIBLE_ROWS = 9
 
@@ -103,6 +136,161 @@ def folder_text(path: PurePath) -> str:
     return folder if folder.endswith(separator) else folder + separator
 
 
+def last_used_text(recent: RecentFilesMenu, path: Path, modified: float) -> str:
+    """When ``path`` was last used; when it was ``modified`` for a drawing
+    listed before the uses were kept."""
+    used = recent.recent.last_used(path)
+    return when_text(modified if used is None else used)
+
+
+class Picture(QWidget):
+    """A drawing's picture, whole, on its own background, in a thin frame;
+    without one, a file icon."""
+
+    def __init__(self, size: QSize, icon: QIcon, icon_size: int) -> None:
+        super().__init__()
+        self.setFixedSize(size)
+        self._icon = icon
+        self._icon_size = icon_size
+        #: The picture shown, None without one.
+        self.picture: QPixmap | None = None
+        #: It at this size, reduced once.
+        self._reduced: QPixmap | None = None
+        self._ground = QColor()
+
+    def set_picture(self, picture: QPixmap | None) -> None:
+        self.picture = None if picture is None or picture.isNull() else picture
+        self._reduced = None
+        if self.picture is not None:
+            self._ground = corner_color(self.picture)
+        self.update()
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 (Qt API)
+        painter = QPainter(self)
+        palette = self.palette()
+        inside = self.rect().adjusted(1, 1, -1, -1)
+        if self.picture is None:
+            painter.fillRect(self.rect(), palette.color(QPalette.ColorRole.Base))
+            place = QRect(0, 0, self._icon_size, self._icon_size)
+            place.moveCenter(inside.center())
+            self._icon.paint(painter, place)
+        else:
+            painter.fillRect(self.rect(), self._ground)
+            size = self.picture.size().scaled(inside.size(), Qt.AspectRatioMode.KeepAspectRatio)
+            if self._reduced is None:
+                self._reduced = self.picture.scaled(
+                    (size.toSizeF() * self.devicePixelRatioF()).toSize(),
+                    Qt.AspectRatioMode.IgnoreAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+            place = QRect(QPoint(0, 0), size)
+            place.moveCenter(inside.center())
+            painter.drawPixmap(place, self._reduced)
+        painter.setPen(palette.color(QPalette.ColorRole.Mid))
+        painter.drawRect(self.rect().adjusted(0, 0, -1, -1))
+
+
+class ElidedLabel(QLabel):
+    """A line cut with … where its place ends: it never widens the row."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__(text)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 (Qt API)
+        painter = QPainter(self)
+        painter.setPen(self.palette().color(self.foregroundRole()))
+        shown = QFontMetrics(self.font()).elidedText(
+            self.text(), Qt.TextElideMode.ElideRight, self.width()
+        )
+        side = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        painter.drawText(self.rect(), side, shown)
+
+
+class RecentPeek(QFrame):
+    """The drawing under the pointer, larger, beside the list: its picture,
+    name, whole path, last use, size and type (ADR 0065 D2)."""
+
+    def __init__(self, panel: "RecentFilesPanel") -> None:
+        super().__init__(panel, Qt.WindowType.ToolTip)
+        self.setObjectName("recent_peek")
+        self.setStyleSheet("#recent_peek { border: 1px solid palette(mid); }")
+        self.setFixedWidth(PEEK_WIDTH)
+        self._panel = panel
+        self.path: Path | None = None
+        self.picture = Picture(PEEK_PICTURE, panel.file_icon, 32)
+        self.no_picture = QLabel()
+        self.no_picture.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.no_picture.setForegroundRole(QPalette.ColorRole.PlaceholderText)
+        # In the picture's place, under the icon.
+        over = QVBoxLayout(self.picture)
+        over.addStretch(1)
+        over.addWidget(self.no_picture)
+        self.name = QLabel()
+        bold = self.name.font()
+        bold.setBold(True)
+        self.name.setFont(bold)
+        self.whole_path = QLabel()
+        self.whole_path.setForegroundRole(QPalette.ColorRole.PlaceholderText)
+        self.about = QLabel()
+        column = QVBoxLayout(self)
+        column.setContentsMargins(8, 8, 8, 8)
+        column.setSpacing(6)
+        column.addWidget(self.picture)
+        for label in (self.name, self.whole_path, self.about):
+            label.setTextFormat(Qt.TextFormat.PlainText)
+            label.setWordWrap(True)
+            column.addWidget(label)
+
+    def show_drawing(self, path: Path) -> None:
+        self.path = path
+        self.name.setText(_breakable(path.name))
+        self.whole_path.setText(_breakable(str(path)))
+        self.name.setAccessibleName(path.name)
+        self.whole_path.setAccessibleName(str(path))
+        recent = self._panel.recent
+        try:
+            stat = path.stat()
+        except OSError:
+            self.about.setText(tr("Not found in its folder."))
+        else:
+            when = last_used_text(recent, path, stat.st_mtime)
+            used = recent.recent.last_used(path) is not None
+            parts = (
+                tr("Used {when}", when=when) if used else tr("Modified {when}", when=when),
+                file_size_text(stat.st_size),
+                path.suffix.lstrip(".").upper(),
+            )
+            self.about.setText(" · ".join(part for part in parts if part))
+        self.show_picture()
+        layout = self.layout()
+        assert layout is not None
+        self.setFixedHeight(layout.totalHeightForWidth(PEEK_WIDTH))
+        self._place()
+        self.show()
+
+    def show_picture(self) -> None:
+        """Its picture, as read by now."""
+        assert self.path is not None
+        self.picture.set_picture(self._panel.picture(self.path))
+        self.no_picture.setText(tr("No preview saved"))
+        self.no_picture.setVisible(self.picture.picture is None)
+
+    def _place(self) -> None:
+        """At the right of the list, or at its left where the screen ends."""
+        panel = self._panel
+        at = panel.mapToGlobal(QPoint(panel.width() + PEEK_GAP, 0))
+        if at.x() + self.width() > panel.screen().availableGeometry().right():
+            at = panel.mapToGlobal(QPoint(-PEEK_GAP - self.width(), 0))
+        self.move(at)
+
+
+def _breakable(text: str) -> str:
+    """``text`` that a label may break anywhere: names and paths have few
+    spaces."""
+    return "\u200b".join(text)
+
+
 class RecentRows(QListWidget):
     """The rows: one tab stop; the arrows move (the headings are skipped),
     Enter or 1 to 9 opens, Delete removes."""
@@ -131,7 +319,11 @@ class RecentRows(QListWidget):
 
 
 class RecentRow(QWidget):
-    """One drawing's row: shortcut, icon, name over folder, date, pin, ⋯."""
+    """One drawing's row: shortcut, thumbnail, name over folder, last use,
+    pin, ⋯."""
+
+    #: The pointer came onto it.
+    entered = Signal()
 
     def __init__(self, panel: "RecentFilesPanel", path: Path, number: int | None) -> None:
         super().__init__()
@@ -141,13 +333,13 @@ class RecentRow(QWidget):
         self.number = QLabel(str(number) if number is not None else "")
         self.number.setFixedWidth(12)
         self.number.setForegroundRole(QPalette.ColorRole.PlaceholderText)
-        icon = QLabel()
-        icon.setPixmap(panel.file_icon.pixmap(QSize(16, 16)))
-        self.name = QLabel(path.name)
+        self.picture = Picture(THUMBNAIL, panel.file_icon, 16)
+        self.picture.set_picture(panel.picture(path))
+        self.name = ElidedLabel(path.name)
         font = self.name.font()
         font.setStrikeOut(not found)
         self.name.setFont(font)
-        self.folder = QLabel(folder_text(path))
+        self.folder = ElidedLabel(folder_text(path))
         small = self.folder.font()
         small.setPointSizeF(max(6.0, small.pointSizeF() * 0.85))
         self.folder.setFont(small)
@@ -161,10 +353,13 @@ class RecentRow(QWidget):
             modified = path.stat().st_mtime if found else None
         except OSError:
             modified = None
-        self.date = QLabel(tr("not found") if modified is None else when_text(modified))
+        self.date = QLabel(
+            tr("not found") if modified is None else last_used_text(panel.recent, path, modified)
+        )
         self.date.setFont(small)
-        self.date.setForegroundRole(QPalette.ColorRole.PlaceholderText)
+        self._missing = modified is None
         pinned = panel.recent.recent.is_pinned(path)
+        self._pinned, self._pins = pinned, panel.pins
         self.pin = QToolButton()
         self.pin.setObjectName("recent_pin")
         self.pin.setAutoRaise(True)
@@ -190,15 +385,33 @@ class RecentRow(QWidget):
             lambda: panel.show_menu(path, self.more.mapToGlobal(QPoint(0, self.more.height())))
         )
         row = QHBoxLayout(self)
-        row.setContentsMargins(6, 3, 4, 3)
+        row.setContentsMargins(6, 1, 4, 1)
         row.setSpacing(8)
         row.addWidget(self.number)
-        row.addWidget(icon)
+        row.addWidget(self.picture)
         row.addLayout(words, 1)
         row.addWidget(self.date)
         row.addWidget(self.pin)
         row.addWidget(self.more)
-        self.setToolTip(str(path))
+        self.set_chosen(False)
+
+    def set_chosen(self, chosen: bool) -> None:
+        """Its texts on the list's selection, or off it."""
+        roles = QPalette.ColorRole
+        self.name.setForegroundRole(roles.HighlightedText if chosen else roles.Text)
+        for label in (self.number, self.folder, self.date):
+            label.setForegroundRole(roles.HighlightedText if chosen else roles.PlaceholderText)
+        self.more.setStyleSheet("color: palette(highlighted-text);" if chosen else "")
+        if not self._pinned:
+            self.pin.setIcon(self._pins[2] if chosen else self._pins[0])
+        if self._missing:
+            # Placeholder text is see-through: a color of its own is not.
+            self.date.setForegroundRole(roles.HighlightedText if chosen else roles.Text)
+            self.date.setStyleSheet("" if chosen else f"color: {MISSING_COLOR};")
+
+    def enterEvent(self, event: QEnterEvent) -> None:  # noqa: N802 (Qt API)
+        super().enterEvent(event)
+        self.entered.emit()
 
 
 class RecentFilesPanel(QFrame):
@@ -215,10 +428,23 @@ class RecentFilesPanel(QFrame):
     done = Signal()
 
     def __init__(
-        self, recent: RecentFilesMenu, settings: QSettings | None, parent: QWidget | None = None
+        self,
+        recent: RecentFilesMenu,
+        settings: QSettings | None,
+        parent: QWidget | None = None,
+        previews: Previews | None = None,
     ) -> None:
+        """``previews``: the drawings' pictures; without them, file icons."""
         super().__init__(parent)
         self.setObjectName("recent_files_panel")
+        self._previews = previews
+        #: Whether the list is open, and whether it asks for the pictures
+        #: not read yet: only once it has shown.
+        self._open = False
+        self._asking = False
+        self._filling = False
+        #: The larger preview, made when first shown.
+        self.peek: RecentPeek | None = None
         self.recent = recent
         self._settings = settings
         self.setFixedWidth(WIDTH)
@@ -251,7 +477,7 @@ class RecentFilesPanel(QFrame):
         self.search = QLineEdit()
         self.search.setObjectName("recent_search")
         self.search.setClearButtonEnabled(True)
-        self.search.textChanged.connect(lambda _text: self.refresh())
+        self.search.textChanged.connect(self._searched)
 
         self.notice = QFrame()
         self.notice.setObjectName("recent_missing")
@@ -280,6 +506,7 @@ class RecentFilesPanel(QFrame):
         self.rows.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.rows.itemActivated.connect(self._activated)
         self.rows.itemClicked.connect(self._activated)
+        self.rows.currentItemChanged.connect(self._chosen)
         self.rows.open_row.connect(self.open_path)
         self.rows.remove_row.connect(self.recent.remove)
         self.rows.open_number.connect(self.open_number)
@@ -320,6 +547,8 @@ class RecentFilesPanel(QFrame):
         self.sort.setCurrentIndex(max(0, self.sort.findData(saved)))
         self.sort.currentIndexChanged.connect(self._sorted)
         self.recent.changed.connect(self.refresh)
+        if previews is not None:
+            previews.ready.connect(self._show_picture)
         self.refresh()
 
     # What can be replaced in tests
@@ -358,8 +587,56 @@ class RecentFilesPanel(QFrame):
                 return widget if isinstance(widget, RecentRow) else None
         return None
 
+    def picture(self, path: Path) -> QPixmap | None:
+        """``path``'s picture if it was read; asked for only once the
+        list has shown."""
+        if self._previews is None or not self._open:
+            return None
+        return self._previews.picture(path, ask=self._asking)
+
+    def opened(self) -> None:
+        """The list is about to show: its drawings again, with the
+        pictures already read."""
+        self._open = True
+        self.refresh()
+
+    def ask_pictures(self) -> None:
+        """The list has shown: the pictures missing are asked for."""
+        if self._open and not self._asking:
+            self._asking = True
+            for path in self.shown_paths:
+                self._show_picture(path)
+
+    def closed(self) -> None:
+        self._open = self._asking = False
+        self.hide_peek()
+
+    def show_peek(self, path: Path) -> None:
+        """``path`` larger beside the list; not while a notice is there."""
+        if not self._open or not self.isVisible() or self.notice.isVisible():
+            return
+        if self.peek is None:
+            self.peek = RecentPeek(self)
+        elif self.peek.isVisible() and self.peek.path == path:
+            return
+        self.peek.show_drawing(path)
+
+    def hide_peek(self) -> None:
+        if self.peek is not None:
+            self.peek.hide()
+
     def refresh(self) -> None:
         """The rows again, from the list, keeping the chosen one."""
+        self._filling = True
+        try:
+            self._fill()
+        finally:
+            self._filling = False
+        self._mark_chosen()
+        if self.peek is not None and self.peek.path not in self.shown_paths:
+            self.hide_peek()
+
+    def _fill(self) -> None:
         chosen = self.rows.currentItem()
         chosen_path = chosen.data(PATH_ROLE) if chosen is not None else None
         recent = self.recent.recent
@@ -436,6 +713,9 @@ class RecentFilesPanel(QFrame):
         """The pins and the file icon in the palette's new colors."""
         self.file_icon = self.style().standardIcon(QStyle.StandardPixmap.SP_FileIcon)
         self.pins = self._pin_icons()
+        if self.peek is not None:
+            self.peek.deleteLater()
+            self.peek = None
         self.refresh()
 
     def focus_rows(self) -> None:
@@ -447,6 +727,9 @@ class RecentFilesPanel(QFrame):
             self.rows.setFocus()
         else:
             self.search.setFocus()
+        # Once the list has its place on the screen.
+        QTimer.singleShot(0, self, self._peek_at_chosen)
+        QTimer.singleShot(PICTURES_AFTER, self, self.ask_pictures)
 
     # Choosing
 
@@ -456,6 +739,7 @@ class RecentFilesPanel(QFrame):
         if not path.is_file():
             self.missing = path
             self._say_missing(path)
+            self.hide_peek()
             self.notice.show()
             self._fit()
             return
@@ -475,6 +759,7 @@ class RecentFilesPanel(QFrame):
 
     def show_menu(self, path: Path, at: QPoint) -> None:
         """A row's ⋯ menu at ``at`` (global)."""
+        self.hide_peek()
         self.row_menu(path).exec(at)
 
     def row_menu(self, path: Path) -> QMenu:
@@ -512,12 +797,47 @@ class RecentFilesPanel(QFrame):
     def _row(self, path: Path, number: int | None) -> None:
         item = QListWidgetItem()
         item.setData(PATH_ROLE, path)
-        item.setToolTip(str(path))
         widget = RecentRow(self, path, number)
-        item.setSizeHint(widget.sizeHint())
+        widget.entered.connect(lambda: self.show_peek(path))
+        item.setSizeHint(QSize(0, max(ROW_HEIGHT, widget.sizeHint().height())))
         item.setData(Qt.ItemDataRole.AccessibleTextRole, str(path))
         self.rows.addItem(item)
         self.rows.setItemWidget(item, widget)
+
+    def _searched(self, _text: str) -> None:
+        self.hide_peek()
+        self.refresh()
+
+    def _chosen(self) -> None:
+        """Another row is the chosen one: by the keyboard or a click."""
+        if self._filling:
+            return
+        self._mark_chosen()
+        self._peek_at_chosen()
+
+    def _mark_chosen(self) -> None:
+        current = self.rows.currentItem()
+        for index in range(self.rows.count()):
+            item = self.rows.item(index)
+            widget = self.rows.itemWidget(item)
+            if isinstance(widget, RecentRow):
+                widget.set_chosen(item is current)
+
+    def _peek_at_chosen(self) -> None:
+        item = self.rows.currentItem()
+        path = item.data(PATH_ROLE) if item is not None else None
+        if path is not None:
+            self.show_peek(path)
+
+    def _show_picture(self, path: Path) -> None:
+        """A drawing's picture was read."""
+        if not self._open:
+            return
+        row = self.row_widget(path)
+        if row is not None:
+            row.picture.set_picture(self.picture(path))
+        if self.peek is not None and self.peek.path == path:
+            self.peek.show_picture()
 
     def _choose_first(self) -> None:
         for index in range(self.rows.count()):
@@ -585,13 +905,15 @@ class RecentFilesPanel(QFrame):
             self._settings.setValue(SORT_SETTING, self.sort.currentData())
         self.refresh()
 
-    def _pin_icons(self) -> tuple[QIcon, QIcon]:
+    def _pin_icons(self) -> tuple[QIcon, QIcon, QIcon]:
+        """Not pinned, pinned, and not pinned on the chosen row."""
         palette = self.palette()
         selected = palette.color(QPalette.ColorRole.HighlightedText)
         return (
             pin_icon(palette.color(QPalette.ColorRole.PlaceholderText), False, selected),
             # Orange, as the approved mockup's: seen on the chosen row too.
             pin_icon(QColor(EDGE), True),
+            pin_icon(selected, False),
         )
 
 
@@ -600,16 +922,21 @@ class RecentFilesPopup(QMenu):
     opens; Esc or a click outside closes it."""
 
     def __init__(
-        self, recent: RecentFilesMenu, settings: QSettings | None, parent: QWidget | None = None
+        self,
+        recent: RecentFilesMenu,
+        settings: QSettings | None,
+        parent: QWidget | None = None,
+        previews: Previews | None = None,
     ) -> None:
         super().__init__(parent)
         self.setObjectName("recent_files_popup")
-        self.panel = RecentFilesPanel(recent, settings, self)
+        self.panel = RecentFilesPanel(recent, settings, self, previews)
         self.panel.done.connect(self.close)
         holder = QWidgetAction(self)
         holder.setDefaultWidget(self.panel)
         self.addAction(holder)
-        self.aboutToShow.connect(self.panel.refresh)
+        self.aboutToShow.connect(self.panel.opened)
+        self.aboutToHide.connect(self.panel.closed)
 
     def showEvent(self, event: QShowEvent) -> None:  # noqa: N802 (Qt API)
         super().showEvent(event)

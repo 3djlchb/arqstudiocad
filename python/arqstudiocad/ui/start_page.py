@@ -69,6 +69,7 @@ from arqstudiocad.ui.start_page_files import (
     ListHeadings,
     RecentDrawings,
     View,
+    file_size_text,
     small_font,
     strong_font,
 )
@@ -82,15 +83,6 @@ RIGHT_WIDTH = 340
 
 #: What to do with a recent drawing that is not found (ADR 0065 D3).
 Missing = Literal["remove", "browse", "keep"]
-
-
-def file_size_text(size: int, locale: QLocale | None = None) -> str:
-    """``412 KB``, ``1.6 MB``: traditional units, as Windows and AutoCAD
-    show them (maintainer, 2026-12-21), in the locale's decimals."""
-    locale = locale or QLocale()
-    if size >= 1024 * 1024:
-        return f"{locale.toString(size / (1024 * 1024), 'f', 1)} MB"
-    return f"{locale.toString(max(1, round(size / 1024)))} KB"
 
 
 class ClickLabel(QLabel):
