@@ -199,7 +199,8 @@ def test_the_focus_goes_through_the_page_in_order(qtbot: QtBot, files: list[Path
 
 
 def test_the_start_icons_exist_in_both_themes() -> None:
-    names = ("help", "whats-new", "thumbnails", "list", "manuals", "drawing-file", "close-tab")
+    names = ["help", "whats-new", "thumbnails", "list", "manuals", "drawing-file", "close-tab"]
+    names += ["start-page-16", "start-page-32"]
     for theme in THEMES:
         for name in names:
             path = start_icon_file(name, theme)

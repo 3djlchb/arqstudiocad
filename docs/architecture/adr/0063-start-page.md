@@ -39,8 +39,11 @@ has about 690.
 The start page opens at start-up, as the first tab of the document tab
 bar, named **Start**:
 - the drawings open in their own tabs beside it, and it stays;
-- closing it is allowed; File › Start Page (command `STARTPAGE`) opens
-  it again.
+- closing it is allowed. Three ways open it again: File › Start Page, the
+  command `STARTPAGE`, and a **house** left of the document tabs, where
+  Start was, shown only while Start is closed (maintainer, 2026-12-21).
+  With no drawing open either, the strip of tabs stays with the house
+  alone. It is not on the ribbon, whose commands act on the drawing.
 
 **While Start is in front, the page fills the window.** Only the title bar
 with the quick access toolbar, the menu bar (when shown, ADR 0049 D5) and

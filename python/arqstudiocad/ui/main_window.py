@@ -10,7 +10,7 @@ from functools import partial
 from html import escape
 from pathlib import Path
 
-from PySide6.QtCore import QLocale, QPoint, QRect, QSettings, Qt, QTimer, qVersion
+from PySide6.QtCore import QLocale, QPoint, QRect, QSettings, QSize, Qt, QTimer, qVersion
 from PySide6.QtGui import (
     QAction,
     QActionGroup,
@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QStackedWidget,
     QToolBar,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -119,7 +120,12 @@ from arqstudiocad.ui.auto_hide import AutoHide
 from arqstudiocad.ui.background import GRAPHICS_WORKERS, QtWorker
 from arqstudiocad.ui.blocks_panel import BlocksPanel
 from arqstudiocad.ui.budget_panel import BudgetPanel
-from arqstudiocad.ui.command_icons import command_icon, palette_icon, recent_files_icon
+from arqstudiocad.ui.command_icons import (
+    command_icon,
+    palette_icon,
+    recent_files_icon,
+    start_page_icon,
+)
 from arqstudiocad.ui.command_window import CommandWindow
 from arqstudiocad.ui.context_menu import command_menu, inside, model_space_menu
 from arqstudiocad.ui.custom_palettes import CustomPalettes
@@ -604,7 +610,19 @@ class MainWindow(QMainWindow):
         self.tabs_strip.setMovable(False)
         self.tabs_strip.setFloatable(False)
         self.tabs_strip.toggleViewAction().setVisible(False)
+        # Start Page's house, left of the drawings' tabs, where the Start tab
+        # was: it shows only while that tab is closed (maintainer, 2026-12-21).
+        self.start_page_button = QToolButton()
+        self.start_page_button.setObjectName("start_page_button")
+        self.start_page_button.setAutoRaise(True)
+        self.start_page_button.setFixedSize(26, 23)
+        self.start_page_button.setIconSize(QSize(16, 16))
+        self.start_page_button.clicked.connect(lambda: self.command_actions.run("STARTPAGE"))
+        self._start_page_place = self.tabs_strip.addWidget(self.start_page_button)
         self.tabs_strip.addWidget(self.tabs.bar)
+        #: The window has opened on its first tab: from then on the strip
+        #: stays, with the house at least.
+        self._started = False
         # The quick access toolbar (ADR 0049 D3): the first row at the top,
         # under the system's title bar, in the Ribbon layout only; the menu
         # bar under it (the ribbon brief §2). Qt puts a window's menu bar
@@ -746,7 +764,7 @@ class MainWindow(QMainWindow):
             if name == "OPEN":
                 self._file_menu.addMenu(self.recent_menu)
         self._start_page_action = self._file_menu.addAction("")
-        self._start_page_action.triggered.connect(lambda: self.runner.execute("STARTPAGE"))
+        self._start_page_action.triggered.connect(lambda: self.command_actions.run("STARTPAGE"))
         self._file_menu.addSeparator()
         # The application menu's Drawing Utilities (ADR 0053 D6, maintainer
         # 2026-12-12), until that menu has a delivery of its own (ADR 0049).
@@ -968,6 +986,8 @@ class MainWindow(QMainWindow):
         self.recent_button.setText(tr("Recent Files"))
         self.recent_popup.panel.retranslate()
         self._start_page_action.setText(tr("Start &Page"))
+        self.start_page_button.setToolTip(tr("Open the start page (STARTPAGE)"))
+        self.start_page_button.setAccessibleName(tr("Start Page"))
         if self.start_page is not None:
             self.start_page.retranslate()
             self.tabs.setTabText(self.tabs.indexOf(self.start_page), tr("Start"))
@@ -2455,9 +2475,13 @@ class MainWindow(QMainWindow):
         self._show_tabs_strip()
 
     def _show_tabs_strip(self) -> None:
-        """The tab strip shows while a drawing is open."""
-        appears = self.tabs.count() > 0 and self.tabs_strip.isHidden()
-        self.tabs_strip.setVisible(self.tabs.count() > 0)
+        """The tab strip shows while a drawing or the start page is open,
+        and, once the window has started, with none too: its house opens the
+        start page again."""
+        self._start_page_place.setVisible(self.start_page is None)
+        shows = self._started or self.tabs.count() > 0
+        appears = shows and self.tabs_strip.isHidden()
+        self.tabs_strip.setVisible(shows)
         if appears:
             # The drawings' tabs push the viewport down: a floating palette
             # placed over it moves down with it, not left over the tabs.
@@ -2470,6 +2494,9 @@ class MainWindow(QMainWindow):
         """The document tabs and their strip in the theme's colors."""
         self.tabs.set_theme(self.theme)
         self.tabs_strip.setStyleSheet(strip_style(self.theme))
+        icon = start_page_icon(self.theme)
+        self.start_page_button.setIcon(icon)
+        self._start_page_action.setIcon(icon)
 
     # The start page (ADR 0063)
 
@@ -2482,6 +2509,7 @@ class MainWindow(QMainWindow):
     def start_up(self) -> None:
         """What the window opens on, once shown: the start page, or a new
         drawing with STARTUP 1 (ADR 0063 D1)."""
+        self._started = True
         if self.shows_start_page_at_startup:
             self.show_start_page()
         else:
@@ -2593,7 +2621,8 @@ class MainWindow(QMainWindow):
             # The active drawing stays so (coming back refills no panel),
             # but the commands that need one stop while Start is in front
             # (D1): ``CommandContext.drawing_shown``. One running stops.
-            if self.runner.active is not None and self.runner.busy is None:
+            # Not STARTPAGE, which is what brings Start here.
+            if self.runner.active not in (None, "STARTPAGE") and self.runner.busy is None:
                 self.runner.cancel()
             self.full_window.enter()
             self._update_title()

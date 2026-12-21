@@ -393,6 +393,16 @@ def start_icon(name: str, theme: Theme) -> QIcon:
     return QIcon(str(start_icon_file(name, theme)))
 
 
+def start_page_icon_files(theme: Theme) -> dict[int, Path]:
+    """Start Page's drawings for ``theme``, by size in pixels."""
+    return {size: start_icon_file(f"start-page-{size}", theme) for size in _DRAW_SIZES}
+
+
+def start_page_icon(theme: Theme) -> QIcon:
+    """Start Page's icon, a house, in ``theme``'s colors."""
+    return QIcon(SizedSvgEngine(start_page_icon_files(theme)))
+
+
 def mark_icon_files(mark: str, theme: Theme) -> dict[int, Path]:
     """A mark's drawings for ``theme``, by size in pixels; none for a mark
     without artwork."""

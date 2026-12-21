@@ -153,6 +153,43 @@ def test_closing_start_and_startpage_opens_it_again(qtbot: QtBot, tmp_path: Path
     assert window.start_page is not None and window.tabs.currentWidget() is window.start_page
 
 
+def test_the_house_shows_while_start_is_closed_and_opens_it(qtbot: QtBot, tmp_path: Path) -> None:
+    window = MainWindow(settings_at(tmp_path))
+    qtbot.addWidget(window)
+    window.show()
+    window.start_up()
+    house = window.start_page_button
+    assert not house.isVisible(), "Start is there"
+    window.tabs.tabCloseRequested.emit(0)
+    assert window.start_page is None and window.tabs.count() == 0
+    qtbot.waitUntil(house.isVisible)  # with no drawing too
+    assert window.tabs_strip.isVisible()
+    window.runner.execute("NEW")
+    assert house.isVisible()
+    assert (
+        house.mapTo(window, house.rect().topRight()).x()
+        <= window.tabs.bar.mapTo(window, window.tabs.bar.rect().topLeft()).x()
+    )
+    house.click()
+    assert window.start_page is not None and window.tabs.indexOf(window.start_page) == 0
+    assert window.tabs.currentWidget() is window.start_page
+    assert window.full_window.active and window.runner.active is None, "STARTPAGE ended"
+    qtbot.waitUntil(house.isHidden)
+    window.tabs.bar.setCurrentIndex(1)
+    window.runner.execute("LINE")
+    assert window.runner.active == "LINE"
+    window._start_page_action.trigger()
+    assert window.full_window.active and window.runner.active is None, "LINE cancelled"
+
+    window.tabs.tabCloseRequested.emit(0)
+    assert window.tabs.count() == 1, "the drawing stays"
+    qtbot.waitUntil(house.isVisible)
+    window._start_page_action.trigger()
+    assert window.start_page is not None, "File > Start Page"
+    assert not window._start_page_action.icon().isNull()
+    assert house.toolTip() == "Open the start page (STARTPAGE)"
+
+
 def test_the_page_pins_and_removes_in_the_one_list(qtbot: QtBot, tmp_path: Path) -> None:
     settings = settings_at(tmp_path)
     a, b = drawing(tmp_path / "a.dxf"), drawing(tmp_path / "b.dxf")
