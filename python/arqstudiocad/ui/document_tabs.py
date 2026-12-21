@@ -15,6 +15,8 @@ class DocumentTabs(QStackedWidget):
     """The views of the open drawings, chosen by :attr:`bar`."""
 
     tabCloseRequested = Signal(int)  # noqa: N815 (as QTabWidget's)
+    #: A tab was chosen on the bar, before its view shows (its index).
+    changing = Signal(int)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -25,7 +27,7 @@ class DocumentTabs(QStackedWidget):
         self.bar.setMovable(True)
         self.bar.setExpanding(False)
         self.bar.setUsesScrollButtons(True)
-        self.bar.currentChanged.connect(self.setCurrentIndex)
+        self.bar.currentChanged.connect(self._bar_changed)
         self.bar.tabMoved.connect(self._on_tab_moved)
         self.bar.tabCloseRequested.connect(self.tabCloseRequested)
         self.currentChanged.connect(self.bar.setCurrentIndex)
@@ -60,6 +62,10 @@ class DocumentTabs(QStackedWidget):
 
     def setTabToolTip(self, index: int, tip: str) -> None:  # noqa: N802 (as QTabWidget's)
         self.bar.setTabToolTip(index, tip)
+
+    def _bar_changed(self, index: int) -> None:
+        self.changing.emit(index)
+        self.setCurrentIndex(index)
 
     def _on_tab_moved(self, origin: int, target: int) -> None:
         widget = self.widget(origin)

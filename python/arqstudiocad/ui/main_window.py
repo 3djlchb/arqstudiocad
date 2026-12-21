@@ -579,6 +579,7 @@ class MainWindow(QMainWindow):
         self._welcome = QLabel()
         self._welcome.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.tabs = DocumentTabs()
+        self.tabs.changing.connect(self._before_tab_shown)
         self.tabs.currentChanged.connect(self._on_tab_chosen)
         self.tabs.tabCloseRequested.connect(self._on_tab_close_requested)
         self._stack = QStackedWidget()
@@ -617,6 +618,7 @@ class MainWindow(QMainWindow):
         self.full_window = FullWindow(
             self, (self.tabs_strip,), self.auto_hide.collapse, self.auto_hide.keep_hidden
         )
+        self.runner.context.drawing_shown = lambda: not self.full_window.active
         self._coordinates = QLabel()
         #: What waits for the plan, in another view (ADR 0030 D4).
         self._view_notice = QLabel()
@@ -2315,6 +2317,8 @@ class MainWindow(QMainWindow):
             self._coordinates.clear()
             return
         self._stack.setCurrentWidget(self.tabs)
+        # The window first, then the drawing: it shows once, at its size.
+        self.full_window.leave()
         self.tabs.setCurrentWidget(space)
 
     def _on_document_closed(self, event: DocumentClosed) -> None:
@@ -2462,6 +2466,12 @@ class MainWindow(QMainWindow):
         if self._settings is not None:
             self._settings.setValue(STARTUP_SETTING, 0 if show else 1)
 
+    def _before_tab_shown(self, index: int) -> None:
+        """A drawing's tab chosen on the bar: the window comes back before
+        its view shows."""
+        if self.tabs.widget(index) is not self.start_page:
+            self.full_window.leave()
+
     def _fill_window_if_start(self) -> None:
         """Another workspace shown while Start is in front: its arrangement
         hides again."""
@@ -2471,11 +2481,16 @@ class MainWindow(QMainWindow):
     def _on_tab_chosen(self, index: int) -> None:
         space = self.tabs.widget(index)
         if space is not None and space is self.start_page:
-            # Commands that need a drawing are not available on Start (D1).
-            self.session.activate(None)
+            # The active drawing stays so (coming back refills no panel),
+            # but the commands that need one stop while Start is in front
+            # (D1): ``CommandContext.drawing_shown``. One running stops.
+            if self.runner.active is not None and self.runner.busy is None:
+                self.runner.cancel()
             self.full_window.enter()
+            self._update_title()
             return
         self.full_window.leave()
+        self._update_title()
         if isinstance(space, ModelSpace) and space.document.is_open:
             self.session.activate(space.document)
             self._show_view(space.current)
@@ -2689,7 +2704,7 @@ class MainWindow(QMainWindow):
     def _update_title(self, event: Event | None = None) -> None:
         """``name* — App``: the active drawing, starred while modified."""
         document = self.session.active
-        if document is None or not document.is_open:
+        if document is None or not document.is_open or self.full_window.active:
             self.setWindowTitle(APP_NAME)
             return
         star = "*" if document.is_modified else ""
