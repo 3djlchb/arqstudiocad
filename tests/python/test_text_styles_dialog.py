@@ -6,6 +6,7 @@ import math
 
 import pytest
 from PySide6.QtCore import QSize
+from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 from ribbon_groups import ribbon_groups
@@ -94,9 +95,15 @@ def test_it_lists_the_styles_and_shows_the_current_one(dialog: Dialog) -> None:
 
 
 def test_the_fonts_are_the_system_s_and_the_drawing_s_shx(dialog: Dialog) -> None:
+    for name in ("Planos", "Standard", "Planos", "Standard"):
+        dialog.select(name)
     data = [dialog.font_name.itemData(i) for i in range(dialog.font_name.count())]
-    assert (SHX, "romans.shx") in data
-    assert any(kind == TRUETYPE for kind, _ in data) or not data
+    assert (SHX, "romans.shx") in data and (SHX, "txt") in data
+    assert len(data) == len(set(data)), "each font once, however often it is shown"
+    # The system's families: none on a machine without fonts (Windows'
+    # offscreen platform in CI).
+    truetype = [font for kind, font in data if kind == TRUETYPE]
+    assert truetype == QFontDatabase.families()
     assert is_shx("txt") and is_shx("ROMANS.SHX") and not is_shx("arial.ttf")
     assert truetype_file("Times New Roman") == "timesnewroman.ttf"
 

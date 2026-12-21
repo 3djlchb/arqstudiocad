@@ -328,11 +328,20 @@ class TextStylesDialog(QDialog):
         else:
             data = (SHX, style.font_file)
             shown = style.font_file
-        index = self.font_name.findData(data)
+        index = self.font_index(data)
         if index < 0:
             self.font_name.addItem(shown, data)
             index = self.font_name.count() - 1
         self.font_name.setCurrentIndex(index)
+
+    def font_index(self, data: tuple[str, str]) -> int:
+        """The row of font ``data`` in the list, or -1. Not ``findData``:
+        Qt cannot compare a Python tuple, and would add the font again each
+        time its style is shown."""
+        return next(
+            (i for i in range(self.font_name.count()) if self.font_name.itemData(i) == data),
+            -1,
+        )
 
     def chosen(self) -> CadTextStyle | None:
         """The selected style as the settings stand, or None while one of
