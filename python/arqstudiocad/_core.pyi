@@ -705,6 +705,26 @@ class CadDocument:
         text: str | None = None,
         text_angle: float | None = None,
     ) -> str | None: ...
+    def add_radial_dimension(
+        self,
+        center: _PointLike,
+        radius: float,
+        location: _PointLike,
+        diameter: bool = False,
+        text: str | None = None,
+        text_angle: float | None = None,
+        of: int | None = None,
+    ) -> tuple[list[int], CadChangeSet]: ...
+    def radial_dimension_text(
+        self,
+        center: _PointLike,
+        radius: float,
+        location: _PointLike,
+        diameter: bool = False,
+        text: str | None = None,
+        text_angle: float | None = None,
+    ) -> str | None: ...
+    def add_center_mark(self, entity_id: int) -> tuple[list[int], CadChangeSet]: ...
     def add_circle(self, center: _PointLike, radius: float) -> tuple[int, CadChangeSet]: ...
     def add_ellipse(self, ellipse: CadEllipse) -> tuple[int, CadChangeSet]: ...
     def add_spline(self, spline: CadSpline) -> tuple[int, CadChangeSet]: ...
@@ -1461,6 +1481,15 @@ class CadView:
         location: _PointLike,
         aligned: bool = False,
         rotation: float = 0.0,
+        text: str | None = None,
+        text_angle: float | None = None,
+    ) -> list[list[_Point]]: ...
+    def radial_dimension_outlines(
+        self,
+        center: _PointLike,
+        radius: float,
+        location: _PointLike,
+        diameter: bool = False,
         text: str | None = None,
         text_angle: float | None = None,
     ) -> list[list[_Point]]: ...

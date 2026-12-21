@@ -409,7 +409,22 @@ the same help. System variables keep their English names, as in AutoCAD
      as wide as AutoCAD's font's;
    - 5b: `DIMRADIUS` (`ACORADIO`) and `DIMDIAMETER` (`ACODIAMETRO`),
      associative from the start, and `DIMCENTER` (`ACOCENTRO`), the
-     center mark alone;
+     center mark alone. As AutoCAD's, the command asks for an arc or a
+     circle, says the measurement, then asks where the text goes (Text
+     and Angle on the way); the arrow is where the line from the center
+     toward the text meets the circle, a diameter's other end across it.
+     The `AcDbDimAssoc` is AutoCAD's, as the same public drawings write
+     it: one reference in the second slot (mask 2), the center snap (3)
+     on the arc or circle, its place and point zero. The evaluator
+     follows it: the dimension moves with the center, its arrow goes to
+     the radius now along the same direction, and its text stays as far
+     from the arrow; moved alone, it is no longer associative.
+     `DIMCENTER` draws lines on the current layer, DIMCEN by DIMSCALE
+     long, with center lines when DIMCEN is negative, as AutoCAD's
+     command does (not the newer `CENTERMARK` object). Until the
+     Dimensions group's rows (ADR 0061 D3, its delivery 4), Radius and
+     Diameter are small buttons in the group, and all three are in the
+     Dimension menu;
    - 5c: their grips, STRETCH and Properties.
 6. **Angular.**
 7. **Baseline and continued.**

@@ -191,6 +191,35 @@ pub(crate) fn generate(cad: &CadDocument, dim: &Dimension, layer: &str) -> Optio
 
 /// Where `dim`'s dimension line meets its extension lines, first then
 /// second, for a dimension the generator draws.
+/// DIMCENTER's mark of a circle at `center` of `radius`, as the current
+/// dimension style's DIMCEN draws it: its lines' ends; none for zero.
+pub(crate) fn center_mark(cad: &CadDocument, center: Vector3, radius: f64) -> Vec<[Vector3; 2]> {
+    let name = &cad.header.current_dimstyle_name;
+    let name = if name.is_empty() { "Standard" } else { name };
+    let style = DimensionStyle::resolve(cad, name, &[]);
+    radial::center_mark(center, radius, style.center_mark * style.factor())
+        .into_iter()
+        .map(|l| [l.start, l.end])
+        .collect()
+}
+
+/// A radius's or diameter's points: what its associativity follows.
+pub(crate) struct RadialPoints {
+    pub(crate) center: Vector3,
+    /// Where its arrow is on the circle (a diameter's, by its text).
+    pub(crate) tip: Vector3,
+    pub(crate) radius: f64,
+}
+
+/// `dim`'s points when it is a radius or diameter that makes a circle.
+pub(crate) fn radial_of(dim: &Dimension) -> Option<RadialPoints> {
+    radial::radial(dim).map(|r| RadialPoints {
+        center: r.center,
+        tip: r.tip,
+        radius: (r.tip - r.center).length(),
+    })
+}
+
 pub(crate) fn line_ends(dim: &Dimension) -> Option<[Vector3; 2]> {
     frame(dim).map(|f| f.d)
 }

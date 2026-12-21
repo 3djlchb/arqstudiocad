@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Literal
 
 from arqstudiocad.core import CadBounds2, CadChangeSet, CadGridSnap, CadUnits
-from arqstudiocad.dimensions import DimensionShape
+from arqstudiocad.dimensions import DimensionShape, RadialShape
 from arqstudiocad.splines import SplineShape
 from arqstudiocad.tracking import PolarSettings
 
@@ -271,6 +271,7 @@ class Drag:
         "array_rect",
         "spline",
         "dimension",
+        "radial_dimension",
         "dimension_grip",
         "window",
         "crossing",
@@ -297,6 +298,9 @@ class Drag:
     #: DIMLINEAR's and DIMALIGNED's (ADR 0059): the dimension so far; the
     #: cursor gives where its line goes.
     dimension: DimensionShape | None = None
+    #: DIMRADIUS's and DIMDIAMETER's (ADR 0059 delivery 5b): the arc or
+    #: circle measured; the cursor gives where the text goes.
+    radial: RadialShape | None = None
     #: A dimension's grip being dragged (ADR 0059 D5): its index and where
     #: it is; the cursor moves it as far as from the prompt's base point.
     grip: tuple[int, tuple[float, float]] | None = None

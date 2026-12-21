@@ -20,7 +20,9 @@
 //!
 //! Followed: linear (rotated) and aligned dimensions, the first two slots,
 //! one reference each, on lines, arcs, circles and lightweight polylines
-//! in the plan. Anything else is kept as read, its dimension as stored.
+//! in the plan; radius and diameter dimensions by their arc's or circle's
+//! center, the second slot (delivery 5b). Anything else is kept as read,
+//! its dimension as stored.
 
 use std::collections::BTreeSet;
 
@@ -52,13 +54,24 @@ impl Evaluator for DimensionFollows {
     fn follows(&self, cad: &CadDocument, association: &AssocDimensionAssociation) -> bool {
         // One the generator does not make (an annotative one, 04.14) could
         // not be drawn where it goes: kept as read, as stored.
-        let measured = matches!(
-            cad.get_entity(association.dimension),
-            Some(EntityType::Dimension(d))
-                if matches!(d.as_ref(), Dimension::Linear(_) | Dimension::Aligned(_))
-                    && crate::dimension_block::generate(cad, d, &d.base().common.layer).is_some()
-        );
+        let Some(EntityType::Dimension(d)) = cad.get_entity(association.dimension) else {
+            return false;
+        };
+        if crate::dimension_block::generate(cad, d, &d.base().common.layer).is_none() {
+            return false;
+        }
         let [first, second, third, fourth] = &association.references;
+        if matches!(d.as_ref(), Dimension::Radius(_) | Dimension::Diameter(_)) {
+            // A radius or diameter by its arc's or circle's center, the
+            // second slot, as AutoCAD writes it.
+            return first.is_empty()
+                && third.is_empty()
+                && fourth.is_empty()
+                && matches!(&second[..], [r] if r.osnap_type == CENTER
+                    && supported(cad, r)
+                    && circle_of(cad, r.xrefs[0]).is_some());
+        }
+        let measured = matches!(d.as_ref(), Dimension::Linear(_) | Dimension::Aligned(_));
         measured
             && third.is_empty()
             && fourth.is_empty()
@@ -82,6 +95,9 @@ impl Evaluator for DimensionFollows {
         };
         let mut association = association.clone();
         let edited = touched.contains(&link.dependent);
+        if let Some(r) = crate::dimension_block::radial_of(dim) {
+            return Ok(follow_radial(cad, dim, &r, association, edited, touched));
+        }
         let now = measured_points(dim);
         let mut moved: [Option<Point2>; 2] = [None, None];
         for (slot, at) in now.iter().enumerate() {
@@ -139,6 +155,75 @@ impl Evaluator for DimensionFollows {
     }
 }
 
+/// A radius or diameter `dim`, `r` its points, following its arc or
+/// circle: moved with its center, its arrow at the radius now along the
+/// same direction, its text kept as far from its arrow. Edited alone, it
+/// no longer follows it.
+fn follow_radial(
+    cad: &CadDocument,
+    dim: &Dimension,
+    r: &crate::dimension_block::RadialPoints,
+    mut association: AssocDimensionAssociation,
+    edited: bool,
+    touched: &BTreeSet<Handle>,
+) -> Regenerated {
+    let reference = &association.references[1][0];
+    let object = reference.xrefs[0];
+    let Some((center, radius)) = circle_of(cad, object) else {
+        return Regenerated::Dissociate;
+    };
+    let was = Point2::new(r.center.x, r.center.y).ok();
+    let same_radius = (radius - r.radius).abs() <= 1e-9 * (1.0 + radius);
+    if was.is_some_and(|w| same(w, center)) && same_radius {
+        return Regenerated::Unchanged;
+    }
+    if edited && !touched.contains(&object) {
+        association.references[1].clear();
+        return Regenerated::Followed {
+            entity: None,
+            association: Box::new(association),
+        };
+    }
+    let mut followed = dim.clone();
+    let c = Vector3::new(center.x(), center.y(), r.center.z);
+    let u = (r.tip - r.center) * (1.0 / r.radius);
+    let tip = c + u * radius;
+    let shift = tip - r.tip;
+    match &mut followed {
+        Dimension::Radius(d) => {
+            d.angle_vertex = c;
+            d.definition_point = tip;
+            d.base.definition_point = tip;
+        }
+        Dimension::Diameter(d) => {
+            d.angle_vertex = tip;
+            d.definition_point = c - u * radius;
+            d.base.definition_point = d.definition_point;
+        }
+        _ => return Regenerated::Unchanged,
+    }
+    followed.base_mut().text_middle_point = followed.base().text_middle_point + shift;
+    let layer = followed.base().common.layer.clone();
+    if crate::dimension_block::generate(cad, &followed, &layer).is_none() {
+        return Regenerated::Unchanged;
+    }
+    let mut entity = EntityType::Dimension(Box::new(followed));
+    entity.common_mut().raw_record = None;
+    Regenerated::Followed {
+        entity: Some(Box::new(entity)),
+        association: Box::new(association),
+    }
+}
+
+/// The center and radius of arc or circle `h`, in the plan.
+pub(crate) fn circle_of(cad: &CadDocument, h: Handle) -> Option<(Point2, f64)> {
+    match curve_of(cad, h, 0)? {
+        (Geometry2::Arc(a), _) => Some((a.center(), a.radius())),
+        (Geometry2::Circle(c), _) => Some((c.center(), c.radius())),
+        _ => None,
+    }
+}
+
 fn association_of(cad: &CadDocument, handle: Handle) -> Option<&AssocDimensionAssociation> {
     use acadrust::objects::{AssociativeData, ObjectType};
     match cad.objects.get(&handle) {
@@ -150,12 +235,16 @@ fn association_of(cad: &CadDocument, handle: Handle) -> Option<&AssocDimensionAs
     }
 }
 
-/// A linear or aligned dimension's measured points, in plan.
+/// A dimension's measured points, in plan: what its slots' references
+/// give.
 fn measured_points(dim: &Dimension) -> [Option<Point2>; 2] {
     let plan = |v: Vector3| Point2::new(v.x, v.y).ok();
     match dim {
         Dimension::Linear(l) => [plan(l.first_point), plan(l.second_point)],
         Dimension::Aligned(a) => [plan(a.first_point), plan(a.second_point)],
+        // A radius's or diameter's center, which its arc or circle gives.
+        Dimension::Radius(r) => [None, plan(r.angle_vertex)],
+        Dimension::Diameter(d) => [None, plan(d.center())],
         _ => [None, None],
     }
 }
@@ -527,6 +616,7 @@ impl crate::Document {
             return Err(crate::DocumentError::EntityNotFound(id));
         };
         let points = measured_points(dim);
+        let radial = matches!(dim.as_ref(), Dimension::Radius(_) | Dimension::Diameter(_));
         let mut association = AssocDimensionAssociation {
             dimension: h,
             ..AssocDimensionAssociation::default()
@@ -535,7 +625,11 @@ impl crate::Document {
             let (Some(anchor), Some(point)) = (anchor, points[slot]) else {
                 continue;
             };
-            if let Some(reference) = reference_at(self.cad(), *anchor, point) {
+            if let Some(mut reference) = reference_at(self.cad(), *anchor, point) {
+                if radial {
+                    // A radial dimension's center, as AutoCAD writes it.
+                    reference.osnap_point = Vector3::new(0.0, 0.0, 0.0);
+                }
                 association.associativity |= 1 << slot;
                 association.references[slot].push(reference);
             }

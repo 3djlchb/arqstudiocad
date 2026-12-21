@@ -31,7 +31,10 @@ from arqstudiocad.commands.corners import CORNER_COMMANDS
 from arqstudiocad.commands.dimensioning import (
     DIMALIGNED_COMMAND,
     DIMASSOC_COMMAND,
+    DIMCENTER_COMMAND,
+    DIMDIAMETER_COMMAND,
     DIMLINEAR_COMMAND,
+    DIMRADIUS_COMMAND,
 )
 from arqstudiocad.commands.draw import DRAW_COMMANDS
 from arqstudiocad.commands.ellipse import ELLIPSE_COMMAND
@@ -525,6 +528,9 @@ def builtin_registry() -> CommandRegistry:
             SPLINE_COMMAND,
             DIMLINEAR_COMMAND,
             DIMALIGNED_COMMAND,
+            DIMRADIUS_COMMAND,
+            DIMDIAMETER_COMMAND,
+            DIMCENTER_COMMAND,
             DIMASSOC_COMMAND,
             *MODIFY_COMMANDS,
             STRETCH_COMMAND,

@@ -1085,6 +1085,30 @@ impl CadView {
         Ok(arq_render::shapes_outline(&shapes, &state.camera))
     }
 
+    /// The radius or diameter DIMRADIUS or DIMDIAMETER would make, in
+    /// pixels, as polylines: its preview following the cursor (arguments
+    /// as `CadDocument.add_radial_dimension`). Changes nothing.
+    #[pyo3(signature = (center, radius, location, diameter = false, text = None, text_angle = None))]
+    fn radial_dimension_outlines(
+        &self,
+        center: PyPoint,
+        radius: f64,
+        location: PyPoint,
+        diameter: bool,
+        text: Option<String>,
+        text_angle: Option<f64>,
+    ) -> PyResult<Vec<Vec<(f64, f64)>>> {
+        let spec =
+            crate::documents::radial_spec(center, radius, location, diameter, text, text_angle);
+        let (shapes, _) = self
+            .document
+            .get()
+            .read(|cad| cad.radial_dimension_preview(&spec))?
+            .py()?;
+        let state = self.state();
+        Ok(arq_render::shapes_outline(&shapes, &state.camera))
+    }
+
     /// Dimension `entity_id` with grip `index` dragged to `point`, in
     /// pixels, as polylines: the grip's preview (`CadDocument.
     /// set_dimension_grip`). Changes nothing.

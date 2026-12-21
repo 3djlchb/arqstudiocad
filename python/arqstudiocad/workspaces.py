@@ -524,7 +524,7 @@ CAD = Discipline(
                 RibbonGroup(
                     "dimensions",
                     lambda: tr("Dimensions"),
-                    ("DIMLINEAR", "DIMALIGNED"),
+                    ("DIMLINEAR", "DIMALIGNED", "DIMRADIUS", "DIMDIAMETER"),
                     large=frozenset({"DIMLINEAR"}),
                 ),
             ),

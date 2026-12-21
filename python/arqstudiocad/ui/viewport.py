@@ -983,6 +983,7 @@ class Viewport(QWidget):
             "array_rect",
             "spline",
             "dimension",
+            "radial_dimension",
             "dimension_grip",
             "window",
             "crossing",
@@ -2618,19 +2619,30 @@ class Viewport(QWidget):
         if dragged.kind == "dimension_grip":
             self._dimension_grip_items(out, text)
             return
-        if dragged.kind != "dimension" or dragged.dimension is None:
-            return
-        shape = dragged.dimension
         try:
-            paths = self.view.dimension_outlines(
-                shape.first,
-                shape.second,
-                target,
-                aligned=shape.aligned,
-                rotation=dimensions.rotation(shape, target),
-                text=shape.text,
-                text_angle=shape.text_angle,
-            )
+            if dragged.kind == "radial_dimension" and dragged.radial is not None:
+                radial = dragged.radial
+                paths = self.view.radial_dimension_outlines(
+                    radial.center,
+                    radial.radius,
+                    target,
+                    diameter=radial.diameter,
+                    text=radial.text,
+                    text_angle=radial.text_angle,
+                )
+            elif dragged.kind == "dimension" and dragged.dimension is not None:
+                shape = dragged.dimension
+                paths = self.view.dimension_outlines(
+                    shape.first,
+                    shape.second,
+                    target,
+                    aligned=shape.aligned,
+                    rotation=dimensions.rotation(shape, target),
+                    text=shape.text,
+                    text_angle=shape.text_angle,
+                )
+            else:
+                return
         except CadError:
             return  # no dimension there: nothing to show
         ratio = self.devicePixelRatioF()
