@@ -28,6 +28,7 @@ from arqstudiocad.ui.workspace_switcher import read_toolbar, toolbar_setting
 from arqstudiocad.workspaces import (
     QUICK_ACCESS,
     QUICK_ACCESS_TOOLBAR,
+    RECENT_FILES_BUTTON,
     DropDown,
     RibbonGroup,
     builtin_workspaces,
@@ -46,6 +47,8 @@ def shown(bar: QToolBar) -> list[str | None]:
     for action in bar.actions():
         if action.isSeparator():
             names.append(None)
+        elif action.objectName() == "action_recent_files_button":
+            names.append(RECENT_FILES_BUTTON)
         elif action.objectName().startswith("action_"):
             names.append(action.objectName().removeprefix("action_").upper().replace("_", " "))
     return names

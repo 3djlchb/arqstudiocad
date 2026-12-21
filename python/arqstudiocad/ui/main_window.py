@@ -119,7 +119,7 @@ from arqstudiocad.ui.auto_hide import AutoHide
 from arqstudiocad.ui.background import GRAPHICS_WORKERS, QtWorker
 from arqstudiocad.ui.blocks_panel import BlocksPanel
 from arqstudiocad.ui.budget_panel import BudgetPanel
-from arqstudiocad.ui.command_icons import command_icon, palette_icon
+from arqstudiocad.ui.command_icons import command_icon, palette_icon, recent_files_icon
 from arqstudiocad.ui.command_window import CommandWindow
 from arqstudiocad.ui.context_menu import command_menu, inside, model_space_menu
 from arqstudiocad.ui.custom_palettes import CustomPalettes
@@ -181,7 +181,8 @@ from arqstudiocad.ui.popup import popup
 from arqstudiocad.ui.properties_panel import PropertiesPanel
 from arqstudiocad.ui.qt_services import QtUiServices
 from arqstudiocad.ui.qt_translations import QtTranslations
-from arqstudiocad.ui.quick_access import QuickAccessToolbar
+from arqstudiocad.ui.quick_access import DropDownAction, QuickAccessToolbar
+from arqstudiocad.ui.recent_files_panel import RecentFilesPopup
 from arqstudiocad.ui.recent_menu import RecentFilesMenu
 from arqstudiocad.ui.ribbon_controls import ribbon_controls
 from arqstudiocad.ui.snap_menu import snap_menu
@@ -201,6 +202,7 @@ from arqstudiocad.ui.workspace_switcher import WorkspaceSwitcher, budget_moved_s
 from arqstudiocad.workspaces import (
     BLOCK_EDITOR,
     QUICK_ACCESS_TOOLBAR,
+    RECENT_FILES_BUTTON,
     VIEWPORTS_PANEL,
     VIEWS_PANEL,
     Layout,
@@ -598,8 +600,24 @@ class MainWindow(QMainWindow):
         # bar under it (the ribbon brief §2). Qt puts a window's menu bar
         # above all its toolbars, so both rows are the window's menu widget,
         # out of the toolbars' arrangement: no saved arrangement moves them.
+        # The one list of recent drawings: File > Open Recent, the start page
+        # and the quick access toolbar's Recent Files (ADR 0065).
+        self.recent_menu = RecentFilesMenu(settings, self)
+        self.recent_popup = RecentFilesPopup(self.recent_menu, settings, self)
+        recent_panel = self.recent_popup.panel
+        recent_panel.open_requested.connect(self._open_recent)
+        recent_panel.open_dialog_requested.connect(lambda: self.runner.execute("OPEN"))
+        recent_panel.browse_requested.connect(self._browse_for)
+        self.recent_button = DropDownAction(self.recent_popup, self)
+        self.recent_button.setObjectName("action_recent_files_button")
+        #: What a toolbar the user edits can hold: the commands, and the
+        #: quick access toolbar's Recent Files.
+        self.toolbar_actions: dict[str, QAction] = {
+            **self.command_actions.by_command,
+            RECENT_FILES_BUTTON: self.recent_button,
+        }
         self.quick_access = QuickAccessToolbar(
-            self.command_actions.by_command,
+            self.toolbar_actions,
             self._toggle_menu_bar,
             self.top_rows,
             lambda: self.runner.execute("TOOLBAR"),
@@ -697,7 +715,6 @@ class MainWindow(QMainWindow):
         menu_bar = self.menuBar()
         self._file_menu = menu_bar.addMenu("")
         # File > Open Recent, after Open: the last drawings opened or saved.
-        self.recent_menu = RecentFilesMenu(settings, self)
         self.recent_menu.open_requested.connect(self._open_recent)
         self.events.document_opened.connect(self._remember_opened)
         self.events.document_saved.connect(lambda event: self.recent_menu.add(event.path))
@@ -769,6 +786,8 @@ class MainWindow(QMainWindow):
         self.transparency_switch.set_theme(self.theme)
         self.quick_access.set_theme(self.theme)
         self.recent_menu.set_theme(self.theme)
+        self.recent_button.setIcon(recent_files_icon(self.theme))
+        self.recent_popup.panel.set_theme(self.theme)
         self.custom_palettes.sync()
         for key in self.custom_palettes.names():
             custom_dock = self.custom_palettes.dock_of(key)
@@ -800,7 +819,7 @@ class MainWindow(QMainWindow):
 
         self.workspaces = WorkspaceSwitcher(
             self,
-            self.command_actions.by_command,
+            self.toolbar_actions,
             workspaces if workspaces is not None else builtin_workspaces(),
             settings,
             above=self.tabs_strip,
@@ -922,6 +941,8 @@ class MainWindow(QMainWindow):
         self._update_title()
         self._file_menu.setTitle(tr("&File"))
         self.recent_menu.retranslate()
+        self.recent_button.setText(tr("Recent Files"))
+        self.recent_popup.panel.retranslate()
         self._start_page_action.setText(tr("Start &Page"))
         if self.start_page is not None:
             self.start_page.retranslate()
@@ -1009,6 +1030,8 @@ class MainWindow(QMainWindow):
         self.transparency_switch.set_theme(theme)
         self.quick_access.set_theme(theme)
         self.recent_menu.set_theme(theme)
+        self.recent_button.setIcon(recent_files_icon(theme))
+        self.recent_popup.panel.set_theme(theme)
         if self.start_page is not None:
             self.start_page.set_theme(theme)
         self.theme_actions[theme].setChecked(True)
@@ -1542,6 +1565,16 @@ class MainWindow(QMainWindow):
             return
         self.runner.start(open_command(path))
 
+    def _browse_for(self, path: Path) -> None:
+        """Browse… for a recent drawing not found (ADR 0065 D3): the Open
+        dialog, in its folder or the nearest one that is still there."""
+        folder = path.parent
+        while not folder.is_dir() and folder != folder.parent:
+            folder = folder.parent
+        if folder.is_dir() and isinstance(self.ui, QtUiServices):
+            self.ui.last_folder = str(folder)
+        self.runner.execute("OPEN")
+
     def _on_document_opened(self, event: DocumentOpened) -> None:
         document = self._document(event.document_id)
         if document is None or event.document_id in self.viewports:
@@ -1825,7 +1858,7 @@ class MainWindow(QMainWindow):
             discipline,
             self.workspaces.tab_order(name),
             arrangements,
-            self.command_actions.by_command,
+            self.toolbar_actions,
             page or RIBBON_TABS_PAGE,
             self.runner.registry,
             {
