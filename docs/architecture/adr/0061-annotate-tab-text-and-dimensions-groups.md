@@ -125,7 +125,9 @@ and 32 px in both themes, in the house style:
 
 The nine are Dimension (`DIM`), Angular, Radius, Diameter, Jogged, Arc
 Length, Ordinate, Baseline and Continue. Linear and Aligned keep theirs.
-The gear (D4) is drawn with its delivery.
+The gear (D4) is drawn with its delivery: eight grey teeth and an orange
+hub, `icons_manage/*/group-settings-16.svg`, shown at 10 px (approved by
+the maintainer, 2026-12-21).
 
 ### D7 — A group's panel, under its name
 
