@@ -10,7 +10,8 @@ use std::collections::BTreeMap;
 use arq_document::{
     BlockData, BlockDefinition, BlockObjects, ChangeSet, ClashChoice, Color, Combined, Currencies,
     DimensionProperty, DimensionSpec, Document, DocumentError, Entity, EntityId, Extruded, LayerId,
-    LinetypeDefinition, MatchSettings, PlanGeometry, PolylineStyle, Revolved, Units,
+    LinetypeDefinition, MatchSettings, PlanGeometry, PolylineStyle, RadialDimensionSpec, Revolved,
+    Units,
 };
 use arq_geometry::{
     Arc, Chain, Circle, CrossingArea, Ellipse, Geometry2, GeometryError, JoinPath, Line, Point2,
@@ -228,6 +229,42 @@ impl CadDocument {
     ) -> CadResult<(Vec<arq_document::Shape>, Option<String>)> {
         let doc = self.document();
         Ok((doc.dimension_shapes(spec)?, doc.dimension_text(spec)?))
+    }
+
+    /// Makes the radius or diameter `spec` describes (DIMRADIUS,
+    /// DIMDIAMETER; ADR 0059 delivery 5b), as [`CadDocument::add_dimension`];
+    /// with DIMASSOC 2 associative to `of`, the arc or circle measured, in
+    /// the same undo step.
+    pub fn add_radial_dimension(
+        &mut self,
+        spec: &RadialDimensionSpec,
+        of: Option<EntityId>,
+    ) -> CadResult<(Vec<EntityId>, ChangeSet)> {
+        let name = if spec.diameter {
+            "DIMDIAMETER"
+        } else {
+            "DIMRADIUS"
+        };
+        self.transact(name, |doc| Ok(doc.add_radial_dimension(spec, of)?))
+    }
+
+    /// What the radius or diameter `spec` describes draws and its text:
+    /// the preview of DIMRADIUS and DIMDIAMETER. Changes nothing.
+    pub fn radial_dimension_preview(
+        &self,
+        spec: &RadialDimensionSpec,
+    ) -> CadResult<(Vec<arq_document::Shape>, Option<String>)> {
+        let doc = self.document();
+        Ok((
+            doc.radial_dimension_shapes(spec)?,
+            doc.radial_dimension_text(spec)?,
+        ))
+    }
+
+    /// Marks the center of arc or circle `of` with the current dimension
+    /// style's DIMCEN (DIMCENTER): the lines it drew, none for DIMCEN 0.
+    pub fn add_center_mark(&mut self, of: EntityId) -> CadResult<(Vec<EntityId>, ChangeSet)> {
+        self.transact("DIMCENTER", |doc| Ok(doc.add_center_mark(of)?))
     }
 
     /// Draws a circle on the current layer.

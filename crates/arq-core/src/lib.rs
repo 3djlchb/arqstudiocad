@@ -93,6 +93,7 @@ pub use arq_document::{
 };
 pub use arq_document::{
     DIMENSION_ARROWS, DimensionAnchor, DimensionProperties, DimensionProperty, DimensionSpec,
+    RadialDimensionSpec,
 };
 pub use arq_document::{DependencyGraph, DependencyGraphError, DependencyNode};
 pub use arq_geometry::snap::{SnapKind, SnapPoint};

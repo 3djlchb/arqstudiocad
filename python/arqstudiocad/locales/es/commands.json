@@ -104,8 +104,17 @@
     "ACOALINEADA"
   ],
   "DIMASSOC": [],
+  "DIMCENTER": [
+    "ACOCENTRO"
+  ],
+  "DIMDIAMETER": [
+    "ACODIAMETRO"
+  ],
   "DIMLINEAR": [
     "ACOLINEAL"
+  ],
+  "DIMRADIUS": [
+    "ACORADIO"
   ],
   "DISTANCE": [
     "DISTANCIA"

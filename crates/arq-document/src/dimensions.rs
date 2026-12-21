@@ -9,7 +9,9 @@
 //! scaled (the maintainer's choice, 2026-12-14): its measurement and text
 //! would no longer agree.
 
-use acadrust::entities::{Dimension, DimensionAligned, DimensionLinear};
+use acadrust::entities::{
+    Dimension, DimensionAligned, DimensionDiameter, DimensionLinear, DimensionRadius,
+};
 use acadrust::types::Vector3;
 use acadrust::{EntityType, Handle};
 use arq_geometry::{Point2, Transform2};
@@ -42,6 +44,26 @@ pub struct DimensionSpec {
     pub text_angle: Option<f64>,
 }
 
+/// What DIMRADIUS and DIMDIAMETER make (ADR 0059 delivery 5b): the arc or
+/// circle measured, where the text goes, and the text; its arrow is where
+/// the line from the center toward the text meets the circle.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RadialDimensionSpec {
+    /// The diameter (DIMDIAMETER); otherwise the radius.
+    pub diameter: bool,
+    /// The arc's or circle's center.
+    pub center: Point2,
+    /// Its radius.
+    pub radius: f64,
+    /// Where the text goes.
+    pub location: Point2,
+    /// The text instead of the measurement; `<>` stands for it, a single
+    /// space shows none.
+    pub text: Option<String>,
+    /// The text's angle, radians, when the user gave one.
+    pub text_angle: Option<f64>,
+}
+
 impl Document {
     /// The dimension `spec` describes, with the drawing's current dimension
     /// style and the current layer and properties, not yet in the drawing.
@@ -59,7 +81,7 @@ impl Document {
                 "the two points are the same".to_owned(),
             ));
         }
-        let mut dim = if spec.aligned {
+        let dim = if spec.aligned {
             let along = (p2 - p1).normalize();
             let across = Vector3::new(-along.y, along.x, 0.0);
             let offset = across * (at - p1).dot(&across);
@@ -79,42 +101,107 @@ impl Document {
             d.base.definition_point = d.definition_point;
             Dimension::Linear(d)
         };
+        Ok(self.styled(dim, spec.text.clone(), spec.text_angle))
+    }
+
+    /// The radius or diameter `spec` describes, as [`Self::dimension_of`].
+    fn radial_dimension_of(&self, spec: &RadialDimensionSpec) -> DocumentResult<Dimension> {
+        let finite = [spec.radius, spec.text_angle.unwrap_or(0.0)];
+        if !finite.iter().all(|v| v.is_finite()) {
+            return Err(DocumentError::Geometry(
+                arq_geometry::GeometryError::NonFinite { what: "radius" },
+            ));
+        }
+        if spec.radius <= 1e-12 {
+            return Err(DocumentError::UnsupportedOperation(
+                "the radius must be positive".to_owned(),
+            ));
+        }
+        let v = |p: Point2| Vector3::new(p.x(), p.y(), 0.0);
+        let (center, at) = (v(spec.center), v(spec.location));
+        if (at - center).length() <= 1e-12 * (1.0 + spec.radius) {
+            return Err(DocumentError::UnsupportedOperation(
+                "the text cannot go at the center".to_owned(),
+            ));
+        }
+        // Toward the text, as AutoCAD's: the arrow where that line meets
+        // the circle; a diameter's other end across it.
+        let u = (at - center).normalize();
+        let tip = center + u * spec.radius;
+        let mut dim = if spec.diameter {
+            Dimension::Diameter(DimensionDiameter::new(tip, center - u * spec.radius))
+        } else {
+            let mut d = DimensionRadius::new(center, tip);
+            // The base keeps the chord point, as the readers keep it.
+            d.base.definition_point = tip;
+            Dimension::Radius(d)
+        };
+        dim.base_mut().text_middle_point = at;
+        Ok(self.styled(dim, spec.text.clone(), spec.text_angle))
+    }
+
+    /// `dim` with the drawing's current dimension style, the current
+    /// layer and properties, and its text.
+    fn styled(&self, mut dim: Dimension, text: Option<String>, angle: Option<f64>) -> Dimension {
         let base = dim.base_mut();
         base.style_name = self.cad().header.current_dimstyle_name.clone();
         if base.style_name.is_empty() {
             base.style_name = "Standard".to_owned();
         }
-        base.set_text_override(spec.text.clone());
-        base.text_rotation = spec.text_angle.unwrap_or(0.0);
+        base.set_text_override(text);
+        base.text_rotation = angle.unwrap_or(0.0);
         base.common.layer = self.current_layer_uncounted().name().to_owned();
         let EntityType::Dimension(dim) = self.drawn(EntityType::Dimension(Box::new(dim))) else {
             unreachable!("drawn keeps the kind");
         };
-        Ok(*dim)
+        *dim
     }
 
     /// What the dimension `spec` describes draws, for its preview: what
     /// DIMLINEAR and DIMALIGNED show following the cursor, its definition
     /// points and texts' boxes left out (its letters come as lines).
     pub fn dimension_shapes(&self, spec: &DimensionSpec) -> DocumentResult<Vec<Shape>> {
-        let dim = self.dimension_of(spec)?;
-        Ok(self
-            .entity_drawing(&EntityType::Dimension(Box::new(dim)))
+        Ok(self.preview_of(self.dimension_of(spec)?))
+    }
+
+    /// What the radius or diameter `spec` describes draws, for the preview
+    /// of DIMRADIUS and DIMDIAMETER, as [`Self::dimension_shapes`].
+    pub fn radial_dimension_shapes(
+        &self,
+        spec: &RadialDimensionSpec,
+    ) -> DocumentResult<Vec<Shape>> {
+        Ok(self.preview_of(self.radial_dimension_of(spec)?))
+    }
+
+    fn preview_of(&self, dim: Dimension) -> Vec<Shape> {
+        self.entity_drawing(&EntityType::Dimension(Box::new(dim)))
             .into_iter()
             .map(|item| item.shape)
             .filter(|shape| !matches!(shape, Shape::Point(_) | Shape::Text(_)))
-            .collect())
+            .collect()
     }
 
     /// The measurement the dimension `spec` describes shows, as its style
     /// writes it; `None` when its text hides it.
     pub fn dimension_text(&self, spec: &DimensionSpec) -> DocumentResult<Option<String>> {
-        let dim = self.dimension_of(spec)?;
-        let parts = crate::dimension_block::generate(self.cad(), &dim, "0").unwrap_or_default();
-        Ok(parts.into_iter().find_map(|e| match e {
+        Ok(self.text_of(&self.dimension_of(spec)?))
+    }
+
+    /// The text the radius or diameter `spec` describes shows, as
+    /// [`Self::dimension_text`].
+    pub fn radial_dimension_text(
+        &self,
+        spec: &RadialDimensionSpec,
+    ) -> DocumentResult<Option<String>> {
+        Ok(self.text_of(&self.radial_dimension_of(spec)?))
+    }
+
+    fn text_of(&self, dim: &Dimension) -> Option<String> {
+        let parts = crate::dimension_block::generate(self.cad(), dim, "0").unwrap_or_default();
+        parts.into_iter().find_map(|e| match e {
             EntityType::MText(m) => Some(m.value),
             _ => None,
-        }))
+        })
     }
 
     /// Makes the dimension `spec` describes, on the current layer with the
@@ -136,6 +223,60 @@ impl Document {
         anchors: [Option<crate::DimensionAnchor>; 2],
     ) -> DocumentResult<Vec<EntityId>> {
         let dim = self.dimension_of(spec)?;
+        let ids = self.insert_dimension(dim)?;
+        if let [id] = ids[..]
+            && self.cad().header.dimension_associativity == 2
+            && anchors.iter().any(Option::is_some)
+        {
+            self.associate_dimension(id, anchors)?;
+        }
+        Ok(ids)
+    }
+
+    /// Makes the radius or diameter `spec` describes, as
+    /// [`Document::add_dimension`]; with DIMASSOC 2 associative to `of`,
+    /// the arc or circle it measures, as AutoCAD writes it: by its center.
+    pub fn add_radial_dimension(
+        &mut self,
+        spec: &RadialDimensionSpec,
+        of: Option<EntityId>,
+    ) -> DocumentResult<Vec<EntityId>> {
+        let dim = self.radial_dimension_of(spec)?;
+        let ids = self.insert_dimension(dim)?;
+        if let ([id], Some(of)) = (&ids[..], of)
+            && self.cad().header.dimension_associativity == 2
+        {
+            let anchor = crate::DimensionAnchor {
+                snap: arq_geometry::snap::SnapKind::Center,
+                entity: Some(of),
+            };
+            self.associate_dimension(*id, [None, Some(anchor)])?;
+        }
+        Ok(ids)
+    }
+
+    /// Marks the center of arc or circle `of` (DIMCENTER, ADR 0059
+    /// delivery 5b), as AutoCAD's: lines on the current layer, a cross as
+    /// large as the current dimension style's DIMCEN, with center lines
+    /// past the circle when it is negative; nothing when it is zero.
+    pub fn add_center_mark(&mut self, of: EntityId) -> DocumentResult<Vec<EntityId>> {
+        let (center, radius) = crate::dimension_assoc::circle_of(self.cad(), Handle::new(of))
+            .ok_or_else(|| {
+                DocumentError::UnsupportedOperation("select an arc or a circle".to_owned())
+            })?;
+        let at = Vector3::new(center.x(), center.y(), 0.0);
+        let layer = self.current_layer_uncounted().id();
+        let mut ids = Vec::new();
+        for [a, b] in crate::dimension_block::center_mark(self.cad(), at, radius) {
+            let p = |v: Vector3| Point2::new(v.x, v.y);
+            let line = arq_geometry::Line::new(p(a)?, p(b)?)?;
+            ids.push(self.add_entity(crate::PlanGeometry::new(line.into()), layer)?);
+        }
+        Ok(ids)
+    }
+
+    /// Adds `dim` with its block, or with DIMASSOC 0 its parts.
+    fn insert_dimension(&mut self, dim: Dimension) -> DocumentResult<Vec<EntityId>> {
         let layer = dim.base().common.layer.clone();
         self.ensure_defpoints()?;
         if self.cad().header.dimension_associativity == 0 {
@@ -162,9 +303,6 @@ impl Document {
             ));
         }
         self.sync_entity(h.value());
-        if self.cad().header.dimension_associativity == 2 && anchors.iter().any(Option::is_some) {
-            self.associate_dimension(h.value(), anchors)?;
-        }
         Ok(vec![h.value()])
     }
 
@@ -407,3 +545,7 @@ fn exploded_part(mut part: EntityType, dimension: &EntityType) -> EntityType {
 #[cfg(test)]
 #[path = "dimensions_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "dimension_radial_made_tests.rs"]
+mod radial_made_tests;

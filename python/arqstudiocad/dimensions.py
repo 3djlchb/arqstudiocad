@@ -1,6 +1,7 @@
-"""DIMLINEAR's and DIMALIGNED's dimension from what their prompts gave,
-one computation shared by the commands and the viewport's preview (ADR
-0059). The dimension itself, its block and its text, is the core's."""
+"""DIMLINEAR's, DIMALIGNED's, DIMRADIUS's and DIMDIAMETER's dimension from
+what their prompts gave, one computation shared by the commands and the
+viewport's preview (ADR 0059). The dimension itself, its block and its
+text, is the core's."""
 
 import math
 from dataclasses import dataclass
@@ -21,6 +22,23 @@ class DimensionShape:
     #: it (Horizontal, Vertical, Rotated); None: horizontal or vertical as
     #: the cursor lies (AutoCAD's).
     rotation: float | None = None
+    #: The text instead of the measurement (``<>`` stands for it).
+    text: str | None = None
+    #: The text's angle, radians, when the user gave one.
+    text_angle: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RadialShape:
+    """A radius or diameter being placed (ADR 0059 delivery 5b): the arc
+    or circle measured and its options so far; the cursor gives where its
+    text goes, its arrow where the line from the center toward it meets
+    the circle."""
+
+    center: Point
+    radius: float
+    #: A diameter (DIMDIAMETER), else a radius.
+    diameter: bool = False
     #: The text instead of the measurement (``<>`` stands for it).
     text: str | None = None
     #: The text's angle, radians, when the user gave one.

@@ -1660,6 +1660,55 @@ impl CadDocument {
             .py()
     }
 
+    /// Makes a radius or, when `diameter`, a diameter dimension of the arc
+    /// or circle at `center` of `radius`, its text at `location`, its arrow
+    /// where the line from the center toward it meets the circle
+    /// (DIMRADIUS, DIMDIAMETER; ADR 0059 delivery 5b), with the current
+    /// dimension style on the current layer. `text` and `text_angle` as
+    /// [`add_dimension`]'s. With DIMASSOC 2 it is associative to `of`,
+    /// the arc or circle measured. Returns what it added: one dimension,
+    /// or its parts with DIMASSOC 0.
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (center, radius, location, diameter = false, text = None, text_angle = None, of = None))]
+    fn add_radial_dimension(
+        &self,
+        center: PyPoint,
+        radius: f64,
+        location: PyPoint,
+        diameter: bool,
+        text: Option<String>,
+        text_angle: Option<f64>,
+        of: Option<EntityId>,
+    ) -> PyResult<(Vec<EntityId>, CadChangeSet)> {
+        let spec = radial_spec(center, radius, location, diameter, text, text_angle);
+        self.edit(|cad| cad.add_radial_dimension(&spec, of))
+            .map(|(ids, changes)| (ids, CadChangeSet(changes)))
+    }
+
+    /// The text the dimension of [`add_radial_dimension`]'s arguments
+    /// would show; None when hidden. Changes nothing.
+    #[pyo3(signature = (center, radius, location, diameter = false, text = None, text_angle = None))]
+    fn radial_dimension_text(
+        &self,
+        center: PyPoint,
+        radius: f64,
+        location: PyPoint,
+        diameter: bool,
+        text: Option<String>,
+        text_angle: Option<f64>,
+    ) -> PyResult<Option<String>> {
+        let spec = radial_spec(center, radius, location, diameter, text, text_angle);
+        self.read(|cad| cad.radial_dimension_preview(&spec).map(|(_, text)| text))?
+            .py()
+    }
+
+    /// Marks the center of arc or circle `entity_id` (DIMCENTER) with the
+    /// current dimension style's DIMCEN: the lines it drew, none for 0.
+    fn add_center_mark(&self, entity_id: EntityId) -> PyResult<(Vec<EntityId>, CadChangeSet)> {
+        self.edit(|cad| cad.add_center_mark(entity_id))
+            .map(|(ids, changes)| (ids, CadChangeSet(changes)))
+    }
+
     /// Draws a circle on the current layer.
     fn add_circle(&self, center: PyPoint, radius: f64) -> PyResult<(EntityId, CadChangeSet)> {
         self.create(|cad| cad.add_circle(center.0, radius))
@@ -2549,6 +2598,26 @@ pub(crate) fn dimension_spec(
         second: second.0,
         location: location.0,
         rotation,
+        text,
+        text_angle,
+    }
+}
+
+/// The radius or diameter DIMRADIUS and DIMDIAMETER describe, from
+/// Python's arguments.
+pub(crate) fn radial_spec(
+    center: PyPoint,
+    radius: f64,
+    location: PyPoint,
+    diameter: bool,
+    text: Option<String>,
+    text_angle: Option<f64>,
+) -> arq_core::RadialDimensionSpec {
+    arq_core::RadialDimensionSpec {
+        diameter,
+        center: center.0,
+        radius,
+        location: location.0,
         text,
         text_angle,
     }
