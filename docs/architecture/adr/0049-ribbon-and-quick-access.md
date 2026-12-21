@@ -136,6 +136,8 @@ and the ribbon's groups together 3668 to 3232 px (2840 in English, from
 
 ### D3 — The quick access toolbar: a row of its own
 
+*Recent Files joins it after Open, by default (ADR 0065 D1, 2026-12-21).*
+
 *Its buttons are the user's since ADR 0055 D5 (delivery 3, 2026-12-14): Interface
 Settings' Toolbars page, kept per workspace; its ▾ adds More Commands….*
 

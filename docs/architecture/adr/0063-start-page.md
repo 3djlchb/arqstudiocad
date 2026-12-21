@@ -163,8 +163,9 @@ anew.
 - **Sizes:** "412 KB" (traditional units) or "412 KiB" (Qt's default).
 - **What's New:** the release notes are not written yet; until they are,
   the button is disabled as Help is.
-- **Removing an entry** from the recent files (Delete, or the menu): not
-  decided.
+- **Removing an entry** from the recent files (Delete, or the menu):
+  settled by [ADR 0065](0065-recent-files-in-the-quick-access-toolbar.md)
+  D3 for the one list, the page included (2026-12-21).
 
 ## Consequences
 
