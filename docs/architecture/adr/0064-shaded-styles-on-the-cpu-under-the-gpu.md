@@ -9,18 +9,19 @@ pixels. Automatic (ADR 0034 D5) picks the renderer once, at start-up,
 for every style.
 
 On the reference machine's GeForce GT 730 (OpenGL, nouveau), with 400
-curved solids at 1280 × 800 in Shaded
-(`docs/testing/reference-machine/2026-12-15/gpu-shaded-upload.txt`):
+curved solids at 1280 × 800 in Shaded, timed over a whole orbit as a
+user drives it
+(`docs/testing/reference-machine/2026-12-20/shaded-on-cpu.txt`):
 
 | | GPU | CPU |
 |---|---|---|
-| An orbit step | 151.9 ms | 108.0 ms |
-| A frame with nothing changed | 88.2 ms | the image kept; only the overlay painted |
+| An orbit step | 158.9 ms | 106.4 ms |
+| A cursor move (only the overlay changed) | 51.5 ms | 7.2 ms |
 
-With the GPU, a frame with nothing changed still draws the whole scene
-again. Every move of the cursor (the crosshair, the snap markers) is
-such a frame: on that card each one costs 88 ms in Shaded. The CPU keeps
-its image and paints only the overlay over it.
+With the GPU, a frame where only the overlay changed still draws the
+whole scene again. Every move of the cursor (the crosshair, the snap
+markers) is such a frame. The CPU keeps its image and paints only the
+overlay over it.
 
 So on such a card the GPU is the right renderer for the wireframe styles
 (16.8 ms panning against the CPU's 44.1, ADR 0007's release gate) and
@@ -53,8 +54,14 @@ changes.
 Automatic does not guess from the card's name. The first time a shaded
 style is shown with a graphics card, a child process (as ADR 0007's
 probe) times the card and the CPU on a fixed shaded scene:
-- the GPU: drawing the scene, the geometry already uploaded, read back;
+- the GPU: drawing the scene and reading it back;
 - the CPU: painting the same scene.
+
+The scene is heavy enough to show the difference: the 400 curved solids
+of ADR 0057 D8 at 1280 × 800. A light scene favours the card. Every
+timed frame changes the drawing (two backgrounds in turn), so the card
+rebuilds and uploads its vertices, as in an orbit step. Frames where
+nothing changes would leave out the card's main cost.
 
 If the CPU is faster, the shaded styles are drawn as D1 says. The
 answer is kept in the settings by backend, card and driver version, so
@@ -80,7 +87,11 @@ variable `ARQ_SHADED_ON` (`gpu` or `cpu`) forces either, for testing.
 - On a card like the GT 730, Shaded moves the cursor as smoothly as
   wireframe, and an orbit step costs what the CPU's does.
 - The image crosses to the card once per changed frame: at 1280 × 800,
-  4 MB. That is measured with delivery 1.
+  4 MB. Measured with delivery 1 on the GT 730: an orbit step 158.9 →
+  106.7 ms, level with the CPU alone (106.4). A cursor frame 51.5 →
+  16.8 ms, one frame of the 60 Hz display. The bench: the card 200-210 ms
+  against the CPU's 41-47, so Automatic chooses the CPU there
+  (`docs/testing/reference-machine/2026-12-20/shaded-on-cpu.txt`).
 - The shaded styles still have one formula and one set of pixels (ADR
   0057 D5): the CPU's image is the CPU's, and the GPU-against-CPU tests
   still compare the GPU's own shading.
