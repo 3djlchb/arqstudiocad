@@ -87,6 +87,14 @@ pub struct DimensionProperties {
     pub extension_lines: [bool; 2],
     /// Whether it follows the objects it measures (ADR 0059 D4).
     pub associative: bool,
+    /// A radius or diameter (delivery 5c): its Lines & Arrows are its
+    /// center mark and line inside, not extension lines and two arrows.
+    pub radial: bool,
+    /// DIMCEN: the center mark's size; negative with center lines, zero
+    /// for none.
+    pub center_mark: f64,
+    /// DIMTOFL: a line inside when the text is outside.
+    pub line_inside: bool,
 }
 
 /// One property of a dimension to change.
@@ -112,6 +120,10 @@ pub enum DimensionProperty {
     Arrow(usize, String),
     /// Whether the first (0) or second (1) extension line is drawn.
     ExtensionLine(usize, bool),
+    /// DIMCEN, any size: negative with center lines, zero for none.
+    CenterMark(f64),
+    /// DIMTOFL.
+    LineInside(bool),
 }
 
 /// Sets override `code` to `value` in `data`'s `DSTYLE` group, made if it
@@ -229,6 +241,13 @@ impl Document {
             arrows: [arrow_name(first), arrow_name(second)],
             extension_lines: [!style.suppress_ext[0], !style.suppress_ext[1]],
             associative: self.is_associative(id),
+            radial: matches!(
+                dim.as_ref(),
+                acadrust::entities::Dimension::Radius(_)
+                    | acadrust::entities::Dimension::Diameter(_)
+            ),
+            center_mark: style.center_mark,
+            line_inside: style.line_inside,
         })
     }
 
@@ -307,6 +326,15 @@ impl Document {
                     (173, XDataValue::Integer16(1)),
                     (343 + *i as i16, XDataValue::Handle(block)),
                 ]
+            }
+            DimensionProperty::CenterMark(v) => {
+                if !v.is_finite() {
+                    return Err(refused("the center mark must be a number"));
+                }
+                vec![(141, XDataValue::Real(*v))]
+            }
+            DimensionProperty::LineInside(on) => {
+                vec![(172, XDataValue::Integer16(i16::from(*on)))]
             }
             DimensionProperty::ExtensionLine(..) | DimensionProperty::Arrow(..) => {
                 return Err(refused("a dimension has a first and a second end"));

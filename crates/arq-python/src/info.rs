@@ -235,6 +235,26 @@ impl CadDimension {
     fn associative(&self) -> bool {
         self.0.associative
     }
+
+    /// A radius or diameter: its center mark and line inside apply, not
+    /// its extension lines and second arrow.
+    #[getter]
+    fn radial(&self) -> bool {
+        self.0.radial
+    }
+
+    /// DIMCEN: the center mark's size, negative with center lines, zero
+    /// for none.
+    #[getter]
+    fn center_mark(&self) -> f64 {
+        self.0.center_mark
+    }
+
+    /// DIMTOFL: a line inside when the text is outside.
+    #[getter]
+    fn line_inside(&self) -> bool {
+        self.0.line_inside
+    }
 }
 
 /// A TEXT or MTEXT as it was when read (ADR 0022).
