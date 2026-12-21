@@ -254,7 +254,7 @@ def child(switch: int, drawing: Path | None) -> int:
             start_up(self)
             marks.setdefault("s", since())
 
-        window_class.start_up = started
+        window_class.start_up = started  # type: ignore[method-assign]
     use = window_class._use_renderer
 
     def used(self: Any, choice: Any) -> None:
