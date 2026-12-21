@@ -550,6 +550,9 @@ class CommandContext:
     #: such as ``"END"``), or None for a typed or free point: what an
     #: associative dimension follows (ADR 0059 D4).
     snapped: str | None = None
+    #: False while no drawing is in front though one is active: the start
+    #: page (ADR 0063 D1). Commands that need a drawing stop then.
+    drawing_shown: Callable[[], bool] = lambda: True
 
     def message(self, text: str) -> None:
         """A line for the command window's history."""
@@ -560,6 +563,8 @@ class CommandContext:
         document = self.session.active
         if document is None:
             raise CommandCancelledError(tr("No drawing is open."))
+        if not self.drawing_shown():
+            raise CommandCancelledError(tr("No drawing is in front."))
         return document
 
     def units(self) -> CadUnits:
