@@ -10,8 +10,6 @@ import sys
 from pathlib import Path
 from types import ModuleType
 
-import pytest
-
 TOOL = Path(__file__).resolve().parents[2] / "tools" / "startup_marks.py"
 
 
@@ -88,6 +86,8 @@ def test_one_start_without_a_screen_has_every_mark_in_order(tmp_path: Path) -> N
     assert not start["late"]
     assert 0 < start["a"] <= start["s"] <= start["r"], start
     assert "b" in start and start["renderer"]
-    # The medians are rounded to a tenth.
-    assert result["medians"]["r"] == pytest.approx(start["r"], abs=0.05)
+    # The medians are rounded to a tenth: with one start, its own mark so
+    # rounded. Not within 0.05 of it: 415.05 rounds to 415.1, and their
+    # difference in binary floats is a hair over 0.05 (CI, 2026-12-21).
+    assert result["medians"]["r"] == round(start["r"], 1)
     assert result["recent"] == 12 and result["platform"] == "offscreen"
