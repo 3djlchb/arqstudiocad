@@ -3,7 +3,7 @@ button after Open, and its list of the recent drawings, the one of File >
 Open Recent and the start page."""
 
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 import pytest
 from PySide6.QtCore import QDateTime, QLocale, QSettings, Qt, QTime
@@ -93,9 +93,13 @@ def test_order_search_and_folder() -> None:
     assert in_order([a, b, c], "use") == [a, b, c], "the list's own"
     assert in_order([a, b, c], BY_NAME) == [b, c, a]
     assert in_order([a, b, c], BY_TYPE) == [b, c, a], "DWG before DXF, then by name"
-    assert matches(b, "ALP") and matches(b, "/q") and not matches(a, "alp")
+    assert matches(b, "ALP") and not matches(a, "alp")
+    assert matches(b, "/q") and matches(b, "\\q"), "either separator, on any system"
+    assert not matches(a, "/q")
     assert matches(a, "  "), "nothing typed: everything"
-    assert folder_text(Path("/p/zeta.dxf")) == "/p/"
+    assert folder_text(Path("/p/zeta.dxf")) == str(Path("/p")) + os.sep
+    assert folder_text(PureWindowsPath(r"D:\Obra\a.dwg")) == "D:\\Obra\\"
+    assert matches(PureWindowsPath(r"D:\Obra\a.dwg"), "d:/obra"), "a Windows folder, typed with /"
 
 
 # The button

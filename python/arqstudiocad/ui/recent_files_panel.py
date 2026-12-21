@@ -12,7 +12,7 @@ opening it offers to remove it, to look for it, or to keep it.
 """
 
 from collections.abc import Iterable
-from pathlib import Path
+from pathlib import Path, PurePath
 
 from PySide6.QtCore import QDateTime, QLocale, QPoint, QSettings, QSize, Qt, QUrl, Signal
 from PySide6.QtGui import (
@@ -88,13 +88,15 @@ def in_order(paths: Iterable[Path], sort: str) -> list[Path]:
     return paths
 
 
-def matches(path: Path, query: str) -> bool:
-    """Whether ``path``'s name or folder holds ``query``, case ignored."""
-    query = query.strip().lower()
-    return not query or query in path.name.lower() or query in str(path.parent).lower()
+def matches(path: PurePath, query: str) -> bool:
+    """Whether ``path``'s name or folder holds ``query``, case ignored, and
+    either separator for the other: ``/`` finds Windows folders too."""
+    query = query.strip().lower().replace("\\", "/")
+    folder = str(path.parent).lower().replace("\\", "/")
+    return not query or query in path.name.lower() or query in folder
 
 
-def folder_text(path: Path) -> str:
+def folder_text(path: PurePath) -> str:
     """The drawing's folder as the row shows it, ending in its separator."""
     folder = str(path.parent)
     separator = "\\" if "\\" in folder else "/"
