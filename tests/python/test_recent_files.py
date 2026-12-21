@@ -35,6 +35,20 @@ def test_the_list_keeps_the_newest_first_without_repeats(tmp_path: Path) -> None
     assert same_file(tmp_path / "X.dwg", tmp_path / "x.dwg") == (os.name == "nt")
 
 
+def test_the_last_use_goes_with_its_drawing(tmp_path: Path) -> None:
+    a, b = tmp_path / "a b.dwg", tmp_path / "b.dwg"
+    recent = RecentFiles()
+    recent.add(a, 1000.7)
+    recent.add(b)
+    assert recent.last_used(a) == 1000.7 and recent.last_used(b) is None
+    assert recent.used_strings() == [f"1000 {a}"]
+    wrong = ["", "x", f"nan {b}", f"soon {b}"]
+    again = RecentFiles(recent.to_strings(), used=[*recent.used_strings(), *wrong])
+    assert again.last_used(a) == 1000 and again.last_used(b) is None
+    again.remove(a)
+    assert again.used_strings() == []
+
+
 def drawing(path: Path) -> Path:
     """A DXF with one line."""
     codes = ["0", "SECTION", "2", "ENTITIES", "0", "LINE", "8", "0", "10", "0", "20", "0"]

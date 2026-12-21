@@ -12,6 +12,7 @@ from typing import Literal, get_args
 
 from PySide6.QtCore import (
     QEvent,
+    QLocale,
     QModelIndex,
     QPersistentModelIndex,
     QPoint,
@@ -300,6 +301,20 @@ class EntryDelegate(QStyledItemDelegate):
         painter.drawPixmap(place.adjusted(3, 3, -3, -3), self._pins[key])
 
 
+def file_size_text(size: int, locale: QLocale | None = None) -> str:
+    """``412 KB``, ``1.6 MB``: traditional units, as Windows and AutoCAD
+    show them (maintainer, 2026-12-21), in the locale's decimals."""
+    locale = locale or QLocale()
+    if size >= 1024 * 1024:
+        return f"{locale.toString(size / (1024 * 1024), 'f', 1)} MB"
+    return f"{locale.toString(max(1, round(size / 1024)))} KB"
+
+
+def corner_color(picture: QPixmap) -> QColor:
+    """The color around ``picture``: its corner's."""
+    return picture.copy(0, 0, 1, 1).toImage().pixelColor(0, 0)
+
+
 def picture_height(card: QRect) -> int:
     return round((card.width() - 2) * SHAPE[1] / SHAPE[0])
 
@@ -412,7 +427,7 @@ class RecentDrawings(QListWidget):
         """The color around ``picture``, its corner's."""
         key = picture.cacheKey()
         if key not in self._grounds:
-            self._grounds[key] = picture.copy(0, 0, 1, 1).toImage().pixelColor(0, 0)
+            self._grounds[key] = corner_color(picture)
         return self._grounds[key]
 
     # The entries

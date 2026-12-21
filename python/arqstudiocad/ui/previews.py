@@ -53,15 +53,16 @@ class Previews(QObject):
         self._read: dict[Key, QPixmap | None] = {}
         self._asked: set[Key] = set()
 
-    def picture(self, path: Path) -> QPixmap | None:
+    def picture(self, path: Path, ask: bool = True) -> QPixmap | None:
         """``path``'s picture if it was read; else None, and it is asked
-        for. A file saved again since is read again."""
+        for unless ``ask`` is False. A file saved again since is read
+        again."""
         key = preview_key(path)
         if key is None:
             return None
         if key in self._read:
             return self._read[key]
-        if key not in self._asked:
+        if ask and key not in self._asked:
             self._asked.add(key)
             self._worker.run(lambda: load_preview(path), lambda done: self._keep(path, key, done))
         return self._read.get(key)  # a worker that answers at once

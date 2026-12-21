@@ -17,7 +17,8 @@ from arqstudiocad.ui.recent_menu import (
     RECENT_PINNED_SETTING,
     RecentFilesMenu,
 )
-from arqstudiocad.ui.start_page import WIDE, StartPage, file_size_text
+from arqstudiocad.ui.start_page import WIDE, StartPage
+from arqstudiocad.ui.start_page_files import file_size_text
 
 
 def drawing(path: Path) -> Path:

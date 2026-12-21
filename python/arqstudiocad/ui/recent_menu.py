@@ -5,6 +5,7 @@ the window to open the drawing (:attr:`RecentFilesMenu.open_requested`).
 The menu holds the one list of recent drawings: the start page shows and
 changes the same one (ADR 0063 D3, ADR 0065 D2)."""
 
+import time
 from pathlib import Path
 
 from PySide6.QtCore import QSettings, Signal
@@ -19,6 +20,8 @@ from arqstudiocad.ui.theme import Theme
 RECENT_FILES_SETTING = "recent_files"
 #: Where its pinned drawings are kept (ADR 0065: paths, then pins).
 RECENT_PINNED_SETTING = "recent_files_pinned"
+#: Where it is kept when each was last used (ADR 0065, delivery 2).
+RECENT_USED_SETTING = "recent_files_used"
 
 
 def _strings(value: object) -> list[str]:
@@ -44,11 +47,12 @@ class RecentFilesMenu(QMenu):
         self._settings = settings
         stored = [] if settings is None else settings.value(RECENT_FILES_SETTING, [])
         pinned = [] if settings is None else settings.value(RECENT_PINNED_SETTING, [])
-        self.recent = RecentFiles(_strings(stored), pinned=_strings(pinned))
+        used = [] if settings is None else settings.value(RECENT_USED_SETTING, [])
+        self.recent = RecentFiles(_strings(stored), pinned=_strings(pinned), used=_strings(used))
         self.retranslate()
 
     def add(self, path: Path) -> None:
-        self.recent.add(path)
+        self.recent.add(path, time.time())
         self._changed()
 
     def pin(self, path: Path, pinned: bool = True) -> None:
@@ -75,6 +79,7 @@ class RecentFilesMenu(QMenu):
         if self._settings is not None:
             self._settings.setValue(RECENT_FILES_SETTING, self.recent.to_strings())
             self._settings.setValue(RECENT_PINNED_SETTING, self.recent.pinned_strings())
+            self._settings.setValue(RECENT_USED_SETTING, self.recent.used_strings())
         self._rebuild()
         self.changed.emit()
 
