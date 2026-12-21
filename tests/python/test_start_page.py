@@ -111,12 +111,20 @@ def test_the_start_tab_fills_the_window_and_gives_it_back(qtbot: QtBot, tmp_path
     assert window.tabs.indexOf(page) == 0 and window.tabs.tabText(0) == "Start"
     assert window.tabs.currentWidget() is page
     assert shown_chrome(window) == {"document_tabs"}, "only the document tabs stay (D1)"
-    assert window.session.active is None, "no drawing's commands on Start"
     assert window.full_window.active
+    drawing_before = window.session.active
+    assert drawing_before is not None, "the drawing stays active: no panel refills"
+    assert window.windowTitle() == "ArqStudioCAD"
+    window.runner.execute("LINE")
+    assert window.runner.active is None, "no drawing's commands on Start"
+    assert "No drawing is in front." in window.command_window.history.toPlainText()
+    refills: list[object] = []
+    window.events.active_document_changed.connect(refills.append)
 
     window.tabs.bar.setCurrentIndex(1)
     assert shown_chrome(window) == before, "back as it was"
-    assert window.session.active is not None and window.session.active.name == "Drawing1"
+    assert window.session.active is drawing_before and refills == [], "no refill"
+    assert window.windowTitle().startswith("Drawing1")
 
     window.tabs.bar.setCurrentIndex(0)
     assert page_names(page) == ["plano.dxf"]

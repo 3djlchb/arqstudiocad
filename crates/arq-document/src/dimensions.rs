@@ -322,8 +322,9 @@ impl Document {
             EntityType::MText(m) => Some(m.insertion_point),
             _ => None,
         });
-        let measurement = dim.measurement();
-        let linear = crate::dimension_block::line_ends(dim).is_some();
+        // An angle is stored in radians (DXF 42), the one the block shows.
+        let measurement = crate::dimension_block::angular_sweep(dim).unwrap_or(dim.measurement());
+        let follows = crate::dimension_block::text_point_follows_block(dim);
         let name = dim.base().block_name.clone();
         self.ensure_defpoints()?;
         let owner = self.own_dimension_block(h, &name)?;
@@ -334,12 +335,9 @@ impl Document {
             let base = dim.base_mut();
             base.block_name = owner.0;
             base.actual_measurement = measurement;
-            // Where the text is drawn, which its grip shows: a moved text
-            // the dimension line follows (DIMTMOVE 0) sits where its style
-            // places it on the line.
-            // A radius or diameter's text stays where it was put, which
-            // its landing or line is drawn from.
-            if let Some(at) = text_middle.filter(|_| linear) {
+            // Where the text is drawn, which its grip shows (see
+            // `text_point_follows_block`).
+            if let Some(at) = text_middle.filter(|_| follows) {
                 base.text_middle_point = at;
             }
         }

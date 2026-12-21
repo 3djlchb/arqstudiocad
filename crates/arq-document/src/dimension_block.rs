@@ -6,11 +6,11 @@
 //!
 //! It is a pure function of the drawing as it is: the same dimension and
 //! style always give the same entities. It makes linear and aligned
-//! dimensions (ADR 0059 D1), and radius and diameter ones
-//! (`dimension_radial.rs`); for any other kind, a dimension out of the
-//! XY plane, an oblique one, or one whose style asks for what it does not
-//! draw yet (tolerances, alternate units), it gives nothing, and the
-//! dimension keeps what it had.
+//! dimensions (ADR 0059 D1), radius and diameter ones
+//! (`dimension_radial.rs`) and angular ones (`dimension_angular.rs`); for
+//! any other kind, a dimension out of the XY plane, an oblique one, or one
+//! whose style asks for what it does not draw yet (tolerances, alternate
+//! units), it gives nothing, and the dimension keeps what it had.
 //!
 //! The measures follow AutoCAD's own blocks (LibreDWG's `example_2000.dwg`
 //! samples, ISO-25): the extension lines start DIMEXO from the measured
@@ -29,6 +29,9 @@ use crate::dimension_text::dimension_text;
 
 #[path = "dimension_radial.rs"]
 mod radial;
+
+#[path = "dimension_angular.rs"]
+mod angular;
 
 /// Half an arrow's width, in arrow sizes: AutoCAD's closed filled arrow
 /// is three times as long as it is wide.
@@ -176,6 +179,18 @@ pub(crate) fn generate(cad: &CadDocument, dim: &Dimension, layer: &str) -> Optio
         .build_radial(&r)?;
         return Some(out);
     }
+    if let Some(a) = angular::angular(dim) {
+        Builder {
+            cad,
+            style: &style,
+            layer,
+            frame: &Frame::NONE,
+            user: base.text_override(),
+            out: &mut out,
+        }
+        .build_angular(&a)?;
+        return Some(out);
+    }
     let frame = frame(dim)?;
     Builder {
         cad,
@@ -189,8 +204,6 @@ pub(crate) fn generate(cad: &CadDocument, dim: &Dimension, layer: &str) -> Optio
     Some(out)
 }
 
-/// Where `dim`'s dimension line meets its extension lines, first then
-/// second, for a dimension the generator draws.
 /// DIMCENTER's mark of a circle at `center` of `radius`, as the current
 /// dimension style's DIMCEN draws it: its lines' ends; none for zero.
 pub(crate) fn center_mark(cad: &CadDocument, center: Vector3, radius: f64) -> Vec<[Vector3; 2]> {
@@ -220,6 +233,23 @@ pub(crate) fn radial_of(dim: &Dimension) -> Option<RadialPoints> {
     })
 }
 
+/// The angle an angular dimension the generator draws measures, radians:
+/// what its file stores (DXF 42).
+pub(crate) fn angular_sweep(dim: &Dimension) -> Option<f64> {
+    angular::angular(dim).map(|a| a.sweep)
+}
+
+/// Whether `dim`'s text middle point is where its block draws the text:
+/// a linear one's always (a moved text the line follows sits where its
+/// style places it), an angular one's when the user did not place it. A
+/// radius or diameter's text, and a moved angular one's, stay where they
+/// were put.
+pub(crate) fn text_point_follows_block(dim: &Dimension) -> bool {
+    line_ends(dim).is_some() || (angular_sweep(dim).is_some() && !dim.base().text_user_positioned)
+}
+
+/// Where `dim`'s dimension line meets its extension lines, first then
+/// second, for a linear or aligned dimension the generator draws.
 pub(crate) fn line_ends(dim: &Dimension) -> Option<[Vector3; 2]> {
     frame(dim).map(|f| f.d)
 }
@@ -779,6 +809,10 @@ fn flat(v: Vector3) -> Vector2 {
 #[cfg(test)]
 #[path = "dimension_radial_tests.rs"]
 mod radial_tests;
+
+#[cfg(test)]
+#[path = "dimension_angular_tests.rs"]
+mod angular_tests;
 
 #[cfg(test)]
 #[path = "dimension_block_tests.rs"]

@@ -332,6 +332,13 @@ fn what_it_does_not_draw_yet_keeps_what_it_had() {
     cad.dim_styles.get_mut("ISO-25").unwrap().dimtol = true;
     assert!(generate(&cad, &dim, "0").is_none());
     let cad = Document::new().cad().clone();
+    let ordinate = acadrust::entities::DimensionOrdinate {
+        feature_location: v(10.0, 20.0),
+        leader_endpoint: v(30.0, 40.0),
+        ..acadrust::entities::DimensionOrdinate::default()
+    };
+    assert!(generate(&cad, &Dimension::Ordinate(ordinate), "0").is_none());
+    // An angle of nothing.
     let angular = Dimension::Angular3Pt(acadrust::entities::DimensionAngular3Pt::default());
     assert!(generate(&cad, &angular, "0").is_none());
     // A radius of nothing.
