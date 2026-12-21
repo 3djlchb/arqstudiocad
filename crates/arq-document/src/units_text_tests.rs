@@ -59,6 +59,16 @@ fn decimal_lengths_keep_luprec_s_decimals() {
 }
 
 #[test]
+fn a_tie_rounds_away_from_zero_as_autocad_writes_it() {
+    // Rust's formatting rounds an exact tie to even: 18.25 to "18.2".
+    assert_eq!(length(units(LengthType::Decimal, 1), 18.25), "18.3");
+    assert_eq!(length(units(LengthType::Decimal, 1), -18.25), "-18.3");
+    assert_eq!(length(units(LengthType::Decimal, 0), 2.5), "3");
+    assert_eq!(length(units(LengthType::Decimal, 2), 0.125), "0.13");
+    assert_eq!(length(units(LengthType::Decimal, 1), 18.24), "18.2");
+}
+
+#[test]
 fn scientific_lengths_as_autocad_s() {
     let u = units(LengthType::Scientific, 4);
     assert_eq!(length(u, 15.5), "1.5500E+01");

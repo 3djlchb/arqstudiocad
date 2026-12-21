@@ -6,7 +6,8 @@
 //!
 //! It is a pure function of the drawing as it is: the same dimension and
 //! style always give the same entities. It makes linear and aligned
-//! dimensions (ADR 0059 D1); for any other kind, a dimension out of the
+//! dimensions (ADR 0059 D1), and radius and diameter ones
+//! (`dimension_radial.rs`); for any other kind, a dimension out of the
 //! XY plane, an oblique one, or one whose style asks for what it does not
 //! draw yet (tolerances, alternate units), it gives nothing, and the
 //! dimension keeps what it had.
@@ -25,6 +26,9 @@ use acadrust::{CadDocument, EntityType, MText};
 
 use crate::dimension_style::{DimensionStyle, overrides};
 use crate::dimension_text::dimension_text;
+
+#[path = "dimension_radial.rs"]
+mod radial;
 
 /// Half an arrow's width, in arrow sizes: AutoCAD's closed filled arrow
 /// is three times as long as it is wide.
@@ -113,6 +117,18 @@ struct Frame {
     text_angle: Option<f64>,
 }
 
+impl Frame {
+    /// No linear frame: what a builder drawing something else is given.
+    const NONE: Self = Self {
+        p: [Vector3::new(0.0, 0.0, 0.0); 2],
+        d: [Vector3::new(-1.0, 0.0, 0.0), Vector3::new(0.0, 0.0, 0.0)],
+        definition: Vector3::new(0.0, 0.0, 0.0),
+        measured: 1.0,
+        text_at: None,
+        text_angle: None,
+    };
+}
+
 /// Whether `dim` is one of AutoCAD's dimensional constraints, a dimension
 /// the associative network drives (2D constraints, milestone 04.1): drawn
 /// as the codec decomposes it until constraints are made (the
@@ -142,13 +158,25 @@ pub(crate) fn generate(cad: &CadDocument, dim: &Dimension, layer: &str) -> Optio
     {
         return None;
     }
-    let frame = frame(dim)?;
     let style =
         DimensionStyle::resolve(cad, &base.style_name, overrides(&base.common.extended_data));
     if style.unsupported {
         return None;
     }
     let mut out = Vec::new();
+    if let Some(r) = radial::radial(dim) {
+        Builder {
+            cad,
+            style: &style,
+            layer,
+            frame: &Frame::NONE,
+            user: base.text_override(),
+            out: &mut out,
+        }
+        .build_radial(&r)?;
+        return Some(out);
+    }
+    let frame = frame(dim)?;
     Builder {
         cad,
         style: &style,
@@ -700,14 +728,7 @@ pub(crate) fn arrow_block(cad: &CadDocument, name: &str) -> Option<Vec<EntityTyp
         line_linetype: String::new(),
         ..style
     };
-    let frame = Frame {
-        p: [Vector3::new(0.0, 0.0, 0.0); 2],
-        d: [Vector3::new(-1.0, 0.0, 0.0), Vector3::new(0.0, 0.0, 0.0)],
-        definition: Vector3::new(0.0, 0.0, 0.0),
-        measured: 1.0,
-        text_at: None,
-        text_angle: None,
-    };
+    let frame = Frame::NONE;
     let mut out = Vec::new();
     let mut builder = Builder {
         cad,
@@ -725,6 +746,10 @@ pub(crate) fn arrow_block(cad: &CadDocument, name: &str) -> Option<Vec<EntityTyp
 fn flat(v: Vector3) -> Vector2 {
     Vector2::new(v.x, v.y)
 }
+
+#[cfg(test)]
+#[path = "dimension_radial_tests.rs"]
+mod radial_tests;
 
 #[cfg(test)]
 #[path = "dimension_block_tests.rs"]

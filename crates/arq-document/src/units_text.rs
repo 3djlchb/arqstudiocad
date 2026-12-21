@@ -178,9 +178,18 @@ impl Units {
 
 // Writing.
 
-/// `value` with `digits` decimals, without a minus sign on a zero.
+/// `value` with `digits` decimals, without a minus sign on a zero. A tie
+/// rounds away from zero, as AutoCAD writes it (18.25 to one decimal is
+/// 18.3), where Rust's formatting would round it to even.
 fn fixed(value: f64, digits: usize) -> String {
-    let text = format!("{value:.digits$}");
+    let scale = 10f64.powi(i32::try_from(digits).unwrap_or(i32::MAX));
+    let scaled = value * scale;
+    let text = if scaled.is_finite() && scaled.abs() < 1e15 {
+        let rounded = scaled.round() / scale;
+        format!("{rounded:.digits$}")
+    } else {
+        format!("{value:.digits$}")
+    };
     unsigned_zero(text)
 }
 

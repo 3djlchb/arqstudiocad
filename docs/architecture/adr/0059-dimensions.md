@@ -387,7 +387,30 @@ the same help. System variables keep their English names, as in AutoCAD
      AutoCAD's. The undo step that makes the dimension makes its
      association. The check in ProgeCAD is
      [listed](../../testing/progecad-associative-dimensions.md).
-5. **Radius and diameter.**
+5. **Radius and diameter**, in three pull requests (maintainer,
+   2026-12-20):
+   - 5a: the generator draws them as AutoCAD's blocks do. A text outside
+     the circle brings the arrow outside, pointing in, and DIMCEN's
+     center mark (center lines too when negative). DIMTOFL instead
+     draws the line inside: from the center for a radius, between two
+     arrows inside for a diameter. A horizontal text (DIMTIH, DIMTOH)
+     has a landing and a leader; an aligned one runs along the line from
+     the center. The text is `R` or `∅` before the measurement. A text
+     past the center, across from the arrow, has the arrow inside. No
+     local or LibreDWG sample holds an ordinary radius or diameter
+     dimension, so the rules come from public AutoCAD DXF drawings on
+     GitHub (known by AutoCAD's `AcDbDimAssoc` objects and radial
+     extension data): ezdxf's `examples_dxf/uncommon.dxf`,
+     `jankozik/AutoCAD_CSharpLib`'s `samples/sample_AC1032_ascii.dxf`,
+     `phidiasllc/athena`, `Open-Source-Skateboards/Deck-Shapes` and
+     `rt-net/crane_x7`, in the Standard, ISO-25 and JIS styles. They are
+     read, not copied; the tests use their points. A line that ends at
+     a text ends a little apart from AutoCAD's, as our letters are not
+     as wide as AutoCAD's font's;
+   - 5b: `DIMRADIUS` (`ACORADIO`) and `DIMDIAMETER` (`ACODIAMETRO`),
+     associative from the start, and `DIMCENTER` (`ACOCENTRO`), the
+     center mark alone;
+   - 5c: their grips, STRETCH and Properties.
 6. **Angular.**
 7. **Baseline and continued.**
 8. **The Dimension Style Manager.**

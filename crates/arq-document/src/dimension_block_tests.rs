@@ -332,6 +332,9 @@ fn what_it_does_not_draw_yet_keeps_what_it_had() {
     cad.dim_styles.get_mut("ISO-25").unwrap().dimtol = true;
     assert!(generate(&cad, &dim, "0").is_none());
     let cad = Document::new().cad().clone();
+    let angular = Dimension::Angular3Pt(acadrust::entities::DimensionAngular3Pt::default());
+    assert!(generate(&cad, &angular, "0").is_none());
+    // A radius of nothing.
     let radius = Dimension::Radius(acadrust::entities::DimensionRadius::default());
     assert!(generate(&cad, &radius, "0").is_none());
     // Out of the XY plane.
