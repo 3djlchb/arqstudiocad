@@ -513,7 +513,7 @@ def text(ctx: CommandContext) -> CommandScript:
     document = ctx.document()
     start = yield ctx.point(tr("Specify start point of text"))
     # A style of fixed height gives it, and it is not asked (ADR 0061 D4).
-    height = _style_height(document) or (
+    height = text_style_height(document) or (
         yield ctx.distance(
             tr("Specify height"),
             base=start,
@@ -525,7 +525,7 @@ def text(ctx: CommandContext) -> CommandScript:
         base=start,
         default=ctx.remembered.get(TEXT_ROTATION, 0.0),
     )
-    if not _style_height(document):
+    if not text_style_height(document):
         ctx.remembered[TEXT_HEIGHT] = height
     ctx.remembered[TEXT_ROTATION] = rotation
     # The next line starts this far below, across the reading direction.
@@ -547,7 +547,7 @@ def mtext(ctx: CommandContext) -> CommandScript:
     wrapped to the rectangle's width (ADR 0022 D6). Height, Justify and
     Rotation are options of the second corner. One undo step."""
     document = ctx.document()
-    height = _style_height(document) or ctx.remembered.get(TEXT_HEIGHT, document.text_size)
+    height = text_style_height(document) or ctx.remembered.get(TEXT_HEIGHT, document.text_size)
     rotation = ctx.remembered.get(TEXT_ROTATION, 0.0)
     justify = ctx.remembered.get(MTEXT_JUSTIFY, "TL")
     first = yield ctx.point(tr("Specify first corner"))
@@ -591,12 +591,13 @@ def mtext(ctx: CommandContext) -> CommandScript:
         return  # nothing typed: nothing drawn, no step
     _, changes = document.add_mtext(content, anchor, height, rotation, abs(along), name)
     ctx.session.report(document, changes)
-    ctx.remembered[TEXT_HEIGHT] = height
+    if height != text_style_height(document):  # a style's fixed height is not the user's
+        ctx.remembered[TEXT_HEIGHT] = height
     ctx.remembered[TEXT_ROTATION] = rotation
     ctx.remembered[MTEXT_JUSTIFY] = justify
 
 
-def _style_height(document: CadDocument) -> float:
+def text_style_height(document: CadDocument) -> float:
     """The current text style's fixed height; 0 when it asks for one."""
     style = document.text_style(document.current_text_style())
     return style.height if style is not None else 0.0

@@ -15,6 +15,7 @@ from ui_fakes import QuietUi
 
 from arqstudiocad.ui.command_icons import (
     command_icon,
+    control_icon_files,
     draw_icon_files,
     home_icon_files,
     modify_icon_files,
@@ -22,6 +23,7 @@ from arqstudiocad.ui.command_icons import (
 )
 from arqstudiocad.ui.main_window import MainWindow
 from arqstudiocad.ui.theme import THEMES
+from arqstudiocad.workspaces import TEXT_CONTROLS
 
 #: Each command and its ribbon group's folder.
 HOME_COMMANDS = {
@@ -84,6 +86,9 @@ def test_the_new_folders_hold_only_these_drawings(folder: str) -> None:
             if f == folder
             for p in other_icon_files(c, theme).values()
         ]
+        if folder == "icons_annotate":
+            # Beside the Text group's controls (ADR 0061 D7).
+            files += [control_icon_files(name, theme)[16] for name in TEXT_CONTROLS]
         directory = files[0].parent
         assert {p.name for p in directory.glob("*.svg")} == {p.name for p in files}, theme
 

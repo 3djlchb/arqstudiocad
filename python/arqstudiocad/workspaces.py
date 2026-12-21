@@ -77,6 +77,12 @@ CURRENT_COLOR = CONTROL_PREFIX + "current_color"
 CURRENT_LINETYPE = CONTROL_PREFIX + "current_linetype"
 #: The lineweight new entities get (CELWEIGHT).
 CURRENT_LINEWEIGHT = CONTROL_PREFIX + "current_lineweight"
+#: The text style new texts take (TEXTSTYLE, ADR 0061 D7).
+TEXT_STYLE = CONTROL_PREFIX + "text_style"
+#: The height new texts take (TEXTSIZE), or the style's fixed one.
+TEXT_HEIGHT = CONTROL_PREFIX + "text_height"
+#: The justification new multiline texts take.
+TEXT_JUSTIFY = CONTROL_PREFIX + "text_justify"
 #: The current viewport's visual style (ADR 0057 D7).
 VISUAL_STYLE = CONTROL_PREFIX + "visual_style"
 
@@ -157,8 +163,15 @@ class RibbonGroup:
     #: The command of the group's settings dialog, which the small gear at
     #: the right of its name runs (ADR 0061 D4); None: no gear.
     settings: str | None = None
+    #: The controls in the group's own panel, which opens under its name
+    #: (ADR 0061 D7), one to a row with its title; none: no panel, and no
+    #: arrow after the name.
+    name_panel: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
+        for name in self.name_panel:
+            if not name.startswith(CONTROL_PREFIX):
+                raise ValueError(f"{name!r} in the panel of {self.name!r} is not a control")
         for panel in self.panels:
             if panel.name not in self.commands:
                 raise ValueError(f"panel {panel.name!r} is not a button of {self.name!r}")
@@ -421,6 +434,10 @@ class WorkspaceRegistry:
 #: picks Single Line Text from its list (ADR 0061 D2).
 TEXT_DROPDOWN = DropDown("MTEXT", ("MTEXT", "TEXT"), remember=True)
 
+#: What the Text groups show of the text used last: beside the button in
+#: Annotate, in the panel under the group's name in Home (ADR 0061 D7).
+TEXT_CONTROLS = (TEXT_STYLE, TEXT_HEIGHT, TEXT_JUSTIFY)
+
 #: 2D drafting, the discipline of milestone 2.4.
 CAD = Discipline(
     name="cad",
@@ -481,6 +498,7 @@ CAD = Discipline(
                     large=frozenset({"MTEXT"}),
                     dropdowns=(TEXT_DROPDOWN,),
                     settings="STYLE",
+                    name_panel=TEXT_CONTROLS,
                 ),
                 RibbonGroup(
                     "layers",
@@ -532,9 +550,10 @@ CAD = Discipline(
                 RibbonGroup(
                     "text",
                     lambda: tr("Text"),
-                    ("MTEXT",),
+                    ("MTEXT", *TEXT_CONTROLS),
                     large=frozenset({"MTEXT"}),
                     dropdowns=(TEXT_DROPDOWN,),
+                    control_widths=tuple((name, 150) for name in TEXT_CONTROLS),
                     settings="STYLE",
                 ),
                 RibbonGroup(

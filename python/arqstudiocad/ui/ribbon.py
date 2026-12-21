@@ -46,9 +46,17 @@ from PySide6.QtWidgets import (
     QToolButton,
     QVBoxLayout,
     QWidget,
+    QWidgetAction,
 )
 
-from arqstudiocad.ui.command_icons import GEAR_ICON, LARGE_ICON, SMALL_ICON, group_settings_icon
+from arqstudiocad.ui.command_icons import (
+    GEAR_ICON,
+    LARGE_ICON,
+    SMALL_ICON,
+    control_icon,
+    control_icon_files,
+    group_settings_icon,
+)
 from arqstudiocad.ui.panel_style import toggle_focus_style
 from arqstudiocad.workspaces import (
     CONTROL_PREFIX,
@@ -402,6 +410,129 @@ class GearButton(QToolButton):
         super().changeEvent(event)
 
 
+class ControlIcon(QLabel):
+    """The picture beside a control that has one, following the theme as
+    the gear does."""
+
+    def __init__(self, control: str) -> None:
+        super().__init__()
+        self._control = control
+        self.setFixedSize(SMALL_ICON, SMALL_ICON)
+        self._themed()
+
+    def _themed(self) -> None:
+        dark = self.palette().window().color().lightness() < 128
+        icon = control_icon(self._control, "dark" if dark else "light")
+        self.setPixmap(icon.pixmap(QSize(SMALL_ICON, SMALL_ICON), self.devicePixelRatioF()))
+
+    def changeEvent(self, event: QEvent) -> None:  # noqa: N802 (Qt's name)
+        if event.type() in (QEvent.Type.PaletteChange, QEvent.Type.ApplicationPaletteChange):
+            self._themed()
+        super().changeEvent(event)
+
+
+class NameButton(QToolButton):
+    """The name of a group with a panel (ADR 0061 D7) and the arrow after
+    it, one button: a click opens the panel, another closes it."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setAutoRaise(True)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
+    def sizeHint(self) -> QSize:  # noqa: N802 (Qt API)
+        metrics = self.fontMetrics()
+        width = metrics.horizontalAdvance(self.text()) + LARGE_ARROW_GAP + LARGE_ARROW + 4
+        return QSize(width, metrics.height())
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 (Qt API)
+        return self.sizeHint()
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 (Qt API)
+        option = QStyleOptionToolButton()
+        self.initStyleOption(option)
+        text, option.text = option.text, ""
+        option.features = QStyleOptionToolButton.ToolButtonFeature.None_
+        option.subControls = QStyle.SubControl.SC_ToolButton
+        painter = QStylePainter(self)
+        painter.drawComplexControl(QStyle.ComplexControl.CC_ToolButton, option)
+        width = self.fontMetrics().horizontalAdvance(text)
+        left = (self.width() - width - LARGE_ARROW_GAP - LARGE_ARROW) // 2
+        painter.drawItemText(
+            QRect(left, 0, width + 1, self.height()),
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+            self.palette(),
+            self.isEnabled(),
+            text,
+            self.foregroundRole(),
+        )
+        mark = QStyleOption()
+        mark.initFrom(self)
+        mark.rect = QRect(left + width + LARGE_ARROW_GAP, 0, LARGE_ARROW, self.height())
+        painter.drawPrimitive(QStyle.PrimitiveElement.PE_IndicatorArrowDown, mark)
+
+
+#: The panel's top edge, the house orange.
+PANEL_EDGE = "#FF8A1F"
+#: The width of a control in a group's panel.
+PANEL_CONTROL_WIDTH = 150
+
+
+class NamePanel(QMenu):
+    """The panel under a group's name (ADR 0061 D7): its controls, one to
+    a row after its title, under an orange edge. They are made when it
+    first opens. Another click on the name, Esc or a click outside closes
+    it, as does running a command from it (a control's ``ran``)."""
+
+    def __init__(self, controls: Mapping[str, ControlFactory], parent: QWidget) -> None:
+        super().__init__(parent)
+        self._factories = controls
+        #: Its controls by name, once made.
+        self.controls: dict[str, QWidget] = {}
+        self._labels: dict[str, QLabel] = {}
+        self.aboutToShow.connect(self._make)
+
+    def _make(self) -> None:
+        if self.controls:
+            return
+        body = QFrame()
+        body.setObjectName("ribbon_name_panel")
+        # The ribbon's own color, not a menu's.
+        body.setStyleSheet(
+            "#ribbon_name_panel { background: palette(button);"
+            f" border-top: 2px solid {PANEL_EDGE}; }}"
+        )
+        grid = QGridLayout(body)
+        grid.setContentsMargins(8, 8, 8, 8)
+        grid.setHorizontalSpacing(12)
+        grid.setVerticalSpacing(6)
+        for row, (name, factory) in enumerate(self._factories.items()):
+            control = factory()
+            control.setFixedSize(PANEL_CONTROL_WIDTH, ROW_HEIGHT)
+            label = QLabel()
+            label.setBuddy(control)
+            ran = getattr(control, "ran", None)
+            if ran is not None:
+                ran.connect(self.close)
+            grid.addWidget(label, row, 0)
+            grid.addWidget(control, row, 1)
+            self.controls[name], self._labels[name] = control, label
+        holder = QWidgetAction(self)
+        holder.setDefaultWidget(body)
+        self.addAction(holder)
+        self.retranslate()
+
+    def retranslate(self) -> None:
+        for name, control in self.controls.items():
+            retranslate = getattr(control, "retranslate", None)
+            if callable(retranslate):
+                retranslate()
+            title = getattr(control, "title", None)
+            self._labels[name].setText(title() if callable(title) else control.accessibleName())
+
+
 class RibbonGroupWidget(QFrame):
     def __init__(
         self,
@@ -447,7 +578,7 @@ class RibbonGroupWidget(QFrame):
                 width = group.control_width(name)
                 if width is not None:
                     control.setFixedWidth(width)
-                grid.addWidget(control, row, col, Qt.AlignmentFlag.AlignLeft)
+                grid.addWidget(self._with_icon(name, control), row, col, Qt.AlignmentFlag.AlignLeft)
                 self.controls[name] = control
                 row += 1
                 if row == ROWS:
@@ -489,8 +620,21 @@ class RibbonGroupWidget(QFrame):
                 # Pressed while what it toggles is open (ADR 0025 D2).
                 button.setStyleSheet(toggle_focus_style())
             self.buttons.append(button)
-        self.title = QLabel()
-        self.title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        #: The panel under the group's name (ADR 0061 D7); None without
+        #: one, or in a ribbon that builds none of its controls.
+        self.name_panel: NamePanel | None = None
+        #: The group's name: a button when it opens a panel.
+        self.title: QLabel | NameButton
+        offered = {n: (controls or {})[n] for n in group.name_panel if n in (controls or {})}
+        if offered:
+            name_button = NameButton()
+            name_button.setObjectName(f"ribbon_name_{group.name}")
+            self.name_panel = NamePanel(offered, name_button)
+            name_button.setMenu(self.name_panel)
+            self.title = name_button
+        else:
+            self.title = QLabel()
+            self.title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         #: The gear that opens the group's settings, at the right of its
         #: name (ADR 0061 D4); None for a group without settings or whose
         #: command this ribbon lacks.
@@ -510,6 +654,18 @@ class RibbonGroupWidget(QFrame):
         column.addLayout(grid, 1)
         column.addLayout(name_strip)
         self.retranslate()
+
+    def _with_icon(self, name: str, control: QWidget) -> QWidget:
+        """``control`` after its picture, if it has one."""
+        if not control_icon_files(name, "dark"):
+            return control
+        holder = QWidget()
+        row = QHBoxLayout(holder)
+        row.setContentsMargins(2, 0, 0, 0)
+        row.setSpacing(4)
+        row.addWidget(ControlIcon(name))
+        row.addWidget(control)
+        return holder
 
     def _button(
         self,
@@ -631,6 +787,8 @@ class RibbonGroupWidget(QFrame):
 
     def retranslate(self) -> None:
         self.title.setText(self.group.title())
+        if self.name_panel is not None:
+            self.name_panel.retranslate()
         if self.gear is not None:
             self.gear.retranslate()
         for control in self.controls.values():

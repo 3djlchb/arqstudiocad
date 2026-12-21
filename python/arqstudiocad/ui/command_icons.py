@@ -330,6 +330,31 @@ def group_settings_icon(theme: Theme) -> QIcon:
     return QIcon(SizedSvgEngine({16: group_settings_icon_file(theme)}))
 
 
+#: The Text group's controls (ADR 0061 D7), by control: the drawing's name
+#: in ``icons_annotate``, 16 px, beside each in Annotate.
+_CONTROL_ICONS = {
+    "control:text_style": "text-style",
+    "control:text_height": "text-height",
+    "control:text_justify": "text-justify",
+}
+
+
+def control_icon_files(control: str, theme: Theme) -> dict[int, Path]:
+    """The drawing of ribbon control ``control`` for ``theme``, by size in
+    pixels; none for a control without artwork."""
+    name = _CONTROL_ICONS.get(control)
+    if name is None:
+        return {}
+    theme_directory = "dark-themes" if theme == "dark" else "clear-themes"
+    return {16: icons_dir() / "icons_annotate" / theme_directory / f"{name}-16.svg"}
+
+
+def control_icon(control: str, theme: Theme) -> QIcon:
+    """Ribbon control ``control``'s icon; empty without artwork."""
+    files = control_icon_files(control, theme)
+    return QIcon(SizedSvgEngine(files)) if files else QIcon()
+
+
 #: The gear's side: 10 px, so the group's name strip keeps its height.
 GEAR_ICON = 10
 
