@@ -152,3 +152,44 @@ def first_available_backend() -> GpuProbeResult | None:
         if software is None:
             software = result
     return software
+
+
+#: Time allowed for the shading bench's child: the card is made, the scene
+#: triangulated, and a few frames drawn on each renderer.
+BENCH_TIMEOUT_SECONDS = 60
+
+
+@dataclass(frozen=True)
+class ShadingBench:
+    """How fast a card and the CPU drew the same shaded scene (ADR 0064 D2),
+    each frame's median in ms; or why it could not be timed."""
+
+    gpu_ms: float = 0.0
+    cpu_ms: float = 0.0
+    error: str | None = None
+
+    @property
+    def cpu_faster(self) -> bool:
+        return self.error is None and self.cpu_ms < self.gpu_ms
+
+
+def bench_shading(
+    backend: str,
+    adapter: int | None = None,
+    antialias: bool = False,
+    timeout: float = BENCH_TIMEOUT_SECONDS,
+) -> ShadingBench:
+    """Times a fixed shaded scene on ``backend``'s ``adapter``-th card, or
+    the one it prefers when it is None, and on the CPU, in a child process."""
+    args = ["--gpu-shading-bench", backend]
+    if adapter is not None:
+        args += ["--adapter", str(adapter)]
+    if antialias:
+        args.append("--antialias")
+    payload, error = _child(*args, timeout=timeout)
+    if payload is None:
+        return ShadingBench(error=error)
+    gpu_ms, cpu_ms = payload.get("gpu_ms"), payload.get("cpu_ms")
+    if not isinstance(gpu_ms, int | float) or not isinstance(cpu_ms, int | float):
+        return ShadingBench(error="probe process returned invalid output")
+    return ShadingBench(gpu_ms=float(gpu_ms), cpu_ms=float(cpu_ms))

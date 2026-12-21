@@ -22,8 +22,9 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 use crate::camera::Camera;
+use crate::gpu_image::ImageLayer;
 use crate::gpu_overlay::OverlayPainter;
-use crate::gpu_probe::{GpuBackend, GpuProbeResult, offscreen_adapter};
+use crate::gpu_probe::{GpuBackend, GpuProbeResult, offscreen_adapter, offscreen_adapter_at};
 use crate::gpu_shade::ShadedGeometry;
 use crate::overlay::Overlay;
 use crate::raster::{DASH_PX, Image, Style};
@@ -215,6 +216,9 @@ pub struct GpuRenderer {
     /// Whether this frame draws a shaded scene: then the depth attachment
     /// holds depths, not run keys.
     shading: bool,
+    /// The CPU's picture, where the CPU shades and the GPU shows it (ADR
+    /// 0064 D1).
+    image: ImageLayer,
     /// Keeps the surface's instance alive.
     _instance: Option<wgpu::Instance>,
 }
@@ -272,6 +276,19 @@ impl GpuRenderer {
     pub fn new(backend: GpuBackend, antialias: bool) -> Result<Self, String> {
         pollster::block_on(async {
             let adapter = offscreen_adapter(backend).await?;
+            Self::create(backend, adapter, None, antialias).await
+        })
+    }
+
+    /// [`Self::new`] on the `index`-th card of `backend`'s list, or the one
+    /// it prefers when `index` is None.
+    pub fn new_on(
+        backend: GpuBackend,
+        index: Option<usize>,
+        antialias: bool,
+    ) -> Result<Self, String> {
+        pollster::block_on(async {
+            let adapter = offscreen_adapter_at(backend, index).await?;
             Self::create(backend, adapter, None, antialias).await
         })
     }
@@ -441,6 +458,7 @@ impl GpuRenderer {
         });
         let overlay = OverlayPainter::new(&device, &layout, samples);
         let under = OverlayPainter::new(&device, &layout, samples);
+        let image = ImageLayer::new(&device, samples);
         let renderer = Self {
             adapter: GpuProbeResult {
                 backend: backend.name().to_owned(),
@@ -477,6 +495,7 @@ impl GpuRenderer {
             shaded_vertices: None,
             shaded_indices: None,
             shading: false,
+            image,
             _instance: instance,
         };
         renderer.check()?;
@@ -495,7 +514,8 @@ impl GpuRenderer {
     }
 
     /// How many times the drawing was built and uploaded: once, then only
-    /// when the scene, the background, the zoom band or the region changed.
+    /// when the scene, the background, the zoom band or the region changed;
+    /// a shaded drawing's vertices when the scene or the style changed.
     pub fn builds(&self) -> u64 {
         self.builds
     }
@@ -526,39 +546,12 @@ impl GpuRenderer {
     ) -> Result<(), String> {
         let (width, height) = camera.size();
         self.prepare(scene, camera, style)?;
+        let Some((frame, format)) = self.acquire(width, height)? else {
+            return Ok(());
+        };
         let Some(window) = self.window.as_mut() else {
-            return Err("this renderer has no window".to_owned());
+            unreachable!("acquired just above");
         };
-        if (window.config.width, window.config.height) != (width, height) {
-            window.config.width = width;
-            window.config.height = height;
-            window.surface.configure(&self.device, &window.config);
-            window.multisampled = None;
-            window.keys = None;
-        }
-        let frame = match window.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(f)
-            | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
-            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
-                return Ok(());
-            }
-            wgpu::CurrentSurfaceTexture::Outdated => {
-                window.surface.configure(&self.device, &window.config);
-                return Ok(());
-            }
-            other => return Err(format!("the window's surface: {other:?}")),
-        };
-        let format = window.config.format;
-        if self.samples > 1 && window.multisampled.is_none() {
-            window.multisampled = Some(texture(
-                &self.device,
-                width,
-                height,
-                self.samples,
-                format,
-                wgpu::TextureUsages::RENDER_ATTACHMENT,
-            ));
-        }
         let translucent = !self.shading && self.retained.as_ref().is_some_and(|r| r.translucent);
         let depth = translucent || self.shading;
         if depth && window.keys.is_none() {
@@ -599,6 +592,186 @@ impl GpuRenderer {
         self.queue.submit([encoder.finish()]);
         self.queue.present(frame);
         self.check()
+    }
+
+    /// The window's next frame, sized `width` by `height`, and its format;
+    /// `None` for a frame the window cannot take now (hidden, being
+    /// resized), to skip. The multisampled target made when it is needed.
+    fn acquire(
+        &mut self,
+        width: u32,
+        height: u32,
+    ) -> Result<Option<(wgpu::SurfaceTexture, wgpu::TextureFormat)>, String> {
+        let Some(window) = self.window.as_mut() else {
+            return Err("this renderer has no window".to_owned());
+        };
+        if (window.config.width, window.config.height) != (width, height) {
+            window.config.width = width;
+            window.config.height = height;
+            window.surface.configure(&self.device, &window.config);
+            window.multisampled = None;
+            window.keys = None;
+        }
+        let frame = match window.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(f)
+            | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
+            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
+                return Ok(None);
+            }
+            wgpu::CurrentSurfaceTexture::Outdated => {
+                window.surface.configure(&self.device, &window.config);
+                return Ok(None);
+            }
+            other => return Err(format!("the window's surface: {other:?}")),
+        };
+        let format = window.config.format;
+        if self.samples > 1 && window.multisampled.is_none() {
+            window.multisampled = Some(texture(
+                &self.device,
+                width,
+                height,
+                self.samples,
+                format,
+                wgpu::TextureUsages::RENDER_ATTACHMENT,
+            ));
+        }
+        Ok(Some((frame, format)))
+    }
+
+    /// Whether the CPU's picture on the card is `size`, `(width, height)`,
+    /// so [`Self::present_image`] can draw it again without a new one.
+    pub fn holds_image(&self, size: (u32, u32)) -> bool {
+        self.image.holds(size)
+    }
+
+    /// How many of the CPU's pictures were put on the card.
+    pub fn image_uploads(&self) -> u64 {
+        self.image.uploads()
+    }
+
+    /// Shows the CPU's picture in the window, with `overlay` over it (ADR
+    /// 0064 D1): `image`, sized as `camera`, put on the card first; `None`
+    /// draws the one on the card again. A frame the window cannot take now
+    /// is skipped. An error means the GPU cannot draw.
+    pub fn present_image(
+        &mut self,
+        image: Option<&Image>,
+        camera: &Camera,
+        overlay: &Overlay,
+    ) -> Result<(), String> {
+        let (width, height) = camera.size();
+        self.prepare_image(image, camera)?;
+        let Some((frame, format)) = self.acquire(width, height)? else {
+            return Ok(());
+        };
+        let Some(window) = self.window.as_ref() else {
+            unreachable!("acquired just above");
+        };
+        let target = frame.texture.create_view(&Default::default());
+        let multisampled = window
+            .multisampled
+            .as_ref()
+            .map(|t| t.create_view(&Default::default()));
+        self.image.prepare(&self.device, format);
+        self.overlay
+            .prepare(&self.device, &self.queue, overlay, format);
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        match &multisampled {
+            Some(m) => self.pass_image(&mut encoder, m, Some(&target), format),
+            None => self.pass_image(&mut encoder, &target, None, format),
+        }
+        self.queue.submit([encoder.finish()]);
+        self.queue.present(frame);
+        self.check()
+    }
+
+    /// [`Self::present_image`] into an image, read back: what the window
+    /// would show.
+    pub fn render_image(
+        &mut self,
+        image: Option<&Image>,
+        camera: &Camera,
+        overlay: &Overlay,
+    ) -> Result<Image, String> {
+        let (width, height) = camera.size();
+        self.prepare_image(image, camera)?;
+        if !self
+            .offscreen
+            .as_ref()
+            .is_some_and(|t| (t.width, t.height) == (width, height))
+        {
+            self.offscreen = Some(self.new_offscreen(width, height));
+        }
+        self.image.prepare(&self.device, OFFSCREEN);
+        self.overlay
+            .prepare(&self.device, &self.queue, overlay, OFFSCREEN);
+        let Some(target) = &self.offscreen else {
+            unreachable!("made just above");
+        };
+        let resolved = target.resolved.create_view(&Default::default());
+        let multisampled = target
+            .multisampled
+            .as_ref()
+            .map(|t| t.create_view(&Default::default()));
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        match &multisampled {
+            Some(m) => self.pass_image(&mut encoder, m, Some(&resolved), OFFSCREEN),
+            None => self.pass_image(&mut encoder, &resolved, None, OFFSCREEN),
+        }
+        self.read_back(encoder, width, height)
+    }
+
+    /// Puts `image` on the card, or checks that the one there serves
+    /// `camera`, and sets the view the overlay is drawn in.
+    fn prepare_image(&mut self, image: Option<&Image>, camera: &Camera) -> Result<(), String> {
+        let size = camera.size();
+        match image {
+            Some(image) if (image.width, image.height) != size => {
+                return Err(format!(
+                    "the picture is {}x{}, the view {}x{}",
+                    image.width, image.height, size.0, size.1
+                ));
+            }
+            Some(image) => self.image.upload(&self.device, &self.queue, image),
+            None if !self.image.holds(size) => {
+                return Err("no picture of this size on the card".to_owned());
+            }
+            None => {}
+        }
+        // The overlay is drawn in pixels: only the view's size counts.
+        self.set_view((0.0, 0.0), camera);
+        Ok(())
+    }
+
+    /// The CPU's picture, then the overlay over it, in one pass.
+    fn pass_image(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        view: &wgpu::TextureView,
+        resolve_target: Option<&wgpu::TextureView>,
+        format: wgpu::TextureFormat,
+    ) {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("ArqStudioCAD CPU image"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view,
+                depth_slice: None,
+                resolve_target,
+                ops: wgpu::Operations {
+                    // The picture covers every pixel.
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        self.image.draw(&mut pass, format);
+        // The overlay's pipelines read the view.
+        pass.set_bind_group(0, &self.bind_group, &[]);
+        self.overlay.draw(&mut pass, format);
     }
 
     /// Paints `scene` as `camera` sees it into an image, like
@@ -680,6 +853,20 @@ impl GpuRenderer {
             style,
             OFFSCREEN,
         );
+        self.read_back(encoder, width, height)
+    }
+
+    /// Copies the offscreen target into `encoder`, submits it, waits for
+    /// the card and reads the pixels back.
+    fn read_back(
+        &self,
+        mut encoder: wgpu::CommandEncoder,
+        width: u32,
+        height: u32,
+    ) -> Result<Image, String> {
+        let Some(target) = &self.offscreen else {
+            return Err("no offscreen target".to_owned());
+        };
         encoder.copy_texture_to_buffer(
             target.resolved.as_image_copy(),
             wgpu::TexelCopyBufferInfo {
