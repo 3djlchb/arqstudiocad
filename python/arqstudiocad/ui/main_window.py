@@ -10,7 +10,7 @@ from functools import partial
 from html import escape
 from pathlib import Path
 
-from PySide6.QtCore import QLocale, QPoint, QRect, QSettings, Qt, QTimer, qVersion
+from PySide6.QtCore import QEvent, QLocale, QObject, QPoint, QRect, QSettings, Qt, QTimer, qVersion
 from PySide6.QtGui import (
     QAction,
     QActionGroup,
@@ -18,18 +18,22 @@ from PySide6.QtGui import (
     QColor,
     QIcon,
     QKeySequence,
+    QPalette,
     QShowEvent,
 )
 from PySide6.QtWidgets import (
     QApplication,
     QDockWidget,
+    QFrame,
     QLabel,
     QMainWindow,
     QMenu,
+    QMenuBar,
     QMessageBox,
     QProgressBar,
     QStackedWidget,
     QToolBar,
+    QVBoxLayout,
     QWidget,
 )
 from shiboken6 import isValid
@@ -285,6 +289,42 @@ DEFAULT_PALETTE_LOCATIONS = {
 }
 
 
+class _LineFollows(QObject):
+    """Shows ``line`` while ``row`` shows: a hidden menu bar leaves no line."""
+
+    def __init__(self, line: QFrame, row: QWidget) -> None:
+        super().__init__(row)
+        self._line = line
+        line.setVisible(not row.isHidden())
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802 - Qt's name
+        if event.type() in (QEvent.Type.ShowToParent, QEvent.Type.HideToParent):
+            self._line.setVisible(event.type() == QEvent.Type.ShowToParent)
+        return False
+
+
+def top_rows(quick_access: QToolBar, menu_bar: QMenuBar) -> QWidget:
+    """The window's top rows, under the system's title bar (ADR 0049 D3, the
+    ribbon brief §2): the quick access toolbar, then the menu bar, each
+    closed by a line as the approved mockup draws them. A hidden row takes
+    its line with it."""
+    rows = QWidget()
+    rows.setObjectName("top_rows")
+    layout = QVBoxLayout(rows)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(0)
+    for row in (quick_access, menu_bar):
+        line = QFrame(rows)
+        line.setFrameShape(QFrame.Shape.HLine)
+        line.setFrameShadow(QFrame.Shadow.Plain)
+        line.setForegroundRole(QPalette.ColorRole.Mid)
+        line.setFixedHeight(1)
+        layout.addWidget(row)
+        layout.addWidget(line)
+        row.installEventFilter(_LineFollows(line, row))
+    return rows
+
+
 class MainWindow(QMainWindow):
     def __init__(
         self,
@@ -532,16 +572,21 @@ class MainWindow(QMainWindow):
         self.tabs_strip.toggleViewAction().setVisible(False)
         self.tabs_strip.addWidget(self.tabs.bar)
         # The quick access toolbar (ADR 0049 D3): the first row at the top,
-        # under the system's title bar, in the Ribbon layout only.
+        # under the system's title bar, in the Ribbon layout only; the menu
+        # bar under it (the ribbon brief §2). Qt puts a window's menu bar
+        # above all its toolbars, so both rows are the window's menu widget,
+        # out of the toolbars' arrangement: no saved arrangement moves them.
         self.quick_access = QuickAccessToolbar(
             self.command_actions.by_command,
             self._toggle_menu_bar,
             self,
             lambda: self.runner.execute("TOOLBAR"),
         )
-        self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.quick_access)
-        self.addToolBarBreak(Qt.ToolBarArea.TopToolBarArea)
         self.quick_access.hide()
+        self._menu_bar = QMenuBar()
+        self._menu_bar.setObjectName("menu_bar")
+        self.top_rows = top_rows(self.quick_access, self._menu_bar)
+        self.setMenuWidget(self.top_rows)
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.tabs_strip)
         self.tabs_strip.hide()
         self.setCentralWidget(self._stack)
@@ -2278,20 +2323,12 @@ class MainWindow(QMainWindow):
         ribbon = layout == "ribbon"
         self.quick_access.show_menu_bar_state(self.session.menu_bar)
         self.menuBar().setVisible(not ribbon or self.session.menu_bar)
-        if ribbon:
-            self._keep_quick_access_first()
         self.quick_access.setVisible(ribbon)
 
-    def _keep_quick_access_first(self) -> None:
-        """The quick access toolbar on a row of its own, just above the
-        ribbon, whatever arrangement was restored."""
-        ribbon_bar = self.workspaces.ribbon_bar()
-        if ribbon_bar is None:
-            return
-        self.removeToolBar(self.quick_access)
-        self.removeToolBarBreak(ribbon_bar)
-        self.insertToolBar(ribbon_bar, self.quick_access)
-        self.insertToolBarBreak(ribbon_bar)
+    def menuBar(self) -> QMenuBar:  # noqa: N802 - Qt's name
+        """The menu bar, under the quick access toolbar: Qt's own would
+        replace the window's top rows with a new one."""
+        return self._menu_bar
 
     def _keep_tabs_strip_last(self) -> None:
         """A restored arrangement may put the tab strip beside the ribbon
