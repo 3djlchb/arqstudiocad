@@ -29,7 +29,10 @@ pub(crate) fn dimension_text(
 /// `value`, a measured length already multiplied by DIMLFAC, written as
 /// the style says.
 pub(crate) fn measurement_text(value: f64, s: &DimensionStyle) -> String {
-    let mut value = value;
+    // Twelve significant digits first: a measurement worked out from its
+    // points carries their rounding (18.249999999999972 for AutoCAD's
+    // 18.25), and a tie rounds up as AutoCAD shows it (R18.3).
+    let mut value = significant(value, 12);
     if s.rounding.is_finite() && s.rounding > 0.0 {
         value = (value / s.rounding).round() * s.rounding;
     }
@@ -104,6 +107,16 @@ fn feet_inch_zeros(text: &str, zeros: i16) -> String {
         }
     }
     text
+}
+
+/// `value` kept to `digits` significant digits.
+fn significant(value: f64, digits: i32) -> f64 {
+    if value == 0.0 || !value.is_finite() {
+        return value;
+    }
+    let scale = 10f64.powi(digits - 1 - value.abs().log10().floor() as i32);
+    let snapped = (value * scale).round() / scale;
+    if snapped.is_finite() { snapped } else { value }
 }
 
 /// DIMPOST: `<>` stands for the measurement; without it, a suffix.

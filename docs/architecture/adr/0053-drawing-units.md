@@ -108,6 +108,9 @@ calls it through the API and does not duplicate it.
     an included angle.
 - **Reading:** text is read back into a length, or into an angle in the
   core's terms, as D5 says.
+- *Update (2026-12-20, ADR 0059 delivery 5a):* a decimal length that is
+  exactly halfway rounds away from zero, as AutoCAD writes it: 18.25 to
+  one decimal is `18.3`, not the `18.2` of rounding to even.
 
 ### D4 — What is shown with the drawing's precision, and what keeps ten digits
 

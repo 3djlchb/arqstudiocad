@@ -185,6 +185,7 @@ impl Document {
             _ => None,
         });
         let measurement = dim.measurement();
+        let linear = crate::dimension_block::line_ends(dim).is_some();
         let name = dim.base().block_name.clone();
         self.ensure_defpoints()?;
         let owner = self.own_dimension_block(h, &name)?;
@@ -198,7 +199,9 @@ impl Document {
             // Where the text is drawn, which its grip shows: a moved text
             // the dimension line follows (DIMTMOVE 0) sits where its style
             // places it on the line.
-            if let Some(at) = text_middle {
+            // A radius or diameter's text stays where it was put, which
+            // its landing or line is drawn from.
+            if let Some(at) = text_middle.filter(|_| linear) {
                 base.text_middle_point = at;
             }
         }

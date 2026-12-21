@@ -48,8 +48,12 @@ pub(crate) struct DimensionStyle {
     /// leaves it where it was put.
     pub(crate) text_movement: i16,
     /// DIMTOFL: the dimension line drawn between the extension lines even
-    /// when the arrows are outside.
+    /// when the arrows are outside; a radius or diameter's line drawn
+    /// inside the circle when its text is outside.
     pub(crate) line_inside: bool,
+    /// DIMCEN: a radius or diameter's center mark, this size, when its
+    /// line is outside; negative for center lines too, zero for none.
+    pub(crate) center_mark: f64,
     /// DIMLUNIT.
     pub(crate) unit_format: i16,
     /// DIMDEC.
@@ -135,6 +139,7 @@ impl DimensionStyle {
             text_inside: d.dimtix,
             text_movement: d.dimtmove,
             line_inside: d.dimtofl,
+            center_mark: d.dimcen,
             unit_format: d.dimlunit,
             decimals: d.dimdec,
             rounding: d.dimrnd,
@@ -199,6 +204,7 @@ impl DimensionStyle {
                 174 => self.text_inside = flag,
                 279 => self.text_movement = int,
                 172 => self.line_inside = flag,
+                141 => self.center_mark = real,
                 277 => self.unit_format = int,
                 271 => self.decimals = int,
                 45 => self.rounding = real,
