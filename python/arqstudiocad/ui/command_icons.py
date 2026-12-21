@@ -382,6 +382,27 @@ def recent_files_icon(theme: Theme) -> QIcon:
     return QIcon(SizedSvgEngine(recent_files_icon_files(theme)))
 
 
+def start_icon_file(name: str, theme: Theme) -> Path:
+    """A drawing of the start page's (``icons_start``) for ``theme``."""
+    theme_directory = "dark-themes" if theme == "dark" else "clear-themes"
+    return icons_dir() / "icons_start" / theme_directory / f"{name}.svg"
+
+
+def start_icon(name: str, theme: Theme) -> QIcon:
+    """A start page's icon in ``theme``'s colors."""
+    return QIcon(str(start_icon_file(name, theme)))
+
+
+def start_page_icon_files(theme: Theme) -> dict[int, Path]:
+    """Start Page's drawings for ``theme``, by size in pixels."""
+    return {size: start_icon_file(f"start-page-{size}", theme) for size in _DRAW_SIZES}
+
+
+def start_page_icon(theme: Theme) -> QIcon:
+    """Start Page's icon, a house, in ``theme``'s colors."""
+    return QIcon(SizedSvgEngine(start_page_icon_files(theme)))
+
+
 def mark_icon_files(mark: str, theme: Theme) -> dict[int, Path]:
     """A mark's drawings for ``theme``, by size in pixels; none for a mark
     without artwork."""

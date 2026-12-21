@@ -47,7 +47,7 @@ from arqstudiocad.i18n import tr
 from arqstudiocad.recent_files import same_file
 from arqstudiocad.ui.app_style import Dropdown
 from arqstudiocad.ui.recent_menu import RecentFilesMenu
-from arqstudiocad.ui.start_page import pin_icon
+from arqstudiocad.ui.start_page_files import pin_icon
 from arqstudiocad.ui.theme import Theme
 
 #: Where the list's order is kept.

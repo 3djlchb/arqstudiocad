@@ -1,48 +1,52 @@
 """The start page (ADR 0063): the first tab, filling the window while in
-front, with three columns: start (open, new, help), the recent drawings,
-and the manuals, empty until they exist.
+front, with three columns: start (open, new, help), the recent drawings with
+their previews (:mod:`arqstudiocad.ui.start_page_files`), and the manuals,
+disabled until they exist.
 
-Delivery 1: the recent drawings as a list, without previews; the
-thumbnails come with the previews (delivery 2). The list is the one of File
-> Open Recent (:class:`RecentFilesMenu`): a pin or a removal here shows
-there too.
+The recent drawings are the one list of File > Open Recent
+(:class:`RecentFilesMenu`): a pin or a removal here shows there too.
 
 :class:`FullWindow` hides the rest of the window while the page is in front
 and brings it back as it was (D1).
 """
 
+import sys
 from collections.abc import Callable, Iterable
+from itertools import pairwise
+from pathlib import Path
+from typing import Literal
 
-from PySide6.QtCore import QByteArray, QDateTime, QLocale, QPoint, QPointF, QSize, Qt, Signal
+from PySide6.QtCore import QByteArray, QDateTime, QLocale, QPoint, QRect, QSize, Qt, Signal
 from PySide6.QtGui import (
-    QColor,
+    QEnterEvent,
     QFont,
+    QFontMetrics,
     QIcon,
-    QKeyEvent,
+    QKeySequence,
     QMouseEvent,
     QPainter,
-    QPainterPath,
+    QPaintEvent,
     QPalette,
     QPixmap,
     QResizeEvent,
 )
 from PySide6.QtWidgets import (
-    QAbstractItemView,
+    QButtonGroup,
     QCheckBox,
     QDockWidget,
     QFrame,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QLineEdit,
+    QListWidgetItem,
     QMainWindow,
     QMenu,
+    QMessageBox,
     QPushButton,
+    QScrollArea,
     QStackedWidget,
-    QStyle,
     QToolBar,
-    QTreeWidget,
-    QTreeWidgetItem,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -50,8 +54,24 @@ from PySide6.QtWidgets import (
 from arqstudiocad.i18n import tr
 from arqstudiocad.paths import icons_dir
 from arqstudiocad.product import APP_ID, APP_NAME
-from arqstudiocad.ui.command_icons import command_icon
+from arqstudiocad.recent_files import LIMIT
+from arqstudiocad.ui.command_icons import command_icon, start_icon
+from arqstudiocad.ui.previews import Previews
 from arqstudiocad.ui.recent_menu import RecentFilesMenu
+from arqstudiocad.ui.start_page_files import (
+    DATE_ROLE,
+    FOUND_ROLE,
+    PATH_ROLE,
+    PICTURE_ROLE,
+    PINNED_ROLE,
+    SIZE_ROLE,
+    TYPE_ROLE,
+    ListHeadings,
+    RecentDrawings,
+    View,
+    small_font,
+    strong_font,
+)
 from arqstudiocad.ui.theme import Theme
 
 #: Below this window width the manuals fold into the left column (D7).
@@ -59,10 +79,9 @@ WIDE = 1600
 #: The side columns' widths, wide and narrow (D7).
 LEFT_WIDTH = (300, 250)
 RIGHT_WIDTH = 340
-#: The list's columns.
-NAME, MODIFIED, TYPE, SIZE, PIN = range(5)
-#: Where an entry keeps its path.
-PATH_ROLE = Qt.ItemDataRole.UserRole
+
+#: What to do with a recent drawing that is not found (ADR 0065 D3).
+Missing = Literal["remove", "browse", "keep"]
 
 
 def file_size_text(size: int, locale: QLocale | None = None) -> str:
@@ -72,41 +91,6 @@ def file_size_text(size: int, locale: QLocale | None = None) -> str:
     if size >= 1024 * 1024:
         return f"{locale.toString(size / (1024 * 1024), 'f', 1)} MB"
     return f"{locale.toString(max(1, round(size / 1024)))} KB"
-
-
-def pin_icon(color: QColor, filled: bool, selected: QColor | None = None) -> QIcon:
-    """A drawing pin, outlined or filled, 16 px drawn at twice the size; in
-    ``selected`` on the chosen row."""
-    icon = QIcon(_pin_pixmap(color, filled))
-    if selected is not None:
-        icon.addPixmap(_pin_pixmap(selected, filled), QIcon.Mode.Selected)
-    return icon
-
-
-def _pin_pixmap(color: QColor, filled: bool) -> QPixmap:
-    pixmap = QPixmap(32, 32)
-    pixmap.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    pen = painter.pen()
-    pen.setColor(color)
-    pen.setWidthF(2.4)
-    painter.setPen(pen)
-    head = QPainterPath()
-    head.moveTo(11, 4)
-    head.lineTo(21, 4)
-    head.lineTo(19.5, 13)
-    head.lineTo(24, 18)
-    head.lineTo(24, 20)
-    head.lineTo(8, 20)
-    head.lineTo(8, 18)
-    head.lineTo(12.5, 13)
-    head.closeSubpath()
-    painter.setBrush(color if filled else Qt.GlobalColor.transparent)
-    painter.drawPath(head)
-    painter.drawLine(QPointF(16, 20), QPointF(16, 29))
-    painter.end()
-    return pixmap
 
 
 class ClickLabel(QLabel):
@@ -122,21 +106,227 @@ class ClickLabel(QLabel):
             self._clicked()
 
 
-class RecentList(QTreeWidget):
-    """The recent drawings: one tab stop; Enter opens, Delete removes, the
-    Menu key or Shift+F10 opens the entry's menu (D7)."""
+class Rule(QWidget):
+    """A line, one pixel wide or tall, in the palette's Mid."""
 
-    remove_requested = Signal(object)
+    def __init__(self, vertical: bool) -> None:
+        super().__init__()
+        if vertical:
+            self.setFixedWidth(1)
+        else:
+            self.setFixedHeight(1)
 
-    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 (Qt API)
-        item = self.currentItem()
-        if event.key() == Qt.Key.Key_Delete and item is not None:
-            self.remove_requested.emit(item.data(NAME, PATH_ROLE))
+    def paintEvent(self, _event: QPaintEvent) -> None:  # noqa: N802 (Qt API)
+        QPainter(self).fillRect(self.rect(), self.palette().color(QPalette.ColorRole.Mid))
+
+
+class PageButton(QPushButton):
+    """A flat button of the page: a frame, its icon and text on the left,
+    its shortcut on the right."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setFixedHeight(30)
+        self.keys = ""
+
+    def enterEvent(self, event: QEnterEvent) -> None:  # noqa: N802 (Qt API)
+        super().enterEvent(event)
+        self.update()
+
+    def frame(self, painter: QPainter) -> None:
+        """The background and the frame, for the button's state."""
+        role = QPalette.ColorRole
+        palette = self.palette()
+        back = role.Button
+        if self.isEnabled() and self.isDown():
+            back = role.Mid
+        elif self.isEnabled() and self.underMouse():
+            back = role.Midlight
+        edge = role.Highlight if self.hasFocus() else role.Mid
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(palette.color(edge))
+        painter.setBrush(palette.color(back))
+        painter.drawRoundedRect(self.rect().toRectF().adjusted(0.5, 0.5, -0.5, -0.5), 2, 2)
+
+    def paintEvent(self, _event: QPaintEvent) -> None:  # noqa: N802 (Qt API)
+        painter = QPainter(self)
+        self.frame(painter)
+        middle = Qt.AlignmentFlag.AlignVCenter
+        inside = self.rect().adjusted(11, 0, -10, 0)
+        painter.setOpacity(1.0 if self.isEnabled() else 0.45)
+        self.icon().paint(painter, QRect(inside.left(), (self.height() - 16) // 2, 16, 16))
+        painter.setOpacity(1.0)
+        painter.setPen(self.palette().color(QPalette.ColorRole.ButtonText))
+        painter.drawText(
+            inside.adjusted(24, 0, 0, 0), Qt.AlignmentFlag.AlignLeft | middle, self.text()
+        )
+        painter.setOpacity(0.75)
+        painter.drawText(inside, Qt.AlignmentFlag.AlignRight | middle, self.keys)
+
+
+class ManualLink(PageButton):
+    """A manual's place: a card with its badge, title and what it holds, or
+    a plain row in the narrow column."""
+
+    #: The width of the card's words, beside the badge.
+    WORDS = RIGHT_WIDTH - 32 - 63 - 10
+
+    def __init__(self, badge: str, card: bool) -> None:
+        super().__init__()
+        self._badge = badge
+        self._card = card
+        self.about = ""
+
+    def set_words(self, title: str, about: str) -> None:
+        self.setText(title)
+        self.about = about
+        height = 24
+        if self._card:
+            height = max(
+                46, 12 + QFontMetrics(strong_font(self.font())).height() + self._about_height()
+            )
+        self.setFixedHeight(height)
+        self.setAccessibleDescription(about)
+
+    def _about_height(self) -> int:
+        wrap = Qt.TextFlag.TextWordWrap
+        metrics = QFontMetrics(small_font(self.font()))
+        return metrics.boundingRect(QRect(0, 0, self.WORDS, 200), wrap, self.about).height()
+
+    def paintEvent(self, _event: QPaintEvent) -> None:  # noqa: N802 (Qt API)
+        painter = QPainter(self)
+        palette = self.palette()
+        badge = strong_font(self.font())
+        badge.setPointSizeF(max(6.0, badge.pointSizeF() * 0.84))
+        text = palette.color(QPalette.ColorRole.ButtonText)
+        left = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        if not self._card:
+            painter.setPen(text)
+            painter.drawText(self.rect().adjusted(40, 0, 0, 0), left, self.text())
+            painter.setFont(badge)
+            painter.drawText(self.rect().adjusted(4, 0, 0, 0), left, self._badge)
             return
-        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and item is not None:
-            self.itemActivated.emit(item, NAME)
-            return
-        super().keyPressEvent(event)
+        self.frame(painter)
+        box = QRect(11, (self.height() - 30) // 2, 42, 30)
+        painter.setPen(palette.color(QPalette.ColorRole.Mid))
+        painter.drawRect(box.toRectF().adjusted(0.5, 0.5, -0.5, -0.5))
+        painter.setPen(text)
+        painter.setFont(badge)
+        painter.drawText(box, Qt.AlignmentFlag.AlignCenter, self._badge)
+        title = strong_font(self.font())
+        high = QFontMetrics(title).height()
+        about = self._about_height()
+        top = (self.height() - high - about) // 2
+        painter.setFont(title)
+        painter.drawText(QRect(63, top, self.WORDS, high), left, self.text())
+        painter.setFont(small_font(self.font()))
+        painter.drawText(
+            QRect(63, top + high, self.WORDS, about), int(Qt.TextFlag.TextWordWrap), self.about
+        )
+
+
+#: The manuals' badges, in order: the manual, the videos, the command
+#: reference, the frequent questions.
+BADGES = ("PDF", "▶", "CMD", "?")
+
+
+class Manuals(QWidget):
+    """The manuals and references (D4): their links, disabled until their
+    content exists. ``cards`` for the right column; without, for the foot of
+    the left one on a narrow window."""
+
+    def __init__(self, cards: bool) -> None:
+        super().__init__()
+        self._cards = cards
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8 if cards else 4)
+        self._title = QLabel()
+        self._title.setFont(heading_font(self.font()) if cards else strong_font(self.font()))
+        self._none = QLabel()
+        self._later = QLabel()
+        self._later.setWordWrap(True)
+        self._book = QLabel()
+        if cards:
+            layout.addWidget(self._title)
+            words = QWidget()
+            inside = QVBoxLayout(words)
+            inside.setContentsMargins(12, 16, 12, 16)
+            inside.setSpacing(6)
+            center = Qt.AlignmentFlag.AlignCenter
+            for label in (self._book, self._none, self._later):
+                label.setAlignment(center)
+                inside.addWidget(label)
+            self._later.setForegroundRole(QPalette.ColorRole.PlaceholderText)
+            layout.addWidget(Framed(words))
+        else:
+            layout.addWidget(Rule(vertical=False))
+            layout.addSpacing(6)
+            layout.addWidget(self._title)
+            layout.addWidget(self._later)
+        self.links = [ManualLink(badge, cards) for badge in BADGES]
+        for link in self.links:
+            link.setEnabled(False)
+            layout.addWidget(link)
+
+    def retranslate(self) -> None:
+        self._title.setText(tr("Manuals and References"))
+        none = tr("No manuals yet")
+        later = tr("Their links come in as each one exists.")
+        self._none.setText(none)
+        self._later.setText(later if self._cards else f"{none}. {later}")
+        words = (
+            (tr("User Manual"), tr("How the application works, chapter by chapter")),
+            (tr("Getting-Started Videos"), tr("First steps, drawing, dimensions, printing")),
+            (tr("Command Reference"), tr("Each command, its options and variables")),
+            (tr("Frequently Asked Questions"), tr("DWG, units, printing")),
+        )
+        for link, (title, about) in zip(self.links, words, strict=True):
+            link.set_words(title, about)
+            link.setToolTip(tr("Not available yet"))
+
+    def set_theme(self, theme: Theme) -> None:
+        self._book.setPixmap(faded(start_icon("manuals", theme), 34, self.devicePixelRatioF()))
+
+
+def keys_text(keys: QKeySequence) -> str:
+    """``Ctrl+O`` in every language, as the tooltips say it; macOS's signs
+    there."""
+    form = QKeySequence.SequenceFormat
+    return keys.toString(form.NativeText if sys.platform == "darwin" else form.PortableText)
+
+
+def heading_font(font: QFont) -> QFont:
+    """A column's heading."""
+    heading = strong_font(font)
+    heading.setPointSizeF(font.pointSizeF() * 1.25)
+    return heading
+
+
+def faded(icon: QIcon, size: int, ratio: float) -> QPixmap:
+    """``icon`` ``size`` pixels tall, dimmed as muted text."""
+    drawn = icon.pixmap(QSize(size, size), ratio)
+    pixmap = QPixmap(drawn.size())
+    pixmap.setDevicePixelRatio(drawn.devicePixelRatio())
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setOpacity(0.6)
+    painter.drawPixmap(0, 0, drawn)
+    painter.end()
+    return pixmap
+
+
+def scrolled(column: QWidget, width: int) -> QScrollArea:
+    """``column`` in an area ``width`` wide that scrolls when the window is
+    too low for it (D7)."""
+    area = QScrollArea()
+    area.setFrameShape(QFrame.Shape.NoFrame)
+    area.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+    area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    area.setWidgetResizable(True)
+    area.setWidget(column)
+    area.setFixedWidth(width)
+    return area
 
 
 class StartPage(QWidget):
@@ -146,8 +336,12 @@ class StartPage(QWidget):
     open_files_requested = Signal()
     new_requested = Signal()
     recent_requested = Signal(object)
+    #: Browse… for a recent drawing not found: its path.
+    browse_requested = Signal(object)
     #: The check box changed: True shows the page at start-up.
     show_at_startup_changed = Signal(bool)
+    #: The recent drawings' view was changed: ``thumbnails`` or ``list``.
+    view_changed = Signal(str)
 
     def __init__(
         self,
@@ -155,41 +349,102 @@ class StartPage(QWidget):
         theme: Theme,
         show_at_startup: bool = True,
         parent: QWidget | None = None,
+        previews: Previews | None = None,
+        view: View = "thumbnails",
     ) -> None:
         super().__init__(parent)
         self.setObjectName("start_page")
         self._recent = recent
         self._theme = theme
+        self._previews = previews
         self._wide = True
 
-        self._left = QFrame()
-        self._left.setObjectName("start_page_start")
-        left = QVBoxLayout(self._left)
+        self._left = scrolled(self._start_column(show_at_startup), LEFT_WIDTH[0])
+        self._right = QWidget()
+        self._right.setFixedWidth(RIGHT_WIDTH)
+        self.manuals = Manuals(cards=True)
+        self._manuals_foot = QLabel()
+        self._manuals_foot.setWordWrap(True)
+        references = QWidget()
+        column = QVBoxLayout(references)
+        column.setContentsMargins(16, 16, 16, 12)
+        column.addWidget(self.manuals)
+        column.addStretch(1)
+        column.addWidget(self._manuals_foot)
+        beside = QHBoxLayout(self._right)
+        beside.setContentsMargins(0, 0, 0, 0)
+        beside.setSpacing(0)
+        beside.addWidget(Rule(vertical=True))
+        beside.addWidget(scrolled(references, RIGHT_WIDTH - 1))
+
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+        row.addWidget(self._left)
+        row.addWidget(Rule(vertical=True))
+        row.addWidget(self._recent_column(), 1)
+        row.addWidget(self._right)
+        # Tab order (D7): the left column top to bottom, the search, the two
+        # views, the list.
+        order = (
+            self.open_button,
+            self.new_button,
+            self.news_button,
+            self.startup_box,
+            self.search,
+            *self.view_buttons.values(),
+            self.list,
+        )
+        for before, after in pairwise(order):
+            QWidget.setTabOrder(before, after)
+
+        self._recent.changed.connect(self._fill)
+        if previews is not None:
+            previews.ready.connect(self._show_picture)
+        self._show_view(view)
+        self.set_theme(theme)
+        self.retranslate()
+
+    # The columns
+
+    def _start_column(self, show_at_startup: bool) -> QWidget:
+        content = QWidget()
+        left = QVBoxLayout(content)
         left.setContentsMargins(18, 18, 18, 12)
         left.setSpacing(8)
         header = QHBoxLayout()
-        self._logo = QLabel()
-        self._logo.setPixmap(QIcon(str(icons_dir() / f"{APP_ID}.svg")).pixmap(32, 32))
-        self._name = QLabel(APP_NAME)
-        font = self._name.font()
+        header.setSpacing(10)
+        logo = QLabel()
+        logo.setPixmap(QIcon(str(icons_dir() / f"{APP_ID}.svg")).pixmap(32, 32))
+        name = QLabel(APP_NAME)
+        font = strong_font(name.font())
         font.setPointSizeF(font.pointSizeF() * 1.5)
-        font.setBold(True)
-        self._name.setFont(font)
-        header.addWidget(self._logo)
-        header.addWidget(self._name, 1)
+        name.setFont(font)
+        header.addWidget(logo)
+        header.addWidget(name, 1)
         left.addLayout(header)
         left.addSpacing(10)
-        self.open_button = self._button(left)
+        self.open_button = PageButton()
         self.open_button.clicked.connect(self.open_files_requested)
-        self.new_button = self._button(left)
+        self.new_button = PageButton()
         self.new_button.clicked.connect(self.new_requested)
-        self.help_button = self._button(left)
+        self.help_button = PageButton()
         self.help_button.setEnabled(False)
-        self.news_button = self._button(left)
+        self.news_button = PageButton()
         self.news_button.setEnabled(False)
-        self._fold = QVBoxLayout()
-        self._fold.setContentsMargins(0, 12, 0, 0)
-        left.addLayout(self._fold)
+        for button, keys in (
+            (self.open_button, QKeySequence.StandardKey.Open),
+            (self.new_button, QKeySequence.StandardKey.New),
+            (self.help_button, QKeySequence.StandardKey.HelpContents),
+            (self.news_button, None),
+        ):
+            if keys is not None:
+                button.keys = keys_text(QKeySequence(keys))
+            left.addWidget(button)
+        self.folded_manuals = Manuals(cards=False)
+        self.folded_manuals.hide()
+        left.addSpacing(4)
+        left.addWidget(self.folded_manuals)
         left.addStretch(1)
         # A check box whose text wraps in the narrow column (D7): Qt's own
         # does not wrap, so its text is a label beside it that toggles it.
@@ -199,112 +454,79 @@ class StartPage(QWidget):
         self._startup_label = ClickLabel(self.startup_box.toggle)
         self._startup_label.setWordWrap(True)
         startup = QHBoxLayout()
+        startup.setSpacing(6)
         startup.addWidget(self.startup_box, 0, Qt.AlignmentFlag.AlignTop)
         startup.addWidget(self._startup_label, 1)
         left.addLayout(startup)
+        return content
 
-        middle = QWidget()
-        middle.setObjectName("start_page_recent")
-        column = QVBoxLayout(middle)
+    def _recent_column(self) -> QWidget:
+        content = QWidget()
+        column = QVBoxLayout(content)
         column.setContentsMargins(16, 16, 16, 12)
         column.setSpacing(10)
         top = QHBoxLayout()
+        top.setSpacing(8)
         self._recent_title = QLabel()
-        self._recent_title.setFont(self._heading_font())
+        self._recent_title.setFont(heading_font(self.font()))
         top.addWidget(self._recent_title, 1)
         self.search = QLineEdit()
         self.search.setClearButtonEnabled(True)
-        self.search.setFixedWidth(200)
+        self.search.setFixedSize(190, 24)
         self.search.textChanged.connect(self._fill)
         top.addWidget(self.search)
+        #: The two views' buttons, by view.
+        self.view_buttons: dict[View, QToolButton] = {}
+        views = QHBoxLayout()
+        views.setSpacing(1)
+        group = QButtonGroup(self)
+        for view in ("thumbnails", "list"):
+            button = QToolButton()
+            button.setCheckable(True)
+            button.setAutoRaise(True)
+            button.setFixedSize(26, 24)
+            button.setIconSize(QSize(16, 16))
+            button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            button.clicked.connect(lambda _on=False, v=view: self.set_view(v))
+            group.addButton(button)
+            views.addWidget(button)
+            self.view_buttons[view] = button
+        top.addLayout(views)
         column.addLayout(top)
-        self.list = RecentList()
+
+        self.list = RecentDrawings()
         self.list.setObjectName("start_page_list")
-        self.list.setRootIsDecorated(False)
-        self.list.setUniformRowHeights(True)
-        self.list.setAllColumnsShowFocus(True)
-        self.list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.list.setIconSize(QSize(16, 16))
-        self.list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        self.list.customContextMenuRequested.connect(self._show_menu)
-        self.list.itemActivated.connect(self._activated)
-        self.list.itemClicked.connect(self._clicked)
+        self.list.open_requested.connect(self.open_path)
+        self.list.pin_requested.connect(self._toggle_pin)
         self.list.remove_requested.connect(self._recent.remove)
-        head = self.list.header()
-        head.setStretchLastSection(False)
-        head.setSectionResizeMode(NAME, QHeaderView.ResizeMode.Stretch)
-        for section in (MODIFIED, TYPE, SIZE):
-            head.setSectionResizeMode(section, QHeaderView.ResizeMode.ResizeToContents)
-        head.setSectionResizeMode(PIN, QHeaderView.ResizeMode.Fixed)
-        head.resizeSection(PIN, 28)
-        self._empty = QLabel()
-        self._empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._empty.setWordWrap(True)
-        self._recent_stack = QStackedWidget()
-        self._recent_stack.addWidget(self.list)
-        self._recent_stack.addWidget(self._empty)
-        column.addWidget(self._recent_stack, 1)
+        self.list.menu_requested.connect(self._show_menu)
+        self.headings = ListHeadings(self.list, self._heading_titles)
+        entries = QWidget()
+        self._entries = QVBoxLayout(entries)
+        self._entries.setSpacing(0)
+        self._entries.addWidget(self.headings)
+        self._entries.addWidget(self.list, 1)
+        self._empty_icon = QLabel()
+        self._empty_title = QLabel()
+        self._empty_text = QLabel()
+        self._empty_text.setForegroundRole(QPalette.ColorRole.PlaceholderText)
+        self.empty = QWidget()
+        nothing = QVBoxLayout(self.empty)
+        nothing.setSpacing(8)
+        nothing.addStretch(1)
+        for label in (self._empty_icon, self._empty_title, self._empty_text):
+            label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            nothing.addWidget(label)
+        nothing.addStretch(1)
+        self.recent_stack = QStackedWidget()
+        self.recent_stack.addWidget(entries)
+        self.recent_stack.addWidget(self.empty)
+        frame = Framed(self.recent_stack)
+        column.addWidget(frame, 1)
         self._count = QLabel()
+        self._count.setWordWrap(True)
         column.addWidget(self._count)
-
-        self._right = QFrame()
-        self._right.setObjectName("start_page_manuals")
-        self._right.setFixedWidth(RIGHT_WIDTH)
-        right = QVBoxLayout(self._right)
-        right.setContentsMargins(16, 16, 16, 12)
-        self.manuals = QWidget()
-        self.manuals.setObjectName("start_page_manual_links")
-        manuals = QVBoxLayout(self.manuals)
-        manuals.setContentsMargins(0, 0, 0, 0)
-        manuals.setSpacing(6)
-        self._manuals_title = QLabel()
-        self._manuals_title.setFont(self._heading_font())
-        manuals.addWidget(self._manuals_title)
-        self._no_manuals = QLabel()
-        self._no_manuals.setWordWrap(True)
-        manuals.addWidget(self._no_manuals)
-        #: The manual, the videos, the command reference, the questions:
-        #: disabled until their content exists (D4).
-        self.manual_links = [QPushButton() for _ in range(4)]
-        for link in self.manual_links:
-            link.setEnabled(False)
-            manuals.addWidget(link)
-        self._manuals_foot = QLabel()
-        self._manuals_foot.setWordWrap(True)
-        manuals.addWidget(self._manuals_foot)
-        self._right_layout = right
-        right.addWidget(self.manuals)
-        right.addStretch(1)
-
-        row = QHBoxLayout(self)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(0)
-        row.addWidget(self._left)
-        row.addWidget(middle, 1)
-        row.addWidget(self._right)
-        self._left.setFixedWidth(LEFT_WIDTH[0])
-        # Tab order (D7): the left column top to bottom, then the search
-        # and the list.
-        QWidget.setTabOrder(self.open_button, self.new_button)
-        QWidget.setTabOrder(self.new_button, self.startup_box)
-        QWidget.setTabOrder(self.startup_box, self.search)
-        QWidget.setTabOrder(self.search, self.list)
-
-        self._recent.changed.connect(self._fill)
-        self.retranslate()
-
-    def _button(self, layout: QVBoxLayout) -> QPushButton:
-        button = QPushButton()
-        button.setMinimumHeight(30)
-        button.setStyleSheet("text-align: left; padding: 0 10px;")
-        layout.addWidget(button)
-        return button
-
-    def _heading_font(self) -> QFont:
-        font = self.font()
-        font.setPointSizeF(font.pointSizeF() * 1.25)
-        font.setBold(True)
-        return font
+        return content
 
     # Language and theme
 
@@ -320,20 +542,15 @@ class StartPage(QWidget):
         self._startup_label.setText(tr("Do not show the start page at start-up"))
         self.startup_box.setAccessibleName(self._startup_label.text())
         self._recent_title.setText(tr("Recent Files"))
+        self.list.setAccessibleName(tr("Recent Files"))
         self.search.setPlaceholderText(tr("Search…"))
         self.search.setAccessibleName(tr("Search the recent files"))
-        self.list.setHeaderLabels([tr("Name"), tr("Modified"), tr("Type"), tr("Size"), ""])
-        self._manuals_title.setText(tr("Manuals and References"))
-        self._no_manuals.setText(tr("No manuals yet. Their links come in as each one exists."))
-        titles = (
-            tr("User Manual"),
-            tr("Getting-Started Videos"),
-            tr("Command Reference"),
-            tr("Frequently Asked Questions"),
-        )
-        for link, title in zip(self.manual_links, titles, strict=True):
-            link.setText(title)
-            link.setToolTip(tr("Not available yet"))
+        titles: dict[View, str] = {"thumbnails": tr("Thumbnails"), "list": tr("List")}
+        for view, button in self.view_buttons.items():
+            button.setToolTip(titles[view])
+            button.setAccessibleName(titles[view])
+        self.manuals.retranslate()
+        self.folded_manuals.retranslate()
         self._manuals_foot.setText(
             tr(
                 "The PDF manual opens from the installation, without a connection; "
@@ -342,99 +559,163 @@ class StartPage(QWidget):
         )
         self._fill()
 
+    def _heading_titles(self) -> list[str]:
+        return [tr("Thumbnail"), tr("Name"), tr("Modified"), tr("Type"), tr("Size")]
+
     def set_theme(self, theme: Theme) -> None:
         self._theme = theme
         self.open_button.setIcon(command_icon("OPEN", theme))
         self.new_button.setIcon(command_icon("NEW", theme))
-        self._fill()
+        self.help_button.setIcon(start_icon("help", theme))
+        self.news_button.setIcon(start_icon("whats-new", theme))
+        for view, button in self.view_buttons.items():
+            button.setIcon(start_icon(view, theme))
+        self.list.sheet = start_icon("drawing-file", theme)
+        self._empty_icon.setPixmap(faded(self.list.sheet, 44, self.devicePixelRatioF()))
+        self.manuals.set_theme(theme)
+        self.list.viewport().update()
 
     # The recent drawings
 
-    def _pins(self) -> tuple[QIcon, QIcon]:
-        palette = self.palette()
-        selected = palette.color(QPalette.ColorRole.HighlightedText)
-        return (
-            pin_icon(palette.color(QPalette.ColorRole.PlaceholderText), False, selected),
-            pin_icon(palette.color(QPalette.ColorRole.Highlight), True, selected),
-        )
+    def set_view(self, view: View) -> None:
+        """Shows the recent drawings as ``view`` and tells to remember it."""
+        if view != self.list.view:
+            self._show_view(view)
+            self.view_changed.emit(view)
+
+    def _show_view(self, view: View) -> None:
+        self.view_buttons[view].setChecked(True)
+        self.headings.setVisible(view == "list")
+        margin = 5 if view == "thumbnails" else 0
+        self._entries.setContentsMargins(margin, margin, margin, margin)
+        self.list.set_view(view)
 
     def _fill(self, *_args: object) -> None:
-        """The list again, keeping the chosen entry."""
+        """The entries again, keeping the chosen one."""
         chosen = self.list.currentItem()
-        chosen_path = chosen.data(NAME, PATH_ROLE) if chosen is not None else None
+        chosen_path = chosen.data(PATH_ROLE) if chosen is not None else None
+        row = self.list.currentRow()
         query = self.search.text().strip().lower()
         paths = self._recent.recent.paths
         shown = [p for p in paths if not query or query in p.name.lower()]
-        unpinned, pinned = self._pins()
-        locale = QLocale()
-        file_icon = self.style().standardIcon(QStyle.StandardPixmap.SP_FileIcon)
         self.list.clear()
         for path in shown:
-            is_pinned = self._recent.recent.is_pinned(path)
-            item = QTreeWidgetItem()
-            item.setText(NAME, path.name)
-            item.setIcon(NAME, file_icon)
-            item.setToolTip(NAME, str(path))
-            item.setData(NAME, PATH_ROLE, path)
-            item.setText(TYPE, path.suffix.lstrip(".").upper())
-            try:
-                stat = path.stat()
-            except OSError:
-                item.setText(MODIFIED, tr("not found"))
-            else:
-                when = QDateTime.fromSecsSinceEpoch(int(stat.st_mtime))
-                item.setText(MODIFIED, locale.toString(when, QLocale.FormatType.ShortFormat))
-                item.setText(SIZE, file_size_text(stat.st_size, locale))
-                item.setTextAlignment(
-                    SIZE, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-                )
-            item.setIcon(PIN, pinned if is_pinned else unpinned)
-            item.setToolTip(PIN, tr("Unpin from the list") if is_pinned else tr("Pin to the list"))
-            self.list.addTopLevelItem(item)
-            if chosen_path is not None and path == chosen_path:
-                self.list.setCurrentItem(item)
-        first = self.list.topLevelItem(0)
-        if self.list.currentItem() is None and first is not None:
-            self.list.setCurrentItem(first)
-        if shown:
-            self._recent_stack.setCurrentWidget(self.list)
-        else:
-            self._empty.setText(
-                tr("No recent files yet. Open a drawing or start a new one.")
-                if not paths
-                else tr("No recent file matches. Try another part of the name.")
+            self.list.addItem(self._entry(path))
+        self.list.fit()
+        self.list.choose(shown.index(chosen_path) if chosen_path in shown else max(0, row))
+        if not shown:
+            self._empty_title.setText(
+                tr("No recent files yet") if not paths else tr("No recent file matches")
             )
-            self._recent_stack.setCurrentWidget(self._empty)
-        count = len(self._recent.recent.pinned)
-        self._count.setText(
-            tr("{count} recent files, {pinned} pinned.", count=len(paths), pinned=count)
-            if paths
-            else ""
-        )
+            self._empty_text.setText(
+                tr("Open a drawing or start a new one.")
+                if not paths
+                else tr("Try another part of the name.")
+            )
+        self.recent_stack.setCurrentIndex(0 if shown else 1)
+        pinned = len(self._recent.recent.pinned)
+        text = ""
+        if paths and pinned:
+            text = tr(
+                "{count} recent files, {pinned} pinned (the pinned do not count "
+                "towards the limit of {limit}).",
+                count=len(paths),
+                pinned=pinned,
+                limit=LIMIT,
+            )
+        elif paths:
+            text = tr("{count} recent files, {pinned} pinned.", count=len(paths), pinned=0)
+        self._count.setText(text)
 
-    def _activated(self, item: QTreeWidgetItem, _column: int) -> None:
-        self.recent_requested.emit(item.data(NAME, PATH_ROLE))
+    def _entry(self, path: Path) -> QListWidgetItem:
+        locale = QLocale()
+        item = QListWidgetItem(path.name)
+        item.setData(PATH_ROLE, path)
+        kind = path.suffix.lstrip(".").upper()
+        item.setData(TYPE_ROLE, kind)
+        item.setData(PINNED_ROLE, self._recent.recent.is_pinned(path))
+        try:
+            stat = path.stat()
+        except OSError:
+            item.setData(FOUND_ROLE, False)
+            date, size = tr("not found"), ""
+        else:
+            item.setData(FOUND_ROLE, True)
+            when = QDateTime.fromSecsSinceEpoch(int(stat.st_mtime))
+            date = locale.toString(when, QLocale.FormatType.ShortFormat)
+            size = file_size_text(stat.st_size, locale)
+            if self._previews is not None:
+                item.setData(PICTURE_ROLE, self._previews.picture(path))
+        item.setData(DATE_ROLE, date)
+        item.setData(SIZE_ROLE, size)
+        said = [path.name, date, kind, size]
+        if item.data(PINNED_ROLE):
+            said.append(tr("pinned"))
+        item.setData(Qt.ItemDataRole.AccessibleTextRole, ", ".join(t for t in said if t))
+        return item
 
-    def _clicked(self, item: QTreeWidgetItem, column: int) -> None:
-        if column == PIN:
-            path = item.data(NAME, PATH_ROLE)
-            self._recent.pin(path, not self._recent.recent.is_pinned(path))
-
-    def _show_menu(self, at: QPoint) -> None:
-        item = self.list.itemAt(at) or self.list.currentItem()
-        if item is None:
+    def _show_picture(self, path: Path) -> None:
+        """A drawing's picture was read."""
+        if self._previews is None:
             return
-        path = item.data(NAME, PATH_ROLE)
-        pinned = self._recent.recent.is_pinned(path)
+        for row in range(self.list.count()):
+            item = self.list.item(row)
+            if item.data(PATH_ROLE) == path:
+                item.setData(PICTURE_ROLE, self._previews.picture(path))
+
+    def open_path(self, path: Path) -> None:
+        """Opens ``path``; one not found asks what to do (ADR 0065 D3)."""
+        if path.is_file():
+            self.recent_requested.emit(path)
+            return
+        answer = self.ask_missing(path)
+        if answer == "remove":
+            self._recent.remove(path)
+        elif answer == "browse":
+            self.browse_requested.emit(path)
+
+    def ask_missing(self, path: Path) -> Missing:
+        """Remove from List, Browse… or Keep It (Esc)."""
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle(tr("Recent Files"))
+        box.setText(
+            tr(
+                "{name} is not in {folder}. It may have been moved or renamed, "
+                "or its drive may not be connected.",
+                name=path.name,
+                folder=str(path.parent),
+            )
+        )
+        remove = box.addButton(tr("&Remove from List"), QMessageBox.ButtonRole.DestructiveRole)
+        browse = box.addButton(tr("&Browse…"), QMessageBox.ButtonRole.ActionRole)
+        keep = box.addButton(tr("&Keep It"), QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(keep)
+        box.setEscapeButton(keep)
+        box.exec()
+        if box.clickedButton() is remove:
+            return "remove"
+        return "browse" if box.clickedButton() is browse else "keep"
+
+    def _toggle_pin(self, path: Path) -> None:
+        self._recent.pin(path, not self._recent.recent.is_pinned(path))
+
+    def entry_menu(self, path: Path) -> QMenu:
+        """An entry's menu: Open, Pin or Unpin, Remove from List."""
         menu = QMenu(self)
         open_action = menu.addAction(tr("&Open"))
-        open_action.triggered.connect(lambda: self.recent_requested.emit(path))
+        open_action.triggered.connect(lambda: self.open_path(path))
         menu.setDefaultAction(open_action)
+        pinned = self._recent.recent.is_pinned(path)
         pin = menu.addAction(tr("Unpin from the list") if pinned else tr("Pin to the list"))
-        pin.triggered.connect(lambda: self._recent.pin(path, not pinned))
+        pin.triggered.connect(lambda: self._toggle_pin(path))
         menu.addAction(tr("Remove from List")).triggered.connect(lambda: self._recent.remove(path))
-        rect = self.list.visualItemRect(item)
-        menu.exec(self.list.viewport().mapToGlobal(rect.bottomLeft()))
+        return menu
+
+    def _show_menu(self, path: Path, at: QPoint) -> None:
+        menu = self.entry_menu(path)
+        menu.exec(at)
+        menu.deleteLater()
 
     # Small screens
 
@@ -448,14 +729,26 @@ class StartPage(QWidget):
         if wide == self._wide:
             return
         self._wide = wide
-        if wide:
-            self._fold.removeWidget(self.manuals)
-            self._right_layout.insertWidget(0, self.manuals)
-        else:
-            self._right_layout.removeWidget(self.manuals)
-            self._fold.addWidget(self.manuals)
         self._right.setVisible(wide)
+        self.folded_manuals.setVisible(not wide)
         self._left.setFixedWidth(LEFT_WIDTH[0 if wide else 1])
+
+
+class Framed(QWidget):
+    """``inside`` on the palette's Base, in a frame one pixel wide."""
+
+    def __init__(self, inside: QWidget) -> None:
+        super().__init__()
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(1, 1, 1, 1)
+        layout.addWidget(inside)
+
+    def paintEvent(self, _event: QPaintEvent) -> None:  # noqa: N802 (Qt API)
+        painter = QPainter(self)
+        palette = self.palette()
+        painter.fillRect(self.rect(), palette.color(QPalette.ColorRole.Base))
+        painter.setPen(palette.color(QPalette.ColorRole.Mid))
+        painter.drawRect(self.rect().adjusted(0, 0, -1, -1))
 
 
 class FullWindow:
@@ -471,12 +764,15 @@ class FullWindow:
         keep: Iterable[QWidget],
         before: Callable[[], None] = lambda: None,
         after: Callable[[], None] = lambda: None,
+        changed: Callable[[bool], None] = lambda _active: None,
     ) -> None:
         """``keep``: the toolbars that stay (the document tabs' strip);
         ``before`` runs before hiding (slid-out palettes slide back),
         ``after`` after the arrangement is back (auto-hidden palettes stay
-        hidden)."""
+        hidden); ``changed`` tells when Start comes to the front (True) and
+        when it leaves it."""
         self._window = window
+        self._changed = changed
         self._keep = list(keep)
         self._before = before
         self._after = after
@@ -500,6 +796,7 @@ class FullWindow:
         status = window.statusBar()
         self._status_shown = status.isVisible()
         status.hide()
+        self._changed(True)
 
     def leave(self) -> None:
         if not self.active:
@@ -515,3 +812,4 @@ class FullWindow:
         window.statusBar().setVisible(self._status_shown)
         self._hidden = []
         self._after()
+        self._changed(False)

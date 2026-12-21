@@ -255,10 +255,10 @@ def place_floating(window: QMainWindow, dock: QDockWidget, index: int = 0) -> No
 def clear_of(window: QMainWindow, band: QWidget, docks: Iterable[QDockWidget]) -> None:
     """Moves down, by ``band``'s height, each floating palette of ``docks``
     whose top is now under ``band``, a strip just shown at the viewport's
-    top: it keeps its distance from the viewport and is not over the
-    strip."""
+    top, or closer to it than the room a palette is given: it keeps its
+    distance from the viewport and is not over the strip."""
     top = band.mapToGlobal(QPoint(0, 0)).y()
-    bottom = top + band.height()
+    bottom = top + band.height() + FLOATING_MARGIN
     for dock in docks:
         if dock.isFloating() and dock.isVisible() and top <= dock.geometry().top() < bottom:
             dock.move(dock.x(), dock.y() + band.height())
