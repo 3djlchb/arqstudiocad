@@ -865,7 +865,13 @@ class MainWindow(QMainWindow):
             workspaces if workspaces is not None else builtin_workspaces(),
             settings,
             above=self.tabs_strip,
-            controls=ribbon_controls(self.session, self.events, self._current_view),
+            controls=ribbon_controls(
+                self.session,
+                self.events,
+                self._current_view,
+                self.runner.context.remembered,
+                self.command_actions["STYLE"].trigger,
+            ),
             panels={
                 VIEWS_PANEL: self._ribbon_view_panel,
                 VIEWPORTS_PANEL: self._ribbon_layouts_panel,

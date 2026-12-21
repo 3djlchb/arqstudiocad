@@ -1,6 +1,6 @@
 # 0061. The Text and Dimensions groups: buttons that remember, a group's panel, and a gear for its settings
 
-Date: 2026-12-15, amended 2026-12-20 (D4's place, D7) and 2026-12-21 (Text Styles) · Status: Proposed (the maintainer's choices, 2026-12-15, 2026-12-20 and 2026-12-21; the mockups on the canvas: the board "Cinta › Anotar › Cotas", to try, and the board "Iconos de los tipos de cota") · Builds on [0049](0049-ribbon-and-quick-access.md) D8 (drop-downs), amends [0059](0059-dimensions.md) D3's "Annotate tab" paragraph, and [0055](0055-interface-settings.md) (Interface Settings)
+Date: 2026-12-15, amended 2026-12-20 (D4's place, D7) and 2026-12-21 (Text Styles; D7's Text, in Annotate and in Home) · Status: Proposed (the maintainer's choices, 2026-12-15, 2026-12-20 and 2026-12-21; the mockups on the canvas: the boards "Cinta › Anotar › Cotas" and "Cinta › Texto", to try, and the board "Iconos de los tipos de cota") · Builds on [0049](0049-ribbon-and-quick-access.md) D8 (drop-downs), amends [0059](0059-dimensions.md) D3's "Annotate tab" paragraph, and [0055](0055-interface-settings.md) (Interface Settings)
 
 ## Context
 
@@ -52,6 +52,9 @@ Circle, Arc and the other split buttons stay as they are.
 Both tabs' Text group is one large split button that remembers (D1). Its
 list holds **Multiline Text** (`MTEXT`) and **Single Line Text** (`TEXT`).
 It starts on Multiline Text. Both buttons share what they remember.
+
+Annotate's group also shows, at the right of the button, what the next
+text takes; Home's has it in its panel (D7).
 
 ### D3 — The Dimensions group
 
@@ -139,11 +142,34 @@ it, opening another panel or list, and changing tabs.
 - **What a panel holds.** The group's less used tools, in two columns,
   each its name and, smaller, its command; and the group's current
   settings that a list or a field sets in one step.
-- **Text** (Home and Annotate, the same panel): the current text style
-  and text height (`TEXTSIZE`), then Edit (`TEXTEDIT`), Find (`FIND`),
-  Spelling (`SPELL`), Justify (`JUSTIFYTEXT`), Scale (`SCALETEXT`) and
-  Change Case (`TCASE`). The style and height are those Text Styles
-  (D4) shows: a change in one shows in the other.
+- **Text:** what the text used last leaves for the next one: the current
+  text style, the text height (`TEXTSIZE`) and the multiline text's
+  justification (maintainer, 2026-12-21, proposal B of the board "Cinta ›
+  Texto"; A had AutoCAD's order, with a Find field that does not exist
+  yet).
+  - **In Annotate** they are in the ribbon, three rows at the right of
+    the button, each with its icon. The group's name has no ▾ until a tool
+    below exists.
+  - **In Home** the group stays as wide as its button, since that tab no
+    longer fits 1366 px; the three are in the panel, each with its name.
+  - **They are the same controls,** so a change in one shows in the other,
+    and what the commands use shows in both.
+  - **Style:** the drawing's styles, each with Annotative or its fixed
+    height at its right, and the one under the pointer previewed beside
+    the list; last, Text Styles…, which opens the manager (D4). Choosing
+    one is one undo step.
+  - **Height:** typed, or one of the last six used in the session. A value
+    that is not a number above 0 is refused on the command line. While the
+    style fixes a height, the field shows it, disabled; drawing with it
+    leaves the user's own height as it was.
+  - **With texts selected** they are to show and change those texts, as
+    0060 D1 has it for layers and properties. That waits for the core:
+    `set_text` changes a text's height, not its style or justification.
+    Until then they always show what the next text takes, as the Layers
+    and Properties lists do today.
+  - **The tools,** in both panels as each is made: Edit (`TEXTEDIT`), Find
+    (`FIND`), Spelling (`SPELL`), Justify (`JUSTIFYTEXT`), Scale
+    (`SCALETEXT`) and Change Case (`TCASE`).
 - **Dimensions:** Space (`DIMSPACE`), Break (`DIMBREAK`), Reassociate
   (`DIMREASSOCIATE`), Disassociate (`DIMDISASSOCIATE`), Override
   (`DIMOVERRIDE`) and Update (`-DIMSTYLE` Apply).
@@ -183,9 +209,15 @@ it, opening another panel or list, and changing tabs.
    by which other programs find it.
 4. The Dimensions group's layout (D3), with Linear and Aligned. The other
    types join their rows as ADR 0059 makes them.
-5. The group's panel (D7): the ▾ on the name strip and the panel, first
-   with Text's style and height; each tool joins its panel with its
-   command. The gear moves to the right with delivery 3.
+5. The group's panel (D7), in parts:
+   - **5a**, the ▾ on the name strip and the panel, with Text's style,
+     height and justification in Home, and the same three beside the
+     button in Annotate: done, `NamePanel` in `ui/ribbon.py`, a
+     `RibbonGroup`'s `name_panel`, and the controls in
+     `ui/ribbon_controls.py`.
+   - **5b**, the three following the selected texts, once the core changes
+     a text's style and justification.
+   - Each tool joins its panel with its command.
 
 ## Consequences
 
