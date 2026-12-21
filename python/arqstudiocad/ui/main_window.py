@@ -123,7 +123,7 @@ from arqstudiocad.ui.command_icons import command_icon, palette_icon, recent_fil
 from arqstudiocad.ui.command_window import CommandWindow
 from arqstudiocad.ui.context_menu import command_menu, inside, model_space_menu
 from arqstudiocad.ui.custom_palettes import CustomPalettes
-from arqstudiocad.ui.document_tabs import DocumentTabs
+from arqstudiocad.ui.document_tabs import DocumentTabs, strip_style
 from arqstudiocad.ui.drafting_bar import (
     DraftingBar,
     GridSwitch,
@@ -178,6 +178,7 @@ from arqstudiocad.ui.palettes_dialog import (
     focus_into,
 )
 from arqstudiocad.ui.popup import popup
+from arqstudiocad.ui.previews import Previews
 from arqstudiocad.ui.properties_panel import PropertiesPanel
 from arqstudiocad.ui.qt_services import QtUiServices
 from arqstudiocad.ui.qt_translations import QtTranslations
@@ -187,6 +188,7 @@ from arqstudiocad.ui.recent_menu import RecentFilesMenu
 from arqstudiocad.ui.ribbon_controls import ribbon_controls
 from arqstudiocad.ui.snap_menu import snap_menu
 from arqstudiocad.ui.start_page import FullWindow, StartPage
+from arqstudiocad.ui.start_page_files import VIEWS as START_PAGE_VIEWS
 from arqstudiocad.ui.theme import THEME_SETTING, THEMES, Theme, apply_theme, as_theme, theme_title
 from arqstudiocad.ui.viewport import GPU_VIEWPORT_ENV, Viewport, window_system
 from arqstudiocad.ui.viewport_menus import (
@@ -218,6 +220,13 @@ LANGUAGE_SETTING = "language"
 #: AutoCAD's STARTUP: 0 shows the start page at start-up, 1 starts on a new
 #: drawing instead (ADR 0063 D1).
 STARTUP_SETTING = "startup"
+#: The start page's view of the recent drawings (ADR 0063 D3).
+START_PAGE_VIEW_SETTING = "start_page_view"
+#: The commands whose menu entries stay on the start page; the others need a
+#: drawing in front, or show what the page hides (ADR 0063 D1).
+WITHOUT_DRAWING = frozenset(
+    {"NEW", "OPEN", "OPTIONS", "DSETTINGS", "RIBBONTABS", "CUI", "ALIASEDIT", "TOOLBAR"}
+)
 #: Whether transparency is shown (TRANSPARENCYDISPLAY, ADR 0048 D1): the
 #: user's, kept with the application's settings, on at first.
 TRANSPARENCY_SETTING = "transparency_display"
@@ -634,8 +643,20 @@ class MainWindow(QMainWindow):
         #: the window hidden while it is in front (D1).
         self.start_page: StartPage | None = None
         self.full_window = FullWindow(
-            self, (self.tabs_strip,), self.auto_hide.collapse, self.auto_hide.keep_hidden
+            self,
+            (self.tabs_strip,),
+            self.auto_hide.collapse,
+            self.auto_hide.keep_hidden,
+            self._start_in_front,
         )
+        #: The commands' actions disabled while the start page is in front.
+        self._held_actions: list[QAction] = []
+        #: The recent drawings' previews (ADR 0063 D5), read on a thread of
+        #: their own: a slow drive never holds an opening or a save.
+        self.preview_worker: Worker = (
+            worker if worker is not None else QtWorker(self, 1, "arq-previews")
+        )
+        self.previews = Previews(self.preview_worker, self)
         self.runner.context.drawing_shown = lambda: not self.full_window.active
         self._coordinates = QLabel()
         #: What waits for the plan, in another view (ADR 0030 D4).
@@ -779,6 +800,7 @@ class MainWindow(QMainWindow):
         self.theme: Theme = THEMES[0]
         if settings is not None:
             self.theme = as_theme(settings.value(THEME_SETTING)) or THEMES[0]
+        self._style_tabs()
         self.command_actions.set_theme(self.theme)
         self.drafting_bar.set_theme(self.theme)
         self.grid_switch.set_theme(self.theme)
@@ -1036,6 +1058,7 @@ class MainWindow(QMainWindow):
         self.recent_popup.panel.set_theme(theme)
         if self.start_page is not None:
             self.start_page.set_theme(theme)
+        self._style_tabs()
         self.theme_actions[theme].setChecked(True)
         if self._settings is not None:
             self._settings.setValue(THEME_SETTING, theme)
@@ -2443,6 +2466,11 @@ class MainWindow(QMainWindow):
                 layout.activate()
             clear_of(self, self.tabs_strip, self.palette_docks().values())
 
+    def _style_tabs(self) -> None:
+        """The document tabs and their strip in the theme's colors."""
+        self.tabs.set_theme(self.theme)
+        self.tabs_strip.setStyleSheet(strip_style(self.theme))
+
     # The start page (ADR 0063)
 
     @property
@@ -2462,11 +2490,22 @@ class MainWindow(QMainWindow):
     def show_start_page(self) -> None:
         """Opens the Start tab, first of the tabs, or brings it forward."""
         if self.start_page is None:
-            page = StartPage(self.recent_menu, self.theme, self.shows_start_page_at_startup)
-            page.set_theme(self.theme)
+            saved = (
+                None if self._settings is None else self._settings.value(START_PAGE_VIEW_SETTING)
+            )
+            view = next((v for v in START_PAGE_VIEWS if v == saved), START_PAGE_VIEWS[0])
+            page = StartPage(
+                self.recent_menu,
+                self.theme,
+                self.shows_start_page_at_startup,
+                previews=self.previews,
+                view=view,
+            )
             page.open_files_requested.connect(lambda: self.command_actions.run("OPEN"))
             page.new_requested.connect(lambda: self.command_actions.run("NEW"))
             page.recent_requested.connect(self._open_recent)
+            page.browse_requested.connect(self._browse_for)
+            page.view_changed.connect(self._keep_start_page_view)
             page.show_at_startup_changed.connect(self._set_startup)
             self.start_page = page
             self.tabs.insertTab(0, page, tr("Start"))
@@ -2494,6 +2533,43 @@ class MainWindow(QMainWindow):
         self._show_tabs_strip()
         if self.tabs.count() == 0:
             self._stack.setCurrentWidget(self._welcome)
+
+    def _keep_start_page_view(self, view: str) -> None:
+        if self._settings is not None:
+            self._settings.setValue(START_PAGE_VIEW_SETTING, view)
+
+    def _start_in_front(self, active: bool) -> None:
+        """The menus and the quick access toolbar show the commands that
+        need a drawing disabled while the start page is in front (D1), and
+        as they were when it leaves."""
+        if active:
+            commands = self.command_actions
+            needing = [a for n, a in commands.by_command.items() if n not in WITHOUT_DRAWING]
+            self._held_actions = [
+                a for a in (*needing, *commands.view_actions.values()) if a.isEnabled()
+            ]
+        for action in self._held_actions:
+            action.setEnabled(not active)
+        if not active:
+            self._held_actions = []
+        # Hiding what had the focus leaves it anywhere: the next key typed
+        # must reach the drawing's command line, or the page's list.
+        QTimer.singleShot(0, self, self._focus_shown)
+
+    def _focus_shown(self) -> None:
+        """The focus on the start page's list or the drawing, whichever tab
+        is in front; left on the tab bar, where the arrows change tabs."""
+        if self.tabs.bar.hasFocus():
+            return
+        if self.full_window.active:
+            if self.start_page is not None and not self.start_page.isAncestorOf(
+                QApplication.focusWidget() or self
+            ):
+                self.start_page.list.setFocus()
+            return
+        viewport = self._shown_viewport()
+        if viewport is not None and not self.command_window.input.hasFocus():
+            viewport.setFocus()
 
     def _set_startup(self, show: bool) -> None:
         if self._settings is not None:
@@ -2597,7 +2673,7 @@ class MainWindow(QMainWindow):
         # Never the start page's state as the workspace's arrangement (D1).
         self.full_window.leave()
         self.workspaces.save_state()
-        for worker in {self.worker, self.graphics_worker}:
+        for worker in {self.worker, self.graphics_worker, self.preview_worker}:
             if isinstance(worker, QtWorker):
                 worker.shutdown()
         # Quitting is no crash, whatever the graphics card had drawn.
@@ -2737,7 +2813,10 @@ class MainWindow(QMainWindow):
     def _update_title(self, event: Event | None = None) -> None:
         """``name* — App``: the active drawing, starred while modified."""
         document = self.session.active
-        if document is None or not document.is_open or self.full_window.active:
+        if self.full_window.active:
+            self.setWindowTitle(f"{tr('Start')} — {APP_NAME}")
+            return
+        if document is None or not document.is_open:
             self.setWindowTitle(APP_NAME)
             return
         star = "*" if document.is_modified else ""

@@ -87,7 +87,8 @@ The recent drawings of File › Open Recent, the same list, kept as today.
 - **Each entry** shows its name, its date and time and its size in the
   locale's short formats, and its type. A click, or Enter, opens it in a
   tab of its own; if it is open, its tab comes forward. A file no longer
-  found leaves the list with a message, as in File › Open Recent.
+  found is struck through; opening it asks: Remove from List, Browse… or
+  Keep It (ADR 0065 D3).
 - **The pin** keeps a drawing at the top of the list, whatever its age;
   the others follow, newest first. Pinned drawings do not count towards
   the list's limit (10).
@@ -112,6 +113,10 @@ browser.
 - **Reading.** The page reads each file's preview from the file, in the
   background, so the page shows at once and the pictures follow. They are
   cached by path, size and modification time.
+- **How it is read.** The image is not compressed, at the place the DWG's
+  header names, in every version since R13: `dwg_preview.py` reads that
+  block alone, without opening the drawing. A reader in the core's API
+  would replace it.
 - **Writing.** On save, the application writes a preview of the drawing,
   so this page and other programs show it. The image is the model space's
   extents as the current visual style draws it, a few hundred pixels
@@ -141,7 +146,9 @@ anew.
   nothing is cut.
 - **Focus order** (Tab): the document tab bar, Open Files, New Drawing,
   its ▾ (when it comes), What's New, the check box, the search field, the two view
-  buttons, the recent files list. Disabled buttons are skipped.
+  buttons, the recent files list. Disabled buttons are skipped. Leaving
+  Start gives the focus to the drawing, so that what is typed next reaches
+  the command line.
 - **The recent files list** is one tab stop: the arrow keys move (up and
   down by a row in the grid), Home and End go to the ends, Enter opens,
   the Menu key or Shift+F10 opens its menu (Open, Pin to the list / Unpin
@@ -155,7 +162,20 @@ anew.
    pins are kept with the one list of recent drawings, so File › Open
    Recent shows the pinned first too (ADR 0065 D2). The view buttons come
    with the thumbnails.
-2. Previews: reading in the background and the thumbnails view (D3, D5).
+2. Previews: reading in the background and the thumbnails view (D3, D5);
+   and the page brought to its approved board. *Built (2026-12-21):*
+   - `ui/start_page_files.py` paints the entries, cards or rows, in one
+     list; no widget is made for a drawing. `ui/previews.py` reads and
+     keeps the pictures, on a thread of its own, for whatever shows them
+     (ADR 0065's delivery 2 can use it).
+   - The board's columns, buttons with their shortcuts, manuals' cards and
+     empty list; the document tabs, compact, with the orange mark (D6), for
+     the drawings' tabs too.
+   - The menus and the quick access toolbar show the commands that need a
+     drawing disabled while Start is in front (D1).
+   - Apart from the board: the application's own icon, What's New disabled
+     until the release notes exist (D2), New Drawing without its ▾ (D2),
+     and "Thumbnail" for the list's first heading.
 3. Writing the preview on save (D5).
 4. The manual, videos and references as each one exists (D4).
 

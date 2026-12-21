@@ -17,7 +17,7 @@ from arqstudiocad.ui.recent_menu import (
     RECENT_PINNED_SETTING,
     RecentFilesMenu,
 )
-from arqstudiocad.ui.start_page import NAME, PIN, WIDE, StartPage, file_size_text
+from arqstudiocad.ui.start_page import WIDE, StartPage, file_size_text
 
 
 def drawing(path: Path) -> Path:
@@ -56,8 +56,7 @@ def shown_chrome(window: MainWindow) -> set[str]:
 
 
 def page_names(page: StartPage) -> list[str]:
-    items = (page.list.topLevelItem(i) for i in range(page.list.topLevelItemCount()))
-    return [item.text(NAME) for item in items if item is not None]
+    return [path.name for path in page.list.paths()]
 
 
 # The list and its pins
@@ -114,7 +113,10 @@ def test_the_start_tab_fills_the_window_and_gives_it_back(qtbot: QtBot, tmp_path
     assert window.full_window.active
     drawing_before = window.session.active
     assert drawing_before is not None, "the drawing stays active: no panel refills"
-    assert window.windowTitle() == "ArqStudioCAD"
+    assert window.windowTitle() == "Start — ArqStudioCAD"
+    actions = window.command_actions
+    assert not actions["LINE"].isEnabled() and not actions["SAVE"].isEnabled()
+    assert actions["NEW"].isEnabled() and actions["OPEN"].isEnabled()
     window.runner.execute("LINE")
     assert window.runner.active is None, "no drawing's commands on Start"
     assert "No drawing is in front." in window.command_window.history.toPlainText()
@@ -125,12 +127,12 @@ def test_the_start_tab_fills_the_window_and_gives_it_back(qtbot: QtBot, tmp_path
     assert shown_chrome(window) == before, "back as it was"
     assert window.session.active is drawing_before and refills == [], "no refill"
     assert window.windowTitle().startswith("Drawing1")
+    assert actions["LINE"].isEnabled() and actions["SAVE"].isEnabled()
+    qtbot.waitUntil(lambda: window._shown_viewport() is window.focusWidget())
 
     window.tabs.bar.setCurrentIndex(0)
     assert page_names(page) == ["plano.dxf"]
-    first = page.list.topLevelItem(0)
-    assert first is not None
-    page.list.setCurrentItem(first)
+    page.list.choose(0)
     QTest.keyClick(page.list, Qt.Key.Key_Return)
     wait(qtbot, window)
     assert window.session.active is not None and window.session.active.name == "plano.dxf"
@@ -160,21 +162,17 @@ def test_the_page_pins_and_removes_in_the_one_list(qtbot: QtBot, tmp_path: Path)
     page = window.start_page
     assert page is not None and page_names(page) == ["a.dxf", "b.dxf"]
 
-    second = page.list.topLevelItem(1)
-    assert second is not None
-    page.list.itemClicked.emit(second, PIN)
+    page.list.pin_requested.emit(b)
     assert page_names(page) == ["b.dxf", "a.dxf"], "pinned first"
     menu = [x.text() for x in window.recent_menu.actions() if not x.isSeparator()]
     assert menu[0] == "&1 b.dxf", "File > Open Recent shows the pinned first too"
     assert settings.value(RECENT_PINNED_SETTING) in ([str(b)], str(b))
 
-    unpinned = page.list.topLevelItem(1)
-    assert unpinned is not None
-    page.list.setCurrentItem(unpinned)
+    page.list.choose(1)
     QTest.keyClick(page.list, Qt.Key.Key_Delete)
     assert page_names(page) == ["b.dxf"], "Delete removes it from the list"
     page.search.setText("zzz")
-    assert page._recent_stack.currentWidget() is page._empty
+    assert page.recent_stack.currentWidget() is page.empty
     page.search.clear()
     window.recent_menu.clear_list()
     assert page_names(page) == ["b.dxf"], "the pinned drawing stays"
@@ -185,11 +183,12 @@ def test_the_manuals_fold_into_the_left_column_on_small_screens(qtbot: QtBot) ->
     qtbot.addWidget(page)
     page.resize(WIDE + 200, 700)
     page.show()
-    assert page.manuals.parent() is page._right and page._right.isVisible()
+    assert page.manuals.isVisible() and not page.folded_manuals.isVisible()
     page.resize(1366, 600)
-    assert page.manuals.parent() is page._left and not page._right.isVisible()
+    assert page.folded_manuals.isVisible() and not page.manuals.isVisible()
     assert page._left.width() == 250
-    assert all(not link.isEnabled() for link in page.manual_links), "until they exist (D4)"
+    links = (*page.manuals.links, *page.folded_manuals.links)
+    assert not any(link.isEnabled() for link in links), "until they exist (D4)"
     assert not page.help_button.isEnabled() and not page.news_button.isEnabled()
 
 
