@@ -8,9 +8,19 @@ and Hide Menu Bar or Show Menu Bar (D5)."""
 
 from collections.abc import Callable, Mapping
 
-from PySide6.QtCore import QPoint, QSize
-from PySide6.QtGui import QAction, QIcon
-from PySide6.QtWidgets import QMenu, QToolBar, QToolButton, QWidget
+from PySide6.QtCore import QPoint, QRect, QSize, Qt
+from PySide6.QtGui import QAction, QIcon, QPaintEvent
+from PySide6.QtWidgets import (
+    QMenu,
+    QStyle,
+    QStyleOption,
+    QStyleOptionToolButton,
+    QStylePainter,
+    QToolBar,
+    QToolButton,
+    QWidget,
+    QWidgetAction,
+)
 
 from arqstudiocad.i18n import tr
 from arqstudiocad.paths import icons_dir
@@ -81,8 +91,9 @@ class QuickAccessToolbar(QToolBar):
             if name is None:
                 self._shown.append(self.insertSeparator(self._customize))
             elif name in self._actions:
-                self.insertAction(self._customize, self._actions[name])
-                self._shown.append(self._actions[name])
+                action = self._actions[name]
+                self.insertAction(self._customize, action)
+                self._shown.append(action)
         self.items = tuple(items)
 
     def _open_menu(self) -> None:
@@ -110,3 +121,84 @@ class QuickAccessToolbar(QToolBar):
         self.menu_bar_action.setText(
             tr("Hide Menu Bar") if self._menu_bar_shown else tr("Show Menu Bar")
         )
+
+
+#: The ▾ after a drop-down button's icon, in pixels, and the gap before it.
+DROP_ARROW = 7
+DROP_GAP = 2
+
+
+class DropDownButton(QToolButton):
+    """A toolbar button that only opens a list (Recent Files, ADR 0065 D1):
+    a click opens it, and the ▾ after its icon says so, as the approved
+    mockup draws it. The style draws no arrow for such a button."""
+
+    def __init__(self, action: QAction, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._action = action
+        self.setAutoRaise(True)
+        self.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        self._follow()
+        action.changed.connect(self._follow)
+
+    def _follow(self) -> None:
+        """The action's icon, name and list."""
+        action = self._action
+        self.setIcon(action.icon())
+        name = action.text().replace("&", "")
+        self.setToolTip(name)
+        self.setAccessibleName(name)
+        self.setStatusTip(action.statusTip())
+        menu = action.menu()
+        if isinstance(menu, QMenu):
+            self.setMenu(menu)
+        self.setEnabled(action.isEnabled())
+
+    def sizeHint(self) -> QSize:  # noqa: N802 (Qt API)
+        base = super().sizeHint()
+        return QSize(base.width() + DROP_GAP + DROP_ARROW, base.height())
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 (Qt API)
+        return self.sizeHint()
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 (Qt API)
+        option = QStyleOptionToolButton()
+        self.initStyleOption(option)
+        icon = QIcon(option.icon)
+        # The frame and the hover as the style draws them; the icon and the
+        # arrow after it drawn here.
+        option.icon = QIcon()
+        option.features &= ~(
+            QStyleOptionToolButton.ToolButtonFeature.HasMenu
+            | QStyleOptionToolButton.ToolButtonFeature.MenuButtonPopup
+        )
+        option.subControls = QStyle.SubControl.SC_ToolButton
+        painter = QStylePainter(self)
+        painter.drawComplexControl(QStyle.ComplexControl.CC_ToolButton, option)
+        size = self.iconSize()
+        whole = size.width() + DROP_GAP + DROP_ARROW
+        left = (self.width() - whole) // 2
+        top = (self.height() - size.height()) // 2
+        mode = QIcon.Mode.Normal if self.isEnabled() else QIcon.Mode.Disabled
+        painter.drawPixmap(left, top, icon.pixmap(size, self.devicePixelRatioF(), mode))
+        mark = QStyleOption()
+        mark.initFrom(self)
+        mark.rect = QRect(left + size.width() + DROP_GAP, top, DROP_ARROW, size.height())
+        painter.drawPrimitive(QStyle.PrimitiveElement.PE_IndicatorArrowDown, mark)
+
+
+class DropDownAction(QWidgetAction):
+    """An action a toolbar shows as a :class:`DropDownButton` opening
+    ``menu``."""
+
+    def __init__(self, menu: QMenu, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setMenu(menu)
+
+    def createWidget(self, parent: QWidget) -> QWidget:  # noqa: N802 (Qt API)
+        button = DropDownButton(self, parent)
+        if isinstance(parent, QToolBar):
+            button.setIconSize(parent.iconSize())
+            parent.iconSizeChanged.connect(button.setIconSize)
+        return button

@@ -19,7 +19,7 @@ from arqstudiocad.events import CommandMessage, MenuBarChanged
 from arqstudiocad.i18n import set_language, tr
 from arqstudiocad.ui.main_window import MENU_BAR_SETTING, MainWindow
 from arqstudiocad.ui.ribbon import RibbonPage
-from arqstudiocad.workspaces import QUICK_ACCESS, builtin_workspaces
+from arqstudiocad.workspaces import QUICK_ACCESS, RECENT_FILES_BUTTON, builtin_workspaces
 
 COMMANDS = ["NEW", "OPEN", "SAVE", "SAVEAS", "UNDO", "REDO"]
 
@@ -65,12 +65,22 @@ def rows_are_right(window: MainWindow) -> None:
 def test_it_holds_the_menus_actions_icon_only(qtbot: QtBot) -> None:
     window = make_window(qtbot)
     quick = window.quick_access
-    assert QUICK_ACCESS == ("NEW", "OPEN", "SAVE", "SAVEAS", None, "UNDO", "REDO")
+    assert QUICK_ACCESS == (
+        "NEW",
+        "OPEN",
+        RECENT_FILES_BUTTON,
+        "SAVE",
+        "SAVEAS",
+        None,
+        "UNDO",
+        "REDO",
+    )
     actions = [a for a in quick.actions() if not a.isSeparator()]
     shown = [window.command_actions[name] for name in COMMANDS]
-    assert actions[: len(COMMANDS)] == shown, "the menus' own actions, in order"
+    assert actions[:2] + actions[3 : len(COMMANDS) + 1] == shown, "the menus' own, in order"
+    assert actions[2] is window.recent_button, "Recent Files after Open (ADR 0065 D1)"
     separators = [i for i, a in enumerate(quick.actions()) if a.isSeparator()]
-    assert separators == [4], "between Save As and Undo"
+    assert separators == [5], "between Save As and Undo"
     assert quick.iconSize() == QSize(16, 16)
     assert not quick.isMovable() and not quick.isFloatable()
     for action in shown:

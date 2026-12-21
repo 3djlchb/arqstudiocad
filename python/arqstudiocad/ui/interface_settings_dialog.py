@@ -63,6 +63,7 @@ from arqstudiocad.workspaces import (
     MENU_PREFIX,
     PANEL_PREFIX,
     QUICK_ACCESS_TOOLBAR,
+    RECENT_FILES_BUTTON,
     Arrangement,
     Discipline,
     RibbonGroup,
@@ -867,6 +868,10 @@ class AliasesPage(QWidget):
         return action.icon() if action is not None else QIcon()
 
 
+#: The items only the quick access toolbar holds (ADR 0065 D1).
+QUICK_ACCESS_ONLY = (RECENT_FILES_BUTTON,)
+
+
 class ToolbarsPage(QWidget):
     """The Toolbars page: the commands, by ribbon tab and group, on the
     left; the toolbar chosen on the right, with its buttons and a preview."""
@@ -1019,6 +1024,14 @@ class ToolbarsPage(QWidget):
             return
         name = str(item.data(0, Qt.ItemDataRole.UserRole))
         items = self._items[self.current_bar]
+        if name in QUICK_ACCESS_ONLY and self.current_bar != QUICK_ACCESS_TOOLBAR:
+            self.note.setText(
+                tr("{command} goes on the quick access toolbar only.").format(
+                    command=self._label(name)
+                )
+            )
+            self.note.setStyleSheet("color: palette(highlight);")
+            return
         if name in items:
             self.note.setText(
                 tr("{command} is already on this toolbar.").format(command=self._label(name))
@@ -1065,6 +1078,19 @@ class ToolbarsPage(QWidget):
         index = self.tab_box.currentIndex()
         if not 0 <= index < len(self._tabs):
             return
+        # The quick access toolbar's own drop-downs first (Recent Files, ADR
+        # 0065 D1): not ribbon commands, so under a group of their own.
+        own = [name for name in QUICK_ACCESS_ONLY if name in self._actions]
+        if own:
+            group_item = QTreeWidgetItem([tr("Quick Access Toolbar")])
+            group_item.setFlags(Qt.ItemFlag.ItemIsEnabled)
+            self.command_tree.addTopLevelItem(group_item)
+            for name in own:
+                item = QTreeWidgetItem([self._label(name)])
+                item.setIcon(0, self._icon(name))
+                item.setData(0, Qt.ItemDataRole.UserRole, name)
+                group_item.addChild(item)
+            group_item.setExpanded(True)
         for group in self._tabs[index].groups:
             names = [name for name in group_commands(group) if name in self._actions]
             if not names:

@@ -38,13 +38,24 @@ class Toolbar:
 #: The quick access toolbar's name among the toolbars the user edits
 #: (Interface Settings, ADR 0055 D5); no Classic toolbar takes it.
 QUICK_ACCESS_TOOLBAR = "quick_access"
-#: The quick access toolbar's own buttons (ADR 0049 D3).
-QUICK_ACCESS: ToolbarItems = ("NEW", "OPEN", "SAVE", "SAVEAS", None, "UNDO", "REDO")
-
-
 #: The start of a ribbon button's name that is a drop-down list only, not
 #: a command (AutoCAD's Array button).
 MENU_PREFIX = "menu:"
+#: The quick access toolbar's Recent Files button, a drop-down the window
+#: builds (ADR 0065 D1): an item of that toolbar only, not a command.
+RECENT_FILES_BUTTON = MENU_PREFIX + "recent_files"
+#: The quick access toolbar's own buttons (ADR 0049 D3; Recent Files after
+#: Open, ADR 0065 D1).
+QUICK_ACCESS: ToolbarItems = (
+    "NEW",
+    "OPEN",
+    RECENT_FILES_BUTTON,
+    "SAVE",
+    "SAVEAS",
+    None,
+    "UNDO",
+    "REDO",
+)
 #: The start of a ribbon entry's name that is a control the window builds,
 #: not a command: a list one row high, as AutoCAD's Layer and Properties
 #: controls (ADR 0049 D6). Kept as data here, without Qt.

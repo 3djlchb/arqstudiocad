@@ -81,6 +81,20 @@ others.
 2. The thumbnails and the larger preview, once ADR 0063's delivery 2 reads
    the previews in the background (its cache is shared).
 
+*Built, delivery 1 (2026-12-21):*
+- `ui/recent_files_panel.py` holds the list (`RecentFilesPanel`) and the
+  drop-down that holds it (`RecentFilesPopup`). `ui/quick_access.py`'s
+  `DropDownAction` shows it as a button that only opens the list, its ▾
+  drawn after the icon, as the style draws none.
+- `RECENT_FILES_BUTTON` (`menu:recent_files`) is in `QUICK_ACCESS` after
+  Open. Interface Settings' Toolbars page offers it under a group of its
+  own, Quick Access Toolbar, and refuses it on a Classic toolbar.
+- Rows show the file's **modified** date, as the start page does: the list
+  does not keep when each drawing was used yet. Keeping it is a change to
+  the list's settings, left for later.
+- Open Containing Folder uses the system's file manager; Browse… opens the
+  Open dialog in the drawing's folder, or the nearest one still there.
+
 ## Consequences
 
 - Reopening a drawing is two clicks from anywhere in the Ribbon layout,

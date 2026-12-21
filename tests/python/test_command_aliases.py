@@ -317,7 +317,7 @@ def test_the_window_applies_keeps_and_forgets_the_aliases(
         CAD,
         (),
         {},
-        window.command_actions.by_command,
+        window.toolbar_actions,
         ALIASES_PAGE,
         window.runner.registry,
         default_toolbars(CAD),
