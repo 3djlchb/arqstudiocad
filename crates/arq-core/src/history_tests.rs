@@ -400,6 +400,39 @@ fn a_named_view_is_saved_renamed_and_deleted_as_undo_steps() {
     );
 }
 
+// Text styles (ADR 0061 D4): each change is one undo step named STYLE.
+#[test]
+fn text_styles_change_as_undo_steps_and_a_rename_undoes_with_its_texts() {
+    let mut cad = CadDocument::new();
+    cad.create_text_style("Planos", None).unwrap();
+    let mut style = cad.document().text_style("Planos").unwrap();
+    style.width_factor = 0.75;
+    cad.set_text_style("Planos", &style).unwrap();
+    cad.set_current_text_style("Planos").unwrap();
+    let (id, _) = cad.add_text("muro", p(0.0, 0.0), 2.5, 0.0).unwrap();
+    let changed = cad.rename_text_style("Planos", "Rotulos").unwrap();
+    assert!(changed.modified().contains(&id), "the text is told");
+    assert_eq!(
+        cad.undo_names(),
+        ["STYLE", "STYLE", "STYLE", "TEXT", "STYLE"]
+    );
+    let style_of = |cad: &CadDocument| match cad.document().entity(id).unwrap().text() {
+        Some(t) => t.style().to_owned(),
+        None => panic!("a text"),
+    };
+    assert_eq!(style_of(&cad), "Rotulos");
+    cad.undo().unwrap();
+    assert_eq!(style_of(&cad), "Planos");
+    assert_eq!(cad.document().current_text_style(), "Planos");
+    cad.redo().unwrap();
+    assert_eq!(cad.document().current_text_style(), "Rotulos");
+    assert!(
+        cad.delete_text_style("Rotulos").is_err(),
+        "current and in use"
+    );
+    assert_eq!(cad.undo_names().len(), 5, "a refused one is no step");
+}
+
 #[test]
 fn viewports_are_no_step_and_undo_leaves_each_view_where_it_was() {
     use arq_document::ViewportLayout;

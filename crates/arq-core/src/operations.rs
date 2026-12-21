@@ -1411,6 +1411,44 @@ impl CadDocument {
         Ok(summary)
     }
 
+    /// Makes text style `name`, a copy of `like`'s settings or AutoCAD's
+    /// defaults (ADR 0061 D4): one undo step named `STYLE`, as are the
+    /// others below.
+    pub fn create_text_style(&mut self, name: &str, like: Option<&str>) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("STYLE", |doc| Ok(doc.create_text_style(name, like)?))?;
+        Ok(summary)
+    }
+
+    /// Sets a text style's font, height, width factor, oblique angle and
+    /// Annotative; the texts made before keep their own width and slant.
+    pub fn set_text_style(
+        &mut self,
+        name: &str,
+        settings: &arq_document::TextStyle,
+    ) -> CadResult<ChangeSet> {
+        let ((), summary) =
+            self.transact("STYLE", |doc| Ok(doc.set_text_style(name, settings)?))?;
+        Ok(summary)
+    }
+
+    /// Renames a text style, and the texts that name it with it.
+    pub fn rename_text_style(&mut self, old: &str, new: &str) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("STYLE", |doc| Ok(doc.rename_text_style(old, new)?))?;
+        Ok(summary)
+    }
+
+    /// Deletes a text style no text uses.
+    pub fn delete_text_style(&mut self, name: &str) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("STYLE", |doc| Ok(doc.delete_text_style(name)?))?;
+        Ok(summary)
+    }
+
+    /// Makes a text style current (TEXTSTYLE).
+    pub fn set_current_text_style(&mut self, name: &str) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("STYLE", |doc| Ok(doc.set_current_text_style(name)?))?;
+        Ok(summary)
+    }
+
     /// Creates a layer with AutoCAD's defaults.
     pub fn create_layer(&mut self, name: &str) -> CadResult<(LayerId, ChangeSet)> {
         self.transact("LAYER", |doc| Ok(doc.create_layer(name)?))
