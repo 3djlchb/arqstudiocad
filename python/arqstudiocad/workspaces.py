@@ -143,6 +143,9 @@ class RibbonGroup:
     #: A command button's own name on the ribbon, where it differs from its
     #: menu label (Configuration for CUI, ADR 0055 D1).
     titles: tuple[tuple[str, Title], ...] = ()
+    #: The command of the group's settings dialog, which the small gear at
+    #: the right of its name runs (ADR 0061 D4); None: no gear.
+    settings: str | None = None
 
     def __post_init__(self) -> None:
         for panel in self.panels:
@@ -466,6 +469,7 @@ CAD = Discipline(
                     ("MTEXT",),
                     large=frozenset({"MTEXT"}),
                     dropdowns=(TEXT_DROPDOWN,),
+                    settings="STYLE",
                 ),
                 RibbonGroup(
                     "layers",
@@ -520,6 +524,7 @@ CAD = Discipline(
                     ("MTEXT",),
                     large=frozenset({"MTEXT"}),
                     dropdowns=(TEXT_DROPDOWN,),
+                    settings="STYLE",
                 ),
                 RibbonGroup(
                     "dimensions",

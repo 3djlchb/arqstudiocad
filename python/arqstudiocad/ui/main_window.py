@@ -748,7 +748,7 @@ class MainWindow(QMainWindow):
             self._insert_menu.addAction(self.command_actions[name])
         # AutoCAD's classic Format menu, after Insert (ADR 0053 D6).
         self._format_menu = menu_bar.addMenu("")
-        for name in ("LAYER", "LINETYPE", "RENAME"):
+        for name in ("LAYER", "LINETYPE", "STYLE", "RENAME"):
             self._format_menu.addAction(self.command_actions[name])
         self._format_menu.addSeparator()
         self._format_menu.addAction(self.command_actions["UNITS"])

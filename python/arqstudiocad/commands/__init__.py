@@ -496,6 +496,14 @@ class UiServices(Protocol):
         makes goes to ``report`` as it is made."""
         ...
 
+    def show_text_styles(
+        self, document: CadDocument, report: Callable[[CadChangeSet], object]
+    ) -> bool:
+        """Opens the current drawing's Text Styles dialog (STYLE, ADR 0061
+        D4) until it closes; each change it makes goes to ``report`` as it
+        is made."""
+        ...
+
     def show_options(self) -> bool:
         """Opens the Options dialog (OPTIONS, ADR 0029 D3) until it closes;
         False if there is none."""

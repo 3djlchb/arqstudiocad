@@ -254,6 +254,12 @@ class FakeUi:
         self.asked.append("linetype manager")
         return True
 
+    def show_text_styles(
+        self, document: CadDocument, report: Callable[[CadChangeSet], object]
+    ) -> bool:
+        self.asked.append("text styles")
+        return True
+
     def show_options(self) -> bool:
         self.asked.append("options")
         return True

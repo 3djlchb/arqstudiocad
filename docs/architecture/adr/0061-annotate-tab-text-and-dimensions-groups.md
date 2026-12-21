@@ -125,7 +125,9 @@ and 32 px in both themes, in the house style:
 
 The nine are Dimension (`DIM`), Angular, Radius, Diameter, Jogged, Arc
 Length, Ordinate, Baseline and Continue. Linear and Aligned keep theirs.
-The gear (D4) is drawn with its delivery.
+The gear (D4) is drawn with its delivery: eight grey teeth and an orange
+hub, `icons_manage/*/group-settings-16.svg`, shown at 10 px (approved by
+the maintainer, 2026-12-21).
 
 ### D7 — A group's panel, under its name
 
@@ -170,6 +172,15 @@ it, opening another panel or list, and changing tabs.
      its own change.
    - **3b**, the dialog, the `STYLE` command and the gear in Home and
      Annotate.
+
+   Done: the core in `text_styles.rs`; the dialog in
+   `ui/text_styles_dialog.py`, opened by `STYLE` (`ST`, `DDSTYLE`;
+   Spanish `ESTILO`), by Format › Text Styles… and by the gear, a
+   `RibbonGroup`'s `settings` command; Rename is on the list's right-click
+   menu and F2, as AutoCAD's. Upside down, Backwards and Vertical are shown,
+   not changed yet. A TrueType font chosen with no file of its own is
+   written as its family's name (`arial.ttf`); the drawing keeps the family,
+   by which other programs find it.
 4. The Dimensions group's layout (D3), with Linear and Aligned. The other
    types join their rows as ADR 0059 makes them.
 5. The group's panel (D7): the ▾ on the name strip and the panel, first

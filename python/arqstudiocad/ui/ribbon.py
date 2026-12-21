@@ -48,7 +48,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from arqstudiocad.ui.command_icons import LARGE_ICON, SMALL_ICON
+from arqstudiocad.ui.command_icons import GEAR_ICON, LARGE_ICON, SMALL_ICON, group_settings_icon
 from arqstudiocad.ui.panel_style import toggle_focus_style
 from arqstudiocad.workspaces import (
     CONTROL_PREFIX,
@@ -368,6 +368,40 @@ class RibbonMemory(QObject):
         self.changed.emit(key, item)
 
 
+class GearButton(QToolButton):
+    """The small gear at the right of a group's name: it runs ``action``,
+    the group's settings dialog's command, and shows its name as a tip. Its
+    drawing follows the theme, read from the palette: a theme is a palette
+    (``theme.apply_theme``)."""
+
+    def __init__(self, action: QAction) -> None:
+        super().__init__()
+        self._action = action
+        self.setAutoRaise(True)
+        self.setIconSize(QSize(GEAR_ICON, GEAR_ICON))
+        self.setFixedSize(GEAR_ICON + 4, GEAR_ICON + 4)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.clicked.connect(action.trigger)
+        action.changed.connect(self.retranslate)
+        self._themed()
+
+    def _themed(self) -> None:
+        dark = self.palette().window().color().lightness() < 128
+        self.setIcon(group_settings_icon("dark" if dark else "light"))
+
+    def retranslate(self) -> None:
+        """Its tip and name: the dialog's, without the menu's ``&``."""
+        name = self._action.text().replace("&", "").rstrip("…").rstrip(".")
+        self.setToolTip(name)
+        self.setAccessibleName(name)
+
+    def changeEvent(self, event: QEvent) -> None:  # noqa: N802 (Qt's name)
+        if event.type() in (QEvent.Type.PaletteChange, QEvent.Type.ApplicationPaletteChange):
+            self._themed()
+        super().changeEvent(event)
+
+
 class RibbonGroupWidget(QFrame):
     def __init__(
         self,
@@ -457,11 +491,24 @@ class RibbonGroupWidget(QFrame):
             self.buttons.append(button)
         self.title = QLabel()
         self.title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        #: The gear that opens the group's settings, at the right of its
+        #: name (ADR 0061 D4); None for a group without settings or whose
+        #: command this ribbon lacks.
+        self.gear: GearButton | None = None
+        name_strip = QHBoxLayout()
+        name_strip.setContentsMargins(0, 0, 0, 0)
+        name_strip.setSpacing(2)
+        name_strip.addWidget(self.title, 1)
+        settings = actions.get(group.settings) if group.settings else None
+        if settings is not None:
+            self.gear = GearButton(settings)
+            self.gear.setObjectName(f"ribbon_gear_{group.name}")
+            name_strip.addWidget(self.gear, 0, Qt.AlignmentFlag.AlignVCenter)
         column = QVBoxLayout(self)
         column.setContentsMargins(4, 2, 4, 2)
         column.setSpacing(0)
         column.addLayout(grid, 1)
-        column.addWidget(self.title)
+        column.addLayout(name_strip)
         self.retranslate()
 
     def _button(
@@ -584,6 +631,8 @@ class RibbonGroupWidget(QFrame):
 
     def retranslate(self) -> None:
         self.title.setText(self.group.title())
+        if self.gear is not None:
+            self.gear.retranslate()
         for control in self.controls.values():
             retranslate = getattr(control, "retranslate", None)
             if callable(retranslate):
