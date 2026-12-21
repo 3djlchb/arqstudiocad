@@ -425,7 +425,22 @@ the same help. System variables keep their English names, as in AutoCAD
      Dimensions group's rows (ADR 0061 D3, its delivery 4), Radius and
      Diameter are small buttons in the group, and all three are in the
      Dimension menu;
-   - 5c: their grips, STRETCH and Properties.
+   - 5c: their grips, STRETCH and Properties. AutoCAD's help does not
+     say how a radial dimension's grips behave, so the maintainer chose
+     on 2026-12-21 that they keep it on its circle: a radius has three
+     grips, its center, its arrow and its text, a diameter its two
+     arrows and its text. The text moves where it is put, the arrow
+     following it round the circle, the line always through the center,
+     as the command makes it; an arrow slides round the circle, its
+     radius kept, the text turning with it; the center moves the whole
+     dimension. An associative one stays so, unless its center moves.
+     STRETCH moves the points inside its window the same way, the text
+     first; all of them inside, the whole dimension. In Properties, its
+     Lines & Arrows are its arrow, its arrow size, its center mark (None,
+     Mark or Line, DIMCEN's sign, and its size) and its line inside
+     (DIMTOFL), as AutoCAD's Properties shows them, instead of two
+     arrows and two extension lines; with a linear dimension selected
+     too, only the arrow size.
 6. **Angular.**
 7. **Baseline and continued.**
 8. **The Dimension Style Manager.**

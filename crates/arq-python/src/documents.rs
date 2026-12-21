@@ -1883,6 +1883,8 @@ impl CadDocument {
             "arrow2" => P::Arrow(1, value.extract()?),
             "extension_line1" => P::ExtensionLine(0, value.extract()?),
             "extension_line2" => P::ExtensionLine(1, value.extract()?),
+            "center_mark" => P::CenterMark(value.extract()?),
+            "line_inside" => P::LineInside(value.extract()?),
             other => {
                 return Err(PyValueError::new_err(format!(
                     "unknown dimension property: {other}"

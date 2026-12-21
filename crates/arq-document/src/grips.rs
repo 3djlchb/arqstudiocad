@@ -146,7 +146,7 @@ impl Document {
                 },
                 None if e.is_transformable() => {
                     if let Some(points) = self.dimension_grip_points(id) {
-                        for (i, point) in points.into_iter().enumerate() {
+                        for (i, point) in points {
                             add(GripKind::Dimension, point, Some(i));
                         }
                     } else if let Some(acadrust::EntityType::LwPolyline(polyline)) =

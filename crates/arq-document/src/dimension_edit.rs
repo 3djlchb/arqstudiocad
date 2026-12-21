@@ -10,6 +10,15 @@
 //! leader, and 2). STRETCH moves the points inside its window the same
 //! way. The dimension's block is made again in the same change.
 //!
+//! A radius or diameter (delivery 5c, the maintainer's choice of
+//! 2026-12-21) has three grips: a radius its center, its arrow and its
+//! text, a diameter its two arrows and its text. They keep it on its
+//! circle: the text moves where it is put, the arrow following it round
+//! the circle, the line always through the center, as the dimension is
+//! made; an arrow slides round the circle, its radius kept, the text
+//! turning with it; the center moves the whole dimension. STRETCH moves
+//! them the same way, the text first.
+//!
 //! Dimensions the generator does not make (annotative ones, ones with
 //! tolerances, other kinds, dimensional constraints) have no grips and are
 //! only moved whole.
@@ -36,6 +45,12 @@ pub const DIMENSION_LINE_FIRST: usize = 2;
 pub const DIMENSION_LINE_SECOND: usize = 3;
 /// The text's middle.
 pub const DIMENSION_TEXT: usize = 4;
+/// A radius's center.
+pub const RADIAL_CENTER: usize = 5;
+/// A radius's or diameter's arrow, by its text.
+pub const RADIAL_ARROW: usize = 6;
+/// A diameter's other arrow, across the circle.
+pub const RADIAL_FAR: usize = 7;
 
 /// Which points of a dimension an edit moves, and where.
 #[derive(Clone, Copy, Debug, Default)]
@@ -45,6 +60,10 @@ pub(crate) struct DimensionEdit {
     /// A point the dimension line is to pass through.
     line: Option<Point2>,
     text: Option<Point2>,
+    /// A radius's or diameter's center, arrow and other arrow.
+    center: Option<Point2>,
+    arrow: Option<Point2>,
+    far: Option<Point2>,
 }
 
 impl DimensionEdit {
@@ -56,6 +75,9 @@ impl DimensionEdit {
             DIMENSION_SECOND => edit.second = Some(point),
             DIMENSION_LINE_FIRST | DIMENSION_LINE_SECOND => edit.line = Some(point),
             DIMENSION_TEXT => edit.text = Some(point),
+            RADIAL_CENTER => edit.center = Some(point),
+            RADIAL_ARROW => edit.arrow = Some(point),
+            RADIAL_FAR => edit.far = Some(point),
             _ => {
                 return Err(DocumentError::UnsupportedOperation(format!(
                     "a dimension has no grip {index}"
@@ -135,15 +157,84 @@ fn apply(dim: &mut Dimension, edit: &DimensionEdit) -> DocumentResult<()> {
             a.definition_point.z = z;
             a.base.definition_point = a.definition_point;
         }
+        Dimension::Radius(_) | Dimension::Diameter(_) => return apply_radial(dim, edit),
         _ => {
             return Err(DocumentError::UnsupportedOperation(
-                "only linear and aligned dimensions are edited by their points yet".to_owned(),
+                "only linear, aligned, radius and diameter dimensions are edited by their points yet".to_owned(),
             ));
         }
     }
     if let Some(p) = edit.text {
         let base = dim.base_mut();
         put(&mut base.text_middle_point, p);
+        base.text_user_positioned = true;
+    }
+    Ok(())
+}
+
+/// `v` turned by `angle` radians about `about`, in the XY plane.
+fn turned(v: Vector3, about: Vector3, angle: f64) -> Vector3 {
+    let (sin, cos) = angle.sin_cos();
+    let d = v - about;
+    Vector3::new(
+        about.x + d.x * cos - d.y * sin,
+        about.y + d.x * sin + d.y * cos,
+        v.z,
+    )
+}
+
+/// The direction from `from` to `p` in plan; refused, as a shape that
+/// measures nothing, when they meet.
+fn toward(from: Vector3, p: Point2) -> DocumentResult<Vector3> {
+    let d = Vector3::new(p.x() - from.x, p.y() - from.y, 0.0);
+    if d.length() <= 1e-12 * (1.0 + from.x.abs().max(from.y.abs())) {
+        return Err(degenerate());
+    }
+    Ok(d.normalize())
+}
+
+/// Gives radius or diameter `dim` the points `edit` moves, on its circle
+/// (see the module): the center moves it whole; then a moved text sets
+/// the line's direction, else a moved arrow does, the text turning with
+/// it.
+fn apply_radial(dim: &mut Dimension, edit: &DimensionEdit) -> DocumentResult<()> {
+    let r = crate::dimension_block::radial_of(dim).ok_or_else(degenerate)?;
+    let (mut c, mut tip) = (r.center, r.tip);
+    let mut text = dim.base().text_middle_point;
+    if let Some(p) = edit.center {
+        let d = Vector3::new(p.x() - c.x, p.y() - c.y, 0.0);
+        (c, tip, text) = (c + d, tip + d, text + d);
+    }
+    let was = tip - c;
+    let along = if let Some(p) = edit.text {
+        put(&mut text, p);
+        toward(c, p)?
+    } else if let Some(p) = edit.arrow.or(edit.far) {
+        let u = toward(c, p)?;
+        let u = if edit.arrow.is_some() { u } else { u * -1.0 };
+        let angle = u.y.atan2(u.x) - was.y.atan2(was.x);
+        text = turned(text, c, angle);
+        u
+    } else {
+        was * (1.0 / r.radius)
+    };
+    let tip = c + along * r.radius;
+    match dim {
+        Dimension::Radius(d) => {
+            d.angle_vertex = c;
+            d.definition_point = tip;
+            d.base.definition_point = tip;
+        }
+        Dimension::Diameter(d) => {
+            d.angle_vertex = tip;
+            d.definition_point = c - along * r.radius;
+            d.base.definition_point = d.definition_point;
+        }
+        _ => return Err(degenerate()),
+    }
+    let base = dim.base_mut();
+    base.text_middle_point = text;
+    if edit.text.is_some() {
         base.text_user_positioned = true;
     }
     Ok(())
@@ -207,8 +298,13 @@ impl Document {
         let EntityType::Dimension(dim) = e else {
             return None;
         };
-        if !matches!(dim.as_ref(), Dimension::Linear(_) | Dimension::Aligned(_))
-            || is_constraint(self.cad(), e)
+        if !matches!(
+            dim.as_ref(),
+            Dimension::Linear(_)
+                | Dimension::Aligned(_)
+                | Dimension::Radius(_)
+                | Dimension::Diameter(_)
+        ) || is_constraint(self.cad(), e)
         {
             return None;
         }
@@ -216,18 +312,39 @@ impl Document {
         Some((e, dim))
     }
 
-    /// The grips of dimension `id`, by index (`DIMENSION_FIRST`…), or
-    /// `None` when its points are not edited (see the module).
-    pub(crate) fn dimension_grip_points(&self, id: EntityId) -> Option<[Point2; 5]> {
+    /// The grips of dimension `id`, each by its index (`DIMENSION_FIRST`…,
+    /// `RADIAL_CENTER`…) and where it is, or `None` when its points are
+    /// not edited (see the module).
+    pub(crate) fn dimension_grip_points(&self, id: EntityId) -> Option<Vec<(usize, Point2)>> {
         let (_, dim) = self.editable_dimension(id)?;
-        let [d1, d2] = line_ends(dim)?;
+        let text = plan(dim.base().text_middle_point)?;
         let (p1, p2) = match dim {
             Dimension::Linear(l) => (l.first_point, l.second_point),
             Dimension::Aligned(a) => (a.first_point, a.second_point),
+            Dimension::Radius(r) => {
+                return Some(vec![
+                    (RADIAL_CENTER, plan(r.angle_vertex)?),
+                    (RADIAL_ARROW, plan(r.definition_point)?),
+                    (DIMENSION_TEXT, text),
+                ]);
+            }
+            Dimension::Diameter(d) => {
+                return Some(vec![
+                    (RADIAL_ARROW, plan(d.angle_vertex)?),
+                    (RADIAL_FAR, plan(d.definition_point)?),
+                    (DIMENSION_TEXT, text),
+                ]);
+            }
             _ => return None,
         };
-        let text = dim.base().text_middle_point;
-        Some([plan(p1)?, plan(p2)?, plan(d1)?, plan(d2)?, plan(text)?])
+        let [d1, d2] = line_ends(dim)?;
+        Some(vec![
+            (DIMENSION_FIRST, plan(p1)?),
+            (DIMENSION_SECOND, plan(p2)?),
+            (DIMENSION_LINE_FIRST, plan(d1)?),
+            (DIMENSION_LINE_SECOND, plan(d2)?),
+            (DIMENSION_TEXT, text),
+        ])
     }
 
     /// Dimension `id` as `edit` leaves it, its block not made yet; refused
@@ -261,6 +378,7 @@ impl Document {
         // middle is where it was put.
         if let Some(at) = edit.text
             && style.text_movement == 0
+            && line_ends(dim).is_some()
         {
             let line = DimensionEdit {
                 line: Some(at),
@@ -316,6 +434,24 @@ impl Document {
         Ok(())
     }
 
+    /// The edit grip `index` of dimension `id` makes when dragged to
+    /// `point`; refused for a grip its kind does not have.
+    fn grip_edit(
+        &self,
+        id: EntityId,
+        index: usize,
+        point: Point2,
+    ) -> DocumentResult<DimensionEdit> {
+        if let Some(grips) = self.dimension_grip_points(id)
+            && !grips.iter().any(|(i, _)| *i == index)
+        {
+            return Err(DocumentError::UnsupportedOperation(format!(
+                "this dimension has no grip {index}"
+            )));
+        }
+        DimensionEdit::grip(index, point)
+    }
+
     /// Drags grip `index` of dimension `id` to `point` (see the module):
     /// one point moved and the block made again.
     pub fn set_dimension_grip(
@@ -324,7 +460,7 @@ impl Document {
         index: usize,
         point: Point2,
     ) -> DocumentResult<()> {
-        let entity = self.dimension_edited(id, &DimensionEdit::grip(index, point)?)?;
+        let entity = self.dimension_edited(id, &self.grip_edit(id, index, point)?)?;
         self.put_dimension(id, entity)
     }
 
@@ -336,7 +472,7 @@ impl Document {
         index: usize,
         point: Point2,
     ) -> DocumentResult<Vec<Shape>> {
-        let entity = self.dimension_edited(id, &DimensionEdit::grip(index, point)?)?;
+        let entity = self.dimension_edited(id, &self.grip_edit(id, index, point)?)?;
         Ok(self.dimension_entity_shapes(&entity))
     }
 
@@ -371,6 +507,9 @@ impl Document {
             return Err(DocumentError::EntityNotFound(id));
         };
         let base = dim.base();
+        if let Some(r) = crate::dimension_block::radial_of(dim) {
+            return self.radial_stretched(id, dim, &r, inside, offset);
+        }
         let (p1, p2) = match dim.as_ref() {
             Dimension::Linear(l) => (l.first_point, l.second_point),
             Dimension::Aligned(a) => (a.first_point, a.second_point),
@@ -397,6 +536,52 @@ impl Document {
             second: moved(points[1])?,
             line: moved(points[2])?,
             text: moved(text)?,
+            ..DimensionEdit::default()
+        };
+        Ok(Some(Stretched::Edited(Box::new(
+            self.dimension_edited(id, &edit)?,
+        ))))
+    }
+}
+
+impl Document {
+    /// STRETCH of radius or diameter `id`, `r` its points, as
+    /// [`Document::dimension_stretched`]: whole when its center, arrows
+    /// and text are all inside, otherwise its points inside moved as its
+    /// grips move them.
+    fn radial_stretched(
+        &self,
+        id: EntityId,
+        dim: &Dimension,
+        r: &crate::dimension_block::RadialPoints,
+        inside: &dyn Fn(Point2) -> bool,
+        offset: arq_geometry::Vector2,
+    ) -> DocumentResult<Option<Stretched>> {
+        let far = match dim {
+            Dimension::Diameter(d) => plan(d.definition_point),
+            _ => None,
+        };
+        let center = plan(r.center).filter(|_| far.is_none());
+        let points = [center, plan(r.tip), far, plan(dim.base().text_middle_point)];
+        let within = |p: &Option<Point2>| p.is_some_and(inside);
+        if points.iter().all(|p| p.is_none() || within(p)) {
+            return Ok(Some(Stretched::Whole));
+        }
+        if !points.iter().any(within) {
+            return Ok(None);
+        }
+        let moved = |p: Option<Point2>| -> DocumentResult<Option<Point2>> {
+            match p.filter(|&p| inside(p)) {
+                Some(p) => Ok(Some(Point2::new(p.x() + offset.x(), p.y() + offset.y())?)),
+                None => Ok(None),
+            }
+        };
+        let edit = DimensionEdit {
+            center: moved(points[0])?,
+            arrow: moved(points[1])?,
+            far: moved(points[2])?,
+            text: moved(points[3])?,
+            ..DimensionEdit::default()
         };
         Ok(Some(Stretched::Edited(Box::new(
             self.dimension_edited(id, &edit)?,
@@ -415,3 +600,7 @@ pub(crate) enum Stretched {
 #[cfg(test)]
 #[path = "dimension_edit_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "dimension_radial_edit_tests.rs"]
+mod radial_tests;
