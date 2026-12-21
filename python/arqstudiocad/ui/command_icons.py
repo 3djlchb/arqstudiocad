@@ -318,6 +318,22 @@ def other_icon_files(command: str, theme: Theme) -> dict[int, Path]:
     return {size: folder / f"{name}-{size}.svg" for size in _DRAW_SIZES}
 
 
+def group_settings_icon_file(theme: Theme) -> Path:
+    """The drawing of the gear at the right of a ribbon group's name that
+    opens its settings (ADR 0061 D4), for ``theme``: one, 16 px."""
+    theme_directory = "dark-themes" if theme == "dark" else "clear-themes"
+    return icons_dir() / "icons_manage" / theme_directory / "group-settings-16.svg"
+
+
+def group_settings_icon(theme: Theme) -> QIcon:
+    """The gear in ``theme``'s colors, shown at :data:`GEAR_ICON`."""
+    return QIcon(SizedSvgEngine({16: group_settings_icon_file(theme)}))
+
+
+#: The gear's side: 10 px, so the group's name strip keeps its height.
+GEAR_ICON = 10
+
+
 def view_icon_files(view: str, theme: Theme) -> dict[int, Path]:
     """A preset view's drawings for ``theme`` (``top``, ``swiso``), by size
     in pixels; none for a view without artwork."""

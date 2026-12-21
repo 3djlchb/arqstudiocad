@@ -31,6 +31,7 @@ from arqstudiocad.ui import (
     purge_dialog,
     rename_block_dialog,
     text_dialog,
+    text_styles_dialog,
     units_dialog,
 )
 
@@ -333,6 +334,12 @@ class QtUiServices:
     ) -> bool:
         dialog = linetype_manager_dialog.LinetypeManagerDialog(document, report, self._parent)
         dialog.exec()
+        return True
+
+    def show_text_styles(
+        self, document: CadDocument, report: Callable[[CadChangeSet], object]
+    ) -> bool:
+        text_styles_dialog.TextStylesDialog(document, report, self._parent).exec()
         return True
 
     def _remember(self, path: str) -> Path | None:

@@ -19,6 +19,7 @@ from arqstudiocad.commands.views import VIEWS
 from arqstudiocad.ui.command_icons import (
     command_icon,
     draw_icon_files,
+    group_settings_icon_file,
     home_icon_files,
     modify_icon_files,
     navigation_icon_files,
@@ -114,6 +115,9 @@ def test_the_new_folders_hold_only_these_drawings(folder: str) -> None:
             # The palettes without a command, for Palette Settings.
             for palette in ("history", "command_line"):
                 files.extend(palette_icon_files(palette, theme).values())
+        if folder == "icons_manage":
+            # The gear on a ribbon group's name (ADR 0061 D4).
+            files.append(group_settings_icon_file(theme))
         directory = files[0].parent
         assert {p.name for p in directory.glob("*.svg")} == {p.name for p in files}, theme
         assert not list(directory.parent.glob("*.svg")), "no icon for both themes"
