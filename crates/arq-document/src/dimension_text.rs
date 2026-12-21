@@ -6,8 +6,8 @@
 //! alike.
 
 use crate::dimension_style::DimensionStyle;
-use crate::units::{LengthType, Units};
-use crate::units_text::Precision;
+use crate::units::{AngleType, LengthType, Units};
+use crate::units_text::{AngleKind, Precision};
 
 /// What a dimension shows: its user text, with `<>` standing for the
 /// measurement, or the measurement alone; `None` when the user text is a
@@ -24,6 +24,64 @@ pub(crate) fn dimension_text(
         Some(text) if text.contains("<>") => Some(text.replace("<>", &measured())),
         Some(text) => Some(text.to_owned()),
     }
+}
+
+/// What an angular dimension shows (`dimension_text` for an angle):
+/// `radians` written in DIMAUNIT's units with DIMADEC's decimals (DIMDEC's
+/// for −1), DIMAZIN's zeros left out, AutoCAD's degree sign and DIMDSEP.
+pub(crate) fn angle_text(user: Option<&str>, radians: f64, s: &DimensionStyle) -> Option<String> {
+    let measured = || angle_measurement_text(radians, s);
+    match user {
+        None | Some("") => Some(measured()),
+        Some(" ") => None,
+        Some(text) if text.contains("<>") => Some(text.replace("<>", &measured())),
+        Some(text) => Some(text.to_owned()),
+    }
+}
+
+/// `radians`, an angle measured, written as the style says.
+pub(crate) fn angle_measurement_text(radians: f64, s: &DimensionStyle) -> String {
+    let angle = match s.angle_format {
+        1 => AngleType::DegMinSec,
+        2 => AngleType::Grads,
+        3 => AngleType::Radians,
+        _ => AngleType::DecimalDegrees,
+    };
+    let decimals = if s.angle_decimals < 0 {
+        s.decimals
+    } else {
+        s.angle_decimals
+    };
+    let digits = u8::try_from(decimals.clamp(0, 8)).unwrap_or(0);
+    // Twelve significant digits of the angle in its unit first, as for a
+    // length: AutoCAD's 141.5000000000001° from its points is 141.4999…
+    // from ours, and shows 142°.
+    let (value, suffix) = match angle {
+        AngleType::Grads => (radians * 200.0 / std::f64::consts::PI, "g"),
+        AngleType::Radians => (radians, "r"),
+        _ => (radians.to_degrees(), "\u{b0}"),
+    };
+    let value = significant(value, 12);
+    if angle == AngleType::DegMinSec {
+        let units = Units {
+            angle,
+            angle_precision: digits,
+            ..Units::default()
+        };
+        let text = units.angle_text(value.to_radians(), AngleKind::Size, Precision::Drawing);
+        return text.replace('d', "\u{b0}");
+    }
+    let units = Units {
+        length: LengthType::Decimal,
+        length_precision: digits,
+        unit_mode: 0,
+        ..Units::default()
+    };
+    let number = units.length_text(value, Precision::Drawing);
+    // DIMAZIN 1 and 2 are DIMZIN's 4 and 8.
+    let zeros = (s.angle_zeros & 1) * 4 + (s.angle_zeros & 2) * 4;
+    let number = decimal_zeros(&number, zeros).replace('.', &s.separator.to_string());
+    format!("{number}{suffix}")
 }
 
 /// `value`, a measured length already multiplied by DIMLFAC, written as

@@ -68,6 +68,13 @@ pub(crate) struct DimensionStyle {
     pub(crate) postfix: String,
     /// DIMLFAC.
     pub(crate) length_factor: f64,
+    /// DIMAUNIT: an angular dimension's units, 0 decimal degrees, 1
+    /// degrees, minutes and seconds, 2 grads, 3 radians.
+    pub(crate) angle_format: i16,
+    /// DIMADEC: an angular dimension's decimals; −1 for DIMDEC's.
+    pub(crate) angle_decimals: i16,
+    /// DIMAZIN: 1 leaves out an angle's leading zero, 2 its trailing ones.
+    pub(crate) angle_zeros: i16,
     /// DIMSE1, DIMSE2.
     pub(crate) suppress_ext: [bool; 2],
     /// DIMSD1, DIMSD2.
@@ -147,6 +154,9 @@ impl DimensionStyle {
             separator: separator(d.dimdsep),
             postfix: d.dimpost.clone(),
             length_factor: d.dimlfac,
+            angle_format: d.dimaunit,
+            angle_decimals: d.dimadec,
+            angle_zeros: d.dimazin,
             suppress_ext: [d.dimse1, d.dimse2],
             suppress_line: [d.dimsd1, d.dimsd2],
             arrows,
@@ -211,6 +221,9 @@ impl DimensionStyle {
                 78 => self.zeros = int,
                 278 => self.separator = separator(int),
                 144 => self.length_factor = real,
+                275 => self.angle_format = int,
+                179 => self.angle_decimals = int,
+                79 => self.angle_zeros = int,
                 75 => self.suppress_ext[0] = flag,
                 76 => self.suppress_ext[1] = flag,
                 281 => self.suppress_line[0] = flag,

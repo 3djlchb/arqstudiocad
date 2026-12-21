@@ -441,7 +441,43 @@ the same help. System variables keep their English names, as in AutoCAD
      (DIMTOFL), as AutoCAD's Properties shows them, instead of two
      arrows and two extension lines; with a linear dimension selected
      too, only the arrow size.
-6. **Angular.**
+6. **Angular**, in three pull requests, as delivery 5 (maintainer,
+   2026-12-21):
+   - 6a: the generator draws angular dimensions by two lines and by
+     three points as AutoCAD's blocks do. The arc is centred on the
+     vertex, through the arc's definition point, over the sector that
+     holds that point: between the halves of the two lines it lies
+     between, or from one point's direction to the other's the way round
+     that passes through it, past a half turn too. An arrow is a chord of
+     the arc one arrow long, the arc running between the arrows' tails;
+     an extension line is drawn where the arc does not meet what is
+     measured, from the line's end nearer the arc (from the vertex when
+     the line lies behind it, or from the point), even when DIMEXO
+     passes the arc. What fits is judged by angles, the arrows' chords
+     and the text's, and the arrows go in first; a text that crosses the
+     arc, horizontal or put inside by the user, takes room beside them.
+     Arrows that do not fit go outside, pointing in, the arc running on
+     their chord past them; a text that does not fit goes past the
+     second point's end, the arc running on, then a landing an arrow
+     long. The text is at the arc's middle, along it and readable, a gap
+     and half its height above it (DIMTAD), or centred on it, the arc
+     broken round it (DIMTAD 0). It is written in DIMAUNIT's units with
+     DIMADEC's decimals (DIMDEC's for −1), DIMAZIN's zeros left out and
+     the degree sign; the angle is stored in radians, as DXF 42 keeps
+     it. The rules come from public AutoCAD DXF drawings on GitHub:
+     `005SNN`'s `dimang3-2018`, `Matleyx78`'s `dwg-quote-2018`,
+     `jankozik/AutoCAD_CSharpLib`, `phidiasllc/athena`,
+     `Open-Source-Skateboards/Deck-Shapes` and three more drawn by
+     AutoCAD 2010 to 2018, in the Standard and ISO-25 styles; read, not
+     copied, the tests using their points. AutoCAD 2018 writes an
+     arrow's two back corners in one order and earlier releases in the
+     other, the same triangle; ours are 2018's. A text, and the arc's
+     break round it, are a little apart from AutoCAD's, as our letters
+     are not as wide as AutoCAD's font's. Angular dimensions are now
+     made again when moved, turned, scaled, mirrored or exploded, as the
+     linear ones;
+   - 6b: `DIMANGULAR`, associative from the start;
+   - 6c: their grips, STRETCH and Properties.
 7. **Baseline and continued.**
 8. **The Dimension Style Manager.**
 9. **Arc length, ordinate, jogged radius, tolerances and alternate

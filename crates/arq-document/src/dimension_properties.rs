@@ -223,7 +223,7 @@ impl Document {
         let measurement = if base.actual_measurement > 0.0 {
             base.actual_measurement
         } else {
-            dim.measurement()
+            dim.stored_measurement()
         };
         let [first, second] = &style.arrows;
         Some(DimensionProperties {
