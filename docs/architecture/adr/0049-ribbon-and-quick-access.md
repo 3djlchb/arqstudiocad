@@ -181,6 +181,11 @@ Settings' Toolbars page, kept per workspace; its ▾ adds More Commands….*
   - `ui/quick_access.py` holds the toolbar. The window keeps it on the
     first row, just above the ribbon, even when a saved arrangement is
     restored or the layout is reset.
+  - *Fixed (2026-12-21):* the menu bar showed above the quick access
+    toolbar, as Qt puts a window's menu bar above its toolbars. The two
+    rows are now the window's menu widget, the quick access toolbar first
+    and the menu bar under it, each closed by a line as the mockup's (brief
+    §2), out of the toolbars' saved arrangement.
   - The drop-down's drawing (a bar over a chevron, as the mockup) is
     `icons_actions/<theme>/customize-quick-access.svg`.
   - The setting is the user's `menubar`, which the command line also sets

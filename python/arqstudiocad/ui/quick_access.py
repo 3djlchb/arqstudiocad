@@ -32,7 +32,10 @@ class QuickAccessToolbar(QToolBar):
         more_commands: Callable[[], None] | None = None,
     ) -> None:
         super().__init__(parent)
-        self.setObjectName("quick_access_toolbar")
+        # Not the name it had while it was one of the window's toolbars
+        # (until 2026-12-21): restoring an arrangement saved then would take
+        # it out of the window's top rows.
+        self.setObjectName("quick_access_row")
         self.setMovable(False)
         self.setFloatable(False)
         self.toggleViewAction().setVisible(False)

@@ -158,7 +158,7 @@ def test_switching_layouts_back_and_forth_adds_no_rows(qtbot: QtBot, tmp_path: P
     for _ in range(3):
         for layout in ("classic", "ribbon"):
             window.workspaces.show(None, layout)
-            qtbot.wait(10)
+            # No wait: a layout switch moves the rows in the same step.
             tops[layout].add(top_in_window(window, window.tabs_strip))
     assert len(tops["ribbon"]) == 1 and len(tops["classic"]) == 1
     window.workspaces.reset_action.trigger()

@@ -8,11 +8,12 @@ import itertools
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QSettings, QSize, Qt
-from PySide6.QtWidgets import QToolBar, QToolButton, QWidget
+from PySide6.QtCore import QPoint, QSettings, QSize, Qt
+from PySide6.QtWidgets import QFrame, QMenuBar, QToolBar, QToolButton, QWidget
 from pytestqt.qtbot import QtBot
 from test_commands import harness
 from test_workspaces import make_window, ribbon, switcher
+from ui_fakes import QuietUi
 
 from arqstudiocad.events import CommandMessage, MenuBarChanged
 from arqstudiocad.i18n import set_language, tr
@@ -27,20 +28,35 @@ def settings_at(tmp_path: Path) -> QSettings:
     return QSettings(str(tmp_path / "q.ini"), QSettings.Format.IniFormat)
 
 
+def top(widget: QWidget, window: MainWindow) -> int:
+    return widget.mapTo(window, QPoint(0, 0)).y()
+
+
+def bottom(widget: QWidget, window: MainWindow) -> int:
+    return top(widget, window) + widget.height() - 1
+
+
 def rows_are_right(window: MainWindow) -> None:
     """The quick access toolbar shows on a row of its own, the first at the
-    top, just above the ribbon."""
+    top, then the menu bar unless hidden, then the ribbon (ADR 0049 D3, the
+    brief §2): no arrangement of the toolbars moves them."""
     quick = window.quick_access
     bar = window.workspaces.ribbon_bar()
     assert bar is not None and quick.isVisible() and bar.isVisible()
-    assert window.toolBarArea(quick) == Qt.ToolBarArea.TopToolBarArea
-    top = quick.geometry()
-    assert top.bottom() < bar.geometry().top(), "above the ribbon"
+    assert window.menuWidget() is window.top_rows, "out of the toolbars' arrangement"
+    assert window.toolBarArea(quick) == Qt.ToolBarArea.NoToolBarArea
+    assert top(quick, window) == 0, "the first row"
+    last = bottom(quick, window)
+    menu = window.menuBar()
+    if menu.isVisible():
+        assert top(menu, window) > last, "the menu bar under the quick access toolbar"
+        last = bottom(menu, window)
+    assert top(bar, window) > last, "the ribbon under both"
     for toolbar in window.findChildren(QToolBar):
         if toolbar is not quick and toolbar.isVisible():
             area = window.toolBarArea(toolbar)
             if area == Qt.ToolBarArea.TopToolBarArea:
-                assert toolbar.geometry().top() > top.bottom(), toolbar.objectName()
+                assert top(toolbar, window) > last, toolbar.objectName()
 
 
 # The toolbar
@@ -102,6 +118,77 @@ def test_it_is_the_first_row_in_ribbon_only(qtbot: QtBot, tmp_path: Path) -> Non
     # A restored arrangement keeps it first.
     again = make_window(qtbot, settings_at(tmp_path))
     rows_are_right(again)
+
+
+def test_the_menu_bar_is_under_it_and_each_row_closed_by_a_line(qtbot: QtBot) -> None:
+    """The approved mockup's rows: the quick access toolbar, a line, the
+    menu bar, a line; a hidden menu bar takes its line with it."""
+    window = make_window(qtbot)
+    rows_are_right(window)
+    menu = window.menuBar()
+    assert menu.isVisible() and isinstance(menu, QMenuBar)
+    assert menu.actions()[0].menu() is window._file_menu, "the window's own menus"
+    lines = [
+        w for w in window.top_rows.findChildren(QFrame) if w.frameShape() == QFrame.Shape.HLine
+    ]
+    assert len(lines) == 2
+    assert all(line.isVisible() for line in lines)
+    assert top(lines[0], window) == bottom(window.quick_access, window) + 1
+    assert top(lines[1], window) == bottom(menu, window) + 1
+    window.quick_access.menu_bar_action.trigger()
+    assert not menu.isVisible()
+    assert lines[0].isVisible() and not lines[1].isVisible()
+    rows_are_right(window)
+    switcher(window).show(None, "classic")
+    assert menu.isVisible() and not window.quick_access.isVisible()
+    assert not lines[0].isVisible() and lines[1].isVisible()
+    qtbot.waitUntil(lambda: top(menu, window) == 0)  # Classic: the menu bar first
+
+
+def test_the_rows_are_destroyed_before_the_actions_they_show(qtbot: QtBot) -> None:
+    """A window destroys its children in the order they were made. The top
+    rows, with the quick access toolbar and the menu bar, come before the
+    commands' actions: an action destroyed first took itself out of a
+    toolbar being torn down, and crashed (CI, 2026-12-21)."""
+    window = make_window(qtbot)
+    children = window.children()
+    rows = children.index(window.top_rows)
+    assert window.quick_access.parent() is window.top_rows
+    assert window.menuBar().parent() is window.top_rows
+    for action in window.command_actions.by_command.values():
+        assert action.parent() is window
+        assert children.index(action) > rows, action.objectName()
+
+
+def test_a_window_being_built_is_not_laid_out_before_it_shows(qtbot: QtBot, tmp_path: Path) -> None:
+    """Showing the rows lays the window out at once only when it shows: one
+    still being built would fit its restored palettes to a size it does not
+    keep (CI: a side kept at 380 px came back at 373)."""
+    window = MainWindow(settings_at(tmp_path), ui=QuietUi())
+    qtbot.addWidget(window)
+    assert not window.isVisible()
+    assert window.top_rows.width() != window.width(), "not laid out yet"
+    window.show()
+    qtbot.waitExposed(window)
+    assert window.top_rows.width() == window.width()
+    rows_are_right(window)
+
+
+def test_an_arrangement_saved_with_it_among_the_toolbars_does_not_move_it(
+    qtbot: QtBot, tmp_path: Path
+) -> None:
+    """Before 2026-12-21 the quick access toolbar was a toolbar of the
+    window's, saved in its arrangement: restoring one leaves it on top."""
+    window = make_window(qtbot)
+    old = QToolBar(window)
+    old.setObjectName("quick_access_toolbar")
+    window.addToolBar(Qt.ToolBarArea.BottomToolBarArea, old)
+    saved = window.saveState()
+    window.removeToolBar(old)
+    old.deleteLater()
+    window.restoreState(saved)
+    qtbot.wait(10)
+    rows_are_right(window)
 
 
 def test_the_ribbon_has_no_file_or_history_group() -> None:
