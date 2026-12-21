@@ -1,6 +1,6 @@
 # 0063. The start page
 
-Date: 2026-12-20 · Status: Proposed (the maintainer's choices, 2026-12-20; the mockup on the canvas: the board "Página de inicio", to try) · Builds on [0013](0013-application-shell.md) (the window), the document tabs, File › Open Recent (`recent_files.py`), [0008](0008-opencadcodec.md) (the codec reads and writes a DWG's preview), [0006](0006-i18n.md) (`tr()`, `{app}`)
+Date: 2026-12-20 · Status: Accepted (the design approved by the maintainer, 2026-12-20: the board "Página de inicio", revision 2, proposal C; to build in the deliveries below) · Builds on [0013](0013-application-shell.md) (the window), [0015](0015-workspaces.md) (Ribbon and Classic layouts), [0049](0049-ribbon-and-quick-access.md) (the quick access toolbar and the menu bar), [0058](0058-palette-layout-and-custom-palettes.md) (the palettes), the document tabs, File › Open Recent (`recent_files.py`), [0008](0008-opencadcodec.md) (the codec reads and writes a DWG's preview), [0006](0006-i18n.md) (`tr()`, `{app}`)
 
 ## Context
 
@@ -18,20 +18,43 @@ That page is also where most of them place their own advertising.
 A DWG saves a small preview image of the drawing. The codec already reads
 and writes it (`CadDocument::preview`, BMP or PNG). A DXF has none.
 
-The maintainer tried a mockup and approved it (2026-12-20).
+The maintainer tried a first mockup (2026-12-20), then a second revision of
+the board "Página de inicio" with the window around the page: the theme's
+own colors, English and Spanish, 1366 × 768 and 1920 × 1080, the keyboard,
+and three ways for the rest of the window to behave while the page is in
+front:
+- **A**, everything stays (the first version of D1);
+- **B**, the palettes hide, the ribbon and the command window stay;
+- **C**, the page fills the window.
+
+The maintainer chose **C** and approved the design (2026-12-20). Without a
+drawing the palettes, the ribbon and the command window have nothing to act
+on, and at 1366 × 768 they left the page about 490 px of height; with C it
+has about 690.
 
 ## Decision
 
-### D1 — A tab of its own
+### D1 — A tab of its own, filling the window
 
 The start page opens at start-up, as the first tab of the document tab
 bar, named **Start**:
 - the drawings open in their own tabs beside it, and it stays;
 - closing it is allowed; File › Start Page (command `STARTPAGE`) opens
-  it again;
-- the ribbon and the panels stay as they are while it is in front;
-  commands that need a drawing are not available there, as when no
-  drawing is open.
+  it again.
+
+**While Start is in front, the page fills the window.** Only the title bar
+with the quick access toolbar, the menu bar (when shown, ADR 0049 D5) and
+the document tab bar stay. Hidden meanwhile:
+- the ribbon, or the toolbars of the Classic layout;
+- the palettes, docked or floating, auto-hidden ones included;
+- the command window and the status bar.
+
+Going to a drawing's tab brings them back **as they were**: the same
+places, sizes, auto-hide state and ribbon tab. Hiding them is not a layout
+change: the saved layout of the workspace (ADR 0015) is never written from
+the start page's state. Commands that need a drawing are not available on
+Start (the menus show them disabled), as when no drawing is open; the
+shortcuts that need none still work (Ctrl+O, Ctrl+N).
 
 A check box at the foot of its left column, **Do not show the start page
 at start-up**, is kept in the settings (`STARTUP` 0 shows it, 1 starts on
@@ -47,7 +70,7 @@ From the top:
    default template; its ▾ lists the templates (millimetres, metres,
    inches, none) and **Browse Templates…**.
 4. **Help and Support**: the manual or the help site, once they exist
-   (D4).
+   (D4); until then shown disabled, with a tooltip saying so.
 5. **What's New**: the release notes of the version installed, shipped
    with it.
 
@@ -60,20 +83,20 @@ The recent drawings of File › Open Recent, the same list, kept as today.
   type, size). The view chosen is kept in the settings.
 - **The preview** is the image the file saves (D5). A file without one
   (most DXF) shows a file icon.
-- **Each entry** shows its name, its date and time, its type and its
-  size. A click opens it in a tab of its own; if it is open, its tab comes
-  forward. A file no longer found leaves the list with a message, as in
-  File › Open Recent.
+- **Each entry** shows its name, its date and time and its size in the
+  locale's short formats, and its type. A click, or Enter, opens it in a
+  tab of its own; if it is open, its tab comes forward. A file no longer
+  found leaves the list with a message, as in File › Open Recent.
 - **The pin** keeps a drawing at the top of the list, whatever its age;
   the others follow, newest first. Pinned drawings do not count towards
-  the list's limit.
+  the list's limit (10).
 - **A search field** filters by name.
 - **With no recent drawings:** a short message pointing to Open and New.
 
 ### D4 — The right column: manuals and references
 
 Empty until the manual exists. It shows "No manuals yet" and four places
-for links:
+for links, disabled until their content exists:
 - the user manual (PDF);
 - the getting-started videos;
 - the command reference;
@@ -97,22 +120,59 @@ browser.
 
 ### D6 — The look
 
-The house's own: the application's themes (dark and light), its colors
-and an orange mark on the current tab. Not a copy of any other program's
-page.
+The house's own, from the theme's palette (`ui/theme.py`, dark and light):
+Window for the columns, Base for the recent files list, Button and Mid for
+the buttons and frames, Highlight for the chosen entry. An orange mark on
+the current tab and the icon are the only other color.
+
+The page follows the common layout of CAD start pages (open and new,
+recent files, help), a convention, not anyone's design: no artwork, text
+or arrangement is copied from another program, and its icons are drawn
+anew.
+
+### D7 — Small screens and the keyboard
+
+- **Below 1600 px of window width** the right column folds into the foot
+  of the left one, under a "Manuals and References" heading, and the side
+  columns narrow from 300 and 340 px to 250 px.
+- **The grid** takes as many columns as fit thumbnails at least 200 px
+  wide. The columns and the list scroll vertically when they do not fit;
+  nothing is cut.
+- **Focus order** (Tab): the document tab bar, Open Files, New Drawing,
+  its ▾, What's New, the check box, the search field, the two view
+  buttons, the recent files list. Disabled buttons are skipped.
+- **The recent files list** is one tab stop: the arrow keys move (up and
+  down by a row in the grid), Home and End go to the ends, Enter opens,
+  the Menu key or Shift+F10 opens its menu (Open, Pin to the list / Unpin
+  from the list), Esc closes menus. The pin buttons are for the mouse and
+  take no focus.
 
 ## Deliveries
 
-1. The tab, the left column, the recent files list view and the check
-   box (D1, D2, D3 without previews, D4 empty).
+1. The tab filling the window, the left column, the recent files list view
+   and the check box (D1, D2, D3 without previews, D4 empty, D6, D7).
 2. Previews: reading in the background and the thumbnails view (D3, D5).
 3. Writing the preview on save (D5).
 4. The manual, videos and references as each one exists (D4).
+
+## Open questions
+
+- **New Drawing's click:** `NEW` with the default template, or a separate
+  `QNEW` as AutoCAD's, keeping `NEW` for the template dialog. To settle
+  against what `NEW` does today.
+- **Sizes:** "412 KB" (traditional units) or "412 KiB" (Qt's default).
+- **What's New:** the release notes are not written yet; until they are,
+  the button is disabled as Help is.
+- **Removing an entry** from the recent files (Delete, or the menu): not
+  decided.
 
 ## Consequences
 
 - The application no longer starts on an empty window; reopening last
   week's drawing is one click, and the preview tells similar names apart.
+- Going between Start and a drawing hides and shows the ribbon, the
+  palettes and the command window. The switch is measured on the
+  reference machine before delivery 1 is merged.
 - One list of recent drawings serves the page and File › Open Recent; the
   pin is new and is kept with it.
 - Writing the preview adds a little time to each save. It is measured as
