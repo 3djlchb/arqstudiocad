@@ -743,3 +743,110 @@ def test_four_tiled_viewports_each_presented_by_the_gpu(tmp_path: Path) -> None:
     assert len(result["gpu"]) == 4
     assert all(gpu[0] == backend for gpu in result["gpu"])
     assert all(count > 50 for count in result["lit"]), result["lit"]
+
+
+SHADED_ON_CPU_SCRIPT = textwrap.dedent(
+    """
+    import json, time
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QGuiApplication, QImage
+    from PySide6.QtWidgets import QApplication
+    from arqstudiocad.core import CadApplication
+    from arqstudiocad.ui.viewport import Viewport
+
+    app = QApplication([])
+    document = CadApplication().create_document("Plano")
+    document.add_sphere((0.0, 0.0, 10.0), 10.0)
+    viewport = Viewport(document)
+    viewport.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)
+    viewport.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+    viewport.resize(400, 300)
+    viewport.show()
+    viewport.raise_()
+
+    def settle():
+        for _ in range(10):
+            app.processEvents()
+            time.sleep(0.03)
+
+    settle()
+    viewport.view.grid_colors = None
+    viewport.view.view = "swiso"
+    viewport.view.zoom_extents()
+    viewport.set_visual_style("shaded")
+    viewport.set_shade_on_cpu(True)
+    settle()
+
+    def grab():
+        image = QGuiApplication.primaryScreen().grabWindow(int(viewport.winId())).toImage()
+        image = image.convertToFormat(QImage.Format.Format_RGBA8888)
+        return (image.width(), image.height()), bytes(image.constBits())
+
+    # Grab until two grabs in a row agree: the desktop may fade it in.
+    shown, previous = grab(), None
+    for _ in range(60):
+        if shown == previous:
+            break
+        previous, shown = shown, grab()
+        settle()
+    view = viewport.view
+    painted = bytes(view.render(viewport.devicePixelRatioF()))
+    width, height = view.width, view.height
+
+    def differing(picture):
+        # The middle of the view: the sphere and its rim on the background,
+        # clear of the labels, the navigation tools and the UCS icon drawn
+        # over the picture.
+        size, pixels = picture
+        if size != (width, height):
+            return -1
+        count = 0
+        for y in range(height * 15 // 100, height * 65 // 100):
+            for x in range(width * 10 // 100, width * 65 // 100):
+                at = (y * width + x) * 4
+                count += pixels[at : at + 3] != painted[at : at + 3]
+        return count
+
+    # Only the overlay drawn again, as when the cursor moves.
+    for _ in range(5):
+        viewport.repaint()
+    settle()
+    result = {
+        "gpu": viewport.gpu,
+        "on_cpu": viewport.shade_on_cpu,
+        "differing": differing(shown),
+        "again": differing(grab()),
+        "still_gpu": viewport.gpu is not None,
+    }
+    viewport.close()
+    print(json.dumps(result))
+    """
+)
+
+
+def test_the_cpus_shaded_picture_is_presented_by_the_gpu(tmp_path: Path) -> None:
+    """ADR 0064 D1 in a real window: the CPU paints the shaded sphere, the
+    GPU presents its picture, and drawing only the overlay again keeps it."""
+    _need_window_pixels()
+    backend = os.environ.get("ARQ_GPU_BACKEND") or "opengl"
+    env = dict(os.environ, QT_QPA_PLATFORM="xcb", **{GPU_VIEWPORT_ENV: backend})
+    script = tmp_path / "shaded.py"
+    script.write_text(SHADED_ON_CPU_SCRIPT, encoding="utf-8")
+    done = subprocess.run(
+        [sys.executable, str(script)],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env=env,
+        check=False,
+        cwd=tmp_path,
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    result = json.loads(done.stdout.strip().splitlines()[-1])
+    if result["gpu"] is None:
+        if REQUIRED:
+            pytest.fail(f"ARQ_GPU_TESTS=require, but the GPU did not attach: {done.stderr[-2000:]}")
+        pytest.skip(f"no {backend} adapter for a window here")
+    assert result["on_cpu"] and result["still_gpu"]
+    assert result["differing"] == 0, "the window shows the CPU's picture as it is"
+    assert result["again"] == 0, "and the overlay drawn again over it"

@@ -1,0 +1,117 @@
+The shaded styles painted by the CPU and shown by the GPU, on the
+reference machine, 2026-12-20 (ADR 0064 D1, D2)
+
+LMDE 7, Linux 6.12.122, Intel Core i7-2600, GeForce GT 730 on nouveau,
+Mesa 25.0.7 (OpenGL 4.3), X11 (Cinnamon) at 1920 x 1080 and 60 Hz.
+Desktop idle; no browser and no other application using the GPU. GPU
+care rules: the nouveau traps were counted before and after every GPU
+run, with no new one (0 at the start of the boot, 0 at the end), and the
+monitor was kept on. There were no screen grabs by hand. The GPU tests
+ran one at a time on the GT 730.
+
+Why: after gpu-shaded-upload.txt (2026-12-15) the GPU still took about
+152 ms per Shaded orbit step of 400 curved solids, against the CPU's
+108 ms, and it drew the whole scene again for every cursor move. The
+maintainer chose (2026-12-20) to let the CPU paint the shaded styles on
+such a card, with the GPU showing its picture, and to let Automatic
+decide by timing the card once.
+
+What changed (feature/shaded-cpu-image):
+- arq-render: an image layer (gpu_image.rs). The CPU's picture goes up
+  as a texture, only when it changed, and one full-screen triangle draws
+  it unfiltered, the overlay over it. The window's swapchain is kept, so
+  changing style creates or destroys nothing on the card.
+- arq-render: the shading bench (gpu_bench.rs). The card and the CPU
+  each draw the same 400 curved solids at 1280 x 800 in Shaded: 2 warm
+  frames, then 5 timed. The background alternates between two values, so
+  every frame makes the card rebuild and upload its vertices, as an orbit
+  step does.
+- Python: `--gpu-shading-bench BACKEND` runs it in a child process. The
+  first time a shaded style shows with a graphics card, the window runs
+  it on a worker. It keeps the answer in the settings by backend, card,
+  driver and antialiasing. `ARQ_SHADED_ON=cpu|gpu` forces either.
+
+How, series b (floor-measure/scripts/orbit_image_series.sh with
+orbit_shaded_image.py; build ddd1934): a real 1280 x 800 viewport,
+tools/shaded_measure.py's 400 curved solids from swiso in Shaded,
+27 steps of 5 degrees, the first three dropped. Three modes alternate,
+three rounds:
+- gpu: ARQ_GPU_VIEWPORT=opengl, the GPU shading;
+- image: the same, with the CPU painting and the GPU showing its picture;
+- cpu: no GPU.
+Each call is timed alone. Medians of the three rounds' medians, ms:
+
+                          gpu      image    cpu
+  Orbit step            151.39   109.34   107.62
+  Turn                   62.42    62.42    63.56
+  Frame after a turn     88.90    46.92    44.79
+  Overlay only           50.42     4.51     4.49
+
+  Rounds, the orbit step: gpu 152.35 / 151.39 / 150.86; image 109.34 /
+  109.55 / 107.98; cpu 106.89 / 108.12 / 107.62. The overlay only: gpu
+  47.05 / 50.42 / 50.52; image 4.53 / 4.51 / 4.49; cpu 4.45 / 4.59 /
+  4.49.
+
+How, series c (orbit_throughput.py with throughput_series.sh; build
+ddd1934): the same viewport and scene, timed as a user drives it. One
+frame per step, with the event loop running between steps. The time is
+taken over the whole orbit of 40 steps, so a GPU frame drawing while the
+CPU turns the next step counts as overlap. Then 40 frames of the overlay
+only, as when the cursor moves. Same three modes, three rounds, ms:
+
+                          gpu      image    cpu
+  Orbit, per step       158.88   106.70   106.40
+  Cursor, per frame      51.49    16.78     7.22
+
+  Rounds, the orbit: gpu 158.93 / 158.88 / 158.42; image 105.44 /
+  106.70 / 106.87; cpu 105.73 / 106.40 / 107.52. The cursor: gpu 49.54 /
+  52.21 / 51.49; image 16.52 / 16.78 / 17.00; cpu 7.09 / 7.22 / 7.39.
+
+  The image mode's 16.8 ms per cursor frame is the 60 Hz display:
+  presented frames wait for the vertical blank, and one call alone takes
+  4.5 ms (series b). The CPU paints Qt's widget without waiting.
+
+  With the CPU's picture, a Shaded orbit step on this card is 158.9 ->
+  106.7 ms (**0.67**), level with the CPU alone. A cursor frame is
+  51.5 -> 16.8 ms (one display frame).
+
+The bench, three runs of the child process, ms:
+
+  ddd1934 (vertices unchanged between frames):  GPU 45.7 / 45.4 / 45.4,
+                                                CPU 40.8 / 46.1 / 42.2
+  254004f (vertices rebuilt every frame):       GPU 210.1 / 200.3 / 209.0,
+                                                CPU 46.6 / 40.8 / 41.5
+
+  An earlier version at 38fafaa, on 64 solids, chose the GPU (GPU 12.9 /
+  13.0 / 15.5, CPU 17.7 / 19.2 / 17.9). That is the wrong answer for 400.
+  At ddd1934, with frames where nothing changed, the two were level, and
+  the answer could change from run to run. At 254004f each frame costs
+  the card what an orbit step costs it. The CPU wins by more than four
+  times in every run, so Automatic chooses the CPU on this card. Between
+  ddd1934 and 254004f only the bench and its test changed; the viewport
+  measured in series b and c is the same.
+
+Method caveat: series b times each repaint alone, back to back. A GPU
+frame is asynchronous, so a call can return before the card finishes
+and the next call waits for it. Series b's 89-90 ms for a GPU frame
+after a turn, and gpu-shaded-upload.txt's 88.2 ms "frame unchanged",
+include such waits. Series c, timed over a whole orbit, is the
+reliable comparison. Its GPU figures, 158.9 ms a step and 51.5 ms a
+cursor frame, agree with series b's 151.4 and 50.4 to within 5 per cent.
+
+Tests on the GT 730, one at a time, no trap:
+- the_gpu_shows_the_cpus_image_as_it_is (arq-render): pixel for pixel,
+  the overlay over it, drawn again without an upload;
+- the_bench_times_the_card_and_the_cpu_on_the_same_scene;
+- test_the_cpus_shaded_picture_is_presented_by_the_gpu: a real window.
+  The middle of the view is the CPU's picture exactly, and stays so
+  after the overlay is drawn again. With the GPU shading instead, the
+  test fails (5074 pixels differ there);
+- all of tests/python/test_viewport_gpu.py.
+
+Harnesses (floor-measure/scripts, SHA-256):
+  b838813f3749f4cd3bf680a8a8925bfe8d8ec0c39400c122b7638ade5e0fef9c  orbit_shaded_image.py
+  b8da126fb91f015c00f3ae88da16b1c58f535855012b4eed6d79f90f82cdc87f  orbit_image_series.sh
+  6b22ce71c73d4e4e0db68b7d50c124c56765f3904a77ab9c1e3608e934a0d3be  shaded_image_run_b.sh
+  b711a882546fa0ccae92a1e7b801b5e69386307def5d3c7b55040ee4cc90dbdd  orbit_throughput.py
+  450dff51d273106dbb2f61a305cb3502559f31e6d2fe6f2d05b1d215196e178b  throughput_series.sh

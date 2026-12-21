@@ -179,6 +179,22 @@ async fn adapters(backend: GpuBackend) -> Result<Vec<wgpu::Adapter>, String> {
         .await)
 }
 
+/// The `index`-th adapter of [`list_gpu_adapters`], or the one `backend`
+/// prefers when it is None, for offscreen work.
+pub(crate) async fn offscreen_adapter_at(
+    backend: GpuBackend,
+    index: Option<usize>,
+) -> Result<wgpu::Adapter, String> {
+    match index {
+        None => offscreen_adapter(backend).await,
+        Some(index) => adapters(backend)
+            .await?
+            .into_iter()
+            .nth(index)
+            .ok_or_else(|| format!("{} has no adapter {index}", backend.name())),
+    }
+}
+
 /// The adapter `backend` prefers for offscreen work: the discrete card
 /// where there are two (high performance, maintainer 2026-11-10), the one
 /// the probe checks and the offscreen renderer draws with.
