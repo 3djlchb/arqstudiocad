@@ -1492,16 +1492,18 @@ fn local_autocad_drawings_name_autocad() {
 
 /// LibreDWG's `example_2000.dwg` keeps six dimensions associative to one
 /// closed polyline, as AutoCAD writes them (snaps 1 and 13, the segment
-/// by its GS marker; ADR 0059 D4): the four linear ones follow it when it
-/// moves, its angular and radial ones are kept as stored, not followed
-/// yet.
+/// by its GS marker; ADR 0059 D4): the four linear ones and the angular
+/// one between two of its segments (delivery 6b, its four slots those of
+/// ObjectARX's `dbdimassoc.h`, its first segment's start and end, then
+/// the second's) follow it when it moves; its ordinate one, and the arc
+/// length one of an arc, are kept as stored.
 #[test]
 #[ignore = "needs the regression drawings: uv run python tools/fetch_codec_samples.py"]
 fn codec_associative_dimensions_follow_their_polyline() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/corpus/libredwg");
     let mut cad = CadDocument::open(root.join("example_2000.dwg")).expect("example");
-    let followed: [EntityId; 4] = [0x467, 0x47F, 0x497, 0x4AF];
-    let kept: [EntityId; 3] = [0x399, 0x43B, 0x453];
+    let followed: [EntityId; 5] = [0x467, 0x47F, 0x497, 0x4AF, 0x43B];
+    let kept: [EntityId; 2] = [0x399, 0x453];
     for id in followed {
         assert!(cad.document().is_associative(id), "{id:#x} followed");
     }

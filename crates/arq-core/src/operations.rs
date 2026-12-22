@@ -8,10 +8,10 @@
 use std::collections::BTreeMap;
 
 use arq_document::{
-    BlockData, BlockDefinition, BlockObjects, ChangeSet, ClashChoice, Color, Combined, Currencies,
-    DimensionProperty, DimensionSpec, Document, DocumentError, Entity, EntityId, Extruded, LayerId,
-    LinetypeDefinition, MatchSettings, PlanGeometry, PolylineStyle, RadialDimensionSpec, Revolved,
-    Units,
+    AngularDimensionSpec, BlockData, BlockDefinition, BlockObjects, ChangeSet, ClashChoice, Color,
+    Combined, Currencies, DimensionProperty, DimensionSpec, Document, DocumentError, Entity,
+    EntityId, Extruded, LayerId, LinetypeDefinition, MatchSettings, PlanGeometry, PolylineStyle,
+    RadialDimensionSpec, Revolved, Units,
 };
 use arq_geometry::{
     Arc, Chain, Circle, CrossingArea, Ellipse, Geometry2, GeometryError, JoinPath, Line, Point2,
@@ -258,6 +258,33 @@ impl CadDocument {
         Ok((
             doc.radial_dimension_shapes(spec)?,
             doc.radial_dimension_text(spec)?,
+        ))
+    }
+
+    /// Makes the angular dimension `spec` describes (DIMANGULAR; ADR 0059
+    /// delivery 6b), as [`CadDocument::add_dimension`]; with DIMASSOC 2
+    /// associative by `anchors`, in the slots of AutoCAD's `AcDbDimAssoc`,
+    /// in the same undo step.
+    pub fn add_angular_dimension(
+        &mut self,
+        spec: &AngularDimensionSpec,
+        anchors: [Option<arq_document::DimensionAnchor>; 4],
+    ) -> CadResult<(Vec<EntityId>, ChangeSet)> {
+        self.transact("DIMANGULAR", |doc| {
+            Ok(doc.add_angular_dimension(spec, anchors)?)
+        })
+    }
+
+    /// What the angular dimension `spec` describes draws and its text: the
+    /// preview of DIMANGULAR. Changes nothing.
+    pub fn angular_dimension_preview(
+        &self,
+        spec: &AngularDimensionSpec,
+    ) -> CadResult<(Vec<arq_document::Shape>, Option<String>)> {
+        let doc = self.document();
+        Ok((
+            doc.angular_dimension_shapes(spec)?,
+            doc.angular_dimension_text(spec)?,
         ))
     }
 

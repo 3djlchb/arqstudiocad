@@ -84,6 +84,10 @@ pub use arq_document::{
     text_strokes,
 };
 pub use arq_document::{
+    AngularDimensionSpec, AngularMeasured, DIMENSION_ARROWS, DimensionAnchor, DimensionProperties,
+    DimensionProperty, DimensionSpec, RadialDimensionSpec,
+};
+pub use arq_document::{
     BlockData, BlockDefinition, BlockInfo, BlockObjects, ClashChoice, Color, Currencies, Currency,
     Document, DrawItem, Entity, EntityId, EntityStyle, FaceItem, Faces, FileFormat, Grip, GripKind,
     Layer, LayerId, LineStyle, LinetypeComplexContent, LinetypeComplexDefinition,
@@ -91,10 +95,6 @@ pub use arq_document::{
     MAX_TRANSPARENCY_PERCENT, MassProperties, MatchSettings, MeasureError, Money, PlanGeometry,
     PolylineStyle, RunPart, SecondMoments, Shaded, Shape, SolidMeasures, SpaceConic, SpaceItem,
     SpacePath, TextData, Transparency, TransparencySetting, Unmeasured, join_run,
-};
-pub use arq_document::{
-    DIMENSION_ARROWS, DimensionAnchor, DimensionProperties, DimensionProperty, DimensionSpec,
-    RadialDimensionSpec,
 };
 pub use arq_document::{DependencyGraph, DependencyGraphError, DependencyNode};
 pub use arq_document::{Thumbnail, ThumbnailFormat};

@@ -102,7 +102,7 @@ pub use combining::{Combination, Combined};
 pub use dependency_graph::{DependencyGraph, DependencyGraphError, DependencyNode};
 pub use dimension_assoc::DimensionAnchor;
 pub use dimension_properties::{DIMENSION_ARROWS, DimensionProperties, DimensionProperty};
-pub use dimensions::{DimensionSpec, RadialDimensionSpec};
+pub use dimensions::{AngularDimensionSpec, AngularMeasured, DimensionSpec, RadialDimensionSpec};
 pub use document::Document;
 pub use drawing::{
     CIRCLE_SEGMENTS, DrawItem, LineStyle, RunPart, Shape, SpaceConic, SpaceItem, SpacePath,

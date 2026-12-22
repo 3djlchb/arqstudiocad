@@ -910,7 +910,7 @@ class MainWindow(QMainWindow):
             self._draw_menu.addAction(self.command_actions[name])
         # Dimensions, as AutoCAD's classic Dimension menu (ADR 0059).
         self._dimension_menu = menu_bar.addMenu("")
-        for name in ("DIMLINEAR", "DIMALIGNED", "DIMRADIUS", "DIMDIAMETER"):
+        for name in ("DIMLINEAR", "DIMALIGNED", "DIMRADIUS", "DIMDIAMETER", "DIMANGULAR"):
             self._dimension_menu.addAction(self.command_actions[name])
         self._dimension_menu.addSeparator()
         self._dimension_menu.addAction(self.command_actions["DIMCENTER"])

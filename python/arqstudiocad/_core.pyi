@@ -728,6 +728,25 @@ class CadDocument:
         text: str | None = None,
         text_angle: float | None = None,
     ) -> str | None: ...
+    def add_angular_dimension(
+        self,
+        points: Sequence[_PointLike],
+        location: _PointLike,
+        lines: bool = False,
+        quadrant: _PointLike | None = None,
+        text: str | None = None,
+        text_angle: float | None = None,
+        anchors: Sequence[tuple[str, int | None] | None] | None = None,
+    ) -> tuple[list[int], CadChangeSet]: ...
+    def angular_dimension_text(
+        self,
+        points: Sequence[_PointLike],
+        location: _PointLike,
+        lines: bool = False,
+        quadrant: _PointLike | None = None,
+        text: str | None = None,
+        text_angle: float | None = None,
+    ) -> str | None: ...
     def add_center_mark(self, entity_id: int) -> tuple[list[int], CadChangeSet]: ...
     def add_circle(self, center: _PointLike, radius: float) -> tuple[int, CadChangeSet]: ...
     def add_ellipse(self, ellipse: CadEllipse) -> tuple[int, CadChangeSet]: ...
@@ -1500,6 +1519,15 @@ class CadView:
         radius: float,
         location: _PointLike,
         diameter: bool = False,
+        text: str | None = None,
+        text_angle: float | None = None,
+    ) -> list[list[_Point]]: ...
+    def angular_dimension_outlines(
+        self,
+        points: Sequence[_PointLike],
+        location: _PointLike,
+        lines: bool = False,
+        quadrant: _PointLike | None = None,
         text: str | None = None,
         text_angle: float | None = None,
     ) -> list[list[_Point]]: ...

@@ -1733,6 +1733,71 @@ impl CadDocument {
             .py()
     }
 
+    /// Makes an angular dimension (DIMANGULAR; ADR 0059 delivery 6b) with
+    /// the current dimension style on the current layer: when `lines`, the
+    /// angle between the line through `points[0]` and `points[1]` and the
+    /// one through `points[2]` and `points[3]`; otherwise the angle at
+    /// `points[0]` from `points[1]` to `points[2]`. Its arc goes through
+    /// `location` over the sector that holds it; with `quadrant`, over the
+    /// sector that holds that point, its text at `location` when outside.
+    /// `text` and `text_angle` as [`add_dimension`]'s. With DIMASSOC 2 it
+    /// is associative by `anchors`, one for each point, in its order: the
+    /// snap key it was picked with and the object picked, or None. Returns
+    /// what it added: one dimension, or its parts with DIMASSOC 0.
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (points, location, lines = false, quadrant = None, text = None, text_angle = None, anchors = None))]
+    fn add_angular_dimension(
+        &self,
+        points: Vec<PyPoint>,
+        location: PyPoint,
+        lines: bool,
+        quadrant: Option<PyPoint>,
+        text: Option<String>,
+        text_angle: Option<f64>,
+        anchors: Option<Vec<Option<PickedAnchor>>>,
+    ) -> PyResult<(Vec<EntityId>, CadChangeSet)> {
+        let spec = angular_spec(&points, location, lines, quadrant, text, text_angle)?;
+        let given = anchors.unwrap_or_default();
+        if given.len() > points.len() {
+            return Err(PyValueError::new_err("one anchor at most for each point"));
+        }
+        let mut by_point: [Option<arq_core::DimensionAnchor>; 4] = [None; 4];
+        for (slot, anchor) in by_point.iter_mut().zip(given) {
+            let Some((key, entity)) = anchor else {
+                continue;
+            };
+            if let [snap] = snap_kinds(&[key])?[..] {
+                *slot = Some(arq_core::DimensionAnchor { snap, entity });
+            }
+        }
+        // AutoCAD's slots: by three points, the first and second, then the
+        // vertex.
+        let slots = if lines {
+            by_point
+        } else {
+            [by_point[1], by_point[2], by_point[0], None]
+        };
+        self.edit(|cad| cad.add_angular_dimension(&spec, slots))
+            .map(|(ids, changes)| (ids, CadChangeSet(changes)))
+    }
+
+    /// The text the dimension of [`add_angular_dimension`]'s arguments
+    /// would show; None when hidden. Changes nothing.
+    #[pyo3(signature = (points, location, lines = false, quadrant = None, text = None, text_angle = None))]
+    fn angular_dimension_text(
+        &self,
+        points: Vec<PyPoint>,
+        location: PyPoint,
+        lines: bool,
+        quadrant: Option<PyPoint>,
+        text: Option<String>,
+        text_angle: Option<f64>,
+    ) -> PyResult<Option<String>> {
+        let spec = angular_spec(&points, location, lines, quadrant, text, text_angle)?;
+        self.read(|cad| cad.angular_dimension_preview(&spec).map(|(_, text)| text))?
+            .py()
+    }
+
     /// Marks the center of arc or circle `entity_id` (DIMCENTER) with the
     /// current dimension style's DIMCEN: the lines it drew, none for 0.
     fn add_center_mark(&self, entity_id: EntityId) -> PyResult<(Vec<EntityId>, CadChangeSet)> {
@@ -2697,6 +2762,45 @@ pub(crate) fn dimension_spec(
 
 /// The radius or diameter DIMRADIUS and DIMDIAMETER describe, from
 /// Python's arguments.
+/// How a point was picked, from Python: its snap key and the object
+/// picked, if one was.
+type PickedAnchor = (String, Option<EntityId>);
+
+/// The angular dimension of `add_angular_dimension`'s arguments: four
+/// points by two lines, three by a vertex and two points.
+pub(crate) fn angular_spec(
+    points: &[PyPoint],
+    location: PyPoint,
+    lines: bool,
+    quadrant: Option<PyPoint>,
+    text: Option<String>,
+    text_angle: Option<f64>,
+) -> PyResult<arq_core::AngularDimensionSpec> {
+    let measured = match (lines, points) {
+        (true, [a1, a2, b1, b2]) => arq_core::AngularMeasured::Lines {
+            first: [a1.0, a2.0],
+            second: [b1.0, b2.0],
+        },
+        (false, [vertex, first, second]) => arq_core::AngularMeasured::Points {
+            vertex: vertex.0,
+            first: first.0,
+            second: second.0,
+        },
+        _ => {
+            return Err(PyValueError::new_err(
+                "an angle takes four points by two lines, three by a vertex",
+            ));
+        }
+    };
+    Ok(arq_core::AngularDimensionSpec {
+        measured,
+        location: location.0,
+        quadrant: quadrant.map(|q| q.0),
+        text,
+        text_angle,
+    })
+}
+
 pub(crate) fn radial_spec(
     center: PyPoint,
     radius: f64,

@@ -72,6 +72,130 @@ fn flat(v: Vector3) -> Vector3 {
     Vector3::new(v.x, v.y, 0.0)
 }
 
+/// Where the line through `a1` and `a2` meets the one through `b1` and
+/// `b2`; `None` for parallel lines or a line of no length.
+pub(super) fn meeting(a1: Vector3, a2: Vector3, b1: Vector3, b2: Vector3) -> Option<Vector3> {
+    let (da, db) = (flat(a2 - a1), flat(b2 - b1));
+    if da.length() <= 1e-12 || db.length() <= 1e-12 {
+        return None;
+    }
+    let (da, db) = (da.normalize(), db.normalize());
+    let det = da.x * db.y - da.y * db.x;
+    if det.abs() <= 1e-12 {
+        return None; // parallel: no vertex
+    }
+    let w = b1 - a1;
+    let t = (w.x * db.y - w.y * db.x) / det;
+    Some(Vector3::new(a1.x + da.x * t, a1.y + da.y * t, a1.z))
+}
+
+/// Where the arc of angular dimension `dim` passes: its definition point.
+fn arc_point(dim: &Dimension) -> Option<Vector3> {
+    match dim {
+        Dimension::Angular3Pt(d) => Some(d.definition_point),
+        Dimension::Angular2Ln(d) => Some(d.dimension_arc),
+        _ => None,
+    }
+}
+
+/// Whether `p` lies in the sector angular dimension `dim` measures.
+pub(super) fn contains(dim: &Dimension, p: Vector3) -> bool {
+    angular(dim).is_some_and(|g| {
+        let toward = flat(p - g.vertex);
+        toward.length() > 1e-12 && ccw(g.start, angle_of(toward)) <= g.sweep
+    })
+}
+
+/// Angular dimension `dim` with its measured points moved to `moved`, in
+/// the slots of AutoCAD's `AcDbDimAssoc` (ObjectARX's `dbdimassoc.h`): by
+/// two lines, the first line's start and end, then the second's; by three
+/// points, the first and second points, then the vertex. Its arc keeps its
+/// radius and its place across the sector, from where the sector starts;
+/// a text the user put moves with the vertex. `None` when the points no
+/// longer make an angle.
+pub(super) fn followed(dim: &Dimension, moved: [Option<Vector3>; 4]) -> Option<Dimension> {
+    let old = angular(dim)?;
+    let across = ccw(old.start, angle_of(flat(arc_point(dim)? - old.vertex))) / old.sweep;
+    let mut new = dim.clone();
+    let set = |p: &mut Vector3, m: Option<Vector3>| {
+        if let Some(m) = m {
+            *p = Vector3::new(m.x, m.y, p.z);
+        }
+    };
+    let ray = |angle: f64| Vector3::new(angle.cos(), angle.sin(), 0.0);
+    let (vertex, start, end) = match &mut new {
+        Dimension::Angular3Pt(d) => {
+            set(&mut d.first_point, moved[0]);
+            set(&mut d.second_point, moved[1]);
+            set(&mut d.angle_vertex, moved[2]);
+            let v = d.angle_vertex;
+            let (from, to) = if old.second == 1 {
+                (d.first_point, d.second_point)
+            } else {
+                (d.second_point, d.first_point)
+            };
+            if flat(from - v).length() <= 1e-12 || flat(to - v).length() <= 1e-12 {
+                return None;
+            }
+            (v, angle_of(from - v), angle_of(to - v))
+        }
+        Dimension::Angular2Ln(d) => {
+            let was = [
+                flat(d.second_point - d.first_point),
+                flat(d.definition_point - d.angle_vertex),
+            ];
+            set(&mut d.first_point, moved[0]);
+            set(&mut d.second_point, moved[1]);
+            set(&mut d.angle_vertex, moved[2]);
+            set(&mut d.definition_point, moved[3]);
+            d.base.definition_point = d.definition_point;
+            let v = meeting(
+                d.first_point,
+                d.second_point,
+                d.angle_vertex,
+                d.definition_point,
+            )?;
+            let now = [
+                flat(d.second_point - d.first_point),
+                flat(d.definition_point - d.angle_vertex),
+            ];
+            // Each end's half of its line, kept: the same way along it.
+            let (first, last) = if old.second == 1 { (0, 1) } else { (1, 0) };
+            let half = |line: usize, angle: f64| {
+                if was[line].dot(&ray(angle)) < 0.0 {
+                    now[line] * -1.0
+                } else {
+                    now[line]
+                }
+            };
+            let from = half(first, old.start);
+            let to = half(last, old.start + old.sweep);
+            (v, angle_of(from), angle_of(to))
+        }
+        _ => return None,
+    };
+    let sweep = ccw(start, end);
+    if sweep <= 1e-12 {
+        return None;
+    }
+    let q = vertex + ray(start + across * sweep) * old.radius;
+    let shift = vertex - old.vertex;
+    match &mut new {
+        Dimension::Angular3Pt(d) => {
+            d.definition_point = q;
+            d.base.definition_point = q;
+        }
+        Dimension::Angular2Ln(d) => d.dimension_arc = q,
+        _ => return None,
+    }
+    let base = new.base_mut();
+    if base.text_user_positioned {
+        base.text_middle_point = base.text_middle_point + shift;
+    }
+    angular(&new)?;
+    Some(new)
+}
+
 /// `dim` as an angular dimension the generator draws, or `None` for
 /// another kind or one whose points make no angle.
 pub(super) fn angular(dim: &Dimension) -> Option<Angular> {
@@ -107,12 +231,7 @@ pub(super) fn angular(dim: &Dimension) -> Option<Angular> {
             }
             let (da, db) = (da.normalize(), db.normalize());
             let det = da.x * db.y - da.y * db.x;
-            if det.abs() <= 1e-12 {
-                return None; // parallel: no vertex
-            }
-            let w = b1 - a1;
-            let t = (w.x * db.y - w.y * db.x) / det;
-            let v = Vector3::new(a1.x + da.x * t, a1.y + da.y * t, a1.z);
+            let v = meeting(a1, a2, b1, b2)?;
             let toward = flat(q - v);
             if toward.length() <= 1e-12 {
                 return None;
@@ -419,6 +538,24 @@ impl Builder<'_> {
             let off = (toward.length() - r).abs();
             let on_arc = off <= across + gap + 1e-9 * (1.0 + r);
             let (half, gap_angle) = (half / r, gap / r);
+            if g.text_at.is_some() && !text_in && !centred && follows {
+                // A text the user put outside (DIMANGULAR's Quadrant): the
+                // arc runs on to it, a gap past its far end, as a linear
+                // dimension's line does.
+                let reach = angle + half + gap_angle;
+                let back = angle - half - gap_angle;
+                if angle > sweep {
+                    match pieces.iter_mut().find(|p| !arrows_in && p.0 >= sweep) {
+                        Some(p) => p.1 = p.1.max(reach),
+                        None => pieces.push((sweep, reach)),
+                    }
+                } else if angle < 0.0 {
+                    match pieces.iter_mut().find(|p| !arrows_in && p.1 <= 0.0) {
+                        Some(p) => p.0 = p.0.min(back),
+                        None => pieces.push((back, 0.0)),
+                    }
+                }
+            }
             if landing.is_some() && arrows_in {
                 pieces.push((past.min(run_on), past.max(run_on)));
             }

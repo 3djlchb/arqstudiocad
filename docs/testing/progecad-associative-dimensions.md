@@ -54,6 +54,38 @@ Attach the observations to the delivery 4b pull request, or to a later
 one, from the Windows agent. Only this synthetic drawing may be shared
 through GitHub, with the maintainer's approval.
 
+## Angular dimensions (delivery 6b)
+
+`DIMANGULAR` writes its `AcDbDimAssoc` in the slots ObjectARX's
+`dbdimassoc.h` names: by two lines, slots 0–3 the first line's start
+and end and the second line's start and end, as LibreDWG's
+`example_2000.dwg` (saved by AutoCAD) writes one; by three points,
+slots 0–2 the first point, the second point and the vertex, for which
+no AutoCAD sample was found. Check both
+ProgeCAD and, if one is at hand, AutoCAD (a trial or a viewer that
+reports associativity), here first, then there:
+
+1. `LINE` (0,0) to (100,0) and (0,0) to (70,70). `DIMANGULAR`, pick the
+   two lines, place the arc at (60,20).
+2. `ARC` center (300,0), radius 50, from 0° to 120°. `DIMANGULAR`, pick
+   the arc, place the arc at (300,70).
+3. `CIRCLE` center (500,0), radius 40. `DIMANGULAR`, pick the circle at
+   its right quadrant, then its top quadrant with the QUA snap off and
+   END off (a point typed: `500,40`), place the arc at (530,30).
+4. `LINE` (700,0) to (800,0). `DIMANGULAR`, Enter, vertex on the line's
+   start (END), first point on its end (END), second point typed
+   `700,100`, then `Q`, quadrant `710,10`, place the text at `650,0`.
+5. Here: Properties says Associative Yes for 1–4; `ROTATE` the second
+   line of 1 about (0,0) by 20°, `STRETCH` the arc of 2 to 150°, `MOVE`
+   the circle of 3 and the line of 4: each angle follows. `UNDO`.
+6. Save as DWG 2018, DWG 2000 and DXF 2018; in ProgeCAD, as above:
+   `AUDIT`, associative or not, the same edits, then save there and
+   reopen here.
+
+If ProgeCAD or AutoCAD reads the slots in another order (a dimension
+jumping to other points when its object moves), record which point went
+where: the slots are then to change, in a pull request of their own.
+
 ## Observations
 
 Pending.

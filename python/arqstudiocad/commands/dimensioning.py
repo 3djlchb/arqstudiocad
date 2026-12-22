@@ -4,7 +4,10 @@ where the dimension line goes, the dimension following the cursor; its
 text, the text's angle and, for DIMLINEAR, the line's direction changed
 on the way. DIMRADIUS and DIMDIAMETER (delivery 5b): an arc or a circle,
 then where the text goes; DIMCENTER marks an arc's or a circle's center.
-The dimension, its block and its text are the core's."""
+DIMANGULAR (delivery 6b): an arc, a circle, two lines or three points,
+then where its arc goes, the sector the cursor is in measured unless the
+Quadrant option fixed it. The dimension, its block and its text are the
+core's."""
 
 import math
 from collections.abc import Generator
@@ -29,7 +32,7 @@ from arqstudiocad.core import (
     InvalidGeometryError,
     InvalidOperationError,
 )
-from arqstudiocad.dimensions import DimensionShape, RadialShape, rotation
+from arqstudiocad.dimensions import AngularShape, DimensionShape, RadialShape, rotation
 from arqstudiocad.events import Drag
 from arqstudiocad.i18n import tr
 
@@ -241,6 +244,121 @@ def _arc_or_circle(
         ctx.message(tr("Select an arc or a circle."))
 
 
+type Anchor = tuple[str, int | None] | None
+
+
+def dimangular(ctx: CommandContext) -> CommandScript:
+    """The angle of an arc, of two points on a circle, between two lines,
+    or at a vertex between two points, as AutoCAD's DIMANGULAR; associative
+    to what was picked (ADR 0059 delivery 6b)."""
+    document = ctx.document()
+    if not _in_plan(ctx, document, "DIMANGULAR"):
+        return
+    shape, anchors = yield from _angle_measured(ctx, document)
+    options = [Option("T", tr("Text")), Option("A", tr("Angle")), Option("Q", tr("Quadrant"))]
+    while True:
+        answer = yield ctx.point(
+            tr("Specify dimension arc line location"),
+            options=options,
+            drag=Drag("angular_dimension", band=False, angular=shape),
+        )
+        if isinstance(answer, tuple):
+            break
+        if answer == "T":
+            text = yield ctx.ask(tr("Enter dimension text"), optional=True)
+            shape = replace(shape, text=text or None)
+        elif answer == "A":
+            angle = yield ctx.angle(tr("Specify angle of dimension text"), base=None)
+            shape = replace(shape, text_angle=_angle(angle))
+        elif answer == "Q":
+            quadrant = yield ctx.point(
+                tr("Specify quadrant"),
+                drag=Drag("angular_dimension", band=False, angular=shape),
+            )
+            assert isinstance(quadrant, tuple)
+            shape = replace(shape, quadrant=quadrant)
+    at: Point = answer
+    arguments = (shape.points, at, shape.lines, shape.quadrant, shape.text, shape.text_angle)
+    try:
+        measured = document.angular_dimension_text(*arguments)
+        _, changes = document.add_angular_dimension(*arguments, anchors=anchors)
+    except (InvalidGeometryError, InvalidOperationError) as error:
+        message = tr("That dimension cannot be made: {error}", error=error)
+        raise CommandCancelledError(message) from error
+    ctx.session.report(document, changes)
+    if measured is not None:
+        ctx.message(tr("Dimension text = {text}", text=measured))
+
+
+def _angle_measured(
+    ctx: CommandContext, document: CadDocument
+) -> Generator[Prompt | Background, Any, tuple[AngularShape, list[Anchor]]]:
+    """What DIMANGULAR measures, as AutoCAD asks it, and what each of its
+    points was picked by: an arc (its center and ends), a circle (its
+    center, the point picked on it and a second point), two lines, or,
+    with Enter, a vertex and two points."""
+    while True:
+        picked = yield ctx.entity(
+            tr("Select arc, circle, line, or <specify vertex>"), optional=True
+        )
+        if picked is None:
+            return (yield from _three_points(ctx))
+        assert isinstance(picked, Picked)
+        entity = picked.entity_id
+        geometry = document.get_entity(entity).geometry
+        if isinstance(geometry, CadArc):
+            points = (geometry.center, geometry.start_point, geometry.end_point)
+            return AngularShape(points), [("CEN", entity), ("END", entity), ("END", entity)]
+        if isinstance(geometry, CadCircle):
+            second = yield ctx.point(tr("Specify second angle endpoint"), base=geometry.center)
+            assert isinstance(second, tuple)
+            points = (geometry.center, picked.point, second)
+            return AngularShape(points), [("CEN", entity), None, _snapped(ctx)]
+        if isinstance(geometry, CadLine):
+            other = yield from _second_line(ctx, document, entity)
+            line = document.get_entity(other).geometry
+            assert isinstance(line, CadLine)
+            ends: list[Anchor] = [("END", entity), ("END", entity), ("END", other), ("END", other)]
+            shape = AngularShape((geometry.start, geometry.end, line.start, line.end), lines=True)
+            return shape, ends
+        ctx.message(tr("Select an arc, a circle or a line."))
+
+
+def _second_line(
+    ctx: CommandContext, document: CadDocument, first: int
+) -> Generator[Prompt | Background, Any, int]:
+    """The second line of a two-line angle, not parallel to the first."""
+    while True:
+        picked = yield ctx.entity(tr("Select second line"))
+        assert isinstance(picked, Picked)
+        if picked.entity_id != first and isinstance(
+            document.get_entity(picked.entity_id).geometry, CadLine
+        ):
+            return picked.entity_id
+        ctx.message(tr("Select another line."))
+
+
+def _three_points(
+    ctx: CommandContext,
+) -> Generator[Prompt | Background, Any, tuple[AngularShape, list[Anchor]]]:
+    """A vertex and a point on each side, each by its object snap."""
+    vertex = yield ctx.point(tr("Specify angle vertex"))
+    assert isinstance(vertex, tuple)
+    anchors = [_snapped(ctx)]
+    first = yield ctx.point(tr("Specify first angle endpoint"), base=vertex)
+    assert isinstance(first, tuple)
+    anchors.append(_snapped(ctx))
+    second = yield ctx.point(tr("Specify second angle endpoint"), base=vertex)
+    assert isinstance(second, tuple)
+    anchors.append(_snapped(ctx))
+    return AngularShape((vertex, first, second)), anchors
+
+
+def _snapped(ctx: CommandContext) -> Anchor:
+    """The object snap the last point was picked with, for it to follow."""
+    return None if ctx.snapped is None else (ctx.snapped, None)
+
+
 def dimassoc(ctx: CommandContext) -> CommandScript:
     """DIMASSOC (ADR 0059 D4), as AutoCAD's system variable, kept in the
     drawing: 2 makes dimensions associative, 1 non-associative, 0 exploded.
@@ -264,3 +382,4 @@ DIMASSOC_COMMAND = Command("DIMASSOC", dimassoc)
 DIMRADIUS_COMMAND = Command("DIMRADIUS", dimradius, ("DRA",))
 DIMDIAMETER_COMMAND = Command("DIMDIAMETER", dimdiameter, ("DDI",))
 DIMCENTER_COMMAND = Command("DIMCENTER", dimcenter, ("DCE",))
+DIMANGULAR_COMMAND = Command("DIMANGULAR", dimangular, ("DAN",))

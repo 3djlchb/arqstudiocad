@@ -476,7 +476,35 @@ the same help. System variables keep their English names, as in AutoCAD
      are not as wide as AutoCAD's font's. Angular dimensions are now
      made again when moved, turned, scaled, mirrored or exploded, as the
      linear ones;
-   - 6b: `DIMANGULAR`, associative from the start;
+   - 6b: `DIMANGULAR` (`ACOANGULO`, alias `DAN`), as AutoCAD's: "Select
+     arc, circle, line, or <specify vertex>". An arc gives its center as
+     the vertex and its ends as the points; a circle its center and the
+     point it was picked at, then a second point; a line asks for a
+     second line; Enter asks for the vertex and the two points. Then the
+     arc's place, the dimension following the cursor over the sector
+     the cursor is in, with Text, Angle and Quadrant (maintainer,
+     2026-12-21): Quadrant fixes the sector measured, the arc at the
+     place's distance from the vertex, and a place outside it holds the
+     text, the arc running on to it. "Dimension text =" is said when it
+     is made. Associative from the start (maintainer, 2026-12-21: as
+     the SDK says), its references in the slots of ObjectARX's
+     `dbdimassoc.h`: by two lines the first line's start and end, then
+     the second's (`kXline1Start`, `kXline1End`, `kXline2Start`,
+     `kXline2End`); by three points the first and second points, then
+     the vertex (`kXline1Point`, `kXline2Point`, `kVertexPoint`); an arc
+     by its ends and its center, a circle by its center and the second
+     point's snap, three points by their snaps. LibreDWG's
+     `example_2000.dwg`, saved by AutoCAD, holds one between two
+     segments of a polyline written in that order, and it now follows
+     the polyline; the same drawing's arc length dimension writes its
+     arc's start (snap 13), end and center (its point zero) in slots 0,
+     1 and 2, as ours of an arc. The three-point slots have no AutoCAD
+     sample yet, so ProgeCAD's and AutoCAD's reading of these is
+     [listed](../../testing/progecad-associative-dimensions.md) for the
+     Windows laptop. It follows its objects as the linear ones,
+     the arc keeping its radius and its place across the sector, a text
+     put by the user moving with the vertex; lines made parallel leave
+     it as it was, no longer associative;
    - 6c: their grips, STRETCH and Properties.
 7. **Baseline and continued.**
 8. **The Dimension Style Manager.**
