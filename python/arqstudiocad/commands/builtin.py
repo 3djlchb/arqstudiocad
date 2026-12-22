@@ -30,6 +30,7 @@ from arqstudiocad.commands.budget import BUDGET_COMMANDS
 from arqstudiocad.commands.corners import CORNER_COMMANDS
 from arqstudiocad.commands.dimensioning import (
     DIMALIGNED_COMMAND,
+    DIMANGULAR_COMMAND,
     DIMASSOC_COMMAND,
     DIMCENTER_COMMAND,
     DIMDIAMETER_COMMAND,
@@ -554,6 +555,7 @@ def builtin_registry() -> CommandRegistry:
             DIMALIGNED_COMMAND,
             DIMRADIUS_COMMAND,
             DIMDIAMETER_COMMAND,
+            DIMANGULAR_COMMAND,
             DIMCENTER_COMMAND,
             DIMASSOC_COMMAND,
             *MODIFY_COMMANDS,

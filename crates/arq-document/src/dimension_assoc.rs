@@ -21,8 +21,11 @@
 //! Followed: linear (rotated) and aligned dimensions, the first two slots,
 //! one reference each, on lines, arcs, circles and lightweight polylines
 //! in the plan; radius and diameter dimensions by their arc's or circle's
-//! center, the second slot (delivery 5b). Anything else is kept as read,
-//! its dimension as stored.
+//! center, the second slot (delivery 5b); angular dimensions (delivery
+//! 6b) by the slots of ObjectARX's `dbdimassoc.h`: by two lines, the first
+//! line's start and end, then the second's; by three points, the first and
+//! second points, then the vertex. Anything else is kept as read, its
+//! dimension as stored.
 
 use std::collections::BTreeSet;
 
@@ -71,6 +74,19 @@ impl Evaluator for DimensionFollows {
                     && supported(cad, r)
                     && circle_of(cad, r.xrefs[0]).is_some());
         }
+        let one_each = |slots: &[&Vec<AssocDimensionReference>]| {
+            slots.iter().any(|slot| !slot.is_empty())
+                && slots
+                    .iter()
+                    .all(|slot| slot.len() <= 1 && slot.iter().all(|r| supported(cad, r)))
+        };
+        match d.as_ref() {
+            Dimension::Angular2Ln(_) => return one_each(&[first, second, third, fourth]),
+            Dimension::Angular3Pt(_) => {
+                return fourth.is_empty() && one_each(&[first, second, third]);
+            }
+            _ => {}
+        }
         let measured = matches!(d.as_ref(), Dimension::Linear(_) | Dimension::Aligned(_));
         measured
             && third.is_empty()
@@ -99,7 +115,7 @@ impl Evaluator for DimensionFollows {
             return Ok(follow_radial(cad, dim, &r, association, edited, touched));
         }
         let now = measured_points(dim);
-        let mut moved: [Option<Point2>; 2] = [None, None];
+        let mut moved: [Option<Point2>; 4] = [None; 4];
         for (slot, at) in now.iter().enumerate() {
             let Some(reference) = association.references[slot].first_mut() else {
                 continue;
@@ -125,7 +141,7 @@ impl Evaluator for DimensionFollows {
             moved[slot] = Some(found.point);
         }
         let original = association_of(cad, link.association);
-        if moved == [None, None] {
+        if moved == [None; 4] {
             return Ok(if original == Some(&association) {
                 Regenerated::Unchanged
             } else {
@@ -136,7 +152,19 @@ impl Evaluator for DimensionFollows {
             });
         }
         let mut followed = dim.clone();
-        if crate::dimension_edit::follow(&mut followed, moved[0], moved[1]).is_err() {
+        if matches!(
+            dim.as_ref(),
+            Dimension::Angular2Ln(_) | Dimension::Angular3Pt(_)
+        ) {
+            // Each point moved in the plan, at its height.
+            let z = dim.base().definition_point.z;
+            let lifted = moved.map(|p| p.map(|p| Vector3::new(p.x(), p.y(), z)));
+            match crate::dimension_block::angular_followed(dim, lifted) {
+                Some(d) => *followed = d,
+                // Its lines or points make no angle now, as AutoCAD's then.
+                None => return Ok(Regenerated::Dissociate),
+            }
+        } else if crate::dimension_edit::follow(&mut followed, moved[0], moved[1]).is_err() {
             // Its points met: it measures nothing, as AutoCAD's then.
             return Ok(Regenerated::Dissociate);
         }
@@ -237,15 +265,29 @@ fn association_of(cad: &CadDocument, handle: Handle) -> Option<&AssocDimensionAs
 
 /// A dimension's measured points, in plan: what its slots' references
 /// give.
-fn measured_points(dim: &Dimension) -> [Option<Point2>; 2] {
+fn measured_points(dim: &Dimension) -> [Option<Point2>; 4] {
     let plan = |v: Vector3| Point2::new(v.x, v.y).ok();
     match dim {
-        Dimension::Linear(l) => [plan(l.first_point), plan(l.second_point)],
-        Dimension::Aligned(a) => [plan(a.first_point), plan(a.second_point)],
+        Dimension::Linear(l) => [plan(l.first_point), plan(l.second_point), None, None],
+        Dimension::Aligned(a) => [plan(a.first_point), plan(a.second_point), None, None],
         // A radius's or diameter's center, which its arc or circle gives.
-        Dimension::Radius(r) => [None, plan(r.angle_vertex)],
-        Dimension::Diameter(d) => [None, plan(d.center())],
-        _ => [None, None],
+        Dimension::Radius(r) => [None, plan(r.angle_vertex), None, None],
+        Dimension::Diameter(d) => [None, plan(d.center()), None, None],
+        // kXline1Start, kXline1End, kXline2Start, kXline2End.
+        Dimension::Angular2Ln(a) => [
+            plan(a.first_point),
+            plan(a.second_point),
+            plan(a.angle_vertex),
+            plan(a.definition_point),
+        ],
+        // kXline1Point, kXline2Point, kVertexPoint.
+        Dimension::Angular3Pt(a) => [
+            plan(a.first_point),
+            plan(a.second_point),
+            plan(a.angle_vertex),
+            None,
+        ],
+        _ => [None; 4],
     }
 }
 
@@ -599,8 +641,8 @@ fn reference_at(
 }
 
 impl crate::Document {
-    /// Makes dimension `id` associative by `anchors`, its first and second
-    /// points' (ADR 0059 D4, delivery 4b), as AutoCAD writes it: an
+    /// Makes dimension `id` associative by `anchors`, one a slot (ADR 0059
+    /// D4, delivery 4b; the angular slots, delivery 6b), as AutoCAD writes it: an
     /// `AcDbDimAssoc` in the dimension's extension dictionary, its slots'
     /// mask, each reference's snap, object, segment and place, and the
     /// reactors that tie them. A point no object gives is left free; with
@@ -608,7 +650,7 @@ impl crate::Document {
     pub(crate) fn associate_dimension(
         &mut self,
         id: crate::EntityId,
-        anchors: [Option<DimensionAnchor>; 2],
+        anchors: &[Option<DimensionAnchor>],
     ) -> crate::DocumentResult<bool> {
         use acadrust::objects::{AssociativeData, AssociativeObject, ObjectType};
         let h = Handle::new(id);
@@ -617,17 +659,23 @@ impl crate::Document {
         };
         let points = measured_points(dim);
         let radial = matches!(dim.as_ref(), Dimension::Radius(_) | Dimension::Diameter(_));
+        let angular = matches!(
+            dim.as_ref(),
+            Dimension::Angular2Ln(_) | Dimension::Angular3Pt(_)
+        );
         let mut association = AssocDimensionAssociation {
             dimension: h,
             ..AssocDimensionAssociation::default()
         };
-        for (slot, anchor) in anchors.iter().enumerate() {
+        for (slot, anchor) in anchors.iter().enumerate().take(4) {
             let (Some(anchor), Some(point)) = (anchor, points[slot]) else {
                 continue;
             };
             if let Some(mut reference) = reference_at(self.cad(), *anchor, point) {
-                if radial {
-                    // A radial dimension's center, as AutoCAD writes it.
+                if radial || (angular && reference.osnap_type == CENTER) {
+                    // A radial dimension's center, an angle's vertex at a
+                    // center, as AutoCAD writes them (LibreDWG's
+                    // `example_2000.dwg`).
                     reference.osnap_point = Vector3::new(0.0, 0.0, 0.0);
                 }
                 association.associativity |= 1 << slot;

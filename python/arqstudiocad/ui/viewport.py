@@ -984,6 +984,7 @@ class Viewport(QWidget):
             "spline",
             "dimension",
             "radial_dimension",
+            "angular_dimension",
             "dimension_grip",
             "window",
             "crossing",
@@ -2629,6 +2630,16 @@ class Viewport(QWidget):
                     diameter=radial.diameter,
                     text=radial.text,
                     text_angle=radial.text_angle,
+                )
+            elif dragged.kind == "angular_dimension" and dragged.angular is not None:
+                angular = dragged.angular
+                paths = self.view.angular_dimension_outlines(
+                    angular.points,
+                    target,
+                    lines=angular.lines,
+                    quadrant=angular.quadrant,
+                    text=angular.text,
+                    text_angle=angular.text_angle,
                 )
             elif dragged.kind == "dimension" and dragged.dimension is not None:
                 shape = dragged.dimension

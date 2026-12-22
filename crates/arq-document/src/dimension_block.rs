@@ -239,6 +239,23 @@ pub(crate) fn angular_sweep(dim: &Dimension) -> Option<f64> {
     angular::angular(dim).map(|a| a.sweep)
 }
 
+/// Where the line through `a1` and `a2` meets the one through `b1` and
+/// `b2`, in the plan; `None` for parallel lines.
+pub(crate) fn lines_meet(a1: Vector3, a2: Vector3, b1: Vector3, b2: Vector3) -> Option<Vector3> {
+    angular::meeting(a1, a2, b1, b2)
+}
+
+/// Whether `p` lies in the sector angular dimension `dim` measures.
+pub(crate) fn angular_contains(dim: &Dimension, p: Vector3) -> bool {
+    angular::contains(dim, p)
+}
+
+/// Angular dimension `dim` following its objects: its measured points, in
+/// its association's slots, moved to `moved` (see `dimension_angular.rs`).
+pub(crate) fn angular_followed(dim: &Dimension, moved: [Option<Vector3>; 4]) -> Option<Dimension> {
+    angular::followed(dim, moved)
+}
+
 /// Whether `dim`'s text middle point is where its block draws the text:
 /// a linear one's always (a moved text the line follows sits where its
 /// style places it), an angular one's when the user did not place it. A

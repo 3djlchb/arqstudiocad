@@ -10,7 +10,8 @@
 //! would no longer agree.
 
 use acadrust::entities::{
-    Dimension, DimensionAligned, DimensionDiameter, DimensionLinear, DimensionRadius,
+    Dimension, DimensionAligned, DimensionAngular2Ln, DimensionAngular3Pt, DimensionDiameter,
+    DimensionLinear, DimensionRadius,
 };
 use acadrust::types::Vector3;
 use acadrust::{EntityType, Handle};
@@ -57,6 +58,48 @@ pub struct RadialDimensionSpec {
     pub radius: f64,
     /// Where the text goes.
     pub location: Point2,
+    /// The text instead of the measurement; `<>` stands for it, a single
+    /// space shows none.
+    pub text: Option<String>,
+    /// The text's angle, radians, when the user gave one.
+    pub text_angle: Option<f64>,
+}
+
+/// What an angular dimension measures (ADR 0059 delivery 6b).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum AngularMeasured {
+    /// The angle between two lines, each by its start and end.
+    Lines {
+        /// The first line's start and end.
+        first: [Point2; 2],
+        /// The second line's start and end.
+        second: [Point2; 2],
+    },
+    /// The angle at `vertex` from `first` to `second`: three points, an
+    /// arc (its center and ends) or a circle (its center and two points).
+    Points {
+        /// The angle's vertex.
+        vertex: Point2,
+        /// A point on the angle's first side.
+        first: Point2,
+        /// A point on the angle's second side.
+        second: Point2,
+    },
+}
+
+/// What DIMANGULAR makes (ADR 0059 delivery 6b): what it measures, where
+/// its arc goes, and its text. The arc goes through `location` over the
+/// sector that holds it; with `quadrant`, over the sector that holds that
+/// point instead, at `location`'s distance from the vertex, its text at
+/// `location` when that lies outside (AutoCAD's Quadrant option).
+#[derive(Clone, Debug, PartialEq)]
+pub struct AngularDimensionSpec {
+    /// What it measures.
+    pub measured: AngularMeasured,
+    /// Where the dimension arc goes.
+    pub location: Point2,
+    /// A point in the sector measured, when the user fixed it.
+    pub quadrant: Option<Point2>,
     /// The text instead of the measurement; `<>` stands for it, a single
     /// space shows none.
     pub text: Option<String>,
@@ -140,6 +183,75 @@ impl Document {
         Ok(self.styled(dim, spec.text.clone(), spec.text_angle))
     }
 
+    /// The angular dimension `spec` describes, as [`Self::dimension_of`].
+    fn angular_dimension_of(&self, spec: &AngularDimensionSpec) -> DocumentResult<Dimension> {
+        if !spec.text_angle.unwrap_or(0.0).is_finite() {
+            return Err(DocumentError::Geometry(
+                arq_geometry::GeometryError::NonFinite { what: "angle" },
+            ));
+        }
+        let v = |p: Point2| Vector3::new(p.x(), p.y(), 0.0);
+        let at = v(spec.location);
+        let no_angle =
+            || DocumentError::UnsupportedOperation("the lines or points make no angle".to_owned());
+        // The arc's point: toward the quadrant, else the location, at the
+        // location's distance from the vertex.
+        let arc = |vertex: Vector3| -> DocumentResult<Vector3> {
+            let toward = v(spec.quadrant.unwrap_or(spec.location)) - vertex;
+            let radius = (at - vertex).length();
+            if toward.length() <= 1e-12 || radius <= 1e-12 {
+                return Err(DocumentError::UnsupportedOperation(
+                    "the dimension arc cannot go through the vertex".to_owned(),
+                ));
+            }
+            Ok(vertex + toward.normalize() * radius)
+        };
+        let mut dim = match spec.measured {
+            AngularMeasured::Lines { first, second } => {
+                let (a1, a2, b1, b2) = (v(first[0]), v(first[1]), v(second[0]), v(second[1]));
+                let vertex =
+                    crate::dimension_block::lines_meet(a1, a2, b1, b2).ok_or_else(no_angle)?;
+                let mut d = DimensionAngular2Ln {
+                    first_point: a1,
+                    second_point: a2,
+                    angle_vertex: b1,
+                    definition_point: b2,
+                    dimension_arc: arc(vertex)?,
+                    ..DimensionAngular2Ln::default()
+                };
+                d.base.definition_point = b2;
+                Dimension::Angular2Ln(d)
+            }
+            AngularMeasured::Points {
+                vertex,
+                first,
+                second,
+            } => {
+                let vertex = v(vertex);
+                let q = arc(vertex)?;
+                let mut d = DimensionAngular3Pt {
+                    angle_vertex: vertex,
+                    first_point: v(first),
+                    second_point: v(second),
+                    definition_point: q,
+                    ..DimensionAngular3Pt::default()
+                };
+                d.base.definition_point = q;
+                Dimension::Angular3Pt(d)
+            }
+        };
+        if crate::dimension_block::angular_sweep(&dim).is_none() {
+            return Err(no_angle());
+        }
+        // Quadrant: a location outside the sector holds the text.
+        if spec.quadrant.is_some() && !crate::dimension_block::angular_contains(&dim, at) {
+            let base = dim.base_mut();
+            base.text_middle_point = at;
+            base.text_user_positioned = true;
+        }
+        Ok(self.styled(dim, spec.text.clone(), spec.text_angle))
+    }
+
     /// `dim` with the drawing's current dimension style, the current
     /// layer and properties, and its text.
     fn styled(&self, mut dim: Dimension, text: Option<String>, angle: Option<f64>) -> Dimension {
@@ -171,6 +283,24 @@ impl Document {
         spec: &RadialDimensionSpec,
     ) -> DocumentResult<Vec<Shape>> {
         Ok(self.preview_of(self.radial_dimension_of(spec)?))
+    }
+
+    /// What the angular dimension `spec` describes draws, for the preview
+    /// of DIMANGULAR, as [`Self::dimension_shapes`].
+    pub fn angular_dimension_shapes(
+        &self,
+        spec: &AngularDimensionSpec,
+    ) -> DocumentResult<Vec<Shape>> {
+        Ok(self.preview_of(self.angular_dimension_of(spec)?))
+    }
+
+    /// The text the angular dimension `spec` describes shows, as
+    /// [`Self::dimension_text`].
+    pub fn angular_dimension_text(
+        &self,
+        spec: &AngularDimensionSpec,
+    ) -> DocumentResult<Option<String>> {
+        Ok(self.text_of(&self.angular_dimension_of(spec)?))
     }
 
     fn preview_of(&self, dim: Dimension) -> Vec<Shape> {
@@ -228,7 +358,7 @@ impl Document {
             && self.cad().header.dimension_associativity == 2
             && anchors.iter().any(Option::is_some)
         {
-            self.associate_dimension(id, anchors)?;
+            self.associate_dimension(id, &anchors)?;
         }
         Ok(ids)
     }
@@ -250,7 +380,29 @@ impl Document {
                 snap: arq_geometry::snap::SnapKind::Center,
                 entity: Some(of),
             };
-            self.associate_dimension(*id, [None, Some(anchor)])?;
+            self.associate_dimension(*id, &[None, Some(anchor)])?;
+        }
+        Ok(ids)
+    }
+
+    /// Makes the angular dimension `spec` describes (DIMANGULAR, ADR 0059
+    /// delivery 6b), as [`Document::add_dimension`]; with DIMASSOC 2
+    /// associative by `anchors`, in the slots of AutoCAD's `AcDbDimAssoc`
+    /// (ObjectARX's `dbdimassoc.h`): by two lines, the first line's start
+    /// and end, then the second's; by three points, the first and second
+    /// points, then the vertex. A point no object gives is left free.
+    pub fn add_angular_dimension(
+        &mut self,
+        spec: &AngularDimensionSpec,
+        anchors: [Option<crate::DimensionAnchor>; 4],
+    ) -> DocumentResult<Vec<EntityId>> {
+        let dim = self.angular_dimension_of(spec)?;
+        let ids = self.insert_dimension(dim)?;
+        if let [id] = ids[..]
+            && self.cad().header.dimension_associativity == 2
+            && anchors.iter().any(Option::is_some)
+        {
+            self.associate_dimension(id, &anchors)?;
         }
         Ok(ids)
     }
@@ -547,3 +699,7 @@ mod tests;
 #[cfg(test)]
 #[path = "dimension_radial_made_tests.rs"]
 mod radial_made_tests;
+
+#[cfg(test)]
+#[path = "dimension_angular_made_tests.rs"]
+mod angular_made_tests;

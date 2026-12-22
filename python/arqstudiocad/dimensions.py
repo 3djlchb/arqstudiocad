@@ -1,4 +1,4 @@
-"""DIMLINEAR's, DIMALIGNED's, DIMRADIUS's and DIMDIAMETER's dimension from
+"""DIMLINEAR's, DIMALIGNED's, DIMRADIUS's, DIMDIAMETER's and DIMANGULAR's dimension from
 what their prompts gave, one computation shared by the commands and the
 viewport's preview (ADR 0059). The dimension itself, its block and its
 text, is the core's."""
@@ -39,6 +39,25 @@ class RadialShape:
     radius: float
     #: A diameter (DIMDIAMETER), else a radius.
     diameter: bool = False
+    #: The text instead of the measurement (``<>`` stands for it).
+    text: str | None = None
+    #: The text's angle, radians, when the user gave one.
+    text_angle: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class AngularShape:
+    """An angular dimension being placed (ADR 0059 delivery 6b): what it
+    measures and its options so far; the cursor gives where its arc goes,
+    over the sector that holds it unless the quadrant is fixed."""
+
+    #: Two lines' starts and ends when ``lines``, else the vertex and a
+    #: point on each side.
+    points: tuple[Point, ...]
+    #: By two lines, else by a vertex and two points.
+    lines: bool = False
+    #: A point in the sector measured, when the user fixed it (Quadrant).
+    quadrant: Point | None = None
     #: The text instead of the measurement (``<>`` stands for it).
     text: str | None = None
     #: The text's angle, radians, when the user gave one.

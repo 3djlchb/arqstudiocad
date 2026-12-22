@@ -1109,6 +1109,30 @@ impl CadView {
         Ok(arq_render::shapes_outline(&shapes, &state.camera))
     }
 
+    /// The angular dimension DIMANGULAR would make, in pixels, as
+    /// polylines: its preview following the cursor (arguments as
+    /// `CadDocument.add_angular_dimension`). Changes nothing.
+    #[pyo3(signature = (points, location, lines = false, quadrant = None, text = None, text_angle = None))]
+    fn angular_dimension_outlines(
+        &self,
+        points: Vec<PyPoint>,
+        location: PyPoint,
+        lines: bool,
+        quadrant: Option<PyPoint>,
+        text: Option<String>,
+        text_angle: Option<f64>,
+    ) -> PyResult<Vec<Vec<(f64, f64)>>> {
+        let spec =
+            crate::documents::angular_spec(&points, location, lines, quadrant, text, text_angle)?;
+        let (shapes, _) = self
+            .document
+            .get()
+            .read(|cad| cad.angular_dimension_preview(&spec))?
+            .py()?;
+        let state = self.state();
+        Ok(arq_render::shapes_outline(&shapes, &state.camera))
+    }
+
     /// Dimension `entity_id` with grip `index` dragged to `point`, in
     /// pixels, as polylines: the grip's preview (`CadDocument.
     /// set_dimension_grip`). Changes nothing.
