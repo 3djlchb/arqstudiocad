@@ -1,0 +1,58 @@
+Dynamic Input's pointer fields (PR #492) on the reference machine,
+2026-12-22
+
+LMDE 7, Linux 6.12.122, Intel Core i7-2600, GeForce GT 730 on nouveau,
+Mesa 25.0.7 (OpenGL 4.3), X11 (Cinnamon) at 1920 x 1080 and 60 Hz.
+Desktop idle; no browser; Claude Desktop closed. The load was under 2
+before the series. GPU care rules: the nouveau traps were counted before
+and after every run, and the monitor was kept on. There were no screen
+grabs. Traps: 0 at the start of the boot, 0 at the end of the series.
+
+Why: #492 draws the pointer's input fields next to the cursor at a point
+prompt, as overlay items, so every cursor move paints them. That cost
+lands on every frame while drawing.
+
+Builds: main 73e0257 (no pointer fields) and the branch's head 4c342e3 (merged as is),
+each built with `uv sync`. 4c342e3 was run with Dynamic Input's pointer
+input on (the fields shown) and off.
+
+How: floor-measure/scripts/dyn_frames.py (SHA-256
+100e51ab408c2772db3e1c5e8fd609fe159477bb17a99b72dcca6745b7f66382), run
+by dyn_series.sh
+(7918e6225ac4cf121aa31596d9cca26a3c9b3d1b0ee6ea5abb52dff3d8e1327c). It
+opens the main window on 100,000 lines, looks at them from the top
+(20 pixels a unit), starts LINE and gives its first point, so the prompt
+asks for the next point. Then it moves the cursor 63 times (3 untimed)
+in two ways:
+  - per call: one move and one repaint, each timed;
+  - throughput: the moves with the event loop running, then one repaint
+    to finish, timed as a whole and divided by the moves.
+Each run checked whether the fields were shown: on 4c342e3 with input
+on they were, on main and with input off they were not. The renderer is
+Automatic (OpenGL on the GT 730), or the CPU in safe mode. The viewport
+was 1060 x 333 physical pixels. Three rounds alternated.
+
+ms a move, medians of the three rounds:
+
+                           73e0257    4c342e3 on    4c342e3 off
+  GPU (OpenGL, GT 730):
+    per call                16.66       16.65         16.65
+    per call, p95           16.80       16.76         16.78
+    throughput              16.60       16.56         16.72
+  CPU (safe mode):
+    per call                 4.41        4.47          4.26
+    per call, p95            7.87        8.22          8.77
+    throughput               6.16        6.77          6.48
+
+  Rounds of the CPU's throughput: 73e0257 6.16 / 5.99 / 6.73; on 6.77 /
+  7.17 / 6.49; off 7.02 / 6.48 / 6.23.
+
+  - On the GPU every move takes one frame of the 60 Hz display, with
+    the fields shown or not: the fields cost nothing seen, and no frame
+    is missed.
+  - On the CPU the fields add about 0.6 ms to a move (1.10), within the
+    rounds' spread: 73e0257 and the branch with input off overlap it.
+    Per call they add 0.06 ms (1.01). Both stay far under a 60 Hz frame.
+
+Conclusion: #492 costs nothing on the GPU and well under a millisecond
+on the CPU at a point prompt on the floor. No change asked.
