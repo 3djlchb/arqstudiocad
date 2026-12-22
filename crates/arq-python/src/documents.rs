@@ -848,6 +848,30 @@ impl CadDocument {
         self.change(|cad| cad.set_point_style(mode, size))
     }
 
+    /// DELOBJ (ADR 0066 D4): whether REGION and EXTRUDE erase the objects
+    /// they are made from.
+    fn delete_objects(&self) -> PyResult<bool> {
+        self.read(|cad| cad.document().delete_objects())
+    }
+
+    /// Sets DELOBJ, in one undo step.
+    fn set_delete_objects(&self, delete: bool) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.set_delete_objects(delete))
+    }
+
+    /// REGION (ADR 0066 D4): a region for each closed loop `entity_ids`
+    /// make, on the layer of its first object, erasing those objects unless
+    /// DELOBJ is 0: the regions made, the objects rejected (closed but
+    /// making no region, or in a loop that crosses itself), and what
+    /// changed.
+    fn make_regions(
+        &self,
+        entity_ids: Vec<EntityId>,
+    ) -> PyResult<(Vec<EntityId>, Vec<EntityId>, CadChangeSet)> {
+        let (out, changes) = self.edit(|cad| cad.make_regions(&entity_ids))?;
+        Ok((out.regions, out.rejected, CadChangeSet(changes)))
+    }
+
     /// Draws a POINT at `at` `(x, y, z)` on the current layer (POINT).
     fn add_point(&self, at: (f64, f64, f64)) -> PyResult<(EntityId, CadChangeSet)> {
         let (x, y, z) = at;

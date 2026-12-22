@@ -17,8 +17,8 @@ use std::f64::consts::TAU;
 use std::fmt;
 
 use acadrust::EntityType;
-use acadrust::entities::Solid3D;
 use acadrust::entities::acis::types::{SatDocument, SatPointer, SatToken, Sense, Sidedness};
+use acadrust::entities::{Region, Solid3D};
 use arq_geometry::{Point3, Vector3};
 use arq_kernel::{Body, BrepError, Curve, NurbsCurve, Surface};
 
@@ -74,6 +74,18 @@ impl Document {
         let solid = EntityType::Solid3D(solid);
         let solid = if drawn { self.drawn(solid) } else { solid };
         let h = self.cad_mut().add_entity(solid)?;
+        self.sync_entity(h.value());
+        Ok(h.value())
+    }
+
+    /// Adds `body`, a region's flat faces, as a REGION on `layer` (ADR 0066
+    /// D4); returns its id.
+    pub(crate) fn add_region_on(&mut self, body: &Body, layer: &str) -> DocumentResult<EntityId> {
+        let sat = sat_with(body, Sides::Both)
+            .map_err(|why| DocumentError::UnsupportedOperation(why.to_string()))?;
+        let mut region = Region::from_sat(&sat.to_sat_string());
+        region.common.layer = layer.to_owned();
+        let h = self.cad_mut().add_entity(EntityType::Region(region))?;
         self.sync_entity(h.value());
         Ok(h.value())
     }
@@ -190,6 +202,21 @@ fn components(v: Vector3) -> [f64; 3] {
 
 /// `body` as an ACIS document of one body.
 pub(crate) fn sat_of(body: &Body) -> Result<SatDocument, Unwritable> {
+    sat_with(body, Sides::One)
+}
+
+/// Which sides of its faces a body is seen from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Sides {
+    /// A solid's: its faces bound it, seen from outside.
+    One,
+    /// A region's: each face is seen from both sides, its material on the
+    /// side its normal points from, written `double out` as AutoCAD's
+    /// regions are.
+    Both,
+}
+
+fn sat_with(body: &Body, sides: Sides) -> Result<SatDocument, Unwritable> {
     if body.lumps().is_empty() {
         return Err(Unwritable::Empty);
     }
@@ -443,14 +470,23 @@ pub(crate) fn sat_of(body: &Body) -> Result<SatDocument, Unwritable> {
         } else {
             Sense::Forward
         };
-        sat.add_face(
+        let sidedness = match sides {
+            Sides::One => Sidedness::Single,
+            Sides::Both => Sidedness::Double,
+        };
+        let at = sat.add_face(
             next_face[f],
             first,
             ptr(layout.shells + index(shell_of_face[f])),
             ptr(surfaces[f]),
             sense,
-            Sidedness::Single,
+            sidedness,
         );
+        if sides == Sides::Both
+            && let Some(record) = usize::try_from(at).ok().and_then(|i| sat.record_mut(i))
+        {
+            record.tokens.push(SatToken::Enum("out".to_owned()));
+        }
     }
 
     // Shells, chained within their lump; lumps, within the body.
