@@ -136,7 +136,9 @@ def _env(config: str, data: str) -> dict[str, str]:
     return env
 
 
-def _child(args: list[str], env: dict[str, str]) -> dict[str, Any]:
+def _child(args: list[str], env: dict[str, str], name: str = "start") -> dict[str, Any]:
+    """Runs a child, ``name`` saying which in an error: "seed", which writes
+    the settings, or "start", the one timed."""
     env = dict(env, SPAWN_NS=str(time.time_ns()))
     done = subprocess.run(
         [sys.executable, "-I", str(Path(__file__).resolve()), *args],
@@ -150,7 +152,7 @@ def _child(args: list[str], env: dict[str, str]) -> dict[str, Any]:
     if done.returncode != 0 or not lines:
         printed = "after" if lines else "before"
         raise RuntimeError(
-            f"the child failed ({done.returncode}), {printed} printing its marks: "
+            f"the {name} child failed ({done.returncode}), {printed} printing its marks: "
             f"{done.stderr[-1500:]}"
         )
     result: dict[str, Any] = json.loads(lines[-1])
@@ -185,7 +187,7 @@ def one_start(
             folder = Path(data) / "recent"
             folder.mkdir()
             paths = [str(tiny_drawing(folder / f"plan-{i:02d}.dxf", 20 + i)) for i in range(recent)]
-        _child(["--seed", json.dumps({"startup": startup, "recent": paths})], env)
+        _child(["--seed", json.dumps({"startup": startup, "recent": paths})], env, "seed")
         args = ["--child"]
         if recent_list:
             args += ["--recent-list", str(recent_list)]
@@ -306,6 +308,9 @@ def seed(values: dict[str, Any]) -> int:
     settings.setValue("startup", int(values["startup"]))
     settings.sync()
     print("{}")
+    # Ended as the timed child ends: Python's own exit unloads PySide6 too,
+    # and on Windows that crashed now and then (0xC0000005) after this line.
+    leave()
     return 0
 
 
