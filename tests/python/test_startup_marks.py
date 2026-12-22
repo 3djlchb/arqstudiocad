@@ -176,3 +176,49 @@ def test_the_threads_still_running_are_named() -> None:
         stop.set()
         waiting.join()
     assert "still-here" not in tool.other_threads()
+
+
+def test_a_failed_child_is_named(monkeypatch: pytest.MonkeyPatch) -> None:
+    tool = load_tool()
+
+    def crashed(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess([], 3221225477, stdout="{}\n", stderr="")
+
+    monkeypatch.setattr(tool.subprocess, "run", crashed)
+    with pytest.raises(RuntimeError, match=r"the seed child failed \(3221225477\), after"):
+        tool._child(["--seed", "{}"], {}, "seed")
+    with pytest.raises(RuntimeError, match=r"the start child failed"):
+        tool._child(["--child"], {})
+
+
+def test_the_seed_child_ends_at_once_with_the_settings_written(tmp_path: Path) -> None:
+    tool = load_tool()
+    env = tool._env(str(tmp_path / "config"), str(tmp_path / "data"))
+    env["QT_QPA_PLATFORM"] = "offscreen"
+    seeded = {"startup": 1, "recent": [str(tmp_path / f"plan-{i}.dxf") for i in range(12)]}
+    done = subprocess.run(
+        [sys.executable, "-I", str(TOOL), "--seed", json.dumps(seeded)],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=120,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == "{}"
+    # Read back as the app reads them (an INI file here, the registry on Windows).
+    read = (
+        "from PySide6.QtCore import QCoreApplication\n"
+        "from arqstudiocad.application import open_settings\n"
+        "from arqstudiocad.product import APP_NAME, ORGANIZATION\n"
+        "QCoreApplication.setApplicationName(APP_NAME)\n"
+        "QCoreApplication.setOrganizationName(ORGANIZATION)\n"
+        "s = open_settings()\n"
+        "print(s.value('startup'), s.value('recent_files')[-1])\n"
+    )
+    back = subprocess.run(
+        [sys.executable, "-c", read], capture_output=True, text=True, env=env, timeout=120
+    )
+    assert back.returncode == 0, back.stderr
+    startup, last = back.stdout.split()
+    assert int(startup) == 1 and last.endswith("plan-11.dxf"), back.stdout
