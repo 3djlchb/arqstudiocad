@@ -299,3 +299,18 @@ def test_a_failed_child_s_error_keeps_its_marks_and_its_stderr(
     assert "start child failed (3221225477)" in message
     assert marks in message, "the marks it printed"
     assert "Windows fatal exception: access violation" in message, "the stacks' start"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows ends the process its own way")
+def test_a_child_leaves_without_unloading_on_windows() -> None:
+    """``leave`` ends the process itself: ``os._exit``, which unloads Qt
+    while its threads run, is never reached."""
+    script = (
+        "import os, runpy, sys\n"
+        "leave = runpy.run_path(sys.argv[1])['leave']\n"
+        "real = os._exit\n"
+        "os._exit = lambda code: real(3)\n"
+        "leave()\n"
+    )
+    done = subprocess.run([sys.executable, "-c", script, str(TOOL)], timeout=60, check=False)
+    assert done.returncode == 0
