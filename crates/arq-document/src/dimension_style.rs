@@ -31,6 +31,8 @@ pub(crate) struct DimensionStyle {
     pub(crate) gap: f64,
     /// DIMDLE.
     pub(crate) line_extension: f64,
+    /// DIMDLI: how far apart DIMBASELINE puts dimension lines.
+    pub(crate) line_increment: f64,
     /// DIMTSZ: ticks of this size instead of arrows, when positive.
     pub(crate) tick_size: f64,
     /// DIMTAD: 0 centred on the dimension line, otherwise above it.
@@ -138,6 +140,7 @@ impl DimensionStyle {
             ext_extension: d.dimexe,
             gap: d.dimgap,
             line_extension: d.dimdle,
+            line_increment: d.dimdli,
             tick_size: d.dimtsz,
             text_above: d.dimtad,
             justification: d.dimjust,
@@ -206,6 +209,7 @@ impl DimensionStyle {
                 44 => self.ext_extension = real,
                 147 => self.gap = real,
                 46 => self.line_extension = real,
+                43 => self.line_increment = real,
                 142 => self.tick_size = real,
                 77 => self.text_above = int,
                 280 => self.justification = int,

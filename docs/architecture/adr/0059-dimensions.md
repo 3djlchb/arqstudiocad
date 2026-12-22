@@ -523,7 +523,22 @@ the same help. System variables keep their English names, as in AutoCAD
      minutes seconds, gradians, radians) and Precision DIMADEC; Lines &
      Arrows are a linear one's. With other dimensions selected too,
      neither the measurement nor a precision is shared.
-7. **Baseline and continued.**
+7. **Baseline and continued.** In two pull requests (maintainer,
+   2026-12-22):
+   - 7a: `DIMBASELINE` and `DIMCONTINUE` from linear and aligned
+     dimensions, as AutoCAD's. They start from the last dimension made in
+     the drawing this session; without one, or with Select, the user picks
+     one, and the extension line nearer the pick is the shared one. Each
+     point picked makes a dimension and the next goes on from it:
+     a baseline from the same first point, its line DIMDLI times
+     DIMSCALE further out on the base's side; a continued one from the
+     second point, on the base's line. They take the current style, as
+     DIMCONTINUEMODE 0, and keep a linear one's rotation or an aligned
+     one's direction. Undo takes back the last one made; each is its own
+     undo step. With DIMASSOC 2 the shared point copies the base's
+     reference for that slot and the new point follows its snap; 1 makes
+     them non-associative; 0 makes one, exploded, and ends the command;
+   - 7b: the same from angular dimensions.
 8. **The Dimension Style Manager.**
 9. **Arc length, ordinate, jogged radius, tolerances and alternate
    units, and `DIM`.**

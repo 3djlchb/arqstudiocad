@@ -8,10 +8,10 @@
 use std::collections::BTreeMap;
 
 use arq_document::{
-    AngularDimensionSpec, BlockData, BlockDefinition, BlockObjects, ChangeSet, ClashChoice, Color,
-    Combined, Currencies, DimensionProperty, DimensionSpec, Document, DocumentError, Entity,
-    EntityId, Extruded, LayerId, LinetypeDefinition, MatchSettings, PlanGeometry, PolylineStyle,
-    RadialDimensionSpec, Revolved, Units,
+    AngularDimensionSpec, BlockData, BlockDefinition, BlockObjects, ChainedDimensionSpec,
+    ChangeSet, ClashChoice, Color, Combined, Currencies, DimensionProperty, DimensionSpec,
+    Document, DocumentError, Entity, EntityId, Extruded, LayerId, LinetypeDefinition,
+    MatchSettings, PlanGeometry, PolylineStyle, RadialDimensionSpec, Revolved, Units,
 };
 use arq_geometry::{
     Arc, Chain, Circle, CrossingArea, Ellipse, Geometry2, GeometryError, JoinPath, Line, Point2,
@@ -285,6 +285,37 @@ impl CadDocument {
         Ok((
             doc.angular_dimension_shapes(spec)?,
             doc.angular_dimension_text(spec)?,
+        ))
+    }
+
+    /// Makes the baseline or continued dimension `spec` describes
+    /// (DIMBASELINE, DIMCONTINUE; ADR 0059 delivery 7a), as
+    /// [`CadDocument::add_dimension`]; with DIMASSOC 2 its shared point
+    /// follows what the base's follows, its new point what `anchor` names,
+    /// in the same undo step.
+    pub fn add_chained_dimension(
+        &mut self,
+        spec: &ChainedDimensionSpec,
+        anchor: Option<arq_document::DimensionAnchor>,
+    ) -> CadResult<(Vec<EntityId>, ChangeSet)> {
+        let name = if spec.continued {
+            "DIMCONTINUE"
+        } else {
+            "DIMBASELINE"
+        };
+        self.transact(name, |doc| Ok(doc.add_chained_dimension(spec, anchor)?))
+    }
+
+    /// What the dimension `spec` describes draws and its text: the preview
+    /// of DIMBASELINE and DIMCONTINUE. Changes nothing.
+    pub fn chained_dimension_preview(
+        &self,
+        spec: &ChainedDimensionSpec,
+    ) -> CadResult<(Vec<arq_document::Shape>, Option<String>)> {
+        let doc = self.document();
+        Ok((
+            doc.chained_dimension_shapes(spec)?,
+            doc.chained_dimension_text(spec)?,
         ))
     }
 

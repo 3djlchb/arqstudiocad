@@ -84,8 +84,8 @@ pub use arq_document::{
     text_strokes,
 };
 pub use arq_document::{
-    AngularDimensionSpec, AngularMeasured, DIMENSION_ARROWS, DimensionAnchor, DimensionProperties,
-    DimensionProperty, DimensionSpec, RadialDimensionSpec,
+    AngularDimensionSpec, AngularMeasured, ChainedDimensionSpec, DIMENSION_ARROWS, DimensionAnchor,
+    DimensionProperties, DimensionProperty, DimensionSpec, RadialDimensionSpec,
 };
 pub use arq_document::{
     BlockData, BlockDefinition, BlockInfo, BlockObjects, ClashChoice, Color, Currencies, Currency,

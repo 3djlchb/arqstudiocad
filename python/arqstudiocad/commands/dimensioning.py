@@ -6,8 +6,10 @@ on the way. DIMRADIUS and DIMDIAMETER (delivery 5b): an arc or a circle,
 then where the text goes; DIMCENTER marks an arc's or a circle's center.
 DIMANGULAR (delivery 6b): an arc, a circle, two lines or three points,
 then where its arc goes, the sector the cursor is in measured unless the
-Quadrant option fixed it. The dimension, its block and its text are the
-core's."""
+Quadrant option fixed it. DIMBASELINE and DIMCONTINUE (delivery 7a): more
+dimensions from the last linear or aligned one made, or one selected,
+each from the same first point further out, or on from the last one's
+second point. The dimension, its block and its text are the core's."""
 
 import math
 from collections.abc import Generator
@@ -29,10 +31,17 @@ from arqstudiocad.core import (
     CadCircle,
     CadDocument,
     CadLine,
+    EntityNotFoundError,
     InvalidGeometryError,
     InvalidOperationError,
 )
-from arqstudiocad.dimensions import AngularShape, DimensionShape, RadialShape, rotation
+from arqstudiocad.dimensions import (
+    AngularShape,
+    ChainShape,
+    DimensionShape,
+    RadialShape,
+    rotation,
+)
 from arqstudiocad.events import Drag
 from arqstudiocad.i18n import tr
 
@@ -105,13 +114,14 @@ def _dimension(ctx: CommandContext, aligned: bool) -> CommandScript:
     text, angle = shape.text, shape.text_angle
     try:
         measured = document.dimension_text(first, second, at, aligned, turned, text, angle)
-        _, changes = document.add_dimension(
+        made, changes = document.add_dimension(
             first, second, at, aligned, turned, text, angle, snaps=snaps, picked=picked
         )
     except (InvalidGeometryError, InvalidOperationError) as error:
         message = tr("That dimension cannot be made: {error}", error=error)
         raise CommandCancelledError(message) from error
     ctx.session.report(document, changes)
+    _remember_made(ctx, document, made)
     if measured is not None:
         ctx.message(tr("Dimension text = {text}", text=measured))
 
@@ -359,6 +369,123 @@ def _snapped(ctx: CommandContext) -> Anchor:
     return None if ctx.snapped is None else (ctx.snapped, None)
 
 
+#: The last linear or aligned dimension made in each drawing this session,
+#: by the drawing's id: what DIMBASELINE and DIMCONTINUE start from, as
+#: AutoCAD's.
+LAST_DIMENSION = "DIM_LAST_LINEAR"
+#: The kinds a baseline or continued dimension comes from (delivery 7a).
+CHAINED_KINDS = ("DIMENSION_LINEAR", "DIMENSION_ALIGNED")
+
+
+def _remember_made(ctx: CommandContext, document: CadDocument, made: list[int]) -> None:
+    """Remembers ``made``, one dimension, as the drawing's last."""
+    if len(made) == 1:
+        ctx.remembered.setdefault(LAST_DIMENSION, {})[document.id] = made[0]
+
+
+def _chainable(document: CadDocument, entity_id: int) -> bool:
+    try:
+        return document.get_entity(entity_id).kind in CHAINED_KINDS
+    except EntityNotFoundError:
+        return False  # erased since
+
+
+def dimbaseline(ctx: CommandContext) -> CommandScript:
+    """Dimensions from the same first point, each DIMDLI further out."""
+    yield from _chained(ctx, continued=False)
+
+
+def dimcontinue(ctx: CommandContext) -> CommandScript:
+    """Dimensions on from the last one's second point, on its line."""
+    yield from _chained(ctx, continued=True)
+
+
+def _chained(ctx: CommandContext, continued: bool) -> CommandScript:
+    """DIMBASELINE's and DIMCONTINUE's loop, as AutoCAD's: a point picked
+    makes the next dimension from the base, which it then becomes; Select
+    picks another base, Undo takes back the last one made; Enter at the
+    selection ends it."""
+    document = ctx.document()
+    if not _in_plan(ctx, document, "DIMCONTINUE" if continued else "DIMBASELINE"):
+        return
+    last = ctx.remembered.get(LAST_DIMENSION, {}).get(document.id)
+    # The base and its shared point: baseline from its first, continued
+    # from its second.
+    base: tuple[int, int] | None = None
+    if last is not None and _chainable(document, last):
+        base = (last, 1 if continued else 0)
+    made: list[tuple[int, int]] = []  # the bases before each made, for Undo
+    options = [Option("U", tr("Undo")), Option("S", tr("Select"))]
+    while True:
+        if base is None:
+            base = yield from _base_dimension(ctx, document, continued)
+            if base is None:
+                return
+        answer = yield ctx.point(
+            tr("Specify a second extension line origin"),
+            options=options,
+            default="S",
+            drag=Drag(
+                "chained_dimension", band=False, chain=ChainShape(base[0], base[1], continued)
+            ),
+        )
+        if answer == "S":
+            base = None
+            continue
+        if answer == "U":
+            if not made:
+                ctx.message(tr("Nothing to undo."))
+                continue
+            ctx.session.edit(document, lambda d: d.undo())
+            base = made.pop()
+            continue
+        assert isinstance(answer, tuple)
+        snap = ctx.snapped
+        try:
+            measured = document.chained_dimension_text(base[0], answer, continued, base[1])
+            ids, changes = document.add_chained_dimension(
+                base[0], answer, continued, base[1], snap=snap
+            )
+        except (InvalidGeometryError, InvalidOperationError) as error:
+            ctx.message(tr("That dimension cannot be made: {error}", error=error))
+            continue
+        ctx.session.report(document, changes)
+        if measured is not None:
+            ctx.message(tr("Dimension text = {text}", text=measured))
+        if len(ids) != 1:
+            return  # DIMASSOC 0: its parts, nothing to go on from
+        made.append(base)
+        _remember_made(ctx, document, ids)
+        # Its first point is the shared one: a baseline goes on from it, a
+        # continued one from its second.
+        base = (ids[0], 1 if continued else 0)
+
+
+def _base_dimension(
+    ctx: CommandContext, document: CadDocument, continued: bool
+) -> Generator[Prompt | Background, Any, tuple[int, int] | None]:
+    """The dimension picked to go on from, and its extension line nearer
+    the pick; None for Enter."""
+    message = tr("Select continued dimension") if continued else tr("Select base dimension")
+    while True:
+        picked = yield ctx.entity(message, optional=True)
+        if picked is None:
+            return None
+        assert isinstance(picked, Picked)
+        if not _chainable(document, picked.entity_id):
+            ctx.message(tr("Select a linear or aligned dimension."))
+            continue
+        origins = {
+            g.vertex_index: g.point
+            for g in document.grips([picked.entity_id])
+            if g.vertex_index in (0, 1)
+        }
+        # Its extension line origins, as a linear or aligned one has.
+        nearer = min(origins, key=lambda i: math.dist(origins[i], picked.point))
+        assert nearer is not None
+        return picked.entity_id, nearer
+
+
 def dimassoc(ctx: CommandContext) -> CommandScript:
     """DIMASSOC (ADR 0059 D4), as AutoCAD's system variable, kept in the
     drawing: 2 makes dimensions associative, 1 non-associative, 0 exploded.
@@ -383,3 +510,5 @@ DIMRADIUS_COMMAND = Command("DIMRADIUS", dimradius, ("DRA",))
 DIMDIAMETER_COMMAND = Command("DIMDIAMETER", dimdiameter, ("DDI",))
 DIMCENTER_COMMAND = Command("DIMCENTER", dimcenter, ("DCE",))
 DIMANGULAR_COMMAND = Command("DIMANGULAR", dimangular, ("DAN",))
+DIMBASELINE_COMMAND = Command("DIMBASELINE", dimbaseline, ("DBA",))
+DIMCONTINUE_COMMAND = Command("DIMCONTINUE", dimcontinue, ("DCO",))

@@ -652,6 +652,36 @@ impl crate::Document {
         id: crate::EntityId,
         anchors: &[Option<DimensionAnchor>],
     ) -> crate::DocumentResult<bool> {
+        self.associate_dimension_with(id, anchors, &[])
+    }
+
+    /// The reference dimension `id` follows in `slot`, when it follows one
+    /// there.
+    pub(crate) fn dimension_reference(
+        &self,
+        id: crate::EntityId,
+        slot: usize,
+    ) -> Option<AssocDimensionReference> {
+        let link = self
+            .links()
+            .into_iter()
+            .find(|l| l.dependent == Handle::new(id))?;
+        let association = association_of(self.cad(), link.association)?;
+        match association.references.get(slot).map(Vec::as_slice) {
+            Some([reference]) => Some(reference.clone()),
+            _ => None,
+        }
+    }
+
+    /// As [`Document::associate_dimension`], a slot `copied` names taking
+    /// that reference as it is: a point a dimension shares with another
+    /// (DIMBASELINE, DIMCONTINUE; delivery 7a) follows the same object.
+    pub(crate) fn associate_dimension_with(
+        &mut self,
+        id: crate::EntityId,
+        anchors: &[Option<DimensionAnchor>],
+        copied: &[Option<AssocDimensionReference>],
+    ) -> crate::DocumentResult<bool> {
         use acadrust::objects::{AssociativeData, AssociativeObject, ObjectType};
         let h = Handle::new(id);
         let Some(EntityType::Dimension(dim)) = self.cad().get_entity(h) else {
@@ -667,7 +697,16 @@ impl crate::Document {
             dimension: h,
             ..AssocDimensionAssociation::default()
         };
+        for (slot, reference) in copied.iter().enumerate().take(4) {
+            if let Some(reference) = reference {
+                association.associativity |= 1 << slot;
+                association.references[slot].push(reference.clone());
+            }
+        }
         for (slot, anchor) in anchors.iter().enumerate().take(4) {
+            if !association.references[slot].is_empty() {
+                continue; // copied
+            }
             let (Some(anchor), Some(point)) = (anchor, points[slot]) else {
                 continue;
             };

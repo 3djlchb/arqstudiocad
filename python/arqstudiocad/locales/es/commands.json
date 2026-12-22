@@ -107,8 +107,14 @@
     "ACOANGULO"
   ],
   "DIMASSOC": [],
+  "DIMBASELINE": [
+    "ACOLINEABASE"
+  ],
   "DIMCENTER": [
     "ACOCENTRO"
+  ],
+  "DIMCONTINUE": [
+    "ACOCONTINUA"
   ],
   "DIMDIAMETER": [
     "ACODIAMETRO"
