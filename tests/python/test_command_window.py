@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor
 from PySide6.QtTest import QTest
 from pytestqt.qtbot import QtBot
 from ui_fakes import QuietUi
@@ -13,7 +14,7 @@ from arqstudiocad.commands.builtin import builtin_registry
 from arqstudiocad.events import EventBus
 from arqstudiocad.product import APP_NAME
 from arqstudiocad.session import Session
-from arqstudiocad.ui.command_window import CommandWindow
+from arqstudiocad.ui.command_window import INPUT_CHARACTERS, CommandWindow
 from arqstudiocad.ui.event_bridge import QtEventBridge
 from arqstudiocad.ui.main_window import MainWindow
 
@@ -118,3 +119,74 @@ def test_a_menu_action_cancels_the_running_command(qtbot: QtBot, window: MainWin
     window.command_actions["NEW"].trigger()
     assert window.runner.active is None
     assert "*Cancel*" in history(cw) and len(window.session.documents) == 2
+
+
+LONG = "Select objects [" + "/".join(f"Option{i}(O{i})" for i in range(60)) + "] <E>:"
+
+
+def test_a_long_prompt_never_widens_the_window(qtbot: QtBot, window: MainWindow) -> None:
+    window.resize(1000, 800)
+    window.show()
+    qtbot.waitExposed(window)
+    line = window.command_window
+    before, least = window.size(), window.minimumSizeHint().width()
+    line.prompt.setText(LONG)
+    qtbot.wait(20)
+    assert window.size() == before and window.minimumSizeHint().width() == least
+    room = INPUT_CHARACTERS * line.input.fontMetrics().averageCharWidth()
+    assert line.input.width() >= room, "still room to type"
+    assert line.prompt.text() == LONG, "whole for the history"
+    assert line.prompt.toolTip() == LONG.replace("<", "&lt;").replace(">", "&gt;")
+
+
+def test_a_prompt_that_fits_is_shown_whole(qtbot: QtBot, window: MainWindow) -> None:
+    window.resize(1000, 800)
+    window.show()
+    qtbot.waitExposed(window)
+    line = window.command_window
+    line.prompt.setText(LONG)
+    qtbot.wait(20)
+    line.prompt.setText("Zoom <E>:")
+    qtbot.wait(20)
+    assert line.prompt.width() == line.prompt.sizeHint().width()
+    assert line.prompt.toolTip() == ""
+    # Longer, it is given the room it needs: not cut, so nothing to tell.
+    line.prompt.setText("Specify next point [Close(C)/Undo(U)]:")
+    qtbot.wait(20)
+    assert line.prompt.width() == line.prompt.sizeHint().width()
+    assert line.prompt.toolTip() == ""
+
+
+def test_a_cut_prompt_ends_in_an_ellipsis_in_the_chosen_color(
+    qtbot: QtBot, window: MainWindow
+) -> None:
+    window.resize(1000, 800)
+    window.show()
+    qtbot.waitExposed(window)
+    line = window.command_window
+    line.set_text_color("#ff0000")
+
+    def inked(text: str) -> set[int]:
+        """The columns with red ink, the prompt showing ``text``."""
+        line.prompt.setText(text)
+        qtbot.wait(20)
+        image = line.prompt.grab().toImage()
+        red = QColor("#ff0000").hue()
+        found = set()
+        for x in range(image.width()):
+            for y in range(image.height()):
+                color = image.pixelColor(x, y)
+                if color.hue() == red and color.saturation() > 200 and color.value() > 200:
+                    found.add(x)
+        return found
+
+    cut = inked(LONG)
+    assert cut and max(cut) > line.prompt.width() - 30, "to its end"
+    label, metrics = line.prompt, line.prompt.fontMetrics()
+    shown = metrics.elidedText(LONG, Qt.TextElideMode.ElideRight, label.width())
+    assert shown.endswith("…")
+    whole = label.grab().toImage()
+    label.setMinimumWidth(label.width())
+    label.setText(shown)
+    qtbot.wait(20)
+    assert label.grab().toImage() == whole, "as the cut text itself is painted"

@@ -8,9 +8,10 @@ and command names complete as they are typed.
 """
 
 from collections.abc import Callable
+from html import escape
 
-from PySide6.QtCore import QEvent, QObject, QStringListModel, Qt
-from PySide6.QtGui import QFontDatabase, QKeyEvent
+from PySide6.QtCore import QEvent, QObject, QSize, QStringListModel, Qt
+from PySide6.QtGui import QFontDatabase, QKeyEvent, QPainter, QPaintEvent, QResizeEvent
 from PySide6.QtWidgets import (
     QApplication,
     QCompleter,
@@ -34,6 +35,43 @@ HISTORY_LINES = 1000
 RECALL_LINES = 100
 
 
+#: Room always left to type in, in characters, however long the prompt.
+INPUT_CHARACTERS = 12
+
+
+class PromptLabel(QLabel):
+    """The prompt on one line, as wide as its text where there is room,
+    else cut with … and whole in its tooltip: it never widens the window."""
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 (Qt API)
+        return QSize(0, super().minimumSizeHint().height())
+
+    def _show_whole(self) -> None:
+        """The whole prompt as the tooltip, only while it is cut."""
+        cut = self.width() < self.sizeHint().width()
+        self.setToolTip(escape(self.text()) if cut else "")
+
+    def setText(self, text: str) -> None:  # noqa: N802 (Qt API)
+        super().setText(text)
+        self._show_whole()
+
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 (Qt API)
+        super().resizeEvent(event)
+        self._show_whole()
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 (Qt API)
+        if self.width() >= self.sizeHint().width():
+            super().paintEvent(event)
+            return
+        painter = QPainter(self)
+        painter.setPen(self.palette().color(self.foregroundRole()))
+        shown = self.fontMetrics().elidedText(
+            self.text(), Qt.TextElideMode.ElideRight, self.width()
+        )
+        side = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        painter.drawText(self.rect(), side, shown)
+
+
 class CommandWindow(QDockWidget):
     """History, prompt and input line of the command runner."""
 
@@ -52,11 +90,14 @@ class CommandWindow(QDockWidget):
         self.history = QPlainTextEdit()
         self.history.setReadOnly(True)
         self.history.setMaximumBlockCount(HISTORY_LINES)
-        self.prompt = QLabel()
+        self.prompt = PromptLabel()
+        # Never read as rich text: a default is shown as <E>.
+        self.prompt.setTextFormat(Qt.TextFormat.PlainText)
         self.input = QLineEdit()
         mono = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
         for widget in (self.history, self.prompt, self.input):
             widget.setFont(mono)
+        self.input.setMinimumWidth(INPUT_CHARACTERS * self.input.fontMetrics().averageCharWidth())
         self.input.installEventFilter(self)
         self.input.returnPressed.connect(self._send)
 
