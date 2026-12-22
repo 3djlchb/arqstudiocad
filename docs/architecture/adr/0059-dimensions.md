@@ -538,7 +538,19 @@ the same help. System variables keep their English names, as in AutoCAD
      undo step. With DIMASSOC 2 the shared point copies the base's
      reference for that slot and the new point follows its snap; 1 makes
      them non-associative; 0 makes one, exploded, and ends the command;
-   - 7b: the same from angular dimensions.
+   - 7b: the same from angular dimensions, as AutoCAD's (maintainer,
+     2026-12-22). What is made is always an angle by three points with the
+     base's vertex. A continued one goes from the side shared away from the
+     base, its arc at the base's radius; a baseline one goes from the same
+     first side across the base, its arc DIMDLI times DIMSCALE further out.
+     The side of an angle by two lines is the half of its line the arc
+     lies on, its point that line's end that way (a point on the arc when
+     the line lies behind the vertex). Select takes the side nearer the
+     pick. With DIMASSOC 2 the shared point copies the base's reference;
+     the vertex copies the base's by three points, and by two lines it is
+     an intersection of the objects the two lines follow, as AutoCAD
+     writes one (two segments of one polyline by their markers). It is
+     free when the base follows none, or when they do not meet there.
 8. **The Dimension Style Manager.**
 9. **Arc length, ordinate, jogged radius, tolerances and alternate
    units, and `DIM`.**

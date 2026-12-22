@@ -252,6 +252,36 @@ pub(crate) fn angular_arc(dim: &Dimension) -> Option<(Vector3, Vector3)> {
     Some((g.vertex, angular::arc_point(dim)?))
 }
 
+/// An angular dimension's sides, for DIMBASELINE and DIMCONTINUE (ADR
+/// 0059 delivery 7b).
+pub(crate) struct AngularSides {
+    pub(crate) vertex: Vector3,
+    /// The sector's start, radians; it runs counterclockwise.
+    pub(crate) start: f64,
+    /// The angle measured, radians.
+    pub(crate) sweep: f64,
+    /// The arc's radius.
+    pub(crate) radius: f64,
+    /// What is measured at the sector's start and at its end: a line's
+    /// two ends, or a point twice.
+    pub(crate) ends: [[Vector3; 2]; 2],
+    /// Which end is the dimension's second point or line.
+    pub(crate) second: usize,
+}
+
+/// Angular dimension `dim`'s sides, or `None` when its points make no
+/// angle.
+pub(crate) fn angular_sides(dim: &Dimension) -> Option<AngularSides> {
+    angular::angular(dim).map(|g| AngularSides {
+        vertex: g.vertex,
+        start: g.start,
+        sweep: g.sweep,
+        radius: g.radius,
+        ends: g.ends,
+        second: g.second,
+    })
+}
+
 /// Whether `p` lies in the sector angular dimension `dim` measures.
 pub(crate) fn angular_contains(dim: &Dimension, p: Vector3) -> bool {
     angular::contains(dim, p)

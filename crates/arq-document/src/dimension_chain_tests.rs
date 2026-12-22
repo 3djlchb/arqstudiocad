@@ -254,3 +254,17 @@ fn associative_its_shared_point_follows_what_the_bases_follows() {
         .unwrap()[0];
     assert!(!doc.is_associative(plain));
 }
+
+#[test]
+fn a_pick_chooses_the_extension_line_it_is_nearer() {
+    let mut doc = Document::new();
+    let b = base(&mut doc, 5.0);
+    assert_eq!(doc.chained_dimension_from(b, p(1.0, 4.0)).unwrap(), 0);
+    assert_eq!(doc.chained_dimension_from(b, p(9.0, 4.0)).unwrap(), 1);
+    // Past the line's end: still the nearer extension line.
+    assert_eq!(doc.chained_dimension_from(b, p(-3.0, 9.0)).unwrap(), 0);
+    assert!(doc.chained_dimension_from(9_999_999, p(0.0, 0.0)).is_err());
+}
+
+#[path = "dimension_chain_angular_tests.rs"]
+mod angular;

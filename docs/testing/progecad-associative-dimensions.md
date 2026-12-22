@@ -86,6 +86,37 @@ If ProgeCAD or AutoCAD reads the slots in another order (a dimension
 jumping to other points when its object moves), record which point went
 where: the slots are then to change, in a pull request of their own.
 
+## Baseline and continued dimensions (delivery 7)
+
+`DIMBASELINE` and `DIMCONTINUE` copy the base's reference for the point
+they share. From an angle by two lines, the vertex is an intersection
+reference (snap 6) to the two lines' objects, or to two segments of one
+polyline by their markers. Check, here first, then in ProgeCAD (and in
+AutoCAD if one is at hand):
+
+1. `LINE` (0,300) to (100,300) and (100,300) to (250,300). `DIMLINEAR`
+   from the first line's start to its end (END both), the line at
+   y = 320. `DIMCONTINUE`, the second line's end (END). `DIMBASELINE`,
+   Select the first dimension near its first point, the second line's
+   end (END).
+2. `LINE` (400,300) to (500,300) and (400,300) to (470,370).
+   `DIMANGULAR` by the two lines, its arc at (460,320). `DIMCONTINUE`,
+   point typed `400,400`. `DIMBASELINE`, Select the angle near its
+   first line, point typed `330,370`.
+3. `PLINE` (700,300), (600,300), (600,400). `DIMANGULAR` by its two
+   segments, its arc at (630,330). `DIMCONTINUE`, point typed `500,300`.
+4. Here: Properties says Associative Yes for all; `MOVE` the second line
+   of 1 by (0,0) to (20,0); `ROTATE` the second line of 2 about
+   (400,300) by 10°; move the polyline's corner of 3 with its grip: each
+   shared point and vertex follows. `UNDO`.
+5. Save as DWG 2018, DWG 2000 and DXF 2018. In ProgeCAD: `AUDIT`, then
+   check whether each is associative and make the same edits. Then save
+   there and reopen here.
+
+If the vertex of 2 or 3 does not follow there, or `AUDIT` reports the
+intersection reference, record it. A free vertex is then to be written,
+in a pull request of its own.
+
 ## Observations
 
 Pending.
