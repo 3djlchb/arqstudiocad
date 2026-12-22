@@ -226,7 +226,7 @@ def test_the_text_groups_have_the_gear_and_the_others_none(window: MainWindow) -
         assert gear.iconSize() == QSize(10, 10) and not gear.icon().isNull()
         assert gear.toolTip() == "Text Styles"
         assert gear.height() <= groups[name].title.sizeHint().height() + 4, "keeps the strip"
-    assert groups["layers"].gear is None and groups["dimensions"].gear is None
+    assert groups["layers"].gear is None and groups["draw"].gear is None
 
 
 def test_the_gear_runs_style(window: MainWindow) -> None:

@@ -115,7 +115,7 @@ fn a_dimension_shows_its_style_text_measurement_and_main_variables() {
         (props.text_position.x(), props.text_position.y()),
         (middle.x, middle.y)
     ));
-    assert_eq!(doc.dimension_styles(), vec!["Standard", "ISO-25"]);
+    assert_eq!(doc.dimension_styles(), vec!["ISO-25", "Standard"]);
     assert!(doc.dimension_properties(9_999_999).is_none());
 }
 

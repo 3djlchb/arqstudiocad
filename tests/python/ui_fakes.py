@@ -273,6 +273,11 @@ class QuietUi:
     ) -> bool:
         return True
 
+    def show_dimension_styles(
+        self, document: CadDocument, report: Callable[[CadChangeSet], object]
+    ) -> bool:
+        return True
+
     def show_options(self) -> bool:
         self.options_shown += 1
         return True

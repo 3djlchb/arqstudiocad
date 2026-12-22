@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QStyle,
     QStyledItemDelegate,
     QStyleOptionViewItem,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -55,6 +56,8 @@ from arqstudiocad.workspaces import (
     CURRENT_LAYER,
     CURRENT_LINETYPE,
     CURRENT_LINEWEIGHT,
+    DIMENSION_ASSOCIATIVE,
+    DIMENSION_STYLE,
     TEXT_JUSTIFY,
     TEXT_STYLE,
     VISUAL_STYLE,
@@ -388,7 +391,7 @@ class TextDefaults(QObject):
 
 #: A style row's note, at its right: Annotative, or its fixed height.
 NOTE_ROLE = Qt.ItemDataRole.UserRole + 1
-#: The text style list's last entry, which opens Text Styles.
+#: A style list's last entry, which opens its manager.
 MANAGE_STYLES = "manage"
 
 
@@ -713,6 +716,123 @@ class TextJustifyControl(_CurrentControl):
             self._defaults.justification = str(self.itemData(index))
 
 
+class DimensionStyleControl(_CurrentControl):
+    """The dimension style (DIMSTYLE, ADR 0059 delivery 8), as AutoCAD's
+    list: with dimensions selected, theirs (blank when they differ), and a
+    choice gives it to them; otherwise the current style, which a choice
+    makes current. Its last entry opens the Dimension Style Manager."""
+
+    #: It ran a command: the panel that holds it closes.
+    ran = Signal()
+
+    def __init__(
+        self,
+        session: Session,
+        events: QtEventBridge,
+        manage: Callable[[], object],
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(session, events, parent)
+        self.setObjectName("ribbon_dimension_style")
+        self._manage = manage
+        events.selection_changed.connect(self.refresh)
+        self.retranslate()
+
+    def title(self) -> str:
+        return tr("Style")
+
+    def retranslate(self) -> None:
+        self.setToolTip(tr("Dimension style"))
+        self.setAccessibleName(tr("Dimension style"))
+        super().retranslate()
+
+    def selected_dimensions(self, document: CadDocument) -> list[int]:
+        """The dimensions among the drawing's selected entities."""
+        return [
+            entity_id
+            for entity_id in self._session.selection(document)
+            if document.dimension(entity_id) is not None
+        ]
+
+    def _fill(self, document: CadDocument) -> None:
+        for name in document.dimension_styles():
+            self.addItem(name, name)
+        self.insertSeparator(self.count())
+        self.addItem(tr("Manage Dimension Styles…"), MANAGE_STYLES)
+        dimensions = self.selected_dimensions(document)
+        styles = {document.dimension(i).style for i in dimensions}  # type: ignore[union-attr]
+        if not dimensions:
+            self.setCurrentIndex(self.findData(document.current_dimension_style()))
+        elif len(styles) == 1:
+            self.setCurrentIndex(self.findData(styles.pop()))
+        else:
+            self.setCurrentIndex(-1)  # *Varies*: AutoCAD leaves it blank
+
+    def _choose(self, index: int) -> Callable[[CadDocument], CadChangeSet] | None:
+        # The last entry by its place: a style may be named as its data.
+        if index == self.count() - 1:
+            self.ran.emit()
+            self._manage()
+            return None
+        name = str(self.itemData(index))
+        document = self._session.active
+        if document is None:
+            return None
+        dimensions = self.selected_dimensions(document)
+        if dimensions:
+            return lambda document: document.set_dimension_property(dimensions, "style", name)
+        if name == document.current_dimension_style():
+            return None
+        return lambda document: document.set_current_dimension_style(name)
+
+
+class DimensionAssociativeControl(QToolButton):
+    """Whether new dimensions follow what they measure (DIMASSOC 2) or not
+    (1), as AutoCAD's Annotate tab switches it; one undo step."""
+
+    def __init__(
+        self, session: Session, events: QtEventBridge, parent: QWidget | None = None
+    ) -> None:
+        super().__init__(parent)
+        self._session = session
+        self.setObjectName("ribbon_dimension_associative")
+        self.setCheckable(True)
+        self.setAutoRaise(True)
+        self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        self.clicked.connect(self._on_clicked)
+        events.active_document_changed.connect(self.refresh)
+        events.document_changed.connect(self.refresh)
+        self.retranslate()
+
+    def title(self) -> str:
+        return tr("Associative")
+
+    def retranslate(self) -> None:
+        self.setText(tr("Associative"))
+        self.setToolTip(tr("New dimensions follow what they measure (DIMASSOC 2)"))
+        self.setAccessibleName(tr("Associative"))
+        self.refresh()
+
+    def refresh(self, event: Event | None = None) -> None:
+        document = self._session.active
+        is_open = document is not None and document.is_open
+        self.setEnabled(is_open)
+        self.blockSignals(True)
+        self.setChecked(is_open and document.dimension_associativity == 2)  # type: ignore[union-attr]
+        self.blockSignals(False)
+
+    def _on_clicked(self, checked: bool) -> None:
+        document = self._session.active
+        if document is None or not document.is_open:
+            return
+        value = 2 if checked else 1
+        try:
+            self._session.edit(document, lambda doc: doc.set_dimension_associativity(value))
+        except CadError as error:
+            self._session.bus.publish(CommandMessage(tr("Error: {message}", message=str(error))))
+        self.refresh()
+
+
 #: The side of a style's picture in the ribbon's list, in logical pixels.
 STYLE_ICON = 16
 
@@ -723,16 +843,20 @@ def ribbon_controls(
     viewport: Callable[[], ViewControl | None] = lambda: None,
     remembered: MutableMapping[str, Any] | None = None,
     manage_text_styles: Callable[[], object] = lambda: None,
+    manage_dimension_styles: Callable[[], object] = lambda: None,
 ) -> Mapping[str, ControlFactory]:
     """What builds each ribbon control, for the window's ribbons; the
     visual style's shows the viewport ``viewport`` gives, the text's
     height and justification what the commands keep in ``remembered``;
-    ``manage_text_styles`` opens Text Styles."""
+    ``manage_text_styles`` opens Text Styles, ``manage_dimension_styles``
+    the Dimension Style Manager."""
     defaults = TextDefaults(remembered if remembered is not None else {}, events)
     return {
         TEXT_STYLE: lambda: TextStyleControl(session, events, manage_text_styles),
         TEXT_HEIGHT_CONTROL: lambda: TextHeightControl(session, events, defaults),
         TEXT_JUSTIFY: lambda: TextJustifyControl(session, events, defaults),
+        DIMENSION_STYLE: lambda: DimensionStyleControl(session, events, manage_dimension_styles),
+        DIMENSION_ASSOCIATIVE: lambda: DimensionAssociativeControl(session, events),
         VISUAL_STYLE: lambda: VisualStyleControl(session, events, viewport),
         CURRENT_LAYER: lambda: CurrentLayerControl(session, events),
         CURRENT_LINETYPE: lambda: CurrentLinetypeControl(session, events),

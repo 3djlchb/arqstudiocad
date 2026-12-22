@@ -110,7 +110,7 @@ pub struct AngularDimensionSpec {
 impl Document {
     /// The dimension `spec` describes, with the drawing's current dimension
     /// style and the current layer and properties, not yet in the drawing.
-    fn dimension_of(&self, spec: &DimensionSpec) -> DocumentResult<Dimension> {
+    pub(crate) fn dimension_of(&self, spec: &DimensionSpec) -> DocumentResult<Dimension> {
         let finite = [spec.rotation, spec.text_angle.unwrap_or(0.0)];
         if !finite.iter().all(|v| v.is_finite()) {
             return Err(DocumentError::Geometry(
@@ -148,7 +148,10 @@ impl Document {
     }
 
     /// The radius or diameter `spec` describes, as [`Self::dimension_of`].
-    fn radial_dimension_of(&self, spec: &RadialDimensionSpec) -> DocumentResult<Dimension> {
+    pub(crate) fn radial_dimension_of(
+        &self,
+        spec: &RadialDimensionSpec,
+    ) -> DocumentResult<Dimension> {
         let finite = [spec.radius, spec.text_angle.unwrap_or(0.0)];
         if !finite.iter().all(|v| v.is_finite()) {
             return Err(DocumentError::Geometry(
@@ -184,7 +187,10 @@ impl Document {
     }
 
     /// The angular dimension `spec` describes, as [`Self::dimension_of`].
-    fn angular_dimension_of(&self, spec: &AngularDimensionSpec) -> DocumentResult<Dimension> {
+    pub(crate) fn angular_dimension_of(
+        &self,
+        spec: &AngularDimensionSpec,
+    ) -> DocumentResult<Dimension> {
         if !spec.text_angle.unwrap_or(0.0).is_finite() {
             return Err(DocumentError::Geometry(
                 arq_geometry::GeometryError::NonFinite { what: "angle" },
@@ -303,7 +309,7 @@ impl Document {
         Ok(self.text_of(&self.angular_dimension_of(spec)?))
     }
 
-    fn preview_of(&self, dim: Dimension) -> Vec<Shape> {
+    pub(crate) fn preview_of(&self, dim: Dimension) -> Vec<Shape> {
         self.entity_drawing(&EntityType::Dimension(Box::new(dim)))
             .into_iter()
             .map(|item| item.shape)

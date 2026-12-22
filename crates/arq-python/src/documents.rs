@@ -2010,9 +2010,72 @@ impl CadDocument {
         })
     }
 
-    /// The names of the drawing's dimension styles.
+    /// The names of the drawing's dimension styles, by name, ignoring
+    /// case; their sub-styles (`Parent$n`) are not listed.
     fn dimension_styles(&self) -> PyResult<Vec<String>> {
         self.read(|cad| cad.document().dimension_styles())
+    }
+
+    /// Each dimension style as the Dimension Style Manager lists it (ADR
+    /// 0059 delivery 8): its name, how many dimensions, leaders and
+    /// tolerances name it, and whether it comes from an external reference.
+    fn dimension_style_summaries(&self) -> PyResult<Vec<(String, usize, bool)>> {
+        self.read(|cad| {
+            cad.document()
+                .dimension_style_summaries()
+                .into_iter()
+                .map(|s| (s.name, s.uses, s.external))
+                .collect()
+        })
+    }
+
+    /// The current dimension style (DIMSTYLE): new dimensions take it.
+    fn current_dimension_style(&self) -> PyResult<String> {
+        self.read(|cad| cad.document().current_dimension_style())
+    }
+
+    /// Makes dimension style `name`, a copy of `like`'s variables or of
+    /// Standard's; one undo step named DIMSTYLE, as are the three below.
+    #[pyo3(signature = (name, like = None))]
+    fn create_dimension_style(&self, name: &str, like: Option<&str>) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.create_dimension_style(name, like))
+    }
+
+    /// Renames a dimension style, and the dimensions, leaders and
+    /// tolerances that name it with it.
+    fn rename_dimension_style(&self, old: &str, new: &str) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.rename_dimension_style(old, new))
+    }
+
+    /// Deletes a dimension style: not Standard, the current one or one in
+    /// use.
+    fn delete_dimension_style(&self, name: &str) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.delete_dimension_style(name))
+    }
+
+    /// Makes a dimension style current, its variables copied into the
+    /// drawing's header as AutoCAD keeps them.
+    fn set_current_dimension_style(&self, name: &str) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.set_current_dimension_style(name))
+    }
+
+    /// What dimension style `name` draws on the manager's sample, in a
+    /// `width` × `height` pixel picture, as polylines, y downwards: drawn
+    /// by the generator, as the drawing's dimensions are. Changes nothing.
+    fn dimension_style_preview(
+        &self,
+        name: &str,
+        width: u32,
+        height: u32,
+    ) -> PyResult<Vec<Vec<(f64, f64)>>> {
+        let shapes = self
+            .read(|cad| cad.document().dimension_style_shapes(name))?
+            .py()?;
+        let mut camera = arq_render::Camera::new(width, height);
+        if let Some(bounds) = shapes.iter().map(|s| s.bounds()).reduce(|a, b| a.union(b)) {
+            camera.fit(bounds);
+        }
+        Ok(arq_render::shapes_outline(&shapes, &camera))
     }
 
     /// Changes property `name` of the dimensions `entity_ids` to `value`,

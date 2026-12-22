@@ -347,6 +347,15 @@ class QtUiServices:
         text_styles_dialog.TextStylesDialog(document, report, self._parent).exec()
         return True
 
+    def show_dimension_styles(
+        self, document: CadDocument, report: Callable[[CadChangeSet], object]
+    ) -> bool:
+        # Not at start-up: the manager's module comes with its first use.
+        from arqstudiocad.ui.dimension_styles_dialog import DimensionStylesDialog
+
+        DimensionStylesDialog(document, report, self._parent).exec()
+        return True
+
     def _remember(self, path: str) -> Path | None:
         if not path:
             return None

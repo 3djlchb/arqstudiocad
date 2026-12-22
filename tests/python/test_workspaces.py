@@ -194,6 +194,7 @@ def test_ribbon_tabs_groups_and_buttons(qtbot: QtBot) -> None:
         "Draw",
         "Modify",
         "Text",
+        "Dimensions",
         "Layers",
         "Block",
         "Properties",

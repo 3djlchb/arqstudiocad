@@ -354,8 +354,8 @@ def test_the_format_menu_follows_insert(window: MainWindow) -> None:
     assert titles[titles.index("&Insert") + 1] == "F&ormat"
     actions = window._format_menu.actions()
     names = [a.statusTip() for a in actions]
-    assert names == ["LAYER", "LINETYPE", "STYLE", "RENAME", "", "UNITS"]
-    assert actions[4].isSeparator()
+    assert names == ["LAYER", "LINETYPE", "STYLE", "DIMSTYLE", "RENAME", "", "UNITS"]
+    assert actions[5].isSeparator()
     assert window.command_actions["UNITS"].text() == "&Units…"
 
 

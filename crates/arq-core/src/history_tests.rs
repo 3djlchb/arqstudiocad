@@ -433,6 +433,51 @@ fn text_styles_change_as_undo_steps_and_a_rename_undoes_with_its_texts() {
     assert_eq!(cad.undo_names().len(), 5, "a refused one is no step");
 }
 
+// Dimension styles (ADR 0059 delivery 8): each change is one undo step
+// named DIMSTYLE.
+#[test]
+fn dimension_styles_change_as_undo_steps_and_a_rename_undoes_with_its_dimensions() {
+    let mut cad = CadDocument::new();
+    cad.create_dimension_style("Planos", None).unwrap();
+    cad.set_current_dimension_style("Planos").unwrap();
+    let spec = arq_document::DimensionSpec {
+        aligned: false,
+        first: p(0.0, 0.0),
+        second: p(10.0, 0.0),
+        location: p(5.0, 3.0),
+        rotation: 0.0,
+        text: None,
+        text_angle: None,
+    };
+    let (ids, _) = cad.add_dimension(&spec).unwrap();
+    let changed = cad.rename_dimension_style("Planos", "Cotas").unwrap();
+    assert!(
+        changed.modified().contains(&ids[0]),
+        "the dimension is told"
+    );
+    assert_eq!(
+        cad.undo_names(),
+        ["DIMSTYLE", "DIMSTYLE", "DIMLINEAR", "DIMSTYLE"]
+    );
+    let style = |cad: &CadDocument| cad.document().dimension_properties(ids[0]).unwrap().style;
+    assert_eq!(style(&cad), "Cotas");
+    cad.undo().unwrap();
+    assert_eq!(style(&cad), "Planos");
+    assert_eq!(cad.document().current_dimension_style(), "Planos");
+    cad.undo().unwrap();
+    cad.undo().unwrap();
+    assert_eq!(cad.document().current_dimension_style(), "ISO-25");
+    cad.redo().unwrap();
+    cad.redo().unwrap();
+    cad.redo().unwrap();
+    assert_eq!(cad.document().current_dimension_style(), "Cotas");
+    assert!(
+        cad.delete_dimension_style("Cotas").is_err(),
+        "current and in use"
+    );
+    assert_eq!(cad.undo_names().len(), 4, "a refused one is no step");
+}
+
 #[test]
 fn viewports_are_no_step_and_undo_leaves_each_view_where_it_was() {
     use arq_document::ViewportLayout;

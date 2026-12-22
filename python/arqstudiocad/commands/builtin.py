@@ -391,6 +391,21 @@ def linetype(ctx: CommandContext) -> CommandScript:
     yield
 
 
+def dimension_styles(ctx: CommandContext) -> CommandScript:
+    """DIMSTYLE: the Dimension Style Manager for the active drawing (ADR
+    0059 delivery 8), which the Dimensions group's gear and the style
+    list's last entry open too; each change is an undo step."""
+    document = ctx.document()
+
+    def report(changes: CadChangeSet) -> object:
+        return ctx.session.report(document, changes)
+
+    if ctx.ui is None or not ctx.ui.show_dimension_styles(document, report):
+        raise CommandCancelledError(tr("The Dimension Style Manager is not available here."))
+    return
+    yield
+
+
 def text_styles(ctx: CommandContext) -> CommandScript:
     """STYLE: the Text Styles dialog for the active drawing (ADR 0061 D4),
     which the Text group's gear opens too; each change is an undo step."""
@@ -532,6 +547,7 @@ BUILTIN_COMMANDS = (
     Command("LAYER", layer, ("LA",)),
     Command("LINETYPE", linetype, ("LT",)),
     Command("STYLE", text_styles, ("ST", "DDSTYLE")),
+    Command("DIMSTYLE", dimension_styles, ("D", "DST", "DDIM", "DIMSTY")),
     Command("BLOCKSPALETTE", blocks_palette),
     Command("PROPERTIES", properties, ("PR",)),
     Command("OPTIONS", options, ("OP",)),

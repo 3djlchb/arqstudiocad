@@ -83,6 +83,11 @@ TEXT_STYLE = CONTROL_PREFIX + "text_style"
 TEXT_HEIGHT = CONTROL_PREFIX + "text_height"
 #: The justification new multiline texts take.
 TEXT_JUSTIFY = CONTROL_PREFIX + "text_justify"
+#: The dimension style: the selected dimensions' or the current one
+#: (DIMSTYLE, ADR 0059 delivery 8).
+DIMENSION_STYLE = CONTROL_PREFIX + "dimension_style"
+#: Whether new dimensions are associative (DIMASSOC 2) or not (1).
+DIMENSION_ASSOCIATIVE = CONTROL_PREFIX + "dimension_associative"
 #: The current viewport's visual style (ADR 0057 D7).
 VISUAL_STYLE = CONTROL_PREFIX + "visual_style"
 
@@ -438,6 +443,20 @@ TEXT_DROPDOWN = DropDown("MTEXT", ("MTEXT", "TEXT"), remember=True)
 #: Annotate, in the panel under the group's name in Home (ADR 0061 D7).
 TEXT_CONTROLS = (TEXT_STYLE, TEXT_HEIGHT, TEXT_JUSTIFY)
 
+#: What the Dimensions groups show of the dimension style and DIMASSOC: at
+#: the right in Annotate, in the panel under the group's name in Home, as
+#: the Text groups (ADR 0059 delivery 8, the mockup approved 2026-12-22).
+DIMENSION_CONTROLS = (DIMENSION_STYLE, DIMENSION_ASSOCIATIVE)
+
+#: The kinds of dimension, behind one button that remembers the last used.
+DIMENSION_DROPDOWN = DropDown(
+    "DIMLINEAR",
+    ("DIMLINEAR", "DIMALIGNED", "DIMANGULAR", "DIMRADIUS", "DIMDIAMETER"),
+    remember=True,
+)
+#: Baseline and continued dimensions, behind one button.
+CHAINED_DROPDOWN = DropDown("DIMBASELINE", ("DIMBASELINE", "DIMCONTINUE"), remember=True)
+
 #: 2D drafting, the discipline of milestone 2.4.
 CAD = Discipline(
     name="cad",
@@ -499,6 +518,15 @@ CAD = Discipline(
                     dropdowns=(TEXT_DROPDOWN,),
                     settings="STYLE",
                     name_panel=TEXT_CONTROLS,
+                ),
+                RibbonGroup(
+                    "home_dimensions",
+                    lambda: tr("Dimensions"),
+                    ("DIMLINEAR", "DIMBASELINE"),
+                    large=frozenset({"DIMLINEAR"}),
+                    dropdowns=(DIMENSION_DROPDOWN, CHAINED_DROPDOWN),
+                    settings="DIMSTYLE",
+                    name_panel=DIMENSION_CONTROLS,
                 ),
                 RibbonGroup(
                     "layers",
@@ -567,8 +595,11 @@ CAD = Discipline(
                         "DIMDIAMETER",
                         "DIMBASELINE",
                         "DIMCONTINUE",
+                        *DIMENSION_CONTROLS,
                     ),
                     large=frozenset({"DIMLINEAR"}),
+                    control_widths=((DIMENSION_STYLE, 150), (DIMENSION_ASSOCIATIVE, 150)),
+                    settings="DIMSTYLE",
                 ),
             ),
         ),

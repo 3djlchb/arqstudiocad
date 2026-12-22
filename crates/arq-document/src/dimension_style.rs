@@ -335,14 +335,14 @@ pub(crate) fn overrides(data: &acadrust::xdata::ExtendedData) -> &[XDataValue] {
     &rest[..end]
 }
 
-fn separator(code: i16) -> char {
+pub(crate) fn separator(code: i16) -> char {
     u8::try_from(code)
         .ok()
         .filter(|c| c.is_ascii_graphic())
         .map_or('.', char::from)
 }
 
-fn block_name(cad: &CadDocument, handle: Handle) -> Option<String> {
+pub(crate) fn block_name(cad: &CadDocument, handle: Handle) -> Option<String> {
     if handle.is_null() {
         return None;
     }
@@ -362,7 +362,7 @@ fn text_style_name(cad: &CadDocument, handle: Handle) -> Option<String> {
         .map(|s| s.name.clone())
 }
 
-fn linetype_name(cad: &CadDocument, handle: Handle) -> String {
+pub(crate) fn linetype_name(cad: &CadDocument, handle: Handle) -> String {
     if handle.is_null() {
         return String::new();
     }
@@ -414,33 +414,7 @@ impl crate::Document {
         let mut style = iso25();
         style.handle = cad.allocate_handle();
         style.dimtxsty_handle = cad.header.current_text_style_handle;
-        let handle = style.handle;
-        let h = &mut cad.header;
-        h.current_dimstyle_name = style.name.clone();
-        h.current_dimstyle_handle = handle;
-        h.dim_arrow_size = style.dimasz;
-        h.dim_center_mark = style.dimcen;
-        h.dim_line_increment = style.dimdli;
-        h.dim_ext_line_extension = style.dimexe;
-        h.dim_ext_line_offset = style.dimexo;
-        h.dim_line_gap = style.dimgap;
-        h.dim_text_height = style.dimtxt;
-        h.dim_text_above = style.dimtad;
-        h.dim_text_inside_horizontal = style.dimtih;
-        h.dim_text_outside_horizontal = style.dimtoh;
-        h.dim_decimal_places = style.dimdec;
-        h.dim_tolerance_decimal_places = style.dimtdec;
-        h.dim_decimal_separator = ',';
-        h.dim_zero_suppression = style.dimzin;
-        h.dim_tolerance_zero_suppression = style.dimtzin;
-        h.dim_force_line_inside = style.dimtofl;
-        h.dim_separate_arrows = style.dimsah;
-        h.dim_linear_unit_format = style.dimlunit;
-        h.dim_text_movement = style.dimtmove;
-        h.dim_post = style.dimpost.clone();
-        h.dim_alt_scale = style.dimaltf;
-        h.dim_scale = style.dimscale;
-        h.dim_linear_scale = style.dimlfac;
+        cad.header = crate::dimension_styles::header_with(cad, &style);
         cad.dim_styles.add_or_replace(style);
     }
 }
