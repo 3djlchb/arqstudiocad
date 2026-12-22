@@ -1,8 +1,8 @@
-"""Drafting Settings' Dynamic Input tab (ADR 0062 D3, delivery 1), as
-AutoCAD's: pointer input on or off (DYNMODE's part) and the next points'
-format, polar or Cartesian (DYNPIFORMAT), relative or absolute
-(DYNPICOORDS). Dimensional input and the prompts beside the cursor are
-shown, not yet offered: they come with deliveries 2 and 3."""
+"""Drafting Settings' Dynamic Input tab (ADR 0062 D3), as AutoCAD's:
+pointer input and dimensional input on or off (DYNMODE's parts) and the
+next points' format, polar or Cartesian (DYNPIFORMAT), relative or absolute
+(DYNPICOORDS). The prompts beside the cursor are shown, not yet offered:
+they come with delivery 3."""
 
 from dataclasses import replace
 
@@ -57,31 +57,28 @@ class DynamicInputTab(QWidget):
         self.pointer_box.toggled.connect(self.format_group.setEnabled)
         self.format_group.setEnabled(self.pointer_box.isChecked())
 
-        # Shown as AutoCAD's tab has them, not offered yet.
         self.dimension_box = QCheckBox(tr("Enable Dimension Input where possible"))
         self.dimension_box.setChecked(bool(parts & DIMENSIONAL))
+        # Shown as AutoCAD's tab has it, not offered yet.
         self.prompt_box = QCheckBox(tr("Show command prompting near the cursor"))
         self.prompt_box.setChecked(True)
-        later = []
-        for box in (self.dimension_box, self.prompt_box):
-            box.setEnabled(False)
-            note = QLabel(tr("Coming later"))
-            note.setEnabled(False)
-            later.append(note)
+        self.prompt_box.setEnabled(False)
+        later = QLabel(tr("Coming later"))
+        later.setEnabled(False)
 
         layout = QVBoxLayout(self)
         layout.addWidget(self.pointer_box)
         layout.addWidget(self.format_group)
         layout.addWidget(self.dimension_box)
-        layout.addWidget(later[0])
         layout.addWidget(self.prompt_box)
-        layout.addWidget(later[1])
+        layout.addWidget(later)
         layout.addStretch()
 
     def chosen(self) -> DynamicInput:
-        """The settings as the tab leaves them; dimensional input's part,
-        and whether Dynamic Input is on, as they were."""
-        chosen = self._settings.with_pointer(self.pointer_box.isChecked())
+        """The settings as the tab leaves them; whether Dynamic Input is on,
+        as it was."""
+        chosen = self._settings.with_part(POINTER, self.pointer_box.isChecked())
+        chosen = chosen.with_part(DIMENSIONAL, self.dimension_box.isChecked())
         return replace(
             chosen,
             coords=1 if self.absolute_button.isChecked() else 0,

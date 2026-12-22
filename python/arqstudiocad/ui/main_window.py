@@ -2838,6 +2838,8 @@ class MainWindow(QMainWindow):
                     polygon=event.polygon,
                     spatial=event.spatial,
                     outline=event.outline,
+                    measures=event.measures,
+                    angle_turn=event.angle_turn,
                 )
             elif event.entity and here:
                 viewport.ask_entity(multiple=event.multiple)

@@ -1,14 +1,31 @@
-"""Pointer input's fields beside the cursor (ADR 0062 D2, delivery 1),
+"""Dynamic Input's fields. Dimensional input's are on the rubber band
+(:mod:`arqstudiocad.ui.dimension_fields`) where they fit. Pointer input's
+are beside the cursor (ADR 0062 D2, delivery 1),
 drawn as an overlay over the drawing as tracking's tooltip is (ADR 0050):
 one box a field, side by side, above and to the right of the cursor, so
 AutoSnap's tooltip keeps its place below. The current field in the theme's
 selection colors; the others in its tooltip colors; a locked one with a
 padlock. A field shows what is typed in it, else the cursor's value."""
 
+from typing import NamedTuple
+
 from PySide6.QtGui import QFontMetricsF, QPalette
 
 from arqstudiocad.dynamic_input import PointerInput
-from arqstudiocad.ui.overlay import Fill, Label, Overlay, Stroke, rectangle, rgba
+from arqstudiocad.ui.dimension_fields import dimension_layout
+from arqstudiocad.ui.overlay import RGBA, Fill, Label, Overlay, Stroke, rectangle, rgba
+
+
+class Band(NamedTuple):
+    """The rubber band dimensional input measures: its ends in pixels, its
+    angle's arc (:func:`arqstudiocad.dynamic_input.angle_sweep`) and the
+    color of its dotted lines."""
+
+    base: tuple[float, float]
+    to: tuple[float, float]
+    sweep: tuple[float, float]
+    color: RGBA
+
 
 #: Where the fields go from the cursor: right, and up past their height.
 FIELD_OFFSET = (16.0, 12.0)
@@ -67,8 +84,10 @@ def pointer_field_items(
     metrics: QFontMetricsF,
     palette: QPalette,
     degrees: bool,
+    band: Band | None = None,
 ) -> None:
-    """The fields into ``out``."""
+    """The fields into ``out``: on ``band``, dimensional input's, if they
+    fit there; else beside the cursor."""
     texts = field_texts(pointer, live, degrees)
     pad = FIELD_PADDING
     widths = [
@@ -80,7 +99,17 @@ def pointer_field_items(
     plain = rgba(palette.toolTipBase().color()), rgba(palette.toolTipText().color())
     current = rgba(palette.highlight().color()), rgba(palette.highlightedText().color())
     border = rgba(palette.toolTipText().color())
-    boxes = field_boxes(widths, height, anchor, view)
+    layout = None
+    if band is not None:
+        sizes: dict[str, tuple[float, float]] = {
+            kind: (w, height) for kind, w in zip(pointer.kinds, widths, strict=True)
+        }
+        layout = dimension_layout(band.base, band.to, sizes, band.sweep, view)
+    if layout is not None and band is not None:
+        out.items.extend(Stroke(line, band.color, 1.0, dashed=True) for line in layout.lines)
+        boxes = layout.boxes
+    else:
+        boxes = field_boxes(widths, height, anchor, view)
     for i, (x, y, width, h) in enumerate(boxes):
         back, ink = current if i == pointer.index else plain
         corners = ((x, y), (x + width, y + h))

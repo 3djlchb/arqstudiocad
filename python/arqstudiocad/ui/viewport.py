@@ -128,7 +128,15 @@ from arqstudiocad.core import (
     InvalidGeometryError,
 )
 from arqstudiocad.drafting import Drafting
-from arqstudiocad.dynamic_input import DynamicInput, PointerInput, live_values
+from arqstudiocad.dynamic_input import (
+    DynamicInput,
+    Measure,
+    PointerInput,
+    angle_sweep,
+    exact_values,
+    held_point,
+    live_values,
+)
 from arqstudiocad.events import Drag
 from arqstudiocad.i18n import tr
 from arqstudiocad.points import TRACKING_SNAPS, Point, ortho
@@ -168,7 +176,7 @@ from arqstudiocad.ui.overlay import (
     to_core,
 )
 from arqstudiocad.ui.overlay import paint as paint_overlay
-from arqstudiocad.ui.pointer_fields import pointer_field_items
+from arqstudiocad.ui.pointer_fields import Band, pointer_field_items
 from arqstudiocad.ui.view_cube import PRESET_DIRECTIONS, Controls, Hit, State, Target
 from arqstudiocad.ui.view_cube import controls as navigation_controls
 from arqstudiocad.ui.view_cube import hit as control_hit
@@ -509,6 +517,13 @@ class Viewport(QWidget):
         # Dynamic Input is on, with the settings they were made with.
         self._pointer: PointerInput | None = None
         self._pointer_settings: DynamicInput | None = None
+        # What the prompt takes from the point, and its angle's turn.
+        self._measures: Measure = "point"
+        self._angle_turn = 0.0
+        # The cursor at the point prompt before the fields' locked values
+        # held it: with ORTHO and tracking, and without them.
+        self._free: Point | None = None
+        self._free_cursor: Point | None = None
         self._picking_entity = False  # an entity prompt: a click picks one object
         self._multiple_entities = False
         # Objects are being selected for a command: the pick box alone.
@@ -1022,9 +1037,12 @@ class Viewport(QWidget):
         polygon: tuple[Point, ...] = (),
         spatial: bool = False,
         outline: str = "crossing",
+        measures: Measure = "point",
+        angle_turn: float = 0.0,
     ) -> None:
         """A command asks for a point, from ``base`` if it has one; ``drag``
-        follows the cursor from it."""
+        follows the cursor from it. ``measures`` and ``angle_turn``: what it
+        takes from the point (:class:`~arqstudiocad.events.CommandPrompt`)."""
         self.end_point()
         if base is not None and not spatial:
             if self._previous_base is not None and base != self._previous_base:
@@ -1038,31 +1056,61 @@ class Viewport(QWidget):
         self._snaps = self._quick = ()
         self._snap_index, self._every = 0, None
         self._pointer = None
+        self._measures, self._angle_turn = measures, angle_turn
+        self._free = self._free_cursor = None
         self._set_hover(None)
         self.update()
 
     @property
     def pointer_input(self) -> PointerInput | None:
-        """Pointer input's fields, while a point prompt takes them: Dynamic
-        Input's pointer part on, a 2D prompt, the plan seen (3D views are
-        left for later, ADR 0062). Made again, empty, when the settings
+        """Dynamic Input's fields, while a point prompt takes them: on, a 2D
+        prompt, the plan seen (3D views are left for later, ADR 0062);
+        dimensional input's where there is a rubber band, else pointer
+        input's, if that part is on. Made again, empty, when the settings
         changed and nothing is typed."""
         settings = self.drafting.dynamic_input if self.drafting is not None else None
         if not (self._asking and not self._spatial and self.in_plan) or settings is None:
             return None
-        if not settings.pointer:
+        if not settings.on:
             self._pointer = None
             return None
         pointer = self._pointer
         if pointer is None or (settings != self._pointer_settings and not pointer.typing):
-            pointer = self._pointer = PointerInput(settings, first=self._base is None)
+            pointer = PointerInput(
+                settings,
+                first=self._base is None,
+                band=self._dragged is None or self._dragged.band,
+                measures=self._measures,
+                turn=self._angle_turn,
+            )
+            self._pointer = pointer if pointer.dimension or settings.pointer else None
             self._pointer_settings = settings
-        return pointer
+        return self._pointer
 
-    def _pointer_live(self, pointer: PointerInput) -> tuple[str, str]:
-        """The cursor's values in the fields; zeros with no point under it."""
-        point = self._target if self._target is not None else (self._base or (0.0, 0.0))
-        return live_values(pointer, point, self._base, self.document.units)
+    def _pointer_live(self, pointer: PointerInput) -> tuple[str, ...]:
+        """The cursor's values as the fields show them."""
+        at, units = self._pointer_at(), self.document.units
+        return live_values(pointer, at, self._base, units, self._free_cursor)
+
+    def _pointer_at(self) -> Point:
+        """The point the fields measure, before their locked values hold
+        it; the last one, or the origin, with none under the cursor."""
+        return self._free if self._free is not None else (self._base or (0.0, 0.0))
+
+    def _pointer_changed(self) -> None:
+        """A field typed or locked: the cursor held by it at once."""
+        if self._aimed_at is not None and self._free is not None:
+            self._aim(self._aimed_at)
+        self.update()
+
+    def _band_of(self, pointer: PointerInput, to: QPointF, color: RGBA) -> Band | None:
+        """The rubber band dimensional input's fields go on."""
+        if not pointer.dimension or self._base is None or self._target is None:
+            return None
+        base = self.screen_point(self._base)
+        dx, dy = self._target[0] - self._base[0], self._target[1] - self._base[1]
+        sweep = angle_sweep(pointer, math.atan2(dy, dx), self.document.units)
+        return Band((base.x(), base.y()), (to.x(), to.y()), sweep, color)
 
     def _type_pointer(self, event: QKeyEvent) -> bool:
         """A key for pointer input's fields (ADR 0062 D2): typed into them,
@@ -1077,7 +1125,9 @@ class Viewport(QWidget):
                 return False
             # The prompt that follows, or this one asked again for a wrong
             # answer, starts the fields empty (ask_point).
-            self.point_typed.emit(pointer.answer(self._pointer_live(pointer)))
+            at, units = self._pointer_at(), self.document.units
+            live = exact_values(pointer, at, self._base, units, self._free_cursor)
+            self.point_typed.emit(pointer.answer(live))
             return True
         if key == Qt.Key.Key_Backspace:
             taken = pointer.backspace()
@@ -1088,7 +1138,7 @@ class Viewport(QWidget):
         else:
             taken = pointer.type(event.text())
         if taken:
-            self.update()
+            self._pointer_changed()
         return taken
 
     def end_point(self) -> None:
@@ -2104,6 +2154,14 @@ class Viewport(QWidget):
         else:
             target = cursor
         snapped = cursor if cursor is not world else None
+        self._free, self._free_cursor = target, found.point if found is not None else cursor
+        pointer = self.pointer_input
+        if pointer is not None:
+            units = self.document.units
+            held = held_point(pointer, target, self._base, units, self._free_cursor)
+            if held != target:
+                # Held off the snap or the path: the point is neither's.
+                target, found, tracked = held, None, None
         if (target, found, tracked, snapped) != (
             self._target,
             self._snap,
@@ -2149,12 +2207,19 @@ class Viewport(QWidget):
         """Tab (``step`` 1) or Shift+Tab (-1), as AutoCAD's (ADR 0062 D2):
         once something is typed in pointer input's fields, the field typed
         is locked and the next (or the one before) is current; else the
-        next snap under the cursor."""
+        next snap under the cursor, or with none to step to, the next
+        field."""
         pointer = self.pointer_input
         if pointer is not None and pointer.tab(step):
-            self.update()
+            self._pointer_changed()
             return True
-        return self.cycle_snap(step)
+        if self.cycle_snap(step):
+            return True
+        if pointer is None:
+            return False
+        pointer.move(step)
+        self.update()
+        return True
 
     def cycle_snap(self, step: int = 1) -> bool:
         """Tab: the next snap under the cursor (the one before for
@@ -2794,6 +2859,7 @@ class Viewport(QWidget):
                 self._tooltip_metrics,
                 self.palette(),
                 self.document.units.angle_type == "decimal_degrees",
+                self._band_of(pointer, at, text),
             )
 
     def _snap_items(self, out: Overlay, kind: str, at: QPointF) -> None:

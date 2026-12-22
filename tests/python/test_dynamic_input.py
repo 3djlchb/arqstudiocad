@@ -17,7 +17,15 @@ from ui_fakes import QuietUi
 
 from arqstudiocad.commands import Command, CommandContext, CommandScript
 from arqstudiocad.core import CadUnits
-from arqstudiocad.dynamic_input import DynamicInput, PointerInput, live_values
+from arqstudiocad.dynamic_input import (
+    DIMENSIONAL,
+    POINTER,
+    DynamicInput,
+    PointerInput,
+    exact_values,
+    live_values,
+)
+from arqstudiocad.points import parse_point
 from arqstudiocad.ui.drafting_settings_dialog import DraftingSettingsDialog
 from arqstudiocad.ui.main_window import (
     DYNMODE_SETTING,
@@ -70,11 +78,12 @@ def test_f12_off_remembers_the_parts_and_on_brings_them_back() -> None:
     assert DEFAULT.switched(True) is DEFAULT
 
 
-def test_the_tab_s_check_box_sets_pointer_input_s_part() -> None:
-    assert DEFAULT.with_pointer(False).mode == 2
-    assert DynamicInput(mode=2).with_pointer(True).mode == 3
-    assert DynamicInput(mode=-2).with_pointer(True).mode == -3, "still off"
-    assert DynamicInput(mode=1).with_pointer(False).mode == 0
+def test_the_tab_s_check_boxes_set_the_parts() -> None:
+    assert DEFAULT.with_part(POINTER, False).mode == 2
+    assert DEFAULT.with_part(DIMENSIONAL, False).mode == 1
+    assert DynamicInput(mode=2).with_part(POINTER, True).mode == 3
+    assert DynamicInput(mode=-2).with_part(POINTER, True).mode == -3, "still off"
+    assert DynamicInput(mode=1).with_part(POINTER, False).mode == 0
 
 
 # The fields as typed
@@ -84,8 +93,44 @@ def test_the_first_point_is_x_and_y_absolute() -> None:
     pointer = PointerInput(DEFAULT, first=True)
     assert pointer.kinds == ("x", "y") and not pointer.relative
     assert typed(pointer, "10,15").answer(("0", "0")) == "10,15"
-    only_x = typed(PointerInput(DEFAULT, first=True), "10")
-    assert only_x.answer(("3", "4")) == "10,4", "Y where the cursor is"
+    for locked in ("10\t", "10,"):
+        only_x = typed(PointerInput(DEFAULT, first=True), locked)
+        assert only_x.answer(("3", "4")) == "10,4", "X locked: Y where the cursor is"
+        assert only_x.locked == [True, False]
+
+
+@pytest.mark.parametrize("settings", [DEFAULT, CARTESIAN, ABSOLUTE])
+@pytest.mark.parametrize("first", [True, False])
+@pytest.mark.parametrize("alone", ["3P", "2P", "5", "2'6"])
+def test_one_value_alone_is_sent_as_typed(settings: DynamicInput, first: bool, alone: str) -> None:
+    assert typed(PointerInput(settings, first), alone).answer(("8", "9")) == alone
+
+
+@pytest.mark.parametrize(
+    "units",
+    [
+        CadUnits(length_type=length, angle_type=angle, clockwise=clockwise, angle_base=base)  # type: ignore[arg-type]
+        for length, angle in (
+            ("decimal", "decimal_degrees"),
+            ("scientific", "deg_min_sec"),
+            ("engineering", "grads"),
+            ("architectural", "radians"),
+            ("fractional", "surveyor"),
+        )
+        for clockwise, base in ((False, 0.0), (True, math.pi / 2))
+    ],
+)
+def test_the_cursor_s_value_is_exact_in_the_answer(units: CadUnits) -> None:
+    """Not the four decimals shown: read back by the command line's parser,
+    it is the point under the cursor, whatever the units."""
+    base, point = (500000.0, 4500000.0), (500000.0 + 1 / 3, 4500000.0 - 2 / 7)
+    for settings in (DEFAULT, CARTESIAN, ABSOLUTE):
+        pointer = PointerInput(settings, first=False)
+        live = exact_values(pointer, point, base, units)
+        pointer.texts[0], pointer.locked[0] = live[0], True
+        assert parse_point(pointer.answer(live), base, units=units) == pytest.approx(
+            point, rel=0, abs=5e-9
+        ), settings
 
 
 def test_a_next_point_is_relative_and_polar_at_first() -> None:
@@ -97,7 +142,7 @@ def test_a_next_point_is_relative_and_polar_at_first() -> None:
     alone = typed(PointerInput(DEFAULT, first=False), "12")
     assert alone.answer(("1", "2")) == "12", "a distance alone: toward the cursor"
     locked = typed(PointerInput(DEFAULT, first=False), "12\t")
-    assert locked.answer(("1", "45")) == "12", "the angle untyped: still toward the cursor"
+    assert locked.answer(("1", "45")) == "@12<45", "locked: the angle shown"
     angle = typed(PointerInput(DEFAULT, first=False), "\t")
     assert not angle.typing, "Tab with nothing typed is the snaps'"
 
@@ -302,6 +347,48 @@ def test_tab_locks_the_distance_and_the_cursor_gives_the_angle(
     assert got(window) == pytest.approx((10.0, 13.0), abs=1e-9)
 
 
+def test_an_option_that_starts_with_a_number(window: MainWindow, tmp_path: Path) -> None:
+    viewport = plan(window, tmp_path)
+    window.runner.execute("CIRCLE")
+    mouse(viewport, QEvent.Type.MouseMove, (33.0, 21.0))
+    keys(viewport, "3P\n")
+    assert history(window)[-1].endswith(" 3P"), "the option, not X with the cursor's Y"
+    assert "first point" in window.command_window.prompt.text().lower()
+
+
+def test_a_reference_length_typed_without_a_base(window: MainWindow, tmp_path: Path) -> None:
+    """A distance prompt with no last point takes the number, not a point."""
+
+    def reference(ctx: CommandContext) -> CommandScript:
+        value = yield ctx.distance("Reference length", None)
+        ctx.message(f"length {value}")
+
+    viewport = plan(window, tmp_path)
+    window.runner.registry.register(Command("REFLENGTH", reference))
+    window.runner.execute("REFLENGTH")
+    mouse(viewport, QEvent.Type.MouseMove, (33.0, 21.0))
+    keys(viewport, "7\n")
+    assert history(window)[-1] == "length 7.0"
+
+
+def test_a_locked_x_keeps_the_snapped_y_exactly(window: MainWindow, tmp_path: Path) -> None:
+    window.session.drafting.set_dynamic_input(DynamicInput(mode=1, coords=1, format=1))
+    viewport = plan(window, tmp_path)
+    for line in ("LINE", "20,0.3333333333333333", "30,50", ""):
+        window.runner.execute(line)
+    found: list[tuple[float, float]] = []
+
+    def take(ctx: CommandContext) -> CommandScript:
+        found.append((yield ctx.point("Next point", base=(10.0, 10.0))))
+
+    window.runner.registry.register(Command("TAKE", take))
+    window.runner.execute("TAKE")
+    mouse(viewport, QEvent.Type.MouseMove, (20.2, 1.0))
+    assert viewport.target == (20.0, 1 / 3), "snapped to the line's end"
+    keys(viewport, "3\t\n")
+    assert found == [(3.0, 1 / 3)]
+
+
 def test_hash_makes_a_next_point_absolute(window: MainWindow, tmp_path: Path) -> None:
     viewport = asking(window, tmp_path)
     keys(viewport, "#3,4\n")
@@ -438,7 +525,8 @@ def test_the_dynamic_input_tab(window: MainWindow) -> None:
     assert dialog.tabs.tabText(dialog.tabs.indexOf(page)) == "Dynamic Input"
     assert page.pointer_box.isChecked() and page.polar_button.isChecked()
     assert page.relative_button.isChecked()
-    assert not page.dimension_box.isEnabled() and not page.prompt_box.isEnabled(), "later"
+    assert page.dimension_box.isEnabled() and page.dimension_box.isChecked()
+    assert not page.prompt_box.isEnabled(), "later"
     page.cartesian_button.setChecked(True)
     page.absolute_button.setChecked(True)
     page.pointer_box.setChecked(False)
@@ -447,8 +535,14 @@ def test_the_dynamic_input_tab(window: MainWindow) -> None:
     assert drafting.dynamic_input == DynamicInput(mode=2, coords=1, format=1)
     dialog = DraftingSettingsDialog(drafting, window, "dynamic_input")
     assert not dialog.dynamic_input_page.pointer_box.isChecked()
+    dialog.dynamic_input_page.dimension_box.setChecked(False)
     dialog.reject()
     assert drafting.dynamic_input.mode == 2, "Cancel leaves it"
+    dialog = DraftingSettingsDialog(drafting, window, "dynamic_input")
+    dialog.dynamic_input_page.pointer_box.setChecked(True)
+    dialog.dynamic_input_page.dimension_box.setChecked(False)
+    dialog.accept()
+    assert drafting.dynamic_input.mode == 1
 
 
 def test_the_switch_s_menu_opens_the_tab(
