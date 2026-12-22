@@ -72,6 +72,7 @@ from arqstudiocad.drafting import (
     snaps_from_text,
     snaps_text,
 )
+from arqstudiocad.dynamic_input import DynamicInput
 from arqstudiocad.events import (
     ActiveDocumentChanged,
     CommandMessage,
@@ -132,6 +133,7 @@ from arqstudiocad.ui.custom_palettes import CustomPalettes
 from arqstudiocad.ui.document_tabs import DocumentTabs, strip_style
 from arqstudiocad.ui.drafting_bar import (
     DraftingBar,
+    DynamicInputSwitch,
     GridSwitch,
     IsodraftSwitch,
     LineweightSwitch,
@@ -283,6 +285,10 @@ OTRACK_POLAR_SETTING = "otrack_polar"
 #: as AutoCAD keeps SNAPTYPE and POLARDIST, not the drawing's.
 SNAP_TYPE_SETTING = "snap_type"
 POLAR_DISTANCE_SETTING = "polar_distance"
+#: Dynamic Input's settings, AutoCAD's names (ADR 0062 D1): the user's.
+DYNMODE_SETTING = "dynmode"
+DYNPICOORDS_SETTING = "dynpicoords"
+DYNPIFORMAT_SETTING = "dynpiformat"
 #: Initial height of the command window, in pixels.
 COMMAND_WINDOW_HEIGHT = 140
 #: The palettes as Palette Settings lists them at first: the panels, then
@@ -360,6 +366,24 @@ class TopRows(QWidget):
         layout = self.layout()
         if layout is not None:
             layout.activate()
+
+
+def saved_dynamic_input(settings: QSettings) -> DynamicInput:
+    """Dynamic Input's settings as kept (ADR 0062 D1), each one that is
+    missing or not one of its values as at first."""
+    kept = DynamicInput()
+    for field, key in (
+        ("mode", DYNMODE_SETTING),
+        ("coords", DYNPICOORDS_SETTING),
+        ("format", DYNPIFORMAT_SETTING),
+    ):
+        try:
+            # An INI file keeps it as text.
+            value = int(settings.value(key, getattr(kept, field)))  # type: ignore[call-overload]
+            kept = replace(kept, **{field: value})
+        except (TypeError, ValueError):
+            continue
+    return kept
 
 
 class MainWindow(QMainWindow):
@@ -721,6 +745,14 @@ class MainWindow(QMainWindow):
         self.isodraft_switch = IsodraftSwitch(self.session, self.events)
         self.statusBar().addPermanentWidget(self.isodraft_switch)
         self.addAction(self.isodraft_switch.isoplane_action)
+        # Dynamic Input (F12), the user's DYNMODE (ADR 0062 D1), before
+        # Show/Hide Lineweight, as AutoCAD's.
+        self.dynamic_input_switch = DynamicInputSwitch(self.session.drafting, self.events)
+        self.statusBar().addPermanentWidget(self.dynamic_input_switch)
+        self.addAction(self.dynamic_input_switch.action)
+        self.dynamic_input_switch.settings_action.triggered.connect(
+            lambda: self.show_drafting_settings("dynamic_input")
+        )
         # Show/Hide Lineweight: the active drawing's LWDISPLAY (ADR 0047 D1).
         self.lineweight_switch = LineweightSwitch(self.session, self.events)
         self.statusBar().addPermanentWidget(self.lineweight_switch)
@@ -825,6 +857,7 @@ class MainWindow(QMainWindow):
         self.grid_switch.set_theme(self.theme)
         self.snap_switch.set_theme(self.theme)
         self.isodraft_switch.set_theme(self.theme)
+        self.dynamic_input_switch.set_theme(self.theme)
         self.lineweight_switch.set_theme(self.theme)
         self.transparency_switch.set_theme(self.theme)
         self.quick_access.set_theme(self.theme)
@@ -1021,6 +1054,7 @@ class MainWindow(QMainWindow):
         self.grid_switch.retranslate()
         self.snap_switch.retranslate()
         self.isodraft_switch.retranslate()
+        self.dynamic_input_switch.retranslate()
         self.transparency_switch.retranslate()
         self.layers_panel.retranslate()
         self.properties_panel.retranslate()
@@ -1083,6 +1117,7 @@ class MainWindow(QMainWindow):
         self.grid_switch.set_theme(theme)
         self.snap_switch.set_theme(theme)
         self.isodraft_switch.set_theme(theme)
+        self.dynamic_input_switch.set_theme(theme)
         self.lineweight_switch.set_theme(theme)
         self.transparency_switch.set_theme(theme)
         self.quick_access.set_theme(theme)
@@ -1681,6 +1716,7 @@ class MainWindow(QMainWindow):
             lambda points, shift, crossing: self.runner.answer_path(points, shift, crossing)
         )
         viewport.key_typed.connect(self.command_window.type_key)
+        viewport.point_typed.connect(self.command_window.submit)
         viewport.grip_clicked.connect(self._edit_grip)
         # The viewport asks; the session decides and publishes the selection.
         viewport.select_requested.connect(lambda ids: self.session.select(document, ids))
@@ -1877,6 +1913,7 @@ class MainWindow(QMainWindow):
             distance = -1.0
         if math.isfinite(distance) and distance >= 0.0:
             self.session.drafting.set_polar_distance(distance)
+        self.session.drafting.set_dynamic_input(saved_dynamic_input(settings))
 
     def _on_drafting_changed(self, event: DraftingChanged) -> None:
         """The running snaps changed, however: kept for the next session."""
@@ -1896,6 +1933,10 @@ class MainWindow(QMainWindow):
             self._settings.setValue(OTRACK_POLAR_SETTING, polar.track_all)
             self._settings.setValue(SNAP_TYPE_SETTING, event.snap_type)
             self._settings.setValue(POLAR_DISTANCE_SETTING, repr(event.polar_distance))
+            dynamic = event.dynamic_input
+            self._settings.setValue(DYNMODE_SETTING, dynamic.mode)
+            self._settings.setValue(DYNPICOORDS_SETTING, dynamic.coords)
+            self._settings.setValue(DYNPIFORMAT_SETTING, dynamic.format)
 
     def show_interface_settings(self, page: str = "") -> bool:
         """CUI, the Manage tab's Configuration, RIBBONTABS at its Ribbon

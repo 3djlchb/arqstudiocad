@@ -40,6 +40,7 @@ from arqstudiocad.commands.dimensioning import (
     DIMRADIUS_COMMAND,
 )
 from arqstudiocad.commands.draw import DRAW_COMMANDS
+from arqstudiocad.commands.dynamic_input import DYNAMIC_INPUT_COMMANDS
 from arqstudiocad.commands.ellipse import ELLIPSE_COMMAND
 from arqstudiocad.commands.grid import GRID_COMMANDS
 from arqstudiocad.commands.joining import JOIN_COMMAND
@@ -597,6 +598,7 @@ def builtin_registry() -> CommandRegistry:
             *BUDGET_COMMANDS,
             *SOLID_COMMANDS,
             *VIEW_COMMANDS,
+            *DYNAMIC_INPUT_COMMANDS,
             *GRID_COMMANDS,
             *UNITS_COMMANDS,
         )

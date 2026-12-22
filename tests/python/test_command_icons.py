@@ -86,7 +86,18 @@ def test_the_draw_icons_follow_the_house_style(command: str) -> None:
 
 #: The status bar's switches, each with its icon (maintainer, 2026-12-10:
 #: proposal B of the canvas, the house's grey and orange).
-SWITCHES = ("GRID", "SNAP", "OSNAP", "OTRACK", "POLAR", "ORTHO", "ISODRAFT", "LWT", "TRANSPARENCY")
+SWITCHES = (
+    "GRID",
+    "SNAP",
+    "OSNAP",
+    "OTRACK",
+    "POLAR",
+    "ORTHO",
+    "ISODRAFT",
+    "DYN",
+    "LWT",
+    "TRANSPARENCY",
+)
 
 
 @pytest.mark.parametrize("switch", SWITCHES)
@@ -95,7 +106,7 @@ def test_the_drafting_switches_have_icons_in_both_themes(qtbot: QtBot, switch: s
     dark, light = drafting_icon(switch, "dark"), drafting_icon(switch, "light")
     assert not dark.isNull() and not light.isNull()
     assert dark.pixmap(18, 18).toImage() != light.pixmap(18, 18).toImage(), "each its colors"
-    assert drafting_icon("DYN", "dark").isNull(), "none for a switch without artwork"
+    assert drafting_icon("DUCS", "dark").isNull(), "none for a switch without artwork"
 
 
 def test_the_new_switch_icons_follow_the_house_style() -> None:
@@ -103,7 +114,7 @@ def test_the_new_switch_icons_follow_the_house_style() -> None:
     switch acts on, in every new drawing (the older ORTHO and OSNAP keep
     their single grey)."""
     names = ("grid", "snap", "isodraft", "object-tracking", "polar-tracking", "lineweight")
-    for name in (*names, "transparency"):
+    for name in (*names, "transparency", "dynamic-input"):
         for theme, folder in (("dark", "dark-themes"), ("light", "clear-themes")):
             text = (icons_dir() / "icons_snaps" / folder / f"{name}-18.svg").read_text()
             colors = {c.upper() for c in re.findall(r"#[0-9a-fA-F]{6}\b", text)}
@@ -203,6 +214,7 @@ def test_the_switches_show_their_theme_s_icon_alone(window: MainWindow) -> None:
         (bar.polar_action, bar.polar_button, "POLAR", "POLAR"),
         (bar.ortho_action, bar.ortho_button, "ORTHO", "ORTHO"),
         (window.isodraft_switch.action, window.isodraft_switch.button, "ISODRAFT", "ISODRAFT"),
+        (window.dynamic_input_switch.action, window.dynamic_input_switch.button, "DYN", "DYN"),
         (window.lineweight_switch.action, window.lineweight_switch.button, "LWT", "LWT"),
         (
             window.transparency_switch.action,

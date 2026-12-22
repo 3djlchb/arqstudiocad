@@ -597,3 +597,61 @@ class TransparencySwitch(QWidget):
         self.action.blockSignals(True)
         self.action.setChecked(self._session.transparency_display)
         self.action.blockSignals(False)
+
+
+class DynamicInputSwitch(QWidget):
+    """Dynamic Input (DYNMODE, F12, ADR 0062 D1), the status bar's DYN: the
+    user's setting, the same for every drawing; turned off, it remembers
+    which parts were on. A right click opens its tab of Drafting Settings,
+    as AutoCAD's."""
+
+    NAME = "DYN"
+
+    def __init__(
+        self, drafting: Drafting, events: QtEventBridge, parent: QWidget | None = None
+    ) -> None:
+        super().__init__(parent)
+        self.setObjectName("dynamic_input_switch")
+        self._drafting = drafting
+        self.action = QAction(self)
+        self.action.setCheckable(True)
+        self.action.setShortcut(QKeySequence(Qt.Key.Key_F12))
+        self.action.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
+        self.action.toggled.connect(
+            lambda on: drafting.set_dynamic_input(drafting.dynamic_input.switched(on))
+        )
+        self.button = QToolButton()
+        self.button.setDefaultAction(self.action)
+        self.button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        self.button.setIconSize(QSize(18, 18))
+        # On: the selection focus, as the other switches.
+        self.button.setStyleSheet(toggle_focus_style())
+        self.menu = QMenu(self)
+        self.menu.setObjectName("dynamic_input_menu")
+        self.settings_action = self.menu.addAction("")
+        self.settings_action.setObjectName("dynamic_input_settings")
+        self.button.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.button.customContextMenuRequested.connect(
+            lambda at: popup(self.menu, self.button.mapToGlobal(at))
+        )
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.button)
+        events.drafting_changed.connect(lambda _event: self.show_setting())
+        self.retranslate()
+        self.show_setting()
+
+    def retranslate(self) -> None:
+        self.action.setText(tr("DYN"))
+        self.action.setToolTip(tr("Dynamic Input (F12). Right-click for its settings."))
+        self.settings_action.setText(tr("&Dynamic Input Settings…"))
+
+    def set_theme(self, theme: Theme) -> None:
+        """Its icon alone where the theme has one; its name otherwise."""
+        _show_icon(self.action, self.button, drafting_icon(self.NAME, theme))
+
+    def show_setting(self) -> None:
+        """Shows the setting without echoing it back."""
+        self.action.blockSignals(True)
+        self.action.setChecked(self._drafting.dynamic_input.on)
+        self.action.blockSignals(False)

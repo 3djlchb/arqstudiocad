@@ -19,6 +19,7 @@ from ui_fakes import QuietUi
 
 from arqstudiocad.commands import Command
 from arqstudiocad.core import CadApplication, CadDocument, CadView
+from arqstudiocad.dynamic_input import DynamicInput
 from arqstudiocad.ui.main_window import MainWindow
 from arqstudiocad.ui.options_dialog import Options, OptionsDialog, save_options, saved_options
 from arqstudiocad.ui.overlay import Fill, Label, Overlay, Stroke
@@ -145,6 +146,8 @@ def test_the_marker_and_the_tooltip_follow_their_switches(
     window: MainWindow, tmp_path: Path
 ) -> None:
     viewport = plan(window, tmp_path)
+    # AutoSnap's boxes alone: not pointer input's fields (ADR 0062).
+    window.session.drafting.set_dynamic_input(DynamicInput(mode=0))
     ask(window)
     mouse(viewport, QEvent.Type.MouseMove, (99.0, 1.0))
     (square,) = marker_strokes(viewport)
@@ -191,6 +194,8 @@ def test_a_tooltip_near_the_edge_goes_the_other_way(window: MainWindow, tmp_path
 
 def test_the_aperture_box_shows_the_aperture(window: MainWindow, tmp_path: Path) -> None:
     viewport = plan(window, tmp_path)
+    # AutoSnap's boxes alone: not pointer input's fields (ADR 0062).
+    window.session.drafting.set_dynamic_input(DynamicInput(mode=0))
     ask(window)
 
     def boxes() -> list[Stroke]:
