@@ -145,6 +145,11 @@ pub enum DocumentError {
     InvalidPointMode(i16),
     /// PDSIZE must be a finite number.
     InvalidPointSize(f64),
+    /// DIVIDE's number of segments is 2 to 32767, as AutoCAD's.
+    InvalidSegmentCount(usize),
+    /// MEASURE's length is a finite number greater than zero, making at
+    /// most 32767 marks.
+    InvalidSegmentLength(f64),
     /// The current color (CECOLOR) is ByLayer, ByBlock, an ACI index or
     /// RGB, never no color.
     InvalidCurrentColor,
@@ -297,6 +302,13 @@ impl fmt::Display for DocumentError {
                 write!(f, "point mode {mode} is not 0 to 4, plus 32, 64 or 96")
             }
             Self::InvalidPointSize(size) => write!(f, "point size {size} is not a number"),
+            Self::InvalidSegmentCount(count) => {
+                write!(f, "the number of segments {count} is not 2 to 32767")
+            }
+            Self::InvalidSegmentLength(length) => write!(
+                f,
+                "the segment length {length} is not greater than zero or makes over 32767 marks"
+            ),
             Self::InvalidCurrentColor => {
                 write!(
                     f,

@@ -790,6 +790,12 @@ def done_selecting(ctx: CommandContext, document: CadDocument, ids: Ids) -> None
     ctx.session.clear_selection(document)
 
 
+def remember_previous(ctx: CommandContext, document: CadDocument, ids: Ids) -> None:
+    """Remembers ``ids`` for ``P``, the Previous selection: what DIVIDE
+    and MEASURE made, as AutoCAD's."""
+    ctx.remembered[_previous(document)] = ids
+
+
 def _all(document: CadDocument) -> Ids:
     """Every entity that can be selected (not on off or frozen layers), in
     the order drawn."""

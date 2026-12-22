@@ -178,8 +178,14 @@ def window(qtbot: QtBot) -> MainWindow:
 def test_draw_offers_the_point_menu_and_format_the_point_style(window: MainWindow) -> None:
     menu = window._point_menu
     assert menu.menuAction() in window._draw_menu.actions() and menu.title() == "P&oint"
-    assert [a.statusTip() for a in menu.actions()] == ["POINT", "MULTIPLE POINT"]
-    assert [a.text() for a in menu.actions()] == ["&Single Point", "&Multiple Points"]
+    assert [a.statusTip() for a in menu.actions()] == [
+        "POINT",
+        "MULTIPLE POINT",
+        "",
+        "DIVIDE",
+        "MEASURE",
+    ]
+    assert [a.text() for a in menu.actions()][:2] == ["&Single Point", "&Multiple Points"]
     assert window.command_actions["PTYPE"] in window._format_menu.actions()
 
 
@@ -197,12 +203,17 @@ def opened(qtbot: QtBot, window: MainWindow) -> NamePanel:
 
 def test_home_draw_s_slide_out_panel_runs_its_commands(qtbot: QtBot, window: MainWindow) -> None:
     draw = next(g for g in CAD.ribbon[0].groups if g.name == "draw")
-    assert draw.name_panel == ("MULTIPLE POINT", "PTYPE")
+    assert draw.name_panel == ("MULTIPLE POINT", "DIVIDE", "MEASURE", "PTYPE")
     window.session.new_document()
     panel = opened(qtbot, window)
     buttons = panel.commands
-    assert list(buttons) == ["MULTIPLE POINT", "PTYPE"]
-    assert [b.text() for b in buttons.values()] == ["Multiple Points", "Point Style…"]
+    assert list(buttons) == ["MULTIPLE POINT", "DIVIDE", "MEASURE", "PTYPE"]
+    assert [b.text() for b in buttons.values()] == [
+        "Multiple Points",
+        "Divide",
+        "Measure",
+        "Point Style…",
+    ]
     buttons["MULTIPLE POINT"].click()
     assert not panel.isVisible(), "a command run closes it"
     assert window.runner.active == "MULTIPLE"
