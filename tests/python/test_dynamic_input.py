@@ -17,7 +17,8 @@ from ui_fakes import QuietUi
 
 from arqstudiocad.commands import Command, CommandContext, CommandScript
 from arqstudiocad.core import CadUnits
-from arqstudiocad.dynamic_input import DynamicInput, PointerInput, live_values
+from arqstudiocad.dynamic_input import DynamicInput, PointerInput, exact_values, live_values
+from arqstudiocad.points import parse_point
 from arqstudiocad.ui.drafting_settings_dialog import DraftingSettingsDialog
 from arqstudiocad.ui.main_window import (
     DYNMODE_SETTING,
@@ -84,8 +85,44 @@ def test_the_first_point_is_x_and_y_absolute() -> None:
     pointer = PointerInput(DEFAULT, first=True)
     assert pointer.kinds == ("x", "y") and not pointer.relative
     assert typed(pointer, "10,15").answer(("0", "0")) == "10,15"
-    only_x = typed(PointerInput(DEFAULT, first=True), "10")
-    assert only_x.answer(("3", "4")) == "10,4", "Y where the cursor is"
+    for locked in ("10\t", "10,"):
+        only_x = typed(PointerInput(DEFAULT, first=True), locked)
+        assert only_x.answer(("3", "4")) == "10,4", "X locked: Y where the cursor is"
+        assert only_x.locked == [True, False]
+
+
+@pytest.mark.parametrize("settings", [DEFAULT, CARTESIAN, ABSOLUTE])
+@pytest.mark.parametrize("first", [True, False])
+@pytest.mark.parametrize("alone", ["3P", "2P", "5", "2'6"])
+def test_one_value_alone_is_sent_as_typed(settings: DynamicInput, first: bool, alone: str) -> None:
+    assert typed(PointerInput(settings, first), alone).answer(("8", "9")) == alone
+
+
+@pytest.mark.parametrize(
+    "units",
+    [
+        CadUnits(length_type=length, angle_type=angle, clockwise=clockwise, angle_base=base)  # type: ignore[arg-type]
+        for length, angle in (
+            ("decimal", "decimal_degrees"),
+            ("scientific", "deg_min_sec"),
+            ("engineering", "grads"),
+            ("architectural", "radians"),
+            ("fractional", "surveyor"),
+        )
+        for clockwise, base in ((False, 0.0), (True, math.pi / 2))
+    ],
+)
+def test_the_cursor_s_value_is_exact_in_the_answer(units: CadUnits) -> None:
+    """Not the four decimals shown: read back by the command line's parser,
+    it is the point under the cursor, whatever the units."""
+    base, point = (500000.0, 4500000.0), (500000.0 + 1 / 3, 4500000.0 - 2 / 7)
+    for settings in (DEFAULT, CARTESIAN, ABSOLUTE):
+        pointer = PointerInput(settings, first=False)
+        live = exact_values(pointer, point, base, units)
+        pointer.texts[0], pointer.locked[0] = live[0], True
+        assert parse_point(pointer.answer(live), base, units=units) == pytest.approx(
+            point, rel=0, abs=5e-9
+        ), settings
 
 
 def test_a_next_point_is_relative_and_polar_at_first() -> None:
@@ -97,7 +134,7 @@ def test_a_next_point_is_relative_and_polar_at_first() -> None:
     alone = typed(PointerInput(DEFAULT, first=False), "12")
     assert alone.answer(("1", "2")) == "12", "a distance alone: toward the cursor"
     locked = typed(PointerInput(DEFAULT, first=False), "12\t")
-    assert locked.answer(("1", "45")) == "12", "the angle untyped: still toward the cursor"
+    assert locked.answer(("1", "45")) == "@12<45", "locked: the angle shown"
     angle = typed(PointerInput(DEFAULT, first=False), "\t")
     assert not angle.typing, "Tab with nothing typed is the snaps'"
 
@@ -300,6 +337,46 @@ def test_tab_locks_the_distance_and_the_cursor_gives_the_angle(
     assert any(len(item.points) == 5 for item in padlocks), "the locked field's padlock"
     keys(viewport, "\n")
     assert got(window) == pytest.approx((10.0, 13.0), abs=1e-9)
+
+
+def test_an_option_that_starts_with_a_number(window: MainWindow, tmp_path: Path) -> None:
+    viewport = plan(window, tmp_path)
+    window.runner.execute("CIRCLE")
+    mouse(viewport, QEvent.Type.MouseMove, (33.0, 21.0))
+    keys(viewport, "3P\n")
+    assert history(window)[-1].endswith(" 3P"), "the option, not X with the cursor's Y"
+    assert "first point" in window.command_window.prompt.text().lower()
+
+
+def test_a_reference_length_typed_without_a_base(window: MainWindow, tmp_path: Path) -> None:
+    """A distance prompt with no last point takes the number, not a point."""
+
+    def reference(ctx: CommandContext) -> CommandScript:
+        value = yield ctx.distance("Reference length", None)
+        ctx.message(f"length {value}")
+
+    viewport = plan(window, tmp_path)
+    window.runner.registry.register(Command("REFLENGTH", reference))
+    window.runner.execute("REFLENGTH")
+    mouse(viewport, QEvent.Type.MouseMove, (33.0, 21.0))
+    keys(viewport, "7\n")
+    assert history(window)[-1] == "length 7.0"
+
+
+def test_a_locked_x_keeps_the_snapped_y_exactly(window: MainWindow, tmp_path: Path) -> None:
+    window.session.drafting.set_dynamic_input(DynamicInput(coords=1, format=1))
+    viewport = plan(window, tmp_path)
+    found: list[tuple[float, float]] = []
+
+    def take(ctx: CommandContext) -> CommandScript:
+        found.append((yield ctx.point("Next point", base=(10.0, 10.0))))
+
+    window.runner.registry.register(Command("TAKE", take))
+    window.runner.execute("TAKE")
+    mouse(viewport, QEvent.Type.MouseMove, (33.0, 21.0))
+    viewport._target = (33.0, 1 / 3)  # a snapped point the screen cannot show
+    keys(viewport, "3\t\n")
+    assert found == [(3.0, 1 / 3)]
 
 
 def test_hash_makes_a_next_point_absolute(window: MainWindow, tmp_path: Path) -> None:

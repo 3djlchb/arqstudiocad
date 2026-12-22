@@ -128,7 +128,7 @@ from arqstudiocad.core import (
     InvalidGeometryError,
 )
 from arqstudiocad.drafting import Drafting
-from arqstudiocad.dynamic_input import DynamicInput, PointerInput, live_values
+from arqstudiocad.dynamic_input import DynamicInput, PointerInput, exact_values, live_values
 from arqstudiocad.events import Drag
 from arqstudiocad.i18n import tr
 from arqstudiocad.points import TRACKING_SNAPS, Point, ortho
@@ -1060,9 +1060,13 @@ class Viewport(QWidget):
         return pointer
 
     def _pointer_live(self, pointer: PointerInput) -> tuple[str, str]:
-        """The cursor's values in the fields; zeros with no point under it."""
-        point = self._target if self._target is not None else (self._base or (0.0, 0.0))
-        return live_values(pointer, point, self._base, self.document.units)
+        """The cursor's values as the fields show them."""
+        return live_values(pointer, self._pointer_at(), self._base, self.document.units)
+
+    def _pointer_at(self) -> Point:
+        """The point the fields measure; the last one, or the origin, with
+        none under the cursor."""
+        return self._target if self._target is not None else (self._base or (0.0, 0.0))
 
     def _type_pointer(self, event: QKeyEvent) -> bool:
         """A key for pointer input's fields (ADR 0062 D2): typed into them,
@@ -1077,7 +1081,8 @@ class Viewport(QWidget):
                 return False
             # The prompt that follows, or this one asked again for a wrong
             # answer, starts the fields empty (ask_point).
-            self.point_typed.emit(pointer.answer(self._pointer_live(pointer)))
+            at, units = self._pointer_at(), self.document.units
+            self.point_typed.emit(pointer.answer(exact_values(pointer, at, self._base, units)))
             return True
         if key == Qt.Key.Key_Backspace:
             taken = pointer.backspace()

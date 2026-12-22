@@ -16,7 +16,10 @@ which reads it as if it had been typed there (ADR 0062 D4).
   moves to the angle, and in Cartesian fields turns them polar. ``#``,
   ``@`` or ``*`` typed first makes the point absolute, relative or world.
   Tab, once something is typed, locks the field and moves to the next;
-  Shift+Tab goes back. A field left untyped takes the cursor's value.
+  Shift+Tab goes back. A comma or ``<`` locks the value before it too.
+  A field left untyped takes the cursor's value, exact, not as shown.
+  One value alone is sent as typed, as AutoCAD's: a distance toward the
+  cursor, or an option's key that starts with a number (CIRCLE's 3P).
   The answer is the text the command line would have been given, read by
   the same parser (:func:`arqstudiocad.points.parse_point`).
 """
@@ -143,7 +146,18 @@ class PointerInput:
     def _type(self, ch: str) -> None:
         if ch in PREFIXES and not self.typing:
             self.prefix = ch
-        elif ch == ",":
+        elif ch in ",<" and self.index == 0 and self.texts[0]:
+            self.locked[0] = True
+            self._separate(ch)
+        elif ch in ",<":
+            self._separate(ch)
+        elif ch.isprintable() and not ch.isspace():
+            self.texts[self.index] += ch
+            self.locked[self.index] = False
+
+    def _separate(self, ch: str) -> None:
+        """A comma or ``<``: the next field, of the kind it says."""
+        if ch == ",":
             if self.index == 0:
                 self.polar = False  # a comma means X, then Y
                 self.index = 1
@@ -152,14 +166,10 @@ class PointerInput:
                 self.texts.append("")
                 self.locked.append(False)
                 self.index = 2
-        elif ch == "<":
-            if self.index == 0:
-                self.polar = True  # a distance, then its angle
-                del self.texts[2:], self.locked[2:]
-                self.index = 1
-        elif ch.isprintable() and not ch.isspace():
-            self.texts[self.index] += ch
-            self.locked[self.index] = False
+        elif self.index == 0:
+            self.polar = True  # a distance, then its angle
+            del self.texts[2:], self.locked[2:]
+            self.index = 1
 
     def backspace(self) -> bool:
         """One character less in the current field, or back to the field
@@ -194,14 +204,17 @@ class PointerInput:
 
     def answer(self, live: tuple[str, ...]) -> str:
         """The text the command line is given for the fields: a field left
-        untyped takes ``live``, the cursor's value in it (:func:`live_values`).
-        A distance alone at a next point is AutoCAD's direct distance entry,
-        toward the cursor: a polar one, or a Cartesian one not locked."""
+        untyped takes ``live``, the cursor's value in it
+        (:func:`exact_values`). One value typed alone is sent as it is, as
+        AutoCAD ignores the second field then: the command line reads it as
+        a distance toward the cursor, a radius, an angle or an option's key
+        (3P); but one locked, by Tab, a comma or ``<``, keeps the other
+        field's value, as shown."""
         if self.prefix and not any(self.texts):
             return self.prefix
         typed = [t for t in self.texts if t]
-        alone = not self.first and not self.prefix and typed == [self.texts[0]]
-        if alone and (self.polar or not self.locked[0]):
+        alone = not self.prefix and typed == [self.texts[0]]
+        if alone and not self.locked[0]:
             return self.texts[0]
         values = [text or live[i] for i, text in enumerate(self.texts[:2])]
         if self.polar:
@@ -213,19 +226,47 @@ class PointerInput:
         return "@" + body if self.relative else body
 
 
+def _cursor_values(
+    pointer: PointerInput, point: tuple[float, float], base: tuple[float, float] | None
+) -> tuple[float, float]:
+    """The cursor in the two fields: X and Y, or the distance and the
+    direction in radians, from the last point when relative, else from the
+    origin."""
+    origin = base if pointer.relative and base is not None else (0.0, 0.0)
+    dx, dy = point[0] - origin[0], point[1] - origin[1]
+    if pointer.polar:
+        return math.hypot(dx, dy), math.atan2(dy, dx) % math.tau
+    return dx, dy
+
+
+def exact_values(
+    pointer: PointerInput,
+    point: tuple[float, float],
+    base: tuple[float, float] | None,
+    units: CadUnits,
+) -> tuple[str, str]:
+    """The cursor's values for the answer, as the command line reads them
+    in any units, without their precision's rounding: a snapped point stays
+    where it is. A length in drawing units; an angle in decimal degrees
+    from ANGBASE in ANGDIR's sense, marked ``d``."""
+    first, second = _cursor_values(pointer, point, base)
+    if not pointer.polar:
+        return repr(first), repr(second)
+    turn = units.angle_base - second if units.clockwise else second - units.angle_base
+    return repr(first), f"{math.degrees(turn % math.tau)!r}d"
+
+
 def live_values(
     pointer: PointerInput,
     point: tuple[float, float],
     base: tuple[float, float] | None,
     units: CadUnits,
 ) -> tuple[str, str]:
-    """The cursor's values in the two fields, as the command line reads
-    them, in the drawing's units and precision (ADR 0053): X and Y, or the
-    distance and the angle's direction, from the last point when relative,
-    else from the origin."""
-    origin = base if pointer.relative and base is not None else (0.0, 0.0)
-    dx, dy = point[0] - origin[0], point[1] - origin[1]
+    """The cursor's values as the two fields show them, in the drawing's
+    units and precision (ADR 0053): X and Y, or the distance and the
+    angle's direction, from the last point when relative, else from the
+    origin."""
+    first, second = _cursor_values(pointer, point, base)
     if pointer.polar:
-        angle = math.atan2(dy, dx) % math.tau
-        return units.length_text(math.hypot(dx, dy)), units.angle_text(angle)
-    return units.length_text(dx), units.length_text(dy)
+        return units.length_text(first), units.angle_text(second)
+    return units.length_text(first), units.length_text(second)

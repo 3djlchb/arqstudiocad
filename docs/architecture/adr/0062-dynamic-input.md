@@ -169,9 +169,11 @@ What building pointer input settled, kept for deliveries 2 and 3:
   and inches, `d` for degrees) is typed in.
 - **The answer.** Enter or Space gives the command line the text it would
   have been typed, prefixed `@` when relative, and the history shows it.
-  A field left untyped takes the cursor's value. A distance alone, in
-  polar fields or not locked by Tab in Cartesian ones, is AutoCAD's direct
-  distance entry, toward the cursor. A wrong answer is said and the
+  One value alone is sent as typed, whatever the prompt, as AutoCAD
+  ignores the second field then: a distance toward the cursor, a radius,
+  an angle, or an option's key that starts with a number (CIRCLE's 3P).
+  Once Tab, a comma or `<` locks it, a field left untyped takes the
+  cursor's value, exact, not as its precision shows it. A wrong answer is said and the
   fields start again empty.
 - **Tab.** Shift+Tab locks the value typed too, as Tab does. Backspace
   goes back a field once the current one is empty, then drops the prefix.
