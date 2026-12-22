@@ -100,6 +100,7 @@
   "CYLINDER": [
     "CILINDRO"
   ],
+  "DELOBJ": [],
   "DIMALIGNED": [
     "ACOALINEADA"
   ],
@@ -139,6 +140,8 @@
   "DYNMODE": [],
   "DYNPICOORDS": [],
   "DYNPIFORMAT": [],
+  "DYNPROMPT": [],
+  "DYNTOOLTIPS": [],
   "ELLIPSE": [
     "ELIPSE"
   ],
@@ -252,6 +255,7 @@
   "REDO": [
     "REHACER"
   ],
+  "REGION": [],
   "RENAME": [
     "CAMBIANOM"
   ],
@@ -304,6 +308,8 @@
   "TOOLBAR": [
     "BARRAHERR"
   ],
+  "TOOLTIPSIZE": [],
+  "TOOLTIPTRANSPARENCY": [],
   "TORUS": [
     "TOROIDE"
   ],

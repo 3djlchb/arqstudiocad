@@ -708,6 +708,36 @@ fn divide_and_measure_are_one_step_each_and_refused_whole() {
     assert_eq!(cad_count(&cad), before, "both undone whole");
 }
 
+#[test]
+fn region_and_delobj_are_one_step_each_and_undone_whole() {
+    let mut cad = CadDocument::new();
+    let p = |x, y| Point2::new(x, y).unwrap();
+    let mut sides = Vec::new();
+    for (a, b) in [
+        ((0.0, 0.0), (4.0, 0.0)),
+        ((4.0, 0.0), (4.0, 3.0)),
+        ((4.0, 3.0), (0.0, 0.0)),
+    ] {
+        sides.push(cad.add_line(p(a.0, a.1), p(b.0, b.1)).unwrap().0);
+    }
+    let before = cad_count(&cad);
+    let (made, changes) = cad.make_regions(&sides).unwrap();
+    assert_eq!(made.regions.len(), 1);
+    assert_eq!(changes.created(), made.regions.as_slice());
+    assert_eq!(cad_count(&cad), 1, "the lines erased, the region made");
+    cad.set_delete_objects(false).unwrap();
+    assert!(!cad.document().delete_objects());
+    assert_eq!(
+        cad.undo_names(),
+        ["LINE", "LINE", "LINE", "REGION", "DELOBJ"]
+    );
+    cad.undo().unwrap();
+    assert!(cad.document().delete_objects(), "DELOBJ undone");
+    cad.undo().unwrap();
+    assert_eq!(cad_count(&cad), before, "the lines back, the region gone");
+    assert!(sides.iter().all(|&id| cad.document().entity(id).is_some()));
+}
+
 fn cad_count(cad: &CadDocument) -> usize {
     cad.document().entities().len()
 }

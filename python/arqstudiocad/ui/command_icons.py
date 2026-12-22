@@ -38,6 +38,7 @@ _DRAW_ICONS = {
     "PTYPE": "point-style",
     "DIVIDE": "divide",
     "MEASURE": "measure",
+    "REGION": "region",
 }
 #: The sizes each command icon is drawn at, in both themes, Open CAD Studio's
 #: (maintainer, 2026-12-07): 16 for menus, small buttons and toolbars, 32 for

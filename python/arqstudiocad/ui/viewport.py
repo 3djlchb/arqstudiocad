@@ -91,7 +91,6 @@ from PySide6.QtGui import (
     QDragLeaveEvent,
     QDragMoveEvent,
     QDropEvent,
-    QFontMetricsF,
     QGuiApplication,
     QImage,
     QKeyEvent,
@@ -176,7 +175,13 @@ from arqstudiocad.ui.overlay import (
     to_core,
 )
 from arqstudiocad.ui.overlay import paint as paint_overlay
-from arqstudiocad.ui.pointer_fields import Band, pointer_field_items
+from arqstudiocad.ui.pointer_fields import (
+    Band,
+    PromptTip,
+    TooltipLook,
+    dynamic_input_items,
+    tooltip_box,
+)
 from arqstudiocad.ui.view_cube import PRESET_DIRECTIONS, Controls, Hit, State, Target
 from arqstudiocad.ui.view_cube import controls as navigation_controls
 from arqstudiocad.ui.view_cube import hit as control_hit
@@ -407,6 +412,9 @@ class Viewport(QWidget):
     key_typed = Signal(object)
     #: Pointer input's answer, the text the command line is given as if
     #: typed there (ADR 0062 D4).
+    #: The Down arrow, with options at the prompt beside the cursor: where
+    #: their menu opens, in the screen's pixels.
+    options_requested = Signal(QPoint)
     point_typed = Signal(str)
     #: A grip was clicked (a ``CadGrip``): it should be edited.
     grip_clicked = Signal(object)
@@ -631,7 +639,11 @@ class Viewport(QWidget):
         #: How snaps show (Options > Drafting).
         self._autosnap = AutoSnap()
         #: The tooltip's font measured, until the font changes.
-        self._tooltip_metrics: QFontMetricsF | None = None
+        # How the tooltips look, by their size and transparency.
+        self._looks: dict[tuple[int, int], TooltipLook] = {}
+        # The command's prompt beside the cursor, and where it was drawn.
+        self._prompt_tip: PromptTip | None = None
+        self._prompt_box: tuple[float, float, float, float] | None = None
         #: One wheel notch's zoom factor, and whether forward zooms out
         #: (Options > User preferences > Zoom).
         self._wheel_step = WHEEL_STEP
@@ -1112,6 +1124,27 @@ class Viewport(QWidget):
         sweep = angle_sweep(pointer, math.atan2(dy, dx), self.document.units)
         return Band((base.x(), base.y()), (to.x(), to.y()), sweep, color)
 
+    def show_prompt(self, tip: PromptTip | None) -> None:
+        """The running command's prompt, shown beside the cursor while
+        Dynamic Input shows prompts; None, no command asks here."""
+        if tip != self._prompt_tip:
+            self._prompt_tip = tip
+            self.update()
+
+    @property
+    def prompt_tip(self) -> PromptTip | None:
+        """The prompt beside the cursor, while Dynamic Input shows it."""
+        if self.drafting is None or not self.drafting.dynamic_input.prompts:
+            return None
+        return self._prompt_tip
+
+    def _options_point(self) -> QPoint:
+        """Where the prompt's options open: under it, else at the cursor."""
+        if self._prompt_box is not None:
+            x, y, _, height = self._prompt_box
+            return self.mapToGlobal(QPoint(round(x), round(y + height)))
+        return self.menu_point()
+
     def _type_pointer(self, event: QKeyEvent) -> bool:
         """A key for pointer input's fields (ADR 0062 D2): typed into them,
         Enter or Space answering with them, Backspace editing them. False
@@ -1284,9 +1317,9 @@ class Viewport(QWidget):
         return None
 
     def changeEvent(self, event: QEvent) -> None:  # noqa: N802 (Qt API)
-        if event.type() == QEvent.Type.FontChange:
-            # The tooltip is measured again in the new font.
-            self._tooltip_metrics = None
+        if event.type() in (QEvent.Type.FontChange, QEvent.Type.PaletteChange):
+            # The tooltips are measured and colored again.
+            self._looks.clear()
         if event.type() in (
             QEvent.Type.FontChange,
             QEvent.Type.LanguageChange,
@@ -1714,6 +1747,15 @@ class Viewport(QWidget):
             self._drop_gesture()
             self.update()
             self.escape_pressed.emit()
+            event.accept()
+            return
+        plain = event.modifiers() in (
+            Qt.KeyboardModifier.NoModifier,
+            Qt.KeyboardModifier.KeypadModifier,  # macOS's arrows, always
+        )
+        tip = self.prompt_tip
+        if event.key() == Qt.Key.Key_Down and plain and tip is not None and tip.options:
+            self.options_requested.emit(self._options_point())
             event.accept()
             return
         if self._type_pointer(event):
@@ -2468,6 +2510,8 @@ class Viewport(QWidget):
             self._aperture_items(out, crosshair)
         if self._show_cube or self._show_bar or self._show_controls:
             out.items.extend(self._navigation().items)
+        # Over the corner's controls, as their text already is.
+        self._dynamic_items(out, text)
         if self._framed:
             out.items.append(self._frame())
         return out
@@ -2845,22 +2889,38 @@ class Viewport(QWidget):
             self._snap_items(out, self._snap.kind, at)
         elif self._tracked is not None:
             self._tracked_items(out, self._tracked)
-        pointer = self.pointer_input
-        if pointer is not None:
-            if self._tooltip_metrics is None:
-                self._tooltip_metrics = QFontMetricsF(self.font())
-            anchor = self.crosshair_at or at
-            pointer_field_items(
-                out,
-                pointer,
-                self._pointer_live(pointer),
-                (anchor.x(), anchor.y()),
-                (float(self.width()), float(self.height())),
-                self._tooltip_metrics,
-                self.palette(),
-                self.document.units.angle_type == "decimal_degrees",
-                self._band_of(pointer, at, text),
-            )
+
+    def _dynamic_items(self, out: Overlay, text: RGBA) -> None:
+        """Dynamic Input beside the cursor: the command's prompt, and the
+        fields at a point prompt."""
+        self._prompt_box = None
+        at = self.screen_point(self._target) if self._target is not None else None
+        pointer = self.pointer_input if at is not None else None
+        tip = self.prompt_tip
+        anchor = self.crosshair_at or at
+        if anchor is None or (tip is None and pointer is None):
+            return
+        settings = self.drafting.dynamic_input if self.drafting is not None else DynamicInput()
+        band = self._band_of(pointer, at, text) if pointer is not None and at is not None else None
+        self._prompt_box = dynamic_input_items(
+            out,
+            self._look(settings.size, settings.transparency),
+            (anchor.x(), anchor.y()),
+            (float(self.width()), float(self.height())),
+            tip,
+            pointer,
+            self._pointer_live(pointer) if pointer is not None else (),
+            self.document.units.angle_type == "decimal_degrees",
+            band,
+        )
+
+    def _look(self, size: int, transparency: int) -> TooltipLook:
+        """The tooltips' look, kept until the font or the theme changes."""
+        look = self._looks.get((size, transparency))
+        if look is None:
+            look = TooltipLook(self.font(), self.palette(), size, transparency)
+            self._looks = {(size, transparency): look}
+        return look
 
     def _snap_items(self, out: Overlay, kind: str, at: QPointF) -> None:
         """A snap's marker at ``at`` and its tooltip by the crosshair."""
@@ -2874,25 +2934,18 @@ class Viewport(QWidget):
         """AutoSnap's tooltip: ``text`` in a box below and to the right of
         ``anchor``, the other side where the view ends, in the theme's
         tooltip colors."""
-        if self._tooltip_metrics is None:
-            self._tooltip_metrics = QFontMetricsF(self.font())
-        metrics = self._tooltip_metrics
-        pad = TOOLTIP_PADDING
-        width = metrics.horizontalAdvance(text) + 2 * pad
-        height = metrics.height() + 2 * pad
+        settings = self.drafting.dynamic_input if self.drafting is not None else DynamicInput()
+        own = bool(settings.tooltips)  # DYNTOOLTIPS: these take the look too
+        look = self._look(settings.size, settings.transparency) if own else self._look(0, 0)
+        width = look.metrics.horizontalAdvance(text) + 2 * TOOLTIP_PADDING
+        height = look.metrics.height() + 2 * TOOLTIP_PADDING
         dx, dy = TOOLTIP_OFFSET
         x, y = anchor.x() + dx, anchor.y() + dy
         if x + width > self.width():
             x = anchor.x() - dx - width
         if y + height > self.height():
             y = anchor.y() - dy - height
-        palette = self.palette()
-        corners = ((x, y), (x + width, y + height))
-        out.items.append(Fill(*corners, rgba(palette.toolTipBase().color())))
-        border = rgba(palette.toolTipText().color())
-        out.items.append(Stroke(rectangle(*corners), border, 1.0, closed=True, crisp=True))
-        baseline = (x + pad, y + pad + metrics.ascent())
-        out.labels.append(Label(baseline, text, rgba(palette.toolTipText().color())))
+        tooltip_box(out, look, (x, y, width, height), text)
 
     def _aperture_items(self, out: Overlay, at: QPointF) -> None:
         """The aperture box round the crosshair at a point prompt with

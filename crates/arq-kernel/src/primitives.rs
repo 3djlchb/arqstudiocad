@@ -473,6 +473,71 @@ impl Body {
     }
 }
 
+impl Body {
+    /// A closed profile in plan, at height `elevation`, as a region: one
+    /// flat face facing up (+Z), bounded by the profile run
+    /// counterclockwise, as AutoCAD's REGION makes (ADR 0066 D4). Its pieces
+    /// must chain end to start, back to the first, and not cross.
+    pub fn region(pieces: &[ProfilePiece], elevation: f64) -> Result<Body, ExtrusionError> {
+        let tol = Tolerance::DEFAULT;
+        let profile = closed_profile(pieces, tol)?;
+        let geometry = |e| ExtrusionError::Geometry(BrepError::Geometry(e));
+        // A height that is not finite is refused here.
+        let at = |p: Point2| Point3::new(p.x(), p.y(), elevation).map_err(geometry);
+        let up = Vector3::new(0.0, 0.0, 1.0).map_err(geometry)?;
+        let n = profile.len();
+        let mut b = BodyBuilder::new();
+        let mut points = Vec::with_capacity(n);
+        let mut corners = Vec::with_capacity(n);
+        for piece in &profile {
+            let corner = at(piece.start())?;
+            points.push(corner);
+            corners.push(b.vertex(corner));
+        }
+        let mut coedges = Vec::with_capacity(n);
+        for (i, piece) in profile.iter().enumerate() {
+            let (curve, reversed) = match piece.curve {
+                Geometry2::Arc(a) => {
+                    let center = at(a.center())?;
+                    let major = at(a.start_point())? - center;
+                    let circle = EllipseCurve::new(center, up, major, 1.0).map_err(geometry)?;
+                    (Curve::Ellipse(circle), piece.backward)
+                }
+                _ => {
+                    let (p, q) = (at(piece.start())?, at(piece.end())?);
+                    (
+                        Curve::Line(LineCurve::new(p, q - p).map_err(geometry)?),
+                        false,
+                    )
+                }
+            };
+            let edge = b.edge(Edge {
+                curve: Some(curve),
+                start: corners[i],
+                end: corners[(i + 1) % n],
+                reversed,
+            });
+            coedges.push(b.coedge(Coedge {
+                edge,
+                reversed: false,
+            }));
+        }
+        let boundary = b.add_loop(Loop { coedges });
+        let plane = Plane::new(points[0], up).map_err(geometry)?;
+        let face = b.face(Face {
+            surface: Surface::Plane(plane),
+            loops: vec![boundary],
+            reversed: false,
+        });
+        let shell = b.shell(Shell { faces: vec![face] });
+        b.lump(Lump {
+            shells: vec![shell],
+        });
+        b.build(tolerance(&points).map_err(ExtrusionError::Geometry)?)
+            .map_err(ExtrusionError::Geometry)
+    }
+}
+
 /// Why an extrusion cannot be made.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ExtrusionError {

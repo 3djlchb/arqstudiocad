@@ -526,7 +526,7 @@ def test_the_dynamic_input_tab(window: MainWindow) -> None:
     assert page.pointer_box.isChecked() and page.polar_button.isChecked()
     assert page.relative_button.isChecked()
     assert page.dimension_box.isEnabled() and page.dimension_box.isChecked()
-    assert not page.prompt_box.isEnabled(), "later"
+    assert page.prompt_box.isEnabled() and page.prompt_box.isChecked()
     page.cartesian_button.setChecked(True)
     page.absolute_button.setChecked(True)
     page.pointer_box.setChecked(False)

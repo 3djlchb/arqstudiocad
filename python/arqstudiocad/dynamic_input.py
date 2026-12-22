@@ -46,6 +46,9 @@ DIMENSIONAL = 2
 #: DYNMODE's range, and its value at first: both parts on.
 DYNMODE_RANGE = (-3, 3)
 DYNMODE_DEFAULT = 3
+#: TOOLTIPSIZE's and TOOLTIPTRANSPARENCY's ranges.
+TOOLTIP_SIZES = (-3, 6)
+TOOLTIP_TRANSPARENCIES = (0, 100)
 
 #: What a field holds.
 type FieldKind = Literal["x", "y", "z", "distance", "angle"]
@@ -59,13 +62,24 @@ PREFIXES = frozenset("#@*")
 
 @dataclass(frozen=True)
 class DynamicInput:
-    """``DYNMODE``, ``DYNPICOORDS`` and ``DYNPIFORMAT`` (ADR 0062 D1)."""
+    """``DYNMODE``, ``DYNPICOORDS``, ``DYNPIFORMAT`` and ``DYNPROMPT``
+    (ADR 0062 D1), and how the tooltips look: ``TOOLTIPSIZE``,
+    ``TOOLTIPTRANSPARENCY`` and ``DYNTOOLTIPS`` (delivery 3)."""
 
     mode: int = DYNMODE_DEFAULT
     #: 0: next points relative; 1: absolute.
     coords: int = 0
     #: 0: next points polar; 1: Cartesian.
     format: int = 0
+    #: 1: the command's prompt beside the cursor, while Dynamic Input is on.
+    prompt: int = 1
+    #: What the size and the transparency are for: 0, Dynamic Input's
+    #: tooltips; 1, the snaps' and the tracking's too.
+    tooltips: int = 1
+    #: Points larger, or smaller, than the interface's text.
+    size: int = 0
+    #: Of the tooltips' background, percent: 0, opaque.
+    transparency: int = 0
 
     def __post_init__(self) -> None:
         low, high = DYNMODE_RANGE
@@ -73,6 +87,12 @@ class DynamicInput:
             raise ValueError(f"DYNMODE out of range: {self.mode!r}")
         if self.coords not in (0, 1) or self.format not in (0, 1):
             raise ValueError(f"DYNPICOORDS or DYNPIFORMAT not 0 or 1: {self!r}")
+        if self.prompt not in (0, 1) or self.tooltips not in (0, 1):
+            raise ValueError(f"DYNPROMPT or DYNTOOLTIPS not 0 or 1: {self!r}")
+        if not TOOLTIP_SIZES[0] <= self.size <= TOOLTIP_SIZES[1]:
+            raise ValueError(f"TOOLTIPSIZE out of range: {self.size!r}")
+        if not TOOLTIP_TRANSPARENCIES[0] <= self.transparency <= TOOLTIP_TRANSPARENCIES[1]:
+            raise ValueError(f"TOOLTIPTRANSPARENCY out of range: {self.transparency!r}")
 
     @property
     def on(self) -> bool:
@@ -88,6 +108,12 @@ class DynamicInput:
     def dimensional(self) -> bool:
         """Whether dimensional input is on: on, with its part."""
         return self.on and bool(self.mode & DIMENSIONAL)
+
+    @property
+    def prompts(self) -> bool:
+        """Whether the prompt shows beside the cursor: ``DYNPROMPT``, while
+        Dynamic Input is on."""
+        return self.on and bool(self.prompt)
 
     def switched(self, on: bool) -> "DynamicInput":
         """On or off, as F12: off keeps the parts as a negative value; on

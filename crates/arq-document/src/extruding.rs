@@ -2,8 +2,8 @@
 //! EXTRUDE with its height. A closed polyline of segments and arcs, or a
 //! circle, in plan at any elevation; each becomes a 3DSOLID on its own
 //! layer and is erased, as AutoCAD's DELOBJ does by default (maintainer,
-//! 2026-11-05). Ellipses, splines and regions wait for NURBS in the ACIS
-//! writer.
+//! 2026-11-05); it is kept when DELOBJ is 0 (ADR 0066 D4). Ellipses,
+//! splines and regions wait for NURBS in the ACIS writer.
 
 use std::f64::consts::TAU;
 use std::fmt;
@@ -55,9 +55,9 @@ pub struct Extruded {
 impl Document {
     /// Extrudes each of `ids` that is a closed profile `height` along Z
     /// (negative: downward) into a 3DSOLID on the profile's layer, and
-    /// erases the profile; the rest are left, each with why. A height of 0
-    /// is an error and changes nothing; an id the drawing does not hold is
-    /// [`DocumentError::EntityNotFound`].
+    /// erases the profile unless DELOBJ is 0; the rest are left, each with
+    /// why. A height of 0 is an error and changes nothing; an id the
+    /// drawing does not hold is [`DocumentError::EntityNotFound`].
     pub fn extrude_entities(&mut self, ids: &[EntityId], height: f64) -> DocumentResult<Extruded> {
         if !(height.is_finite() && height != 0.0) {
             return Err(GeometryError::ZeroLength.into());
@@ -75,9 +75,12 @@ impl Document {
                 Err(why) => out.refused.push((id, why)),
             }
         }
+        let erase = self.delete_objects();
         for (id, body, layer) in made {
             out.solids.push(self.add_solid_on(&body, &layer)?);
-            self.delete_entity(id)?;
+            if erase {
+                self.delete_entity(id)?;
+            }
         }
         Ok(out)
     }

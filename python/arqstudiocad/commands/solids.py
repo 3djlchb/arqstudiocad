@@ -2,7 +2,9 @@
 BOX, WEDGE, CYLINDER, CONE, SPHERE and TORUS, which make solids (steps 4a
 and 4b), EXTRUDE and REVOLVE, which make them of closed profiles (steps
 4c and 4d), UNION, SUBTRACT and INTERSECT, which combine solids of flat
-faces (step 5b, ADR 0032), and MASSPROP, which measures them.
+faces (step 5b, ADR 0032), and MASSPROP, which measures them. REGION
+makes regions of closed loops, and DELOBJ says whether REGION and EXTRUDE
+erase what they are made from (ADR 0066 D4).
 
 MASSPROP reports the volume, surface area, bounding box and centroid of the
 solids selected, together, as AutoCAD's MASSPROP reports a selection;
@@ -313,8 +315,8 @@ def extrusion_refusals() -> dict[str, Callable[[int], str]]:
 def extrude(ctx: CommandContext) -> CommandScript:
     """EXTRUDE, AutoCAD's (Spanish EXTRUSION), with its height: the closed
     polylines and circles selected made solids on their layers, and
-    erased, as AutoCAD's DELOBJ does (ADR 0024 step 4c). Direction, Path
-    and Taper angle come later."""
+    erased unless DELOBJ is 0, as AutoCAD's (ADR 0024 step 4c). Direction,
+    Path and Taper angle come later."""
     document = ctx.document()
     ids = yield from select_objects(ctx, document)
     if not ids:
@@ -612,6 +614,52 @@ def subtract(ctx: CommandContext) -> CommandScript:
 
 
 #: The 3D commands.
+def region(ctx: CommandContext) -> CommandScript:
+    """REGION, AutoCAD's (Spanish REGION): a region for each closed loop the
+    selected objects make (ADR 0066 D4). Closed polylines and circles are
+    loops of their own; lines, arcs and open polylines are chained where
+    their ends meet, never where they cross. Each region is on its first
+    object's layer; the objects are erased unless DELOBJ is 0. It reports
+    as AutoCAD's: the objects rejected, the loops and the regions."""
+    document = ctx.document()
+    ids = yield from select_objects(ctx, document)
+    if not ids:
+        return
+    done_selecting(ctx, document, ids)
+    made, rejected, changes = document.make_regions(list(ids))
+    if count := len(rejected):
+        if count == 1:
+            ctx.message(tr("1 closed, degenerate or unsupported object rejected."))
+        else:
+            ctx.message(
+                tr("{count} closed, degenerate or unsupported objects rejected.", count=count)
+            )
+    count = len(made)
+    if count == 1:
+        ctx.message(tr("1 loop extracted."))
+        ctx.message(tr("1 Region created."))
+    else:
+        ctx.message(tr("{count} loops extracted.", count=count))
+        ctx.message(tr("{count} Regions created.", count=count))
+    if made:
+        ctx.session.report(document, changes)
+
+
+def delobj(ctx: CommandContext) -> CommandScript:
+    """DELOBJ, as AutoCAD's system variable: 1 erases the objects REGION
+    and EXTRUDE are made from, 0 keeps them (ADR 0066 D4). The drawing keeps
+    only which, so AutoCAD's 2 and 3 are taken as 1; its negative values,
+    which ask each time, are not taken."""
+    document = ctx.document()
+    current = 1 if document.delete_objects() else 0
+    while True:
+        value = yield ctx.number(tr("Enter new value for DELOBJ"), default=current, signed=True)
+        if value.is_integer() and 0 <= value <= 3:
+            break
+        ctx.message(tr("DELOBJ is 0, which keeps the objects, or 1, which erases them."))
+    ctx.session.edit(document, lambda doc: doc.set_delete_objects(value > 0))
+
+
 SOLID_COMMANDS = (
     Command("BOX", box),
     Command("WEDGE", wedge, ("WE",)),
@@ -625,6 +673,8 @@ SOLID_COMMANDS = (
     Command("SUBTRACT", subtract, ("SU",)),
     Command("INTERSECT", intersect, ("IN",)),
     Command("MASSPROP", massprop),
+    Command("REGION", region, ("REG",)),
+    Command("DELOBJ", delobj),
 )
 
 __all__ = ["SOLID_COMMANDS", "report"]
