@@ -5,7 +5,8 @@ a command elsewhere changes nothing, and it is kept between sessions."""
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QPoint, QSettings, Qt
+import shiboken6
+from PySide6.QtCore import SIGNAL, QPoint, QSettings, Qt
 from PySide6.QtGui import QAction
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QToolButton
@@ -139,3 +140,32 @@ def test_dragged_out_it_hands_over_what_it_shows(qtbot: QtBot) -> None:
     QTest.mousePress(button, Qt.MouseButton.LeftButton, pos=QPoint(5, 5))
     QTest.mouseMove(button, QPoint(40, 5))
     assert handed == ["TEXT", "MTEXT"]
+
+
+def _group_remembering(memory: RibbonMemory) -> tuple[RibbonGroupWidget, QToolButton]:
+    actions = {name: QAction(name) for name in ("MTEXT", "TEXT")}
+    group = RibbonGroup(
+        "text", lambda: "Text", ("MTEXT",), large=frozenset({"MTEXT"}), dropdowns=(TEXT_DROPDOWN,)
+    )
+    widget = RibbonGroupWidget(group, actions, memory=memory)
+    (button,) = widget.buttons
+    return widget, button
+
+
+def test_the_memory_gone_first_leaves_its_buttons_quiet(qtbot: QtBot) -> None:
+    # As the application closes: Qt may delete the memory before the
+    # buttons; a button deleted after it has nothing to let go of.
+    memory = RibbonMemory()
+    widget, _ = _group_remembering(memory)
+    shiboken6.delete(memory)
+    shiboken6.delete(widget)  # pytest-qt fails the test on an error raised here
+
+
+def test_a_button_gone_stops_hearing_the_memory(qtbot: QtBot) -> None:
+    # A rebuilt tab (Interface Settings) drops its buttons; the memory
+    # outlives them and no longer tells them.
+    memory = RibbonMemory({TEXT_DROPDOWN.memory_key: "TEXT"})
+    widget, _ = _group_remembering(memory)
+    shiboken6.delete(widget)
+    assert memory.receivers(SIGNAL("changed(QString,QString)")) == 0
+    memory.set(TEXT_DROPDOWN.memory_key, "MTEXT")
