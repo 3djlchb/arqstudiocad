@@ -578,7 +578,25 @@ the same help. System variables keep their English names, as in AutoCAD
      and a choice gives it to them; with none selected it shows and sets
      the current style. Its last entry opens the manager;
    - 8b: Modify and New's five tabs (Lines, Symbols and Arrows, Text,
-     Fit, Primary Units) with a live preview;
+     Fit, Primary Units) with a live preview, drawn by the generator
+     with the values as they stand before OK; Alternate Units and
+     Tolerances shown greyed. The generator learns DIMATFIT 0 to 3 as
+     AutoCAD's, what leaves the extension lines first when both text and
+     arrows do not fit (best fit moving the arrows first for an angular
+     dimension, the text for the others; DIMTIX keeping the text in)
+     (maintainer, 2026-12-22). On OK, as AutoCAD's, the style is set and
+     every dimension that names it is made again, in one undo step
+     named DIMSTYLE; when it is the current style its variables are
+     copied into the header too (maintainer, 2026-12-22). New's Continue
+     opens the tabs with the chosen style's values, and the style is
+     made only on their OK: Cancel leaves no style, and a name taken is
+     said at Continue. An external style is never modified. To Python
+     the variables are a dict keyed by AutoCAD's names (DIMTXT,
+     DIMBLK1…), colors as `CadColor`, linetypes, arrows and the text
+     style by name; a partial dict changes only what it names, an
+     unknown key or a wrong type is refused, and a value out of range
+     or a missing text style, linetype or block fails the operation
+     with the drawing unchanged;
    - 8c: Override and Compare.
 9. **Arc length, ordinate, jogged radius, tolerances and alternate
    units, and `DIM`.**

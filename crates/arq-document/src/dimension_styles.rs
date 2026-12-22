@@ -18,6 +18,7 @@ use acadrust::{CadDocument, EntityType, Handle};
 use arq_geometry::{Arc, Line, Point2};
 
 use crate::dimension_style::{DimensionStyle, block_name, linetype_name, separator};
+use crate::dimension_style_settings::DimensionStyleSettings;
 use crate::dimensions::{
     AngularDimensionSpec, AngularMeasured, DimensionSpec, RadialDimensionSpec,
 };
@@ -68,7 +69,7 @@ fn check_name(name: &str) -> DocumentResult<()> {
     Ok(())
 }
 
-fn external(style: &DimStyle) -> bool {
+pub(crate) fn external(style: &DimStyle) -> bool {
     style.xref_dependent || style.name.contains('|')
 }
 
@@ -257,7 +258,7 @@ impl Document {
     }
 
     /// The listed style called `name`, ignoring case: its name and handle.
-    fn listed_style(&self, name: &str) -> DocumentResult<&DimStyle> {
+    pub(crate) fn listed_style(&self, name: &str) -> DocumentResult<&DimStyle> {
         self.cad()
             .dim_styles
             .get(name)
@@ -414,14 +415,21 @@ impl Document {
     }
 
     /// What style `name` draws on its samples, as the manager's preview
-    /// shows it: a shape with a horizontal, a vertical and an aligned
+    /// shows it, with `settings` when given (the Modify dialog's values,
+    /// not set yet): a shape with a horizontal, a vertical and an aligned
     /// dimension, an angle and a radius, drawn by the generator, the
     /// shape's own lines with them. Sized to the style's text, so every
     /// style's preview is read alike.
-    pub fn dimension_style_shapes(&self, name: &str) -> DocumentResult<Vec<Shape>> {
+    pub fn dimension_style_shapes(
+        &self,
+        name: &str,
+        settings: Option<&DimensionStyleSettings>,
+    ) -> DocumentResult<Vec<Shape>> {
         let style_name = self.listed_style(name)?.name.clone();
-        let style = DimensionStyle::resolve(self.cad(), &style_name, &[]);
-        let text = style.text_height * style.factor();
+        // Sized by the style as set, so a value changed in the dialog shows.
+        let set = DimensionStyle::resolve(self.cad(), &style_name, &[]);
+        let text = set.text_height * set.factor();
+        let style = self.previewed_style(&style_name, settings);
         let u = if text.is_finite() && text > 0.0 {
             text * 4.0
         } else {
@@ -478,8 +486,8 @@ impl Document {
             base.style_name = style_name.clone();
             base.common.layer = "0".to_owned();
         }
-        for dim in dims {
-            shapes.extend(self.preview_of(dim));
+        for dim in &dims {
+            shapes.extend(self.styled_shapes(dim, &style));
         }
         Ok(shapes)
     }

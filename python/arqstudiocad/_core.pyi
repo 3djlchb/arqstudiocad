@@ -87,6 +87,8 @@ class _PointLike(Protocol):
 type _PathLike = str | PathLike[str]
 #: How a saved drawing's preview is drawn: background, view, visual style.
 type _PreviewLook = tuple[tuple[int, int, int], str, str]
+#: A dimension style's variable, by AutoCAD's name ("DIMTXT": 2.5).
+type _DimStyleValue = float | int | bool | str | CadColor
 
 class _Ids(Protocol):
     """Entity ids: any sequence of ints (list, tuple, NumPy integer array)."""
@@ -773,12 +775,25 @@ class CadDocument:
     def dimension_styles(self) -> list[str]: ...
     def dimension_style_summaries(self) -> list[tuple[str, int, bool]]: ...
     def current_dimension_style(self) -> str: ...
-    def create_dimension_style(self, name: str, like: str | None = None) -> CadChangeSet: ...
+    def create_dimension_style(
+        self,
+        name: str,
+        like: str | None = None,
+        settings: Mapping[str, _DimStyleValue] | None = None,
+    ) -> CadChangeSet: ...
+    def dimension_style_settings(self, name: str) -> dict[str, _DimStyleValue]: ...
+    def set_dimension_style(
+        self, name: str, settings: Mapping[str, _DimStyleValue]
+    ) -> CadChangeSet: ...
     def rename_dimension_style(self, old: str, new: str) -> CadChangeSet: ...
     def delete_dimension_style(self, name: str) -> CadChangeSet: ...
     def set_current_dimension_style(self, name: str) -> CadChangeSet: ...
     def dimension_style_preview(
-        self, name: str, width: int, height: int
+        self,
+        name: str,
+        width: int,
+        height: int,
+        settings: Mapping[str, _DimStyleValue] | None = None,
     ) -> list[list[tuple[float, float]]]: ...
     def set_dimension_property(
         self, entity_ids: _Ids, name: str, value: str | float | int | bool | None

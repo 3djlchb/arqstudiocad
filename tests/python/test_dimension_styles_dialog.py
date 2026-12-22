@@ -1,7 +1,9 @@
-"""The Dimension Style Manager (DIMSTYLE, ADR 0059 delivery 8a): the
-core's dimension styles, the manager, and the Dimensions groups' style
-list, Associative switch and gear, in Annotate and in Home."""
+"""The Dimension Style Manager (DIMSTYLE, ADR 0059 deliveries 8a and 8b):
+the core's dimension styles, the manager, its New and Modify through the
+five tabs, and the Dimensions groups' style list, Associative switch and
+gear, in Annotate and in Home."""
 
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
@@ -46,7 +48,16 @@ class Dialog(DimensionStylesDialog):
         self.new: list[tuple[str, str] | None] = []
         self.confirms: list[bool] = []
         self.warnings: list[str] = []
+        #: What the five tabs return (None: Cancel), and what they were shown.
+        self.edits: list[dict[str, object] | None] = []
+        self.edited: list[tuple[str, str, dict[str, object]]] = []
         super().__init__(document, self.reported.append)
+
+    def edit_style(
+        self, title: str, name: str, settings: Mapping[str, object]
+    ) -> dict[str, object] | None:
+        self.edited.append((title, name, dict(settings)))
+        return self.edits.pop(0) if self.edits else dict(settings)
 
     def ask_name(self, title: str, label: str, text: str) -> str | None:
         return self.answers.pop(0) if self.answers else text
@@ -131,7 +142,8 @@ def test_it_lists_the_styles_shows_the_current_one_and_how_much_each_is_used(
     assert dialog.description.text() == "ISO-25: used 1 times."
     assert dialog.preview.style_name == "ISO-25" and dialog.preview.lines()
     assert not dialog.set_current_button.isEnabled(), "already current"
-    for later in (dialog.modify_button, dialog.override_button, dialog.compare_button):
+    assert dialog.modify_button.isEnabled()
+    for later in (dialog.override_button, dialog.compare_button):
         assert not later.isEnabled()
     dialog.select("planos")
     assert dialog.description.text() == "Planos: not used."
@@ -179,10 +191,59 @@ def test_standard_the_current_one_and_one_in_use_are_kept(dialog: Dialog) -> Non
 
 
 def test_a_refused_new_name_is_said_and_changes_nothing(dialog: Dialog) -> None:
-    dialog.new = [("planos", "ISO-25")]
+    dialog.new = [("planos", "ISO-25"), ("Mal|nombre", "ISO-25")]
     dialog.new_style()
-    assert dialog.warnings == ['a dimension style named "planos" already exists']
+    assert dialog.warnings == ["Style planos already exists."]
+    assert dialog.edited == [], "said at Continue, before the tabs"
+    dialog.new_style()
+    assert len(dialog.warnings) == 2, "the core refuses it on OK"
     assert dialog.reported == []
+    assert dialog._document.dimension_styles() == ["ISO-25", "Planos", "Standard"]
+
+
+def test_new_opens_the_tabs_and_creates_the_style_only_on_their_ok(dialog: Dialog) -> None:
+    document = dialog._document
+    dialog.new = [("Detalle", "ISO-25"), ("Detalle", "ISO-25")]
+    dialog.edits = [None]
+    dialog.new_style()
+    assert dialog.edited[0][:2] == ("New Dimension Style: Detalle", "ISO-25")
+    assert "Detalle" not in document.dimension_styles(), "Cancel leaves no style"
+    assert dialog.reported == []
+    started = document.dimension_style_settings("ISO-25")
+    assert dialog.edited[0][2] == started
+    dialog.edits = [{**started, "DIMTXT": 7.0, "DIMBLK1": "_OPEN"}]
+    dialog.new_style()
+    assert len(dialog.reported) == 1 and document.undo_name == "DIMSTYLE"
+    made = document.dimension_style_settings("Detalle")
+    assert made["DIMTXT"] == 7.0 and made["DIMBLK1"] == "_OPEN"
+    assert made["DIMBLK2"] == started["DIMBLK2"], "the rest as the style started with"
+    assert dialog.selected() == "Detalle"
+    document.undo()
+    assert "Detalle" not in document.dimension_styles(), "one undo step"
+
+
+def test_modify_sets_the_style_and_redraws_its_dimensions_in_one_step(
+    dialog: Dialog,
+) -> None:
+    document = dialog._document
+    dim = document.get_entities()[0].id
+    before = document.dimension(dim)
+    assert before is not None and before.text_height == 2.5
+    dialog.edits = [None]
+    dialog.modify_selected()
+    assert dialog.edited[0][:2] == ("Modify Dimension Style: ISO-25", "ISO-25")
+    dialog.modify_selected()  # OK with nothing changed
+    assert dialog.reported == [], "Cancel, and OK with nothing changed, change nothing"
+    dialog.edits = [{**dialog.edited[0][2], "DIMTXT": 5.0}]
+    dialog.modify_selected()
+    assert len(dialog.reported) == 1 and document.undo_name == "DIMSTYLE"
+    after = document.dimension(dim)
+    assert after is not None and after.text_height == 5.0
+    assert document.dimension_style_settings("ISO-25")["DIMTXT"] == 5.0
+    document.undo()
+    undone = document.dimension(dim)
+    assert undone is not None and undone.text_height == 2.5
+    assert document.dimension_style_settings("ISO-25")["DIMTXT"] == 2.5
 
 
 def test_create_new_proposes_a_copy_of_the_style_it_starts_with(qtbot: QtBot) -> None:

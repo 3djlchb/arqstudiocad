@@ -478,6 +478,65 @@ fn dimension_styles_change_as_undo_steps_and_a_rename_undoes_with_its_dimensions
     assert_eq!(cad.undo_names().len(), 4, "a refused one is no step");
 }
 
+// The Modify and New dialogs' OK (ADR 0059 delivery 8b): one step each,
+// the style's dimensions made again within it; a refused one leaves none.
+#[test]
+fn modifying_a_dimension_style_is_one_step_with_its_dimensions() {
+    let mut cad = CadDocument::new();
+    let spec = arq_document::DimensionSpec {
+        aligned: false,
+        first: p(0.0, 0.0),
+        second: p(10.0, 0.0),
+        location: p(5.0, 3.0),
+        rotation: 0.0,
+        text: None,
+        text_angle: None,
+    };
+    let (ids, _) = cad.add_dimension(&spec).unwrap();
+    let mut settings = cad.document().dimension_style_settings("ISO-25").unwrap();
+    settings.text_height = 5.0;
+    let changed = cad.set_dimension_style("ISO-25", &settings).unwrap();
+    assert!(
+        changed.modified().contains(&ids[0]),
+        "the dimension is told"
+    );
+    settings.decimals = 1;
+    cad.create_dimension_style_with("Planos", Some("ISO-25"), &settings)
+        .unwrap();
+    settings.fit = 9;
+    assert!(
+        cad.create_dimension_style_with("Otro", None, &settings)
+            .is_err()
+    );
+    assert!(
+        !cad.document()
+            .dimension_styles()
+            .contains(&"Otro".to_owned())
+    );
+    assert_eq!(cad.undo_names(), ["DIMLINEAR", "DIMSTYLE", "DIMSTYLE"]);
+    let height = |cad: &CadDocument| {
+        cad.document()
+            .dimension_style_settings("ISO-25")
+            .unwrap()
+            .text_height
+    };
+    assert_eq!(
+        cad.document()
+            .dimension_style_settings("Planos")
+            .unwrap()
+            .decimals,
+        1
+    );
+    cad.undo().unwrap();
+    assert!(
+        !cad.document()
+            .dimension_styles()
+            .contains(&"Planos".to_owned())
+    );
+    cad.undo().unwrap();
+    assert!((height(&cad) - 2.5).abs() < 1e-12);
+}
+
 #[test]
 fn viewports_are_no_step_and_undo_leaves_each_view_where_it_was() {
     use arq_document::ViewportLayout;

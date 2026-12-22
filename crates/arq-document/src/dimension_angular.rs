@@ -332,8 +332,8 @@ impl Builder<'_> {
         let follows = g.text_at.is_none() || s.text_movement == 0;
 
         // What fits in the sector, in angles: an arrow takes the chord it
-        // is, the text the chord under it. The arrows go in first, as
-        // AutoCAD fits an angle (DIMATFIT 3).
+        // is, the text the chord under it. With DIMATFIT 3 the arrows go
+        // in first, as AutoCAD fits an angle.
         let one = chord(arrow_size);
         let arrows_room = if ticks { 0.0 } else { 2.0 * one };
         let sweep = g.sweep;
@@ -367,14 +367,17 @@ impl Builder<'_> {
             let inside = inside_sector(t);
             let room = if inside { both } else { arrows_room };
             (sweep >= room, inside)
-        } else if sweep >= both || (s.text_inside && sweep >= arrows_room) {
-            (true, true)
-        } else if sweep >= arrows_room {
-            (true, s.text_inside)
-        } else if sweep >= text_room && !ticks {
-            (false, true)
         } else {
-            (false, s.text_inside)
+            crate::dimension_block::fitted(
+                s.fit,
+                sweep,
+                both,
+                arrows_room,
+                text_room,
+                s.text_inside,
+                ticks,
+                true,
+            )
         };
 
         // Extension lines, where the arc does not meet what is measured.

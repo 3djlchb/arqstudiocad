@@ -143,6 +143,44 @@ pub(crate) fn is_constraint(cad: &CadDocument, entity: &EntityType) -> bool {
     })
 }
 
+/// What goes between the extension lines, the arrows and the text, when
+/// `room` holds `both` together, `arrows` alone or `text` alone, as
+/// DIMATFIT `fit` says (ADR 0059 delivery 8b): 0 moves both out, 1 the
+/// arrows first, 2 the text first, 3 whichever fits best, the arrows or
+/// the text first as `arrows_first` (AutoCAD fits an angle's arrows
+/// first, a length's text). DIMTIX (`text_inside`) keeps the text in, and
+/// ticks (`ticks`) are never moved out for it.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn fitted(
+    fit: i16,
+    room: f64,
+    both: f64,
+    arrows: f64,
+    text: f64,
+    text_inside: bool,
+    ticks: bool,
+    arrows_first: bool,
+) -> (bool, bool) {
+    let arrows_fit = room >= arrows;
+    let text_fits = room >= text && !ticks;
+    if room >= both || (text_inside && arrows_fit) {
+        return (true, true);
+    }
+    let arrows_only = (true, text_inside);
+    let text_only = (false, true);
+    let neither = (false, text_inside);
+    match fit {
+        0 => neither,
+        1 if text_fits => text_only,
+        2 if arrows_fit => arrows_only,
+        1 | 2 => neither,
+        _ if arrows_first && arrows_fit => arrows_only,
+        _ if text_fits => text_only,
+        _ if arrows_fit => arrows_only,
+        _ => neither,
+    }
+}
+
 /// The entities of `dim`'s block, on `layer`, or `None` when the
 /// generator does not make this dimension.
 pub(crate) fn generate(cad: &CadDocument, dim: &Dimension, layer: &str) -> Option<Vec<EntityType>> {
@@ -163,6 +201,18 @@ pub(crate) fn generate(cad: &CadDocument, dim: &Dimension, layer: &str) -> Optio
     }
     let style =
         DimensionStyle::resolve(cad, &base.style_name, overrides(&base.common.extended_data));
+    generate_with(cad, dim, layer, &style)
+}
+
+/// [`generate`] with `style` instead of the one `dim` names: a style's
+/// preview with values not set yet (ADR 0059 delivery 8b).
+pub(crate) fn generate_with(
+    cad: &CadDocument,
+    dim: &Dimension,
+    layer: &str,
+    style: &DimensionStyle,
+) -> Option<Vec<EntityType>> {
+    let base = dim.base();
     if style.unsupported {
         return None;
     }
@@ -170,7 +220,7 @@ pub(crate) fn generate(cad: &CadDocument, dim: &Dimension, layer: &str) -> Optio
     if let Some(r) = radial::radial(dim) {
         Builder {
             cad,
-            style: &style,
+            style,
             layer,
             frame: &Frame::NONE,
             user: base.text_override(),
@@ -182,7 +232,7 @@ pub(crate) fn generate(cad: &CadDocument, dim: &Dimension, layer: &str) -> Optio
     if let Some(a) = angular::angular(dim) {
         Builder {
             cad,
-            style: &style,
+            style,
             layer,
             frame: &Frame::NONE,
             user: base.text_override(),
@@ -194,7 +244,7 @@ pub(crate) fn generate(cad: &CadDocument, dim: &Dimension, layer: &str) -> Optio
     let frame = frame(dim)?;
     Builder {
         cad,
-        style: &style,
+        style,
         layer,
         frame: &frame,
         user: base.text_override(),
@@ -440,7 +490,7 @@ impl Builder<'_> {
         // The dimension line follows a moved text (DIMTMOVE 0).
         let follows = f.text_at.is_none() || s.text_movement == 0;
 
-        // What fits between the extension lines (DIMATFIT 3, best fit).
+        // What fits between the extension lines (DIMATFIT).
         let arrows_room = if ticks { 0.0 } else { 2.0 * arrow_size };
         let both = if centred {
             arrows_room + text_room
@@ -449,14 +499,17 @@ impl Builder<'_> {
         };
         let (arrows_in, text_in) = if f.text_at.is_some() {
             (length >= arrows_room, moved_inside)
-        } else if length >= both || (s.text_inside && length >= arrows_room) {
-            (true, true)
-        } else if length >= text_room && !ticks {
-            (false, true)
-        } else if length >= arrows_room {
-            (true, s.text_inside)
         } else {
-            (false, s.text_inside)
+            fitted(
+                s.fit,
+                length,
+                both,
+                arrows_room,
+                text_room,
+                s.text_inside,
+                ticks,
+                false,
+            )
         };
 
         // Extension lines.

@@ -218,7 +218,7 @@ fn the_preview_is_drawn_with_the_style_named_sized_to_its_text() {
     doc.create_dimension_style("Flechas", Some("ISO-25"))
         .unwrap();
     doc.cad_mut().dim_styles.get_mut("Flechas").unwrap().dimasz = 5.0;
-    let shapes = |name: &str| doc.dimension_style_shapes(name).unwrap();
+    let shapes = |name: &str| doc.dimension_style_shapes(name, None).unwrap();
     assert_eq!(shapes("Igual"), shapes("ISO-25"));
     assert_ne!(shapes("Flechas"), shapes("ISO-25"));
     // The shape's bottom side is 5 times 4 texts long: 50 for ISO-25's
@@ -231,7 +231,7 @@ fn the_preview_is_drawn_with_the_style_named_sized_to_its_text() {
     }
     // Its dimensions are drawn: more than the shape's own five lines.
     assert!(shapes("ISO-25").len() > 30);
-    assert!(doc.dimension_style_shapes("Nada").is_err());
+    assert!(doc.dimension_style_shapes("Nada", None).is_err());
 }
 
 #[test]
