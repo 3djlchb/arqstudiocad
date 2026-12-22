@@ -245,6 +245,13 @@ pub(crate) fn lines_meet(a1: Vector3, a2: Vector3, b1: Vector3, b2: Vector3) -> 
     angular::meeting(a1, a2, b1, b2)
 }
 
+/// Angular dimension `dim`'s vertex and the point its arc passes
+/// through, or `None` when its points make no angle.
+pub(crate) fn angular_arc(dim: &Dimension) -> Option<(Vector3, Vector3)> {
+    let g = angular::angular(dim)?;
+    Some((g.vertex, angular::arc_point(dim)?))
+}
+
 /// Whether `p` lies in the sector angular dimension `dim` measures.
 pub(crate) fn angular_contains(dim: &Dimension, p: Vector3) -> bool {
     angular::contains(dim, p)

@@ -2,7 +2,9 @@
 3c), grouped as AutoCAD groups them: the dimension (its style, overall
 scale, measurement, user text, text position and precision), its lines
 and arrows, and its text. A radius's or diameter's lines and arrows are
-its arrow, its center mark and its line inside (delivery 5c). Each change
+its arrow, its center mark and its line inside (delivery 5c). An angular
+one's measurement is in degrees, its precision and angle format DIMADEC
+and DIMAUNIT (delivery 6c). Each change
 is one undo step and makes the dimension again; a dimension the program
 does not make again is shown, not edited."""
 
@@ -12,7 +14,7 @@ from collections.abc import Callable, Sequence
 from arqstudiocad.core import CadDimension, CadDocument, CadEntityInfo
 from arqstudiocad.i18n import tr
 from arqstudiocad.session import Session
-from arqstudiocad.ui.number_format import format_number, parse_number
+from arqstudiocad.ui.number_format import format_number, number_locale, parse_number
 from arqstudiocad.ui.property_grid import Choice, Property, Section
 
 VARIES = "__varies__"
@@ -72,6 +74,23 @@ def _center_kind(size: float) -> int:
     return 0 if size == 0.0 else (1 if size > 0.0 else -1)
 
 
+def angle_format_name(value: int) -> str:
+    """DIMAUNIT ``value``'s name, as AutoCAD's dimension styles name it."""
+    names = {
+        0: tr("Decimal Degrees"),
+        1: tr("Degrees Minutes Seconds"),
+        2: tr("Gradians"),
+        3: tr("Radians"),
+    }
+    return names.get(value, str(value))
+
+
+def _degrees(radians: float) -> str:
+    """An angle measured, in degrees with ten significant digits (the
+    program's precision on screen)."""
+    return number_locale().toString(math.degrees(radians), "g", 10) + "\u00b0"
+
+
 def _precision(decimals: int) -> str:
     return "0" if decimals <= 0 else "0." + "0" * decimals
 
@@ -127,24 +146,49 @@ def dimension_sections(document: CadDocument, entities: Sequence[CadEntityInfo])
     style = common(lambda d: d.style)
     text = common(lambda d: d.text)
     position = [_common([d.text_position[i] for d in dims]) for i in (0, 1)]
-    decimals = common(lambda d: d.decimals)
+    angular = [d.angular for d in dims]
+    decimals = common(lambda d: d.angle_decimals if d.angular else d.decimals)
     measured = common(lambda d: d.measurement)
+    if all(angular):
+        shown_measured = _degrees(measured) if isinstance(measured, float) else tr("*Varies*")
+    elif any(angular):
+        shown_measured = tr("*Varies*")  # an angle and a length
+    else:
+        shown_measured = length(measured)
     shown_text = tr("*Varies*") if text == VARIES else (text or "")
     general: list[tuple[str, str] | Property] = [
         choice_row("dimension.style", tr("Dim style"), style, [(s, s) for s in styles]),
         text_row("dimension.scale", tr("Dim scale overall"), number(common(lambda d: d.scale))),
-        (tr("Measurement"), length(measured)),
+        (tr("Measurement"), shown_measured),
         (tr("Associative"), yes_no(common(lambda d: d.associative))),
         text_row("dimension.text", tr("Text override"), shown_text),
         text_row("dimension.text_x", tr("Text pos X"), length(position[0])),
         text_row("dimension.text_y", tr("Text pos Y"), length(position[1])),
-        choice_row(
-            "dimension.decimals",
-            tr("Precision"),
-            decimals,
-            [(_precision(n), n) for n in range(9)],
-        ),
     ]
+    if all(angular):
+        general += [
+            choice_row(
+                "dimension.angle_format",
+                tr("Angle format"),
+                common(lambda d: d.angle_format),
+                [(angle_format_name(n), n) for n in range(4)],
+            ),
+            choice_row(
+                "dimension.angle_decimals",
+                tr("Precision"),
+                decimals,
+                [(_precision(n), n) for n in range(9)],
+            ),
+        ]
+    elif not any(angular):
+        general.append(
+            choice_row(
+                "dimension.decimals",
+                tr("Precision"),
+                decimals,
+                [(_precision(n), n) for n in range(9)],
+            )
+        )
     on_off = [(tr("On"), True), (tr("Off"), False)]
     arrows = [(arrow_name(a), a) for a in ARROWS]
     arrow_size = text_row(
