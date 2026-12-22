@@ -50,6 +50,7 @@ mod dimension_style_settings;
 mod dimension_styles;
 mod dimension_text;
 mod dimensions;
+mod divide;
 mod document;
 mod drawing;
 mod entities;
@@ -110,6 +111,7 @@ pub use dimension_properties::{DIMENSION_ARROWS, DimensionProperties, DimensionP
 pub use dimension_style_settings::DimensionStyleSettings;
 pub use dimension_styles::DimensionStyleSummary;
 pub use dimensions::{AngularDimensionSpec, AngularMeasured, DimensionSpec, RadialDimensionSpec};
+pub use divide::{MOST_MARKS, MarkWith};
 pub use document::Document;
 pub use drawing::{
     CIRCLE_SEGMENTS, DrawItem, LineStyle, RunPart, Shape, SpaceConic, SpaceItem, SpacePath,

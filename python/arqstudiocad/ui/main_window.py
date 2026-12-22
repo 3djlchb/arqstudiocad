@@ -939,6 +939,9 @@ class MainWindow(QMainWindow):
         self._point_menu.setObjectName("menu_draw_point")
         for name in ("POINT", "MULTIPLE POINT"):
             self._point_menu.addAction(self.command_actions[name])
+        self._point_menu.addSeparator()
+        for name in ("DIVIDE", "MEASURE"):
+            self._point_menu.addAction(self.command_actions[name])
         self._modify_menu = menu_bar.addMenu("")
         for name in (
             "MATCHPROP",

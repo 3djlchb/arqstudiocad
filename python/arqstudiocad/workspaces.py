@@ -485,7 +485,7 @@ CAD = Discipline(
                         DropDown("ARC", ("ARC", "ARC C")),
                     ),
                     # AutoCAD's slide-out panel (ADR 0066 D1).
-                    name_panel=("MULTIPLE POINT", "PTYPE"),
+                    name_panel=("MULTIPLE POINT", "DIVIDE", "MEASURE", "PTYPE"),
                 ),
                 RibbonGroup(
                     "modify",

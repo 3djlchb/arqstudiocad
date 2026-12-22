@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use arq_document::{
     AngularDimensionSpec, BlockData, BlockDefinition, BlockObjects, ChainedDimensionSpec,
     ChangeSet, ClashChoice, Color, Combined, Currencies, DimensionProperty, DimensionSpec,
-    Document, DocumentError, Entity, EntityId, Extruded, LayerId, LinetypeDefinition,
+    Document, DocumentError, Entity, EntityId, Extruded, LayerId, LinetypeDefinition, MarkWith,
     MatchSettings, PlanGeometry, PolylineStyle, RadialDimensionSpec, Revolved, Units,
 };
 use arq_geometry::{
@@ -1089,6 +1089,32 @@ impl CadDocument {
     /// Draws a point on the current layer (POINT, ADR 0066 D1).
     pub fn add_point(&mut self, at: Point3) -> CadResult<(EntityId, ChangeSet)> {
         self.transact("POINT", |doc| Ok(doc.add_point(at)?))
+    }
+
+    /// DIVIDE (ADR 0066 D2): points, or references to a block, cutting
+    /// object `id` into `count` parts of equal length; one undo step,
+    /// the object unchanged. Returns the marks, in order along it.
+    pub fn divide_entity(
+        &mut self,
+        id: EntityId,
+        count: usize,
+        with: &MarkWith,
+    ) -> CadResult<(Vec<EntityId>, ChangeSet)> {
+        self.transact("DIVIDE", |doc| Ok(doc.divide_entity(id, count, with)?))
+    }
+
+    /// MEASURE (ADR 0066 D2): a mark every `length` along object `id`,
+    /// from the end nearer `picked`; one undo step, the object unchanged.
+    pub fn measure_entity(
+        &mut self,
+        id: EntityId,
+        length: f64,
+        picked: Point2,
+        with: &MarkWith,
+    ) -> CadResult<(Vec<EntityId>, ChangeSet)> {
+        self.transact("MEASURE", |doc| {
+            Ok(doc.measure_entity(id, length, picked, with)?)
+        })
     }
 
     /// Sets the drawing's point style, PDMODE and PDSIZE (PTYPE, ADR 0066

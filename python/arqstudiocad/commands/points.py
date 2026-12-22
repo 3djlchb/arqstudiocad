@@ -2,9 +2,14 @@
 (the Point Style dialog, alias DDPTYPE), the system variables PDMODE and
 PDSIZE, and MULTIPLE, which repeats a command until Esc, as the ribbon's
 Multiple Points does with POINT. Setting the style is an edit, one undo
-step; every point in the drawing takes it."""
+step; every point in the drawing takes it.
 
-from collections.abc import Callable
+DIVIDE and MEASURE (ADR 0066 D2) mark an object by true length with
+points, or with references to a block of the drawing; the marks are one
+undo step and become the Previous selection."""
+
+from collections.abc import Callable, Generator
+from typing import Any
 
 from arqstudiocad.commands import (
     Command,
@@ -12,7 +17,11 @@ from arqstudiocad.commands import (
     CommandContext,
     CommandRegistry,
     CommandScript,
+    Option,
+    Picked,
+    Prompt,
 )
+from arqstudiocad.commands.modify import remember_previous
 from arqstudiocad.core import CadDocument, CadError
 from arqstudiocad.i18n import tr
 
@@ -120,11 +129,111 @@ def repeated(ctx: CommandContext, run: Callable[[CommandContext], CommandScript]
             pass
 
 
-#: POINT, PTYPE and the point style's system variables, with AutoCAD's
-#: aliases.
+#: The objects DIVIDE and MEASURE mark.
+MARKABLE = frozenset({"LINE", "ARC", "CIRCLE", "ELLIPSE", "SPLINE", "LWPOLYLINE"})
+#: DIVIDE's most segments, AutoCAD's.
+MOST_SEGMENTS = 32767
+
+type Marks = tuple[str | None, bool]
+
+
+def divide(ctx: CommandContext) -> CommandScript:
+    """DIVIDE: marks cutting an object into parts of equal length, as
+    AutoCAD's: points, or a block's references with Block."""
+    document = ctx.document()
+    picked = yield from _markable(ctx, document, tr("Select object to divide"))
+    block: str | None = None
+    align = True
+    message = tr("Enter the number of segments")
+    options = [Option("B", tr("Block"))]
+    while True:
+        answer = yield ctx.number(message, options=options)
+        if answer == "B":
+            block, align = yield from _block(ctx, document)
+            options = []
+            continue
+        if float(answer).is_integer() and 2 <= answer <= MOST_SEGMENTS:
+            break
+        ctx.message(tr("Requires an integer between 2 and 32767."))
+    _mark(ctx, document, lambda: document.divide(picked.entity_id, int(answer), block, align))
+
+
+def measure(ctx: CommandContext) -> CommandScript:
+    """MEASURE: a mark every length along an object from the end nearer
+    where it was picked, as AutoCAD's: points, or a block's references with
+    Block. The length is typed or shown by two points."""
+    document = ctx.document()
+    picked = yield from _markable(ctx, document, tr("Select object to measure"))
+    block: str | None = None
+    align = True
+    message = tr("Specify length of segment")
+    answer = yield ctx.distance(message, base=None, options=[Option("B", tr("Block"))])
+    if answer == "B":
+        block, align = yield from _block(ctx, document)
+        answer = yield ctx.distance(message, base=None)
+    if isinstance(answer, tuple):
+        answer = yield ctx.distance(tr("Specify second point"), base=answer)
+    length: float = answer
+    _mark(
+        ctx,
+        document,
+        lambda: document.measure(picked.entity_id, length, picked.point, block, align),
+    )
+
+
+def _markable(
+    ctx: CommandContext, document: CadDocument, message: str
+) -> Generator[Prompt, Any, Picked]:
+    """The object picked to mark, asked again until it is one DIVIDE and
+    MEASURE take."""
+    while True:
+        picked = yield ctx.entity(message)
+        assert isinstance(picked, Picked)
+        if document.get_entity(picked.entity_id).kind in MARKABLE:
+            return picked
+        ctx.message(
+            tr("Cannot mark that object: pick a line, arc, circle, ellipse, polyline or spline.")
+        )
+
+
+def _block(ctx: CommandContext, document: CadDocument) -> Generator[Prompt, Any, Marks]:
+    """Block's prompts: a block of the drawing, and whether it is turned
+    to the object's direction."""
+    while True:
+        name = (yield ctx.ask(tr("Enter name of block to insert"))).strip()
+        if any(b.casefold() == name.casefold() for b in document.block_names):
+            break
+        ctx.message(tr('Block "{name}" does not exist in the drawing.', name=name))
+    aligned = yield ctx.choose(
+        tr("Align block with object?"),
+        [Option("Y", tr("Yes")), Option("N", tr("No"))],
+        default="Y",
+    )
+    return name, aligned == "Y"
+
+
+def _mark(
+    ctx: CommandContext,
+    document: CadDocument,
+    marking: Callable[[], tuple[list[int], Any]],
+) -> None:
+    """Makes the marks, one undo step, and remembers them as the Previous
+    selection."""
+    try:
+        marks, changes = marking()
+    except CadError as error:
+        raise CommandCancelledError(str(error)) from error
+    ctx.session.report(document, changes)
+    remember_previous(ctx, document, tuple(marks))
+
+
+#: POINT, PTYPE and the point style's system variables, DIVIDE and
+#: MEASURE, with AutoCAD's aliases.
 POINT_COMMANDS = (
     Command("POINT", point, ("PO",)),
     Command("PTYPE", point_style, ("DDPTYPE",)),
     Command("PDMODE", pdmode),
     Command("PDSIZE", pdsize),
+    Command("DIVIDE", divide, ("DIV",)),
+    Command("MEASURE", measure, ("ME",)),
 )

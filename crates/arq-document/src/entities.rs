@@ -26,11 +26,11 @@ use crate::transparency::TransparencySetting;
 
 /// A lightweight polyline seen in the world's plan: its vertices there,
 /// their bulges turned the world's way, and what writes them back.
-struct WorldPolyline {
-    vertices: Vec<(Point2, f64)>,
-    closed: bool,
-    normal: PlanNormal,
-    elevation: f64,
+pub(crate) struct WorldPolyline {
+    pub(crate) vertices: Vec<(Point2, f64)>,
+    pub(crate) closed: bool,
+    pub(crate) normal: PlanNormal,
+    pub(crate) elevation: f64,
 }
 
 /// Shared, read-only STRETCH decision, used by commit and preview.
@@ -593,7 +593,7 @@ impl Document {
     /// Lightweight polyline `id`'s vertices in world plan coordinates, its
     /// bulges turned the world's way, whether it is closed, and its plane;
     /// refused for anything else and on a tilted plane.
-    fn polyline_in_world(&self, id: EntityId) -> DocumentResult<WorldPolyline> {
+    pub(crate) fn polyline_in_world(&self, id: EntityId) -> DocumentResult<WorldPolyline> {
         let raw = self
             .cad()
             .get_entity(handle(id))

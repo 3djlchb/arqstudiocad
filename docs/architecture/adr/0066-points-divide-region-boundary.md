@@ -93,6 +93,21 @@ repository the same day found:
     true length and never by drawn chords;
   - the placement is one operation in the core;
   - the prompts are in Python.
+- **Delivery 3 (2026-12-22):**
+  - `arq-geometry`'s `Course` stations every object listed, a polyline's
+    clockwise arcs run their own way, and gives each mark the direction
+    the curve runs there (the outgoing piece at a vertex);
+  - MEASURE marks neither end of an open object, nor the start of a
+    closed one again; a mark within roundoff of the far end is that end;
+    to compare with ProgeCAD;
+  - an object of any other kind is refused at the pick, and asked for
+    again;
+  - DIVIDE's count is a whole number from 2 to 32767, as AutoCAD's
+    message says; MEASURE refuses a length making more than 32767 marks;
+  - aliases DIV and ME; the Spanish name of MEASURE is GRADUA, DIVIDE
+    keeps its name;
+  - Home › Draw's slide-out panel and Draw › Point hold Divide and
+    Measure, with their icons.
 
 ### D3 — The closed-loop finder
 

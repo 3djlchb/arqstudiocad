@@ -681,3 +681,33 @@ fn a_point_and_the_point_style_are_one_step_each() {
     cad.redo().unwrap();
     assert_eq!(cad.document().point_style(), (34, -10.0));
 }
+
+#[test]
+fn divide_and_measure_are_one_step_each_and_refused_whole() {
+    let mut cad = CadDocument::new();
+    let p = |x, y| Point2::new(x, y).unwrap();
+    let (line, _) = cad.add_line(p(0.0, 0.0), p(9.0, 0.0)).unwrap();
+    let before = cad_count(&cad);
+    let (marks, changes) = cad
+        .divide_entity(line, 3, &arq_document::MarkWith::Point)
+        .unwrap();
+    assert_eq!(marks.len(), 2);
+    assert_eq!(changes.created().len(), 2);
+    let (more, _) = cad
+        .measure_entity(line, 2.0, p(9.0, 0.0), &arq_document::MarkWith::Point)
+        .unwrap();
+    assert_eq!(more.len(), 4);
+    let missing = arq_document::MarkWith::Block {
+        name: "NONE".to_owned(),
+        align: true,
+    };
+    assert!(cad.divide_entity(line, 3, &missing).is_err());
+    assert_eq!(cad.undo_names(), ["LINE", "DIVIDE", "MEASURE"]);
+    cad.undo().unwrap();
+    cad.undo().unwrap();
+    assert_eq!(cad_count(&cad), before, "both undone whole");
+}
+
+fn cad_count(cad: &CadDocument) -> usize {
+    cad.document().entities().len()
+}

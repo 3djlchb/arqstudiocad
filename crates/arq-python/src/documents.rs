@@ -854,6 +854,38 @@ impl CadDocument {
         self.create(|cad| cad.add_point(arq_geometry::Point3::new(x, y, z)?))
     }
 
+    /// DIVIDE: marks cutting object `entity_id` into `count` equal parts,
+    /// points or references to `block` (turned along it when `align`); one
+    /// undo step. Returns the marks' ids, in order along it.
+    #[pyo3(signature = (entity_id, count, block = None, align = true))]
+    fn divide(
+        &self,
+        entity_id: EntityId,
+        count: usize,
+        block: Option<String>,
+        align: bool,
+    ) -> PyResult<(Vec<EntityId>, CadChangeSet)> {
+        let with = mark_with(block, align);
+        self.edit(|cad| cad.divide_entity(entity_id, count, &with))
+            .map(|(ids, changes)| (ids, CadChangeSet(changes)))
+    }
+
+    /// MEASURE: a mark every `length` along object `entity_id` from the end
+    /// nearer `picked`, points or references to `block`; one undo step.
+    #[pyo3(signature = (entity_id, length, picked, block = None, align = true))]
+    fn measure(
+        &self,
+        entity_id: EntityId,
+        length: f64,
+        picked: PyPoint,
+        block: Option<String>,
+        align: bool,
+    ) -> PyResult<(Vec<EntityId>, CadChangeSet)> {
+        let with = mark_with(block, align);
+        self.edit(|cad| cad.measure_entity(entity_id, length, picked.0, &with))
+            .map(|(ids, changes)| (ids, CadChangeSet(changes)))
+    }
+
     /// The layer with this id.
     fn get_layer(&self, layer_id: LayerId) -> PyResult<CadLayerInfo> {
         self.read(|cad| cad.document().layer(layer_id))?
@@ -3043,5 +3075,13 @@ pub(crate) fn radial_spec(
         location: location.0,
         text,
         text_angle,
+    }
+}
+
+/// DIVIDE's and MEASURE's marks: points, or references to `block`.
+fn mark_with(block: Option<String>, align: bool) -> arq_core::MarkWith {
+    match block {
+        Some(name) => arq_core::MarkWith::Block { name, align },
+        None => arq_core::MarkWith::Point,
     }
 }

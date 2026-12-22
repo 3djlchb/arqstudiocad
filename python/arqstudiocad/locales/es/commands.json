@@ -131,6 +131,7 @@
   "DISTANCE": [
     "DISTANCIA"
   ],
+  "DIVIDE": [],
   "DSETTINGS": [
     "PARAMSDIB",
     "REFENT"
@@ -188,6 +189,9 @@
   ],
   "MATCHPROP": [
     "IGUALARPROP"
+  ],
+  "MEASURE": [
+    "GRADUA"
   ],
   "MENUBAR": [],
   "MIRROR": [
