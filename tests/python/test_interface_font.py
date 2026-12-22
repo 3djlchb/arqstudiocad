@@ -302,7 +302,12 @@ def test_a_change_is_seen_at_once_and_cancel_undoes_it(qtbot: QtBot, font: Inter
     # One this machine has: they differ from system to system.
     system = QApplication.font().family()
     offered = [d.font_family.itemData(i) for i in range(1, d.font_family.count())]
-    other = next(family for family in offered if family != system)
+    other = next((family for family in offered if family != system), None)
+    if other is None:
+        # Offscreen on Windows Qt finds no fonts at all: one offered as the
+        # dialog offers them, which a font keeps by name, installed or not.
+        other = "Arq Test Family"
+        d.font_family.addItem(other, other)
     d.font_family.setCurrentIndex(d.font_family.findData(other))
     assert QApplication.font().family() == other
     assert d.apply_button.isEnabled() and applied == []
