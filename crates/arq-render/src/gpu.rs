@@ -228,9 +228,9 @@ pub struct GpuRenderer {
 enum Shaded {
     /// Opaque faces, writing the depth.
     Faces,
-    /// Wide lines as triangles, tested against the depth.
+    /// Wide lines as triangles, tested against the depth and writing it.
     Wide,
-    /// Lines, tested against the depth.
+    /// Lines, tested against the depth and writing it.
     Lines,
     /// Translucent faces, blended where seen, writing no depth.
     Translucent,
@@ -1341,16 +1341,7 @@ impl GpuRenderer {
                 operation: wgpu::BlendOperation::Add,
             },
         };
-        // Opaque faces pushed back by their slope, as the CPU pushes them,
-        // so the edges on them stay whole (ADR 0057 D6).
-        let bias = match kind {
-            Shaded::Faces => wgpu::DepthBiasState {
-                constant: 0,
-                slope_scale: crate::shade::FACE_SLOPE_BIAS,
-                clamp: 0.0,
-            },
-            _ => wgpu::DepthBiasState::default(),
-        };
+        let bias = shaded_bias(kind);
         let (topology, entry, write, compare, blended) = match kind {
             Shaded::Faces => (
                 wgpu::PrimitiveTopology::TriangleList,
@@ -1359,17 +1350,19 @@ impl GpuRenderer {
                 wgpu::CompareFunction::Less,
                 false,
             ),
+            // Lines write the depth, so a translucent face behind one does
+            // not veil it (X-Ray).
             Shaded::Wide => (
                 wgpu::PrimitiveTopology::TriangleList,
                 "vs_line",
-                false,
+                true,
                 wgpu::CompareFunction::LessEqual,
                 true,
             ),
             Shaded::Lines => (
                 wgpu::PrimitiveTopology::LineList,
                 "vs_line",
-                false,
+                true,
                 wgpu::CompareFunction::LessEqual,
                 true,
             ),
@@ -1640,6 +1633,21 @@ fn sized(
         mapped_at_creation: false,
     }));
     true
+}
+
+/// How a shaded pipeline pushes back what it draws: faces, opaque or
+/// translucent, by their slope, as the CPU pushes them (no further than
+/// [`crate::shade::MAX_SLOPE_BIAS`]), so the edges on them stay whole (ADR
+/// 0057 D6) and, translucent, do not veil them (X-Ray); lines not at all.
+fn shaded_bias(kind: Shaded) -> wgpu::DepthBiasState {
+    match kind {
+        Shaded::Faces | Shaded::Translucent => wgpu::DepthBiasState {
+            constant: 0,
+            slope_scale: crate::shade::FACE_SLOPE_BIAS,
+            clamp: crate::shade::MAX_SLOPE_BIAS,
+        },
+        Shaded::Wide | Shaded::Lines => wgpu::DepthBiasState::default(),
+    }
 }
 
 #[cfg(test)]

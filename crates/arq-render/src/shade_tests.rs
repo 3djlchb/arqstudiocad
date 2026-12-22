@@ -157,7 +157,43 @@ fn depth_runs_from_near_to_far() {
     let depths: Vec<f32> = shade.faces[0].vertices.iter().map(|v| v.depth).collect();
     let low = depths.iter().copied().fold(f32::INFINITY, f32::min);
     let high = depths.iter().copied().fold(f32::NEG_INFINITY, f32::max);
-    assert_eq!((low, high), (0.0, 1.0));
+    // The scene's depths in the near half, the rest headroom for faces
+    // pushed back by their slope.
+    assert_eq!((low, high), (0.0, crate::shade::DEPTH_SPAN as f32));
+}
+
+#[test]
+fn a_face_pushed_back_by_its_slope_stays_short_of_the_far_end() {
+    // Seen edge-on all but a little, the farthest faces in the scene are
+    // pushed back the most: never past the far end, where a GPU drops them.
+    let mut cad = CadDocument::new();
+    cad.add_sphere(p3(0.0, 0.0, 0.0), 30.0).unwrap();
+    let scene = xray(cad.document(), View::Front);
+    let mut camera = Camera::new(200, 200);
+    camera.fit(scene.bounds().unwrap());
+    let shade = scene.shade().unwrap();
+    let screen = |v: &crate::shade::Vertex| camera.to_screen(v.at.0, v.at.1);
+    let mut most = 0.0_f32;
+    for run in &shade.faces {
+        for t in &run.faces.triangles {
+            let [a, b, c] = t.map(|i| &run.vertices[i as usize]);
+            let (pa, pb, pc) = (screen(a), screen(b), screen(c));
+            let (u, v) = ((pb.0 - pa.0, pb.1 - pa.1), (pc.0 - pa.0, pc.1 - pa.1));
+            let det = u.0 * v.1 - u.1 * v.0;
+            if det.abs() < 1e-9 {
+                continue;
+            }
+            let (dzb, dzc) = (f64::from(b.depth - a.depth), f64::from(c.depth - a.depth));
+            let slope = ((dzb * v.1 - dzc * u.1) / det)
+                .abs()
+                .max(((dzc * u.0 - dzb * v.0) / det).abs());
+            let pushed =
+                (slope as f32 * crate::shade::FACE_SLOPE_BIAS).min(crate::shade::MAX_SLOPE_BIAS);
+            most = most.max(a.depth.max(b.depth).max(c.depth) + pushed);
+        }
+    }
+    assert!(most > 0.6, "some face pushed into the headroom: {most}");
+    assert!(most < 1.0, "none past the far end: {most}");
 }
 
 #[test]
@@ -212,6 +248,40 @@ fn a_triangle_paints_the_pixels_whose_centers_it_covers() {
     let half = painted([(0.0, 0.0), (4.0, 4.0), (0.0, 4.0)]);
     assert_eq!(half.len(), 10, "{half:?}");
     assert!(half.iter().all(|&(x, y)| x <= y), "{half:?}");
+}
+
+#[test]
+fn a_face_seen_all_but_edge_on_is_pushed_back_short_of_the_far_end() {
+    let canvas = super::Canvas {
+        width: 4,
+        height: 4,
+    };
+    // Its top row at the scene's far end, its depth coming nearer by 50
+    // ranges a pixel down: pushed back no further than the headroom, so
+    // that row is still drawn against a depth cleared to the far end, as
+    // the GPU's is.
+    let far = crate::shade::DEPTH_SPAN as f32;
+    let corners = [
+        ((-10.0, 0.5), far, 1.0),
+        ((30.0, 0.5), far, 1.0),
+        ((-10.0, 40.5), far - 50.0 * 40.0, 1.0),
+    ];
+    for alpha in [255, 128] {
+        let mut pixels = vec![0u8; 4 * 4 * 4];
+        let mut depth = vec![1.0_f32; 4 * 4];
+        canvas.triangle(
+            &mut pixels,
+            &mut depth,
+            &(0..4),
+            corners,
+            [200, 100, 50],
+            alpha,
+        );
+        assert!(
+            pixels[..16].iter().any(|&c| c > 0),
+            "its top row drawn, alpha {alpha}"
+        );
+    }
 }
 
 #[test]
@@ -781,5 +851,122 @@ fn silhouettes_do_not_hang_on_the_last_bits_of_a_seam() {
                 );
             }
         }
+    }
+}
+
+// X-Ray (ADR 0057, delivery 4).
+
+fn xray(doc: &Document, view: View) -> Scene {
+    Scene::build_in_style(doc, view, VisualStyle::XRay)
+}
+
+#[test]
+fn xray_faces_are_lit_and_at_least_half_see_through() {
+    let mut cad = CadDocument::new();
+    let at = |x: f64| (p3(x, -10.0, 0.0), p3(x + 20.0, 10.0, 10.0));
+    let mut layer = |name: &str, percent: u8, x: f64| {
+        let (corner, far) = at(x);
+        let (id, _) = cad.add_box(corner, far).unwrap();
+        if percent > 0 {
+            let (layer, _) = cad.create_layer(name).unwrap();
+            cad.set_layer_transparency(layer, percent).unwrap();
+            cad.set_entity_layer(&[id], layer).unwrap();
+        }
+    };
+    layer("solid", 0, 0.0);
+    layer("faint", 20, 40.0);
+    layer("glass", 80, 80.0);
+    let scene = xray(cad.document(), View::SwIso);
+    let shade = scene.shade().unwrap();
+    assert!(!shade.hidden);
+    let mut kept: Vec<u8> = shade
+        .faces
+        .iter()
+        .map(|f| f.transparency.percent())
+        .collect();
+    kept.sort_unstable();
+    kept.dedup();
+    assert_eq!(kept, [50, 80], "50 % at least, 80 % kept");
+    let lights: Vec<f32> = shade
+        .faces
+        .iter()
+        .flat_map(|f| &f.vertices)
+        .map(|v| v.light)
+        .collect();
+    assert!(
+        lights.iter().any(|l| *l < 0.99),
+        "lit, not flat: {:?}",
+        &lights[..4]
+    );
+    assert!(!shade.lines.is_empty(), "the edges drawn");
+    // Shaded keeps the objects' own.
+    let plain = shaded(cad.document(), View::SwIso);
+    let mut own: Vec<u8> = plain
+        .shade()
+        .unwrap()
+        .faces
+        .iter()
+        .map(|f| f.transparency.percent())
+        .collect();
+    own.sort_unstable();
+    own.dedup();
+    assert_eq!(own, [0, 20, 80]);
+}
+
+/// The row of `img` where the column `x` is brightest: a line across it.
+fn brightest_row(img: &Image, x: u32) -> u32 {
+    (0..img.height)
+        .max_by_key(|&y| pixel(img, x, y)[0])
+        .unwrap()
+}
+
+#[test]
+fn a_line_behind_a_face_is_seen_through_it_veiled_one_in_front_is_not() {
+    // A line on the box's bottom: from above, the top lies between; from
+    // below, nothing does.
+    let (mut cad, id) = boxed();
+    cad.add_line(p(-40.0, 0.5), p(40.0, 0.5)).unwrap();
+    let camera = Camera::new(100, 100);
+    let img = render(&xray(cad.document(), View::Top), &camera, DARK);
+    let y = brightest_row(&img, 15);
+    let (beside, under, face) = (
+        pixel(&img, 15, y)[0],
+        pixel(&img, 50, y)[0],
+        pixel(&img, 50, y + 4)[0],
+    );
+    assert!(under < beside, "veiled by the top: {under} < {beside}");
+    assert!(
+        under > face + 30,
+        "seen through it: {under} over the face's {face}"
+    );
+    for scene in [xray(cad.document(), View::Bottom), {
+        // On a translucent layer, Shaded alike: a line in front of a
+        // translucent face is not veiled by it.
+        let (glass, _) = cad.create_layer("glass").unwrap();
+        cad.set_layer_transparency(glass, 50).unwrap();
+        cad.set_entity_layer(&[id], glass).unwrap();
+        shaded(cad.document(), View::Bottom)
+    }] {
+        let img = render(&scene, &camera, DARK);
+        let y = brightest_row(&img, 15);
+        let (beside, on) = (pixel(&img, 15, y), pixel(&img, 50, y));
+        assert_eq!(on, beside, "in front of the faces, as beside them");
+    }
+}
+
+#[test]
+fn edges_on_a_curved_face_stay_unveiled_in_xray() {
+    // A cylinder's front isolines lie on faces seen aslant: pushed back by
+    // their slope, the faces neither break nor veil them.
+    let cad = cylinder();
+    let scene = xray(cad.document(), View::SwIso);
+    let mut camera = Camera::new(240, 240);
+    camera.fit(scene.bounds().unwrap());
+    let img = render(&scene, &camera, DARK);
+    // Each row's brightest pixel, the front isoline's, near white: a face
+    // veiling it would halve it toward its own gray (120 or so).
+    for y in 90..150 {
+        let most = (0..img.width).map(|x| pixel(&img, x, y)[0]).max().unwrap();
+        assert!(most > 200, "row {y}: {most}");
     }
 }

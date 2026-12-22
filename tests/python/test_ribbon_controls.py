@@ -416,6 +416,24 @@ def test_the_core_refuses_a_current_color_or_lineweight_no_entity_may_take(
 # The visual style (ADR 0057 D7)
 
 
+def test_a_style_not_built_yet_shows_disabled_coming_later(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Every style is drawn since ADR 0057 delivery 4: one added before it
+    # is drawn shows so.
+    assert list(BUILT_STYLES) == list(VISUAL_STYLES)
+    monkeypatch.setattr(ribbon_controls, "BUILT_STYLES", VISUAL_STYLES[:-1])
+    window = make_window(qtbot)
+    window.session.new_document()
+    control = group_of(window, "visual_styles").controls[VISUAL_STYLE]
+    assert isinstance(control, VisualStyleControl)
+    model = control.model()
+    assert isinstance(model, QStandardItemModel)
+    waiting = [i for i in range(control.count()) if not model.item(i).isEnabled()]
+    assert [control.itemData(i) for i in waiting] == [VISUAL_STYLES[-1]]
+    assert model.item(waiting[0]).toolTip() == "Coming later"
+
+
 def test_the_visual_style_list_shows_and_sets_the_current_viewport_s(qtbot: QtBot) -> None:
     window = make_window(qtbot)
     control = group_of(window, "visual_styles").controls[VISUAL_STYLE]

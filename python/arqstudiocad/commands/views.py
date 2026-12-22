@@ -38,8 +38,10 @@ EDGE_ON = ("front", "back", "left", "right")
 #: AutoCAD's visual styles, in its order, by the name kept here (ADR 0050
 #: D2, ADR 0057).
 VISUAL_STYLES = ("2dwireframe", "wireframe", "hidden", "shaded", "shadededges", "xray")
-#: The ones drawn now (ADR 0057): all but X-Ray.
-BUILT_STYLES = ("2dwireframe", "wireframe", "hidden", "shaded", "shadededges")
+#: The ones drawn now: all of them, since ADR 0057 delivery 4. A style
+#: added before it is drawn is left out here, refused and shown "Coming
+#: later" (ADR 0050 D2).
+BUILT_STYLES = VISUAL_STYLES
 #: The styles that draw faces, hiding what lies behind them.
 SHADED_STYLES = ("hidden", "shaded", "shadededges", "xray")
 #: The style a viewport starts in, AutoCAD's for 2D drafting.

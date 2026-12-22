@@ -15,6 +15,7 @@ from test_commands import FakeUi, FakeView, harness, regression_drawing
 from test_selection import plan
 from ui_fakes import QuietUi
 
+import arqstudiocad.commands.views as views
 from arqstudiocad.core import CadApplication, CadView
 from arqstudiocad.events import CommandMessage
 from arqstudiocad.i18n import set_language
@@ -109,7 +110,7 @@ def test_vista_and_planta_in_spanish() -> None:
     assert view.views == ["swiso", "top"]
 
 
-def test_vscurrent_sets_the_visual_style() -> None:
+def test_vscurrent_sets_the_visual_style(monkeypatch: pytest.MonkeyPatch) -> None:
     view = FakeView()
     h = harness(FakeUi(the_view=view))
     h.session.new_document()
@@ -122,10 +123,15 @@ def test_vscurrent_sets_the_visual_style() -> None:
     assert view.visual_style == "shaded"
     h.run("VS", "CU")
     assert h.messages()[-1] == "Current visual style: Shaded"
-    # Not built yet: refused, the style kept.
+    # A style not built yet: refused, the style kept.
+    monkeypatch.setattr(views, "BUILT_STYLES", ("2dwireframe", "wireframe", "shaded"))
     h.run("SHADEMODE", "X")
     assert h.messages()[-1] == "The X-Ray visual style is not built yet."
     assert view.visual_style == "shaded"
+    monkeypatch.undo()
+    # X-Ray, built since ADR 0057 delivery 4.
+    h.run("SHADEMODE", "X")
+    assert view.visual_style == "xray"
     h.run("SHADEMODE", "2")
     assert view.visual_style == "2dwireframe"
     # Shaded with Edges, built since ADR 0057 delivery 2.

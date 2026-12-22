@@ -294,6 +294,51 @@ Hidden, built:
   - Shaded and Shaded with Edges are unchanged.
   - The reference machine's row is still to add (D8).
 
+### Amendments from delivery 4 (2026-12-23)
+
+X-Ray, built. The maintainer chose (2026-12-23):
+
+- **Faces at least half see-through.** X-Ray's faces are lit as in
+  Shaded and drawn at 50 % transparency, unless their object is already
+  more transparent: an object at 80 % stays at 80 %.
+- **Edges behind a face veiled by it.** The edges and isolines are drawn
+  as in Shaded with Edges. Those in front of every face stay crisp; those
+  behind a face are seen through it, veiled by it, and more so behind
+  several. This gives depth, as when looking through glass.
+
+To draw that, in every shaded style alike:
+
+- **Lines write the depth**, a little nearer than they lie, where they
+  cover at least half a pixel (on the GPU, its line pipelines write it).
+  A translucent face behind a line no longer veils it. Before, it did,
+  in Shaded too, on a translucent layer.
+- **Translucent faces are pushed back by their slope**, as opaque ones
+  are (amendments from delivery 2), so they do not veil the edges lying
+  on them.
+- **Headroom for the push.** The scene's depths now take the near half
+  of the depth's range (`DEPTH_SPAN`), and a face is pushed back no
+  further than 0.49 (`MAX_SLOPE_BIAS`, the GPU's bias clamp too). Before,
+  a face at the far end, pushed back, fell past it. The GPU clamped it
+  onto its cleared depth and dropped it, while the CPU drew it, which
+  showed in X-Ray at the back of a sphere. `LINE_DEPTH_BIAS` is halved
+  with the range, so it is still a ten-thousandth of the scene's depth.
+- **All six styles are built.** `BUILT_STYLES` keeps listing them, so a
+  style added later shows "Coming later" until it is drawn.
+- **Known limit, X-Ray in the drawing.** AutoCAD has no render mode of
+  its own for X-Ray: a viewport keeps it through the drawing's
+  VISUALSTYLE object "X-Ray". AutoCAD's drawings have that object, so
+  X-Ray is kept in them. A drawing the application creates has none, so
+  X-Ray is kept as Shaded's render mode and read back as Shaded. Adding
+  AutoCAD's VISUALSTYLE objects to new drawings is a delivery of its own,
+  to be validated against AutoCAD and ProgeCAD, since it writes objects
+  the codec does not write today.
+- **Measured** with `tools/shaded_measure.py` (development machine, 400
+  curved solids, 1280 × 800, CPU, the machine loaded):
+  - X-Ray's orbit step takes 43.5–45.2 ms, 1.01–1.02 times Shaded's;
+  - the other styles take 1–4 % more than on `main` (Shaded 43.1–44.3
+    ms against 42.4–42.7), within the noise;
+  - the reference machine's rows are still to add (D8).
+
 ## Consequences
 
 - Delivery 1 is the largest: kernel triangulation, the faces cache, a

@@ -22,7 +22,7 @@ fn shaded(cad: &CadDocument) -> Scene {
 #[test]
 fn the_shader_and_the_cpu_share_the_line_bias() {
     assert_eq!(LINE_DEPTH_BIAS_TEXT.parse::<f32>(), Ok(LINE_DEPTH_BIAS));
-    assert!(shader_source().contains("depth - 0.0002"));
+    assert!(shader_source().contains("depth - 0.0001"));
 }
 
 #[test]
