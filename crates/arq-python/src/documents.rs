@@ -24,6 +24,7 @@ use arq_core::{
 use arq_geometry::{Geometry2, Line, SelectionPolygon, Tolerance, selection_polygons};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
+use pyo3::types::PyDict;
 
 use crate::changes::{CadChangeSet, CadGroup};
 use crate::errors::IntoPy;
@@ -306,6 +307,19 @@ impl CadDocument {
         f: impl FnOnce(&mut CoreDocument) -> arq_core::CadResult<R>,
     ) -> PyResult<R> {
         self.store.edit(self.id, f).py()
+    }
+
+    /// Dimension style `name`'s settings with the values `changes` gives,
+    /// by AutoCAD's variable names.
+    fn settings_with(
+        &self,
+        name: &str,
+        changes: &Bound<'_, PyDict>,
+    ) -> PyResult<arq_core::DimensionStyleSettings> {
+        let base = self
+            .read(|cad| cad.document().dimension_style_settings(name))?
+            .py()?;
+        crate::dimension_styles::with_changes(base, changes)
     }
 
     /// One operation that returns only a change set.
@@ -2035,10 +2049,21 @@ impl CadDocument {
     }
 
     /// Makes dimension style `name`, a copy of `like`'s variables or of
-    /// Standard's; one undo step named DIMSTYLE, as are the three below.
-    #[pyo3(signature = (name, like = None))]
-    fn create_dimension_style(&self, name: &str, like: Option<&str>) -> PyResult<CadChangeSet> {
-        self.change(|cad| cad.create_dimension_style(name, like))
+    /// Standard's, with `settings`' values when given (the New dialog's OK
+    /// after its tabs); one undo step named DIMSTYLE, as are the three
+    /// below.
+    #[pyo3(signature = (name, like = None, settings = None))]
+    fn create_dimension_style(
+        &self,
+        name: &str,
+        like: Option<&str>,
+        settings: Option<&Bound<'_, PyDict>>,
+    ) -> PyResult<CadChangeSet> {
+        let Some(changes) = settings else {
+            return self.change(|cad| cad.create_dimension_style(name, like));
+        };
+        let settings = self.settings_with(like.unwrap_or("Standard"), changes)?;
+        self.change(|cad| cad.create_dimension_style_with(name, like, &settings))
     }
 
     /// Renames a dimension style, and the dimensions, leaders and
@@ -2059,17 +2084,56 @@ impl CadDocument {
         self.change(|cad| cad.set_current_dimension_style(name))
     }
 
+    /// Dimension style `name`'s settings, as the Modify dialog edits them
+    /// (ADR 0059 delivery 8b): a dict by AutoCAD's variable names, colors
+    /// as `CadColor`, linetypes, arrows and the text style by name,
+    /// DIMDSEP as a one-character string.
+    fn dimension_style_settings<'py>(
+        &self,
+        py: Python<'py>,
+        name: &str,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let settings = self
+            .read(|cad| cad.document().dimension_style_settings(name))?
+            .py()?;
+        crate::dimension_styles::to_dict(py, &settings)
+    }
+
+    /// Sets dimension style `name`'s variables given in `settings` (any of
+    /// `dimension_style_settings`' keys; the others kept), the Modify
+    /// dialog's OK: the header too when it is current, and every dimension
+    /// that names it made again; one undo step named DIMSTYLE.
+    fn set_dimension_style(
+        &self,
+        name: &str,
+        settings: &Bound<'_, PyDict>,
+    ) -> PyResult<CadChangeSet> {
+        let settings = self.settings_with(name, settings)?;
+        self.change(|cad| cad.set_dimension_style(name, &settings))
+    }
+
     /// What dimension style `name` draws on the manager's sample, in a
     /// `width` × `height` pixel picture, as polylines, y downwards: drawn
-    /// by the generator, as the drawing's dimensions are. Changes nothing.
+    /// by the generator, as the drawing's dimensions are, with `settings`'
+    /// values when given (the Modify dialog's, not set yet). Changes
+    /// nothing.
+    #[pyo3(signature = (name, width, height, settings = None))]
     fn dimension_style_preview(
         &self,
         name: &str,
         width: u32,
         height: u32,
+        settings: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<Vec<Vec<(f64, f64)>>> {
+        let changed = match settings {
+            Some(changes) => Some(self.settings_with(name, changes)?),
+            None => None,
+        };
         let shapes = self
-            .read(|cad| cad.document().dimension_style_shapes(name))?
+            .read(|cad| {
+                cad.document()
+                    .dimension_style_shapes(name, changed.as_ref())
+            })?
             .py()?;
         let mut camera = arq_render::Camera::new(width, height);
         if let Some(bounds) = shapes.iter().map(|s| s.bounds()).reduce(|a, b| a.union(b)) {

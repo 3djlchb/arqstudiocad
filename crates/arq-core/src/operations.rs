@@ -1560,6 +1560,35 @@ impl CadDocument {
         Ok(summary)
     }
 
+    /// Sets a dimension style's settings (ADR 0059 delivery 8b, the Modify
+    /// dialog's OK): the header too when it is current, and every dimension
+    /// that names it made again, in the same step.
+    pub fn set_dimension_style(
+        &mut self,
+        name: &str,
+        settings: &arq_document::DimensionStyleSettings,
+    ) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("DIMSTYLE", |doc| {
+            Ok(doc.set_dimension_style(name, settings)?)
+        })?;
+        Ok(summary)
+    }
+
+    /// Makes dimension style `name` from `like` with `settings`, one step:
+    /// the New dialog's OK, after its five tabs.
+    pub fn create_dimension_style_with(
+        &mut self,
+        name: &str,
+        like: Option<&str>,
+        settings: &arq_document::DimensionStyleSettings,
+    ) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("DIMSTYLE", |doc| {
+            doc.create_dimension_style(name, like)?;
+            Ok(doc.set_dimension_style(name, settings)?)
+        })?;
+        Ok(summary)
+    }
+
     /// Renames a dimension style, its sub-styles, and the dimensions,
     /// leaders and tolerances that name it with it.
     pub fn rename_dimension_style(&mut self, old: &str, new: &str) -> CadResult<ChangeSet> {

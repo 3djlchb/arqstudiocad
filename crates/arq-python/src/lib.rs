@@ -20,6 +20,7 @@
 use pyo3::prelude::*;
 
 mod changes;
+mod dimension_styles;
 mod documents;
 mod errors;
 mod gpu;

@@ -180,6 +180,53 @@ fn a_short_dimension_puts_its_arrows_outside() {
     ));
 }
 
+/// Where DIMATFIT `fit` puts a centred text's arrows and text on a
+/// dimension 6 long: room for the arrows (5) or the text alone, not both.
+fn fitted(fit: i16) -> (bool, bool) {
+    let doc = Document::new();
+    let mut dim = linear(v(0.0, 0.0), v(6.0, 0.0), v(6.0, 10.0), 0.0);
+    let mut record = ExtendedDataRecord::new("ACAD");
+    for value in [
+        XDataValue::String("DSTYLE".into()),
+        XDataValue::ControlString("{".into()),
+        XDataValue::Integer16(77),
+        XDataValue::Integer16(0),
+        XDataValue::Integer16(289),
+        XDataValue::Integer16(fit),
+        XDataValue::ControlString("}".into()),
+    ] {
+        record.add_value(value);
+    }
+    dim.base_mut().common.extended_data.add_record(record);
+    let parts = generate(doc.cad(), &dim, "0").unwrap();
+    let arrows_in = parts
+        .iter()
+        .any(|e| matches!(e, EntityType::Solid(s) if (0.0..=6.0).contains(&s.first_corner.x)));
+    let x = texts(&parts)[0].insertion_point.x;
+    (arrows_in, (0.0..=6.0).contains(&x))
+}
+
+#[test]
+fn dimatfit_chooses_what_leaves_the_extension_lines_first() {
+    // (arrows inside, text inside)
+    assert_eq!(fitted(0), (false, false), "both out");
+    assert_eq!(fitted(1), (false, true), "the arrows first");
+    assert_eq!(fitted(2), (true, false), "the text first");
+    assert_eq!(fitted(3), (false, true), "best fit: a length's text stays");
+    // An angle's best fit keeps its arrows; DIMTIX keeps the text in with
+    // the arrows whatever DIMATFIT says.
+    let fit = super::fitted;
+    assert_eq!(
+        fit(3, 6.0, 8.0, 5.0, 3.0, false, false, true),
+        (true, false)
+    );
+    assert_eq!(fit(0, 6.0, 8.0, 5.0, 3.0, true, false, false), (true, true));
+    assert_eq!(
+        fit(1, 4.0, 8.0, 5.0, 3.0, true, false, false),
+        (false, true)
+    );
+}
+
 #[test]
 fn a_text_outside_goes_past_the_second_arrow_its_line_one_piece() {
     // ProgeCAD's "Cotas iso-25 y mas.dwg", *D23 and *D24: the text two

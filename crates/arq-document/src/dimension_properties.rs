@@ -33,7 +33,7 @@ pub const DIMENSION_ARROWS: [&str; 7] = [
 ];
 
 /// The block AutoCAD makes for arrow `name`, by its own spelling.
-fn arrow_block_name(name: &str) -> Option<&'static str> {
+pub(crate) fn arrow_block_name(name: &str) -> Option<&'static str> {
     Some(match name.to_ascii_uppercase().as_str() {
         "_CLOSED" => "_Closed",
         "_OPEN" => "_Open",
@@ -47,7 +47,7 @@ fn arrow_block_name(name: &str) -> Option<&'static str> {
 
 /// An arrow's name as [`DIMENSION_ARROWS`] spells it, when it is one of
 /// them; any other block's name as it is.
-fn arrow_name(name: &str) -> String {
+pub(crate) fn arrow_name(name: &str) -> String {
     DIMENSION_ARROWS
         .iter()
         .find(|a| a.eq_ignore_ascii_case(name))
@@ -446,7 +446,7 @@ impl Document {
 
     /// The block of arrow `name`, made as AutoCAD makes it when the drawing
     /// has none; the null handle for closed filled.
-    fn arrow_block_handle(&mut self, name: &str) -> DocumentResult<Handle> {
+    pub(crate) fn arrow_block_handle(&mut self, name: &str) -> DocumentResult<Handle> {
         let Some(block) = arrow_block_name(name) else {
             return Ok(Handle::NULL);
         };

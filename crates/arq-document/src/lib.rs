@@ -46,6 +46,7 @@ mod dimension_chain;
 mod dimension_edit;
 mod dimension_properties;
 mod dimension_style;
+mod dimension_style_settings;
 mod dimension_styles;
 mod dimension_text;
 mod dimensions;
@@ -105,6 +106,7 @@ pub use dependency_graph::{DependencyGraph, DependencyGraphError, DependencyNode
 pub use dimension_assoc::DimensionAnchor;
 pub use dimension_chain::ChainedDimensionSpec;
 pub use dimension_properties::{DIMENSION_ARROWS, DimensionProperties, DimensionProperty};
+pub use dimension_style_settings::DimensionStyleSettings;
 pub use dimension_styles::DimensionStyleSummary;
 pub use dimensions::{AngularDimensionSpec, AngularMeasured, DimensionSpec, RadialDimensionSpec};
 pub use document::Document;

@@ -2,13 +2,16 @@
 the drawing's dimension styles in a list, all or those in use, the
 current one named above; the selected style's preview, drawn by the
 same generator as the drawing's dimensions, and how much it is used;
-Set Current and New...; Rename and Delete on the list's right-click menu,
-F2 and Delete. Each change goes to the drawing at once, one undo step.
+Set Current, New... and Modify...; Rename and Delete on the list's
+right-click menu, F2 and Delete. Each change goes to the drawing at once,
+one undo step.
 
-Modify... comes with the five tabs of delivery 8b, Override... and
-Compare... with 8c: shown, as the approved mockup, not yet enabled."""
+New... and Modify... open the five tabs (delivery 8b,
+``dimension_style_editor``); a new style is created only on their OK.
+Override... and Compare... come with 8c: shown, as the approved mockup,
+not yet enabled."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 from PySide6.QtCore import QPoint, QPointF, QSize, Qt
 from PySide6.QtGui import QKeySequence, QPainter, QPalette, QPen, QPolygonF, QShortcut
@@ -52,9 +55,16 @@ class DimensionPreview(QWidget):
         self.setBackgroundRole(QPalette.ColorRole.Base)
         self._document: CadDocument | None = None
         self.style_name = ""
+        #: Values not set yet, drawn instead of the style's (Modify).
+        self.settings: Mapping[str, object] | None = None
 
-    def show_style(self, document: CadDocument, name: str) -> None:
-        self._document, self.style_name = document, name
+    def show_style(
+        self,
+        document: CadDocument,
+        name: str,
+        settings: Mapping[str, object] | None = None,
+    ) -> None:
+        self._document, self.style_name, self.settings = document, name, settings
         self.update()
 
     def sizeHint(self) -> QSize:  # noqa: N802 (Qt's name)
@@ -66,7 +76,10 @@ class DimensionPreview(QWidget):
             return []
         try:
             return self._document.dimension_style_preview(
-                self.style_name, self.width(), self.height()
+                self.style_name,
+                self.width(),
+                self.height(),
+                None if self.settings is None else dict(self.settings),  # type: ignore[arg-type]
             )
         except CadError:
             return []
@@ -159,8 +172,8 @@ class DimensionStylesDialog(QDialog):
         self.modify_button = QPushButton(tr("Modify..."), self)
         self.override_button = QPushButton(tr("Override..."), self)
         self.compare_button = QPushButton(tr("Compare..."), self)
-        for later in (self.modify_button, self.override_button, self.compare_button):
-            later.setEnabled(False)  # deliveries 8b and 8c
+        for later in (self.override_button, self.compare_button):
+            later.setEnabled(False)  # delivery 8c
         self.close_button = QPushButton(tr("Close"), self)
         right = QVBoxLayout()
         for button in (
@@ -186,6 +199,7 @@ class DimensionStylesDialog(QDialog):
         self._filter.currentIndexChanged.connect(lambda *_args: self.refresh(self.selected()))
         self.set_current_button.clicked.connect(self.make_current)
         self.new_button.clicked.connect(self.new_style)
+        self.modify_button.clicked.connect(self.modify_selected)
         self.close_button.clicked.connect(self.accept)
         QShortcut(QKeySequence(Qt.Key.Key_F2), self._list, self.rename_selected)
         QShortcut(QKeySequence(Qt.Key.Key_Delete), self._list, self.delete_selected)
@@ -242,6 +256,7 @@ class DimensionStylesDialog(QDialog):
             self.description.setText(tr("{name}: not used.", name=name))
         current = self._document.current_dimension_style()
         self.set_current_button.setEnabled(name is not None and name != current and not external)
+        self.modify_button.setEnabled(name is not None and not external)
 
     def can_change(self, name: str | None) -> bool:
         """Whether style ``name`` may be renamed or deleted at all: not
@@ -282,6 +297,19 @@ class DimensionStylesDialog(QDialog):
         name, start_with = dialog.chosen()
         return (name, start_with) if name else None
 
+    def edit_style(
+        self, title: str, name: str, settings: Mapping[str, object]
+    ) -> dict[str, object] | None:
+        """The variables as set in the five tabs, starting from
+        ``settings`` and previewed as style ``name``; None if cancelled.
+        Replaced in tests."""
+        from arqstudiocad.ui.dimension_style_editor import DimensionStyleEditor
+
+        editor = DimensionStyleEditor(self._document, name, settings, title, self)
+        if editor.exec() != QDialog.DialogCode.Accepted:
+            return None
+        return editor.values()
+
     def make_current(self) -> None:
         """Makes the selected style current: new dimensions take it."""
         name = self.selected()
@@ -294,19 +322,51 @@ class DimensionStylesDialog(QDialog):
         self.refresh(name)
 
     def new_style(self) -> None:
-        """A new style, a copy of the one chosen to start with (the
-        selected one at first), named as typed."""
+        """A new style, the one chosen to start with (the selected one at
+        first) as changed in the five tabs, named as typed: created on
+        their OK, as AutoCAD's; their Cancel leaves no style."""
         like = self.selected() or self._document.current_dimension_style()
         chosen = self.ask_new(like)
         if chosen is None:
             return
         name, start_with = chosen
+        taken = {n.casefold() for n, _uses, _external in self._document.dimension_style_summaries()}
+        if name.casefold() in taken:
+            self.tell(tr("Style {name} already exists.", name=name))
+            return
         try:
-            self._report(self._document.create_dimension_style(name, start_with))
+            settings = self._document.dimension_style_settings(start_with)
+        except CadError as error:
+            self._warn(error)
+            return
+        title = tr("New Dimension Style: {name}", name=name)
+        changed = self.edit_style(title, start_with, settings)
+        if changed is None:
+            return
+        try:
+            self._report(
+                self._document.create_dimension_style(name, start_with, changed)  # type: ignore[arg-type]
+            )
         except CadError as error:
             self._warn(error)
             return
         self._filter.setCurrentIndex(self._filter.findData(ALL))
+        self.refresh(name)
+
+    def modify_selected(self) -> None:
+        """Changes the selected style in the five tabs; on their OK it is
+        set, and every dimension of it redrawn, in one undo step."""
+        name = self.selected()
+        if name is None or self._uses.get(name, (0, False))[1]:
+            return
+        settings = self._document.dimension_style_settings(name)
+        changed = self.edit_style(tr("Modify Dimension Style: {name}", name=name), name, settings)
+        if changed is None or changed == settings:
+            return
+        try:
+            self._report(self._document.set_dimension_style(name, changed))  # type: ignore[arg-type]
+        except CadError as error:
+            self._warn(error)
         self.refresh(name)
 
     def rename_selected(self) -> None:

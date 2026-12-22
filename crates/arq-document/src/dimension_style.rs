@@ -45,6 +45,10 @@ pub(crate) struct DimensionStyle {
     pub(crate) outside_horizontal: bool,
     /// DIMTIX: the text always inside.
     pub(crate) text_inside: bool,
+    /// DIMATFIT: what leaves the extension lines first when the text and
+    /// the arrows do not both fit: 0 both, 1 the arrows, 2 the text, 3
+    /// whichever fits best.
+    pub(crate) fit: i16,
     /// DIMTMOVE: how a text the user moved is placed. 0 moves the
     /// dimension line with it, 1 joins it to the line with a leader, 2
     /// leaves it where it was put.
@@ -147,6 +151,7 @@ impl DimensionStyle {
             inside_horizontal: d.dimtih,
             outside_horizontal: d.dimtoh,
             text_inside: d.dimtix,
+            fit: d.dimatfit,
             text_movement: d.dimtmove,
             line_inside: d.dimtofl,
             center_mark: d.dimcen,
@@ -216,6 +221,7 @@ impl DimensionStyle {
                 73 => self.inside_horizontal = flag,
                 74 => self.outside_horizontal = flag,
                 174 => self.text_inside = flag,
+                289 => self.fit = int,
                 279 => self.text_movement = int,
                 172 => self.line_inside = flag,
                 141 => self.center_mark = real,
