@@ -14,6 +14,7 @@ from pytestqt.qtbot import QtBot
 from test_point_input import mouse, plan
 from ui_fakes import QuietUi
 
+from arqstudiocad.dynamic_input import DynamicInput
 from arqstudiocad.i18n import set_language
 from arqstudiocad.ui.crosshair import Crosshair, crosshair_lines
 from arqstudiocad.ui.main_window import MainWindow
@@ -31,6 +32,8 @@ def window(qtbot: QtBot) -> MainWindow:
     w = MainWindow(ui=ui)
     ui.view_for = w.viewport_for
     qtbot.addWidget(w)
+    # The crosshair alone, without the prompt beside it.
+    w.session.drafting.set_dynamic_input(DynamicInput(prompt=0))
     w.resize(900, 600)
     w.show()
     qtbot.waitExposed(w)

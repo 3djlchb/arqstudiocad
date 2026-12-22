@@ -352,6 +352,11 @@ class CommandPrompt(Event):
     #: in radians (Dynamic Input's fields, ADR 0062).
     measures: Measure = "point"
     angle_turn: float = 0.0
+    #: The prompt beside the cursor: ``text`` without its options, which
+    #: are ``(key, as shown)`` each; and the default as typed, "" with none.
+    tip: str = ""
+    options: tuple[tuple[str, str], ...] = ()
+    default: str = ""
 
 
 @dataclass(frozen=True, slots=True)

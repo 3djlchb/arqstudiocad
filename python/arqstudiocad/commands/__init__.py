@@ -203,6 +203,12 @@ class Prompt:
             text += f" <{default}>"
         return text + ":"
 
+    def tip(self, units: CadUnits | None = None) -> str:
+        """The prompt as it shows beside the cursor (ADR 0062 delivery 3):
+        without its options, which the Down arrow opens as a menu."""
+        default = self._default_text(units or CadUnits())
+        return f"{self.message} <{default}>" if default else self.message
+
     def _default_text(self, units: CadUnits) -> str | None:
         """The default as shown: a distance or angle ``value`` written in
         ``units`` so that typing it back gives it (ADR 0053 D5), anything
@@ -1417,6 +1423,9 @@ class CommandRunner:
                 remove=prompt.remove,
                 measures=prompt.kind if prompt.kind in ("distance", "angle") else "point",
                 angle_turn=self._angle_turn(prompt),
+                tip=prompt.tip(self._units()),
+                options=tuple((option.key, option.shown()) for option in prompt.options),
+                default=prompt.default or "",
             )
         )
 

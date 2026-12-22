@@ -88,11 +88,25 @@ class Picture:
 
 @dataclass(frozen=True)
 class Label:
-    """A text whose baseline starts at ``at``, as ``QPainter.drawText``."""
+    """A text whose baseline starts at ``at``, as ``QPainter.drawText``,
+    in the view's font, ``size`` points larger (the drafting tooltips')."""
 
     at: XY
     text: str
     color: RGBA
+    size: int = 0
+
+
+def sized_font(font: QFont, size: int) -> QFont:
+    """``font``, ``size`` points larger or smaller, never unreadable."""
+    if size == 0:
+        return font
+    larger = QFont(font)
+    if font.pointSizeF() > 0:
+        larger.setPointSizeF(max(5.0, font.pointSizeF() + size))
+    else:  # a font set in pixels
+        larger.setPixelSize(max(7, font.pixelSize() + round(size * 4 / 3)))
+    return larger
 
 
 @dataclass
@@ -349,7 +363,9 @@ def paint(painter: QPainter, overlay: Overlay) -> None:
         else:
             painter.drawPolyline(polygon)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    font = painter.font()
     for label in overlay.labels:
+        painter.setFont(sized_font(font, label.size))
         painter.setPen(QColor(*label.color))
         painter.drawText(QPointF(*label.at), label.text)
     painter.restore()
@@ -401,6 +417,7 @@ def to_core(
 def _label_image(
     label: Label, font: QFont, ratio: float
 ) -> tuple[int, int, int, int, bytes] | None:
+    font = sized_font(font, label.size)
     metrics = QFontMetricsF(font)
     width = math.ceil(metrics.horizontalAdvance(label.text) * ratio) + 2
     height = math.ceil(metrics.height() * ratio)

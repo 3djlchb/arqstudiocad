@@ -185,6 +185,7 @@ from arqstudiocad.ui.palettes_dialog import (
     PaletteSettingsDialog,
     focus_into,
 )
+from arqstudiocad.ui.pointer_fields import PromptTip
 from arqstudiocad.ui.popup import popup
 from arqstudiocad.ui.previews import Previews
 from arqstudiocad.ui.properties_panel import PropertiesPanel
@@ -289,6 +290,20 @@ POLAR_DISTANCE_SETTING = "polar_distance"
 DYNMODE_SETTING = "dynmode"
 DYNPICOORDS_SETTING = "dynpicoords"
 DYNPIFORMAT_SETTING = "dynpiformat"
+DYNPROMPT_SETTING = "dynprompt"
+DYNTOOLTIPS_SETTING = "dyntooltips"
+TOOLTIPSIZE_SETTING = "tooltipsize"
+TOOLTIPTRANSPARENCY_SETTING = "tooltiptransparency"
+#: :class:`DynamicInput`'s fields and the settings they are kept as.
+DYNAMIC_INPUT_SETTINGS = {
+    "mode": DYNMODE_SETTING,
+    "coords": DYNPICOORDS_SETTING,
+    "format": DYNPIFORMAT_SETTING,
+    "prompt": DYNPROMPT_SETTING,
+    "tooltips": DYNTOOLTIPS_SETTING,
+    "size": TOOLTIPSIZE_SETTING,
+    "transparency": TOOLTIPTRANSPARENCY_SETTING,
+}
 #: Initial height of the command window, in pixels.
 COMMAND_WINDOW_HEIGHT = 140
 #: The palettes as Palette Settings lists them at first: the panels, then
@@ -372,11 +387,7 @@ def saved_dynamic_input(settings: QSettings) -> DynamicInput:
     """Dynamic Input's settings as kept (ADR 0062 D1), each one that is
     missing or not one of its values as at first."""
     kept = DynamicInput()
-    for field, key in (
-        ("mode", DYNMODE_SETTING),
-        ("coords", DYNPICOORDS_SETTING),
-        ("format", DYNPIFORMAT_SETTING),
-    ):
+    for field, key in DYNAMIC_INPUT_SETTINGS.items():
         try:
             # An INI file keeps it as text.
             value = int(settings.value(key, getattr(kept, field)))  # type: ignore[call-overload]
@@ -488,6 +499,7 @@ class MainWindow(QMainWindow):
         self.command_window.set_text_color(self._options.command_line_color)
         #: The model-space context menu shown last (ADR 0029 D1).
         self.context_menu: QMenu | None = None
+        self.prompt_menu: QMenu | None = None
         self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.command_window)
         # A few lines, as in AutoCAD; the user can drag it taller.
         self.resizeDocks([self.command_window], [COMMAND_WINDOW_HEIGHT], Qt.Orientation.Vertical)
@@ -1727,6 +1739,7 @@ class MainWindow(QMainWindow):
         )
         viewport.key_typed.connect(self.command_window.type_key)
         viewport.point_typed.connect(self.command_window.submit)
+        viewport.options_requested.connect(self._open_prompt_options)
         viewport.grip_clicked.connect(self._edit_grip)
         # The viewport asks; the session decides and publishes the selection.
         viewport.select_requested.connect(lambda ids: self.session.select(document, ids))
@@ -1943,10 +1956,8 @@ class MainWindow(QMainWindow):
             self._settings.setValue(OTRACK_POLAR_SETTING, polar.track_all)
             self._settings.setValue(SNAP_TYPE_SETTING, event.snap_type)
             self._settings.setValue(POLAR_DISTANCE_SETTING, repr(event.polar_distance))
-            dynamic = event.dynamic_input
-            self._settings.setValue(DYNMODE_SETTING, dynamic.mode)
-            self._settings.setValue(DYNPICOORDS_SETTING, dynamic.coords)
-            self._settings.setValue(DYNPIFORMAT_SETTING, dynamic.format)
+            for field, key in DYNAMIC_INPUT_SETTINGS.items():
+                self._settings.setValue(key, getattr(event.dynamic_input, field))
 
     def show_interface_settings(self, page: str = "") -> bool:
         """CUI, the Manage tab's Configuration, RIBBONTABS at its Ribbon
@@ -2739,6 +2750,8 @@ class MainWindow(QMainWindow):
     def _on_work_started(self, event: WorkStarted) -> None:
         self.statusBar().showMessage(event.message)
         self._busy.show()
+        for viewport in self._panes():
+            viewport.show_prompt(None)  # answered: nothing is asked for now
         # The drawing may be locked by the background work (a save): the
         # panels wait until it is done instead of blocking the interface.
         for panel in self.panels.values():
@@ -2831,6 +2844,7 @@ class MainWindow(QMainWindow):
         current = self.viewports.get(active.id) if active is not None else None
         for viewport in self._panes():
             here = viewport is current
+            viewport.show_prompt(PromptTip(event.tip, bool(event.options)) if here else None)
             if event.point and here:
                 viewport.ask_point(
                     event.base,
@@ -2848,6 +2862,31 @@ class MainWindow(QMainWindow):
             else:
                 viewport.end_point()
 
+    def _open_prompt_options(self, at: QPoint) -> None:
+        """The Down arrow at the prompt beside the cursor: its options as a
+        menu, the default's (or the first) current; one chosen answers as
+        if its key had been typed (ADR 0062 delivery 3)."""
+        prompt = self._prompt
+        if prompt is None or not prompt.options:
+            return
+        menu = QMenu(self)
+        menu.setObjectName("prompt_options")
+
+        def answer(key: str) -> None:
+            if self._prompt is prompt:  # still asked
+                self.command_window.submit(key)
+
+        for key, shown in prompt.options:
+            action = menu.addAction(shown.replace("&", "&&"))
+            action.setData(key)
+            action.triggered.connect(partial(answer, key))
+            if menu.activeAction() is None or key.upper() == prompt.default.upper():
+                menu.setActiveAction(action)
+        menu.aboutToHide.connect(menu.deleteLater)
+        #: The prompt's options open now, if any.
+        self.prompt_menu = menu
+        menu.popup(at)
+
     def _cycle_snap(self, step: int) -> bool:
         """Tab on the command line: the next snap under the cursor in the
         active drawing, as Tab over the drawing steps to it."""
@@ -2860,6 +2899,7 @@ class MainWindow(QMainWindow):
         tracking acquired is let go."""
         self._prompt = None
         for viewport in self._panes():
+            viewport.show_prompt(None)
             viewport.end_point()
             viewport.clear_tracking()
 
