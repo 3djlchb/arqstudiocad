@@ -255,6 +255,25 @@ impl CadDimension {
     fn line_inside(&self) -> bool {
         self.0.line_inside
     }
+
+    /// An angular dimension: its measurement is an angle, in radians.
+    #[getter]
+    fn angular(&self) -> bool {
+        self.0.angular
+    }
+
+    /// DIMAUNIT: 0 decimal degrees, 1 degrees, minutes and seconds, 2
+    /// grads, 3 radians.
+    #[getter]
+    fn angle_format(&self) -> i16 {
+        self.0.angle_format
+    }
+
+    /// DIMADEC as an angle is written (DIMDEC's when the style says −1).
+    #[getter]
+    fn angle_decimals(&self) -> i16 {
+        self.0.angle_decimals
+    }
 }
 
 /// A TEXT or MTEXT as it was when read (ADR 0022).

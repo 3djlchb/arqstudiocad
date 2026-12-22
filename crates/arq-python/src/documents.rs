@@ -1980,6 +1980,8 @@ impl CadDocument {
             "extension_line2" => P::ExtensionLine(1, value.extract()?),
             "center_mark" => P::CenterMark(value.extract()?),
             "line_inside" => P::LineInside(value.extract()?),
+            "angle_format" => P::AngleFormat(value.extract()?),
+            "angle_decimals" => P::AngleDecimals(value.extract()?),
             other => {
                 return Err(PyValueError::new_err(format!(
                     "unknown dimension property: {other}"

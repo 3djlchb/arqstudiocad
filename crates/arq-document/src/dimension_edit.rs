@@ -19,6 +19,16 @@
 //! turning with it; the center moves the whole dimension. STRETCH moves
 //! them the same way, the text first.
 //!
+//! An angular dimension (delivery 6c, the maintainer's choice of
+//! 2026-12-21: as AutoCAD) has a grip on each point it measures (by two
+//! lines the lines' ends, by three points the two points and the vertex),
+//! one on its arc's definition point and one on its text. A measured
+//! point moves alone, the arc's point staying where it is, so the sector
+//! measured is the one that holds it; the arc's grip moves the arc
+//! through it, choosing the sector; the text moves by DIMTMOVE, the arc
+//! following it at its distance from the vertex (0), or left where it is
+//! (1, 2). STRETCH moves the points inside its window the same way.
+//!
 //! Dimensions the generator does not make (annotative ones, ones with
 //! tolerances, other kinds, dimensional constraints) have no grips and are
 //! only moved whole.
@@ -51,6 +61,13 @@ pub const RADIAL_CENTER: usize = 5;
 pub const RADIAL_ARROW: usize = 6;
 /// A diameter's other arrow, across the circle.
 pub const RADIAL_FAR: usize = 7;
+/// An angular dimension's arc, at its definition point.
+pub const ANGULAR_ARC: usize = 8;
+/// An angular dimension's measured points, in the slots of AutoCAD's
+/// `AcDbDimAssoc`: by two lines the first line's start and end, then the
+/// second's; by three points the first and second points, then the
+/// vertex.
+pub const ANGULAR_POINTS: [usize; 4] = [9, 10, 11, 12];
 
 /// Which points of a dimension an edit moves, and where.
 #[derive(Clone, Copy, Debug, Default)]
@@ -64,6 +81,9 @@ pub(crate) struct DimensionEdit {
     center: Option<Point2>,
     arrow: Option<Point2>,
     far: Option<Point2>,
+    /// An angular dimension's measured points, by slot, and its arc's.
+    angular: [Option<Point2>; 4],
+    arc: Option<Point2>,
 }
 
 impl DimensionEdit {
@@ -78,6 +98,8 @@ impl DimensionEdit {
             RADIAL_CENTER => edit.center = Some(point),
             RADIAL_ARROW => edit.arrow = Some(point),
             RADIAL_FAR => edit.far = Some(point),
+            ANGULAR_ARC => edit.arc = Some(point),
+            i if ANGULAR_POINTS.contains(&i) => edit.angular[i - ANGULAR_POINTS[0]] = Some(point),
             _ => {
                 return Err(DocumentError::UnsupportedOperation(format!(
                     "a dimension has no grip {index}"
@@ -158,9 +180,10 @@ fn apply(dim: &mut Dimension, edit: &DimensionEdit) -> DocumentResult<()> {
             a.base.definition_point = a.definition_point;
         }
         Dimension::Radius(_) | Dimension::Diameter(_) => return apply_radial(dim, edit),
+        Dimension::Angular2Ln(_) | Dimension::Angular3Pt(_) => apply_angular(dim, edit),
         _ => {
             return Err(DocumentError::UnsupportedOperation(
-                "only linear, aligned, radius and diameter dimensions are edited by their points yet".to_owned(),
+                "only linear, aligned, radius, diameter and angular dimensions are edited by their points yet".to_owned(),
             ));
         }
     }
@@ -168,6 +191,57 @@ fn apply(dim: &mut Dimension, edit: &DimensionEdit) -> DocumentResult<()> {
         let base = dim.base_mut();
         put(&mut base.text_middle_point, p);
         base.text_user_positioned = true;
+    }
+    Ok(())
+}
+
+/// Gives angular dimension `dim` the points `edit` moves, each alone (see
+/// the module): its arc's point stays where it is unless the edit moves
+/// it.
+fn apply_angular(dim: &mut Dimension, edit: &DimensionEdit) {
+    let set = |v: &mut Vector3, p: Option<Point2>| {
+        if let Some(p) = p {
+            put(v, p);
+        }
+    };
+    let [a, b, c, d] = edit.angular;
+    match dim {
+        Dimension::Angular3Pt(g) => {
+            set(&mut g.first_point, a);
+            set(&mut g.second_point, b);
+            set(&mut g.angle_vertex, c);
+            set(&mut g.definition_point, edit.arc);
+            g.base.definition_point = g.definition_point;
+        }
+        Dimension::Angular2Ln(g) => {
+            set(&mut g.first_point, a);
+            set(&mut g.second_point, b);
+            set(&mut g.angle_vertex, c);
+            set(&mut g.definition_point, d);
+            g.base.definition_point = g.definition_point;
+            set(&mut g.dimension_arc, edit.arc);
+        }
+        _ => {}
+    }
+}
+
+/// Angular dimension `dim`'s arc moved to `radius` from the vertex, its
+/// point in the same direction.
+fn arc_at_radius(dim: &mut Dimension, radius: f64) -> DocumentResult<()> {
+    let (v, q) = crate::dimension_block::angular_arc(dim).ok_or_else(degenerate)?;
+    let toward = Vector3::new(q.x - v.x, q.y - v.y, 0.0);
+    if radius <= 1e-12 || toward.length() <= 1e-12 {
+        return Err(degenerate());
+    }
+    let q = v + toward.normalize() * radius;
+    let q = Vector3::new(q.x, q.y, v.z);
+    match dim {
+        Dimension::Angular3Pt(g) => {
+            g.definition_point = q;
+            g.base.definition_point = q;
+        }
+        Dimension::Angular2Ln(g) => g.dimension_arc = q,
+        _ => return Err(degenerate()),
     }
     Ok(())
 }
@@ -304,6 +378,8 @@ impl Document {
                 | Dimension::Aligned(_)
                 | Dimension::Radius(_)
                 | Dimension::Diameter(_)
+                | Dimension::Angular2Ln(_)
+                | Dimension::Angular3Pt(_)
         ) || is_constraint(self.cad(), e)
         {
             return None;
@@ -334,6 +410,17 @@ impl Document {
                     (RADIAL_FAR, plan(d.definition_point)?),
                     (DIMENSION_TEXT, text),
                 ]);
+            }
+            Dimension::Angular2Ln(_) | Dimension::Angular3Pt(_) => {
+                let mut grips: Vec<(usize, Point2)> = angular_points(dim)
+                    .into_iter()
+                    .zip(ANGULAR_POINTS)
+                    .filter_map(|(p, i)| Some((i, plan(p?)?)))
+                    .collect();
+                let (_, arc) = crate::dimension_block::angular_arc(dim)?;
+                grips.push((ANGULAR_ARC, plan(arc)?));
+                grips.push((DIMENSION_TEXT, text));
+                return Some(grips);
             }
             _ => return None,
         };
@@ -403,6 +490,26 @@ impl Document {
                     ..DimensionEdit::default()
                 };
                 apply(dim, &line)?;
+            }
+        }
+        // An angle's text moved with its arc (DIMTMOVE 0): the arc goes
+        // where the text, at its place round the vertex, sits above it.
+        if let Some(at) = edit.text
+            && style.text_movement == 0
+            && let Some((v, _)) = crate::dimension_block::angular_arc(dim)
+        {
+            let reach = ((at.x() - v.x).powi(2) + (at.y() - v.y).powi(2)).sqrt();
+            arc_at_radius(dim, reach)?;
+            let layer = dim.base().common.layer.clone();
+            let middle = generate(self.cad(), dim, &layer).and_then(|parts| {
+                parts.into_iter().find_map(|p| match p {
+                    EntityType::MText(m) => Some(m.insertion_point),
+                    _ => None,
+                })
+            });
+            if let Some(m) = middle {
+                let lift = ((m.x - v.x).powi(2) + (m.y - v.y).powi(2)).sqrt() - reach;
+                arc_at_radius(dim, reach - lift)?;
             }
         }
         if generate(self.cad(), dim, &dim.base().common.layer).is_none() {
@@ -510,6 +617,12 @@ impl Document {
         if let Some(r) = crate::dimension_block::radial_of(dim) {
             return self.radial_stretched(id, dim, &r, inside, offset);
         }
+        if matches!(
+            dim.as_ref(),
+            Dimension::Angular2Ln(_) | Dimension::Angular3Pt(_)
+        ) {
+            return self.angular_stretched(id, dim, inside, offset);
+        }
         let (p1, p2) = match dim.as_ref() {
             Dimension::Linear(l) => (l.first_point, l.second_point),
             Dimension::Aligned(a) => (a.first_point, a.second_point),
@@ -589,6 +702,71 @@ impl Document {
     }
 }
 
+/// Angular dimension `dim`'s measured points, in the slots of
+/// [`ANGULAR_POINTS`].
+fn angular_points(dim: &Dimension) -> [Option<Vector3>; 4] {
+    match dim {
+        Dimension::Angular2Ln(g) => [
+            Some(g.first_point),
+            Some(g.second_point),
+            Some(g.angle_vertex),
+            Some(g.definition_point),
+        ],
+        Dimension::Angular3Pt(g) => [
+            Some(g.first_point),
+            Some(g.second_point),
+            Some(g.angle_vertex),
+            None,
+        ],
+        _ => [None; 4],
+    }
+}
+
+impl Document {
+    /// STRETCH of angular dimension `id`, as [`Document::dimension_stretched`]:
+    /// whole when its measured points and its arc's are all inside,
+    /// otherwise its points inside moved as its grips move them.
+    fn angular_stretched(
+        &self,
+        id: EntityId,
+        dim: &Dimension,
+        inside: &dyn Fn(Point2) -> bool,
+        offset: arq_geometry::Vector2,
+    ) -> DocumentResult<Option<Stretched>> {
+        let points = angular_points(dim).map(|p| p.and_then(plan));
+        let arc = crate::dimension_block::angular_arc(dim).and_then(|(_, q)| plan(q));
+        let text = plan(dim.base().text_middle_point);
+        let within = |p: &Option<Point2>| p.is_some_and(inside);
+        let measured = points.iter().chain([&arc]).filter(|p| p.is_some());
+        if measured.clone().all(within) {
+            return Ok(Some(Stretched::Whole));
+        }
+        if !measured.clone().any(within) && !within(&text) {
+            return Ok(None);
+        }
+        let moved = |p: Option<Point2>| -> DocumentResult<Option<Point2>> {
+            match p.filter(|&p| inside(p)) {
+                Some(p) => Ok(Some(Point2::new(p.x() + offset.x(), p.y() + offset.y())?)),
+                None => Ok(None),
+            }
+        };
+        let edit = DimensionEdit {
+            angular: [
+                moved(points[0])?,
+                moved(points[1])?,
+                moved(points[2])?,
+                moved(points[3])?,
+            ],
+            arc: moved(arc)?,
+            text: moved(text)?,
+            ..DimensionEdit::default()
+        };
+        Ok(Some(Stretched::Edited(Box::new(
+            self.dimension_edited(id, &edit)?,
+        ))))
+    }
+}
+
 /// What STRETCH does to a dimension with points inside its window.
 pub(crate) enum Stretched {
     /// Moved whole.
@@ -604,3 +782,7 @@ mod tests;
 #[cfg(test)]
 #[path = "dimension_radial_edit_tests.rs"]
 mod radial_tests;
+
+#[cfg(test)]
+#[path = "dimension_angular_edit_tests.rs"]
+mod angular_tests;

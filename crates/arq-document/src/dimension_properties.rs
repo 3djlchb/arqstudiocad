@@ -63,7 +63,8 @@ pub struct DimensionProperties {
     pub text: Option<String>,
     /// Where its text's middle is.
     pub text_position: Point2,
-    /// What it measures, in drawing units, before DIMLFAC.
+    /// What it measures, in drawing units, before DIMLFAC; an angle in
+    /// radians.
     pub measurement: f64,
     /// Whether the program makes it again, so that it can be changed.
     pub editable: bool,
@@ -95,6 +96,14 @@ pub struct DimensionProperties {
     pub center_mark: f64,
     /// DIMTOFL: a line inside when the text is outside.
     pub line_inside: bool,
+    /// An angular dimension (delivery 6c): it measures an angle, written
+    /// by DIMAUNIT with DIMADEC's decimals.
+    pub angular: bool,
+    /// DIMAUNIT: 0 decimal degrees, 1 degrees, minutes and seconds, 2
+    /// grads, 3 radians.
+    pub angle_format: i16,
+    /// DIMADEC as an angle is written: DIMDEC's when −1.
+    pub angle_decimals: i16,
 }
 
 /// One property of a dimension to change.
@@ -124,6 +133,10 @@ pub enum DimensionProperty {
     CenterMark(f64),
     /// DIMTOFL.
     LineInside(bool),
+    /// DIMAUNIT, 0 to 3.
+    AngleFormat(i16),
+    /// DIMADEC, 0 to 8.
+    AngleDecimals(i16),
 }
 
 /// Sets override `code` to `value` in `data`'s `DSTYLE` group, made if it
@@ -248,6 +261,17 @@ impl Document {
             ),
             center_mark: style.center_mark,
             line_inside: style.line_inside,
+            angular: matches!(
+                dim.as_ref(),
+                acadrust::entities::Dimension::Angular2Ln(_)
+                    | acadrust::entities::Dimension::Angular3Pt(_)
+            ),
+            angle_format: style.angle_format,
+            angle_decimals: if style.angle_decimals < 0 {
+                style.decimals
+            } else {
+                style.angle_decimals
+            },
         })
     }
 
@@ -335,6 +359,12 @@ impl Document {
             }
             DimensionProperty::LineInside(on) => {
                 vec![(172, XDataValue::Integer16(i16::from(*on)))]
+            }
+            DimensionProperty::AngleFormat(v) => {
+                vec![(275, within(*v, 3, "the angle format goes from 0 to 3")?)]
+            }
+            DimensionProperty::AngleDecimals(v) => {
+                vec![(179, within(*v, 8, "decimals go from 0 to 8")?)]
             }
             DimensionProperty::ExtensionLine(..) | DimensionProperty::Arrow(..) => {
                 return Err(refused("a dimension has a first and a second end"));

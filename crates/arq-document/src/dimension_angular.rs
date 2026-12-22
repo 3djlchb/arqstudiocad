@@ -90,7 +90,7 @@ pub(super) fn meeting(a1: Vector3, a2: Vector3, b1: Vector3, b2: Vector3) -> Opt
 }
 
 /// Where the arc of angular dimension `dim` passes: its definition point.
-fn arc_point(dim: &Dimension) -> Option<Vector3> {
+pub(super) fn arc_point(dim: &Dimension) -> Option<Vector3> {
     match dim {
         Dimension::Angular3Pt(d) => Some(d.definition_point),
         Dimension::Angular2Ln(d) => Some(d.dimension_arc),

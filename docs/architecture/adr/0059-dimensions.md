@@ -505,7 +505,24 @@ the same help. System variables keep their English names, as in AutoCAD
      the arc keeping its radius and its place across the sector, a text
      put by the user moving with the vertex; lines made parallel leave
      it as it was, no longer associative;
-   - 6c: their grips, STRETCH and Properties.
+   - 6c: their grips, STRETCH and Properties, as AutoCAD's (maintainer,
+     2026-12-21). A grip on each point measured (by two lines the
+     lines' ends, by three points the two points and the vertex), one on
+     the arc's definition point and one on the text. A point moves
+     alone and the arc's point stays where it is, so the sector measured
+     is the one that holds it, which may be the neighbouring angle; the
+     arc's grip moves the arc through it and chooses the sector; the text
+     moves by DIMTMOVE, the arc following it at its distance from the
+     vertex, the text above it where it was put (0), or the text alone
+     (1, 2). A shape that makes no angle is refused. STRETCH moves the
+     points inside its window the same way; all of them and the arc's
+     inside, the whole dimension. A point moved off its object frees
+     that point only, as for linear ones. In Properties the measurement
+     is in degrees, ten significant digits, whatever the dimension
+     shows; Angle format edits DIMAUNIT (decimal degrees, degrees
+     minutes seconds, gradians, radians) and Precision DIMADEC; Lines &
+     Arrows are a linear one's. With other dimensions selected too,
+     neither the measurement nor a precision is shared.
 7. **Baseline and continued.**
 8. **The Dimension Style Manager.**
 9. **Arc length, ordinate, jogged radius, tolerances and alternate
