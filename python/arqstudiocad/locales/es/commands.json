@@ -140,6 +140,8 @@
   "DYNMODE": [],
   "DYNPICOORDS": [],
   "DYNPIFORMAT": [],
+  "DYNPROMPT": [],
+  "DYNTOOLTIPS": [],
   "ELLIPSE": [
     "ELIPSE"
   ],
@@ -306,6 +308,8 @@
   "TOOLBAR": [
     "BARRAHERR"
   ],
+  "TOOLTIPSIZE": [],
+  "TOOLTIPTRANSPARENCY": [],
   "TORUS": [
     "TOROIDE"
   ],

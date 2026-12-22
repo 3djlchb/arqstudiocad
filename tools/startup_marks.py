@@ -64,6 +64,9 @@ from typing import Any
 MARKS = ("a", "s", "r", "b", "v")
 #: The longest a child may take; more is reported as a failure.
 CHILD_TIMEOUT_SECONDS = 120
+#: When a child still running prints every thread's stack and ends itself:
+#: before the parent's timeout, which would end it saying nothing.
+CHILD_HANG_SECONDS = 100
 # How much of a failed child's stderr its error keeps: enough for the
 # Python stack of each thread faulthandler prints on a native crash.
 CHILD_STDERR_KEPT = 6000
@@ -222,6 +225,8 @@ def main(argv: list[str] | None = None) -> int:
         # then, after printing its marks) prints every thread's Python
         # stack to stderr, which the parent reports.
         faulthandler.enable(all_threads=True)
+        # One that hangs (Windows CI, 2026-12-22) says where.
+        faulthandler.dump_traceback_later(CHILD_HANG_SECONDS, exit=True)
     if args.seed is not None:
         return seed(json.loads(args.seed))
     if args.child:

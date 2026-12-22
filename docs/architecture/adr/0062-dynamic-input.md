@@ -219,3 +219,35 @@ What building dimensional input settled, kept for delivery 3:
 - **The tab** offers Enable Dimension Input where possible. AutoCAD's
   other fields on a grip (the change in length, the absolute angle) and
   their settings (`DYNDIVIS`, `DYNDIGRIP`) are not built.
+
+## Amendments from delivery 3 (2026-12-22)
+
+What building the dynamic prompts settled:
+
+- **Where the prompt shows.** Beside the cursor at every prompt of a
+  command, not only at points: selecting objects, a name, a number, an
+  option. It is the command line's text with its default, without the
+  options. With pointer input's fields it is the first box of their row;
+  with dimensional input's on the rubber band it stands alone, at the
+  corner of the cursor the fields leave free. One too long for the view is
+  cut at its end. While a command works, and in the viewports that are not
+  current, there is none.
+- **The Down arrow.** A small arrow says the prompt has options. The key
+  opens them as a menu under the prompt, the default one, or the first,
+  current; the one chosen answers as if its key had been typed, so the
+  history shows it. The menu never opens by itself, since it would take
+  the keys typed. AutoCAD's Up arrow (recent input) is not built: the
+  command line has it.
+- **`DYNPROMPT`** is 1 at first and is a check box of the tab. As
+  AutoCAD's, prompts need Dynamic Input on (`DYNMODE` above 0).
+- **How the tooltips look.** Drafting Tooltip Appearance, from the tab,
+  sets `TOOLTIPSIZE` (-3 to 6, points over the interface's text),
+  `TOOLTIPTRANSPARENCY` (0 opaque to 100) and `DYNTOOLTIPS` (1, the snaps'
+  and the tracking's tooltips too; 0, Dynamic Input's alone). Only the
+  background is seen through; the text stays opaque. The colors stay the
+  theme's, where AutoCAD's dialog also opens its window colors. All are
+  kept with the application's settings.
+- **Over the corner's controls.** The tooltips are drawn over the view
+  cube and the navigation bar.
+- **Left out.** An error is said on the command line, not beside the
+  cursor.

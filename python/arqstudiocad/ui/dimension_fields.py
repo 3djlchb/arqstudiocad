@@ -87,7 +87,7 @@ def dimension_layout(
     room = CURSOR_ROOM
     cursor = (to[0] - room, to[1] - room, 2 * room, 2 * room)
     taken = [cursor, *out.boxes]
-    if any(_meet(a, b) for i, a in enumerate(taken) for b in taken[i + 1 :]):
+    if any(boxes_meet(a, b) for i, a in enumerate(taken) for b in taken[i + 1 :]):
         return None
     return out
 
@@ -97,5 +97,6 @@ def _around(center: XY, radius: float, angle: float) -> XY:
     return center[0] + radius * math.cos(angle), center[1] - radius * math.sin(angle)
 
 
-def _meet(a: Box, b: Box) -> bool:
+def boxes_meet(a: Box, b: Box) -> bool:
+    """Whether two boxes overlap."""
     return a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
