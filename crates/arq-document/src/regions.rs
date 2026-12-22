@@ -34,8 +34,8 @@ pub struct Regions {
 /// An object in plan and its runs.
 type Chain = (EntityId, Vec<Run>);
 
-/// How a chosen object takes part in REGION.
-enum Part {
+/// How a chosen object takes part in REGION (and BOUNDARY).
+pub(crate) enum Part {
     /// Its runs, in plan at a height.
     Runs(Vec<Run>, f64),
     /// Closed, but it makes no region here.
@@ -119,7 +119,7 @@ impl Document {
     }
 
     /// How object `id` takes part in REGION.
-    fn region_part(&self, id: EntityId) -> DocumentResult<Part> {
+    pub(crate) fn region_part(&self, id: EntityId) -> DocumentResult<Part> {
         let entity = self.entity(id).ok_or(DocumentError::EntityNotFound(id))?;
         let kind = entity.kind();
         if kind == "LWPOLYLINE" {

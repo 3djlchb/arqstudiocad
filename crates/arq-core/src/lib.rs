@@ -78,11 +78,11 @@ pub use arq_document::ChangeSet as CadChangeSet;
 pub use arq_document::DimensionStyleSettings;
 pub use arq_document::TextStyle;
 pub use arq_document::{
-    AngleKind, AngleType, Combination, Combined, Extruded, FULL_DIGITS, GridSnap, IsoPlane,
-    KeptView, LAST_INSERTION_UNITS, LengthType, LightingUnits, MOST_GRID_MAJOR, MOST_PRECISION,
-    NamedView, Precision, Producer, ProfileError, Regions, Revolved, TiledViewport, TrackCurve,
-    Unextruded, Units, Unrevolved, Unwritable, ViewportLayout, pick_among, select_among,
-    set_writer, text_strokes,
+    AngleKind, AngleType, BoundaryKind, Combination, Combined, Extruded, FULL_DIGITS, GridSnap,
+    IsoPlane, KeptView, LAST_INSERTION_UNITS, LengthType, LightingUnits, MOST_GRID_MAJOR,
+    MOST_PRECISION, NamedView, Precision, Producer, ProfileError, Regions, Revolved, TiledViewport,
+    TrackCurve, Unextruded, Units, Unrevolved, Unwritable, ViewportLayout, pick_among,
+    select_among, set_writer, text_strokes,
 };
 pub use arq_document::{
     AngularDimensionSpec, AngularMeasured, ChainedDimensionSpec, DIMENSION_ARROWS, DimensionAnchor,

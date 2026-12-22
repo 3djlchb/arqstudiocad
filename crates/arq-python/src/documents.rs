@@ -872,6 +872,41 @@ impl CadDocument {
         Ok((out.regions, out.rejected, CadChangeSet(changes)))
     }
 
+    /// How many loops BOUNDARY would make for `point` among `entity_ids`
+    /// (ADR 0066 D5): the loop around it and, with `islands`, those
+    /// directly inside; 0 when no loop goes round it.
+    fn boundary_loops(
+        &self,
+        point: PyPoint,
+        entity_ids: Vec<EntityId>,
+        islands: bool,
+    ) -> PyResult<usize> {
+        self.read(|cad| cad.document().boundary_loops(point.0, &entity_ids, islands))?
+            .py()
+    }
+
+    /// BOUNDARY: for each of `points`, the loop around it among
+    /// `entity_ids` and, with `islands`, the outlines inside it, each made
+    /// a closed polyline or, with `regions`, a region on the current layer;
+    /// one undo step. A point in no loop raises and makes nothing.
+    fn make_boundaries(
+        &self,
+        points: Vec<PyPoint>,
+        entity_ids: Vec<EntityId>,
+        islands: bool,
+        regions: bool,
+    ) -> PyResult<(Vec<EntityId>, CadChangeSet)> {
+        let at: Vec<_> = points.iter().map(|p| p.0).collect();
+        let kind = if regions {
+            arq_core::BoundaryKind::Region
+        } else {
+            arq_core::BoundaryKind::Polyline
+        };
+        let (made, changes) =
+            self.edit(|cad| cad.make_boundaries(&at, &entity_ids, islands, kind))?;
+        Ok((made, CadChangeSet(changes)))
+    }
+
     /// Draws a POINT at `at` `(x, y, z)` on the current layer (POINT).
     fn add_point(&self, at: (f64, f64, f64)) -> PyResult<(EntityId, CadChangeSet)> {
         let (x, y, z) = at;
