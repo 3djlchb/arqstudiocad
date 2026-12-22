@@ -78,6 +78,17 @@ pub(crate) struct LineRun {
     pub(crate) lineweight: Lineweight,
     pub(crate) points: Vec<Vertex>,
     pub(crate) bounds: Option<Bounds2>,
+    /// A silhouette's side away from its surface, a unit direction across
+    /// the view: the renderers draw it that far out of the outline it
+    /// follows ([`silhouette_shift`]), where its own faces, seen edge-on
+    /// there, cannot hide it whatever way a rasterizer rounds.
+    pub(crate) outward: Option<(f64, f64)>,
+}
+
+/// How many pixels a silhouette `px` pixels wide is drawn out of the
+/// outline: its whole width outside it, and half a pixel more.
+pub(crate) fn silhouette_shift(px: u32) -> f64 {
+    f64::from(px) / 2.0 + 0.5
 }
 
 /// What a shaded scene draws from its view: faces, then lines over them
@@ -97,6 +108,48 @@ pub(crate) type Adjacent = [u32; 4];
 
 /// A point by its coordinates' bits: two points are one when equal.
 type Spot = [u64; 3];
+
+/// Whether `triangle` of `faces` faces `toward`. It faces as its own
+/// plane does, turned to the side its corners' normals point to (a smooth
+/// surface's, whichever side that is): so the two halves of a flat quad
+/// always face alike. A triangle of no area (its corners in a line, as a
+/// mesh makes at a pole) has no plane to face with: its corners' normals
+/// say.
+pub(crate) fn faces_toward(faces: &arq_core::Faces, triangle: &[u32; 3], toward: [f64; 3]) -> bool {
+    let n = triangle.map(|i| faces.normals[i as usize]);
+    let sum = [
+        n[0].x() + n[1].x() + n[2].x(),
+        n[0].y() + n[1].y() + n[2].y(),
+        n[0].z() + n[1].z() + n[2].z(),
+    ];
+    let [p, q, r] = triangle.map(|i| faces.points[i as usize]);
+    let (u, v) = (
+        [q.x() - p.x(), q.y() - p.y(), q.z() - p.z()],
+        [r.x() - p.x(), r.y() - p.y(), r.z() - p.z()],
+    );
+    let plane = [
+        u[1] * v[2] - u[2] * v[1],
+        u[2] * v[0] - u[0] * v[2],
+        u[0] * v[1] - u[1] * v[0],
+    ];
+    // Its sine squared: a true triangle's is far over 1e-6; a line's is
+    // round-off, which differs from one system's sine and cosine to
+    // another's.
+    let (area, sides) = (dot(plane, plane), dot(u, u) * dot(v, v));
+    if area <= 1e-12 * sides {
+        return dot(sum, toward) > 0.0;
+    }
+    dot(plane, sum).signum() * dot(plane, toward) > 0.0
+}
+
+/// A silhouette found: its edge's ends, the third corners of the two
+/// triangles that meet there (inside the outline), and whose face it is.
+struct Silhouette<'a> {
+    ends: [Point3; 2],
+    inside: [Option<Point3>; 2],
+    item: &'a FaceItem,
+    entry: &'a Entry,
+}
 
 /// Two unit normals closer than this, in their dot product (about 0.8°),
 /// are one surface's at a point: the edge between them is smooth.
@@ -262,55 +315,41 @@ impl Shade {
         let face_parts = parts(face_items.iter().map(face_work).sum());
         let line_parts = parts(line_items.iter().map(line_work).sum());
         // A silhouette is where a curved face turns away: an edge between a
-        // triangle that faces the viewer and one that does not. Each faces
-        // as its own plane does, turned to the side its corners' normals
-        // point to (a smooth surface's, whichever side that is): so the two
-        // halves of a flat quad always face alike, and the turn falls on
-        // the mesh's edges along the surface, not across a quad's
-        // diagonal. Planar faces have none: the edges between two faces
-        // are not smooth, and are drawn already.
+        // triangle that faces the viewer and one that does not, each
+        // facing as `faces_toward` says, so the turn falls on the mesh's
+        // edges along the surface, not across a quad's diagonal. Planar
+        // faces have none: the edges between two faces are not smooth, and
+        // are drawn already.
         let turning_work =
             |(item, _, _, _): &(&FaceItem, &Entry, &EntityFaces, usize)| item.faces.triangles.len();
         let turning_parts = parts(turning.iter().map(turning_work).sum());
         let silhouettes = each_part(&turning, turning_parts, turning_work, |part| {
-            let mut found: Vec<(Point3, Point3, &FaceItem, &Entry)> = Vec::new();
+            let mut found: Vec<Silhouette> = Vec::new();
             for &(item, entry, own, i) in part {
                 let adjacent = own.adjacent(i);
                 let f = &item.faces;
                 let facing: Vec<bool> = f
                     .triangles
                     .iter()
-                    .map(|t| {
-                        let n = t.map(|i| f.normals[i as usize]);
-                        let sum = [
-                            n[0].x() + n[1].x() + n[2].x(),
-                            n[0].y() + n[1].y() + n[2].y(),
-                            n[0].z() + n[1].z() + n[2].z(),
-                        ];
-                        let [p, q, r] = t.map(|i| f.points[i as usize]);
-                        let (u, v) = (
-                            [q.x() - p.x(), q.y() - p.y(), q.z() - p.z()],
-                            [r.x() - p.x(), r.y() - p.y(), r.z() - p.z()],
-                        );
-                        let plane = [
-                            u[1] * v[2] - u[2] * v[1],
-                            u[2] * v[0] - u[0] * v[2],
-                            u[0] * v[1] - u[1] * v[0],
-                        ];
-                        // A triangle of no area (its corners in a line, as
-                        // a mesh makes at a pole) has no plane to face
-                        // with: its corners' normals say.
-                        let (area, sides) = (dot(plane, plane), dot(u, u) * dot(v, v));
-                        if area <= 1e-18 * sides {
-                            return dot(sum, toward) > 0.0;
-                        }
-                        let side = dot(plane, sum).signum();
-                        side * dot(plane, toward) > 0.0
-                    })
+                    .map(|t| faces_toward(f, t, toward))
                     .collect();
                 for &[a, b, s, t] in adjacent.iter() {
                     if facing[s as usize] != facing[t as usize] {
-                        found.push((f.points[a as usize], f.points[b as usize], item, entry));
+                        // Both triangles fold to one side of their edge:
+                        // their third corners lie inside the outline.
+                        let (pa, pb) = (f.points[a as usize], f.points[b as usize]);
+                        let third = |k: u32| {
+                            f.triangles[k as usize]
+                                .map(|i| f.points[i as usize])
+                                .into_iter()
+                                .find(|q| *q != pa && *q != pb)
+                        };
+                        found.push(Silhouette {
+                            ends: [pa, pb],
+                            inside: [third(s), third(t)],
+                            item,
+                            entry,
+                        });
                     }
                 }
             }
@@ -422,6 +461,7 @@ impl Shade {
                 lineweight: entry.style.lineweight,
                 points,
                 bounds: bounds.bounds(),
+                outward: None,
             }
         };
         let faces = each_part(&face_items, face_parts, face_work, |part| {
@@ -442,9 +482,44 @@ impl Shade {
         .collect();
         // Each silhouette's segment, in its face's color, as its entity's
         // lines are drawn.
-        lines.extend(silhouettes.into_iter().map(|(a, b, item, entry)| {
+        let mut middles: HashMap<*const FaceItem, Option<(f64, f64)>> = HashMap::new();
+        lines.extend(silhouettes.into_iter().map(|found| {
+            let Silhouette {
+                ends,
+                inside,
+                item,
+                entry,
+            } = found;
+            let (a, b) = (across(&ends[0]), across(&ends[1]));
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let length = dx.hypot(dy);
+            // Across the edge, away from the corner that lies farther in;
+            // where both lie on its line (at a pole), away from the middle
+            // of its mesh, worked out then and kept.
+            let side_of = |q: (f64, f64)| (q.0 - a.0) * -dy + (q.1 - a.1) * dx;
+            let outward = inside
+                .iter()
+                .flatten()
+                .map(|q| side_of(across(q)))
+                .max_by(|m, n| m.abs().total_cmp(&n.abs()))
+                .filter(|side| *side != 0.0)
+                .or_else(|| {
+                    let middle = *middles.entry(std::ptr::from_ref(item)).or_insert_with(|| {
+                        let mut reach = Reach::default();
+                        for p in &item.faces.points {
+                            reach.add(across(p));
+                        }
+                        reach.middle()
+                    });
+                    middle.map(side_of).filter(|side| *side != 0.0)
+                })
+                .filter(|_| length > 0.0)
+                .map(|side| {
+                    let away = -side.signum() / length;
+                    (-dy * away, dx * away)
+                });
             let mut bounds = Reach::default();
-            let points = [a, b]
+            let points = ends
                 .iter()
                 .map(|p| {
                     let at = across(p);
@@ -462,6 +537,7 @@ impl Shade {
                 lineweight: entry.style.lineweight,
                 points,
                 bounds: bounds.bounds(),
+                outward,
             }
         }));
         Shade {
@@ -513,6 +589,16 @@ impl Reach {
         let min = Point2::new(self.min.0, self.min.1).ok()?;
         let max = Point2::new(self.max.0, self.max.1).ok()?;
         Some(Bounds2::new(min, max))
+    }
+
+    /// The middle of the box, if a point was added.
+    fn middle(&self) -> Option<(f64, f64)> {
+        (self.min.0 <= self.max.0).then(|| {
+            (
+                (self.min.0 + self.max.0) / 2.0,
+                (self.min.1 + self.max.1) / 2.0,
+            )
+        })
     }
 }
 

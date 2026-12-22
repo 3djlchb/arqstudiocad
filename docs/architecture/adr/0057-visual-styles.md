@@ -263,12 +263,24 @@ Hidden, built:
     plane does, turned to the side its corners' normals point to. The sum
     of the normals alone put the turn across a quad's diagonal, and a
     cylinder lost a silhouette. A triangle of no area, as a mesh makes at
-    a pole, takes its corners' normals instead.
+    a pole, takes its corners' normals instead. "No area" is a sine under
+    1e-6: the round-off in such a triangle differs between systems' sine
+    and cosine, and a tighter bound, met on Linux, missed one on Windows
+    and drew a false silhouette across a sphere.
+  - *Drawn just out of the outline.* A silhouette lies where its own
+    faces turn edge-on, so whether they hide it is down to how a
+    rasterizer rounds: the slope bias that keeps isolines whole is not
+    enough there, and Apple's GPU hid stretches that the CPU and other
+    GPUs drew. Each silhouette therefore carries its side away from the
+    surface (away from the third corners of the two triangles that meet
+    there, or at a pole from the middle of its mesh), and both renderers
+    draw it its width plus half a pixel out of the outline, where no face
+    of its own lies.
   - The adjacency is worked out the first time a mesh is drawn Hidden,
     across the cores, and kept for every view.
 - **Measured** with `tools/shaded_measure.py` (development machine, 400
   curved solids, 1280 × 800, CPU):
-  - Hidden's orbit step takes 58–59 ms, 1.24–1.36 times Shaded's;
+  - Hidden's orbit step takes 58–60 ms, 1.24–1.41 times Shaded's;
   - the first Hidden scene, which finds each mesh's neighbours, takes
     55 ms (403 ms when found one mesh after another);
   - Shaded and Shaded with Edges are unchanged.

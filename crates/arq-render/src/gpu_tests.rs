@@ -1170,6 +1170,18 @@ fn hidden_as_the_cpu_draws_it(gpu: &mut GpuRenderer) {
         missing.is_empty(),
         "the GPU broke a line in rows {missing:?}"
     );
+    // A sphere's silhouette just out of its outline, where its own faces,
+    // edge-on, cannot hide it.
+    let (r, at) = (30.0, point(0.0, 0.0, 0.0));
+    let mut ball = CadDocument::new();
+    ball.add_sphere(at, r).unwrap();
+    let scene = Scene::build_in_style(ball.document(), View::Front, crate::VisualStyle::Hidden);
+    let mut camera = Camera::new(200, 200);
+    camera.fit(scene.bounds().unwrap());
+    let (_, img) = both(gpu, &scene, &camera, DARK);
+    let outline = View::Front.project(at);
+    let lit = crate::shade_cpu::tests::outline_lit(&img, &camera, outline, r, DARK.background);
+    assert!(lit > 0.9, "the GPU lit {:.0} % of the outline", lit * 100.0);
 }
 
 fn shades_what_the_cpu_shades(gpu: &mut GpuRenderer) {

@@ -18,7 +18,7 @@ use crate::hairline::{Hairlines, Opaque, Plot, Stamps, Translucent};
 use crate::lineweights::{corner_offsets, stroke_pixels};
 use crate::parts::{each_band, parts_for};
 use crate::raster::{POINT_PX, Style, alpha, clip, fill_convex, ink};
-use crate::shade::{FACE_SLOPE_BIAS, LINE_DEPTH_BIAS, Shade, Vertex, lit};
+use crate::shade::{FACE_SLOPE_BIAS, LINE_DEPTH_BIAS, Shade, Vertex, lit, silhouette_shift};
 
 /// Segments are clipped this far beyond the canvas, in pixels.
 const PAD_PX: f64 = 4.0;
@@ -109,8 +109,20 @@ pub(crate) fn paint_in_bands(
         let [r, g, b] = ink(run.color, style.background);
         let a = opacity(run.transparency);
         let px = stroke_pixels(style.lineweights, run.lineweight);
-        let points: Vec<((f64, f64), f32)> =
-            run.points.iter().map(|v| (screen(v), v.depth)).collect();
+        // A silhouette out of its outline, as the GPU draws it; the screen's
+        // y runs down.
+        let (ox, oy) = run.outward.map_or((0.0, 0.0), |(x, y)| {
+            let shift = silhouette_shift(px);
+            (x * shift, -y * shift)
+        });
+        let points: Vec<((f64, f64), f32)> = run
+            .points
+            .iter()
+            .map(|v| {
+                let (x, y) = screen(v);
+                ((x + ox, y + oy), v.depth)
+            })
+            .collect();
         let segments: Vec<_> = if let [(p, z)] = points[..] {
             // A point: a small cross.
             let d = POINT_PX;

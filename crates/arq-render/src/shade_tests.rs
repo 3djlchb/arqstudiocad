@@ -643,3 +643,93 @@ fn hidden_faces_are_opaque_on_a_translucent_layer() {
     );
     assert_eq!(pixel(&img, 45, 55), DARK.background, "the top, opaque");
 }
+
+#[test]
+fn a_sliver_faces_as_its_normals_say_a_triangle_as_its_plane() {
+    let point = |x, y, z| arq_geometry::Point3::new(x, y, z).unwrap();
+    let normal = |x, y, z| arq_geometry::Vector3::new(x, y, z).unwrap();
+    // Its corners all but in a line: its plane, round-off, points up; its
+    // normals, the surface's, say it faces away.
+    let sliver = arq_core::Faces {
+        points: vec![
+            point(0.0, 0.0, 0.0),
+            point(1.0, 0.0, 0.0),
+            point(2.0, 1e-7, 0.0),
+        ],
+        normals: vec![normal(0.0, -1.0, 0.0); 3],
+        triangles: vec![[0, 1, 2]],
+    };
+    let toward = [0.0, 1.0, 1.0];
+    assert!(!crate::shade::faces_toward(&sliver, &[0, 1, 2], toward));
+    // A true triangle, as thin as a mesh's get, faces as its plane does,
+    // turned to its normals' side, where the normals alone say otherwise.
+    let thin = arq_core::Faces {
+        points: vec![
+            point(0.0, 0.0, 0.0),
+            point(1.0, 0.0, 0.0),
+            point(2.0, 0.02, 0.0),
+        ],
+        normals: vec![normal(0.0, 0.9, 0.1); 3],
+        triangles: vec![[0, 1, 2]],
+    };
+    let toward = [0.0, -1.0, 0.05];
+    assert!(crate::shade::faces_toward(&thin, &[0, 1, 2], toward));
+}
+
+#[test]
+fn a_silhouette_is_drawn_just_out_of_its_outline() {
+    // Its own faces, edge-on at the outline, could hide it however a
+    // rasterizer rounds: it is drawn outside, on either renderer.
+    let (r, at) = (30.0, p3(0.0, 0.0, 0.0));
+    let mut ball = CadDocument::new();
+    ball.add_sphere(at, r).unwrap();
+    let edges = edged(ball.document(), View::Front)
+        .shade()
+        .unwrap()
+        .lines
+        .len();
+    let scene = hidden(ball.document(), View::Front);
+    let shade = scene.shade().unwrap();
+    for run in &shade.lines[edges..] {
+        let (x, y) = run.outward.expect("a silhouette's side away");
+        let [a, b] = [&run.points[0], &run.points[1]];
+        let middle = ((a.at.0 + b.at.0) / 2.0, (a.at.1 + b.at.1) / 2.0);
+        assert!(
+            x * middle.0 + y * middle.1 > 0.0,
+            "out of the sphere: {middle:?}"
+        );
+        assert!(((x * x + y * y) - 1.0).abs() < 1e-9);
+    }
+    assert!(shade.lines[..edges].iter().all(|run| run.outward.is_none()));
+    let mut camera = Camera::new(200, 200);
+    camera.fit(scene.bounds().unwrap());
+    let img = render(&scene, &camera, DARK);
+    let lit = outline_lit(&img, &camera, View::Front.project(at), r, DARK.background);
+    assert!(
+        lit > 0.9,
+        "lit a pixel out of the outline at {:.0} % of it",
+        lit * 100.0
+    );
+}
+
+/// The share of the circle a pixel out of the outline of radius `r` around
+/// `centre` (in the view) where `img` is clearly lit, by over 64.
+pub(crate) fn outline_lit(
+    img: &Image,
+    camera: &Camera,
+    centre: (f64, f64),
+    r: f64,
+    background: [u8; 3],
+) -> f64 {
+    let (cx, cy) = camera.to_screen(centre.0, centre.1);
+    let radius = r * camera.scale() + 1.0;
+    let turns = 360;
+    let lit = (0..turns)
+        .filter(|k| {
+            let angle = f64::from(*k) * std::f64::consts::TAU / f64::from(turns);
+            let (x, y) = (cx + radius * angle.cos(), cy + radius * angle.sin());
+            pixel(img, x as u32, y as u32)[0] > background[0].saturating_add(64)
+        })
+        .count();
+    lit as f64 / f64::from(turns)
+}
