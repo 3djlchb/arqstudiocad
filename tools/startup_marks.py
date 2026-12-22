@@ -25,6 +25,16 @@ the newest N - 10 are pinned, as the list keeps 10 and the pinned ones).
 ``--startup`` stores STARTUP (0 the start page, 1 a new drawing) before the
 start; a version without it ignores the setting.
 
+``--recent-from FOLDER`` takes the recent drawings from the DWG and DXF files
+in FOLDER instead, the first N by name, read where they are (never copied):
+real drawings with the previews they keep.
+
+``--recent-list CYCLES`` opens, in each start once it has settled, the quick
+access toolbar's Recent Files list CYCLES times (ADR 0065), closing it in
+between. Each time, ms from the call: the call returned, the list's first
+paint, and the last picture read in the 1.5 s after (none: no picture was
+read). The first time reads the pictures; the next ones find them kept.
+
 ``--switch CYCLES`` measures, after one more start, the Start tab and a drawing
 of 100,000 lines in turn, by the tab bar as a click does (ADR 0063 D1). It
 also checks that the palettes go back where they were, an auto-hidden one
@@ -115,23 +125,51 @@ def _child(args: list[str], env: dict[str, str]) -> dict[str, Any]:
     )
     lines = [line for line in done.stdout.splitlines() if line.startswith("{")]
     if done.returncode != 0 or not lines:
-        raise RuntimeError(f"the child failed ({done.returncode}): {done.stderr[-1500:]}")
+        printed = "after" if lines else "before"
+        raise RuntimeError(
+            f"the child failed ({done.returncode}), {printed} printing its marks: "
+            f"{done.stderr[-1500:]}"
+        )
     result: dict[str, Any] = json.loads(lines[-1])
     return result
 
 
-def one_start(startup: int, recent: int, switch: int = 0) -> dict[str, Any]:
-    """One start in fresh settings; with ``switch``, the tab switch after it."""
+def drawings_in(folder: Path, count: int) -> list[str]:
+    """The first ``count`` DWG and DXF files in ``folder`` and below, by name."""
+    found = sorted(
+        (p for p in folder.rglob("*") if p.suffix.lower() in (".dwg", ".dxf") and p.is_file()),
+        key=lambda p: (p.name.lower(), str(p)),
+    )
+    if len(found) < count:
+        raise SystemExit(f"{count} drawings asked for, {len(found)} in {folder}")
+    return [str(p) for p in found[:count]]
+
+
+def one_start(
+    startup: int,
+    recent: int,
+    switch: int = 0,
+    recent_from: Path | None = None,
+    recent_list: int = 0,
+) -> dict[str, Any]:
+    """One start in fresh settings; with ``switch``, the tab switch after it;
+    with ``recent_list``, the Recent Files list opened that many times."""
     with tempfile.TemporaryDirectory() as config, tempfile.TemporaryDirectory() as data:
         env = _env(config, data)
-        folder = Path(data) / "recent"
-        folder.mkdir()
-        paths = [str(tiny_drawing(folder / f"plan-{i:02d}.dxf", 20 + i)) for i in range(recent)]
+        if recent_from is not None:
+            paths = drawings_in(recent_from, recent)
+        else:
+            folder = Path(data) / "recent"
+            folder.mkdir()
+            paths = [str(tiny_drawing(folder / f"plan-{i:02d}.dxf", 20 + i)) for i in range(recent)]
         _child(["--seed", json.dumps({"startup": startup, "recent": paths})], env)
-        if not switch:
-            return _child(["--child"], env)
-        big = big_drawing(Path(data) / "lines-100000.dxf")
-        return _child(["--child", "--switch", str(switch), "--drawing", str(big)], env)
+        args = ["--child"]
+        if recent_list:
+            args += ["--recent-list", str(recent_list)]
+        if switch:
+            big = big_drawing(Path(data) / "lines-100000.dxf")
+            args += ["--switch", str(switch), "--drawing", str(big)]
+        return _child(args, env)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -140,6 +178,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--startup", type=int, choices=(0, 1), default=0)
     parser.add_argument("--recent", type=int, default=12, help="recent drawings (12)")
     parser.add_argument("--switch", type=int, default=0, metavar="CYCLES")
+    parser.add_argument("--recent-from", type=Path, metavar="FOLDER")
+    parser.add_argument("--recent-list", type=int, default=0, metavar="CYCLES")
     parser.add_argument("--out", type=Path, help="the JSON written")
     # The children's arguments.
     parser.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
@@ -149,9 +189,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.seed is not None:
         return seed(json.loads(args.seed))
     if args.child:
-        return child(args.switch, args.drawing)
+        return child(args.switch, args.drawing, args.recent_list)
 
-    starts = [one_start(args.startup, args.recent) for _ in range(args.runs)]
+    starts = [
+        one_start(args.startup, args.recent, 0, args.recent_from, args.recent_list)
+        for _ in range(args.runs)
+    ]
     result: dict[str, Any] = {
         "startup": args.startup,
         "recent": args.recent,
@@ -159,8 +202,10 @@ def main(argv: list[str] | None = None) -> int:
         "starts": starts,
         "medians": summary(starts),
     }
+    if args.recent_list:
+        result["recent_list_medians"] = list_summary(starts)
     if args.switch:
-        result["switch"] = one_start(0, args.recent, args.switch)
+        result["switch"] = one_start(0, args.recent, args.switch, args.recent_from)
     text = json.dumps(result)
     if args.out is not None:
         args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -169,9 +214,33 @@ def main(argv: list[str] | None = None) -> int:
     print("medians, ms from the launch: " + ", ".join(f"{k} {v}" for k, v in medians.items()))
     if starts:
         print(f"renderer: {starts[0].get('renderer')}")
+    if args.recent_list:
+        print(json.dumps(result["recent_list_medians"]))
     if args.switch:
         print(json.dumps(switch_summary(result["switch"].get("switch", {}))))
     return 0
+
+
+def list_summary(starts: list[dict[str, Any]]) -> dict[str, Any]:
+    """The Recent Files list's medians, the first opening of each start apart
+    from the others."""
+
+    def median(rows: list[dict[str, Any]], key: str) -> float | None:
+        values = [r[key] for r in rows if isinstance(r.get(key), (int, float))]
+        return round(statistics.median(values), 1) if values else None
+
+    lists = [s.get("recent_list", []) for s in starts]
+    first = [opened[0] for opened in lists if opened]
+    again = [o for opened in lists for o in opened[1:]]
+    return {
+        f"{name}_{key}": median(rows, key)
+        for name, rows in (("first", first), ("again", again))
+        for key in ("call", "shown", "pictures")
+    } | {
+        "first_pictures_read": sorted({r.get("pictures_read") for r in first}),
+        "again_pictures_read": sorted({r.get("pictures_read") for r in again}),
+        "rows": sorted({r.get("rows") for opened in lists for r in opened}),
+    }
 
 
 def switch_summary(switch: dict[str, Any]) -> dict[str, Any]:
@@ -217,7 +286,7 @@ def seed(values: dict[str, Any]) -> int:
     return 0
 
 
-def child(switch: int, drawing: Path | None) -> int:
+def child(switch: int, drawing: Path | None, recent_list: int = 0) -> int:
     """One start by ``application.run``, with the marks; prints one JSON line."""
     spawn = int(os.environ.get("SPAWN_NS", str(time.time_ns())))
 
@@ -288,7 +357,29 @@ def child(switch: int, drawing: Path | None) -> int:
 
         start_page_module.StartPage.paintEvent = page_painted
 
+    panel_paints: list[float] = []
+    if recent_list:
+        from PySide6.QtWidgets import QFrame
+
+        from arqstudiocad.ui import recent_files_panel
+
+        panel_paint = QFrame.paintEvent
+
+        def panel_painted(self: Any, event: Any) -> None:
+            panel_paint(self, event)
+            panel_paints.append(time.perf_counter())
+
+        recent_files_panel.RecentFilesPanel.paintEvent = panel_painted  # type: ignore[method-assign]
+
     def finish(result: dict[str, Any]) -> None:
+        # The background threads stopped first, as closing the window does
+        # (a child leaving with the preview thread running crashed on
+        # Windows CI, Python 3.14, from #469 on).
+        window = held.get("window")
+        for name in ("worker", "graphics_worker", "preview_worker"):
+            stop = getattr(getattr(window, name, None), "shutdown", None)
+            if callable(stop):
+                stop()
         print(json.dumps(result), flush=True)
         # No closing dialogs, no settings written after the measure.
         os._exit(0)
@@ -307,6 +398,8 @@ def child(switch: int, drawing: Path | None) -> int:
                 marks["viewports"] = len(viewports)
                 marks["start_page"] = getattr(window, "start_page", None) is not None
                 marks["late"] = late
+                if recent_list and not late:
+                    marks["recent_list"] = open_recent_list(app, window, recent_list, panel_paints)
                 if switch and not late:
                     marks["switch"] = tab_switch(app, window, switch, drawing, frames, page_paints)
                 finish(marks)
@@ -351,6 +444,45 @@ def _docks(window: Any) -> dict[str, Any]:
                 "pinned": window.auto_hide.is_pinned(dock),
             }
     return found
+
+
+def open_recent_list(
+    app: Any, window: Any, cycles: int, panel_paints: list[float]
+) -> list[dict[str, Any]]:
+    """The Recent Files list opened ``cycles`` times, closed in between."""
+    from PySide6.QtCore import QPoint
+    from PySide6.QtGui import QCursor, QGuiApplication
+
+    popup = window.recent_popup
+    panel = popup.panel
+    readies: list[float] = []
+    previews = getattr(window, "previews", None)
+    if previews is not None:
+        previews.ready.connect(lambda _path: readies.append(time.perf_counter()))
+    # Away from the pointer: a row under it would show its larger preview.
+    screen = QGuiApplication.primaryScreen().availableGeometry()
+    left = QCursor.pos().x() > screen.center().x()
+    at = QPoint(screen.left() + 40 if left else screen.right() - 900, screen.top() + 80)
+    opened = []
+    for _ in range(cycles):
+        panel_paints.clear()
+        readies.clear()
+        t0 = time.perf_counter()
+        popup.popup(at)
+        t1 = time.perf_counter()
+        _settle(app, 1.5)
+        opened.append(
+            {
+                "call": round((t1 - t0) * 1e3, 2),
+                "shown": round((panel_paints[0] - t0) * 1e3, 2) if panel_paints else None,
+                "pictures": round((readies[-1] - t0) * 1e3, 2) if readies else None,
+                "pictures_read": len(readies),
+                "rows": len(panel.shown_paths),
+            }
+        )
+        popup.close()
+        _settle(app, 0.5)
+    return opened
 
 
 def tab_switch(
