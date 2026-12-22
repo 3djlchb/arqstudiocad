@@ -747,6 +747,18 @@ class CadDocument:
         text: str | None = None,
         text_angle: float | None = None,
     ) -> str | None: ...
+    def add_chained_dimension(
+        self,
+        base: int,
+        point: _PointLike,
+        continued: bool = False,
+        from_point: int = 0,
+        snap: str | None = None,
+        picked: int | None = None,
+    ) -> tuple[list[int], CadChangeSet]: ...
+    def chained_dimension_text(
+        self, base: int, point: _PointLike, continued: bool = False, from_point: int = 0
+    ) -> str | None: ...
     def add_center_mark(self, entity_id: int) -> tuple[list[int], CadChangeSet]: ...
     def add_circle(self, center: _PointLike, radius: float) -> tuple[int, CadChangeSet]: ...
     def add_ellipse(self, ellipse: CadEllipse) -> tuple[int, CadChangeSet]: ...
@@ -1540,6 +1552,9 @@ class CadView:
         quadrant: _PointLike | None = None,
         text: str | None = None,
         text_angle: float | None = None,
+    ) -> list[list[_Point]]: ...
+    def chained_dimension_outlines(
+        self, base: int, point: _PointLike, continued: bool = False, from_point: int = 0
     ) -> list[list[_Point]]: ...
     def dimension_grip_outlines(
         self, entity_id: int, index: int, point: _PointLike

@@ -992,6 +992,7 @@ class Viewport(QWidget):
             "dimension",
             "radial_dimension",
             "angular_dimension",
+            "chained_dimension",
             "dimension_grip",
             "window",
             "crossing",
@@ -2647,6 +2648,11 @@ class Viewport(QWidget):
                     quadrant=angular.quadrant,
                     text=angular.text,
                     text_angle=angular.text_angle,
+                )
+            elif dragged.kind == "chained_dimension" and dragged.chain is not None:
+                chain = dragged.chain
+                paths = self.view.chained_dimension_outlines(
+                    chain.base, target, chain.continued, chain.from_point
                 )
             elif dragged.kind == "dimension" and dragged.dimension is not None:
                 shape = dragged.dimension

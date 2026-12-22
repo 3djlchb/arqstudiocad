@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Literal
 
 from arqstudiocad.core import CadBounds2, CadChangeSet, CadGridSnap, CadUnits
-from arqstudiocad.dimensions import AngularShape, DimensionShape, RadialShape
+from arqstudiocad.dimensions import AngularShape, ChainShape, DimensionShape, RadialShape
 from arqstudiocad.splines import SplineShape
 from arqstudiocad.tracking import PolarSettings
 
@@ -273,6 +273,7 @@ class Drag:
         "dimension",
         "radial_dimension",
         "angular_dimension",
+        "chained_dimension",
         "dimension_grip",
         "window",
         "crossing",
@@ -305,6 +306,9 @@ class Drag:
     #: DIMANGULAR's (ADR 0059 delivery 6b): what it measures; the cursor
     #: gives where its arc goes.
     angular: AngularShape | None = None
+    #: DIMBASELINE's and DIMCONTINUE's (ADR 0059 delivery 7a): the base
+    #: dimension and its shared point; the cursor gives the new point.
+    chain: ChainShape | None = None
     #: A dimension's grip being dragged (ADR 0059 D5): its index and where
     #: it is; the cursor moves it as far as from the prompt's base point.
     grip: tuple[int, tuple[float, float]] | None = None

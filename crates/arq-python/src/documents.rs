@@ -1799,6 +1799,54 @@ impl CadDocument {
             .py()
     }
 
+    /// Makes a baseline or, when `continued`, a continued dimension
+    /// (DIMBASELINE, DIMCONTINUE; ADR 0059 delivery 7a) from linear or
+    /// aligned dimension `base`: from its first point (`from_point` 0) or
+    /// its second (1) to `point`, on the base's line when continued, DIMDLI
+    /// further out for a baseline, with the current dimension style on the
+    /// current layer. With DIMASSOC 2 the shared point follows what the
+    /// base's follows there, and `point` the object snap `snap` (its key)
+    /// finds on `picked` or through it. Returns what it added.
+    #[pyo3(signature = (base, point, continued = false, from_point = 0, snap = None, picked = None))]
+    fn add_chained_dimension(
+        &self,
+        base: EntityId,
+        point: PyPoint,
+        continued: bool,
+        from_point: usize,
+        snap: Option<String>,
+        picked: Option<EntityId>,
+    ) -> PyResult<(Vec<EntityId>, CadChangeSet)> {
+        let spec = chained_spec(base, point, continued, from_point);
+        let anchor = match snap {
+            Some(key) => match snap_kinds(&[key])?[..] {
+                [snap] => Some(arq_core::DimensionAnchor {
+                    snap,
+                    entity: picked,
+                }),
+                _ => None,
+            },
+            None => None,
+        };
+        self.edit(|cad| cad.add_chained_dimension(&spec, anchor))
+            .map(|(ids, changes)| (ids, CadChangeSet(changes)))
+    }
+
+    /// The text the dimension of [`add_chained_dimension`]'s arguments
+    /// would show; None when hidden. Changes nothing.
+    #[pyo3(signature = (base, point, continued = false, from_point = 0))]
+    fn chained_dimension_text(
+        &self,
+        base: EntityId,
+        point: PyPoint,
+        continued: bool,
+        from_point: usize,
+    ) -> PyResult<Option<String>> {
+        let spec = chained_spec(base, point, continued, from_point);
+        self.read(|cad| cad.chained_dimension_preview(&spec).map(|(_, text)| text))?
+            .py()
+    }
+
     /// Marks the center of arc or circle `entity_id` (DIMCENTER) with the
     /// current dimension style's DIMCEN: the lines it drew, none for 0.
     fn add_center_mark(&self, entity_id: EntityId) -> PyResult<(Vec<EntityId>, CadChangeSet)> {
@@ -2765,6 +2813,22 @@ pub(crate) fn dimension_spec(
 
 /// The radius or diameter DIMRADIUS and DIMDIAMETER describe, from
 /// Python's arguments.
+/// The baseline or continued dimension of `add_chained_dimension`'s
+/// arguments.
+pub(crate) fn chained_spec(
+    base: EntityId,
+    point: PyPoint,
+    continued: bool,
+    from_point: usize,
+) -> arq_core::ChainedDimensionSpec {
+    arq_core::ChainedDimensionSpec {
+        base,
+        from: from_point,
+        point: point.0,
+        continued,
+    }
+}
+
 /// How a point was picked, from Python: its snap key and the object
 /// picked, if one was.
 type PickedAnchor = (String, Option<EntityId>);

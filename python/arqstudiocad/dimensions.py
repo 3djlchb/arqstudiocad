@@ -64,6 +64,19 @@ class AngularShape:
     text_angle: float | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class ChainShape:
+    """A baseline or continued dimension being placed (ADR 0059 delivery
+    7a): the dimension it comes from and which of its points it shares;
+    the cursor gives its new point."""
+
+    base: int
+    #: The base's point it shares: 0 its first, 1 its second.
+    from_point: int
+    #: Continued (DIMCONTINUE), else baseline (DIMBASELINE).
+    continued: bool
+
+
 def rotation(shape: DimensionShape, at: Point) -> float:
     """The direction of ``shape``'s line with its line through ``at``:
     the one fixed, or, for a linear dimension left free, horizontal when

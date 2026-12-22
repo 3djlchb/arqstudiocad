@@ -1153,6 +1153,27 @@ impl CadView {
         Ok(arq_render::shapes_outline(&shapes, &state.camera))
     }
 
+    /// The dimension DIMBASELINE or DIMCONTINUE would make, in pixels, as
+    /// polylines: its preview following the cursor (arguments as
+    /// `CadDocument.add_chained_dimension`). Changes nothing.
+    #[pyo3(signature = (base, point, continued = false, from_point = 0))]
+    fn chained_dimension_outlines(
+        &self,
+        base: u64,
+        point: PyPoint,
+        continued: bool,
+        from_point: usize,
+    ) -> PyResult<Vec<Vec<(f64, f64)>>> {
+        let spec = crate::documents::chained_spec(base, point, continued, from_point);
+        let (shapes, _) = self
+            .document
+            .get()
+            .read(|cad| cad.chained_dimension_preview(&spec))?
+            .py()?;
+        let state = self.state();
+        Ok(arq_render::shapes_outline(&shapes, &state.camera))
+    }
+
     /// Dimension `entity_id` with grip `index` dragged to `point`, in
     /// pixels, as polylines: the grip's preview (`CadDocument.
     /// set_dimension_grip`). Changes nothing.
