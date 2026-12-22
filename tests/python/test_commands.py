@@ -260,6 +260,12 @@ class FakeUi:
         self.asked.append("text styles")
         return True
 
+    def show_dimension_styles(
+        self, document: CadDocument, report: Callable[[CadChangeSet], object]
+    ) -> bool:
+        self.asked.append("dimension styles")
+        return True
+
     def show_options(self) -> bool:
         self.asked.append("options")
         return True

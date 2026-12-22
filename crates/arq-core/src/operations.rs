@@ -1544,6 +1544,45 @@ impl CadDocument {
         Ok(summary)
     }
 
+    /// Makes dimension style `name`, a copy of `like`'s variables or of
+    /// Standard's (ADR 0059 delivery 8): one undo step named `DIMSTYLE`, as
+    /// are the others below.
+    pub fn create_dimension_style(
+        &mut self,
+        name: &str,
+        like: Option<&str>,
+    ) -> CadResult<ChangeSet> {
+        let ((), summary) =
+            self.transact(
+                "DIMSTYLE",
+                |doc| Ok(doc.create_dimension_style(name, like)?),
+            )?;
+        Ok(summary)
+    }
+
+    /// Renames a dimension style, its sub-styles, and the dimensions,
+    /// leaders and tolerances that name it with it.
+    pub fn rename_dimension_style(&mut self, old: &str, new: &str) -> CadResult<ChangeSet> {
+        let ((), summary) =
+            self.transact("DIMSTYLE", |doc| Ok(doc.rename_dimension_style(old, new)?))?;
+        Ok(summary)
+    }
+
+    /// Deletes a dimension style nothing uses, and its sub-styles.
+    pub fn delete_dimension_style(&mut self, name: &str) -> CadResult<ChangeSet> {
+        let ((), summary) =
+            self.transact("DIMSTYLE", |doc| Ok(doc.delete_dimension_style(name)?))?;
+        Ok(summary)
+    }
+
+    /// Makes a dimension style current, its variables copied into the
+    /// header.
+    pub fn set_current_dimension_style(&mut self, name: &str) -> CadResult<ChangeSet> {
+        let ((), summary) =
+            self.transact("DIMSTYLE", |doc| Ok(doc.set_current_dimension_style(name)?))?;
+        Ok(summary)
+    }
+
     /// Creates a layer with AutoCAD's defaults.
     pub fn create_layer(&mut self, name: &str) -> CadResult<(LayerId, ChangeSet)> {
         self.transact("LAYER", |doc| Ok(doc.create_layer(name)?))

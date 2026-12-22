@@ -1,0 +1,269 @@
+"""The Dimension Style Manager (DIMSTYLE, ADR 0059 delivery 8a): the
+core's dimension styles, the manager, and the Dimensions groups' style
+list, Associative switch and gear, in Annotate and in Home."""
+
+from pathlib import Path
+
+import pytest
+from pytestqt.qtbot import QtBot
+from ribbon_groups import ribbon_groups
+from test_commands import FakeUi, harness
+from test_workspaces import make_window, ribbon
+
+from arqstudiocad.core import CadApplication, CadChangeSet, CadDocument
+from arqstudiocad.events import CommandCancelled
+from arqstudiocad.ui.dimension_styles_dialog import (
+    DimensionStylesDialog,
+    NewDimensionStyleDialog,
+)
+from arqstudiocad.ui.main_window import MainWindow
+from arqstudiocad.ui.ribbon_controls import (
+    DimensionAssociativeControl,
+    DimensionStyleControl,
+)
+from arqstudiocad.workspaces import DIMENSION_ASSOCIATIVE, DIMENSION_STYLE
+
+
+def dimension(document: CadDocument) -> int:
+    ids, _changes = document.add_dimension((0, 0), (100, 0), (50, 20))
+    return ids[0]
+
+
+def drawing() -> CadDocument:
+    """ISO-25 current with a dimension, and Planos, a copy, unused."""
+    document = CadApplication().create_document("cotas")
+    dimension(document)
+    document.create_dimension_style("Planos", "ISO-25")
+    return document
+
+
+class Dialog(DimensionStylesDialog):
+    """The manager with its questions answered, and what it reported."""
+
+    def __init__(self, document: CadDocument) -> None:
+        self.reported: list[CadChangeSet] = []
+        self.answers: list[str | None] = []
+        self.new: list[tuple[str, str] | None] = []
+        self.confirms: list[bool] = []
+        self.warnings: list[str] = []
+        super().__init__(document, self.reported.append)
+
+    def ask_name(self, title: str, label: str, text: str) -> str | None:
+        return self.answers.pop(0) if self.answers else text
+
+    def ask_new(self, like: str) -> tuple[str, str] | None:
+        return self.new.pop(0) if self.new else (f"Copia de {like}", like)
+
+    def confirm(self, question: str) -> bool:
+        return self.confirms.pop(0) if self.confirms else True
+
+    def _warn(self, error: Exception) -> None:
+        self.warnings.append(str(error))
+
+    def tell(self, message: str) -> None:
+        self.warnings.append(message)
+
+
+@pytest.fixture
+def dialog(qtbot: QtBot) -> Dialog:
+    d = Dialog(drawing())
+    qtbot.addWidget(d)
+    return d
+
+
+# The core
+
+
+def test_styles_are_listed_made_current_renamed_and_kept(tmp_path: Path) -> None:
+    document = drawing()
+    assert document.dimension_styles() == ["ISO-25", "Planos", "Standard"]
+    assert document.dimension_style_summaries() == [
+        ("ISO-25", 1, False),
+        ("Planos", 0, False),
+        ("Standard", 0, False),
+    ]
+    document.set_current_dimension_style("planos")
+    assert document.undo_name == "DIMSTYLE"
+    document.rename_dimension_style("ISO-25", "Metrico")
+    path = tmp_path / "cotas.dwg"
+    document.save(path)
+    read = CadApplication().open_document(path)
+    assert read.dimension_styles() == ["Metrico", "Planos", "Standard"]
+    assert read.current_dimension_style() == "Planos"
+    assert read.dimension_style_summaries()[0] == ("Metrico", 1, False)
+
+
+def test_the_preview_fills_the_picture_asked_for() -> None:
+    lines = drawing().dimension_style_preview("ISO-25", 300, 200)
+    xs = [x for line in lines for x, _y in line]
+    ys = [y for line in lines for _x, y in line]
+    assert len(lines) > 30
+    assert 0 <= min(xs) <= max(xs) <= 300
+    assert 0 <= min(ys) <= max(ys) <= 200
+    assert max(xs) - min(xs) > 250, "fitted to the width, with a margin"
+
+
+# The command
+
+
+def test_dimstyle_opens_the_manager_for_the_active_drawing() -> None:
+    for typed in ("DIMSTYLE", "D", "DST", "DDIM", "DIMSTY"):
+        ui = FakeUi()
+        h = harness(ui)
+        h.run("NEW", typed)
+        assert ui.asked == ["dimension styles"] and h.of(CommandCancelled) == [], typed
+    h = harness()
+    h.run("NEW", "DIMSTYLE")
+    assert h.of(CommandCancelled)[-1] == CommandCancelled(
+        "DIMSTYLE", "The Dimension Style Manager is not available here."
+    )
+
+
+# The manager
+
+
+def test_it_lists_the_styles_shows_the_current_one_and_how_much_each_is_used(
+    dialog: Dialog,
+) -> None:
+    assert dialog.names() == ["ISO-25", "Planos", "Standard"]
+    assert dialog.selected() == "ISO-25"
+    assert dialog._current.text() == "Current dimension style: ISO-25"
+    assert dialog.description.text() == "ISO-25: used 1 times."
+    assert dialog.preview.style_name == "ISO-25" and dialog.preview.lines()
+    assert not dialog.set_current_button.isEnabled(), "already current"
+    for later in (dialog.modify_button, dialog.override_button, dialog.compare_button):
+        assert not later.isEnabled()
+    dialog.select("planos")
+    assert dialog.description.text() == "Planos: not used."
+    assert dialog.preview.style_name == "Planos"
+    dialog._filter.setCurrentIndex(1)  # Styles in use
+    assert dialog.names() == ["ISO-25"]
+
+
+def test_new_set_current_rename_and_delete(dialog: Dialog) -> None:
+    document = dialog._document
+    dialog.select("Planos")
+    dialog.new = [("Detalle", "Standard")]
+    dialog.new_style()
+    assert dialog.selected() == "Detalle"
+    assert document.dimension_styles() == ["Detalle", "ISO-25", "Planos", "Standard"]
+    dialog.make_current()
+    assert document.current_dimension_style() == "Detalle"
+    dialog.answers = ["Detalles"]
+    dialog.rename_selected()
+    assert document.current_dimension_style() == "Detalles"
+    dialog.select("Planos")
+    dialog.delete_selected()
+    assert "Planos" not in document.dimension_styles()
+    assert len(dialog.reported) == 4
+    assert dialog.warnings == []
+
+
+def test_standard_the_current_one_and_one_in_use_are_kept(dialog: Dialog) -> None:
+    document = dialog._document
+    dialog.select("Standard")
+    dialog.answers = ["Base"]
+    dialog.rename_selected()
+    dialog.delete_selected()
+    dialog.select("ISO-25")
+    dialog.delete_selected()
+    assert document.dimension_styles() == ["ISO-25", "Planos", "Standard"]
+    assert dialog.warnings == ["The current style cannot be deleted."]
+    assert dialog.reported == []
+    dialog.select("Planos")
+    dialog.make_current()
+    dialog.select("ISO-25")
+    dialog.delete_selected()
+    assert dialog.warnings[-1] == "Style ISO-25 is in use and cannot be deleted."
+    assert "ISO-25" in document.dimension_styles()
+
+
+def test_a_refused_new_name_is_said_and_changes_nothing(dialog: Dialog) -> None:
+    dialog.new = [("planos", "ISO-25")]
+    dialog.new_style()
+    assert dialog.warnings == ['a dimension style named "planos" already exists']
+    assert dialog.reported == []
+
+
+def test_create_new_proposes_a_copy_of_the_style_it_starts_with(qtbot: QtBot) -> None:
+    new = NewDimensionStyleDialog(["ISO-25", "Planos"], "ISO-25")
+    qtbot.addWidget(new)
+    assert new.chosen() == ("Copy of ISO-25", "ISO-25")
+    new.start_with.setCurrentIndex(1)
+    assert new.chosen() == ("Copy of Planos", "Planos")
+    new.name.setText("Mio")
+    new.start_with.setCurrentIndex(0)
+    assert new.chosen() == ("Mio", "ISO-25"), "a typed name is kept"
+
+
+# The ribbon
+
+
+@pytest.fixture
+def window(qtbot: QtBot) -> MainWindow:
+    return make_window(qtbot)
+
+
+def controls(window: MainWindow, group: str) -> tuple[DimensionStyleControl, object]:
+    found = next(g for g in ribbon(window).groups if g.group.name == group)
+    style = found.controls[DIMENSION_STYLE]
+    assert isinstance(style, DimensionStyleControl)
+    return style, found.controls[DIMENSION_ASSOCIATIVE]
+
+
+def test_the_dimensions_groups_have_the_gear_that_runs_dimstyle(window: MainWindow) -> None:
+    ran: list[bool] = []
+    window.command_actions["DIMSTYLE"].triggered.connect(lambda: ran.append(True))
+    groups = {g.group.name: g for g in ribbon_groups(window)}
+    for name in ("home_dimensions", "dimensions"):
+        gear = groups[name].gear
+        assert gear is not None, name
+        gear.click()
+    assert ran == [True, True]
+    assert groups["home_dimensions"].group.name_panel == (DIMENSION_STYLE, DIMENSION_ASSOCIATIVE)
+    assert not groups["dimensions"].group.name_panel, "Annotate shows them, no panel"
+
+
+def test_the_style_list_sets_the_current_style_or_the_selected_dimensions(
+    window: MainWindow,
+) -> None:
+    style, _ = controls(window, "dimensions")
+    document = window.session.new_document()
+    window.session.report(document, document.create_dimension_style("Planos", "ISO-25"))
+    items = [style.itemText(i) for i in range(style.count())]
+    assert items == ["ISO-25", "Planos", "Standard", "", "Manage Dimension Styles…"]
+    assert style.currentText() == "ISO-25"
+    style.activated.emit(1)
+    assert document.current_dimension_style() == "Planos"
+    ids, changes = document.add_dimension((0, 0), (10, 0), (5, 3))
+    window.session.report(document, changes)
+    window.session.report(document, document.set_current_dimension_style("ISO-25"))
+    window.session.select(document, ids)
+    assert style.currentText() == "Planos", "the selected dimension's"
+    style.activated.emit(0)
+    dim = document.dimension(ids[0])
+    assert dim is not None and dim.style == "ISO-25"
+    assert document.current_dimension_style() == "ISO-25"
+
+
+def test_the_last_entry_opens_the_manager(window: MainWindow) -> None:
+    ran: list[bool] = []
+    window.command_actions["DIMSTYLE"].triggered.connect(lambda: ran.append(True))
+    style, _ = controls(window, "dimensions")
+    window.session.new_document()
+    style.activated.emit(style.count() - 1)
+    assert ran == [True]
+
+
+def test_associative_switches_dimassoc_between_2_and_1(window: MainWindow) -> None:
+    _, associative = controls(window, "dimensions")
+    assert isinstance(associative, DimensionAssociativeControl)
+    document = window.session.new_document()
+    assert document.dimension_associativity == 2 and associative.isChecked()
+    associative.click()
+    assert document.dimension_associativity == 1 and not associative.isChecked()
+    assert document.undo_history[-1] == "DIMASSOC"
+    associative.click()
+    assert document.dimension_associativity == 2 and associative.isChecked()
+    window.session.report(document, document.set_dimension_associativity(1))
+    assert not associative.isChecked(), "it follows the drawing"

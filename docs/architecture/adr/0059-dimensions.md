@@ -551,7 +551,35 @@ the same help. System variables keep their English names, as in AutoCAD
      an intersection of the objects the two lines follow, as AutoCAD
      writes one (two segments of one polyline by their markers). It is
      free when the base follows none, or when they do not meet there.
-8. **The Dimension Style Manager.**
+8. **The Dimension Style Manager.** `DIMSTYLE` (`ACOESTIL`; D, DST,
+   DDIM), as AutoCAD's, in three pull requests, its mockups approved
+   first (maintainer, 2026-12-22). Only what the generator draws is
+   edited; Alternate Units and Tolerances come with delivery 9. The
+   previews are drawn by the core's generator, as the drawing's
+   dimensions are.
+   - 8a: the manager. The drawing's styles, all or those in use, the
+     current one named above; the selected one's preview (a shape with
+     a horizontal, a vertical, an aligned, an angular and a radius
+     dimension, sized to the style's text) and how many dimensions,
+     leaders and tolerances use it. Set Current copies every variable of
+     the style into the drawing's header, as AutoCAD keeps them, so no
+     `<style overrides>` shows. New starts as a copy of a chosen style.
+     Rename (F2, right-click) carries the dimensions, leaders, tolerances
+     and the style's sub-styles (`Name$0` to `Name$7`, never listed). Delete
+     (Del, right-click) refuses Standard, the current style and a style in
+     use, and takes the sub-styles. External styles are shown, never
+     changed. Each change is an undo step named DIMSTYLE. Modify,
+     Override and Compare are shown greyed. The ribbon, as the Text
+     groups (ADR 0061 D7): in Annotate, the Dimensions group shows the
+     style list and an Associative switch (DIMASSOC 2 or 1) at its right;
+     in Home, a compact Dimensions group after Text keeps them in the
+     panel under its name. Both have the gear, which runs `DIMSTYLE`. The
+     list shows the selected dimensions' style (blank when they differ)
+     and a choice gives it to them; with none selected it shows and sets
+     the current style. Its last entry opens the manager;
+   - 8b: Modify and New's five tabs (Lines, Symbols and Arrows, Text,
+     Fit, Primary Units) with a live preview;
+   - 8c: Override and Compare.
 9. **Arc length, ordinate, jogged radius, tolerances and alternate
    units, and `DIM`.**
 

@@ -117,6 +117,16 @@ pub enum DocumentError {
     /// A text, attribute or dimension style uses the text style, so it
     /// cannot be deleted.
     TextStyleInUse(String),
+    /// No dimension style has this name (names ignore case).
+    DimensionStyleNotFound(String),
+    /// A dimension style with this name already exists (names ignore case).
+    DimensionStyleExists(String),
+    /// "Standard" and external styles cannot be renamed or deleted; the
+    /// current style cannot be deleted.
+    ProtectedDimensionStyle(String),
+    /// A dimension, leader or tolerance uses the dimension style, so it
+    /// cannot be deleted.
+    DimensionStyleInUse(String),
     /// A layer's own color must be an ACI index or RGB, not ByLayer/ByBlock.
     InvalidLayerColor,
     /// A layer linetype is not loaded in the drawing or is an entity-only mode.
@@ -241,6 +251,21 @@ impl fmt::Display for DocumentError {
             }
             Self::TextStyleInUse(name) => {
                 write!(f, "text style {name:?} is in use and cannot be deleted")
+            }
+            Self::DimensionStyleNotFound(name) => {
+                write!(f, "no dimension style named {name:?}")
+            }
+            Self::DimensionStyleExists(name) => {
+                write!(f, "a dimension style named {name:?} already exists")
+            }
+            Self::ProtectedDimensionStyle(name) => {
+                write!(f, "dimension style {name:?} cannot be changed that way")
+            }
+            Self::DimensionStyleInUse(name) => {
+                write!(
+                    f,
+                    "dimension style {name:?} is in use and cannot be deleted"
+                )
             }
             Self::LayerInUse(name) => write!(f, "layer {name:?} still has entities"),
             Self::InvalidLayerColor => {

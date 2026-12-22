@@ -88,6 +88,7 @@ CONTROL_ICONS = {
     "control:current_linetype": "LINETYPE",
     "control:current_lineweight": "LWDISPLAY",
     "control:text_style": "STYLE",
+    "control:dimension_style": "DIMSTYLE",
 }
 
 
@@ -106,6 +107,8 @@ def control_title(name: str) -> str:
         "control:text_style": tr("Text style"),
         "control:text_height": tr("Text height"),
         "control:text_justify": tr("Justification"),
+        "control:dimension_style": tr("Dimension style"),
+        "control:dimension_associative": tr("Associative dimensions"),
     }
     return titles.get(name, name.removeprefix(CONTROL_PREFIX).replace("_", " "))
 

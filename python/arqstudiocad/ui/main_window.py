@@ -872,6 +872,7 @@ class MainWindow(QMainWindow):
                 self._current_view,
                 self.runner.context.remembered,
                 self.command_actions["STYLE"].trigger,
+                self.command_actions["DIMSTYLE"].trigger,
             ),
             panels={
                 VIEWS_PANEL: self._ribbon_view_panel,
@@ -890,7 +891,7 @@ class MainWindow(QMainWindow):
             self._insert_menu.addAction(self.command_actions[name])
         # AutoCAD's classic Format menu, after Insert (ADR 0053 D6).
         self._format_menu = menu_bar.addMenu("")
-        for name in ("LAYER", "LINETYPE", "STYLE", "RENAME"):
+        for name in ("LAYER", "LINETYPE", "STYLE", "DIMSTYLE", "RENAME"):
             self._format_menu.addAction(self.command_actions[name])
         self._format_menu.addSeparator()
         self._format_menu.addAction(self.command_actions["UNITS"])
@@ -917,6 +918,8 @@ class MainWindow(QMainWindow):
             self._dimension_menu.addAction(self.command_actions[name])
         self._dimension_menu.addSeparator()
         self._dimension_menu.addAction(self.command_actions["DIMCENTER"])
+        self._dimension_menu.addSeparator()
+        self._dimension_menu.addAction(self.command_actions["DIMSTYLE"])
         # Solids, as AutoCAD's Draw > Modeling.
         self._modeling_menu = self._draw_menu.addMenu("")
         for name in (

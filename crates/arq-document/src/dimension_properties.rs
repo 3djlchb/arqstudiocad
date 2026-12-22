@@ -275,15 +275,6 @@ impl Document {
         })
     }
 
-    /// The names of the drawing's dimension styles, as it lists them.
-    pub fn dimension_styles(&self) -> Vec<String> {
-        self.cad()
-            .dim_styles
-            .iter()
-            .map(|s| s.name.clone())
-            .collect()
-    }
-
     /// Changes `property` of dimension `id` and makes its block again;
     /// refused for a dimension the program does not make again, a style
     /// the drawing lacks or a value out of range, nothing changed.
