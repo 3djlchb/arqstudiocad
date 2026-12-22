@@ -964,7 +964,11 @@ fn entry(id: EntityId, items: Vec<DrawItem>, style: Arc<EntryStyle>) -> Entry {
         .map(|i| shape_bounds(&i.shape))
         .reduce(Bounds2::union);
     let varies = items.iter().any(|i| {
-        i.linetype.is_some() || matches!(i.shape, Shape::Point(_) | Shape::Placeholder(_))
+        i.linetype.is_some()
+            || matches!(
+                i.shape,
+                Shape::Point(_) | Shape::Marker(_) | Shape::Placeholder(_)
+            )
     });
     // A style of its own for such an entity: the others share theirs.
     let style = if varies && !style.items_vary {
@@ -1024,6 +1028,7 @@ pub(crate) fn shape_bounds(shape: &Shape) -> Bounds2 {
         Shape::Circle(c) => c.bounds(),
         Shape::Arc(a) => a.bounds(),
         Shape::Point(p) => Bounds2::from_point(p),
+        Shape::Marker(m) => Bounds2::from_point(m.at),
         Shape::Text(b) | Shape::Placeholder(b) => b,
         Shape::Triangle(_) | Shape::Ellipse(_) | Shape::Spline(_) => shape.bounds(),
     }

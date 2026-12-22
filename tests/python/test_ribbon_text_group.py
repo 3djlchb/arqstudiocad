@@ -114,9 +114,9 @@ def test_annotate_shows_them_and_home_only_under_its_name(qtbot: QtBot, window: 
     assert isinstance(group_of(window, "layers").title, QLabel), "no panel, no arrow"
 
 
-def test_a_name_panel_holds_controls_only() -> None:
-    with pytest.raises(ValueError, match="not a control"):
-        RibbonGroup("x", lambda: "X", ("LINE",), name_panel=("TEXT",))
+def test_a_name_panel_holds_no_panel_button() -> None:
+    with pytest.raises(ValueError, match="not a control or a command"):
+        RibbonGroup("x", lambda: "X", ("LINE",), name_panel=("panel:x",))
 
 
 def test_a_style_chosen_is_the_current_one_and_one_undo_step(

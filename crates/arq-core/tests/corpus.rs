@@ -398,7 +398,7 @@ fn drawing_coverage(doc: &Document) -> (String, Vec<String>) {
                 Shape::Line(_) => 0,
                 Shape::Circle(_) => 1,
                 Shape::Arc(_) => 2,
-                Shape::Point(_) => 3,
+                Shape::Point(_) | Shape::Marker(_) => 3,
                 Shape::Text(_) => 4,
                 Shape::Placeholder(_) => {
                     if !placeholder_kinds.contains(&entity.kind()) {

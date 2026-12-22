@@ -1119,3 +1119,42 @@ fn a_dashed_circle_keeps_its_pattern_along_its_chords() {
         .count();
     assert!((90..270).contains(&lit), "about half drawn: {lit} of 360");
 }
+
+#[test]
+fn a_point_is_drawn_with_the_drawing_s_point_style() {
+    // At (0.5, -0.5): the middle of pixel (50, 50).
+    let mut cad = CadDocument::new();
+    cad.add_point(arq_geometry::Point3::new(0.5, -0.5, 0.0).unwrap())
+        .unwrap();
+    let mut zoomed = camera();
+    zoomed.zoom_at(50.5, 50.5, 4.0);
+    // A cross 20 % of the view: 10 pixels each side, whatever the zoom;
+    // the scene drawn before takes the new style.
+    let mut scene = scene_of(&cad);
+    let changes = cad.set_point_style(2, -20.0).unwrap();
+    assert!(scene.update(cad.document(), &changes));
+    for cam in [camera(), zoomed] {
+        let img = render(&scene, &cam, DARK);
+        assert_eq!(pixel(&img, 45, 50), [255, 255, 255], "the cross's arm");
+        assert_eq!(pixel(&img, 50, 45), [255, 255, 255]);
+        assert!(is_background(&img, 35, 50, DARK), "past its end");
+    }
+    // 20 units: 10 pixels each side at one a unit, 40 zoomed in 4 times.
+    cad.set_point_style(2, 20.0).unwrap();
+    let img = render(&scene_of(&cad), &camera(), DARK);
+    assert!(is_background(&img, 35, 50, DARK));
+    let img = render(&scene_of(&cad), &zoomed, DARK);
+    assert_eq!(
+        pixel(&img, 35, 50),
+        [255, 255, 255],
+        "it zooms with the drawing"
+    );
+    // Nothing for PDMODE 1, a lone pixel for a dot.
+    cad.set_point_style(1, -20.0).unwrap();
+    let img = render(&scene_of(&cad), &camera(), DARK);
+    assert!(is_background(&img, 50, 50, DARK) && is_background(&img, 45, 50, DARK));
+    cad.set_point_style(0, -20.0).unwrap();
+    let img = render(&scene_of(&cad), &camera(), DARK);
+    assert_eq!(pixel(&img, 50, 50), [255, 255, 255], "a dot");
+    assert!(is_background(&img, 52, 50, DARK) && is_background(&img, 50, 48, DARK));
+}

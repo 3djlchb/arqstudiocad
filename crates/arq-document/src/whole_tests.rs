@@ -680,6 +680,7 @@ fn every_drawn_point(doc: &Document, id: EntityId) -> Vec<Point2> {
     for item in doc.drawing(id).unwrap() {
         match item.shape {
             Shape::Point(q) => points.push(q),
+            Shape::Marker(m) => points.push(m.at),
             Shape::Triangle(corners) => points.extend(corners),
             _ => {}
         }

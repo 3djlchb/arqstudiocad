@@ -113,6 +113,8 @@ class QuietUi:
     #: units it then holds (None: cancelled); what each showed, and whether
     #: its Direction Control was open first.
     units_dialog: list[tuple[UnitsDialogAction, CadUnits] | None] = field(default_factory=list)
+    point_style_dialog: list[tuple[int, float] | None] = field(default_factory=list)
+    point_style_shown: list[tuple[int, float]] = field(default_factory=list)
     units_shown: list[tuple[CadUnits, bool]] = field(default_factory=list)
     #: The Currencies dialog's answer (None: cancelled), and the registers
     #: it was shown.
@@ -211,6 +213,10 @@ class QuietUi:
     ) -> tuple[UnitsDialogAction, CadUnits] | None:
         self.units_shown.append((units, direction))
         return self.units_dialog.pop(0) if self.units_dialog else None
+
+    def edit_point_style(self, mode: int, size: float) -> tuple[int, float] | None:
+        self.point_style_shown.append((mode, size))
+        return self.point_style_dialog.pop(0) if self.point_style_dialog else None
 
     def edit_currencies(self, document: CadDocument) -> CurrencyRegister | None:
         self.currencies_shown.append(

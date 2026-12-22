@@ -467,7 +467,7 @@ impl Document {
             .iter()
             .flat_map(|e| self.entity_drawing(e))
             .map(|item| item.shape)
-            .filter(|shape| !matches!(shape, Shape::Point(_) | Shape::Text(_)))
+            .filter(|shape| !matches!(shape, Shape::Point(_) | Shape::Marker(_) | Shape::Text(_)))
             .collect()
     }
 }

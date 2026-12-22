@@ -136,6 +136,10 @@ impl Document {
                                 Shape::Spline(std::sync::Arc::new(s.transformed(t)?))
                             }
                             Shape::Point(p) => Shape::Point(t.apply_point(p)),
+                            Shape::Marker(m) => Shape::Marker(crate::point_style::Marker {
+                                at: t.apply_point(m.at),
+                                ..m
+                            }),
                             Shape::Text(b) => Shape::Text(Bounds2::new(
                                 t.apply_point(b.min()),
                                 t.apply_point(b.max()),

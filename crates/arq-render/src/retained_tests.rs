@@ -382,3 +382,48 @@ fn a_dashed_circle_keeps_its_pattern_along_its_chords() {
         "{drawn} of {around}"
     );
 }
+
+fn marker(mode: i16, size: arq_core::MarkerSize) -> Scene {
+    Scene::from_items(vec![DrawItem {
+        shape: Shape::Marker(arq_core::Marker {
+            at: p(10.0, 10.0),
+            mode,
+            size,
+        }),
+        color: Color::Index(2),
+        linetype: None,
+        run: None,
+    }])
+}
+
+#[test]
+fn a_point_by_the_view_is_built_for_its_height_one_in_units_in_the_world() {
+    let by_view = marker(2, arq_core::MarkerSize::View(0.1));
+    let r = Retained::build(&by_view, &camera(), DARK).unwrap();
+    let offsets: Vec<_> = r.vertices.iter().map(|v| v.offset).collect();
+    assert_eq!(
+        offsets,
+        [[-5.0, 0.0], [5.0, 0.0], [0.0, 5.0], [0.0, -5.0]],
+        "10 % of 100 pixels, half each side"
+    );
+    assert!(r.vertices.iter().all(|v| world(&r, v) == (10.0, 10.0)));
+    let mut zoomed = camera();
+    zoomed.zoom_at(50.0, 50.0, 1.5);
+    assert!(
+        r.serves(&by_view, &zoomed, DARK),
+        "the zoom keeps its pixels"
+    );
+    let mut taller = camera();
+    taller.resize(100, 120);
+    assert!(
+        !r.serves(&by_view, &taller, DARK),
+        "another height, other pixels"
+    );
+
+    let in_units = marker(2, arq_core::MarkerSize::Units(4.0));
+    let r = Retained::build(&in_units, &camera(), DARK).unwrap();
+    let ends: Vec<_> = r.vertices.iter().map(|v| world(&r, v)).collect();
+    assert_eq!(ends, [(8.0, 10.0), (12.0, 10.0), (10.0, 8.0), (10.0, 12.0)]);
+    assert!(r.vertices.iter().all(|v| v.offset == [0.0, 0.0]));
+    assert!(r.serves(&in_units, &taller, DARK), "the drawing's own size");
+}

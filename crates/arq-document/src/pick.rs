@@ -300,7 +300,12 @@ impl Document {
                     }
                     None => {
                         let d = distance(&item.shape, cursor);
-                        if let Shape::Point(p) = item.shape
+                        let node = match item.shape {
+                            Shape::Point(p) => Some(p),
+                            Shape::Marker(m) => Some(m.at),
+                            _ => None,
+                        };
+                        if let Some(p) = node
                             && d <= aperture
                         {
                             nodes.push(p);
@@ -563,7 +568,11 @@ fn curve(shape: &Shape) -> Option<Geometry2> {
         Shape::Arc(a) => Some(a.into()),
         Shape::Ellipse(e) => Some(e.into()),
         Shape::Spline(ref s) => Some(Geometry2::Spline(s.clone())),
-        Shape::Point(_) | Shape::Text(_) | Shape::Placeholder(_) | Shape::Triangle(_) => None,
+        Shape::Point(_)
+        | Shape::Marker(_)
+        | Shape::Text(_)
+        | Shape::Placeholder(_)
+        | Shape::Triangle(_) => None,
     }
 }
 
@@ -572,6 +581,7 @@ fn curve(shape: &Shape) -> Option<Geometry2> {
 fn distance(shape: &Shape, at: Point2) -> f64 {
     match *shape {
         Shape::Point(p) => p.distance_to(at),
+        Shape::Marker(m) => m.at.distance_to(at),
         Shape::Text(b) | Shape::Placeholder(b) => {
             let dx = (b.min().x() - at.x()).max(at.x() - b.max().x()).max(0.0);
             let dy = (b.min().y() - at.y()).max(at.y() - b.max().y()).max(0.0);
@@ -628,6 +638,7 @@ fn touches_polygon(shape: &Shape, polygon: &SelectionPolygon) -> bool {
     }
     match *shape {
         Shape::Point(point) => polygon.contains(point, TOL),
+        Shape::Marker(m) => polygon.contains(m.at, TOL),
         Shape::Text(bounds) | Shape::Placeholder(bounds) => {
             bounds
                 .corners()
@@ -681,6 +692,7 @@ fn inside_polygon(shape: &Shape, polygon: &SelectionPolygon, edges: &[Geometry2]
     }
     match *shape {
         Shape::Point(point) => polygon.contains(point, TOL),
+        Shape::Marker(m) => polygon.contains(m.at, TOL),
         Shape::Text(bounds) | Shape::Placeholder(bounds) => {
             bounds
                 .corners()
@@ -709,6 +721,7 @@ fn meets_segment(shape: &Shape, segment: Line) -> bool {
     }
     match *shape {
         Shape::Point(point) => segment.distance_to(point) <= TOL.linear(),
+        Shape::Marker(m) => segment.distance_to(m.at) <= TOL.linear(),
         Shape::Text(bounds) | Shape::Placeholder(bounds) => {
             bounds.contains_point(segment.start(), TOL) || edges_of(bounds).iter().any(crossed)
         }

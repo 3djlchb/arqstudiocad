@@ -28,6 +28,7 @@ from arqstudiocad.ui import (
     edit_block_dialog,
     linetype_manager_dialog,
     match_settings_dialog,
+    point_style_dialog,
     purge_dialog,
     rename_block_dialog,
     text_dialog,
@@ -283,6 +284,9 @@ class QtUiServices:
         self, units: CadUnits, direction: bool
     ) -> tuple[UnitsDialogAction, CadUnits] | None:
         return units_dialog.edit_units(units, direction, self._parent)
+
+    def edit_point_style(self, mode: int, size: float) -> tuple[int, float] | None:
+        return point_style_dialog.edit_point_style(mode, size, self._parent)
 
     def ask_redefine_block(self, name: str, references: int) -> bool:
         if references == 1:

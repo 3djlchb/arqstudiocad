@@ -32,6 +32,10 @@ _DRAW_ICONS = {
     "CIRCLE 2P": "circle-2p",
     "CIRCLE 3P": "circle-3p",
     "ARC C": "arc-center",
+    # Points (ADR 0066, maintainer, 2026-12-22).
+    "POINT": "point",
+    "MULTIPLE POINT": "multiple-points",
+    "PTYPE": "point-style",
 }
 #: The sizes each command icon is drawn at, in both themes, Open CAD Studio's
 #: (maintainer, 2026-12-07): 16 for menus, small buttons and toolbars, 32 for

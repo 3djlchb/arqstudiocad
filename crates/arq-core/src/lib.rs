@@ -97,6 +97,7 @@ pub use arq_document::{
     PolylineStyle, RunPart, SecondMoments, Shaded, Shape, SolidMeasures, SpaceConic, SpaceItem,
     SpacePath, TextData, Transparency, TransparencySetting, Unmeasured, join_run,
 };
+pub use arq_document::{DEFAULT_VIEW_FRACTION, Figure, Marker, MarkerSize, figure};
 pub use arq_document::{DependencyGraph, DependencyGraphError, DependencyNode};
 pub use arq_document::{Thumbnail, ThumbnailFormat};
 pub use arq_geometry::snap::{SnapKind, SnapPoint};

@@ -36,10 +36,12 @@ from arqstudiocad.ui.ribbon import (
 from arqstudiocad.ui.theme import THEMES, Theme
 from arqstudiocad.workspaces import RibbonGroup
 
-DRAW_COMMANDS = ["LINE", "PLINE", "RECTANG", "CIRCLE", "ARC", "ELLIPSE", "SPLINE"]
+DRAW_COMMANDS = ["LINE", "PLINE", "RECTANG", "CIRCLE", "ARC", "ELLIPSE", "SPLINE", "POINT"]
+#: Drawn as the Draw group's, though no button of its toolbar.
+POINT_STYLE = "PTYPE"
 
 
-@pytest.mark.parametrize("command", DRAW_COMMANDS)
+@pytest.mark.parametrize("command", [*DRAW_COMMANDS, POINT_STYLE])
 def test_the_draw_commands_have_16_and_32_px_artwork_in_both_themes(
     qtbot: QtBot, command: str
 ) -> None:
@@ -67,7 +69,7 @@ STROKE = {"dark": "#D4D7DC", "light": "#3D434B"}
 METRICS = {16: (2.25, 2.5), 32: (1.5, 2.0)}
 
 
-@pytest.mark.parametrize("command", DRAW_COMMANDS)
+@pytest.mark.parametrize("command", [*DRAW_COMMANDS, POINT_STYLE])
 def test_the_draw_icons_follow_the_house_style(command: str) -> None:
     for theme in THEMES:
         for size, path in draw_icon_files(command, theme).items():
