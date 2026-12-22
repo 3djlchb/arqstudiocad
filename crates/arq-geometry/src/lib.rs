@@ -71,6 +71,7 @@
 pub mod angle;
 mod arc;
 mod band;
+mod boundary;
 mod bounds;
 mod bounds3;
 mod centroid;
@@ -117,6 +118,7 @@ mod vector3;
 
 pub use arc::Arc;
 pub use band::{BandVertex, band};
+pub use boundary::{Boundary, boundary_around};
 pub use bounds::Bounds2;
 pub use bounds3::Bounds3;
 pub use centroid::polyline_centroid;

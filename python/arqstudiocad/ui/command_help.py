@@ -1,0 +1,316 @@
+"""What each icon's help popup says (ADR 0067 D3): its name, what it does
+and its command.
+
+An icon is known by its key: its command (``CIRCLE``), a variant
+(``CIRCLE 2P``), a preset view (``view:top``), or the entry of the ribbon,
+the toolbars, the navigation bar or the status bar that runs none
+(``control:current_layer``, ``menu:array``, ``status:GRID``). An icon is not
+finished without its text here: a test fails for one shown without it.
+
+The texts are one or two short sentences, in the third person, that say
+what the command does or makes, not how to use it. They are this project's
+own words.
+"""
+
+from functools import cache
+from typing import NamedTuple
+
+from PySide6.QtGui import QAction, QKeySequence
+
+from arqstudiocad.i18n import current_language, tr
+
+#: The property of an action that holds its key.
+KEY_PROPERTY = "help_key"
+
+
+class Help(NamedTuple):
+    """What a popup says. ``shortcut`` and ``command`` are empty without
+    one; ``note``: what the icon alone cannot say now, as why it is off."""
+
+    name: str
+    text: str
+    command: str = ""
+    shortcut: str = ""
+    note: str = ""
+
+
+def help_names() -> dict[str, str]:
+    """The names that are not their action's text: of what runs no command
+    of the menus, and of those whose menu gives them their context ("Linear"
+    under Dimensions). Literal tr() calls, for the translation test."""
+    return {
+        "LAYER": tr("Layer Properties"),
+        "DIMLINEAR": tr("Linear Dimension"),
+        "DIMALIGNED": tr("Aligned Dimension"),
+        "DIMANGULAR": tr("Angular Dimension"),
+        "DIMRADIUS": tr("Radius Dimension"),
+        "DIMDIAMETER": tr("Diameter Dimension"),
+        "DIMBASELINE": tr("Baseline Dimension"),
+        "DIMCONTINUE": tr("Continued Dimension"),
+        "-VPORTS J": tr("Join Viewports"),
+        "RTZOOM": tr("Zoom Realtime"),
+        "navigation:home": tr("Home View"),
+        "menu:array": tr("Array"),
+        "menu:customize_quick_access": tr("Customize Quick Access Toolbar"),
+        "STARTPAGE": tr("Start Page"),
+        "control:current_layer": tr("Current layer"),
+        "control:current_color": tr("Current color"),
+        "control:current_linetype": tr("Current linetype"),
+        "control:current_lineweight": tr("Current lineweight"),
+        "control:visual_style": tr("Visual style"),
+        "control:text_style": tr("Current text style"),
+        "control:text_height": tr("Text height"),
+        "control:text_justify": tr("Justification"),
+        "control:dimension_style": tr("Current dimension style"),
+        "control:dimension_associative": tr("Associative dimensions"),
+        "status:GRID": tr("Drawing Grid"),
+        "status:SNAP": tr("Snap Mode"),
+        "status:OSNAP": tr("Object Snaps"),
+        "status:OTRACK": tr("Object Snap Tracking"),
+        "status:POLAR": tr("Polar Tracking"),
+        "status:ORTHO": tr("Orthogonal Mode"),
+        "status:ISODRAFT": tr("Isometric Drafting"),
+        "status:DYN": tr("Dynamic Input"),
+        "status:LWT": tr("Lineweight"),
+        "status:TRANSPARENCY": tr("Transparency"),
+    }
+
+
+def help_texts() -> dict[str, str]:
+    """What each icon does, by key, in the interface language."""
+    return {
+        "NEW": tr("Creates a blank drawing."),
+        "OPEN": tr("Opens an existing drawing, DWG or DXF."),
+        "menu:recent_files": tr("Shows the last drawings used, to open them again."),
+        "SAVE": tr("Saves the current drawing to its file."),
+        "SAVEAS": tr("Saves a copy of the drawing under another name, folder or version."),
+        "CLOSE": tr("Closes the current drawing, asking first if it has unsaved changes."),
+        "UNDO": tr("Reverses the last action."),
+        "REDO": tr("Restores the last action undone."),
+        "LINE": tr(
+            "Creates straight line segments, one after another. Each segment is a separate object."
+        ),
+        "PLINE": tr("Creates a single object made of connected line and arc segments."),
+        "CIRCLE": tr("Creates a circle from its center and its radius or diameter."),
+        "CIRCLE 2P": tr("Creates a circle from the two ends of its diameter."),
+        "CIRCLE 3P": tr("Creates a circle through three points."),
+        "ARC": tr("Creates an arc through three points."),
+        "ARC C": tr("Creates an arc from its center, start point and endpoint."),
+        "RECTANG": tr("Creates a rectangular polyline from two opposite corners."),
+        "ELLIPSE": tr("Creates an ellipse or an elliptical arc from its axes."),
+        "SPLINE": tr("Creates a smooth curve through or near the points given."),
+        "POINT": tr("Creates a point object."),
+        "MULTIPLE": tr("Repeats a command until Esc is pressed."),
+        "MULTIPLE POINT": tr("Creates several point objects in a row, until Esc is pressed."),
+        "PTYPE": tr("Sets the look and the size of point objects."),
+        "DIVIDE": tr("Places points or blocks that split an object into equal parts."),
+        "MEASURE": tr("Places points or blocks along an object at intervals of a given length."),
+        "REGION": tr("Turns closed outlines into a flat area that can take part in operations."),
+        "MOVE": tr("Moves the objects a given distance in a given direction."),
+        "COPY": tr("Copies the objects a given distance in a given direction."),
+        "STRETCH": tr(
+            "Stretches the objects the selection window crosses and moves those inside it."
+        ),
+        "ROTATE": tr("Turns the objects around a base point."),
+        "MIRROR": tr("Creates a reflected copy of the objects across a line."),
+        "SCALE": tr("Enlarges or reduces the objects, keeping their proportions."),
+        "TRIM": tr("Cuts the objects back to the edges other objects form."),
+        "EXTEND": tr("Lengthens the objects up to the edges other objects form."),
+        "FILLET": tr("Joins two objects with a tangent arc of a given radius."),
+        "CHAMFER": tr("Joins two objects with a straight cut at the corner."),
+        "menu:array": tr(
+            "Arranges copies of the objects in rows and columns, in a circle or along a curve."
+        ),
+        "ARRAYRECT": tr("Arranges copies of the objects in rows and columns."),
+        "ARRAYPOLAR": tr("Arranges copies of the objects in a circle around a center."),
+        "ARRAYPATH": tr("Arranges copies of the objects along a curve."),
+        "ERASE": tr("Removes the selected objects from the drawing."),
+        "EXPLODE": tr(
+            "Separates a compound object, such as a block or a polyline, into its parts."
+        ),
+        "OFFSET": tr(
+            "Creates parallel lines, concentric circles and parallel curves at a given distance."
+        ),
+        "BREAK": tr("Splits an object in two, or removes the part between two points."),
+        "JOIN": tr("Joins objects that meet at their ends into a single object."),
+        "MTEXT": tr("Creates a text object of one or more paragraphs within a given width."),
+        "TEXT": tr("Creates one or more lines of text; each line is a separate object."),
+        "STYLE": tr("Creates, changes and sets the text styles: font, height and width."),
+        "control:text_style": tr("Sets the style new texts take."),
+        "control:text_height": tr("Sets the height of new texts."),
+        "control:text_justify": tr("Sets the point new multiline texts are aligned from."),
+        "DIMLINEAR": tr("Measures the horizontal or vertical distance between two points."),
+        "DIMALIGNED": tr(
+            "Measures the true distance between two points, parallel to the line joining them."
+        ),
+        "DIMANGULAR": tr(
+            "Measures the angle between two lines, of an arc, or formed by three points."
+        ),
+        "DIMRADIUS": tr("Measures the radius of a circle or an arc."),
+        "DIMDIAMETER": tr("Measures the diameter of a circle or an arc."),
+        "DIMBASELINE": tr(
+            "Creates dimensions that all start from the same line as the previous one."
+        ),
+        "DIMCONTINUE": tr(
+            "Creates a dimension that starts where the last one ends, on the same line."
+        ),
+        "DIMCENTER": tr("Marks the center of a circle or an arc."),
+        "DIMSTYLE": tr("Creates, changes and sets the dimension styles."),
+        "control:dimension_style": tr("Sets the style new dimensions take."),
+        "control:dimension_associative": tr(
+            "Makes new dimensions update when the objects they measure change."
+        ),
+        "LAYER": tr(
+            "Manages the drawing's layers and their properties: color, linetype, "
+            "lineweight and visibility."
+        ),
+        "control:current_layer": tr("Sets the layer of new objects, or of the selected ones."),
+        "INSERT": tr("Places a block or a whole drawing in the drawing."),
+        "BLOCK": tr("Creates a block from the selected objects."),
+        "BEDIT": tr("Opens a block's definition in the block editor."),
+        "BSAVE": tr("Saves the changes to the current block definition."),
+        "BCLOSE": tr("Closes the editor and returns to the drawing."),
+        "MATCHPROP": tr("Applies the properties of one object to other objects."),
+        "control:current_color": tr("Sets the color of new objects, or of the selected ones."),
+        "control:current_linetype": tr(
+            "Sets the linetype of new objects, or of the selected ones."
+        ),
+        "control:current_lineweight": tr(
+            "Sets the lineweight of new objects, or of the selected ones."
+        ),
+        "LINETYPE": tr("Loads linetypes and sets the current one."),
+        "BOX": tr("Creates a box-shaped solid."),
+        "WEDGE": tr("Creates a wedge-shaped solid, with a sloping face."),
+        "CYLINDER": tr("Creates a solid cylinder from its base and its height."),
+        "CONE": tr("Creates a solid cone, pointed or cut off."),
+        "SPHERE": tr("Creates a solid sphere from its center and its radius."),
+        "TORUS": tr("Creates a ring-shaped solid."),
+        "EXTRUDE": tr("Creates a solid by giving height to a closed outline."),
+        "REVOLVE": tr("Creates a solid by turning an outline around an axis."),
+        "UNION": tr("Combines several solids into one."),
+        "SUBTRACT": tr("Takes some solids away from others."),
+        "INTERSECT": tr("Creates a solid from the volume several solids share."),
+        "MASSPROP": tr(
+            "Computes the volume, the center of gravity and the moments of inertia of solids."
+        ),
+        "PAN": tr("Moves the view without changing its scale."),
+        "ZOOM": tr("Enlarges or reduces the view of the drawing."),
+        "RTZOOM": tr("Enlarges or reduces the view as the cursor is dragged."),
+        "3DORBIT": tr("Turns the view around the model in 3D."),
+        "navigation:home": tr("Shows the whole drawing in the SW isometric view."),
+        "-VIEW": tr("Turns the model to an orthographic or isometric view."),
+        "view:top": tr("Shows the model from above."),
+        "view:bottom": tr("Shows the model from below."),
+        "view:left": tr("Shows the model from the left."),
+        "view:right": tr("Shows the model from the right."),
+        "view:front": tr("Shows the model from the front."),
+        "view:back": tr("Shows the model from behind."),
+        "view:swiso": tr("Shows the model in isometric from the southwest."),
+        "view:seiso": tr("Shows the model in isometric from the southeast."),
+        "view:neiso": tr("Shows the model in isometric from the northeast."),
+        "view:nwiso": tr("Shows the model in isometric from the northwest."),
+        "-VPORTS": tr("Splits model space into several viewports, each with its own view."),
+        "-VPORTS J": tr("Combines two adjacent viewports into one."),
+        "control:visual_style": tr("Sets how the edges and faces of the model are shown."),
+        "PALETTES": tr("Shows or hides the palettes."),
+        "PROPERTIES": tr("Shows and changes the properties of the selected objects."),
+        "BLOCKSPALETTE": tr("Shows the drawing's blocks, to insert them."),
+        "BUDGET": tr("Shows the project's budget."),
+        "CUI": tr("Customizes the ribbon, the toolbars, the aliases and the lists."),
+        "RIBBONTABS": tr("Changes the order of the ribbon's tabs."),
+        "ALIASEDIT": tr("Creates and changes the short names of commands."),
+        "TOOLBAR": tr("Shows, hides and customizes the toolbars."),
+        "UNITS": tr("Sets the format and the precision of lengths and angles."),
+        "RENAME": tr("Renames layers, blocks, styles and other named items."),
+        "PURGE": tr("Removes the items the drawing does not use, such as layers and blocks."),
+        "OPTIONS": tr("Customizes the program's preferences."),
+        "DSETTINGS": tr("Sets up the grid, the snap, tracking, object snaps and Dynamic Input."),
+        "DISTANCE": tr("Measures the distance and the angle between two points."),
+        "IDPOINT": tr("Shows the coordinates of a point."),
+        "menu:customize_quick_access": tr(
+            "Shows or hides the menu bar and adds commands to this toolbar."
+        ),
+        "STARTPAGE": tr("Shows the start page, with the recent drawings and the templates."),
+        "status:GRID": tr("Shows or hides the drawing's grid. Right-click for its settings."),
+        "status:SNAP": tr(
+            "Limits the cursor to the intervals set. Right-click to choose the type."
+        ),
+        "status:OSNAP": tr(
+            "Takes the cursor to exact points of the objects, such as endpoints and "
+            "centers. Right-click to choose them."
+        ),
+        "status:OTRACK": tr("Lines the cursor up with the objects' snap points."),
+        "status:POLAR": tr(
+            "Guides the cursor along the angles set. Right-click to choose its angle."
+        ),
+        "status:ORTHO": tr("Limits the cursor to the horizontal and the vertical."),
+        "status:ISODRAFT": tr(
+            "Lines the cursor up with the axes of an isometric plane. F5 goes to the next "
+            "plane; right-click to choose it."
+        ),
+        "status:DYN": tr(
+            "Shows the values and the prompts beside the cursor. Right-click for its settings."
+        ),
+        "status:LWT": tr("Shows or hides the width of the lines on screen."),
+        "status:TRANSPARENCY": tr("Shows or hides the transparency of the objects."),
+    }
+
+
+#: The command, as typed, of the keys that are not one. A key without one
+#: here shows none: a popup never names what cannot be typed.
+COMMANDS = {
+    "control:visual_style": "VSCURRENT",
+    "control:dimension_associative": "DIMASSOC",
+    "status:GRID": "GRID",
+    "status:SNAP": "SNAP",
+    "status:ISODRAFT": "ISODRAFT",
+    "status:DYN": "DYNMODE",
+    "status:LWT": "LWDISPLAY",
+    "status:TRANSPARENCY": "TRANSPARENCYDISPLAY",
+}
+
+
+@cache
+def _said(_language: str) -> tuple[dict[str, str], dict[str, str]]:
+    """The texts and the names in the interface language, made once: every
+    button asks for its own as it is built."""
+    return help_texts(), help_names()
+
+
+def set_help_key(action: QAction, key: str) -> None:
+    """``key`` is what ``action`` is explained by, wherever it is shown."""
+    action.setProperty(KEY_PROPERTY, key)
+
+
+def help_key(action: QAction | None) -> str:
+    """The key of ``action``; empty without one."""
+    return str(action.property(KEY_PROPERTY) or "") if action is not None else ""
+
+
+def plain(text: str) -> str:
+    """A menu's text as a name: without its ``&`` and its "…"."""
+    return text.replace("&", "").removesuffix("…")
+
+
+def command_named(key: str) -> str:
+    """The command the popup of ``key`` names, as typed; empty for none."""
+    if key.startswith("view:"):
+        return "-VIEW"
+    return COMMANDS.get(key, "" if ":" in key else key)
+
+
+def help_for(
+    key: str, action: QAction | None = None, note: str = "", name: str = ""
+) -> Help | None:
+    """What the popup of ``key`` says; None without a text. ``action``: the
+    one shown, for its name and its shortcut; ``name``: of an icon without
+    one."""
+    texts, names = _said(current_language())
+    text = texts.get(key)
+    if text is None:
+        return None
+    called = names.get(key) or (plain(action.text()) if action is not None else name)
+    shortcut = ""
+    if action is not None and not action.shortcut().isEmpty():
+        shortcut = action.shortcut().toString(QKeySequence.SequenceFormat.NativeText)
+    return Help(called or key, text, command_named(key), shortcut, note)

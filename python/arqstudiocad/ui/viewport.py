@@ -82,7 +82,18 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal, NamedTuple
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import (
+    QEvent,
+    QObject,
+    QPoint,
+    QPointF,
+    QRect,
+    QRectF,
+    QSize,
+    Qt,
+    QTimer,
+    Signal,
+)
 from PySide6.QtGui import (
     QColor,
     QContextMenuEvent,
@@ -153,6 +164,7 @@ from arqstudiocad.tracking import (
     Tracker,
 )
 from arqstudiocad.ui.block_drag import dragged_block
+from arqstudiocad.ui.command_help import help_for
 from arqstudiocad.ui.command_icons import orbit_cursor, zoom_cursor
 from arqstudiocad.ui.crosshair import (
     Crosshair,
@@ -162,6 +174,7 @@ from arqstudiocad.ui.crosshair import (
 )
 from arqstudiocad.ui.custom_mark import palette_theme
 from arqstudiocad.ui.grid import grid_colors
+from arqstudiocad.ui.help_popup import Side, help_popups
 from arqstudiocad.ui.linetype_render import linetype_shape_glyphs
 from arqstudiocad.ui.overlay import (
     RGBA,
@@ -182,7 +195,14 @@ from arqstudiocad.ui.pointer_fields import (
     dynamic_input_items,
     tooltip_box,
 )
-from arqstudiocad.ui.view_cube import PRESET_DIRECTIONS, Controls, Hit, State, Target
+from arqstudiocad.ui.view_cube import (
+    BAR_PADDING,
+    PRESET_DIRECTIONS,
+    Controls,
+    Hit,
+    State,
+    Target,
+)
 from arqstudiocad.ui.view_cube import controls as navigation_controls
 from arqstudiocad.ui.view_cube import hit as control_hit
 from arqstudiocad.ui.view_turn import (
@@ -334,6 +354,13 @@ def tracking_label(tracked: Tracked, units: CadUnits) -> str:
     return ", ".join(parts)
 
 
+#: The help popup's key of each button of the navigation bar (ADR 0067).
+NAVIGATION_HELP = {
+    "home": "navigation:home",
+    "pan": "PAN",
+    "zoom": "RTZOOM",
+    "orbit": "3DORBIT",
+}
 #: Seconds within which a keyboard context-menu event follows the Shift+F10
 #: that already asked for the menu.
 MENU_KEY_ECHO = 0.5
@@ -802,7 +829,7 @@ class Viewport(QWidget):
         self._turn = None
         self._orbit_at = at
         self._control_hover = None
-        QToolTip.hideText()
+        self._hide_tips()
         self._set_hover(None)
         self._move_crosshair(None)
         self.setCursor(orbit_cursor(self.devicePixelRatioF()))
@@ -1425,6 +1452,7 @@ class Viewport(QWidget):
         if event.button() == Qt.MouseButton.LeftButton:
             found = self.control_at(event.position())
             if found is not None:
+                self._hide_tips()
                 if found.target[0] in ("view", "look"):
                     # The cube: its view when let go here, an orbit if dragged.
                     self._cube_press = (event.position(), found)
@@ -1439,7 +1467,7 @@ class Viewport(QWidget):
             if self._zooming:
                 self._zoom_from = event.position()
                 self._control_hover = None
-                QToolTip.hideText()
+                self._hide_tips()
                 self._set_hover(None)
                 self._move_crosshair(None)
                 event.accept()
@@ -1827,6 +1855,7 @@ class Viewport(QWidget):
     def leaveEvent(self, event: object) -> None:  # noqa: N802 (Qt API)
         if self._control_hover is not None:
             self._control_hover = None
+            self._hide_tips()
             self.update()
         self._acquire_timer.stop()
         self._pending = None
@@ -2583,21 +2612,41 @@ class Viewport(QWidget):
             was = self._control_hover
             self._control_hover = target
             self.update()
+            self._hide_tips()
             if target is None:
-                QToolTip.hideText()
                 if was is not None:
                     self.setCursor(self._rest_cursor())
             else:
                 self.setCursor(Qt.CursorShape.ArrowCursor)
-                if found is not None and found.tip:
-                    QToolTip.showText(self.mapToGlobal(position.toPoint()), found.tip, self)
-                else:
-                    QToolTip.hideText()
+                if found is not None:
+                    self._show_tip(found, position)
         if found is None:
             return False
         self._move_crosshair(None)
         self._set_hover(None)
         return True
+
+    def _show_tip(self, found: Hit, position: QPointF) -> None:
+        """The hovered control's name: for a button of the navigation bar,
+        its help popup, at the bar's left (ADR 0067 D2)."""
+        key = NAVIGATION_HELP.get(str(found.target[0]))
+        if key is None:
+            if found.tip:
+                QToolTip.showText(self.mapToGlobal(position.toPoint()), found.tip, self)
+            return
+        xs, ys = zip(*found.polygon, strict=True)
+        # Clear of the bar's frame, round the buttons.
+        corner = QPointF(min(xs) - BAR_PADDING, min(ys)).toPoint()
+        size = QSize(round(max(xs) - min(xs) + 2 * BAR_PADDING), round(max(ys) - min(ys)))
+        help_popups().offer(
+            self,
+            lambda: help_for(key, name=found.tip),
+            lambda: (QRect(self.mapToGlobal(corner), size), Side.LEFT),
+        )
+
+    def _hide_tips(self) -> None:
+        QToolTip.hideText()
+        help_popups().withdraw(self)
 
     def _activate(self, found: Hit) -> None:
         """Does what a click on a control asks."""

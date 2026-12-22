@@ -28,6 +28,7 @@ from arqstudiocad.tracking import PolarSettings
 from arqstudiocad.ui.command_icons import drafting_icon
 from arqstudiocad.ui.custom_mark import MarkedMenu
 from arqstudiocad.ui.event_bridge import QtEventBridge
+from arqstudiocad.ui.help_popup import Side, explain
 from arqstudiocad.ui.number_format import number_locale
 from arqstudiocad.ui.panel_style import toggle_focus_style
 from arqstudiocad.ui.popup import popup
@@ -129,6 +130,10 @@ class DraftingBar(QWidget):
             button.setIconSize(QSize(18, 18))
             # On: the selection focus, as a ribbon toggle's (ADR 0025 D2).
             button.setStyleSheet(toggle_focus_style())
+        explain(self.osnap_button, "status:OSNAP", Side.ABOVE)
+        explain(self.otrack_button, "status:OTRACK", Side.ABOVE)
+        explain(self.polar_button, "status:POLAR", Side.ABOVE)
+        explain(self.ortho_button, "status:ORTHO", Side.ABOVE)
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -304,6 +309,7 @@ class DrawingSwitch(QWidget):
         self.button.setIconSize(QSize(18, 18))
         # On: the selection focus, as the other switches.
         self.button.setStyleSheet(toggle_focus_style())
+        explain(self.button, f"status:{self.NAME}", Side.ABOVE)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.button)
@@ -521,6 +527,7 @@ class LineweightSwitch(QWidget):
         self.button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
         # On: the selection focus, as the other switches.
         self.button.setStyleSheet(toggle_focus_style())
+        explain(self.button, f"status:{self.NAME}", Side.ABOVE)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.button)
@@ -577,6 +584,7 @@ class TransparencySwitch(QWidget):
         self.button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
         # On: the selection focus, as the other switches.
         self.button.setStyleSheet(toggle_focus_style())
+        explain(self.button, f"status:{self.NAME}", Side.ABOVE)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.button)
@@ -626,6 +634,7 @@ class DynamicInputSwitch(QWidget):
         self.button.setIconSize(QSize(18, 18))
         # On: the selection focus, as the other switches.
         self.button.setStyleSheet(toggle_focus_style())
+        explain(self.button, f"status:{self.NAME}", Side.ABOVE)
         self.menu = QMenu(self)
         self.menu.setObjectName("dynamic_input_menu")
         self.settings_action = self.menu.addAction("")

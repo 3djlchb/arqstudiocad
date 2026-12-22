@@ -1,6 +1,6 @@
 //! Tests of transactions, groups and undo/redo (a submodule of `history`).
 
-use arq_document::{Entity, EntityId, Layer, LayerId};
+use arq_document::{BoundaryKind, Entity, EntityId, Layer, LayerId};
 use arq_geometry::{Point2, Vector2};
 
 use super::*;
@@ -736,6 +736,39 @@ fn region_and_delobj_are_one_step_each_and_undone_whole() {
     cad.undo().unwrap();
     assert_eq!(cad_count(&cad), before, "the lines back, the region gone");
     assert!(sides.iter().all(|&id| cad.document().entity(id).is_some()));
+}
+
+#[test]
+fn boundary_is_one_step_and_a_point_outside_makes_nothing() {
+    let mut cad = CadDocument::new();
+    let p = |x, y| Point2::new(x, y).unwrap();
+    let mut sides = Vec::new();
+    for (a, b) in [
+        ((-1.0, 0.0), (3.0, 0.0)),
+        ((-1.0, 2.0), (3.0, 2.0)),
+        ((0.0, -1.0), (0.0, 3.0)),
+        ((2.0, -1.0), (2.0, 3.0)),
+    ] {
+        sides.push(cad.add_line(p(a.0, a.1), p(b.0, b.1)).unwrap().0);
+    }
+    let before = cad_count(&cad);
+    assert!(
+        cad.make_boundaries(
+            &[p(1.0, 1.0), p(9.0, 9.0)],
+            &sides,
+            true,
+            BoundaryKind::Polyline
+        )
+        .is_err()
+    );
+    assert_eq!(cad_count(&cad), before, "refused whole");
+    let (made, changes) = cad
+        .make_boundaries(&[p(1.0, 1.0)], &sides, true, BoundaryKind::Polyline)
+        .unwrap();
+    assert_eq!(changes.created(), made.as_slice());
+    assert_eq!(cad.undo_names().last().copied(), Some("BOUNDARY"));
+    cad.undo().unwrap();
+    assert_eq!(cad_count(&cad), before);
 }
 
 fn cad_count(cad: &CadDocument) -> usize {

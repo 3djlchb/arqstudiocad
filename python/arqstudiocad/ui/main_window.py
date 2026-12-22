@@ -121,6 +121,7 @@ from arqstudiocad.ui.auto_hide import AutoHide
 from arqstudiocad.ui.background import GRAPHICS_WORKERS, QtWorker
 from arqstudiocad.ui.blocks_panel import BlocksPanel
 from arqstudiocad.ui.budget_panel import BudgetPanel
+from arqstudiocad.ui.command_help import set_help_key
 from arqstudiocad.ui.command_icons import (
     command_icon,
     palette_icon,
@@ -141,6 +142,7 @@ from arqstudiocad.ui.drafting_bar import (
     TransparencySwitch,
 )
 from arqstudiocad.ui.event_bridge import QtEventBridge
+from arqstudiocad.ui.help_popup import describe_all, explain
 from arqstudiocad.ui.history_panel import HistoryPanel
 from arqstudiocad.ui.interface_font import InterfaceFont
 from arqstudiocad.ui.layers_panel import LayersPanel
@@ -660,6 +662,7 @@ class MainWindow(QMainWindow):
         self.start_page_button.setFixedSize(26, 23)
         self.start_page_button.setIconSize(QSize(16, 16))
         self.start_page_button.clicked.connect(lambda: self.command_actions.run("STARTPAGE"))
+        explain(self.start_page_button, "STARTPAGE")
         self._start_page_place = self.tabs_strip.addWidget(self.start_page_button)
         self.tabs_strip.addWidget(self.tabs.bar)
         #: The window has opened on its first tab: from then on the strip
@@ -686,6 +689,7 @@ class MainWindow(QMainWindow):
         recent_panel.browse_requested.connect(self._browse_for)
         self.recent_button = DropDownAction(self.recent_popup, self)
         self.recent_button.setObjectName("action_recent_files_button")
+        set_help_key(self.recent_button, RECENT_FILES_BUTTON)
         #: What a toolbar the user edits can hold: the commands, and the
         #: quick access toolbar's Recent Files.
         self.toolbar_actions: dict[str, QAction] = {
@@ -992,7 +996,9 @@ class MainWindow(QMainWindow):
         self._point_menu.addSeparator()
         for name in ("DIVIDE", "MEASURE"):
             self._point_menu.addAction(self.command_actions[name])
-        # AutoCAD's Draw > Region, after the points (ADR 0066 D4).
+        # AutoCAD's Draw > Boundary and Region, after the points (ADR 0066
+        # D4, D5).
+        self._draw_menu.addAction(self.command_actions["BOUNDARY"])
         self._draw_menu.addAction(self.command_actions["REGION"])
         self._modify_menu = menu_bar.addMenu("")
         for name in (
@@ -1176,6 +1182,7 @@ class MainWindow(QMainWindow):
     def _on_language_changed(self, event: LanguageChanged) -> None:
         self._qt_translations.apply(event.code)
         self.retranslate()
+        describe_all(self)
 
     def show_panel(self, name: str) -> bool:
         """Shows and raises the panel called ``name``, for commands such as

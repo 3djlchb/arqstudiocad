@@ -41,6 +41,10 @@ list, with that item's icon and name:
 
 Two buttons with the same list share what they remember.
 
+*Amended 2026-12-22 ([ADR 0067](0067-ribbon-names-and-help-popups.md)
+D1): a small button, its list and a group's panel show icons without their
+names; a large button and its list keep them.*
+
 What the buttons remember is kept between sessions, with the workspace's
 ribbon settings, as the tab order is (ADR 0049 D8). A drawing does not
 carry it (maintainer, 2026-12-15).

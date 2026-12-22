@@ -40,11 +40,11 @@ DRAW_COMMANDS = ["LINE", "PLINE", "RECTANG", "CIRCLE", "ARC", "ELLIPSE", "SPLINE
 #: Drawn as the Draw group's, though no buttons of its toolbar.
 POINT_STYLE = "PTYPE"
 MARKING = ("DIVIDE", "MEASURE")
-#: In the same slide-out panel (ADR 0066 D4).
-REGION = "REGION"
+#: In the same slide-out panel (ADR 0066 D4, D5).
+PANEL = ("BOUNDARY", "REGION")
 
 
-@pytest.mark.parametrize("command", [*DRAW_COMMANDS, POINT_STYLE, *MARKING, REGION])
+@pytest.mark.parametrize("command", [*DRAW_COMMANDS, POINT_STYLE, *MARKING, *PANEL])
 def test_the_draw_commands_have_16_and_32_px_artwork_in_both_themes(
     qtbot: QtBot, command: str
 ) -> None:
@@ -72,7 +72,7 @@ STROKE = {"dark": "#D4D7DC", "light": "#3D434B"}
 METRICS = {16: (2.25, 2.5), 32: (1.5, 2.0)}
 
 
-@pytest.mark.parametrize("command", [*DRAW_COMMANDS, POINT_STYLE, *MARKING, REGION])
+@pytest.mark.parametrize("command", [*DRAW_COMMANDS, POINT_STYLE, *MARKING, *PANEL])
 def test_the_draw_icons_follow_the_house_style(command: str) -> None:
     for theme in THEMES:
         for size, path in draw_icon_files(command, theme).items():
@@ -83,7 +83,8 @@ def test_the_draw_icons_follow_the_house_style(command: str) -> None:
             filled = [e for e in root if e.get("fill") == "#FF8A1F"]
             dots = [e for e in filled if e.tag.endswith("circle")]
             assert shapes and dots, f"{path.name}: a drawing and its pick points"
-            # A face, REGION's, is the house orange seen through (ADR 0066 D4).
+            # A face, as REGION's and BOUNDARY's, is the house orange seen
+            # through (ADR 0066 D4, D5).
             faces = [e for e in filled if e not in dots]
             assert all(0 < float(f.get("fill-opacity", "1")) < 1 for f in faces), path.name
             width, radius = METRICS[size]

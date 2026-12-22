@@ -5,6 +5,9 @@
   "-BLOCKDATA": [
     "-DATOSBLOQUE"
   ],
+  "-BOUNDARY": [
+    "-CONTORNO"
+  ],
   "-PURGE": [
     "-LIMPIA"
   ],
@@ -54,6 +57,9 @@
   ],
   "BLOCKSPALETTE": [
     "PALETABLOQUES"
+  ],
+  "BOUNDARY": [
+    "CONTORNO"
   ],
   "BOX": [
     "PRISMARECT"

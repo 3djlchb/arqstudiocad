@@ -8,10 +8,11 @@
 use std::collections::BTreeMap;
 
 use arq_document::{
-    AngularDimensionSpec, BlockData, BlockDefinition, BlockObjects, ChainedDimensionSpec,
-    ChangeSet, ClashChoice, Color, Combined, Currencies, DimensionProperty, DimensionSpec,
-    Document, DocumentError, Entity, EntityId, Extruded, LayerId, LinetypeDefinition, MarkWith,
-    MatchSettings, PlanGeometry, PolylineStyle, RadialDimensionSpec, Regions, Revolved, Units,
+    AngularDimensionSpec, BlockData, BlockDefinition, BlockObjects, BoundaryKind,
+    ChainedDimensionSpec, ChangeSet, ClashChoice, Color, Combined, Currencies, DimensionProperty,
+    DimensionSpec, Document, DocumentError, Entity, EntityId, Extruded, LayerId,
+    LinetypeDefinition, MarkWith, MatchSettings, PlanGeometry, PolylineStyle, RadialDimensionSpec,
+    Regions, Revolved, Units,
 };
 use arq_geometry::{
     Arc, Chain, Circle, CrossingArea, Ellipse, Geometry2, GeometryError, JoinPath, Line, Point2,
@@ -1122,6 +1123,22 @@ impl CadDocument {
     /// none when nothing was made.
     pub fn make_regions(&mut self, ids: &[EntityId]) -> CadResult<(Regions, ChangeSet)> {
         self.transact("REGION", |doc| Ok(doc.make_regions(ids)?))
+    }
+
+    /// BOUNDARY (ADR 0066 D5): for each of `points`, the loop around it
+    /// among objects `ids` and, with `islands`, the outlines inside it, each
+    /// a `kind` on the current layer; one undo step. A point in no loop
+    /// makes nothing at all.
+    pub fn make_boundaries(
+        &mut self,
+        points: &[Point2],
+        ids: &[EntityId],
+        islands: bool,
+        kind: BoundaryKind,
+    ) -> CadResult<(Vec<EntityId>, ChangeSet)> {
+        self.transact("BOUNDARY", |doc| {
+            Ok(doc.make_boundaries(points, ids, islands, kind)?)
+        })
     }
 
     /// Sets DELOBJ: whether REGION and EXTRUDE erase the objects they are

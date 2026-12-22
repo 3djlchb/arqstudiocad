@@ -58,7 +58,7 @@ tests together.
 | Gap between rows | 2 px | `ribbon.ROW_GAP` |
 | Large button | 32 px icon over the name, three rows high (70 px) | `command_icons.LARGE_ICON`, `ribbon.LARGE_HEIGHT` |
 | Large button's name | two words or more on two lines, broken where the longer line is shortest, so the button is as wide as that line (maintainer, 2026-12-10); the icon at the same height in every large button; with a list, the arrow after the name, a split button's icon running it and its name opening the list | `ribbon.two_lines`, `ribbon.LargeButton` |
-| Small button | 16 px icon beside the name, one row | `command_icons.SMALL_ICON` |
+| Small button | 16 px icon beside the name, one row; the icon alone once [ADR 0067](0067-ribbon-names-and-help-popups.md) is built (maintainer, 2026-12-22) | `command_icons.SMALL_ICON` |
 | Small buttons | fill columns of three, top to bottom; a large button after small ones starts its own column | `RibbonGroupWidget` |
 | Which buttons are large | each group's `large` set, as data | `workspaces.RibbonGroup.large` |
 | Classic toolbars | 16 px icons, as AutoCAD's | `workspace_switcher` |
@@ -69,7 +69,8 @@ What ADR 0015 already decided still holds:
   command;
 - folding the ribbon by double-clicking a tab;
 - a tab wider than the window scrolls sideways;
-- a button's name as its tooltip and accessible name.
+- a button's name as its tooltip and accessible name (the tooltip becomes
+  the help popup of ADR 0067 D2).
 
 The Home tab's groups follow Open CAD Studio's order (brief §4).
 

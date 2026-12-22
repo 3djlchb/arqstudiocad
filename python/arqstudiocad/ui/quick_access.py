@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 from arqstudiocad.i18n import tr
 from arqstudiocad.paths import icons_dir
 from arqstudiocad.ui.command_icons import SMALL_ICON
+from arqstudiocad.ui.help_popup import explain, explain_action
 from arqstudiocad.ui.theme import Theme
 from arqstudiocad.workspaces import QUICK_ACCESS, ToolbarItems
 
@@ -74,6 +75,7 @@ class QuickAccessToolbar(QToolBar):
         self.customize_button.setObjectName("quick_access_customize")
         self.customize_button.setAutoRaise(True)
         self.customize_button.clicked.connect(self._open_menu)
+        explain(self.customize_button, "menu:customize_quick_access")
         self._customize = self.addWidget(self.customize_button)
         self.set_items(QUICK_ACCESS)
         self._menu_bar_shown = True
@@ -93,6 +95,7 @@ class QuickAccessToolbar(QToolBar):
             elif name in self._actions:
                 action = self._actions[name]
                 self.insertAction(self._customize, action)
+                explain_action(self.widgetForAction(action), action)
                 self._shown.append(action)
         self.items = tuple(items)
 
