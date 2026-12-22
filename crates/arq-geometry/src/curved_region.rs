@@ -993,7 +993,62 @@ fn crossings(a: &Trim, b: &Trim, o: P, t: f64) -> Vec<(f64, f64)> {
             found.push((s, u));
         }
     }
+    // Two trims that barely overlap cross twice, closer together than a
+    // sampling step: every seed then finds the same crossing. Its partner,
+    // where the two curves meet again, is sought from their angle and
+    // curvatures there.
+    for i in 0..found.len() {
+        let (s, u) = found[i];
+        let Some((s, u)) = partner(a, b, (s, u), o, t) else {
+            continue;
+        };
+        if found
+            .iter()
+            .any(|&(s2, _)| dist(a.at(s, o), a.at(s2, o)) <= t)
+            || along(a, b, s, o, t)
+        {
+            continue;
+        }
+        found.push((s, u));
+    }
     found
+}
+
+/// The crossing of `a` and `b` next to their crossing `(s, u)`, found by
+/// Newton's method from [`partner_seed`]'s estimate. `None` when there is
+/// no estimate or the method does not meet.
+fn partner(a: &Trim, b: &Trim, (s, u): (f64, f64), o: P, t: f64) -> Option<(f64, f64)> {
+    refine(a, b, partner_seed(a, b, (s, u))?, o, t)
+}
+
+/// Where `a` and `b` meet again, near their crossing `(s, u)`, when they
+/// meet there at a shallow angle and curve apart: following the common
+/// tangent an arc length `x`, they meet where their angle, `φ`, is taken up
+/// by their curvatures, `x ≈ 2φ / (κa − κb)`. `None` when the angle is not
+/// shallow, the curves bend alike, or the estimate is past a trim's end
+/// (past a closed trim's seam, the seeds from its other end find it).
+fn partner_seed(a: &Trim, b: &Trim, (s, u): (f64, f64)) -> Option<(f64, f64)> {
+    // Beyond this angle the sampling sees the two crossings apart.
+    const SHALLOW: f64 = 0.5;
+    let (da, mut db) = (a.derivative(s), b.derivative(u));
+    let (speed_a, speed_b) = (da[0].hypot(da[1]), db[0].hypot(db[1]));
+    if speed_a == 0.0 || speed_b == 0.0 {
+        return None;
+    }
+    // `b` followed the way `a` runs, its curvature with it.
+    let way = if dot(da, db) < 0.0 { -1.0 } else { 1.0 };
+    db = [db[0] * way, db[1] * way];
+    let phi = turn(da, db);
+    if phi.abs() > SHALLOW {
+        return None;
+    }
+    let bend = curvature_at(a, s) - way * curvature_at(b, u);
+    if bend.abs() <= 1e-12 {
+        return None;
+    }
+    let x = 2.0 * phi / bend;
+    let seed = (s + x / speed_a, u + way * x / speed_b);
+    ((0.0..=1.0).contains(&seed.0) && (0.0..=1.0).contains(&seed.1)).then_some(seed)
 }
 
 /// Newton's method on `a(s) = b(u)` from `seed`, damped and kept in the
@@ -1263,6 +1318,19 @@ fn closest_on_segments(a: P, b: P, c: P, d: P) -> (f64, f64) {
         t = ((uv * s + vw) / vv).clamp(0.0, 1.0);
     }
     (s, t)
+}
+
+/// The signed curvature of `trim` at `s`, positive to the left.
+fn curvature_at(trim: &Trim, s: f64) -> f64 {
+    let h = 1e-4;
+    let (s0, s1) = if s + h <= 1.0 { (s, s + h) } else { (s - h, s) };
+    let (d, d1) = (trim.derivative(s0), trim.derivative(s1));
+    let dd = [(d1[0] - d[0]) / h, (d1[1] - d[1]) / h];
+    let speed = d[0].hypot(d[1]);
+    if speed == 0.0 {
+        return 0.0;
+    }
+    (d[0] * dd[1] - d[1] * dd[0]) / speed.powi(3)
 }
 
 /// The signed curvature of `trim` where it starts, positive to the left.
