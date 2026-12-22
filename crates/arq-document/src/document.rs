@@ -11,6 +11,7 @@ use crate::error::{DocumentError, DocumentResult};
 use crate::format::FileFormat;
 use crate::inventory::Loss;
 use crate::reading::Recovery;
+use crate::thumbnail::Thumbnail;
 
 /// One drawing.
 ///
@@ -191,11 +192,17 @@ impl Document {
     /// named it ([`set_writer`](crate::set_writer)), whoever made the
     /// drawing: the file is saved by us (ADR 0045).
     pub fn to_dwg_bytes(&self) -> DocumentResult<Vec<u8>> {
+        self.dwg_bytes(None)
+    }
+
+    /// [`to_dwg_bytes`](Self::to_dwg_bytes), keeping `thumbnail` as the
+    /// file's preview in place of the one the drawing holds.
+    fn dwg_bytes(&self, thumbnail: Option<&Thumbnail>) -> DocumentResult<Vec<u8>> {
         let old = matches!(self.cad.version, DxfVersion::AC1009 | DxfVersion::Unknown);
         let writer = crate::producer::writer();
         // Named ours when made or read: written as it is, no copy.
         let named = writer.is_none() || self.cad.app_info == writer;
-        if !old && named {
+        if !old && named && thumbnail.is_none() {
             return Ok(DwgWriter::write_to_vec(&self.cad)?);
         }
         // A cheap copy: entities are shared `Arc`s (see `snapshot`).
@@ -205,6 +212,9 @@ impl Document {
         }
         if writer.is_some() {
             saved.app_info = writer;
+        }
+        if let Some(thumbnail) = thumbnail {
+            saved.preview = Some(thumbnail.to_codec());
         }
         Ok(DwgWriter::write_to_vec(&saved)?)
     }
@@ -236,11 +246,24 @@ impl Document {
         path: impl AsRef<Path>,
         accepted: impl Fn(&Loss) -> bool,
     ) -> DocumentResult<()> {
+        self.save_with_thumbnail(path, accepted, None)
+    }
+
+    /// Like [`save_accepting`](Self::save_accepting), a DWG keeping
+    /// `thumbnail` as its preview (ADR 0063 D5), drawn by the application
+    /// in [`thumbnail_format`](Self::thumbnail_format); a DXF keeps none.
+    /// Without one, the preview the drawing holds is kept.
+    pub fn save_with_thumbnail(
+        &self,
+        path: impl AsRef<Path>,
+        accepted: impl Fn(&Loss) -> bool,
+        thumbnail: Option<&Thumbnail>,
+    ) -> DocumentResult<()> {
         let path = path.as_ref();
         let format = format_of(path)?;
         #[allow(unused_mut)] // changed only by the tests' fault injection
         let mut bytes = match format {
-            FileFormat::Dwg => self.to_dwg_bytes()?,
+            FileFormat::Dwg => self.dwg_bytes(thumbnail)?,
             FileFormat::Dxf => self.to_dxf_bytes()?,
         };
         #[cfg(any(test, feature = "test-support"))]

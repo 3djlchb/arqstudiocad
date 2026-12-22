@@ -38,6 +38,7 @@ mod retained;
 mod scene;
 mod shade;
 mod shade_cpu;
+mod thumbnail;
 mod view;
 
 pub use aci::{aci_rgb, aci_rgb_on, luminance};
@@ -60,6 +61,7 @@ pub use outline::{
 pub use overlay::{Overlay, OverlayItem, OverlayLabel};
 pub use raster::{Image, Style, preview, render, render_over};
 pub use scene::Scene;
+pub use thumbnail::{BMP_SIZE, PNG_SIZE, dib, png, thumbnail};
 pub use view::{Direction, Projection, View};
 /// The wgpu the renderer is built on, for the boundary that makes surfaces.
 pub use wgpu;

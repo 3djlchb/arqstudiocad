@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use arq_document::ChangeSet;
+use arq_document::{Document, FileFormat, Thumbnail};
 
 use crate::error::{CadError, CadResult};
 use crate::history::{CadDocument, Snapshot};
@@ -167,6 +168,18 @@ impl CadApplication {
     /// the file's name and path and is unmodified (unless it changed while
     /// the file was being written).
     pub fn save_document(&self, id: DocumentId, path: impl AsRef<Path>) -> CadResult<()> {
+        self.save_document_with(id, path, |_| None)
+    }
+
+    /// Like [`save_document`](Self::save_document), a DWG keeping the
+    /// preview `thumbnail` draws from the drawing being saved (ADR 0063
+    /// D5), outside the document's lock; `None` keeps the one it holds.
+    pub fn save_document_with(
+        &self,
+        id: DocumentId,
+        path: impl AsRef<Path>,
+        thumbnail: impl FnOnce(&Document) -> Option<Thumbnail>,
+    ) -> CadResult<()> {
         let path = path.as_ref();
         let shared = self.shared(id)?;
         let (snapshot, accepted) = {
@@ -176,7 +189,16 @@ impl CadApplication {
             }
             (open.cad.snapshot(), open.accepted_losses.clone())
         };
-        snapshot.save_accepting(path, |loss| accepted.contains(loss.kind()))?;
+        let thumbnail = if FileFormat::from_path(path) == Some(FileFormat::Dwg) {
+            thumbnail(snapshot.document())
+        } else {
+            None
+        };
+        snapshot.save_with_thumbnail(
+            path,
+            |loss| accepted.contains(loss.kind()),
+            thumbnail.as_ref(),
+        )?;
         let mut open = lock(id, &shared)?;
         open.cad.mark_saved(&snapshot);
         open.name = file_name(path);

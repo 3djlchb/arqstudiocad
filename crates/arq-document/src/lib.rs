@@ -81,6 +81,7 @@ mod table_style_verify;
 mod test_dxf;
 mod text_layout;
 mod text_styles;
+mod thumbnail;
 mod tiled_viewports;
 mod translate;
 mod transparency;
@@ -133,6 +134,7 @@ pub use revolving::{Revolved, Unrevolved};
 pub use solid::Untranslated;
 pub use text_layout::text_strokes;
 pub use text_styles::{MAX_OBLIQUE, STANDARD, TextStyle, WIDTH_FACTOR_RANGE};
+pub use thumbnail::{Thumbnail, ThumbnailFormat};
 pub use tiled_viewports::{TiledViewport, ViewportLayout};
 pub use transparency::{MAX_TRANSPARENCY_PERCENT, Transparency, TransparencySetting};
 pub use units::{

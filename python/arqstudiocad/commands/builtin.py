@@ -189,10 +189,15 @@ def _save_to(
 ) -> Generator[Prompt | Background, Any, bool]:
     """Saves to ``path``; False if the user chose to save elsewhere instead
     (that save reported itself)."""
+    # The preview's look is the window's, read here, not in the worker.
+    look = ctx.session.preview_look(document)
     while True:
         # The core saves a snapshot taken when it starts: drawing may go on.
         try:
-            yield ctx.background(lambda: document.save(path), tr("Saving {name}…", name=path.name))
+            yield ctx.background(
+                lambda: ctx.session.write(document, path, look),
+                tr("Saving {name}…", name=path.name),
+            )
         except OverwritesDamagedError:
             # The drawing was recovered from this very file: replacing it is
             # the user's decision (ADR 0017 D5.1).

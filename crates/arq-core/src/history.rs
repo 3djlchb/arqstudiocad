@@ -472,6 +472,17 @@ impl Snapshot {
     ) -> CadResult<()> {
         Ok(self.doc.save_accepting(path, accepted)?)
     }
+
+    /// Like [`save_accepting`](Self::save_accepting), a DWG keeping
+    /// `thumbnail` as its preview (ADR 0063 D5).
+    pub fn save_with_thumbnail(
+        &self,
+        path: impl AsRef<Path>,
+        accepted: impl Fn(&arq_document::Loss) -> bool,
+        thumbnail: Option<&arq_document::Thumbnail>,
+    ) -> CadResult<()> {
+        Ok(self.doc.save_with_thumbnail(path, accepted, thumbnail)?)
+    }
 }
 
 impl Default for CadDocument {

@@ -179,7 +179,35 @@ anew.
    - Apart from the board: the application's own icon, What's New disabled
      until the release notes exist (D2), New Drawing without its ▾ (D2),
      and "Thumbnail" for the list's first heading.
-3. Writing the preview on save (D5).
+3. Writing the preview on save (D5). *Built (2026-12-22):*
+   - **The form** (maintainer, 2026-12-22): AutoCAD's for the version
+     saved (ADR 0045): a 24-bit DIB of AutoCAD's own size, 180 × 120, up
+     to 2010; a PNG of 360 × 240 from 2013 on (and for an R12 or
+     unknown drawing, saved as 2018). D5 said PNG for every version.
+   - **The look** (maintainer, 2026-12-22): the drawing's current
+     viewport's background, view and visual style, as it draws them
+     (`arq_render::thumbnail`, the CPU raster of the viewport's scene). A
+     custom view draws the plan. Without a window (scripts, tests),
+     AutoCAD's dark background, the plan, in wireframe
+     (`session.DEFAULT_PREVIEW_LOOK`).
+   - **Where:** the window gives the look (`Session.preview_look`), read
+     on the GUI thread before the save goes to its worker; `arq-python`
+     draws the image from the snapshot being saved, outside the
+     document's lock, and `Document::save_with_thumbnail` writes it in
+     place of the one the drawing held. A DXF keeps none; an empty model
+     space keeps none. `CadDocument.save(path)` without `preview` keeps the
+     preview the file was read with, as before.
+   - **A new dependency:** the PNG encoder, the `png` crate (and its
+     `fdeflate`) through tiny-skia's own `png-format` feature (tiny-skia is
+     already the CPU raster). By the rule for new technologies (master plan §16): it gives
+     the form AutoCAD writes from 2013; it stays in `arq-render`, the
+     document crates untouched; MIT or Apache-2.0; the image-rs project's
+     encoder, maintained and tested; replaceable by any PNG encoder behind
+     `arq_render::png`.
+   - **The cost:** drawing the preview adds 6 to 18 % to a save on the
+     development machine (22.5 → 26.3 ms for a small 2013 drawing,
+     228.6 → 270.0 ms for 100,000 lines); the reference machine's report
+     times "save DWG with preview" beside "save DWG".
 4. The manual, videos and references as each one exists (D4).
 
 ## Open questions

@@ -97,6 +97,7 @@ pub use arq_document::{
     RadialDimensionSpec,
 };
 pub use arq_document::{DependencyGraph, DependencyGraphError, DependencyNode};
+pub use arq_document::{Thumbnail, ThumbnailFormat};
 pub use arq_geometry::snap::{SnapKind, SnapPoint};
 pub use error::{CadError, CadResult};
 pub use history::{CadDocument, Snapshot};
