@@ -15,12 +15,13 @@ import logging
 import threading
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
 from arqstudiocad.core import CadBounds2, CadChangeSet, CadGridSnap, CadUnits
 from arqstudiocad.dimensions import AngularShape, ChainShape, DimensionShape, RadialShape
+from arqstudiocad.dynamic_input import DynamicInput
 from arqstudiocad.splines import SplineShape
 from arqstudiocad.tracking import PolarSettings
 
@@ -352,8 +353,8 @@ class CommandPrompt(Event):
 class DraftingChanged(Event):
     """The running object snaps (on and which, by AutoCAD's key), ORTHO,
     object snap tracking or polar tracking (on, and its angles), the snap's
-    type or PolarSnap's distance changed (ADR 0016 D5, milestones 02.17 and
-    02.18)."""
+    type, PolarSnap's distance or Dynamic Input's settings changed (ADR
+    0016 D5, milestones 02.17 and 02.18, ADR 0062)."""
 
     osnap: bool
     snaps: tuple[str, ...]
@@ -365,6 +366,8 @@ class DraftingChanged(Event):
     snap_type: str = "grid"
     #: POLARDIST: PolarSnap's increment; 0, the snap's X spacing.
     polar_distance: float = 0.0
+    #: DYNMODE, DYNPICOORDS and DYNPIFORMAT.
+    dynamic_input: DynamicInput = field(default_factory=DynamicInput)
 
 
 @dataclass(frozen=True, slots=True)

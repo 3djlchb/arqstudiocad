@@ -1,14 +1,16 @@
 """How points are picked: running object snaps, ORTHO, polar tracking, the
-snap's type and PolarSnap's distance, the cursor (ADR 0016 D5, milestones
-02.17 and 02.18). The snap itself, on or off, its spacing and style, is
-the drawing's (:class:`~arqstudiocad.core.CadGridSnap`). No Qt: the status bar, the viewport
-and the commands share it through the session, and every change is a
-``DraftingChanged`` event.
+snap's type and PolarSnap's distance, Dynamic Input (ADR 0062), the cursor
+(ADR 0016 D5, milestones 02.17 and 02.18). The snap itself, on or off, its
+spacing and style, is the drawing's
+(:class:`~arqstudiocad.core.CadGridSnap`). No Qt: the status bar, the
+viewport and the commands share it through the session, and every change
+is a ``DraftingChanged`` event.
 """
 
 import math
 from dataclasses import replace
 
+from arqstudiocad.dynamic_input import DynamicInput
 from arqstudiocad.events import DraftingChanged, EventBus
 from arqstudiocad.points import DEFAULT_SNAPS, NO_SNAP, SNAP_KEYS, Point
 from arqstudiocad.snapping import SNAP_TYPES, SnapType
@@ -36,6 +38,7 @@ class Drafting:
         self._polar_settings = PolarSettings(DEFAULT_POLAR_INCREMENT)
         self._snap_type: SnapType = "grid"
         self._polar_distance = 0.0
+        self._dynamic_input = DynamicInput()
         #: Where the cursor is, in world coordinates: the direction of a
         #: distance typed alone (direct distance entry).
         self.cursor: Point | None = None
@@ -111,6 +114,17 @@ class Drafting:
             raise ValueError(f"polar distance out of range: {distance!r}")
         if distance != self._polar_distance:
             self._polar_distance = distance
+            self._publish()
+
+    @property
+    def dynamic_input(self) -> DynamicInput:
+        """Dynamic Input's settings (DYNMODE, DYNPICOORDS, DYNPIFORMAT, ADR
+        0062 D1): on at first, next points relative and polar."""
+        return self._dynamic_input
+
+    def set_dynamic_input(self, settings: DynamicInput) -> None:
+        if settings != self._dynamic_input:
+            self._dynamic_input = settings
             self._publish()
 
     def tracking(self, snaps: tuple[str, ...] | None = None) -> tuple[bool, bool, bool]:
@@ -210,6 +224,7 @@ class Drafting:
                 self._polar_settings,
                 self._snap_type,
                 self._polar_distance,
+                self._dynamic_input,
             )
         )
 

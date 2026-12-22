@@ -128,6 +128,7 @@ from arqstudiocad.core import (
     InvalidGeometryError,
 )
 from arqstudiocad.drafting import Drafting
+from arqstudiocad.dynamic_input import DynamicInput, PointerInput, live_values
 from arqstudiocad.events import Drag
 from arqstudiocad.i18n import tr
 from arqstudiocad.points import TRACKING_SNAPS, Point, ortho
@@ -167,6 +168,7 @@ from arqstudiocad.ui.overlay import (
     to_core,
 )
 from arqstudiocad.ui.overlay import paint as paint_overlay
+from arqstudiocad.ui.pointer_fields import pointer_field_items
 from arqstudiocad.ui.view_cube import PRESET_DIRECTIONS, Controls, Hit, State, Target
 from arqstudiocad.ui.view_cube import controls as navigation_controls
 from arqstudiocad.ui.view_cube import hit as control_hit
@@ -395,6 +397,9 @@ class Viewport(QWidget):
     entity_path_picked = Signal(object, bool, bool)
     #: A key typed in the viewport, for the command line (a ``QKeyEvent``).
     key_typed = Signal(object)
+    #: Pointer input's answer, the text the command line is given as if
+    #: typed there (ADR 0062 D4).
+    point_typed = Signal(str)
     #: A grip was clicked (a ``CadGrip``): it should be edited.
     grip_clicked = Signal(object)
     #: A block dragged from the Blocks palette came over the drawing (its
@@ -500,6 +505,10 @@ class Viewport(QWidget):
         self._target3: tuple[float, float, float] | None = None
         self._snap3: SpatialSnap | None = None
         self._asking = False
+        # Pointer input's fields at the point prompt (ADR 0062), made when
+        # Dynamic Input is on, with the settings they were made with.
+        self._pointer: PointerInput | None = None
+        self._pointer_settings: DynamicInput | None = None
         self._picking_entity = False  # an entity prompt: a click picks one object
         self._multiple_entities = False
         # Objects are being selected for a command: the pick box alone.
@@ -1028,8 +1037,59 @@ class Viewport(QWidget):
         self._target = self._snap = self._snapped = None
         self._snaps = self._quick = ()
         self._snap_index, self._every = 0, None
+        self._pointer = None
         self._set_hover(None)
         self.update()
+
+    @property
+    def pointer_input(self) -> PointerInput | None:
+        """Pointer input's fields, while a point prompt takes them: Dynamic
+        Input's pointer part on, a 2D prompt, the plan seen (3D views are
+        left for later, ADR 0062). Made again, empty, when the settings
+        changed and nothing is typed."""
+        settings = self.drafting.dynamic_input if self.drafting is not None else None
+        if not (self._asking and not self._spatial and self.in_plan) or settings is None:
+            return None
+        if not settings.pointer:
+            self._pointer = None
+            return None
+        pointer = self._pointer
+        if pointer is None or (settings != self._pointer_settings and not pointer.typing):
+            pointer = self._pointer = PointerInput(settings, first=self._base is None)
+            self._pointer_settings = settings
+        return pointer
+
+    def _pointer_live(self, pointer: PointerInput) -> tuple[str, str]:
+        """The cursor's values in the fields; zeros with no point under it."""
+        point = self._target if self._target is not None else (self._base or (0.0, 0.0))
+        return live_values(pointer, point, self._base, self.document.units)
+
+    def _type_pointer(self, event: QKeyEvent) -> bool:
+        """A key for pointer input's fields (ADR 0062 D2): typed into them,
+        Enter or Space answering with them, Backspace editing them. False
+        when they do not take it: the command line does, as before."""
+        pointer = self.pointer_input
+        if pointer is None:
+            return False
+        key = event.key()
+        if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+            if not pointer.typing:
+                return False
+            # The prompt that follows, or this one asked again for a wrong
+            # answer, starts the fields empty (ask_point).
+            self.point_typed.emit(pointer.answer(self._pointer_live(pointer)))
+            return True
+        if key == Qt.Key.Key_Backspace:
+            taken = pointer.backspace()
+        elif event.modifiers() & (
+            Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier
+        ):
+            return False
+        else:
+            taken = pointer.type(event.text())
+        if taken:
+            self.update()
+        return taken
 
     def end_point(self) -> None:
         """No point, nor object, is asked for any more."""
@@ -1053,6 +1113,7 @@ class Viewport(QWidget):
             self.drafting.polar_toward = None
         self._snaps = self._quick = ()
         self._snap_index, self._every = 0, None
+        self._pointer = None
         if self._asking:
             self._asking, self._base, self._target, self._snap = False, None, None, None
             self._snapped = None
@@ -1208,9 +1269,10 @@ class Viewport(QWidget):
             event.type() == QEvent.Type.KeyPress
             and isinstance(event, QKeyEvent)
             and event.key() in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab)
-            and self.cycle_snap(-1 if event.key() == Qt.Key.Key_Backtab else 1)
+            and self.tab(-1 if event.key() == Qt.Key.Key_Backtab else 1)
         ):
-            # Tab steps through the snaps under the cursor, not the focus.
+            # Tab steps through pointer input's fields once something is
+            # typed, else the snaps under the cursor; never the focus.
             event.accept()
             return True
         return super().event(event)
@@ -1597,10 +1659,14 @@ class Viewport(QWidget):
             event.accept()
             return
         if event.key() == Qt.Key.Key_Escape:
+            self._pointer = None
             self._press = self._band = None
             self._drop_gesture()
             self.update()
             self.escape_pressed.emit()
+            event.accept()
+            return
+        if self._type_pointer(event):
             event.accept()
             return
         if event.text() or event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
@@ -2078,6 +2144,17 @@ class Viewport(QWidget):
     def snaps(self) -> tuple[CadSnap, ...] | tuple[SpatialSnap, ...]:
         """Every object snap under the cursor, at a point prompt."""
         return self._snaps
+
+    def tab(self, step: int = 1) -> bool:
+        """Tab (``step`` 1) or Shift+Tab (-1), as AutoCAD's (ADR 0062 D2):
+        once something is typed in pointer input's fields, the field typed
+        is locked and the next (or the one before) is current; else the
+        next snap under the cursor."""
+        pointer = self.pointer_input
+        if pointer is not None and pointer.tab(step):
+            self.update()
+            return True
+        return self.cycle_snap(step)
 
     def cycle_snap(self, step: int = 1) -> bool:
         """Tab: the next snap under the cursor (the one before for
@@ -2703,6 +2780,21 @@ class Viewport(QWidget):
             self._snap_items(out, self._snap.kind, at)
         elif self._tracked is not None:
             self._tracked_items(out, self._tracked)
+        pointer = self.pointer_input
+        if pointer is not None:
+            if self._tooltip_metrics is None:
+                self._tooltip_metrics = QFontMetricsF(self.font())
+            anchor = self.crosshair_at or at
+            pointer_field_items(
+                out,
+                pointer,
+                self._pointer_live(pointer),
+                (anchor.x(), anchor.y()),
+                (float(self.width()), float(self.height())),
+                self._tooltip_metrics,
+                self.palette(),
+                self.document.units.angle_type == "decimal_degrees",
+            )
 
     def _snap_items(self, out: Overlay, kind: str, at: QPointF) -> None:
         """A snap's marker at ``at`` and its tooltip by the crosshair."""

@@ -1,4 +1,4 @@
-"""Drafting Settings (DSETTINGS), as AutoCAD's, with three of its tabs.
+"""Drafting Settings (DSETTINGS), as AutoCAD's, with four of its tabs.
 
 - **Snap and Grid** (milestone 02.18): the active drawing's snap and grid,
   and the user's snap type and polar distance
@@ -18,6 +18,8 @@
   (F3), whether object snap tracking is (F11), and which snaps, each with
   its AutoSnap marker, in AutoCAD's two columns, with Select All and Clear
   All.
+- **Dynamic Input** (ADR 0062): pointer input on or off, and the next
+  points' format (:mod:`arqstudiocad.ui.dynamic_input_tab`).
 
 OK gives the choice to the session's
 :class:`~arqstudiocad.drafting.Drafting`, and the drawing's snap and grid
@@ -55,6 +57,7 @@ from arqstudiocad.points import SNAP_KEYS
 from arqstudiocad.tracking import MAX_ADDITIONAL, PolarSettings
 from arqstudiocad.ui.app_style import Dropdown
 from arqstudiocad.ui.custom_mark import MarkDelegate
+from arqstudiocad.ui.dynamic_input_tab import DynamicInputTab
 from arqstudiocad.ui.number_format import number_locale, parse_number
 from arqstudiocad.ui.snap_grid_tab import SnapGridTab
 from arqstudiocad.ui.snap_menu import marker_icon
@@ -66,6 +69,7 @@ FIRST_COLUMN = 8
 SNAP_GRID_TAB = "snap_grid"
 POLAR_TAB = "polar"
 OBJECT_SNAP_TAB = "object_snap"
+DYNAMIC_INPUT_TAB = "dynamic_input"
 
 
 def _degrees_text(radians: float) -> str:
@@ -93,9 +97,9 @@ def _degrees_from_text(text: str) -> float | None:
 
 
 class DraftingSettingsDialog(QDialog):
-    """The Snap and Grid, Polar Tracking and Object Snap tabs, set as
-    ``drafting`` and ``grid_snap``, the active drawing's (None with no
-    drawing open), are."""
+    """The Snap and Grid, Polar Tracking, Object Snap and Dynamic Input
+    tabs, set as ``drafting`` and ``grid_snap``, the active drawing's (None
+    with no drawing open), are."""
 
     def __init__(
         self,
@@ -159,7 +163,13 @@ class DraftingSettingsDialog(QDialog):
         self.tabs.addTab(self.snap_grid_page, tr("Snap and Grid"))
         self.tabs.addTab(polar_page, tr("Polar Tracking"))
         self.tabs.addTab(page, tr("Object Snap"))
-        pages = {SNAP_GRID_TAB: self.snap_grid_page, POLAR_TAB: polar_page}
+        self.dynamic_input_page = DynamicInputTab(drafting.dynamic_input)
+        self.tabs.addTab(self.dynamic_input_page, tr("Dynamic Input"))
+        pages = {
+            SNAP_GRID_TAB: self.snap_grid_page,
+            POLAR_TAB: polar_page,
+            DYNAMIC_INPUT_TAB: self.dynamic_input_page,
+        }
         self.tabs.setCurrentWidget(pages.get(tab, page))
 
         buttons = QDialogButtonBox(
@@ -402,6 +412,7 @@ class DraftingSettingsDialog(QDialog):
         self._drafting.set_snaps(self.chosen())
         self._drafting.set_osnap(self.osnap_box.isChecked())
         self._drafting.set_otrack(self.otrack_box.isChecked())
+        self._drafting.set_dynamic_input(self.dynamic_input_page.chosen())
         super().accept()
 
     def _check_all(self, on: bool) -> None:

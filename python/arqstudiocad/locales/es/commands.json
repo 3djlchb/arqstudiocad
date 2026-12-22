@@ -136,6 +136,9 @@
     "PARAMSDIB",
     "REFENT"
   ],
+  "DYNMODE": [],
+  "DYNPICOORDS": [],
+  "DYNPIFORMAT": [],
   "ELLIPSE": [
     "ELIPSE"
   ],

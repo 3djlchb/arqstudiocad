@@ -190,6 +190,7 @@ _DRAFTING_ICONS = {
     "POLAR": "polar-tracking-18.svg",
     "ORTHO": "orthogonal-18.svg",
     "ISODRAFT": "isodraft-18.svg",
+    "DYN": "dynamic-input-18.svg",
     "LWT": "lineweight-18.svg",
     "TRANSPARENCY": "transparency-18.svg",
 }

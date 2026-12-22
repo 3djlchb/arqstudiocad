@@ -140,3 +140,45 @@ progress, as the roadmap orders it.
   and Z with the view's plane in mind) is left until the 3D views take
   typed points beyond ID. AutoCAD's dynamic UCS has no UCS to work with
   here yet.
+
+## Amendments from delivery 1 (2026-12-22)
+
+What building pointer input settled, kept for deliveries 2 and 3:
+
+- **Where the settings live.** `DYNMODE`, `DYNPICOORDS` and `DYNPIFORMAT`
+  are a `DynamicInput` value in the session's `Drafting`, published with
+  every `DraftingChanged`, beside the snaps and the tracking. The status
+  bar, the viewport, the commands and Drafting Settings share it there,
+  and the main window keeps it with the application's settings
+  (`dynmode`, `dynpicoords`, `dynpiformat`). A kept value that is not one
+  of its values is read as at first.
+- **F12 and the status bar.** The switch is DYN (DIN in Spanish), between
+  ISODRAFT and LWT, as AutoCAD's older status bar orders it. Its icon is
+  the maintainer's choice C with the cursor's crosshair (2026-12-22), in
+  the house's grey and orange. A right click opens its tab. Off keeps the
+  parts as a negative `DYNMODE`; on from 0 turns every part on.
+- **The fields.** They sit above and to the right of the cursor, so
+  AutoSnap's tooltip keeps its place below it, and turn at the view's
+  edges. The current field is in the theme's selection colors, the others
+  in its tooltip colors, and a locked one shows a padlock. A field not
+  typed shows the cursor's value in the drawing's units, an angle in
+  decimal degrees marked °.
+- **What starts them.** A digit, a sign, a decimal point, or `#`, `@` or
+  `*`. Any other key, such as an option's or a snap's, goes to the command
+  line as before. Once started, anything the drawing's units read (feet
+  and inches, `d` for degrees) is typed in.
+- **The answer.** Enter or Space gives the command line the text it would
+  have been typed, prefixed `@` when relative, and the history shows it.
+  A field left untyped takes the cursor's value. A distance alone, in
+  polar fields or not locked by Tab in Cartesian ones, is AutoCAD's direct
+  distance entry, toward the cursor. A wrong answer is said and the
+  fields start again empty.
+- **Tab.** Shift+Tab locks the value typed too, as Tab does. Backspace
+  goes back a field once the current one is empty, then drops the prefix.
+  Esc cancels the command, as on the command line.
+- **Where the fields are not.** In a 3D view, and at a prompt that takes
+  a 3D point (ID), the command line alone takes what is typed, until
+  those views take typed points beyond ID (Consequences).
+- **The tab.** Drafting Settings' Dynamic Input tab offers Enable Pointer
+  Input and the next points' format. Dimensional input and the prompts
+  beside the cursor are shown, disabled, as "Coming later".
