@@ -17,7 +17,14 @@ from ui_fakes import QuietUi
 
 from arqstudiocad.commands import Command, CommandContext, CommandScript
 from arqstudiocad.core import CadUnits
-from arqstudiocad.dynamic_input import DynamicInput, PointerInput, exact_values, live_values
+from arqstudiocad.dynamic_input import (
+    DIMENSIONAL,
+    POINTER,
+    DynamicInput,
+    PointerInput,
+    exact_values,
+    live_values,
+)
 from arqstudiocad.points import parse_point
 from arqstudiocad.ui.drafting_settings_dialog import DraftingSettingsDialog
 from arqstudiocad.ui.main_window import (
@@ -71,11 +78,12 @@ def test_f12_off_remembers_the_parts_and_on_brings_them_back() -> None:
     assert DEFAULT.switched(True) is DEFAULT
 
 
-def test_the_tab_s_check_box_sets_pointer_input_s_part() -> None:
-    assert DEFAULT.with_pointer(False).mode == 2
-    assert DynamicInput(mode=2).with_pointer(True).mode == 3
-    assert DynamicInput(mode=-2).with_pointer(True).mode == -3, "still off"
-    assert DynamicInput(mode=1).with_pointer(False).mode == 0
+def test_the_tab_s_check_boxes_set_the_parts() -> None:
+    assert DEFAULT.with_part(POINTER, False).mode == 2
+    assert DEFAULT.with_part(DIMENSIONAL, False).mode == 1
+    assert DynamicInput(mode=2).with_part(POINTER, True).mode == 3
+    assert DynamicInput(mode=-2).with_part(POINTER, True).mode == -3, "still off"
+    assert DynamicInput(mode=1).with_part(POINTER, False).mode == 0
 
 
 # The fields as typed
@@ -364,8 +372,10 @@ def test_a_reference_length_typed_without_a_base(window: MainWindow, tmp_path: P
 
 
 def test_a_locked_x_keeps_the_snapped_y_exactly(window: MainWindow, tmp_path: Path) -> None:
-    window.session.drafting.set_dynamic_input(DynamicInput(coords=1, format=1))
+    window.session.drafting.set_dynamic_input(DynamicInput(mode=1, coords=1, format=1))
     viewport = plan(window, tmp_path)
+    for line in ("LINE", "20,0.3333333333333333", "30,50", ""):
+        window.runner.execute(line)
     found: list[tuple[float, float]] = []
 
     def take(ctx: CommandContext) -> CommandScript:
@@ -373,8 +383,8 @@ def test_a_locked_x_keeps_the_snapped_y_exactly(window: MainWindow, tmp_path: Pa
 
     window.runner.registry.register(Command("TAKE", take))
     window.runner.execute("TAKE")
-    mouse(viewport, QEvent.Type.MouseMove, (33.0, 21.0))
-    viewport._target = (33.0, 1 / 3)  # a snapped point the screen cannot show
+    mouse(viewport, QEvent.Type.MouseMove, (20.2, 1.0))
+    assert viewport.target == (20.0, 1 / 3), "snapped to the line's end"
     keys(viewport, "3\t\n")
     assert found == [(3.0, 1 / 3)]
 
@@ -515,7 +525,8 @@ def test_the_dynamic_input_tab(window: MainWindow) -> None:
     assert dialog.tabs.tabText(dialog.tabs.indexOf(page)) == "Dynamic Input"
     assert page.pointer_box.isChecked() and page.polar_button.isChecked()
     assert page.relative_button.isChecked()
-    assert not page.dimension_box.isEnabled() and not page.prompt_box.isEnabled(), "later"
+    assert page.dimension_box.isEnabled() and page.dimension_box.isChecked()
+    assert not page.prompt_box.isEnabled(), "later"
     page.cartesian_button.setChecked(True)
     page.absolute_button.setChecked(True)
     page.pointer_box.setChecked(False)
@@ -524,8 +535,14 @@ def test_the_dynamic_input_tab(window: MainWindow) -> None:
     assert drafting.dynamic_input == DynamicInput(mode=2, coords=1, format=1)
     dialog = DraftingSettingsDialog(drafting, window, "dynamic_input")
     assert not dialog.dynamic_input_page.pointer_box.isChecked()
+    dialog.dynamic_input_page.dimension_box.setChecked(False)
     dialog.reject()
     assert drafting.dynamic_input.mode == 2, "Cancel leaves it"
+    dialog = DraftingSettingsDialog(drafting, window, "dynamic_input")
+    dialog.dynamic_input_page.pointer_box.setChecked(True)
+    dialog.dynamic_input_page.dimension_box.setChecked(False)
+    dialog.accept()
+    assert drafting.dynamic_input.mode == 1
 
 
 def test_the_switch_s_menu_opens_the_tab(

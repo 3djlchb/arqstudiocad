@@ -1275,6 +1275,14 @@ class CommandRunner:
             return prompt.angle_base
         return self._units().angle_base if prompt.amount else 0.0
 
+    def _angle_turn(self, prompt: Prompt) -> float:
+        """How far a typed angle's direction is from where a point must be
+        to give the same angle at ``prompt``, radians: ELLIPSE's arc angles
+        count from its axis (Dynamic Input shows the angle as typed)."""
+        if prompt.kind != "angle":
+            return 0.0
+        return self._angle_base(prompt) - (self._units().angle_base if prompt.amount else 0.0)
+
     def _typed_angle(self, prompt: Prompt, typed: str, units: CadUnits) -> float | None:
         """The angle ``typed`` at ``prompt`` in the drawing's units, read
         from ANGBASE in ANGDIR's sense: an orientation from East, an amount
@@ -1407,6 +1415,8 @@ class CommandRunner:
                 select=prompt.kind == "select",
                 outline=prompt.outline,
                 remove=prompt.remove,
+                measures=prompt.kind if prompt.kind in ("distance", "angle") else "point",
+                angle_turn=self._angle_turn(prompt),
             )
         )
 

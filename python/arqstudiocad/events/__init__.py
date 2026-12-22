@@ -21,7 +21,7 @@ from typing import Literal
 
 from arqstudiocad.core import CadBounds2, CadChangeSet, CadGridSnap, CadUnits
 from arqstudiocad.dimensions import AngularShape, ChainShape, DimensionShape, RadialShape
-from arqstudiocad.dynamic_input import DynamicInput
+from arqstudiocad.dynamic_input import DynamicInput, Measure
 from arqstudiocad.splines import SplineShape
 from arqstudiocad.tracking import PolarSettings
 
@@ -347,6 +347,11 @@ class CommandPrompt(Event):
     #: whether a select prompt removes what is selected.
     outline: str = "crossing"
     remove: bool = False
+    #: What the point gives: itself, its distance from ``base`` or its
+    #: direction; and what an angle prompt's zero is turned by from ANGBASE,
+    #: in radians (Dynamic Input's fields, ADR 0062).
+    measures: Measure = "point"
+    angle_turn: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)

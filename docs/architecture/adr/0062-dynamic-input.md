@@ -184,3 +184,38 @@ What building pointer input settled, kept for deliveries 2 and 3:
 - **The tab.** Drafting Settings' Dynamic Input tab offers Enable Pointer
   Input and the next points' format. Dimensional input and the prompts
   beside the cursor are shown, disabled, as "Coming later".
+
+## Amendments from delivery 2 (2026-12-22)
+
+What building dimensional input settled, kept for delivery 3:
+
+- **Where it shows.** Wherever a prompt draws the rubber band, in the
+  plan: a next point and a grip. There it takes the place of pointer
+  input's fields, whatever `DYNPIFORMAT` and `DYNPICOORDS` say, and is
+  always from the last point. A prompt without a band (RECTANG's other
+  corner) keeps pointer input's, or none with `DYNMODE` 2.
+- **What it asks.** A point: the length and the angle. A distance (a
+  radius, a scale factor): the length alone. An angle (a rotation): the
+  angle alone, from the prompt's own zero, all the way round, as it is
+  typed on the command line.
+- **The angle between two points** *(maintainer, 2026-12-22)* is
+  AutoCAD's: 0 to 180 from `ANGBASE`'s axis, without a sign, on the side
+  the cursor is on. With the cursor below, 30 goes down, and the command
+  line is given 330. An angle typed negative or over 180 is the full
+  direction, as on the command line, which is unchanged.
+- **Where they are drawn.** The length on a dotted dimension line beside
+  the band, the angle outside a dotted arc from `ANGBASE`'s axis, on the
+  band's other side. With a short band, or where they would cover each
+  other or the cursor, they go beside the cursor as pointer input's.
+- **Locks hold the cursor**, in pointer input's fields too: a length round
+  the last point, an angle along its line (over ORTHO and tracking), an X
+  or a Y. A click takes the point held. Held off a snap, the point is no
+  longer the snap's.
+- **Tab with nothing typed** cycles the snaps, as before; with no snap to
+  cycle to, it goes to the next field, so an angle can be typed alone.
+- **A comma, `<` or a prefix** turns them into pointer input's fields, even
+  with `DYNMODE` 2, and the angle after `<` is the full direction. Erased
+  back to nothing, dimensional input's return.
+- **The tab** offers Enable Dimension Input where possible. AutoCAD's
+  other fields on a grip (the change in length, the absolute angle) and
+  their settings (`DYNDIVIS`, `DYNDIGRIP`) are not built.
