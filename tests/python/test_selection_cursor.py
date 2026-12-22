@@ -73,6 +73,8 @@ def test_select_objects_shows_the_pick_box_until_the_selection_ends(
     window: MainWindow, tmp_path: Path
 ) -> None:
     viewport = plan(window, tmp_path)
+    # Arms well past the pick box, however small the offscreen pane is.
+    viewport.set_crosshair(Crosshair(size=40))
     mouse(viewport, QEvent.Type.MouseMove, (50.0, 80.0))
     assert not viewport.selecting
     assert max(crosshair_lengths(viewport)) > 2 * PICK_PIXELS, "the crosshair at rest"

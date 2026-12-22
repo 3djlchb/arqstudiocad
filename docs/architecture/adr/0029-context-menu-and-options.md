@@ -210,8 +210,11 @@ hand.
 **Its shape:**
 
 - **Crosshair** is two lines crossing at the cursor. Each arm is the
-  size's percent of the viewport's half-width or half-height; at 100 %
-  they cross the whole viewport (AutoCAD's CURSORSIZE).
+  size's percent of half the viewport's shorter side, the four arms as
+  long, so the cross is symmetric on any screen or pane (maintainer,
+  2026-12-22; before, each arm took its own half-width or half-height, and
+  a wide or tall viewport stretched it); at 100 % they cross the whole
+  viewport (AutoCAD's CURSORSIZE).
 - **The pick box** (`PICK_PIXELS`) is drawn at the center, the arms broken
   around it. Its half side is Options > Selection's **Pickbox size**
   (`PICKBOX`, 1–20 px, default 4), which also sets how far from the cursor

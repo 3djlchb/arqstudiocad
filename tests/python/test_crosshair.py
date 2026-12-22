@@ -30,18 +30,66 @@ def arms(lines: list[QLineF]) -> list[QLineF]:
     return lines[:-4]
 
 
-def test_each_arm_is_the_size_of_the_half_area() -> None:
+def test_each_arm_is_the_size_of_half_the_shorter_side() -> None:
     lines = crosshair_lines(Crosshair(size=5), CENTER, AREA, PICK_PIXELS)
     left, right, up, down = arms(lines)
-    # 5 % of the half-width (500) and the half-height (300).
-    assert left == QLineF(475, 300, 500 - PICK_PIXELS, 300)
-    assert right == QLineF(500 + PICK_PIXELS, 300, 525, 300)
+    # 5 % of half the shorter side (300), every arm: not of the half-width.
+    assert left == QLineF(485, 300, 500 - PICK_PIXELS, 300)
+    assert right == QLineF(500 + PICK_PIXELS, 300, 515, 300)
     assert up == QLineF(500, 285, 500, 300 - PICK_PIXELS)
     assert down == QLineF(500, 300 + PICK_PIXELS, 500, 315)
     box = lines[-4:]
     assert QRectF(box[0].p1(), box[1].p2()) == QRectF(496, 296, 8, 8), "the pick box"
     bigger = arms(crosshair_lines(Crosshair(size=40), CENTER, AREA, PICK_PIXELS))
-    assert bigger[0].p1().x() == 300 and bigger[2].p1().y() == 180
+    assert bigger[0].p1().x() == 380 and bigger[2].p1().y() == 180
+
+
+#: Drawing areas in logical pixels: monitors whole (4:3, 16:10, 16:9,
+#: 21:9, 32:9, one turned upright) and panes (tiled viewports, a narrow
+#: one, a tall one, a tiny one).
+AREAS = (
+    (1024, 768),
+    (1280, 800),
+    (1366, 768),
+    (1920, 1080),
+    (2560, 1080),
+    (3440, 1440),
+    (5120, 1440),
+    (1080, 1920),
+    (960, 540),
+    (300, 900),
+    (900, 300),
+    (120, 80),
+)
+
+
+@pytest.mark.parametrize("size", [1, 5, 25, 60, 99])
+@pytest.mark.parametrize(("width", "height"), AREAS)
+def test_the_cross_is_symmetric_on_any_screen_or_pane(size: int, width: int, height: int) -> None:
+    area = QRectF(0, 0, width, height)
+    at = QPointF(width / 2, height / 2)
+    found = arms(crosshair_lines(Crosshair(size=size), at, area, PICK_PIXELS))
+    arm = size / 100 * min(width, height) / 2
+    if arm <= PICK_PIXELS:
+        assert found == [], "no arm shorter than the pick box, any way"
+        return
+    left, right, up, down = found
+    for line in found:
+        assert line.length() == pytest.approx(arm - PICK_PIXELS), f"as long on {width}x{height}"
+    assert left.p1().x() == pytest.approx(at.x() - arm)
+    assert left.p1().x() >= 0 and right.p2().x() <= width, "inside the area"
+    assert up.p1().y() >= 0 and down.p2().y() <= height
+
+
+@pytest.mark.parametrize("scale", [1.0, 1.25, 1.5, 2.0])
+def test_screen_scaling_keeps_it_symmetric(scale: float) -> None:
+    """Windows' 125 % and 150 %, a Mac's or a 4K screen's 200 %: the area
+    is in logical pixels, fewer of them, and the cross the same shape."""
+    area = QRectF(0, 0, 3840 / scale, 2160 / scale)
+    at = area.center()
+    left, right, up, down = arms(crosshair_lines(Crosshair(size=5), at, area, PICK_PIXELS))
+    for line in (left, right, up, down):
+        assert line.length() + PICK_PIXELS == pytest.approx(0.05 * 1080 / scale)
 
 
 def test_at_100_percent_the_lines_cross_the_whole_area() -> None:
@@ -135,11 +183,13 @@ def test_the_viewport_draws_it_at_the_cursor(viewport: Viewport) -> None:
     assert viewport.cursor_at is None and not lit(viewport, 200, 150)
     move(viewport, QPointF(200, 150))
     assert viewport.cursor_at == QPointF(200, 150)
-    # 5 % of 200 and 150 px: arms out to 10 and 7.5 px; the box 4 px.
-    assert lit(viewport, 192, 150) and lit(viewport, 208, 150)
+    # 5 % of 150 px, the shorter side's half: every arm out to 7.5 px; the
+    # box 4 px.
+    assert lit(viewport, 193, 150) and lit(viewport, 207, 150)
     assert lit(viewport, 200, 143) and lit(viewport, 200, 157)
     assert lit(viewport, 196, 148), "the pick box"
     assert not lit(viewport, 200, 150), "the arms broken at the box"
+    assert not lit(viewport, 191, 150) and not lit(viewport, 209, 150), "as short across"
     assert not lit(viewport, 180, 150), "beyond the arm"
     assert not lit(viewport, 192, 152) and not lit(viewport, 202, 143), "one pixel wide"
     viewport.leaveEvent(QEvent(QEvent.Type.Leave))
@@ -192,7 +242,9 @@ def test_the_arrow_shows_the_system_arrow(viewport: Viewport) -> None:
     assert not lit(viewport, 192, 150) and not lit(viewport, 196, 148), "nothing drawn"
     viewport.set_crosshair(Crosshair(size=40))
     assert viewport.cursor().shape() == Qt.CursorShape.BlankCursor
-    assert lit(viewport, 130, 150), "the new size at once"
+    # 40 % of 150 px: out to 60 px every way.
+    assert lit(viewport, 145, 150) and lit(viewport, 200, 95), "the new size at once"
+    assert not lit(viewport, 135, 150), "not stretched across"
 
 
 def test_the_color_follows_the_background(viewport: Viewport) -> None:
