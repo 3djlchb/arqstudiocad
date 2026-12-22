@@ -161,12 +161,14 @@ def test_the_preview_paints_the_crosshair_live(qtbot: QtBot) -> None:
     assert preview.accessibleName() == "Crosshair preview at 40 %"
     image = preview.grab().toImage()
     # 40 % of the half-width 75: the arm reaches 30 px left of the center.
-    assert image.pixelColor(75 - 25, 50) == QColor(ORANGE)
-    assert image.pixelColor(75 - 35, 50) == QColor(*MODEL_SPACE_BACKGROUND)
+    # 40 % of half the shorter side (100 px): out to 20 px every way.
+    assert image.pixelColor(75 - 15, 50) == QColor(ORANGE)
+    assert image.pixelColor(75, 50 - 15) == QColor(ORANGE)
+    assert image.pixelColor(75 - 25, 50) == QColor(*MODEL_SPACE_BACKGROUND)
     assert image.pixelColor(10, 10) == QColor(*MODEL_SPACE_BACKGROUND)
     preview.set_crosshair(Crosshair(type="arrow"))
     arrow = preview.grab().toImage()
-    assert arrow.pixelColor(75 - 25, 50) == QColor(*MODEL_SPACE_BACKGROUND), "no crosshair"
+    assert arrow.pixelColor(75 - 15, 50) == QColor(*MODEL_SPACE_BACKGROUND), "no crosshair"
     assert arrow.pixelColor(76, 50) == ON_DARK, "the system arrow, drawn"
 
 

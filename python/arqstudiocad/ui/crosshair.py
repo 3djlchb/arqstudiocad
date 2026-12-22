@@ -1,9 +1,11 @@
 """The crosshair the viewport draws (ADR 0029 D6), in place of the system's
 cross cursor, so it has a size, a type and a color.
 
-**Crosshair** is two lines crossing at the cursor. Each arm is the size's
-percent of the drawing area's half-width or half-height; at 100 % the lines
-cross the whole area (AutoCAD's CURSORSIZE). **Small cross** is a short
+**Crosshair** is two lines crossing at the cursor. Its four arms are as
+long, the size's percent of half the drawing area's shorter side, so it is
+a symmetric cross on any screen or pane, wide or tall (maintainer,
+2026-12-22); at 100 % the lines cross the whole area (AutoCAD's
+CURSORSIZE). **Small cross** is a short
 fixed cross. Both have the pick box at the center, the arms broken around
 it. **Arrow** is the system arrow: nothing is drawn.
 
@@ -74,8 +76,7 @@ def crosshair_lines(
     box's sides alone, whatever the type. ``axes``: the arms' two
     directions on screen, in radians counterclockwise from the right, as
     the drawing's angles: the snap's turned axes, or the isometric
-    plane's (milestone 02.18); then every arm as long, halfway between
-    the across ones' and the up and down ones', as AutoCAD's isometric
+    plane's (milestone 02.18), every arm as long, as AutoCAD's isometric
     crosshair."""
     if style.type == "arrow" and not selecting:
         return []
@@ -85,9 +86,10 @@ def crosshair_lines(
         # The whole area, wherever the cursor is.
         across = down = max(area.width(), area.height())
     else:
+        # Of the shorter side, the same for every arm: a wide area would
+        # stretch the arms across, a tall one those up and down.
         size = max(SIZES[0], style.size) / 100
-        across = max(pick, size * area.width() / 2)
-        down = max(pick, size * area.height() / 2)
+        across = down = max(pick, size * min(area.width(), area.height()) / 2)
     x, y = at.x(), at.y()
     if axes == PLAIN:
         arms = [
