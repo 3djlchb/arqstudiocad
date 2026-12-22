@@ -1,0 +1,171 @@
+# 0066. Points, DIVIDE and MEASURE, REGION and BOUNDARY
+
+Date: 2026-12-22 · Status: Proposed (the maintainer's choices, 2026-12-22: the scope, the order, the objects and one ADR for the three) · Milestone 02.26 · Builds on [0018](0018-native-format.md) (the own internal model), [0024](0024-3d-document-model.md) (the ACIS writer, EXTRUDE erasing its profiles), [0032](0032-owned-planar-booleans.md) D3 and [0033](0033-owned-booleans-milestone.md) D5 (`Region` and `CurvedRegion` in `arq-geometry`), the path array's stationing by true length ([design](../../design/path-array.md)), [0016](0016-editing-workflow.md) D9 (each command's Spanish name), [0010](0010-geometry-conventions.md) (degrees at the boundary)
+
+## Context
+
+The maintainer asked for DIVIDE, REGION and BOUNDARY (Spanish CONTORNO),
+with AutoCAD's workflows as the reference (2026-12-22). A scan of the
+repository the same day found:
+
+- **Points.** A POINT read from a drawing is drawn as a dot. PDMODE and
+  PDSIZE are not applied, and there is no POINT command. DIVIDE's points
+  would hardly be seen.
+- **Measuring along a curve.** Lines, arcs, circles, ellipses and splines
+  give their length and a point at a distance. The path array already
+  places items by true length along lines, arcs and open polylines.
+- **Regions.** A REGION read from a drawing is drawn from its ACIS data.
+  `arq-geometry` has regions and their booleans, with straight and curved
+  contours. The ACIS writer that EXTRUDE uses writes planar faces bounded
+  by segments and arcs, but no NURBS yet.
+- **Closed loops.** No code finds the closed loops a set of touching
+  objects makes, or the loop around a point. HATCH is read and drawn, but
+  there is no HATCH command whose boundary detection could be reused.
+
+## Decision
+
+### D1 — Points: POINT and the point style
+
+- **POINT** (`PUNTO`) as AutoCAD's:
+  - it says `Current point modes: PDMODE=… PDSIZE=…`, then asks
+    `Specify a point:`;
+  - the ribbon's Multiple Points repeats it until Esc;
+  - the point is made on the current layer, at the current elevation.
+- **The point style** is the drawing's PDMODE and PDSIZE, kept in its
+  header as AutoCAD keeps them, and applied to every point drawn, as
+  AutoCAD's:
+  - PDMODE's figures are 0 a dot, 1 nothing, 2 a cross, 3 an X and 4 a
+    tick, plus 32 a circle, 64 a square and 96 both;
+  - PDSIZE > 0 is a size in drawing units, 0 is 5 % of the view's height,
+    and < 0 is that percentage of the view's height;
+  - points sized by the view follow the zoom at once, where AutoCAD's
+    wait for a REGEN.
+- **The Point Style dialog** (`PTYPE`, alias `DDPTYPE`) as AutoCAD's:
+  - its 20 figures;
+  - the size, set relative to the screen or in absolute units;
+  - OK sets both variables in one undo step.
+- The Spanish names of PTYPE and DDPTYPE are to confirm against AutoCAD's
+  Spanish command list before the catalog has them.
+
+### D2 — DIVIDE and MEASURE
+
+- **DIVIDE** (`DIVIDE`):
+  - prompts: `Select object to divide:`, then `Enter the number of
+    segments or [Block]:`, 2 to 32767;
+  - it marks N − 1 points along an open object and N along a closed one,
+    at equal true lengths.
+- **MEASURE** (`GRADUA`):
+  - prompts: `Select object to measure:`, then `Specify length of segment
+    or [Block]:`;
+  - the length can be typed or shown by two points;
+  - it marks from the end nearer the point the object was picked at, every
+    length along it, and leaves the remainder at the far end.
+- **Block,** in both:
+  - prompts: `Enter name of block to insert:`, then `Align block with
+    object? [Yes/No] <Y>:`;
+  - a block of the drawing is inserted at each mark, turned to the curve's
+    tangent when aligned.
+- **Objects:** lines, arcs, circles, ellipses and their arcs, lightweight
+  polylines open or closed, and splines.
+- **Where a closed object starts, as AutoCAD's:** a circle at its angle 0,
+  a closed polyline at its first vertex, a closed ellipse at its major
+  axis.
+- The marks are new points or block references on the current layer. The
+  object is not changed. Together they are one undo step and become the
+  Previous selection.
+- **Where the code goes:**
+  - the stationing is in `arq-geometry`, shared with the path array, by
+    true length and never by drawn chords;
+  - the placement is one operation in the core;
+  - the prompts are in Python.
+
+### D3 — The closed-loop finder
+
+One finder in `arq-geometry`, used by REGION and by BOUNDARY:
+
+- it splits the given curves where they cross or touch;
+- it chains their pieces end to end into closed loops;
+- it turns as far left as possible at each junction, as the region
+  booleans chain their pieces, so loops that touch at a point stay apart.
+
+The finder gives exact contours, segments and arcs, as `CurvedRegion`
+keeps them, and the tolerance is the model's.
+
+### D4 — REGION
+
+- **REGION** (`REGION`): `Select objects:`, then it reports `N loops
+  extracted.` and `N Regions created.`, as AutoCAD's.
+- **What it accepts:**
+  - closed polylines and circles;
+  - chains of lines, arcs and open polylines whose ends meet;
+  - a chain that crosses itself is refused, as AutoCAD's.
+- **Nested loops are not subtracted.** Each loop is a region of its own.
+  SUBTRACT later makes the holes, as in AutoCAD.
+- **The region is written in ACIS:** one planar face per loop, by the
+  writer EXTRUDE uses. AutoCAD and ProgeCAD read it as theirs, and it is
+  drawn as a region read from a drawing.
+- **The objects that made the regions are erased,** as AutoCAD's DELOBJ
+  does by default and as EXTRUDE erases its profiles. They are kept when
+  DELOBJ is 0.
+- One undo step.
+
+### D5 — BOUNDARY
+
+- **BOUNDARY** (`CONTORNO`), alias `BO`. Its dialog, Boundary Creation, as
+  AutoCAD's:
+  - Pick Points;
+  - Island detection, on by default;
+  - the object type, Polyline or Region;
+  - the boundary set, the current view or the objects chosen with New.
+- **-BOUNDARY** asks the same on the command line.
+- **Each point picked inside:**
+  - the finder gives the smallest loop around the point, among the
+    boundary set's objects;
+  - with island detection, it also gives the loops inside that one;
+  - each loop becomes a closed polyline with its arcs, or a region;
+  - Enter ends.
+- **It reports** `BOUNDARY created N polylines` (or regions). A point in
+  no closed loop is reported, as AutoCAD reports it, and changes nothing.
+- **The objects are kept.** The new boundaries go on the current layer,
+  in one undo step.
+
+### D6 — What waits
+
+- **Ellipses and splines in REGION and BOUNDARY,** until the ACIS writer
+  writes NURBS (maintainer, 2026-12-22). DIVIDE and MEASURE take them
+  from the start: they only read the curve.
+- **HATCH** may later reuse the finder for its boundaries. It is not part
+  of this ADR.
+
+### D7 — Deliveries
+
+One pull request each, in the maintainer's order (2026-12-22):
+
+1. **This ADR,** with the 02.26 row of the roadmap.
+2. **POINT, the point style and the Point Style dialog,** with the ribbon
+   (Home › Draw) and the Draw and Format menus.
+3. **DIVIDE and MEASURE,** with their Block option, in Home › Draw.
+4. **REGION:** the closed-loop finder, writing ACIS regions, DELOBJ.
+5. **BOUNDARY:**
+   - picking a point inside, and islands;
+   - polylines or regions;
+   - the dialog and -BOUNDARY.
+
+Each delivery is compared with AutoCAD's samples and with ProgeCAD on the
+Windows laptop, where the maintainer checks that the points, regions and
+boundaries made here open there as AutoCAD's.
+
+## Consequences
+
+- Points read from a drawing are drawn with the drawing's point style, as
+  AutoCAD draws them. Drawings with PDMODE other than 0 look different from
+  today, and the same as in AutoCAD.
+- The closed-loop finder becomes the base of BOUNDARY, of HATCH's boundary
+  later, and of any command that needs a region from drawn objects.
+- Regions made here are bodies in ACIS, as AutoCAD's, so they reach UNION,
+  SUBTRACT and INTERSECT, EXTRUDE once it takes regions, and the codec
+  without a new entity kind.
+- Points sized by the view are drawn at a size that depends on the view.
+  The viewport draws them by their view's height, so they are recomputed
+  on zoom, and their cost is measured on the reference machine with many
+  points.
