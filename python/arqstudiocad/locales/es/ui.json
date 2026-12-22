@@ -520,6 +520,7 @@
   "Creates a circle from its center and its radius or diameter.": "Crea un círculo a partir de su centro y su radio o diámetro.",
   "Creates a circle from the two ends of its diameter.": "Crea un círculo a partir de los dos extremos de su diámetro.",
   "Creates a circle through three points.": "Crea un círculo que pasa por tres puntos.",
+  "Creates a closed polyline or a region round the area where a point is picked.": "Crea una polilínea cerrada o una región alrededor del área donde se designa un punto.",
   "Creates a dimension that starts where the last one ends, on the same line.": "Crea una cota que empieza donde termina la anterior, en la misma línea.",
   "Creates a point object.": "Crea un objeto de punto.",
   "Creates a rectangular polyline from two opposite corners.": "Crea una polilínea rectangular a partir de dos esquinas opuestas.",

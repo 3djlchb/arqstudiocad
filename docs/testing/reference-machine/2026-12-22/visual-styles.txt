@@ -1,0 +1,108 @@
+The new visual styles (#479, #481, #484, #485) on the reference machine,
+and the fix for a card that cannot clamp a depth bias, 2026-12-22
+
+LMDE 7, Linux 6.12.122, Intel Core i7-2600, GeForce GT 730 on nouveau,
+Mesa 25.0.7 (OpenGL 4.3), X11 (Cinnamon) at 1920 x 1080 and 60 Hz.
+Desktop idle; no browser; Claude Desktop closed. The load was under 2
+before each series. GPU care rules: the nouveau traps were counted before
+and after every run, the monitor was kept on, and there were no screen
+grabs. Traps: 0 through both series, each on a boot of its own. Between
+them, in the first boot, Xorg trapped 75 times in one second while a
+Rust test ran on llvmpipe (the CPU, not the card), with the code editor
+(VS Code, drawing on the GPU) open. Nothing was run on the GPU after
+that in that boot, and the second series ran after a reboot.
+
+Why: Shaded with Edges (#479), Hidden (#481) and X-Ray (#484, #485) are
+shaded styles, so ADR 0064's rule applies to them: the CPU paints and
+the GPU shows the picture when the CPU is faster. The bench behind the
+rule times Shaded only. This measures each style on the floor.
+
+What was found: since #479 the GT 730 cannot draw any shaded style on
+the GPU. The shaded faces' pipelines clamp their slope bias
+(MAX_SLOPE_BIAS) so no face is pushed past the far plane. That needs
+wgpu's DEPTH_BIAS_CLAMP: OpenGL 4.6 or GL_EXT_polygon_offset_clamp, more
+than the downlevel rule's OpenGL ES 3.0 (ADR 0007). The GT 730 has
+OpenGL 4.3. Making the pipeline failed validation:
+
+    In Device::create_render_pipeline, label = 'ArqStudioCAD renderer shaded'
+      Downlevel flags DownlevelFlags(DEPTH_BIAS_CLAMP) are required but
+      not supported on the device.
+
+The shading bench (ADR 0064 D2) failed with it ("Tried to wait using a
+submission index (1) that has not been returned by a successful
+submission"). The application then logs that the shaded styles could
+not be timed and lets the card shade. The first shaded frame fails, and
+the viewport draws on the CPU for the rest of the session, the
+wireframe too. Continuous integration does not see it: its GPU tests
+run on llvmpipe through Vulkan, which has the flag.
+
+The fix (fix/shading-without-bias-clamp, 5897792): a renderer knows
+whether its card shades (GpuRenderer::shades, the flag). When it
+cannot:
+  - a shaded scene is an error before any pipeline is made;
+  - the bench reports the card as infinitely slow, so Automatic keeps
+    the CPU;
+  - View.present paints the shaded styles on the CPU and shows the
+    picture with the GPU, as ADR 0064 D1 does when asked.
+The picture is the CPU's, so nothing looks different.
+
+How: floor-measure/scripts/style_throughput.py (SHA-256
+cea028d7d474a38300ecbcca8cf5a12fb1c5b827ce6f55b57b8a14051f5cab4d), a
+copy of the orbit harness of 2026-12-20/shaded-on-cpu.txt with the style
+chosen by STYLE. It uses tools/shaded_measure.py's 400 curved solids
+(SHA-256 397a26e93fb183f3965fe4f5b90c49780aeb0a00e1e28a73045799de84a0d889)
+in a real 1280 x 800 viewport, seen from the south-west. It times 40
+orbit steps, one frame a step with the event loop running, over the
+whole orbit, then 40 cursor frames that draw only the overlay again.
+All values are medians of three rounds alternated.
+
+1. Main 73e0257, every style in three modes (style_series.sh, SHA-256
+   505e89ef14c1e34abae9b41267fedb76b005a04e66bd372aa8f480eb590f9df8):
+   the GPU viewport unasked ("gpu"), the CPU's picture shown by the GPU
+   (SHADE_ON_CPU, "image"), and the CPU alone (safe mode, "cpu"). ms an
+   orbit step / a cursor frame:
+
+                     gpu (fell to the CPU)  image          cpu
+    Shaded               107.7 / 7.5       108.1 / 16.9   107.7 / 7.3
+    Shaded with Edges    123.0 / 7.2       124.0 / 16.8   122.7 / 7.9
+    Hidden               159.9 / 7.5       160.0 / 16.9   159.2 / 7.1
+    X-Ray                123.5 / 7.4       125.9 / 16.8   123.7 / 6.7
+
+  - "gpu" reported no GPU at its end: the viewport had given up on the
+    card at the first shaded frame. Its times are the CPU's.
+  - On the CPU, compared with Shaded: Shaded with Edges 1.14, X-Ray
+    1.15, Hidden 1.48. Hidden's orbit runs at about 6 steps a second.
+  - Shown by the GPU, the picture costs 0 to 2 ms more than the CPU
+    alone. A cursor frame in "image" is the 60 Hz display's 16.7 ms:
+    the GPU presents in step with it, the CPU does not.
+
+2. The fix against main (fix_series.sh, SHA-256
+   90b1b9f3df412741e89524bc25b8e3650411d779b24dbb6d14f3ee208c0835ce):
+   5897792 with the GPU viewport and nothing asked, against 73e0257
+   with the CPU's picture asked (SHADE_ON_CPU). ms an orbit step:
+
+                          5897792 unasked   73e0257 asked   ratio
+    Shaded                    108.9             109.0       0.999
+    Shaded with Edges         124.0             123.6       1.003
+    Hidden                    160.4             160.1       1.002
+    X-Ray                     125.2             124.4       1.007
+
+    Cursor frames 16.8 to 17.0 ms in both.
+
+  - With the fix the GPU still presents at the end of every run, in
+    every style. The CPU paints the picture by itself, at the cost of
+    asking for it.
+  - The shading bench: 5897792 gives the card infinity and the CPU
+    39.8 ms, so Automatic chooses the CPU. 73e0257 fails as above.
+  - No warning was logged by the fixed runs.
+
+Whether ADR 0064's rule suits each style: on this card the question is
+gone, since only the CPU can shade. On a card that can, the bench times
+Shaded only, and the other styles cost the CPU 1.14 to 1.48 times more.
+The CPU gets slower relative to the card in those styles, so the bench
+may favor the CPU where the card would be faster in Hidden. That cannot
+be measured here: it needs a card with DEPTH_BIAS_CLAMP.
+
+Checks on 5897792: cargo fmt, clippy -D warnings, cargo test (GPU tests
+on llvmpipe through Vulkan, with a new test that makes the card one that
+cannot shade), ruff, mypy, stubtest, and the Python tests offscreen.

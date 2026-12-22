@@ -79,6 +79,9 @@ pub fn shading_bench(gpu: &mut GpuRenderer) -> Result<ShadingBench, String> {
 /// of a few frames each, after a few untimed ones (the card's first frames
 /// make the pipelines).
 ///
+/// A card that cannot draw the shaded styles ([`GpuRenderer::shades`])
+/// takes forever: the CPU is faster, as it then paints them anyway.
+///
 /// Each frame changes what the card holds, as each step of an orbit does:
 /// two backgrounds one shade apart, in turn, so the card's vertices are
 /// worked out and uploaded again every frame. Timing frames that change
@@ -96,7 +99,8 @@ pub fn time_shading(
     let style = |i: usize| if i.is_multiple_of(2) { first } else { second };
     let none = Overlay::default();
     let mut gpu_times = Vec::with_capacity(TIMED);
-    for i in 0..WARM + TIMED {
+    let card = if gpu.shades() { WARM + TIMED } else { 0 };
+    for i in 0..card {
         let start = Instant::now();
         gpu.render(scene, camera, style(i), &none)?;
         if i >= WARM {
@@ -112,7 +116,11 @@ pub fn time_shading(
         }
     }
     Ok(ShadingBench {
-        gpu_ms: median(gpu_times),
+        gpu_ms: if gpu.shades() {
+            median(gpu_times)
+        } else {
+            f64::INFINITY
+        },
         cpu_ms: median(cpu_times),
     })
 }
