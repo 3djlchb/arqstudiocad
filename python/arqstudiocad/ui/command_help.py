@@ -106,6 +106,9 @@ def help_texts() -> dict[str, str]:
         "DIVIDE": tr("Places points or blocks that split an object into equal parts."),
         "MEASURE": tr("Places points or blocks along an object at intervals of a given length."),
         "REGION": tr("Turns closed outlines into a flat area that can take part in operations."),
+        "BOUNDARY": tr(
+            "Creates a closed polyline or a region round the area where a point is picked."
+        ),
         "MOVE": tr("Moves the objects a given distance in a given direction."),
         "COPY": tr("Copies the objects a given distance in a given direction."),
         "STRETCH": tr(
