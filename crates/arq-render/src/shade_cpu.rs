@@ -78,7 +78,12 @@ pub(crate) fn paint_in_bands(
                 if !run.bounds.is_some_and(|b| meets(camera, margin, b, &band)) {
                     continue;
                 }
-                let rgb = ink(run.color, style.background);
+                // Hidden: faces in the background's own color.
+                let rgb = if shade.hidden {
+                    style.background
+                } else {
+                    ink(run.color, style.background)
+                };
                 // Each vertex placed on screen once: it is the corner of
                 // several triangles.
                 on_screen.clear();

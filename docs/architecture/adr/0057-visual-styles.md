@@ -229,6 +229,51 @@ Shaded with Edges, built:
   - Shaded with Edges takes 45.1–46.4 ms, 1.09–1.12 times Shaded.
   - The reference machine's row is still to add (D8).
 
+### Amendments from delivery 3 (2026-12-22)
+
+Hidden, built:
+
+- **The style by its name, not by flags.** Delivery 2's `edges` flag gives
+  way to `arq_render::VisualStyle` (Wireframe, Shaded, ShadedWithEdges,
+  Hidden), read from the application's names. `Scene::build_in_style` and
+  `Scene::in_style` take it, and `CadView.visual_style` sets it by name,
+  in place of `CadView.edges`. The preview kept on save takes the name
+  too: `(background, view, style)`. Python no longer maps styles to
+  flags; the renderer decides what each style draws. Between two shaded
+  styles the shade is worked out again without reading the document.
+- **Faces in the background's color.** Hidden's faces are unlit and
+  opaque, even on a translucent layer, as AutoCAD's Hidden draws no face
+  see-through. Each renderer colors them with the background it draws
+  on, so they hide what lies behind them on a dark or a light
+  background alike. The edges are drawn over them as in Shaded with
+  Edges.
+- **Silhouettes.** As D6 says, they are worked out on the CPU for each
+  view, from the mesh's adjacency, and handed to both renderers as lines
+  in the face's color. Building them taught three things:
+  - *Neighbours by their points.* A mesh repeats its points along its
+    seams, so two triangles are neighbours when their ends lie at the
+    very same points, not when they share indices. On a sphere, matching
+    by index leaves most edges unshared; matching by points shares all
+    but its seams.
+  - *Only smooth edges.* A silhouette crosses only an edge where both
+    triangles carry the same normal at both ends (within about 0.8°). A
+    crease, such as a box's edge, is the edge of two faces and is drawn
+    already: a box has no silhouette, as D6 says of planar faces.
+  - *Facing by the triangle's plane.* A triangle faces the viewer as its
+    plane does, turned to the side its corners' normals point to. The sum
+    of the normals alone put the turn across a quad's diagonal, and a
+    cylinder lost a silhouette. A triangle of no area, as a mesh makes at
+    a pole, takes its corners' normals instead.
+  - The adjacency is worked out the first time a mesh is drawn Hidden,
+    across the cores, and kept for every view.
+- **Measured** with `tools/shaded_measure.py` (development machine, 400
+  curved solids, 1280 × 800, CPU):
+  - Hidden's orbit step takes 58–59 ms, 1.24–1.36 times Shaded's;
+  - the first Hidden scene, which finds each mesh's neighbours, takes
+    55 ms (403 ms when found one mesh after another);
+  - Shaded and Shaded with Edges are unchanged.
+  - The reference machine's row is still to add (D8).
+
 ## Consequences
 
 - Delivery 1 is the largest: kernel triangulation, the faces cache, a

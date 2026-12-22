@@ -7,16 +7,24 @@
 //! (-0.5, 0.5, 1) / √1.5, so a face up is lit 0.3 + 0.7 / √1.5 = 0.8715,
 //! white 255 × 0.8715 = 222.
 
+use std::sync::Arc;
+
 use arq_core::{CadDocument, Document};
 use arq_geometry::{Point2, Point3};
 
 use crate::raster::{Image, Style, render};
 use crate::scene::Scene;
 use crate::shade::{AMBIENT, DIFFUSE};
-use crate::{Camera, View};
+use crate::{Camera, View, VisualStyle};
 
 const DARK: Style = Style {
     background: [33, 40, 48],
+    lineweights: None,
+    transparency: true,
+};
+
+const LIGHT: Style = Style {
+    background: [255, 255, 255],
     lineweights: None,
     transparency: true,
 };
@@ -293,7 +301,7 @@ fn faces_painted_in_bands_are_the_same_image() {
 // Shaded with Edges (ADR 0057 D6).
 
 fn edged(doc: &Document, view: View) -> Scene {
-    Scene::build_with_edges(doc, view, true, true)
+    Scene::build_in_style(doc, view, VisualStyle::ShadedWithEdges)
 }
 
 #[test]
@@ -337,36 +345,45 @@ fn a_hidden_edge_stays_hidden() {
 }
 
 #[test]
-fn the_edges_are_kept_as_the_scene_turns_restyles_and_changes() {
+fn the_style_is_kept_as_the_scene_turns_restyles_and_changes() {
     let (mut cad, id) = boxed();
-    let scene = shaded(cad.document(), View::Top).with_edges(true);
-    assert!(scene.edges());
-    assert!(!scene.shade().unwrap().lines.is_empty());
-    let turned = scene.turned(cad.document(), View::SwIso);
-    assert!(turned.edges() && !turned.shade().unwrap().lines.is_empty());
-    let planned = turned.turned(cad.document(), View::Top);
-    assert!(planned.edges() && !planned.shade().unwrap().lines.is_empty());
-    // To wireframe and back: kept for the shaded scene.
-    let wire = scene.styled(cad.document(), false);
-    assert!(wire.edges() && wire.shade().is_none());
-    let again = wire.styled(cad.document(), true);
-    assert!(again.edges() && !again.shade().unwrap().lines.is_empty());
+    let doc = cad.document();
+    let scene = shaded(doc, View::Top).in_style(doc, VisualStyle::ShadedWithEdges);
+    let edged = |s: &Scene| {
+        s.visual_style() == VisualStyle::ShadedWithEdges && !s.shade().unwrap().lines.is_empty()
+    };
+    assert!(edged(&scene));
+    let turned = scene.turned(doc, View::SwIso);
+    assert!(edged(&turned));
+    assert!(edged(&turned.turned(doc, View::Top)));
+    // To wireframe and back: built again.
+    let wire = scene.styled(doc, false);
+    assert!(wire.visual_style() == VisualStyle::Wireframe && wire.shade().is_none());
+    assert_eq!(
+        scene.styled(doc, true).visual_style(),
+        VisualStyle::ShadedWithEdges
+    );
+    assert_eq!(wire.styled(doc, true).visual_style(), VisualStyle::Shaded);
+    let again = wire.in_style(doc, VisualStyle::ShadedWithEdges);
+    assert!(edged(&again));
     // An edit, then one that redraws everything (a layer made).
     let mut kept = again.clone();
     let changes = cad
         .move_entities(&[id], arq_geometry::Vector2::new(5.0, 0.0).unwrap())
         .unwrap();
     assert!(kept.update(cad.document(), &changes));
-    assert!(kept.edges() && !kept.shade().unwrap().lines.is_empty());
+    assert!(edged(&kept));
     let (_, changes) = cad.create_layer("other").unwrap();
     assert!(kept.update(cad.document(), &changes));
-    assert!(kept.edges() && !kept.shade().unwrap().lines.is_empty());
-    // Off again: the shade worked out again, a new revision for the GPU.
-    let off = kept.with_edges(false);
-    assert!(!off.edges() && off.shade().unwrap().lines.is_empty());
+    assert!(edged(&kept));
+    // Between shaded styles: the shade worked out again, a new revision
+    // for the GPU, the faces kept.
+    let off = kept.in_style(cad.document(), VisualStyle::Shaded);
+    assert!(off.shade().unwrap().lines.is_empty());
     assert_ne!(off.revision(), kept.revision());
     assert_eq!(
-        kept.with_edges(true).revision(),
+        kept.in_style(cad.document(), VisualStyle::ShadedWithEdges)
+            .revision(),
         kept.revision(),
         "unchanged"
     );
@@ -428,4 +445,201 @@ fn isolines_on_a_face_seen_aslant_stay_whole() {
         missing.is_empty(),
         "rows with an isoline broken: {missing:?}"
     );
+}
+
+// Hidden (ADR 0057 D6).
+
+fn hidden(doc: &Document, view: View) -> Scene {
+    Scene::build_in_style(doc, view, VisualStyle::Hidden)
+}
+
+#[test]
+fn hidden_faces_take_the_background_and_hide_what_lies_behind() {
+    let (mut cad, _) = boxed();
+    // A line under the box: hidden where the box covers it from above.
+    cad.add_line(p(-40.0, 0.5), p(40.0, 0.5)).unwrap();
+    let scene = hidden(cad.document(), View::Top);
+    let shade = scene.shade().unwrap();
+    assert!(shade.hidden);
+    assert!(shade.faces.iter().all(|f| f.transparency.is_opaque()));
+    assert!(
+        shade
+            .faces
+            .iter()
+            .flat_map(|f| &f.vertices)
+            .all(|v| v.light == 1.0)
+    );
+    for style in [DARK, LIGHT] {
+        let img = render(&scene, &Camera::new(100, 100), style);
+        assert_eq!(pixel(&img, 45, 55), style.background, "the top, unlit");
+        assert_eq!(
+            pixel(&img, 50, 49),
+            style.background,
+            "the line under it, hidden"
+        );
+        assert_ne!(pixel(&img, 15, 49), style.background, "the line beside it");
+        let edge = (35..45).map(|x| pixel(&img, x, 55)).collect::<Vec<_>>();
+        assert!(
+            edge.iter().any(|&c| c != style.background),
+            "the box's edge: {edge:?}"
+        );
+    }
+}
+
+#[test]
+fn a_flat_face_has_no_silhouette_a_curved_one_has() {
+    let (cad, _) = boxed();
+    let flat = hidden(cad.document(), View::SwIso)
+        .shade()
+        .unwrap()
+        .lines
+        .len();
+    let edges = edged(cad.document(), View::SwIso)
+        .shade()
+        .unwrap()
+        .lines
+        .len();
+    assert_eq!(flat, edges, "a box: its edges, no silhouette");
+    let mut ball = CadDocument::new();
+    ball.add_sphere(p3(0.0, 0.0, 0.0), 30.0).unwrap();
+    let round = hidden(ball.document(), View::SwIso)
+        .shade()
+        .unwrap()
+        .lines
+        .len();
+    let edges = edged(ball.document(), View::SwIso)
+        .shade()
+        .unwrap()
+        .lines
+        .len();
+    assert!(
+        round > edges + 20,
+        "a sphere: its silhouette too, {round} > {edges}"
+    );
+}
+
+#[test]
+fn a_sphere_s_silhouette_is_its_outline_from_every_view() {
+    let (r, at) = (30.0, p3(5.0, -3.0, 8.0));
+    let mut ball = CadDocument::new();
+    ball.add_sphere(at, r).unwrap();
+    let turned = View::looking([0.3, -0.8, 0.5]).unwrap();
+    for view in [View::Top, View::Front, View::SwIso, turned] {
+        let edges = edged(ball.document(), view).shade().unwrap().lines.len();
+        let scene = hidden(ball.document(), view);
+        let silhouettes = &scene.shade().unwrap().lines[edges..];
+        assert!(
+            silhouettes.len() > 40,
+            "{}: {}",
+            view.name(),
+            silhouettes.len()
+        );
+        let centre = view.project(at);
+        for run in silhouettes {
+            for v in &run.points {
+                let d = (v.at.0 - centre.0).hypot(v.at.1 - centre.1);
+                // The mesh strays a chord of 1/200 of its size from the sphere.
+                assert!((d - r).abs() < r / 50.0, "{}: {d} from {r}", view.name());
+            }
+        }
+    }
+}
+
+#[test]
+fn triangles_meet_by_their_points_across_smooth_edges_only() {
+    // A box's 12 triangles meet along 18 edges, but only the diagonal
+    // inside each of its 6 faces is smooth: the 12 others are creases.
+    let (cad, id) = boxed();
+    let drawn = cad.document().shaded(id).unwrap();
+    let faces = crate::shade::EntityFaces::new(drawn.faced, drawn.faces);
+    let adjacent = faces.adjacent(0);
+    assert_eq!(faces.faces[0].faces.triangles.len(), 12);
+    assert_eq!(adjacent.len(), 6);
+    assert!(
+        Arc::ptr_eq(&adjacent, &faces.adjacent(0)),
+        "worked out once, kept"
+    );
+    // A sphere's mesh repeats its points along its seams: by their points
+    // its triangles still meet, nearly every edge shared by two.
+    let mut ball = CadDocument::new();
+    let (id, _) = ball.add_sphere(p3(0.0, 0.0, 0.0), 30.0).unwrap();
+    let drawn = ball.document().shaded(id).unwrap();
+    let faces = crate::shade::EntityFaces::new(drawn.faced, drawn.faces);
+    let mesh = &faces.faces[0].faces;
+    let shared = faces.adjacent(0).len();
+    let mut seen = std::collections::HashSet::new();
+    let by_index = mesh
+        .triangles
+        .iter()
+        .flat_map(|t| (0..3).map(move |k| (t[k].min(t[(k + 1) % 3]), t[k].max(t[(k + 1) % 3]))))
+        .filter(|e| !seen.insert(*e))
+        .count();
+    assert!(
+        shared > by_index,
+        "{shared} by their points, {by_index} by index"
+    );
+    let edges = 3 * mesh.triangles.len() / 2;
+    assert!(shared * 100 > edges * 99, "{shared} of {edges}");
+}
+
+#[test]
+fn isolines_and_silhouettes_stay_whole_in_hidden() {
+    // From SwIso a hidden cylinder shows, across its middle, its two
+    // silhouettes and its two isolines seen: four lines in each row.
+    let cad = cylinder();
+    let scene = hidden(cad.document(), View::SwIso);
+    let mut camera = Camera::new(240, 240);
+    camera.fit(scene.bounds().unwrap());
+    let img = render(&scene, &camera, DARK);
+    let missing = rows_missing_lines(&img, DARK.background, 4);
+    assert!(missing.is_empty(), "rows with a line broken: {missing:?}");
+}
+
+/// The rows from half to three quarters down what `img` draws over
+/// `background` (below a cylinder's top, seen from above) where fewer than
+/// `runs` separate stretches of pixels are clearly lit (by over 64): lines
+/// broken up.
+pub(crate) fn rows_missing_lines(img: &Image, background: [u8; 3], runs: usize) -> Vec<u32> {
+    let lit = |x: u32, y: u32| pixel(img, x, y)[0] > background[0].saturating_add(64);
+    let rows: Vec<u32> = (0..img.height)
+        .filter(|&y| (0..img.width).any(|x| lit(x, y)))
+        .collect();
+    let (top, bottom) = (rows[0], rows[rows.len() - 1]);
+    let quarter = (bottom - top) / 4;
+    ((top + 2 * quarter)..(bottom - quarter))
+        .filter(|&y| {
+            (0..img.width)
+                .filter(|&x| lit(x, y) && (x == 0 || !lit(x - 1, y)))
+                .count()
+                < runs
+        })
+        .collect()
+}
+
+#[test]
+fn hidden_faces_are_opaque_on_a_translucent_layer() {
+    // AutoCAD's Hidden draws no face see-through: a box on a layer 50 %
+    // transparent still hides the line under it.
+    let (mut cad, id) = boxed();
+    let (glass, _) = cad.create_layer("glass").unwrap();
+    cad.set_layer_transparency(glass, 50).unwrap();
+    cad.set_entity_layer(&[id], glass).unwrap();
+    cad.add_line(p(-40.0, 0.5), p(40.0, 0.5)).unwrap();
+    let shaded = shaded(cad.document(), View::Top);
+    assert!(
+        shaded
+            .shade()
+            .unwrap()
+            .faces
+            .iter()
+            .all(|f| !f.transparency.is_opaque())
+    );
+    let scene = hidden(cad.document(), View::Top);
+    let img = render(&scene, &Camera::new(100, 100), DARK);
+    assert_eq!(
+        pixel(&img, 50, 49),
+        DARK.background,
+        "the line under it, hidden"
+    );
+    assert_eq!(pixel(&img, 45, 55), DARK.background, "the top, opaque");
 }

@@ -1073,7 +1073,8 @@ fn edges_as_the_cpu_draws_them(gpu: &mut GpuRenderer) {
     cad.add_sphere(point(25.0, 25.0, 5.0), 8.0).unwrap();
     let turned = View::looking([0.3, -0.8, 0.5]).unwrap();
     for view in [View::Top, View::SwIso, View::Front, turned] {
-        let scene = Scene::build_with_edges(cad.document(), view, true, true);
+        let scene =
+            Scene::build_in_style(cad.document(), view, crate::VisualStyle::ShadedWithEdges);
         let plain = Scene::build_styled(cad.document(), view, true);
         let mut camera = Camera::new(120, 100);
         camera.fit(scene.bounds().unwrap());
@@ -1101,7 +1102,11 @@ fn edges_as_the_cpu_draws_them(gpu: &mut GpuRenderer) {
     } // Isolines on a side seen aslant stay whole: the faces' slope bias on
     // the GPU as on the CPU.
     let cylinder = crate::shade_cpu::tests::cylinder();
-    let scene = Scene::build_with_edges(cylinder.document(), View::SwIso, true, true);
+    let scene = Scene::build_in_style(
+        cylinder.document(),
+        View::SwIso,
+        crate::VisualStyle::ShadedWithEdges,
+    );
     let plain = Scene::build_styled(cylinder.document(), View::SwIso, true);
     let mut camera = Camera::new(240, 240);
     camera.fit(scene.bounds().unwrap());
@@ -1111,6 +1116,59 @@ fn edges_as_the_cpu_draws_them(gpu: &mut GpuRenderer) {
     assert!(
         missing.is_empty(),
         "the GPU broke an isoline in rows {missing:?}"
+    );
+}
+
+#[test]
+fn the_gpu_draws_hidden_as_the_cpu_does() {
+    let _gpu = one_at_a_time();
+    for antialias in [false, true] {
+        let Some(mut gpu) = renderer(antialias) else {
+            return;
+        };
+        hidden_as_the_cpu_draws_it(&mut gpu);
+    }
+}
+
+/// Hidden (ADR 0057 D6): faces in the background's color, hiding what lies
+/// behind them, the edges and the silhouettes over them, on the GPU as on
+/// the CPU.
+fn hidden_as_the_cpu_draws_it(gpu: &mut GpuRenderer) {
+    let point = |x, y, z| arq_geometry::Point3::new(x, y, z).unwrap();
+    let mut cad = CadDocument::new();
+    cad.add_box(point(-10.0, -10.0, 0.0), point(10.0, 10.0, 10.0))
+        .unwrap();
+    cad.add_sphere(point(25.0, 25.0, 5.0), 8.0).unwrap();
+    // A line under the box: hidden where the box covers it.
+    cad.add_line(p(-40.0, 0.5), p(40.0, 0.5)).unwrap();
+    let turned = View::looking([0.3, -0.8, 0.5]).unwrap();
+    for view in [View::Top, View::SwIso, View::Front, turned] {
+        let scene = Scene::build_in_style(cad.document(), view, crate::VisualStyle::Hidden);
+        let mut camera = Camera::new(120, 100);
+        camera.fit(scene.bounds().unwrap());
+        for style in [DARK, LIGHT] {
+            let case = format!("hidden {} on {:?}", view.name(), style.background);
+            let (cpu, img) = both(gpu, &scene, &camera, style);
+            let lit = assert_same(&cpu, &img, style, &[], &case);
+            assert!(lit > 100, "{case}: {lit} pixels drawn");
+            assert_same_shades(&cpu, &img, 3, &case);
+        }
+    }
+    // From the top the box's top hides the line, in the background's color.
+    let scene = Scene::build_in_style(cad.document(), View::Top, crate::VisualStyle::Hidden);
+    let (_, img) = both(gpu, &scene, &Camera::new(100, 100), DARK);
+    assert_eq!(pixel(&img, 45, 55), DARK.background, "the top, unlit");
+    assert_eq!(pixel(&img, 50, 49), DARK.background, "the line under it");
+    // Its lines whole, the silhouettes with them.
+    let cylinder = crate::shade_cpu::tests::cylinder();
+    let scene = Scene::build_in_style(cylinder.document(), View::SwIso, crate::VisualStyle::Hidden);
+    let mut camera = Camera::new(240, 240);
+    camera.fit(scene.bounds().unwrap());
+    let (_, img) = both(gpu, &scene, &camera, DARK);
+    let missing = crate::shade_cpu::tests::rows_missing_lines(&img, DARK.background, 4);
+    assert!(
+        missing.is_empty(),
+        "the GPU broke a line in rows {missing:?}"
     );
 }
 

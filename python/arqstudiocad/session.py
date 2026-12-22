@@ -52,11 +52,11 @@ type _Snapshot = tuple[
 ]
 
 #: How a saved drawing's preview is drawn (ADR 0063 D5): its background
-#: (RGB), its view's name, whether shaded and whether with edges.
-type PreviewLook = tuple[tuple[int, int, int], str, bool, bool]
+#: (RGB), its view's name and its visual style's name.
+type PreviewLook = tuple[tuple[int, int, int], str, str]
 #: Without a window: AutoCAD's dark model-space background, the plan, in
 #: wireframe.
-DEFAULT_PREVIEW_LOOK: PreviewLook = ((33, 40, 48), "top", False, False)
+DEFAULT_PREVIEW_LOOK: PreviewLook = ((33, 40, 48), "top", "2dwireframe")
 
 
 class NavigationDisplay(NamedTuple):

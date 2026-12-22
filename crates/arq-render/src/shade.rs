@@ -2,7 +2,9 @@
 //! entity's faces and the lines of what has none, projected onto the
 //! view's plane with a depth, the faces lit at their vertices; with edges
 //! (Shaded with Edges), the faced entities' own lines too, their edges and
-//! isolines as the wireframe draws them, over their faces.
+//! isolines as the wireframe draws them, over their faces; hidden
+//! (Hidden), the faces in the background's color, unlit, and the curved
+//! faces' silhouettes drawn too: where a face turns away from the viewer.
 //!
 //! The depth runs from 0, nearest the viewer, to 1, farthest, across the
 //! scene's own range along the line of sight: worked out in `f64` from the
@@ -17,14 +19,14 @@
 //! each interpolating them across its triangles (Gouraud).
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use arq_core::{Color, EntityId, FaceItem, Lineweight, SpaceItem, Transparency};
 use arq_geometry::{Bounds2, Point2, Point3};
 
-use crate::View;
 use crate::parts::{each_part, parts_for};
 use crate::scene::Entry;
+use crate::{View, VisualStyle};
 
 /// How far behind the faces a line may lie and still be drawn, in the
 /// depth's range: a line on a face is drawn over it, on the CPU and the
@@ -84,16 +86,100 @@ pub(crate) struct LineRun {
 pub(crate) struct Shade {
     pub(crate) faces: Vec<FaceRun>,
     pub(crate) lines: Vec<LineRun>,
+    /// The faces drawn in the background's color, unlit and opaque
+    /// (Hidden): the renderers, who know the background, color them.
+    pub(crate) hidden: bool,
 }
+
+/// Two triangles of a mesh that share a smooth edge: the edge's ends, by
+/// index into the mesh's points, and the two triangles.
+pub(crate) type Adjacent = [u32; 4];
+
+/// A point by its coordinates' bits: two points are one when equal.
+type Spot = [u64; 3];
+
+/// Two unit normals closer than this, in their dot product (about 0.8°),
+/// are one surface's at a point: the edge between them is smooth.
+const SMOOTH: f64 = 0.9999;
 
 /// An entity's faces, and which of its lines they stand for.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct EntityFaces {
     /// For each of the entity's lines in space, whether it is the edge of
     /// something with faces: not drawn in Shaded, drawn over its faces in
-    /// Shaded with Edges.
+    /// Shaded with Edges and Hidden.
     pub(crate) faced: Vec<bool>,
     pub(crate) faces: Vec<FaceItem>,
+    /// For each of `faces`, its triangles that share an edge: worked out
+    /// the first time its silhouettes are asked for (Hidden), then kept
+    /// for every view.
+    adjacency: Vec<OnceLock<Arc<[Adjacent]>>>,
+}
+
+impl EntityFaces {
+    pub(crate) fn new(faced: Vec<bool>, faces: Vec<FaceItem>) -> Self {
+        let adjacency = faces.iter().map(|_| OnceLock::new()).collect();
+        EntityFaces {
+            faced,
+            faces,
+            adjacency,
+        }
+    }
+
+    /// The triangles of `faces[i]` that share an edge.
+    pub(crate) fn adjacent(&self, i: usize) -> Arc<[Adjacent]> {
+        match self.adjacency.get(i) {
+            Some(kept) => kept.get_or_init(|| adjacency(&self.faces[i].faces)).clone(),
+            None => adjacency(&self.faces[i].faces),
+        }
+    }
+}
+
+/// The triangles of `faces` that share a smooth edge, which a silhouette
+/// may cross. Two triangles share one when their ends lie at the very same
+/// points, whether or not by the same index (a mesh repeats a point along
+/// its seams), and it is smooth when both carry the same normal there,
+/// either way round: a crease, such as a box's edge, is the edge of two
+/// faces, drawn as one already.
+fn adjacency(faces: &arq_core::Faces) -> Arc<[Adjacent]> {
+    let key = |i: u32| {
+        let p = faces.points[i as usize];
+        [p.x().to_bits(), p.y().to_bits(), p.z().to_bits()]
+    };
+    let alike = |i: u32, j: u32| {
+        let (m, n) = (faces.normals[i as usize], faces.normals[j as usize]);
+        (m.x() * n.x() + m.y() * n.y() + m.z() * n.z()).abs() > SMOOTH
+    };
+    // Each edge seen once so far, by its ends' points: its triangle and
+    // its ends by index.
+    let mut open: HashMap<(Spot, Spot), (u32, u32, u32)> = HashMap::new();
+    let mut found = Vec::new();
+    for (t, triangle) in faces.triangles.iter().enumerate() {
+        let t = t as u32;
+        for k in 0..3 {
+            let (a, b) = (triangle[k], triangle[(k + 1) % 3]);
+            let (ka, kb) = (key(a), key(b));
+            let edge = if ka <= kb { (ka, kb) } else { (kb, ka) };
+            match open.remove(&edge) {
+                Some((other, from, to)) => {
+                    // The same two points: `from` and `to` are `a` and `b`
+                    // either way round.
+                    let (same_a, same_b) = if key(from) == ka {
+                        (from, to)
+                    } else {
+                        (to, from)
+                    };
+                    if alike(same_a, a) && alike(same_b, b) {
+                        found.push([from, to, other, t]);
+                    }
+                }
+                None => {
+                    open.insert(edge, (t, a, b));
+                }
+            }
+        }
+    }
+    found.into()
 }
 
 /// A line drawn shaded: the item, its points (a conic's worked out) and
@@ -105,16 +191,15 @@ pub(crate) type FaceDrawings = HashMap<EntityId, Arc<EntityFaces>>;
 
 impl Shade {
     /// What `entries` show from `view`, their lines in space in `space`
-    /// and their faces in `faces`; with `edges`, the faced entities' lines
-    /// too (ADR 0057 D6).
+    /// and their faces in `faces`, as `style` draws them (ADR 0057 D6).
     pub(crate) fn new(
         entries: &[Entry],
         space: &HashMap<EntityId, Arc<[SpaceItem]>>,
         faces: &FaceDrawings,
         view: View,
-        edges: bool,
+        style: VisualStyle,
     ) -> Shade {
-        Shade::in_parts(entries, space, faces, view, edges, parts_for)
+        Shade::in_parts(entries, space, faces, view, style, parts_for)
     }
 
     /// [`Shade::new`], split into as many parts as `parts` says for its
@@ -124,9 +209,10 @@ impl Shade {
         space: &HashMap<EntityId, Arc<[SpaceItem]>>,
         faces: &FaceDrawings,
         view: View,
-        edges: bool,
+        style: VisualStyle,
         parts: impl Fn(usize) -> usize,
     ) -> Shade {
+        let (edges, hidden) = (style.edges(), style.hidden());
         let (right, up) = view.axes();
         let toward = unit(view.direction());
         let light = unit([
@@ -143,10 +229,16 @@ impl Shade {
         // none; with edges, every line.
         let mut face_items: Vec<(&FaceItem, &Entry)> = Vec::new();
         let mut line_items: Vec<LineItem> = Vec::new();
+        // Hidden: each mesh, for its silhouettes; its triangles that share
+        // a smooth edge are found, the first time, across the cores below.
+        let mut turning: Vec<(&FaceItem, &Entry, &EntityFaces, usize)> = Vec::new();
         for entry in entries {
             let own = faces.get(&entry.id);
-            for item in own.iter().flat_map(|f| &f.faces) {
+            for (i, item) in own.iter().flat_map(|f| f.faces.iter().enumerate()) {
                 face_items.push((item, entry));
+                if hidden && let Some(own) = own {
+                    turning.push((item, entry, own, i));
+                }
             }
             let Some(lines) = space.get(&entry.id) else {
                 continue;
@@ -169,6 +261,64 @@ impl Shade {
         let line_work = |(_, points, _): &LineItem| points.len();
         let face_parts = parts(face_items.iter().map(face_work).sum());
         let line_parts = parts(line_items.iter().map(line_work).sum());
+        // A silhouette is where a curved face turns away: an edge between a
+        // triangle that faces the viewer and one that does not. Each faces
+        // as its own plane does, turned to the side its corners' normals
+        // point to (a smooth surface's, whichever side that is): so the two
+        // halves of a flat quad always face alike, and the turn falls on
+        // the mesh's edges along the surface, not across a quad's
+        // diagonal. Planar faces have none: the edges between two faces
+        // are not smooth, and are drawn already.
+        let turning_work =
+            |(item, _, _, _): &(&FaceItem, &Entry, &EntityFaces, usize)| item.faces.triangles.len();
+        let turning_parts = parts(turning.iter().map(turning_work).sum());
+        let silhouettes = each_part(&turning, turning_parts, turning_work, |part| {
+            let mut found: Vec<(Point3, Point3, &FaceItem, &Entry)> = Vec::new();
+            for &(item, entry, own, i) in part {
+                let adjacent = own.adjacent(i);
+                let f = &item.faces;
+                let facing: Vec<bool> = f
+                    .triangles
+                    .iter()
+                    .map(|t| {
+                        let n = t.map(|i| f.normals[i as usize]);
+                        let sum = [
+                            n[0].x() + n[1].x() + n[2].x(),
+                            n[0].y() + n[1].y() + n[2].y(),
+                            n[0].z() + n[1].z() + n[2].z(),
+                        ];
+                        let [p, q, r] = t.map(|i| f.points[i as usize]);
+                        let (u, v) = (
+                            [q.x() - p.x(), q.y() - p.y(), q.z() - p.z()],
+                            [r.x() - p.x(), r.y() - p.y(), r.z() - p.z()],
+                        );
+                        let plane = [
+                            u[1] * v[2] - u[2] * v[1],
+                            u[2] * v[0] - u[0] * v[2],
+                            u[0] * v[1] - u[1] * v[0],
+                        ];
+                        // A triangle of no area (its corners in a line, as
+                        // a mesh makes at a pole) has no plane to face
+                        // with: its corners' normals say.
+                        let (area, sides) = (dot(plane, plane), dot(u, u) * dot(v, v));
+                        if area <= 1e-18 * sides {
+                            return dot(sum, toward) > 0.0;
+                        }
+                        let side = dot(plane, sum).signum();
+                        side * dot(plane, toward) > 0.0
+                    })
+                    .collect();
+                for &[a, b, s, t] in adjacent.iter() {
+                    if facing[s as usize] != facing[t as usize] {
+                        found.push((f.points[a as usize], f.points[b as usize], item, entry));
+                    }
+                }
+            }
+            found
+        })
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>();
         // The scene's range along the line of sight, toward the viewer, in
         // f64: a pass that only reads, so each vertex is then written once,
         // its depth known.
@@ -231,13 +381,22 @@ impl Shade {
                     Vertex {
                         at,
                         depth: depth(p),
-                        light: AMBIENT + DIFFUSE * facing,
+                        // Hidden, unlit: the background's own color.
+                        light: if hidden {
+                            1.0
+                        } else {
+                            AMBIENT + DIFFUSE * facing
+                        },
                     }
                 })
                 .collect();
             FaceRun {
                 color: item.color,
-                transparency: entry.style.transparency,
+                transparency: if hidden {
+                    Transparency::OPAQUE
+                } else {
+                    entry.style.transparency
+                },
                 vertices,
                 faces: Arc::clone(&item.faces),
                 bounds: bounds.bounds(),
@@ -273,7 +432,7 @@ impl Shade {
         .into_iter()
         .flatten()
         .collect();
-        let lines = each_part(&line_items, line_parts, line_work, |part| {
+        let mut lines: Vec<LineRun> = each_part(&line_items, line_parts, line_work, |part| {
             part.iter().map(line_run).collect::<Vec<_>>()
         })
         // Moved, not cloned as `concat` would: a run's vertices are
@@ -281,7 +440,35 @@ impl Shade {
         .into_iter()
         .flatten()
         .collect();
-        Shade { faces, lines }
+        // Each silhouette's segment, in its face's color, as its entity's
+        // lines are drawn.
+        lines.extend(silhouettes.into_iter().map(|(a, b, item, entry)| {
+            let mut bounds = Reach::default();
+            let points = [a, b]
+                .iter()
+                .map(|p| {
+                    let at = across(p);
+                    bounds.add(at);
+                    Vertex {
+                        at,
+                        depth: depth(p),
+                        light: 1.0,
+                    }
+                })
+                .collect();
+            LineRun {
+                color: item.color,
+                transparency: entry.style.transparency,
+                lineweight: entry.style.lineweight,
+                points,
+                bounds: bounds.bounds(),
+            }
+        }));
+        Shade {
+            faces,
+            lines,
+            hidden,
+        }
     }
 }
 

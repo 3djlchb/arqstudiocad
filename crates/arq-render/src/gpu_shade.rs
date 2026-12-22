@@ -173,7 +173,12 @@ impl ShadedGeometry {
             |runs, out| {
                 let mut out = out.as_chunks_mut::<SHADED_VERTEX_BYTES>().0.iter_mut();
                 for run in runs {
-                    let rgb = ink(run.color, style.background);
+                    // Hidden: faces in the background's own color.
+                    let rgb = if shade.hidden {
+                        style.background
+                    } else {
+                        ink(run.color, style.background)
+                    };
                     let a = opacity(run.transparency);
                     for (v, bytes) in run.vertices.iter().zip(&mut out) {
                         let [r, g, b] = lit(rgb, v.light).map(|c| (c + 0.5) as u8);

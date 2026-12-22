@@ -125,7 +125,7 @@ with tempfile.TemporaryDirectory() as tmp:
         timed("save DWG", lambda: doc.save(Path(tmp) / "out.dwg"))
         # The preview drawn on save (ADR 0063 D5), as the window draws it.
         timed("save DWG with preview",
-              lambda: doc.save(Path(tmp) / "out.dwg", ((33, 40, 48), "top", False, False)))
+              lambda: doc.save(Path(tmp) / "out.dwg", ((33, 40, 48), "top", "2dwireframe")))
         timed("save DXF", lambda: doc.save(Path(tmp) / "out.dxf"))
         doc.close()
 print(f"cpu count seen by Python: {os.cpu_count()}")

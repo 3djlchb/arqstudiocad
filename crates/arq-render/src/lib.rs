@@ -40,6 +40,7 @@ mod shade;
 mod shade_cpu;
 mod thumbnail;
 mod view;
+mod visual_style;
 
 pub use aci::{aci_rgb, aci_rgb_on, luminance};
 pub use apparent::{Apparent, apparent_intersections};
@@ -63,5 +64,6 @@ pub use raster::{Image, Style, preview, render, render_over};
 pub use scene::Scene;
 pub use thumbnail::{BMP_SIZE, PNG_SIZE, dib, png, thumbnail};
 pub use view::{Direction, Projection, View};
+pub use visual_style::VisualStyle;
 /// The wgpu the renderer is built on, for the boundary that makes surfaces.
 pub use wgpu;

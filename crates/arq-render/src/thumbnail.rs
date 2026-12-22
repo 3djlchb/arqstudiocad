@@ -6,24 +6,22 @@
 
 use arq_core::{Document, Thumbnail, ThumbnailFormat};
 
-use crate::{Camera, Image, Scene, Style, View, render};
+use crate::{Camera, Image, Scene, Style, View, VisualStyle, render};
 
 /// A DIB preview's size, as AutoCAD's own.
 pub const BMP_SIZE: (u32, u32) = (180, 120);
 /// A PNG preview's size: the start page's thumbnails are larger.
 pub const PNG_SIZE: (u32, u32) = (360, 240);
 
-/// `doc`'s preview, seen from `view`, shaded or in wireframe, with the
-/// faced entities' edges when `edges` (Shaded with Edges), over
-/// `background`; `None` for an empty model space, which keeps none.
+/// `doc`'s preview, seen from `view`, drawn in `style`, over `background`;
+/// `None` for an empty model space, which keeps none.
 pub fn thumbnail(
     doc: &Document,
     view: View,
-    shaded: bool,
-    edges: bool,
+    style: VisualStyle,
     background: [u8; 3],
 ) -> Option<Thumbnail> {
-    let scene = Scene::build_with_edges(doc, view, shaded, edges);
+    let scene = Scene::build_in_style(doc, view, style);
     let bounds = scene.bounds()?;
     let format = doc.thumbnail_format();
     let (width, height) = match format {
