@@ -253,6 +253,35 @@ def test_a_child_crashing_natively_prints_its_python_stack() -> None:
     assert "crash_after_the_marks" in done.stderr, done.stderr
 
 
+HANGING_CHILD = """
+import importlib.util, sys, time
+spec = importlib.util.spec_from_file_location("startup_marks", sys.argv[1])
+tool = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tool)
+tool.CHILD_HANG_SECONDS = 1
+
+def hang_at_the_start(values):
+    time.sleep(30)
+
+tool.seed = hang_at_the_start
+tool.main(["--seed", "{}"])
+"""
+
+
+def test_a_child_that_hangs_ends_itself_and_prints_its_python_stack() -> None:
+    tool = load_tool()
+    assert tool.CHILD_HANG_SECONDS < tool.CHILD_TIMEOUT_SECONDS
+    done = subprocess.run(
+        [sys.executable, "-c", HANGING_CHILD, str(TOOL)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert done.returncode != 0
+    assert "hang_at_the_start" in done.stderr, done.stderr
+
+
 def test_a_failed_child_s_error_keeps_its_marks_and_its_stderr(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
