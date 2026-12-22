@@ -158,6 +158,7 @@ fn a_drawing_without_the_dictionary_is_given_no_object() {
 }
 
 #[test]
+#[ignore = "needs tools/fetch_codec_samples.py"]
 fn the_xray_object_is_autocads() {
     let sample = autocad_sample();
     let [(_, autocad)] = xray_objects(&sample)[..] else {
@@ -167,6 +168,7 @@ fn the_xray_object_is_autocads() {
 }
 
 #[test]
+#[ignore = "needs tools/fetch_codec_samples.py"]
 fn a_drawing_with_autocads_xray_keeps_using_it() {
     let mut doc = autocad_sample();
     let [(handle, _)] = xray_objects(&doc)[..] else {
