@@ -18,7 +18,7 @@ use crate::hairline::{Hairlines, Opaque, Plot, Stamps, Translucent};
 use crate::lineweights::{corner_offsets, stroke_pixels};
 use crate::parts::{each_band, parts_for};
 use crate::raster::{POINT_PX, Style, alpha, clip, fill_convex, ink};
-use crate::shade::{LINE_DEPTH_BIAS, Shade, Vertex, lit};
+use crate::shade::{FACE_SLOPE_BIAS, LINE_DEPTH_BIAS, Shade, Vertex, lit};
 
 /// Segments are clipped this far beyond the canvas, in pixels.
 const PAD_PX: f64 = 4.0;
@@ -231,8 +231,9 @@ impl Canvas {
     /// A triangle painted where it lies nearer than what is there, each
     /// pixel whose center it covers in the rows `band`, of which `pixels`
     /// and `depth` hold, its depth and light interpolated from its
-    /// corners'. Opaque (`alpha` 255), it writes the depth; translucent, it
-    /// blends over and writes none.
+    /// corners'. Opaque (`alpha` 255), it writes the depth, pushed back by
+    /// its slope ([`FACE_SLOPE_BIAS`]); translucent, it blends over and
+    /// writes none.
     fn triangle(
         &self,
         pixels: &mut [u8],
@@ -271,6 +272,19 @@ impl Canvas {
         if !finite || area.abs() < 1e-12 {
             return;
         }
+        // Opaque, pushed back by how fast its depth runs across a pixel,
+        // as the GPU's depth bias: the plane's steeper gradient, x or y.
+        let bias = if alpha == 255 {
+            let (u, v) = ((b.0 - a.0, b.1 - a.1), (c.0 - a.0, c.1 - a.1));
+            let (dzb, dzc) = (f64::from(zb - za), f64::from(zc - za));
+            let det = u.0 * v.1 - u.1 * v.0;
+            let dx = (dzb * v.1 - dzc * u.1) / det;
+            let dy = (dzc * u.0 - dzb * v.0) / det;
+            let slope = most(dx.abs(), dy.abs());
+            (f64::from(FACE_SLOPE_BIAS) * slope) as f32
+        } else {
+            0.0
+        };
         let rgb = (rgb, [la, lb, lc]);
         let row = self.width as usize;
         let alpha_u16 = u16::from(alpha);
@@ -290,7 +304,7 @@ impl Canvas {
                     continue;
                 }
                 let (wa, wb, wc) = (wa as f32, wb as f32, wc as f32);
-                let z = wa * za + wb * zb + wc * zc;
+                let z = wa * za + wb * zb + wc * zc + bias;
                 let i = (y - band.start) * row + x;
                 if z >= depth[i] {
                     continue;
@@ -382,4 +396,4 @@ impl<P: Plot> Plot for Behind<'_, P> {
 
 #[cfg(test)]
 #[path = "shade_tests.rs"]
-mod tests;
+pub(crate) mod tests;

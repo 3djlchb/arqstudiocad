@@ -111,7 +111,12 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QToolTip, QWidget
 
 from arqstudiocad import dimensions, ellipses, splines
-from arqstudiocad.commands.views import BUILT_STYLES, DEFAULT_STYLE, SHADED_STYLES
+from arqstudiocad.commands.views import (
+    BUILT_STYLES,
+    DEFAULT_STYLE,
+    EDGED_STYLES,
+    SHADED_STYLES,
+)
 from arqstudiocad.core import (
     CadBounds2,
     CadChangeSet,
@@ -576,6 +581,7 @@ class Viewport(QWidget):
         # As the drawing keeps it for this viewport, when one built.
         self._visual_style = self._kept_style()
         self.view.shaded = self._visual_style in SHADED_STYLES
+        self.view.edges = self._visual_style in EDGED_STYLES
         self._control_hover: Target | None = None
         self._panning = False
         # 3DORBIT's orbit with the left button (ADR 0050 D7): whether it is
@@ -828,6 +834,7 @@ class Viewport(QWidget):
         if style != self._visual_style:
             self._visual_style = style
             self.view.shaded = style in SHADED_STYLES
+            self.view.edges = style in EDGED_STYLES
             viewport = self._kept_viewport()
             if viewport is not None:
                 self.document.set_visual_style_of(viewport, style)

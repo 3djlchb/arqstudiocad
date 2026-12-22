@@ -194,6 +194,41 @@ from it:
     still over 100 ms (D8): the reference machine's numbers decide the
     chord's limits.
 
+### Amendments from delivery 2 (2026-12-22)
+
+Shaded with Edges, built:
+
+- **The edges are the wireframe's own lines.** Delivery 1 already marked
+  which of an entity's lines in space stand for its faces (`faced`: a
+  solid's edges and isolines, a thickness's outline), hidden in Shaded.
+  Shaded with Edges keeps them in the shade, in the object's color, its
+  lineweight and its transparency. Nothing new is worked out from the
+  document, and the edges are the very isolines the wireframe draws.
+  Lines that are not edges are drawn as in Shaded.
+- **A flag beside `shaded`.** The scene and `CadView` keep `edges` beside
+  `shaded` (`Scene::with_edges`, `CadView.edges`). Turning edges on or off
+  works the shade out again, without reading the document. A turn, a
+  restyle, an edit and a rebuild keep the flag. Hidden and X-Ray will set
+  it too, with their own faces (`views.EDGED_STYLES`). The preview kept on
+  save (ADR 0063 D5) is drawn with it: `(background, view, shaded,
+  edges)`.
+- **D6's depth offset, by slope.** Delivery 1's constant offset lets a
+  line on a flat face win, but not on a face seen at a grazing angle:
+  there the face's depth changes fast across a pixel, and an isoline on a
+  cylinder's side, drawn half a pixel either side of its exact place, broke
+  up. So opaque faces are pushed back by their depth's slope across a
+  pixel, as `glPolygonOffset`'s factor (`FACE_SLOPE_BIAS`, 1). On the GPU
+  it is the depth bias's `slope_scale`; on the CPU it is the same
+  gradient, worked out once a triangle. Lines behind faces are still
+  hidden. Shaded itself draws the same pixels, as fast.
+- **Measured** with `tools/shaded_measure.py`, which now times Shaded
+  with Edges too, on the development machine, 400 curved solids,
+  1280 × 800, CPU:
+  - Shaded's orbit step is unchanged, 42.0 ms on `main` and 41.1–42.0 ms
+    now;
+  - Shaded with Edges takes 45.1–46.4 ms, 1.09–1.12 times Shaded.
+  - The reference machine's row is still to add (D8).
+
 ## Consequences
 
 - Delivery 1 is the largest: kernel triangulation, the faces cache, a

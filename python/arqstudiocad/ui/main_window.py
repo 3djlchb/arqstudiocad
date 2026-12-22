@@ -1570,7 +1570,7 @@ class MainWindow(QMainWindow):
         if not isinstance(viewport, Viewport):
             return DEFAULT_PREVIEW_LOOK
         view = viewport.view
-        return (view.background, view.view, view.shaded)
+        return (view.background, view.view, view.shaded, view.edges)
 
     def _panes(self, document_id: int | None = None) -> list[Viewport]:
         """Every view of every drawing, or of the drawing ``document_id``."""

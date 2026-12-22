@@ -143,3 +143,14 @@ fn translucent_faces_are_indexed_after_the_opaque_ones() {
     let g = ShadedGeometry::build(shade, scene.revision(), opaque);
     assert_eq!(g.opaque, 72);
 }
+
+#[test]
+fn with_edges_a_box_gives_lines_over_its_faces() {
+    let mut cad = CadDocument::new();
+    let at = |x, y, z| Point3::new(x, y, z).unwrap();
+    cad.add_box(at(-1.0, -1.0, 0.0), at(1.0, 1.0, 2.0)).unwrap();
+    let scene = Scene::build_with_edges(cad.document(), View::SwIso, true, true);
+    let g = ShadedGeometry::build(scene.shade().unwrap(), scene.revision(), DARK);
+    assert_eq!(g.indices.len(), 36, "the same faces");
+    assert!(!g.lines.is_empty(), "and the edges");
+}

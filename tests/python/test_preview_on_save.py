@@ -40,7 +40,7 @@ def test_a_dwg_keeps_a_png_of_the_model_space(tmp_path: Path) -> None:
     document = CadApplication().create_document("Plano")
     cross(document)
     path = tmp_path / "plano.dwg"
-    document.save(path, ((250, 250, 250), "top", False))
+    document.save(path, ((250, 250, 250), "top", False, False))
     assert (read_preview(path) or b"")[:4] == b"\x89PNG", "AutoCAD's form from 2013"
     image = kept(path)
     assert (image.width(), image.height()) == (360, 240)
@@ -55,8 +55,8 @@ def test_without_a_look_the_preview_held_is_kept(tmp_path: Path) -> None:
     document.save(plain)
     assert read_preview(plain) is None, "a new drawing holds none"
     with pytest.raises(ValueError, match="no view"):
-        document.save(tmp_path / "x.dwg", (DARK, "sideways", False))
-    document.save(tmp_path / "custom.dwg", (DARK, "custom", False))
+        document.save(tmp_path / "x.dwg", (DARK, "sideways", False, False))
+    document.save(tmp_path / "custom.dwg", (DARK, "custom", False, False))
     assert not kept(tmp_path / "custom.dwg").isNull(), "a custom view draws the plan"
 
 
@@ -66,7 +66,7 @@ def test_save_draws_it_as_the_session_says_once_on_this_thread(tmp_path: Path) -
 
     def look(_document: CadDocument) -> PreviewLook:
         looks.append(threading.current_thread().name)
-        return ((10, 200, 10), "top", False)
+        return ((10, 200, 10), "top", False, False)
 
     h.run("NEW")
     document = h.session.active
@@ -98,7 +98,24 @@ def test_the_window_saves_its_viewport_s_look(qtbot: QtBot, tmp_path: Path) -> N
     assert viewport is not None
     viewport.set_background((240, 230, 200))
     look = window.session.preview_look(document)
-    assert look == ((240, 230, 200), "top", False)
+    assert look == ((240, 230, 200), "top", False, False)
+    viewport.set_visual_style("shadededges")
+    assert window.session.preview_look(document) == ((240, 230, 200), "top", True, True)
     path = tmp_path / "ventana.dwg"
     window.session.save(document, path)
     assert rgb(kept(path), 2, 120) == (240, 230, 200)
+
+
+def test_shaded_with_edges_keeps_the_edges_over_the_faces(tmp_path: Path) -> None:
+    document = CadApplication().create_document("Caja")
+    document.add_box((0, 0, 0), (300, 200, 100))
+    document.save(tmp_path / "shaded.dwg", (DARK, "swiso", True, False))
+    document.save(tmp_path / "edges.dwg", (DARK, "swiso", True, True))
+    shaded, edges = kept(tmp_path / "shaded.dwg"), kept(tmp_path / "edges.dwg")
+    assert shaded.size() == edges.size()
+    changed = sum(
+        rgb(shaded, x, y) != rgb(edges, x, y)
+        for y in range(shaded.height())
+        for x in range(shaded.width())
+    )
+    assert changed > 300, f"{changed} pixels of edges"
