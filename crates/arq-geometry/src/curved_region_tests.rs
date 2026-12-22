@@ -559,3 +559,134 @@ fn booleans_with_a_parabolic_segment() {
     let low = segment.intersection(&rect(-2.0, -1.0, 2.0, 0.25), TOL);
     assert!(close(low.area(), 1.0 / 6.0), "{}", low.area());
 }
+
+/// The area two discs, of radii `r1` and `r2` and `d` apart, share.
+fn lens_of(r1: f64, r2: f64, d: f64) -> f64 {
+    if d >= r1 + r2 {
+        return 0.0;
+    }
+    if d <= (r1 - r2).abs() {
+        return PI * r1.min(r2).powi(2);
+    }
+    let k = ((-d + r1 + r2) * (d + r1 - r2) * (d - r1 + r2) * (d + r1 + r2)).sqrt();
+    r1 * r1 * ((d * d + r1 * r1 - r2 * r2) / (2.0 * d * r1)).acos()
+        + r2 * r2 * ((d * d + r2 * r2 - r1 * r1) / (2.0 * d * r2)).acos()
+        - 0.5 * k
+}
+
+/// The union, intersection and difference of the discs `a` and `b`, of
+/// radii `r1` and `r2` and `d` apart, have their areas.
+fn discs_add_up(
+    a: &CurvedRegion,
+    b: &CurvedRegion,
+    r1: f64,
+    r2: f64,
+    d: f64,
+) -> Result<(), String> {
+    let both = lens_of(r1, r2, d);
+    let (da, db) = (PI * r1 * r1, PI * r2 * r2);
+    let got = [
+        a.union(b, TOL).area(),
+        a.intersection(b, TOL).area(),
+        a.difference(b, TOL).area(),
+    ];
+    let want = [da + db - both, both, da - both];
+    if got.iter().zip(&want).all(|(g, w)| close(*g, *w)) {
+        Ok(())
+    } else {
+        Err(format!("got {got:?}, want {want:?}"))
+    }
+}
+
+#[test]
+fn discs_barely_overlapping_cross_twice() {
+    // The case proptest found (CI, Windows, 2026-12-22): both crossings
+    // lie within one sampling step, near disc b's seam. Before, only one
+    // was found: the union lost b, the difference all of a.
+    let (ax, ay, r1): (f64, f64, f64) = (1.4864257624433874, 0.942936609468721, 1.5519802016024382);
+    let (bx, by, r2) = (
+        -0.9742464834601127,
+        0.8407155750830134,
+        1.8224354251061643 / 2.0,
+    );
+    let d = (ax - bx).hypot(ay - by);
+    assert!(r1 + r2 - d < 1e-3, "they barely overlap");
+    discs_add_up(&disc(ax, ay, r1), &disc(bx, by, r2), r1, r2, d).unwrap();
+    // The edge between the two crossings is kept: a ∖ b is one piece.
+    let rest = disc(ax, ay, r1).difference(&disc(bx, by, r2), TOL);
+    assert_eq!(rest.pieces(TOL).len(), 1);
+}
+
+#[test]
+fn near_tangent_discs_add_up_at_any_depth_and_angle() {
+    let (r1, r2) = (1.5, 0.9);
+    for depth in [1e-2, 1e-3, 1e-4, 1e-5, 1e-6] {
+        // Around the circle, and where a seam lies between the crossings:
+        // b's (its start, at angle 0) when b lies left of a, a's when right.
+        let around = (0..12).map(|step| step as f64 * TAU / 12.0 + 0.1);
+        for angle in around.chain([PI + 1e-4, PI - 1e-4, 1e-4, -1e-4]) {
+            // From outside, and from inside a's border.
+            for d in [r1 + r2 - depth, r1 - r2 + depth] {
+                let (bx, by) = (d * angle.cos(), d * angle.sin());
+                let (a, b) = (disc(0.0, 0.0, r1), disc(bx, by, r2));
+                discs_add_up(&a, &b, r1, r2, d)
+                    .unwrap_or_else(|e| panic!("depth {depth}, angle {angle}, d {d}: {e}"));
+                discs_add_up(&b, &a, r2, r1, d)
+                    .unwrap_or_else(|e| panic!("b first, depth {depth}, angle {angle}: {e}"));
+            }
+        }
+    }
+}
+
+#[test]
+fn discs_touching_or_just_apart_share_nothing() {
+    let (r1, r2) = (1.5, 0.9);
+    for gap in [0.0, 1e-6, 1e-3] {
+        for step in 0..6 {
+            let angle = step as f64 * TAU / 6.0 + 0.2;
+            let d = r1 + r2 + gap;
+            let (a, b) = (
+                disc(0.0, 0.0, r1),
+                disc(d * angle.cos(), d * angle.sin(), r2),
+            );
+            let (da, db) = (PI * r1 * r1, PI * r2 * r2);
+            let what = format!("gap {gap}, angle {angle}");
+            assert!(close(a.union(&b, TOL).area(), da + db), "{what}");
+            assert!(close(a.intersection(&b, TOL).area(), 0.0), "{what}");
+            assert!(close(a.difference(&b, TOL).area(), da), "{what}");
+        }
+    }
+}
+
+#[test]
+fn the_partner_crossing_is_estimated_close_to_where_it_is() {
+    use super::{crossings, partner_seed};
+    // Discs 1e-4 deep in each other: their crossings are 0.007 apart,
+    // within one sampling step; the estimate lands within a tenth of that
+    // of the true one, from either.
+    let (r1, r2, depth) = (1.5, 0.9, 1e-4);
+    let d = r1 + r2 - depth;
+    for angle in [0.3, 2.0, 4.0] {
+        let (a, b) = (
+            disc(0.0, 0.0, r1),
+            disc(d * f64::cos(angle), d * f64::sin(angle), r2),
+        );
+        let (ta, tb) = (a.contours()[0][0], b.contours()[0][0]);
+        let o = [0.0, 0.0];
+        let t = TOL.linear();
+        let found = crossings(&ta, &tb, o, t);
+        assert_eq!(found.len(), 2, "angle {angle}");
+        let apart = (found[0].0 - found[1].0).abs();
+        for (from, to) in [(found[0], found[1]), (found[1], found[0])] {
+            let seed = partner_seed(&ta, &tb, from).expect("an estimate");
+            assert!(
+                (seed.0 - to.0).abs() < apart / 10.0,
+                "angle {angle}: {seed:?} {to:?}"
+            );
+            assert!(
+                (seed.1 - to.1).abs() < apart / 10.0,
+                "angle {angle}: {seed:?} {to:?}"
+            );
+        }
+    }
+}
