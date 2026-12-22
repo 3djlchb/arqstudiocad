@@ -299,11 +299,15 @@ def test_a_change_is_seen_at_once_and_cancel_undoes_it(qtbot: QtBot, font: Inter
     assert d.font_help.font().pointSizeF() == 9.5
     assert size() == 10.5 and d.font_mode.currentIndex() == 1, "Automatic left"
     assert d.font_size_label.font().pointSizeF() == 10.5, "the dialog too"
-    d.font_family.setCurrentIndex(d.font_family.findData("DejaVu Sans"))
-    assert QApplication.font().family() == "DejaVu Sans"
+    # One this machine has: they differ from system to system.
+    system = QApplication.font().family()
+    offered = [d.font_family.itemData(i) for i in range(1, d.font_family.count())]
+    other = next(family for family in offered if family != system)
+    d.font_family.setCurrentIndex(d.font_family.findData(other))
+    assert QApplication.font().family() == other
     assert d.apply_button.isEnabled() and applied == []
     d.cancel_button.click()
-    assert size() == 10 and QApplication.font().family() != "DejaVu Sans"
+    assert size() == 10 and QApplication.font().family() == system
 
 
 def test_cancel_goes_back_to_what_was_applied(qtbot: QtBot, font: InterfaceFont) -> None:
