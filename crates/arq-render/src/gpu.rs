@@ -216,6 +216,11 @@ pub struct GpuRenderer {
     /// Whether this frame draws a shaded scene: then the depth attachment
     /// holds depths, not run keys.
     shading: bool,
+    /// Whether the card draws the shaded styles itself: it needs its depth
+    /// bias clamped ([`shaded_bias`]), which OpenGL before 4.6 and OpenGL
+    /// ES lack (the reference machine's GT 730, OpenGL 4.3). Else the CPU
+    /// paints them and the card shows the picture (ADR 0064 D1).
+    shades: bool,
     /// The CPU's picture, where the CPU shades and the GPU shows it (ADR
     /// 0064 D1).
     image: ImageLayer,
@@ -380,6 +385,10 @@ impl GpuRenderer {
         antialias: bool,
     ) -> Result<Self, String> {
         let info = adapter.get_info();
+        let shades = adapter
+            .get_downlevel_capabilities()
+            .flags
+            .contains(wgpu::DownlevelFlags::DEPTH_BIAS_CLAMP);
         // The downlevel rule (ADR 0007): what an OpenGL ES 3.0 device offers.
         let limits = wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits());
         let max_buffer = limits.max_buffer_size;
@@ -495,6 +504,7 @@ impl GpuRenderer {
             shaded_vertices: None,
             shaded_indices: None,
             shading: false,
+            shades,
             image,
             _instance: instance,
         };
@@ -511,6 +521,26 @@ impl GpuRenderer {
     /// adapter offers it, else 1.
     pub fn samples(&self) -> u32 {
         self.samples
+    }
+
+    /// Whether the card draws the shaded styles itself. When not, drawing a
+    /// shaded scene is an error and the caller paints it on the CPU, then
+    /// shows it with [`Self::present_image`] (ADR 0064 D1).
+    pub fn shades(&self) -> bool {
+        self.shades
+    }
+
+    /// Whether the CPU paints the shaded styles: when asked, `asked`
+    /// (Automatic's choice, ADR 0064 D2), or when the card cannot.
+    pub fn shades_on_cpu(&self, asked: bool) -> bool {
+        asked || !self.shades
+    }
+
+    /// Makes the card one that cannot shade, as the GT 730 is: for the
+    /// tests, on a device that can.
+    #[cfg(test)]
+    pub(crate) fn without_shading(&mut self) {
+        self.shades = false;
     }
 
     /// How many times the drawing was built and uploaded: once, then only
@@ -927,6 +957,11 @@ impl GpuRenderer {
     fn prepare(&mut self, scene: &Scene, camera: &Camera, style: Style) -> Result<(), String> {
         self.shading = false;
         if let Some(shade) = scene.shade() {
+            if !self.shades {
+                // Its pipelines would fail on the device and take the
+                // window with them: the CPU paints it instead.
+                return Err(NO_SHADING.to_owned());
+            }
             return self.prepare_shaded(shade, scene.revision(), camera, style);
         }
         if !self
@@ -1634,6 +1669,11 @@ fn sized(
     }));
     true
 }
+
+/// Why a card that cannot shade ([`GpuRenderer::shades`]) drew no shaded
+/// scene.
+pub(crate) const NO_SHADING: &str =
+    "this card cannot clamp a depth bias, so the CPU paints the shaded styles";
 
 /// How a shaded pipeline pushes back what it draws: faces, opaque or
 /// translucent, by their slope, as the CPU pushes them (no further than
