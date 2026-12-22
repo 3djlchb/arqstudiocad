@@ -1,10 +1,12 @@
-"""DIMBASELINE and DIMCONTINUE (ADR 0059 delivery 7a): AutoCAD's prompts
-and options, the last dimension made as the base, Select taking the
+"""DIMBASELINE and DIMCONTINUE (ADR 0059 deliveries 7a and 7b): AutoCAD's
+prompts and options, the last linear, aligned or angular dimension made as
+the base, Select taking the
 extension line nearer the pick, Undo taking back the last one, the shared
 point following what the base's follows, the measurement said for each,
 the preview following the cursor, and the commands in the Annotate tab, the
 Dimension menu and by AutoCAD's Spanish names."""
 
+import math
 from collections import Counter
 from pathlib import Path
 
@@ -100,7 +102,7 @@ def test_select_takes_the_extension_line_nearer_the_pick() -> None:
     assert h.prompt().text == "Select continued dimension:"
     lines = [e.id for e in h.document.get_entities() if e.kind == "LINE"]
     h.runner.answer_entity(lines[-1], (2.0, 20.0))
-    assert h.messages()[-1] == "Select a linear or aligned dimension."
+    assert h.messages()[-1] == "Select a linear, aligned or angular dimension."
     h.runner.answer_entity(base, (1.0, 5.0))  # nearer its first point
     assert h.prompt().text == NEXT
     h.runner.answer_point((-8.0, 0.0), None)
@@ -202,3 +204,50 @@ def test_the_commands_take_autocads_spanish_names() -> None:
     for spanish, name in (("ACOLINEABASE", "DIMBASELINE"), ("ACOCONTINUA", "DIMCONTINUE")):
         found = h.runner.registry.find(spanish)
         assert found is not None and found.name == name
+
+
+def angle(h: Harness, dim: int) -> float:
+    """Its angle, degrees."""
+    found = h.document.dimension(dim)
+    assert found is not None
+    return round(math.degrees(found.measurement), 6)
+
+
+def test_continue_from_the_last_angle_goes_on_round_its_vertex() -> None:
+    h = Harness()
+    wall = h.line((0.0, 0.0), (10.0, 0.0))
+    post = h.line((0.0, 0.0), (0.0, 10.0))
+    h.run("DIMANGULAR")
+    h.runner.answer_entity(wall, (5.0, 0.0))
+    h.runner.answer_entity(post, (0.0, 5.0))
+    h.run("4,4")
+    h.run("DIMCONTINUE")
+    assert h.prompt().text == NEXT, "from the angle just made"
+    h.run("-10,10")
+    assert h.messages()[-1] == "Dimension text = 45°"
+    h.run("-10,0", "", "")
+    _, first, second = dimensions(h)
+    assert h.document.get_entity(first).kind == "DIMENSION_ANGULAR_3POINT"
+    assert (angle(h, first), angle(h, second)) == (45.0, 45.0)
+    found = h.document.dimension(first)
+    assert found is not None and found.associative, "its vertex where the lines meet"
+    assert h.document.undo_history[-2:] == ["DIMCONTINUE", "DIMCONTINUE"]
+    # The post leant: the angle continued from it follows.
+    h.document.set_entity_geometry(post, CadLine((0.0, 0.0), (-5.0, 10.0)))
+    leant = math.degrees(math.atan2(10.0, -10.0) - math.atan2(10.0, -5.0))
+    assert angle(h, first) == round(leant, 6), "from the post's end, as the base"
+
+
+def test_baseline_from_a_selected_angle_by_its_nearer_side() -> None:
+    h = Harness()
+    h.run("DIMANGULAR", "", "0,0", "10,0", "0,10", "4,4")
+    (base,) = dimensions(h)
+    h.run("DIMBASELINE", "S")
+    h.runner.answer_entity(base, (1.0, 7.0))  # nearer its second side
+    h.run("10,-10", "", "")
+    made = dimensions(h)[-1]
+    assert angle(h, made) == 135.0, "from the second side, across the base"
+    h.run("DIMBASELINE", "S")
+    h.runner.answer_entity(base, (7.0, 1.0))  # nearer its first side
+    h.run("-10,0", "", "")
+    assert angle(h, dimensions(h)[-1]) == 180.0

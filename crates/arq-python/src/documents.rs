@@ -1800,13 +1800,15 @@ impl CadDocument {
     }
 
     /// Makes a baseline or, when `continued`, a continued dimension
-    /// (DIMBASELINE, DIMCONTINUE; ADR 0059 delivery 7a) from linear or
-    /// aligned dimension `base`: from its first point (`from_point` 0) or
-    /// its second (1) to `point`, on the base's line when continued, DIMDLI
-    /// further out for a baseline, with the current dimension style on the
-    /// current layer. With DIMASSOC 2 the shared point follows what the
-    /// base's follows there, and `point` the object snap `snap` (its key)
-    /// finds on `picked` or through it. Returns what it added.
+    /// (DIMBASELINE, DIMCONTINUE; ADR 0059 delivery 7) from linear,
+    /// aligned or angular dimension `base`: from its first point
+    /// (`from_point` 0) or its second (1) to `point`, on the base's line
+    /// or arc when continued, DIMDLI further out for a baseline, with the
+    /// current dimension style on the current layer; from an angular one,
+    /// an angle by three points at its vertex. With DIMASSOC 2 the shared
+    /// point follows what the base's follows there, an angle's vertex the
+    /// base's, and `point` the object snap `snap` (its key) finds on
+    /// `picked` or through it. Returns what it added.
     #[pyo3(signature = (base, point, continued = false, from_point = 0, snap = None, picked = None))]
     fn add_chained_dimension(
         &self,
@@ -1844,6 +1846,16 @@ impl CadDocument {
     ) -> PyResult<Option<String>> {
         let spec = chained_spec(base, point, continued, from_point);
         self.read(|cad| cad.chained_dimension_preview(&spec).map(|(_, text)| text))?
+            .py()
+    }
+
+    /// Which of dimension `base`'s points DIMBASELINE or DIMCONTINUE goes
+    /// on from when the user picks it at `point`: 0 its first, 1 its
+    /// second, the one whose extension line (an angle's side) passes
+    /// nearer. Changes nothing.
+    fn chained_dimension_from(&self, base: EntityId, point: PyPoint) -> PyResult<usize> {
+        self.read(|cad| cad.document().chained_dimension_from(base, point.0))?
+            .map_err(arq_core::CadError::from)
             .py()
     }
 
@@ -2811,8 +2823,6 @@ pub(crate) fn dimension_spec(
     }
 }
 
-/// The radius or diameter DIMRADIUS and DIMDIAMETER describe, from
-/// Python's arguments.
 /// The baseline or continued dimension of `add_chained_dimension`'s
 /// arguments.
 pub(crate) fn chained_spec(
@@ -2868,6 +2878,8 @@ pub(crate) fn angular_spec(
     })
 }
 
+/// The radius or diameter DIMRADIUS and DIMDIAMETER describe, from
+/// Python's arguments.
 pub(crate) fn radial_spec(
     center: PyPoint,
     radius: f64,

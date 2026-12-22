@@ -48,10 +48,10 @@ pub(super) struct Angular {
     pub(super) radius: f64,
     /// What is measured at the start and at the end: a line's two ends,
     /// or a point twice.
-    ends: [[Vector3; 2]; 2],
+    pub(super) ends: [[Vector3; 2]; 2],
     /// Which end is the dimension's second point or line: a text that
     /// does not fit goes past it.
-    second: usize,
+    pub(super) second: usize,
     /// Where the user put the text, if they did.
     text_at: Option<Vector3>,
     text_angle: Option<f64>,

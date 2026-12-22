@@ -673,6 +673,40 @@ impl crate::Document {
         }
     }
 
+    /// The reference to where the objects `first` and `second` follow
+    /// meet at `point`, as AutoCAD writes an intersection: a two-line
+    /// angle's vertex, for the dimensions DIMBASELINE and DIMCONTINUE make
+    /// from it (delivery 7b). `None` when they do not meet there.
+    pub(crate) fn intersection_reference(
+        &self,
+        first: &AssocDimensionReference,
+        second: &AssocDimensionReference,
+        point: Point2,
+    ) -> Option<AssocDimensionReference> {
+        let cad = self.cad();
+        let ([a], [b]) = (&first.xrefs[..], &second.xrefs[..]) else {
+            return None;
+        };
+        let (curve, reversed) = curve_of(cad, *a, first.main_gs_marker)?;
+        let reference = AssocDimensionReference {
+            class_name: "AcDbOsnapPointRef".into(),
+            osnap_type: INTERSECTION,
+            xrefs: vec![*a],
+            main_subent_type: 2,
+            main_gs_marker: first.main_gs_marker,
+            osnap_distance: along_of(cad, *a, &curve, reversed, point),
+            // Unset, as AutoCAD writes it.
+            osnap_point: Vector3::new(0.0, 0.0, 2e50),
+            intersection_objects: vec![*b],
+            intersection_subent_type: 2,
+            intersection_gs_marker: second.main_gs_marker,
+            ..AssocDimensionReference::default()
+        };
+        ((a, first.main_gs_marker) != (b, second.main_gs_marker)
+            && place(cad, &reference, Some(point)).is_some_and(|f| same(f.point, point)))
+        .then_some(reference)
+    }
+
     /// As [`Document::associate_dimension`], a slot `copied` names taking
     /// that reference as it is: a point a dimension shares with another
     /// (DIMBASELINE, DIMCONTINUE; delivery 7a) follows the same object.

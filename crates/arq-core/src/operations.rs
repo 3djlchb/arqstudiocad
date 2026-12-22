@@ -289,7 +289,7 @@ impl CadDocument {
     }
 
     /// Makes the baseline or continued dimension `spec` describes
-    /// (DIMBASELINE, DIMCONTINUE; ADR 0059 delivery 7a), as
+    /// (DIMBASELINE, DIMCONTINUE; ADR 0059 delivery 7), as
     /// [`CadDocument::add_dimension`]; with DIMASSOC 2 its shared point
     /// follows what the base's follows, its new point what `anchor` names,
     /// in the same undo step.

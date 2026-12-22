@@ -6,10 +6,10 @@ on the way. DIMRADIUS and DIMDIAMETER (delivery 5b): an arc or a circle,
 then where the text goes; DIMCENTER marks an arc's or a circle's center.
 DIMANGULAR (delivery 6b): an arc, a circle, two lines or three points,
 then where its arc goes, the sector the cursor is in measured unless the
-Quadrant option fixed it. DIMBASELINE and DIMCONTINUE (delivery 7a): more
-dimensions from the last linear or aligned one made, or one selected,
-each from the same first point further out, or on from the last one's
-second point. The dimension, its block and its text are the core's."""
+Quadrant option fixed it. DIMBASELINE and DIMCONTINUE (delivery 7): more
+dimensions from the last linear, aligned or angular one made, or one
+selected, each from the same first point further out, or on from the
+last one's second point. The dimension, its block and its text are the core's."""
 
 import math
 from collections.abc import Generator
@@ -291,11 +291,12 @@ def dimangular(ctx: CommandContext) -> CommandScript:
     arguments = (shape.points, at, shape.lines, shape.quadrant, shape.text, shape.text_angle)
     try:
         measured = document.angular_dimension_text(*arguments)
-        _, changes = document.add_angular_dimension(*arguments, anchors=anchors)
+        made, changes = document.add_angular_dimension(*arguments, anchors=anchors)
     except (InvalidGeometryError, InvalidOperationError) as error:
         message = tr("That dimension cannot be made: {error}", error=error)
         raise CommandCancelledError(message) from error
     ctx.session.report(document, changes)
+    _remember_made(ctx, document, made)
     if measured is not None:
         ctx.message(tr("Dimension text = {text}", text=measured))
 
@@ -369,12 +370,17 @@ def _snapped(ctx: CommandContext) -> Anchor:
     return None if ctx.snapped is None else (ctx.snapped, None)
 
 
-#: The last linear or aligned dimension made in each drawing this session,
-#: by the drawing's id: what DIMBASELINE and DIMCONTINUE start from, as
-#: AutoCAD's.
-LAST_DIMENSION = "DIM_LAST_LINEAR"
-#: The kinds a baseline or continued dimension comes from (delivery 7a).
-CHAINED_KINDS = ("DIMENSION_LINEAR", "DIMENSION_ALIGNED")
+#: The last linear, aligned or angular dimension made in each drawing this
+#: session, by the drawing's id: what DIMBASELINE and DIMCONTINUE start
+#: from, as AutoCAD's.
+LAST_DIMENSION = "DIM_LAST_CHAINABLE"
+#: The kinds a baseline or continued dimension comes from (delivery 7).
+CHAINED_KINDS = (
+    "DIMENSION_LINEAR",
+    "DIMENSION_ALIGNED",
+    "DIMENSION_ANGULAR_2LINE",
+    "DIMENSION_ANGULAR_3POINT",
+)
 
 
 def _remember_made(ctx: CommandContext, document: CadDocument, made: list[int]) -> None:
@@ -473,17 +479,9 @@ def _base_dimension(
             return None
         assert isinstance(picked, Picked)
         if not _chainable(document, picked.entity_id):
-            ctx.message(tr("Select a linear or aligned dimension."))
+            ctx.message(tr("Select a linear, aligned or angular dimension."))
             continue
-        origins = {
-            g.vertex_index: g.point
-            for g in document.grips([picked.entity_id])
-            if g.vertex_index in (0, 1)
-        }
-        # Its extension line origins, as a linear or aligned one has.
-        nearer = min(origins, key=lambda i: math.dist(origins[i], picked.point))
-        assert nearer is not None
-        return picked.entity_id, nearer
+        return picked.entity_id, document.chained_dimension_from(picked.entity_id, picked.point)
 
 
 def dimassoc(ctx: CommandContext) -> CommandScript:
