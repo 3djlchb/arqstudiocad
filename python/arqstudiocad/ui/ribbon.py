@@ -57,6 +57,7 @@ from arqstudiocad.ui.command_icons import (
     control_icon_files,
     group_settings_icon,
 )
+from arqstudiocad.ui.help_popup import explain, explain_menu
 from arqstudiocad.ui.panel_style import toggle_focus_style
 from arqstudiocad.workspaces import (
     CONTROL_PREFIX,
@@ -555,6 +556,7 @@ class NamePanel(QMenu):
                 button = self._command_button(entry)
                 button.setObjectName(f"ribbon_panel_{name.lower().replace(' ', '_')}")
                 grid.addWidget(button, row, 0, 1, 2)
+                explain(button, name)
                 self.commands[name] = button
                 continue
             control = entry()
@@ -566,6 +568,7 @@ class NamePanel(QMenu):
                 ran.connect(self.close)
             grid.addWidget(label, row, 0)
             grid.addWidget(control, row, 1)
+            explain(control, name)
             self.controls[name], self._labels[name] = control, label
         holder = QWidgetAction(self)
         holder.setDefaultWidget(body)
@@ -627,6 +630,7 @@ class RibbonGroupWidget(QFrame):
                 if width is not None:
                     control.setFixedWidth(width)
                 grid.addWidget(self._with_icon(name, control), row, col, Qt.AlignmentFlag.AlignLeft)
+                explain(control, name)
                 self.controls[name] = control
                 row += 1
                 if row == ROWS:
@@ -698,9 +702,10 @@ class RibbonGroupWidget(QFrame):
         name_strip.setSpacing(2)
         name_strip.addWidget(self.title, 1)
         settings = actions.get(group.settings) if group.settings else None
-        if settings is not None:
+        if settings is not None and group.settings is not None:
             self.gear = GearButton(settings)
             self.gear.setObjectName(f"ribbon_gear_{group.name}")
+            explain(self.gear, group.settings)
             name_strip.addWidget(self.gear, 0, Qt.AlignmentFlag.AlignVCenter)
         column = QVBoxLayout(self)
         column.setContentsMargins(4, 2, 4, 2)
@@ -737,11 +742,13 @@ class RibbonGroupWidget(QFrame):
         button.setObjectName(f"ribbon_button_{name.lower().replace(':', '_')}")
         if not name.startswith(MENU_PREFIX):
             button.setDefaultAction(actions[name])
+        explain(button, lambda: self._shown.get(button, name))
         if dropdown is None:
             return button
         menu = QMenu(button)
         for item in dropdown.items:
             menu.addAction(actions[item])
+        explain_menu(menu)
         button.setMenu(menu)
         if dropdown.remember:
             self._remember(button, dropdown, actions)
@@ -822,6 +829,7 @@ class RibbonGroupWidget(QFrame):
         source.changed.connect(lambda: button.setIcon(source.icon()))
         self._titled.append((button, spec))
         self._panel_buttons.append(button)
+        explain(button, spec.icon)
         return button
 
     def actions_shown(self) -> list[QAction]:
