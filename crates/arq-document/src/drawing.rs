@@ -55,6 +55,9 @@ pub enum Shape {
     Arc(Arc),
     /// A point.
     Point(Point2),
+    /// A POINT entity drawn with the drawing's point style, PDMODE and
+    /// PDSIZE (ADR 0066 D1): picked and snapped at its point.
+    Marker(crate::point_style::Marker),
     /// A text's box, which picks and selects it: its letters come as
     /// [`Shape::Line`]s drawn in the built-in font (`text_layout.rs`), so
     /// the box itself is not drawn.
@@ -83,6 +86,7 @@ impl Shape {
             Shape::Circle(c) => c.bounds(),
             Shape::Arc(a) => a.bounds(),
             Shape::Point(p) => Bounds2::from_point(p),
+            Shape::Marker(m) => Bounds2::from_point(m.at),
             Shape::Text(b) | Shape::Placeholder(b) => b,
             Shape::Triangle([a, b, c]) => Bounds2::new(a, b).including(c),
             Shape::Ellipse(e) => e.bounds(),
@@ -789,8 +793,13 @@ impl<'a> Painter<'a> {
                 None => outline_tilted(e, color, out),
             },
             EntityType::Point(p) => {
-                if let Ok(pt) = Point2::new(p.location.x, p.location.y) {
-                    push(Shape::Point(pt));
+                if let Ok(at) = Point2::new(p.location.x, p.location.y) {
+                    let (mode, size) = self.doc.point_style();
+                    push(Shape::Marker(crate::point_style::Marker {
+                        at,
+                        mode,
+                        size: crate::point_style::marker_size(size),
+                    }));
                 }
             }
             EntityType::Text(_)
@@ -1972,6 +1981,7 @@ fn raised(item: DrawItem, z: f64) -> Option<SpaceItem> {
             .filter_map(|p| at(p.x(), p.y()))
             .collect(),
         Shape::Point(p) => at(p.x(), p.y()).into_iter().collect(),
+        Shape::Marker(m) => at(m.at.x(), m.at.y()).into_iter().collect(),
         Shape::Ellipse(e) => {
             let (major, minor) = (e.major_axis(), e.minor_axis());
             return conic(

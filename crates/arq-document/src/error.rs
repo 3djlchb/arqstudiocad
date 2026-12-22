@@ -141,6 +141,10 @@ pub enum DocumentError {
     InvalidLinetype(String),
     /// A linetype scale must be a finite number greater than zero.
     InvalidLinetypeScale(f64),
+    /// PDMODE is 0 to 4, plus 32, 64 or 96 (ADR 0066 D1).
+    InvalidPointMode(i16),
+    /// PDSIZE must be a finite number.
+    InvalidPointSize(f64),
     /// The current color (CECOLOR) is ByLayer, ByBlock, an ACI index or
     /// RGB, never no color.
     InvalidCurrentColor,
@@ -289,6 +293,10 @@ impl fmt::Display for DocumentError {
             Self::InvalidLinetypeScale(value) => {
                 write!(f, "linetype scale {value} is not a number greater than 0")
             }
+            Self::InvalidPointMode(mode) => {
+                write!(f, "point mode {mode} is not 0 to 4, plus 32, 64 or 96")
+            }
+            Self::InvalidPointSize(size) => write!(f, "point size {size} is not a number"),
             Self::InvalidCurrentColor => {
                 write!(
                     f,

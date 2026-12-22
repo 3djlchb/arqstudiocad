@@ -1086,6 +1086,18 @@ impl CadDocument {
         })
     }
 
+    /// Draws a point on the current layer (POINT, ADR 0066 D1).
+    pub fn add_point(&mut self, at: Point3) -> CadResult<(EntityId, ChangeSet)> {
+        self.transact("POINT", |doc| Ok(doc.add_point(at)?))
+    }
+
+    /// Sets the drawing's point style, PDMODE and PDSIZE (PTYPE, ADR 0066
+    /// D1), in one undo step: every point is drawn again with it.
+    pub fn set_point_style(&mut self, mode: i16, size: f64) -> CadResult<ChangeSet> {
+        let ((), changes) = self.transact("PTYPE", |doc| Ok(doc.set_point_style(mode, size)?))?;
+        Ok(changes)
+    }
+
     /// Writes a single-line text on the current layer (TEXT, ADR 0022).
     pub fn add_text(
         &mut self,

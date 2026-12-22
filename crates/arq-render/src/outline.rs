@@ -132,6 +132,7 @@ fn outline_shapes<'a>(shapes: impl Iterator<Item = &'a Shape>, camera: &Camera) 
                 out.push(vec![(x - POINT_PX, y), (x + POINT_PX, y)]);
                 out.push(vec![(x, y - POINT_PX), (x, y + POINT_PX)]);
             }
+            Shape::Marker(ref m) => out.extend(crate::markers::screen_lines(m, camera)),
             Shape::Text(b) | Shape::Placeholder(b) => {
                 let [p0, p1, p2, p3] = b.corners().map(screen);
                 out.push(vec![p0, p1, p2, p3, p0]);

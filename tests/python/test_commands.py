@@ -226,6 +226,9 @@ class FakeUi:
     ) -> tuple[UnitsDialogAction, CadUnits] | None:
         return None
 
+    def edit_point_style(self, mode: int, size: float) -> tuple[int, float] | None:
+        return None
+
     def edit_currencies(self, document: CadDocument) -> CurrencyRegister | None:
         return None
 

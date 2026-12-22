@@ -65,6 +65,9 @@ struct Key {
     /// The scale arcs were flattened for.
     scale: f64,
     region: Bounds2,
+    /// The view's height in pixels, when points are drawn by it (PDSIZE 0
+    /// or below, ADR 0066 D1): a view of another height builds again.
+    height: Option<u32>,
 }
 
 /// A scene's segments around a view, relative to the region's center.
@@ -108,11 +111,14 @@ impl Retained {
             transparency: style.transparency,
             scale: camera.scale(),
             region,
+            height: None,
         };
         let translucent = style.transparency && scene.translucent();
         let mut builder = Builder {
             origin: (center.x(), center.y()),
             region,
+            height: camera.size().1,
+            view_sized: false,
             fine_scale: camera.scale() * BAND,
             coarse_scale: camera.scale() / BAND,
             rgba: [0, 0, 0, 255],
@@ -177,7 +183,7 @@ impl Retained {
                     .as_deref()
                     .map_or(entry.style.lineweight, |l| l.lineweight);
                 let px = match item.shape {
-                    Shape::Placeholder(_) | Shape::Point(_) => 1,
+                    Shape::Placeholder(_) | Shape::Point(_) | Shape::Marker(_) => 1,
                     _ => stroke_pixels(style.lineweights, lineweight),
                 };
                 builder.width = (px > 1).then_some(px as f32);
@@ -202,6 +208,10 @@ impl Retained {
         }
         let mut triangles = builder.triangles;
         triangles.append(&mut builder.wide);
+        let key = Key {
+            height: builder.view_sized.then_some(builder.height),
+            ..key
+        };
         Some(Self {
             key,
             origin: builder.origin,
@@ -226,6 +236,7 @@ impl Retained {
             && camera
                 .visible()
                 .is_some_and(|view| contains(key.region, view))
+            && key.height.is_none_or(|h| h == camera.size().1)
     }
 
     /// The camera's center relative to the region's center.
@@ -244,6 +255,10 @@ fn around(view: Bounds2) -> Option<Bounds2> {
 struct Builder {
     origin: (f64, f64),
     region: Bounds2,
+    /// The view's height in pixels, for points drawn by it.
+    height: u32,
+    /// Whether some point was drawn by the view's height.
+    view_sized: bool,
     /// Arcs are flattened for this scale, the band's finest.
     fine_scale: f64,
     /// The band's smallest scale, where segments are shortest on screen.
@@ -394,6 +409,7 @@ impl Builder {
                 self.mark(p, [-d, 0.0], [d, 0.0]);
                 self.mark(p, [0.0, -d], [0.0, d]);
             }
+            Shape::Marker(ref m) => self.marker(m),
             // A text's letters come as lines; its box only picks it.
             Shape::Text(_) => {}
             Shape::Placeholder(b) => {
@@ -632,6 +648,50 @@ impl Builder {
     }
 
     /// A short mark of fixed size on screen at `p`: a point's arm.
+    /// A point with the drawing's point style (ADR 0066 D1), solid: in
+    /// drawing units a figure in the world, which zooms with it; by the
+    /// view a figure in pixels, built for the view's height ([`Key`]).
+    fn marker(&mut self, m: &arq_core::Marker) {
+        let lines = crate::markers::figure_lines(m.mode);
+        match m.size {
+            arq_core::MarkerSize::Units(size) => {
+                let half = size / 2.0;
+                for line in lines {
+                    if let [_] = line.as_slice() {
+                        self.mark(m.at, [-0.5, 0.0], [0.5, 0.0]);
+                        continue;
+                    }
+                    let world: Vec<Point2> = line
+                        .iter()
+                        .filter_map(|p| {
+                            Point2::new(m.at.x() + p[0] * half, m.at.y() + p[1] * half).ok()
+                        })
+                        .collect();
+                    for w in world.windows(2) {
+                        self.segment(w[0], w[1], false);
+                    }
+                }
+            }
+            arq_core::MarkerSize::View(part) => {
+                let half = (part * f64::from(self.height) / 2.0) as f32;
+                for line in lines {
+                    if let [_] = line.as_slice() {
+                        self.mark(m.at, [-0.5, 0.0], [0.5, 0.0]);
+                        continue;
+                    }
+                    let px: Vec<[f32; 2]> = line
+                        .iter()
+                        .map(|p| [p[0] as f32 * half, -(p[1] as f32) * half])
+                        .collect();
+                    for w in px.windows(2) {
+                        self.mark(m.at, w[0], w[1]);
+                    }
+                }
+                self.view_sized = true;
+            }
+        }
+    }
+
     fn mark(&mut self, p: Point2, from: [f32; 2], to: [f32; 2]) {
         if !self.region.contains_point(p, Tolerance::default()) {
             return;

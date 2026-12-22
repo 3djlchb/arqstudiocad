@@ -29,7 +29,9 @@ repository the same day found:
 - **POINT** (`PUNTO`) as AutoCAD's:
   - it says `Current point modes: PDMODE=… PDSIZE=…`, then asks
     `Specify a point:`;
-  - the ribbon's Multiple Points repeats it until Esc;
+  - the ribbon's Multiple Points repeats it until Esc, through AutoCAD's
+    MULTIPLE, which runs any command again each time it ends (a command
+    that asks nothing runs once);
   - the point is made on the current layer, at the current elevation.
 - **The point style** is the drawing's PDMODE and PDSIZE, kept in its
   header as AutoCAD keeps them, and applied to every point drawn, as
@@ -43,9 +45,22 @@ repository the same day found:
 - **The Point Style dialog** (`PTYPE`, alias `DDPTYPE`) as AutoCAD's:
   - its 20 figures;
   - the size, set relative to the screen or in absolute units;
-  - OK sets both variables in one undo step.
-- The Spanish names of PTYPE and DDPTYPE are to confirm against AutoCAD's
-  Spanish command list before the catalog has them.
+  - OK sets both variables in one undo step;
+  - without an interface (scripts), it asks for PDMODE and PDSIZE.
+- **PDMODE and PDSIZE** can be typed as AutoCAD's system variables, each
+  one undo step.
+- The Spanish names are PUNTO and TIPOPUNTO (maintainer, 2026-12-22);
+  DDPTYPE and MULTIPLE keep their English names.
+- **Delivery 2 (2026-12-22):**
+  - the core draws each point as its figure, through `Shape::Marker`, in
+    the CPU, GPU and outline renderers; the GPU scene rebuilds its
+    geometry when the view's height changes while points are sized by it;
+  - Home › Draw's slide-out panel, under the group's name, holds Multiple
+    Points and Point Style… (ADR 0061 D7's panel, which now takes commands
+    as well as controls);
+  - Draw › Point › Single Point / Multiple Points, Format › Point Style…;
+  - their icons follow, after review;
+  - points in shaded 3D views still show as a small cross.
 
 ### D2 — DIVIDE and MEASURE
 

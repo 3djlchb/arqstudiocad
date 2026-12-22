@@ -736,7 +736,15 @@ fn texts_points_and_unknown_ids() {
         .count();
     assert!(strokes > 10, "{strokes} strokes");
     let items = &all[strokes..];
-    assert_eq!(items[1].shape, Shape::Point(p(3.0, 4.0)));
+    assert_eq!(
+        items[1].shape,
+        Shape::Marker(crate::point_style::Marker {
+            at: p(3.0, 4.0),
+            mode: 0,
+            size: crate::point_style::MarkerSize::View(0.05),
+        }),
+        "a POINT, with the drawing's point style (ADR 0066 D1)"
+    );
     assert_eq!(items[1].color, Color::Index(1), "MUROS");
     assert!(matches!(items[2].shape, Shape::Circle(c) if (c.radius() - 2.0).abs() < 1e-12));
     match items[3].shape.clone() {

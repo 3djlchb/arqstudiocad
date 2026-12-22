@@ -448,6 +448,12 @@ class UiServices(Protocol):
         closed and the units it holds then; None if it was cancelled."""
         ...
 
+    def edit_point_style(self, mode: int, size: float) -> tuple[int, float] | None:
+        """The Point Style dialog filled from PDMODE ``mode`` and PDSIZE
+        ``size`` (PTYPE, ADR 0066 D1): the style chosen, or None if it was
+        cancelled."""
+        ...
+
     def edit_currencies(self, document: CadDocument) -> CurrencyRegister | None:
         """``document``'s currency register as edited in the Currencies
         dialog, with its principal currency and number format (CURRENCIES,

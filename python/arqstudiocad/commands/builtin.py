@@ -45,6 +45,7 @@ from arqstudiocad.commands.grid import GRID_COMMANDS
 from arqstudiocad.commands.joining import JOIN_COMMAND
 from arqstudiocad.commands.matchprop import MATCHPROP_COMMAND
 from arqstudiocad.commands.modify import MODIFY_COMMANDS
+from arqstudiocad.commands.points import POINT_COMMANDS, multiple_command
 from arqstudiocad.commands.solids import SOLID_COMMANDS
 from arqstudiocad.commands.spline import SPLINE_COMMAND
 from arqstudiocad.commands.stretch import STRETCH_COMMAND
@@ -567,8 +568,9 @@ BUILTIN_COMMANDS = (
 
 
 def builtin_registry() -> CommandRegistry:
-    """A registry with every built-in command."""
-    return CommandRegistry(
+    """A registry with every built-in command, MULTIPLE among them, which
+    repeats any of them."""
+    registry = CommandRegistry(
         (
             *BUILTIN_COMMANDS,
             *DRAW_COMMANDS,
@@ -599,5 +601,8 @@ def builtin_registry() -> CommandRegistry:
             *VIEW_COMMANDS,
             *GRID_COMMANDS,
             *UNITS_COMMANDS,
+            *POINT_COMMANDS,
         )
     )
+    registry.register(multiple_command(registry))
+    return registry

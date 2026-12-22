@@ -894,6 +894,7 @@ class MainWindow(QMainWindow):
         for name in ("LAYER", "LINETYPE", "STYLE", "DIMSTYLE", "RENAME"):
             self._format_menu.addAction(self.command_actions[name])
         self._format_menu.addSeparator()
+        self._format_menu.addAction(self.command_actions["PTYPE"])
         self._format_menu.addAction(self.command_actions["UNITS"])
         self._draw_menu = menu_bar.addMenu("")
         for name in (
@@ -933,6 +934,11 @@ class MainWindow(QMainWindow):
             "REVOLVE",
         ):
             self._modeling_menu.addAction(self.command_actions[name])
+        # AutoCAD's Draw > Point (ADR 0066 D1).
+        self._point_menu = self._draw_menu.addMenu("")
+        self._point_menu.setObjectName("menu_draw_point")
+        for name in ("POINT", "MULTIPLE POINT"):
+            self._point_menu.addAction(self.command_actions[name])
         self._modify_menu = menu_bar.addMenu("")
         for name in (
             "MATCHPROP",
@@ -1034,6 +1040,7 @@ class MainWindow(QMainWindow):
         self._theme_menu.setTitle(tr("T&heme"))
         self._inquiry_menu.setTitle(tr("&Inquiry"))
         self._modeling_menu.setTitle(tr("&Modeling"))
+        self._point_menu.setTitle(tr("P&oint"))
         for theme, theme_action in self.theme_actions.items():
             theme_action.setText(theme_title(theme))
         self._insert_menu.setTitle(tr("&Insert"))

@@ -407,7 +407,7 @@ pub(crate) fn trace(scene: &Scene, camera: &Camera, style: Style, sink: &mut imp
                     // A placeholder's dashes and a point's cross stay one
                     // pixel wide; a block's content has its own width.
                     let px = match (&item.shape, item.linetype.as_deref()) {
-                        (Shape::Placeholder(_) | Shape::Point(_), _) => 1,
+                        (Shape::Placeholder(_) | Shape::Point(_) | Shape::Marker(_), _) => 1,
                         (_, Some(own)) => stroke_pixels(widths, own.lineweight),
                         (_, None) => entry_px,
                     };
@@ -638,6 +638,14 @@ impl<S: Sink> Tracer<'_, S> {
                 let (x, y) = screen(p);
                 self.segment((x - POINT_PX, y), (x + POINT_PX, y));
                 self.segment((x, y - POINT_PX), (x, y + POINT_PX));
+            }
+            // Solid, as a point's cross (ADR 0066 D1).
+            Shape::Marker(ref m) => {
+                for line in crate::markers::screen_lines(m, camera) {
+                    for w in line.windows(2) {
+                        self.segment(w[0], w[1]);
+                    }
+                }
             }
             // A text's letters come as lines; its box only picks it.
             Shape::Text(_) => {}

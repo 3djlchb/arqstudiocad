@@ -657,3 +657,27 @@ fn erasing_what_a_dimension_measures_dissociates_it_until_undone() {
     cad.undo().unwrap();
     assert!(cad.document().is_associative(dim));
 }
+
+#[test]
+fn a_point_and_the_point_style_are_one_step_each() {
+    let mut cad = CadDocument::new();
+    let (id, _) = cad
+        .add_point(arq_geometry::Point3::new(1.0, 2.0, 0.0).unwrap())
+        .unwrap();
+    let changes = cad.set_point_style(34, -10.0).unwrap();
+    assert!(changes.document_changed(), "every point is drawn again");
+    assert!(cad.set_point_style(6, 1.0).is_err());
+    cad.set_point_style(34, -10.0).unwrap();
+    assert_eq!(
+        cad.undo_names(),
+        ["POINT", "PTYPE"],
+        "the same style makes no step"
+    );
+    cad.undo().unwrap();
+    assert_eq!(cad.document().point_style(), (0, 0.0));
+    cad.undo().unwrap();
+    assert!(cad.document().entity(id).is_none());
+    cad.redo().unwrap();
+    cad.redo().unwrap();
+    assert_eq!(cad.document().point_style(), (34, -10.0));
+}

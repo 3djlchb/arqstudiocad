@@ -494,21 +494,50 @@ PANEL_CONTROL_WIDTH = 150
 
 
 class NamePanel(QMenu):
-    """The panel under a group's name (ADR 0061 D7): its controls, one to
-    a row after its title, under an orange edge. They are made when it
-    first opens. Another click on the name, Esc or a click outside closes
-    it, as does running a command from it (a control's ``ran``)."""
+    """The panel under a group's name (ADR 0061 D7), under an orange edge:
+    its controls, one to a row after its title, and its commands, each a
+    button the width of the panel, as AutoCAD's slide-out panel (ADR 0066
+    D1). They are made when it first opens. Another click on the name, Esc
+    or a click outside closes it, as does running a command from it (a
+    control's ``ran``, a command's button)."""
 
-    def __init__(self, controls: Mapping[str, ControlFactory], parent: QWidget) -> None:
+    def __init__(self, entries: Mapping[str, ControlFactory | QAction], parent: QWidget) -> None:
         super().__init__(parent)
-        self._factories = controls
+        self._entries = entries
         #: Its controls by name, once made.
         self.controls: dict[str, QWidget] = {}
+        #: Its commands' buttons by name, once made.
+        self.commands: dict[str, QToolButton] = {}
         self._labels: dict[str, QLabel] = {}
         self.aboutToShow.connect(self._make)
 
+    def _command_button(self, action: QAction) -> QToolButton:
+        """A button showing ``action``, which closes the panel and then
+        runs it: a dialog the command opens is not under the panel."""
+        button = QToolButton()
+        button.setAutoRaise(True)
+        button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        button.setIconSize(QSize(SMALL_ICON, SMALL_ICON))
+        button.setFixedHeight(ROW_HEIGHT)
+        button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
+        def shown() -> None:
+            button.setText(action.text().replace("&", ""))
+            button.setIcon(action.icon())
+            button.setEnabled(action.isEnabled())
+            button.setToolTip(action.toolTip())
+
+        def run() -> None:
+            self.close()
+            action.trigger()
+
+        action.changed.connect(shown)
+        button.clicked.connect(run)
+        shown()
+        return button
+
     def _make(self) -> None:
-        if self.controls:
+        if self.controls or self.commands:
             return
         body = QFrame()
         body.setObjectName("ribbon_name_panel")
@@ -521,8 +550,14 @@ class NamePanel(QMenu):
         grid.setContentsMargins(8, 8, 8, 8)
         grid.setHorizontalSpacing(12)
         grid.setVerticalSpacing(6)
-        for row, (name, factory) in enumerate(self._factories.items()):
-            control = factory()
+        for row, (name, entry) in enumerate(self._entries.items()):
+            if isinstance(entry, QAction):
+                button = self._command_button(entry)
+                button.setObjectName(f"ribbon_panel_{name.lower().replace(' ', '_')}")
+                grid.addWidget(button, row, 0, 1, 2)
+                self.commands[name] = button
+                continue
+            control = entry()
             control.setFixedSize(PANEL_CONTROL_WIDTH, ROW_HEIGHT)
             label = QLabel()
             label.setBuddy(control)
@@ -638,7 +673,13 @@ class RibbonGroupWidget(QFrame):
         self.name_panel: NamePanel | None = None
         #: The group's name: a button when it opens a panel.
         self.title: QLabel | NameButton
-        offered = {n: (controls or {})[n] for n in group.name_panel if n in (controls or {})}
+        offered: dict[str, ControlFactory | QAction] = {}
+        for name in group.name_panel:
+            if name.startswith(CONTROL_PREFIX):
+                if name in (controls or {}):
+                    offered[name] = (controls or {})[name]
+            elif name in actions:
+                offered[name] = actions[name]
         if offered:
             name_button = NameButton()
             name_button.setObjectName(f"ribbon_name_{group.name}")

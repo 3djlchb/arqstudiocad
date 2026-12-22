@@ -168,15 +168,19 @@ class RibbonGroup:
     #: The command of the group's settings dialog, which the small gear at
     #: the right of its name runs (ADR 0061 D4); None: no gear.
     settings: str | None = None
-    #: The controls in the group's own panel, which opens under its name
-    #: (ADR 0061 D7), one to a row with its title; none: no panel, and no
-    #: arrow after the name.
+    #: What the group's own panel holds, which opens under its name (ADR
+    #: 0061 D7), one to a row: controls, each with its title, and commands
+    #: (``"MULTIPLE POINT"`` too, as a drop-down's items), each a button
+    #: that runs it and closes the panel, as AutoCAD's slide-out panel
+    #: (ADR 0066 D1); none: no panel, and no arrow after the name.
     name_panel: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         for name in self.name_panel:
-            if not name.startswith(CONTROL_PREFIX):
-                raise ValueError(f"{name!r} in the panel of {self.name!r} is not a control")
+            if name.startswith((MENU_PREFIX, PANEL_PREFIX)):
+                raise ValueError(
+                    f"{name!r} in the panel of {self.name!r} is not a control or a command"
+                )
         for panel in self.panels:
             if panel.name not in self.commands:
                 raise ValueError(f"panel {panel.name!r} is not a button of {self.name!r}")
@@ -218,11 +222,11 @@ class RibbonGroup:
         return dict(self.control_widths).get(name)
 
     def items(self) -> set[str]:
-        """Its commands and drop-down items, without the drop-down-only
-        buttons, the panels and the controls."""
+        """Its commands and drop-down items, its panel's commands too,
+        without the drop-down-only buttons, the panels and the controls."""
         names = {
             name
-            for name in self.commands
+            for name in (*self.commands, *self.name_panel)
             if not name.startswith((MENU_PREFIX, CONTROL_PREFIX, PANEL_PREFIX))
         }
         for dropdown in self.dropdowns:
@@ -480,6 +484,8 @@ CAD = Discipline(
                         DropDown("CIRCLE", ("CIRCLE", "CIRCLE 2P", "CIRCLE 3P")),
                         DropDown("ARC", ("ARC", "ARC C")),
                     ),
+                    # AutoCAD's slide-out panel (ADR 0066 D1).
+                    name_panel=("MULTIPLE POINT", "PTYPE"),
                 ),
                 RibbonGroup(
                     "modify",
@@ -734,6 +740,7 @@ CAD = Discipline(
                 "INSERT",
                 "BLOCK",
                 "BEDIT",
+                "POINT",
                 None,
                 "MTEXT",
                 "TEXT",

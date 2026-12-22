@@ -200,6 +200,7 @@
   "MTEXT": [
     "TEXTOM"
   ],
+  "MULTIPLE": [],
   "NAVBAR": [],
   "NAVVCUBE": [],
   "NEW": [
@@ -220,14 +221,22 @@
   "PAN": [
     "ENCUADRE"
   ],
+  "PDMODE": [],
+  "PDSIZE": [],
   "PLAN": [
     "PLANTA"
   ],
   "PLINE": [
     "POLILINEA"
   ],
+  "POINT": [
+    "PUNTO"
+  ],
   "PROPERTIES": [
     "PROPIEDADES"
+  ],
+  "PTYPE": [
+    "TIPOPUNTO"
   ],
   "PURGE": [
     "LIMPIA"

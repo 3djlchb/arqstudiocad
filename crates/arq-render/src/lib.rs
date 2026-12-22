@@ -30,6 +30,7 @@ mod grid;
 mod hairline;
 mod linetype;
 mod lineweights;
+mod markers;
 mod outline;
 mod overlay;
 mod parts;

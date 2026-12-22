@@ -836,6 +836,24 @@ impl CadDocument {
         self.change(|cad| cad.set_global_linetype_scale(scale))
     }
 
+    /// The drawing's point style (ADR 0066 D1): PDMODE, the figure every
+    /// point is drawn as, and PDSIZE, its size (above 0 in drawing units,
+    /// 0 or below a percentage of the view's height).
+    fn point_style(&self) -> PyResult<(i16, f64)> {
+        self.read(|cad| cad.document().point_style())
+    }
+
+    /// Sets PDMODE and PDSIZE (PTYPE), in one undo step.
+    fn set_point_style(&self, mode: i16, size: f64) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.set_point_style(mode, size))
+    }
+
+    /// Draws a POINT at `at` `(x, y, z)` on the current layer (POINT).
+    fn add_point(&self, at: (f64, f64, f64)) -> PyResult<(EntityId, CadChangeSet)> {
+        let (x, y, z) = at;
+        self.create(|cad| cad.add_point(arq_geometry::Point3::new(x, y, z)?))
+    }
+
     /// The layer with this id.
     fn get_layer(&self, layer_id: LayerId) -> PyResult<CadLayerInfo> {
         self.read(|cad| cad.document().layer(layer_id))?

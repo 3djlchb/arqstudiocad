@@ -313,7 +313,7 @@ impl Document {
         self.entity_drawing(&EntityType::Dimension(Box::new(dim)))
             .into_iter()
             .map(|item| item.shape)
-            .filter(|shape| !matches!(shape, Shape::Point(_) | Shape::Text(_)))
+            .filter(|shape| !matches!(shape, Shape::Point(_) | Shape::Marker(_) | Shape::Text(_)))
             .collect()
     }
 
