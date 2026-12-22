@@ -38,6 +38,7 @@ _DRAW_ICONS = {
     "PTYPE": "point-style",
     "DIVIDE": "divide",
     "MEASURE": "measure",
+    "BOUNDARY": "boundary",
     "REGION": "region",
 }
 #: The sizes each command icon is drawn at, in both themes, Open CAD Studio's

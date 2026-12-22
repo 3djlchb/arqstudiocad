@@ -25,6 +25,7 @@ from arqstudiocad.commands import (
 )
 from arqstudiocad.commands.arraying import ARRAY_COMMAND, PATH_ARRAY_COMMAND, POLAR_ARRAY_COMMAND
 from arqstudiocad.commands.blocks import BLOCK_COMMANDS, close_block_editor, save_block
+from arqstudiocad.commands.boundary import BOUNDARY_COMMANDS
 from arqstudiocad.commands.breaking import BREAK_COMMAND
 from arqstudiocad.commands.budget import BUDGET_COMMANDS
 from arqstudiocad.commands.corners import CORNER_COMMANDS
@@ -604,6 +605,7 @@ def builtin_registry() -> CommandRegistry:
             *GRID_COMMANDS,
             *UNITS_COMMANDS,
             *POINT_COMMANDS,
+            *BOUNDARY_COMMANDS,
         )
     )
     registry.register(multiple_command(registry))

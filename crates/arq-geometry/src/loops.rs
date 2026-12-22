@@ -226,14 +226,14 @@ fn walk(open: &[Link], used: &[bool], start: usize, forward: bool) -> Option<Vec
 /// How far left a walk turns from run `from` into run `into`, where one
 /// ends and the other starts: the angle between their directions there,
 /// counterclockwise positive, then how sharply `into` bends to the left.
-fn turn(from: &Run, into: &Run) -> (f64, f64) {
+pub(crate) fn turn(from: &Run, into: &Run) -> (f64, f64) {
     let d = from.direction_at(from.end());
     let e = into.direction_at(into.start());
     (d.cross(e).atan2(d.dot(e)), into.bend())
 }
 
 /// Whether turn `a` is further left than `b`.
-fn left_of(a: (f64, f64), b: (f64, f64)) -> bool {
+pub(crate) fn left_of(a: (f64, f64), b: (f64, f64)) -> bool {
     const SAME: f64 = 1e-9;
     if (a.0 - b.0).abs() > SAME {
         a.0 > b.0
