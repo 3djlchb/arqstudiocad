@@ -17,7 +17,7 @@ folds the ribbon to its tab bar, and again unfolds it.
 
 from collections.abc import Callable, Mapping
 
-from PySide6.QtCore import QEvent, QObject, QPointF, QRect, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QPointF, QRect, QSize, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import (
     QAction,
     QActionEvent,
@@ -374,6 +374,19 @@ class RibbonMemory(QObject):
         if self._store is not None:
             self._store(dict(self._remembered))
         self.changed.emit(key, item)
+
+
+class _Listener(QObject):
+    """``slot`` as a receiver owned by ``owner``: connected to a signal, the
+    connection ends when ``owner`` or the signal's sender is deleted."""
+
+    def __init__(self, owner: QObject, slot: Callable[[str, str], None]) -> None:
+        super().__init__(owner)
+        self._slot = slot
+
+    @Slot(str, str)
+    def heard(self, key: str, item: str) -> None:
+        self._slot(key, item)
 
 
 class GearButton(QToolButton):
@@ -745,10 +758,10 @@ class RibbonGroupWidget(QFrame):
         menu.triggered.connect(picked)
         menu.aboutToShow.connect(opened)
         menu.aboutToHide.connect(closed)
-        self._memory.changed.connect(changed)
-        # A rebuilt tab (Interface Settings) drops its buttons; the memory
-        # outlives them.
-        button.destroyed.connect(lambda: self._memory.changed.disconnect(changed))
+        # Heard through a child of the button: Qt ends the connection when
+        # either goes, the button (a tab rebuilt by Interface Settings) or
+        # the memory (first, as the application closes).
+        self._memory.changed.connect(_Listener(button, changed).heard)
 
     def _panel_button(
         self,
