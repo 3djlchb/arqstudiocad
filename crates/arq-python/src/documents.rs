@@ -158,10 +158,11 @@ impl CadApplication {
 
     /// Saves a document as DWG or DXF, by the file extension. Other Python
     /// threads keep running while the file is written. With `preview`,
-    /// `(background, view, shaded)`, a DWG keeps a preview of the model
+    /// `(background, view, shaded, edges)`, a DWG keeps a preview of the model
     /// space drawn so (ADR 0063 D5): `background` an RGB triple, `view` a
     /// name as `Viewport.view` gives it (`"custom"` draws the plan),
-    /// `shaded` the visual style's; without, the preview it holds.
+    /// `shaded` and `edges` the visual style's, as `CadView` keeps them;
+    /// without, the preview it holds.
     #[pyo3(signature = (document_id, path, preview=None))]
     fn save_document(
         &self,
@@ -215,8 +216,8 @@ impl CadApplication {
 }
 
 /// How a saved drawing's preview is drawn: its background, its view's name
-/// and whether shaded (`CadApplication.save_document`).
-type PreviewLook = ((u8, u8, u8), String, bool);
+/// and whether shaded and with edges (`CadApplication.save_document`).
+type PreviewLook = ((u8, u8, u8), String, bool, bool);
 
 fn save(
     py: Python<'_>,
@@ -227,7 +228,7 @@ fn save(
 ) -> PyResult<()> {
     let look = match preview {
         None => None,
-        Some(((r, g, b), name, shaded)) => {
+        Some(((r, g, b), name, shaded, edges)) => {
             let view = if name.eq_ignore_ascii_case("custom") {
                 arq_render::View::Top
             } else {
@@ -235,14 +236,14 @@ fn save(
                     pyo3::exceptions::PyValueError::new_err(format!("no view called {name:?}"))
                 })?
             };
-            Some((view, shaded, [r, g, b]))
+            Some((view, shaded, edges, [r, g, b]))
         }
     };
     let store = Arc::clone(store);
     py.detach(move || {
         store.save_document_with(id, path, |doc| {
-            let (view, shaded, background) = look?;
-            arq_render::thumbnail(doc, view, shaded, background)
+            let (view, shaded, edges, background) = look?;
+            arq_render::thumbnail(doc, view, shaded, edges, background)
         })
     })
     .py()

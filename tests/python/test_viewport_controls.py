@@ -199,6 +199,28 @@ def test_shaded_draws_the_view_shaded_and_is_kept(qtbot: QtBot) -> None:
     assert not viewport.view.shaded
 
 
+def test_shaded_with_edges_draws_the_edges_over_the_faces_and_is_kept(qtbot: QtBot) -> None:
+    viewport = shown(qtbot)
+    assert not viewport.view.edges, "2D wireframe at first"
+    viewport.set_visual_style("shaded")
+    assert viewport.view.shaded and not viewport.view.edges, "Shaded: no edges"
+    viewport.set_visual_style("shadededges")
+    assert viewport.view.shaded and viewport.view.edges
+    assert viewport.visual_style == "shadededges" and viewport.shaded
+    kept = viewport.document.visual_style_of(viewport._kept_viewport())
+    assert kept == "shadededges", "kept in the drawing"
+    viewport.set_view("swiso")
+    assert viewport.view.shaded and viewport.view.edges, "turning keeps it"
+    viewport.view.rebuild()
+    assert viewport.view.edges, "a rebuild keeps it"
+    # Another viewport of the same drawing reads it as it was kept.
+    again = Viewport(viewport.document)
+    qtbot.addWidget(again)
+    assert again.visual_style == "shadededges" and again.view.edges
+    viewport.set_visual_style("shaded")
+    assert viewport.view.shaded and not viewport.view.edges
+
+
 def test_hidden_world_axes_are_not_drawn(qtbot: QtBot) -> None:
     viewport = shown(qtbot)
     viewport.show_navigation(False, False, False, True)
@@ -231,8 +253,9 @@ def test_the_styles_not_built_yet_are_disabled_and_coming_later(qtbot: QtBot) ->
     menu = style_menu(parent, "2dwireframe", chosen.append)
     actions = menu.actions()
     assert [a.data() for a in actions] == list(VISUAL_STYLES)
-    assert [a.data() for a in actions if a.isEnabled()] == ["2dwireframe", "wireframe", "shaded"]
-    assert BUILT_STYLES == ("2dwireframe", "wireframe", "shaded"), "ADR 0057 delivery 1"
+    built = ["2dwireframe", "wireframe", "shaded", "shadededges"]
+    assert [a.data() for a in actions if a.isEnabled()] == built
+    assert list(BUILT_STYLES) == built, "ADR 0057 delivery 2"
     assert all(a.text().endswith("\tComing later") for a in actions if not a.isEnabled())
     assert [a.data() for a in actions if a.isChecked()] == ["2dwireframe"]
     assert [a.data() for a in actions if a.font().bold()] == ["2dwireframe"]

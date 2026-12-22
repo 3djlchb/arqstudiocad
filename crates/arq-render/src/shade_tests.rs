@@ -289,3 +289,143 @@ fn faces_painted_in_bands_are_the_same_image() {
         assert!(paint(bands) == whole, "{bands} bands");
     }
 }
+
+// Shaded with Edges (ADR 0057 D6).
+
+fn edged(doc: &Document, view: View) -> Scene {
+    Scene::build_with_edges(doc, view, true, true)
+}
+
+#[test]
+fn shaded_with_edges_draws_the_edges_over_the_faces() {
+    let (cad, _) = boxed();
+    let plain = shaded(cad.document(), View::Top);
+    assert!(plain.shade().unwrap().lines.is_empty(), "Shaded: no edges");
+    let scene = edged(cad.document(), View::Top);
+    let shade = scene.shade().unwrap();
+    // The box's 12 edges, its top's four seen from above.
+    assert!(!shade.lines.is_empty());
+    assert_eq!(shade.faces.len(), plain.shade().unwrap().faces.len());
+    let img = render(&scene, &Camera::new(100, 100), DARK);
+    let before = render(&plain, &Camera::new(100, 100), DARK);
+    assert_eq!(pixel(&img, 50, 50), [222, 222, 222], "the top, filled");
+    // The top's left edge, x = -10: drawn in the box's white over its face.
+    let edge = (35..45)
+        .map(|x| pixel(&img, x, 50))
+        .max_by_key(|c| c[0])
+        .unwrap();
+    // Antialiased, the edge on a pixel's border: brighter than the face.
+    assert!(edge[0] > 230, "the edge over the face: {edge:?}");
+    let differ = (0..100)
+        .flat_map(|y| (0..100).map(move |x| (x, y)))
+        .filter(|&(x, y)| pixel(&img, x, y) != pixel(&before, x, y))
+        .count();
+    assert!(differ > 40, "{differ} pixels the edges changed");
+}
+
+#[test]
+fn a_hidden_edge_stays_hidden() {
+    // From the front the box's back edges lie behind its front face.
+    let (cad, _) = boxed();
+    let mut camera = Camera::new(100, 100);
+    let scene = edged(cad.document(), View::Front);
+    camera.fit(scene.bounds().unwrap());
+    let img = render(&scene, &camera, DARK);
+    let plain = render(&shaded(cad.document(), View::Front), &camera, DARK);
+    // The middle of the front face: no edge crosses it, front or back.
+    assert_eq!(pixel(&img, 50, 50), pixel(&plain, 50, 50));
+}
+
+#[test]
+fn the_edges_are_kept_as_the_scene_turns_restyles_and_changes() {
+    let (mut cad, id) = boxed();
+    let scene = shaded(cad.document(), View::Top).with_edges(true);
+    assert!(scene.edges());
+    assert!(!scene.shade().unwrap().lines.is_empty());
+    let turned = scene.turned(cad.document(), View::SwIso);
+    assert!(turned.edges() && !turned.shade().unwrap().lines.is_empty());
+    let planned = turned.turned(cad.document(), View::Top);
+    assert!(planned.edges() && !planned.shade().unwrap().lines.is_empty());
+    // To wireframe and back: kept for the shaded scene.
+    let wire = scene.styled(cad.document(), false);
+    assert!(wire.edges() && wire.shade().is_none());
+    let again = wire.styled(cad.document(), true);
+    assert!(again.edges() && !again.shade().unwrap().lines.is_empty());
+    // An edit, then one that redraws everything (a layer made).
+    let mut kept = again.clone();
+    let changes = cad
+        .move_entities(&[id], arq_geometry::Vector2::new(5.0, 0.0).unwrap())
+        .unwrap();
+    assert!(kept.update(cad.document(), &changes));
+    assert!(kept.edges() && !kept.shade().unwrap().lines.is_empty());
+    let (_, changes) = cad.create_layer("other").unwrap();
+    assert!(kept.update(cad.document(), &changes));
+    assert!(kept.edges() && !kept.shade().unwrap().lines.is_empty());
+    // Off again: the shade worked out again, a new revision for the GPU.
+    let off = kept.with_edges(false);
+    assert!(!off.edges() && off.shade().unwrap().lines.is_empty());
+    assert_ne!(off.revision(), kept.revision());
+    assert_eq!(
+        kept.with_edges(true).revision(),
+        kept.revision(),
+        "unchanged"
+    );
+}
+
+#[test]
+fn lines_without_faces_are_drawn_alike_with_or_without_edges() {
+    let mut cad = CadDocument::new();
+    cad.add_line(p(-20.0, 0.0), p(20.0, 0.0)).unwrap();
+    let plain = shaded(cad.document(), View::Top);
+    let scene = edged(cad.document(), View::Top);
+    assert_eq!(
+        format!("{:?}", plain.shade().unwrap().lines),
+        format!("{:?}", scene.shade().unwrap().lines)
+    );
+}
+
+/// The rows in the middle half of a cylinder's height where the edges
+/// brighten fewer than `runs` separate stretches of pixels clearly (by
+/// over 16, not an antialiased fringe): its visible isolines broken up.
+pub(crate) fn rows_missing_isolines(edges: &Image, plain: &Image, runs: usize) -> Vec<u32> {
+    let changed = |x: u32, y: u32| pixel(edges, x, y)[0] > pixel(plain, x, y)[0].saturating_add(16);
+    let rows: Vec<u32> = (0..plain.height)
+        .filter(|&y| (0..plain.width).any(|x| pixel(plain, x, y) != pixel(plain, 0, 0)))
+        .collect();
+    let (top, bottom) = (rows[0], rows[rows.len() - 1]);
+    let quarter = (bottom - top) / 4;
+    ((top + 2 * quarter)..(bottom - quarter))
+        .filter(|&y| {
+            let stretches = (0..plain.width)
+                .filter(|&x| changed(x, y) && (x == 0 || !changed(x - 1, y)))
+                .count();
+            stretches < runs
+        })
+        .collect()
+}
+
+/// A cylinder standing on the origin, 70 across and 150 high.
+pub(crate) fn cylinder() -> CadDocument {
+    let mut cad = CadDocument::new();
+    cad.add_cylinder(p3(0.0, 0.0, 0.0), 70.0, 150.0).unwrap();
+    cad
+}
+
+#[test]
+fn isolines_on_a_face_seen_aslant_stay_whole() {
+    // From SwIso a cylinder shows two of its four isolines, one on its
+    // side seen at a grazing angle: there its faces change depth fast
+    // across a pixel, and only their slope's bias keeps the line over
+    // them.
+    let cad = cylinder();
+    let scene = edged(cad.document(), View::SwIso);
+    let mut camera = Camera::new(240, 240);
+    camera.fit(scene.bounds().unwrap());
+    let img = render(&scene, &camera, DARK);
+    let plain = render(&shaded(cad.document(), View::SwIso), &camera, DARK);
+    let missing = rows_missing_isolines(&img, &plain, 2);
+    assert!(
+        missing.is_empty(),
+        "rows with an isoline broken: {missing:?}"
+    );
+}

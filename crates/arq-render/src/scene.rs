@@ -112,6 +112,10 @@ pub struct Scene {
     /// Drawn in a shaded visual style (ADR 0057): each entity's faces kept
     /// beside its polylines in space, and what they show from the view.
     shading: Option<Shading>,
+    /// Shaded, the faced entities' edges drawn over their faces (Shaded
+    /// with Edges, ADR 0057 D6). Kept in wireframe too, for the next
+    /// shaded scene.
+    edges: bool,
 }
 
 /// What a shaded scene keeps.
@@ -149,6 +153,12 @@ impl Scene {
     /// shaded or in wireframe. Shaded, every view is projected from space,
     /// the plan included (ADR 0057 D4).
     pub fn build_styled(doc: &Document, view: View, shaded: bool) -> Self {
+        Self::build_with_edges(doc, view, shaded, false)
+    }
+
+    /// [`Scene::build_styled`], and shaded with `edges`, the faced
+    /// entities' edges over their faces (Shaded with Edges, ADR 0057 D6).
+    pub fn build_with_edges(doc: &Document, view: View, shaded: bool, edges: bool) -> Self {
         let mut styles = LineStyles::new(doc);
         let mut space = (view != View::Top || shaded).then(SpaceDrawings::new);
         let mut faces = FaceDrawings::new();
@@ -237,6 +247,7 @@ impl Scene {
                 faces: Arc::new(faces),
                 shade: Arc::default(),
             }),
+            edges,
         };
         scene.reindex();
         scene.entries_changed();
@@ -276,10 +287,11 @@ impl Scene {
                         faces: s.faces.clone(),
                         shade: Arc::default(),
                     }),
+                    edges: self.edges,
                 }
             }
             _ => {
-                let mut scene = Self::build_styled(doc, view, shaded);
+                let mut scene = Self::build_with_edges(doc, view, shaded, self.edges);
                 if scene.space.is_none() {
                     scene.space.clone_from(&self.space);
                 }
@@ -316,9 +328,30 @@ impl Scene {
         if shaded == self.shaded() {
             return self.clone();
         }
-        let mut scene = Self::build_styled(doc, self.view, shaded);
+        let mut scene = Self::build_with_edges(doc, self.view, shaded, self.edges);
         scene.glyphs = self.glyphs.clone();
         attach_glyphs(&mut scene.entries, &scene.glyphs);
+        scene
+    }
+
+    /// Whether, shaded, the faced entities' edges are drawn over their
+    /// faces (Shaded with Edges, ADR 0057 D6).
+    pub fn edges(&self) -> bool {
+        self.edges
+    }
+
+    /// This scene with the faced entities' edges drawn over their faces or
+    /// not: shaded, what it shows worked out again, without reading the
+    /// document; itself, unchanged, when it is drawn so already.
+    pub fn with_edges(&self, edges: bool) -> Scene {
+        let mut scene = self.clone();
+        if edges != self.edges {
+            scene.edges = edges;
+            if scene.shading.is_some() {
+                scene.revision = next_revision();
+                scene.entries_changed();
+            }
+        }
         scene
     }
 
@@ -336,6 +369,7 @@ impl Scene {
             space,
             &shading.faces,
             self.view,
+            self.edges,
             |_| parts,
         ))
     }
@@ -344,7 +378,13 @@ impl Scene {
     fn entries_changed(&mut self) {
         self.translucent = any_translucent(&self.entries);
         if let (Some(shading), Some(space)) = (&mut self.shading, &self.space) {
-            shading.shade = Arc::new(Shade::new(&self.entries, space, &shading.faces, self.view));
+            shading.shade = Arc::new(Shade::new(
+                &self.entries,
+                space,
+                &shading.faces,
+                self.view,
+                self.edges,
+            ));
         }
     }
 
@@ -432,6 +472,7 @@ impl Scene {
             translucent: false,
             space: None,
             shading: None,
+            edges: false,
         };
         scene.reindex();
         scene.entries_changed();
@@ -452,7 +493,7 @@ impl Scene {
             || changes.document_changed();
         if tables {
             let glyphs = self.glyphs.clone();
-            *self = Self::build_styled(doc, self.view, self.shading.is_some());
+            *self = Self::build_with_edges(doc, self.view, self.shading.is_some(), self.edges);
             self.glyphs = glyphs;
             attach_glyphs(&mut self.entries, &self.glyphs);
             return true;

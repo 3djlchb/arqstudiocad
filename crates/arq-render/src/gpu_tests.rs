@@ -1051,6 +1051,69 @@ fn the_gpu_shades_what_the_cpu_shades() {
     }
 }
 
+#[test]
+fn the_gpu_draws_the_edges_the_cpu_draws() {
+    let _gpu = one_at_a_time();
+    for antialias in [false, true] {
+        let Some(mut gpu) = renderer(antialias) else {
+            return;
+        };
+        edges_as_the_cpu_draws_them(&mut gpu);
+    }
+}
+
+/// Shaded with Edges (ADR 0057 D6): the faced objects' edges and
+/// isolines over their faces, hidden behind them, on the GPU as on the
+/// CPU.
+fn edges_as_the_cpu_draws_them(gpu: &mut GpuRenderer) {
+    let point = |x, y, z| arq_geometry::Point3::new(x, y, z).unwrap();
+    let mut cad = CadDocument::new();
+    cad.add_box(point(-10.0, -10.0, 0.0), point(10.0, 10.0, 10.0))
+        .unwrap();
+    cad.add_sphere(point(25.0, 25.0, 5.0), 8.0).unwrap();
+    let turned = View::looking([0.3, -0.8, 0.5]).unwrap();
+    for view in [View::Top, View::SwIso, View::Front, turned] {
+        let scene = Scene::build_with_edges(cad.document(), view, true, true);
+        let plain = Scene::build_styled(cad.document(), view, true);
+        let mut camera = Camera::new(120, 100);
+        camera.fit(scene.bounds().unwrap());
+        for style in [DARK, LIGHT] {
+            let case = format!("edges {} on {:?}", view.name(), style.background);
+            let (cpu, img) = both(gpu, &scene, &camera, style);
+            let lit = assert_same(&cpu, &img, style, &[], &case);
+            assert!(lit > 600, "{case}: {lit} pixels drawn");
+            let compared = assert_same_shades(&cpu, &img, 3, &case);
+            assert!(compared > 200, "{case}: {compared} pixels compared");
+            let (_, without) = both(gpu, &plain, &camera, style);
+            let changed = img
+                .pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(without.pixels.as_chunks::<4>().0)
+                .filter(|(a, b)| a != b)
+                .count();
+            assert!(
+                changed > 50,
+                "{case}: the GPU drew {changed} pixels of edges"
+            );
+        }
+    } // Isolines on a side seen aslant stay whole: the faces' slope bias on
+    // the GPU as on the CPU.
+    let cylinder = crate::shade_cpu::tests::cylinder();
+    let scene = Scene::build_with_edges(cylinder.document(), View::SwIso, true, true);
+    let plain = Scene::build_styled(cylinder.document(), View::SwIso, true);
+    let mut camera = Camera::new(240, 240);
+    camera.fit(scene.bounds().unwrap());
+    let (_, img) = both(gpu, &scene, &camera, DARK);
+    let (_, without) = both(gpu, &plain, &camera, DARK);
+    let missing = crate::shade_cpu::tests::rows_missing_isolines(&img, &without, 2);
+    assert!(
+        missing.is_empty(),
+        "the GPU broke an isoline in rows {missing:?}"
+    );
+}
+
 fn shades_what_the_cpu_shades(gpu: &mut GpuRenderer) {
     let point = |x, y, z| arq_geometry::Point3::new(x, y, z).unwrap();
     let mut cad = CadDocument::new();

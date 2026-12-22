@@ -289,8 +289,9 @@ impl CadView {
             let mut state = self.state();
             let view = state.scene.view();
             let glyphs = state.scene.complex_glyphs();
-            let shaded = state.scene.shaded();
-            state.scene = doc.read_core(|cad| Scene::build_styled(cad.document(), view, shaded))?;
+            let (shaded, edges) = (state.scene.shaded(), state.scene.edges());
+            state.scene =
+                doc.read_core(|cad| Scene::build_with_edges(cad.document(), view, shaded, edges))?;
             state.scene.set_complex_glyphs(glyphs);
             Ok::<_, arq_core::CadError>(())
         })
@@ -357,6 +358,25 @@ impl CadView {
             Ok::<_, arq_core::CadError>(())
         })
         .py()
+    }
+
+    /// Whether, shaded, the faced objects' edges and isolines are drawn
+    /// over their faces (Shaded with Edges, ADR 0057 D6). Kept in
+    /// wireframe too, for when the view is shaded again.
+    #[getter]
+    fn edges(&self) -> bool {
+        self.state().scene.edges()
+    }
+
+    /// Draws the faced objects' edges over their faces, shaded, or not;
+    /// the camera stays and the document is not read again.
+    #[setter]
+    fn set_edges(&self, py: Python<'_>, edges: bool) -> PyResult<()> {
+        py.detach(|| {
+            let mut state = self.state();
+            state.scene = state.scene.with_edges(edges);
+        });
+        Ok(())
     }
 
     /// Sees the model from another preset view, showing all of it, and

@@ -128,6 +128,11 @@ def test_vscurrent_sets_the_visual_style() -> None:
     assert view.visual_style == "shaded"
     h.run("SHADEMODE", "2")
     assert view.visual_style == "2dwireframe"
+    # Shaded with Edges, built since ADR 0057 delivery 2.
+    h.run("VS", "E")
+    assert view.visual_style == "shadededges"
+    h.run("VS", "CU")
+    assert h.messages()[-1] == "Current visual style: Shaded with Edges"
 
 
 def test_estilovisual_in_spanish() -> None:

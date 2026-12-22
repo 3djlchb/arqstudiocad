@@ -1341,6 +1341,16 @@ impl GpuRenderer {
                 operation: wgpu::BlendOperation::Add,
             },
         };
+        // Opaque faces pushed back by their slope, as the CPU pushes them,
+        // so the edges on them stay whole (ADR 0057 D6).
+        let bias = match kind {
+            Shaded::Faces => wgpu::DepthBiasState {
+                constant: 0,
+                slope_scale: crate::shade::FACE_SLOPE_BIAS,
+                clamp: 0.0,
+            },
+            _ => wgpu::DepthBiasState::default(),
+        };
         let (topology, entry, write, compare, blended) = match kind {
             Shaded::Faces => (
                 wgpu::PrimitiveTopology::TriangleList,
@@ -1395,7 +1405,7 @@ impl GpuRenderer {
                     depth_write_enabled: Some(write),
                     depth_compare: Some(compare),
                     stencil: wgpu::StencilState::default(),
-                    bias: wgpu::DepthBiasState::default(),
+                    bias,
                 }),
                 multisample: wgpu::MultisampleState {
                     count: self.samples,

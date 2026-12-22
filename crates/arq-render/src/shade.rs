@@ -1,6 +1,8 @@
-//! What the shaded visual styles draw (ADR 0057 D4, D5): each entity's
-//! faces and the lines of what has none, projected onto the view's plane
-//! with a depth, the faces lit at their vertices.
+//! What the shaded visual styles draw (ADR 0057 D4, D5, D6): each
+//! entity's faces and the lines of what has none, projected onto the
+//! view's plane with a depth, the faces lit at their vertices; with edges
+//! (Shaded with Edges), the faced entities' own lines too, their edges and
+//! isolines as the wireframe draws them, over their faces.
 //!
 //! The depth runs from 0, nearest the viewer, to 1, farthest, across the
 //! scene's own range along the line of sight: worked out in `f64` from the
@@ -30,6 +32,13 @@ use crate::scene::Entry;
 pub(crate) const LINE_DEPTH_BIAS: f32 = 2e-4;
 /// [`LINE_DEPTH_BIAS`] as the GPU's shader writes it.
 pub(crate) const LINE_DEPTH_BIAS_TEXT: &str = "0.0002";
+/// How far back an opaque face is pushed for each unit its depth runs
+/// across a pixel, as `glPolygonOffset`'s factor: a face seen at a grazing
+/// angle changes depth fast from pixel to pixel, and the edges and
+/// isolines lying on it (Shaded with Edges, ADR 0057 D6), drawn half a
+/// pixel either side of their exact place, would fall behind it and break
+/// up. The GPU's depth bias (`slope_scale`) and the CPU's raster alike.
+pub(crate) const FACE_SLOPE_BIAS: f32 = 1.0;
 
 /// The share of a face's color it shows unlit.
 pub(crate) const AMBIENT: f32 = 0.3;
@@ -81,7 +90,8 @@ pub(crate) struct Shade {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct EntityFaces {
     /// For each of the entity's lines in space, whether it is the edge of
-    /// something with faces: not drawn in Shaded.
+    /// something with faces: not drawn in Shaded, drawn over its faces in
+    /// Shaded with Edges.
     pub(crate) faced: Vec<bool>,
     pub(crate) faces: Vec<FaceItem>,
 }
@@ -95,14 +105,16 @@ pub(crate) type FaceDrawings = HashMap<EntityId, Arc<EntityFaces>>;
 
 impl Shade {
     /// What `entries` show from `view`, their lines in space in `space`
-    /// and their faces in `faces`.
+    /// and their faces in `faces`; with `edges`, the faced entities' lines
+    /// too (ADR 0057 D6).
     pub(crate) fn new(
         entries: &[Entry],
         space: &HashMap<EntityId, Arc<[SpaceItem]>>,
         faces: &FaceDrawings,
         view: View,
+        edges: bool,
     ) -> Shade {
-        Shade::in_parts(entries, space, faces, view, parts_for)
+        Shade::in_parts(entries, space, faces, view, edges, parts_for)
     }
 
     /// [`Shade::new`], split into as many parts as `parts` says for its
@@ -112,6 +124,7 @@ impl Shade {
         space: &HashMap<EntityId, Arc<[SpaceItem]>>,
         faces: &FaceDrawings,
         view: View,
+        edges: bool,
         parts: impl Fn(usize) -> usize,
     ) -> Shade {
         let (right, up) = view.axes();
@@ -127,7 +140,7 @@ impl Shade {
             (dot(q, right), dot(q, up))
         };
         // What is drawn: each entity's faces, then the lines of what has
-        // none.
+        // none; with edges, every line.
         let mut face_items: Vec<(&FaceItem, &Entry)> = Vec::new();
         let mut line_items: Vec<LineItem> = Vec::new();
         for entry in entries {
@@ -138,7 +151,11 @@ impl Shade {
             let Some(lines) = space.get(&entry.id) else {
                 continue;
             };
-            let faced = own.map_or(&[][..], |f| f.faced.as_slice());
+            let faced = if edges {
+                &[][..]
+            } else {
+                own.map_or(&[][..], |f| f.faced.as_slice())
+            };
             for (i, item) in lines.iter().enumerate() {
                 if !item.text_box && !faced.get(i).copied().unwrap_or(false) {
                     // A conic's points are worked out: once, for both passes.
