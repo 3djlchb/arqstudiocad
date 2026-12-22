@@ -109,6 +109,9 @@ others.
   Modified, not Used, until it is opened or saved again. The start page
   keeps showing the modified date (ADR 0063).
 - Choosing a drawing already open moves it to the top of Recent too (D3).
+- **Closed, the list builds no rows** (2026-12-22): it fills as it opens,
+  with whatever changed meanwhile. Filling it hidden cost the start about
+  106 ms on the reference machine.
 
 ## Consequences
 

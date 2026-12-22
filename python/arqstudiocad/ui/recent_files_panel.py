@@ -18,6 +18,7 @@ from pathlib import Path, PurePath
 
 from PySide6.QtCore import (
     QDateTime,
+    QEvent,
     QLocale,
     QPoint,
     QRect,
@@ -29,6 +30,7 @@ from PySide6.QtCore import (
     Signal,
 )
 from PySide6.QtGui import (
+    QActionEvent,
     QColor,
     QDesktopServices,
     QEnterEvent,
@@ -45,6 +47,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -549,7 +552,6 @@ class RecentFilesPanel(QFrame):
         self.recent.changed.connect(self.refresh)
         if previews is not None:
             previews.ready.connect(self._show_picture)
-        self.refresh()
 
     # What can be replaced in tests
 
@@ -626,7 +628,11 @@ class RecentFilesPanel(QFrame):
             self.peek.hide()
 
     def refresh(self) -> None:
-        """The rows again, from the list, keeping the chosen one."""
+        """The rows again, from the list, keeping the chosen one. Nothing
+        while the list is closed: :meth:`opened` fills it, whatever changed
+        meanwhile (the list, the language, the theme)."""
+        if not self._open:
+            return
         self._filling = True
         try:
             self._fill()
@@ -932,11 +938,17 @@ class RecentFilesPopup(QMenu):
         self.setObjectName("recent_files_popup")
         self.panel = RecentFilesPanel(recent, settings, self, previews)
         self.panel.done.connect(self.close)
-        holder = QWidgetAction(self)
-        holder.setDefaultWidget(self.panel)
-        self.addAction(holder)
-        self.aboutToShow.connect(self.panel.opened)
+        self._holder = QWidgetAction(self)
+        self._holder.setDefaultWidget(self.panel)
+        self.addAction(self._holder)
+        self.aboutToShow.connect(self._fill)
         self.aboutToHide.connect(self.panel.closed)
+
+    def _fill(self) -> None:
+        """The list as it is now, and the popup at its size: Qt keeps the
+        size of the last opening unless told that the entry changed."""
+        self.panel.opened()
+        QApplication.sendEvent(self, QActionEvent(QEvent.Type.ActionChanged, self._holder))
 
     def showEvent(self, event: QShowEvent) -> None:  # noqa: N802 (Qt API)
         super().showEvent(event)
