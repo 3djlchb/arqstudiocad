@@ -158,7 +158,7 @@ def test_the_selection_page_edits_it(qtbot: QtBot) -> None:
     applied: list[Options] = []
     d = OptionsDialog(Options(), applied.append)
     qtbot.addWidget(d)
-    d.sidebar.setCurrentRow(4)
+    d.sidebar.setCurrentRow(5)
     assert d.section() == "selection"
     d.pickbox_spin.setValue(9)
     assert d.pending.pickbox == 9
@@ -173,7 +173,7 @@ def test_the_selection_page_in_spanish(qtbot: QtBot) -> None:
         set_language("es")
         d = OptionsDialog(Options(), lambda _values: None)
         qtbot.addWidget(d)
-        assert d.sidebar.item(4).text() == "Selección"
+        assert d.sidebar.item(5).text() == "Selección"
         assert d.pickbox_label.text() == "Tamaño del cuadro de selección (PICKBOX)"
     finally:
         set_language("en")

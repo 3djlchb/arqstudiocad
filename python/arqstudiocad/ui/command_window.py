@@ -11,7 +11,7 @@ from collections.abc import Callable
 from html import escape
 
 from PySide6.QtCore import QEvent, QObject, QSize, QStringListModel, Qt
-from PySide6.QtGui import QFontDatabase, QKeyEvent, QPainter, QPaintEvent, QResizeEvent
+from PySide6.QtGui import QFont, QFontDatabase, QKeyEvent, QPainter, QPaintEvent, QResizeEvent
 from PySide6.QtWidgets import (
     QApplication,
     QCompleter,
@@ -28,6 +28,7 @@ from arqstudiocad.commands import CommandRunner
 from arqstudiocad.events import CommandCancelled, CommandFinished, CommandMessage, CommandPrompt
 from arqstudiocad.i18n import tr
 from arqstudiocad.ui.event_bridge import QtEventBridge
+from arqstudiocad.ui.interface_font import as_system, follow, points, scale
 
 #: Lines kept in the history.
 HISTORY_LINES = 1000
@@ -94,10 +95,7 @@ class CommandWindow(QDockWidget):
         # Never read as rich text: a default is shown as <E>.
         self.prompt.setTextFormat(Qt.TextFormat.PlainText)
         self.input = QLineEdit()
-        mono = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
-        for widget in (self.history, self.prompt, self.input):
-            widget.setFont(mono)
-        self.input.setMinimumWidth(INPUT_CHARACTERS * self.input.fontMetrics().averageCharWidth())
+        follow(self, CommandWindow._fit_font)
         self.input.installEventFilter(self)
         self.input.returnPressed.connect(self._send)
 
@@ -122,6 +120,22 @@ class CommandWindow(QDockWidget):
         events.command_finished.connect(self._on_end)
         events.command_cancelled.connect(self._on_end)
         self.retranslate()
+
+    def _fit_font(self) -> None:
+        """The system's monospaced font, as large against the interface's
+        as the system has it (ADR 0068 D3)."""
+        # Qt draws a dock's title in the system's font while the dock's own
+        # is the application's: a hundredth of a point apart, it is not.
+        title = QFont()
+        if not as_system():
+            title = QApplication.font()
+            title.setPointSizeF(points(title) + 0.01)
+        self.setFont(title)
+        mono = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
+        mono.setPointSizeF(points(mono) * scale())
+        for widget in (self.history, self.prompt, self.input):
+            widget.setFont(mono)
+        self.input.setMinimumWidth(INPUT_CHARACTERS * self.input.fontMetrics().averageCharWidth())
 
     def retranslate(self) -> None:
         self.setWindowTitle(tr("Command line"))

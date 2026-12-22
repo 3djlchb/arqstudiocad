@@ -73,6 +73,7 @@ def test_general_holds_the_language_and_the_theme(qtbot: QtBot) -> None:
     assert sections == [
         "General",
         "Display",
+        "Font",
         "User preferences",
         "Drafting",
         "Selection",
@@ -85,6 +86,7 @@ def test_general_holds_the_language_and_the_theme(qtbot: QtBot) -> None:
         "Crosshair",
         "Block editor",
         "Lineweight",
+        "Interface font",
         "Zoom",
         "Right-click in model space",
         "AutoSnap settings",
@@ -168,6 +170,7 @@ def test_a_language_applied_names_the_dialog_again(qtbot: QtBot) -> None:
             "Cursor en cruz",
             "Editor de bloques",
             "Grosor de línea",
+            "Fuente de la interfaz",
             "Zoom",
             "Clic derecho en el espacio modelo",
             "Parámetros de AutoSnap",
@@ -178,10 +181,11 @@ def test_a_language_applied_names_the_dialog_again(qtbot: QtBot) -> None:
             "Elección",
         ]
         assert d.sidebar.item(1).text() == "Visualización"
-        assert d.sidebar.item(2).text() == "Preferencias de usuario"
-        assert d.sidebar.item(3).text() == "Dibujo"
-        assert d.sidebar.item(4).text() == "Selección"
-        assert d.sidebar.item(5).text() == "Gráficos"
+        assert d.sidebar.item(2).text() == "Fuente"
+        assert d.sidebar.item(3).text() == "Preferencias de usuario"
+        assert d.sidebar.item(4).text() == "Dibujo"
+        assert d.sidebar.item(5).text() == "Selección"
+        assert d.sidebar.item(6).text() == "Gráficos"
         assert d.right_click.itemText(1) == "Repetir el último comando"
         assert d.during_command.itemText(0) == "Equivale a Intro"
     finally:
@@ -220,7 +224,7 @@ def test_size_and_section_are_remembered(qtbot: QtBot, tmp_path: Path) -> None:
     again, _ = dialog(qtbot, settings=settings)
     assert again.size() == QSize(950, 700)
     d, _ = dialog(qtbot, settings=settings)
-    d.sidebar.setCurrentRow(2)
+    d.sidebar.setCurrentRow(3)
     d.ok_button.click()
     assert settings.value(SECTION_SETTING) == "user_preferences"
     assert dialog(qtbot, settings=settings)[0].section() == "user_preferences"
@@ -278,7 +282,7 @@ def test_options_shows_the_dialog_until_it_closes(
 
 def test_user_preferences_says_what_a_right_click_does(qtbot: QtBot) -> None:
     d, applied = dialog(qtbot)
-    d.sidebar.setCurrentRow(2)
+    d.sidebar.setCurrentRow(3)
     assert d.section() == "user_preferences"
     page = d.pages.currentWidget()
     assert page is not None and page.isAncestorOf(d.right_click)
@@ -310,7 +314,7 @@ def test_user_preferences_says_what_a_right_click_does(qtbot: QtBot) -> None:
 
 def test_reset_section_resets_only_its_own_settings(qtbot: QtBot) -> None:
     d, _ = dialog(qtbot, Options("es", "light", "repeat"))
-    d.sidebar.setCurrentRow(2)
+    d.sidebar.setCurrentRow(3)
     assert d.right_click.currentData() == "repeat", "as saved"
     d.reset_button.click()
     assert d.pending == Options("es", "light", "menu")
@@ -343,9 +347,17 @@ def test_the_keyboard_moves_between_sections(
     d.language.setFocus()
     d.theme.setCurrentIndex(d.theme.findData("light"))
     forward = key in (Qt.Key.Key_Tab, Qt.Key.Key_PageDown)
-    order = ["display", "user_preferences", "drafting", "selection", "graphics", "general"]
+    order = ["display", "font", "user_preferences", "drafting", "selection", "graphics", "general"]
     if not forward:
-        order = ["graphics", "selection", "drafting", "user_preferences", "display", "general"]
+        order = [
+            "graphics",
+            "selection",
+            "drafting",
+            "user_preferences",
+            "font",
+            "display",
+            "general",
+        ]
     for expected in order:
         QTest.keyClick(d.focusWidget() or d, key, modifiers)
         assert d.section() == expected, "around"
@@ -357,7 +369,7 @@ def test_next_section_wraps_both_ways(qtbot: QtBot) -> None:
     d, _ = dialog(qtbot)
     d.next_section(1)
     assert d.section() == "display"
-    d.next_section(5)
+    d.next_section(6)
     assert d.section() == "general"
     d.next_section(-1)
     assert d.section() == "graphics"

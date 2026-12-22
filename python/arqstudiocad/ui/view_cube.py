@@ -22,6 +22,7 @@ from PySide6.QtGui import QFont, QFontMetricsF, QImage
 
 from arqstudiocad.i18n import tr
 from arqstudiocad.ui.command_icons import SMALL_ICON, mark_icon, navigation_icon
+from arqstudiocad.ui.interface_font import scale
 from arqstudiocad.ui.overlay import (
     RGBA,
     XY,
@@ -342,12 +343,23 @@ def cube_center(width: float) -> XY:
 BAR_HEIGHT = 4 * BUTTON + 3 * BAR_GAP + 2 * BAR_PADDING
 
 
-def bar_corner(width: float, height: float = 0) -> XY:
+def under_cube(font: QFont | None = None) -> tuple[float, float, float, float]:
+    """What is under the cube: the selector's height, the custom view tag's
+    row's top and height, and the navigation bar's top. Today's, or larger
+    with a larger interface font (ADR 0068 D3, D4)."""
+    times = 1.0 if font is None else max(1.0, scale(font))
+    selector, tag = SELECTOR_HEIGHT * times, TAG_HEIGHT * times
+    top = SELECTOR_TOP + selector + (TAG_TOP - SELECTOR_TOP - SELECTOR_HEIGHT)
+    return selector, top, tag, top + tag + (BAR_TOP - TAG_TOP - TAG_HEIGHT)
+
+
+def bar_corner(width: float, height: float = 0, font: QFont | None = None) -> XY:
     """The navigation bar's top left corner in a viewport ``width`` by
     ``height`` logical pixels: under the cube, centred on it, where it fits
     (or the height is unknown, 0); else beside the cube on its left."""
-    if not height or height >= BAR_TOP + BAR_HEIGHT + BAR_MARGIN:
-        return (cube_center(width)[0] - BUTTON / 2 - BAR_PADDING, BAR_TOP)
+    bar_top = under_cube(font)[3]
+    if not height or height >= bar_top + BAR_HEIGHT + BAR_MARGIN:
+        return (cube_center(width)[0] - BUTTON / 2 - BAR_PADDING, bar_top)
     right = width - CUBE_RIGHT - CUBE_BOX - BAR_BESIDE_GAP
     return (right - BUTTON - 2 * BAR_PADDING, CUBE_TOP)
 
@@ -360,7 +372,7 @@ def controls(state: State, font: QFont) -> Controls:
     if state.cube:
         _cube(out, state, colors, font)
     if state.bar:
-        _bar(out, state, colors)
+        _bar(out, state, colors, font)
     if state.brackets:
         _brackets(out, state, font)
     # The cube's shapes were added back to front; a click takes the front.
@@ -375,7 +387,7 @@ def _brackets(out: Controls, state: State, font: QFont) -> None:
     normal, lit = BRACKET_LIGHT if light else BRACKET_DARK
     if state.dim:
         normal = (*normal[:3], DIM_ALPHA)
-    text_font = _font(font, BRACKET_TEXT, QFont.Weight.Normal)
+    text_font = _label_font(font, BRACKET_TEXT, QFont.Weight.Normal)
     height = QFontMetricsF(text_font).height()
     (x, y), (px, py) = BRACKETS_AT, BRACKET_PADDING
     for menu, words in zip(MENUS, state.brackets, strict=False):
@@ -560,14 +572,15 @@ def _cube(out: Controls, state: State, colors: Colors, font: QFont) -> None:
         _custom_tag(out, state, center, font)
     # The coordinate system selector: the World system alone, for now.
     label = tr("WCS")
-    selector_font = _font(font, 11.0, QFont.Weight.Normal)
+    selector_height = under_cube(font)[0]
+    selector_font = _label_font(font, 11.0, QFont.Weight.Normal)
     width = QFontMetricsF(selector_font).horizontalAdvance(label) + 20.0
     left, top = center[0] - width / 2, SELECTOR_TOP
-    pill = _rounded((left, top), (left + width, top + SELECTOR_HEIGHT), SELECTOR_HEIGHT / 2)
+    pill = _rounded((left, top), (left + width, top + selector_height), selector_height / 2)
     out.items.append(Polygon(pill, colors.bar))
     out.items.append(Stroke(pill, colors.border, 1.0, closed=True))
     picture = text_picture(
-        label, colors.text, selector_font, state.ratio, (center[0], top + SELECTOR_HEIGHT / 2)
+        label, colors.text, selector_font, state.ratio, (center[0], top + selector_height / 2)
     )
     if picture is not None:
         out.items.append(picture)
@@ -601,14 +614,15 @@ def _custom_tag(out: Controls, state: State, center: XY, font: QFont) -> None:
     shows (ADR 0051)."""
     dark = _lightness(state.background) <= 127.5
     words = tr("Custom view") if state.named is None else state.named
-    text_font = _font(font, TAG_TEXT, QFont.Weight.Normal)
+    text_font = _label_font(font, TAG_TEXT, QFont.Weight.Normal)
     text_width = QFontMetricsF(text_font).horizontalAdvance(words)
     width = TAG_PADDING + SMALL_ICON + 5.0 + text_width + TAG_PADDING
     # Under the cube, but never past the viewport's right edge: the cube
     # is close to it, a view's name may be long.
     left = min(center[0] - width / 2, state.width - CUBE_RIGHT - width)
-    top = TAG_TOP + 2.0
-    height = TAG_HEIGHT - 4.0
+    _, row_top, row, _ = under_cube(font)
+    top = row_top + 2.0
+    height = row - 4.0
     pill = _rounded((left, top), (left + width, top + height), height / 2)
     out.items.append(Stroke(pill, (*ORANGE, 255), 1.0, closed=True))
     image = _mark_image("dark" if dark else "light", state.ratio)
@@ -629,7 +643,7 @@ def _mark_image(theme: Theme, ratio: float) -> QImage:
     return mark_icon("custom", theme).pixmap(QSize(SMALL_ICON, SMALL_ICON), ratio).toImage()
 
 
-def _bar(out: Controls, state: State, colors: Colors) -> None:
+def _bar(out: Controls, state: State, colors: Colors, font: QFont) -> None:
     buttons: tuple[Literal["home", "pan", "zoom", "orbit"], ...] = (
         "home",
         "pan",
@@ -639,7 +653,7 @@ def _bar(out: Controls, state: State, colors: Colors) -> None:
     tips = button_tips()
     width = BUTTON + 2 * BAR_PADDING
     height = len(buttons) * BUTTON + (len(buttons) - 1) * BAR_GAP + 2 * BAR_PADDING
-    left, bar_top = bar_corner(state.width, state.height)
+    left, bar_top = bar_corner(state.width, state.height, font)
     frame = _rounded((left, bar_top), (left + width, bar_top + height), 5.0)
     out.items.append(Polygon(frame, colors.bar))
     out.items.append(Stroke(frame, colors.border, 1.0, closed=True))
@@ -674,6 +688,13 @@ def _font(base: QFont, pixels: float, weight: QFont.Weight) -> QFont:
     font.setPixelSize(max(1, round(pixels)))
     font.setWeight(weight)
     return font
+
+
+def _label_font(base: QFont, pixels: float, weight: QFont.Weight) -> QFont:
+    """A label's font: ``pixels`` with the system's font, in proportion with
+    the interface's (ADR 0068 D3). The cube's own letters keep their size:
+    they are part of its picture."""
+    return _font(base, pixels * scale(base), weight)
 
 
 def _rounded(a: XY, b: XY, r: float) -> tuple[XY, ...]:

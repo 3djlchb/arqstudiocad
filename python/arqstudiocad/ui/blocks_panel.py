@@ -98,6 +98,7 @@ from arqstudiocad.session import Session
 from arqstudiocad.ui.app_style import Dropdown
 from arqstudiocad.ui.block_drag import block_mime
 from arqstudiocad.ui.event_bridge import QtEventBridge
+from arqstudiocad.ui.interface_font import follow
 from arqstudiocad.ui.number_format import with_cad_numbers
 from arqstudiocad.ui.panel_style import (
     SELECTION_BACKGROUND,
@@ -346,7 +347,7 @@ class BlockGrid(QListWidget):
         self.setSpacing(2)
         self.setIconSize(QSize(CARD_PREVIEW, CARD_PREVIEW))
         side = CARD_PREVIEW + CARD_MARGIN
-        self.setGridSize(QSize(side, side + self.fontMetrics().height() + 4))
+        follow(self, lambda v: v.setGridSize(QSize(side, side + v.fontMetrics().height() + 4)))
         # IconMode makes items movable within: only out, onto the drawing.
         drag_only(self)
 

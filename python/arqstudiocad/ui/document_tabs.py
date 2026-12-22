@@ -12,10 +12,12 @@ over it, the only accent besides the application's icon.
 """
 
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QStackedWidget, QTabBar, QWidget
+from PySide6.QtGui import QFontMetrics
+from PySide6.QtWidgets import QApplication, QStackedWidget, QTabBar, QWidget
 
 from arqstudiocad.ui.command_icons import start_icon_file
-from arqstudiocad.ui.theme import Theme
+from arqstudiocad.ui.interface_font import follow, line_height
+from arqstudiocad.ui.theme import THEMES, Theme
 
 #: The mark over the current tab, the house orange.
 MARK = "#FF8A1F"
@@ -34,14 +36,18 @@ def strip_style(theme: Theme) -> str:
     )
 
 
-def tabs_style(theme: Theme) -> str:
+#: A tab's height without its border, with the system's font.
+TAB_HEIGHT = 21
+
+
+def tabs_style(theme: Theme, height: int = TAB_HEIGHT) -> str:
     close = start_icon_file("close-tab", theme).as_posix()
     return f"""
 QTabBar {{ background: transparent; }}
 QTabBar::tab {{
     background: transparent; color: palette(window-text);
     border: 1px solid transparent; border-top: 2px solid transparent; border-bottom: none;
-    height: 21px; padding: 0 6px 0 10px; margin: 0 1px 0 0;
+    height: {height}px; padding: 0 6px 0 10px; margin: 0 1px 0 0;
 }}
 QTabBar::tab:hover:!selected {{ background: palette(button); }}
 QTabBar::tab:selected {{
@@ -75,10 +81,18 @@ class DocumentTabs(QStackedWidget):
         self.bar.tabMoved.connect(self._on_tab_moved)
         self.bar.tabCloseRequested.connect(self.tabCloseRequested)
         self.currentChanged.connect(self.bar.setCurrentIndex)
+        self._theme: Theme = THEMES[0]
+        follow(self, DocumentTabs._style)
 
     def set_theme(self, theme: Theme) -> None:
         """The tabs in ``theme``'s colors."""
-        self.bar.setStyleSheet(tabs_style(theme))
+        self._theme = theme
+        self._style()
+
+    def _style(self) -> None:
+        # The font it will have: its own comes with its style.
+        metrics = QFontMetrics(QApplication.font(self.bar))
+        self.bar.setStyleSheet(tabs_style(self._theme, line_height(metrics, TAB_HEIGHT)))
 
     def addTab(self, widget: QWidget, text: str) -> int:  # noqa: N802 (as QTabWidget's)
         self.addWidget(widget)

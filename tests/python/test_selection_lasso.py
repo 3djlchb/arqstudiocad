@@ -242,7 +242,7 @@ def test_the_lasso_option_is_kept_and_edited(qtbot: QtBot, tmp_path: Path) -> No
     applied: list[Options] = []
     d = OptionsDialog(Options(), applied.append)
     qtbot.addWidget(d)
-    d.sidebar.setCurrentRow(4)
+    d.sidebar.setCurrentRow(5)
     assert d.section() == "selection"
     assert d.lasso.text() == "Allow press and drag for Lasso" and d.lasso.isChecked()
     d.lasso.setChecked(False)

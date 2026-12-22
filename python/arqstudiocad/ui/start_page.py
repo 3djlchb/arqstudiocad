@@ -19,7 +19,6 @@ from typing import Literal
 from PySide6.QtCore import QByteArray, QDateTime, QLocale, QPoint, QRect, QSize, Qt, Signal
 from PySide6.QtGui import (
     QEnterEvent,
-    QFont,
     QFontMetrics,
     QIcon,
     QKeySequence,
@@ -56,6 +55,14 @@ from arqstudiocad.paths import icons_dir
 from arqstudiocad.product import APP_ID, APP_NAME
 from arqstudiocad.recent_files import LIMIT
 from arqstudiocad.ui.command_icons import command_icon, start_icon
+from arqstudiocad.ui.interface_font import (
+    fix_height,
+    fix_width,
+    follow,
+    grown,
+    line_height,
+    relative,
+)
 from arqstudiocad.ui.previews import Previews
 from arqstudiocad.ui.recent_menu import RecentFilesMenu
 from arqstudiocad.ui.start_page_files import (
@@ -80,6 +87,8 @@ WIDE = 1600
 #: The side columns' widths, wide and narrow (D7).
 LEFT_WIDTH = (300, 250)
 RIGHT_WIDTH = 340
+#: The width of the badge on a manual's card.
+BADGE = 42
 
 #: What to do with a recent drawing that is not found (ADR 0065 D3).
 Missing = Literal["remove", "browse", "keep"]
@@ -118,7 +127,7 @@ class PageButton(QPushButton):
 
     def __init__(self) -> None:
         super().__init__()
-        self.setFixedHeight(30)
+        fix_height(self, 30, 8)
         self.keys = ""
 
     def enterEvent(self, event: QEnterEvent) -> None:  # noqa: N802 (Qt API)
@@ -160,30 +169,36 @@ class ManualLink(PageButton):
     """A manual's place: a card with its badge, title and what it holds, or
     a plain row in the narrow column."""
 
-    #: The width of the card's words, beside the badge.
-    WORDS = RIGHT_WIDTH - 32 - 63 - 10
+    @property
+    def words(self) -> int:
+        """The width of the card's words, beside the badge."""
+        return grown(RIGHT_WIDTH) - 32 - 21 - grown(BADGE) - 10
 
     def __init__(self, badge: str, card: bool) -> None:
         super().__init__()
         self._badge = badge
         self._card = card
         self.about = ""
+        follow(self, ManualLink._fit)
 
     def set_words(self, title: str, about: str) -> None:
         self.setText(title)
         self.about = about
-        height = 24
+        self.setAccessibleDescription(about)
+        self._fit()
+
+    def _fit(self) -> None:
+        height = line_height(self.fontMetrics(), 24)
         if self._card:
             height = max(
                 46, 12 + QFontMetrics(strong_font(self.font())).height() + self._about_height()
             )
         self.setFixedHeight(height)
-        self.setAccessibleDescription(about)
 
     def _about_height(self) -> int:
         wrap = Qt.TextFlag.TextWordWrap
         metrics = QFontMetrics(small_font(self.font()))
-        return metrics.boundingRect(QRect(0, 0, self.WORDS, 200), wrap, self.about).height()
+        return metrics.boundingRect(QRect(0, 0, self.words, 200), wrap, self.about).height()
 
     def paintEvent(self, _event: QPaintEvent) -> None:  # noqa: N802 (Qt API)
         painter = QPainter(self)
@@ -194,12 +209,12 @@ class ManualLink(PageButton):
         left = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
         if not self._card:
             painter.setPen(text)
-            painter.drawText(self.rect().adjusted(40, 0, 0, 0), left, self.text())
+            painter.drawText(self.rect().adjusted(grown(40), 0, 0, 0), left, self.text())
             painter.setFont(badge)
             painter.drawText(self.rect().adjusted(4, 0, 0, 0), left, self._badge)
             return
         self.frame(painter)
-        box = QRect(11, (self.height() - 30) // 2, 42, 30)
+        box = QRect(11, (self.height() - 30) // 2, grown(BADGE), 30)
         painter.setPen(palette.color(QPalette.ColorRole.Mid))
         painter.drawRect(box.toRectF().adjusted(0.5, 0.5, -0.5, -0.5))
         painter.setPen(text)
@@ -210,10 +225,12 @@ class ManualLink(PageButton):
         about = self._about_height()
         top = (self.height() - high - about) // 2
         painter.setFont(title)
-        painter.drawText(QRect(63, top, self.WORDS, high), left, self.text())
+        painter.drawText(QRect(21 + box.width(), top, self.words, high), left, self.text())
         painter.setFont(small_font(self.font()))
         painter.drawText(
-            QRect(63, top + high, self.WORDS, about), int(Qt.TextFlag.TextWordWrap), self.about
+            QRect(21 + box.width(), top + high, self.words, about),
+            int(Qt.TextFlag.TextWordWrap),
+            self.about,
         )
 
 
@@ -234,7 +251,9 @@ class Manuals(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8 if cards else 4)
         self._title = QLabel()
-        self._title.setFont(heading_font(self.font()) if cards else strong_font(self.font()))
+        self._title.setFont(strong_font(self.font()))
+        if cards:
+            relative(self._title, HEADING)
         self._none = QLabel()
         self._later = QLabel()
         self._later.setWordWrap(True)
@@ -288,11 +307,8 @@ def keys_text(keys: QKeySequence) -> str:
     return keys.toString(form.NativeText if sys.platform == "darwin" else form.PortableText)
 
 
-def heading_font(font: QFont) -> QFont:
-    """A column's heading."""
-    heading = strong_font(font)
-    heading.setPointSizeF(font.pointSizeF() * 1.25)
-    return heading
+#: How much larger than the text a column's heading is.
+HEADING = 1.25
 
 
 def faded(icon: QIcon, size: int, ratio: float) -> QPixmap:
@@ -353,7 +369,6 @@ class StartPage(QWidget):
 
         self._left = scrolled(self._start_column(show_at_startup), LEFT_WIDTH[0])
         self._right = QWidget()
-        self._right.setFixedWidth(RIGHT_WIDTH)
         self.manuals = Manuals(cards=True)
         self._manuals_foot = QLabel()
         self._manuals_foot.setWordWrap(True)
@@ -367,7 +382,8 @@ class StartPage(QWidget):
         beside.setContentsMargins(0, 0, 0, 0)
         beside.setSpacing(0)
         beside.addWidget(Rule(vertical=True))
-        beside.addWidget(scrolled(references, RIGHT_WIDTH - 1))
+        self._references = scrolled(references, RIGHT_WIDTH - 1)
+        beside.addWidget(self._references)
 
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
@@ -395,6 +411,7 @@ class StartPage(QWidget):
             previews.ready.connect(self._show_picture)
         self._show_view(view)
         self.set_theme(theme)
+        follow(self, StartPage._font_changed)
         self.retranslate()
 
     # The columns
@@ -409,9 +426,8 @@ class StartPage(QWidget):
         logo = QLabel()
         logo.setPixmap(QIcon(str(icons_dir() / f"{APP_ID}.svg")).pixmap(32, 32))
         name = QLabel(APP_NAME)
-        font = strong_font(name.font())
-        font.setPointSizeF(font.pointSizeF() * 1.5)
-        name.setFont(font)
+        name.setFont(strong_font(name.font()))
+        relative(name, 1.5)
         header.addWidget(logo)
         header.addWidget(name, 1)
         left.addLayout(header)
@@ -460,11 +476,13 @@ class StartPage(QWidget):
         top = QHBoxLayout()
         top.setSpacing(8)
         self._recent_title = QLabel()
-        self._recent_title.setFont(heading_font(self.font()))
+        self._recent_title.setFont(strong_font(self.font()))
+        relative(self._recent_title, HEADING)
         top.addWidget(self._recent_title, 1)
         self.search = QLineEdit()
         self.search.setClearButtonEnabled(True)
-        self.search.setFixedSize(190, 24)
+        fix_width(self.search, 190)
+        fix_height(self.search, 24)
         self.search.textChanged.connect(self._fill)
         top.addWidget(self.search)
         #: The two views' buttons, by view.
@@ -713,17 +731,30 @@ class StartPage(QWidget):
 
     def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 (Qt API)
         super().resizeEvent(event)
-        self._fit(self.width() >= WIDE)
+        self._fit()
 
-    def _fit(self, wide: bool) -> None:
+    def _fit(self) -> None:
         """Below :data:`WIDE` the manuals fold into the left column and the
         side columns narrow (D7)."""
-        if wide == self._wide:
-            return
-        self._wide = wide
+        wide = self.width() >= grown(WIDE)
+        if wide != self._wide:
+            self._wide = wide
+            self._fit_columns()
+
+    def _font_changed(self) -> None:
+        if self.isVisible():
+            self._fit()
+        self._fit_columns()
+
+    def _fit_columns(self) -> None:
+        """The side columns shown and their widths, wider with a larger
+        font (ADR 0068 D4)."""
+        wide = self._wide
         self._right.setVisible(wide)
         self.folded_manuals.setVisible(not wide)
-        self._left.setFixedWidth(LEFT_WIDTH[0 if wide else 1])
+        self._left.setFixedWidth(grown(LEFT_WIDTH[0 if wide else 1]))
+        self._right.setFixedWidth(grown(RIGHT_WIDTH))
+        self._references.setFixedWidth(grown(RIGHT_WIDTH) - 1)
 
 
 class Framed(QWidget):
