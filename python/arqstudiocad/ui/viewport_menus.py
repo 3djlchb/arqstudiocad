@@ -34,6 +34,7 @@ from arqstudiocad.core import CadDocument
 from arqstudiocad.i18n import tr
 from arqstudiocad.session import NavigationDisplay
 from arqstudiocad.ui.app_style import Dropdown
+from arqstudiocad.ui.help_popup import explain
 
 #: The view panel's views: orthographic in a 3 x 2 grid, isometric in 2 x 2.
 ORTHOGRAPHIC = ("top", "bottom", "left", "right", "front", "back")
@@ -168,6 +169,7 @@ class ViewPanel(QMenu):
                 button = _button(view_title(view), view == current)
                 button.clicked.connect(partial(self._choose, view))
                 grid.addWidget(button, index // columns, index % columns)
+                explain(button, f"view:{view}")
                 self.buttons[view] = button
             layout.addLayout(grid)
         layout.addWidget(_heading(tr("Projection")))
