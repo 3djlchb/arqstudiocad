@@ -113,7 +113,7 @@ from arqstudiocad.renderer import (
     shading_key,
     survey,
 )
-from arqstudiocad.session import Session
+from arqstudiocad.session import DEFAULT_PREVIEW_LOOK, PreviewLook, Session
 from arqstudiocad.snapping import SNAP_TYPES
 from arqstudiocad.ui.actions import CommandActions
 from arqstudiocad.ui.auto_hide import AutoHide
@@ -403,6 +403,7 @@ class MainWindow(QMainWindow):
         self.events = QtEventBridge(self.bus, self)
         self.events.language_changed.connect(self._on_language_changed)
         self.session = Session(self.bus)
+        self.session.preview_look = self._preview_look
         if settings is not None:
             shown = settings.value(TRANSPARENCY_SETTING, True)
             # An INI file keeps it as text; anything else, on.
@@ -1561,6 +1562,15 @@ class MainWindow(QMainWindow):
     def viewport_for(self, document: CadDocument) -> ViewControl | None:
         """The current view of ``document``, for commands such as ZOOM."""
         return self.viewports.get(document.id)
+
+    def _preview_look(self, document: CadDocument) -> PreviewLook:
+        """A saved drawing's preview as its current viewport shows it: its
+        background, its view, its visual style (ADR 0063 D5)."""
+        viewport = self.viewports.get(document.id)
+        if not isinstance(viewport, Viewport):
+            return DEFAULT_PREVIEW_LOOK
+        view = viewport.view
+        return (view.background, view.view, view.shaded)
 
     def _panes(self, document_id: int | None = None) -> list[Viewport]:
         """Every view of every drawing, or of the drawing ``document_id``."""

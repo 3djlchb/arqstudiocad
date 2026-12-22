@@ -123,6 +123,9 @@ with tempfile.TemporaryDirectory() as tmp:
         timed("move 1000 entities", lambda: doc.move_entities(ids, (1, 0)))
         timed("undo", doc.undo)
         timed("save DWG", lambda: doc.save(Path(tmp) / "out.dwg"))
+        # The preview drawn on save (ADR 0063 D5), as the window draws it.
+        timed("save DWG with preview",
+              lambda: doc.save(Path(tmp) / "out.dwg", ((33, 40, 48), "top", False)))
         timed("save DXF", lambda: doc.save(Path(tmp) / "out.dxf"))
         doc.close()
 print(f"cpu count seen by Python: {os.cpu_count()}")

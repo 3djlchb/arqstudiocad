@@ -157,14 +157,20 @@ impl CadApplication {
     }
 
     /// Saves a document as DWG or DXF, by the file extension. Other Python
-    /// threads keep running while the file is written.
+    /// threads keep running while the file is written. With `preview`,
+    /// `(background, view, shaded)`, a DWG keeps a preview of the model
+    /// space drawn so (ADR 0063 D5): `background` an RGB triple, `view` a
+    /// name as `Viewport.view` gives it (`"custom"` draws the plan),
+    /// `shaded` the visual style's; without, the preview it holds.
+    #[pyo3(signature = (document_id, path, preview=None))]
     fn save_document(
         &self,
         py: Python<'_>,
         document_id: DocumentId,
         path: PathBuf,
+        preview: Option<PreviewLook>,
     ) -> PyResult<()> {
-        save(py, &self.store, document_id, path)
+        save(py, &self.store, document_id, path, preview)
     }
 
     /// Closes a document, discarding unsaved changes; check
@@ -208,14 +214,38 @@ impl CadApplication {
     }
 }
 
+/// How a saved drawing's preview is drawn: its background, its view's name
+/// and whether shaded (`CadApplication.save_document`).
+type PreviewLook = ((u8, u8, u8), String, bool);
+
 fn save(
     py: Python<'_>,
     store: &Arc<CoreApplication>,
     id: DocumentId,
     path: PathBuf,
+    preview: Option<PreviewLook>,
 ) -> PyResult<()> {
+    let look = match preview {
+        None => None,
+        Some(((r, g, b), name, shaded)) => {
+            let view = if name.eq_ignore_ascii_case("custom") {
+                arq_render::View::Top
+            } else {
+                arq_render::View::from_name(&name).ok_or_else(|| {
+                    pyo3::exceptions::PyValueError::new_err(format!("no view called {name:?}"))
+                })?
+            };
+            Some((view, shaded, [r, g, b]))
+        }
+    };
     let store = Arc::clone(store);
-    py.detach(move || store.save_document(id, path)).py()
+    py.detach(move || {
+        store.save_document_with(id, path, |doc| {
+            let (view, shaded, background) = look?;
+            arq_render::thumbnail(doc, view, shaded, background)
+        })
+    })
+    .py()
 }
 
 /// What `extrude` and `revolve` give back: the solids made, the entities
@@ -2557,10 +2587,11 @@ impl CadDocument {
         self.group_open()
     }
 
-    /// Saves as DWG or DXF, by the file extension (see
-    /// `CadApplication.save_document`).
-    fn save(&self, py: Python<'_>, path: PathBuf) -> PyResult<()> {
-        save(py, &self.store, self.id, path)
+    /// Saves as DWG or DXF, by the file extension, with its preview as
+    /// `preview` says (see `CadApplication.save_document`).
+    #[pyo3(signature = (path, preview=None))]
+    fn save(&self, py: Python<'_>, path: PathBuf, preview: Option<PreviewLook>) -> PyResult<()> {
+        save(py, &self.store, self.id, path, preview)
     }
 
     /// Closes it, discarding unsaved changes.

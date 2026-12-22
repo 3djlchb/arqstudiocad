@@ -51,6 +51,13 @@ type _Snapshot = tuple[
     dict[int, tuple[tuple[Point, ...], ...]],
 ]
 
+#: How a saved drawing's preview is drawn (ADR 0063 D5): its background
+#: (RGB), its view's name and whether shaded.
+type PreviewLook = tuple[tuple[int, int, int], str, bool]
+#: Without a window: AutoCAD's dark model-space background, the plan, in
+#: wireframe.
+DEFAULT_PREVIEW_LOOK: PreviewLook = ((33, 40, 48), "top", False)
+
 
 class NavigationDisplay(NamedTuple):
     """What shows over model space, each the user's (ADR 0050 D1): all of
@@ -68,6 +75,11 @@ class Session:
     def __init__(self, bus: EventBus, app: CadApplication | None = None) -> None:
         self.bus = bus
         self.app = app if app is not None else CadApplication()
+        #: How each drawing's preview is drawn when it is saved: the window
+        #: gives its current viewport's look (ADR 0063 D5).
+        self.preview_look: Callable[[CadDocument], PreviewLook] = lambda _document: (
+            DEFAULT_PREVIEW_LOOK
+        )
         self._documents: list[CadDocument] = []
         self._active: CadDocument | None = None
         self._new_count = 0
@@ -295,9 +307,15 @@ class Session:
         self.bus.publish(BlockUsed(source.id, name, source.path, how))
 
     def save(self, document: CadDocument, path: Path) -> None:
-        """Saves as DWG or DXF, by the extension."""
-        document.save(path)
+        """Saves as DWG or DXF, by the extension, and says so."""
+        self.write(document, path)
         self.saved(document, path)
+
+    def write(self, document: CadDocument, path: Path, look: PreviewLook | None = None) -> None:
+        """Writes ``document`` to ``path``, a DWG with a preview drawn as
+        ``look`` says, or as :attr:`preview_look` gives it (ADR 0063 D5).
+        Safe in a worker thread when ``look`` is given."""
+        document.save(path, look if look is not None else self.preview_look(document))
 
     def saved(self, document: CadDocument, path: Path) -> None:
         """Tells everyone ``document`` was saved to ``path`` (by work done

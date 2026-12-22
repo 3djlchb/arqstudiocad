@@ -421,3 +421,33 @@ fn a_panic_while_editing_disables_only_that_document() {
     app.close_document(broken).unwrap();
     assert_eq!(app.document_ids(), [fine]);
 }
+
+#[test]
+fn a_dwg_keeps_the_preview_drawn_from_the_drawing_saved() {
+    use arq_document::{Thumbnail, ThumbnailFormat};
+    let dir = tempfile::tempdir().unwrap();
+    let app = CadApplication::new();
+    let id = app.create_document("Plano1");
+    app.edit(id, |cad| cad.add_line(p(0.0, 0.0), p(4.0, 3.0)))
+        .unwrap();
+    let seen = std::cell::RefCell::new(Vec::new());
+    let thumbnail_of = |doc: &Document| {
+        seen.borrow_mut().push(doc.model_entity_count());
+        Some(Thumbnail {
+            format: doc.thumbnail_format(),
+            data: vec![0x89, b'P', b'N', b'G'],
+        })
+    };
+    let path = dir.path().join("vivienda.dwg");
+    app.save_document_with(id, &path, thumbnail_of).unwrap();
+    assert_eq!(*seen.borrow(), [1], "drawn from the drawing being saved");
+    let back = app.open_document(&path).unwrap();
+    let kept = app.read(back, |cad| cad.document().thumbnail()).unwrap();
+    assert_eq!(
+        kept.map(|t| (t.format, t.data)),
+        Some((ThumbnailFormat::Png, vec![0x89, b'P', b'N', b'G']))
+    );
+    app.save_document_with(id, dir.path().join("vivienda.dxf"), thumbnail_of)
+        .unwrap();
+    assert_eq!(*seen.borrow(), [1], "not drawn for a DXF");
+}

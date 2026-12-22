@@ -519,7 +519,7 @@ def test_with_an_interface_recovery_is_shown_and_asked_in_dialogs(tmp_path: Path
 
 def test_a_save_that_fails_its_check_says_the_original_is_unchanged(tmp_path: Path) -> None:
     class Unverified:
-        def save(self, path: Path) -> None:
+        def save(self, path: Path, preview: object = None) -> None:
             raise SaveNotVerifiedError("plano.dxf: not saved; kept as plano.unverified.dxf")
 
     h = harness()
@@ -552,7 +552,7 @@ class Lossy:
         self.saved = []
         self.ignores_acceptance = ignores_acceptance
 
-    def save(self, path: Path) -> None:
+    def save(self, path: Path, preview: object = None) -> None:
         if self.ignores_acceptance or "object AECS_WALL" not in self.accepted:
             error = LossyConversionError("plano.dxf: not saved, the file would lose data")
             error.loss_kinds = ["object AECS_WALL"]
