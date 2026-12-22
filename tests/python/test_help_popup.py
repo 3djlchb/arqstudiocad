@@ -100,7 +100,9 @@ def test_it_says_the_name_what_it_does_and_the_command(qtbot: QtBot) -> None:
     enter(button)
     assert help_popups().popup is None, "after a pause, not at once"
     popup = shown(qtbot)
-    assert popup.name.text() == "Circle (Ctrl+K)" and popup.name.font().bold()
+    # As the system and its language write it: "Control+K", "⌘K".
+    keys = QKeySequence("Ctrl+K").toString(QKeySequence.SequenceFormat.NativeText)
+    assert popup.name.text() == f"Circle ({keys})" and popup.name.font().bold()
     assert popup.text.text() == help_texts()["CIRCLE"]
     assert popup.command.text() == "CIRCLE" and popup.command.isVisible()
     assert popup.line.isVisible() and not popup.note.isVisible()
