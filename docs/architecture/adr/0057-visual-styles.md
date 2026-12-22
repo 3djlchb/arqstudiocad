@@ -328,16 +328,44 @@ To draw that, in every shaded style alike:
   its own for X-Ray: a viewport keeps it through the drawing's
   VISUALSTYLE object "X-Ray". AutoCAD's drawings have that object, so
   X-Ray is kept in them. A drawing the application creates has none, so
-  X-Ray is kept as Shaded's render mode and read back as Shaded. Adding
-  AutoCAD's VISUALSTYLE objects to new drawings is a delivery of its own,
-  to be validated against AutoCAD and ProgeCAD, since it writes objects
-  the codec does not write today.
+  X-Ray is kept as Shaded's render mode and read back as Shaded. Lifted
+  by delivery 5.
 - **Measured** with `tools/shaded_measure.py` (development machine, 400
   curved solids, 1280 × 800, CPU, the machine loaded):
   - X-Ray's orbit step takes 43.5–45.2 ms, 1.01–1.02 times Shaded's;
   - the other styles take 1–4 % more than on `main` (Shaded 43.1–44.3
     ms against 42.4–42.7), within the noise;
   - the reference machine's rows are still to add (D8).
+
+### Amendments from delivery 5 (2026-12-22)
+
+X-Ray kept in the drawings the application creates. The maintainer chose
+(2026-12-22):
+
+- **Only X-Ray, when chosen.** The first viewport set to X-Ray in a
+  drawing without an "X-Ray" VISUALSTYLE object adds AutoCAD's, entered in
+  the drawing's `ACAD_VISUALSTYLE` dictionary, which owns it. Every later
+  viewport points to that one. A drawing never set to X-Ray is written as
+  before, and AutoCAD's other visual styles are not added: the other
+  five keep their render modes.
+- **AutoCAD's values.** The object is AutoCAD 2018's own, field by field
+  and with its 58 properties, as a public sample holds it
+  (`anonymous-names.dwg`); a test compares the two.
+- **By version.** A viewport names its visual style from DWG and DXF
+  2007 on, where X-Ray is kept. A drawing saved as 2004 or 2000 keeps the
+  render mode alone, so X-Ray is read back as Shaded there, as AutoCAD
+  reads it.
+- **A drawing without the dictionary** (none the application makes) is
+  given no object; X-Ray is read back as Shaded there, as before.
+- **Not an edit**, as the style is not, and undo leaves it. An undo puts
+  the drawing's tables and objects back as they were, but not its
+  viewports (ADR 0052). So a viewport's visual style object that the
+  objects put back lack, an X-Ray one added since, is kept from the
+  objects taken away, with its dictionary entry; the viewport never points
+  to an object the drawing does not have. AutoCAD's drawings carry the
+  style anyway.
+- **Still to validate:** opening the saved drawings in AutoCAD and
+  ProgeCAD (on the Windows laptop), and their AUDIT.
 
 ## Consequences
 

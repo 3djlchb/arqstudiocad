@@ -464,6 +464,8 @@ impl Document {
             // 0030 D2, 02.18, ADR 0052): undo and redo leave them as they
             // are now.
             std::mem::swap(&mut self.cad_mut().vports, &mut displaced.vports);
+            // And so are the visual style objects they were given since.
+            self.keep_viewports_visual_styles(&displaced);
             // A handle given out since, to a new viewport, is never given
             // out again.
             let header = &mut self.cad_mut().header;

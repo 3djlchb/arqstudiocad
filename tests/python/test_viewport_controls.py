@@ -215,11 +215,9 @@ def test_each_shaded_style_is_drawn_and_kept(qtbot: QtBot) -> None:
         assert viewport.visual_style == style and viewport.shaded
         kept_id = viewport._kept_viewport()
         assert kept_id is not None
-        # X-Ray has no render mode of its own, and a new drawing no X-Ray
-        # VISUALSTYLE object: it is kept, and read back, as Shaded (ADR
-        # 0057, delivery 4's known limit).
-        kept = "shaded" if style == "xray" else style
-        assert viewport.document.visual_style_of(kept_id) == kept, "kept in the drawing"
+        # X-Ray too, in a new drawing: given AutoCAD's X-Ray object (ADR
+        # 0057, amendments from delivery 5).
+        assert viewport.document.visual_style_of(kept_id) == style, "kept in the drawing"
     viewport.set_view("swiso")
     assert viewport.view.visual_style == "hidden", "turning keeps it"
     viewport.view.rebuild()
