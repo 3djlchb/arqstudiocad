@@ -11,7 +11,7 @@ use arq_document::{
     AngularDimensionSpec, BlockData, BlockDefinition, BlockObjects, ChainedDimensionSpec,
     ChangeSet, ClashChoice, Color, Combined, Currencies, DimensionProperty, DimensionSpec,
     Document, DocumentError, Entity, EntityId, Extruded, LayerId, LinetypeDefinition, MarkWith,
-    MatchSettings, PlanGeometry, PolylineStyle, RadialDimensionSpec, Revolved, Units,
+    MatchSettings, PlanGeometry, PolylineStyle, RadialDimensionSpec, Regions, Revolved, Units,
 };
 use arq_geometry::{
     Arc, Chain, Circle, CrossingArea, Ellipse, Geometry2, GeometryError, JoinPath, Line, Point2,
@@ -102,8 +102,8 @@ impl CadDocument {
     }
 
     /// Extrudes the closed profiles among `ids` `height` along Z into
-    /// solids on their layers, erasing them (EXTRUDE, ADR 0024 step 4c);
-    /// one undo step, none when nothing was extruded.
+    /// solids on their layers, erasing them unless DELOBJ is 0 (EXTRUDE,
+    /// ADR 0024 step 4c); one undo step, none when nothing was extruded.
     pub fn extrude_entities(
         &mut self,
         ids: &[EntityId],
@@ -1115,6 +1115,23 @@ impl CadDocument {
         self.transact("MEASURE", |doc| {
             Ok(doc.measure_entity(id, length, picked, with)?)
         })
+    }
+
+    /// A region for each closed loop the objects `ids` make, erasing those
+    /// objects unless DELOBJ is 0 (REGION, ADR 0066 D4); one undo step,
+    /// none when nothing was made.
+    pub fn make_regions(&mut self, ids: &[EntityId]) -> CadResult<(Regions, ChangeSet)> {
+        self.transact("REGION", |doc| Ok(doc.make_regions(ids)?))
+    }
+
+    /// Sets DELOBJ: whether REGION and EXTRUDE erase the objects they are
+    /// made from; one undo step.
+    pub fn set_delete_objects(&mut self, delete: bool) -> CadResult<ChangeSet> {
+        let ((), changes) = self.transact("DELOBJ", |doc| {
+            doc.set_delete_objects(delete);
+            Ok(())
+        })?;
+        Ok(changes)
     }
 
     /// Sets the drawing's point style, PDMODE and PDSIZE (PTYPE, ADR 0066

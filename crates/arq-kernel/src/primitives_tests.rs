@@ -801,3 +801,93 @@ fn a_turned_torus_is_bounded_where_it_went() {
         assert!(a.max().distance_to(b.max()) < 1e-9, "{a:?} {b:?}");
     }
 }
+
+/// Twice the signed area of the polygon a region's loop runs through, its
+/// vertices in the loop's order: positive when counterclockwise.
+fn loop_turn(body: &Body) -> f64 {
+    let corners: Vec<Point3> = body.loops()[0]
+        .coedges
+        .iter()
+        .map(|&c| {
+            let coedge = body.coedges()[c.index()];
+            let edge = body.edge(coedge.edge);
+            let start = if coedge.reversed {
+                edge.end
+            } else {
+                edge.start
+            };
+            body.vertex(start).point
+        })
+        .collect();
+    let n = corners.len();
+    (0..n)
+        .map(|k| {
+            let (a, b) = (corners[k], corners[(k + 1) % n]);
+            a.x() * b.y() - b.x() * a.y()
+        })
+        .sum()
+}
+
+#[test]
+fn a_region_is_one_flat_face_facing_up_run_counterclockwise() {
+    use crate::surface::Surface;
+    use std::f64::consts::FRAC_PI_2;
+    let slot = vec![
+        segment((0.0, -1.0), (4.0, -1.0)),
+        arc((4.0, 0.0), 1.0, -FRAC_PI_2, FRAC_PI_2, false),
+        segment((4.0, 1.0), (0.0, 1.0)),
+        arc((0.0, 0.0), 1.0, FRAC_PI_2, 3.0 * FRAC_PI_2, false),
+    ];
+    let body = Body::region(&slot, 2.5).unwrap();
+    assert_eq!(
+        (
+            body.lumps().len(),
+            body.shells().len(),
+            body.faces().len(),
+            body.loops().len(),
+            body.edges().len(),
+            body.vertices().len()
+        ),
+        (1, 1, 1, 1, 4, 4)
+    );
+    let Surface::Plane(plane) = &body.faces()[0].surface else {
+        panic!("not a plane");
+    };
+    about(plane.normal().z(), 1.0);
+    about(plane.origin().z(), 2.5);
+    assert!(body.vertices().iter().all(|v| v.point.z() == 2.5));
+    assert!(loop_turn(&body) > 0.0);
+    // Drawn clockwise: the same region, still run counterclockwise.
+    let rect = Body::region(&rectangle(4.0, 2.0), 0.0).unwrap();
+    let clockwise: Vec<_> = rectangle(4.0, 2.0)
+        .into_iter()
+        .rev()
+        .map(|p| ProfilePiece {
+            backward: !p.backward,
+            ..p
+        })
+        .collect();
+    let turned = Body::region(&clockwise, 0.0).unwrap();
+    about(loop_turn(&rect), 16.0);
+    about(loop_turn(&turned), 16.0);
+}
+
+#[test]
+fn a_region_that_crosses_itself_or_does_not_close_is_refused() {
+    let bow = vec![
+        segment((0.0, 0.0), (2.0, 2.0)),
+        segment((2.0, 2.0), (2.0, 0.0)),
+        segment((2.0, 0.0), (0.0, 2.0)),
+        segment((0.0, 2.0), (0.0, 0.0)),
+    ];
+    assert_eq!(
+        Body::region(&bow, 0.0),
+        Err(ExtrusionError::Profile(ProfileError::Crossing))
+    );
+    let mut open = rectangle(4.0, 2.0);
+    open.pop();
+    assert_eq!(
+        Body::region(&open, 0.0),
+        Err(ExtrusionError::Profile(ProfileError::Open))
+    );
+}

@@ -100,6 +100,7 @@
   "CYLINDER": [
     "CILINDRO"
   ],
+  "DELOBJ": [],
   "DIMALIGNED": [
     "ACOALINEADA"
   ],
@@ -252,6 +253,7 @@
   "REDO": [
     "REHACER"
   ],
+  "REGION": [],
   "RENAME": [
     "CAMBIANOM"
   ],

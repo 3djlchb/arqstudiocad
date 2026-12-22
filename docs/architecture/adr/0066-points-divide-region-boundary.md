@@ -118,6 +118,12 @@ One finder in `arq-geometry`, used by REGION and by BOUNDARY:
 - it turns as far left as possible at each junction, as the region
   booleans chain their pieces, so loops that touch at a point stay apart.
 
+**Only BOUNDARY splits (maintainer, 2026-12-22).** REGION joins objects
+only where their ends meet, as AutoCAD's: objects that cross past each
+other make no loop. The finder therefore chains by ends first
+(`closed_loops`, delivery 4); BOUNDARY splits the curves before chaining
+them (delivery 5).
+
 The finder gives exact contours, segments and arcs, as `CurvedRegion`
 keeps them, and the tolerance is the model's.
 
@@ -138,6 +144,31 @@ keeps them, and the tolerance is the model's.
   does by default and as EXTRUDE erases its profiles. They are kept when
   DELOBJ is 0.
 - One undo step.
+- **Delivery 4 (2026-12-22):**
+  - **Joining.** `closed_loops` joins only by ends, as D3 says. A closed
+    polyline or circle is a loop of its own, and an object is in at most
+    one loop. Objects at different heights do not join. Each loop is
+    checked by the kernel, `Body::region`, as EXTRUDE checks its profile.
+  - **Rejected.** A closed object that makes no region is reported as
+    AutoCAD reports it, `N closed, degenerate or unsupported objects
+    rejected.`. So are the objects of a loop that crosses itself.
+    Examples of closed objects that make no region: one that crosses
+    itself, a closed ellipse or spline (D6), a circle not in plan. Open
+    objects in no loop, and anything that is not a curve, are left out
+    without a word.
+  - **The ACIS.** One lump, shell and face, on a plane facing +Z, its loop
+    counterclockwise. The face is written `double out`, as AutoCAD writes
+    a region's.
+  - **The layer.** Each region goes on the layer of its loop's first
+    object, as EXTRUDE's solids go on their profile's.
+  - **DELOBJ is 0 or 1 (maintainer, 2026-12-22).** That is what the
+    drawing keeps. The DELOBJ command takes AutoCAD's 2 and 3 as 1 and
+    refuses its negative values, which ask each time. EXTRUDE follows
+    DELOBJ too.
+  - **Where to find it, as AutoCAD.** REGION is in the slide-out panel of
+    Home › Draw and under Draw › Region. Its icon is a translucent orange
+    face, a new kind of shape in the house style for Draw icons. Its
+    alias is `REG`; the command keeps the same name in Spanish.
 
 ### D5 — BOUNDARY
 

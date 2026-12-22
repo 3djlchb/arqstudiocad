@@ -975,6 +975,8 @@ class MainWindow(QMainWindow):
         self._point_menu.addSeparator()
         for name in ("DIVIDE", "MEASURE"):
             self._point_menu.addAction(self.command_actions[name])
+        # AutoCAD's Draw > Region, after the points (ADR 0066 D4).
+        self._draw_menu.addAction(self.command_actions["REGION"])
         self._modify_menu = menu_bar.addMenu("")
         for name in (
             "MATCHPROP",

@@ -203,16 +203,17 @@ def opened(qtbot: QtBot, window: MainWindow) -> NamePanel:
 
 def test_home_draw_s_slide_out_panel_runs_its_commands(qtbot: QtBot, window: MainWindow) -> None:
     draw = next(g for g in CAD.ribbon[0].groups if g.name == "draw")
-    assert draw.name_panel == ("MULTIPLE POINT", "DIVIDE", "MEASURE", "PTYPE")
+    assert draw.name_panel == ("MULTIPLE POINT", "DIVIDE", "MEASURE", "PTYPE", "REGION")
     window.session.new_document()
     panel = opened(qtbot, window)
     buttons = panel.commands
-    assert list(buttons) == ["MULTIPLE POINT", "DIVIDE", "MEASURE", "PTYPE"]
+    assert list(buttons) == ["MULTIPLE POINT", "DIVIDE", "MEASURE", "PTYPE", "REGION"]
     assert [b.text() for b in buttons.values()] == [
         "Multiple Points",
         "Divide",
         "Measure",
         "Point Style…",
+        "Region",
     ]
     buttons["MULTIPLE POINT"].click()
     assert not panel.isVisible(), "a command run closes it"
