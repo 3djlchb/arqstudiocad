@@ -1,0 +1,93 @@
+The start page and Recent Files after #465-#469, on the reference machine,
+2026-12-22
+
+LMDE 7, Linux 6.12.122, Intel Core i7-2600, GeForce GT 730 on nouveau,
+Mesa 25.0.7 (OpenGL 4.3), X11 (Cinnamon) at 1920 x 1080 and 60 Hz.
+Freshly rebooted; desktop idle; no browser; Claude Desktop not started.
+The load was under 2 before each series. GPU care rules: the nouveau
+traps were counted before and after every run, with no new one (0 at the
+start of the boot, 0 at the end), and the monitor was kept on. There were
+no screen grabs.
+
+The boot before this one had 5 traps from the code editor (VS Code, an
+Electron application drawing on the GPU), 34 minutes after start-up.
+Nothing was measured in that boot.
+
+Why: after the start page was measured here (2026-12-21/start-page.txt,
+#461), these were merged without a measure on the reference machine, and
+they touch start-up and the Start tab:
+- #465, the return from Start without refilling the panels;
+- #466, Recent Files in the quick access toolbar;
+- #467, the start page's previews;
+- #469, the thumbnails in Recent Files.
+
+Builds: main before them (06859cf, after #463) and main now (c984b72),
+each built with `uv sync`. The renderer is Automatic: OpenGL on the GT 730
+in every start.
+
+How: tools/startup_marks.py of c984b72 (SHA-256
+f57ef87f45df3ab185036f02fd3b9d3ce8d09dd64ba39b2936da1514049a5a49), run by
+floor-measure/scripts/start_page2_series.sh
+(eb41461fe529af070b650b28a03f1718c9c12496135737b3a29a3577b897f8a7):
+
+    startup_marks.py --runs 5 --startup 0 --recent 10 \
+        --recent-from <the Autodesk sample drawings> --switch 10
+
+The 10 recent drawings are Autodesk's public sample DWGs, the first 10 by
+name, read where they are; each keeps a preview. After the 5 starts, one
+more start opens a drawing of 100,000 lines and goes to Start and back 10
+times by the tab bar. Three rounds alternated. ms, medians of the rounds'
+medians:
+
+                                       06859cf    c984b72    ratio
+  Start-up, STARTUP 0:
+    window shown (a)                    686.0      800.5     1.167
+    start page done (s)                 722.2      850.3     1.177
+    window responds (r)                 767.4      919.2     1.198
+    renderer chosen (b)                1026.5     1123.9     1.095
+  Tab switch, 100,000 lines on the GPU:
+    to Start, the call returns           16.1       32.5     2.0
+    to Start, the page painted           29.9       43.2     1.4
+    back, the call returns              188.6       67.2     0.356
+    back, the viewport's first frame    213.2      101.1     0.474
+
+  Rounds of r: 06859cf 779.0 / 761.1 / 767.4; c984b72 929.5 / 919.2 /
+  917.6. Rounds of the return's call: 06859cf 188.6 / 187.6 / 203.8;
+  c984b72 69.8 / 67.2 / 64.0.
+
+  - #465 does what it says for the return: about 120 ms less, the frame
+    112 ms sooner.
+  - The viewport still paints two frames on every return, the same as
+    before. The palettes, the saved arrangement and the GPU viewport are
+    as they should be in every run.
+  - Start-up got 152 ms slower until the window responds (1.198), every
+    round. Most of it is before the window shows (a, +114 ms).
+
+Where the start-up goes (cProfile, offscreen, one start each up to the
+start page done, same seeded settings):
+- The quick access toolbar's Recent Files list (RecentFilesPanel, #466
+  and #469) is made with the window, hidden. While hidden it fills its
+  10 rows four times, 40 rows in all:
+  - once in its __init__;
+  - twice in retranslate: its own, then the window's;
+  - once in set_theme.
+- That is about 100 ms of the profile's 105 ms difference. Its opened()
+  fills it again anyway when it shows.
+
+Experiment (floor-measure/scripts/lazy_list_series.sh,
+a3f774584a14abe22662a94a9fa4317d3abf33992198bfdf4c64bd8a0d248e9c; not
+committed): a copy of c984b72 whose RecentFilesPanel.refresh returns while
+the list is closed, so it is filled only when it opens. Same start-up
+measure, three rounds alternated with c984b72:
+
+                                       c984b72   filled on open   ratio
+    window shown (a)                    796.0      703.7         0.884
+    window responds (r)                 919.3      813.5         0.885
+
+  Rounds of r: 913.9 / 919.3 / 933.5 against 813.5 / 824.2 / 810.0. The
+  list still opens with its 10 rows.
+
+So filling the list only when it opens would win back about 106 ms of the
+152. The other ~46 ms is the start page with its previews (#467) and the
+rest; it was not looked at further. The change is the interface's
+(Claude Desktop): no interface code is changed here.
