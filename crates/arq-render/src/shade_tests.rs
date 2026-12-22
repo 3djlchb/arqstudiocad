@@ -733,3 +733,53 @@ pub(crate) fn outline_lit(
         .count();
     lit as f64 / f64::from(turns)
 }
+
+#[test]
+fn silhouettes_do_not_hang_on_the_last_bits_of_a_seam() {
+    // Another system's sine and cosine work a seam's copies of a point
+    // out a few last bits off otherwise: moved so here, each copy its own
+    // way, a sphere's mesh still turns only at its outline.
+    let (r, at) = (30.0, p3(5.0, -3.0, 8.0));
+    let mut ball = CadDocument::new();
+    let (id, _) = ball.add_sphere(at, r).unwrap();
+    let drawn = ball.document().shaded(id).unwrap();
+    let mut mesh = (*drawn.faces[0].faces).clone();
+    let nudge = |v: f64, k: usize| {
+        v + v.abs() * f64::EPSILON * (k % 7) as f64 - 3.0 * f64::EPSILON * v.abs()
+    };
+    mesh.points = mesh
+        .points
+        .iter()
+        .enumerate()
+        .map(|(i, p)| p3(nudge(p.x(), i), nudge(p.y(), i / 7), nudge(p.z(), i / 49)))
+        .collect();
+    let adjacent = crate::shade::adjacency(&mesh);
+    let shared = adjacent.len();
+    assert!(
+        shared * 100 > 3 * mesh.triangles.len() / 2 * 99,
+        "{shared} edges shared"
+    );
+    for toward in [
+        [0.0, 0.0, 1.0],
+        [0.0, -1.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [0.3, -0.8, 0.5],
+    ] {
+        let n = toward.iter().map(|c| c * c).sum::<f64>().sqrt();
+        let unit = toward.map(|c| c / n);
+        let edges = crate::shade::silhouette_edges(&mesh, &adjacent, toward);
+        assert!(edges.len() > 100, "{toward:?}: {}", edges.len());
+        for &[a, b, _, _] in &edges {
+            for i in [a, b] {
+                let p = mesh.points[i as usize];
+                let w = [p.x() - at.x(), p.y() - at.y(), p.z() - at.z()];
+                let along = w[0] * unit[0] + w[1] * unit[1] + w[2] * unit[2];
+                let across = (w.iter().map(|c| c * c).sum::<f64>() - along * along).sqrt();
+                assert!(
+                    (across - r).abs() < r / 50.0,
+                    "{toward:?}: {across} from {r}"
+                );
+            }
+        }
+    }
+}

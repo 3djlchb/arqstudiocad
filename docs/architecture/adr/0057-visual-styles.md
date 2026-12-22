@@ -250,11 +250,18 @@ Hidden, built:
 - **Silhouettes.** As D6 says, they are worked out on the CPU for each
   view, from the mesh's adjacency, and handed to both renderers as lines
   in the face's color. Building them taught three things:
-  - *Neighbours by their points.* A mesh repeats its points along its
-    seams, so two triangles are neighbours when their ends lie at the
-    very same points, not when they share indices. On a sphere, matching
-    by index leaves most edges unshared; matching by points shares all
-    but its seams.
+  - *Neighbours by their points, welded.* A mesh repeats its points
+    along its seams, so two triangles are neighbours when their ends lie
+    at the same points, not when they share indices: on a sphere,
+    matching by index leaves most edges unshared. The copies of a point
+    are worked out apart and differ in their last bits, and in which bits
+    differ with each system's sine and cosine. Matched by their exact
+    bits they left a sphere's seam stitched with triangles of no area
+    that met nothing. That drew no wrong silhouette on Linux, but drew
+    one across a sphere on Windows. Points within 1e-9 of the mesh's size
+    are therefore one (welded through a grid), and a triangle two of
+    whose corners weld into one shares no edge: the triangles beside it
+    meet across it.
   - *Only smooth edges.* A silhouette crosses only an edge where both
     triangles carry the same normal at both ends (within about 0.8°). A
     crease, such as a box's edge, is the edge of two faces and is drawn
@@ -263,10 +270,8 @@ Hidden, built:
     plane does, turned to the side its corners' normals point to. The sum
     of the normals alone put the turn across a quad's diagonal, and a
     cylinder lost a silhouette. A triangle of no area, as a mesh makes at
-    a pole, takes its corners' normals instead. "No area" is a sine under
-    1e-6: the round-off in such a triangle differs between systems' sine
-    and cosine, and a tighter bound, met on Linux, missed one on Windows
-    and drew a false silhouette across a sphere.
+    a pole, takes its corners' normals instead: a sine under 1e-6, far
+    under any true triangle's.
   - *Drawn just out of the outline.* A silhouette lies where its own
     faces turn edge-on, so whether they hide it is down to how a
     rasterizer rounds: the slope bias that keeps isolines whole is not
@@ -280,9 +285,12 @@ Hidden, built:
     across the cores, and kept for every view.
 - **Measured** with `tools/shaded_measure.py` (development machine, 400
   curved solids, 1280 × 800, CPU):
-  - Hidden's orbit step takes 58–60 ms, 1.24–1.41 times Shaded's;
-  - the first Hidden scene, which finds each mesh's neighbours, takes
-    55 ms (403 ms when found one mesh after another);
+  - Hidden's orbit step takes 1.24–1.48 times Shaded's (58–70 ms; the
+    machine was loaded in the later runs, Shaded itself moving from 43
+    to 50 ms);
+  - the first Hidden scene, which welds each mesh and finds its
+    neighbours, takes 100–127 ms (55 ms before welding, 403 ms when
+    found one mesh after another);
   - Shaded and Shaded with Edges are unchanged.
   - The reference machine's row is still to add (D8).
 

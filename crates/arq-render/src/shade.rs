@@ -106,8 +106,25 @@ pub(crate) struct Shade {
 /// index into the mesh's points, and the two triangles.
 pub(crate) type Adjacent = [u32; 4];
 
-/// A point by its coordinates' bits: two points are one when equal.
-type Spot = [u64; 3];
+/// The smooth edges of `faces` (`adjacent`, by [`adjacency`]) between a
+/// triangle that faces `toward` and one that does not: its silhouettes
+/// from there.
+pub(crate) fn silhouette_edges(
+    faces: &arq_core::Faces,
+    adjacent: &[Adjacent],
+    toward: [f64; 3],
+) -> Vec<Adjacent> {
+    let facing: Vec<bool> = faces
+        .triangles
+        .iter()
+        .map(|t| faces_toward(faces, t, toward))
+        .collect();
+    adjacent
+        .iter()
+        .copied()
+        .filter(|&[_, _, s, t]| facing[s as usize] != facing[t as usize])
+        .collect()
+}
 
 /// Whether `triangle` of `faces` faces `toward`. It faces as its own
 /// plane does, turned to the side its corners' normals point to (a smooth
@@ -189,30 +206,36 @@ impl EntityFaces {
 }
 
 /// The triangles of `faces` that share a smooth edge, which a silhouette
-/// may cross. Two triangles share one when their ends lie at the very same
-/// points, whether or not by the same index (a mesh repeats a point along
-/// its seams), and it is smooth when both carry the same normal there,
-/// either way round: a crease, such as a box's edge, is the edge of two
-/// faces, drawn as one already.
-fn adjacency(faces: &arq_core::Faces) -> Arc<[Adjacent]> {
-    let key = |i: u32| {
-        let p = faces.points[i as usize];
-        [p.x().to_bits(), p.y().to_bits(), p.z().to_bits()]
-    };
+/// may cross. Two triangles share one when their ends lie at the same
+/// points, welded ([`welded`]) whether or not by the same index: a mesh
+/// repeats a point along its seams, and works the copies out apart, a few
+/// last bits off, which bits differing with each system's sine and cosine.
+/// A triangle two of whose corners weld into one has no area (a mesh
+/// stitches its seams with them) and shares nothing: the triangles beside
+/// it meet across it. An edge is smooth when both carry the same normal
+/// at its ends, either way round: a crease, such as a box's edge, is the
+/// edge of two faces, drawn as one already.
+pub(crate) fn adjacency(faces: &arq_core::Faces) -> Arc<[Adjacent]> {
+    let welded = welded(&faces.points);
+    let key = |i: u32| welded[i as usize];
     let alike = |i: u32, j: u32| {
         let (m, n) = (faces.normals[i as usize], faces.normals[j as usize]);
         (m.x() * n.x() + m.y() * n.y() + m.z() * n.z()).abs() > SMOOTH
     };
-    // Each edge seen once so far, by its ends' points: its triangle and
-    // its ends by index.
-    let mut open: HashMap<(Spot, Spot), (u32, u32, u32)> = HashMap::new();
+    // Each edge seen once so far, by its ends' welded points: its triangle
+    // and its ends by index.
+    let mut open: HashMap<(u32, u32), (u32, u32, u32)> = HashMap::new();
     let mut found = Vec::new();
     for (t, triangle) in faces.triangles.iter().enumerate() {
         let t = t as u32;
+        let [p, q, r] = triangle.map(key);
+        if p == q || q == r || r == p {
+            continue;
+        }
         for k in 0..3 {
             let (a, b) = (triangle[k], triangle[(k + 1) % 3]);
             let (ka, kb) = (key(a), key(b));
-            let edge = if ka <= kb { (ka, kb) } else { (kb, ka) };
+            let edge = (ka.min(kb), ka.max(kb));
             match open.remove(&edge) {
                 Some((other, from, to)) => {
                     // The same two points: `from` and `to` are `a` and `b`
@@ -233,6 +256,65 @@ fn adjacency(faces: &arq_core::Faces) -> Arc<[Adjacent]> {
         }
     }
     found.into()
+}
+
+/// Two points of a mesh closer than this share of its size, along every
+/// axis, are one: far over the round-off between two copies of a point,
+/// far under any edge of the mesh.
+const WELD: f64 = 1e-9;
+
+/// For each of `points`, the first of them that lies within [`WELD`] of
+/// it: itself, or the copy it is of.
+fn welded(points: &[Point3]) -> Vec<u32> {
+    let coords = |p: &Point3| [p.x(), p.y(), p.z()];
+    let (mut low, mut high) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for p in points {
+        for (k, c) in coords(p).into_iter().enumerate() {
+            low[k] = low[k].min(c);
+            high[k] = high[k].max(c);
+        }
+    }
+    let size = (0..3).map(|k| high[k] - low[k]).fold(0.0, f64::max);
+    let near = size * WELD;
+    // Cells far wider than `near`: a copy lies in its point's cell, or in
+    // the one beside it when that point lies within `near` of its side.
+    let cell = near * 1024.0;
+    if !(cell > 0.0 && cell.is_finite()) {
+        return (0..points.len() as u32).collect();
+    }
+    let mut cells: HashMap<[i64; 3], Vec<u32>> = HashMap::with_capacity(points.len());
+    let mut first = Vec::with_capacity(points.len());
+    for (i, p) in points.iter().enumerate() {
+        let c = coords(p);
+        let place = |k: usize| (c[k] - low[k]) / cell;
+        let at = [0, 1, 2].map(|k| place(k).floor() as i64);
+        let beside = |k: usize| {
+            let within = (place(k) - at[k] as f64) * cell;
+            let below = if within < near { -1 } else { 0 };
+            let above = if cell - within < near { 1 } else { 0 };
+            below..=above
+        };
+        let close = |j: u32| {
+            let o = coords(&points[j as usize]);
+            (0..3).all(|k| (o[k] - c[k]).abs() <= near)
+        };
+        let copy = beside(0).find_map(|dx| {
+            beside(1).find_map(|dy| {
+                beside(2).find_map(|dz| {
+                    cells
+                        .get(&[at[0] + dx, at[1] + dy, at[2] + dz])?
+                        .iter()
+                        .copied()
+                        .find(|&j| close(j))
+                })
+            })
+        });
+        first.push(copy.unwrap_or_else(|| {
+            cells.entry(at).or_default().push(i as u32);
+            i as u32
+        }));
+    }
+    first
 }
 
 /// A line drawn shaded: the item, its points (a conic's worked out) and
@@ -328,29 +410,33 @@ impl Shade {
             for &(item, entry, own, i) in part {
                 let adjacent = own.adjacent(i);
                 let f = &item.faces;
-                let facing: Vec<bool> = f
-                    .triangles
-                    .iter()
-                    .map(|t| faces_toward(f, t, toward))
-                    .collect();
-                for &[a, b, s, t] in adjacent.iter() {
-                    if facing[s as usize] != facing[t as usize] {
-                        // Both triangles fold to one side of their edge:
-                        // their third corners lie inside the outline.
-                        let (pa, pb) = (f.points[a as usize], f.points[b as usize]);
-                        let third = |k: u32| {
-                            f.triangles[k as usize]
-                                .map(|i| f.points[i as usize])
-                                .into_iter()
-                                .find(|q| *q != pa && *q != pb)
-                        };
-                        found.push(Silhouette {
-                            ends: [pa, pb],
-                            inside: [third(s), third(t)],
-                            item,
-                            entry,
-                        });
-                    }
+                for [a, b, s, t] in silhouette_edges(f, &adjacent, toward) {
+                    // Both triangles fold to one side of their edge: their
+                    // third corners, the farthest from it, lie inside the
+                    // outline.
+                    let (pa, pb) = (f.points[a as usize], f.points[b as usize]);
+                    let edge = [pb.x() - pa.x(), pb.y() - pa.y(), pb.z() - pa.z()];
+                    let off = |q: &Point3| {
+                        let w = [q.x() - pa.x(), q.y() - pa.y(), q.z() - pa.z()];
+                        let c = [
+                            w[1] * edge[2] - w[2] * edge[1],
+                            w[2] * edge[0] - w[0] * edge[2],
+                            w[0] * edge[1] - w[1] * edge[0],
+                        ];
+                        dot(c, c)
+                    };
+                    let third = |k: u32| {
+                        f.triangles[k as usize]
+                            .map(|i| f.points[i as usize])
+                            .into_iter()
+                            .max_by(|m, n| off(m).total_cmp(&off(n)))
+                    };
+                    found.push(Silhouette {
+                        ends: [pa, pb],
+                        inside: [third(s), third(t)],
+                        item,
+                        entry,
+                    });
                 }
             }
             found
