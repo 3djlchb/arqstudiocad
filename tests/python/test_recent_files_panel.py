@@ -75,7 +75,10 @@ def make(
 
 
 def panel_of(window: MainWindow) -> RecentFilesPanel:
-    return window.recent_popup.panel
+    """The list's panel, filled as when the list opens."""
+    panel = window.recent_popup.panel
+    panel.opened()
+    return panel
 
 
 def headings(panel: RecentFilesPanel) -> list[str]:
@@ -407,13 +410,107 @@ def test_a_quick_access_toolbar_without_it_stays_so(qtbot: QtBot, tmp_path: Path
     assert window.quick_access.widgetForAction(window.recent_button) is not None
 
 
+# Closed, the list builds no rows: it fills as it opens
+
+
+def test_a_closed_list_builds_no_rows(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    filled: list[int] = []
+    fill = RecentFilesPanel._fill
+
+    def counted(panel: RecentFilesPanel) -> None:
+        filled.append(1)
+        fill(panel)
+
+    monkeypatch.setattr(RecentFilesPanel, "_fill", counted)
+    paths = drawings(tmp_path, *(f"{i}.dwg" for i in range(10)))
+    window = make(qtbot, tmp_path, paths)
+    panel = window.recent_popup.panel
+    window.retranslate()
+    window._set_theme("light" if window.theme == "dark" else "dark")
+    window.recent_menu.pin(paths[3], True)
+    assert filled == [] and panel.rows.count() == 0
+    open_list(qtbot, window)
+    assert len(filled) == 1
+    assert panel.shown_paths == [paths[3], *(p for p in paths if p != paths[3])]
+    window.recent_popup.close()
+    window.recent_menu.pin(paths[3], False)
+    window.retranslate()
+    assert len(filled) == 1, "nor once it has closed again"
+
+
+def test_what_changed_while_closed_shows_as_it_opens(qtbot: QtBot, tmp_path: Path) -> None:
+    a, b, c = drawings(tmp_path, "a.dwg", "b.dwg", "c.dwg")
+    window = make(qtbot, tmp_path, [a, b, c])
+    panel = open_list(qtbot, window)
+    popup = window.recent_popup
+    tall = popup.height()
+    row = panel.row_widget(a)
+    assert row is not None and row.date.text() == when_text(a.stat().st_mtime)
+    popup.close()
+
+    window.recent_menu.remove(b)
+    window.recent_menu.pin(c, True)
+    dark = window.theme == "dark"
+    window._set_theme("light" if dark else "dark")
+    set_language("es")
+    try:
+        window.retranslate()
+        open_list(qtbot, window)
+        assert panel.shown_paths == [c, a]
+        headings = [panel.rows.item(i).text() for i in range(panel.rows.count())]
+        assert [h for h in headings if h] == ["FIJADOS", "RECIENTES"]
+        row = panel.row_widget(c)
+        assert row is not None and row.pin.toolTip().startswith("Soltar")
+        # The new theme's icons, not those of the theme it was last open in;
+        # the row chosen then is the chosen one still.
+        chosen = panel.row_widget(a)
+        assert chosen is not None
+        assert chosen.pin.icon().cacheKey() == panel.pins[2].cacheKey()
+        assert popup.height() >= panel.height() and popup.height() < tall + ROW_HEIGHT
+        opened: list[Path] = []
+        panel.open_requested.disconnect()
+        panel.open_requested.connect(opened.append)
+        QTest.keyClick(panel.rows, Qt.Key.Key_2)
+        assert opened == [a], "the numbers are the new rows'"
+    finally:
+        set_language("en")
+        popup.close()
+
+
+@pytest.mark.parametrize("before", [1, 6])
+def test_the_popup_has_the_size_of_the_rows_it_opens_with(
+    qtbot: QtBot, tmp_path: Path, before: int
+) -> None:
+    paths = drawings(tmp_path, *(f"{i}.dwg" for i in range(6)))
+    window = make(qtbot, tmp_path, paths[:before])
+    panel = open_list(qtbot, window)
+    popup = window.recent_popup
+    around = popup.height() - panel.height()
+    assert panel.rows.height() >= before * ROW_HEIGHT and around >= 0
+    popup.close()
+    if before == 1:
+        for path in paths[1:]:
+            window.recent_menu.add(path)
+    else:
+        for path in paths[1:]:
+            window.recent_menu.remove(path)
+    open_list(qtbot, window)
+    now = len(panel.shown_paths)
+    assert now == (6 if before == 1 else 1)
+    assert panel.rows.height() >= now * ROW_HEIGHT
+    assert popup.height() - panel.height() == around, "neither cut nor with a gap"
+    popup.close()
+
+
 # The thumbnails, the larger preview and the last use (delivery 2)
 
 
 def open_list(qtbot: QtBot, window: MainWindow) -> RecentFilesPanel:
     window.recent_popup.popup(window.mapToGlobal(QPoint(20, 20)))
     qtbot.waitUntil(window.recent_popup.isVisible)
-    panel = panel_of(window)
+    panel = window.recent_popup.panel
     qtbot.waitUntil(lambda: panel.peek is not None and panel.peek.isVisible())
     return panel
 
