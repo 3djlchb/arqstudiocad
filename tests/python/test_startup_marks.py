@@ -82,7 +82,8 @@ def test_one_start_without_a_screen_has_every_mark_in_order(tmp_path: Path) -> N
         env=env,
         check=False,
     )
-    assert done.returncode == 0, done.stderr[-2000:]
+    # The whole error: a crashed child's stacks are at its end.
+    assert done.returncode == 0, done.stderr[-8000:]
     result = json.loads(out.read_text(encoding="utf-8"))
     (start,) = result["starts"]
     assert not start["late"]
@@ -151,7 +152,7 @@ def test_the_recent_list_opened_without_a_screen(tmp_path: Path) -> None:
         env=env,
         check=False,
     )
-    assert done.returncode == 0, done.stderr[-2000:]
+    assert done.returncode == 0, done.stderr[-8000:]
     result = json.loads(out.read_text(encoding="utf-8"))
     (start,) = result["starts"]
     first, again = start["recent_list"]
@@ -222,3 +223,50 @@ def test_the_seed_child_ends_at_once_with_the_settings_written(tmp_path: Path) -
     assert back.returncode == 0, back.stderr
     startup, last = back.stdout.split()
     assert int(startup) == 1 and last.endswith("plan-11.dxf"), back.stdout
+
+
+CRASHING_CHILD = """
+import faulthandler, importlib.util, sys
+spec = importlib.util.spec_from_file_location("startup_marks", sys.argv[1])
+tool = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tool)
+
+def crash_after_the_marks(values):
+    print("{}", flush=True)
+    faulthandler._sigsegv()
+
+tool.seed = crash_after_the_marks
+tool.main(["--seed", "{}"])
+"""
+
+
+def test_a_child_crashing_natively_prints_its_python_stack() -> None:
+    done = subprocess.run(
+        [sys.executable, "-c", CRASHING_CHILD, str(TOOL)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert done.returncode != 0
+    assert "Fatal Python error" in done.stderr, done.stderr
+    assert "crash_after_the_marks" in done.stderr, done.stderr
+
+
+def test_a_failed_child_s_error_keeps_its_marks_and_its_stderr(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tool = load_tool()
+    stacks = "Windows fatal exception: access violation\n" + "  File x, line 1\n" * 300
+    marks = json.dumps({"a": 1.0, "threads_at_exit": ["preview"]})
+
+    def run(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess([], 3221225477, f"noise\n{marks}\n", stacks)
+
+    monkeypatch.setattr(tool.subprocess, "run", run)
+    with pytest.raises(RuntimeError) as failed:
+        tool._child(["--child"], {})
+    message = str(failed.value)
+    assert "start child failed (3221225477)" in message
+    assert marks in message, "the marks it printed"
+    assert "Windows fatal exception: access violation" in message, "the stacks' start"

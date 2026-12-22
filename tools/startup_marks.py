@@ -47,6 +47,7 @@ Leave the mouse still while windows come and go.
 """
 
 import argparse
+import faulthandler
 import importlib
 import json
 import os
@@ -63,6 +64,9 @@ from typing import Any
 MARKS = ("a", "s", "r", "b", "v")
 #: The longest a child may take; more is reported as a failure.
 CHILD_TIMEOUT_SECONDS = 120
+# How much of a failed child's stderr its error keeps: enough for the
+# Python stack of each thread faulthandler prints on a native crash.
+CHILD_STDERR_KEPT = 6000
 
 
 def leave() -> None:
@@ -150,10 +154,12 @@ def _child(args: list[str], env: dict[str, str], name: str = "start") -> dict[st
     )
     lines = [line for line in done.stdout.splitlines() if line.startswith("{")]
     if done.returncode != 0 or not lines:
-        printed = "after" if lines else "before"
+        printed = f"after printing its marks {lines[-1][-800:]}" if lines else "before its marks"
+        # The end of stderr: a native crash's Python stacks, from
+        # faulthandler, are there.
         raise RuntimeError(
-            f"the {name} child failed ({done.returncode}), {printed} printing its marks: "
-            f"{done.stderr[-1500:]}"
+            f"the {name} child failed ({done.returncode}), {printed}; its stderr: "
+            f"{done.stderr[-CHILD_STDERR_KEPT:]}"
         )
     result: dict[str, Any] = json.loads(lines[-1])
     return result
@@ -211,6 +217,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--seed", help=argparse.SUPPRESS)
     parser.add_argument("--drawing", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if args.seed is not None or args.child:
+        # A child that crashes natively (0xC0000005 on Windows CI, now and
+        # then, after printing its marks) prints every thread's Python
+        # stack to stderr, which the parent reports.
+        faulthandler.enable(all_threads=True)
     if args.seed is not None:
         return seed(json.loads(args.seed))
     if args.child:
