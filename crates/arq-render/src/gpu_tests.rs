@@ -1120,6 +1120,109 @@ fn edges_as_the_cpu_draws_them(gpu: &mut GpuRenderer) {
 }
 
 #[test]
+fn faces_are_pushed_back_by_their_slope_as_on_the_cpu_and_no_further() {
+    // The CPU's raster pushes every face so; lines are not pushed.
+    for kind in [Shaded::Faces, Shaded::Translucent] {
+        let bias = super::shaded_bias(kind);
+        assert_eq!(bias.constant, 0, "{kind:?}");
+        assert_eq!(bias.slope_scale, crate::shade::FACE_SLOPE_BIAS, "{kind:?}");
+        assert_eq!(bias.clamp, crate::shade::MAX_SLOPE_BIAS, "{kind:?}");
+    }
+    for kind in [Shaded::Wide, Shaded::Lines] {
+        assert_eq!(super::shaded_bias(kind), wgpu::DepthBiasState::default());
+    }
+    // Short of the far end, from the scene's farthest depth.
+    let far = crate::shade::DEPTH_SPAN as f32 + crate::shade::MAX_SLOPE_BIAS;
+    assert!(far < 1.0, "{far}");
+}
+
+#[test]
+fn the_gpu_draws_xray_as_the_cpu_does() {
+    let _gpu = one_at_a_time();
+    for antialias in [false, true] {
+        let Some(mut gpu) = renderer(antialias) else {
+            return;
+        };
+        xray_as_the_cpu_draws_it(&mut gpu);
+    }
+}
+
+/// X-Ray (ADR 0057, delivery 4): faces lit and half see-through, the
+/// edges over them, those behind a face veiled by it, on the GPU as on the
+/// CPU.
+fn xray_as_the_cpu_draws_it(gpu: &mut GpuRenderer) {
+    let point = |x, y, z| arq_geometry::Point3::new(x, y, z).unwrap();
+    let mut cad = CadDocument::new();
+    cad.add_box(point(-10.0, -10.0, 0.0), point(10.0, 10.0, 10.0))
+        .unwrap();
+    cad.add_sphere(point(25.0, 25.0, 5.0), 8.0).unwrap();
+    // A line on the box's bottom: behind its top from above, in front of
+    // it all from below.
+    cad.add_line(p(-40.0, 0.5), p(40.0, 0.5)).unwrap();
+    let turned = View::looking([0.3, -0.8, 0.5]).unwrap();
+    for view in [View::Top, View::SwIso, View::Front, turned] {
+        let scene = Scene::build_in_style(cad.document(), view, crate::VisualStyle::XRay);
+        let mut camera = Camera::new(120, 100);
+        camera.fit(scene.bounds().unwrap());
+        for style in [DARK, LIGHT] {
+            let case = format!("x-ray {} on {:?}", view.name(), style.background);
+            let (cpu, img) = both(gpu, &scene, &camera, style);
+            let lit = assert_same(&cpu, &img, style, &[], &case);
+            assert!(lit > 100, "{case}: {lit} pixels drawn");
+            assert_same_shades(&cpu, &img, 3, &case);
+        }
+    }
+    let row = |img: &Image| {
+        (0..img.height)
+            .max_by_key(|&y| pixel(img, 15, y)[0])
+            .unwrap()
+    };
+    let camera = Camera::new(100, 100);
+    let scene = Scene::build_in_style(cad.document(), View::Top, crate::VisualStyle::XRay);
+    let (_, img) = both(gpu, &scene, &camera, DARK);
+    let y = row(&img);
+    let (beside, under) = (pixel(&img, 15, y)[0], pixel(&img, 50, y)[0]);
+    assert!(
+        under < beside && under > pixel(&img, 50, y + 4)[0] + 30,
+        "veiled, seen"
+    );
+    let scene = Scene::build_in_style(cad.document(), View::Bottom, crate::VisualStyle::XRay);
+    let (_, img) = both(gpu, &scene, &camera, DARK);
+    let y = row(&img);
+    assert_eq!(
+        pixel(&img, 50, y),
+        pixel(&img, 15, y),
+        "in front, not veiled"
+    );
+    // A cylinder's front isolines, on faces seen aslant, not veiled by
+    // them: each row's brightest pixel near white.
+    let cylinder = crate::shade_cpu::tests::cylinder();
+    let scene = Scene::build_in_style(cylinder.document(), View::SwIso, crate::VisualStyle::XRay);
+    let mut camera = Camera::new(240, 240);
+    camera.fit(scene.bounds().unwrap());
+    let (_, img) = both(gpu, &scene, &camera, DARK);
+    for y in 90..150 {
+        let most = (0..img.width).map(|x| pixel(&img, x, y)[0]).max().unwrap();
+        assert!(most > 200, "the GPU veiled an isoline in row {y}: {most}");
+    }
+    // A sphere alone: its faces at the outline, all but edge-on, pushed
+    // back the most, drawn as the CPU draws them.
+    let mut ball = CadDocument::new();
+    ball.add_sphere(point(0.0, 0.0, 0.0), 30.0).unwrap();
+    for view in [View::Front, View::SwIso] {
+        let scene = Scene::build_in_style(ball.document(), view, crate::VisualStyle::XRay);
+        let mut camera = Camera::new(200, 200);
+        camera.fit(scene.bounds().unwrap());
+        for style in [DARK, LIGHT] {
+            let case = format!("x-ray sphere {} on {:?}", view.name(), style.background);
+            let (cpu, img) = both(gpu, &scene, &camera, style);
+            assert_same(&cpu, &img, style, &[], &case);
+            assert_same_shades(&cpu, &img, 3, &case);
+        }
+    }
+}
+
+#[test]
 fn the_gpu_draws_hidden_as_the_cpu_does() {
     let _gpu = one_at_a_time();
     for antialias in [false, true] {

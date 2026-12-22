@@ -18,6 +18,8 @@ from pytestqt.qtbot import QtBot
 from test_trim import Harness
 from ui_fakes import QuietUi
 
+import arqstudiocad.ui.viewport as viewport_module
+import arqstudiocad.ui.viewport_menus as viewport_menus
 from arqstudiocad.commands.views import BUILT_STYLES, VISUAL_STYLES
 from arqstudiocad.core import CadApplication
 from arqstudiocad.events import NavigationDisplayChanged
@@ -169,7 +171,9 @@ def test_a_click_on_a_bracket_asks_for_its_menu_under_it(qtbot: QtBot) -> None:
     assert viewport.cursor().shape() == Qt.CursorShape.ArrowCursor
 
 
-def test_the_brackets_follow_the_view_and_the_style(qtbot: QtBot) -> None:
+def test_the_brackets_follow_the_view_and_the_style(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
     viewport = shown(qtbot)
     assert viewport._navigation().items, "drawn"
     viewport.set_view("front")
@@ -178,9 +182,12 @@ def test_the_brackets_follow_the_view_and_the_style(qtbot: QtBot) -> None:
     assert viewport._controls is not None
     # The current viewport's controls end in the layouts' bracket (ADR 0052).
     assert viewport._controls[0].brackets == (*bracket_words("front", "wireframe"), "")
+    # A style added before it is drawn is refused.
+    monkeypatch.setattr(viewport_module, "BUILT_STYLES", ("2dwireframe", "wireframe"))
     with pytest.raises(ValueError, match="not built"):
         viewport.set_visual_style("xray")
     assert viewport.visual_style == "wireframe", "unchanged"
+    monkeypatch.undo()
     viewport.show_navigation(False, False, False)
     assert viewport._navigation().items == [] and viewport._navigation().hits == []
     assert viewport.control_at(QPointF(*BRACKETS_AT) + QPointF(4, 4)) is None
@@ -202,13 +209,17 @@ def test_shaded_draws_the_view_shaded_and_is_kept(qtbot: QtBot) -> None:
 def test_each_shaded_style_is_drawn_and_kept(qtbot: QtBot) -> None:
     viewport = shown(qtbot)
     assert viewport.view.visual_style == "wireframe", "2D wireframe at first"
-    for style in ("shaded", "shadededges", "hidden"):
+    for style in ("shaded", "shadededges", "xray", "hidden"):
         viewport.set_visual_style(style)
         assert viewport.view.shaded and viewport.view.visual_style == style
         assert viewport.visual_style == style and viewport.shaded
         kept_id = viewport._kept_viewport()
         assert kept_id is not None
-        assert viewport.document.visual_style_of(kept_id) == style, "kept in the drawing"
+        # X-Ray has no render mode of its own, and a new drawing no X-Ray
+        # VISUALSTYLE object: it is kept, and read back, as Shaded (ADR
+        # 0057, delivery 4's known limit).
+        kept = "shaded" if style == "xray" else style
+        assert viewport.document.visual_style_of(kept_id) == kept, "kept in the drawing"
     viewport.set_view("swiso")
     assert viewport.view.visual_style == "hidden", "turning keeps it"
     viewport.view.rebuild()
@@ -220,7 +231,7 @@ def test_each_shaded_style_is_drawn_and_kept(qtbot: QtBot) -> None:
     viewport.set_visual_style("2dwireframe")
     assert not viewport.view.shaded and viewport.view.visual_style == "wireframe"
     with pytest.raises(ValueError, match="no visual style"):
-        viewport.view.visual_style = "xray"
+        viewport.view.visual_style = "realistic"
 
 
 def test_hidden_world_axes_are_not_drawn(qtbot: QtBot) -> None:
@@ -248,17 +259,24 @@ def test_the_view_panel_sets_a_view_and_perspective_waits(qtbot: QtBot) -> None:
     assert not panel.perspective.isEnabled() and panel.perspective.toolTip() == "Coming later"
 
 
-def test_the_styles_not_built_yet_are_disabled_and_coming_later(qtbot: QtBot) -> None:
+def test_the_styles_not_built_yet_are_disabled_and_coming_later(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
     chosen: list[str] = []
     parent = QMenu()
     qtbot.addWidget(parent)
+    # Every style is drawn since ADR 0057 delivery 4.
+    assert list(BUILT_STYLES) == list(VISUAL_STYLES)
+    # One added before it is drawn shows disabled, "Coming later".
+    monkeypatch.setattr(viewport_menus, "BUILT_STYLES", VISUAL_STYLES[:-1])
+    waiting = style_menu(parent, "2dwireframe", chosen.append).actions()
+    assert [a.data() for a in waiting if not a.isEnabled()] == [VISUAL_STYLES[-1]]
+    assert all(a.text().endswith("\tComing later") for a in waiting if not a.isEnabled())
+    monkeypatch.undo()
     menu = style_menu(parent, "2dwireframe", chosen.append)
     actions = menu.actions()
     assert [a.data() for a in actions] == list(VISUAL_STYLES)
-    built = ["2dwireframe", "wireframe", "hidden", "shaded", "shadededges"]
-    assert [a.data() for a in actions if a.isEnabled()] == built
-    assert list(BUILT_STYLES) == built, "ADR 0057 delivery 3"
-    assert all(a.text().endswith("\tComing later") for a in actions if not a.isEnabled())
+    assert all(a.isEnabled() and "\t" not in a.text() for a in actions)
     assert [a.data() for a in actions if a.isChecked()] == ["2dwireframe"]
     assert [a.data() for a in actions if a.font().bold()] == ["2dwireframe"]
     assert not any(a.icon().isNull() for a in actions), "each with its picture"

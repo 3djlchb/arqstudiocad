@@ -135,4 +135,44 @@ def test_hidden_keeps_the_faces_in_the_background_s_color(tmp_path: Path) -> Non
     )
     assert lit > 300, f"{lit} pixels of edges"
     with pytest.raises(ValueError, match="no visual style"):
-        document.save(tmp_path / "x.dwg", (DARK, "top", "xray"))
+        document.save(tmp_path / "x.dwg", (DARK, "top", "realistic"))
+
+
+def test_xray_shows_the_faces_half_see_through_and_the_edges(tmp_path: Path) -> None:
+    document = CadApplication().create_document("Caja")
+    document.add_box((0, 0, 0), (300, 200, 100))
+    looks = {}
+    for style in ("xray", "shaded", "shadededges"):
+        document.save(tmp_path / f"{style}.dwg", (DARK, "swiso", style))
+        looks[style] = kept(tmp_path / f"{style}.dwg")
+    xray, shaded = looks["xray"], looks["shaded"]
+    middle = (xray.width() // 2, xray.height() // 2)
+    face, solid = rgb(xray, *middle), rgb(shaded, *middle)
+    # Half see-through: between the background and the face as Shaded lights it.
+    assert all(min(b, s) < f < max(b, s) for f, b, s in zip(face, DARK, solid, strict=True)), (
+        face,
+        solid,
+    )
+
+    # The edges behind the faces too: more lines drawn than where they hide.
+    assert lines(xray) > lines(looks["shadededges"]) * 1.15, (
+        lines(xray),
+        lines(looks["shadededges"]),
+    )
+
+
+def lines(image: QImage) -> int:
+    """How many pixels of `image` are lines: brighter by 25 than the pixels
+    two away on both sides, across or down."""
+
+    def level(x: int, y: int) -> int:
+        return sum(rgb(image, x, y))
+
+    count = 0
+    for y in range(2, image.height() - 2):
+        for x in range(2, image.width() - 2):
+            here = level(x, y)
+            across = here > max(level(x - 2, y), level(x + 2, y)) + 75
+            down = here > max(level(x, y - 2), level(x, y + 2)) + 75
+            count += across or down
+    return count

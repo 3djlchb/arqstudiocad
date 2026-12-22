@@ -17,18 +17,27 @@ pub enum VisualStyle {
     /// Faces in the background's color, hiding what lies behind them, with
     /// the faced objects' edges and their silhouettes.
     Hidden,
+    /// Faces lit and half see-through ([`XRAY_TRANSPARENCY`]), with the
+    /// faced objects' edges and isolines: those behind a face seen through
+    /// it, veiled.
+    XRay,
 }
+
+/// How see-through X-Ray draws faces, at least: an object already more
+/// transparent keeps its own (ADR 0057, delivery 4).
+pub(crate) const XRAY_TRANSPARENCY: u8 = 50;
 
 impl VisualStyle {
     /// The style of the application's name for it (`"2dwireframe"`,
-    /// `"wireframe"`, `"shaded"`, `"shadededges"`, `"hidden"`); `None` for
-    /// one not drawn yet or unknown.
+    /// `"wireframe"`, `"shaded"`, `"shadededges"`, `"hidden"`, `"xray"`);
+    /// `None` for one not drawn yet or unknown.
     pub fn from_name(name: &str) -> Option<Self> {
         match name.to_ascii_lowercase().as_str() {
             "2dwireframe" | "wireframe" => Some(Self::Wireframe),
             "shaded" => Some(Self::Shaded),
             "shadededges" => Some(Self::ShadedWithEdges),
             "hidden" => Some(Self::Hidden),
+            "xray" => Some(Self::XRay),
             _ => None,
         }
     }
@@ -40,6 +49,7 @@ impl VisualStyle {
             Self::Shaded => "shaded",
             Self::ShadedWithEdges => "shadededges",
             Self::Hidden => "hidden",
+            Self::XRay => "xray",
         }
     }
 
@@ -51,13 +61,18 @@ impl VisualStyle {
     /// Whether the faced objects' own lines, their edges and isolines, are
     /// drawn over their faces.
     pub(crate) fn edges(self) -> bool {
-        matches!(self, Self::ShadedWithEdges | Self::Hidden)
+        matches!(self, Self::ShadedWithEdges | Self::Hidden | Self::XRay)
     }
 
     /// Whether faces take the background's color, unlit and opaque, and
     /// curved faces show their silhouettes.
     pub(crate) fn hidden(self) -> bool {
         self == Self::Hidden
+    }
+
+    /// Whether faces are drawn at least [`XRAY_TRANSPARENCY`] see-through.
+    pub(crate) fn xray(self) -> bool {
+        self == Self::XRay
     }
 }
 
@@ -72,6 +87,7 @@ mod tests {
             VisualStyle::Shaded,
             VisualStyle::ShadedWithEdges,
             VisualStyle::Hidden,
+            VisualStyle::XRay,
         ] {
             assert_eq!(VisualStyle::from_name(style.name()), Some(style));
         }
@@ -80,9 +96,12 @@ mod tests {
             Some(VisualStyle::Wireframe)
         );
         assert_eq!(VisualStyle::from_name("Hidden"), Some(VisualStyle::Hidden));
-        assert_eq!(VisualStyle::from_name("xray"), None, "not drawn yet");
+        assert_eq!(VisualStyle::from_name("XRay"), Some(VisualStyle::XRay));
+        assert_eq!(VisualStyle::from_name("realistic"), None, "not drawn yet");
         assert!(!VisualStyle::Wireframe.shaded() && VisualStyle::Hidden.shaded());
         assert!(!VisualStyle::Shaded.edges() && VisualStyle::Hidden.edges());
         assert!(VisualStyle::Hidden.hidden() && !VisualStyle::ShadedWithEdges.hidden());
+        assert!(VisualStyle::XRay.shaded() && VisualStyle::XRay.edges());
+        assert!(VisualStyle::XRay.xray() && !VisualStyle::XRay.hidden());
     }
 }

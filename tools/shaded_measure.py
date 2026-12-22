@@ -14,8 +14,8 @@ cones and tori; ``--solids``, 400 by default) and, without a window:
   second one, from the document's cache;
 - times orbiting it in Shaded: each step turns the view a few degrees and
   draws a frame on the CPU, ``--size`` pixels (1280x800 by default), and
-  the same steps in Shaded with Edges, Hidden and 3D wireframe, for the
-  ratios;
+  the same steps in Shaded with Edges, Hidden, X-Ray and 3D wireframe,
+  for the ratios;
 - counts the triangles drawn.
 
 The report goes to ``target/shaded-measure-<date>.txt``; send that file
@@ -116,11 +116,14 @@ def main() -> int:
     first_hidden = (time.perf_counter() - start) * 1000.0
     lines.append(f"First Hidden scene, each mesh's neighbours found: {first_hidden:.0f} ms")
     hidden = orbit(view)
+    view.visual_style = "xray"
+    xray = orbit(view)
     view.visual_style = "wireframe"
     wire = orbit(view)
     lines.append(summary("Orbit in Shaded", shaded))
     lines.append(summary("Orbit in Shaded with Edges", edged))
     lines.append(summary("Orbit in Hidden", hidden))
+    lines.append(summary("Orbit in X-Ray", xray))
     lines.append(summary("Orbit in 3D wireframe", wire))
     ratio = statistics.median(shaded) / statistics.median(wire)
     lines.append(f"Shaded / wireframe, median step: {ratio:.2f}")
@@ -128,6 +131,8 @@ def main() -> int:
     lines.append(f"Shaded with Edges / Shaded, median step: {ratio:.2f}")
     ratio = statistics.median(hidden) / statistics.median(shaded)
     lines.append(f"Hidden / Shaded, median step: {ratio:.2f}")
+    ratio = statistics.median(xray) / statistics.median(shaded)
+    lines.append(f"X-Ray / Shaded, median step: {ratio:.2f}")
 
     report = "\n".join(lines) + "\n"
     print(report)

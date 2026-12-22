@@ -28,12 +28,19 @@ use crate::parts::{each_part, parts_for};
 use crate::scene::Entry;
 use crate::{View, VisualStyle};
 
+/// The share of the depth's range, from 0 nearest, the scene's own depths
+/// take: the rest is headroom for [`FACE_SLOPE_BIAS`], so no face is ever
+/// pushed past the far end, where a GPU clamps it onto its cleared depth
+/// and drops it while the CPU draws it (X-Ray, ADR 0057 delivery 4).
+pub(crate) const DEPTH_SPAN: f64 = 0.5;
+/// The most a face is pushed back by its slope: under the headroom.
+pub(crate) const MAX_SLOPE_BIAS: f32 = 0.49;
 /// How far behind the faces a line may lie and still be drawn, in the
 /// depth's range: a line on a face is drawn over it, on the CPU and the
-/// GPU alike.
-pub(crate) const LINE_DEPTH_BIAS: f32 = 2e-4;
+/// GPU alike. A ten-thousandth of the scene's depth.
+pub(crate) const LINE_DEPTH_BIAS: f32 = 1e-4;
 /// [`LINE_DEPTH_BIAS`] as the GPU's shader writes it.
-pub(crate) const LINE_DEPTH_BIAS_TEXT: &str = "0.0002";
+pub(crate) const LINE_DEPTH_BIAS_TEXT: &str = "0.0001";
 /// How far back an opaque face is pushed for each unit its depth runs
 /// across a pixel, as `glPolygonOffset`'s factor: a face seen at a grazing
 /// angle changes depth fast from pixel to pixel, and the edges and
@@ -347,7 +354,9 @@ impl Shade {
         style: VisualStyle,
         parts: impl Fn(usize) -> usize,
     ) -> Shade {
-        let (edges, hidden) = (style.edges(), style.hidden());
+        let (edges, hidden, xray) = (style.edges(), style.hidden(), style.xray());
+        // X-Ray: faces at least this see-through, or as their object.
+        let xray_floor = Transparency::from_percent(crate::visual_style::XRAY_TRANSPARENCY);
         let (right, up) = view.axes();
         let toward = unit(view.direction());
         let light = unit([
@@ -487,7 +496,7 @@ impl Shade {
         };
         let depth = |p: &Point3| {
             if scale > 0.0 {
-                ((near - along(p)) * scale).clamp(0.0, 1.0) as f32
+                ((near - along(p)) * scale).clamp(0.0, 1.0) as f32 * DEPTH_SPAN as f32
             } else {
                 0.0
             }
@@ -519,6 +528,8 @@ impl Shade {
                 color: item.color,
                 transparency: if hidden {
                     Transparency::OPAQUE
+                } else if xray && entry.style.transparency.percent() < xray_floor.percent() {
+                    xray_floor
                 } else {
                     entry.style.transparency
                 },

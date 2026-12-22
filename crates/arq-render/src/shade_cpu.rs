@@ -4,9 +4,11 @@
 //! where no face lies nearer, as tiny-skia's hairlines or the wide
 //! strokes paint them ([`Plot`]).
 //!
-//! Opaque faces come first and write the depth; lines and translucent
-//! faces are tested against it but do not write it, so they never hide
-//! what lies behind them.
+//! Opaque faces come first and write the depth; then the lines, tested
+//! against it and writing it where they mostly cover a pixel, so that a
+//! translucent face behind a line does not veil it (X-Ray, ADR 0057
+//! delivery 4); last the translucent faces, tested against it but not
+//! writing it, so they never hide what lies behind them.
 
 use std::ops::Range;
 
@@ -18,7 +20,9 @@ use crate::hairline::{Hairlines, Opaque, Plot, Stamps, Translucent};
 use crate::lineweights::{corner_offsets, stroke_pixels};
 use crate::parts::{each_band, parts_for};
 use crate::raster::{POINT_PX, Style, alpha, clip, fill_convex, ink};
-use crate::shade::{FACE_SLOPE_BIAS, LINE_DEPTH_BIAS, Shade, Vertex, lit, silhouette_shift};
+use crate::shade::{
+    FACE_SLOPE_BIAS, LINE_DEPTH_BIAS, MAX_SLOPE_BIAS, Shade, Vertex, lit, silhouette_shift,
+};
 
 /// Segments are clipped this far beyond the canvas, in pixels.
 const PAD_PX: f64 = 4.0;
@@ -153,7 +157,7 @@ pub(crate) fn paint_in_bands(
             let (za, zb) = (along(from), along(to));
             let (a32, b32) = ((from.0 as f32, from.1 as f32), (to.0 as f32, to.1 as f32));
             let line = Behind {
-                depth: &depth,
+                depth: &mut depth,
                 width: width as usize,
                 from: a32,
                 to: b32,
@@ -248,9 +252,9 @@ impl Canvas {
     /// A triangle painted where it lies nearer than what is there, each
     /// pixel whose center it covers in the rows `band`, of which `pixels`
     /// and `depth` hold, its depth and light interpolated from its
-    /// corners'. Opaque (`alpha` 255), it writes the depth, pushed back by
-    /// its slope ([`FACE_SLOPE_BIAS`]); translucent, it blends over and
-    /// writes none.
+    /// corners', pushed back by its slope ([`FACE_SLOPE_BIAS`]), so the
+    /// lines on it stay whole and unveiled. Opaque (`alpha` 255), it
+    /// writes the depth; translucent, it blends over and writes none.
     fn triangle(
         &self,
         pixels: &mut [u8],
@@ -289,18 +293,16 @@ impl Canvas {
         if !finite || area.abs() < 1e-12 {
             return;
         }
-        // Opaque, pushed back by how fast its depth runs across a pixel,
-        // as the GPU's depth bias: the plane's steeper gradient, x or y.
-        let bias = if alpha == 255 {
+        // Pushed back by how fast its depth runs across a pixel, as the
+        // GPU's depth bias: the plane's steeper gradient, x or y.
+        let bias = {
             let (u, v) = ((b.0 - a.0, b.1 - a.1), (c.0 - a.0, c.1 - a.1));
             let (dzb, dzc) = (f64::from(zb - za), f64::from(zc - za));
             let det = u.0 * v.1 - u.1 * v.0;
             let dx = (dzb * v.1 - dzc * u.1) / det;
             let dy = (dzc * u.0 - dzb * v.0) / det;
             let slope = most(dx.abs(), dy.abs());
-            (f64::from(FACE_SLOPE_BIAS) * slope) as f32
-        } else {
-            0.0
+            ((f64::from(FACE_SLOPE_BIAS) * slope) as f32).min(MAX_SLOPE_BIAS)
         };
         let rgb = (rgb, [la, lb, lc]);
         let row = self.width as usize;
@@ -370,9 +372,10 @@ fn edge(a: (f64, f64), b: (f64, f64), c: (f64, f64)) -> f64 {
 
 /// A segment's pixels painted through `inner` only where no face lies
 /// nearer: each pixel's depth taken from where its center falls along the
-/// segment.
+/// segment, and written, a little nearer, where it covers at least half
+/// the pixel (as the GPU's line, drawn that much nearer, writes it).
 struct Behind<'a, P> {
-    depth: &'a [f32],
+    depth: &'a mut [f32],
     width: usize,
     from: (f32, f32),
     to: (f32, f32),
@@ -407,6 +410,10 @@ impl<P: Plot> Plot for Behind<'_, P> {
         let z = self.depths.0 + (self.depths.1 - self.depths.0) * t;
         if z <= self.depth[index] + LINE_DEPTH_BIAS {
             self.inner.pixel(index, coverage);
+            let drawn = z - LINE_DEPTH_BIAS;
+            if coverage >= 128 && drawn < self.depth[index] {
+                self.depth[index] = drawn;
+            }
         }
     }
 }
