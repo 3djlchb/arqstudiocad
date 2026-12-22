@@ -158,10 +158,10 @@ impl CadApplication {
 
     /// Saves a document as DWG or DXF, by the file extension. Other Python
     /// threads keep running while the file is written. With `preview`,
-    /// `(background, view, shaded, edges)`, a DWG keeps a preview of the model
+    /// `(background, view, style)`, a DWG keeps a preview of the model
     /// space drawn so (ADR 0063 D5): `background` an RGB triple, `view` a
     /// name as `Viewport.view` gives it (`"custom"` draws the plan),
-    /// `shaded` and `edges` the visual style's, as `CadView` keeps them;
+    /// `style` a visual style's name as `CadView.visual_style` takes it;
     /// without, the preview it holds.
     #[pyo3(signature = (document_id, path, preview=None))]
     fn save_document(
@@ -216,8 +216,8 @@ impl CadApplication {
 }
 
 /// How a saved drawing's preview is drawn: its background, its view's name
-/// and whether shaded and with edges (`CadApplication.save_document`).
-type PreviewLook = ((u8, u8, u8), String, bool, bool);
+/// and its visual style's name (`CadApplication.save_document`).
+type PreviewLook = ((u8, u8, u8), String, String);
 
 fn save(
     py: Python<'_>,
@@ -228,7 +228,7 @@ fn save(
 ) -> PyResult<()> {
     let look = match preview {
         None => None,
-        Some(((r, g, b), name, shaded, edges)) => {
+        Some(((r, g, b), name, style)) => {
             let view = if name.eq_ignore_ascii_case("custom") {
                 arq_render::View::Top
             } else {
@@ -236,14 +236,17 @@ fn save(
                     pyo3::exceptions::PyValueError::new_err(format!("no view called {name:?}"))
                 })?
             };
-            Some((view, shaded, edges, [r, g, b]))
+            let style = arq_render::VisualStyle::from_name(&style).ok_or_else(|| {
+                pyo3::exceptions::PyValueError::new_err(format!("no visual style {style:?} drawn"))
+            })?;
+            Some((view, style, [r, g, b]))
         }
     };
     let store = Arc::clone(store);
     py.detach(move || {
         store.save_document_with(id, path, |doc| {
-            let (view, shaded, edges, background) = look?;
-            arq_render::thumbnail(doc, view, shaded, edges, background)
+            let (view, style, background) = look?;
+            arq_render::thumbnail(doc, view, style, background)
         })
     })
     .py()

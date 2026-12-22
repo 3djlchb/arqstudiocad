@@ -11,7 +11,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use arq_render::{
     Camera, ComplexGlyph, GlyphRotationMode, GpuBackend, GpuRenderer, Grid, GridLook,
-    LineweightDisplay, Overlay, OverlayItem, OverlayLabel, Scene, Style, View, render_over,
+    LineweightDisplay, Overlay, OverlayItem, OverlayLabel, Scene, Style, View, VisualStyle,
+    render_over,
 };
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
@@ -289,9 +290,9 @@ impl CadView {
             let mut state = self.state();
             let view = state.scene.view();
             let glyphs = state.scene.complex_glyphs();
-            let (shaded, edges) = (state.scene.shaded(), state.scene.edges());
+            let style = state.scene.visual_style();
             state.scene =
-                doc.read_core(|cad| Scene::build_with_edges(cad.document(), view, shaded, edges))?;
+                doc.read_core(|cad| Scene::build_in_style(cad.document(), view, style))?;
             state.scene.set_complex_glyphs(glyphs);
             Ok::<_, arq_core::CadError>(())
         })
@@ -360,23 +361,30 @@ impl CadView {
         .py()
     }
 
-    /// Whether, shaded, the faced objects' edges and isolines are drawn
-    /// over their faces (Shaded with Edges, ADR 0057 D6). Kept in
-    /// wireframe too, for when the view is shaded again.
+    /// The visual style drawn (ADR 0057), by the application's name:
+    /// `"wireframe"` (for both wireframes), `"shaded"`, `"shadededges"` or
+    /// `"hidden"`.
     #[getter]
-    fn edges(&self) -> bool {
-        self.state().scene.edges()
+    fn visual_style(&self) -> &'static str {
+        self.state().scene.visual_style().name()
     }
 
-    /// Draws the faced objects' edges over their faces, shaded, or not;
-    /// the camera stays and the document is not read again.
+    /// Draws the view in another visual style, by the application's name
+    /// (`"2dwireframe"` and `"wireframe"` alike); the camera stays. Between
+    /// two shaded styles the document is not read again. A style not drawn
+    /// yet raises `ValueError`.
     #[setter]
-    fn set_edges(&self, py: Python<'_>, edges: bool) -> PyResult<()> {
+    fn set_visual_style(&self, py: Python<'_>, name: &str) -> PyResult<()> {
+        let style = VisualStyle::from_name(name)
+            .ok_or_else(|| PyValueError::new_err(format!("no visual style {name:?} drawn")))?;
+        let doc = self.document.get();
         py.detach(|| {
             let mut state = self.state();
-            state.scene = state.scene.with_edges(edges);
-        });
-        Ok(())
+            let styled = doc.read_core(|cad| state.scene.in_style(cad.document(), style))?;
+            state.scene = styled;
+            Ok::<_, arq_core::CadError>(())
+        })
+        .py()
     }
 
     /// Sees the model from another preset view, showing all of it, and

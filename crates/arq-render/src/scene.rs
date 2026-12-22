@@ -21,10 +21,10 @@ use arq_core::{
 };
 use arq_geometry::{Bounds2, Line, Point2};
 
-use crate::View;
 use crate::linetype::ComplexGlyph;
 use crate::shade::{EntityFaces, FaceDrawings, Shade};
 use crate::view::Projection;
+use crate::{View, VisualStyle};
 
 /// One entity's shapes and their box.
 #[derive(Clone, Debug)]
@@ -112,10 +112,9 @@ pub struct Scene {
     /// Drawn in a shaded visual style (ADR 0057): each entity's faces kept
     /// beside its polylines in space, and what they show from the view.
     shading: Option<Shading>,
-    /// Shaded, the faced entities' edges drawn over their faces (Shaded
-    /// with Edges, ADR 0057 D6). Kept in wireframe too, for the next
-    /// shaded scene.
-    edges: bool,
+    /// The visual style drawn (ADR 0057): `shading` is kept in a shaded
+    /// one.
+    style: VisualStyle,
 }
 
 /// What a shaded scene keeps.
@@ -153,12 +152,18 @@ impl Scene {
     /// shaded or in wireframe. Shaded, every view is projected from space,
     /// the plan included (ADR 0057 D4).
     pub fn build_styled(doc: &Document, view: View, shaded: bool) -> Self {
-        Self::build_with_edges(doc, view, shaded, false)
+        let style = if shaded {
+            VisualStyle::Shaded
+        } else {
+            VisualStyle::Wireframe
+        };
+        Self::build_in_style(doc, view, style)
     }
 
-    /// [`Scene::build_styled`], and shaded with `edges`, the faced
-    /// entities' edges over their faces (Shaded with Edges, ADR 0057 D6).
-    pub fn build_with_edges(doc: &Document, view: View, shaded: bool, edges: bool) -> Self {
+    /// The scene of every model-space entity of `doc`, seen from `view`,
+    /// drawn in `style` (ADR 0057).
+    pub fn build_in_style(doc: &Document, view: View, style: VisualStyle) -> Self {
+        let shaded = style.shaded();
         let mut styles = LineStyles::new(doc);
         let mut space = (view != View::Top || shaded).then(SpaceDrawings::new);
         let mut faces = FaceDrawings::new();
@@ -247,7 +252,7 @@ impl Scene {
                 faces: Arc::new(faces),
                 shade: Arc::default(),
             }),
-            edges,
+            style,
         };
         scene.reindex();
         scene.entries_changed();
@@ -287,11 +292,11 @@ impl Scene {
                         faces: s.faces.clone(),
                         shade: Arc::default(),
                     }),
-                    edges: self.edges,
+                    style: self.style,
                 }
             }
             _ => {
-                let mut scene = Self::build_with_edges(doc, view, shaded, self.edges);
+                let mut scene = Self::build_in_style(doc, view, self.style);
                 if scene.space.is_none() {
                     scene.space.clone_from(&self.space);
                 }
@@ -322,36 +327,41 @@ impl Scene {
     }
 
     /// This scene drawn shaded or in wireframe, built from `doc`, which
-    /// must be the one it shows, up to date; itself, unchanged, when it is
-    /// drawn so already. The complex linetypes' shapes are kept.
+    /// must be the one it shows, up to date: Shaded, unless it is shaded
+    /// already, in whichever style. The complex linetypes' shapes are kept.
     pub fn styled(&self, doc: &Document, shaded: bool) -> Scene {
-        if shaded == self.shaded() {
+        let style = match (shaded, self.style.shaded()) {
+            (true, true) => self.style,
+            (true, false) => VisualStyle::Shaded,
+            (false, _) => VisualStyle::Wireframe,
+        };
+        self.in_style(doc, style)
+    }
+
+    /// The visual style it is drawn in (ADR 0057).
+    pub fn visual_style(&self) -> VisualStyle {
+        self.style
+    }
+
+    /// This scene drawn in `style`; `doc` must be the one it shows, up to
+    /// date. Between two shaded styles what it shows is worked out again
+    /// from what it keeps, without reading `doc`; between a shaded style
+    /// and the wireframe it is built again from `doc`. Itself, unchanged,
+    /// when it is drawn so already. The complex linetypes' shapes are kept.
+    pub fn in_style(&self, doc: &Document, style: VisualStyle) -> Scene {
+        if style == self.style {
             return self.clone();
         }
-        let mut scene = Self::build_with_edges(doc, self.view, shaded, self.edges);
+        if style.shaded() == self.style.shaded() {
+            let mut scene = self.clone();
+            scene.style = style;
+            scene.revision = next_revision();
+            scene.entries_changed();
+            return scene;
+        }
+        let mut scene = Self::build_in_style(doc, self.view, style);
         scene.glyphs = self.glyphs.clone();
         attach_glyphs(&mut scene.entries, &scene.glyphs);
-        scene
-    }
-
-    /// Whether, shaded, the faced entities' edges are drawn over their
-    /// faces (Shaded with Edges, ADR 0057 D6).
-    pub fn edges(&self) -> bool {
-        self.edges
-    }
-
-    /// This scene with the faced entities' edges drawn over their faces or
-    /// not: shaded, what it shows worked out again, without reading the
-    /// document; itself, unchanged, when it is drawn so already.
-    pub fn with_edges(&self, edges: bool) -> Scene {
-        let mut scene = self.clone();
-        if edges != self.edges {
-            scene.edges = edges;
-            if scene.shading.is_some() {
-                scene.revision = next_revision();
-                scene.entries_changed();
-            }
-        }
         scene
     }
 
@@ -369,7 +379,7 @@ impl Scene {
             space,
             &shading.faces,
             self.view,
-            self.edges,
+            self.style,
             |_| parts,
         ))
     }
@@ -383,7 +393,7 @@ impl Scene {
                 space,
                 &shading.faces,
                 self.view,
-                self.edges,
+                self.style,
             ));
         }
     }
@@ -472,7 +482,7 @@ impl Scene {
             translucent: false,
             space: None,
             shading: None,
-            edges: false,
+            style: VisualStyle::Wireframe,
         };
         scene.reindex();
         scene.entries_changed();
@@ -493,7 +503,7 @@ impl Scene {
             || changes.document_changed();
         if tables {
             let glyphs = self.glyphs.clone();
-            *self = Self::build_with_edges(doc, self.view, self.shading.is_some(), self.edges);
+            *self = Self::build_in_style(doc, self.view, self.style);
             self.glyphs = glyphs;
             attach_glyphs(&mut self.entries, &self.glyphs);
             return true;
@@ -656,13 +666,7 @@ fn keep_shaded(
     if drawn.faces.is_empty() {
         faces.remove(&id);
     } else {
-        faces.insert(
-            id,
-            Arc::new(EntityFaces {
-                faced: drawn.faced,
-                faces: drawn.faces,
-            }),
-        );
+        faces.insert(id, Arc::new(EntityFaces::new(drawn.faced, drawn.faces)));
     }
 }
 

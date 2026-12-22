@@ -123,8 +123,8 @@ def test_vscurrent_sets_the_visual_style() -> None:
     h.run("VS", "CU")
     assert h.messages()[-1] == "Current visual style: Shaded"
     # Not built yet: refused, the style kept.
-    h.run("SHADEMODE", "H")
-    assert h.messages()[-1] == "The Hidden visual style is not built yet."
+    h.run("SHADEMODE", "X")
+    assert h.messages()[-1] == "The X-Ray visual style is not built yet."
     assert view.visual_style == "shaded"
     h.run("SHADEMODE", "2")
     assert view.visual_style == "2dwireframe"
@@ -133,6 +133,9 @@ def test_vscurrent_sets_the_visual_style() -> None:
     assert view.visual_style == "shadededges"
     h.run("VS", "CU")
     assert h.messages()[-1] == "Current visual style: Shaded with Edges"
+    # Hidden, since ADR 0057 delivery 3.
+    h.run("VS", "H")
+    assert view.visual_style == "hidden"
 
 
 def test_estilovisual_in_spanish() -> None:

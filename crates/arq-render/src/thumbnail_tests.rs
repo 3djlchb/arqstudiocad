@@ -75,7 +75,7 @@ fn a_png_holds_the_image() {
 #[test]
 fn a_new_drawing_keeps_a_png_of_its_extents() {
     let cad = cross();
-    let kept = thumbnail(cad.document(), View::Top, false, false, DARK).unwrap();
+    let kept = thumbnail(cad.document(), View::Top, VisualStyle::Wireframe, DARK).unwrap();
     assert_eq!(kept.format, ThumbnailFormat::Png);
     let back = tiny_skia::Pixmap::decode_png(&kept.data).unwrap();
     assert_eq!((back.width(), back.height()), PNG_SIZE);
@@ -95,7 +95,13 @@ fn a_new_drawing_keeps_a_png_of_its_extents() {
 #[test]
 fn the_background_and_the_view_are_the_viewport_s() {
     let cad = cross();
-    let light = thumbnail(cad.document(), View::Top, false, false, [255, 255, 255]).unwrap();
+    let light = thumbnail(
+        cad.document(),
+        View::Top,
+        VisualStyle::Wireframe,
+        [255, 255, 255],
+    )
+    .unwrap();
     let back = tiny_skia::Pixmap::decode_png(&light.data).unwrap();
     let c = back.pixel(2, 120).unwrap();
     assert_eq!((c.red(), c.green(), c.blue()), (255, 255, 255));
@@ -105,14 +111,19 @@ fn the_background_and_the_view_are_the_viewport_s() {
         "ACI 7 black on light"
     );
     // Seen from the front, lines in the plan are a line along the middle.
-    let front = thumbnail(cad.document(), View::Front, false, false, DARK).unwrap();
+    let front = thumbnail(cad.document(), View::Front, VisualStyle::Wireframe, DARK).unwrap();
     assert_ne!(front.data, light.data);
 }
 
 #[test]
 fn an_empty_drawing_keeps_none() {
     assert_eq!(
-        thumbnail(CadDocument::new().document(), View::Top, false, false, DARK),
+        thumbnail(
+            CadDocument::new().document(),
+            View::Top,
+            VisualStyle::Wireframe,
+            DARK
+        ),
         None
     );
 }
@@ -123,7 +134,7 @@ fn a_2000_drawing_keeps_a_dib_of_autocad_s_size() {
     let path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/corpus/libredwg/example_2000.dwg");
     let cad = CadDocument::open(path).unwrap();
-    let kept = thumbnail(cad.document(), View::Top, false, false, DARK).unwrap();
+    let kept = thumbnail(cad.document(), View::Top, VisualStyle::Wireframe, DARK).unwrap();
     assert_eq!(kept.format, ThumbnailFormat::Bmp);
     assert_eq!((word(&kept.data, 4), word(&kept.data, 8)), BMP_SIZE);
     assert_eq!(

@@ -85,8 +85,8 @@ class _PointLike(Protocol):
     def __getitem__(self, index: int, /) -> SupportsFloat: ...
 
 type _PathLike = str | PathLike[str]
-#: How a saved drawing's preview is drawn: background, view, shaded, edges.
-type _PreviewLook = tuple[tuple[int, int, int], str, bool, bool]
+#: How a saved drawing's preview is drawn: background, view, visual style.
+type _PreviewLook = tuple[tuple[int, int, int], str, str]
 
 class _Ids(Protocol):
     """Entity ids: any sequence of ints (list, tuple, NumPy integer array)."""
@@ -1426,9 +1426,9 @@ class CadView:
     @shaded.setter
     def shaded(self, shaded: bool) -> None: ...
     @property
-    def edges(self) -> bool: ...
-    @edges.setter
-    def edges(self, edges: bool) -> None: ...
+    def visual_style(self) -> str: ...
+    @visual_style.setter
+    def visual_style(self, name: str) -> None: ...
     def rebuild(self) -> None: ...
     def set_linetype_glyphs(
         self,

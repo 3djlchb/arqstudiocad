@@ -23,7 +23,7 @@ use crate::parts::{each_part_into, parts_for};
 use crate::raster::{POINT_PX, Style, alpha, ink};
 #[cfg(test)]
 use crate::retained::Vertex;
-use crate::shade::{FaceRun, LINE_DEPTH_BIAS_TEXT, Shade, lit};
+use crate::shade::{FaceRun, LINE_DEPTH_BIAS_TEXT, Shade, lit, silhouette_shift};
 
 pub(crate) const SHADED_SHADER: &str = r"
 struct View {
@@ -173,7 +173,12 @@ impl ShadedGeometry {
             |runs, out| {
                 let mut out = out.as_chunks_mut::<SHADED_VERTEX_BYTES>().0.iter_mut();
                 for run in runs {
-                    let rgb = ink(run.color, style.background);
+                    // Hidden: faces in the background's own color.
+                    let rgb = if shade.hidden {
+                        style.background
+                    } else {
+                        ink(run.color, style.background)
+                    };
                     let a = opacity(run.transparency);
                     for (v, bytes) in run.vertices.iter().zip(&mut out) {
                         let [r, g, b] = lit(rgb, v.light).map(|c| (c + 0.5) as u8);
@@ -196,6 +201,13 @@ impl ShadedGeometry {
             let [r, gg, b] = ink(run.color, style.background);
             let rgba = [r, gg, b, opacity(run.transparency)];
             let px = stroke_pixels(style.lineweights, run.lineweight);
+            // A silhouette out of its outline, as the CPU draws it; the
+            // screen's y runs down.
+            let shift = run.outward.map_or([0.0, 0.0], |(x, y)| {
+                let by = silhouette_shift(px);
+                [(x * by) as f32, (-y * by) as f32]
+            });
+            let moved = |o: [f32; 2]| [o[0] + shift[0], o[1] + shift[1]];
             if let [v] = run.points[..] {
                 // A point: a small cross, as the CPU draws it.
                 let d = POINT_PX as f32;
@@ -208,8 +220,8 @@ impl ShadedGeometry {
             for w in run.points.windows(2) {
                 let (a, b) = (&w[0], &w[1]);
                 if px <= 1 {
-                    thin.push((a.at, a.depth, [0.0, 0.0], rgba));
-                    thin.push((b.at, b.depth, [0.0, 0.0], rgba));
+                    thin.push((a.at, a.depth, shift, rgba));
+                    thin.push((b.at, b.depth, shift, rgba));
                     continue;
                 }
                 // Screen y runs down.
@@ -218,7 +230,7 @@ impl ShadedGeometry {
                 let corners = [(a, s0), (a, s1), (b, e0), (b, e1)];
                 for k in [0, 1, 2, 0, 2, 3] {
                     let (v, offset) = corners[k];
-                    push(&mut self.vertices, v.at, v.depth, offset, rgba);
+                    push(&mut self.vertices, v.at, v.depth, moved(offset), rgba);
                 }
             }
         }
