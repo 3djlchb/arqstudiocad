@@ -54,6 +54,7 @@ import statistics
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -62,6 +63,28 @@ from typing import Any
 MARKS = ("a", "s", "r", "b", "v")
 #: The longest a child may take; more is reported as a failure.
 CHILD_TIMEOUT_SECONDS = 120
+
+
+def leave() -> None:
+    """Ends the process at once, the marks already printed: no closing
+    dialogs, no settings written after the measure. On Windows,
+    ``os._exit`` still unloads the libraries, Qt's among them, while its
+    threads run, and that crashed now and then (0xC0000005); the process
+    is ended without unloading anything instead."""
+    sys.stdout.flush()
+    sys.stderr.flush()
+    if sys.platform == "win32":
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        kernel32.TerminateProcess(kernel32.GetCurrentProcess(), 0)
+    os._exit(0)
+
+
+def other_threads() -> list[str]:
+    """The Python threads still running besides this one."""
+    here = threading.current_thread()
+    return sorted(t.name for t in threading.enumerate() if t is not here and t.is_alive())
 
 
 def tiny_drawing(path: Path, lines: int) -> Path:
@@ -380,9 +403,9 @@ def child(switch: int, drawing: Path | None, recent_list: int = 0) -> int:
             stop = getattr(getattr(window, name, None), "shutdown", None)
             if callable(stop):
                 stop()
+        result["threads_at_exit"] = other_threads()
         print(json.dumps(result), flush=True)
-        # No closing dialogs, no settings written after the measure.
-        os._exit(0)
+        leave()
 
     def watch(app: Any) -> None:
         begun = time.monotonic()

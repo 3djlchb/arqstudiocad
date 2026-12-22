@@ -88,6 +88,8 @@ def test_one_start_without_a_screen_has_every_mark_in_order(tmp_path: Path) -> N
     assert not start["late"]
     assert 0 < start["a"] <= start["s"] <= start["r"], start
     assert "b" in start and start["renderer"]
+    # The window's workers were stopped before leaving.
+    assert isinstance(start["threads_at_exit"], list), start
     # The medians are rounded to a tenth: with one start, its own mark so
     # rounded. Not within 0.05 of it: 415.05 rounds to 415.1, and their
     # difference in binary floats is a hair over 0.05 (CI, 2026-12-21).
@@ -159,3 +161,18 @@ def test_the_recent_list_opened_without_a_screen(tmp_path: Path) -> None:
     # Tiny DXF files keep no preview: nothing to read.
     assert first["pictures_read"] == again["pictures_read"] == 0
     assert result["recent_list_medians"]["rows"] == [3]
+
+
+def test_the_threads_still_running_are_named() -> None:
+    import threading
+
+    tool = load_tool()
+    stop = threading.Event()
+    waiting = threading.Thread(target=stop.wait, name="still-here")
+    waiting.start()
+    try:
+        assert "still-here" in tool.other_threads()
+    finally:
+        stop.set()
+        waiting.join()
+    assert "still-here" not in tool.other_threads()

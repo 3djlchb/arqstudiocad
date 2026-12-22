@@ -1,0 +1,72 @@
+Recent Files filled only when opened (PR #472) on the reference machine,
+2026-12-22
+
+LMDE 7, Linux 6.12.122, Intel Core i7-2600, GeForce GT 730 on nouveau,
+Mesa 25.0.7 (OpenGL 4.3), X11 (Cinnamon) at 1920 x 1080 and 60 Hz.
+Desktop idle; no browser; Claude Desktop closed. The load was under 2
+before the series. GPU care rules: the nouveau traps were counted before
+and after every run, and the monitor was kept on. There were no screen
+grabs.
+
+Traps: 0 at the start of the boot and through five of the six runs.
+During the last run (round 3, a62f47a) the code editor (VS Code, an
+Electron application drawing on the GPU) trapped 4 times and Xorg once,
+near the run's end. The trapping channels were theirs, not the measured
+application's. That run's numbers agree with rounds 1 and 2 and are
+kept. Nothing else was run on the GPU in that boot.
+
+Why: 2026-12-22/start-page-after-465-469.txt found start-up 1.198 worse.
+Most of it came from the quick access toolbar's Recent Files list filling
+its rows four times while hidden. #472 fills it only when it opens.
+
+Builds: main before #472 (06b3d4d) and main with it (a62f47a), each built
+with `uv sync`. The renderer is Automatic: OpenGL on the GT 730 in every
+start.
+
+How: tools/startup_marks.py of 06b3d4d (SHA-256
+f57ef87f45df3ab185036f02fd3b9d3ce8d09dd64ba39b2936da1514049a5a49), run by
+floor-measure/scripts/recent_lazy_series.sh
+(f8f2699cefedd962cf161744b721012e0036d3f011f96549c985e153520b3575). The
+command is the one from the report before, with --recent-list 5 added:
+
+    startup_marks.py --runs 5 --startup 0 --recent 10 \
+        --recent-from <the Autodesk sample drawings> --switch 10 \
+        --recent-list 5
+
+Three rounds alternated. ms, medians of the rounds' medians:
+
+                                       06b3d4d    a62f47a    ratio
+  Start-up, STARTUP 0:
+    window shown (a)                    797.4      708.5     0.889
+    start page done (s)                 854.2      767.5     0.899
+    window responds (r)                 920.9      824.7     0.896
+    renderer chosen (b)                1127.2     1036.3     0.919
+  Recent Files, opened 5 times a start:
+    first time, the list painted         86.9       83.9     0.97
+    again, the list painted              78.6       80.5     1.02
+  Tab switch, 100,000 lines on the GPU:
+    to Start, the call returns           20.4       18.6     0.91
+    back, the call returns               42.6       41.2     0.97
+    back, the viewport's first frame     78.3       76.8     0.98
+
+  Rounds of r: 06b3d4d 947.2 / 920.9 / 904.9; a62f47a 828.1 / 824.7 /
+  807.6.
+
+  - Start-up wins back 96 ms until the window responds (0.896), every
+    round. The experiment in the report before predicted 106 ms.
+  - Opening the list is no slower, though its rows are now made then:
+    they were made again on opening before too.
+  - With STARTUP 0 the start page reads the 10 pictures at start-up, so
+    the list finds them kept (no picture read on opening), in both
+    builds.
+  - The tab switch is unchanged. Each return still paints two viewport
+    frames. The palettes, the saved arrangement and the GPU viewport are
+    as they should be in every run.
+  - The return measured 41-43 ms here and 64-70 ms on c984b72 in the
+    report before. 06b3d4d differs from c984b72 only in documents. The
+    two series ran in different boots, so compare within a series only.
+
+Against main before #465-#469 (06859cf, 767.4 ms in the report before),
+start-up is still about 57 ms slower until the window responds. That is
+the start page with its previews (#467) and the rest; it was not looked
+into.
