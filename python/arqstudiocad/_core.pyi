@@ -91,7 +91,7 @@ type _PreviewLook = tuple[tuple[int, int, int], str, str]
 type _RowKind = Literal["title", "header", "data"]
 type _RowKinds = tuple[_RowKind, _RowKind, _RowKind]
 type _Box = tuple[float, float, float, float]
-type _DimStyleValue = float | int | bool | str | CadColor
+type _DimStyleValue = float | int | bool | str | CadColor | None
 type _DimSampleLine = tuple[str, str, bool, list[tuple[float, float]]]
 type _DimSampleText = tuple[str, tuple[float, float], float, float]
 

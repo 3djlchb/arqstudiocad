@@ -58,6 +58,7 @@ def inked(image: QImage, color: QColor) -> int:
         ("DIMEXE", 3.0),
         ("DIMEXO", 3.0),
         ("DIMBLK1", "_DOT"),
+        ("arrow_color", GREEN),
         ("DIMASZ", 5.0),
         ("DIMCLRT", BLUE),
         ("DIMTXT", 5.0),
@@ -101,6 +102,45 @@ def test_each_part_is_drawn_in_its_own_color(editor: DimensionStyleEditor) -> No
         editor.set_value(key, color)
         assert inked(picture(editor.preview), shown) > 10, key
     assert inked(picture(editor.preview), own) == 0, "nothing left in the orange"
+
+
+def test_the_arrows_are_drawn_as_the_line_or_in_their_own_color(
+    editor: DimensionStyleEditor,
+) -> None:
+    preview = editor.preview
+    preview.setFixedSize(600, 460)
+    red, green = (QColor(*color.display_rgb()) for color in (RED, GREEN))
+    editor.set_value("DIMASZ", 5.0)
+    editor.set_value("DIMCLRD", RED)
+    line_and_arrows = inked(picture(preview), red)
+    editor.set_value("arrow_color", GREEN)
+    arrows = inked(picture(preview), green)
+    assert arrows > 100
+    # What was red is still drawn, the arrows of it in green.
+    assert line_and_arrows - arrows <= inked(picture(preview), red) < line_and_arrows
+    # An open arrow, lines alone, too.
+    editor.set_value("DIMLWD", 100)
+    for key in ("DIMBLK1", "DIMBLK2"):
+        editor.set_value(key, "_OPEN")
+    assert inked(picture(preview), green) > 100
+    # A color that depends on the dimension, in the house orange.
+    editor.set_value("arrow_color", CadColor.by_layer())
+    assert preview.ink("arrow", editor.values()) == accent(preview.palette())
+    editor.set_value("arrow_color", None)
+    assert preview.ink("arrow", editor.values()) == red
+    assert preview.width_of("arrow", {"DIMLWD": 100}) == preview.width_of("line", {"DIMLWD": 100})
+
+
+def test_the_manager_s_preview_shows_the_arrows_set(qtbot: QtBot, document: CadDocument) -> None:
+    preview = DimensionPreview()
+    qtbot.addWidget(preview)
+    preview.setFixedSize(600, 460)
+    preview.show_style(document, "ISO-25", None)
+    green = QColor(*GREEN.display_rgb())
+    assert inked(picture(preview), green) == 0
+    document.set_dimension_style("ISO-25", {"arrow_color": GREEN, "DIMASZ": 5.0})
+    preview.show_style(document, "ISO-25", None)
+    assert inked(picture(preview), green) > 100
 
 
 def test_a_color_like_the_ground_is_drawn_as_text(editor: DimensionStyleEditor) -> None:

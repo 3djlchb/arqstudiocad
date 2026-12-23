@@ -313,10 +313,7 @@ impl Builder<'_> {
         let arrows = if tsz > 0.0 {
             [Arrow::Oblique, Arrow::Oblique]
         } else {
-            [
-                Arrow::of(self.cad, &s.arrows[0]),
-                Arrow::of(self.cad, &s.arrows[1]),
-            ]
+            [Arrow::of(self.cad, s, 0), Arrow::of(self.cad, s, 1)]
         };
         let arrow_size = if tsz > 0.0 { tsz } else { asz };
         let ticks = arrows.iter().all(Arrow::is_tick);

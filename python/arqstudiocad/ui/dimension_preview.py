@@ -49,8 +49,13 @@ type SampleLine = tuple[str, str, bool, list[tuple[float, float]]]
 type SampleText = tuple[str, tuple[float, float], float, float]
 
 #: The variables with the color and the lineweight of each part of it.
-COLORS = {"line": "DIMCLRD", "extension": "DIMCLRE", "text": "DIMCLRT"}
-WEIGHTS = {"line": "DIMLWD", "extension": "DIMLWE"}
+COLORS = {
+    "line": "DIMCLRD",
+    "arrow": "arrow_color",
+    "extension": "DIMCLRE",
+    "text": "DIMCLRT",
+}
+WEIGHTS = {"line": "DIMLWD", "arrow": "DIMLWD", "extension": "DIMLWE"}
 #: A line with no width of its own, in pixels.
 THIN = 1.2
 #: AutoCAD's screen, 96 pixels to the inch (ADR 0047 D3), for a width in
@@ -345,6 +350,8 @@ class DimensionPreview(QWidget):
         if part not in COLORS:
             return self.palette().color(QPalette.ColorRole.Text)
         color = values.get(COLORS[part])
+        if part == "arrow" and color is None:  # none of its own
+            color = values.get(COLORS["line"])
         if isinstance(color, CadColor) and color not in (CadColor.by_block(), CadColor.by_layer()):
             own = QColor(*color.display_rgb())
             # White on white, black on black: read as the theme's text.

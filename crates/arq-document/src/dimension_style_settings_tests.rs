@@ -176,7 +176,7 @@ fn the_sample_tells_whose_each_piece_is_and_its_linetype() {
     assert!(linetypes(SamplePart::Line).contains(&"Continuous"));
     assert_eq!(linetypes(SamplePart::Extension), ["ByBlock", "ByLayer"]);
     assert!(!linetypes(SamplePart::Text).is_empty(), "its letters");
-    // The arrows are filled, and are the dimension line's.
+    // The arrows are filled, and told from the dimension line.
     let filled = |p: &&SamplePiece| matches!(p.shape, Shape::Triangle(_));
     assert!(sample.pieces.iter().filter(filled).count() >= 7);
     assert!(
@@ -184,7 +184,7 @@ fn the_sample_tells_whose_each_piece_is_and_its_linetype() {
             .pieces
             .iter()
             .filter(filled)
-            .all(|p| p.part == SamplePart::Line)
+            .all(|p| p.part == SamplePart::Arrow)
     );
 }
 
