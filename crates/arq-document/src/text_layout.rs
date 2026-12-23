@@ -193,6 +193,20 @@ pub(crate) fn mtext_width(value: &str, height: f64, width_factor: f64) -> f64 {
         .fold(0.0, f64::max)
 }
 
+/// How many lines an MTEXT's `value` takes at `height` and `width_factor`,
+/// wrapped to `width`, in drawing units; at least one.
+pub(crate) fn mtext_lines(value: &str, height: f64, width_factor: f64, width: f64) -> usize {
+    let paragraphs = plain_mtext(value);
+    let scale = height / CAP * width_factor.abs().max(1e-6);
+    if !(width > 0.0 && width.is_finite() && scale > 0.0) {
+        return paragraphs.len();
+    }
+    paragraphs
+        .iter()
+        .map(|line| wrap_line(line, width / scale).len())
+        .sum()
+}
+
 fn line_strokes(text: &str) -> (Vec<Segment>, f64) {
     let font = font();
     let mut segments = Vec::new();

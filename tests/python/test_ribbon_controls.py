@@ -15,10 +15,12 @@ from arqstudiocad.core import CadColor, CadError
 from arqstudiocad.events import CommandMessage
 from arqstudiocad.i18n import set_language
 from arqstudiocad.ui.color_picker import ColorPickerDialog
+from arqstudiocad.ui.list_samples import LAYER_SAMPLE
 from arqstudiocad.ui.main_window import MainWindow
 from arqstudiocad.ui.ribbon import ROW_HEIGHT, Ribbon, RibbonGroupWidget
 from arqstudiocad.ui.ribbon_controls import (
     MORE_COLORS,
+    OPENS,
     CurrentColorControl,
     CurrentLayerControl,
     CurrentLinetypeControl,
@@ -33,6 +35,7 @@ from arqstudiocad.workspaces import (
     CURRENT_LAYER,
     CURRENT_LINETYPE,
     CURRENT_LINEWEIGHT,
+    LAYER_TOOLS,
     VISUAL_STYLE,
     Discipline,
     RibbonGroup,
@@ -78,8 +81,8 @@ def entries(control: QComboBox) -> list[str]:
 def test_the_home_groups_name_the_controls_at_the_mockup_s_widths() -> None:
     home = CAD.ribbon[0]
     groups = {group.name: group for group in home.groups}
-    assert groups["layers"].commands == ("LAYER", CURRENT_LAYER)
-    assert groups["layers"].control_width(CURRENT_LAYER) == 170
+    assert groups["layers"].commands == ("LAYER", CURRENT_LAYER, *LAYER_TOOLS)
+    assert groups["layers"].control_width(CURRENT_LAYER) == 210
     properties = groups["properties"]
     assert properties.commands == (
         "MATCHPROP",
@@ -88,7 +91,7 @@ def test_the_home_groups_name_the_controls_at_the_mockup_s_widths() -> None:
         CURRENT_LINETYPE,
     ), "AutoCAD's order, top to bottom (ADR 0060 D3)"
     for control in (CURRENT_COLOR, CURRENT_LINETYPE, CURRENT_LINEWEIGHT):
-        assert properties.control_width(control) == 130
+        assert properties.control_width(control) == 150
 
 
 def test_a_control_is_no_command() -> None:
@@ -117,6 +120,18 @@ def test_a_group_refuses_a_control_it_cannot_show(
         RibbonGroup("g", lambda: "G", commands, large=large, control_widths=widths)
 
 
+@pytest.mark.parametrize("name", ["ERASE", "LAYER", CURRENT_LAYER])
+def test_only_small_buttons_of_the_group_stand_side_by_side(name: str) -> None:
+    with pytest.raises(ValueError, match="is not a small button"):
+        RibbonGroup(
+            "g",
+            lambda: "G",
+            ("LAYER", CURRENT_LAYER, "LAYOFF"),
+            large=frozenset({"LAYER"}),
+            in_row=frozenset({"LAYOFF", name}),
+        )
+
+
 # The ribbon
 
 
@@ -135,10 +150,10 @@ def test_a_ribbon_without_its_controls_leaves_them_out(qtbot: QtBot) -> None:
 def test_a_control_takes_a_small_button_s_place(qtbot: QtBot) -> None:
     window = make_window(qtbot)
     shown = (
-        (layer_control(window), 170),
-        (color_control(window), 130),
-        (linetype_control(window), 130),
-        (lineweight_control(window), 130),
+        (layer_control(window), 210),
+        (color_control(window), 150),
+        (linetype_control(window), 150),
+        (lineweight_control(window), 150),
     )
     for control, width in shown:
         assert control.height() == ROW_HEIGHT
@@ -169,7 +184,8 @@ def test_the_layer_list_shows_the_drawing_s_layers_and_the_current_one(qtbot: Qt
     assert control.isEnabled()
     assert entries(control) == ["0", "Walls"]
     assert control.currentText() == "0"
-    red = control.itemIcon(1).pixmap(10, 10).toImage().pixelColor(5, 5)
+    sample = control.itemIcon(1).pixmap(LAYER_SAMPLE).toImage()
+    red = sample.pixelColor(sample.width() - 8, 8)
     assert (red.red(), red.green(), red.blue()) == (255, 0, 0), "the layer's color"
 
 
@@ -233,7 +249,8 @@ def test_the_linetype_list_offers_bylayer_byblock_and_the_loaded_ones(qtbot: QtB
     document = window.session.new_document()
     window.session.report(document, document.load_linetypes([("DASHED", "__ __", [0.5, -0.25])]))
     control = linetype_control(window)
-    names = [control.itemData(i) for i in range(control.count())]
+    names = [control.itemData(i) for i in range(control.count() - 1)]
+    assert control.itemData(control.count() - 1) is OPENS
     assert names[:2] == ["ByLayer", "ByBlock"]
     assert "Continuous" in names and "DASHED" in names
     assert len(names) == len({name.casefold() for name in names}), "each once"
@@ -356,7 +373,8 @@ def test_the_lineweight_list_offers_bylayer_byblock_default_and_the_standard_one
     window = make_window(qtbot)
     window.session.new_document()
     control = lineweight_control(window)
-    values = [control.itemData(i) for i in range(control.count())]
+    values = [control.itemData(i) for i in range(control.count() - 1)]
+    assert control.itemData(control.count() - 1) is OPENS
     assert values[:3] == ["ByLayer", "ByBlock", "Default"]
     assert "0.25 mm" in values and values[-1] == "2.11 mm"
     assert len(values) == 3 + 24, "AutoCAD's 24 standard lineweights"

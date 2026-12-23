@@ -711,12 +711,19 @@ fn stored_with_no_block_it_is_still_drawn_and_carried() {
     let (mut doc, id) = new();
     let table = table_mut(&mut doc, id);
     (table.block_record_handle, table.block_name) = (None, String::new());
-    let before = doc.entity(id).unwrap().bounds().unwrap();
-    assert_eq!((before.min().x(), before.max().y()), AT);
+    // By our own generator, its text as high as its style says: wider than
+    // its column, so the grid is what is compared.
+    let still = Transform2::scaling(p(0.0, 0.0), 1.0).unwrap();
+    assert_eq!(grid(&drawn(&doc, id), 9.0), expected(AT, still));
+    let high = |doc: &Document| {
+        let bounds = doc.entity(id).unwrap().bounds().unwrap();
+        bounds.max().y() - bounds.min().y()
+    };
+    assert_eq!(high(&doc), 14.0);
     let t = Transform2::scaling(p(0.0, 0.0), 2.0).unwrap();
     doc.transform_entity(id, t).unwrap();
-    let after = doc.entity(id).unwrap().bounds().unwrap();
-    assert_eq!((after.max().x(), after.min().y()), (260.0, 72.0));
+    assert_eq!(grid(&drawn(&doc, id), 18.0), expected(AT, t));
+    assert_eq!(high(&doc), 28.0);
     assert!(doc.copy_entity(id).is_ok());
     assert!(!doc.explode_table(id).unwrap().is_empty());
 }

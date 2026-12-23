@@ -14,11 +14,13 @@ from arqstudiocad.ui.shx_shapes import shape_strokes
 def linetype_preview(
     pattern: tuple[float, ...],
     complex_items: tuple[tuple[int, str, str, str, float, float, str, float, float], ...] = (),
+    width: int = 64,
 ) -> QIcon:
-    """Returns a compact preview for a dash/gap/dot/text/shape pattern, in
-    the theme's text color, so it reads on both themes."""
+    """Returns a compact preview, ``width`` pixels long, for a
+    dash/gap/dot/text/shape pattern, in the theme's text color, so it reads
+    on both themes."""
     color = QApplication.palette().color(QPalette.ColorRole.Text).name()
-    return _preview(pattern, complex_items, color)
+    return _preview(pattern, complex_items, color, width)
 
 
 @cache
@@ -26,30 +28,32 @@ def _preview(
     pattern: tuple[float, ...],
     complex_items: tuple[tuple[int, str, str, str, float, float, str, float, float], ...],
     color: str,
+    width: int,
 ) -> QIcon:
-    pixmap = QPixmap(64, 16)
+    pixmap = QPixmap(width, 16)
+    end = width - 2.0
     pixmap.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.setPen(QPen(QColor(color), 1.4))
     by_segment = {item[0]: item for item in complex_items}
     if not pattern:
-        painter.drawLine(2, 8, 62, 8)
+        painter.drawLine(2, 8, width - 2, 8)
     else:
         period = sum(abs(value) for value in pattern)
         scale = 24.0 / period if period > 1e-12 else 1.0
         x = 2.0
-        while x < 62.0:
+        while x < end:
             for index, value in enumerate(pattern):
                 length = abs(value) * scale
                 if value > 0:
-                    painter.drawLine(round(x), 8, round(min(x + length, 62.0)), 8)
+                    painter.drawLine(round(x), 8, round(min(x + length, end)), 8)
                 elif value == 0:
                     painter.drawPoint(round(x), 8)
                     length = 1.0
                 x += max(length, 0.5)
                 embedded = by_segment.get(index)
-                if embedded is not None and x < 62.0:
+                if embedded is not None and x < end:
                     _segment, kind, content, _reference, _size, angle, _mode, offset_x, offset_y = (
                         embedded
                     )
@@ -79,7 +83,7 @@ def _preview(
                                     painter.drawLine(QPointF(a[0], a[1]), QPointF(b[0], b[1]))
                     painter.restore()
                     x += 4.0
-                if x >= 62.0:
+                if x >= end:
                     break
     painter.end()
     return steady_icon(pixmap)

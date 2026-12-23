@@ -58,6 +58,7 @@ from arqstudiocad.events import (
     EventBus,
 )
 from arqstudiocad.session import Session
+from arqstudiocad.tables import TableDialogState
 
 #: What every "Select objects" prompt shows, with each option it takes.
 SELECT_OBJECTS = (
@@ -232,6 +233,14 @@ class FakeUi:
         self, state: BoundaryState
     ) -> tuple[BoundaryDialogAction, BoundaryState] | None:
         return None
+
+    def insert_table(
+        self, document: CadDocument, state: TableDialogState
+    ) -> TableDialogState | None:
+        return None
+
+    def write_table_cell(self, document: CadDocument, table: int, row: int, column: int) -> None:
+        pass
 
     def edit_point_style(self, mode: int, size: float) -> tuple[int, float] | None:
         return None

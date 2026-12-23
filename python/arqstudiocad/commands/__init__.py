@@ -51,6 +51,7 @@ from arqstudiocad.points import (
 )
 from arqstudiocad.session import Session
 from arqstudiocad.snapping import PLAIN_AXES, snap_axes
+from arqstudiocad.tables import TableDialogState
 
 log = logging.getLogger(__name__)
 
@@ -477,6 +478,20 @@ class UiServices(Protocol):
         """The Boundary Creation dialog filled from ``state`` (BOUNDARY,
         ADR 0066 D5): why it closed and what it holds then; None if it was
         cancelled."""
+        ...
+
+    def insert_table(
+        self, document: CadDocument, state: TableDialogState
+    ) -> TableDialogState | None:
+        """The Insert Table dialog over ``document``, filled from ``state``
+        (TABLE, ADR 0069 D3): what it holds on OK; None if it was
+        cancelled."""
+        ...
+
+    def write_table_cell(self, document: CadDocument, table: int, row: int, column: int) -> None:
+        """Opens a cell of a table of ``document`` for writing, in the
+        drawing, once the running command ends (TABLE, TABLEDIT, ADR 0069
+        D4)."""
         ...
 
     def edit_point_style(self, mode: int, size: float) -> tuple[int, float] | None:

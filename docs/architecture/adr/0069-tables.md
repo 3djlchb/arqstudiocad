@@ -33,8 +33,10 @@ A read-only probe went through Autodesk's 18 sample drawings (ADR 0045
 D4, read where they are, never copied) and the codec's samples.
 
 - **Four tables,** two in each of the blocks and tables drawings, imperial
-  and metric (DWG 2007), of 9 and 10 rows by 9 columns. None has formulas,
-  blocks, links or breaks, so the samples say nothing about those.
+  and metric (DWG 2007), of 9 and 10 rows by 9 columns. None has blocks,
+  links or breaks, so the samples say nothing about those. All four do hold
+  formulas, as fields: those cells read as empty, and only the block shows
+  their value (corrected in delivery 3a; a first reading missed it).
 - **Each has its block.** Its coordinates are the table's own: the
   insertion point is 0,0, and the rows go down, along −Y.
 - **What the block holds:** a line for each side of each cell, and an MTEXT
@@ -110,6 +112,29 @@ contents. The same inputs always give the same block.
 The codec's own layout is not the base, because of what it leaves out. It
 stays the codec's.
 
+Settled while delivery 3a was made (2026-12-23), against the blocks stored
+in the codec's three samples (DWG 2000, 2007 and 2013) and in ProgeCAD's
+tables:
+
+- **A row's height** is its text's height by 4/3 for the first line and by
+  5/3 for each other, and its margins. It gives the metric Standard's rows
+  of 11 and 9, and ProgeCAD's of three lines, exactly.
+- **A grid line is drawn whole** where its border does not change, as
+  AutoCAD's and ProgeCAD's; Autodesk's samples have it cell by cell. They
+  look the same.
+- **Between two cells,** the border given nearer its cell is drawn: the
+  cell's own over the row's, the column's, the table's and the style's. Of
+  two given alike, the one that shows.
+- **Ours gives the stored block, part by part,** in the codec's three
+  samples and in three of ProgeCAD's four tables. In the fourth, one cell
+  has red borders of its own, and ProgeCAD's block still shows them as the
+  rest: ours draws them red. To be compared after ProgeCAD makes it again.
+- **A field with no value stored** in its cell, as Autodesk's formulas, is
+  one of the things ours cannot draw: that table keeps its block until D7.
+- **No sample has fills,** so their form (a SOLID under the text) is ours.
+- **A table read with no block** is drawn by the generator when it can be,
+  and by the codec's decomposition when not.
+
 ### D3 — TABLE
 
 - **TABLE** (`TABLA`), alias `TB`, opens AutoCAD's Insert Table dialog:
@@ -133,6 +158,27 @@ stays the codec's.
 - **By a window,** the user gives the columns or their width, and the rows
   or their height. The window's size gives the other of each pair.
 - **-TABLE** asks AutoCAD's prompts, as TABLE does without an interface.
+  Auto, for the columns or the rows, leaves them to a window. The options
+  `from Style` and `data Link` are left out: there is nothing to take from
+  a table style yet, and links are out of scope.
+- **Defaults** (delivery 3a): 5 columns, 1 data row, one line high, and
+  columns 63.5 wide in a metric drawing and 2.5 in one in inches. What the
+  user gives is remembered; a drawing's units each keep their own width.
+- **The table following the cursor** shows its grid; past 2,000 cells, only
+  its outline. A table has at most 256 columns and 100,000 cells.
+- **The dialog** (delivery 3b) keeps what it held once OK is given, the
+  same values `-TABLE` starts from. The rows' cell styles are the table
+  style's each time. A value that cannot be is said on OK, and the dialog
+  stays open; the preview keeps the last table that can be. A style chosen
+  there becomes the current one, as with `-TABLE`'s Style.
+- **Rows:** the dialog's table has two rows over its data ones, whatever
+  cell styles they take, as AutoCAD counts them; `-TABLE`'s has those its
+  table style gives it. Every Title row is one cell across.
+- **Files older than R2010** can only say whether a table has a title and
+  a header, not each row's cell style. Other choices are kept there as the
+  table is drawn, in its block. Our codec (rev f85baa0) reads from a DXF
+  that a table says so, but not what; it is worked out from its table
+  style when the drawing opens, until the codec reads it.
 - **After it is placed,** the title cell opens for writing (D4).
 - **Where the table goes:** the current layer, in the current space, with
   its rows level with the current UCS. One undo step.
@@ -164,6 +210,32 @@ as stored and not edited, until formatted text can be (ADR 0022 D4).
 the core says where each cell is and changes it. The keys the viewport or
 the command line use elsewhere belong to the editor while it is open.
 
+Settled while delivery 4 was made (2026-12-23):
+
+- **A click in a cell selects it,** and a click on a line of the table
+  selects the table, as before. Another object over the cell is selected
+  itself. The first click outside only leaves the table. While a command
+  asks for something, clicks are the command's.
+- **After Tab or Enter the next cell is selected,** not open: typing
+  replaces what it holds. Enter goes back to the column Tab set off from,
+  and stays where it is in the last row.
+- **Delete** empties the cells selected, in one undo step. The row that Tab
+  adds is a step of its own, so undoing it keeps the last text.
+- **Row heights:** a row that was just as high as its texts needed follows
+  them, up and down. One that had been made higher only grows.
+- **A command that starts writes the text first.** One that asks for
+  something leaves the table; one that does not, such as an undo, leaves the
+  cell selected.
+- **`TABLEDIT`** (`EDITATABLA`, as AutoCAD's in Spanish) asks for a cell and
+  opens it. Without an interface it asks for the text.
+- **Not written in yet:** a table the generator cannot draw (D2), one that
+  does not lie level, a cell with a field, and a locked one. The command
+  line says why. A cell with formatting codes opens to be read only.
+- **In views other than the plan,** the cells of a table on the XY plane are
+  written in the same way; those of one above or below it are not.
+- The text is written with the interface's font, at the size the drawing
+  shows it, never under 12 pixels, and not with the text style's.
+
 ### D5 — Cells, rows and columns
 
 - **Selecting:** a click in a cell, dragging across cells, or Shift+click
@@ -180,8 +252,10 @@ the command line use elsewhere belong to the editor while it is open.
   1. **Clipboard:** paste, cut, copy, format painter.
   2. **Format:** text height, text color, fill, borders, clear format,
      bold, italic and underline (Ctrl+B, Ctrl+I, Ctrl+U), for whole cells.
-  3. **Alignment:** the three heights and the three sides, and merging (all,
-     by row, by column) and unmerging.
+  3. **Alignment:** the three heights and the three sides, merging (all,
+     by row, by column) and unmerging, text wrapping and, at its right,
+     justify. In the panel under its name, bullets, numbering and indents
+     (below).
   4. **Number:** a format (number, currency, percentage, length, area,
      volume, date), thousands, more and fewer decimals.
   5. **Conditional:** D13.
@@ -196,6 +270,31 @@ the command line use elsewhere belong to the editor while it is open.
   11. **Close:** Close Table Editor.
 - Large icons show their name; small ones only their icon, with a popup (ADR
   0067). When the groups do not fit, the ribbon scrolls, as the Home tab's.
+- **Text wrapping** (the maintainer's request, 2026-12-23; its mockup
+  approved that day), as Excel's. The icon turns it on and off; its list
+  has the text's direction (vertical, horizontal, turned up or down),
+  center across the selection, shrink to fit, and fit the row's height.
+  - **Center across the selection** has two ways, one at a time in a cell:
+    horizontal, over the cells of a row, and vertical, over those of a
+    column. The cells stay apart, and the text lies over the empty ones
+    after its own. Writing in one of them ends it there. The title and merged
+    cells are left out.
+- **Justify** spreads each line of a text to both sides, but for the last
+  of its paragraph.
+- **Bullets, numbering and indents,** as Word's (the maintainer's request,
+  2026-12-23). A list is text, as MTEXT's: a tab for each level, the mark,
+  and a tab.
+  - While a cell is written, they act on the paragraphs of the cursor. With
+    cells selected, the numbering goes on from cell to cell down the
+    column.
+  - Alt+Enter makes the next item, and in an empty one ends the list. At
+    the start of an item, Tab and Shift+Tab change its level, and Backspace
+    takes its mark off.
+  - Numbers and formulas take no list.
+- **To be checked in delivery 5:** AutoCAD always wraps a cell's text, and
+  has no center across the selection. Whether AutoCAD and ProgeCAD keep
+  lists, justified texts and indents in a cell is not known yet; what they
+  do not keep is said before it is used.
 - **Group Order** (the maintainer's request, 2026-12-23) sets the order of
   this tab's groups, with the form of Interface Settings' Ribbon Tabs page
   (ADR 0055 D3): a list, Move Up, Move Down and Default Order, and the tab as
@@ -309,6 +408,10 @@ With them come texts in quotes, `&`, comparisons and percentages.
 - **While a formula is written,** the status line shows the open function
   and the argument that comes now. *Show formulas* shows them in the cells
   in place of their values.
+- **One of our own,** asked for by the maintainer (2026-12-23): `NE`, in
+  Spanish `DISTINTO`, in Logical. It is true when two values are not equal,
+  the same as `<>`, and does not look at capitals. Excel has only the sign,
+  so a table exported there says `C3<>C4`.
 - **Names:** Excel's. A drawing keeps the English one; the interface shows
   and accepts the user's language too. The descriptions are ours.
 - **The same results as Excel's.** Each function is tested against values
@@ -401,7 +504,7 @@ proposed here.
    as a whole.
 3. **TABLE** (D3): 3a, the generator, `-TABLE` and the metric style;
    3b, the dialog, its mockup approved first, the ribbon and the menu.
-4. **Writing in the cells** (D4).
+4. **Writing in the cells** (D4), with `TABLEDIT`.
 5. **Rows, columns and cells** (D5): the Table Editor tab with the groups
    made so far, the menu, grips and Properties; the fill handle, copying and
    pasting with Excel, sorting, and Group Order. The other groups come with

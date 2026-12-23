@@ -4,7 +4,7 @@ dialog (a modal dialog in a test would wait forever)."""
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from arqstudiocad.commands import (
     BlockClash,
@@ -18,6 +18,7 @@ from arqstudiocad.commands import (
 )
 from arqstudiocad.core import CadBlockData, CadChangeSet, CadDocument, CadUnits
 from arqstudiocad.currencies import CurrencyRegister
+from arqstudiocad.tables import TableDialogState
 
 # Where a test puts its own answer for the settings windows: the main window
 # reads these functions from their modules when the window is opened.
@@ -121,6 +122,12 @@ class QuietUi:
         default_factory=list
     )
     boundary_shown: list[BoundaryState] = field(default_factory=list)
+    #: The Insert Table dialog's answers, in turn: the fields changed; None
+    #: cancels.
+    table_dialog: list[dict[str, Any] | None] = field(default_factory=list)
+    table_shown: list[TableDialogState] = field(default_factory=list)
+    #: The table cells opened for writing: table, row and column.
+    cells_written: list[tuple[int, int, int]] = field(default_factory=list)
     point_style_dialog: list[tuple[int, float] | None] = field(default_factory=list)
     point_style_shown: list[tuple[int, float]] = field(default_factory=list)
     units_shown: list[tuple[CadUnits, bool]] = field(default_factory=list)
@@ -231,6 +238,16 @@ class QuietUi:
             return None
         action, changes = answer
         return action, replace(state, **changes)
+
+    def insert_table(
+        self, document: CadDocument, state: TableDialogState
+    ) -> TableDialogState | None:
+        self.table_shown.append(state)
+        answer = self.table_dialog.pop(0) if self.table_dialog else None
+        return None if answer is None else replace(state, **answer)
+
+    def write_table_cell(self, document: CadDocument, table: int, row: int, column: int) -> None:
+        self.cells_written.append((table, row, column))
 
     def edit_point_style(self, mode: int, size: float) -> tuple[int, float] | None:
         self.point_style_shown.append((mode, size))

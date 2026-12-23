@@ -43,7 +43,21 @@ HOME_COMMANDS = {
     "DIMCONTINUE": "icons_annotate",
     # The Associative switch's (ADR 0067 D4).
     "DIMASSOC": "icons_annotate",
+    # The Tables group's (ADR 0069 D3).
+    "TABLE": "icons_annotate",
     "LAYER": "icons_layers",
+    # The layer tools (ADR 0060 D3).
+    "LAYOFF": "icons_layers",
+    "LAYISO": "icons_layers",
+    "LAYUNISO": "icons_layers",
+    "LAYFRZ": "icons_layers",
+    "LAYLCK": "icons_layers",
+    "LAYULK": "icons_layers",
+    "LAYMCUR": "icons_layers",
+    "LAYMCH": "icons_layers",
+    "LAYCUR": "icons_layers",
+    "LAYON": "icons_layers",
+    "LAYTHW": "icons_layers",
     "INSERT": "icons_block",
     "BLOCK": "icons_block",
     "BEDIT": "icons_block",

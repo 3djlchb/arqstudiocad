@@ -22,6 +22,7 @@ from arqstudiocad.commands import (
 from arqstudiocad.core import CadBlockData, CadChangeSet, CadDocument, CadUnits
 from arqstudiocad.currencies import CurrencyRegister
 from arqstudiocad.i18n import tr
+from arqstudiocad.tables import TableDialogState
 from arqstudiocad.ui import (
     block_clash_dialog,
     block_data_dialog,
@@ -29,6 +30,7 @@ from arqstudiocad.ui import (
     boundary_dialog,
     currencies_dialog,
     edit_block_dialog,
+    insert_table_dialog,
     linetype_manager_dialog,
     match_settings_dialog,
     point_style_dialog,
@@ -66,6 +68,7 @@ class QtUiServices:
         interface_settings: Callable[[str], bool] | None = None,
         palettes: Callable[[str], bool] | None = None,
         start_page: Callable[[], bool] | None = None,
+        table_cell: Callable[[CadDocument, int, int, int], None] | None = None,
     ) -> None:
         self._parent = parent
         self._views = views
@@ -75,6 +78,7 @@ class QtUiServices:
         self._interface_settings = interface_settings
         self._palettes = palettes
         self._start_page = start_page
+        self._table_cell = table_cell
         self._settings = settings
         self.last_folder = ""
 
@@ -293,6 +297,15 @@ class QtUiServices:
         self, state: BoundaryState
     ) -> tuple[BoundaryDialogAction, BoundaryState] | None:
         return boundary_dialog.create_boundary(state, self._theme(), self._parent)
+
+    def insert_table(
+        self, document: CadDocument, state: TableDialogState
+    ) -> TableDialogState | None:
+        return insert_table_dialog.insert_table(document, state, self._parent)
+
+    def write_table_cell(self, document: CadDocument, table: int, row: int, column: int) -> None:
+        if self._table_cell is not None:
+            self._table_cell(document, table, row, column)
 
     def _theme(self) -> Theme:
         """The window's theme, for a dialog's icons."""

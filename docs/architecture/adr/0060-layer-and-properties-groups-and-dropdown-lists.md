@@ -111,6 +111,23 @@ as AutoCAD's:
     stays open, as AutoCAD's.
   - The current layer cannot be frozen; the click is refused and the
     command line says why.
+
+*Built, delivery 4 (2026-12-23), without the layer tools:*
+- `ui/list_samples.py` draws a lineweight as thick as the viewport does
+  (0.50 mm is 2 pixels, 2.11 mm 8), *Default* and *ByBlock* as LWDEFAULT;
+  *ByLayer* shows its layer's lineweight and linetype, as its color does.
+- The layer list's states are one icon with the color, shown closed too, as
+  AutoCAD's. A click on one is taken before Qt's own handling of the open
+  list, which would close it; a quick second click counts too, and pointing
+  at one says what it does.
+- A layer that cannot be made current, a frozen one, can still be thawed
+  from its row.
+- The rows are filled again only when what they show changes; before, every
+  change of the drawing filled the four lists.
+- The lists are wider: the layer's 210 px (170 before), the others 150
+  (130). A longer name ends in *…* while the list is closed. Home takes
+  1209 px in Spanish.
+
 - **The layer tools,** each a command, as AutoCAD's:
   - `LAYOFF`: turns off the layer of each object picked;
   - `LAYISO`: keeps on only the layers of the objects selected, the rest
@@ -124,10 +141,29 @@ as AutoCAD's:
   - `LAYCUR`: moves the objects selected to the current layer;
   - `LAYON` and `LAYTHW`: turn on and thaw every layer.
 
-  Each is one undo step. The Layers group shows the first six as small
-  buttons beside the layer list, in AutoCAD's places; the others are
-  typed, and reach the ribbon if it gets a slide-out later. Their icons
+  Each is one undo step. The Layers group shows them all as small
+  buttons in two rows under the layer list, as wide as it, what undoes a
+  tool under it *(maintainer, 2026-12-23; the first six beside the list
+  before)*; they are also in the menu Format › Layer Tools. Their icons
   go through the icon review on the canvas first.
+
+*Built, delivery 5 (2026-12-23):*
+- `commands/layers.py`, with AutoCAD's names, in Spanish too. Objects
+  selected before the command are its answer.
+- `LAYOFF` and `LAYFRZ` go on picking until Enter, with *Undo* for the last
+  one; what they did before Esc stays. `LAYOFF` asks before turning off the
+  current layer; `LAYFRZ` refuses it.
+- `LAYISO` turns the other layers off, as this decision says; AutoCAD can
+  also lock and fade them (its Settings option), which is not offered. If the
+  current layer would be off, the first one kept becomes current, and
+  `LAYUNISO` brings it back unless the current layer was changed since.
+- `LAYMCH` takes the layer's name too (*Name*).
+- `RibbonGroup.in_row` names the buttons that stand side by side, six to a
+  row at most; a tool the user moves to another group stands there as any
+  small button.
+- The icons are proposal A of the canvas board, `LAYMCH`'s B; Unlock's
+  padlock opens to a side, since at 16 px it could not be told from Lock's.
+  A test measures how much of each pair overlaps.
 
 ### D4 — Every dropdown shows 10 rows *(maintainer)*
 
@@ -180,6 +216,28 @@ D6):
 These settings are the **user's**, the same for every workspace. They are
 kept in the settings file, each list by a fixed key (`dropdowns/<key>/…`).
 A list that has none uses the defaults.
+
+*Built, delivery 6 (2026-12-23):*
+- `ui/predefined_lists.py` names every dropdown: its key, its place, what
+  it holds and the rows the preview shows (the open drawing's, where they
+  are the drawing's). Lists that show the same in one window share a key:
+  the colors of Modify Dimension Style, or all of a dimension's in the
+  Properties palette. A test reads the sources and fails on a dropdown
+  whose key is not there.
+- `ui/list_settings.py` keeps the settings; only what differs from the
+  defaults is written. They are asked as a list opens, so a change is seen
+  at once.
+- **Width** is *as the longest name* by default, as D4 already opened the
+  lists; the mockup had *as the control*.
+- The search field has the keyboard as the list opens. The arrows, Enter
+  and Esc go to the list; case and accents do not count.
+- **Alphabetical** changes what is seen, not the list's rows, whose numbers
+  its control goes on using. *Default* and *Varies* stay first too, and a
+  row that opens a dialog (*Other…*) last. Numbers sort as numbers.
+- Without samples, the layer list keeps its states, which are clicked, and
+  leaves out the color. *Samples* cannot be chosen for lists that have none.
+- The Layers palette's columns are not listed: they open menus and
+  dialogs, not dropdowns.
 
 ### D6 — Lists made by the user *(maintainer, 2026-12-14; mockup)*
 
@@ -264,10 +322,10 @@ Each delivery is its own pull request:
 3. **The lists follow the selection:** D1, and D3's new order. *Built
    before delivery 2.*
 4. **Their look:** D3's samples, *Other…* and *Lineweight Settings…*,
-   and the layer rows with their states.
+   and the layer rows with their states. *Built.*
 5. **The layer tools:** D3's commands, their icons (canvas review first)
-   and their buttons.
-6. **The Predefined Lists tab:** D5.
+   and their buttons. *Built.*
+6. **The Predefined Lists tab:** D5. *Built.*
 7. **Subcategory and Model:** D6's two new fields of the block data, in
    the core, its XRECORD, the dialogs and the budget's grouping.
 8. **The lists:** D6's lists in the drawing, the Custom Lists tab, and the block

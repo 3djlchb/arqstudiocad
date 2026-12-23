@@ -321,6 +321,8 @@ def test_the_window_applies_keeps_and_forgets_the_aliases(
         ALIASES_PAGE,
         window.runner.registry,
         default_toolbars(CAD),
+        {},
+        None,
     )
     assert window.runner.registry.find("RR") is not None, "used at once"
     assert window.runner.registry.find("L") is None

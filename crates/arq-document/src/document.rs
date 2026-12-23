@@ -57,6 +57,8 @@ impl Document {
         doc.start_units();
         // Its dimension styles, as acadiso.dwt's (ADR 0059 D3).
         doc.start_dimension_styles();
+        // Its table style, as acadiso.dwt's (ADR 0069 D3).
+        doc.start_table_styles();
         doc
     }
 
@@ -73,6 +75,7 @@ impl Document {
         // any record still without one. Pinned by
         // `layers_without_handles_get_stable_ids`.
         cad.assign_table_entry_handles();
+        crate::tables::mend_label_rows(&mut cad);
         let mut doc = Self {
             cad: Box::new(cad),
             model: crate::model::OwnModel::default(),

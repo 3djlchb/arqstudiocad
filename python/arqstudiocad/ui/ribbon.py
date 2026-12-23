@@ -6,7 +6,8 @@ ribbon (maintainer, 2026-12-07), a group's large buttons are three rows
 high, a :data:`LARGE_ICON` icon over the name, and its small ones stand
 three to a column, :data:`ROW_HEIGHT` high, a :data:`SMALL_ICON` icon
 alone, its name in its popup (ADR 0067 D1); a command without artwork
-shows its name alone. A control (the current layer's list, ADR 0049 D6) takes a small button's
+shows its name alone. The layer tools stand side by side under their list
+(ADR 0060 D3). A control (the current layer's list, ADR 0049 D6) takes a small button's
 place, one row high, built by a factory the window gives. A large
 button's name of two words or more is set on two lines under its icon,
 as AutoCAD's, so the button is as wide as its longer line, not its whole
@@ -795,6 +796,26 @@ class NamePanel(IconMenu):
             self._labels[name].setText(title() if callable(title) else control.accessibleName())
 
 
+class ButtonRow(QWidget):
+    """Small buttons side by side, spread over the row's width in as many
+    ``places``, so that those of two rows stand in columns (ADR 0060 D3)."""
+
+    def __init__(self, places: int) -> None:
+        super().__init__()
+        self._grid = QGridLayout(self)
+        self._grid.setContentsMargins(0, 0, 0, 0)
+        self._grid.setSpacing(0)
+        self._filled = 0
+        for place in range(places):
+            self._grid.setColumnMinimumWidth(2 * place, SMALL_WIDTH)
+            if place:
+                self._grid.setColumnStretch(2 * place - 1, 1)
+
+    def add(self, button: QToolButton) -> None:
+        self._grid.addWidget(button, 0, 2 * self._filled)
+        self._filled += 1
+
+
 class RibbonGroupWidget(QFrame):
     def __init__(
         self,
@@ -830,6 +851,10 @@ class RibbonGroupWidget(QFrame):
         #: The command buttons with a name of their own on the ribbon.
         self._named: list[tuple[QToolButton, Title]] = []
         col, row = 0, 0
+        #: The places of each row of buttons side by side, by its first one,
+        #: and the row being filled.
+        rows = {names[0]: places for names, places in group.rows()}
+        strip = ButtonRow(0)
         for name in group.commands:
             if name.startswith(CONTROL_PREFIX):
                 factory = (controls or {}).get(name)
@@ -873,10 +898,18 @@ class RibbonGroupWidget(QFrame):
                 style = Qt.ToolButtonStyle.ToolButtonIconOnly
                 button.setIconSize(QSize(SMALL_ICON, SMALL_ICON))
                 fix_height(button, ROW_HEIGHT)
-                grid.addWidget(button, row, col, Qt.AlignmentFlag.AlignLeft)
-                row += 1
-                if row == ROWS:
-                    col, row = col + 1, 0
+                if name in group.in_row:
+                    if name in rows:
+                        strip = ButtonRow(rows[name])
+                        fix_height(strip, ROW_HEIGHT)
+                        grid.addWidget(strip, row, col)
+                    strip.add(button)
+                else:
+                    grid.addWidget(button, row, col, Qt.AlignmentFlag.AlignLeft)
+                if name not in group.in_row or name in rows:
+                    row += 1
+                    if row == ROWS:
+                        col, row = col + 1, 0
             button.setToolButtonStyle(style if has_icon else Qt.ToolButtonStyle.ToolButtonTextOnly)
             button.setAutoRaise(True)
             if name in actions and actions[name].isCheckable():

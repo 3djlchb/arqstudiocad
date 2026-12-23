@@ -61,7 +61,7 @@ class BlockDefinitionDialog(QDialog):
         #: Why it closed: OK, or to pick on screen.
         self.action: BlockDialogAction = "ok"
 
-        self.name = Dropdown()
+        self.name = Dropdown("block_definition.name")
         self.name.setEditable(True)
         self.name.addItems(document.block_names)
         self.name.setCurrentText(state.name)
@@ -119,7 +119,7 @@ class BlockDefinitionDialog(QDialog):
         self.scale_uniformly.setChecked(state.scale_uniformly)
         self.explodable = QCheckBox(tr("Allow exploding"))
         self.explodable.setChecked(state.explodable)
-        self.units = Dropdown()
+        self.units = Dropdown("block_definition.units")
         for code in UNITS:
             self.units.addItem(units_name(code), code)
         self.units.setCurrentIndex(max(0, self.units.findData(state.units)))
