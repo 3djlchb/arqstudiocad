@@ -571,7 +571,9 @@ class NamePanel(QMenu):
                 self.commands[name] = button
                 continue
             control = entry()
-            fix_width(control, PANEL_CONTROL_WIDTH)
+            pressed = isinstance(control, QToolButton)
+            if not pressed:  # an icon that stays pressed keeps its own width
+                fix_width(control, PANEL_CONTROL_WIDTH)
             fix_height(control, ROW_HEIGHT)
             label = QLabel()
             label.setBuddy(control)
@@ -579,7 +581,8 @@ class NamePanel(QMenu):
             if ran is not None:
                 ran.connect(self.close)
             grid.addWidget(label, row, 0)
-            grid.addWidget(control, row, 1)
+            left = Qt.AlignmentFlag.AlignLeft if pressed else Qt.AlignmentFlag(0)
+            grid.addWidget(control, row, 1, left)
             explain(control, name)
             self.controls[name], self._labels[name] = control, label
         holder = QWidgetAction(self)

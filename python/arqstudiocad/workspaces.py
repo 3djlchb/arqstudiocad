@@ -611,7 +611,7 @@ CAD = Discipline(
                         *DIMENSION_CONTROLS,
                     ),
                     large=frozenset({"DIMLINEAR"}),
-                    control_widths=((DIMENSION_STYLE, 150), (DIMENSION_ASSOCIATIVE, 150)),
+                    control_widths=((DIMENSION_STYLE, 150),),
                     settings="DIMSTYLE",
                 ),
             ),

@@ -41,6 +41,8 @@ HOME_COMMANDS = {
     "DIMORDINATE": "icons_annotate",
     "DIMBASELINE": "icons_annotate",
     "DIMCONTINUE": "icons_annotate",
+    # The Associative switch's (ADR 0067 D4).
+    "DIMASSOC": "icons_annotate",
     "LAYER": "icons_layers",
     "INSERT": "icons_block",
     "BLOCK": "icons_block",

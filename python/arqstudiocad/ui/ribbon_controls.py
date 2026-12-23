@@ -16,7 +16,16 @@ import math
 from collections.abc import Callable, Mapping, MutableMapping
 from typing import Any
 
-from PySide6.QtCore import QModelIndex, QObject, QPersistentModelIndex, QPoint, QSize, Qt, Signal
+from PySide6.QtCore import (
+    QEvent,
+    QModelIndex,
+    QObject,
+    QPersistentModelIndex,
+    QPoint,
+    QSize,
+    Qt,
+    Signal,
+)
 from PySide6.QtGui import QKeyEvent, QPainter, QPalette, QStandardItemModel
 from PySide6.QtWidgets import (
     QComboBox,
@@ -53,10 +62,12 @@ from arqstudiocad.i18n import tr
 from arqstudiocad.session import Session
 from arqstudiocad.ui.app_style import Dropdown
 from arqstudiocad.ui.color_picker import ColorPickerDialog, color_name, remember_color
+from arqstudiocad.ui.command_icons import SMALL_ICON, command_icon
 from arqstudiocad.ui.event_bridge import QtEventBridge
 from arqstudiocad.ui.layers_panel import LINEWEIGHTS, lineweight_label, quick_color_choices, swatch
 from arqstudiocad.ui.linetype_manager_dialog import current_text
 from arqstudiocad.ui.number_format import format_number, parse_number
+from arqstudiocad.ui.panel_style import toggle_focus_style
 from arqstudiocad.ui.ribbon import ControlFactory
 from arqstudiocad.ui.viewport_menus import style_icon
 from arqstudiocad.workspaces import (
@@ -1033,7 +1044,8 @@ class DimensionStyleControl(_CurrentControl):
 
 class DimensionAssociativeControl(QToolButton):
     """Whether new dimensions follow what they measure (DIMASSOC 2) or not
-    (1), as AutoCAD's Annotate tab switches it; one undo step."""
+    (1), as AutoCAD's Annotate tab switches it; one undo step. An icon
+    that stays pressed while they do (ADR 0067 D1)."""
 
     def __init__(
         self, session: Session, events: QtEventBridge, parent: QWidget | None = None
@@ -1043,11 +1055,24 @@ class DimensionAssociativeControl(QToolButton):
         self.setObjectName("ribbon_dimension_associative")
         self.setCheckable(True)
         self.setAutoRaise(True)
-        self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        self.setIconSize(QSize(SMALL_ICON, SMALL_ICON))
+        # Pressed as the ribbon's other switches show it.
+        self.setStyleSheet(toggle_focus_style())
         self.clicked.connect(self._on_clicked)
         events.active_document_changed.connect(self.refresh)
         events.document_changed.connect(self.refresh)
+        self._themed()
         self.retranslate()
+
+    def _themed(self) -> None:
+        dark = self.palette().window().color().lightness() < 128
+        self.setIcon(command_icon("DIMASSOC", "dark" if dark else "light"))
+
+    def changeEvent(self, event: QEvent) -> None:  # noqa: N802 (Qt's name)
+        if event.type() in (QEvent.Type.PaletteChange, QEvent.Type.ApplicationPaletteChange):
+            self._themed()
+        super().changeEvent(event)
 
     def title(self) -> str:
         return tr("Associative")
