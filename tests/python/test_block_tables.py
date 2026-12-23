@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QApplication, QDialog
 from pytestqt.qtbot import QtBot
 from test_budget_panel import furnish
 from test_commands import Harness, harness
-from test_insert_table_dialog import START, opened, said
+from test_insert_table_dialog import START, opened, said, two_styles
 from test_point_input import mouse
 from test_table_editor import Key, Sheet
 from ui_fakes import QuietUi
@@ -26,7 +26,7 @@ from arqstudiocad.budget import Budget, BudgetRow, budget_of
 from arqstudiocad.core import CadApplication, CadBlockData, CadBlockTable, CadDocument, CadError
 from arqstudiocad.events import CommandFinished
 from arqstudiocad.i18n import set_language
-from arqstudiocad.ui.block_data_dialog import BlockDataDialog
+from arqstudiocad.ui.block_data_dialog import BlockDataDialog, edit_block_data
 from arqstudiocad.ui.overlay import Stroke
 from arqstudiocad.ui.table_editor import cell_hold_message
 from arqstudiocad.ui.table_preview import MARGIN
@@ -197,11 +197,12 @@ def test_the_core_gives_back_how_a_table_is_made() -> None:
 
 def test_every_template_makes_its_table(spanish: None) -> None:
     document = furnished()
-    heads = {}
+    heads, kept = {}, {}
     for template in TEMPLATES:
         table, _ = document.add_block_table((0, 0), template_table(template))
         rows = rows_of(document, table)
         heads[rows[0][0]] = rows[1]
+        kept[template] = rows[2:]
     assert list(heads) == ["Presupuesto", "Simbolog\u00eda", "Cuadro de cantidades"]
     assert heads["Presupuesto"] == [
         "N.\u00ba",
@@ -219,6 +220,8 @@ def test_every_template_makes_its_table(spanish: None) -> None:
     ]
     assert heads["Simbolog\u00eda"] == ["S\u00edmbolo", "Descripci\u00f3n"]
     assert len(heads["Cuadro de cantidades"]) == 8
+    # A legend has the blocks and nothing else: no groups, sums or total.
+    assert len(kept["legend"]) == len(document.block_quantities)
     assert set(DATA) <= {*WIDTHS, "category", "subcategory"}
     # Its words are kept: they do not change with the language.
     set_language("en")
@@ -334,6 +337,19 @@ def test_table_places_one_that_follows_the_blocks() -> None:
     assert (ui.table_shown[-1].from_blocks, ui.table_shown[-1].template) == (True, "legend")
 
 
+def test_it_takes_the_table_style_chosen(tmp_path: Path) -> None:
+    h, _document, _ui = with_blocks(style="Plain")
+    document = h.session.open_document(two_styles(tmp_path))
+    furnish(document)
+    h.run("TABLE", "0,0")
+    document.add_block_table((0, 0), template_table("budget"), style="Plain")
+    document.add_block_table((0, 0), template_table("budget"), style="Standard")
+    chosen, plain, standard = (
+        document.table_grid(e.id).rows for e in document.get_entities() if e.kind == "ACAD_TABLE"
+    )
+    assert chosen == plain != standard
+
+
 def test_a_drawing_without_blocks_is_told() -> None:
     ui = QuietUi(table_dialog=[{"from_blocks": True}])
     h = harness(ui)
@@ -428,7 +444,7 @@ def test_what_is_no_datum_says_where_it_comes_from(blocks: Blocks) -> None:
     assert len({tied_message("A", field) for field in fields}) == 5
 
 
-def test_the_block_s_data_opens_at_the_datum(qtbot: QtBot) -> None:
+def test_the_block_s_data_opens_at_the_datum(qtbot: QtBot, monkeypatch: pytest.MonkeyPatch) -> None:
     dialog = BlockDataDialog(furnished(), "SILLA")
     qtbot.addWidget(dialog)
     dialog.show()
@@ -442,6 +458,16 @@ def test_the_block_s_data_opens_at_the_datum(qtbot: QtBot) -> None:
     dialog.go_to("")
     for field in DATA.values():
         dialog.go_to(field)
+    seen = []
+
+    def shown(opened: BlockDataDialog) -> int:
+        seen.append(opened.material.selectedText())
+        return 0
+
+    monkeypatch.setattr(BlockDataDialog, "exec", shown)
+    for field in ("material", ""):
+        edit_block_data(furnished(), "SILLA", None, field)
+    assert seen == [dialog.material.text(), ""]
 
 
 @pytest.mark.parametrize("name", ["table.dwg", "table.dxf"])
