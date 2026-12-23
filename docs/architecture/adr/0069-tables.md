@@ -1,6 +1,6 @@
 # 0069. Tables
 
-Date: 2026-12-23 · Status: Proposed (the maintainer's choices, 2026-12-22 and 2026-12-23: the milestone, the order, editing in the drawing, the contextual tab, the four extras, the spreadsheet's ways, subtotals, predefined designs, the function library, the Table Editor tab and conditional formatting) · Milestone 04.18 · Builds on [0059](0059-dimensions.md) D2 (our own generator makes an object's anonymous block), [0022](0022-text-entities.md) (texts and their wrapping), [0023](0023-blocks.md) (blocks, the contextual ribbon tab), [0028](0028-budget-table.md) D1 (the budget as a table of the drawing, left for later), [0045](0045-producer-compatibility.md) (written as AutoCAD and ProgeCAD both read) and [0017](0017-dwg-dxf-engine-strategy.md) D5 (keep what is not understood)
+Date: 2026-12-23 · Status: Proposed (the maintainer's choices, 2026-12-22 and 2026-12-23: the milestone, the order, editing in the drawing, the contextual tab, the four extras, the spreadsheet's ways, subtotals, predefined designs, the function library, the Table Editor tab, conditional formatting and the tables made from the drawing's blocks) · Milestone 04.18 · Builds on [0059](0059-dimensions.md) D2 (our own generator makes an object's anonymous block), [0022](0022-text-entities.md) (texts and their wrapping), [0023](0023-blocks.md) (blocks, the contextual ribbon tab), [0028](0028-budget-table.md) D1 (the budget as a table of the drawing, left for later), [0027](0027-block-data.md) (the data of a block), [0056](0056-parametric-engine-in-the-document.md) D2 (what depends on a change is made again inside it), [0045](0045-producer-compatibility.md) (written as AutoCAD and ProgeCAD both read) and [0017](0017-dwg-dxf-engine-strategy.md) D5 (keep what is not understood)
 
 ## Context
 
@@ -140,7 +140,8 @@ tables:
 - **TABLE** (`TABLA`), alias `TB`, opens AutoCAD's Insert Table dialog:
   - the table style, with a button to the style manager once it exists
     (D6);
-  - insert options: an empty table, or one from a file once D8 is made;
+  - insert options: an empty table, one from the drawing's blocks (D9), or
+    one from a file once D8 is made;
   - a preview of the table as it will be (the maintainer's choice,
     2026-12-23; AutoCAD's shows only the style): its columns, their width,
     its rows and their height, in proportion, with its size below. It
@@ -154,7 +155,9 @@ tables:
   - columns and their width, data rows and their height in lines;
   - the cell style of the first row, the second row and all others: Title,
     Header and Data by default;
-  - a total row at the end, once formulas are made (D7).
+  - a total row at the end, once formulas are made (D7);
+  - a first column that numbers the rows (`SERIAL`), once formulas are made
+    (D7).
 - **By a window,** the user gives the columns or their width, and the rows
   or their height. The window's size gives the other of each pair.
 - **-TABLE** asks AutoCAD's prompts, as TABLE does without an interface.
@@ -412,6 +415,15 @@ With them come texts in quotes, `&`, comparisons and percentages.
   Spanish `DISTINTO`, in Logical. It is true when two values are not equal,
   the same as `<>`, and does not look at capitals. Excel has only the sign,
   so a table exported there says `C3<>C4`.
+- **Running numbers,** asked for by the maintainer (2026-12-23) to know how
+  many items a table has: `SERIAL()`, in Spanish `CORRELATIVO`, in Lookup &
+  Reference. It gives how many cells of its column hold it, down to its own:
+  titles, headings and subtotals have none, and sorting, adding or removing
+  rows numbers them again. A row added beside a numbered one takes it. It is
+  no amount: AutoSum and the mean leave it out, and Subtotals does not
+  propose its column. AutoSum's list has *Number Rows*, which writes it in
+  the cells selected, or from one empty cell down. Exported to Excel, it is
+  its value.
 - **Names:** Excel's. A drawing keeps the English one; the interface shows
   and accepts the user's language too. The descriptions are ours.
 - **The same results as Excel's.** Each function is tested against values
@@ -454,21 +466,94 @@ With them come texts in quotes, `&`, comparisons and percentages.
   from outside: limits on its size, rows and columns are set, and nothing
   in it is run.
 
-### D9 — The budget as a table
+### D9 — Tables made from the drawing's blocks
 
-The Budget panel, and `TABLE`'s insert options, insert the budget (ADR
-0028) as a table of the drawing: its groups, subtotals and totals, one
-per currency, with the columns chosen. It is a picture of the budget when
-it is made. A command makes it again from the drawing as it is now, and
-keeps the table's place, style and widths.
+The maintainer asked for it on 2026-12-23, for budgets and for the symbol
+legends of the drawings, and approved its mockup the same day (the canvas
+board *Tabla-insertar*), to try it in `main` and improve it from there. It
+replaces the first idea of this ADR, a picture of the budget that a command
+made again.
+
+- **What it is.** A table with a row for each block placed in model space,
+  with its picture, its data (ADR 0027) and its quantity. The quantity is
+  the budget's (ADR 0028): nested references count.
+- **It is live.** The table is made again inside the change that touches
+  what it shows (ADR 0056 D2): a reference placed, copied or erased, a
+  block's data, its drawing or its name, or the currencies. A new block
+  enters by itself, and one with no references left goes out. It is the
+  same undo step as the change.
+- **Templates:**
+  - *Budget:* number, item, picture, code, type, model, material, supplier,
+    unit, quantity, unit cost and amount;
+  - *Legend:* picture and type;
+  - *Quantities:* number, picture, code, type, model, material, unit and
+    quantity;
+  - the user's own, saved from the window below, on this computer.
+- **The fields** are the block's data: code, name, category, subcategory,
+  type, model, material, supplier and unit cost; and the table's own: number,
+  item, picture, unit, quantity and amount. Besides, columns of free text.
+- **Two ways of numbering.** *Number* runs 1, 2, 3… over every block, so
+  the last one says how many there are. *Item* follows the budget: 1 a
+  category, 1.1 a subcategory, 1.1.1 a block. A block without a cost has no
+  item, as in the budget.
+- **Its rows** go by category and subcategory, by category, subcategory,
+  material or supplier alone, or with no groups. Within a group they go by
+  type, code, quantity, cost, or by hand. Group headings, subtotals and the
+  total can be left out. Amounts are never added across currencies: a
+  subtotal or a total has a row for each. Blocks without a cost go apart at
+  the end, with the others, or are left out.
+- **The same numbers as the Budget panel.** Its template gives the panel's
+  groups, order, numbers, amounts and totals; a test compares them.
+- **Configure Block Table,** a window that opens from a gear beside the
+  option in Insert Table, and from the table's own tab:
+  - a tick for each field, all in sight, those of the block and those of the
+    table apart. A field ticked enters where it belongs;
+  - the table itself as preview, where fields, rows and groups are dragged
+    to their place. A click on a picture chooses another block for the row;
+  - the heading and width of a field, the height and turn of the pictures,
+    the categories shown, and the rows taken out, which can be put back.
+- **Choosing a block:** a search box that lists the blocks and finds any
+  word in any of their data, accents and capitals ignored; four filters,
+  category, subcategory, material and supplier, each with only what the
+  others leave; and the blocks' pictures. It opens among the blocks like the
+  one there is. A click shows the block and its data in the table at once,
+  with the window still open; Cancel puts back what there was. A block that
+  has its row already is refused.
+- **A cell made from a block is changed in the block.** A double click on it
+  opens that datum in the block's data; on a picture, the choice of a block;
+  on a quantity, it says where it comes from.
+- **What the user adds stays.** Free columns and rows added by hand are
+  written as any cell. A row goes along with the one it followed, and its
+  amount is in the subtotal. Texts of the title and of the column headings,
+  widths, heights and formats are the user's too.
+- **The key is the block's name,** never its code: a code is optional, and
+  other programs can repeat one (ADR 0027 D9). Renaming a block renames it
+  in the table.
+- **How it is kept.** The cells hold their values and pictures, so AutoCAD
+  and ProgeCAD show the table whole. What makes it live goes in an XRECORD
+  of the table's extension dictionary, `ARQSTUDIOCAD_BLOCKTABLE`: a format
+  version, then name–value pairs, as the block data's; pairs a version does
+  not know are kept. It holds the configuration, which block each row is,
+  which field each column is, and the words the table writes (*Subtotal*,
+  *Total*), in the language it was made in.
+- **Changed by another program,** its rows or columns may no longer be the
+  ones recorded. Then it stops being live and stays as it is: nothing the
+  user wrote elsewhere is lost. Opening a drawing changes nothing.
 
 ### D10 — Blocks in cells
 
-A cell can hold a block of the drawing, as AutoCAD's: its scale or fitted
-to the cell, its rotation and alignment. The values of a block's
-attributes are kept and shown; editing them waits for attributes (04.10).
-A cell with several contents is kept as read and drawn from its stored
-block.
+- A cell can hold a block of the drawing, as AutoCAD's: fitted to the cell,
+  within its margins, or at a scale; with its turn and its alignment.
+- The generator (D2) draws it as a reference of the block in the table's
+  own block, so it is the block as it is now, not a copy.
+- **In any table,** once formulas are made (D7), a cell can also hold a
+  block tied to the drawing, and the cells beside it its data: `BLOCK("name")`,
+  `BLOCK.DATA(cell;"Material")` and `BLOCK.COUNT(cell)`, in Spanish `BLOQUE`,
+  `BLOQUE.DATO` and `BLOQUE.CANT`. The choice of a block and the list of data
+  are in the group *Blocks* of the Table Editor tab.
+- The values of a block's attributes are kept and shown; editing them waits
+  for attributes (04.10). A cell with several contents is kept as read and
+  drawn from its stored block.
 
 ### D11 — What waits
 
@@ -534,10 +619,21 @@ proposed here.
 7. **Formulas** (D7): 7a, the evaluator, the formulas AutoCAD understands
    and AutoSum; 7b, the total row and Subtotals; 7c, the function library.
 8. **Excel and CSV** (D8).
-9. **The budget as a table** (D9).
-10. **Blocks in cells** (D10).
+9. **The budget as a table** (D9): now 4b and 4c.
+10. **Blocks in cells** (D10): now 4b, 4c and 7c.
 11. **Conditional formatting** (D13). It needs the evaluator (7a), and can
     come at any time after it.
+
+**Tables made from blocks go before 5** (the maintainer, 2026-12-23, to try
+them soon). They need no formulas. Their deliveries:
+
+- **4b.** A block in a cell (D10) and the live table (D9), with the three
+  templates in Insert Table;
+- **4c.** Configure Block Table and the choice of a block;
+- **7c** brings the functions `BLOCK`, `BLOCK.DATA`, `BLOCK.COUNT` and
+  `SERIAL` for any table.
+
+They replace 9 and 10.
 
 From delivery 3 on, a table made here is opened in ProgeCAD, on the
 Windows laptop, before its delivery is taken as done.
@@ -587,5 +683,8 @@ reference. A rule gives a format to the cells of a range that meet it.
   the reference machine.
 - The generator is a second one beside the dimensions'. What they share,
   replacing an anonymous block in a change, becomes one piece of code.
+- A change that touches a block counts the drawing's references again when a
+  table is made from them. Its cost is measured with a large drawing; a
+  drawing with no such table pays nothing.
 - The milestone has more deliveries than any other of phase 04 besides
   dimensions. The first release waits for it.
