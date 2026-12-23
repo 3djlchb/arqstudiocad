@@ -1,6 +1,6 @@
 # 0069. Tables
 
-Date: 2026-12-23 · Status: Proposed (the maintainer's choices, 2026-12-22 and 2026-12-23: the milestone, the order, editing in the drawing, the contextual tab, the four extras) · Milestone 04.18 · Builds on [0059](0059-dimensions.md) D2 (our own generator makes an object's anonymous block), [0022](0022-text-entities.md) (texts and their wrapping), [0023](0023-blocks.md) (blocks, the contextual ribbon tab), [0028](0028-budget-table.md) D1 (the budget as a table of the drawing, left for later), [0045](0045-producer-compatibility.md) (written as AutoCAD and ProgeCAD both read) and [0017](0017-dwg-dxf-engine-strategy.md) D5 (keep what is not understood)
+Date: 2026-12-23 · Status: Proposed (the maintainer's choices, 2026-12-22 and 2026-12-23: the milestone, the order, editing in the drawing, the contextual tab, the four extras, the spreadsheet's ways, subtotals and predefined designs) · Milestone 04.18 · Builds on [0059](0059-dimensions.md) D2 (our own generator makes an object's anonymous block), [0022](0022-text-entities.md) (texts and their wrapping), [0023](0023-blocks.md) (blocks, the contextual ribbon tab), [0028](0028-budget-table.md) D1 (the budget as a table of the drawing, left for later), [0045](0045-producer-compatibility.md) (written as AutoCAD and ProgeCAD both read) and [0017](0017-dwg-dxf-engine-strategy.md) D5 (keep what is not understood)
 
 ## Context
 
@@ -104,10 +104,15 @@ stays the codec's.
     its rows and their height, in proportion, with its size below. It
     follows each change. With a window, what the window decides is said to
     be left to it;
+  - the predefined designs and their options (D6), once they are made. The
+    options are at the left; at the right the designs are above the
+    preview, which gets the most room (the maintainer's choice,
+    2026-12-23);
   - insertion behavior: a point, or a window;
   - columns and their width, data rows and their height in lines;
   - the cell style of the first row, the second row and all others: Title,
-    Header and Data by default.
+    Header and Data by default;
+  - a total row at the end, once formulas are made (D7).
 - **By a window,** the user gives the columns or their width, and the rows
   or their height. The window's size gives the other of each pair.
 - **-TABLE** asks AutoCAD's prompts, as TABLE does without an interface.
@@ -129,7 +134,10 @@ The maintainer chose this on 2026-12-23. A double click in a cell, or
 - Enter goes to the cell below, Alt+Enter starts a new line in the cell;
 - the arrows move inside the text, and to the next cell past its ends;
 - Esc leaves the cell as it was; a click outside ends the edit;
-- with a cell selected, typing replaces what it holds.
+- with a cell selected, typing replaces what it holds, and F2 or a double
+  click edits it;
+- with a cell selected and not being edited, the arrows go from cell to
+  cell, and with Shift they extend the selection.
 
 **Each cell written is one undo step.** The text is plain, several lines
 if needed. A cell whose text has formatting codes keeps them: it is shown
@@ -152,13 +160,24 @@ the command line use elsewhere belong to the editor while it is open.
   - merge (all, by row, by column) and unmerge;
   - alignment, fill, borders, cell style, match cell;
   - lock and unlock.
+- **As a spreadsheet** (the maintainer's choice, 2026-12-23: a table behaves
+  as Excel's):
+  - the fill handle and Ctrl+D copy a cell over its neighbors;
+  - Ctrl+C, Ctrl+X and Ctrl+V work on blocks of cells, and with Excel in
+    both directions, as text separated by tabs. Pasting past the last row
+    adds rows;
+  - the data rows are sorted by a column, up or down. A table with
+    subtotals is not sorted: the command line says to remove them first;
+  - the status bar shows the sum, average and count of the cells
+    selected.
+- Excel's filters are left out: a table of a drawing shows all its rows.
 - **Properties** shows and edits the table (style, rows, columns, size),
   or the selected cells (width, height, alignment, fill, margins, text
   style, height, color and rotation, contents).
 - **Grips:** the insertion point moves the table. The grips on the first
   row and the first column change a column's width or a row's height, and
   the corner's the whole table. A selected cell's grips change its row or
-  column.
+  column. A double click on a column's grip fits it to its text.
 - Deleting every row or column is refused; ERASE erases the table.
 
 ### D6 — The Table Style manager
@@ -172,6 +191,32 @@ current style is the drawing's CTABLESTYLE.
 
 A starting table inside a style is kept as read, and is not offered.
 
+**Predefined designs** (the maintainer's request, 2026-12-23, with Excel's
+gallery as the reference). The application brings its own, in three groups,
+Light, Medium and Dark, each a family of looks in seven colors:
+
+- **Where they are shown:** the Insert Table dialog, and a contextual Table
+  Design tab beside Table Cell, whose list opens into the whole gallery.
+  Pointing at a design shows it on the table; a click applies it.
+- **A design is a table style.** It is added to the drawing when it is
+  first used, never before, so a drawing carries only those it needs.
+  Other programs see an ordinary style.
+- **Options:** header, banded rows, banded columns, first column, last
+  column and total row, each on or off for the table.
+- **Bands:** AutoCAD's table styles have none. A design's bands, totals and
+  marked columns are cell styles of its own, given to the cells they
+  concern. Ours gives them again when rows are added, deleted or sorted;
+  another program keeps them as they are. If ProgeCAD does not show such
+  cell styles, the cells get the same look as overrides.
+- **Legible on any background:** where a design fills some rows, it fills
+  the ones between them too, in white. Its texts then read the same on a
+  dark screen and on paper.
+- **One's own:** the color of a design can be changed, and the result kept
+  among "My designs", which are the user's, for every drawing. Fill, text
+  color and alignment given to a cell are kept over the design.
+- The looks are ours, drawn for the application. None is copied from
+  Excel.
+
 ### D7 — Formulas
 
 As AutoCAD's: a cell starting with `=` is a formula.
@@ -182,6 +227,27 @@ As AutoCAD's: a cell starting with `=` is a formula.
 - a cell that cannot be calculated shows `####`, as AutoCAD's;
 - formulas are calculated again in the change that touches the table, in
   order. A cycle is an error in its cells, never a loop.
+
+**References follow.** When rows or columns are inserted, deleted, sorted,
+filled or pasted, a formula keeps pointing at the cells it meant, as a
+spreadsheet's. While a formula is written, a click or a drag on the table
+gives the cell or the range.
+
+**Totals and subtotals** (the maintainer's request, 2026-12-23):
+
+- **AutoSum** puts the sum, average or count of the numbers above, or at the
+  left when there are none above.
+- **A total row** is added at the end and removed. Its function can be
+  changed for each column.
+- **Subtotals**, as Excel's dialog: at each change in a column, with a
+  function, for the columns chosen, sorting first if asked, with a grand
+  total. Doing it again replaces those there are, and they can all be
+  removed.
+- **They are ordinary formulas** over ranges, such as
+  `=SUM(C3:C4,C6:C8)`, because AutoCAD has no subtotal function. The
+  grand total adds the data and not the subtotals. AutoCAD can calculate
+  them again; this is why only Sum, Average and Count are offered.
+- A row inserted inside a group joins its subtotal and the grand total.
 
 They are written as the fields AutoCAD writes, with their last value, so
 other programs show the same. The form is checked with ProgeCAD, since the
@@ -241,9 +307,13 @@ proposed here.
    3b, the dialog, its mockup approved first, the ribbon and the menu.
 4. **Writing in the cells** (D4).
 5. **Rows, columns and cells** (D5): the contextual tab, the menu, grips
-   and Properties; the tab's mockup and icons approved first.
-6. **The Table Style manager** (D6), its mockup approved first.
-7. **Formulas** (D7).
+   and Properties; the fill handle, copying and pasting with Excel, and
+   sorting; the tab's mockup and icons approved first.
+6. **The Table Style manager** (D6): 6a, the manager, its mockup approved
+   first; 6b, the predefined designs, in the dialog and in the Table Design
+   tab.
+7. **Formulas** (D7): 7a, the formulas and AutoSum; 7b, the total row and
+   Subtotals.
 8. **Excel and CSV** (D8).
 9. **The budget as a table** (D9).
 10. **Blocks in cells** (D10).
