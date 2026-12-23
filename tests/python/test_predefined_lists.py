@@ -702,3 +702,15 @@ def test_the_tab_comes_after_toolbars(qtbot: QtBot) -> None:
     assert titles == ["Ribbon Tabs", "Command Aliases", "Toolbars", "Predefined Lists"]
     assert dialog.pages.currentIndex() == 3
     assert dialog.choices().lists == {KEY: ListSettings(rows=8)}
+
+
+def test_the_preview_makes_room_for_its_scroll_bar_as_wide_as_it_is(
+    qtbot: QtBot, page: PredefinedListsPage
+) -> None:
+    # As the lists themselves: on macOS the bar is wider than the style says.
+    page.preview.list.verticalScrollBar().setStyleSheet("QScrollBar:vertical { width: 200px; }")
+    page.choose(["units.insertion"])
+    page.change(rows=6, width="longest")
+    shown = page.preview.list
+    qtbot.waitUntil(lambda: shown.verticalScrollBar().isVisible())
+    qtbot.waitUntil(lambda: shown.viewport().width() >= shown.sizeHintForColumn(0))
