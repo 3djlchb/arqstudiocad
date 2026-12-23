@@ -39,6 +39,41 @@ pub(crate) fn drawn_block<'a>(cad: &'a CadDocument, table: &Table) -> Option<&'a
     block_record(cad, table).filter(|r| cad.entities_in_block(&r.name).next().is_some())
 }
 
+/// Gives back whether a table has a title and a header, of its own, where
+/// the codec read from a DXF that the table says it but not what it says
+/// (rev f85baa0): a table says it only where its table style says otherwise.
+pub(crate) fn mend_label_rows(cad: &mut CadDocument) {
+    let unsaid = |table: &Table| {
+        table.legacy_style_override.as_ref().is_some_and(|own| {
+            own.flags & 1 != 0 && own.title_suppressed.is_none()
+                || own.flags & 2 != 0 && own.header_suppressed.is_none()
+        })
+    };
+    let found: Vec<(Handle, bool)> = cad
+        .entities()
+        .filter_map(|entity| match entity {
+            EntityType::Table(table) if unsaid(table) => {
+                let style = crate::table_scale::style_of(cad, table);
+                let title = style.is_none_or(|style| style.has_title_row());
+                Some((table.common.handle, title))
+            }
+            _ => None,
+        })
+        .collect();
+    for (h, title) in found {
+        if let Some(EntityType::Table(table)) = cad.get_entity_mut(h)
+            && let Some(own) = &mut table.legacy_style_override
+        {
+            if own.flags & 1 != 0 {
+                own.title_suppressed.get_or_insert(title);
+            }
+            if own.flags & 2 != 0 {
+                own.header_suppressed.get_or_insert(true);
+            }
+        }
+    }
+}
+
 /// Where a table is and which way it faces, in world coordinates.
 #[derive(Clone, Copy)]
 struct Frame {

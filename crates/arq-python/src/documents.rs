@@ -43,6 +43,45 @@ use crate::values::{
 
 /// A table's insertion, columns, column width, data rows and row lines.
 type FittedTable = ((f64, f64), usize, f64, usize, usize);
+/// A box, or the two ends of a line: x and y, x and y.
+type FourNumbers = (f64, f64, f64, f64);
+/// Where a cell's text goes: `table_sample`'s.
+type SampledCell = (&'static str, (f64, f64), u8, f64, f64, CadColor);
+/// What `table_sample` returns: the size, the fills, the borders, the texts.
+type SampledTable = (
+    (f64, f64),
+    Vec<(FourNumbers, CadColor)>,
+    Vec<(FourNumbers, CadColor, i16)>,
+    Vec<SampledCell>,
+);
+
+/// What Python calls a row's cell style.
+fn row_kind_name(kind: arq_core::RowKind) -> &'static str {
+    match kind {
+        arq_core::RowKind::Title => "title",
+        arq_core::RowKind::Header => "header",
+        arq_core::RowKind::Data => "data",
+    }
+}
+
+/// The cell styles of a table's first row, its second and the rest, by the
+/// names [`row_kind_name`] gives.
+pub(crate) fn row_kinds_of(names: [String; 3]) -> PyResult<[arq_core::RowKind; 3]> {
+    let mut kinds = [arq_core::RowKind::Data; 3];
+    for (kind, name) in kinds.iter_mut().zip(names) {
+        *kind = match name.as_str() {
+            "title" => arq_core::RowKind::Title,
+            "header" => arq_core::RowKind::Header,
+            "data" => arq_core::RowKind::Data,
+            _ => {
+                return Err(PyValueError::new_err(format!(
+                    "not a row's cell style: {name:?}"
+                )));
+            }
+        };
+    }
+    Ok(kinds)
+}
 type PyLinetypeComplex = (usize, String, String, String, f64, f64, String, f64, f64);
 type PyLinetypeDefinition = (String, String, Vec<f64>, Vec<PyLinetypeComplex>);
 
@@ -2904,10 +2943,12 @@ impl CadDocument {
     /// corner at `insertion`: `columns` columns `column_width` wide, and
     /// `data_rows` rows `row_lines` lines of text high under the title and
     /// the header its style gives it. `style` is a table style, or None for
-    /// the current one; `texts` what the cells say, by row from the first.
-    /// Returns its id.
+    /// the current one; `texts` what the cells say, by row from the first;
+    /// `row_kinds` the cell styles of the first row, the second and the rest,
+    /// each "title", "header" or "data" (two rows over the data ones then),
+    /// or None for those the table style gives. Returns its id.
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (insertion, columns, column_width, data_rows, row_lines = 1, style = None, texts = Vec::new()))]
+    #[pyo3(signature = (insertion, columns, column_width, data_rows, row_lines = 1, style = None, texts = Vec::new(), row_kinds = None))]
     fn add_table(
         &self,
         insertion: PyPoint,
@@ -2917,6 +2958,7 @@ impl CadDocument {
         row_lines: usize,
         style: Option<String>,
         texts: Vec<Vec<String>>,
+        row_kinds: Option<[String; 3]>,
     ) -> PyResult<(EntityId, CadChangeSet)> {
         let spec = TableSpec {
             insertion: insertion.0,
@@ -2926,6 +2968,7 @@ impl CadDocument {
             row_lines,
             style,
             texts,
+            row_kinds: row_kinds.map(row_kinds_of).transpose()?,
         };
         self.create(|cad| cad.add_table(&spec))
     }
@@ -2938,10 +2981,11 @@ impl CadDocument {
     /// The table that fills the window between two corners (TABLE's Specify
     /// window): `columns` sharing its width, or, with None, as many of
     /// `column_width` as fit; `data_rows` sharing its height, in whole lines
-    /// of text, or as many of `row_lines` as fit. Returns [`add_table`]'s
-    /// insertion, columns, column width, data rows and row lines.
+    /// of text, or as many of `row_lines` as fit; `row_kinds` as
+    /// [`add_table`]'s. Returns its insertion, columns, column width, data
+    /// rows and row lines.
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (first, second, columns, column_width, data_rows, row_lines = 1, style = None))]
+    #[pyo3(signature = (first, second, columns, column_width, data_rows, row_lines = 1, style = None, row_kinds = None))]
     fn table_in_window(
         &self,
         first: PyPoint,
@@ -2951,6 +2995,7 @@ impl CadDocument {
         data_rows: Option<usize>,
         row_lines: usize,
         style: Option<String>,
+        row_kinds: Option<[String; 3]>,
     ) -> PyResult<FittedTable> {
         let window = TableWindow {
             first: first.0,
@@ -2960,6 +3005,7 @@ impl CadDocument {
             data_rows,
             row_lines,
             style,
+            row_kinds: row_kinds.map(row_kinds_of).transpose()?,
         };
         let spec = self
             .read(|cad| cad.document().table_in_window(&window))?
@@ -2972,6 +3018,73 @@ impl CadDocument {
             spec.column_width,
             spec.data_rows,
             spec.row_lines,
+        ))
+    }
+
+    /// The cell styles a table style, or the current one, gives a table's
+    /// first row, its second and the rest: "title", "header" or "data".
+    #[pyo3(signature = (style = None))]
+    fn table_row_kinds(
+        &self,
+        style: Option<&str>,
+    ) -> PyResult<(&'static str, &'static str, &'static str)> {
+        let kinds = self
+            .read(|cad| cad.document().table_row_kinds(style))?
+            .map_err(CadError::from)
+            .py()?;
+        Ok(kinds.map(row_kind_name).into())
+    }
+
+    /// What the table [`add_table`] would make looks like, its cells empty,
+    /// in drawing units from its upper left corner, x to the right and y
+    /// down (the Insert Table dialog's preview): its width and height; the
+    /// filled cells, each its box and color; the borders, each its two ends,
+    /// color and lineweight in hundredths of a millimetre (negative for none
+    /// of its own); and where each cell's text goes: its row's cell style,
+    /// the anchor, which point of the text is there (1 to 9, as MTEXT's), how
+    /// wide it may be, its height and its color. A table of very many cells
+    /// gives only its outline. Changes nothing.
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (columns, column_width, data_rows, row_lines = 1, style = None, row_kinds = None))]
+    fn table_sample(
+        &self,
+        columns: usize,
+        column_width: f64,
+        data_rows: usize,
+        row_lines: usize,
+        style: Option<String>,
+        row_kinds: Option<[String; 3]>,
+    ) -> PyResult<SampledTable> {
+        let spec = TableSpec {
+            insertion: arq_geometry::Point2::new(0.0, 0.0).py()?,
+            columns,
+            column_width,
+            data_rows,
+            row_lines,
+            style,
+            texts: Vec::new(),
+            row_kinds: row_kinds.map(row_kinds_of).transpose()?,
+        };
+        let sample = self
+            .read(|cad| cad.document().table_sample(&spec))?
+            .map_err(CadError::from)
+            .py()?;
+        let fills = sample.fills.into_iter();
+        let lines = sample.lines.into_iter();
+        let texts = sample.texts.into_iter().map(|t| {
+            let kind = row_kind_name(t.kind);
+            let color = CadColor(t.color);
+            (kind, t.at, t.attachment, t.width, t.height, color)
+        });
+        Ok((
+            (sample.width, sample.height),
+            fills
+                .map(|(at, color)| (at.into(), CadColor(color)))
+                .collect(),
+            lines
+                .map(|(at, color, weight)| (at.into(), CadColor(color), weight))
+                .collect(),
+            texts.collect(),
         ))
     }
 

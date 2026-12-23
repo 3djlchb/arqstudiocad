@@ -101,7 +101,7 @@ pub use arq_document::{
 };
 pub use arq_document::{DependencyGraph, DependencyGraphError, DependencyNode};
 pub use arq_document::{DimensionStyleSettings, SamplePart};
-pub use arq_document::{TableSpec, TableWindow};
+pub use arq_document::{RowKind, SampleCell, TableSample, TableSpec, TableWindow};
 pub use arq_document::{Thumbnail, ThumbnailFormat};
 pub use arq_geometry::snap::{SnapKind, SnapPoint};
 pub use error::{CadError, CadResult};

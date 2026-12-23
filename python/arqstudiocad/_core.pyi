@@ -88,6 +88,9 @@ type _PathLike = str | PathLike[str]
 #: How a saved drawing's preview is drawn: background, view, visual style.
 type _PreviewLook = tuple[tuple[int, int, int], str, str]
 #: A dimension style's variable, by AutoCAD's name ("DIMTXT": 2.5).
+type _RowKind = Literal["title", "header", "data"]
+type _RowKinds = tuple[_RowKind, _RowKind, _RowKind]
+type _Box = tuple[float, float, float, float]
 type _DimStyleValue = float | int | bool | str | CadColor
 type _DimSampleLine = tuple[str, str, bool, list[tuple[float, float]]]
 type _DimSampleText = tuple[str, tuple[float, float], float, float]
@@ -980,6 +983,7 @@ class CadDocument:
         row_lines: int = 1,
         style: str | None = None,
         texts: Sequence[Sequence[str]] = ...,
+        row_kinds: _RowKinds | None = None,
     ) -> tuple[int, CadChangeSet]: ...
     def table_column_width(self) -> float: ...
     def table_in_window(
@@ -991,7 +995,23 @@ class CadDocument:
         data_rows: int | None,
         row_lines: int = 1,
         style: str | None = None,
+        row_kinds: _RowKinds | None = None,
     ) -> tuple[_Point, int, float, int, int]: ...
+    def table_row_kinds(self, style: str | None = None) -> _RowKinds: ...
+    def table_sample(
+        self,
+        columns: int,
+        column_width: float,
+        data_rows: int,
+        row_lines: int = 1,
+        style: str | None = None,
+        row_kinds: _RowKinds | None = None,
+    ) -> tuple[
+        tuple[float, float],
+        list[tuple[_Box, CadColor]],
+        list[tuple[_Box, CadColor, int]],
+        list[tuple[_RowKind, _Point, int, float, float, CadColor]],
+    ]: ...
     def create_layer(self, name: str) -> tuple[int, CadChangeSet]: ...
     def rename_layer(self, layer_id: int, name: str) -> CadChangeSet: ...
     def set_layer_color(self, layer_id: int, color: CadColor) -> CadChangeSet: ...
@@ -1610,6 +1630,7 @@ class CadView:
         row_lines: int = 1,
         style: str | None = None,
         corner: _PointLike | None = None,
+        row_kinds: _RowKinds | None = None,
     ) -> list[list[_Point]]: ...
     def dimension_outlines(
         self,
