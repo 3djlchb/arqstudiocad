@@ -1,6 +1,6 @@
 # 0069. Tables
 
-Date: 2026-12-23 · Status: Proposed (the maintainer's choices, 2026-12-22 and 2026-12-23: the milestone, the order, editing in the drawing, the contextual tab, the four extras, the spreadsheet's ways, subtotals and predefined designs) · Milestone 04.18 · Builds on [0059](0059-dimensions.md) D2 (our own generator makes an object's anonymous block), [0022](0022-text-entities.md) (texts and their wrapping), [0023](0023-blocks.md) (blocks, the contextual ribbon tab), [0028](0028-budget-table.md) D1 (the budget as a table of the drawing, left for later), [0045](0045-producer-compatibility.md) (written as AutoCAD and ProgeCAD both read) and [0017](0017-dwg-dxf-engine-strategy.md) D5 (keep what is not understood)
+Date: 2026-12-23 · Status: Proposed (the maintainer's choices, 2026-12-22 and 2026-12-23: the milestone, the order, editing in the drawing, the contextual tab, the four extras, the spreadsheet's ways, subtotals, predefined designs and the function library) · Milestone 04.18 · Builds on [0059](0059-dimensions.md) D2 (our own generator makes an object's anonymous block), [0022](0022-text-entities.md) (texts and their wrapping), [0023](0023-blocks.md) (blocks, the contextual ribbon tab), [0028](0028-budget-table.md) D1 (the budget as a table of the drawing, left for later), [0045](0045-producer-compatibility.md) (written as AutoCAD and ProgeCAD both read) and [0017](0017-dwg-dxf-engine-strategy.md) D5 (keep what is not understood)
 
 ## Context
 
@@ -249,9 +249,47 @@ gives the cell or the range.
   them again; this is why only Sum, Average and Count are offered.
 - A row inserted inside a group joins its subtotal and the grand total.
 
-They are written as the fields AutoCAD writes, with their last value, so
-other programs show the same. The form is checked with ProgeCAD, since the
-samples hold none. Other kinds of field are kept as read.
+**The function library** (the maintainer's request, 2026-12-23). Besides
+AutoCAD's three functions, a formula can use a closed list of about 120 of
+Excel's, in Excel's own groups: Financial, Logical, Text, Date & Time,
+Lookup & Reference, Math & Trig, Statistical, Engineering and Information.
+With them come texts in quotes, `&`, comparisons and percentages.
+
+- **Consulted in a Formulas tab,** beside Table Cell and Table Design, with
+  a button for each group, and from the `fx` button or Shift+F3. A window
+  lists the groups and their functions, and searches them by name, in either
+  language, or by what they do. Of each it shows what it does, its
+  arguments, an example with its result, and what AutoCAD will do with it.
+  It puts the function in the cell.
+- **While a formula is written,** the status line shows the open function
+  and the argument that comes now. *Show formulas* shows them in the cells
+  in place of their values.
+- **Names:** Excel's. A drawing keeps the English one; the interface shows
+  and accepts the user's language too. The descriptions are ours.
+- **The same results as Excel's.** Each function is tested against values
+  worked out outside the application, its errors included.
+- **Dates and times:** TODAY and NOW give the moment of the last
+  calculation. Opening a drawing calculates nothing, so it changes nothing.
+- **Left out:** functions that need a server or a cube, those that give
+  several cells at once, the random ones, and the names Excel keeps only for
+  compatibility.
+- **Our own evaluator,** in Rust and with no new dependency. It reads the
+  formula into a tree with a limit on its depth and size, and runs nothing
+  else.
+
+**How they are written.**
+
+- **A formula AutoCAD understands** (Sum, Average, Count, arithmetic and
+  cells) is written as the field AutoCAD writes, with its last value, so
+  other programs show the same. The form is checked with ProgeCAD, since
+  the samples hold none.
+- **Any other** is written as its last value, a plain text, and the formula
+  is kept beside it in the table's extension dictionary, under our name.
+  Other programs show the value and never calculate it. If the cell's text,
+  or the table's number of rows or columns, is no longer what ours wrote,
+  another program has changed it: what the drawing shows is what counts,
+  and the formula is no longer used.
+- Other kinds of field are kept as read.
 
 ### D8 — Excel and CSV
 
@@ -293,6 +331,19 @@ block.
 
 A drawing that has them keeps them (D2).
 
+**A Table Manager** also waits, for a milestone of its own (the
+maintainer's idea, 2026-12-23): a panel that gathers every table of the
+drawing, and tables that take data from one another, as those of a database.
+It is not designed here. So that it fits later:
+
+- the evaluator reads cells through one interface, which says which table a
+  cell is in, and not only its row and column;
+- the formula syntax keeps Excel's `Name!A1` free. Until then it is an
+  error, `####`;
+- what depends on what is worked out in the document's dependency graph
+  (ADR 0046, ADR 0056), which already crosses objects, and not inside each
+  table.
+
 ### D12 — Deliveries
 
 One pull request each, or two when one grows. Deliveries 2 to 6 are in the
@@ -312,8 +363,9 @@ proposed here.
 6. **The Table Style manager** (D6): 6a, the manager, its mockup approved
    first; 6b, the predefined designs, in the dialog and in the Table Design
    tab.
-7. **Formulas** (D7): 7a, the formulas and AutoSum; 7b, the total row and
-   Subtotals.
+7. **Formulas** (D7): 7a, the evaluator, the formulas AutoCAD understands
+   and AutoSum; 7b, the total row and Subtotals; 7c, the function library
+   and its Formulas tab.
 8. **Excel and CSV** (D8).
 9. **The budget as a table** (D9).
 10. **Blocks in cells** (D10).
