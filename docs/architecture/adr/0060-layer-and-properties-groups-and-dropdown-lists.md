@@ -141,10 +141,12 @@ as AutoCAD's:
   - `LAYCUR`: moves the objects selected to the current layer;
   - `LAYON` and `LAYTHW`: turn on and thaw every layer.
 
-  Each is one undo step. The Layers group shows the first six as small
-  buttons beside the layer list, in AutoCAD's places; the others are
-  typed, and reach the ribbon if it gets a slide-out later. Their icons
-  go through the icon review on the canvas first.
+  Each is one undo step. The Layers group shows six of them, `LAYOFF`,
+  `LAYISO`, `LAYFRZ`, `LAYLCK`, `LAYMCUR` and `LAYMCH`, as small buttons
+  in one row under the layer list, as wide as it *(maintainer,
+  2026-12-23; beside it before)*; the others are in the menu Format ›
+  Layer Tools with these, and reach the ribbon if it gets a slide-out
+  later. Their icons go through the icon review on the canvas first.
 
 ### D4 — Every dropdown shows 10 rows *(maintainer)*
 
