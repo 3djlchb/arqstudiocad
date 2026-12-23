@@ -4,7 +4,7 @@ a look shows in it at once, in Modify and in the manager."""
 import math
 
 import pytest
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QImage, QPainter
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QImage, QPainter, QPalette
 from pytestqt.qtbot import QtBot
 
 from arqstudiocad.core import CadApplication, CadColor, CadDocument
@@ -86,7 +86,13 @@ def test_a_value_changed_shows_at_once(
     assert picture(editor.preview) != before
 
 
-def test_each_part_is_drawn_in_its_own_color(editor: DimensionStyleEditor) -> None:
+@pytest.mark.parametrize("ground", ["#ffffff", "#1e1e20"])
+def test_each_part_is_drawn_in_its_own_color(editor: DimensionStyleEditor, ground: str) -> None:
+    # Both themes: an earlier test may have left either.
+    palette = editor.preview.palette()
+    palette.setColor(QPalette.ColorRole.Base, QColor(ground))
+    editor.preview.setPalette(palette)
+    editor.preview.zoom_button.hide()  # its icon has some of the orange
     editor.preview.setFixedSize(600, 460)
     own = accent(editor.preview.palette())
     # Thick lines: some pixels are the color whole, not blended.
