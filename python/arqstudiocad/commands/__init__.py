@@ -917,6 +917,13 @@ class CommandRunner:
         self._last: Command | None = None
         self._busy: Background | None = None
         self._helper: _PointHelper | None = None
+        #: Whether the running command's script is executing a step now. A
+        #: generator cannot be closed or resumed while it runs, so what
+        #: its own step brings about (closing the last drawing shows Start,
+        #: which cancels the command) waits in ``_after_step`` until the
+        #: step ends.
+        self._stepping = False
+        self._after_step: Callable[[], None] | None = None
 
     @property
     def bus(self) -> EventBus:
@@ -960,6 +967,11 @@ class CommandRunner:
         answer to the running command's prompt. An empty line with no
         command running repeats the last one, as Enter does in AutoCAD."""
         text = line.strip()
+        if self._stepping:
+            # Typed while the command's step still runs (a dialog's own
+            # event loop): it asks nothing yet.
+            log.warning("%r came while %s was working: ignored", text, self.active)
+            return
         if self._refuse_while_busy():
             return
         if self._command is None:
@@ -976,7 +988,11 @@ class CommandRunner:
         self._answer(text)
 
     def start(self, command: Command) -> None:
-        """Starts ``command``, cancelling any running one."""
+        """Starts ``command``, cancelling any running one; asked during a
+        step of the running one, once that step ends."""
+        if self._stepping:
+            self._after_step = lambda: self.start(command)
+            return
         if self._refuse_while_busy():
             return
         if self._command is not None:
@@ -996,6 +1012,11 @@ class CommandRunner:
         """Esc: stops the running command (not while it works in the
         background: that cannot be interrupted)."""
         if self._command is None or self._refuse_while_busy():
+            return
+        if self._stepping:
+            # Asked by what the command's own step does: once the step
+            # ends, if the command has not ended with it.
+            self._after_step = lambda: self.cancel(reason)
             return
         script, name = self._script, self._command.name
         self._clear()
@@ -1360,21 +1381,42 @@ class CommandRunner:
         """Runs the command to its next prompt, background work or end."""
         script = self._script
         assert script is not None
+        if self._stepping:
+            # An answer arriving while the step still runs (a dialog's own
+            # event loop): the script cannot take it now.
+            log.warning("an answer to %s came while it was working: ignored", self.active)
+            return
+        self._stepping = True
         try:
             step = resume(script)
         except StopIteration:
+            self._stepping = False
             name = self.active or ""
             self._clear()
             self.bus.publish(CommandFinished(name))
+            self._run_after_step()
             return
         except Exception as error:
+            self._stepping = False
             self._fail(error)
+            self._run_after_step()
+            return
+        self._stepping = False
+        if self._after_step is not None:
+            # Cancelled, or another command started, during the step.
+            self._run_after_step()
             return
         if isinstance(step, Background):
             self._run_background(step)
             return
         self._prompt = step
         self._show(step)
+
+    def _run_after_step(self) -> None:
+        """What was asked of the runner during the step just ended."""
+        after, self._after_step = self._after_step, None
+        if after is not None:
+            after()
 
     def _run_background(self, work: Background) -> None:
         self._busy = work

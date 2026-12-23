@@ -364,6 +364,122 @@ def test_an_empty_enter_still_ends_a_selection_and_an_optional_point() -> None:
     assert h.of(CommandCancelled) == []
 
 
+def stepping_harness() -> tuple[Harness, list[str]]:
+    """Commands whose own step asks the runner to cancel or start, as
+    closing the last drawing shows Start, which cancels the command
+    running: CLOSING ends in that step, KEEPING asks on, SWITCHING starts
+    ASK, as HANDING does as it ends and FAILING as it fails, TYPING and
+    POINTING answer themselves; ``log`` says what each did."""
+    log: list[str] = []
+    runner: list[CommandRunner] = []
+
+    def closing(ctx: CommandContext) -> CommandScript:
+        runner[0].cancel()
+        log.append("closing went on")
+        yield from ()
+
+    def keeping(ctx: CommandContext) -> CommandScript:
+        try:
+            runner[0].cancel()
+            log.append("keeping went on")
+            yield ctx.ask("Next")
+            log.append("keeping was answered")
+        finally:
+            log.append("keeping closed")
+
+    def switching(ctx: CommandContext) -> CommandScript:
+        runner[0].start(Command("ASK", asking))
+        log.append("switching went on")
+        yield ctx.ask("Never")
+
+    def typing(ctx: CommandContext) -> CommandScript:
+        runner[0].execute("too soon")
+        answer = yield ctx.ask("Say")
+        log.append(f"typing heard {answer}")
+
+    def handing(ctx: CommandContext) -> CommandScript:
+        runner[0].start(Command("ASK", asking))
+        yield from ()
+
+    def failing(ctx: CommandContext) -> CommandScript:
+        runner[0].start(Command("ASK", asking))
+        raise CommandCancelledError("failing gave up")
+        yield ctx.ask("Never")
+
+    def pointing(ctx: CommandContext) -> CommandScript:
+        first = yield ctx.point("First")
+        runner[0].answer_point((9.0, 9.0))
+        log.append(f"pointing heard {first}")
+        yield ctx.point("Again")
+
+    commands = [
+        Command(name, run)
+        for name, run in (
+            ("POINTING", pointing),
+            ("HANDING", handing),
+            ("FAILING", failing),
+            ("CLOSING", closing),
+            ("KEEPING", keeping),
+            ("SWITCHING", switching),
+            ("TYPING", typing),
+        )
+    ]
+    h = harness(registry=CommandRegistry([*commands, Command("ASK", asking)]))
+    runner.append(h.runner)
+    return h, log
+
+
+def test_a_cancel_asked_by_the_command_s_own_step_waits_for_the_step() -> None:
+    # A generator cannot be closed while it runs ("generator already
+    # executing"): CLOSE on the last drawing with Start open did that.
+    h, log = stepping_harness()
+    h.run("CLOSING")
+    assert log == ["closing went on"]
+    assert h.of(CommandFinished) == [CommandFinished("CLOSING")], "it ended in its step"
+    assert h.of(CommandCancelled) == [] and "*Cancel*" not in h.messages()
+    h.run("KEEPING")
+    assert log[1:] == ["keeping went on", "keeping closed"], "cancelled once the step ended"
+    assert h.of(CommandCancelled) == [CommandCancelled("KEEPING", "cancelled by the user")]
+    assert h.messages()[-1] == "*Cancel*"
+    assert h.runner.active is None and h.runner.prompt is None
+    assert "Next:" not in h.prompts(), "its next prompt never shown"
+
+
+def test_a_command_started_during_a_step_starts_once_the_step_ends() -> None:
+    h, log = stepping_harness()
+    h.run("SWITCHING")
+    assert log == ["switching went on"]
+    assert h.of(CommandCancelled) == [CommandCancelled("SWITCHING", "cancelled by the user")]
+    assert h.runner.active == "ASK"
+    assert h.of(CommandStarted)[-1] == CommandStarted("ASK")
+    assert "Never:" not in h.prompts()
+    h.runner.cancel()
+    h.run("HANDING")
+    assert h.of(CommandFinished)[-1] == CommandFinished("HANDING")
+    assert h.runner.active == "ASK", "started once HANDING ended"
+    h.runner.cancel()
+    h.run("FAILING")
+    assert h.messages()[-1] == "failing gave up"
+    assert h.runner.active == "ASK", "started once FAILING failed"
+
+
+def test_an_answer_during_a_step_is_not_sent_to_the_running_script(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    h, log = stepping_harness()
+    with caplog.at_level(logging.WARNING):
+        h.run("TYPING")
+    assert "'too soon' came while TYPING was working: ignored" in caplog.text
+    assert h.runner.active == "TYPING" and h.prompts()[-1] == "Say:"
+    h.run("now")
+    assert log == ["typing heard now"]
+    with caplog.at_level(logging.WARNING):
+        h.run("POINTING", "1,2")
+    assert "an answer to POINTING came while it was working" in caplog.text
+    assert log[-1] == "pointing heard (1.0, 2.0)", "the picked point not sent in its step"
+    assert h.prompts()[-1] == "Again:"
+
+
 def test_enter_repeats_the_last_command_and_esc_cancels() -> None:
     h = harness(registry=CommandRegistry([Command("ASK", asking)]))
     h.run("")  # nothing yet: nothing happens
