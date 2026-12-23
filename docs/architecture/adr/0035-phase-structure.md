@@ -75,6 +75,10 @@ to 04.6; then come 04.7 Text fonts, 04.8 Missing fonts, 04.9 Leaders,
 04.17 REGEN; the first release is 04.18, its exit criterion below
 unchanged.
 
+*Amended 2026-12-23 (maintainer):* 04.18 is Tables
+([ADR 0069](0069-tables.md)); the first release is 04.19, its exit
+criterion below unchanged.
+
 Its exit criterion, beyond master plan §14:
 
 - OpenGL drawing black on the Intel UHD 630 fixed, or excluded with the
