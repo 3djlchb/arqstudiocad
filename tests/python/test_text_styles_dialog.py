@@ -12,10 +12,12 @@ from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 from ribbon_groups import ribbon_groups
 from test_commands import FakeUi, harness
+from test_dimension_preview import borrowing, families
 from ui_fakes import QuietUi
 
 from arqstudiocad.core import CadApplication, CadChangeSet, CadDocument
 from arqstudiocad.events import CommandCancelled
+from arqstudiocad.ui import text_styles_dialog
 from arqstudiocad.ui.main_window import MainWindow
 from arqstudiocad.ui.text_styles_dialog import (
     SHX,
@@ -296,3 +298,27 @@ def test_the_preview_takes_the_themes_colors_and_is_centred(qtbot: QtBot) -> Non
     ]
     assert abs((rows[0] + rows[-1]) / 2 - image.height() / 2) < 2
     assert rows[-1] - rows[0] > image.height() * 0.3
+
+
+@pytest.mark.parametrize("which", ["first", "borrowing"])
+def test_the_height_is_marked_as_tall_as_the_capitals(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch, which: str
+) -> None:
+    family = next(iter(families()), None) if which == "first" else borrowing()
+    if family is None:
+        pytest.skip("no such font here")
+    monkeypatch.setattr(text_styles_dialog, "SAMPLE", "H")
+    preview = Preview()
+    qtbot.addWidget(preview)
+    preview.resize(300, 120)
+    preview.show_style(family, 1.0, 0.0, 2.5)
+    image = preview.grab().toImage()
+    mark, letters = set(), set()
+    for x in range(3, image.width() - 3):
+        for y in range(3, image.height() - 3):
+            color = image.pixelColor(x, y)
+            if color.hslSaturation() > 100:
+                mark.add(y)
+            elif x > 100 and abs(color.lightness() - image.pixelColor(5, 5).lightness()) > 60:
+                letters.add(y)
+    assert abs(min(mark) - min(letters)) <= 2 and abs(max(mark) - max(letters)) <= 2
