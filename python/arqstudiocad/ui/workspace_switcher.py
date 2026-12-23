@@ -18,6 +18,7 @@ from PySide6.QtWidgets import QMainWindow, QMenu, QToolBar, QToolButton
 from arqstudiocad.i18n import tr
 from arqstudiocad.ui.command_icons import SMALL_ICON
 from arqstudiocad.ui.help_popup import explain_action
+from arqstudiocad.ui.interface_font import section
 from arqstudiocad.ui.ribbon import (
     CommandDragged,
     ControlFactory,
@@ -426,6 +427,7 @@ class WorkspaceSwitcher:
         for data in discipline.toolbars:
             toolbar = QToolBar(self._window)
             toolbar.setObjectName(f"toolbar_{discipline.name}_{data.name}")
+            section(toolbar, "ribbon")
             # AutoCAD's classic toolbars: small icons (maintainer, 2026-12-07).
             toolbar.setIconSize(QSize(SMALL_ICON, SMALL_ICON))
             self._fill(toolbar, self.shown_items(discipline, data.name))

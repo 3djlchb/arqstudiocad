@@ -35,6 +35,7 @@ from arqstudiocad.i18n import tr
 from arqstudiocad.session import NavigationDisplay
 from arqstudiocad.ui.app_style import Dropdown
 from arqstudiocad.ui.help_popup import explain
+from arqstudiocad.ui.interface_font import section
 
 #: The view panel's views: orthographic in a 3 x 2 grid, isometric in 2 x 2.
 ORTHOGRAPHIC = ("top", "bottom", "left", "right", "front", "back")
@@ -144,6 +145,7 @@ class ViewPanel(QMenu):
         named: str | None = None,
     ) -> None:
         super().__init__(parent)
+        section(self, "menus")
         self.show_state(current, named_views, named)
 
     def show_state(
@@ -509,6 +511,7 @@ class LayoutsPanel(QMenu):
 
     def __init__(self, current: str | None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        section(self, "menus")
         body = QWidget(self)
         layout = QVBoxLayout(body)
         layout.setContentsMargins(8, 8, 8, 8)

@@ -414,7 +414,9 @@ class RecentDrawings(QListWidget):
     def columns(self, width: int) -> list[tuple[int, int]]:
         """The list's columns in ``width``, each its start and width: the
         picture, the name, the date, the type, the size."""
-        size_width, type_width, date_width = grown(SIZE), grown(TYPE), grown(DATE)
+        size_width, type_width, date_width = (
+            grown(width, "start_page") for width in (SIZE, TYPE, DATE)
+        )
         size = width - END - size_width
         kind = size - SPACE - type_width
         date = kind - SPACE - date_width

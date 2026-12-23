@@ -68,6 +68,7 @@ from PySide6.QtWidgets import (
 from arqstudiocad.i18n import tr
 from arqstudiocad.recent_files import same_file
 from arqstudiocad.ui.app_style import Dropdown
+from arqstudiocad.ui.interface_font import relative, section, section_font
 from arqstudiocad.ui.previews import Previews
 from arqstudiocad.ui.recent_menu import RecentFilesMenu
 from arqstudiocad.ui.start_page_files import corner_color, file_size_text, pin_icon
@@ -216,6 +217,7 @@ class RecentPeek(QFrame):
 
     def __init__(self, panel: "RecentFilesPanel") -> None:
         super().__init__(panel, Qt.WindowType.ToolTip)
+        section(self, "ribbon")
         self.setObjectName("recent_peek")
         self.setStyleSheet("#recent_peek { border: 1px solid palette(mid); }")
         self.setFixedWidth(PEEK_WIDTH)
@@ -343,9 +345,7 @@ class RecentRow(QWidget):
         font.setStrikeOut(not found)
         self.name.setFont(font)
         self.folder = ElidedLabel(folder_text(path))
-        small = self.folder.font()
-        small.setPointSizeF(max(6.0, small.pointSizeF() * 0.85))
-        self.folder.setFont(small)
+        relative(self.folder, 0.85, least=6, name="ribbon")
         self.folder.setForegroundRole(QPalette.ColorRole.PlaceholderText)
         words = QVBoxLayout()
         words.setContentsMargins(0, 0, 0, 0)
@@ -359,7 +359,7 @@ class RecentRow(QWidget):
         self.date = QLabel(
             tr("not found") if modified is None else last_used_text(panel.recent, path, modified)
         )
-        self.date.setFont(small)
+        relative(self.date, 0.85, least=6, name="ribbon")
         self._missing = modified is None
         pinned = panel.recent.recent.is_pinned(path)
         self._pinned, self._pins = pinned, panel.pins
@@ -793,7 +793,7 @@ class RecentFilesPanel(QFrame):
     def _heading(self, text: str) -> None:
         item = QListWidgetItem(text.upper())
         item.setFlags(Qt.ItemFlag.NoItemFlags)
-        font = item.font()
+        font = section_font("ribbon")
         font.setPointSizeF(max(6.0, font.pointSizeF() * 0.8))
         font.setWeight(QFont.Weight.DemiBold)
         item.setFont(font)
@@ -805,10 +805,11 @@ class RecentFilesPanel(QFrame):
         item.setData(PATH_ROLE, path)
         widget = RecentRow(self, path, number)
         widget.entered.connect(lambda: self.show_peek(path))
-        item.setSizeHint(QSize(0, max(ROW_HEIGHT, widget.sizeHint().height())))
         item.setData(Qt.ItemDataRole.AccessibleTextRole, str(path))
         self.rows.addItem(item)
         self.rows.setItemWidget(item, widget)
+        # There, in the list's font.
+        item.setSizeHint(QSize(0, max(ROW_HEIGHT, widget.sizeHint().height())))
 
     def _searched(self, _text: str) -> None:
         self.hide_peek()
@@ -936,6 +937,7 @@ class RecentFilesPopup(QMenu):
     ) -> None:
         super().__init__(parent)
         self.setObjectName("recent_files_popup")
+        section(self, "ribbon")
         self.panel = RecentFilesPanel(recent, settings, self, previews)
         self.panel.done.connect(self.close)
         self._holder = QWidgetAction(self)

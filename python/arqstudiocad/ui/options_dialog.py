@@ -11,18 +11,18 @@ does), Drafting (AutoSnap's marker, magnet, tooltip and aperture) and
 Selection (the pick box's size).
 """
 
+import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, fields, replace
 from functools import partial
 from typing import Any, Literal
 
 from PySide6.QtCore import QEvent, QSettings, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QKeySequence, QPalette, QShortcut
+from PySide6.QtGui import QColor, QFont, QKeySequence, QPalette, QShortcut
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
-    QDoubleSpinBox,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
@@ -35,7 +35,6 @@ from PySide6.QtWidgets import (
     QSlider,
     QSpinBox,
     QStackedWidget,
-    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -59,10 +58,18 @@ from arqstudiocad.ui.crosshair import (
     CrosshairType,
     crosshair_color,
 )
+from arqstudiocad.ui.font_sections import (
+    FoldButton,
+    FontSections,
+    SizeBox,
+    choose_family,
+    font_families,
+)
 from arqstudiocad.ui.interface_font import (
+    FONT_SECTIONS,
     FONT_SIZES,
-    FONT_STEP,
     InterfaceFont,
+    SectionFont,
     fix_width,
     points,
     relative,
@@ -167,6 +174,8 @@ class Options:
     #: and its size in points, 0 for automatic, by the monitor.
     font_family: str = ""
     font_size: float = 0.0
+    #: The sections with a font of their own.
+    font_sections: tuple[SectionFont, ...] = ()
 
     @property
     def crosshair(self) -> Crosshair:
@@ -199,7 +208,7 @@ SECTIONS: dict[str, tuple[str, ...]] = {
         "lineweight_default",
         "lineweight_scale",
     ),
-    "font": ("font_family", "font_size"),
+    "font": ("font_family", "font_size", "font_sections"),
     "user_preferences": (
         "zoom_wheel_reversed",
         "zoom_factor",
@@ -264,6 +273,26 @@ def section_title(key: str) -> str:
     }[key]
 
 
+def section_fonts(saved: object) -> tuple[SectionFont, ...] | None:
+    """The sections' fonts kept as ``saved``: what this version does not
+    take in it is left out."""
+    try:
+        kept = json.loads(saved) if isinstance(saved, str) else None
+    except ValueError:
+        return None
+    if not isinstance(kept, dict):
+        return None
+    fonts = []
+    for section in FONT_SECTIONS:
+        own = kept.get(section)
+        if isinstance(own, dict):
+            family = checked("font_family", own.get("family", "")) or ""
+            font = SectionFont(section, family, checked("font_size", own.get("size", 0)) or 0.0)
+            if font != SectionFont(section):
+                fonts.append(font)
+    return tuple(fonts)
+
+
 def checked(name: str, saved: object) -> Any:
     """``saved`` as the value of the setting ``name``, or None when it is
     not one this version takes."""
@@ -276,6 +305,8 @@ def checked(name: str, saved: object) -> Any:
         except ValueError:
             return None
         return size if size == 0 or FONT_SIZES[0] <= size <= FONT_SIZES[1] else None
+    if name == "font_sections":
+        return section_fonts(saved)
     if name == "right_click":
         return next((value for value in RIGHT_CLICKS if value == saved), None)
     if name == "right_click_command":
@@ -349,6 +380,12 @@ def save_options(settings: QSettings, values: Options, keys: tuple[str, ...]) ->
         if name in SECTIONS["font"] and getattr(values, name) == getattr(DEFAULTS, name):
             # Not chosen: a new default reaches it (ADR 0068 D5).
             settings.remove(STORED[name])
+        elif name == "font_sections":
+            own = {
+                font.section: {"family": font.family, "size": font.size}
+                for font in values.font_sections
+            }
+            settings.setValue(STORED[name], json.dumps(own))
         elif name in STORED:
             settings.setValue(STORED[name], getattr(values, name))
 
@@ -660,7 +697,8 @@ class OptionsDialog(QDialog):
             field.changed.connect(self._changed)
 
     def _font_page(self, rows: QVBoxLayout) -> None:
-        """Font: the interface's family and size (ADR 0068 D2)."""
+        """Font: the interface's family and size, and each section's (ADR
+        0068 D2), in two groups that fold."""
         self.font_group = QGroupBox()
         self.font_family_label = QLabel()
         self.font_family = Dropdown()
@@ -671,31 +709,22 @@ class OptionsDialog(QDialog):
         self.font_mode.setObjectName("font_mode")
         self.font_mode.currentIndexChanged.connect(self._font_mode_changed)
         self.font_size_label = QLabel()
-        self.font_size = with_cad_numbers(QDoubleSpinBox())
+        self.font_size_box = SizeBox()
+        self.font_size = self.font_size_box.spin
         self.font_size.setObjectName("font_size")
-        self.font_size.setRange(*FONT_SIZES)
-        self.font_size.setSingleStep(FONT_STEP)
-        self.font_size.setDecimals(1)
-        self.font_size.setButtonSymbols(QDoubleSpinBox.ButtonSymbols.NoButtons)
-        self.font_size.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        # Typing 12 does not pass through 1.
-        self.font_size.setKeyboardTracking(False)
-        self.font_size.valueChanged.connect(self._font_size_changed)
-        self.font_less, self.font_more = QToolButton(), QToolButton()
-        for button, sign, step in ((self.font_less, "\u2212", -1), (self.font_more, "+", 1)):
-            button.setText(sign)
-            button.setAutoRepeat(True)
-            button.clicked.connect(partial(self.font_size.stepBy, step))
+        self.font_size_box.changed.connect(self._font_size_changed)
+        self.font_less, self.font_more = self.font_size_box.less, self.font_size_box.more
         self.font_note = QLabel()
         size_box = QWidget()
         size_row = QHBoxLayout(size_box)
         size_row.setContentsMargins(0, 0, 0, 0)
-        for widget in (self.font_less, self.font_size, self.font_more):
-            size_row.addWidget(widget)
+        size_row.addWidget(self.font_size_box)
         size_row.addSpacing(6)
         size_row.addWidget(self.font_note, 1)
         self.font_help = QLabel()
         self.font_help.setWordWrap(True)
+        self.font_title = FoldButton(self.font_group)
+        rows.addWidget(self.font_title)
         self._group(
             rows,
             self.font_group,
@@ -706,6 +735,14 @@ class OptionsDialog(QDialog):
             ],
             [self.font_help],
         )
+        self.sections_group = QGroupBox()
+        self.font_sections = FontSections()
+        self.font_sections.align(LABEL_WIDTH)
+        self.font_sections.changed.connect(self._font_sections_changed)
+        self._labels += self.font_sections.labels.values()
+        self.sections_title = FoldButton(self.sections_group)
+        rows.addWidget(self.sections_title)
+        self._group(rows, self.sections_group, [(None, self.font_sections)])
 
     def _drafting_page(self, rows: QVBoxLayout) -> None:
         """Drafting, as AutoCAD's: AutoSnap's settings, the marker's size
@@ -911,18 +948,14 @@ class OptionsDialog(QDialog):
         self.language_label.setText(tr("Interface language"))
         self.theme_group.setTitle(tr("Theme"))
         self.theme_label.setText(tr("Theme"))
-        self.font_group.setTitle(tr("Interface font"))
+        self.font_title.set_title(tr("Interface font"))
         self.font_family_label.setText(tr("Font"))
         self.font_mode_label.setText(tr("Size"))
         self.font_size_label.setText(tr("Size in points"))
-        self.font_size.setAccessibleName(tr("Font size, in points"))
-        self.font_size.setSuffix(" pt")
-        for button, name in (
-            (self.font_less, tr("Smaller font")),
-            (self.font_more, tr("Larger font")),
-        ):
-            button.setToolTip(name)
-            button.setAccessibleName(name)
+        self.font_size_box.set_names(
+            tr("Font size, in points"), tr("Smaller font"), tr("Larger font")
+        )
+        self.font_sections.retranslate()
         self.font_help.setText(
             tr(
                 "Changes are seen at once; Cancel undoes them. "
@@ -1102,35 +1135,32 @@ class OptionsDialog(QDialog):
         self.apply_button.setEnabled(self.pending != self.applied)
         self.preview.set_crosshair(self.pending.crosshair)
 
-        self._show_font()
+        self._show_font(self.pending)
 
     # The interface's font (ADR 0068)
 
     def _fill_font(self) -> None:
+        families = font_families()
         self.font_family.clear()
         self.font_family.addItem(tr("Default (the system's)"), "")
-        for family in QFontDatabase.families():
-            # Not the system's private ones, nor Windows' vertical twins.
-            if not QFontDatabase.isPrivateFamily(family) and not family.startswith("@"):
-                self.font_family.addItem(family, family)
-        wanted = self.pending.font_family
-        if self.font_family.findData(wanted) < 0:
-            self.font_family.addItem(tr("{font} (not installed)", font=wanted), wanted)
-        self.font_family.setCurrentIndex(self.font_family.findData(wanted))
+        for family in families:
+            self.font_family.addItem(family, family)
+        choose_family(self.font_family, self.pending.font_family)
         self.font_mode.clear()
         self.font_mode.addItem(tr("Automatic, by the monitor"), True)
         self.font_mode.addItem(tr("Chosen by me"), False)
+        self.font_sections.fill(families)
         self._fill_font_size()
 
     def _fill_font_size(self) -> None:
-        """The size's controls, from ``pending``: by the monitor, the size
-        it gives."""
+        """The sizes' controls, from ``pending``: by the monitor, the size
+        it gives; the sections left alone, the general one."""
         was, self._filling = self._filling, True
         try:
             chosen, own = self.pending.font_size, self._interface_font
             self.font_mode.setCurrentIndex(1 if chosen else 0)
             automatic = own.automatic_size if own is not None else points(self.font())
-            self.font_size.setValue(chosen or automatic)
+            self.font_size_box.show_size(chosen or automatic)
             if chosen:
                 note = tr("on every monitor")
             elif own is not None and own.small:
@@ -1138,38 +1168,44 @@ class OptionsDialog(QDialog):
             else:
                 note = tr("the system's size")
             self.font_note.setText(note)
+            self.font_sections.show_fonts(self.pending.font_sections, chosen or automatic)
         finally:
             self._filling = was
-        size = self.font_size.value()
-        self.font_less.setEnabled(size > FONT_SIZES[0])
-        self.font_more.setEnabled(size < FONT_SIZES[1])
+        count = len(self.pending.font_sections)
+        if count == 0:
+            title = tr("Font by section")
+        elif count == 1:
+            title = tr("Font by section (1 customized)")
+        else:
+            title = tr("Font by section ({count} customized)", count=count)
+        self.sections_title.set_title(title)
 
     def _font_changed(self) -> None:
         if not self._filling:
-            self._choose_font(str(self.font_family.currentData() or ""), self.pending.font_size)
+            self._choose_font(font_family=str(self.font_family.currentData() or ""))
 
     def _font_mode_changed(self) -> None:
         if not self._filling:
             automatic = bool(self.font_mode.currentData())
-            self._choose_font(
-                self.pending.font_family, 0.0 if automatic else self.font_size.value()
-            )
+            self._choose_font(font_size=0.0 if automatic else self.font_size.value())
 
     def _font_size_changed(self, size: float) -> None:
         # Changing it leaves Automatic.
-        if not self._filling:
-            self._choose_font(self.pending.font_family, size)
+        self._choose_font(font_size=size)
 
-    def _choose_font(self, family: str, size: float) -> None:
+    def _font_sections_changed(self) -> None:
+        self._choose_font(font_sections=self.font_sections.chosen)
+
+    def _choose_font(self, **chosen: Any) -> None:
         """The font pending, unlike the other settings seen at once."""
-        self.pending = replace(self.pending, font_family=family, font_size=size)
+        self.pending = replace(self.pending, **chosen)
         self.apply_button.setEnabled(self.pending != self.applied)
         self._fill_font_size()
-        self._show_font()
+        self._show_font(self.pending)
 
-    def _show_font(self) -> None:
+    def _show_font(self, values: Options) -> None:
         if self._interface_font is not None:
-            self._interface_font.choose(self.pending.font_family, self.pending.font_size)
+            self._interface_font.choose(values.font_family, values.font_size, values.font_sections)
 
     # Graphics cards (ADR 0034, "After 02.7")
 
@@ -1387,7 +1423,6 @@ class OptionsDialog(QDialog):
         if self._settings is not None:
             self._settings.setValue(SIZE_SETTING, self.size())
             self._settings.setValue(SECTION_SETTING, self.section())
-        if self._interface_font is not None:
-            # Cancelled: what was seen but not applied goes.
-            self._interface_font.choose(self.applied.font_family, self.applied.font_size)
+        # Cancelled: what was seen but not applied goes.
+        self._show_font(self.applied)
         super().done(result)

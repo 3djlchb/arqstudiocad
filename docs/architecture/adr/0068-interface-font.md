@@ -103,8 +103,23 @@ holds two groups, each folded and unfolded by its title:
 ## Deliveries
 
 1. **The general font** (D1, the first group of D2, D4, D5): Automatic, the
-   family and the size for the whole interface.
-2. **By section** (D3 and the second group of D2).
+   family and the size for the whole interface. *Built (2026-12-22):*
+   `ui/interface_font.py`.
+2. **By section** (D3 and the second group of D2). *Built (2026-12-22):*
+   - **The application's font is the dialogs',** so Qt's own dialogs have it
+     too. Every other section is set on the widget it is built in
+     (`section`), and only while its font differs: with none customized,
+     nothing is set.
+   - **Under a style sheet** Qt gives a widget the application's font, not
+     its parent's: `dress` gives it its section's, after a style sheet is
+     set or a widget with one is made.
+   - **What opens apart from the window** says whose it is: the ribbon's
+     lists, a group's panel and Recent Files are the ribbon's; the
+     viewport's panels, the menus'. A tooltip without a popup of its own
+     has the popups' font.
+   - **What is in no section** (the window's own few texts) has the general
+     font. So has the command line's title, at the command line's size.
+   - Kept as JSON in one setting, `options/font_sections`.
 
 ## Consequences
 
