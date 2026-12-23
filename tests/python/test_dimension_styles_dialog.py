@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
+from PySide6.QtCore import Qt
 from pytestqt.qtbot import QtBot
 from ribbon_groups import ribbon_groups
 from test_commands import FakeUi, harness
@@ -14,15 +15,18 @@ from test_workspaces import make_window, ribbon
 
 from arqstudiocad.core import CadApplication, CadChangeSet, CadDocument
 from arqstudiocad.events import CommandCancelled
+from arqstudiocad.ui.command_icons import SMALL_ICON, command_icon
 from arqstudiocad.ui.dimension_styles_dialog import (
     DimensionStylesDialog,
     NewDimensionStyleDialog,
 )
 from arqstudiocad.ui.main_window import MainWindow
+from arqstudiocad.ui.ribbon import PANEL_CONTROL_WIDTH
 from arqstudiocad.ui.ribbon_controls import (
     DimensionAssociativeControl,
     DimensionStyleControl,
 )
+from arqstudiocad.ui.theme import THEMES
 from arqstudiocad.workspaces import DIMENSION_ASSOCIATIVE, DIMENSION_STYLE
 
 
@@ -328,3 +332,45 @@ def test_associative_switches_dimassoc_between_2_and_1(window: MainWindow) -> No
     assert document.dimension_associativity == 2 and associative.isChecked()
     window.session.report(document, document.set_dimension_associativity(1))
     assert not associative.isChecked(), "it follows the drawing"
+
+
+def test_associative_is_an_icon_pressed_while_on_that_follows_the_theme(
+    window: MainWindow,
+) -> None:
+    """ADR 0067 D1 and D4: no name on it; the popup and the accessible name
+    say what it is."""
+    _, associative = controls(window, "dimensions")
+    assert isinstance(associative, DimensionAssociativeControl)
+    window.session.new_document()
+    assert associative.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly
+    assert associative.accessibleName() == "Associative"
+    assert associative.sizeHint().width() < 40, "a small button"
+    group = next(g.group for g in ribbon(window).groups if g.group.name == "dimensions")
+    assert group.control_width(DIMENSION_ASSOCIATIVE) is None, "not a list's width"
+    assert associative.isChecked() and "checked" in associative.styleSheet()
+    shown = []
+    for theme in THEMES:
+        window.change_theme(theme)
+        image = associative.icon().pixmap(SMALL_ICON, SMALL_ICON).toImage()
+        drawn = command_icon("DIMASSOC", theme).pixmap(SMALL_ICON, SMALL_ICON).toImage()
+        assert not image.isNull() and image == drawn, theme
+        shown.append(image)
+    assert shown[0] != shown[1], "each theme's own drawing"
+
+
+def test_associative_keeps_its_own_width_in_home_s_panel(window: MainWindow) -> None:
+    window.session.new_document()
+    panel = next(g.name_panel for g in ribbon_groups(window) if g.group.name == "home_dimensions")
+    assert panel is not None
+    panel.aboutToShow.emit()
+    associative = panel.controls[DIMENSION_ASSOCIATIVE]
+    style = panel.controls[DIMENSION_STYLE]
+    panel.adjustSize()
+    assert style.minimumWidth() == PANEL_CONTROL_WIDTH
+    assert associative.maximumWidth() > PANEL_CONTROL_WIDTH, "not held to a list's width"
+    body = associative.parentWidget()
+    assert body is not None
+    layout = body.layout()
+    assert layout is not None
+    item = layout.itemAt(layout.indexOf(associative))
+    assert item is not None and item.alignment() == Qt.AlignmentFlag.AlignLeft

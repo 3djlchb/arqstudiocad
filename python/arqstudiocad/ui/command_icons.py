@@ -88,6 +88,8 @@ _HOME_ICONS = {
     "DIMORDINATE": ("icons_annotate", "dimordinate"),
     "DIMBASELINE": ("icons_annotate", "dimbaseline"),
     "DIMCONTINUE": ("icons_annotate", "dimcontinue"),
+    # The Associative switch's (ADR 0067 D4, maintainer, 2026-12-23).
+    "DIMASSOC": ("icons_annotate", "dimassoc"),
     "LAYER": ("icons_layers", "layer-properties"),
     "INSERT": ("icons_block", "insert"),
     "BLOCK": ("icons_block", "create-block"),

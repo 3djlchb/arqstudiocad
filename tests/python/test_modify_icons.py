@@ -146,6 +146,25 @@ def _rendered(path: Path, side: int) -> QImage:
     return image
 
 
+def _ink(path: Path) -> list[float]:
+    """How much of each pixel the 16 px drawing covers, whatever its color."""
+    image = _rendered(path, 16)
+    return [image.pixelColor(x, y).alphaF() for y in range(16) for x in range(16)]
+
+
+@pytest.mark.parametrize("pair", [("BREAK", "JOIN"), ("MOVE", "COPY")])
+def test_the_pairs_once_alike_are_told_apart_by_their_shape(
+    qtbot: QtBot, pair: tuple[str, str]
+) -> None:
+    """Small icons show no name (ADR 0067 D4): at 16 px the two drawings
+    share less than half of what they cover. The first ones shared 0.55
+    and 0.79."""
+    for theme in THEMES:
+        one, other = (_ink(modify_icon_files(command, theme)[16]) for command in pair)
+        shared = sum(map(min, one, other)) / sum(map(max, one, other))
+        assert 0 < shared < 0.45, f"{theme} {pair}: {shared:.2f}"
+
+
 @pytest.mark.parametrize("theme", ["light", "dark"])
 def test_the_classic_modify_toolbar_shows_the_theme_s_drawings(
     window: MainWindow, theme: Theme
