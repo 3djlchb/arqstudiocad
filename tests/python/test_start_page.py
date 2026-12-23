@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QDockWidget, QToolBar
 from pytestqt.qtbot import QtBot
 from ui_fakes import QuietUi
 
+from arqstudiocad.events import CommandCancelled, CommandFinished, Event
 from arqstudiocad.i18n import set_language
 from arqstudiocad.recent_files import LIMIT, RecentFiles
 from arqstudiocad.ui.main_window import STARTUP_SETTING, MainWindow
@@ -270,3 +271,22 @@ def test_the_start_page_in_spanish(qtbot: QtBot, tmp_path: Path) -> None:
     assert page is not None and window.tabs.tabText(0) == "Inicio"
     assert page.open_button.text() == "Abrir archivos…"
     assert page.startup_box.accessibleName() == "No mostrar la página de inicio al arrancar"
+
+
+def test_close_on_the_last_drawing_with_start_open_ends_as_it_should(
+    qtbot: QtBot, tmp_path: Path
+) -> None:
+    """Closing the last drawing shows Start, which stops the command
+    running; that was CLOSE itself, mid-step: "generator already
+    executing" in the terminal. CLOSE now ends as it always did."""
+    window = make(qtbot, settings_at(tmp_path))
+    window.show_start_page()
+    window.runner.execute("NEW")
+    wait(qtbot, window)
+    events: list[Event] = []
+    window.session.bus.subscribe(Event, events.append)
+    window.runner.execute("CLOSE")
+    wait(qtbot, window)
+    assert window.tabs.count() == 1 and window.tabs.currentWidget() is window.start_page
+    assert [e for e in events if isinstance(e, CommandFinished)] == [CommandFinished("CLOSE")]
+    assert not [e for e in events if isinstance(e, CommandCancelled)], "not cancelled"
