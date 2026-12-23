@@ -166,3 +166,19 @@ def test_nothing_brings_back_the_popup_or_more_rows() -> None:
         assert "combobox-popup" not in text, path.name
         if path.name != "app_style.py":
             assert "setMaxVisibleItems" not in text, path.name
+
+
+def test_a_list_makes_room_for_its_scroll_bar_as_wide_as_it_is(
+    qtbot: QtBot, app: QApplication
+) -> None:
+    # Offscreen on macOS the bar is 18 pixels wide where the style, asked
+    # without the bar's own font, says 14: the longest row was cut short.
+    box = Dropdown("ribbon.layer")
+    qtbot.addWidget(box)
+    box.addItems([f"A row longer than its control {n:02}" for n in range(30)])
+    box.setFixedWidth(60)
+    box.view().verticalScrollBar().setStyleSheet("QScrollBar:vertical { width: 30px; }")
+    box.show()
+    assert rows_shown(qtbot, box) == DROPDOWN_ROWS
+    assert box.view().verticalScrollBar().width() == 30
+    box.hidePopup()

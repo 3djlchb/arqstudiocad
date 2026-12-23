@@ -105,7 +105,9 @@ def popup_width(box: "Dropdown") -> int:
     if isinstance(container, QFrame):
         width += 2 * container.frameWidth()
     if settings_of(box.key).scrolled(box.count()):
-        width += view.style().pixelMetric(QStyle.PixelMetric.PM_ScrollBarExtent, None, view)
+        # The bar's own width, as the list lays it out: the style asked
+        # without the bar's font can say another (on macOS).
+        width += view.verticalScrollBar().sizeHint().width()
     return width
 
 
