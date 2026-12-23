@@ -287,6 +287,7 @@ impl Document {
             .get_entity(handle(target))
             .ok_or(DocumentError::EntityNotFound(target))?
             .clone();
+        let table_layer = matches!(copy, EntityType::Table(_)).then(|| copy.common().layer.clone());
         let to = &mut copy;
         let mut changed = false;
         {
@@ -373,6 +374,9 @@ impl Document {
                 .expect("read above");
             *entity = copy;
             self.sync_entity(target);
+            if let Some(before) = table_layer {
+                self.relayer_table(target, &before)?;
+            }
         }
         let matched = settings.dimension && self.match_dimension(source, target)?;
         if changed && !matched {

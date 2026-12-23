@@ -9,7 +9,7 @@ from PySide6.QtGui import QKeyEvent, QKeySequence
 from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 from ribbon_groups import ribbon_groups
-from test_commands import SELECT_OBJECTS
+from test_commands import SELECT_OBJECTS, regression_drawing
 from test_point_input import mouse, plan
 from ui_fakes import QuietUi
 
@@ -239,7 +239,7 @@ def test_explode_refuses_what_is_not_a_block_and_keeps_attribute_values(tmp_path
     door, line = document.get_entities()
     h.session.select(document, [door.id, line.id])
     h.run("EXPLODE")
-    assert h.messages()[-1] == "Only block references and dimensions can be exploded."
+    assert h.messages()[-1] == "Only block references, dimensions and tables can be exploded."
     assert [e.id for e in document.get_entities()] == [door.id, line.id]
     with_attribute = h.session.open_document(blocks(tmp_path, attribute=True))
     door = with_attribute.get_entities()[0]
@@ -508,3 +508,34 @@ def test_explode_is_in_the_modify_menu_ribbon_and_toolbar(window: MainWindow) ->
     assert action in [b.defaultAction() for b in groups["modify"].buttons]
     toolbars = [bar for bar in window.findChildren(QToolBar) if action in bar.actions()]
     assert toolbars, "the Classic Modify toolbar"
+
+
+def test_a_table_read_from_a_drawing_is_handled_whole() -> None:
+    """A table is carried with its block and exploded into what it draws
+    (ADR 0069 D1)."""
+    h = Harness()
+    path = Path(__file__).resolve().parents[2] / "target/corpus/libredwg/example_2013.dwg"
+    document = h.session.open_document(regression_drawing(path))
+    (table,) = (e for e in document.get_entities() if e.kind == "ACAD_TABLE")
+    assert table.is_transformable and table.bounds is not None
+    corner = (table.bounds.min[0], table.bounds.max[1])
+    assert document.pick(corner, 0.01) == table.id, "picked by its grid"
+    details = dict(table.details)
+    assert (details["Rows"], details["Columns"]) == ("20", "9")
+    h.session.select(document, [table.id])
+    h.run("COPY", "0,0", "0,-1000", "")
+    (copy,) = (e for e in document.get_entities() if e.kind == "ACAD_TABLE" and e.id != table.id)
+    h.session.select(document, [copy.id])
+    h.run("SCALE", f"{corner[0]},{corner[1] - 1000}", "2")
+    bounds = document.get_entity(copy.id).bounds
+    assert bounds is not None
+    assert bounds.width == pytest.approx(2 * table.bounds.width)
+    assert bounds.height == pytest.approx(2 * table.bounds.height)
+    assert document.get_entity(table.id).bounds == table.bounds, "the original stays"
+    count = len(document.get_entities())
+    h.session.select(document, [copy.id])
+    h.run("EXPLODE")
+    assert document.undo_name == "EXPLODE"
+    assert len(document.get_entities()) == count - 1 + 32 + 7, "its lines and texts"
+    h.run("UNDO")
+    assert document.get_entity(copy.id).bounds == bounds

@@ -469,7 +469,7 @@ impl Document {
                 targets,
             });
         }
-        if !matches!(e.kind(), "INSERT" | "TEXT" | "MTEXT") {
+        if !matches!(e.kind(), "INSERT" | "TEXT" | "MTEXT" | "ACAD_TABLE") {
             return Err(DocumentError::NotEditable { id, kind: e.kind() });
         }
         Ok(if self.grips(&[id]).iter().any(|g| inside(g.point)) {
@@ -521,6 +521,16 @@ impl Document {
                 other => Some(other.clone()),
             })
             .collect();
+        // A table is placed on its own: its block does not follow the codec.
+        let mut tables = Vec::new();
+        contents.retain(|entity| match entity {
+            EntityType::Table(table) => {
+                tables.push(table.clone());
+                false
+            }
+            _ => true,
+        });
+        let placements = crate::drawing::insert_copies(&insert, base);
         for entity in &mut contents {
             entity.apply_transform(&base_offset);
         }
@@ -532,7 +542,7 @@ impl Document {
                 .iter()
                 .filter_map(|a| attribute_as_text(&EntityType::AttributeEntity(a.clone()))),
         );
-        if parts.is_empty() {
+        if parts.is_empty() && tables.is_empty() {
             return Err(DocumentError::UnsupportedOperation(
                 "the block has no contents that can be exploded".to_owned(),
             ));
@@ -549,6 +559,11 @@ impl Document {
             let handle = self.cad_mut().add_entity(part)?;
             ids.push(handle.value());
             self.sync_entity(handle.value());
+        }
+        for table in &tables {
+            for placement in &placements {
+                ids.extend(self.add_placed_table(table, placement)?);
+            }
         }
         self.delete_entity(id)?;
         Ok(ids)
@@ -1208,7 +1223,7 @@ impl Document {
         entity
     }
 
-    /// The drawn box of a block reference or a dimension, and of a
+    /// The drawn box of a block reference, a dimension or a table, and of a
     /// polyline, whose arcs the engine's box (its vertices) leaves out, and
     /// of a light, which the engine boxes by its position alone (its glyph,
     /// `light_glyph.rs`); `None` for other kinds, whose own box is right.
@@ -1216,6 +1231,7 @@ impl Document {
         match e {
             EntityType::Insert(_)
             | EntityType::Dimension(_)
+            | EntityType::Table(_)
             | EntityType::LwPolyline(_)
             | EntityType::Polyline2D(_)
             | EntityType::Solid3D(_)
@@ -1291,6 +1307,9 @@ impl Document {
             let kind = raw.as_entity().entity_type();
             return Err(DocumentError::NotEditable { id, kind });
         }
+        if matches!(raw, EntityType::Table(_)) {
+            return self.transform_table(id, t);
+        }
         let spline = matches!(raw, EntityType::Spline(_));
         let dimension = matches!(raw, EntityType::Dimension(_));
         if dimension {
@@ -1352,11 +1371,10 @@ impl Document {
             return Err(DocumentError::NotEditable { id, kind });
         }
         let copy = self.clone_entity(id, Handle::NULL)?;
-        if matches!(
-            self.cad().get_entity(handle(copy)),
-            Some(EntityType::Dimension(_))
-        ) {
-            self.own_dimension_copy(copy)?;
+        match self.cad().get_entity(handle(copy)) {
+            Some(EntityType::Dimension(_)) => self.own_dimension_copy(copy)?,
+            Some(EntityType::Table(_)) => self.own_table_copy(copy)?,
+            _ => {}
         }
         Ok(copy)
     }
@@ -1364,13 +1382,19 @@ impl Document {
     /// Deletes an entity of any type (erasing needs no geometry, D3.4).
     ///
     /// Uses the codec's shared-image removal, which keeps block membership so
-    /// undo can restore it exactly.
+    /// undo can restore it exactly. A table's block goes with it (ADR 0069
+    /// D1).
     pub fn delete_entity(&mut self, id: EntityId) -> DocumentResult<()> {
+        let table_block = match self.cad().get_entity(handle(id)) {
+            Some(EntityType::Table(t)) => crate::tables::block_record(self.cad(), t),
+            _ => None,
+        }
+        .map(|record| record.name.clone());
         self.cad_mut()
             .remove_entity_arc(handle(id))
             .ok_or(DocumentError::EntityNotFound(id))?;
         self.model.entities.remove(&id);
-        Ok(())
+        table_block.map_or(Ok(()), |name| self.drop_table_block(&name))
     }
 
     /// Draws a lightweight polyline on the current layer (PLINE): each
@@ -1622,10 +1646,14 @@ impl Document {
             .cad_mut()
             .get_entity_mut(handle(id))
             .ok_or(DocumentError::EntityNotFound(id))?;
+        let table = matches!(e, EntityType::Table(_));
         let common = e.common_mut();
-        common.layer = name;
+        let from = std::mem::replace(&mut common.layer, name);
         common.layer_handle = Some(acadrust::Handle::new(layer));
         self.sync_entity(id);
+        if table {
+            return self.relayer_table(id, &from);
+        }
         // A dimension's block is drawn on its layer (ADR 0059 D2).
         self.refresh_dimension(id)
     }

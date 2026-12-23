@@ -1311,7 +1311,7 @@
   "Old block name": "Nombre actual del bloque",
   "Omani rial": "Rial omaní",
   "On": "Activada",
-  "Only block references and dimensions can be exploded.": "Solo se pueden descomponer referencias a bloques y cotas.",
+  "Only block references, dimensions and tables can be exploded.": "Solo se pueden descomponer referencias a bloques, cotas y tablas.",
   "Only objects of the drawing in use make tools.": "Solo los objetos del dibujo en uso crean herramientas.",
   "Only the drawing's blocks can be edited.": "Solo se pueden editar los bloques del dibujo.",
   "Open": "Abierta",
