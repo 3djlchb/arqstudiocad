@@ -76,6 +76,11 @@ def test_every_small_button_is_its_icon_alone_in_every_language(window: MainWind
 
 def test_home_in_spanish_fits_a_1366_px_screen(window: MainWindow) -> None:
     """It took 1682 px with the names (ADR 0067)."""
+    measure = window.fontMetrics().horizontalAdvance
+    if measure("i") == measure("W"):
+        # Offscreen on Windows Qt finds no fonts and every letter is a wide
+        # box: a width in pixels says nothing there.
+        pytest.skip("no fonts to measure the names with")
     window.change_language("es")
     page = ribbon(window)._pages["home"].widget()
     assert page is not None
