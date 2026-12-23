@@ -43,6 +43,7 @@ from PySide6.QtWidgets import (
 )
 
 from arqstudiocad.i18n import tr
+from arqstudiocad.ui.interface_font import section
 from arqstudiocad.ui.panel_style import title_band_color
 
 AUTO_HIDE_SETTING = "panels/auto_hidden"
@@ -412,6 +413,7 @@ class AutoHide(QObject):
         for side, area in SIDES.items():
             bar = QToolBar(window)
             bar.setObjectName(f"auto_hide_{SIDE_NAMES[side]}")
+            section(bar, "palettes")
             bar.setMovable(False)
             bar.setFloatable(False)
             bar.toggleViewAction().setVisible(False)
@@ -519,6 +521,7 @@ class AutoHide(QObject):
         overlay.title_bar.close_button.clicked.connect(lambda _checked=False: self.close(dock))
         if contents is not None:
             overlay.hold(contents)
+        section(overlay, "palettes")
         if group is None:
             group = self._new_group()
         tab = SideTab(dock, side)

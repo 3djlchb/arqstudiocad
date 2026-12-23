@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
 
 from arqstudiocad.i18n import tr
 from arqstudiocad.ui.app_style import Dropdown
-from arqstudiocad.ui.interface_font import follow
+from arqstudiocad.ui.interface_font import dress, follow
 from arqstudiocad.ui.panel_style import (
     KeepColoursDelegate,
     apply_property_grid_style,
@@ -135,7 +135,7 @@ class PropertyGridDelegate(KeepColoursDelegate):
             painter.setPen(QPen(QColor(0, 140, 255, 230)))
             painter.drawLine(rect.left(), rect.top(), rect.right(), rect.top())
         painter.drawLine(rect.left(), rect.bottom(), rect.right(), rect.bottom())
-        painter.setFont(item.font(0))
+        painter.setFont(item.font(0).resolve(option.font))
         painter.setPen(QColor(str(self.tree.property("propertySectionTextColor") or "#e0e0e0")))
         text_rect = rect.adjusted(7, 0, -22, 0)
         painter.drawText(
@@ -237,7 +237,8 @@ class PropertyGrid(QWidget):
         self._filling = True
         try:
             self.tree.clear()
-            bold = QFont(self.font())
+            # Only bold: the family and the size are the grid's then.
+            bold = QFont()
             bold.setBold(True)
             for section in sections:
                 title = QTreeWidgetItem([section.title])
@@ -309,6 +310,7 @@ class PropertyGrid(QWidget):
                         row.setToolTip(1, value)
                 title.setExpanded(section.key not in self.folded)
             self.tree.resizeColumnToContents(0)
+            dress(self)
         finally:
             self._filling = False
 

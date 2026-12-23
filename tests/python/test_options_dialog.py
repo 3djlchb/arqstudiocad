@@ -63,7 +63,7 @@ def titles(d: OptionsDialog) -> list[str]:
             g.y(),
         ),
     )
-    return [g.title() for g in groups]
+    return [g.title() or g.accessibleName() for g in groups]
 
 
 def test_general_holds_the_language_and_the_theme(qtbot: QtBot) -> None:
@@ -87,6 +87,7 @@ def test_general_holds_the_language_and_the_theme(qtbot: QtBot) -> None:
         "Block editor",
         "Lineweight",
         "Interface font",
+        "Font by section",
         "Zoom",
         "Right-click in model space",
         "AutoSnap settings",
@@ -171,6 +172,7 @@ def test_a_language_applied_names_the_dialog_again(qtbot: QtBot) -> None:
             "Editor de bloques",
             "Grosor de línea",
             "Fuente de la interfaz",
+            "Fuente por sección",
             "Zoom",
             "Clic derecho en el espacio modelo",
             "Parámetros de AutoSnap",

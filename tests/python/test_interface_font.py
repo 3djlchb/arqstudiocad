@@ -6,17 +6,33 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QRect, QSettings, QSize
+from PySide6.QtCore import QRect, QSettings, QSize, Qt
 from PySide6.QtGui import QFont, QFontMetrics
-from PySide6.QtWidgets import QApplication, QLabel, QToolButton, QWidget
+from PySide6.QtWidgets import (
+    QApplication,
+    QLabel,
+    QMenu,
+    QTabBar,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
 from pytestqt.qtbot import QtBot
 
+from arqstudiocad.ui.font_sections import FoldButton
 from arqstudiocad.ui.interface_font import (
+    FONT_SECTIONS,
     InterfaceFont,
+    SectionFont,
+    dress,
+    grown,
     is_small,
     relative,
     scale,
     screen_is_small,
+    section,
+    section_font,
+    section_of,
     smaller,
 )
 from arqstudiocad.ui.main_window import MainWindow
@@ -31,6 +47,7 @@ from arqstudiocad.ui.options_dialog import (
 from arqstudiocad.ui.property_grid import PropertyGrid, Section
 from arqstudiocad.ui.ribbon import LARGE_HEIGHT, ROW_HEIGHT, LargeButton
 from arqstudiocad.ui.view_cube import BAR_TOP, _label_font, bar_corner, under_cube
+from arqstudiocad.ui.viewport_menus import LayoutsPanel, ViewPanel
 
 
 class Screen:
@@ -66,6 +83,7 @@ def font(qapp: QApplication) -> Iterator[InterfaceFont]:
     import arqstudiocad.ui.interface_font as module
 
     module._system_size, module._as_system = None, True
+    module._general, module._chosen = None, {}
 
 
 def size() -> float:
@@ -159,6 +177,7 @@ def test_a_class_with_its_own_font_keeps_its_proportion(qapp: QApplication) -> N
         import arqstudiocad.ui.interface_font as module
 
         module._system_size, module._as_system = None, True
+    module._general, module._chosen = None, {}
 
 
 def window(qtbot: QtBot, font: InterfaceFont, settings: QSettings | None = None) -> MainWindow:
@@ -384,3 +403,299 @@ def test_the_window_moved_takes_the_new_monitors_size(
     assert size() == 10 and font._settle.isActive(), "still being dragged"
     font._settled()
     assert size() == 8.5
+
+
+# A font for each section (ADR 0068 D3)
+
+#: Each section at a size of its own.
+SIZED = tuple(SectionFont(name, "", 11.0 + i) for i, name in enumerate(FONT_SECTIONS))
+
+
+def of(widget: QWidget) -> float:
+    return widget.font().pointSizeF()
+
+
+def test_a_section_has_its_own_font_and_the_rest_the_general(
+    qtbot: QtBot, font: InterfaceFont
+) -> None:
+    box, plain, bold, styled, other = QWidget(), QLabel("a"), QLabel("b"), QLabel("c"), QLabel("d")
+    strong = bold.font()
+    strong.setBold(True)
+    bold.setFont(strong)
+    styled.setStyleSheet("color: red")
+    column = QVBoxLayout(box)
+    for label in (plain, bold, styled):
+        column.addWidget(label)
+    qtbot.addWidget(box)
+    qtbot.addWidget(other)
+    section(box, "palettes")
+    font.choose("", 0, (SectionFont("palettes", "Arq Test Family", 14),))
+    for label in (plain, bold, styled):
+        assert of(label) == 14 and label.font().family() == "Arq Test Family", label.text()
+    assert bold.font().bold() and of(other) == 10
+    font.choose("", 12, (SectionFont("palettes", "Arq Test Family"),))
+    assert of(styled) == 12, "its size the general's, its family its own"
+    assert styled.font().family() == "Arq Test Family"
+    font.choose("", 12)
+    for label in (plain, bold, styled):
+        assert of(label) == 12 and label.font().family() == other.font().family(), label.text()
+    assert bold.font().bold()
+
+
+def test_what_comes_later_takes_its_sections_font(qtbot: QtBot, font: InterfaceFont) -> None:
+    font.choose("", 0, (SectionFont("palettes", "", 14),))
+    box = QWidget()
+    qtbot.addWidget(box)
+    column = QVBoxLayout(box)
+    section(box, "palettes")
+    plain, styled, note = QLabel("a"), QLabel("b"), QLabel("c")
+    styled.setStyleSheet("color: red")
+    note.setStyleSheet("color: red")
+    relative(note, plus=-1, name="palettes")
+    for label in (plain, styled, note):
+        column.addWidget(label)
+    dress(box)
+    assert (of(plain), of(styled), of(note)) == (14, 14, 13)
+    assert grown(100, "palettes") == 140 and grown(100) == 100
+
+
+def test_the_dialogs_font_leaves_the_rest_alone(qtbot: QtBot, font: InterfaceFont) -> None:
+    made = window(qtbot, font)
+    font.choose("", 0, (SectionFont("dialogs", "", 16),))
+    assert size() == 16, "the application's: Qt's own dialogs have it"
+    menu = QMenu(made)
+    menu.ensurePolished()
+    assert of(menu) == 10
+    assert {of(w) for w in (made, made.statusBar(), made.tabs.bar, made.menuBar())} == {10}
+    assert made.start_page is not None and of(made.start_page) == 10
+    assert section_font("palettes").pointSizeF() == 10
+
+
+def stale(made: MainWindow, sized: tuple[SectionFont, ...] = SIZED) -> list[str]:
+    """What shows another size than its section's."""
+    sizes = dict.fromkeys(("", *FONT_SECTIONS), 10.0)
+    sizes |= {font.section: font.size for font in sized}
+    command = made.command_window
+    return [
+        f"{type(w).__name__} {w.objectName()} in {section_of(w)}: {of(w)}"
+        for w in QApplication.allWidgets()
+        if section_of(w) is not None
+        # The command line gives its own; a close button has no text.
+        and w is not command
+        and not command.isAncestorOf(w)
+        and type(w).__name__ != "QAbstractButton"
+        # The start page's larger titles.
+        and not (section_of(w) == "start_page" and w.font().weight() > QFont.Weight.Normal)
+        and abs(of(w) - sizes[section_of(w) or ""]) > 0.01
+    ]
+
+
+@pytest.mark.parametrize("at_start", [True, False])
+def test_every_widget_of_the_window_has_its_sections_font(
+    qtbot: QtBot, font: InterfaceFont, at_start: bool
+) -> None:
+    if at_start:
+        font.choose("", 0, SIZED)
+    made = window(qtbot, font)
+    made._options = replace(made._options, font_sections=SIZED)
+    font.choose("", 0, SIZED)
+    assert stale(made) == [], "the start page"
+    made.command_actions.run("NEW")
+    QApplication.processEvents()
+    assert stale(made) == [], "a drawing"
+    assert made.workspaces.discipline is not None
+    built = made.workspaces.widgets(made.workspaces.discipline.name)
+    assert built is not None and built.ribbon is not None
+    for tab in range(built.ribbon.count()):
+        built.ribbon.setCurrentIndex(tab)
+    for dock in made.panels.values():
+        dock.show()
+        dock.raise_()
+        QApplication.processEvents()
+        assert stale(made) == [], dock.objectName()
+    for theme in ("light", "dark"):
+        made.apply_options(replace(made.options_values(), theme=theme))
+        QApplication.processEvents()
+        assert stale(made) == [], theme
+    direct = Qt.FindChildOption.FindDirectChildrenOnly
+    stacked = made.findChildren(QTabBar, options=direct)
+    assert stacked and {section_of(bar) for bar in stacked} == {"palettes"}
+    sections = {section_of(w) for w in made.findChildren(QWidget) if w.isVisible()}
+    assert sections >= {"", "ribbon", "tabs", "palettes", "model_space", "status_bar"}
+    # What is made as it opens: a group's panel, a palette slid out.
+    panels = [g.name_panel for g in built.ribbon.groups if g.name_panel is not None]
+    assert panels
+    for panel in panels:
+        panel.aboutToShow.emit()
+        inside = [*panel.commands.values(), *panel.findChildren(QLabel)]
+        assert inside and {of(w) for w in inside} == {section_font("ribbon").pointSizeF()}
+    if made.layers_panel not in made.auto_hide.overlays:
+        made.layers_panel.setFloating(False)
+        assert made.auto_hide.unpin(made.layers_panel)
+    overlay = made.auto_hide.overlays[made.layers_panel]
+    assert of(overlay) == of(overlay.title_bar) == section_font("palettes").pointSizeF()
+    made.auto_hide.expand(made.layers_panel)
+    QApplication.processEvents()
+    assert section_of(made.layers_panel.table) == "palettes"
+    assert stale(made) == [], "panels"
+    menu = QMenu(made)
+    menu.ensurePolished()
+    assert of(menu) == section_font("menus").pointSizeF() == 14 == of(made.menuBar())
+    assert size() == 19, "the dialogs"
+    font.choose("", 0)
+    assert stale(made, ()) == [], "the general again"
+
+
+def test_the_windows_of_a_section(qtbot: QtBot, font: InterfaceFont) -> None:
+    """What opens apart from the window inherits nothing: each says whose
+    it is."""
+    made = window(qtbot, font)
+    font.choose("", 0, SIZED)
+    assert made.workspaces.discipline is not None
+    built = made.workspaces.widgets(made.workspaces.discipline.name)
+    assert built is not None and built.ribbon is not None and built.toolbars
+    menus = [b.menu() for b in built.ribbon.findChildren(QToolButton) if type(b.menu()) is QMenu]
+    assert menus
+    ribbon = section_font("ribbon").pointSizeF()
+    for shown in (*menus, *built.toolbars, made.recent_popup, made.recent_popup.panel.search):
+        assert of(shown) == ribbon, shown.objectName()
+    for panel in (ViewPanel("top", made), LayoutsPanel(None, made)):
+        labels = panel.findChildren(QLabel)
+        assert labels and {of(w) for w in labels} == {section_font("menus").pointSizeF()}
+    dialog = made.options_dialog()
+    qtbot.addWidget(dialog)
+    assert section_of(dialog) is None, "a window in none, over one that is"
+
+
+def test_what_is_drawn_or_kept_in_a_font_follows(qtbot: QtBot, font: InterfaceFont) -> None:
+    made = window(qtbot, font)
+    made.command_actions.run("NEW")
+    viewport = made._current_pane()
+    assert viewport is not None
+    before = viewport._navigation()
+    font.choose("", 0, (SectionFont("model_space", "", 20), SectionFont("palettes", "", 15)))
+    assert viewport._navigation() is not before, "the view cube's labels drawn again"
+    grid = PropertyGrid()
+    qtbot.addWidget(grid)
+    section(grid, "palettes")
+    grid.show_sections("One", [Section("general", "General", [("Layer", "0")])])
+    title = grid.tree.topLevelItem(0)
+    assert title is not None
+    font.choose("", 0, (SectionFont("palettes", "", 18),))
+    drawn = title.font(0).resolve(grid.tree.font())
+    assert drawn.pointSizeF() == 18 and drawn.bold(), "filled at another size"
+    budget = made.budget_panel
+    heading = budget._heading("Total").font(0)
+    font.choose("", 0, (SectionFont("palettes", "", 12),))
+    drawn = heading.resolve(budget.table.font())
+    assert drawn.pointSizeF() == 12 and drawn.bold()
+
+
+def test_the_command_lines_font(qtbot: QtBot, font: InterfaceFont) -> None:
+    made = window(qtbot, font).command_window
+    mono, family = of(made.input), made.input.font().family()
+    font.choose("", 0, (SectionFont("command_line", "Arq Test Mono", 20),))
+    assert of(made.input) == mono * 2 and made.history.font().family() == "Arq Test Mono"
+    assert made.font().family() != "Arq Test Mono", "its title, the interface's"
+    assert of(made) > 20
+    font.choose("Arq Test Family", 0)
+    assert made.input.font().family() == family, "the general family is not its own"
+
+
+def test_the_popups_and_the_ribbon_measure_by_their_section(
+    qtbot: QtBot, font: InterfaceFont
+) -> None:
+    from arqstudiocad.ui.help_popup import HelpPopup
+
+    popup = HelpPopup()
+    qtbot.addWidget(popup)
+    mono = popup.command.font().family()
+    font.choose("", 0, (SectionFont("popups", "", 14), SectionFont("ribbon", "", 20)))
+    assert (of(popup.name), of(popup.text), of(popup.command)) == (14, 14, 13)
+    assert popup.command.font().family() == mono and popup.name.font().bold()
+    made = window(qtbot, font)
+    large = made.findChildren(LargeButton)
+    assert large and all(b.height() > LARGE_HEIGHT for b in large), "made after it was chosen"
+    assert of(made.quick_access) == 20
+
+
+# Options > Font's second group
+
+
+def test_a_section_is_chosen_seen_and_returned(qtbot: QtBot, font: InterfaceFont) -> None:
+    d, applied = dialog(qtbot, font)
+    table = d.font_sections
+    assert list(table.families) == list(FONT_SECTIONS)
+    assert d.sections_title.text() == "Font by section"
+    assert table.sizes["menus"].spin.value() == 10 and not table.resets["menus"].isEnabled()
+    table.sizes["menus"].more.click()
+    assert font.sections == (SectionFont("menus", "", 10.5),)
+    assert d.sections_title.text() == "Font by section (1 customized)"
+    table.sizes["ribbon"].spin.setValue(12)
+    assert [one.section for one in d.pending.font_sections] == ["ribbon", "menus"], "in order"
+    assert d.sections_title.text() == "Font by section (2 customized)"
+    d.font_size.setValue(8)
+    assert table.sizes["tabs"].spin.value() == 8, "a section left alone follows"
+    assert table.sizes["menus"].spin.value() == 10.5
+    table.resets["menus"].click()
+    assert table.sizes["menus"].spin.value() == 8 and not table.resets["menus"].isEnabled()
+    d.apply_button.click()
+    assert applied[-1].font_sections == (SectionFont("ribbon", "", 12),)
+    table.resets["ribbon"].click()
+    assert not font.sections
+    d.cancel_button.click()
+    assert font.sections == (SectionFont("ribbon", "", 12),), "what was applied"
+
+
+def test_a_sections_family(qtbot: QtBot, font: InterfaceFont) -> None:
+    kept = (SectionFont("palettes", "No Such Font"),)
+    d, _ = dialog(qtbot, font, Options(font_sections=kept))
+    table = d.font_sections
+    assert table.families["palettes"].currentText() == "No Such Font (not installed)"
+    assert table.families["menus"].currentText() == "As the general font"
+    assert table.families["command_line"].currentText() == "Default (monospaced)"
+    assert table.families["palettes"].count() >= table.families["command_line"].count()
+    table.families["palettes"].setCurrentIndex(0)
+    assert font.sections == () and d.pending == DEFAULTS
+    table.sizes["palettes"].spin.setValue(20)
+    assert not table.sizes["palettes"].more.isEnabled()
+    d.reset_button.click()
+    assert font.sections == ()
+
+
+def test_the_groups_fold(qtbot: QtBot, font: InterfaceFont) -> None:
+    d, _ = dialog(qtbot, font)
+    d.show()
+    folds = d.findChildren(FoldButton)
+    assert [fold.text() for fold in folds] == ["Interface font", "Font by section"]
+    assert d.font_family.isVisible() and d.font_sections.isVisible()
+    d.sections_title.click()
+    assert not d.font_sections.isVisible() and d.font_family.isVisible()
+    d.sections_title.click()
+    assert d.font_sections.isVisible()
+
+
+def test_the_sections_are_kept(tmp_path: Path) -> None:
+    settings = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
+    own = (SectionFont("ribbon", "Some Font", 12.5), SectionFont("menus", "", 9))
+    save_options(settings, Options(font_sections=own), ("font_sections",))
+    settings.sync()
+    assert saved_options(settings).font_sections == own
+    save_options(settings, DEFAULTS, ("font_sections",))
+    assert settings.allKeys() == []
+    for text, read in (
+        ("no", ()),
+        ("[1]", ()),
+        ('{"ribbon": 3, "other": {"size": 9}, "menus": {"family": "", "size": 0}}', ()),
+        ('{"tabs": {"size": 99, "family": "A"}}', (SectionFont("tabs", "A"),)),
+        ('{"tabs": {"size": 9, "family": 4}}', (SectionFont("tabs", "", 9),)),
+    ):
+        settings.setValue("options/font_sections", text)
+        assert saved_options(settings).font_sections == read, text
+
+
+def test_the_window_applies_the_sections(qtbot: QtBot, font: InterfaceFont) -> None:
+    made = window(qtbot, font)
+    own = (SectionFont("status_bar", "", 13),)
+    made.apply_options(replace(made.options_values(), font_sections=own))
+    assert of(made.statusBar()) == 13 and of(made.tabs.bar) == 10

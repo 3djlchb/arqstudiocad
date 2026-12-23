@@ -74,7 +74,8 @@ classic toolbars; the navigation bar; the status bar's switches.
 - **Written for this application.** The style is AutoCAD's, the words are
   not: its texts are Autodesk's.
 - **One text per command,** kept with the command's label in
-  `ui/actions.py` and shown through `tr()`, so every place shows the same.
+  `ui/actions.py` and shown through `tr()`, so every place shows the same
+  (built in a module of its own, `ui/command_help.py`).
   The Spanish texts approved on the canvas go to the catalog; the English
   ones are the source.
 - **A right click's settings,** which the status bar's tooltips mention
@@ -105,7 +106,9 @@ its title stays beside it.
 
 1. **The popup** (D2, D3): the texts of every icon, in English and Spanish,
    and the popup in the ribbon, the toolbars, the navigation bar and the
-   status bar. The names stay for now, so nothing is lost meanwhile.
+   status bar. The names stay for now, so nothing is lost meanwhile. *Built
+   (2026-12-22):* `ui/help_popup.py`; the texts are in `ui/command_help.py`,
+   apart from the labels.
 2. **The icons** of D4, reviewed on the canvas first.
 3. **The names** (D1): small buttons, lists and panels.
 

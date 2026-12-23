@@ -64,6 +64,7 @@ from arqstudiocad.ui.app_style import Dropdown
 from arqstudiocad.ui.color_picker import ColorPickerDialog, color_name, remember_color
 from arqstudiocad.ui.command_icons import SMALL_ICON, command_icon
 from arqstudiocad.ui.event_bridge import QtEventBridge
+from arqstudiocad.ui.interface_font import section
 from arqstudiocad.ui.layers_panel import LINEWEIGHTS, lineweight_label, quick_color_choices, swatch
 from arqstudiocad.ui.linetype_manager_dialog import current_text
 from arqstudiocad.ui.number_format import format_number, parse_number
@@ -694,6 +695,7 @@ class StylePeek(QFrame):
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent, Qt.WindowType.ToolTip)
+        section(self, "ribbon")
         # Not at start-up: the dialog's module comes with the first preview.
         from arqstudiocad.ui.text_styles_dialog import Preview
 

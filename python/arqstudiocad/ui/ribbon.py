@@ -58,7 +58,14 @@ from arqstudiocad.ui.command_icons import (
     group_settings_icon,
 )
 from arqstudiocad.ui.help_popup import explain, explain_menu
-from arqstudiocad.ui.interface_font import fix_height, fix_width, follow, line_height
+from arqstudiocad.ui.interface_font import (
+    dress,
+    fix_height,
+    fix_width,
+    follow,
+    line_height,
+    section,
+)
 from arqstudiocad.ui.panel_style import toggle_focus_style
 from arqstudiocad.workspaces import (
     CONTROL_PREFIX,
@@ -515,6 +522,7 @@ class NamePanel(QMenu):
 
     def __init__(self, entries: Mapping[str, ControlFactory | QAction], parent: QWidget) -> None:
         super().__init__(parent)
+        section(self, "ribbon")
         self._entries = entries
         #: Its controls by name, once made.
         self.controls: dict[str, QWidget] = {}
@@ -573,7 +581,7 @@ class NamePanel(QMenu):
             control = entry()
             pressed = isinstance(control, QToolButton)
             if not pressed:  # an icon that stays pressed keeps its own width
-                fix_width(control, PANEL_CONTROL_WIDTH)
+                fix_width(control, PANEL_CONTROL_WIDTH, "ribbon")
             fix_height(control, ROW_HEIGHT)
             label = QLabel()
             label.setBuddy(control)
@@ -588,6 +596,7 @@ class NamePanel(QMenu):
         holder = QWidgetAction(self)
         holder.setDefaultWidget(body)
         self.addAction(holder)
+        dress(self)
         self.retranslate()
 
     def retranslate(self) -> None:
@@ -643,7 +652,7 @@ class RibbonGroupWidget(QFrame):
                 fix_height(control, ROW_HEIGHT)
                 width = group.control_width(name)
                 if width is not None:
-                    fix_width(control, width)
+                    fix_width(control, width, "ribbon")
                 grid.addWidget(self._with_icon(name, control), row, col, Qt.AlignmentFlag.AlignLeft)
                 explain(control, name)
                 self.controls[name] = control
@@ -761,6 +770,7 @@ class RibbonGroupWidget(QFrame):
         if dropdown is None:
             return button
         menu = QMenu(button)
+        section(menu, "ribbon")
         for item in dropdown.items:
             menu.addAction(actions[item])
         explain_menu(menu)
@@ -949,6 +959,7 @@ class Ribbon(QTabWidget):
         super().__init__(parent)
         self.discipline = discipline
         self.setObjectName(f"ribbon_{discipline.name}")
+        section(self, "ribbon")
         self.setDocumentMode(True)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
         self._actions = actions
@@ -994,6 +1005,7 @@ class Ribbon(QTabWidget):
             page = self._pages[name]
             # Each group translates itself as it is made.
             page.setWidget(self._contents(tab, self._arrangements[name]))
+            dress(page)
         return self._tab_groups[name]
 
     def _fill_current(self, _index: int = -1) -> None:

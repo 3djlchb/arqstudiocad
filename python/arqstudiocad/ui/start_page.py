@@ -62,6 +62,7 @@ from arqstudiocad.ui.interface_font import (
     grown,
     line_height,
     relative,
+    section,
 )
 from arqstudiocad.ui.previews import Previews
 from arqstudiocad.ui.recent_menu import RecentFilesMenu
@@ -172,7 +173,7 @@ class ManualLink(PageButton):
     @property
     def words(self) -> int:
         """The width of the card's words, beside the badge."""
-        return grown(RIGHT_WIDTH) - 32 - 21 - grown(BADGE) - 10
+        return grown(RIGHT_WIDTH, "start_page") - 32 - 21 - grown(BADGE, "start_page") - 10
 
     def __init__(self, badge: str, card: bool) -> None:
         super().__init__()
@@ -209,12 +210,14 @@ class ManualLink(PageButton):
         left = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
         if not self._card:
             painter.setPen(text)
-            painter.drawText(self.rect().adjusted(grown(40), 0, 0, 0), left, self.text())
+            painter.drawText(
+                self.rect().adjusted(grown(40, "start_page"), 0, 0, 0), left, self.text()
+            )
             painter.setFont(badge)
             painter.drawText(self.rect().adjusted(4, 0, 0, 0), left, self._badge)
             return
         self.frame(painter)
-        box = QRect(11, (self.height() - 30) // 2, grown(BADGE), 30)
+        box = QRect(11, (self.height() - 30) // 2, grown(BADGE, "start_page"), 30)
         painter.setPen(palette.color(QPalette.ColorRole.Mid))
         painter.drawRect(box.toRectF().adjusted(0.5, 0.5, -0.5, -0.5))
         painter.setPen(text)
@@ -253,7 +256,7 @@ class Manuals(QWidget):
         self._title = QLabel()
         self._title.setFont(strong_font(self.font()))
         if cards:
-            relative(self._title, HEADING)
+            relative(self._title, HEADING, name="start_page")
         self._none = QLabel()
         self._later = QLabel()
         self._later.setWordWrap(True)
@@ -411,6 +414,7 @@ class StartPage(QWidget):
             previews.ready.connect(self._show_picture)
         self._show_view(view)
         self.set_theme(theme)
+        section(self, "start_page")
         follow(self, StartPage._font_changed)
         self.retranslate()
 
@@ -427,7 +431,7 @@ class StartPage(QWidget):
         logo.setPixmap(QIcon(str(icons_dir() / f"{APP_ID}.svg")).pixmap(32, 32))
         name = QLabel(APP_NAME)
         name.setFont(strong_font(name.font()))
-        relative(name, 1.5)
+        relative(name, 1.5, name="start_page")
         header.addWidget(logo)
         header.addWidget(name, 1)
         left.addLayout(header)
@@ -477,11 +481,11 @@ class StartPage(QWidget):
         top.setSpacing(8)
         self._recent_title = QLabel()
         self._recent_title.setFont(strong_font(self.font()))
-        relative(self._recent_title, HEADING)
+        relative(self._recent_title, HEADING, name="start_page")
         top.addWidget(self._recent_title, 1)
         self.search = QLineEdit()
         self.search.setClearButtonEnabled(True)
-        fix_width(self.search, 190)
+        fix_width(self.search, 190, "start_page")
         fix_height(self.search, 24)
         self.search.textChanged.connect(self._fill)
         top.addWidget(self.search)
@@ -736,7 +740,7 @@ class StartPage(QWidget):
     def _fit(self) -> None:
         """Below :data:`WIDE` the manuals fold into the left column and the
         side columns narrow (D7)."""
-        wide = self.width() >= grown(WIDE)
+        wide = self.width() >= grown(WIDE, "start_page")
         if wide != self._wide:
             self._wide = wide
             self._fit_columns()
@@ -752,9 +756,9 @@ class StartPage(QWidget):
         wide = self._wide
         self._right.setVisible(wide)
         self.folded_manuals.setVisible(not wide)
-        self._left.setFixedWidth(grown(LEFT_WIDTH[0 if wide else 1]))
-        self._right.setFixedWidth(grown(RIGHT_WIDTH))
-        self._references.setFixedWidth(grown(RIGHT_WIDTH) - 1)
+        self._left.setFixedWidth(grown(LEFT_WIDTH[0 if wide else 1], "start_page"))
+        self._right.setFixedWidth(grown(RIGHT_WIDTH, "start_page"))
+        self._references.setFixedWidth(grown(RIGHT_WIDTH, "start_page") - 1)
 
 
 class Framed(QWidget):
