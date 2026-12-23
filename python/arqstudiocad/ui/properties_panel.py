@@ -38,6 +38,7 @@ from arqstudiocad.ui.color_picker import (
 )
 from arqstudiocad.ui.dimension_properties import dimension_sections, edit_dimension
 from arqstudiocad.ui.event_bridge import QtEventBridge
+from arqstudiocad.ui.layers_panel import LINEWEIGHTS, lineweight_label
 from arqstudiocad.ui.linetype_preview import linetype_preview
 from arqstudiocad.ui.number_format import format_number, parse_number
 from arqstudiocad.ui.property_grid import EDIT_IN_DIALOG, Choice, Property, PropertyGrid, Section
@@ -166,7 +167,7 @@ def selection_properties(
             _number_text(_common([entity.linetype_scale for entity in entities])),
             editable=True,
         ),
-        (tr("Lineweight"), _metadata_text(_common([entity.lineweight for entity in entities]))),
+        _lineweight_property(entities),
         Property(
             "layer",
             tr("Layer"),
@@ -602,6 +603,27 @@ def _linetype_property(
     return _linetype_choice(document, "linetype", tr("Linetype"), current, layer)
 
 
+def _lineweight_property(entities: Sequence[CadEntityInfo]) -> Property:
+    """The selection's lineweight, chosen among ByLayer, ByBlock, Default
+    and AutoCAD's standard ones (ADR 0060 D2)."""
+    current = _common([entity.lineweight for entity in entities])
+    values = ["ByLayer", "ByBlock", *LINEWEIGHTS]
+    if current not in values:  # they differ, or a file's own odd width
+        values.insert(0, current)
+    choices = [Choice(_lineweight_text(value), value) for value in values]
+    return Property(
+        "lineweight",
+        tr("Lineweight"),
+        _lineweight_text(current),
+        choices=choices,
+        choice_value=current,
+    )
+
+
+def _lineweight_text(value: str) -> str:
+    return _metadata_text(lineweight_label(value))
+
+
 def _linetype_choice(
     document: CadDocument, key: str, label: str, current: str, layer: CadLayerInfo | None
 ) -> Property:
@@ -873,6 +895,10 @@ class PropertiesPanel(QDockWidget):
                 if isinstance(value, str) and value != _VARIES:
                     name = value
                     self._session.edit(document, lambda doc: doc.set_entity_linetype(ids, name))
+            elif key == "lineweight":
+                if isinstance(value, str) and value != _VARIES:
+                    weight = value
+                    self._session.edit(document, lambda doc: doc.set_entity_lineweight(ids, weight))
             elif key == "current_linetype":
                 if isinstance(value, str) and value != _VARIES:
                     celtype = value

@@ -155,8 +155,8 @@ pub enum DocumentError {
     /// The current color (CECOLOR) is ByLayer, ByBlock, an ACI index or
     /// RGB, never no color.
     InvalidCurrentColor,
-    /// The current lineweight (CELWEIGHT) is `ByLayer`, `ByBlock`,
-    /// `Default` or an AutoCAD standard value in mm.
+    /// An entity's lineweight, or the current one (CELWEIGHT), is not
+    /// `ByLayer`, `ByBlock`, `Default` or an AutoCAD standard value in mm.
     InvalidLineWeight(String),
     /// An ACI color index must be 1 to 255 (0 means ByBlock).
     InvalidColorIndex(u8),

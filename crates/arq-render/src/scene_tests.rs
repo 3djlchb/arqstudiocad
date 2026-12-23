@@ -309,6 +309,11 @@ fn an_entry_is_drawn_with_its_lineweight_resolved() {
     assert!(scene.update(cad.document(), &changes));
     let entry = scene.entries().iter().find(|e| e.id == by_layer).unwrap();
     assert_eq!(entry.style.lineweight, Lineweight::Hundredths(100));
+    // Its own takes its place, and the scene follows (ADR 0060 D2).
+    let changes = cad.set_entity_lineweight(&[by_layer], "0.25 mm").unwrap();
+    assert!(scene.update(cad.document(), &changes));
+    let entry = scene.entries().iter().find(|e| e.id == by_layer).unwrap();
+    assert_eq!(entry.style.lineweight, Lineweight::Hundredths(25));
 }
 
 #[test]

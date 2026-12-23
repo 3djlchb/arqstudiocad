@@ -320,6 +320,12 @@ def test_layer_linetype_choices_and_lineweight_api(doc: CadDocument) -> None:
     assert doc.get_layer(layer).lineweight == "Default"
     doc.redo()
     assert doc.get_layer(layer).lineweight == "0.25 mm"
+    line, _ = doc.add_line((0, 0), (1, 0))
+    doc.set_entity_lineweight([line], "0.25 mm")
+    assert doc.get_entity(line).lineweight == "0.25 mm"
+    with pytest.raises(InvalidOperationError):
+        doc.set_entity_lineweight([line], "0.23 mm")
+    assert doc.get_entity(line).lineweight == "0.25 mm"
 
 
 def test_simple_linetype_file_parse_and_load_is_undoable(doc: CadDocument) -> None:

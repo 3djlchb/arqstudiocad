@@ -485,10 +485,9 @@ class CurrentColorControl(_PropertyControl):
 
 
 class CurrentLineweightControl(_PropertyControl):
-    """The lineweight new entities get (CELWEIGHT): ByLayer, ByBlock,
-    Default or one of AutoCAD's standard lineweights. With entities
-    selected it shows theirs, disabled: the core cannot set it yet
-    (ADR 0060 D2, delivery 2)."""
+    """The lineweight new entities get (CELWEIGHT), or the selected ones
+    have: ByLayer, ByBlock, Default or one of AutoCAD's standard
+    lineweights."""
 
     PROPERTY = "lineweight"
 
@@ -508,19 +507,6 @@ class CurrentLineweightControl(_PropertyControl):
         self.setAccessibleName(tr("Current lineweight"))
         super().retranslate()
 
-    def refresh(self, event: Event | None = None) -> None:
-        super().refresh(event)
-        self._allow()
-
-    def _on_selection_changed(self, event: SelectionChanged) -> None:
-        super()._on_selection_changed(event)
-        self._allow()
-
-    def _allow(self) -> None:
-        document = self._session.active
-        selecting = document is not None and document.is_open and self._selected.ids(document)
-        self.setEnabled(self.count() > 0 and not selecting)
-
     def _fill_rows(self, document: CadDocument) -> None:
         for value in ("ByLayer", "ByBlock", *LINEWEIGHTS):
             self.addItem(_by_text(lineweight_label(value)), value)
@@ -530,6 +516,9 @@ class CurrentLineweightControl(_PropertyControl):
 
     def _make_current(self, document: CadDocument, value: Any) -> CadChangeSet:
         return document.set_current_lineweight(str(value))
+
+    def _give(self, document: CadDocument, ids: tuple[int, ...], value: Any) -> CadChangeSet:
+        return document.set_entity_lineweight(ids, str(value))
 
 
 class VisualStyleControl(Dropdown):
