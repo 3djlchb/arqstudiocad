@@ -1,0 +1,70 @@
+The interface font by the monitor (PR #502, ADR 0068 delivery 1) on the
+reference machine, 2026-12-22
+
+LMDE 7, Linux 6.12.122, Intel Core i7-2600, GeForce GT 730 on nouveau,
+Mesa 25.0.7 (OpenGL 4.3), X11 (Cinnamon) at 1920 x 1080 and 60 Hz.
+Desktop idle; no browser; Claude Desktop closed. The load was under 2
+before the series. GPU care rules: the nouveau traps were counted before
+and after every run, and the monitor was kept on. There were no screen
+grabs. Traps: 0 at the start of the boot and 0 at the end.
+
+Why: #502 sets the interface's font before the main window is made, and
+again for every widget that follows it, so it touches start-up. This
+monitor is Full HD, the case that takes the smaller font. On it the
+system gives Ubuntu at 10 pt and #502 makes it 8.5 pt (checked on the
+same build, scaling 1).
+
+Builds: the PR's base on main (1c98d4d) and its head before main was
+merged into it (82c7c26), each built with `uv sync`. It was merged as
+01d4b4f, with the same interface font code. The renderer is Automatic:
+OpenGL on the GT 730 in every start.
+
+How: tools/startup_marks.py of 1c98d4d (SHA-256
+7e0abb6fd36f788aa10031be6caa3a70e4ec24b096eb4eace1d7ab509075b78a; the
+same file in both builds), run by
+floor-measure/scripts/font_startup_series.sh
+(0df2c83d65baa14547c6b981572af7b5cededa92c4b096b70a5e371de74fa6dd), with
+the command of 2026-12-22/recent-files-fill-on-open.txt:
+
+    startup_marks.py --runs 5 --startup 0 --recent 10 \
+        --recent-from <the Autodesk sample drawings> --switch 10 \
+        --recent-list 5
+
+Three rounds alternated. ms, medians of the rounds' medians:
+
+                                       1c98d4d    82c7c26    ratio
+  Start-up, STARTUP 0:
+    window shown (a)                    666.3      670.8     1.007
+    start page done (s)                 727.8      735.2     1.010
+    window responds (r)                 789.8      795.8     1.008
+    renderer chosen (b)                 993.3      985.8     0.992
+  Recent Files, opened 5 times a start:
+    first time, the list painted         92.2       92.2     1.00
+    again, the list painted              95.6       97.2     1.02
+  Tab switch, 100,000 lines on the GPU:
+    to Start, the call returns           24.4       18.8     0.77
+    to Start, the page painted           37.2       33.2     0.89
+    back, the call returns               45.7       51.6     1.13
+    back, the viewport's first frame     80.3       90.0     1.12
+
+  Rounds of r: 1c98d4d 789.8 / 789.8 / 797.8; 82c7c26 795.8 / 801.5 /
+  781.8. Rounds of the return's call: 1c98d4d 45.7 / 50.7 / 43.3;
+  82c7c26 50.3 / 52.0 / 51.6.
+
+  - Start-up is unchanged: 6 ms more until the window responds (1.008),
+    within the rounds' spread. Setting the font before the window, on a
+    monitor that takes the smaller one, costs nothing seen.
+  - The Recent Files list is unchanged.
+  - The way back from Start costs about 6 ms more (1.13), and so does
+    its first viewport frame (1.12). Every round of the PR is above the
+    base's median, but the base's second round reaches it, so this is
+    at the edge of the noise. Still 2 viewport frames per return, as
+    before. The docks and the saved layout came back the same in every
+    run.
+  - The way to Start is quicker (0.77), within a spread as wide as the
+    change.
+
+Conclusion: #502 leaves start-up and Recent Files as they were on the
+floor, with the smaller font in use. The return from Start may be about
+6 ms slower; if a later change touches that path, it is worth timing it
+again.
