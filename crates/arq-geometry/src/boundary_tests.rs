@@ -176,3 +176,39 @@ fn lines_overlapping_in_part_are_cut_where_the_overlap_ends() {
     assert!((area(&found.outer) - 24.0).abs() < 1e-9);
     assert_eq!(found.outer.len(), 4);
 }
+
+#[test]
+fn ends_apart_by_less_than_the_tolerance_meet_across_the_grids_cells() {
+    // Joints are found by cells twice the tolerance wide: each corner is
+    // drawn twice, a little apart, on either side of a cell's edge.
+    let edge = 2.0 * tol().linear() * 1000.0; // a cell's edge
+    let off = 0.3 * tol().linear(); // corners 0.85 of the tolerance apart
+    let (a, b) = (edge - off, edge + off);
+    let objects = vec![
+        line((a, a), (4.0, a)),
+        line((4.0, b), (4.0, 4.0)),
+        line((4.0, 4.0), (b, 4.0)),
+        line((a, 4.0), (b, b)),
+    ];
+    let found = boundary_around(&objects, p(2.0, 2.0), false, tol()).unwrap();
+    assert_eq!(found.outer.len(), 4);
+    assert!(closes(&found.outer));
+}
+
+#[test]
+fn islands_are_found_among_many_rooms() {
+    // A plan of rooms, each with its own walls (shared walls overlap) and
+    // a column inside: the room picked has its column, and only it.
+    let mut objects = Vec::new();
+    for i in 0..12 {
+        for j in 0..12 {
+            let (x, y) = (f64::from(i) * 4.0, f64::from(j) * 4.0);
+            objects.push(polygon(&[(x, y), (x + 4.0, y), (x + 4.0, y + 4.0), (x, y + 4.0)]));
+            objects.push(circle((x + 2.0, y + 2.0), 0.8));
+        }
+    }
+    let found = boundary_around(&objects, p(16.5, 20.5), true, tol()).unwrap();
+    assert!((area(&found.outer) - 16.0).abs() < 1e-9, "the room");
+    assert_eq!(found.islands.len(), 1, "its column");
+    assert!((area(&found.islands[0]) + PI * 0.64).abs() < 1e-2, "clockwise");
+}
