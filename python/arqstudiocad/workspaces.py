@@ -558,12 +558,12 @@ CAD = Discipline(
                 RibbonGroup(
                     "properties",
                     lambda: tr("Properties"),
-                    ("MATCHPROP", CURRENT_COLOR, CURRENT_LINETYPE, CURRENT_LINEWEIGHT),
+                    ("MATCHPROP", CURRENT_COLOR, CURRENT_LINEWEIGHT, CURRENT_LINETYPE),
                     large=frozenset({"MATCHPROP"}),
                     control_widths=(
                         (CURRENT_COLOR, 130),
-                        (CURRENT_LINETYPE, 130),
                         (CURRENT_LINEWEIGHT, 130),
+                        (CURRENT_LINETYPE, 130),
                     ),
                 ),
             ),

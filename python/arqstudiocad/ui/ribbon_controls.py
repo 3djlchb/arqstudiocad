@@ -1,6 +1,7 @@
 """The ribbon's controls (ADR 0049 D6): lists one row high that show and
 change what new entities get (the current layer, color, linetype and
-lineweight), as AutoCAD's Layer and Properties controls; and the current
+lineweight), or what the selected ones have (ADR 0060 D1), as AutoCAD's
+Layer and Properties controls; and the current
 viewport's visual style (ADR 0057 D7), as its Visual Styles list; and the
 Text group's style, height and justification (ADR 0061 D7).
 
@@ -38,9 +39,16 @@ from arqstudiocad.commands.draw import (
     justification_label,
     text_style_height,
 )
+from arqstudiocad.commands.modify import locked_message
 from arqstudiocad.commands.views import BUILT_STYLES, style_titles
 from arqstudiocad.core import CadChangeSet, CadColor, CadDocument, CadError
-from arqstudiocad.events import CommandMessage, DocumentChanged, Event, VisualStyleChanged
+from arqstudiocad.events import (
+    CommandMessage,
+    DocumentChanged,
+    Event,
+    SelectionChanged,
+    VisualStyleChanged,
+)
 from arqstudiocad.i18n import tr
 from arqstudiocad.session import Session
 from arqstudiocad.ui.app_style import Dropdown
@@ -122,16 +130,167 @@ class _CurrentControl(Dropdown):
         raise NotImplementedError
 
 
-class CurrentLayerControl(_CurrentControl):
-    """The layer new entities go to, chosen among the drawing's layers,
-    each with its color; a frozen layer cannot be made current."""
+#: The entities whose properties are read at a time: a mixed selection is
+#: known to differ long before its end.
+READ_AT_A_TIME = 1000
+
+
+class SelectedProperties(QObject):
+    """What the active drawing's selected entities share (ADR 0060 D1),
+    read once per change for every list that shows it: their layer, color,
+    linetype and lineweight, None where they differ."""
+
+    NAMES = ("layer", "color", "linetype", "lineweight")
+
+    def __init__(self, session: Session, events: QtEventBridge) -> None:
+        super().__init__()
+        self._session = session
+        self._shared: dict[str, Any] | None = None
+        #: What a change just erased, still in the selection while the
+        #: change is told.
+        self._erased: frozenset[int] = frozenset()
+        # Connected before the lists, which are made later: they always
+        # find this up to date.
+        events.active_document_changed.connect(self._forget)
+        events.document_changed.connect(self._forget)
+        events.selection_changed.connect(self._forget)
+
+    def _forget(self, event: Event | None = None) -> None:
+        self._shared = None
+        erased = event.changes.deleted if isinstance(event, DocumentChanged) else ()
+        self._erased = frozenset(erased)
+
+    def ids(self, document: CadDocument) -> tuple[int, ...]:
+        return tuple(i for i in self._session.selection(document) if i not in self._erased)
+
+    def shared(self, document: CadDocument) -> dict[str, Any] | None:
+        """What the selected entities of ``document``, the active drawing,
+        have in common, by name; None with nothing selected."""
+        ids = self.ids(document)
+        if not ids:
+            return None
+        if self._shared is None:
+            self._shared = self._read(document, ids)
+        return self._shared
+
+    def _read(self, document: CadDocument, ids: tuple[int, ...]) -> dict[str, Any]:
+        shared: dict[str, Any] = {}
+        same = list(self.NAMES)
+        for start in range(0, len(ids), READ_AT_A_TIME):
+            for entity in document.get_entities(ids[start : start + READ_AT_A_TIME]):
+                for name in tuple(same):
+                    value = getattr(entity, name)
+                    if shared.setdefault(name, value) != value:
+                        shared[name] = None
+                        same.remove(name)
+            if not same:
+                break
+        return shared
+
+    def unlocked(self, document: CadDocument) -> tuple[int, ...]:
+        """The selected entities that can be edited: those on locked layers
+        are left out, and the command line says how many."""
+        ids = self.ids(document)
+        locked = {
+            layer.name for layer in document.get_layers(count_objects=False) if layer.is_locked
+        }
+        if not locked:
+            return ids
+        free = tuple(e.id for e in document.get_entities(ids) if e.layer not in locked)
+        if len(free) < len(ids):
+            self._session.bus.publish(CommandMessage(locked_message(len(ids) - len(free))))
+        return free
+
+
+class _PropertyControl(_CurrentControl):
+    """A list of one property (ADR 0060 D1): the current value, which a
+    choice sets for new entities; with entities selected, the value they
+    share, none shown where they differ, which a choice gives them all in
+    one undo step."""
+
+    #: The property's name in :class:`SelectedProperties`.
+    PROPERTY = ""
 
     def __init__(
-        self, session: Session, events: QtEventBridge, parent: QWidget | None = None
+        self,
+        session: Session,
+        events: QtEventBridge,
+        selected: SelectedProperties,
+        parent: QWidget | None = None,
     ) -> None:
         super().__init__(session, events, parent)
+        self._selected = selected
+        events.selection_changed.connect(self._on_selection_changed)
+
+    def _on_selection_changed(self, event: SelectionChanged) -> None:
+        document = self._session.active
+        if document is not None and event.document_id == document.id and self.count():
+            self._show_value(document)
+
+    def _fill(self, document: CadDocument) -> None:
+        self._fill_rows(document)
+        self._show_value(document)
+
+    def _show_value(self, document: CadDocument) -> None:
+        shared = self._selected.shared(document)
+        value = self._current(document) if shared is None else shared[self.PROPERTY]
+        self.setCurrentIndex(-1 if value is None else self._index_of(value))
+
+    def _choose(self, index: int) -> Callable[[CadDocument], CadChangeSet] | None:
+        document = self._session.active
+        value = self._chosen_value(index)
+        if document is None or value is None:
+            return None
+        shared = self._selected.shared(document)
+        if shared is None:
+            return lambda document: self._make_current(document, value)
+        if index == self._index_of(shared[self.PROPERTY]):
+            return None  # they all have it already
+        ids = self._selected.unlocked(document)
+        if not ids:
+            return None
+        return lambda document: self._give(document, ids, value)
+
+    def _chosen_value(self, index: int) -> Any:
+        """What the entry at ``index`` stands for; None: nothing chosen."""
+        return self.itemData(index)
+
+    def _index_of(self, value: Any) -> int:
+        return index_of(self, value)
+
+    def _fill_rows(self, document: CadDocument) -> None:
+        raise NotImplementedError
+
+    def _current(self, document: CadDocument) -> Any:
+        """The value new entities get."""
+        raise NotImplementedError
+
+    def _make_current(self, document: CadDocument, value: Any) -> CadChangeSet:
+        raise NotImplementedError
+
+    def _give(self, document: CadDocument, ids: tuple[int, ...], value: Any) -> CadChangeSet:
+        raise NotImplementedError
+
+
+class CurrentLayerControl(_PropertyControl):
+    """The layer new entities go to, chosen among the drawing's layers,
+    each with its color; a frozen layer cannot be made current. With
+    entities selected, theirs: a choice moves them there, and leaves the
+    current layer as it was."""
+
+    PROPERTY = "layer"
+
+    def __init__(
+        self,
+        session: Session,
+        events: QtEventBridge,
+        selected: SelectedProperties,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(session, events, selected, parent)
         self.setObjectName("ribbon_current_layer")
         self.setIconSize(QSize(SWATCH, SWATCH))
+        self._frozen: list[int] = []
         self.refresh()
 
     def retranslate(self) -> None:
@@ -139,31 +298,53 @@ class CurrentLayerControl(_CurrentControl):
         self.setAccessibleName(tr("Current layer"))
         super().retranslate()
 
-    def _fill(self, document: CadDocument) -> None:
-        current = document.current_layer.id
-        model = self.model()
-        for layer in document.get_layers():
+    def _fill_rows(self, document: CadDocument) -> None:
+        self._frozen = []
+        # Counting each layer's objects goes through the whole drawing.
+        for layer in document.get_layers(count_objects=False):
+            if layer.is_frozen:
+                self._frozen.append(self.count())
             self.addItem(swatch(layer.color), layer.name, layer.id)
-            if layer.is_frozen and isinstance(model, QStandardItemModel):
-                item = model.item(self.count() - 1)
-                item.setEnabled(False)
-                item.setToolTip(tr("A frozen layer cannot be current."))
-            if layer.id == current:
-                self.setCurrentIndex(self.count() - 1)
 
-    def _choose(self, index: int) -> Callable[[CadDocument], CadChangeSet]:
-        layer_id = int(self.itemData(index))
-        return lambda document: document.set_current_layer(layer_id)
+    def _show_value(self, document: CadDocument) -> None:
+        super()._show_value(document)
+        moves = bool(self._selected.ids(document))
+        model = self.model()
+        assert isinstance(model, QStandardItemModel)
+        for row in self._frozen:  # it takes entities, but not as current
+            item = model.item(row)
+            item.setEnabled(moves)
+            item.setToolTip("" if moves else tr("A frozen layer cannot be current."))
+
+    def _index_of(self, value: Any) -> int:
+        """The row of a layer, by its name."""
+        name = str(value).casefold()
+        return next((i for i in range(self.count()) if self.itemText(i).casefold() == name), -1)
+
+    def _current(self, document: CadDocument) -> str:
+        return document.current_layer.name
+
+    def _make_current(self, document: CadDocument, value: Any) -> CadChangeSet:
+        return document.set_current_layer(int(value))
+
+    def _give(self, document: CadDocument, ids: tuple[int, ...], value: Any) -> CadChangeSet:
+        return document.set_entity_layer(ids, int(value))
 
 
-class CurrentLinetypeControl(_CurrentControl):
-    """The linetype new entities get (CELTYPE): ByLayer, ByBlock or one of
-    the drawing's loaded linetypes."""
+class CurrentLinetypeControl(_PropertyControl):
+    """The linetype new entities get (CELTYPE), or the selected ones have:
+    ByLayer, ByBlock or one of the drawing's loaded linetypes."""
+
+    PROPERTY = "linetype"
 
     def __init__(
-        self, session: Session, events: QtEventBridge, parent: QWidget | None = None
+        self,
+        session: Session,
+        events: QtEventBridge,
+        selected: SelectedProperties,
+        parent: QWidget | None = None,
     ) -> None:
-        super().__init__(session, events, parent)
+        super().__init__(session, events, selected, parent)
         self.setObjectName("ribbon_current_linetype")
         self.refresh()
 
@@ -172,17 +353,24 @@ class CurrentLinetypeControl(_CurrentControl):
         self.setAccessibleName(tr("Current linetype"))
         super().retranslate()
 
-    def _fill(self, document: CadDocument) -> None:
-        current = document.current_linetype.casefold()
+    def _fill_rows(self, document: CadDocument) -> None:
         # The core lists only the loaded linetypes, never ByLayer or ByBlock.
         for name in ("ByLayer", "ByBlock", *document.get_linetypes()):
             self.addItem(current_text(name), name)
-            if name.casefold() == current:
-                self.setCurrentIndex(self.count() - 1)
 
-    def _choose(self, index: int) -> Callable[[CadDocument], CadChangeSet]:
-        name = str(self.itemData(index))
-        return lambda document: document.set_current_linetype(name)
+    def _index_of(self, value: Any) -> int:
+        name = str(value).casefold()
+        rows = range(self.count())
+        return next((i for i in rows if str(self.itemData(i)).casefold() == name), -1)
+
+    def _current(self, document: CadDocument) -> str:
+        return document.current_linetype
+
+    def _make_current(self, document: CadDocument, value: Any) -> CadChangeSet:
+        return document.set_current_linetype(str(value))
+
+    def _give(self, document: CadDocument, ids: tuple[int, ...], value: Any) -> CadChangeSet:
+        return document.set_entity_linetype(ids, str(value))
 
 
 def index_of(combo: QComboBox, value: object) -> int:
@@ -199,15 +387,22 @@ def _by_text(value: str) -> str:
     return {"ByLayer": tr("ByLayer"), "ByBlock": tr("ByBlock")}.get(value, value)
 
 
-class CurrentColorControl(_CurrentControl):
-    """The color new entities get (CECOLOR): ByLayer, shown in the current
-    layer's color, ByBlock, the standard and recent colors, the current one
-    if it is none of them, and More colors…, which opens the color picker."""
+class CurrentColorControl(_PropertyControl):
+    """The color new entities get (CECOLOR), or the selected ones have:
+    ByLayer, shown in the current layer's color or in theirs, ByBlock, the
+    standard and recent colors, the one shown if it is none of them, and
+    More colors…, which opens the color picker."""
+
+    PROPERTY = "color"
 
     def __init__(
-        self, session: Session, events: QtEventBridge, parent: QWidget | None = None
+        self,
+        session: Session,
+        events: QtEventBridge,
+        selected: SelectedProperties,
+        parent: QWidget | None = None,
     ) -> None:
-        super().__init__(session, events, parent)
+        super().__init__(session, events, selected, parent)
         self.setObjectName("ribbon_current_color")
         self.setIconSize(QSize(SWATCH, SWATCH))
         self.refresh()
@@ -217,46 +412,82 @@ class CurrentColorControl(_CurrentControl):
         self.setAccessibleName(tr("Current color"))
         super().retranslate()
 
-    def _fill(self, document: CadDocument) -> None:
-        current = document.current_color
-        by_layer = CadColor.by_layer()
-        self.addItem(swatch(document.current_layer.color), tr("ByLayer"), by_layer)
+    def _on_selection_changed(self, event: SelectionChanged) -> None:
+        # Its rows depend on the color shown and on the layer behind
+        # ByLayer: a dozen, filled again.
+        document = self._session.active
+        if document is not None and event.document_id == document.id:
+            self.refresh()
+
+    def _shown_color(self, document: CadDocument) -> CadColor | None:
+        shared = self._selected.shared(document)
+        color = document.current_color if shared is None else shared["color"]
+        return color if isinstance(color, CadColor) else None
+
+    def _layer_color(self, document: CadDocument) -> CadColor:
+        """The color ByLayer stands for: the selected entities' layer's,
+        or the current one's."""
+        shared = self._selected.shared(document)
+        name = None if shared is None else shared["layer"]
+        if name is not None:
+            for layer in document.get_layers(count_objects=False):
+                if layer.name == name:
+                    return layer.color
+        return document.current_layer.color
+
+    def _fill_rows(self, document: CadDocument) -> None:
+        self.addItem(swatch(self._layer_color(document)), tr("ByLayer"), CadColor.by_layer())
         by_block = CadColor.by_block()
         self.addItem(swatch(by_block), tr("ByBlock"), by_block)
         colors = list(quick_color_choices())
-        if current.kind in ("index", "rgb") and current not in colors:
-            colors.append(current)
+        shown = self._shown_color(document)
+        if shown is not None and shown.kind in ("index", "rgb") and shown not in colors:
+            colors.append(shown)
         for color in colors:
             self.addItem(swatch(color), color_name(color), color)
         self.addItem(tr("More colors…"), MORE_COLORS)
-        # By equality: Qt's findData compares Python objects by identity.
-        self.setCurrentIndex(index_of(self, current))
 
-    def _choose(self, index: int) -> Callable[[CadDocument], CadChangeSet] | None:
+    def _current(self, document: CadDocument) -> CadColor:
+        return document.current_color
+
+    def _chosen_value(self, index: int) -> CadColor | None:
         chosen = self.itemData(index)
         if chosen == MORE_COLORS:
             document = self._session.active
             picker = ColorPickerDialog(
-                None if document is None else document.current_color, parent=self
+                None if document is None else self._shown_color(document), parent=self
             )
             if picker.exec() != ColorPickerDialog.DialogCode.Accepted:
                 return None
             chosen = picker.selected_color()
         if not isinstance(chosen, CadColor):
             return None
-        color = chosen
-        remember_color(color)
-        return lambda document: document.set_current_color(color)
+        remember_color(chosen)
+        return chosen
+
+    def _make_current(self, document: CadDocument, value: Any) -> CadChangeSet:
+        return document.set_current_color(value)
+
+    def _give(self, document: CadDocument, ids: tuple[int, ...], value: Any) -> CadChangeSet:
+        return document.set_entity_color(ids, value)
 
 
-class CurrentLineweightControl(_CurrentControl):
+class CurrentLineweightControl(_PropertyControl):
     """The lineweight new entities get (CELWEIGHT): ByLayer, ByBlock,
-    Default or one of AutoCAD's standard lineweights."""
+    Default or one of AutoCAD's standard lineweights. With entities
+    selected it shows theirs, disabled: the core cannot set it yet
+    (ADR 0060 D2, delivery 2)."""
+
+    PROPERTY = "lineweight"
 
     def __init__(
-        self, session: Session, events: QtEventBridge, parent: QWidget | None = None
+        self,
+        session: Session,
+        events: QtEventBridge,
+        selected: SelectedProperties,
+        parent: QWidget | None = None,
     ) -> None:
-        super().__init__(session, events, parent)
+        super().__init__(session, events, selected, parent)
         self.setObjectName("ribbon_current_lineweight")
         self.refresh()
 
@@ -265,14 +496,28 @@ class CurrentLineweightControl(_CurrentControl):
         self.setAccessibleName(tr("Current lineweight"))
         super().retranslate()
 
-    def _fill(self, document: CadDocument) -> None:
+    def refresh(self, event: Event | None = None) -> None:
+        super().refresh(event)
+        self._allow()
+
+    def _on_selection_changed(self, event: SelectionChanged) -> None:
+        super()._on_selection_changed(event)
+        self._allow()
+
+    def _allow(self) -> None:
+        document = self._session.active
+        selecting = document is not None and document.is_open and self._selected.ids(document)
+        self.setEnabled(self.count() > 0 and not selecting)
+
+    def _fill_rows(self, document: CadDocument) -> None:
         for value in ("ByLayer", "ByBlock", *LINEWEIGHTS):
             self.addItem(_by_text(lineweight_label(value)), value)
-        self.setCurrentIndex(self.findData(document.current_lineweight))
 
-    def _choose(self, index: int) -> Callable[[CadDocument], CadChangeSet] | None:
-        value = str(self.itemData(index))
-        return lambda document: document.set_current_lineweight(value)
+    def _current(self, document: CadDocument) -> str:
+        return document.current_lineweight
+
+    def _make_current(self, document: CadDocument, value: Any) -> CadChangeSet:
+        return document.set_current_lineweight(str(value))
 
 
 class VisualStyleControl(Dropdown):
@@ -851,6 +1096,7 @@ def ribbon_controls(
     ``manage_text_styles`` opens Text Styles, ``manage_dimension_styles``
     the Dimension Style Manager."""
     defaults = TextDefaults(remembered if remembered is not None else {}, events)
+    selected = SelectedProperties(session, events)
     return {
         TEXT_STYLE: lambda: TextStyleControl(session, events, manage_text_styles),
         TEXT_HEIGHT_CONTROL: lambda: TextHeightControl(session, events, defaults),
@@ -858,8 +1104,8 @@ def ribbon_controls(
         DIMENSION_STYLE: lambda: DimensionStyleControl(session, events, manage_dimension_styles),
         DIMENSION_ASSOCIATIVE: lambda: DimensionAssociativeControl(session, events),
         VISUAL_STYLE: lambda: VisualStyleControl(session, events, viewport),
-        CURRENT_LAYER: lambda: CurrentLayerControl(session, events),
-        CURRENT_LINETYPE: lambda: CurrentLinetypeControl(session, events),
-        CURRENT_COLOR: lambda: CurrentColorControl(session, events),
-        CURRENT_LINEWEIGHT: lambda: CurrentLineweightControl(session, events),
+        CURRENT_LAYER: lambda: CurrentLayerControl(session, events, selected),
+        CURRENT_LINETYPE: lambda: CurrentLinetypeControl(session, events, selected),
+        CURRENT_COLOR: lambda: CurrentColorControl(session, events, selected),
+        CURRENT_LINEWEIGHT: lambda: CurrentLineweightControl(session, events, selected),
     }

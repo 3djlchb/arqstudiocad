@@ -61,6 +61,17 @@ as AutoCAD's:
 - The Properties palette keeps working as now; the two always agree,
   because both read the same selection and the same drawing.
 
+*Built, delivery 3 (2026-12-22):*
+- `SelectedProperties` (`ui/ribbon_controls.py`) reads once what the
+  selection shares, for the four lists.
+- A frozen layer can be chosen for the selected objects, not as current.
+- A value they all have already makes no undo step.
+- With objects selected, ByLayer's swatch in the color list is their
+  layer's color.
+- **The lineweight list** shows the selected objects' lineweight, disabled:
+  changing it waits for `set_entity_lineweight` (D2, delivery 2). It is
+  then one method, `CurrentLineweightControl._give`.
+
 ### D2 — Lineweight in the core and in the Properties palette *(maintainer)*
 
 - The core gains `Document::set_entity_lineweight(ids, value)`: one
@@ -240,7 +251,8 @@ Each delivery is its own pull request:
 1. **Ten rows:** D4, the helper and the test, for every dropdown.
 2. **Lineweight:** D2's core operation, its binding and stub, and the
    Properties palette's dropdown.
-3. **The lists follow the selection:** D1, and D3's new order.
+3. **The lists follow the selection:** D1, and D3's new order. *Built
+   before delivery 2, the lineweight shown only.*
 4. **Their look:** D3's samples, *Other…* and *Lineweight Settings…*,
    and the layer rows with their states.
 5. **The layer tools:** D3's commands, their icons (canvas review first)
