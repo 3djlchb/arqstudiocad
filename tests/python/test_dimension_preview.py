@@ -4,7 +4,7 @@ a look shows in it at once, in Modify and in the manager."""
 import math
 
 import pytest
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QImage, QPainter, QPalette
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QFontMetricsF, QImage, QPainter, QPalette
 from pytestqt.qtbot import QtBot
 
 from arqstudiocad.core import CadApplication, CadColor, CadDocument
@@ -241,16 +241,35 @@ def test_the_manager_shows_the_style_as_it_is_set(qtbot: QtBot, document: CadDoc
     assert inked(after, QColor(*RED.display_rgb())) > 20
 
 
-def test_a_text_is_as_wide_as_its_width_factor_and_as_tall_as_it_says(qtbot: QtBot) -> None:
-    fonts = families()
-    if not fonts:
-        pytest.skip("no font here")
+def borrowing() -> str | None:
+    """A font of another alphabet that takes its Latin letters from another
+    font, which are not as tall as its own metrics say."""
+    systems = QFontDatabase.WritingSystem
+    latin = set(QFontDatabase.families(systems.Latin))
+    for system in (systems.Arabic, systems.Hebrew, systems.Gujarati, systems.Devanagari):
+        for family in QFontDatabase.families(system):
+            font = QFont(family)
+            font.setPixelSize(100)
+            metrics = QFontMetricsF(font)
+            drawn = metrics.tightBoundingRect("H").height()
+            if family not in latin and abs(metrics.capHeight() - drawn) > 0.1 * drawn:
+                return family
+    return None
+
+
+@pytest.mark.parametrize("which", ["first", "borrowing"])
+def test_a_text_is_as_wide_as_its_width_factor_and_as_tall_as_it_says(
+    qtbot: QtBot, which: str
+) -> None:
+    family = next(iter(families()), None) if which == "first" else borrowing()
+    if family is None:
+        pytest.skip("no such font here")
 
     def box(width_factor: float, angle: float = 0.0) -> tuple[int, int]:
         image = QImage(400, 400, QImage.Format.Format_RGB32)
         image.fill(0xFFFFFF)
         painter = QPainter(image)
-        letter(painter, ("HH", (200, 200), 40.0, angle), fonts[0], width_factor, 0.0)
+        letter(painter, ("HH", (200, 200), 40.0, angle), family, width_factor, 0.0)
         painter.end()
         dark = [
             (x, y)
