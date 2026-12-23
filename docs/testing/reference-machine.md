@@ -47,6 +47,12 @@ the tests that read the public samples skip.
 3. **`uv run python tools/gpu_viewport_check.py`,** the mouse left still:
    the probes, the viewport's pan and zoom on the GPU and the CPU (median
    and 95th percentile), and the GPU's overlays against the CPU's.
+   **`bash tools/gpu_tests_on_the_card.sh`** after any change to
+   arq-render's GPU code or shaders: every GPU test on the GT 730 itself,
+   one at a time, the traps counted after each. Continuous integration
+   runs them on llvmpipe, which has what this card may lack: #479 needed
+   a clamped depth bias the GT 730 does not have, and only a run on the
+   card found it ([GPU tests](reference-machine/2026-12-22/gpu-tests.txt)).
 4. **The cards' survey:** each `--gpu-adapters <api>` and
    `--gpu-probe <api> --adapter N` child process, and
    `renderer.survey(renderer_settings()[2:])`, timed 5 times, the median,
