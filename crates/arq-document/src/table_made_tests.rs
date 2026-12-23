@@ -318,6 +318,39 @@ fn the_current_table_style_is_kept_and_a_missing_one_refused() {
     assert_eq!(table(&doc, id).table_style_handle, Some(handle));
 }
 
+/// A drawing without table styles, as those older than tables.
+fn without_styles() -> Document {
+    let mut doc = Document::new();
+    doc.cad_mut()
+        .objects
+        .retain(|_, object| !matches!(object, ObjectType::TableStyle(_)));
+    doc
+}
+
+#[test]
+fn standard_is_asked_for_by_its_name_in_a_drawing_with_no_table_styles() {
+    let mut doc = without_styles();
+    assert!(doc.table_styles().is_empty());
+    let named = TableSpec {
+        style: Some(doc.current_table_style()),
+        ..spec(2, 1)
+    };
+    let kinds = doc.table_row_kinds(named.style.as_deref()).unwrap();
+    assert_eq!(kinds, [RowKind::Title, RowKind::Header, RowKind::Data]);
+    assert_eq!(
+        doc.table_sample(&named).unwrap(),
+        doc.table_sample(&spec(2, 1)).unwrap()
+    );
+    doc.add_table(&named).unwrap();
+    assert_eq!(doc.table_styles(), ["Standard"], "made with the table");
+    let missing = Some("Doors".to_owned());
+    let spec = TableSpec {
+        style: missing,
+        ..spec(2, 1)
+    };
+    assert!(without_styles().table_sample(&spec).is_err());
+}
+
 #[test]
 fn a_drawing_with_no_table_styles_gets_one_with_its_first_table() {
     let mut doc = Document::new();

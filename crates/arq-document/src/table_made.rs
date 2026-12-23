@@ -310,15 +310,19 @@ impl Document {
     }
 
     /// The table style called `name`, or the current one, and Standard for a
-    /// drawing that has none: not in it yet, its handle null.
+    /// drawing that has none, asked for by its name too: not in it yet, its
+    /// handle null.
     fn style_for(&self, name: Option<&str>) -> DocumentResult<TableStyle> {
-        if let Some(name) = name {
-            return self
-                .table_style(name)
-                .cloned()
-                .ok_or_else(|| DocumentError::TableStyleNotFound(name.to_owned()));
-        }
         let cad = self.cad();
+        if let Some(name) = name {
+            if let Some(style) = self.table_style(name) {
+                return Ok(style.clone());
+            }
+            if !name.eq_ignore_ascii_case(TableStyle::STANDARD) {
+                return Err(DocumentError::TableStyleNotFound(name.to_owned()));
+            }
+            return Ok(standard(cad, cad.header.measurement != 0));
+        }
         Ok(self
             .table_style(&cad.header.current_table_style_name)
             .or_else(|| self.table_style(TableStyle::STANDARD))

@@ -22,6 +22,7 @@ from arqstudiocad.commands import (
 from arqstudiocad.core import CadBlockData, CadChangeSet, CadDocument, CadUnits
 from arqstudiocad.currencies import CurrencyRegister
 from arqstudiocad.i18n import tr
+from arqstudiocad.tables import TableDialogState
 from arqstudiocad.ui import (
     block_clash_dialog,
     block_data_dialog,
@@ -29,6 +30,7 @@ from arqstudiocad.ui import (
     boundary_dialog,
     currencies_dialog,
     edit_block_dialog,
+    insert_table_dialog,
     linetype_manager_dialog,
     match_settings_dialog,
     point_style_dialog,
@@ -293,6 +295,11 @@ class QtUiServices:
         self, state: BoundaryState
     ) -> tuple[BoundaryDialogAction, BoundaryState] | None:
         return boundary_dialog.create_boundary(state, self._theme(), self._parent)
+
+    def insert_table(
+        self, document: CadDocument, state: TableDialogState
+    ) -> TableDialogState | None:
+        return insert_table_dialog.insert_table(document, state, self._parent)
 
     def _theme(self) -> Theme:
         """The window's theme, for a dialog's icons."""

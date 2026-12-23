@@ -136,6 +136,7 @@ def help_texts() -> dict[str, str]:
         ),
         "BREAK": tr("Splits an object in two, or removes the part between two points."),
         "JOIN": tr("Joins objects that meet at their ends into a single object."),
+        "TABLE": tr("Creates a table of so many columns and rows, at a point or in a window."),
         "MTEXT": tr("Creates a text object of one or more paragraphs within a given width."),
         "TEXT": tr("Creates one or more lines of text; each line is a separate object."),
         "STYLE": tr("Creates, changes and sets the text styles: font, height and width."),

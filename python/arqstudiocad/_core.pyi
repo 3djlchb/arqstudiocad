@@ -87,10 +87,12 @@ class _PointLike(Protocol):
 type _PathLike = str | PathLike[str]
 #: How a saved drawing's preview is drawn: background, view, visual style.
 type _PreviewLook = tuple[tuple[int, int, int], str, str]
-#: A dimension style's variable, by AutoCAD's name ("DIMTXT": 2.5).
+#: The cell style of a table's row.
 type _RowKind = Literal["title", "header", "data"]
 type _RowKinds = tuple[_RowKind, _RowKind, _RowKind]
+#: Left, bottom, right, top.
 type _Box = tuple[float, float, float, float]
+#: A dimension style's variable, by AutoCAD's name ("DIMTXT": 2.5).
 type _DimStyleValue = float | int | bool | str | CadColor | None
 type _DimSampleLine = tuple[str, str, bool, list[tuple[float, float]]]
 type _DimSampleText = tuple[str, tuple[float, float], float, float]

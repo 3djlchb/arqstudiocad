@@ -582,7 +582,8 @@ CAD = Discipline(
             ),
         ),
         # Annotation tools, as AutoCAD's Annotate tab: texts first, then
-        # dimensions (ADR 0059); leaders and tables join them in phase 04.
+        # dimensions (ADR 0059) and tables (ADR 0069); leaders join them in
+        # phase 04.
         RibbonTab(
             "annotate",
             lambda: tr("Annotate"),
@@ -614,6 +615,7 @@ CAD = Discipline(
                     control_widths=((DIMENSION_STYLE, 150),),
                     settings="DIMSTYLE",
                 ),
+                RibbonGroup("tables", lambda: tr("Tables"), ("TABLE",), large=frozenset({"TABLE"})),
             ),
         ),
         # Measuring, creating and editing solids (maintainer, 2026-10-31):
