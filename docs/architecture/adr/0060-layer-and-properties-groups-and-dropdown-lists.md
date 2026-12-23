@@ -141,10 +141,29 @@ as AutoCAD's:
   - `LAYCUR`: moves the objects selected to the current layer;
   - `LAYON` and `LAYTHW`: turn on and thaw every layer.
 
-  Each is one undo step. The Layers group shows the first six as small
-  buttons beside the layer list, in AutoCAD's places; the others are
-  typed, and reach the ribbon if it gets a slide-out later. Their icons
+  Each is one undo step. The Layers group shows them all as small
+  buttons in two rows under the layer list, as wide as it, what undoes a
+  tool under it *(maintainer, 2026-12-23; the first six beside the list
+  before)*; they are also in the menu Format › Layer Tools. Their icons
   go through the icon review on the canvas first.
+
+*Built, delivery 5 (2026-12-23):*
+- `commands/layers.py`, with AutoCAD's names, in Spanish too. Objects
+  selected before the command are its answer.
+- `LAYOFF` and `LAYFRZ` go on picking until Enter, with *Undo* for the last
+  one; what they did before Esc stays. `LAYOFF` asks before turning off the
+  current layer; `LAYFRZ` refuses it.
+- `LAYISO` turns the other layers off, as this decision says; AutoCAD can
+  also lock and fade them (its Settings option), which is not offered. If the
+  current layer would be off, the first one kept becomes current, and
+  `LAYUNISO` brings it back unless the current layer was changed since.
+- `LAYMCH` takes the layer's name too (*Name*).
+- `RibbonGroup.in_row` names the buttons that stand side by side, six to a
+  row at most; a tool the user moves to another group stands there as any
+  small button.
+- The icons are proposal A of the canvas board, `LAYMCH`'s B; Unlock's
+  padlock opens to a side, since at 16 px it could not be told from Lock's.
+  A test measures how much of each pair overlaps.
 
 ### D4 — Every dropdown shows 10 rows *(maintainer)*
 
@@ -198,6 +217,28 @@ These settings are the **user's**, the same for every workspace. They are
 kept in the settings file, each list by a fixed key (`dropdowns/<key>/…`).
 A list that has none uses the defaults.
 
+*Built, delivery 6 (2026-12-23):*
+- `ui/predefined_lists.py` names every dropdown: its key, its place, what
+  it holds and the rows the preview shows (the open drawing's, where they
+  are the drawing's). Lists that show the same in one window share a key:
+  the colors of Modify Dimension Style, or all of a dimension's in the
+  Properties palette. A test reads the sources and fails on a dropdown
+  whose key is not there.
+- `ui/list_settings.py` keeps the settings; only what differs from the
+  defaults is written. They are asked as a list opens, so a change is seen
+  at once.
+- **Width** is *as the longest name* by default, as D4 already opened the
+  lists; the mockup had *as the control*.
+- The search field has the keyboard as the list opens. The arrows, Enter
+  and Esc go to the list; case and accents do not count.
+- **Alphabetical** changes what is seen, not the list's rows, whose numbers
+  its control goes on using. *Default* and *Varies* stay first too, and a
+  row that opens a dialog (*Other…*) last. Numbers sort as numbers.
+- Without samples, the layer list keeps its states, which are clicked, and
+  leaves out the color. *Samples* cannot be chosen for lists that have none.
+- The Layers palette's columns are not listed: they open menus and
+  dialogs, not dropdowns.
+
 ### D6 — Lists made by the user *(maintainer, 2026-12-14; mockup)*
 
 The user makes their own lists of values and gives them to fields, so a
@@ -218,6 +259,24 @@ Model, Material, Supplier and Cost** (maintainer, 2026-12-14).
   (ADR 0027 D4: name–value pairs, so an older version keeps them). A
   drawing written before them has them empty.
 - The budget table (ADR 0028) groups by Category, then Subcategory.
+
+*Built, delivery 7 (2026-12-23):*
+- With it came the block's **Code** ([ADR 0027](0027-block-data.md) D9) and
+  the budget's item numbers ([ADR 0028](0028-budget-table.md)), asked for by
+  the maintainer while it was built.
+- The two fields are in the core's block data, the Block Data and Block
+  Definition dialogs, the Properties and Blocks palettes and `-BLOCKDATA`,
+  which asks them in this order, after the code: a script that answers its
+  prompts needs three more answers.
+- Subcategory suggests the values the drawing uses, as Category and Type
+  do; Model is typed, as Material and Supplier. Suggestions do not yet
+  follow the field above: that comes with the lists (deliveries 8 and 9).
+- **In the budget**, each subcategory has its heading and its subtotal per
+  currency, and the category ends with its own *(maintainer)*. Blocks
+  without one go last, under *No subcategory*. A category none of whose
+  blocks has one looks as before.
+- A **Model** column follows Item, in the panel and in the CSV and Excel
+  files *(maintainer)*. In Excel, what a heading holds is indented.
 
 **A list** has a name and an ordered list of values. Each value has text,
 an optional code and an optional description. A list may **depend on
@@ -264,6 +323,35 @@ D5 (10 rows, a scroll bar, search when long): in the block data dialog,
 the Block Definition dialog and the Properties palette. A dependent field
 shows only the values of the one above it.
 
+*Built, delivery 8 (2026-12-23): the lists in the drawing.*
+- An XRECORD per list, in the dictionary `ARQSTUDIOCAD_LISTS` of the root
+  dictionary: a version, then name–value pairs, as ADR 0027 D4. The list's
+  key there never changes, so the lists that will depend on it (delivery 9)
+  hold through a rename. A list that does not read is left out and kept.
+- **One undo step for the whole tab, not one per change** *(maintainer,
+  2026-12-23, instead of "one undo step each" above)*: the tab edits a
+  draft; OK writes the lists and every value the blocks change with them,
+  and Cancel leaves the drawing as it was. All values change at once, from
+  what each block had, so two names may be exchanged.
+- **An empty list given to a field starts with the values the blocks have
+  in that field** *(maintainer)*, each once. A field uses one list: giving
+  it another takes it from the first.
+- **A value outside a list stays in its blocks** *(maintainer)*. The tab
+  says which they are and in how many blocks, with a button to add them;
+  the fields show them as *(not in the list)*.
+- The core refuses, in every way data is written, a new value that a list
+  of *only the list's* lacks, and emptying a field whose list is required,
+  unless all the block's budget data goes. The dialogs say it before. A
+  copied block keeps its data as it comes.
+- Removing a value in use asks for another one, or *(none)* where empty is
+  allowed. What is typed in a list that takes others is offered to be added
+  to it, in the same undo step.
+- `LISTS` (`LISTAS`) has no button of its own; the *…* beside each field of
+  the block data opens the tab at that field's list. `-BLOCKDATA` asks again
+  while the list does not take what was typed, saying its values.
+- Not built: *where it is kept*, dependent lists, Import and Export, which
+  are delivery 9.
+
 **Later, each with its own design** *(maintainer)*:
 - **The user's own fields** (*+ Own field…*): a new field of the block
   data, of type text, number or list.
@@ -283,12 +371,12 @@ Each delivery is its own pull request:
 4. **Their look:** D3's samples, *Other…* and *Lineweight Settings…*,
    and the layer rows with their states. *Built.*
 5. **The layer tools:** D3's commands, their icons (canvas review first)
-   and their buttons.
-6. **The Predefined Lists tab:** D5.
+   and their buttons. *Built.*
+6. **The Predefined Lists tab:** D5. *Built.*
 7. **Subcategory and Model:** D6's two new fields of the block data, in
-   the core, its XRECORD, the dialogs and the budget's grouping.
+   the core, its XRECORD, the dialogs and the budget's grouping. *Built.*
 8. **The lists:** D6's lists in the drawing, the Custom Lists tab, and the block
-   data's fields as dropdowns.
+   data's fields as dropdowns. *Built.*
 9. **The library and dependent lists:** D6's library file, the copy
    into the drawing, dependent lists, and Import and Export.
 

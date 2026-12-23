@@ -136,6 +136,7 @@ def help_texts() -> dict[str, str]:
         ),
         "BREAK": tr("Splits an object in two, or removes the part between two points."),
         "JOIN": tr("Joins objects that meet at their ends into a single object."),
+        "TABLE": tr("Creates a table of so many columns and rows, at a point or in a window."),
         "MTEXT": tr("Creates a text object of one or more paragraphs within a given width."),
         "TEXT": tr("Creates one or more lines of text; each line is a separate object."),
         "STYLE": tr("Creates, changes and sets the text styles: font, height and width."),
@@ -167,6 +168,17 @@ def help_texts() -> dict[str, str]:
             "Manages the drawing's layers and their properties: color, linetype, "
             "lineweight and visibility."
         ),
+        "LAYOFF": tr("Turns off the layer of each object you pick."),
+        "LAYISO": tr("Turns off every layer but those of the selected objects."),
+        "LAYUNISO": tr("Turns on again the layers Layer Isolate turned off."),
+        "LAYFRZ": tr("Freezes the layer of each object you pick."),
+        "LAYLCK": tr("Locks the layer of the object you pick: it shows but cannot be edited."),
+        "LAYULK": tr("Unlocks the layer of the object you pick."),
+        "LAYMCUR": tr("Makes the layer of the object you pick the current one."),
+        "LAYMCH": tr("Moves the selected objects to the layer of another object."),
+        "LAYCUR": tr("Moves the selected objects to the current layer."),
+        "LAYON": tr("Turns on every layer of the drawing."),
+        "LAYTHW": tr("Thaws every frozen layer of the drawing."),
         "control:current_layer": tr("Sets the layer of new objects, or of the selected ones."),
         "INSERT": tr("Places a block or a whole drawing in the drawing."),
         "BLOCK": tr("Creates a block from the selected objects."),
@@ -234,6 +246,10 @@ def help_texts() -> dict[str, str]:
             "Shows or hides the menu bar and adds commands to this toolbar."
         ),
         "STARTPAGE": tr("Shows the start page, with the recent drawings and the templates."),
+        "preview:zoom": tr(
+            "Enlarges the preview at the cursor and moves it by dragging. "
+            "Esc brings it back to its size."
+        ),
         "status:GRID": tr("Shows or hides the drawing's grid. Right-click for its settings."),
         "status:SNAP": tr(
             "Limits the cursor to the intervals set. Right-click to choose the type."

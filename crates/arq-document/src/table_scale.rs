@@ -19,18 +19,19 @@ pub(crate) fn style_of<'a>(cad: &'a CadDocument, table: &Table) -> Option<&'a Ta
     }
 }
 
-/// The text height `style` gives row `index` of `table`: that of the cell
-/// style the row names, else of its place, title, header or data.
-fn style_text_height(style: &TableStyle, table: &Table, index: usize) -> f64 {
+/// The number of the cell style row `index` of `table` takes from its table
+/// style: the one the row names, else that of its place: 1 title, 2 header,
+/// 3 data.
+pub(crate) fn row_style_id(style: Option<&TableStyle>, table: &Table, index: usize) -> i32 {
     let named = table.rows[index].style_id;
     let own = table.legacy_style_override.as_ref();
     let title = !own
         .and_then(|o| o.title_suppressed)
-        .unwrap_or(style.title_suppressed);
+        .unwrap_or(style.is_some_and(|s| s.title_suppressed));
     let header = !own
         .and_then(|o| o.header_suppressed)
-        .unwrap_or(style.header_suppressed);
-    let id = if named != 0 {
+        .unwrap_or(style.is_some_and(|s| s.header_suppressed));
+    if named != 0 {
         named
     } else if title && index == 0 {
         1
@@ -38,7 +39,12 @@ fn style_text_height(style: &TableStyle, table: &Table, index: usize) -> f64 {
         2
     } else {
         3
-    };
+    }
+}
+
+/// The text height `style` gives row `index` of `table`.
+fn style_text_height(style: &TableStyle, table: &Table, index: usize) -> f64 {
+    let id = row_style_id(Some(style), table, index);
     let modern = style.modern_overrides.iter().map(|(_, n)| n);
     let height = modern
         .filter(|n| n.id == id)

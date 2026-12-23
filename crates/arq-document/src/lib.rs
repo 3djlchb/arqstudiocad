@@ -22,6 +22,7 @@
 //! | Plan geometry of LINE, CIRCLE, ARC | [`PlanGeometry`] |
 //! | Layers | [`Document::layers`] → [`Layer`], [`Document::create_layer`]… |
 //! | Block data and currencies for budgets | [`Document::block_data`] → [`BlockData`], [`Document::currencies`] → [`Currencies`] |
+//! | The user's lists of values, for the block data's fields | [`Document::value_lists`] → [`ValueList`] |
 //! | Record, undo and redo a change | [`Document::begin_change`] → [`Change`], [`ChangeSet`] |
 //! | Associative dependents regenerated in each change (ADR 0056) | [`Document::set_evaluator`] → [`Evaluator`], [`Document::links`], [`Document::regenerate_dependents`] |
 //! | Check the own model against the engine | [`Document::check_model`] |
@@ -36,12 +37,15 @@ mod associativity_support;
 mod block_copy;
 mod block_data;
 mod block_editor;
+mod block_table;
+mod block_table_live;
 mod blocks;
 mod boundary;
 mod change;
 mod combining;
 mod current_style;
 mod dependency_graph;
+mod dimension_arrows;
 mod dimension_assoc;
 mod dimension_block;
 mod dimension_chain;
@@ -84,6 +88,9 @@ mod references;
 mod regions;
 mod revolving;
 mod solid;
+mod table_block;
+mod table_cells;
+mod table_made;
 mod table_scale;
 mod table_style_verify;
 mod tables;
@@ -97,6 +104,7 @@ mod translate;
 mod transparency;
 mod units;
 mod units_text;
+mod value_lists;
 mod verify;
 mod visual_styles;
 
@@ -106,6 +114,10 @@ pub use arq_kernel::{MassProperties, MeasureError, SecondMoments};
 pub use associativity::{EvaluateError, Evaluator, Link, LinkKind, Regenerated};
 pub use block_copy::ClashChoice;
 pub use block_data::{BlockData, Currencies, Currency, Money};
+pub use block_table::{
+    BlockColumn, BlockField, BlockGrouping, BlockOrder, BlockTable, Costless, LABELS,
+};
+pub use block_table_live::{BlockTableSpec, TiedCell};
 pub use blocks::{BlockDefinition, BlockInfo, BlockObjects, BlockReferences};
 pub use boundary::BoundaryKind;
 pub use change::{Change, ChangeSet};
@@ -114,7 +126,9 @@ pub use dependency_graph::{DependencyGraph, DependencyGraphError, DependencyNode
 pub use dimension_assoc::DimensionAnchor;
 pub use dimension_chain::ChainedDimensionSpec;
 pub use dimension_properties::{DIMENSION_ARROWS, DimensionProperties, DimensionProperty};
-pub use dimension_style_settings::DimensionStyleSettings;
+pub use dimension_style_settings::{
+    DimensionStyleSample, DimensionStyleSettings, SamplePart, SamplePiece, SampleText,
+};
 pub use dimension_styles::DimensionStyleSummary;
 pub use dimensions::{AngularDimensionSpec, AngularMeasured, DimensionSpec, RadialDimensionSpec};
 pub use divide::{MOST_MARKS, MarkWith};
@@ -149,6 +163,9 @@ pub use reading::Recovery;
 pub use regions::Regions;
 pub use revolving::{Revolved, Unrevolved};
 pub use solid::Untranslated;
+pub use table_block::TableHold;
+pub use table_cells::{CellHold, CellText, TableGrid};
+pub use table_made::{RowKind, SampleCell, TableSample, TableSpec, TableWindow};
 pub use text_layout::text_strokes;
 pub use text_styles::{MAX_OBLIQUE, STANDARD, TextStyle, WIDTH_FACTOR_RANGE};
 pub use thumbnail::{Thumbnail, ThumbnailFormat};
@@ -158,3 +175,4 @@ pub use units::{
     AngleType, LAST_INSERTION_UNITS, LengthType, LightingUnits, MOST_PRECISION, Units,
 };
 pub use units_text::{AngleKind, FULL_DIGITS, Precision};
+pub use value_lists::{ListValue, ValueChange, ValueList};

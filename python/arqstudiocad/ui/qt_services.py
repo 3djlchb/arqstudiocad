@@ -22,6 +22,7 @@ from arqstudiocad.commands import (
 from arqstudiocad.core import CadBlockData, CadChangeSet, CadDocument, CadUnits
 from arqstudiocad.currencies import CurrencyRegister
 from arqstudiocad.i18n import tr
+from arqstudiocad.tables import TableDialogState
 from arqstudiocad.ui import (
     block_clash_dialog,
     block_data_dialog,
@@ -29,6 +30,7 @@ from arqstudiocad.ui import (
     boundary_dialog,
     currencies_dialog,
     edit_block_dialog,
+    insert_table_dialog,
     linetype_manager_dialog,
     match_settings_dialog,
     point_style_dialog,
@@ -66,6 +68,7 @@ class QtUiServices:
         interface_settings: Callable[[str], bool] | None = None,
         palettes: Callable[[str], bool] | None = None,
         start_page: Callable[[], bool] | None = None,
+        table_cell: Callable[[CadDocument, int, int, int], None] | None = None,
     ) -> None:
         self._parent = parent
         self._views = views
@@ -75,6 +78,7 @@ class QtUiServices:
         self._interface_settings = interface_settings
         self._palettes = palettes
         self._start_page = start_page
+        self._table_cell = table_cell
         self._settings = settings
         self.last_folder = ""
 
@@ -244,7 +248,9 @@ class QtUiServices:
         remembered: BlockObjectsChoice = (
             stored if stored in ("retain", "convert", "delete") else "convert"
         )
-        answer = block_definition_dialog.define_block(document, state, remembered, self._parent)
+        answer = block_definition_dialog.define_block(
+            document, state, remembered, self._parent, self._open_lists
+        )
         if answer is not None and answer[0] == "ok" and self._settings is not None:
             # The choice made last is the next one's (ADR 0023 D2a).
             self._settings.setValue(BLOCK_OBJECTS_SETTING, answer[1].objects)
@@ -259,8 +265,19 @@ class QtUiServices:
     def edit_currencies(self, document: CadDocument) -> CurrencyRegister | None:
         return currencies_dialog.edit_currencies(document, self._parent)
 
-    def edit_block_data(self, document: CadDocument, name: str) -> CadBlockData | None:
-        return block_data_dialog.edit_block_data(document, name, self._parent)
+    def edit_block_data(
+        self, document: CadDocument, name: str, field: str = ""
+    ) -> CadBlockData | None:
+        return block_data_dialog.edit_block_data(
+            document, name, self._parent, field, self._open_lists
+        )
+
+    def _open_lists(self, field: str) -> bool:
+        """The Custom Lists page, at the list a block data's field uses."""
+        return self.show_interface_settings(f"custom_lists:{field}")
+
+    def ask_add_to_lists(self, values: Sequence[tuple[str, str]]) -> bool:
+        return block_data_dialog.ask_add_to_lists(values, self._parent)
 
     def ask_clear_block_data(self, name: str) -> bool:
         box = QMessageBox(
@@ -293,6 +310,15 @@ class QtUiServices:
         self, state: BoundaryState
     ) -> tuple[BoundaryDialogAction, BoundaryState] | None:
         return boundary_dialog.create_boundary(state, self._theme(), self._parent)
+
+    def insert_table(
+        self, document: CadDocument, state: TableDialogState
+    ) -> TableDialogState | None:
+        return insert_table_dialog.insert_table(document, state, self._parent)
+
+    def write_table_cell(self, document: CadDocument, table: int, row: int, column: int) -> None:
+        if self._table_cell is not None:
+            self._table_cell(document, table, row, column)
 
     def _theme(self) -> Theme:
         """The window's theme, for a dialog's icons."""

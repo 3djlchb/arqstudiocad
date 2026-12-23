@@ -13,7 +13,7 @@ from openpyxl import load_workbook
 from PySide6.QtWidgets import QFileDialog, QWidget
 from pytestqt.qtbot import QtBot
 from test_blocks import Harness
-from test_budget_panel import EUR, USD, furnish
+from test_budget_panel import EUR, USD, furnish, with_subcategories
 from ui_fakes import QuietUi
 
 from arqstudiocad.budget import budget_of
@@ -62,6 +62,8 @@ def test_the_lines_follow_the_panel() -> None:
         ("total", "Total EUR", "1740.00", "EUR"),
     ]
     chair = lines[3]
+    assert (chair.item, chair.block) == ("Silla", "SILLA"), "tied to its block"
+    assert {line.block for line in lines if line.kind != "item"} == {""}
     assert (chair.material, chair.supplier, chair.unit, chair.quantity, chair.cost) == (
         "Madera",
         "Muebles SA",
@@ -71,13 +73,54 @@ def test_the_lines_follow_the_panel() -> None:
     )
 
 
+def test_subcategories_are_exported_with_their_subtotals(tmp_path: Path) -> None:
+    document = CadApplication().create_document("a")
+    with_subcategories(document)
+    table = document.block_data("MESA")
+    assert table is not None
+    document.set_block_data("MESA", table.with_code("M1"))
+    budget = budget_of(document)
+    lines = budget_lines(budget)
+    assert [(line.level, line.kind, line.item, line.amount) for line in lines[:13]] == [
+        (0, "category", "Mobiliario", None),
+        (1, "subcategory", "Iluminación", None),
+        (2, "item", "LAMPARA", "240.00"),
+        (2, "subtotal", "Subtotal Iluminación", "240.00"),
+        (1, "subcategory", "Mesas y sillas", None),
+        (2, "item", "Mesa", "241.00"),
+        (2, "item", "Silla", "450.00"),
+        (2, "subtotal", "Subtotal Mesas y sillas", "691.00"),
+        (1, "subcategory", "No subcategory", None),
+        (2, "item", "Asiento", "1500.00"),
+        (2, "subtotal", "Subtotal No subcategory", "1500.00"),
+        (1, "subtotal", "Subtotal Mobiliario", "691.00"),
+        (1, "subtotal", "Subtotal Mobiliario", "1740.00"),
+    ]
+    export_budget(budget, tmp_path / "presupuesto.csv")
+    rows = read_csv(tmp_path / "presupuesto.csv", ",")
+    assert rows[7][:4] == ["1.2.2", "", "Silla", "Eames DSW"]
+    assert rows[6][:3] == ["1.2.1", "M1", "Mesa"]
+    export_budget(budget, tmp_path / "presupuesto.xlsx")
+    sheet = load_workbook(tmp_path / "presupuesto.xlsx").active
+    assert sheet is not None
+    assert sheet["A6"].value == "1.2" and sheet["A7"].value == "1.2.1", "text: 1.10 is not 1.1"
+    assert [sheet.cell(row, 3).alignment.indent for row in range(2, 9)] == [0, 1, 2, 2, 1, 2, 2]
+    assert sheet["C3"].font.bold and not sheet["C4"].font.bold
+    assert sheet["B7"].value == "M1" and sheet["B8"].value is None
+    assert sheet["D8"].value == "Eames DSW"
+    assert sheet["J9"].value == 691 and sheet["J9"].number_format == '"$" #,##0.00'
+
+
 def test_csv_writes_each_currencys_decimals_without_thousands(tmp_path: Path) -> None:
     path = tmp_path / "presupuesto.csv"
     export_budget(budget_of(furnished()), path)
     assert path.read_bytes().startswith(b"\xef\xbb\xbf"), "a byte order mark, for accents"
     rows = read_csv(path, ",")
     assert rows[0] == [
+        "No.",
+        "Code",
         "Item",
+        "Model",
         "Material",
         "Supplier",
         "Unit",
@@ -86,13 +129,35 @@ def test_csv_writes_each_currencys_decimals_without_thousands(tmp_path: Path) ->
         "Amount",
         "Currency",
     ]
-    assert rows[1] == ["Mobiliario", "", "", "", "", "", "", ""]
-    assert rows[2] == ["Asiento", "", "", "each", "1", "1500,00", "1500,00", "EUR"], (
-        "the euro's comma; no thousands separator"
-    )
-    assert rows[4] == ["Silla", "Madera", "Muebles SA", "each", "9", "50.00", "450.00", "USD"]
-    assert rows[11] == ["Inodoro", "", "", "each", "1", "", "", ""]
-    assert rows[-1] == ["Total EUR", "", "", "", "", "", "1740,00", "EUR"]
+    assert rows[1] == ["1", "", "Mobiliario", *[""] * 8]
+    assert rows[2] == [
+        "1.1",
+        "",
+        "Asiento",
+        "",
+        "",
+        "",
+        "each",
+        "1",
+        "1500,00",
+        "1500,00",
+        "EUR",
+    ], "the euro's comma; no thousands separator"
+    assert rows[4] == [
+        "1.3",
+        "",
+        "Silla",
+        "",
+        "Madera",
+        "Muebles SA",
+        "each",
+        "9",
+        "50.00",
+        "450.00",
+        "USD",
+    ]
+    assert rows[11] == ["", "", "Inodoro", "", "", "", "each", "1", "", "", ""]
+    assert rows[-1] == ["", "", "Total EUR", *[""] * 6, "1740,00", "EUR"]
     assert '"1500,00"' in path.read_text(encoding="utf-8-sig"), "quoted: it holds the separator"
 
 
@@ -116,7 +181,19 @@ def test_csv_separates_fields_with_semicolons_where_the_decimal_is_a_comma(
     path = tmp_path / "presupuesto.CSV"
     export_budget(budget_of(document), path)
     rows = read_csv(path, ";")
-    assert rows[4] == ["Silla", "Madera", supplier, "each", "9", "50,00", "450,00", "USD"]
+    assert rows[4] == [
+        "1.3",
+        "",
+        "Silla",
+        "",
+        "Madera",
+        supplier,
+        "each",
+        "9",
+        "50,00",
+        "450,00",
+        "USD",
+    ]
     assert ";" in path.read_text(encoding="utf-8-sig").splitlines()[0]
 
 
@@ -125,17 +202,17 @@ def test_excel_writes_numbers_in_currency_formats(tmp_path: Path) -> None:
     export_budget(budget_of(furnished()), path)
     sheet = load_workbook(path).active
     assert sheet is not None and sheet.title == "Budget"
-    assert [c.value for c in sheet[1]][:2] == ["Item", "Material"]
+    assert [c.value for c in sheet[1]][:4] == ["No.", "Code", "Item", "Model"]
     assert sheet["A1"].font.bold and sheet.freeze_panes == "A2"
     chair = [c.value for c in sheet[5]]
-    assert chair == ["Silla", "Madera", "Muebles SA", "each", 9, 50, 450, "USD"]
-    assert sheet["G5"].number_format == '"$" #,##0.00'
-    assert sheet["F3"].number_format == '"€" #,##0.00'
-    assert not sheet["A5"].font.bold
-    assert sheet["A6"].value == "Subtotal Mobiliario" and sheet["A6"].font.bold
-    assert Decimal(str(sheet["G6"].value)) == Decimal("691")
-    assert [c.value for c in sheet[12]][4:7] == [1, None, None], "Inodoro: no cost"
-    assert sheet["A16"].value == "Total EUR" and sheet["G16"].value == 1740
+    assert chair == ["1.3", None, "Silla", None, "Madera", "Muebles SA", "each", 9, 50, 450, "USD"]
+    assert sheet["J5"].number_format == '"$" #,##0.00'
+    assert sheet["I3"].number_format == '"€" #,##0.00'
+    assert not sheet["C5"].font.bold
+    assert sheet["C6"].value == "Subtotal Mobiliario" and sheet["C6"].font.bold
+    assert Decimal(str(sheet["J6"].value)) == Decimal("691")
+    assert [c.value for c in sheet[12]][7:10] == [1, None, None], "Inodoro: no cost"
+    assert sheet["C16"].value == "Total EUR" and sheet["J16"].value == 1740
     assert sheet.max_row == 16
 
 
@@ -184,7 +261,7 @@ def test_budgetexport_writes_the_whole_drawing_or_the_selection(tmp_path: Path) 
     assert ui.asked[-1] == f"export {h.document.name} - Budget.xlsx"
     assert h.messages()[-1] == f"Budget exported to {path}."
     sheet = load_workbook(path).active
-    assert sheet is not None and sheet["A16"].value == "Total EUR"
+    assert sheet is not None and sheet["C16"].value == "Total EUR"
     # With objects selected, their budget only, as BLOCKDATA takes them.
     ui.export_path = tmp_path / "piso.csv"
     entities = h.document.get_entities()
@@ -192,14 +269,14 @@ def test_budgetexport_writes_the_whole_drawing_or_the_selection(tmp_path: Path) 
     h.session.select(h.document, [lamp])
     h.run("BUDGETEXPORT")
     rows = read_csv(tmp_path / "piso.csv", ",")
-    assert [row[0] for row in rows] == [
-        "Item",
-        "No category",
-        "LAMPARA",
-        "Subtotal No category",
-        "Total EUR",
+    assert [row[:3] for row in rows] == [
+        ["No.", "Code", "Item"],
+        ["1", "", "No category"],
+        ["1.1", "", "LAMPARA"],
+        ["", "", "Subtotal No category"],
+        ["", "", "Total EUR"],
     ]
-    assert rows[2][4] == "1"
+    assert rows[2][7] == "1"
 
 
 def test_budgetexport_cancelled_or_failing_writes_nothing(tmp_path: Path) -> None:
@@ -240,7 +317,7 @@ def test_without_an_interface_the_file_is_typed(tmp_path: Path) -> None:
     h.run("BUDGETEXPORT")
     assert h.prompt().text == "File to export to (.xlsx or .csv):"
     h.run(str(tmp_path / "presupuesto.csv"))
-    assert read_csv(tmp_path / "presupuesto.csv", ",")[1] == ["Mobiliario"] + [""] * 7
+    assert read_csv(tmp_path / "presupuesto.csv", ",")[1] == ["1", "", "Mobiliario"] + [""] * 8
 
 
 @pytest.fixture
@@ -275,10 +352,10 @@ def test_the_panels_export_writes_what_it_shows(window: MainWindow, tmp_path: Pa
     window.session.select(document, [lamp])
     panel.export_button.click()
     path = tmp_path / "presupuesto.csv"
-    assert read_csv(path, ",")[1][0] == "Mobiliario", "the whole drawing, as shown"
+    assert read_csv(path, ",")[1][2] == "Mobiliario", "the whole drawing, as shown"
     panel.selection_only.setChecked(True)
     panel.export_button.click()
-    assert read_csv(path, ",")[1][0] == "No category", "the selection, as shown"
+    assert read_csv(path, ",")[1][2] == "No category", "the selection, as shown"
 
 
 def test_the_panels_budget_and_exports_follow_undo_and_redo(
@@ -295,22 +372,22 @@ def test_the_panels_budget_and_exports_follow_undo_and_redo(
     window.runner.execute("BUDGET")
 
     panel = window.budget_panel
-    assert panel.rows()[1][4:] == ["2", "$ 12.50", "$ 25.00"]
+    assert panel.rows()[1][7:] == ["2", "$ 12.50", "$ 25.00"]
     window.session.select(document, [chair])
     window.runner.execute("ERASE")
-    assert panel.rows()[1][4:] == ["1", "$ 12.50", "$ 12.50"]
+    assert panel.rows()[1][7:] == ["1", "$ 12.50", "$ 12.50"]
 
     for command, quantity, total in [("UNDO", 2, "25.00"), ("REDO", 1, "12.50")]:
         window.runner.execute(command)
-        assert panel.rows()[1][4:] == [str(quantity), "$ 12.50", f"$ {total}"]
-        assert panel.rows()[-1] == ["Total USD", "", "", "", "", "", f"$ {total}"]
+        assert panel.rows()[1][7:] == [str(quantity), "$ 12.50", f"$ {total}"]
+        assert panel.rows()[-1] == ["", "", "Total USD", *[""] * 6, f"$ {total}"]
 
         csv_path = tmp_path / f"{command}.csv"
         export_ui.export_path = csv_path
         panel.export_button.click()
         rows = read_csv(csv_path, ",")
-        assert rows[2][4:] == [str(quantity), "12.50", total, "USD"]
-        assert rows[-1] == ["Total USD", "", "", "", "", "", total, "USD"]
+        assert rows[2][7:] == [str(quantity), "12.50", total, "USD"]
+        assert rows[-1] == ["", "", "Total USD", *[""] * 6, total, "USD"]
 
         xlsx_path = tmp_path / f"{command}.xlsx"
         export_ui.export_path = xlsx_path
@@ -319,14 +396,17 @@ def test_the_panels_budget_and_exports_follow_undo_and_redo(
         try:
             sheet = workbook.active
             assert sheet is not None
-            assert [cell.value for cell in sheet[3]][4:] == [
+            assert [cell.value for cell in sheet[3]][7:] == [
                 quantity,
                 12.5,
                 float(total),
                 "USD",
             ]
             assert [cell.value for cell in sheet[sheet.max_row or 0]] == [
+                None,
+                None,
                 "Total USD",
+                None,
                 None,
                 None,
                 None,
@@ -346,7 +426,10 @@ def test_the_export_in_spanish(tmp_path: Path) -> None:
         h.run("EXPORTARPRESUPUESTO")
         rows = read_csv(tmp_path / "presupuesto.csv", ",")
         assert rows[0] == [
+            "Ítem",
+            "Código",
             "Partida",
+            "Modelo",
             "Material",
             "Proveedor",
             "Unidad",
@@ -355,7 +438,7 @@ def test_the_export_in_spanish(tmp_path: Path) -> None:
             "Parcial",
             "Moneda",
         ]
-        assert rows[2][3] == "und" and rows[-1][0] == "Total EUR"
+        assert rows[2][6] == "und" and rows[-1][2] == "Total EUR"
         assert ui.asked[-1] == f"export {h.document.name} - Presupuesto.xlsx"
     finally:
         set_language("en")

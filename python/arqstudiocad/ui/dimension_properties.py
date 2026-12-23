@@ -21,6 +21,8 @@ VARIES = "__varies__"
 
 #: The arrows the program draws, as a style names them ("" closed filled).
 ARROWS = ("", "_CLOSED", "_OPEN", "_ARCHTICK", "_OBLIQUE", "_DOT", "_NONE")
+#: Those that can have a color of their own; a block has the one it holds.
+COLORED_ARROWS = tuple(name for name in ARROWS if name != "_NONE")
 
 
 def is_dimension(entity: CadEntityInfo) -> bool:

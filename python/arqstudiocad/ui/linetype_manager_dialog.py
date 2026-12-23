@@ -66,7 +66,7 @@ class LinetypeManagerDialog(QDialog):
         self.setWindowTitle(tr("Linetype Manager"))
         self.setMinimumSize(560, 420)
 
-        self._filter = Dropdown(self)
+        self._filter = Dropdown("linetypes.filter", self)
         self._filter.addItem(tr("Show all linetypes"), ALL)
         self._filter.addItem(tr("Show all used linetypes"), USED)
         self._invert = QCheckBox(tr("Invert filter"), self)

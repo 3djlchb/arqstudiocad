@@ -13,8 +13,8 @@ not yet enabled."""
 
 from collections.abc import Callable, Mapping
 
-from PySide6.QtCore import QPoint, QPointF, QSize, Qt
-from PySide6.QtGui import QKeySequence, QPainter, QPalette, QPen, QPolygonF, QShortcut
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -35,62 +35,13 @@ from PySide6.QtWidgets import (
 from arqstudiocad.core import CadChangeSet, CadDocument, CadError
 from arqstudiocad.i18n import tr
 from arqstudiocad.ui.app_style import Dropdown
+from arqstudiocad.ui.dimension_preview import DimensionPreview
 
 Report = Callable[[CadChangeSet], object]
 
 ALL, USED = range(2)
 #: The style every drawing has: never renamed or deleted.
 STANDARD = "Standard"
-
-
-class DimensionPreview(QWidget):
-    """A style's sample: a shape with its dimensions, as the generator
-    draws them with that style."""
-
-    def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.setObjectName("dimension_style_preview")
-        self.setMinimumSize(260, 200)
-        self.setAutoFillBackground(True)
-        self.setBackgroundRole(QPalette.ColorRole.Base)
-        self._document: CadDocument | None = None
-        self.style_name = ""
-        #: Values not set yet, drawn instead of the style's (Modify).
-        self.settings: Mapping[str, object] | None = None
-
-    def show_style(
-        self,
-        document: CadDocument,
-        name: str,
-        settings: Mapping[str, object] | None = None,
-    ) -> None:
-        self._document, self.style_name, self.settings = document, name, settings
-        self.update()
-
-    def sizeHint(self) -> QSize:  # noqa: N802 (Qt's name)
-        return QSize(320, 240)
-
-    def lines(self) -> list[list[tuple[float, float]]]:
-        """What it draws, in its own pixels; none without a style."""
-        if self._document is None or not self.style_name:
-            return []
-        try:
-            return self._document.dimension_style_preview(
-                self.style_name,
-                self.width(),
-                self.height(),
-                None if self.settings is None else dict(self.settings),  # type: ignore[arg-type]
-            )
-        except CadError:
-            return []
-
-    def paintEvent(self, event: object) -> None:  # noqa: N802 (Qt's name)
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QPen(self.palette().text().color(), 1))
-        for line in self.lines():
-            painter.drawPolyline(QPolygonF([QPointF(x, y) for x, y in line]))
-        painter.end()
 
 
 class NewDimensionStyleDialog(QDialog):
@@ -102,7 +53,7 @@ class NewDimensionStyleDialog(QDialog):
         self.setWindowTitle(tr("Create New Dimension Style"))
         self.name = QLineEdit(tr("Copy of {name}", name=like), self)
         self.name.selectAll()
-        self.start_with = Dropdown(self)
+        self.start_with = Dropdown("dimension_styles.start_with", self)
         for name in names:
             self.start_with.addItem(name, name)
         self.start_with.setCurrentIndex(max(0, self.start_with.findData(like)))
@@ -148,7 +99,7 @@ class DimensionStylesDialog(QDialog):
         self._list.setObjectName("dimension_styles_list")
         self._list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self._list.customContextMenuRequested.connect(self._context_menu)
-        self._filter = Dropdown(self)
+        self._filter = Dropdown("dimension_styles.filter", self)
         self._filter.addItem(tr("All styles"), ALL)
         self._filter.addItem(tr("Styles in use"), USED)
         left = QVBoxLayout()

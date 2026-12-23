@@ -1,7 +1,7 @@
 """Budget data (ADR 0027): CURRENCIES edits the drawing's register of
 currencies, the ones blocks' costs may use, in the Currencies dialog.
-BLOCKDATA edits a block's data (category, type, material, supplier and
-cost) in the Block Data dialog, and -BLOCKDATA at the command line (step
+BLOCKDATA edits a block's data (code, category, subcategory, type, model,
+material, supplier and cost) in the Block Data dialog, and -BLOCKDATA at the command line (step
 4a, maintainer 2026-10-27): the block is the one of the references
 selected, one picked, or one named. BUDGET opens the Budget panel (ADR
 0028 D1); BUDGETEXPORT writes the budget to Excel or CSV (D6)."""
@@ -10,6 +10,7 @@ from collections.abc import Generator, Sequence
 from pathlib import Path
 from typing import Any
 
+from arqstudiocad.block_codes import code_problem, held_data
 from arqstudiocad.budget import budget_of
 from arqstudiocad.budget_export import SUFFIXES, ExcelUnavailableError, export_budget
 from arqstudiocad.commands import (
@@ -20,9 +21,10 @@ from arqstudiocad.commands import (
     Option,
     Prompt,
 )
-from arqstudiocad.core import CadBlockData, CadDocument, InvalidOperationError
+from arqstudiocad.core import CadBlockData, CadDocument, CadValueList, InvalidOperationError
 from arqstudiocad.currencies import format_amount, parse_amount, register_of, shown_name
 from arqstudiocad.i18n import tr
+from arqstudiocad.value_lists import FIELDS, field_name, lists_by_field, spelled, write_data
 
 #: What clears a field at the command line, as AutoCAD's prompts take it.
 CLEAR = "."
@@ -87,9 +89,10 @@ def block_data_prompts(ctx: CommandContext) -> CommandScript:
     yield from _ask_data(ctx, document, name)
 
 
-def block_data_named(name: str) -> Command:
+def block_data_named(name: str, field: str = "") -> Command:
     """BLOCKDATA with block ``name`` already chosen, as the Blocks palette's
-    context menu starts it."""
+    context menu starts it; its dialog at ``field``, as a table's cell does
+    (ADR 0069 D9)."""
 
     def run(ctx: CommandContext) -> CommandScript:
         document = ctx.document()
@@ -99,7 +102,7 @@ def block_data_named(name: str) -> Command:
         if ctx.ui is None:
             yield from _ask_data(ctx, document, found)
             return
-        data = ctx.ui.edit_block_data(document, found)
+        data = ctx.ui.edit_block_data(document, found, field)
         if data is None:
             raise CommandCancelledError()
         _write(ctx, document, found, data)
@@ -119,8 +122,10 @@ def clear_data_named(name: str) -> Command:
             raise CommandCancelledError(tr("There is no such block."))
         if ctx.ui is not None and not ctx.ui.ask_clear_block_data(found):
             raise CommandCancelledError()
+        # Its code stays: it is the block's own (ADR 0027 D9).
+        code = held_data(document, found).code
         try:
-            changes = document.set_block_data(found, CadBlockData())
+            changes = document.set_block_data(found, CadBlockData(code=code))
         except InvalidOperationError as error:
             raise CommandCancelledError(
                 tr("The block data was not changed: {reason}", reason=error)
@@ -181,19 +186,21 @@ def _ask_data(ctx: CommandContext, document: CadDocument, name: str) -> CommandS
     except InvalidOperationError:
         ctx.message(tr("The block's data could not be read: saving replaces it."))
         data = CadBlockData()
+    while True:
+        code = yield from _text(ctx, tr("Code"), data.code)
+        problem = code_problem(document, code, name)
+        if not problem:
+            break
+        ctx.message(problem)
     texts = {}
-    for field, label in (
-        ("category", tr("Category")),
-        ("type", tr("Type")),
-        ("material", tr("Material")),
-        ("supplier", tr("Supplier")),
-    ):
-        texts[field] = yield from _text(ctx, label, getattr(data, field))
+    lists = lists_by_field(document)
+    for field in FIELDS:
+        texts[field] = yield from _listed(ctx, lists.get(field), field, getattr(data, field))
     register = register_of(document)
     active = [c.code for c in register.currencies if c.is_active]
     current = data.currency if data.currency in active else register.principal
-    code = yield ctx.choose(tr("Currency"), [Option(c, c) for c in active], default=current)
-    thousands, decimal = register.format_of(code)
+    currency = yield ctx.choose(tr("Currency"), [Option(c, c) for c in active], default=current)
+    thousands, decimal = register.format_of(currency)
     shown = format_amount(data.cost, thousands, decimal) if data.cost is not None else None
     while True:
         typed = (yield ctx.ask(tr("Cost (a point for none)"), default=shown, optional=True)).strip()
@@ -211,12 +218,10 @@ def _ask_data(ctx: CommandContext, document: CadDocument, name: str) -> CommandS
         document,
         name,
         CadBlockData(
-            category=texts["category"],
-            type=texts["type"],
-            material=texts["material"],
-            supplier=texts["supplier"],
+            code=code,
+            **texts,
             cost=cost,
-            currency=code if cost is not None else None,
+            currency=currency if cost is not None else None,
         ),
     )
 
@@ -227,16 +232,36 @@ def _text(ctx: CommandContext, label: str, current: str) -> Generator[Prompt, An
     return "" if typed == CLEAR else typed
 
 
+def _listed(
+    ctx: CommandContext, values: CadValueList | None, field: str, current: str
+) -> Generator[Prompt, Any, str]:
+    """A field's text, asked again while its list does not take it, saying
+    the list's values."""
+    while True:
+        typed: str = yield from _text(ctx, field_name(field), current)
+        if values is None or typed == current or (typed and values.others):
+            return typed
+        if typed:
+            if spelled(values, typed) is not None:
+                return typed
+            ctx.message(tr("{value} is not in the list {name}.", value=typed, name=values.name))
+        elif not values.required:
+            return typed
+        else:
+            ctx.message(tr("{field} cannot be empty.", field=field_name(field)))
+        ctx.message(", ".join(value.text for value in values.values))
+
+
 def _write(ctx: CommandContext, document: CadDocument, name: str, data: CadBlockData) -> None:
     """Writes block ``name``'s data in one undo step, saying so; nothing
     when it is unchanged."""
     try:
-        changes = document.set_block_data(name, data)
+        changes = write_data(document, name, data, ctx.ui.ask_add_to_lists if ctx.ui else None)
     except InvalidOperationError as error:
         raise CommandCancelledError(
             tr("The block data was not changed: {reason}", reason=error)
         ) from None
-    if changes.blocks_modified:
+    if changes is not None:
         ctx.session.report(document, changes)
         ctx.message(tr("Block data of {name} saved.", name=name))
 

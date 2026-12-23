@@ -1373,7 +1373,10 @@ impl Document {
         let copy = self.clone_entity(id, Handle::NULL)?;
         match self.cad().get_entity(handle(copy)) {
             Some(EntityType::Dimension(_)) => self.own_dimension_copy(copy)?,
-            Some(EntityType::Table(_)) => self.own_table_copy(copy)?,
+            Some(EntityType::Table(_)) => {
+                self.own_table_copy(copy)?;
+                self.copy_block_table(id, copy);
+            }
             _ => {}
         }
         Ok(copy)

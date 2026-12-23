@@ -1,11 +1,14 @@
 """Exporting the budget (ADR 0028 D6): the budget as the Budget panel shows
-it (groups, rows, subtotals, Without cost, totals) written to CSV or to an
+it (categories, subcategories, rows, subtotals, Without cost, totals) written to CSV or to an
 Excel workbook, with a Currency column so every amount says its currency.
 
 CSV is plain text, UTF-8 with a byte order mark so spreadsheets read
 accents. Amounts are written with their currency's decimal separator and no
 thousands separator; the field separator is a semicolon when the drawing's
 decimal separator is a comma, as spreadsheets in those languages expect.
+
+The item numbers are text, as 1.10 is not 1.1: Excel keeps them so; a
+spreadsheet opening the CSV may read them as numbers or dates.
 
 Excel needs openpyxl, imported only here and only when exporting: without
 it, Excel export says so and CSV still works. Amounts are numbers with a
@@ -27,7 +30,7 @@ from arqstudiocad.i18n import tr
 #: The file types the export writes, by suffix.
 SUFFIXES = (".xlsx", ".csv")
 
-Kind = Literal["category", "item", "subtotal", "without_cost", "total"]
+Kind = Literal["category", "subcategory", "item", "subtotal", "without_cost", "total"]
 
 
 class ExcelUnavailableError(Exception):
@@ -36,12 +39,16 @@ class ExcelUnavailableError(Exception):
 
 @dataclass(frozen=True)
 class Line:
-    """One line of the exported budget: a category heading, a block, a
-    subtotal, the Without cost heading or a total. Amounts are decimal text
-    in ``currency``."""
+    """One line of the exported budget: a category or subcategory heading, a
+    block, a subtotal, the Without cost heading or a total. Amounts are
+    decimal text in ``currency``; ``level`` is how deep the panel's tree
+    holds it, which Excel shows as an indent; ``number`` its place in the
+    budget; ``block`` the name of the block a row counts, which ties it to
+    its data and is not written."""
 
     kind: Kind
     item: str
+    model: str = ""
     material: str = ""
     supplier: str = ""
     unit: str = ""
@@ -49,12 +56,19 @@ class Line:
     cost: str | None = None
     amount: str | None = None
     currency: str = ""
+    level: int = 0
+    code: str = ""
+    number: str = ""
+    block: str = ""
 
 
 def headers() -> list[str]:
     """The columns, as the Budget panel names them, then Currency."""
     return [
+        tr("No."),
+        tr("Code"),
         tr("Item"),
+        tr("Model"),
         tr("Material"),
         tr("Supplier"),
         tr("Unit"),
@@ -73,25 +87,36 @@ def budget_lines(budget: Budget) -> list[Line]:
 def _lines(budget: Budget) -> Iterator[Line]:
     for group in budget.groups:
         title = group.category or tr("No category")
-        yield Line("category", title)
-        for row in group.rows:
-            yield _item(row)
-        for code, amount in group.subtotals.items():
-            yield Line(
-                "subtotal", tr("Subtotal {category}", category=title), amount=amount, currency=code
-            )
+        yield Line("category", title, number=group.number)
+        for subgroup in group.subgroups:
+            name = subgroup.subcategory or tr("No subcategory")
+            yield Line("subcategory", name, level=1, number=subgroup.number)
+            for row in subgroup.rows:
+                yield _item(row, 2)
+            yield from _subtotals(name, subgroup.subtotals, 2)
+        if not group.subgroups:
+            for row in group.rows:
+                yield _item(row, 1)
+        yield from _subtotals(title, group.subtotals, 1)
     if budget.without_cost:
         yield Line("without_cost", tr("Without cost ({count})", count=len(budget.without_cost)))
         for row in budget.without_cost:
-            yield _item(row)
+            yield _item(row, 1)
     for code, amount in budget.totals.items():
         yield Line("total", tr("Total {currency}", currency=code), amount=amount, currency=code)
 
 
-def _item(row: BudgetRow) -> Line:
+def _subtotals(title: str, subtotals: dict[str, str], level: int) -> Iterator[Line]:
+    text = tr("Subtotal {category}", category=title)
+    for code, amount in subtotals.items():
+        yield Line("subtotal", text, amount=amount, currency=code, level=level)
+
+
+def _item(row: BudgetRow, level: int) -> Line:
     return Line(
         "item",
         row.item,
+        row.model,
         row.material,
         row.supplier,
         tr("each"),
@@ -99,6 +124,10 @@ def _item(row: BudgetRow) -> Line:
         row.cost,
         row.amount,
         row.currency or "",
+        level,
+        row.code,
+        row.number,
+        row.block,
     )
 
 
@@ -131,7 +160,10 @@ def export_csv(budget: Budget, path: Path) -> None:
         for line in budget_lines(budget):
             writer.writerow(
                 [
+                    line.number,
+                    line.code,
                     line.item,
+                    line.model,
                     line.material,
                     line.supplier,
                     line.unit,
@@ -160,7 +192,7 @@ def export_xlsx(budget: Budget, path: Path) -> None:
     module's docstring)."""
     try:
         from openpyxl import Workbook
-        from openpyxl.styles import Font
+        from openpyxl.styles import Alignment, Font
     except ImportError as error:
         raise ExcelUnavailableError(
             tr("Excel export needs openpyxl, which is not installed. Export to CSV instead.")
@@ -177,7 +209,10 @@ def export_xlsx(budget: Budget, path: Path) -> None:
     for line in budget_lines(budget):
         sheet.append(
             [
+                line.number or None,
+                line.code or None,
                 line.item,
+                line.model or None,
                 line.material or None,
                 line.supplier or None,
                 line.unit or None,
@@ -188,15 +223,19 @@ def export_xlsx(budget: Budget, path: Path) -> None:
             ]
         )
         row = sheet.max_row
-        for column, text in ((6, line.cost), (7, line.amount)):
+        for column, text in ((9, line.cost), (10, line.amount)):
             if text is not None:
                 sheet.cell(row, column).number_format = number_format(
                     budget.register, line.currency, text
                 )
+        if line.level:
+            sheet.cell(row, 3).alignment = Alignment(indent=line.level)
         if line.kind != "item":
             for cell in sheet[row]:
                 cell.font = bold
-    for letter, width in zip("ABCDEFGH", (40, 18, 18, 8, 10, 16, 18, 10), strict=True):
+    for letter, width in zip(
+        "ABCDEFGHIJK", (8, 10, 40, 18, 18, 18, 8, 10, 16, 18, 10), strict=True
+    ):
         sheet.column_dimensions[letter].width = width
     sheet.freeze_panes = "A2"
     workbook.save(path)

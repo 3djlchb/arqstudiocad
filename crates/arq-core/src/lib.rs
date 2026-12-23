@@ -75,7 +75,6 @@ mod spatial_index;
 
 pub use app::{CadApplication, DocumentId};
 pub use arq_document::ChangeSet as CadChangeSet;
-pub use arq_document::DimensionStyleSettings;
 pub use arq_document::TextStyle;
 pub use arq_document::{
     AngleKind, AngleType, BoundaryKind, Combination, Combined, Extruded, FULL_DIGITS, GridSnap,
@@ -89,6 +88,10 @@ pub use arq_document::{
     DimensionProperties, DimensionProperty, DimensionSpec, RadialDimensionSpec,
 };
 pub use arq_document::{
+    BlockColumn, BlockField, BlockGrouping, BlockOrder, BlockTable, BlockTableSpec, Costless,
+    TiedCell,
+};
+pub use arq_document::{
     BlockData, BlockDefinition, BlockInfo, BlockObjects, ClashChoice, Color, Currencies, Currency,
     Document, DrawItem, Entity, EntityId, EntityStyle, FaceItem, Faces, FileFormat, Grip, GripKind,
     Layer, LayerId, LineStyle, LinetypeComplexContent, LinetypeComplexDefinition,
@@ -97,10 +100,14 @@ pub use arq_document::{
     PolylineStyle, RunPart, SecondMoments, Shaded, Shape, SolidMeasures, SpaceConic, SpaceItem,
     SpacePath, TextData, Transparency, TransparencySetting, Unmeasured, join_run,
 };
+pub use arq_document::{CellHold, CellText, TableGrid, TableHold};
 pub use arq_document::{
     DEFAULT_VIEW_FRACTION, Figure, MOST_MARKS, MarkWith, Marker, MarkerSize, figure,
 };
 pub use arq_document::{DependencyGraph, DependencyGraphError, DependencyNode};
+pub use arq_document::{DimensionStyleSettings, SamplePart};
+pub use arq_document::{ListValue, ValueChange, ValueList};
+pub use arq_document::{RowKind, SampleCell, TableSample, TableSpec, TableWindow};
 pub use arq_document::{Thumbnail, ThumbnailFormat};
 pub use arq_geometry::snap::{SnapKind, SnapPoint};
 pub use error::{CadError, CadResult};
