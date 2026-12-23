@@ -79,6 +79,21 @@ fn details(e: &EntityType) -> Vec<(String, String)> {
             ("Columns".to_owned(), insert.column_count.to_string()),
             ("Rows".to_owned(), insert.row_count.to_string()),
         ],
+        EntityType::Table(table) => {
+            let (at, along) = (table.insertion_point, table.horizontal_direction);
+            vec![
+                (
+                    "Insertion point".to_owned(),
+                    format!("{:.6}, {:.6}, {:.6}", at.x, at.y, at.z),
+                ),
+                (
+                    "Rotation".to_owned(),
+                    format!("{:.6}", along.y.atan2(along.x).to_degrees()),
+                ),
+                ("Columns".to_owned(), table.columns.len().to_string()),
+                ("Rows".to_owned(), table.rows.len().to_string()),
+            ]
+        }
         EntityType::LwPolyline(polyline) => vec![
             ("Vertices".to_owned(), polyline.vertices.len().to_string()),
             (
@@ -129,6 +144,8 @@ pub(crate) fn is_whole_transformable(e: &EntityType) -> bool {
             let n = d.base().normal;
             plan_normal(n.x, n.y, n.z).is_some()
         }
+        // Tables in the plan, with their blocks (ADR 0069 D1).
+        EntityType::Table(t) => plan_normal(t.normal.x, t.normal.y, t.normal.z).is_some(),
         EntityType::Polyline(_)
         | EntityType::Polyline3D(_)
         | EntityType::Face3D(_)
@@ -484,8 +501,8 @@ pub(crate) fn edit_text(
     }
 }
 
-/// The grip of a block or a lightweight polyline drawn in plan (ADR 0016
-/// D7): `(true, insertion point)` for a block, `(false, first vertex)` for
+/// The grip of a block, a table or a lightweight polyline drawn in plan (ADR
+/// 0016 D7): `(true, insertion point)` for a block or a table, `(false, first vertex)` for
 /// a polyline, in world coordinates.
 pub(crate) fn whole_grip(e: &EntityType) -> Option<(bool, Point2)> {
     let world = |normal: &Vector3, x: f64, y: f64| {
@@ -500,6 +517,10 @@ pub(crate) fn whole_grip(e: &EntityType) -> Option<(bool, Point2)> {
             let first = p.vertices.first()?.location;
             Some((false, world(&p.normal, first.x, first.y)?))
         }
+        EntityType::Table(t) => Some((
+            true,
+            world(&t.normal, t.insertion_point.x, t.insertion_point.y)?,
+        )),
         EntityType::Text(_) | EntityType::MText(_) => Some((true, text_data(e)?.anchor())),
         _ => None,
     }

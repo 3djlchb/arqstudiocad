@@ -63,7 +63,12 @@ impl Document {
         self.add_missing_blocks(editor, &nested)?;
         let owner = self.clear_block(&block)?;
         for entity in contents {
-            self.add_copy(entity, owner)?;
+            let table = matches!(entity, EntityType::Table(_));
+            let id = self.add_copy(entity, owner)?;
+            // The editor may have changed its block, or made it.
+            if table {
+                self.bring_table_block(id, editor)?;
+            }
         }
         self.redraw_references(&block);
         Ok(())
@@ -117,10 +122,26 @@ impl Document {
     /// of this drawing, by name.
     pub(crate) fn blocks_used(&self, entities: &[EntityType]) -> BTreeSet<String> {
         let mut found = BTreeSet::new();
-        let mut pending: Vec<String> = entities.iter().filter_map(block_of).collect();
-        while let Some(name) = pending.pop() {
-            if found.insert(name.clone()) {
-                pending.extend(self.cad().entities_in_block(&name).filter_map(block_of));
+        // The blocks tables are drawn by, gone through but not counted: a
+        // table's own, never placed by a reference.
+        let mut through = BTreeSet::new();
+        let mut pending: Vec<(String, bool)> = Vec::new();
+        let add = |e: &EntityType, pending: &mut Vec<(String, bool)>| match e {
+            EntityType::Table(t) => {
+                let record = crate::tables::block_record(self.cad(), t);
+                pending.extend(record.map(|r| (r.name.clone(), true)));
+            }
+            e => pending.extend(block_of(e).map(|name| (name, false))),
+        };
+        for e in entities {
+            add(e, &mut pending);
+        }
+        while let Some((name, table)) = pending.pop() {
+            let new = if table { &mut through } else { &mut found }.insert(name.clone());
+            if new {
+                for e in self.cad().entities_in_block(&name) {
+                    add(e, &mut pending);
+                }
             }
         }
         found
@@ -174,13 +195,11 @@ impl Document {
             .cad()
             .model_space_entities()
             .filter(|e| {
-                block_of(e).is_some_and(|b| {
-                    b.eq_ignore_ascii_case(name)
-                        || self
-                            .blocks_used(std::slice::from_ref(e))
-                            .iter()
-                            .any(|n| n.eq_ignore_ascii_case(name))
-                })
+                matches!(e, EntityType::Insert(_) | EntityType::Table(_))
+                    && self
+                        .blocks_used(std::slice::from_ref(e))
+                        .iter()
+                        .any(|n| n.eq_ignore_ascii_case(name))
             })
             .map(|e| e.as_entity().handle())
             .collect();

@@ -67,6 +67,23 @@ those read from a drawing are drawn and handled as AutoCAD's:
 - **Picked and selected** by what they draw. Object snaps find the grid's
   ends and intersections.
 
+Settled while delivery 2 was made (2026-12-23):
+
+- **Scaled,** a table takes with it what its table style gives it, text
+  heights and margins, as its own values; the style does not change. Row by
+  row in tables of the form R2010 brought, cell by cell in earlier ones.
+- **Turned tables:** no sample holds one, so it is not known whether other
+  programs store the grid level, to be turned by the table's direction, or
+  turned already. Both are read: the table's own size tells which it is.
+  Ours are written level. To be compared in ProgeCAD.
+- **A layer change** takes along the parts of the block that were on the
+  table's layer.
+- **In a block,** a table follows each reference. Exploding the reference
+  gives the table back, whole; if the reference stretches it, which a table
+  cannot be, its lines and texts.
+- **Until delivery 3,** a table stored with no block is drawn by the
+  codec's decomposition, as before.
+
 ### D2 — Our own generator, in Rust, makes the table's block
 
 As for dimensions (ADR 0059 D2): a pure function in `arq-document` takes
