@@ -1,0 +1,73 @@
+BOUNDARY on a plan of many objects (#504, ADR 0066 D5) on the reference
+machine, and the fix, 2026-12-22
+
+LMDE 7, Linux 6.12.122, Intel Core i7-2600 (4 cores, 8 threads). CPU
+only: the core, called from Python, no window. Firefox and Claude Desktop
+were open during the series. Their noise is small against changes of 10
+to 200 times; the three rounds agree within a few percent.
+
+Why: BOUNDARY (#504) splits every object it is given where they cross,
+and the command gives it everything seen in the view. Each point picked
+asks the core for the loops round it (boundary_loops), and Enter asks
+again for every point (make_boundaries). Nothing had timed it on a plan.
+
+The plan: rooms x rooms rooms, 4 units square, each drawn with its own
+four walls (so every shared wall is drawn twice, overlapping, as a plan
+drawn by hand is) and a circle of radius 0.8 in it, an island: 5 objects
+a room. The point is inside the first room, off its island. Islands on,
+then off; then make_boundaries for that point.
+
+How: floor-measure/scripts/boundary_cost_timed.py (SHA-256
+a6c8088acb02d59f2c4f4d62a75c610ad77963d96af581586ad506a97e6037ab), run by
+boundary_series.sh
+(cbbce3e7fae36a7cd6177fc8b415b93431308c56831be8ccf7189a17418db3e7): main
+7987aae against fix/boundary-speed 86bb19d, each built with `uv sync`,
+plans of 10, 20, 32 and 45 rooms a side, three rounds alternated, one
+call of each a run. ms, medians of the rounds:
+
+                          islands, a point     no islands, a point
+  objects                  7987aae  86bb19d     7987aae  86bb19d
+    500                       93.8      1.8         9.7      1.9
+  2,000                    1,524.3     12.1       128.0     12.7
+  5,120                    9,968.0     51.7       799.1     52.8
+ 10,125                   37,620.0    181.1     3,041.8    183.8
+
+  Enter (make_boundaries, one point, islands): 95.2 → 1.8, 1,511.7 →
+  12.4, 9,885.5 → 51.0, 38,549.5 → 182.6 ms.
+
+  - On main the cost grows with the square of the objects: 20 times the
+    objects, 400 times the time. With 10,000 objects each point picked
+    takes 38 s and Enter as long again, the window not answering.
+  - Most of it was the islands. Each group's outline was tested against
+    every face of the plan, and each test traced that face's outline
+    again, its arcs in up to 256 points.
+  - The rest was the joints and the pieces drawn twice, each found by a
+    search of all those found before.
+
+The fix (86bb19d), in arq-geometry's boundary.rs:
+  - islands are looked for only among the outlines inside the chosen
+    face, the only ones it can be around;
+  - a face's box is checked before its outline is traced;
+  - joints and pieces drawn twice are found through a grid of cells twice
+    the tolerance wide, so a near point is in the same cell or one next
+    to it.
+Each shortcut skips only what the full search would reject. With it the
+cost grows a little faster than the objects (20 times the objects, 100
+times the time): every pair of objects is still compared, box against
+box, before their crossings are found. A point picked in a plan of
+10,000 objects takes 0.18 s.
+
+The same result: a separate pass, once a size and a build, made the
+boundaries of three points (the first room, the middle room, the first
+room's column) and saved the drawing to DXF. The LWPOLYLINEs made, their
+vertices, bulges and flags, were hashed (boundary_cost.py: the timed
+script with that added, SHA-256 afeb5077fb705e9ea488707d431a8988
+edad70d8e52ffe8fbc2e09987d46f2d5). The hashes match between the builds
+at every size and differ between sizes: 10 rooms ab2e8ee4b14eaec3, 20
+e9c053c1e0cee7f9, 32 fb2f7edad7998ecd, 45 ab31c6e456cb2c91; 6 polylines
+each.
+
+Tests: arq-geometry's boundary tests pass before and after, with two new
+ones: ends less than the tolerance apart that fall either side of a grid
+cell's edge still meet, and a plan of 144 rooms finds the picked room's
+one column (0.29 s before, under 0.01 s after, in debug).
