@@ -1456,3 +1456,43 @@ fn the_bench_times_the_card_and_the_cpu_on_the_same_scene() {
         "the reference machine's view"
     );
 }
+
+#[test]
+fn a_card_that_cannot_clamp_a_depth_bias_leaves_the_shaded_styles_to_the_cpu() {
+    let _gpu = one_at_a_time();
+    let Some(mut gpu) = renderer(false) else {
+        return;
+    };
+    // The GT 730 on OpenGL 4.3: its shaded pipelines failed, and the
+    // window fell back to the CPU for the session (#479).
+    assert!(gpu.shades_on_cpu(true), "asked");
+    gpu.without_shading();
+    assert!(!gpu.shades());
+    assert!(gpu.shades_on_cpu(false), "the CPU paints them, unasked");
+    let point = |x, y, z| arq_geometry::Point3::new(x, y, z).unwrap();
+    let mut cad = CadDocument::new();
+    cad.add_sphere(point(0.0, 0.0, 10.0), 10.0).unwrap();
+    let shaded = Scene::build_styled(cad.document(), View::SwIso, true);
+    let mut camera = Camera::new(160, 100);
+    camera.fit(shaded.bounds().unwrap());
+    let none = Overlay::default();
+    let error = gpu
+        .render(&shaded, &camera, Style::default(), &none)
+        .unwrap_err();
+    assert_eq!(error, NO_SHADING);
+    // No pipeline was made, so the device holds no error: the card still
+    // draws the wireframe and shows the CPU's picture.
+    let wire = Scene::build_styled(cad.document(), View::SwIso, false);
+    gpu.render(&wire, &camera, Style::default(), &none).unwrap();
+    let picture = render(&shaded, &camera, Style::default());
+    let shown = gpu.render_image(Some(&picture), &camera, &none).unwrap();
+    assert_eq!(shown, picture, "the CPU's picture, as painted");
+    let built = gpu.builds();
+    let bench = crate::time_shading(&mut gpu, &shaded, &camera).unwrap();
+    assert_eq!(gpu.builds(), built, "the card drew nothing");
+    assert!(
+        bench.gpu_ms.is_infinite() && bench.cpu_ms.is_finite(),
+        "{bench:?}"
+    );
+    assert!(bench.cpu_faster());
+}

@@ -1,0 +1,178 @@
+use std::f64::consts::PI;
+
+use super::*;
+
+fn p(x: f64, y: f64) -> Point2 {
+    Point2::new(x, y).unwrap()
+}
+
+fn tol() -> Tolerance {
+    Tolerance::DEFAULT
+}
+
+fn line(a: (f64, f64), b: (f64, f64)) -> Vec<Run> {
+    vec![Run {
+        curve: Geometry2::Line(Line::new(p(a.0, a.1), p(b.0, b.1)).unwrap()),
+        backward: false,
+    }]
+}
+
+/// A closed outline of lines through `corners`, as one object.
+fn polygon(corners: &[(f64, f64)]) -> Vec<Run> {
+    let n = corners.len();
+    (0..n)
+        .flat_map(|k| line(corners[k], corners[(k + 1) % n]))
+        .collect()
+}
+
+fn circle(c: (f64, f64), r: f64) -> Vec<Run> {
+    [(0.0, PI), (PI, 2.0 * PI)]
+        .into_iter()
+        .map(|(a, b)| Run {
+            curve: Geometry2::Arc(Arc::new(p(c.0, c.1), r, a, b).unwrap()),
+            backward: false,
+        })
+        .collect()
+}
+
+/// A loop's signed area, counterclockwise positive.
+fn area(runs: &[Run]) -> f64 {
+    runs.iter().map(swept).sum::<f64>() / 2.0
+}
+
+fn closes(runs: &[Run]) -> bool {
+    let n = runs.len();
+    (0..n).all(|k| runs[k].end().approx_eq(runs[(k + 1) % n].start(), tol()))
+}
+
+#[test]
+fn lines_crossing_past_their_ends_bound_the_square_between_them() {
+    // A # sign: REGION finds no loop in it; BOUNDARY finds the middle.
+    let objects = vec![
+        line((-1.0, 0.0), (3.0, 0.0)),
+        line((-1.0, 2.0), (3.0, 2.0)),
+        line((0.0, -1.0), (0.0, 3.0)),
+        line((2.0, -1.0), (2.0, 3.0)),
+    ];
+    let found = boundary_around(&objects, p(1.0, 1.0), true, tol()).unwrap();
+    assert_eq!(found.outer.len(), 4, "four sides, the tails dropped");
+    assert!(closes(&found.outer));
+    assert!((area(&found.outer) - 4.0).abs() < 1e-9, "counterclockwise");
+    assert!(found.islands.is_empty());
+    assert!(boundary_around(&objects, p(5.0, 5.0), true, tol()).is_none());
+    assert!(boundary_around(&objects, p(1.0, 2.5), true, tol()).is_none());
+}
+
+#[test]
+fn the_smallest_loop_around_the_point_is_taken() {
+    // A square cut by a line across it: each half is its own loop.
+    let objects = vec![
+        polygon(&[(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)]),
+        line((0.0, 1.0), (4.0, 1.0)),
+    ];
+    let low = boundary_around(&objects, p(2.0, 0.5), false, tol()).unwrap();
+    assert!((area(&low.outer) - 4.0).abs() < 1e-9);
+    let high = boundary_around(&objects, p(2.0, 3.0), false, tol()).unwrap();
+    assert!((area(&high.outer) - 12.0).abs() < 1e-9);
+    assert_eq!(high.outer.len(), 4, "the cut sides joined again");
+}
+
+#[test]
+fn a_circle_cut_by_a_chord_gives_its_arc_and_the_chord() {
+    let objects = vec![circle((0.0, 0.0), 2.0), line((-3.0, 0.0), (3.0, 0.0))];
+    let top = boundary_around(&objects, p(0.0, 1.0), false, tol()).unwrap();
+    assert_eq!(top.outer.len(), 2, "one arc, one segment");
+    assert!((area(&top.outer) - 2.0 * PI).abs() < 1e-9);
+    assert!(closes(&top.outer));
+    let whole = boundary_around(&[circle((0.0, 0.0), 1.0)], p(0.2, 0.1), false, tol()).unwrap();
+    assert!((area(&whole.outer) - PI).abs() < 1e-9);
+}
+
+#[test]
+fn islands_are_the_outlines_directly_inside() {
+    // A 10 square, a circle inside it with a square inside the circle, and
+    // a triangle touching the outer square (part of its edge, no island).
+    let objects = vec![
+        polygon(&[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]),
+        circle((5.0, 5.0), 3.0),
+        polygon(&[(4.0, 4.0), (6.0, 4.0), (6.0, 6.0), (4.0, 6.0)]),
+        polygon(&[(0.0, 9.0), (1.0, 10.0), (0.0, 10.0)]),
+    ];
+    let found = boundary_around(&objects, p(1.0, 1.0), true, tol()).unwrap();
+    assert!(
+        (area(&found.outer) - (100.0 - 0.5)).abs() < 1e-9,
+        "around the triangle"
+    );
+    assert_eq!(
+        found.islands.len(),
+        1,
+        "the circle; the square inside it is not"
+    );
+    assert!((area(&found.islands[0]).abs() - 9.0 * PI).abs() < 1e-9);
+    let plain = boundary_around(&objects, p(1.0, 1.0), false, tol()).unwrap();
+    assert!(plain.islands.is_empty());
+    // Inside the circle, around the square: the square is its island.
+    let ring = boundary_around(&objects, p(5.0, 7.5), true, tol()).unwrap();
+    assert!((area(&ring.outer) - 9.0 * PI).abs() < 1e-9);
+    assert_eq!(ring.islands.len(), 1);
+    assert!((area(&ring.islands[0]).abs() - 4.0).abs() < 1e-9);
+    let middle = boundary_around(&objects, p(5.0, 5.0), true, tol()).unwrap();
+    assert!((area(&middle.outer) - 4.0).abs() < 1e-9);
+}
+
+#[test]
+fn overlapping_lines_are_one_side() {
+    // The bottom drawn twice, once longer: one side, no sliver.
+    let objects = vec![
+        polygon(&[(0.0, 0.0), (2.0, 0.0), (2.0, 2.0), (0.0, 2.0)]),
+        line((-1.0, 0.0), (3.0, 0.0)),
+    ];
+    let found = boundary_around(&objects, p(1.0, 1.0), false, tol()).unwrap();
+    assert!((area(&found.outer) - 4.0).abs() < 1e-9);
+    assert_eq!(found.outer.len(), 4);
+}
+
+#[test]
+fn a_line_leading_nowhere_is_dropped_and_the_side_it_cut_joined_again() {
+    // A line from the middle of the bottom into the square, ending there;
+    // and a square island with a tail out of its side.
+    let objects = vec![
+        polygon(&[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]),
+        line((5.0, 0.0), (5.0, 2.0)),
+        polygon(&[(4.0, 5.0), (6.0, 5.0), (6.0, 7.0), (4.0, 7.0)]),
+        line((5.0, 7.0), (5.0, 8.0)),
+    ];
+    let found = boundary_around(&objects, p(1.0, 1.0), true, tol()).unwrap();
+    assert!(closes(&found.outer));
+    assert!((area(&found.outer) - 100.0).abs() < 1e-9);
+    assert_eq!(found.outer.len(), 4, "the bottom one side again");
+    assert_eq!(found.islands.len(), 1);
+    assert!((area(&found.islands[0]) + 4.0).abs() < 1e-9, "clockwise");
+    assert_eq!(found.islands[0].len(), 4, "the island's top one side again");
+}
+
+#[test]
+fn an_arc_is_cut_where_a_line_crosses_it_away_from_its_start() {
+    // The circle's lower half starts at 180 degrees; the line crosses it
+    // at 270.
+    let objects = vec![circle((0.0, 0.0), 2.0), line((0.0, -3.0), (0.0, 3.0))];
+    let right = boundary_around(&objects, p(1.0, 0.0), false, tol()).unwrap();
+    assert!((area(&right.outer) - 2.0 * PI).abs() < 1e-9);
+    assert_eq!(right.outer.len(), 2, "one arc, joined again, and the chord");
+}
+
+#[test]
+fn lines_overlapping_in_part_are_cut_where_the_overlap_ends() {
+    // The bottom drawn as two lines overlapping between 2 and 4, neither
+    // ending where the other does.
+    let objects = vec![
+        line((0.0, 0.0), (4.0, 0.0)),
+        line((2.0, 0.0), (6.0, 0.0)),
+        line((6.0, 0.0), (6.0, 4.0)),
+        line((6.0, 4.0), (0.0, 4.0)),
+        line((0.0, 4.0), (0.0, 0.0)),
+    ];
+    let found = boundary_around(&objects, p(3.0, 2.0), false, tol()).unwrap();
+    assert!((area(&found.outer) - 24.0).abs() < 1e-9);
+    assert_eq!(found.outer.len(), 4);
+}

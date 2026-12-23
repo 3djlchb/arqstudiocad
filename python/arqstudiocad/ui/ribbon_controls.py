@@ -620,14 +620,14 @@ class TextHeightControl(_CurrentControl):
         if document is not None and document.is_open:
             fixed = text_style_height(document)
         self.setEnabled(self.count() > 0 and not fixed)
-        self.setToolTip(
-            tr(
-                "Text height, set by the style {name}",
-                name=document.current_text_style(),
-            )
-            if fixed and document is not None
-            else tr("Text height")
-        )
+        self._fixed_by = document.current_text_style() if fixed and document is not None else ""
+        self.setToolTip(self.help_note() or tr("Text height"))
+
+    def help_note(self) -> str:
+        """Why it is off, for its popup too: the style fixes the height."""
+        if not self._fixed_by:
+            return ""
+        return tr("Text height, set by the style {name}", name=self._fixed_by)
 
     def _fill(self, document: CadDocument) -> None:
         shown = text_style_height(document) or self._defaults.height(document)

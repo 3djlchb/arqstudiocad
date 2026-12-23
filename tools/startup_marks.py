@@ -82,8 +82,13 @@ def leave() -> None:
     sys.stderr.flush()
     if sys.platform == "win32":
         import ctypes
+        from ctypes import wintypes
 
         kernel32 = ctypes.windll.kernel32
+        # A handle is 64 bits wide: undeclared, ctypes passes 32 and the
+        # call fails, leaving the process to os._exit after all.
+        kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+        kernel32.TerminateProcess.argtypes = (wintypes.HANDLE, wintypes.UINT)
         kernel32.TerminateProcess(kernel32.GetCurrentProcess(), 0)
     os._exit(0)
 

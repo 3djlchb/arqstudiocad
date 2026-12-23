@@ -17,6 +17,7 @@ from PySide6.QtWidgets import QMainWindow, QMenu, QToolBar, QToolButton
 
 from arqstudiocad.i18n import tr
 from arqstudiocad.ui.command_icons import SMALL_ICON
+from arqstudiocad.ui.help_popup import explain_action
 from arqstudiocad.ui.ribbon import (
     CommandDragged,
     ControlFactory,
@@ -391,7 +392,9 @@ class WorkspaceSwitcher:
             if name is None:
                 toolbar.addSeparator()
             elif name in self._actions:
-                toolbar.addAction(self._actions[name])
+                action = self._actions[name]
+                toolbar.addAction(action)
+                explain_action(toolbar.widgetForAction(action), action)
 
     def widgets(self, discipline: str) -> DisciplineWidgets | None:
         """What was built for ``discipline``, if it has been shown."""

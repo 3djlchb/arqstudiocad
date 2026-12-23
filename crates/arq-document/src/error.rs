@@ -150,6 +150,8 @@ pub enum DocumentError {
     /// MEASURE's length is a finite number greater than zero, making at
     /// most 32767 marks.
     InvalidSegmentLength(f64),
+    /// BOUNDARY found no closed loop around a point picked.
+    NoBoundary,
     /// The current color (CECOLOR) is ByLayer, ByBlock, an ACI index or
     /// RGB, never no color.
     InvalidCurrentColor,
@@ -309,6 +311,7 @@ impl fmt::Display for DocumentError {
                 f,
                 "the segment length {length} is not greater than zero or makes over 32767 marks"
             ),
+            Self::NoBoundary => write!(f, "no closed boundary goes round the point"),
             Self::InvalidCurrentColor => {
                 write!(
                     f,

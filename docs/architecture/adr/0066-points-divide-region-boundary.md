@@ -189,6 +189,37 @@ keeps them, and the tolerance is the model's.
   no closed loop is reported, as AutoCAD reports it, and changes nothing.
 - **The objects are kept.** The new boundaries go on the current layer,
   in one undo step.
+- **Delivery 5a (2026-12-22):** the finder and -BOUNDARY. The
+  maintainer split delivery 5 in two: 5a is the core and the command line,
+  5b the dialog. Until 5b, BOUNDARY runs -BOUNDARY's prompts.
+  - **Splitting.** `boundary_around` splits the boundary set's lines and
+    arcs where they cross, touch or overlap, drops repeated pieces and
+    the dangling ones, and traces every face by the leftmost turn. The
+    loop is the smallest face round the point. Pieces of one line or arc
+    are joined again, so a side cut by another object stays one side of
+    the polyline.
+  - **Islands.** Each group of objects not touching the loop, lying in it
+    and in no smaller face of the other groups, gives its outline. An
+    island inside an island is the inner island's own pick.
+  - **Heights.** Objects at different heights bound nothing together. The
+    polyline takes the objects' height as its elevation.
+  - **The prompts, AutoCAD's.** `Pick internal point [Advanced
+    options]`; Advanced options asks for `Boundary set`, `Island
+    detection` or `Object type`, as AutoCAD's command line does, and goes
+    back to picking. The options are kept until the drawing is closed.
+    Each pick says `Analyzing the selected data...` (and `Analyzing
+    internal islands...` with islands); a point in no loop says `No
+    closed boundary was found around that point.`
+  - **The boundary set.** Everything in the current view, as AutoCAD's
+    default, or everything when the view is not in plan; New takes the
+    objects selected.
+  - **All or nothing.** The loops are found before anything is made; the
+    same loop picked twice is made once.
+  - **Where to find it, as AutoCAD.** BOUNDARY is in the slide-out panel
+    of Home › Draw, before Region, and under Draw › Boundary…. Its icon
+    (maintainer's choice, 2026-12-22) is an outline with an island, the
+    face between them in translucent orange and the internal point picked
+    in it.
 
 ### D6 — What waits
 
@@ -207,10 +238,10 @@ One pull request each, in the maintainer's order (2026-12-22):
    (Home › Draw) and the Draw and Format menus.
 3. **DIVIDE and MEASURE,** with their Block option, in Home › Draw.
 4. **REGION:** the closed-loop finder, writing ACIS regions, DELOBJ.
-5. **BOUNDARY:**
-   - picking a point inside, and islands;
-   - polylines or regions;
-   - the dialog and -BOUNDARY.
+5. **BOUNDARY,** in two (maintainer, 2026-12-22):
+   - 5a: picking a point inside, and islands; polylines or regions;
+     -BOUNDARY;
+   - 5b: the Boundary Creation dialog.
 
 Each delivery is compared with AutoCAD's samples and with ProgeCAD on the
 Windows laptop, where the maintainer checks that the points, regions and

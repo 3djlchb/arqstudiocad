@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QMenu, QWidget
 from arqstudiocad.commands import CommandRunner
 from arqstudiocad.commands.views import VIEWS, view_titles
 from arqstudiocad.i18n import tr
+from arqstudiocad.ui.command_help import set_help_key
 from arqstudiocad.ui.command_icons import command_icon, view_icon
 from arqstudiocad.ui.theme import Theme
 from arqstudiocad.workspaces import command_of
@@ -61,6 +62,7 @@ SHORTCUTS: dict[str, QKeySequence | QKeySequence.StandardKey | None] = {
     "PTYPE": None,
     "DIVIDE": None,
     "MEASURE": None,
+    "BOUNDARY": None,
     "REGION": None,
     "TEXT": None,
     "MTEXT": None,
@@ -158,6 +160,7 @@ def labels() -> dict[str, str]:
         "PTYPE": tr("P&oint Style…"),
         "DIVIDE": tr("&Divide"),
         "MEASURE": tr("M&easure"),
+        "BOUNDARY": tr("Boun&dary…"),
         "REGION": tr("Re&gion"),
         "TEXT": tr("&Single Line Text"),
         "MTEXT": tr("&Multiline Text"),
@@ -241,12 +244,14 @@ class CommandActions:
                 action.setShortcut(shortcut)
             action.setStatusTip(name)
             action.triggered.connect(lambda checked=False, n=name: self._triggered(n, checked))
+            set_help_key(action, name)
             self.by_command[name] = action
         for key in VARIANTS:
             action = QAction(parent)
             action.setObjectName("action_" + key.lower().replace(" ", "_"))
             action.setStatusTip(key)
             action.triggered.connect(lambda checked=False, k=key: self.run_with_option(k))
+            set_help_key(action, key)
             self.by_command[key] = action
         #: AutoCAD's preset views (ADR 0030 D5): -VIEW's drop-down in the
         #: ribbon, View > 3D Views in the menu bar.
@@ -256,6 +261,7 @@ class CommandActions:
             action = self.views_menu.addAction("")
             action.setObjectName(f"action_view_{name}")
             action.triggered.connect(lambda checked=False, n=name: self.show_view(n))
+            set_help_key(action, f"view:{name}")
             self.view_actions[name] = action
         self.by_command["-VIEW"].setMenu(self.views_menu)
         self.retranslate()

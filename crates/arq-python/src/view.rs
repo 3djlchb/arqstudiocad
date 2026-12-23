@@ -627,7 +627,8 @@ impl CadView {
     /// image on the parallelogram from `at` along `across` and `down`
     /// (ADR 0050 D5); `labels` as `(x, y, width, height, pixels)` in physical pixels,
     /// RGBA premultiplied, as Qt painted them. Panning and zooming only move
-    /// what the GPU keeps. With `shade_on_cpu` and a shaded style the CPU
+    /// what the GPU keeps. With `shade_on_cpu`, or on a card that cannot
+    /// shade (no clamped depth bias), and a shaded style the CPU
     /// paints the drawing and the grid, and the GPU shows its picture with
     /// the overlay over it (ADR 0064 D1); `fresh` False says nothing changed
     /// but the overlay since the last frame, so the picture on the card is
@@ -646,7 +647,10 @@ impl CadView {
         let overlay = overlay(&items, labels, ratio)?;
         py.detach(|| {
             let mut state = self.state();
-            let on_cpu = state.shade_on_cpu && state.scene.shaded();
+            // Also where the card cannot shade (the GT 730, ADR 0064 D1).
+            let asked = state.shade_on_cpu;
+            let on_cpu =
+                state.scene.shaded() && state.gpu.as_ref().is_some_and(|g| g.shades_on_cpu(asked));
             // The CPU paints again only what changed: else the GPU draws
             // the picture it has.
             let painted = (on_cpu

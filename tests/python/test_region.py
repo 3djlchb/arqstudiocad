@@ -96,13 +96,13 @@ def test_delobj_0_keeps_the_objects_and_takes_autocad_s_values() -> None:
     assert h.prompts()[-1] == "Enter new value for DELOBJ <1>:"
 
 
-def test_draw_offers_region_after_the_point_menu(qtbot: QtBot) -> None:
+def test_draw_offers_region_after_boundary(qtbot: QtBot) -> None:
     window = MainWindow(ui=QuietUi())
     qtbot.addWidget(window)
     actions = window._draw_menu.actions()
     region = window.command_actions["REGION"]
     assert region in actions
-    assert actions.index(region) == actions.index(window._point_menu.menuAction()) + 1
+    assert actions.index(region) == actions.index(window.command_actions["BOUNDARY"]) + 1
     assert (region.text(), region.statusTip()) == ("Re&gion", "REGION")
 
 
