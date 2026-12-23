@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 
 from arqstudiocad.i18n import tr
 from arqstudiocad.ui.app_style import Dropdown
+from arqstudiocad.ui.interface_font import follow
 from arqstudiocad.ui.panel_style import (
     KeepColoursDelegate,
     apply_property_grid_style,
@@ -226,6 +227,7 @@ class PropertyGrid(QWidget):
         column.setSpacing(0)
         column.addWidget(self.caption)
         column.addWidget(self.tree, 1)
+        follow(self, lambda grid: grid.tree.resizeColumnToContents(0))
         #: The sections the user folded, by key.
         self.folded: set[str] = set()
         self._filling = False

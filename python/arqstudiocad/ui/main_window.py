@@ -144,6 +144,7 @@ from arqstudiocad.ui.drafting_bar import (
 from arqstudiocad.ui.event_bridge import QtEventBridge
 from arqstudiocad.ui.help_popup import describe_all, explain
 from arqstudiocad.ui.history_panel import HistoryPanel
+from arqstudiocad.ui.interface_font import InterfaceFont
 from arqstudiocad.ui.layers_panel import LayersPanel
 from arqstudiocad.ui.model_space import ModelSpace
 from arqstudiocad.ui.options_dialog import (
@@ -411,10 +412,14 @@ class MainWindow(QMainWindow):
         safe_mode: bool = False,
         sentinel: Sentinel | None = None,
         palettes_file: Path | None = None,
+        interface_font: InterfaceFont | None = None,
     ) -> None:
         """``palettes_file``: where the user's custom palettes are kept;
-        None keeps them for this session only (ADR 0058 D8)."""
+        None keeps them for this session only (ADR 0058 D8).
+        ``interface_font``: what sets the interface's font (ADR 0068); None
+        leaves the system's."""
         super().__init__()
+        self._interface_font = interface_font
         self._settings = settings
         #: What draws the viewports (ADR 0034 D5), the CPU until chosen.
         self._renderer = Choice()
@@ -2265,6 +2270,8 @@ class MainWindow(QMainWindow):
         self._options = values
         if self._settings is not None:
             save_options(self._settings, values, keys)
+        if self._interface_font is not None:
+            self._interface_font.choose(values.font_family, values.font_size)
         if "renderer" in keys or "graphics_card" in keys:
             # Choosing a renderer is trying the graphics card again.
             if self._sentinel is not None:
@@ -2452,6 +2459,7 @@ class MainWindow(QMainWindow):
             check_again=self.survey_cards,
             session=self._renderer,
             chosen_by=self._chosen_by,
+            interface_font=self._interface_font,
         )
 
     def show_options(self) -> bool:

@@ -58,6 +58,7 @@ from arqstudiocad.ui.command_icons import (
     group_settings_icon,
 )
 from arqstudiocad.ui.help_popup import explain, explain_menu
+from arqstudiocad.ui.interface_font import fix_height, fix_width, follow, line_height
 from arqstudiocad.ui.panel_style import toggle_focus_style
 from arqstudiocad.workspaces import (
     CONTROL_PREFIX,
@@ -107,6 +108,16 @@ def two_lines(name: str, metrics: QFontMetrics) -> str:
 #: name or two (:class:`LargeButton`).
 LARGE_MARGIN = 3
 LARGE_GAP = 1
+
+
+def large_height(metrics: QFontMetrics) -> int:
+    """A large button's height: :data:`LARGE_HEIGHT`, or what its icon and
+    two lines of name, or the three rows beside it, need with a larger font
+    (ADR 0068 D4)."""
+    rows = ROWS * line_height(metrics, ROW_HEIGHT) + (ROWS - 1) * ROW_GAP
+    return max(LARGE_HEIGHT, rows, LARGE_MARGIN + LARGE_ICON + LARGE_GAP + 2 * metrics.height())
+
+
 #: The arrow after a large button's name when it has a list, as AutoCAD
 #: draws it, and its gap from the name.
 LARGE_ARROW = 7
@@ -186,7 +197,7 @@ class LargeButton(QToolButton):
             # Its arrow after the name's last line.
             widths[-1] += LARGE_ARROW_GAP + LARGE_ARROW
         width = max(self.iconSize().width(), *widths) + 2 * LARGE_MARGIN + 4
-        return QSize(width, LARGE_HEIGHT)
+        return QSize(width, large_height(metrics))
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802 (Qt API)
         return self.sizeHint()
@@ -519,7 +530,7 @@ class NamePanel(QMenu):
         button.setAutoRaise(True)
         button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         button.setIconSize(QSize(SMALL_ICON, SMALL_ICON))
-        button.setFixedHeight(ROW_HEIGHT)
+        fix_height(button, ROW_HEIGHT)
         button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
         def shown() -> None:
@@ -560,7 +571,8 @@ class NamePanel(QMenu):
                 self.commands[name] = button
                 continue
             control = entry()
-            control.setFixedSize(PANEL_CONTROL_WIDTH, ROW_HEIGHT)
+            fix_width(control, PANEL_CONTROL_WIDTH)
+            fix_height(control, ROW_HEIGHT)
             label = QLabel()
             label.setBuddy(control)
             ran = getattr(control, "ran", None)
@@ -625,10 +637,10 @@ class RibbonGroupWidget(QFrame):
                 if factory is None:
                     continue
                 control = factory()
-                control.setFixedHeight(ROW_HEIGHT)
+                fix_height(control, ROW_HEIGHT)
                 width = group.control_width(name)
                 if width is not None:
-                    control.setFixedWidth(width)
+                    fix_width(control, width)
                 grid.addWidget(self._with_icon(name, control), row, col, Qt.AlignmentFlag.AlignLeft)
                 explain(control, name)
                 self.controls[name] = control
@@ -655,13 +667,13 @@ class RibbonGroupWidget(QFrame):
                     col, row = col + 1, 0
                 style = Qt.ToolButtonStyle.ToolButtonTextUnderIcon
                 button.setIconSize(QSize(LARGE_ICON, LARGE_ICON))
-                button.setFixedHeight(LARGE_HEIGHT)
+                follow(button, lambda b: b.setFixedHeight(large_height(b.fontMetrics())))
                 grid.addWidget(button, 0, col, ROWS, 1)
                 col += 1
             else:
                 style = Qt.ToolButtonStyle.ToolButtonTextBesideIcon
                 button.setIconSize(QSize(SMALL_ICON, SMALL_ICON))
-                button.setFixedHeight(ROW_HEIGHT)
+                fix_height(button, ROW_HEIGHT)
                 grid.addWidget(button, row, col, Qt.AlignmentFlag.AlignLeft)
                 row += 1
                 if row == ROWS:

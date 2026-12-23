@@ -113,8 +113,9 @@ def run(language: str | None = None, safe_mode: bool = False) -> int:
     from arqstudiocad import _core
     from arqstudiocad.i18n import set_language
     from arqstudiocad.renderer import Sentinel
+    from arqstudiocad.ui.interface_font import InterfaceFont
     from arqstudiocad.ui.main_window import LANGUAGE_SETTING, MainWindow
-    from arqstudiocad.ui.options_dialog import STORED
+    from arqstudiocad.ui.options_dialog import STORED, saved_options
     from arqstudiocad.ui.theme import THEME_SETTING, THEMES, apply_theme, as_theme
 
     # Named first: the settings are read before Qt picks its platform.
@@ -139,12 +140,19 @@ def run(language: str | None = None, safe_mode: bool = False) -> int:
     )
 
     apply_theme(app, as_theme(settings.value(THEME_SETTING)) or THEMES[0])
+    # Before the window, so that it does not change size as it opens.
+    chosen = saved_options(settings)
+    interface_font = InterfaceFont(chosen.font_family, chosen.font_size, app)
     window = MainWindow(
         settings,
         safe_mode=safe_mode,
         sentinel=Sentinel(sentinel_path()),
         palettes_file=custom_palettes_path(),
+        interface_font=interface_font,
     )
+    # Where it was left may be another monitor.
+    interface_font.use_screen(window.screen())
     window.show()
+    interface_font.watch(window)
     window.start_up()
     return app.exec()

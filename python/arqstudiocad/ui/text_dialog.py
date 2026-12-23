@@ -2,8 +2,8 @@
 command's text and an MTEXT's contents in Properties. Formatting (bold,
 fonts, colors) is phase 04's MTEXT editor."""
 
-from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import (
+    QApplication,
     QDialog,
     QDialogButtonBox,
     QPlainTextEdit,
@@ -23,7 +23,7 @@ class TextDialog(QDialog):
         self.setWindowTitle(title)
         self.editor = QPlainTextEdit()
         self.editor.setPlainText(text)
-        self.editor.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.GeneralFont))
+        self.editor.setFont(QApplication.font())
         self.editor.setPlaceholderText(tr("Type the text; Enter starts a new paragraph."))
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel

@@ -51,6 +51,7 @@ from PySide6.QtWidgets import (
 )
 
 from arqstudiocad.i18n import tr
+from arqstudiocad.ui.interface_font import fix_height, follow, grown, line_height
 
 View = Literal["thumbnails", "list"]
 #: The two views, the first one the default.
@@ -355,6 +356,7 @@ class RecentDrawings(QListWidget):
         self.setCursor(Qt.CursorShape.ArrowCursor)
         self.clicked.connect(self._clicked)
         self.set_view(self.view)
+        follow(self, RecentDrawings.fit)
 
     # The two views
 
@@ -398,7 +400,8 @@ class RecentDrawings(QListWidget):
     def _measure(self, width: int) -> tuple[QSize, int, int]:
         """An entry's size, the entries a row, and the height of all."""
         if self.view == "list":
-            return QSize(max(1, width), ROW_HEIGHT), 1, ROW_HEIGHT * self.count()
+            row = line_height(self.fontMetrics(), ROW_HEIGHT)
+            return QSize(max(1, width), row), 1, row * self.count()
         width -= 4  # Qt wraps a row that fills the width to its last pixels
         per_row = max(1, width // (CARD_WIDTH + GAP))
         each = max(1, width // per_row)
@@ -411,16 +414,17 @@ class RecentDrawings(QListWidget):
     def columns(self, width: int) -> list[tuple[int, int]]:
         """The list's columns in ``width``, each its start and width: the
         picture, the name, the date, the type, the size."""
-        size = width - END - SIZE
-        kind = size - SPACE - TYPE
-        date = kind - SPACE - DATE
+        size_width, type_width, date_width = grown(SIZE), grown(TYPE), grown(DATE)
+        size = width - END - size_width
+        kind = size - SPACE - type_width
+        date = kind - SPACE - date_width
         name = INDENT + PICTURE.width() + SPACE
         return [
             (INDENT, PICTURE.width()),
             (name, max(0, date - SPACE - name)),
-            (date, DATE),
-            (kind, TYPE),
-            (size, SIZE),
+            (date, date_width),
+            (kind, type_width),
+            (size, size_width),
         ]
 
     def picture_ground(self, picture: QPixmap) -> QColor:
@@ -520,7 +524,7 @@ class ListHeadings(QWidget):
         super().__init__()
         self._files = files
         self._titles = titles
-        self.setFixedHeight(24)
+        fix_height(self, 24)
 
     def paintEvent(self, _event: QPaintEvent) -> None:  # noqa: N802 (Qt API)
         painter = QPainter(self)

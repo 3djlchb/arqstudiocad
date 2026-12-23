@@ -113,7 +113,7 @@ def test_the_drafting_page_edits_autosnap(qtbot: QtBot) -> None:
     assert d.pending.autosnap == AutoSnap(True, False, True, True, 8, 20)
     d.apply()
     assert applied[-1].autosnap == d.pending.autosnap
-    d.sidebar.setCurrentRow(3)
+    d.sidebar.setCurrentRow(4)
     assert d.section() == "drafting"
     d.reset_section()
     assert d.pending.autosnap == AutoSnap()

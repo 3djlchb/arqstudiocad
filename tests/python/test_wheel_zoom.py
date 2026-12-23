@@ -137,7 +137,7 @@ def dialog(qtbot: QtBot, values: Options = DEFAULTS) -> tuple[OptionsDialog, lis
     applied: list[Options] = []
     d = OptionsDialog(values, applied.append)
     qtbot.addWidget(d)
-    d.sidebar.setCurrentRow(2)
+    d.sidebar.setCurrentRow(3)
     return d, applied
 
 
