@@ -1,13 +1,14 @@
-"""BOUNDARY, AutoCAD's (Spanish CONTORNO), on the command line (ADR 0066 D5,
-delivery 5a): each point picked inside a closed area gives the loop around
-it, among the objects of the boundary set, split where they cross; with
-island detection, the outlines inside it too. Enter makes them closed
-polylines or regions on the current layer, in one undo step; the objects are
-kept.
+"""BOUNDARY, AutoCAD's (Spanish CONTORNO), (ADR 0066 D5): each point picked
+inside a closed area gives the loop around it, among the objects of the
+boundary set, split where they cross; with island detection, the outlines
+inside it too. Enter makes them closed polylines or regions on the current
+layer, in one undo step; the objects are kept.
 
--BOUNDARY asks AutoCAD's questions. BOUNDARY runs the same until its dialog,
-Boundary Creation, comes (delivery 5b). The options asked last are offered
-again until the drawing is closed.
+BOUNDARY shows the Boundary Creation dialog, as AutoCAD's (delivery 5b): it
+closes to pick the points, and Enter ends the command, or to select a new
+boundary set, and opens again. -BOUNDARY, and BOUNDARY without an
+interface, ask AutoCAD's questions instead (delivery 5a). Both keep the
+options of each drawing until it is closed.
 """
 
 from collections.abc import Generator
@@ -15,7 +16,9 @@ from typing import Any
 
 from arqstudiocad.commands import (
     Background,
+    BoundaryState,
     Command,
+    CommandCancelledError,
     CommandContext,
     CommandScript,
     Option,
@@ -29,27 +32,69 @@ Ids = tuple[int, ...]
 
 
 class Settings:
-    """BOUNDARY's options: the boundary set (``None``, everything visible,
-    or the objects chosen with New), island detection and the object
-    type."""
+    """BOUNDARY's options: the objects chosen with New and whether they are
+    the boundary set (else what the view shows), island detection and the
+    object type."""
 
     def __init__(self) -> None:
         self.chosen: Ids | None = None
+        self.existing = False
         self.islands = True
         self.regions = False
 
 
 def boundary(ctx: CommandContext) -> CommandScript:
-    """BOUNDARY and -BOUNDARY: pick points inside, then Enter."""
+    """BOUNDARY: the Boundary Creation dialog; without an interface,
+    -BOUNDARY's prompts."""
+    if ctx.ui is None:
+        yield from boundary_prompts(ctx)
+        return
     document = ctx.document()
     settings = _settings(ctx, document)
-    points: list[tuple[float, float]] = []
     while True:
-        answer = yield ctx.point(
-            tr("Pick internal point"),
-            options=[Option("A", tr("Advanced options"))],
-            optional=True,
+        state = BoundaryState(
+            islands=settings.islands,
+            regions=settings.regions,
+            existing=settings.existing and settings.chosen is not None,
+            has_set=settings.chosen is not None,
         )
+        answer = ctx.ui.create_boundary(state)
+        if answer is None:
+            raise CommandCancelledError()
+        action, state = answer
+        settings.islands = state.islands
+        settings.regions = state.regions
+        settings.existing = state.existing and settings.chosen is not None
+        if action == "new_set":
+            ctx.session.clear_selection(document)
+            ids = yield from select_objects(ctx, document)
+            if ids:
+                settings.chosen = tuple(ids)
+                settings.existing = True
+            continue
+        if action == "pick_points":
+            yield from _pick(ctx, document, settings, advanced=False)
+        elif action == "select_objects":
+            yield from _select(ctx, document, settings)
+        return
+
+
+def boundary_prompts(ctx: CommandContext) -> CommandScript:
+    """-BOUNDARY: pick points inside, the Advanced options offered, then
+    Enter."""
+    document = ctx.document()
+    yield from _pick(ctx, document, _settings(ctx, document), advanced=True)
+
+
+def _pick(
+    ctx: CommandContext, document: CadDocument, settings: Settings, advanced: bool
+) -> Generator[Prompt | Background, Any, None]:
+    """Points picked inside until Enter, then the boundaries made; with
+    ``advanced``, -BOUNDARY's Advanced options offered too."""
+    points: list[tuple[float, float]] = []
+    options = [Option("A", tr("Advanced options"))] if advanced else []
+    while True:
+        answer = yield ctx.point(tr("Pick internal point"), options=options, optional=True)
         if answer is None:
             break
         if answer == "A":
@@ -71,6 +116,25 @@ def boundary(ctx: CommandContext) -> CommandScript:
             points, list(ids), settings.islands, settings.regions
         )
         ctx.session.report(document, changes)
+    ctx.message(_created(len(made), settings.regions))
+
+
+def _select(
+    ctx: CommandContext, document: CadDocument, settings: Settings
+) -> Generator[Prompt | Background, Any, None]:
+    """The closed objects selected, each made its own boundary, as HATCH's
+    Select objects (maintainer, 2026-12-22); the others are reported."""
+    ctx.session.clear_selection(document)
+    ids = yield from select_objects(ctx, document)
+    made: list[int] = []
+    if ids:
+        made, rejected, changes = document.make_object_boundaries(list(ids), settings.regions)
+        ctx.session.report(document, changes)
+        if count := len(rejected):
+            if count == 1:
+                ctx.message(tr("1 open or unsupported object rejected."))
+            else:
+                ctx.message(tr("{count} open or unsupported objects rejected.", count=count))
     ctx.message(_created(len(made), settings.regions))
 
 
@@ -105,9 +169,11 @@ def _advanced(
         )
         if which == "N":
             ids = yield from select_objects(ctx, document)
-            settings.chosen = tuple(ids) if ids else None
+            if ids:
+                settings.chosen = tuple(ids)
+            settings.existing = settings.chosen is not None
         else:
-            settings.chosen = None
+            settings.existing = False
     elif option == "I":
         answer = yield ctx.choose(
             tr("Do you want island detection?"),
@@ -138,7 +204,7 @@ def _candidates(ctx: CommandContext, document: CadDocument, settings: Settings) 
     """The boundary set: the objects chosen with New, still in the
     drawing, or everything seen in the view (everything when the view is
     not in plan)."""
-    if settings.chosen is not None:
+    if settings.existing and settings.chosen is not None:
         here = {e.id for e in document.get_entities()}
         return tuple(i for i in settings.chosen if i in here)
     view = None if ctx.ui is None else ctx.ui.view(document)
@@ -153,7 +219,7 @@ def _candidates(ctx: CommandContext, document: CadDocument, settings: Settings) 
 
 BOUNDARY_COMMANDS = (
     Command("BOUNDARY", boundary, ("BO",)),
-    Command("-BOUNDARY", boundary, ("-BO",)),
+    Command("-BOUNDARY", boundary_prompts, ("-BO",)),
 )
 
 __all__ = ["BOUNDARY_COMMANDS"]

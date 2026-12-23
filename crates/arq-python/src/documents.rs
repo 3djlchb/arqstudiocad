@@ -907,6 +907,24 @@ impl CadDocument {
         Ok((made, CadChangeSet(changes)))
     }
 
+    /// BOUNDARY's Select objects: each closed object of `entity_ids` made a
+    /// closed polyline or, with `regions`, a region on the current layer;
+    /// the boundaries made and the objects rejected. One undo step.
+    fn make_object_boundaries(
+        &self,
+        entity_ids: Vec<EntityId>,
+        regions: bool,
+    ) -> PyResult<(Vec<EntityId>, Vec<EntityId>, CadChangeSet)> {
+        let kind = if regions {
+            arq_core::BoundaryKind::Region
+        } else {
+            arq_core::BoundaryKind::Polyline
+        };
+        let (made, rejected, changes) =
+            self.edit(|cad| cad.make_object_boundaries(&entity_ids, kind))?;
+        Ok((made, rejected, CadChangeSet(changes)))
+    }
+
     /// Draws a POINT at `at` `(x, y, z)` on the current layer (POINT).
     fn add_point(&self, at: (f64, f64, f64)) -> PyResult<(EntityId, CadChangeSet)> {
         let (x, y, z) = at;

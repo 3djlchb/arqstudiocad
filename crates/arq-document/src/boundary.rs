@@ -62,6 +62,44 @@ impl Document {
                 }
             }
         }
+        self.make_loops(loops, kind)
+    }
+
+    /// BOUNDARY's Select objects (maintainer, 2026-12-22, as HATCH's): each
+    /// of objects `ids` that is closed gives its own boundary, a `kind` on
+    /// the current layer at its height; the others, open, crossing
+    /// themselves or not supported yet, are returned as rejected and
+    /// nothing is made of them. The objects are kept.
+    pub fn make_object_boundaries(
+        &mut self,
+        ids: &[EntityId],
+        kind: BoundaryKind,
+    ) -> DocumentResult<(Vec<EntityId>, Vec<EntityId>)> {
+        let mut loops = Vec::new();
+        let mut rejected = Vec::new();
+        for &id in ids {
+            let closed = match self.region_part(id)? {
+                // The kernel refuses a loop that does not close or crosses
+                // itself, as REGION's.
+                Part::Runs(runs, height) => Body::region(&pieces(&runs), height)
+                    .is_ok()
+                    .then_some((runs, height)),
+                Part::Rejected | Part::Ignored => None,
+            };
+            match closed {
+                Some(found) => loops.push(found),
+                None => rejected.push(id),
+            }
+        }
+        Ok((self.make_loops(loops, kind)?, rejected))
+    }
+
+    /// Each loop made a `kind` on the current layer, at its height.
+    fn make_loops(
+        &mut self,
+        loops: Vec<(Vec<Run>, f64)>,
+        kind: BoundaryKind,
+    ) -> DocumentResult<Vec<EntityId>> {
         let layer = self.current_layer_uncounted().name().to_owned();
         let mut made = Vec::with_capacity(loops.len());
         for (runs, height) in loops {
@@ -74,14 +112,7 @@ impl Document {
                     self.add_polyline_with(&vertices(&runs), true, style)?
                 }
                 BoundaryKind::Region => {
-                    let pieces: Vec<ProfilePiece> = runs
-                        .into_iter()
-                        .map(|r| ProfilePiece {
-                            curve: r.curve,
-                            backward: r.backward,
-                        })
-                        .collect();
-                    let body = Body::region(&pieces, height)
+                    let body = Body::region(&pieces(&runs), height)
                         .map_err(|e| DocumentError::UnsupportedOperation(e.to_string()))?;
                     self.add_region_on(&body, &layer)?
                 }
@@ -119,6 +150,16 @@ impl Document {
             })
             .min_by(|a, b| a.0.area.total_cmp(&b.0.area)))
     }
+}
+
+/// A loop's runs as the kernel's profile pieces.
+fn pieces(runs: &[Run]) -> Vec<ProfilePiece> {
+    runs.iter()
+        .map(|r| ProfilePiece {
+            curve: r.curve.clone(),
+            backward: r.backward,
+        })
+        .collect()
 }
 
 /// A loop's vertices, each with the bulge of the run leaving it.

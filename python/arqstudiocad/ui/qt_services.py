@@ -13,6 +13,8 @@ from arqstudiocad.commands import (
     BlockDefinitionState,
     BlockDialogAction,
     BlockObjectsChoice,
+    BoundaryDialogAction,
+    BoundaryState,
     ClashChoice,
     UnitsDialogAction,
     ViewControl,
@@ -24,6 +26,7 @@ from arqstudiocad.ui import (
     block_clash_dialog,
     block_data_dialog,
     block_definition_dialog,
+    boundary_dialog,
     currencies_dialog,
     edit_block_dialog,
     linetype_manager_dialog,
@@ -35,6 +38,7 @@ from arqstudiocad.ui import (
     text_styles_dialog,
     units_dialog,
 )
+from arqstudiocad.ui.theme import THEMES, Theme
 
 #: The Block Definition dialog's last choice for the objects (ADR 0023 D2a).
 BLOCK_OBJECTS_SETTING = "block_definition/objects"
@@ -284,6 +288,16 @@ class QtUiServices:
         self, units: CadUnits, direction: bool
     ) -> tuple[UnitsDialogAction, CadUnits] | None:
         return units_dialog.edit_units(units, direction, self._parent)
+
+    def create_boundary(
+        self, state: BoundaryState
+    ) -> tuple[BoundaryDialogAction, BoundaryState] | None:
+        return boundary_dialog.create_boundary(state, self._theme(), self._parent)
+
+    def _theme(self) -> Theme:
+        """The window's theme, for a dialog's icons."""
+        theme = getattr(self._parent, "theme", None)
+        return theme if theme in THEMES else THEMES[0]
 
     def edit_point_style(self, mode: int, size: float) -> tuple[int, float] | None:
         return point_style_dialog.edit_point_style(mode, size, self._parent)

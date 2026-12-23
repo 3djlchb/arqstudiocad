@@ -68,6 +68,7 @@ OTHER_COMMANDS = {
     "DSETTINGS": "icons_tools",
     "DISTANCE": "icons_tools",
     "IDPOINT": "icons_tools",
+    "SELECT": "icons_tools",
     "LINETYPE": "icons_properties",
     "RENAME": "icons_manage",
     "PURGE": "icons_manage",
