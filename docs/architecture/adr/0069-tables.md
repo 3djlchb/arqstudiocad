@@ -99,7 +99,11 @@ stays the codec's.
   - the table style, with a button to the style manager once it exists
     (D6);
   - insert options: an empty table, or one from a file once D8 is made;
-  - a preview of the style;
+  - a preview of the table as it will be (the maintainer's choice,
+    2026-12-23; AutoCAD's shows only the style): its columns, their width,
+    its rows and their height, in proportion, with its size below. It
+    follows each change. With a window, what the window decides is said to
+    be left to it;
   - insertion behavior: a point, or a window;
   - columns and their width, data rows and their height in lines;
   - the cell style of the first row, the second row and all others: Title,
