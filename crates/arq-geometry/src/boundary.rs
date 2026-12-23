@@ -7,6 +7,7 @@
 //! Each face is traced by turning as far left as possible at each joint,
 //! the rule REGION chains its loops by ([`closed_loops`](crate::closed_loops)).
 
+use std::collections::HashMap;
 use std::f64::consts::TAU;
 
 use crate::arc::Arc;
@@ -42,7 +43,7 @@ pub fn boundary_around(
     let plane = Plane::of(objects, tol);
     let faces = plane.faces();
     // The smallest bounded face the point is in.
-    let inside = |f: &Face| f.area > 0.0 && contains(&f.runs, point);
+    let inside = |f: &Face| f.area > 0.0 && f.holds(point, tol);
     let chosen = faces
         .iter()
         .filter(|f| inside(f))
@@ -53,13 +54,15 @@ pub fn boundary_around(
         // face is the smallest face of the other groups around it. The
         // chosen face's own group never is: only other groups count.
         for (k, outline) in faces.iter().enumerate() {
-            if outline.area >= 0.0 {
+            let at = outline.runs[0].start();
+            // Only an outline the chosen face holds can have it around:
+            // the others are left before the faces are searched.
+            if outline.area >= 0.0 || outline.group == chosen.group || !chosen.holds(at, tol) {
                 continue;
             }
-            let at = outline.runs[0].start();
             let around = faces
                 .iter()
-                .filter(|f| f.area > 0.0 && f.group != outline.group && contains(&f.runs, at))
+                .filter(|f| f.area > 0.0 && f.group != outline.group && f.holds(at, tol))
                 .min_by(|a, b| a.area.total_cmp(&b.area));
             if around.is_some_and(|f| std::ptr::eq(f, chosen)) {
                 found.push(tidy(faces[k].runs.clone(), tol));
@@ -80,6 +83,57 @@ struct Face {
     runs: Vec<Run>,
     area: f64,
     group: usize,
+    /// The box round its runs: a point outside it is outside the face.
+    bounds: Bounds2,
+}
+
+impl Face {
+    /// Whether `p` is inside the face, as [`contains`] finds it: its box
+    /// first, which holds every point of the runs [`contains`] follows.
+    fn holds(&self, p: Point2, tol: Tolerance) -> bool {
+        self.bounds.contains_point(p, tol) && contains(&self.runs, p)
+    }
+}
+
+/// Indices of points, by the cells of a grid twice the tolerance wide: a
+/// point within the tolerance of another is in its cell or one next to it,
+/// so finding it looks at a few points, not all.
+struct Near {
+    cell: f64,
+    cells: HashMap<(i64, i64), Vec<usize>>,
+}
+
+impl Near {
+    fn new(tol: Tolerance) -> Self {
+        Self {
+            cell: 2.0 * tol.linear(),
+            cells: HashMap::new(),
+        }
+    }
+
+    fn key(&self, p: Point2) -> (i64, i64) {
+        // Saturating: far apart points may share a cell, never the reverse.
+        (
+            (p.x() / self.cell).floor() as i64,
+            (p.y() / self.cell).floor() as i64,
+        )
+    }
+
+    fn insert(&mut self, p: Point2, index: usize) {
+        self.cells.entry(self.key(p)).or_default().push(index);
+    }
+
+    /// The indices put in at points near `p`, and maybe some farther.
+    fn around(&self, p: Point2) -> impl Iterator<Item = usize> + '_ {
+        let (x, y) = self.key(p);
+        (-1..=1)
+            .flat_map(move |dx| {
+                (-1..=1).map(move |dy| (x.saturating_add(dx), y.saturating_add(dy)))
+            })
+            .filter_map(|key| self.cells.get(&key))
+            .flatten()
+            .copied()
+    }
 }
 
 /// The pieces of the objects, split where they cross or touch, that bound
@@ -105,10 +159,17 @@ impl Plane {
         let pieces = dedupe(split(&runs, tol), tol);
         // Joints, and the pieces between them.
         let mut joints: Vec<Point2> = Vec::new();
-        let mut joint = |p: Point2| match joints.iter().position(|q| q.approx_eq(p, tol)) {
+        let mut near = Near::new(tol);
+        // The first joint within the tolerance, as a search of them all.
+        let mut joint = |p: Point2| match near
+            .around(p)
+            .filter(|&k| joints[k].approx_eq(p, tol))
+            .min()
+        {
             Some(k) => k,
             None => {
                 joints.push(p);
+                near.insert(p, joints.len() - 1);
                 joints.len() - 1
             }
         };
@@ -220,10 +281,16 @@ impl Plane {
                     }
                 }
                 let area = runs.iter().map(swept).sum::<f64>() / 2.0;
+                let bounds = runs
+                    .iter()
+                    .map(|r| r.curve.bounds())
+                    .reduce(Bounds2::union)
+                    .unwrap_or_else(|| Bounds2::from_point(self.pieces[k].start()));
                 faces.push(Face {
                     runs,
                     area,
                     group: self.group[k],
+                    bounds,
                 });
             }
         }
@@ -338,15 +405,20 @@ fn cut(r: &Run, at: &[Point2], tol: Tolerance) -> Vec<Run> {
 /// they share their ends and their middle.
 fn dedupe(pieces: Vec<Run>, tol: Tolerance) -> Vec<Run> {
     let mut out: Vec<Run> = Vec::with_capacity(pieces.len());
+    // Each kept piece by both its ends: one sharing them has an end near.
+    let mut near = Near::new(tol);
     for p in pieces {
         let (a, b, m) = (p.start(), p.end(), middle(&p));
-        let same = out.iter().any(|q| {
+        let same = near.around(a).any(|k| {
+            let q = &out[k];
             let (c, d) = (q.start(), q.end());
             let ends = (a.approx_eq(c, tol) && b.approx_eq(d, tol))
                 || (a.approx_eq(d, tol) && b.approx_eq(c, tol));
             ends && m.approx_eq(middle(q), tol)
         });
         if !same && p.curve.length() > tol.linear() {
+            near.insert(a, out.len());
+            near.insert(b, out.len());
             out.push(p);
         }
     }
