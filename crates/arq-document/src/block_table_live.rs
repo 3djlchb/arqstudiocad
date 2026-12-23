@@ -1,0 +1,678 @@
+//! Tables made from the drawing's blocks, in the drawing (ADR 0069 D9): made,
+//! configured, and laid again inside each change that touches what they show
+//! (ADR 0056 D2). Their cells hold plain values and blocks (D10), as any
+//! table's; an XRECORD of the table's own says what each row and column is.
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
+
+use acadrust::entities::table::{CellRange, CellStylePropertyFlags as P, CellStyleType};
+use acadrust::entities::{CellContent, CellStyle, CellType, Table, TableCell, TableRow};
+use acadrust::objects::ObjectType;
+use acadrust::{CadDocument, EntityType, Handle};
+use arq_geometry::{Bounds2, Point2};
+
+use crate::block_data::Currencies;
+use crate::block_table::{BlockField, BlockTable, Laid, Line, LineKind};
+use crate::document::Document;
+use crate::entity::EntityId;
+use crate::error::{DocumentError, DocumentResult};
+use crate::table_block::{look, row_needs, undrawable};
+use crate::table_cells::{needs_alone, write_cell};
+use crate::table_made::{MOST_CELLS, RowKind, TableSample, TableSpec, sample_of};
+use crate::translate::{handle, plain_paragraphs};
+
+/// The key of a table's configuration in its extension dictionary.
+const TABLE_KEY: &str = "ARQSTUDIOCAD_BLOCKTABLE";
+
+/// The rows over the blocks': the title and the headings.
+const TITLE: usize = 0;
+const HEADER: usize = 1;
+
+/// Where a table made from the blocks goes, and its table style, the current
+/// one if none is given.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BlockTableSpec {
+    /// Its first corner, as [`TableSpec`]'s.
+    pub insertion: Point2,
+    /// Its table style.
+    pub style: Option<String>,
+    /// What it shows, and how.
+    pub config: BlockTable,
+}
+
+/// What a cell made from a block shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TiedCell {
+    /// The block's name; none in a heading, a subtotal or a total.
+    pub block: Option<String>,
+    /// Which of its data, by [`BlockField::name`].
+    pub field: BlockField,
+}
+
+fn refused(message: impl Into<String>) -> DocumentError {
+    DocumentError::UnsupportedOperation(message.into())
+}
+
+/// Whether two sizes are one.
+fn same(a: f64, b: f64) -> bool {
+    (a - b).abs() <= 1e-6 * a.abs().max(b.abs())
+}
+
+/// Makes `cell` say `text`, unless it does.
+fn say(cell: &mut TableCell, text: &str) {
+    let block = crate::table_block::shows_block(cell);
+    if block {
+        cell.contents.clear();
+        cell.cell_type = CellType::Text;
+        (cell.auto_fit, cell.rotation, cell.block_scale) = (false, 0.0, 1.0);
+    }
+    if block || plain_paragraphs(cell.text_value()) != text {
+        write_cell(cell, text);
+    }
+}
+
+/// Makes `cell` show the block of record `record`, fitted, turned `turn`
+/// quarters.
+fn show(cell: &mut TableCell, record: Handle, turn: u8) {
+    let auto = P::AUTO_SCALE.bits() as i32;
+    let turned = P::ROTATION.bits() as i32;
+    let angle = f64::from(turn) * std::f64::consts::FRAC_PI_2;
+    let mut content = CellContent::block(record);
+    content.format_override_flags = auto;
+    content.format_property_flags = auto;
+    if turn != 0 {
+        content.format_override_flags |= turned;
+        content.rotation = angle;
+    }
+    cell.contents = vec![content];
+    cell.cell_type = CellType::Block;
+    cell.auto_fit = true;
+    cell.rotation = angle;
+    cell.geometry_data_flag = 0;
+    cell.geometry = None;
+    cell.geometries.clear();
+}
+
+/// A new cell with what it holds at `alignment`, or where its style says.
+fn new_cell(alignment: Option<i32>) -> TableCell {
+    let mut cell = TableCell::new();
+    if let Some(alignment) = alignment {
+        cell.style = Some(CellStyle {
+            style_type: CellStyleType::Cell,
+            alignment,
+            override_flags: P::ALIGNMENT.bits() as i32,
+            ..CellStyle::new()
+        });
+    }
+    cell
+}
+
+/// The height each row has when nobody gave it one: what its texts need, and
+/// under a picture column, a block's row at least the pictures' height.
+fn own_heights(cad: &CadDocument, table: &Table, laid: &Laid) -> Vec<f64> {
+    let picture = laid.config.has(BlockField::Picture);
+    let least = laid.config.picture * laid.text;
+    needs_alone(table.rows.len(), &row_needs(cad, table))
+        .into_iter()
+        .zip(&laid.rows)
+        .map(|(need, key)| {
+            if picture && key.starts_with("block:") {
+                need.max(least)
+            } else {
+                need
+            }
+        })
+        .collect()
+}
+
+/// The new rows of a table: for each, the old one it comes from and its line,
+/// none for a row the user added, which goes after the one it followed.
+fn arranged(old: &[String], lines: &[Line]) -> Vec<(Option<usize>, Option<usize>)> {
+    let known: BTreeSet<&str> = lines.iter().map(|line| line.key.as_str()).collect();
+    let mut following: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    let mut last = "header";
+    for (at, key) in old.iter().enumerate() {
+        if key.is_empty() {
+            following.entry(last).or_default().push(at);
+        } else if known.contains(key.as_str()) {
+            last = key;
+        }
+    }
+    let mut rows = Vec::new();
+    for (index, line) in lines.iter().enumerate() {
+        rows.push((old.iter().position(|key| *key == line.key), Some(index)));
+        let after = following.remove(line.key.as_str()).unwrap_or_default();
+        rows.extend(after.into_iter().map(|at| (Some(at), None)));
+    }
+    rows
+}
+
+impl Document {
+    /// The box around what the block of record `record` draws, from its base
+    /// point; None when it draws nothing, or holds the table being drawn.
+    pub(crate) fn block_box(&self, record: Handle) -> Option<Bounds2> {
+        thread_local! {
+            // A damaged drawing may hold a block in a cell of its own table.
+            static MEASURED: RefCell<Vec<Handle>> = const { RefCell::new(Vec::new()) };
+        }
+        let name = &self
+            .cad()
+            .block_records
+            .iter()
+            .find(|r| r.handle == record)?
+            .name;
+        if MEASURED.with_borrow(|within| within.contains(&record)) {
+            return None;
+        }
+        MEASURED.with_borrow_mut(|within| within.push(record));
+        let drawn = self.contents_drawing(name);
+        MEASURED.with_borrow_mut(Vec::pop);
+        drawn
+            .into_iter()
+            .map(|item| item.shape.bounds())
+            .reduce(Bounds2::union)
+    }
+
+    fn block_table_of(&self, h: Handle) -> Option<(&Table, Laid)> {
+        let Some(EntityType::Table(table)) = self.cad().get_entity(h) else {
+            return None;
+        };
+        let laid = Laid::read(self.cad().xrecord(h, TABLE_KEY)?)?;
+        // Another program changed its rows or columns: no longer live.
+        let whole = laid.rows.len() == table.rows.len()
+            && laid.config.columns.len() == table.columns.len()
+            && laid.rows.get(TITLE).is_some_and(|key| key == "title")
+            && laid.rows.get(HEADER).is_some_and(|key| key == "header")
+            && undrawable(self.cad(), table).is_none();
+        whole.then_some((table, laid))
+    }
+
+    /// The tables of the drawing that may be live: those with a
+    /// configuration. Read once, when it is opened.
+    pub(crate) fn find_block_tables(&mut self) {
+        let cad = self.cad();
+        let found = cad
+            .entities()
+            .filter(|e| matches!(e, EntityType::Table(_)))
+            .map(|e| e.as_entity().handle())
+            .filter(|h| cad.xrecord(*h, TABLE_KEY).is_some())
+            .collect();
+        self.block_tables = found;
+    }
+
+    /// How table `id` is made from the blocks, its title, headings and widths
+    /// as they are now; None for one that is not live.
+    pub fn block_table(&self, id: EntityId) -> Option<BlockTable> {
+        let (table, laid) = self.block_table_of(handle(id))?;
+        Some(self.adopted(table, laid).config)
+    }
+
+    /// `laid` with what the user changed in `table` itself: its title, its
+    /// headings, its columns' widths and its text's height.
+    fn adopted(&self, table: &Table, mut laid: Laid) -> Laid {
+        let says = |row: usize, column: usize| {
+            plain_paragraphs(table.rows[row].cells[column].text_value())
+        };
+        let block = laid.rows.iter().position(|key| key.starts_with("block:"));
+        if let Some(row) = block {
+            laid.text = look(self.cad(), table, row, 0).height;
+        }
+        laid.config.title = says(TITLE, 0);
+        let columns = laid.config.columns.iter_mut().zip(&table.columns);
+        for (at, (column, own)) in columns.enumerate() {
+            column.heading = says(HEADER, at);
+            column.width = own.width / laid.text;
+        }
+        laid
+    }
+
+    /// What the cell of table `id` at `row` and `column` comes from, when it
+    /// comes from the blocks and so is not written in; a merged range's first
+    /// cell speaks for all of it.
+    pub fn tied_cell(&self, id: EntityId, row: usize, column: usize) -> Option<TiedCell> {
+        let (_, laid) = self.block_table_of(handle(id))?;
+        let key = laid.rows.get(row)?;
+        let field = laid.config.columns.get(column)?.field;
+        if key.is_empty() || row == TITLE || row == HEADER {
+            return None;
+        }
+        let block = key.strip_prefix("block:").map(str::to_owned);
+        let free = block.is_some() && matches!(field, BlockField::Text(_));
+        (!free).then_some(TiedCell { block, field })
+    }
+
+    /// Makes a table from the drawing's blocks (ADR 0069 D9) on the current
+    /// layer, live from then on; returns its id.
+    pub fn add_block_table(&mut self, spec: &BlockTableSpec) -> DocumentResult<EntityId> {
+        let config = &spec.config;
+        Self::check_block_table(config)?;
+        let id = self.add_table(&TableSpec {
+            insertion: spec.insertion,
+            columns: config.columns.len(),
+            column_width: 1.0,
+            data_rows: 1,
+            row_lines: 1,
+            style: spec.style.clone(),
+            row_kinds: Some([RowKind::Title, RowKind::Header, RowKind::Data]),
+            texts: Vec::new(),
+        })?;
+        let table = self.table(id)?;
+        let laid = Laid {
+            config: config.clone(),
+            // Its one data row is nobody's: it goes.
+            rows: vec!["title".to_owned(), "header".to_owned(), "gone".to_owned()],
+            text: look(self.cad(), table, HEADER + 1, 0).height,
+        };
+        self.block_tables.insert(handle(id));
+        self.lay_block_table(handle(id), &laid, config.clone())?;
+        Ok(id)
+    }
+
+    /// Configures table `id`, one made from the blocks, as `config` says: its
+    /// columns keep what was written in those that stay.
+    pub fn set_block_table(&mut self, id: EntityId, config: &BlockTable) -> DocumentResult<()> {
+        Self::check_block_table(config)?;
+        let (table, laid) = self
+            .block_table_of(handle(id))
+            .ok_or_else(|| refused("the table does not follow the drawing's blocks"))?;
+        let laid = self.adopted(table, laid);
+        self.lay_block_table(handle(id), &laid, config.clone())
+    }
+
+    fn check_block_table(config: &BlockTable) -> DocumentResult<()> {
+        let fields: BTreeSet<BlockField> = config.columns.iter().map(|c| c.field).collect();
+        let sizes = config.columns.iter().map(|c| c.width);
+        if fields.is_empty() || fields.len() != config.columns.len() {
+            return Err(refused("a table made from blocks has each field once"));
+        }
+        if !sizes
+            .chain([config.picture])
+            .all(|size| size.is_finite() && size > 0.0)
+        {
+            return Err(refused("a table's columns and pictures have a size"));
+        }
+        Ok(())
+    }
+
+    /// Lays table `h` again, last laid as `was` says, now as `config` does,
+    /// with the blocks as they are, and makes its block.
+    fn lay_block_table(&mut self, h: Handle, was: &Laid, config: BlockTable) -> DocumentResult<()> {
+        let currencies = self.currencies().unwrap_or_default();
+        let lines = config.lines(self.blocks_shown(&config), &currencies);
+        let table = self.table(h.value())?;
+        let (mut laid_table, laid) = self
+            .relaid(table, was, config, &lines, &currencies)
+            .ok_or_else(|| refused(format!("a table has at most {MOST_CELLS} cells")))?;
+        laid_table.common.raw_record = None;
+        self.touch_structure();
+        if let Some(EntityType::Table(own)) = self.cad_mut().get_entity_mut(h) {
+            **own = laid_table;
+        }
+        self.write_laid(h, &laid);
+        self.write_table_block(h)?;
+        self.sync_entity(h.value());
+        Ok(())
+    }
+
+    fn write_laid(&mut self, h: Handle, laid: &Laid) {
+        let cad = self.cad_mut();
+        let record = cad.ensure_xrecord(h, TABLE_KEY);
+        if let Some(ObjectType::XRecord(xrecord)) = cad.objects.get_mut(&record) {
+            laid.write(xrecord);
+        }
+    }
+
+    /// `table`, last laid as `was` says, with `lines` in the columns of
+    /// `config`: the rows and columns that stay keep their format, their
+    /// height and what the user wrote in them. None when it would have too
+    /// many cells.
+    fn relaid(
+        &self,
+        table: &Table,
+        was: &Laid,
+        config: BlockTable,
+        lines: &[Line],
+        currencies: &Currencies,
+    ) -> Option<(Table, Laid)> {
+        let cad = self.cad();
+        let rows = arranged(&was.rows, lines);
+        let wide = config.columns.len();
+        if rows.len().saturating_mul(wide) > MOST_CELLS {
+            return None;
+        }
+        let from: Vec<Option<usize>> = config
+            .columns
+            .iter()
+            .map(|column| {
+                let mut old = was.config.columns.iter();
+                old.position(|known| known.field == column.field)
+            })
+            .collect();
+        let mut new = table.clone();
+        new.columns = config
+            .columns
+            .iter()
+            .zip(&from)
+            .map(|(column, from)| {
+                let width = column.width * was.text;
+                let mut own =
+                    from.map_or_else(|| table.columns[0].clone(), |at| table.columns[at].clone());
+                if from.is_none() {
+                    own.style = None;
+                    own.name.clear();
+                }
+                // A width that is the same one is left as it was.
+                if !same(own.width, width) {
+                    own.width = width;
+                }
+                own
+            })
+            .collect();
+        let title_whole = table
+            .canonical_merged_ranges()
+            .iter()
+            .any(|range| range.top_row == TITLE)
+            || table.columns.len() == 1;
+        let own_text = |merged: &CellRange| {
+            // Cells the user merged in a row of their own.
+            merged.top_row == merged.bottom_row && was.rows[merged.top_row].is_empty()
+        };
+        let kept: Vec<CellRange> = table
+            .canonical_merged_ranges()
+            .into_iter()
+            .filter(|range| own_text(range) && was.config.columns == config.columns)
+            .collect();
+
+        let mut merged = Vec::new();
+        new.rows = rows
+            .iter()
+            .enumerate()
+            .map(|(at, (old, index))| {
+                let line = index.map(|index| &lines[index]);
+                let mut row = old.map_or_else(
+                    || {
+                        let mut row = TableRow::new(0);
+                        row.style_id = 3;
+                        row
+                    },
+                    |old| TableRow {
+                        cells: Vec::new(),
+                        ..table.rows[old].clone()
+                    },
+                );
+                row.cells = config
+                    .columns
+                    .iter()
+                    .zip(&from)
+                    .map(|(column, from)| {
+                        let known = old.zip(*from);
+                        let mut cell = known.map_or_else(
+                            || new_cell(alignment(line, column.field)),
+                            |(row, column)| table.rows[row].cells[column].clone(),
+                        );
+                        (cell.merge_width, cell.merge_height, cell.merged) = (1, 1, 0);
+                        cell
+                    })
+                    .collect();
+                if let Some(line) = line {
+                    let across = self.fill(&mut row, line, &config, currencies);
+                    let across = if at == TITLE && title_whole {
+                        Some((0, wide - 1))
+                    } else {
+                        across
+                    };
+                    merged.extend(
+                        across
+                            .filter(|(first, last)| last > first)
+                            .map(|(first, last)| CellRange::new(at, first, at, last)),
+                    );
+                } else if let Some(old) = old {
+                    let mine = kept.iter().filter(|range| range.top_row == *old);
+                    merged.extend(mine.map(|r| CellRange::new(at, r.left_col, at, r.right_col)));
+                }
+                row
+            })
+            .collect();
+        new.merged_ranges = merged;
+        // Merging the last one marks the cells of all, once.
+        if let Some(last) = new.merged_ranges.pop() {
+            new.merge_cells(last);
+        }
+        for range in &mut new.break_ranges {
+            range.end_row = i32::try_from(rows.len() - 1).unwrap_or(i32::MAX);
+        }
+        let laid = Laid {
+            config,
+            rows: rows
+                .iter()
+                .map(|(_, line)| line.map_or_else(String::new, |at| lines[at].key.clone()))
+                .collect(),
+            text: was.text,
+        };
+        self.keep_text_height(&mut new, &rows, laid.text);
+        // Rows nobody gave a height follow what they hold.
+        let before = own_heights(cad, table, was);
+        let after = own_heights(cad, &new, &laid);
+        for ((row, (old, _)), need) in new.rows.iter_mut().zip(&rows).zip(after) {
+            let given = old.filter(|at| !same(table.rows[*at].height, before[*at]));
+            row.height = given.map_or(need, |at| table.rows[at].height.max(need));
+        }
+        Some((new, laid))
+    }
+
+    /// Gives the new rows of `table` text of height `text`: a scaled table's
+    /// is not its style's.
+    fn keep_text_height(
+        &self,
+        table: &mut Table,
+        rows: &[(Option<usize>, Option<usize>)],
+        text: f64,
+    ) {
+        let Some(first) = rows.iter().position(|(old, _)| old.is_none()) else {
+            return;
+        };
+        if same(look(self.cad(), table, first, 0).height, text) {
+            return;
+        }
+        for (row, _) in table
+            .rows
+            .iter_mut()
+            .zip(rows)
+            .filter(|(_, (old, _))| old.is_none())
+        {
+            let height = P::TEXT_HEIGHT.bits() as i32;
+            row.style = Some(CellStyle {
+                style_type: CellStyleType::Row,
+                text_height: text,
+                override_flags: height,
+                content_format_override_flags: height,
+                ..CellStyle::new()
+            });
+        }
+    }
+
+    /// Writes in `row` what `line` says in the columns of `config`; returns
+    /// the first and the last column of the cells it merges.
+    fn fill(
+        &self,
+        row: &mut TableRow,
+        line: &Line,
+        config: &BlockTable,
+        currencies: &Currencies,
+    ) -> Option<(usize, usize)> {
+        let columns = &config.columns;
+        let last = columns.len() - 1;
+        let place = |field: BlockField| columns.iter().position(|c| c.field == field);
+        let mut alone = |texts: &[(usize, &str)]| {
+            for (at, cell) in row.cells.iter_mut().enumerate() {
+                let text = texts.iter().find(|(column, _)| *column == at);
+                say(cell, text.map_or("", |(_, text)| text));
+            }
+        };
+        match &line.kind {
+            LineKind::Title => alone(&[(0, &config.title)]),
+            LineKind::Header => {
+                for (cell, column) in row.cells.iter_mut().zip(columns) {
+                    say(cell, &column.heading);
+                }
+            }
+            LineKind::Heading { item, name } => {
+                // The number under its own heading, when that is the first
+                // column, or follows the running one.
+                let number = place(BlockField::Item).filter(|at| {
+                    at < &last && (*at == 0 || *at == 1 && columns[0].field == BlockField::Number)
+                });
+                let Some(number) = number else {
+                    alone(&[(0, name)]);
+                    return Some((0, last));
+                };
+                alone(&[(number, item), (number + 1, name)]);
+                return Some((number + 1, last));
+            }
+            LineKind::Sum { says, amount } => {
+                let sum = place(BlockField::Amount)?;
+                let label = usize::from(sum == 0 && last > 0);
+                if label == sum {
+                    alone(&[(sum, amount)]);
+                    return None;
+                }
+                alone(&[(label, says), (sum, amount)]);
+                return (sum > 0).then(|| (0, sum - 1));
+            }
+            LineKind::Block(block) => {
+                let record = self.cad().block_records.get(&block.name);
+                for (cell, column) in row.cells.iter_mut().zip(columns) {
+                    if let Some(text) = block.says(column.field, config, currencies) {
+                        say(cell, &text);
+                    } else if column.field == BlockField::Picture
+                        && let Some(record) = record
+                    {
+                        show(cell, record.handle, config.turn);
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    /// Lays again the tables made from the blocks when the change being
+    /// recorded touched what they show, in that same change (ADR 0056 D2).
+    /// One that cannot follow stays as it is: it never stops the change.
+    pub(crate) fn regenerate_block_tables(&mut self) -> DocumentResult<()> {
+        if self.block_tables.is_empty() || self.recording.is_none() {
+            return Ok(());
+        }
+        let touched = self.blocks_touched();
+        if !touched.any() {
+            return Ok(());
+        }
+        let spaces: BTreeSet<Handle> = self
+            .cad()
+            .block_records
+            .iter()
+            .filter(|b| !(b.is_model_space() || b.is_paper_space() || b.is_layout()))
+            .map(|b| b.handle)
+            .collect();
+        for h in self.block_tables.clone() {
+            // One in a block is not the drawing's.
+            let placed = self
+                .cad()
+                .get_entity(h)
+                .is_some_and(|e| !spaces.contains(&e.common().owner_handle));
+            let Some((table, was)) = self.block_table_of(h).filter(|_| placed) else {
+                continue;
+            };
+            let was = self.adopted(table, was);
+            let config = was.config.clone();
+            if !touched.contents {
+                let currencies = self.currencies().unwrap_or_default();
+                let lines = config.lines(self.blocks_shown(&config), &currencies);
+                let laid = self.relaid(table, &was, config.clone(), &lines, &currencies);
+                if laid.is_none_or(|(laid, _)| laid == *table) {
+                    continue;
+                }
+            }
+            match self.lay_block_table(h, &was, config) {
+                Ok(()) | Err(DocumentError::UnsupportedOperation(_)) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+
+    /// Follows block `old`, now called `new`, in the tables made from the
+    /// blocks. The caller has touched the structure.
+    pub(crate) fn rename_in_block_tables(&mut self, old: &str, new: &str) {
+        for h in self.block_tables.clone() {
+            let read = self.cad().xrecord(h, TABLE_KEY).and_then(Laid::read);
+            if let Some(mut laid) = read
+                && laid.rename_block(old, new)
+            {
+                self.write_laid(h, &laid);
+            }
+        }
+        self.note_block(new);
+    }
+
+    /// Makes `copy`, a copy of table `id`, follow the blocks too, if `id`
+    /// does.
+    pub(crate) fn copy_block_table(&mut self, id: EntityId, copy: EntityId) {
+        if let Some(laid) = self
+            .cad()
+            .xrecord(handle(id), TABLE_KEY)
+            .and_then(Laid::read)
+        {
+            self.touch_structure();
+            self.write_laid(handle(copy), &laid);
+            self.block_tables.insert(handle(copy));
+        }
+    }
+
+    /// After table `id` was scaled, or given one more row at its end: what is
+    /// kept of it says so.
+    pub(crate) fn note_block_table(&mut self, id: EntityId, factor: f64, row_added: bool) {
+        let h = handle(id);
+        if !self.block_tables.contains(&h) || (factor == 1.0 && !row_added) {
+            return;
+        }
+        if let Some(mut laid) = self.cad().xrecord(h, TABLE_KEY).and_then(Laid::read) {
+            laid.text *= factor;
+            if row_added {
+                laid.rows.push(String::new());
+            }
+            self.touch_structure();
+            self.write_laid(h, &laid);
+        }
+    }
+
+    /// What the table `spec` describes would look like, its texts and blocks
+    /// included, and what it says; its blocks as the lines they draw. Changes
+    /// nothing.
+    pub fn block_table_sample(&self, spec: &BlockTableSpec) -> DocumentResult<TableSample> {
+        let mut trial = self.snapshot();
+        let id = trial.add_block_table(spec)?;
+        let table = trial.table(id)?;
+        Ok(sample_of(
+            trial.cad(),
+            table,
+            &|h| trial.block_box(h),
+            |insert| trial.entity_drawing(insert),
+        ))
+    }
+}
+
+/// Where a new cell of `line` under `field` has what it holds; None for
+/// where its style says.
+fn alignment(line: Option<&Line>, field: BlockField) -> Option<i32> {
+    match &line?.kind {
+        LineKind::Title | LineKind::Header => None,
+        LineKind::Heading { .. } => Some(4),
+        LineKind::Sum { .. } => Some(6),
+        LineKind::Block(_) => Some(field.alignment()),
+    }
+}
+
+#[cfg(test)]
+#[path = "block_table_tests.rs"]
+mod tests;

@@ -97,12 +97,12 @@ fn compare(doc: &Document) -> Compared {
         let Some(record) = drawn_block(cad, table) else {
             continue;
         };
-        if let Some(why) = undrawable(table) {
+        if let Some(why) = undrawable(cad, table) {
             all.left.push(why.why());
             continue;
         }
         let stored: Vec<EntityType> = cad.entities_in_block(&record.name).cloned().collect();
-        let ours = generate(cad, table).unwrap();
+        let ours = generate(cad, table, &|_| None).unwrap();
         assert!(ours.iter().all(|p| p.common().layer == table.common.layer));
         let mut lines = Vec::new();
         for (a, b) in [
@@ -146,7 +146,7 @@ fn plain(rows: usize) -> (Document, Table) {
 }
 
 fn made(doc: &Document, table: &Table) -> Vec<EntityType> {
-    generate(doc.cad(), table).unwrap()
+    generate(doc.cad(), table, &|_| None).unwrap()
 }
 
 fn cell_style(change: impl FnOnce(&mut CellStyle)) -> CellStyle {
@@ -411,7 +411,7 @@ fn a_text_over_merged_rows_raises_the_last_one() {
 #[test]
 fn what_ours_does_not_draw_yet_is_left_alone() {
     type Change = fn(&mut Table);
-    let changes: [(Change, &str); 7] = [
+    let changes: [(Change, &str); 8] = [
         (|t| t.rows.clear(), "it has no cells"),
         (
             |t| {
@@ -433,6 +433,10 @@ fn what_ours_does_not_draw_yet_is_left_alone() {
             "it is broken into parts",
         ),
         (
+            |t| t.table_style_handle = Some(Handle::new(0xFFFF)),
+            "its table style is not in the drawing",
+        ),
+        (
             |t| t.rows[0].cells[0].data_link_handle = Some(Handle::new(9)),
             "it is linked to other data",
         ),
@@ -441,8 +445,8 @@ fn what_ours_does_not_draw_yet_is_left_alone() {
             "a cell holds more than one thing",
         ),
         (
-            |t| t.rows[0].cells[0].contents = vec![CellContent::block(Handle::new(9))],
-            "a cell holds a block",
+            |t| t.rows[0].cells[0].contents = vec![CellContent::block(Handle::NULL)],
+            "a cell holds a block with attributes",
         ),
         (
             |t| t.rows[0].cells[0].rotation = 1.0,
@@ -451,15 +455,15 @@ fn what_ours_does_not_draw_yet_is_left_alone() {
     ];
     for (change, why) in changes {
         let (doc, mut table) = plain(2);
-        assert_eq!(undrawable(&table), None);
+        assert_eq!(undrawable(doc.cad(), &table), None);
         change(&mut table);
-        assert_eq!(undrawable(&table).map(TableHold::why), Some(why));
-        assert!(generate(doc.cad(), &table).is_none(), "{why}");
+        assert_eq!(undrawable(doc.cad(), &table).map(TableHold::why), Some(why));
+        assert!(generate(doc.cad(), &table, &|_| None).is_none(), "{why}");
     }
-    let (_, mut table) = plain(1);
+    let (doc, mut table) = plain(1);
     table.rows[0].cells[0].set_text("");
     table.rows[0].cells[0].contents[0].field_handle = Some(Handle::new(9));
-    assert_eq!(undrawable(&table), Some(TableHold::Field));
+    assert_eq!(undrawable(doc.cad(), &table), Some(TableHold::Field));
 }
 
 #[test]

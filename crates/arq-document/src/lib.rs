@@ -36,6 +36,8 @@ mod associativity_support;
 mod block_copy;
 mod block_data;
 mod block_editor;
+mod block_table;
+mod block_table_live;
 mod blocks;
 mod boundary;
 mod change;
@@ -110,6 +112,10 @@ pub use arq_kernel::{MassProperties, MeasureError, SecondMoments};
 pub use associativity::{EvaluateError, Evaluator, Link, LinkKind, Regenerated};
 pub use block_copy::ClashChoice;
 pub use block_data::{BlockData, Currencies, Currency, Money};
+pub use block_table::{
+    BlockColumn, BlockField, BlockGrouping, BlockOrder, BlockTable, Costless, LABELS,
+};
+pub use block_table_live::{BlockTableSpec, TiedCell};
 pub use blocks::{BlockDefinition, BlockInfo, BlockObjects, BlockReferences};
 pub use boundary::BoundaryKind;
 pub use change::{Change, ChangeSet};

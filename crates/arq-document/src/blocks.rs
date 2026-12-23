@@ -463,6 +463,7 @@ impl Document {
                 insert.block_name = new_name.to_owned();
             }
         }
+        self.rename_in_block_tables(&block, new_name);
         Ok(block)
     }
 

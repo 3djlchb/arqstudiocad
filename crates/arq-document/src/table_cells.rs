@@ -25,6 +25,9 @@ pub enum CellHold {
     Field,
     /// It is locked or read-only.
     Locked,
+    /// It comes from a block of the drawing (ADR 0069 D9), and is changed
+    /// there.
+    Tied,
 }
 
 impl CellHold {
@@ -34,6 +37,7 @@ impl CellHold {
             Self::Formatted => "formatted",
             Self::Field => "field",
             Self::Locked => "locked",
+            Self::Tied => "tied",
         }
     }
 
@@ -42,6 +46,7 @@ impl CellHold {
             Self::Formatted => "its text has formatting codes",
             Self::Field => "it holds a field",
             Self::Locked => "it is locked",
+            Self::Tied => "it comes from the blocks of the drawing",
         }
     }
 }
@@ -175,7 +180,7 @@ fn snug_rows(cad: &CadDocument, table: &Table) -> Vec<bool> {
 
 /// The most the cells of one row alone need, for each row; 0 for one with
 /// none.
-fn needs_alone(rows: usize, needs: &[(usize, usize, f64)]) -> Vec<f64> {
+pub(crate) fn needs_alone(rows: usize, needs: &[(usize, usize, f64)]) -> Vec<f64> {
     let mut alone = vec![0.0_f64; rows];
     for &(top, bottom, need) in needs {
         if top == bottom {
@@ -255,7 +260,7 @@ impl Document {
                 .iter()
                 .map(|r| [r.top_row, r.left_col, r.bottom_row, r.right_col])
                 .collect(),
-            hold: undrawable(table).or_else(|| (!level).then_some(TableHold::Tilted)),
+            hold: undrawable(self.cad(), table).or_else(|| (!level).then_some(TableHold::Tilted)),
         };
         let edges = || grid.columns.iter().chain(&grid.rows);
         if !edges().all(|edge| edge.is_finite()) {
@@ -291,7 +296,11 @@ impl Document {
         let (row, column) = first_of(table, row, column)?;
         let cell = &table.rows[row].cells[column];
         let look = look(self.cad(), table, row, column);
-        let hold = cell_hold(cell);
+        let hold = if self.tied_cell(id, row, column).is_some() {
+            Some(CellHold::Tied)
+        } else {
+            cell_hold(cell)
+        };
         let value = cell.text_value();
         Ok(CellText {
             text: if has_formatting(value) {
@@ -344,7 +353,8 @@ impl Document {
             if !has_formatting(value) && plain_paragraphs(value) == text {
                 continue;
             }
-            if let Some(hold) = cell_hold(cell) {
+            let tied = self.tied_cell(id, row, column).map(|_| CellHold::Tied);
+            if let Some(hold) = tied.or_else(|| cell_hold(cell)) {
                 return Err(refused(format!(
                     "the cell cannot be written in: {}",
                     hold.why()
@@ -368,6 +378,7 @@ impl Document {
         if let Some(EntityType::Table(own)) = self.cad_mut().get_entity_mut(handle(id)) {
             **own = table;
         }
+        self.note_block_table(id, 1.0, add_row);
         self.write_table_block(handle(id))?;
         self.sync_entity(id);
         Ok(true)

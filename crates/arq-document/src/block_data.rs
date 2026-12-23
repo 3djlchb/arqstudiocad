@@ -714,7 +714,7 @@ const SEPARATORS: &str = "thousands are separated by a comma, a point or a space
 
 /// An XRECORD's version and name–value pairs; `None` unless it is a
 /// version followed by pairs.
-fn read_pairs(xrecord: &XRecord) -> Option<(i16, Vec<(String, String)>)> {
+pub(crate) fn read_pairs(xrecord: &XRecord) -> Option<(i16, Vec<(String, String)>)> {
     let mut entries = xrecord.entries.iter();
     let version = match entries.next()? {
         XRecordEntry {
@@ -744,7 +744,7 @@ fn read_pairs(xrecord: &XRecord) -> Option<(i16, Vec<(String, String)>)> {
 }
 
 /// The pairs of `xrecord` whose names are not `known`, to keep them.
-fn keep_unknown(xrecord: &XRecord, known: &[&str]) -> Vec<(String, String)> {
+pub(crate) fn keep_unknown(xrecord: &XRecord, known: &[&str]) -> Vec<(String, String)> {
     read_pairs(xrecord)
         .map(|(_, pairs)| {
             pairs
@@ -755,7 +755,10 @@ fn keep_unknown(xrecord: &XRecord, known: &[&str]) -> Vec<(String, String)> {
         .unwrap_or_default()
 }
 
-fn write_pairs(xrecord: &mut XRecord, pairs: impl IntoIterator<Item = (String, String)>) {
+pub(crate) fn write_pairs(
+    xrecord: &mut XRecord,
+    pairs: impl IntoIterator<Item = (String, String)>,
+) {
     xrecord.clear();
     xrecord.add_int16(VERSION_CODE, VERSION);
     for (name, value) in pairs {
