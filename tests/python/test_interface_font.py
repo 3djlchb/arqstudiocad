@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 from pytestqt.qtbot import QtBot
 
 from arqstudiocad.ui.font_sections import FoldButton
+from arqstudiocad.ui.help_popup import HelpPopup
 from arqstudiocad.ui.interface_font import (
     FONT_SECTIONS,
     InterfaceFont,
@@ -484,6 +485,9 @@ def stale(made: MainWindow, sized: tuple[SectionFont, ...] = SIZED) -> list[str]
         and w is not command
         and not command.isAncestorOf(w)
         and type(w).__name__ != "QAbstractButton"
+        # A help popup, there if the pointer rested on an icon meanwhile:
+        # its command is a point smaller, and it has its own test.
+        and not isinstance(w.parentWidget(), HelpPopup)
         # The start page's larger titles.
         and not (section_of(w) == "start_page" and w.font().weight() > QFont.Weight.Normal)
         and abs(of(w) - sizes[section_of(w) or ""]) > 0.01

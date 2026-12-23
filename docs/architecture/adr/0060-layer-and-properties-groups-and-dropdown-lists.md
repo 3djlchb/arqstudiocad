@@ -111,6 +111,23 @@ as AutoCAD's:
     stays open, as AutoCAD's.
   - The current layer cannot be frozen; the click is refused and the
     command line says why.
+
+*Built, delivery 4 (2026-12-23), without the layer tools:*
+- `ui/list_samples.py` draws a lineweight as thick as the viewport does
+  (0.50 mm is 2 pixels, 2.11 mm 8), *Default* and *ByBlock* as LWDEFAULT;
+  *ByLayer* shows its layer's lineweight and linetype, as its color does.
+- The layer list's states are one icon with the color, shown closed too, as
+  AutoCAD's. A click on one is taken before Qt's own handling of the open
+  list, which would close it; a quick second click counts too, and pointing
+  at one says what it does.
+- A layer that cannot be made current, a frozen one, can still be thawed
+  from its row.
+- The rows are filled again only when what they show changes; before, every
+  change of the drawing filled the four lists.
+- The lists are wider: the layer's 210 px (170 before), the others 150
+  (130). A longer name ends in *…* while the list is closed. Home takes
+  1209 px in Spanish.
+
 - **The layer tools,** each a command, as AutoCAD's:
   - `LAYOFF`: turns off the layer of each object picked;
   - `LAYISO`: keeps on only the layers of the objects selected, the rest
@@ -264,7 +281,7 @@ Each delivery is its own pull request:
 3. **The lists follow the selection:** D1, and D3's new order. *Built
    before delivery 2.*
 4. **Their look:** D3's samples, *Other…* and *Lineweight Settings…*,
-   and the layer rows with their states.
+   and the layer rows with their states. *Built.*
 5. **The layer tools:** D3's commands, their icons (canvas review first)
    and their buttons.
 6. **The Predefined Lists tab:** D5.
