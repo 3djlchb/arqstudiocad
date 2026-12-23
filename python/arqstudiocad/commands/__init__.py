@@ -511,6 +511,11 @@ class UiServices(Protocol):
         dialog (BLOCKDATA, ADR 0027 step 4a); None if it was cancelled."""
         ...
 
+    def ask_add_to_lists(self, values: Sequence[tuple[str, str]]) -> bool:
+        """Whether to add ``values``, each with its list's name, to the
+        drawing's lists that lack them (ADR 0060 D6)."""
+        ...
+
     def ask_clear_block_data(self, name: str) -> bool:
         """Whether to clear block ``name``'s budget data (the Blocks
         palette's Clear block data)."""

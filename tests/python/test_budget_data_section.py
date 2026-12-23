@@ -6,6 +6,7 @@ opens it again."""
 
 from PySide6.QtWidgets import QDialog
 from pytestqt.qtbot import QtBot
+from test_block_data_editors import rows_of
 from test_blocks import Harness, dialog_harness
 from ui_fakes import QuietUi
 
@@ -14,6 +15,7 @@ from arqstudiocad.core import CadApplication, CadBlockData, CadCurrency, CadDocu
 from arqstudiocad.currencies import CurrencyRegister
 from arqstudiocad.events import CommandCancelled, CommandFinished, DocumentChanged
 from arqstudiocad.i18n import set_language
+from arqstudiocad.ui.block_data_dialog import give_text, text_of
 from arqstudiocad.ui.block_definition_dialog import BlockDefinitionDialog
 
 USD = CadCurrency("USD", "US dollar", "$", 2, True)
@@ -55,13 +57,11 @@ def test_the_section_shows_what_it_holds_and_gives_it_back(qtbot: QtBot) -> None
     shown = dialog(qtbot, BlockDefinitionState(name="MESA", ids=(1,), data=TABLE))
     assert shown.data_toggle.isChecked() and not shown.data_box.isHidden(), "unfolded"
     fields = shown.data_fields
-    assert fields.category.currentText() == "Mobiliario"
-    assert [fields.category.itemText(i) for i in range(fields.category.count())] == [
-        "Mobiliario"
-    ], "the drawing's values suggested"
+    assert text_of(fields.editors["category"]) == "Mobiliario"
+    assert rows_of(fields.editors["category"]) == ["Mobiliario"], "the drawing's values suggested"
     assert fields.cost.text() == "1.250,50" and fields.currency.currentData() == "PEN"
     assert shown.state().data == TABLE
-    fields.material.setText("Roble")
+    give_text(fields.editors["material"], "Roble")
     fields.cost.setText("99")
     assert shown.state().data == CadBlockData(
         category="Mobiliario", type="Mesa", material="Roble", cost="99", currency="PEN"
@@ -195,8 +195,8 @@ def test_budget_data_is_never_required(qtbot: QtBot) -> None:
     assert shown.ok_button.isEnabled() and shown.problem() is None
     shown.data_toggle.click()
     assert shown.ok_button.isEnabled(), "open and empty"
-    shown.data_fields.category.setCurrentText("Mobiliario")
-    shown.data_fields.category.setCurrentText("")
+    give_text(shown.data_fields.editors["category"], "Mobiliario")
+    give_text(shown.data_fields.editors["category"], "")
     assert shown.ok_button.isEnabled(), "typed and erased"
     # Only data typed wrong holds OK back, and the section never hides why.
     shown.data_fields.cost.setText("doce")  # not an amount

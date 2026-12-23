@@ -20,7 +20,7 @@ use arq_core::{
     CadChangeSet as ChangeSet, CadDocument as CoreDocument, CadError, ClashChoice, Currencies,
     DocumentId, EntityId, LayerId, LinetypeComplexContent, LinetypeComplexDefinition,
     LinetypeDefinition, LinetypeRotationMode, MatchSettings, Money, TableSpec, TableWindow,
-    TrackCurve,
+    TrackCurve, ValueChange,
 };
 use arq_geometry::{Geometry2, Line, SelectionPolygon, Tolerance, selection_polygons};
 use pyo3::exceptions::{PyTypeError, PyValueError};
@@ -32,7 +32,7 @@ use crate::errors::IntoPy;
 use crate::grid_snap::CadGridSnap;
 use crate::info::{
     CadBlockData, CadBlockInfo, CadCurrency, CadDimension, CadEntityInfo, CadLayerInfo,
-    CadSolidMeasures, CadTableCell, CadTableGrid,
+    CadSolidMeasures, CadTableCell, CadTableGrid, CadValueList,
 };
 use crate::text_styles::CadTextStyle;
 use crate::units::CadUnits;
@@ -1638,6 +1638,32 @@ impl CadDocument {
             };
             Ok(cad.set_block_data(name, &data)?.1)
         })
+    }
+
+    /// The drawing's lists of values, by name (ADR 0060 D6). One that does
+    /// not read is left out, and kept in the file.
+    #[getter]
+    fn value_lists(&self) -> PyResult<Vec<CadValueList>> {
+        let lists = self.read(|cad| cad.document().value_lists())?;
+        Ok(lists.into_iter().map(CadValueList).collect())
+    }
+
+    /// Replaces the drawing's lists of values. `changes` are the values the
+    /// blocks change with them, `(field, from, to)`, all at once; `from` in
+    /// any case. A list keeps its id; one without gets its own. One undo
+    /// step.
+    #[pyo3(signature = (lists, changes = vec![]))]
+    fn set_value_lists(
+        &self,
+        lists: Vec<CadValueList>,
+        changes: Vec<(String, String, String)>,
+    ) -> PyResult<CadChangeSet> {
+        let lists: Vec<_> = lists.into_iter().map(|l| l.0).collect();
+        let changes: Vec<_> = changes
+            .into_iter()
+            .map(|(field, from, to)| ValueChange { field, from, to })
+            .collect();
+        self.change(|cad| cad.set_value_lists(&lists, &changes))
     }
 
     /// The drawing's currency register and its principal currency's code;

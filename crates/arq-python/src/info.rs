@@ -4,8 +4,8 @@
 //! `CadCurrency` are values too, made in Python to be written (ADR 0027).
 
 use arq_core::{
-    BlockData, BlockInfo, CellText, Currency, Entity, EntityId, Layer, MassProperties,
-    MeasureError, SolidMeasures, TableGrid, TextData, Unmeasured,
+    BlockData, BlockInfo, CellText, Currency, Entity, EntityId, Layer, ListValue, MassProperties,
+    MeasureError, SolidMeasures, TableGrid, TextData, Unmeasured, ValueList,
 };
 use arq_geometry::{Geometry2, Point3};
 use pyo3::prelude::*;
@@ -863,6 +863,130 @@ impl CadCurrency {
     }
 }
 
+/// A value of a list the user makes (ADR 0060 D6).
+#[pyclass(frozen, eq, from_py_object, module = "arqstudiocad._core")]
+#[derive(Clone, PartialEq)]
+pub struct CadListValue(pub ListValue);
+
+#[pymethods]
+impl CadListValue {
+    #[new]
+    #[pyo3(signature = (text, code="", description=""))]
+    fn new(text: &str, code: &str, description: &str) -> Self {
+        Self(ListValue {
+            text: text.to_owned(),
+            code: code.to_owned(),
+            description: description.to_owned(),
+        })
+    }
+
+    /// The value, as the fields hold it.
+    #[getter]
+    fn text(&self) -> &str {
+        &self.0.text
+    }
+
+    /// Its code; may be empty.
+    #[getter]
+    fn code(&self) -> &str {
+        &self.0.code
+    }
+
+    /// What it is; may be empty.
+    #[getter]
+    fn description(&self) -> &str {
+        &self.0.description
+    }
+
+    fn __repr__(&self) -> String {
+        format!("CadListValue({:?})", self.0.text)
+    }
+}
+
+/// A list of values the user makes, which the block data's fields take
+/// theirs from (ADR 0060 D6).
+#[pyclass(frozen, eq, from_py_object, module = "arqstudiocad._core")]
+#[derive(Clone, PartialEq)]
+pub struct CadValueList(pub ValueList);
+
+#[pymethods]
+impl CadValueList {
+    #[new]
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (name, values, fields=vec![], others=false, alphabetical=false, required=false, id=""))]
+    fn new(
+        name: &str,
+        values: Vec<CadListValue>,
+        fields: Vec<String>,
+        others: bool,
+        alphabetical: bool,
+        required: bool,
+        id: &str,
+    ) -> Self {
+        Self(ValueList {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            fields,
+            others,
+            alphabetical,
+            required,
+            values: values.into_iter().map(|v| v.0).collect(),
+        })
+    }
+
+    /// What tells it apart in its drawing, whatever its name; empty for one
+    /// not in a drawing yet.
+    #[getter]
+    fn id(&self) -> &str {
+        &self.0.id
+    }
+
+    /// Its name.
+    #[getter]
+    fn name(&self) -> &str {
+        &self.0.name
+    }
+
+    /// The block data's fields that use it: `"category"`, `"subcategory"`,
+    /// `"type"`, `"model"`, `"material"`, `"supplier"`.
+    #[getter]
+    fn fields(&self) -> Vec<String> {
+        self.0.fields.clone()
+    }
+
+    /// Whether a field may hold a value that is not in it.
+    #[getter]
+    fn others(&self) -> bool {
+        self.0.others
+    }
+
+    /// Whether the dropdowns show it sorted, and not in its order.
+    #[getter]
+    fn alphabetical(&self) -> bool {
+        self.0.alphabetical
+    }
+
+    /// Whether a field that uses it is not left empty.
+    #[getter]
+    fn required(&self) -> bool {
+        self.0.required
+    }
+
+    /// Its values, in order.
+    #[getter]
+    fn values(&self) -> Vec<CadListValue> {
+        self.0.values.iter().cloned().map(CadListValue).collect()
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "CadValueList({:?}, {} values)",
+            self.0.name,
+            self.0.values.len()
+        )
+    }
+}
+
 /// A solid's mass properties, or a selection's together (ADR 0024 step 3):
 /// volume, surface area, centroid and bounds, in model units, and the
 /// inertia MASSPROP reports, with a density of 1.
@@ -1025,6 +1149,8 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<CadSolidMeasures>()?;
     m.add_class::<CadBlockData>()?;
     m.add_class::<CadCurrency>()?;
+    m.add_class::<CadListValue>()?;
+    m.add_class::<CadValueList>()?;
     m.add_class::<CadEntityInfo>()?;
     m.add_class::<CadBlockInfo>()?;
     m.add_class::<CadLayerInfo>()?;

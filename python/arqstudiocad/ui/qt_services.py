@@ -40,6 +40,7 @@ from arqstudiocad.ui import (
     text_styles_dialog,
     units_dialog,
 )
+from arqstudiocad.ui.custom_lists_page import ask_add_to_lists
 from arqstudiocad.ui.theme import THEMES, Theme
 
 #: The Block Definition dialog's last choice for the objects (ADR 0023 D2a).
@@ -248,7 +249,9 @@ class QtUiServices:
         remembered: BlockObjectsChoice = (
             stored if stored in ("retain", "convert", "delete") else "convert"
         )
-        answer = block_definition_dialog.define_block(document, state, remembered, self._parent)
+        answer = block_definition_dialog.define_block(
+            document, state, remembered, self._parent, self._open_lists
+        )
         if answer is not None and answer[0] == "ok" and self._settings is not None:
             # The choice made last is the next one's (ADR 0023 D2a).
             self._settings.setValue(BLOCK_OBJECTS_SETTING, answer[1].objects)
@@ -264,7 +267,14 @@ class QtUiServices:
         return currencies_dialog.edit_currencies(document, self._parent)
 
     def edit_block_data(self, document: CadDocument, name: str) -> CadBlockData | None:
-        return block_data_dialog.edit_block_data(document, name, self._parent)
+        return block_data_dialog.edit_block_data(document, name, self._parent, self._open_lists)
+
+    def _open_lists(self, field: str) -> bool:
+        """The Custom Lists page, at the list a block data's field uses."""
+        return self.show_interface_settings(f"custom_lists:{field}")
+
+    def ask_add_to_lists(self, values: Sequence[tuple[str, str]]) -> bool:
+        return ask_add_to_lists(values, self._parent)
 
     def ask_clear_block_data(self, name: str) -> bool:
         box = QMessageBox(

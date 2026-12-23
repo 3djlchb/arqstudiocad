@@ -251,6 +251,9 @@ class FakeUi:
     def edit_block_data(self, document: CadDocument, name: str) -> CadBlockData | None:
         return None
 
+    def ask_add_to_lists(self, values: Sequence[tuple[str, str]]) -> bool:
+        return False
+
     def ask_clear_block_data(self, name: str) -> bool:
         return False
 

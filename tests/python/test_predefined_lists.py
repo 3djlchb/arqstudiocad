@@ -704,7 +704,7 @@ def test_the_tab_comes_after_toolbars(qtbot: QtBot) -> None:
     )
     qtbot.addWidget(dialog)
     titles = [dialog.pages.tabText(index) for index in range(dialog.pages.count())]
-    assert titles == ["Ribbon Tabs", "Command Aliases", "Toolbars", "Predefined Lists"]
+    assert titles[:4] == ["Ribbon Tabs", "Command Aliases", "Toolbars", "Predefined Lists"]
     assert dialog.pages.currentIndex() == 3
     assert dialog.choices().lists == {KEY: ListSettings(rows=8)}
 

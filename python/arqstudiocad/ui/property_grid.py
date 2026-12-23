@@ -33,6 +33,7 @@ from arqstudiocad.ui.panel_style import (
     apply_property_grid_style,
     steady_icon,
 )
+from arqstudiocad.value_lists import FIELDS, MAX_TEXT
 
 #: Where a section title keeps its key and its title without the arrow.
 KEY = Qt.ItemDataRole.UserRole
@@ -49,12 +50,13 @@ _LISTS = {
     "current_linetype": "linetype",
     "spline.point": "spline_point",
     "block_data.currency": "currency",
+    **{f"block_data.{field}": "block_value" for field in FIELDS},
 }
 
 
 def list_key(prop: str) -> str:
     """What the list of property ``prop`` keeps its settings by (ADR 0060
-    D5); all of a dimension's open alike."""
+    D5); all of a dimension's open alike, and all of a block's data."""
     name = "dimension" if prop.startswith("dimension.") else _LISTS.get(prop, prop)
     return f"properties.{name}"
 
@@ -82,6 +84,8 @@ class Property:
     choice_value: object = None
     accent: bool = False
     searchable: bool = False
+    #: A dropdown where a value that is not a row may be typed.
+    typed: bool = False
     #: Edited in a window, opened by a double click (several lines of text).
     dialog: bool = False
 
@@ -270,8 +274,8 @@ class PropertyGrid(QWidget):
                         row.setData(1, EDIT_KEY, prop.key)
                         if prop.choices:
                             editor = Dropdown(list_key(prop.key), self.tree)
-                            editor.setEditable(prop.searchable)
-                            if prop.searchable:
+                            editor.setEditable(prop.searchable or prop.typed)
+                            if editor.isEditable():
                                 editor.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
                             if prop.accent:
                                 editor.setObjectName("propertyAccentEditor")
@@ -310,6 +314,14 @@ class PropertyGrid(QWidget):
                                     key, combo, index
                                 )
                             )
+                            if not prop.searchable:  # the column may cut it
+                                editor.setToolTip(editor.currentText())
+                            line = editor.lineEdit()
+                            if prop.typed and line is not None:
+                                line.setMaxLength(MAX_TEXT)
+                                line.editingFinished.connect(
+                                    lambda combo=editor, key=prop.key: self._typed(key, combo)
+                                )
                             self.tree.setItemWidget(row, 1, editor)
                         elif prop.dialog:
                             row.setData(1, DIALOG, True)
@@ -379,6 +391,15 @@ class PropertyGrid(QWidget):
         if self._filling or index < 0:
             return
         self.property_edited.emit(key, editor.itemData(index))
+
+    def _typed(self, key: str, editor: QComboBox) -> None:
+        """What was typed in a dropdown that takes it: a row chosen says so
+        itself, and what the property has already is no change."""
+        text = editor.currentText().strip()
+        row = editor.currentIndex()
+        if self._filling or (row >= 0 and text == editor.itemText(row)):
+            return
+        self.property_edited.emit(key, text)
 
     def _on_double_clicked(self, item: QTreeWidgetItem) -> None:
         """A double click on a property edited in a window asks for it."""

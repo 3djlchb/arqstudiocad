@@ -2040,9 +2040,10 @@ class MainWindow(QMainWindow):
     def show_interface_settings(self, page: str = "") -> bool:
         """CUI, the Manage tab's Configuration, RIBBONTABS at its Ribbon
         Tabs page, ALIASEDIT at its Command Aliases page, or TOOLBAR and the
-        quick access toolbar's More Commands… at its Toolbars page (ADR 0055):
-        Interface Settings for the shown discipline, modal. What is left as
-        it comes is kept as no setting at all."""
+        quick access toolbar's More Commands… at its Toolbars page (ADR 0055),
+        or LISTS at its Custom Lists page (ADR 0060 D6): Interface Settings
+        for the shown discipline, modal. What is left as it comes is kept as
+        no setting at all. The drawing's lists change in one undo step."""
         discipline = self.workspaces.discipline
         if discipline is None:
             return False
@@ -2060,8 +2061,10 @@ class MainWindow(QMainWindow):
             default_order,
         )
 
+        document = self.session.active
         choices = ask_interface_settings(
-            self,
+            # Over the dialog whose button opens it.
+            QApplication.activeModalWidget() or self,
             discipline,
             self.workspaces.tab_order(name),
             arrangements,
@@ -2073,10 +2076,18 @@ class MainWindow(QMainWindow):
                 for bar in default_toolbars(discipline)
             },
             settings_in_use(),
-            self.session.active,
+            document,
         )
         if choices is None:
             return True
+        if choices.value_lists is not None and document is not None:
+            lists, changes = choices.value_lists
+            try:
+                self.session.edit(document, lambda doc: doc.set_value_lists(lists, changes))
+            except CadError as error:
+                self.session.bus.publish(
+                    CommandMessage(tr("The lists were not changed: {reason}", reason=error))
+                )
         if choices.lists is not None:
             use_settings(choices.lists)
             if self._settings is not None:

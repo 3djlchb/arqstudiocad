@@ -22,6 +22,7 @@
 //! | Plan geometry of LINE, CIRCLE, ARC | [`PlanGeometry`] |
 //! | Layers | [`Document::layers`] → [`Layer`], [`Document::create_layer`]… |
 //! | Block data and currencies for budgets | [`Document::block_data`] → [`BlockData`], [`Document::currencies`] → [`Currencies`] |
+//! | The user's lists of values, for the block data's fields | [`Document::value_lists`] → [`ValueList`] |
 //! | Record, undo and redo a change | [`Document::begin_change`] → [`Change`], [`ChangeSet`] |
 //! | Associative dependents regenerated in each change (ADR 0056) | [`Document::set_evaluator`] → [`Evaluator`], [`Document::links`], [`Document::regenerate_dependents`] |
 //! | Check the own model against the engine | [`Document::check_model`] |
@@ -101,6 +102,7 @@ mod translate;
 mod transparency;
 mod units;
 mod units_text;
+mod value_lists;
 mod verify;
 mod visual_styles;
 
@@ -167,3 +169,4 @@ pub use units::{
     AngleType, LAST_INSERTION_UNITS, LengthType, LightingUnits, MOST_PRECISION, Units,
 };
 pub use units_text::{AngleKind, FULL_DIGITS, Precision};
+pub use value_lists::{ListValue, ValueChange, ValueList};

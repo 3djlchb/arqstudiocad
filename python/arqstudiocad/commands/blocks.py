@@ -31,6 +31,7 @@ from arqstudiocad.core import CadBlockData, CadDocument, CadError, InvalidOperat
 from arqstudiocad.events import Drag
 from arqstudiocad.i18n import tr
 from arqstudiocad.recent_blocks import CREATED, FROM_TEMPLATE, INSERTED
+from arqstudiocad.value_lists import asked_values, with_values
 
 #: Where INSERT first puts the block it shows following the cursor.
 ORIGIN = (0.0, 0.0)
@@ -84,6 +85,8 @@ def block(ctx: CommandContext) -> CommandScript:
             found = _named(template, name)
             if found is not None and not ctx.ui.ask_block_name_in_template(found, template.name):
                 continue
+        data = _merged(held_data(document, name), state.data)
+        more = asked_values(document, name, data, ctx.ui.ask_add_to_lists)
         try:
             # The block, its code and its budget data, one undo step (ADR
             # 0027 step 4b); what is empty of them stays as a redefined
@@ -101,7 +104,9 @@ def block(ctx: CommandContext) -> CommandScript:
                     redefine=taken is not None,
                 )
                 if state.data != CadBlockData():
-                    document.set_block_data(name, _merged(held_data(document, name), state.data))
+                    document.set_block_data(name, data)
+                if more:
+                    document.set_value_lists(with_values(document.value_lists, more))
         except InvalidOperationError as error:
             ctx.message(tr("{name} cannot be made: {reason}", name=name, reason=error))
             continue
