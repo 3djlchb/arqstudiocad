@@ -835,6 +835,41 @@ def test_selection_properties_edit_linetype_and_its_scale(window: MainWindow) ->
     assert [entity.linetype for entity in entities] == ["ByLayer", "CENTER"]
 
 
+def test_selection_properties_edit_the_lineweight(window: MainWindow) -> None:
+    """ADR 0060 D2: ByLayer, ByBlock, Default and the 24 standard ones;
+    blank of a value where they differ; one undo step for them all."""
+    window.runner.execute("NEW")
+    document = window.session.active
+    assert document is not None
+    a, _ = document.add_line((0, 0), (10, 0))
+    b, changes = document.add_line((0, 1), (10, 1))
+    document.set_entity_lineweight([b], "0.50 mm")
+    window.session.report(document, changes)
+    window.session.select(document, [a, b])
+    panel = window.properties_panel
+
+    def combo() -> QComboBox:
+        found = panel.grid.tree.itemWidget(property_item(window, "Lineweight"), 1)
+        assert isinstance(found, QComboBox)
+        return found
+
+    assert dict(panel.rows())["Lineweight"] == "*Varies*"
+    items = [combo().itemText(index) for index in range(combo().count())]
+    assert items[:5] == ["*Varies*", "ByLayer", "ByBlock", "Default", "0.00 mm"]
+    assert items[-1] == "2.11 mm" and len(items) == 1 + 3 + 24
+    steps = len(document.undo_history)
+    panel.grid.property_edited.emit("lineweight", combo().itemData(0))
+    assert len(document.undo_history) == steps, "*Varies* is not a lineweight"
+    assert "Error" not in last_line(window)
+    combo().setCurrentIndex(combo().findData("0.25 mm"))
+    assert [e.lineweight for e in document.get_entities([a, b])] == ["0.25 mm"] * 2
+    assert len(document.undo_history) == steps + 1
+    assert dict(panel.rows())["Lineweight"] == "0.25 mm"
+    assert combo().itemText(0) == "ByLayer", "they agree now"
+    window.runner.execute("UNDO")
+    assert [e.lineweight for e in document.get_entities([a, b])] == ["ByLayer", "0.50 mm"]
+
+
 def test_with_nothing_selected_properties_set_the_current_linetype_and_scale(
     window: MainWindow,
 ) -> None:

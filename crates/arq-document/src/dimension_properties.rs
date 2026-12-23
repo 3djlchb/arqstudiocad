@@ -14,10 +14,11 @@ use acadrust::xdata::{ExtendedData, ExtendedDataRecord, XDataValue};
 use acadrust::{EntityType, Handle};
 use arq_geometry::Point2;
 
+use crate::dimension_arrows::{color_at, plain_arrow};
 use crate::dimension_block::arrow_block;
 use crate::dimension_style::{DimensionStyle, overrides};
 use crate::document::Document;
-use crate::entity::EntityId;
+use crate::entity::{Color, EntityId};
 use crate::error::{DocumentError, DocumentResult};
 
 /// AutoCAD's arrows the generator draws, as a style names them: `""` is
@@ -238,7 +239,6 @@ impl Document {
         } else {
             dim.stored_measurement()
         };
-        let [first, second] = &style.arrows;
         Some(DimensionProperties {
             style: base.style_name.clone(),
             text: base.text_override().map(str::to_owned),
@@ -251,7 +251,7 @@ impl Document {
             decimals: style.decimals,
             text_above: style.text_above,
             text_movement: style.text_movement,
-            arrows: [arrow_name(first), arrow_name(second)],
+            arrows: [0, 1].map(|i| plain_arrow(self.cad(), &style.arrows[i])),
             extension_lines: [!style.suppress_ext[0], !style.suppress_ext[1]],
             associative: self.is_associative(id),
             radial: matches!(
@@ -336,7 +336,13 @@ impl Document {
                 {
                     return Err(refused("not an arrow the program draws"));
                 }
-                let block = self.arrow_block_handle(name)?;
+                // An arrow in a color of its own keeps it, whichever it is.
+                let color = self.arrow_color(id, *i);
+                self.check_arrow_color(name, color)?;
+                let block = match self.colored_arrow_block(name, color)? {
+                    Some((block, _)) => block,
+                    None => self.arrow_block_handle(name)?,
+                };
                 vec![
                     (173, XDataValue::Integer16(1)),
                     (343 + *i as i16, XDataValue::Handle(block)),
@@ -442,6 +448,20 @@ impl Document {
             self.sync_entity(id);
         }
         Ok(())
+    }
+
+    /// The color of dimension `id`'s arrow `end` when it is its own.
+    fn arrow_color(&self, id: EntityId, end: usize) -> Option<Color> {
+        let EntityType::Dimension(dim) = self.cad().get_entity(Handle::new(id))? else {
+            return None;
+        };
+        let base = dim.base();
+        let style = DimensionStyle::resolve(
+            self.cad(),
+            &base.style_name,
+            overrides(&base.common.extended_data),
+        );
+        color_at(self.cad(), &style.arrows, end)
     }
 
     /// The block of arrow `name`, made as AutoCAD makes it when the drawing

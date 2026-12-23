@@ -87,8 +87,15 @@ class _PointLike(Protocol):
 type _PathLike = str | PathLike[str]
 #: How a saved drawing's preview is drawn: background, view, visual style.
 type _PreviewLook = tuple[tuple[int, int, int], str, str]
+#: The cell style of a table's row.
+type _RowKind = Literal["title", "header", "data"]
+type _RowKinds = tuple[_RowKind, _RowKind, _RowKind]
+#: Left, bottom, right, top.
+type _Box = tuple[float, float, float, float]
 #: A dimension style's variable, by AutoCAD's name ("DIMTXT": 2.5).
-type _DimStyleValue = float | int | bool | str | CadColor
+type _DimStyleValue = float | int | bool | str | CadColor | None
+type _DimSampleLine = tuple[str, str, bool, list[tuple[float, float]]]
+type _DimSampleText = tuple[str, tuple[float, float], float, float]
 
 class _Ids(Protocol):
     """Entity ids: any sequence of ints (list, tuple, NumPy integer array)."""
@@ -818,7 +825,7 @@ class CadDocument:
         width: int,
         height: int,
         settings: Mapping[str, _DimStyleValue] | None = None,
-    ) -> list[list[tuple[float, float]]]: ...
+    ) -> tuple[list[_DimSampleLine], list[_DimSampleText]]: ...
     def set_dimension_property(
         self, entity_ids: _Ids, name: str, value: str | float | int | bool | None
     ) -> CadChangeSet: ...
@@ -945,6 +952,7 @@ class CadDocument:
     def set_entity_color(self, entity_ids: _Ids, color: CadColor) -> CadChangeSet: ...
     def set_entity_linetype(self, entity_ids: _Ids, name: str) -> CadChangeSet: ...
     def set_entity_linetype_scale(self, entity_ids: _Ids, scale: float) -> CadChangeSet: ...
+    def set_entity_lineweight(self, entity_ids: _Ids, value: str) -> CadChangeSet: ...
     def named_views(self) -> list[str]: ...
     def save_named_view(
         self,
@@ -965,6 +973,47 @@ class CadDocument:
     def rename_text_style(self, old: str, new: str) -> CadChangeSet: ...
     def delete_text_style(self, name: str) -> CadChangeSet: ...
     def set_current_text_style(self, name: str) -> CadChangeSet: ...
+    def table_styles(self) -> list[str]: ...
+    def current_table_style(self) -> str: ...
+    def set_current_table_style(self, name: str) -> CadChangeSet: ...
+    def add_table(
+        self,
+        insertion: _PointLike,
+        columns: int,
+        column_width: float,
+        data_rows: int,
+        row_lines: int = 1,
+        style: str | None = None,
+        texts: Sequence[Sequence[str]] = ...,
+        row_kinds: _RowKinds | None = None,
+    ) -> tuple[int, CadChangeSet]: ...
+    def table_column_width(self) -> float: ...
+    def table_in_window(
+        self,
+        first: _PointLike,
+        second: _PointLike,
+        columns: int | None,
+        column_width: float,
+        data_rows: int | None,
+        row_lines: int = 1,
+        style: str | None = None,
+        row_kinds: _RowKinds | None = None,
+    ) -> tuple[_Point, int, float, int, int]: ...
+    def table_row_kinds(self, style: str | None = None) -> _RowKinds: ...
+    def table_sample(
+        self,
+        columns: int,
+        column_width: float,
+        data_rows: int,
+        row_lines: int = 1,
+        style: str | None = None,
+        row_kinds: _RowKinds | None = None,
+    ) -> tuple[
+        tuple[float, float],
+        list[tuple[_Box, CadColor]],
+        list[tuple[_Box, CadColor, int]],
+        list[tuple[_RowKind, _Point, int, float, float, CadColor]],
+    ]: ...
     def create_layer(self, name: str) -> tuple[int, CadChangeSet]: ...
     def rename_layer(self, layer_id: int, name: str) -> CadChangeSet: ...
     def set_layer_color(self, layer_id: int, color: CadColor) -> CadChangeSet: ...
@@ -1574,6 +1623,17 @@ class CadView:
         polygons: Sequence[tuple[int, Sequence[_PointLike]]],
     ) -> list[list[_Point]]: ...
     def outlines(self, entity_ids: _Ids) -> list[list[_Point]]: ...
+    def table_outlines(
+        self,
+        at: _PointLike,
+        columns: int | None,
+        column_width: float,
+        data_rows: int | None,
+        row_lines: int = 1,
+        style: str | None = None,
+        corner: _PointLike | None = None,
+        row_kinds: _RowKinds | None = None,
+    ) -> list[list[_Point]]: ...
     def dimension_outlines(
         self,
         first: _PointLike,

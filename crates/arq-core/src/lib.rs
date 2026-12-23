@@ -75,7 +75,6 @@ mod spatial_index;
 
 pub use app::{CadApplication, DocumentId};
 pub use arq_document::ChangeSet as CadChangeSet;
-pub use arq_document::DimensionStyleSettings;
 pub use arq_document::TextStyle;
 pub use arq_document::{
     AngleKind, AngleType, BoundaryKind, Combination, Combined, Extruded, FULL_DIGITS, GridSnap,
@@ -101,6 +100,8 @@ pub use arq_document::{
     DEFAULT_VIEW_FRACTION, Figure, MOST_MARKS, MarkWith, Marker, MarkerSize, figure,
 };
 pub use arq_document::{DependencyGraph, DependencyGraphError, DependencyNode};
+pub use arq_document::{DimensionStyleSettings, SamplePart};
+pub use arq_document::{RowKind, SampleCell, TableSample, TableSpec, TableWindow};
 pub use arq_document::{Thumbnail, ThumbnailFormat};
 pub use arq_geometry::snap::{SnapKind, SnapPoint};
 pub use error::{CadError, CadResult};

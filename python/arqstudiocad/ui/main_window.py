@@ -942,6 +942,9 @@ class MainWindow(QMainWindow):
                 self.runner.context.remembered,
                 self.command_actions["STYLE"].trigger,
                 self.command_actions["DIMSTYLE"].trigger,
+                self.command_actions["LINETYPE"].trigger,
+                self.show_lineweight_settings,
+                lambda: self._options.lineweight_default,
             ),
             panels={
                 VIEWS_PANEL: self._ribbon_view_panel,
@@ -966,9 +969,22 @@ class MainWindow(QMainWindow):
         self._format_menu = menu_bar.addMenu("")
         for name in ("LAYER", "LINETYPE", "STYLE", "DIMSTYLE", "RENAME"):
             self._format_menu.addAction(self.command_actions[name])
+            if name == "LAYER":
+                self._layer_tools_menu = self._format_menu.addMenu("")
         self._format_menu.addSeparator()
         self._format_menu.addAction(self.command_actions["PTYPE"])
         self._format_menu.addAction(self.command_actions["UNITS"])
+        # AutoCAD's Format > Layer Tools (ADR 0060 D3).
+        self._layer_tools_menu.setObjectName("menu_format_layer_tools")
+        for tools in (
+            ("LAYOFF", "LAYISO", "LAYUNISO", "LAYFRZ", "LAYLCK", "LAYULK"),
+            ("LAYMCUR", "LAYMCH", "LAYCUR"),
+            ("LAYON", "LAYTHW"),
+        ):
+            if not self._layer_tools_menu.isEmpty():
+                self._layer_tools_menu.addSeparator()
+            for name in tools:
+                self._layer_tools_menu.addAction(self.command_actions[name])
         self._draw_menu = menu_bar.addMenu("")
         for name in (
             "LINE",
@@ -1019,6 +1035,8 @@ class MainWindow(QMainWindow):
         # D4, D5).
         self._draw_menu.addAction(self.command_actions["BOUNDARY"])
         self._draw_menu.addAction(self.command_actions["REGION"])
+        # AutoCAD's Draw > Table (ADR 0069 D3).
+        self._draw_menu.addAction(self.command_actions["TABLE"])
         self._modify_menu = menu_bar.addMenu("")
         for name in (
             "MATCHPROP",
@@ -1126,6 +1144,7 @@ class MainWindow(QMainWindow):
             theme_action.setText(theme_title(theme))
         self._insert_menu.setTitle(tr("&Insert"))
         self._format_menu.setTitle(tr("F&ormat"))
+        self._layer_tools_menu.setTitle(tr("Layer &Tools"))
         self._draw_menu.setTitle(tr("&Draw"))
         self._dimension_menu.setTitle(tr("Dime&nsion"))
         self._modify_menu.setTitle(tr("&Modify"))
@@ -2489,6 +2508,12 @@ class MainWindow(QMainWindow):
         """OPTIONS: the dialog, modal, until it closes."""
         self.options_dialog().exec()
         return True
+
+    def show_lineweight_settings(self) -> None:
+        """The dialog at its lineweights (ADR 0060 D3)."""
+        dialog = self.options_dialog()
+        dialog.show_lineweights()
+        dialog.exec()
 
     def _edit_double_clicked(self, document: CadDocument, entity_id: int) -> None:
         """A double click on a block reference opens the Edit Block

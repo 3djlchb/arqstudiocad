@@ -22,20 +22,32 @@ from PySide6.QtCore import (
     QObject,
     QPersistentModelIndex,
     QPoint,
+    QRect,
     QSize,
     Qt,
     Signal,
 )
-from PySide6.QtGui import QKeyEvent, QPainter, QPalette, QStandardItemModel
+from PySide6.QtGui import (
+    QHelpEvent,
+    QIcon,
+    QKeyEvent,
+    QMouseEvent,
+    QPainter,
+    QPalette,
+    QStandardItemModel,
+)
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QComboBox,
     QFrame,
     QLabel,
     QLineEdit,
     QStyle,
     QStyledItemDelegate,
+    QStyleOptionComboBox,
     QStyleOptionViewItem,
     QToolButton,
+    QToolTip,
     QVBoxLayout,
     QWidget,
 )
@@ -50,11 +62,12 @@ from arqstudiocad.commands.draw import (
 )
 from arqstudiocad.commands.modify import locked_message
 from arqstudiocad.commands.views import BUILT_STYLES, style_titles
-from arqstudiocad.core import CadChangeSet, CadColor, CadDocument, CadError
+from arqstudiocad.core import CadChangeSet, CadColor, CadDocument, CadError, CadLayerInfo
 from arqstudiocad.events import (
     CommandMessage,
     DocumentChanged,
     Event,
+    OptionsChanged,
     SelectionChanged,
     VisualStyleChanged,
 )
@@ -67,9 +80,18 @@ from arqstudiocad.ui.event_bridge import QtEventBridge
 from arqstudiocad.ui.interface_font import section
 from arqstudiocad.ui.layers_panel import LINEWEIGHTS, lineweight_label, quick_color_choices, swatch
 from arqstudiocad.ui.linetype_manager_dialog import current_text
+from arqstudiocad.ui.linetype_preview import linetype_preview
+from arqstudiocad.ui.list_samples import (
+    LAYER_SAMPLE,
+    LINE_SAMPLE,
+    layer_sample,
+    lineweight_sample,
+    state_at,
+)
 from arqstudiocad.ui.number_format import format_number, parse_number
 from arqstudiocad.ui.panel_style import toggle_focus_style
 from arqstudiocad.ui.ribbon import ControlFactory
+from arqstudiocad.ui.viewport import LINEWEIGHT_DEFAULT_MM
 from arqstudiocad.ui.viewport_menus import style_icon
 from arqstudiocad.workspaces import (
     CURRENT_COLOR,
@@ -129,6 +151,11 @@ class _CurrentControl(Dropdown):
         if operation is None:  # nothing chosen after all
             self.refresh()
             return
+        self._edit(document, operation)
+
+    def _edit(
+        self, document: CadDocument, operation: Callable[[CadDocument], CadChangeSet]
+    ) -> None:
         try:
             self._session.edit(document, operation)
         except CadError as error:
@@ -158,6 +185,7 @@ class SelectedProperties(QObject):
         super().__init__()
         self._session = session
         self._shared: dict[str, Any] | None = None
+        self._layer: CadLayerInfo | None = None
         #: What a change just erased, still in the selection while the
         #: change is told.
         self._erased: frozenset[int] = frozenset()
@@ -168,7 +196,7 @@ class SelectedProperties(QObject):
         events.selection_changed.connect(self._forget)
 
     def _forget(self, event: Event | None = None) -> None:
-        self._shared = None
+        self._shared = self._layer = None
         erased = event.changes.deleted if isinstance(event, DocumentChanged) else ()
         self._erased = frozenset(erased)
 
@@ -199,6 +227,17 @@ class SelectedProperties(QObject):
                 break
         return shared
 
+    def layer(self, document: CadDocument) -> CadLayerInfo:
+        """The layer ByLayer stands for: the selected entities', or the
+        current one with none selected or on several."""
+        if self._layer is None:
+            shared = self.shared(document)
+            name = None if shared is None else shared["layer"]
+            layers = () if name is None else document.get_layers(count_objects=False)
+            theirs = next((layer for layer in layers if layer.name == name), None)
+            self._layer = document.current_layer if theirs is None else theirs
+        return self._layer
+
     def unlocked(self, document: CadDocument) -> tuple[int, ...]:
         """The selected entities that can be edited: those on locked layers
         are left out, and the command line says how many."""
@@ -212,6 +251,13 @@ class SelectedProperties(QObject):
         if len(free) < len(ids):
             self._session.bus.publish(CommandMessage(locked_message(len(ids) - len(free))))
         return free
+
+
+#: What a closed list keeps free at the ends of its name.
+NAME_MARGINS = 4
+
+#: The row that opens a dialog, the last of its list; no name equals it.
+OPENS = object()
 
 
 class _PropertyControl(_CurrentControl):
@@ -232,7 +278,53 @@ class _PropertyControl(_CurrentControl):
     ) -> None:
         super().__init__(session, events, parent)
         self._selected = selected
+        #: What its rows were filled from; None: to be filled again.
+        self._filled: object = None
         events.selection_changed.connect(self._on_selection_changed)
+        events.options_changed.connect(self._on_options_changed)
+
+    def retranslate(self) -> None:
+        self._filled = None
+        super().retranslate()
+
+    def _on_options_changed(self, event: OptionsChanged) -> None:
+        # Drawn in the theme's colors, and Default as wide as LWDEFAULT.
+        if {"theme", "lineweight_default"} & set(event.keys):
+            self._filled = None
+            self.refresh()
+
+    def refresh(self, event: Event | None = None) -> None:
+        document = self._session.active
+        if document is None or not document.is_open:
+            self._filled = None
+        else:
+            source = self._source(document)
+            if source is not None and source == self._filled:
+                self._show_value(document)  # most changes leave its rows
+                return
+            self._filled = source
+        super().refresh(event)
+
+    def _source(self, document: CadDocument) -> object:
+        """What its rows are filled from, to leave them while it is the
+        same; None: filled on every change."""
+        return None
+
+    def initStyleOption(self, option: QStyleOptionComboBox) -> None:  # noqa: N802 (Qt API)
+        """The closed list: a name too long beside its sample ends in …"""
+        super().initStyleOption(option)
+        room = self.style().subControlRect(
+            QStyle.ComplexControl.CC_ComboBox,
+            option,
+            QStyle.SubControl.SC_ComboBoxEditField,
+            self,
+        )
+        width = room.width() - NAME_MARGINS
+        if not option.currentIcon.isNull():
+            width -= option.iconSize.width() + 4
+        option.currentText = option.fontMetrics.elidedText(
+            option.currentText, Qt.TextElideMode.ElideRight, max(width, 0)
+        )
 
     def _on_selection_changed(self, event: SelectionChanged) -> None:
         document = self._session.active
@@ -284,11 +376,27 @@ class _PropertyControl(_CurrentControl):
         raise NotImplementedError
 
 
+class _StateDelegate(QStyledItemDelegate):
+    """The layer list's rows; tells where a row's states are drawn."""
+
+    def sample_rect(self, view: QAbstractItemView, index: QModelIndex) -> QRect:
+        option = QStyleOptionViewItem()
+        option.initFrom(view)
+        option.rect = view.visualRect(index)
+        option.decorationSize = view.iconSize()
+        self.initStyleOption(option, index)
+        return view.style().subElementRect(
+            QStyle.SubElement.SE_ItemViewItemDecoration, option, view
+        )
+
+
 class CurrentLayerControl(_PropertyControl):
     """The layer new entities go to, chosen among the drawing's layers,
-    each with its color; a frozen layer cannot be made current. With
-    entities selected, theirs: a choice moves them there, and leaves the
-    current layer as it was."""
+    each with its states and color; a frozen layer cannot be made current.
+    With entities selected, theirs: a choice moves them there, and leaves
+    the current layer as it was. A click on a state in the open list turns
+    the layer on or off, freezes or thaws, locks or unlocks it, and the list
+    stays open (ADR 0060 D3)."""
 
     PROPERTY = "layer"
 
@@ -301,8 +409,11 @@ class CurrentLayerControl(_PropertyControl):
     ) -> None:
         super().__init__(session, events, selected, parent)
         self.setObjectName("ribbon_current_layer")
-        self.setIconSize(QSize(SWATCH, SWATCH))
-        self._frozen: list[int] = []
+        self.setIconSize(LAYER_SAMPLE)
+        self._layers: list[CadLayerInfo] = []
+        #: The state pressed, until the button is released.
+        self._pressed: tuple[int, str] | None = None
+        self._states: _StateDelegate | None = None
         self.refresh()
 
     def retranslate(self) -> None:
@@ -310,23 +421,107 @@ class CurrentLayerControl(_PropertyControl):
         self.setAccessibleName(tr("Current layer"))
         super().retranslate()
 
+    def refresh(self, event: Event | None = None) -> None:
+        document = self._session.active
+        if document is not None and document.is_open:
+            # Counting each layer's objects goes through the whole drawing.
+            layers = document.get_layers(count_objects=False)
+            named = [(layer.id, layer.name) for layer in layers]
+            if named != [(layer.id, layer.name) for layer in self._layers]:
+                self._filled = None
+            elif self._filled is not None:
+                # In place: the list may be open.
+                for row, (old, new) in enumerate(zip(self._layers, layers, strict=True)):
+                    if _sampled(old) != _sampled(new):
+                        self._show_states(row, new)
+            self._layers = layers
+        super().refresh(event)
+
+    def _source(self, document: CadDocument) -> object:
+        return document.id
+
     def _fill_rows(self, document: CadDocument) -> None:
-        self._frozen = []
-        # Counting each layer's objects goes through the whole drawing.
-        for layer in document.get_layers(count_objects=False):
-            if layer.is_frozen:
-                self._frozen.append(self.count())
-            self.addItem(swatch(layer.color), layer.name, layer.id)
+        for row, layer in enumerate(self._layers):
+            self.addItem(layer.name, layer.id)
+            self._show_states(row, layer)
+
+    def _show_states(self, row: int, layer: CadLayerInfo) -> None:
+        self.setItemIcon(row, layer_sample(layer, self.devicePixelRatioF()))
+        states = [layer.name]
+        if not layer.is_visible:
+            states.append(tr("Off"))
+        if layer.is_frozen:
+            states.append(tr("Frozen"))
+        if layer.is_locked:
+            states.append(tr("Locked"))
+        self.setItemData(row, ", ".join(states), Qt.ItemDataRole.AccessibleTextRole)
 
     def _show_value(self, document: CadDocument) -> None:
         super()._show_value(document)
         moves = bool(self._selected.ids(document))
         model = self.model()
         assert isinstance(model, QStandardItemModel)
-        for row in self._frozen:  # it takes entities, but not as current
-            item = model.item(row)
-            item.setEnabled(moves)
-            item.setToolTip("" if moves else tr("A frozen layer cannot be current."))
+        for row, layer in enumerate(self._layers):
+            # A frozen one takes entities, but not as current.
+            item, chosen = model.item(row), moves or not layer.is_frozen
+            if item.isEnabled() != chosen:
+                item.setEnabled(chosen)
+                item.setToolTip("" if chosen else tr("A frozen layer cannot be current."))
+
+    # The states, clicked in the open list
+
+    def showPopup(self) -> None:  # noqa: N802 (Qt API)
+        if self._states is None:
+            # Not at start-up: asking for the list's view builds it.
+            self._states = _StateDelegate(self)
+            self.setItemDelegate(self._states)
+            # Asked before Qt's own filter, which closes the list on a release.
+            self.view().viewport().installEventFilter(self)
+        super().showPopup()
+
+    def _state_under(self, position: QPoint) -> tuple[int, str] | None:
+        """The row and the state drawn at ``position`` of the open list."""
+        index = self.view().indexAt(position)
+        if self._states is None or not index.isValid():
+            return None
+        rect = self._states.sample_rect(self.view(), index)
+        state = state_at(position.x() - rect.left()) if rect.left() <= position.x() else None
+        return None if state is None else (index.row(), state)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802 (Qt API)
+        kind = event.type()
+        if isinstance(event, QMouseEvent) and event.button() == Qt.MouseButton.LeftButton:
+            under = self._state_under(event.position().toPoint())
+            if kind in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblClick):
+                self._pressed = under
+                return under is not None
+            if kind == QEvent.Type.MouseButtonRelease and self._pressed is not None:
+                pressed, self._pressed = self._pressed, None
+                if under == pressed:
+                    self._toggle(*pressed)
+                return True
+        elif isinstance(event, QHelpEvent):
+            under = self._state_under(event.pos())
+            if under is not None:
+                viewport = self.view().viewport()
+                QToolTip.showText(event.globalPos(), _state_help(under[1]), viewport)
+                return True
+        return super().eventFilter(watched, event)
+
+    def _toggle(self, row: int, state: str) -> None:
+        document = self._session.active
+        if document is None:
+            return
+        layer = self._layers[row]
+        if state == "visible":
+            self._edit(document, lambda d: d.set_layer_visible(layer.id, not layer.is_visible))
+        elif state == "frozen" and layer.id == document.current_layer.id:
+            text = tr("The current layer cannot be frozen.")
+            self._session.bus.publish(CommandMessage(text))
+        elif state == "frozen":
+            self._edit(document, lambda d: d.set_layer_frozen(layer.id, not layer.is_frozen))
+        else:
+            self._edit(document, lambda d: d.set_layer_locked(layer.id, not layer.is_locked))
 
     def _index_of(self, value: Any) -> int:
         """The row of a layer, by its name."""
@@ -343,9 +538,65 @@ class CurrentLayerControl(_PropertyControl):
         return document.set_entity_layer(ids, int(value))
 
 
-class CurrentLinetypeControl(_PropertyControl):
+def _sampled(layer: CadLayerInfo) -> tuple[object, ...]:
+    """What a layer's row shows beside its name."""
+    return layer.is_visible, layer.is_frozen, layer.is_locked, layer.color
+
+
+def _state_help(state: str) -> str:
+    return {
+        "visible": tr("Turns the layer on or off."),
+        "frozen": tr("Freezes or thaws the layer."),
+        "locked": tr("Locks or unlocks the layer."),
+    }[state]
+
+
+class _LineControl(_PropertyControl):
+    """A list whose rows show a line: ByLayer's as the layer's behind it,
+    and a last row that opens a dialog."""
+
+    def __init__(
+        self,
+        session: Session,
+        events: QtEventBridge,
+        selected: SelectedProperties,
+        opens: Callable[[], object],
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(session, events, selected, parent)
+        self._opens = opens
+        self.setIconSize(LINE_SAMPLE)
+        #: What ByLayer's row shows now.
+        self._by_layer: str | None = None
+
+    def _fill(self, document: CadDocument) -> None:
+        self._by_layer = None
+        super()._fill(document)
+
+    def _show_value(self, document: CadDocument) -> None:
+        super()._show_value(document)
+        value = self._layer_value(self._selected.layer(document))
+        if value != self._by_layer:
+            self._by_layer = value
+            self.setItemIcon(0, self._sample(value))
+
+    def _chosen_value(self, index: int) -> Any:
+        if self.itemData(index) is OPENS:
+            self._opens()
+            return None
+        return super()._chosen_value(index)
+
+    def _layer_value(self, layer: CadLayerInfo) -> str:
+        raise NotImplementedError
+
+    def _sample(self, value: str) -> QIcon:
+        raise NotImplementedError
+
+
+class CurrentLinetypeControl(_LineControl):
     """The linetype new entities get (CELTYPE), or the selected ones have:
-    ByLayer, ByBlock or one of the drawing's loaded linetypes."""
+    ByLayer, ByBlock or one of the drawing's loaded linetypes, each with its
+    line; and Other…, which opens the Linetype Manager."""
 
     PROPERTY = "linetype"
 
@@ -354,10 +605,12 @@ class CurrentLinetypeControl(_PropertyControl):
         session: Session,
         events: QtEventBridge,
         selected: SelectedProperties,
+        opens: Callable[[], object],
         parent: QWidget | None = None,
     ) -> None:
-        super().__init__(session, events, selected, parent)
+        super().__init__(session, events, selected, opens, parent)
         self.setObjectName("ribbon_current_linetype")
+        self._patterns: dict[str, tuple[Any, Any]] = {}
         self.refresh()
 
     def retranslate(self) -> None:
@@ -365,10 +618,25 @@ class CurrentLinetypeControl(_PropertyControl):
         self.setAccessibleName(tr("Current linetype"))
         super().retranslate()
 
+    def _source(self, document: CadDocument) -> object:
+        self._patterns = {
+            name.casefold(): (tuple(pattern), tuple(items))
+            for name, _description, pattern, items in document.get_linetype_definition_details()
+        }
+        return document.get_linetypes(), self._patterns
+
     def _fill_rows(self, document: CadDocument) -> None:
         # The core lists only the loaded linetypes, never ByLayer or ByBlock.
         for name in ("ByLayer", "ByBlock", *document.get_linetypes()):
-            self.addItem(current_text(name), name)
+            self.addItem(self._sample(name), current_text(name), name)
+        self.addItem(tr("Other…"), OPENS)
+
+    def _layer_value(self, layer: CadLayerInfo) -> str:
+        return layer.linetype
+
+    def _sample(self, value: str) -> QIcon:
+        pattern, items = self._patterns.get(value.casefold(), ((), ()))
+        return linetype_preview(pattern, items, LINE_SAMPLE.width())
 
     def _index_of(self, value: Any) -> int:
         name = str(value).casefold()
@@ -436,19 +704,10 @@ class CurrentColorControl(_PropertyControl):
         color = document.current_color if shared is None else shared["color"]
         return color if isinstance(color, CadColor) else None
 
-    def _layer_color(self, document: CadDocument) -> CadColor:
-        """The color ByLayer stands for: the selected entities' layer's,
-        or the current one's."""
-        shared = self._selected.shared(document)
-        name = None if shared is None else shared["layer"]
-        if name is not None:
-            for layer in document.get_layers(count_objects=False):
-                if layer.name == name:
-                    return layer.color
-        return document.current_layer.color
-
     def _fill_rows(self, document: CadDocument) -> None:
-        self.addItem(swatch(self._layer_color(document)), tr("ByLayer"), CadColor.by_layer())
+        self.addItem(
+            swatch(self._selected.layer(document).color), tr("ByLayer"), CadColor.by_layer()
+        )
         by_block = CadColor.by_block()
         self.addItem(swatch(by_block), tr("ByBlock"), by_block)
         colors = list(quick_color_choices())
@@ -484,11 +743,11 @@ class CurrentColorControl(_PropertyControl):
         return document.set_entity_color(ids, value)
 
 
-class CurrentLineweightControl(_PropertyControl):
-    """The lineweight new entities get (CELWEIGHT): ByLayer, ByBlock,
-    Default or one of AutoCAD's standard lineweights. With entities
-    selected it shows theirs, disabled: the core cannot set it yet
-    (ADR 0060 D2, delivery 2)."""
+class CurrentLineweightControl(_LineControl):
+    """The lineweight new entities get (CELWEIGHT), or the selected ones
+    have: ByLayer, ByBlock, Default or one of AutoCAD's standard
+    lineweights, each a line of its width; and Lineweight Settings…, which
+    opens them in Options."""
 
     PROPERTY = "lineweight"
 
@@ -497,10 +756,14 @@ class CurrentLineweightControl(_PropertyControl):
         session: Session,
         events: QtEventBridge,
         selected: SelectedProperties,
+        opens: Callable[[], object],
+        default_mm: Callable[[], float],
         parent: QWidget | None = None,
     ) -> None:
-        super().__init__(session, events, selected, parent)
+        super().__init__(session, events, selected, opens, parent)
         self.setObjectName("ribbon_current_lineweight")
+        #: The width of Default (LWDEFAULT), in millimeters.
+        self._default_mm = default_mm
         self.refresh()
 
     def retranslate(self) -> None:
@@ -508,28 +771,28 @@ class CurrentLineweightControl(_PropertyControl):
         self.setAccessibleName(tr("Current lineweight"))
         super().retranslate()
 
-    def refresh(self, event: Event | None = None) -> None:
-        super().refresh(event)
-        self._allow()
-
-    def _on_selection_changed(self, event: SelectionChanged) -> None:
-        super()._on_selection_changed(event)
-        self._allow()
-
-    def _allow(self) -> None:
-        document = self._session.active
-        selecting = document is not None and document.is_open and self._selected.ids(document)
-        self.setEnabled(self.count() > 0 and not selecting)
+    def _source(self, document: CadDocument) -> object:
+        return LINEWEIGHTS  # the same in every drawing
 
     def _fill_rows(self, document: CadDocument) -> None:
         for value in ("ByLayer", "ByBlock", *LINEWEIGHTS):
-            self.addItem(_by_text(lineweight_label(value)), value)
+            self.addItem(self._sample(value), _by_text(lineweight_label(value)), value)
+        self.addItem(tr("Lineweight Settings…"), OPENS)
+
+    def _layer_value(self, layer: CadLayerInfo) -> str:
+        return layer.lineweight
+
+    def _sample(self, value: str) -> QIcon:
+        return lineweight_sample(value, self._default_mm())
 
     def _current(self, document: CadDocument) -> str:
         return document.current_lineweight
 
     def _make_current(self, document: CadDocument, value: Any) -> CadChangeSet:
         return document.set_current_lineweight(str(value))
+
+    def _give(self, document: CadDocument, ids: tuple[int, ...], value: Any) -> CadChangeSet:
+        return document.set_entity_lineweight(ids, str(value))
 
 
 class VisualStyleControl(Dropdown):
@@ -1116,12 +1379,17 @@ def ribbon_controls(
     remembered: MutableMapping[str, Any] | None = None,
     manage_text_styles: Callable[[], object] = lambda: None,
     manage_dimension_styles: Callable[[], object] = lambda: None,
+    manage_linetypes: Callable[[], object] = lambda: None,
+    lineweight_settings: Callable[[], object] = lambda: None,
+    default_lineweight: Callable[[], float] = lambda: LINEWEIGHT_DEFAULT_MM,
 ) -> Mapping[str, ControlFactory]:
     """What builds each ribbon control, for the window's ribbons; the
     visual style's shows the viewport ``viewport`` gives, the text's
     height and justification what the commands keep in ``remembered``;
     ``manage_text_styles`` opens Text Styles, ``manage_dimension_styles``
-    the Dimension Style Manager."""
+    the Dimension Style Manager, ``manage_linetypes`` the Linetype Manager
+    and ``lineweight_settings`` their settings; ``default_lineweight`` is
+    LWDEFAULT, in millimeters."""
     defaults = TextDefaults(remembered if remembered is not None else {}, events)
     selected = SelectedProperties(session, events)
     return {
@@ -1132,7 +1400,11 @@ def ribbon_controls(
         DIMENSION_ASSOCIATIVE: lambda: DimensionAssociativeControl(session, events),
         VISUAL_STYLE: lambda: VisualStyleControl(session, events, viewport),
         CURRENT_LAYER: lambda: CurrentLayerControl(session, events, selected),
-        CURRENT_LINETYPE: lambda: CurrentLinetypeControl(session, events, selected),
+        CURRENT_LINETYPE: lambda: CurrentLinetypeControl(
+            session, events, selected, manage_linetypes
+        ),
         CURRENT_COLOR: lambda: CurrentColorControl(session, events, selected),
-        CURRENT_LINEWEIGHT: lambda: CurrentLineweightControl(session, events, selected),
+        CURRENT_LINEWEIGHT: lambda: CurrentLineweightControl(
+            session, events, selected, lineweight_settings, default_lineweight
+        ),
     }

@@ -68,9 +68,8 @@ as AutoCAD's:
 - A value they all have already makes no undo step.
 - With objects selected, ByLayer's swatch in the color list is their
   layer's color.
-- **The lineweight list** shows the selected objects' lineweight, disabled:
-  changing it waits for `set_entity_lineweight` (D2, delivery 2). It is
-  then one method, `CurrentLineweightControl._give`.
+- **The lineweight list** showed the selected objects' lineweight, disabled,
+  until delivery 2 gave the core `set_entity_lineweight`.
 
 ### D2 — Lineweight in the core and in the Properties palette *(maintainer)*
 
@@ -82,6 +81,17 @@ as AutoCAD's:
 - The Properties palette's **Lineweight** cell becomes a dropdown with
   those values. It is shown blank when the objects differ, as the other
   cells.
+
+*Built, delivery 2 (2026-12-23):*
+- The value is written as layers show theirs (`"0.25 mm"`, exactly), and a
+  value the objects have already makes no undo step.
+- Where the objects differ the cell shows *Varies*, as the palette's other
+  cells do, not a blank.
+- A width a file holds that is none of the 24 is listed first, as it is;
+  once changed, only undoing brings it back.
+- The ribbon's lineweight list now changes the selected objects (D1). The
+  width shows on screen only with the lineweight display on (ADR 0047), as
+  AutoCAD's LWDISPLAY.
 
 ### D3 — The groups look as AutoCAD's *(maintainer)*
 
@@ -101,6 +111,23 @@ as AutoCAD's:
     stays open, as AutoCAD's.
   - The current layer cannot be frozen; the click is refused and the
     command line says why.
+
+*Built, delivery 4 (2026-12-23), without the layer tools:*
+- `ui/list_samples.py` draws a lineweight as thick as the viewport does
+  (0.50 mm is 2 pixels, 2.11 mm 8), *Default* and *ByBlock* as LWDEFAULT;
+  *ByLayer* shows its layer's lineweight and linetype, as its color does.
+- The layer list's states are one icon with the color, shown closed too, as
+  AutoCAD's. A click on one is taken before Qt's own handling of the open
+  list, which would close it; a quick second click counts too, and pointing
+  at one says what it does.
+- A layer that cannot be made current, a frozen one, can still be thawed
+  from its row.
+- The rows are filled again only when what they show changes; before, every
+  change of the drawing filled the four lists.
+- The lists are wider: the layer's 210 px (170 before), the others 150
+  (130). A longer name ends in *…* while the list is closed. Home takes
+  1209 px in Spanish.
+
 - **The layer tools,** each a command, as AutoCAD's:
   - `LAYOFF`: turns off the layer of each object picked;
   - `LAYISO`: keeps on only the layers of the objects selected, the rest
@@ -114,10 +141,29 @@ as AutoCAD's:
   - `LAYCUR`: moves the objects selected to the current layer;
   - `LAYON` and `LAYTHW`: turn on and thaw every layer.
 
-  Each is one undo step. The Layers group shows the first six as small
-  buttons beside the layer list, in AutoCAD's places; the others are
-  typed, and reach the ribbon if it gets a slide-out later. Their icons
+  Each is one undo step. The Layers group shows them all as small
+  buttons in two rows under the layer list, as wide as it, what undoes a
+  tool under it *(maintainer, 2026-12-23; the first six beside the list
+  before)*; they are also in the menu Format › Layer Tools. Their icons
   go through the icon review on the canvas first.
+
+*Built, delivery 5 (2026-12-23):*
+- `commands/layers.py`, with AutoCAD's names, in Spanish too. Objects
+  selected before the command are its answer.
+- `LAYOFF` and `LAYFRZ` go on picking until Enter, with *Undo* for the last
+  one; what they did before Esc stays. `LAYOFF` asks before turning off the
+  current layer; `LAYFRZ` refuses it.
+- `LAYISO` turns the other layers off, as this decision says; AutoCAD can
+  also lock and fade them (its Settings option), which is not offered. If the
+  current layer would be off, the first one kept becomes current, and
+  `LAYUNISO` brings it back unless the current layer was changed since.
+- `LAYMCH` takes the layer's name too (*Name*).
+- `RibbonGroup.in_row` names the buttons that stand side by side, six to a
+  row at most; a tool the user moves to another group stands there as any
+  small button.
+- The icons are proposal A of the canvas board, `LAYMCH`'s B; Unlock's
+  padlock opens to a side, since at 16 px it could not be told from Lock's.
+  A test measures how much of each pair overlaps.
 
 ### D4 — Every dropdown shows 10 rows *(maintainer)*
 
@@ -250,13 +296,13 @@ shows only the values of the one above it.
 Each delivery is its own pull request:
 1. **Ten rows:** D4, the helper and the test, for every dropdown.
 2. **Lineweight:** D2's core operation, its binding and stub, and the
-   Properties palette's dropdown.
+   Properties palette's dropdown. *Built.*
 3. **The lists follow the selection:** D1, and D3's new order. *Built
-   before delivery 2, the lineweight shown only.*
+   before delivery 2.*
 4. **Their look:** D3's samples, *Other…* and *Lineweight Settings…*,
-   and the layer rows with their states.
+   and the layer rows with their states. *Built.*
 5. **The layer tools:** D3's commands, their icons (canvas review first)
-   and their buttons.
+   and their buttons. *Built.*
 6. **The Predefined Lists tab:** D5.
 7. **Subcategory and Model:** D6's two new fields of the block data, in
    the core, its XRECORD, the dialogs and the budget's grouping.

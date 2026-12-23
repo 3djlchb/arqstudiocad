@@ -201,6 +201,7 @@ def test_ribbon_tabs_groups_and_buttons(qtbot: QtBot) -> None:
         "Block",
         "Text",
         "Dimensions",
+        "Tables",
         "Modeling",
         "Solid Editing",
         "Analysis",

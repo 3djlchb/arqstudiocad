@@ -10,9 +10,11 @@
 
 use acadrust::tables::normalize_name;
 use acadrust::{EntityType, Handle};
+use arq_geometry::{Bounds2, Point2};
 
+use crate::dimension_arrows::{arrows_and_color, own_color, takes_color};
 use crate::dimension_block::generate_with;
-use crate::dimension_properties::{DIMENSION_ARROWS, arrow_block_name, arrow_name};
+use crate::dimension_properties::{DIMENSION_ARROWS, arrow_block_name};
 use crate::dimension_style::DimensionStyle;
 use crate::dimension_styles::external;
 use crate::document::Document;
@@ -56,6 +58,9 @@ pub struct DimensionStyleSettings {
     // Symbols and arrows.
     /// DIMBLK1, DIMBLK2: one of [`DIMENSION_ARROWS`] or a block's name.
     pub arrows: [String; 2],
+    /// The arrows' own color, kept in their blocks; `None` as the
+    /// dimension line, AutoCAD's only one, and ByBlock the same.
+    pub arrow_color: Option<Color>,
     /// DIMASZ.
     pub arrow_size: f64,
     /// DIMCEN: 0 none, positive a mark, negative a mark and lines.
@@ -161,6 +166,16 @@ impl DimensionStyleSettings {
         Ok(())
     }
 
+    /// These as a style keeps them: ByBlock arrows are the line's color,
+    /// and arrows that take none leave it out.
+    fn settled(&self) -> Self {
+        Self {
+            arrow_color: own_color(self.arrow_color)
+                .filter(|_| self.arrows.iter().any(|a| takes_color(a))),
+            ..self.clone()
+        }
+    }
+
     /// `style` with these values: what the generator draws with them.
     fn styled(&self, mut style: DimensionStyle) -> DimensionStyle {
         let aci = |c: Color| color_to_codec(c).approximate_index();
@@ -239,6 +254,7 @@ impl Document {
                 name.to_owned()
             }
         };
+        let (arrows, arrow_color) = arrows_and_color(self.cad(), &s.arrows);
         Ok(DimensionStyleSettings {
             line_color: color(codec.dimclrd, codec.dimclrd_true_color),
             line_linetype: linetype(&s.line_linetype),
@@ -252,7 +268,8 @@ impl Document {
             suppress_ext: s.suppress_ext,
             ext_extension: s.ext_extension,
             ext_offset: s.ext_offset,
-            arrows: [arrow_name(&s.arrows[0]), arrow_name(&s.arrows[1])],
+            arrows,
+            arrow_color,
             arrow_size: s.arrow_size,
             center_mark: s.center_mark,
             text_style: s.text_style.clone(),
@@ -318,6 +335,7 @@ impl Document {
                     "no arrow or block named {name:?}"
                 )));
             }
+            self.check_arrow_color(name, settings.arrow_color)?;
         }
         Ok(())
     }
@@ -338,6 +356,7 @@ impl Document {
             return Err(DocumentError::ProtectedDimensionStyle(style_name));
         }
         self.check_settings(settings)?;
+        let settings = &settings.settled();
         if *settings == now {
             return Ok(());
         }
@@ -345,8 +364,8 @@ impl Document {
         // Worked out before the style is borrowed: the arrows' blocks are
         // made as AutoCAD makes them.
         let arrows = [
-            self.arrow_block(&settings.arrows[0])?,
-            self.arrow_block(&settings.arrows[1])?,
+            self.arrow_block(&settings.arrows[0], settings.arrow_color)?,
+            self.arrow_block(&settings.arrows[1], settings.arrow_color)?,
         ];
         let text_style = self
             .cad()
@@ -426,7 +445,14 @@ impl Document {
     /// The block and its name an arrow takes in a style: AutoCAD's arrow's
     /// block, made when missing, or the drawing's own block; none for
     /// closed filled.
-    fn arrow_block(&mut self, name: &str) -> DocumentResult<(Handle, String)> {
+    fn arrow_block(
+        &mut self,
+        name: &str,
+        color: Option<Color>,
+    ) -> DocumentResult<(Handle, String)> {
+        if let Some(block) = self.colored_arrow_block(name, color)? {
+            return Ok(block);
+        }
         if name.is_empty() {
             return Ok((Handle::NULL, String::new()));
         }
@@ -455,20 +481,126 @@ impl Document {
         }
     }
 
-    /// What `dim` draws with `style`, as the preview shows it: its block's
-    /// lines and letters.
-    pub(crate) fn styled_shapes(
+    /// Adds to `sample` what `dim` draws with `style`: its block's lines,
+    /// areas and letters, each told whose they are, and its texts.
+    pub(crate) fn add_styled(
         &self,
+        sample: &mut DimensionStyleSample,
         dim: &acadrust::entities::Dimension,
         style: &DimensionStyle,
-    ) -> Vec<Shape> {
-        generate_with(self.cad(), dim, "0", style)
-            .unwrap_or_default()
-            .iter()
-            .flat_map(|e| self.entity_drawing(e))
-            .map(|item| item.shape)
-            .filter(|shape| !matches!(shape, Shape::Point(_) | Shape::Marker(_) | Shape::Text(_)))
-            .collect()
+    ) {
+        // Each part made in a color of its own, which tells it afterwards:
+        // the generator gives a part's color to all of it, and to it alone.
+        let parts = [
+            SamplePart::Line,
+            SamplePart::Extension,
+            SamplePart::Text,
+            SamplePart::Arrow,
+        ];
+        let mut told = style.clone();
+        (told.line_color, told.ext_color, told.text_color) = (1, 2, 3);
+        told.arrow_ink = Some(acadrust::Color::from_index(4));
+        (told.arrows, _) = arrows_and_color(self.cad(), &told.arrows);
+        for entity in generate_with(self.cad(), dim, "0", &told).unwrap_or_default() {
+            let common = entity.common();
+            let Some(part) = (1..)
+                .zip(parts)
+                .find(|&(index, _)| common.color == acadrust::Color::from_index(index))
+                .map(|(_, part)| part)
+            else {
+                continue; // the definition points
+            };
+            if let EntityType::MText(text) = &entity {
+                sample.texts.push(SampleText {
+                    text: text.value.clone(),
+                    middle: (text.insertion_point.x, text.insertion_point.y),
+                    height: text.height,
+                    angle: text.rotation,
+                });
+            }
+            let linetype = common.linetype.clone();
+            // A closed filled arrowhead, filled, though the drawing's
+            // wireframe draws a SOLID by its sides.
+            if let EntityType::Solid(solid) = &entity {
+                let corner = |v: acadrust::types::Vector3| Point2::new(v.x, v.y);
+                let corners = [solid.first_corner, solid.second_corner, solid.third_corner];
+                if let [Ok(a), Ok(b), Ok(c)] = corners.map(corner) {
+                    sample.pieces.push(SamplePiece {
+                        part,
+                        linetype,
+                        shape: Shape::Triangle([a, b, c]),
+                    });
+                }
+                continue;
+            }
+            sample.pieces.extend(
+                self.entity_drawing(&entity)
+                    .into_iter()
+                    .map(|item| item.shape)
+                    .filter(|s| !matches!(s, Shape::Point(_) | Shape::Marker(_) | Shape::Text(_)))
+                    .map(|shape| SamplePiece {
+                        part,
+                        linetype: linetype.clone(),
+                        shape,
+                    }),
+            );
+        }
+    }
+}
+
+/// Which of a style's colors and lineweights a piece of its sample takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SamplePart {
+    /// The object dimensioned: none of them.
+    Object,
+    /// Dimension lines and center marks: DIMCLRD and DIMLWD.
+    Line,
+    /// Arrowheads: the dimension line's, or a color of their own.
+    Arrow,
+    /// Extension lines: DIMCLRE and DIMLWE.
+    Extension,
+    /// The text's letters: DIMCLRT.
+    Text,
+}
+
+/// A line, a curve or a filled triangle of a style's sample.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SamplePiece {
+    /// Whose it is.
+    pub part: SamplePart,
+    /// Its linetype's name; empty when it has none to show.
+    pub linetype: String,
+    /// What it draws.
+    pub shape: Shape,
+}
+
+/// A text of a style's sample, for who draws it in its style's own font.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SampleText {
+    /// What it says, as a multiline text writes it.
+    pub text: String,
+    /// Its middle.
+    pub middle: (f64, f64),
+    /// Its capitals' height.
+    pub height: f64,
+    /// Its direction, in radians.
+    pub angle: f64,
+}
+
+/// What a dimension style's preview shows.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DimensionStyleSample {
+    /// The object's lines first, then its dimensions'.
+    pub pieces: Vec<SamplePiece>,
+    /// The dimensions' texts, whose letters are among the pieces too.
+    pub texts: Vec<SampleText>,
+}
+
+impl DimensionStyleSample {
+    /// The box around it all.
+    pub fn bounds(&self) -> Option<Bounds2> {
+        let boxes = self.pieces.iter().map(|piece| piece.shape.bounds());
+        boxes.reduce(|a, b| a.union(b))
     }
 }
 

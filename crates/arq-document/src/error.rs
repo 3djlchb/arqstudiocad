@@ -114,6 +114,8 @@ pub enum DocumentError {
     /// "Standard" and external styles cannot be renamed or deleted, nor
     /// changed when external; the current style cannot be deleted.
     ProtectedTextStyle(String),
+    /// No table style has this name (names ignore case).
+    TableStyleNotFound(String),
     /// A text, attribute or dimension style uses the text style, so it
     /// cannot be deleted.
     TextStyleInUse(String),
@@ -155,8 +157,8 @@ pub enum DocumentError {
     /// The current color (CECOLOR) is ByLayer, ByBlock, an ACI index or
     /// RGB, never no color.
     InvalidCurrentColor,
-    /// The current lineweight (CELWEIGHT) is `ByLayer`, `ByBlock`,
-    /// `Default` or an AutoCAD standard value in mm.
+    /// An entity's lineweight, or the current one (CELWEIGHT), is not
+    /// `ByLayer`, `ByBlock`, `Default` or an AutoCAD standard value in mm.
     InvalidLineWeight(String),
     /// An ACI color index must be 1 to 255 (0 means ByBlock).
     InvalidColorIndex(u8),
@@ -254,6 +256,7 @@ impl fmt::Display for DocumentError {
             Self::ViewExists(name) => write!(f, "a view named {name:?} already exists"),
             Self::InvalidViewName(name) => write!(f, "{name:?} is not a valid view name"),
             Self::TextStyleNotFound(name) => write!(f, "no text style named {name:?}"),
+            Self::TableStyleNotFound(name) => write!(f, "no table style named {name:?}"),
             Self::TextStyleExists(name) => {
                 write!(f, "a text style named {name:?} already exists")
             }

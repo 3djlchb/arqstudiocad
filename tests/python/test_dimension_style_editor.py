@@ -50,6 +50,35 @@ def test_an_unknown_key_or_a_wrong_value_is_refused_and_changes_nothing() -> Non
     assert document.dimension_style_settings("ISO-25") == before
 
 
+def test_the_arrows_color_is_kept_in_their_blocks_and_undone() -> None:
+    document, dim = drawing()
+    before = document.dimension_style_settings("ISO-25")
+    assert before["arrow_color"] is None
+    blocks = document.block_names
+    red = CadColor.from_index(1)
+    document.set_dimension_style("ISO-25", {"arrow_color": red})
+    assert document.dimension_style_settings("ISO-25") == {**before, "arrow_color": red}
+    assert document.block_names == [*blocks, "Arrow_ClosedFilled_1"]
+    shown = document.dimension(dim)
+    assert shown is not None and shown.arrows == ("", ""), "Properties names the arrow"
+    # Other values changed leave it as it is.
+    document.set_dimension_style("ISO-25", {"DIMTXT": 3.0})
+    assert document.dimension_style_settings("ISO-25")["arrow_color"] == red
+    document.undo()
+    document.undo()
+    assert document.dimension_style_settings("ISO-25") == before
+    assert document.block_names == blocks
+    document.set_dimension_style("ISO-25", {"arrow_color": red})
+    document.set_dimension_style("ISO-25", {"arrow_color": None})
+    assert document.dimension_style_settings("ISO-25") == before
+    # ByBlock is the line's color, as it was: nothing to undo.
+    steps = document.undo_history
+    document.set_dimension_style("ISO-25", {"arrow_color": CadColor.by_block()})
+    assert document.undo_history == steps
+    with pytest.raises(ValueError):
+        document.set_dimension_style("ISO-25", {"arrow_color": 1})
+
+
 def test_the_preview_draws_values_not_set_yet() -> None:
     document, _dim = drawing()
     saved = document.dimension_style_preview("ISO-25", 300, 200)
@@ -166,3 +195,37 @@ def test_select_color_takes_the_pickers_color_and_cancel_keeps_it(
     colors.activated.emit(colors.findData("more"))
     assert editor.values()["DIMCLRT"] == CadColor.from_rgb(200, 10, 10)
     assert colors.currentData() == CadColor.from_rgb(200, 10, 10), "listed and shown"
+
+
+def test_the_arrows_color_list_starts_with_the_lines(
+    editor: DimensionStyleEditor, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    combo = field(editor, Dropdown, "arrow_color")
+    texts = [combo.itemText(i) for i in range(combo.count())]
+    assert texts[:3] == ["As the dimension line", "ByLayer", "Red"]
+    assert "ByBlock" not in texts, "the line's color, in a block"
+    assert combo.currentIndex() == 0 and editor.values()["arrow_color"] is None
+    red = CadColor.from_index(1)
+    combo.activated.emit(2)
+    assert editor.values()["arrow_color"] == red
+    combo.activated.emit(0)
+    assert editor.values()["arrow_color"] is None
+    # From the color picker, one not listed; cancelled, nothing.
+    other = CadColor.from_rgb(1, 2, 3)
+    for picked, expected in ((other, other), (None, other), (CadColor.by_block(), None)):
+        monkeypatch.setattr(editor, "pick_color", lambda _now, picked=picked: picked)
+        combo.activated.emit(combo.count() - 1)
+        assert editor.values()["arrow_color"] == expected
+        shown = combo.itemData(combo.currentIndex())
+        assert shown == expected
+
+
+def test_arrows_that_take_no_color_grey_its_list(editor: DimensionStyleEditor) -> None:
+    combo = field(editor, Dropdown, "arrow_color")
+    assert combo.isEnabled()
+    editor.set_value("DIMBLK1", "_NONE")
+    assert combo.isEnabled(), "the other arrow takes it"
+    editor.set_value("DIMBLK2", "A block")
+    assert not combo.isEnabled()
+    editor.set_value("DIMBLK2", "")
+    assert combo.isEnabled()

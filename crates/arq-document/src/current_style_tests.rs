@@ -1,8 +1,9 @@
 //! Tests of the current linetype and scale (a submodule of `current_style`).
 
 use crate::document::Document;
-use crate::entity::Color;
+use crate::entity::{Color, PlanGeometry};
 use crate::linetypes::parse_linetype_file;
+use arq_geometry::{Geometry2, Line, Point2};
 
 #[test]
 fn the_current_linetype_and_scale_survive_dxf_and_dwg() {
@@ -77,6 +78,35 @@ fn bylayer_byblock_and_default_survive_dxf_and_dwg() {
             "through DWG"
         );
     }
+}
+
+#[test]
+fn an_entitys_own_lineweight_survives_dxf_and_dwg() {
+    let values = ["ByBlock", "Default", "0.00 mm", "0.53 mm", "2.11 mm"];
+    let mut doc = Document::new();
+    let zero = doc.current_layer().id();
+    doc.begin_change().unwrap();
+    let ids = values.map(|value| {
+        let line = Line::new(
+            Point2::new(0.0, 0.0).unwrap(),
+            Point2::new(1.0, 0.0).unwrap(),
+        )
+        .unwrap();
+        let id = doc
+            .add_entity(PlanGeometry::new(Geometry2::Line(line)), zero)
+            .unwrap();
+        doc.set_entity_lineweight(id, value).unwrap();
+        id
+    });
+    doc.commit_change().unwrap();
+    let kept = |doc: &Document| ids.map(|id| doc.entity(id).unwrap().lineweight().to_owned());
+    assert_eq!(kept(&doc), values);
+    let dxf = Document::from_dxf_bytes(doc.to_dxf_bytes().unwrap()).unwrap();
+    assert_eq!(kept(&dxf), values, "through DXF");
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("own.dwg");
+    std::fs::write(&path, doc.to_dwg_bytes().unwrap()).unwrap();
+    assert_eq!(kept(&Document::open(&path).unwrap()), values, "through DWG");
 }
 
 #[test]

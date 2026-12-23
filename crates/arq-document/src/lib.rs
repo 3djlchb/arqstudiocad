@@ -42,6 +42,7 @@ mod change;
 mod combining;
 mod current_style;
 mod dependency_graph;
+mod dimension_arrows;
 mod dimension_assoc;
 mod dimension_block;
 mod dimension_chain;
@@ -84,6 +85,8 @@ mod references;
 mod regions;
 mod revolving;
 mod solid;
+mod table_block;
+mod table_made;
 mod table_scale;
 mod table_style_verify;
 mod tables;
@@ -114,7 +117,9 @@ pub use dependency_graph::{DependencyGraph, DependencyGraphError, DependencyNode
 pub use dimension_assoc::DimensionAnchor;
 pub use dimension_chain::ChainedDimensionSpec;
 pub use dimension_properties::{DIMENSION_ARROWS, DimensionProperties, DimensionProperty};
-pub use dimension_style_settings::DimensionStyleSettings;
+pub use dimension_style_settings::{
+    DimensionStyleSample, DimensionStyleSettings, SamplePart, SamplePiece, SampleText,
+};
 pub use dimension_styles::DimensionStyleSummary;
 pub use dimensions::{AngularDimensionSpec, AngularMeasured, DimensionSpec, RadialDimensionSpec};
 pub use divide::{MOST_MARKS, MarkWith};
@@ -149,6 +154,7 @@ pub use reading::Recovery;
 pub use regions::Regions;
 pub use revolving::{Revolved, Unrevolved};
 pub use solid::Untranslated;
+pub use table_made::{RowKind, SampleCell, TableSample, TableSpec, TableWindow};
 pub use text_layout::text_strokes;
 pub use text_styles::{MAX_OBLIQUE, STANDARD, TextStyle, WIDTH_FACTOR_RANGE};
 pub use thumbnail::{Thumbnail, ThumbnailFormat};

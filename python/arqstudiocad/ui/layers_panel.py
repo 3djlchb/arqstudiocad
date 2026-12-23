@@ -96,7 +96,7 @@ LINEWEIGHTS = (
 )
 
 
-def _layer_state_icon(name: str) -> QIcon:
+def layer_state_icon(name: str) -> QIcon:
     """A layer state's icon, drawn for the active theme (maintainer,
     2026-12-07): each theme's folder holds the same names in its colors."""
     dark = QApplication.palette().color(QPalette.ColorRole.Window).lightness() < 128
@@ -109,7 +109,7 @@ def _themed_icon(folder: str, name: str) -> QIcon:
 
 
 def _lock_state_icon(locked: bool) -> QIcon:
-    return _layer_state_icon("lock-on.svg" if locked else "lock-off.svg")
+    return layer_state_icon("lock-on.svg" if locked else "lock-off.svg")
 
 
 def quick_color_choices() -> tuple[CadColor, ...]:
@@ -254,24 +254,24 @@ class LayersPanel(QDockWidget):
         color.setIcon(swatch(layer.color))
         current_item = cell()
         current_item.setIcon(
-            _layer_state_icon("layer-state-on.svg" if current else "layer-state-off.svg")
+            layer_state_icon("layer-state-on.svg" if current else "layer-state-off.svg")
         )
         self.table.setItem(row, CURRENT, current_item)
         self.table.setItem(row, NAME, cell(layer.name, editable=True))
         visibility_item = cell()
         visibility_item.setIcon(
-            _layer_state_icon("bulb-on.svg" if layer.is_visible else "bulb-off.svg")
+            layer_state_icon("bulb-on.svg" if layer.is_visible else "bulb-off.svg")
         )
         self.table.setItem(row, ON, visibility_item)
         frozen_item = cell()
-        frozen_item.setIcon(_layer_state_icon("sun-on.svg" if layer.is_frozen else "sun-off.svg"))
+        frozen_item.setIcon(layer_state_icon("sun-on.svg" if layer.is_frozen else "sun-off.svg"))
         self.table.setItem(row, FROZEN, frozen_item)
         locked_item = cell()
         locked_item.setIcon(_lock_state_icon(layer.is_locked))
         self.table.setItem(row, LOCKED, locked_item)
         plot_item = cell()
         plot_item.setIcon(
-            _layer_state_icon("printer-on.svg" if layer.is_plottable else "printer-off.svg")
+            layer_state_icon("printer-on.svg" if layer.is_plottable else "printer-off.svg")
         )
         self.table.setItem(row, PLOT, plot_item)
         self.table.setItem(row, COLOR, color)
