@@ -611,7 +611,26 @@ the same help. System variables keep their English names, as in AutoCAD
      wheel or a click enlarges it at the cursor, dragging, the arrow keys
      or the wheel with Shift or Ctrl move it, the shape staying still
      while values change, and Esc brings it back to its size before it
-     closes the dialog (maintainer, 2026-12-23);
+     closes the dialog (maintainer, 2026-12-23).
+
+     Arrowheads may have a color of their own, one for both ends, "As the
+     dimension line" until one is chosen (maintainer, 2026-12-23).
+     AutoCAD has no variable for it: an arrow takes DIMCLRD. It is kept in
+     what AutoCAD does have, a block of the drawing as a style's arrow:
+     `Arrow_Open_1`, `Arrow_ClosedFilled_255-128-0`, its lines in that
+     color, named by DIMBLK, DIMBLK1 and DIMBLK2 and shown by AutoCAD as
+     User Arrow. Read back, the block is that arrow in that color by its
+     name and by what it holds; one changed since is a block like any
+     other, and is never written over. ByBlock is not offered: in an
+     arrow's block it is the dimension line's color. A style that keeps
+     the line's color is written as before. The generator draws the arrow
+     itself in its color, so it is where the plain one would be; the
+     blocks of the open arrow and the dot also bring the line behind them,
+     since AutoCAD's documentation says it trims the dimension line at a
+     user's arrow. An arrow changed in Properties keeps the color, and
+     PURGE keeps the blocks that styles, dimensions and leaders name as
+     arrows. How AutoCAD and ProgeCAD draw these blocks is still to be
+     checked in them;
    - 8c: Override and Compare.
 9. **Arc length, ordinate, jogged radius, tolerances and alternate
    units, and `DIM`.**
