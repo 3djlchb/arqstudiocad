@@ -9,6 +9,19 @@ Date: 2026-10-29 (accepted 2026-10-29) · Status: Accepted · Builds on [0013](0
 > each with its subtotal, and a Model column follows Item. The text below
 > keeps its history.
 
+> **Amended (maintainer, 2026-12-23):** the budget starts with two columns,
+> **No.** and **Code**, in the panel, Excel and CSV.
+> - **No.** is computed from where the line stands: 1 a category, 1.1 a
+>   subcategory, 1.1.1 a block; 2.1 a block whose category has no
+>   subcategories. Subtotals, totals and the blocks without a cost have none.
+>   It is not stored: it changes when the budget does. A block's lasting mark
+>   is its code.
+> - **Code** is the block's ([ADR 0027](0027-block-data.md) D9).
+> - Blocks go by type, then by code (P2 before P10, those without one last),
+>   then by name.
+> - Excel holds the numbers as text. A spreadsheet that opens the CSV may
+>   read 1.10 as 1.1, or as a date.
+
 ## Context
 
 Each block definition can carry budget data: category, type, material,

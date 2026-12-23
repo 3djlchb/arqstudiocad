@@ -1457,6 +1457,7 @@ class CadBlockData:
     def __new__(
         cls,
         *,
+        code: str = "",
         category: str = "",
         subcategory: str = "",
         type: str = "",
@@ -1466,6 +1467,9 @@ class CadBlockData:
         cost: str | None = None,
         currency: str | None = None,
     ) -> CadBlockData: ...
+    def with_code(self, code: str) -> CadBlockData: ...
+    @property
+    def code(self) -> str: ...
     @property
     def category(self) -> str: ...
     @property

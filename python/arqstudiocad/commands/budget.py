@@ -1,6 +1,6 @@
 """Budget data (ADR 0027): CURRENCIES edits the drawing's register of
 currencies, the ones blocks' costs may use, in the Currencies dialog.
-BLOCKDATA edits a block's data (category, subcategory, type, model,
+BLOCKDATA edits a block's data (code, category, subcategory, type, model,
 material, supplier and cost) in the Block Data dialog, and -BLOCKDATA at the command line (step
 4a, maintainer 2026-10-27): the block is the one of the references
 selected, one picked, or one named. BUDGET opens the Budget panel (ADR
@@ -10,6 +10,7 @@ from collections.abc import Generator, Sequence
 from pathlib import Path
 from typing import Any
 
+from arqstudiocad.block_codes import code_problem, held_data
 from arqstudiocad.budget import budget_of
 from arqstudiocad.budget_export import SUFFIXES, ExcelUnavailableError, export_budget
 from arqstudiocad.commands import (
@@ -119,8 +120,10 @@ def clear_data_named(name: str) -> Command:
             raise CommandCancelledError(tr("There is no such block."))
         if ctx.ui is not None and not ctx.ui.ask_clear_block_data(found):
             raise CommandCancelledError()
+        # Its code stays: it is the block's own (ADR 0027 D9).
+        code = held_data(document, found).code
         try:
-            changes = document.set_block_data(found, CadBlockData())
+            changes = document.set_block_data(found, CadBlockData(code=code))
         except InvalidOperationError as error:
             raise CommandCancelledError(
                 tr("The block data was not changed: {reason}", reason=error)
@@ -181,6 +184,12 @@ def _ask_data(ctx: CommandContext, document: CadDocument, name: str) -> CommandS
     except InvalidOperationError:
         ctx.message(tr("The block's data could not be read: saving replaces it."))
         data = CadBlockData()
+    while True:
+        code = yield from _text(ctx, tr("Code"), data.code)
+        problem = code_problem(document, code, name)
+        if not problem:
+            break
+        ctx.message(problem)
     texts = {}
     for field, label in (
         ("category", tr("Category")),
@@ -194,8 +203,8 @@ def _ask_data(ctx: CommandContext, document: CadDocument, name: str) -> CommandS
     register = register_of(document)
     active = [c.code for c in register.currencies if c.is_active]
     current = data.currency if data.currency in active else register.principal
-    code = yield ctx.choose(tr("Currency"), [Option(c, c) for c in active], default=current)
-    thousands, decimal = register.format_of(code)
+    currency = yield ctx.choose(tr("Currency"), [Option(c, c) for c in active], default=current)
+    thousands, decimal = register.format_of(currency)
     shown = format_amount(data.cost, thousands, decimal) if data.cost is not None else None
     while True:
         typed = (yield ctx.ask(tr("Cost (a point for none)"), default=shown, optional=True)).strip()
@@ -213,6 +222,7 @@ def _ask_data(ctx: CommandContext, document: CadDocument, name: str) -> CommandS
         document,
         name,
         CadBlockData(
+            code=code,
             category=texts["category"],
             subcategory=texts["subcategory"],
             type=texts["type"],
@@ -220,7 +230,7 @@ def _ask_data(ctx: CommandContext, document: CadDocument, name: str) -> CommandS
             material=texts["material"],
             supplier=texts["supplier"],
             cost=cost,
-            currency=code if cost is not None else None,
+            currency=currency if cost is not None else None,
         ),
     )
 

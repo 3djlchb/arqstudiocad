@@ -202,6 +202,7 @@ def test_the_section_and_the_block_of_a_selection() -> None:
     names = [row.name if isinstance(row, Property) else row[0] for row in section.rows]
     assert names == [
         "Applies to",
+        "Code",
         "Category",
         "Subcategory",
         "Type",

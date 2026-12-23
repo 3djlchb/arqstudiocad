@@ -44,7 +44,7 @@ def test_values_hold_what_they_were_given() -> None:
     assert TABLE.category == "Mobiliario" and TABLE.type == "Mesa"
     assert (TABLE.subcategory, TABLE.model) == ("Mesas", "Nórdica 180")
     assert repr(TABLE).startswith(
-        'CadBlockData(category="Mobiliario", subcategory="Mesas", type="Mesa", '
+        'CadBlockData(code="", category="Mobiliario", subcategory="Mesas", type="Mesa", '
         'model="Nórdica 180", material="Roble"'
     )
     assert (TABLE.material, TABLE.supplier) == ("Roble", "Carpintería Sur")

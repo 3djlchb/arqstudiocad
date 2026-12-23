@@ -631,6 +631,7 @@ impl CadTableCell {
 #[pyclass(frozen, eq, from_py_object, module = "arqstudiocad._core")]
 #[derive(Clone, PartialEq, Default)]
 pub struct CadBlockData {
+    pub code: String,
     pub category: String,
     pub subcategory: String,
     pub kind: String,
@@ -645,8 +646,9 @@ pub struct CadBlockData {
 impl CadBlockData {
     #[new]
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (*, category="", subcategory="", r#type="", model="", material="", supplier="", cost=None, currency=None))]
+    #[pyo3(signature = (*, code="", category="", subcategory="", r#type="", model="", material="", supplier="", cost=None, currency=None))]
     fn new(
+        code: &str,
         category: &str,
         subcategory: &str,
         r#type: &str,
@@ -666,6 +668,7 @@ impl CadBlockData {
             }
         };
         Ok(Self {
+            code: code.to_owned(),
             category: category.to_owned(),
             subcategory: subcategory.to_owned(),
             kind: r#type.to_owned(),
@@ -674,6 +677,21 @@ impl CadBlockData {
             supplier: supplier.to_owned(),
             cost,
         })
+    }
+
+    /// The same data with `code` as its code.
+    fn with_code(&self, code: &str) -> Self {
+        Self {
+            code: code.to_owned(),
+            ..self.clone()
+        }
+    }
+
+    /// The block's code, its mark in the drawing (`P1`): no other block
+    /// has it (ADR 0027 D9).
+    #[getter]
+    fn code(&self) -> &str {
+        &self.code
     }
 
     /// Its category.
@@ -727,7 +745,8 @@ impl CadBlockData {
 
     fn __repr__(&self) -> String {
         format!(
-            "CadBlockData(category={:?}, subcategory={:?}, type={:?}, model={:?}, material={:?}, supplier={:?}, cost={:?}, currency={:?})",
+            "CadBlockData(code={:?}, category={:?}, subcategory={:?}, type={:?}, model={:?}, material={:?}, supplier={:?}, cost={:?}, currency={:?})",
+            self.code,
             self.category,
             self.subcategory,
             self.kind,
@@ -744,6 +763,7 @@ impl CadBlockData {
     /// From the core's data.
     pub fn from_core(data: BlockData) -> Self {
         Self {
+            code: data.code,
             category: data.category,
             subcategory: data.subcategory,
             kind: data.kind,

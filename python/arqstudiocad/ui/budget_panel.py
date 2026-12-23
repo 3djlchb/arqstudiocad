@@ -36,7 +36,7 @@ from arqstudiocad.ui.fitted_columns import fit_columns_to_content
 from arqstudiocad.ui.panel_style import apply_data_view_style
 
 #: The columns, in order.
-ITEM, MODEL, MATERIAL, SUPPLIER, UNIT, QUANTITY, COST, AMOUNT = range(8)
+NUMBER, CODE, ITEM, MODEL, MATERIAL, SUPPLIER, UNIT, QUANTITY, COST, AMOUNT = range(10)
 #: Columns of numbers, aligned right.
 NUMBERS = (QUANTITY, COST, AMOUNT)
 #: Its height when first opened docked alone: about ten rows.
@@ -79,7 +79,9 @@ class BudgetPanel(QDockWidget):
         self.caption.setWordWrap(True)
         layout.addWidget(self.caption)
         self.table = QTreeWidget()
-        self.table.setColumnCount(8)
+        self.table.setColumnCount(AMOUNT + 1)
+        # The arrows and the indents beside the names, not the numbers.
+        self.table.setTreePosition(ITEM)
         self.table.setRootIsDecorated(True)
         self.table.setUniformRowHeights(True)
         header = self.table.header()
@@ -112,6 +114,8 @@ class BudgetPanel(QDockWidget):
         )
         self.table.setHeaderLabels(
             [
+                tr("No."),
+                tr("Code"),
                 tr("Item"),
                 tr("Model"),
                 tr("Material"),
@@ -152,7 +156,10 @@ class BudgetPanel(QDockWidget):
         self.budget = budget_of(document, ids)
         self._fill(self.budget)
         # The item takes the room left; the others what they hold.
-        fit_columns_to_content(self.table, range(MODEL, AMOUNT + 1))
+        fit_columns_to_content(self.table, [c for c in range(AMOUNT + 1) if c != ITEM])
+        # Codes are short: their title is read whole all the same.
+        header = self.table.header()
+        header.resizeSection(CODE, max(header.sectionSize(CODE), header.sectionSizeHint(CODE)))
         self.export_button.setEnabled(not self.budget.empty and self._runner is not None)
         self.footer.setText(self._footer(ids))
 
@@ -179,11 +186,11 @@ class BudgetPanel(QDockWidget):
         assert register is not None or budget.empty
         for group in budget.groups:
             title = group.category or tr("No category")
-            head = self._heading(title)
+            head = self._heading(title, group.number)
             self.table.addTopLevelItem(head)
             for subgroup in group.subgroups:
                 name = subgroup.subcategory or tr("No subcategory")
-                inner = self._heading(name)
+                inner = self._heading(name, subgroup.number)
                 head.addChild(inner)
                 self._add_rows(inner, name, subgroup.rows, subgroup.subtotals, register)
             rows = [] if group.subgroups else group.rows
@@ -208,19 +215,20 @@ class BudgetPanel(QDockWidget):
         register: CurrencyRegister | None,
     ) -> None:
         """``rows`` and their subtotals under ``head``, a heading already in
-        the tree: only then can it span its row and open."""
+        the tree: only then can it open."""
         for row in rows:
             head.addChild(self._row(row, register))
         for code, amount in subtotals.items():
             text = tr("Subtotal {category}", category=title)
             head.addChild(self._sum(text, code, amount, register))
-        head.setFirstColumnSpanned(True)
         head.setExpanded(True)
 
-    def _heading(self, title: str, muted: bool = False) -> QTreeWidgetItem:
-        item = QTreeWidgetItem([title])
+    def _heading(self, title: str, number: str = "", muted: bool = False) -> QTreeWidgetItem:
+        item = QTreeWidgetItem([number, "", title])
+        item.setToolTip(ITEM, title)
         font = QFont()  # only bold: the rest is the table's
         font.setBold(True)
+        item.setFont(NUMBER, font)
         item.setFont(ITEM, font)
         if muted:
             item.setForeground(ITEM, self.palette().color(QPalette.ColorRole.PlaceholderText))
@@ -234,6 +242,8 @@ class BudgetPanel(QDockWidget):
             amount = register.cost_text(row.amount, row.currency)
         item = QTreeWidgetItem(
             [
+                row.number,
+                row.code,
                 row.item,
                 row.model,
                 row.material,
@@ -253,7 +263,7 @@ class BudgetPanel(QDockWidget):
         self, title: str, code: str, amount: str, register: CurrencyRegister | None
     ) -> QTreeWidgetItem:
         text = register.cost_text(amount, code) if register is not None else amount
-        item = QTreeWidgetItem([title, *[""] * (AMOUNT - 1), text])
+        item = QTreeWidgetItem(["", "", title, *[""] * (AMOUNT - ITEM - 1), text])
         font = QFont()  # only bold: the rest is the table's
         font.setBold(True)
         item.setFont(ITEM, font)

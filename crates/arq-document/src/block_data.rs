@@ -1,6 +1,7 @@
-//! Block data for budgets (ADR 0027): a block definition's category,
-//! subcategory, type, model, material, supplier and cost (ADR 0060 D6), and
-//! the drawing's register of currencies the costs use. Both live in the DWG as XRECORDs: the data in the block
+//! Block data for budgets (ADR 0027): a block definition's code, its
+//! mark in the drawing (D9), its category, subcategory, type, model,
+//! material, supplier and cost (ADR 0060 D6), and the drawing's register of
+//! currencies the costs use. Both live in the DWG as XRECORDs: the data in the block
 //! record's extension dictionary, the register in the drawing's root
 //! dictionary. Each XRECORD holds a format version, then name–value pairs;
 //! pairs a version does not know are kept when it rewrites one.
@@ -89,6 +90,9 @@ impl Money {
 /// is optional, empty when not given.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BlockData {
+    /// Its code, the block's mark in the drawing (`P1`): no other block has
+    /// it, ignoring case (ADR 0027 D9).
+    pub code: String,
     /// Its category, free text: the first of the hierarchy category,
     /// subcategory, type (ADR 0060 D6).
     pub category: String,
@@ -108,7 +112,8 @@ pub struct BlockData {
 
 impl BlockData {
     /// The names its fields are kept by, in order.
-    const NAMES: [&str; 8] = [
+    const NAMES: [&str; 9] = [
+        "code",
         "category",
         "subcategory",
         "type",
@@ -120,8 +125,9 @@ impl BlockData {
     ];
 
     /// Its texts, each with the name it is kept by, in order.
-    fn texts(&self) -> [(&'static str, &str); 6] {
+    fn texts(&self) -> [(&'static str, &str); 7] {
         [
+            ("code", &self.code),
             ("category", &self.category),
             ("subcategory", &self.subcategory),
             ("type", &self.kind),
@@ -269,6 +275,7 @@ impl Document {
             }
         };
         let data = BlockData {
+            code: field("code"),
             category: field("category"),
             subcategory: field("subcategory"),
             kind: field("type"),
@@ -290,13 +297,24 @@ impl Document {
     }
 
     /// Sets block `name`'s data, found ignoring case; empty data removes
-    /// it. The texts are one line of at most 255 characters; a cost is in
-    /// an active currency of the register, with its decimals. Returns the
-    /// block's name as the drawing spells it.
+    /// it. The texts are one line of at most 255 characters; a code is no
+    /// other block's (one the block already had stays, as another program
+    /// may have repeated it); a cost is in an active currency of the
+    /// register, with its decimals. Returns the block's name as the drawing
+    /// spells it.
     pub fn set_block_data(&mut self, name: &str, data: &BlockData) -> DocumentResult<String> {
         let block = self.data_block(name)?;
         for (field, text) in data.texts() {
             check_text(field, text)?;
+        }
+        let had = self.block_data(&block).ok().flatten().unwrap_or_default();
+        if !same_code(&had.code, &data.code)
+            && let Some(owner) = self.code_owner(&data.code, &block)
+        {
+            return Err(DocumentError::InvalidBlockData(format!(
+                "code {} is already block {owner}'s",
+                data.code.trim()
+            )));
         }
         if let Some(cost) = &data.cost {
             let currencies = self.currencies()?;
@@ -328,6 +346,18 @@ impl Document {
         self.note_block(&block);
         self.write_block_data(&block, data);
         Ok(block)
+    }
+
+    /// The block other than `but` whose code is `code`, ignoring case, if
+    /// there is one; none has an empty code.
+    pub(crate) fn code_owner(&self, code: &str, but: &str) -> Option<String> {
+        if code.trim().is_empty() {
+            return None;
+        }
+        self.blocks_data()
+            .into_iter()
+            .find(|(name, data)| !name.eq_ignore_ascii_case(but) && same_code(&data.code, code))
+            .map(|(name, _)| name)
     }
 
     /// The drawing's currency register; US dollars alone when it has none.
@@ -617,6 +647,11 @@ impl Document {
                 format: None,
             })
     }
+}
+
+/// Whether two codes are one, ignoring case and the spaces around them.
+fn same_code(a: &str, b: &str) -> bool {
+    a.trim().to_lowercase() == b.trim().to_lowercase()
 }
 
 fn unreadable(what: String) -> DocumentError {

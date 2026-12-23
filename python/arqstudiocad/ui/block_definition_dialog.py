@@ -1,9 +1,9 @@
 """The Block Definition dialog (ADR 0023 D2a), as AutoCAD's and progeCAD's:
-the block's name and description, its base point, the objects and what
-happens to them, its behavior and units, and an optional Budget data
-section, folded by default (ADR 0027 step 4b). BLOCK shows it; it closes
-to pick the base point, select objects or edit the currencies, and BLOCK
-opens it again with what it held. Annotative waits for annotation scales
+the block's code (ADR 0027 D9), name and description, its base point, the
+objects and what happens to them, its behavior and units, and an optional
+Budget data section, folded by default (ADR 0027 step 4b). BLOCK shows it;
+it closes to pick the base point, select objects or edit the currencies, and
+BLOCK opens it again with what it held. Annotative waits for annotation scales
 (phase 04)."""
 
 from PySide6.QtCore import Qt
@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from arqstudiocad.block_codes import code_problem, held_data, without_code
 from arqstudiocad.commands import BlockDefinitionState, BlockDialogAction, BlockObjectsChoice
 from arqstudiocad.core import CadBlockData, CadDocument
 from arqstudiocad.i18n import tr
@@ -133,7 +134,8 @@ class BlockDefinitionDialog(QDialog):
         # Budget data (ADR 0027 step 4b): optional, folded unless it holds
         # something or was unfolded before the dialog closed to pick.
         self._data = state.data
-        self.data_fields = BlockDataFields(document, state.data)
+        self.data_fields = BlockDataFields(document, state.data, with_code=False)
+        self.code = self.data_fields.code
         self.data_fields.changed.connect(self._check)
         self.edit_currencies = QPushButton(tr("Currencies…"))
         self.edit_currencies.clicked.connect(lambda: self._close_for("currencies"))
@@ -151,7 +153,7 @@ class BlockDefinitionDialog(QDialog):
         self.data_toggle.setCheckable(True)
         self.data_toggle.setAutoRaise(True)
         self.data_toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.data_toggle.setChecked(state.data_shown or state.data != CadBlockData())
+        self.data_toggle.setChecked(state.data_shown or without_code(state.data) != CadBlockData())
         self.data_toggle.toggled.connect(lambda _on: self._fold())
         self._fold()
 
@@ -173,6 +175,7 @@ class BlockDefinitionDialog(QDialog):
         self.buttons.rejected.connect(self.reject)
 
         names = QFormLayout()
+        names.addRow(tr("Code:"), self.code)
         names.addRow(tr("Name:"), self.name)
         names.addRow(tr("Description:"), self.description)
         groups = QGridLayout()
@@ -192,6 +195,8 @@ class BlockDefinitionDialog(QDialog):
         layout.addLayout(bottom)
         for box in (self.base_on_screen, self.objects_on_screen):
             box.toggled.connect(self._check)
+        # The code is optional: typing starts at the name, as before it.
+        self.name.setFocus()
         self._check()
 
     def _coordinate(self, value: float) -> QDoubleSpinBox:
@@ -224,7 +229,7 @@ class BlockDefinitionDialog(QDialog):
             units=int(self.units.currentData()),
             open_editor=self.open_editor.isChecked(),
             # What cannot be written yet keeps the data it had.
-            data=self.data_fields.data() or self._data,
+            data=self.data_fields.data() or self._data.with_code(self.code.text().strip()),
             data_shown=self.data_toggle.isChecked(),
         )
 
@@ -241,6 +246,11 @@ class BlockDefinitionDialog(QDialog):
         self.data_toggle.setArrowType(Qt.ArrowType.DownArrow if shown else Qt.ArrowType.RightArrow)
         self.adjustSize()
 
+    def _existing(self) -> str:
+        """The drawing's block the name typed is, or empty."""
+        name = self.name.currentText().strip().casefold()
+        return next((n for n in self.document.block_names if n.casefold() == name), "")
+
     def problem(self) -> str | None:
         """Why OK cannot make the block yet; None when it can."""
         name = self.name.currentText().strip()
@@ -255,6 +265,9 @@ class BlockDefinitionDialog(QDialog):
             return tr("{name} is a dynamic block: it cannot be redefined yet.", name=taken)
         if not self.ids and not self.objects_on_screen.isChecked():
             return tr("No objects are selected.")
+        code = code_problem(self.document, self.code.text(), name)
+        if code:
+            return code
         data = self.data_fields.problem()
         if data:
             return tr("Budget data: {problem}", problem=data)
@@ -263,6 +276,8 @@ class BlockDefinitionDialog(QDialog):
     def _check(self) -> None:
         """The objects' count, the coordinates and pick buttons as on
         screen says, and whether OK can go on."""
+        # A block redefined keeps its code unless given another.
+        self.code.setPlaceholderText(held_data(self.document, self._existing()).code)
         on_screen = self.base_on_screen.isChecked()
         for widget in (self.pick_point, self.base_x, self.base_y):
             widget.setEnabled(not on_screen)

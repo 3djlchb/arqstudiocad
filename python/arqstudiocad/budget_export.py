@@ -7,6 +7,9 @@ accents. Amounts are written with their currency's decimal separator and no
 thousands separator; the field separator is a semicolon when the drawing's
 decimal separator is a comma, as spreadsheets in those languages expect.
 
+The item numbers are text, as 1.10 is not 1.1: Excel keeps them so; a
+spreadsheet opening the CSV may read them as numbers or dates.
+
 Excel needs openpyxl, imported only here and only when exporting: without
 it, Excel export says so and CSV still works. Amounts are numbers with a
 number format showing their currency's symbol and decimals; subtotals and
@@ -39,7 +42,9 @@ class Line:
     """One line of the exported budget: a category or subcategory heading, a
     block, a subtotal, the Without cost heading or a total. Amounts are
     decimal text in ``currency``; ``level`` is how deep the panel's tree
-    holds it, which Excel shows as an indent."""
+    holds it, which Excel shows as an indent; ``number`` its place in the
+    budget; ``block`` the name of the block a row counts, which ties it to
+    its data and is not written."""
 
     kind: Kind
     item: str
@@ -52,11 +57,16 @@ class Line:
     amount: str | None = None
     currency: str = ""
     level: int = 0
+    code: str = ""
+    number: str = ""
+    block: str = ""
 
 
 def headers() -> list[str]:
     """The columns, as the Budget panel names them, then Currency."""
     return [
+        tr("No."),
+        tr("Code"),
         tr("Item"),
         tr("Model"),
         tr("Material"),
@@ -77,10 +87,10 @@ def budget_lines(budget: Budget) -> list[Line]:
 def _lines(budget: Budget) -> Iterator[Line]:
     for group in budget.groups:
         title = group.category or tr("No category")
-        yield Line("category", title)
+        yield Line("category", title, number=group.number)
         for subgroup in group.subgroups:
             name = subgroup.subcategory or tr("No subcategory")
-            yield Line("subcategory", name, level=1)
+            yield Line("subcategory", name, level=1, number=subgroup.number)
             for row in subgroup.rows:
                 yield _item(row, 2)
             yield from _subtotals(name, subgroup.subtotals, 2)
@@ -115,6 +125,9 @@ def _item(row: BudgetRow, level: int) -> Line:
         row.amount,
         row.currency or "",
         level,
+        row.code,
+        row.number,
+        row.block,
     )
 
 
@@ -147,6 +160,8 @@ def export_csv(budget: Budget, path: Path) -> None:
         for line in budget_lines(budget):
             writer.writerow(
                 [
+                    line.number,
+                    line.code,
                     line.item,
                     line.model,
                     line.material,
@@ -194,6 +209,8 @@ def export_xlsx(budget: Budget, path: Path) -> None:
     for line in budget_lines(budget):
         sheet.append(
             [
+                line.number or None,
+                line.code or None,
                 line.item,
                 line.model or None,
                 line.material or None,
@@ -206,17 +223,19 @@ def export_xlsx(budget: Budget, path: Path) -> None:
             ]
         )
         row = sheet.max_row
-        for column, text in ((7, line.cost), (8, line.amount)):
+        for column, text in ((9, line.cost), (10, line.amount)):
             if text is not None:
                 sheet.cell(row, column).number_format = number_format(
                     budget.register, line.currency, text
                 )
         if line.level:
-            sheet.cell(row, 1).alignment = Alignment(indent=line.level)
+            sheet.cell(row, 3).alignment = Alignment(indent=line.level)
         if line.kind != "item":
             for cell in sheet[row]:
                 cell.font = bold
-    for letter, width in zip("ABCDEFGHI", (40, 18, 18, 18, 8, 10, 16, 18, 10), strict=True):
+    for letter, width in zip(
+        "ABCDEFGHIJK", (8, 10, 40, 18, 18, 18, 8, 10, 16, 18, 10), strict=True
+    ):
         sheet.column_dimensions[letter].width = width
     sheet.freeze_panes = "A2"
     workbook.save(path)

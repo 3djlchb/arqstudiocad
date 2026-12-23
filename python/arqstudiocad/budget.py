@@ -2,26 +2,29 @@
 space times its unit cost, grouped by category and, within it, by
 subcategory (ADR 0060 D6), with subtotals and totals per currency, never
 added across currencies. Blocks placed without a cost are listed apart and
-never summed.
+never summed. Its lines are numbered as they stand: 1 a category, 1.1 a
+subcategory, 1.1.1 a block (maintainer, 2026-12-23).
 
 This module reads the document and builds the budget; the Budget panel
 shows it and the export writes it.
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import Literal
 
 from arqstudiocad.core import CadBlockData, CadDocument
 from arqstudiocad.currencies import CurrencyRegister, register_of
+from arqstudiocad.i18n import natural_key
 
 
 @dataclass(frozen=True)
 class BudgetRow:
     """One block of the budget. ``item`` is its type, or its name when it
-    has none; ``cost`` and ``amount`` are decimal text in ``currency``, or
-    None for a block without a cost."""
+    has none; ``code`` its mark in the drawing (ADR 0027 D9); ``number`` its
+    place in the budget, none without a cost; ``cost`` and ``amount`` are
+    decimal text in ``currency``, or None for a block without a cost."""
 
     block: str
     item: str
@@ -32,6 +35,8 @@ class BudgetRow:
     cost: str | None = None
     currency: str | None = None
     amount: str | None = None
+    code: str = ""
+    number: str = ""
 
 
 @dataclass(frozen=True)
@@ -42,6 +47,7 @@ class BudgetSubgroup:
     subcategory: str
     rows: list[BudgetRow]
     subtotals: dict[str, str]
+    number: str = ""
 
 
 @dataclass(frozen=True)
@@ -56,6 +62,7 @@ class BudgetGroup:
     rows: list[BudgetRow]
     subtotals: dict[str, str]
     subgroups: list[BudgetSubgroup] = field(default_factory=list)
+    number: str = ""
 
 
 @dataclass(frozen=True)
@@ -97,15 +104,20 @@ def budget_of(document: CadDocument, entity_ids: Sequence[int] | None = None) ->
         row = _row(block, found, quantity, amount)
         priced.setdefault(found.category.strip().casefold(), []).append(row)
     groups = [
-        _group(rows, data, register)
-        for _, rows in sorted(priced.items(), key=lambda pair: _name_order(pair[0]))
+        _group(str(place), rows, data, register)
+        for place, (_, rows) in enumerate(
+            sorted(priced.items(), key=lambda pair: _name_order(pair[0])), 1
+        )
     ]
     every = [row for group in groups for row in group.rows]
     return Budget(groups, sorted(without_cost, key=_order), _sums(register, every), register)
 
 
 def _group(
-    rows: list[BudgetRow], data: dict[str, CadBlockData], register: CurrencyRegister
+    number: str,
+    rows: list[BudgetRow],
+    data: dict[str, CadBlockData],
+    register: CurrencyRegister,
 ) -> BudgetGroup:
     """The category of ``rows``, by subcategory when any of them has one."""
     category = _spelling(rows, data, "category")
@@ -113,15 +125,20 @@ def _group(
     for row in rows:
         parts.setdefault(data[row.block].subcategory.strip().casefold(), []).append(row)
     if not any(parts):
-        return BudgetGroup(category, sorted(rows, key=_order), _sums(register, rows))
+        return BudgetGroup(category, _ordered(rows, number), _sums(register, rows), number=number)
     subgroups = [
         BudgetSubgroup(
-            _spelling(part, data, "subcategory"), sorted(part, key=_order), _sums(register, part)
+            _spelling(part, data, "subcategory"),
+            _ordered(part, f"{number}.{place}"),
+            _sums(register, part),
+            f"{number}.{place}",
         )
-        for _, part in sorted(parts.items(), key=lambda pair: _name_order(pair[0]))
+        for place, (_, part) in enumerate(
+            sorted(parts.items(), key=lambda pair: _name_order(pair[0])), 1
+        )
     ]
     shown = [row for subgroup in subgroups for row in subgroup.rows]
-    return BudgetGroup(category, shown, _sums(register, rows), subgroups)
+    return BudgetGroup(category, shown, _sums(register, rows), subgroups, number)
 
 
 def _row(block: str, data: CadBlockData, quantity: int, amount: str | None = None) -> BudgetRow:
@@ -135,6 +152,7 @@ def _row(block: str, data: CadBlockData, quantity: int, amount: str | None = Non
         cost=data.cost,
         currency=data.currency,
         amount=amount,
+        code=data.code.strip(),
     )
 
 
@@ -168,9 +186,18 @@ def _sums(register: CurrencyRegister, rows: list[BudgetRow]) -> dict[str, str]:
     return {code: _text(sums[code], decimals[code]) for code in codes}
 
 
-def _order(row: BudgetRow) -> tuple[str, str]:
-    """Rows by type, then by block name, ignoring case."""
-    return (row.item.casefold(), row.block.casefold())
+def _order(row: BudgetRow) -> tuple[str, bool, list[tuple[int, float, str]], str]:
+    """Rows by type, then by code, P2 before P10 and those without one last,
+    then by block name, ignoring case."""
+    return (row.item.casefold(), not row.code, natural_key(row.code), row.block.casefold())
+
+
+def _ordered(rows: list[BudgetRow], number: str) -> list[BudgetRow]:
+    """``rows`` in order, numbered under their heading's ``number``."""
+    return [
+        replace(row, number=f"{number}.{place}")
+        for place, row in enumerate(sorted(rows, key=_order), 1)
+    ]
 
 
 def _name_order(name: str) -> tuple[bool, str]:

@@ -120,6 +120,7 @@ def test_the_dialog_edits_subcategory_and_model(qtbot: QtBot) -> None:
         if (item := shown.fields.form.itemAt(row, QFormLayout.ItemRole.LabelRole)) is not None
     ]
     assert labels == [
+        "Code",
         "Category",
         "Subcategory",
         "Type",
@@ -127,7 +128,7 @@ def test_the_dialog_edits_subcategory_and_model(qtbot: QtBot) -> None:
         "Material",
         "Supplier",
         "Cost",
-    ], "as ADR 0060 D6 orders them"
+    ], "the code (ADR 0027 D9), then as ADR 0060 D6 orders them"
     assert (shown.subcategory.currentText(), shown.model.text()) == ("Mesas", "N-180")
     assert shown.data() == before
     shown.subcategory.setCurrentText(" Comedor ")
@@ -290,6 +291,8 @@ def test_blockdata_cancelled_unchanged_or_refused_changes_nothing() -> None:
 def test_dash_blockdata_asks_each_field() -> None:
     h, _placed = harness()
     h.run("-BLOCKDATA", "N", "MESA")
+    assert h.prompt().text == "Code:"
+    h.run("M1")
     assert h.prompt().text == "Category <Mobiliario>:"
     h.run("")  # keep
     assert h.prompt().text == "Subcategory:"
@@ -305,6 +308,7 @@ def test_dash_blockdata_asks_each_field() -> None:
     assert h.messages()[-1] == "1250.50 is not an amount: write it as 1.250,50."
     h.run("2.000")
     assert h.document.block_data("MESA") == CadBlockData(
+        code="M1",
         category="Mobiliario",
         subcategory="Mesas",
         type="Comedor",
@@ -313,14 +317,14 @@ def test_dash_blockdata_asks_each_field() -> None:
         currency="PEN",
     )
     assert h.new_steps() == ["BLOCKDATA"]
-    h.run("-BLOCKDATA", "N", "MESA", "", ".", "", ".", "", "", "USD", ".")
+    h.run("-BLOCKDATA", "N", "MESA", ".", "", ".", "", ".", "", "", "USD", ".")
     assert h.document.block_data("MESA") == CadBlockData(category="Mobiliario", type="Comedor")
 
 
 def test_without_an_interface_blockdata_asks_and_in_spanish() -> None:
     h, placed = harness()
     h.session.select(h.document, [placed[1]])
-    h.run("BLOCKDATA", "", "", "", "", "", "Maderera", "", "80")
+    h.run("BLOCKDATA", "", "", "", "", "", "", "Maderera", "", "80")
     assert h.document.block_data("SILLA") == CadBlockData(
         category="mobiliario", type="Silla", supplier="Maderera", cost="80.00", currency="USD"
     )
