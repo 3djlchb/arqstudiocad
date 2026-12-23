@@ -2730,6 +2730,17 @@ impl CadDocument {
         self.change(|cad| cad.set_entity_linetype_scale(&entity_ids, scale))
     }
 
+    /// Sets the entities' own lineweight (CHPROP): `ByLayer`, `ByBlock`,
+    /// `Default` or an AutoCAD standard value (`"0.25 mm"`). Anything else,
+    /// or an entity on a locked layer, changes nothing.
+    fn set_entity_lineweight(
+        &self,
+        entity_ids: Vec<EntityId>,
+        value: &str,
+    ) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.set_entity_lineweight(&entity_ids, value))
+    }
+
     /// The names of the drawing's named views of model space (ADR 0051),
     /// by name, ignoring case.
     fn named_views(&self) -> PyResult<Vec<String>> {

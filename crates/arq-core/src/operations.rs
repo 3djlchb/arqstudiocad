@@ -1537,6 +1537,15 @@ impl CadDocument {
         })
     }
 
+    /// Sets the entities' own lineweight (ByLayer, ByBlock, Default or a
+    /// standard one, `"0.25 mm"`) in one undo step; nothing changes if any
+    /// is locked or the value is not one of those (ADR 0060 D2).
+    pub fn set_entity_lineweight(&mut self, ids: &[EntityId], value: &str) -> CadResult<ChangeSet> {
+        self.edit_entities("CHPROP", ids, |doc, e| {
+            Ok(doc.set_entity_lineweight(e.id(), value)?)
+        })
+    }
+
     /// Runs `edit` on each distinct entity of `ids` in one transaction,
     /// after checking it exists and is not on a locked layer.
     fn edit_entities(

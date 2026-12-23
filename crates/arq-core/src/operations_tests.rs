@@ -3346,6 +3346,48 @@ fn an_entitys_linetype_and_its_scale_are_set_in_one_undo_step() {
 }
 
 #[test]
+fn an_entitys_own_lineweight_is_set_in_one_undo_step() {
+    let mut cad = CadDocument::new();
+    let (a, _) = cad.add_line(p(0.0, 0.0), p(1.0, 0.0)).unwrap();
+    let (b, _) = cad.add_line(p(0.0, 1.0), p(1.0, 1.0)).unwrap();
+    let weight = |cad: &CadDocument, id| {
+        let e = cad.document().entity(id).unwrap();
+        e.lineweight().to_owned()
+    };
+    assert_eq!(weight(&cad, a), "ByLayer");
+    let changes = cad.set_entity_lineweight(&[a, b], "0.50 mm").unwrap();
+    assert_eq!(changes.modified().len(), 2);
+    for value in ["ByBlock", "Default", "0.00 mm", "2.11 mm", "ByLayer"] {
+        cad.set_entity_lineweight(&[a], value).unwrap();
+        assert_eq!(weight(&cad, a), value);
+        cad.undo().unwrap();
+        assert_eq!(weight(&cad, a), "0.50 mm", "one undo step");
+    }
+    // Not one of them: refused, nothing changed.
+    for wrong in [
+        "", "bylayer", "0.5 mm", "0.51 mm", "-0.25 mm", "50", "NaN mm",
+    ] {
+        assert!(
+            cad.set_entity_lineweight(&[a, b], wrong).is_err(),
+            "{wrong}"
+        );
+    }
+    assert_eq!(weight(&cad, b), "0.50 mm");
+    // What it has already changes nothing.
+    assert!(
+        cad.set_entity_lineweight(&[a, b], "0.50 mm")
+            .unwrap()
+            .is_empty()
+    );
+    // All or nothing: one on a locked layer protects them all.
+    let (locked, _) = cad.create_layer("Locked").unwrap();
+    cad.set_entity_layer(&[b], locked).unwrap();
+    cad.set_layer_locked(locked, true).unwrap();
+    assert!(cad.set_entity_lineweight(&[a, b], "0.25 mm").is_err());
+    assert_eq!(weight(&cad, a), "0.50 mm");
+}
+
+#[test]
 fn the_linetypes_in_use_are_a_layers_an_entitys_and_a_blocks_contents() {
     let mut cad = CadDocument::new();
     let definitions =

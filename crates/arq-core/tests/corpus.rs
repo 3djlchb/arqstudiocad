@@ -1331,6 +1331,12 @@ const EDITS: &[Edit] = &[
     },
     Edit {
         grouped: true,
+        name: "LINEWEIGHT",
+        // One of the 24 that hardly any drawing gives all its entities.
+        apply: |cad, es| done(cad.set_entity_lineweight(&ids(es, |_| true), "1.06 mm")),
+    },
+    Edit {
+        grouped: true,
         name: "MATCHPROP",
         apply: |cad, es| {
             let Some((source, targets)) = es.split_first() else {

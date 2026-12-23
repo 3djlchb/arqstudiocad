@@ -68,9 +68,8 @@ as AutoCAD's:
 - A value they all have already makes no undo step.
 - With objects selected, ByLayer's swatch in the color list is their
   layer's color.
-- **The lineweight list** shows the selected objects' lineweight, disabled:
-  changing it waits for `set_entity_lineweight` (D2, delivery 2). It is
-  then one method, `CurrentLineweightControl._give`.
+- **The lineweight list** showed the selected objects' lineweight, disabled,
+  until delivery 2 gave the core `set_entity_lineweight`.
 
 ### D2 — Lineweight in the core and in the Properties palette *(maintainer)*
 
@@ -82,6 +81,17 @@ as AutoCAD's:
 - The Properties palette's **Lineweight** cell becomes a dropdown with
   those values. It is shown blank when the objects differ, as the other
   cells.
+
+*Built, delivery 2 (2026-12-23):*
+- The value is written as layers show theirs (`"0.25 mm"`, exactly), and a
+  value the objects have already makes no undo step.
+- Where the objects differ the cell shows *Varies*, as the palette's other
+  cells do, not a blank.
+- A width a file holds that is none of the 24 is listed first, as it is;
+  once changed, only undoing brings it back.
+- The ribbon's lineweight list now changes the selected objects (D1). The
+  width shows on screen only with the lineweight display on (ADR 0047), as
+  AutoCAD's LWDISPLAY.
 
 ### D3 — The groups look as AutoCAD's *(maintainer)*
 
@@ -250,9 +260,9 @@ shows only the values of the one above it.
 Each delivery is its own pull request:
 1. **Ten rows:** D4, the helper and the test, for every dropdown.
 2. **Lineweight:** D2's core operation, its binding and stub, and the
-   Properties palette's dropdown.
+   Properties palette's dropdown. *Built.*
 3. **The lists follow the selection:** D1, and D3's new order. *Built
-   before delivery 2, the lineweight shown only.*
+   before delivery 2.*
 4. **Their look:** D3's samples, *Other…* and *Lineweight Settings…*,
    and the layer rows with their states.
 5. **The layer tools:** D3's commands, their icons (canvas review first)

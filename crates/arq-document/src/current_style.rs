@@ -25,6 +25,18 @@ fn usable_lineweight(weight: CodecLineWeight) -> Option<CodecLineWeight> {
     }
 }
 
+/// The lineweight an entity or CELWEIGHT takes from `value`: `ByLayer`,
+/// `ByBlock`, `Default` or an AutoCAD standard value as layers show it.
+pub(crate) fn own_lineweight(value: &str) -> DocumentResult<CodecLineWeight> {
+    match value {
+        "ByLayer" => Ok(CodecLineWeight::ByLayer),
+        "ByBlock" => Ok(CodecLineWeight::ByBlock),
+        _ => {
+            parse_lineweight(value).map_err(|_| DocumentError::InvalidLineWeight(value.to_owned()))
+        }
+    }
+}
+
 impl Document {
     /// A linetype name as an entity or CELTYPE may hold it: `ByLayer`,
     /// `ByBlock` or one loaded in the drawing, by any case, with its table
@@ -138,12 +150,7 @@ impl Document {
     /// `Default` or an AutoCAD standard value written as layers show it
     /// (`"0.25 mm"`); anything else changes nothing.
     pub fn set_current_lineweight(&mut self, value: &str) -> DocumentResult<()> {
-        let weight = match value {
-            "ByLayer" => CodecLineWeight::ByLayer,
-            "ByBlock" => CodecLineWeight::ByBlock,
-            _ => parse_lineweight(value)
-                .map_err(|_| DocumentError::InvalidLineWeight(value.to_owned()))?,
-        };
+        let weight = own_lineweight(value)?;
         if self.cad().header.current_line_weight == weight.value() {
             return Ok(());
         }

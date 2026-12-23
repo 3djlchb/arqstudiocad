@@ -9,6 +9,7 @@ use arq_geometry::{
     offset_polyline, offset_polyline_through, shared_vertex, trim_polyline,
 };
 
+use crate::current_style::own_lineweight;
 use crate::document::Document;
 use crate::drawing::Shape;
 use crate::entity::Color;
@@ -1713,6 +1714,28 @@ impl Document {
             .get_entity_mut(handle(id))
             .ok_or(DocumentError::EntityNotFound(id))?;
         e.common_mut().linetype_scale = scale;
+        self.sync_entity(id);
+        Ok(())
+    }
+
+    /// Sets entity `id`'s own lineweight: `ByLayer`, `ByBlock`, `Default` or
+    /// an AutoCAD standard value written as layers show it (`"0.25 mm"`).
+    pub fn set_entity_lineweight(&mut self, id: EntityId, value: &str) -> DocumentResult<()> {
+        let weight = own_lineweight(value)?;
+        let current = self
+            .cad()
+            .get_entity(handle(id))
+            .ok_or(DocumentError::EntityNotFound(id))?
+            .common()
+            .line_weight;
+        if current == weight {
+            return Ok(());
+        }
+        let e = self
+            .cad_mut()
+            .get_entity_mut(handle(id))
+            .ok_or(DocumentError::EntityNotFound(id))?;
+        e.common_mut().line_weight = weight;
         self.sync_entity(id);
         Ok(())
     }

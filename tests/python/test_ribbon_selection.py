@@ -210,16 +210,25 @@ def test_bylayer_is_shown_in_the_color_of_their_layer(window: MainWindow) -> Non
     assert (shown.red(), shown.green(), shown.blue()) == (255, 0, 0)
 
 
-def test_the_lineweight_waits_for_the_core(window: MainWindow) -> None:
+def test_the_lineweight_list_gives_theirs_and_leaves_the_current_one(window: MainWindow) -> None:
     document, session = drawing(window), window.session
     session.edit(document, lambda d: d.set_current_lineweight("0.50 mm"))
-    a = line(window)
+    a, b = line(window), line(window, 1.0)
     session.edit(document, lambda d: d.set_current_lineweight("ByLayer"))
     control = lineweight_control(window)
     session.select(document, [a])
-    assert control.currentText() == "0.50 mm" and not control.isEnabled()
-    session.edit(document, lambda d: d.set_entity_color([a], RED))
-    assert not control.isEnabled(), "still, after a change"
+    assert control.currentText() == "0.50 mm" and control.isEnabled()
+    session.select(document, [a, b])
+    steps = len(document.undo_history)
+    control.activated.emit(control.findData("0.25 mm"))
+    assert [e.lineweight for e in document.get_entities([a, b])] == ["0.25 mm"] * 2
+    assert len(document.undo_history) == steps + 1
+    assert control.currentText() == "0.25 mm"
+    assert document.current_lineweight == "ByLayer"
+    control.activated.emit(control.findData("0.25 mm"))
+    assert len(document.undo_history) == steps + 1, "they have it already"
+    session.edit(document, lambda d: d.set_entity_lineweight([a], "ByBlock"))
+    assert control.currentIndex() == -1, "they differ"
     session.clear_selection(document)
     assert control.currentText() == "ByLayer" and control.isEnabled()
 
