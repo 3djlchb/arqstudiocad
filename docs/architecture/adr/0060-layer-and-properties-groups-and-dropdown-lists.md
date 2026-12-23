@@ -141,12 +141,29 @@ as AutoCAD's:
   - `LAYCUR`: moves the objects selected to the current layer;
   - `LAYON` and `LAYTHW`: turn on and thaw every layer.
 
-  Each is one undo step. The Layers group shows six of them, `LAYOFF`,
-  `LAYISO`, `LAYFRZ`, `LAYLCK`, `LAYMCUR` and `LAYMCH`, as small buttons
-  in one row under the layer list, as wide as it *(maintainer,
-  2026-12-23; beside it before)*; the others are in the menu Format ›
-  Layer Tools with these, and reach the ribbon if it gets a slide-out
-  later. Their icons go through the icon review on the canvas first.
+  Each is one undo step. The Layers group shows them all as small
+  buttons in two rows under the layer list, as wide as it, what undoes a
+  tool under it *(maintainer, 2026-12-23; the first six beside the list
+  before)*; they are also in the menu Format › Layer Tools. Their icons
+  go through the icon review on the canvas first.
+
+*Built, delivery 5 (2026-12-23):*
+- `commands/layers.py`, with AutoCAD's names, in Spanish too. Objects
+  selected before the command are its answer.
+- `LAYOFF` and `LAYFRZ` go on picking until Enter, with *Undo* for the last
+  one; what they did before Esc stays. `LAYOFF` asks before turning off the
+  current layer; `LAYFRZ` refuses it.
+- `LAYISO` turns the other layers off, as this decision says; AutoCAD can
+  also lock and fade them (its Settings option), which is not offered. If the
+  current layer would be off, the first one kept becomes current, and
+  `LAYUNISO` brings it back unless the current layer was changed since.
+- `LAYMCH` takes the layer's name too (*Name*).
+- `RibbonGroup.in_row` names the buttons that stand side by side, six to a
+  row at most; a tool the user moves to another group stands there as any
+  small button.
+- The icons are proposal A of the canvas board, `LAYMCH`'s B; Unlock's
+  padlock opens to a side, since at 16 px it could not be told from Lock's.
+  A test measures how much of each pair overlaps.
 
 ### D4 — Every dropdown shows 10 rows *(maintainer)*
 
@@ -285,7 +302,7 @@ Each delivery is its own pull request:
 4. **Their look:** D3's samples, *Other…* and *Lineweight Settings…*,
    and the layer rows with their states. *Built.*
 5. **The layer tools:** D3's commands, their icons (canvas review first)
-   and their buttons.
+   and their buttons. *Built.*
 6. **The Predefined Lists tab:** D5.
 7. **Subcategory and Model:** D6's two new fields of the block data, in
    the core, its XRECORD, the dialogs and the budget's grouping.

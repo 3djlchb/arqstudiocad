@@ -1,11 +1,25 @@
 """The layer tools (ADR 0060 D3, delivery 5): each changes layers by the
-objects picked or selected, says what it did, and is one undo step."""
+objects picked or selected, says what it did, and is one undo step; their
+buttons under the layer list, their menu and their icons."""
+
+from collections.abc import Iterator
 
 import pytest
+from PySide6.QtCore import QPoint, QRectF, Qt
+from PySide6.QtGui import QImage, QPainter
+from PySide6.QtSvg import QSvgRenderer
+from PySide6.QtWidgets import QToolButton
+from pytestqt.qtbot import QtBot
+from ribbon_groups import ribbon_groups
 from test_trim import Harness
+from test_workspaces import make_window
 
 from arqstudiocad.events import CommandCancelled
 from arqstudiocad.i18n import set_language
+from arqstudiocad.ui.command_icons import home_icon_files
+from arqstudiocad.ui.main_window import MainWindow
+from arqstudiocad.ui.ribbon import ROW_HEIGHT, RibbonGroupWidget
+from arqstudiocad.workspaces import CAD, CURRENT_LAYER, LAYER_TOOLS, RibbonGroup, arranged_tab
 
 
 class Layers(Harness):
@@ -299,3 +313,113 @@ def test_their_names_in_spanish() -> None:
         assert h.on() == "0ABC"
     finally:
         set_language("en")
+
+
+# Their buttons, menu and icons
+
+
+@pytest.fixture
+def window(qtbot: QtBot) -> Iterator[MainWindow]:
+    window = make_window(qtbot)
+    window.resize(1600, 700)
+    window.show()
+    yield window
+    set_language("en")
+
+
+def layers_group(window: MainWindow) -> RibbonGroupWidget:
+    (group,) = [g for g in ribbon_groups(window) if g.group.name == "layers"]
+    return group
+
+
+def buttons(group: RibbonGroupWidget) -> dict[str, QToolButton]:
+    names = [name for name in group.group.commands if name != CURRENT_LAYER]
+    return dict(zip(names, group.buttons, strict=True))
+
+
+def test_they_stand_in_two_rows_under_the_layer_list(window: MainWindow) -> None:
+    group = layers_group(window)
+    shown = buttons(group)
+    places = {n: shown[n].mapTo(group, QPoint(0, 0)) for n in LAYER_TOOLS}
+    above, under = LAYER_TOOLS[:6], LAYER_TOOLS[6:]
+    control = group.controls[CURRENT_LAYER]
+    where = control.mapTo(group, QPoint(0, 0))
+    assert len({places[n].y() for n in above}) == len({places[n].y() for n in under}) == 1
+    first, second = places["LAYOFF"].y(), places["LAYON"].y()
+    assert where.y() + control.height() <= first and first + ROW_HEIGHT <= second
+    # As wide as the list, no wider, and what undoes a tool under it.
+    last = shown["LAYMCH"]
+    assert places["LAYOFF"].x() == where.x()
+    assert places["LAYMCH"].x() + last.width() == where.x() + control.width()
+    pairs = {
+        "LAYOFF": "LAYON",
+        "LAYISO": "LAYUNISO",
+        "LAYFRZ": "LAYTHW",
+        "LAYLCK": "LAYULK",
+        "LAYMCUR": "LAYCUR",
+    }
+    for tool, undone_by in pairs.items():
+        assert places[tool].x() == places[undone_by].x(), undone_by
+    # On the rows of the groups beside it.
+    (modify,) = [g for g in ribbon_groups(window) if g.group.name == "modify"]
+    rows = {b.mapTo(modify, QPoint(0, 0)).y() for b in modify.buttons}
+    assert {first, second} <= rows
+
+
+def test_a_button_runs_its_tool(window: MainWindow) -> None:
+    window.session.new_document()
+    buttons(layers_group(window))["LAYOFF"].click()
+    runner = window.runner
+    assert runner.active == "LAYOFF"
+    runner.cancel()
+
+
+def test_the_menu_has_them_all(window: MainWindow) -> None:
+    menu = window._layer_tools_menu
+    assert menu.title() == "Layer &Tools"
+    shown = [a.statusTip() for a in menu.actions() if not a.isSeparator()]
+    assert sorted(shown) == sorted(LAYER_TOOLS)
+    assert not menu.actions()[0].isSeparator() and len(menu.actions()) == 13
+    window.change_language("es")
+    assert menu.title() == "Herramien&tas de capa"
+
+
+def test_a_tool_moved_to_another_group_stands_alone_there() -> None:
+    home = CAD.ribbon[0]
+    left = tuple(n for n in LAYER_TOOLS if n != "LAYOFF")
+    tab = arranged_tab(
+        home, (("home_block", ("INSERT", "LAYOFF")), ("layers", ("LAYER", CURRENT_LAYER, *left)))
+    )
+    groups = {g.name: g for g in tab.groups}
+    assert groups["home_block"].rows() == [(("LAYOFF",), 1)]
+    assert groups["layers"].rows() == [(left[:6], 6), (left[6:], 6)]
+
+
+def test_only_those_that_follow_each_other_share_a_row() -> None:
+    group = RibbonGroup("g", lambda: "G", ("A", "B", "X", "C"), in_row=frozenset("ABC"))
+    assert group.rows() == [(("A", "B"), 2), (("C",), 1)]
+
+
+def drawn(name: str) -> set[tuple[int, int, bool]]:
+    """What ``name``'s 16 px icon inks, and where it does so in orange."""
+    image = QImage(16, 16, QImage.Format.Format_ARGB32)
+    image.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(image)
+    QSvgRenderer(str(home_icon_files(name, "dark")[16])).render(painter, QRectF(0, 0, 16, 16))
+    painter.end()
+    found = set()
+    for x in range(16):
+        for y in range(16):
+            color = image.pixelColor(x, y)
+            if color.alpha() > 100:
+                found.add((x, y, color.red() - color.blue() > 90))
+    return found
+
+
+def test_each_icon_is_told_from_the_others_at_16_px(qtbot: QtBot) -> None:
+    names = ("LAYER", *LAYER_TOOLS)
+    inks = {name: drawn(name) for name in names}
+    for i, one in enumerate(names):
+        for other in names[i + 1 :]:
+            shared = len(inks[one] & inks[other]) / len(inks[one] | inks[other])
+            assert shared < 0.75, (one, other, shared)

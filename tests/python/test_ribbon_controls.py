@@ -35,6 +35,7 @@ from arqstudiocad.workspaces import (
     CURRENT_LAYER,
     CURRENT_LINETYPE,
     CURRENT_LINEWEIGHT,
+    LAYER_TOOLS,
     VISUAL_STYLE,
     Discipline,
     RibbonGroup,
@@ -80,7 +81,7 @@ def entries(control: QComboBox) -> list[str]:
 def test_the_home_groups_name_the_controls_at_the_mockup_s_widths() -> None:
     home = CAD.ribbon[0]
     groups = {group.name: group for group in home.groups}
-    assert groups["layers"].commands == ("LAYER", CURRENT_LAYER)
+    assert groups["layers"].commands == ("LAYER", CURRENT_LAYER, *LAYER_TOOLS)
     assert groups["layers"].control_width(CURRENT_LAYER) == 210
     properties = groups["properties"]
     assert properties.commands == (
@@ -117,6 +118,18 @@ def test_a_group_refuses_a_control_it_cannot_show(
 ) -> None:
     with pytest.raises(ValueError, match=message):
         RibbonGroup("g", lambda: "G", commands, large=large, control_widths=widths)
+
+
+@pytest.mark.parametrize("name", ["ERASE", "LAYER", CURRENT_LAYER])
+def test_only_small_buttons_of_the_group_stand_side_by_side(name: str) -> None:
+    with pytest.raises(ValueError, match="is not a small button"):
+        RibbonGroup(
+            "g",
+            lambda: "G",
+            ("LAYER", CURRENT_LAYER, "LAYOFF"),
+            large=frozenset({"LAYER"}),
+            in_row=frozenset({"LAYOFF", name}),
+        )
 
 
 # The ribbon
