@@ -16,6 +16,7 @@ from arqstudiocad.i18n import set_language
 from arqstudiocad.ui.auto_hide import HOVER_DELAY_MS, AutoHide, PanelTitleBar, SideTab
 from arqstudiocad.ui.main_window import MainWindow
 from arqstudiocad.ui.panel_style import title_band_color
+from arqstudiocad.ui.ribbon import Ribbon
 
 RIGHT = Qt.DockWidgetArea.RightDockWidgetArea
 LEFT = Qt.DockWidgetArea.LeftDockWidgetArea
@@ -290,7 +291,26 @@ def test_the_open_panel_follows_the_window_size(qtbot: QtBot) -> None:
     overlay = pins(window).overlays[window.layers_panel]
     window.resize(1300, 800)
     qtbot.waitUntil(lambda: overlay.geometry().right() == drawing(window).right())
-    assert overlay.geometry().height() == drawing(window).height()
+    qtbot.waitUntil(lambda: overlay.geometry().height() == drawing(window).height())
+
+
+def test_the_open_panel_follows_the_drawing_in_a_window_that_stays(qtbot: QtBot) -> None:
+    """The ribbon folds, or loses its scroll bar: the drawing grows alone."""
+    window = make_window(qtbot)
+    title_bar(window).pin.click()
+    hover(qtbot, window, tab(window))
+    overlay = pins(window).overlays[window.layers_panel]
+    size, before = window.size(), drawing(window)
+    (shown,) = window.findChildren(Ribbon)
+    for folded in (True, False):
+        shown.set_folded(folded)
+        if folded:
+            qtbot.waitUntil(lambda: drawing(window) != before)
+        else:
+            qtbot.waitUntil(lambda: drawing(window) == before)
+        qtbot.waitUntil(lambda: overlay.geometry().top() == drawing(window).top())
+        assert overlay.geometry().bottom() == drawing(window).bottom()
+        assert window.size() == size
 
 
 def test_hover_events_reach_only_tabs(qtbot: QtBot) -> None:

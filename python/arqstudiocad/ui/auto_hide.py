@@ -357,6 +357,7 @@ _WATCHED = frozenset(
         QEvent.Type.Enter,
         QEvent.Type.Leave,
         QEvent.Type.Resize,
+        QEvent.Type.Move,
     }
 )
 
@@ -953,8 +954,14 @@ class AutoHide(QObject):
             # Back over a rolled-up panel: it rolls down at once.
             assert isinstance(watched, QDockWidget)
             self.roll_down(watched)
-        elif kind == QEvent.Type.Resize and watched is self._window and self.open is not None:
-            # The window has not placed the drawing yet: follow it after.
+        elif (
+            kind in (QEvent.Type.Resize, QEvent.Type.Move)
+            and self.open is not None
+            and (watched is self._window or watched is self._window.centralWidget())
+        ):
+            # The drawing also moves in a window that stays: the ribbon
+            # folds, or its scroll bar goes. The window may not have placed
+            # it yet: follow it after.
             QTimer.singleShot(0, self._follow_window)
         elif (
             kind == QEvent.Type.MouseButtonPress

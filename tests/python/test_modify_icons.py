@@ -152,13 +152,13 @@ def _ink(path: Path) -> list[float]:
     return [image.pixelColor(x, y).alphaF() for y in range(16) for x in range(16)]
 
 
-@pytest.mark.parametrize("pair", [("BREAK", "JOIN"), ("MOVE", "COPY")])
+@pytest.mark.parametrize("pair", [("BREAK", "JOIN"), ("MOVE", "COPY"), ("FILLET", "CHAMFER")])
 def test_the_pairs_once_alike_are_told_apart_by_their_shape(
     qtbot: QtBot, pair: tuple[str, str]
 ) -> None:
     """Small icons show no name (ADR 0067 D4): at 16 px the two drawings
-    share less than half of what they cover. The first ones shared 0.55
-    and 0.79."""
+    share less than half of what they cover. The first ones shared 0.55,
+    0.79 and 0.76."""
     for theme in THEMES:
         one, other = (_ink(modify_icon_files(command, theme)[16]) for command in pair)
         shared = sum(map(min, one, other)) / sum(map(max, one, other))

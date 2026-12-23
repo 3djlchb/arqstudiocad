@@ -10,7 +10,6 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
     QLineEdit,
-    QMenu,
     QPushButton,
     QToolBar,
     QToolButton,
@@ -29,17 +28,16 @@ from arqstudiocad.ui.command_help import (
     help_key,
     help_names,
     help_texts,
-    set_help_key,
 )
 from arqstudiocad.ui.help_popup import (
     Explained,
     HelpPopup,
     Side,
     explain,
-    explain_menu,
     help_popups,
     place,
 )
+from arqstudiocad.ui.ribbon import IconList
 from arqstudiocad.ui.ribbon_controls import TextHeightControl
 from arqstudiocad.ui.view_cube import button_tips
 from arqstudiocad.ui.viewport import NAVIGATION_HELP, Viewport
@@ -240,27 +238,26 @@ def test_its_place_is_beside_and_inside_the_screen() -> None:
     assert place(size, QRect(-20, 300, 20, 20), Side.BELOW, left) == QPoint(-200, 326)
 
 
-def test_a_list_s_rows_show_theirs_beside_it(qtbot: QtBot) -> None:
-    menu = QMenu()
-    qtbot.addWidget(menu)
-    line, plain = menu.addAction("Line"), menu.addAction("Without text")
-    set_help_key(line, "LINE")
-    explain_menu(menu)
-    menu.popup(QPoint(50, 50))
-    menu.hovered.emit(line)
-    popup = shown(qtbot)
-    assert popup.text.text() == help_texts()["LINE"]
-    assert popup.x() >= menu.x() + menu.width(), "never over the list"
-    menu.hovered.emit(plain)
-    assert help_popups().popup is None
-    menu.hovered.emit(line)
-    shown(qtbot)
-    menu.close()
-    assert help_popups().popup is None
-
-
-def rows_with_help(menu: QMenu) -> list[QAction]:
-    return [a for a in menu.actions() if not a.isSeparator()]
+def test_a_list_s_icons_show_theirs_clear_of_the_list(qtbot: QtBot) -> None:
+    """Beside a large button's list, whose rows have names; under a small
+    one's, a row of icons."""
+    actions = {name: QAction(name) for name in ("LINE", "CIRCLE")}
+    owner = QWidget()
+    qtbot.addWidget(owner)
+    for large in (True, False):
+        menu = IconList(actions, large, owner)
+        menu.popup(QPoint(50, 50))
+        second = menu.buttons[1]
+        enter(second)
+        popup = shown(qtbot)
+        assert popup.text.text() == help_texts()["CIRCLE"]
+        if large:
+            assert popup.x() >= menu.x() + menu.width()
+        else:
+            assert popup.y() >= menu.y() + menu.height()
+            assert popup.x() == second.mapToGlobal(QPoint(0, 0)).x()
+        menu.close()
+        assert help_popups().popup is None
 
 
 def toolbar_buttons(bar: QToolBar) -> list[QWidget]:
@@ -271,7 +268,7 @@ def test_every_icon_of_every_place_has_its_text(qtbot: QtBot) -> None:
     """An icon is not finished without its text (ADR 0067 D3)."""
     window = make_window(qtbot)
     places: list[tuple[str, QWidget]] = []
-    lists: list[QMenu] = []
+    lists: list[IconList] = []
     for group in ribbon(window).groups:
         where = group.group.name
         places += [(where, button) for button in group.buttons]
@@ -282,11 +279,7 @@ def test_every_icon_of_every_place_has_its_text(qtbot: QtBot) -> None:
             group.name_panel.aboutToShow.emit()
             places += [(where, w) for w in group.name_panel.commands.values()]
             places += [(where, w) for w in group.name_panel.controls.values()]
-        lists += [
-            menu
-            for button in group.buttons
-            if (menu := button.menu()) is not None and button not in group._panel_buttons
-        ]
+        lists += [menu for button in group.buttons if isinstance(menu := button.menu(), IconList)]
     assert len(places) > 60 and len(lists) > 5
     places += [("quick access", w) for w in toolbar_buttons(window.quick_access)]
     switcher(window).show(None, "classic")
@@ -299,6 +292,10 @@ def test_every_icon_of_every_place_has_its_text(qtbot: QtBot) -> None:
     assert len(switches) == 10
     places += [("status bar", button) for button in switches]
     places.append(("tabs", window.start_page_button))
+    for menu in lists:
+        menu.aboutToShow.emit()
+        assert len(menu.buttons) == len(menu.items) > 1
+        places += [("list", button) for button in menu.buttons]
     for where, widget in places:
         found = explained(widget)
         assert len(found) == 1, (where, widget.objectName(), widget.accessibleName())
@@ -306,9 +303,6 @@ def test_every_icon_of_every_place_has_its_text(qtbot: QtBot) -> None:
         assert said is not None, (where, widget.objectName())
         assert said.name and said.text, (where, widget.objectName())
         assert widget.accessibleDescription() == said.text
-    for menu in lists:
-        for row in rows_with_help(menu):
-            assert help_for(help_key(row), row) is not None, row.text()
     assert set(NAVIGATION_HELP) == set(button_tips())
     assert set(NAVIGATION_HELP.values()) <= set(help_texts())
 
@@ -357,15 +351,14 @@ def test_a_button_that_remembers_explains_what_it_shows(qtbot: QtBot) -> None:
         (button, menu)
         for group in ribbon(window).groups
         for button in group.buttons
-        if (menu := button.menu()) is not None
+        if isinstance(menu := button.menu(), IconList)
         and any(d.remember and button.defaultAction() is not None for d in group.group.dropdowns)
     ]
     assert remembering
     button, menu = remembering[0]
-    other = next(a for a in menu.actions() if a is not button.defaultAction())
+    other = next(a for a in menu.items if a is not button.defaultAction())
     menu.popup(QPoint(0, 0))
-    other.trigger()
-    menu.close()
+    menu.buttons[menu.items.index(other)].click()
     assert button.defaultAction() is other
     said = explained(button)[0].source()
     assert said is not None and said.text == help_texts()[help_key(other)]

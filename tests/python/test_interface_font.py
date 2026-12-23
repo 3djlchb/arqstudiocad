@@ -45,7 +45,7 @@ from arqstudiocad.ui.options_dialog import (
     saved_options,
 )
 from arqstudiocad.ui.property_grid import PropertyGrid, Section
-from arqstudiocad.ui.ribbon import LARGE_HEIGHT, ROW_HEIGHT, LargeButton
+from arqstudiocad.ui.ribbon import LARGE_HEIGHT, ROW_HEIGHT, IconList, LargeButton
 from arqstudiocad.ui.view_cube import BAR_TOP, _label_font, bar_corner, under_cube
 from arqstudiocad.ui.viewport_menus import LayoutsPanel, ViewPanel
 
@@ -554,11 +554,14 @@ def test_the_windows_of_a_section(qtbot: QtBot, font: InterfaceFont) -> None:
     assert made.workspaces.discipline is not None
     built = made.workspaces.widgets(made.workspaces.discipline.name)
     assert built is not None and built.ribbon is not None and built.toolbars
-    menus = [b.menu() for b in built.ribbon.findChildren(QToolButton) if type(b.menu()) is QMenu]
+    menus = built.ribbon.findChildren(IconList)
     assert menus
     ribbon = section_font("ribbon").pointSizeF()
     for shown in (*menus, *built.toolbars, made.recent_popup, made.recent_popup.panel.search):
         assert of(shown) == ribbon, shown.objectName()
+    for menu in menus:
+        menu.aboutToShow.emit()
+        assert menu.buttons and {of(b) for b in menu.buttons} == {ribbon}
     for panel in (ViewPanel("top", made), LayoutsPanel(None, made)):
         labels = panel.findChildren(QLabel)
         assert labels and {of(w) for w in labels} == {section_font("menus").pointSizeF()}

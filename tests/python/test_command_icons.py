@@ -167,7 +167,7 @@ def test_the_draw_group_has_large_and_small_buttons_in_three_rows(window: MainWi
         button, at_row, at, span = _position(draw, command)
         assert (at_row, at, span) == (row, 4, 1), command
         assert button.iconSize() == QSize(SMALL_ICON, SMALL_ICON), command
-        assert button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonTextBesideIcon, command
+        assert button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly, command
         assert button.height() == ROW_HEIGHT, command
 
 
