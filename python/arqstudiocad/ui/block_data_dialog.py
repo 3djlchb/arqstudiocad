@@ -366,6 +366,19 @@ class BlockDataDialog(QDialog):
         self.resize(420, 0)
         self._show()
 
+    def go_to(self, field: str) -> None:
+        """Puts the cursor in ``field``, by its name in ``CadBlockData``,
+        with what it holds selected; on the dropdown of a closed list."""
+        fields = {"code": self.code, "cost": self.cost, **self.fields.editors}
+        editor = fields.get(field)
+        if editor is None:
+            return
+        line = editor if isinstance(editor, QLineEdit) else editor.lineEdit()
+        editor.setFocus()
+        if line is not None:
+            line.setFocus()
+            line.selectAll()
+
     def data(self) -> CadBlockData | None:
         """The data the fields hold, or None while one cannot be written."""
         return None if self._problem() else self.fields.data()
@@ -385,11 +398,13 @@ def edit_block_data(
     document: CadDocument,
     name: str,
     parent: QWidget | None = None,
+    field: str = "",
     open_lists: ListsOpener | None = None,
 ) -> CadBlockData | None:
-    """Shows the Block Data dialog for block ``name``; the data proposed, or
-    None if it was cancelled."""
+    """Shows the Block Data dialog for block ``name``, at ``field`` if one
+    is given; the data proposed, or None if it was cancelled."""
     dialog = BlockDataDialog(document, name, parent, open_lists)
+    dialog.go_to(field)
     if dialog.exec() != QDialog.DialogCode.Accepted:
         return None
     return dialog.data()

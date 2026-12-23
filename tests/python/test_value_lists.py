@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 )
 from pytestqt.qtbot import QtBot
 from test_block_data_editors import rows_of
+from test_block_tables import rows_of as table_rows
 from test_blocks import Harness, dialog_harness
 from test_workspaces import make_window
 from ui_fakes import QuietUi
@@ -24,6 +25,7 @@ from arqstudiocad.commands import BlockDefinitionState
 from arqstudiocad.core import (
     CadApplication,
     CadBlockData,
+    CadBlockTable,
     CadDocument,
     CadListValue,
     CadValueList,
@@ -130,6 +132,19 @@ def test_the_lists_are_the_drawings_and_undone_whole(document: CadDocument) -> N
     document.undo()
     assert document.value_lists == []
     assert material(document, "SILLA") == "cedro"
+
+
+def test_a_table_of_the_blocks_follows_a_value_renamed(document: CadDocument) -> None:
+    document.set_value_lists([woods()])
+    columns = [("name", "Name", 10.0), ("material", "Material", 10.0)]
+    table, _ = document.add_block_table((0, 0), CadBlockTable("Woods", columns, costless="with"))
+    before = table_rows(document, table)
+    assert ["MESA", "MDF"] in before
+    changes = document.set_value_lists(document.value_lists, [("material", "MDF", "Melamina")])
+    assert table in changes.modified
+    assert ["MESA", "Melamina"] in table_rows(document, table)
+    document.undo()
+    assert table_rows(document, table) == before, "in the same step"
 
 
 def test_what_the_core_refuses_changes_nothing(document: CadDocument) -> None:
@@ -610,6 +625,16 @@ def test_a_field_with_a_list_is_chosen_from_it(qtbot: QtBot, document: CadDocume
     assert ok(sofa) and data is not None and data.material == "Tela"
     sofa.clear_button.click()
     assert sofa.data() == CadBlockData()
+
+
+def test_a_closed_dropdown_takes_the_cursor(qtbot: QtBot, document: CadDocument) -> None:
+    document.set_value_lists([woods()])
+    dialog = dialog_of(qtbot, document, "MESA")
+    dialog.show()
+    dialog.go_to("material")
+    assert dialog.focusWidget() is combo(dialog, "material")
+    dialog.go_to("nothing")
+    assert dialog.focusWidget() is combo(dialog, "material")
 
 
 def test_a_required_field_is_chosen_with_the_rest(qtbot: QtBot, document: CadDocument) -> None:

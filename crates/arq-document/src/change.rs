@@ -8,7 +8,7 @@
 //! [`Document::undo_change`] and [`Document::redo_change`] move the document
 //! between both sides of a change.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc as Shared;
 
 use acadrust::document::EntityChangeRecorder;
@@ -232,7 +232,77 @@ impl Recording {
     }
 }
 
+/// What a change touched so far of what the tables made from the drawing's
+/// blocks show (ADR 0069 D9).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct BlocksTouched {
+    /// Which blocks are placed, how many times, or their data.
+    pub(crate) counts: bool,
+    /// What a block draws.
+    pub(crate) contents: bool,
+}
+
+impl BlocksTouched {
+    pub(crate) fn any(self) -> bool {
+        self.counts || self.contents
+    }
+}
+
 impl Document {
+    /// What the change being recorded touched so far of the blocks.
+    pub(crate) fn blocks_touched(&mut self) -> BlocksTouched {
+        self.take_touched();
+        let Some(rec) = &self.recording else {
+            return BlocksTouched::default();
+        };
+        let mut touched = BlocksTouched {
+            counts: rec.document || !rec.blocks.is_empty(),
+            contents: false,
+        };
+        let cad = self.cad();
+        // Whether each record is a block's, and not one a table or a
+        // dimension is drawn by, or model space or a layout.
+        let records: BTreeMap<Handle, Option<bool>> = cad
+            .block_records
+            .iter()
+            .map(|b| {
+                let space = b.is_model_space() || b.is_paper_space() || b.is_layout();
+                let own = ["*T", "*D"].iter().any(|prefix| {
+                    let head = b.name.get(..prefix.len());
+                    head.is_some_and(|head| head.eq_ignore_ascii_case(prefix))
+                });
+                (b.handle, (!own).then_some(!space))
+            })
+            .collect();
+        let mut seen = BTreeSet::new();
+        for (handle, before) in rec.taken.iter().filter(|(h, _)| seen.insert(*h)) {
+            let after = cad.get_entity(*handle);
+            let sides = [before.as_deref(), after];
+            // One in a block that is gone was drawn by a table that is too,
+            // or was in a block nothing placed.
+            let place = sides.into_iter().flatten().find_map(|e| {
+                let owner = e.common().owner_handle;
+                if owner.is_null() {
+                    Some(false) // model space, in old releases
+                } else {
+                    records.get(&owner).copied().flatten()
+                }
+            });
+            let Some(in_block) = place else {
+                continue;
+            };
+            touched.contents |= in_block;
+            let placed = |e: Option<&EntityType>| match e {
+                Some(EntityType::Insert(i)) => {
+                    Some((i.block_name.clone(), i.row_count, i.column_count))
+                }
+                _ => None,
+            };
+            touched.counts |= placed(sides[0]) != placed(sides[1]);
+        }
+        touched
+    }
+
     /// Whether a change is being recorded.
     pub fn is_recording(&self) -> bool {
         self.recording.is_some()

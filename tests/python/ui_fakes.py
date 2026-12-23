@@ -261,7 +261,9 @@ class QuietUi:
         )
         return self.currencies_answer
 
-    def edit_block_data(self, document: CadDocument, name: str) -> CadBlockData | None:
+    def edit_block_data(
+        self, document: CadDocument, name: str, field: str = ""
+    ) -> CadBlockData | None:
         self.block_data_shown.append(name)
         return self.block_data_answer
 

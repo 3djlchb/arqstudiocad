@@ -265,8 +265,12 @@ class QtUiServices:
     def edit_currencies(self, document: CadDocument) -> CurrencyRegister | None:
         return currencies_dialog.edit_currencies(document, self._parent)
 
-    def edit_block_data(self, document: CadDocument, name: str) -> CadBlockData | None:
-        return block_data_dialog.edit_block_data(document, name, self._parent, self._open_lists)
+    def edit_block_data(
+        self, document: CadDocument, name: str, field: str = ""
+    ) -> CadBlockData | None:
+        return block_data_dialog.edit_block_data(
+            document, name, self._parent, field, self._open_lists
+        )
 
     def _open_lists(self, field: str) -> bool:
         """The Custom Lists page, at the list a block data's field uses."""

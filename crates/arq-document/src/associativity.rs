@@ -254,12 +254,21 @@ impl Document {
         self.associativity = associativity;
     }
 
+    /// Makes what depends on what the change being recorded has touched
+    /// follow it, before the change ends (ADR 0056 D2): the dependents the
+    /// links name, then the tables made from the drawing's blocks (ADR 0069
+    /// D9).
+    pub fn regenerate_dependents(&mut self) -> DocumentResult<()> {
+        self.regenerate_links()?;
+        self.regenerate_block_tables()
+    }
+
     /// Regenerates the dependents of what the change being recorded has
     /// touched so far, in the graph's order, each once (ADR 0056 D2, D5):
     /// an evaluator's state written in place, a dependent whose reference
     /// is gone dissociated (D3). An evaluator's error is returned, for the
     /// caller to roll the whole change back.
-    pub fn regenerate_dependents(&mut self) -> DocumentResult<()> {
+    fn regenerate_links(&mut self) -> DocumentResult<()> {
         if self.associativity.is_idle() || self.recording.is_none() {
             return Ok(());
         }

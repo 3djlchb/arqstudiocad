@@ -540,6 +540,31 @@ made again.
   ones recorded. Then it stops being live and stays as it is: nothing the
   user wrote elsewhere is lost. Opening a drawing changes nothing.
 
+**Settled in delivery 4b:**
+
+- Insert Table offers the option with a list of the three templates. The
+  window's other groups are greyed: the template brings columns and rows. The
+  gear comes with the window it opens (4c).
+- The table is placed at a point, its lines following the cursor. It takes
+  the table style chosen.
+- A cell with no datum of its own, such as a heading, the quantity or the
+  picture, answers a double click with a message that says where it comes
+  from. Until 4c, a picture does not open the choice of a block.
+- It is live in model space and in a layout, not inside a block. Exploding
+  it leaves references of the blocks, which then count as any other.
+- A failure to make it again never stops the change that caused it: the
+  table stays as it was.
+- **DWG 2000.** The codec writes no table styles in a DWG 2000 that was not
+  read from one. Opened again, such a table is drawn from its block, is not
+  written in and is not live. Other versions keep it.
+- **Cost,** with 3000 references of 60 blocks and 20 000 lines, on the
+  development machine: a change that touches no block, or that moves one, costs
+  the same as without the table; one that places, erases or edits a block
+  takes 35 ms, against less than 1 ms. The reference machine is still to be
+  measured.
+- Rows added by hand between the blocks', and their amounts in the
+  subtotals, need rows inserted (delivery 5).
+
 ### D10 — Blocks in cells
 
 - A cell can hold a block of the drawing, as AutoCAD's: fitted to the cell,

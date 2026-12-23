@@ -16,7 +16,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use arq_core::{
-    BlockData, BlockDefinition, BlockObjects, CadApplication as CoreApplication,
+    BlockData, BlockDefinition, BlockObjects, BlockTableSpec, CadApplication as CoreApplication,
     CadChangeSet as ChangeSet, CadDocument as CoreDocument, CadError, ClashChoice, Currencies,
     DocumentId, EntityId, LayerId, LinetypeComplexContent, LinetypeComplexDefinition,
     LinetypeDefinition, LinetypeRotationMode, MatchSettings, Money, TableSpec, TableWindow,
@@ -27,6 +27,7 @@ use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
+use crate::block_tables::CadBlockTable;
 use crate::changes::{CadChangeSet, CadGroup};
 use crate::errors::IntoPy;
 use crate::grid_snap::CadGridSnap;
@@ -54,6 +55,24 @@ type SampledTable = (
     Vec<(FourNumbers, CadColor, i16)>,
     Vec<SampledCell>,
 );
+
+/// A cell's text in `block_table_sample`: `table_sample`'s, and what it says.
+type SaidCell = (&'static str, (f64, f64), u8, f64, f64, CadColor, String);
+/// What `block_table_sample` returns: `table_sample`'s, its texts with what
+/// they say, and the lines of the blocks in its cells.
+type SampledBlockTable = (
+    (f64, f64),
+    Vec<(FourNumbers, CadColor)>,
+    Vec<(FourNumbers, CadColor, i16)>,
+    Vec<SaidCell>,
+    Vec<(FourNumbers, CadColor)>,
+);
+
+/// Boxes or lines with their colors, for Python.
+fn colored(parts: Vec<([f64; 4], arq_core::Color)>) -> Vec<(FourNumbers, CadColor)> {
+    let given = |(at, color): ([f64; 4], _)| (at.into(), CadColor(color));
+    parts.into_iter().map(given).collect()
+}
 
 /// What Python calls a row's cell style.
 fn row_kind_name(kind: arq_core::RowKind) -> &'static str {
@@ -3099,7 +3118,6 @@ impl CadDocument {
             .read(|cad| cad.document().table_sample(&spec))?
             .map_err(CadError::from)
             .py()?;
-        let fills = sample.fills.into_iter();
         let lines = sample.lines.into_iter();
         let texts = sample.texts.into_iter().map(|t| {
             let kind = row_kind_name(t.kind);
@@ -3108,13 +3126,96 @@ impl CadDocument {
         });
         Ok((
             (sample.width, sample.height),
-            fills
-                .map(|(at, color)| (at.into(), CadColor(color)))
-                .collect(),
+            colored(sample.fills),
             lines
                 .map(|(at, color, weight)| (at.into(), CadColor(color), weight))
                 .collect(),
             texts.collect(),
+        ))
+    }
+
+    /// Makes a table from the drawing's blocks on the current layer (ADR
+    /// 0069 D9), its first corner at `insertion`, in table style `style` or
+    /// the current one. From then on it is laid again in every change to
+    /// what it shows. Returns its id.
+    #[pyo3(signature = (insertion, config, style = None))]
+    fn add_block_table(
+        &self,
+        insertion: PyPoint,
+        config: CadBlockTable,
+        style: Option<String>,
+    ) -> PyResult<(EntityId, CadChangeSet)> {
+        let spec = BlockTableSpec {
+            insertion: insertion.0,
+            style,
+            config: config.0,
+        };
+        self.create(|cad| cad.add_block_table(&spec))
+    }
+
+    /// How a table made from the drawing's blocks is made, its title,
+    /// headings and widths as they are now; None for any other.
+    fn block_table(&self, entity_id: EntityId) -> PyResult<Option<CadBlockTable>> {
+        let config = self.read(|cad| cad.document().block_table(entity_id))?;
+        Ok(config.map(CadBlockTable))
+    }
+
+    /// Configures a table made from the drawing's blocks; its columns keep
+    /// what was written in those that stay.
+    fn set_block_table(
+        &self,
+        entity_id: EntityId,
+        config: CadBlockTable,
+    ) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.set_block_table(entity_id, &config.0))
+    }
+
+    /// What a cell of a table made from the drawing's blocks comes from: the
+    /// block, None in a heading or a sum, and which of its data, as
+    /// `CadBlockTable.columns` names it. None for a cell that is written in.
+    fn tied_cell(
+        &self,
+        entity_id: EntityId,
+        row: usize,
+        column: usize,
+    ) -> PyResult<Option<(Option<String>, String)>> {
+        let tied = self.read(|cad| cad.document().tied_cell(entity_id, row, column))?;
+        Ok(tied.map(|cell| (cell.block, cell.field.name())))
+    }
+
+    /// What the table [`add_block_table`] would make looks like, as
+    /// [`table_sample`]'s: each text with what it says, a line for each
+    /// paragraph, and then the lines of the blocks in its cells, each its two
+    /// ends and color. Changes nothing.
+    #[pyo3(signature = (config, style = None))]
+    fn block_table_sample(
+        &self,
+        config: CadBlockTable,
+        style: Option<String>,
+    ) -> PyResult<SampledBlockTable> {
+        let spec = BlockTableSpec {
+            insertion: arq_geometry::Point2::new(0.0, 0.0).py()?,
+            style,
+            config: config.0,
+        };
+        let sample = self
+            .read(|cad| cad.document().block_table_sample(&spec))?
+            .map_err(CadError::from)
+            .py()?;
+        let lines = sample.lines.into_iter();
+        let texts = sample.texts.into_iter().map(|t| {
+            let kind = row_kind_name(t.kind);
+            let color = CadColor(t.color);
+            (kind, t.at, t.attachment, t.width, t.height, color, t.says)
+        });
+        Ok((
+            (sample.width, sample.height),
+            colored(sample.fills),
+            lines
+                .map(|(at, color, weight)| (at.into(), CadColor(color), weight))
+                .collect(),
+            texts.collect(),
+            colored(sample.pictures),
         ))
     }
 

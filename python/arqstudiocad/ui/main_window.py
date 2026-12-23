@@ -53,6 +53,7 @@ from shiboken6 import isValid
 
 from arqstudiocad import _core
 from arqstudiocad.application import choose_language
+from arqstudiocad.block_tables import DATA, tied_message
 from arqstudiocad.commands import (
     CommandContext,
     CommandRunner,
@@ -63,6 +64,7 @@ from arqstudiocad.commands import (
 )
 from arqstudiocad.commands.aliases import AliasSettings
 from arqstudiocad.commands.blocks import edit_clicked
+from arqstudiocad.commands.budget import block_data_named
 from arqstudiocad.commands.builtin import DEFAULT_SAVE_EXTENSION, builtin_registry, open_command
 from arqstudiocad.commands.grips import grip_edit, shown_grips
 from arqstudiocad.core import (
@@ -1798,6 +1800,7 @@ class MainWindow(QMainWindow):
         )
         viewport.cells.write = partial(self._write_cells, document)
         viewport.cells.say = self.runner.context.message
+        viewport.cells.tied = partial(self._open_tied_cell, document)
         viewport.cells.available = lambda: self.runner.active is None and self.runner.busy is None
         viewport.cells.entered = lambda: self.session.clear_selection(document)
         viewport.cursor_moved.connect(self._show_coordinates)
@@ -2602,6 +2605,18 @@ class MainWindow(QMainWindow):
             self.runner.context.message(tr("Error: {message}", message=str(error)))
             return False
         return True
+
+    def _open_tied_cell(self, document: CadDocument, table: int, row: int, column: int) -> None:
+        """A cell made from the drawing's blocks is opened (ADR 0069 D9):
+        the datum it shows, in the block's data, or where it comes from."""
+        tied = document.tied_cell(table, row, column)
+        if tied is None:
+            return
+        block, field = tied
+        if block is not None and field in DATA:
+            self.runner.start(block_data_named(block, DATA[field]))
+        else:
+            self.runner.context.message(tied_message(block, field))
 
     def _finish_cells(self, event: Event | None = None) -> None:
         """A command starts, or the window closes: a text being written in

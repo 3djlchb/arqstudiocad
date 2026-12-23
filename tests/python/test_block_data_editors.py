@@ -225,7 +225,9 @@ def test_the_service_shows_the_dialog(qtbot: QtBot, monkeypatch: pytest.MonkeyPa
     qtbot.addWidget(parent)
     services = QtUiServices(parent)
     monkeypatch.setattr(
-        block_data_dialog, "edit_block_data", lambda document, name, parent, open_lists: TABLE
+        block_data_dialog,
+        "edit_block_data",
+        lambda document, name, parent, field, open_lists: TABLE,
     )
     assert services.edit_block_data(drawing(), "MESA") == TABLE
     monkeypatch.undo()
