@@ -58,8 +58,8 @@ struct Border {
 
 /// How a cell's text and background are.
 pub(crate) struct Look {
-    alignment: i32,
-    color: Color,
+    pub(crate) alignment: i32,
+    pub(crate) color: Color,
     text_style: Option<Handle>,
     pub(crate) height: f64,
     fill: Option<Color>,
@@ -437,18 +437,78 @@ fn overlay(border: &mut Border, over: &CellBorder) {
     }
 }
 
+/// What a table holds that ours does not draw yet (ADR 0069 D2), so its
+/// cells are not written in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TableHold {
+    /// It has no cells.
+    Empty,
+    /// Its rows have different numbers of cells.
+    Uneven,
+    /// It is broken into parts.
+    Broken,
+    /// It changes its table style's rows, in the form below R2010.
+    OwnRows,
+    /// It is linked to other data.
+    Linked,
+    /// A cell holds more than one thing.
+    Several,
+    /// A cell holds a block.
+    Block,
+    /// A cell's text is turned.
+    Turned,
+    /// A cell holds a field with no value stored.
+    Field,
+    /// It does not lie level, facing up or down; ours draws it, but its cells
+    /// are not written in.
+    Tilted,
+}
+
+impl TableHold {
+    /// Its stable name.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Empty => "empty",
+            Self::Uneven => "uneven",
+            Self::Broken => "broken",
+            Self::OwnRows => "own_rows",
+            Self::Linked => "linked",
+            Self::Several => "several",
+            Self::Block => "block",
+            Self::Turned => "turned",
+            Self::Field => "field",
+            Self::Tilted => "tilted",
+        }
+    }
+
+    pub(crate) fn why(self) -> &'static str {
+        match self {
+            Self::Empty => "it has no cells",
+            Self::Uneven => "its rows have different numbers of cells",
+            Self::Broken => "it is broken into parts",
+            Self::OwnRows => "it changes its table style's rows",
+            Self::Linked => "it is linked to other data",
+            Self::Several => "a cell holds more than one thing",
+            Self::Block => "a cell holds a block",
+            Self::Turned => "a cell's text is turned",
+            Self::Field => "a cell holds a field with no value",
+            Self::Tilted => "it does not lie level",
+        }
+    }
+}
+
 /// Why ours cannot draw `table`: something it holds that is not made yet
 /// (ADR 0069 D2), so the block it has is kept.
-pub(crate) fn undrawable(table: &Table) -> Option<&'static str> {
+pub(crate) fn undrawable(table: &Table) -> Option<TableHold> {
     let columns = table.columns.len();
     if table.rows.is_empty() || columns == 0 {
-        return Some("it has no cells");
+        return Some(TableHold::Empty);
     }
     if table.rows.iter().any(|row| row.cells.len() != columns) {
-        return Some("its rows have different numbers of cells");
+        return Some(TableHold::Uneven);
     }
     if table.break_ranges.len() > 1 {
-        return Some("it is broken into parts");
+        return Some(TableHold::Broken);
     }
     let borders = [
         table.legacy_border_colors.as_ref().map(|o| o.flags),
@@ -465,21 +525,21 @@ pub(crate) fn undrawable(table: &Table) -> Option<&'static str> {
             && o.row_heights.is_empty())
     });
     if rows || borders.into_iter().flatten().any(|flags| flags != 0) {
-        return Some("it changes its table style's rows");
+        return Some(TableHold::OwnRows);
     }
     let cells = || table.rows.iter().flat_map(|row| &row.cells);
     if cells().any(|c| c.data_link_handle.is_some()) {
-        return Some("it is linked to other data");
+        return Some(TableHold::Linked);
     }
     if cells().any(|c| c.contents.len() > 1) {
-        return Some("a cell holds more than one thing");
+        return Some(TableHold::Several);
     }
     let block = |c: &TableCell| {
         let holds = |k: &CellContent| k.content_type == TableCellContentType::Block;
         c.cell_type == CellType::Block || c.contents.iter().any(holds)
     };
     if cells().any(block) {
-        return Some("a cell holds a block");
+        return Some(TableHold::Block);
     }
     let turned = |c: &TableCell| {
         c.rotation != 0.0
@@ -489,7 +549,7 @@ pub(crate) fn undrawable(table: &Table) -> Option<&'static str> {
                 .is_some_and(|s| s.sets(P::ROTATION) && s.rotation != 0.0)
     };
     if cells().any(turned) {
-        return Some("a cell's text is turned");
+        return Some(TableHold::Turned);
     }
     // A field keeps its value in the text; without it there is nothing to
     // show in its place.
@@ -498,7 +558,7 @@ pub(crate) fn undrawable(table: &Table) -> Option<&'static str> {
         (field || c.value_handle.is_some()) && c.text_value().is_empty()
     };
     if cells().any(blank_field) {
-        return Some("a cell holds a field with no value");
+        return Some(TableHold::Field);
     }
     None
 }
@@ -521,39 +581,43 @@ pub(crate) fn look(cad: &CadDocument, table: &Table, row: usize, column: usize) 
     sheet.look(row, column, &sheet.cell(row, column))
 }
 
-/// How high each cell's text and margins need its rows to be: the rows made
-/// higher where they are not enough, never lower. A text over merged rows
-/// raises the last of them.
-pub(crate) fn fit_rows(cad: &CadDocument, table: &mut Table) {
+/// How high each cell's text and margins need its rows to be, from the first
+/// row it is in to the last.
+pub(crate) fn row_needs(cad: &CadDocument, table: &Table) -> Vec<(usize, usize, f64)> {
     let mut needs = Vec::new();
-    {
-        let sheet = Sheet::of(cad, table);
-        for (row, line) in table.rows.iter().enumerate() {
-            for column in 0..line.cells.len().min(sheet.columns) {
-                if sheet.anchor(row, column) != (row, column) {
-                    continue;
-                }
-                let cell = sheet.cell(row, column);
-                let look = sheet.look(row, column, &cell);
-                let (bottom, right) = sheet.range(row, column).map_or((row, column), |i| {
-                    (sheet.merged[i].bottom_row, sheet.merged[i].right_col)
-                });
-                let width: f64 = table.columns[column..=right].iter().map(|c| c.width).sum();
-                let factor = look
-                    .text_style
-                    .and_then(|h| cad.text_styles.iter().find(|s| s.handle == h))
-                    .map_or(1.0, |s| s.width_factor);
-                let lines = crate::text_layout::mtext_lines(
-                    cell.text_value(),
-                    look.height,
-                    factor,
-                    width - look.left - look.right,
-                );
-                let need = text_rise(look.height, lines) + look.top + look.bottom;
-                needs.push((row, bottom, need));
+    let sheet = Sheet::of(cad, table);
+    for (row, line) in table.rows.iter().enumerate() {
+        for column in 0..line.cells.len().min(sheet.columns) {
+            if sheet.anchor(row, column) != (row, column) {
+                continue;
             }
+            let cell = sheet.cell(row, column);
+            let look = sheet.look(row, column, &cell);
+            let (bottom, right) = sheet.range(row, column).map_or((row, column), |i| {
+                (sheet.merged[i].bottom_row, sheet.merged[i].right_col)
+            });
+            let width: f64 = table.columns[column..=right].iter().map(|c| c.width).sum();
+            let factor = look
+                .text_style
+                .and_then(|h| cad.text_styles.iter().find(|s| s.handle == h))
+                .map_or(1.0, |s| s.width_factor);
+            let lines = crate::text_layout::mtext_lines(
+                cell.text_value(),
+                look.height,
+                factor,
+                width - look.left - look.right,
+            );
+            let need = text_rise(look.height, lines) + look.top + look.bottom;
+            needs.push((row, bottom, need));
         }
     }
+    needs
+}
+
+/// Raises the rows of `table` where they are lower than `needs` says
+/// ([`row_needs`]), never lowers one. A text over merged rows raises the last
+/// of them.
+pub(crate) fn raise_rows(table: &mut Table, mut needs: Vec<(usize, usize, f64)>) {
     // Cells of one row first, so a merged one adds only what they lack.
     needs.sort_by_key(|(top, bottom, _)| bottom - top);
     for (top, bottom, need) in needs {
@@ -562,6 +626,12 @@ pub(crate) fn fit_rows(cad: &CadDocument, table: &mut Table) {
             table.rows[bottom].height += need - have;
         }
     }
+}
+
+/// Raises the rows of `table` to what their texts need, never lowers one.
+pub(crate) fn fit_rows(cad: &CadDocument, table: &mut Table) {
+    let needs = row_needs(cad, table);
+    raise_rows(table, needs);
 }
 
 /// The parts `table` is drawn by, on its layer; None when it holds what

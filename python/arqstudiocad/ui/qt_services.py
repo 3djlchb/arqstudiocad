@@ -68,6 +68,7 @@ class QtUiServices:
         interface_settings: Callable[[str], bool] | None = None,
         palettes: Callable[[str], bool] | None = None,
         start_page: Callable[[], bool] | None = None,
+        table_cell: Callable[[CadDocument, int, int, int], None] | None = None,
     ) -> None:
         self._parent = parent
         self._views = views
@@ -77,6 +78,7 @@ class QtUiServices:
         self._interface_settings = interface_settings
         self._palettes = palettes
         self._start_page = start_page
+        self._table_cell = table_cell
         self._settings = settings
         self.last_folder = ""
 
@@ -300,6 +302,10 @@ class QtUiServices:
         self, document: CadDocument, state: TableDialogState
     ) -> TableDialogState | None:
         return insert_table_dialog.insert_table(document, state, self._parent)
+
+    def write_table_cell(self, document: CadDocument, table: int, row: int, column: int) -> None:
+        if self._table_cell is not None:
+            self._table_cell(document, table, row, column)
 
     def _theme(self) -> Theme:
         """The window's theme, for a dialog's icons."""

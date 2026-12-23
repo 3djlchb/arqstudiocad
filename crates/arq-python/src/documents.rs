@@ -32,7 +32,7 @@ use crate::errors::IntoPy;
 use crate::grid_snap::CadGridSnap;
 use crate::info::{
     CadBlockData, CadBlockInfo, CadCurrency, CadDimension, CadEntityInfo, CadLayerInfo,
-    CadSolidMeasures,
+    CadSolidMeasures, CadTableCell, CadTableGrid,
 };
 use crate::text_styles::CadTextStyle;
 use crate::units::CadUnits;
@@ -3087,6 +3087,44 @@ impl CadDocument {
                 .collect(),
             texts.collect(),
         ))
+    }
+
+    /// Where a table's rows and columns are (ADR 0069 D4).
+    fn table_grid(&self, entity_id: EntityId) -> PyResult<CadTableGrid> {
+        self.read(|cad| cad.document().table_grid(entity_id))?
+            .map(CadTableGrid)
+            .map_err(CadError::from)
+            .py()
+    }
+
+    /// What a table's cell says, and how its text is; a merged range's
+    /// first cell speaks for all of it.
+    fn table_cell(&self, entity_id: EntityId, row: usize, column: usize) -> PyResult<CadTableCell> {
+        self.read(|cad| cad.document().table_cell(entity_id, row, column))?
+            .map(CadTableCell)
+            .map_err(CadError::from)
+            .py()
+    }
+
+    /// The table drawn over any other at a point, and its row and column
+    /// there, a merged range's first; None where there is none, or one that
+    /// is hidden or whose cells are not written in (`CadTableGrid.hold`).
+    fn table_cell_at(&self, at: PyPoint) -> PyResult<Option<(EntityId, usize, usize)>> {
+        self.read(|cad| cad.table_cell_at(at.0))
+    }
+
+    /// Writes texts, each with its row and column, in a table's cells, plain,
+    /// a paragraph for each line, after adding a row at its end with
+    /// `add_row` (TABLEDIT). Its rows are made as high as they then need. One
+    /// undo step; none when the cells say that already.
+    #[pyo3(signature = (entity_id, texts, add_row = false))]
+    fn set_table_cells(
+        &self,
+        entity_id: EntityId,
+        texts: Vec<(usize, usize, String)>,
+        add_row: bool,
+    ) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.set_table_cells(entity_id, &texts, add_row))
     }
 
     /// Creates a layer with AutoCAD's defaults; returns its id.

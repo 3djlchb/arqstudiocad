@@ -17,14 +17,15 @@ use arq_geometry::Point2;
 use crate::document::Document;
 use crate::entity::{Color, EntityId};
 use crate::error::{DocumentError, DocumentResult};
-use crate::table_block::{fit_rows, flows_up, generate, look, text_rise, undrawable};
+use crate::table_block::{TableHold, fit_rows, flows_up, generate, look, text_rise, undrawable};
+use crate::table_cells::write_cell;
 use crate::tables::TABLE_BLOCK;
 use crate::translate::color_from_codec;
 
 /// The most columns and cells a table made here has: AutoCAD's columns, and
 /// as many cells as are drawn in about a second.
 const MOST_COLUMNS: usize = 256;
-const MOST_CELLS: usize = 100_000;
+pub(crate) const MOST_CELLS: usize = 100_000;
 
 /// The most cells a table shows its grid for while it follows the cursor.
 const MOST_PREVIEW: usize = 2_000;
@@ -434,9 +435,7 @@ impl Document {
         for (row, texts) in table.rows.iter_mut().zip(&spec.texts) {
             for (cell, text) in row.cells.iter_mut().zip(texts) {
                 if !text.is_empty() {
-                    cell.set_text(&crate::translate::mtext_content(text));
-                    cell.contents[0].format_value_data_type = 4;
-                    cell.contents[0].format_override_flags |= 1;
+                    write_cell(cell, text);
                 }
             }
         }
@@ -490,7 +489,7 @@ impl Document {
             return Err(DocumentError::EntityNotFound(h.value()));
         };
         let Some(parts) = generate(self.cad(), table) else {
-            let why = undrawable(table).unwrap_or("its sizes are not numbers");
+            let why = undrawable(table).map_or("its sizes are not numbers", TableHold::why);
             return Err(refused(format!("the table cannot be drawn: {why}")));
         };
         let name = crate::tables::block_record(self.cad(), table)

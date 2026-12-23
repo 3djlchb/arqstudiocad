@@ -255,7 +255,7 @@ fn attachment_name(a: acadrust::entities::AttachmentPoint) -> &'static str {
 
 /// Whether MTEXT content holds formatting codes: a backslash code or a
 /// brace group (ADR 0022 D4).
-fn has_formatting(value: &str) -> bool {
+pub(crate) fn has_formatting(value: &str) -> bool {
     let mut chars = value.chars();
     while let Some(c) = chars.next() {
         match c {
@@ -274,7 +274,7 @@ fn has_formatting(value: &str) -> bool {
 
 /// MTEXT content without formatting as plain text: paragraphs become line
 /// breaks and escaped characters themselves.
-fn plain_paragraphs(value: &str) -> String {
+pub(crate) fn plain_paragraphs(value: &str) -> String {
     let mut plain = String::with_capacity(value.len());
     let mut chars = value.chars();
     while let Some(c) = chars.next() {

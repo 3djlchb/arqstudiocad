@@ -76,17 +76,17 @@ pub(crate) fn mend_label_rows(cad: &mut CadDocument) {
 
 /// Where a table is and which way it faces, in world coordinates.
 #[derive(Clone, Copy)]
-struct Frame {
-    origin: Vector3,
+pub(crate) struct Frame {
+    pub(crate) origin: Vector3,
     /// Along the rows.
-    across: Vector3,
+    pub(crate) across: Vector3,
     /// Up the columns, against the rows.
-    up: Vector3,
+    pub(crate) up: Vector3,
     normal: Vector3,
 }
 
 impl Frame {
-    fn of(table: &Table) -> Self {
+    pub(crate) fn of(table: &Table) -> Self {
         let normal = if table.normal.length() > 1e-12 {
             table.normal.normalize()
         } else {
