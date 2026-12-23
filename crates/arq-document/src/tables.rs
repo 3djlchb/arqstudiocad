@@ -131,6 +131,13 @@ pub(crate) fn placement(cad: &CadDocument, table: &Table, record: &BlockRecord) 
     Transform::from_translation(record.base_point * -1.0).then(&frame.placement())
 }
 
+/// What `table`, stored with no block, draws, made by ours (ADR 0069 D2),
+/// and what takes it to where the table is; None when ours cannot.
+pub(crate) fn made_parts(cad: &CadDocument, table: &Table) -> Option<(Vec<EntityType>, Transform)> {
+    let parts = crate::table_block::generate(cad, table)?;
+    Some((parts, Frame::of(table).placement()))
+}
+
 /// The ends of the lines `table` is drawn with, in its own coordinates.
 fn grid_ends(cad: &CadDocument, table: &Table) -> Vec<(f64, f64)> {
     let Some(record) = drawn_block(cad, table) else {
@@ -421,10 +428,12 @@ impl Document {
                     .collect(),
                 placement(self.cad(), table, record),
             ),
-            None => (
-                EntityType::Table(Box::new(table.clone())).explode(),
-                Transform::identity(),
-            ),
+            None => made_parts(self.cad(), table).unwrap_or_else(|| {
+                (
+                    EntityType::Table(Box::new(table.clone())).explode(),
+                    Transform::identity(),
+                )
+            }),
         };
         let placed = then.map_or(placed, |t| placed.then(t));
         for part in &mut parts {

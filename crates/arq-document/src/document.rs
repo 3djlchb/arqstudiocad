@@ -57,6 +57,8 @@ impl Document {
         doc.start_units();
         // Its dimension styles, as acadiso.dwt's (ADR 0059 D3).
         doc.start_dimension_styles();
+        // Its table style, as acadiso.dwt's (ADR 0069 D3).
+        doc.start_table_styles();
         doc
     }
 
