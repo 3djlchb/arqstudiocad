@@ -485,7 +485,7 @@ impl Document {
         let follows = crate::dimension_block::text_point_follows_block(dim);
         let name = dim.base().block_name.clone();
         self.ensure_defpoints()?;
-        let owner = self.own_dimension_block(h, &name)?;
+        let owner = self.own_anonymous_block(h, &name, "*D")?;
         for part in parts {
             self.add_copy(part, owner.1)?;
         }
@@ -502,33 +502,6 @@ impl Document {
         Ok(true)
     }
 
-    /// Dimension `h`'s own block, emptied, or a new one: its name and
-    /// handle.
-    fn own_dimension_block(&mut self, h: Handle, name: &str) -> DocumentResult<(String, Handle)> {
-        let shared = !name.is_empty()
-            && self.cad().entities().any(|e| {
-                e.as_entity().handle() != h
-                    && matches!(e, EntityType::Dimension(d)
-                        if d.base().block_name.eq_ignore_ascii_case(name))
-            });
-        self.touch_structure();
-        if !name.is_empty() && !shared && self.cad().block_records.get(name).is_some() {
-            let owner = self.clear_block(name)?;
-            let name = self
-                .cad()
-                .block_records
-                .get(name)
-                .map_or_else(|| name.to_owned(), |r| r.name.clone());
-            return Ok((name, owner));
-        }
-        let name = self.free_dimension_block_name();
-        let owner = self.add_block_record(&name, Vector3::new(0.0, 0.0, 0.0))?;
-        if let Some(record) = self.cad_mut().block_records.get_mut(&name) {
-            record.flags.anonymous = true;
-        }
-        Ok((name, owner))
-    }
-
     /// Makes layer Defpoints, where dimensions' definition points go, if
     /// the drawing has none yet: AutoCAD makes it with the first dimension.
     fn ensure_defpoints(&mut self) -> DocumentResult<()> {
@@ -540,24 +513,6 @@ impl Document {
             self.create_layer(crate::dimension_block::DEFPOINTS)?;
         }
         Ok(())
-    }
-
-    /// The first `*Dn` no block of the drawing is called.
-    fn free_dimension_block_name(&self) -> String {
-        let used = self
-            .cad()
-            .block_records
-            .iter()
-            .filter_map(|r| {
-                let rest = r
-                    .name
-                    .strip_prefix("*D")
-                    .or_else(|| r.name.strip_prefix("*d"))?;
-                rest.parse::<u64>().ok()
-            })
-            .max()
-            .unwrap_or(0);
-        format!("*D{}", used + 1)
     }
 
     /// Refuses to transform dimension `id` by `t` when it is a scale and
@@ -617,7 +572,7 @@ impl Document {
         let name = dim.base().block_name.clone();
         // A copy gets a block of its own before its contents move.
         let contents: Vec<EntityType> = self.cad().entities_in_block(&name).cloned().collect();
-        let (own, owner) = self.own_dimension_block(h, &name)?;
+        let (own, owner) = self.own_anonymous_block(h, &name, "*D")?;
         for mut part in contents {
             crate::translate::transform_whole(&mut part, t);
             self.add_copy(part, owner)?;
@@ -675,12 +630,12 @@ impl Document {
     }
 }
 
-/// A part of a dimension's block made an entity of its own: on the
-/// dimension's layer when on layer 0, ByBlock properties taking the
-/// dimension's.
-fn exploded_part(mut part: EntityType, dimension: &EntityType) -> EntityType {
+/// A part of the block of `whole`, a dimension or a table, made an entity
+/// of its own: on the layer of `whole` when on layer 0, ByBlock properties
+/// taking those of `whole`.
+pub(crate) fn exploded_part(mut part: EntityType, whole: &EntityType) -> EntityType {
     use acadrust::types::{Color, LineWeight};
-    let own = dimension.as_entity().common();
+    let own = whole.as_entity().common();
     let common = part.common_mut();
     if common.layer == "0" {
         common.layer = own.layer.clone();

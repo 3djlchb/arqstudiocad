@@ -230,14 +230,19 @@ def explode(ctx: CommandContext) -> CommandScript:
     """Replaces selected block references with their transformed contents;
     those of a block that does not allow exploding are left, said so
     (ADR 0023 D2a). Dimensions become their lines, arrows and text (ADR
-    0059 D5)."""
+    0059 D5), tables their lines and texts (ADR 0069 D1)."""
     document = ctx.document()
     ids = yield from select_objects(ctx, document)
     if not ids:
         return
     selected = document.get_entities(ids)
-    if any(entity.kind != "INSERT" and not _is_dimension(entity.kind) for entity in selected):
-        raise CommandCancelledError(tr("Only block references and dimensions can be exploded."))
+    if any(
+        entity.kind not in {"INSERT", "ACAD_TABLE"} and not _is_dimension(entity.kind)
+        for entity in selected
+    ):
+        raise CommandCancelledError(
+            tr("Only block references, dimensions and tables can be exploded.")
+        )
     kept: set[str] = set()
     for entity in selected:
         name = dict(entity.details).get("Block name", "")

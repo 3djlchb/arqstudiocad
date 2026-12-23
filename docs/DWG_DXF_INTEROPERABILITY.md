@@ -39,7 +39,7 @@ when its parameters change).
 | Hatches | ✅ | 100 % / 100 % | ◐ boundaries, no fill pattern | ○ | ○ | phase 04 |
 | Texts, MTEXT, attributes | ✅ | 100 % / 100 % | ◐ letters in a built-in stroke font; MTEXT as plain lines, wrapped to its width | ◐ TEXT and MTEXT created and transformed as a whole; content, height, rotation (ADR 0022) | — | the drawing's fonts (SHX, TrueType) and formatted MTEXT in phase 04; attributes with their block |
 | Leaders, multileaders | ✅ | 100 % / 100 % | ◐ broken into lines | ○ | ○ | |
-| Tables | ✅ | 100 % / 100 % | ◐ broken into lines | ○ | ○ | |
+| Tables | ✅ | 100 % / 100 % | ✅ as AutoCAD drew them (their block, [ADR 0069](architecture/adr/0069-tables.md) D1); one stored with none, broken into lines | ◐ moved, copied, turned, scaled, mirrored, erased and exploded as a whole | ○ | made and edited in the next deliveries of 04.18. No sample holds a turned table: one is to be compared in AutoCAD or ProgeCAD |
 | Images, underlays, wipeouts | ✅ | 100 % / 100 % | ◐ frame or box | ○ | — | |
 | 3D solids, regions, surfaces (ACIS) | ✅ geometry kept (761 kB measured); R2004 lofted surfaces fixed in our fork | 100 % / 100 % (DXF keeps the body as SAT, without the DWG wireframe cache: boxed from its vertices) | ◐ wireframe in plan: edges and ISOLINES (ADR 0024 step 2); bounding box if not translated | ○ | ○ | 3D model in 02.8 |
 | Meshes, 3D faces | ✅ | 100 % / 100 % | ◐ edges in plan | ○ | — | |

@@ -1482,7 +1482,8 @@ impl CadDocument {
         })
     }
 
-    /// Explodes selected block references into their transformed contents.
+    /// Explodes selected block references into their transformed contents,
+    /// and dimensions and tables into what they draw.
     pub fn explode_entities(&mut self, ids: &[EntityId]) -> CadResult<(Vec<EntityId>, ChangeSet)> {
         let ids = distinct(ids);
         self.transact("EXPLODE", |doc| {
@@ -1492,6 +1493,8 @@ impl CadDocument {
                 check_unlocked(doc, &entity)?;
                 if entity.kind().starts_with("DIMENSION") {
                     created.extend(doc.explode_dimension(id)?);
+                } else if entity.kind() == "ACAD_TABLE" {
+                    created.extend(doc.explode_table(id)?);
                 } else {
                     created.extend(doc.explode_insert(id)?);
                 }
