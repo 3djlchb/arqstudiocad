@@ -5,7 +5,7 @@ The order of work of the [master plan](MASTER_PLAN.md) (version 2.3,
 ends when its exit criterion is met and tested, not when its code exists.
 
 Phases 00–04 are **vertical**: the core, in sequence, ending with the first
-release (milestone 04.18). Phases 05 on are **horizontal**: modules on the
+release (milestone 04.19). Phases 05 on are **horizontal**: modules on the
 core, through its APIs, numbered by when they were added, not by a strict
 dependency; new ones go at the end. A horizontal phase never changes the
 core on its own: what it needs of the core is a milestone of a vertical
@@ -17,11 +17,12 @@ Legend: ✅ done · ◐ in progress · ○ to do.
 
 - **Phases reorganized (2026-11-10, [ADR 0035](architecture/adr/0035-phase-structure.md)):**
   vertical phases 00–04 end with the first release (04.6, 04.18 since
-  2026-12-06), after dimensions, hatches, layouts and plotting to PDF
+  2026-12-06, 04.19 since 2026-12-23), after dimensions, hatches, layouts and plotting to PDF
   (04.2–04.5, 04.3–04.6 since 2026-12-06) and, since 2026-12-06, the
   drawing's units (04.2, right after the engine), fonts (04.7, 04.8),
   leaders (04.9), attributes (04.10), dynamic blocks (04.11), annotative
-  objects (04.12–04.16) and REGEN (04.17); milestone
+  objects (04.12–04.16) and REGEN (04.17), and since 2026-12-23 tables
+  (04.18); milestone
   02.14 is now the basic 2D commands (and since 2026-12-06 object
   snaps, polar tracking, and the grid and snap as AutoCAD's, 02.16–02.18); Free Geometry, milestone 02.14 until
   then, is phase 05, and the phases after it moved one number up.
@@ -290,7 +291,8 @@ phases *(maintainer, 2026-11-10)*:
 | 04.15 Annotative leaders | Annotative multileader styles and multileaders (maintainer, 2026-12-06): arrowheads, landings and content at paper size for each scale, on 04.9's leaders and 04.12's scales | ○ |
 | 04.16 Other annotative objects | Every other object AutoCAD makes annotative (maintainer, 2026-12-06): hatches (their pattern at paper scale), blocks and their attributes, geometric tolerances and the rest, as AutoCAD and ProgeCAD do | ○ |
 | 04.17 REGEN | REGEN and REGENALL as AutoCAD's (maintainer, 2026-12-06): the drawing drawn again from its data in the current or every viewport, the caches it is drawn from (curves' segments, solids' wireframes, linetype and font glyphs, annotative representations) rebuilt; for the user's habit and for what changes outside a command | ○ |
-| 04.18 First release | The end of the vertical phases ([ADR 0035](architecture/adr/0035-phase-structure.md) D3, maintainer, 2026-11-10). Exit, beyond master plan §14: OpenGL drawing black on the Intel UHD 630 fixed, or excluded with the CPU as fallback (ADR 0034 D6.4; met 2026-11-10: passed over, the CPU as fallback); the curved booleans of 02.15 done, or refused with a clear message; `docs/KNOWN_LIMITATIONS.md` (or its equivalent), a CHANGELOG and a short guide to installing and using it; the installer tried on a clean machine, the reference floor machine included, with `--check`; the installers signed (SignPath Foundation for Windows, notarization for macOS) and the DWG/DXF readers fuzzed ([ADR 0037](architecture/adr/0037-security-baseline.md)); a trademark note in both READMEs; a legal review of the name before it is publicized. The official release stays subject to the maintainer's decision that the application is mature (ADR 0014 D6) | ○ |
+| 04.18 Tables | Tables made, edited and kept through DWG, with AutoCAD's and ProgeCAD's workflows as the reference (maintainer, 2026-12-22 and 2026-12-23): those read from a drawing drawn from their own block and moved, copied, turned, scaled and exploded; TABLE with its Insert Table dialog; cells written in the drawing; rows, columns, merging, alignment, fills and borders in a contextual ribbon tab, the right-click menu, grips and Properties; the Table Style manager (TABLESTYLE); formulas; tables from Excel and CSV files and exported to them; the budget as a table (ADR 0028); blocks in cells | ◐ designed in [ADR 0069](architecture/adr/0069-tables.md), proposed; deliveries: tables read from a drawing, TABLE, writing in the cells, rows, columns and cells, the style manager, formulas, Excel and CSV, the budget, blocks in cells |
+| 04.19 First release | The end of the vertical phases ([ADR 0035](architecture/adr/0035-phase-structure.md) D3, maintainer, 2026-11-10). Exit, beyond master plan §14: OpenGL drawing black on the Intel UHD 630 fixed, or excluded with the CPU as fallback (ADR 0034 D6.4; met 2026-11-10: passed over, the CPU as fallback); the curved booleans of 02.15 done, or refused with a clear message; `docs/KNOWN_LIMITATIONS.md` (or its equivalent), a CHANGELOG and a short guide to installing and using it; the installer tried on a clean machine, the reference floor machine included, with `--check`; the installers signed (SignPath Foundation for Windows, notarization for macOS) and the DWG/DXF readers fuzzed ([ADR 0037](architecture/adr/0037-security-baseline.md)); a trademark note in both READMEs; a legal review of the name before it is publicized. The official release stays subject to the maintainer's decision that the application is mature (ADR 0014 D6) | ○ |
 
 ## Phase 05 — Free Geometry ○
 
