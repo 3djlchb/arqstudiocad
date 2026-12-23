@@ -220,6 +220,28 @@ keeps them, and the tolerance is the model's.
     (maintainer's choice, 2026-12-22) is an outline with an island, the
     face between them in translucent orange and the internal point picked
     in it.
+- **Delivery 5b (2026-12-22):** the Boundary Creation dialog, from the
+  mockup the maintainer approved on the canvas. BOUNDARY shows it;
+  -BOUNDARY, and BOUNDARY without an interface, keep the prompts.
+  - **The fields, AutoCAD's.** Pick Points; Island detection; Boundary
+    retention, with Retain boundaries checked and greyed, since BOUNDARY
+    keeps what it makes (only HATCH may leave it off); the object type;
+    the boundary set, Current viewport or Existing set, the latter
+    offered once New has selected one; OK and Cancel.
+  - **Select Objects, as HATCH's (maintainer, 2026-12-22).** Beyond
+    AutoCAD's BOUNDARY, the dialog also takes the closed objects
+    themselves: each closed polyline, circle, or open polyline whose ends
+    meet gives its own boundary. Objects that are open, cross themselves
+    or are not supported yet (D6) are reported, `N open or unsupported
+    objects rejected.`, and nothing is made of them.
+  - **The flow, AutoCAD's.** Pick Points and Select Objects hide the
+    dialog; Enter makes the boundaries and ends the command, without
+    showing the dialog again, and Esc makes nothing. New selects the set
+    and shows the dialog again. OK alone keeps the options; Cancel changes
+    nothing. The dialog and -BOUNDARY share the drawing's options.
+  - **Icons.** Pick Points shows BOUNDARY's icon; Select Objects and New
+    a new select-objects icon in `icons_tools/`, the selection window in
+    orange and the arrow in grey.
 
 ### D6 — What waits
 

@@ -1141,6 +1141,19 @@ impl CadDocument {
         })
     }
 
+    /// BOUNDARY's Select objects: each closed object of `ids` gives its
+    /// own boundary, a `kind` on the current layer; the objects rejected
+    /// are returned too. One undo step, none when nothing is made.
+    pub fn make_object_boundaries(
+        &mut self,
+        ids: &[EntityId],
+        kind: BoundaryKind,
+    ) -> CadResult<(Vec<EntityId>, Vec<EntityId>, ChangeSet)> {
+        let ((made, rejected), changes) =
+            self.transact("BOUNDARY", |doc| Ok(doc.make_object_boundaries(ids, kind)?))?;
+        Ok((made, rejected, changes))
+    }
+
     /// Sets DELOBJ: whether REGION and EXTRUDE erase the objects they are
     /// made from; one undo step.
     pub fn set_delete_objects(&mut self, delete: bool) -> CadResult<ChangeSet> {

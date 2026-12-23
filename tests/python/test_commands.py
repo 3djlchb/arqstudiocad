@@ -16,6 +16,8 @@ from arqstudiocad.commands import (
     BlockClash,
     BlockDefinitionState,
     BlockDialogAction,
+    BoundaryDialogAction,
+    BoundaryState,
     ClashChoice,
     Command,
     CommandCancelledError,
@@ -224,6 +226,11 @@ class FakeUi:
     def edit_units(
         self, units: CadUnits, direction: bool
     ) -> tuple[UnitsDialogAction, CadUnits] | None:
+        return None
+
+    def create_boundary(
+        self, state: BoundaryState
+    ) -> tuple[BoundaryDialogAction, BoundaryState] | None:
         return None
 
     def edit_point_style(self, mode: int, size: float) -> tuple[int, float] | None:
