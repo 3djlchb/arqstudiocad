@@ -2,9 +2,9 @@
 what it does and its command, after the pointer rests on it or the keyboard
 focus reaches it.
 
-:func:`explain` gives an icon's button its popup, :func:`explain_menu` the
-rows of an icon's list, and :func:`help_popups` offers one for a place drawn
-in the viewport. One popup serves them all. It takes no focus and no click,
+:func:`explain` gives an icon's button its popup, in the ribbon as in its
+lists, and :func:`help_popups` offers one for a place drawn in the
+viewport. One popup serves them all. It takes no focus and no click,
 and stands clear of the icons: under the ribbon, above the status bar,
 beside a list or the navigation bar.
 """
@@ -262,12 +262,16 @@ class HelpPopups(QObject):
 
 def _anchor(widget: QWidget, side: Side) -> tuple[QRect, Side]:
     """What the popup of ``widget`` stands clear of: the panel it is in,
-    beside it; the whole ribbon, under it; a toolbar at the side of the
-    window, beside it."""
+    beside it, or under it when it is a row of icons; the whole ribbon,
+    under it; a toolbar at the side of the window, beside it."""
     at = QRect(widget.mapToGlobal(QPoint(0, 0)), widget.size())
     above = widget.parentWidget()
     while above is not None:
         if isinstance(above, QMenu):
+            in_a_row = getattr(above, "in_a_row", None)
+            if in_a_row is not None and in_a_row():
+                foot = above.mapToGlobal(QPoint(0, above.height())).y()
+                return QRect(at.left(), at.top(), at.width(), foot - at.top()), side
             left = above.mapToGlobal(QPoint(0, 0)).x()
             return QRect(left, at.top(), above.width(), at.height()), Side.RIGHT
         if isinstance(above, QTabWidget):
@@ -379,34 +383,3 @@ def describe_all(window: QWidget) -> None:
     language."""
     for explained in window.findChildren(Explained):
         explained.describe()
-
-
-class _MenuLeft(QObject):
-    """Ends a list's popup as the pointer leaves the list."""
-
-    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802 (Qt API)
-        if event.type() == QEvent.Type.Leave and isinstance(watched, QWidget):
-            help_popups().withdraw(watched)
-        return False
-
-
-def explain_menu(menu: QMenu) -> None:
-    """Gives each row of ``menu`` with a key its popup, beside the list."""
-
-    def hovered(action: QAction) -> None:
-        def where() -> tuple[QRect, Side]:
-            row = menu.actionGeometry(action)
-            return QRect(menu.mapToGlobal(QPoint(0, row.top())), row.size()), Side.RIGHT
-
-        if help_popups().owner is menu and last[0] is action:
-            return  # still on the same row
-        last[0] = action
-        if help_key(action):
-            help_popups().offer(menu, lambda: help_for(help_key(action), action), where)
-        else:
-            help_popups().withdraw()
-
-    last: list[QAction | None] = [None]
-    menu.hovered.connect(hovered)
-    menu.aboutToHide.connect(lambda: help_popups().withdraw(menu))
-    menu.installEventFilter(_MenuLeft(menu))

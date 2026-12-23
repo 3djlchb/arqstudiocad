@@ -5,8 +5,8 @@ each group its buttons with its title underneath. As Open CAD Studio's
 ribbon (maintainer, 2026-12-07), a group's large buttons are three rows
 high, a :data:`LARGE_ICON` icon over the name, and its small ones stand
 three to a column, :data:`ROW_HEIGHT` high, a :data:`SMALL_ICON` icon
-beside the name; a command without artwork shows its name alone. A
-control (the current layer's list, ADR 0049 D6) takes a small button's
+alone, its name in its popup (ADR 0067 D1); a command without artwork
+shows its name alone. A control (the current layer's list, ADR 0049 D6) takes a small button's
 place, one row high, built by a factory the window gives. A large
 button's name of two words or more is set on two lines under its icon,
 as AutoCAD's, so the button is as wide as its longer line, not its whole
@@ -17,12 +17,13 @@ folds the ribbon to its tab bar, and again unfolds it.
 
 from collections.abc import Callable, Mapping
 
-from PySide6.QtCore import QEvent, QObject, QPointF, QRect, QSize, Qt, QTimer, Signal, Slot
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QSize, Qt, Signal, Slot
 from PySide6.QtGui import (
     QAction,
     QActionEvent,
     QFontMetrics,
     QIcon,
+    QKeyEvent,
     QMouseEvent,
     QPaintEvent,
     QResizeEvent,
@@ -30,6 +31,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QAbstractButton,
     QApplication,
+    QBoxLayout,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -57,7 +59,7 @@ from arqstudiocad.ui.command_icons import (
     control_icon_files,
     group_settings_icon,
 )
-from arqstudiocad.ui.help_popup import explain, explain_menu
+from arqstudiocad.ui.help_popup import explain
 from arqstudiocad.ui.interface_font import (
     dress,
     fix_height,
@@ -313,6 +315,53 @@ class LargeButton(QToolButton):
             top += line
 
 
+#: A small button's width, its icon alone, and what its arrow adds
+#: (ADR 0067 D1).
+SMALL_WIDTH = 26
+SMALL_ARROW = 12
+
+
+class SmallButton(QToolButton):
+    """A small button: its icon alone, and an arrow at its right when it
+    has a list (ADR 0067 D1); its name alone without an icon. Qt draws a
+    split button's arrow; one that only opens its list has the same here,
+    where Qt's is a mark over the icon."""
+
+    def _alone(self) -> bool:
+        return self.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly
+
+    def sizeHint(self) -> QSize:  # noqa: N802 (Qt API)
+        if not self._alone():
+            return super().sizeHint()
+        width = SMALL_WIDTH + (SMALL_ARROW if self.menu() else 0)
+        return QSize(width, line_height(self.fontMetrics(), ROW_HEIGHT))
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 (Qt API)
+        return self.sizeHint()
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 (Qt API)
+        instant = self.popupMode() == QToolButton.ToolButtonPopupMode.InstantPopup
+        if not (self._alone() and instant and self.menu()):
+            super().paintEvent(event)
+            return
+        option = QStyleOptionToolButton()
+        self.initStyleOption(option)
+        icon, option.icon, option.text = QIcon(option.icon), QIcon(), ""
+        option.features = QStyleOptionToolButton.ToolButtonFeature.None_
+        option.subControls = QStyle.SubControl.SC_ToolButton
+        painter = QStylePainter(self)
+        painter.drawComplexControl(QStyle.ComplexControl.CC_ToolButton, option)
+        size, left = self.iconSize(), self.width() - SMALL_ARROW
+        mode = QIcon.Mode.Normal if self.isEnabled() else QIcon.Mode.Disabled
+        pixmap = icon.pixmap(size, self.devicePixelRatioF(), mode)
+        at = QPoint((left - size.width()) // 2, (self.height() - size.height()) // 2)
+        painter.drawPixmap(at, pixmap)
+        mark = QStyleOption()
+        mark.initFrom(self)
+        mark.rect = QRect(left, 0, SMALL_ARROW, self.height()).adjusted(2, 0, -2, 0)
+        painter.drawPrimitive(QStyle.PrimitiveElement.PE_IndicatorArrowDown, mark)
+
+
 #: Builds a ribbon control (a ``CONTROL_PREFIX`` name) for the window.
 ControlFactory = Callable[[], QWidget]
 #: Builds a ribbon panel (a ``PANEL_PREFIX`` name), the button its parent:
@@ -406,6 +455,19 @@ class _Listener(QObject):
     @Slot(str, str)
     def heard(self, key: str, item: str) -> None:
         self._slot(key, item)
+
+
+class _Follower(QObject):
+    """``shown`` as a receiver owned by ``owner``, as :class:`_Listener`'s:
+    a list outlived by the action it shows hears no more of it."""
+
+    def __init__(self, owner: QObject, shown: Callable[[], None]) -> None:
+        super().__init__(owner)
+        self._shown = shown
+
+    @Slot()
+    def changed(self) -> None:
+        self._shown()
 
 
 class GearButton(QToolButton):
@@ -510,55 +572,177 @@ class NameButton(QToolButton):
 PANEL_EDGE = "#FF8A1F"
 #: The width of a control in a group's panel.
 PANEL_CONTROL_WIDTH = 150
+#: An icon in a list or a panel, a named row of a large button's list, and
+#: the space around them, as on the approved mockup (ADR 0067 D1).
+LIST_WIDTH = 30
+LIST_HEIGHT = 28
+LARGE_LIST_HEIGHT = 42
+LIST_MARGIN = 4
+#: The keys that go from one button of a menu to the next, or back, and
+#: those that run the one reached.
+STEPS: Mapping[int, int] = {
+    Qt.Key.Key_Down: 1,
+    Qt.Key.Key_Right: 1,
+    Qt.Key.Key_Up: -1,
+    Qt.Key.Key_Left: -1,
+}
+RUNS = frozenset({Qt.Key.Key_Return, Qt.Key.Key_Enter})
 
 
-class NamePanel(QMenu):
+class _MenuIcon(QToolButton):
+    """A button of an :class:`IconMenu`, which hears its arrow keys and
+    Enter: Qt would step out of the buttons."""
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 (Qt API)
+        if event.key() in STEPS or event.key() in RUNS:
+            event.ignore()
+            return
+        super().keyPressEvent(event)
+
+
+class IconMenu(QMenu):
+    """A menu of icon buttons, made when it first opens (:meth:`fill`).
+    Running a command from it closes it first. The arrow keys go from one
+    button to the next, Enter runs it, and Esc closes the menu."""
+
+    #: The command run from it, just before it runs.
+    picked = Signal(QAction)
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        section(self, "ribbon")
+        #: Its commands' buttons, once made, in order.
+        self.buttons: list[QToolButton] = []
+        self._made = False
+        self.aboutToShow.connect(self._make)
+
+    def fill(self) -> QWidget:
+        """What it holds."""
+        raise NotImplementedError
+
+    def _make(self) -> None:
+        if self._made:
+            return
+        self._made = True
+        holder = QWidgetAction(self)
+        holder.setDefaultWidget(self.fill())
+        self.addAction(holder)
+        dress(self)
+
+    def command_button(self, action: QAction, large: bool = False) -> QToolButton:
+        """A button showing ``action``, which closes the menu and then
+        runs it: a dialog the command opens is not under the menu. A
+        ``large`` one is its icon and its name; a small one its icon alone,
+        or its name without one (ADR 0067 D1). The action is not the
+        button's own: the menu bar shows it too."""
+        button = _MenuIcon()
+        button.setAutoRaise(True)
+        side = LARGE_ICON if large else SMALL_ICON
+        button.setIconSize(QSize(side, side))
+
+        def shown() -> None:
+            name, icon = action.text().replace("&", ""), action.icon()
+            button.setText(name)
+            button.setAccessibleName(name)
+            button.setIcon(icon)
+            button.setEnabled(action.isEnabled())
+            button.setToolTip(action.toolTip())
+            button.setCheckable(action.isCheckable())
+            button.setChecked(action.isChecked())
+
+        def run() -> None:
+            self.close()
+            self.picked.emit(action)
+            action.trigger()
+
+        action.changed.connect(_Follower(button, shown).changed)
+        button.clicked.connect(run)
+        shown()
+        if action.icon().isNull():
+            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        elif large:
+            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        else:
+            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+            button.setFixedWidth(LIST_WIDTH)
+        if large:
+            button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        fix_height(button, LARGE_LIST_HEIGHT if large else LIST_HEIGHT)
+        self.buttons.append(button)
+        return button
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 (Qt API)
+        key, at = event.key(), self.focusWidget()
+        ready = [button for button in self.buttons if button.isEnabled()]
+        if at in ready:
+            assert isinstance(at, QToolButton)
+            if key in RUNS:
+                at.click()
+                return
+            if key in STEPS:
+                step = ready[(ready.index(at) + STEPS[key]) % len(ready)]
+                step.setFocus(Qt.FocusReason.TabFocusReason)
+                return
+        elif ready and at in (None, self) and (key in STEPS or key == Qt.Key.Key_Tab):
+            ready[0 if STEPS.get(key, 1) > 0 else -1].setFocus(Qt.FocusReason.TabFocusReason)
+            return
+        super().keyPressEvent(event)
+
+
+class IconList(IconMenu):
+    """The list of a button with a drop-down: a large button's, one item
+    to a row, each its large icon and its name; a small one's, a row of
+    icons alone (ADR 0067 D1)."""
+
+    def __init__(self, items: Mapping[str, QAction], large: bool, parent: QWidget) -> None:
+        super().__init__(parent)
+        self._items = dict(items)
+        self._large = large
+
+    @property
+    def items(self) -> list[QAction]:
+        """The commands it lists, in order."""
+        return list(self._items.values())
+
+    def in_a_row(self) -> bool:
+        """Whether its popups go under it, not beside it."""
+        return not self._large
+
+    def fill(self) -> QWidget:
+        body = QWidget()
+        direction = QBoxLayout.Direction
+        way = direction.TopToBottom if self._large else direction.LeftToRight
+        column = QBoxLayout(way, body)
+        column.setContentsMargins(LIST_MARGIN, LIST_MARGIN, LIST_MARGIN, LIST_MARGIN)
+        column.setSpacing(0)
+        for name, action in self._items.items():
+            button = self.command_button(action, self._large)
+            explain(button, name)
+            column.addWidget(button)
+        return body
+
+
+class NamePanel(IconMenu):
     """The panel under a group's name (ADR 0061 D7), under an orange edge:
-    its controls, one to a row after its title, and its commands, each a
-    button the width of the panel, as AutoCAD's slide-out panel (ADR 0066
-    D1). They are made when it first opens. Another click on the name, Esc
-    or a click outside closes it, as does running a command from it (a
-    control's ``ran``, a command's button)."""
+    its controls, one to a row after its title, and its commands, a row of
+    small icons (ADR 0067 D1), as AutoCAD's slide-out panel (ADR 0066 D1).
+    Another click on the name, Esc or a click outside closes it, as does
+    running a command from it (a control's ``ran``, a command's button)."""
 
     def __init__(self, entries: Mapping[str, ControlFactory | QAction], parent: QWidget) -> None:
         super().__init__(parent)
-        section(self, "ribbon")
         self._entries = entries
         #: Its controls by name, once made.
         self.controls: dict[str, QWidget] = {}
         #: Its commands' buttons by name, once made.
         self.commands: dict[str, QToolButton] = {}
         self._labels: dict[str, QLabel] = {}
-        self.aboutToShow.connect(self._make)
 
-    def _command_button(self, action: QAction) -> QToolButton:
-        """A button showing ``action``, which closes the panel and then
-        runs it: a dialog the command opens is not under the panel."""
-        button = QToolButton()
-        button.setAutoRaise(True)
-        button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        button.setIconSize(QSize(SMALL_ICON, SMALL_ICON))
-        fix_height(button, ROW_HEIGHT)
-        button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+    def in_a_row(self) -> bool:
+        """Whether its popups go under it: with icons alone in it."""
+        return not self.controls
 
-        def shown() -> None:
-            button.setText(action.text().replace("&", ""))
-            button.setIcon(action.icon())
-            button.setEnabled(action.isEnabled())
-            button.setToolTip(action.toolTip())
-
-        def run() -> None:
-            self.close()
-            action.trigger()
-
-        action.changed.connect(shown)
-        button.clicked.connect(run)
-        shown()
-        return button
-
-    def _make(self) -> None:
-        if self.controls or self.commands:
-            return
+    def fill(self) -> QWidget:
         body = QFrame()
         body.setObjectName("ribbon_name_panel")
         # The ribbon's own color, not a menu's.
@@ -567,14 +751,17 @@ class NamePanel(QMenu):
             f" border-top: 2px solid {PANEL_EDGE}; }}"
         )
         grid = QGridLayout(body)
-        grid.setContentsMargins(8, 8, 8, 8)
+        margin = 8 if any(not isinstance(e, QAction) for e in self._entries.values()) else 4
+        grid.setContentsMargins(margin, margin, margin, margin)
         grid.setHorizontalSpacing(12)
         grid.setVerticalSpacing(6)
+        icons = QHBoxLayout()
+        icons.setSpacing(0)
         for row, (name, entry) in enumerate(self._entries.items()):
             if isinstance(entry, QAction):
-                button = self._command_button(entry)
+                button = self.command_button(entry)
                 button.setObjectName(f"ribbon_panel_{name.lower().replace(' ', '_')}")
-                grid.addWidget(button, row, 0, 1, 2)
+                icons.addWidget(button)
                 explain(button, name)
                 self.commands[name] = button
                 continue
@@ -593,11 +780,11 @@ class NamePanel(QMenu):
             grid.addWidget(control, row, 1, left)
             explain(control, name)
             self.controls[name], self._labels[name] = control, label
-        holder = QWidgetAction(self)
-        holder.setDefaultWidget(body)
-        self.addAction(holder)
-        dress(self)
+        if self.commands:
+            icons.addStretch(1)
+            grid.addLayout(icons, len(self._entries), 0, 1, 2)
         self.retranslate()
+        return body
 
     def retranslate(self) -> None:
         for name, control in self.controls.items():
@@ -683,7 +870,7 @@ class RibbonGroupWidget(QFrame):
                 grid.addWidget(button, 0, col, ROWS, 1)
                 col += 1
             else:
-                style = Qt.ToolButtonStyle.ToolButtonTextBesideIcon
+                style = Qt.ToolButtonStyle.ToolButtonIconOnly
                 button.setIconSize(QSize(SMALL_ICON, SMALL_ICON))
                 fix_height(button, ROW_HEIGHT)
                 grid.addWidget(button, row, col, Qt.AlignmentFlag.AlignLeft)
@@ -762,19 +949,14 @@ class RibbonGroupWidget(QFrame):
         drop-down-only name, a button that opens the list. The list is the
         button's own, never the shared action's: the menu bar shows that
         action too, and would turn it into a submenu."""
-        button = LargeButton() if large else QToolButton()
+        button = LargeButton() if large else SmallButton()
         button.setObjectName(f"ribbon_button_{name.lower().replace(':', '_')}")
         if not name.startswith(MENU_PREFIX):
             button.setDefaultAction(actions[name])
         explain(button, lambda: self._shown.get(button, name))
         if dropdown is None:
             return button
-        menu = QMenu(button)
-        section(menu, "ribbon")
-        for item in dropdown.items:
-            menu.addAction(actions[item])
-        explain_menu(menu)
-        button.setMenu(menu)
+        button.setMenu(IconList({item: actions[item] for item in dropdown.items}, large, button))
         if dropdown.remember:
             self._remember(button, dropdown, actions)
         if name.startswith(MENU_PREFIX):
@@ -798,28 +980,14 @@ class RibbonGroupWidget(QFrame):
         """Makes ``button`` show the item last picked from its list, here
         or on any button with the same list (ADR 0061 D1). Running a
         command elsewhere (the command line, the menu bar) changes
-        nothing: only a pick from the list does. Qt's menu reports its
-        actions run from anywhere, so a pick is one made while the list is
-        open: it runs just after the list hides."""
+        nothing: only a pick from the list does."""
         key = dropdown.memory_key
         items = {actions[item]: item for item in dropdown.items}
-        open_list = [False]
 
         def show(item: str | None) -> None:
             if item in dropdown.items and actions[item] is not button.defaultAction():
                 button.setDefaultAction(actions[item])
                 self._shown[button] = item
-
-        def picked(action: QAction) -> None:
-            item = items.get(action)
-            if item is not None and open_list[0]:
-                self._memory.set(key, item)
-
-        def opened() -> None:
-            open_list[0] = True
-
-        def closed() -> None:
-            QTimer.singleShot(0, lambda: open_list.__setitem__(0, False))
 
         def changed(changed_key: str, item: str) -> None:
             if changed_key == key:
@@ -827,10 +995,8 @@ class RibbonGroupWidget(QFrame):
 
         show(self._memory.get(key))
         menu = button.menu()
-        assert menu is not None
-        menu.triggered.connect(picked)
-        menu.aboutToShow.connect(opened)
-        menu.aboutToHide.connect(closed)
+        assert isinstance(menu, IconList)
+        menu.picked.connect(lambda action: self._memory.set(key, items[action]))
         # Heard through a child of the button: Qt ends the connection when
         # either goes, the button (a tab rebuilt by Interface Settings) or
         # the memory (first, as the application closes).
@@ -845,7 +1011,7 @@ class RibbonGroupWidget(QFrame):
     ) -> QToolButton:
         """A button that opens a panel, as a drop-down-only one opens its
         list: ``spec``'s title and its command's icon, following the theme."""
-        button = LargeButton() if large else QToolButton()
+        button = LargeButton() if large else SmallButton()
         button.setObjectName(f"ribbon_button_{spec.name.lower().replace(':', '_')}")
         button.setMenu(factory(button))
         button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
@@ -868,8 +1034,8 @@ class RibbonGroupWidget(QFrame):
             if action is not None and action not in found:
                 found.append(action)
             menu = button.menu()
-            if menu is not None:
-                found += [a for a in menu.actions() if a not in found]
+            if isinstance(menu, IconList):
+                found += [a for a in menu.items if a not in found]
         return found
 
     def retranslate(self) -> None:

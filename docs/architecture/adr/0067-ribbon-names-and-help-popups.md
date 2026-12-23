@@ -43,6 +43,12 @@ is to go on in this direction, with few names and mostly icons.
   is on. Its drawing is reviewed with those of D4.
 - The menu bar and the context menus keep icon and name.
 
+*Built, delivery 3 (2026-12-23):* `SmallButton`, `IconList` and `NamePanel`
+in `ui/ribbon.py`. A list's rows are 42 px high with their names, an icon
+of a row 30 × 28 px. In a list or a panel the arrow keys go from one icon to
+the next and Enter runs it; a row's popups show under it, a named list's
+beside it.
+
 ### D2 — The help popup
 
 Every icon shows it: the ribbon's, large and small, those in its lists and
@@ -102,6 +108,11 @@ dimension's in orange. Associative is a small button that stays pressed
 while new dimensions are associative, in Annotate and in Home's panel, where
 its title stays beside it.
 
+*Built, delivery 3 (maintainer, 2026-12-23, on the canvas board "Empalme y
+Chaflán"):* a third pair, Fillet and Chamfer, which share one button. Fillet
+is an open arc and its center, for the radius it asks for; Chamfer the
+corner cut between two points, for its two distances.
+
 ## Deliveries
 
 1. **The popup** (D2, D3): the texts of every icon, in English and Spanish,
@@ -110,13 +121,15 @@ its title stays beside it.
    (2026-12-22):* `ui/help_popup.py`; the texts are in `ui/command_help.py`,
    apart from the labels.
 2. **The icons** of D4, reviewed on the canvas first.
-3. **The names** (D1): small buttons, lists and panels.
+3. **The names** (D1): small buttons, lists and panels. *Built (2026-12-23).*
 
 ## Consequences
 
-- On the mockup, the Home tab in Spanish goes from 1682 to 1135 px and fits
-  a 1366 px screen; Annotate from 642 to 511 and 3D from 671 to 498. To be
-  measured in the application with delivery 3.
+- In the application, the Home tab in Spanish goes from 1682 to 1149 px and
+  fits a 1366 px screen; Annotate from 642 to 517, 3D from 671 to 504 and
+  Insert from 181 to 97 (the mockup said 1135, 511 and 498 for the first
+  three). Start-up does not change: 0.99 to 1.01 times, 25 starts of each
+  on the development machine.
 - The ribbon's width depends far less on the language.
 - A small command's name takes a pause of the pointer to read. The popup,
   the menu bar and the command line make up for it.

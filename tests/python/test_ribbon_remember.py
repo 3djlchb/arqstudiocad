@@ -14,7 +14,7 @@ from pytestqt.qtbot import QtBot
 from test_workspaces import make_window, ribbon
 
 from arqstudiocad.ui.main_window import MainWindow
-from arqstudiocad.ui.ribbon import LargeButton, RibbonGroupWidget, RibbonMemory
+from arqstudiocad.ui.ribbon import IconList, LargeButton, RibbonGroupWidget, RibbonMemory
 from arqstudiocad.ui.workspace_switcher import read_remembered, ribbon_memory_setting
 from arqstudiocad.workspaces import TEXT_DROPDOWN, DropDown, RibbonGroup
 
@@ -31,11 +31,12 @@ def text_buttons(window: MainWindow) -> list[QToolButton]:
 def pick(qtbot: QtBot, button: QToolButton, item: str, window: MainWindow) -> None:
     """Picks ``item`` from ``button``'s open list, with the keyboard."""
     menu = button.menu()
-    assert menu is not None
+    assert isinstance(menu, IconList)
     menu.popup(button.mapToGlobal(QPoint(0, button.height())))
     qtbot.waitUntil(menu.isVisible)
-    menu.setActiveAction(window.command_actions[item])
-    QTest.keyClick(menu, Qt.Key.Key_Return)
+    for _ in range(menu.items.index(window.command_actions[item]) + 1):
+        QTest.keyClick(menu.focusWidget() or menu, Qt.Key.Key_Down)
+    QTest.keyClick(menu.focusWidget(), Qt.Key.Key_Return)
     qtbot.waitUntil(lambda: not menu.isVisible())
     qtbot.wait(10)
 
@@ -58,8 +59,8 @@ def test_home_and_annotate_show_one_large_split_text_button(qtbot: QtBot) -> Non
         assert isinstance(button, LargeButton)
         assert button.popupMode() == QToolButton.ToolButtonPopupMode.MenuButtonPopup
         menu = button.menu()
-        assert menu is not None
-        assert menu.actions() == [window.command_actions[c] for c in ("MTEXT", "TEXT")]
+        assert isinstance(menu, IconList)
+        assert menu.items == [window.command_actions[c] for c in ("MTEXT", "TEXT")]
         assert button.defaultAction() is window.command_actions["MTEXT"], "Multiline first"
         assert button.name() == window.command_actions["MTEXT"].iconText()
 

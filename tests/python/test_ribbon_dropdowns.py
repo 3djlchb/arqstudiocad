@@ -11,7 +11,7 @@ from test_workspaces import make_window, ribbon
 from arqstudiocad.i18n import set_language, tr
 from arqstudiocad.ui.interface_settings_dialog import default_order
 from arqstudiocad.ui.main_window import MainWindow
-from arqstudiocad.ui.ribbon import RibbonGroupWidget
+from arqstudiocad.ui.ribbon import IconList, RibbonGroupWidget
 from arqstudiocad.workspaces import (
     BLOCK_EDITOR,
     DropDown,
@@ -98,8 +98,8 @@ def test_a_split_button_runs_its_command_and_lists_the_others(
     assert shown.defaultAction() is action
     assert shown.popupMode() == QToolButton.ToolButtonPopupMode.MenuButtonPopup
     menu = shown.menu()
-    assert menu is not None
-    assert menu.actions() == [window.command_actions[item] for item in items]
+    assert isinstance(menu, IconList)
+    assert menu.items == [window.command_actions[item] for item in items]
     assert action.menu() is None, "the menu bar's item stays a command, not a submenu"
 
 
@@ -116,8 +116,8 @@ def test_a_list_only_button_opens_its_list_under_its_title(
     assert shown.defaultAction() is None
     assert shown.popupMode() == QToolButton.ToolButtonPopupMode.InstantPopup
     menu = shown.menu()
-    assert menu is not None
-    assert menu.actions() == [window.command_actions[item] for item in items]
+    assert isinstance(menu, IconList)
+    assert menu.items == [window.command_actions[item] for item in items]
     assert shown.text() == shown.toolTip() == shown.accessibleName() == title
     first = window.command_actions[items[0]]
     assert shown.icon().cacheKey() == first.icon().cacheKey(), "its first item's icon"

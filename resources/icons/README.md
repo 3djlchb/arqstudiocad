@@ -69,9 +69,9 @@ not-plotted slash red `#E5484D` in both. `test_layer_snap_icons.py` checks a
   theme's drawings differ from the dark ones in color only.
 - Plain SVG: no editor metadata, embedded images or styles.
 - A small icon stands without its name (ADR 0067), so each has a silhouette
-  of its own at 16 px: Break, Join, Move and Copy were drawn again for it
-  (maintainer, 2026-12-23), and `test_modify_icons.py` measures how much of
-  each pair overlaps.
+  of its own at 16 px: Break, Join, Move, Copy, Fillet and Chamfer were
+  drawn again for it (maintainer, 2026-12-23), and `test_modify_icons.py`
+  measures how much of each pair overlaps.
 
 - The Text, Layers, Block and Properties icons (maintainer, 2026-12-07,
   reviewed on the ribbon mockup's canvas; Text in its option A) use the same
