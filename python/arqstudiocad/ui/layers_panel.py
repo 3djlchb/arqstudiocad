@@ -40,6 +40,7 @@ from arqstudiocad.ui.color_picker import (
 from arqstudiocad.ui.color_picker import color_name as color_name
 from arqstudiocad.ui.event_bridge import QtEventBridge
 from arqstudiocad.ui.fitted_columns import fit_columns_to_content
+from arqstudiocad.ui.interface_font import dress
 from arqstudiocad.ui.linetype_preview import linetype_preview
 from arqstudiocad.ui.linetype_select_dialog import choose_linetype
 from arqstudiocad.ui.panel_style import (
@@ -236,6 +237,7 @@ class LayersPanel(QDockWidget):
         finally:
             self._filling = False
         self._body.setEnabled(document is not None)
+        dress(self.table)
         fit_columns_to_content(self.table)
 
     def _fill_row(self, row: int, layer: CadLayerInfo, current: bool) -> None:

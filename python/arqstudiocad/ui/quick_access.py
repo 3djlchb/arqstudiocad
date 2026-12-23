@@ -26,6 +26,7 @@ from arqstudiocad.i18n import tr
 from arqstudiocad.paths import icons_dir
 from arqstudiocad.ui.command_icons import SMALL_ICON
 from arqstudiocad.ui.help_popup import explain, explain_action
+from arqstudiocad.ui.interface_font import section
 from arqstudiocad.ui.theme import Theme
 from arqstudiocad.workspaces import QUICK_ACCESS, ToolbarItems
 
@@ -47,6 +48,7 @@ class QuickAccessToolbar(QToolBar):
         # (until 2026-12-21): restoring an arrangement saved then would take
         # it out of the window's top rows.
         self.setObjectName("quick_access_row")
+        section(self, "ribbon")
         self.setMovable(False)
         self.setFloatable(False)
         self.toggleViewAction().setVisible(False)

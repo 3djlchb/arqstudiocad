@@ -206,7 +206,7 @@ class BudgetPanel(QDockWidget):
 
     def _heading(self, title: str, muted: bool = False) -> QTreeWidgetItem:
         item = QTreeWidgetItem([title])
-        font = QFont(self.table.font())
+        font = QFont()  # only bold: the rest is the table's
         font.setBold(True)
         item.setFont(ITEM, font)
         if muted:
@@ -240,7 +240,7 @@ class BudgetPanel(QDockWidget):
     ) -> QTreeWidgetItem:
         text = register.cost_text(amount, code) if register is not None else amount
         item = QTreeWidgetItem([title, "", "", "", "", "", text])
-        font = QFont(self.table.font())
+        font = QFont()  # only bold: the rest is the table's
         font.setBold(True)
         item.setFont(ITEM, font)
         item.setFont(AMOUNT, font)

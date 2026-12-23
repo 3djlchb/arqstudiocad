@@ -142,7 +142,7 @@ def run(language: str | None = None, safe_mode: bool = False) -> int:
     apply_theme(app, as_theme(settings.value(THEME_SETTING)) or THEMES[0])
     # Before the window, so that it does not change size as it opens.
     chosen = saved_options(settings)
-    interface_font = InterfaceFont(chosen.font_family, chosen.font_size, app)
+    interface_font = InterfaceFont(chosen.font_family, chosen.font_size, app, chosen.font_sections)
     window = MainWindow(
         settings,
         safe_mode=safe_mode,

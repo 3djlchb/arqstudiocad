@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
 from shiboken6 import isValid
 
 from arqstudiocad.ui.command_help import Help, help_for, help_key
+from arqstudiocad.ui.interface_font import relative, section
 
 #: How long the pointer rests on an icon before its popup shows, in ms.
 REST = 450
@@ -106,6 +107,7 @@ class HelpPopup(QFrame):
     def __init__(self) -> None:
         super().__init__(None, Qt.WindowType.ToolTip | Qt.WindowType.WindowTransparentForInput)
         self.setObjectName("help_popup")
+        section(self, "popups")
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -117,9 +119,8 @@ class HelpPopup(QFrame):
         self.note = QLabel()
         self.line = _Rule()
         self.command = QLabel()
-        fixed = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
-        fixed.setPointSizeF(max(self.font().pointSizeF() - 1.0, 6.0))
-        self.command.setFont(fixed)
+        self.command.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
+        relative(self.command, plus=-1, least=6, name="popups")
         column = QVBoxLayout(self)
         column.setContentsMargins(11, 8, 11, 8)
         column.setSpacing(4)

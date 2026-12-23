@@ -10,7 +10,18 @@ from functools import partial
 from html import escape
 from pathlib import Path
 
-from PySide6.QtCore import QLocale, QPoint, QRect, QSettings, QSize, Qt, QTimer, qVersion
+from PySide6.QtCore import (
+    QChildEvent,
+    QEvent,
+    QLocale,
+    QPoint,
+    QRect,
+    QSettings,
+    QSize,
+    Qt,
+    QTimer,
+    qVersion,
+)
 from PySide6.QtGui import (
     QAction,
     QActionGroup,
@@ -32,6 +43,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QStackedWidget,
+    QTabBar,
     QToolBar,
     QToolButton,
     QVBoxLayout,
@@ -144,7 +156,7 @@ from arqstudiocad.ui.drafting_bar import (
 from arqstudiocad.ui.event_bridge import QtEventBridge
 from arqstudiocad.ui.help_popup import describe_all, explain
 from arqstudiocad.ui.history_panel import HistoryPanel
-from arqstudiocad.ui.interface_font import InterfaceFont
+from arqstudiocad.ui.interface_font import GENERAL, InterfaceFont, dress, section
 from arqstudiocad.ui.layers_panel import LayersPanel
 from arqstudiocad.ui.model_space import ModelSpace
 from arqstudiocad.ui.options_dialog import (
@@ -523,6 +535,8 @@ class MainWindow(QMainWindow):
             "history": self.history_panel,
             "budget": self.budget_panel,
         }
+        for dock in self.panels.values():
+            section(dock, "palettes")
         right = Qt.DockWidgetArea.RightDockWidgetArea
         # Panels move, float and dock on any side, side by side or as tabs,
         # and a tab group drags as one, as AutoCAD's palettes (ADR 0015).
@@ -808,6 +822,7 @@ class MainWindow(QMainWindow):
         self.events.selection_changed.connect(self._on_selection_changed)
 
         menu_bar = self.menuBar()
+        section(menu_bar, "menus")
         self._file_menu = menu_bar.addMenu("")
         # File > Open Recent, after Open: the last drawings opened or saved.
         self.recent_menu.open_requested.connect(self._open_recent)
@@ -937,6 +952,10 @@ class MainWindow(QMainWindow):
         self._view_menu.addSeparator()
         self._view_menu.addMenu(self.workspaces.menu)
         self.statusBar().addPermanentWidget(self.workspaces.button)
+        # The interface's font by section (ADR 0068 D3): what is in none
+        # takes the general one.
+        section(self.statusBar(), "status_bar")
+        section(self, GENERAL)
 
         self._insert_menu = menu_bar.addMenu("")
         self._insert_menu.addAction(self.command_actions["INSERT"])
@@ -1136,6 +1155,8 @@ class MainWindow(QMainWindow):
         app = QApplication.instance()
         if isinstance(app, QApplication):
             apply_theme(app, theme)
+        if self._interface_font is not None:
+            self._interface_font.set_classes()
         # Colors drawn by hand follow the theme: the pins and the grid's sections.
         self.auto_hide.restyle()
         self.properties_panel.grid.restyle()
@@ -1408,6 +1429,7 @@ class MainWindow(QMainWindow):
         """A custom palette's dock made a palette as the panels are: its
         title bar, its place among them, followed by the dialog."""
         self.panels[key] = dock
+        section(dock, "palettes")
         self.auto_hide.add_panel(dock, 200)
         self.arrangement_watcher.watch(dock)
         if self.dockWidgetArea(dock) == Qt.DockWidgetArea.NoDockWidgetArea:
@@ -1728,6 +1750,7 @@ class MainWindow(QMainWindow):
         """A view of ``document``'s tiled viewport ``viewport_id`` (ADR
         0052), styled and connected as every viewport is."""
         viewport = Viewport(document, drafting=self.session.drafting, viewport=viewport_id)
+        section(viewport, "model_space")
         self._style_viewport(viewport)
         viewport.gpu_presented.connect(self._gpu_presented)
         viewport.gpu_stopped.connect(self._gpu_stopped)
@@ -2271,7 +2294,7 @@ class MainWindow(QMainWindow):
         if self._settings is not None:
             save_options(self._settings, values, keys)
         if self._interface_font is not None:
-            self._interface_font.choose(values.font_family, values.font_size)
+            self._interface_font.choose(values.font_family, values.font_size, values.font_sections)
         if "renderer" in keys or "graphics_card" in keys:
             # Choosing a renderer is trying the graphics card again.
             if self._sentinel is not None:
@@ -2561,6 +2584,14 @@ class MainWindow(QMainWindow):
         if window is not None and self.isVisible():
             window.activate()
 
+    def childEvent(self, event: QChildEvent) -> None:  # noqa: N802 - Qt's name
+        super().childEvent(event)
+        if event.type() == QEvent.Type.ChildPolished and type(event.child()) is QTabBar:
+            # The tabs of palettes in one place, which Qt makes by itself.
+            bar = event.child()
+            assert isinstance(bar, QTabBar)
+            section(bar, "palettes")
+
     def menuBar(self) -> QMenuBar:  # noqa: N802 - Qt's name
         """The menu bar, under the quick access toolbar: Qt's own would
         replace the window's top rows with a new one."""
@@ -2595,6 +2626,7 @@ class MainWindow(QMainWindow):
         """The document tabs and their strip in the theme's colors."""
         self.tabs.set_theme(self.theme)
         self.tabs_strip.setStyleSheet(strip_style(self.theme))
+        dress(self.tabs_strip)
         icon = start_page_icon(self.theme)
         self.start_page_button.setIcon(icon)
         self._start_page_action.setIcon(icon)

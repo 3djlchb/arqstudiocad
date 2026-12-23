@@ -28,7 +28,14 @@ from arqstudiocad.commands import CommandRunner
 from arqstudiocad.events import CommandCancelled, CommandFinished, CommandMessage, CommandPrompt
 from arqstudiocad.i18n import tr
 from arqstudiocad.ui.event_bridge import QtEventBridge
-from arqstudiocad.ui.interface_font import as_system, follow, points, scale
+from arqstudiocad.ui.interface_font import (
+    as_system,
+    follow,
+    points,
+    scale,
+    section_family,
+    section_font,
+)
 
 #: Lines kept in the history.
 HISTORY_LINES = 1000
@@ -122,17 +129,21 @@ class CommandWindow(QDockWidget):
         self.retranslate()
 
     def _fit_font(self) -> None:
-        """The system's monospaced font, as large against the interface's
-        as the system has it (ADR 0068 D3)."""
+        """The system's monospaced font, or the one chosen, as large
+        against the section's as the system has it (ADR 0068 D3)."""
         # Qt draws a dock's title in the system's font while the dock's own
         # is the application's: a hundredth of a point apart, it is not.
         title = QFont()
-        if not as_system():
-            title = QApplication.font()
+        shown = section_font("command_line")
+        if not as_system("command_line"):
+            title = QFont(shown)
             title.setPointSizeF(points(title) + 0.01)
         self.setFont(title)
         mono = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
-        mono.setPointSizeF(points(mono) * scale())
+        family = section_family("command_line")
+        if family:
+            mono.setFamily(family)
+        mono.setPointSizeF(points(mono) * scale(shown))
         for widget in (self.history, self.prompt, self.input):
             widget.setFont(mono)
         self.input.setMinimumWidth(INPUT_CHARACTERS * self.input.fontMetrics().averageCharWidth())

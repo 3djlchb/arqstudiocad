@@ -12,11 +12,10 @@ over it, the only accent besides the application's icon.
 """
 
 from PySide6.QtCore import Signal
-from PySide6.QtGui import QFontMetrics
-from PySide6.QtWidgets import QApplication, QStackedWidget, QTabBar, QWidget
+from PySide6.QtWidgets import QStackedWidget, QTabBar, QWidget
 
 from arqstudiocad.ui.command_icons import start_icon_file
-from arqstudiocad.ui.interface_font import follow, line_height
+from arqstudiocad.ui.interface_font import dress, follow, line_height, section
 from arqstudiocad.ui.theme import THEMES, Theme
 
 #: The mark over the current tab, the house orange.
@@ -82,6 +81,7 @@ class DocumentTabs(QStackedWidget):
         self.bar.tabCloseRequested.connect(self.tabCloseRequested)
         self.currentChanged.connect(self.bar.setCurrentIndex)
         self._theme: Theme = THEMES[0]
+        section(self.bar, "tabs")
         follow(self, DocumentTabs._style)
 
     def set_theme(self, theme: Theme) -> None:
@@ -90,9 +90,9 @@ class DocumentTabs(QStackedWidget):
         self._style()
 
     def _style(self) -> None:
-        # The font it will have: its own comes with its style.
-        metrics = QFontMetrics(QApplication.font(self.bar))
-        self.bar.setStyleSheet(tabs_style(self._theme, line_height(metrics, TAB_HEIGHT)))
+        height = line_height(self.bar.fontMetrics(), TAB_HEIGHT)
+        self.bar.setStyleSheet(tabs_style(self._theme, height))
+        dress(self.bar)
 
     def addTab(self, widget: QWidget, text: str) -> int:  # noqa: N802 (as QTabWidget's)
         self.addWidget(widget)
