@@ -32,14 +32,13 @@ from arqstudiocad.events import CommandMessage, DocumentChanged, Event, Selectio
 from arqstudiocad.i18n import tr
 from arqstudiocad.session import Session
 from arqstudiocad.ui import text_dialog
-from arqstudiocad.ui.block_data_dialog import list_choices
+from arqstudiocad.ui.block_data_dialog import ask_add_to_lists, list_choices
 from arqstudiocad.ui.color_picker import (
     ColorPickerDialog,
     color_name,
     recent_colors,
     remember_color,
 )
-from arqstudiocad.ui.custom_lists_page import ask_add_to_lists
 from arqstudiocad.ui.dimension_properties import dimension_sections, edit_dimension
 from arqstudiocad.ui.event_bridge import QtEventBridge
 from arqstudiocad.ui.layers_panel import LINEWEIGHTS, lineweight_label

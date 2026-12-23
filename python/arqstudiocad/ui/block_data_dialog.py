@@ -10,7 +10,7 @@ The fields are one widget, shown by the Block Data dialog (BLOCKDATA, step
 They only propose the data: the command writes it, and the core checks it
 again."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -392,3 +393,17 @@ def edit_block_data(
     if dialog.exec() != QDialog.DialogCode.Accepted:
         return None
     return dialog.data()
+
+
+def ask_add_to_lists(values: Sequence[tuple[str, str]], parent: QWidget | None) -> bool:
+    """Whether to add ``values``, each with its list's name, to the lists
+    that lack them."""
+    named = "\n".join(f"{text} → {name}" for text, name in values)
+    box = QMessageBox(
+        QMessageBox.Icon.Question,
+        tr("Lists of values"),
+        tr("Add to its list what it does not have yet?") + "\n\n" + named,
+        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        parent,
+    )
+    return box.exec() == QMessageBox.StandardButton.Yes

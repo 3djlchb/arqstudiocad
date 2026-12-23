@@ -118,6 +118,8 @@ fn a_drawing_keeps_its_lists_by_name_with_an_id_each() {
     let lists = doc.value_lists();
     assert_eq!((&*lists[0].name, &*lists[0].id), ("Nueva", "3"));
     assert_eq!(lists[1], renamed);
+    let kept: Vec<_> = doc.list_records().into_iter().map(|(id, _)| id).collect();
+    assert_eq!(kept, ["2", "3"], "nothing left of the one removed");
 }
 
 #[test]
@@ -285,6 +287,13 @@ fn a_list_that_does_not_read_stays_and_what_is_unknown_is_kept() {
     });
     let mut lists = doc.value_lists();
     assert_eq!(lists.len(), 1, "left out");
+    // Read, but no list: a value twice.
+    let mut twice = doc.snapshot();
+    edit(&mut twice, "2", &|x| {
+        x.add_string(1, "value");
+        x.add_string(300, "PIEDRA");
+    });
+    assert!(twice.value_lists().is_empty());
     lists[0].name = "Terminados".to_owned();
     let another = ValueList {
         name: "Otra".to_owned(),

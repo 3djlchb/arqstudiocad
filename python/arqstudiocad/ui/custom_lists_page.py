@@ -19,7 +19,6 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
-    QMessageBox,
     QPushButton,
     QStackedLayout,
     QStyledItemDelegate,
@@ -519,20 +518,6 @@ class CustomListsPage(QWidget):
         self.remove_button.setEnabled(0 <= row < count)
         self.up_button.setEnabled(0 < row < count)
         self.down_button.setEnabled(0 <= row < count - 1)
-
-
-def ask_add_to_lists(values: Sequence[tuple[str, str]], parent: QWidget | None) -> bool:
-    """Whether to add ``values``, each with its list's name, to the lists
-    that lack them."""
-    named = "\n".join(f"{text} → {name}" for text, name in values)
-    box = QMessageBox(
-        QMessageBox.Icon.Question,
-        tr("Lists of values"),
-        tr("Add to its list what it does not have yet?") + "\n\n" + named,
-        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-        parent,
-    )
-    return box.exec() == QMessageBox.StandardButton.Yes
 
 
 def _button(text: str, clicked: Callable[[], object]) -> QPushButton:

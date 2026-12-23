@@ -323,6 +323,35 @@ D5 (10 rows, a scroll bar, search when long): in the block data dialog,
 the Block Definition dialog and the Properties palette. A dependent field
 shows only the values of the one above it.
 
+*Built, delivery 8 (2026-12-23): the lists in the drawing.*
+- An XRECORD per list, in the dictionary `ARQSTUDIOCAD_LISTS` of the root
+  dictionary: a version, then name–value pairs, as ADR 0027 D4. The list's
+  key there never changes, so the lists that will depend on it (delivery 9)
+  hold through a rename. A list that does not read is left out and kept.
+- **One undo step for the whole tab, not one per change** *(maintainer,
+  2026-12-23, instead of "one undo step each" above)*: the tab edits a
+  draft; OK writes the lists and every value the blocks change with them,
+  and Cancel leaves the drawing as it was. All values change at once, from
+  what each block had, so two names may be exchanged.
+- **An empty list given to a field starts with the values the blocks have
+  in that field** *(maintainer)*, each once. A field uses one list: giving
+  it another takes it from the first.
+- **A value outside a list stays in its blocks** *(maintainer)*. The tab
+  says which they are and in how many blocks, with a button to add them;
+  the fields show them as *(not in the list)*.
+- The core refuses, in every way data is written, a new value that a list
+  of *only the list's* lacks, and emptying a field whose list is required,
+  unless all the block's budget data goes. The dialogs say it before. A
+  copied block keeps its data as it comes.
+- Removing a value in use asks for another one, or *(none)* where empty is
+  allowed. What is typed in a list that takes others is offered to be added
+  to it, in the same undo step.
+- `LISTS` (`LISTAS`) has no button of its own; the *…* beside each field of
+  the block data opens the tab at that field's list. `-BLOCKDATA` asks again
+  while the list does not take what was typed, saying its values.
+- Not built: *where it is kept*, dependent lists, Import and Export, which
+  are delivery 9.
+
 **Later, each with its own design** *(maintainer)*:
 - **The user's own fields** (*+ Own field…*): a new field of the block
   data, of type text, number or list.
@@ -347,7 +376,7 @@ Each delivery is its own pull request:
 7. **Subcategory and Model:** D6's two new fields of the block data, in
    the core, its XRECORD, the dialogs and the budget's grouping. *Built.*
 8. **The lists:** D6's lists in the drawing, the Custom Lists tab, and the block
-   data's fields as dropdowns.
+   data's fields as dropdowns. *Built.*
 9. **The library and dependent lists:** D6's library file, the copy
    into the drawing, dependent lists, and Import and Export.
 

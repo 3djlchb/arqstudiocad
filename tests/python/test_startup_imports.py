@@ -5,6 +5,7 @@ import subprocess
 import sys
 
 LATER = (
+    "arqstudiocad.ui.custom_lists_page",
     "arqstudiocad.ui.drafting_settings_dialog",
     "arqstudiocad.ui.interface_settings_dialog",
 )

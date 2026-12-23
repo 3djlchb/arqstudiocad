@@ -40,7 +40,6 @@ from arqstudiocad.ui import (
     text_styles_dialog,
     units_dialog,
 )
-from arqstudiocad.ui.custom_lists_page import ask_add_to_lists
 from arqstudiocad.ui.theme import THEMES, Theme
 
 #: The Block Definition dialog's last choice for the objects (ADR 0023 D2a).
@@ -274,7 +273,7 @@ class QtUiServices:
         return self.show_interface_settings(f"custom_lists:{field}")
 
     def ask_add_to_lists(self, values: Sequence[tuple[str, str]]) -> bool:
-        return ask_add_to_lists(values, self._parent)
+        return block_data_dialog.ask_add_to_lists(values, self._parent)
 
     def ask_clear_block_data(self, name: str) -> bool:
         box = QMessageBox(

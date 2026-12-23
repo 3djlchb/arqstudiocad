@@ -33,7 +33,12 @@ from arqstudiocad.events import CommandCancelled, CommandMessage, DocumentChange
 from arqstudiocad.i18n import set_language
 from arqstudiocad.ui import custom_lists_page
 from arqstudiocad.ui.app_style import Dropdown
-from arqstudiocad.ui.block_data_dialog import BlockDataDialog, give_text, text_of
+from arqstudiocad.ui.block_data_dialog import (
+    BlockDataDialog,
+    ask_add_to_lists,
+    give_text,
+    text_of,
+)
 from arqstudiocad.ui.block_definition_dialog import BlockDefinitionDialog
 from arqstudiocad.ui.custom_lists_page import (
     CODE,
@@ -42,7 +47,6 @@ from arqstudiocad.ui.custom_lists_page import (
     USES,
     CustomListsPage,
     ReplaceValueDialog,
-    ask_add_to_lists,
 )
 from arqstudiocad.ui.interface_settings_dialog import Choices, InterfaceSettingsDialog
 from arqstudiocad.ui.main_window import MainWindow
@@ -121,6 +125,8 @@ def test_the_lists_are_the_drawings_and_undone_whole(document: CadDocument) -> N
     assert repr(made) == 'CadValueList("Acabados", 2 values)'
     assert [material(document, name) for name in MATERIALS] == ["MDF", "Pino", "Tela", "Pino"]
     assert document.undo_history[steps:] == ["LISTS"], "one step"
+    assert document.set_value_lists(document.value_lists).is_empty
+    assert document.undo_history[steps:] == ["LISTS"], "nothing changed"
     document.undo()
     assert document.value_lists == []
     assert material(document, "SILLA") == "cedro"
