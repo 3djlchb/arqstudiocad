@@ -1,0 +1,50 @@
+Every GPU test on the reference machine's card, 2026-12-22
+
+LMDE 7, Linux 6.12.122, Intel Core i7-2600, GeForce GT 730 (NV106) on
+nouveau, Mesa 25.0.7 (OpenGL 4.3, OpenGL ES 3.2), X11 (Cinnamon) at
+1920 x 1080 and 60 Hz. Desktop idle; no browser; Claude Desktop closed.
+GPU care rules: the tests ran one at a time, the nouveau traps were
+counted after each, and the monitor was kept on. Traps: 0 at the start,
+after every test and at the end.
+
+Why: #479 made the shaded pipelines need a clamped depth bias, which this
+card lacks, and no check saw it: continuous integration runs the GPU
+tests on llvmpipe through Vulkan. Fixed in #505. Running every GPU test
+on this card looks for anything else of that kind.
+
+Build: main 7987aae, tests in debug. The series is
+floor-measure/scripts/gpu_tests_series.sh (SHA-256
+bfc3e66d33076550d022fbbdae5f017961a6cbed40e81f0f1f9a87e6c041ffd9), with
+ARQ_GPU_BACKEND=opengl and ARQ_GPU_TESTS=require:
+  - arq-render's 22 lib tests that draw on a card or test its code
+    (gpu, gpu_shade, gpu_probe), each with `--exact`, one thread;
+  - tests/python/test_viewport_gpu.py's 12 tests (14 cases), each alone,
+    on real X11 windows.
+
+Results on 7987aae:
+  - Python: 12 of 12 pass, all presented by the GT 730.
+  - Rust: 17 of 22 pass. The 5 that fail compare the card's own shading
+    with the CPU's:
+        the_gpu_shades_what_the_cpu_shades
+        the_gpu_draws_the_edges_the_cpu_draws
+        the_gpu_draws_xray_as_the_cpu_does
+        the_gpu_draws_hidden_as_the_cpu_does
+        the_bench_times_the_card_and_the_cpu_on_the_same_scene
+    Each fails with #505's answer, "this card cannot clamp a depth bias,
+    so the CPU paints the shaded styles", or (the bench) with no frame
+    drawn by the card. That is the intended behaviour since #505; the
+    tests did not know a card may not shade.
+
+The fix (fix/gpu-tests-without-shading): those tests ask the card first.
+One that cannot shade has nothing of its own to compare, so the four
+comparisons stop there and say so. The bench test checks that the card
+drew nothing and was timed as infinite. The CPU's path on such a card is
+the subject of a_card_that_cannot_clamp_a_depth_bias_leaves_the_shaded_
+styles_to_the_cpu (#505), which passes here.
+
+With the fix: the 5 pass on the GT 730, each printing "NV106: the CPU
+paints the shaded styles, not compared", with no trap. On llvmpipe
+through Vulkan, as in continuous integration, arq-render's 206 lib
+tests pass and the comparisons still run, since llvmpipe shades.
+
+Nothing else failed on this card.

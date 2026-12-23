@@ -184,6 +184,20 @@ fn assert_same(cpu: &Image, gpu: &Image, style: Style, inks: &[[u8; 3]], case: &
     cpu_lit.iter().filter(|&&l| l).count()
 }
 
+/// Whether `gpu` draws the shaded styles itself. A card that cannot clamp
+/// a depth bias, as the reference machine's GT 730, leaves them to the CPU
+/// (`a_card_that_cannot_clamp_a_depth_bias_leaves_the_shaded_styles_to_the_cpu`):
+/// there is nothing of its own to compare.
+fn shades(gpu: &GpuRenderer) -> bool {
+    if !gpu.shades() {
+        eprintln!(
+            "{}: the CPU paints the shaded styles, not compared",
+            gpu.adapter().adapter
+        );
+    }
+    gpu.shades()
+}
+
 fn both(gpu: &mut GpuRenderer, scene: &Scene, camera: &Camera, style: Style) -> (Image, Image) {
     let cpu = render(scene, camera, style);
     let drawn = gpu
@@ -1047,6 +1061,9 @@ fn the_gpu_shades_what_the_cpu_shades() {
         let Some(mut gpu) = renderer(antialias) else {
             return;
         };
+        if !shades(&gpu) {
+            return;
+        }
         shades_what_the_cpu_shades(&mut gpu);
     }
 }
@@ -1058,6 +1075,9 @@ fn the_gpu_draws_the_edges_the_cpu_draws() {
         let Some(mut gpu) = renderer(antialias) else {
             return;
         };
+        if !shades(&gpu) {
+            return;
+        }
         edges_as_the_cpu_draws_them(&mut gpu);
     }
 }
@@ -1143,6 +1163,9 @@ fn the_gpu_draws_xray_as_the_cpu_does() {
         let Some(mut gpu) = renderer(antialias) else {
             return;
         };
+        if !shades(&gpu) {
+            return;
+        }
         xray_as_the_cpu_draws_it(&mut gpu);
     }
 }
@@ -1229,6 +1252,9 @@ fn the_gpu_draws_hidden_as_the_cpu_does() {
         let Some(mut gpu) = renderer(antialias) else {
             return;
         };
+        if !shades(&gpu) {
+            return;
+        }
         hidden_as_the_cpu_draws_it(&mut gpu);
     }
 }
@@ -1439,15 +1465,23 @@ fn the_bench_times_the_card_and_the_cpu_on_the_same_scene() {
     camera.fit(scene.bounds().unwrap());
     let built = gpu.builds();
     let bench = crate::time_shading(&mut gpu, &scene, &camera).unwrap();
-    // Every frame changed what the card holds, as an orbit's steps do.
-    let frames = crate::gpu_bench::WARM + crate::gpu_bench::TIMED;
-    assert_eq!(
-        gpu.builds() - built,
-        frames as u64,
-        "built again each frame"
-    );
-    for ms in [bench.gpu_ms, bench.cpu_ms] {
-        assert!(ms.is_finite() && ms > 0.0, "{bench:?}");
+    if shades(&gpu) {
+        // Every frame changed what the card holds, as an orbit's steps do.
+        let frames = crate::gpu_bench::WARM + crate::gpu_bench::TIMED;
+        assert_eq!(
+            gpu.builds() - built,
+            frames as u64,
+            "built again each frame"
+        );
+        for ms in [bench.gpu_ms, bench.cpu_ms] {
+            assert!(ms.is_finite() && ms > 0.0, "{bench:?}");
+        }
+    } else {
+        assert_eq!(gpu.builds(), built, "the card drew nothing");
+        assert!(
+            bench.gpu_ms.is_infinite() && bench.cpu_ms > 0.0,
+            "{bench:?}"
+        );
     }
     assert_eq!(bench.cpu_faster(), bench.cpu_ms < bench.gpu_ms);
     assert_eq!(
