@@ -17,7 +17,6 @@ from PySide6.QtCore import QPoint, QPointF, QRectF, Qt
 from PySide6.QtGui import (
     QFont,
     QFontDatabase,
-    QFontMetricsF,
     QKeySequence,
     QPainter,
     QPainterPath,
@@ -48,7 +47,7 @@ from arqstudiocad._core import text_strokes
 from arqstudiocad.core import CadChangeSet, CadDocument, CadError, CadTextStyle
 from arqstudiocad.i18n import tr
 from arqstudiocad.ui.app_style import Dropdown
-from arqstudiocad.ui.dialog_look import accent
+from arqstudiocad.ui.dialog_look import accent, capital_height
 from arqstudiocad.ui.number_format import format_number, parse_number
 
 Report = Callable[[CadChangeSet], object]
@@ -147,7 +146,7 @@ class Preview(QWidget):
             else:
                 painter.strokePath(placed.map(letters), QPen(ink, 1.5))
             if fixed:
-                capitals = QFontMetricsF(font).capHeight() if self._family else 100.0
+                capitals = capital_height(font) if self._family else 100.0
                 top, bottom = placed.map(QPointF(0, -capitals)).y(), placed.map(QPointF(0, 0)).y()
                 self._mark_height(painter, box.left() - 8, top, bottom, fixed)
         painter.end()
