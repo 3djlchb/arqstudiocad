@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from typing import Literal
 
+from arqstudiocad.block_tables import Template
+
 type Point = tuple[float, float]
 #: The cell style of a row.
 type RowKind = Literal["title", "header", "data"]
@@ -34,6 +36,9 @@ class TableShape:
     style: str | None = None
     #: Its rows' cell styles; None, the table style's.
     row_kinds: RowKinds | None = None
+    #: The lines of one made from the blocks (D9), which the rest does not
+    #: describe: the ends of each, x and y down from the first corner.
+    lines: tuple[tuple[float, float, float, float], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,6 +60,10 @@ class TableDialogState:
     fix_rows: bool = False
     #: Whether the preview is shown.
     preview: bool = True
+    #: Whether it is made from the drawing's blocks, and how (D9): then the
+    #: columns, the rows and the window are not used.
+    from_blocks: bool = False
+    template: Template = "budget"
 
     def shape(self) -> TableShape:
         """The table it describes."""

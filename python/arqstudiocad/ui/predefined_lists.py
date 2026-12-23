@@ -12,6 +12,7 @@ from functools import cache
 from PySide6.QtGui import QIcon, QPalette
 from PySide6.QtWidgets import QApplication
 
+from arqstudiocad.block_tables import TEMPLATES, template_name
 from arqstudiocad.commands.draw import JUSTIFICATIONS, justification_label
 from arqstudiocad.commands.views import style_titles
 from arqstudiocad.core import CadApplication, CadColor, CadDocument
@@ -194,6 +195,7 @@ def predefined_lists() -> tuple[ListGroup, ...]:
         of(
             tr("Insert Table"),
             one("table.style", tr("Table style"), DRAWING, _table_styles),
+            one("table.template", tr("Template"), FIXED, _table_templates),
             one("table.cell_style", tr("Cell styles"), FIXED, _cell_styles),
         ),
         of(
@@ -329,6 +331,7 @@ def _linetype_names(document: CadDocument) -> list[Row]:
 _text_names = _from(lambda document: document.text_styles(), lambda: tr("Style"))
 _dimension_names = _from(lambda document: document.dimension_styles(), lambda: tr("Style"))
 _table_styles = _from(lambda document: document.table_styles(), lambda: tr("Style"))
+_table_templates = _these(lambda: [template_name(each) for each in TEMPLATES])
 _blocks = _from(lambda document: document.block_names, lambda: tr("Block"))
 
 

@@ -506,9 +506,12 @@ class UiServices(Protocol):
         ADR 0027 D3); None if it was cancelled."""
         ...
 
-    def edit_block_data(self, document: CadDocument, name: str) -> CadBlockData | None:
+    def edit_block_data(
+        self, document: CadDocument, name: str, field: str = ""
+    ) -> CadBlockData | None:
         """Block ``name``'s data for budgets as edited in the Block Data
-        dialog (BLOCKDATA, ADR 0027 step 4a); None if it was cancelled."""
+        dialog (BLOCKDATA, ADR 0027 step 4a), opened at ``field``, by its
+        name in ``CadBlockData``; None if it was cancelled."""
         ...
 
     def ask_clear_block_data(self, name: str) -> bool:

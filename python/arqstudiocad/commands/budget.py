@@ -88,9 +88,10 @@ def block_data_prompts(ctx: CommandContext) -> CommandScript:
     yield from _ask_data(ctx, document, name)
 
 
-def block_data_named(name: str) -> Command:
+def block_data_named(name: str, field: str = "") -> Command:
     """BLOCKDATA with block ``name`` already chosen, as the Blocks palette's
-    context menu starts it."""
+    context menu starts it; its dialog at ``field``, as a table's cell does
+    (ADR 0069 D9)."""
 
     def run(ctx: CommandContext) -> CommandScript:
         document = ctx.document()
@@ -100,7 +101,7 @@ def block_data_named(name: str) -> Command:
         if ctx.ui is None:
             yield from _ask_data(ctx, document, found)
             return
-        data = ctx.ui.edit_block_data(document, found)
+        data = ctx.ui.edit_block_data(document, found, field)
         if data is None:
             raise CommandCancelledError()
         _write(ctx, document, found, data)

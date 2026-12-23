@@ -8,9 +8,9 @@
 use std::collections::BTreeMap;
 
 use arq_document::{
-    AngularDimensionSpec, BlockData, BlockDefinition, BlockObjects, BoundaryKind,
-    ChainedDimensionSpec, ChangeSet, ClashChoice, Color, Combined, Currencies, DimensionProperty,
-    DimensionSpec, Document, DocumentError, Entity, EntityId, Extruded, LayerId,
+    AngularDimensionSpec, BlockData, BlockDefinition, BlockObjects, BlockTable, BlockTableSpec,
+    BoundaryKind, ChainedDimensionSpec, ChangeSet, ClashChoice, Color, Combined, Currencies,
+    DimensionProperty, DimensionSpec, Document, DocumentError, Entity, EntityId, Extruded, LayerId,
     LinetypeDefinition, MarkWith, MatchSettings, PlanGeometry, PolylineStyle, RadialDimensionSpec,
     Regions, Revolved, TableSpec, Units,
 };
@@ -1728,6 +1728,22 @@ impl CadDocument {
             doc.set_table_cells(id, texts, add_row)?;
             Ok(())
         })
+    }
+
+    /// Makes a table from the drawing's blocks, which follows them from then
+    /// on (ADR 0069 D9): one undo step.
+    pub fn add_block_table(&mut self, spec: &BlockTableSpec) -> CadResult<(EntityId, ChangeSet)> {
+        self.transact("TABLE", |doc| Ok(doc.add_block_table(spec)?))
+    }
+
+    /// Configures table `id`, one made from the drawing's blocks: one undo
+    /// step.
+    pub fn set_block_table(&mut self, id: EntityId, config: &BlockTable) -> CadResult<ChangeSet> {
+        self.edit_entities(
+            "TABLE",
+            &[id],
+            |doc, _| Ok(doc.set_block_table(id, config)?),
+        )
     }
 
     /// Makes a table style current (CTABLESTYLE).

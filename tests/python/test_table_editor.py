@@ -531,9 +531,10 @@ def test_a_table_not_written_in_yet_says_why(sheet: Sheet, tmp_path: Path) -> No
 
 def test_every_reason_has_its_words() -> None:
     names = ("empty", "uneven", "broken", "own_rows", "linked", "several", "block", "turned")
-    said = {hold_message(name) for name in (*names, "field", "tilted")}
-    assert len(said) == 10
-    assert len({cell_hold_message(name) for name in ("formatted", "field", "locked")}) == 3
+    said = {hold_message(name) for name in (*names, "field", "tilted", "styleless")}
+    assert len(said) == 11
+    cells = ("formatted", "field", "locked", "tied")
+    assert len({cell_hold_message(name) for name in cells}) == 4
     set_language("es")
     assert hold_message("block") not in said
 

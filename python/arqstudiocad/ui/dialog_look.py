@@ -89,6 +89,7 @@ QComboBox {{
 }}
 QComboBox::drop-down {{ border: none; width: 22px; }}
 QComboBox:hover, QComboBox:focus {{ border-color: {chosen}; }}
+QComboBox:disabled {{ color: {faint}; }}
 QLineEdit {{
     background: {base}; color: {text}; border: 1px solid {line}; padding: 3px 7px;
 }}

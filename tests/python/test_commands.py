@@ -248,7 +248,9 @@ class FakeUi:
     def edit_currencies(self, document: CadDocument) -> CurrencyRegister | None:
         return None
 
-    def edit_block_data(self, document: CadDocument, name: str) -> CadBlockData | None:
+    def edit_block_data(
+        self, document: CadDocument, name: str, field: str = ""
+    ) -> CadBlockData | None:
         return None
 
     def ask_clear_block_data(self, name: str) -> bool:
