@@ -1,6 +1,6 @@
 # 0069. Tables
 
-Date: 2026-12-23 · Status: Proposed (the maintainer's choices, 2026-12-22 and 2026-12-23: the milestone, the order, editing in the drawing, the contextual tab, the four extras, the spreadsheet's ways, subtotals and predefined designs) · Milestone 04.18 · Builds on [0059](0059-dimensions.md) D2 (our own generator makes an object's anonymous block), [0022](0022-text-entities.md) (texts and their wrapping), [0023](0023-blocks.md) (blocks, the contextual ribbon tab), [0028](0028-budget-table.md) D1 (the budget as a table of the drawing, left for later), [0045](0045-producer-compatibility.md) (written as AutoCAD and ProgeCAD both read) and [0017](0017-dwg-dxf-engine-strategy.md) D5 (keep what is not understood)
+Date: 2026-12-23 · Status: Proposed (the maintainer's choices, 2026-12-22 and 2026-12-23: the milestone, the order, editing in the drawing, the contextual tab, the four extras, the spreadsheet's ways, subtotals, predefined designs, the function library, the Table Editor tab and conditional formatting) · Milestone 04.18 · Builds on [0059](0059-dimensions.md) D2 (our own generator makes an object's anonymous block), [0022](0022-text-entities.md) (texts and their wrapping), [0023](0023-blocks.md) (blocks, the contextual ribbon tab), [0028](0028-budget-table.md) D1 (the budget as a table of the drawing, left for later), [0045](0045-producer-compatibility.md) (written as AutoCAD and ProgeCAD both read) and [0017](0017-dwg-dxf-engine-strategy.md) D5 (keep what is not understood)
 
 ## Context
 
@@ -152,14 +152,42 @@ the command line use elsewhere belong to the editor while it is open.
 - **Selecting:** a click in a cell, dragging across cells, or Shift+click
   for a block of them. The row numbers and column letters select whole rows
   and columns.
-- **A contextual Table Cell tab** in the ribbon (the maintainer's choice,
-  2026-12-23), as the Block Editor's (ADR 0023 D3), while cells are
-  selected. The right-click menu has the same commands:
-  - rows: insert above or below, delete;
-  - columns: insert left or right, delete;
-  - merge (all, by row, by column) and unmerge;
-  - alignment, fill, borders, cell style, match cell;
-  - lock and unlock.
+- **One contextual tab, Table Editor,** in the ribbon (the maintainer's
+  choice, 2026-12-23; its mockup approved that day), as the Block Editor's
+  (ADR 0023 D3). It is there while a cell is selected, holds every tool of
+  the table, and goes when the table is left: Esc, a click outside it, or
+  its Close button. Leaving it returns to the tab that was open before, not
+  to the first one, because a table is entered and left often. Under the
+  ribbon, a formula bar shows the cell's name and what it holds.
+- **Its groups,** in this order (the maintainer's):
+  1. **Clipboard:** paste, cut, copy, format painter.
+  2. **Format:** text height, text color, fill, borders, clear format,
+     bold, italic and underline (Ctrl+B, Ctrl+I, Ctrl+U), for whole cells.
+  3. **Alignment:** the three heights and the three sides, and merging (all,
+     by row, by column) and unmerging.
+  4. **Number:** a format (number, currency, percentage, length, area,
+     volume, date), thousands, more and fewer decimals.
+  5. **Conditional:** D13.
+  6. **Formulas:** insert function, AutoSum, recent, show formulas, and the
+     groups of functions in the panel under its name (D7).
+  7. **Rows and Columns:** insert, delete, width, height, make even, fit to
+     the text.
+  8. **Data:** subtotals, total row, sort, fill down.
+  9. **Design:** the gallery, its color, save, remove, and its options in
+     the panel under its name (D6).
+  10. **Settings:** Group Order.
+  11. **Close:** Close Table Editor.
+- Large icons show their name; small ones only their icon, with a popup (ADR
+  0067). When the groups do not fit, the ribbon scrolls, as the Home tab's.
+- **Group Order** (the maintainer's request, 2026-12-23) sets the order of
+  this tab's groups, with the form of Interface Settings' Ribbon Tabs page
+  (ADR 0055 D3): a list, Move Up, Move Down and Default Order, and the tab as
+  the ribbon will show it. The ribbon changes on OK. Only whole groups move,
+  not their buttons. The window is there only while the tab is; leaving the
+  table closes it and changes nothing. The order is kept where Ribbon Tabs
+  keeps the other tabs', which leaves contextual tabs out.
+- **The right-click menu** has the commands for rows, columns, merging,
+  sorting and the clipboard. Cell style, lock and unlock are in Properties.
 - **As a spreadsheet** (the maintainer's choice, 2026-12-23: a table behaves
   as Excel's):
   - the fill handle and Ctrl+D copy a cell over its neighbors;
@@ -195,8 +223,8 @@ A starting table inside a style is kept as read, and is not offered.
 gallery as the reference). The application brings its own, in three groups,
 Light, Medium and Dark, each a family of looks in seven colors:
 
-- **Where they are shown:** the Insert Table dialog, and a contextual Table
-  Design tab beside Table Cell, whose list opens into the whole gallery.
+- **Where they are shown:** the Insert Table dialog, and the Design group of
+  the Table Editor tab (D5), whose button opens the whole gallery.
   Pointing at a design shows it on the table; a click applies it.
 - **A design is a table style.** It is added to the drawing when it is
   first used, never before, so a drawing carries only those it needs.
@@ -249,9 +277,47 @@ gives the cell or the range.
   them again; this is why only Sum, Average and Count are offered.
 - A row inserted inside a group joins its subtotal and the grand total.
 
-They are written as the fields AutoCAD writes, with their last value, so
-other programs show the same. The form is checked with ProgeCAD, since the
-samples hold none. Other kinds of field are kept as read.
+**The function library** (the maintainer's request, 2026-12-23). Besides
+AutoCAD's three functions, a formula can use a closed list of about 120 of
+Excel's, in Excel's own groups: Financial, Logical, Text, Date & Time,
+Lookup & Reference, Math & Trig, Statistical, Engineering and Information.
+With them come texts in quotes, `&`, comparisons and percentages.
+
+- **Consulted from the Formulas group** of the Table Editor tab (D5): its
+  Insert Function button, Shift+F3, or a group of functions. A window
+  lists the groups and their functions, and searches them by name, in either
+  language, or by what they do. Of each it shows what it does, its
+  arguments, an example with its result, and what AutoCAD will do with it.
+  It puts the function in the cell.
+- **While a formula is written,** the status line shows the open function
+  and the argument that comes now. *Show formulas* shows them in the cells
+  in place of their values.
+- **Names:** Excel's. A drawing keeps the English one; the interface shows
+  and accepts the user's language too. The descriptions are ours.
+- **The same results as Excel's.** Each function is tested against values
+  worked out outside the application, its errors included.
+- **Dates and times:** TODAY and NOW give the moment of the last
+  calculation. Opening a drawing calculates nothing, so it changes nothing.
+- **Left out:** functions that need a server or a cube, those that give
+  several cells at once, the random ones, and the names Excel keeps only for
+  compatibility.
+- **Our own evaluator,** in Rust and with no new dependency. It reads the
+  formula into a tree with a limit on its depth and size, and runs nothing
+  else.
+
+**How they are written.**
+
+- **A formula AutoCAD understands** (Sum, Average, Count, arithmetic and
+  cells) is written as the field AutoCAD writes, with its last value, so
+  other programs show the same. The form is checked with ProgeCAD, since
+  the samples hold none.
+- **Any other** is written as its last value, a plain text, and the formula
+  is kept beside it in the table's extension dictionary, under our name.
+  Other programs show the value and never calculate it. If the cell's text,
+  or the table's number of rows or columns, is no longer what ours wrote,
+  another program has changed it: what the drawing shows is what counts,
+  and the formula is no longer used.
+- Other kinds of field are kept as read.
 
 ### D8 — Excel and CSV
 
@@ -293,10 +359,23 @@ block.
 
 A drawing that has them keeps them (D2).
 
+**A Table Manager** also waits, for a milestone of its own (the
+maintainer's idea, 2026-12-23): a panel that gathers every table of the
+drawing, and tables that take data from one another, as those of a database.
+It is not designed here. So that it fits later:
+
+- the evaluator reads cells through one interface, which says which table a
+  cell is in, and not only its row and column;
+- the formula syntax keeps Excel's `Name!A1` free. Until then it is an
+  error, `####`;
+- what depends on what is worked out in the document's dependency graph
+  (ADR 0046, ADR 0056), which already crosses objects, and not inside each
+  table.
+
 ### D12 — Deliveries
 
 One pull request each, or two when one grows. Deliveries 2 to 6 are in the
-maintainer's order (2026-12-23). The order of the extras, 7 to 10, is
+maintainer's order (2026-12-23). The order of the extras, 7 to 11, is
 proposed here.
 
 1. **This ADR,** with the roadmap's row 04.18. The first release becomes
@@ -306,20 +385,57 @@ proposed here.
 3. **TABLE** (D3): 3a, the generator, `-TABLE` and the metric style;
    3b, the dialog, its mockup approved first, the ribbon and the menu.
 4. **Writing in the cells** (D4).
-5. **Rows, columns and cells** (D5): the contextual tab, the menu, grips
-   and Properties; the fill handle, copying and pasting with Excel, and
-   sorting; the tab's mockup and icons approved first.
+5. **Rows, columns and cells** (D5): the Table Editor tab with the groups
+   made so far, the menu, grips and Properties; the fill handle, copying and
+   pasting with Excel, sorting, and Group Order. The other groups come with
+   their deliveries.
 6. **The Table Style manager** (D6): 6a, the manager, its mockup approved
-   first; 6b, the predefined designs, in the dialog and in the Table Design
-   tab.
-7. **Formulas** (D7): 7a, the formulas and AutoSum; 7b, the total row and
-   Subtotals.
+   first; 6b, the predefined designs, in the dialog and in the Design
+   group.
+7. **Formulas** (D7): 7a, the evaluator, the formulas AutoCAD understands
+   and AutoSum; 7b, the total row and Subtotals; 7c, the function library.
 8. **Excel and CSV** (D8).
 9. **The budget as a table** (D9).
 10. **Blocks in cells** (D10).
+11. **Conditional formatting** (D13). It needs the evaluator (7a), and can
+    come at any time after it.
 
 From delivery 3 on, a table made here is opened in ProgeCAD, on the
 Windows laptop, before its delivery is taken as done.
+
+### D13 — Conditional formatting
+
+The maintainer asked for it on 2026-12-23, with Excel's rules manager as the
+reference. A rule gives a format to the cells of a range that meet it.
+
+- **The six types of Excel's:** all cells by their values (data bars, scales
+  of two or three colors, icon sets); cells that contain a value, a text, a
+  date, a blank or an error; the top or bottom ones, by number or percentage;
+  above or below the average; unique or duplicate; and a formula.
+- **What a rule can give:** text color, fill, outline, bold, italic,
+  underline, strikethrough and a number format.
+- **The Conditional group** (D5) has New Rule, Manage Rules, and lists that
+  give a rule in one click: highlight, top and bottom, bars, scales, icons and
+  clear. The manager lists the rules of the selection or of the table. It
+  makes, edits, copies, deletes and orders them, and sets the cells each
+  applies to and whether it stops the ones after it.
+- **Several rules in one cell:** they are read in order. The first to set
+  something wins, and what it does not set is left to the next.
+- **Rules follow the table.** Inserting or deleting rows and columns changes
+  their ranges and their formulas, and the format painter copies them. Rows
+  of totals and subtotals stay out of a rule given to data, so that a total
+  does not flatten the bars.
+- **Worked out in the core,** in the change that touches the table, by the
+  evaluator of D7. The generator (D2) draws the result.
+- **How it is kept.** AutoCAD's tables have no conditional formatting. The
+  rules are kept in the table's extension dictionary, under our name, with
+  the same check as our formulas (D7). The colors, bold and italics they give
+  are written as the cells' own format, and what the cell had before is kept
+  beside the rule.
+- **To be checked in its delivery:** bars and icons have no place in a cell's
+  format. Ours draws them in the table's block, which other programs show
+  until they make the block again. If AutoCAD or ProgeCAD loses them on
+  opening, the manager says so.
 
 ## Consequences
 
