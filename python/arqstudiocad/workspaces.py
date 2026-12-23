@@ -546,7 +546,7 @@ CAD = Discipline(
                     lambda: tr("Layers"),
                     ("LAYER", CURRENT_LAYER),
                     large=frozenset({"LAYER"}),
-                    control_widths=((CURRENT_LAYER, 170),),
+                    control_widths=((CURRENT_LAYER, 210),),
                 ),
                 RibbonGroup(
                     "home_block",
@@ -561,9 +561,9 @@ CAD = Discipline(
                     ("MATCHPROP", CURRENT_COLOR, CURRENT_LINEWEIGHT, CURRENT_LINETYPE),
                     large=frozenset({"MATCHPROP"}),
                     control_widths=(
-                        (CURRENT_COLOR, 130),
-                        (CURRENT_LINEWEIGHT, 130),
-                        (CURRENT_LINETYPE, 130),
+                        (CURRENT_COLOR, 150),
+                        (CURRENT_LINEWEIGHT, 150),
+                        (CURRENT_LINETYPE, 150),
                     ),
                 ),
             ),

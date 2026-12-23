@@ -942,6 +942,9 @@ class MainWindow(QMainWindow):
                 self.runner.context.remembered,
                 self.command_actions["STYLE"].trigger,
                 self.command_actions["DIMSTYLE"].trigger,
+                self.command_actions["LINETYPE"].trigger,
+                self.show_lineweight_settings,
+                lambda: self._options.lineweight_default,
             ),
             panels={
                 VIEWS_PANEL: self._ribbon_view_panel,
@@ -2489,6 +2492,12 @@ class MainWindow(QMainWindow):
         """OPTIONS: the dialog, modal, until it closes."""
         self.options_dialog().exec()
         return True
+
+    def show_lineweight_settings(self) -> None:
+        """The dialog at its lineweights (ADR 0060 D3)."""
+        dialog = self.options_dialog()
+        dialog.show_lineweights()
+        dialog.exec()
 
     def _edit_double_clicked(self, document: CadDocument, entity_id: int) -> None:
         """A double click on a block reference opens the Edit Block

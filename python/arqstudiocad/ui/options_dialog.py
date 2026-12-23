@@ -17,7 +17,7 @@ from dataclasses import dataclass, fields, replace
 from functools import partial
 from typing import Any, Literal
 
-from PySide6.QtCore import QEvent, QSettings, QSize, Qt
+from PySide6.QtCore import QEvent, QSettings, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QKeySequence, QPalette, QShortcut
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -1413,6 +1413,14 @@ class OptionsDialog(QDialog):
     def _saved_size(self) -> QSize:
         saved = self._settings.value(SIZE_SETTING) if self._settings is not None else None
         return saved if isinstance(saved, QSize) and saved.isValid() else SIZE
+
+    def show_lineweights(self) -> None:
+        """Opens at Display's lineweights."""
+        self.sidebar.setCurrentRow(list(SECTIONS).index("display"))
+        page = self.pages.currentWidget()
+        assert isinstance(page, QScrollArea)
+        # Once laid out: before the dialog shows, nothing has its place.
+        QTimer.singleShot(0, page, lambda: page.ensureWidgetVisible(self.lineweight_group))
 
     def _saved_section(self) -> int:
         saved = self._settings.value(SECTION_SETTING) if self._settings is not None else None
