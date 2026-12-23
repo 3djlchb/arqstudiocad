@@ -203,12 +203,20 @@ fn islands_are_found_among_many_rooms() {
     for i in 0..12 {
         for j in 0..12 {
             let (x, y) = (f64::from(i) * 4.0, f64::from(j) * 4.0);
-            objects.push(polygon(&[(x, y), (x + 4.0, y), (x + 4.0, y + 4.0), (x, y + 4.0)]));
+            objects.push(polygon(&[
+                (x, y),
+                (x + 4.0, y),
+                (x + 4.0, y + 4.0),
+                (x, y + 4.0),
+            ]));
             objects.push(circle((x + 2.0, y + 2.0), 0.8));
         }
     }
     let found = boundary_around(&objects, p(16.5, 20.5), true, tol()).unwrap();
     assert!((area(&found.outer) - 16.0).abs() < 1e-9, "the room");
     assert_eq!(found.islands.len(), 1, "its column");
-    assert!((area(&found.islands[0]) + PI * 0.64).abs() < 1e-2, "clockwise");
+    assert!(
+        (area(&found.islands[0]) + PI * 0.64).abs() < 1e-2,
+        "clockwise"
+    );
 }
