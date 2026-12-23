@@ -1,6 +1,6 @@
 """The Budget panel (ADR 0028 D1, D2, D4, D5): the active drawing's budget,
-grouped by category, each group ending with its subtotal per currency
-(maintainer, 2026-10-29), then the blocks placed without a cost, then the
+grouped by category and subcategory (ADR 0060 D6), each group ending with
+its subtotal per currency (maintainer, 2026-10-29), then the blocks placed without a cost, then the
 totals per currency. It follows the drawing as it changes; with Selection
 only, it follows the selection too. A palette among the others, a tab
 beside Layers, Properties and Blocks (maintainer, 2026-11-19). Export… writes what it shows to Excel
@@ -36,7 +36,7 @@ from arqstudiocad.ui.fitted_columns import fit_columns_to_content
 from arqstudiocad.ui.panel_style import apply_data_view_style
 
 #: The columns, in order.
-ITEM, MATERIAL, SUPPLIER, UNIT, QUANTITY, COST, AMOUNT = range(7)
+ITEM, MODEL, MATERIAL, SUPPLIER, UNIT, QUANTITY, COST, AMOUNT = range(8)
 #: Columns of numbers, aligned right.
 NUMBERS = (QUANTITY, COST, AMOUNT)
 #: Its height when first opened docked alone: about ten rows.
@@ -79,7 +79,7 @@ class BudgetPanel(QDockWidget):
         self.caption.setWordWrap(True)
         layout.addWidget(self.caption)
         self.table = QTreeWidget()
-        self.table.setColumnCount(7)
+        self.table.setColumnCount(8)
         self.table.setRootIsDecorated(True)
         self.table.setUniformRowHeights(True)
         header = self.table.header()
@@ -113,6 +113,7 @@ class BudgetPanel(QDockWidget):
         self.table.setHeaderLabels(
             [
                 tr("Item"),
+                tr("Model"),
                 tr("Material"),
                 tr("Supplier"),
                 tr("Unit"),
@@ -151,7 +152,7 @@ class BudgetPanel(QDockWidget):
         self.budget = budget_of(document, ids)
         self._fill(self.budget)
         # The item takes the room left; the others what they hold.
-        fit_columns_to_content(self.table, range(MATERIAL, AMOUNT + 1))
+        fit_columns_to_content(self.table, range(MODEL, AMOUNT + 1))
         self.export_button.setEnabled(not self.budget.empty and self._runner is not None)
         self.footer.setText(self._footer(ids))
 
@@ -179,30 +180,42 @@ class BudgetPanel(QDockWidget):
         for group in budget.groups:
             title = group.category or tr("No category")
             head = self._heading(title)
-            for row in group.rows:
-                head.addChild(self._row(row, register))
-            for code, amount in group.subtotals.items():
-                head.addChild(
-                    self._sum(tr("Subtotal {category}", category=title), code, amount, register)
-                )
             self.table.addTopLevelItem(head)
-            # Only an item in the tree spans its row.
-            head.setFirstColumnSpanned(True)
-            head.setExpanded(True)
+            for subgroup in group.subgroups:
+                name = subgroup.subcategory or tr("No subcategory")
+                inner = self._heading(name)
+                head.addChild(inner)
+                self._add_rows(inner, name, subgroup.rows, subgroup.subtotals, register)
+            rows = [] if group.subgroups else group.rows
+            self._add_rows(head, title, rows, group.subtotals, register)
         if budget.without_cost:
             head = self._heading(
                 tr("Without cost ({count})", count=len(budget.without_cost)), muted=True
             )
-            for row in budget.without_cost:
-                head.addChild(self._row(row, register))
             self.table.addTopLevelItem(head)
-            # Only an item in the tree spans its row.
-            head.setFirstColumnSpanned(True)
-            head.setExpanded(True)
+            self._add_rows(head, "", budget.without_cost, {}, register)
         for code, amount in budget.totals.items():
             self.table.addTopLevelItem(
                 self._sum(tr("Total {currency}", currency=code), code, amount, register)
             )
+
+    def _add_rows(
+        self,
+        head: QTreeWidgetItem,
+        title: str,
+        rows: list[BudgetRow],
+        subtotals: dict[str, str],
+        register: CurrencyRegister | None,
+    ) -> None:
+        """``rows`` and their subtotals under ``head``, a heading already in
+        the tree: only then can it span its row and open."""
+        for row in rows:
+            head.addChild(self._row(row, register))
+        for code, amount in subtotals.items():
+            text = tr("Subtotal {category}", category=title)
+            head.addChild(self._sum(text, code, amount, register))
+        head.setFirstColumnSpanned(True)
+        head.setExpanded(True)
 
     def _heading(self, title: str, muted: bool = False) -> QTreeWidgetItem:
         item = QTreeWidgetItem([title])
@@ -222,6 +235,7 @@ class BudgetPanel(QDockWidget):
         item = QTreeWidgetItem(
             [
                 row.item,
+                row.model,
                 row.material,
                 row.supplier,
                 tr("each"),
@@ -239,7 +253,7 @@ class BudgetPanel(QDockWidget):
         self, title: str, code: str, amount: str, register: CurrencyRegister | None
     ) -> QTreeWidgetItem:
         text = register.cost_text(amount, code) if register is not None else amount
-        item = QTreeWidgetItem([title, "", "", "", "", "", text])
+        item = QTreeWidgetItem([title, *[""] * (AMOUNT - 1), text])
         font = QFont()  # only bold: the rest is the table's
         font.setBold(True)
         item.setFont(ITEM, font)

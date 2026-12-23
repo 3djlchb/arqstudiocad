@@ -1,7 +1,8 @@
 """The budget from the drawing (ADR 0028): each block's quantity in model
-space times its unit cost, grouped by category, with subtotals and totals
-per currency, never added across currencies. Blocks placed without a cost
-are listed apart and never summed.
+space times its unit cost, grouped by category and, within it, by
+subcategory (ADR 0060 D6), with subtotals and totals per currency, never
+added across currencies. Blocks placed without a cost are listed apart and
+never summed.
 
 This module reads the document and builds the budget; the Budget panel
 shows it and the export writes it.
@@ -10,6 +11,7 @@ shows it and the export writes it.
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
+from typing import Literal
 
 from arqstudiocad.core import CadBlockData, CadDocument
 from arqstudiocad.currencies import CurrencyRegister, register_of
@@ -23,6 +25,7 @@ class BudgetRow:
 
     block: str
     item: str
+    model: str
     material: str
     supplier: str
     quantity: int
@@ -32,14 +35,27 @@ class BudgetRow:
 
 
 @dataclass(frozen=True)
+class BudgetSubgroup:
+    """A subcategory's rows within its category and its subtotal per
+    currency; ``subcategory`` is empty for the blocks without one."""
+
+    subcategory: str
+    rows: list[BudgetRow]
+    subtotals: dict[str, str]
+
+
+@dataclass(frozen=True)
 class BudgetGroup:
-    """A category's rows and its subtotal per currency; ``category`` is
-    empty for the blocks without one. Categories that differ only in case
-    are one."""
+    """A category's rows, in the order they are shown, and its subtotal per
+    currency; ``category`` is empty for the blocks without one. Categories
+    that differ only in case are one, and so are a category's subcategories.
+    ``subgroups`` holds the same rows by subcategory; empty when none of
+    them has one."""
 
     category: str
     rows: list[BudgetRow]
     subtotals: dict[str, str]
+    subgroups: list[BudgetSubgroup] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -81,17 +97,38 @@ def budget_of(document: CadDocument, entity_ids: Sequence[int] | None = None) ->
         row = _row(block, found, quantity, amount)
         priced.setdefault(found.category.strip().casefold(), []).append(row)
     groups = [
-        BudgetGroup(_spelling(rows, data), sorted(rows, key=_order), _sums(register, rows))
-        for _, rows in sorted(priced.items(), key=lambda pair: _category_order(pair[0]))
+        _group(rows, data, register)
+        for _, rows in sorted(priced.items(), key=lambda pair: _name_order(pair[0]))
     ]
     every = [row for group in groups for row in group.rows]
     return Budget(groups, sorted(without_cost, key=_order), _sums(register, every), register)
+
+
+def _group(
+    rows: list[BudgetRow], data: dict[str, CadBlockData], register: CurrencyRegister
+) -> BudgetGroup:
+    """The category of ``rows``, by subcategory when any of them has one."""
+    category = _spelling(rows, data, "category")
+    parts: dict[str, list[BudgetRow]] = {}
+    for row in rows:
+        parts.setdefault(data[row.block].subcategory.strip().casefold(), []).append(row)
+    if not any(parts):
+        return BudgetGroup(category, sorted(rows, key=_order), _sums(register, rows))
+    subgroups = [
+        BudgetSubgroup(
+            _spelling(part, data, "subcategory"), sorted(part, key=_order), _sums(register, part)
+        )
+        for _, part in sorted(parts.items(), key=lambda pair: _name_order(pair[0]))
+    ]
+    shown = [row for subgroup in subgroups for row in subgroup.rows]
+    return BudgetGroup(category, shown, _sums(register, rows), subgroups)
 
 
 def _row(block: str, data: CadBlockData, quantity: int, amount: str | None = None) -> BudgetRow:
     return BudgetRow(
         block=block,
         item=data.type.strip() or block,
+        model=data.model,
         material=data.material,
         supplier=data.supplier,
         quantity=quantity,
@@ -101,11 +138,16 @@ def _row(block: str, data: CadBlockData, quantity: int, amount: str | None = Non
     )
 
 
-def _spelling(rows: list[BudgetRow], data: dict[str, CadBlockData]) -> str:
-    """A category as its rows spell it, ignoring case: as the first block
-    by name spells it."""
+def _spelling(
+    rows: list[BudgetRow],
+    data: dict[str, CadBlockData],
+    field: Literal["category", "subcategory"],
+) -> str:
+    """A category or subcategory as its rows spell it, ignoring case: as the
+    first block by name spells it."""
     first = min(rows, key=lambda row: row.block.casefold())
-    return data[first.block].category.strip()
+    found = data[first.block]
+    return (found.category if field == "category" else found.subcategory).strip()
 
 
 def _text(amount: Decimal, decimals: int) -> str:
@@ -131,6 +173,7 @@ def _order(row: BudgetRow) -> tuple[str, str]:
     return (row.item.casefold(), row.block.casefold())
 
 
-def _category_order(category: str) -> tuple[bool, str]:
-    """Categories by name, ignoring case; the blocks without one last."""
-    return (not category, category)
+def _name_order(name: str) -> tuple[bool, str]:
+    """Categories, and a category's subcategories, by name, ignoring case;
+    the blocks without one last."""
+    return (not name, name)

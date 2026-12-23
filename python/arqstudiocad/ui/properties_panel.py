@@ -335,7 +335,9 @@ def block_data_section(document: CadDocument, name: str, currency: str | None = 
     rows: list[tuple[str, str] | Property] = [
         applies,
         Property("block_data.category", tr("Category"), data.category, editable=True),
+        Property("block_data.subcategory", tr("Subcategory"), data.subcategory, editable=True),
         Property("block_data.type", tr("Type"), data.type, editable=True),
+        Property("block_data.model", tr("Model"), data.model, editable=True),
         Property("block_data.material", tr("Material"), data.material, editable=True),
         Property("block_data.supplier", tr("Supplier"), data.supplier, editable=True),
         Property("block_data.cost", tr("Cost"), cost, editable=True),
@@ -1038,7 +1040,9 @@ class PropertiesPanel(QDockWidget):
         data = document.block_data(name) or CadBlockData()
         fields = {
             "category": data.category,
+            "subcategory": data.subcategory,
             "type": data.type,
+            "model": data.model,
             "material": data.material,
             "supplier": data.supplier,
         }

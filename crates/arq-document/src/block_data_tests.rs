@@ -9,7 +9,7 @@ use arq_geometry::{Line, Point2};
 
 use super::{
     BlockData, CURRENCIES_KEY, Currencies, Currency, DATA_KEY, Money, NAME_CODE, VALUE_CODE,
-    VERSION_CODE,
+    VERSION_CODE, read_pairs,
 };
 use crate::block_copy::ClashChoice;
 use crate::document::Document;
@@ -47,7 +47,9 @@ fn usd(amount: &str) -> Money {
 fn table_data() -> BlockData {
     BlockData {
         category: "Mobiliario".to_owned(),
+        subcategory: "Mesas".to_owned(),
         kind: "Mesa".to_owned(),
+        model: "Nórdica 180".to_owned(),
         material: "Roble".to_owned(),
         supplier: "Carpintería Sur".to_owned(),
         cost: Some(usd("120.5")),
@@ -212,6 +214,47 @@ fn data_with_only_fields_this_version_does_not_know_is_none() {
 }
 
 #[test]
+fn data_written_before_subcategory_and_model_has_them_empty() {
+    let mut doc = drawing();
+    doc.set_block_data("MESA", &table_data()).unwrap();
+    // As a version without them wrote it (ADR 0060 D6).
+    set_raw(&mut doc, "subcategory", None);
+    set_raw(&mut doc, "model", None);
+    let mut before = table_data();
+    before.subcategory.clear();
+    before.model.clear();
+    assert_eq!(doc.block_data("MESA").unwrap(), Some(before));
+}
+
+#[test]
+fn each_text_is_kept_once_by_its_name() {
+    let mut doc = drawing();
+    doc.set_block_data("MESA", &table_data()).unwrap();
+    let mut other = table_data();
+    other.model = "Nórdica 200".to_owned();
+    doc.set_block_data("MESA", &other).unwrap();
+    let record = doc.cad().block_records.get("MESA").unwrap().handle();
+    let (_, pairs) = read_pairs(doc.cad().xrecord(record, DATA_KEY).unwrap()).unwrap();
+    let pairs: Vec<_> = pairs
+        .iter()
+        .map(|(n, v)| (n.as_str(), v.as_str()))
+        .collect();
+    assert_eq!(
+        pairs,
+        [
+            ("category", "Mobiliario"),
+            ("subcategory", "Mesas"),
+            ("type", "Mesa"),
+            ("model", "Nórdica 200"),
+            ("material", "Roble"),
+            ("supplier", "Carpintería Sur"),
+            ("cost", "120.50"),
+            ("currency", "USD"),
+        ]
+    );
+}
+
+#[test]
 fn a_cost_in_a_currency_the_register_never_held_does_not_hold_it_back() {
     let mut doc = drawing();
     doc.set_block_data("MESA", &table_data()).unwrap();
@@ -241,6 +284,14 @@ fn block_data_that_cannot_be_written_is_refused_and_nothing_changes() {
     invalid(
         doc.set_block_data("MESA", &with(|d| d.kind = "x".repeat(256))),
         "the type is one line of at most 255",
+    );
+    invalid(
+        doc.set_block_data("MESA", &with(|d| d.subcategory = "a\tb".to_owned())),
+        "the subcategory is one line",
+    );
+    invalid(
+        doc.set_block_data("MESA", &with(|d| d.model = "x".repeat(256))),
+        "the model is one line of at most 255",
     );
     assert!(
         doc.set_block_data("MESA", &with(|d| d.supplier = "ñ".repeat(255)))

@@ -632,7 +632,9 @@ impl CadTableCell {
 #[derive(Clone, PartialEq, Default)]
 pub struct CadBlockData {
     pub category: String,
+    pub subcategory: String,
     pub kind: String,
+    pub model: String,
     pub material: String,
     pub supplier: String,
     /// The amount and the currency's code.
@@ -642,10 +644,13 @@ pub struct CadBlockData {
 #[pymethods]
 impl CadBlockData {
     #[new]
-    #[pyo3(signature = (*, category="", r#type="", material="", supplier="", cost=None, currency=None))]
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (*, category="", subcategory="", r#type="", model="", material="", supplier="", cost=None, currency=None))]
     fn new(
         category: &str,
+        subcategory: &str,
         r#type: &str,
+        model: &str,
         material: &str,
         supplier: &str,
         cost: Option<String>,
@@ -662,7 +667,9 @@ impl CadBlockData {
         };
         Ok(Self {
             category: category.to_owned(),
+            subcategory: subcategory.to_owned(),
             kind: r#type.to_owned(),
+            model: model.to_owned(),
             material: material.to_owned(),
             supplier: supplier.to_owned(),
             cost,
@@ -675,10 +682,22 @@ impl CadBlockData {
         &self.category
     }
 
+    /// Its subcategory, within its category.
+    #[getter]
+    fn subcategory(&self) -> &str {
+        &self.subcategory
+    }
+
     /// Its type.
     #[getter(r#type)]
     fn kind(&self) -> &str {
         &self.kind
+    }
+
+    /// Its model.
+    #[getter]
+    fn model(&self) -> &str {
+        &self.model
     }
 
     /// Its material.
@@ -708,9 +727,11 @@ impl CadBlockData {
 
     fn __repr__(&self) -> String {
         format!(
-            "CadBlockData(category={:?}, type={:?}, material={:?}, supplier={:?}, cost={:?}, currency={:?})",
+            "CadBlockData(category={:?}, subcategory={:?}, type={:?}, model={:?}, material={:?}, supplier={:?}, cost={:?}, currency={:?})",
             self.category,
+            self.subcategory,
             self.kind,
+            self.model,
             self.material,
             self.supplier,
             self.cost(),
@@ -724,7 +745,9 @@ impl CadBlockData {
     pub fn from_core(data: BlockData) -> Self {
         Self {
             category: data.category,
+            subcategory: data.subcategory,
             kind: data.kind,
+            model: data.model,
             material: data.material,
             supplier: data.supplier,
             cost: data.cost.map(|m| (m.amount(), m.currency)),

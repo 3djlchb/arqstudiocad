@@ -1,7 +1,7 @@
 """Budget data (ADR 0027): CURRENCIES edits the drawing's register of
 currencies, the ones blocks' costs may use, in the Currencies dialog.
-BLOCKDATA edits a block's data (category, type, material, supplier and
-cost) in the Block Data dialog, and -BLOCKDATA at the command line (step
+BLOCKDATA edits a block's data (category, subcategory, type, model,
+material, supplier and cost) in the Block Data dialog, and -BLOCKDATA at the command line (step
 4a, maintainer 2026-10-27): the block is the one of the references
 selected, one picked, or one named. BUDGET opens the Budget panel (ADR
 0028 D1); BUDGETEXPORT writes the budget to Excel or CSV (D6)."""
@@ -184,7 +184,9 @@ def _ask_data(ctx: CommandContext, document: CadDocument, name: str) -> CommandS
     texts = {}
     for field, label in (
         ("category", tr("Category")),
+        ("subcategory", tr("Subcategory")),
         ("type", tr("Type")),
+        ("model", tr("Model")),
         ("material", tr("Material")),
         ("supplier", tr("Supplier")),
     ):
@@ -212,7 +214,9 @@ def _ask_data(ctx: CommandContext, document: CadDocument, name: str) -> CommandS
         name,
         CadBlockData(
             category=texts["category"],
+            subcategory=texts["subcategory"],
             type=texts["type"],
+            model=texts["model"],
             material=texts["material"],
             supplier=texts["supplier"],
             cost=cost,

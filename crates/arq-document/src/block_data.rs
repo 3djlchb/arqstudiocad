@@ -1,6 +1,6 @@
-//! Block data for budgets (ADR 0027): a block definition's category, type,
-//! material, supplier and cost, and the drawing's register of currencies
-//! the costs use. Both live in the DWG as XRECORDs: the data in the block
+//! Block data for budgets (ADR 0027): a block definition's category,
+//! subcategory, type, model, material, supplier and cost (ADR 0060 D6), and
+//! the drawing's register of currencies the costs use. Both live in the DWG as XRECORDs: the data in the block
 //! record's extension dictionary, the register in the drawing's root
 //! dictionary. Each XRECORD holds a format version, then name–value pairs;
 //! pairs a version does not know are kept when it rewrites one.
@@ -89,10 +89,15 @@ impl Money {
 /// is optional, empty when not given.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BlockData {
-    /// Its category, free text.
+    /// Its category, free text: the first of the hierarchy category,
+    /// subcategory, type (ADR 0060 D6).
     pub category: String,
+    /// Its subcategory, free text.
+    pub subcategory: String,
     /// Its type, free text.
     pub kind: String,
+    /// Its model.
+    pub model: String,
     /// Its material.
     pub material: String,
     /// Its supplier.
@@ -102,6 +107,30 @@ pub struct BlockData {
 }
 
 impl BlockData {
+    /// The names its fields are kept by, in order.
+    const NAMES: [&str; 8] = [
+        "category",
+        "subcategory",
+        "type",
+        "model",
+        "material",
+        "supplier",
+        "cost",
+        "currency",
+    ];
+
+    /// Its texts, each with the name it is kept by, in order.
+    fn texts(&self) -> [(&'static str, &str); 6] {
+        [
+            ("category", &self.category),
+            ("subcategory", &self.subcategory),
+            ("type", &self.kind),
+            ("model", &self.model),
+            ("material", &self.material),
+            ("supplier", &self.supplier),
+        ]
+    }
+
     /// Whether it holds nothing.
     pub fn is_empty(&self) -> bool {
         *self == Self::default()
@@ -241,7 +270,9 @@ impl Document {
         };
         let data = BlockData {
             category: field("category"),
+            subcategory: field("subcategory"),
             kind: field("type"),
+            model: field("model"),
             material: field("material"),
             supplier: field("supplier"),
             cost,
@@ -264,12 +295,7 @@ impl Document {
     /// block's name as the drawing spells it.
     pub fn set_block_data(&mut self, name: &str, data: &BlockData) -> DocumentResult<String> {
         let block = self.data_block(name)?;
-        for (field, text) in [
-            ("category", &data.category),
-            ("type", &data.kind),
-            ("material", &data.material),
-            ("supplier", &data.supplier),
-        ] {
+        for (field, text) in data.texts() {
             check_text(field, text)?;
         }
         if let Some(cost) = &data.cost {
@@ -427,12 +453,11 @@ impl Document {
             self.remove_block_data(record);
             return;
         }
-        let mut pairs = vec![
-            ("category", data.category.clone()),
-            ("type", data.kind.clone()),
-            ("material", data.material.clone()),
-            ("supplier", data.supplier.clone()),
-        ];
+        let mut pairs: Vec<_> = data
+            .texts()
+            .into_iter()
+            .map(|(n, v)| (n, v.to_owned()))
+            .collect();
         if let Some(cost) = &data.cost {
             pairs.push(("cost", cost.amount()));
             pairs.push(("currency", cost.currency.clone()));
@@ -442,13 +467,10 @@ impl Document {
             .filter(|(_, v)| !v.is_empty())
             .map(|(n, v)| (n.to_owned(), v))
             .collect();
-        let known = [
-            "category", "type", "material", "supplier", "cost", "currency",
-        ];
         let cad = self.cad_mut();
         let handle = cad.ensure_xrecord(record, DATA_KEY);
         if let Some(ObjectType::XRecord(xrecord)) = cad.objects.get_mut(&handle) {
-            let kept = keep_unknown(xrecord, &known);
+            let kept = keep_unknown(xrecord, &BlockData::NAMES);
             write_pairs(xrecord, pairs.into_iter().chain(kept));
         }
     }

@@ -1,7 +1,8 @@
-"""A block's data for budgets (ADR 0027): its category and type, with the
-values the drawing already uses suggested, its material and supplier, and
-its cost: an amount typed in its currency's number format (D3a) and one of
-the drawing's active currencies, the principal one first.
+"""A block's data for budgets (ADR 0027): its category, subcategory and
+type, with the values the drawing already uses suggested, its model,
+material and supplier, and its cost: an amount typed in its currency's
+number format (D3a) and one of the drawing's active currencies, the
+principal one first.
 
 The fields are one widget, shown by the Block Data dialog (BLOCKDATA, step
 4a) and by the Block Definition dialog's Budget data section (step 4b).
@@ -32,9 +33,9 @@ MAX_TEXT = 255
 
 
 def suggestions(document: CadDocument, field: str) -> list[str]:
-    """The values the drawing's blocks already give ``field`` (``category``
-    or ``type``), each once ignoring case, as the first block by name spells
-    it, sorted."""
+    """The values the drawing's blocks already give ``field`` (``category``,
+    ``subcategory`` or ``type``), each once ignoring case, as the first block
+    by name spells it, sorted."""
     found: dict[str, str] = {}
     every = document.blocks_data
     for name in sorted(every, key=str.casefold):
@@ -56,10 +57,12 @@ class BlockDataFields(QWidget):
         super().__init__(parent)
         self.register = register_of(document)
         self.category = self._suggesting(document, "category", data.category)
+        self.subcategory = self._suggesting(document, "subcategory", data.subcategory)
         self.kind = self._suggesting(document, "type", data.type)
+        self.model = QLineEdit(data.model)
         self.material = QLineEdit(data.material)
         self.supplier = QLineEdit(data.supplier)
-        for field in (self.material, self.supplier):
+        for field in (self.model, self.material, self.supplier):
             field.setMaxLength(MAX_TEXT)
 
         # The cost: an amount and one of the active currencies.
@@ -88,7 +91,9 @@ class BlockDataFields(QWidget):
         self.form = QFormLayout(self)
         self.form.setContentsMargins(0, 0, 0, 0)
         self.form.addRow(tr("Category"), self.category)
+        self.form.addRow(tr("Subcategory"), self.subcategory)
         self.form.addRow(tr("Type"), self.kind)
+        self.form.addRow(tr("Model"), self.model)
         self.form.addRow(tr("Material"), self.material)
         self.form.addRow(tr("Supplier"), self.supplier)
         self.form.addRow(tr("Cost"), cost)
@@ -103,7 +108,9 @@ class BlockDataFields(QWidget):
         amount = self._amount()
         return CadBlockData(
             category=self.category.currentText().strip(),
+            subcategory=self.subcategory.currentText().strip(),
             type=self.kind.currentText().strip(),
+            model=self.model.text().strip(),
             material=self.material.text().strip(),
             supplier=self.supplier.text().strip(),
             cost=amount,
@@ -113,9 +120,9 @@ class BlockDataFields(QWidget):
     def clear(self) -> None:
         """Empties every field: OK then writes no data, which clears the
         block's (maintainer, 2026-10-28)."""
-        for box in (self.category, self.kind):
+        for box in (self.category, self.subcategory, self.kind):
             box.setCurrentText("")
-        for field in (self.material, self.supplier, self.cost):
+        for field in (self.model, self.material, self.supplier, self.cost):
             field.clear()
 
     def problem(self) -> str:
@@ -198,7 +205,8 @@ class BlockDataDialog(QDialog):
         self.note.setVisible(bool(self.note.text()))
         self.fields = BlockDataFields(document, data)
         fields = self.fields
-        self.category, self.kind = fields.category, fields.kind
+        self.category, self.subcategory = fields.category, fields.subcategory
+        self.kind, self.model = fields.kind, fields.model
         self.material, self.supplier = fields.material, fields.supplier
         self.cost, self.currency = fields.cost, fields.currency
         self.problem = QLabel()

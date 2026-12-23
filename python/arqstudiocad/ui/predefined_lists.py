@@ -153,6 +153,7 @@ def predefined_lists() -> tuple[ListGroup, ...]:
         of(
             tr("Block Data"),
             one("block_data.category", tr("Category"), DRAWING, _suggested("category")),
+            one("block_data.subcategory", tr("Subcategory"), DRAWING, _suggested("subcategory")),
             one("block_data.type", tr("Type"), DRAWING, _suggested("type")),
             one("block_data.currency", tr("Currency"), DRAWING, _currencies),
         ),

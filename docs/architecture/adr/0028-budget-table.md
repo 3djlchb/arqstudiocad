@@ -4,6 +4,11 @@ Date: 2026-10-29 (accepted 2026-10-29) · Status: Accepted · Builds on [0013](0
 [0025](0025-blocks-palette.md), [0027](0027-block-data.md), and the
 [master plan](../../MASTER_PLAN.md) §16 (new technologies).
 
+> **Amended by [ADR 0060](0060-layer-and-properties-groups-and-dropdown-lists.md) D6
+> (2026-12-23):** within a category, blocks are grouped by subcategory,
+> each with its subtotal, and a Model column follows Item. The text below
+> keeps its history.
+
 ## Context
 
 Each block definition can carry budget data: category, type, material,

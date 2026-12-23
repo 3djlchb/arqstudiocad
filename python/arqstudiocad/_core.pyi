@@ -1458,7 +1458,9 @@ class CadBlockData:
         cls,
         *,
         category: str = "",
+        subcategory: str = "",
         type: str = "",
+        model: str = "",
         material: str = "",
         supplier: str = "",
         cost: str | None = None,
@@ -1467,7 +1469,11 @@ class CadBlockData:
     @property
     def category(self) -> str: ...
     @property
+    def subcategory(self) -> str: ...
+    @property
     def type(self) -> str: ...
+    @property
+    def model(self) -> str: ...
     @property
     def material(self) -> str: ...
     @property

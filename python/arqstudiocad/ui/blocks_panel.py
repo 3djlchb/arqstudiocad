@@ -1757,7 +1757,9 @@ def budget_section(document: CadDocument, name: str) -> Section | None:
         (label, value)
         for label, value in (
             (tr("Category"), data.category),
+            (tr("Subcategory"), data.subcategory),
             (tr("Type"), data.type),
+            (tr("Model"), data.model),
             (tr("Material"), data.material),
             (tr("Supplier"), data.supplier),
         )

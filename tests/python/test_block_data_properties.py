@@ -94,9 +94,22 @@ def test_each_field_is_edited_in_one_undo_step(window: MainWindow) -> None:
         category="Mobiliario", type="Mesa", material="Roble", cost="1250.50", currency="PEN"
     )
     assert document.undo_history[-1] == "BLOCKDATA"
+    property_item(window, "Subcategory").setText(1, " Mesas ")
+    property_item(window, "Model").setText(1, "N-180")
+    assert document.block_data("MESA") == CadBlockData(
+        category="Mobiliario",
+        subcategory="Mesas",
+        type="Mesa",
+        model="N-180",
+        material="Roble",
+        cost="1250.50",
+        currency="PEN",
+    )
+    assert (rows(window)["Subcategory"], rows(window)["Model"]) == ("Mesas", "N-180")
     property_item(window, "Category").setText(1, "")
     data = document.block_data("MESA")
     assert data is not None and data.category == "", "optional"
+    assert (data.subcategory, data.model) == ("Mesas", "N-180"), "the others stay"
     property_item(window, "Cost").setText(1, "2.000")
     data = document.block_data("MESA")
     assert data is not None and (data.cost, data.currency) == ("2000.00", "PEN")
@@ -187,4 +200,14 @@ def test_the_section_and_the_block_of_a_selection() -> None:
     section = block_data_section(document, "MESA", currency="USD")
     assert section.title == "Block data"
     names = [row.name if isinstance(row, Property) else row[0] for row in section.rows]
-    assert names == ["Applies to", "Category", "Type", "Material", "Supplier", "Cost", "Currency"]
+    assert names == [
+        "Applies to",
+        "Category",
+        "Subcategory",
+        "Type",
+        "Model",
+        "Material",
+        "Supplier",
+        "Cost",
+        "Currency",
+    ]
