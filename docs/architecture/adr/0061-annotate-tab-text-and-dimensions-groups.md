@@ -105,7 +105,9 @@ that group's settings dialog.
     takes them from its style. A style of fixed height gives `TEXT` its
     height, and `TEXT` does not ask it.
   - **The fonts** are the system's TrueType fonts and the SHX fonts the
-    drawing names. The style keeps the font, and the preview shows it.
+    drawing names. The style keeps the font, and the preview shows it,
+    with the width factor and the oblique angle as they are typed and a
+    fixed height written beside it (maintainer, 2026-12-23).
     Texts are drawn in the built-in stroke font until the drawing's own
     fonts arrive (milestone 04.7).
 - **Later:** Dimensions (dimension styles), Leaders and every group with

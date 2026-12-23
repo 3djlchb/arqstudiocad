@@ -114,7 +114,9 @@ pub use dependency_graph::{DependencyGraph, DependencyGraphError, DependencyNode
 pub use dimension_assoc::DimensionAnchor;
 pub use dimension_chain::ChainedDimensionSpec;
 pub use dimension_properties::{DIMENSION_ARROWS, DimensionProperties, DimensionProperty};
-pub use dimension_style_settings::DimensionStyleSettings;
+pub use dimension_style_settings::{
+    DimensionStyleSample, DimensionStyleSettings, SamplePart, SamplePiece, SampleText,
+};
 pub use dimension_styles::DimensionStyleSummary;
 pub use dimensions::{AngularDimensionSpec, AngularMeasured, DimensionSpec, RadialDimensionSpec};
 pub use divide::{MOST_MARKS, MarkWith};

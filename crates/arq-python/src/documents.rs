@@ -269,6 +269,13 @@ pub struct CadDocument {
 /// upper right corners.
 type PyTile = (u64, (f64, f64), (f64, f64));
 
+/// A line of a dimension style's sample: whose it is, its linetype, whether
+/// it is a filled area, and its points in pixels.
+type SampleLine = (&'static str, String, bool, Vec<(f64, f64)>);
+
+/// A text of it: what it says, its middle and height in pixels, its angle.
+type SampleText = (String, (f64, f64), f64, f64);
+
 fn tiles(shown: Vec<arq_core::TiledViewport>) -> Vec<PyTile> {
     shown
         .into_iter()
@@ -2240,10 +2247,15 @@ impl CadDocument {
     }
 
     /// What dimension style `name` draws on the manager's sample, in a
-    /// `width` × `height` pixel picture, as polylines, y downwards: drawn
-    /// by the generator, as the drawing's dimensions are, with `settings`'
-    /// values when given (the Modify dialog's, not set yet). Changes
-    /// nothing.
+    /// `width` × `height` pixel picture, y downwards: drawn by the
+    /// generator, as the drawing's dimensions are, with `settings`' values
+    /// when given (the Modify dialog's, not set yet). Its lines, each
+    /// "object", "line", "extension" or "text" (whose color and lineweight
+    /// it takes), its linetype's name, whether it is a filled area, and
+    /// its points; and its texts, for who draws them in their own font:
+    /// what each says, its middle, its capitals' height and its angle in
+    /// radians, counterclockwise. The picture is fitted to the style as
+    /// set, so a value changed shows at its size. Changes nothing.
     #[pyo3(signature = (name, width, height, settings = None))]
     fn dimension_style_preview(
         &self,
@@ -2251,22 +2263,54 @@ impl CadDocument {
         width: u32,
         height: u32,
         settings: Option<&Bound<'_, PyDict>>,
-    ) -> PyResult<Vec<Vec<(f64, f64)>>> {
+    ) -> PyResult<(Vec<SampleLine>, Vec<SampleText>)> {
         let changed = match settings {
             Some(changes) => Some(self.settings_with(name, changes)?),
             None => None,
         };
-        let shapes = self
+        let (set, sample) = self
             .read(|cad| {
-                cad.document()
-                    .dimension_style_shapes(name, changed.as_ref())
+                let document = cad.document();
+                let set = document.dimension_style_sample(name, None)?;
+                let sample = match &changed {
+                    Some(settings) => document.dimension_style_sample(name, Some(settings))?,
+                    None => set.clone(),
+                };
+                arq_core::CadResult::Ok((set, sample))
             })?
             .py()?;
         let mut camera = arq_render::Camera::new(width, height);
-        if let Some(bounds) = shapes.iter().map(|s| s.bounds()).reduce(|a, b| a.union(b)) {
+        let boxes = [set.bounds(), sample.bounds()];
+        if let Some(bounds) = boxes.into_iter().flatten().reduce(|a, b| a.union(b)) {
             camera.fit(bounds);
         }
-        Ok(arq_render::shapes_outline(&shapes, &camera))
+        let mut lines = Vec::new();
+        for piece in &sample.pieces {
+            let part = match piece.part {
+                arq_core::SamplePart::Object => "object",
+                arq_core::SamplePart::Line => "line",
+                arq_core::SamplePart::Extension => "extension",
+                arq_core::SamplePart::Text => "text",
+            };
+            let mut add = |filled, points| {
+                lines.push((part, piece.linetype.clone(), filled, points));
+            };
+            if let arq_core::Shape::Triangle(corners) = &piece.shape {
+                let corners = corners.map(|p| camera.to_screen(p.x(), p.y()));
+                add(true, corners.to_vec());
+            } else {
+                for points in
+                    arq_render::shapes_outline(std::slice::from_ref(&piece.shape), &camera)
+                {
+                    add(false, points);
+                }
+            }
+        }
+        let texts = sample.texts.into_iter().map(|t| {
+            let middle = camera.to_screen(t.middle.0, t.middle.1);
+            (t.text, middle, t.height * camera.scale(), t.angle)
+        });
+        Ok((lines, texts.collect()))
     }
 
     /// Changes property `name` of the dimensions `entity_ids` to `value`,

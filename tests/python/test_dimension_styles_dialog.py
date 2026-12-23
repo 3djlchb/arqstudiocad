@@ -109,9 +109,10 @@ def test_styles_are_listed_made_current_renamed_and_kept(tmp_path: Path) -> None
 
 
 def test_the_preview_fills_the_picture_asked_for() -> None:
-    lines = drawing().dimension_style_preview("ISO-25", 300, 200)
-    xs = [x for line in lines for x, _y in line]
-    ys = [y for line in lines for _x, y in line]
+    lines, texts = drawing().dimension_style_preview("ISO-25", 300, 200)
+    xs = [x for _part, _linetype, _filled, line in lines for x, _y in line]
+    ys = [y for _part, _linetype, _filled, line in lines for _x, y in line]
+    assert [text for text, _middle, _height, _angle in texts][:2] == ["18", "18"]
     assert len(lines) > 30
     assert 0 <= min(xs) <= max(xs) <= 300
     assert 0 <= min(ys) <= max(ys) <= 200
