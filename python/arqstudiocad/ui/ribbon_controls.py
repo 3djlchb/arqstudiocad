@@ -413,10 +413,7 @@ class CurrentLayerControl(_PropertyControl):
         self._layers: list[CadLayerInfo] = []
         #: The state pressed, until the button is released.
         self._pressed: tuple[int, str] | None = None
-        self._states = _StateDelegate(self)
-        self.setItemDelegate(self._states)
-        # Before Qt's own filter there, which closes the list on a release.
-        self.view().viewport().installEventFilter(self)
+        self._states: _StateDelegate | None = None
         self.refresh()
 
     def retranslate(self) -> None:
@@ -473,10 +470,19 @@ class CurrentLayerControl(_PropertyControl):
 
     # The states, clicked in the open list
 
+    def showPopup(self) -> None:  # noqa: N802 (Qt API)
+        if self._states is None:
+            # Not at start-up: asking for the list's view builds it.
+            self._states = _StateDelegate(self)
+            self.setItemDelegate(self._states)
+            # Asked before Qt's own filter, which closes the list on a release.
+            self.view().viewport().installEventFilter(self)
+        super().showPopup()
+
     def _state_under(self, position: QPoint) -> tuple[int, str] | None:
         """The row and the state drawn at ``position`` of the open list."""
         index = self.view().indexAt(position)
-        if not index.isValid():
+        if self._states is None or not index.isValid():
             return None
         rect = self._states.sample_rect(self.view(), index)
         state = state_at(position.x() - rect.left()) if rect.left() <= position.x() else None

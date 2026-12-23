@@ -5,7 +5,7 @@ states, clicked with the list open."""
 from collections.abc import Iterator
 
 import pytest
-from PySide6.QtCore import QEvent, QPoint, QSize, Qt
+from PySide6.QtCore import QEvent, QModelIndex, QPoint, QRect, QSize, Qt
 from PySide6.QtGui import QHelpEvent, QIcon, QStandardItemModel
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QScrollArea, QStyleOptionComboBox, QToolTip
@@ -196,9 +196,14 @@ def test_the_last_rows_open_their_dialogs_and_choose_nothing(
 # The layer list's states
 
 
+def sample_rect(control: CurrentLayerControl, index: QModelIndex) -> QRect:
+    assert control._states is not None, "made as the list opens"
+    return control._states.sample_rect(control.view(), index)
+
+
 def click(control: CurrentLayerControl, name: str, state: str, double: bool = False) -> None:
     index = control.model().index(control.findText(name), 0)
-    rect = control._states.sample_rect(control.view(), index)
+    rect = sample_rect(control, index)
     x = rect.left() + STATES.index(state) * STATE_STEP + STATE // 2
     at = QPoint(x, rect.center().y())
     viewport = control.view().viewport()
@@ -327,8 +332,8 @@ def test_a_press_released_elsewhere_changes_nothing(
 ) -> None:
     steps = len(drawing(window).undo_history)
     viewport, view = opened.view().viewport(), opened.view()
-    first = opened._states.sample_rect(view, opened.model().index(0, 0)).topLeft()
-    last = opened._states.sample_rect(view, opened.model().index(2, 0)).topLeft()
+    first = sample_rect(opened, opened.model().index(0, 0)).topLeft()
+    last = sample_rect(opened, opened.model().index(2, 0)).topLeft()
     none = Qt.KeyboardModifier.NoModifier
     QTest.mousePress(viewport, Qt.MouseButton.LeftButton, none, first + QPoint(8, 8))
     QTest.mouseRelease(viewport, Qt.MouseButton.LeftButton, none, last + QPoint(8, 8))
@@ -341,7 +346,7 @@ def test_a_state_says_what_a_click_does(
     said: list[str] = []
     monkeypatch.setattr(QToolTip, "showText", lambda _at, text, *_: said.append(text))
     view = opened.view()
-    left = opened._states.sample_rect(view, opened.model().index(0, 0)).topLeft()
+    left = sample_rect(opened, opened.model().index(0, 0)).topLeft()
     for place in range(len(STATES)):
         at = left + QPoint(place * STATE_STEP + 8, 8)
         event = QHelpEvent(QEvent.Type.ToolTip, at, view.viewport().mapToGlobal(at))
