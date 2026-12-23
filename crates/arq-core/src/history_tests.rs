@@ -774,3 +774,27 @@ fn boundary_is_one_step_and_a_point_outside_makes_nothing() {
 fn cad_count(cad: &CadDocument) -> usize {
     cad.document().entities().len()
 }
+
+#[test]
+fn boundaries_of_objects_are_one_step_and_none_without_any() {
+    let mut cad = CadDocument::new();
+    let p = |x, y| Point2::new(x, y).unwrap();
+    let line = cad.add_line(p(0.0, 0.0), p(1.0, 0.0)).unwrap().0;
+    let steps = cad.undo_names().len();
+    let (made, rejected, changes) = cad
+        .make_object_boundaries(&[line], BoundaryKind::Polyline)
+        .unwrap();
+    assert!(made.is_empty() && changes.created().is_empty());
+    assert_eq!(rejected, vec![line]);
+    assert_eq!(cad.undo_names().len(), steps, "no step for nothing");
+    let circle = cad.add_circle(p(5.0, 0.0), 1.0).unwrap().0;
+    let before = cad_count(&cad);
+    let (made, rejected, changes) = cad
+        .make_object_boundaries(&[circle, line], BoundaryKind::Region)
+        .unwrap();
+    assert_eq!((made.len(), rejected), (1, vec![line]));
+    assert_eq!(changes.created(), made.as_slice());
+    assert_eq!(cad.undo_names().last().copied(), Some("BOUNDARY"));
+    cad.undo().unwrap();
+    assert_eq!(cad_count(&cad), before);
+}

@@ -7,8 +7,9 @@ from pytestqt.qtbot import QtBot
 from test_commands import SELECT_OBJECTS, Harness, harness
 from ui_fakes import QuietUi, Zooms
 
+from arqstudiocad.commands import BoundaryState
 from arqstudiocad.core import CadDocument
-from arqstudiocad.events import CommandFinished
+from arqstudiocad.events import CommandCancelled, CommandFinished
 from arqstudiocad.i18n import set_language
 from arqstudiocad.ui.main_window import MainWindow
 
@@ -147,3 +148,105 @@ def test_the_boundary_set_is_what_the_view_shows_in_plan() -> None:
     view.set_view("front")
     h.run("-BOUNDARY", "102,2", "")
     assert h.messages()[-1] == "BOUNDARY created 1 polyline", "not in plan: everything"
+
+
+def dialog_drawing(*answers: object) -> tuple[Harness, CadDocument, QuietUi]:
+    """drawing()'s objects, with a Boundary Creation dialog answering
+    ``answers`` in turn."""
+    ui = QuietUi(boundary_dialog=list(answers))  # type: ignore[arg-type]
+    h = harness(ui)
+    h.session.new_document()
+    document = h.session.active
+    assert document is not None
+    for start, end in (((0, 0), (4, 0)), ((4, 0), (4, 4)), ((4, 4), (0, 4)), ((0, 4), (0, 0))):
+        document.add_line(start, end)
+    document.add_circle((2, 2), 1)
+    document.add_line((10, 0), (12, 0))
+    return h, document, ui
+
+
+def test_boundary_shows_the_dialog_and_pick_points_asks_without_options() -> None:
+    h, document, ui = dialog_drawing(("pick_points", {"regions": True}))
+    steps = len(list(document.undo_history))
+    h.run("BOUNDARY")
+    assert ui.boundary_shown == [BoundaryState()], "islands on, polylines, the viewport"
+    assert h.prompts()[-1] == "Pick internal point:", "no Advanced options in the dialog's"
+    h.run("2,0.5", "")
+    assert h.messages()[-1] == "BOUNDARY created 2 regions", "the dialog's object type"
+    assert len(list(document.undo_history)) == steps + 1
+    assert h.of(CommandFinished)[-1].name == "BOUNDARY"
+    h.run("-BOUNDARY", "A", "O")
+    assert h.prompts()[-1].endswith("<R>:"), "the dialog's choice, -BOUNDARY's too"
+
+
+def test_cancel_changes_nothing_and_ok_keeps_the_options() -> None:
+    h, document, ui = dialog_drawing(None, ("ok", {"islands": False}), None)
+    steps = list(document.undo_history)
+    h.run("BO")
+    assert h.of(CommandCancelled)[-1].name == "BOUNDARY", "cancelled, not finished"
+    assert not h.of(CommandFinished)
+    assert list(document.undo_history) == steps
+    h.run("BO")
+    assert list(document.undo_history) == steps, "OK alone makes nothing"
+    h.run("BO")
+    assert ui.boundary_shown[-1] == BoundaryState(islands=False), "OK kept island detection"
+
+
+def test_new_selects_the_set_and_opens_the_dialog_again() -> None:
+    h, document, ui = dialog_drawing(("new_set", {}), ("pick_points", {}))
+    circle = next(e.id for e in document.get_entities() if e.kind == "CIRCLE")
+    h.run("BOUNDARY")
+    assert h.prompts()[-1] == SELECT_OBJECTS
+    h.session.select(document, [circle])
+    h.run("")
+    assert ui.boundary_shown[-1] == BoundaryState(existing=True, has_set=True)
+    h.run("2,0.5")
+    assert h.messages()[-1] == "No closed boundary was found around that point.", "no square"
+    h.run("2,2", "")
+    assert h.messages()[-1] == "BOUNDARY created 1 polyline"
+
+
+def test_the_current_viewport_set_aside_keeps_the_existing_one() -> None:
+    h, document, ui = dialog_drawing(
+        ("new_set", {}), ("pick_points", {"existing": False}), ("ok", {})
+    )
+    circle = next(e.id for e in document.get_entities() if e.kind == "CIRCLE")
+    h.run("BOUNDARY")
+    h.session.select(document, [circle])
+    h.run("", "2,0.5", "")
+    assert h.messages()[-1] == "BOUNDARY created 2 polylines", "the viewport: everything"
+    h.run("BOUNDARY")
+    assert ui.boundary_shown[-1] == BoundaryState(existing=False, has_set=True)
+
+
+def test_select_objects_makes_each_closed_object_s_boundary() -> None:
+    h, document, _ = dialog_drawing(("select_objects", {}))
+    circle = next(e.id for e in document.get_entities() if e.kind == "CIRCLE")
+    lone = [e.id for e in document.get_entities() if e.kind == "LINE"][-1]
+    steps = len(list(document.undo_history))
+    h.run("BOUNDARY")
+    assert h.prompts()[-1] == SELECT_OBJECTS
+    h.session.select(document, [circle, lone])
+    h.run("")
+    assert h.messages()[-2:] == [
+        "1 open or unsupported object rejected.",
+        "BOUNDARY created 1 polyline",
+    ]
+    assert kinds(document).count("LWPOLYLINE") == 1 and "CIRCLE" in kinds(document)
+    assert len(list(document.undo_history)) == steps + 1
+    h.run("UNDO")
+    assert "LWPOLYLINE" not in kinds(document)
+
+
+def test_objects_rejected_are_said_in_the_plural_and_nothing_is_made() -> None:
+    h, document, _ = dialog_drawing(("select_objects", {"regions": True}))
+    lines = [e.id for e in document.get_entities() if e.kind == "LINE"][:2]
+    steps = list(document.undo_history)
+    h.run("BOUNDARY")
+    h.session.select(document, lines)
+    h.run("")
+    assert h.messages()[-2:] == [
+        "2 open or unsupported objects rejected.",
+        "BOUNDARY created 0 regions",
+    ]
+    assert list(document.undo_history) == steps
