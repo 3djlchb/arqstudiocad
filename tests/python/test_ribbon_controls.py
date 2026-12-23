@@ -84,9 +84,9 @@ def test_the_home_groups_name_the_controls_at_the_mockup_s_widths() -> None:
     assert properties.commands == (
         "MATCHPROP",
         CURRENT_COLOR,
-        CURRENT_LINETYPE,
         CURRENT_LINEWEIGHT,
-    ), "the mockup's order, top to bottom"
+        CURRENT_LINETYPE,
+    ), "AutoCAD's order, top to bottom (ADR 0060 D3)"
     for control in (CURRENT_COLOR, CURRENT_LINETYPE, CURRENT_LINEWEIGHT):
         assert properties.control_width(control) == 130
 
@@ -143,7 +143,7 @@ def test_a_control_takes_a_small_button_s_place(qtbot: QtBot) -> None:
     for control, width in shown:
         assert control.height() == ROW_HEIGHT
         assert control.width() == width
-    rows = [color_control(window), linetype_control(window), lineweight_control(window)]
+    rows = [color_control(window), lineweight_control(window), linetype_control(window)]
     tops = [control.geometry().top() for control in rows]
     assert tops == sorted(tops) and len(set(tops)) == 3, "three rows, color first"
     assert len({control.geometry().left() for control in rows}) == 1, "one column"
