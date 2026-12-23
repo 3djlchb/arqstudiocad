@@ -261,6 +261,18 @@ fn a_value_is_the_cell_s_then_the_row_s_the_column_s_and_the_table_s() {
 }
 
 #[test]
+fn a_text_has_the_color_its_cell_gives_it() {
+    let (doc, mut table) = plain(1);
+    table.rows[0].cells[0].set_text("Oak");
+    assert_eq!(mtexts(&made(&doc, &table))[0].common.color, Color::ByBlock);
+    table.rows[0].cells[0].style = Some(cell_style(|s| {
+        s.property_flags = P::CONTENT_COLOR;
+        s.content_color = Color::Index(5);
+    }));
+    assert_eq!(mtexts(&made(&doc, &table))[0].common.color, Color::Index(5));
+}
+
+#[test]
 fn a_merged_range_has_one_text_and_no_lines_inside() {
     let (doc, mut table) = plain(2);
     table.merge_cells(acadrust::entities::table::CellRange::new(0, 0, 0, 1));

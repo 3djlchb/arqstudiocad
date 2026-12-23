@@ -99,6 +99,16 @@ fn a_table_has_its_title_its_header_and_its_data_rows() {
     assert_eq!(made.canonical_merged_ranges().len(), 1, "the title");
     assert_eq!(made.insertion_point, Vector3::new(100.0, 200.0, 0.0));
     assert!(made.block_name.to_uppercase().starts_with("*T"));
+    // As the programs that write R2010 and later leave it: its block by its
+    // handle too, and one part from its first row to its last.
+    let record = doc.cad().block_records.get(&made.block_name).unwrap();
+    assert_eq!(made.block_record_handle, Some(record.handle));
+    let parts: Vec<_> = made
+        .break_ranges
+        .iter()
+        .map(|r| (r.start_row, r.end_row))
+        .collect();
+    assert_eq!(parts, [(0, 3)]);
     // Five lines across; two edges and four lines below the title down.
     assert_eq!(block_len(&doc, id), 5 + 6);
     assert_eq!(bounds(&drawn(&doc, id)), [100.0, 162.0, 417.5, 200.0]);
@@ -193,6 +203,24 @@ fn a_style_with_no_borders_still_shows_its_outline() {
     assert_eq!(lines[2], [p(227.0, 171.0), p(100.0, 171.0)]);
 }
 
+#[test]
+fn a_table_of_very_many_cells_shows_only_its_outline() {
+    let mut doc = Document::new();
+    let spec = spec(100, 50);
+    let preview = doc.table_preview(&spec).unwrap();
+    assert_eq!(preview.len(), 4);
+    let id = doc.add_table(&spec).unwrap();
+    assert_eq!(bounds(&preview), bounds(&drawn(&doc, id)));
+}
+
+#[test]
+fn the_columns_start_as_wide_as_autocad_s() {
+    let mut doc = Document::new();
+    assert_eq!(doc.table_column_width(), 63.5);
+    doc.cad_mut().header.measurement = 0;
+    assert_eq!(doc.table_column_width(), 2.5);
+}
+
 fn window(width: f64, height: f64) -> TableWindow {
     TableWindow {
         first: p(0.0, 0.0),
@@ -225,6 +253,18 @@ fn a_window_decides_what_is_left_to_it() {
     assert_eq!((spec.columns, spec.column_width), (3, 70.0));
     assert_eq!((spec.data_rows, spec.row_lines), (2, 2));
     assert_eq!(spec.insertion, p(0.0, 0.0));
+}
+
+#[test]
+fn a_window_starts_at_its_lower_corner_where_rows_go_up() {
+    let mut doc = Document::new();
+    change_style(&mut doc, |style| {
+        style.flow_direction = acadrust::objects::TableFlowDirection::Up;
+    });
+    let spec = doc.table_in_window(&window(210.0, -47.0)).unwrap();
+    assert_eq!(spec.insertion, p(0.0, -47.0));
+    let grid = bounds(&doc.table_preview(&spec).unwrap());
+    assert_eq!(grid, [0.0, -47.0, 200.0, 0.0]);
 }
 
 #[test]

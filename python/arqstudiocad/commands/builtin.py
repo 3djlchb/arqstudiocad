@@ -51,6 +51,7 @@ from arqstudiocad.commands.points import POINT_COMMANDS, multiple_command
 from arqstudiocad.commands.solids import SOLID_COMMANDS
 from arqstudiocad.commands.spline import SPLINE_COMMAND
 from arqstudiocad.commands.stretch import STRETCH_COMMAND
+from arqstudiocad.commands.tables import TABLE_COMMANDS
 from arqstudiocad.commands.trimming import TRIM_COMMANDS
 from arqstudiocad.commands.units import UNITS_COMMANDS
 from arqstudiocad.commands.views import VIEW_COMMANDS
@@ -606,6 +607,7 @@ def builtin_registry() -> CommandRegistry:
             *UNITS_COMMANDS,
             *POINT_COMMANDS,
             *BOUNDARY_COMMANDS,
+            *TABLE_COMMANDS,
         )
     )
     registry.register(multiple_command(registry))

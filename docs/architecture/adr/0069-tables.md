@@ -33,8 +33,10 @@ A read-only probe went through Autodesk's 18 sample drawings (ADR 0045
 D4, read where they are, never copied) and the codec's samples.
 
 - **Four tables,** two in each of the blocks and tables drawings, imperial
-  and metric (DWG 2007), of 9 and 10 rows by 9 columns. None has formulas,
-  blocks, links or breaks, so the samples say nothing about those.
+  and metric (DWG 2007), of 9 and 10 rows by 9 columns. None has blocks,
+  links or breaks, so the samples say nothing about those. All four do hold
+  formulas, as fields: those cells read as empty, and only the block shows
+  their value (corrected in delivery 3a; a first reading missed it).
 - **Each has its block.** Its coordinates are the table's own: the
   insertion point is 0,0, and the rows go down, along −Y.
 - **What the block holds:** a line for each side of each cell, and an MTEXT
@@ -110,6 +112,29 @@ contents. The same inputs always give the same block.
 The codec's own layout is not the base, because of what it leaves out. It
 stays the codec's.
 
+Settled while delivery 3a was made (2026-12-23), against the blocks stored
+in the codec's three samples (DWG 2000, 2007 and 2013) and in ProgeCAD's
+tables:
+
+- **A row's height** is its text's height by 4/3 for the first line and by
+  5/3 for each other, and its margins. It gives the metric Standard's rows
+  of 11 and 9, and ProgeCAD's of three lines, exactly.
+- **A grid line is drawn whole** where its border does not change, as
+  AutoCAD's and ProgeCAD's; Autodesk's samples have it cell by cell. They
+  look the same.
+- **Between two cells,** the border given nearer its cell is drawn: the
+  cell's own over the row's, the column's, the table's and the style's. Of
+  two given alike, the one that shows.
+- **Ours gives the stored block, part by part,** in the codec's three
+  samples and in three of ProgeCAD's four tables. In the fourth, one cell
+  has red borders of its own, and ProgeCAD's block still shows them as the
+  rest: ours draws them red. To be compared after ProgeCAD makes it again.
+- **A field with no value stored** in its cell, as Autodesk's formulas, is
+  one of the things ours cannot draw: that table keeps its block until D7.
+- **No sample has fills,** so their form (a SOLID under the text) is ours.
+- **A table read with no block** is drawn by the generator when it can be,
+  and by the codec's decomposition when not.
+
 ### D3 — TABLE
 
 - **TABLE** (`TABLA`), alias `TB`, opens AutoCAD's Insert Table dialog:
@@ -133,6 +158,14 @@ stays the codec's.
 - **By a window,** the user gives the columns or their width, and the rows
   or their height. The window's size gives the other of each pair.
 - **-TABLE** asks AutoCAD's prompts, as TABLE does without an interface.
+  Auto, for the columns or the rows, leaves them to a window. The options
+  `from Style` and `data Link` are left out: there is nothing to take from
+  a table style yet, and links are out of scope.
+- **Defaults** (delivery 3a): 5 columns, 1 data row, one line high, and
+  columns 63.5 wide in a metric drawing and 2.5 in one in inches. What the
+  user gives is remembered; a drawing's units each keep their own width.
+- **The table following the cursor** shows its grid; past 2,000 cells, only
+  its outline. A table has at most 256 columns and 100,000 cells.
 - **After it is placed,** the title cell opens for writing (D4).
 - **Where the table goes:** the current layer, in the current space, with
   its rows level with the current UCS. One undo step.

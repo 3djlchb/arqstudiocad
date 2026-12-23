@@ -21,6 +21,9 @@ use crate::tables::TABLE_BLOCK;
 const MOST_COLUMNS: usize = 256;
 const MOST_CELLS: usize = 100_000;
 
+/// The most cells a table shows its grid for while it follows the cursor.
+const MOST_PREVIEW: usize = 2_000;
+
 /// The dictionary of the drawing's table styles, in its root one.
 const STYLES: &str = "ACAD_TABLESTYLE";
 
@@ -210,9 +213,9 @@ impl Document {
         Ok(handle)
     }
 
-    /// The table `spec` describes in `style`, not in the drawing yet, its
-    /// rows without their heights.
-    fn table_of(&self, spec: &TableSpec, style: &TableStyle) -> DocumentResult<Table> {
+    /// How many rows the table `spec` describes in `style` has over its data
+    /// ones, or why there is no such table.
+    fn check(spec: &TableSpec, style: &TableStyle) -> DocumentResult<usize> {
         if !(spec.column_width.is_finite() && spec.column_width > 0.0) {
             return Err(refused("a table's columns have a width"));
         }
@@ -224,12 +227,19 @@ impl Document {
         if spec.data_rows == 0 || spec.row_lines == 0 {
             return Err(refused("a table has at least one row, one line high"));
         }
-        let (title, header) = (style.has_title_row(), style.has_header_row());
-        let labels = usize::from(title) + usize::from(header);
+        let labels = usize::from(style.has_title_row()) + usize::from(style.has_header_row());
         let rows = spec.data_rows.saturating_add(labels);
         if rows.saturating_mul(spec.columns) > MOST_CELLS {
             return Err(refused(format!("a table has at most {MOST_CELLS} cells")));
         }
+        Ok(labels)
+    }
+
+    /// The table `spec` describes in `style`, not in the drawing yet, its
+    /// rows without their heights.
+    fn table_of(&self, spec: &TableSpec, style: &TableStyle) -> DocumentResult<Table> {
+        let rows = spec.data_rows + Self::check(spec, style)?;
+        let (title, header) = (style.has_title_row(), style.has_header_row());
         let at = Vector3::new(spec.insertion.x(), spec.insertion.y(), 0.0);
         let mut table = Table::new(at, rows, spec.columns);
         table.table_style_handle = Some(style.handle);
@@ -363,38 +373,59 @@ impl Document {
     }
 
     /// The grid of the table `spec` describes, as TABLE shows it following
-    /// the cursor: each line's ends, the table's outline always among them.
-    /// Changes nothing.
+    /// the cursor: each line's ends; only its outline when it draws no lines
+    /// or has too many cells to follow. Changes nothing.
     pub fn table_preview(&self, spec: &TableSpec) -> DocumentResult<Vec<[Point2; 2]>> {
-        let lines = self.laid_out(spec, |cad, table| {
-            let mut lines: Vec<(Vector3, Vector3)> = generate(cad, table)
-                .unwrap_or_default()
-                .iter()
-                .filter_map(|part| match part {
-                    EntityType::Line(line) => Some((line.start, line.end)),
+        let style = self.style_for(spec.style.as_deref())?;
+        let rows = spec.data_rows + Self::check(spec, &style)?;
+        let many = rows * spec.columns > MOST_PREVIEW;
+        // The data rows are alike: one tells the rest.
+        let shown = TableSpec {
+            data_rows: if many { 1 } else { spec.data_rows },
+            columns: if many { 1 } else { spec.columns },
+            texts: Vec::new(),
+            ..spec.clone()
+        };
+        let lines = self.laid_out(&shown, |cad, table| {
+            let mut lines: Vec<[[f64; 2]; 2]> = Vec::new();
+            if !many {
+                let parts = generate(cad, table).unwrap_or_default();
+                lines.extend(parts.iter().filter_map(|part| match part {
+                    EntityType::Line(l) => Some([[l.start.x, l.start.y], [l.end.x, l.end.y]]),
                     _ => None,
-                })
-                .collect();
+                }));
+            }
             if lines.is_empty() {
-                let width: f64 = table.columns.iter().map(|c| c.width).sum();
-                let height: f64 = table.rows.iter().map(|r| r.height).sum();
+                let width = spec.columns as f64 * spec.column_width;
+                let data = table.rows.last().map_or(0.0, |row| row.height);
+                let height = table.rows.iter().map(|r| r.height).sum::<f64>()
+                    + data * (spec.data_rows - shown.data_rows) as f64;
                 let y = if flows_up(cad, table) {
                     height
                 } else {
                     -height
                 };
                 let at = [[0.0, 0.0], [width, 0.0], [width, y], [0.0, y]];
-                let at = at.map(|[x, y]| Vector3::new(x, y, 0.0));
-                lines.extend((0..4).map(|i| (at[i], at[(i + 1) % 4])));
+                lines.extend((0..4).map(|i| [at[i], at[(i + 1) % 4]]));
             }
             lines
         })?;
         let origin = spec.insertion;
-        let at = |p: Vector3| Point2::new(p.x + origin.x(), p.y + origin.y());
+        let at = |[x, y]: [f64; 2]| Point2::new(x + origin.x(), y + origin.y());
         lines
             .into_iter()
-            .map(|(a, b)| Ok([at(a)?, at(b)?]))
+            .map(|[a, b]| Ok([at(a)?, at(b)?]))
             .collect()
+    }
+
+    /// How wide TABLE's columns start: 63.5 in a metric drawing, 2.5 in one
+    /// in inches, as AutoCAD.
+    pub fn table_column_width(&self) -> f64 {
+        if self.cad().header.measurement == 0 {
+            2.5
+        } else {
+            63.5
+        }
     }
 
     /// The table that fills `window` (TABLE's Specify Window): what its size

@@ -23,6 +23,7 @@ use crate::documents::CadDocument;
 use crate::errors::IntoPy;
 use crate::values::{CadBounds2, PyPoint, PyVector};
 use arq_core::KeptView;
+use arq_geometry::Line;
 
 type GridColors = (Rgba, Rgba);
 
@@ -1086,6 +1087,60 @@ impl CadView {
             .get()
             .read(|cad| cad.stretch_preview(&entity_ids, offset.0, &areas, &polygons))?
             .py()?;
+        let state = self.state();
+        Ok(arq_render::shapes_outline(&shapes, &state.camera))
+    }
+
+    /// The grid of the table TABLE would make at `at`, in pixels, as
+    /// polylines, following the cursor (arguments as
+    /// `CadDocument.add_table`): or, from a window's first `corner` to `at`,
+    /// the one that fills it, where the columns or the data rows may be
+    /// None (as `CadDocument.table_in_window`). Changes nothing.
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (at, columns, column_width, data_rows, row_lines = 1, style = None, corner = None))]
+    fn table_outlines(
+        &self,
+        at: PyPoint,
+        columns: Option<usize>,
+        column_width: f64,
+        data_rows: Option<usize>,
+        row_lines: usize,
+        style: Option<String>,
+        corner: Option<PyPoint>,
+    ) -> PyResult<Vec<Vec<(f64, f64)>>> {
+        let grid = self
+            .document
+            .get()
+            .read(|cad| {
+                let doc = cad.document();
+                let spec = match corner {
+                    Some(corner) => doc.table_in_window(&arq_core::TableWindow {
+                        first: corner.0,
+                        second: at.0,
+                        columns,
+                        column_width,
+                        data_rows,
+                        row_lines,
+                        style,
+                    })?,
+                    None => arq_core::TableSpec {
+                        insertion: at.0,
+                        columns: columns.unwrap_or(1),
+                        column_width,
+                        data_rows: data_rows.unwrap_or(1),
+                        row_lines,
+                        style,
+                        texts: Vec::new(),
+                    },
+                };
+                doc.table_preview(&spec)
+            })?
+            .map_err(arq_core::CadError::from)
+            .py()?;
+        let shapes = grid
+            .into_iter()
+            .map(|[a, b]| Ok(arq_core::Shape::Line(Line::new(a, b).py()?)))
+            .collect::<PyResult<Vec<_>>>()?;
         let state = self.state();
         Ok(arq_render::shapes_outline(&shapes, &state.camera))
     }
