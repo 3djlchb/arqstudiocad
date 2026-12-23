@@ -18,7 +18,9 @@ use acadrust::{CadDocument, EntityType, Handle};
 use arq_geometry::{Arc, Line, Point2};
 
 use crate::dimension_style::{DimensionStyle, block_name, linetype_name, separator};
-use crate::dimension_style_settings::DimensionStyleSettings;
+use crate::dimension_style_settings::{
+    DimensionStyleSample, DimensionStyleSettings, SamplePart, SamplePiece,
+};
 use crate::dimensions::{
     AngularDimensionSpec, AngularMeasured, DimensionSpec, RadialDimensionSpec,
 };
@@ -27,6 +29,10 @@ use crate::drawing::Shape;
 use crate::error::{DocumentError, DocumentResult};
 use crate::layers::validate_name;
 use crate::text_styles::STANDARD;
+
+/// The sample shape's unit, in texts: large enough for an arrow at each
+/// side of a text, small enough for both to be read in a small picture.
+const SAMPLE_UNIT: f64 = 2.4;
 
 /// A dimension style as the manager lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -418,33 +424,39 @@ impl Document {
     /// shows it, with `settings` when given (the Modify dialog's values,
     /// not set yet): a shape with a horizontal, a vertical and an aligned
     /// dimension, an angle and a radius, drawn by the generator, the
-    /// shape's own lines with them. Sized to the style's text, so every
+    /// shape's own lines first. Sized to the style's text, so every
     /// style's preview is read alike.
-    pub fn dimension_style_shapes(
+    pub fn dimension_style_sample(
         &self,
         name: &str,
         settings: Option<&DimensionStyleSettings>,
-    ) -> DocumentResult<Vec<Shape>> {
+    ) -> DocumentResult<DimensionStyleSample> {
         let style_name = self.listed_style(name)?.name.clone();
         // Sized by the style as set, so a value changed in the dialog shows.
         let set = DimensionStyle::resolve(self.cad(), &style_name, &[]);
         let text = set.text_height * set.factor();
         let style = self.previewed_style(&style_name, settings);
         let u = if text.is_finite() && text > 0.0 {
-            text * 4.0
+            text * SAMPLE_UNIT
         } else {
             10.0
         };
         let p = |x: f64, y: f64| Point2::new(x * u, y * u);
         let (a, b, c, d) = (p(0.0, 0.0)?, p(0.0, 3.0)?, p(3.0, 3.0)?, p(5.0, 0.0)?);
         let (center, radius) = (p(8.0, 1.5)?, 1.5 * u);
-        let mut shapes = vec![
+        let object = [
             Shape::Line(Line::new(a, b)?),
             Shape::Line(Line::new(b, c)?),
             Shape::Line(Line::new(c, d)?),
             Shape::Line(Line::new(d, a)?),
             Shape::Arc(Arc::new(center, radius, 0.0, std::f64::consts::PI)?),
         ];
+        let mut sample = DimensionStyleSample::default();
+        sample.pieces.extend(object.map(|shape| SamplePiece {
+            part: SamplePart::Object,
+            linetype: String::new(),
+            shape,
+        }));
         let linear = |first, second, location, aligned| DimensionSpec {
             aligned,
             first,
@@ -467,7 +479,7 @@ impl Document {
                     first: c,
                     second: a,
                 },
-                location: p(3.6, 0.7)?,
+                location: p(3.1, 1.0)?,
                 quadrant: None,
                 text: None,
                 text_angle: None,
@@ -487,9 +499,9 @@ impl Document {
             base.common.layer = "0".to_owned();
         }
         for dim in &dims {
-            shapes.extend(self.styled_shapes(dim, &style));
+            self.add_styled(&mut sample, dim, &style);
         }
-        Ok(shapes)
+        Ok(sample)
     }
 }
 

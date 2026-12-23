@@ -14,7 +14,17 @@ import math
 from collections.abc import Callable
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QKeySequence, QPainter, QPen, QShortcut
+from PySide6.QtGui import (
+    QFont,
+    QFontDatabase,
+    QFontMetricsF,
+    QKeySequence,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QShortcut,
+    QTransform,
+)
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -38,6 +48,7 @@ from arqstudiocad._core import text_strokes
 from arqstudiocad.core import CadChangeSet, CadDocument, CadError, CadTextStyle
 from arqstudiocad.i18n import tr
 from arqstudiocad.ui.app_style import Dropdown
+from arqstudiocad.ui.dialog_look import accent
 from arqstudiocad.ui.number_format import format_number, parse_number
 
 Report = Callable[[CadChangeSet], object]
@@ -67,18 +78,24 @@ def truetype_file(family: str) -> str:
 
 
 class Preview(QWidget):
-    """:data:`SAMPLE` in a style's font, width factor and oblique angle."""
+    """:data:`SAMPLE` in a style's font, width factor and oblique angle,
+    with its height beside it when it fixes one."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setMinimumSize(200, 70)
+        self.setMinimumSize(200, 110)
         self._family = ""
         self._width = 1.0
         self._oblique = 0.0
+        self._height = 0.0
 
-    def show_style(self, family: str, width_factor: float, oblique: float) -> None:
-        """Previews a TrueType ``family``, or the stroke font for ``""``."""
+    def show_style(
+        self, family: str, width_factor: float, oblique: float, height: float = 0.0
+    ) -> None:
+        """Previews a TrueType ``family``, or the stroke font for ``""``;
+        ``height`` is the capitals', 0 when each text has its own."""
         self._family, self._width, self._oblique = family, width_factor, oblique
+        self._height = height
         self.update()
 
     @property
@@ -89,28 +106,62 @@ class Preview(QWidget):
     def paintEvent(self, event: object) -> None:  # noqa: N802 (Qt's name)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.fillRect(self.rect(), QColor("#FFFFFF"))
-        ink = QColor("#000000")
-        box = QRectF(self.rect()).adjusted(8, 8, -8, -8)
-        height = box.height() * 0.6
-        # A slant leans the letters right of their baseline, as AutoCAD's.
-        painter.translate(box.left(), box.center().y() + height / 2)
-        painter.shear(-math.tan(self._oblique), 0)
-        painter.scale(self._width, 1.0)
+        # The theme's field, as the dimension styles' preview.
+        painter.fillRect(self.rect(), self.palette().base())
+        painter.setPen(QPen(self.palette().mid().color(), 1))
+        painter.drawRect(self.rect().adjusted(0, 0, -1, -1))
+        ink = self.palette().text().color()
+        box = QRectF(self.rect()).adjusted(10, 10, -10, -10)
+        painter.setClipRect(box)
+        fixed = f"{self._height:.10g}" if self._height > 0 else ""
+        if fixed:  # room for its height, at the left
+            box.setLeft(box.left() + painter.fontMetrics().horizontalAdvance(fixed) + 18)
+        # The letters' own outline, whatever the font, from their baseline.
+        letters = QPainterPath()
+        font = QFont(self._family)
+        font.setPixelSize(100)
         if self._family:
-            font = QFont(self._family)
-            font.setPixelSize(max(1, round(height)))
-            painter.setFont(font)
-            painter.setPen(ink)
-            painter.drawText(QPointF(0, 0), SAMPLE)
+            letters.addText(QPointF(0, 0), font, SAMPLE)
         else:
-            painter.setPen(QPen(ink, 1.5 / max(self._width, 0.01)))
-            segments = text_strokes(SAMPLE)
-            tallest = max((max(a[1], b[1]) for a, b in segments), default=1.0) or 1.0
-            scale = height / tallest
-            for (x1, y1), (x2, y2) in segments:
-                painter.drawLine(QPointF(x1 * scale, -y1 * scale), QPointF(x2 * scale, -y2 * scale))
+            for (x1, y1), (x2, y2) in text_strokes(SAMPLE):
+                letters.moveTo(x1 * 100, -y1 * 100)
+                letters.lineTo(x2 * 100, -y2 * 100)
+        # A slant leans them right of their baseline, as AutoCAD's.
+        slanted = QTransform().shear(-math.tan(self._oblique), 0).scale(self._width, 1.0)
+        letters = slanted.map(letters)
+        bounds = letters.boundingRect()
+        if bounds.width() > 0 and bounds.height() > 0:
+            # In the middle, half the box tall; a wide one, as wide as it.
+            scale = min(box.height() * 0.55 / bounds.height(), box.width() / bounds.width())
+            middle = bounds.center()
+            placed = QTransform(
+                scale,
+                0,
+                0,
+                scale,
+                box.center().x() - middle.x() * scale,
+                box.center().y() - middle.y() * scale,
+            )
+            if self._family:
+                painter.fillPath(placed.map(letters), ink)
+            else:
+                painter.strokePath(placed.map(letters), QPen(ink, 1.5))
+            if fixed:
+                capitals = QFontMetricsF(font).capHeight() if self._family else 100.0
+                top, bottom = placed.map(QPointF(0, -capitals)).y(), placed.map(QPointF(0, 0)).y()
+                self._mark_height(painter, box.left() - 8, top, bottom, fixed)
         painter.end()
+
+    def _mark_height(
+        self, painter: QPainter, x: float, top: float, bottom: float, says: str
+    ) -> None:
+        """A dimension of the capitals, from ``top`` to ``bottom``."""
+        painter.setPen(QPen(accent(self.palette()), 1.2))
+        painter.drawLine(QPointF(x, top), QPointF(x, bottom))
+        for y in (top, bottom):
+            painter.drawLine(QPointF(x - 3, y), QPointF(x + 4, y))
+        room = QRectF(0, (top + bottom) / 2 - 12, x - 6, 24)
+        painter.drawText(room, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, says)
 
 
 class TextStylesDialog(QDialog):
@@ -124,7 +175,7 @@ class TextStylesDialog(QDialog):
         #: The style the settings show, as they were read.
         self._shown: CadTextStyle | None = None
         self.setWindowTitle(tr("Text Styles"))
-        self.setMinimumSize(640, 400)
+        self.setMinimumSize(720, 400)
 
         self._current = QLabel(self)
         self._list = QListWidget(self)
@@ -378,11 +429,11 @@ class TextStylesDialog(QDialog):
     def _edited(self) -> None:
         chosen = self.chosen()
         self.apply_button.setEnabled(self.unsaved() and chosen is not None)
-        if chosen is not None:
-            self.preview.show_style(chosen.font_family, chosen.width_factor, chosen.oblique)
-        elif self._shown is not None:
-            shown = self._shown
-            self.preview.show_style(shown.font_family, shown.width_factor, shown.oblique)
+        shown = chosen or self._shown
+        if shown is not None:
+            self.preview.show_style(
+                shown.font_family, shown.width_factor, shown.oblique, shown.height
+            )
 
     # AutoCAD's actions.
 

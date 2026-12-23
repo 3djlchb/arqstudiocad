@@ -3,10 +3,11 @@ manager, and the gear at the right of the Text group's name that opens it,
 in Home and in Annotate."""
 
 import math
+from itertools import pairwise
 
 import pytest
 from PySide6.QtCore import QSize
-from PySide6.QtGui import QFontDatabase
+from PySide6.QtGui import QColor, QFontDatabase, QPalette
 from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 from ribbon_groups import ribbon_groups
@@ -19,6 +20,7 @@ from arqstudiocad.ui.main_window import MainWindow
 from arqstudiocad.ui.text_styles_dialog import (
     SHX,
     TRUETYPE,
+    Preview,
     TextStylesDialog,
     is_shx,
     truetype_file,
@@ -248,3 +250,49 @@ def test_the_gear_follows_the_theme(window: MainWindow) -> None:
         images.append(home.gear.icon().pixmap(10, 10).toImage())
     window.change_theme("dark")
     assert images[0] != images[1]
+
+
+def test_the_preview_shows_each_setting_as_it_is_typed(dialog: Dialog) -> None:
+    dialog.select("Planos")
+    looks = [dialog.preview.grab().toImage()]
+    for field, value in (
+        (dialog.width_factor, "1.5"),
+        (dialog.oblique, "20"),
+        (dialog.height_field, "3.5"),
+        (dialog.height_field, "7"),
+    ):
+        field.setText(value)
+        field.textEdited.emit(value)
+        looks.append(dialog.preview.grab().toImage())
+    assert all(a != b for a, b in pairwise(looks))
+    assert dialog.reported == [], "before Apply"
+    field.setText("0")
+    field.textEdited.emit("0")
+    unmarked = dialog.preview.grab().toImage()
+    assert unmarked == looks[2]
+    marked = [  # in the orange, the preview's only color
+        any(image.pixelColor(x, y).hslSaturation() > 100 for x in range(60) for y in range(110))
+        for image in (looks[-1], unmarked)
+    ]
+    assert marked == [True, False], "a height of 0 is each text's own: none written"
+
+
+def test_the_preview_takes_the_themes_colors_and_is_centred(qtbot: QtBot) -> None:
+    preview = Preview()
+    qtbot.addWidget(preview)
+    preview.resize(300, 120)
+    palette = preview.palette()
+    base, ink = QColor(30, 30, 32), QColor(230, 230, 230)
+    palette.setColor(QPalette.ColorRole.Base, base)
+    palette.setColor(QPalette.ColorRole.Text, ink)
+    preview.setPalette(palette)
+    preview.show_style("", 1.0, 0.0)
+    image = preview.grab().toImage()
+    assert image.pixelColor(5, 5) == base
+    rows = [
+        y
+        for y in range(3, image.height() - 3)
+        if any(image.pixelColor(x, y).lightness() > 120 for x in range(3, image.width() - 3))
+    ]
+    assert abs((rows[0] + rows[-1]) / 2 - image.height() / 2) < 2
+    assert rows[-1] - rows[0] > image.height() * 0.3

@@ -130,13 +130,76 @@ fn a_style_not_current_leaves_the_header_and_other_styles_dimensions() {
 #[test]
 fn the_preview_draws_values_not_set_and_leaves_the_drawing() {
     let doc = Document::new();
-    let set = doc.dimension_style_shapes("ISO-25", None).unwrap();
+    let set = doc.dimension_style_sample("ISO-25", None).unwrap();
     let mut s = doc.dimension_style_settings("ISO-25").unwrap();
-    assert_eq!(doc.dimension_style_shapes("ISO-25", Some(&s)).unwrap(), set);
+    assert_eq!(doc.dimension_style_sample("ISO-25", Some(&s)).unwrap(), set);
     s.text_height = 5.0;
-    let bigger = doc.dimension_style_shapes("ISO-25", Some(&s)).unwrap();
+    let bigger = doc.dimension_style_sample("ISO-25", Some(&s)).unwrap();
     assert_ne!(bigger, set);
     // The sample keeps its size: only what the value changes grows.
-    assert_eq!(bigger[..5], set[..5]);
+    assert_eq!(bigger.pieces[..5], set.pieces[..5]);
     assert!((doc.cad().dim_styles.get("ISO-25").unwrap().dimtxt - 2.5).abs() < 1e-12);
+}
+
+#[test]
+fn the_sample_tells_whose_each_piece_is_and_its_linetype() {
+    let doc = Document::new();
+    let mut s = doc.dimension_style_settings("ISO-25").unwrap();
+    s.line_linetype = "Continuous".to_owned();
+    s.ext_linetypes = ["ByLayer".to_owned(), "ByBlock".to_owned()];
+    // The parts are told whatever the colors, even one color for all.
+    let red = crate::entity::Color::Index(1);
+    (s.line_color, s.ext_color, s.text_color) = (red, red, red);
+    let sample = doc.dimension_style_sample("ISO-25", Some(&s)).unwrap();
+    let linetypes = |part: SamplePart| {
+        let mut names: Vec<_> = sample
+            .pieces
+            .iter()
+            .filter(|p| p.part == part && matches!(p.shape, Shape::Line(_)))
+            .map(|p| p.linetype.as_str())
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        names
+    };
+    assert_eq!(sample.pieces[..5].len(), 5);
+    assert!(
+        sample.pieces[..5]
+            .iter()
+            .all(|p| p.part == SamplePart::Object)
+    );
+    assert!(
+        sample.pieces[5..]
+            .iter()
+            .all(|p| p.part != SamplePart::Object)
+    );
+    assert!(linetypes(SamplePart::Line).contains(&"Continuous"));
+    assert_eq!(linetypes(SamplePart::Extension), ["ByBlock", "ByLayer"]);
+    assert!(!linetypes(SamplePart::Text).is_empty(), "its letters");
+    // The arrows are filled, and are the dimension line's.
+    let filled = |p: &&SamplePiece| matches!(p.shape, Shape::Triangle(_));
+    assert!(sample.pieces.iter().filter(filled).count() >= 7);
+    assert!(
+        sample
+            .pieces
+            .iter()
+            .filter(filled)
+            .all(|p| p.part == SamplePart::Line)
+    );
+}
+
+#[test]
+fn the_sample_gives_its_texts_to_draw_in_their_own_font() {
+    let doc = Document::new();
+    let mut s = doc.dimension_style_settings("ISO-25").unwrap();
+    s.text_height = 4.0;
+    s.postfix = "<> mm".to_owned();
+    let sample = doc.dimension_style_sample("ISO-25", Some(&s)).unwrap();
+    let says: Vec<_> = sample.texts.iter().map(|t| t.text.as_str()).collect();
+    assert_eq!(says, ["18 mm", "18 mm", "21,63 mm", "56°", "R9 mm"]);
+    assert!(sample.texts.iter().all(|t| (t.height - 4.0).abs() < 1e-12));
+    // The vertical dimension's reads upwards, left of the object.
+    let up = &sample.texts[1];
+    assert!((up.angle - std::f64::consts::FRAC_PI_2).abs() < 1e-9);
+    assert!(up.middle.0 < 0.0);
 }
