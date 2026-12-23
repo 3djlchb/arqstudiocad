@@ -145,6 +145,8 @@ _OTHER_ICONS = {
     "DSETTINGS": ("icons_tools", "drafting-settings"),
     "DISTANCE": ("icons_tools", "distance"),
     "IDPOINT": ("icons_tools", "id-point"),
+    # The Boundary Creation dialog's Select Objects and New (ADR 0066 D5).
+    "SELECT": ("icons_tools", "select-objects"),
     # Menus: Format and File > Drawing Utilities (maintainer, 2026-12-14).
     "LINETYPE": ("icons_properties", "linetype"),
     "RENAME": ("icons_manage", "rename"),

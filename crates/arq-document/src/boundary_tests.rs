@@ -212,3 +212,73 @@ fn an_island_picked_inside_too_is_made_once() {
         .unwrap();
     assert_eq!(made.len(), 2);
 }
+
+fn polyline_through(points: &[(f64, f64, f64)], closed: bool, elevation: f64) -> EntityType {
+    let mut p = LwPolyline::new();
+    for &(x, y, bulge) in points {
+        p.add_point_with_bulge(Vector2::new(x, y), bulge);
+    }
+    p.is_closed = closed;
+    p.elevation = elevation;
+    EntityType::LwPolyline(p)
+}
+
+#[test]
+fn closed_objects_selected_each_give_their_boundary() {
+    let (mut doc, ids) = drawing(vec![
+        circle(0.0, 0.0, 1.0),
+        // Open, its ends apart: rejected.
+        polyline_through(&[(5.0, 0.0, 0.0), (7.0, 0.0, 0.0)], false, 0.0),
+        // Closed, with an arc: a D shape at height 3.
+        polyline_through(&[(10.0, 0.0, 0.0), (12.0, 0.0, 1.0)], true, 3.0),
+        // Open, but its ends meet.
+        polyline_through(
+            &[
+                (20.0, 0.0, 0.0),
+                (22.0, 0.0, 0.0),
+                (22.0, 2.0, 0.0),
+                (20.0, 0.0, 0.0),
+            ],
+            false,
+            0.0,
+        ),
+        // Open, a line: rejected.
+        line((30.0, 0.0, 0.0), (31.0, 0.0, 0.0)),
+        // Closed but crossing itself: rejected.
+        polyline_through(
+            &[
+                (40.0, 0.0, 0.0),
+                (42.0, 2.0, 0.0),
+                (42.0, 0.0, 0.0),
+                (40.0, 2.0, 0.0),
+            ],
+            true,
+            0.0,
+        ),
+    ]);
+    let layer = doc.create_layer("CONTORNOS").unwrap();
+    doc.set_current_layer(layer).unwrap();
+    let (made, rejected) = doc
+        .make_object_boundaries(&ids, BoundaryKind::Polyline)
+        .unwrap();
+    assert_eq!(made.len(), 3, "the circle, the D and the triangle");
+    assert_eq!(
+        rejected,
+        vec![ids[1], ids[4], ids[5]],
+        "open, a line, crossing itself"
+    );
+    assert!(
+        made.iter()
+            .all(|&id| doc.entity(id).unwrap().layer() == "CONTORNOS")
+    );
+    let d = polyline(&doc, made[1]);
+    assert_eq!(d, (vec![(10.0, 0.0, 0.0), (12.0, 0.0, 1.0)], true, 3.0));
+    assert!(
+        ids.iter().all(|&id| doc.entity(id).is_some()),
+        "the objects stay"
+    );
+    let (regions, _) = doc
+        .make_object_boundaries(&[ids[0]], BoundaryKind::Region)
+        .unwrap();
+    assert_eq!(doc.entity(regions[0]).unwrap().kind(), "REGION");
+}

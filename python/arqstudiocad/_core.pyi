@@ -526,6 +526,9 @@ class CadDocument:
     def make_boundaries(
         self, points: Sequence[_PointLike], entity_ids: _Ids, islands: bool, regions: bool
     ) -> tuple[list[int], CadChangeSet]: ...
+    def make_object_boundaries(
+        self, entity_ids: _Ids, regions: bool
+    ) -> tuple[list[int], list[int], CadChangeSet]: ...
     def add_point(self, at: tuple[float, float, float]) -> tuple[int, CadChangeSet]: ...
     def divide(
         self, entity_id: int, count: int, block: str | None = None, align: bool = True

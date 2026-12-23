@@ -10,6 +10,8 @@ from arqstudiocad.commands import (
     BlockClash,
     BlockDefinitionState,
     BlockDialogAction,
+    BoundaryDialogAction,
+    BoundaryState,
     ClashChoice,
     UnitsDialogAction,
     ViewControl,
@@ -113,6 +115,12 @@ class QuietUi:
     #: units it then holds (None: cancelled); what each showed, and whether
     #: its Direction Control was open first.
     units_dialog: list[tuple[UnitsDialogAction, CadUnits] | None] = field(default_factory=list)
+    #: The Boundary Creation dialog's answers, in turn: why it closed and
+    #: the fields changed; None cancels.
+    boundary_dialog: list[tuple[BoundaryDialogAction, dict[str, bool]] | None] = field(
+        default_factory=list
+    )
+    boundary_shown: list[BoundaryState] = field(default_factory=list)
     point_style_dialog: list[tuple[int, float] | None] = field(default_factory=list)
     point_style_shown: list[tuple[int, float]] = field(default_factory=list)
     units_shown: list[tuple[CadUnits, bool]] = field(default_factory=list)
@@ -213,6 +221,16 @@ class QuietUi:
     ) -> tuple[UnitsDialogAction, CadUnits] | None:
         self.units_shown.append((units, direction))
         return self.units_dialog.pop(0) if self.units_dialog else None
+
+    def create_boundary(
+        self, state: BoundaryState
+    ) -> tuple[BoundaryDialogAction, BoundaryState] | None:
+        self.boundary_shown.append(state)
+        answer = self.boundary_dialog.pop(0) if self.boundary_dialog else None
+        if answer is None:
+            return None
+        action, changes = answer
+        return action, replace(state, **changes)
 
     def edit_point_style(self, mode: int, size: float) -> tuple[int, float] | None:
         self.point_style_shown.append((mode, size))

@@ -337,6 +337,10 @@ type BlockObjectsChoice = Literal["retain", "convert", "delete"]
 #: Why the Block Definition dialog closed: OK, to pick on screen, or to
 #: edit the drawing's currencies (ADR 0027 step 4b).
 type BlockDialogAction = Literal["ok", "pick_point", "select_objects", "currencies"]
+#: Why the Boundary Creation dialog closed (ADR 0066 D5): OK, or to pick
+#: the internal points, select the closed objects themselves (as HATCH's
+#: Select objects) or select a new boundary set.
+type BoundaryDialogAction = Literal["ok", "pick_points", "select_objects", "new_set"]
 #: Why the Drawing Units dialog closed: OK, or to pick the base angle in
 #: the drawing (Direction Control's Pick an Angle, ADR 0053 D6).
 type UnitsDialogAction = Literal["ok", "pick_angle"]
@@ -364,6 +368,19 @@ class BlockDefinitionState:
     open_editor: bool = False
     data: CadBlockData = field(default_factory=CadBlockData)
     data_shown: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class BoundaryState:
+    """What the Boundary Creation dialog holds (BOUNDARY, ADR 0066 D5):
+    island detection, regions or polylines, and whether the boundary set
+    is the existing one (``has_set``: there is one to choose) or the
+    current viewport."""
+
+    islands: bool = True
+    regions: bool = False
+    existing: bool = False
+    has_set: bool = False
 
 
 class UiServices(Protocol):
@@ -452,6 +469,14 @@ class UiServices(Protocol):
         """The Drawing Units dialog filled from ``units`` (UNITS, ADR 0053
         D6), its Direction Control open first when ``direction``: why it
         closed and the units it holds then; None if it was cancelled."""
+        ...
+
+    def create_boundary(
+        self, state: BoundaryState
+    ) -> tuple[BoundaryDialogAction, BoundaryState] | None:
+        """The Boundary Creation dialog filled from ``state`` (BOUNDARY,
+        ADR 0066 D5): why it closed and what it holds then; None if it was
+        cancelled."""
         ...
 
     def edit_point_style(self, mode: int, size: float) -> tuple[int, float] | None:
