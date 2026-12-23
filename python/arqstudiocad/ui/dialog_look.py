@@ -9,7 +9,18 @@ import math
 from collections.abc import Callable
 
 from PySide6.QtCore import QPointF, QRect, Qt
-from PySide6.QtGui import QColor, QPainter, QPaintEvent, QPalette, QPen, QPolygonF, QWheelEvent
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QFontMetricsF,
+    QPainter,
+    QPainterPath,
+    QPaintEvent,
+    QPalette,
+    QPen,
+    QPolygonF,
+    QWheelEvent,
+)
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
     QCheckBox,
@@ -313,3 +324,11 @@ def align(dialog: QWidget, widest: Callable[[QWidget], int] | None = None) -> No
     for number in dialog.findChildren(NumberField):
         number.setFixedWidth(NUMBER)
         number.setFixedHeight(max(24, number.fontMetrics().height() + 9))
+
+
+def capital_height(font: QFont) -> float:
+    """How tall ``font``'s capitals are drawn. A font without Latin letters
+    draws another's, which its own metrics know nothing of."""
+    capital = QPainterPath()
+    capital.addText(0, 0, font, "H")
+    return capital.boundingRect().height() or QFontMetricsF(font).capHeight() or 70.0

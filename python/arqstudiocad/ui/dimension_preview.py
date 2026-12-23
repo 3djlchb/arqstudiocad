@@ -41,7 +41,7 @@ from PySide6.QtWidgets import QToolButton, QWidget
 from arqstudiocad.core import CadColor, CadDocument, CadError
 from arqstudiocad.i18n import tr
 from arqstudiocad.ui.command_icons import navigation_icon, zoom_cursor
-from arqstudiocad.ui.dialog_look import accent
+from arqstudiocad.ui.dialog_look import accent, capital_height
 from arqstudiocad.ui.help_popup import Side, explain
 from arqstudiocad.ui.number_format import number_locale
 
@@ -450,7 +450,7 @@ def letter(
     font = QFont(family)
     font.setPixelSize(100)  # drawn scaled: whole pixels would make steps
     metrics = QFontMetricsF(font)
-    capitals = metrics.capHeight() or 70.0
+    capitals = capital_height(font)
     scale = height / capitals
     if not 0 < scale < math.inf:
         return
