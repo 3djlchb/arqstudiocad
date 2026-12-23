@@ -492,6 +492,25 @@ It is not designed here. So that it fits later:
   (ADR 0046, ADR 0056), which already crosses objects, and not inside each
   table.
 
+**Tables made from a block's attributes** wait too, for attributes (04.10)
+and above all for dynamic blocks (04.11) (the maintainer's request,
+2026-12-23): a door schedule, for example, with a row for each mark or each
+width, taken from the references in the drawing. They are not designed
+here. So that they fit later, whatever makes a table from the drawing's
+blocks, the budget (D9) first, follows these:
+
+- a row stands for a group of references, found by a key. Today the key is
+  the block's name. Later it can add the values of attributes or
+  parameters, so one block can give several rows, or one per reference;
+- a column says where its value comes from: the block's data (ADR 0027),
+  which every reference shares, or, later, an attribute or a dynamic
+  block's parameter, which each reference has as its own. An attribute's
+  tag never hides a datum of the same name;
+- a dynamic block's references count under the block's own name, and not
+  under the anonymous block (`*U…`) that holds each variation;
+- a cell tied to an attribute has several references behind it when they
+  share a row. Whether writing in it changes them all is decided then.
+
 ### D12 — Deliveries
 
 One pull request each, or two when one grows. Deliveries 2 to 6 are in the
