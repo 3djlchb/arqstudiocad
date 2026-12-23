@@ -217,7 +217,7 @@ class ListPreview(QWidget):
         self.list.setMinimumHeight(min(self.list.maximumHeight(), 60))
         width = CONTROL_WIDTH
         if look.width == "longest":
-            bar = self.style().pixelMetric(QStyle.PixelMetric.PM_ScrollBarExtent)
+            bar = self.list.verticalScrollBar().sizeHint().width()  # as popup_width
             needed = self.list.sizeHintForColumn(0) + 2 * self.open.frameWidth()
             width = max(width, needed + (bar if look.scrolled(len(rows)) else 0))
         self.open.setFixedWidth(width)
