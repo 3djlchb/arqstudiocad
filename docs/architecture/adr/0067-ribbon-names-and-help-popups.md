@@ -93,6 +93,15 @@ too alike at 16 px: **Break and Join**, and **Move and Copy**. They are
 drawn again and reviewed on the canvas before their names go, together
 with Associative's icon.
 
+*Built, delivery 2 (maintainer, 2026-12-23, the recommended proposal of
+each on the canvas board "Iconos que se distinguen sin su nombre"):* Break
+is a line with two cuts across it, Join two ends that meet at a point, Move
+the four arrows round the base point, Copy the original behind its copy,
+Associative two links of a chain, the object's in the theme's color and the
+dimension's in orange. Associative is a small button that stays pressed
+while new dimensions are associative, in Annotate and in Home's panel, where
+its title stays beside it.
+
 ## Deliveries
 
 1. **The popup** (D2, D3): the texts of every icon, in English and Spanish,
