@@ -702,12 +702,15 @@ impl<'a> Painter<'a> {
         // An off layer hides only what is drawn on it: inside a block on an
         // off layer, entities on layer "0" take that layer and hide, the rest
         // stay visible (as AutoCAD does).
-        let block_reference = matches!(e, EntityType::Insert(_) | EntityType::Dimension(_));
+        let block_reference = matches!(
+            e,
+            EntityType::Insert(_) | EntityType::Dimension(_) | EntityType::Table(_)
+        );
         if style.frozen || (!style.shown && !block_reference) {
             return;
         }
         if let Some(references) = &self.references
-            && !matches!(e, EntityType::Insert(_))
+            && !matches!(e, EntityType::Insert(_) | EntityType::Table(_))
         {
             let points = crate::references::points(e)
                 .into_iter()
@@ -931,6 +934,27 @@ impl<'a> Painter<'a> {
                     );
                 } else {
                     self.emit_parts(e, ctx, out, color);
+                }
+            }
+            // AutoCAD stores what it drew of a table in an anonymous block
+            // too, in the table's own coordinates (ADR 0069 D1). One stored
+            // with none is decomposed.
+            EntityType::Table(table) => {
+                let cad = self.doc.cad();
+                if let Some(record) = crate::tables::drawn_block(cad, table) {
+                    let placed = crate::tables::placement(cad, table, record);
+                    let t = ctx.placement.map_or(placed, |outer| placed.then(&outer));
+                    let linetype = self.resolve_linetype(e, layer, ctx);
+                    self.expand_block(&record.name, &t, layer, color, &linetype, ctx, out);
+                } else if self.references.is_none() {
+                    match &ctx.placement {
+                        Some(outer) => {
+                            let mut moved = e.clone();
+                            moved.apply_transform(outer);
+                            self.emit_parts(&moved, ctx, out, color);
+                        }
+                        None => self.emit_parts(e, ctx, out, color),
+                    }
                 }
             }
             // Nothing to draw in plan.
@@ -1321,7 +1345,12 @@ impl<'a> Painter<'a> {
             if matches!(child, EntityType::AttributeDefinition(_)) {
                 continue; // definitions are drawn through the insert's values
             }
-            if identity || crate::acis::is_body(child) || self.references.is_some() {
+            // What takes `placement` itself is not moved: a table's block
+            // would not follow its rows and columns.
+            let places_itself = matches!(child, EntityType::Table(_))
+                || crate::acis::is_body(child)
+                || self.references.is_some();
+            if identity || places_itself {
                 self.emit(child, &inner, out);
             } else {
                 let mut moved = child.clone();

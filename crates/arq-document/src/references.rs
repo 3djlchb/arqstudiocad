@@ -84,7 +84,7 @@ pub(crate) fn points(e: &EntityType) -> Vec<(SnapKind, Point3)> {
 }
 
 /// The object snaps an object gives as a whole rather than by its curves
-/// (milestone 02.16), in world coordinates: where a block reference, a
+/// (milestone 02.16), in world coordinates: where a block reference, a table, a
 /// text, an MTEXT or an attribute is inserted (its attributes' too, for a
 /// block reference), and the geometric center of a closed polyline or a
 /// closed spline lying in the plan. As AutoCAD, the object's own: not
@@ -109,6 +109,10 @@ pub(crate) fn object_points(e: &EntityType) -> Vec<(SnapKind, Point3)> {
                 );
                 ocs(SnapKind::Insertion, a.normal, x, y, a.insertion_point.z);
             }
+        }
+        EntityType::Table(t) => {
+            let p = t.insertion_point;
+            ocs(SnapKind::Insertion, t.normal, p.x, p.y, p.z);
         }
         EntityType::Text(t) => {
             let (x, y) = super::translate::text_anchor_ocs(t);

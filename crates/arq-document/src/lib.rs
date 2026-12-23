@@ -29,6 +29,7 @@
 
 mod acis;
 mod acis_write;
+mod anonymous_block;
 mod associativity;
 #[cfg(any(test, feature = "test-support"))]
 mod associativity_support;
@@ -83,7 +84,9 @@ mod references;
 mod regions;
 mod revolving;
 mod solid;
+mod table_scale;
 mod table_style_verify;
+mod tables;
 #[cfg(test)]
 mod test_dxf;
 mod text_layout;

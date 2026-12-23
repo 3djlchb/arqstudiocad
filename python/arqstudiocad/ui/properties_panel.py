@@ -586,6 +586,7 @@ def _kind_name(kind: str) -> str:
         "MTEXT": tr("Multiline text"),
         "DIMENSION_LINEAR": tr("Rotated dimension"),
         "DIMENSION_ALIGNED": tr("Aligned dimension"),
+        "ACAD_TABLE": tr("Table"),
     }
     return names.get(kind, kind)
 

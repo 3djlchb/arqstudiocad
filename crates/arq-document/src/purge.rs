@@ -17,9 +17,30 @@ impl Document {
     /// `block_names`. Dynamic ones are listed; `purge_blocks` refuses them.
     pub fn unused_blocks(&self) -> Vec<String> {
         let used = self.block_references();
+        let in_cells = self.blocks_in_cells();
         self.block_names()
             .into_iter()
-            .filter(|n| !used.contains_key(n))
+            .filter(|n| !used.contains_key(n) && !in_cells.contains(n))
+            .collect()
+    }
+
+    /// The blocks the cells of tables show, whether or not a table's own
+    /// block draws them.
+    fn blocks_in_cells(&self) -> HashSet<String> {
+        let cad = self.cad();
+        let shown: HashSet<Handle> = cad
+            .entities()
+            .filter_map(|e| match e {
+                EntityType::Table(t) => Some(t),
+                _ => None,
+            })
+            .flat_map(|t| t.rows.iter().flat_map(|r| &r.cells))
+            .flat_map(|c| c.contents.iter().filter_map(|k| k.block_handle))
+            .collect();
+        cad.block_records
+            .iter()
+            .filter(|r| shown.contains(&r.handle()))
+            .map(|r| r.name.clone())
             .collect()
     }
 
@@ -83,7 +104,7 @@ impl Document {
     /// object owned by any of them or by its record (extension
     /// dictionaries and what they hold), and its record. Returns the blocks
     /// its contents referenced. The caller has touched the structure.
-    fn remove_block(&mut self, block: &str) -> DocumentResult<BTreeSet<String>> {
+    pub(crate) fn remove_block(&mut self, block: &str) -> DocumentResult<BTreeSet<String>> {
         let cad = self.cad();
         let record = cad
             .block_records
