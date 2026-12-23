@@ -147,8 +147,9 @@ class DimensionStyleEditor(QDialog):
             QShortcut(QKeySequence(keys), self, lambda by=by: self._turn(by))
 
         self.preview = DimensionPreview(self)
-        self.preview.setFixedSize(300, 230)
-        note = QLabel(tr("Drawn as you change the values."), self)
+        self.preview.setFixedSize(360, 276)
+        self.preview.zoom_turned.connect(self._say_zoom)
+        self._note = note = QLabel(tr("Drawn as you change the values."), self)
         note.setWordWrap(True)
         note.setForegroundRole(note.palette().ColorRole.PlaceholderText)
         side = QVBoxLayout()
@@ -177,6 +178,17 @@ class DimensionStyleEditor(QDialog):
         self._changed()
         align(self)
         self.resize(self.sizeHint().expandedTo(QSize(940, 628)))
+
+    def _say_zoom(self, on: bool) -> None:
+        """Under the preview, how its zoom works while it is on."""
+        self._note.setText(
+            tr(
+                "Wheel or click: enlarge at the cursor. Drag or arrow keys: move. "
+                "Shift+wheel: sideways; Ctrl+wheel: up and down. Esc: leave."
+            )
+            if on
+            else tr("Drawn as you change the values.")
+        )
 
     def _turn(self, by: int) -> None:
         """The next page, or the one before, round and round, as Ctrl+Tab

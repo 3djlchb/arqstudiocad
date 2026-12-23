@@ -234,6 +234,10 @@ def help_texts() -> dict[str, str]:
             "Shows or hides the menu bar and adds commands to this toolbar."
         ),
         "STARTPAGE": tr("Shows the start page, with the recent drawings and the templates."),
+        "preview:zoom": tr(
+            "Enlarges the preview at the cursor and moves it by dragging. "
+            "Esc brings it back to its size."
+        ),
         "status:GRID": tr("Shows or hides the drawing's grid. Right-click for its settings."),
         "status:SNAP": tr(
             "Limits the cursor to the intervals set. Right-click to choose the type."
