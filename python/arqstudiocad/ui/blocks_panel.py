@@ -528,7 +528,7 @@ class BlocksPanel(QDockWidget):
         self.source_caption.setWordWrap(True)
         # The Template source's row: the templates used last, and a folder
         # button to load another.
-        self.template_combo = Dropdown()
+        self.template_combo = Dropdown("blocks.template")
         self.template_combo.setObjectName("blocks_template")
         self.template_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.template_combo.activated.connect(self._on_template_chosen)

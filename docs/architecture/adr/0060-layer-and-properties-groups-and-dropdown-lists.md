@@ -217,6 +217,28 @@ These settings are the **user's**, the same for every workspace. They are
 kept in the settings file, each list by a fixed key (`dropdowns/<key>/…`).
 A list that has none uses the defaults.
 
+*Built, delivery 6 (2026-12-23):*
+- `ui/predefined_lists.py` names every dropdown: its key, its place, what
+  it holds and the rows the preview shows (the open drawing's, where they
+  are the drawing's). Lists that show the same in one window share a key:
+  the colors of Modify Dimension Style, or all of a dimension's in the
+  Properties palette. A test reads the sources and fails on a dropdown
+  whose key is not there.
+- `ui/list_settings.py` keeps the settings; only what differs from the
+  defaults is written. They are asked as a list opens, so a change is seen
+  at once.
+- **Width** is *as the longest name* by default, as D4 already opened the
+  lists; the mockup had *as the control*.
+- The search field has the keyboard as the list opens. The arrows, Enter
+  and Esc go to the list; case and accents do not count.
+- **Alphabetical** changes what is seen, not the list's rows, whose numbers
+  its control goes on using. *Default* and *Varies* stay first too, and a
+  row that opens a dialog (*Other…*) last. Numbers sort as numbers.
+- Without samples, the layer list keeps its states, which are clicked, and
+  leaves out the color. *Samples* cannot be chosen for lists that have none.
+- The Layers palette's columns are not listed: they open menus and
+  dialogs, not dropdowns.
+
 ### D6 — Lists made by the user *(maintainer, 2026-12-14; mockup)*
 
 The user makes their own lists of values and gives them to fields, so a
@@ -303,7 +325,7 @@ Each delivery is its own pull request:
    and the layer rows with their states. *Built.*
 5. **The layer tools:** D3's commands, their icons (canvas review first)
    and their buttons. *Built.*
-6. **The Predefined Lists tab:** D5.
+6. **The Predefined Lists tab:** D5. *Built.*
 7. **Subcategory and Model:** D6's two new fields of the block data, in
    the core, its XRECORD, the dialogs and the budget's grouping.
 8. **The lists:** D6's lists in the drawing, the Custom Lists tab, and the block

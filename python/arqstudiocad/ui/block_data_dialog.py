@@ -55,15 +55,15 @@ class BlockDataFields(QWidget):
     ) -> None:
         super().__init__(parent)
         self.register = register_of(document)
-        self.category = self._suggesting(suggestions(document, "category"), data.category)
-        self.kind = self._suggesting(suggestions(document, "type"), data.type)
+        self.category = self._suggesting(document, "category", data.category)
+        self.kind = self._suggesting(document, "type", data.type)
         self.material = QLineEdit(data.material)
         self.supplier = QLineEdit(data.supplier)
         for field in (self.material, self.supplier):
             field.setMaxLength(MAX_TEXT)
 
         # The cost: an amount and one of the active currencies.
-        self.currency = Dropdown()
+        self.currency = Dropdown("block_data.currency")
         active = [c for c in self.register.currencies if c.is_active]
         active.sort(key=lambda c: c.code != self.register.principal)
         for currency in active:
@@ -142,10 +142,10 @@ class BlockDataFields(QWidget):
             )
         return ""
 
-    def _suggesting(self, values: list[str], current: str) -> QComboBox:
-        box = Dropdown()
+    def _suggesting(self, document: CadDocument, field: str, current: str) -> QComboBox:
+        box = Dropdown(f"block_data.{field}")
         box.setEditable(True)
-        box.addItems(values)
+        box.addItems(suggestions(document, field))
         box.setCurrentText(current)
         line = box.lineEdit()
         assert line is not None

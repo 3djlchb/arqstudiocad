@@ -11,7 +11,8 @@ from pytestqt.qtbot import QtBot
 from test_workspaces import make_window
 
 from arqstudiocad.core import CadUnits
-from arqstudiocad.ui.app_style import DROPDOWN_ROWS, Dropdown, DropdownStyle, install_style
+from arqstudiocad.ui.app_style import Dropdown, DropdownStyle, install_style
+from arqstudiocad.ui.list_settings import DROPDOWN_ROWS
 from arqstudiocad.ui.ribbon_controls import CurrentLayerControl, CurrentLineweightControl
 from arqstudiocad.ui.theme import apply_theme
 from arqstudiocad.ui.units_dialog import UnitsDialog
@@ -70,7 +71,7 @@ def long_lists(widget: QWidget) -> list[QComboBox]:
 
 
 def test_a_long_dropdown_opens_with_ten_rows(qtbot: QtBot, app: QApplication) -> None:
-    box = Dropdown()
+    box = Dropdown("ribbon.layer")
     qtbot.addWidget(box)
     box.addItems([f"Layer {n}" for n in range(30)])
     box.show()
@@ -83,14 +84,14 @@ def test_a_style_sheet_keeps_the_ten_rows(qtbot: QtBot, app: QApplication) -> No
     parent = QWidget()
     qtbot.addWidget(parent)
     parent.setStyleSheet("QComboBox { padding: 1px 6px; }")
-    box = Dropdown(parent)
+    box = Dropdown("ribbon.layer", parent)
     box.addItems([str(n) for n in range(25)])
     parent.show()
     assert rows_shown(qtbot, box) == DROPDOWN_ROWS
 
 
 def test_a_short_dropdown_shows_all_its_rows(qtbot: QtBot, app: QApplication) -> None:
-    box = Dropdown()
+    box = Dropdown("ribbon.layer")
     qtbot.addWidget(box)
     box.addItems(["ByLayer", "ByBlock", "Continuous"])
     box.show()
@@ -121,7 +122,7 @@ def test_a_dialog_s_long_dropdown_opens_with_ten_rows(qtbot: QtBot, app: QApplic
 
 
 def test_a_list_is_as_wide_as_its_longest_row(qtbot: QtBot, app: QApplication) -> None:
-    box = Dropdown()
+    box = Dropdown("ribbon.layer")
     qtbot.addWidget(box)
     box.addItems([f"Row {n}" for n in range(5)] + ["A layer name far longer than its control"])
     box.setFixedWidth(60)
@@ -141,7 +142,7 @@ def test_the_theme_gives_the_application_fusion_and_the_dropdowns_their_style(
     # cost start-up about 80 ms on the reference machine.
     assert not isinstance(app.style(), DropdownStyle)
     assert app.style().name().lower() == "fusion"
-    box = Dropdown()
+    box = Dropdown("ribbon.layer")
     qtbot.addWidget(box)
     assert isinstance(box.style(), DropdownStyle)
     assert box.style().name().lower() == "fusion"
@@ -158,9 +159,10 @@ def test_every_dropdown_is_a_dropdown() -> None:
 
 def test_nothing_brings_back_the_popup_or_more_rows() -> None:
     # A style sheet's `combobox-popup: 1` or a larger maxVisibleItems would
-    # undo the rule for one list; the Dropdown Lists tab (D5) is where a
-    # list gets other rows.
+    # undo the rule for one list; the Predefined Lists tab (D5) is where a
+    # list gets other rows, which Dropdown alone gives it.
     for path in SOURCES.rglob("*.py"):
         text = path.read_text(encoding="utf-8")
         assert "combobox-popup" not in text, path.name
-        assert "setMaxVisibleItems" not in text, path.name
+        if path.name != "app_style.py":
+            assert "setMaxVisibleItems" not in text, path.name

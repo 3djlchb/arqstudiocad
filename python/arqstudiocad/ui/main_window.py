@@ -158,6 +158,12 @@ from arqstudiocad.ui.help_popup import describe_all, explain
 from arqstudiocad.ui.history_panel import HistoryPanel
 from arqstudiocad.ui.interface_font import GENERAL, InterfaceFont, dress, section
 from arqstudiocad.ui.layers_panel import LayersPanel
+from arqstudiocad.ui.list_settings import (
+    save_settings,
+    saved_settings,
+    settings_in_use,
+    use_settings,
+)
 from arqstudiocad.ui.model_space import ModelSpace
 from arqstudiocad.ui.options_dialog import (
     Options,
@@ -453,6 +459,8 @@ class MainWindow(QMainWindow):
         self._benched: set[str] = set()
         #: The Options dialog's settings but language and theme (ADR 0029 D5).
         self._options = saved_options(settings)
+        #: How each dropdown opens (ADR 0060 D5).
+        use_settings(saved_settings(settings))
         self.bus = bus if bus is not None else EventBus()
         self.events = QtEventBridge(self.bus, self)
         self.events.language_changed.connect(self._on_language_changed)
@@ -2050,9 +2058,15 @@ class MainWindow(QMainWindow):
                 bar: self.workspaces.shown_items(discipline, bar)
                 for bar in default_toolbars(discipline)
             },
+            settings_in_use(),
+            self.session.active,
         )
         if choices is None:
             return True
+        if choices.lists is not None:
+            use_settings(choices.lists)
+            if self._settings is not None:
+                save_settings(self._settings, choices.lists)
         if choices.aliases is not None:
             self.runner.registry.set_alias_settings(choices.aliases)
             if self._settings is not None:

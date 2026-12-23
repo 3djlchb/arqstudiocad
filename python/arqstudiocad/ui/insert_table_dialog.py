@@ -186,7 +186,7 @@ class InsertTableDialog(QDialog):
 
     def _style_box(self) -> Fieldset:
         box = Fieldset(tr("Table style"), self)
-        self.style_list = Choice(box)
+        self.style_list = Choice("table.style", box)
         self.style_list.setAccessibleName(tr("Table style"))
         # The current one too when the drawing has none: it is made then.
         names = self._document.table_styles()
@@ -233,7 +233,7 @@ class InsertTableDialog(QDialog):
         self.kinds: list[Choice] = []
         names = (tr("First row:"), tr("Second row:"), tr("All other rows:"))
         for name, kind in zip(names, self._state.row_kinds, strict=True):
-            choice = Choice(box)
+            choice = Choice("table.cell_style", box)
             for each in ("title", "header", "data"):
                 choice.addItem(kind_name(each), each)
             choice.setCurrentIndex(choice.findData(kind))
