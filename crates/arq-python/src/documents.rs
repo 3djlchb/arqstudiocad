@@ -19,7 +19,8 @@ use arq_core::{
     BlockData, BlockDefinition, BlockObjects, CadApplication as CoreApplication,
     CadChangeSet as ChangeSet, CadDocument as CoreDocument, CadError, ClashChoice, Currencies,
     DocumentId, EntityId, LayerId, LinetypeComplexContent, LinetypeComplexDefinition,
-    LinetypeDefinition, LinetypeRotationMode, MatchSettings, Money, TrackCurve,
+    LinetypeDefinition, LinetypeRotationMode, MatchSettings, Money, TableSpec, TableWindow,
+    TrackCurve,
 };
 use arq_geometry::{Geometry2, Line, SelectionPolygon, Tolerance, selection_polygons};
 use pyo3::exceptions::{PyTypeError, PyValueError};
@@ -40,6 +41,8 @@ use crate::values::{
     PyPoint, PyVector, snap_kinds,
 };
 
+/// A table's insertion, columns, column width, data rows and row lines.
+type FittedTable = ((f64, f64), usize, f64, usize, usize);
 type PyLinetypeComplex = (usize, String, String, String, f64, f64, String, f64, f64);
 type PyLinetypeDefinition = (String, String, Vec<f64>, Vec<PyLinetypeComplex>);
 
@@ -2880,6 +2883,96 @@ impl CadDocument {
     /// Makes a text style current (TEXTSTYLE).
     fn set_current_text_style(&self, name: &str) -> PyResult<CadChangeSet> {
         self.change(|cad| cad.set_current_text_style(name))
+    }
+
+    /// The names of the drawing's table styles, in order.
+    fn table_styles(&self) -> PyResult<Vec<String>> {
+        self.read(|cad| cad.document().table_styles())
+    }
+
+    /// The current table style (CTABLESTYLE): new tables take it.
+    fn current_table_style(&self) -> PyResult<String> {
+        self.read(|cad| cad.document().current_table_style())
+    }
+
+    /// Makes a table style current (CTABLESTYLE).
+    fn set_current_table_style(&self, name: &str) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.set_current_table_style(name))
+    }
+
+    /// Makes a table on the current layer (TABLE, ADR 0069 D3), its first
+    /// corner at `insertion`: `columns` columns `column_width` wide, and
+    /// `data_rows` rows `row_lines` lines of text high under the title and
+    /// the header its style gives it. `style` is a table style, or None for
+    /// the current one; `texts` what the cells say, by row from the first.
+    /// Returns its id.
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (insertion, columns, column_width, data_rows, row_lines = 1, style = None, texts = Vec::new()))]
+    fn add_table(
+        &self,
+        insertion: PyPoint,
+        columns: usize,
+        column_width: f64,
+        data_rows: usize,
+        row_lines: usize,
+        style: Option<String>,
+        texts: Vec<Vec<String>>,
+    ) -> PyResult<(EntityId, CadChangeSet)> {
+        let spec = TableSpec {
+            insertion: insertion.0,
+            columns,
+            column_width,
+            data_rows,
+            row_lines,
+            style,
+            texts,
+        };
+        self.create(|cad| cad.add_table(&spec))
+    }
+
+    /// How wide TABLE's columns start: 63.5 in a metric drawing, else 2.5.
+    fn table_column_width(&self) -> PyResult<f64> {
+        self.read(|cad| cad.document().table_column_width())
+    }
+
+    /// The table that fills the window between two corners (TABLE's Specify
+    /// window): `columns` sharing its width, or, with None, as many of
+    /// `column_width` as fit; `data_rows` sharing its height, in whole lines
+    /// of text, or as many of `row_lines` as fit. Returns [`add_table`]'s
+    /// insertion, columns, column width, data rows and row lines.
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (first, second, columns, column_width, data_rows, row_lines = 1, style = None))]
+    fn table_in_window(
+        &self,
+        first: PyPoint,
+        second: PyPoint,
+        columns: Option<usize>,
+        column_width: f64,
+        data_rows: Option<usize>,
+        row_lines: usize,
+        style: Option<String>,
+    ) -> PyResult<FittedTable> {
+        let window = TableWindow {
+            first: first.0,
+            second: second.0,
+            columns,
+            column_width,
+            data_rows,
+            row_lines,
+            style,
+        };
+        let spec = self
+            .read(|cad| cad.document().table_in_window(&window))?
+            .map_err(CadError::from)
+            .py()?;
+        let at = (spec.insertion.x(), spec.insertion.y());
+        Ok((
+            at,
+            spec.columns,
+            spec.column_width,
+            spec.data_rows,
+            spec.row_lines,
+        ))
     }
 
     /// Creates a layer with AutoCAD's defaults; returns its id.

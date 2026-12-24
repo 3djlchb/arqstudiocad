@@ -12,7 +12,7 @@ use arq_document::{
     ChainedDimensionSpec, ChangeSet, ClashChoice, Color, Combined, Currencies, DimensionProperty,
     DimensionSpec, Document, DocumentError, Entity, EntityId, Extruded, LayerId,
     LinetypeDefinition, MarkWith, MatchSettings, PlanGeometry, PolylineStyle, RadialDimensionSpec,
-    Regions, Revolved, Units,
+    Regions, Revolved, TableSpec, Units,
 };
 use arq_geometry::{
     Arc, Chain, Circle, CrossingArea, Ellipse, Geometry2, GeometryError, JoinPath, Line, Point2,
@@ -1706,6 +1706,18 @@ impl CadDocument {
     pub fn set_current_dimension_style(&mut self, name: &str) -> CadResult<ChangeSet> {
         let ((), summary) =
             self.transact("DIMSTYLE", |doc| Ok(doc.set_current_dimension_style(name)?))?;
+        Ok(summary)
+    }
+
+    /// Makes the table `spec` describes on the current layer (TABLE, ADR
+    /// 0069 D3): one undo step.
+    pub fn add_table(&mut self, spec: &TableSpec) -> CadResult<(EntityId, ChangeSet)> {
+        self.transact("TABLE", |doc| Ok(doc.add_table(spec)?))
+    }
+
+    /// Makes a table style current (CTABLESTYLE).
+    pub fn set_current_table_style(&mut self, name: &str) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("TABLE", |doc| Ok(doc.set_current_table_style(name)?))?;
         Ok(summary)
     }
 

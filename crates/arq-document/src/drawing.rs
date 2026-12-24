@@ -938,7 +938,8 @@ impl<'a> Painter<'a> {
             }
             // AutoCAD stores what it drew of a table in an anonymous block
             // too, in the table's own coordinates (ADR 0069 D1). One stored
-            // with none is decomposed.
+            // with none is drawn as ours makes it (D2), nothing written; what
+            // ours cannot make is decomposed.
             EntityType::Table(table) => {
                 let cad = self.doc.cad();
                 if let Some(record) = crate::tables::drawn_block(cad, table) {
@@ -946,6 +947,20 @@ impl<'a> Painter<'a> {
                     let t = ctx.placement.map_or(placed, |outer| placed.then(&outer));
                     let linetype = self.resolve_linetype(e, layer, ctx);
                     self.expand_block(&record.name, &t, layer, color, &linetype, ctx, out);
+                } else if let Some((parts, placed)) = crate::tables::made_parts(cad, table) {
+                    let t = ctx.placement.map_or(placed, |outer| placed.then(&outer));
+                    let linetype = self.resolve_linetype(e, layer, ctx);
+                    let name = format!("*T:{}", e.as_entity().handle().value());
+                    self.expand_entities(
+                        &name,
+                        parts.iter(),
+                        &t,
+                        layer,
+                        color,
+                        &linetype,
+                        ctx,
+                        out,
+                    );
                 } else if self.references.is_none() {
                     match &ctx.placement {
                         Some(outer) => {

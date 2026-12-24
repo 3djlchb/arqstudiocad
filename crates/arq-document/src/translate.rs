@@ -292,7 +292,7 @@ fn plain_paragraphs(value: &str) -> String {
 
 /// Plain text as MTEXT content: line breaks become paragraphs, and the
 /// characters MTEXT reads as codes are escaped.
-fn mtext_content(plain: &str) -> String {
+pub(crate) fn mtext_content(plain: &str) -> String {
     let mut value = String::with_capacity(plain.len());
     for c in plain.chars() {
         match c {
