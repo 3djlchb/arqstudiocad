@@ -596,7 +596,22 @@ the same help. System variables keep their English names, as in AutoCAD
      style by name; a partial dict changes only what it names, an
      unknown key or a wrong type is refused, and a value out of range
      or a missing text style, linetype or block fails the operation
-     with the drawing unchanged;
+     with the drawing unchanged. The tabs look as the canvas board the
+     maintainer approved (`ui/dialog_look.py`: framed groups, one column
+     of labels, lists and numbers of one width each, the page chosen in
+     orange), beside a preview that shows each value as it is changed
+     (maintainer, 2026-12-23), the manager's too: the core tells whose
+     each line is (the shape's, the dimension line's, the extension
+     lines', the text's) with its linetype, and the interface draws it
+     in that variable's color and lineweight; ByBlock and ByLayer, which
+     depend on the dimension, in the house orange. A linetype is drawn at
+     a sample's scale, and a TrueType text style in its font, though the
+     drawing's texts keep the stroke font until milestone 04.7. A
+     magnifier at the preview's top right turns its zoom on and off: the
+     wheel or a click enlarges it at the cursor, dragging, the arrow keys
+     or the wheel with Shift or Ctrl move it, the shape staying still
+     while values change, and Esc brings it back to its size before it
+     closes the dialog (maintainer, 2026-12-23);
    - 8c: Override and Compare.
 9. **Arc length, ordinate, jogged radius, tolerances and alternate
    units, and `DIM`.**
