@@ -5,13 +5,14 @@
 use acadrust::CadDocument;
 use acadrust::entities::{Table, TableCell};
 
-use crate::cell_text::typed;
+use crate::cell_text::held_text;
 use crate::error::DocumentResult;
 use crate::table_block::{looks, shows_block};
 use crate::table_cells::{cell_hold, write_cell};
 use crate::table_clip::{refuse_held, value};
 use crate::table_edit::{CellBox, CellSide, align, aligned, cut, format_locked, refused, touches};
 use crate::table_flow::{Fitting, Flow, MOST_INDENT, Over};
+use crate::table_formulas::formula_of;
 use crate::text_list::TextList;
 
 /// A change to the lists of cells.
@@ -56,8 +57,10 @@ pub(crate) fn is_list(text: &str) -> bool {
 /// The list in `cell`, if it takes one: numbers do not, nor the texts
 /// centered over other cells.
 fn list_of(cell: &TableCell) -> Option<TextList> {
-    let text = typed(cell).filter(|text| !text.is_empty())?;
-    let takes = value(cell).is_none() && Flow::of(cell).over != Some(Over::Row);
+    let text = held_text(cell).filter(|text| !text.is_empty())?;
+    let takes = value(cell).is_none()
+        && formula_of(cell).is_none()
+        && Flow::of(cell).over != Some(Over::Row);
     takes.then(|| TextList::read(&text))
 }
 

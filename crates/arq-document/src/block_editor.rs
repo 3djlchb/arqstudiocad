@@ -182,7 +182,11 @@ impl Document {
             let owner = self.add_block_record(name, base)?;
             let contents: Vec<EntityType> = editor.cad().entities_in_block(name).cloned().collect();
             for entity in contents {
-                self.add_copy(entity, owner)?;
+                let table = matches!(entity, EntityType::Table(_));
+                let id = self.add_copy(entity, owner)?;
+                if table {
+                    self.bring_table_block(id, editor)?;
+                }
             }
         }
         Ok(())

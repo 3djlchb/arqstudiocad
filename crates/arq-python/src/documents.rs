@@ -18,10 +18,10 @@ use std::sync::Arc;
 use arq_core::{
     BlockData, BlockDefinition, BlockObjects, BlockTableSpec, CadApplication as CoreApplication,
     CadChangeSet as ChangeSet, CadDocument as CoreDocument, CadError, CellBorders, CellFormat,
-    CellList, CellLocks, CellSide, ClashChoice, Currencies, DocumentId, EntityId, Fitting, LayerId,
-    LinetypeComplexContent, LinetypeComplexDefinition, LinetypeDefinition, LinetypeRotationMode,
-    MatchSettings, MergeHow, Money, Over, TableEdit, TableSpec, TableWindow, TrackCurve,
-    ValueChange,
+    CellFunction, CellList, CellLocks, CellSide, ClashChoice, Currencies, DocumentId, EntityId,
+    Fitting, LayerId, LinetypeComplexContent, LinetypeComplexDefinition, LinetypeDefinition,
+    LinetypeRotationMode, MatchSettings, MergeHow, Money, Over, TableEdit, TableSpec, TableWindow,
+    TrackCurve, ValueChange,
 };
 use arq_geometry::{Geometry2, Line, SelectionPolygon, Tolerance, selection_polygons};
 use pyo3::exceptions::{PyTypeError, PyValueError};
@@ -3935,6 +3935,34 @@ impl CadDocument {
             .map(CadCellSums)
             .map_err(CadError::from)
             .py()
+    }
+
+    /// The cells whose numbers AutoSum proposes for one of a table: those
+    /// just over it, or else at its left; None without any (ADR 0069 D7).
+    fn table_numbers_beside(
+        &self,
+        entity_id: EntityId,
+        row: usize,
+        column: usize,
+    ) -> PyResult<Option<[usize; 4]>> {
+        self.read(|cad| cad.document().table_numbers_beside(entity_id, row, column))?
+            .map_err(CadError::from)
+            .py()
+    }
+
+    /// Adds up the numbers of a table's cells, or gives their `average` or
+    /// their `count`, column by column: with several rows, in the empty one
+    /// under them or a new one; with one, in its cells, those over them or at
+    /// their left. Cells with such formulas alone are given the function.
+    fn total_table_cells(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        function: &str,
+    ) -> PyResult<CadChangeSet> {
+        let function = CellFunction::read(function)
+            .ok_or_else(|| PyValueError::new_err(format!("{function:?} adds up nothing")))?;
+        self.edit_table(entity_id, &TableEdit::Total(cells, function))
     }
 
     /// Pastes copied cells on a table's, `clip.over(cells)` of them; past the
