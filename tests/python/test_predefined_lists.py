@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QPoint, QSettings, QSize, Qt
+from PySide6.QtGui import QFontDatabase
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QComboBox, QListWidget, QWidget
 from pytestqt.qtbot import QtBot
@@ -473,8 +474,13 @@ def test_every_dropdown_of_the_window_is_on_the_page(qtbot: QtBot) -> None:
         assert found and found <= set(LISTS), found - set(LISTS)
 
 
-def test_each_list_shows_its_own_rows(qtbot: QtBot) -> None:
+def test_each_list_shows_its_own_rows(qtbot: QtBot, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Fonts known beforehand: Windows' continuous integration has none.
+    fonts = ["@Upright", "One Sans", "Two Serif"]
+    monkeypatch.setattr(QFontDatabase, "families", staticmethod(lambda: fonts))
+    monkeypatch.setattr(QFontDatabase, "isPrivateFamily", staticmethod(lambda _family: False))
     document = example_drawing()
+    assert [name for name, _icon in LISTS["text_styles.font"].rows(document)] == fonts[1:]
     for key, each in LISTS.items():
         rows = each.rows(document)
         assert len(rows) >= (1 if each.holds == DRAWING else 2), key
