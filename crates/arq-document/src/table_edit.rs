@@ -10,19 +10,25 @@ use acadrust::entities::table::{
 use acadrust::entities::{CellStyle, Table, TableCell, TableRow};
 
 use crate::block_table::{BlockColumn, BlockField, Laid};
+use crate::block_table_live::tied_in;
+use crate::cell_text::emphasize;
 use crate::document::Document;
 use crate::entity::EntityId;
 use crate::error::{DocumentError, DocumentResult};
-use crate::table_block::{looks, shows_block};
-use crate::table_cells::write_cell;
+use crate::formula::CellFunction;
+use crate::table_block::{SPARE, Sheet, looks, shows_block};
+use crate::table_cells::{cell_hold, write_cell};
+use crate::table_clip::refuse_held;
+use crate::table_clip::{CellClip, paint, place, sort};
+use crate::table_flow::{Flow, Over, Room};
+use crate::table_format::{CellFormat, format_cells};
+use crate::table_formulas::{Way, calculate, follow, follow_cell, lifted, total};
+use crate::table_lists::{CellList, list_cells};
 use crate::table_made::{MOST_CELLS, MOST_COLUMNS};
+use crate::table_props::shared;
 use crate::table_scale::{row_style_id, style_of};
-use crate::text_layout::mtext_width;
+use crate::text_list::{check_mark, hang};
 use crate::translate::handle;
-
-/// The room a column made as wide as its texts leaves them, in text heights:
-/// other programs draw them a little wider or narrower.
-const SPARE: f64 = 0.4;
 
 /// Cells of a table: first row and column, last row and column.
 pub type CellBox = [usize; 4];
@@ -83,6 +89,17 @@ pub enum TableEdit {
         /// The rows and their heights.
         rows: Vec<(usize, f64)>,
     },
+    /// Makes the table so wide and so high, its columns and its rows in the
+    /// proportion they have; no row is lower than its texts need.
+    Whole {
+        /// How wide, if it changes.
+        width: Option<f64>,
+        /// How high, if it changes.
+        height: Option<f64>,
+    },
+    /// Gives the table another table style, by its name; what its cells have
+    /// of their own stays.
+    Style(String),
     /// Makes the columns of the box alike, sharing the width they have; all
     /// the table's, when the box is in one.
     EvenColumns(CellBox),
@@ -111,13 +128,37 @@ pub enum TableEdit {
         /// Up them.
         up: Option<CellSide>,
     },
+    /// Changes how the cells of the box look.
+    Format(CellBox, CellFormat),
+    /// Changes the lists of the texts of the box.
+    List(CellBox, CellList),
+    /// Puts copied cells on the box, as many times as they fit in it exactly
+    /// or else once from its first cell; past the last row, on new ones.
+    Paste(CellBox, Box<CellClip>),
+    /// Copies the cells of the first box, again and again, over the second.
+    Fill(CellBox, CellBox),
+    /// Makes the cells of the box look as the first one copied.
+    Paint(CellBox, Box<CellClip>),
+    /// Adds up the numbers of the box, or their mean or how many there are,
+    /// column by column: with several rows, in the empty one under them or a
+    /// new one; with one row, in its cells, those over them or at their left.
+    /// Cells with such formulas alone are given the other function.
+    Total(CellBox, CellFunction),
+    /// Sorts the rows of the box, or all the data rows when it is in one,
+    /// by its first column.
+    Sort {
+        /// The cells.
+        cells: CellBox,
+        /// Whether the greatest goes first.
+        descending: bool,
+    },
 }
 
-fn refused(message: impl Into<String>) -> DocumentError {
+pub(crate) fn refused(message: impl Into<String>) -> DocumentError {
     DocumentError::UnsupportedOperation(message.into())
 }
 
-fn follows_blocks() -> DocumentError {
+pub(crate) fn follows_blocks() -> DocumentError {
     refused("these cells come from the blocks of the drawing")
 }
 
@@ -127,6 +168,7 @@ fn blank_like(cell: &TableCell) -> TableCell {
     new.style.clone_from(&cell.style);
     new.style_id = cell.style_id;
     if !shows_block(cell) {
+        Flow::of(cell).put(&mut new);
         new.contents.clone_from(&cell.contents);
         for content in &mut new.contents {
             content.field_handle = None;
@@ -137,12 +179,12 @@ fn blank_like(cell: &TableCell) -> TableCell {
 }
 
 /// Whether row `row` of `table` is a title or a header.
-fn is_label(cad: &CadDocument, table: &Table, row: usize) -> bool {
+pub(crate) fn is_label(cad: &CadDocument, table: &Table, row: usize) -> bool {
     matches!(row_style_id(style_of(cad, table), table, row), 1 | 2)
 }
 
 /// How many rows `table` has over its data ones: its title and its header.
-fn labels(cad: &CadDocument, table: &Table) -> usize {
+pub(crate) fn labels(cad: &CadDocument, table: &Table) -> usize {
     (0..table.rows.len())
         .take_while(|row| is_label(cad, table, *row))
         .count()
@@ -183,6 +225,42 @@ pub(crate) fn put_rows(table: &mut Table, at: usize, count: usize, like: Option<
         .collect();
     table.rows.splice(at..at, vec![row; count]);
     remerge(table, ranges);
+    follow(table, Way::Rows, |row| {
+        Some(moved_apart((row, row), at, count).0)
+    });
+    join(table, Over::Column, at, count);
+}
+
+/// Makes the cells just put in a table, `count` rows or columns from `at`,
+/// part of those a text is centered over where they went in between two of
+/// them, and only there.
+fn join(table: &mut Table, over: Over, at: usize, count: usize) {
+    let (rows, columns) = (table.rows.len(), table.columns.len());
+    let (slots, others) = match over {
+        Over::Column => (rows, columns),
+        Over::Row => (columns, rows),
+    };
+    let place = |slot: usize, other: usize| match over {
+        Over::Column => (slot, other),
+        Over::Row => (other, slot),
+    };
+    for other in 0..others {
+        let has = |slot: usize| {
+            let (row, column) = place(slot, other);
+            Flow::of(&table.rows[row].cells[column]).over == Some(over)
+        };
+        let between = at > 0 && at + count < slots && has(at - 1) && has(at + count);
+        for slot in at..at + count {
+            let (row, column) = place(slot, other);
+            Flow::change(&mut table.rows[row].cells[column], |flow| {
+                if between {
+                    flow.over = Some(over);
+                } else if flow.over == Some(over) {
+                    flow.over = None;
+                }
+            });
+        }
+    }
 }
 
 /// The first and last slots of a range after `count` were put before `at`.
@@ -263,6 +341,10 @@ fn put_columns(cad: &CadDocument, table: &mut Table, column: usize, at: usize, c
         row.cells.splice(at..at, vec![blank; count]);
     }
     remerge(table, ranges);
+    follow(table, Way::Columns, |column| {
+        Some(moved_apart((column, column), at, count).0)
+    });
+    join(table, Over::Row, at, count);
 }
 
 /// Makes the cell at `to` of `table` say what the one at `from`, about to be
@@ -270,6 +352,7 @@ fn put_columns(cad: &CadDocument, table: &mut Table, column: usize, at: usize, c
 fn pass_on(table: &mut Table, from: (usize, usize), to: (usize, usize)) {
     let said = std::mem::replace(&mut table.rows[from.0].cells[from.1], TableCell::new());
     table.rows[to.0].cells[to.1] = said;
+    follow_cell(table, from, to);
 }
 
 /// Takes out of `table` the rows from `first` to `last`; merged cells that
@@ -298,6 +381,9 @@ fn take_rows(cad: &CadDocument, table: &mut Table, first: usize, last: usize) {
     ids.drain(first..=last);
     keep_kinds(cad, table, &ids);
     remerge(table, ranges);
+    follow(table, Way::Rows, |row| {
+        Some(moved_together((row, row), first, last)?.0)
+    });
 }
 
 fn take_columns(table: &mut Table, first: usize, last: usize) {
@@ -322,6 +408,9 @@ fn take_columns(table: &mut Table, first: usize, last: usize) {
         row.cells.drain(first..=last);
     }
     remerge(table, ranges);
+    follow(table, Way::Columns, |column| {
+        Some(moved_together((column, column), first, last)?.0)
+    });
 }
 
 /// Gives each row of `table` the cell style it had, `ids`, when others were
@@ -357,8 +446,25 @@ fn keep_kinds(cad: &CadDocument, table: &mut Table, ids: &[i32]) {
     }
 }
 
+/// Whether how `cell` looks is locked.
+pub(crate) fn format_locked(cell: &TableCell) -> bool {
+    let kept = CellStateFlags::FORMAT_LOCKED | CellStateFlags::FORMAT_READ_ONLY;
+    cell.state.intersects(kept)
+}
+
+/// Refuses to change how the cells `cells` of `table` look when that of one
+/// is locked.
+fn unlocked(table: &Table, [top, left, bottom, right]: CellBox) -> DocumentResult<()> {
+    let mut cells = table.rows[top..=bottom]
+        .iter()
+        .flat_map(|row| &row.cells[left..=right]);
+    (!cells.any(format_locked))
+        .then_some(())
+        .ok_or_else(|| refused("the format of a cell is locked"))
+}
+
 /// Puts what `cell` holds where `alignment` says.
-fn align(cell: &mut TableCell, alignment: i32) {
+pub(crate) fn align(cell: &mut TableCell, alignment: i32) {
     let bit = P::ALIGNMENT.bits() as i32;
     // What the content says itself would hide what the cell does.
     for content in &mut cell.contents {
@@ -378,7 +484,7 @@ fn align(cell: &mut TableCell, alignment: i32) {
 }
 
 /// `now`, 1 to 9 along each row, moved only across, or only up.
-fn aligned(now: i32, across: Option<CellSide>, up: Option<CellSide>) -> i32 {
+pub(crate) fn aligned(now: i32, across: Option<CellSide>, up: Option<CellSide>) -> i32 {
     let now = if (1..=9).contains(&now) { now } else { 5 } - 1;
     let at = |side: Option<CellSide>, old: i32| match side {
         None => old,
@@ -390,7 +496,7 @@ fn aligned(now: i32, across: Option<CellSide>, up: Option<CellSide>) -> i32 {
 }
 
 /// `cells`, if `table` has them.
-fn within(table: &Table, cells: CellBox) -> DocumentResult<CellBox> {
+pub(crate) fn within(table: &Table, cells: CellBox) -> DocumentResult<CellBox> {
     let [top, left, bottom, right] = cells;
     let inside = bottom < table.rows.len() && right < table.columns.len();
     (inside && top <= bottom && left <= right)
@@ -398,7 +504,7 @@ fn within(table: &Table, cells: CellBox) -> DocumentResult<CellBox> {
         .ok_or_else(|| refused("the table has no such cells"))
 }
 
-fn touches(range: &CellRange, [top, left, bottom, right]: CellBox) -> bool {
+pub(crate) fn touches(range: &CellRange, [top, left, bottom, right]: CellBox) -> bool {
     range.top_row <= bottom
         && range.bottom_row >= top
         && range.left_col <= right
@@ -407,7 +513,7 @@ fn touches(range: &CellRange, [top, left, bottom, right]: CellBox) -> bool {
 
 /// The merged cells of `table` that `cells` has a part of only, as whole
 /// columns have of a title over them all.
-fn cut(table: &Table, cells: CellBox) -> Vec<CellRange> {
+pub(crate) fn cut(table: &Table, cells: CellBox) -> Vec<CellRange> {
     let [top, left, bottom, right] = cells;
     let mut ranges = table.canonical_merged_ranges();
     ranges.retain(|range| {
@@ -441,6 +547,7 @@ fn gather(table: &mut Table, [top, left, bottom, right]: CellBox) -> DocumentRes
         let blank = blank_like(&table.rows[row].cells[column]);
         let said = std::mem::replace(&mut table.rows[row].cells[column], blank);
         table.rows[top].cells[left] = said;
+        follow_cell(table, (row, column), (top, left));
     }
     let kept =
         CellStateFlags::CONTENT_LOCKED | CellStateFlags::CONTENT_READ_ONLY | CellStateFlags::LINKED;
@@ -473,7 +580,7 @@ impl Document {
         {
             return Ok(done);
         }
-        let old = self.table_of_cells(id)?;
+        let old = &*lifted(self.cad(), self.table_of_cells(id)?);
         let mut table = old.clone();
         // Rows nobody gave a height follow what they hold.
         let mut free = self.free_rows(old, laid.as_ref());
@@ -510,6 +617,24 @@ impl Document {
                     table.rows[*row].height = *height;
                     free[*row] = false;
                 }
+            }
+            TableEdit::Whole { width, height } => {
+                if let Some(width) = width {
+                    let now: Vec<f64> = table.columns.iter().map(|c| c.width).collect();
+                    for (column, width) in shared(now.into_iter(), *width) {
+                        table.columns[column].width = width;
+                    }
+                }
+                if let Some(height) = height {
+                    let now: Vec<f64> = table.rows.iter().map(|r| r.height).collect();
+                    for (row, height) in shared(now.into_iter(), *height) {
+                        table.rows[row].height = height;
+                    }
+                    free.fill(false);
+                }
+            }
+            TableEdit::Style(name) => {
+                table.table_style_handle = Some(self.table_style_handle(name)?);
             }
             TableEdit::EvenColumns([_, left, _, right]) => {
                 let (first, last) = if left == right {
@@ -577,20 +702,125 @@ impl Document {
                         if cut.iter().any(|c| touches(c, [row, column, row, column])) {
                             continue;
                         }
-                        let now = looks(row, column).alignment;
+                        let look = looks(row, column);
+                        let now = look.alignment;
                         let new = aligned(now, *across, *up);
+                        let cell = &mut table.rows[row].cells[column];
                         if new != now {
-                            align(&mut table.rows[row].cells[column], new);
+                            align(cell, new);
                         }
+                        // What it replaces, one way each.
+                        if across.is_some() {
+                            let family = look.family(cad);
+                            emphasize(cell, family.as_deref(), |each| each.justified = false);
+                        }
+                        Flow::change(cell, |flow| {
+                            let replaced = match flow.over {
+                                Some(Over::Row) => across.is_some(),
+                                Some(Over::Column) => up.is_some(),
+                                None => false,
+                            };
+                            if replaced {
+                                flow.over = None;
+                            }
+                            // In the middle it is far from both sides.
+                            if *across == Some(CellSide::Middle) {
+                                flow.indent = 0;
+                            }
+                        });
                     }
                 }
             }
+            TableEdit::Paste(cells, clip) => {
+                let all = old.rows.len();
+                let [.., bottom, _] = clip.within(*cells, all, old.columns.len())?;
+                let more = (bottom + 1).saturating_sub(all);
+                if (all + more).saturating_mul(old.columns.len()) > MOST_CELLS {
+                    return Err(refused(format!("a table has at most {MOST_CELLS} cells")));
+                }
+                if more > 0 {
+                    let like = (!is_label(cad, old, all - 1)).then_some(all - 1);
+                    put_rows(&mut table, all, more, like);
+                    free.resize(all + more, like.is_none_or(|row| free[row]));
+                    if let Some(laid) = &mut laid {
+                        laid.rows.resize(all + more, String::new());
+                    }
+                }
+            }
+            TableEdit::Total(cells, function) => {
+                let total = total(self, old, *cells, *function)?;
+                if let Some(at) = total.new_row {
+                    let like = model(cad, old, at - 1);
+                    put_rows(&mut table, at, 1, like);
+                    free.insert(at, like.is_none_or(|row| free[row]));
+                    if let Some(laid) = &mut laid {
+                        laid.rows.insert(at, String::new());
+                    }
+                }
+                for ((row, column), text) in total.texts {
+                    let tied = laid
+                        .as_ref()
+                        .is_some_and(|laid| tied_in(laid, row, column).is_some());
+                    if tied {
+                        return Err(follows_blocks());
+                    }
+                    let cell = &mut table.rows[row].cells[column];
+                    refuse_held(cell_hold(cell))?;
+                    write_cell(cell, &text);
+                }
+            }
+            TableEdit::Sort { cells, descending } => {
+                if laid.is_some() {
+                    return Err(follows_blocks());
+                }
+                let order = sort(cad, &mut table, *cells, *descending)?;
+                free = order.iter().map(|row| free[*row]).collect();
+            }
+            // Below, with what is known of its blocks.
+            TableEdit::Format(..)
+            | TableEdit::List(..)
+            | TableEdit::Fill(..)
+            | TableEdit::Paint(..) => {}
         }
+        let tied = |row: usize, column: usize| {
+            laid.as_ref()
+                .is_some_and(|laid| tied_in(laid, row, column).is_some())
+        };
+        match edit {
+            TableEdit::Format(cells, format) => {
+                let [top, left, bottom, right] = *cells;
+                if format.is_of_numbers()
+                    && (top..=bottom).any(|r| (left..=right).any(|c| tied(r, c)))
+                {
+                    return Err(follows_blocks());
+                }
+                format_cells(cad, &mut table, *cells, format, &tied)?;
+            }
+            TableEdit::List(cells, change) => {
+                list_cells(cad, &mut table, *cells, change, &tied)?;
+            }
+            TableEdit::Paste(cells, clip) => {
+                let to = clip.within(*cells, old.rows.len(), old.columns.len())?;
+                place(&mut table, &clip.there(cad), (to[0], to[1]), to, &tied)?;
+            }
+            TableEdit::Fill(from, to) => {
+                let clip = CellClip::of(cad, old, *from);
+                place(&mut table, &clip, (from[0], from[1]), *to, &tied)?;
+            }
+            TableEdit::Paint(cells, clip) => {
+                paint(cad, &mut table, &clip.there(cad), *cells, &tied);
+            }
+            _ => {}
+        }
+        if table != *old {
+            calculate(self, &mut table)?;
+        }
+        hang(cad, Some(old), &mut table);
         self.settle_rows(&mut table, laid.as_ref(), &free);
         if table == *old {
             return Ok(false);
         }
-        let rows = matches!(edit, TableEdit::InsertRows { .. });
+        let rows = table.rows.len() != old.rows.len();
         self.put_table(id, table, laid.as_ref().filter(|_| rows))?;
         Ok(true)
     }
@@ -652,6 +882,14 @@ impl Document {
                 }
                 Ok(())
             }
+            TableEdit::Whole { width, height } => {
+                let mut sizes = width.iter().chain(height);
+                sizes
+                    .all(|size| size.is_finite() && *size > 0.0)
+                    .then_some(())
+                    .ok_or_else(|| refused("a table's rows and columns have a size"))
+            }
+            TableEdit::Style(_) => Ok(()),
             TableEdit::Merge(cells, how) => {
                 let parts = parts(within(table, *cells)?, *how);
                 if parts.is_empty() {
@@ -662,11 +900,35 @@ impl Document {
                     .then_some(())
                     .ok_or_else(|| refused("the box cuts through merged cells"))
             }
+            TableEdit::Format(cells, format) => {
+                within(table, *cells)?;
+                if !matches!(format, CellFormat::Locks(_)) {
+                    unlocked(table, *cells)?;
+                }
+                format.check()
+            }
+            TableEdit::Paint(cells, _) | TableEdit::Align { cells, .. } => {
+                within(table, *cells)?;
+                unlocked(table, *cells)
+            }
+            TableEdit::Fill(from, to) => {
+                within(table, *from)?;
+                within(table, *to).map(|_| ())
+            }
+            TableEdit::List(cells, change) => {
+                within(table, *cells)?;
+                match change {
+                    CellList::Mark(mark) => check_mark(mark),
+                    _ => Ok(()),
+                }
+            }
             TableEdit::EvenColumns(cells)
+            | TableEdit::Paste(cells, _)
+            | TableEdit::Total(cells, _)
+            | TableEdit::Sort { cells, .. }
             | TableEdit::EvenRows(cells)
             | TableEdit::Unmerge(cells)
-            | TableEdit::Fit { cells, .. }
-            | TableEdit::Align { cells, .. } => within(table, *cells).map(|_| ()),
+            | TableEdit::Fit { cells, .. } => within(table, *cells).map(|_| ()),
         }
     }
 
@@ -715,9 +977,12 @@ impl Document {
                 config.added.retain(|name| !blocks.contains(name));
                 config.hidden.extend(blocks);
                 // Its own rows go now; the blocks', as it is laid again.
-                let mut table = self.table_of_cells(id)?.clone();
+                let mut table = lifted(self.cad(), self.table_of_cells(id)?).into_owned();
                 for row in mine.into_iter().rev() {
                     table.remove_row(row);
+                    follow(&mut table, Way::Rows, |at| {
+                        Some(moved_together((at, at), row, row)?.0)
+                    });
                     laid.rows.remove(row);
                 }
                 self.put_table(id, table, Some(&laid))?;
@@ -761,14 +1026,17 @@ fn widest(cad: &CadDocument, table: &Table, left: usize, right: usize) -> Vec<(u
         }
     }
     let looks = looks(cad, table);
+    let sheet = Sheet::of(cad, table);
+    let room = Room::of(&sheet);
     let width = |row: usize, column: usize| {
         let cell = &table.rows[row].cells[column];
         let text = cell.text_value();
-        if across[at(row, column)] || shows_block(cell) || text.is_empty() {
+        let over = room.end(&sheet, row, column).1 > column;
+        if across[at(row, column)] || over || shows_block(cell) || text.is_empty() {
             return None;
         }
-        let look = looks(row, column);
-        let wide = mtext_width(text, look.height, look.width_factor(cad));
+        let look = looks(row, column).inset(cell);
+        let wide = crate::table_flow::width(cell, &look, look.width_factor(cad));
         Some(wide + look.left + look.right + SPARE * look.height)
     };
     (left..=right)
@@ -781,4 +1049,4 @@ fn widest(cad: &CadDocument, table: &Table, left: usize, right: usize) -> Vec<(u
 
 #[cfg(test)]
 #[path = "table_edit_tests.rs"]
-mod tests;
+pub(crate) mod tests;

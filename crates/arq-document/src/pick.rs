@@ -10,7 +10,10 @@ use arq_geometry::snap::{
     SnapKind, SnapPoint, intersection_points, key_points, nearest_point, perpendicular_points,
     tangent_points,
 };
-use arq_geometry::{Arc, Bounds2, Geometry2, Line, Point2, SelectionPolygon, Tolerance, intersect};
+use arq_geometry::{
+    Arc, Bounds2, Geometry2, HatchPattern, Line, PatternStroke, Point2, SelectionPolygon,
+    Tolerance, intersect,
+};
 
 use crate::document::Document;
 use crate::drawing::{DrawItem, Shape};
@@ -42,6 +45,23 @@ impl Document {
             return None;
         }
         self.pick_drawings(self.drawing_entities(candidates), at, aperture)
+    }
+
+    /// The hatch drawn last that fills `at`, whether on one of its strokes
+    /// or between them, among candidates in drawing order.
+    pub fn hatch_at(&self, at: Point2, candidates: &[EntityId]) -> Option<EntityId> {
+        let fills = |item: &DrawItem| match &item.shape {
+            Shape::Fill(area) => area.contains(at),
+            Shape::Gradient(fill) => fill.gradient.area().contains(at),
+            Shape::Pattern(pattern) => pattern.area.contains(at),
+            _ => false,
+        };
+        let drawings = self.drawing_entities(candidates);
+        let hatch = |id: EntityId| self.entity(id).is_some_and(|e| e.kind() == "HATCH");
+        let mut there = drawings.iter().rev();
+        there
+            .find(|(id, items)| hatch(*id) && items.iter().any(fills))
+            .map(|(id, _)| *id)
     }
 
     fn pick_drawings(
@@ -168,7 +188,7 @@ impl Document {
             }
             let point = items
                 .into_iter()
-                .filter_map(|item| curve(&item.shape))
+                .filter_map(|item| item.shape.curve())
                 .flat_map(|g| intersection_points(&fence.into(), &g, TOL))
                 .map(|snap| snap.point)
                 .min_by(|a, b| start.distance_to(*a).total_cmp(&start.distance_to(*b)));
@@ -290,7 +310,7 @@ impl Document {
             let first = near.len();
             let mut closest = f64::INFINITY;
             for item in items {
-                let d = match curve(&item.shape) {
+                let d = match item.shape.curve() {
                     Some(g) => {
                         let d = g.distance_to(cursor);
                         if d <= aperture {
@@ -493,6 +513,8 @@ fn track_curve_among(
                 Shape::Line(l) if texts.iter().any(|b| in_box(*b, l)) => continue,
                 Shape::Line(l) => (TrackCurve::Line(l), l.distance_to(cursor)),
                 Shape::Arc(a) => (TrackCurve::Arc(a), a.distance_to(cursor)),
+                Shape::Edge(Geometry2::Line(l)) => (TrackCurve::Line(l), l.distance_to(cursor)),
+                Shape::Edge(Geometry2::Arc(a)) => (TrackCurve::Arc(a), a.distance_to(cursor)),
                 _ => continue,
             };
             // `<=`: on a tie, the one drawn later.
@@ -519,21 +541,27 @@ pub fn pick_among<'a>(
     if !(aperture.is_finite() && aperture >= 0.0) {
         return None;
     }
+    let tie = TOL.linear() * (1.0 + aperture);
     let mut best: Option<(EntityId, f64)> = None;
+    // A hatch lies under the rest: only where nothing else is.
+    let mut best_hatch: Option<(EntityId, f64)> = None;
     for (id, items) in drawings {
-        let Some(d) = items
-            .iter()
-            .map(|item| distance(&item.shape, at))
-            .min_by(f64::total_cmp)
-        else {
-            continue;
-        };
-        let tie = TOL.linear() * (1.0 + aperture);
+        let (mut d, mut hatch) = (f64::INFINITY, f64::INFINITY);
+        for item in items {
+            if !item.shape.is_hatch() {
+                d = d.min(distance(&item.shape, at));
+            } else if best.is_none() {
+                hatch = hatch.min(hatch_distance(&item.shape, at, aperture));
+            }
+        }
         if d <= aperture && best.is_none_or(|(_, b)| d <= b + tie) {
             best = Some((id, d));
         }
+        if hatch <= aperture && best_hatch.is_none_or(|(_, b)| hatch <= b + tie) {
+            best_hatch = Some((id, hatch));
+        }
     }
-    best.map(|(id, _)| id)
+    best.or(best_hatch).map(|(id, _)| id)
 }
 
 /// [`Document::select_window`] among shapes drawn elsewhere: in a view's
@@ -559,23 +587,6 @@ pub fn select_among<'a>(
         .collect()
 }
 
-/// The geometry of a shape that is a curve: a spline's shared, not
-/// copied (ADR 0043 D3).
-fn curve(shape: &Shape) -> Option<Geometry2> {
-    match *shape {
-        Shape::Line(l) => Some(l.into()),
-        Shape::Circle(c) => Some(c.into()),
-        Shape::Arc(a) => Some(a.into()),
-        Shape::Ellipse(e) => Some(e.into()),
-        Shape::Spline(ref s) => Some(Geometry2::Spline(s.clone())),
-        Shape::Point(_)
-        | Shape::Marker(_)
-        | Shape::Text(_)
-        | Shape::Placeholder(_)
-        | Shape::Triangle(_) => None,
-    }
-}
-
 /// How far a shape is from `at`: to the curve, the point, or a box (zero
 /// inside it).
 fn distance(shape: &Shape, at: Point2) -> f64 {
@@ -594,7 +605,66 @@ fn distance(shape: &Shape, at: Point2) -> f64 {
             .filter_map(|(p, q)| Line::new(p, q).ok())
             .map(|l| l.distance_to(at))
             .fold(f64::INFINITY, f64::min),
-        _ => curve(shape).map_or(f64::INFINITY, |g| g.distance_to(at)),
+        // An area is no curve to snap to: [`hatch_distance`] picks it.
+        Shape::Fill(_) | Shape::Gradient(_) | Shape::Pattern(_) => f64::INFINITY,
+        _ => shape.curve().map_or(f64::INFINITY, |g| g.distance_to(at)),
+    }
+}
+
+/// How far what a hatch draws is from `at`, up to `aperture`: a solid fill
+/// anywhere on it, a pattern by its strokes. Its boundary, as any curve.
+fn hatch_distance(shape: &Shape, at: Point2, aperture: f64) -> f64 {
+    match shape {
+        Shape::Fill(area) if area.contains(at) => 0.0,
+        Shape::Gradient(fill) if fill.gradient.area().contains(at) => 0.0,
+        Shape::Pattern(pattern) => {
+            let Ok(around) = Bounds2::from_point(at).expanded(aperture) else {
+                return f64::INFINITY;
+            };
+            match strokes_in(pattern, around) {
+                Some(strokes) => strokes
+                    .iter()
+                    .map(|s| match *s {
+                        PatternStroke::Dash(a, b) => {
+                            Line::new(a, b).map_or(a.distance_to(at), |l| l.distance_to(at))
+                        }
+                        PatternStroke::Dot(p) => p.distance_to(at),
+                    })
+                    .fold(f64::INFINITY, f64::min),
+                // Too many to tell apart: an even tone.
+                None if pattern.area.contains(at) => 0.0,
+                None => f64::INFINITY,
+            }
+        }
+        _ => distance(shape, at),
+    }
+}
+
+/// The strokes of `pattern` in `region`; `None` when they are too many to
+/// go through one by one.
+fn strokes_in(pattern: &HatchPattern, region: Bounds2) -> Option<Vec<PatternStroke>> {
+    if !pattern.area.bounds().intersects(region, TOL) {
+        return Some(Vec::new());
+    }
+    pattern
+        .area
+        .strokes(&pattern.lines, Some(region), MOST_STROKES)
+}
+
+/// The most strokes gone through to pick or select a pattern.
+const MOST_STROKES: usize = 10_000;
+
+/// Whether `test` holds for some stroke of `pattern` in `region`, or the
+/// strokes there are too many and `point` lies among them.
+fn some_stroke(
+    pattern: &HatchPattern,
+    region: Bounds2,
+    point: Point2,
+    test: impl Fn(&PatternStroke) -> bool,
+) -> bool {
+    match strokes_in(pattern, region) {
+        Some(strokes) => strokes.iter().any(test),
+        None => pattern.area.contains(point),
     }
 }
 
@@ -617,7 +687,16 @@ fn touches(shape: &Shape, area: Bounds2) -> bool {
                         .any(|edge| !arq_geometry::intersect(&side, &edge, TOL).is_empty())
                 });
     }
-    let Some(g) = curve(shape) else {
+    // Its boundary comes as curves too: here, a window inside it.
+    match shape {
+        Shape::Fill(filled) => return filled.contains(area.center()),
+        Shape::Gradient(fill) => return fill.gradient.area().contains(area.center()),
+        Shape::Pattern(pattern) => {
+            return some_stroke(pattern, area, area.center(), |_| true);
+        }
+        _ => {}
+    }
+    let Some(g) = shape.curve() else {
         return true; // a point or box whose box meets the area
     };
     if area.contains_point(g.point_at(0.0), TOL) {
@@ -633,7 +712,7 @@ fn touches_polygon(shape: &Shape, polygon: &SelectionPolygon) -> bool {
     if !polygon.bounds().intersects(shape.bounds(), TOL) {
         return false;
     }
-    if let Some(curve) = curve(shape) {
+    if let Some(curve) = shape.curve() {
         return polygon.touches_curve(&curve, TOL);
     }
     match *shape {
@@ -667,6 +746,20 @@ fn touches_polygon(shape: &Shape, polygon: &SelectionPolygon) -> bool {
                 .filter_map(|(a, b)| Line::new(a, b).ok())
                 .any(|edge| polygon.touches_curve(&edge.into(), TOL))
         }
+        // Its boundary comes as curves too: here, a polygon inside it.
+        Shape::Fill(ref area) => area.contains(polygon.vertices()[0]),
+        Shape::Gradient(ref fill) => fill.gradient.area().contains(polygon.vertices()[0]),
+        Shape::Pattern(ref pattern) => some_stroke(
+            pattern,
+            polygon.bounds(),
+            polygon.vertices()[0],
+            |stroke| match *stroke {
+                PatternStroke::Dash(a, b) => {
+                    Line::new(a, b).is_ok_and(|l| polygon.touches_curve(&l.into(), TOL))
+                }
+                PatternStroke::Dot(p) => polygon.contains(p, TOL),
+            },
+        ),
         _ => unreachable!("curves handled above"),
     }
 }
@@ -687,7 +780,7 @@ fn inside_polygon(shape: &Shape, polygon: &SelectionPolygon, edges: &[Geometry2]
         return false;
     }
     let clear = |g: &Geometry2| edges.iter().all(|e| intersect(g, e, TOL).is_empty());
-    if let Some(curve) = curve(shape) {
+    if let Some(curve) = shape.curve() {
         return polygon.contains(curve.point_at(0.0), TOL) && clear(&curve);
     }
     match *shape {
@@ -704,6 +797,8 @@ fn inside_polygon(shape: &Shape, polygon: &SelectionPolygon, edges: &[Geometry2]
             triangle.iter().all(|&point| polygon.contains(point, TOL))
                 && triangle_edges(triangle).iter().all(clear)
         }
+        // Its boundary, which comes as curves too, says it.
+        Shape::Fill(_) | Shape::Gradient(_) | Shape::Pattern(_) => true,
         _ => unreachable!("curves handled above"),
     }
 }
@@ -716,7 +811,7 @@ fn meets_segment(shape: &Shape, segment: Line) -> bool {
     }
     let fence: Geometry2 = segment.into();
     let crossed = |g: &Geometry2| !intersect(g, &fence, TOL).is_empty();
-    if let Some(curve) = curve(shape) {
+    if let Some(curve) = shape.curve() {
         return crossed(&curve);
     }
     match *shape {
@@ -727,6 +822,15 @@ fn meets_segment(shape: &Shape, segment: Line) -> bool {
         }
         Shape::Triangle(triangle) => {
             in_triangle(triangle, segment.start()) || triangle_edges(triangle).iter().any(crossed)
+        }
+        // Its boundary comes as curves too: here, a fence inside it.
+        Shape::Fill(ref area) => area.contains(segment.start()),
+        Shape::Gradient(ref fill) => fill.gradient.area().contains(segment.start()),
+        Shape::Pattern(ref pattern) => {
+            some_stroke(pattern, reach, segment.start(), |stroke| match *stroke {
+                PatternStroke::Dash(a, b) => Line::new(a, b).is_ok_and(|l| crossed(&l.into())),
+                PatternStroke::Dot(p) => segment.distance_to(p) <= TOL.linear(),
+            })
         }
         _ => unreachable!("curves handled above"),
     }

@@ -30,13 +30,10 @@ from arqstudiocad.hatch_patterns import (
 )
 from arqstudiocad.i18n import set_language
 from arqstudiocad.pattern_library import PATTERNS_FILE, PatternLibrary, file_of, load, save
-from arqstudiocad.ui import hatch_patterns_dialog as manager
-from arqstudiocad.ui.hatch_patterns_dialog import (
-    ALL,
-    DRAWN,
-    MINE,
-    HatchPatternsDialog,
+from arqstudiocad.ui.hatch_manager import HatchManager
+from arqstudiocad.ui.hatch_patterns_page import (
     PatternNameDialog,
+    PatternsPage,
 )
 from arqstudiocad.ui.main_window import MainWindow
 from arqstudiocad.ui.pattern_files_dialogs import (
@@ -45,7 +42,7 @@ from arqstudiocad.ui.pattern_files_dialogs import (
     problem_text,
 )
 from arqstudiocad.ui.pattern_picture import AngleDial, PatternPicture, paint_pattern
-from arqstudiocad.ui.pattern_texts import LOOKS_LIKE, described, group_names
+from arqstudiocad.ui.pattern_texts import ALL, DRAWN, LOOKS_LIKE, MINE, described, group_names
 
 SQUARE = [(-10, -10, 0), (10, -10, 0), (10, 10, 0), (-10, 10, 0)]
 
@@ -230,23 +227,23 @@ def shelf() -> Shelf:
 
 
 @pytest.fixture
-def dialog(qtbot: QtBot, shelf: Shelf) -> HatchPatternsDialog:
+def dialog(qtbot: QtBot, shelf: Shelf) -> PatternsPage:
     mine = [own(), copied(bundled("MAZE-01"), "MY-MAZE", "Labyrinth of mine")]
     drawn = [(own("OFFICE", ""), 3), (own("BRICK-RUNNING"), 2), (own("MINE"), 1)]
-    made = HatchPatternsDialog(bundled_patterns(), mine, drawn, shelf.keep)
+    made = PatternsPage(bundled_patterns(), mine, drawn, shelf.keep)
     qtbot.addWidget(made)
     return made
 
 
-def counts(dialog: HatchPatternsDialog) -> dict[str, int]:
-    return {key: int(row.text(1)) for key, row in dialog._rows.items()}
+def counts(dialog: PatternsPage) -> dict[str, int]:
+    return {key: int(row.text(1)) for key, row in dialog.groups.rows.items()}
 
 
-def names(dialog: HatchPatternsDialog) -> list[str]:
+def names(dialog: PatternsPage) -> list[str]:
     return [p.name for p in dialog.gallery.patterns()]
 
 
-def chosen(dialog: HatchPatternsDialog) -> str:
+def chosen(dialog: PatternsPage) -> str:
     pattern = dialog.gallery.pattern()
     assert pattern is not None
     return pattern.name
@@ -269,26 +266,26 @@ def answer(
         on = [(marks or {}).get(text.split()[1], was_on) for text, was_on in checks]
         return name, about, on
 
-    monkeypatch.setattr(HatchPatternsDialog, "ask_name", reply)
+    monkeypatch.setattr(PatternsPage, "ask_name", reply)
     return asked
 
 
-def test_the_groups_count_what_is_found(dialog: HatchPatternsDialog) -> None:
+def test_the_groups_count_what_is_found(dialog: PatternsPage) -> None:
     every = len(bundled_patterns()) + 3  # the drawing's two repeated are not shown
     assert counts(dialog)[ALL] == every == len(names(dialog))
     assert counts(dialog)[MINE] == 2 and counts(dialog)[DRAWN] == 1
-    dialog.groups.setCurrentItem(dialog._rows[MINE])
+    dialog.groups.setCurrentItem(dialog.groups.rows[MINE])
     assert names(dialog) == ["MINE", "MY-MAZE"]
     dialog.search.setText("maze")
     assert names(dialog) == ["MY-MAZE"]
     assert counts(dialog)[ALL] == 3 and counts(dialog)["John Hyslop"] == 2
-    assert dialog.count.text() == f"1 of {every} patterns"
+    assert dialog.count.text() == f"1 of {every}"
     dialog.search.setText("nothing like it")
     assert names(dialog) == [] and not dialog.nothing.isHidden()
     assert not dialog.duplicate_button.isEnabled()
 
 
-def test_it_is_found_by_the_name_autocad_gives_one_like_it(dialog: HatchPatternsDialog) -> None:
+def test_it_is_found_by_the_name_autocad_gives_one_like_it(dialog: PatternsPage) -> None:
     dialog.search.setText("earth")
     assert "GROUND" in names(dialog)
     badges = {
@@ -300,7 +297,13 @@ def test_it_is_found_by_the_name_autocad_gives_one_like_it(dialog: HatchPatterns
     assert dialog.fact["like"].text() == "Like EARTH"
 
 
-def test_only_the_users_can_be_changed(dialog: HatchPatternsDialog) -> None:
+def test_like_which_of_autocad_is_said_when_there_is_one(dialog: PatternsPage) -> None:
+    for name, seen in ((next(iter(LOOKS_LIKE)), True), ("MINE", False)):
+        dialog.gallery.choose(name)
+        assert dialog.facts.isRowVisible(dialog.fact["like"]) is seen
+
+
+def test_only_the_users_can_be_changed(dialog: PatternsPage) -> None:
     for button in (dialog.modify_button, dialog.rename_button, dialog.delete_button):
         assert not button.isEnabled() and "duplicate" in button.toolTip()
     assert dialog.duplicate_button.isEnabled()
@@ -311,10 +314,10 @@ def test_only_the_users_can_be_changed(dialog: HatchPatternsDialog) -> None:
     assert not dialog.rename_button.isEnabled()
     assert dialog.fact["uses"].text() == "Hatches with it: 3"
     # What comes with a later delivery is there, not enabled.
-    assert not dialog.hatch_button.isEnabled() and dialog.hatch_button.toolTip()
+    assert not dialog.hatch_button.isEnabled(), "no drawing to hatch in"
 
 
-def test_it_turns_by_any_angle(dialog: HatchPatternsDialog) -> None:
+def test_it_turns_by_any_angle(dialog: PatternsPage) -> None:
     dialog.angle.lineEdit().setText("22.5")
     assert dialog.picture.angle == pytest.approx(math.radians(22.5))
     dialog.angle.lineEdit().setText("-30")
@@ -333,7 +336,7 @@ def test_it_turns_by_any_angle(dialog: HatchPatternsDialog) -> None:
     assert dialog.picture.angle == pytest.approx(math.radians(45))
 
 
-def test_the_arrows_go_around_the_circle(dialog: HatchPatternsDialog) -> None:
+def test_the_arrows_go_around_the_circle(dialog: PatternsPage) -> None:
     dialog.angle.lineEdit().setText("359.5")
     dialog.angle.stepBy(1)
     assert dialog.angle.lineEdit().text() == "0.5"
@@ -342,7 +345,7 @@ def test_the_arrows_go_around_the_circle(dialog: HatchPatternsDialog) -> None:
 
 
 def test_a_copy_is_kept_as_it_is_seen(
-    dialog: HatchPatternsDialog, shelf: Shelf, monkeypatch: pytest.MonkeyPatch
+    dialog: PatternsPage, shelf: Shelf, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     dialog.gallery.choose("BRICK-RUNNING")
     dialog.turn(30)
@@ -364,9 +367,7 @@ def test_a_copy_is_kept_as_it_is_seen(
     assert chosen(dialog) == "BRICK-RUNNING" and dialog.undo_link.isHidden()
 
 
-def test_a_copy_can_be_left_straight(
-    dialog: HatchPatternsDialog, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_copy_can_be_left_straight(dialog: PatternsPage, monkeypatch: pytest.MonkeyPatch) -> None:
     dialog.gallery.choose("BRICK-RUNNING")
     dialog.turn(30)
     dialog.scale.lineEdit().setText("2")
@@ -377,19 +378,19 @@ def test_a_copy_can_be_left_straight(
 
 
 def test_a_copy_made_from_a_search_is_shown(
-    dialog: HatchPatternsDialog, monkeypatch: pytest.MonkeyPatch
+    dialog: PatternsPage, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     group = bundled("GROUND").group
-    dialog.groups.setCurrentItem(dialog._rows[group])
+    dialog.groups.setCurrentItem(dialog.groups.rows[group])
     dialog.search.setText("earth")
     answer(monkeypatch, "MY-GROUND")
     dialog.duplicate()
-    assert dialog.search.text() == "" and dialog.group() == MINE
+    assert dialog.search.text() == "" and dialog.groups.group() == MINE
     assert chosen(dialog) == "MY-GROUND"
 
 
 def test_one_is_renamed_and_deleted(
-    dialog: HatchPatternsDialog, shelf: Shelf, monkeypatch: pytest.MonkeyPatch
+    dialog: PatternsPage, shelf: Shelf, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     dialog.gallery.choose("MY-MAZE")
     answer(monkeypatch, "TOOTH", "Another")
@@ -403,7 +404,7 @@ def test_one_is_renamed_and_deleted(
         questions.append(question)
         return said
 
-    monkeypatch.setattr(HatchPatternsDialog, "confirm", confirm)
+    monkeypatch.setattr(PatternsPage, "confirm", confirm)
     dialog.delete()
     assert len(shelf.kept) == 1 and "TOOTH" in questions[0]
     said = True
@@ -420,10 +421,10 @@ def test_one_is_renamed_and_deleted(
 
 
 def test_what_is_not_saved_does_not_change(
-    dialog: HatchPatternsDialog, shelf: Shelf, monkeypatch: pytest.MonkeyPatch
+    dialog: PatternsPage, shelf: Shelf, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     warned: list[str] = []
-    monkeypatch.setattr(HatchPatternsDialog, "_warn", lambda _self, text: warned.append(text))
+    monkeypatch.setattr(PatternsPage, "_warn", lambda _self, text: warned.append(text))
     answer(monkeypatch, "SITE")
     shelf.full = True
     dialog.duplicate()
@@ -460,11 +461,11 @@ FILE = """;%UNITS=INCH
 
 
 def test_patterns_are_imported(
-    dialog: HatchPatternsDialog, shelf: Shelf, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    dialog: PatternsPage, shelf: Shelf, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     path = tmp_path / "office.pat"
     path.write_text(FILE)
-    monkeypatch.setattr(HatchPatternsDialog, "ask_import_path", lambda _self: path)
+    monkeypatch.setattr(PatternsPage, "ask_import_path", lambda _self: path)
     inches = True
 
     def run(asks: ImportPatternsDialog) -> int:
@@ -499,12 +500,12 @@ def test_two_that_would_get_the_same_name_do_not(qtbot: QtBot) -> None:
 
 
 def test_a_file_that_is_none_is_told(
-    dialog: HatchPatternsDialog, shelf: Shelf, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    dialog: PatternsPage, shelf: Shelf, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     warned: list[str] = []
-    monkeypatch.setattr(HatchPatternsDialog, "_warn", lambda _self, text: warned.append(text))
+    monkeypatch.setattr(PatternsPage, "_warn", lambda _self, text: warned.append(text))
     path = tmp_path / "none.pat"
-    monkeypatch.setattr(HatchPatternsDialog, "ask_import_path", lambda _self: path)
+    monkeypatch.setattr(PatternsPage, "ask_import_path", lambda _self: path)
     dialog.import_patterns()
     path.write_text("; nothing\n")
     dialog.import_patterns()
@@ -512,10 +513,10 @@ def test_a_file_that_is_none_is_told(
 
 
 def test_patterns_are_exported(
-    dialog: HatchPatternsDialog, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    dialog: PatternsPage, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     path = tmp_path / "out.pat"
-    monkeypatch.setattr(HatchPatternsDialog, "ask_export_path", lambda _self: path)
+    monkeypatch.setattr(PatternsPage, "ask_export_path", lambda _self: path)
     offered: list[list[str]] = []
 
     def run(asks: ExportPatternsDialog) -> int:
@@ -626,15 +627,15 @@ def test_the_command_opens_it_and_keeps_the_users(
     save(PatternLibrary([own()]), path)
     window = MainWindow(patterns_file=path, ui=QuietUi())
     qtbot.addWidget(window)
-    opened: list[HatchPatternsDialog] = []
+    opened: list[HatchManager] = []
 
-    def run(asks: HatchPatternsDialog) -> int:
+    def run(asks: HatchManager) -> int:
         opened.append(asks)
-        asks.gallery.choose("GROUND")
-        asks.duplicate()
+        asks.patterns.gallery.choose("GROUND")
+        asks.patterns.duplicate()
         return 0
 
-    monkeypatch.setattr(manager.HatchPatternsDialog, "exec", run)
+    monkeypatch.setattr(HatchManager, "exec", run)
     answer(monkeypatch, "SOIL")
     assert window.show_hatch_patterns(), "without a drawing"
     assert [p.name for p in load(path).patterns] == ["MINE", "SOIL"]
@@ -651,18 +652,18 @@ def test_without_a_file_they_last_as_the_window(
     qtbot.addWidget(window)
     seen: list[int] = []
 
-    def run(asks: HatchPatternsDialog) -> int:
-        seen.append(len(asks.mine))
-        asks.duplicate()
+    def run(asks: HatchManager) -> int:
+        seen.append(len(asks.patterns.mine))
+        asks.patterns.duplicate()
         return 0
 
-    monkeypatch.setattr(manager.HatchPatternsDialog, "exec", run)
+    monkeypatch.setattr(HatchManager, "exec", run)
     answer(monkeypatch, "SOIL")
     window.show_hatch_patterns()
     window.show_hatch_patterns()
     assert seen == [0, 1]
 
 
-def test_no_button_closes_it_with_enter(dialog: HatchPatternsDialog) -> None:
+def test_no_button_closes_it_with_enter(dialog: PatternsPage) -> None:
     """Enter in the search is not a button's."""
     assert not any(b.autoDefault() or b.isDefault() for b in dialog.findChildren(QPushButton))

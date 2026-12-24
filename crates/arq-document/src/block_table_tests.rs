@@ -4,9 +4,12 @@ use arq_geometry::{Line as Segment, Transform2, Vector2};
 use super::*;
 use crate::block_data::{BlockData, Currency, Money};
 use crate::block_table::{BlockColumn, BlockGrouping, BlockOrder, Costless};
+use crate::cell_text::NumberFormat;
 use crate::change::Change;
-use crate::entity::PlanGeometry;
+use crate::entity::{Color, PlanGeometry};
 use crate::table_edit::{MergeHow, TableEdit};
+use crate::table_format::CellFormat;
+use crate::table_lists::CellList;
 
 fn p(x: f64, y: f64) -> Point2 {
     Point2::new(x, y).unwrap()
@@ -473,6 +476,13 @@ fn a_cell_from_a_block_is_not_written_in() {
     let cell = doc.table_cell(id, 4, 7).unwrap();
     assert_eq!(cell.hold, Some(crate::CellHold::Tied));
     assert_eq!(doc.table_cell(id, 0, 0).unwrap().hold, None);
+    // Nor does it take a list; the headings do.
+    let was = says(&doc, id);
+    let dot = CellList::Mark("•".to_owned());
+    let list = TableEdit::List([1, 0, 4, 7], dot);
+    change(&mut doc, |d| assert!(d.edit_table(id, &list).unwrap()));
+    let now = says(&doc, id);
+    assert!(now[1].contains("•\tcost") && now[4] == was[4], "{now:?}");
     let error = doc.set_table_cells(id, &[(4, 7, "1".to_owned())], false);
     assert!(
         error
@@ -1090,4 +1100,227 @@ fn only_the_user_s_rows_of_a_table_of_blocks_are_merged() {
     assert!(doc.edit_table(id, &apart).unwrap());
     let merged = doc.table_grid(id).unwrap().merged;
     assert!(!merged.contains(&[row + 1, 3, row + 1, 6]));
+}
+
+#[test]
+fn how_cells_look_stays_as_the_table_follows_its_blocks() {
+    let mut doc = drawing();
+    let id = add(&mut doc, budget());
+    let height = doc.table_cell(id, 4, 4).unwrap().height;
+    let format = |doc: &mut Document, cells, format| {
+        change(doc, |doc| {
+            doc.edit_table(id, &TableEdit::Format(cells, format))
+                .unwrap();
+        });
+    };
+    let row = row_of(&doc, id, "<Door-80>");
+    let amount = [row, 8, row, 8];
+    let bold = CellFormat::Emphasis {
+        bold: Some(true),
+        italic: None,
+        underline: None,
+    };
+    // The first of the blocks' rows, whose height was once the table's.
+    format(&mut doc, [row, 0, row, 8], CellFormat::Height(2.0 * height));
+    format(&mut doc, amount, bold);
+    format(&mut doc, amount, CellFormat::Fill(Some(Color::Index(2))));
+    let before = doc.table_cell(id, row, 8).unwrap();
+    change(&mut doc, |doc| {
+        place(doc, "Door-80", 1);
+    });
+    let cell = doc.table_cell(id, row, 8).unwrap();
+    assert_ne!(cell.text, before.text);
+    assert_eq!(cell.height, 2.0 * height);
+    assert!(cell.emphasis.bold);
+    assert_eq!(cell.fill, Some(Color::Index(2)));
+    let window = row_of(&doc, id, "<Window>");
+    assert_eq!(doc.table_cell(id, window, 4).unwrap().height, height);
+
+    // Clear leaves each datum where its column has it.
+    let alignment = cell.alignment;
+    assert_ne!(alignment, doc.table_cell(id, 1, 8).unwrap().alignment);
+    format(&mut doc, amount, CellFormat::Clear);
+    let cell = doc.table_cell(id, row, 8).unwrap();
+    assert_eq!((cell.alignment, cell.fill), (alignment, None));
+    assert!(!cell.emphasis.bold);
+
+    // Their look goes to others and comes from them, but for where each datum
+    // goes; what they say is only copied from them.
+    let title = Box::new(doc.copy_table_cells(id, [0, 0, 0, 8]).unwrap());
+    change(&mut doc, |doc| {
+        doc.edit_table(id, &TableEdit::Paint(amount, title))
+            .unwrap();
+    });
+    assert_eq!(doc.table_cell(id, row, 8).unwrap().alignment, alignment);
+    let clip = doc.copy_table_cells(id, amount).unwrap();
+    assert_eq!(clip.text(), cell.text);
+    let on = |cells| TableEdit::Paste(cells, Box::new(clip.clone()));
+    let sort = TableEdit::Sort {
+        cells: amount,
+        descending: false,
+    };
+    for each in [
+        on([window, 8, window, 8]),
+        TableEdit::Fill(amount, [window, 8, window, 8]),
+        sort,
+    ] {
+        let error = doc.edit_table(id, &each).unwrap_err().to_string();
+        assert!(error.contains("come from the blocks"), "{error}");
+    }
+    // Under them it is a row of the user's own, and stays as they change.
+    let last = doc.table_grid(id).unwrap().rows.len() - 1;
+    let below = |doc: &Document| {
+        let rows = doc.table_grid(id).unwrap().rows.len() - 1;
+        (rows, doc.table_cell(id, rows - 1, 0).unwrap().text)
+    };
+    let own = format!("{}\nnote", doc.table_cell(id, last - 1, 0).unwrap().text);
+    let own = Box::new(crate::CellClip::from_text(&own).unwrap());
+    change(&mut doc, |doc| {
+        doc.edit_table(id, &TableEdit::Paste([last - 1, 0, last - 1, 0], own))
+            .unwrap();
+    });
+    assert_eq!(below(&doc), (last + 1, "note".to_owned()));
+
+    // Their numbers are written as the blocks' money is.
+    let numbers = CellFormat::Number(Some(NumberFormat::default()));
+    for each in [numbers.clone(), CellFormat::Decimals(1)] {
+        let error = doc
+            .edit_table(id, &TableEdit::Format([0, 0, row, 8], each))
+            .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("come from the blocks of the drawing"),
+            "{error}"
+        );
+    }
+    let last = doc.table(id).unwrap().rows.len();
+    let add_row = TableEdit::InsertRows {
+        row: last - 1,
+        count: 1,
+        after: true,
+    };
+    doc.edit_table(id, &add_row).unwrap();
+    doc.edit_table(id, &TableEdit::Format([last, 0, last, 8], numbers))
+        .unwrap();
+    assert!(doc.table_cell(id, last, 8).unwrap().number.is_some());
+}
+
+#[test]
+fn formulas_of_the_user_follow_the_rows_and_the_amounts_of_the_blocks() {
+    let mut doc = drawing();
+    let id = add(&mut doc, budget());
+    let last = doc.table(id).unwrap().rows.len();
+    let row = row_of(&doc, id, "<Door-80>");
+    let door = |row: usize| format!("I{}", row + 1);
+    change(&mut doc, |doc| {
+        let texts = [
+            (last, 4, "Tax".to_owned()),
+            (last, 8, format!("=I{last}*0.18")),
+        ];
+        doc.set_table_cells(id, &texts, true).unwrap();
+        let own = TableEdit::InsertRows {
+            row,
+            count: 1,
+            after: true,
+        };
+        doc.edit_table(id, &own).unwrap();
+        let texts = [(row + 1, 8, format!("={}*2", door(row)))];
+        doc.set_table_cells(id, &texts, false).unwrap();
+    });
+    let shown = |doc: &Document, text: &str| {
+        let row = row_of(doc, id, text);
+        doc.table_cell(id, row, 8).unwrap()
+    };
+    let typed = |doc: &Document, row: usize| doc.table_cell(id, row, 8).unwrap().text;
+    let total: f64 = shown(&doc, "Total").text[2..]
+        .replace(',', "")
+        .parse()
+        .unwrap();
+    let tax: f64 = shown(&doc, "Tax").shown.parse().unwrap();
+    assert!((tax - total * 0.18).abs() < 1e-6, "{tax} of {total}");
+    assert_eq!(typed(&doc, last + 1), format!("=I{}*0.18", last + 1));
+
+    // A new block's row goes in over them, in the same change.
+    let mut done = change(&mut doc, |doc| {
+        place(doc, "Door-80", 3);
+        doc.set_block_data("Tree", &data("A1", "Joinery", "Doors", "", "10"))
+            .unwrap();
+    });
+    let row = row_of(&doc, id, "<Door-80>");
+    assert_eq!(typed(&doc, row + 1), format!("={}*2", door(row)));
+    let now: f64 = shown(&doc, "Total").text[2..]
+        .replace(',', "")
+        .parse()
+        .unwrap();
+    assert!(now > total);
+    let tax: f64 = shown(&doc, "Tax").shown.parse().unwrap();
+    assert!((tax - now * 0.18).abs() < 1e-6, "{tax} of {now}");
+    // Undone, all as it was.
+    doc.undo_change(&mut done).unwrap();
+    let tax: f64 = shown(&doc, "Tax").shown.parse().unwrap();
+    assert!((tax - total * 0.18).abs() < 1e-6);
+
+    // One in its title stays while the table is laid again.
+    let write = |doc: &mut Document, text: &str| {
+        change(doc, |doc| {
+            let texts = [(0, 0, text.to_owned())];
+            doc.set_table_cells(id, &texts, false).unwrap();
+        });
+    };
+    write(&mut doc, "=1+1");
+    change(&mut doc, |doc| {
+        place(doc, "Door-80", 1);
+    });
+    assert_eq!(doc.table_cell(id, 0, 0).unwrap().text, "=1+1");
+    assert_eq!(doc.block_table(id).unwrap().title, "2");
+    let mut config = doc.block_table(id).unwrap();
+    config.title = "Mine".to_owned();
+    doc.set_block_table(id, &config).unwrap();
+    assert_eq!(doc.table_cell(id, 0, 0).unwrap().text, "Mine");
+    // So does one in a heading.
+    let heading = |doc: &Document| doc.table_cell(id, 1, 1).unwrap().text;
+    config.columns[1].heading = "2".to_owned();
+    doc.set_block_table(id, &config).unwrap();
+    doc.set_table_cells(id, &[(1, 1, "=4/2".to_owned())], false)
+        .unwrap();
+    change(&mut doc, |doc| {
+        place(doc, "Door-80", 1);
+    });
+    assert_eq!(heading(&doc), "=4/2");
+    // Nothing is added up where the blocks write, and a total under them is
+    // the user's row.
+    let sum = |row: usize, last: usize| {
+        TableEdit::Total([row, 8, last, 8], crate::formula::CellFunction::Sum)
+    };
+    let end = doc.table(id).unwrap().rows.len() - 1;
+    change(&mut doc, |doc| {
+        doc.set_block_data("Door-80", &data("P1", "Joinery", "Doors", "", ""))
+            .unwrap();
+    });
+    let row = row_of(&doc, id, "<Door-80>");
+    let empty = (0..9).find(|column| {
+        let cell = doc.table_cell(id, row, *column).unwrap();
+        let beside = doc.table_numbers_beside(id, row, *column).unwrap();
+        *column != 2 && cell.shown.is_empty() && beside.is_some()
+    });
+    let at = empty.expect("a door with no price");
+    let total = TableEdit::Total([row, at, row, at], crate::formula::CellFunction::Sum);
+    let error = doc.edit_table(id, &total).unwrap_err().to_string();
+    assert!(error.contains("blocks"), "{error}");
+    doc.edit_table(id, &sum(row, end)).unwrap();
+    assert_eq!(
+        typed(&doc, end + 1),
+        format!("=SUM(I{}:I{})", row + 1, end + 1)
+    );
+    change(&mut doc, |doc| {
+        place(doc, "Door-80", 1);
+    });
+    assert!(typed(&doc, end + 1).starts_with("=SUM("));
+    // Its columns moved, each formula names its own.
+    config.columns.rotate_right(1);
+    doc.set_block_table(id, &config).unwrap();
+    let row = row_of(&doc, id, "Tax");
+    let cell = doc.table_cell(id, row, 0).unwrap();
+    assert!(cell.text.starts_with("=A"), "{}", cell.text);
 }

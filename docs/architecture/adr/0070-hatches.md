@@ -112,6 +112,9 @@ itself.
     since a pattern has only straight lines. A line whose slope does not
     repeat on the tile is turned to the nearest that does, and the dialog
     says by how much.
+- **It becomes the Hatch manager** (maintainer, 2026-12-24), with three
+  pages: Solids, Gradients and Patterns. The first two list the usual colors
+  and AutoCAD's nine gradients, and keep the user's own under a name.
 - **Import and Export** read and write `.pat` files, AutoCAD's own format,
   so that the user's patterns go to AutoCAD and ProgeCAD and come from them.
   A file is checked first: each wrong line is told, with its number.
@@ -154,18 +157,44 @@ default; the boundary keeps the snaps it has today.
 - **HATCH** (`SOMBREADO`, alias `H`) opens the contextual tab *Hatch
   Creation* while it runs. The hatch is previewed on the area under the
   cursor, and every change of the tab is seen at once.
-- **The groups:** Boundaries (Pick Points, Select, Remove), Pattern (a
-  gallery with every pattern of D1 and D2, and the way to the manager),
-  Properties (type, color, background, transparency, angle, scale, layer),
-  Origin, Options (Associative, Match, gap tolerance, separate hatches,
-  islands) and Close. Small icons have no text (ADR 0067).
+- **The groups,** from the mockup approved on 2026-12-24: Boundaries (Pick
+  Points, Select, Remove), the kind and its gallery, Properties, Origin,
+  Islands, Options (Associative, Match, gap tolerance, separate hatches) and
+  Close. Small icons have no text (ADR 0067).
+- **The kinds, in this order:** Solid, Gradient, Pattern. The gallery shows
+  what the chosen one has: colors, gradients, or every pattern of D1 and D2.
+  A gear opens the manager. The icons of Properties are those of the kind
+  too: its color, its two colors, or the color of the lines and the one
+  behind them.
+- **Properties:** color, background, transparency, angle, scale and layer.
+  Colors are chosen in the selector of ADR 0071.
+- **The background's transparency** is its own, apart from the lines'
+  (maintainer, 2026-12-24). A DWG has only one for the whole hatch, so ours
+  is in extended data of our own: other programs keep it and draw the
+  background as transparent as the lines.
+- **Islands,** as AutoCAD's: Normal, Outer and Ignore; whether texts are left
+  clear, on by default; fill an island or leave it empty again with a click;
+  and mark in blue what stays empty, which is only a help.
+- **Where a pattern starts:** the drawing's 0,0, a corner or the middle of
+  the area, or a point picked.
+- **The scale a pattern starts with** is 1 when its sizes are the real ones
+  (0.001 in a drawing in metres, as our patterns are in millimetres), and
+  otherwise the one that gives it the size it has on paper, taken from the
+  current dimension style: the drawing's scale is that of its texts.
+- **When it is not told at its scale,** because its lines are so close that
+  it looks solid or none of them falls in the area, a round scale that fits
+  is offered. One of real sizes is only offered the real one.
+- **What is out of the view counts:** the area is looked for in the view, as
+  AutoCAD does, then farther; and a column inside it that is not seen is an
+  island too.
+- **The total** is said while hatching: areas, islands and square metres.
 - **-HATCH** asks the same on the command line. The last values stay for the
   next hatch, under AutoCAD's names (HPNAME, HPSCALE, HPANG, HPASSOC…).
 - **Too many strokes:** when the scale is too small for the area, HATCH says
   so and offers a scale that fits, instead of making it.
 - **The boundary** is found by BOUNDARY's finder, islands included, and with
-  its limits: objects with ellipses or splines are taken when they are
-  closed, not split at crossings.
+  more objects: an ellipse or a spline goes by its chords, 128 a turn, and a
+  whole ellipse stays one; a block bounds by what it draws.
 - **GRADIENT** opens the same tab with its gradient colors.
 - The tab is a mockup on the canvas first.
 
@@ -261,14 +290,195 @@ takes it back:
   repeated, as the opposite sides of the tile, is there once. A curve becomes
   8, 16 or 32 lines for a whole circle. 2000 families at most.
 
+## As built: delivery 3
+
+3a (2026-12-24), patterns and solid fills:
+
+- **What a hatch draws** is its fill, not its boundary, as in AutoCAD. The
+  boundary is still there: it is picked, snapped to, highlighted, and TRIM
+  and EXTEND cut against it.
+- **`Shape`** gains three: `Fill` and `Pattern`, the area with its islands
+  (and the families of lines), and `Edge`, a piece of the boundary, which no
+  renderer draws. A solid's triangles are made once and kept.
+- **Order:** the fills; the solids' outlines, a pixel wide, so that a narrow
+  one never vanishes; the tones; the patterns' strokes; everything else.
+- **Too fine,** decided for each half a doubling of the zoom, the same on the
+  CPU and the GPU: a pattern keeps its strokes while they ink two fifths of
+  the area at most and are one in twenty pixels at most. Past it, the
+  families that ink most give way first to a tone as dark as they were, and
+  those that ink alike go together: a grid is never seen as lines one way.
+  Tried on ARES's sample drawings.
+- **On the GPU** the patterns are apart from the drawing: the view and half
+  of it on each side, made again past it or at another level of zoom.
+- **Lineweights** are those of the hatch; its linetype is not used.
+- **Picking:** any other object under the cursor goes before a hatch, even
+  one drawn under it.
+- **In blocks,** a pattern goes with its reference, also with different
+  scales in X and Y, which the codec's own rule gets wrong.
+- **Still by their boundary:** a hatch whose file keeps no lines, MPOLYGON,
+  and every hatch in a 3D view.
+- **Measured** on the development machine: 100,000 objects without hatches,
+  the same as before (0.96 to 1.04 on the CPU and the GPU). 900 hatches side
+  by side: 1.7 ms a frame from far, 3.0 ms with their strokes on the CPU,
+  0.75 ms on the GPU, and some 11 ms when the patterns are made again. Real
+  drawings on the CPU, 0.95 to 1.25 of what they took without their hatches.
+- **On the reference machine**
+  ([report](../../testing/reference-machine/2026-12-24/hatches.txt)), without
+  hatches the GPU takes the same, and the CPU 1.01 to 1.05, within the
+  spread. 900 hatches: the GPU keeps its 60 frames a second, with two frames'
+  time when the patterns are made again; the CPU takes 20 ms a frame with
+  their strokes.
+- **Not checked yet:** the same drawing side by side with AutoCAD or
+  ProgeCAD.
+
+3b (2026-12-24), gradients and background color:
+
+- **The nine gradients** are five figures (linear, cylinder, spherical,
+  hemispherical, curved), and four of them with their colors changed over.
+  Each gives a shade, from the first color to the second, at every point of
+  the box around the area, turned as the gradient is. How they run was
+  measured on the picture of the gradient dialog in BricsCAD's help; the
+  formulas are ours (`hatch_gradient.rs`).
+- **Drawn** as triangles with a color at each corner, cut until the color
+  strays two of its 255 steps at most, and fewer when it is seen small; with
+  an outline a pixel wide, as a solid's. `Shape` gains `Gradient`, which has
+  its two colors: a gradient does not take the color of its hatch.
+- **Colors** are kept in the file, both, also in one of a single color. One
+  without any is drawn as a solid.
+- **Shifted** ("not centered" in the dialog): the figure is moved half way to
+  the upper left corner. That is our reading of what the format says; the
+  amount is still to be compared with AutoCAD.
+- **Mirrored,** a figure with a top keeps it where the mirror takes it, in a
+  block, by MIRROR and by EXPLODE; the codec turned it upside down.
+- **Background color** is read from the hatch's extended data
+  (`HATCHBACKGROUNDCOLOR`): RGB, an index, ByLayer or ByBlock. It is a solid
+  fill of its own under the pattern, so such a hatch is picked anywhere on
+  it. MATCHPROP gives it with the pattern.
+- **Measured** on the development machine: without gradients, the same as
+  before. 900 gradients side by side, on the CPU 12.9 ms a frame from far and
+  11.3 ms filling the view; on the GPU 0.8 ms. ARES's gas station, with 457
+  gradients, from 17 to 32 ms on the CPU where they fill the view.
+- **Not checked yet:** as 3a; and no sample drawing has a background color.
+
+4b (2026-12-24), the ribbon tab:
+
+- **The tab** is there while HATCH or GRADIENT runs, and the one that was in
+  front comes back after it. Its buttons answer the command's prompts, so the
+  command line does and says the same. In a workspace without the ribbon the
+  hatch is still seen in the drawing, and the prompts ask the rest.
+- **What each one has** is shown five at a time (three in a narrow window),
+  with the rest a row before or after, and all of it in a panel with groups
+  and a search. For a solid that button opens the color selector.
+- **Seen before it is made:** the core draws the picture of the areas picked
+  and of the one under the cursor (`CadView.hatch_preview`), the same strokes
+  the hatch will have; their outlines go over it, dashed for the one under
+  the cursor. What takes more than 50 ms waits for the cursor to rest.
+- **No object snap** takes the click that picks an area; the one that picks
+  the origin has them.
+- **The scale's question** of the command line is a note over the drawing
+  here, with a button that uses the scale offered; nothing is asked at the
+  end.
+- **Home › Draw** gains Hatch, with Gradient and Boundary under it.
+- **Not there yet:** Associative comes with D6, *Hatch Editor* with D5.
+- **Measured** on the development machine, in a view of 1614 x 680 full of
+  hatch: moving the cursor takes 1.2 to 2.2 ms more than during LINE, on the
+  CPU and on the GPU; the picture is made again in 1 to 9 ms. Start-up: 1.4 ms
+  for the tab's buttons; the rest is read with the first hatch.
+- **Not checked yet:** the reference machine.
+
+4c (2026-12-24), the Hatch Manager:
+
+- **Three pages**, Solids, Gradients and Patterns, each with its groups, its
+  search and the one chosen beside them. It opens at the page of the hatch
+  being made, with what that hatch has; without a hatch, at the patterns.
+- **A page changes a copy.** The hatch being made takes what is chosen only
+  with *Use in the hatch*; without one, the same button starts HATCH with it.
+- **The user's own** colors and gradients are saved under a name, changed,
+  deleted and brought back, and go to another computer in a file. They are
+  kept in `hatch_fills.json`, in the user's folder: whole or not at all, what
+  is wrong in it left out and the file kept aside. A bundled one's name is
+  not for them. A color is an index or an RGB, as ADR 0071 D4 says, and an
+  angle is in radians.
+- **They are everywhere a color is chosen for a hatch:** in the tab's strip,
+  its panel, with a group *Mine*, and its lists of colors; and in the color
+  selector, as a third book (ADR 0071 D3).
+- **In the panel of colors**, *More colors…* opens the color selector: the
+  strip's button opens the panel for the three kinds now.
+
+## As built: delivery 5
+
+**First part (2026-12-24): the look of a hatch.**
+
+- **`Document::change_hatch`** gives a hatch the parts of a look that are
+  named: fill, islands, origin, background, color, layer, transparency. All
+  else stays as the file had it, its boundary first. A hatch that is so
+  already is not touched, and makes no undo step.
+- **HATCHEDIT** (`HE`, Spanish EDITSOMB) takes the hatches selected or asks
+  for one; a double click does the same. With the ribbon they stay selected
+  and the tab opens; without it, and with -HATCHEDIT, the command line asks
+  what to change until Enter, with HATCH's own questions.
+- **The Hatch Editor** is HATCH's tab under another name, while everything
+  selected is a hatch and it was not selected for a command. Each change is
+  made at once, in one undo step; all that is typed in a field is one step.
+- **Several hatches** are shown as the first of them. What is changed is
+  given to all, and each keeps the rest of what it has.
+- **A command that runs while the tab is open** ends when a button of the tab
+  changes something: two would be changing the drawing.
+- **A pattern read back from a hatch** is taken for the one of its name, ours
+  or the user's, only if it draws the same; if not, the hatch keeps its own.
+- **Cost:** selecting a hatch takes 19 ms on the development machine, 16
+  before; each change, 3 ms, and 5 while typing. Not measured yet on the
+  reference machine.
+
+**Second part (2026-12-24): what a hatch fills, and EXPLODE.**
+
+- **`Document::areas_of_hatch`** reads the boundary of a hatch as the areas
+  HATCH finds, so the same clicks change it. **`change_hatch_area`** gives it
+  others. A loop that stays is written as the file had it, with its ellipses
+  and splines; and so are those that bound nothing: the ones the style of the
+  islands passes over, and those that are there twice, as in drawings of
+  other programs.
+- **Two loops are one by their shape,** not by their corners: the file and
+  the search among the drawing's objects may split them at other points.
+- **Pick Points, Remove and One Island** change the hatch at each click, in
+  one undo step, until Enter; Undo takes back the last click, while it is the
+  drawing's last step. Select Objects adds closed ones. The area under the
+  cursor is seen first, as in HATCH. A hatch is left with one area at least.
+- **They are for a single hatch.** With several selected, only what is of all
+  can be used: their look, Separate Hatches and Recreate Boundary.
+- **Texts and gap tolerance** count for the areas added from then on; those
+  the hatch has are not looked for again.
+- **A hatch whose areas change is no longer associative**, if it was: it does
+  not know the new objects until delivery 6.
+- **Separate Hatches** makes one for each area, all alike.
+- **Recreate Boundary** draws it on the current layer, as polylines or as
+  regions, asked as AutoCAD does. A whole ellipse is an ellipse, and a loop
+  with pieces of ellipses or splines is drawn curve by curve; none of these
+  can be a region yet.
+- **EXPLODE** makes lines and points with the hatch's layer, color, linetype,
+  lineweight and transparency. The color behind the pattern is lost. Solids
+  and gradients are left, and it is said. More than 100,000 strokes are
+  refused, and nothing changes.
+- **What is refused:** a hatch out of the plan, and an area at another height
+  than the hatch.
+- **Checked** with the first 150 hatches of each sample drawing at hand, 500
+  in all: given back their own areas, none changes; split, the areas add up
+  to the same; every pattern explodes.
+- **Cost** on the development machine: adding an area and undoing it, 6 ms; a
+  parquet exploded into 557 lines, 10 ms. Not measured yet on the reference
+  machine.
+
 1. **The patterns and the generator:** the `.pat` reader and writer, the
    bundled file, the generator in `arq-geometry`.
 2. **The manager** and its dialog to make patterns (D2), from the approved
    mockup. In two if it comes out large: by lines, then from a drawing.
 3. **Hatches of a drawing seen whole** (D3): 3a patterns and solid fills;
    3b gradients and background color.
-4. **HATCH**: 4a the command line; 4b the ribbon tab, from its mockup.
-5. **Changing a hatch** (D5), EXPLODE, and the palettes' tool.
+4. **HATCH**: 4a the command line; 4b the ribbon tab, from its mockup; 4c the
+   manager's pages of solids and gradients.
+5. **Changing a hatch** (D5): 5a its look, in the tab and by HATCHEDIT; 5b
+   its boundaries, made again and changed, and EXPLODE; 5c Properties and the
+   palettes' tool.
 6. **Associative** (D6).
 
 While the maintainer looks at a mockup, a delivery that does not need it may

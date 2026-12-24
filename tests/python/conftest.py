@@ -65,9 +65,11 @@ def _no_modal_dialogs(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(autouse=True)
 def _no_windows_left(_isolated_settings: None) -> Iterator[None]:
     """Destroys the windows a test leaves: pytest-qt only closes them, and
-    every live widget is restyled again by each later theme change."""
+    every live widget is restyled again by each later theme change. The
+    pointer goes away too: a list that opens under it would take it."""
     yield
     from PySide6.QtCore import QCoreApplication, QEvent
+    from PySide6.QtGui import QCursor
     from PySide6.QtWidgets import QApplication
 
     if QApplication.instance() is None:
@@ -75,6 +77,7 @@ def _no_windows_left(_isolated_settings: None) -> Iterator[None]:
     for widget in QApplication.topLevelWidgets():
         widget.deleteLater()
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    QCursor.setPos(0, 0)
 
 
 @pytest.fixture

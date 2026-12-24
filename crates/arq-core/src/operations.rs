@@ -10,9 +10,10 @@ use std::collections::BTreeMap;
 use arq_document::{
     AngularDimensionSpec, BlockData, BlockDefinition, BlockObjects, BlockTable, BlockTableSpec,
     BoundaryKind, ChainedDimensionSpec, ChangeSet, ClashChoice, Color, Combined, Currencies,
-    DimensionProperty, DimensionSpec, Document, DocumentError, Entity, EntityId, Extruded, LayerId,
-    LinetypeDefinition, MarkWith, MatchSettings, PlanGeometry, PolylineStyle, RadialDimensionSpec,
-    Regions, Revolved, TableEdit, TableSpec, Units, ValueChange, ValueList,
+    DimensionProperty, DimensionSpec, Document, DocumentError, Entity, EntityId, Extruded,
+    FoundArea, HatchLook, HatchParts, LayerId, LinetypeDefinition, MarkWith, MatchSettings,
+    PlanGeometry, PolylineStyle, RadialDimensionSpec, Regions, Revolved, TableEdit, TableSpec,
+    Units, ValueChange, ValueList,
 };
 use arq_geometry::{
     Arc, Chain, Circle, CrossingArea, Ellipse, Geometry2, GeometryError, JoinPath, Line, Point2,
@@ -1154,6 +1155,72 @@ impl CadDocument {
         Ok((made, rejected, changes))
     }
 
+    /// HATCH (ADR 0070 D4): `areas` filled as `look` says, all one hatch or
+    /// one each when `separate`; one undo step.
+    pub fn add_hatches(
+        &mut self,
+        areas: &[FoundArea],
+        look: &HatchLook,
+        separate: bool,
+    ) -> CadResult<(Vec<EntityId>, ChangeSet)> {
+        self.transact("HATCH", |doc| Ok(doc.add_hatches(areas, look, separate)?))
+    }
+
+    /// HATCHEDIT (ADR 0070 D5): gives each hatch the `parts` of its look,
+    /// all in one undo step, or in none when nothing changes. All or none
+    /// are changed.
+    pub fn change_hatches(
+        &mut self,
+        changes: &[(EntityId, HatchLook)],
+        parts: HatchParts,
+    ) -> CadResult<ChangeSet> {
+        let ids: Vec<EntityId> = changes.iter().map(|(id, _)| *id).collect();
+        self.edit_entities("HATCHEDIT", &ids, |doc, entity| {
+            let look = changes.iter().find(|(id, _)| *id == entity.id());
+            let (id, look) = look.expect("one of those asked for");
+            doc.change_hatch(*id, look, parts)?;
+            Ok(())
+        })
+    }
+
+    /// HATCHEDIT: hatch `id` fills `areas` from now on; one undo step, or
+    /// none when it does already.
+    pub fn change_hatch_area(&mut self, id: EntityId, areas: &[FoundArea]) -> CadResult<ChangeSet> {
+        self.edit_entities("HATCHEDIT", &[id], |doc, _| {
+            doc.change_hatch_area(id, areas)?;
+            Ok(())
+        })
+    }
+
+    /// HATCHEDIT's Separate Hatches: each of `ids` split into one for each
+    /// area it fills; the new ones, in one undo step, or none.
+    pub fn separate_hatches(&mut self, ids: &[EntityId]) -> CadResult<(Vec<EntityId>, ChangeSet)> {
+        let mut made = Vec::new();
+        let changes = self.edit_entities("HATCHEDIT", ids, |doc, entity| {
+            made.extend(doc.separate_hatch(entity.id())?);
+            Ok(())
+        })?;
+        Ok((made, changes))
+    }
+
+    /// HATCHEDIT's Recreate Boundary: that of each of `ids` as objects, a
+    /// `kind` for each loop, on the current layer; one undo step. All or
+    /// none are made.
+    pub fn make_hatch_boundaries(
+        &mut self,
+        ids: &[EntityId],
+        kind: BoundaryKind,
+    ) -> CadResult<(Vec<EntityId>, ChangeSet)> {
+        let ids = distinct(ids);
+        self.transact("HATCHEDIT", |doc| {
+            let mut made = Vec::new();
+            for id in ids {
+                made.extend(doc.make_hatch_boundary(id, kind)?);
+            }
+            Ok(made)
+        })
+    }
+
     /// Sets DELOBJ: whether REGION and EXTRUDE erase the objects they are
     /// made from; one undo step.
     pub fn set_delete_objects(&mut self, delete: bool) -> CadResult<ChangeSet> {
@@ -1495,7 +1562,8 @@ impl CadDocument {
     }
 
     /// Explodes selected block references into their transformed contents,
-    /// and dimensions and tables into what they draw.
+    /// dimensions and tables into what they draw, and hatches into the
+    /// lines and points of their patterns.
     pub fn explode_entities(&mut self, ids: &[EntityId]) -> CadResult<(Vec<EntityId>, ChangeSet)> {
         let ids = distinct(ids);
         self.transact("EXPLODE", |doc| {
@@ -1507,6 +1575,8 @@ impl CadDocument {
                     created.extend(doc.explode_dimension(id)?);
                 } else if entity.kind() == "ACAD_TABLE" {
                     created.extend(doc.explode_table(id)?);
+                } else if entity.kind() == "HATCH" {
+                    created.extend(doc.explode_hatch(id)?);
                 } else {
                     created.extend(doc.explode_insert(id)?);
                 }
@@ -1749,6 +1819,34 @@ impl CadDocument {
             doc.edit_table(id, edit)?;
             Ok(())
         })
+    }
+
+    /// Moves grip `index` of table `id` to `point`: a column's width, a row's
+    /// height, or the table's size (ADR 0069 D5); one GRIP step.
+    pub fn set_table_grip(
+        &mut self,
+        id: EntityId,
+        index: usize,
+        point: Point2,
+    ) -> CadResult<ChangeSet> {
+        self.edit_entities("GRIP", &[id], |doc, _| {
+            doc.set_table_grip(id, index, point)?;
+            Ok(())
+        })
+    }
+
+    /// The lines table `id` would have with grip `index` at `point`, for the
+    /// grip's preview; changes nothing.
+    pub fn table_grip_preview(
+        &self,
+        id: EntityId,
+        index: usize,
+        point: Point2,
+    ) -> CadResult<Vec<[Point2; 2]>> {
+        let doc = self.document();
+        let entity = doc.entity(id).ok_or(CadError::EntityNotFound(id))?;
+        check_unlocked(doc, &entity)?;
+        Ok(doc.table_grip_lines(id, index, point)?)
     }
 
     /// Makes a table from the drawing's blocks, which follows them from then
@@ -2351,14 +2449,7 @@ fn edge_curves(doc: &Document, target: EntityId, edges: Option<&[EntityId]>) -> 
                 .is_some_and(|e| !matches!(e.kind(), "TEXT" | "MTEXT" | "ATTRIB" | "ATTDEF"))
         })
         .flat_map(|id| doc.drawing(id).unwrap_or_default())
-        .filter_map(|item| match item.shape {
-            arq_document::Shape::Line(l) => Some(Geometry2::Line(l)),
-            arq_document::Shape::Arc(a) => Some(Geometry2::Arc(a)),
-            arq_document::Shape::Circle(c) => Some(Geometry2::Circle(c)),
-            arq_document::Shape::Ellipse(e) => Some(Geometry2::Ellipse(e)),
-            arq_document::Shape::Spline(s) => Some(Geometry2::Spline(s)),
-            _ => None,
-        })
+        .filter_map(|item| item.shape.curve())
         .collect()
 }
 

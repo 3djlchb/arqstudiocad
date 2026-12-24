@@ -4,13 +4,14 @@ Open Recent and the start page."""
 
 import os
 import time
+from collections.abc import Iterator
 from pathlib import Path, PureWindowsPath
 
 import pytest
 from PySide6.QtCore import QDateTime, QLocale, QPoint, QSettings, Qt, QTime
 from PySide6.QtGui import QColor, QGuiApplication
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QToolButton
+from PySide6.QtWidgets import QApplication, QToolButton
 from pytestqt.qtbot import QtBot
 from test_dwg_preview import LaterWorker, dwg, picture
 from ui_fakes import QuietUi
@@ -40,7 +41,15 @@ from arqstudiocad.ui.recent_menu import (
     RECENT_PINNED_SETTING,
     RecentFilesMenu,
 )
+from arqstudiocad.ui.theme import apply_theme
 from arqstudiocad.workspaces import QUICK_ACCESS_TOOLBAR, RECENT_FILES_BUTTON, builtin_workspaces
+
+
+@pytest.fixture(autouse=True)
+def _dark_again(qapp: QApplication) -> Iterator[None]:
+    """The application's theme back as it was after a test."""
+    yield
+    apply_theme(qapp, "dark")
 
 
 def settings_at(tmp_path: Path) -> QSettings:

@@ -1,4 +1,7 @@
-"""The commands of the hatches (ADR 0070)."""
+"""The commands of the hatches (ADR 0070): the manager of their patterns,
+HATCH and HATCHEDIT, whose modules, :mod:`arqstudiocad.commands.hatch` and
+:mod:`arqstudiocad.commands.hatch_editing`, are read when they first run:
+start-up does without them and the patterns."""
 
 from collections.abc import Generator
 from dataclasses import replace
@@ -18,26 +21,82 @@ from arqstudiocad.events import Drag
 from arqstudiocad.i18n import tr
 
 if TYPE_CHECKING:
+    from arqstudiocad.hatch_settings import Filling
     from arqstudiocad.pattern_drafts import PatternDraft
 
 
+def hatch(ctx: CommandContext) -> CommandScript:
+    """HATCH."""
+    from arqstudiocad.commands.hatch import hatch as run
+
+    yield from run(ctx)
+
+
+def hatch_prompts(ctx: CommandContext) -> CommandScript:
+    """-HATCH."""
+    from arqstudiocad.commands.hatch import hatch_prompts as run
+
+    yield from run(ctx)
+
+
+def gradient(ctx: CommandContext) -> CommandScript:
+    """GRADIENT."""
+    from arqstudiocad.commands.hatch import gradient as run
+
+    yield from run(ctx)
+
+
+def hatch_edit(ctx: CommandContext) -> CommandScript:
+    """HATCHEDIT."""
+    from arqstudiocad.commands.hatch_editing import hatch_edit as run
+
+    yield from run(ctx)
+
+
+def hatch_edit_prompts(ctx: CommandContext) -> CommandScript:
+    """-HATCHEDIT."""
+    from arqstudiocad.commands.hatch_editing import hatch_edit_prompts as run
+
+    yield from run(ctx)
+
+
+def patterns_going_on(draft: "PatternDraft") -> Command:
+    """HATCHPATTERNS from where its manager was left to pick in the drawing,
+    opened from the Hatch tab."""
+    return Command("HATCHPATTERNS", lambda ctx: _manager(ctx, draft), repeat=False)
+
+
 def hatch_patterns(ctx: CommandContext) -> CommandScript:
-    """HATCHPATTERNS: the Hatch Patterns manager (ADR 0070 D2), with or
-    without a drawing: the user's patterns are for all of them. It closes to
-    pick the objects or the tile of a pattern made from the drawing, and
-    opens again with what it had."""
-    draft: PatternDraft | None = None
+    """HATCHPATTERNS: the hatch manager (ADR 0070 D2), with or without a
+    drawing: what the user keeps is for all of them. It closes to pick the
+    objects or the tile of a pattern made from the drawing, and opens again
+    with what it had; or to hatch with what is chosen."""
+    yield from _manager(ctx, None)
+
+
+def _manager(ctx: CommandContext, draft: "PatternDraft | None") -> CommandScript:
+    from arqstudiocad.pattern_drafts import PatternDraft
+
+    # What was left to be picked, or the manager.
+    answer: PatternDraft | Filling | bool | None = draft
     while True:
-        answer = False if ctx.ui is None else ctx.ui.show_hatch_patterns(draft)
+        if answer is None:
+            answer = False if ctx.ui is None else ctx.ui.show_hatch_patterns(draft)
         if answer is False:
-            raise CommandCancelledError(tr("The Hatch Patterns manager is not available here."))
+            raise CommandCancelledError(tr("The Hatch Manager is not available here."))
         if answer is True:
+            return
+        if not isinstance(answer, PatternDraft):
+            from arqstudiocad.commands.hatch import hatch_with
+
+            yield from hatch_with(ctx, answer)
             return
         document = ctx.document()
         if answer.pick == "objects":
             draft = yield from _pick_objects(ctx, document, answer)
         else:
             draft = yield from _mark_tile(ctx, document, answer)
+        answer = None
 
 
 def _pick_objects(
@@ -72,6 +131,13 @@ def _mark_tile(
         ctx.message(tr("The tile needs a width and a height."))
 
 
-HATCH_COMMANDS = (Command("HATCHPATTERNS", hatch_patterns, ("HPT",)),)
+HATCH_COMMANDS = (
+    Command("HATCH", hatch, ("H",)),
+    Command("-HATCH", hatch_prompts, ("-H",)),
+    Command("GRADIENT", gradient, ("GD",)),
+    Command("HATCHEDIT", hatch_edit, ("HE",)),
+    Command("-HATCHEDIT", hatch_edit_prompts),
+    Command("HATCHPATTERNS", hatch_patterns, ("HPT",)),
+)
 
 __all__ = ["HATCH_COMMANDS"]

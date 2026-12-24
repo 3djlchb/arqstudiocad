@@ -9,22 +9,29 @@ use arq_geometry::Point2;
 
 use crate::block_table::Laid;
 use crate::block_table_live::own_heights;
+use crate::cell_text::{Emphasis, NumberFormat, number_format, put_text, spoken, typed};
 use crate::document::Document;
 use crate::entity::{Color, EntityId};
 use crate::error::{DocumentError, DocumentResult};
-use crate::table_block::{TableHold, fit_rows, flows_up, look, row_needs, undrawable};
+use crate::table_block::{TableHold, fit_rows, flows_up, look, quarters, row_needs, undrawable};
 use crate::table_edit::put_rows;
+use crate::table_flow::{Flow, Over};
+use crate::table_formulas::{
+    WRONG, as_kept, calculate, formula_of, lifted, lifted_cell, set_formula,
+};
+use crate::table_lists::{is_list, take_list};
 use crate::table_made::MOST_CELLS;
 use crate::table_scale::{row_style_id, style_of};
 use crate::tables::Frame;
-use crate::translate::{color_from_codec, handle, has_formatting, mtext_content, plain_paragraphs};
+use crate::text_list::{clean, hang};
+use crate::translate::{color_from_codec, handle, plain_paragraphs};
 
 /// Why a cell is not written in yet; it keeps what it holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CellHold {
     /// Its text has formatting codes.
     Formatted,
-    /// It holds a field: a formula, or another value worked out.
+    /// It holds a field: another value worked out than our formulas.
     Field,
     /// It is locked or read-only.
     Locked,
@@ -44,7 +51,7 @@ impl CellHold {
         }
     }
 
-    fn why(self) -> &'static str {
+    pub(crate) fn why(self) -> &'static str {
         match self {
             Self::Formatted => "its text has formatting codes",
             Self::Field => "it holds a field",
@@ -102,18 +109,31 @@ impl TableGrid {
 /// What a cell says, and how its text is.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CellText {
-    /// Its text, a line for each paragraph; as stored, codes and all, when
-    /// it is [`CellHold::Formatted`].
+    /// What was typed in it, a line for each paragraph, or its formula after
+    /// a `=`; as stored, codes and all, when it is [`CellHold::Formatted`].
     pub text: String,
+    /// What it shows: the same, but a number as its format says, and what a
+    /// formula gives.
+    pub shown: String,
     /// Why it is not written in, if it is not.
     pub hold: Option<CellHold>,
     /// The text's height.
     pub height: f64,
     /// Its color.
     pub color: Color,
+    /// The color behind it; none in most.
+    pub fill: Option<Color>,
+    /// How all of its text is written.
+    pub emphasis: Emphasis,
+    /// How it shows numbers, if it has a format for them.
+    pub number: Option<NumberFormat>,
     /// Where it goes in the cell: 1 to 9, from the top left to the bottom
     /// right, along each row.
     pub alignment: u8,
+    /// How its text is set.
+    pub flow: Flow,
+    /// How many quarters of a turn it has, 0 to 3.
+    pub turn: u8,
 }
 
 fn refused(message: String) -> DocumentError {
@@ -121,7 +141,7 @@ fn refused(message: String) -> DocumentError {
 }
 
 /// Why `cell` is not written in.
-fn cell_hold(cell: &TableCell) -> Option<CellHold> {
+pub(crate) fn cell_hold(cell: &TableCell) -> Option<CellHold> {
     let kept =
         CellStateFlags::CONTENT_LOCKED | CellStateFlags::CONTENT_READ_ONLY | CellStateFlags::LINKED;
     if cell.state.intersects(kept) {
@@ -131,20 +151,21 @@ fn cell_hold(cell: &TableCell) -> Option<CellHold> {
     if field || cell.value_handle.is_some_and(|h| !h.is_null()) {
         return Some(CellHold::Field);
     }
-    has_formatting(cell.text_value()).then_some(CellHold::Formatted)
+    spoken(cell.text_value())
+        .is_none()
+        .then_some(CellHold::Formatted)
 }
 
-/// Makes `cell` say `text`, plain, its own format kept.
+/// Makes `cell` say `text`, its own format kept: a number, where it has a
+/// format for them, or the formula it is, not worked out yet.
 pub(crate) fn write_cell(cell: &mut TableCell, text: &str) {
-    // MTEXT reads a tab as a code: a space, until lists are made.
-    let clean = |c: char| {
-        if c.is_control() && c != '\n' && c != '\r' {
-            ' '
-        } else {
-            c
-        }
+    let formula = as_kept(text);
+    set_formula(cell, Some(&formula));
+    let text = if formula_of(cell).is_some() {
+        WRONG.to_owned()
+    } else {
+        clean(text).into_owned()
     };
-    let text: String = text.chars().map(clean).collect();
     if text.is_empty()
         && cell
             .contents
@@ -153,10 +174,8 @@ pub(crate) fn write_cell(cell: &mut TableCell, text: &str) {
     {
         cell.contents.clear();
     } else {
-        cell.set_text(&mtext_content(&text));
+        put_text(cell, &text);
         if let Some(content) = cell.contents.first_mut() {
-            content.format_value_data_type = 4;
-            content.format_override_flags |= 1;
             content.geometry = None;
         }
     }
@@ -294,6 +313,9 @@ impl Document {
         let table = self.table_of_cells(id)?;
         let (row, column) = first_of(table, row, column)?;
         let cell = &table.rows[row].cells[column];
+        let size = (table.rows.len(), table.columns.len());
+        let own = lifted_cell(self.cad(), cell, size);
+        let cell = own.as_ref().unwrap_or(cell);
         let look = look(self.cad(), table, row, column);
         let hold = if self.tied_cell(id, row, column).is_some() {
             Some(CellHold::Tied)
@@ -301,19 +323,24 @@ impl Document {
             cell_hold(cell)
         };
         let value = cell.text_value();
+        let said = spoken(value);
         Ok(CellText {
-            text: if has_formatting(value) {
-                value.to_owned()
-            } else {
-                plain_paragraphs(value)
-            },
+            text: typed(cell).unwrap_or_else(|| value.to_owned()),
+            shown: said
+                .as_ref()
+                .map_or_else(|| value.to_owned(), |said| plain_paragraphs(&said.text)),
             hold,
             height: look.height,
             color: color_from_codec(look.color),
+            fill: look.fill.map(color_from_codec),
+            emphasis: said.map(|said| said.emphasis).unwrap_or_default(),
+            number: number_format(cell),
             alignment: u8::try_from(look.alignment)
                 .ok()
                 .filter(|a| (1..=9).contains(a))
                 .unwrap_or(5),
+            flow: Flow::of(cell),
+            turn: quarters(cell).unwrap_or_default(),
         })
     }
 
@@ -335,7 +362,7 @@ impl Document {
                 hold.why()
             )));
         }
-        let mut table = self.table_of_cells(id)?.clone();
+        let mut table = lifted(self.cad(), self.table_of_cells(id)?).into_owned();
         let mut laid = self.laid_now(id);
         let mut free = self.free_rows(&table, laid.as_ref());
         if add_row {
@@ -355,9 +382,8 @@ impl Document {
         for (row, column, text) in texts {
             let (row, column) = first_of(&table, *row, *column)?;
             let cell = &mut table.rows[row].cells[column];
-            let text = text.replace("\r\n", "\n").replace('\r', "\n");
-            let value = cell.text_value();
-            if !has_formatting(value) && plain_paragraphs(value) == text {
+            let text = as_kept(&text.replace("\r\n", "\n").replace('\r', "\n"));
+            if typed(cell).is_some_and(|now| now == text) {
                 continue;
             }
             let tied = self.tied_cell(id, row, column).map(|_| CellHold::Tied);
@@ -367,12 +393,19 @@ impl Document {
                     hold.why()
                 )));
             }
+            let listed = typed(cell).is_some_and(|now| is_list(&now));
             write_cell(cell, &text);
+            if !listed && is_list(&text) && Flow::of(cell).over != Some(Over::Row) {
+                let alignment = look(self.cad(), &table, row, column).alignment;
+                take_list(&mut table.rows[row].cells[column], alignment);
+            }
             changed = true;
         }
         if !changed {
             return Ok(false);
         }
+        calculate(self, &mut table)?;
+        hang(self.cad(), self.table_of_cells(id).ok(), &mut table);
         self.settle_rows(&mut table, laid.as_ref(), &free);
         self.put_table(id, table, laid.as_ref().filter(|_| add_row))?;
         Ok(true)

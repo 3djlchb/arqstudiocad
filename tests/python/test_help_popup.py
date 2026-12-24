@@ -272,7 +272,10 @@ def test_every_icon_of_every_place_has_its_text(qtbot: QtBot) -> None:
     for group in ribbon(window).groups:
         where = group.group.name
         places += [(where, button) for button in group.buttons]
-        places += [(where, control) for control in group.controls.values()]
+        for control in group.controls.values():
+            # One made of several, as the Hatch tab's patterns: each of them.
+            parts = getattr(control, "parts", None)
+            places += [(where, part) for part in (parts() if parts else [control])]
         if group.gear is not None:
             places.append((where, group.gear))
         if group.name_panel is not None:
@@ -292,9 +295,12 @@ def test_every_icon_of_every_place_has_its_text(qtbot: QtBot) -> None:
     assert len(switches) == 10
     places += [("status bar", button) for button in switches]
     places.append(("tabs", window.start_page_button))
-    for menu in lists:
+    for menu in lists:  # those that a list opens beside it join as it is made
         menu.aboutToShow.emit()
-        assert len(menu.buttons) == len(menu.items) > 1
+        beside = [branch.menu_beside for branch in menu.branches]
+        lists += beside
+        inside = sum(len(one.items) for one in beside)
+        assert len(menu.buttons) - len(beside) + inside == len(menu.items) > 1
         places += [("list", button) for button in menu.buttons]
     for where, widget in places:
         found = explained(widget)
@@ -381,6 +387,10 @@ def test_the_navigation_bar_s_buttons_show_it(qtbot: QtBot) -> None:
     window.resize(700, 700)
     window.show()
     window.runner.execute("NEW")
+    # Without the panels at the right: room beside the bar, however wide the font.
+    for panel in (window.properties_panel, window.history_panel):
+        panel.hide()
+    QApplication.processEvents()
     viewport = window._current_view()
     assert isinstance(viewport, Viewport)
     hits = {str(h.target[0]): h for h in viewport._navigation().hits}

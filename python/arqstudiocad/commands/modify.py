@@ -230,18 +230,20 @@ def explode(ctx: CommandContext) -> CommandScript:
     """Replaces selected block references with their transformed contents;
     those of a block that does not allow exploding are left, said so
     (ADR 0023 D2a). Dimensions become their lines, arrows and text (ADR
-    0059 D5), tables their lines and texts (ADR 0069 D1)."""
+    0059 D5), tables their lines and texts (ADR 0069 D1), and hatches the
+    lines and points of their patterns; one without any is left, said so
+    (ADR 0070 D5)."""
     document = ctx.document()
     ids = yield from select_objects(ctx, document)
     if not ids:
         return
     selected = document.get_entities(ids)
     if any(
-        entity.kind not in {"INSERT", "ACAD_TABLE"} and not _is_dimension(entity.kind)
+        entity.kind not in {"INSERT", "ACAD_TABLE", "HATCH"} and not _is_dimension(entity.kind)
         for entity in selected
     ):
         raise CommandCancelledError(
-            tr("Only block references, dimensions and tables can be exploded.")
+            tr("Only block references, dimensions, tables and hatches can be exploded.")
         )
     kept: set[str] = set()
     for entity in selected:
@@ -251,16 +253,30 @@ def explode(ctx: CommandContext) -> CommandScript:
             kept.add(info.name)
     for name in sorted(kept, key=str.casefold):
         ctx.message(tr("{name} does not allow exploding.", name=name))
+    hatches = {entity.id for entity in selected if entity.kind == "HATCH"}
+    lined = {
+        hatch
+        for hatch in document.hatches_among(tuple(hatches))
+        if (look := document.hatch_look(hatch)) is not None and look.kind in ("pattern", "lines")
+    }
+    if count := len(hatches - lined):
+        ctx.message(tr("Hatches with no lines to explode, left as they are: {count}.", count=count))
+    closed = {name.casefold() for name in kept}
     ids = tuple(
         entity.id
         for entity in selected
-        if dict(entity.details).get("Block name", "").casefold() not in {n.casefold() for n in kept}
+        if entity.id not in hatches - lined
+        and dict(entity.details).get("Block name", "").casefold() not in closed
     )
     if not ids:
         raise CommandCancelledError()
     try:
         _, changes = document.explode_entities(ids)
     except InvalidOperationError as error:
+        if lined:
+            raise CommandCancelledError(
+                tr("A hatch has no line in its area, or too many to explode.")
+            ) from error
         raise CommandCancelledError(tr("This block has nothing to explode.")) from error
     ctx.session.report(document, changes)
     done_selecting(ctx, document, ids)

@@ -3,7 +3,12 @@ bundled ones have a name in English, which the drawing keeps, and here what
 they are in the interface's language."""
 
 from arqstudiocad.hatch_patterns import HatchPattern
-from arqstudiocad.i18n import tr
+from arqstudiocad.i18n import fold_name, tr
+
+#: The groups that are no group of the file: every pattern, the user's and
+#: those only the drawing has; and, of the colors and the gradients, those
+#: that are not the user's.
+ALL, MINE, DRAWN, BUNDLED = "all", "mine", "drawing", "bundled"
 
 
 def group_names() -> dict[str, str]:
@@ -190,4 +195,53 @@ def _bundled() -> dict[str, str]:
         "TRI-OVERLAP": tr("Triangles, one over the other"),
         "WEATHERBOARD": tr("Boards on a wall, 152 with an edge of 13"),
         "WIRE-FENCE": tr("Wire fence, hooked"),
+    }
+
+
+def alike(pattern: HatchPattern, typed: str) -> str:
+    """The name in AutoCAD of one like ``pattern`` that begins as ``typed``,
+    as its badge says it."""
+    if not pattern.group:
+        return ""
+    names = LOOKS_LIKE.get(pattern.name, ())
+    return next((f"≈ {name}" for name in names if fold_name(name).startswith(fold_name(typed))), "")
+
+
+def gradient_names() -> dict[str, str]:
+    """What each gradient is called, by its name in the files."""
+    return {
+        "LINEAR": tr("Linear"),
+        "CYLINDER": tr("Cylindrical"),
+        "INVCYLINDER": tr("Inverted cylindrical"),
+        "SPHERICAL": tr("Spherical"),
+        "INVSPHERICAL": tr("Inverted spherical"),
+        "HEMISPHERICAL": tr("Hemispherical"),
+        "INVHEMISPHERICAL": tr("Inverted hemispherical"),
+        "CURVED": tr("Curved"),
+        "INVCURVED": tr("Inverted curved"),
+    }
+
+
+def search_texts() -> dict[str, tuple[str, str, str, str]]:
+    """What is said where each kind is searched: the hint and the name of
+    the field, that nothing is found, and the group of all."""
+    return {
+        "pattern": (
+            tr("Search: brick, wood, EARTH…"),
+            tr("Search a pattern"),
+            tr("No pattern with that name in this group."),
+            tr("All patterns"),
+        ),
+        "gradient": (
+            tr("Search by its name"),
+            tr("Search a gradient"),
+            tr("No gradient with that name in this group."),
+            tr("All the gradients"),
+        ),
+        "solid": (
+            tr("Search by its name"),
+            tr("Search a color"),
+            tr("No color with that name in this group."),
+            tr("All the colors"),
+        ),
     }

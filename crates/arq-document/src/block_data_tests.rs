@@ -972,3 +972,32 @@ fn data_that_does_not_read_can_be_cleared_or_replaced() {
     doc.set_block_data("SILLA", &BlockData::default()).unwrap();
     assert!(doc.commit_change().unwrap().summary().is_empty());
 }
+
+#[test]
+fn an_amount_is_read_as_the_tables_write_it() {
+    let mut register = Currencies {
+        thousands: '.',
+        decimal: ',',
+        ..Currencies::default()
+    };
+    register.list.push(Currency {
+        code: "PEN".to_owned(),
+        symbol: "S/".to_owned(),
+        format: Some((' ', '.')),
+        ..Currency::us_dollar()
+    });
+    register.list.push(Currency {
+        code: "US2".to_owned(),
+        symbol: "$ 2".to_owned(),
+        format: None,
+        ..Currency::us_dollar()
+    });
+    let read = |text: &str| register.amount(text);
+    assert_eq!(read("$ 1.250,50"), Some(1250.5));
+    assert_eq!(read(" USD 3"), Some(3.0));
+    assert_eq!(read("S/ 1 250 000.5"), Some(1_250_000.5));
+    assert_eq!(read("$ 25"), Some(5.0), "the longer symbol");
+    for none in ["", "$", "$ door", "5", "S/ 1,250", "EUR 3", "$ 1.25"] {
+        assert_eq!(read(none), None, "{none}");
+    }
+}

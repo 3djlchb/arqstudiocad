@@ -1,5 +1,5 @@
-"""The Hatch Patterns manager (HATCHPATTERNS, ADR 0070 D2), as the mockup the
-maintainer approved on 2026-12-24: every pattern there is, the bundled ones,
+"""The hatch manager's page of the patterns (HATCHPATTERNS, ADR 0070 D2), as
+the mockup the maintainer approved on 2026-12-24: every pattern there is, the bundled ones,
 the user's and the drawing's, each with its picture and by groups; the one
 chosen, large, turned by any angle and at any scale.
 
@@ -9,29 +9,25 @@ Undo takes it back. Sizes are millimetres, whatever the drawing's units.
 
 A new pattern is written by lines, or made from objects of the drawing: for
 this the manager closes with what it had in :attr:`picking`, and is opened
-again with it once they are picked. Hatching with the pattern chosen comes
-with HATCH (delivery 4): its button is here, not yet enabled."""
+again with it once they are picked."""
 
 import math
 from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QKeySequence, QPalette, QShortcut, QShowEvent
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtGui import QKeySequence, QShortcut, QShowEvent
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QFileDialog,
     QFormLayout,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QLineEdit,
     QMenu,
     QMessageBox,
     QPushButton,
-    QTreeWidget,
-    QTreeWidgetItem,
     QVBoxLayout,
     QWidget,
 )
@@ -45,10 +41,11 @@ from arqstudiocad.hatch_patterns import (
     parse_patterns,
     says_inches,
 )
-from arqstudiocad.i18n import fold_name, tr
+from arqstudiocad.i18n import tr
 from arqstudiocad.pattern_drafts import PatternDraft
 from arqstudiocad.product import APP_NAME
-from arqstudiocad.ui.dialog_look import Check, Fieldset, NumberField, accent, dialog_sheet, small
+from arqstudiocad.ui.dialog_look import Check, Fieldset, NumberField, dialog_sheet, small
+from arqstudiocad.ui.hatch_manager_parts import ButtonRow, GroupList, NoteRow, use_text
 from arqstudiocad.ui.list_settings import matches
 from arqstudiocad.ui.number_format import format_number
 from arqstudiocad.ui.pattern_drawing_dialog import PatternDrawingDialog
@@ -64,12 +61,19 @@ from arqstudiocad.ui.pattern_picture import (
     number_in,
     set_number,
 )
-from arqstudiocad.ui.pattern_texts import LOOKS_LIKE, described, group_names
+from arqstudiocad.ui.pattern_texts import (
+    ALL,
+    DRAWN,
+    LOOKS_LIKE,
+    MINE,
+    alike,
+    described,
+    group_names,
+)
 
 #: Keeps the user's patterns; OSError when it cannot.
 Keep = Callable[[list[HatchPattern]], None]
 
-ALL, MINE, DRAWN = "all", "mine", "drawing"
 #: The angles with a button of their own, in degrees.
 ANGLES = (0, 30, 45, 60, 90, 135)
 
@@ -112,10 +116,15 @@ class PatternNameDialog(QDialog):
         self.setMinimumWidth(560)
 
 
-class HatchPatternsDialog(QDialog):
+class PatternsPage(QWidget):
     """Every hatch pattern there is: ``bundled``, ``mine`` and those of the
     drawing, each with how many hatches have it. The user's go to ``keep``
-    after each change."""
+    after each change. It is a page of the manager, which :attr:`done`
+    closes."""
+
+    done = Signal()
+    #: The user's changed.
+    changed = Signal()
 
     def __init__(
         self,
@@ -126,16 +135,21 @@ class HatchPatternsDialog(QDialog):
         parent: QWidget | None = None,
         document: CadDocument | None = None,
         draft: PatternDraft | None = None,
+        chosen: str | None = None,
+        making: bool = False,
     ) -> None:
+        """``chosen``: the pattern shown first, by its name. ``making``: it
+        is for the hatch being made."""
         super().__init__(parent)
         self._document = document
+        self._making = making
         self._draft = draft
         #: What the dialog that makes a pattern from the drawing holds, when
-        #: the manager closes for something to be picked there.
+        #: it is done for something to be picked there.
         self.picking: PatternDraft | None = None
-        self.setObjectName("hatch_patterns_dialog")
-        self.setWindowTitle(tr("Hatch Patterns"))
-        self.setStyleSheet(dialog_sheet(self.palette(), self.fontMetrics().height()))
+        #: The pattern to hatch with, when it is done for that.
+        self.filling: HatchPattern | None = None
+        self.setObjectName("hatch_patterns_page")
         self._bundled = list(bundled)
         self.mine = list(mine)
         # One of the drawing's that is there already is not shown twice.
@@ -155,9 +169,10 @@ class HatchPatternsDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, 12, 14, 12)
         layout.addLayout(body, 1)
-        layout.addLayout(self._note_row())
+        said = NoteRow(self.undo, self)
+        self.note, self.undo_link = said.note, said.link
+        layout.addLayout(said)
         layout.addLayout(self._buttons_row())
-        self.resize(1210, 740)  # five pictures in a row
 
         for key, act in (
             (QKeySequence(Qt.Key.Key_F2), self.rename),
@@ -166,39 +181,24 @@ class HatchPatternsDialog(QDialog):
             QShortcut(key, self.gallery, act, context=Qt.ShortcutContext.WidgetShortcut)
         QShortcut(QKeySequence(QKeySequence.StandardKey.Undo), self, self.undo)
         QShortcut(QKeySequence(QKeySequence.StandardKey.Find), self, self.search.setFocus)
-        self.refresh(self._bundled[0].name if self._bundled else None)
-        self.gallery.setFocus()
+        self.setFocusProxy(self.gallery)
+        self.refresh(chosen)
 
     # What it is made of.
 
     def _groups_column(self) -> QVBoxLayout:
-        self.groups = QTreeWidget(self)
-        self.groups.setColumnCount(2)
-        self.groups.setHeaderHidden(True)
-        self.groups.setRootIsDecorated(False)
-        self.groups.setAccessibleName(tr("Groups"))
-        self.groups.header().setStretchLastSection(False)
-        self.groups.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        self.groups.header().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        #: The row of each group.
-        self._rows: dict[str, QTreeWidgetItem] = {}
         titles = group_names()
         named = list(dict.fromkeys(p.group for p in self._bundled))
-        for key, text in (
-            (ALL, tr("All patterns")),
-            *((group, titles.get(group, group)) for group in named),
-            (MINE, tr("Mine")),
-            (DRAWN, tr("In the drawing")),
-        ):
-            item = QTreeWidgetItem([text, ""])
-            item.setData(0, Qt.ItemDataRole.UserRole, key)
-            item.setTextAlignment(1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            self.groups.addTopLevelItem(item)
-            self._rows[key] = item
-        self.groups.setCurrentItem(self._rows[ALL])
+        self.groups = GroupList(
+            (
+                (ALL, tr("All patterns")),
+                *((group, titles.get(group, group)) for group in named),
+                (MINE, tr("Mine")),
+                (DRAWN, tr("In the drawing")),
+            ),
+            self,
+        )
         self.groups.currentItemChanged.connect(lambda *_items: self.refresh(self._name))
-        widest = self.groups.sizeHintForColumn(0) + self.fontMetrics().horizontalAdvance("0000")
-        self.groups.setFixedWidth(max(190, widest + 20))
         column = QVBoxLayout()
         column.addWidget(QLabel(tr("Groups:"), self))
         column.addWidget(self.groups, 1)
@@ -295,36 +295,10 @@ class HatchPatternsDialog(QDialog):
         box.add(chips)
         return box
 
-    def _note_row(self) -> QHBoxLayout:
-        self.note = QLabel(self)
-        ink = QPalette(self.note.palette())
-        ink.setColor(QPalette.ColorRole.WindowText, accent(self.palette()))
-        self.note.setPalette(ink)
-        self.undo_link = QLabel(f'<a href="undo">{tr("Undo")}</a>', self)
-        self.undo_link.linkActivated.connect(lambda _to: self.undo())
-        self.undo_link.hide()
-        row = QHBoxLayout()
-        row.setSpacing(12)
-        row.addWidget(self.note)
-        row.addWidget(self.undo_link)
-        row.addStretch(1)
-        return row
-
     def _buttons_row(self) -> QHBoxLayout:
-        def button(text: str, act: Callable[[], object] | None) -> QPushButton:
-            made = QPushButton(text, self)
-            made.setAutoDefault(False)
-            if act is None:
-                made.setEnabled(False)
-            else:
-                made.clicked.connect(lambda _on=False: act())
-            row.addWidget(made)
-            return made
-
-        row = QHBoxLayout()
-        row.setSpacing(6)
-        self.new_button = button(tr("New"), None)
-        self.new_button.setEnabled(True)
+        row = ButtonRow(self)
+        button = row.add
+        self.new_button = button(tr("New"))
         menu = QMenu(self.new_button)
         self.new_by_lines = menu.addAction(tr("By lines..."))
         self.new_by_lines.triggered.connect(lambda _on=False: self.make_by_lines())
@@ -340,17 +314,20 @@ class HatchPatternsDialog(QDialog):
         self.import_button = button(tr("Import..."), self.import_patterns)
         self.export_button = button(tr("Export..."), self.export_patterns)
         row.addStretch(1)
-        self.hatch_button = button(tr("Hatch with this one"), None)
-        self.hatch_button.setToolTip(tr("The HATCH command comes later."))
-        self.close_button = button(tr("Close"), self.accept)
+        self.hatch_button = button(use_text(self._making), self.hatch)
+        self.close_button = button(tr("Close"), self.done.emit)
         return row
+
+    def hatch(self) -> None:
+        """Is done, to hatch with the pattern chosen."""
+        self.filling = self.gallery.pattern()
+        self.done.emit()
 
     # What is shown.
 
-    def group(self) -> str:
-        """The group chosen."""
-        item = self.groups.currentItem()
-        return ALL if item is None else str(item.data(0, Qt.ItemDataRole.UserRole))
+    def total(self) -> int:
+        """How many patterns there are."""
+        return len(self._everything())
 
     def _everything(self) -> list[tuple[str, HatchPattern]]:
         """Every pattern with its group; the user's go before the drawing's."""
@@ -373,19 +350,18 @@ class HatchPatternsDialog(QDialog):
         for group, pattern in self._everything():
             says, badge = self.says(pattern), ""
             if not (matches(pattern.name, typed) or matches(says, typed)):
-                badge = _alike(pattern, typed)
+                badge = alike(pattern, typed)
                 if not badge:
                     continue
             found.append((group, pattern, says, badge))
-        for key, item in self._rows.items():
-            item.setText(1, str(sum(key in (ALL, group) for group, *_rest in found)))
-        inside = self.group()
+        self.groups.count(group for group, *_rest in found)
+        inside = self.groups.group()
         shown = [(p, says, badge) for group, p, says, badge in found if inside in (ALL, group)]
         self.gallery.show_patterns(shown, chosen)
         if self.gallery.pattern() is None and shown:
             self.gallery.setCurrentRow(0)
         self.count.setText(
-            tr("{shown} of {count} patterns", shown=len(shown), count=len(self._everything()))
+            tr("{shown} of {count}", shown=len(shown), count=len(self._everything()))
         )
         self.nothing.setVisible(not shown)
         self.gallery.setVisible(bool(shown))
@@ -400,6 +376,7 @@ class HatchPatternsDialog(QDialog):
             button.setEnabled(own)
             button.setToolTip(why)
         self.duplicate_button.setEnabled(pattern is not None)
+        self.hatch_button.setEnabled(pattern is not None and self._document is not None)
         for row in range(self.facts.rowCount()):
             self.facts.setRowVisible(row, pattern is not None)
         if pattern is None:
@@ -419,11 +396,11 @@ class HatchPatternsDialog(QDialog):
                 None: tr("In mm"),
             }[pattern.real]
         )
-        alike = LOOKS_LIKE.get(pattern.name, ()) if pattern.group else ()
+        like = LOOKS_LIKE.get(pattern.name, ()) if pattern.group else ()
         uses = self._uses.get(pattern.name.upper(), 0)
-        self.fact["like"].setText(tr("Like {names}", names=", ".join(alike)))
+        self.fact["like"].setText(tr("Like {names}", names=", ".join(like)))
         self.fact["uses"].setText(tr("Hatches with it: {count}", count=uses))
-        self.facts.setRowVisible(self.fact["like"], bool(alike))
+        self.facts.setRowVisible(self.fact["like"], bool(like))
         self.facts.setRowVisible(self.fact["uses"], uses > 0)
 
     def _author(self, pattern: HatchPattern, own: bool) -> str:
@@ -464,7 +441,7 @@ class HatchPatternsDialog(QDialog):
     # The user's patterns.
 
     def _warn(self, message: str) -> None:
-        QMessageBox.warning(self, tr("Hatch Patterns"), message)
+        QMessageBox.warning(self, tr("Hatch Manager"), message)
 
     def _taken(self) -> set[str]:
         return {p.name.upper() for _group, p in self._everything()}
@@ -488,9 +465,10 @@ class HatchPatternsDialog(QDialog):
         if chosen is not None:
             # Where it is seen, whatever was searched before.
             self.search.clear()
-            if self.group() not in (ALL, MINE):
-                self.groups.setCurrentItem(self._rows[MINE])
+            if self.groups.group() not in (ALL, MINE):
+                self.groups.choose(MINE)
         self.refresh(chosen or self._name)
+        self.changed.emit()
 
     def undo(self) -> None:
         """Takes back the last change."""
@@ -524,7 +502,7 @@ class HatchPatternsDialog(QDialog):
 
     def confirm(self, question: str) -> bool:
         """Asks ``question``; replaced in tests."""
-        answer = QMessageBox.question(self, tr("Hatch Patterns"), question)
+        answer = QMessageBox.question(self, tr("Hatch Manager"), question)
         return answer == QMessageBox.StandardButton.Yes
 
     def duplicate(self) -> None:
@@ -608,7 +586,7 @@ class HatchPatternsDialog(QDialog):
 
     def make_from_drawing(self, draft: PatternDraft | None = None) -> None:
         """A new pattern from objects of the drawing, going on with
-        ``draft``; the manager closes when one of them is to be picked."""
+        ``draft``; it is done when one of them is to be picked."""
         if self._document is None:
             return
         taken = self._taken()
@@ -620,7 +598,7 @@ class HatchPatternsDialog(QDialog):
             return
         self.picking = dialog.picking()
         if self.picking is not None:
-            self.accept()
+            self.done.emit()
 
     def showEvent(self, event: QShowEvent) -> None:  # noqa: N802 (Qt's name)
         """Goes on with the pattern that was being made, once it is seen."""
@@ -740,12 +718,3 @@ class HatchPatternsDialog(QDialog):
         self.note.setText(
             tr("Patterns exported to {file}: {count}.", file=path.name, count=len(dialog.marked()))
         )
-
-
-def _alike(pattern: HatchPattern, typed: str) -> str:
-    """The name in AutoCAD of one like ``pattern`` that begins as ``typed``,
-    as its badge says it."""
-    if not pattern.group:
-        return ""
-    names = LOOKS_LIKE.get(pattern.name, ())
-    return next((f"≈ {name}" for name in names if fold_name(name).startswith(fold_name(typed))), "")

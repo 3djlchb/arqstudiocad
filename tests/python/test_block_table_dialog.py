@@ -771,7 +771,7 @@ def test_table_places_what_was_configured_and_forgets_it_in_another_drawing() ->
     ui = QuietUi(table_dialog=[answer, None, None])
     h = harness(ui)
     h.session.new_document()
-    h.run("TABLE", "0,0")
+    h.run("TABLE", "0,0", "", "")
     document = h.session.active
     assert document is not None
     [table] = document.get_entities()

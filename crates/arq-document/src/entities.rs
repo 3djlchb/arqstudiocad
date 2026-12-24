@@ -127,6 +127,13 @@ impl Document {
                 self.drawing(id)
                     .unwrap_or_default()
                     .into_iter()
+                    // The areas of a hatch are not outlined: its edges are.
+                    .filter(|item| {
+                        !matches!(
+                            item.shape,
+                            Shape::Fill(_) | Shape::Gradient(_) | Shape::Pattern(_)
+                        )
+                    })
                     .map(|item| {
                         Ok(match item.shape {
                             Shape::Line(l) => Shape::Line(t.apply_line(l)?),
@@ -152,6 +159,8 @@ impl Document {
                             Shape::Triangle(points) => {
                                 Shape::Triangle(points.map(|p| t.apply_point(p)))
                             }
+                            Shape::Edge(ref curve) => Shape::Edge(t.apply(curve)?),
+                            Shape::Fill(_) | Shape::Gradient(_) | Shape::Pattern(_) => item.shape,
                         })
                     })
                     .collect()
@@ -532,6 +541,9 @@ impl Document {
         });
         let placements = crate::drawing::insert_copies(&insert, base);
         for entity in &mut contents {
+            if let (EntityType::Hatch(hatch), Some(placed)) = (&mut *entity, placements.first()) {
+                crate::hatch_shapes::keep_upright(hatch, placed);
+            }
             entity.apply_transform(&base_offset);
         }
         let mut parts = insert.explode(&contents);
@@ -1393,10 +1405,15 @@ impl Document {
             _ => None,
         }
         .map(|record| record.name.clone());
+        let fields = match self.cad().get_entity(handle(id)) {
+            Some(EntityType::Table(t)) => crate::table_formulas::fields_of(self.cad(), t),
+            _ => Vec::new(),
+        };
         self.cad_mut()
             .remove_entity_arc(handle(id))
             .ok_or(DocumentError::EntityNotFound(id))?;
         self.model.entities.remove(&id);
+        self.drop_fields(&fields);
         table_block.map_or(Ok(()), |name| self.drop_table_block(&name))
     }
 

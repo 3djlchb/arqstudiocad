@@ -515,7 +515,7 @@ class LayersPanel(QDockWidget):
     def _pick_color(self, layer_id: int) -> None:
         document = self._session.active
         current = None if document is None else document.get_layer(layer_id).color
-        picker = ColorPickerDialog(current, allow_special=False, parent=self)
+        picker = ColorPickerDialog(current, allow_special=False, document=document, parent=self)
         if picker.exec() == ColorPickerDialog.DialogCode.Accepted:
             self.set_color(layer_id, picker.selected_color())
 

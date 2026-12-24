@@ -450,7 +450,7 @@ fn what_ours_does_not_draw_yet_is_left_alone() {
         ),
         (
             |t| t.rows[0].cells[0].rotation = 1.0,
-            "a cell's text is turned",
+            "a cell's text is turned, not by quarters",
         ),
     ];
     for (change, why) in changes {

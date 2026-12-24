@@ -4,7 +4,7 @@ from functools import cache
 from pathlib import Path
 
 from PySide6.QtCore import QRect, QRectF, QSize, Qt
-from PySide6.QtGui import QCursor, QIcon, QIconEngine, QPainter, QPixmap
+from PySide6.QtGui import QColor, QCursor, QFont, QIcon, QIconEngine, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QApplication, QStyleOption
 
@@ -155,6 +155,9 @@ _OTHER_ICONS = {
     # The block editor's contextual tab.
     "BSAVE": ("icons_block", "block-save"),
     "BCLOSE": ("icons_block", "block-close"),
+    # Draw's, with the Hatch tab's drawings (ADR 0070 D4).
+    "HATCH": ("icons_hatches", "pattern"),
+    "GRADIENT": ("icons_hatches", "gradient"),
     # Menus: File and Tools.
     "CLOSE": ("icons_actions", "close"),
     "OPTIONS": ("icons_tools", "options"),
@@ -171,6 +174,10 @@ _OTHER_ICONS = {
 #: The Table Editor tab's tools (ADR 0069 D5), drawn in ``icons_tables`` as
 #: its approved mockup's (resources/icons/README.md).
 _TABLE_ICONS = {
+    "table:paste": "paste",
+    "table:cut": "cut",
+    "table:copy": "copy",
+    "table:format_painter": "format-painter",
     "table:insert": "insert",
     "table:row_above": "row-above",
     "table:row_below": "row-below",
@@ -187,11 +194,97 @@ _TABLE_ICONS = {
     "table:left": "align-left",
     "table:center": "align-center",
     "table:right": "align-right",
+    "table:wrap": "wrap",
+    "table:stack": "text-stacked",
+    "table:flat": "text-level",
+    "table:turn_up": "text-up",
+    "table:turn_down": "text-down",
+    "table:across_row": "center-across",
+    "table:across_column": "center-down",
+    "table:shrink": "shrink",
+    "table:fit_rows": "fit-rows",
+    "table:justify": "justify",
+    "table:bullets": "bullets",
+    "table:numbering": "numbering",
+    "table:indent_less": "indent-less",
+    "table:indent_more": "indent-more",
+    "table:bullets_off": "clear-format",
+    "table:numbers_off": "clear-format",
+    "table:number_from_one": "number-from-one",
+    "table:number_go_on": "number-go-on",
     "table:merge_all": "merge",
     "table:merge_rows": "merge-rows",
     "table:merge_columns": "merge-columns",
     "table:unmerge": "unmerge",
+    "table:grow_text": "text-larger",
+    "table:shrink_text": "text-smaller",
+    "table:text_color": "text-color",
+    "table:fill": "fill",
+    "table:borders_all": "borders-all",
+    "table:borders_outer": "borders-outer",
+    "table:borders_inner": "borders-inner",
+    "table:borders_top": "borders-top",
+    "table:borders_bottom": "borders-bottom",
+    "table:borders_none": "borders-none",
+    "table:borders_style": "borders-style",
+    "table:clear_format": "clear-format",
+    "table:bold": "bold",
+    "table:italic": "italic",
+    "table:underline": "underline",
+    "table:currency": "currency",
+    "table:percent": "percent",
+    "table:thousands": "thousands",
+    "table:more_decimals": "more-decimals",
+    "table:fewer_decimals": "fewer-decimals",
+    "table:sort_up": "sort-up",
+    "table:sort_down": "sort-down",
+    "table:fill_down": "fill-down",
+    "table:autosum": "sum",
+    "table:sum": "sum",
+    "table:average": "sum",
+    "table:count": "sum",
+    "table:group_order": "group-order",
     "table:close": "close",
+}
+#: The Hatch tab's tools, and what stands before its fields, which changes
+#: with the kind of the hatch (ADR 0070 D4), drawn in ``icons_hatches`` as its
+#: approved mockup's. Their fills are a recorded exception to the stroked
+#: house style: what is filled is what they are about.
+_HATCH_ICONS = {
+    "hatch:points": "pick-points",
+    "hatch:remove": "remove",
+    "hatch:solid": "solid",
+    "hatch:gradient": "gradient",
+    "hatch:pattern": "pattern",
+    "hatch:origin": "origin",
+    "hatch:origin_tl": "origin-top-left",
+    "hatch:origin_tr": "origin-top-right",
+    "hatch:origin_bl": "origin-bottom-left",
+    "hatch:origin_br": "origin-bottom-right",
+    "hatch:origin_c": "origin-center",
+    "hatch:origin_drawing": "origin-drawing",
+    "hatch:centered": "centered",
+    "hatch:normal": "islands-normal",
+    "hatch:outer": "islands-outer",
+    "hatch:ignore": "islands-ignore",
+    "hatch:texts": "texts",
+    "hatch:island": "island",
+    "hatch:marks": "marks",
+    "hatch:separate": "separate",
+    "color:pattern": "pattern-color",
+    "color:solid": "solid-color",
+    "color:gradient": "first-color",
+    "second_color:pattern": "background",
+    "second_color:gradient": "second-color",
+    "layer:pattern": "pattern-layer",
+    "layer:solid": "solid-layer",
+    "layer:gradient": "gradient-layer",
+    "transparency:pattern": "pattern-transparency",
+    "transparency:solid": "solid-transparency",
+    "transparency:gradient": "gradient-transparency",
+    "background_transparency": "background-transparency",
+    "angle": "angle",
+    "gap": "gap",
 }
 #: -VIEW's preset views (ADR 0030 D5), by view: the drawing's name in
 #: ``icons_view``, a cube with the face seen filled; a face behind the cube
@@ -289,6 +382,10 @@ class SizedSvgEngine(QIconEngine):
             renderer = self._renderers[size] = QSvgRenderer(str(self._files[size]))
         return renderer
 
+    def _draw(self, painter: QPainter, side: int, whole: QRect) -> None:
+        """The drawing for an icon ``side`` high, over the pixels ``whole``."""
+        self._renderer(side).render(painter, QRectF(whole))
+
     def scaledPixmap(  # noqa: N802 (Qt's name)
         self, size: QSize, mode: QIcon.Mode, state: QIcon.State, scale: float
     ) -> QPixmap:
@@ -299,7 +396,7 @@ class SizedSvgEngine(QIconEngine):
         pixmap = QPixmap(size * scale)
         pixmap.fill(Qt.GlobalColor.transparent)
         painter = QPainter(pixmap)
-        self._renderer(min(size.width(), size.height())).render(painter, QRectF(pixmap.rect()))
+        self._draw(painter, min(size.width(), size.height()), pixmap.rect())
         painter.end()
         pixmap.setDevicePixelRatio(scale)
         if mode == QIcon.Mode.Disabled and isinstance(app := QApplication.instance(), QApplication):
@@ -385,6 +482,99 @@ def table_icon(tool: str, theme: Theme) -> QIcon:
     """The icon of a tool of the Table Editor tab; empty without artwork."""
     files = table_icon_files(tool, theme)
     return QIcon(SizedSvgEngine(files)) if files else QIcon()
+
+
+class _MarkEngine(SizedSvgEngine):
+    """The mark of a list, written when it is first shown: loading a font
+    has no place in the start-up."""
+
+    def __init__(self, mark: str, ink: QColor) -> None:
+        super().__init__({})
+        self._mark, self._ink = mark, ink
+
+    def _draw(self, painter: QPainter, side: int, whole: QRect) -> None:
+        font = QFont()
+        font.setPixelSize(round(whole.height() * 0.8))
+        painter.setFont(font)
+        painter.setPen(self._ink)
+        painter.drawText(whole, Qt.AlignmentFlag.AlignCenter, self._mark)
+
+    def availableSizes(  # noqa: N802 (Qt's name)
+        self, mode: QIcon.Mode = QIcon.Mode.Normal, state: QIcon.State = QIcon.State.Off
+    ) -> list[QSize]:
+        return [QSize(side, side) for side in _DRAW_SIZES]
+
+    def clone(self) -> QIconEngine:
+        return _MarkEngine(self._mark, self._ink)
+
+
+def list_mark_icon(mark: str, theme: Theme) -> QIcon:
+    """The mark of a list, as an icon: it says itself."""
+    return QIcon(_MarkEngine(mark, QColor("#D4D7DC" if theme == "dark" else "#3D434B")))
+
+
+def hatch_icon_files(name: str, theme: Theme) -> dict[int, Path]:
+    """The drawings of a tool of the Hatch tab, or of what stands before one
+    of its fields, for ``theme``, by size in pixels; none for another."""
+    drawing = _HATCH_ICONS.get(name)
+    if drawing is None:
+        return {}
+    theme_directory = "dark-themes" if theme == "dark" else "clear-themes"
+    folder = icons_dir() / "icons_hatches" / theme_directory
+    return {size: folder / f"{drawing}-{size}.svg" for size in _DRAW_SIZES}
+
+
+def hatch_icon(name: str, theme: Theme) -> QIcon:
+    """Their icon; a tool that does what a command or another tab's does has
+    its."""
+    borrowed = {
+        "hatch:objects": "SELECT",
+        "hatch:recreate": "BOUNDARY",
+        "hatch:match": "MATCHPROP",
+        "scale": "SCALE",
+    }
+    if name in borrowed:
+        return command_icon(borrowed[name], theme)
+    if name == "hatch:close":
+        return table_icon("table:close", theme)
+    files = hatch_icon_files(name, theme)
+    return QIcon(SizedSvgEngine(files)) if files else QIcon()
+
+
+class _BarEngine(SizedSvgEngine):
+    """A drawing over a bar of a color, that of what it changes."""
+
+    def __init__(self, files: dict[int, Path], color: QColor | None, edge: QColor) -> None:
+        super().__init__(files)
+        self._color, self._edge = color, edge
+        self._barred: dict[int, QPixmap] = {}
+
+    def scaledPixmap(  # noqa: N802 (Qt's name)
+        self, size: QSize, mode: QIcon.Mode, state: QIcon.State, scale: float
+    ) -> QPixmap:
+        plain = super().scaledPixmap(size, mode, state, scale)
+        found = self._barred.get(plain.cacheKey())
+        if found is None:
+            found = QPixmap(plain)
+            painter = QPainter(found)
+            high = max(3, round(size.height() / 4))
+            bar = QRect(0, size.height() - high, size.width() - 1, high - 1)
+            painter.setPen(self._edge)
+            painter.setBrush(Qt.BrushStyle.NoBrush if self._color is None else self._color)
+            painter.drawRect(bar)
+            painter.end()
+            self._barred[plain.cacheKey()] = found
+        return found
+
+    def clone(self) -> QIconEngine:
+        return _BarEngine(self._files, self._color, self._edge)
+
+
+def barred_table_icon(tool: str, theme: Theme, color: QColor | None) -> QIcon:
+    """The icon of a tool of the Table Editor tab that gives a color, with a
+    bar of the one its cells have; an empty bar for none."""
+    edge = QColor("#8A9099") if theme == "dark" else QColor("#7A818B")
+    return QIcon(_BarEngine(table_icon_files(tool, theme), color, edge))
 
 
 def group_settings_icon_file(theme: Theme) -> Path:

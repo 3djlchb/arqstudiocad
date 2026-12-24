@@ -47,7 +47,12 @@ from arqstudiocad.ui import (
 from arqstudiocad.ui.theme import THEMES, Theme
 
 if TYPE_CHECKING:
+    from arqstudiocad.commands.hatch_editing import HatchShown
+    from arqstudiocad.hatch_patterns import HatchPattern
+    from arqstudiocad.hatch_settings import Filling
     from arqstudiocad.pattern_drafts import PatternDraft
+
+    type ShowHatchPatterns = Callable[[PatternDraft | None], PatternDraft | Filling | bool]
 
 
 #: The Block Definition dialog's last choice for the objects (ADR 0023 D2a).
@@ -79,7 +84,9 @@ class QtUiServices:
         palettes: Callable[[str], bool] | None = None,
         start_page: Callable[[], bool] | None = None,
         table_cell: Callable[[CadDocument, int, int, int], None] | None = None,
-        hatch_patterns: "Callable[[PatternDraft | None], PatternDraft | bool] | None" = None,
+        hatch_patterns: "ShowHatchPatterns | None" = None,
+        own_hatch_patterns: "Callable[[], list[HatchPattern]] | None" = None,
+        hatching: "Callable[[HatchShown | None], bool] | None" = None,
     ) -> None:
         self._parent = parent
         self._views = views
@@ -91,6 +98,8 @@ class QtUiServices:
         self._start_page = start_page
         self._table_cell = table_cell
         self._hatch_patterns = hatch_patterns
+        self._own_hatch_patterns = own_hatch_patterns
+        self._hatching = hatching
         self._settings = settings
         self.last_folder = ""
 
@@ -433,8 +442,16 @@ class QtUiServices:
         text_styles_dialog.TextStylesDialog(document, report, self._parent).exec()
         return True
 
-    def show_hatch_patterns(self, draft: "PatternDraft | None" = None) -> "PatternDraft | bool":
+    def show_hatch_patterns(
+        self, draft: "PatternDraft | None" = None
+    ) -> "PatternDraft | Filling | bool":
         return self._hatch_patterns is not None and self._hatch_patterns(draft)
+
+    def show_hatching(self, making: "HatchShown | None") -> bool:
+        return self._hatching is not None and self._hatching(making)
+
+    def own_hatch_patterns(self) -> "list[HatchPattern]":
+        return [] if self._own_hatch_patterns is None else self._own_hatch_patterns()
 
     def show_dimension_styles(
         self, document: CadDocument, report: Callable[[CadChangeSet], object]

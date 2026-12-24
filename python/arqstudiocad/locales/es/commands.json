@@ -8,6 +8,15 @@
   "-BOUNDARY": [
     "-CONTORNO"
   ],
+  "-HATCH": [
+    "-SOMBREA",
+    "-SOMBREADO",
+    "-SB"
+  ],
+  "-HATCHEDIT": [
+    "-EDITSOMB",
+    "-EDITSOMBREADO"
+  ],
   "-PURGE": [
     "-LIMPIA"
   ],
@@ -172,8 +181,21 @@
   "FILLET": [
     "EMPALME"
   ],
+  "GRADIENT": [
+    "GRADIENTE",
+    "DEGRADADO"
+  ],
   "GRID": [
     "REJILLA"
+  ],
+  "HATCH": [
+    "SOMBREA",
+    "SOMBREADO",
+    "SB"
+  ],
+  "HATCHEDIT": [
+    "EDITSOMB",
+    "EDITSOMBREADO"
   ],
   "HATCHPATTERNS": [
     "PATRONES",

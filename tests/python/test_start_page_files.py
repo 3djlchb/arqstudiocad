@@ -135,10 +135,33 @@ def test_the_pictures_come_after_the_page(qtbot: QtBot, files: list[Path]) -> No
     worker = LaterWorker()
     page = make_page(qtbot, files, Previews(worker))
     item = page.list.item(0)
-    assert item.data(PICTURE_ROLE) is None and len(worker.waiting) == 10
+    qtbot.waitUntil(lambda: len(worker.waiting) == 10)
+    assert item.data(PICTURE_ROLE) is None
     worker.work()
     shown = item.data(PICTURE_ROLE)
     assert isinstance(shown, QPixmap) and page.list.picture_ground(shown).name() == "#004060"
+
+
+def test_the_pictures_are_asked_for_once_the_page_is_painted(
+    qtbot: QtBot, files: list[Path]
+) -> None:
+    """Read while the page is made, they would hold it back (ADR 0063 D5)."""
+    worker = LaterWorker()
+    menu = RecentFilesMenu(None)
+    qtbot.addWidget(menu)
+    for path in files:
+        menu.add(path)
+    page = StartPage(menu, "dark", previews=Previews(worker))
+    qtbot.addWidget(page)
+    assert page.list.count() == 10 and worker.waiting == []
+    page.show()
+    qtbot.waitUntil(lambda: len(worker.waiting) == 10)
+    worker.work()
+    assert all(page.list.item(row).data(PICTURE_ROLE) is not None for row in range(10))
+    # Later entries ask as they are made.
+    files[0].write_bytes(files[1].read_bytes() + b" ")
+    menu.pin(files[0])
+    assert len(worker.waiting) == 1
 
 
 def test_a_drawing_not_found_asks_what_to_do(

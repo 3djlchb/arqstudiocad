@@ -409,6 +409,35 @@ fn a_hatch_gives_its_pattern_keeping_the_targets_origin() {
     );
 }
 
+#[test]
+fn a_hatch_gives_the_color_behind_its_pattern() {
+    use acadrust::xdata::{ExtendedDataRecord, XDataValue};
+    let mut doc = Document::new();
+    let source = hatch(&mut doc, "NET", Vector2::new(0.0, 0.0), 1.0);
+    let target = hatch(&mut doc, "NET", Vector2::new(0.0, 0.0), 1.0);
+    let mut record = ExtendedDataRecord::new("HATCHBACKGROUNDCOLOR");
+    record.add_value(XDataValue::Integer32(0xC300_0003_u32 as i32));
+    let data = &mut doc
+        .cad_mut()
+        .get_entity_mut(handle(source))
+        .unwrap()
+        .common_mut()
+        .extended_data;
+    data.add_record(record);
+    let color = |doc: &Document| crate::hatch_shapes::background_of(as_hatch(doc, target));
+    let mut give = |from, to| doc.match_properties(from, to, MatchSettings::ALL).unwrap();
+    assert!(give(source, target));
+    assert!(!give(source, target), "already matching: nothing");
+    assert_eq!(color(&doc), Some(crate::Color::Index(3)));
+    // And none, when the source has none.
+    let bare = hatch(&mut doc, "NET", Vector2::new(0.0, 0.0), 1.0);
+    assert!(
+        doc.match_properties(bare, target, MatchSettings::ALL)
+            .unwrap()
+    );
+    assert_eq!(color(&doc), None);
+}
+
 fn hatch_paths() -> Vec<acadrust::entities::BoundaryPath> {
     let mut doc = Document::new();
     let id = hatch(&mut doc, "ANY", Vector2::new(0.0, 0.0), 1.0);

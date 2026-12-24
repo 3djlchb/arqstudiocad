@@ -80,7 +80,7 @@ import os
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Literal, NamedTuple
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from PySide6.QtCore import (
     QEvent,
@@ -220,6 +220,9 @@ from arqstudiocad.ui.view_turn import (
 from arqstudiocad.ui.viewport_menus import bracket_words
 from arqstudiocad.ui.world_axes import world_axes_overlay
 
+if TYPE_CHECKING:
+    from arqstudiocad.ui.hatch_preview import HatchPreview
+
 #: LWDEFAULT at first: the width of a lineweight ``Default``, in millimetres
 #: (ADR 0047 D2).
 LINEWEIGHT_DEFAULT_MM = 0.25
@@ -314,6 +317,9 @@ class AutoSnap:
 #: ``vulkan``), skipping the choice at start (ADR 0034 D5): for tests and
 #: developers. X11 only for now.
 GPU_VIEWPORT_ENV = "ARQ_GPU_VIEWPORT"
+#: The longest a viewport shown again waits for X11 to expose its window
+#: before it paints without that, in milliseconds.
+EXPOSE_WAIT_MS = 100
 
 _log = logging.getLogger(__name__)
 
@@ -447,6 +453,9 @@ class Viewport(QWidget):
     point_typed = Signal(str)
     #: A grip was clicked (a ``CadGrip``): it should be edited.
     grip_clicked = Signal(object)
+    #: A table's grip was double-clicked (a ``CadGrip``): its column or its
+    #: row should fit its texts (ADR 0069 D5).
+    grip_double_clicked = Signal(object)
     #: A block dragged from the Blocks palette came over the drawing (its
     #: name): INSERT should start, so it follows the cursor (ADR 0025 D5).
     block_drag_entered = Signal(str)
@@ -660,6 +669,8 @@ class Viewport(QWidget):
         self._turn_timer.timeout.connect(self._turn_step)
         #: The cells of a table selected, and the one written (ADR 0069 D4).
         self.cells = TableCells(self, document, self.view)
+        #: The hatch being made, shown before it is (ADR 0070 D4).
+        self.hatching: HatchPreview | None = None
         #: Whether the pointer is being dragged over the cells of a table.
         self._cell_drag = False
         self.cells.pan = self._pan_pixels
@@ -702,6 +713,11 @@ class Viewport(QWidget):
         self._surface_watch: _SurfaceWatch | None = None
         # Let go when its native window went, to take the next one.
         self._reattach = False
+        # Shown again, waiting for its window to be exposed (_await_expose).
+        self._expose_wait = QTimer(self)
+        self._expose_wait.setSingleShot(True)
+        self._expose_wait.setInterval(EXPOSE_WAIT_MS)
+        self._expose_wait.timeout.connect(self.update)
         self.set_gpu(_gpu_backend())
 
     # The view, for commands (ViewControl)
@@ -1059,6 +1075,7 @@ class Viewport(QWidget):
             "angular_dimension",
             "chained_dimension",
             "dimension_grip",
+            "table_grip",
             "table",
             "window",
             "crossing",
@@ -1371,6 +1388,16 @@ class Viewport(QWidget):
         super().showEvent(event)
         if self._gpu_backend is not None and not self._gpu:
             self._attach_gpu()
+        elif self._gpu and not event.spontaneous() and window_system() == "x11":
+            self._await_expose()
+
+    def _await_expose(self) -> None:
+        """Shown again (its tab came back), the GPU's window is painted once.
+        Qt paints it with the rest of the application's window, and X11,
+        which keeps nothing of a hidden window, then exposes it and Qt
+        paints it again: the same frame twice (measured 2026-12-22). The
+        first is left out; if no expose comes, the timer paints."""
+        self._expose_wait.start()
 
     def event(self, event: QEvent) -> bool:
         if (
@@ -1415,6 +1442,8 @@ class Viewport(QWidget):
 
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 (Qt API)
         if self._gpu:
+            if self._expose_wait.isActive():
+                return  # the expose, about to come, paints it
             ratio = self.devicePixelRatioF()
             items, labels = to_core(self.overlay(), self.font(), ratio)
             try:
@@ -1665,6 +1694,7 @@ class Viewport(QWidget):
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802 (Qt API)
         if event.button() == Qt.MouseButton.LeftButton and self._cell_drag:
             self._cell_drag = False
+            self.cells.release()
             event.accept()
             return
         if event.button() == Qt.MouseButton.RightButton:
@@ -1774,6 +1804,13 @@ class Viewport(QWidget):
         ):
             event.accept()  # a second click on a control, or panning, orbiting or zooming
             return
+        if event.button() == Qt.MouseButton.LeftButton and self._hot is not None:
+            # Its first click made it hot.
+            grip = self.grip_at(event.position())
+            if grip == self._hot and grip.kind == "TBL":
+                self.grip_double_clicked.emit(grip)
+                event.accept()
+                return
         if event.button() == Qt.MouseButton.LeftButton and not self._asking:
             picked = self.pick_at(event.position())
             if self.cells.double_click(event.position(), picked):
@@ -1922,6 +1959,8 @@ class Viewport(QWidget):
         self._pending = None
         self._set_hover(None)
         self._move_crosshair(None)
+        if self.hatching is not None:
+            self.hatching.aim(None)
 
     # The crosshair (ADR 0029 D6)
 
@@ -2247,14 +2286,16 @@ class Viewport(QWidget):
         # Object snaps still find what is under the cursor itself.
         settings = self._grid_snap
         snap_type = self.drafting.snap_type if self.drafting is not None else "grid"
-        snapping = settings.snap and self.drafting is not None
+        # A point inside an area is any in it: nothing takes it elsewhere.
+        free = self.hatching is not None and self.hatching.free
+        snapping = settings.snap and self.drafting is not None and not free
         cursor = snap_point(world, settings) if snapping and snap_type == "grid" else world
         step = (
             polar_step(settings, self.drafting.polar_distance)
             if snapping and snap_type == "polar" and self.drafting is not None
             else None
         )
-        snaps = self.drafting.active_snaps() if self.drafting is not None else ()
+        snaps = self.drafting.active_snaps() if self.drafting is not None and not free else ()
         # Extension and Parallel are tracking's, not the core's.
         point_snaps = [k for k in snaps if k not in TRACKING_SNAPS]
         aperture = pixels * self.devicePixelRatioF() / self.view.scale
@@ -2269,7 +2310,7 @@ class Viewport(QWidget):
         self._watch(world, aperture, found, switches)
         polar = (
             self.drafting.polar_settings
-            if self.drafting is not None and self.drafting.polar
+            if self.drafting is not None and self.drafting.polar and not free
             else None
         )
         tracked = self._track(cursor, aperture, switches, polar, step) if found is None else None
@@ -2304,6 +2345,8 @@ class Viewport(QWidget):
             self._target, self._snap, self._tracked = target, found, tracked
             self._snapped = snapped
             self.update()
+        if self.hatching is not None:
+            self.hatching.aim(target)
 
     def _keep_cycle(
         self,
@@ -2515,6 +2558,8 @@ class Viewport(QWidget):
         else:
             out = Overlay()
         text = rgba(self.palette().text().color())
+        if self.hatching is not None:
+            self.hatching.draw(self, out)
         if self._selected:
             self._outline_strokes(out, self._selected, rgba(SELECTED), 2.0)
         if self._hover is not None:
@@ -2917,8 +2962,8 @@ class Viewport(QWidget):
         dragged, target = self._dragged, self._target
         if dragged is None or target is None:
             return
-        if dragged.kind == "dimension_grip":
-            self._dimension_grip_items(out, text)
+        if dragged.kind in ("dimension_grip", "table_grip"):
+            self._grip_preview_items(out, text)
             return
         try:
             if dragged.kind == "radial_dimension" and dragged.radial is not None:
@@ -2998,10 +3043,10 @@ class Viewport(QWidget):
         ratio = self.devicePixelRatioF()
         out.items.extend(Stroke(_logical(path, ratio), text, 1.0) for path in paths)
 
-    def _dimension_grip_items(self, out: Overlay, text: RGBA) -> None:
-        """A dimension's grip being dragged (ADR 0059 D5): the dimension as
-        the grip would leave it, moved as far as the cursor from the base
-        point."""
+    def _grip_preview_items(self, out: Overlay, text: RGBA) -> None:
+        """A dimension's grip being dragged (ADR 0059 D5), or a table's (ADR
+        0069 D5): the dimension, or the table's lines, as the grip would
+        leave them, moved as far as the cursor from the base point."""
         dragged, base, target = self._dragged, self._base, self._target
         if dragged is None or dragged.grip is None or base is None or target is None:
             return
@@ -3010,9 +3055,14 @@ class Viewport(QWidget):
         index, (gx, gy) = dragged.grip
         point = (gx + target[0] - base[0], gy + target[1] - base[1])
         try:
-            paths = self.view.dimension_grip_outlines(dragged.entity_ids[0], index, point)
+            outlines = (
+                self.view.table_grip_outlines
+                if dragged.kind == "table_grip"
+                else self.view.dimension_grip_outlines
+            )
+            paths = outlines(dragged.entity_ids[0], index, point)
         except CadError:
-            return  # no dimension there: nothing to show
+            return  # nothing would be there: nothing to show
         ratio = self.devicePixelRatioF()
         out.items.extend(Stroke(_logical(path, ratio), text, 1.0) for path in paths)
 
@@ -3196,8 +3246,23 @@ class Viewport(QWidget):
         self._redraw()
 
     def _shown_grips(self) -> tuple[CadGrip, ...]:
-        """The grips drawn and clicked: none outside the plan, for now."""
-        return self._grips if self.in_plan else ()
+        """The grips drawn and clicked: none outside the plan, for now. Of a
+        table's, those with room beside the one before them."""
+        if not self.in_plan:
+            return ()
+        if all(grip.kind != "TBL" for grip in self._grips):
+            return self._grips
+        apart = (2 * GRIP_PIXELS + 2) * self.devicePixelRatioF()
+        shown: list[CadGrip] = []
+        last = (math.inf, math.inf)
+        for grip in self._grips:
+            if grip.kind in ("TBL", "INS"):
+                at = self.view.to_screen(*grip.point)
+                if grip.kind == "TBL" and grip != self._hot and math.dist(at, last) < apart:
+                    continue
+                last = at
+            shown.append(grip)
+        return tuple(shown)
 
     def _physical(self, point: QPointF) -> tuple[float, float]:
         ratio = self.devicePixelRatioF()
@@ -3266,7 +3331,7 @@ class Viewport(QWidget):
         self._unwatch_surface()
         window = self.windowHandle()
         if window is not None:
-            self._surface_watch = _SurfaceWatch(window, self._surface_going)
+            self._surface_watch = _SurfaceWatch(window, self._surface_going, self._expose_wait.stop)
 
     def _unwatch_surface(self) -> None:
         if self._surface_watch is not None:
@@ -3280,6 +3345,7 @@ class Viewport(QWidget):
 
     def _detach_gpu(self) -> None:
         self._unwatch_surface()
+        self._expose_wait.stop()
         if self._gpu:
             self.view.detach_window()
             self._gpu = False
@@ -3318,13 +3384,17 @@ class Viewport(QWidget):
 class _SurfaceWatch(QObject):
     """Calls ``going`` when ``window``'s native surface is about to be
     destroyed, the moment Qt says so (QPlatformSurfaceEvent), before the
-    window goes. A child of the window, which outlives that event: a
+    window goes; and ``exposed`` when it is exposed, before Qt paints it
+    for that. A child of the window, which outlives that event: a
     widget deletes its children before its native window."""
 
-    def __init__(self, window: QWindow, going: Callable[[], None]) -> None:
+    def __init__(
+        self, window: QWindow, going: Callable[[], None], exposed: Callable[[], None]
+    ) -> None:
         super().__init__(window)
         self._window = window
         self._going = going
+        self._exposed = exposed
         window.installEventFilter(self)
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802 (Qt API)
@@ -3334,6 +3404,8 @@ class _SurfaceWatch(QObject):
             == QPlatformSurfaceEvent.SurfaceEventType.SurfaceAboutToBeDestroyed
         ):
             self._going()
+        elif event.type() == QEvent.Type.Expose and self._window.isExposed():
+            self._exposed()
         return False
 
     def stop(self) -> None:

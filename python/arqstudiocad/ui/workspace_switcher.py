@@ -31,6 +31,7 @@ from arqstudiocad.workspaces import (
     Arrangement,
     Discipline,
     Layout,
+    Title,
     ToolbarItems,
     WorkspaceRegistry,
     default_toolbars,
@@ -200,6 +201,7 @@ class WorkspaceSwitcher:
         self.layout: Layout | None = None
         #: The context of the ribbons' contextual tabs (see ``set_context``).
         self.context: str | None = None
+        self.context_name: Title | None = None
 
         self.menu = QMenu(window)
         self._discipline_group = QActionGroup(window)
@@ -232,13 +234,14 @@ class WorkspaceSwitcher:
         self.button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.button.setAutoRaise(True)
 
-    def set_context(self, context: str | None) -> None:
+    def set_context(self, context: str | None, named: Title | None = None) -> None:
         """Every ribbon shows the contextual tabs of ``context`` (e.g.
-        ``"block_editor"``), none for ``None``."""
-        self.context = context
+        ``"block_editor"``), none for ``None``; ``named`` so when they have
+        another name now."""
+        self.context, self.context_name = context, named
         for built in self._built.values():
             if built.ribbon is not None:
-                built.ribbon.set_context(context)
+                built.ribbon.set_context(context, named)
 
     def show_remembered(self) -> None:
         """The workspace used last time, each discipline in the layout it
@@ -453,7 +456,7 @@ class WorkspaceSwitcher:
                     if (arranged := self.tab_arrangement(discipline.name, tab.name)) is not None
                 },
             )
-            built.ribbon.set_context(self.context)
+            built.ribbon.set_context(self.context, self.context_name)
             bar = QToolBar(self._window)
             bar.setObjectName(f"ribbon_bar_{discipline.name}")
             bar.setMovable(False)

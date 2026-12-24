@@ -88,20 +88,26 @@ pub use arq_document::{
     DimensionProperties, DimensionProperty, DimensionSpec, RadialDimensionSpec,
 };
 pub use arq_document::{
+    AreaFinder, AreaLoop, AreaSearch, FoundArea, HatchFill, HatchLook, HatchParts, LoopKind,
+    distinct_areas,
+};
+pub use arq_document::{
     BlockColumn, BlockField, BlockGrouping, BlockOrder, BlockTable, BlockTableSpec, Costless,
     TiedCell,
 };
 pub use arq_document::{
     BlockData, BlockDefinition, BlockInfo, BlockObjects, ClashChoice, Color, Currencies, Currency,
-    Document, DrawItem, Entity, EntityId, EntityStyle, FaceItem, Faces, FileFormat, Grip, GripKind,
-    Layer, LayerId, LineStyle, LinetypeComplexContent, LinetypeComplexDefinition,
+    Document, DrawItem, Entity, EntityId, EntityStyle, FaceItem, Faces, FileFormat, GradientFill,
+    Grip, GripKind, Layer, LayerId, LineStyle, LinetypeComplexContent, LinetypeComplexDefinition,
     LinetypeDefinition, LinetypeRotationMode, Lineweight, LineweightSetting,
     MAX_TRANSPARENCY_PERCENT, MassProperties, MatchSettings, MeasureError, Money, PlanGeometry,
     PolylineStyle, RunPart, SecondMoments, Shaded, Shape, SolidMeasures, SpaceConic, SpaceItem,
     SpacePath, TextData, Transparency, TransparencySetting, Unmeasured, join_run,
 };
 pub use arq_document::{
-    CellBox, CellHold, CellSide, CellText, MergeHow, TableEdit, TableGrid, TableHold,
+    CellBorders, CellBox, CellClip, CellFormat, CellFunction, CellHold, CellList, CellLocks,
+    CellSide, CellSums, CellText, CellsLook, Emphasis, Fitting, Flow, MergeHow, NumberFormat,
+    NumberKind, Over, TableEdit, TableGrid, TableHold, TextList,
 };
 pub use arq_document::{
     DEFAULT_VIEW_FRACTION, Figure, MOST_MARKS, MarkWith, Marker, MarkerSize, figure,

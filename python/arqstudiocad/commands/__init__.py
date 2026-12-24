@@ -61,6 +61,9 @@ from arqstudiocad.snapping import PLAIN_AXES, snap_axes
 from arqstudiocad.tables import TableDialogState
 
 if TYPE_CHECKING:
+    from arqstudiocad.commands.hatch_editing import HatchShown
+    from arqstudiocad.hatch_patterns import HatchPattern
+    from arqstudiocad.hatch_settings import Filling
     from arqstudiocad.pattern_drafts import PatternDraft
 
 log = logging.getLogger(__name__)
@@ -603,11 +606,25 @@ class UiServices(Protocol):
         ``report`` as it is made."""
         ...
 
-    def show_hatch_patterns(self, draft: "PatternDraft | None" = None) -> "PatternDraft | bool":
-        """Opens the Hatch Patterns manager (HATCHPATTERNS, ADR 0070 D2)
-        until it closes, with or without a drawing; False if there is none.
-        A draft when it closed to pick something in the drawing for the
-        pattern being made: given back, the manager goes on with it."""
+    def show_hatch_patterns(
+        self, draft: "PatternDraft | None" = None
+    ) -> "PatternDraft | Filling | bool":
+        """Opens the hatch manager (HATCHPATTERNS, ADR 0070 D2) until it
+        closes, with or without a drawing; False if there is none. A draft
+        when it closed to pick something in the drawing for the pattern being
+        made: given back, the manager goes on with it. A pattern, a color or
+        a gradient when it closed to hatch with it."""
+        ...
+
+    def show_hatching(self, making: "HatchShown | None") -> bool:
+        """Shows the hatch HATCH is making, on the ribbon's Hatch tab and in
+        the drawing (ADR 0070 D4), until it is given None; or those HATCHEDIT
+        changes, while they are selected (D5). False when only the command
+        line shows it."""
+        ...
+
+    def own_hatch_patterns(self) -> "list[HatchPattern]":
+        """The hatch patterns the user keeps, in millimetres."""
         ...
 
     def show_options(self) -> bool:

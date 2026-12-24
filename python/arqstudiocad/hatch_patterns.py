@@ -9,6 +9,7 @@ import math
 import re
 from collections.abc import Container, Iterable, Sequence
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from pathlib import Path
 
 from arqstudiocad._core import (
@@ -29,6 +30,12 @@ MILLIMETRES, INCHES = "%UNITS=MM", "%UNITS=INCH"
 
 type Segment = tuple[Point, Point]
 """A stroke; a dot has both ends on one point."""
+
+type RawLine = tuple[float, Point, float, float, list[float]]
+"""A :class:`PatternLine` as the core takes it."""
+
+type RawPattern = tuple[str, str, list[str], list[RawLine]]
+"""A :class:`HatchPattern` as the core takes it."""
 
 
 @dataclass(frozen=True)
@@ -88,6 +95,14 @@ class HatchPattern:
             return True
         return False if DRAFTING in self.comments else None
 
+    def scaled(self, factor: float) -> "HatchPattern":
+        """The same pattern, ``factor`` times as large."""
+        return replace(self, lines=tuple(line.scaled(factor) for line in self.lines))
+
+    def raw(self) -> RawPattern:
+        """It as the core takes it."""
+        return self.name, self.description, list(self.comments), list(map(_raw, self.lines))
+
 
 @dataclass(frozen=True)
 class PatternProblem:
@@ -100,11 +115,11 @@ class PatternProblem:
     pattern: str = ""
 
 
-def _raw(line: PatternLine) -> tuple[float, Point, float, float, list[float]]:
+def _raw(line: PatternLine) -> RawLine:
     return line.angle, line.base, line.along, line.across, list(line.dashes)
 
 
-def _line(raw: tuple[float, Point, float, float, list[float]]) -> PatternLine:
+def _line(raw: RawLine) -> PatternLine:
     angle, base, along, across, dashes = raw
     return PatternLine(angle, base, along, across, tuple(dashes))
 
@@ -161,9 +176,7 @@ def says_inches(text: str) -> bool:
 
 def patterns_text(patterns: Iterable[HatchPattern]) -> str:
     """``patterns`` as the text of a `.pat` file."""
-    return pattern_file_text(
-        [(p.name, p.description, list(p.comments), list(map(_raw, p.lines))) for p in patterns]
-    )
+    return pattern_file_text([pattern.raw() for pattern in patterns])
 
 
 #: The files of patterns the application brings, in millimetres, with the
@@ -176,9 +189,18 @@ SOURCES = {"John Hyslop": "drawn for QCAD, GPL-3.0-only"}
 def bundled_patterns(*, metric: bool = True) -> list[HatchPattern]:
     """The patterns the application brings, ours first, in millimetres or,
     for an imperial drawing, the same sizes in inches."""
+    patterns = _bundled(patterns_dir())
+    if metric:
+        return list(patterns)
+    return [pattern.scaled(1 / MM_PER_INCH) for pattern in patterns]
+
+
+@lru_cache(maxsize=1)
+def _bundled(folder: Path) -> tuple[HatchPattern, ...]:
+    """Those of ``folder``, read once."""
     patterns: list[HatchPattern] = []
     for name, author in BUNDLED_FILES:
-        path = patterns_dir() / name
+        path = folder / name
         # `; --- Roofs and walls` starts a part of the file.
         _head, *parts = re.split(r"^; --- (.*)$", file_text(path), flags=re.MULTILINE)
         groups = zip(parts[::2], parts[1::2], strict=True) if parts else [(author, _head)]
@@ -187,24 +209,37 @@ def bundled_patterns(*, metric: bool = True) -> list[HatchPattern]:
             if problems:
                 raise ValueError(f"{path}: {group}: {problems}")
             patterns += [replace(p, author=author, group=group) for p in found]
-    if metric:
-        return patterns
-    return [
-        replace(p, lines=tuple(line.scaled(1 / MM_PER_INCH) for line in p.lines)) for p in patterns
-    ]
+    return tuple(patterns)
 
 
 def drawing_patterns(document: CadDocument) -> list[tuple[HatchPattern, int]]:
     """The patterns of ``document``'s hatches, in millimetres, each with how
     many hatches have it. An imperial drawing has its sizes in inches."""
+    return [(drawn_pattern(raw, document), uses) for raw, uses in document.hatch_patterns()]
+
+
+def drawn_pattern(raw: RawPattern, document: CadDocument) -> HatchPattern:
+    """The pattern the core gives for one of ``document``'s hatches, in
+    millimetres. An imperial drawing has its sizes in inches."""
+    name, about, _notes, lines = raw
     factor = 1.0 if document.is_metric() else MM_PER_INCH
-    return [
-        (
-            HatchPattern(name, about, tuple(_line(raw).scaled(factor) for raw in lines)),
-            uses,
+    return HatchPattern(name, about, tuple(_line(line).scaled(factor) for line in lines))
+
+
+def same_lines(one: HatchPattern, other: HatchPattern) -> bool:
+    """Whether they draw the same, but for what a file rounds."""
+
+    def alike(a: PatternLine, b: PatternLine) -> bool:
+        sizes = (*a.base, a.along, a.across, *a.dashes), (*b.base, b.along, b.across, *b.dashes)
+        near = 1e-6 * max(map(abs, sizes[0]))
+        return (
+            abs(math.remainder(a.angle - b.angle, math.tau)) < 1e-6
+            and len(a.dashes) == len(b.dashes)
+            and all(abs(x - y) <= near for x, y in zip(*sizes, strict=True))
         )
-        for (name, about, _notes, lines), uses in document.hatch_patterns()
-    ]
+
+    lines = one.lines, other.lines
+    return len(one.lines) == len(other.lines) and all(map(alike, *lines))
 
 
 def tiled(start: Point, end: Point, width: float, height: float) -> tuple[PatternLine, float]:
@@ -236,10 +271,38 @@ def strokes(
     )
 
 
+def has_strokes(
+    lines: Sequence[PatternLine],
+    loops: Sequence[Sequence[tuple[float, float, float]]],
+    *,
+    scale: float,
+    rotation: float,
+    origin: Point,
+) -> bool:
+    """Whether any stroke of ``lines`` falls inside ``loops``."""
+    found = pattern_strokes(
+        list(map(_raw, lines)), loops, scale=scale, rotation=rotation, origin=origin, limit=1
+    )
+    # More than the limit, or that one.
+    return found is None or bool(found)
+
+
+def ink(lines: Sequence[PatternLine]) -> float:
+    """How much a pattern draws: the length of its strokes in one square
+    unit, a dot for about half of its distance to the next."""
+    return _ink_and_tile(lines)[0]
+
+
 def pictured_span(lines: Sequence[PatternLine]) -> float:
     """How much of a pattern a picture of it shows, in its own units, so
     that it is told at a glance: some fifteen of its lines and, at least, more
     than the tile it repeats."""
+    ink, tile = _ink_and_tile(lines)
+    return max(16 / ink, 1.2 * tile) if ink else 3 * tile
+
+
+def _ink_and_tile(lines: Sequence[PatternLine]) -> tuple[float, float]:
+    """:func:`ink`, and about the size of the tile the pattern repeats."""
     ink, tile = 0.0, 0.0
     for line in lines:
         across = abs(line.across)
@@ -252,7 +315,7 @@ def pictured_span(lines: Sequence[PatternLine]) -> float:
         dots = sum(d == 0 for d in line.dashes)
         ink += 0.6 * math.sqrt(dots / (period * across))
         tile = max(tile, math.sqrt(period * across))
-    return max(16 / ink, 1.2 * tile) if ink else 3 * tile
+    return ink, tile
 
 
 def copied(
