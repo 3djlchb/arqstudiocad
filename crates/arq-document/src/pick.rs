@@ -589,7 +589,7 @@ fn distance(shape: &Shape, at: Point2) -> f64 {
             .map(|l| l.distance_to(at))
             .fold(f64::INFINITY, f64::min),
         // An area is no curve to snap to: [`hatch_distance`] picks it.
-        Shape::Fill(_) | Shape::Pattern(_) => f64::INFINITY,
+        Shape::Fill(_) | Shape::Gradient(_) | Shape::Pattern(_) => f64::INFINITY,
         _ => shape.curve().map_or(f64::INFINITY, |g| g.distance_to(at)),
     }
 }
@@ -599,6 +599,7 @@ fn distance(shape: &Shape, at: Point2) -> f64 {
 fn hatch_distance(shape: &Shape, at: Point2, aperture: f64) -> f64 {
     match shape {
         Shape::Fill(area) if area.contains(at) => 0.0,
+        Shape::Gradient(fill) if fill.gradient.area().contains(at) => 0.0,
         Shape::Pattern(pattern) => {
             let Ok(around) = Bounds2::from_point(at).expanded(aperture) else {
                 return f64::INFINITY;
@@ -672,6 +673,7 @@ fn touches(shape: &Shape, area: Bounds2) -> bool {
     // Its boundary comes as curves too: here, a window inside it.
     match shape {
         Shape::Fill(filled) => return filled.contains(area.center()),
+        Shape::Gradient(fill) => return fill.gradient.area().contains(area.center()),
         Shape::Pattern(pattern) => {
             return some_stroke(pattern, area, area.center(), |_| true);
         }
@@ -729,6 +731,7 @@ fn touches_polygon(shape: &Shape, polygon: &SelectionPolygon) -> bool {
         }
         // Its boundary comes as curves too: here, a polygon inside it.
         Shape::Fill(ref area) => area.contains(polygon.vertices()[0]),
+        Shape::Gradient(ref fill) => fill.gradient.area().contains(polygon.vertices()[0]),
         Shape::Pattern(ref pattern) => some_stroke(
             pattern,
             polygon.bounds(),
@@ -778,7 +781,7 @@ fn inside_polygon(shape: &Shape, polygon: &SelectionPolygon, edges: &[Geometry2]
                 && triangle_edges(triangle).iter().all(clear)
         }
         // Its boundary, which comes as curves too, says it.
-        Shape::Fill(_) | Shape::Pattern(_) => true,
+        Shape::Fill(_) | Shape::Gradient(_) | Shape::Pattern(_) => true,
         _ => unreachable!("curves handled above"),
     }
 }
@@ -805,6 +808,7 @@ fn meets_segment(shape: &Shape, segment: Line) -> bool {
         }
         // Its boundary comes as curves too: here, a fence inside it.
         Shape::Fill(ref area) => area.contains(segment.start()),
+        Shape::Gradient(ref fill) => fill.gradient.area().contains(segment.start()),
         Shape::Pattern(ref pattern) => {
             some_stroke(pattern, reach, segment.start(), |stroke| match *stroke {
                 PatternStroke::Dash(a, b) => Line::new(a, b).is_ok_and(|l| crossed(&l.into())),

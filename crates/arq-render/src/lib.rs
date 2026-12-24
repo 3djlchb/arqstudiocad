@@ -41,6 +41,7 @@ mod retained_patterns;
 mod scene;
 mod shade;
 mod shade_cpu;
+mod shading;
 mod thumbnail;
 mod view;
 mod visual_style;

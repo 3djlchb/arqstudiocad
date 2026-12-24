@@ -15,12 +15,14 @@
 //! both draw the same thing (ADR 0013 D5.8).
 
 use arq_core::Shape;
-use arq_geometry::{Bounds2, Point2, Tolerance};
+use arq_geometry::{Bounds2, HatchArea, HatchGradient, Point2, Tolerance};
 
 use crate::camera::Camera;
 use crate::lineweights::stroke_pixels;
+use crate::patterns::{contour, contour_of};
 use crate::raster::{ARC_TOLERANCE_PX, POINT_PX, Style, alpha, clip, clip_polygon, contains, ink};
 use crate::scene::{Scene, shape_bounds};
+use crate::shading::{Shading, mix};
 
 /// How many views the region reaches beyond the view on each side.
 const REGION_VIEWS: f64 = 4.0;
@@ -212,12 +214,21 @@ impl Retained {
                     255
                 };
                 builder.rgba = [r, g, b, opacity];
+                if let Shape::Gradient(fill) = &item.shape {
+                    builder.ends = fill.colors.map(|c| ink(c, style.background));
+                    // A run of its own: what overlaps it in its entity is
+                    // seldom of its colors.
+                    last_rgba = None;
+                }
                 if translucent && last_rgba != Some(builder.rgba) {
                     last_rgba = Some(builder.rgba);
                     runs = if runs >= RUNS { 1 } else { runs + 1 };
                     builder.run = runs;
                 }
                 builder.add(&item.shape, item.run.as_deref().copied());
+                if matches!(item.shape, Shape::Gradient(_)) {
+                    last_rgba = None;
+                }
             }
         }
         let mut triangles = builder.triangles;
@@ -299,6 +310,10 @@ pub(crate) struct Builder {
     pub(crate) strokes: Strokes,
     /// The solid hatches' outlines.
     contours: Strokes,
+    /// The colors of the gradient being added, and how they lie, in drawing
+    /// units; None: in one color.
+    ends: [[u8; 3]; 2],
+    shading: Option<Shading>,
     /// The run what is added belongs to, when translucent colors are drawn.
     pub(crate) run: u32,
 }
@@ -332,6 +347,8 @@ impl Builder {
             width: None,
             strokes: Strokes::default(),
             contours: Strokes::default(),
+            ends: [[0; 3]; 2],
+            shading: None,
             run: 0,
         }
     }
@@ -471,7 +488,8 @@ impl Builder {
                 self.segment(p3, p0, true);
             }
             Shape::Triangle(t) => self.triangle(t),
-            Shape::Fill(ref area) => self.solid(area),
+            Shape::Fill(ref area) => self.solid(area, None),
+            Shape::Gradient(ref fill) => self.solid(fill.gradient.area(), Some(&fill.gradient)),
             // Not drawn; and kept apart, in `retained_patterns`.
             Shape::Edge(_) | Shape::Pattern(_) => {}
             // Chord by chord (ADR 0040, ADR 0042), laid by `add`.
@@ -480,11 +498,24 @@ impl Builder {
         }
     }
 
-    /// A solid hatch: its triangles, and its outline a pixel wide.
-    fn solid(&mut self, area: &arq_geometry::HatchArea) {
-        let filled = area.filled(ARC_TOLERANCE_PX / self.fine_scale);
-        for &t in &filled.triangles {
-            self.triangle(t);
+    /// A solid hatch, or a gradient: its triangles, and its outline a pixel
+    /// wide.
+    fn solid(&mut self, area: &HatchArea, gradient: Option<&HatchGradient>) {
+        let error = ARC_TOLERANCE_PX / self.fine_scale;
+        let ends = self.ends;
+        let shaded = gradient.map(|g| g.shaded(error));
+        if let Some(shaded) = shaded {
+            for t in &shaded.triangles {
+                self.shading = Some(Shading::across(
+                    t.corners.map(|p| (p.x(), p.y())),
+                    t.shades.map(|s| mix(ends, s)),
+                ));
+                self.triangle(t.corners);
+            }
+        } else {
+            for &t in &area.filled(error).triangles {
+                self.triangle(t);
+            }
         }
         let drawing = std::mem::replace(&mut self.strokes, std::mem::take(&mut self.contours));
         let width = self.width.take();
@@ -497,15 +528,34 @@ impl Builder {
                 .contains_point(bounds.center(), Tolerance::default())
         {
             let center = bounds.center();
+            self.shading = gradient.map(|g| Shading::flat(mix(ends, g.shade(center))));
             self.dot((center.x(), center.y()));
         }
         if extent * self.fine_scale >= 1.0 {
-            for outline in &filled.outlines {
-                for (a, b) in crate::patterns::contour(outline, 1.0 / self.fine_scale) {
-                    self.segment(a, b, false);
+            let least = 1.0 / self.fine_scale;
+            match shaded {
+                None => {
+                    for outline in &area.filled(error).outlines {
+                        for (a, b) in contour(outline, least) {
+                            self.segment(a, b, false);
+                        }
+                    }
+                }
+                Some(shaded) => {
+                    for outline in &shaded.outlines {
+                        for (a, b) in contour_of(outline, |corner| corner.0, least) {
+                            self.shading = Some(Shading::along(
+                                (a.0.x(), a.0.y()),
+                                (b.0.x(), b.0.y()),
+                                [a, b].map(|(_, shade)| mix(ends, shade)),
+                            ));
+                            self.segment(a.0, b.0, false);
+                        }
+                    }
                 }
             }
         }
+        self.shading = None;
         self.width = width;
         self.contours = std::mem::replace(&mut self.strokes, drawing);
     }
@@ -802,7 +852,13 @@ impl Builder {
             at: [(x - self.origin.0) as f32, (y - self.origin.1) as f32],
             offset,
             along,
-            rgba: self.rgba,
+            rgba: match &self.shading {
+                Some(shading) => {
+                    let [r, g, b] = shading.rgb(x, y);
+                    [r, g, b, self.rgba[3]]
+                }
+                None => self.rgba,
+            },
             key: self.run,
         }
     }

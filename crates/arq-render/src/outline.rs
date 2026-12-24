@@ -144,7 +144,11 @@ fn outline_shapes<'a>(shapes: impl Iterator<Item = &'a Shape>, camera: &Camera) 
             }
             // A band or a hatch is highlighted by its curves, which come as
             // shapes too; an edge became its curve above.
-            Shape::Triangle(_) | Shape::Fill(_) | Shape::Pattern(_) | Shape::Edge(_) => {}
+            Shape::Triangle(_)
+            | Shape::Fill(_)
+            | Shape::Gradient(_)
+            | Shape::Pattern(_)
+            | Shape::Edge(_) => {}
             // Chord by chord, as ellipses have always been drawn (ADR 0040).
             Shape::Ellipse(e) => {
                 for w in e.flatten().windows(2) {

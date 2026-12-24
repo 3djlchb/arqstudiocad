@@ -12,7 +12,7 @@
 //! What is drawn ([`trace`]) is kept apart from who paints it (a [`Sink`]),
 //! so the GPU renderer draws the very same segments.
 
-use arq_core::{Color, DrawItem, Shape, Transparency};
+use arq_core::{Color, DrawItem, GradientFill, Shape, Transparency};
 use arq_geometry::{PatternStroke, Tolerance};
 use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Stroke, StrokeDash, Transform};
 
@@ -23,6 +23,7 @@ use crate::lineweights::stroke_pixels;
 use crate::overlay::OverlayItem;
 use crate::patterns;
 use crate::scene::{Entry, Scene, shape_bounds};
+use crate::shading::{Ink, Shaded, Shading, mix};
 
 /// How far a flattened arc may stray from the true curve, in pixels.
 pub(crate) const ARC_TOLERANCE_PX: f64 = 0.25;
@@ -106,7 +107,10 @@ pub fn preview(items: &[DrawItem], size: u32, background: [u8; 3], ink: Option<[
     let shown = items
         .iter()
         .map(|item| DrawItem {
-            shape: item.shape.clone(),
+            shape: match &item.shape {
+                Shape::Gradient(fill) if ink.is_some() => Shape::Fill(fill.gradient.area().clone()),
+                shape => shape.clone(),
+            },
             color: ink.map_or(item.color, |[r, g, b]| Color::Rgb { r, g, b }),
             linetype: None,
             run: None,
@@ -157,6 +161,7 @@ fn paint(
         dashed: false,
         run: 0,
         stamps: None,
+        shading: None,
     };
     match scene.shade() {
         Some(shade) => crate::shade_cpu::paint(shade, camera, style, &mut sink.pixmap, MARGIN_PX),
@@ -262,6 +267,17 @@ pub(crate) trait Sink {
     /// already clipped to near the view: after every fill, before every
     /// one-pixel segment.
     fn wide(&mut self, a: (f32, f32), b: (f32, f32), width: f32);
+    /// What follows is painted as this says, in place of its color, until
+    /// told `None`: triangles and segments of a gradient (ADR 0070 D3).
+    fn shade(&mut self, shading: Option<PartShading>);
+}
+
+/// A gradient's colors on screen, and which part of its entity it is: a run
+/// blends each pixel once for each of its parts.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PartShading {
+    pub(crate) shading: Shading,
+    pub(crate) part: u32,
 }
 
 /// What the strokes of one pass of the trace become (ADR 0047 D4).
@@ -407,7 +423,7 @@ pub(crate) fn trace(scene: &Scene, camera: &Camera, style: Style, sink: &mut imp
                     Shape::Triangle(_) => true,
                     // Its fill now; its outline or its strokes, after every
                     // fill and under every other stroke.
-                    Shape::Fill(_) | Shape::Pattern(_) => {
+                    Shape::Fill(_) | Shape::Gradient(_) | Shape::Pattern(_) => {
                         if fills && !hatched.last().is_some_and(|&e| std::ptr::eq(e, entry)) {
                             hatched.push(entry);
                         }
@@ -474,7 +490,11 @@ pub(crate) fn trace(scene: &Scene, camera: &Camera, style: Style, sink: &mut imp
                 } else {
                     tracer.set_color(item.color, dashed);
                 }
-                tracer.add(camera, &item.shape, item.run.as_deref());
+                if let Shape::Gradient(fill) = &item.shape {
+                    tracer.gradient(camera, fill, place_of(&entry.items, item));
+                } else {
+                    tracer.add(camera, &item.shape, item.run.as_deref());
+                }
             }
         }
     }
@@ -486,6 +506,12 @@ fn run_of(entries: &[Entry], entry: &Entry) -> u32 {
     let index =
         (std::ptr::from_ref(entry).addr() - entries.as_ptr().addr()) / std::mem::size_of::<Entry>();
     (index % u32::MAX as usize) as u32 + 1
+}
+
+/// The place of `item` among those of its entity.
+fn place_of(items: &[DrawItem], item: &DrawItem) -> u32 {
+    let from = items.as_ptr().addr();
+    ((std::ptr::from_ref(item).addr() - from) / std::mem::size_of::<DrawItem>()) as u32
 }
 
 /// What of the hatches is drawn, in this order: the solids' outlines, the
@@ -693,6 +719,13 @@ impl<S: Sink> Tracer<'_, S> {
                                 }
                             }
                         }
+                        (Shape::Gradient(fill), HatchStep::Outlines) => {
+                            self.run = run_of(scene.entries(), entry);
+                            self.set_opacity(item.color, opacity);
+                            self.emit = Emit::All;
+                            let part = place_of(&entry.items, item);
+                            self.gradient_outline(camera, fill, part);
+                        }
                         (Shape::Pattern(pattern), HatchStep::Tones) => {
                             let (strokes, tone) = patterns::drawn(pattern, level, view);
                             fresh.push(strokes);
@@ -778,6 +811,39 @@ impl<S: Sink> Tracer<'_, S> {
         }
     }
 
+    /// What a gradient fills, its triangles in the colors of its corners.
+    fn gradient(&mut self, camera: &Camera, fill: &GradientFill, part: u32) {
+        let ends = fill.colors.map(|c| self.ink(c));
+        let error = ARC_TOLERANCE_PX / camera.scale();
+        for t in &fill.gradient.shaded(error).triangles {
+            let corners = t.corners.map(|p| camera.to_screen(p.x(), p.y()));
+            self.sink.shade(Some(PartShading {
+                shading: Shading::across(corners, t.shades.map(|s| mix(ends, s))),
+                part,
+            }));
+            self.triangle(corners);
+        }
+        self.sink.shade(None);
+    }
+
+    /// Its outline, a pixel wide, as a solid's.
+    fn gradient_outline(&mut self, camera: &Camera, fill: &GradientFill, part: u32) {
+        let ends = fill.colors.map(|c| self.ink(c));
+        let error = ARC_TOLERANCE_PX / camera.scale();
+        for outline in &fill.gradient.shaded(error).outlines {
+            for (a, b) in patterns::contour_of(outline, |corner| corner.0, 1.0 / camera.scale()) {
+                let [from, to] = [a, b].map(|(p, _)| camera.to_screen(p.x(), p.y()));
+                let colors = [a, b].map(|(_, shade)| mix(ends, shade));
+                self.sink.shade(Some(PartShading {
+                    shading: Shading::along(from, to, colors),
+                    part,
+                }));
+                self.segment(from, to);
+            }
+        }
+        self.sink.shade(None);
+    }
+
     fn add(&mut self, camera: &Camera, shape: &Shape, run: Option<&arq_core::RunPart>) {
         let screen = |p: arq_geometry::Point2| camera.to_screen(p.x(), p.y());
         // A point's cross, a placeholder's box: solid.
@@ -846,8 +912,8 @@ impl<S: Sink> Tracer<'_, S> {
                     self.triangle(t.map(screen));
                 }
             }
-            // Never drawn; and drawn by `hatches`.
-            Shape::Edge(_) | Shape::Pattern(_) => {}
+            // Never drawn; and drawn by `gradient` and by `hatches`.
+            Shape::Edge(_) | Shape::Gradient(_) | Shape::Pattern(_) => {}
         }
     }
 
@@ -1017,6 +1083,8 @@ struct PixmapSink {
     run: u32,
     /// What translucent runs have painted, made at the first one.
     stamps: Option<Stamps>,
+    /// The gradient painting, if any.
+    shading: Option<PartShading>,
 }
 
 impl Sink for PixmapSink {
@@ -1040,7 +1108,9 @@ impl Sink for PixmapSink {
         // these pixels later changes none of them.
         let (width, height) = (self.pixmap.width(), self.pixmap.height());
         let shift = |p: (f32, f32)| (p.0 + MARGIN_PX, p.1 + MARGIN_PX);
-        if alpha == 255 {
+        if let Some(shaded) = self.shading {
+            Hairlines::with(self.shaded(shaded.shading), width, height).line(shift(a), shift(b));
+        } else if alpha == 255 {
             Hairlines::new(self.pixmap.data_mut(), width, height, [r, g, b_])
                 .line(shift(a), shift(b));
         } else {
@@ -1049,6 +1119,13 @@ impl Sink for PixmapSink {
     }
 
     fn triangle(&mut self, a: (f32, f32), b: (f32, f32), c: (f32, f32)) {
+        if let Some(shading) = self.shading {
+            let shift = |p: (f32, f32)| (p.0 + MARGIN_PX, p.1 + MARGIN_PX);
+            let (w, h) = (self.pixmap.width(), self.pixmap.height());
+            let mut plot = self.shaded(shading.shading);
+            fill_convex(&mut plot, w, h, &[shift(a), shift(b), shift(c)]);
+            return;
+        }
         if self.rgba.is_some_and(|rgba| rgba[3] < 255) {
             // Painted at once, as the wide strokes, each pixel once a run.
             let shift = |p: (f32, f32)| (p.0 + MARGIN_PX, p.1 + MARGIN_PX);
@@ -1093,6 +1170,14 @@ impl Sink for PixmapSink {
             fill_convex(&mut self.translucent(), w, h, &corners);
         }
     }
+
+    fn shade(&mut self, shading: Option<PartShading>) {
+        if self.shading.is_none() {
+            // What was drawn before it stays under it.
+            self.flush();
+        }
+        self.shading = shading;
+    }
 }
 
 impl PixmapSink {
@@ -1106,6 +1191,28 @@ impl PixmapSink {
             pixels: self.pixmap.data_mut(),
             rgba: [r, g, b, alpha],
             run: self.run,
+            // A color is never seen at an opacity of 0, the high byte of
+            // the few parts there are.
+            part: self
+                .shading
+                .map_or([r, g, b, alpha], |s| s.part.to_le_bytes()),
+        }
+    }
+
+    /// The colors `shading` has, at the opacity and in the run of the color
+    /// painting.
+    fn shaded(&mut self, shading: Shading) -> Shaded<'_> {
+        let width = self.pixmap.width() as usize;
+        let ink = if self.rgba.is_some_and(|rgba| rgba[3] < 255) {
+            Ink::Translucent(self.translucent())
+        } else {
+            Ink::Opaque(Opaque::new(self.pixmap.data_mut(), [0; 3]))
+        };
+        Shaded {
+            ink,
+            shading,
+            width,
+            margin: f64::from(MARGIN_PX),
         }
     }
 

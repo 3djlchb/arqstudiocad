@@ -277,12 +277,8 @@ fn strokes(shape: &Shape) -> Vec<[Point2; 2]> {
         Shape::Triangle([a, b, c]) => along(&[*a, *b, *c, *a]),
         // A solid by its outline, a pattern by its strokes; the boundary of
         // either is not drawn.
-        Shape::Fill(area) => area
-            .filled(f64::INFINITY)
-            .outlines
-            .iter()
-            .flat_map(|o| (0..o.len()).map(|i| [o[i], o[(i + 1) % o.len()]]))
-            .collect(),
+        Shape::Fill(area) => outline_of(area),
+        Shape::Gradient(fill) => outline_of(fill.gradient.area()),
         Shape::Pattern(pattern) => pattern
             .area
             .strokes(&pattern.lines, None, MOST_STROKES)
@@ -295,6 +291,15 @@ fn strokes(shape: &Shape) -> Vec<[Point2; 2]> {
             .collect(),
         Shape::Point(_) | Shape::Marker(_) | Shape::Edge(_) => Vec::new(),
     }
+}
+
+/// The sides of what a hatch fills.
+fn outline_of(area: &arq_geometry::HatchArea) -> Vec<[Point2; 2]> {
+    area.filled(f64::INFINITY)
+        .outlines
+        .iter()
+        .flat_map(|o| (0..o.len()).map(|i| [o[i], o[(i + 1) % o.len()]]))
+        .collect()
 }
 
 /// The most lines a block of a preview is drawn with.

@@ -41,8 +41,8 @@ fn drawing() -> Document {
 
 /// 900 rooms of 10 by 10 side by side: a brick pattern in each, its lines
 /// closer than a pixel when all are in view (ADR 0070 D3), and every third
-/// a solid.
-fn hatched() -> Document {
+/// a solid; or in each a gradient, of three figures.
+fn hatched(shaded: bool) -> Document {
     let mut dxf = String::from("0\nSECTION\n2\nENTITIES\n");
     let mut add = |codes: &[&str]| {
         for code in codes {
@@ -52,7 +52,7 @@ fn hatched() -> Document {
     };
     for i in 0..900 {
         let (x, y) = (f64::from(i % 30) * 10.0, f64::from(i / 30) * 10.0);
-        let solid = i % 3 == 0;
+        let solid = shaded || i % 3 == 0;
         add(&[
             "0", "HATCH", "8", "0", "10", "0", "20", "0", "30", "0", "210", "0", "220", "0", "230",
             "1", "2", "B",
@@ -73,6 +73,12 @@ fn hatched() -> Document {
             }
         }
         add(&["98", "0"]);
+        if shaded {
+            let name = ["LINEAR", "SPHERICAL", "INVCURVED"][i as usize % 3];
+            add(&["450", "1", "451", "0", "460", "0.5", "461", "0", "452", "0"]);
+            add(&["462", "0", "453", "2", "463", "0", "63", "5", "463", "1"]);
+            add(&["63", "1", "470", name]);
+        }
     }
     add(&["0", "ENDSEC", "0", "EOF"]);
     Document::from_dxf_bytes(dxf.into_bytes()).expect("a drawing")
@@ -82,7 +88,7 @@ fn hatched() -> Document {
 /// some 20,000 strokes in view; and on the GPU both the frame that only
 /// moves the view and the one that makes the patterns again.
 fn hatches(c: &mut Criterion) {
-    let scene = Scene::build(&hatched());
+    let scene = Scene::build(&hatched(false));
     let mut far = Camera::new(1920, 1080);
     far.fit(scene.bounds().expect("not empty"));
     let mut near = far;
@@ -107,6 +113,24 @@ fn hatches(c: &mut Criterion) {
         group.bench_function("GPU render strokes", |b| b.iter(|| black_box(frame(&near))));
         group.bench_function("GPU two frames, patterns made again", |b| {
             b.iter(|| (black_box(frame(&near)), black_box(frame(&nearer))))
+        });
+    }
+    group.finish();
+
+    let scene = Scene::build(&hatched(true));
+    let mut group = c.benchmark_group("900 gradients at 1920x1080");
+    group.sample_size(10);
+    for (name, camera) in [("far", &far), ("near", &near)] {
+        group.bench_function(format!("render {name}"), |b| {
+            b.iter(|| black_box(render(&scene, camera, style)))
+        });
+    }
+    if let Some(mut gpu) = gpu_renderer() {
+        group.bench_function("GPU render far", |b| {
+            b.iter(|| {
+                let drawn = gpu.render(&scene, &far, style, &Overlay::default());
+                black_box(drawn.expect("drawn"))
+            })
         });
     }
     group.finish();

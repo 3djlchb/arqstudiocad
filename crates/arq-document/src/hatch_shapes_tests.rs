@@ -11,7 +11,7 @@ use arq_geometry::{
 
 use super::*;
 use crate::document::Document;
-use crate::drawing::{DrawItem, Shape, SpacePath};
+use crate::drawing::{DrawItem, GradientFill, Shape, SpacePath};
 use crate::entity::{Color, EntityId};
 use crate::test_dxf::{LAYERS, dxf};
 
@@ -255,15 +255,208 @@ fn what_cannot_be_filled_yet_is_drawn_by_its_boundary() {
         let items = drawn(&doc);
         items.len() == 8 && items.iter().all(|i| matches!(i.shape, Shape::Line(_)))
     };
-    // A pattern without lines, and a gradient.
     let bare = ["52", "0", "41", "1", "77", "0", "78", "0"];
     assert!(outlined(&hatch("1", "0", &bare)));
-    let mut gradient = hatch("1", "0", &[]);
-    gradient.extend([
-        "450", "1", "451", "0", "460", "0", "461", "0", "452", "0", "462", "0", "453", "2", "463",
-        "0", "63", "5", "421", "255", "463", "1", "63", "2", "421", "16776960", "470", "LINEAR",
-    ]);
-    assert!(outlined(&gradient));
+}
+
+/// A gradient `name` from blue, by its number, to 0x00FF80, turned `angle`
+/// (radians) and shifted `shift`: the end of a hatch.
+fn shaded(name: &'static str, angle: &'static str, shift: &'static str) -> Vec<&'static str> {
+    vec![
+        "450", "1", "451", "0", "460", angle, "461", shift, "452", "0", "462", "0", "453", "2",
+        "463", "0", "63", "5", "463", "1", "63", "3", "421", "65408", "470", name,
+    ]
+}
+
+/// A hatch of [`hatch`] filled with a gradient.
+fn gradient(normal_z: &'static str, fill: &[&'static str]) -> Vec<&'static str> {
+    let mut codes = hatch(normal_z, "0", &[]);
+    codes.extend_from_slice(fill);
+    codes
+}
+
+/// The only gradient drawn.
+fn gradient_in(items: &[DrawItem]) -> &GradientFill {
+    let mut found = items.iter().filter_map(|item| match &item.shape {
+        Shape::Gradient(fill) => Some(fill),
+        _ => None,
+    });
+    let fill = found.next().expect("a gradient");
+    assert!(found.next().is_none());
+    fill
+}
+
+#[test]
+fn a_gradient_fills_its_area_from_one_color_to_the_other() {
+    let doc = dxf(LAYERS, &[], &[&gradient("1", &shaded("LINEAR", "0", "0"))]);
+    let items = drawn(&doc);
+    assert_eq!(items.len(), 9);
+    assert!(items[..8].iter().all(|i| matches!(i.shape, Shape::Edge(_))));
+    let fill = gradient_in(&items);
+    let green = Color::Rgb {
+        r: 0,
+        g: 255,
+        b: 128,
+    };
+    assert_eq!(fill.colors, [Color::Index(5), green]);
+    assert!((size_of(fill.gradient.area()) - 96.0).abs() < 1e-9);
+    let shade = |x, y| fill.gradient.shade(p(x, y));
+    assert!((shade(0.0, 3.0)).abs() < 1e-9 && (shade(7.5, 9.0) - 0.75).abs() < 1e-9);
+}
+
+#[test]
+fn a_gradients_name_is_its_figure() {
+    use GradientFigure::*;
+    for (name, figure, inverted) in [
+        ("LINEAR", Linear, false),
+        ("CYLINDER", Cylinder, false),
+        ("INVCYLINDER", Cylinder, true),
+        ("SPHERICAL", Spherical, false),
+        ("INVSPHERICAL", Spherical, true),
+        ("HEMISPHERICAL", Hemispherical, false),
+        ("INVHEMISPHERICAL", Hemispherical, true),
+        ("CURVED", Curved, false),
+        ("InvCurved", Curved, true),
+        ("WAVES", Linear, false),
+    ] {
+        assert_eq!(figure_of(name), (figure, inverted), "{name}");
+    }
+}
+
+#[test]
+fn a_gradient_without_colors_is_a_solid() {
+    let fill = [
+        "450", "1", "460", "0", "461", "0", "453", "0", "470", "LINEAR",
+    ];
+    let doc = dxf(LAYERS, &[], &[&gradient("1", &fill)]);
+    let items = drawn(&doc);
+    assert!(matches!(items[8].shape, Shape::Fill(_)));
+    assert_eq!(items[8].color, Color::Index(1));
+}
+
+#[test]
+fn a_gradient_seen_from_below_is_the_mirror_image() {
+    // Over -10 to 0: its first color at the right, its bottom at the bottom.
+    let seen = |name, angle, shift| {
+        let doc = dxf(LAYERS, &[], &[&gradient("-1", &shaded(name, angle, shift))]);
+        let items = drawn(&doc);
+        let fill = gradient_in(&items).clone();
+        move |x, y| fill.gradient.shade(p(x, y))
+    };
+    let plain = seen("LINEAR", "0", "0");
+    assert!((plain(-2.5, 1.0) - 0.25).abs() < 1e-9);
+    let round = seen("HEMISPHERICAL", "0", "0");
+    assert!((round(-5.0, 0.0) - 1.0).abs() < 1e-9 && round(-5.0, 10.0) < 0.2);
+    // A quarter turn: its bottom, at the right, is seen at the left.
+    let turned = seen("HEMISPHERICAL", "1.5707963267948966", "0");
+    assert!((turned(-10.0, 5.0) - 1.0).abs() < 1e-9);
+    // And what is moved up and to the left goes up and to the right.
+    let moved = seen("SPHERICAL", "0", "1");
+    assert!((moved(-2.5, 7.5) - 1.0).abs() < 1e-9);
+}
+
+/// The hatch `codes` in the block H, and a reference to it.
+fn in_block(codes: &[&'static str], insert: &[&'static str]) -> Document {
+    let mut block = vec![
+        "0", "BLOCK", "8", "0", "2", "H", "70", "0", "10", "0", "20", "0",
+    ];
+    block.extend(codes);
+    block.extend(["0", "ENDBLK", "8", "0"]);
+    let mut reference = vec!["0", "INSERT", "8", "0", "62", "4", "2", "H"];
+    reference.extend_from_slice(insert);
+    dxf(LAYERS, &[&block], &[&reference])
+}
+
+#[test]
+fn a_mirrored_gradient_keeps_its_top_up() {
+    // Where the second color is, once mirrored; and half way for a plain
+    // one, a quarter of the way from the side where it was the first.
+    let second =
+        |items: &[DrawItem], at: (f64, f64)| gradient_in(items).gradient.shade(p(at.0, at.1));
+    let across = arq_geometry::Transform2::mirror(Line::new(p(0.0, 0.0), p(0.0, 1.0)).unwrap());
+    let down = arq_geometry::Transform2::mirror(Line::new(p(0.0, 0.0), p(1.0, 0.0)).unwrap());
+    for name in ["HEMISPHERICAL", "CURVED", "LINEAR", "SPHERICAL"] {
+        let codes = gradient("1", &shaded(name, "0", "0"));
+        // What it was at (2.5, 1), wherever that point goes.
+        let doc = dxf(LAYERS, &[], &[&codes]);
+        let was = second(&drawn(&doc), (2.5, 1.0));
+        let same = |doc: &Document, at, case: &str| {
+            let is = second(&drawn(doc), at);
+            assert!((is - was).abs() < 1e-9, "{name}, {case}: {is}, not {was}");
+        };
+        for (mirror, at, case) in [
+            (across, (-2.5, 1.0), "across"),
+            (down, (2.5, -1.0), "upside down"),
+        ] {
+            let mut doc = dxf(LAYERS, &[], &[&codes]);
+            let id = doc.entities()[0].id();
+            doc.transform_entity(id, mirror).unwrap();
+            same(&doc, at, case);
+        }
+        for (insert, at) in [
+            (["41", "-1", "42", "1", "50", "0"], (-2.5, 1.0)),
+            (["41", "1", "42", "-1", "50", "0"], (2.5, -1.0)),
+            (["41", "-2", "42", "-2", "50", "0"], (-5.0, -2.0)),
+            (["41", "-1", "42", "1", "50", "90"], (-1.0, -2.5)),
+        ] {
+            let mut doc = in_block(&codes, &insert);
+            same(&doc, at, "in a block");
+            let id = doc.entities()[0].id();
+            doc.explode_insert(id).unwrap();
+            same(&doc, at, "exploded");
+        }
+    }
+}
+
+/// [`PATTERN`] in a hatch with `raw`, a color as xdata keeps it, behind it.
+fn behind(raw: &'static str) -> Vec<&'static str> {
+    let mut codes = hatch("1", "0", &PATTERN);
+    codes.extend(["1001", "HATCHBACKGROUNDCOLOR", "1071", raw]);
+    codes
+}
+
+#[test]
+fn a_pattern_may_have_a_color_behind_it() {
+    let color = |doc: &Document| {
+        let items = drawn(doc);
+        assert!(matches!(items.last().unwrap().shape, Shape::Pattern(_)));
+        // Under the pattern: before it, and the whole of its area.
+        items[..items.len() - 1]
+            .iter()
+            .find_map(|i| match &i.shape {
+                Shape::Fill(area) => {
+                    assert!((size_of(area) - 96.0).abs() < 1e-9);
+                    Some(i.color)
+                }
+                _ => None,
+            })
+    };
+    let alone = |raw| color(&dxf(LAYERS, &[], &[&behind(raw)]));
+    // 0xC2 and RGB; 0xC3 and a number; 0xC0, the layer's; 0xC8, none.
+    let orange = Color::Rgb {
+        r: 255,
+        g: 128,
+        b: 0,
+    };
+    assert_eq!(alone("-1023442944"), Some(orange));
+    assert_eq!(alone("-1023410173"), Some(Color::Index(3)));
+    assert_eq!(alone("-1073741824"), Some(Color::Index(1)));
+    assert_eq!(alone("-939524096"), None);
+    assert_eq!(alone("-1023410176"), None, "no such number");
+    assert_eq!(alone("7"), None);
+    // 0xC1: its block's, which is 4 here.
+    assert_eq!(
+        color(&in_block(&behind("-1056964608"), &[])),
+        Some(Color::Index(4))
+    );
+    // A solid hides it, and so does a gradient.
+    for mut codes in [
+        hatch("1", "0", &[]),
+        gradient("1", &shaded("CURVED", "0", "0")),
+    ] {
+        codes.extend(["1001", "HATCHBACKGROUNDCOLOR", "1071", "-1023410173"]);
+        assert_eq!(drawn(&dxf(LAYERS, &[], &[&codes])).len(), 9);
+    }
 }
 
 #[test]
@@ -281,14 +474,7 @@ fn in_space_a_hatch_is_its_boundary() {
 
 /// The block H, the hatch in it, and a reference to it.
 fn placed(insert: &[&'static str]) -> Document {
-    let mut block = vec![
-        "0", "BLOCK", "8", "0", "2", "H", "70", "0", "10", "0", "20", "0",
-    ];
-    block.extend(hatch("1", "0", &PATTERN));
-    block.extend(["0", "ENDBLK", "8", "0"]);
-    let mut reference = vec!["0", "INSERT", "8", "0", "2", "H"];
-    reference.extend_from_slice(insert);
-    dxf(LAYERS, &[&block], &[&reference])
+    in_block(&hatch("1", "0", &PATTERN), insert)
 }
 
 #[test]
@@ -312,7 +498,11 @@ const RULE: [&str; 12] = [
 
 /// A document with the hatch, after a line that crosses it at y = 2.5.
 fn crossed(fill: &[&'static str]) -> (Document, EntityId, EntityId) {
-    let doc = dxf(LAYERS, &[], &[&RULE, &hatch("1", "0", fill)]);
+    after_the_rule(&hatch("1", "0", fill))
+}
+
+fn after_the_rule(hatch: &[&str]) -> (Document, EntityId, EntityId) {
+    let doc = dxf(LAYERS, &[], &[&RULE, hatch]);
     let ids: Vec<_> = doc.entities().iter().map(|e| e.id()).collect();
     (doc, ids[0], ids[1])
 }
@@ -331,6 +521,19 @@ fn a_solid_is_picked_anywhere_but_where_something_else_is() {
     let ids: Vec<_> = doc.entities().iter().map(|e| e.id()).collect();
     assert_eq!(doc.pick(p(1.0, 2.6), 0.2), Some(ids[1]));
     assert_eq!(doc.pick(p(1.0, 8.3), 0.2), Some(ids[0]));
+}
+
+#[test]
+fn a_gradient_and_a_pattern_with_a_color_are_picked_as_a_solid() {
+    for codes in [
+        gradient("1", &shaded("SPHERICAL", "0", "0")),
+        behind("-1023410173"),
+    ] {
+        let (doc, rule, hatch) = after_the_rule(&codes);
+        assert_eq!(doc.pick(p(1.0, 8.3), 0.1), Some(hatch));
+        assert_eq!(doc.pick(p(5.0, 5.0), 0.1), None, "its island");
+        assert_eq!(doc.pick(p(1.0, 2.6), 0.2), Some(rule));
+    }
 }
 
 #[test]
@@ -360,9 +563,10 @@ fn windows_and_fences_take_a_hatch_from_inside_it() {
     };
     let (solid, _, a) = crossed(&[]);
     let (lines, _, b) = crossed(&PATTERN);
-    for (doc, id) in [(&solid, a), (&lines, b)] {
+    let (shades, _, c) = after_the_rule(&gradient("1", &shaded("LINEAR", "0", "0")));
+    for (doc, id) in [(&solid, a), (&lines, b), (&shades, c)] {
         // Within the area: a solid is there, a pattern only on a stroke.
-        let filled = std::ptr::eq(doc, &raw const solid);
+        let filled = !std::ptr::eq(doc, &raw const lines);
         let taken = |ids: Vec<EntityId>| ids.contains(&id);
         assert!(taken(doc.select_window(window(1.0, 7.8, 0.4), true)));
         assert_eq!(

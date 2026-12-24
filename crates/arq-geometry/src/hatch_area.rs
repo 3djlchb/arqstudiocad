@@ -121,7 +121,7 @@ impl HatchArea {
 #[derive(Clone, Debug, PartialEq)]
 pub struct HatchPattern {
     /// Where it is.
-    pub area: HatchArea,
+    pub area: std::sync::Arc<HatchArea>,
     /// Its line families, as large and as turned as they are drawn.
     pub lines: Vec<PatternLine>,
 }

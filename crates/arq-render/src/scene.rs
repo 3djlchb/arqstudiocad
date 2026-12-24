@@ -982,7 +982,7 @@ fn entry(id: EntityId, items: Vec<DrawItem>, style: Arc<EntryStyle>) -> Entry {
     let fills = items.iter().any(|i| {
         matches!(
             i.shape,
-            Shape::Triangle(_) | Shape::Fill(_) | Shape::Pattern(_)
+            Shape::Triangle(_) | Shape::Fill(_) | Shape::Gradient(_) | Shape::Pattern(_)
         )
     });
     let nowhere = Bounds2::from_point(Point2::new(0.0, 0.0).expect("the origin"));
@@ -1040,6 +1040,7 @@ pub(crate) fn shape_bounds(shape: &Shape) -> Bounds2 {
         | Shape::Spline(_)
         | Shape::Edge(_)
         | Shape::Fill(_)
+        | Shape::Gradient(_)
         | Shape::Pattern(_) => shape.bounds(),
     }
 }

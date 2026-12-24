@@ -133,18 +133,27 @@ pub(crate) fn tone_alpha(opacity: u8, tone: f64) -> u8 {
 /// A closed outline's segments, none shorter than `least` but the last:
 /// the chords of a small disc are many to a pixel.
 pub(crate) fn contour(outline: &[Point2], least: f64) -> Vec<(Point2, Point2)> {
+    contour_of(outline, |p| p, least)
+}
+
+/// [`contour`] of corners that hold more than their `place`.
+pub(crate) fn contour_of<T: Copy>(
+    outline: &[T],
+    place: impl Fn(T) -> Point2,
+    least: f64,
+) -> Vec<(T, T)> {
     let Some(&first) = outline.first() else {
         return Vec::new();
     };
     let mut segments = Vec::with_capacity(outline.len());
     let mut from = first;
     for &p in &outline[1..] {
-        if from.distance_to(p) >= least {
+        if place(from).distance_to(place(p)) >= least {
             segments.push((from, p));
             from = p;
         }
     }
-    if from != first || segments.is_empty() {
+    if place(from) != place(first) || segments.is_empty() {
         segments.push((from, first));
     }
     segments

@@ -93,8 +93,8 @@ pub use arq_document::{
 };
 pub use arq_document::{
     BlockData, BlockDefinition, BlockInfo, BlockObjects, ClashChoice, Color, Currencies, Currency,
-    Document, DrawItem, Entity, EntityId, EntityStyle, FaceItem, Faces, FileFormat, Grip, GripKind,
-    Layer, LayerId, LineStyle, LinetypeComplexContent, LinetypeComplexDefinition,
+    Document, DrawItem, Entity, EntityId, EntityStyle, FaceItem, Faces, FileFormat, GradientFill,
+    Grip, GripKind, Layer, LayerId, LineStyle, LinetypeComplexContent, LinetypeComplexDefinition,
     LinetypeDefinition, LinetypeRotationMode, Lineweight, LineweightSetting,
     MAX_TRANSPARENCY_PERCENT, MassProperties, MatchSettings, MeasureError, Money, PlanGeometry,
     PolylineStyle, RunPart, SecondMoments, Shaded, Shape, SolidMeasures, SpaceConic, SpaceItem,

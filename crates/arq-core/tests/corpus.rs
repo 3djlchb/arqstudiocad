@@ -385,8 +385,8 @@ const DRAWN_WHOLE: [&str; 13] = [
 
 fn drawing_coverage(doc: &Document) -> (String, Vec<String>) {
     // line, circle, arc, point, text, placeholder, fill, ellipse, spline,
-    // hatch edge, solid hatch, pattern
-    let mut shapes = [0usize; 12];
+    // hatch edge, solid hatch, pattern, gradient
+    let mut shapes = [0usize; 13];
     let mut placeholder_kinds: Vec<&str> = Vec::new();
     let mut problems = Vec::new();
     for (id, items) in doc.drawing_all() {
@@ -422,6 +422,7 @@ fn drawing_coverage(doc: &Document) -> (String, Vec<String>) {
                 Shape::Edge(_) => 9,
                 Shape::Fill(_) => 10,
                 Shape::Pattern(_) => 11,
+                Shape::Gradient(_) => 12,
             };
             shapes[slot] += 1;
             if matches!(item.color, Color::ByLayer | Color::ByBlock | Color::None) {
@@ -446,6 +447,7 @@ fn drawing_coverage(doc: &Document) -> (String, Vec<String>) {
         edges,
         solids,
         patterns,
+        gradients,
     ] = shapes;
     let mut line = format!(
         "draws {} shapes: {l} lines, {c} circles, {a} arcs, {pt} points, {t} texts, {ph} placeholders",
@@ -463,7 +465,7 @@ fn drawing_coverage(doc: &Document) -> (String, Vec<String>) {
     if edges > 0 {
         let _ = write!(
             line,
-            ", and {solids} solid and {patterns} patterned hatches of {edges} edges"
+            ", and {solids} solid, {patterns} patterned and {gradients} shaded hatches of {edges} edges"
         );
     }
     if !placeholder_kinds.is_empty() {
