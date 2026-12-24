@@ -6,7 +6,7 @@ import re
 from collections.abc import Iterator
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QColor, QImage, QPalette
 from PySide6.QtWidgets import QApplication, QDockWidget, QToolButton
 from pytestqt.qtbot import QtBot
@@ -14,6 +14,7 @@ from ui_fakes import QuietUi
 
 from arqstudiocad.ui.linetype_preview import linetype_preview
 from arqstudiocad.ui.main_window import MainWindow
+from arqstudiocad.ui.ribbon import NamePanel
 from arqstudiocad.ui.theme import DARK, DARK_DISABLED, LIGHT, LIGHT_DISABLED, Theme, apply_theme
 
 ROLES = (
@@ -86,6 +87,36 @@ def test_no_widget_keeps_the_other_theme_s_colors(
     assert osnap.palette().color(QPalette.ColorRole.ButtonText) == app.palette().color(
         QPalette.ColorRole.ButtonText
     )
+
+
+@pytest.mark.parametrize("first", ["dark", "light"])
+@pytest.mark.parametrize("left_open", [False, True], ids=["closed", "open"])
+def test_a_panel_under_a_group_s_name_follows_the_theme(
+    qtbot: QtBot, app: QApplication, first: Theme, left_open: bool
+) -> None:
+    """Its controls are inside a widget with a style sheet, made when it
+    first opens (ADR 0061 D7): once opened, they kept that theme's colors."""
+    apply_theme(app, first)
+    window = MainWindow(ui=QuietUi())
+    qtbot.addWidget(window)
+    window.show()
+    qtbot.waitExposed(window)
+    window.runner.execute("NEW")
+    second: Theme = "light" if first == "dark" else "dark"
+    with_controls = 0
+    for panel in window.findChildren(NamePanel):
+        panel.popup(window.mapToGlobal(QPoint(100, 100)))
+        qtbot.waitUntil(panel.isVisible)
+        with_controls += bool(panel.controls)
+        if not left_open:
+            panel.close()
+        for theme in (second, first):
+            window.change_theme(theme)
+            app.processEvents()
+            assert panel.isVisible() == left_open
+            assert _leftovers(app, theme) == [], f"{first} then {theme}"
+        panel.close()
+    assert with_controls >= 2, "Text's and Dimensions', in Home"
 
 
 @pytest.mark.parametrize("theme", ["dark", "light"])
