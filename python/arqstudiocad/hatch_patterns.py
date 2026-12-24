@@ -1,8 +1,9 @@
 """Hatch patterns (ADR 0070): what a pattern is, the ones the application
 brings, and `.pat` files read and written. Nothing here is a window.
 
-Angles are radians. The bundled patterns are in millimetres, all of them
-drawn by us (``tools/make_patterns.py``)."""
+Angles are radians. The bundled patterns are in millimetres: ours, drawn by
+``tools/make_patterns.py``, and those others gave to be shared, each author's
+in a file of its own (`THIRD_PARTY.md`)."""
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
@@ -16,6 +17,7 @@ from arqstudiocad._core import (
 )
 from arqstudiocad.core import Point
 from arqstudiocad.paths import patterns_dir
+from arqstudiocad.product import APP_NAME
 
 MM_PER_INCH = 25.4
 
@@ -49,11 +51,13 @@ class PatternLine:
 
 @dataclass(frozen=True)
 class HatchPattern:
-    """A pattern: its name, as a hatch keeps it, what it is, its lines."""
+    """A pattern: its name, as a hatch keeps it, what it is, its lines, and
+    the author of a bundled one; empty for the user's and a drawing's."""
 
     name: str
     description: str
     lines: tuple[PatternLine, ...]
+    author: str = ""
 
 
 @dataclass(frozen=True)
@@ -101,17 +105,21 @@ def patterns_text(patterns: Iterable[HatchPattern]) -> str:
     return pattern_file_text([(p.name, p.description, list(map(_raw, p.lines))) for p in patterns])
 
 
-def bundled_file() -> Path:
-    """The patterns the application brings, in millimetres."""
-    return patterns_dir() / "patterns.pat"
+#: The files of patterns the application brings, in millimetres, with the
+#: author of each: those we draw are signed with the product's name.
+BUNDLED_FILES = (("patterns.pat", APP_NAME), ("hyslop.pat", "John Hyslop"))
 
 
 def bundled_patterns(*, metric: bool = True) -> list[HatchPattern]:
-    """The patterns the application brings, in millimetres or, for an
-    imperial drawing, the same sizes in inches."""
-    patterns, problems = read_patterns(bundled_file())
-    if problems:
-        raise ValueError(f"{bundled_file()}: {problems}")
+    """The patterns the application brings, ours first, in millimetres or,
+    for an imperial drawing, the same sizes in inches."""
+    patterns: list[HatchPattern] = []
+    for name, author in BUNDLED_FILES:
+        path = patterns_dir() / name
+        found, problems = read_patterns(path)
+        if problems:
+            raise ValueError(f"{path}: {problems}")
+        patterns += [replace(p, author=author) for p in found]
     if metric:
         return patterns
     return [
