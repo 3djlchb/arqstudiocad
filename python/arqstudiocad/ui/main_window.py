@@ -269,7 +269,7 @@ _log = logging.getLogger(__name__)
 LANGUAGE_SETTING = "language"
 
 if TYPE_CHECKING:
-    from arqstudiocad.commands.hatch_editing import Clicked, HatchShown
+    from arqstudiocad.commands.hatch_editing import Clicked, HatchEditing, HatchShown
     from arqstudiocad.fill_library import FillLibrary
     from arqstudiocad.hatch_patterns import HatchPattern
     from arqstudiocad.hatch_settings import Filling
@@ -767,6 +767,9 @@ class MainWindow(QMainWindow):
         self.hatch_tools.manage = self._manage_hatch_patterns
         self.hatch_tools.patterns = self._offered_patterns
         self.hatch_tools.library = self._fill_library
+        self.properties_panel.hatches = self._hatches_changed_by
+        self.properties_panel.patterns = self._offered_patterns
+        self.properties_panel.manage = self._manage_hatch_patterns
         self.hatch_tools.refreshed.connect(self._show_filled)
         self.hatch_tools.refreshed.connect(self._show_hatch_totals)
         section(self.formula_bar, "ribbon")
@@ -2956,6 +2959,16 @@ class MainWindow(QMainWindow):
         elif now is not None:
             tools.follow(None)
         self._show_ribbon_context()
+
+    def _hatches_changed_by(self, document: CadDocument, ids: tuple[int, ...]) -> "HatchEditing":
+        """The hatches ``ids`` for the Properties palette to change: those of
+        the Hatch Editor when it has them, which goes on showing them."""
+        from arqstudiocad.commands.hatch_editing import HatchEditing
+
+        now = self.hatch_tools.making
+        if now is not None and now.editing and (now.document, now.ids) == (document, ids):
+            return now
+        return HatchEditing(self.runner.context, document, ids, self._ready_for_hatches)
 
     def _ready_for_hatches(self) -> bool:
         """Ends the command that runs, for the Hatch Editor to change the

@@ -2,22 +2,29 @@
 gradients and the colors, the bundled ones and the user's, for the Hatch tab
 (ADR 0070 D4) and for the hatch manager (D2)."""
 
+import math
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from functools import lru_cache
+from typing import Any
 
 from PySide6.QtCore import QPoint, QRect, QSize
-from PySide6.QtGui import QColor, QImage, QPainter, QPalette, QPixmap
+from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPalette, QPen, QPixmap
 
 from arqstudiocad.core import CadColor, CadDocument, CadLayerInfo, gradient_shades
-from arqstudiocad.hatch_patterns import HatchPattern, pictured_span
+from arqstudiocad.hatch_patterns import HatchPattern, PatternLine, pictured_span
 from arqstudiocad.hatch_settings import GRADIENTS, GradientFill, HatchSettings, SolidFill
 from arqstudiocad.i18n import tr
 from arqstudiocad.ui.color_picker import color_name
+from arqstudiocad.ui.panel_style import steady_icon
 from arqstudiocad.ui.pattern_picture import paint_pattern
 from arqstudiocad.ui.pattern_texts import BUNDLED, MINE, described, gradient_names
 
 #: How much of what suits a pattern is seen in a card, and in one how wide.
 CARD_PART, CARD_WIDTH = 0.4, 58
+#: How much of a card a small icon shows at least, and how many pixels each of
+#: its own has, for a dense screen.
+ICON_PART, ICON_RATIO = 0.7, 2
 
 
 @dataclass(frozen=True, eq=False)
@@ -155,6 +162,48 @@ def gradient_picture(gradient: GradientFill, size: QSize) -> QImage:
 def gradient_of(settings: HatchSettings, name: str = "") -> GradientFill:
     """The gradient ``settings`` have, under ``name``."""
     return GradientFill(name, settings.gradient, settings.colors, settings.angle, settings.centered)
+
+
+def fill_icon(
+    settings: HatchSettings, size: QSize, palette: QPalette, ink: QColor | None = None
+) -> QIcon:
+    """What ``settings`` fill with, for a list or a tool: its strokes in
+    ``ink``, the text's color when none. It is drawn once."""
+    given = (settings.kind, settings.pattern, settings.angle, settings.double, settings.gradient)
+    colors = (settings.colors, settings.centered, settings.background)
+    ink = palette.text().color() if ink is None else ink
+    base = palette.base().color()
+    return _icon(given, colors, size.width(), size.height(), ink.rgb(), base.rgb())
+
+
+@lru_cache(maxsize=1024)
+def _icon(given: Any, colors: Any, width: int, height: int, ink: int, base: int) -> QIcon:
+    kind, pattern, angle, double, figure = given
+    pair, centered, background = colors
+    picture = QPixmap(QSize(width, height) * ICON_RATIO)
+    picture.setDevicePixelRatio(ICON_RATIO)
+    picture.fill(QColor(base) if background is None else QColor(*background.display_rgb()))
+    painter = QPainter(picture)
+    rect = QRect(0, 0, width, height)
+    if kind == "solid":
+        painter.fillRect(rect, QColor(ink))
+    elif kind == "gradient":
+        painter.drawImage(
+            rect, gradient_picture(GradientFill("", figure, pair, angle, centered), picture.size())
+        )
+    else:
+        if kind == "lines" or pattern is None:
+            turns = (0.0, math.pi / 2) if double else (0.0,)
+            pattern = HatchPattern(
+                "", "", tuple(PatternLine(turn, (0.0, 0.0), 0.0, 1.0) for turn in turns)
+            )
+        # As many strokes to the pixel as a card of the tab, with a whole tile.
+        span = pictured_span(pattern.lines) * CARD_PART * max(width / CARD_WIDTH, ICON_PART)
+        paint_pattern(painter, rect, pattern, span, QColor(ink), angle=angle)
+    painter.setPen(QPen(QColor(128, 128, 128), 1))
+    painter.drawRect(QRect(0, 0, width - 1, height - 1))
+    painter.end()
+    return steady_icon(picture)
 
 
 def card(

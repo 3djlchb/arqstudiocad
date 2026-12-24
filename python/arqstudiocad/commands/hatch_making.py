@@ -6,7 +6,7 @@ it is made. Nothing here is a window: those that show it are told by
 
 import math
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
@@ -302,11 +302,9 @@ class HatchMaking:
     def totals(self) -> tuple[int, int, float, str]:
         """How many areas and islands it has, how much is filled, and in what
         unit: square metres, or square feet."""
-        areas, document = self.areas(), self.document
-        metric = document.is_metric()
-        side = (1000.0 if metric else 304.8) / document.millimetres_per_unit()
-        size = sum(area.size for area in areas) / side**2
-        return len(areas), sum(area.islands for area in areas), size, "m²" if metric else "ft²"
+        areas = self.areas()
+        size, unit = filled_size(self.document, areas)
+        return len(areas), sum(area.islands for area in areas), size, unit
 
     def look(self, areas: Sequence[CadHatchArea]) -> CadHatchLook:
         """What ``areas`` are filled with."""
@@ -321,6 +319,14 @@ class HatchMaking:
             return None
         larger = scale > self.settings.scale_in(self.document)
         return ("smudge" if larger else "empty"), scale
+
+
+def filled_size(document: CadDocument, areas: Iterable[CadHatchArea]) -> tuple[float, str]:
+    """How much ``areas`` of ``document`` fill, and in what unit: square
+    metres, or square feet."""
+    metric = document.is_metric()
+    side = (1000.0 if metric else 304.8) / document.millimetres_per_unit()
+    return sum(area.size for area in areas) / side**2, "m²" if metric else "ft²"
 
 
 def _loops(area: CadHatchArea, *points: Point) -> int:
