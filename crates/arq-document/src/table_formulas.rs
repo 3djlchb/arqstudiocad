@@ -92,7 +92,7 @@ pub(crate) fn set_formula(cell: &mut TableCell, text: Option<&str>) {
 }
 
 /// Changes the formula of `cell`, if it has one, keeping its field.
-fn change(cell: &mut TableCell, to: impl FnOnce(&Formula) -> Formula) {
+pub(crate) fn change(cell: &mut TableCell, to: impl FnOnce(&Formula) -> Formula) {
     let mut items = cell.custom_data_items.iter_mut();
     if let Some(item) = items.find(|item| item.name == NAME)
         && let Some(formula) = after_equals(&item.value.text).and_then(Formula::read)

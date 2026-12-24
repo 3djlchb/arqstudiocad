@@ -264,6 +264,12 @@ def help_texts() -> dict[str, str]:
         "table:format_painter": tr(
             "Takes the format of this cell. The next ones you select are given it."
         ),
+        "table:subtotals": tr(
+            "Groups the rows by a column and puts under each group what the others add up to."
+        ),
+        "table:total_row": tr(
+            "Puts a row at the end that adds up the columns of numbers, or takes it out."
+        ),
         "table:sort_up": tr(
             "Sorts the rows by this column, from A to Z. With several rows selected, only those."
         ),
