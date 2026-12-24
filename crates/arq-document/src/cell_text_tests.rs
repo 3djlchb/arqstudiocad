@@ -25,6 +25,14 @@ fn all(bold: bool, italic: bool, underline: bool) -> Emphasis {
         bold,
         italic,
         underline,
+        justified: false,
+    }
+}
+
+fn justified(underline: bool) -> Emphasis {
+    Emphasis {
+        justified: true,
+        ..all(false, false, underline)
     }
 }
 
@@ -47,6 +55,10 @@ fn a_text_is_told_from_the_codes_round_all_of_it() {
         ),
         ("{\\Q0;one}", "one", all(false, false, false)),
         ("", "", all(false, false, false)),
+        ("\\pxqj;one\\Ptwo", "one\\Ptwo", justified(false)),
+        ("{\\pqj;\\Lone}", "one", justified(true)),
+        ("\\pxqj;{\\Lone}", "one", justified(true)),
+        ("\\pq*;one", "one", all(false, false, false)),
     ] {
         let said = spoken(value).unwrap();
         assert_eq!((said.text, said.emphasis), (text, emphasis), "{value}");
@@ -63,6 +75,11 @@ fn a_text_is_told_from_the_codes_round_all_of_it() {
         "{one",
         "\\fArial",
         "\\C1;one",
+        "\\pxqc;one",
+        "\\pi1,l2;one",
+        "\\pxqj",
+        "one\\P\\pxqj;two",
+        "{\\L{one}}",
     ] {
         assert!(spoken(value).is_none(), "{value}");
         assert_eq!(emphasis_of(value), Emphasis::default());
@@ -84,6 +101,14 @@ fn a_text_is_written_bold_in_its_font_or_in_arial() {
     emphasize(&mut bold, None, |e| *e = Emphasis::default());
     assert_eq!(bold.text_value(), "one");
     assert_eq!(bold.contents[0].value.text, "one");
+
+    // Justified, inside of the others' codes.
+    emphasize(&mut bold, None, |e| e.justified = true);
+    assert_eq!(bold.text_value(), "\\pxqj;one");
+    emphasize(&mut bold, None, |e| e.underline = true);
+    assert_eq!(bold.text_value(), "{\\L\\pxqj;one}");
+    put_text(&mut bold, "a\nb");
+    assert_eq!(bold.text_value(), "{\\L\\pxqj;a\\Pb}");
 
     let mut own = cell("one");
     emphasize(&mut own, Some("Calibri"), |e| e.italic = true);

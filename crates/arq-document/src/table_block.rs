@@ -23,8 +23,8 @@ use acadrust::types::{Color, LineWeight, Vector3};
 use acadrust::{CadDocument, EntityType, Handle};
 use arq_geometry::Bounds2;
 
+use crate::table_flow::{Room, Setting, rise, setting};
 use crate::table_scale::{row_style_id, style_of};
-use crate::text_layout::mtext_width;
 
 /// The height a cell's one line of text takes, in text heights, and each
 /// line after it: AutoCAD's metric Standard rows, 9 and 11 high for texts of
@@ -44,6 +44,9 @@ pub(crate) type BlockBox<'a> = &'a dyn Fn(Handle) -> Option<Bounds2>;
 pub(crate) fn text_rise(height: f64, lines: usize) -> f64 {
     height * (FIRST_LINE + NEXT_LINE * (lines.max(1) - 1) as f64)
 }
+
+/// How near its cell a border the cell itself gives is ([`Sheet::border`]).
+const OF_CELL: u8 = 4;
 
 /// A side of a cell.
 #[derive(Clone, Copy, PartialEq)]
@@ -98,20 +101,20 @@ impl Look {
 }
 
 /// A table read to be drawn.
-struct Sheet<'a> {
-    cad: &'a CadDocument,
-    table: &'a Table,
+pub(crate) struct Sheet<'a> {
+    pub(crate) cad: &'a CadDocument,
+    pub(crate) table: &'a Table,
     style: Option<&'a TableStyle>,
     /// The cell style of each row, by its number in the table style.
     row_ids: Vec<i32>,
     /// The merged range each cell is in, by row and column.
     ranges: Vec<Option<usize>>,
-    merged: Vec<acadrust::entities::table::CellRange>,
-    columns: usize,
+    pub(crate) merged: Vec<acadrust::entities::table::CellRange>,
+    pub(crate) columns: usize,
 }
 
 impl<'a> Sheet<'a> {
-    fn of(cad: &'a CadDocument, table: &'a Table) -> Self {
+    pub(crate) fn of(cad: &'a CadDocument, table: &'a Table) -> Self {
         let style = style_of(cad, table);
         let columns = table.columns.len();
         let merged = table.canonical_merged_ranges();
@@ -145,8 +148,13 @@ impl<'a> Sheet<'a> {
     }
 
     /// The merged range the cell is in, if any.
-    fn range(&self, row: usize, column: usize) -> Option<usize> {
+    pub(crate) fn range(&self, row: usize, column: usize) -> Option<usize> {
         self.ranges[row * self.columns + column]
+    }
+
+    /// Whether row `row` is a title.
+    pub(crate) fn is_title(&self, row: usize) -> bool {
+        self.row_ids[row] == 1
     }
 
     /// The cell that speaks for the one at `row` and `column`: a merged
@@ -310,7 +318,7 @@ impl<'a> Sheet<'a> {
     }
 
     /// The border at `side` of the cell, and how near the cell it was given:
-    /// 4 by the cell itself, 0 by the table style.
+    /// [`OF_CELL`] by the cell itself, 0 by the table style.
     fn border(&self, row: usize, column: usize, side: Side) -> (Border, u8) {
         let (r, c) = self.anchor(row, column);
         let cell = self.cell(r, c);
@@ -409,9 +417,11 @@ impl<'a> Sheet<'a> {
 
     /// The border between two cells, or a cell and the outside: the one
     /// given nearer its cell; of two given alike, one that shows, and the
-    /// second. None inside a merged range.
+    /// second. None inside a merged range, nor where a text crosses it, as
+    /// `crossed` says, but one the cells have of their own.
     fn between(
         &self,
+        crossed: bool,
         first: Option<(usize, usize, Side)>,
         second: Option<(usize, usize, Side)>,
     ) -> Option<Border> {
@@ -423,6 +433,7 @@ impl<'a> Sheet<'a> {
         }
         let of = |at: Option<(usize, usize, Side)>| at.map(|(r, c, s)| self.border(r, c, s));
         let border = match (of(first), of(second)) {
+            (Some(a), Some(b)) if crossed && a.1.max(b.1) < OF_CELL => return None,
             (Some(a), Some(b)) => {
                 let first_wins = a.1 > b.1 || (a.1 == b.1 && b.0.hidden && !a.0.hidden);
                 if first_wins { a.0 } else { b.0 }
@@ -680,6 +691,7 @@ pub(crate) fn looks<'a>(
 pub(crate) fn row_needs(cad: &CadDocument, table: &Table) -> Vec<(usize, usize, f64)> {
     let mut needs = Vec::new();
     let sheet = Sheet::of(cad, table);
+    let room = Room::of(&sheet);
     for (row, line) in table.rows.iter().enumerate() {
         for column in 0..line.cells.len().min(sheet.columns) {
             if sheet.anchor(row, column) != (row, column) {
@@ -687,25 +699,10 @@ pub(crate) fn row_needs(cad: &CadDocument, table: &Table) -> Vec<(usize, usize, 
             }
             let cell = sheet.cell(row, column);
             let look = sheet.look(row, column, &cell);
-            let (bottom, right) = sheet.range(row, column).map_or((row, column), |i| {
-                (sheet.merged[i].bottom_row, sheet.merged[i].right_col)
-            });
+            let (bottom, right) = room.end(&sheet, row, column);
             let width: f64 = table.columns[column..=right].iter().map(|c| c.width).sum();
-            let factor = look.width_factor(cad);
-            if !shows_block(&cell) && quarters(&cell).is_some_and(|turn| turn % 2 == 1) {
-                // Along the row's height, each paragraph on one line.
-                let long = mtext_width(cell.text_value(), look.height, factor);
-                let spare = if long > 0.0 { SPARE * look.height } else { 0.0 };
-                needs.push((row, bottom, long + spare + look.top + look.bottom));
-                continue;
-            }
-            let lines = crate::text_layout::mtext_lines(
-                cell.text_value(),
-                look.height,
-                factor,
-                width - look.left - look.right,
-            );
-            let need = text_rise(look.height, lines) + look.top + look.bottom;
+            let wide = width - look.left - look.right;
+            let need = rise(&cell, &look, look.width_factor(cad), wide) + look.top + look.bottom;
             needs.push((row, bottom, need));
         }
     }
@@ -759,6 +756,7 @@ pub(crate) fn generate(
     let layer = &table.common.layer;
     let mut fills = Vec::new();
     let mut texts = Vec::new();
+    let mut room = Room::of(&sheet);
     for row in 0..table.rows.len() {
         for column in 0..sheet.columns {
             if sheet.anchor(row, column) != (row, column) {
@@ -769,9 +767,11 @@ pub(crate) fn generate(
             });
             let cell = sheet.cell(row, column);
             let look = sheet.look(row, column, &cell);
-            let (x0, x1) = (xs[column], xs[last_column + 1]);
-            let (a, b) = (ys[row], ys[last_row + 1]);
-            let (top, bottom) = (a.max(b), a.min(b));
+            let within = |last_row: usize, last_column: usize| {
+                let (a, b) = (ys[row], ys[last_row + 1]);
+                [xs[column], xs[last_column + 1], a.max(b), a.min(b)]
+            };
+            let [x0, x1, top, bottom] = within(last_row, last_column);
             if let Some(color) = look.fill {
                 let at = |x: f64, y: f64| Vector3::new(x, y, 0.0);
                 // A SOLID's third and fourth corners are crossed.
@@ -792,8 +792,13 @@ pub(crate) fn generate(
                     boxes,
                 ));
             } else if !value.is_empty() {
+                let (last_row, last_column) = room.end(&sheet, row, column);
+                let within = within(last_row, last_column);
+                let tall = within[2] - within[3] - look.top - look.bottom;
+                let at = (row, column);
+                let set = setting(&sheet, &mut room, at, &cell, &look, (&xs, tall));
                 let turn = quarters(&cell).unwrap_or_default();
-                texts.push(text(cad, layer, &look, value, turn, [x0, x1, top, bottom]));
+                texts.push(text(cad, layer, &look, &set, turn, within));
             }
         }
     }
@@ -803,7 +808,8 @@ pub(crate) fn generate(
         let borders = (0..sheet.columns).map(|column| {
             let above = (line > 0).then(|| (line - 1, column, Side::Bottom));
             let below = (line < rows).then_some((line, column, Side::Top));
-            sheet.between(above, below)
+            let crossed = line < rows && room.crosses(true, line, column);
+            sheet.between(crossed, above, below)
         });
         for (from, to, border) in runs(borders) {
             draw(
@@ -820,7 +826,8 @@ pub(crate) fn generate(
         let borders = (0..rows).map(|row| {
             let before = (line > 0).then(|| (row, line - 1, Side::Right));
             let after = (line < sheet.columns).then_some((row, line, Side::Left));
-            sheet.between(before, after)
+            let crossed = line < sheet.columns && room.crosses(false, row, line);
+            sheet.between(crossed, before, after)
         });
         for (from, to, border) in runs(borders) {
             draw(
@@ -965,24 +972,21 @@ fn picture(
 }
 
 /// A cell's text in its box (`x0`, `x1`, `top`, `bottom`), within its
-/// margins: an MTEXT turned `turn` quarters and attached by the cell's
-/// alignment.
+/// margins: an MTEXT set as `set` says and turned `turn` quarters.
 fn text(
     cad: &CadDocument,
     layer: &str,
     look: &Look,
-    value: &str,
+    set: &Setting<'_>,
     turn: u8,
     cell: [f64; 4],
 ) -> EntityType {
     let [x0, x1, top, bottom] = cell;
     let (x0, x1) = (x0 + look.left, x1 - look.right);
-    let place = usize::try_from(look.alignment)
-        .ok()
-        .filter(|a| (1..=9).contains(a))
-        .unwrap_or(5)
-        - 1;
-    let (across, down) = (place % 3, place / 3);
+    let place = set.alignment - 1;
+    // One that begins somewhere else goes on from there.
+    let across = set.begins.map_or(place % 3, |_| 0);
+    let down = place / 3;
     // Which corner, side or middle of the text, as it is read, is there.
     let (along, under) = match turn {
         1 => (2 - down, across),
@@ -1001,17 +1005,12 @@ fn text(
         AttachmentPoint::BottomCenter,
         AttachmentPoint::BottomRight,
     ][3 * under + along];
-    let x = [x0, (x0 + x1) / 2.0, x1][across];
+    let x = set.begins.unwrap_or([x0, (x0 + x1) / 2.0, x1][across]);
     let (high, low) = (top - look.top, bottom + look.bottom);
     let y = [high, (high + low) / 2.0, low][down];
-    let mut text = MText::with_value(value, Vector3::new(x, y, 0.0));
-    text.height = look.height;
-    // Along the row's height it is on one line.
-    text.rectangle_width = if turn.is_multiple_of(2) {
-        (x1 - x0).max(0.0)
-    } else {
-        0.0
-    };
+    let mut text = MText::with_value(&*set.value, Vector3::new(x, y, 0.0));
+    text.height = set.height;
+    text.rectangle_width = if set.wraps { (x1 - x0).max(0.0) } else { 0.0 };
     text.rotation = f64::from(turn) * std::f64::consts::FRAC_PI_2;
     text.attachment_point = attachment;
     if let Some(style) = look

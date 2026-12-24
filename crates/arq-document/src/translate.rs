@@ -704,6 +704,7 @@ fn text_frame(e: &EntityType) -> Option<TextFrame> {
             wrap: None,
             bold: false,
             underline: false,
+            justified: false,
         }),
         EntityType::MText(t) => {
             use acadrust::entities::AttachmentPoint as A;
@@ -739,6 +740,7 @@ fn text_frame(e: &EntityType) -> Option<TextFrame> {
                 wrap: (t.rectangle_width > 0.0).then_some(t.rectangle_width),
                 bold: emphasis.bold,
                 underline: emphasis.underline,
+                justified: emphasis.justified,
             })
         }
         EntityType::AttributeEntity(a) => {
@@ -923,6 +925,7 @@ fn attribute_frame(
         wrap: None,
         bold: false,
         underline: false,
+        justified: false,
     })
 }
 

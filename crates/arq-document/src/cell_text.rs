@@ -26,6 +26,8 @@ pub struct Emphasis {
     pub italic: bool,
     /// With a line under it.
     pub underline: bool,
+    /// Each line but its paragraph's last from side to side.
+    pub justified: bool,
 }
 
 /// A text apart from the codes round all of it.
@@ -48,9 +50,26 @@ fn ends_in_code(text: &str, code: char) -> bool {
     })
 }
 
+/// Whether the paragraph code `codes`, between its `\p` and its `;`, says no
+/// more than that lines go from side to side, or as they would without it.
+fn justifies(codes: &str) -> Option<bool> {
+    match codes.strip_prefix('x').unwrap_or(codes) {
+        "qj" => Some(true),
+        "" | "q*" => Some(false),
+        _ => None,
+    }
+}
+
+impl Spoken<'_> {
+    /// `text`, MTEXT content, with its codes round it.
+    pub(crate) fn around(&self, text: &str) -> String {
+        format!("{}{text}{}", self.before, self.after)
+    }
+}
+
 /// `value` apart from the codes round all of it: its font, bold or italic,
-/// its lean and its underline; None when it has any others, or some in part
-/// of it.
+/// its lean, its underline and whether it is justified; None when it has any
+/// others, or some in part of it.
 pub(crate) fn spoken(value: &str) -> Option<Spoken<'_>> {
     let mut found = Spoken {
         before: "",
@@ -62,15 +81,23 @@ pub(crate) fn spoken(value: &str) -> Option<Spoken<'_>> {
     if !has_formatting(value) {
         return Some(found);
     }
-    let braced = value.strip_prefix('{').is_some();
-    if braced && (!value.ends_with('}') || ends_in_code(value, '}')) {
-        return None;
-    }
-    let end = value.len() - usize::from(braced);
-    let mut start = usize::from(braced);
+    let mut end = value.len();
+    let mut start = 0;
+    let mut braced = false;
     loop {
         let rest = &value[start..end];
-        if rest.starts_with("\\L") {
+        if rest.starts_with('{') && !braced {
+            if !rest.ends_with('}') || ends_in_code(rest, '}') {
+                return None;
+            }
+            braced = true;
+            start += 1;
+            end -= 1;
+        } else if let Some(code) = rest.strip_prefix("\\p") {
+            let (codes, _) = code.split_once(';')?;
+            found.emphasis.justified = justifies(codes)?;
+            start += 2 + codes.len() + 1;
+        } else if rest.starts_with("\\L") {
             found.emphasis.underline = true;
             start += 2;
         } else if let Some(code) = rest.strip_prefix("\\f") {
@@ -121,7 +148,13 @@ fn emphasized(text: &str, emphasis: Emphasis, own: Option<&str>, family: Option<
         bold,
         italic,
         underline,
+        justified,
     } = emphasis;
+    let text = &if justified && !text.is_empty() {
+        format!("\\pxqj;{text}")
+    } else {
+        text.to_owned()
+    };
     if text.is_empty() || !(bold || italic || underline || own.is_some()) {
         return text.to_owned();
     }
@@ -410,7 +443,7 @@ pub(crate) fn put_text(cell: &mut TableCell, text: &str) {
     };
     let old = cell.text_value();
     let value = match spoken(old).filter(|_| !value.is_empty()) {
-        Some(said) => format!("{}{value}{}", said.before, said.after),
+        Some(said) => said.around(&value),
         None => value,
     };
     cell.set_text(&value);

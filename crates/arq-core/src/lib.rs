@@ -102,7 +102,8 @@ pub use arq_document::{
 };
 pub use arq_document::{
     CellBorders, CellBox, CellClip, CellFormat, CellHold, CellLocks, CellSide, CellSums, CellText,
-    CellsLook, Emphasis, MergeHow, NumberFormat, NumberKind, TableEdit, TableGrid, TableHold,
+    CellsLook, Emphasis, Fitting, Flow, MergeHow, NumberFormat, NumberKind, Over, TableEdit,
+    TableGrid, TableHold,
 };
 pub use arq_document::{
     DEFAULT_VIEW_FRACTION, Figure, MOST_MARKS, MarkWith, Marker, MarkerSize, figure,

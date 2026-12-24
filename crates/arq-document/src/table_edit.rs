@@ -11,18 +11,19 @@ use acadrust::entities::{CellStyle, Table, TableCell, TableRow};
 
 use crate::block_table::{BlockColumn, BlockField, Laid};
 use crate::block_table_live::tied_in;
+use crate::cell_text::emphasize;
 use crate::document::Document;
 use crate::entity::EntityId;
 use crate::error::{DocumentError, DocumentResult};
-use crate::table_block::{SPARE, looks, quarters, shows_block, text_rise};
+use crate::table_block::{SPARE, Sheet, looks, shows_block};
 use crate::table_cells::write_cell;
 use crate::table_clip::{CellClip, paint, place, sort};
+use crate::table_flow::{Flow, Over, Room};
 use crate::table_format::{CellFormat, format_cells};
 use crate::table_made::{MOST_CELLS, MOST_COLUMNS};
 use crate::table_props::shared;
 use crate::table_scale::{row_style_id, style_of};
-use crate::text_layout::mtext_width;
-use crate::translate::{handle, plain_paragraphs};
+use crate::translate::handle;
 
 /// Cells of a table: first row and column, last row and column.
 pub type CellBox = [usize; 4];
@@ -155,6 +156,7 @@ fn blank_like(cell: &TableCell) -> TableCell {
     new.style.clone_from(&cell.style);
     new.style_id = cell.style_id;
     if !shows_block(cell) {
+        Flow::of(cell).put(&mut new);
         new.contents.clone_from(&cell.contents);
         for content in &mut new.contents {
             content.field_handle = None;
@@ -211,6 +213,39 @@ pub(crate) fn put_rows(table: &mut Table, at: usize, count: usize, like: Option<
         .collect();
     table.rows.splice(at..at, vec![row; count]);
     remerge(table, ranges);
+    join(table, Over::Column, at, count);
+}
+
+/// Makes the cells just put in a table, `count` rows or columns from `at`,
+/// part of those a text is centered over where they went in between two of
+/// them, and only there.
+fn join(table: &mut Table, over: Over, at: usize, count: usize) {
+    let (rows, columns) = (table.rows.len(), table.columns.len());
+    let (slots, others) = match over {
+        Over::Column => (rows, columns),
+        Over::Row => (columns, rows),
+    };
+    let place = |slot: usize, other: usize| match over {
+        Over::Column => (slot, other),
+        Over::Row => (other, slot),
+    };
+    for other in 0..others {
+        let has = |slot: usize| {
+            let (row, column) = place(slot, other);
+            Flow::of(&table.rows[row].cells[column]).over == Some(over)
+        };
+        let between = at > 0 && at + count < slots && has(at - 1) && has(at + count);
+        for slot in at..at + count {
+            let (row, column) = place(slot, other);
+            Flow::change(&mut table.rows[row].cells[column], |flow| {
+                if between {
+                    flow.over = Some(over);
+                } else if flow.over == Some(over) {
+                    flow.over = None;
+                }
+            });
+        }
+    }
 }
 
 /// The first and last slots of a range after `count` were put before `at`.
@@ -291,6 +326,7 @@ fn put_columns(cad: &CadDocument, table: &mut Table, column: usize, at: usize, c
         row.cells.splice(at..at, vec![blank; count]);
     }
     remerge(table, ranges);
+    join(table, Over::Row, at, count);
 }
 
 /// Makes the cell at `to` of `table` say what the one at `from`, about to be
@@ -640,11 +676,28 @@ impl Document {
                         if cut.iter().any(|c| touches(c, [row, column, row, column])) {
                             continue;
                         }
-                        let now = looks(row, column).alignment;
+                        let look = looks(row, column);
+                        let now = look.alignment;
                         let new = aligned(now, *across, *up);
+                        let cell = &mut table.rows[row].cells[column];
                         if new != now {
-                            align(&mut table.rows[row].cells[column], new);
+                            align(cell, new);
                         }
+                        // What it replaces, one way each.
+                        if across.is_some() {
+                            let family = look.family(cad);
+                            emphasize(cell, family.as_deref(), |each| each.justified = false);
+                        }
+                        Flow::change(cell, |flow| {
+                            let replaced = match flow.over {
+                                Some(Over::Row) => across.is_some(),
+                                Some(Over::Column) => up.is_some(),
+                                None => false,
+                            };
+                            if replaced {
+                                flow.over = None;
+                            }
+                        });
                     }
                 }
             }
@@ -900,18 +953,17 @@ fn widest(cad: &CadDocument, table: &Table, left: usize, right: usize) -> Vec<(u
         }
     }
     let looks = looks(cad, table);
+    let sheet = Sheet::of(cad, table);
+    let room = Room::of(&sheet);
     let width = |row: usize, column: usize| {
         let cell = &table.rows[row].cells[column];
         let text = cell.text_value();
-        if across[at(row, column)] || shows_block(cell) || text.is_empty() {
+        let over = room.end(&sheet, row, column).1 > column;
+        if across[at(row, column)] || over || shows_block(cell) || text.is_empty() {
             return None;
         }
         let look = looks(row, column);
-        let wide = if quarters(cell).is_some_and(|turn| turn % 2 == 1) {
-            text_rise(look.height, plain_paragraphs(text).lines().count())
-        } else {
-            mtext_width(text, look.height, look.width_factor(cad))
-        };
+        let wide = crate::table_flow::width(cell, &look, look.width_factor(cad));
         Some(wide + look.left + look.right + SPARE * look.height)
     };
     (left..=right)

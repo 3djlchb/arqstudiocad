@@ -18,9 +18,10 @@ use std::sync::Arc;
 use arq_core::{
     BlockData, BlockDefinition, BlockObjects, BlockTableSpec, CadApplication as CoreApplication,
     CadChangeSet as ChangeSet, CadDocument as CoreDocument, CadError, CellBorders, CellFormat,
-    CellLocks, CellSide, ClashChoice, Currencies, DocumentId, EntityId, LayerId,
+    CellLocks, CellSide, ClashChoice, Currencies, DocumentId, EntityId, Fitting, LayerId,
     LinetypeComplexContent, LinetypeComplexDefinition, LinetypeDefinition, LinetypeRotationMode,
-    MatchSettings, MergeHow, Money, TableEdit, TableSpec, TableWindow, TrackCurve, ValueChange,
+    MatchSettings, MergeHow, Money, Over, TableEdit, TableSpec, TableWindow, TrackCurve,
+    ValueChange,
 };
 use arq_geometry::{Geometry2, Line, SelectionPolygon, Tolerance, selection_polygons};
 use pyo3::exceptions::{PyTypeError, PyValueError};
@@ -3490,6 +3491,61 @@ impl CadDocument {
         quarters: u8,
     ) -> PyResult<CadChangeSet> {
         self.format_table(entity_id, cells, CellFormat::Turn(quarters))
+    }
+
+    /// How the texts of a table's cells longer than them are set: in as many
+    /// lines as they need ("wrap"), in one, over the empty cells beside them
+    /// ("line"), or in one and smaller, until they fit ("shrink").
+    fn fit_table_text(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        how: &str,
+    ) -> PyResult<CadChangeSet> {
+        let found = Fitting::ALL.into_iter().find(|f| f.name() == how);
+        let fitting =
+            found.ok_or_else(|| PyValueError::new_err(format!("there is no fitting {how:?}")))?;
+        self.format_table(entity_id, cells, CellFormat::Fitting(fitting))
+    }
+
+    /// Sets the letters of the texts of a table's cells one under another, or
+    /// in lines.
+    #[pyo3(signature = (entity_id, cells, stacked = true))]
+    fn stack_table_text(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        stacked: bool,
+    ) -> PyResult<CadChangeSet> {
+        self.format_table(entity_id, cells, CellFormat::Stack(stacked))
+    }
+
+    /// Makes the lines of the texts of a table's cells go from side to side,
+    /// or not.
+    #[pyo3(signature = (entity_id, cells, justified = true))]
+    fn justify_table_text(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        justified: bool,
+    ) -> PyResult<CadChangeSet> {
+        self.format_table(entity_id, cells, CellFormat::Justify(justified))
+    }
+
+    /// Centers each text of a box of a table's cells over the empty ones
+    /// after it, in its "row" or its "column", none merged; None, in its own.
+    fn center_table_text(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        over: Option<&str>,
+    ) -> PyResult<CadChangeSet> {
+        let find = |name: &str| {
+            let found = Over::ALL.into_iter().find(|o| o.name() == name);
+            found.ok_or_else(|| PyValueError::new_err(format!("there is no way {name:?}")))
+        };
+        let over = over.map(find).transpose()?;
+        self.format_table(entity_id, cells, CellFormat::Over(over))
     }
 
     /// Gives a table's cells margins, at their sides (`across`) and over and
