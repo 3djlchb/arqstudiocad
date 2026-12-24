@@ -37,7 +37,7 @@ from arqstudiocad.core import (
     CadView,
 )
 from arqstudiocad.i18n import tr
-from arqstudiocad.ui.overlay import RGBA, XY, Label, Overlay, Polygon, Stroke
+from arqstudiocad.ui.overlay import RGBA, XY, Fill, Label, Overlay, Polygon, Stroke, rectangle
 
 type Cell = tuple[int, int]
 #: Cells: first row and column, last row and column.
@@ -66,6 +66,12 @@ CHOSEN_TEXT: RGBA = (20, 20, 20, 255)
 #: The fill handle, at the last corner of the cells selected: its size, and
 #: how far from its middle it is still taken, in pixels.
 HANDLE, HANDLE_REACH = 7.0, 6.0
+#: The grips in the middle of the right and the lower side of the cells
+#: selected (ADR 0069 D5): half their size, their color, and how long in
+#: pixels a side is to have one.
+GRIP: float = 4.0
+GRIP_COLOR: RGBA = (30, 144, 255, 255)
+GRIP_ROOM = 24.0
 
 _ENTER = (Qt.Key.Key_Return, Qt.Key.Key_Enter)
 _ARROWS = {
@@ -292,6 +298,12 @@ class TableCells:
         self.pan: Callable[[float, float], None] = lambda dx, dy: None
         #: Copies cells over others beside them: the fill handle was let go.
         self.fill: Callable[[CellBox, CellBox], None] = lambda source, target: None
+        #: Gives the columns selected a width all together, or the rows a
+        #: height: one of their grips was let go.
+        self.resize: Callable[[Side, float], None] = lambda side, whole: None
+        #: Makes the columns selected as wide as their texts, or the rows as
+        #: high: a double click on their grip.
+        self.fit: Callable[[Side], None] = lambda side: None
         #: What the next cells selected with the pointer are given, by the
         #: Format Painter; None when it is not in use.
         self.brush: Callable[[], None] | None = None
@@ -307,6 +319,9 @@ class TableCells:
         # Whether the fill handle is being dragged, and over which cells.
         self._filling = False
         self._filled: CellBox | None = None
+        # The grip being dragged, and how wide, or high, it makes them.
+        self._sizing: Side | None = None
+        self._sized: float | None = None
         # The column Tab set off from: Enter goes back to it.
         self._tab_from: int | None = None
         self.editor: CellEditor | None = None
@@ -318,6 +333,11 @@ class TableCells:
     def cell(self) -> Cell | None:
         """The selected cell, or the first one selected; None, none is."""
         return self._cell if self.table is not None else None
+
+    @property
+    def document(self) -> CadDocument:
+        """The drawing they are in."""
+        return self._document
 
     @property
     def writing(self) -> bool:
@@ -435,6 +455,7 @@ class TableCells:
         self.table = self._grid = None
         self._whole = self._dragging = self.brush = None
         self._filling, self._filled = False, None
+        self._sizing = self._sized = None
         self._widget.setAttribute(Qt.WidgetAttribute.WA_InputMethodEnabled, False)
         self._said()
 
@@ -496,7 +517,7 @@ class TableCells:
         pixels, is for the table, and one on another object for it. Outside,
         it leaves the table, and is for nothing else but an object. One on
         the rows' numbers or the columns' letters selects them whole."""
-        if self.available() and self._on_handle(position):
+        if self.available() and (self._on_handle(position) or self._grip_at(position)):
             return True
         name = self._name_at(position) if self.available() else None
         if name is not None:
@@ -590,6 +611,11 @@ class TableCells:
             self.finish()
             self._filling, self._filled = True, None
             return True
+        grip = self._grip_at(position)
+        if grip is not None:
+            self.finish()
+            self._sizing, self._sized = grip, None
+            return True
         name = self._name_at(position)
         if name is not None:
             self._pick_name(*name, extend=False)
@@ -607,6 +633,10 @@ class TableCells:
         steps = self._steps(position)
         if steps is None:
             return
+        if self._sizing is not None:
+            self._sized = self._pulled(self._sizing, steps)
+            self._widget.update()
+            return
         here = (self._slot("rows", steps[1]), self._slot("columns", steps[0]))
         if self._filling:
             beside = self._beside(here)
@@ -619,7 +649,15 @@ class TableCells:
 
     def release(self) -> None:
         """The drag :meth:`press` began ends: the cells it went over from
-        the fill handle are filled, or the Format Painter's painted."""
+        the fill handle are filled, or the Format Painter's painted; the
+        columns or the rows of a grip have the size it was taken to."""
+        if self._sizing is not None:
+            side, whole = self._sizing, self._sized
+            self._sizing = self._sized = None
+            self._widget.update()
+            if whole is not None:
+                self.resize(side, whole)
+            return
         if not self._filling:
             self._painted()
             return
@@ -636,6 +674,39 @@ class TableCells:
             return False
         at = self._corners(grid, box)[2]
         return math.dist(at, (position.x(), position.y())) <= HANDLE_REACH
+
+    def _grips(self) -> list[tuple[Side, XY]]:
+        """The grips of the cells selected: in the middle of their right
+        side, for their columns, and of the lower one, for their rows; none
+        on a side too short for it and the fill handle."""
+        grid, box = self._grid, self.cells
+        if grid is None or box is None or self.writing:
+            return []
+        _, high, end, low = self._corners(grid, box)
+        sides: tuple[tuple[Side, XY, XY], ...] = (("columns", high, end), ("rows", end, low))
+        return [
+            (side, _times(_plus(a, b), 0.5)) for side, a, b in sides if math.dist(a, b) >= GRIP_ROOM
+        ]
+
+    def _grip_at(self, position: QPointF) -> Side | None:
+        """The grip at ``position``: what it changes."""
+        for side, (x, y) in self._grips():
+            if max(abs(x - position.x()), abs(y - position.y())) <= GRIP + 1:
+                return side
+        return None
+
+    def _pulled(self, side: Side, steps: tuple[float, float, float, float]) -> float | None:
+        """How wide the columns selected are together with their grip there,
+        or how high the rows; never under a pixel."""
+        grid, box = self._grid, self.cells
+        if grid is None or box is None:
+            return None
+        edges = grid.columns if side == "columns" else grid.rows
+        part, pixels = (steps[0], steps[2]) if side == "columns" else (steps[1], steps[3])
+        first = abs(edges[box[1] if side == "columns" else box[0]])
+        whole = abs(edges[-1])
+        pixel = whole * part / pixels if pixels else 0.0
+        return max(part * whole - first, pixel, 1e-9 * whole)
 
     def _beside(self, here: Cell) -> CellBox | None:
         """The cells between those selected and ``here``, the way it is
@@ -676,7 +747,12 @@ class TableCells:
 
     def double_click(self, position: QPointF, picked: int | None) -> bool:
         """A double click: opens the cell there; whether it did. One on a
-        row's number or a column's letters is one more click on it."""
+        row's number or a column's letters is one more click on it, and one
+        on a grip fits its columns or rows to their texts."""
+        grip = self._grip_at(position) if self.available() else None
+        if grip is not None:
+            self.fit(grip)
+            return True
         if self.available() and self._name_at(position) is not None:
             return True
         found = self._at(position) if self.available() else None
@@ -1065,6 +1141,16 @@ class TableCells:
         wide = metrics.horizontalAdvance(str(len(self._grid.rows) - 1)) + 8
         return max(STRIP, metrics.height() + 4), max(STRIP, wide)
 
+    def _edge(self, grid: CadTableGrid, box: CellBox) -> tuple[XY, XY]:
+        """The line the grip being dragged leaves its columns or rows at."""
+        seen = _Seen(self._view, grid, self._widget.devicePixelRatioF())
+        whole = self._sized or 0.0
+        if self._sizing == "columns":
+            x = grid.columns[box[1]] + whole
+            return seen(x, 0.0), seen(x, grid.rows[-1])
+        y = grid.rows[box[0]] + math.copysign(whole, grid.rows[-1])
+        return seen(0.0, y), seen(grid.columns[-1], y)
+
     def draw(self, out: Overlay) -> None:
         """The column letters and the row numbers round the table, those of
         the cells selected lit, and their frame."""
@@ -1093,6 +1179,13 @@ class TableCells:
         if self._filled is not None:
             filled = tuple(self._corners(grid, self._filled))
             out.items.append(Stroke(filled, CHOSEN, 1.0, closed=True))
+        if self._sizing is not None and self._sized is not None:
+            out.items.append(Stroke(self._edge(grid, box), GRIP_COLOR, 1.0))
+        for _, (x, y) in self._grips():
+            near, far = (x - GRIP, y - GRIP), (x + GRIP, y + GRIP)
+            out.items.append(Fill(near, far, GRIP_COLOR))
+            base = (*self._view.background, 255)
+            out.items.append(Stroke(rectangle(near, far), base, 1.0, closed=True))
         if not self.writing:
             (x, y), half = corners[2], HANDLE / 2
             for size, color in ((half + 1, (*self._view.background, 255)), (half, CHOSEN)):

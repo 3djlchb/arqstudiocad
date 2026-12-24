@@ -42,6 +42,7 @@ from arqstudiocad.ui.number_format import format_number, parse_number
 from arqstudiocad.ui.table_editor import (
     CellBox,
     CellEditor,
+    Side,
     TableCells,
     box_name,
     cell_hold_message,
@@ -157,6 +158,8 @@ def refusal(reason: str) -> str:
         ),
         "merged down": tr("Rows with cells merged down cannot be sorted: unmerge them first."),
         "rows with fields": tr("Rows with a field cannot be sorted."),
+        "format of a cell is locked": tr("The format of one of the cells is locked."),
+        "have a size": tr("Rows and columns need a size greater than 0."),
         "it is locked": tr("One of the cells is locked."),
         "it holds a field": tr("One of the cells holds a field."),
         "has formatting codes": tr("One of the cells has formatting codes of its own."),
@@ -290,6 +293,7 @@ class TableTools(QObject):
             self._edit = edit
         if self._cells is not None:
             self._cells.fill = self._fill
+            self._cells.resize, self._cells.fit = self._resize, self._fit_side
         held = self._cells.held() if self._cells is not None else None
         up, across = (None, None) if held is None else divmod(held.alignment - 1, 3)
         for sides, at in ((self._UP, up), (self._ACROSS, across)):
@@ -411,6 +415,31 @@ class TableTools(QObject):
         if box is not None:
             self._change(lambda d, table: d.fit_table(table, box))
 
+    def _fit_side(self, side: Side) -> None:
+        """Makes the selected columns as wide as their texts, or the rows as
+        high."""
+        self.format(
+            lambda d, table, box: d.fit_table(
+                table, box, columns=side == "columns", rows=side == "rows"
+            )
+        )
+
+    def _resize(self, side: Side, whole: float) -> None:
+        """Makes the selected columns so wide all together, or the rows so
+        high, in the proportion they have."""
+        cells = self._cells
+        grid, box = (None, None) if cells is None else (cells.grid, cells.cells)
+        if grid is None or box is None:
+            return
+        edges = grid.rows if side == "rows" else grid.columns
+        first, last = (box[0], box[2]) if side == "rows" else (box[1], box[3])
+        factor = whole / abs(edges[last + 1] - edges[first])
+        sizes = [(at, factor * abs(edges[at + 1] - edges[at])) for at in range(first, last + 1)]
+        if side == "rows":
+            self._change(lambda d, table: d.set_table_sizes(table, rows=sizes))
+        else:
+            self._change(lambda d, table: d.set_table_sizes(table, columns=sizes))
+
     def _merge(self, how: Literal["all", "rows", "columns"]) -> None:
         box = self._box()
         if box is None or self._cells is None:
@@ -457,31 +486,33 @@ class TableTools(QObject):
 
     # How the cells look
 
-    def _format(self, edit: Callable[[CadDocument, int, CellBox], CadChangeSet]) -> None:
+    def format(self, edit: Callable[[CadDocument, int, CellBox], CadChangeSet]) -> None:
+        """Changes the cells selected: ``edit`` is given the drawing, the
+        table and them."""
         box = self._box()
         if box is not None:
             self._change(lambda d, table: edit(d, table, box))
 
     def _grow(self, up: bool) -> None:
-        self._format(lambda d, table, box: d.grow_table_text(table, box, up))
+        self.format(lambda d, table, box: d.grow_table_text(table, box, up))
 
     def set_text_color(self, color: CadColor | None) -> None:
         """Gives the cells' texts a color; None, their table style's."""
-        self._format(lambda d, table, box: d.set_table_text_color(table, box, color))
+        self.format(lambda d, table, box: d.set_table_text_color(table, box, color))
 
     def set_fill(self, color: CadColor | None) -> None:
         """Fills the cells; None, as their table style does."""
-        self._format(lambda d, table, box: d.set_table_fill(table, box, color))
+        self.format(lambda d, table, box: d.set_table_fill(table, box, color))
 
     def color(self, tool: str) -> CadColor | None:
         """The color the first cell has, by the tool that gives it."""
         return self._bars[tool]
 
     def _borders(self, which: CellBorders) -> None:
-        self._format(lambda d, table, box: d.set_table_borders(table, box, which))
+        self.format(lambda d, table, box: d.set_table_borders(table, box, which))
 
     def _clear_format(self) -> None:
-        self._format(lambda d, table, box: d.clear_table_format(table, box))
+        self.format(lambda d, table, box: d.clear_table_format(table, box))
 
     def _emphasize(self, how: Emphasis) -> None:
         """Bold, italic or underline, on all of the cells or off, as the
@@ -501,18 +532,18 @@ class TableTools(QObject):
             self.show(cells)
             return
         change = {how: not getattr(said, how)}
-        self._format(lambda d, table, box: d.set_table_emphasis(table, box, **change))
+        self.format(lambda d, table, box: d.set_table_emphasis(table, box, **change))
 
     def set_number(self, number: CadNumberFormat | None) -> None:
         """Shows the cells' numbers so; None, as they were typed."""
-        self._format(lambda d, table, box: d.set_table_number_format(table, box, number))
+        self.format(lambda d, table, box: d.set_table_number_format(table, box, number))
 
     def _thousands(self) -> None:
         commas = self.number is None or not self.number.thousands
-        self._format(lambda d, table, box: d.set_table_thousands(table, box, commas))
+        self.format(lambda d, table, box: d.set_table_thousands(table, box, commas))
 
     def _decimals(self, more: int) -> None:
-        self._format(lambda d, table, box: d.change_table_decimals(table, box, more))
+        self.format(lambda d, table, box: d.change_table_decimals(table, box, more))
 
     # The clipboard
 
@@ -613,7 +644,7 @@ class TableTools(QObject):
         self.show(cells)
 
     def _paint(self, clip: CadCellClip) -> None:
-        self._format(lambda d, table, box: d.paint_table_cells(table, box, clip))
+        self.format(lambda d, table, box: d.paint_table_cells(table, box, clip))
 
     # The rows
 
@@ -640,13 +671,13 @@ class TableTools(QObject):
         self._change(lambda d, table: d.fill_table_cells(table, source, target))
 
     def _sort(self, descending: bool) -> None:
-        self._format(lambda d, table, box: d.sort_table_rows(table, box, descending))
+        self.format(lambda d, table, box: d.sort_table_rows(table, box, descending))
 
     def set_size(self, side: SizeOf, size: float) -> None:
         """Gives the selected rows a height, or the columns a width, or the
         cells' texts a height."""
         if side == "text":
-            self._format(lambda d, table, box: d.set_table_text_height(table, box, size))
+            self.format(lambda d, table, box: d.set_table_text_height(table, box, size))
             return
         box = self._box()
         if box is None:

@@ -395,6 +395,43 @@ Settled while delivery 4 was made (2026-12-23):
   takes 1 ms, selecting with the sums 3 ms, and pasting, filling and sorting
   60 ms, as any other tool.
 
+**Settled in delivery 5d:**
+
+- **What it brings:** the table's own grips, those of the cells selected, and
+  the sections of Properties for both.
+- **The table's grips** go through the grip command, as any other's: click,
+  move, click, one undo step, with Copy. Its lines are shown where they would
+  be; a row that its texts keep higher is seen on release. A column's grip
+  changes that column and the table's width, not the column beside it. Grips
+  with no room beside the one before them are not shown. A double click fits
+  the column, or the row, to its texts; on the corner's, all of them.
+- **The cells' grips** are dragged: the one at the right changes the columns
+  selected and the lower one the rows, in the proportion they have. A side
+  under 24 pixels has none. A double click fits them.
+- **Properties of a table:** table style, rows, columns, width and height,
+  also of several tables together. More rows or columns go in at the end;
+  fewer take out the last ones, only while they are empty: otherwise the
+  command line says to use Delete Rows or Delete Columns. How many a table
+  made from the blocks has is its configuration's to say.
+- **Properties of the cells selected,** in two sections. *Cell*: cell style,
+  width, height, alignment, background fill, horizontal and vertical margins,
+  and locking. *Content*: contents (of one cell), text style, height, color
+  and rotation. What differs shows as *Varies*. "As the table style" takes
+  off what the cells have of their own.
+- **Locking the format is kept to:** the cells' format, alignment, painting
+  and pasting over them are refused while it is locked. Unlocking is always
+  possible.
+- **Texts turned by quarters are drawn by our generator,** and their table is
+  edited: until now one held the whole table. At 90 and 270 degrees each
+  paragraph is on one line, and the row grows to it. A text at any other angle
+  still holds the table.
+- **What files keep:** cell styles and locks need DWG 2010 or DXF 2007 and
+  later. The cells' own margins are kept only in DWG 2010 and later: the codec
+  does not read them from any DXF yet.
+- **The palette changes its values in place** while its rows are the same.
+  Made again at each cell, it took 34 ms, against 3 ms so, in a table of 2,000
+  cells on the development machine; other selections gain the same.
+
 - **To be checked in delivery 5:** AutoCAD always wraps a cell's text, and
   has no center across the selection. Whether AutoCAD and ProgeCAD keep
   lists, justified texts and indents in a cell is not known yet; what they
