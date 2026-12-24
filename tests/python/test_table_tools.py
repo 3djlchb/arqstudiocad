@@ -74,6 +74,10 @@ class Editor(Sheet):
         self.run("close")
 
     def pressed(self) -> set[str]:
+        """The tools that show pressed, but those of a text set as any is."""
+        return self.all_pressed() - {"wrap", "flat"}
+
+    def all_pressed(self) -> set[str]:
         actions = self.window.table_tools.actions
         return {key.split(":")[1] for key, action in actions.items() if action.isChecked()}
 

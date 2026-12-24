@@ -136,6 +136,14 @@ class DropDown:
     #: A large button as wide as the longest of its items' names needs, so
     #: that its group keeps its width whatever it shows (ADR 0061 D3).
     steady: bool = False
+    #: A small button's list with names: a row for each item, its icon and
+    #: its name (ADR 0069 D5), where icons alone would not tell them apart.
+    named: bool = False
+    #: The items of a named list with a line over them.
+    lines: frozenset[str] = frozenset()
+    #: The lists that the :data:`MENU_PREFIX` items of a named one open
+    #: beside it.
+    branches: tuple["DropDown", ...] = ()
 
     def __post_init__(self) -> None:
         if self.name.startswith(MENU_PREFIX) and self.title is None:
@@ -144,6 +152,21 @@ class DropDown:
             raise ValueError(f"drop-down {self.name!r} has no items")
         if self.remember and self.name not in self.items:
             raise ValueError(f"drop-down {self.name!r} remembers, so it lists itself")
+        if (self.lines or self.branches) and not self.named:
+            raise ValueError(f"drop-down {self.name!r} has lines or lists, so it needs names")
+        if not self.lines <= set(self.items):
+            raise ValueError(f"drop-down {self.name!r} has a line over none of its items")
+        lists = {item for item in self.items if item.startswith(MENU_PREFIX)}
+        if lists != {branch.name for branch in self.branches}:
+            raise ValueError(f"drop-down {self.name!r} and its lists do not agree")
+        if any(branch.branches for branch in self.branches):
+            raise ValueError(f"drop-down {self.name!r} has lists of lists")
+
+    @property
+    def commands(self) -> tuple[str, ...]:
+        """Its items, those of the lists they open in their place."""
+        lists = {branch.name: branch.items for branch in self.branches}
+        return tuple(name for item in self.items for name in lists.get(item, (item,)))
 
     @property
     def memory_key(self) -> str:
@@ -304,7 +327,7 @@ class RibbonGroup:
             if not name.startswith((MENU_PREFIX, CONTROL_PREFIX, PANEL_PREFIX))
         }
         for dropdown in self.dropdowns:
-            names.update(dropdown.items)
+            names.update(dropdown.commands)
         return {name for name in names if not name.startswith(TABLE_TOOL_PREFIX)}
 
 
@@ -392,11 +415,11 @@ def group_commands(group: RibbonGroup) -> tuple[str, ...]:
     for name in group.commands:
         if name.startswith(MENU_PREFIX):
             dropdown = group.dropdown(name)
-            names += dropdown.items if dropdown is not None else ()
+            names += dropdown.commands if dropdown is not None else ()
         elif not name.startswith((CONTROL_PREFIX, PANEL_PREFIX)):
             names.append(name)
             dropdown = group.dropdown(name)
-            names += dropdown.items if dropdown is not None else ()
+            names += dropdown.commands if dropdown is not None else ()
     return tuple(dict.fromkeys(names))
 
 
@@ -877,6 +900,8 @@ CAD = Discipline(
                         "table:center",
                         "table:right",
                         "menu:table_merge",
+                        "table:wrap",
+                        "table:justify",
                     ),
                     in_row=frozenset(
                         {
@@ -887,6 +912,8 @@ CAD = Discipline(
                             "table:center",
                             "table:right",
                             "menu:table_merge",
+                            "table:wrap",
+                            "table:justify",
                         }
                     ),
                     row_length=3,
@@ -900,6 +927,29 @@ CAD = Discipline(
                                 "table:unmerge",
                             ),
                             lambda: tr("Merge"),
+                        ),
+                        DropDown(
+                            "table:wrap",
+                            (
+                                "table:stack",
+                                "table:flat",
+                                "table:turn_up",
+                                "table:turn_down",
+                                "menu:table_across",
+                                "table:wrap",
+                                "table:shrink",
+                                "table:fit_rows",
+                            ),
+                            named=True,
+                            lines=frozenset({"menu:table_across", "table:wrap"}),
+                            branches=(
+                                DropDown(
+                                    "menu:table_across",
+                                    ("table:across_row", "table:across_column"),
+                                    lambda: tr("Center Across Selection"),
+                                    named=True,
+                                ),
+                            ),
                         ),
                     ),
                 ),

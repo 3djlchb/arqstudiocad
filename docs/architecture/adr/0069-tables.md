@@ -300,7 +300,7 @@ Settled while delivery 4 was made (2026-12-23):
 - **What it brings:** the tab with the groups Alignment, Rows and Columns,
   and Close; selecting by dragging, and by the numbers and the letters; the
   right-click menu, which configures a table made from the blocks too; and
-  the formula bar. The other groups come with 5b to 5f and with their own
+  the formula bar. The other groups come with 5b to 5g and with their own
   deliveries.
 - **The formula bar shares the row of the drawings' tabs,** at their right,
   under the ribbon. A row of its own would move the drawing under the click
@@ -431,6 +431,43 @@ Settled while delivery 4 was made (2026-12-23):
 - **The palette changes its values in place** while its rows are the same.
   Made again at each cell, it took 34 ms, against 3 ms so, in a table of 2,000
   cells on the development machine; other selections gain the same.
+
+**Settled in delivery 5e:**
+
+- **What it brings:** in Alignment, Wrap Text with its list (Vertical,
+  Horizontal, Rotate Text Up and Down, Center Across Selection with its two
+  ways, Wrap Text, Shrink to Fit, Fit Row Height) and Justify.
+- **AutoCAD always wraps a cell's text and has none of the others,** so a cell
+  keeps ours as custom data of its own (`ARQSTUDIOCAD_TEXTFLOW`), which is one
+  of AutoCAD's own features, and the table's block shows the text set so. If
+  another program makes the block again, it wraps the text until ours makes
+  it. Justified texts are an MTEXT code, `\pxqj;`, in the text itself.
+- **In one line** a text goes on over the empty cells beside it, and is cut at
+  the first with something, a merged one or the table's end. The lines between
+  them are not drawn, but those a cell has as its own. A number that does not
+  fit shows `#`, never fewer figures. Paragraphs are joined with a space.
+- **Shrink to Fit** makes a text in one line smaller, only as drawn: its
+  height stays as it was given. Turned or vertical, it no longer raises the
+  row.
+- **Vertical** sets the letters one under another. It and turning the text
+  exclude each other.
+- **Center Across Selection** has two ways, one at a time: over the empty
+  cells after the text in its row, or below it in its column. The cells stay
+  apart: writing in one of them ends it there, and rows or columns inserted
+  between two of them join. It is disabled with a single column, or row,
+  selected; titles and merged cells do not have it. A side given (left, center,
+  right; top, middle, bottom for a column) takes it off, and the cell's own
+  alignment is kept meanwhile.
+- **Justify** sets the text in lines, level. It is not one of the cell's
+  alignments, which stays under it; a side given takes it off. Our own drawing
+  of an MTEXT outside a table is justified too when all of it has that code.
+- **A text with other codes in part of it** is drawn as it says, wrapped.
+- **A small button's list may have names,** a row for each command, lines
+  between its parts and a list beside it, where icons alone would not tell its
+  commands apart. Only this button's does; the others keep the icons alone
+  (ADR 0067 D1).
+- **What files keep:** DWG 2010, DXF 2007 and later keep it all. Earlier
+  versions keep the block and the justified texts, and lose the rest.
 
 - **To be checked in delivery 5:** AutoCAD always wraps a cell's text, and
   has no center across the selection. Whether AutoCAD and ProgeCAD keep
@@ -801,8 +838,8 @@ proposed here.
    pasting with Excel, sorting, and Group Order. 5a, the tab, rows, columns,
    merging and alignment, selecting, the menu and the formula bar; 5b, Format
    and Number; 5c, the clipboard, the format painter, filling, sorting and
-   Excel; 5d, grips and Properties; 5e, wrapping, center across, justify and
-   lists; 5f, Group Order. The other groups come with their deliveries.
+   Excel; 5d, grips and Properties; 5e, wrapping, center across and
+   justify; 5f, lists and indents; 5g, Group Order. The other groups come with their deliveries.
 6. **The Table Style manager** (D6): 6a, the manager, its mockup approved
    first; 6b, the predefined designs, in the dialog and in the Design
    group.

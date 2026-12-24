@@ -64,6 +64,7 @@ def help_names() -> dict[str, str]:
         "control:dimension_style": tr("Current dimension style"),
         "control:dimension_associative": tr("Associative dimensions"),
         "menu:table_merge": tr("Merge"),
+        "menu:table_across": tr("Center Across Selection"),
         "menu:table_insert": tr("Insert"),
         "menu:table_delete": tr("Delete"),
         "menu:table_borders": tr("Borders"),
@@ -299,6 +300,27 @@ def help_texts() -> dict[str, str]:
         "table:thousands": tr("Puts a comma in the thousands, or takes it out."),
         "table:more_decimals": tr("Shows one more decimal."),
         "table:fewer_decimals": tr("Shows one decimal less. The number stays as it was typed."),
+        "table:wrap": tr(
+            "Sets a long text in several lines, or in one that goes over the empty cells beside it."
+        ),
+        "table:stack": tr("Sets the letters of the text one under another."),
+        "table:flat": tr("Sets the text level again."),
+        "table:turn_up": tr("Turns the text to be read from the bottom up."),
+        "table:turn_down": tr("Turns the text to be read from the top down."),
+        "menu:table_across": tr(
+            "Centers a text over the empty cells beside it or below it, without merging them."
+        ),
+        "table:across_row": tr(
+            "Centers each text over the empty cells at its right. Select several columns."
+        ),
+        "table:across_column": tr(
+            "Centers each text over the empty cells below it. Select several rows."
+        ),
+        "table:shrink": tr("Makes the text smaller until it fits in the cell, in one line."),
+        "table:fit_rows": tr("Makes the selected rows as high as their contents."),
+        "table:justify": tr(
+            "Widens the spaces so that each line goes from side to side, but the last one."
+        ),
         "menu:table_merge": tr("Joins the selected cells into one, or sets them apart."),
         "table:merge_all": tr("Joins the selected cells into one. The first text is kept."),
         "table:merge_rows": tr("Joins the selected cells of each row. The first text is kept."),
