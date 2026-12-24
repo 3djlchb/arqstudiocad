@@ -1,31 +1,63 @@
 //! Tables made here (ADR 0069 D2, D3; delivery 3a): TABLE's table, empty or
 //! with its texts, in one of the drawing's table styles, its block made by
-//! `table_block`; the table styles' names and the current one (CTABLESTYLE);
-//! and AutoCAD's metric Standard style in new drawings.
+//! `table_block`; the cell style of its first rows and of the rest, and what
+//! the Insert Table dialog shows of it (delivery 3b); the table styles' names
+//! and the current one (CTABLESTYLE); and AutoCAD's metric Standard style in
+//! new drawings.
 
-use acadrust::entities::table::{CellRange, CellStyleType, TableBreakRange};
+use acadrust::entities::table::{
+    CellRange, CellStyleType, LegacyTableStyleOverride, TableBreakRange,
+};
 use acadrust::entities::{CellStyle, Table};
 use acadrust::objects::{CellAlignment, Dictionary, ObjectType, TableStyle};
 use acadrust::types::Vector3;
 use acadrust::{CadDocument, EntityType, Handle};
 use arq_geometry::Point2;
 
+use crate::block_table::SampleRowKind;
 use crate::document::Document;
-use crate::entity::EntityId;
+use crate::drawing::{DrawItem, Shape};
+use crate::entity::{Color, EntityId};
 use crate::error::{DocumentError, DocumentResult};
-use crate::table_block::{fit_rows, flows_up, generate, look, text_rise, undrawable};
+use crate::table_block::{
+    BlockBox, TableHold, fit_rows, flows_up, generate, look, text_rise, undrawable,
+};
+use crate::table_cells::write_cell;
 use crate::tables::TABLE_BLOCK;
+use crate::translate::{color_from_codec, plain_paragraphs};
 
 /// The most columns and cells a table made here has: AutoCAD's columns, and
 /// as many cells as are drawn in about a second.
-const MOST_COLUMNS: usize = 256;
-const MOST_CELLS: usize = 100_000;
+pub(crate) const MOST_COLUMNS: usize = 256;
+pub(crate) const MOST_CELLS: usize = 100_000;
 
 /// The most cells a table shows its grid for while it follows the cursor.
 const MOST_PREVIEW: usize = 2_000;
 
 /// The dictionary of the drawing's table styles, in its root one.
 const STYLES: &str = "ACAD_TABLESTYLE";
+
+/// The cell style a row takes from its table style.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowKind {
+    /// Title: one cell across the table.
+    Title,
+    /// Header.
+    Header,
+    /// Data.
+    Data,
+}
+
+impl RowKind {
+    /// Its number in a table style.
+    fn id(self) -> i32 {
+        match self {
+            Self::Title => 1,
+            Self::Header => 2,
+            Self::Data => 3,
+        }
+    }
+}
 
 /// What TABLE makes (ADR 0069 D3): where, how many columns and data rows,
 /// their sizes, and what the cells say. The table style adds its title and
@@ -45,6 +77,10 @@ pub struct TableSpec {
     pub row_lines: usize,
     /// The table style, or the current one.
     pub style: Option<String>,
+    /// The cell styles of the first row, of the second and of the rest (the
+    /// Insert Table dialog's): the table has then two rows over its data
+    /// ones, whatever they are. None: those its table style gives it.
+    pub row_kinds: Option<[RowKind; 3]>,
     /// What the cells say, by row from the first and by column, as plain
     /// text; what is missing is left empty.
     pub texts: Vec<Vec<String>>,
@@ -70,6 +106,71 @@ pub struct TableWindow {
     pub row_lines: usize,
     /// The table style, or the current one.
     pub style: Option<String>,
+    /// The cell styles of the first row, of the second and of the rest (the
+    /// Insert Table dialog's): the table has then two rows over its data
+    /// ones, whatever they are. None: those its table style gives it.
+    pub row_kinds: Option<[RowKind; 3]>,
+}
+
+/// What a table to be made looks like, for the Insert Table dialog, in
+/// drawing units: x to the right and y down from its upper left corner.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TableSample {
+    /// Its width.
+    pub width: f64,
+    /// Its height.
+    pub height: f64,
+    /// The filled cells: left, top, right, bottom, and the color.
+    pub fills: Vec<([f64; 4], Color)>,
+    /// The borders: x and y of one end and of the other, the color, and the
+    /// lineweight in hundredths of a millimetre, negative for none of its own.
+    pub lines: Vec<([f64; 4], Color, i16)>,
+    /// Where each cell's text goes; none in a table of very many cells.
+    pub texts: Vec<SampleCell>,
+    /// The lines the blocks in its cells draw, as the borders.
+    pub pictures: Vec<([f64; 4], Color)>,
+    /// The left and right edges of each column.
+    pub columns: Vec<(f64, f64)>,
+    /// Each row, the first one first, of a table made from the blocks.
+    pub rows: Vec<SampleRow>,
+}
+
+/// A row of a [`TableSample`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct SampleRow {
+    /// Its top edge.
+    pub top: f64,
+    /// Its bottom edge.
+    pub bottom: f64,
+    /// What it is.
+    pub kind: SampleRowKind,
+    /// Which one: the block's name, or the group as
+    /// [`BlockTable::groups`](crate::BlockTable::groups) names it.
+    pub name: String,
+    /// The group it is in, named the same way; empty in none, `?` in that
+    /// of the blocks without a cost.
+    pub group: String,
+}
+
+/// Where a cell of a [`TableSample`] has its text.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SampleCell {
+    /// The cell style of its row.
+    pub kind: RowKind,
+    /// What it says, a line for each paragraph; empty for a cell shown only
+    /// to tell where its text goes.
+    pub says: String,
+    /// The text's anchor.
+    pub at: (f64, f64),
+    /// Which point of the text is there: 1 to 9, from the top left one to
+    /// the bottom right one, along each row, as MTEXT's.
+    pub attachment: u8,
+    /// How wide it may be.
+    pub width: f64,
+    /// Its height.
+    pub height: f64,
+    /// Its color.
+    pub color: Color,
 }
 
 fn refused(message: impl Into<String>) -> DocumentError {
@@ -107,6 +208,146 @@ fn standard(cad: &CadDocument, metric: bool) -> TableStyle {
     style.set_all_text_styles("Standard", Some(text_style));
     style.ensure_cell_styles(|_| text_style);
     style
+}
+
+/// How many rows a table in `style` has over its data ones.
+fn rows_above(kinds: Option<[RowKind; 3]>, style: &TableStyle) -> usize {
+    match kinds {
+        Some(_) => 2,
+        None => usize::from(style.has_title_row()) + usize::from(style.has_header_row()),
+    }
+}
+
+/// The cell styles `style` gives a table's first row, its second and the
+/// rest.
+fn style_kinds(style: &TableStyle) -> [RowKind; 3] {
+    match (style.has_title_row(), style.has_header_row()) {
+        (true, true) => [RowKind::Title, RowKind::Header, RowKind::Data],
+        (true, false) => [RowKind::Title, RowKind::Data, RowKind::Data],
+        (false, true) => [RowKind::Header, RowKind::Data, RowKind::Data],
+        (false, false) => [RowKind::Data; 3],
+    }
+}
+
+/// What a table below R2010 says of rows that are not those of `style`: it
+/// has no more than whether there is a title, and then a header. Later ones
+/// name each row's cell style.
+fn legacy_rows(kinds: [RowKind; 3], style: &TableStyle) -> Option<LegacyTableStyleOverride> {
+    let title = kinds[0] == RowKind::Title;
+    let header = kinds[usize::from(title)] == RowKind::Header;
+    let mut own = LegacyTableStyleOverride::default();
+    if title != style.has_title_row() {
+        own.flags |= 1;
+        own.title_suppressed = Some(!title);
+    }
+    if !header && style.has_header_row() {
+        own.flags |= 2;
+        own.header_suppressed = Some(true);
+    }
+    (own.flags != 0).then_some(own)
+}
+
+/// The straight strokes that show `shape` small, as in a preview.
+fn strokes(shape: &Shape) -> Vec<[Point2; 2]> {
+    let along = |points: &[Point2]| points.windows(2).map(|p| [p[0], p[1]]).collect();
+    match shape {
+        Shape::Line(line) => vec![[line.start(), line.end()]],
+        Shape::Circle(circle) => {
+            let at = |step: usize| {
+                let (sin, cos) = (step as f64 * std::f64::consts::TAU / 24.0).sin_cos();
+                let (c, r) = (circle.center(), circle.radius());
+                Point2::new(c.x() + r * cos, c.y() + r * sin).unwrap_or(c)
+            };
+            (0..24).map(|step| [at(step), at(step + 1)]).collect()
+        }
+        Shape::Arc(arc) => {
+            let points: Vec<Point2> = (0..=12)
+                .map(|step| arc.point_at(f64::from(step) / 12.0))
+                .collect();
+            along(&points)
+        }
+        Shape::Ellipse(ellipse) => along(&ellipse.flatten()),
+        Shape::Spline(spline) => along(spline.flatten()),
+        Shape::Text(b) | Shape::Placeholder(b) => {
+            let (low, high) = (b.min(), b.max());
+            let at = |x: f64, y: f64| Point2::new(x, y).unwrap_or(low);
+            let corners = [low, at(high.x(), low.y()), high, at(low.x(), high.y()), low];
+            along(&corners)
+        }
+        Shape::Triangle([a, b, c]) => along(&[*a, *b, *c, *a]),
+        Shape::Point(_) | Shape::Marker(_) => Vec::new(),
+    }
+}
+
+/// The most lines a block of a preview is drawn with.
+const MOST_STROKES: usize = 4_000;
+
+/// What `table` looks like, its blocks as large as `boxes` says and drawn as
+/// `drawing` does. A cell that says its cell style's number is of that one.
+pub(crate) fn sample_of(
+    cad: &CadDocument,
+    table: &Table,
+    boxes: BlockBox<'_>,
+    drawing: impl Fn(&EntityType) -> Vec<DrawItem>,
+) -> TableSample {
+    let (width, height) = (table.total_width(), table.total_height());
+    let up = flows_up(cad, table);
+    let down = |y: f64| if up { height - y } else { -y };
+    let edges = table.columns.iter().scan(0.0, |right, column| {
+        let left = *right;
+        *right += column.width;
+        Some((left, *right))
+    });
+    let mut sample = TableSample {
+        width,
+        height,
+        columns: edges.collect(),
+        ..TableSample::default()
+    };
+    for part in generate(cad, table, boxes).unwrap_or_default() {
+        match part {
+            EntityType::Solid(s) => {
+                let (from, to) = (s.first_corner, s.fourth_corner);
+                let at = [from.x, down(from.y), to.x, down(to.y)];
+                sample.fills.push((at, color_from_codec(s.common.color)));
+            }
+            EntityType::Line(l) => {
+                let at = [l.start.x, down(l.start.y), l.end.x, down(l.end.y)];
+                let weight = l.common.line_weight.value();
+                sample
+                    .lines
+                    .push((at, color_from_codec(l.common.color), weight));
+            }
+            EntityType::MText(t) => sample.texts.push(SampleCell {
+                kind: match t.value.as_str() {
+                    "1" => RowKind::Title,
+                    "2" => RowKind::Header,
+                    _ => RowKind::Data,
+                },
+                says: plain_paragraphs(&t.value),
+                at: (t.insertion_point.x, down(t.insertion_point.y)),
+                attachment: t.attachment_point as u8,
+                width: t.rectangle_width,
+                height: t.height,
+                color: color_from_codec(t.common.color),
+            }),
+            insert @ EntityType::Insert(_) => {
+                let lines = drawing(&insert).into_iter().flat_map(|item| {
+                    let color = item.color;
+                    strokes(&item.shape)
+                        .into_iter()
+                        .map(move |line| (line, color))
+                });
+                sample.pictures.extend(
+                    lines
+                        .take(MOST_STROKES)
+                        .map(|([a, b], color)| ([a.x(), down(a.y()), b.x(), down(b.y())], color)),
+                );
+            }
+            _ => {}
+        }
+    }
+    sample
 }
 
 impl Document {
@@ -161,15 +402,19 @@ impl Document {
     }
 
     /// The table style called `name`, or the current one, and Standard for a
-    /// drawing that has none: not in it yet, its handle null.
+    /// drawing that has none, asked for by its name too: not in it yet, its
+    /// handle null.
     fn style_for(&self, name: Option<&str>) -> DocumentResult<TableStyle> {
-        if let Some(name) = name {
-            return self
-                .table_style(name)
-                .cloned()
-                .ok_or_else(|| DocumentError::TableStyleNotFound(name.to_owned()));
-        }
         let cad = self.cad();
+        if let Some(name) = name {
+            if let Some(style) = self.table_style(name) {
+                return Ok(style.clone());
+            }
+            if !name.eq_ignore_ascii_case(TableStyle::STANDARD) {
+                return Err(DocumentError::TableStyleNotFound(name.to_owned()));
+            }
+            return Ok(standard(cad, cad.header.measurement != 0));
+        }
         Ok(self
             .table_style(&cad.header.current_table_style_name)
             .or_else(|| self.table_style(TableStyle::STANDARD))
@@ -227,7 +472,7 @@ impl Document {
         if spec.data_rows == 0 || spec.row_lines == 0 {
             return Err(refused("a table has at least one row, one line high"));
         }
-        let labels = usize::from(style.has_title_row()) + usize::from(style.has_header_row());
+        let labels = rows_above(spec.row_kinds, style);
         let rows = spec.data_rows.saturating_add(labels);
         if rows.saturating_mul(spec.columns) > MOST_CELLS {
             return Err(refused(format!("a table has at most {MOST_CELLS} cells")));
@@ -239,7 +484,7 @@ impl Document {
     /// rows without their heights.
     fn table_of(&self, spec: &TableSpec, style: &TableStyle) -> DocumentResult<Table> {
         let rows = spec.data_rows + Self::check(spec, style)?;
-        let (title, header) = (style.has_title_row(), style.has_header_row());
+        let kinds = spec.row_kinds.unwrap_or_else(|| style_kinds(style));
         let at = Vector3::new(spec.insertion.x(), spec.insertion.y(), 0.0);
         let mut table = Table::new(at, rows, spec.columns);
         table.table_style_handle = Some(style.handle);
@@ -260,46 +505,49 @@ impl Document {
             end_row: i32::try_from(rows - 1).unwrap_or(i32::MAX),
         }];
         for (index, row) in table.rows.iter_mut().enumerate() {
-            row.style_id = match index {
-                0 if title => 1,
-                i if header && i == usize::from(title) => 2,
-                _ => 3,
-            };
+            row.style_id = kinds[index.min(2)].id();
         }
+        table.legacy_style_override = legacy_rows(kinds, style);
+        table.override_flag = table.legacy_style_override.is_some();
         let whole = style
             .cell_style_by_id(1)
             .is_none_or(|named| named.cell_style.merge_all());
-        if title && whole && spec.columns > 1 {
-            table.merge_cells(CellRange::new(0, 0, 0, spec.columns - 1));
+        if whole && spec.columns > 1 {
+            let titles = table.rows.iter().enumerate();
+            table.merged_ranges = titles
+                .filter(|(_, row)| row.style_id == RowKind::Title.id())
+                .map(|(index, _)| CellRange::new(index, 0, index, spec.columns - 1))
+                .collect();
+            // Merging the last one marks the cells of all, once.
+            if let Some(last) = table.merged_ranges.pop() {
+                table.merge_cells(last);
+            }
         }
         for (row, texts) in table.rows.iter_mut().zip(&spec.texts) {
             for (cell, text) in row.cells.iter_mut().zip(texts) {
                 if !text.is_empty() {
-                    cell.set_text(&crate::translate::mtext_content(text));
-                    cell.contents[0].format_value_data_type = 4;
-                    cell.contents[0].format_override_flags |= 1;
+                    write_cell(cell, text);
                 }
             }
         }
         Ok(table)
     }
 
-    /// Gives the rows of `table`, just made, their heights: the data rows
-    /// `lines` lines of text, the title and the header one, and more where
-    /// what they say needs it.
-    fn set_rows(cad: &CadDocument, table: &mut Table, lines: usize) {
-        let heights: Vec<f64> = [1, 2, 3]
-            .map(|id| {
-                let row = table.rows.iter().position(|row| row.style_id == id);
-                row.map_or(0.0, |row| {
-                    let look = look(cad, table, row, 0);
-                    let lines = if id == 3 { lines } else { 1 };
-                    text_rise(look.height, lines) + look.top + look.bottom
-                })
+    /// Gives the rows of `table`, just made as `spec` says, their heights:
+    /// the data rows its lines of text, the ones over them one, and more
+    /// where what they say needs it.
+    fn set_rows(cad: &CadDocument, table: &mut Table, spec: &TableSpec) {
+        let labels = table.rows.len().saturating_sub(spec.data_rows);
+        // The data rows are alike: the first tells the rest.
+        let heights: Vec<f64> = (0..=labels.min(table.rows.len() - 1))
+            .map(|row| {
+                let look = look(cad, table, row, 0);
+                let lines = if row < labels { 1 } else { spec.row_lines };
+                text_rise(look.height, lines) + look.top + look.bottom
             })
-            .to_vec();
-        for row in &mut table.rows {
-            row.height = heights[(row.style_id - 1) as usize];
+            .collect();
+        for (index, row) in table.rows.iter_mut().enumerate() {
+            row.height = heights[index.min(labels)];
         }
         fit_rows(cad, table);
     }
@@ -317,7 +565,7 @@ impl Document {
             unreachable!("a table stays a table");
         };
         table.table_style_handle = Some(style.handle);
-        Self::set_rows(self.cad(), &mut table, spec.row_lines);
+        Self::set_rows(self.cad(), &mut table, spec);
         let h = self.cad_mut().add_entity(EntityType::Table(table))?;
         self.write_table_block(h)?;
         self.sync_entity(h.value());
@@ -331,8 +579,9 @@ impl Document {
         let Some(EntityType::Table(table)) = self.cad().get_entity(h) else {
             return Err(DocumentError::EntityNotFound(h.value()));
         };
-        let Some(parts) = generate(self.cad(), table) else {
-            let why = undrawable(table).unwrap_or("its sizes are not numbers");
+        let Some(parts) = generate(self.cad(), table, &|h| self.block_box(h)) else {
+            let why =
+                undrawable(self.cad(), table).map_or("its sizes are not numbers", TableHold::why);
             return Err(refused(format!("the table cannot be drawn: {why}")));
         };
         let name = crate::tables::block_record(self.cad(), table)
@@ -368,7 +617,7 @@ impl Document {
         } else {
             self.cad()
         };
-        Self::set_rows(cad, &mut table, spec.row_lines);
+        Self::set_rows(cad, &mut table, spec);
         Ok(then(cad, &table))
     }
 
@@ -389,7 +638,7 @@ impl Document {
         let lines = self.laid_out(&shown, |cad, table| {
             let mut lines: Vec<[[f64; 2]; 2]> = Vec::new();
             if !many {
-                let parts = generate(cad, table).unwrap_or_default();
+                let parts = generate(cad, table, &|_| None).unwrap_or_default();
                 lines.extend(parts.iter().filter_map(|part| match part {
                     EntityType::Line(l) => Some([[l.start.x, l.start.y], [l.end.x, l.end.y]]),
                     _ => None,
@@ -416,6 +665,58 @@ impl Document {
             .into_iter()
             .map(|[a, b]| Ok([at(a)?, at(b)?]))
             .collect()
+    }
+
+    /// The cell styles table style `name`, or the current one, gives a
+    /// table's first row, its second and the rest.
+    pub fn table_row_kinds(&self, name: Option<&str>) -> DocumentResult<[RowKind; 3]> {
+        Ok(style_kinds(&self.style_for(name)?))
+    }
+
+    /// What the table `spec` describes looks like, its cells empty: its
+    /// fills, its borders and where its texts would go; of one of very many
+    /// cells, only its outline. Changes nothing.
+    pub fn table_sample(&self, spec: &TableSpec) -> DocumentResult<TableSample> {
+        let style = self.style_for(spec.style.as_deref())?;
+        let rows = spec.data_rows + Self::check(spec, &style)?;
+        if rows * spec.columns > MOST_PREVIEW {
+            let origin = Point2::new(0.0, 0.0)?;
+            let outline = self.table_preview(&TableSpec {
+                insertion: origin,
+                ..spec.clone()
+            })?;
+            let height = outline[2][0].y().abs();
+            let (width, by_block) = (outline[0][1].x(), Color::ByBlock);
+            let corners = [[0.0, 0.0], [width, 0.0], [width, height], [0.0, height]];
+            let lines = (0..4).map(|i| {
+                let ([x0, y0], [x1, y1]) = (corners[i], corners[(i + 1) % 4]);
+                ([x0, y0, x1, y1], by_block, -1)
+            });
+            return Ok(TableSample {
+                width,
+                height,
+                lines: lines.collect(),
+                ..TableSample::default()
+            });
+        }
+        let empty = TableSpec {
+            texts: Vec::new(),
+            ..spec.clone()
+        };
+        self.laid_out(&empty, |cad, table| {
+            let mut table = table.clone();
+            // Each cell says its cell style's number, its row as high as it
+            // was: what is drawn there is not the drawing's text.
+            for row in &mut table.rows {
+                let says = row.style_id.to_string();
+                for cell in &mut row.cells {
+                    cell.set_text(&says);
+                }
+            }
+            let mut sample = sample_of(cad, &table, &|_| None, |_| Vec::new());
+            sample.texts.iter_mut().for_each(|text| text.says.clear());
+            sample
+        })
     }
 
     /// How wide TABLE's columns start: 63.5 in a metric drawing, 2.5 in one
@@ -451,11 +752,12 @@ impl Document {
             data_rows: 1,
             row_lines: 1,
             style: window.style.clone(),
+            row_kinds: window.row_kinds,
             texts: Vec::new(),
         };
         // What the style's rows measure: the title and the header together,
         // and a data row of one line and of two.
-        let sample = |lines: usize| {
+        let measured = |lines: usize| {
             let one = TableSpec {
                 columns: 1,
                 row_lines: lines,
@@ -467,8 +769,8 @@ impl Document {
                 (labels, sizes[sizes.len() - 1], flows_up(cad, table))
             })
         };
-        let (labels, one, up) = sample(1)?;
-        let (_, two, _) = sample(2)?;
+        let (labels, one, up) = measured(1)?;
+        let (_, two, _) = measured(2)?;
         let room = (height - labels).max(0.0);
         match window.data_rows {
             Some(0) => return Err(refused("a table has at least one data row")),
@@ -481,10 +783,9 @@ impl Document {
                 spec.row_lines = lines;
                 let row = one + (two - one) * (lines - 1) as f64;
                 let style = self.style_for(window.style.as_deref())?;
-                let labels =
-                    usize::from(style.has_title_row()) + usize::from(style.has_header_row());
+                let above = rows_above(window.row_kinds, &style);
                 let most = MOST_CELLS / spec.columns;
-                spec.data_rows = whole(room / row).min(most.saturating_sub(labels).max(1));
+                spec.data_rows = whole(room / row).min(most.saturating_sub(above).max(1));
             }
         }
         let y = if up {

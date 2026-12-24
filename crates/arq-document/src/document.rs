@@ -41,6 +41,9 @@ pub struct Document {
     /// The links between dependents and what they depend on, and their
     /// evaluators (ADR 0056).
     pub(crate) associativity: crate::associativity::Associativity,
+    /// The tables that may follow the drawing's blocks (ADR 0069 D9): each one
+    /// found on opening or made since, whether it is still there or not.
+    pub(crate) block_tables: std::collections::BTreeSet<acadrust::Handle>,
     /// The name the file's AppInfo gave that program, when it gave one.
     producer_name: Option<String>,
 }
@@ -75,6 +78,7 @@ impl Document {
         // any record still without one. Pinned by
         // `layers_without_handles_get_stable_ids`.
         cad.assign_table_entry_handles();
+        crate::tables::mend_label_rows(&mut cad);
         let mut doc = Self {
             cad: Box::new(cad),
             model: crate::model::OwnModel::default(),
@@ -86,6 +90,7 @@ impl Document {
             producer: crate::Producer::Unknown,
             producer_name: None,
             associativity: crate::associativity::Associativity::default(),
+            block_tables: std::collections::BTreeSet::new(),
         };
         doc.producer = crate::Producer::of(doc.cad.app_info.as_ref());
         doc.producer_name = doc
@@ -99,6 +104,7 @@ impl Document {
             doc.cad.app_info = Some(writer);
         }
         doc.rebuild_model();
+        doc.find_block_tables();
         // Associative dimensions follow their objects (ADR 0059 D4); the
         // links are derived as it is set.
         doc.set_evaluator(
@@ -350,6 +356,7 @@ impl Document {
             producer: self.producer.clone(),
             producer_name: self.producer_name.clone(),
             associativity: self.associativity.clone(),
+            block_tables: self.block_tables.clone(),
         }
     }
 

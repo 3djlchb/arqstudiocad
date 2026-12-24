@@ -469,7 +469,7 @@ class RecentFilesPanel(QFrame):
         bold.setWeight(QFont.Weight.DemiBold)
         self.title.setFont(bold)
         self.sort_label = QLabel()
-        self.sort = Dropdown()
+        self.sort = Dropdown("recent_files.sort")
         self.sort.setObjectName("recent_sort")
         self.sort_label.setBuddy(self.sort)
         heading = QHBoxLayout()

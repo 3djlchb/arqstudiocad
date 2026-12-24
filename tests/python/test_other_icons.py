@@ -6,6 +6,7 @@ in both themes, in the house style, each in its ribbon group's or menu's
 folder, and shown wherever the command is."""
 
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 import pytest
 from PySide6.QtCore import Qt
@@ -25,11 +26,14 @@ from arqstudiocad.ui.command_icons import (
     navigation_icon_files,
     other_icon_files,
     palette_icon_files,
+    table_icon,
+    table_icon_files,
     view_icon_files,
 )
 from arqstudiocad.ui.main_window import MainWindow
 from arqstudiocad.ui.ribbon import Ribbon
-from arqstudiocad.ui.theme import THEMES
+from arqstudiocad.ui.table_tools import tool_labels
+from arqstudiocad.ui.theme import THEMES, Theme
 from arqstudiocad.workspaces import Discipline, RibbonGroup, RibbonTab
 
 #: Each command and its ribbon group's or menu's folder.
@@ -124,13 +128,31 @@ def test_the_new_folders_hold_only_these_drawings(folder: str) -> None:
         assert not list(directory.parent.glob("*.svg")), "no icon for both themes"
 
 
-@pytest.mark.parametrize("command", OTHER_COMMANDS)
+def drawings(name: str, theme: Theme) -> dict[int, Path]:
+    """A command's drawings, or those of a tool of the Table Editor tab."""
+    return other_icon_files(name, theme) or table_icon_files(name, theme)
+
+
+@pytest.mark.parametrize("tool", tool_labels())
+def test_the_table_tools_have_theirs(qtbot: QtBot, tool: str) -> None:
+    for theme in THEMES:
+        files = table_icon_files(tool, theme)
+        assert sorted(files) == [16, 32] and all(p.is_file() for p in files.values()), theme
+        assert files[16].parent.parent.name == "icons_tables"
+        assert files[16].parent.name == ("dark-themes" if theme == "dark" else "clear-themes")
+        assert not table_icon(tool, theme).pixmap(16, 16).isNull()
+        shown = {p.name for t in tool_labels() for p in table_icon_files(t, theme).values()}
+        assert {p.name for p in files[16].parent.glob("*.svg")} == shown
+    assert table_icon_files("LINE", "dark") == {} and table_icon("LINE", "dark").isNull()
+
+
+@pytest.mark.parametrize("command", [*OTHER_COMMANDS, *tool_labels()])
 def test_they_follow_the_house_style(command: str) -> None:
     """The theme's strokes for what is there (faded for what goes), orange
     for what the command makes or works on and the points it asks for; the
     light drawings differ from the dark ones in color only."""
     for theme in THEMES:
-        for size, path in other_icon_files(command, theme).items():
+        for size, path in drawings(command, theme).items():
             root = ET.parse(path).getroot()
             assert root.get("viewBox") == "0 0 24 24", path.name
             assert root.get("width") == root.get("height") == str(size), path.name
@@ -157,8 +179,8 @@ def test_they_follow_the_house_style(command: str) -> None:
             text = path.read_text(encoding="utf-8")
             assert "<image" not in text and "<style" not in text and "inkscape" not in text
     for size in (16, 32):
-        dark = other_icon_files(command, "dark")[size].read_text(encoding="utf-8")
-        light = other_icon_files(command, "light")[size].read_text(encoding="utf-8")
+        dark = drawings(command, "dark")[size].read_text(encoding="utf-8")
+        light = drawings(command, "light")[size].read_text(encoding="utf-8")
         assert dark.replace(STROKE["dark"], STROKE["light"]) == light, (command, size)
 
 

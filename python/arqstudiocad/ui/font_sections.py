@@ -174,7 +174,8 @@ class FontSections(QWidget):
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setColumnStretch(1, 1)
         for row, name in enumerate(FONT_SECTIONS):
-            label, family, size, reset = QLabel(), Dropdown(), SizeBox(), QToolButton()
+            label, family = QLabel(), Dropdown("options.section_font")
+            size, reset = SizeBox(), QToolButton()
             label.setWordWrap(True)
             family.setObjectName(f"font_family_{name}")
             # Its list is as wide as it needs; the box, what is left.

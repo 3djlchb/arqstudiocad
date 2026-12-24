@@ -104,6 +104,7 @@ from PySide6.QtGui import (
     QDropEvent,
     QGuiApplication,
     QImage,
+    QInputMethodEvent,
     QKeyEvent,
     QMouseEvent,
     QNativeInterface,
@@ -195,6 +196,7 @@ from arqstudiocad.ui.pointer_fields import (
     dynamic_input_items,
     tooltip_box,
 )
+from arqstudiocad.ui.table_editor import TableCells
 from arqstudiocad.ui.view_cube import (
     BAR_PADDING,
     PRESET_DIRECTIONS,
@@ -656,6 +658,12 @@ class Viewport(QWidget):
         self._turn_timer = QTimer(self)
         self._turn_timer.setInterval(15)
         self._turn_timer.timeout.connect(self._turn_step)
+        #: The cells of a table selected, and the one written (ADR 0069 D4).
+        self.cells = TableCells(self, document, self.view)
+        #: Whether the pointer is being dragged over the cells of a table.
+        self._cell_drag = False
+        self.cells.pan = self._pan_pixels
+        self.redrawn.connect(self.cells.moved)
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         #: How the crosshair looks, and where it is (logical pixels; None
@@ -1003,6 +1011,7 @@ class Viewport(QWidget):
         if self._hover is not None and self._hover in changes.deleted:
             self._hover = None
             self.update()
+        self.cells.follow()
 
     # Selection
 
@@ -1376,6 +1385,15 @@ class Viewport(QWidget):
             # winId() would make a window for a widget going away; showEvent
             # attaches when it is shown again.
             self._attach_gpu()
+        if isinstance(event, QKeyEvent) and self.cells.wants(event):
+            # A selected cell's keys, before the shortcuts (Delete is
+            # ERASE's) and the focus (Tab's) take them.
+            if event.type() == QEvent.Type.ShortcutOverride:
+                event.accept()
+                return True
+            if event.type() == QEvent.Type.KeyPress and self.cells.key(event):
+                event.accept()
+                return True
         if (
             event.type() == QEvent.Type.KeyPress
             and isinstance(event, QKeyEvent)
@@ -1387,6 +1405,13 @@ class Viewport(QWidget):
             event.accept()
             return True
         return super().event(event)
+
+    def inputMethodEvent(self, event: QInputMethodEvent) -> None:  # noqa: N802 (Qt API)
+        # A letter made of several keys (an accent and its vowel) opens the
+        # selected cell with it, as any other.
+        if event.commitString():
+            self.cells.open(event.commitString())
+        event.accept()
 
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 (Qt API)
         if self._gpu:
@@ -1451,6 +1476,7 @@ class Viewport(QWidget):
             event.accept()
             return
         if event.button() == Qt.MouseButton.LeftButton:
+            self._cell_drag = False  # its release may have gone elsewhere
             found = self.control_at(event.position())
             if found is not None:
                 self._hide_tips()
@@ -1586,8 +1612,12 @@ class Viewport(QWidget):
             self._auto_fit = False
             self.view.pan(delta.x() * ratio, delta.y() * ratio)
             self._redraw()
+        elif self._cell_drag and left:
+            self.cells.drag(position)
         elif self._press is not None and event.buttons() & Qt.MouseButton.LeftButton:
-            if self._multiple_entities:
+            if self._starts_cells(position, event):
+                pass  # the cells of a table, not a window
+            elif self._multiple_entities:
                 if self._band is not None or _distance(position, self._press) > DRAG_PIXELS:
                     self._band = position
                     self.update()
@@ -1613,7 +1643,30 @@ class Viewport(QWidget):
             # The rectangle spans more than the crosshair's dirty region.
             self.update()
 
+    def _starts_cells(self, position: QPointF, event: QMouseEvent) -> bool:
+        """Whether the press, dragged to ``position``, selects cells of the
+        table it was in (ADR 0069 D5)."""
+        press = self._press
+        if (
+            press is None
+            or self._band is not None
+            or self._lasso
+            or self._selecting
+            or self._multiple_entities
+            or event.modifiers() & Qt.KeyboardModifier.ShiftModifier
+            or _distance(position, press) <= DRAG_PIXELS
+            or not self.cells.press(press, self.pick_at(press))
+        ):
+            return False
+        self._press, self._cell_drag = None, True
+        self.cells.drag(position)
+        return True
+
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802 (Qt API)
+        if event.button() == Qt.MouseButton.LeftButton and self._cell_drag:
+            self._cell_drag = False
+            event.accept()
+            return
         if event.button() == Qt.MouseButton.RightButton:
             self._right_down = False
             pending, self._right_pending = self._right_pending, None
@@ -1691,7 +1744,12 @@ class Viewport(QWidget):
                 self._finish_box(press, band or event.position(), remove)
             else:
                 picked = self.pick_at(event.position())
-                if picked is not None:
+                extend = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+                if not self._selecting and self.cells.click(
+                    event.position(), picked, self._pickbox, extend
+                ):
+                    pass  # for a table's cells
+                elif picked is not None:
                     (self.deselect_requested if remove else self.select_requested).emit((picked,))
                 else:
                     # A click in empty space: a rectangle's first corner.
@@ -1718,7 +1776,9 @@ class Viewport(QWidget):
             return
         if event.button() == Qt.MouseButton.LeftButton and not self._asking:
             picked = self.pick_at(event.position())
-            if picked is not None:
+            if self.cells.double_click(event.position(), picked):
+                pass  # open for writing
+            elif picked is not None:
                 self.entity_double_clicked.emit(picked)
             event.accept()
             return
@@ -1974,6 +2034,7 @@ class Viewport(QWidget):
             return
         self._current, self._framed = current, framed
         if not current:
+            self.cells.leave()
             self._control_hover = None
             self._move_crosshair(None)
             self._set_hover(None)
@@ -2464,6 +2525,7 @@ class Viewport(QWidget):
             self._outline_strokes(out, self._dragged.entity_ids, text, 1.0, preview)
         self._stretch_items(out, text)
         self._grip_items(out)
+        self.cells.draw(out)
         if self._asking:
             self._rectangle_items(out, text)
             self._selection_box_items(out)
@@ -2904,11 +2966,22 @@ class Viewport(QWidget):
 
     def _table_items(self, out: Overlay, text: RGBA) -> None:
         """The table being placed, following the cursor (ADR 0069 D3): its
-        grid as the core will make it, with the current table style."""
+        grid as the core will make it, in its table style."""
         dragged, target = self._dragged, self._target
         if dragged is None or dragged.kind != "table" or dragged.table is None or target is None:
             return
         table = dragged.table
+        if table.lines:
+            # Of one made from the blocks: its own lines, from the cursor.
+            (x, y) = target
+            origin, along, down = (
+                self.screen_point(p) for p in (target, (x + 1.0, y), (x, y - 1.0))
+            )
+            right, below = along - origin, down - origin
+            for x0, y0, x1, y1 in table.lines:
+                a, b = (origin + right * u + below * v for u, v in ((x0, y0), (x1, y1)))
+                out.items.append(Stroke(((a.x(), a.y()), (b.x(), b.y())), text, 1.0))
+            return
         try:
             paths = self.view.table_outlines(
                 target,
@@ -2917,6 +2990,8 @@ class Viewport(QWidget):
                 table.data_rows,
                 table.row_lines,
                 corner=table.corner,
+                style=table.style,
+                row_kinds=table.row_kinds,
             )
         except CadError:
             return  # no table there: nothing to show
@@ -3112,6 +3187,13 @@ class Viewport(QWidget):
         xx, xy = self.view.plane_to_screen(x + 1.0, y)
         yx, yy = self.view.plane_to_screen(x, y + 1.0)
         return QTransform(xx - ox, xy - oy, yx - ox, yy - oy, ox, oy)
+
+    def _pan_pixels(self, dx: float, dy: float) -> None:
+        """Moves the view, in logical pixels."""
+        ratio = self.devicePixelRatioF()
+        self._auto_fit = False
+        self.view.pan(dx * ratio, dy * ratio)
+        self._redraw()
 
     def _shown_grips(self) -> tuple[CadGrip, ...]:
         """The grips drawn and clicked: none outside the plan, for now."""

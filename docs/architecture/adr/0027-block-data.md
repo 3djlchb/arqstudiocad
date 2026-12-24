@@ -10,6 +10,9 @@ contract sections 3, 4, 6, 10 and 13.
 > Subcategory, Type, Model, Material, Supplier and Cost. Category ›
 > Subcategory › Type is a hierarchy, and a field's values may come from a
 > list the user makes. The text below keeps its history.
+>
+> **Amended by D9 below (2026-12-23):** a block also has a **Code**, its
+> mark in the drawing.
 
 ## Context
 
@@ -436,6 +439,32 @@ Each step is its own pull request with tests:
   - Two blocks, or anything that is not a reference, show no group.
   - With this step every step of D8 is done, and the maintainer accepted
     the ADR (2026-10-29). The budget table follows in ADR 0028.
+
+### D9 — The block's code *(maintainer, 2026-12-23)*
+
+A block may have a **code**, such as P1 for the main door and P2 for a
+bedroom's: its identity in the whole drawing.
+
+- **It is a main datum, not a budget one.** The Block Definition dialog asks
+  it beside the name, outside the folded budget section. It comes first in
+  the Block Data dialog, the Properties and Blocks palettes and
+  `-BLOCKDATA`. The Blocks palette's search finds a block by it.
+- **It is optional, and unique in the drawing,** ignoring case and the spaces
+  around it. The core refuses a code another block has, and the dialogs name
+  that block. A file written by another program may repeat one: it opens, and
+  the block's other data can still be edited.
+- **It is kept with the block data,** as the pair `code` of the same XRECORD.
+  A program that does not know the pair keeps it, as any other (D4).
+- **It stays with its block.** Clearing the block data leaves it; it is
+  erased by emptying its field. A block redefined keeps it unless given
+  another, and keeps its budget data unless given new data.
+- **A copy never repeats it.** A block copied from another drawing brings its
+  code when it is free here. When it is not, the block comes without it (or
+  keeps the one it had, if it was redefined), and the command line says so.
+- **It belongs to the definition, for BIM later** (ADR 0014). It is what
+  Revit calls the *Type Mark*, and IFC the `Tag` of an `IfcTypeProduct`. The
+  number of each door placed (`IfcElement.Tag`) is another thing: it differs
+  between references, so it stays with attributes.
 
 ## Consequences
 

@@ -254,7 +254,7 @@ def test_the_window_shows_keeps_and_forgets_the_toolbars(
     mine["draw"] = ("CIRCLE", "LINE")
 
     def ask(*args: object) -> Choices:
-        given.append(args[-1])
+        given.append(args[7])
         return Choices((), {}, None, mine)
 
     monkeypatch.setattr(ASK_INTERFACE, ask)

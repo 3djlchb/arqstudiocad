@@ -9,8 +9,10 @@
 //! | `errors` | `CadError` and one subclass per core error, each with a `code` |
 //! | `values` | `CadColor`, `CadBounds2`, `CadLine`, `CadCircle`, `CadArc`; points as tuples |
 //! | `documents` | `CadApplication`, `CadDocument` (queries, operations, history) |
+//! | `block_tables` | `CadBlockTable` |
 //! | `info` | `CadEntityInfo`, `CadLayerInfo` |
 //! | `changes` | `CadChangeSet`, `CadGroup` |
+//! | `hatching` | hatch patterns: `.pat` files, tiles, the strokes inside a boundary |
 //! | `view` | `CadView`: the document rendered on the CPU for the viewport |
 //!
 //! Two rules keep it safe across threads: never run Python code while a
@@ -19,12 +21,14 @@
 
 use pyo3::prelude::*;
 
+mod block_tables;
 mod changes;
 mod dimension_styles;
 mod documents;
 mod errors;
 mod gpu;
 mod grid_snap;
+mod hatching;
 mod info;
 mod text_styles;
 mod units;
@@ -54,11 +58,13 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(text_strokes, m)?)?;
     errors::register(m)?;
     gpu::register(m)?;
+    hatching::register(m)?;
     documents::register(m)?;
     info::register(m)?;
     grid_snap::register(m)?;
     units::register(m)?;
     text_styles::register(m)?;
+    block_tables::register(m)?;
     changes::register(m)?;
     values::register(m)?;
     view::register(m)?;

@@ -113,10 +113,13 @@ SWATCH = 10
 class _CurrentControl(Dropdown):
     """A list of the active drawing's choices, the current one shown."""
 
+    #: What its settings are kept by (ADR 0060 D5).
+    KEY = ""
+
     def __init__(
         self, session: Session, events: QtEventBridge, parent: QWidget | None = None
     ) -> None:
-        super().__init__(parent)
+        super().__init__(self.KEY, parent)
         self._session = session
         self._filling = False
         self.activated.connect(self._on_activated)
@@ -399,6 +402,7 @@ class CurrentLayerControl(_PropertyControl):
     stays open (ADR 0060 D3)."""
 
     PROPERTY = "layer"
+    KEY = "ribbon.layer"
 
     def __init__(
         self,
@@ -414,6 +418,8 @@ class CurrentLayerControl(_PropertyControl):
         #: The state pressed, until the button is released.
         self._pressed: tuple[int, str] | None = None
         self._states: _StateDelegate | None = None
+        #: Whether its rows show each layer's color.
+        self._colored = True
         self.refresh()
 
     def retranslate(self) -> None:
@@ -446,7 +452,7 @@ class CurrentLayerControl(_PropertyControl):
             self._show_states(row, layer)
 
     def _show_states(self, row: int, layer: CadLayerInfo) -> None:
-        self.setItemIcon(row, layer_sample(layer, self.devicePixelRatioF()))
+        self.setItemIcon(row, layer_sample(layer, self.devicePixelRatioF(), self._colored))
         states = [layer.name]
         if not layer.is_visible:
             states.append(tr("Off"))
@@ -475,9 +481,23 @@ class CurrentLayerControl(_PropertyControl):
             # Not at start-up: asking for the list's view builds it.
             self._states = _StateDelegate(self)
             self.setItemDelegate(self._states)
-            # Asked before Qt's own filter, which closes the list on a release.
-            self.view().viewport().installEventFilter(self)
+            self.watch_view(self.view())
         super().showPopup()
+
+    def watch_view(self, view: QAbstractItemView) -> None:
+        # Asked before Qt's own filter, which closes the list on a release.
+        view.viewport().installEventFilter(self)
+
+    def show_samples(self, shown: bool) -> None:
+        # The states stay: they are clicked.
+        if shown != self._colored:
+            self._colored = shown
+            for row, layer in enumerate(self._layers):
+                self._show_states(row, layer)
+
+    def hidePopup(self) -> None:  # noqa: N802 (Qt API)
+        super().hidePopup()
+        self.show_samples(True)
 
     def _state_under(self, position: QPoint) -> tuple[int, str] | None:
         """The row and the state drawn at ``position`` of the open list."""
@@ -599,6 +619,7 @@ class CurrentLinetypeControl(_LineControl):
     line; and Other…, which opens the Linetype Manager."""
 
     PROPERTY = "linetype"
+    KEY = "ribbon.linetype"
 
     def __init__(
         self,
@@ -674,6 +695,7 @@ class CurrentColorControl(_PropertyControl):
     More colors…, which opens the color picker."""
 
     PROPERTY = "color"
+    KEY = "ribbon.color"
 
     def __init__(
         self,
@@ -750,6 +772,7 @@ class CurrentLineweightControl(_LineControl):
     opens them in Options."""
 
     PROPERTY = "lineweight"
+    KEY = "ribbon.lineweight"
 
     def __init__(
         self,
@@ -807,7 +830,7 @@ class VisualStyleControl(Dropdown):
         viewport: Callable[[], ViewControl | None],
         parent: QWidget | None = None,
     ) -> None:
-        super().__init__(parent)
+        super().__init__("ribbon.visual_style", parent)
         self._session = session
         self._viewport = viewport
         self._filling = False
@@ -1004,6 +1027,7 @@ class TextStyleControl(_CurrentControl):
     the one under the pointer previewed beside the list; and Text Styles…,
     which opens the manager (STYLE)."""
 
+    KEY = "ribbon.text_style"
     #: It ran a command: the panel that holds it closes.
     ran = Signal()
 
@@ -1104,6 +1128,8 @@ class TextHeightControl(_CurrentControl):
     """The height new texts take (TEXTSIZE), typed or chosen among those
     used last; disabled, showing it, while the current style fixes one."""
 
+    KEY = "ribbon.text_height"
+
     def __init__(
         self,
         session: Session,
@@ -1197,6 +1223,8 @@ class TextHeightControl(_CurrentControl):
 class TextJustifyControl(_CurrentControl):
     """The justification new multiline texts take."""
 
+    KEY = "ribbon.text_justify"
+
     def __init__(
         self,
         session: Session,
@@ -1243,6 +1271,7 @@ class DimensionStyleControl(_CurrentControl):
     choice gives it to them; otherwise the current style, which a choice
     makes current. Its last entry opens the Dimension Style Manager."""
 
+    KEY = "ribbon.dimension_style"
     #: It ran a command: the panel that holds it closes.
     ran = Signal()
 

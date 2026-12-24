@@ -35,6 +35,7 @@ from arqstudiocad.commands.builtin import _write, builtin_registry
 from arqstudiocad.core import (
     CadApplication,
     CadBlockData,
+    CadBlockTable,
     CadChangeSet,
     CadDocument,
     CadError,
@@ -58,6 +59,7 @@ from arqstudiocad.events import (
     EventBus,
 )
 from arqstudiocad.session import Session
+from arqstudiocad.tables import TableDialogState
 
 #: What every "Select objects" prompt shows, with each option it takes.
 SELECT_OBJECTS = (
@@ -233,14 +235,41 @@ class FakeUi:
     ) -> tuple[BoundaryDialogAction, BoundaryState] | None:
         return None
 
+    def insert_table(
+        self, document: CadDocument, state: TableDialogState
+    ) -> TableDialogState | None:
+        return None
+
+    def configure_block_table(
+        self, document: CadDocument, table: int, config: CadBlockTable
+    ) -> CadBlockTable | None:
+        return None
+
+    def choose_row_block(
+        self,
+        document: CadDocument,
+        was: str,
+        taken: Sequence[str],
+        pick: Callable[[str], str],
+    ) -> bool:
+        return False
+
+    def write_table_cell(self, document: CadDocument, table: int, row: int, column: int) -> None:
+        pass
+
     def edit_point_style(self, mode: int, size: float) -> tuple[int, float] | None:
         return None
 
     def edit_currencies(self, document: CadDocument) -> CurrencyRegister | None:
         return None
 
-    def edit_block_data(self, document: CadDocument, name: str) -> CadBlockData | None:
+    def edit_block_data(
+        self, document: CadDocument, name: str, field: str = ""
+    ) -> CadBlockData | None:
         return None
+
+    def ask_add_to_lists(self, values: Sequence[tuple[str, str]]) -> bool:
+        return False
 
     def ask_clear_block_data(self, name: str) -> bool:
         return False

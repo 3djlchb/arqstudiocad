@@ -4,7 +4,7 @@ dialog (a modal dialog in a test would wait forever)."""
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from arqstudiocad.commands import (
     BlockClash,
@@ -16,8 +16,9 @@ from arqstudiocad.commands import (
     UnitsDialogAction,
     ViewControl,
 )
-from arqstudiocad.core import CadBlockData, CadChangeSet, CadDocument, CadUnits
+from arqstudiocad.core import CadBlockData, CadBlockTable, CadChangeSet, CadDocument, CadUnits
 from arqstudiocad.currencies import CurrencyRegister
+from arqstudiocad.tables import TableDialogState
 
 # Where a test puts its own answer for the settings windows: the main window
 # reads these functions from their modules when the window is opened.
@@ -102,6 +103,8 @@ class QuietUi:
     block_dialog_shown: list[BlockDefinitionState] = field(default_factory=list)
     #: Whether to redefine a block whose name is in use.
     redefine_answer: bool = True
+    #: Whether to add to the drawing's lists the values they lack.
+    add_to_lists: bool = False
     #: The Rename dialog's answers, in turn: the block and its new name
     #: (None: cancelled); the blocks it was opened on.
     rename_answers: list[tuple[str, str] | None] = field(default_factory=list)
@@ -121,6 +124,18 @@ class QuietUi:
         default_factory=list
     )
     boundary_shown: list[BoundaryState] = field(default_factory=list)
+    #: The Insert Table dialog's answers, in turn: the fields changed; None
+    #: cancels.
+    table_dialog: list[dict[str, Any] | None] = field(default_factory=list)
+    table_shown: list[TableDialogState] = field(default_factory=list)
+    block_table_dialog: list[CadBlockTable | None] = field(default_factory=list)
+    block_tables_shown: list[tuple[int, CadBlockTable]] = field(default_factory=list)
+    #: For each choice of a row's block, those tried and whether the last stays.
+    row_blocks: list[tuple[list[str], bool]] = field(default_factory=list)
+    #: What each block tried was answered.
+    row_answers: list[str] = field(default_factory=list)
+    #: The table cells opened for writing: table, row and column.
+    cells_written: list[tuple[int, int, int]] = field(default_factory=list)
     point_style_dialog: list[tuple[int, float] | None] = field(default_factory=list)
     point_style_shown: list[tuple[int, float]] = field(default_factory=list)
     units_shown: list[tuple[CadUnits, bool]] = field(default_factory=list)
@@ -232,6 +247,34 @@ class QuietUi:
         action, changes = answer
         return action, replace(state, **changes)
 
+    def insert_table(
+        self, document: CadDocument, state: TableDialogState
+    ) -> TableDialogState | None:
+        self.table_shown.append(state)
+        answer = self.table_dialog.pop(0) if self.table_dialog else None
+        return None if answer is None else replace(state, **answer)
+
+    def configure_block_table(
+        self, document: CadDocument, table: int, config: CadBlockTable
+    ) -> CadBlockTable | None:
+        self.block_tables_shown.append((table, config))
+        return self.block_table_dialog.pop(0)
+
+    def choose_row_block(
+        self,
+        document: CadDocument,
+        was: str,
+        taken: Sequence[str],
+        pick: Callable[[str], str],
+    ) -> bool:
+        assert was in taken
+        tried, kept = self.row_blocks.pop(0)
+        self.row_answers.extend(pick(name) for name in tried)
+        return kept
+
+    def write_table_cell(self, document: CadDocument, table: int, row: int, column: int) -> None:
+        self.cells_written.append((table, row, column))
+
     def edit_point_style(self, mode: int, size: float) -> tuple[int, float] | None:
         self.point_style_shown.append((mode, size))
         return self.point_style_dialog.pop(0) if self.point_style_dialog else None
@@ -242,9 +285,15 @@ class QuietUi:
         )
         return self.currencies_answer
 
-    def edit_block_data(self, document: CadDocument, name: str) -> CadBlockData | None:
+    def edit_block_data(
+        self, document: CadDocument, name: str, field: str = ""
+    ) -> CadBlockData | None:
         self.block_data_shown.append(name)
         return self.block_data_answer
+
+    def ask_add_to_lists(self, values: Sequence[tuple[str, str]]) -> bool:
+        self.asked.append(f"add {' '.join(f'{text}>{name}' for text, name in values)}")
+        return self.add_to_lists
 
     def ask_clear_block_data(self, name: str) -> bool:
         self.asked.append(f"clear data {name}")

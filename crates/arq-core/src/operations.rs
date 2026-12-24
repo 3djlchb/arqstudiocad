@@ -8,11 +8,11 @@
 use std::collections::BTreeMap;
 
 use arq_document::{
-    AngularDimensionSpec, BlockData, BlockDefinition, BlockObjects, BoundaryKind,
-    ChainedDimensionSpec, ChangeSet, ClashChoice, Color, Combined, Currencies, DimensionProperty,
-    DimensionSpec, Document, DocumentError, Entity, EntityId, Extruded, LayerId,
+    AngularDimensionSpec, BlockData, BlockDefinition, BlockObjects, BlockTable, BlockTableSpec,
+    BoundaryKind, ChainedDimensionSpec, ChangeSet, ClashChoice, Color, Combined, Currencies,
+    DimensionProperty, DimensionSpec, Document, DocumentError, Entity, EntityId, Extruded, LayerId,
     LinetypeDefinition, MarkWith, MatchSettings, PlanGeometry, PolylineStyle, RadialDimensionSpec,
-    Regions, Revolved, TableSpec, Units,
+    Regions, Revolved, TableEdit, TableSpec, Units, ValueChange, ValueList,
 };
 use arq_geometry::{
     Arc, Chain, Circle, CrossingArea, Ellipse, Geometry2, GeometryError, JoinPath, Line, Point2,
@@ -1287,6 +1287,18 @@ impl CadDocument {
             .1)
     }
 
+    /// Replaces the drawing's lists of values, and the values `changes`
+    /// says in the blocks (LISTS, ADR 0060 D6). One undo step.
+    pub fn set_value_lists(
+        &mut self,
+        lists: &[ValueList],
+        changes: &[ValueChange],
+    ) -> CadResult<ChangeSet> {
+        Ok(self
+            .transact("LISTS", |doc| Ok(doc.set_value_lists(lists, changes)?))?
+            .1)
+    }
+
     /// A new drawing holding block `name`'s contents alone, for the block
     /// editor (BEDIT, ADR 0023 D3); this drawing is unchanged.
     pub fn block_editor(&self, name: &str) -> CadResult<CadDocument> {
@@ -1713,6 +1725,46 @@ impl CadDocument {
     /// 0069 D3): one undo step.
     pub fn add_table(&mut self, spec: &TableSpec) -> CadResult<(EntityId, ChangeSet)> {
         self.transact("TABLE", |doc| Ok(doc.add_table(spec)?))
+    }
+
+    /// Writes `texts`, each with its row and column, in table `id`'s cells,
+    /// after adding a row at its end with `add_row` (TABLEDIT, ADR 0069 D4):
+    /// one undo step, or none when they say that already.
+    pub fn set_table_cells(
+        &mut self,
+        id: EntityId,
+        texts: &[(usize, usize, String)],
+        add_row: bool,
+    ) -> CadResult<ChangeSet> {
+        self.edit_entities("TABLEDIT", &[id], |doc, _| {
+            doc.set_table_cells(id, texts, add_row)?;
+            Ok(())
+        })
+    }
+
+    /// Changes a table's rows, columns or cells (ADR 0069 D5): one undo step,
+    /// or none when nothing changes.
+    pub fn edit_table(&mut self, id: EntityId, edit: &TableEdit) -> CadResult<ChangeSet> {
+        self.edit_entities("TABLEDIT", &[id], |doc, _| {
+            doc.edit_table(id, edit)?;
+            Ok(())
+        })
+    }
+
+    /// Makes a table from the drawing's blocks, which follows them from then
+    /// on (ADR 0069 D9): one undo step.
+    pub fn add_block_table(&mut self, spec: &BlockTableSpec) -> CadResult<(EntityId, ChangeSet)> {
+        self.transact("TABLE", |doc| Ok(doc.add_block_table(spec)?))
+    }
+
+    /// Configures table `id`, one made from the drawing's blocks: one undo
+    /// step.
+    pub fn set_block_table(&mut self, id: EntityId, config: &BlockTable) -> CadResult<ChangeSet> {
+        self.edit_entities(
+            "TABLE",
+            &[id],
+            |doc, _| Ok(doc.set_block_table(id, config)?),
+        )
     }
 
     /// Makes a table style current (CTABLESTYLE).

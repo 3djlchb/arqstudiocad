@@ -53,7 +53,7 @@ class NewDimensionStyleDialog(QDialog):
         self.setWindowTitle(tr("Create New Dimension Style"))
         self.name = QLineEdit(tr("Copy of {name}", name=like), self)
         self.name.selectAll()
-        self.start_with = Dropdown(self)
+        self.start_with = Dropdown("dimension_styles.start_with", self)
         for name in names:
             self.start_with.addItem(name, name)
         self.start_with.setCurrentIndex(max(0, self.start_with.findData(like)))
@@ -99,7 +99,7 @@ class DimensionStylesDialog(QDialog):
         self._list.setObjectName("dimension_styles_list")
         self._list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self._list.customContextMenuRequested.connect(self._context_menu)
-        self._filter = Dropdown(self)
+        self._filter = Dropdown("dimension_styles.filter", self)
         self._filter.addItem(tr("All styles"), ALL)
         self._filter.addItem(tr("Styles in use"), USED)
         left = QVBoxLayout()

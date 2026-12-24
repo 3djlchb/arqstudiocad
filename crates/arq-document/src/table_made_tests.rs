@@ -16,6 +16,7 @@ fn spec(columns: usize, rows: usize) -> TableSpec {
         data_rows: rows,
         row_lines: 1,
         style: None,
+        row_kinds: None,
         texts: Vec::new(),
     }
 }
@@ -230,6 +231,7 @@ fn window(width: f64, height: f64) -> TableWindow {
         data_rows: None,
         row_lines: 1,
         style: None,
+        row_kinds: None,
     }
 }
 
@@ -316,6 +318,39 @@ fn the_current_table_style_is_kept_and_a_missing_one_refused() {
     assert_eq!(table(&doc, id).table_style_handle, Some(handle));
 }
 
+/// A drawing without table styles, as those older than tables.
+fn without_styles() -> Document {
+    let mut doc = Document::new();
+    doc.cad_mut()
+        .objects
+        .retain(|_, object| !matches!(object, ObjectType::TableStyle(_)));
+    doc
+}
+
+#[test]
+fn standard_is_asked_for_by_its_name_in_a_drawing_with_no_table_styles() {
+    let mut doc = without_styles();
+    assert!(doc.table_styles().is_empty());
+    let named = TableSpec {
+        style: Some(doc.current_table_style()),
+        ..spec(2, 1)
+    };
+    let kinds = doc.table_row_kinds(named.style.as_deref()).unwrap();
+    assert_eq!(kinds, [RowKind::Title, RowKind::Header, RowKind::Data]);
+    assert_eq!(
+        doc.table_sample(&named).unwrap(),
+        doc.table_sample(&spec(2, 1)).unwrap()
+    );
+    doc.add_table(&named).unwrap();
+    assert_eq!(doc.table_styles(), ["Standard"], "made with the table");
+    let missing = Some("Doors".to_owned());
+    let spec = TableSpec {
+        style: missing,
+        ..spec(2, 1)
+    };
+    assert!(without_styles().table_sample(&spec).is_err());
+}
+
 #[test]
 fn a_drawing_with_no_table_styles_gets_one_with_its_first_table() {
     let mut doc = Document::new();
@@ -334,6 +369,145 @@ fn a_drawing_with_no_table_styles_gets_one_with_its_first_table() {
     let style = doc.table_style("Standard").unwrap();
     assert_eq!(table(&doc, id).table_style_handle, Some(style.handle));
     assert!(doc.cad().objects.contains_key(&style.owner_handle));
+}
+
+/// The cell styles of the rows of `table`, by their numbers.
+fn kinds(table: &Table) -> Vec<i32> {
+    table.rows.iter().map(|row| row.style_id).collect()
+}
+
+use RowKind::{Data, Header, Title};
+
+#[test]
+fn the_rows_take_the_cell_styles_asked_for() {
+    let mut doc = Document::new();
+    let asked = |row_kinds: [RowKind; 3], columns: usize| TableSpec {
+        row_kinds: Some(row_kinds),
+        row_lines: 2,
+        ..spec(columns, 2)
+    };
+    let id = doc.add_table(&asked([Header, Title, Data], 3)).unwrap();
+    let made = table(&doc, id);
+    assert_eq!(kinds(made), [2, 1, 3, 3]);
+    assert_eq!(heights(made), [9.0, 11.0, 16.5, 16.5]);
+    let merged = made.canonical_merged_ranges();
+    assert_eq!(merged, [CellRange::new(1, 0, 1, 2)], "the title alone");
+
+    // All of them titles, the lines asked for only in the data rows.
+    let id = doc.add_table(&asked([Title; 3], 3)).unwrap();
+    let made = table(&doc, id);
+    assert_eq!(heights(made), [11.0, 11.0, 21.0, 21.0]);
+    assert_eq!(made.canonical_merged_ranges().len(), 4);
+    assert_eq!(block_len(&doc, id), 5 + 2, "no lines between columns");
+
+    let id = doc.add_table(&asked([Data; 3], 3)).unwrap();
+    let made = table(&doc, id);
+    assert_eq!(kinds(made), [3, 3, 3, 3]);
+    assert!(made.canonical_merged_ranges().is_empty());
+
+    let id = doc.add_table(&asked([Title; 3], 1)).unwrap();
+    assert!(table(&doc, id).canonical_merged_ranges().is_empty());
+}
+
+#[test]
+fn a_style_says_the_cell_styles_its_rows_start_with() {
+    use acadrust::objects::TableStyleFlags as F;
+    for (flags, expected) in [
+        (F::empty(), [Title, Header, Data]),
+        (F::HEADER_SUPPRESSED, [Title, Data, Data]),
+        (F::TITLE_SUPPRESSED, [Header, Data, Data]),
+        (F::TITLE_SUPPRESSED | F::HEADER_SUPPRESSED, [Data; 3]),
+    ] {
+        let mut doc = Document::new();
+        change_style(&mut doc, |style| style.flags |= flags);
+        assert_eq!(doc.table_row_kinds(None).unwrap(), expected);
+        assert_eq!(doc.table_row_kinds(Some("standard")).unwrap(), expected);
+    }
+    assert!(Document::new().table_row_kinds(Some("Missing")).is_err());
+}
+
+#[test]
+fn a_window_counts_the_two_rows_the_cell_styles_give() {
+    let mut doc = Document::new();
+    change_style(&mut doc, |style| {
+        style.flags |= acadrust::objects::TableStyleFlags::TITLE_SUPPRESSED;
+        style.flags |= acadrust::objects::TableStyleFlags::HEADER_SUPPRESSED;
+    });
+    let asked = TableWindow {
+        row_kinds: Some([Title, Header, Data]),
+        ..window(210.0, 20.0 + 9.0 * 3.0)
+    };
+    let spec = doc.table_in_window(&asked).unwrap();
+    assert_eq!((spec.data_rows, spec.row_kinds), (3, asked.row_kinds));
+    let huge = TableWindow {
+        row_kinds: Some([Data; 3]),
+        ..window(1e9, 1e9)
+    };
+    let spec = doc.table_in_window(&huge).unwrap();
+    assert!(
+        doc.table_preview(&spec).is_ok(),
+        "no more cells than allowed"
+    );
+}
+
+#[test]
+fn the_sample_is_the_table_from_its_upper_left_corner_down() {
+    let mut doc = Document::new();
+    let spec = TableSpec {
+        row_kinds: Some([Title, Header, Data]),
+        // Too narrow for what the sample's cells say: no row grows by it.
+        column_width: 4.0,
+        ..spec(2, 1)
+    };
+    let sample = doc.table_sample(&spec).unwrap();
+    assert_eq!((sample.width, sample.height), (8.0, 29.0));
+    let ends: Vec<[Point2; 2]> = sample
+        .lines
+        .iter()
+        .map(|([a, b, c, d], _, _)| [p(*a, *b), p(*c, *d)])
+        .collect();
+    assert_eq!(bounds(&ends), [0.0, 0.0, 8.0, 29.0]);
+    assert_eq!(ends.len(), 4 + 3);
+    assert!(sample.fills.is_empty());
+    let texts: Vec<_> = sample
+        .texts
+        .iter()
+        .map(|t| (t.kind, t.attachment, t.height))
+        .collect();
+    assert_eq!(
+        texts,
+        [
+            (Title, 5, 6.0),
+            (Header, 5, 4.5),
+            (Header, 5, 4.5),
+            (Data, 2, 4.5),
+            (Data, 2, 4.5)
+        ]
+    );
+    assert_eq!(sample.texts[0].at, (4.0, 5.5));
+    assert_eq!(sample.texts[0].width, 5.0, "both columns, less the margins");
+
+    // Rows that go up are shown as they will be: the title below.
+    change_style(&mut doc, |style| {
+        style.flow_direction = acadrust::objects::TableFlowDirection::Up;
+        let title = style.cell_style_mut("_TITLE").unwrap();
+        title.cell_style.background_color = acadrust::Color::from_index(2);
+    });
+    let sample = doc.table_sample(&spec).unwrap();
+    assert_eq!(sample.texts[0].at, (4.0, 23.5));
+    let fill = ([0.0, 18.0, 8.0, 29.0], Color::Index(2));
+    assert_eq!(sample.fills, [fill]);
+}
+
+#[test]
+fn the_sample_of_very_many_cells_is_its_outline() {
+    let doc = Document::new();
+    let sample = doc.table_sample(&spec(100, 50)).unwrap();
+    assert_eq!((sample.width, sample.height), (6350.0, 20.0 + 50.0 * 9.0));
+    assert_eq!(sample.lines.len(), 4);
+    assert_eq!(sample.lines[2].0, [6350.0, 470.0, 0.0, 470.0]);
+    assert!(sample.texts.is_empty());
+    assert!(doc.table_sample(&spec(0, 1)).is_err());
 }
 
 #[test]
@@ -371,10 +545,92 @@ fn a_table_made_here_is_saved_in_every_version_and_reads_back() {
                 }
             }
             // Made again from what was read, the block is the same.
-            assert_eq!(undrawable(b), None, "{what}");
-            let count = generate(read.cad(), b).unwrap().len();
+            if (version, name) == (DxfVersion::AC1015, "table.dwg") {
+                // The codec saves no table styles in a DWG 2000: its block
+                // stays as it is.
+                let hold = undrawable(read.cad(), b);
+                assert_eq!(hold, Some(TableHold::Styleless));
+                assert_eq!(block_len(&doc, id), block_len(&read, id), "{what}");
+                continue;
+            }
+            assert_eq!(undrawable(read.cad(), b), None, "{what}");
+            let count = generate(read.cad(), b, &|_| None).unwrap().len();
             assert_eq!(count, block_len(&read, id), "{what}");
             assert_eq!(block_len(&doc, id), block_len(&read, id), "{what}");
         }
+    }
+}
+
+#[test]
+fn the_cell_styles_asked_for_are_read_back() {
+    // What a version below R2010 has no way to say is left to its block.
+    let every = [
+        [Title, Header, Data],
+        [Title, Data, Data],
+        [Header, Data, Data],
+        [Data; 3],
+    ];
+    let newer = [[Header, Title, Data], [Title; 3], [Data, Data, Header]];
+    let mut wrong = Vec::new();
+    for (version, asked) in [
+        (DxfVersion::AC1015, &every[..]),
+        (DxfVersion::AC1018, &every),
+        (DxfVersion::AC1021, &every),
+        (DxfVersion::AC1024, &every),
+        (DxfVersion::AC1032, &every),
+        (DxfVersion::AC1024, &newer),
+        (DxfVersion::AC1032, &newer),
+    ] {
+        for row_kinds in asked {
+            let mut doc = Document::new();
+            doc.cad_mut().version = version;
+            let id = doc
+                .add_table(&TableSpec {
+                    row_kinds: Some(*row_kinds),
+                    ..spec(3, 2)
+                })
+                .unwrap();
+            let dir = tempfile::tempdir().unwrap();
+            for name in ["table.dwg", "table.dxf"] {
+                let path = dir.path().join(name);
+                doc.save(&path).unwrap();
+                let read = Document::open(&path).unwrap();
+                let made = table(&read, id);
+                let style = crate::table_scale::style_of(read.cad(), made);
+                let ids: Vec<i32> = (0..made.rows.len())
+                    .map(|row| crate::table_scale::row_style_id(style, made, row))
+                    .collect();
+                if ids != kinds(table(&doc, id)) {
+                    wrong.push(format!("{version:?} {name} {row_kinds:?}: {ids:?}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn an_old_table_whose_style_has_no_title_may_have_one() {
+    let mut doc = Document::new();
+    doc.cad_mut().version = DxfVersion::AC1015;
+    change_style(&mut doc, |style| style.set_title_visible(false));
+    let id = doc
+        .add_table(&TableSpec {
+            row_kinds: Some([Title, Header, Data]),
+            ..spec(3, 1)
+        })
+        .unwrap();
+    let own = |doc: &Document| table(doc, id).legacy_style_override.clone().unwrap();
+    assert_eq!(own(&doc).title_suppressed, Some(false));
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["table.dwg", "table.dxf"] {
+        let path = dir.path().join(name);
+        doc.save(&path).unwrap();
+        let read = Document::open(&path).unwrap();
+        assert_eq!(own(&read).title_suppressed, Some(false), "{name}");
+        // What was read is what is saved again.
+        read.save(&path).unwrap();
+        let again = Document::open(&path).unwrap();
+        assert_eq!(own(&again), own(&read), "{name}");
     }
 }

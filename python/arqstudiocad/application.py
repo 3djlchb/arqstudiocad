@@ -56,6 +56,14 @@ def sentinel_path() -> Path:
     return folder / GPU_SENTINEL_FILE
 
 
+def value_library_path() -> Path:
+    """The file the user's library of lists of values is kept in (ADR 0060
+    D6), beside the custom palettes."""
+    from arqstudiocad.value_library import LIBRARY_FILE
+
+    return custom_palettes_path().with_name(LIBRARY_FILE)
+
+
 def custom_palettes_path() -> Path:
     """Where the user's custom palettes are kept (ADR 0058 D8): beside the
     INI file in portable mode, otherwise in the user's settings folder.
@@ -148,6 +156,7 @@ def run(language: str | None = None, safe_mode: bool = False) -> int:
         safe_mode=safe_mode,
         sentinel=Sentinel(sentinel_path()),
         palettes_file=custom_palettes_path(),
+        library_file=value_library_path(),
         interface_font=interface_font,
     )
     # Where it was left may be another monitor.

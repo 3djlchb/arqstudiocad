@@ -90,7 +90,21 @@ _HOME_ICONS = {
     "DIMCONTINUE": ("icons_annotate", "dimcontinue"),
     # The Associative switch's (ADR 0067 D4, maintainer, 2026-12-23).
     "DIMASSOC": ("icons_annotate", "dimassoc"),
+    # The Tables group's (ADR 0069 D3, on its approved mockup).
+    "TABLE": ("icons_annotate", "table"),
     "LAYER": ("icons_layers", "layer-properties"),
+    # The layer tools (ADR 0060 D3, maintainer, 2026-12-23).
+    "LAYOFF": ("icons_layers", "layer-off"),
+    "LAYISO": ("icons_layers", "layer-isolate"),
+    "LAYUNISO": ("icons_layers", "layer-unisolate"),
+    "LAYFRZ": ("icons_layers", "layer-freeze"),
+    "LAYLCK": ("icons_layers", "layer-lock"),
+    "LAYULK": ("icons_layers", "layer-unlock"),
+    "LAYMCUR": ("icons_layers", "layer-make-current"),
+    "LAYMCH": ("icons_layers", "layer-match"),
+    "LAYCUR": ("icons_layers", "layer-to-current"),
+    "LAYON": ("icons_layers", "layers-on"),
+    "LAYTHW": ("icons_layers", "layers-thaw"),
     "INSERT": ("icons_block", "insert"),
     "BLOCK": ("icons_block", "create-block"),
     "BEDIT": ("icons_block", "edit-block"),
@@ -153,6 +167,31 @@ _OTHER_ICONS = {
     "LINETYPE": ("icons_properties", "linetype"),
     "RENAME": ("icons_manage", "rename"),
     "PURGE": ("icons_manage", "purge"),
+}
+#: The Table Editor tab's tools (ADR 0069 D5), drawn in ``icons_tables`` as
+#: its approved mockup's (resources/icons/README.md).
+_TABLE_ICONS = {
+    "table:insert": "insert",
+    "table:row_above": "row-above",
+    "table:row_below": "row-below",
+    "table:column_left": "column-left",
+    "table:column_right": "column-right",
+    "table:delete_rows": "remove",
+    "table:delete_columns": "remove-column",
+    "table:even_columns": "even-columns",
+    "table:even_rows": "even-rows",
+    "table:fit": "fit",
+    "table:top": "align-top",
+    "table:middle": "align-middle",
+    "table:bottom": "align-bottom",
+    "table:left": "align-left",
+    "table:center": "align-center",
+    "table:right": "align-right",
+    "table:merge_all": "merge",
+    "table:merge_rows": "merge-rows",
+    "table:merge_columns": "merge-columns",
+    "table:unmerge": "unmerge",
+    "table:close": "close",
 }
 #: -VIEW's preset views (ADR 0030 D5), by view: the drawing's name in
 #: ``icons_view``, a cube with the face seen filled; a face behind the cube
@@ -329,6 +368,23 @@ def other_icon_files(command: str, theme: Theme) -> dict[int, Path]:
     theme_directory = "dark-themes" if theme == "dark" else "clear-themes"
     folder = icons_dir() / folder_name / theme_directory
     return {size: folder / f"{name}-{size}.svg" for size in _DRAW_SIZES}
+
+
+def table_icon_files(tool: str, theme: Theme) -> dict[int, Path]:
+    """The drawings of a tool of the Table Editor tab for ``theme``, by size
+    in pixels; none for one without artwork."""
+    name = _TABLE_ICONS.get(tool)
+    if name is None:
+        return {}
+    theme_directory = "dark-themes" if theme == "dark" else "clear-themes"
+    folder = icons_dir() / "icons_tables" / theme_directory
+    return {size: folder / f"{name}-{size}.svg" for size in _DRAW_SIZES}
+
+
+def table_icon(tool: str, theme: Theme) -> QIcon:
+    """The icon of a tool of the Table Editor tab; empty without artwork."""
+    files = table_icon_files(tool, theme)
+    return QIcon(SizedSvgEngine(files)) if files else QIcon()
 
 
 def group_settings_icon_file(theme: Theme) -> Path:

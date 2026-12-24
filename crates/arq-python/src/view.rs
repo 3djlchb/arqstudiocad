@@ -1097,7 +1097,7 @@ impl CadView {
     /// the one that fills it, where the columns or the data rows may be
     /// None (as `CadDocument.table_in_window`). Changes nothing.
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (at, columns, column_width, data_rows, row_lines = 1, style = None, corner = None))]
+    #[pyo3(signature = (at, columns, column_width, data_rows, row_lines = 1, style = None, corner = None, row_kinds = None))]
     fn table_outlines(
         &self,
         at: PyPoint,
@@ -1107,7 +1107,9 @@ impl CadView {
         row_lines: usize,
         style: Option<String>,
         corner: Option<PyPoint>,
+        row_kinds: Option<[String; 3]>,
     ) -> PyResult<Vec<Vec<(f64, f64)>>> {
+        let row_kinds = row_kinds.map(crate::documents::row_kinds_of).transpose()?;
         let grid = self
             .document
             .get()
@@ -1122,6 +1124,7 @@ impl CadView {
                         data_rows,
                         row_lines,
                         style,
+                        row_kinds,
                     })?,
                     None => arq_core::TableSpec {
                         insertion: at.0,
@@ -1131,6 +1134,7 @@ impl CadView {
                         row_lines,
                         style,
                         texts: Vec::new(),
+                        row_kinds,
                     },
                 };
                 doc.table_preview(&spec)

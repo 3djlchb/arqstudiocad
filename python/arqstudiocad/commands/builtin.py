@@ -45,6 +45,7 @@ from arqstudiocad.commands.dynamic_input import DYNAMIC_INPUT_COMMANDS
 from arqstudiocad.commands.ellipse import ELLIPSE_COMMAND
 from arqstudiocad.commands.grid import GRID_COMMANDS
 from arqstudiocad.commands.joining import JOIN_COMMAND
+from arqstudiocad.commands.layers import LAYER_COMMANDS
 from arqstudiocad.commands.matchprop import MATCHPROP_COMMAND
 from arqstudiocad.commands.modify import MODIFY_COMMANDS
 from arqstudiocad.commands.points import POINT_COMMANDS, multiple_command
@@ -468,6 +469,15 @@ def alias_edit(ctx: CommandContext) -> CommandScript:
     yield
 
 
+def value_lists(ctx: CommandContext) -> CommandScript:
+    """LISTS: opens Interface Settings at its Custom Lists page (ADR 0060
+    D6), where the user makes the drawing's own lists of values."""
+    if ctx.ui is None or not ctx.ui.show_interface_settings("custom_lists"):
+        raise CommandCancelledError(tr("Interface Settings is not available here."))
+    return
+    yield
+
+
 def toolbar(ctx: CommandContext) -> CommandScript:
     """TOOLBAR, as AutoCAD's: opens Interface Settings at its Toolbars page
     (ADR 0055 D5), where the toolbars and the quick access toolbar get
@@ -561,6 +571,7 @@ BUILTIN_COMMANDS = (
     Command("CUI", interface_settings),
     Command("ALIASEDIT", alias_edit),
     Command("TOOLBAR", toolbar, ("TO",)),
+    Command("LISTS", value_lists),
     Command("PALETTES", palettes, repeat=False),
     Command("CUSTOMIZE", customize, repeat=False),
     Command("MENUBAR", menubar),
@@ -593,6 +604,7 @@ def builtin_registry() -> CommandRegistry:
             BREAK_COMMAND,
             JOIN_COMMAND,
             MATCHPROP_COMMAND,
+            *LAYER_COMMANDS,
             ARRAY_COMMAND,
             POLAR_ARRAY_COMMAND,
             PATH_ARRAY_COMMAND,
