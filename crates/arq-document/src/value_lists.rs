@@ -3,7 +3,7 @@
 //! list, in a dictionary of ours in the root dictionary: each a format
 //! version, then name–value pairs, as the block data (ADR 0027 D4).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use acadrust::Handle;
 use acadrust::objects::{Dictionary, ObjectType, XRecord};
@@ -16,17 +16,20 @@ use crate::error::{DocumentError, DocumentResult};
 
 /// The key of the lists' dictionary in the drawing's root dictionary.
 const LISTS_KEY: &str = "ARQSTUDIOCAD_LISTS";
-/// The names a list's pairs are kept by. A `code` or a `description` is the
-/// last `value`'s.
-const NAMES: [&str; 8] = [
+/// The names a list's pairs are kept by. A `code`, a `description` or a
+/// `belongs` is the last `value`'s; `parent` is the id of a list.
+const NAMES: [&str; 11] = [
     "name",
     "field",
     "others",
     "alphabetical",
     "required",
+    "parent",
+    "library",
     "value",
     "code",
     "description",
+    "belongs",
 ];
 
 /// One value of a list.
@@ -38,6 +41,9 @@ pub struct ListValue {
     pub code: String,
     /// What it is; may be empty.
     pub description: String,
+    /// The value it belongs to, of the list its own depends on; empty for
+    /// one that goes with any.
+    pub parent: String,
 }
 
 /// A list of values made by the user (ADR 0060 D6).
@@ -57,41 +63,71 @@ pub struct ValueList {
     pub alphabetical: bool,
     /// Whether a field that uses it is not left empty.
     pub required: bool,
-    /// Its values, in order: each once, ignoring case.
+    /// The name of the list it depends on; empty when on none. Its fields
+    /// then take the values that belong to the one the field above has.
+    pub parent: String,
+    /// What tells the list of the user's library it is a copy of; empty
+    /// for one that is not. The core only keeps it.
+    pub library: String,
+    /// Its values, in order: each once, ignoring case, or once for each
+    /// value they belong to.
     pub values: Vec<ListValue>,
 }
 
 impl ValueList {
     /// The value that `text` is, ignoring case, as the list spells it.
-    pub fn spelled(&self, text: &str) -> Option<&str> {
+    /// `above` is the value its field depends on: only those that belong
+    /// to it, or go with any, count then.
+    pub fn spelled(&self, text: &str, above: Option<&str>) -> Option<&str> {
+        let goes = |v: &ListValue| {
+            above.is_none_or(|above| v.parent.is_empty() || same_text(&v.parent, above))
+        };
         self.values
             .iter()
-            .find(|v| same_text(&v.text, text))
+            .find(|v| same_text(&v.text, text) && goes(v))
             .map(|v| v.text.as_str())
     }
 }
 
-/// A value the blocks change with their lists: renamed, or replaced as its
+/// The field whose value says which values `field` may take: one that uses
+/// the list the list of `field` depends on, the nearest above it.
+fn field_above<'a>(lists: &'a [ValueList], field: &str) -> Option<&'a str> {
+    let list = lists.iter().find(|l| l.fields.iter().any(|f| f == field))?;
+    if list.parent.is_empty() {
+        return None;
+    }
+    let parent = lists.iter().find(|l| same_text(&l.name, &list.parent))?;
+    let place = |name: &str| BlockData::LISTED.iter().position(|f| *f == name);
+    let fields = || parent.fields.iter().map(String::as_str);
+    fields()
+        .filter(|f| place(f) < place(field))
+        .max_by_key(|f| place(f))
+        .or_else(|| fields().min_by_key(|f| place(f)))
+}
+
+/// A value a block changes with the lists: renamed, or replaced as its
 /// list loses it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ValueChange {
+    /// The block, which has data.
+    pub block: String,
     /// The field, by [`BlockData::LISTED`]'s names.
     pub field: String,
-    /// The value the blocks have, in any case.
-    pub from: String,
-    /// The value they get.
+    /// The value it gets.
     pub to: String,
 }
 
 impl Document {
-    /// The drawing's lists of values, by name. One that does not read is
-    /// left out, and stays in the file as it is.
+    /// The drawing's lists of values, by name. One that does not read, or
+    /// depends on one that does not, is left out, and stays in the file as
+    /// it is.
     pub fn value_lists(&self) -> Vec<ValueList> {
-        let mut lists: Vec<ValueList> = self
+        let read = self
             .list_records()
             .into_iter()
             .filter_map(|(id, handle)| read_list(id, self.list_record(handle)?))
             .collect();
+        let mut lists = depending(read);
         lists.sort_by_key(|l| l.name.to_lowercase());
         lists
     }
@@ -104,10 +140,8 @@ impl Document {
     }
 
     /// Replaces the drawing's lists by `lists`, and gives the blocks the
-    /// values `changes` says, all at once: a value is changed only once, so
-    /// two may take each other's place. A list keeps its `id`; one without
-    /// gets its own. Nothing else of the blocks changes: a value no list
-    /// has stays.
+    /// values `changes` says. A list keeps its `id`; one without gets its
+    /// own. Nothing else of the blocks changes: a value no list has stays.
     pub fn set_value_lists(
         &mut self,
         lists: &[ValueList],
@@ -125,22 +159,24 @@ impl Document {
         {
             return refused(format!("list {} is not in the drawing", lost.name));
         }
-        let blocks: Vec<(String, BlockData)> = self
-            .blocks_data()
-            .into_iter()
-            .filter_map(|(name, data)| {
-                let mut new = data.clone();
-                for (field, text) in new.listed_mut() {
-                    if let Some(change) = changes
-                        .iter()
-                        .find(|c| c.field == field && same_text(&c.from, text))
-                    {
-                        *text = change.to.trim().to_owned();
-                    }
+        let every = self.blocks_data();
+        let mut blocks: BTreeMap<String, BlockData> = BTreeMap::new();
+        for change in changes {
+            let Some((name, data)) = every.get_key_value(&change.block).or_else(|| {
+                every
+                    .iter()
+                    .find(|(name, _)| same_text(name, &change.block))
+            }) else {
+                return refused(format!("block {} has no data to change", change.block));
+            };
+            let new = blocks.entry(name.clone()).or_insert_with(|| data.clone());
+            for (field, text) in new.listed_mut() {
+                if field == change.field {
+                    *text = change.to.trim().to_owned();
                 }
-                (new != data).then_some((name, new))
-            })
-            .collect();
+            }
+        }
+        blocks.retain(|name, new| every.get(name) != Some(new));
         let mut given = lists.to_vec();
         let mut next = 1;
         for list in given.iter_mut().filter(|l| l.id.is_empty()) {
@@ -170,27 +206,50 @@ impl Document {
     /// `data` for a block that had `had`, as the fields' lists allow it: a
     /// value of a list is written as the list spells it. A field changed to
     /// a value its list lacks is refused, unless the list takes others; so
-    /// is one emptied that its list requires, but with all the budget data.
+    /// is one emptied that its list requires, but with all the budget data,
+    /// and one left with a value of its list that does not belong to the
+    /// new one above it.
     pub(crate) fn listed(&self, data: &BlockData, had: &BlockData) -> DocumentResult<BlockData> {
         let lists = self.value_lists();
         let mut data = data.clone();
         let cleared = data.is_only_code();
-        let mut before = had.clone();
-        for ((field, text), (_, old)) in data.listed_mut().into_iter().zip(before.listed_mut()) {
-            if text == old {
-                continue;
-            }
+        let texts = |data: &BlockData| {
+            let mut data = data.clone();
+            data.listed_mut().map(|(field, text)| (field, text.clone()))
+        };
+        let (new, before) = (texts(&data), texts(had));
+        let of = |texts: &[(&str, String)], field: &str| {
+            let found = texts.iter().find(|(f, _)| *f == field);
+            found.map(|(_, text)| text.clone()).unwrap_or_default()
+        };
+        for ((field, text), (_, old)) in data.listed_mut().into_iter().zip(&before) {
             let Some(list) = lists.iter().find(|l| l.fields.iter().any(|f| f == field)) else {
                 continue;
             };
+            let above_field = field_above(&lists, field);
+            let above = above_field.map(|f| of(&new, f));
+            let same_above = above_field.is_none_or(|f| same_text(&of(&new, f), &of(&before, f)));
+            let elsewhere = list.spelled(text, None).is_some();
+            if text == old && (same_above || !elsewhere) {
+                continue;
+            }
             if text.trim().is_empty() {
                 if list.required && !cleared {
                     return refused(format!("the {field} is required by list {}", list.name));
                 }
-            } else if let Some(spelled) = list.spelled(text) {
+            } else if let Some(spelled) = list.spelled(text, above.as_deref()) {
                 *text = spelled.to_owned();
             } else if !list.others {
-                return refused(format!("{} is not in list {}", text.trim(), list.name));
+                let (text, name) = (text.trim(), &list.name);
+                return refused(match above {
+                    Some(above) if elsewhere && !above.is_empty() => {
+                        format!("{text} of list {name} does not belong to {above}")
+                    }
+                    Some(_) if elsewhere => {
+                        format!("{text} of list {name} belongs to a value that is not given")
+                    }
+                    _ => format!("{text} is not in list {name}"),
+                });
             }
         }
         Ok(data)
@@ -208,14 +267,10 @@ impl Document {
     /// go; those that do not read stay.
     fn write_value_lists(&mut self, lists: &[ValueList]) {
         let old = self.list_records();
+        let read: BTreeSet<String> = self.value_lists().into_iter().map(|l| l.id).collect();
         let gone: Vec<(String, Handle)> = old
             .iter()
-            .filter(|(id, handle)| {
-                !lists.iter().any(|l| l.id == *id)
-                    && self
-                        .list_record(*handle)
-                        .is_some_and(|x| read_list(id.clone(), x).is_some())
-            })
+            .filter(|(id, _)| read.contains(id) && !lists.iter().any(|l| l.id == *id))
             .cloned()
             .collect();
         let dictionary = self.ensure_lists();
@@ -246,8 +301,11 @@ impl Document {
                 // Before the values: a pair after one is that value's.
                 write_pairs(
                     xrecord,
-                    kept.into_iter()
-                        .chain(list_pairs(list).into_iter().map(|(n, v)| (n.to_owned(), v))),
+                    kept.into_iter().chain(
+                        list_pairs(list, lists)
+                            .into_iter()
+                            .map(|(n, v)| (n.to_owned(), v)),
+                    ),
                 );
             }
         }
@@ -304,8 +362,42 @@ impl Document {
     }
 }
 
-/// The list an XRECORD holds; `None` when it does not read, or breaks what
-/// a list is.
+/// The lists that read, each with the name of the one it depends on in the
+/// place of its id. One whose list is not there, or lacks a value its own
+/// belong to, is left out, and so are those that depend on each other.
+fn depending(mut read: Vec<ValueList>) -> Vec<ValueList> {
+    let mut lists: Vec<ValueList> = Vec::new();
+    loop {
+        let ready = |l: &ValueList| {
+            l.parent.is_empty()
+                || lists
+                    .iter()
+                    .any(|p| p.id == l.parent && stranger(l, p).is_none())
+        };
+        let (found, left): (Vec<_>, Vec<_>) = read.into_iter().partition(ready);
+        if found.is_empty() {
+            return lists;
+        }
+        for mut list in found {
+            if let Some(parent) = lists.iter().find(|p| p.id == list.parent) {
+                list.parent = parent.name.clone();
+            }
+            lists.push(list);
+        }
+        read = left;
+    }
+}
+
+/// A value of `list` that belongs to none `parent` has.
+fn stranger<'a>(list: &'a ValueList, parent: &ValueList) -> Option<&'a ListValue> {
+    list.values
+        .iter()
+        .find(|v| !v.parent.is_empty() && parent.spelled(&v.parent, None).is_none())
+}
+
+/// The list an XRECORD holds, with the id of the one it depends on in the
+/// place of its name; `None` when it does not read, or breaks what a list
+/// is.
 fn read_list(id: String, xrecord: &XRecord) -> Option<ValueList> {
     let (_, pairs) = read_pairs(xrecord)?;
     let mut list = ValueList {
@@ -325,6 +417,9 @@ fn read_list(id: String, xrecord: &XRecord) -> Option<ValueList> {
             }),
             "code" => list.values.last_mut()?.code = value,
             "description" => list.values.last_mut()?.description = value,
+            "belongs" => list.values.last_mut()?.parent = value,
+            "parent" => list.parent = value,
+            "library" => list.library = value,
             _ => {}
         }
     }
@@ -332,7 +427,8 @@ fn read_list(id: String, xrecord: &XRecord) -> Option<ValueList> {
     Some(list)
 }
 
-fn list_pairs(list: &ValueList) -> Vec<(&'static str, String)> {
+/// The pairs that keep `list`, one of `lists`.
+fn list_pairs(list: &ValueList, lists: &[ValueList]) -> Vec<(&'static str, String)> {
     let mut pairs = vec![("name", list.name.clone())];
     pairs.extend(list.fields.iter().map(|f| ("field", f.clone())));
     for (name, on) in [
@@ -344,13 +440,22 @@ fn list_pairs(list: &ValueList) -> Vec<(&'static str, String)> {
             pairs.push((name, "1".to_owned()));
         }
     }
+    if let Some(parent) = lists.iter().find(|l| same_text(&l.name, &list.parent)) {
+        pairs.push(("parent", parent.id.clone()));
+    }
+    if !list.library.is_empty() {
+        pairs.push(("library", list.library.clone()));
+    }
     for value in &list.values {
         pairs.push(("value", value.text.clone()));
-        if !value.code.is_empty() {
-            pairs.push(("code", value.code.clone()));
-        }
-        if !value.description.is_empty() {
-            pairs.push(("description", value.description.clone()));
+        for (name, text) in [
+            ("code", &value.code),
+            ("description", &value.description),
+            ("belongs", &value.parent),
+        ] {
+            if !text.is_empty() {
+                pairs.push((name, text.clone()));
+            }
         }
     }
     pairs
@@ -373,6 +478,36 @@ fn check_lists(lists: &[ValueList]) -> DocumentResult<()> {
                 ));
             }
         }
+        check_parent(list, lists)?;
+    }
+    Ok(())
+}
+
+/// That `list` depends on one of `lists`, not on itself through others, and
+/// that its values belong to ones that list has.
+fn check_parent(list: &ValueList, lists: &[ValueList]) -> DocumentResult<()> {
+    let above = |l: &ValueList| lists.iter().find(|p| same_text(&p.name, &l.parent));
+    if list.parent.is_empty() {
+        return Ok(());
+    }
+    let Some(parent) = above(list) else {
+        return refused(format!(
+            "list {} depends on {}, which is not there",
+            list.name, list.parent
+        ));
+    };
+    let chain = std::iter::successors(Some(parent), |l| above(l));
+    if chain
+        .take(lists.len())
+        .any(|l| same_text(&l.name, &list.name))
+    {
+        return refused(format!("list {} depends on itself", list.name));
+    }
+    if let Some(value) = stranger(list, parent) {
+        return refused(format!(
+            "{} of list {} belongs to {}, which list {} lacks",
+            value.text, list.name, value.parent, parent.name
+        ));
     }
     Ok(())
 }
@@ -386,12 +521,23 @@ fn check_list(list: &ValueList) -> DocumentResult<()> {
             return refused(format!("list {} has the {field} twice", list.name));
         }
     }
-    let mut texts = BTreeSet::new();
+    check_text("library", &list.library)?;
+    // Each text, with the values above it has.
+    let mut texts: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for value in &list.values {
         check_name("value", &value.text)?;
         check_text("code", &value.code)?;
         check_text("description", &value.description)?;
-        if !texts.insert(value.text.trim().to_lowercase()) {
+        if list.parent.is_empty() && !value.parent.is_empty() {
+            return refused(format!(
+                "{} belongs to {}, but list {} depends on none",
+                value.text, value.parent, list.name
+            ));
+        }
+        let above = value.parent.trim().to_lowercase();
+        let others = texts.entry(value.text.trim().to_lowercase()).or_default();
+        let any = String::new();
+        if (above == any && !others.is_empty()) || others.contains(&any) || !others.insert(above) {
             return refused(format!("list {} has {} twice", list.name, value.text));
         }
     }

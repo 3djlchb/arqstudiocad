@@ -249,6 +249,8 @@ def predefined_lists() -> tuple[ListGroup, ...]:
             one("interface.toolbar_tab", tr("Toolbars: ribbon tab"), FIXED, _tabs),
             one("interface.toolbar", tr("Toolbars: toolbar"), FIXED, _toolbars),
             one("custom_lists.replacement", tr("Custom Lists: value"), DRAWING, _of("category")),
+            one("custom_lists.parent", tr("Custom Lists: depends on"), DRAWING, _list_names),
+            one("custom_lists.belongs", tr("Custom Lists: belongs to"), DRAWING, _of("category")),
         ),
     )
 
@@ -378,6 +380,11 @@ def _of(field: str) -> Rows:
         return suggestions(document, field)
 
     return _from(values, lambda: tr("Value"))
+
+
+_list_names = _from(
+    lambda document: [each.name for each in document.value_lists], lambda: tr("List")
+)
 
 
 def _views(document: CadDocument) -> list[Row]:

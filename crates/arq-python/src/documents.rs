@@ -1674,9 +1674,8 @@ impl CadDocument {
     }
 
     /// Replaces the drawing's lists of values. `changes` are the values the
-    /// blocks change with them, `(field, from, to)`, all at once; `from` in
-    /// any case. A list keeps its id; one without gets its own. One undo
-    /// step.
+    /// blocks change with them: `(block, field, new value)`. A list keeps
+    /// its id; one without gets its own. One undo step.
     #[pyo3(signature = (lists, changes = vec![]))]
     fn set_value_lists(
         &self,
@@ -1686,7 +1685,7 @@ impl CadDocument {
         let lists: Vec<_> = lists.into_iter().map(|l| l.0).collect();
         let changes: Vec<_> = changes
             .into_iter()
-            .map(|(field, from, to)| ValueChange { field, from, to })
+            .map(|(block, field, to)| ValueChange { block, field, to })
             .collect();
         self.change(|cad| cad.set_value_lists(&lists, &changes))
     }

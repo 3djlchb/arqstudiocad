@@ -4,7 +4,7 @@ the block definition's budget data (ADR 0027 step 5); with dimensions,
 their style, text and main overrides (ADR 0059 D5)."""
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from PySide6.QtGui import QIcon
@@ -45,7 +45,14 @@ from arqstudiocad.ui.layers_panel import LINEWEIGHTS, lineweight_label
 from arqstudiocad.ui.linetype_preview import linetype_preview
 from arqstudiocad.ui.number_format import format_number, parse_number
 from arqstudiocad.ui.property_grid import EDIT_IN_DIALOG, Choice, Property, PropertyGrid, Section
-from arqstudiocad.value_lists import FIELDS, field_name, lists_by_field, spelled, write_data
+from arqstudiocad.value_lists import (
+    FIELDS,
+    field_name,
+    lists_by_field,
+    spelled,
+    value_above,
+    write_data,
+)
 
 _VARIES = "__varies__"
 _PICK_COLOR = "__pick_color__"
@@ -307,15 +314,18 @@ def _clear_row() -> Property:
     )
 
 
-def _listed_row(values: CadValueList | None, name: str, text: str) -> Property:
+def _listed_row(lists: Mapping[str, CadValueList], name: str, data: CadBlockData) -> Property:
     """A field of the block data: typed, or a dropdown of its list (ADR
-    0060 D6), with the value the block has though the list lacks it; where
-    the list takes others, one may be typed too."""
+    0060 D6), with the value the block has though the list lacks it, and
+    only those that go under the one above; where the list takes others, one
+    may be typed too."""
+    values, text = lists.get(name), str(getattr(data, name))
     key, title = f"block_data.{name}", field_name(name)
     if values is None:
         return Property(key, title, text, editable=True)
-    choices = [Choice(label, value) for label, value in list_choices(values)]
-    held = spelled(values, text) if text else ""
+    above = value_above(lists, name, lambda each: getattr(data, each))
+    choices = [Choice(label, value) for label, value in list_choices(values, above)]
+    held = spelled(values, text, above) if text else ""
     if held is None:
         shown = text if values.others else tr("{value} (not in the list)", value=text)
         choices.append(Choice(shown, text))
@@ -356,7 +366,7 @@ def block_data_section(document: CadDocument, name: str, currency: str | None = 
     rows: list[tuple[str, str] | Property] = [
         applies,
         Property("block_data.code", tr("Code"), data.code, editable=True),
-        *(_listed_row(lists.get(name), name, getattr(data, name)) for name in FIELDS),
+        *(_listed_row(lists, name, data) for name in FIELDS),
         Property("block_data.cost", tr("Cost"), cost, editable=True),
         Property("block_data.currency", tr("Currency"), shown, choices=choices, choice_value=code),
     ]
