@@ -466,7 +466,8 @@ takes it back:
   to the same; every pattern explodes.
 - **Cost** on the development machine: adding an area and undoing it, 6 ms; a
   parquet exploded into 557 lines, 10 ms. Not measured yet on the reference
-  machine.
+  machine: later, when the maintainer arranges it; no pull request waits for
+  it.
 
 1. **The patterns and the generator:** the `.pat` reader and writer, the
    bundled file, the generator in `arq-geometry`.
