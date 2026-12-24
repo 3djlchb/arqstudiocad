@@ -35,6 +35,7 @@ from arqstudiocad.commands.builtin import _write, builtin_registry
 from arqstudiocad.core import (
     CadApplication,
     CadBlockData,
+    CadBlockTable,
     CadChangeSet,
     CadDocument,
     CadError,
@@ -238,6 +239,20 @@ class FakeUi:
         self, document: CadDocument, state: TableDialogState
     ) -> TableDialogState | None:
         return None
+
+    def configure_block_table(
+        self, document: CadDocument, table: int, config: CadBlockTable
+    ) -> CadBlockTable | None:
+        return None
+
+    def choose_row_block(
+        self,
+        document: CadDocument,
+        was: str,
+        taken: Sequence[str],
+        pick: Callable[[str], str],
+    ) -> bool:
+        return False
 
     def write_table_cell(self, document: CadDocument, table: int, row: int, column: int) -> None:
         pass

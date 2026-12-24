@@ -12,6 +12,14 @@ from functools import cache
 from PySide6.QtGui import QIcon, QPalette
 from PySide6.QtWidgets import QApplication
 
+from arqstudiocad.block_table_setup import (
+    COSTLESS_PLACES,
+    GROUPINGS,
+    ORDERS,
+    costless_label,
+    grouping_label,
+    order_label,
+)
 from arqstudiocad.block_tables import TEMPLATES, template_name
 from arqstudiocad.commands.draw import JUSTIFICATIONS, justification_label
 from arqstudiocad.commands.views import style_titles
@@ -199,6 +207,18 @@ def predefined_lists() -> tuple[ListGroup, ...]:
             one("table.cell_style", tr("Cell styles"), FIXED, _cell_styles),
         ),
         of(
+            tr("Configure Block Table"),
+            one("block_table.template", tr("Template"), FIXED, _table_templates),
+            one("block_table.grouping", tr("Group by"), FIXED, _groupings),
+            one("block_table.order", tr("Order by"), FIXED, _orders),
+            one("block_table.costless", tr("Without cost"), FIXED, _costless),
+            one("block_table.turn", tr("Turn"), FIXED, _turns),
+            one("choose_block.category", tr("Category"), DRAWING, _of("category")),
+            one("choose_block.subcategory", tr("Subcategory"), DRAWING, _of("subcategory")),
+            one("choose_block.material", tr("Material"), DRAWING, _of("material")),
+            one("choose_block.supplier", tr("Supplier"), DRAWING, _of("supplier")),
+        ),
+        of(
             tr("Boundary Creation"),
             one("boundary.object_type", tr("Object type"), FIXED, _boundaries),
             one("boundary.set", tr("Boundary set"), FIXED, _boundary_sets),
@@ -335,6 +355,10 @@ _text_names = _from(lambda document: document.text_styles(), lambda: tr("Style")
 _dimension_names = _from(lambda document: document.dimension_styles(), lambda: tr("Style"))
 _table_styles = _from(lambda document: document.table_styles(), lambda: tr("Style"))
 _table_templates = _these(lambda: [template_name(each) for each in TEMPLATES])
+_groupings = _these(lambda: [grouping_label(each) for each in GROUPINGS])
+_orders = _these(lambda: [order_label(each) for each in ORDERS])
+_costless = _these(lambda: [costless_label(each) for each in COSTLESS_PLACES])
+_turns = _these(lambda: [f"{90 * quarters}°" for quarters in range(4)])
 _blocks = _from(lambda document: document.block_names, lambda: tr("Block"))
 
 

@@ -95,6 +95,7 @@ type _PreviewLook = tuple[tuple[int, int, int], str, str]
 #: The cell style of a table's row.
 type _RowKind = Literal["title", "header", "data"]
 type _RowKinds = tuple[_RowKind, _RowKind, _RowKind]
+type _BlockRowKind = Literal["title", "header", "heading", "block", "sum", "own"]
 type _BlockGrouping = Literal[
     "subcategories", "category", "subcategory", "material", "supplier", "none"
 ]
@@ -1047,13 +1048,15 @@ class CadDocument:
     def set_block_table(self, entity_id: int, config: CadBlockTable) -> CadChangeSet: ...
     def tied_cell(self, entity_id: int, row: int, column: int) -> tuple[str | None, str] | None: ...
     def block_table_sample(
-        self, config: CadBlockTable, style: str | None = None
+        self, config: CadBlockTable, style: str | None = None, table: int | None = None
     ) -> tuple[
         tuple[float, float],
         list[tuple[_Box, CadColor]],
         list[tuple[_Box, CadColor, int]],
         list[tuple[_RowKind, _Point, int, float, float, CadColor, str]],
         list[tuple[_Box, CadColor]],
+        list[tuple[float, float]],
+        list[tuple[float, float, _BlockRowKind, str, str]],
     ]: ...
     def create_layer(self, name: str) -> tuple[int, CadChangeSet]: ...
     def rename_layer(self, layer_id: int, name: str) -> CadChangeSet: ...

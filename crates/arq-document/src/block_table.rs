@@ -221,7 +221,8 @@ pub struct BlockTable {
     pub order: BlockOrder,
     /// The blocks in the user's order.
     pub blocks: Vec<String>,
-    /// The groups in the user's order, as [`Line::group`] names them.
+    /// The groups in the user's order: each its name in lower case, one
+    /// within another after that one's and a slash (`doors/wooden`).
     pub groups: Vec<String>,
     /// Whether each group has a heading.
     pub headings: bool,
@@ -469,8 +470,58 @@ pub(crate) enum LineKind {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Line {
     pub(crate) key: String,
+    /// The group it is in, as [`BlockTable::groups`] names them, a
+    /// heading's the one around its own; empty in none, `?` in that of the
+    /// blocks without a cost.
+    pub(crate) group: String,
     pub(crate) kind: LineKind,
 }
+
+/// What a row of a table made from the blocks is, for the window that
+/// configures it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SampleRowKind {
+    /// The title.
+    Title,
+    /// The columns' headings.
+    Header,
+    /// A group's heading.
+    Heading,
+    /// A block.
+    Block,
+    /// A subtotal or a total.
+    Sum,
+    /// One the user added.
+    Own,
+}
+kept_by_name!(SampleRowKind {
+    Title = "title",
+    Header = "header",
+    Heading = "heading",
+    Block = "block",
+    Sum = "sum",
+    Own = "own",
+});
+
+impl Line {
+    /// What it is, and which: a block's name, a group as
+    /// [`BlockTable::groups`] names it.
+    pub(crate) fn which(&self) -> (SampleRowKind, &str) {
+        match &self.kind {
+            LineKind::Title => (SampleRowKind::Title, ""),
+            LineKind::Header => (SampleRowKind::Header, ""),
+            LineKind::Heading { .. } => {
+                let name = self.key.strip_prefix(HEADING).unwrap_or_default();
+                (SampleRowKind::Heading, name)
+            }
+            LineKind::Block(block) => (SampleRowKind::Block, &block.name),
+            LineKind::Sum { .. } => (SampleRowKind::Sum, ""),
+        }
+    }
+}
+
+/// How the key of a group's heading starts.
+const HEADING: &str = "heading:";
 
 /// A name as names are compared: without the spaces around it, ignoring case.
 fn folded(name: &str) -> String {
@@ -744,10 +795,14 @@ impl BlockTable {
 
     /// The table's lines for `blocks`, in order.
     pub(crate) fn lines(&self, blocks: Vec<BlockLine>, currencies: &Currencies) -> Vec<Line> {
-        let line = |key: String, kind: LineKind| Line { key, kind };
+        let line = |key: String, group: &str, kind: LineKind| Line {
+            key,
+            group: group.to_owned(),
+            kind,
+        };
         let mut lines = vec![
-            line("title".to_owned(), LineKind::Title),
-            line("header".to_owned(), LineKind::Header),
+            line("title".to_owned(), "", LineKind::Title),
+            line("header".to_owned(), "", LineKind::Header),
         ];
         let sums_shown = self.has(BlockField::Amount);
         let mut number = 0;
@@ -767,7 +822,7 @@ impl BlockTable {
                     item: item.clone(),
                     name: name.clone(),
                 };
-                lines.push(line(format!("heading:{group}"), kind));
+                lines.push(line(format!("{HEADING}{group}"), "", kind));
             }
             let two = self.grouping == BlockGrouping::Subcategories
                 && !apart
@@ -791,7 +846,7 @@ impl BlockTable {
                         item: part_item.clone(),
                         name: part_name.clone(),
                     };
-                    lines.push(line(format!("heading:{within}"), kind));
+                    lines.push(line(format!("{HEADING}{within}"), group, kind));
                 }
                 let mut sums = Sums::default();
                 for (row_at, mut block) in self.sorted(rows, currencies).into_iter().enumerate() {
@@ -805,13 +860,15 @@ impl BlockTable {
                     for sum in [&mut sums, &mut subtotal, &mut total] {
                         sum.add(&block);
                     }
-                    lines.push(line(block_key(&block.name), LineKind::Block(block.into())));
+                    let own = if two { &within } else { group };
+                    let key = block_key(&block.name);
+                    lines.push(line(key, own, LineKind::Block(block.into())));
                 }
                 if two && self.subtotals && sums_shown {
                     for (code, amount) in sums.texts(currencies) {
                         let says = format!("{} {part_name}", self.label("subtotal"));
                         let key = format!("subtotal:{within}:{code}");
-                        lines.push(line(key, LineKind::Sum { says, amount }));
+                        lines.push(line(key, &within, LineKind::Sum { says, amount }));
                     }
                 }
             }
@@ -819,17 +876,15 @@ impl BlockTable {
                 for (code, amount) in subtotal.texts(currencies) {
                     let says = format!("{} {name}", self.label("subtotal"));
                     let key = format!("subtotal:{group}:{code}");
-                    lines.push(line(key, LineKind::Sum { says, amount }));
+                    lines.push(line(key, group, LineKind::Sum { says, amount }));
                 }
             }
         }
         if self.total && sums_shown {
             for (code, amount) in total.texts(currencies) {
                 let says = self.label("total").to_owned();
-                lines.push(line(
-                    format!("total:{code}"),
-                    LineKind::Sum { says, amount },
-                ));
+                let key = format!("total:{code}");
+                lines.push(line(key, "", LineKind::Sum { says, amount }));
             }
         }
         lines

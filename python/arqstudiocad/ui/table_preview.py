@@ -5,7 +5,7 @@ drawing's blocks (D9) says its own texts and shows its blocks, as wide as the
 preview: what does not fit under it is not seen."""
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from PySide6.QtCore import QPointF, QRectF, QSize
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPaintEvent, QPalette, QPen
@@ -25,13 +25,16 @@ type Sample = tuple[
     list[tuple[RowKind, tuple[float, float], int, float, float, CadColor]],
 ]
 #: What ``CadDocument.block_table_sample`` gives: the same, each text with
-#: what it says, and the lines of the blocks.
+#: what it says, the lines of the blocks, each column's edges, and each row:
+#: its edges, what it is, which block or group, and the group it is in.
 type BlockSample = tuple[
     tuple[float, float],
     list[tuple[Box, CadColor]],
     list[tuple[Box, CadColor, int]],
     list[tuple[RowKind, tuple[float, float], int, float, float, CadColor, str]],
     list[tuple[Box, CadColor]],
+    list[tuple[float, float]],
+    Sequence[tuple[float, float, str, str, str]],
 ]
 
 #: Its size, the margin round the table, and the most a small one grows.
@@ -63,7 +66,7 @@ class TablePreview(QWidget):
 
     def show_blocks(self, sample: BlockSample) -> None:
         """Draws ``sample``, a table made from the blocks."""
-        size, fills, borders, texts, self.pictures = sample
+        size, fills, borders, texts, self.pictures = sample[:5]
         self.sample = (size, fills, borders, [text[:6] for text in texts])
         self._says = [text[6] for text in texts]
         self.update()

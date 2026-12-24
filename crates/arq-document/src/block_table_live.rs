@@ -13,13 +13,13 @@ use acadrust::{CadDocument, EntityType, Handle};
 use arq_geometry::{Bounds2, Point2};
 
 use crate::block_data::Currencies;
-use crate::block_table::{BlockField, BlockTable, Laid, Line, LineKind};
+use crate::block_table::{BlockField, BlockTable, Laid, Line, LineKind, SampleRowKind};
 use crate::document::Document;
 use crate::entity::EntityId;
 use crate::error::{DocumentError, DocumentResult};
-use crate::table_block::{look, row_needs, undrawable};
+use crate::table_block::{flows_up, look, row_needs, undrawable};
 use crate::table_cells::{needs_alone, write_cell};
-use crate::table_made::{MOST_CELLS, RowKind, TableSample, TableSpec, sample_of};
+use crate::table_made::{MOST_CELLS, RowKind, SampleRow, TableSample, TableSpec, sample_of};
 use crate::translate::{handle, plain_paragraphs};
 
 /// The key of a table's configuration in its extension dictionary.
@@ -652,13 +652,48 @@ impl Document {
     pub fn block_table_sample(&self, spec: &BlockTableSpec) -> DocumentResult<TableSample> {
         let mut trial = self.snapshot();
         let id = trial.add_block_table(spec)?;
-        let table = trial.table(id)?;
-        Ok(sample_of(
-            trial.cad(),
-            table,
-            &|h| trial.block_box(h),
-            |insert| trial.entity_drawing(insert),
-        ))
+        trial.sample_of_blocks(id)
+    }
+
+    /// What table `id`, one made from the blocks, would look like made as
+    /// `config` says, as [`Self::block_table_sample`]. Changes nothing.
+    pub fn block_table_resampled(
+        &self,
+        id: EntityId,
+        config: &BlockTable,
+    ) -> DocumentResult<TableSample> {
+        let mut trial = self.snapshot();
+        trial.set_block_table(id, config)?;
+        trial.sample_of_blocks(id)
+    }
+
+    /// What table `id`, laid a moment ago, looks like.
+    fn sample_of_blocks(&self, id: EntityId) -> DocumentResult<TableSample> {
+        let (table, laid) = self
+            .block_table_of(handle(id))
+            .ok_or_else(|| refused("the table does not follow the drawing's blocks"))?;
+        let mut sample = sample_of(self.cad(), table, &|h| self.block_box(h), |insert| {
+            self.entity_drawing(insert)
+        });
+        let currencies = self.currencies().unwrap_or_default();
+        let config = &laid.config;
+        let lines = config.lines(self.blocks_shown(config), &currencies);
+        let up = flows_up(self.cad(), table);
+        let mut above = 0.0;
+        for (row, key) in table.rows.iter().zip(&laid.rows) {
+            let (from, to) = (above, above + row.height);
+            above = to;
+            let line = lines.iter().find(|line| line.key == *key);
+            let (kind, name) = line.map_or((SampleRowKind::Own, ""), Line::which);
+            sample.rows.push(SampleRow {
+                top: if up { sample.height - to } else { from },
+                bottom: if up { sample.height - from } else { to },
+                kind,
+                name: name.to_owned(),
+                group: line.map_or_else(String::new, |line| line.group.clone()),
+            });
+        }
+        Ok(sample)
     }
 }
 

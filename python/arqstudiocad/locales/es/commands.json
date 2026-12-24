@@ -61,6 +61,9 @@
   "BLOCKSPALETTE": [
     "PALETABLOQUES"
   ],
+  "BLOCKTABLE": [
+    "TABLABLOQUES"
+  ],
   "BOUNDARY": [
     "CONTORNO"
   ],
