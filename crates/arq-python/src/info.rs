@@ -871,12 +871,13 @@ pub struct CadListValue(pub ListValue);
 #[pymethods]
 impl CadListValue {
     #[new]
-    #[pyo3(signature = (text, code="", description=""))]
-    fn new(text: &str, code: &str, description: &str) -> Self {
+    #[pyo3(signature = (text, code="", description="", parent=""))]
+    fn new(text: &str, code: &str, description: &str, parent: &str) -> Self {
         Self(ListValue {
             text: text.to_owned(),
             code: code.to_owned(),
             description: description.to_owned(),
+            parent: parent.to_owned(),
         })
     }
 
@@ -898,6 +899,13 @@ impl CadListValue {
         &self.0.description
     }
 
+    /// The value it belongs to, of the list its own depends on; empty for
+    /// one that goes with any.
+    #[getter]
+    fn parent(&self) -> &str {
+        &self.0.parent
+    }
+
     fn __repr__(&self) -> String {
         format!("CadListValue({:?})", self.0.text)
     }
@@ -913,7 +921,7 @@ pub struct CadValueList(pub ValueList);
 impl CadValueList {
     #[new]
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (name, values, fields=vec![], others=false, alphabetical=false, required=false, id=""))]
+    #[pyo3(signature = (name, values, fields=vec![], others=false, alphabetical=false, required=false, id="", parent="", library=""))]
     fn new(
         name: &str,
         values: Vec<CadListValue>,
@@ -922,6 +930,8 @@ impl CadValueList {
         alphabetical: bool,
         required: bool,
         id: &str,
+        parent: &str,
+        library: &str,
     ) -> Self {
         Self(ValueList {
             id: id.to_owned(),
@@ -930,6 +940,8 @@ impl CadValueList {
             others,
             alphabetical,
             required,
+            parent: parent.to_owned(),
+            library: library.to_owned(),
             values: values.into_iter().map(|v| v.0).collect(),
         })
     }
@@ -970,6 +982,19 @@ impl CadValueList {
     #[getter]
     fn required(&self) -> bool {
         self.0.required
+    }
+
+    /// The name of the list it depends on; empty when on none.
+    #[getter]
+    fn parent(&self) -> &str {
+        &self.0.parent
+    }
+
+    /// What tells the list of the user's library it is a copy of; empty
+    /// for one that is not.
+    #[getter]
+    fn library(&self) -> &str {
+        &self.0.library
     }
 
     /// Its values, in order.

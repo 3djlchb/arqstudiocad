@@ -63,6 +63,7 @@ fn full() -> ValueList {
                 text: "Látex".to_owned(),
                 code: "PL".to_owned(),
                 description: "Pintura, 2 manos".to_owned(),
+                ..ListValue::default()
             },
             ListValue {
                 text: "Piedra".to_owned(),
@@ -74,10 +75,10 @@ fn full() -> ValueList {
     }
 }
 
-fn change(from: &str, to: &str) -> ValueChange {
+fn change(block: &str, to: &str) -> ValueChange {
     ValueChange {
+        block: block.to_owned(),
         field: "material".to_owned(),
-        from: from.to_owned(),
         to: to.to_owned(),
     }
 }
@@ -148,12 +149,12 @@ fn blocks_change_their_values_with_the_lists_all_at_once() {
     doc.set_value_lists(&[materials()], &[]).unwrap();
     assert_eq!(material(&doc, "MESA"), "mdf", "nothing else changes");
     assert_eq!(material(&doc, "SOFA"), "Tela", "one out of the list stays");
-    // Two names exchanged, in any case; another field's is not touched.
+    // Two names exchanged; another block's, or field's, is not touched.
     let mut other = of("Tela");
     other.model = "MDF".to_owned();
     doc.set_block_data("SOFA", &other).unwrap();
     let lists = doc.value_lists();
-    doc.set_value_lists(&lists, &[change("MDF", "Cedro"), change("Cedro", "MDF")])
+    doc.set_value_lists(&lists, &[change("mesa", "Cedro"), change("SILLA", " MDF ")])
         .unwrap();
     assert_eq!(material(&doc, "MESA"), "Cedro");
     assert_eq!(material(&doc, "SILLA"), "MDF");
@@ -255,16 +256,18 @@ fn what_is_no_list_is_refused_and_changes_nothing() {
         (with(&|l| l.id = "7".to_owned()), "not in the drawing"),
     ];
     for (list, expected) in cases {
-        let refused = why(doc.set_value_lists(&[kept[0].clone(), list], &[change("mdf", "X")]));
+        let refused = why(doc.set_value_lists(&[kept[0].clone(), list], &[change("MESA", "X")]));
         assert!(refused.contains(expected), "{refused}");
         assert_eq!(doc.value_lists(), kept);
         assert_eq!(material(&doc, "MESA"), "mdf");
     }
-    let mut elsewhere = change("a", "b");
+    let mut elsewhere = change("MESA", "b");
     elsewhere.field = "code".to_owned();
     assert!(why(doc.set_value_lists(&kept, &[elsewhere])).contains("no field \"code\""));
-    let refused = why(doc.set_value_lists(&kept, &[change("mdf", "a\nb")]));
+    let refused = why(doc.set_value_lists(&kept, &[change("MESA", "a\nb")]));
     assert!(refused.contains("the material is one line"), "{refused}");
+    let refused = why(doc.set_value_lists(&kept, &[change("BANCO", "MDF")]));
+    assert!(refused.contains("block BANCO has no data"), "{refused}");
 }
 
 #[test]
@@ -324,4 +327,241 @@ fn equal_lists_write_nothing() {
         panic!("no root");
     };
     assert!(d.get(LISTS_KEY).is_none());
+}
+
+fn under(parent: &str, texts: &[&str]) -> Vec<ListValue> {
+    let mut found = values(texts);
+    for value in &mut found {
+        value.parent = parent.to_owned();
+    }
+    found
+}
+
+/// Types under subcategories under categories, as the user gave them. The
+/// types come before what they depend on, by name and as they are given.
+fn chain() -> Vec<ValueList> {
+    let list = |name: &str, field: &str, parent: &str, values: Vec<Vec<ListValue>>| ValueList {
+        name: name.to_owned(),
+        fields: vec![field.to_owned()],
+        parent: parent.to_owned(),
+        values: values.concat(),
+        ..ValueList::default()
+    };
+    vec![
+        list(
+            "Clases",
+            "type",
+            "subcategorías",
+            vec![
+                under("Interiores", &["Batiente", "Corrediza"]),
+                under("Exteriores", &["Batiente"]),
+            ],
+        ),
+        list(
+            "Subcategorías",
+            "subcategory",
+            "Familias",
+            vec![
+                under("Puertas", &["Interiores", "Exteriores"]),
+                under("Ventanas", &["Fijas"]),
+                values(&["Otras"]),
+            ],
+        ),
+        list(
+            "Familias",
+            "category",
+            "",
+            vec![values(&["Puertas", "Ventanas"])],
+        ),
+    ]
+}
+
+fn placed(category: &str, subcategory: &str, kind: &str) -> BlockData {
+    BlockData {
+        category: category.to_owned(),
+        subcategory: subcategory.to_owned(),
+        kind: kind.to_owned(),
+        ..BlockData::default()
+    }
+}
+
+#[test]
+fn a_list_depends_on_another_whatever_its_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut doc = drawing();
+    doc.set_value_lists(&chain(), &[]).unwrap();
+    let mut lists = doc.value_lists();
+    let above: Vec<_> = lists.iter().map(|l| (&*l.name, &*l.parent)).collect();
+    assert_eq!(
+        above,
+        [
+            ("Clases", "Subcategorías"),
+            ("Familias", ""),
+            ("Subcategorías", "Familias"),
+        ]
+    );
+    assert_eq!(lists[0].values, chain()[0].values);
+    // The file has its id, so another name is only said once.
+    lists[1].name = "Rubros".to_owned();
+    lists[2].parent = "RUBROS".to_owned();
+    lists[2].library = "abc".to_owned();
+    doc.set_value_lists(&lists, &[]).unwrap();
+    assert_eq!(doc.value_lists()[2].parent, "Rubros");
+    for name in ["chain.dwg", "chain.dxf"] {
+        let path = dir.path().join(name);
+        doc.save(&path).unwrap();
+        let back = Document::open(&path).unwrap();
+        assert_eq!(back.value_lists(), doc.value_lists(), "{name}");
+        assert_eq!(back.list_of_field("subcategory").unwrap().library, "abc");
+    }
+}
+
+#[test]
+fn a_field_takes_what_belongs_to_the_one_above() {
+    let mut doc = drawing();
+    doc.set_value_lists(&chain(), &[]).unwrap();
+    let mut set = |data: BlockData| doc.set_block_data("MESA", &data);
+    let refused = why(set(placed("Puertas", "Fijas", "")));
+    assert_eq!(
+        refused,
+        "Fijas of list Subcategorías does not belong to Puertas"
+    );
+    let refused = why(set(placed("", "Fijas", "")));
+    assert!(refused.contains("belongs to a value that is not given"));
+    assert_eq!(
+        why(set(placed("Puertas", "Batiente", ""))),
+        "Batiente is not in list Subcategorías"
+    );
+    set(placed("puertas", "interiores", "corrediza")).unwrap();
+    // One left with what is not the new one's is refused, on any level.
+    assert!(why(set(placed("Ventanas", "Interiores", ""))).contains("belong to Ventanas"));
+    assert!(why(set(placed("Puertas", "Exteriores", "Corrediza"))).contains("to Exteriores"));
+    // The same text under another is one of its own; one of none, of all.
+    set(placed("Puertas", "Interiores", "Batiente")).unwrap();
+    set(placed("Puertas", "Exteriores", "Batiente")).unwrap();
+    set(placed("Ventanas", "Otras", "")).unwrap();
+    set(placed("", "Otras", "")).unwrap();
+    assert_eq!(
+        doc.block_data("MESA").unwrap(),
+        Some(placed("", "Otras", ""))
+    );
+}
+
+#[test]
+fn what_no_list_has_stays_as_the_one_above_changes() {
+    let mut doc = drawing();
+    doc.set_block_data("MESA", &placed("Puertas", "Rara", "Batiente"))
+        .unwrap();
+    doc.set_value_lists(&chain(), &[]).unwrap();
+    let both = placed("Ventanas", "Rara", "Batiente");
+    doc.set_block_data("MESA", &both).unwrap();
+    assert_eq!(doc.block_data("MESA").unwrap(), Some(both));
+    // A list that takes others takes them under any value.
+    let mut open = doc.value_lists();
+    open[2].others = true;
+    doc.set_value_lists(&open, &[]).unwrap();
+    doc.set_block_data("SILLA", &placed("Ventanas", "Interiores", ""))
+        .unwrap();
+}
+
+#[test]
+fn the_field_above_is_the_nearest_that_uses_the_list() {
+    let mut lists = chain();
+    lists[2].fields = ["supplier", "category", "model"]
+        .map(str::to_owned)
+        .to_vec();
+    assert_eq!(super::field_above(&lists, "type"), Some("subcategory"));
+    assert_eq!(super::field_above(&lists, "subcategory"), Some("category"));
+    assert_eq!(super::field_above(&lists, "category"), None);
+    assert_eq!(super::field_above(&lists, "material"), None);
+    lists[2].fields = ["supplier", "model"].map(str::to_owned).to_vec();
+    assert_eq!(super::field_above(&lists, "subcategory"), Some("model"));
+    // In no field, it says nothing: any value of the list is taken.
+    lists[2].fields.clear();
+    assert_eq!(super::field_above(&lists, "subcategory"), None);
+    let mut doc = drawing();
+    doc.set_value_lists(&lists, &[]).unwrap();
+    doc.set_block_data("MESA", &placed("Lo que sea", "Fijas", ""))
+        .unwrap();
+}
+
+#[test]
+fn what_depends_on_nothing_that_is_there_is_refused() {
+    let mut doc = drawing();
+    doc.set_value_lists(&chain(), &[]).unwrap();
+    let kept = doc.value_lists();
+    type Edit<'a> = &'a dyn Fn(&mut Vec<ValueList>);
+    let cases: Vec<(Edit, &str)> = vec![
+        (
+            &|l| drop(l.remove(1)),
+            "depends on Familias, which is not there",
+        ),
+        (&|l| l[1].parent = "Clases".to_owned(), "depends on itself"),
+        (
+            &|l| l[1].parent = "familias".to_owned(),
+            "depends on itself",
+        ),
+        (
+            &|l| drop(l[1].values.remove(0)),
+            "belongs to Puertas, which list Familias lacks",
+        ),
+        (
+            &|l| l[1].values[0].parent = "Fijas".to_owned(),
+            "belongs to Fijas, but list Familias depends on none",
+        ),
+        (
+            &|l| l[2].values.extend(values(&["fijas"])),
+            "Subcategorías has fijas twice",
+        ),
+        (
+            &|l| l[2].values.extend(under("Ventanas", &["otras"])),
+            "Subcategorías has otras twice",
+        ),
+        (
+            &|l| l[2].values.extend(under("ventanas", &["Fijas"])),
+            "Subcategorías has Fijas twice",
+        ),
+        (&|l| l[2].library = "a\nb".to_owned(), "the library"),
+    ];
+    for (edit, expected) in cases {
+        let mut lists = kept.clone();
+        edit(&mut lists);
+        let refused = why(doc.set_value_lists(&lists, &[]));
+        assert!(refused.contains(expected), "{refused}");
+        assert_eq!(doc.value_lists(), kept);
+    }
+}
+
+#[test]
+fn what_depends_on_a_damaged_list_is_left_out_and_stays() {
+    let mut doc = drawing();
+    let mut given = chain();
+    given.push(materials());
+    doc.set_value_lists(&given, &[]).unwrap();
+    let whole = doc.snapshot();
+    let families = doc.list_of_field("category").unwrap().id;
+    let handle = |doc: &Document| {
+        let found = doc.list_records().into_iter().find(|(k, _)| *k == families);
+        found.unwrap().1
+    };
+    // One of its values gone, as another program would leave it.
+    for cut in ["Puertas", "name"] {
+        let mut doc = whole.snapshot();
+        let at = handle(&doc);
+        let Some(ObjectType::XRecord(x)) = doc.cad_mut().objects.get_mut(&at) else {
+            panic!("no list");
+        };
+        for entry in &mut x.entries {
+            if matches!(&entry.value, XRecordValue::String(s) if s == cut) {
+                entry.value = XRecordValue::String("otra".to_owned());
+            }
+        }
+        let names: Vec<_> = doc.value_lists().into_iter().map(|l| l.name).collect();
+        assert!(!names.iter().any(|n| n == "Subcategorías" || n == "Clases"));
+        assert!(names.iter().any(|n| n == "Materiales"));
+        let lists = doc.value_lists();
+        doc.set_value_lists(&lists[..0], &[]).unwrap();
+        let left = doc.list_records().len();
+        assert_eq!(left, 4 - lists.len(), "those that do not read stay");
+    }
 }
