@@ -3,7 +3,7 @@
 //! numbers. A cell keeps only what differs from its table style.
 
 use acadrust::entities::table::{
-    BorderPropertyFlags as B, CellBorder, CellEdgeFlags as E, CellRange,
+    BorderPropertyFlags as B, CellBorder, CellEdgeFlags as E, CellRange, CellStateFlags,
     CellStylePropertyFlags as P, CellStyleType,
 };
 use acadrust::entities::{CellContent, CellStyle, Table, TableCell};
@@ -14,9 +14,10 @@ use crate::cell_text::{
 };
 use crate::entity::Color;
 use crate::error::DocumentResult;
-use crate::table_block::{applied, looks};
+use crate::table_block::{applied, looks, shows_block};
 use crate::table_clip::whole;
 use crate::table_edit::{CellBox, cut, refused, touches};
+use crate::table_props::{CellLocks, kinds, text_style};
 use crate::translate::color_to_codec;
 
 /// The borders of a box of cells.
@@ -93,6 +94,23 @@ pub enum CellFormat {
     /// Their numbers with a comma every three figures, or without; one with
     /// no format takes two decimals too.
     Thousands(bool),
+    /// The text style of their texts, by its name; None, the table style's.
+    TextStyle(Option<String>),
+    /// Their texts turned so many quarters, 0 to 3.
+    Turn(u8),
+    /// The margins at their sides, and over and under their texts; what is
+    /// None stays as each has it.
+    Margins {
+        /// At their left and their right.
+        across: Option<f64>,
+        /// Over and under.
+        up: Option<f64>,
+    },
+    /// Their cell style, by its number in the table style; 0, that of their
+    /// row or column.
+    Kind(i32),
+    /// What of them is locked.
+    Locks(CellLocks),
     /// All as the table style says; what they hold stays.
     Clear,
 }
@@ -104,6 +122,11 @@ impl CellFormat {
             Self::Height(height) => height.is_finite() && *height > 0.0,
             Self::Color(color) => *color != Some(Color::None),
             Self::Number(Some(format)) => format.is_valid(),
+            Self::Turn(quarters) => *quarters < 4,
+            Self::Margins { across, up } => across
+                .iter()
+                .chain(up)
+                .all(|margin| margin.is_finite() && *margin >= 0.0),
             _ => true,
         };
         sound
@@ -182,13 +205,39 @@ fn own(
     }
     for each in &mut cell.contents {
         each.format_property_flags &= !bit;
-        if keep && property != P::BACKGROUND_COLOR {
+        if keep && P::from_bits_retain(OF_CONTENT).contains(property) {
             each.format_override_flags |= bit;
             content(each);
         } else {
             each.format_override_flags &= !bit;
         }
     }
+}
+
+/// The properties a cell's contents can have of their own.
+const OF_CONTENT: u32 = 0x1ff;
+
+/// Turns the text of `cell` so many quarters.
+pub(crate) fn turn(cell: &mut TableCell, quarters: u8) {
+    if crate::table_block::quarters(cell) == Some(quarters) {
+        return;
+    }
+    let angle = f64::from(quarters) * std::f64::consts::FRAC_PI_2;
+    own(
+        cell,
+        P::ROTATION,
+        quarters != 0,
+        |s| s.rotation = angle,
+        |c| c.rotation = angle,
+    );
+    // What says nothing keeps no angle: older tables have it apart.
+    if quarters == 0 {
+        if let Some(style) = &mut cell.style {
+            style.rotation = 0.0;
+        }
+        cell.contents.iter_mut().for_each(|c| c.rotation = 0.0);
+    }
+    cell.rotation = angle;
 }
 
 fn set_height(cell: &mut TableCell, height: f64) {
@@ -375,6 +424,12 @@ pub(crate) fn format_cells(
     if *format == CellFormat::Clear {
         set_borders(table, cells, CellBorders::Style);
     }
+    if let CellFormat::Kind(kind) = format
+        && *kind != 0
+        && kinds(cad, table).iter().all(|(id, _)| id != kind)
+    {
+        return Err(refused("the table style has no such cell style"));
+    }
     let old = table.clone();
     let looks = looks(cad, &old);
     let cut = cut(&old, cells);
@@ -423,6 +478,60 @@ pub(crate) fn format_cells(
                         emphasis.underline = underline.unwrap_or(emphasis.underline);
                     });
                 }
+                CellFormat::TextStyle(name) => {
+                    let new = name.as_deref().map(|n| text_style(cad, n)).transpose()?;
+                    let (style, name) = new.clone().unzip();
+                    let name = name.unwrap_or_default();
+                    own(
+                        cell,
+                        P::TEXT_STYLE,
+                        new.is_some(),
+                        |s| (s.text_style_handle, s.text_style_name) = (style, name.clone()),
+                        |c| {
+                            (c.text_style_handle, c.text_style_name) = (style, name.clone());
+                        },
+                    );
+                }
+                // A block is turned by who put it there.
+                CellFormat::Turn(_) if shows_block(cell) => {}
+                CellFormat::Turn(quarters) => turn(cell, *quarters),
+                CellFormat::Margins { across, up } => {
+                    type Set = fn(&mut CellStyle, f64);
+                    let sides: [(P, Option<f64>, Set); 4] = [
+                        (P::MARGIN_LEFT, *across, |s, m| s.margin_left = m),
+                        (P::MARGIN_RIGHT, *across, |s, m| s.margin_right = m),
+                        (P::MARGIN_TOP, *up, |s, m| s.margin_top = m),
+                        (P::MARGIN_BOTTOM, *up, |s, m| s.margin_bottom = m),
+                    ];
+                    // They are written all together: the others as they are.
+                    let now = own_style(cell);
+                    now.margin_override_flags |= 1;
+                    for (property, margin, of) in [
+                        (P::MARGIN_LEFT, look.left, sides[0].2),
+                        (P::MARGIN_RIGHT, look.right, sides[1].2),
+                        (P::MARGIN_TOP, look.top, sides[2].2),
+                        (P::MARGIN_BOTTOM, look.bottom, sides[3].2),
+                    ] {
+                        if !now.sets(property) {
+                            of(now, margin);
+                        }
+                    }
+                    for (property, margin, set) in sides {
+                        if let Some(margin) = margin {
+                            own(cell, property, true, |s| set(s, margin), |_| {});
+                        }
+                    }
+                }
+                CellFormat::Kind(kind) => cell.style_id = *kind,
+                CellFormat::Locks(locks) => {
+                    let bits = [
+                        (CellStateFlags::CONTENT_LOCKED, locks.content),
+                        (CellStateFlags::FORMAT_LOCKED, locks.format),
+                    ];
+                    for (bit, set) in bits {
+                        cell.state.set(bit, set);
+                    }
+                }
                 CellFormat::Number(new) => show_numbers(cell, new.as_ref()),
                 CellFormat::Decimals(more) => {
                     let mut new = match number_format(cell) {
@@ -458,6 +567,9 @@ pub(crate) fn format_cells(
                         show_numbers(cell, None);
                     }
                     clear(cell, tied);
+                    if !shows_block(cell) {
+                        turn(cell, 0);
+                    }
                 }
                 CellFormat::Borders(_) => {}
             }

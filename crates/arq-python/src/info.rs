@@ -4,9 +4,9 @@
 //! `CadCurrency` are values too, made in Python to be written (ADR 0027).
 
 use arq_core::{
-    BlockData, BlockInfo, CellClip, CellSums, CellText, Currency, Entity, EntityId, Layer,
-    ListValue, MassProperties, MeasureError, NumberFormat, NumberKind, SolidMeasures, TableGrid,
-    TextData, Unmeasured, ValueList,
+    BlockData, BlockInfo, CellClip, CellSums, CellText, CellsLook, Currency, Entity, EntityId,
+    Layer, ListValue, MassProperties, MeasureError, NumberFormat, NumberKind, SolidMeasures,
+    TableGrid, TextData, Unmeasured, ValueList,
 };
 use arq_geometry::{Geometry2, Point3};
 use pyo3::exceptions::PyValueError;
@@ -660,6 +660,82 @@ impl CadTableCell {
 
     fn __repr__(&self) -> String {
         format!("CadTableCell({:?})", self.0.text)
+    }
+}
+
+/// How cells of a table are, all together: each value, where all are alike,
+/// or None where they are not (ADR 0069 D5).
+#[pyclass(frozen, eq, skip_from_py_object, module = "arqstudiocad._core")]
+#[derive(Clone, PartialEq)]
+pub struct CadCellsLook(pub CellsLook);
+
+#[pymethods]
+impl CadCellsLook {
+    /// The number of their cell style (`CadDocument.table_cell_kinds`); 0,
+    /// that of their row or column.
+    #[getter]
+    fn kind(&self) -> Option<i32> {
+        self.0.kind
+    }
+
+    /// Where what they hold goes: 1 to 9, along each row.
+    #[getter]
+    fn alignment(&self) -> Option<u8> {
+        self.0.alignment
+    }
+
+    /// Their fill; `CadColor.none()` when none has one.
+    #[getter]
+    fn fill(&self) -> Option<CadColor> {
+        let fill = self.0.fill?;
+        Some(CadColor(fill.unwrap_or(arq_core::Color::None)))
+    }
+
+    /// The margins at their sides, and over and under their texts.
+    #[getter]
+    fn margins(&self) -> (Option<f64>, Option<f64>) {
+        (self.0.across, self.0.up)
+    }
+
+    /// Whether what they hold is locked, and how they look.
+    #[getter]
+    fn locks(&self) -> Option<(bool, bool)> {
+        self.0.locks.map(|locks| (locks.content, locks.format))
+    }
+
+    /// Their text style's name.
+    #[getter]
+    fn text_style(&self) -> Option<&str> {
+        self.0.text_style.as_deref()
+    }
+
+    /// The height of their texts, in drawing units.
+    #[getter]
+    fn height(&self) -> Option<f64> {
+        self.0.height
+    }
+
+    /// The color of their texts.
+    #[getter]
+    fn color(&self) -> Option<CadColor> {
+        self.0.color.map(CadColor)
+    }
+
+    /// How many quarters of a turn their texts have, 0 to 3; None too when
+    /// none has a text.
+    #[getter]
+    fn quarters(&self) -> Option<u8> {
+        self.0.turn
+    }
+
+    /// Whether one of them comes from the drawing's blocks.
+    #[getter]
+    fn tied(&self) -> bool {
+        self.0.tied
+    }
+
+    fn __repr__(&self) -> String {
+        format!("CadCellsLook({:?})", self.0)
     }
 }
 
@@ -1365,6 +1441,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<CadTableCell>()?;
     m.add_class::<CadCellClip>()?;
     m.add_class::<CadCellSums>()?;
+    m.add_class::<CadCellsLook>()?;
     m.add_class::<CadNumberFormat>()?;
     m.add_class::<CadTableGrid>()?;
     m.add_class::<CadText>()?;

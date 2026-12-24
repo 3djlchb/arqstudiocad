@@ -18,9 +18,9 @@ use std::sync::Arc;
 use arq_core::{
     BlockData, BlockDefinition, BlockObjects, BlockTableSpec, CadApplication as CoreApplication,
     CadChangeSet as ChangeSet, CadDocument as CoreDocument, CadError, CellBorders, CellFormat,
-    CellSide, ClashChoice, Currencies, DocumentId, EntityId, LayerId, LinetypeComplexContent,
-    LinetypeComplexDefinition, LinetypeDefinition, LinetypeRotationMode, MatchSettings, MergeHow,
-    Money, TableEdit, TableSpec, TableWindow, TrackCurve, ValueChange,
+    CellLocks, CellSide, ClashChoice, Currencies, DocumentId, EntityId, LayerId,
+    LinetypeComplexContent, LinetypeComplexDefinition, LinetypeDefinition, LinetypeRotationMode,
+    MatchSettings, MergeHow, Money, TableEdit, TableSpec, TableWindow, TrackCurve, ValueChange,
 };
 use arq_geometry::{Geometry2, Line, SelectionPolygon, Tolerance, selection_polygons};
 use pyo3::exceptions::{PyTypeError, PyValueError};
@@ -33,8 +33,9 @@ use crate::errors::IntoPy;
 use crate::grid_snap::CadGridSnap;
 use crate::hatching::{PyPattern, pattern_to_py};
 use crate::info::{
-    CadBlockData, CadBlockInfo, CadCellClip, CadCellSums, CadCurrency, CadDimension, CadEntityInfo,
-    CadLayerInfo, CadNumberFormat, CadSolidMeasures, CadTableCell, CadTableGrid, CadValueList,
+    CadBlockData, CadBlockInfo, CadCellClip, CadCellSums, CadCellsLook, CadCurrency, CadDimension,
+    CadEntityInfo, CadLayerInfo, CadNumberFormat, CadSolidMeasures, CadTableCell, CadTableGrid,
+    CadValueList,
 };
 use crate::text_styles::CadTextStyle;
 use crate::units::CadUnits;
@@ -3406,6 +3407,125 @@ impl CadDocument {
         rows: Vec<(usize, f64)>,
     ) -> PyResult<CadChangeSet> {
         self.edit_table(entity_id, &TableEdit::Sizes { columns, rows })
+    }
+
+    /// Makes a table so wide and so high, in drawing units, its columns and
+    /// its rows in the proportion they have; None leaves it as it is.
+    #[pyo3(signature = (entity_id, width = None, height = None))]
+    fn set_table_size(
+        &self,
+        entity_id: EntityId,
+        width: Option<f64>,
+        height: Option<f64>,
+    ) -> PyResult<CadChangeSet> {
+        self.edit_table(entity_id, &TableEdit::Whole { width, height })
+    }
+
+    /// The name of a table's table style; None when the drawing lacks it.
+    fn table_style_of(&self, entity_id: EntityId) -> PyResult<Option<String>> {
+        self.read(|cad| cad.document().table_style_of(entity_id))?
+            .map_err(arq_core::CadError::from)
+            .py()
+    }
+
+    /// Gives a table another table style, by its name; what its cells have of
+    /// their own stays.
+    fn set_table_style(&self, entity_id: EntityId, name: String) -> PyResult<CadChangeSet> {
+        self.edit_table(entity_id, &TableEdit::Style(name))
+    }
+
+    /// Moves a table's grip of that index (`grips`, kind "TBL") to `point`:
+    /// the columns' first, which change their width, then the rows', their
+    /// height, and last the corner's, the whole table's size. Refused where a
+    /// column or a row would have no size.
+    fn set_table_grip(
+        &self,
+        entity_id: EntityId,
+        index: usize,
+        point: PyPoint,
+    ) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.set_table_grip(entity_id, index, point.0))
+    }
+
+    /// Refuses, as `set_table_grip` would, a grip at `point`, changing
+    /// nothing: checked before an edit within a group.
+    fn check_table_grip(&self, entity_id: EntityId, index: usize, point: PyPoint) -> PyResult<()> {
+        self.read(|cad| cad.table_grip_preview(entity_id, index, point.0))?
+            .py()?;
+        Ok(())
+    }
+
+    /// The cell styles the cells of a table can have: each one's number and
+    /// name ("_TITLE", "_HEADER", "_DATA"…).
+    fn table_cell_kinds(&self, entity_id: EntityId) -> PyResult<Vec<(i32, String)>> {
+        self.read(|cad| cad.document().table_cell_kinds(entity_id))?
+            .map_err(arq_core::CadError::from)
+            .py()
+    }
+
+    /// How cells of a table are, all together.
+    fn table_cells_look(&self, entity_id: EntityId, cells: [usize; 4]) -> PyResult<CadCellsLook> {
+        self.read(|cad| cad.document().table_cells_look(entity_id, cells))?
+            .map_err(arq_core::CadError::from)
+            .py()
+            .map(CadCellsLook)
+    }
+
+    /// Gives the texts of a table's cells a text style, by its name; None,
+    /// its table style's.
+    fn set_table_text_style(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        name: Option<String>,
+    ) -> PyResult<CadChangeSet> {
+        self.format_table(entity_id, cells, CellFormat::TextStyle(name))
+    }
+
+    /// Turns the texts of a table's cells so many quarters, 0 to 3.
+    fn turn_table_text(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        quarters: u8,
+    ) -> PyResult<CadChangeSet> {
+        self.format_table(entity_id, cells, CellFormat::Turn(quarters))
+    }
+
+    /// Gives a table's cells margins, at their sides (`across`) and over and
+    /// under their texts (`up`), in drawing units; None leaves them.
+    #[pyo3(signature = (entity_id, cells, across = None, up = None))]
+    fn set_table_margins(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        across: Option<f64>,
+        up: Option<f64>,
+    ) -> PyResult<CadChangeSet> {
+        self.format_table(entity_id, cells, CellFormat::Margins { across, up })
+    }
+
+    /// Gives a table's cells a cell style, by its number (`table_cell_kinds`);
+    /// 0, that of their row or column.
+    fn set_table_cell_kind(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        kind: i32,
+    ) -> PyResult<CadChangeSet> {
+        self.format_table(entity_id, cells, CellFormat::Kind(kind))
+    }
+
+    /// Locks what a table's cells hold, how they look, both, or neither.
+    fn lock_table_cells(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        content: bool,
+        format: bool,
+    ) -> PyResult<CadChangeSet> {
+        let locks = CellLocks { content, format };
+        self.format_table(entity_id, cells, CellFormat::Locks(locks))
     }
 
     /// Makes a table's columns alike, sharing their width, or its rows, as

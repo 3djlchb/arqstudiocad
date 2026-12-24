@@ -3836,6 +3836,19 @@ fn a_table_edited_is_one_undo_step() {
     cad.undo().unwrap();
     assert_eq!(rows(&cad), 6);
 
+    // One of its grips, a GRIP step; its preview changes nothing.
+    let at = Point2::new(0.0, -500.0).unwrap();
+    let corner = cad.document().table_grid(id).unwrap();
+    let index = corner.columns.len() - 1;
+    let lines = cad.table_grip_preview(id, index, at).unwrap();
+    assert_eq!(lines.len(), corner.columns.len() + corner.rows.len());
+    assert_eq!(cad.document().table_grid(id).unwrap(), corner);
+    cad.set_table_grip(id, index, at).unwrap();
+    assert_ne!(cad.document().table_grid(id).unwrap(), corner);
+    assert_eq!(cad.undo_name(), Some("GRIP"));
+    cad.undo().unwrap();
+    assert_eq!(cad.document().table_grid(id).unwrap(), corner);
+
     // Nothing to do, or refused: no step.
     cad.undo().unwrap();
     let done = cad.undo_name().map(str::to_owned);
@@ -3846,5 +3859,6 @@ fn a_table_edited_is_one_undo_step() {
     assert_eq!(cad.undo_name(), done.as_deref());
     cad.set_layer_locked(layer, true).unwrap();
     assert!(cad.edit_table(id, &add).is_err());
+    assert!(cad.table_grip_preview(id, index, at).is_err());
     assert_eq!(rows(&cad), 3);
 }
