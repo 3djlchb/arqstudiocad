@@ -25,7 +25,14 @@ from pathlib import Path
 from typing import Any, Literal, Protocol
 
 from arqstudiocad.commands.aliases import AliasRow, AliasSettings
-from arqstudiocad.core import CadBlockData, CadChangeSet, CadDocument, CadError, CadUnits
+from arqstudiocad.core import (
+    CadBlockData,
+    CadBlockTable,
+    CadChangeSet,
+    CadDocument,
+    CadError,
+    CadUnits,
+)
 from arqstudiocad.currencies import CurrencyRegister
 from arqstudiocad.events import (
     CommandCancelled,
@@ -486,6 +493,27 @@ class UiServices(Protocol):
         """The Insert Table dialog over ``document``, filled from ``state``
         (TABLE, ADR 0069 D3): what it holds on OK; None if it was
         cancelled."""
+        ...
+
+    def configure_block_table(
+        self, document: CadDocument, table: int, config: CadBlockTable
+    ) -> CadBlockTable | None:
+        """The Configure Block Table window over ``table``, made as
+        ``config`` (BLOCKTABLE, ADR 0069 D9): how it is made on OK; None if
+        it was cancelled."""
+        ...
+
+    def choose_row_block(
+        self,
+        document: CadDocument,
+        was: str,
+        taken: Sequence[str],
+        pick: Callable[[str], str],
+    ) -> bool:
+        """The choice of another block for the row of ``was`` in a table
+        made from the blocks, those ``taken`` having theirs. ``pick`` puts
+        each one tried in the table and gives what stops it, or nothing.
+        Whether the last one stays."""
         ...
 
     def write_table_cell(self, document: CadDocument, table: int, row: int, column: int) -> None:

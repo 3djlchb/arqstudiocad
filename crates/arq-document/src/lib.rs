@@ -115,7 +115,7 @@ pub use associativity::{EvaluateError, Evaluator, Link, LinkKind, Regenerated};
 pub use block_copy::ClashChoice;
 pub use block_data::{BlockData, Currencies, Currency, Money};
 pub use block_table::{
-    BlockColumn, BlockField, BlockGrouping, BlockOrder, BlockTable, Costless, LABELS,
+    BlockColumn, BlockField, BlockGrouping, BlockOrder, BlockTable, Costless, LABELS, SampleRowKind,
 };
 pub use block_table_live::{BlockTableSpec, TiedCell};
 pub use blocks::{BlockDefinition, BlockInfo, BlockObjects, BlockReferences};
@@ -165,7 +165,7 @@ pub use revolving::{Revolved, Unrevolved};
 pub use solid::Untranslated;
 pub use table_block::TableHold;
 pub use table_cells::{CellHold, CellText, TableGrid};
-pub use table_made::{RowKind, SampleCell, TableSample, TableSpec, TableWindow};
+pub use table_made::{RowKind, SampleCell, SampleRow, TableSample, TableSpec, TableWindow};
 pub use text_layout::text_strokes;
 pub use text_styles::{MAX_OBLIQUE, STANDARD, TextStyle, WIDTH_FACTOR_RANGE};
 pub use thumbnail::{Thumbnail, ThumbnailFormat};

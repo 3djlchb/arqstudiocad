@@ -6,6 +6,7 @@ remembers, its button and its place in the menu."""
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import ANY
 
 import pytest
 from PySide6.QtCore import QEvent
@@ -18,6 +19,7 @@ from test_point_input import mouse, plan
 from test_tables import drawing, followed, only
 from ui_fakes import QuietUi
 
+from arqstudiocad.block_table_setup import OwnTemplates
 from arqstudiocad.core import CadApplication, CadColor, CadDocument
 from arqstudiocad.events import CommandCancelled, CommandFinished, Drag
 from arqstudiocad.i18n import set_language
@@ -294,7 +296,7 @@ def test_cancel_and_the_window_s_services(qtbot: QtBot, monkeypatch: pytest.Monk
     parent, document = QWidget(), drawing()[1]
     qtbot.addWidget(parent)
     QtUiServices(parent).insert_table(document, START)
-    assert seen == [(document, START, parent)]
+    assert seen == [(document, START, parent, OwnTemplates(keep=ANY))]
 
 
 @pytest.fixture

@@ -840,3 +840,82 @@ fn a_sample_shows_the_texts_and_the_blocks_and_changes_nothing() {
     };
     assert!(sample.pictures.iter().all(|(at, _)| inside(at)));
 }
+
+#[test]
+fn a_sample_says_where_its_columns_and_rows_are_and_what_each_is() {
+    let doc = drawing();
+    let mut spec = BlockTableSpec {
+        insertion: p(5.0, 5.0),
+        style: None,
+        config: budget(),
+    };
+    let sample = doc.block_table_sample(&spec).unwrap();
+    let mut right = 0.0;
+    for (column, own) in sample.columns.iter().zip(&spec.config.columns) {
+        assert!((column.0 - right).abs() < 1e-9);
+        assert!((column.1 - column.0 - own.width * 4.5).abs() < 1e-9);
+        right = column.1;
+    }
+    assert_eq!(sample.columns.len(), spec.config.columns.len());
+    assert!((right - sample.width).abs() < 1e-9);
+    let mut bottom = 0.0;
+    for row in &sample.rows {
+        assert!((row.top - bottom).abs() < 1e-9 && row.bottom > row.top);
+        bottom = row.bottom;
+    }
+    assert!((bottom - sample.height).abs() < 1e-9);
+    let what = |sample: &TableSample| -> Vec<String> {
+        let rows = sample.rows.iter();
+        rows.map(|r| format!("{} {} in {}", r.kind.name(), r.name, r.group))
+            .collect()
+    };
+    assert_eq!(
+        what(&sample)[..9],
+        [
+            "title  in ",
+            "header  in ",
+            "heading joinery in ",
+            "heading joinery/doors in joinery",
+            "block Door-80 in joinery/doors",
+            "block Door-100 in joinery/doors",
+            "sum  in joinery/doors",
+            "heading joinery/windows in joinery",
+            "block Window in joinery/windows",
+        ]
+    );
+    let end = ["heading ? in ", "block Tree in ?", "sum  in "];
+    assert_eq!(what(&sample)[14..], end);
+    spec.config.grouping = BlockGrouping::None;
+    spec.config.costless = Costless::With;
+    let rows = what(&doc.block_table_sample(&spec).unwrap());
+    assert!(
+        rows.iter()
+            .filter(|r| r.starts_with("block"))
+            .all(|r| r.ends_with(" in "))
+    );
+}
+
+#[test]
+fn a_table_there_is_shows_as_it_would_be_with_the_user_s_rows() {
+    let mut doc = drawing();
+    let id = add(&mut doc, budget());
+    let double = Transform2::scaling(p(0.0, 0.0), 2.0).unwrap();
+    doc.transform_entity(id, double).unwrap();
+    let last = doc.table(id).unwrap().rows.len();
+    doc.set_table_cells(id, &[(last, 0, "By hand".to_owned())], true)
+        .unwrap();
+    let before = says(&doc, id);
+    let mut config = doc.block_table(id).unwrap();
+    config.columns.retain(|c| c.field != BlockField::Picture);
+    let sample = doc.block_table_resampled(id, &config).unwrap();
+    assert_eq!(says(&doc, id), before);
+    let row = sample.rows.last().unwrap();
+    assert_eq!((row.kind, row.name.as_str()), (SampleRowKind::Own, ""));
+    assert!(sample.texts.iter().any(|t| t.says == "By hand"));
+    doc.set_block_table(id, &config).unwrap();
+    let table = doc.table(id).unwrap();
+    assert!((sample.width - table.total_width()).abs() < 1e-9);
+    assert!((sample.height - table.total_height()).abs() < 1e-9);
+    doc.delete_entity(id).unwrap();
+    assert!(doc.block_table_resampled(id, &config).is_err());
+}

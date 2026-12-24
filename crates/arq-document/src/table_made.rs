@@ -14,6 +14,7 @@ use acadrust::types::Vector3;
 use acadrust::{CadDocument, EntityType, Handle};
 use arq_geometry::Point2;
 
+use crate::block_table::SampleRowKind;
 use crate::document::Document;
 use crate::drawing::{DrawItem, Shape};
 use crate::entity::{Color, EntityId};
@@ -128,6 +129,27 @@ pub struct TableSample {
     pub texts: Vec<SampleCell>,
     /// The lines the blocks in its cells draw, as the borders.
     pub pictures: Vec<([f64; 4], Color)>,
+    /// The left and right edges of each column.
+    pub columns: Vec<(f64, f64)>,
+    /// Each row, the first one first, of a table made from the blocks.
+    pub rows: Vec<SampleRow>,
+}
+
+/// A row of a [`TableSample`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct SampleRow {
+    /// Its top edge.
+    pub top: f64,
+    /// Its bottom edge.
+    pub bottom: f64,
+    /// What it is.
+    pub kind: SampleRowKind,
+    /// Which one: the block's name, or the group as
+    /// [`BlockTable::groups`](crate::BlockTable::groups) names it.
+    pub name: String,
+    /// The group it is in, named the same way; empty in none, `?` in that
+    /// of the blocks without a cost.
+    pub group: String,
 }
 
 /// Where a cell of a [`TableSample`] has its text.
@@ -271,9 +293,15 @@ pub(crate) fn sample_of(
     let (width, height) = (table.total_width(), table.total_height());
     let up = flows_up(cad, table);
     let down = |y: f64| if up { height - y } else { -y };
+    let edges = table.columns.iter().scan(0.0, |right, column| {
+        let left = *right;
+        *right += column.width;
+        Some((left, *right))
+    });
     let mut sample = TableSample {
         width,
         height,
+        columns: edges.collect(),
         ..TableSample::default()
     };
     for part in generate(cad, table, boxes).unwrap_or_default() {

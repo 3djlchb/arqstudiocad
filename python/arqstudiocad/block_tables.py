@@ -5,7 +5,7 @@ comes from. The core lays the table and keeps it up to date."""
 from typing import Literal, get_args
 
 from arqstudiocad.core import CadBlockTable
-from arqstudiocad.i18n import tr
+from arqstudiocad.i18n import command_display_name, tr
 
 type Template = Literal["budget", "legend", "quantities"]
 TEMPLATES: tuple[Template, ...] = get_args(Template.__value__)
@@ -125,15 +125,17 @@ def tied_message(block: str | None, field: str) -> str:
     """Where a cell that comes from the blocks has what it says from, and
     how it is changed."""
     if block is None:
-        return tr("This row follows the drawing's blocks: it is not written in.")
+        return tr(
+            "This row follows the drawing's blocks: it is not written in. {command} "
+            "configures the table.",
+            command=command_display_name("BLOCKTABLE"),
+        )
     if field == "quantity":
         return tr(
             "The quantity counts the references to {name} in model space, those "
             "inside other blocks included: it changes as they are placed or erased.",
             name=block,
         )
-    if field == "picture":
-        return tr("The picture is block {name} itself: it changes with it.", name=block)
     if field == "name":
         return tr("This is the block's name: RENAME changes it.")
     if field in DATA:
