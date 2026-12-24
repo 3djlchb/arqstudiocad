@@ -16,7 +16,14 @@ from arqstudiocad.commands.hatch import parse_color, typed_color
 from arqstudiocad.core import CadColor, CadDocument
 from arqstudiocad.events import CommandFinished
 from arqstudiocad.hatch_patterns import HatchPattern, PatternLine, bundled_patterns
-from arqstudiocad.hatch_settings import HatchSettings, fitting_scale, starting_scale
+from arqstudiocad.hatch_settings import (
+    Filling,
+    GradientFill,
+    HatchSettings,
+    SolidFill,
+    fitting_scale,
+    starting_scale,
+)
 from arqstudiocad.i18n import set_language
 from arqstudiocad.pattern_drafts import PatternDraft
 from arqstudiocad.ui.main_window import MainWindow
@@ -384,6 +391,32 @@ def test_it_is_in_the_draw_menu_and_speaks_spanish(qtbot: QtBot) -> None:
         assert len(hatches(document)) == 1
     finally:
         set_language("en")
+
+
+def test_the_manager_hatches_with_the_color_or_the_gradient_chosen() -> None:
+    red, blue = CadColor.from_index(1), CadColor.from_index(5)
+    given: list[Filling] = [
+        SolidFill("", red),
+        GradientFill("", "CURVED", (red, blue), 0.5, False),
+    ]
+
+    class Chosen(PatternsUi):
+        def show_hatch_patterns(self, draft: PatternDraft | None = None) -> Filling:
+            return given.pop(0)
+
+    h = harness(Chosen())
+    h.session.new_document()
+    document = h.session.active
+    assert document is not None
+    document.add_circle((0, 0), 1000)
+    looks = []
+    for _each in range(2):
+        h.run("HATCHPATTERNS", "0,0", "")
+        looks.append(document.hatch_look(document.get_entities()[-1].id))
+    solid, gradient = looks
+    assert solid is not None and (solid.kind, solid.color) == ("solid", red)
+    assert gradient is not None and gradient.gradient == ("CURVED", red, blue, False)
+    assert math.isclose(gradient.angle, 0.5)
 
 
 def test_the_manager_hatches_with_the_pattern_chosen(tmp_path: Path) -> None:

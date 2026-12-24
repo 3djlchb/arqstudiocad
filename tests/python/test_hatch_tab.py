@@ -15,15 +15,17 @@ from ui_fakes import QuietUi
 
 from arqstudiocad.core import CadColor, CadDocument
 from arqstudiocad.hatch_patterns import HatchPattern, PatternLine
+from arqstudiocad.hatch_settings import GradientFill, SolidFill
 from arqstudiocad.i18n import set_language
 from arqstudiocad.pattern_drafts import PatternDraft
-from arqstudiocad.ui import hatch_preview, hatch_tab
+from arqstudiocad.ui import color_picker, hatch_preview, hatch_tab
 from arqstudiocad.ui.command_icons import hatch_icon, hatch_icon_files
+from arqstudiocad.ui.hatch_fills import Fill
+from arqstudiocad.ui.hatch_manager import HatchManager
 from arqstudiocad.ui.hatch_preview import EDGE, ORIGIN
 from arqstudiocad.ui.hatch_tab import (
     AngleField,
     ColorField,
-    Fill,
     Gallery,
     GapField,
     LayerField,
@@ -505,6 +507,8 @@ def test_it_shows_gradients_and_colors_too(hatch: Plan, monkeypatch: pytest.Monk
     any_color = CadColor.from_rgb(1, 2, 3)
     monkeypatch.setattr(hatch_tab, "ask_color", lambda *_given: any_color)
     gallery.more.click()
+    assert gallery.panel is not None and gallery.panel.any_color.isVisible()
+    gallery.panel.any_color.click()
     assert hatch.settings.color == any_color
     assert any(each.isChecked() for each in gallery.cards), "it has a card of its own"
 
@@ -522,7 +526,7 @@ def test_the_whole_gallery_is_searched_and_takes_one(hatch: Plan) -> None:
     panel.groups.setCurrentRow(names.index("Mine  (2)"))
     assert panel.gallery.count() == 2
     panel.search.setText("PIS")
-    assert panel.gallery.count() == 1 and panel.count.text() == f"1 of {every} patterns"
+    assert panel.gallery.count() == 1 and panel.count.text() == f"1 of {every}"
     panel.groups.setCurrentRow(0)
     panel.search.setText("nothing like it")
     assert panel.gallery.isHidden() and not panel.nothing.isHidden()
@@ -532,10 +536,86 @@ def test_the_whole_gallery_is_searched_and_takes_one(hatch: Plan) -> None:
     assert not panel.isVisible() and hatch.settings.pattern is FLOOR
     hatch.press("gradient")
     gallery.more.click()
-    assert panel.gallery.count() == 9 and panel.groups.isHidden()
+    assert panel.gallery.count() == 9 and panel.search.placeholderText() == "Search by its name"
     panel.gallery.setCurrentRow(7)
     panel.take()
     assert hatch.settings.gradient == "CURVED"
+
+
+def test_the_users_colors_and_gradients_are_there(
+    hatch: Plan, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """In the strip, the gallery and the lists of colors; and the manager
+    opens over the hatch and gives one."""
+    monkeypatch.setattr(color_picker, "_recent_colors", [])
+    brick = SolidFill("Brick wall", CadColor.from_rgb(169, 82, 58))
+    dusk = GradientFill("Dusk", "CURVED", (CadColor.from_index(1), brick.color), 0.5, False)
+    gallery, window = hatch.gallery, hatch.window
+    opened: list[HatchManager] = []
+
+    def run(asks: HatchManager) -> int:
+        """Saves both, and hatches with the gradient."""
+        opened.append(asks)
+        asks.solids.change(color=brick.color)
+        asks.solids.name.setText(brick.name)
+        asks.solids.keep()
+        asks.gradients.settings.fill_with(dusk)
+        asks.gradients.name.setText(dusk.name)
+        asks.gradients.keep()
+        asks.gradients.hatch()
+        return 0
+
+    monkeypatch.setattr(HatchManager, "exec", run)
+    hatch.tools.actions["hatch:manager"].trigger()
+    assert opened[0].tabs.currentIndex() == 2, "at the patterns, as the hatch"
+    settings = hatch.settings
+    assert settings.kind == "gradient" and settings.is_with(dusk)
+    group = next(g for g in ribbon(window).tab_groups(HATCHING) if HATCH_GALLERY in g.controls)
+    assert group.title.text() == "Gradient: Dusk"
+    now = [each.fill.name for each in gallery.cards if each.fill and each.isChecked()]
+    assert now == ["Dusk"] and gallery.row == gallery.last_row
+    # A change makes it the bundled one again, on its row.
+    hatch.tools.change(angle=0.0)
+    assert group.title.text() == "Gradient: Curved" and gallery.row == 1
+    hatch.press("solid")
+    assert gallery._fills[-1].value == brick
+    gallery.open()
+    panel = gallery.panel
+    assert panel is not None
+    names = [panel.groups.item(row).text() for row in range(panel.groups.count())]
+    assert names == ["All the colors  (12)", "Bundled  (11)", "Mine  (1)"]
+    panel.groups.setCurrentRow(2)
+    panel.gallery.setCurrentRow(0)
+    panel.take()
+    assert settings.color == brick.color and group.title.text() == "Color: Brick wall"
+    color, second = hatch.field(ColorField, "hatch_color"), hatch.field(ColorField, "second")
+    assert color.list.currentText() == "Brick wall"
+    hatch.press("pattern")
+    at = second.list.findText("Brick wall")
+    second.list.setCurrentIndex(at)
+    second.list.activated.emit(at)
+    assert settings.background == brick.color and second.list.currentText() == "Brick wall"
+    gallery.open()
+    assert panel.any_color.isHidden(), "only for a color"
+    panel.close()
+    hatch.press("solid")
+
+    # Without the manager's choice the hatch stays as it is; what was saved
+    # is there, once for each color.
+    def save(asks: HatchManager) -> int:
+        opened.append(asks)
+        for name, index in (("Door", 1), ("Lawn", 90)):
+            asks.solids.change(color=CadColor.from_index(index))
+            asks.solids.name.setText(name)
+            asks.solids.keep()
+        return 0
+
+    monkeypatch.setattr(HatchManager, "exec", save)
+    hatch.tools.actions["hatch:manager"].trigger()
+    assert opened[-1].tabs.currentIndex() == 0 and settings.color == brick.color
+    assert [fill.name for fill in gallery._fills[-3:]] == ["Brick wall", "Door", "Lawn"]
+    listed = [color.list.itemText(row) for row in range(color.list.count())]
+    assert listed[-3:] == ["Brick wall", "Lawn", "More colors…"] and listed.count("Red") == 1
 
 
 def test_a_narrow_window_shows_fewer_cards(hatch: Plan) -> None:
@@ -653,7 +733,7 @@ def test_a_pattern_not_told_at_its_scale_is_said_over_the_drawing(hatch: Plan) -
     hatch.click(ROOM)
     preview = hatch.view.hatching
     assert preview is not None and preview.warning is None
-    hatch.tools.choose(SYMBOL)
+    hatch.tools.fill_with(SYMBOL)
     hatch.tools.change(scale=1.0)
     warning = preview.warning
     assert warning is not None and warning.isVisible()

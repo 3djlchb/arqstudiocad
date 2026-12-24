@@ -12,7 +12,7 @@ from test_workspaces import make_window
 from arqstudiocad.core import CadApplication, CadColor, CadDocument
 from arqstudiocad.i18n import set_language
 from arqstudiocad.ui import color_picker, layers_panel
-from arqstudiocad.ui.color_books import book_colors, book_names
+from arqstudiocad.ui.color_books import OWN, book_colors, book_names
 from arqstudiocad.ui.color_fields import SwatchGrid
 from arqstudiocad.ui.color_picker import (
     BOOKS,
@@ -272,6 +272,9 @@ def test_the_books_are_of_true_colors_with_their_names(qtbot: QtBot) -> None:
     assert picker.book.count() == len(book_names())
     for at, book in enumerate(book_names()):
         named = book_colors(book)
+        if book == OWN:  # none is saved here
+            assert named == []
+            continue
         assert len({name for name, _color in named}) == len(named) > 30
         assert all(color.rgb is not None for _name, color in named)
         picker.book.setCurrentIndex(at)

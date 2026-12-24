@@ -173,7 +173,7 @@ def help_texts() -> dict[str, str]:
         "DIMSTYLE": tr("Creates, changes and sets the dimension styles."),
         "HATCH": tr("Fills closed areas with a pattern, a gradient or a solid color."),
         "GRADIENT": tr("Fills closed areas going from one color to another."),
-        "HATCHPATTERNS": tr("Shows every hatch pattern, and keeps your own."),
+        "HATCHPATTERNS": tr("Shows the hatches' colors, gradients and patterns, and keeps yours."),
         "control:dimension_style": tr("Sets the style new dimensions take."),
         "control:dimension_associative": tr(
             "Makes new dimensions update when the objects they measure change."
@@ -380,7 +380,7 @@ def help_texts() -> dict[str, str]:
         "hatch:up": tr("Shows the row before."),
         "hatch:down": tr("Shows the row after."),
         "hatch:more": tr("Shows all there is to fill with, by groups, and searches in it."),
-        "hatch:manager": tr("Shows every hatch pattern, and keeps your own."),
+        "hatch:manager": tr("Shows the hatches' colors, gradients and patterns, and keeps yours."),
         "control:hatch_color": tr(
             "The color of the pattern's lines, of the solid or of the start of the gradient."
         ),
