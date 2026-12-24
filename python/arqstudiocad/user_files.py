@@ -15,8 +15,13 @@ _log = logging.getLogger(__name__)
 def write_whole(path: Path, contents: Mapping[str, Any]) -> None:
     """Writes ``contents`` to ``path`` as JSON: to a file beside it first,
     then put in its place."""
+    write_text_whole(path, json.dumps(contents, ensure_ascii=False, indent=2) + "\n")
+
+
+def write_text_whole(path: Path, text: str) -> None:
+    """Writes ``text`` to ``path`` as :func:`write_whole` does."""
     partial = path.with_name(path.name + ".tmp")
-    partial.write_text(json.dumps(contents, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    partial.write_text(text, encoding="utf-8", newline="\n")
     os.replace(partial, path)
 
 

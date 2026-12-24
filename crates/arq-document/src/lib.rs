@@ -17,6 +17,7 @@
 //! | What survives a save (checked by every save) | [`Document::validate_roundtrip`] |
 //! | Data a save would lose (stops it unless accepted) | [`Document::losses_in`] → [`Loss`], [`Document::save_accepting`] |
 //! | Damaged files: recovered or refused | [`Document::recovery`] → [`Recovery`], [`DocumentError::Damaged`] |
+//! | Hatch patterns: `.pat` files, and those a drawing's hatches have | [`parse_pattern_file`], [`Document::hatch_patterns`] → [`DrawingPattern`] |
 //! | Read entities | [`Document::entity`], [`Document::entities`] → [`Entity`] |
 //! | Pick, window/crossing selection, object snaps | [`Document::pick`], [`Document::select_window`], [`Document::snap`] |
 //! | Plan geometry of LINE, CIRCLE, ARC | [`PlanGeometry`] |
@@ -59,6 +60,7 @@ mod dimensions;
 mod divide;
 mod document;
 mod drawing;
+mod drawing_patterns;
 mod entities;
 mod entity;
 mod error;
@@ -139,6 +141,7 @@ pub use drawing::{
     CIRCLE_SEGMENTS, DrawItem, LineStyle, RunPart, Shape, SpaceConic, SpaceItem, SpacePath,
     join_run,
 };
+pub use drawing_patterns::DrawingPattern;
 pub use entities::EntityStyle;
 pub use entity::{Color, Entity, EntityId, PlanGeometry, PolylineStyle, TextData};
 pub use error::{DocumentError, DocumentResult};

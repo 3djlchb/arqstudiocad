@@ -15,8 +15,8 @@ use crate::errors::IntoPy;
 /// A family of lines: its angle in radians, base point, the way along and
 /// across to the next line, and its dashes.
 type PyPatternLine = (f64, (f64, f64), f64, f64, Vec<f64>);
-/// A pattern: its name, its description and its lines.
-type PyPattern = (String, String, Vec<PyPatternLine>);
+/// A pattern: its name, its description, its comments and its lines.
+pub(crate) type PyPattern = (String, String, Vec<String>, Vec<PyPatternLine>);
 type PySegment = ((f64, f64), (f64, f64));
 
 fn line_from_py(
@@ -35,22 +35,18 @@ fn line_to_py(line: &PatternLine) -> PyPatternLine {
     )
 }
 
+pub(crate) fn pattern_to_py(pattern: PatternDefinition) -> PyPattern {
+    let lines = pattern.lines.iter().map(line_to_py).collect();
+    (pattern.name, pattern.description, pattern.comments, lines)
+}
+
 /// The patterns of a `.pat` file's text, and what is wrong in it, as its
 /// line and what it is. A pattern with something wrong is left out.
 #[pyfunction]
 fn parse_pattern_file(contents: &str) -> (Vec<PyPattern>, Vec<(usize, &'static str)>) {
     let file = parse(contents);
     (
-        file.patterns
-            .into_iter()
-            .map(|p| {
-                (
-                    p.name,
-                    p.description,
-                    p.lines.iter().map(line_to_py).collect(),
-                )
-            })
-            .collect(),
+        file.patterns.into_iter().map(pattern_to_py).collect(),
         file.problems
             .iter()
             .map(|p| (p.line, p.kind.name()))
@@ -63,10 +59,11 @@ fn parse_pattern_file(contents: &str) -> (Vec<PyPattern>, Vec<(usize, &'static s
 fn pattern_file_text(patterns: Vec<PyPattern>) -> PyResult<String> {
     let patterns = patterns
         .into_iter()
-        .map(|(name, description, lines)| {
+        .map(|(name, description, comments, lines)| {
             Ok(PatternDefinition {
                 name,
                 description,
+                comments,
                 lines: lines
                     .into_iter()
                     .map(line_from_py)
