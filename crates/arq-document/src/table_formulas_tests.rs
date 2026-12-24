@@ -220,8 +220,11 @@ fn rows_and_columns_put_in_or_taken_out_leave_formulas_on_their_cells() {
     edit(&mut doc, id, TableEdit::RemoveColumns(1, 1));
     assert_eq!(typed(&doc, id, 2, 1), "=A3*#REF!");
     assert_eq!(says(&doc, id)[2..], ["1 ####", ". ####"]);
+    // A total with nothing left goes; another formula stays, and says it.
+    write(&mut doc, id, 3, 0, "=A3+1");
     edit(&mut doc, id, TableEdit::RemoveRows(2, 2));
-    assert_eq!(typed(&doc, id, 2, 1), "=SUM(#REF!)");
+    assert_eq!(typed(&doc, id, 2, 0), "=#REF!+1");
+    write(&mut doc, id, 2, 0, "");
 }
 
 #[test]

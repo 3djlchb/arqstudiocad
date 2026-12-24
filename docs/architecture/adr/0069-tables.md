@@ -721,6 +721,37 @@ With them come texts in quotes, `&`, comparisons and percentages.
 - **Cost:** a table with no formulas takes the time it took. With 2,000 in
   10,000 cells, a change takes about 1.8 times as long.
 
+**Settled in delivery 7b:**
+
+- **What it brings:** Subtotals and Total Row, the large buttons of the Data
+  group. Total Row stays pressed while the table has one, and a click on it
+  then takes it out.
+- **They are ordinary formulas**, `=SUM(C3:C4)`, with no mark of ours. A row
+  is one of totals when each of its formulas is a single function of cells
+  over it in their own column, and its other cells are texts. So those of a
+  drawing from elsewhere are known too, and those the user writes by hand.
+  The last row is the total when it adds up more than its own group.
+- **The grand total** adds up the data and not the subtotals, so an average
+  or a count of all is right.
+- **Rows put in a group** are added to its totals: those beside its first or
+  last row, or over its subtotal. They look as the data, not as the total.
+  Rows taken out leave the totals, and a total with none left goes too.
+- **Sorting** leaves the total at the end. Rows with subtotals between them
+  are not sorted: the message says to remove those first.
+- **A row with no name** in the column that groups is of the one over it.
+  Sorted first, those rows go at the end, in no group and in the total.
+- **The dialog** proposes the last two columns with numbers, or what the
+  table's subtotals are now. The names go in the column that groups; the
+  total row's, in the first column.
+- **How many there are** does not take the format of what it counts: 5, and
+  not S/ 5.00.
+- **In a table made from the blocks**, Total Row is its configuration's, and
+  Subtotals opens that window: its rows follow the drawing.
+- **A limit:** cells merged down cannot be grouped, and a grand total of more
+  groups than one formula can name is refused.
+- **Cost:** knowing the totals takes 0.1 ms in a table of 20,000 cells with
+  none, and 2 ms with 100 subtotals, at each selection.
+
 ### D8 — Excel and CSV
 
 - **In:** a table is made from a sheet, or a range of it, of an `.xlsx`,

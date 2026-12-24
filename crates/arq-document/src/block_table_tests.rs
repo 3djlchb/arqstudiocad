@@ -1324,3 +1324,30 @@ fn formulas_of_the_user_follow_the_rows_and_the_amounts_of_the_blocks() {
     let cell = doc.table_cell(id, row, 0).unwrap();
     assert!(cell.text.starts_with("=A"), "{}", cell.text);
 }
+
+#[test]
+fn its_total_is_put_in_and_taken_out_by_its_configuration() {
+    let mut doc = drawing();
+    let id = add(&mut doc, budget());
+    let totals = doc.table_totals(id).unwrap();
+    assert_eq!(totals.total, Some(row_of(&doc, id, "Total")));
+    assert!(!totals.subtotals.is_empty());
+    let label = || TableEdit::TotalRow(Some("Mine".to_owned()));
+    assert!(!doc.edit_table(id, &label()).unwrap());
+    let rows = doc.table(id).unwrap().rows.len();
+    assert!(doc.edit_table(id, &TableEdit::TotalRow(None)).unwrap());
+    assert!(!doc.block_table(id).unwrap().total);
+    assert_eq!(doc.table_totals(id).unwrap().total, None);
+    assert!(doc.edit_table(id, &label()).unwrap());
+    assert_eq!(doc.table(id).unwrap().rows.len(), rows);
+    assert_eq!(doc.table_totals(id).unwrap(), totals, "in its own words");
+    let sub = TableEdit::Subtotals(None);
+    let error = doc.edit_table(id, &sub).unwrap_err().to_string();
+    assert!(error.contains("blocks"), "{error}");
+    // With no amounts there is nothing to add up.
+    let mut config = doc.block_table(id).unwrap();
+    config.columns.retain(|c| c.field != BlockField::Amount);
+    doc.set_block_table(id, &config).unwrap();
+    let error = doc.edit_table(id, &label()).unwrap_err().to_string();
+    assert!(error.contains("no numbers"), "{error}");
+}

@@ -115,6 +115,7 @@ mod table_made;
 mod table_props;
 mod table_scale;
 mod table_style_verify;
+mod table_totals;
 mod tables;
 #[cfg(test)]
 mod test_dxf;
@@ -206,6 +207,7 @@ pub use table_format::{CellBorders, CellFormat};
 pub use table_lists::CellList;
 pub use table_made::{RowKind, SampleCell, SampleRow, TableSample, TableSpec, TableWindow};
 pub use table_props::{CellLocks, CellsLook};
+pub use table_totals::{Subtotals, TotalRows};
 pub use text_layout::text_strokes;
 pub use text_list::{ListItem, TextList};
 pub use text_styles::{MAX_OBLIQUE, STANDARD, TextStyle, WIDTH_FACTOR_RANGE};

@@ -140,6 +140,8 @@ def tool_labels() -> dict[str, str]:
         "table:thousands": tr("Thousands Separator"),
         "table:more_decimals": tr("Increase Decimals"),
         "table:fewer_decimals": tr("Decrease Decimals"),
+        "table:subtotals": tr("Subtotals"),
+        "table:total_row": tr("Total Row"),
         "table:sort_up": tr("Sort Smallest to Largest"),
         "table:sort_down": tr("Sort Largest to Smallest"),
         "table:fill_down": tr("Fill Down"),
@@ -215,8 +217,16 @@ def refusal(reason: str) -> str:
         "fit the merged ones": tr(
             "The copied cells do not fit the merged ones: unmerge those first."
         ),
-        "merged down": tr("Rows with cells merged down cannot be sorted: unmerge them first."),
+        "merged down cannot be sorted": tr(
+            "Rows with cells merged down cannot be sorted: unmerge them first."
+        ),
         "no numbers to add up": tr("There are no numbers here to add up."),
+        "no column was chosen": tr("Choose at least one column to add up."),
+        "too many groups": tr("There are too many groups to add them all up."),
+        "merged down cannot be grouped": tr(
+            "Rows with cells merged down cannot have subtotals: unmerge them first."
+        ),
+        "rows with subtotals": tr("Remove the subtotals to sort these rows."),
         "name too many cells": tr("The formulas of this table name too many cells."),
         "rows with fields": tr("Rows with a field cannot be sorted."),
         "format of a cell is locked": tr("The format of one of the cells is locked."),
@@ -299,6 +309,7 @@ class TableTools(QObject):
             *self._FLOWS,
             *(f"across_{over}" for over in self._OVER),
             "thousands",
+            "total_row",
             "format_painter",
             "bullets",
             "numbering",
@@ -319,6 +330,8 @@ class TableTools(QObject):
             "cut": self._cut,
             "copy": self._copy,
             "format_painter": self._format_painter,
+            "subtotals": self._subtotals,
+            "total_row": self._total_row,
             "sort_up": partial(self._sort, False),
             "sort_down": partial(self._sort, True),
             "fill_down": self._fill_down,
@@ -443,6 +456,7 @@ class TableTools(QObject):
         self.number = None if held is None else held.number
         commas = self.number is not None and self.number.thousands
         self.actions["table:thousands"].setChecked(commas)
+        self.actions["table:total_row"].setChecked(self._has_total())
         self._text_height = None if held is None else held.height
         if held is not None:
             for tool, color in zip(COLOR_TOOLS, (held.color, held.fill), strict=True):
@@ -1019,6 +1033,60 @@ class TableTools(QObject):
         proposed = cells.document.table_numbers_beside(table, *box[:2])
         name = function_names()[function.upper()]
         cells.propose(f"={name}(", proposed)
+
+    def _has_total(self) -> bool:
+        cells = self._cells
+        # None is held once the table is erased.
+        if cells is None or cells.table is None or cells.held() is None:
+            return False
+        return cells.document.table_totals(cells.table)[1] is not None
+
+    def _total_row(self) -> None:
+        """The table's last row, its totals: put in, or taken out."""
+        cells = self._cells
+        if cells is None or cells.table is None:
+            return
+        label = None
+        if not self._has_total():
+            groups = cells.document.table_totals(cells.table)[0]
+            label = tr("Grand Total") if groups else tr("Total")
+        self._change(lambda d, table: d.set_table_total(table, label))
+
+    def _subtotals(self) -> None:
+        """Asks for the table's subtotals; those of one made from the blocks
+        are of its configuration."""
+        cells, box = self._cells, self._box()
+        if cells is None or box is None or not cells.available():
+            return
+        cells.finish()
+        table = cells.table
+        if table is None:
+            return
+        if cells.from_blocks():
+            self.configure.emit(table)
+            return
+        # Its module is read when it is first opened, not at start-up.
+        from arqstudiocad.ui import subtotals_dialog
+
+        choice = subtotals_dialog.ask_subtotals(cells.document, table, box[1], self._window)
+        if choice == "remove":
+            self._change(lambda d, table: d.remove_table_subtotals(table))
+        elif choice is not None:
+            # Each group's name takes the place of the braces.
+            label = tr("Total {name}")
+            total = tr("Grand Total") if choice.total else None
+            self._change(
+                lambda d, table: d.set_table_subtotals(
+                    table,
+                    choice.by,
+                    choice.function,
+                    choice.columns,
+                    label,
+                    sort=choice.sort,
+                    total=total,
+                )
+            )
+        cells.focus()
 
     def _sort(self, descending: bool) -> None:
         self.format(lambda d, table, box: d.sort_table_rows(table, box, descending))
