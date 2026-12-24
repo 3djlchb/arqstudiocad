@@ -10,9 +10,10 @@ use std::collections::BTreeMap;
 use arq_document::{
     AngularDimensionSpec, BlockData, BlockDefinition, BlockObjects, BlockTable, BlockTableSpec,
     BoundaryKind, ChainedDimensionSpec, ChangeSet, ClashChoice, Color, Combined, Currencies,
-    DimensionProperty, DimensionSpec, Document, DocumentError, Entity, EntityId, Extruded, LayerId,
-    LinetypeDefinition, MarkWith, MatchSettings, PlanGeometry, PolylineStyle, RadialDimensionSpec,
-    Regions, Revolved, TableEdit, TableSpec, Units, ValueChange, ValueList,
+    DimensionProperty, DimensionSpec, Document, DocumentError, Entity, EntityId, Extruded,
+    FoundArea, HatchLook, LayerId, LinetypeDefinition, MarkWith, MatchSettings, PlanGeometry,
+    PolylineStyle, RadialDimensionSpec, Regions, Revolved, TableEdit, TableSpec, Units,
+    ValueChange, ValueList,
 };
 use arq_geometry::{
     Arc, Chain, Circle, CrossingArea, Ellipse, Geometry2, GeometryError, JoinPath, Line, Point2,
@@ -1152,6 +1153,17 @@ impl CadDocument {
         let ((made, rejected), changes) =
             self.transact("BOUNDARY", |doc| Ok(doc.make_object_boundaries(ids, kind)?))?;
         Ok((made, rejected, changes))
+    }
+
+    /// HATCH (ADR 0070 D4): `areas` filled as `look` says, all one hatch or
+    /// one each when `separate`; one undo step.
+    pub fn add_hatches(
+        &mut self,
+        areas: &[FoundArea],
+        look: &HatchLook,
+        separate: bool,
+    ) -> CadResult<(Vec<EntityId>, ChangeSet)> {
+        self.transact("HATCH", |doc| Ok(doc.add_hatches(areas, look, separate)?))
     }
 
     /// Sets DELOBJ: whether REGION and EXTRUDE erase the objects they are

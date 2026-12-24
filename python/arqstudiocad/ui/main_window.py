@@ -265,6 +265,7 @@ _log = logging.getLogger(__name__)
 LANGUAGE_SETTING = "language"
 
 if TYPE_CHECKING:
+    from arqstudiocad.hatch_patterns import HatchPattern
     from arqstudiocad.pattern_drafts import PatternDraft
     from arqstudiocad.pattern_library import PatternLibrary
     from arqstudiocad.value_library import ValueLibrary
@@ -531,6 +532,7 @@ class MainWindow(QMainWindow):
                 self._show_start_page_command,
                 self.write_table_cell,
                 self.show_hatch_patterns,
+                self.own_hatch_patterns,
             )
         )
         self.worker = worker if worker is not None else QtWorker(self)
@@ -1099,8 +1101,9 @@ class MainWindow(QMainWindow):
         self._point_menu.addSeparator()
         for name in ("DIVIDE", "MEASURE"):
             self._point_menu.addAction(self.command_actions[name])
-        # AutoCAD's Draw > Boundary and Region, after the points (ADR 0066
-        # D4, D5).
+        # AutoCAD's Draw > Hatch, Boundary and Region, after the points (ADR
+        # 0070 D4, ADR 0066 D4, D5).
+        self._draw_menu.addAction(self.command_actions["HATCH"])
         self._draw_menu.addAction(self.command_actions["BOUNDARY"])
         self._draw_menu.addAction(self.command_actions["REGION"])
         # AutoCAD's Draw > Table (ADR 0069 D3).
@@ -2222,20 +2225,34 @@ class MainWindow(QMainWindow):
                 CommandMessage(tr("Your library of lists was not saved: {reason}", reason=error))
             )
 
-    def show_hatch_patterns(self, draft: "PatternDraft | None" = None) -> "PatternDraft | bool":
+    def _pattern_library(self) -> "PatternLibrary":
+        """The user's patterns as their file has them now: another window of
+        the application may have changed them."""
+        # Not at start-up: it comes with its first use.
+        from arqstudiocad import pattern_library
+
+        if self._patterns_file is not None:
+            self._own_patterns = pattern_library.load(self._patterns_file)
+        self._own_patterns = self._own_patterns or pattern_library.PatternLibrary()
+        return self._own_patterns
+
+    def own_hatch_patterns(self) -> "list[HatchPattern]":
+        """The hatch patterns the user keeps."""
+        return list(self._pattern_library().patterns)
+
+    def show_hatch_patterns(
+        self, draft: "PatternDraft | None" = None
+    ) -> "PatternDraft | HatchPattern | bool":
         """HATCHPATTERNS: the Hatch Patterns manager, modal, over whatever
         dialog opens it, going on with ``draft``; one is returned to pick in
-        the drawing. The user's patterns are read as their file has them
-        now: another window of the application may have changed them."""
+        the drawing, or a pattern to hatch with it."""
         # Not at start-up: the manager's modules come with its first use.
         from arqstudiocad import pattern_library
         from arqstudiocad.hatch_patterns import HatchPattern, bundled_patterns, drawing_patterns
         from arqstudiocad.ui.hatch_patterns_dialog import HatchPatternsDialog
 
         file = self._patterns_file
-        if file is not None:
-            self._own_patterns = pattern_library.load(file)
-        library = self._own_patterns = self._own_patterns or pattern_library.PatternLibrary()
+        library = self._pattern_library()
 
         def keep(patterns: list[HatchPattern]) -> None:
             changed = replace(library, patterns=patterns)
@@ -2254,7 +2271,7 @@ class MainWindow(QMainWindow):
             draft,
         )
         dialog.exec()
-        return dialog.picking or True
+        return dialog.picking or dialog.hatching or True
 
     def show_drafting_settings(self, tab: str = "object_snap") -> bool:
         """DSETTINGS, or a snap menu's settings item: the window, modal, at

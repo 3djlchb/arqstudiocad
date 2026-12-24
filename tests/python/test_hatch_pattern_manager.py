@@ -311,7 +311,7 @@ def test_only_the_users_can_be_changed(dialog: HatchPatternsDialog) -> None:
     assert not dialog.rename_button.isEnabled()
     assert dialog.fact["uses"].text() == "Hatches with it: 3"
     # What comes with a later delivery is there, not enabled.
-    assert not dialog.hatch_button.isEnabled() and dialog.hatch_button.toolTip()
+    assert not dialog.hatch_button.isEnabled(), "no drawing to hatch in"
 
 
 def test_it_turns_by_any_angle(dialog: HatchPatternsDialog) -> None:

@@ -33,6 +33,7 @@ use arq_kernel::Wireframe;
 use crate::document::Document;
 use crate::entities::EntityStyle;
 use crate::entity::{Color, EntityId};
+use crate::hatch_made::background_transparency_of;
 use crate::hatch_shapes::{
     background_of, colors_of, families_of, gradient_of, islands_of, keep_upright, loops_of,
 };
@@ -1338,23 +1339,29 @@ impl<'a> Painter<'a> {
             }
         }
         let area = Shared::new(area);
-        let mut push = |shape, color| {
-            out.push(DrawItem {
-                shape,
-                color,
-                linetype: None,
-                run: None,
-            });
+        let item = |shape, color| DrawItem {
+            shape,
+            color,
+            linetype: None,
+            run: None,
         };
         if !shaded && !solid {
             // Under its pattern, in a color of its own.
             if let Some(background) = background_of(h) {
-                push(Shape::Fill(area.clone()), resolved(background));
+                let mut fill = item(Shape::Fill(area.clone()), resolved(background));
+                // As transparent as it says, when it is apart from the lines.
+                fill.linetype = background_transparency_of(h).map(|transparency| {
+                    Shared::new(LineStyle {
+                        transparency,
+                        ..self.resolve_linetype(e, layer, ctx)
+                    })
+                });
+                out.push(fill);
             }
-            push(
+            out.push(item(
                 Shape::Pattern(Shared::new(HatchPattern { area, lines })),
                 color,
-            );
+            ));
             return;
         }
         let colors = colors_of(h).filter(|_| shaded);
@@ -1364,10 +1371,11 @@ impl<'a> Painter<'a> {
                 colors: colors.map(resolved),
             })
         });
-        match gradient {
-            Some(fill) => push(Shape::Gradient(Shared::new(fill)), color),
-            None => push(Shape::Fill(area), color),
-        }
+        let shape = match gradient {
+            Some(fill) => Shape::Gradient(Shared::new(fill)),
+            None => Shape::Fill(area),
+        };
+        out.push(item(shape, color));
     }
 
     /// Draws the pieces the codec breaks `e` into, or its box if none.

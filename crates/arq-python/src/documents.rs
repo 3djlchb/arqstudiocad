@@ -32,7 +32,9 @@ use crate::block_tables::CadBlockTable;
 use crate::changes::{CadChangeSet, CadGroup};
 use crate::errors::IntoPy;
 use crate::grid_snap::CadGridSnap;
-use crate::hatching::{PyPattern, pattern_to_py};
+use crate::hatching::{
+    CadAreaFinder, CadHatchArea, PyPattern, islands_from_py, pattern_from_py, pattern_to_py,
+};
 use crate::info::{
     CadBlockData, CadBlockInfo, CadCellClip, CadCellSums, CadCellsLook, CadCurrency, CadDimension,
     CadEntityInfo, CadLayerInfo, CadNumberFormat, CadSolidMeasures, CadTableCell, CadTableGrid,
@@ -325,6 +327,14 @@ fn save(
 
 /// What `extrude` and `revolve` give back: the solids made, the entities
 /// left with why, and what changed.
+fn area_search(islands: &str, texts: bool, gap: f64) -> PyResult<arq_core::AreaSearch> {
+    Ok(arq_core::AreaSearch {
+        islands: islands_from_py(islands)?,
+        texts,
+        gap,
+    })
+}
+
 /// A chord of an object: its ends, and whether it is a piece of a curve.
 type PyChord = ((f64, f64), (f64, f64), bool);
 type Extrusions = (Vec<EntityId>, Vec<(EntityId, &'static str)>, CadChangeSet);
@@ -1026,6 +1036,106 @@ impl CadDocument {
         let (made, rejected, changes) =
             self.edit(|cad| cad.make_object_boundaries(&entity_ids, kind))?;
         Ok((made, rejected, CadChangeSet(changes)))
+    }
+
+    /// What finds the area HATCH fills around a point among `entity_ids`
+    /// (ADR 0070 D4): with which `islands` ("normal", "outer" or "ignore"),
+    /// whether `texts` are left clear, and the widest `gap` closed.
+    fn hatch_area_finder(
+        &self,
+        entity_ids: Vec<EntityId>,
+        islands: &str,
+        texts: bool,
+        gap: f64,
+    ) -> PyResult<CadAreaFinder> {
+        let search = area_search(islands, texts, gap)?;
+        self.read(|cad| cad.document().area_finder(&entity_ids, search))?
+            .py()
+            .map(CadAreaFinder)
+    }
+
+    /// The areas `entity_ids` close, each alone or chained end to end, those
+    /// inside another its islands; and the objects that close none.
+    fn hatch_areas_of(
+        &self,
+        entity_ids: Vec<EntityId>,
+        islands: &str,
+        texts: bool,
+        gap: f64,
+    ) -> PyResult<(Vec<CadHatchArea>, Vec<EntityId>)> {
+        let search = area_search(islands, texts, gap)?;
+        let (areas, rejected) = self
+            .read(|cad| cad.document().areas_of(&entity_ids, search))?
+            .py()?;
+        Ok((areas.into_iter().map(CadHatchArea).collect(), rejected))
+    }
+
+    /// HATCH: `areas` filled with a `pattern`, `scale` times as large and
+    /// turned by `angle` (radians), with lines `spacing` apart, crossed when
+    /// `double`, or with a `gradient` (its name, its two colors and whether
+    /// it is centered); without any, a solid. The pattern starts at
+    /// `origin`, over `background`, a color and its own transparency. The
+    /// color, layer and transparency are the current ones unless given. All
+    /// one hatch, or one each when `separate`; one undo step.
+    #[pyo3(signature = (
+        areas, *, pattern = None, spacing = None, double = false, gradient = None,
+        angle = 0.0, scale = 1.0, islands = "normal", origin = None, background = None,
+        color = None, layer = None, transparency = None, separate = false
+    ))]
+    #[allow(clippy::too_many_arguments, clippy::needless_pass_by_value)]
+    fn add_hatches(
+        &self,
+        areas: Vec<PyRef<'_, CadHatchArea>>,
+        pattern: Option<PyPattern>,
+        spacing: Option<f64>,
+        double: bool,
+        gradient: Option<(String, CadColor, CadColor, bool)>,
+        angle: f64,
+        scale: f64,
+        islands: &str,
+        origin: Option<PyPoint>,
+        background: Option<(CadColor, Option<u8>)>,
+        color: Option<CadColor>,
+        layer: Option<String>,
+        transparency: Option<u8>,
+        separate: bool,
+    ) -> PyResult<(Vec<EntityId>, CadChangeSet)> {
+        let fill = match (pattern, spacing, gradient) {
+            (None, None, None) => arq_core::HatchFill::Solid,
+            (Some(pattern), None, None) => arq_core::HatchFill::Pattern {
+                definition: pattern_from_py(pattern).py()?,
+                angle,
+                scale,
+            },
+            (None, Some(spacing), None) => arq_core::HatchFill::Lines {
+                angle,
+                spacing,
+                double,
+            },
+            (None, None, Some((name, first, second, centered))) => {
+                arq_core::HatchFill::gradient(&name, [first.0, second.0], angle, centered)
+                    .ok_or_else(|| {
+                        pyo3::exceptions::PyValueError::new_err(format!("no gradient {name:?}"))
+                    })?
+            }
+            _ => {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    "a pattern, a spacing or a gradient: only one of them",
+                ));
+            }
+        };
+        let look = arq_core::HatchLook {
+            fill,
+            islands: islands_from_py(islands)?,
+            origin: origin.map_or(arq_geometry::Point2::ORIGIN, |p| p.0),
+            background: background.map(|(color, own)| (color.0, own)),
+            color: color.map(|c| c.0),
+            layer,
+            transparency,
+        };
+        let areas: Vec<_> = areas.iter().map(|area| area.0.clone()).collect();
+        let (made, changes) = self.edit(|cad| cad.add_hatches(&areas, &look, separate))?;
+        Ok((made, CadChangeSet(changes)))
     }
 
     /// Draws a POINT at `at` `(x, y, z)` on the current layer (POINT).

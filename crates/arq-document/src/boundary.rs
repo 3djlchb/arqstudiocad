@@ -163,7 +163,7 @@ fn pieces(runs: &[Run]) -> Vec<ProfilePiece> {
 }
 
 /// A loop's vertices, each with the bulge of the run leaving it.
-fn vertices(runs: &[Run]) -> Vec<(Point2, f64)> {
+pub(crate) fn vertices(runs: &[Run]) -> Vec<(Point2, f64)> {
     runs.iter()
         .map(|r| {
             let bulge = match r.curve {
@@ -180,21 +180,30 @@ fn vertices(runs: &[Run]) -> Vec<(Point2, f64)> {
 
 /// Whether two loops run through the same corners, from any start, either
 /// way round.
-fn same_loop(a: &[Run], b: &[Run]) -> bool {
+pub(crate) fn same_loop(a: &[Run], b: &[Run]) -> bool {
+    let corners = |runs: &[Run]| runs.iter().map(Run::start).collect::<Vec<_>>();
+    same_corners(&corners(a), corners(b))
+}
+
+/// [`same_loop`], of outlines as their vertices with their bulges.
+pub(crate) fn same_outline(a: &[(Point2, f64)], b: &[(Point2, f64)]) -> bool {
+    let corners = |v: &[(Point2, f64)]| v.iter().map(|&(p, _)| p).collect::<Vec<_>>();
+    same_corners(&corners(a), corners(b))
+}
+
+fn same_corners(a: &[Point2], mut b: Vec<Point2>) -> bool {
     let tol = Tolerance::DEFAULT;
-    if a.len() != b.len() {
+    let n = a.len();
+    if n != b.len() {
         return false;
     }
-    let corners = |runs: &[Run]| runs.iter().map(Run::start).collect::<Vec<_>>();
-    let (ca, mut cb) = (corners(a), corners(b));
-    let n = ca.len();
     for _ in 0..2 {
         for shift in 0..n {
-            if (0..n).all(|k| ca[k].approx_eq(cb[(k + shift) % n], tol)) {
+            if (0..n).all(|k| a[k].approx_eq(b[(k + shift) % n], tol)) {
                 return true;
             }
         }
-        cb.reverse();
+        b.reverse();
     }
     false
 }

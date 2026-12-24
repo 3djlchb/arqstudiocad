@@ -8,6 +8,11 @@
   "-BOUNDARY": [
     "-CONTORNO"
   ],
+  "-HATCH": [
+    "-SOMBREA",
+    "-SOMBREADO",
+    "-SB"
+  ],
   "-PURGE": [
     "-LIMPIA"
   ],
@@ -174,6 +179,11 @@
   ],
   "GRID": [
     "REJILLA"
+  ],
+  "HATCH": [
+    "SOMBREA",
+    "SOMBREADO",
+    "SB"
   ],
   "HATCHPATTERNS": [
     "PATRONES",
