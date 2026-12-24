@@ -631,7 +631,7 @@ CAD = Discipline(
                 RibbonGroup(
                     "draw",
                     lambda: tr("Draw"),
-                    ("LINE", "PLINE", "CIRCLE", "ARC", "RECTANG", "ELLIPSE", "HATCH", "SPLINE"),
+                    ("LINE", "PLINE", "CIRCLE", "ARC", "RECTANG", "ELLIPSE", "SPLINE", "HATCH"),
                     large=frozenset({"LINE", "PLINE", "CIRCLE", "ARC"}),
                     dropdowns=(
                         DropDown("CIRCLE", ("CIRCLE", "CIRCLE 2P", "CIRCLE 3P")),
@@ -1080,7 +1080,7 @@ CAD = Discipline(
         # 2026-12-24. What associates it with its boundary comes with that
         # (delivery 6).
         RibbonTab(
-            "hatch",
+            HATCHING,
             lambda: tr("Hatch"),
             (
                 RibbonGroup(

@@ -316,8 +316,12 @@ def test_a_scale_is_offered_when_the_pattern_would_not_be_told() -> None:
     assert h.messages()[-1] == "At this scale no line of the pattern falls in the area."
     h.run("N")
     assert len(hatches(document)) == 2, "as it was typed"
-    # A floor is the size it is, however large the room.
+    # A floor is the size it is: no other is offered, however large the room.
     h.run("HATCH", "P", "PISO", "0.01", "0", "100,100", "")
+    assert h.prompts()[-1] == "Use scale 1? [Yes(Y)/No(N)] <Y>:"
+    h.run("")
+    assert h.messages()[-1] == "HATCH created 1 hatch"
+    h.run("HATCH", "100,100", "")
     assert h.messages()[-1] == "HATCH created 1 hatch"
 
 

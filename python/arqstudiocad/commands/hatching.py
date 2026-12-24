@@ -44,16 +44,28 @@ def gradient(ctx: CommandContext) -> CommandScript:
     yield from run(ctx)
 
 
+def patterns_going_on(draft: "PatternDraft") -> Command:
+    """HATCHPATTERNS from where its manager was left to pick in the drawing,
+    opened from the Hatch tab."""
+    return Command("HATCHPATTERNS", lambda ctx: _manager(ctx, draft), repeat=False)
+
+
 def hatch_patterns(ctx: CommandContext) -> CommandScript:
     """HATCHPATTERNS: the Hatch Patterns manager (ADR 0070 D2), with or
     without a drawing: the user's patterns are for all of them. It closes to
     pick the objects or the tile of a pattern made from the drawing, and
     opens again with what it had; or to hatch with the pattern chosen."""
+    yield from _manager(ctx, None)
+
+
+def _manager(ctx: CommandContext, draft: "PatternDraft | None") -> CommandScript:
     from arqstudiocad.hatch_patterns import HatchPattern
 
-    draft: PatternDraft | None = None
+    # What was left to be picked, or the manager.
+    answer: PatternDraft | HatchPattern | bool | None = draft
     while True:
-        answer = False if ctx.ui is None else ctx.ui.show_hatch_patterns(draft)
+        if answer is None:
+            answer = False if ctx.ui is None else ctx.ui.show_hatch_patterns(draft)
         if answer is False:
             raise CommandCancelledError(tr("The Hatch Patterns manager is not available here."))
         if answer is True:
@@ -68,6 +80,7 @@ def hatch_patterns(ctx: CommandContext) -> CommandScript:
             draft = yield from _pick_objects(ctx, document, answer)
         else:
             draft = yield from _mark_tile(ctx, document, answer)
+        answer = None
 
 
 def _pick_objects(

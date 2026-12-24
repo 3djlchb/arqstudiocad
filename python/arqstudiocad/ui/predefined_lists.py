@@ -125,6 +125,18 @@ def predefined_lists() -> tuple[ListGroup, ...]:
             tr("Table Editor"),
             one("ribbon.number_format", tr("Number format"), FIXED, _number_formats),
         ),
+        on(
+            tr("Hatch"),
+            one("ribbon.hatch_color", tr("Color"), RECENT, _hatch_colors, samples=True),
+            one(
+                "ribbon.hatch_second_color",
+                tr("Background or second color"),
+                RECENT,
+                _hatch_backgrounds,
+                samples=True,
+            ),
+            one("ribbon.hatch_layer", tr("Layer"), DRAWING, _hatch_layers, samples=True),
+        ),
         ListGroup(
             tr("Properties palette"),
             PALETTES,
@@ -321,6 +333,20 @@ def _colors(_document: CadDocument) -> list[Row]:
     ]
     rows += [(color_name(color), swatch(color)) for color in quick_color_choices()]
     return [*rows, (tr("More colors…"), None)]
+
+
+def _hatch_colors(document: CadDocument) -> list[Row]:
+    return [(tr("Current color"), swatch(document.current_color)), *_colors(document)]
+
+
+def _hatch_backgrounds(_document: CadDocument) -> list[Row]:
+    rows: list[Row] = [(color_name(color), swatch(color)) for color in quick_color_choices()]
+    return [(tr("None"), None), *rows, (tr("More colors…"), None)]
+
+
+def _hatch_layers(document: CadDocument) -> list[Row]:
+    layers = document.get_layers(count_objects=False)
+    return [(tr("Current layer"), None), *((layer.name, swatch(layer.color)) for layer in layers)]
 
 
 def _weight_name(value: str) -> str:

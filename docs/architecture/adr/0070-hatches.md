@@ -183,7 +183,7 @@ default; the boundary keeps the snaps it has today.
   current dimension style: the drawing's scale is that of its texts.
 - **When it is not told at its scale,** because its lines are so close that
   it looks solid or none of them falls in the area, a round scale that fits
-  is offered. One of real sizes is never offered another.
+  is offered. One of real sizes is only offered the real one.
 - **What is out of the view counts:** the area is looked for in the view, as
   AutoCAD does, then farther; and a column inside it that is not seen is an
   island too.

@@ -80,7 +80,7 @@ import os
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Literal, NamedTuple
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from PySide6.QtCore import (
     QEvent,
@@ -219,6 +219,9 @@ from arqstudiocad.ui.view_turn import (
 )
 from arqstudiocad.ui.viewport_menus import bracket_words
 from arqstudiocad.ui.world_axes import world_axes_overlay
+
+if TYPE_CHECKING:
+    from arqstudiocad.ui.hatch_preview import HatchPreview
 
 #: LWDEFAULT at first: the width of a lineweight ``Default``, in millimetres
 #: (ADR 0047 D2).
@@ -663,6 +666,8 @@ class Viewport(QWidget):
         self._turn_timer.timeout.connect(self._turn_step)
         #: The cells of a table selected, and the one written (ADR 0069 D4).
         self.cells = TableCells(self, document, self.view)
+        #: The hatch being made, shown before it is (ADR 0070 D4).
+        self.hatching: HatchPreview | None = None
         #: Whether the pointer is being dragged over the cells of a table.
         self._cell_drag = False
         self.cells.pan = self._pan_pixels
@@ -1934,6 +1939,8 @@ class Viewport(QWidget):
         self._pending = None
         self._set_hover(None)
         self._move_crosshair(None)
+        if self.hatching is not None:
+            self.hatching.aim(None)
 
     # The crosshair (ADR 0029 D6)
 
@@ -2259,14 +2266,16 @@ class Viewport(QWidget):
         # Object snaps still find what is under the cursor itself.
         settings = self._grid_snap
         snap_type = self.drafting.snap_type if self.drafting is not None else "grid"
-        snapping = settings.snap and self.drafting is not None
+        # A point inside an area is any in it: nothing takes it elsewhere.
+        free = self.hatching is not None and self.hatching.free
+        snapping = settings.snap and self.drafting is not None and not free
         cursor = snap_point(world, settings) if snapping and snap_type == "grid" else world
         step = (
             polar_step(settings, self.drafting.polar_distance)
             if snapping and snap_type == "polar" and self.drafting is not None
             else None
         )
-        snaps = self.drafting.active_snaps() if self.drafting is not None else ()
+        snaps = self.drafting.active_snaps() if self.drafting is not None and not free else ()
         # Extension and Parallel are tracking's, not the core's.
         point_snaps = [k for k in snaps if k not in TRACKING_SNAPS]
         aperture = pixels * self.devicePixelRatioF() / self.view.scale
@@ -2281,7 +2290,7 @@ class Viewport(QWidget):
         self._watch(world, aperture, found, switches)
         polar = (
             self.drafting.polar_settings
-            if self.drafting is not None and self.drafting.polar
+            if self.drafting is not None and self.drafting.polar and not free
             else None
         )
         tracked = self._track(cursor, aperture, switches, polar, step) if found is None else None
@@ -2316,6 +2325,8 @@ class Viewport(QWidget):
             self._target, self._snap, self._tracked = target, found, tracked
             self._snapped = snapped
             self.update()
+        if self.hatching is not None:
+            self.hatching.aim(target)
 
     def _keep_cycle(
         self,
@@ -2527,6 +2538,8 @@ class Viewport(QWidget):
         else:
             out = Overlay()
         text = rgba(self.palette().text().color())
+        if self.hatching is not None:
+            self.hatching.draw(self, out)
         if self._selected:
             self._outline_strokes(out, self._selected, rgba(SELECTED), 2.0)
         if self._hover is not None:

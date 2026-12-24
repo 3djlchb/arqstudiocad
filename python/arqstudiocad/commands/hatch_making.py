@@ -65,7 +65,9 @@ class HatchMaking:
         self.cost = 0.0
         self._before: list[tuple[tuple[Pick, ...], tuple[Point, ...]]] = []
         self._finders: dict[tuple[object, ...], CadAreaFinder] = {}
-        self._areas: tuple[object, list[CadHatchArea]] | None = None
+        self._areas: tuple[object, tuple[CadHatchArea, ...]] | None = None
+        self._hovered: tuple[object, tuple[CadHatchArea, ...]] | None = None
+        self._shown: tuple[object, object, tuple[CadHatchArea, ...]] | None = None
 
     def changed(self) -> None:
         """Tells those that show it."""
@@ -95,26 +97,37 @@ class HatchMaking:
         area = finder.at(pick.point)
         return ([] if area is None else [area]), []
 
-    def areas(self) -> list[CadHatchArea]:
+    def areas(self) -> Sequence[CadHatchArea]:
         """All of them, what two picks fill counted once, with the islands
         filled too."""
         key = (self.picks, self.filled, self._how())
         if self._areas is None or self._areas[0] != key:
             found = [area for pick in self.picks for area in self.found(pick)[0]]
-            self._areas = key, self._whole(distinct_hatch_areas(found))
-        return list(self._areas[1])
+            self._areas = key, tuple(self._whole(distinct_hatch_areas(found)))
+        return self._areas[1]
 
     def _whole(self, areas: list[CadHatchArea]) -> list[CadHatchArea]:
         if not self.filled or not areas:
             return areas
         return distinct_hatch_areas([area.without_islands(self.filled) for area in areas])
 
-    def shown(self) -> list[CadHatchArea]:
-        """Those, and the one under the cursor."""
-        areas = self.areas()
-        if self.under is None:
+    def shown(self) -> Sequence[CadHatchArea]:
+        """Those, and the one under the cursor: the same ones until something
+        changes."""
+        areas, under = self.areas(), self.hovered()
+        if not under:
             return areas
-        return distinct_hatch_areas([*areas, *self._whole([self.under])])
+        if self._shown is None or self._shown[0] is not areas or self._shown[1] is not under:
+            self._shown = areas, under, tuple(distinct_hatch_areas([*areas, *under]))
+        return self._shown[2]
+
+    def hovered(self) -> tuple[CadHatchArea, ...]:
+        """The one under the cursor, with the islands filled too."""
+        key = (self.under, self.filled)
+        if self._hovered is None or self._hovered[0] != key:
+            found = [] if self.under is None else self._whole([self.under])
+            self._hovered = key, tuple(found)
+        return self._hovered[1]
 
     def _set(self, picks: tuple[Pick, ...], filled: tuple[Point, ...]) -> None:
         self._before.append((self.picks, self.filled))
@@ -266,6 +279,15 @@ class HatchMaking:
             yield seen
 
     # How it is
+
+    def totals(self) -> tuple[int, int, float, str]:
+        """How many areas and islands it has, how much is filled, and in what
+        unit: square metres, or square feet."""
+        areas, document = self.areas(), self.document
+        metric = document.is_metric()
+        side = (1000.0 if metric else 304.8) / document.millimetres_per_unit()
+        size = sum(area.size for area in areas) / side**2
+        return len(areas), sum(area.islands for area in areas), size, "m²" if metric else "ft²"
 
     def look(self, areas: Sequence[CadHatchArea]) -> CadHatchLook:
         """What ``areas`` are filled with."""

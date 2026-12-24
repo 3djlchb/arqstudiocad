@@ -22,7 +22,7 @@ from arqstudiocad.commands import (
 )
 from arqstudiocad.commands.hatch_making import HatchMaking, Mode
 from arqstudiocad.commands.modify import select_objects
-from arqstudiocad.core import CadColor, CadDocument, CadHatchArea, Point
+from arqstudiocad.core import CadColor, CadDocument, Point
 from arqstudiocad.hatch_patterns import HatchPattern, bundled_patterns, drawing_patterns
 from arqstudiocad.hatch_settings import GRADIENTS, MOST_TRANSPARENCY, Corner, HatchSettings
 from arqstudiocad.i18n import tr
@@ -111,7 +111,7 @@ def _picked(ctx: CommandContext, making: HatchMaking) -> Asking[None]:
         elif answer == "U":
             making.undo()
             making.changed()
-            _tell(ctx, making.areas(), document)
+            _tell(ctx, making)
         else:
             making.asking = True
             try:
@@ -122,7 +122,7 @@ def _picked(ctx: CommandContext, making: HatchMaking) -> Asking[None]:
             if answer == "P":
                 ctx.message(_current(settings, document))
             elif answer in ("I", "G") and making.picks:
-                _tell(ctx, making.areas(), document)
+                _tell(ctx, making)
 
 
 def _prompt(ctx: CommandContext, making: HatchMaking) -> Prompt:
@@ -181,19 +181,19 @@ def _pick(ctx: CommandContext, making: HatchMaking, point: Point) -> None:
     elif refused == "filled":
         ctx.message(tr("That area is filled already."))
     else:
-        _tell(ctx, making.areas(), making.document)
+        _tell(ctx, making)
 
 
 def _remove(ctx: CommandContext, making: HatchMaking, point: Point) -> None:
     if making.remove(point):
-        _tell(ctx, making.areas(), making.document)
+        _tell(ctx, making)
     else:
         ctx.message(tr("There is nothing to take out there."))
 
 
 def _one_island(ctx: CommandContext, making: HatchMaking, point: Point) -> None:
     if making.island(point):
-        _tell(ctx, making.areas(), making.document)
+        _tell(ctx, making)
     else:
         ctx.message(tr("There is no island there."))
 
@@ -246,21 +246,19 @@ def _select(ctx: CommandContext, making: HatchMaking) -> Asking[None]:
         else:
             ctx.message(tr("{count} open or unsupported objects rejected.", count=count))
     if making.picks != before:
-        _tell(ctx, making.areas(), document)
+        _tell(ctx, making)
 
 
-def _tell(ctx: CommandContext, areas: Sequence[CadHatchArea], document: CadDocument) -> None:
+def _tell(ctx: CommandContext, making: HatchMaking) -> None:
     """How much is to be filled."""
-    metric = document.is_metric()
-    # A square metre, or a square foot, in drawing units.
-    side = (1000.0 if metric else 304.8) / document.millimetres_per_unit()
+    areas, islands, size, unit = making.totals()
     ctx.message(
         tr(
             "Areas: {areas}. Islands: {islands}. Filled: {size} {unit}.",
-            areas=len(areas),
-            islands=sum(area.islands for area in areas),
-            size=f"{sum(area.size for area in areas) / side**2:.2f}",
-            unit="m²" if metric else "ft²",
+            areas=areas,
+            islands=islands,
+            size=f"{size:.2f}",
+            unit=unit,
         )
     )
 

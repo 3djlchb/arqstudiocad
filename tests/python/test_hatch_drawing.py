@@ -1,10 +1,11 @@
 """A drawing's hatches seen and picked through the Python API (ADR 0070 D3)."""
 
+import math
 from pathlib import Path
 
 import pytest
 
-from arqstudiocad.core import CadApplication, CadDocument, CadView
+from arqstudiocad.core import CadApplication, CadDocument, CadView, gradient_shades
 
 DARK = (33, 40, 48)
 RED = (255, 0, 0)
@@ -64,3 +65,23 @@ def test_a_gradient_goes_from_one_color_to_the_other(tmp_path: Path) -> None:
     for x, red in ((0.5, 242), (5.0, 127), (9.5, 13)):
         assert seen(x) == pytest.approx((red, 255 - red), abs=2)
     assert doc.pick((3.3, 4.5), 0.1) is not None
+
+
+def test_the_shades_of_a_gradient_s_picture() -> None:
+    """Row by row from the top: from the first color, 0, to the second."""
+    wide, high = 40, 20
+
+    def rows(name: str, angle: float = 0.0, centered: bool = True) -> list[bytes]:
+        shades = gradient_shades(name, angle, centered, wide, high)
+        assert shades is not None and len(shades) == wide * high
+        return [shades[at : at + wide] for at in range(0, len(shades), wide)]
+
+    linear = rows("LINEAR")
+    assert set(linear) == {linear[0]} and list(linear[0]) == sorted(linear[0])
+    assert linear[0][0] < 8 and linear[0][-1] > 247
+    up = rows("LINEAR", math.pi / 2)
+    assert [row[0] for row in up] == sorted((row[0] for row in up), reverse=True)
+    middle = rows("SPHERICAL")[high // 2][wide // 2]
+    assert middle > 240 and rows("INVSPHERICAL")[high // 2][wide // 2] == 255 - middle
+    assert rows("SPHERICAL", centered=False) != rows("SPHERICAL")
+    assert gradient_shades("NONE SUCH", 0.0, True, wide, high) is None

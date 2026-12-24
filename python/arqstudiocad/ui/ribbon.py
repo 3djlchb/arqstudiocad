@@ -74,9 +74,9 @@ from arqstudiocad.ui.interface_font import (
 from arqstudiocad.ui.panel_style import toggle_focus_style
 from arqstudiocad.workspaces import (
     CONTROL_PREFIX,
+    HATCHING,
     MENU_PREFIX,
     PANEL_PREFIX,
-    HATCHING,
     TABLE_EDITOR,
     TOOL_PREFIXES,
     Arrangement,
@@ -1092,6 +1092,8 @@ class RibbonGroupWidget(QFrame):
         self._shown: dict[QToolButton, str] = {}
         #: The command buttons with a name of their own on the ribbon.
         self._named: list[tuple[QToolButton, Title]] = []
+        #: The name one of its controls gives it, over its own.
+        self._entitled = ""
         col, row = 0, 0
         #: The places of each row of buttons side by side, by its first one,
         #: and the row being filled.
@@ -1118,6 +1120,10 @@ class RibbonGroupWidget(QFrame):
                     follow(control, lambda c: c.setFixedHeight(large_height(c.fontMetrics())))
                     grid.addWidget(control, 0, col, ROWS, 1)
                     self.controls[name] = control
+                    # What it shows names the group (the Hatch tab's fill).
+                    titled = getattr(control, "titled", None)
+                    if titled is not None:
+                        titled.connect(self._entitle)
                     col += 1
                     continue
                 fix_height(control, ROW_HEIGHT)
@@ -1336,8 +1342,12 @@ class RibbonGroupWidget(QFrame):
                 found += [a for a in menu.items if a not in found]
         return found
 
+    def _entitle(self, title: str) -> None:
+        self._entitled = title
+        self.title.setText(title)
+
     def retranslate(self) -> None:
-        self.title.setText(self.group.title())
+        self.title.setText(self._entitled or self.group.title())
         if self.name_panel is not None:
             self.name_panel.retranslate()
         if self.gear is not None:

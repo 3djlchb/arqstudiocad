@@ -161,6 +161,7 @@ from arqstudiocad.ui.drafting_bar import (
     TransparencySwitch,
 )
 from arqstudiocad.ui.event_bridge import QtEventBridge
+from arqstudiocad.ui.hatch_tools import HatchTools, hatch_controls
 from arqstudiocad.ui.help_popup import describe_all, explain
 from arqstudiocad.ui.history_panel import HistoryPanel
 from arqstudiocad.ui.interface_font import GENERAL, InterfaceFont, dress, section
@@ -248,6 +249,7 @@ from arqstudiocad.ui.viewport_menus import (
 from arqstudiocad.ui.workspace_switcher import WorkspaceSwitcher, budget_moved_setting
 from arqstudiocad.workspaces import (
     BLOCK_EDITOR,
+    HATCHING,
     QUICK_ACCESS_TOOLBAR,
     RECENT_FILES_BUTTON,
     TABLE_EDITOR,
@@ -265,9 +267,11 @@ _log = logging.getLogger(__name__)
 LANGUAGE_SETTING = "language"
 
 if TYPE_CHECKING:
+    from arqstudiocad.commands.hatch_making import HatchMaking
     from arqstudiocad.hatch_patterns import HatchPattern
     from arqstudiocad.pattern_drafts import PatternDraft
     from arqstudiocad.pattern_library import PatternLibrary
+    from arqstudiocad.ui.hatch_preview import HatchPreview
     from arqstudiocad.value_library import ValueLibrary
 
 #: AutoCAD's STARTUP: 0 shows the start page at start-up, 1 starts on a new
@@ -533,6 +537,7 @@ class MainWindow(QMainWindow):
                 self.write_table_cell,
                 self.show_hatch_patterns,
                 self.own_hatch_patterns,
+                self.show_hatching,
             )
         )
         self.worker = worker if worker is not None else QtWorker(self)
@@ -732,6 +737,15 @@ class MainWindow(QMainWindow):
         self.properties_panel.follow_cells(self.table_tools)
         self.table_tools.configure.connect(lambda table: self.runner.start(block_table_of(table)))
         self.formula_bar = FormulaBar(self.table_tools)
+        #: What the ribbon does to the hatch being made (ADR 0070 D4), and
+        #: that hatch seen in the drawing.
+        self.hatch_tools = HatchTools(self)
+        self.hatch_preview: HatchPreview | None = None
+        self.hatch_tools.answer = lambda text: self.runner.execute(text)
+        self.hatch_tools.leave = self._focus_drawing
+        self.hatch_tools.manage = self._manage_hatch_patterns
+        self.hatch_tools.patterns = self._offered_patterns
+        self.hatch_tools.refreshed.connect(self._show_hatch_totals)
         section(self.formula_bar, "ribbon")
         self._formula_bar_place = self.tabs_strip.addWidget(self.formula_bar)
         self._formula_bar_place.setVisible(False)
@@ -954,6 +968,7 @@ class MainWindow(QMainWindow):
         self._style_tabs()
         self.command_actions.set_theme(self.theme)
         self.table_tools.set_theme(self.theme)
+        self.hatch_tools.set_theme(self.theme)
         self.drafting_bar.set_theme(self.theme)
         self.grid_switch.set_theme(self.theme)
         self.snap_switch.set_theme(self.theme)
@@ -1000,9 +1015,10 @@ class MainWindow(QMainWindow):
             workspaces if workspaces is not None else builtin_workspaces(),
             settings,
             above=self.tabs_strip,
-            tools=self.table_tools.actions,
+            tools={**self.table_tools.actions, **self.hatch_tools.actions},
             controls={
                 **table_controls(self.table_tools),
+                **hatch_controls(self.hatch_tools),
                 **ribbon_controls(
                     self.session,
                     self.events,
@@ -1187,6 +1203,7 @@ class MainWindow(QMainWindow):
             self.display_actions[field].setText(text)
         self.command_actions.retranslate()
         self.table_tools.retranslate()
+        self.hatch_tools.retranslate()
         self.formula_bar.retranslate()
         self._show_palettes_state()
         if self.palettes_dialog is not None:
@@ -1262,6 +1279,7 @@ class MainWindow(QMainWindow):
             self.palettes_dialog.refresh()
         self.command_actions.set_theme(theme)
         self.table_tools.set_theme(theme)
+        self.hatch_tools.set_theme(theme)
         self.drafting_bar.set_theme(theme)
         self.grid_switch.set_theme(theme)
         self.snap_switch.set_theme(theme)
@@ -1783,6 +1801,9 @@ class MainWindow(QMainWindow):
         selected = was.selected if was is not None else ()
         for pane in space.arrange():
             pane.show_selection(selected)
+        preview = self.hatch_preview
+        if preview is not None and preview.making.document.id == event.document_id:
+            preview.show_in(space.pane_list())
         current = space.current
         self.viewports[event.document_id] = current
         if current is not was and self._prompt is not None:
@@ -2783,15 +2804,78 @@ class MainWindow(QMainWindow):
         return None
 
     def _show_ribbon_context(self) -> None:
-        """The ribbon's contextual tab: the Table Editor's while a cell of a
-        table is selected, or the block editor's (ADR 0023 D3)."""
+        """The ribbon's contextual tab: the hatch's while one is made, the
+        Table Editor's while a cell of a table is selected, or the block
+        editor's (ADR 0023 D3)."""
         active = self.session.active
         editing = active is not None and self.session.block_editor_of(active) is not None
         context = BLOCK_EDITOR if editing else None
         if self.table_tools.cells is not None:
             context = TABLE_EDITOR
+        making = self.hatch_tools.making
+        if making is not None and active is not None and making.document.id == active.id:
+            context = HATCHING
         if context != self.workspaces.context:
             self.workspaces.set_context(context)
+
+    # The hatch being made (ADR 0070 D4)
+
+    def show_hatching(self, making: "HatchMaking | None") -> bool:
+        """HATCH begins, or ends with None: what it makes is seen in the
+        drawing, and its tab in the ribbon. False when there is no ribbon to
+        change it from."""
+        if self.hatch_preview is not None:
+            self.hatch_preview.end()
+            self.hatch_preview = None
+        if making is not None:
+            # Not at start-up: it comes with the first hatch.
+            from arqstudiocad.ui.hatch_preview import HatchPreview
+
+            self.hatch_preview = HatchPreview(
+                making, self._panes(making.document.id), lambda: self.hatch_tools.marks
+            )
+        self.hatch_tools.follow(making)
+        self._show_ribbon_context()
+        return making is not None and self.workspaces.layout == "ribbon"
+
+    def _show_hatch_totals(self) -> None:
+        said = self.hatch_tools.totals()
+        if said or self.table_tools.cells is None:
+            self.cell_sums.setText(said)
+            self.cell_sums.setVisible(bool(said))
+
+    def _focus_drawing(self) -> None:
+        active = self.session.active
+        viewport = None if active is None else self.viewports.get(active.id)
+        if isinstance(viewport, Viewport):
+            viewport.setFocus()
+
+    def _offered_patterns(self) -> "list[tuple[str, HatchPattern]]":
+        """Every pattern a hatch can have, with its group: ours, the user's
+        and those only the drawing has."""
+        from arqstudiocad.hatch_patterns import bundled_patterns, drawing_patterns
+        from arqstudiocad.ui.pattern_texts import DRAWN, MINE
+
+        active = self.session.active
+        found = [(p.group, p) for p in bundled_patterns()]
+        found += [(MINE, p) for p in self.own_hatch_patterns()]
+        names = {p.name.upper() for _group, p in found}
+        drawn = [] if active is None else drawing_patterns(active)
+        return found + [(DRAWN, p) for p, _uses in drawn if p.lines and p.name.upper() not in names]
+
+    def _manage_hatch_patterns(self) -> "HatchPattern | None":
+        """The manager, over the hatch being made: the pattern chosen in it
+        for this one. One to be made from the drawing's objects is picked
+        there, so it ends the hatch."""
+        from arqstudiocad.commands.hatching import patterns_going_on
+        from arqstudiocad.hatch_patterns import HatchPattern
+
+        chosen = self.show_hatch_patterns()
+        if isinstance(chosen, HatchPattern):
+            return chosen
+        if not isinstance(chosen, bool):
+            self.runner.start(patterns_going_on(chosen))
+        return None
 
     def _open_tied_cell(self, document: CadDocument, table: int, row: int, column: int) -> None:
         """A cell made from the drawing's blocks is opened (ADR 0069 D9):
@@ -3150,6 +3234,9 @@ class MainWindow(QMainWindow):
             if answer == "yes" and not self._save_on_quit(document):
                 event.ignore()
                 return
+        # What a command shows goes before the drawing it is shown in.
+        if self.runner.active is not None:
+            self.runner.cancel()
         # Never the start page's state as the workspace's arrangement (D1).
         self.full_window.leave()
         self.workspaces.save_state()

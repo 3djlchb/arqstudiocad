@@ -220,6 +220,13 @@ def test_ribbon_tabs_groups_and_buttons(qtbot: QtBot) -> None:
         "Rows and Columns",
         "Data",
         "Close",
+        "Boundaries",
+        "Fill",
+        "Properties",
+        "Origin",
+        "Islands",
+        "Options",
+        "Close",
     ], "the contextual tabs included, though hidden"
     line_button = shown.groups[0].buttons[0]
     assert line_button.defaultAction() is window.command_actions["LINE"]

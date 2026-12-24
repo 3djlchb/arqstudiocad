@@ -181,9 +181,9 @@ def fitting_scale(
     """A scale at which the pattern is told in the largest of ``areas``, when
     at its own it is a smudge or none of its lines falls in it; None when it
     is right as it is. A brick is the size it is, so one of real size is
-    never offered another."""
+    only offered that one."""
     pattern = settings.pattern
-    if settings.kind != "pattern" or pattern is None or not areas or pattern.real:
+    if settings.kind != "pattern" or pattern is None or not areas:
         return None
     area = max(areas, key=lambda each: each.size)
     lines = in_document(pattern, document).lines
@@ -197,6 +197,10 @@ def fitting_scale(
             lines, loops, scale=scale, rotation=settings.angle, origin=settings.origin_in(areas)
         )
 
+    if pattern.real:
+        own = starting_scale(document, real=True)
+        told = covered / scale <= _SMUDGE and drawn(scale)
+        return None if told or math.isclose(own, scale) else own
     if covered / scale > _SMUDGE:
         return next(nice for nice in _nice_scales(scale) if covered / nice <= _CLEAR)
     if drawn(scale):
