@@ -1,6 +1,6 @@
 # 0070. Hatches
 
-Date: 2026-12-23 · Status: Accepted (2026-12-23; the maintainer's choices, 2026-12-23: the patterns first, all drawn by us, with a dialog to make one's own; hatches read from a drawing shown before any is made; the contextual ribbon tab; associative as AutoCAD's) · Milestone 04.4 · Builds on [0038](0038-filled-shapes.md) (filled triangles), [0056](0056-parametric-engine-in-the-document.md) (the engine that makes objects follow others), [0066](0066-points-divide-region-boundary.md) D3 and D5 (the closed-loop finder, Pick Points and Select Objects), [0023](0023-blocks.md) (the contextual ribbon tab), [0058](0058-palette-layout-and-custom-palettes.md) (the palettes' Hatch tool), [0061](0061-annotate-tab-text-and-dimensions-groups.md) (galleries and gears of the ribbon)
+Date: 2026-12-23 · Status: Accepted (2026-12-23; the maintainer's choices, 2026-12-23: the patterns first, drawn by us, with John Hyslop's for QCAD apart, and a dialog to make one's own; hatches read from a drawing shown before any is made; the contextual ribbon tab; associative as AutoCAD's) · Milestone 04.4 · Builds on [0038](0038-filled-shapes.md) (filled triangles), [0056](0056-parametric-engine-in-the-document.md) (the engine that makes objects follow others), [0066](0066-points-divide-region-boundary.md) D3 and D5 (the closed-loop finder, Pick Points and Select Objects), [0023](0023-blocks.md) (the contextual ribbon tab), [0058](0058-palette-layout-and-custom-palettes.md) (the palettes' Hatch tool), [0061](0061-annotate-tab-text-and-dimensions-groups.md) (galleries and gears of the ribbon)
 
 ## Context
 
@@ -57,20 +57,27 @@ shared.
 
 ### D1 — The bundled patterns
 
-`resources/patterns/` holds one `.pat` file, in millimetres, as the
-linetypes' catalog. In an imperial drawing its sizes are divided by 25.4.
+`resources/patterns/` holds `.pat` files, in millimetres, as the linetypes'
+catalog: `patterns.pat`, ours, and one for each other author. In an imperial
+drawing their sizes are divided by 25.4.
 
-- **Every one is drawn by us** (maintainer, 2026-12-23, to keep clear of
-  any copyright). None is copied or adapted from AutoCAD, QCAD, Open CAD
-  Studio or anybody else, not even those with a known author and a free
-  license.
+- **Ours are drawn by us** (maintainer, 2026-12-23, to keep clear of any
+  copyright). None is copied or adapted from AutoCAD, QCAD, Open CAD Studio
+  or anybody else. Their author is the product (maintainer, 2026-12-23): the
+  file says so and the manager shows it.
+- **John Hyslop's 28 come too, apart** (maintainer, 2026-12-23, changing the
+  first choice of having only ours): their author signed them and QCAD shares
+  them under GPL-3.0. They are in `hyslop.pat`, a file of their own, with the
+  author's names, numbers and signature on each, listed in `THIRD_PARTY.md`.
+  The application knows their author, and the manager shows it. GRAVEL is left
+  out, since we have our own, and so are the 78 of unknown origin.
 - **Drawn from the thing itself:** a brick wall from the size of a brick and
   its joint, a tiled floor from its tile, a plain hatch from the angle and
   spacing one wants. `tools/make_patterns.py` holds those drawings, with
   their sizes, and writes the file, so where each number comes from can be
   seen. The irregular ones (concrete, sand, earth) come from the same tool,
   scattered by a fixed seed.
-- **Names of our own,** in English, that say what they are: `BRICK-RUNNING`,
+- **Ours have names of our own,** in English, that say what they are: `BRICK-RUNNING`,
   `CONCRETE`, `LINES-45`. Never the name of a pattern of another program: a
   hatch called ANSI31 or AR-CONC that is not theirs would change when it is
   edited there. The interface shows them in its language.
@@ -92,6 +99,11 @@ itself.
   drawing's, each with its picture, with a search and groups. New, Edit,
   Duplicate, Rename and Delete act on the user's; a bundled one is
   duplicated to change it.
+- **Any pattern turns by any angle** (the maintainer, 2026-12-23). The manager
+  has an Angle box, in degrees and with decimals, for every pattern, bundled
+  ones too. The picture turns with it, and the hatch made from there starts
+  with that angle. A duplicate can be kept already turned, as a pattern of
+  the user's.
 - **Making a pattern, in two ways:**
   - **by lines**: a table of line families, each with its angle, origin,
     spacing, shift and dashes, the picture following every change;
@@ -191,14 +203,63 @@ default; the boundary keeps the snaps it has today.
   the user's.
 - **`.pat` files** are read and written by the core. A pattern with something
   wrong is left out whole and told by its line; SOLID is not a pattern.
-- **89 patterns,** all drawn in `tools/make_patterns.py`, in five groups:
+- **93 patterns,** all drawn in `tools/make_patterns.py`, in five groups:
   plain figures; brickwork, blocks and stone; floors and paving; roofs and
   walls; materials and ground. A test keeps the file as the tool draws it,
   and refuses the names of AutoCAD's and QCAD's patterns.
+- **John Hyslop's 28,** in `hyslop.pat`. A test keeps their numbers and
+  signatures as they are.
 - **For delivery 3:** a pattern made from a drawing has families of close
   lines with a short dash on each. What is too fine is told by how much of
   the area the strokes fill, not by the distance between lines.
 - **Not checked yet:** the file loaded in AutoCAD and in ProgeCAD.
+
+## As built: delivery 2
+
+In two: 2a the manager, 2b the two ways of making a pattern. 2a, from the
+mockup approved on 2026-12-24:
+
+- **`HATCHPATTERNS`,** in the Format menu; it opens without a drawing too.
+  Its icon in the ribbon comes with the Hatch tab (delivery 4). New, Modify
+  came with 2b; Hatch with this one is there, not yet enabled.
+- **Names:** ours stay with their own names. The search also finds the one
+  that looks like AutoCAD's by AutoCAD's name (`EARTH` finds `GROUND`) and
+  says so on its picture. What each is, is shown in the interface's language.
+- **The user's file** is `hatch_patterns.pat`, beside the custom palettes, in
+  millimetres. Every change is written at once and Undo takes it back. It is
+  read each time the manager opens, since another window may have written it.
+  A file with something wrong is kept aside before it is written again.
+- **A `.pat` file's comments under a name** go with the pattern: who drew it
+  (`;By`), and whether its sizes are real or on paper (`;%TYPE=MODEL` and
+  `;%TYPE=DRAFTING`, as Revit has them). A copy of one of John Hyslop's says
+  which it comes from and its licence, in the user's file and in one exported.
+- **The drawing's patterns** are read from its hatches, whose lines DWG keeps
+  already turned, scaled and moved: that is undone. An imperial drawing's
+  become millimetres.
+- **Import** asks whether the file is in millimetres or in inches, and
+  believes `;%UNITS=INCH`. A name already taken enters as the next free one.
+- **Not checked yet:** a file exported from here opened in AutoCAD and in
+  ProgeCAD.
+
+2b, from the same mockup. What either makes enters in Mine, chosen, and Undo
+takes it back:
+
+- **By lines:** a table with a row for each family of parallel lines, the
+  picture following each key typed with the chosen row in the accent's
+  colour, and four patterns to begin with. The first thing wrong is told with
+  its row and column. Modify opens the same dialog with one of the user's; a
+  row left as it was is not rounded to the digits it shows.
+- **From a drawing:** lines, polylines with their arcs, arcs, circles,
+  ellipses, splines and points, seen in plan; the others are left out and
+  counted. A click in the picture leaves an object out or takes it in. The
+  manager closes to select the objects, or to mark the tile by two corners,
+  and opens again with everything as it was; until a tile is marked it is the
+  objects' own box. Its sizes are real ones, in millimetres by the drawing's
+  units.
+- **What repeats:** a line is repeated from tile to tile by turning it to the
+  nearest angle that does, told when it can be seen. What is the same once
+  repeated, as the opposite sides of the tile, is there once. A curve becomes
+  8, 16 or 32 lines for a whole circle. 2000 families at most.
 
 1. **The patterns and the generator:** the `.pat` reader and writer, the
    bundled file, the generator in `arq-geometry`.

@@ -169,6 +169,7 @@ def help_texts() -> dict[str, str]:
         ),
         "DIMCENTER": tr("Marks the center of a circle or an arc."),
         "DIMSTYLE": tr("Creates, changes and sets the dimension styles."),
+        "HATCHPATTERNS": tr("Shows every hatch pattern, and keeps your own."),
         "control:dimension_style": tr("Sets the style new dimensions take."),
         "control:dimension_associative": tr(
             "Makes new dimensions update when the objects they measure change."

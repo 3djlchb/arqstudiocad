@@ -357,8 +357,9 @@ def test_the_format_menu_follows_insert(window: MainWindow) -> None:
     tools = window._layer_tools_menu.menuAction()
     assert actions.index(tools) == 1, "under Layers, as AutoCAD's"
     names.pop(1)
-    assert names == ["LAYER", "LINETYPE", "STYLE", "DIMSTYLE", "RENAME", "", "PTYPE", "UNITS"]
-    assert actions[6].isSeparator()
+    assert names[:6] == ["LAYER", "LINETYPE", "STYLE", "DIMSTYLE", "HATCHPATTERNS", "RENAME"]
+    assert names[6:] == ["", "PTYPE", "UNITS"]
+    assert actions[7].isSeparator()
     assert window.command_actions["UNITS"].text() == "&Units…"
 
 
