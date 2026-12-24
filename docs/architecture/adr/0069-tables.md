@@ -294,6 +294,40 @@ Settled while delivery 4 was made (2026-12-23):
     the start of an item, Tab and Shift+Tab change its level, and Backspace
     takes its mark off.
   - Numbers and formulas take no list.
+
+**Settled in delivery 5a:**
+
+- **What it brings:** the tab with the groups Alignment, Rows and Columns,
+  and Close; selecting by dragging, and by the numbers and the letters; the
+  right-click menu, which configures a table made from the blocks too; and
+  the formula bar. The other groups come with 5b to 5f and with their own
+  deliveries.
+- **The formula bar shares the row of the drawings' tabs,** at their right,
+  under the ribbon. A row of its own would move the drawing under the click
+  that selects a cell, and the second click of a double click would land in
+  another one. A text can go on being written there or in the cell.
+- **The tools are actions of the window, not commands:** they act on the
+  cells selected and ask for nothing. Each is one undo step. What is being
+  written is written first, as a step of its own.
+- **As many rows or columns are put in as are selected.** They take the look
+  of those beside them, never the title's nor the header's.
+- **A column selected by its letter goes under the title** without taking
+  it: emptying or aligning the column leaves the title as it is, and merging
+  it with the title in the selection is refused, saying why.
+- **Merging keeps the first text there is,** with its format, and says so.
+  A locked cell is never emptied by it.
+- **A row is never lower than its text.** One nobody gave a height follows
+  what it holds; Fit to Text makes it so again.
+- **In a table made from the blocks,** deleting a block's row hides the
+  block, and what its configuration decides is refused, naming the window
+  that changes it.
+- **Two icons are new,** merging by rows and by columns, since small lists
+  show icons only (ADR 0067).
+- **Cost,** on the development machine: selecting the first cell and leaving
+  the table takes 13 ms, against 1 ms before, for the tab that comes and
+  goes; from cell to cell, 1 ms. In a table of 2,000 cells a tool takes 50 ms
+  at most, as writing in one does.
+
 - **To be checked in delivery 5:** AutoCAD always wraps a cell's text, and
   has no center across the selection. Whether AutoCAD and ProgeCAD keep
   lists, justified texts and indents in a cell is not known yet; what they
@@ -660,8 +694,11 @@ proposed here.
 4. **Writing in the cells** (D4), with `TABLEDIT`.
 5. **Rows, columns and cells** (D5): the Table Editor tab with the groups
    made so far, the menu, grips and Properties; the fill handle, copying and
-   pasting with Excel, sorting, and Group Order. The other groups come with
-   their deliveries.
+   pasting with Excel, sorting, and Group Order. 5a, the tab, rows, columns,
+   merging and alignment, selecting, the menu and the formula bar; 5b, Format
+   and Number; 5c, the clipboard, the format painter, filling, sorting and
+   Excel; 5d, grips and Properties; 5e, wrapping, center across, justify and
+   lists; 5f, Group Order. The other groups come with their deliveries.
 6. **The Table Style manager** (D6): 6a, the manager, its mockup approved
    first; 6b, the predefined designs, in the dialog and in the Design
    group.

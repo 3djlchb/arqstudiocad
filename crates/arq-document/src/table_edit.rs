@@ -405,6 +405,21 @@ fn touches(range: &CellRange, [top, left, bottom, right]: CellBox) -> bool {
         && range.right_col >= left
 }
 
+/// The merged cells of `table` that `cells` has a part of only, as whole
+/// columns have of a title over them all.
+fn cut(table: &Table, cells: CellBox) -> Vec<CellRange> {
+    let [top, left, bottom, right] = cells;
+    let mut ranges = table.canonical_merged_ranges();
+    ranges.retain(|range| {
+        let inside = range.top_row >= top
+            && range.bottom_row <= bottom
+            && range.left_col >= left
+            && range.right_col <= right;
+        touches(range, cells) && !inside
+    });
+    ranges
+}
+
 /// The boxes `cells` is merged into, but those of one cell.
 fn parts([top, left, bottom, right]: CellBox, how: MergeHow) -> Vec<CellBox> {
     let parts: Vec<CellBox> = match how {
@@ -555,8 +570,13 @@ impl Document {
             TableEdit::Align { cells, across, up } => {
                 let [top, left, bottom, right] = *cells;
                 let looks = looks(cad, old);
+                // A title is not moved by a column under it.
+                let cut = cut(old, *cells);
                 for row in top..=bottom {
                     for column in left..=right {
+                        if cut.iter().any(|c| touches(c, [row, column, row, column])) {
+                            continue;
+                        }
                         let now = looks(row, column).alignment;
                         let new = aligned(now, *across, *up);
                         if new != now {
@@ -634,9 +654,13 @@ impl Document {
             }
             TableEdit::Merge(cells, how) => {
                 let parts = parts(within(table, *cells)?, *how);
-                (!parts.is_empty())
+                if parts.is_empty() {
+                    return Err(refused("one cell alone is not merged"));
+                }
+                cut(table, *cells)
+                    .is_empty()
                     .then_some(())
-                    .ok_or_else(|| refused("one cell alone is not merged"))
+                    .ok_or_else(|| refused("the box cuts through merged cells"))
             }
             TableEdit::EvenColumns(cells)
             | TableEdit::EvenRows(cells)

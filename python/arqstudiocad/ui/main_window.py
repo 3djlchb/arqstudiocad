@@ -16,6 +16,7 @@ from PySide6.QtCore import (
     QEvent,
     QLocale,
     QPoint,
+    QPointF,
     QRect,
     QSettings,
     QSize,
@@ -68,7 +69,7 @@ from arqstudiocad.commands.blocks import edit_clicked
 from arqstudiocad.commands.budget import block_data_named
 from arqstudiocad.commands.builtin import DEFAULT_SAVE_EXTENSION, builtin_registry, open_command
 from arqstudiocad.commands.grips import grip_edit, shown_grips
-from arqstudiocad.commands.tables import block_of_row
+from arqstudiocad.commands.tables import block_of_row, block_table_of
 from arqstudiocad.core import (
     CadChangeSet,
     CadDocument,
@@ -226,6 +227,7 @@ from arqstudiocad.ui.snap_menu import snap_menu
 from arqstudiocad.ui.start_page import FullWindow, StartPage
 from arqstudiocad.ui.start_page_files import VIEWS as START_PAGE_VIEWS
 from arqstudiocad.ui.table_editor import hold_message
+from arqstudiocad.ui.table_tools import FormulaBar, TableTools, table_controls
 from arqstudiocad.ui.theme import THEME_SETTING, THEMES, Theme, apply_theme, as_theme, theme_title
 from arqstudiocad.ui.viewport import GPU_VIEWPORT_ENV, Viewport, window_system
 from arqstudiocad.ui.viewport_menus import (
@@ -242,6 +244,7 @@ from arqstudiocad.workspaces import (
     BLOCK_EDITOR,
     QUICK_ACCESS_TOOLBAR,
     RECENT_FILES_BUTTON,
+    TABLE_EDITOR,
     VIEWPORTS_PANEL,
     VIEWS_PANEL,
     Layout,
@@ -707,6 +710,14 @@ class MainWindow(QMainWindow):
         explain(self.start_page_button, "STARTPAGE")
         self._start_page_place = self.tabs_strip.addWidget(self.start_page_button)
         self.tabs_strip.addWidget(self.tabs.bar)
+        #: What is done to the cells selected in a table (ADR 0069 D5), and
+        #: their name and contents, beside the drawings' tabs.
+        self.table_tools = TableTools(self)
+        self.table_tools.configure.connect(lambda table: self.runner.start(block_table_of(table)))
+        self.formula_bar = FormulaBar(self.table_tools)
+        section(self.formula_bar, "ribbon")
+        self._formula_bar_place = self.tabs_strip.addWidget(self.formula_bar)
+        self._formula_bar_place.setVisible(False)
         #: The window has opened on its first tab: from then on the strip
         #: stays, with the house at least.
         self._started = False
@@ -921,6 +932,7 @@ class MainWindow(QMainWindow):
             self.theme = as_theme(settings.value(THEME_SETTING)) or THEMES[0]
         self._style_tabs()
         self.command_actions.set_theme(self.theme)
+        self.table_tools.set_theme(self.theme)
         self.drafting_bar.set_theme(self.theme)
         self.grid_switch.set_theme(self.theme)
         self.snap_switch.set_theme(self.theme)
@@ -967,17 +979,21 @@ class MainWindow(QMainWindow):
             workspaces if workspaces is not None else builtin_workspaces(),
             settings,
             above=self.tabs_strip,
-            controls=ribbon_controls(
-                self.session,
-                self.events,
-                self._current_view,
-                self.runner.context.remembered,
-                self.command_actions["STYLE"].trigger,
-                self.command_actions["DIMSTYLE"].trigger,
-                self.command_actions["LINETYPE"].trigger,
-                self.show_lineweight_settings,
-                lambda: self._options.lineweight_default,
-            ),
+            tools=self.table_tools.actions,
+            controls={
+                **table_controls(self.table_tools),
+                **ribbon_controls(
+                    self.session,
+                    self.events,
+                    self._current_view,
+                    self.runner.context.remembered,
+                    self.command_actions["STYLE"].trigger,
+                    self.command_actions["DIMSTYLE"].trigger,
+                    self.command_actions["LINETYPE"].trigger,
+                    self.show_lineweight_settings,
+                    lambda: self._options.lineweight_default,
+                ),
+            },
             panels={
                 VIEWS_PANEL: self._ribbon_view_panel,
                 VIEWPORTS_PANEL: self._ribbon_layouts_panel,
@@ -1147,6 +1163,8 @@ class MainWindow(QMainWindow):
         for field, text in display_titles().items():
             self.display_actions[field].setText(text)
         self.command_actions.retranslate()
+        self.table_tools.retranslate()
+        self.formula_bar.retranslate()
         self._show_palettes_state()
         if self.palettes_dialog is not None:
             self.palettes_dialog.retranslate()
@@ -1220,6 +1238,7 @@ class MainWindow(QMainWindow):
         if self.palettes_dialog is not None:
             self.palettes_dialog.refresh()
         self.command_actions.set_theme(theme)
+        self.table_tools.set_theme(theme)
         self.drafting_bar.set_theme(theme)
         self.grid_switch.set_theme(theme)
         self.snap_switch.set_theme(theme)
@@ -1815,6 +1834,7 @@ class MainWindow(QMainWindow):
         viewport.cells.tied = partial(self._open_tied_cell, document)
         viewport.cells.available = lambda: self.runner.active is None and self.runner.busy is None
         viewport.cells.entered = lambda: self.session.clear_selection(document)
+        viewport.cells.changed = lambda: self._show_cells(viewport, document)
         viewport.cursor_moved.connect(self._show_coordinates)
         viewport.view_changed.connect(lambda _: self._show_view(viewport))
         viewport.redrawn.connect(lambda: self._show_modified(document))
@@ -1886,6 +1906,8 @@ class MainWindow(QMainWindow):
             return
         if self.session.selection(document):
             return
+        if self._on_cells_context(viewport, at, keyboard):
+            return
         # The keys ask for a menu: they open it whatever the right button does
         # (maintainer, 2026-10-29).
         if not keyboard and self.right_click == "repeat":
@@ -1895,6 +1917,21 @@ class MainWindow(QMainWindow):
         self.context_menu = menu
         area = QRect(viewport.mapToGlobal(QPoint(0, 0)), viewport.size())
         popup(menu, inside(menu, at, area))
+
+    def _on_cells_context(self, viewport: Viewport, at: QPoint, keyboard: bool) -> bool:
+        """The menu of the cells selected in a table (ADR 0069 D5); whether
+        it was asked there."""
+        cells = viewport.cells
+        there = cells.table is not None and (
+            keyboard or cells.menu_at(QPointF(viewport.mapFromGlobal(at)))
+        )
+        if not there or self.table_tools.cells is not cells:
+            return False
+        menu = self.table_tools.menu()
+        self.context_menu = menu
+        area = QRect(viewport.mapToGlobal(QPoint(0, 0)), viewport.size())
+        popup(menu, inside(menu, at, area))
+        return True
 
     def _on_command_context(self, viewport: Viewport, at: QPoint, keyboard: bool) -> None:
         """During a command, as AutoCAD's Command Mode (ADR 0029 D2, amended
@@ -2649,6 +2686,38 @@ class MainWindow(QMainWindow):
             return False
         return True
 
+    def _show_cells(self, viewport: Viewport, document: CadDocument) -> None:
+        """The cells selected in a viewport changed: the Table Editor tab,
+        its tools and the formula bar are there while one is (ADR 0069 D5)."""
+        tools, cells = self.table_tools, viewport.cells
+        if cells.table is None and tools.cells is not cells:
+            return
+        tools.show(cells, partial(self._edit_table, document))
+        self._formula_bar_place.setVisible(tools.cells is not None)
+        self._show_ribbon_context()
+
+    def _edit_table(
+        self, document: CadDocument, change: Callable[[CadDocument], CadChangeSet]
+    ) -> str | None:
+        """What the Table Editor's tools ask for: one undo step. Why it was
+        not made, or None."""
+        try:
+            self.session.edit(document, change)
+        except CadError as error:
+            return str(error)
+        return None
+
+    def _show_ribbon_context(self) -> None:
+        """The ribbon's contextual tab: the Table Editor's while a cell of a
+        table is selected, or the block editor's (ADR 0023 D3)."""
+        active = self.session.active
+        editing = active is not None and self.session.block_editor_of(active) is not None
+        context = BLOCK_EDITOR if editing else None
+        if self.table_tools.cells is not None:
+            context = TABLE_EDITOR
+        if context != self.workspaces.context:
+            self.workspaces.set_context(context)
+
     def _open_tied_cell(self, document: CadDocument, table: int, row: int, column: int) -> None:
         """A cell made from the drawing's blocks is opened (ADR 0069 D9):
         the datum it shows, in the block's data; the choice of another
@@ -2671,10 +2740,10 @@ class MainWindow(QMainWindow):
             viewport.cells.finish()
 
     def _on_active_document_changed(self, event: ActiveDocumentChanged) -> None:
-        # The block editor's contextual ribbon tab (ADR 0023 D3).
-        active = self.session.active
-        editing = active is not None and self.session.block_editor_of(active) is not None
-        self.workspaces.set_context(BLOCK_EDITOR if editing else None)
+        cells = self.table_tools.cells
+        if cells is not None:
+            cells.leave()  # another drawing's
+        self._show_ribbon_context()
         space = None if event.document_id is None else self.model_spaces.get(event.document_id)
         if space is None and self.start_page is not None:
             self._stack.setCurrentWidget(self.tabs)
@@ -2691,6 +2760,8 @@ class MainWindow(QMainWindow):
         self.tabs.setCurrentWidget(space)
 
     def _on_document_closed(self, event: DocumentClosed) -> None:
+        for viewport in self._panes(event.document_id):
+            viewport.cells.leave()
         self.viewports.pop(event.document_id, None)
         space = self.model_spaces.pop(event.document_id, None)
         if space is not None:

@@ -265,8 +265,24 @@ def block_table(ctx: CommandContext) -> CommandScript:
                 table = found[0]
                 break
             ctx.message(tr("There is no table made from the blocks at that point."))
+    _configure(ctx, table)
+
+
+def block_table_of(table: int) -> Command:
+    """BLOCKTABLE for ``table``, as the menu of its cells starts it."""
+
+    def run(ctx: CommandContext) -> CommandScript:
+        yield from ()
+        _configure(ctx, table)
+
+    return Command("BLOCKTABLE", run, repeat=False)
+
+
+def _configure(ctx: CommandContext, table: int) -> None:
+    document = ctx.document()
     config = document.block_table(table)
-    assert config is not None  # as it was chosen
+    if ctx.ui is None or config is None:
+        raise CommandCancelledError()
     made = ctx.ui.configure_block_table(document, table, config)
     if made is None:
         raise CommandCancelledError()

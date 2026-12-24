@@ -465,6 +465,37 @@ fn a_cell_alone_or_a_locked_one_is_not_merged() {
 }
 
 #[test]
+fn a_box_with_a_part_of_merged_cells_leaves_them_as_they_are() {
+    let (mut doc, id) = drawing();
+    let title = alignment(&doc, id, 0, 0);
+    assert!(edit(
+        &mut doc,
+        id,
+        to([0, 0, 3, 0], Some(CellSide::End), None)
+    ));
+    assert_eq!(alignment(&doc, id, 0, 0), title);
+    assert_eq!(alignment(&doc, id, 3, 0) % 3, 0);
+    for how in [MergeHow::All, MergeHow::Rows, MergeHow::Columns] {
+        let error = fails(&mut doc, id, TableEdit::Merge([0, 0, 3, 1], how));
+        assert!(error.contains("cuts through merged"), "{error}");
+    }
+    assert_eq!(merged(&doc, id), [[0, 0, 0, 2]]);
+    // All of them, they are merged with the rest.
+    assert!(edit(
+        &mut doc,
+        id,
+        TableEdit::Merge([0, 0, 1, 2], MergeHow::All)
+    ));
+    assert_eq!(merged(&doc, id), [[0, 0, 1, 2]]);
+    assert!(edit(
+        &mut doc,
+        id,
+        to([0, 0, 1, 2], Some(CellSide::End), None)
+    ));
+    assert_eq!(alignment(&doc, id, 0, 0) % 3, 0);
+}
+
+#[test]
 fn contents_move_across_and_up_their_cells() {
     let (mut doc, id) = drawing();
     let cells = [2, 0, 3, 1];

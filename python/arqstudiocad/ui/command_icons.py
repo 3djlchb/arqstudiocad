@@ -168,6 +168,31 @@ _OTHER_ICONS = {
     "RENAME": ("icons_manage", "rename"),
     "PURGE": ("icons_manage", "purge"),
 }
+#: The Table Editor tab's tools (ADR 0069 D5), drawn in ``icons_tables`` as
+#: its approved mockup's (resources/icons/README.md).
+_TABLE_ICONS = {
+    "table:insert": "insert",
+    "table:row_above": "row-above",
+    "table:row_below": "row-below",
+    "table:column_left": "column-left",
+    "table:column_right": "column-right",
+    "table:delete_rows": "remove",
+    "table:delete_columns": "remove-column",
+    "table:even_columns": "even-columns",
+    "table:even_rows": "even-rows",
+    "table:fit": "fit",
+    "table:top": "align-top",
+    "table:middle": "align-middle",
+    "table:bottom": "align-bottom",
+    "table:left": "align-left",
+    "table:center": "align-center",
+    "table:right": "align-right",
+    "table:merge_all": "merge",
+    "table:merge_rows": "merge-rows",
+    "table:merge_columns": "merge-columns",
+    "table:unmerge": "unmerge",
+    "table:close": "close",
+}
 #: -VIEW's preset views (ADR 0030 D5), by view: the drawing's name in
 #: ``icons_view``, a cube with the face seen filled; a face behind the cube
 #: shows its hidden edges dashed, the isometric views a dot on the corner
@@ -343,6 +368,23 @@ def other_icon_files(command: str, theme: Theme) -> dict[int, Path]:
     theme_directory = "dark-themes" if theme == "dark" else "clear-themes"
     folder = icons_dir() / folder_name / theme_directory
     return {size: folder / f"{name}-{size}.svg" for size in _DRAW_SIZES}
+
+
+def table_icon_files(tool: str, theme: Theme) -> dict[int, Path]:
+    """The drawings of a tool of the Table Editor tab for ``theme``, by size
+    in pixels; none for one without artwork."""
+    name = _TABLE_ICONS.get(tool)
+    if name is None:
+        return {}
+    theme_directory = "dark-themes" if theme == "dark" else "clear-themes"
+    folder = icons_dir() / "icons_tables" / theme_directory
+    return {size: folder / f"{name}-{size}.svg" for size in _DRAW_SIZES}
+
+
+def table_icon(tool: str, theme: Theme) -> QIcon:
+    """The icon of a tool of the Table Editor tab; empty without artwork."""
+    files = table_icon_files(tool, theme)
+    return QIcon(SizedSvgEngine(files)) if files else QIcon()
 
 
 def group_settings_icon_file(theme: Theme) -> Path:

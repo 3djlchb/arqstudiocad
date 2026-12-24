@@ -63,6 +63,12 @@ def help_names() -> dict[str, str]:
         "control:text_justify": tr("Justification"),
         "control:dimension_style": tr("Current dimension style"),
         "control:dimension_associative": tr("Associative dimensions"),
+        "menu:table_merge": tr("Merge"),
+        "menu:table_insert": tr("Insert"),
+        "menu:table_delete": tr("Delete"),
+        "control:column_width": tr("Column width"),
+        "control:row_height": tr("Row height"),
+        "table:close": tr("Close Table Editor"),
         "status:GRID": tr("Drawing Grid"),
         "status:SNAP": tr("Snap Mode"),
         "status:OSNAP": tr("Object Snaps"),
@@ -242,6 +248,40 @@ def help_texts() -> dict[str, str]:
         "DSETTINGS": tr("Sets up the grid, the snap, tracking, object snaps and Dynamic Input."),
         "DISTANCE": tr("Measures the distance and the angle between two points."),
         "IDPOINT": tr("Shows the coordinates of a point."),
+        # The Table Editor tab (ADR 0069 D5) and the formula bar.
+        "table:top": tr("Moves the text to the top of the cells."),
+        "table:middle": tr("Centers the text between the top and the bottom of the cells."),
+        "table:bottom": tr("Moves the text to the bottom of the cells."),
+        "table:left": tr("Moves the text to the left of the cells."),
+        "table:center": tr("Centers the text across the cells."),
+        "table:right": tr("Moves the text to the right of the cells."),
+        "menu:table_merge": tr("Joins the selected cells into one, or sets them apart."),
+        "table:merge_all": tr("Joins the selected cells into one. The first text is kept."),
+        "table:merge_rows": tr("Joins the selected cells of each row. The first text is kept."),
+        "table:merge_columns": tr(
+            "Joins the selected cells of each column. The first text is kept."
+        ),
+        "table:unmerge": tr("Sets the merged cells apart again."),
+        "menu:table_insert": tr("Adds rows or columns beside the selected cells."),
+        "table:row_above": tr("Adds as many rows as are selected, above them."),
+        "table:row_below": tr("Adds as many rows as are selected, below them."),
+        "table:column_left": tr("Adds as many columns as are selected, at their left."),
+        "table:column_right": tr("Adds as many columns as are selected, at their right."),
+        "menu:table_delete": tr("Takes out the selected rows or columns."),
+        "table:delete_rows": tr("Takes out the rows of the selected cells."),
+        "table:delete_columns": tr("Takes out the columns of the selected cells."),
+        "control:column_width": tr("The width of the selected columns, in drawing units."),
+        "control:row_height": tr(
+            "The height of the selected rows, in drawing units, never less than their text needs."
+        ),
+        "table:even_columns": tr(
+            "Shares the width equally between the selected columns, or between all of them."
+        ),
+        "table:even_rows": tr("Gives the selected rows the same height, or all of them."),
+        "table:fit": tr("Makes the selected columns and rows as large as their contents."),
+        "table:close": tr("Leaves the table. Esc and a click outside it do too."),
+        "table:drop_text": tr("Leaves the cell as it was (Esc)."),
+        "table:accept_text": tr("Writes the text in the cell (Enter)."),
         "menu:customize_quick_access": tr(
             "Shows or hides the menu bar and adds commands to this toolbar."
         ),
