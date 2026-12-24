@@ -337,7 +337,9 @@ def test_the_panel_has_them_under_the_name(table: Editor, qtbot: QtBot) -> None:
     assert [*shown.arrows] == ["table:bullets", "table:numbering"] and shown.in_a_row()
     set_language("es")
     table.window.table_tools.retranslate()
-    shown.popup(shown.parentWidget().mapToGlobal(shown.parentWidget().rect().bottomLeft()))
+    name = shown.parentWidget()
+    assert name is not None
+    shown.popup(name.mapToGlobal(name.rect().bottomLeft()))
     arrow = shown.arrows["table:numbering"]
     arrow.click()
     beside = arrow.menu_beside

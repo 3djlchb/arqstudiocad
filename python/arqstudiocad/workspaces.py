@@ -497,7 +497,9 @@ def arranged_tab(tab: RibbonTab, arrangement: Arrangement) -> RibbonTab:
         group = by_name[group_name]
         if not names:
             continue
-        dropdowns = (owner[name].dropdown(name) for name in names)
+        # Those of its name's panel stay with it.
+        found = [owner[name].dropdown(name) for name in names]
+        found += [group.dropdown(name) for name in group.name_panel if name not in names]
         panels = (owner[name].panel(name) for name in names)
         widths = ((name, owner[name].control_width(name)) for name in names)
         groups.append(
@@ -510,7 +512,7 @@ def arranged_tab(tab: RibbonTab, arrangement: Arrangement) -> RibbonTab:
                 column_starts=frozenset(
                     name for name in names if name in owner[name].column_starts
                 ),
-                dropdowns=tuple(d for d in dropdowns if d is not None),
+                dropdowns=tuple(d for d in found if d is not None),
                 panels=tuple(p for p in panels if p is not None),
                 control_widths=tuple((n, w) for n, w in widths if w is not None),
                 titles=tuple(
