@@ -104,6 +104,76 @@ impl PatternLine {
         )
     }
 
+    /// The family that draws a dash from `start` to `end` in every tile of a
+    /// `width` by `height` grid: how a drawing becomes a pattern (ADR 0070
+    /// D2). `start` on `end` is a dot.
+    ///
+    /// A line repeats on the tiles only when it goes a whole number of them
+    /// across while it goes a whole number up, [`MOST_TILES`] of either at
+    /// most. One that does not is turned about its middle to the nearest that
+    /// does; the angle it was turned by comes second, 0 when it fits.
+    pub fn tiled(
+        start: Point2,
+        end: Point2,
+        width: f64,
+        height: f64,
+    ) -> GeometryResult<(Self, f64)> {
+        if !(width.is_finite() && height.is_finite() && width > 0.0 && height > 0.0) {
+            return Err(GeometryError::OutOfRange { what: "tile" });
+        }
+        let way = end - start;
+        let length = way.length();
+        if length <= 1e-9 * width.min(height) {
+            let dot = Self::new(0.0, start, 0.0, height, vec![0.0, -width])?;
+            return Ok((dot, 0.0));
+        }
+        // The nearest way that repeats.
+        let mut best = (f64::INFINITY, 0, 0);
+        for m in -MOST_TILES..=MOST_TILES {
+            for n in 0..=MOST_TILES {
+                if common_divisor(m, n) != 1 || (n == 0 && m < 0) {
+                    continue;
+                }
+                let (x, y) = (f64::from(m) * width, f64::from(n) * height);
+                let off = (way.x() * y - way.y() * x).abs() / x.hypot(y) / length;
+                if off < best.0 - 1e-9 {
+                    best = (off, m, n);
+                }
+            }
+        }
+        let (off, mut m, mut n) = best;
+        if way.x() * f64::from(m) * width + way.y() * f64::from(n) * height < 0.0 {
+            (m, n) = (-m, -n);
+        }
+        let repeat = Vector2::new(f64::from(m) * width, f64::from(n) * height)?;
+        let period = repeat.length();
+        // The tile whose dash is on the next line: one of those with
+        // m·j − n·i = 1.
+        let (i, j) = next_tile(m, n);
+        let next = Vector2::new(f64::from(i) * width, f64::from(j) * height)?;
+        let turned = off > 1e-9;
+        let base = if turned {
+            let middle = start + way * 0.5;
+            middle - repeat * (length / period / 2.0)
+        } else {
+            start
+        };
+        let along = next.dot(repeat) / period;
+        let line = Self::new(
+            repeat.angle(),
+            base,
+            // The nearest of the dashes of the next line.
+            along - (along / period).round() * period,
+            width * height / period,
+            if length < period - 1e-9 * period {
+                vec![length, length - period]
+            } else {
+                Vec::new()
+            },
+        )?;
+        Ok((line, if turned { off.min(1.0).asin() } else { 0.0 }))
+    }
+
     /// The angle of its lines, in radians.
     pub fn angle(&self) -> f64 {
         self.angle
@@ -158,6 +228,32 @@ impl PatternLine {
             self.dashes.iter().map(|d| d * scale).collect(),
         )
     }
+}
+
+/// The most tiles a line of [`PatternLine::tiled`] crosses before it
+/// repeats, either way.
+pub const MOST_TILES: i32 = 48;
+
+fn common_divisor(a: i32, b: i32) -> i32 {
+    let (mut a, mut b) = (a.abs(), b.abs());
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    a
+}
+
+/// `(i, j)` with `m·j − n·i = 1`, for `m` and `n` with no common divisor.
+fn next_tile(m: i32, n: i32) -> (i32, i32) {
+    // Euclid's algorithm, keeping r = m·x + n·y.
+    let (mut r, mut x, mut y) = ((m, n), (1, 0), (0, 1));
+    while r.1 != 0 {
+        let q = r.0 / r.1;
+        r = (r.1, r.0 - q * r.1);
+        x = (x.1, x.0 - q * x.1);
+        y = (y.1, y.0 - q * y.1);
+    }
+    // m·x + n·y = ±1.
+    (-y.0 * r.0, x.0 * r.0)
 }
 
 /// A piece of a pattern inside the hatched area.

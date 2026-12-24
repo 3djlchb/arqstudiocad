@@ -76,6 +76,12 @@ fn what_is_written_reads_back_the_same() {
 }
 
 #[test]
+fn a_number_is_written_plainly() {
+    let read = parse_pattern_file("*A\n-0,1e-12,-1e-12,2.50,100\n").patterns;
+    assert_eq!(pattern_file_text(&read), "*A\n0, 0, 0, 2.5, 100\n");
+}
+
+#[test]
 fn a_description_stays_on_its_line() {
     let mut read = parse_pattern_file("*A\n0,0,0,0,1\n").patterns;
     read[0].description = "one\n*two".to_owned();

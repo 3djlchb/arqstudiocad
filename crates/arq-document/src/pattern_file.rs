@@ -136,7 +136,6 @@ pub fn parse_pattern_file(contents: &str) -> PatternFile {
         }
     }
     finish(&mut file, reading);
-    file.problems.sort_by_key(|p| p.line);
     file
 }
 
@@ -162,7 +161,7 @@ fn family(values: &str) -> Result<PatternLine, PatternProblemKind> {
     let values = values
         .trim_end_matches(',')
         .split(',')
-        .map(|v| v.trim().parse::<f64>().ok().filter(|v| v.is_finite()))
+        .map(|v| v.trim().parse::<f64>().ok())
         .collect::<Option<Vec<f64>>>()
         .ok_or(PatternProblemKind::Number)?;
     let [angle, x, y, along, across, dashes @ ..] = values.as_slice() else {

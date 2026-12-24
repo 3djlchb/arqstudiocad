@@ -14,9 +14,28 @@ __version__: str
 
 type _LinetypeComplex = tuple[int, str, str, str, float, float, str, float, float]
 type _LinetypeDefinition = tuple[str, str, list[float], list[_LinetypeComplex]]
+type _PatternLine = tuple[float, tuple[float, float], float, float, list[float]]
+type _Pattern = tuple[str, str, list[_PatternLine]]
+type _Segment = tuple[tuple[float, float], tuple[float, float]]
 
 def set_writer(name: str, version: str) -> None: ...
 def text_strokes(text: str) -> list[tuple[tuple[float, float], tuple[float, float]]]: ...
+def parse_pattern_file(contents: str) -> tuple[list[_Pattern], list[tuple[int, str]]]: ...
+def pattern_file_text(patterns: Sequence[_Pattern]) -> str: ...
+def tiled_pattern_line(
+    start: tuple[float, float], end: tuple[float, float], width: float, height: float
+) -> tuple[_PatternLine, float]: ...
+def pattern_strokes(
+    lines: Sequence[_PatternLine],
+    loops: Sequence[Sequence[tuple[float, float, float]]],
+    *,
+    scale: float = 1.0,
+    rotation: float = 0.0,
+    origin: tuple[float, float] | None = None,
+    islands: str = "normal",
+    region: _Segment | None = None,
+    limit: int = 100_000,
+) -> list[_Segment] | None: ...
 def probe_gpu_backend(backend: str) -> tuple[str, str, str, str]: ...
 def list_gpu_adapters(backend: str) -> list[tuple[str, str, int, int]]: ...
 def probe_gpu_adapter(backend: str, index: int) -> tuple[str, str, str, str]: ...
@@ -72,10 +91,14 @@ __all__ = [
     "__version__",
     "bench_gpu_shading",
     "list_gpu_adapters",
+    "parse_pattern_file",
+    "pattern_file_text",
+    "pattern_strokes",
     "probe_gpu_adapter",
     "probe_gpu_backend",
     "set_writer",
     "text_strokes",
+    "tiled_pattern_line",
 ]
 
 # Public versions of these two live in arqstudiocad.core.

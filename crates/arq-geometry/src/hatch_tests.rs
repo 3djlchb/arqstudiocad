@@ -145,17 +145,16 @@ fn an_arc_that_bends_inwards_is_left_out() {
 
 #[test]
 fn a_nearly_straight_arc_is_its_chord() {
-    let mut nearly = square(0.0, 0.0, 10.0);
-    nearly[1].1 = 1e-14;
-    let found = strokes(
-        &[nearly],
-        Islands::Normal,
-        family(0.0, 0.0, 5.0, 100.0, &[]),
-    );
-    let [PatternStroke::Dash(_, b)] = found[..] else {
-        panic!("{found:?}")
-    };
-    assert!((b.x() - 10.0).abs() < 1e-9);
+    for bulge in [1e-9, 1e-12, -1e-14, 3e-16] {
+        let mut nearly = square(0.0, 0.0, 10.0);
+        nearly[1].1 = bulge;
+        let line = family(0.3, 0.0, 0.7, 100.0, &[]);
+        let found = strokes(&[nearly], Islands::Normal, line);
+        let [PatternStroke::Dash(_, b)] = found[..] else {
+            panic!("{found:?} with {bulge}")
+        };
+        assert!((b.x() - 10.0).abs() < 1e-7, "{b:?} with {bulge}");
+    }
 }
 
 #[test]
@@ -284,6 +283,11 @@ fn too_many_strokes_are_refused_without_making_them() {
         count(family(0.0, 0.0, 0.0, 5.0, &[1e-13, -1e-13]), 1000),
         None
     );
+    // Dashes too short to be strokes are not looked for one by one.
+    assert_eq!(
+        count(family(0.0, 0.0, 0.5, 100.0, &[1e-24, -1e-13]), 1000),
+        None
+    );
     // The limit is for all the families together.
     let two = [
         family(0.0, 0.0, 0.5, 1.0, &[]),
@@ -339,10 +343,10 @@ fn the_offset_of_a_dwg_is_the_same_family() {
 
 #[test]
 fn a_pattern_is_placed_at_its_scale_angle_and_origin() {
-    let line = PatternLine::new(0.1, p(2.0, 0.0), 0.5, 1.5, vec![1.0, -2.0, 0.0]).unwrap();
+    let line = PatternLine::new(0.1, p(2.0, 3.0), 0.5, 1.5, vec![1.0, -2.0, 0.0]).unwrap();
     let placed = line.placed(2.0, FRAC_PI_2, p(10.0, 20.0)).unwrap();
     assert!((placed.angle() - 0.1 - FRAC_PI_2).abs() < 1e-12);
-    assert!((placed.base().x() - 10.0).abs() < 1e-12);
+    assert!((placed.base().x() - 4.0).abs() < 1e-12);
     assert!((placed.base().y() - 24.0).abs() < 1e-12);
     assert_eq!((placed.along(), placed.across()), (1.0, 3.0));
     assert_eq!(placed.dashes(), [2.0, -4.0, 0.0]);
@@ -364,6 +368,99 @@ fn values_that_are_not_finite_are_refused() {
     assert!(!new(0.0, f64::INFINITY, 1.0, -1.0));
     assert!(!new(0.0, 0.0, f64::NAN, -1.0));
     assert!(!new(0.0, 0.0, 1.0, f64::NEG_INFINITY));
+}
+
+/// Whether `line`, drawn over 3 by 3 tiles, has the dash from `a` to `b` in
+/// each and nothing else.
+fn tiles_hold(line: PatternLine, a: (f64, f64), b: (f64, f64), w: f64, h: f64) {
+    let area = outline(&[
+        (-5.0 * w, -5.0 * h),
+        (8.0 * w, -5.0 * h),
+        (8.0 * w, 8.0 * h),
+        (-5.0 * w, 8.0 * h),
+    ]);
+    let found = strokes(&[area], Islands::Normal, line);
+    let near = |p: Point2, x: f64, y: f64| (p.x() - x).hypot(p.y() - y) < 1e-6;
+    for i in 0..3 {
+        for j in 0..3 {
+            let (x, y) = (f64::from(i) * w, f64::from(j) * h);
+            let ours = found.iter().filter(|s| match **s {
+                PatternStroke::Dash(p, q) => {
+                    let (a, b) = ((a.0 + x, a.1 + y), (b.0 + x, b.1 + y));
+                    (near(p, a.0, a.1) && near(q, b.0, b.1))
+                        || (near(p, b.0, b.1) && near(q, a.0, a.1))
+                }
+                PatternStroke::Dot(p) => near(p, a.0 + x, a.1 + y),
+            });
+            assert_eq!(ours.count(), 1, "tile {i}, {j}: {a:?} {b:?}");
+        }
+    }
+    // One for each of the 169 tiles, but for those the outline cuts.
+    let one = (a.0 - b.0).hypot(a.1 - b.1);
+    let whole = length(&found);
+    assert!(
+        (whole - 169.0 * one).abs() <= 14.0 * one + 1e-6,
+        "{whole} {one}"
+    );
+}
+
+#[test]
+fn a_dash_is_repeated_in_every_tile() {
+    let (w, h) = (24.0, 10.0);
+    for (a, b) in [
+        ((2.0, 3.0), (9.0, 3.0)),
+        ((9.0, 3.0), (2.0, 3.0)),
+        ((5.0, 1.0), (5.0, 8.0)),
+        ((5.0, 8.0), (5.0, 1.0)),
+        ((1.0, 1.0), (13.0, 6.0)),
+        ((3.0, 9.0), (6.0, 1.5)),
+        ((20.0, 2.0), (4.0, 7.0)),
+        ((4.0, 7.0), (4.0, 7.0)),
+        ((11.0, 9.0), (8.0, 4.0)),
+    ] {
+        let (line, turned) = PatternLine::tiled(p(a.0, a.1), p(b.0, b.1), w, h).unwrap();
+        assert_eq!(turned, 0.0, "{a:?} {b:?}");
+        tiles_hold(line, a, b, w, h);
+    }
+}
+
+#[test]
+fn a_dash_as_long_as_its_way_is_a_whole_line() {
+    let whole = |a: (f64, f64), b: (f64, f64)| {
+        let (line, turned) = PatternLine::tiled(p(a.0, a.1), p(b.0, b.1), 6.0, 4.0).unwrap();
+        assert_eq!(turned, 0.0);
+        line.dashes().is_empty()
+    };
+    assert!(whole((1.0, 1.0), (7.0, 1.0)));
+    assert!(whole((0.0, 0.0), (6.0, 4.0)));
+    assert!(!whole((0.0, 0.0), (5.9, 0.0)));
+}
+
+#[test]
+fn a_dash_that_does_not_repeat_is_turned_a_little() {
+    // The golden ratio is the hardest to come near to.
+    let slope = f64::midpoint(1.0, 5f64.sqrt());
+    let (a, b) = (p(1.0, 1.0), p(5.0, 1.0 + 4.0 * slope));
+    let (line, turned) = PatternLine::tiled(a, b, 10.0, 10.0).unwrap();
+    assert!(turned > 0.0 && turned < 1e-3, "{turned}");
+    assert!(((line.angle() - slope.atan()).abs() - turned).abs() < 1e-9);
+    // About its middle, as long as it was.
+    let length = a.distance_to(b);
+    assert!((line.dashes()[0] - length).abs() < 1e-9);
+    let middle = line.base() + Vector2::from_polar(length / 2.0, line.angle()).unwrap();
+    assert!(middle.distance_to(p(3.0, 1.0 + 2.0 * slope)) < 1e-9);
+}
+
+#[test]
+fn a_tile_has_two_sides() {
+    for (w, h) in [
+        (0.0, 1.0),
+        (1.0, -1.0),
+        (f64::NAN, 1.0),
+        (1.0, f64::INFINITY),
+    ] {
+        assert!(PatternLine::tiled(p(0.0, 0.0), p(1.0, 0.0), w, h).is_err());
+    }
 }
 
 proptest::proptest! {

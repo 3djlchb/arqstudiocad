@@ -130,7 +130,7 @@ pub use ellipse::{Ellipse, MAX_ROTATION};
 pub use error::{GeometryError, GeometryResult};
 pub use fillet::{Corner, chamfer, chamfer_second_distance, fillet};
 pub use geometry::{Geometry2, GeometryKind};
-pub use hatch::{Islands, PatternLine, PatternStroke, pattern_strokes};
+pub use hatch::{Islands, MOST_TILES, PatternLine, PatternStroke, pattern_strokes};
 pub use intersect::{Intersections, intersect};
 pub use join::{
     Chain, JoinPath, chain_paths, join_arcs, join_elliptical_arcs, join_groups, join_lines,

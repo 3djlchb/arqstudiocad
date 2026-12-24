@@ -120,8 +120,8 @@ manager, the preview of HATCH and what EXPLODE leaves come from the same rule.
   its strokes. The renderers ask for the strokes of the region they draw
   (the view on the CPU, the retained region on the GPU), so a pattern that
   is too fine for its area does not fill the memory.
-- **Too fine to see.** A family whose lines are closer than a pixel or so is
-  drawn as an even tone, the same on the CPU and the GPU, instead of a
+- **Too fine to see.** A family whose strokes are closer than a pixel or so
+  is drawn as an even tone, the same on the CPU and the GPU, instead of a
   solid black or a stall. The limit is measured in its delivery.
 - **Solid fills** are triangles (ADR 0038 D1 and D3), holes included.
 - **Gradients** are triangles with a color at each corner, AutoCAD's nine
@@ -180,6 +180,25 @@ default; the boundary keeps the snaps it has today.
   names the hatch. Those read from a drawing follow their boundary too.
 
 ## Deliveries
+
+**Delivery 1 (2026-12-23), built:**
+
+- **The generator** is `arq_geometry::pattern_strokes`: families of lines
+  (`PatternLine`) inside loops of segments and arcs, met exactly; islands;
+  a region; a limit, found out before the strokes are made.
+- **A dash repeated on a tile becomes a family** by `PatternLine::tiled`. It
+  is what makes our patterns from their drawings, and delivery 2 uses it for
+  the user's.
+- **`.pat` files** are read and written by the core. A pattern with something
+  wrong is left out whole and told by its line; SOLID is not a pattern.
+- **89 patterns,** all drawn in `tools/make_patterns.py`, in five groups:
+  plain figures; brickwork, blocks and stone; floors and paving; roofs and
+  walls; materials and ground. A test keeps the file as the tool draws it,
+  and refuses the names of AutoCAD's and QCAD's patterns.
+- **For delivery 3:** a pattern made from a drawing has families of close
+  lines with a short dash on each. What is too fine is told by how much of
+  the area the strokes fill, not by the distance between lines.
+- **Not checked yet:** the file loaded in AutoCAD and in ProgeCAD.
 
 1. **The patterns and the generator:** the `.pat` reader and writer, the
    bundled file, the generator in `arq-geometry`.
