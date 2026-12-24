@@ -1068,6 +1068,12 @@ CAD = Discipline(
                     ("table:sort_up", "table:sort_down", "table:fill_down"),
                 ),
                 RibbonGroup(
+                    "table_configuration",
+                    lambda: tr("Configuration"),
+                    ("table:group_order",),
+                    large=frozenset({"table:group_order"}),
+                ),
+                RibbonGroup(
                     "table_close",
                     lambda: tr("Close"),
                     ("table:close",),

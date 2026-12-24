@@ -631,6 +631,7 @@ def test_it_follows_the_language_and_the_theme(table: Editor) -> None:
         "Número",
         "Filas y columnas",
         "Datos",
+        "Configuración",
         "Cerrar",
     ]
     assert table.field(COLUMN_WIDTH).label.text() == "Anchura"

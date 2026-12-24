@@ -516,6 +516,15 @@ Settled while delivery 4 was made (2026-12-23):
   kept as delivery 5e's data and by the same versions. Decrease Indent with
   none takes a level off the cell's lists.
 
+**Settled in delivery 5g:**
+
+- **What it brings:** the Configuration group, before Close, with Group Order
+  and its window (below). Its preview is the Ribbon Tabs page's, now a piece
+  of its own; the fields, which have no icon, are left out of it.
+- **Only the order is kept,** not which buttons each group has, so a button a
+  later version adds is in its place. A group added later comes last until it
+  is moved. The default order is kept as no setting.
+
 - **To be checked in delivery 5:** AutoCAD always wraps a cell's text, and
   has no center across the selection. Whether AutoCAD and ProgeCAD keep
   lists, justified texts and indents in a cell is not known yet; what they
