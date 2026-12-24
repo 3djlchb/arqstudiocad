@@ -239,7 +239,9 @@ def test_explode_refuses_what_is_not_a_block_and_keeps_attribute_values(tmp_path
     door, line = document.get_entities()
     h.session.select(document, [door.id, line.id])
     h.run("EXPLODE")
-    assert h.messages()[-1] == "Only block references, dimensions and tables can be exploded."
+    assert (
+        h.messages()[-1] == "Only block references, dimensions, tables and hatches can be exploded."
+    )
     assert [e.id for e in document.get_entities()] == [door.id, line.id]
     with_attribute = h.session.open_document(blocks(tmp_path, attribute=True))
     door = with_attribute.get_entities()[0]

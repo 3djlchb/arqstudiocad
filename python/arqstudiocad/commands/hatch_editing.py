@@ -7,7 +7,6 @@ changes while hatches are selected: how they are filled, and what.
 change to the hatches as it is made, one undo step. Nothing here is a
 window."""
 
-import math
 from collections.abc import Callable, Sequence
 from dataclasses import fields, replace
 from functools import partial
@@ -37,6 +36,7 @@ from arqstudiocad.core import (
     CadHatchLook,
     Point,
 )
+from arqstudiocad.events import DocumentChanged
 from arqstudiocad.hatch_patterns import HatchPattern, bundled_patterns, drawn_pattern, same_lines
 from arqstudiocad.hatch_settings import HatchSettings
 from arqstudiocad.i18n import tr
@@ -301,7 +301,7 @@ class HatchEditing:
         before = document.areas_of_hatch(self.ids[0])
         if not areas:
             self._ctx.message(tr("A hatch needs at least one area."))
-        elif any(not math.isclose(area.height, before[0].height, abs_tol=1e-9) for area in areas):
+        elif before and any(abs(area.height - before[0].height) > 1e-9 for area in areas):
             self._ctx.message(tr("That area is at another height than the hatch."))
         else:
             done = self._edit(lambda d: d.change_hatch_area(self.ids[0], areas)) is not None
@@ -416,7 +416,21 @@ def _chosen(ctx: CommandContext) -> Asking[HatchEditing]:
 
 
 def _asked(ctx: CommandContext, editing: HatchEditing) -> Asking[None]:
-    """What to change, each at once, until Enter."""
+    """What to change, each at once, until Enter; knowing what changes the
+    drawing meanwhile, as an undo by a button of the window."""
+
+    def changed(event: DocumentChanged) -> None:
+        if event.document_id == editing.document.id:
+            editing.again()
+
+    subscription = ctx.session.bus.subscribe(DocumentChanged, changed)
+    try:
+        yield from _options_asked(ctx, editing)
+    finally:
+        subscription.cancel()
+
+
+def _options_asked(ctx: CommandContext, editing: HatchEditing) -> Asking[None]:
     ctx.message(current_hatch(editing.settings, editing.document))
     while True:
         answer = yield ctx.choose(

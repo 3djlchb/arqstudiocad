@@ -3,8 +3,11 @@
 
 use std::f64::consts::{FRAC_PI_2, PI};
 
-use acadrust::entities::{EllipticArcEdge, HatchPatternLine, LineEdge, PolylineEdge, SplineEdge};
+use acadrust::entities::{
+    CircularArcEdge, EllipticArcEdge, HatchPatternLine, LineEdge, PolylineEdge, SplineEdge,
+};
 use acadrust::types::Vector2;
+use acadrust::xdata::{ExtendedDataRecord, XDataValue};
 
 use super::*;
 use crate::entity::Color;
@@ -164,6 +167,28 @@ fn a_boundary_split_at_other_points_is_the_same() {
     let other = [(0.0, 0.0), (4.0, 0.0), (4.0, 3.0), (3.0, 4.0), (0.0, 4.0)];
     let [one, other] = [one, other].map(|c| c.map(|(x, y)| (p(x, y), 0.0)));
     assert!(!same_shape(&one, &other));
+    // Nor with an edge that waves about the other's, through its middle.
+    let corner = [
+        (0.0, 0.0),
+        (8.0, 0.0),
+        (8.0, 4.0),
+        (4.0, 4.0),
+        (4.0, 8.0),
+        (0.0, 8.0),
+    ];
+    let straight = corner.map(|(x, y)| (p(x, y), 0.0));
+    let mut waves = straight.to_vec();
+    let turns = [(7.0, 4.5), (6.0, 4.0), (5.0, 3.5)].map(|(x, y)| (p(x, y), 0.0));
+    waves.splice(3..3, turns);
+    assert!(!same_shape(&straight, &waves) && !same_shape(&waves, &straight));
+    // Nor with the same corners and another side bent; nor gone round twice.
+    let bent = |side: usize| {
+        let mut own = four.to_vec();
+        own[side].1 = -0.5;
+        own
+    };
+    assert!(!same_shape(&bent(0), &bent(2)) && same_shape(&bent(0), &bent(0)));
+    assert!(!same_shape(&four, &[four, four].concat()));
     // Two arcs that are not one stay two.
     let wave = vec![(p(0.0, 0.0), 0.5), (p(1.0, 0.0), 0.5), (p(2.0, 0.0), 0.0)];
     assert_eq!(whole_arcs(wave.clone()), wave);
@@ -195,8 +220,61 @@ fn what_the_style_passes_over_stays_while_its_place_does() {
 }
 
 #[test]
+fn a_loop_that_is_there_twice_fills_nothing_and_stays() {
+    // As in drawings of other programs: a box that is its own island, two
+    // boxes on each other, and a path of two loops.
+    let twice = [box_path(-5.0, 0.0, 1.0), box_path(-5.0, 0.0, 1.0)];
+    let side = |x: f64, to: f64| {
+        BoundaryEdge::Line(LineEdge {
+            start: Vector2::new(x, 0.0),
+            end: Vector2::new(x + 1.0, to),
+        })
+    };
+    let triangle = |x: f64| {
+        let back = |a: (f64, f64), b: (f64, f64)| {
+            BoundaryEdge::Line(LineEdge {
+                start: Vector2::new(a.0, a.1),
+                end: Vector2::new(b.0, b.1),
+            })
+        };
+        [
+            side(x, 0.0),
+            back((x + 1.0, 0.0), (x, 1.0)),
+            back((x, 1.0), (x, 0.0)),
+        ]
+    };
+    let double = path([triangle(60.0), triangle(70.0)].concat());
+    let [one, other] = twice;
+    let paths = vec![box_path(0.0, 0.0, 9.0), one, other, double];
+    let mut hatch = solid(paths.clone());
+    hatch.seed_points = vec![Vector2::new(7.0, 8.0)];
+    let (mut doc, id) = alone(hatch);
+    let mut own = sizes(&doc, id);
+    own.sort_by(f64::total_cmp);
+    assert!(near(own[0], 0.5) && near(own[1], 0.5) && near(own[2], 324.0));
+    let areas = doc.areas_of_hatch(id);
+    assert!(!doc.change_hatch_area(id, &areas).unwrap());
+    assert_eq!(read(&doc, id).paths, paths);
+    // Without the triangles, the twice there stay; without the box, not.
+    let big = areas.iter().find(|a| a.size() > 100.0).unwrap();
+    doc.change_hatch_area(id, std::slice::from_ref(big))
+        .unwrap();
+    assert_eq!(read(&doc, id).paths, paths[..3]);
+    let seeds = read(&doc, id).seed_points;
+    assert_eq!(seeds, [Vector2::new(7.0, 8.0)], "where it was picked");
+    let small = areas.iter().find(|a| a.size() < 1.0).unwrap();
+    doc.change_hatch_area(id, std::slice::from_ref(small))
+        .unwrap();
+    assert_eq!(read(&doc, id).paths.len(), 1);
+    let (doc, id) = alone(solid(paths[1..3].to_vec()));
+    assert!(doc.areas_of_hatch(id).is_empty());
+}
+
+#[test]
 fn an_area_added_inside_an_island_is_seen() {
-    let mut hatch = solid(vec![box_path(0.0, 0.0, 9.0), box_path(0.0, 0.0, 6.0)]);
+    // The third, inside it too, is passed over, and would not be any more.
+    let boxes = [9.0, 6.0, 0.5].map(|half| box_path(0.0, 0.0, half));
+    let mut hatch = solid(boxes.to_vec());
     hatch.style = HatchStyleType::Outer;
     let (mut doc, id) = alone(hatch);
     let mut areas = doc.areas_of_hatch(id);
@@ -212,13 +290,54 @@ fn the_box_of_a_text_is_one_and_not_an_island() {
     let mut text = box_path(0.0, 0.0, 1.0);
     text.flags =
         BoundaryPathFlags::from_bits(text.flags.bits() | BoundaryPathFlags::TEXTBOX.bits());
-    let (mut doc, id) = alone(solid(vec![box_path(0.0, 0.0, 9.0), text]));
-    let areas = doc.areas_of_hatch(id);
+    let mut whole = solid(vec![box_path(0.0, 0.0, 9.0), text.clone()]);
+    whole.style = HatchStyleType::Ignore;
+    let (doc, id) = alone(whole);
+    assert!(near(sizes(&doc, id)[0], 324.0), "not where all is filled");
+    // Its box twice, as some drawings have it, is still one text.
+    let paths = vec![box_path(0.0, 0.0, 9.0), text.clone(), text];
+    let (mut doc, id) = alone(solid(paths.clone()));
+    let mut areas = doc.areas_of_hatch(id);
     assert_eq!((areas.len(), areas[0].islands()), (1, 0));
     assert!(near(areas[0].size(), 324.0 - 4.0));
+    assert!(!doc.change_hatch_area(id, &areas).unwrap());
+    let (mut other, own) = alone(solid(paths.clone()));
+    areas[0].loops.truncate(1);
+    assert!(other.change_hatch_area(own, &areas).unwrap());
+    assert_eq!(read(&other, own).paths, paths[..1], "both boxes go");
     // Made again, it is left out: the text is there.
     let made = doc.make_hatch_boundary(id, BoundaryKind::Polyline).unwrap();
     assert_eq!(made.len(), 1);
+}
+
+#[test]
+fn an_arc_of_a_file_is_one_and_a_region_goes_round_it() {
+    // Half a disc of radius 1, over its diameter, gone round clockwise.
+    let half = BoundaryEdge::CircularArc(CircularArcEdge {
+        center: Vector2::new(0.0, 0.0),
+        radius: 1.0,
+        start_angle: -PI,
+        end_angle: 0.0,
+        counter_clockwise: false,
+    });
+    let base = BoundaryEdge::Line(LineEdge {
+        start: Vector2::new(1.0, 0.0),
+        end: Vector2::new(-1.0, 0.0),
+    });
+    let (mut doc, id) = alone(solid(vec![path(vec![half, base])]));
+    let area = doc.areas_of_hatch(id).remove(0);
+    assert!(near(area.size(), PI / 2.0) && area.fills(p(0.0, 0.5)));
+    assert_eq!(area.loops[0].vertices.len(), 2, "{:?}", area.loops[0]);
+    for way in [area.loops[0].vertices.clone(), {
+        let (a, b) = (area.loops[0].vertices[0], area.loops[0].vertices[1]);
+        vec![(a.0, -b.1), (b.0, -a.1)]
+    }] {
+        let body = Body::region(&pieces(&way), 0.0).unwrap();
+        let area = body.mesh(1e-5).area();
+        assert!((area - PI / 2.0).abs() < 1e-3, "{area}");
+    }
+    let made = doc.make_hatch_boundary(id, BoundaryKind::Region).unwrap();
+    assert_eq!(doc.entity(made[0]).unwrap().kind(), "REGION");
 }
 
 #[test]
@@ -233,14 +352,24 @@ fn a_mirrored_hatch_is_read_and_changed_in_the_drawing() {
     hatch.normal = Vector3::new(0.0, 0.0, -1.0);
     hatch.elevation = 5.0;
     let (mut doc, id) = alone(hatch);
-    let area = doc.areas_of_hatch(id).remove(0);
+    let mut area = doc.areas_of_hatch(id).remove(0);
+    area.loops[0].kept = None;
     assert_eq!(area.height, -5.0);
     assert!(near(area.size(), PI / 4.0) && area.fills(p(-0.5, 0.5)));
 
     let (other, ids) = drawing(vec![circle(-20.0, 3.0, 1.0)]);
     let mut disc = at(&other, &ids, &[(-20.0, 3.0)]).remove(0);
     disc.height = -5.0;
-    let (turned, there) = alone(solid(vec![ellipse_path(-40.0)]));
+    // It leans to the right as it goes up.
+    let leaning = path(vec![BoundaryEdge::EllipticArc(EllipticArcEdge {
+        center: Vector2::new(-40.0, 0.0),
+        major_axis_endpoint: Vector2::new(1.6, 1.2),
+        minor_axis_ratio: 0.5,
+        start_angle: 0.0,
+        end_angle: TAU,
+        counter_clockwise: true,
+    })]);
+    let (turned, there) = alone(solid(vec![leaning]));
     let mut oval = turned.areas_of_hatch(there).remove(0);
     oval.height = -5.0;
     oval.loops[0].kept = None;
@@ -253,7 +382,8 @@ fn a_mirrored_hatch_is_read_and_changed_in_the_drawing() {
             .any(|s| near(s.x, 20.0) && near(s.y, 3.0))
     );
     let filled = |x, y| doc.areas_of_hatch(id).iter().any(|a| a.fills(p(x, y)));
-    assert!(filled(-0.5, 0.5) && filled(-20.0, 3.5) && filled(-41.5, 0.0));
+    assert!(filled(-0.5, 0.5) && filled(-20.0, 3.5) && filled(-41.2, -0.9));
+    assert!(!filled(-41.2, 0.9));
     assert!(near(sizes(&doc, id).iter().sum(), PI / 4.0 + PI + PI * 2.0));
 
     let made = doc.make_hatch_boundary(id, BoundaryKind::Polyline).unwrap();
@@ -281,7 +411,8 @@ fn it_no_longer_follows_the_objects_of_another_boundary() {
     let own = doc.areas_of_hatch(id);
     assert!(!doc.change_hatch_area(id, &own).unwrap());
     assert!(read(&doc, id).is_associative);
-    doc.change_hatch_area(id, &areas).unwrap();
+    let both = [own[0].clone(), areas[1].clone()];
+    doc.change_hatch_area(id, &both).unwrap();
     let hatch = read(&doc, id);
     assert!(!hatch.is_associative);
     assert!(hatch.paths.iter().all(|p| p.boundary_handles.is_empty()));
@@ -409,6 +540,9 @@ fn a_pattern_explodes_into_its_lines_and_points() {
     hatch.pattern.add_line(line(vec![0.0, -4.0], 0.5));
     hatch.common.color = acadrust::types::Color::Index(4);
     hatch.common.transparency = acadrust::types::Transparency::from_percent(0.5);
+    let mut data = ExtendedDataRecord::new("ACAD");
+    data.add_value(XDataValue::String("its origin".to_owned()));
+    hatch.common.extended_data.add_record(data);
     let (mut doc, id) = alone(hatch);
     let color = doc.cad().get_entity(handle(id)).unwrap().common().color;
     let made = doc.explode_hatch(id).unwrap();
@@ -417,6 +551,10 @@ fn a_pattern_explodes_into_its_lines_and_points() {
     for &one in &made {
         let entity = doc.cad().get_entity(handle(one)).unwrap();
         assert_eq!(entity.common().color, color);
+        assert!(
+            entity.common().extended_data.is_empty(),
+            "it is the hatch's"
+        );
         assert!((entity.common().transparency.as_percent() - 0.5).abs() < 0.01);
         match entity {
             EntityType::Line(l) => {

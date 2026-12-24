@@ -3,11 +3,13 @@ islands by clicks, a hatch for each area, its boundary drawn again, and
 EXPLODE."""
 
 import math
+from pathlib import Path
 
 import pytest
 from pytestqt.qtbot import QtBot
-from test_commands import Harness
+from test_commands import Harness, harness
 from test_hatch import FLOOR, SYMBOL, drawing, hatches
+from test_hatch_pattern_manager import a_drawing
 from test_hatch_tab import COLUMN, HOLE, ROOM, YARD, Plan
 
 from arqstudiocad.core import CadColor, CadDocument, InvalidOperationError
@@ -46,7 +48,7 @@ def room() -> tuple[Harness, CadDocument]:
 
 def test_areas_are_added_and_taken_out_one_step_each(room: tuple[Harness, CadDocument]) -> None:
     h, document = room
-    before = steps(document)
+    before, heard = steps(document), len(h.session.bus._handlers)
     h.run("-HATCHEDIT", "K")
     assert h.prompts()[-1] == "Pick internal point:"
     h.run("200,200")
@@ -69,6 +71,7 @@ def test_areas_are_added_and_taken_out_one_step_each(room: tuple[Harness, CadDoc
     assert size(document) == pytest.approx(WHOLE) and steps(document) == before + 3
     h.run("", "X")
     assert h.of(CommandFinished)[-1].name == "-HATCHEDIT"
+    assert len(h.session.bus._handlers) == heard, "it hears no more of the drawing"
     h.run("UNDO", "UNDO", "UNDO")
     assert size(document) == pytest.approx(WHOLE - PILLAR)
 
@@ -93,6 +96,13 @@ def test_a_click_is_undone_and_an_island_given_back(room: tuple[Harness, CadDocu
     # Another change since: what is undone is a click, not that.
     h.run("2000,1500", "", "CO", "1", "IS")
     assert "Undo" not in h.prompts()[-1]
+    # Nor when it takes the place of the click, undone in some other way.
+    h.run("2000,1500")
+    h.session.edit(document, lambda d: d.undo())
+    h.session.edit(document, lambda d: d.add_line((0, 0), (1, 1))[1])
+    h.run("U")
+    assert h.messages()[-1] == "Nothing to undo."
+    assert [e.kind for e in document.get_entities()].count("LINE") == 2
 
 
 def test_closed_objects_are_added(room: tuple[Harness, CadDocument]) -> None:
@@ -108,6 +118,10 @@ def test_closed_objects_are_added(room: tuple[Harness, CadDocument]) -> None:
     assert size(document) == pytest.approx(WHOLE - PILLAR + PATIO)
     assert h.session.selection(document) == (hatch,)
     before = steps(document)
+    h.run("S")
+    h.session.select(document, [line])
+    h.run("")
+    assert h.messages()[-1] == "1 open or unsupported object rejected.", "nothing more"
     h.run("S", "")
     assert steps(document) == before and h.session.selection(document) == (hatch,)
 
@@ -135,6 +149,31 @@ def test_the_style_of_the_islands_counts_others(room: tuple[Harness, CadDocument
     assert size(document) == pytest.approx(WHOLE)
     h.run("", "K", "6000,1000")
     assert h.messages()[-1] == "Areas: 2. Islands: 0. Filled: 16.00 m²."
+
+
+def test_what_it_fills_is_known_without_its_objects(room: tuple[Harness, CadDocument]) -> None:
+    h, document = room
+    bounds = [e.id for e in document.get_entities() if e.kind != "HATCH"]
+    h.session.edit(document, lambda d: d.delete_entities(bounds))
+    h.run("-HATCHEDIT", "K", "200,200")
+    assert h.messages()[-1] == "That area is filled already."
+
+
+def test_one_that_is_not_in_the_plan_stays(tmp_path: Path) -> None:
+    h = harness()
+    path = a_drawing(tmp_path, True)
+    tilted = "210\n0.6\n220\n0.0\n230\n0.8\n"
+    text = path.read_text().replace("210\n0.0\n220\n0.0\n230\n1.0\n", tilted)
+    assert tilted in text
+    path.write_text(text)
+    document = h.session.open_document(path)
+    h.session.select(document, hatches(document))
+    for option in ("K", "S", "R", "IS"):
+        h.run("-HATCHEDIT", option)
+        assert h.messages()[-1] == "What this hatch fills cannot be changed."
+        assert "[Pick points(K)/" in h.prompts()[-1], "it asks for something else"
+        h.run("X")
+    assert h.session.selection(document) == tuple(hatches(document))
 
 
 def test_an_area_at_another_height_is_not_taken(room: tuple[Harness, CadDocument]) -> None:
@@ -260,7 +299,11 @@ def test_the_area_under_the_cursor_is_seen_before_the_click(plan: Plan) -> None:
     assert plan.outlines() == [False] * 3 and plan.picture() is None
     assert plan.window.cell_sums.text() == "Areas: 1. Islands: 1. Filled: 11.34 m²."
     plan.move(YARD)
-    assert plan.outlines() == [False] * 3 + [True] and plan.picture() is not None
+    seen, preview = plan.picture(), plan.view.hatching
+    assert plan.outlines() == [False] * 3 + [True] and seen is not None
+    plan.tools.change(color=CadColor.from_index(1))
+    assert plan.picture() is not None and plan.picture() != seen, "as it is now"
+    assert plan.view.hatching is preview
     plan.click(YARD)
     assert size(plan.document) == pytest.approx(WHOLE - RING + GARDEN)
     assert plan.outlines() == [False] * 4 and plan.picture() is None
@@ -337,12 +380,26 @@ def test_the_islands_are_marked_and_a_snap_is_free(plan: Plan) -> None:
     plan.move(YARD)
     assert plan.outlines() == [False] * 3, "no click is asked for"
     assert plan.view.hatching is not None and not plan.view.hatching.free
+    plan.run("LINE")
+    assert not plan.view.hatching.free
+    plan.window.runner.cancel()
+    choose(plan)
     plan.press("points")
-    assert plan.view.hatching.free
+    assert plan.view.hatching is not None and plan.view.hatching.free
     plan.run("")
     plan.press("marks")
     assert plan.view.hatching is None
     assert not [s for s in plan.drawn().items if isinstance(s, Stroke) and s.dashed]
+
+
+def test_the_islands_of_several_are_not_marked(plan: Plan) -> None:
+    plan.press("marks")
+    plan.press("points")
+    plan.click(YARD)
+    plan.run("")
+    plan.press("separate")
+    assert len(plan.making.ids) == 2
+    assert plan.view.hatching is None and plan.pressed("marks") == [False]
 
 
 def test_it_is_split_and_all_stay_in_the_editor(plan: Plan) -> None:

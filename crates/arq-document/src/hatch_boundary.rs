@@ -38,7 +38,9 @@ struct Outline {
     height: f64,
     /// What it fills.
     areas: Vec<FoundArea>,
-    /// The loops its style passes over.
+    /// The loops that bound none: those its style passes over, and those
+    /// that are there twice, which fill nothing between them (of a text, the
+    /// second).
     hidden: Vec<AreaLoop>,
 }
 
@@ -77,12 +79,21 @@ impl Document {
             // The outermost only would leave empty the one inside.
             hatch.style = HatchStyleType::Normal;
         }
-        // What the style passes over stays while all that is around it does.
-        let there = |one: &AreaLoop| loops.iter().any(|other| other.is_same(one));
-        let read = || now.areas.iter().flat_map(|a| &a.loops);
+        let gone: Vec<&AreaLoop> = now
+            .areas
+            .iter()
+            .flat_map(|a| &a.loops)
+            .filter(|one| !loops.iter().any(|other| other.is_same(one)))
+            .collect();
+        let had: usize = now.areas.iter().map(|a| a.loops.len()).sum();
+        if gone.is_empty() && loops.len() == had {
+            return Ok(false);
+        }
+        // What bounds nothing stays while all that is around it does.
         let hidden = now.hidden.iter().filter(|h| {
-            hatch.style == before.style
-                && read().all(|one| !holds(&one.vertices, h.vertices[0].0) || there(one))
+            let first = h.vertices[0].0;
+            let out = |one: &&AreaLoop| one.is_same(h) || holds(&one.vertices, first);
+            hatch.style == before.style && !gone.iter().any(out)
         });
         hatch.paths = loops
             .iter()
@@ -93,11 +104,6 @@ impl Document {
                 None => path_of(&one.seen_from(now.normal)),
             })
             .collect();
-        let same = hatch.paths.len() == before.paths.len()
-            && hatch.paths.iter().all(|path| before.paths.contains(path));
-        if same {
-            return Ok(false);
-        }
         hatch.seed_points = areas
             .iter()
             .map(|a| vector(mapped(now.normal, a.seed)))
@@ -285,6 +291,7 @@ impl Document {
             if is_text { &mut texts } else { &mut loops }.append(&mut read);
         }
         let islands = islands_of(hatch);
+        let (loops, twice) = once(loops);
         let mut hidden = loops.clone();
         let mut areas: Vec<FoundArea> = grouped(loops, islands)
             .into_iter()
@@ -298,11 +305,17 @@ impl Document {
             let mut seen = areas.iter().flat_map(|a| &a.loops);
             !seen.any(|other| other.vertices == one.vertices)
         });
+        hidden.extend(twice);
         for mut text in texts {
             text.kind = LoopKind::Text;
             text.depth = 1;
             match areas.iter_mut().find(|area| area.fills(text.vertices[0].0)) {
-                Some(area) if islands != Islands::Ignore => area.loops.push(text),
+                Some(area)
+                    if islands != Islands::Ignore
+                        && !area.loops.iter().any(|one| one.is_same(&text)) =>
+                {
+                    area.loops.push(text);
+                }
                 _ => hidden.push(text),
             }
         }
@@ -452,30 +465,68 @@ fn loops_in(path: &BoundaryPath, curves: &[Geometry2], normal: PlanNormal) -> Ve
         .collect();
     loops_of(&chords)
         .into_iter()
+        .map(without_specks)
         .filter(|vertices| vertices.len() > 1)
         .map(|vertices| one(whole_arcs(vertices), whole))
         .collect()
 }
 
+/// `vertices` without the sides that only join two pieces of a file whose
+/// ends are not the same to the last digit.
+fn without_specks(vertices: Vec<(Point2, f64)>) -> Vec<(Point2, f64)> {
+    let near = Tolerance::DEFAULT.linear();
+    let speck = |n: usize| {
+        let (a, bulge) = vertices[n];
+        bulge == 0.0 && a.distance_to(vertices[(n + 1) % vertices.len()].0) <= near
+    };
+    let kept = (0..vertices.len()).filter(|&n| !speck(n));
+    kept.map(|n| vertices[n]).collect()
+}
+
+/// Those of `loops` that are there once, and those that are there twice: a
+/// file may have a loop and the same as its island.
+fn once(loops: Vec<AreaLoop>) -> (Vec<AreaLoop>, Vec<AreaLoop>) {
+    let (mut single, mut twice): (Vec<AreaLoop>, Vec<AreaLoop>) = (Vec::new(), Vec::new());
+    for one in loops {
+        match single.iter().position(|other| other.is_same(&one)) {
+            Some(place) => twice.extend([single.remove(place), one]),
+            None => single.push(one),
+        }
+    }
+    (single, twice)
+}
+
 /// `vertices` with each arc that was split in its middle whole again.
-fn whole_arcs(vertices: Vec<(Point2, f64)>) -> Vec<(Point2, f64)> {
-    if vertices.len() < 3 {
+fn whole_arcs(mut vertices: Vec<(Point2, f64)>) -> Vec<(Point2, f64)> {
+    let count = vertices.len();
+    if count < 3 {
         return vertices;
     }
     let near = Tolerance::DEFAULT.linear();
-    let mut out: Vec<(Point2, f64)> = Vec::with_capacity(vertices.len());
+    // The bulge of the arc that starts at `at`, if the next is its middle.
+    let whole = |of: &[(Point2, f64)], at: usize| {
+        let ((a, bulge), (middle, next)) = (of[at], of[(at + 1) % count]);
+        if bulge == 0.0 || next != bulge {
+            return None;
+        }
+        let whole = (2.0 * bulge.atan()).tan();
+        let (arc, _) = Arc::from_bulge(a, of[(at + 2) % count].0, whole).ok()?;
+        let off = arc.midpoint().distance_to(middle);
+        (off <= near * arc.radius().max(1.0)).then_some(whole)
+    };
+    if whole(&vertices, count - 1).is_some() && whole(&vertices, 0).is_none() {
+        // It starts in the middle of one.
+        vertices.rotate_right(1);
+    }
+    let mut out: Vec<(Point2, f64)> = Vec::with_capacity(count);
     let mut at = 0;
-    while at < vertices.len() {
+    while at < count {
         let (a, bulge) = vertices[at];
-        let half = (at + 1 < vertices.len() && vertices[at + 1].1 == bulge && bulge != 0.0)
-            .then(|| {
-                let b = vertices[(at + 2) % vertices.len()].0;
-                let whole = (2.0 * bulge.atan()).tan();
-                let (arc, _) = Arc::from_bulge(a, b, whole).ok()?;
-                let off = arc.midpoint().distance_to(vertices[at + 1].0);
-                (off <= near * arc.radius().max(1.0)).then_some(whole)
-            })
-            .flatten();
+        let half = if at + 1 < count {
+            whole(&vertices, at)
+        } else {
+            None
+        };
         out.push((a, half.unwrap_or(bulge)));
         at += if half.is_some() { 2 } else { 1 };
     }
@@ -499,18 +550,18 @@ fn pieces(vertices: &[(Point2, f64)]) -> Vec<ProfilePiece> {
 /// file's boundary and the one found now among the same objects may be
 /// split at other points.
 pub(crate) fn same_shape(a: &[(Point2, f64)], b: &[(Point2, f64)]) -> bool {
-    if crate::boundary::same_outline(a, b) {
-        return true;
+    if a == b {
+        return !a.is_empty();
     }
     let (Some(own), Some(other)) = (box_of(a), box_of(b)) else {
         return false;
     };
     let side = own.width().max(own.height());
     let near = Tolerance::DEFAULT.linear().max(1e-7 * side);
-    if own.min().distance_to(other.min()) > near
-        || own.max().distance_to(other.max()) > near
-        || (enclosed(a) - enclosed(b)).abs() > 4.0 * near * side
-    {
+    if own.min().distance_to(other.min()) > near || own.max().distance_to(other.max()) > near {
+        return false;
+    }
+    if (enclosed(a) - enclosed(b)).abs() > 4.0 * near * side {
         return false;
     }
     let lies = |one: &[(Point2, f64)], on: &[(Point2, f64)]| {
