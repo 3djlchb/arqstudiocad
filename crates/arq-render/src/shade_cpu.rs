@@ -174,6 +174,7 @@ pub(crate) fn paint_in_bands(
                     stamps,
                     rgba: [r, g, b, a],
                     run: n as u32 + 1,
+                    part: [r, g, b, a],
                 });
                 canvas.stroke(plot, a32, b32, from, to, px);
             }

@@ -317,7 +317,7 @@ def test_table_places_one_that_follows_the_blocks() -> None:
     steps = len(list(document.undo_history))
     h.run("TABLE")
     assert h.prompts()[-1] == "Specify insertion point:"
-    h.run("100,200")
+    h.run("100,200", "", "")
     assert h.of(CommandFinished)[-1].name == "TABLE"
     assert len(list(document.undo_history)) == steps + 1
     [table] = [e for e in document.get_entities() if e.kind == "ACAD_TABLE"]
@@ -337,11 +337,27 @@ def test_table_places_one_that_follows_the_blocks() -> None:
     assert (ui.table_shown[-1].from_blocks, ui.table_shown[-1].template) == (True, "legend")
 
 
+def test_it_is_scaled_and_turned_and_goes_on_following_them() -> None:
+    h, document, _ui = with_blocks(template="legend")
+    h.run("TABLE", "100,200", "2", "90")
+    [table] = [e for e in document.get_entities() if e.kind == "ACAD_TABLE"]
+    assert table.bounds is not None
+    assert table.bounds.min == pytest.approx((100, 200))
+    before = rows_of(document, table.id)
+    assert "PUERTA" in [row[1] for row in before]
+    size = table.bounds.max[1] - table.bounds.min[1]
+    doors = [e.id for e in document.get_entities() if dict(e.details).get("Block name") == "PUERTA"]
+    document.delete_entities(doors)
+    assert "PUERTA" not in [row[1] for row in rows_of(document, table.id)]
+    now = document.get_entity(table.id).bounds
+    assert now is not None and now.max[1] - now.min[1] == pytest.approx(size), "as wide as it was"
+
+
 def test_it_takes_the_table_style_chosen(tmp_path: Path) -> None:
     h, _document, _ui = with_blocks(style="Plain")
     document = h.session.open_document(two_styles(tmp_path))
     furnish(document)
-    h.run("TABLE", "0,0")
+    h.run("TABLE", "0,0", "", "")
     document.add_block_table((0, 0), template_table("budget"), style="Plain")
     document.add_block_table((0, 0), template_table("budget"), style="Standard")
     chosen, plain, standard = (

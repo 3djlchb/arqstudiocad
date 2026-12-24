@@ -34,11 +34,14 @@ mod markers;
 mod outline;
 mod overlay;
 mod parts;
+mod patterns;
 mod raster;
 mod retained;
+mod retained_patterns;
 mod scene;
 mod shade;
 mod shade_cpu;
+mod shading;
 mod thumbnail;
 mod view;
 mod visual_style;
@@ -61,7 +64,7 @@ pub use outline::{
     ArrayOutline, Polyline, outline, path_outline, rectangular_array_outline, shapes_outline,
 };
 pub use overlay::{Overlay, OverlayItem, OverlayLabel};
-pub use raster::{Image, Style, preview, render, render_over};
+pub use raster::{Image, Style, preview, render, render_hatch, render_over};
 pub use scene::Scene;
 pub use thumbnail::{BMP_SIZE, PNG_SIZE, dib, png, thumbnail};
 pub use view::{Direction, Projection, View};

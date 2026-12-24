@@ -5,10 +5,15 @@ use acadrust::types::{Matrix4, Transform, Vector3};
 use acadrust::{EntityType, Handle};
 use arq_geometry::{Arc, Bounds2, Circle, Geometry2, Line, Point2, Transform2};
 
+use crate::cell_text::emphasis_of;
 use crate::entity::{Color, Entity, EntityId, PlanGeometry, TextData};
 use crate::error::{DocumentError, DocumentResult};
 use crate::ocs::{PlanNormal, plan_normal};
-use crate::text_layout::{HAlign, Layout, TextFrame, VAlign, layout, plain_mtext};
+use crate::text_layout::{HAlign, Layout, TextFrame, VAlign, layout, mtext_paragraphs};
+
+/// How far the letters of a text written in italic lean, in radians: the
+/// built-in font has none of its own.
+const LEAN: f64 = 15.0 * std::f64::consts::PI / 180.0;
 
 /// Our view of a codec entity.
 pub(crate) fn read_entity(e: &EntityType) -> Entity {
@@ -576,6 +581,9 @@ pub(crate) fn transform_whole(e: &mut EntityType, t: Transform2) {
             [0.0, 0.0, 0.0, 1.0],
         ],
     });
+    if let EntityType::Hatch(hatch) = &mut *e {
+        crate::hatch_shapes::keep_upright(hatch, &codec);
+    }
     e.apply_transform(&codec);
     if let (Some(before), EntityType::Insert(after)) = (array, &mut *e) {
         carry_array_spacing(&before, after, &codec);
@@ -660,6 +668,33 @@ pub(crate) fn text_layout(e: &EntityType) -> Option<Layout> {
     layout(&text_frame(e)?)
 }
 
+/// How far around its letters a text is left clear by a hatch, for its
+/// height.
+const TEXT_MARGIN: f64 = 0.25;
+
+/// The corners of the box around the letters of a text drawn in plan,
+/// turned as it is and with a little room around them.
+pub(crate) fn text_box(e: &EntityType) -> Option<[Point2; 4]> {
+    let frame = text_frame(e)?;
+    let room = TEXT_MARGIN * frame.height;
+    let (sin, cos) = frame.normal.map_angle(frame.rotation).sin_cos();
+    let strokes = layout(&frame)?.strokes;
+    let turned = strokes
+        .iter()
+        .flat_map(|&(a, b)| [a, b])
+        .map(|p| Point2::new(p.x() * cos + p.y() * sin, p.y() * cos - p.x() * sin));
+    let own = Bounds2::from_points(turned.filter_map(Result::ok))?;
+    let around = own.expanded(room).ok()?;
+    let (a, b) = (around.min(), around.max());
+    let back = |x: f64, y: f64| Point2::new(x * cos - y * sin, x * sin + y * cos).ok();
+    Some([
+        back(a.x(), a.y())?,
+        back(b.x(), a.y())?,
+        back(b.x(), b.y())?,
+        back(a.x(), b.y())?,
+    ])
+}
+
 /// What laying a text out needs, read from the codec: TEXT, MTEXT,
 /// attributes and attribute definitions (which show their tag), in plan.
 fn text_frame(e: &EntityType) -> Option<TextFrame> {
@@ -682,6 +717,7 @@ fn text_frame(e: &EntityType) -> Option<TextFrame> {
     match e {
         EntityType::Text(t) => Some(TextFrame {
             lines: vec![t.value.clone()],
+            indents: Vec::new(),
             first: xy(t.insertion_point),
             second: t.alignment_point.map(xy),
             height: t.height,
@@ -694,6 +730,9 @@ fn text_frame(e: &EntityType) -> Option<TextFrame> {
             upside_down: t.generation_flags & 4 != 0,
             normal: plan_normal(t.normal.x, t.normal.y, t.normal.z)?,
             wrap: None,
+            bold: false,
+            underline: false,
+            justified: false,
         }),
         EntityType::MText(t) => {
             use acadrust::entities::AttachmentPoint as A;
@@ -712,20 +751,26 @@ fn text_frame(e: &EntityType) -> Option<TextFrame> {
             // MTEXT keeps world coordinates and a world angle; back to the
             // OCS for the layout, which maps its result to the world.
             let (x, y, _) = normal.map_point(t.insertion_point.x, t.insertion_point.y, 0.0);
+            let emphasis = emphasis_of(&t.value);
+            let (lines, indents) = mtext_paragraphs(&t.value);
             Some(TextFrame {
-                lines: plain_mtext(&t.value),
+                lines,
+                indents,
                 first: (x, y),
                 second: None,
                 height: t.height,
                 rotation: normal.map_angle(t.rotation),
                 width_factor: 1.0,
-                oblique: 0.0,
+                oblique: if emphasis.italic { LEAN } else { 0.0 },
                 h,
                 v,
                 backward: false,
                 upside_down: false,
                 normal,
                 wrap: (t.rectangle_width > 0.0).then_some(t.rectangle_width),
+                bold: emphasis.bold,
+                underline: emphasis.underline,
+                justified: emphasis.justified,
             })
         }
         EntityType::AttributeEntity(a) => {
@@ -896,6 +941,7 @@ fn attribute_frame(
     let left = h == HAlign::Left && v == VAlign::Baseline;
     Some(TextFrame {
         lines: vec![content.to_owned()],
+        indents: Vec::new(),
         first: (first.x, first.y),
         second: (!left).then_some((second.x, second.y)),
         height,
@@ -908,6 +954,9 @@ fn attribute_frame(
         upside_down: flags & 4 != 0,
         normal: plan_normal(normal.x, normal.y, normal.z)?,
         wrap: None,
+        bold: false,
+        underline: false,
+        justified: false,
     })
 }
 

@@ -44,6 +44,7 @@ from arqstudiocad.commands.draw import DRAW_COMMANDS
 from arqstudiocad.commands.dynamic_input import DYNAMIC_INPUT_COMMANDS
 from arqstudiocad.commands.ellipse import ELLIPSE_COMMAND
 from arqstudiocad.commands.grid import GRID_COMMANDS
+from arqstudiocad.commands.hatching import HATCH_COMMANDS
 from arqstudiocad.commands.joining import JOIN_COMMAND
 from arqstudiocad.commands.layers import LAYER_COMMANDS
 from arqstudiocad.commands.matchprop import MATCHPROP_COMMAND
@@ -619,6 +620,7 @@ def builtin_registry() -> CommandRegistry:
             *UNITS_COMMANDS,
             *POINT_COMMANDS,
             *BOUNDARY_COMMANDS,
+            *HATCH_COMMANDS,
             *TABLE_COMMANDS,
         )
     )

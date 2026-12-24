@@ -92,7 +92,11 @@ plan is unchanged: thickness is seen only from another direction.
 - The miter of a straight segment meeting an arc that is not tangent to
   it. Each band ends at the vertex there.
 - A hatch's solid fill and the 2D SOLID entity. They become triangles of
-  their own through D1 and D3, without a new primitive.
+  their own through D1 and D3, without a new primitive. 2D SOLIDs drawn
+  filled since 2026-12-24 (ADR 0069 D5): a table's fills, the arrowheads of
+  dimensions and any other. A drawing of 20,000 of them goes from 9 to 21 ms
+  a frame on the development machine's CPU path; one of 2,000 dimensions,
+  from 5 to 7.
 
 ## Consequences
 

@@ -103,6 +103,7 @@ pub(crate) fn scale(cad: &CadDocument, table: &mut Table, factor: f64) {
             *size *= factor;
         }
     }
+    crate::text_list::hang(cad, None, table);
 }
 
 fn scale_geometry(g: &mut CellContentGeometry, factor: f64) {

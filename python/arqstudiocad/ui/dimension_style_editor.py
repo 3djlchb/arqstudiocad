@@ -343,7 +343,7 @@ class DimensionStyleEditor(QDialog):
     def pick_color(self, current: CadColor) -> CadColor | None:
         """A color from the color picker, None if cancelled; replaced in
         tests."""
-        picker = ColorPickerDialog(current, parent=self)
+        picker = ColorPickerDialog(current, document=self._document, parent=self)
         if picker.exec() != ColorPickerDialog.DialogCode.Accepted:
             return None
         return picker.selected_color()

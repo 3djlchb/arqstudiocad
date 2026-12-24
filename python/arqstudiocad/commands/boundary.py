@@ -207,6 +207,12 @@ def _candidates(ctx: CommandContext, document: CadDocument, settings: Settings) 
     if settings.existing and settings.chosen is not None:
         here = {e.id for e in document.get_entities()}
         return tuple(i for i in settings.chosen if i in here)
+    return objects_in_view(ctx, document)
+
+
+def objects_in_view(ctx: CommandContext, document: CadDocument) -> Ids:
+    """Everything seen in the view, where a boundary is looked for;
+    everything there is when the view is not in plan."""
     view = None if ctx.ui is None else ctx.ui.view(document)
     if view is not None and view.in_plan:
         _, middle, height, width = view.frame()
@@ -222,4 +228,4 @@ BOUNDARY_COMMANDS = (
     Command("-BOUNDARY", boundary_prompts, ("-BO",)),
 )
 
-__all__ = ["BOUNDARY_COMMANDS"]
+__all__ = ["BOUNDARY_COMMANDS", "objects_in_view"]

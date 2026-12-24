@@ -595,7 +595,8 @@ fn its_parts_change_layer_with_it() {
 fn it_is_picked_and_snapped_by_what_it_draws() {
     let (mut doc, id) = new();
     let grips = doc.grips(&[id]);
-    assert_eq!(grips.len(), 1);
+    // Its insertion point, and those of its columns, its rows and its corner.
+    assert_eq!(grips.len(), 7);
     assert_eq!(
         (grips[0].kind, grips[0].point),
         (GripKind::Insertion, p(AT.0, AT.1))

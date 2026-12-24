@@ -26,6 +26,19 @@ fn shapes(doc: &Document) -> Vec<DrawItem> {
         .collect()
 }
 
+/// `items` with the edges of the hatches, which are not drawn, as the
+/// curves they are, and without the areas they bound.
+fn boundary(items: Vec<DrawItem>) -> Vec<DrawItem> {
+    items
+        .into_iter()
+        .filter(|i| !matches!(i.shape, Shape::Fill(_) | Shape::Pattern(_)))
+        .map(|i| DrawItem {
+            shape: i.shape.curve().expect("a curve").into(),
+            ..i
+        })
+        .collect()
+}
+
 /// The ends of every line, rounded for comparison.
 fn lines(items: &[DrawItem]) -> Vec<((f64, f64), (f64, f64))> {
     let r = |v: f64| (v * 1e6).round() / 1e6 + 0.0;
@@ -168,7 +181,7 @@ fn a_mirrored_polyline_is_drawn_where_it_is() {
 }
 
 #[test]
-fn a_solid_is_drawn_by_its_outline() {
+fn a_solid_is_drawn_by_its_outline_and_filled() {
     // Corners 1 (0,0), 2 (2,0), 3 (0,1), 4 (2,1) in a mirrored OCS: world
     // x is -x. The outline runs 1-2-4-3: (0,0) (-2,0) (-2,1) (0,1).
     let doc = dxf(
@@ -187,6 +200,44 @@ fn a_solid_is_drawn_by_its_outline() {
             ((-2.0, 1.0), (0.0, 1.0)),
             ((0.0, 1.0), (0.0, 0.0)),
         ]
+    );
+    let filled = |corners: [&str; 8]| -> Vec<[(f64, f64); 3]> {
+        let mut codes = vec!["0", "SOLID", "8", "0"];
+        for (code, value) in ["10", "20", "11", "21", "12", "22", "13", "23"]
+            .iter()
+            .zip(corners)
+        {
+            codes.extend([code, value]);
+        }
+        shapes(&dxf(LAYERS, &[], &[&codes]))
+            .into_iter()
+            .filter_map(|shape| match shape.shape {
+                Shape::Triangle(t) => Some(t.map(|p| (p.x(), p.y()))),
+                _ => None,
+            })
+            .collect()
+    };
+    let (a, b, c, d) = ((0.0, 0.0), (2.0, 0.0), (2.0, 1.0), (0.0, 1.0));
+    assert_eq!(
+        filled(["0", "0", "2", "0", "0", "1", "2", "1"]),
+        [[a, b, c], [a, c, d]]
+    );
+    // A corner given twice: a triangle, as an arrowhead.
+    assert_eq!(
+        filled(["0", "0", "2", "0", "2", "1", "2", "1"]),
+        [[a, b, c]]
+    );
+    // Its corners given round it, a bow tie.
+    let x = (1.0, 0.5);
+    assert_eq!(
+        filled(["0", "0", "2", "0", "2", "1", "0", "1"]),
+        [[a, b, x], [d, c, x]]
+    );
+    // One corner pushed in past the others: cut through it.
+    let inside = (0.5, 0.25);
+    assert_eq!(
+        filled(["2", "0", "0.5", "0.25", "0", "0", "0", "1"]),
+        [[inside, d, a], [inside, a, b]]
     );
 }
 
@@ -221,7 +272,7 @@ fn a_hatch_is_drawn_by_its_boundary() {
             "10", "20", "0", "40", "1", "50", "270", "51", "360", "73", "0", "97", "0",
         ],
     );
-    let items = shapes(&doc);
+    let items = boundary(shapes(&doc));
     assert_eq!(
         lines(&items),
         [
@@ -266,7 +317,7 @@ fn a_hatch_bounded_by_whole_circles_draws_them() {
                 "360", "73", "0", "97", "0",
             ],
         );
-        let items = shapes(&doc);
+        let items = boundary(shapes(&doc));
         let circles: Vec<(Point2, f64)> = items
             .iter()
             .filter_map(|i| match i.shape {
@@ -445,7 +496,7 @@ fn a_hatch_with_rational_and_mirrored_curved_edges() {
         ],
     );
     // The edge is a spline shape now (ADR 0042), drawn by these points.
-    let curve: Vec<Point2> = shapes(&spline)
+    let curve: Vec<Point2> = boundary(shapes(&spline))
         .into_iter()
         .filter_map(|item| match item.shape {
             Shape::Spline(s) => Some(s.flatten().to_vec()),
@@ -489,7 +540,7 @@ fn a_mirrored_hatch_is_drawn_where_it_is() {
             "97", "0",
         ],
     );
-    let items = shapes(&doc);
+    let items = boundary(shapes(&doc));
     assert_eq!(
         lines(&items),
         [((-1.0, 0.0), (-3.0, 0.0)), ((-1.0, 2.0), (-3.0, 2.0))]

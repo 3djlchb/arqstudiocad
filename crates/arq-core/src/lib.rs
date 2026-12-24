@@ -88,24 +88,35 @@ pub use arq_document::{
     DimensionProperties, DimensionProperty, DimensionSpec, RadialDimensionSpec,
 };
 pub use arq_document::{
+    AreaFinder, AreaLoop, AreaSearch, FoundArea, HatchFill, HatchLook, LoopKind, distinct_areas,
+};
+pub use arq_document::{
     BlockColumn, BlockField, BlockGrouping, BlockOrder, BlockTable, BlockTableSpec, Costless,
     TiedCell,
 };
 pub use arq_document::{
     BlockData, BlockDefinition, BlockInfo, BlockObjects, ClashChoice, Color, Currencies, Currency,
-    Document, DrawItem, Entity, EntityId, EntityStyle, FaceItem, Faces, FileFormat, Grip, GripKind,
-    Layer, LayerId, LineStyle, LinetypeComplexContent, LinetypeComplexDefinition,
+    Document, DrawItem, Entity, EntityId, EntityStyle, FaceItem, Faces, FileFormat, GradientFill,
+    Grip, GripKind, Layer, LayerId, LineStyle, LinetypeComplexContent, LinetypeComplexDefinition,
     LinetypeDefinition, LinetypeRotationMode, Lineweight, LineweightSetting,
     MAX_TRANSPARENCY_PERCENT, MassProperties, MatchSettings, MeasureError, Money, PlanGeometry,
     PolylineStyle, RunPart, SecondMoments, Shaded, Shape, SolidMeasures, SpaceConic, SpaceItem,
     SpacePath, TextData, Transparency, TransparencySetting, Unmeasured, join_run,
 };
-pub use arq_document::{CellHold, CellText, TableGrid, TableHold};
+pub use arq_document::{
+    CellBorders, CellBox, CellClip, CellFormat, CellHold, CellList, CellLocks, CellSide, CellSums,
+    CellText, CellsLook, Emphasis, Fitting, Flow, MergeHow, NumberFormat, NumberKind, Over,
+    TableEdit, TableGrid, TableHold, TextList,
+};
 pub use arq_document::{
     DEFAULT_VIEW_FRACTION, Figure, MOST_MARKS, MarkWith, Marker, MarkerSize, figure,
 };
 pub use arq_document::{DependencyGraph, DependencyGraphError, DependencyNode};
 pub use arq_document::{DimensionStyleSettings, SamplePart};
+pub use arq_document::{
+    DrawingPattern, PatternDefinition, PatternFile, PatternProblem, PatternProblemKind,
+    parse_pattern_file, pattern_file_text,
+};
 pub use arq_document::{ListValue, ValueChange, ValueList};
 pub use arq_document::{
     RowKind, SampleCell, SampleRow, SampleRowKind, TableSample, TableSpec, TableWindow,

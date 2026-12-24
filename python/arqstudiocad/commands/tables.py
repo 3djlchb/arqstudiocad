@@ -1,6 +1,7 @@
 """TABLE, AutoCAD's (Spanish TABLA) (ADR 0069 D3): a table of so many
 columns and data rows, under the title and the header its table style gives
 it, at a point or filling a window, on the current layer, in one undo step.
+At a point, TABLE then asks its scale and its rotation, as INSERT's.
 
 TABLE opens the Insert Table dialog (delivery 3b) and then asks where; so
 does -TABLE after AutoCAD's questions (delivery 3a), which TABLE asks too
@@ -14,7 +15,7 @@ BLOCKTABLE (Spanish TABLABLOQUES) configures a table made from the drawing's
 blocks (ADR 0069 D9).
 """
 
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from dataclasses import replace
 from functools import partial
 from typing import Any
@@ -97,7 +98,42 @@ def table(ctx: CommandContext) -> CommandScript:
         at = yield ctx.point(
             tr("Specify insertion point"), drag=Drag("table", band=False, table=shape)
         )
-        _add(ctx, document, shape, at)
+        made = yield from _sized(ctx, document, at, lambda: _made(document, shape, at))
+        _write_title(ctx, document, made)
+
+
+def _sized(
+    ctx: CommandContext,
+    document: CadDocument,
+    at: Point,
+    add: Callable[[], tuple[int, CadChangeSet]],
+) -> Generator[Prompt | Background, Any, int]:
+    """The table ``add`` makes ``at`` a point, then scaled and turned about
+    it as the user says, seen as it goes: one undo step, and no table if it
+    is cancelled."""
+    document.begin_group("TABLE")
+    try:
+        made, changes = add()
+        ctx.session.report(document, changes)
+        scale = yield ctx.distance(
+            tr("Specify scale factor"), base=at, default=1.0, drag=Drag("scale", (made,))
+        )
+        if scale != 1.0:
+            ctx.session.report(document, document.scale_entities([made], at, scale))
+        angle = yield ctx.angle(
+            tr("Specify rotation angle"),
+            base=at,
+            default=0.0,
+            drag=Drag("rotate", (made,), reference=document.units.angle_base),
+            amount=True,
+        )
+        if angle:
+            ctx.session.report(document, document.rotate_entities([made], at, angle))
+    except BaseException:
+        ctx.session.report(document, document.cancel_group())
+        raise
+    document.end_group()
+    return made
 
 
 def _from_blocks(
@@ -123,8 +159,9 @@ def _from_blocks(
             table=replace(shape, lines=tuple(ends for ends, _color, _weight in borders)),
         ),
     )
-    _made, changes = document.add_block_table(at, config, style=state.style)
-    ctx.session.report(document, changes)
+    yield from _sized(
+        ctx, document, at, lambda: document.add_block_table(at, config, style=state.style)
+    )
 
 
 def table_prompts(ctx: CommandContext) -> CommandScript:
@@ -209,9 +246,16 @@ def _fill(
 
 
 def _add(ctx: CommandContext, document: CadDocument, shape: TableShape, at: Point) -> None:
+    """The table ``shape`` says ``at`` a point, its title open for writing."""
+    made, changes = _made(document, shape, at)
+    ctx.session.report(document, changes)
+    _write_title(ctx, document, made)
+
+
+def _made(document: CadDocument, shape: TableShape, at: Point) -> tuple[int, CadChangeSet]:
     """The table ``shape`` says, its columns and rows known, ``at`` a point."""
     assert shape.columns is not None and shape.data_rows is not None
-    made, changes = document.add_table(
+    return document.add_table(
         at,
         shape.columns,
         shape.column_width,
@@ -220,7 +264,9 @@ def _add(ctx: CommandContext, document: CadDocument, shape: TableShape, at: Poin
         style=shape.style,
         row_kinds=shape.row_kinds,
     )
-    ctx.session.report(document, changes)
+
+
+def _write_title(ctx: CommandContext, document: CadDocument, made: int) -> None:
     if ctx.ui is not None:
         ctx.ui.write_table_cell(document, made, 0, 0)
 
@@ -265,8 +311,24 @@ def block_table(ctx: CommandContext) -> CommandScript:
                 table = found[0]
                 break
             ctx.message(tr("There is no table made from the blocks at that point."))
+    _configure(ctx, table)
+
+
+def block_table_of(table: int) -> Command:
+    """BLOCKTABLE for ``table``, as the menu of its cells starts it."""
+
+    def run(ctx: CommandContext) -> CommandScript:
+        yield from ()
+        _configure(ctx, table)
+
+    return Command("BLOCKTABLE", run, repeat=False)
+
+
+def _configure(ctx: CommandContext, table: int) -> None:
+    document = ctx.document()
     config = document.block_table(table)
-    assert config is not None  # as it was chosen
+    if ctx.ui is None or config is None:
+        raise CommandCancelledError()
     made = ctx.ui.configure_block_table(document, table, config)
     if made is None:
         raise CommandCancelledError()

@@ -161,16 +161,20 @@ class WorkspaceSwitcher:
         controls: Mapping[str, ControlFactory] | None = None,
         panels: Mapping[str, PanelFactory] | None = None,
         dragged: CommandDragged | None = None,
+        tools: Mapping[str, QAction] | None = None,
     ) -> None:
         """``above``: a top toolbar the workspace's toolbars and ribbon stay
         above (the drawings' tab strip), each new one on the row before it.
         ``controls``: what builds the ribbons' controls (ADR 0049 D6);
         ``panels``: their panels (ADR 0052 D5); ``dragged``: a ribbon's
-        command button dragged out (ADR 0058 D14)."""
+        command button dragged out (ADR 0058 D14).
+        ``tools``: what the ribbons show that is no command and no toolbar
+        takes: the tools of the Table Editor tab."""
         if len(registry) == 0:
             raise ValueError("no discipline to show")
         self._window = window
         self._actions = actions
+        self._tools = dict(tools or {})
         self._registry = registry
         self._settings = settings
         self._above = above
@@ -437,7 +441,7 @@ class WorkspaceSwitcher:
         if discipline.ribbon:
             built.ribbon = Ribbon(
                 discipline,
-                self._actions,
+                {**self._actions, **self._tools},
                 order=self.tab_order(discipline.name),
                 controls=self._controls,
                 panels=self._panels,

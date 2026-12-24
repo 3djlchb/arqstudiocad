@@ -185,11 +185,17 @@ def test_the_public_module_exports_every_native_class() -> None:
     assert native_names <= native_exports, "native __all__ lists every class"
     assert native_exports - native_names == {
         "bench_gpu_shading",
+        "distinct_hatch_areas",
+        "gradient_shades",
         "list_gpu_adapters",
+        "parse_pattern_file",
+        "pattern_file_text",
+        "pattern_strokes",
         "probe_gpu_adapter",
         "probe_gpu_backend",
         "set_writer",
         "text_strokes",
+        "tiled_pattern_line",
     }
     assert callable(native.probe_gpu_backend)
     for name in core.__all__:

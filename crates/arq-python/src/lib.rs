@@ -12,6 +12,7 @@
 //! | `block_tables` | `CadBlockTable` |
 //! | `info` | `CadEntityInfo`, `CadLayerInfo` |
 //! | `changes` | `CadChangeSet`, `CadGroup` |
+//! | `hatching` | hatch patterns: `.pat` files, tiles, the strokes inside a boundary |
 //! | `view` | `CadView`: the document rendered on the CPU for the viewport |
 //!
 //! Two rules keep it safe across threads: never run Python code while a
@@ -27,6 +28,7 @@ mod documents;
 mod errors;
 mod gpu;
 mod grid_snap;
+mod hatching;
 mod info;
 mod text_styles;
 mod units;
@@ -56,6 +58,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(text_strokes, m)?)?;
     errors::register(m)?;
     gpu::register(m)?;
+    hatching::register(m)?;
     documents::register(m)?;
     info::register(m)?;
     grid_snap::register(m)?;

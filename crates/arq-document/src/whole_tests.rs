@@ -173,7 +173,12 @@ fn drawn_points(doc: &Document, id: EntityId) -> Vec<Point2> {
             .any(|b| b.contains_point(l.start(), TOL) && b.contains_point(l.end(), TOL))
     };
     for item in drawn {
-        let g: Geometry2 = match item.shape {
+        // A hatch's edges are not drawn, but they are what it fills.
+        let shape = match item.shape {
+            Shape::Edge(curve) => curve.into(),
+            shape => shape,
+        };
+        let g: Geometry2 = match shape {
             Shape::Line(l) if in_text(l) => continue,
             Shape::Line(l) => l.into(),
             Shape::Arc(a) => a.into(),

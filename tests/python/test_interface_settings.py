@@ -367,7 +367,7 @@ def test_the_choices_are_shown_remembered_and_reset(
     first = ribbon(again).tab_groups("home")[0].buttons[0]
     assert first.defaultAction() is again.command_actions[draw[1]]
     ribbon(again).set_context(BLOCK_EDITOR)
-    assert ribbon(again).tabs[-1].name == BLOCK_EDITOR
+    assert BLOCK_EDITOR in [tab.name for tab in ribbon(again).tabs[-3:]]
     # The discipline's own choices leave no setting behind.
     default = Choices(
         DEFAULT, {tab.name: tab_arrangement(tab) for tab in CAD.ribbon if tab.context is None}

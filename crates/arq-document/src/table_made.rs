@@ -12,7 +12,7 @@ use acadrust::entities::{CellStyle, Table};
 use acadrust::objects::{CellAlignment, Dictionary, ObjectType, TableStyle};
 use acadrust::types::Vector3;
 use acadrust::{CadDocument, EntityType, Handle};
-use arq_geometry::Point2;
+use arq_geometry::{PatternStroke, Point2};
 
 use crate::block_table::SampleRowKind;
 use crate::document::Document;
@@ -28,7 +28,7 @@ use crate::translate::{color_from_codec, plain_paragraphs};
 
 /// The most columns and cells a table made here has: AutoCAD's columns, and
 /// as many cells as are drawn in about a second.
-const MOST_COLUMNS: usize = 256;
+pub(crate) const MOST_COLUMNS: usize = 256;
 pub(crate) const MOST_CELLS: usize = 100_000;
 
 /// The most cells a table shows its grid for while it follows the cursor.
@@ -275,8 +275,31 @@ fn strokes(shape: &Shape) -> Vec<[Point2; 2]> {
             along(&corners)
         }
         Shape::Triangle([a, b, c]) => along(&[*a, *b, *c, *a]),
-        Shape::Point(_) | Shape::Marker(_) => Vec::new(),
+        // A solid by its outline, a pattern by its strokes; the boundary of
+        // either is not drawn.
+        Shape::Fill(area) => outline_of(area),
+        Shape::Gradient(fill) => outline_of(fill.gradient.area()),
+        Shape::Pattern(pattern) => pattern
+            .area
+            .strokes(&pattern.lines, None, MOST_STROKES)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|stroke| match stroke {
+                PatternStroke::Dash(a, b) => Some([a, b]),
+                PatternStroke::Dot(_) => None,
+            })
+            .collect(),
+        Shape::Point(_) | Shape::Marker(_) | Shape::Edge(_) => Vec::new(),
     }
+}
+
+/// The sides of what a hatch fills.
+fn outline_of(area: &arq_geometry::HatchArea) -> Vec<[Point2; 2]> {
+    area.filled(f64::INFINITY)
+        .outlines
+        .iter()
+        .flat_map(|o| (0..o.len()).map(|i| [o[i], o[(i + 1) % o.len()]]))
+        .collect()
 }
 
 /// The most lines a block of a preview is drawn with.
@@ -374,7 +397,7 @@ impl Document {
         names
     }
 
-    fn table_style(&self, name: &str) -> Option<&TableStyle> {
+    pub(crate) fn table_style(&self, name: &str) -> Option<&TableStyle> {
         styles(self.cad()).find(|s| s.name.eq_ignore_ascii_case(name))
     }
 
@@ -538,6 +561,7 @@ impl Document {
     /// where what they say needs it.
     fn set_rows(cad: &CadDocument, table: &mut Table, spec: &TableSpec) {
         let labels = table.rows.len().saturating_sub(spec.data_rows);
+        crate::text_list::hang(cad, None, table);
         // The data rows are alike: the first tells the rest.
         let heights: Vec<f64> = (0..=labels.min(table.rows.len() - 1))
             .map(|row| {
