@@ -21,19 +21,12 @@ from arqstudiocad.core import (
     CadValueList,
 )
 from arqstudiocad.i18n import set_language
+from arqstudiocad.list_drafts import DraftList, ListsDraft
 from arqstudiocad.ui.app_style import Dropdown
 from arqstudiocad.ui.block_data_dialog import give_text, text_of
 from arqstudiocad.ui.custom_lists_page import BELONGS, PARENT, ReplaceValueDialog
 from arqstudiocad.ui.predefined_lists import predefined_lists
-from arqstudiocad.value_lists import (
-    FIELDS,
-    DraftList,
-    ListsDraft,
-    data_problem,
-    lists_by_field,
-    settled,
-    write_data,
-)
+from arqstudiocad.value_lists import FIELDS, data_problem, lists_by_field, settled, write_data
 
 PARTS = {
     "MESA": ("Muebles", "Mesas"),

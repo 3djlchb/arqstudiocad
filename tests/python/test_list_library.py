@@ -16,6 +16,7 @@ from arqstudiocad.budget_export import ExcelUnavailableError
 from arqstudiocad.core import CadApplication, CadBlockData, CadDocument, CadListValue, CadValueList
 from arqstudiocad.events import CommandMessage
 from arqstudiocad.i18n import set_language
+from arqstudiocad.list_drafts import ListsDraft
 from arqstudiocad.ui.custom_lists_page import (
     ANOTHER,
     DRAWING,
@@ -31,7 +32,6 @@ from arqstudiocad.ui.interface_settings_dialog import InterfaceSettingsDialog
 from arqstudiocad.ui.main_window import MainWindow
 from arqstudiocad.value_library import LIBRARY_FILE, ValueLibrary, load, save
 from arqstudiocad.value_list_files import read_values, write_values
-from arqstudiocad.value_lists import ListsDraft
 
 
 @pytest.fixture
@@ -328,7 +328,7 @@ def test_ok_saves_the_library_and_cancel_does_not(
     def fail(*_args: object) -> None:
         raise OSError("full")
 
-    monkeypatch.setattr("arqstudiocad.ui.main_window.save_library", fail)
+    monkeypatch.setattr("arqstudiocad.value_library.save", fail)
     window.show_interface_settings("custom_lists")
     assert "Your library of lists was not saved: full" in said
 

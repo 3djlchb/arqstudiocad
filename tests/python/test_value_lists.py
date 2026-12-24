@@ -34,6 +34,7 @@ from arqstudiocad.core import (
 )
 from arqstudiocad.events import CommandCancelled, CommandMessage, DocumentChanged
 from arqstudiocad.i18n import set_language
+from arqstudiocad.list_drafts import DraftList, ListsDraft
 from arqstudiocad.ui import custom_lists_page
 from arqstudiocad.ui.app_style import Dropdown
 from arqstudiocad.ui.block_data_dialog import (
@@ -61,8 +62,6 @@ from arqstudiocad.ui.properties_panel import PropertiesPanel
 from arqstudiocad.ui.property_grid import Property
 from arqstudiocad.value_lists import (
     FIELDS,
-    DraftList,
-    ListsDraft,
     data_problem,
     field_name,
     lists_by_field,

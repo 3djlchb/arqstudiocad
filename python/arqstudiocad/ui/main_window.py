@@ -9,6 +9,7 @@ from dataclasses import replace
 from functools import partial
 from html import escape
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import (
     QChildEvent,
@@ -236,9 +237,6 @@ from arqstudiocad.ui.viewport_menus import (
     view_title,
 )
 from arqstudiocad.ui.workspace_switcher import WorkspaceSwitcher, budget_moved_setting
-from arqstudiocad.value_library import ValueLibrary
-from arqstudiocad.value_library import load as load_library
-from arqstudiocad.value_library import save as save_library
 from arqstudiocad.workspaces import (
     BLOCK_EDITOR,
     QUICK_ACCESS_TOOLBAR,
@@ -255,6 +253,10 @@ from arqstudiocad.workspaces import (
 _log = logging.getLogger(__name__)
 
 LANGUAGE_SETTING = "language"
+
+if TYPE_CHECKING:
+    from arqstudiocad.value_library import ValueLibrary
+
 #: AutoCAD's STARTUP: 0 shows the start page at start-up, 1 starts on a new
 #: drawing instead (ADR 0063 D1).
 STARTUP_SETTING = "startup"
@@ -2133,25 +2135,29 @@ class MainWindow(QMainWindow):
                 self.workspaces.set_toolbar_items(name, bar, mine)
         return True
 
-    def _value_library(self) -> ValueLibrary:
+    def _value_library(self) -> "ValueLibrary":
         """The user's library of lists, as its file has it now: another
         window of the application may have saved it. Kept for the session
         without a file."""
+        from arqstudiocad.value_library import ValueLibrary, load
+
         if self._library is None or self._library_file is not None:
             self._library = (
-                ValueLibrary() if self._library_file is None else load_library(self._library_file)
+                ValueLibrary() if self._library_file is None else load(self._library_file)
             )
         return self._library
 
     def _keep_library(self, lists: Sequence[CadValueList]) -> None:
         """Saves the library with ``lists``; says so when it cannot."""
+        from arqstudiocad.value_library import save
+
         library = self._library
         assert library is not None  # the dialog showed it
         library.lists = list(lists)
         if self._library_file is None:
             return
         try:
-            save_library(library, self._library_file)
+            save(library, self._library_file)
         except OSError as error:
             self.session.bus.publish(
                 CommandMessage(tr("Your library of lists was not saved: {reason}", reason=error))

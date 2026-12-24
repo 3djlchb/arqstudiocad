@@ -476,6 +476,12 @@ fn the_field_above_is_the_nearest_that_uses_the_list() {
     assert_eq!(super::field_above(&lists, "material"), None);
     lists[2].fields = ["supplier", "model"].map(str::to_owned).to_vec();
     assert_eq!(super::field_above(&lists, "subcategory"), Some("model"));
+    // Two before it: the nearer.
+    let mut two = lists.clone();
+    two[0].fields.clear();
+    two[1].fields = vec!["model".to_owned()];
+    two[2].fields = ["type", "category"].map(str::to_owned).to_vec();
+    assert_eq!(super::field_above(&two, "model"), Some("type"));
     // In no field, it says nothing: any value of the list is taken.
     lists[2].fields.clear();
     assert_eq!(super::field_above(&lists, "subcategory"), None);

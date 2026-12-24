@@ -4,7 +4,7 @@ and those of the user's library, for every drawing.
 
 On the left, the lists; in the middle, the values of the one chosen; on the
 right, how it behaves, the list it depends on and the fields that use it. It
-edits a draft (``value_lists.ListsDraft``): OK writes it all, the drawing's in
+edits a draft (``list_drafts.ListsDraft``): OK writes it all, the drawing's in
 one undo step."""
 
 from collections.abc import Callable, Sequence
@@ -40,10 +40,11 @@ from PySide6.QtWidgets import (
 from arqstudiocad.budget_export import ExcelUnavailableError
 from arqstudiocad.core import CadDocument, CadValueList
 from arqstudiocad.i18n import tr
+from arqstudiocad.list_drafts import DraftList, ListsDraft
 from arqstudiocad.ui.app_style import Dropdown
 from arqstudiocad.ui.predefined_lists_page import SettingChoices, hint_line
 from arqstudiocad.value_list_files import SUFFIXES, read_values, write_values
-from arqstudiocad.value_lists import FIELDS, MAX_TEXT, DraftList, ListsDraft, field_name, folded
+from arqstudiocad.value_lists import FIELDS, MAX_TEXT, field_name, folded
 
 TEXT, CODE, DESCRIPTION, PARENT, USES = range(5)
 #: The value a cell of the PARENT column belongs to; empty for any.

@@ -16,8 +16,9 @@ from pathlib import Path
 from typing import Any
 
 from arqstudiocad.core import CadListValue, CadValueList
+from arqstudiocad.list_drafts import drafts_of, new_id
 from arqstudiocad.user_files import keep_aside, write_whole
-from arqstudiocad.value_lists import MAX_TEXT, drafts_of, folded, new_id
+from arqstudiocad.value_lists import MAX_TEXT, folded
 
 _log = logging.getLogger(__name__)
 
