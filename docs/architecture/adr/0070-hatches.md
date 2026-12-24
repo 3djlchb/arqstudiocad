@@ -92,6 +92,11 @@ itself.
   drawing's, each with its picture, with a search and groups. New, Edit,
   Duplicate, Rename and Delete act on the user's; a bundled one is
   duplicated to change it.
+- **Any pattern turns by any angle** (the maintainer, 2026-12-23). The manager
+  has an Angle box, in degrees and with decimals, for every pattern, bundled
+  ones too. The picture turns with it, and the hatch made from there starts
+  with that angle. A duplicate can be kept already turned, as a pattern of
+  the user's.
 - **Making a pattern, in two ways:**
   - **by lines**: a table of line families, each with its angle, origin,
     spacing, shift and dashes, the picture following every change;

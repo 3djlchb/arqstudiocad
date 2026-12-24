@@ -296,6 +296,29 @@ def test_strokes_are_placed_and_counted() -> None:
     assert strokes(lines, [square(0, 0.5, 10)], limit=2) is None
 
 
+@pytest.mark.parametrize("degrees", [7.5, 45, 133.7])
+def test_every_pattern_turns_by_any_angle(degrees: float) -> None:
+    turn = math.radians(degrees)
+    cos, sin = math.cos(turn), math.sin(turn)
+    for pattern in bundled_patterns():
+        # A circle, the same once turned; of a radius at which nothing of a
+        # pattern lies just on its edge.
+        small = max(abs(line.across) for line in pattern.lines) < 40
+        radius = 30.3703701 if small else 708.641969
+        circle = [[(radius, 0, 1.0), (-radius, 0, 1.0)]]
+        straight = strokes(pattern.lines, circle)
+        turned = strokes(pattern.lines, circle, rotation=turn)
+        assert straight and turned, pattern.name
+        assert len(turned) == len(straight), pattern.name
+        assert length(turned) == pytest.approx(length(straight), abs=1e-6), pattern.name
+        # Where the strokes are, all together, turned as well.
+        x, y = (sum(a[i] + b[i] for a, b in straight) for i in (0, 1))
+        found = [sum(a[i] + b[i] for a, b in turned) for i in (0, 1)]
+        assert found == pytest.approx([x * cos - y * sin, x * sin + y * cos], abs=1e-3), (
+            pattern.name
+        )
+
+
 def test_the_installed_application_has_them() -> None:
     spec = (ROOT / "packaging" / "arqstudiocad.spec").read_text(encoding="utf-8")
     assert '"resources" / "patterns"), "resources/patterns"' in spec
