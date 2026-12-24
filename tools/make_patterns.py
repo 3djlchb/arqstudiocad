@@ -751,15 +751,15 @@ def materials() -> Iterable[tuple[str, str, list[PatternLine]]]:
     for n, p in enumerate(scattered(tile, 17, 4.1, 31)):
         tile.loose(*pebble(chance, p, 1.85 if n < 9 else 1.35, 6))
     yield "PEBBLES", "Gravel", tile.lines()
-    earth = Tile(20, 20)
+    earth = Tile(10, 10)
     for i in range(2):
         for j in range(2):
-            x, y = 10 * i, 10 * j
-            for k in (2, 5, 8):
+            x, y = 5 * i, 5 * j
+            for k in (1, 2.5, 4):
                 if (i + j) % 2:
-                    earth.line((x + k - 2, y + 10 - k), (x + k + 2, y + 14 - k))
+                    earth.line((x + k, y + 0.25), (x + k, y + 4.75))
                 else:
-                    earth.line((x + k - 2, y + k + 2), (x + k + 2, y + k - 2))
+                    earth.line((x + 0.25, y + k), (x + 4.75, y + k))
     yield "GROUND", "Natural ground", earth.lines()
     fill = Tile(24, 16)
     fill.line((0, 2), (7, 2)).line((13, 6), (19, 6)).line((3, 10), (8, 10)).line((14, 14), (22, 14))
