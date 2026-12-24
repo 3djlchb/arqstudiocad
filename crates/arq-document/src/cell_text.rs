@@ -7,6 +7,7 @@ use std::borrow::Cow;
 use acadrust::entities::table::{CellValueType, TableCellContentType, ValueUnitType};
 use acadrust::entities::{CellValue, TableCell};
 
+use crate::table_formulas::{WRONG, formula_of};
 use crate::text_list::unhung;
 use crate::translate::{has_formatting, mtext_content, plain_paragraphs};
 
@@ -392,6 +393,11 @@ pub(crate) fn shortest(number: f64) -> String {
     format!("{short}")
 }
 
+/// `number` with ten figures at most, as the application shows the others.
+pub(crate) fn ten_figures(number: f64) -> String {
+    shortest(format!("{number:.9e}").parse().unwrap_or(number))
+}
+
 /// The content a cell's text is in, if it has one.
 fn value_of(cell: &TableCell) -> Option<&CellValue> {
     let content = cell.contents.first()?;
@@ -426,10 +432,26 @@ pub(crate) fn number_format(cell: &TableCell) -> Option<NumberFormat> {
     NumberFormat::read(&content.value_format, unit)
 }
 
-/// What was typed in `cell`: its text with no codes, or its number with no
-/// format but the sign of a percentage; one in a format ours does not have,
-/// as it is shown. None when it has codes of its own.
+/// The picture of the format `cell` shows numbers in, ours or not.
+pub(crate) fn picture_of(cell: &TableCell) -> Option<&str> {
+    let content = cell.contents.first()?;
+    [&content.value_format, &content.value.format]
+        .into_iter()
+        .find(|picture| !picture.is_empty())
+        .map(String::as_str)
+}
+
+/// What was typed in `cell`: its formula, or [`held_text`].
 pub(crate) fn typed(cell: &TableCell) -> Option<String> {
+    formula_of(cell)
+        .map(str::to_owned)
+        .or_else(|| held_text(cell))
+}
+
+/// What `cell` holds: its text with no codes, or its number with no format
+/// but the sign of a percentage; one in a format ours does not have, as it is
+/// shown. None when it has codes of its own.
+pub(crate) fn held_text(cell: &TableCell) -> Option<String> {
     let said = spoken(cell.text_value())?;
     if let (Some(number), Some(format)) = (number_in(cell), number_format(cell)) {
         return Some(if format.kind == NumberKind::Percent {
@@ -453,6 +475,34 @@ pub(crate) fn put_text(cell: &mut TableCell, text: &str) {
         Some((format, number)) => format.shows(*number),
         None => mtext_content(text),
     };
+    put_value(cell, value, number.map(|(_, number)| number));
+}
+
+/// Makes `cell` show the `number` its formula gave, as `shown` says or in its
+/// own format; None is one that could not be worked out.
+pub(crate) fn put_result(cell: &mut TableCell, number: Option<f64>, shown: Option<&str>) {
+    let format = number_format(cell);
+    let value = match (number, shown, &format) {
+        (None, ..) => WRONG.to_owned(),
+        (_, Some(shown), _) => mtext_content(shown),
+        (Some(number), _, Some(format)) => format.shows(number),
+        (Some(number), ..) => ten_figures(number),
+    };
+    let same = spoken(cell.text_value()).is_some_and(|said| said.text == value);
+    // As it is held: a number only under a format.
+    let number = number.filter(|_| format.is_some());
+    if !same || number_in(cell) != number {
+        put_value(cell, value, number);
+        if let Some(content) = cell.contents.first_mut() {
+            content.geometry = None;
+        }
+    }
+}
+
+/// Puts `value`, how `number` is shown if it is one, in the content of
+/// `cell`, with the codes round what it said.
+fn put_value(cell: &mut TableCell, value: String, number: Option<f64>) {
+    let format = number_format(cell);
     let old = cell.text_value();
     let value = match spoken(old).filter(|_| !value.is_empty()) {
         Some(said) => said.around(&value),
@@ -464,7 +514,7 @@ pub(crate) fn put_text(cell: &mut TableCell, text: &str) {
     };
     content.format_override_flags |= 1;
     let unit = format.as_ref().map(|format| format.kind.unit());
-    if let Some((_, number)) = number {
+    if let Some(number) = number {
         content.value = CellValue::number(number);
         content.value.formatted_value = value;
         // As typed text's.
@@ -484,7 +534,7 @@ pub(crate) fn put_text(cell: &mut TableCell, text: &str) {
 /// with None, as they were typed. `cell` has a content.
 pub(crate) fn set_number_format(cell: &mut TableCell, format: Option<&NumberFormat>) {
     // A percentage is a number like the others under another format.
-    let text = number_in(cell).map(shortest).or_else(|| typed(cell));
+    let text = number_in(cell).map(shortest).or_else(|| held_text(cell));
     let Some(content) = cell.contents.first_mut() else {
         return;
     };
@@ -513,7 +563,7 @@ pub(crate) fn set_number_format(cell: &mut TableCell, format: Option<&NumberForm
 
 /// How many decimals `cell`'s number was typed with; None when it says none.
 pub(crate) fn decimals_typed(cell: &TableCell) -> Option<u8> {
-    let text = typed(cell)?;
+    let text = held_text(cell)?;
     NumberFormat::default().number(&text)?;
     let part = text.split_once('.').map_or("", |(_, part)| part);
     Some(u8::try_from(part.len()).map_or(MOST_DECIMALS, |n| n.min(MOST_DECIMALS)))

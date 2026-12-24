@@ -1029,6 +1029,15 @@ CAD = Discipline(
                     control_widths=((TABLE_NUMBER_FORMAT, 120),),
                 ),
                 RibbonGroup(
+                    "table_formulas",
+                    lambda: tr("Formulas"),
+                    ("table:autosum",),
+                    large=frozenset({"table:autosum"}),
+                    dropdowns=(
+                        DropDown("table:autosum", ("table:sum", "table:average", "table:count")),
+                    ),
+                ),
+                RibbonGroup(
                     "table_rows_and_columns",
                     lambda: tr("Rows and Columns"),
                     (

@@ -38,6 +38,7 @@ from arqstudiocad.core import (
     CadTextList,
 )
 from arqstudiocad.i18n import tr
+from arqstudiocad.ui.cell_formulas import function_names, in_language, is_formula, is_total
 from arqstudiocad.ui.cell_lists import (
     BULLETS,
     NUMBERS,
@@ -142,6 +143,10 @@ def tool_labels() -> dict[str, str]:
         "table:sort_up": tr("Sort Smallest to Largest"),
         "table:sort_down": tr("Sort Largest to Smallest"),
         "table:fill_down": tr("Fill Down"),
+        "table:autosum": tr("AutoSum"),
+        "table:sum": tr("Sum"),
+        "table:average": tr("Average"),
+        "table:count": tr("Count Numbers"),
         "table:group_order": tr("Group Order"),
         "table:close": tr("Close"),
     }
@@ -173,6 +178,7 @@ TOOL_KEYS = {
     "table:italic": "Ctrl+I",
     "table:underline": "Ctrl+U",
     "table:fill_down": "Ctrl+D",
+    "table:autosum": "Alt+=",
     "table:indent_less": "Alt+Shift+Left",
     "table:indent_more": "Alt+Shift+Right",
 }
@@ -210,6 +216,8 @@ def refusal(reason: str) -> str:
             "The copied cells do not fit the merged ones: unmerge those first."
         ),
         "merged down": tr("Rows with cells merged down cannot be sorted: unmerge them first."),
+        "no numbers to add up": tr("There are no numbers here to add up."),
+        "name too many cells": tr("The formulas of this table name too many cells."),
         "rows with fields": tr("Rows with a field cannot be sorted."),
         "format of a cell is locked": tr("The format of one of the cells is locked."),
         "have a size": tr("Rows and columns need a size greater than 0."),
@@ -314,6 +322,10 @@ class TableTools(QObject):
             "sort_up": partial(self._sort, False),
             "sort_down": partial(self._sort, True),
             "fill_down": self._fill_down,
+            "autosum": partial(self._total, "sum"),
+            "sum": partial(self._total, "sum"),
+            "average": partial(self._total, "average"),
+            "count": partial(self._total, "count"),
             "row_above": partial(self._insert, "rows", False),
             "row_below": partial(self._insert, "rows", True),
             "column_left": partial(self._insert, "columns", False),
@@ -751,7 +763,10 @@ class TableTools(QObject):
         lists = [
             CadTextList(cell.text)
             for cell in cells.those()
-            if cell.text and cell.over != "row" and parse_number(cell.text) is None
+            if cell.text
+            and cell.over != "row"
+            and not is_formula(cell.text)
+            and parse_number(cell.text) is None
         ]
         if lists and all(has(texts, filled(texts)) for texts in lists):
             self._no_list()
@@ -909,6 +924,9 @@ class TableTools(QObject):
         if held is not None:
             cells.say(cell_hold_message(held))
         elif self._take():
+            if self._copied is not None:
+                # Moved, its formulas name the cells they did.
+                self._copied = (self._copied[0], self._copied[1].cut())
             cells.clear()
 
     def _paste(self) -> None:
@@ -982,6 +1000,25 @@ class TableTools(QObject):
             return
         source, target = (first, left, first, right), (first + 1, left, bottom, right)
         self._change(lambda d, table: d.fill_table_cells(table, source, target))
+
+    def _total(self, function: Literal["sum", "average", "count"]) -> None:
+        """AutoSum (ADR 0069 D7): with a cell alone, opens it with the numbers
+        over it, or at its left, proposed; with several, writes the totals.
+        One that has such a formula already is given the function."""
+        cells = self._cells
+        if cells is None or not cells.available():
+            return
+        cells.finish()
+        table, box, held = cells.table, cells.cells, cells.held()
+        if table is None or box is None or held is None:
+            return
+        several = len([*islice(cells.each(), 2)]) > 1
+        if several or (is_total(held.text) and held.hold is None):
+            self.format(lambda d, table, box: d.total_table_cells(table, box, function))
+            return
+        proposed = cells.document.table_numbers_beside(table, *box[:2])
+        name = function_names()[function.upper()]
+        cells.propose(f"={name}(", proposed)
 
     def _sort(self, descending: bool) -> None:
         self.format(lambda d, table, box: d.sort_table_rows(table, box, descending))
@@ -1319,7 +1356,7 @@ class FormulaBar(QFrame):
         editor = cells.editor
         for button in (self.drop_button, self.accept_button):
             button.setEnabled(editor is not None)
-        text = held.text if editor is None else editor.toPlainText()
+        text = in_language(held.text) if editor is None else editor.toPlainText()
         self.field.setReadOnly(held.hold is not None)
         if editor is not None:
             editor.mate = self.field
@@ -1334,6 +1371,7 @@ class FormulaBar(QFrame):
         if cells is not None and not self.field.isReadOnly():
             cells.open(mate=self.field)
             self.field.mate = cells.editor
+            cells.writes_from(self.field)
             if cells.editor is None and not cells.writing:
                 cells.focus()  # it cannot be written in, and that is said
 

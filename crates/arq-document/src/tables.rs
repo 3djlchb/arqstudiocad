@@ -361,6 +361,7 @@ impl Document {
         if let Some(EntityType::Table(own)) = self.cad_mut().get_entity_mut(handle(copy)) {
             **own = table;
         }
+        self.own_formulas(copy, None);
         Ok(())
     }
 
@@ -388,6 +389,7 @@ impl Document {
         if let Some(EntityType::Table(table)) = self.cad_mut().get_entity_mut(handle(id)) {
             (table.block_name, table.block_record_handle) = own;
         }
+        self.own_formulas(id, Some(source));
         Ok(())
     }
 

@@ -24,6 +24,7 @@ use acadrust::{CadDocument, EntityType, Handle};
 use arq_geometry::Bounds2;
 
 use crate::table_flow::{Room, Setting, rise, setting};
+use crate::table_formulas::{has_formula, said_by_fields};
 use crate::table_scale::{row_style_id, style_of};
 
 /// The height a cell's one line of text takes, in text heights, and each
@@ -607,7 +608,10 @@ pub(crate) fn undrawable(cad: &CadDocument, table: &Table) -> Option<TableHold> 
     // show in its place.
     let blank_field = |c: &TableCell| {
         let field = c.contents.iter().any(|k| k.field_handle.is_some());
-        !shows_block(c) && (field || c.value_handle.is_some()) && c.text_value().is_empty()
+        !shows_block(c)
+            && (field || c.value_handle.is_some())
+            && c.text_value().is_empty()
+            && !has_formula(cad, c)
     };
     if cells().any(blank_field) {
         return Some(TableHold::Field);
@@ -740,6 +744,7 @@ pub(crate) fn generate(
     if undrawable(cad, table).is_some() {
         return None;
     }
+    let table = &*said_by_fields(cad, table);
     let sheet = Sheet::of(cad, table);
     let sign = if flows_up(cad, table) { 1.0 } else { -1.0 };
     let mut xs = vec![0.0];

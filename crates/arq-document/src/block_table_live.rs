@@ -20,9 +20,11 @@ use crate::entity::EntityId;
 use crate::error::{DocumentError, DocumentResult};
 use crate::table_block::{flows_up, look, looks, row_needs, undrawable};
 use crate::table_cells::{needs_alone, write_cell};
+use crate::table_clip::said;
 use crate::table_edit::remerge;
+use crate::table_formulas::{Way, calculate, fields_of, follow, formula_of, lifted, lifted_cell};
 use crate::table_made::{MOST_CELLS, RowKind, SampleRow, TableSample, TableSpec, sample_of};
-use crate::translate::{handle, plain_paragraphs};
+use crate::translate::handle;
 
 /// The key of a table's configuration in its extension dictionary.
 const TABLE_KEY: &str = "ARQSTUDIOCAD_BLOCKTABLE";
@@ -72,6 +74,11 @@ fn say(cell: &mut TableCell, text: &str) {
     if block || typed(cell).is_none_or(|now| now != text) {
         write_cell(cell, text);
     }
+}
+
+/// Whether what `cell` says, `text`, is what a formula of its own gives.
+fn gives(cell: &TableCell, text: &str) -> bool {
+    formula_of(cell).is_some() && said(cell) == text
 }
 
 /// Makes `cell` show the block of record `record`, fitted, turned `turn`
@@ -250,7 +257,8 @@ impl Document {
     fn adopted(&self, table: &Table, mut laid: Laid) -> Laid {
         let says = |row: usize, column: usize| {
             let cell = &table.rows[row].cells[column];
-            typed(cell).unwrap_or_else(|| plain_paragraphs(cell.text_value()))
+            let size = (table.rows.len(), table.columns.len());
+            said(lifted_cell(self.cad(), cell, size).as_ref().unwrap_or(cell))
         };
         if let Some(height) = self.usual_height(table, &laid) {
             laid.text = height;
@@ -335,7 +343,7 @@ impl Document {
     ) -> DocumentResult<()> {
         let currencies = self.currencies().unwrap_or_default();
         let lines = config.lines(self.blocks_shown(&config), &currencies);
-        let table = self.table(h.value())?;
+        let table = &*lifted(self.cad(), self.table(h.value())?);
         let (laid_table, laid) = self
             .relaid(table, was, config, &lines, &currencies)
             .ok_or_else(|| refused(format!("a table has at most {MOST_CELLS} cells")))?;
@@ -351,6 +359,10 @@ impl Document {
         laid: Option<&Laid>,
     ) -> DocumentResult<()> {
         let h = handle(id);
+        let fields = match self.cad().get_entity(h) {
+            Some(EntityType::Table(own)) => fields_of(self.cad(), own),
+            _ => Vec::new(),
+        };
         table.common.raw_record = None;
         if laid.is_some() {
             self.touch_structure();
@@ -361,6 +373,7 @@ impl Document {
         if let Some(laid) = laid {
             self.write_laid(h, laid);
         }
+        self.keep_formulas(h, &fields);
         self.write_table_block(h)?;
         self.sync_entity(id);
         Ok(())
@@ -484,6 +497,18 @@ impl Document {
             })
             .collect();
         remerge(&mut new, merged);
+        let row_of: BTreeMap<usize, usize> = rows
+            .iter()
+            .enumerate()
+            .filter_map(|(at, (old, _))| Some(((*old)?, at)))
+            .collect();
+        follow(&mut new, Way::Rows, |row| row_of.get(&row).copied());
+        follow(&mut new, Way::Columns, |column| {
+            from.iter().position(|old| *old == Some(column))
+        });
+        if new.rows != table.rows {
+            calculate(self, &mut new).ok()?;
+        }
         let laid = Laid {
             config,
             rows: rows
@@ -546,6 +571,8 @@ impl Document {
         let columns = &config.columns;
         let last = columns.len() - 1;
         let place = |field: BlockField| columns.iter().position(|c| c.field == field);
+        // One the user made a formula stays while it gives what is said.
+        let title = gives(&row.cells[0], &config.title);
         let mut alone = |texts: &[(usize, &str)]| {
             for (at, cell) in row.cells.iter_mut().enumerate() {
                 let text = texts.iter().find(|(column, _)| *column == at);
@@ -553,10 +580,13 @@ impl Document {
             }
         };
         match &line.kind {
+            LineKind::Title if title => {}
             LineKind::Title => alone(&[(0, &config.title)]),
             LineKind::Header => {
                 for (cell, column) in row.cells.iter_mut().zip(columns) {
-                    say(cell, &column.heading);
+                    if !gives(cell, &column.heading) {
+                        say(cell, &column.heading);
+                    }
                 }
             }
             LineKind::Heading { item, name } => {
@@ -626,6 +656,7 @@ impl Document {
                 continue;
             };
             let was = self.adopted(table, was);
+            let table = &*lifted(self.cad(), table);
             let config = was.config.clone();
             if !touched.contents {
                 let currencies = self.currencies().unwrap_or_default();

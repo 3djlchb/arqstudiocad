@@ -38,6 +38,13 @@ from arqstudiocad.core import (
     CadView,
 )
 from arqstudiocad.i18n import tr
+from arqstudiocad.ui.cell_formulas import (
+    in_english,
+    in_language,
+    is_formula,
+    named_cells,
+    takes_cell,
+)
 from arqstudiocad.ui.cell_lists import ListWriter, first_mark, says_nothing
 from arqstudiocad.ui.overlay import RGBA, XY, Fill, Label, Overlay, Polygon, Stroke, rectangle
 
@@ -74,6 +81,8 @@ HANDLE, HANDLE_REACH = 7.0, 6.0
 GRIP: float = 4.0
 GRIP_COLOR: RGBA = (30, 144, 255, 255)
 GRIP_ROOM = 24.0
+#: The frame of the cells named by the formula being written.
+NAMED: RGBA = (30, 144, 255, 255)
 
 _ENTER = (Qt.Key.Key_Return, Qt.Key.Key_Enter)
 _ARROWS = {
@@ -154,6 +163,9 @@ class CellEditor(QPlainTextEdit):
         #: Where the same text is written too: the keyboard going there ends
         #: nothing.
         self.mate: QWidget | None = None
+        #: Whether the pointer, which took the keyboard, may give this text a
+        #: cell of the drawing: that ends nothing either.
+        self.points: Callable[[CellEditor], bool] = lambda writer: False
         # Over a window the GPU presents to, only another window shows.
         if parent.testAttribute(Qt.WidgetAttribute.WA_NativeWindow):
             self.setAttribute(Qt.WidgetAttribute.WA_NativeWindow)
@@ -179,7 +191,10 @@ class CellEditor(QPlainTextEdit):
         return math.ceil(lines) + 2 * (BORDER + ROOM)
 
     def _at_edge(self, key: int) -> bool:
-        """Whether an arrow has nowhere to go in the text."""
+        """Whether an arrow has nowhere to go in the text. In a formula it
+        stays: half written, it is none."""
+        if is_formula(self.toPlainText()):
+            return False
         cursor = self.textCursor()
         if cursor.hasSelection():
             return False
@@ -221,6 +236,8 @@ class CellEditor(QPlainTextEdit):
     def focusOutEvent(self, event: QFocusEvent) -> None:  # noqa: N802 (Qt API)
         super().focusOutEvent(event)
         if self.mate is not None and QApplication.focusWidget() is self.mate:
+            return
+        if event.reason() == Qt.FocusReason.MouseFocusReason and self.points(self):
             return
         # Another program in front, or the text's own menu, end nothing.
         if event.reason() not in (
@@ -337,6 +354,13 @@ class TableCells:
         self._tab_from: int | None = None
         self.editor: CellEditor | None = None
         self._was = ""
+        # Where the text is being written, over its cell or in the formula
+        # bar, and the cells the pointer named last in it: where from and to,
+        # the two corners, and the text it left.
+        self._writer: CellEditor | None = None
+        self._named: tuple[int, int, Cell, Cell, str] | None = None
+        # Whether the pointer is being dragged over the cells named.
+        self._naming = False
         # Where its text goes, and whether a list in it stays centered.
         self._side, self._centers = Qt.AlignmentFlag.AlignLeft, False
 
@@ -376,13 +400,20 @@ class TableCells:
         grid = self._grid
         if grid is None:
             return None
-        (r0, c0), (r1, c1) = self._cell, self._other
-        top, bottom = min(r0, r1), max(r0, r1)
-        left, right = min(c0, c1), max(c0, c1)
+        top, bottom = sorted((self._cell[0], self._other[0]))
+        left, right = sorted((self._cell[1], self._other[1]))
         if self._whole == "rows":
             return top, 0, bottom, len(grid.columns) - 2
         if self._whole == "columns":
             return 0, left, len(grid.rows) - 2, right
+        return self._between(grid, self._cell, self._other)
+
+    def _between(self, grid: CadTableGrid, one: Cell, other: Cell) -> CellBox:
+        """The cells from one to another, with the whole of every merged one
+        they touch."""
+        (r0, c0), (r1, c1) = one, other
+        top, bottom = min(r0, r1), max(r0, r1)
+        left, right = min(c0, c1), max(c0, c1)
         grew = True
         while grew:
             grew = False
@@ -508,6 +539,59 @@ class TableCells:
             self.leave()
         self.place()
 
+    # The cells a formula names
+
+    def writes_from(self, writer: CellEditor | None) -> None:
+        """Where the text being written is: over its cell, or in the formula
+        bar."""
+        self._writer = writer
+        if writer is not None:
+            writer.points = self._takes
+
+    def _takes(self, writer: CellEditor) -> bool:
+        """Whether the pointer, now over the drawing, may name a cell in the
+        formula being written."""
+        self._writer = writer
+        return QApplication.focusWidget() is self._widget and self._spot() is not None
+
+    def _spot(self) -> tuple[CellEditor, int, int] | None:
+        """Where the formula being written takes the name of a cell: in
+        place of what is selected, or of the cells named last."""
+        writer = self._writer or self.editor
+        if self.editor is None or writer is None or writer.isReadOnly():
+            return None
+        text, cursor = writer.toPlainText(), writer.textCursor()
+        if self._named is not None:
+            start, end, _, _, left = self._named
+            if text == left and cursor.position() == end:
+                return writer, start, end
+        start, end = cursor.selectionStart(), cursor.selectionEnd()
+        whole = text[:start] + text[end:]
+        return (writer, start, end) if takes_cell(whole, start) else None
+
+    def _pointed(self, position: QPointF) -> Cell | None:
+        """The cell at ``position`` the formula being written may name."""
+        found = self._at(position) if self._spot() is not None else None
+        return None if found is None or found[0] != self.table else found[1:]
+
+    def _name(self, one: Cell, other: Cell) -> None:
+        """Writes in the formula the cells from one to another."""
+        spot, grid = self._spot(), self._grid
+        if spot is None or grid is None:
+            return
+        writer, start, end = spot
+        box = self._between(grid, one, other)
+        # A merged one is named by the cell that speaks for it.
+        name = box_name((*box[:2], *box[:2]) if box in grid.merged else box)
+        cursor = writer.textCursor()
+        cursor.setPosition(start)
+        cursor.setPosition(end, QTextCursor.MoveMode.KeepAnchor)
+        self._named = None
+        cursor.insertText(name)
+        writer.setTextCursor(cursor)
+        self._named = (start, start + len(name), one, other, writer.toPlainText())
+        writer.setFocus()
+
     # Clicks
 
     def _at(self, position: QPointF) -> tuple[int, int, int] | None:
@@ -531,6 +615,11 @@ class TableCells:
         it leaves the table, and is for nothing else but an object. One on
         the rows' numbers or the columns' letters selects them whole."""
         if self.available() and (self._on_handle(position) or self._grip_at(position)):
+            return True
+        cell = self._pointed(position) if self.available() else None
+        if cell is not None:
+            one = cell if self._named is None or not extend else self._named[2]
+            self._name(one, cell)
             return True
         name = self._name_at(position) if self.available() else None
         if name is not None:
@@ -629,6 +718,11 @@ class TableCells:
             self.finish()
             self._sizing, self._sized = grip, None
             return True
+        cell = self._pointed(position)
+        if cell is not None:
+            self._naming = True
+            self._name(cell, cell)
+            return True
         name = self._name_at(position)
         if name is not None:
             self._pick_name(*name, extend=False)
@@ -651,7 +745,10 @@ class TableCells:
             self._widget.update()
             return
         here = (self._slot("rows", steps[1]), self._slot("columns", steps[0]))
-        if self._filling:
+        if self._naming:
+            if self._named is not None and here != self._named[3]:
+                self._name(self._named[2], here)
+        elif self._filling:
             beside = self._beside(here)
             if beside != self._filled:
                 self._filled = beside
@@ -670,6 +767,9 @@ class TableCells:
             self._widget.update()
             if whole is not None:
                 self.resize(side, whole)
+            return
+        if self._naming:
+            self._naming = False
             return
         if not self._filling:
             self._painted()
@@ -768,6 +868,8 @@ class TableCells:
             return True
         if self.available() and self._name_at(position) is not None:
             return True
+        if self.available() and self._pointed(position) is not None:
+            return True  # the first of its clicks named it
         found = self._at(position) if self.available() else None
         if found is None or picked not in (None, found[0]):
             return False
@@ -793,8 +895,11 @@ class TableCells:
     def wants(self, event: QKeyEvent) -> bool:
         """Whether a key is for the selected cell, and not for a shortcut
         nor the command line."""
-        if self.table is None or self.writing:
+        if self.table is None:
             return False
+        if self.writing:
+            # The pointer took the keyboard from the text, which takes it back.
+            return self._widget.hasFocus()
         key, held = event.key(), event.modifiers()
         if held & _COMMANDING:
             # AltGr writes a character: Ctrl and Alt together, on Windows.
@@ -819,6 +924,11 @@ class TableCells:
         """A key while a cell is selected; whether it was for it."""
         if not self.wants(event):
             return False
+        writer = self._writer or self.editor
+        if self.editor is not None and writer is not None:
+            writer.setFocus()
+            QApplication.sendEvent(writer, event)
+            return True
         key = event.key()
         if key == Qt.Key.Key_Escape and self.brush is not None:
             self.brush = None
@@ -1001,16 +1111,19 @@ class TableCells:
             if typed is not None:
                 return
         editor = CellEditor(self._widget)
-        self._was = cell.text
+        self._was = in_language(cell.text)
         self.editor = editor
         self._dress(editor, cell)
-        editor.setPlainText(cell.text if typed is None else typed)
+        editor.setPlainText(self._was if typed is None else typed)
         editor.setReadOnly(cell.hold is not None)
         editor.moveCursor(QTextCursor.MoveOperation.End)
         editor.finished.connect(self._finished)
         editor.dropped.connect(self._dropped)
         editor.textChanged.connect(self.place)
         editor.textChanged.connect(self.changed)
+        self._named = None
+        self.writes_from(mate if isinstance(mate, CellEditor) else editor)
+        editor.points = self._takes
         self.place()
         editor.show()
         self.place()  # its lines are laid out once it is shown
@@ -1063,11 +1176,27 @@ class TableCells:
         changed = not editor.isReadOnly() and text != self._was
         self._close()
         if changed and self.table is not None:
-            self.write(self.table, [(*self._cell, text)], False)
+            self.write(self.table, [(*self._cell, in_english(text))], False)
         return True
+
+    def propose(self, text: str, box: CellBox | None) -> None:
+        """Opens the selected cell with the formula ``text`` in place of what
+        it holds, and the cells ``box`` it proposes at its end, before its
+        last parenthesis, selected: what is typed, or the cells the pointer
+        names, go in their place."""
+        name = "" if box is None else box_name(box)
+        self.open(f"{text}{name})")
+        editor = self.editor
+        if editor is not None:
+            cursor = editor.textCursor()
+            cursor.setPosition(len(text))
+            cursor.setPosition(len(text) + len(name), QTextCursor.MoveMode.KeepAnchor)
+            editor.setTextCursor(cursor)
 
     def _close(self) -> None:
         editor, self.editor = self.editor, None
+        self._writer = self._named = None
+        self._naming = False
         if editor is not None:
             focused = editor.hasFocus()
             editor.hide()
@@ -1196,6 +1325,15 @@ class TableCells:
         y = grid.rows[box[0]] + math.copysign(whole, grid.rows[-1])
         return seen(0.0, y), seen(grid.columns[-1], y)
 
+    def _named_cells(self, grid: CadTableGrid) -> Iterator[CellBox]:
+        """The cells the formula being written names, those there are."""
+        rows, columns = len(grid.rows) - 1, len(grid.columns) - 1
+        text = "" if self.editor is None else self.editor.toPlainText()
+        for top, left, bottom, right in named_cells(text):
+            if top < rows and left < columns:
+                last = (min(bottom, rows - 1), min(right, columns - 1))
+                yield self._between(grid, (top, left), last)
+
     def draw(self, out: Overlay) -> None:
         """The column letters and the row numbers round the table, those of
         the cells selected lit, and their frame."""
@@ -1220,6 +1358,9 @@ class TableCells:
         ):
             _strip(out, edges, at, away, chosen, name, frame, metrics, look)
         corners = self._corners(grid, box)
+        for named in self._named_cells(grid):
+            line = tuple(self._corners(grid, named))
+            out.items.append(Stroke(line, NAMED, 1.5, closed=True))
         out.items.append(Stroke(tuple(corners), CHOSEN, 2.0, closed=True))
         if self._filled is not None:
             filled = tuple(self._corners(grid, self._filled))
