@@ -17,10 +17,10 @@ use std::sync::Arc;
 
 use arq_core::{
     BlockData, BlockDefinition, BlockObjects, BlockTableSpec, CadApplication as CoreApplication,
-    CadChangeSet as ChangeSet, CadDocument as CoreDocument, CadError, ClashChoice, Currencies,
-    DocumentId, EntityId, LayerId, LinetypeComplexContent, LinetypeComplexDefinition,
-    LinetypeDefinition, LinetypeRotationMode, MatchSettings, Money, TableSpec, TableWindow,
-    TrackCurve, ValueChange,
+    CadChangeSet as ChangeSet, CadDocument as CoreDocument, CadError, CellSide, ClashChoice,
+    Currencies, DocumentId, EntityId, LayerId, LinetypeComplexContent, LinetypeComplexDefinition,
+    LinetypeDefinition, LinetypeRotationMode, MatchSettings, MergeHow, Money, TableEdit, TableSpec,
+    TableWindow, TrackCurve, ValueChange,
 };
 use arq_geometry::{Geometry2, Line, SelectionPolygon, Tolerance, selection_polygons};
 use pyo3::exceptions::{PyTypeError, PyValueError};
@@ -394,6 +394,10 @@ impl CadDocument {
             .read(|cad| cad.document().dimension_style_settings(name))?
             .py()?;
         crate::dimension_styles::with_changes(base, changes)
+    }
+
+    fn edit_table(&self, id: EntityId, edit: &TableEdit) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.edit_table(id, edit))
     }
 
     /// One operation that returns only a change set.
@@ -3276,6 +3280,165 @@ impl CadDocument {
         add_row: bool,
     ) -> PyResult<CadChangeSet> {
         self.change(|cad| cad.set_table_cells(entity_id, &texts, add_row))
+    }
+
+    /// Puts rows beside a table's row, empty and like it, below it or above;
+    /// never over its title or its header (ADR 0069 D5). One undo step, as
+    /// each change to a table.
+    #[pyo3(signature = (entity_id, row, count = 1, below = true))]
+    fn insert_table_rows(
+        &self,
+        entity_id: EntityId,
+        row: usize,
+        count: usize,
+        below: bool,
+    ) -> PyResult<CadChangeSet> {
+        let after = below;
+        self.edit_table(entity_id, &TableEdit::InsertRows { row, count, after })
+    }
+
+    /// Puts columns beside a table's column, empty and like it, at its right
+    /// or its left.
+    #[pyo3(signature = (entity_id, column, count = 1, right = true))]
+    fn insert_table_columns(
+        &self,
+        entity_id: EntityId,
+        column: usize,
+        count: usize,
+        right: bool,
+    ) -> PyResult<CadChangeSet> {
+        let edit = TableEdit::InsertColumns {
+            column,
+            count,
+            after: right,
+        };
+        self.edit_table(entity_id, &edit)
+    }
+
+    /// Takes out a table's rows, from the first to the last; one at least
+    /// stays. In a table made from the drawing's blocks their rows are hidden.
+    fn delete_table_rows(
+        &self,
+        entity_id: EntityId,
+        first: usize,
+        last: usize,
+    ) -> PyResult<CadChangeSet> {
+        self.edit_table(entity_id, &TableEdit::RemoveRows(first, last))
+    }
+
+    /// Takes out a table's columns, from the first to the last; one at least
+    /// stays.
+    fn delete_table_columns(
+        &self,
+        entity_id: EntityId,
+        first: usize,
+        last: usize,
+    ) -> PyResult<CadChangeSet> {
+        self.edit_table(entity_id, &TableEdit::RemoveColumns(first, last))
+    }
+
+    /// Gives a table's columns a width and its rows a height, each with its
+    /// number; no row is lower than its texts need.
+    #[pyo3(signature = (entity_id, columns = Vec::new(), rows = Vec::new()))]
+    fn set_table_sizes(
+        &self,
+        entity_id: EntityId,
+        columns: Vec<(usize, f64)>,
+        rows: Vec<(usize, f64)>,
+    ) -> PyResult<CadChangeSet> {
+        self.edit_table(entity_id, &TableEdit::Sizes { columns, rows })
+    }
+
+    /// Makes a table's columns alike, sharing their width, or its rows, as
+    /// high as the highest: those of `cells` (first row and column, last row
+    /// and column), or all of them when they are in one.
+    #[pyo3(signature = (entity_id, cells, rows = false))]
+    fn even_table(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        rows: bool,
+    ) -> PyResult<CadChangeSet> {
+        let edit = if rows {
+            TableEdit::EvenRows(cells)
+        } else {
+            TableEdit::EvenColumns(cells)
+        };
+        self.edit_table(entity_id, &edit)
+    }
+
+    /// Makes the columns and the rows of `cells` as large as their texts.
+    #[pyo3(signature = (entity_id, cells, columns = true, rows = true))]
+    fn fit_table(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        columns: bool,
+        rows: bool,
+    ) -> PyResult<CadChangeSet> {
+        let edit = TableEdit::Fit {
+            cells,
+            columns,
+            rows,
+        };
+        self.edit_table(entity_id, &edit)
+    }
+
+    /// Merges a table's cells: "all" in one, those of each row ("rows") or of
+    /// each column ("columns"). They keep the first of their contents.
+    #[pyo3(signature = (entity_id, cells, how = "all"))]
+    fn merge_table_cells(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        how: &str,
+    ) -> PyResult<CadChangeSet> {
+        let how = match how {
+            "all" => MergeHow::All,
+            "rows" => MergeHow::Rows,
+            "columns" => MergeHow::Columns,
+            _ => {
+                return Err(PyValueError::new_err(format!(
+                    "cells are merged \"all\", \"rows\" or \"columns\", not {how:?}"
+                )));
+            }
+        };
+        self.edit_table(entity_id, &TableEdit::Merge(cells, how))
+    }
+
+    /// Sets apart a table's merged cells that `cells` touches.
+    fn unmerge_table_cells(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+    ) -> PyResult<CadChangeSet> {
+        self.edit_table(entity_id, &TableEdit::Unmerge(cells))
+    }
+
+    /// Moves what a table's cells hold across them ("left", "center",
+    /// "right"), up them ("top", "middle", "bottom") or both.
+    #[pyo3(signature = (entity_id, cells, across = None, up = None))]
+    fn align_table_cells(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        across: Option<&str>,
+        up: Option<&str>,
+    ) -> PyResult<CadChangeSet> {
+        let side = |name: &str, names: [&str; 3]| {
+            let sides = [CellSide::Start, CellSide::Middle, CellSide::End];
+            let found = names.into_iter().zip(sides).find(|(n, _)| *n == name);
+            found
+                .map(|(_, side)| side)
+                .ok_or_else(|| PyValueError::new_err(format!("{name:?} is none of {names:?}")))
+        };
+        let across = across
+            .map(|name| side(name, ["left", "center", "right"]))
+            .transpose()?;
+        let up = up
+            .map(|name| side(name, ["top", "middle", "bottom"]))
+            .transpose()?;
+        self.edit_table(entity_id, &TableEdit::Align { cells, across, up })
     }
 
     /// Creates a layer with AutoCAD's defaults; returns its id.

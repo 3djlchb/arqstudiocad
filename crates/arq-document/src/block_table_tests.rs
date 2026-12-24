@@ -6,6 +6,7 @@ use crate::block_data::{BlockData, Currency, Money};
 use crate::block_table::{BlockColumn, BlockGrouping, BlockOrder, Costless};
 use crate::change::Change;
 use crate::entity::PlanGeometry;
+use crate::table_edit::{MergeHow, TableEdit};
 
 fn p(x: f64, y: f64) -> Point2 {
     Point2::new(x, y).unwrap()
@@ -918,4 +919,175 @@ fn a_table_there_is_shows_as_it_would_be_with_the_user_s_rows() {
     assert!((sample.height - table.total_height()).abs() < 1e-9);
     doc.delete_entity(id).unwrap();
     assert!(doc.block_table_resampled(id, &config).is_err());
+}
+
+/// The rows of a table of the budget that say `text`.
+fn row_of(doc: &Document, id: EntityId, text: &str) -> usize {
+    let found = says(doc, id).iter().position(|row| row.contains(text));
+    found.unwrap_or_else(|| panic!("no row says {text}"))
+}
+
+#[test]
+fn rows_of_the_user_s_go_in_anywhere_and_stay_where_they_are() {
+    let mut doc = drawing();
+    let id = add(&mut doc, budget());
+    let after = |row| TableEdit::InsertRows {
+        row,
+        count: 1,
+        after: true,
+    };
+    let row = row_of(&doc, id, "<Door-80>");
+    let high = doc.table(id).unwrap().rows[row].height;
+    change(&mut doc, |doc| {
+        doc.edit_table(id, &after(row)).unwrap();
+        let texts = [(row + 1, 4, "Mine".to_owned())];
+        doc.set_table_cells(id, &texts, false).unwrap();
+    });
+    let table = doc.table(id).unwrap();
+    assert!(table.rows[row + 1].height < high, "as high as its text");
+    assert_eq!(table.rows[row].height, high);
+    change(&mut doc, |doc| {
+        place(doc, "Window", 1);
+        place(doc, "Door-100", 1);
+    });
+    assert_eq!(row_of(&doc, id, "Mine"), row_of(&doc, id, "<Door-80>") + 1);
+    // Under the title it goes under the headings.
+    change(&mut doc, |doc| {
+        doc.edit_table(id, &after(0)).unwrap();
+    });
+    assert_eq!(says(&doc, id)[2], "||||||||");
+    assert!(doc.block_table(id).is_some());
+}
+
+#[test]
+fn a_block_s_row_taken_out_stays_out_and_the_sums_follow() {
+    let mut doc = drawing();
+    let id = add(&mut doc, budget());
+    let before = says(&doc, id);
+    let row = row_of(&doc, id, "<Door-80>");
+    let mut done = change(&mut doc, |doc| {
+        let own = TableEdit::InsertRows {
+            row: row + 1,
+            count: 2,
+            after: false,
+        };
+        doc.edit_table(id, &own).unwrap();
+        doc.edit_table(id, &TableEdit::RemoveRows(row, row + 1))
+            .unwrap();
+    });
+    let now = says(&doc, id);
+    assert_eq!(now.len(), before.len(), "one of its two rows stays");
+    assert_eq!(now[row], "||||||||");
+    assert_eq!(
+        now[row + 1],
+        "1|1.1.1|<Door-100>|P10|Door|each|1|$ 850.00|$ 850.00"
+    );
+    assert!(now.contains(&"Subtotal Doors||||||||$ 850.00".to_owned()));
+    assert_eq!(doc.block_table(id).unwrap().hidden, ["Door-80"]);
+    change(&mut doc, |doc| {
+        place(doc, "Door-80", 1);
+    });
+    assert_eq!(says(&doc, id), now);
+    doc.undo_change(&mut done).unwrap();
+    assert_eq!(says(&doc, id), before);
+
+    for text in ["Budget", "number", "Doors", "Subtotal", "Total"] {
+        let row = row_of(&doc, id, text);
+        let error = doc.edit_table(id, &TableEdit::RemoveRows(row, row));
+        let error = error.unwrap_err().to_string();
+        assert!(error.contains("come from the blocks"), "{error}");
+    }
+    assert_eq!(says(&doc, id), before);
+}
+
+#[test]
+fn a_table_of_blocks_gains_and_loses_columns() {
+    let mut doc = drawing();
+    let id = add(&mut doc, budget());
+    let widths = |doc: &Document| -> Vec<f64> {
+        let table = doc.table(id).unwrap();
+        table.columns.iter().map(|c| c.width).collect()
+    };
+    let before = widths(&doc);
+    let code = TableEdit::InsertColumns {
+        column: 3,
+        count: 2,
+        after: true,
+    };
+    change(&mut doc, |doc| {
+        doc.edit_table(id, &code).unwrap();
+        let texts = [(1, 4, "Notes".to_owned()), (4, 4, "Oak".to_owned())];
+        doc.set_table_cells(id, &texts, false).unwrap();
+        doc.edit_table(id, &TableEdit::RemoveColumns(0, 1)).unwrap();
+    });
+    let config = doc.block_table(id).unwrap();
+    let fields: Vec<_> = config.columns.iter().map(|c| c.field).collect();
+    assert_eq!(
+        fields[..5],
+        [
+            BlockField::Picture,
+            BlockField::Code,
+            BlockField::Text(1),
+            BlockField::Text(2),
+            BlockField::Type,
+        ]
+    );
+    assert_eq!(widths(&doc)[1..4], [before[3]; 3]);
+    assert_eq!(widths(&doc)[4..], before[4..]);
+    change(&mut doc, |doc| {
+        place(doc, "Door-80", 1);
+    });
+    let now = says(&doc, id);
+    assert!(now[1].starts_with("picture|code|Notes||type"), "{}", now[1]);
+    let row = row_of(&doc, id, "<Door-80>");
+    assert!(now[row].starts_with("<Door-80>|P2|Oak||Door|each|4"));
+}
+
+#[test]
+fn only_the_user_s_rows_of_a_table_of_blocks_are_merged() {
+    let mut doc = drawing();
+    let id = add(&mut doc, budget());
+    let row = row_of(&doc, id, "<Window>");
+    let own = TableEdit::InsertRows {
+        row,
+        count: 2,
+        after: true,
+    };
+    change(&mut doc, |doc| {
+        doc.edit_table(id, &own).unwrap();
+    });
+    let cells = [row + 1, 3, row + 2, 6];
+    for (cells, how) in [
+        ([row, 3, row, 6], MergeHow::All),
+        ([row, 3, row + 1, 6], MergeHow::Rows),
+        (cells, MergeHow::All),
+        (cells, MergeHow::Columns),
+    ] {
+        let error = doc.edit_table(id, &TableEdit::Merge(cells, how));
+        let error = error.unwrap_err().to_string();
+        assert!(error.contains("come from the blocks"), "{error}");
+    }
+    let headings = TableEdit::Unmerge([0, 0, 0, 1]);
+    assert!(doc.edit_table(id, &headings).is_err());
+    let end = TableEdit::Align {
+        cells: [row, 3, row, 3],
+        across: Some(crate::CellSide::End),
+        up: None,
+    };
+    change(&mut doc, |doc| {
+        doc.edit_table(id, &TableEdit::Merge(cells, MergeHow::Rows))
+            .unwrap();
+        doc.edit_table(id, &end).unwrap();
+        place(doc, "Window", 1);
+    });
+    let row = row_of(&doc, id, "<Window>");
+    let merged = doc.table_grid(id).unwrap().merged;
+    for own in [row + 1, row + 2] {
+        assert!(merged.contains(&[own, 3, own, 6]));
+    }
+    assert_eq!(doc.table_cell(id, row, 3).unwrap().alignment, 6);
+    let apart = TableEdit::Unmerge([row + 1, 3, row + 1, 3]);
+    assert!(doc.edit_table(id, &apart).unwrap());
+    let merged = doc.table_grid(id).unwrap().merged;
+    assert!(!merged.contains(&[row + 1, 3, row + 1, 6]));
 }

@@ -28,7 +28,7 @@ use crate::translate::{color_from_codec, plain_paragraphs};
 
 /// The most columns and cells a table made here has: AutoCAD's columns, and
 /// as many cells as are drawn in about a second.
-const MOST_COLUMNS: usize = 256;
+pub(crate) const MOST_COLUMNS: usize = 256;
 pub(crate) const MOST_CELLS: usize = 100_000;
 
 /// The most cells a table shows its grid for while it follows the cursor.

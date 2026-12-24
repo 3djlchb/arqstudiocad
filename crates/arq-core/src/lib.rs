@@ -100,7 +100,9 @@ pub use arq_document::{
     PolylineStyle, RunPart, SecondMoments, Shaded, Shape, SolidMeasures, SpaceConic, SpaceItem,
     SpacePath, TextData, Transparency, TransparencySetting, Unmeasured, join_run,
 };
-pub use arq_document::{CellHold, CellText, TableGrid, TableHold};
+pub use arq_document::{
+    CellBox, CellHold, CellSide, CellText, MergeHow, TableEdit, TableGrid, TableHold,
+};
 pub use arq_document::{
     DEFAULT_VIEW_FRACTION, Figure, MOST_MARKS, MarkWith, Marker, MarkerSize, figure,
 };

@@ -12,7 +12,7 @@ use arq_document::{
     BoundaryKind, ChainedDimensionSpec, ChangeSet, ClashChoice, Color, Combined, Currencies,
     DimensionProperty, DimensionSpec, Document, DocumentError, Entity, EntityId, Extruded, LayerId,
     LinetypeDefinition, MarkWith, MatchSettings, PlanGeometry, PolylineStyle, RadialDimensionSpec,
-    Regions, Revolved, TableSpec, Units, ValueChange, ValueList,
+    Regions, Revolved, TableEdit, TableSpec, Units, ValueChange, ValueList,
 };
 use arq_geometry::{
     Arc, Chain, Circle, CrossingArea, Ellipse, Geometry2, GeometryError, JoinPath, Line, Point2,
@@ -1738,6 +1738,15 @@ impl CadDocument {
     ) -> CadResult<ChangeSet> {
         self.edit_entities("TABLEDIT", &[id], |doc, _| {
             doc.set_table_cells(id, texts, add_row)?;
+            Ok(())
+        })
+    }
+
+    /// Changes a table's rows, columns or cells (ADR 0069 D5): one undo step,
+    /// or none when nothing changes.
+    pub fn edit_table(&mut self, id: EntityId, edit: &TableEdit) -> CadResult<ChangeSet> {
+        self.edit_entities("TABLEDIT", &[id], |doc, _| {
+            doc.edit_table(id, edit)?;
             Ok(())
         })
     }
