@@ -431,7 +431,8 @@ takes it back:
   of the islands does change, among the loops the hatch has.
 - **Cost:** selecting a hatch takes 19 ms on the development machine, 16
   before; each change, 3 ms, and 5 while typing. Not measured yet on the
-  reference machine.
+  reference machine: later, when the maintainer arranges it; no pull request
+  waits for it.
 
 1. **The patterns and the generator:** the `.pat` reader and writer, the
    bundled file, the generator in `arq-geometry`.
