@@ -629,6 +629,7 @@ def test_it_follows_the_language_and_the_theme(table: Editor) -> None:
         "Formato",
         "Alineación",
         "Número",
+        "Fórmulas",
         "Filas y columnas",
         "Datos",
         "Configuración",

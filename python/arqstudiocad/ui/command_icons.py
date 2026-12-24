@@ -239,6 +239,10 @@ _TABLE_ICONS = {
     "table:sort_up": "sort-up",
     "table:sort_down": "sort-down",
     "table:fill_down": "fill-down",
+    "table:autosum": "sum",
+    "table:sum": "sum",
+    "table:average": "sum",
+    "table:count": "sum",
     "table:group_order": "group-order",
     "table:close": "close",
 }

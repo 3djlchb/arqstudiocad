@@ -270,6 +270,13 @@ def help_texts() -> dict[str, str]:
             "Sorts the rows by this column, from Z to A. With several rows selected, only those."
         ),
         "table:fill_down": tr("Copies the first row selected over those below it."),
+        "table:autosum": tr(
+            "Adds up the numbers above, or those at the left. With several rows selected, "
+            "puts the totals under them."
+        ),
+        "table:sum": tr("Adds up the numbers above, or those at the left."),
+        "table:average": tr("Gives the average of the numbers above, or of those at the left."),
+        "table:count": tr("Counts the numbers above, or those at the left."),
         "table:top": tr("Moves the text to the top of the cells."),
         "table:middle": tr("Centers the text between the top and the bottom of the cells."),
         "table:bottom": tr("Moves the text to the bottom of the cells."),

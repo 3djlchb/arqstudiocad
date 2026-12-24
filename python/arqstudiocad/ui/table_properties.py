@@ -11,6 +11,7 @@ from typing import Literal
 from arqstudiocad.core import CadColor, CadDocument, CadError
 from arqstudiocad.i18n import tr
 from arqstudiocad.session import Session
+from arqstudiocad.ui.cell_formulas import in_english, in_language
 from arqstudiocad.ui.property_grid import EDIT_IN_DIALOG, Choice, Property, Section
 from arqstudiocad.ui.table_editor import CellBox, box_name
 from arqstudiocad.ui.table_tools import TableTools, refusal
@@ -284,12 +285,13 @@ def cell_sections(
     if not _several(tools):
         held = cells.held()
         if held is not None:
+            says = in_language(held.text)
             multiline = "\n" in held.text
             free = held.hold is None
             contents = Property(
                 "cell.contents",
                 tr("Contents"),
-                held.text.replace("\n", " \u00b6 "),
+                says.replace("\n", " \u00b6 "),
                 editable=free,
                 dialog=free and multiline,
             )
@@ -319,7 +321,7 @@ def edit_cells(document: CadDocument, tools: TableTools, key: str, value: object
     if name == "contents":
         cell = cells.cell
         if cell is not None and not cells.locked():
-            cells.write(cells.table, [(*cell, str(value))], False)
+            cells.write(cells.table, [(*cell, in_english(str(value)))], False)
         elif cell is not None:
             cells.say(tr("This table is on a locked layer."))
     elif name in ("width", "height", "text_height"):
