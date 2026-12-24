@@ -786,11 +786,15 @@ class MainWindow(QMainWindow):
         self._coordinates = QLabel()
         #: What waits for the plan, in another view (ADR 0030 D4).
         self._view_notice = QLabel()
+        #: What the cells selected in a table add up to (ADR 0069 D5).
+        self.cell_sums = QLabel()
+        self.cell_sums.hide()
         self._busy = QProgressBar()
         self._busy.setRange(0, 0)  # busy, without a percentage
         self._busy.setMaximumWidth(120)
         self._busy.hide()
         self.statusBar().addPermanentWidget(self._busy)
+        self.statusBar().addPermanentWidget(self.cell_sums)
         self.statusBar().addPermanentWidget(self._view_notice)
         self.statusBar().addPermanentWidget(self._coordinates)
         # The active drawing's grid (F7, 02.18), first, as AutoCAD's.
@@ -2737,6 +2741,9 @@ class MainWindow(QMainWindow):
             return
         tools.show(cells, partial(self._edit_table, document))
         self._formula_bar_place.setVisible(tools.cells is not None)
+        said = tools.sums(document)
+        self.cell_sums.setText(said)
+        self.cell_sums.setVisible(bool(said))
         self._show_ribbon_context()
 
     def _edit_table(

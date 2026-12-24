@@ -4,9 +4,9 @@
 //! `CadCurrency` are values too, made in Python to be written (ADR 0027).
 
 use arq_core::{
-    BlockData, BlockInfo, CellText, Currency, Entity, EntityId, Layer, ListValue, MassProperties,
-    MeasureError, NumberFormat, NumberKind, SolidMeasures, TableGrid, TextData, Unmeasured,
-    ValueList,
+    BlockData, BlockInfo, CellClip, CellSums, CellText, Currency, Entity, EntityId, Layer,
+    ListValue, MassProperties, MeasureError, NumberFormat, NumberKind, SolidMeasures, TableGrid,
+    TextData, Unmeasured, ValueList,
 };
 use arq_geometry::{Geometry2, Point3};
 use pyo3::exceptions::PyValueError;
@@ -663,6 +663,85 @@ impl CadTableCell {
     }
 }
 
+/// Cells copied from a table, or read from a text, to be pasted in any
+/// drawing (ADR 0069 D5).
+#[pyclass(frozen, eq, skip_from_py_object, module = "arqstudiocad._core")]
+#[derive(Clone, PartialEq)]
+pub struct CadCellClip(pub CellClip);
+
+#[pymethods]
+impl CadCellClip {
+    /// The cells of a text as spreadsheets copy it, with tabs between them
+    /// and a line for each row; None when it has none. They say nothing of
+    /// how they look.
+    #[staticmethod]
+    fn from_text(text: &str) -> Option<Self> {
+        CellClip::from_text(text).map(Self)
+    }
+
+    /// The cells as such a text; a number, as it was typed.
+    #[getter]
+    fn text(&self) -> String {
+        self.0.text()
+    }
+
+    /// How many rows and columns it has.
+    #[getter]
+    fn size(&self) -> (usize, usize) {
+        self.0.size()
+    }
+
+    /// The cells it takes pasted on `cells`: as many times as it fits there
+    /// exactly, down and across, or once from the first one.
+    fn over(&self, cells: [usize; 4]) -> (usize, usize, usize, usize) {
+        self.0.over(cells).into()
+    }
+
+    fn __repr__(&self) -> String {
+        let (rows, columns) = self.0.size();
+        format!("CadCellClip(rows={rows}, columns={columns})")
+    }
+}
+
+/// What a table's cells add up to (ADR 0069 D5).
+#[pyclass(frozen, eq, skip_from_py_object, module = "arqstudiocad._core")]
+#[derive(Clone, PartialEq)]
+pub struct CadCellSums(pub CellSums);
+
+#[pymethods]
+impl CadCellSums {
+    /// How many cells hold something.
+    #[getter]
+    fn count(&self) -> usize {
+        self.0.count
+    }
+
+    /// How many hold a number.
+    #[getter]
+    fn numbers(&self) -> usize {
+        self.0.numbers
+    }
+
+    /// The numbers added up, shown as the first one is; empty with none.
+    #[getter]
+    fn sum(&self) -> &str {
+        &self.0.sum
+    }
+
+    /// Their average, shown so too.
+    #[getter]
+    fn average(&self) -> &str {
+        &self.0.average
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "CadCellSums(count={}, numbers={}, sum={:?}, average={:?})",
+            self.0.count, self.0.numbers, self.0.sum, self.0.average
+        )
+    }
+}
+
 /// How a table's cell shows a number (ADR 0069 D5).
 #[pyclass(frozen, eq, from_py_object, module = "arqstudiocad._core")]
 #[derive(Clone, PartialEq)]
@@ -1284,6 +1363,8 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<CadBlockInfo>()?;
     m.add_class::<CadLayerInfo>()?;
     m.add_class::<CadTableCell>()?;
+    m.add_class::<CadCellClip>()?;
+    m.add_class::<CadCellSums>()?;
     m.add_class::<CadNumberFormat>()?;
     m.add_class::<CadTableGrid>()?;
     m.add_class::<CadText>()?;

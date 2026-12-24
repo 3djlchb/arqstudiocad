@@ -520,17 +520,18 @@ def names(menu: QMenu | None) -> list[str]:
 
 def test_a_right_click_offers_the_tools_for_the_cells(table: Editor) -> None:
     inserts = ["row_above", "row_below", "column_left", "column_right"]
-    usual = [*inserts, "delete_rows", "delete_columns"]
+    usual = ["cut", "copy", "paste", *inserts, "delete_rows", "delete_columns"]
+    ending = ["sort_up", "sort_down", "clear"]
     table.click(B3)
-    assert names(table.menu(B3)) == [*usual, "clear"]
+    assert names(table.menu(B3)) == [*usual, *ending]
     table.drag(A3, B3)
     menu = table.menu(B3)
-    assert names(menu) == [*usual, "merge_all", "clear"]
+    assert names(menu) == [*usual, "merge_all", *ending]
     assert table.cells.cells == (2, 0, 2, 1), "inside, what is selected stays"
     assert menu is not None
     next(a for a in menu.actions() if a.objectName() == "merge_all").trigger()
     assert table.says()[2] == "1 . 3"
-    assert names(table.menu(B3)) == [*usual, "unmerge", "clear"]
+    assert names(table.menu(B3)) == [*usual, "unmerge", *ending]
     menu = table.menu(C4)
     assert table.cells.cells == (3, 2, 3, 2), "outside, the cell there is selected"
     assert menu is not None
@@ -643,10 +644,18 @@ def test_it_follows_the_language_and_the_theme(table: Editor) -> None:
     assert shown.tabText(shown.currentIndex()) == "Editor de tabla"
     groups = shown.tab_groups("table_editor")
     titles = [group.title.text() for group in groups]
-    assert titles == ["Formato", "Alineación", "Número", "Filas y columnas", "Cerrar"]
+    assert titles == [
+        "Portapapeles",
+        "Formato",
+        "Alineación",
+        "Número",
+        "Filas y columnas",
+        "Datos",
+        "Cerrar",
+    ]
     assert table.field(COLUMN_WIDTH).label.text() == "Anchura"
     menu = table.menu(B3)
-    assert menu is not None and menu.actions()[0].text() == "Insertar fila encima"
+    assert menu is not None and menu.actions()[0].text() == "Cortar\tCtrl+X"
     icons = {key: a.icon().cacheKey() for key, a in table.window.table_tools.actions.items()}
     table.window.change_theme("light" if table.window.theme == "dark" else "dark")
     after = {key: a.icon().cacheKey() for key, a in table.window.table_tools.actions.items()}
@@ -676,4 +685,4 @@ def test_the_classic_layout_has_the_menu_and_the_bar(table: Editor) -> None:
     table.click(B3)
     QApplication.processEvents()
     assert table.window.formula_bar.isVisible()
-    assert names(table.menu(B3))[0] == "row_above"
+    assert names(table.menu(B3))[0] == "cut"

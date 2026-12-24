@@ -101,8 +101,8 @@ pub use arq_document::{
     SpacePath, TextData, Transparency, TransparencySetting, Unmeasured, join_run,
 };
 pub use arq_document::{
-    CellBorders, CellBox, CellFormat, CellHold, CellSide, CellText, Emphasis, MergeHow,
-    NumberFormat, NumberKind, TableEdit, TableGrid, TableHold,
+    CellBorders, CellBox, CellClip, CellFormat, CellHold, CellSide, CellSums, CellText, Emphasis,
+    MergeHow, NumberFormat, NumberKind, TableEdit, TableGrid, TableHold,
 };
 pub use arq_document::{
     DEFAULT_VIEW_FRACTION, Figure, MOST_MARKS, MarkWith, Marker, MarkerSize, figure,

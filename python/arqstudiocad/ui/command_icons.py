@@ -171,6 +171,10 @@ _OTHER_ICONS = {
 #: The Table Editor tab's tools (ADR 0069 D5), drawn in ``icons_tables`` as
 #: its approved mockup's (resources/icons/README.md).
 _TABLE_ICONS = {
+    "table:paste": "paste",
+    "table:cut": "cut",
+    "table:copy": "copy",
+    "table:format_painter": "format-painter",
     "table:insert": "insert",
     "table:row_above": "row-above",
     "table:row_below": "row-below",
@@ -211,6 +215,9 @@ _TABLE_ICONS = {
     "table:thousands": "thousands",
     "table:more_decimals": "more-decimals",
     "table:fewer_decimals": "fewer-decimals",
+    "table:sort_up": "sort-up",
+    "table:sort_down": "sort-down",
+    "table:fill_down": "fill-down",
     "table:close": "close",
 }
 #: -VIEW's preset views (ADR 0030 D5), by view: the drawing's name in

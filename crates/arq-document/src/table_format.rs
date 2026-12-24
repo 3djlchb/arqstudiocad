@@ -3,8 +3,8 @@
 //! numbers. A cell keeps only what differs from its table style.
 
 use acadrust::entities::table::{
-    BorderPropertyFlags as B, CellBorder, CellEdgeFlags as E, CellStylePropertyFlags as P,
-    CellStyleType,
+    BorderPropertyFlags as B, CellBorder, CellEdgeFlags as E, CellRange,
+    CellStylePropertyFlags as P, CellStyleType,
 };
 use acadrust::entities::{CellContent, CellStyle, Table, TableCell};
 use acadrust::{CadDocument, types::Color as CodecColor};
@@ -14,7 +14,8 @@ use crate::cell_text::{
 };
 use crate::entity::Color;
 use crate::error::DocumentResult;
-use crate::table_block::looks;
+use crate::table_block::{applied, looks};
+use crate::table_clip::whole;
 use crate::table_edit::{CellBox, cut, refused, touches};
 use crate::translate::color_to_codec;
 
@@ -150,7 +151,7 @@ fn grown(height: f64, up: bool) -> f64 {
 }
 
 /// The style of `cell`, in the form R2010 brought, for changing it.
-fn own_style(cell: &mut TableCell) -> &mut CellStyle {
+pub(crate) fn own_style(cell: &mut TableCell) -> &mut CellStyle {
     if cell.style.as_ref().is_some_and(|s| s.legacy_override_bits) {
         *cell = cell.binary_layout().into_owned();
     }
@@ -238,7 +239,7 @@ fn clear(cell: &mut TableCell, keep_side: bool) {
 
 /// Shows or hides the border of `cell` at `edge`, or leaves it to its table
 /// style with None.
-fn set_border(cell: &mut TableCell, edge: E, seen: Option<bool>) {
+pub(crate) fn set_border(cell: &mut TableCell, edge: E, seen: Option<bool>) {
     if seen.is_none() && cell.style.is_none() {
         return;
     }
@@ -261,34 +262,82 @@ fn set_border(cell: &mut TableCell, edge: E, seen: Option<bool>) {
     }
 }
 
+/// The four lines round a cell, each with how the cell beyond it calls it.
+pub(crate) const EDGES: [(E, E); 4] = [
+    (E::TOP, E::BOTTOM),
+    (E::BOTTOM, E::TOP),
+    (E::LEFT, E::RIGHT),
+    (E::RIGHT, E::LEFT),
+];
+
+/// What `cell` sets of its line at `edge`, if it sets something.
+pub(crate) fn border_of(cell: &TableCell, edge: E) -> Option<CellBorder> {
+    applied(cell.binary_layout().style.as_ref()?, edge).cloned()
+}
+
+/// The cells beyond the line at `edge` of the cells `own`, one or those of a
+/// merged range, in a table of `size` rows and columns with the merged
+/// `ranges`, and how they call that line. One that goes on past `own` keeps
+/// its border: the cell's own is enough.
+pub(crate) fn facing(
+    ranges: &[CellRange],
+    size: (usize, usize),
+    own: CellBox,
+    edge: E,
+) -> (E, Vec<(usize, usize)>) {
+    let other = EDGES
+        .iter()
+        .find(|(each, _)| *each == edge)
+        .map_or(edge, |(_, other)| *other);
+    let across = matches!(edge, E::TOP | E::BOTTOM);
+    let beside = match edge {
+        E::TOP => own[0].checked_sub(1),
+        E::BOTTOM => Some(own[2] + 1).filter(|row| *row < size.0),
+        E::LEFT => own[1].checked_sub(1),
+        _ => Some(own[3] + 1).filter(|column| *column < size.1),
+    };
+    let (from, to) = if across {
+        (own[1], own[3])
+    } else {
+        (own[0], own[2])
+    };
+    let mut found = Vec::new();
+    for at in beside.map(|_| from..=to).into_iter().flatten() {
+        let beside = beside.unwrap_or_default();
+        let next = whole(ranges, if across { (beside, at) } else { (at, beside) });
+        let (first, end) = if across {
+            (next[1], next[3])
+        } else {
+            (next[0], next[2])
+        };
+        let anchor = (next[0], next[1]);
+        if first >= from && end <= to && !found.contains(&anchor) {
+            found.push(anchor);
+        }
+    }
+    (other, found)
+}
+
 /// Changes the borders of the box `cells` of `table`; of a line between two
 /// cells, on both, so neither says otherwise.
 fn set_borders(table: &mut Table, cells: CellBox, which: CellBorders) {
     let [top, left, bottom, right] = cells;
     let ranges = table.canonical_merged_ranges();
-    let whole = |row: usize, column: usize| {
-        ranges
-            .iter()
-            .find(|r| r.contains(row, column))
-            .map_or([row, column, row, column], |r| {
-                [r.top_row, r.left_col, r.bottom_row, r.right_col]
-            })
-    };
-    let last = (table.rows.len() - 1, table.columns.len() - 1);
+    let size = (table.rows.len(), table.columns.len());
     for row in top..=bottom {
         for column in left..=right {
-            let own = whole(row, column);
+            let own = whole(&ranges, (row, column));
             let inside = own[0] >= top && own[1] >= left && own[2] <= bottom && own[3] <= right;
             if !inside || (own[0], own[1]) != (row, column) {
                 continue;
             }
-            let sides = [
-                (E::TOP, E::BOTTOM, own[0] == top),
-                (E::BOTTOM, E::TOP, own[2] == bottom),
-                (E::LEFT, E::RIGHT, own[1] == left),
-                (E::RIGHT, E::LEFT, own[3] == right),
+            let rims = [
+                own[0] == top,
+                own[2] == bottom,
+                own[1] == left,
+                own[3] == right,
             ];
-            for (edge, other, rim) in sides {
+            for ((edge, _), rim) in EDGES.into_iter().zip(rims) {
                 let seen = match which {
                     CellBorders::All => Some(true),
                     CellBorders::Hidden => Some(false),
@@ -300,35 +349,9 @@ fn set_borders(table: &mut Table, cells: CellBox, which: CellBorders) {
                     _ => continue,
                 };
                 set_border(&mut table.rows[row].cells[column], edge, seen);
-                let across = matches!(edge, E::TOP | E::BOTTOM);
-                let beside = match edge {
-                    E::TOP if own[0] > 0 => own[0] - 1,
-                    E::BOTTOM if own[2] < last.0 => own[2] + 1,
-                    E::LEFT if own[1] > 0 => own[1] - 1,
-                    E::RIGHT if own[3] < last.1 => own[3] + 1,
-                    _ => continue,
-                };
-                let (from, to) = if across {
-                    (own[1], own[3])
-                } else {
-                    (own[0], own[2])
-                };
-                for at in from..=to {
-                    let next = if across {
-                        whole(beside, at)
-                    } else {
-                        whole(at, beside)
-                    };
-                    // One that goes on past this cell keeps its border: the
-                    // cell's own is enough.
-                    let (first, end) = if across {
-                        (next[1], next[3])
-                    } else {
-                        (next[0], next[2])
-                    };
-                    if first >= from && end <= to {
-                        set_border(&mut table.rows[next[0]].cells[next[1]], other, seen);
-                    }
+                let (other, beside) = facing(&ranges, size, own, edge);
+                for (row, column) in beside {
+                    set_border(&mut table.rows[row].cells[column], other, seen);
                 }
             }
         }
@@ -444,7 +467,7 @@ pub(crate) fn format_cells(
 }
 
 /// [`set_number_format`], in a cell that may hold nothing or a block.
-fn show_numbers(cell: &mut TableCell, format: Option<&NumberFormat>) {
+pub(crate) fn show_numbers(cell: &mut TableCell, format: Option<&NumberFormat>) {
     if crate::table_block::shows_block(cell) {
         return;
     }

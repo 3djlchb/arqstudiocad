@@ -28,7 +28,14 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QApplication, QFrame, QPlainTextEdit, QWidget
 
-from arqstudiocad.core import CadDocument, CadError, CadTableCell, CadTableGrid, CadView
+from arqstudiocad.core import (
+    CadCellClip,
+    CadDocument,
+    CadError,
+    CadTableCell,
+    CadTableGrid,
+    CadView,
+)
 from arqstudiocad.i18n import tr
 from arqstudiocad.ui.overlay import RGBA, XY, Label, Overlay, Polygon, Stroke
 
@@ -56,6 +63,9 @@ BORDER, ROOM = 2, 2
 #: The frame of the selected cells, and what is selected of the strips.
 CHOSEN: RGBA = (232, 118, 44, 255)
 CHOSEN_TEXT: RGBA = (20, 20, 20, 255)
+#: The fill handle, at the last corner of the cells selected: its size, and
+#: how far from its middle it is still taken, in pixels.
+HANDLE, HANDLE_REACH = 7.0, 6.0
 
 _ENTER = (Qt.Key.Key_Return, Qt.Key.Key_Enter)
 _ARROWS = {
@@ -280,6 +290,11 @@ class TableCells:
         self.changed: Callable[[], None] = lambda: None
         #: Moves the view, in logical pixels, to show a cell.
         self.pan: Callable[[float, float], None] = lambda dx, dy: None
+        #: Copies cells over others beside them: the fill handle was let go.
+        self.fill: Callable[[CellBox, CellBox], None] = lambda source, target: None
+        #: What the next cells selected with the pointer are given, by the
+        #: Format Painter; None when it is not in use.
+        self.brush: Callable[[], None] | None = None
         self.table: int | None = None
         self._grid: CadTableGrid | None = None
         self._cell: Cell = (0, 0)
@@ -289,6 +304,9 @@ class TableCells:
         self._whole: Side | None = None
         # The names the pointer is being dragged over, or None over cells.
         self._dragging: Side | None = None
+        # Whether the fill handle is being dragged, and over which cells.
+        self._filling = False
+        self._filled: CellBox | None = None
         # The column Tab set off from: Enter goes back to it.
         self._tab_from: int | None = None
         self.editor: CellEditor | None = None
@@ -363,6 +381,12 @@ class TableCells:
                 if first and whole[2] <= bottom and whole[3] <= right:
                     yield row, column
 
+    def copied(self) -> CadCellClip | None:
+        """A copy of the cells selected; None when none is."""
+        if self.table is None or self.cells is None:
+            return None
+        return self._document.copy_table_cells(self.table, self.cells)
+
     def _said(self) -> None:
         """What is selected, or written, changed: it is drawn, and told."""
         self._widget.update()
@@ -409,7 +433,8 @@ class TableCells:
         if self.table is None:
             return
         self.table = self._grid = None
-        self._whole = self._dragging = None
+        self._whole = self._dragging = self.brush = None
+        self._filling, self._filled = False, None
         self._widget.setAttribute(Qt.WidgetAttribute.WA_InputMethodEnabled, False)
         self._said()
 
@@ -471,9 +496,12 @@ class TableCells:
         pixels, is for the table, and one on another object for it. Outside,
         it leaves the table, and is for nothing else but an object. One on
         the rows' numbers or the columns' letters selects them whole."""
+        if self.available() and self._on_handle(position):
+            return True
         name = self._name_at(position) if self.available() else None
         if name is not None:
             self._pick_name(*name, extend)
+            self._painted()
             return True
         found = self._at(position) if self.available() else None
         if found is not None and picked not in (None, found[0]):
@@ -490,8 +518,18 @@ class TableCells:
             self._other, self._whole = (row, column), None
             self._widget.setFocus()
             self._said()
+            self._painted()
             return True
-        return self.select(table, row, column)
+        done = self.select(table, row, column)
+        self._painted()
+        return done
+
+    def _painted(self) -> None:
+        """Cells were selected with the pointer: the Format Painter's, if it
+        is in use, take their format."""
+        brush, self.brush = self.brush, None
+        if brush is not None:
+            brush()
 
     def _pick_name(self, side: Side, index: int, extend: bool) -> None:
         """Selects a whole row or column, or all from the one selected."""
@@ -548,6 +586,10 @@ class TableCells:
         it is for the cells, which :meth:`drag` then takes."""
         if not self.available():
             return False
+        if self._on_handle(position):
+            self.finish()
+            self._filling, self._filled = True, None
+            return True
         name = self._name_at(position)
         if name is not None:
             self._pick_name(*name, extend=False)
@@ -566,9 +608,50 @@ class TableCells:
         if steps is None:
             return
         here = (self._slot("rows", steps[1]), self._slot("columns", steps[0]))
-        if here != self._other:
+        if self._filling:
+            beside = self._beside(here)
+            if beside != self._filled:
+                self._filled = beside
+                self._widget.update()
+        elif here != self._other:
             self._other, self._whole = here, self._dragging
             self._said()
+
+    def release(self) -> None:
+        """The drag :meth:`press` began ends: the cells it went over from
+        the fill handle are filled, or the Format Painter's painted."""
+        if not self._filling:
+            self._painted()
+            return
+        source, target = self.cells, self._filled
+        self._filling, self._filled = False, None
+        self._widget.update()
+        if source is not None and target is not None:
+            self.fill(source, target)
+
+    def _on_handle(self, position: QPointF) -> bool:
+        """Whether ``position`` is on the fill handle."""
+        grid, box = self._grid, self.cells
+        if grid is None or box is None or self.writing:
+            return False
+        at = self._corners(grid, box)[2]
+        return math.dist(at, (position.x(), position.y())) <= HANDLE_REACH
+
+    def _beside(self, here: Cell) -> CellBox | None:
+        """The cells between those selected and ``here``, the way it is
+        further; None when it is one of them."""
+        box = self.cells
+        assert box is not None
+        top, left, bottom, right = box
+        down = max(here[0] - bottom, 0) - max(top - here[0], 0)
+        across = max(here[1] - right, 0) - max(left - here[1], 0)
+        if abs(down) >= abs(across):
+            if not down:
+                return None
+            rows = (bottom + 1, here[0]) if down > 0 else (here[0], top - 1)
+            return rows[0], left, rows[1], right
+        columns = (right + 1, here[1]) if across > 0 else (here[1], left - 1)
+        return top, columns[0], bottom, columns[1]
 
     def menu_at(self, position: QPointF) -> bool:
         """A right-click at ``position``: whether it is for the table's
@@ -648,7 +731,10 @@ class TableCells:
         if not self.wants(event):
             return False
         key = event.key()
-        if key == Qt.Key.Key_Escape:
+        if key == Qt.Key.Key_Escape and self.brush is not None:
+            self.brush = None
+            self._said()
+        elif key == Qt.Key.Key_Escape:
             self.leave()
         elif key in _ENTER:
             self._go("enter")
@@ -1002,7 +1088,21 @@ class TableCells:
             (rows, lambda v: seen(0.0, v), _times(across, -wide), (box[0], box[2]), _row_name),
         ):
             _strip(out, edges, at, away, chosen, name, frame, metrics, look)
-        out.items.append(Stroke(tuple(self._corners(grid, box)), CHOSEN, 2.0, closed=True))
+        corners = self._corners(grid, box)
+        out.items.append(Stroke(tuple(corners), CHOSEN, 2.0, closed=True))
+        if self._filled is not None:
+            filled = tuple(self._corners(grid, self._filled))
+            out.items.append(Stroke(filled, CHOSEN, 1.0, closed=True))
+        if not self.writing:
+            (x, y), half = corners[2], HANDLE / 2
+            for size, color in ((half + 1, (*self._view.background, 255)), (half, CHOSEN)):
+                square = (
+                    (x - size, y - size),
+                    (x + size, y - size),
+                    (x + size, y + size),
+                    (x - size, y + size),
+                )
+                out.items.append(Polygon(square, color))
 
 
 class _Seen:
