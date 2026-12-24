@@ -18,6 +18,7 @@ from arqstudiocad.commands import (
 )
 from arqstudiocad.core import CadBlockData, CadBlockTable, CadChangeSet, CadDocument, CadUnits
 from arqstudiocad.currencies import CurrencyRegister
+from arqstudiocad.pattern_drafts import PatternDraft
 from arqstudiocad.tables import TableDialogState
 
 # Where a test puts its own answer for the settings windows: the main window
@@ -351,7 +352,7 @@ class QuietUi:
     ) -> bool:
         return True
 
-    def show_hatch_patterns(self) -> bool:
+    def show_hatch_patterns(self, draft: PatternDraft | None = None) -> PatternDraft | bool:
         return True
 
     def show_options(self) -> bool:

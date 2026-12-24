@@ -81,6 +81,7 @@ mod model;
 mod named_views;
 mod ocs;
 mod pattern_file;
+mod pattern_objects;
 mod pick;
 mod point_style;
 mod producer;

@@ -301,7 +301,7 @@ def test_it_is_found_by_the_name_autocad_gives_one_like_it(dialog: HatchPatterns
 
 
 def test_only_the_users_can_be_changed(dialog: HatchPatternsDialog) -> None:
-    for button in (dialog.rename_button, dialog.delete_button):
+    for button in (dialog.modify_button, dialog.rename_button, dialog.delete_button):
         assert not button.isEnabled() and "duplicate" in button.toolTip()
     assert dialog.duplicate_button.isEnabled()
     dialog.gallery.choose("MY-MAZE")
@@ -310,9 +310,8 @@ def test_only_the_users_can_be_changed(dialog: HatchPatternsDialog) -> None:
     dialog.gallery.choose("OFFICE")
     assert not dialog.rename_button.isEnabled()
     assert dialog.fact["uses"].text() == "Hatches with it: 3"
-    # What comes with later deliveries is there, not enabled.
-    for later in (dialog.new_button, dialog.modify_button, dialog.hatch_button):
-        assert not later.isEnabled() and later.toolTip()
+    # What comes with a later delivery is there, not enabled.
+    assert not dialog.hatch_button.isEnabled() and dialog.hatch_button.toolTip()
 
 
 def test_it_turns_by_any_angle(dialog: HatchPatternsDialog) -> None:
@@ -440,12 +439,12 @@ def test_what_is_not_saved_does_not_change(
 def test_a_name_is_checked_as_it_is_typed(qtbot: QtBot) -> None:
     asks = PatternNameDialog("Duplicate", "Go", "A-2", "What", ["a", "B"])
     qtbot.addWidget(asks)
-    assert asks.go.isEnabled() and asks.error.text() == ""
+    assert asks.go.isEnabled() and asks.names.error.text() == ""
     for name, says in (("", "Type"), ("two words", "34"), ("b", "Another"), ("A", "Another")):
-        asks.name.setText(name)
-        assert says in asks.error.text() and not asks.go.isEnabled(), name
-    asks.name.setText(" mine ")
-    assert asks.go.isEnabled() and asks.chosen() == ("MINE", "What")
+        asks.names.name.setText(name)
+        assert says in asks.names.error.text() and not asks.go.isEnabled(), name
+    asks.names.name.setText(" mine ")
+    assert asks.go.isEnabled() and asks.names.values() == ("MINE", "What")
 
 
 # Files.

@@ -7,15 +7,17 @@ Only the user's can be changed: another is duplicated first, and the copy
 may be kept already turned. Each change goes to the user's file at once, and
 Undo takes it back. Sizes are millimetres, whatever the drawing's units.
 
-New and Modify come with the next delivery, and hatching with the pattern
-chosen with HATCH (delivery 4): they are here, not yet enabled."""
+A new pattern is written by lines, or made from objects of the drawing: for
+this the manager closes with what it had in :attr:`picking`, and is opened
+again with it once they are picked. Hatching with the pattern chosen comes
+with HATCH (delivery 4): its button is here, not yet enabled."""
 
 import math
 from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QKeySequence, QPalette, QShortcut
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QKeySequence, QPalette, QShortcut, QShowEvent
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -25,6 +27,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
+    QMenu,
     QMessageBox,
     QPushButton,
     QTreeWidget,
@@ -33,28 +36,30 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from arqstudiocad.core import CadDocument
 from arqstudiocad.hatch_patterns import (
-    LONGEST_NAME,
     HatchPattern,
     copied,
     file_text,
     free_name,
     parse_patterns,
     says_inches,
-    usable_name,
 )
 from arqstudiocad.i18n import fold_name, tr
+from arqstudiocad.pattern_drafts import PatternDraft
 from arqstudiocad.product import APP_NAME
 from arqstudiocad.ui.dialog_look import Check, Fieldset, NumberField, accent, dialog_sheet, small
 from arqstudiocad.ui.list_settings import matches
 from arqstudiocad.ui.number_format import format_number
+from arqstudiocad.ui.pattern_drawing_dialog import PatternDrawingDialog
 from arqstudiocad.ui.pattern_files_dialogs import ExportPatternsDialog, ImportPatternsDialog
+from arqstudiocad.ui.pattern_lines_dialog import PatternLinesDialog
+from arqstudiocad.ui.pattern_names import NameFields
 from arqstudiocad.ui.pattern_picture import (
-    WHEEL_ZOOM,
     AngleDial,
     AngleField,
     PatternGallery,
-    PatternPicture,
+    PatternView,
     around,
     number_in,
     set_number,
@@ -86,20 +91,10 @@ class PatternNameDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(title)
         self.setStyleSheet(dialog_sheet(self.palette(), self.fontMetrics().height()))
-        self._taken = {other.upper() for other in taken}
-        self.name = QLineEdit(name, self)
-        self.name.selectAll()
-        self.description = QLineEdit(description, self)
-        self.error = QLabel(self)
-        ink = QPalette(self.error.palette())
-        ink.setColor(QPalette.ColorRole.WindowText, accent(self.palette()))
-        self.error.setPalette(ink)
-        form = QFormLayout()
-        form.addRow(tr("Name:"), self.name)
-        form.addRow("", self.error)
-        form.addRow(tr("Description:"), self.description)
+        self.names = NameFields(name, description, taken, self)
+        self.names.name.selectAll()
         layout = QVBoxLayout(self)
-        layout.addLayout(form)
+        layout.addWidget(self.names)
         self.checks = [Check(text, self) for text, _on in checks]
         for box, (_text, on) in zip(self.checks, checks, strict=True):
             box.setChecked(on)
@@ -112,30 +107,9 @@ class PatternNameDialog(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
-        self.name.textChanged.connect(self._check)
-        self.setMinimumWidth(420)
-        self._check()
-
-    def _check(self) -> None:
-        wrong = name_error(self.chosen()[0], self._taken)
-        self.error.setText(wrong)
-        self.go.setEnabled(not wrong)
-
-    def chosen(self) -> tuple[str, str]:
-        """The name, in capitals as every pattern's, and what it is."""
-        return self.name.text().strip().upper(), self.description.text().strip()
-
-
-def name_error(name: str, taken: Iterable[str]) -> str:
-    """Why ``name`` cannot be a new pattern's, or nothing; it and those
-    ``taken`` in capitals."""
-    if not name:
-        return tr("Type a name.")
-    if not usable_name(name):
-        return tr("Up to {count} letters without accents, numbers, - and _.", count=LONGEST_NAME)
-    if name in taken:
-        return tr("Another pattern has this name.")
-    return ""
+        self.names.changed.connect(lambda: self.go.setEnabled(self.names.good()))
+        self.go.setEnabled(self.names.good())
+        self.setMinimumWidth(560)
 
 
 class HatchPatternsDialog(QDialog):
@@ -150,8 +124,15 @@ class HatchPatternsDialog(QDialog):
         drawn: Sequence[tuple[HatchPattern, int]],
         keep: Keep,
         parent: QWidget | None = None,
+        document: CadDocument | None = None,
+        draft: PatternDraft | None = None,
     ) -> None:
         super().__init__(parent)
+        self._document = document
+        self._draft = draft
+        #: What the dialog that makes a pattern from the drawing holds, when
+        #: the manager closes for something to be picked there.
+        self.picking: PatternDraft | None = None
         self.setObjectName("hatch_patterns_dialog")
         self.setWindowTitle(tr("Hatch Patterns"))
         self.setStyleSheet(dialog_sheet(self.palette(), self.fontMetrics().height()))
@@ -236,7 +217,7 @@ class HatchPatternsDialog(QDialog):
         self.gallery = PatternGallery(self)
         self.gallery.setAccessibleName(tr("Patterns"))
         self.gallery.currentItemChanged.connect(lambda *_items: self._picked())
-        self.gallery.itemDoubleClicked.connect(lambda _item: self.duplicate())
+        self.gallery.itemDoubleClicked.connect(lambda _item: self._opened())
         self.nothing = QLabel(tr("No pattern with that name in this group."), self)
         self.nothing.setWordWrap(True)
         column = QVBoxLayout()
@@ -250,26 +231,10 @@ class HatchPatternsDialog(QDialog):
         font = self.title.font()
         font.setPointSizeF(font.pointSizeF() * 1.15)
         self.title.setFont(font)
-        self.picture = PatternPicture(self)
+        self.view = PatternView(self)
+        self.view.setFixedWidth(340)
+        self.picture = self.view.picture
         self.picture.setAccessibleName(tr("The pattern chosen, with its angle and scale"))
-        self.picture.setFixedWidth(340)
-        self.picture.changed.connect(self._show_span)
-        self.span = QLabel(self)
-        zooms = QHBoxLayout()
-        zooms.setSpacing(6)
-        zooms.addWidget(self.span, 1)
-        for text, name, act in (
-            ("\N{MINUS SIGN}", tr("Zoom out"), lambda: self.picture.zoom(WHEEL_ZOOM)),
-            ("+", tr("Zoom in"), lambda: self.picture.zoom(1 / WHEEL_ZOOM)),
-            ("⤢", tr("As at first"), self.picture.fit),
-        ):
-            button = QPushButton(text, self)
-            button.setAccessibleName(name)
-            button.setToolTip(name)
-            button.setAutoDefault(False)
-            small(button, 28, 24)
-            button.clicked.connect(lambda _on=False, act=act: act())
-            zooms.addWidget(button)
         self.facts = QFormLayout()
         self.facts.setHorizontalSpacing(12)
         self.fact: dict[str, QLabel] = {}
@@ -287,8 +252,7 @@ class HatchPatternsDialog(QDialog):
             self.facts.addRow(text, value)
         column = QVBoxLayout()
         column.addWidget(self.title)
-        column.addWidget(self.picture, 1)
-        column.addLayout(zooms)
+        column.addWidget(self.view, 1)
         column.addWidget(self._turn_box())
         column.addLayout(self.facts)
         return column
@@ -359,10 +323,16 @@ class HatchPatternsDialog(QDialog):
 
         row = QHBoxLayout()
         row.setSpacing(6)
-        self.new_button = button(tr("New..."), None)
-        self.modify_button = button(tr("Modify..."), None)
-        for later in (self.new_button, self.modify_button):
-            later.setToolTip(tr("Making patterns of your own comes later."))
+        self.new_button = button(tr("New"), None)
+        self.new_button.setEnabled(True)
+        menu = QMenu(self.new_button)
+        self.new_by_lines = menu.addAction(tr("By lines..."))
+        self.new_by_lines.triggered.connect(lambda _on=False: self.make_by_lines())
+        self.new_from_drawing = menu.addAction(tr("From a drawing..."))
+        self.new_from_drawing.triggered.connect(lambda _on=False: self.make_from_drawing())
+        self.new_from_drawing.setEnabled(self._document is not None)
+        self.new_button.setMenu(menu)
+        self.modify_button = button(tr("Modify..."), self.modify)
         self.duplicate_button = button(tr("Duplicate..."), self.duplicate)
         self.rename_button = button(tr("Rename..."), self.rename)
         self.delete_button = button(tr("Delete..."), self.delete)
@@ -426,7 +396,7 @@ class HatchPatternsDialog(QDialog):
         pattern = self.gallery.pattern()
         own = pattern is not None and self.is_mine(pattern)
         why = "" if own else tr("Only yours can be changed: duplicate this one to have a copy.")
-        for button in (self.rename_button, self.delete_button):
+        for button in (self.modify_button, self.rename_button, self.delete_button):
             button.setEnabled(own)
             button.setToolTip(why)
         self.duplicate_button.setEnabled(pattern is not None)
@@ -466,15 +436,6 @@ class HatchPatternsDialog(QDialog):
     def is_mine(self, pattern: HatchPattern) -> bool:
         """Whether ``pattern`` is one of the user's."""
         return any(p is pattern for p in self.mine)
-
-    def _show_span(self) -> None:
-        span = self.picture.span
-        if not self.picture.whole:
-            self.span.setText(tr("Too fine to be seen at this size"))
-        elif span >= 1000:
-            self.span.setText(tr("{size} m seen", size=format_number(round(span / 1000, 2))))
-        else:
-            self.span.setText(tr("{size} mm seen", size=format_number(round(span, 1))))
 
     # Its angle and its scale.
 
@@ -559,7 +520,7 @@ class HatchPatternsDialog(QDialog):
         dialog = PatternNameDialog(title, go, name, description, taken, checks, self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return None
-        return *dialog.chosen(), [box.isChecked() for box in dialog.checks]
+        return *dialog.names.values(), [box.isChecked() for box in dialog.checks]
 
     def confirm(self, question: str) -> bool:
         """Asks ``question``; replaced in tests."""
@@ -605,6 +566,68 @@ class HatchPatternsDialog(QDialog):
                 self.turn(0.0)
             if sized:
                 set_number(self.scale, 1.0)
+
+    def _opened(self) -> None:
+        """A double click: one of the user's is changed, another copied."""
+        pattern = self.gallery.pattern()
+        if pattern is not None and self.is_mine(pattern):
+            self.modify()
+        else:
+            self.duplicate()
+
+    def _created(self, pattern: HatchPattern) -> None:
+        note = tr("Pattern made: {name}.", name=pattern.name)
+        if self._change([*self.mine, pattern], pattern.name, note):
+            self._straighten()
+
+    def _straighten(self) -> None:
+        """At its own angle and scale, as it was written."""
+        self.turn(0.0)
+        set_number(self.scale, 1.0)
+
+    def make_by_lines(self) -> None:
+        """A new pattern, written by lines."""
+        taken = self._taken()
+        dialog = PatternLinesDialog(None, free_name("MY-PATTERN", taken), taken, self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self._created(dialog.pattern())
+
+    def modify(self) -> None:
+        """Changes the lines of one of the user's."""
+        pattern = self.gallery.pattern()
+        if pattern is None or not self.is_mine(pattern):
+            return
+        taken = self._taken() - {pattern.name.upper()}
+        dialog = PatternLinesDialog(pattern, pattern.name, taken, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        changed = dialog.pattern()
+        kept = [changed if p is pattern else p for p in self.mine]
+        if self._change(kept, changed.name, tr("{name} saved.", name=changed.name)):
+            self._straighten()
+
+    def make_from_drawing(self, draft: PatternDraft | None = None) -> None:
+        """A new pattern from objects of the drawing, going on with
+        ``draft``; the manager closes when one of them is to be picked."""
+        if self._document is None:
+            return
+        taken = self._taken()
+        if draft is None:
+            draft = PatternDraft(free_name("MY-PATTERN", taken), tr("My pattern"))
+        dialog = PatternDrawingDialog(self._document, draft, taken, self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self._created(dialog.pattern())
+            return
+        self.picking = dialog.picking()
+        if self.picking is not None:
+            self.accept()
+
+    def showEvent(self, event: QShowEvent) -> None:  # noqa: N802 (Qt's name)
+        """Goes on with the pattern that was being made, once it is seen."""
+        super().showEvent(event)
+        draft, self._draft = self._draft, None
+        if draft is not None:
+            QTimer.singleShot(0, self, lambda: self.make_from_drawing(draft))
 
     def rename(self) -> None:
         """Another name, or another description, for one of the user's."""

@@ -5,6 +5,7 @@ strokes are the core's, the same a hatch has.
 Angles are radians here; the box to type one shows degrees."""
 
 import math
+from dataclasses import replace
 
 from PySide6.QtCore import (
     QLineF,
@@ -29,19 +30,24 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QHBoxLayout,
+    QLabel,
     QListView,
     QListWidget,
     QListWidgetItem,
+    QPushButton,
     QSizePolicy,
     QStyle,
     QStyledItemDelegate,
     QStyleOptionViewItem,
+    QVBoxLayout,
     QWidget,
 )
 
 from arqstudiocad.core import Point
 from arqstudiocad.hatch_patterns import HatchPattern, pictured_span, strokes
-from arqstudiocad.ui.dialog_look import NumberField, accent
+from arqstudiocad.i18n import tr
+from arqstudiocad.ui.dialog_look import NumberField, accent, small
 from arqstudiocad.ui.number_format import format_number, parse_number
 
 #: A picture with more strokes than this is drawn as an even tone.
@@ -53,6 +59,8 @@ THUMBNAIL_PART = 0.6
 #: How far a step of the wheel zooms, and how close and far one can go.
 WHEEL_ZOOM = 1.2
 CLOSEST, FARTHEST = 0.02, 10.0
+#: Shown so many times too large or too small, a pattern is not followed.
+LOST = 8.0
 
 _PATTERN = Qt.ItemDataRole.UserRole
 _BADGE = Qt.ItemDataRole.UserRole + 1
@@ -68,20 +76,21 @@ def paint_pattern(
     angle: float = 0.0,
     scale: float = 1.0,
     middle: Point = (0.0, 0.0),
+    wide: float = 1.0,
 ) -> bool:
     """Fills ``rect`` with ``pattern``, ``span`` of its units from side to
-    side around ``middle``. False when it has too many strokes to be told
-    apart: then it is an even tone."""
+    side around ``middle``, in lines so ``wide``. False when it has too many
+    strokes to be told apart: then it is an even tone."""
     if rect.isEmpty() or span <= 0:
         return True
     k = rect.width() / span
-    wide, tall = span / 2, rect.height() / k / 2
+    across, tall = span / 2, rect.height() / k / 2
     (x, y) = middle
     window = [
-        (x - wide, y - tall, 0.0),
-        (x + wide, y - tall, 0.0),
-        (x + wide, y + tall, 0.0),
-        (x - wide, y + tall, 0.0),
+        (x - across, y - tall, 0.0),
+        (x + across, y - tall, 0.0),
+        (x + across, y + tall, 0.0),
+        (x - across, y + tall, 0.0),
     ]
     found = strokes(pattern.lines, [window], scale=scale, rotation=angle, limit=MOST_STROKES)
     painter.save()
@@ -101,9 +110,9 @@ def paint_pattern(
             dots.append(a)
         else:
             dashes.append(QLineF(a, QPointF(at.x() + (bx - x) * k, at.y() - (by - y) * k)))
-    painter.setPen(QPen(ink, 1.0))
+    painter.setPen(QPen(ink, wide))
     painter.drawLines(dashes)
-    painter.setPen(QPen(ink, 2.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    painter.setPen(QPen(ink, 2.2 * wide, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
     painter.drawPoints(dots)
     painter.restore()
     return True
@@ -123,6 +132,10 @@ class PatternPicture(QWidget):
         self.angle, self.scale = 0.0, 1.0
         self._zoom, self._middle = 1.0, (0.0, 0.0)
         self._press: tuple[QPointF, Point] | None = None
+        #: The family of lines drawn in the accent's colour, by its place.
+        self.hot: int | None = None
+        #: The tile shown over it, its width and its height.
+        self.tile: tuple[float, float] | None = None
         #: Whether its strokes are told apart at this size.
         self.whole = True
         self.setMinimumSize(240, 200)
@@ -142,6 +155,34 @@ class PatternPicture(QWidget):
         self._pattern = pattern
         self._natural = 1.0 if pattern is None else pictured_span(pattern.lines)
         self.fit()
+
+    def follow(self, pattern: HatchPattern) -> None:
+        """Shows ``pattern``, the one there with something changed, as large
+        as it was, for the change to be seen; as suits it when little or
+        nothing of it would be."""
+        self._pattern = pattern
+        natural = pictured_span(pattern.lines) if pattern.lines else self._natural
+        if natural / LOST < self.span < natural * LOST:
+            self.changed.emit()
+            self.update()
+        else:
+            self._natural = natural
+            self.fit()
+
+    @property
+    def empty(self) -> bool:
+        """Whether it has nothing to show."""
+        return self._pattern is None or not self._pattern.lines
+
+    def light(self, hot: int | None) -> None:
+        """Draws the family in place ``hot`` in the accent's colour."""
+        self.hot = hot
+        self.update()
+
+    def show_tile(self, tile: tuple[float, float] | None) -> None:
+        """Shows a tile so wide and so high from 0,0, or none."""
+        self.tile = tile
+        self.update()
 
     def place(self, angle: float, scale: float) -> None:
         """Turns it by ``angle`` and makes it ``scale`` times as large."""
@@ -199,22 +240,82 @@ class PatternPicture(QWidget):
         palette = self.palette()
         painter.fillRect(self.rect(), palette.base())
         if self._pattern is not None:
-            whole = paint_pattern(
-                painter,
-                self.rect(),
-                self._pattern,
-                self.span,
-                palette.text().color(),
-                angle=self.angle,
-                scale=self.scale,
-                middle=self._middle,
-            )
+            whole = self._paint(painter, self._pattern, palette.text().color())
+            if whole and self.hot is not None:
+                hot = replace(self._pattern, lines=(self._pattern.lines[self.hot],))
+                self._paint(painter, hot, accent(palette), 1.8)
             if whole != self.whole:
                 self.whole = whole
                 self.changed.emit()
+        if self.tile is not None:
+            self._paint_tile(painter, *self.tile)
         painter.setPen(QPen(palette.mid().color(), 1))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawRect(self.rect().adjusted(0, 0, -1, -1))
         painter.end()
+
+    def _paint(
+        self, painter: QPainter, pattern: HatchPattern, ink: QColor, wide: float = 1.0
+    ) -> bool:
+        return paint_pattern(
+            painter,
+            self.rect(),
+            pattern,
+            self.span,
+            ink,
+            angle=self.angle,
+            scale=self.scale,
+            middle=self._middle,
+            wide=wide,
+        )
+
+    def _paint_tile(self, painter: QPainter, width: float, height: float) -> None:
+        k, (x, y) = self.width() / self.span, self._middle
+        corner = QRectF(self.rect()).center() + QPointF(-x * k, y * k)
+        painter.setPen(QPen(accent(self.palette()), 1.2, Qt.PenStyle.DashLine))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRect(QRectF(corner.x(), corner.y() - height * k, width * k, height * k))
+
+
+class PatternView(QWidget):
+    """A :class:`PatternPicture` over how much of it is seen and the buttons
+    that zoom it."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.picture = PatternPicture(self)
+        self.span = QLabel(self)
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        row.addWidget(self.span, 1)
+        for text, name, act in (
+            ("\N{MINUS SIGN}", tr("Zoom out"), lambda: self.picture.zoom(WHEEL_ZOOM)),
+            ("+", tr("Zoom in"), lambda: self.picture.zoom(1 / WHEEL_ZOOM)),
+            ("⤢", tr("As at first"), self.picture.fit),
+        ):
+            button = QPushButton(text, self)
+            button.setAccessibleName(name)
+            button.setToolTip(name)
+            button.setAutoDefault(False)
+            small(button, 28, 24)
+            button.clicked.connect(lambda _on=False, act=act: act())
+            row.addWidget(button)
+        column = QVBoxLayout(self)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.addWidget(self.picture, 1)
+        column.addLayout(row)
+        self.picture.changed.connect(self._show_span)
+
+    def _show_span(self) -> None:
+        span = self.picture.span
+        if self.picture.empty:
+            self.span.clear()
+        elif not self.picture.whole:
+            self.span.setText(tr("Too fine to be seen at this size"))
+        elif span >= 1000:
+            self.span.setText(tr("{size} m seen", size=format_number(round(span / 1000, 2))))
+        else:
+            self.span.setText(tr("{size} mm seen", size=format_number(round(span, 1))))
 
 
 class AngleField(NumberField):

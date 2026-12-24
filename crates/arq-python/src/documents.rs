@@ -323,6 +323,8 @@ fn save(
 
 /// What `extrude` and `revolve` give back: the solids made, the entities
 /// left with why, and what changed.
+/// A chord of an object: its ends, and whether it is a piece of a curve.
+type PyChord = ((f64, f64), (f64, f64), bool);
 type Extrusions = (Vec<EntityId>, Vec<(EntityId, &'static str)>, CadChangeSet);
 
 /// One open drawing, by id. Calls on a closed document raise
@@ -2274,6 +2276,36 @@ impl CadDocument {
                 .map(|p| (pattern_to_py(p.definition), p.uses))
                 .collect()
         })
+    }
+
+    /// The objects a pattern can be made of (ADR 0070 D2) as chords, a whole
+    /// circle in `pieces`; a point has both ends on itself. With each,
+    /// whether it is a piece of a curve. Those of another kind are left out.
+    #[allow(clippy::needless_pass_by_value)]
+    fn chords(
+        &self,
+        entity_ids: Vec<EntityId>,
+        pieces: usize,
+    ) -> PyResult<Vec<(EntityId, Vec<PyChord>)>> {
+        self.read(|cad| {
+            entity_ids
+                .iter()
+                .filter_map(|&id| {
+                    let chords = cad.document().chords(id, pieces).ok()?;
+                    let segments = chords
+                        .iter()
+                        .map(|c| ((c.start.x(), c.start.y()), (c.end.x(), c.end.y()), c.curved))
+                        .collect();
+                    Some((id, segments))
+                })
+                .collect()
+        })
+    }
+
+    /// How many millimetres a unit of the drawing is (INSUNITS); without
+    /// any, 1 in a metric drawing and 25.4 in another.
+    fn millimetres_per_unit(&self) -> PyResult<f64> {
+        self.read(|cad| cad.document().millimetres_per_unit())
     }
 
     /// Whether the drawing takes metric patterns and linetypes (MEASUREMENT).
