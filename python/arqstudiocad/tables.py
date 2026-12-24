@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Literal
 
-from arqstudiocad.block_tables import Template
+from arqstudiocad.core import CadBlockTable
 
 type Point = tuple[float, float]
 #: The cell style of a row.
@@ -61,9 +61,12 @@ class TableDialogState:
     #: Whether the preview is shown.
     preview: bool = True
     #: Whether it is made from the drawing's blocks, and how (D9): then the
-    #: columns, the rows and the window are not used.
+    #: columns, the rows and the window are not used. ``config`` is what
+    #: Configure Block Table made of its template; None, the template as it
+    #: is.
     from_blocks: bool = False
-    template: Template = "budget"
+    template: str = "budget"
+    config: CadBlockTable | None = None
 
     def shape(self) -> TableShape:
         """The table it describes."""

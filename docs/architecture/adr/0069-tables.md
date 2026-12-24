@@ -544,12 +544,12 @@ made again.
 
 - Insert Table offers the option with a list of the three templates. The
   window's other groups are greyed: the template brings columns and rows. The
-  gear comes with the window it opens (4c).
+  gear came with the window it opens (4c).
 - The table is placed at a point, its lines following the cursor. It takes
   the table style chosen.
 - A cell with no datum of its own, such as a heading, the quantity or the
   picture, answers a double click with a message that says where it comes
-  from. Until 4c, a picture does not open the choice of a block.
+  from; since 4c, a picture opens the choice of a block.
 - It is live in model space and in a layout, not inside a block. Exploding
   it leaves references of the blocks, which then count as any other.
 - A failure to make it again never stops the change that caused it: the
@@ -564,6 +564,30 @@ made again.
   measured.
 - Rows added by hand between the blocks', and their amounts in the
   subtotals, need rows inserted (delivery 5).
+
+**Settled in delivery 4c:**
+
+- **Two ways in.** The gear beside *From the blocks* configures the table
+  about to be placed. The command `BLOCKTABLE`, in Spanish `TABLABLOQUES`,
+  configures one there is, as one undo step, until the Table Editor tab
+  (delivery 5) offers it too.
+- **The preview** is the table itself, drawn by the core as it would be
+  placed: a table there is shows its own style, scale, formats and the rows
+  the user added. It shrinks to fit while its texts can be read, and scrolls
+  from there on. Its columns, rows and groups are chosen and carried by their
+  grips, or with the arrow keys and the buttons under it.
+- **A block's picture,** double-clicked in the drawing or clicked in the
+  preview, opens the choice of a block, with filters by category,
+  subcategory, material and supplier. Each block clicked is seen at once in
+  the table; Cancel leaves it as it was. A block has one row at most.
+- **Own templates** are kept in the user's settings, not in the drawing, and
+  come after the built-in ones in both windows. Saving under a name there
+  is replaces it. There is no way to delete one yet.
+- What was configured is remembered for the next TABLE in the same drawing.
+  In another one, whose blocks are others, the template is, without it.
+- **Cost,** with the same drawing as in 4b, on the development machine: the
+  window opens in 76 ms, a change takes 80 ms and the choice of a block opens
+  in 24 ms. The preview waits until the typing of a text ends.
 
 ### D10 — Blocks in cells
 

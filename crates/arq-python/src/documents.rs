@@ -58,14 +58,20 @@ type SampledTable = (
 
 /// A cell's text in `block_table_sample`: `table_sample`'s, and what it says.
 type SaidCell = (&'static str, (f64, f64), u8, f64, f64, CadColor, String);
+/// A row of a table made from the blocks: its top and bottom edges, what it
+/// is, which one, and the group it is in.
+type SampledRow = (f64, f64, &'static str, String, String);
 /// What `block_table_sample` returns: `table_sample`'s, its texts with what
-/// they say, and the lines of the blocks in its cells.
+/// they say, the lines of the blocks in its cells, the edges of its columns,
+/// and its rows.
 type SampledBlockTable = (
     (f64, f64),
     Vec<(FourNumbers, CadColor)>,
     Vec<(FourNumbers, CadColor, i16)>,
     Vec<SaidCell>,
     Vec<(FourNumbers, CadColor)>,
+    Vec<(f64, f64)>,
+    Vec<SampledRow>,
 );
 
 /// Boxes or lines with their colors, for Python.
@@ -3186,12 +3192,19 @@ impl CadDocument {
     /// What the table [`add_block_table`] would make looks like, as
     /// [`table_sample`]'s: each text with what it says, a line for each
     /// paragraph, and then the lines of the blocks in its cells, each its two
-    /// ends and color. Changes nothing.
-    #[pyo3(signature = (config, style = None))]
+    /// ends and color; the left and right edges of each column; and each row,
+    /// its top and bottom edges, what it is (`title`, `header`, `heading`,
+    /// `block`, `sum` or, one the user added, `own`), which one (a block's
+    /// name, or a group as `CadBlockTable.groups` names it) and the group it
+    /// is in, `?` that of the blocks without a cost. With `table`, how that
+    /// one would look, in its own style and with its own formats. Changes
+    /// nothing.
+    #[pyo3(signature = (config, style = None, table = None))]
     fn block_table_sample(
         &self,
         config: CadBlockTable,
         style: Option<String>,
+        table: Option<EntityId>,
     ) -> PyResult<SampledBlockTable> {
         let spec = BlockTableSpec {
             insertion: arq_geometry::Point2::new(0.0, 0.0).py()?,
@@ -3199,7 +3212,10 @@ impl CadDocument {
             config: config.0,
         };
         let sample = self
-            .read(|cad| cad.document().block_table_sample(&spec))?
+            .read(|cad| match table {
+                Some(id) => cad.document().block_table_resampled(id, &spec.config),
+                None => cad.document().block_table_sample(&spec),
+            })?
             .map_err(CadError::from)
             .py()?;
         let lines = sample.lines.into_iter();
@@ -3216,6 +3232,12 @@ impl CadDocument {
                 .collect(),
             texts.collect(),
             colored(sample.pictures),
+            sample.columns,
+            sample
+                .rows
+                .into_iter()
+                .map(|r| (r.top, r.bottom, r.kind.name(), r.name, r.group))
+                .collect(),
         ))
     }
 

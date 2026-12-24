@@ -2,12 +2,14 @@
 (the :class:`~arqstudiocad.commands.UiServices` protocol)."""
 
 from collections.abc import Callable, Sequence
+from functools import partial
 from pathlib import Path
 from typing import Literal
 
 from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox, QWidget
 
+from arqstudiocad.block_table_setup import OwnTemplates
 from arqstudiocad.commands import (
     BlockClash,
     BlockDefinitionState,
@@ -19,7 +21,7 @@ from arqstudiocad.commands import (
     UnitsDialogAction,
     ViewControl,
 )
-from arqstudiocad.core import CadBlockData, CadChangeSet, CadDocument, CadUnits
+from arqstudiocad.core import CadBlockData, CadBlockTable, CadChangeSet, CadDocument, CadUnits
 from arqstudiocad.currencies import CurrencyRegister
 from arqstudiocad.i18n import tr
 from arqstudiocad.tables import TableDialogState
@@ -27,7 +29,9 @@ from arqstudiocad.ui import (
     block_clash_dialog,
     block_data_dialog,
     block_definition_dialog,
+    block_table_dialog,
     boundary_dialog,
+    choose_block_dialog,
     currencies_dialog,
     edit_block_dialog,
     insert_table_dialog,
@@ -44,6 +48,8 @@ from arqstudiocad.ui.theme import THEMES, Theme
 
 #: The Block Definition dialog's last choice for the objects (ADR 0023 D2a).
 BLOCK_OBJECTS_SETTING = "block_definition/objects"
+#: The user's templates of tables made from the blocks (ADR 0069 D9).
+BLOCK_TEMPLATES_SETTING = "tables/block_templates"
 
 
 def drawing_filter() -> str:
@@ -314,7 +320,37 @@ class QtUiServices:
     def insert_table(
         self, document: CadDocument, state: TableDialogState
     ) -> TableDialogState | None:
-        return insert_table_dialog.insert_table(document, state, self._parent)
+        return insert_table_dialog.insert_table(
+            document, state, self._parent, self._block_templates()
+        )
+
+    def configure_block_table(
+        self, document: CadDocument, table: int, config: CadBlockTable
+    ) -> CadBlockTable | None:
+        made = block_table_dialog.configure_block_table(
+            document, config, self._block_templates(), table=table, parent=self._parent
+        )
+        return None if made is None else made[0]
+
+    def choose_row_block(
+        self,
+        document: CadDocument,
+        was: str,
+        taken: Sequence[str],
+        pick: Callable[[str], str],
+    ) -> bool:
+        return choose_block_dialog.choose_block(document, was, taken, pick, self._parent)
+
+    def _block_templates(self) -> OwnTemplates:
+        """The user's templates of tables made from the blocks, kept in the
+        settings."""
+        settings = self._settings
+        if settings is None:
+            return OwnTemplates()
+        return OwnTemplates(
+            str(settings.value(BLOCK_TEMPLATES_SETTING, "") or ""),
+            partial(settings.setValue, BLOCK_TEMPLATES_SETTING),
+        )
 
     def write_table_cell(self, document: CadDocument, table: int, row: int, column: int) -> None:
         if self._table_cell is not None:
