@@ -3,6 +3,7 @@ delivery 1)."""
 
 import importlib.util
 import math
+from collections import Counter
 from pathlib import Path
 from types import ModuleType
 
@@ -139,6 +140,32 @@ def test_every_pattern_can_be_read_by_autocad() -> None:
             assert line.across
             # Six dashes, gaps and dots at most.
             assert len(line.dashes) <= 6, pattern.name
+
+
+@pytest.mark.parametrize(
+    ("name", "knot"), [("WOOD-KNOTS", (200, 90, 58, 27)), ("PLANKS-GRAIN", (420, 82, 60, 22))]
+)
+def test_the_grain_stops_at_the_knots(name: str, knot: tuple[float, float, float, float]) -> None:
+    x, y, half_length, half_height = knot
+    [pattern] = [p for p in bundled_patterns() if p.name == name]
+    found = strokes(pattern.lines, [square(0, 0, 600)])
+    assert found
+    inside = [
+        stroke
+        for stroke in found
+        if any(math.hypot((p[0] - x) / half_length, (p[1] - y) / half_height) < 0.8 for p in stroke)
+    ]
+    # The two inner rings alone, closed: each end is where another starts.
+    assert len(inside) == 12 + 8
+    ends = Counter((round(p[0], 6), round(p[1], 6)) for stroke in inside for p in stroke)
+    assert set(ends.values()) == {2}
+
+
+def test_a_line_keeps_only_the_points_it_needs(tool: ModuleType) -> None:
+    line = [(0, 0), (1, 0.1), (2, 0), (3, 2), (4, 4.1), (5, 6)]
+    assert tool.straightened(line, 0.2) == [(0, 0), (2, 0), (5, 6)]
+    assert tool.straightened(line, 0.01) == line
+    assert tool.straightened(line, 9) == [(0, 0), (5, 6)]
 
 
 def test_every_pattern_draws_something() -> None:

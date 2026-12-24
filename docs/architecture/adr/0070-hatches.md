@@ -191,7 +191,7 @@ default; the boundary keeps the snaps it has today.
   the user's.
 - **`.pat` files** are read and written by the core. A pattern with something
   wrong is left out whole and told by its line; SOLID is not a pattern.
-- **89 patterns,** all drawn in `tools/make_patterns.py`, in five groups:
+- **91 patterns,** all drawn in `tools/make_patterns.py`, in five groups:
   plain figures; brickwork, blocks and stone; floors and paving; roofs and
   walls; materials and ground. A test keeps the file as the tool draws it,
   and refuses the names of AutoCAD's and QCAD's patterns.

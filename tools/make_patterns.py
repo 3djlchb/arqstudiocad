@@ -25,6 +25,7 @@ import sys
 from collections.abc import Callable, Iterable
 from itertools import pairwise
 from pathlib import Path
+from typing import NamedTuple
 
 from arqstudiocad.hatch_patterns import HatchPattern, PatternLine, patterns_text, tiled
 from arqstudiocad.paths import patterns_dir
@@ -52,12 +53,12 @@ class Tile:
         self.width, self.height = width, height
         self._segments: list[tuple[Point, Point]] = []
 
-    def snapped(self, p: Point) -> Point:
+    def snapped(self, p: Point, steps: int = STEPS) -> Point:
         """``p`` on the nearest point of the grid."""
 
         def near(value: float, size: float) -> float:
             # A hair up, so that halfway goes the same way on every machine.
-            return round(value / size * STEPS + 1e-7) * size / STEPS
+            return round(value / size * steps + 1e-7) * size / steps
 
         return near(p[0], self.width), near(p[1], self.height)
 
@@ -67,10 +68,11 @@ class Tile:
         self._segments += pairwise(points)
         return self
 
-    def loose(self, *points: Point) -> Tile:
+    def loose(self, *points: Point, steps: int = STEPS) -> Tile:
         """The same, each point moved to the grid first: for curves and for
-        what is drawn by chance."""
-        on_grid = [self.snapped(p) for p in points]
+        what is drawn by chance. A grid of more ``steps`` is for pieces no
+        longer than `STEPS` of them."""
+        on_grid = [self.snapped(p, steps) for p in points]
         self._segments += [(a, b) for a, b in pairwise(on_grid) if a != b]
         return self
 
@@ -366,6 +368,175 @@ def pebble(chance: random.Random, center: Point, radius: float, corners: int) ->
     return [*points, points[0]]
 
 
+class Knot(NamedTuple):
+    """A knot in wood, twice ``length`` by twice ``height``."""
+
+    x: float
+    y: float
+    length: float
+    height: float
+
+    def out(self, x: float, y: float) -> float:
+        """How far from the center, squared: 1 on its edge."""
+        return ((x - self.x) / self.length) ** 2 + ((y - self.y) / self.height) ** 2
+
+
+class Grain:
+    """The grain of wood along a tile: lines that wave and go around the
+    knots, each of these with its rings. ``low`` and ``height`` are those of
+    the board; ``endless`` wood goes on above and below itself."""
+
+    #: The points a line is traced through, before those that say nothing go.
+    PIECES = 96
+
+    def __init__(
+        self,
+        tile: Tile,
+        knots: list[Knot],
+        wave: float,
+        phase: float,
+        low: float,
+        height: float,
+        *,
+        endless: bool,
+    ) -> None:
+        self._tile, self._wave, self._phase = tile, wave, phase
+        self._low, self._height = low, height
+        above = (-1, 0, 1) if endless else (0,)
+        #: The knots and those of the tiles around.
+        self._knots = [
+            Knot(k.x + i * tile.width, k.y + j * height, k.length, k.height)
+            for k in knots
+            for i in (-1, 0, 1)
+            for j in above
+        ]
+        for knot in knots:
+            for size, sides in ((0.87, 16), (0.54, 12), (0.23, 8)):
+                # The rings lean to one end, as a branch does.
+                x = knot.x + knot.length * 0.1 * (1 - size)
+                turn = [math.tau * (i % sides) / sides for i in range(sides + 1)]
+                tile.loose(
+                    *(
+                        (
+                            x + knot.length * size * math.cos(a),
+                            knot.y + knot.height * size * math.sin(a),
+                        )
+                        for a in turn
+                    ),
+                    steps=6 * STEPS,
+                )
+
+    def _level(self, x: float, y: float) -> float:
+        """The same all along a line of the grain; more, the higher."""
+        turn = math.tau * x / self._tile.width
+        level = y + self._wave * math.sin(turn + self._phase)
+        up = math.cos(math.tau * (y - self._low) / self._height)
+        level += self._wave / 2 * math.sin(2 * turn + 2.1 * self._phase) * up
+        for knot in self._knots:
+            out = knot.out(x, y)
+            level -= (y - knot.y) / max(out, 1) * math.exp(-0.06 * max(0, out - 1))
+        return level
+
+    def trace(self, level: float, start: float = 0) -> list[Point]:
+        """The line of ``level``, a tile long from ``start``."""
+        found = []
+        for i in range(self.PIECES + 1):
+            x = start + self._tile.width * i / self.PIECES
+            low, high = level - self._height / 2, level + self._height / 2
+            for _ in range(45):
+                middle = (low + high) / 2
+                if self._level(x, middle) < level:
+                    low = middle
+                else:
+                    high = middle
+            found.append((x, (low + high) / 2))
+        return found
+
+    def draw(self, line: list[Point]) -> None:
+        """A traced line, stopped at the knots it meets."""
+        run: list[Point] = []
+        for p in [*line, None]:
+            if p and all(knot.out(*p) >= 0.93 for knot in self._knots):
+                run.append(p)
+                continue
+            if len(run) > 4:
+                self._put(run)
+            run = []
+
+    def _put(self, line: list[Point]) -> None:
+        kept = straightened(line, 1.9)
+        drawn = kept[:1]
+        for a, b in pairwise(kept):
+            if b[0] - a[0] > 0.42 * self._tile.width:
+                between = [p for p in line if a[0] < p[0] < b[0]]
+                drawn.append(between[len(between) // 2])
+            drawn.append(b)
+        self._tile.loose(*drawn, steps=2 * STEPS)
+
+
+def straightened(line: list[Point], off: float) -> list[Point]:
+    """``line`` without the points it can do without, never more than
+    ``off`` from where it was."""
+    if len(line) < 3:
+        return line
+    (ax, ay), (bx, by) = line[0], line[-1]
+    away = [
+        abs((bx - ax) * (ay - y) - (ax - x) * (by - ay)) / math.dist(line[0], line[-1])
+        for x, y in line[1:-1]
+    ]
+    worst = away.index(max(away)) + 1
+    if away[worst - 1] <= off:
+        return [line[0], line[-1]]
+    return straightened(line[: worst + 1], off)[:-1] + straightened(line[worst:], off)
+
+
+def broken(
+    chance: random.Random, line: list[Point], first: tuple[int, int], gap: tuple[int, int]
+) -> tuple[list[Point], ...]:
+    """``line`` in two, apart by some of its points."""
+    end = chance.randrange(*first)
+    return line[: end + 1], line[end + chance.randrange(*gap) :]
+
+
+def wood() -> Tile:
+    """Wood with its knots, with no joints."""
+    tile = Tile(800, 320)
+    chance = random.Random(21)
+    knots = [Knot(200, 90, 58, 27), Knot(585, 245, 40, 19)]
+    grain = Grain(tile, knots, 12, 0.6, 0, 320, endless=True)
+    levels = [6]
+    while levels[-1] < 316:
+        levels.append(levels[-1] + chance.choice((10, 13, 17, 21)))
+    for level in levels[:-1]:
+        line = grain.trace(level)
+        parts = broken(chance, line, (8, 70), (6, 16)) if chance.random() < 0.4 else (line,)
+        for part in parts:
+            grain.draw(part)
+    return tile
+
+
+def boards() -> Tile:
+    """Two rows of boards, 1200 by 150, each with its grain and a knot."""
+    tile = Tile(1200, 300)
+    chance = random.Random(4)
+    for y, knot, phase, x in (
+        (0, Knot(420, 82, 60, 22), 0.4, 0),
+        (150, Knot(980, 222, 48, 18), 2.4, 600),
+    ):
+        tile.line((0, y), (1200, y)).line((x, y), (x, y + 150))
+        grain = Grain(tile, [knot], 7, phase, y, 150, endless=False)
+        for level in (14, 31, 47, 64, 86, 103, 119, 136):
+            # Clear of the board's ends and sides.
+            line = [p for p in grain.trace(y + level, x)[1:-1] if y + 5 < p[1] < y + 145]
+            if chance.random() < 0.55:
+                parts = broken(chance, line, (12, 68), (8, 20))
+            else:
+                parts = (line[chance.randrange(6) : -chance.randrange(1, 8)],)
+            for part in parts:
+                grain.draw(part)
+    return tile
+
+
 def masonry() -> Iterable[tuple[str, str, list[PatternLine]]]:
     # A brick of 240 by 60 with joints of 10.
     yield "BRICK-RUNNING", "Brick, half bond, 240x60", coursed(250, 70, 125, 2).lines()
@@ -479,6 +650,7 @@ def floors() -> Iterable[tuple[str, str, list[PatternLine]]]:
     chevron.line((0, 0), (300, 300), (600, 0)).line((0, 0), (0, 100)).line((300, 0), (300, 100))
     yield "PARQUET-CHEVRON", "Parquet, chevron", chevron.lines()
     yield "PLANKS", "Floorboards, 1200x150", coursed(1200, 150, 400, 3).lines()
+    yield "PLANKS-GRAIN", "Floorboards with their grain, 1200x150", boards().lines()
     yield "DECKING", "Open boards, 140 with gaps of 10", [rows(0, 150), rows(0, 150, at=(0, 140))]
     yield "PAVERS-HERRINGBONE", "Paving brick, herringbone, 200x100", herringbone(2, 100).lines()
     yield "PAVERS-BASKET", "Paving brick in squares, 200x100", basket(2, 100).lines()
@@ -527,6 +699,7 @@ def roofs() -> Iterable[tuple[str, str, list[PatternLine]]]:
     yield "ROOF-CORRUGATED", "Corrugated sheet", [rows(90, 180), rows(90, 180, at=(60, 0))]
     yield "ROOF-SEAM", "Metal roof with standing seams", [rows(90, 500), rows(90, 500, at=(30, 0))]
     yield "SIDING", "Overlapped boards on a wall", [rows(0, 180), rows(0, 180, at=(0, 15))]
+    yield "WOOD-KNOTS", "Wood with its grain and knots", wood().lines()
     yield "FENCE-MESH", "Wire fence", [rows(45, 50), rows(135, 50)]
     thatch = Tile(240, 180)
     chance = random.Random(12)
