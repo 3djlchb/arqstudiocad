@@ -600,6 +600,12 @@ class UiServices(Protocol):
         ``report`` as it is made."""
         ...
 
+    def show_hatch_patterns(self) -> bool:
+        """Opens the Hatch Patterns manager (HATCHPATTERNS, ADR 0070 D2)
+        until it closes, with or without a drawing; False if there is
+        none."""
+        ...
+
     def show_options(self) -> bool:
         """Opens the Options dialog (OPTIONS, ADR 0029 D3) until it closes;
         False if there is none."""
