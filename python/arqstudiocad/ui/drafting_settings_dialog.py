@@ -187,7 +187,7 @@ class DraftingSettingsDialog(QDialog):
         self.polar_box = QCheckBox(tr("Polar Tracking On (F10)"))
         self.polar_box.setChecked(drafting.polar)
 
-        self.increment_box = Dropdown()
+        self.increment_box = Dropdown("drafting.increment")
         self.increment_box.setObjectName("increment_angle")
         self.increment_box.setEditable(True)
         for degrees in POLAR_INCREMENTS:

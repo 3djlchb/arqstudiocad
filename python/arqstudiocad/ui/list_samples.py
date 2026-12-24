@@ -47,16 +47,17 @@ def _line(pixels: int, color: str) -> QIcon:
     return _as_drawn(pixmap)
 
 
-def layer_sample(layer: CadLayerInfo, ratio: float = 1.0) -> QIcon:
-    """``layer``'s On, Freeze and Lock states and its color, one icon."""
+def layer_sample(layer: CadLayerInfo, ratio: float = 1.0, colored: bool = True) -> QIcon:
+    """``layer``'s On, Freeze and Lock states and its color, one icon;
+    not ``colored``, the states alone."""
     dark = QApplication.palette().color(QPalette.ColorRole.Window).lightness() < 128
     states = (layer.is_visible, layer.is_frozen, layer.is_locked)
-    return _states(states, layer.color.display_rgb(), dark, ratio)
+    return _states(states, layer.color.display_rgb() if colored else None, dark, ratio)
 
 
 @cache
 def _states(
-    states: tuple[bool, bool, bool], color: tuple[int, int, int], dark: bool, ratio: float
+    states: tuple[bool, bool, bool], color: tuple[int, int, int] | None, dark: bool, ratio: float
 ) -> QIcon:
     pixmap = QPixmap(LAYER_SAMPLE * ratio)
     pixmap.setDevicePixelRatio(ratio)
@@ -65,8 +66,9 @@ def _states(
     for place, (name, on) in enumerate(zip(("bulb", "sun", "lock"), states, strict=True)):
         icon = layer_state_icon(f"{name}-{'on' if on else 'off'}.svg")
         icon.paint(painter, QRect(place * STATE_STEP, 0, STATE, STATE))
-    left, top = len(STATES) * STATE_STEP, (STATE - COLOR_SIDE) // 2
-    painter.fillRect(left, top, COLOR_SIDE, COLOR_SIDE, QColor(*color))
+    if color is not None:
+        left, top = len(STATES) * STATE_STEP, (STATE - COLOR_SIDE) // 2
+        painter.fillRect(left, top, COLOR_SIDE, COLOR_SIDE, QColor(*color))
     painter.end()
     return _as_drawn(pixmap)
 

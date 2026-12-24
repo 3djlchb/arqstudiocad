@@ -44,6 +44,21 @@ DIALOG = Qt.ItemDataRole.UserRole + 3
 EDIT_IN_DIALOG = "__edit_in_dialog__"
 
 
+#: The lists whose key is not their property's.
+_LISTS = {
+    "current_linetype": "linetype",
+    "spline.point": "spline_point",
+    "block_data.currency": "currency",
+}
+
+
+def list_key(prop: str) -> str:
+    """What the list of property ``prop`` keeps its settings by (ADR 0060
+    D5); all of a dimension's open alike."""
+    name = "dimension" if prop.startswith("dimension.") else _LISTS.get(prop, prop)
+    return f"properties.{name}"
+
+
 @dataclass(frozen=True)
 class Choice:
     """One option in a property editor, optionally painted with a swatch."""
@@ -254,7 +269,7 @@ class PropertyGrid(QWidget):
                         title.addChild(row)
                         row.setData(1, EDIT_KEY, prop.key)
                         if prop.choices:
-                            editor = Dropdown(self.tree)
+                            editor = Dropdown(list_key(prop.key), self.tree)
                             editor.setEditable(prop.searchable)
                             if prop.searchable:
                                 editor.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
