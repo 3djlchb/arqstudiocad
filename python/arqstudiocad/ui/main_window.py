@@ -259,6 +259,7 @@ from arqstudiocad.workspaces import (
     WorkspaceRegistry,
     builtin_workspaces,
     default_toolbars,
+    group_order,
     tab_arrangement,
 )
 
@@ -736,6 +737,7 @@ class MainWindow(QMainWindow):
         self.table_tools = TableTools(self)
         self.properties_panel.follow_cells(self.table_tools)
         self.table_tools.configure.connect(lambda table: self.runner.start(block_table_of(table)))
+        self.table_tools.order_groups.connect(self.show_group_order)
         self.formula_bar = FormulaBar(self.table_tools)
         #: What the ribbon does to the hatch being made (ADR 0070 D4), and
         #: that hatch seen in the drawing.
@@ -2217,6 +2219,29 @@ class MainWindow(QMainWindow):
             if mine != self.workspaces.toolbar_items(name, bar):
                 self.workspaces.set_toolbar_items(name, bar, mine)
         return True
+
+    def show_group_order(self) -> None:
+        """The Table Editor's Group Order (ADR 0069 D5): the order of the
+        tab's groups, kept where Interface Settings keeps the other tabs'."""
+        discipline, cells = self.workspaces.discipline, self.table_tools.cells
+        if discipline is None or cells is None:
+            return
+        tab = next((each for each in discipline.ribbon if each.context == TABLE_EDITOR), None)
+        if tab is None:
+            return
+        # Its module is read when it is first opened, not at start-up.
+        from arqstudiocad.ui.group_order_dialog import ask_group_order
+
+        kept = self.workspaces.tab_arrangement(discipline.name, tab.name) or ()
+        actions = {**self.toolbar_actions, **self.table_tools.actions}
+        order = ask_group_order(tab, kept, actions, self)
+        if order is not None:
+            # The order alone: the buttons stay where the tab has them.
+            own = order == group_order(tab, ())
+            self.workspaces.set_tab_arrangement(
+                discipline.name, tab.name, None if own else tuple((name, ()) for name in order)
+            )
+        cells.focus()
 
     def _value_library(self) -> "ValueLibrary":
         """The user's library of lists, as its file has it now: another

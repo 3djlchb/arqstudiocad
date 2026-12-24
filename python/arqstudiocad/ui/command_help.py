@@ -367,6 +367,7 @@ def help_texts() -> dict[str, str]:
         ),
         "table:even_rows": tr("Gives the selected rows the same height, or all of them."),
         "table:fit": tr("Makes the selected columns and rows as large as their contents."),
+        "table:group_order": tr("Changes the order of this tab's groups."),
         "table:close": tr("Leaves the table. Esc and a click outside it do too."),
         # The Hatch tab (ADR 0070 D4).
         "hatch:points": tr("Fills the closed area where you click."),
