@@ -168,6 +168,17 @@ def help_texts() -> dict[str, str]:
             "Manages the drawing's layers and their properties: color, linetype, "
             "lineweight and visibility."
         ),
+        "LAYOFF": tr("Turns off the layer of each object you pick."),
+        "LAYISO": tr("Turns off every layer but those of the selected objects."),
+        "LAYUNISO": tr("Turns on again the layers Layer Isolate turned off."),
+        "LAYFRZ": tr("Freezes the layer of each object you pick."),
+        "LAYLCK": tr("Locks the layer of the object you pick: it shows but cannot be edited."),
+        "LAYULK": tr("Unlocks the layer of the object you pick."),
+        "LAYMCUR": tr("Makes the layer of the object you pick the current one."),
+        "LAYMCH": tr("Moves the selected objects to the layer of another object."),
+        "LAYCUR": tr("Moves the selected objects to the current layer."),
+        "LAYON": tr("Turns on every layer of the drawing."),
+        "LAYTHW": tr("Thaws every frozen layer of the drawing."),
         "control:current_layer": tr("Sets the layer of new objects, or of the selected ones."),
         "INSERT": tr("Places a block or a whole drawing in the drawing."),
         "BLOCK": tr("Creates a block from the selected objects."),

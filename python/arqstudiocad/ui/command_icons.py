@@ -93,6 +93,18 @@ _HOME_ICONS = {
     # The Tables group's (ADR 0069 D3, on its approved mockup).
     "TABLE": ("icons_annotate", "table"),
     "LAYER": ("icons_layers", "layer-properties"),
+    # The layer tools (ADR 0060 D3, maintainer, 2026-12-23).
+    "LAYOFF": ("icons_layers", "layer-off"),
+    "LAYISO": ("icons_layers", "layer-isolate"),
+    "LAYUNISO": ("icons_layers", "layer-unisolate"),
+    "LAYFRZ": ("icons_layers", "layer-freeze"),
+    "LAYLCK": ("icons_layers", "layer-lock"),
+    "LAYULK": ("icons_layers", "layer-unlock"),
+    "LAYMCUR": ("icons_layers", "layer-make-current"),
+    "LAYMCH": ("icons_layers", "layer-match"),
+    "LAYCUR": ("icons_layers", "layer-to-current"),
+    "LAYON": ("icons_layers", "layers-on"),
+    "LAYTHW": ("icons_layers", "layers-thaw"),
     "INSERT": ("icons_block", "insert"),
     "BLOCK": ("icons_block", "create-block"),
     "BEDIT": ("icons_block", "edit-block"),

@@ -188,9 +188,42 @@
   "JOIN": [
     "UNIR"
   ],
+  "LAYCUR": [
+    "CAPACTUAL"
+  ],
   "LAYER": [
     "CAPA",
     "CA"
+  ],
+  "LAYFRZ": [
+    "INUTCAPA"
+  ],
+  "LAYISO": [
+    "AISLARCAPA"
+  ],
+  "LAYLCK": [
+    "BLOQUECAPA"
+  ],
+  "LAYMCH": [
+    "CAMBCAPAMULT"
+  ],
+  "LAYMCUR": [
+    "CAPACTIVACTUAL"
+  ],
+  "LAYOFF": [
+    "DESACTCAPA"
+  ],
+  "LAYON": [
+    "ACTIVARCAPAS"
+  ],
+  "LAYTHW": [
+    "REUTCAPA"
+  ],
+  "LAYULK": [
+    "DESBLOQUECAPA"
+  ],
+  "LAYUNISO": [
+    "DESAISLARCAPA"
   ],
   "LINE": [
     "LINEA"
