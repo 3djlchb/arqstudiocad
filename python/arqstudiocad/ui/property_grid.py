@@ -100,6 +100,21 @@ class Section:
     rows: Sequence[tuple[str, str] | Property]
 
 
+def _shape(sections: Sequence[Section]) -> list[object]:
+    """What of ``sections`` makes their rows and editors: all but the values
+    and what a list offers."""
+    shape: list[object] = []
+    for section in sections:
+        shape.append((section.key, section.title))
+        for row in section.rows:
+            if isinstance(row, Property):
+                kind = (row.editable, row.accent, row.searchable, row.typed, row.dialog)
+                shape.append((row.key, row.name, bool(row.choices), kind))
+            else:
+                shape.append(row[0])
+    return shape
+
+
 class PropertyGridDelegate(KeepColoursDelegate):
     """Paints property fields and section bands after the reference palette."""
 
@@ -250,11 +265,20 @@ class PropertyGrid(QWidget):
         #: The sections the user folded, by key.
         self.folded: set[str] = set()
         self._filling = False
+        # What is shown, to change only the values while the rows are alike.
+        self._shape: list[object] = []
+        self._choices: dict[QComboBox, list[Choice]] = {}
 
     def show_sections(self, caption: str, sections: Sequence[Section]) -> None:
         self.caption.setText(caption)
+        shape = _shape(sections)
         self._filling = True
         try:
+            if shape == self._shape and not self._typing():
+                self._show_values(sections)
+                return
+            self._shape = []
+            self._choices.clear()
             self.tree.clear()
             # Only bold: the family and the size are the grid's then.
             bold = QFont()
@@ -279,27 +303,7 @@ class PropertyGrid(QWidget):
                                 editor.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
                             if prop.accent:
                                 editor.setObjectName("propertyAccentEditor")
-                            for choice in prop.choices:
-                                if choice.icon is not None:
-                                    editor.addItem(choice.icon, choice.label, choice.value)
-                                    size = choice.icon.availableSizes()
-                                    if size:
-                                        editor.setIconSize(size[0])
-                                elif choice.color is None:
-                                    editor.addItem(choice.label, choice.value)
-                                else:
-                                    editor.addItem(
-                                        _swatch(choice.color), choice.label, choice.value
-                                    )
-                            selected = next(
-                                (
-                                    index
-                                    for index, choice in enumerate(prop.choices)
-                                    if choice.value == prop.choice_value
-                                ),
-                                -1,
-                            )
-                            editor.setCurrentIndex(selected)
+                            self._offer(editor, prop)
                             if prop.searchable:
                                 completer = editor.completer()
                                 if completer is not None:
@@ -314,8 +318,6 @@ class PropertyGrid(QWidget):
                                     key, combo, index
                                 )
                             )
-                            if not prop.searchable:  # the column may cut it
-                                editor.setToolTip(editor.currentText())
                             line = editor.lineEdit()
                             if prop.typed and line is not None:
                                 line.setMaxLength(MAX_TEXT)
@@ -327,9 +329,7 @@ class PropertyGrid(QWidget):
                             row.setData(1, DIALOG, True)
                         elif prop.editable:
                             row.setFlags(row.flags() | Qt.ItemFlag.ItemIsEditable)
-                        row.setToolTip(
-                            1, tr("Double-click to edit.") if prop.dialog else prop.value
-                        )
+                        row.setToolTip(1, _tip(prop))
                     else:
                         name, value = prop
                         row = QTreeWidgetItem([name, value])
@@ -338,8 +338,58 @@ class PropertyGrid(QWidget):
                 title.setExpanded(section.key not in self.folded)
             self.tree.resizeColumnToContents(0)
             dress(self)
+            self._shape = shape
         finally:
             self._filling = False
+
+    def _typing(self) -> bool:
+        """Whether a value is being written: its editor goes with its row."""
+        return self.tree.state() == QTreeWidget.State.EditingState
+
+    def _show_values(self, sections: Sequence[Section]) -> None:
+        """Puts the values of ``sections`` in the rows there are: making the
+        lists again at every cell an arrow goes over would be seen."""
+        for index, section in enumerate(sections):
+            title = self.tree.topLevelItem(index)
+            if title is None:
+                continue
+            self._paint_title(title)
+            for child, prop in enumerate(section.rows):
+                row = title.child(child)
+                if row is None:
+                    continue
+                if not isinstance(prop, Property):
+                    row.setText(1, prop[1])
+                    row.setToolTip(1, prop[1])
+                    continue
+                row.setText(1, prop.value)
+                row.setToolTip(1, _tip(prop))
+                editor = self.tree.itemWidget(row, 1)
+                if isinstance(editor, QComboBox):
+                    self._offer(editor, prop)
+            title.setExpanded(section.key not in self.folded)
+
+    def _offer(self, editor: QComboBox, prop: Property) -> None:
+        """Gives a list what ``prop`` offers, and shows the one it has."""
+        choices = list(prop.choices)
+        if self._choices.get(editor) != choices:
+            self._choices[editor] = choices
+            editor.clear()
+            for choice in choices:
+                if choice.icon is not None:
+                    editor.addItem(choice.icon, choice.label, choice.value)
+                    size = choice.icon.availableSizes()
+                    if size:
+                        editor.setIconSize(size[0])
+                elif choice.color is None:
+                    editor.addItem(choice.label, choice.value)
+                else:
+                    editor.addItem(_swatch(choice.color), choice.label, choice.value)
+        values = [choice.value for choice in choices]
+        index = values.index(prop.choice_value) if prop.choice_value in values else -1
+        editor.setCurrentIndex(index)  # over what was typed and not taken
+        if not prop.searchable:  # the column may cut it
+            editor.setToolTip(editor.currentText())
 
     def restyle(self) -> None:
         """Refreshes the palette-specific property appearance for the theme."""
@@ -412,6 +462,10 @@ class PropertyGrid(QWidget):
         key = item.data(1, EDIT_KEY)
         if isinstance(key, str):
             self.property_edited.emit(key, item.text(1))
+
+
+def _tip(prop: Property) -> str:
+    return tr("Double-click to edit.") if prop.dialog else prop.value
 
 
 _VARIES = "__varies__"

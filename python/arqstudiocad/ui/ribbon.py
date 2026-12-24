@@ -16,12 +16,13 @@ window scrolls sideways rather than widen the window. Double-clicking a tab
 folds the ribbon to its tab bar, and again unfolds it.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QSize, Qt, Signal, Slot
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QSize, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import (
     QAction,
     QActionEvent,
+    QEnterEvent,
     QFontMetrics,
     QIcon,
     QKeyEvent,
@@ -74,6 +75,8 @@ from arqstudiocad.workspaces import (
     CONTROL_PREFIX,
     MENU_PREFIX,
     PANEL_PREFIX,
+    TABLE_EDITOR,
+    TABLE_TOOL_PREFIX,
     Arrangement,
     Discipline,
     DropDown,
@@ -149,6 +152,9 @@ class LargeButton(QToolButton):
     def __init__(self) -> None:
         super().__init__()
         self._name: str | None = None
+        #: The commands whose names its width leaves room for, besides the
+        #: one it shows.
+        self._room: tuple[QAction, ...] = ()
         #: The part under the mouse, and whether the list is open.
         self._hover: str | None = None
         self._open = False
@@ -165,6 +171,12 @@ class LargeButton(QToolButton):
         """Names a button without an action of its own."""
         self._name = name
         self._wrap()
+
+    def keep_room(self, actions: Iterable[QAction]) -> None:
+        """Keeps it as wide as the longest of the names of ``actions``, its
+        list's, needs: showing another one does not move what follows it."""
+        self._room = tuple(actions)
+        self.updateGeometry()
 
     def _wrap(self) -> None:
         name = self.name()
@@ -200,12 +212,13 @@ class LargeButton(QToolButton):
         return "upper" if split is None or y < split else "lower"
 
     def sizeHint(self) -> QSize:  # noqa: N802 (Qt API)
-        lines = self.text().split("\n")
         metrics = self.fontMetrics()
-        widths = [metrics.horizontalAdvance(line) for line in lines]
-        if self.menu():
-            # Its arrow after the name's last line.
-            widths[-1] += LARGE_ARROW_GAP + LARGE_ARROW
+        widths: list[int] = []
+        for text in (self.text(), *(two_lines(a.iconText(), metrics) for a in self._room)):
+            widths += [metrics.horizontalAdvance(line) for line in text.split("\n")]
+            if self.menu():
+                # Its arrow after the name's last line.
+                widths[-1] += LARGE_ARROW_GAP + LARGE_ARROW
         width = max(self.iconSize().width(), *widths) + 2 * LARGE_MARGIN + 4
         return QSize(width, large_height(metrics))
 
@@ -579,6 +592,9 @@ LIST_WIDTH = 30
 LIST_HEIGHT = 28
 LARGE_LIST_HEIGHT = 42
 LIST_MARGIN = 4
+#: What sets a name apart from the small icon beside it: Qt puts them
+#: together.
+NAMED_GAP = "\N{NO-BREAK SPACE}"
 #: The keys that go from one button of a menu to the next, or back, and
 #: those that run the one reached.
 STEPS: Mapping[int, int] = {
@@ -630,12 +646,18 @@ class IconMenu(QMenu):
         self.addAction(holder)
         dress(self)
 
-    def command_button(self, action: QAction, large: bool = False) -> QToolButton:
+    def shut(self) -> None:
+        """Closes it, as a command runs."""
+        self.close()
+
+    def command_button(
+        self, action: QAction, large: bool = False, named: bool = False
+    ) -> QToolButton:
         """A button showing ``action``, which closes the menu and then
         runs it: a dialog the command opens is not under the menu. A
         ``large`` one is its icon and its name; a small one its icon alone,
-        or its name without one (ADR 0067 D1). The action is not the
-        button's own: the menu bar shows it too."""
+        or its name without one (ADR 0067 D1), or both if ``named``. The
+        action is not the button's own: the menu bar shows it too."""
         button = _MenuIcon()
         button.setAutoRaise(True)
         side = LARGE_ICON if large else SMALL_ICON
@@ -643,7 +665,7 @@ class IconMenu(QMenu):
 
         def shown() -> None:
             name, icon = action.text().replace("&", ""), action.icon()
-            button.setText(name)
+            button.setText(NAMED_GAP + name if named else name)
             button.setAccessibleName(name)
             button.setIcon(icon)
             button.setEnabled(action.isEnabled())
@@ -652,7 +674,7 @@ class IconMenu(QMenu):
             button.setChecked(action.isChecked())
 
         def run() -> None:
-            self.close()
+            self.shut()
             self.picked.emit(action)
             action.trigger()
 
@@ -661,12 +683,12 @@ class IconMenu(QMenu):
         shown()
         if action.icon().isNull():
             button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
-        elif large:
+        elif large or named:
             button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         else:
             button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
             button.setFixedWidth(LIST_WIDTH)
-        if large:
+        if large or named:
             button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         fix_height(button, LARGE_LIST_HEIGHT if large else LIST_HEIGHT)
         self.buttons.append(button)
@@ -693,12 +715,22 @@ class IconMenu(QMenu):
 class IconList(IconMenu):
     """The list of a button with a drop-down: a large button's, one item
     to a row, each its large icon and its name; a small one's, a row of
-    icons alone (ADR 0067 D1)."""
+    icons alone (ADR 0067 D1), or, if ``listed`` says so, one item to a row
+    with its small icon and its name (:attr:`DropDown.named`)."""
 
-    def __init__(self, items: Mapping[str, QAction], large: bool, parent: QWidget) -> None:
+    def __init__(
+        self,
+        items: Mapping[str, QAction],
+        large: bool,
+        parent: QWidget,
+        listed: DropDown | None = None,
+    ) -> None:
         super().__init__(parent)
         self._items = dict(items)
         self._large = large
+        self._listed = listed if listed is not None and listed.named else None
+        #: The buttons that open a list beside this one, once made.
+        self.branches: list[_Branch] = []
 
     @property
     def items(self) -> list[QAction]:
@@ -707,20 +739,162 @@ class IconList(IconMenu):
 
     def in_a_row(self) -> bool:
         """Whether its popups go under it, not beside it."""
-        return not self._large
+        return not self._large and self._listed is None
 
     def fill(self) -> QWidget:
         body = QWidget()
         direction = QBoxLayout.Direction
-        way = direction.TopToBottom if self._large else direction.LeftToRight
+        way = direction.LeftToRight if self.in_a_row() else direction.TopToBottom
         column = QBoxLayout(way, body)
         column.setContentsMargins(LIST_MARGIN, LIST_MARGIN, LIST_MARGIN, LIST_MARGIN)
         column.setSpacing(0)
-        for name, action in self._items.items():
-            button = self.command_button(action, self._large)
+        listed = self._listed
+        lists = {} if listed is None else {branch.name: branch for branch in listed.branches}
+        for name in self._items if listed is None else listed.items:
+            if listed is not None and name in listed.lines:
+                column.addWidget(_line())
+            if name in lists:
+                button: QToolButton = self._branch(lists[name])
+            else:
+                button = self.command_button(self._items[name], self._large, listed is not None)
             explain(button, name)
             column.addWidget(button)
         return body
+
+    def _branch(self, dropdown: DropDown) -> "_Branch":
+        actions = {item: self._items[item] for item in dropdown.items}
+        button = _Branch(self, dropdown, actions)
+        button.menu_beside.picked.connect(self.picked)
+        self.branches.append(button)
+        self.buttons.append(button)
+        return button
+
+
+def _line() -> QWidget:
+    """A line between two parts of a list."""
+    line = QFrame()
+    line.setFrameShape(QFrame.Shape.HLine)
+    line.setFrameShadow(QFrame.Shadow.Sunken)
+    line.setFixedHeight(2 * LIST_MARGIN)
+    return line
+
+
+class _Beside(IconList):
+    """The list an item of another opens beside it. Left, Esc and a click
+    out of it close it, back to the other; so does the pointer once on
+    another item of that one. A command run from it closes both."""
+
+    def __init__(self, opener: "_Branch", dropdown: DropDown, items: Mapping[str, QAction]) -> None:
+        super().__init__(items, False, opener, dropdown)
+        self._opener = opener
+
+    def shut(self) -> None:
+        self.close()
+        self._opener.owner.shut()
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 (Qt API)
+        if event.key() == Qt.Key.Key_Left:
+            self.close()
+            return
+        super().keyPressEvent(event)
+
+    def _under(self, event: QMouseEvent) -> QToolButton | None:
+        """The other list's button under the pointer: this one, open, hears
+        it everywhere."""
+        at = event.globalPosition().toPoint()
+        found = [
+            button
+            for button in self._opener.owner.buttons
+            if button.rect().contains(button.mapFromGlobal(at))
+        ]
+        return found[0] if found else None
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802 (Qt API)
+        if self._under(event) not in (None, self._opener):
+            self.close()
+            return
+        super().mouseMoveEvent(event)
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802 (Qt API)
+        if self.rect().contains(event.position().toPoint()):
+            super().mousePressEvent(event)
+            return
+        owner, under = self._opener.owner, self._under(event)
+        self.close()
+        if under is not None and under is not self._opener and under.isEnabled():
+            under.click()
+        elif not owner.rect().contains(owner.mapFromGlobal(event.globalPosition().toPoint())):
+            owner.close()
+
+
+class _Branch(_MenuIcon):
+    """An item of a list that opens another beside it: a click, Right,
+    Enter, or the pointer resting on it."""
+
+    def __init__(self, owner: IconList, dropdown: DropDown, items: Mapping[str, QAction]) -> None:
+        super().__init__()
+        #: The list it is in.
+        self.owner = owner
+        self._title = dropdown.title
+        self._actions = list(items.values())
+        #: The list it opens.
+        self.menu_beside = _Beside(self, dropdown, items)
+        self.setAutoRaise(True)
+        self.setCheckable(True)
+        self.setIconSize(QSize(SMALL_ICON, SMALL_ICON))
+        self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        fix_height(self, LIST_HEIGHT)
+        self._rest = QTimer(self)
+        self._rest.setSingleShot(True)
+        self._rest.timeout.connect(self.open_beside)
+        for action in self._actions:
+            action.changed.connect(_Follower(self, self._refresh).changed)
+        self.clicked.connect(self.open_beside)
+        self._refresh()
+
+    def _refresh(self) -> None:
+        """Its name in the interface language, the first one's icon, and
+        pressed while one of its list is."""
+        assert self._title is not None
+        self.setText(NAMED_GAP + self._title())
+        self.setAccessibleName(self._title())
+        self.setIcon(self._actions[0].icon())
+        self.setChecked(any(action.isChecked() for action in self._actions))
+
+    def open_beside(self) -> None:
+        self._rest.stop()
+        self._refresh()  # a click on it pressed it, or not
+        if not self.menu_beside.isVisible() and self.isVisible():
+            inside = QPoint(self.width(), -LIST_MARGIN)
+            self.menu_beside.popup(self.mapToGlobal(inside))
+
+    def enterEvent(self, event: QEnterEvent) -> None:  # noqa: N802 (Qt API)
+        super().enterEvent(event)
+        style = self.style()
+        self._rest.start(style.styleHint(QStyle.StyleHint.SH_Menu_SubMenuPopupDelay))
+
+    def leaveEvent(self, event: QEvent) -> None:  # noqa: N802 (Qt API)
+        super().leaveEvent(event)
+        self._rest.stop()
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 (Qt API)
+        if event.key() == Qt.Key.Key_Right:
+            self.open_beside()
+            return
+        super().keyPressEvent(event)
+
+    def sizeHint(self) -> QSize:  # noqa: N802 (Qt API)
+        return super().sizeHint() + QSize(SMALL_ARROW, 0)
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 (Qt API)
+        super().paintEvent(event)
+        painter = QStylePainter(self)
+        mark = QStyleOption()
+        mark.initFrom(self)
+        side = LARGE_ARROW
+        mark.rect = QRect(self.width() - side - 4, (self.height() - side) // 2, side, side)
+        painter.drawPrimitive(QStyle.PrimitiveElement.PE_IndicatorArrowRight, mark)
 
 
 class NamePanel(IconMenu):
@@ -797,10 +971,11 @@ class NamePanel(IconMenu):
 
 
 class ButtonRow(QWidget):
-    """Small buttons side by side, spread over the row's width in as many
-    ``places``, so that those of two rows stand in columns (ADR 0060 D3)."""
+    """Small buttons side by side, ``spread`` over the row's width in as many
+    ``places``, so that those of two rows stand in columns (ADR 0060 D3), or
+    one after another at its left."""
 
-    def __init__(self, places: int) -> None:
+    def __init__(self, places: int, spread: bool = True) -> None:
         super().__init__()
         self._grid = QGridLayout(self)
         self._grid.setContentsMargins(0, 0, 0, 0)
@@ -808,11 +983,16 @@ class ButtonRow(QWidget):
         self._filled = 0
         for place in range(places):
             self._grid.setColumnMinimumWidth(2 * place, SMALL_WIDTH)
-            if place:
+            if place and spread:
                 self._grid.setColumnStretch(2 * place - 1, 1)
+        if not spread:
+            self._grid.setColumnStretch(2 * places, 1)
 
-    def add(self, button: QToolButton) -> None:
-        self._grid.addWidget(button, 0, 2 * self._filled)
+    def add(self, widget: QWidget) -> None:
+        """A button, or a control, which takes the room that is left."""
+        self._grid.addWidget(widget, 0, 2 * self._filled)
+        if not isinstance(widget, QToolButton):
+            self._grid.setColumnStretch(2 * self._filled, 100)
         self._filled += 1
 
 
@@ -856,6 +1036,15 @@ class RibbonGroupWidget(QFrame):
         rows = {names[0]: places for names, places in group.rows()}
         strip = ButtonRow(0)
         for name in group.commands:
+            if row and name in group.column_starts:
+                col, row = col + 1, 0
+            if name in rows:
+                strip = ButtonRow(rows[name], spread=not group.row_starts)
+                fix_height(strip, ROW_HEIGHT)
+                grid.addWidget(strip, row, col)
+                row += 1
+                if row == ROWS:
+                    col, row = col + 1, 0
             if name.startswith(CONTROL_PREFIX):
                 factory = (controls or {}).get(name)
                 if factory is None:
@@ -865,9 +1054,12 @@ class RibbonGroupWidget(QFrame):
                 width = group.control_width(name)
                 if width is not None:
                     fix_width(control, width, "ribbon")
-                grid.addWidget(self._with_icon(name, control), row, col, Qt.AlignmentFlag.AlignLeft)
                 explain(control, name)
                 self.controls[name] = control
+                if name in group.in_row:
+                    strip.add(control)
+                    continue
+                grid.addWidget(self._with_icon(name, control), row, col, Qt.AlignmentFlag.AlignLeft)
                 row += 1
                 if row == ROWS:
                     col, row = col + 1, 0
@@ -880,7 +1072,7 @@ class RibbonGroupWidget(QFrame):
                 button = self._panel_button(spec, panel_factory, actions, name in group.large)
             else:
                 button = self._button(name, group.dropdown(name), actions, name in group.large)
-                if dragged is not None and not name.startswith(MENU_PREFIX):
+                if dragged is not None and not name.startswith((MENU_PREFIX, TABLE_TOOL_PREFIX)):
                     CommandDrag(button, self._command_shown(button, name), dragged)
                 own = group.button_title(name)
                 if own is not None:
@@ -899,14 +1091,9 @@ class RibbonGroupWidget(QFrame):
                 button.setIconSize(QSize(SMALL_ICON, SMALL_ICON))
                 fix_height(button, ROW_HEIGHT)
                 if name in group.in_row:
-                    if name in rows:
-                        strip = ButtonRow(rows[name])
-                        fix_height(strip, ROW_HEIGHT)
-                        grid.addWidget(strip, row, col)
                     strip.add(button)
                 else:
                     grid.addWidget(button, row, col, Qt.AlignmentFlag.AlignLeft)
-                if name not in group.in_row or name in rows:
                     row += 1
                     if row == ROWS:
                         col, row = col + 1, 0
@@ -989,15 +1176,18 @@ class RibbonGroupWidget(QFrame):
         explain(button, lambda: self._shown.get(button, name))
         if dropdown is None:
             return button
-        button.setMenu(IconList({item: actions[item] for item in dropdown.items}, large, button))
+        listed = {item: actions[item] for item in dropdown.commands}
+        button.setMenu(IconList(listed, large, button, dropdown))
         if dropdown.remember:
             self._remember(button, dropdown, actions)
+        if dropdown.steady and isinstance(button, LargeButton):
+            button.keep_room(actions[item] for item in dropdown.items)
         if name.startswith(MENU_PREFIX):
             button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-            # It shows its first item's icon, following the theme.
-            first = actions[dropdown.items[0]]
-            button.setIcon(first.icon())
-            first.changed.connect(lambda: button.setIcon(first.icon()))
+            # Its icon follows the theme with the action it is taken from.
+            shown = actions[dropdown.icon or dropdown.items[0]]
+            button.setIcon(shown.icon())
+            shown.changed.connect(lambda: button.setIcon(shown.icon()))
             self._titled.append((button, dropdown))
         else:
             button.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
@@ -1178,6 +1368,8 @@ class Ribbon(QTabWidget):
         #: The tabs as shown, in the user's order.
         self.tabs: tuple[RibbonTab, ...] = ()
         self._context: str | None = None
+        #: The tab in front before the Table Editor's.
+        self._before_table = ""
         self._folded = False
         self.tabBar().tabBarDoubleClicked.connect(self._on_double_click)
         self.currentChanged.connect(self._fill_current)
@@ -1283,16 +1475,26 @@ class Ribbon(QTabWidget):
 
     def set_context(self, context: str | None) -> None:
         """Shows the contextual tabs of ``context`` only, and brings the
-        first of them forward when it starts; leaving it, the first tab."""
-        self._context = context
+        first of them forward when it starts; leaving it, the first tab.
+        The Table Editor's gives way to the tab it came after, for a table
+        is entered and left often (ADR 0069 D5)."""
+        left, self._context = self._context, context
         current = self.tabs[self.currentIndex()] if self.count() else None
+        names = [tab.name for tab in self.tabs]
+        if context == TABLE_EDITOR != left and current is not None:
+            self._before_table = current.name
         entering = None
         for index, tab in enumerate(self.tabs):
             shown = tab.context is None or tab.context == context
             self.setTabVisible(index, shown)
             if tab.context is not None and shown and entering is None:
                 entering = index
-        if entering is not None and current is not None and current.context != context:
+        if left == TABLE_EDITOR != context:
+            if current is not None and current.context == TABLE_EDITOR:
+                before = self._before_table
+                back = names.index(before) if before in names else 0
+                self.setCurrentIndex(back if self.isTabVisible(back) else 0)
+        elif entering is not None and current is not None and current.context != context:
             self.setCurrentIndex(entering)
         elif current is not None and current.context not in (None, context):
             self.setCurrentIndex(0)

@@ -23,7 +23,7 @@ Its fourth page, Predefined Lists (ADR 0060 D5), says how each dropdown of
 the application opens (``predefined_lists_page``).
 
 Its fifth page, Custom Lists (ADR 0060 D6), makes the user's own lists of
-values, kept in the drawing (``custom_lists_page``).
+values, in the drawing and in their library (``custom_lists_page``).
 
 OK gives the choices; Cancel leaves the interface and the drawing as they
 were.
@@ -152,6 +152,8 @@ class Choices:
     value_lists: tuple[Sequence[CadValueList], Sequence[tuple[str, str, str]]] | None = field(
         default=None
     )
+    #: The lists of the user's library; None when they stay.
+    library: Sequence[CadValueList] | None = field(default=None)
 
 
 class RibbonTabsPage(QWidget):
@@ -1203,6 +1205,7 @@ class InterfaceSettingsDialog(QDialog):
         toolbars: Mapping[str, ToolbarItems] | None = None,
         lists: Mapping[str, ListSettings] | None = None,
         document: CadDocument | None = None,
+        library: Sequence[CadValueList] = (),
     ) -> None:
         """``registry``: the commands whose aliases the Command Aliases page
         edits; ``toolbars``: each toolbar's buttons now, which the Toolbars
@@ -1235,7 +1238,7 @@ class InterfaceSettingsDialog(QDialog):
         page, _, listed = page.partition(":")
         self.custom_lists: CustomListsPage | None = None
         if lists is not None:
-            self.custom_lists = CustomListsPage(document, listed)
+            self.custom_lists = CustomListsPage(document, listed, library)
             self.pages.addTab(self.custom_lists, tr("Custom Lists"))
             names.append(CUSTOM_LISTS_PAGE)
             self.custom_lists.predefined_asked.connect(
@@ -1259,7 +1262,8 @@ class InterfaceSettingsDialog(QDialog):
         toolbars = self.toolbars.toolbars() if self.toolbars is not None else None
         lists = self.lists.settings() if self.lists is not None else None
         custom = self.custom_lists.value_lists() if self.custom_lists is not None else None
-        return Choices(chosen.order, chosen.arrangements, aliases, toolbars, lists, custom)
+        library = self.custom_lists.library() if self.custom_lists is not None else None
+        return Choices(chosen.order, chosen.arrangements, aliases, toolbars, lists, custom, library)
 
 
 def ask_interface_settings(
@@ -1273,6 +1277,7 @@ def ask_interface_settings(
     toolbars: Mapping[str, ToolbarItems] | None = None,
     lists: Mapping[str, ListSettings] | None = None,
     document: CadDocument | None = None,
+    library: Sequence[CadValueList] = (),
 ) -> Choices | None:
     """Shows the dialog, modal; the choices made with OK, None on Cancel."""
     dialog = InterfaceSettingsDialog(
@@ -1286,6 +1291,7 @@ def ask_interface_settings(
         toolbars,
         lists,
         document,
+        library,
     )
     if dialog.exec() != QDialog.DialogCode.Accepted:
         return None

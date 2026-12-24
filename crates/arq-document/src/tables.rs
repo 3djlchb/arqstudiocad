@@ -324,7 +324,7 @@ impl Document {
         if let Some(EntityType::Table(table)) = self.cad_mut().get_entity_mut(handle(id)) {
             **table = carried;
         }
-        self.note_block_table(id, t.scale_factor(), false);
+        self.scale_block_table(id, t.scale_factor());
         Ok(())
     }
 

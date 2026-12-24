@@ -71,6 +71,16 @@ impl CadView {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// `lines` of the plan as the view shows them, in pixels.
+    fn outlines_of(&self, lines: Vec<[arq_geometry::Point2; 2]>) -> PyResult<Vec<Vec<(f64, f64)>>> {
+        let shapes = lines
+            .into_iter()
+            .map(|[a, b]| Ok(arq_core::Shape::Line(Line::new(a, b).py()?)))
+            .collect::<PyResult<Vec<_>>>()?;
+        let state = self.state();
+        Ok(arq_render::shapes_outline(&shapes, &state.camera))
+    }
+
     /// The grid's lines as the view shows them, `ratio` physical pixels a
     /// logical one, from the drawing's settings read now; none when the
     /// view draws no grid or the drawing is closed.
@@ -1141,12 +1151,7 @@ impl CadView {
             })?
             .map_err(arq_core::CadError::from)
             .py()?;
-        let shapes = grid
-            .into_iter()
-            .map(|[a, b]| Ok(arq_core::Shape::Line(Line::new(a, b).py()?)))
-            .collect::<PyResult<Vec<_>>>()?;
-        let state = self.state();
-        Ok(arq_render::shapes_outline(&shapes, &state.camera))
+        self.outlines_of(grid)
     }
 
     /// The dimension DIMLINEAR or DIMALIGNED would make, in pixels, as
@@ -1261,6 +1266,23 @@ impl CadView {
             .py()?;
         let state = self.state();
         Ok(arq_render::shapes_outline(&shapes, &state.camera))
+    }
+
+    /// Table `entity_id` with grip `index` dragged to `point`, in pixels: the
+    /// lines of its rows and columns, the grip's preview (`CadDocument.
+    /// set_table_grip`). Changes nothing.
+    fn table_grip_outlines(
+        &self,
+        entity_id: u64,
+        index: usize,
+        point: PyPoint,
+    ) -> PyResult<Vec<Vec<(f64, f64)>>> {
+        let lines = self
+            .document
+            .get()
+            .read(|cad| cad.table_grip_preview(entity_id, index, point.0))?
+            .py()?;
+        self.outlines_of(lines)
     }
 
     /// Width in pixels.

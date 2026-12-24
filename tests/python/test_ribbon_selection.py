@@ -183,7 +183,8 @@ def test_a_true_color_of_theirs_is_listed_and_the_picker_starts_on_it(
     class Picker:
         DialogCode = ColorPickerDialog.DialogCode
 
-        def __init__(self, current: CadColor | None, parent: object) -> None:
+        def __init__(self, current: CadColor | None, document: object, parent: object) -> None:
+            assert document is window.session.active
             started.append(current)
 
         def exec(self) -> object:

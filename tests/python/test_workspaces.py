@@ -213,7 +213,14 @@ def test_ribbon_tabs_groups_and_buttons(qtbot: QtBot) -> None:
         "Interface",
         "Drawing",
         "Block Editor",
-    ], "the block editor's contextual tab included, though hidden"
+        "Clipboard",
+        "Format",
+        "Alignment",
+        "Number",
+        "Rows and Columns",
+        "Data",
+        "Close",
+    ], "the contextual tabs included, though hidden"
     line_button = shown.groups[0].buttons[0]
     assert line_button.defaultAction() is window.command_actions["LINE"]
 

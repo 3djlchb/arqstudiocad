@@ -24,7 +24,16 @@ from arqstudiocad.commands import (
 from arqstudiocad.core import CadBlockData, CadDocument, CadValueList, InvalidOperationError
 from arqstudiocad.currencies import format_amount, parse_amount, register_of, shown_name
 from arqstudiocad.i18n import tr
-from arqstudiocad.value_lists import FIELDS, field_name, lists_by_field, spelled, write_data
+from arqstudiocad.value_lists import (
+    FIELDS,
+    field_name,
+    lists_by_field,
+    misplaced,
+    offered,
+    spelled,
+    value_above,
+    write_data,
+)
 
 #: What clears a field at the command line, as AutoCAD's prompts take it.
 CLEAR = "."
@@ -192,10 +201,12 @@ def _ask_data(ctx: CommandContext, document: CadDocument, name: str) -> CommandS
         if not problem:
             break
         ctx.message(problem)
-    texts = {}
+    texts: dict[str, str] = {}
     lists = lists_by_field(document)
     for field in FIELDS:
-        texts[field] = yield from _listed(ctx, lists.get(field), field, getattr(data, field))
+        above = value_above(lists, field, lambda each: texts.get(each, str(getattr(data, each))))
+        had = getattr(data, field)
+        texts[field] = yield from _listed(ctx, lists.get(field), field, had, above)
     register = register_of(document)
     active = [c.code for c in register.currencies if c.is_active]
     current = data.currency if data.currency in active else register.principal
@@ -233,23 +244,25 @@ def _text(ctx: CommandContext, label: str, current: str) -> Generator[Prompt, An
 
 
 def _listed(
-    ctx: CommandContext, values: CadValueList | None, field: str, current: str
+    ctx: CommandContext, values: CadValueList | None, field: str, had: str, above: str | None
 ) -> Generator[Prompt, Any, str]:
     """A field's text, asked again while its list does not take it, saying
-    the list's values."""
+    the list's values: those that go under the value ``above``, if given. The
+    one it ``had`` stays, unless it goes under another."""
+    current = "" if values is not None and misplaced(values, had, above) else had
     while True:
         typed: str = yield from _text(ctx, field_name(field), current)
-        if values is None or typed == current or (typed and values.others):
+        if values is None or typed == current == had or (typed and values.others):
             return typed
         if typed:
-            if spelled(values, typed) is not None:
+            if spelled(values, typed, above) is not None:
                 return typed
             ctx.message(tr("{value} is not in the list {name}.", value=typed, name=values.name))
         elif not values.required:
             return typed
         else:
             ctx.message(tr("{field} cannot be empty.", field=field_name(field)))
-        ctx.message(", ".join(value.text for value in values.values))
+        ctx.message(", ".join(value.text for value in offered(values, above)))
 
 
 def _write(ctx: CommandContext, document: CadDocument, name: str, data: CadBlockData) -> None:

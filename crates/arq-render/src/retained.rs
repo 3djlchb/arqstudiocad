@@ -15,12 +15,14 @@
 //! both draw the same thing (ADR 0013 D5.8).
 
 use arq_core::Shape;
-use arq_geometry::{Bounds2, Point2, Tolerance};
+use arq_geometry::{Bounds2, HatchArea, HatchGradient, Point2, Tolerance};
 
 use crate::camera::Camera;
 use crate::lineweights::stroke_pixels;
+use crate::patterns::{contour, contour_of};
 use crate::raster::{ARC_TOLERANCE_PX, POINT_PX, Style, alpha, clip, clip_polygon, contains, ink};
 use crate::scene::{Scene, shape_bounds};
+use crate::shading::{Shading, mix};
 
 /// How many views the region reaches beyond the view on each side.
 const REGION_VIEWS: f64 = 4.0;
@@ -31,7 +33,7 @@ const BAND: f64 = 2.0;
 pub(crate) const SOLID: f32 = -1.0;
 /// Runs are counted up to this, then from 1 again: every key below 2^24,
 /// exact as a depth (ADR 0048 D3).
-const RUNS: u32 = (1 << 24) - 1;
+pub(crate) const RUNS: u32 = (1 << 24) - 1;
 
 /// One vertex of a line, as the GPU reads it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -70,6 +72,17 @@ struct Key {
     height: Option<u32>,
 }
 
+/// Strokes a pixel wide, in the lists the GPU draws them from.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Strokes {
+    /// Line-list vertices: two per segment.
+    pub(crate) lines: Vec<Vertex>,
+    /// Point-list vertices: see [`Retained::dots`].
+    pub(crate) dots: Vec<Vertex>,
+    /// Point-list vertices: see [`Retained::ends`].
+    pub(crate) ends: Vec<Vertex>,
+}
+
 /// A scene's segments around a view, relative to the region's center.
 #[derive(Clone, Debug)]
 pub(crate) struct Retained {
@@ -80,6 +93,14 @@ pub(crate) struct Retained {
     /// region, drawn under the lines (ADR 0038); then six per wide stroke
     /// (ADR 0047 D4), over the fills and under the one-pixel lines.
     pub(crate) triangles: Vec<Vertex>,
+    /// How many of `triangles` are the fills': the rest are wide strokes.
+    pub(crate) fills: usize,
+    /// The solid hatches' outlines (ADR 0070 D3): over the fills, under
+    /// every other stroke.
+    pub(crate) contours: Strokes,
+    /// The entries with a hatch's pattern in the region, by their place in
+    /// the scene: [`crate::retained_patterns`] keeps their strokes.
+    pub(crate) hatched: Vec<usize>,
     /// Line-list vertices: two per segment.
     pub(crate) vertices: Vec<Vertex>,
     /// Point-list vertices: one pixel for each line that can be shorter than
@@ -114,31 +135,16 @@ impl Retained {
             height: None,
         };
         let translucent = style.transparency && scene.translucent();
-        let mut builder = Builder {
-            origin: (center.x(), center.y()),
+        let mut builder = Builder::new(
+            (center.x(), center.y()),
             region,
-            height: camera.size().1,
-            view_sized: false,
-            fine_scale: camera.scale() * BAND,
-            coarse_scale: camera.scale() / BAND,
-            rgba: [0, 0, 0, 255],
-            linetype: Vec::new(),
-            linetype_scale: 1.0,
-            complex_glyphs: Vec::new(),
-            marker_indices: Vec::new(),
-            fit: None,
-            run_at: 0.0,
-            triangles: Vec::new(),
-            wide: Vec::new(),
-            width: None,
-            vertices: Vec::new(),
-            dots: Vec::new(),
-            ends: Vec::new(),
-            run: 0,
-        };
+            camera.size().1,
+            (camera.scale() / BAND, camera.scale() * BAND),
+        );
+        let mut hatched = Vec::new();
         let mut runs = 0;
         let tol = Tolerance::default();
-        for entry in scene.entries() {
+        for (index, entry) in scene.entries().iter().enumerate() {
             if !entry.bounds().is_some_and(|b| b.intersects(region, tol)) {
                 continue;
             }
@@ -160,6 +166,16 @@ impl Retained {
             for item in &entry.items {
                 if !(whole || shape_bounds(&item.shape).intersects(region, tol)) {
                     continue;
+                }
+                match item.shape {
+                    Shape::Edge(_) => continue,
+                    Shape::Pattern(_) => {
+                        if hatched.last() != Some(&index) {
+                            hatched.push(index);
+                        }
+                        continue;
+                    }
+                    _ => {}
                 }
                 if item.linetype.as_deref() != current {
                     current = item.linetype.as_deref();
@@ -198,15 +214,25 @@ impl Retained {
                     255
                 };
                 builder.rgba = [r, g, b, opacity];
+                if let Shape::Gradient(fill) = &item.shape {
+                    builder.ends = fill.colors.map(|c| ink(c, style.background));
+                    // A run of its own: what overlaps it in its entity is
+                    // seldom of its colors.
+                    last_rgba = None;
+                }
                 if translucent && last_rgba != Some(builder.rgba) {
                     last_rgba = Some(builder.rgba);
                     runs = if runs >= RUNS { 1 } else { runs + 1 };
                     builder.run = runs;
                 }
                 builder.add(&item.shape, item.run.as_deref().copied());
+                if matches!(item.shape, Shape::Gradient(_)) {
+                    last_rgba = None;
+                }
             }
         }
         let mut triangles = builder.triangles;
+        let fills = triangles.len();
         triangles.append(&mut builder.wide);
         let key = Key {
             height: builder.view_sized.then_some(builder.height),
@@ -216,9 +242,12 @@ impl Retained {
             key,
             origin: builder.origin,
             triangles,
-            vertices: builder.vertices,
-            dots: builder.dots,
-            ends: builder.ends,
+            fills,
+            contours: builder.contours,
+            hatched,
+            vertices: builder.strokes.lines,
+            dots: builder.strokes.dots,
+            ends: builder.strokes.ends,
             translucent,
         })
     }
@@ -252,7 +281,8 @@ fn around(view: Bounds2) -> Option<Bounds2> {
     view.expanded(REGION_VIEWS * w.max(h)).ok()
 }
 
-struct Builder {
+/// The geometry in the making.
+pub(crate) struct Builder {
     origin: (f64, f64),
     region: Bounds2,
     /// The view's height in pixels, for points drawn by it.
@@ -263,7 +293,7 @@ struct Builder {
     fine_scale: f64,
     /// The band's smallest scale, where segments are shortest on screen.
     coarse_scale: f64,
-    rgba: [u8; 4],
+    pub(crate) rgba: [u8; 4],
     linetype: Vec<f64>,
     linetype_scale: f64,
     complex_glyphs: Vec<std::sync::Arc<super::linetype::ComplexGlyph>>,
@@ -272,19 +302,57 @@ struct Builder {
     /// next segment starts, in drawing units; None: drawn solid.
     fit: Option<super::linetype::Fit>,
     run_at: f64,
-    triangles: Vec<Vertex>,
+    pub(crate) triangles: Vec<Vertex>,
     /// The wide strokes' triangles, drawn after the fills (ADR 0047 D4).
-    wide: Vec<Vertex>,
+    pub(crate) wide: Vec<Vertex>,
     /// The width of the strokes being added, in pixels, when wider than one.
-    width: Option<f32>,
-    vertices: Vec<Vertex>,
-    dots: Vec<Vertex>,
-    ends: Vec<Vertex>,
+    pub(crate) width: Option<f32>,
+    pub(crate) strokes: Strokes,
+    /// The solid hatches' outlines.
+    contours: Strokes,
+    /// The colors of the gradient being added, and how they lie, in drawing
+    /// units; None: in one color.
+    ends: [[u8; 3]; 2],
+    shading: Option<Shading>,
     /// The run what is added belongs to, when translucent colors are drawn.
-    run: u32,
+    pub(crate) run: u32,
 }
 
 impl Builder {
+    /// For the geometry in `region`, relative to `origin`, seen at any scale
+    /// from the first of `scales` to the second in a view `height` pixels
+    /// high.
+    pub(crate) fn new(
+        origin: (f64, f64),
+        region: Bounds2,
+        height: u32,
+        (coarse_scale, fine_scale): (f64, f64),
+    ) -> Self {
+        Self {
+            origin,
+            region,
+            height,
+            view_sized: false,
+            fine_scale,
+            coarse_scale,
+            rgba: [0, 0, 0, 255],
+            linetype: Vec::new(),
+            linetype_scale: 1.0,
+            complex_glyphs: Vec::new(),
+            marker_indices: Vec::new(),
+            fit: None,
+            run_at: 0.0,
+            triangles: Vec::new(),
+            wide: Vec::new(),
+            width: None,
+            strokes: Strokes::default(),
+            contours: Strokes::default(),
+            ends: [[0; 3]; 2],
+            shading: None,
+            run: 0,
+        }
+    }
+
     /// Draws what follows with `pattern` at `scale` (world units), its
     /// shapes `glyphs`; continuous when too fine to show at `px_per_unit`,
     /// as the CPU draws it. Its phase starts over.
@@ -420,15 +488,89 @@ impl Builder {
                 self.segment(p3, p0, true);
             }
             Shape::Triangle(t) => self.triangle(t),
+            Shape::Fill(ref area) => self.solid(area, None),
+            Shape::Gradient(ref fill) => self.solid(fill.gradient.area(), Some(&fill.gradient)),
+            // Not drawn; and kept apart, in `retained_patterns`.
+            Shape::Edge(_) | Shape::Pattern(_) => {}
             // Chord by chord (ADR 0040, ADR 0042), laid by `add`.
             Shape::Ellipse(e) => self.chords(&e.flatten()),
             Shape::Spline(ref s) => self.chords(s.flatten()),
         }
     }
 
+    /// A solid hatch, or a gradient: its triangles, and its outline a pixel
+    /// wide.
+    fn solid(&mut self, area: &HatchArea, gradient: Option<&HatchGradient>) {
+        let error = ARC_TOLERANCE_PX / self.fine_scale;
+        let ends = self.ends;
+        let shaded = gradient.map(|g| g.shaded(error));
+        if let Some(shaded) = shaded {
+            for t in &shaded.triangles {
+                self.shading = Some(Shading::across(
+                    t.corners.map(|p| (p.x(), p.y())),
+                    t.shades.map(|s| mix(ends, s)),
+                ));
+                self.triangle(t.corners);
+            }
+        } else {
+            for &t in &area.filled(error).triangles {
+                self.triangle(t);
+            }
+        }
+        let drawing = std::mem::replace(&mut self.strokes, std::mem::take(&mut self.contours));
+        let width = self.width.take();
+        let bounds = area.bounds();
+        // Smaller than a pixel within the band: one dot, as an arc's.
+        let extent = bounds.width().max(bounds.height());
+        if extent * self.coarse_scale < 1.0
+            && self
+                .region
+                .contains_point(bounds.center(), Tolerance::default())
+        {
+            let center = bounds.center();
+            self.shading = gradient.map(|g| Shading::flat(mix(ends, g.shade(center))));
+            self.dot((center.x(), center.y()));
+        }
+        if extent * self.fine_scale >= 1.0 {
+            let least = 1.0 / self.fine_scale;
+            match shaded {
+                None => {
+                    for outline in &area.filled(error).outlines {
+                        for (a, b) in contour(outline, least) {
+                            self.segment(a, b, false);
+                        }
+                    }
+                }
+                Some(shaded) => {
+                    for outline in &shaded.outlines {
+                        for (a, b) in contour_of(outline, |corner| corner.0, least) {
+                            self.shading = Some(Shading::along(
+                                (a.0.x(), a.0.y()),
+                                (b.0.x(), b.0.y()),
+                                [a, b].map(|(_, shade)| mix(ends, shade)),
+                            ));
+                            self.segment(a.0, b.0, false);
+                        }
+                    }
+                }
+            }
+        }
+        self.shading = None;
+        self.width = width;
+        self.contours = std::mem::replace(&mut self.strokes, drawing);
+    }
+
+    /// A stroke of a pattern, already within the region.
+    pub(crate) fn dash(&mut self, a: Point2, b: Point2) {
+        self.push_clipped_segment(a, b, false);
+        self.dot_if_tiny(a, b);
+        self.end(a);
+        self.end(b);
+    }
+
     /// A filled triangle, clipped to the region in `f64` as the lines are,
     /// so no corner lies far from the region's center in `f32`.
-    fn triangle(&mut self, t: [Point2; 3]) {
+    pub(crate) fn triangle(&mut self, t: [Point2; 3]) {
         let (min, max) = (self.region.min(), self.region.max());
         let corners = t.map(|p| (p.x(), p.y()));
         let kept = clip_polygon(&corners, min.x(), min.y(), max.x(), max.y());
@@ -632,19 +774,19 @@ impl Builder {
     fn end(&mut self, p: Point2) {
         if self.width.is_none() && self.region.contains_point(p, Tolerance::default()) {
             let vertex = self.vertex((p.x(), p.y()), [0.0, 0.0], SOLID);
-            self.ends.push(vertex);
+            self.strokes.ends.push(vertex);
         }
     }
 
     /// One pixel at `p`; a square as wide as a wide stroke, as the CPU
     /// draws a dot: a pixel-long stroke.
-    fn dot(&mut self, (x, y): (f64, f64)) {
+    pub(crate) fn dot(&mut self, (x, y): (f64, f64)) {
         if let Some(width) = self.width {
             self.wide_quad((x, y), (x, y), (1.0, 0.0), width, 0.5);
             return;
         }
         let vertex = self.vertex((x, y), [0.0, 0.0], SOLID);
-        self.dots.push(vertex);
+        self.strokes.dots.push(vertex);
     }
 
     /// A short mark of fixed size on screen at `p`: a point's arm.
@@ -702,7 +844,7 @@ impl Builder {
 
     fn push(&mut self, at: (f64, f64), offset: [f32; 2], along: f32) {
         let vertex = self.vertex(at, offset, along);
-        self.vertices.push(vertex);
+        self.strokes.lines.push(vertex);
     }
 
     fn vertex(&self, (x, y): (f64, f64), offset: [f32; 2], along: f32) -> Vertex {
@@ -710,7 +852,13 @@ impl Builder {
             at: [(x - self.origin.0) as f32, (y - self.origin.1) as f32],
             offset,
             along,
-            rgba: self.rgba,
+            rgba: match &self.shading {
+                Some(shading) => {
+                    let [r, g, b] = shading.rgb(x, y);
+                    [r, g, b, self.rgba[3]]
+                }
+                None => self.rgba,
+            },
             key: self.run,
         }
     }

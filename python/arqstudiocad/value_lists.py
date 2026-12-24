@@ -1,10 +1,14 @@
 """The user's own lists of values (ADR 0060 D6), which the block data's
 fields take theirs from. The drawing keeps them and the core enforces them;
-here is what the interface asks of them, and the draft the Custom Lists page
-edits, which reaches the drawing whole, in one undo step."""
+here is what the interface asks of them. ``list_drafts`` has the draft the
+Custom Lists page edits.
+
+A list may depend on another: a field that uses it then takes the values
+that belong to the one the field above it has. The user's library
+(``value_library``) has lists for every drawing; a drawing works with a copy
+of its own, which remembers whose it is."""
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
 
 from arqstudiocad.block_codes import held_data, without_code
 from arqstudiocad.core import CadBlockData, CadChangeSet, CadDocument, CadListValue, CadValueList
@@ -39,10 +43,61 @@ def lists_by_field(document: CadDocument) -> dict[str, CadValueList]:
     return {field: each for each in document.value_lists for field in each.fields}
 
 
-def spelled(values: CadValueList, text: str) -> str | None:
-    """The value ``text`` is, as the list spells it; None when it lacks it."""
+def nearest_above(name: str, fields: Sequence[str]) -> str | None:
+    """Which of ``fields``, those of the list the one of field ``name``
+    depends on, says what ``name`` may take, as the core has it: the nearest
+    above it, else the first."""
+    places = sorted(FIELDS.index(each) for each in fields)
+    if not places:
+        return None
+    before = [place for place in places if place < FIELDS.index(name)]
+    return FIELDS[before[-1] if before else places[0]]
+
+
+def field_above(lists: Mapping[str, CadValueList], name: str) -> str | None:
+    """The field whose value says what field ``name`` may take, of the
+    ``lists`` by field; None when its list depends on none that is used."""
+    values = lists.get(name)
+    if values is None or not values.parent:
+        return None
+    parents = (each for each in lists.values() if folded(each.name) == folded(values.parent))
+    parent = next(parents, None)
+    return None if parent is None else nearest_above(name, parent.fields)
+
+
+def value_above(
+    lists: Mapping[str, CadValueList], name: str, value_of: Callable[[str], str]
+) -> str | None:
+    """What the field above ``name`` has, as ``value_of`` says each one's;
+    None when there is none."""
+    above = field_above(lists, name)
+    return None if above is None else value_of(above)
+
+
+def offered(values: CadValueList, above: str | None = None) -> list[CadListValue]:
+    """The values of a list that go under the value ``above``, or all when
+    None; each text once."""
+    found: dict[str, CadListValue] = {}
+    for value in values.values:
+        if above is None or not value.parent or folded(value.parent) == folded(above):
+            found.setdefault(folded(value.text), value)
+    return list(found.values())
+
+
+def spelled(values: CadValueList, text: str, above: str | None = None) -> str | None:
+    """The value ``text`` is, as the list spells it; None when it lacks it,
+    or has it under other values than ``above``."""
     wanted = folded(text)
-    return next((v.text for v in values.values if folded(v.text) == wanted), None)
+    return next((v.text for v in offered(values, above) if folded(v.text) == wanted), None)
+
+
+def misplaced(values: CadValueList, text: str, above: str | None) -> bool:
+    """Whether the list has ``text``, but not under ``above``."""
+    return (
+        above is not None
+        and spelled(values, text) is not None
+        and spelled(values, text, above) is None
+    )
 
 
 def data_problem(
@@ -52,63 +107,123 @@ def data_problem(
     empty_keeps: bool = False,
 ) -> str:
     """Why the ``lists`` do not let a block that ``had`` its data have
-    ``data``, or empty. A value it had stays, in its list or not. A required
-    field may be empty in a block without budget data, and, with
-    ``empty_keeps``, where an empty field keeps what the block had."""
+    ``data``, or empty. A value it had stays, in its list or not, unless the
+    one above changes and it does not belong there. A required field may be
+    empty in a block without budget data, and, with ``empty_keeps``, where
+    an empty field keeps what the block had."""
+
+    def new(name: str) -> str:
+        text: str = getattr(data, name)
+        return text or (getattr(had, name) if empty_keeps else "")
+
+    def before(name: str) -> str:
+        return str(getattr(had, name))
+
     without = without_code(data) == CadBlockData()
     for name in FIELDS:
         values = lists.get(name)
         if values is None:
             continue
-        text, old = getattr(data, name), getattr(had, name)
+        text, old = new(name), before(name)
+        above = value_above(lists, name, new)
+        same_above = folded(above or "") == folded(value_above(lists, name, before) or "")
         if not text:
-            if values.required and not without and not (empty_keeps and old):
+            if values.required and not without:
                 return tr("{field} cannot be empty.", field=field_name(name))
-        elif not values.others and folded(text) != folded(old) and spelled(values, text) is None:
+        elif values.others or spelled(values, text, above) is not None:
+            continue
+        elif misplaced(values, text, above):
+            if folded(text) == folded(old) and same_above:
+                continue
+            if not above:
+                field = field_name(field_above(lists, name) or name)
+                return tr("{value} needs its {field}.", value=text, field=field)
+            return tr("{value} does not belong to {above}.", value=text, above=above)
+        elif folded(text) != folded(old):
             return tr("{value} is not in the list {name}.", value=text, name=values.name)
     return ""
 
 
+def settled(
+    lists: Mapping[str, CadValueList], data: CadBlockData, had: CadBlockData
+) -> CadBlockData:
+    """``data`` for a block that ``had`` its own, without the values it had
+    of a list that no longer belong to the one above, which changed."""
+    texts = {name: str(getattr(data, name)) for name in FIELDS}
+    left = True
+    while left:  # one emptied leaves those under it without theirs
+        left = False
+        for name in FIELDS:
+            values, above = lists.get(name), field_above(lists, name)
+            if (
+                values is not None
+                and above is not None
+                and texts[name]
+                and folded(texts[name]) == folded(getattr(had, name))
+                and folded(texts[above]) != folded(getattr(had, above))
+                and misplaced(values, texts[name], texts[above])
+            ):
+                texts[name], left = "", True
+    return CadBlockData(code=data.code, **texts, cost=data.cost, currency=data.currency)
+
+
+#: A value to be added to a list.
+type NewValue = tuple[CadListValue, CadValueList]
+
+
 def new_values(
     lists: Mapping[str, CadValueList], data: CadBlockData, had: CadBlockData
-) -> list[tuple[str, CadValueList]]:
+) -> list[NewValue]:
     """The values of ``data`` that its fields' lists lack and take, with
     each one's list, but those the block ``had``: what is offered to be
-    added to them."""
-    found: list[tuple[str, CadValueList]] = []
+    added to them, under the value above it."""
+    found: list[NewValue] = []
     for name in FIELDS:
         values, text = lists.get(name), getattr(data, name).strip()
         if (
-            values is not None
-            and values.others
-            and text
-            and folded(text) != folded(getattr(had, name))
-            and spelled(values, text) is None
-            and all(folded(text) != folded(t) or values != v for t, v in found)
+            values is None
+            or not values.others
+            or not text
+            or folded(text) == folded(getattr(had, name))
         ):
-            found.append((text, values))
+            continue
+        above_field = field_above(lists, name)
+        above = None if above_field is None else getattr(data, above_field)
+        if spelled(values, text, above) is not None:
+            continue
+        parent = ""
+        if above_field is not None:
+            holder = lists[above_field]
+            added = [value.text for value, each in found if each == holder]
+            parent = spelled(holder, above or "") or next(
+                (each for each in added if folded(each) == folded(above or "")), ""
+            )
+            if not parent and spelled(values, text) is not None:
+                continue  # it belongs elsewhere, and this place is not known
+        if all(
+            folded(text) != folded(v.text) or parent != v.parent or values != each
+            for v, each in found
+        ):
+            found.append((CadListValue(text, parent=parent), values))
     return found
 
 
-def with_values(
-    lists: Sequence[CadValueList], added: Sequence[tuple[str, CadValueList]]
-) -> list[CadValueList]:
+def with_values(lists: Sequence[CadValueList], added: Sequence[NewValue]) -> list[CadValueList]:
     """``lists``, each with the values ``added`` to it at its end."""
-    result = []
-    for each in lists:
-        more = [CadListValue(text) for text, values in added if values.id == each.id]
-        result.append(
-            CadValueList(
-                each.name,
-                [*each.values, *more],
-                each.fields,
-                each.others,
-                each.alphabetical,
-                each.required,
-                each.id,
-            )
+    return [
+        CadValueList(
+            each.name,
+            [*each.values, *(value for value, values in added if values.id == each.id)],
+            each.fields,
+            each.others,
+            each.alphabetical,
+            each.required,
+            each.id,
+            each.parent,
+            each.library,
         )
-    return result
+        for each in lists
+    ]
 
 
 #: Asks whether to add values, each with its list's name, to their lists.
@@ -117,11 +232,11 @@ type AskToAdd = Callable[[Sequence[tuple[str, str]]], bool]
 
 def asked_values(
     document: CadDocument, name: str, data: CadBlockData, ask: AskToAdd | None
-) -> list[tuple[str, CadValueList]]:
+) -> list[NewValue]:
     """The values block ``name`` would get with ``data`` that its lists lack
     and ``ask`` says to add to them."""
     more = new_values(lists_by_field(document), data, held_data(document, name))
-    if not more or ask is None or not ask([(text, each.name) for text, each in more]):
+    if not more or ask is None or not ask([(value.text, each.name) for value, each in more]):
         return []
     return more
 
@@ -129,237 +244,13 @@ def asked_values(
 def write_data(
     document: CadDocument, name: str, data: CadBlockData, ask: AskToAdd | None = None
 ) -> CadChangeSet | None:
-    """Gives block ``name`` its ``data``, and its lists the new values
-    ``ask`` says, in one undo step; None when nothing changed."""
+    """Gives block ``name`` its ``data``, less what no longer belongs under
+    what it changes, and its lists the new values ``ask`` says, in one undo
+    step; None when nothing changed."""
+    data = settled(lists_by_field(document), data, held_data(document, name))
     more = asked_values(document, name, data, ask)
     with document.group("BLOCKDATA") as group:
         document.set_block_data(name, data)
         if more:
             document.set_value_lists(with_values(document.value_lists, more))
     return None if group.changes is None or group.changes.is_empty else group.changes
-
-
-@dataclass
-class DraftList:
-    """A list as the page edits it."""
-
-    name: str
-    values: list[CadListValue] = field(default_factory=list)
-    fields: list[str] = field(default_factory=list)
-    others: bool = False
-    alphabetical: bool = False
-    required: bool = False
-    #: Its id in the drawing, empty while it is not there.
-    id: str = ""
-
-    def as_list(self) -> CadValueList:
-        return CadValueList(
-            self.name,
-            self.values,
-            [each for each in FIELDS if each in self.fields],
-            self.others,
-            self.alphabetical,
-            self.required,
-            self.id,
-        )
-
-
-class ListsDraft:
-    """The lists of ``document`` as they are edited, and the values its
-    blocks would have with them. Nothing is written: ``lists`` and
-    ``changes`` are what ``CadDocument.set_value_lists`` takes."""
-
-    def __init__(self, document: CadDocument) -> None:
-        self.drafts = [
-            DraftList(
-                each.name,
-                each.values,
-                each.fields,
-                each.others,
-                each.alphabetical,
-                each.required,
-                each.id,
-            )
-            for each in document.value_lists
-        ]
-        every = document.blocks_data
-        #: Each block's values by field, as they are and as they would be.
-        self._had = {
-            block: {name: getattr(every[block], name).strip() for name in FIELDS}
-            for block in sorted(every, key=str.lower)
-        }
-        self._blocks = {block: dict(values) for block, values in self._had.items()}
-        self._first = self.lists()
-
-    # What it is
-
-    def lists(self) -> list[CadValueList]:
-        return [each.as_list() for each in self.drafts]
-
-    def changes(self) -> list[tuple[str, str, str]]:
-        """The values the blocks change: field, the one now, the new one."""
-        found: dict[tuple[str, str], tuple[str, str, str]] = {}
-        for block, values in self._blocks.items():
-            for name, text in values.items():
-                had = self._had[block][name]
-                if text != had:
-                    found.setdefault((name, folded(had)), (name, had, text))
-        return list(found.values())
-
-    @property
-    def changed(self) -> bool:
-        return self.lists() != self._first or bool(self.changes())
-
-    def uses(self, draft: DraftList, text: str) -> int:
-        """How many blocks have value ``text`` in a field of ``draft``."""
-        wanted = folded(text)
-        return sum(
-            any(folded(values[name]) == wanted for name in draft.fields)
-            for values in self._blocks.values()
-        )
-
-    def outside(self, draft: DraftList) -> list[tuple[str, int]]:
-        """The values the blocks have in the fields of ``draft`` that it
-        lacks, each once, and in how many blocks."""
-        within = {folded(value.text) for value in draft.values}
-        found: dict[str, str] = {}
-        for name in FIELDS:
-            if name in draft.fields:
-                for text in self._in_use(name):
-                    if folded(text) not in within:
-                        found.setdefault(folded(text), text)
-        return [(text, self.uses(draft, text)) for text in found.values()]
-
-    def user_of(self, name: str) -> DraftList | None:
-        """The list field ``name`` uses."""
-        return next((each for each in self.drafts if name in each.fields), None)
-
-    def name_problem(self, draft: DraftList, name: str) -> str:
-        """Why ``draft`` cannot be called ``name``, or empty."""
-        if not name.strip():
-            return tr("A list needs a name.")
-        if any(each is not draft and folded(each.name) == folded(name) for each in self.drafts):
-            return tr("There is another list called {name}.", name=name.strip())
-        return ""
-
-    def value_problem(self, draft: DraftList, text: str, row: int | None = None) -> str:
-        """Why ``draft`` cannot have ``text``, in ``row`` or as a new value;
-        or empty."""
-        if not text.strip():
-            return tr("A value cannot be empty.")
-        if any(
-            at != row and folded(value.text) == folded(text)
-            for at, value in enumerate(draft.values)
-        ):
-            return tr("{value} is already in the list.", value=text.strip())
-        return ""
-
-    # What changes it
-
-    def add(self) -> DraftList:
-        """A new list, empty, its name not taken."""
-        draft = DraftList(self._free_name(tr("New list")))
-        self.drafts.append(draft)
-        return draft
-
-    def duplicate(self, draft: DraftList) -> DraftList:
-        """A copy of ``draft`` after it, which no field uses: a field has
-        one list."""
-        copy = DraftList(
-            self._free_name(tr("{name} - copy", name=draft.name)),
-            list(draft.values),
-            [],
-            draft.others,
-            draft.alphabetical,
-            draft.required,
-        )
-        self.drafts.insert(self._at(draft) + 1, copy)
-        return copy
-
-    def delete(self, draft: DraftList) -> None:
-        """Takes ``draft`` away; the blocks keep their values."""
-        del self.drafts[self._at(draft)]
-
-    def rename(self, draft: DraftList, name: str) -> None:
-        if not self.name_problem(draft, name):
-            draft.name = name.strip()[:MAX_TEXT]
-
-    def add_value(self, draft: DraftList, text: str, row: int | None = None) -> None:
-        """Puts value ``text`` in ``row``, or last."""
-        if not self.value_problem(draft, text):
-            at = len(draft.values) if row is None else row
-            draft.values.insert(at, CadListValue(text.strip()[:MAX_TEXT]))
-
-    def edit_value(
-        self,
-        draft: DraftList,
-        row: int,
-        *,
-        text: str | None = None,
-        code: str | None = None,
-        description: str | None = None,
-    ) -> None:
-        """Changes the value of ``row``; another text goes to every block
-        that has it."""
-        old = draft.values[row]
-        new = old.text if text is None or self.value_problem(draft, text, row) else text.strip()
-        draft.values[row] = CadListValue(
-            new[:MAX_TEXT],
-            old.code if code is None else code.strip()[:MAX_TEXT],
-            old.description if description is None else description.strip()[:MAX_TEXT],
-        )
-        if draft.values[row].text != old.text:
-            self._replace(draft, old.text, draft.values[row].text)
-
-    def remove_value(self, draft: DraftList, row: int, replacement: str | None = None) -> None:
-        """Takes the value of ``row`` away; the blocks that have it get
-        ``replacement``, if given: another value, or none (empty)."""
-        old = draft.values.pop(row)
-        if replacement is not None:
-            self._replace(draft, old.text, replacement)
-
-    def move_value(self, draft: DraftList, row: int, to: int) -> int:
-        """Moves the value of ``row`` to ``to``, within the list; where it
-        is then."""
-        to = min(max(to, 0), len(draft.values) - 1)
-        draft.values.insert(to, draft.values.pop(row))
-        return to
-
-    def assign(self, draft: DraftList, name: str, used: bool) -> None:
-        """Field ``name`` uses ``draft``, and no other list, or not. A list
-        still empty takes the values the drawing has there."""
-        for each in self.drafts:
-            if name in each.fields:
-                each.fields.remove(name)
-        if used:
-            draft.fields.append(name)
-            if not draft.values:
-                self.add_outside(draft)
-
-    def add_outside(self, draft: DraftList) -> None:
-        """Adds to ``draft`` the values its fields have and it lacks."""
-        draft.values += [CadListValue(text) for text, _uses in self.outside(draft)]
-
-    def _replace(self, draft: DraftList, old: str, new: str) -> None:
-        for values in self._blocks.values():
-            for name in draft.fields:
-                if folded(values[name]) == folded(old):
-                    values[name] = new
-
-    def _in_use(self, name: str) -> list[str]:
-        """The values the blocks have in field ``name``, each once, sorted."""
-        found: dict[str, str] = {}
-        for values in self._blocks.values():
-            if values[name]:
-                found.setdefault(folded(values[name]), values[name])
-        return sorted(found.values(), key=str.lower)
-
-    def _at(self, draft: DraftList) -> int:
-        return next(at for at, each in enumerate(self.drafts) if each is draft)
-
-    def _free_name(self, name: str) -> str:
-        taken = {folded(each.name) for each in self.drafts}
-        free, number = name, 2
-        while folded(free) in taken:
-            free, number = f"{name} {number}", number + 1
-        return free

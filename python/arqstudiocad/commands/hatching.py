@@ -1,0 +1,77 @@
+"""The commands of the hatches (ADR 0070)."""
+
+from collections.abc import Generator
+from dataclasses import replace
+from typing import TYPE_CHECKING, Any
+
+from arqstudiocad.commands import (
+    Background,
+    Command,
+    CommandCancelledError,
+    CommandContext,
+    CommandScript,
+    Prompt,
+)
+from arqstudiocad.commands.modify import select_objects
+from arqstudiocad.core import CadDocument
+from arqstudiocad.events import Drag
+from arqstudiocad.i18n import tr
+
+if TYPE_CHECKING:
+    from arqstudiocad.pattern_drafts import PatternDraft
+
+
+def hatch_patterns(ctx: CommandContext) -> CommandScript:
+    """HATCHPATTERNS: the Hatch Patterns manager (ADR 0070 D2), with or
+    without a drawing: the user's patterns are for all of them. It closes to
+    pick the objects or the tile of a pattern made from the drawing, and
+    opens again with what it had."""
+    draft: PatternDraft | None = None
+    while True:
+        answer = False if ctx.ui is None else ctx.ui.show_hatch_patterns(draft)
+        if answer is False:
+            raise CommandCancelledError(tr("The Hatch Patterns manager is not available here."))
+        if answer is True:
+            return
+        document = ctx.document()
+        if answer.pick == "objects":
+            draft = yield from _pick_objects(ctx, document, answer)
+        else:
+            draft = yield from _mark_tile(ctx, document, answer)
+
+
+def _pick_objects(
+    ctx: CommandContext, document: CadDocument, draft: "PatternDraft"
+) -> Generator[Prompt | Background, Any, "PatternDraft"]:
+    """The objects selected now, in place of those there; these stay when
+    none is."""
+    ctx.session.clear_selection(document)
+    ids = yield from select_objects(ctx, document, edits=False)
+    ctx.session.clear_selection(document)
+    if not ids:
+        return replace(draft, pick=None)
+    usable = tuple(entity for entity, _chords in document.chords(ids, 3))
+    if count := len(ids) - len(usable):
+        ctx.message(tr("Objects a pattern cannot be made of, left out: {count}.", count=count))
+    return replace(draft, ids=usable or ids, out=frozenset(), pick=None)
+
+
+def _mark_tile(
+    ctx: CommandContext, document: CadDocument, draft: "PatternDraft"
+) -> Generator[Prompt | Background, Any, "PatternDraft"]:
+    """The tile between two opposite corners."""
+    unit = document.millimetres_per_unit()
+    first = yield ctx.point(tr("Specify first corner of the tile"))
+    while True:
+        other = yield ctx.point(
+            tr("Specify opposite corner"), base=first, drag=Drag("rectangle", band=False)
+        )
+        marked = draft.with_tile(first, other, unit)
+        if marked is not draft:
+            return replace(marked, pick=None)
+        ctx.message(tr("The tile needs a width and a height."))
+
+
+HATCH_COMMANDS = (Command("HATCHPATTERNS", hatch_patterns, ("HPT",)),)
+
+__all__ = ["HATCH_COMMANDS"]

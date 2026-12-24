@@ -10,7 +10,7 @@ The fields are one widget, shown by the Block Data dialog (BLOCKDATA, step
 They only propose the data: the command writes it, and the core checks it
 again."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
@@ -38,9 +38,13 @@ from arqstudiocad.value_lists import (
     FIELDS,
     MAX_TEXT,
     data_problem,
+    field_above,
     field_name,
     folded,
     lists_by_field,
+    misplaced,
+    offered,
+    value_above,
 )
 
 #: What a text field is edited in: typed, or chosen from its list.
@@ -90,10 +94,11 @@ def give_text(editor: ValueEditor, text: str) -> None:
         editor.setCurrentIndex(at)
 
 
-def list_choices(values: CadValueList) -> list[tuple[str, str]]:
+def list_choices(values: CadValueList, above: str | None = None) -> list[tuple[str, str]]:
     """What a dropdown of ``values`` shows and what each row means, in the
-    list's order or the alphabet's: first none, unless one is required."""
-    texts = [value.text for value in values.values]
+    list's order or the alphabet's: first none, unless one is required. Only
+    those that go under the value ``above``, if given."""
+    texts = [value.text for value in offered(values, above)]
     if values.alphabetical:
         texts = [texts[row] for row in ordered_rows(texts)]
     rows = [(text, text) for text in texts]
@@ -136,9 +141,10 @@ class BlockDataFields(QWidget):
         self.editors: dict[str, ValueEditor] = {}
         self.list_buttons: dict[str, QToolButton] = {}
         rows: dict[str, QHBoxLayout] = {}
+        texts = {name: str(getattr(data, name)) for name in FIELDS}
         for name in FIELDS:
             rows[name] = row = QHBoxLayout()
-            self.editors[name] = self._editor(name, getattr(data, name))
+            self.editors[name] = self._editor(name, texts)
             row.addWidget(self.editors[name], 1)
             if open_lists is not None:
                 button = QToolButton()
@@ -232,16 +238,18 @@ class BlockDataFields(QWidget):
             )
         return ""
 
-    def _editor(self, name: str, current: str) -> ValueEditor:
-        """What field ``name`` is edited in: a dropdown of its list, where
-        another value may be typed if the list takes others; without one,
-        the text, with the drawing's values suggested in some."""
+    def _editor(self, name: str, texts: Mapping[str, str]) -> ValueEditor:
+        """What field ``name`` is edited in, each field having its of
+        ``texts``: a dropdown of its list, where another value may be typed
+        if the list takes others; without one, the text, with the drawing's
+        values suggested in some."""
         values = self.lists.get(name)
         editor: ValueEditor
         if values is None and name not in _SUGGESTED:
-            editor = QLineEdit(current)
+            editor = QLineEdit(texts[name])
             editor.setMaxLength(MAX_TEXT)
             editor.textChanged.connect(lambda _text: self.changed.emit())
+            editor.editingFinished.connect(lambda: self._chosen(name))
             return editor
         editor = Dropdown(f"block_data.{name}")
         if values is None or values.others:
@@ -250,22 +258,51 @@ class BlockDataFields(QWidget):
             line = editor.lineEdit()
             assert line is not None
             line.setMaxLength(MAX_TEXT)
+            line.editingFinished.connect(lambda: self._chosen(name))
         if values is None:
             editor.addItems(suggestions(self._document, name))
-        elif values.others:
-            editor.addItems([text for text, value in list_choices(values) if value])
         else:
-            for text, value in list_choices(values):
+            self._fill(editor, values, value_above(self.lists, name, texts.__getitem__))
+        give_text(editor, texts[name])
+        editor.currentTextChanged.connect(lambda _text: self.changed.emit())
+        editor.activated.connect(lambda _row: self._chosen(name))
+        return editor
+
+    @staticmethod
+    def _fill(editor: QComboBox, values: CadValueList, above: str | None) -> None:
+        """Puts in a dropdown the rows of its list that go under ``above``."""
+        editor.clear()
+        if values.others:
+            editor.addItems([text for text, value in list_choices(values, above) if value])
+        else:
+            for text, value in list_choices(values, above):
                 editor.addItem(text, value)
             editor.setPlaceholderText(tr("Choose one"))
-        if values is not None:
-            for each in values.values:
-                row = editor.findText(each.text, Qt.MatchFlag.MatchFixedString)
-                about = " — ".join(text for text in (each.code, each.description) if text)
-                editor.setItemData(row, about or None, Qt.ItemDataRole.ToolTipRole)
-        give_text(editor, current)
-        editor.currentTextChanged.connect(lambda _text: self.changed.emit())
-        return editor
+        for each in offered(values, above):
+            row = editor.findText(each.text, Qt.MatchFlag.MatchFixedString)
+            about = " — ".join(text for text in (each.code, each.description) if text)
+            editor.setItemData(row, about or None, Qt.ItemDataRole.ToolTipRole)
+
+    def _chosen(self, name: str) -> None:
+        """Field ``name`` has its value: those whose list depends on it show
+        what goes under it, and lose what does not."""
+        for each in FIELDS:
+            values, editor = self.lists.get(each), self.editors[each]
+            if (
+                values is None
+                or field_above(self.lists, each) != name
+                or isinstance(editor, QLineEdit)
+            ):
+                continue
+            above, text = text_of(self.editors[name]), text_of(editor)
+            kept = "" if misplaced(values, text, above) else text
+            blocked = editor.blockSignals(True)
+            self._fill(editor, values, above)
+            give_text(editor, kept)
+            editor.blockSignals(blocked)
+            if kept != text:
+                self._chosen(each)
+        self.changed.emit()
 
     def _lists_asked(self, name: str) -> None:
         """Opens the list of field ``name``; the fields are then as the
@@ -277,11 +314,12 @@ class BlockDataFields(QWidget):
             return
         now = self._current()
         self.lists = lists_by_field(self._document)
-        for each, old in list(self.editors.items()):
-            text = text_of(old)
+        texts = {each: text_of(editor) for each, editor in self.editors.items()}
+        for each, text in texts.items():
             if folded(text) == folded(getattr(was, each)):
-                text = getattr(now, each)
-            editor = self._editor(each, text)
+                texts[each] = getattr(now, each)
+        for each, old in list(self.editors.items()):
+            editor = self._editor(each, texts)
             self._rows[each].replaceWidget(old, editor)
             self.editors[each] = editor
             label = self.form.labelForField(self._rows[each])

@@ -175,6 +175,10 @@
   "GRID": [
     "REJILLA"
   ],
+  "HATCHPATTERNS": [
+    "PATRONES",
+    "PATRONESSOMBREADO"
+  ],
   "IDPOINT": [
     "IDPUNTO"
   ],
