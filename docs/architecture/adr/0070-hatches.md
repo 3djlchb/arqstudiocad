@@ -293,8 +293,14 @@ takes it back:
   by side: 1.7 ms a frame from far, 3.0 ms with their strokes on the CPU,
   0.75 ms on the GPU, and some 11 ms when the patterns are made again. Real
   drawings on the CPU, 0.95 to 1.25 of what they took without their hatches.
-- **Not checked yet:** the reference machine, whose card this touches; and
-  the same drawing side by side with AutoCAD or ProgeCAD.
+- **On the reference machine**
+  ([report](../../testing/reference-machine/2026-12-24/hatches.txt)), without
+  hatches the GPU takes the same, and the CPU 1.01 to 1.05, within the
+  spread. 900 hatches: the GPU keeps its 60 frames a second, with two frames'
+  time when the patterns are made again; the CPU takes 20 ms a frame with
+  their strokes.
+- **Not checked yet:** the same drawing side by side with AutoCAD or
+  ProgeCAD.
 
 1. **The patterns and the generator:** the `.pat` reader and writer, the
    bundled file, the generator in `arq-geometry`.
