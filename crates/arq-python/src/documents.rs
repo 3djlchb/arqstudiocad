@@ -321,10 +321,11 @@ fn save(
     .py()
 }
 
-/// What `extrude` and `revolve` give back: the solids made, the entities
-/// left with why, and what changed.
 /// A chord of an object: its ends, and whether it is a piece of a curve.
 type PyChord = ((f64, f64), (f64, f64), bool);
+
+/// What `extrude` and `revolve` give back: the solids made, the entities
+/// left with why, and what changed.
 type Extrusions = (Vec<EntityId>, Vec<(EntityId, &'static str)>, CadChangeSet);
 
 /// One open drawing, by id. Calls on a closed document raise
