@@ -75,6 +75,7 @@ impl Document {
         // any record still without one. Pinned by
         // `layers_without_handles_get_stable_ids`.
         cad.assign_table_entry_handles();
+        crate::tables::mend_label_rows(&mut cad);
         let mut doc = Self {
             cad: Box::new(cad),
             model: crate::model::OwnModel::default(),

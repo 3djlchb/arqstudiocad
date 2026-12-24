@@ -43,6 +43,8 @@ HOME_COMMANDS = {
     "DIMCONTINUE": "icons_annotate",
     # The Associative switch's (ADR 0067 D4).
     "DIMASSOC": "icons_annotate",
+    # The Tables group's (ADR 0069 D3).
+    "TABLE": "icons_annotate",
     "LAYER": "icons_layers",
     "INSERT": "icons_block",
     "BLOCK": "icons_block",

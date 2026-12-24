@@ -90,6 +90,8 @@ _HOME_ICONS = {
     "DIMCONTINUE": ("icons_annotate", "dimcontinue"),
     # The Associative switch's (ADR 0067 D4, maintainer, 2026-12-23).
     "DIMASSOC": ("icons_annotate", "dimassoc"),
+    # The Tables group's (ADR 0069 D3, on its approved mockup).
+    "TABLE": ("icons_annotate", "table"),
     "LAYER": ("icons_layers", "layer-properties"),
     "INSERT": ("icons_block", "insert"),
     "BLOCK": ("icons_block", "create-block"),

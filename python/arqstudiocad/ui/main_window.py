@@ -1022,6 +1022,8 @@ class MainWindow(QMainWindow):
         # D4, D5).
         self._draw_menu.addAction(self.command_actions["BOUNDARY"])
         self._draw_menu.addAction(self.command_actions["REGION"])
+        # AutoCAD's Draw > Table (ADR 0069 D3).
+        self._draw_menu.addAction(self.command_actions["TABLE"])
         self._modify_menu = menu_bar.addMenu("")
         for name in (
             "MATCHPROP",

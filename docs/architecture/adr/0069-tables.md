@@ -166,6 +166,19 @@ tables:
   user gives is remembered; a drawing's units each keep their own width.
 - **The table following the cursor** shows its grid; past 2,000 cells, only
   its outline. A table has at most 256 columns and 100,000 cells.
+- **The dialog** (delivery 3b) keeps what it held once OK is given, the
+  same values `-TABLE` starts from. The rows' cell styles are the table
+  style's each time. A value that cannot be is said on OK, and the dialog
+  stays open; the preview keeps the last table that can be. A style chosen
+  there becomes the current one, as with `-TABLE`'s Style.
+- **Rows:** the dialog's table has two rows over its data ones, whatever
+  cell styles they take, as AutoCAD counts them; `-TABLE`'s has those its
+  table style gives it. Every Title row is one cell across.
+- **Files older than R2010** can only say whether a table has a title and
+  a header, not each row's cell style. Other choices are kept there as the
+  table is drawn, in its block. Our codec (rev f85baa0) reads from a DXF
+  that a table says so, but not what; it is worked out from its table
+  style when the drawing opens, until the codec reads it.
 - **After it is placed,** the title cell opens for writing (D4).
 - **Where the table goes:** the current layer, in the current space, with
   its rows level with the current UCS. One undo step.

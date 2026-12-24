@@ -154,7 +154,7 @@ pub use reading::Recovery;
 pub use regions::Regions;
 pub use revolving::{Revolved, Unrevolved};
 pub use solid::Untranslated;
-pub use table_made::{TableSpec, TableWindow};
+pub use table_made::{RowKind, SampleCell, TableSample, TableSpec, TableWindow};
 pub use text_layout::text_strokes;
 pub use text_styles::{MAX_OBLIQUE, STANDARD, TextStyle, WIDTH_FACTOR_RANGE};
 pub use thumbnail::{Thumbnail, ThumbnailFormat};

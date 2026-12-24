@@ -2,9 +2,10 @@
 columns and data rows, under the title and the header its table style gives
 it, at a point or filling a window, on the current layer, in one undo step.
 
--TABLE asks AutoCAD's questions (delivery 3a); the Insert Table dialog
-comes with TABLE (delivery 3b). The columns, their width, the rows and
-their lines are remembered from one table to the next.
+TABLE opens the Insert Table dialog (delivery 3b) and then asks where; so
+does -TABLE after AutoCAD's questions (delivery 3a), which TABLE asks too
+without an interface. The columns, their width, the rows and their lines
+are remembered from one table to the next, whichever made it.
 """
 
 from collections.abc import Generator
@@ -15,6 +16,7 @@ from typing import Any
 from arqstudiocad.commands import (
     Background,
     Command,
+    CommandCancelledError,
     CommandContext,
     CommandScript,
     Option,
@@ -23,16 +25,58 @@ from arqstudiocad.commands import (
 from arqstudiocad.core import CadChangeSet, CadDocument
 from arqstudiocad.events import Drag
 from arqstudiocad.i18n import tr
-from arqstudiocad.tables import TableShape
-
-#: The most columns a table has, and the most data rows asked for: the core
-#: refuses a table of too many cells.
-MOST_COLUMNS = 256
-MOST_ROWS = 100_000
+from arqstudiocad.tables import MOST_COLUMNS, MOST_ROWS, Point, TableDialogState, TableShape
 
 COLUMNS = "TABLE_COLUMNS"
 ROWS = "TABLE_ROWS"
 LINES = "TABLE_LINES"
+#: What the dialog alone has: whether by a window, what is given then, and
+#: whether its preview is shown.
+WINDOW = "TABLE_WINDOW"
+
+
+def table(ctx: CommandContext) -> CommandScript:
+    """TABLE: the Insert Table dialog, then where; without an interface,
+    -TABLE's prompts."""
+    if ctx.ui is None:
+        yield from table_prompts(ctx)
+        return
+    document = ctx.document()
+    remembered = ctx.remembered
+    width_key, usual = _width(document)
+    current = document.current_table_style()
+    window, fix_columns, fix_rows, preview = remembered.get(WINDOW, (False, True, False, True))
+    state = ctx.ui.insert_table(
+        document,
+        TableDialogState(
+            style=current,
+            row_kinds=document.table_row_kinds(current),
+            column_width=remembered.get(width_key, usual),
+            columns=remembered.get(COLUMNS, 5),
+            data_rows=remembered.get(ROWS, 1),
+            row_lines=remembered.get(LINES, 1),
+            window=window,
+            fix_columns=fix_columns,
+            fix_rows=fix_rows,
+            preview=preview,
+        ),
+    )
+    if state is None:
+        raise CommandCancelledError()
+    remembered[WINDOW] = (state.window, state.fix_columns, state.fix_rows, state.preview)
+    shape = state.shape()
+    _remember(ctx, document, shape)
+    if state.style != current:
+        # As -TABLE's Style option.
+        ctx.session.edit(document, partial(_make_current, name=state.style))
+    if state.window:
+        first = yield ctx.point(tr("Specify first corner"))
+        yield from _fill(ctx, document, shape, first)
+    else:
+        at = yield ctx.point(
+            tr("Specify insertion point"), drag=Drag("table", band=False, table=shape)
+        )
+        _add(ctx, document, shape, at)
 
 
 def table_prompts(ctx: CommandContext) -> CommandScript:
@@ -40,9 +84,7 @@ def table_prompts(ctx: CommandContext) -> CommandScript:
     and Height options; with Auto, a window decides what was left to it."""
     document = ctx.document()
     remembered = ctx.remembered
-    # A drawing in inches and a metric one each keep their own width.
-    usual = document.table_column_width()
-    width_key = f"TABLE_WIDTH_{usual:g}"
+    width_key, usual = _width(document)
     shape = TableShape(
         None, remembered.get(width_key, usual), None, remembered.get(LINES, 1), corner=None
     )
@@ -89,21 +131,61 @@ def table_prompts(ctx: CommandContext) -> CommandScript:
         else:
             break
     if window:
-        other = yield ctx.point(
-            tr("Specify second corner"),
-            base=answer,
-            drag=Drag("table", band=False, table=replace(shape, corner=answer)),
-        )
-        place = document.table_in_window(
-            answer, other, shape.columns, shape.column_width, shape.data_rows, shape.row_lines
-        )
+        yield from _fill(ctx, document, shape, answer)
     else:
-        assert shape.columns is not None and shape.data_rows is not None
-        place = (answer, shape.columns, shape.column_width, shape.data_rows, shape.row_lines)
-    _, changes = document.add_table(*place)
+        _add(ctx, document, shape, answer)
+    _remember(ctx, document, shape)
+
+
+def _fill(
+    ctx: CommandContext, document: CadDocument, shape: TableShape, first: Point
+) -> Generator[Prompt | Background, Any, None]:
+    """The table that fills the window from ``first`` to a second corner."""
+    second = yield ctx.point(
+        tr("Specify second corner"),
+        base=first,
+        drag=Drag("table", band=False, table=replace(shape, corner=first)),
+    )
+    at, columns, width, rows, lines = document.table_in_window(
+        first,
+        second,
+        shape.columns,
+        shape.column_width,
+        shape.data_rows,
+        shape.row_lines,
+        style=shape.style,
+        row_kinds=shape.row_kinds,
+    )
+    found = replace(shape, columns=columns, column_width=width, data_rows=rows, row_lines=lines)
+    _add(ctx, document, found, at)
+
+
+def _add(ctx: CommandContext, document: CadDocument, shape: TableShape, at: Point) -> None:
+    """The table ``shape`` says, its columns and rows known, ``at`` a point."""
+    assert shape.columns is not None and shape.data_rows is not None
+    _, changes = document.add_table(
+        at,
+        shape.columns,
+        shape.column_width,
+        shape.data_rows,
+        shape.row_lines,
+        style=shape.style,
+        row_kinds=shape.row_kinds,
+    )
     ctx.session.report(document, changes)
-    # What the user gave, not what a window made of it.
-    remembered[width_key] = shape.column_width
+
+
+def _width(document: CadDocument) -> tuple[str, float]:
+    """Where the last column width is remembered, and what it starts from: a
+    drawing in inches and a metric one each keep their own."""
+    usual = document.table_column_width()
+    return f"TABLE_WIDTH_{usual:g}", usual
+
+
+def _remember(ctx: CommandContext, document: CadDocument, shape: TableShape) -> None:
+    """Keeps what the user gave, not what a window makes of it."""
+    remembered = ctx.remembered
+    remembered[_width(document)[0]] = shape.column_width
     remembered[LINES] = shape.row_lines
     if shape.columns is not None:
         remembered[COLUMNS] = shape.columns
@@ -171,6 +253,9 @@ def _make_current(document: CadDocument, name: str) -> CadChangeSet:
 
 
 #: The table commands, with AutoCAD's aliases.
-TABLE_COMMANDS = (Command("-TABLE", table_prompts),)
+TABLE_COMMANDS = (
+    Command("TABLE", table, ("TB",)),
+    Command("-TABLE", table_prompts),
+)
 
 __all__ = ["TABLE_COMMANDS"]

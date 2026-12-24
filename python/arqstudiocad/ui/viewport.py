@@ -2904,7 +2904,7 @@ class Viewport(QWidget):
 
     def _table_items(self, out: Overlay, text: RGBA) -> None:
         """The table being placed, following the cursor (ADR 0069 D3): its
-        grid as the core will make it, with the current table style."""
+        grid as the core will make it, in its table style."""
         dragged, target = self._dragged, self._target
         if dragged is None or dragged.kind != "table" or dragged.table is None or target is None:
             return
@@ -2917,6 +2917,8 @@ class Viewport(QWidget):
                 table.data_rows,
                 table.row_lines,
                 corner=table.corner,
+                style=table.style,
+                row_kinds=table.row_kinds,
             )
         except CadError:
             return  # no table there: nothing to show
