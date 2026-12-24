@@ -384,7 +384,8 @@ takes it back:
   hatch: moving the cursor takes 1.2 to 2.2 ms more than during LINE, on the
   CPU and on the GPU; the picture is made again in 1 to 9 ms. Start-up: 1.4 ms
   for the tab's buttons; the rest is read with the first hatch.
-- **Not checked yet:** the reference machine.
+- **Not checked yet:** the reference machine. It is measured there later, when
+  the maintainer arranges it; no pull request waits for it.
 
 1. **The patterns and the generator:** the `.pat` reader and writer, the
    bundled file, the generator in `arq-geometry`.
