@@ -1125,6 +1125,9 @@ class CadDocument:
     def change_table_decimals(
         self, entity_id: int, cells: tuple[int, int, int, int], more: int
     ) -> CadChangeSet: ...
+    def set_table_thousands(
+        self, entity_id: int, cells: tuple[int, int, int, int], shown: bool
+    ) -> CadChangeSet: ...
     def clear_table_format(
         self, entity_id: int, cells: tuple[int, int, int, int]
     ) -> CadChangeSet: ...

@@ -89,6 +89,9 @@ pub enum CellFormat {
     Number(Option<NumberFormat>),
     /// Their numbers with so many decimals more, or fewer.
     Decimals(i8),
+    /// Their numbers with a comma every three figures, or without; one with
+    /// no format takes two decimals too.
+    Thousands(bool),
     /// All as the table style says; what they hold stays.
     Clear,
 }
@@ -109,7 +112,10 @@ impl CellFormat {
 
     /// Whether it changes how numbers are shown.
     pub(crate) fn is_of_numbers(&self) -> bool {
-        matches!(self, Self::Number(_) | Self::Decimals(_))
+        matches!(
+            self,
+            Self::Number(_) | Self::Decimals(_) | Self::Thousands(_)
+        )
     }
 }
 
@@ -408,6 +414,20 @@ pub(crate) fn format_cells(
                     };
                     new.decimals = new.decimals.saturating_add_signed(*more).min(MOST_DECIMALS);
                     show_numbers(cell, Some(&new));
+                }
+                CellFormat::Thousands(thousands) => {
+                    let format = number_format(cell).unwrap_or(NumberFormat {
+                        decimals: 2,
+                        ..NumberFormat::default()
+                    });
+                    let thousands = *thousands;
+                    show_numbers(
+                        cell,
+                        Some(&NumberFormat {
+                            thousands,
+                            ..format
+                        }),
+                    );
                 }
                 CellFormat::Clear => {
                     let tied = tied(row, column);

@@ -3554,6 +3554,17 @@ impl CadDocument {
         self.format_table(entity_id, cells, CellFormat::Decimals(more))
     }
 
+    /// Puts a comma every three figures of the numbers of a table's cells, or
+    /// none; one with no format takes two decimals too.
+    fn set_table_thousands(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        shown: bool,
+    ) -> PyResult<CadChangeSet> {
+        self.format_table(entity_id, cells, CellFormat::Thousands(shown))
+    }
+
     /// Leaves a table's cells as its table style has them; what they say
     /// stays.
     fn clear_table_format(&self, entity_id: EntityId, cells: [usize; 4]) -> PyResult<CadChangeSet> {

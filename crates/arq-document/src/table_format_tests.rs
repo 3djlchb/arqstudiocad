@@ -1,6 +1,7 @@
 use super::*;
 use crate::cell_text::{Emphasis, NumberKind};
 use crate::document::Document;
+use crate::drawing::Shape;
 use crate::entity::EntityId;
 use crate::table_edit::TableEdit;
 use crate::table_edit::tests::{
@@ -325,6 +326,53 @@ fn decimals_go_up_and_down_from_those_typed() {
         );
     }
     assert_eq!(says(&doc, id)[2], "1.00000000 2.25000000 none");
+}
+
+#[test]
+fn commas_come_and_go_and_each_number_keeps_the_rest_of_its_format() {
+    let (mut doc, id) = drawing();
+    write(&mut doc, id, 2, 0, "1234.5");
+    write(&mut doc, id, 2, 1, "1234.5");
+    let cells = [2, 0, 2, 1];
+    format(
+        &mut doc,
+        id,
+        [2, 1, 2, 1],
+        CellFormat::Number(Some(money())),
+    );
+    format(&mut doc, id, cells, CellFormat::Thousands(false));
+    assert_eq!(says(&doc, id)[2], "1234.50 $ 1234.50 3");
+    format(&mut doc, id, cells, CellFormat::Thousands(true));
+    assert_eq!(says(&doc, id)[2], "1,234.50 $ 1,234.50 3");
+}
+
+#[test]
+fn a_fill_is_seen_as_large_as_its_cell() {
+    let (mut doc, id) = drawing();
+    let green = Color::Index(3);
+    format(&mut doc, id, [2, 1, 2, 1], CellFormat::Fill(Some(green)));
+    let mut corners: Vec<(f64, f64)> = doc
+        .drawing(id)
+        .unwrap()
+        .into_iter()
+        .filter(|item| item.color == green)
+        .filter_map(|item| match item.shape {
+            Shape::Triangle(t) => Some(t.map(|p| (p.x(), p.y()))),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    corners.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    corners.dedup();
+    assert_eq!(
+        corners,
+        [
+            (150.0, 171.0),
+            (150.0, 180.0),
+            (200.0, 171.0),
+            (200.0, 180.0)
+        ]
+    );
 }
 
 #[test]

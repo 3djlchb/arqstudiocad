@@ -809,10 +809,11 @@ class NamePanel(IconMenu):
 
 
 class ButtonRow(QWidget):
-    """Small buttons side by side, spread over the row's width in as many
-    ``places``, so that those of two rows stand in columns (ADR 0060 D3)."""
+    """Small buttons side by side, ``spread`` over the row's width in as many
+    ``places``, so that those of two rows stand in columns (ADR 0060 D3), or
+    one after another at its left."""
 
-    def __init__(self, places: int) -> None:
+    def __init__(self, places: int, spread: bool = True) -> None:
         super().__init__()
         self._grid = QGridLayout(self)
         self._grid.setContentsMargins(0, 0, 0, 0)
@@ -820,11 +821,16 @@ class ButtonRow(QWidget):
         self._filled = 0
         for place in range(places):
             self._grid.setColumnMinimumWidth(2 * place, SMALL_WIDTH)
-            if place:
+            if place and spread:
                 self._grid.setColumnStretch(2 * place - 1, 1)
+        if not spread:
+            self._grid.setColumnStretch(2 * places, 1)
 
-    def add(self, button: QToolButton) -> None:
-        self._grid.addWidget(button, 0, 2 * self._filled)
+    def add(self, widget: QWidget) -> None:
+        """A button, or a control, which takes the room that is left."""
+        self._grid.addWidget(widget, 0, 2 * self._filled)
+        if not isinstance(widget, QToolButton):
+            self._grid.setColumnStretch(2 * self._filled, 100)
         self._filled += 1
 
 
@@ -870,6 +876,13 @@ class RibbonGroupWidget(QFrame):
         for name in group.commands:
             if row and name in group.column_starts:
                 col, row = col + 1, 0
+            if name in rows:
+                strip = ButtonRow(rows[name], spread=not group.row_starts)
+                fix_height(strip, ROW_HEIGHT)
+                grid.addWidget(strip, row, col)
+                row += 1
+                if row == ROWS:
+                    col, row = col + 1, 0
             if name.startswith(CONTROL_PREFIX):
                 factory = (controls or {}).get(name)
                 if factory is None:
@@ -879,9 +892,12 @@ class RibbonGroupWidget(QFrame):
                 width = group.control_width(name)
                 if width is not None:
                     fix_width(control, width, "ribbon")
-                grid.addWidget(self._with_icon(name, control), row, col, Qt.AlignmentFlag.AlignLeft)
                 explain(control, name)
                 self.controls[name] = control
+                if name in group.in_row:
+                    strip.add(control)
+                    continue
+                grid.addWidget(self._with_icon(name, control), row, col, Qt.AlignmentFlag.AlignLeft)
                 row += 1
                 if row == ROWS:
                     col, row = col + 1, 0
@@ -913,14 +929,9 @@ class RibbonGroupWidget(QFrame):
                 button.setIconSize(QSize(SMALL_ICON, SMALL_ICON))
                 fix_height(button, ROW_HEIGHT)
                 if name in group.in_row:
-                    if name in rows:
-                        strip = ButtonRow(rows[name])
-                        fix_height(strip, ROW_HEIGHT)
-                        grid.addWidget(strip, row, col)
                     strip.add(button)
                 else:
                     grid.addWidget(button, row, col, Qt.AlignmentFlag.AlignLeft)
-                if name not in group.in_row or name in rows:
                     row += 1
                     if row == ROWS:
                         col, row = col + 1, 0

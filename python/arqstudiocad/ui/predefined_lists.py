@@ -52,6 +52,7 @@ from arqstudiocad.ui.linetype_manager_dialog import current_text
 from arqstudiocad.ui.linetype_preview import linetype_preview
 from arqstudiocad.ui.list_samples import LINE_SAMPLE, layer_sample, lineweight_sample
 from arqstudiocad.ui.number_format import format_number
+from arqstudiocad.ui.table_format import number_formats
 from arqstudiocad.ui.theme import THEMES, theme_title
 from arqstudiocad.ui.units_dialog import INSERTION_UNITS, angle_type_names, length_type_names
 from arqstudiocad.ui.viewport import LINEWEIGHT_DEFAULT_MM, LINEWEIGHTS_MM
@@ -118,6 +119,10 @@ def predefined_lists() -> tuple[ListGroup, ...]:
         on(
             tr("View"),
             one("ribbon.visual_style", tr("Visual style"), FIXED, _visual_styles, samples=True),
+        ),
+        on(
+            tr("Table Editor"),
+            one("ribbon.number_format", tr("Number format"), FIXED, _number_formats),
         ),
         ListGroup(
             tr("Properties palette"),
@@ -389,6 +394,10 @@ _list_names = _from(
 
 def _views(document: CadDocument) -> list[Row]:
     return _plain([tr("Not saved"), *(document.named_views() or _made_up(tr("View"), 4))])
+
+
+def _number_formats(_document: CadDocument) -> list[Row]:
+    return [(name, None) for name, _format in number_formats()]
 
 
 def _currencies(document: CadDocument) -> list[Row]:

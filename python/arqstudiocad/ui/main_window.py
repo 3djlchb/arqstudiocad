@@ -227,7 +227,7 @@ from arqstudiocad.ui.snap_menu import snap_menu
 from arqstudiocad.ui.start_page import FullWindow, StartPage
 from arqstudiocad.ui.start_page_files import VIEWS as START_PAGE_VIEWS
 from arqstudiocad.ui.table_editor import hold_message
-from arqstudiocad.ui.table_tools import FormulaBar, TableTools, table_controls
+from arqstudiocad.ui.table_tools import FormulaBar, TableTools, table_controls, table_panels
 from arqstudiocad.ui.theme import THEME_SETTING, THEMES, Theme, apply_theme, as_theme, theme_title
 from arqstudiocad.ui.viewport import GPU_VIEWPORT_ENV, Viewport, window_system
 from arqstudiocad.ui.viewport_menus import (
@@ -997,6 +997,7 @@ class MainWindow(QMainWindow):
             panels={
                 VIEWS_PANEL: self._ribbon_view_panel,
                 VIEWPORTS_PANEL: self._ribbon_layouts_panel,
+                **table_panels(self.table_tools),
             },
             dragged=lambda button, command: self.custom_palettes.drag_command(button, command),
         )

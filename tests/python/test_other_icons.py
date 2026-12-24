@@ -146,6 +146,14 @@ def test_the_table_tools_have_theirs(qtbot: QtBot, tool: str) -> None:
     assert table_icon_files("LINE", "dark") == {} and table_icon("LINE", "dark").isNull()
 
 
+#: The letters of a text's format; the colors' tools, whose accent is the bar
+#: of the color; every border, all of them shown, and none, all faded.
+OF_ONE_COLOR = {
+    *("table:bold", "table:italic", "table:text_color", "table:fill"),
+    *("table:borders_all", "table:borders_none"),
+}
+
+
 @pytest.mark.parametrize("command", [*OTHER_COMMANDS, *tool_labels()])
 def test_they_follow_the_house_style(command: str) -> None:
     """The theme's strokes for what is there (faded for what goes), orange
@@ -175,7 +183,8 @@ def test_they_follow_the_house_style(command: str) -> None:
                 assert stroke == STROKE[theme] or element.get("stroke-opacity") is None
                 accents += stroke == ACCENT
                 strokes += stroke == STROKE[theme]
-            assert accents and strokes, f"{path.name}: what is there and what it does"
+            if command not in OF_ONE_COLOR:
+                assert accents and strokes, f"{path.name}: what is there and what it does"
             text = path.read_text(encoding="utf-8")
             assert "<image" not in text and "<style" not in text and "inkscape" not in text
     for size in (16, 32):
