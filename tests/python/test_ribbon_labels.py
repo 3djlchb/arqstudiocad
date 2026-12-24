@@ -4,7 +4,7 @@ its icon, as AutoCAD's, so the button is no wider than its longer line
 
 import pytest
 from PySide6.QtCore import QPoint, QSize, Qt
-from PySide6.QtGui import QAction, QColor, QFontMetrics, QIcon, QImage, QPixmap
+from PySide6.QtGui import QAction, QColor, QFontMetrics, QIcon, QImage, QPalette, QPixmap
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QMenu, QToolButton
 from pytestqt.qtbot import QtBot
@@ -109,6 +109,8 @@ def rendered(qtbot: QtBot, name: str) -> QImage:
     action = QAction(QIcon(red), name)
     button = LargeButton()
     qtbot.addWidget(button)
+    # Dark on white, whatever theme an earlier test left.
+    button.setPalette(QPalette(QColor("white")))
     button.setIconSize(QSize(LARGE_ICON, LARGE_ICON))
     button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
     button.setAutoRaise(True)

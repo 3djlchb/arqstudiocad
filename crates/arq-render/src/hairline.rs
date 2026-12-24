@@ -269,8 +269,8 @@ pub(crate) trait Plot {
 /// An opaque color, source-over, as tiny-skia's low-precision pipeline
 /// computes it (`lerp_u8`).
 pub(crate) struct Opaque<'a> {
-    pixels: &'a mut [u8],
-    rgba: [u8; 4],
+    pub(crate) pixels: &'a mut [u8],
+    pub(crate) rgba: [u8; 4],
 }
 
 impl<'a> Opaque<'a> {
@@ -307,13 +307,13 @@ impl Plot for Opaque<'_> {
 }
 
 /// What translucent runs have painted (ADR 0048 D3): for each pixel, the
-/// run and color that last painted it, the color under them, and how much
+/// run and part that last painted it, the color under them, and how much
 /// they have covered it. A run is an entity: in one color it blends each
 /// pixel once, however many of its fills and strokes cover it.
 #[derive(Default)]
 pub(crate) struct Stamps {
     run: Vec<u32>,
-    color: Vec<[u8; 4]>,
+    part: Vec<[u8; 4]>,
     under: Vec<[u8; 4]>,
     coverage: Vec<u8>,
 }
@@ -323,7 +323,7 @@ impl Stamps {
     pub(crate) fn sized(pixels: usize) -> Self {
         Self {
             run: vec![0; pixels],
-            color: vec![[0; 4]; pixels],
+            part: vec![[0; 4]; pixels],
             under: vec![[0; 4]; pixels],
             coverage: vec![0; pixels],
         }
@@ -331,13 +331,15 @@ impl Stamps {
 }
 
 /// A color at an opacity (`rgba`'s alpha), painted by run `run` (never 0):
-/// each pixel blends once with what was under it before the run painted it
-/// in this color, at their coverage of it so far.
+/// each pixel blends once with what was under it before this part of the run
+/// painted it, at their coverage of it so far.
 pub(crate) struct Translucent<'a> {
     pub(crate) pixels: &'a mut [u8],
     pub(crate) stamps: &'a mut Stamps,
     pub(crate) rgba: [u8; 4],
     pub(crate) run: u32,
+    /// Which part of the run: what is of one color, by its color.
+    pub(crate) part: [u8; 4],
 }
 
 impl Plot for Translucent<'_> {
@@ -345,11 +347,11 @@ impl Plot for Translucent<'_> {
     fn pixel(&mut self, index: usize, coverage: u8) {
         let pixel = &mut self.pixels[index * 4..index * 4 + 4];
         let stamps = &mut *self.stamps;
-        let covered = if stamps.run[index] == self.run && stamps.color[index] == self.rgba {
+        let covered = if stamps.run[index] == self.run && stamps.part[index] == self.part {
             stamps.coverage[index].saturating_add(coverage)
         } else {
             stamps.run[index] = self.run;
-            stamps.color[index] = self.rgba;
+            stamps.part[index] = self.part;
             stamps.under[index].copy_from_slice(pixel);
             coverage
         };

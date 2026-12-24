@@ -21,11 +21,14 @@ use pyo3::types::PyBytes;
 use crate::changes::CadChangeSet;
 use crate::documents::CadDocument;
 use crate::errors::IntoPy;
+use crate::hatching::{CadHatchArea, CadHatchLook};
 use crate::values::{CadBounds2, PyPoint, PyVector};
 use arq_core::KeptView;
 use arq_geometry::Line;
 
 type GridColors = (Rgba, Rgba);
+/// Some pixels of the view: left, top, width and height.
+type PixelBox = (u32, u32, u32, u32);
 
 type SpatialSnap = (&'static str, (f64, f64, f64), (f64, f64));
 
@@ -69,6 +72,16 @@ impl CadView {
     fn state(&self) -> MutexGuard<'_, State> {
         // Nothing in the view can be left half-updated by a panic: recover.
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// `lines` of the plan as the view shows them, in pixels.
+    fn outlines_of(&self, lines: Vec<[arq_geometry::Point2; 2]>) -> PyResult<Vec<Vec<(f64, f64)>>> {
+        let shapes = lines
+            .into_iter()
+            .map(|[a, b]| Ok(arq_core::Shape::Line(Line::new(a, b).py()?)))
+            .collect::<PyResult<Vec<_>>>()?;
+        let state = self.state();
+        Ok(arq_render::shapes_outline(&shapes, &state.camera))
     }
 
     /// The grid's lines as the view shows them, `ratio` physical pixels a
@@ -535,6 +548,62 @@ impl CadView {
             render_over(&state.scene, &state.camera, state.style, &under, ratio)
         });
         PyBytes::new(py, &image.pixels)
+    }
+
+    /// The hatch `areas` would make as `look` says, still not made, as it
+    /// would be seen: over the drawing's fills and under its lines, painted
+    /// again over it, on a transparent background. Its place in the view,
+    /// `(left, top, width, height)` in pixels, and those pixels as
+    /// `render()` gives them; None when nothing of it is in the view or the
+    /// view is not the plan.
+    #[allow(clippy::needless_pass_by_value)]
+    fn hatch_preview<'py>(
+        &self,
+        py: Python<'py>,
+        areas: Vec<PyRef<'_, CadHatchArea>>,
+        look: PyRef<'_, CadHatchLook>,
+    ) -> PyResult<Option<(PixelBox, Bound<'py, PyBytes>)>> {
+        let areas: Vec<_> = areas.iter().map(|area| area.0.clone()).collect();
+        let around = areas.iter().map(arq_core::FoundArea::bounds);
+        let Some(bounds) = around.reduce(arq_geometry::Bounds2::union) else {
+            return Ok(None);
+        };
+        let place = {
+            let state = self.state();
+            if state.scene.view() != View::Top {
+                return Ok(None);
+            }
+            let (min, max) = (bounds.min(), bounds.max());
+            let (left, top) = state.camera.to_screen(min.x(), max.y());
+            let (right, bottom) = state.camera.to_screen(max.x(), min.y());
+            let (width, height) = state.camera.size();
+            // A pixel more all round, for the smoothing of its edges.
+            let near = |from: f64, size: u32| (from.floor() - 1.0).clamp(0.0, f64::from(size));
+            let far = |to: f64, size: u32| (to.ceil() + 1.0).clamp(0.0, f64::from(size));
+            let (left, top) = (near(left, width) as u32, near(top, height) as u32);
+            let (right, bottom) = (far(right, width) as u32, far(bottom, height) as u32);
+            (
+                left,
+                top,
+                right.saturating_sub(left),
+                bottom.saturating_sub(top),
+            )
+        };
+        let (left, top, width, height) = place;
+        if width == 0 || height == 0 {
+            return Ok(None);
+        }
+        let items = self
+            .document
+            .get()
+            .read(|cad| cad.document().hatches_preview(&areas, &look.0))?
+            .py()?;
+        let image = py.detach(|| {
+            let state = self.state();
+            let camera = state.camera.part(left, top, width, height);
+            arq_render::render_hatch(items, &state.scene, &camera, state.style)
+        });
+        Ok(Some((place, PyBytes::new(py, &image.pixels))))
     }
 
     /// Presents the view with the GPU straight into a native window (ADR
@@ -1141,12 +1210,7 @@ impl CadView {
             })?
             .map_err(arq_core::CadError::from)
             .py()?;
-        let shapes = grid
-            .into_iter()
-            .map(|[a, b]| Ok(arq_core::Shape::Line(Line::new(a, b).py()?)))
-            .collect::<PyResult<Vec<_>>>()?;
-        let state = self.state();
-        Ok(arq_render::shapes_outline(&shapes, &state.camera))
+        self.outlines_of(grid)
     }
 
     /// The dimension DIMLINEAR or DIMALIGNED would make, in pixels, as
@@ -1261,6 +1325,23 @@ impl CadView {
             .py()?;
         let state = self.state();
         Ok(arq_render::shapes_outline(&shapes, &state.camera))
+    }
+
+    /// Table `entity_id` with grip `index` dragged to `point`, in pixels: the
+    /// lines of its rows and columns, the grip's preview (`CadDocument.
+    /// set_table_grip`). Changes nothing.
+    fn table_grip_outlines(
+        &self,
+        entity_id: u64,
+        index: usize,
+        point: PyPoint,
+    ) -> PyResult<Vec<Vec<(f64, f64)>>> {
+        let lines = self
+            .document
+            .get()
+            .read(|cad| cad.table_grip_preview(entity_id, index, point.0))?
+            .py()?;
+        self.outlines_of(lines)
     }
 
     /// Width in pixels.

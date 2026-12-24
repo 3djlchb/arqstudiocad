@@ -174,7 +174,7 @@ def test_the_viewport_draws_the_next_one_following_the_cursor(qtbot: QtBot, tmp_
     assert document is not None
     menus = {m.title(): m for m in window.menuBar().findChildren(QMenu)}
     groups = {g.group.name: g for g in ribbon_groups(window)}
-    buttons = [button.defaultAction() for button in groups["dimensions"].buttons]
+    buttons = groups["dimensions"].actions_shown()
     for name in ("DIMBASELINE", "DIMCONTINUE"):
         assert window.command_actions[name] in menus["Dime&nsion"].actions()
         assert window.command_actions[name] in buttons

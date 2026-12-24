@@ -17,10 +17,11 @@ use std::sync::Arc;
 
 use arq_core::{
     BlockData, BlockDefinition, BlockObjects, BlockTableSpec, CadApplication as CoreApplication,
-    CadChangeSet as ChangeSet, CadDocument as CoreDocument, CadError, ClashChoice, Currencies,
-    DocumentId, EntityId, LayerId, LinetypeComplexContent, LinetypeComplexDefinition,
-    LinetypeDefinition, LinetypeRotationMode, MatchSettings, Money, TableSpec, TableWindow,
-    TrackCurve, ValueChange,
+    CadChangeSet as ChangeSet, CadDocument as CoreDocument, CadError, CellBorders, CellFormat,
+    CellList, CellLocks, CellSide, ClashChoice, Currencies, DocumentId, EntityId, Fitting, LayerId,
+    LinetypeComplexContent, LinetypeComplexDefinition, LinetypeDefinition, LinetypeRotationMode,
+    MatchSettings, MergeHow, Money, Over, TableEdit, TableSpec, TableWindow, TrackCurve,
+    ValueChange,
 };
 use arq_geometry::{Geometry2, Line, SelectionPolygon, Tolerance, selection_polygons};
 use pyo3::exceptions::{PyTypeError, PyValueError};
@@ -31,9 +32,13 @@ use crate::block_tables::CadBlockTable;
 use crate::changes::{CadChangeSet, CadGroup};
 use crate::errors::IntoPy;
 use crate::grid_snap::CadGridSnap;
+use crate::hatching::{
+    CadAreaFinder, CadHatchArea, CadHatchLook, PyPattern, islands_from_py, pattern_to_py,
+};
 use crate::info::{
-    CadBlockData, CadBlockInfo, CadCurrency, CadDimension, CadEntityInfo, CadLayerInfo,
-    CadSolidMeasures, CadTableCell, CadTableGrid, CadValueList,
+    CadBlockData, CadBlockInfo, CadCellClip, CadCellSums, CadCellsLook, CadCurrency, CadDimension,
+    CadEntityInfo, CadLayerInfo, CadNumberFormat, CadSolidMeasures, CadTableCell, CadTableGrid,
+    CadValueList,
 };
 use crate::text_styles::CadTextStyle;
 use crate::units::CadUnits;
@@ -322,6 +327,16 @@ fn save(
 
 /// What `extrude` and `revolve` give back: the solids made, the entities
 /// left with why, and what changed.
+fn area_search(islands: &str, texts: bool, gap: f64) -> PyResult<arq_core::AreaSearch> {
+    Ok(arq_core::AreaSearch {
+        islands: islands_from_py(islands)?,
+        texts,
+        gap,
+    })
+}
+
+/// A chord of an object: its ends, and whether it is a piece of a curve.
+type PyChord = ((f64, f64), (f64, f64), bool);
 type Extrusions = (Vec<EntityId>, Vec<(EntityId, &'static str)>, CadChangeSet);
 
 /// One open drawing, by id. Calls on a closed document raise
@@ -394,6 +409,19 @@ impl CadDocument {
             .read(|cad| cad.document().dimension_style_settings(name))?
             .py()?;
         crate::dimension_styles::with_changes(base, changes)
+    }
+
+    fn edit_table(&self, id: EntityId, edit: &TableEdit) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.edit_table(id, edit))
+    }
+
+    fn format_table(
+        &self,
+        id: EntityId,
+        cells: [usize; 4],
+        format: CellFormat,
+    ) -> PyResult<CadChangeSet> {
+        self.edit_table(id, &TableEdit::Format(cells, format))
     }
 
     /// One operation that returns only a change set.
@@ -581,6 +609,12 @@ impl CadDocument {
     /// locked ones are not (ADR 0016 D2).
     fn pick(&self, point: PyPoint, aperture: f64) -> PyResult<Option<EntityId>> {
         self.read(|cad| cad.pick(point.0, aperture))?.py()
+    }
+
+    /// The hatch over any other that fills `point`, on its strokes or
+    /// between them; None where there is none (ADR 0070 D4).
+    fn hatch_at(&self, point: PyPoint) -> PyResult<Option<EntityId>> {
+        self.read(|cad| cad.hatch_at(point.0))
     }
 
     /// Entities wholly inside `area` or, with `crossing`, those whose drawn
@@ -836,6 +870,17 @@ impl CadDocument {
         self.read(|cad| cad.document().used_linetypes())
     }
 
+    /// The colors the drawing uses, as `(color, layers, objects)`: how many
+    /// layers have each, and how many objects of their own, a hatch's
+    /// gradient and background too (ByLayer and ByBlock left out).
+    fn used_colors(&self) -> PyResult<Vec<(CadColor, usize, usize)>> {
+        self.read(|cad| {
+            let used = cad.document().used_colors().into_iter();
+            used.map(|each| (CadColor(each.color), each.layers, each.objects))
+                .collect()
+        })
+    }
+
     /// The current linetype (CELTYPE), which what is drawn next takes.
     #[getter]
     fn current_linetype(&self) -> PyResult<String> {
@@ -997,6 +1042,59 @@ impl CadDocument {
         let (made, rejected, changes) =
             self.edit(|cad| cad.make_object_boundaries(&entity_ids, kind))?;
         Ok((made, rejected, CadChangeSet(changes)))
+    }
+
+    /// What finds the area HATCH fills around a point among `entity_ids`
+    /// (ADR 0070 D4): with which `islands` ("normal", "outer" or "ignore"),
+    /// whether `texts` are left clear, and the widest `gap` closed.
+    fn hatch_area_finder(
+        &self,
+        entity_ids: Vec<EntityId>,
+        islands: &str,
+        texts: bool,
+        gap: f64,
+    ) -> PyResult<CadAreaFinder> {
+        let search = area_search(islands, texts, gap)?;
+        self.read(|cad| cad.document().area_finder(&entity_ids, search))?
+            .py()
+            .map(CadAreaFinder)
+    }
+
+    /// The areas `entity_ids` close, each alone or chained end to end, those
+    /// inside another its islands; and the objects that close none.
+    fn hatch_areas_of(
+        &self,
+        entity_ids: Vec<EntityId>,
+        islands: &str,
+        texts: bool,
+        gap: f64,
+    ) -> PyResult<(Vec<CadHatchArea>, Vec<EntityId>)> {
+        let search = area_search(islands, texts, gap)?;
+        let (areas, rejected) = self
+            .read(|cad| cad.document().areas_of(&entity_ids, search))?
+            .py()?;
+        Ok((areas.into_iter().map(CadHatchArea).collect(), rejected))
+    }
+
+    /// HATCH: `areas` filled as `look` says, all of them one hatch, or one
+    /// each when `separate`; one undo step.
+    #[pyo3(signature = (areas, look, separate = false))]
+    #[allow(clippy::needless_pass_by_value)]
+    fn add_hatches(
+        &self,
+        areas: Vec<PyRef<'_, CadHatchArea>>,
+        look: PyRef<'_, CadHatchLook>,
+        separate: bool,
+    ) -> PyResult<(Vec<EntityId>, CadChangeSet)> {
+        let areas: Vec<_> = areas.iter().map(|area| area.0.clone()).collect();
+        let (made, changes) = self.edit(|cad| cad.add_hatches(&areas, &look.0, separate))?;
+        Ok((made, CadChangeSet(changes)))
+    }
+
+    /// How hatch `entity_id` is made, to make others like it; None when it
+    /// is no hatch, or one with nothing to draw.
+    fn hatch_look(&self, entity_id: EntityId) -> PyResult<Option<CadHatchLook>> {
+        self.read(|cad| cad.document().hatch_look(entity_id).map(CadHatchLook))
     }
 
     /// Draws a POINT at `at` `(x, y, z)` on the current layer (POINT).
@@ -2259,6 +2357,53 @@ impl CadDocument {
         self.read(|cad| cad.document().dimension_styles())
     }
 
+    /// The patterns of the drawing's hatches (ADR 0070 D1), at scale 1 and
+    /// angle 0, each with how many hatches have it.
+    fn hatch_patterns(&self) -> PyResult<Vec<(PyPattern, usize)>> {
+        self.read(|cad| {
+            cad.document()
+                .hatch_patterns()
+                .into_iter()
+                .map(|p| (pattern_to_py(p.definition), p.uses))
+                .collect()
+        })
+    }
+
+    /// The objects a pattern can be made of (ADR 0070 D2) as chords, a whole
+    /// circle in `pieces`; a point has both ends on itself. With each,
+    /// whether it is a piece of a curve. Those of another kind are left out.
+    #[allow(clippy::needless_pass_by_value)]
+    fn chords(
+        &self,
+        entity_ids: Vec<EntityId>,
+        pieces: usize,
+    ) -> PyResult<Vec<(EntityId, Vec<PyChord>)>> {
+        self.read(|cad| {
+            entity_ids
+                .iter()
+                .filter_map(|&id| {
+                    let chords = cad.document().chords(id, pieces).ok()?;
+                    let segments = chords
+                        .iter()
+                        .map(|c| ((c.start.x(), c.start.y()), (c.end.x(), c.end.y()), c.curved))
+                        .collect();
+                    Some((id, segments))
+                })
+                .collect()
+        })
+    }
+
+    /// How many millimetres a unit of the drawing is (INSUNITS); without
+    /// any, 1 in a metric drawing and 25.4 in another.
+    fn millimetres_per_unit(&self) -> PyResult<f64> {
+        self.read(|cad| cad.document().millimetres_per_unit())
+    }
+
+    /// Whether the drawing takes metric patterns and linetypes (MEASUREMENT).
+    fn is_metric(&self) -> PyResult<bool> {
+        self.read(|cad| cad.document().is_metric())
+    }
+
     /// Each dimension style as the Dimension Style Manager lists it (ADR
     /// 0059 delivery 8): its name, how many dimensions, leaders and
     /// tolerances name it, and whether it comes from an external reference.
@@ -3276,6 +3421,571 @@ impl CadDocument {
         add_row: bool,
     ) -> PyResult<CadChangeSet> {
         self.change(|cad| cad.set_table_cells(entity_id, &texts, add_row))
+    }
+
+    /// Puts rows beside a table's row, empty and like it, below it or above;
+    /// never over its title or its header (ADR 0069 D5). One undo step, as
+    /// each change to a table.
+    #[pyo3(signature = (entity_id, row, count = 1, below = true))]
+    fn insert_table_rows(
+        &self,
+        entity_id: EntityId,
+        row: usize,
+        count: usize,
+        below: bool,
+    ) -> PyResult<CadChangeSet> {
+        let after = below;
+        self.edit_table(entity_id, &TableEdit::InsertRows { row, count, after })
+    }
+
+    /// Puts columns beside a table's column, empty and like it, at its right
+    /// or its left.
+    #[pyo3(signature = (entity_id, column, count = 1, right = true))]
+    fn insert_table_columns(
+        &self,
+        entity_id: EntityId,
+        column: usize,
+        count: usize,
+        right: bool,
+    ) -> PyResult<CadChangeSet> {
+        let edit = TableEdit::InsertColumns {
+            column,
+            count,
+            after: right,
+        };
+        self.edit_table(entity_id, &edit)
+    }
+
+    /// Takes out a table's rows, from the first to the last; one at least
+    /// stays. In a table made from the drawing's blocks their rows are hidden.
+    fn delete_table_rows(
+        &self,
+        entity_id: EntityId,
+        first: usize,
+        last: usize,
+    ) -> PyResult<CadChangeSet> {
+        self.edit_table(entity_id, &TableEdit::RemoveRows(first, last))
+    }
+
+    /// Takes out a table's columns, from the first to the last; one at least
+    /// stays.
+    fn delete_table_columns(
+        &self,
+        entity_id: EntityId,
+        first: usize,
+        last: usize,
+    ) -> PyResult<CadChangeSet> {
+        self.edit_table(entity_id, &TableEdit::RemoveColumns(first, last))
+    }
+
+    /// Gives a table's columns a width and its rows a height, each with its
+    /// number; no row is lower than its texts need.
+    #[pyo3(signature = (entity_id, columns = Vec::new(), rows = Vec::new()))]
+    fn set_table_sizes(
+        &self,
+        entity_id: EntityId,
+        columns: Vec<(usize, f64)>,
+        rows: Vec<(usize, f64)>,
+    ) -> PyResult<CadChangeSet> {
+        self.edit_table(entity_id, &TableEdit::Sizes { columns, rows })
+    }
+
+    /// Makes a table so wide and so high, in drawing units, its columns and
+    /// its rows in the proportion they have; None leaves it as it is.
+    #[pyo3(signature = (entity_id, width = None, height = None))]
+    fn set_table_size(
+        &self,
+        entity_id: EntityId,
+        width: Option<f64>,
+        height: Option<f64>,
+    ) -> PyResult<CadChangeSet> {
+        self.edit_table(entity_id, &TableEdit::Whole { width, height })
+    }
+
+    /// The name of a table's table style; None when the drawing lacks it.
+    fn table_style_of(&self, entity_id: EntityId) -> PyResult<Option<String>> {
+        self.read(|cad| cad.document().table_style_of(entity_id))?
+            .map_err(arq_core::CadError::from)
+            .py()
+    }
+
+    /// Gives a table another table style, by its name; what its cells have of
+    /// their own stays.
+    fn set_table_style(&self, entity_id: EntityId, name: String) -> PyResult<CadChangeSet> {
+        self.edit_table(entity_id, &TableEdit::Style(name))
+    }
+
+    /// Moves a table's grip of that index (`grips`, kind "TBL") to `point`:
+    /// the columns' first, which change their width, then the rows', their
+    /// height, and last the corner's, the whole table's size. Refused where a
+    /// column or a row would have no size.
+    fn set_table_grip(
+        &self,
+        entity_id: EntityId,
+        index: usize,
+        point: PyPoint,
+    ) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.set_table_grip(entity_id, index, point.0))
+    }
+
+    /// Refuses, as `set_table_grip` would, a grip at `point`, changing
+    /// nothing: checked before an edit within a group.
+    fn check_table_grip(&self, entity_id: EntityId, index: usize, point: PyPoint) -> PyResult<()> {
+        self.read(|cad| cad.table_grip_preview(entity_id, index, point.0))?
+            .py()?;
+        Ok(())
+    }
+
+    /// The cell styles the cells of a table can have: each one's number and
+    /// name ("_TITLE", "_HEADER", "_DATA"…).
+    fn table_cell_kinds(&self, entity_id: EntityId) -> PyResult<Vec<(i32, String)>> {
+        self.read(|cad| cad.document().table_cell_kinds(entity_id))?
+            .map_err(arq_core::CadError::from)
+            .py()
+    }
+
+    /// How cells of a table are, all together.
+    fn table_cells_look(&self, entity_id: EntityId, cells: [usize; 4]) -> PyResult<CadCellsLook> {
+        self.read(|cad| cad.document().table_cells_look(entity_id, cells))?
+            .map_err(arq_core::CadError::from)
+            .py()
+            .map(CadCellsLook)
+    }
+
+    /// Gives the texts of a table's cells a text style, by its name; None,
+    /// its table style's.
+    fn set_table_text_style(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        name: Option<String>,
+    ) -> PyResult<CadChangeSet> {
+        self.format_table(entity_id, cells, CellFormat::TextStyle(name))
+    }
+
+    /// Turns the texts of a table's cells so many quarters, 0 to 3.
+    fn turn_table_text(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        quarters: u8,
+    ) -> PyResult<CadChangeSet> {
+        self.format_table(entity_id, cells, CellFormat::Turn(quarters))
+    }
+
+    /// How the texts of a table's cells longer than them are set: in as many
+    /// lines as they need ("wrap"), in one, over the empty cells beside them
+    /// ("line"), or in one and smaller, until they fit ("shrink").
+    fn fit_table_text(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        how: &str,
+    ) -> PyResult<CadChangeSet> {
+        let found = Fitting::ALL.into_iter().find(|f| f.name() == how);
+        let fitting =
+            found.ok_or_else(|| PyValueError::new_err(format!("there is no fitting {how:?}")))?;
+        self.format_table(entity_id, cells, CellFormat::Fitting(fitting))
+    }
+
+    /// Sets the letters of the texts of a table's cells one under another, or
+    /// in lines.
+    #[pyo3(signature = (entity_id, cells, stacked = true))]
+    fn stack_table_text(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        stacked: bool,
+    ) -> PyResult<CadChangeSet> {
+        self.format_table(entity_id, cells, CellFormat::Stack(stacked))
+    }
+
+    /// Makes the lines of the texts of a table's cells go from side to side,
+    /// or not.
+    #[pyo3(signature = (entity_id, cells, justified = true))]
+    fn justify_table_text(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        justified: bool,
+    ) -> PyResult<CadChangeSet> {
+        self.format_table(entity_id, cells, CellFormat::Justify(justified))
+    }
+
+    /// Centers each text of a box of a table's cells over the empty ones
+    /// after it, in its "row" or its "column", none merged; None, in its own.
+    fn center_table_text(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        over: Option<&str>,
+    ) -> PyResult<CadChangeSet> {
+        let find = |name: &str| {
+            let found = Over::ALL.into_iter().find(|o| o.name() == name);
+            found.ok_or_else(|| PyValueError::new_err(format!("there is no way {name:?}")))
+        };
+        let over = over.map(find).transpose()?;
+        self.format_table(entity_id, cells, CellFormat::Over(over))
+    }
+
+    /// Makes the paragraphs of the texts of a table's cells items of a list:
+    /// `mark` is a bullet ("•", "◦", "▪", "–", "✓") or a first number ("1.",
+    /// "1)", "A.", "a)", "I.", "i."), which go on from cell to cell down
+    /// each column; None takes their marks off.
+    #[pyo3(signature = (entity_id, cells, mark))]
+    fn list_table_text(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        mark: Option<&str>,
+    ) -> PyResult<CadChangeSet> {
+        let change = mark.map_or(CellList::Clear, |mark| CellList::Mark(mark.to_owned()));
+        self.edit_table(entity_id, &TableEdit::List(cells, change))
+    }
+
+    /// Numbers the lists of a table's cells from 1, each cell's by itself,
+    /// or with `go_on` after those of the cells above, new ones too.
+    #[pyo3(signature = (entity_id, cells, go_on = false))]
+    fn number_table_text(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        go_on: bool,
+    ) -> PyResult<CadChangeSet> {
+        let change = if go_on {
+            CellList::GoOn
+        } else {
+            CellList::FromOne
+        };
+        self.edit_table(entity_id, &TableEdit::List(cells, change))
+    }
+
+    /// Takes the texts of a table's cells a step farther from their side, or
+    /// nearer.
+    #[pyo3(signature = (entity_id, cells, deeper = true))]
+    fn indent_table_text(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        deeper: bool,
+    ) -> PyResult<CadChangeSet> {
+        self.format_table(entity_id, cells, CellFormat::Indent(deeper))
+    }
+
+    /// Gives a table's cells margins, at their sides (`across`) and over and
+    /// under their texts (`up`), in drawing units; None leaves them.
+    #[pyo3(signature = (entity_id, cells, across = None, up = None))]
+    fn set_table_margins(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        across: Option<f64>,
+        up: Option<f64>,
+    ) -> PyResult<CadChangeSet> {
+        self.format_table(entity_id, cells, CellFormat::Margins { across, up })
+    }
+
+    /// Gives a table's cells a cell style, by its number (`table_cell_kinds`);
+    /// 0, that of their row or column.
+    fn set_table_cell_kind(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        kind: i32,
+    ) -> PyResult<CadChangeSet> {
+        self.format_table(entity_id, cells, CellFormat::Kind(kind))
+    }
+
+    /// Locks what a table's cells hold, how they look, both, or neither.
+    fn lock_table_cells(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        content: bool,
+        format: bool,
+    ) -> PyResult<CadChangeSet> {
+        let locks = CellLocks { content, format };
+        self.format_table(entity_id, cells, CellFormat::Locks(locks))
+    }
+
+    /// Makes a table's columns alike, sharing their width, or its rows, as
+    /// high as the highest: those of `cells` (first row and column, last row
+    /// and column), or all of them when they are in one.
+    #[pyo3(signature = (entity_id, cells, rows = false))]
+    fn even_table(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        rows: bool,
+    ) -> PyResult<CadChangeSet> {
+        let edit = if rows {
+            TableEdit::EvenRows(cells)
+        } else {
+            TableEdit::EvenColumns(cells)
+        };
+        self.edit_table(entity_id, &edit)
+    }
+
+    /// Makes the columns and the rows of `cells` as large as their texts.
+    #[pyo3(signature = (entity_id, cells, columns = true, rows = true))]
+    fn fit_table(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        columns: bool,
+        rows: bool,
+    ) -> PyResult<CadChangeSet> {
+        let edit = TableEdit::Fit {
+            cells,
+            columns,
+            rows,
+        };
+        self.edit_table(entity_id, &edit)
+    }
+
+    /// Merges a table's cells: "all" in one, those of each row ("rows") or of
+    /// each column ("columns"). They keep the first of their contents.
+    #[pyo3(signature = (entity_id, cells, how = "all"))]
+    fn merge_table_cells(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        how: &str,
+    ) -> PyResult<CadChangeSet> {
+        let how = match how {
+            "all" => MergeHow::All,
+            "rows" => MergeHow::Rows,
+            "columns" => MergeHow::Columns,
+            _ => {
+                return Err(PyValueError::new_err(format!(
+                    "cells are merged \"all\", \"rows\" or \"columns\", not {how:?}"
+                )));
+            }
+        };
+        self.edit_table(entity_id, &TableEdit::Merge(cells, how))
+    }
+
+    /// Sets apart a table's merged cells that `cells` touches.
+    fn unmerge_table_cells(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+    ) -> PyResult<CadChangeSet> {
+        self.edit_table(entity_id, &TableEdit::Unmerge(cells))
+    }
+
+    /// Moves what a table's cells hold across them ("left", "center",
+    /// "right"), up them ("top", "middle", "bottom") or both.
+    #[pyo3(signature = (entity_id, cells, across = None, up = None))]
+    fn align_table_cells(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        across: Option<&str>,
+        up: Option<&str>,
+    ) -> PyResult<CadChangeSet> {
+        let side = |name: &str, names: [&str; 3]| {
+            let sides = [CellSide::Start, CellSide::Middle, CellSide::End];
+            let found = names.into_iter().zip(sides).find(|(n, _)| *n == name);
+            found
+                .map(|(_, side)| side)
+                .ok_or_else(|| PyValueError::new_err(format!("{name:?} is none of {names:?}")))
+        };
+        let across = across
+            .map(|name| side(name, ["left", "center", "right"]))
+            .transpose()?;
+        let up = up
+            .map(|name| side(name, ["top", "middle", "bottom"]))
+            .transpose()?;
+        self.edit_table(entity_id, &TableEdit::Align { cells, across, up })
+    }
+
+    /// Makes the texts of a table's cells so high, in drawing units (ADR 0069
+    /// D5, as the changes below to how cells look).
+    fn set_table_text_height(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        height: f64,
+    ) -> PyResult<CadChangeSet> {
+        self.format_table(entity_id, cells, CellFormat::Height(height))
+    }
+
+    /// Makes the texts of a table's cells a step higher, about a tenth, or
+    /// lower.
+    #[pyo3(signature = (entity_id, cells, up = true))]
+    fn grow_table_text(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        up: bool,
+    ) -> PyResult<CadChangeSet> {
+        self.format_table(entity_id, cells, CellFormat::Grow(up))
+    }
+
+    /// Gives the texts of a table's cells a color; None, its table style's.
+    fn set_table_text_color(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        color: Option<CadColor>,
+    ) -> PyResult<CadChangeSet> {
+        let color = color.map(|color| color.0);
+        self.format_table(entity_id, cells, CellFormat::Color(color))
+    }
+
+    /// Fills a table's cells with a color, `CadColor.none()` for no fill;
+    /// None, as its table style has them.
+    fn set_table_fill(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        color: Option<CadColor>,
+    ) -> PyResult<CadChangeSet> {
+        let color = color.map(|color| color.0);
+        self.format_table(entity_id, cells, CellFormat::Fill(color))
+    }
+
+    /// Writes the texts of a table's cells bold, italic or underlined, or
+    /// not; what is None stays as each has it.
+    #[pyo3(signature = (entity_id, cells, bold = None, italic = None, underline = None))]
+    fn set_table_emphasis(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        bold: Option<bool>,
+        italic: Option<bool>,
+        underline: Option<bool>,
+    ) -> PyResult<CadChangeSet> {
+        let emphasis = CellFormat::Emphasis {
+            bold,
+            italic,
+            underline,
+        };
+        self.format_table(entity_id, cells, emphasis)
+    }
+
+    /// Shows the borders of a box of a table's cells: "all", those round it
+    /// ("outer") or between its cells ("inner"), the one over it ("top") or
+    /// under it ("bottom"); or hides them ("none"), or leaves them as its
+    /// table style has them ("style").
+    fn set_table_borders(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        which: &str,
+    ) -> PyResult<CadChangeSet> {
+        let found = CellBorders::ALL.into_iter().find(|b| b.name() == which);
+        let borders = found
+            .ok_or_else(|| PyValueError::new_err(format!("there are no borders {which:?}")))?;
+        self.format_table(entity_id, cells, CellFormat::Borders(borders))
+    }
+
+    /// Shows the numbers of a table's cells in a format; None, as they were
+    /// typed.
+    fn set_table_number_format(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        format: Option<CadNumberFormat>,
+    ) -> PyResult<CadChangeSet> {
+        let format = format.map(|format| format.0);
+        self.format_table(entity_id, cells, CellFormat::Number(format))
+    }
+
+    /// Shows the numbers of a table's cells with so many decimals more, or
+    /// fewer.
+    fn change_table_decimals(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        more: i8,
+    ) -> PyResult<CadChangeSet> {
+        self.format_table(entity_id, cells, CellFormat::Decimals(more))
+    }
+
+    /// Puts a comma every three figures of the numbers of a table's cells, or
+    /// none; one with no format takes two decimals too.
+    fn set_table_thousands(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        shown: bool,
+    ) -> PyResult<CadChangeSet> {
+        self.format_table(entity_id, cells, CellFormat::Thousands(shown))
+    }
+
+    /// Leaves a table's cells as its table style has them; what they say
+    /// stays.
+    fn clear_table_format(&self, entity_id: EntityId, cells: [usize; 4]) -> PyResult<CadChangeSet> {
+        self.format_table(entity_id, cells, CellFormat::Clear)
+    }
+
+    /// Copies a table's cells: what they say and how they look (ADR 0069 D5).
+    fn copy_table_cells(&self, entity_id: EntityId, cells: [usize; 4]) -> PyResult<CadCellClip> {
+        self.read(|cad| cad.document().copy_table_cells(entity_id, cells))?
+            .map(CadCellClip)
+            .map_err(CadError::from)
+            .py()
+    }
+
+    /// What a table's cells add up to.
+    fn table_sums(&self, entity_id: EntityId, cells: [usize; 4]) -> PyResult<CadCellSums> {
+        self.read(|cad| cad.document().table_sums(entity_id, cells))?
+            .map(CadCellSums)
+            .map_err(CadError::from)
+            .py()
+    }
+
+    /// Pastes copied cells on a table's, `clip.over(cells)` of them; past the
+    /// last row, on new ones. Refused past the last column.
+    fn paste_table_cells(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        clip: &CadCellClip,
+    ) -> PyResult<CadChangeSet> {
+        self.edit_table(
+            entity_id,
+            &TableEdit::Paste(cells, Box::new(clip.0.clone())),
+        )
+    }
+
+    /// Copies the cells `source` of a table, again and again, over `target`.
+    fn fill_table_cells(
+        &self,
+        entity_id: EntityId,
+        source: [usize; 4],
+        target: [usize; 4],
+    ) -> PyResult<CadChangeSet> {
+        self.edit_table(entity_id, &TableEdit::Fill(source, target))
+    }
+
+    /// Makes a table's cells look as the first one copied; what they say
+    /// stays.
+    fn paint_table_cells(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        clip: &CadCellClip,
+    ) -> PyResult<CadChangeSet> {
+        self.edit_table(
+            entity_id,
+            &TableEdit::Paint(cells, Box::new(clip.0.clone())),
+        )
+    }
+
+    /// Sorts a table's rows by the first column of `cells`: those of `cells`,
+    /// or all the data rows when it is in one. Numbers go before texts, and
+    /// empty cells last.
+    #[pyo3(signature = (entity_id, cells, descending = false))]
+    fn sort_table_rows(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        descending: bool,
+    ) -> PyResult<CadChangeSet> {
+        self.edit_table(entity_id, &TableEdit::Sort { cells, descending })
     }
 
     /// Creates a layer with AutoCAD's defaults; returns its id.

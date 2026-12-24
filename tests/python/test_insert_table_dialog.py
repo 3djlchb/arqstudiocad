@@ -15,6 +15,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QWidget
 from pytestqt.qtbot import QtBot
 from ribbon_groups import ribbon_groups
 from test_commands import Harness, harness
+from test_dynamic_input import keys
 from test_point_input import mouse, plan
 from test_tables import drawing, followed, only
 from ui_fakes import QuietUi
@@ -341,14 +342,46 @@ def test_the_dialog_s_table_goes_at_a_point_in_one_undo_step() -> None:
     assert ui.table_shown == [START], "AutoCAD's first values"
     assert h.prompts()[-1] == "Specify insertion point:"
     h.run("10,100")
+    assert only(document) == (10, 62, 70, 100), "seen while it is scaled and turned"
+    assert ui.cells_written == []
+    assert h.prompts()[-1] == "Specify scale factor <1.0000>:"
+    h.run("")
+    assert h.prompts()[-1] == "Specify rotation angle <0>:"
+    h.run("")
     assert only(document) == (10, 62, 70, 100)
+    assert len(ui.cells_written) == 1, "its title opens at the end"
     assert h.of(CommandFinished)[-1].name == "TABLE"
     assert len(list(document.undo_history)) == steps + 1
 
 
+def test_the_table_is_scaled_and_turned_about_its_point() -> None:
+    h, document, ui = with_dialog({"columns": 3, "column_width": 20.0, "data_rows": 2}, None)
+    steps = len(list(document.undo_history))
+    h.run("TABLE", "10,100", "0.5", "90")
+    assert only(document) == pytest.approx((10, 100, 29, 130)), "half as big, a quarter turned"
+    assert len(list(document.undo_history)) == steps + 1
+    h.run("UNDO")
+    assert document.get_entities() == []
+    h.run("TABLE")
+    assert ui.table_shown[-1].column_width == 20, "as given, not as scaled"
+
+
+@pytest.mark.parametrize("answers", [(), ("2",)])
+def test_cancelled_at_its_scale_or_its_rotation_there_is_no_table(
+    answers: tuple[str, ...],
+) -> None:
+    h, document, ui = with_dialog({"columns": 3})
+    steps = list(document.undo_history)
+    h.run("TABLE", "0,0", *answers)
+    assert len(document.get_entities()) == 1
+    h.runner.cancel()
+    assert document.get_entities() == [] and list(document.undo_history) == steps
+    assert ui.cells_written == []
+
+
 def test_the_rows_cell_styles_reach_the_table() -> None:
     h, document, _ui = with_dialog({"row_kinds": ("header", "data", "data")})
-    h.run("TB", "0,0")
+    h.run("TB", "0,0", "", "")
     left, bottom, right, top = only(document)
     assert (right - left, top - bottom) == (317.5, 27), "a header row, 9 high, for the title's 11"
 
@@ -369,7 +402,7 @@ def test_a_window_gives_what_the_dialog_left_to_it() -> None:
 def test_the_style_chosen_makes_the_table_and_is_the_current_one(tmp_path: Path) -> None:
     h, _document, ui = with_dialog({"style": "Plain", "row_kinds": ("title", "data", "data")}, None)
     document = h.session.open_document(two_styles(tmp_path))
-    h.run("TABLE", "0,0")
+    h.run("TABLE", "0,0", "", "")
     assert ui.table_shown[0].style == "Standard"
     assert only(document) == (0, -49, 317.5, 0)
     assert document.current_table_style() == "Plain", "as with -TABLE's Style"
@@ -462,7 +495,20 @@ def test_the_viewport_draws_it_with_the_dialog_s_rows(qtbot: QtBot, tmp_path: Pa
     assert len(paths) == len(usual)
     assert paths != usual, "a header row is not merged across, as the title's is"
     mouse(viewport, QEvent.Type.MouseButtonPress, (10.0, 60.0))
+    # Its scale and its rotation are typed beside the cursor, and shown.
+    mouse(viewport, QEvent.Type.MouseMove, (12.0, 60.0))
+    assert "Specify scale factor <1.0000>" in [each.text for each in viewport.overlay().labels]
+    [table_id] = [e.id for e in document.get_entities() if e.kind == "ACAD_TABLE"]
+    assert viewport._dragged == Drag("scale", (table_id,))
+    keys(viewport, "2\n")
+    mouse(viewport, QEvent.Type.MouseMove, (10.0, 70.0))
+    assert "Specify rotation angle <0>" in [each.text for each in viewport.overlay().labels]
+    assert viewport._dragged == Drag("rotate", (table_id,), reference=0.0)
+    keys(viewport, "90\n")
     assert document.undo_history[-1] == "TABLE"
+    box = document.get_entity(table_id).bounds
+    assert box is not None and box.min == pytest.approx((10, 60))
+    assert box.max[1] - box.min[1] == pytest.approx(4 * table.column_width)
 
 
 def test_annotate_has_a_tables_group_and_draw_a_table(qtbot: QtBot) -> None:

@@ -1,6 +1,6 @@
 # 0061. The Text and Dimensions groups: buttons that remember, a group's panel, and a gear for its settings
 
-Date: 2026-12-15, amended 2026-12-20 (D4's place, D7) and 2026-12-21 (Text Styles; D7's Text, in Annotate and in Home) · Status: Proposed (the maintainer's choices, 2026-12-15, 2026-12-20 and 2026-12-21; the mockups on the canvas: the boards "Cinta › Anotar › Cotas" and "Cinta › Texto", to try, and the board "Iconos de los tipos de cota") · Builds on [0049](0049-ribbon-and-quick-access.md) D8 (drop-downs), amends [0059](0059-dimensions.md) D3's "Annotate tab" paragraph, and [0055](0055-interface-settings.md) (Interface Settings)
+Date: 2026-12-15, amended 2026-12-20 (D4's place, D7), 2026-12-21 (Text Styles; D7's Text, in Annotate and in Home) and 2026-12-23 (D3's three buttons, in Annotate and in Home) · Status: Proposed (the maintainer's choices, 2026-12-15, 2026-12-20, 2026-12-21 and 2026-12-23; the mockups on the canvas: the boards "Cinta › Cotas en Anotar y en Inicio" and "Cinta › Texto", to try, and the board "Iconos de los tipos de cota") · Builds on [0049](0049-ribbon-and-quick-access.md) D8 (drop-downs), amends [0059](0059-dimensions.md) D3's "Annotate tab" paragraph, and [0055](0055-interface-settings.md) (Interface Settings)
 
 ## Context
 
@@ -62,21 +62,33 @@ text takes; Home's has it in its panel (D7).
 
 ### D3 — The Dimensions group
 
-Three subgroups, left to right:
+*Amended 2026-12-23 (maintainer, on the canvas board "Cinta › Cotas en
+Anotar y en Inicio", to try). It was a large button for the type last used,
+without a list, beside three rows of split buttons that also remembered.
+Once the small buttons lost their names (ADR 0067 D1), its first row hid
+five types behind one icon, and the large button showed again what a row
+showed.*
 
-1. **The active type.** A large button that runs the dimension type last
-   used from any row. It has no list of its own. It starts on `DIM`, the
-   command that picks the type from what is selected, once `DIM` is made.
-2. **Three rows**, each a small split button that remembers (D1):
-   - Linear ▾: Linear, Aligned, Angular, Radius, Diameter, Jogged;
-   - Arc Length ▾: Arc Length, Ordinate;
-   - Baseline ▾: Baseline, Continue.
-3. **Style.** The current dimension style's list, and an Associative
-   toggle: DIMASSOC 2 when it is on, 1 when it is off.
+Three split buttons that remember (D1), each with its own kinds:
 
-**A type not made yet** is not shown (0059 D1). A row with none made is
-not shown either. While `DIM` is not made, the large button starts on
-Linear. Each 0059 delivery adds its command to its row.
+1. **Lengths,** large: Linear, Aligned. It starts on Linear. It is as wide
+   as the longest of its names needs, so the group keeps its width whatever
+   it shows.
+2. **Angles and radii,** small, at its right: Angular, Radius, Diameter. It
+   starts on Radius.
+3. **Chained,** small, under the second: Baseline, Continue. It starts on
+   Baseline.
+
+They are the same three in Annotate and in Home, and share what they
+remember.
+
+**Style:** the current dimension style's list, and an Associative toggle:
+DIMASSOC 2 when it is on, 1 when it is off. In Annotate they are at the
+right of the buttons; in Home, in the panel under the group's name (D7).
+
+**A type not made yet** is not shown (0059 D1). Each 0059 delivery adds its
+command to its list: Dimension (`DIM`) and Ordinate to the first, Jogged and
+Arc Length to the second.
 
 ### D4 — A gear for the group's settings
 
@@ -213,8 +225,9 @@ it, opening another panel or list, and changing tabs.
    not changed yet. A TrueType font chosen with no file of its own is
    written as its family's name (`arial.ttf`); the drawing keeps the family,
    by which other programs find it.
-4. The Dimensions group's layout (D3), with Linear and Aligned. The other
-   types join their rows as ADR 0059 makes them.
+4. The Dimensions group's three buttons (D3), in Annotate and in Home, with
+   the seven types made: done, `DIMENSION_DROPDOWNS` in `workspaces.py`. The
+   other types join their lists as ADR 0059 makes them.
 5. The group's panel (D7), in parts:
    - **5a**, the ▾ on the name strip and the panel, with Text's style,
      height and justification in Home, and the same three beside the
@@ -229,8 +242,9 @@ it, opening another panel or list, and changing tabs.
 
 - One remembering button replaces a fixed one in Home › Text: the user
   repeats the last text type with one click.
-- The Dimensions group stays the same width as each type arrives: three
-  rows instead of ten buttons.
+- The Dimensions group grows little as each type arrives: three buttons
+  instead of eleven. A type that is not the last used of its list takes two
+  clicks.
 - A group's settings are one click away from its commands. Every settings
   dialog the gear opens must also have its command, for the keyboard and
   for the classic layout, which has no gear.

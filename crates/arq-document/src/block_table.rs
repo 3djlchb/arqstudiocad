@@ -545,14 +545,14 @@ fn unaccented(c: char) -> char {
 
 /// A part of a code: a number, before any word, or a word.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Part {
+pub(crate) enum Part {
     /// How many digits it has without its leading zeros, and those digits.
     Number(usize, String),
     Word(String),
 }
 
 /// `code` as its words and numbers, so that P2 goes before P10.
-fn natural(code: &str) -> Vec<Part> {
+pub(crate) fn natural(code: &str) -> Vec<Part> {
     let mut parts = Vec::new();
     let mut run = String::new();
     let mut digits = false;

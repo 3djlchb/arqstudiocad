@@ -235,7 +235,7 @@ fn a_cell_keeps_its_format() {
 fn what_a_cell_holds_beyond_plain_text_is_not_written_over() {
     type Change = fn(&mut TableCell);
     let holds: [(Change, CellHold); 5] = [
-        (|c| c.set_text("{\\fArial;x}"), CellHold::Formatted),
+        (|c| c.set_text("a {\\fArial;x}"), CellHold::Formatted),
         (
             |c| {
                 c.set_text("4.5");
@@ -267,9 +267,9 @@ fn what_a_cell_holds_beyond_plain_text_is_not_written_over() {
     }
     let (mut doc, id) = drawing();
     change(&mut doc, id, |t| {
-        t.rows[2].cells[0].set_text("{\\fArial;x}");
+        t.rows[2].cells[0].set_text("a {\\fArial;x}");
     });
-    assert_eq!(text(&doc, id, 2, 0), "{\\fArial;x}", "as stored");
+    assert_eq!(text(&doc, id, 2, 0), "a {\\fArial;x}", "as stored");
 }
 
 #[test]

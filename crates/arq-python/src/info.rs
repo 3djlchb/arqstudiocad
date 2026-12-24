@@ -4,10 +4,12 @@
 //! `CadCurrency` are values too, made in Python to be written (ADR 0027).
 
 use arq_core::{
-    BlockData, BlockInfo, CellText, Currency, Entity, EntityId, Layer, ListValue, MassProperties,
-    MeasureError, SolidMeasures, TableGrid, TextData, Unmeasured, ValueList,
+    BlockData, BlockInfo, CellClip, CellSums, CellText, CellsLook, Currency, Entity, EntityId,
+    Layer, ListValue, MassProperties, MeasureError, NumberFormat, NumberKind, SolidMeasures,
+    TableGrid, TextData, TextList, Unmeasured, ValueList,
 };
 use arq_geometry::{Geometry2, Point3};
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyString;
 
@@ -620,8 +622,382 @@ impl CadTableCell {
         self.0.alignment
     }
 
+    /// What it shows: `text`, but a number as its format says.
+    #[getter]
+    fn shown(&self) -> &str {
+        &self.0.shown
+    }
+
+    /// The color behind its text; None in most.
+    #[getter]
+    fn fill(&self) -> Option<CadColor> {
+        self.0.fill.map(CadColor)
+    }
+
+    /// Whether all of its text is bold.
+    #[getter]
+    fn bold(&self) -> bool {
+        self.0.emphasis.bold
+    }
+
+    /// Whether all of its text is italic.
+    #[getter]
+    fn italic(&self) -> bool {
+        self.0.emphasis.italic
+    }
+
+    /// Whether all of its text is underlined.
+    #[getter]
+    fn underline(&self) -> bool {
+        self.0.emphasis.underline
+    }
+
+    /// How it shows numbers; None, as they are typed.
+    #[getter]
+    fn number(&self) -> Option<CadNumberFormat> {
+        self.0.number.clone().map(CadNumberFormat)
+    }
+
+    /// Whether the lines of its text go from side to side.
+    #[getter]
+    fn justified(&self) -> bool {
+        self.0.emphasis.justified
+    }
+
+    /// How its text is set when it is longer than the cell: "wrap", "line"
+    /// or "shrink" (`CadDocument.fit_table_text`).
+    #[getter]
+    fn fitting(&self) -> &'static str {
+        self.0.flow.fitting.name()
+    }
+
+    /// Whether its letters go one under another.
+    #[getter]
+    fn stacked(&self) -> bool {
+        self.0.flow.stacked
+    }
+
+    /// Whether its text is centered over the empty cells after it, in its
+    /// "row" or its "column"; None, in its own.
+    #[getter]
+    fn over(&self) -> Option<&'static str> {
+        self.0.flow.over.map(arq_core::Over::name)
+    }
+
+    /// How many steps from the side of the cell its text goes, 0 to 8.
+    #[getter]
+    fn indent(&self) -> u8 {
+        self.0.flow.indent
+    }
+
+    /// How many quarters of a turn its text has, 0 to 3.
+    #[getter]
+    fn quarters(&self) -> u8 {
+        self.0.turn
+    }
+
     fn __repr__(&self) -> String {
         format!("CadTableCell({:?})", self.0.text)
+    }
+}
+
+/// How cells of a table are, all together: each value, where all are alike,
+/// or None where they are not (ADR 0069 D5).
+#[pyclass(frozen, eq, skip_from_py_object, module = "arqstudiocad._core")]
+#[derive(Clone, PartialEq)]
+pub struct CadCellsLook(pub CellsLook);
+
+#[pymethods]
+impl CadCellsLook {
+    /// The number of their cell style (`CadDocument.table_cell_kinds`); 0,
+    /// that of their row or column.
+    #[getter]
+    fn kind(&self) -> Option<i32> {
+        self.0.kind
+    }
+
+    /// Where what they hold goes: 1 to 9, along each row.
+    #[getter]
+    fn alignment(&self) -> Option<u8> {
+        self.0.alignment
+    }
+
+    /// Their fill; `CadColor.none()` when none has one.
+    #[getter]
+    fn fill(&self) -> Option<CadColor> {
+        let fill = self.0.fill?;
+        Some(CadColor(fill.unwrap_or(arq_core::Color::None)))
+    }
+
+    /// The margins at their sides, and over and under their texts.
+    #[getter]
+    fn margins(&self) -> (Option<f64>, Option<f64>) {
+        (self.0.across, self.0.up)
+    }
+
+    /// Whether what they hold is locked, and how they look.
+    #[getter]
+    fn locks(&self) -> Option<(bool, bool)> {
+        self.0.locks.map(|locks| (locks.content, locks.format))
+    }
+
+    /// Their text style's name.
+    #[getter]
+    fn text_style(&self) -> Option<&str> {
+        self.0.text_style.as_deref()
+    }
+
+    /// The height of their texts, in drawing units.
+    #[getter]
+    fn height(&self) -> Option<f64> {
+        self.0.height
+    }
+
+    /// The color of their texts.
+    #[getter]
+    fn color(&self) -> Option<CadColor> {
+        self.0.color.map(CadColor)
+    }
+
+    /// How many quarters of a turn their texts have, 0 to 3; None too when
+    /// none has a text.
+    #[getter]
+    fn quarters(&self) -> Option<u8> {
+        self.0.turn
+    }
+
+    /// Whether one of them comes from the drawing's blocks.
+    #[getter]
+    fn tied(&self) -> bool {
+        self.0.tied
+    }
+
+    fn __repr__(&self) -> String {
+        format!("CadCellsLook({:?})", self.0)
+    }
+}
+
+/// Cells copied from a table, or read from a text, to be pasted in any
+/// drawing (ADR 0069 D5).
+#[pyclass(frozen, eq, skip_from_py_object, module = "arqstudiocad._core")]
+#[derive(Clone, PartialEq)]
+pub struct CadCellClip(pub CellClip);
+
+#[pymethods]
+impl CadCellClip {
+    /// The cells of a text as spreadsheets copy it, with tabs between them
+    /// and a line for each row; None when it has none. They say nothing of
+    /// how they look.
+    #[staticmethod]
+    fn from_text(text: &str) -> Option<Self> {
+        CellClip::from_text(text).map(Self)
+    }
+
+    /// The cells as such a text; a number, as it was typed.
+    #[getter]
+    fn text(&self) -> String {
+        self.0.text()
+    }
+
+    /// How many rows and columns it has.
+    #[getter]
+    fn size(&self) -> (usize, usize) {
+        self.0.size()
+    }
+
+    /// The cells it takes pasted on `cells`: as many times as it fits there
+    /// exactly, down and across, or once from the first one.
+    fn over(&self, cells: [usize; 4]) -> (usize, usize, usize, usize) {
+        self.0.over(cells).into()
+    }
+
+    fn __repr__(&self) -> String {
+        let (rows, columns) = self.0.size();
+        format!("CadCellClip(rows={rows}, columns={columns})")
+    }
+}
+
+/// A typed text by its paragraphs, those of its lists with their level and
+/// their mark (ADR 0069 D5): a tab for each level, the mark and a tab.
+#[pyclass(frozen, eq, skip_from_py_object, module = "arqstudiocad._core")]
+#[derive(Clone, PartialEq)]
+pub struct CadTextList(TextList);
+
+#[pymethods]
+impl CadTextList {
+    #[new]
+    fn new(text: &str) -> Self {
+        Self(TextList::read(text))
+    }
+
+    /// The text again.
+    #[getter]
+    fn text(&self) -> String {
+        self.0.text()
+    }
+
+    /// Each paragraph's level, from 0, its mark, empty with none, and what
+    /// it says.
+    #[getter]
+    fn items(&self) -> Vec<(usize, String, String)> {
+        let items = self.0.items().iter().cloned();
+        items.map(|i| (i.level, i.mark, i.body)).collect()
+    }
+
+    /// The first number of its first level; None with none.
+    #[getter]
+    fn start(&self) -> Option<u32> {
+        self.0.start()
+    }
+
+    /// The mark of its last item of the first level with a number.
+    #[getter]
+    fn last_number(&self) -> Option<&str> {
+        self.0.last_number()
+    }
+
+    /// With the paragraphs `at` marked: "•" and other bullets, or a first
+    /// number such as "1." or "a)"; None takes their marks off.
+    #[pyo3(signature = (at, mark))]
+    fn marked(&self, at: Vec<usize>, mark: Option<&str>) -> PyResult<Self> {
+        if let Some(mark) = mark.filter(|mark| !TextList::is_mark(mark)) {
+            return Err(PyValueError::new_err(format!(
+                "{mark:?} is not a list's mark"
+            )));
+        }
+        let mut list = self.0.clone();
+        list.set(&at, mark);
+        Ok(Self(list))
+    }
+
+    /// With the paragraphs `at` a level deeper, or back.
+    fn moved(&self, at: Vec<usize>, deeper: bool) -> Self {
+        let mut list = self.0.clone();
+        list.relevel(&at, deeper);
+        Self(list)
+    }
+
+    /// With its numbers one after another, the first one `start` if given.
+    #[pyo3(signature = (start = None))]
+    fn numbered(&self, start: Option<u32>) -> Self {
+        let mut list = self.0.clone();
+        list.renumber(start);
+        Self(list)
+    }
+
+    /// The number's mark after `mark`; None for one that does not count.
+    #[staticmethod]
+    fn next_mark(mark: &str) -> Option<String> {
+        TextList::after(mark)
+    }
+
+    fn __repr__(&self) -> String {
+        format!("CadTextList({:?})", self.0.text())
+    }
+}
+
+/// What a table's cells add up to (ADR 0069 D5).
+#[pyclass(frozen, eq, skip_from_py_object, module = "arqstudiocad._core")]
+#[derive(Clone, PartialEq)]
+pub struct CadCellSums(pub CellSums);
+
+#[pymethods]
+impl CadCellSums {
+    /// How many cells hold something.
+    #[getter]
+    fn count(&self) -> usize {
+        self.0.count
+    }
+
+    /// How many hold a number.
+    #[getter]
+    fn numbers(&self) -> usize {
+        self.0.numbers
+    }
+
+    /// The numbers added up, shown as the first one is; empty with none.
+    #[getter]
+    fn sum(&self) -> &str {
+        &self.0.sum
+    }
+
+    /// Their average, shown so too.
+    #[getter]
+    fn average(&self) -> &str {
+        &self.0.average
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "CadCellSums(count={}, numbers={}, sum={:?}, average={:?})",
+            self.0.count, self.0.numbers, self.0.sum, self.0.average
+        )
+    }
+}
+
+/// How a table's cell shows a number (ADR 0069 D5).
+#[pyclass(frozen, eq, from_py_object, module = "arqstudiocad._core")]
+#[derive(Clone, PartialEq)]
+pub struct CadNumberFormat(pub NumberFormat);
+
+#[pymethods]
+impl CadNumberFormat {
+    /// `kind` is what it counts: "number", "currency", "percent" (0.5 is
+    /// 50 %), "distance", "area" or "volume"; `thousands` puts a comma every
+    /// three figures; `before` and `after` go round it, as "$ " and " m²".
+    #[new]
+    #[pyo3(signature = (kind = "number", decimals = 2, thousands = false, before = "", after = ""))]
+    fn new(kind: &str, decimals: u8, thousands: bool, before: &str, after: &str) -> PyResult<Self> {
+        let found = NumberKind::ALL.into_iter().find(|k| k.name() == kind);
+        Ok(Self(NumberFormat {
+            kind: found.ok_or_else(|| {
+                PyValueError::new_err(format!("there is no number format {kind:?}"))
+            })?,
+            decimals,
+            thousands,
+            before: before.to_owned(),
+            after: after.to_owned(),
+        }))
+    }
+
+    #[getter]
+    fn kind(&self) -> &'static str {
+        self.0.kind.name()
+    }
+
+    #[getter]
+    fn decimals(&self) -> u8 {
+        self.0.decimals
+    }
+
+    #[getter]
+    fn thousands(&self) -> bool {
+        self.0.thousands
+    }
+
+    #[getter]
+    fn before(&self) -> &str {
+        &self.0.before
+    }
+
+    #[getter]
+    fn after(&self) -> &str {
+        &self.0.after
+    }
+
+    fn __repr__(&self) -> String {
+        let NumberFormat {
+            kind,
+            decimals,
+            thousands,
+            before,
+            after,
+        } = &self.0;
+        format!(
+            "CadNumberFormat({:?}, {decimals}, {}, {before:?}, {after:?})",
+            kind.name(),
+            if *thousands { "True" } else { "False" }
+        )
     }
 }
 
@@ -1180,6 +1556,11 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<CadBlockInfo>()?;
     m.add_class::<CadLayerInfo>()?;
     m.add_class::<CadTableCell>()?;
+    m.add_class::<CadCellClip>()?;
+    m.add_class::<CadTextList>()?;
+    m.add_class::<CadCellSums>()?;
+    m.add_class::<CadCellsLook>()?;
+    m.add_class::<CadNumberFormat>()?;
     m.add_class::<CadTableGrid>()?;
     m.add_class::<CadText>()?;
     m.add_class::<CadDimension>()?;
