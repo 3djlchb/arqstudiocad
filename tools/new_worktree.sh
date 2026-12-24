@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A working copy of its own for one task (AGENTS.md, "Working copies"): a
+# A working copy of its own for one task (AGENTS.md, "Git"): a
 # sibling folder <repository>-<topic> on a new branch <kind>/<topic> taken
 # from origin/main, so agents working at once never switch each other's
 # branch. Run it from any folder of the repository.

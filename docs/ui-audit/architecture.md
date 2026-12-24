@@ -17,8 +17,8 @@ in [blocks.rs](../../crates/arq-document/src/blocks.rs), `BlockInfo` and
 
 This audit describes implementation, not a replacement architecture. Authority
 remains with [MASTER_PLAN](../MASTER_PLAN.md), [PROJECT_CHARTER](../PROJECT_CHARTER.md),
-the [technical contract](../architecture/technical-contract.md), accepted ADRs,
-and [AI_AGENT_WORKFLOW](../AI_AGENT_WORKFLOW.md). In particular, ADRs 0013,
+the [technical contract](../architecture/technical-contract.md) and accepted
+ADRs. In particular, ADRs 0013,
 0015 and 0016 govern the shell and interactions; ADR 0024 governs 3D;
 ADR 0025 remains Proposed. The [blocks design brief](../design/blocks-palette.md)
 is a target rather than a description of all current controls.
