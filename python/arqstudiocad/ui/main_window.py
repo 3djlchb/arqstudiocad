@@ -74,6 +74,7 @@ from arqstudiocad.core import (
     CadGridSnap,
     CadGrip,
     CadUnits,
+    CadValueList,
     LossyConversionError,
     OverwritesDamagedError,
 )
@@ -235,6 +236,9 @@ from arqstudiocad.ui.viewport_menus import (
     view_title,
 )
 from arqstudiocad.ui.workspace_switcher import WorkspaceSwitcher, budget_moved_setting
+from arqstudiocad.value_library import ValueLibrary
+from arqstudiocad.value_library import load as load_library
+from arqstudiocad.value_library import save as save_library
 from arqstudiocad.workspaces import (
     BLOCK_EDITOR,
     QUICK_ACCESS_TOOLBAR,
@@ -434,10 +438,13 @@ class MainWindow(QMainWindow):
         safe_mode: bool = False,
         sentinel: Sentinel | None = None,
         palettes_file: Path | None = None,
+        library_file: Path | None = None,
         interface_font: InterfaceFont | None = None,
     ) -> None:
         """``palettes_file``: where the user's custom palettes are kept;
         None keeps them for this session only (ADR 0058 D8).
+        ``library_file``: the same for their library of lists of values
+        (ADR 0060 D6), read when it is first shown.
         ``interface_font``: what sets the interface's font (ADR 0068); None
         leaves the system's."""
         super().__init__()
@@ -596,6 +603,8 @@ class MainWindow(QMainWindow):
         #: The user's own palettes (ADR 0058 D5 to D8): each a palette
         #: among the panels, its dock made once the theme is known.
         self.custom_palettes = CustomPalettes(self, palettes_file)
+        self._library_file = library_file
+        self._library: ValueLibrary | None = None
         # A palette's button toggles it and is pressed while it is open
         # (ADR 0025 D2), agreeing with its item in the View menu.
         self._palette_button("BLOCKSPALETTE", self.blocks_panel)
@@ -2080,9 +2089,12 @@ class MainWindow(QMainWindow):
             },
             settings_in_use(),
             document,
+            self._value_library().lists,
         )
         if choices is None:
             return True
+        if choices.library is not None:
+            self._keep_library(choices.library)
         if choices.value_lists is not None and document is not None:
             lists, changes = choices.value_lists
             try:
@@ -2120,6 +2132,30 @@ class MainWindow(QMainWindow):
             if mine != self.workspaces.toolbar_items(name, bar):
                 self.workspaces.set_toolbar_items(name, bar, mine)
         return True
+
+    def _value_library(self) -> ValueLibrary:
+        """The user's library of lists, as its file has it now: another
+        window of the application may have saved it. Kept for the session
+        without a file."""
+        if self._library is None or self._library_file is not None:
+            self._library = (
+                ValueLibrary() if self._library_file is None else load_library(self._library_file)
+            )
+        return self._library
+
+    def _keep_library(self, lists: Sequence[CadValueList]) -> None:
+        """Saves the library with ``lists``; says so when it cannot."""
+        library = self._library
+        assert library is not None  # the dialog showed it
+        library.lists = list(lists)
+        if self._library_file is None:
+            return
+        try:
+            save_library(library, self._library_file)
+        except OSError as error:
+            self.session.bus.publish(
+                CommandMessage(tr("Your library of lists was not saved: {reason}", reason=error))
+            )
 
     def show_drafting_settings(self, tab: str = "object_snap") -> bool:
         """DSETTINGS, or a snap menu's settings item: the window, modal, at

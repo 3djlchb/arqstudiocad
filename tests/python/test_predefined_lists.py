@@ -677,7 +677,7 @@ def test_ok_opens_the_lists_as_chosen_and_keeps_it(
     answer = {KEY: ListSettings(rows=12)}
 
     def ask(*args: object, **_named: object) -> Choices:
-        asked.append(args[-2:])
+        asked.append(args[-3:-1])
         discipline = args[1]
         return Choices(default_order(discipline), {}, lists=answer)  # type: ignore[arg-type]
 

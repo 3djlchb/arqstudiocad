@@ -2,7 +2,7 @@
 draft, the Custom Lists page of Interface Settings that edits it (LISTS),
 and the block data's fields that use them."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 import pytest
 from PySide6.QtCore import Qt
@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QTableWidgetItem,
+    QTreeWidgetItem,
 )
 from pytestqt.qtbot import QtBot
 from test_block_data_editors import rows_of
@@ -45,6 +46,9 @@ from arqstudiocad.ui.block_definition_dialog import BlockDefinitionDialog
 from arqstudiocad.ui.custom_lists_page import (
     CODE,
     DESCRIPTION,
+    DRAWING,
+    LIBRARY,
+    PARENT,
     TEXT,
     USES,
     CustomListsPage,
@@ -117,7 +121,9 @@ def test_the_lists_are_the_drawings_and_undone_whole(document: CadDocument) -> N
         required=True,
     )
     steps = len(document.undo_history)
-    document.set_value_lists([woods(), full], [("material", "CEDRO", "Pino")])
+    document.set_value_lists(
+        [woods(), full], [("SILLA", "material", "Pino"), ("BANCA", "material", "Pino")]
+    )
     made, other = document.value_lists
     assert (made.name, made.fields) == ("Acabados", ["model", "supplier"])
     assert (made.others, made.alphabetical, made.required) == (True, True, True)
@@ -140,7 +146,7 @@ def test_a_table_of_the_blocks_follows_a_value_renamed(document: CadDocument) ->
     table, _ = document.add_block_table((0, 0), CadBlockTable("Woods", columns, costless="with"))
     before = table_rows(document, table)
     assert ["MESA", "MDF"] in before
-    changes = document.set_value_lists(document.value_lists, [("material", "MDF", "Melamina")])
+    changes = document.set_value_lists(document.value_lists, [("MESA", "material", "Melamina")])
     assert table in changes.modified
     assert ["MESA", "Melamina"] in table_rows(document, table)
     document.undo()
@@ -182,7 +188,9 @@ def test_new_values_are_those_an_open_list_lacks() -> None:
     lists = {"model": shared, "supplier": shared, "material": woods()}
     data = CadBlockData(model="Kivik", supplier="KIVIK", material="Tela", type="Mesa")
     more = new_values(lists, data, CadBlockData())
-    assert more == [("Kivik", shared)], "once, and not a closed list's"
+    assert [(value.text, each) for value, each in more] == [("Kivik", shared)], (
+        "once, and not a closed list's"
+    )
     assert new_values(lists, data, CadBlockData(model="kivik", supplier="kivik")) == []
     assert new_values(lists, CadBlockData(model="IKEA"), CadBlockData()) == []
     other = CadValueList("Otra", values("A"), id="8")
@@ -214,10 +222,10 @@ def test_a_new_list_takes_the_drawings_values_as_a_field_uses_it(document: CadDo
     assert [each.text for each in made.values] == ["Cedro", "MDF", "Tela"], "each once, sorted"
     draft.assign(made, "model", True)
     assert len(made.values) == 3, "only an empty list is filled"
-    assert draft.outside(made) == [("Kivik", 1)]
+    assert [(value.text, uses) for value, uses in draft.outside(made)] == [("Kivik", 1)]
     draft.add_outside(made)
     assert made.values[-1].text == "Kivik" and draft.outside(made) == []
-    assert draft.uses(made, "CEDRO") == 2
+    assert draft.uses(made, CadListValue("CEDRO")) == 2
     # Another list takes the field.
     other = draft.drafts[1]
     draft.assign(other, "material", True)
@@ -236,7 +244,11 @@ def test_the_blocks_values_follow_the_draft_and_are_changed_once(document: CadDo
     draft.edit_value(made, 1, text="MDF")
     draft.edit_value(made, 0, text=" Cedro ")
     assert [each.text for each in made.values] == ["Cedro", "MDF", "Acero"]
-    assert sorted(draft.changes()) == [("material", "Cedro", "MDF"), ("material", "MDF", "Cedro")]
+    assert draft.changes() == [
+        ("BANCA", "material", "MDF"),
+        ("MESA", "material", "Cedro"),
+        ("SILLA", "material", "MDF"),
+    ]
     draft.edit_value(made, 0, code=" C1 ", description="Madera")
     assert (made.values[0].code, made.values[0].description) == ("C1", "Madera")
     assert made.values[0].text == "Cedro"
@@ -252,25 +264,27 @@ def test_the_blocks_values_follow_the_draft_and_are_changed_once(document: CadDo
     again.edit_value(again.drafts[0], 0, text="Cedro")
     assert not again.changed
     again.edit_value(again.drafts[0], 1, text="mdf")
-    assert again.changes() == [("material", "MDF", "mdf")], "its own name, spelled anew"
+    assert again.changes() == [("BANCA", "material", "mdf"), ("SILLA", "material", "mdf")], (
+        "its own name, spelled anew"
+    )
     again.edit_value(again.drafts[0], 1, text="Z")
     again.remove_value(again.drafts[0], 1)
     again.add_value(again.drafts[0], "MDF", 1)
     assert again.lists() == document.value_lists and again.changed, "the blocks do change"
 
 
-def test_a_removed_value_is_replaced_emptied_or_left(document: CadDocument) -> None:
+def test_a_removed_value_is_replaced_or_emptied(document: CadDocument) -> None:
     document.set_value_lists([woods()])
     draft = ListsDraft(document)
     (made,) = draft.drafts
     draft.remove_value(made, 1, "Acero")
-    assert draft.changes() == [("material", "Cedro", "Acero")]
+    assert draft.changes() == [("BANCA", "material", "Acero"), ("SILLA", "material", "Acero")]
     draft.remove_value(made, 1, "")
-    assert draft.changes() == [("material", "Cedro", "")], "the last word counts"
-    draft.remove_value(made, 0)
-    assert made.values == [] and len(draft.changes()) == 1, "left as they are"
+    assert draft.changes() == [("BANCA", "material", ""), ("SILLA", "material", "")], (
+        "the last word counts"
+    )
     draft.delete(made)
-    assert draft.lists() == []
+    assert draft.lists() == [] and len(draft.changes()) == 2, "the blocks keep theirs"
 
 
 def test_values_move_and_lists_are_copied_without_their_fields(document: CadDocument) -> None:
@@ -297,8 +311,13 @@ def test_values_move_and_lists_are_copied_without_their_fields(document: CadDocu
 # The page
 
 
-def shown(qtbot: QtBot, document: CadDocument | None, field: str = "") -> CustomListsPage:
-    page = CustomListsPage(document, field)
+def shown(
+    qtbot: QtBot,
+    document: CadDocument | None,
+    field: str = "",
+    library: Sequence[CadValueList] = (),
+) -> CustomListsPage:
+    page = CustomListsPage(document, field, library)
     qtbot.addWidget(page)
     page.resize(1100, 600)
     page.show()
@@ -308,21 +327,34 @@ def shown(qtbot: QtBot, document: CadDocument | None, field: str = "") -> Custom
 def table(page: CustomListsPage) -> list[list[str]]:
     rows = []
     for row in range(page.values.rowCount()):
-        cells = [page.values.item(row, column) for column in range(4)]
+        cells = [page.values.item(row, column) for column in range(5) if column != PARENT]
         rows.append([cell.text() if cell is not None else "" for cell in cells])
     return rows
+
+
+def rows_in(page: CustomListsPage, place: str) -> list[QTreeWidgetItem]:
+    above = page.places[place]
+    rows = [above.child(at) for at in range(above.childCount())]
+    return [row for row in rows if row is not None]
+
+
+def listed(page: CustomListsPage) -> tuple[list[str], list[str]]:
+    """The names of the lists shown: the drawing's, and the library's."""
+    drawing, library = (
+        [row.text(0) for row in rows_in(page, place)] for place in (DRAWING, LIBRARY)
+    )
+    return drawing, library
+
+
+def pick(page: CustomListsPage, name: str, place: str = DRAWING) -> None:
+    """Clicks list ``name`` of ``place``."""
+    page.lists.setCurrentItem(next(row for row in rows_in(page, place) if row.text(0) == name))
 
 
 def cell(page: CustomListsPage, row: int, column: int) -> QTableWidgetItem:
     found = page.values.item(row, column)
     assert found is not None
     return found
-
-
-def test_without_a_drawing_the_page_says_so(qtbot: QtBot) -> None:
-    page = shown(qtbot, None)
-    assert page.nothing.text().startswith("Open a drawing")
-    assert page.value_lists() is None
 
 
 def test_a_list_is_made_and_used_from_the_page(qtbot: QtBot, document: CadDocument) -> None:
@@ -333,8 +365,7 @@ def test_a_list_is_made_and_used_from_the_page(qtbot: QtBot, document: CadDocume
     assert page.chosen is not None and page.settings.isEnabled()
     page.name.setText("Maderas")
     QTest.keyClick(page.name, Qt.Key.Key_Return)
-    listed = page.lists.item(0, 0)
-    assert listed is not None and listed.text() == "Maderas"
+    assert listed(page) == (["Maderas"], [])
     page.fields["material"].click()
     assert table(page) == [["Cedro", "", "", "2"], ["MDF", "", "", "1"], ["Tela", "", "", "1"]]
     page.choices["required"].buttons[True].click()
@@ -349,7 +380,7 @@ def test_a_list_is_made_and_used_from_the_page(qtbot: QtBot, document: CadDocume
     assert (made.name, made.fields) == ("Maderas", ["material"])
     assert made.required and made.others and made.alphabetical
     assert (made.values[0].code, made.values[0].description) == ("C1", "Madera")
-    assert changes == [("material", "MDF", "MDF hidrófugo")]
+    assert changes == [("MESA", "material", "MDF hidrófugo")]
     assert document.value_lists == [], "nothing written here"
 
 
@@ -360,18 +391,18 @@ def test_the_page_opens_at_the_fields_list_and_says_who_has_a_field(
     document.set_value_lists([woods(), models])
     page = shown(qtbot, document, "model")
     assert page.chosen is not None and page.chosen.name == "Zócalos"
-    assert page.lists.currentRow() == 1
+    assert [row.text(0) for row in page.lists.selectedItems()] == ["Zócalos"]
     assert page.fields["model"].isChecked() and not page.fields["material"].isChecked()
     assert page.fields["material"].text() == "Material · Materiales"
     assert page.fields["category"].text() == "Category"
     assert page.value_lists() is None, "nothing changed yet"
-    page.lists.selectRow(0)
+    pick(page, "Materiales")
     assert page.chosen.name == "Materiales" and table(page)[0] == ["MDF", "", "", "1"]
     assert page.fields["material"].text() == "Material"
     # Its field taken from the other.
     page.fields["model"].click()
     assert page.fields["model"].isChecked()
-    assert [each.fields for each in page.draft.drafts] == [["material", "model"], []]  # type: ignore[union-attr]
+    assert [each.fields for each in page.draft.drafts] == [["material", "model"], []]
     assert shown(qtbot, document).chosen is not None, "without a field, the first"
     assert shown(qtbot, document, "type").chosen is not None
 
@@ -463,10 +494,8 @@ def test_a_value_in_use_leaves_once_replaced(
     page.remove_button.click()
     assert asked[-1] == ["(none)"]
     answered = page.value_lists()
-    assert answered is not None and sorted(answered[1]) == [
-        ("material", "Cedro", ""),
-        ("material", "MDF", ""),
-    ]
+    assert answered is not None
+    assert answered[1] == [(name, "material", "") for name in ("BANCA", "MESA", "SILLA")]
 
 
 def test_a_required_lists_values_are_not_emptied(qtbot: QtBot) -> None:
@@ -483,7 +512,7 @@ def test_lists_are_copied_and_deleted(qtbot: QtBot, document: CadDocument) -> No
     page.delete_button.click()
     assert page.chosen.name == "Materiales"
     page.delete_button.click()
-    assert page.chosen is None and page.lists.rowCount() == 0
+    assert page.chosen is None and listed(page) == ([], [])
     assert page.value_lists() == ([], [])
 
 
@@ -673,7 +702,7 @@ def test_a_button_opens_the_lists_and_the_fields_follow(
         if field == "type":
             return False
         made = CadValueList("Materiales", values("Tablero", "Cedro"), ["material"])
-        document.set_value_lists([made], [("material", "MDF", "Tablero")])
+        document.set_value_lists([made], [("MESA", "material", "Tablero")])
         return True
 
     dialog = dialog_of(qtbot, document, "MESA", open_lists)
