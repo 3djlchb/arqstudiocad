@@ -161,6 +161,44 @@ def test_the_grain_stops_at_the_knots(name: str, knot: tuple[float, float, float
     assert set(ends.values()) == {2}
 
 
+def crosses(a: Segment, b: Segment) -> bool:
+    """Whether they cross, more than just touching."""
+
+    def side(p: tuple[float, float], line: Segment) -> float:
+        (x, y), (u, v) = line
+        return ((u - x) * (p[1] - y) - (v - y) * (p[0] - x)) / math.dist(*line)
+
+    return (
+        side(a[0], b) * side(a[1], b) < -1e-6
+        and side(b[0], a) * side(b[1], a) < -1e-6
+        and min(map(abs, (side(a[0], b), side(a[1], b), side(b[0], a), side(b[1], a)))) > 1e-6
+    )
+
+
+@pytest.mark.parametrize(("name", "ends"), [("FENCE-CHAIN", 0), ("FENCE-CHAIN-LIGHT", 4)])
+def test_a_wire_behind_another_is_hidden(name: str, ends: int) -> None:
+    [pattern] = [p for p in bundled_patterns() if p.name == name]
+    found = strokes(pattern.lines, [square(0, -45, 90)])
+    assert found and len(found) > 25
+    assert not [(a, b) for i, a in enumerate(found) for b in found[:i] if crosses(a, b)]
+    # Around one hook, the ends that touch nothing: a wire drawn with its two
+    # sides ends on the one in front, one drawn as a line stops short of it.
+    near = [p for stroke in found for p in stroke if math.dist(p, (36, 0)) < 12]
+    assert near
+    loose = [p for p in near if sum(covered(p, [stroke]) for stroke in found) == 1]
+    assert len(loose) == ends
+
+
+def test_the_insulation_is_one_band() -> None:
+    [pattern] = [p for p in bundled_patterns() if p.name == "INSULATION-SOFT"]
+    found = strokes(pattern.lines, [square(-1, 0.5, 29)])
+    assert found
+    band = [s for s in found if s[0][1] != s[1][1] or 1 <= s[0][1] < 29]
+    ends = Counter((round(p[0], 4), round(p[1], 4)) for stroke in band for p in stroke)
+    # Each piece goes on in the next, but at the sides of the square.
+    assert {p for p, n in ends.items() if n != 2 and -0.9 < p[0] < 27.9} == set()
+
+
 def test_a_line_keeps_only_the_points_it_needs(tool: ModuleType) -> None:
     line = [(0, 0), (1, 0.1), (2, 0), (3, 2), (4, 4.1), (5, 6)]
     assert tool.straightened(line, 0.2) == [(0, 0), (2, 0), (5, 6)]
@@ -303,7 +341,7 @@ def test_every_pattern_turns_by_any_angle(degrees: float) -> None:
     for pattern in bundled_patterns():
         # A circle, the same once turned; of a radius at which nothing of a
         # pattern lies just on its edge.
-        small = max(abs(line.across) for line in pattern.lines) < 40
+        small = max(abs(line.across) for line in pattern.lines) < 45
         radius = 30.3703701 if small else 708.641969
         circle = [[(radius, 0, 1.0), (-radius, 0, 1.0)]]
         straight = strokes(pattern.lines, circle)

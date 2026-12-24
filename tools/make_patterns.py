@@ -83,11 +83,20 @@ class Tile:
         self._segments += [(p, p) for p in points]
         return self
 
-    def arc(self, center: Point, radius: float, start: float, end: float, pieces: int = 8) -> Tile:
+    def arc(
+        self,
+        center: Point,
+        radius: float,
+        start: float,
+        end: float,
+        pieces: int = 8,
+        steps: int = STEPS,
+    ) -> Tile:
         """An arc between two angles in degrees, as short strokes."""
         turn = [math.radians(start + (end - start) * i / pieces) for i in range(pieces + 1)]
         return self.loose(
-            *((center[0] + radius * math.cos(a), center[1] + radius * math.sin(a)) for a in turn)
+            *((center[0] + radius * math.cos(a), center[1] + radius * math.sin(a)) for a in turn),
+            steps=steps,
         )
 
     def lines(self) -> list[PatternLine]:
@@ -537,6 +546,121 @@ def boards() -> Tile:
     return tile
 
 
+def loose_earth() -> Tile:
+    """Short strokes every way, stones and grains."""
+    tile = Tile(30, 30)
+    chance = random.Random(11)
+    places = scattered(tile, 64, 3, 8)
+    for center in places[:9]:
+        tile.loose(*pebble(chance, center, 1.15, 5), steps=2 * STEPS)
+    for x, y in places[9:34]:
+        way = math.radians(chance.choice((0, 30, 60, 90, 120, 150)) + chance.uniform(-8, 8))
+        along, up = 1.25 * math.cos(way), 1.25 * math.sin(way)
+        tile.loose((x - along, y - up), (x + along, y + up), steps=2 * STEPS)
+    return tile.dots(tile.snapped(p) for p in places[34:])
+
+
+def beam_end() -> Tile:
+    """The end of a square beam with the heart of its log, rings and cracks."""
+    tile = Tile(40, 40)
+    tile.line((0, 0), (40, 0)).line((0, 0), (0, 40))
+    chance = random.Random(3)
+    x, y = 18.5, 21
+    radius = 1.2
+    while radius < 29:
+        sides = int(max(10, min(56, 3.4 * radius)))
+        run: list[Point] = []
+        for i in range(sides + 2):
+            # The last one is outside: it ends the run.
+            turn = math.tau * (i % sides) / sides
+            wave = 1 + 0.022 * math.sin(2 * turn + 0.8) + 0.0132 * math.sin(3 * turn + 1.6)
+            p = (x + radius * wave * math.cos(turn), y + 0.95 * radius * wave * math.sin(turn))
+            if i <= sides and 0.4 < p[0] < 39.6 and 0.4 < p[1] < 39.6:
+                run.append(p)
+                continue
+            half = len(run) // 2
+            for part in (run[: half + 1], run[half:]):
+                if len(part) > 1:
+                    tile.loose(*straightened(part, 0.1), steps=6 * STEPS)
+            run = []
+        radius += chance.choice((2, 2.5, 3.1, 3.6))
+    for degrees, start, end in (
+        (20, 3, 15),
+        (105, 4, 13),
+        (165, 2.5, 11),
+        (238, 3, 16),
+        (310, 5, 12),
+    ):
+        way = math.radians(degrees)
+        tile.loose(
+            *(
+                (x + out * math.cos(a), y + out * math.sin(a))
+                for out, a in ((start, way), ((start + end) / 2, way + 0.05), (end, way))
+            ),
+            steps=2 * STEPS,
+        )
+    return tile
+
+
+class WireLine(NamedTuple):
+    """A line along a wire of a chain-link fence, at the hook of a wire with
+    the one on its right, which is at (36, 0). Straight on, its two strands
+    would meet at ``corner``; the other wire hides it between ``hidden``
+    below the hook."""
+
+    corner: float
+    radius: float
+    pieces: int
+    hidden: tuple[float, float]
+
+
+#: The two sides of the wire, 3.5 thick, and the line along its middle.
+WIRE_SIDES = (
+    WireLine(43, 3.5 + 1.25 * math.sqrt(2), 6, (4.5, 7)),
+    WireLine(38, 3.5 - 1.25 * math.sqrt(2), 4, (2, 4.5)),
+)
+WIRE_MIDDLE = (WireLine(40.5, 3.5, 6, (3, 6)),)
+
+
+def chain_link(wire: tuple[WireLine, ...]) -> Tile:
+    """Wires that zigzag at 45 degrees, 50 apart, each hooked to the next: in
+    front of it above the hook, behind it below. The wire on the right of a
+    hook is the one on the left, half a turn around it."""
+    tile = Tile(72, 90)
+
+    def near(value: float) -> float:
+        return round(4 * value) / 4
+
+    hooks = ((36, 0), (0, 45))
+    for side in wire:
+        # The side of the wire outside a bend is the one inside the next.
+        [other] = [line for line in wire if line.corner == 81 - side.corner]
+        bend, far_bend = (near(line.radius / math.sqrt(2)) for line in (side, other))
+        middle = 40.5 - 3.5 * math.sqrt(2)
+        hook = [(side.corner - bend, bend)]
+        for i in range(1, side.pieces):
+            turn = math.pi / 4 - math.pi / 2 * i / side.pieces
+            hook.append(
+                (near(middle + side.radius * math.cos(turn)), near(side.radius * math.sin(turn)))
+            )
+        hook += [
+            (side.corner - bend, -bend),
+            (side.corner - side.hidden[0], -side.hidden[0]),
+        ]
+        for x, y in hooks:
+            for way in (1, -1):
+                tile.line(*((x + way * (a - 36), y + way * b) for a, b in hook))
+            # The strand in front, whole, to the hook above on the left; and
+            # the one behind, to the hook below, hidden at both ends.
+            left = x - other.corner
+            tile.line((x + side.corner - 36 - bend, y + bend), (left + far_bend, y + 45 - far_bend))
+            tile.line(
+                (x + side.corner - 36 - side.hidden[1], y - side.hidden[1]),
+                (left + other.hidden[1], y - 45 + other.hidden[1]),
+            )
+    return tile
+
+
 def masonry() -> Iterable[tuple[str, str, list[PatternLine]]]:
     # A brick of 240 by 60 with joints of 10.
     yield "BRICK-RUNNING", "Brick, half bond, 240x60", coursed(250, 70, 125, 2).lines()
@@ -701,6 +825,12 @@ def roofs() -> Iterable[tuple[str, str, list[PatternLine]]]:
     yield "SIDING", "Overlapped boards on a wall", [rows(0, 180), rows(0, 180, at=(0, 15))]
     yield "WOOD-KNOTS", "Wood with its grain and knots", wood().lines()
     yield "FENCE-MESH", "Wire fence", [rows(45, 50), rows(135, 50)]
+    yield "FENCE-CHAIN", "Chain-link fence, 50 mesh", chain_link(WIRE_SIDES).lines()
+    yield (
+        "FENCE-CHAIN-LIGHT",
+        "Chain-link fence, 50 mesh, each wire a line",
+        (chain_link(WIRE_MIDDLE).lines()),
+    )
     thatch = Tile(240, 180)
     chance = random.Random(12)
     for top in scattered(thatch, 34, 20, 12):
@@ -761,9 +891,7 @@ def materials() -> Iterable[tuple[str, str, list[PatternLine]]]:
                 else:
                     earth.line((x + 0.25, y + k), (x + 4.75, y + k))
     yield "GROUND", "Natural ground", earth.lines()
-    fill = Tile(24, 16)
-    fill.line((0, 2), (7, 2)).line((13, 6), (19, 6)).line((3, 10), (8, 10)).line((14, 14), (22, 14))
-    yield "GROUND-FILL", "Filled ground", fill.dots(scattered(fill, 9, 4.2, 6)).lines()
+    yield "GROUND-FILL", "Filled ground", loose_earth().lines()
     tile = Tile(36, 27)
     for stone in uneven_courses(tile, 3, 3, 0.75, 9):
         tile.loose(*stone, stone[0])
@@ -777,21 +905,15 @@ def materials() -> Iterable[tuple[str, str, list[PatternLine]]]:
             )
         )
     yield "WOOD-GRAIN", "Wood, along the grain", grain.lines()
-    end = Tile(40, 20)
-    end.line((0, 0), (40, 0)).line((0, 0), (0, 20))
-    for radius in (13, 17, 21, 25):
-        # From the lower side of the board, or from its ends, to the other.
-        to_side = math.degrees(math.asin(min(1.0, 20 / radius)))
-        spread = min(math.degrees(math.acos(8 / radius)), to_side)
-        end.arc((20, -8), radius, 90 - spread, 90 + spread, 8)
-    yield "WOOD-END", "Wood, across the grain", end.lines()
+    yield "WOOD-END", "Wood, across the grain", beam_end().lines()
     plywood = Tile(6, 6)
     plywood.line((0, 0), (6, 0)).line((0, 3), (6, 3))
     plywood.line((0, 0), (3, 3)).line((3, 0), (6, 3))
     yield "PLYWOOD", "Plywood", plywood.lines()
-    batt = Tile(16, 40)
-    batt.line((0, 8), (0, 32)).line((8, 8), (8, 32))
-    batt.arc((4, 32), 4, 0, 180).arc((12, 8), 4, 180, 360)
+    batt = Tile(12, 30)
+    batt.line((0, 0), (12, 0)).line((0, 4), (0, 26)).line((6, 4), (6, 26))
+    # On this grid the curves start just where the straight pieces end.
+    batt.arc((3, 26), 3, 180, 0, 12, steps=5 * STEPS).arc((9, 4), 3, 180, 360, 12, steps=5 * STEPS)
     yield "INSULATION-SOFT", "Soft insulation", batt.lines()
     rigid = Tile(12, 6)
     rigid.line((0, 0), (12, 0)).line((0, 0), (6, 6), (12, 0))
