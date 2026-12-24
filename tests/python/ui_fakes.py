@@ -103,6 +103,8 @@ class QuietUi:
     block_dialog_shown: list[BlockDefinitionState] = field(default_factory=list)
     #: Whether to redefine a block whose name is in use.
     redefine_answer: bool = True
+    #: Whether to add to the drawing's lists the values they lack.
+    add_to_lists: bool = False
     #: The Rename dialog's answers, in turn: the block and its new name
     #: (None: cancelled); the blocks it was opened on.
     rename_answers: list[tuple[str, str] | None] = field(default_factory=list)
@@ -264,6 +266,10 @@ class QuietUi:
     ) -> CadBlockData | None:
         self.block_data_shown.append(name)
         return self.block_data_answer
+
+    def ask_add_to_lists(self, values: Sequence[tuple[str, str]]) -> bool:
+        self.asked.append(f"add {' '.join(f'{text}>{name}' for text, name in values)}")
+        return self.add_to_lists
 
     def ask_clear_block_data(self, name: str) -> bool:
         self.asked.append(f"clear data {name}")

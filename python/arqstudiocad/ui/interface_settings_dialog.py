@@ -22,7 +22,11 @@ moved, a separator put in, or reset, with a preview. No toolbar is created.
 Its fourth page, Predefined Lists (ADR 0060 D5), says how each dropdown of
 the application opens (``predefined_lists_page``).
 
-OK gives the choices; Cancel leaves the interface as it was.
+Its fifth page, Custom Lists (ADR 0060 D6), makes the user's own lists of
+values, kept in the drawing (``custom_lists_page``).
+
+OK gives the choices; Cancel leaves the interface and the drawing as they
+were.
 """
 
 from collections.abc import Mapping, Sequence
@@ -58,10 +62,11 @@ from PySide6.QtWidgets import (
 
 from arqstudiocad.commands import CommandRegistry
 from arqstudiocad.commands.aliases import AliasRow, AliasSettings
-from arqstudiocad.core import CadDocument
+from arqstudiocad.core import CadDocument, CadValueList
 from arqstudiocad.i18n import current_language, fold_name, language_name, tr
 from arqstudiocad.ui.app_style import Dropdown
 from arqstudiocad.ui.command_icons import SMALL_ICON
+from arqstudiocad.ui.custom_lists_page import CustomListsPage
 from arqstudiocad.ui.list_settings import ListSettings
 from arqstudiocad.ui.predefined_lists_page import PredefinedListsPage
 from arqstudiocad.workspaces import (
@@ -87,6 +92,8 @@ RIBBON_TABS_PAGE = "ribbon_tabs"
 ALIASES_PAGE = "aliases"
 TOOLBARS_PAGE = "toolbars"
 LISTS_PAGE = "predefined_lists"
+#: LISTS's; ``custom_lists:material`` shows the list that field uses.
+CUSTOM_LISTS_PAGE = "custom_lists"
 
 #: The command whose icon a ribbon control shows here: the controls have
 #: none of their own.
@@ -140,6 +147,11 @@ class Choices:
     #: How each dropdown opens, those as the defaults left out; None when
     #: the page was not shown.
     lists: Mapping[str, ListSettings] | None = field(default=None)
+    #: The drawing's own lists of values and the values its blocks change,
+    #: as ``CadDocument.set_value_lists`` takes them; None when they stay.
+    value_lists: tuple[Sequence[CadValueList], Sequence[tuple[str, str, str]]] | None = field(
+        default=None
+    )
 
 
 class RibbonTabsPage(QWidget):
@@ -1195,8 +1207,9 @@ class InterfaceSettingsDialog(QDialog):
         """``registry``: the commands whose aliases the Command Aliases page
         edits; ``toolbars``: each toolbar's buttons now, which the Toolbars
         page edits; ``lists``: how the dropdowns open now, which the
-        Predefined Lists page edits, showing ``document``'s rows. Without
-        one, its page is not shown."""
+        Predefined Lists page edits, showing ``document``'s rows; its own
+        lists are the Custom Lists page's. Without one, its page is not
+        shown."""
         super().__init__(parent)
         self.setObjectName("interface_settings_dialog")
         self.setWindowTitle(tr("Interface Settings"))
@@ -1219,6 +1232,15 @@ class InterfaceSettingsDialog(QDialog):
             self.lists = PredefinedListsPage(lists, document)
             self.pages.addTab(self.lists, tr("Predefined Lists"))
             names.append(LISTS_PAGE)
+        page, _, listed = page.partition(":")
+        self.custom_lists: CustomListsPage | None = None
+        if lists is not None:
+            self.custom_lists = CustomListsPage(document, listed)
+            self.pages.addTab(self.custom_lists, tr("Custom Lists"))
+            names.append(CUSTOM_LISTS_PAGE)
+            self.custom_lists.predefined_asked.connect(
+                lambda: self.pages.setCurrentIndex(names.index(LISTS_PAGE))
+            )
         if page in names:
             self.pages.setCurrentIndex(names.index(page))
         buttons = QDialogButtonBox(
@@ -1236,7 +1258,8 @@ class InterfaceSettingsDialog(QDialog):
         aliases = self.aliases.settings() if self.aliases is not None else None
         toolbars = self.toolbars.toolbars() if self.toolbars is not None else None
         lists = self.lists.settings() if self.lists is not None else None
-        return Choices(chosen.order, chosen.arrangements, aliases, toolbars, lists)
+        custom = self.custom_lists.value_lists() if self.custom_lists is not None else None
+        return Choices(chosen.order, chosen.arrangements, aliases, toolbars, lists, custom)
 
 
 def ask_interface_settings(

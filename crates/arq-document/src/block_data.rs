@@ -26,7 +26,7 @@ const VERSION_CODE: i32 = 70;
 const NAME_CODE: i32 = 1;
 const VALUE_CODE: i32 = 300;
 /// The longest text a field holds, in characters.
-const MAX_TEXT: usize = 255;
+pub(crate) const MAX_TEXT: usize = 255;
 /// The most decimals a currency has.
 const MAX_DECIMALS: u8 = 4;
 
@@ -135,6 +135,39 @@ impl BlockData {
             ("material", &self.material),
             ("supplier", &self.supplier),
         ]
+    }
+
+    /// The fields that may take their values from a list of the user's
+    /// (ADR 0060 D6), by the names they are kept by.
+    pub const LISTED: [&str; 6] = [
+        "category",
+        "subcategory",
+        "type",
+        "model",
+        "material",
+        "supplier",
+    ];
+
+    /// The texts of [`LISTED`](Self::LISTED), to change.
+    pub(crate) fn listed_mut(&mut self) -> [(&'static str, &mut String); 6] {
+        let [category, subcategory, kind, model, material, supplier] = Self::LISTED;
+        [
+            (category, &mut self.category),
+            (subcategory, &mut self.subcategory),
+            (kind, &mut self.kind),
+            (model, &mut self.model),
+            (material, &mut self.material),
+            (supplier, &mut self.supplier),
+        ]
+    }
+
+    /// Whether it holds nothing but, perhaps, its code.
+    pub(crate) fn is_only_code(&self) -> bool {
+        Self {
+            code: String::new(),
+            ..self.clone()
+        }
+        .is_empty()
     }
 
     /// Whether it holds nothing.
@@ -299,7 +332,8 @@ impl Document {
     /// Sets block `name`'s data, found ignoring case; empty data removes
     /// it. The texts are one line of at most 255 characters; a code is no
     /// other block's (one the block already had stays, as another program
-    /// may have repeated it); a cost is in an active currency of the
+    /// may have repeated it); a field's value is as its list allows
+    /// ([`value_lists`](Self::value_lists)); a cost is in an active currency of the
     /// register, with its decimals. Returns the block's name as the drawing
     /// spells it.
     pub fn set_block_data(&mut self, name: &str, data: &BlockData) -> DocumentResult<String> {
@@ -308,7 +342,7 @@ impl Document {
             check_text(field, text)?;
         }
         let had = self.block_data(&block).ok().flatten().unwrap_or_default();
-        if !same_code(&had.code, &data.code)
+        if !same_text(&had.code, &data.code)
             && let Some(owner) = self.code_owner(&data.code, &block)
         {
             return Err(DocumentError::InvalidBlockData(format!(
@@ -334,6 +368,7 @@ impl Document {
                 )));
             }
         }
+        let data = &self.listed(data, &had)?;
         // Unchanged: nothing to write. Data that does not read is replaced,
         // even by empty data, which clears it.
         if self
@@ -356,7 +391,7 @@ impl Document {
         }
         self.blocks_data()
             .into_iter()
-            .find(|(name, data)| !name.eq_ignore_ascii_case(but) && same_code(&data.code, code))
+            .find(|(name, data)| !name.eq_ignore_ascii_case(but) && same_text(&data.code, code))
             .map(|(name, _)| name)
     }
 
@@ -649,8 +684,8 @@ impl Document {
     }
 }
 
-/// Whether two codes are one, ignoring case and the spaces around them.
-fn same_code(a: &str, b: &str) -> bool {
+/// Whether two codes or values are one, ignoring case and the spaces around them.
+pub(crate) fn same_text(a: &str, b: &str) -> bool {
     a.trim().to_lowercase() == b.trim().to_lowercase()
 }
 
@@ -658,7 +693,7 @@ fn unreadable(what: String) -> DocumentError {
     DocumentError::InvalidBlockData(format!("{what} could not be read"))
 }
 
-fn check_text(field: &str, text: &str) -> DocumentResult<()> {
+pub(crate) fn check_text(field: &str, text: &str) -> DocumentResult<()> {
     if text.chars().any(char::is_control) || text.chars().count() > MAX_TEXT {
         return Err(DocumentError::InvalidBlockData(format!(
             "the {field} is one line of at most {MAX_TEXT} characters"

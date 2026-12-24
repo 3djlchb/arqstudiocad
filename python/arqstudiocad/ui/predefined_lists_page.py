@@ -67,20 +67,20 @@ _NAME, _HOLDS, _ROWS, _BAR, _SEARCH = range(5)
 CONTROL_WIDTH = 190
 
 #: A button that stays pressed while its choice holds.
-_CHOICE_SHEET = """
+CHOICE_SHEET = """
 QPushButton { padding: 3px 10px; border: 1px solid palette(placeholder-text); border-radius: 4px; }
 QPushButton:hover, QPushButton:focus { border-color: palette(highlight); }
 QPushButton:checked { background: palette(highlight); color: palette(highlighted-text);
     border-color: palette(highlight); }
 """
 #: The dark theme's boxes were as dark as the rows.
-_BOX_SHEET = """
+BOX_SHEET = """
 QTreeView::indicator:unchecked { border: 1px solid palette(placeholder-text);
     border-radius: 2px; }
 """
 
 
-class _Choices(QWidget):
+class SettingChoices(QWidget):
     """One setting: its title, its choices side by side, and what it does."""
 
     def __init__(
@@ -101,7 +101,7 @@ class _Choices(QWidget):
         for name, value in choices:
             button = QPushButton(name)
             button.setCheckable(True)
-            button.setStyleSheet(_CHOICE_SHEET)
+            button.setStyleSheet(CHOICE_SHEET)
             button.setAutoDefault(False)
             button.clicked.connect(lambda _checked, value=value: chosen(value))
             self.group.addButton(button)
@@ -113,7 +113,7 @@ class _Choices(QWidget):
         column.setSpacing(4)
         column.addWidget(self.title)
         column.addLayout(row)
-        column.addWidget(_hint(hint))
+        column.addWidget(hint_line(hint))
 
     def show_value(self, value: object, varies: bool) -> None:
         """``value`` pressed; none where the lists chosen differ."""
@@ -172,7 +172,7 @@ class ListPreview(QWidget):
         inside.setSpacing(0)
         inside.addWidget(self.search)
         inside.addWidget(self.list, 1)
-        self.note = _hint("")
+        self.note = hint_line("")
         column = QVBoxLayout(self)
         column.setContentsMargins(0, 0, 0, 0)
         column.addWidget(self.title)
@@ -273,7 +273,7 @@ class PredefinedListsPage(QWidget):
         #: the name.
         self._pressed: Qt.CheckState | None = None
 
-        about = _hint(
+        about = hint_line(
             tr(
                 "The application's dropdown lists: how many rows each one shows when it "
                 "opens, its scroll bar, search, samples and order. One or several at a time."
@@ -370,7 +370,7 @@ class PredefinedListsPage(QWidget):
             chip.setObjectName(f"lists_{place}")
             chip.setCheckable(True)
             chip.setChecked(place == _ALL)
-            chip.setStyleSheet(_CHOICE_SHEET)
+            chip.setStyleSheet(CHOICE_SHEET)
             chip.setAutoDefault(False)
             chip.clicked.connect(lambda _checked, place=place: self._filter_by(place))
             self.filters.addButton(chip)
@@ -380,7 +380,7 @@ class PredefinedListsPage(QWidget):
         self.tree = QTreeWidget()
         self.tree.setObjectName("predefined_lists")
         self.tree.setHeaderLabels([tr("List"), tr("Contents"), tr("Rows"), tr("Bar"), tr("Search")])
-        self.tree.setStyleSheet(_BOX_SHEET)
+        self.tree.setStyleSheet(BOX_SHEET)
         self.tree.setRootIsDecorated(False)
         self.tree.setItemsExpandable(False)
         self.tree.setIndentation(8)
@@ -402,7 +402,8 @@ class PredefinedListsPage(QWidget):
         bottom.addWidget(every)
         bottom.addWidget(none)
         bottom.addWidget(
-            _hint(tr("Click a name: that list alone. Click its box: add it or take it away.")), 1
+            hint_line(tr("Click a name: that list alone. Click its box: add it or take it away.")),
+            1,
         )
         for button in (every, none):
             button.setAutoDefault(False)
@@ -419,7 +420,7 @@ class PredefinedListsPage(QWidget):
         bold.setBold(True)
         self.settings_title.setFont(bold)
         self.settings_title.setWordWrap(True)
-        self.settings_note = _hint("")
+        self.settings_note = hint_line("")
 
         self.fewer, self.more = QToolButton(), QToolButton()
         self.rows_shown = QLabel()
@@ -442,7 +443,7 @@ class PredefinedListsPage(QWidget):
         rows.addWidget(self.rows_shown)
         rows.addWidget(self.more)
         rows.addWidget(
-            _hint(
+            hint_line(
                 tr(
                     "{fewest} to {most}, {default} by default",
                     fewest=FEWEST_ROWS,
@@ -454,19 +455,19 @@ class PredefinedListsPage(QWidget):
         )
 
         self.choices = {
-            "bar": _Choices(
+            "bar": SettingChoices(
                 tr("Scroll bar"),
                 tr("On the right of the list, for the rows that do not fit."),
                 [(tr("When needed"), "needed"), (tr("Always"), "always")],
                 lambda value: self.change(bar=value),
             ),
-            "width": _Choices(
+            "width": SettingChoices(
                 tr("Width when open"),
                 tr("Wider than the control if a name does not fit."),
                 [(tr("As the control"), "control"), (tr("As the longest name"), "longest")],
                 lambda value: self.change(width=value),
             ),
-            "search": _Choices(
+            "search": SettingChoices(
                 tr("Search as you type"),
                 tr("A field on top that filters the rows as you type."),
                 [
@@ -476,13 +477,13 @@ class PredefinedListsPage(QWidget):
                 ],
                 lambda value: self.change(search=value),
             ),
-            "samples": _Choices(
+            "samples": SettingChoices(
                 tr("Samples"),
                 tr("The color, line or picture beside the name."),
                 [(tr("Shown"), True), (tr("Name only"), False)],
                 lambda value: self.change(samples=value),
             ),
-            "order": _Choices(
+            "order": SettingChoices(
                 tr("Order"),
                 tr("ByLayer and ByBlock always stay first."),
                 [(tr("As the drawing's"), "drawing"), (tr("Alphabetical"), "alphabetical")],
@@ -642,7 +643,7 @@ class PredefinedListsPage(QWidget):
         self._show_chosen()
 
 
-def _hint(text: str) -> QLabel:
+def hint_line(text: str) -> QLabel:
     """A line that explains, fainter than what it explains."""
     label = QLabel(text)
     label.setWordWrap(True)

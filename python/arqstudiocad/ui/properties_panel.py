@@ -25,12 +25,14 @@ from arqstudiocad.core import (
     CadSpline,
     CadText,
     CadUnits,
+    CadValueList,
 )
 from arqstudiocad.currencies import format_amount, parse_amount, register_of
 from arqstudiocad.events import CommandMessage, DocumentChanged, Event, SelectionChanged
 from arqstudiocad.i18n import tr
 from arqstudiocad.session import Session
 from arqstudiocad.ui import text_dialog
+from arqstudiocad.ui.block_data_dialog import ask_add_to_lists, list_choices
 from arqstudiocad.ui.color_picker import (
     ColorPickerDialog,
     color_name,
@@ -43,6 +45,7 @@ from arqstudiocad.ui.layers_panel import LINEWEIGHTS, lineweight_label
 from arqstudiocad.ui.linetype_preview import linetype_preview
 from arqstudiocad.ui.number_format import format_number, parse_number
 from arqstudiocad.ui.property_grid import EDIT_IN_DIALOG, Choice, Property, PropertyGrid, Section
+from arqstudiocad.value_lists import FIELDS, field_name, lists_by_field, spelled, write_data
 
 _VARIES = "__varies__"
 _PICK_COLOR = "__pick_color__"
@@ -304,6 +307,22 @@ def _clear_row() -> Property:
     )
 
 
+def _listed_row(values: CadValueList | None, name: str, text: str) -> Property:
+    """A field of the block data: typed, or a dropdown of its list (ADR
+    0060 D6), with the value the block has though the list lacks it; where
+    the list takes others, one may be typed too."""
+    key, title = f"block_data.{name}", field_name(name)
+    if values is None:
+        return Property(key, title, text, editable=True)
+    choices = [Choice(label, value) for label, value in list_choices(values)]
+    held = spelled(values, text) if text else ""
+    if held is None:
+        shown = text if values.others else tr("{value} (not in the list)", value=text)
+        choices.append(Choice(shown, text))
+        held = text
+    return Property(key, title, text, choices=choices, choice_value=held, typed=values.others)
+
+
 def block_data_section(document: CadDocument, name: str, currency: str | None = None) -> Section:
     """Block ``name``'s budget data, every field editable and optional
     (ADR 0027 step 5): it belongs to the definition, so a change applies to
@@ -322,6 +341,7 @@ def block_data_section(document: CadDocument, name: str, currency: str | None = 
                 _clear_row(),
             ],
         )
+    lists = lists_by_field(document)
     register = register_of(document)
     code = data.currency or currency or register.principal
     choices = [
@@ -336,12 +356,7 @@ def block_data_section(document: CadDocument, name: str, currency: str | None = 
     rows: list[tuple[str, str] | Property] = [
         applies,
         Property("block_data.code", tr("Code"), data.code, editable=True),
-        Property("block_data.category", tr("Category"), data.category, editable=True),
-        Property("block_data.subcategory", tr("Subcategory"), data.subcategory, editable=True),
-        Property("block_data.type", tr("Type"), data.type, editable=True),
-        Property("block_data.model", tr("Model"), data.model, editable=True),
-        Property("block_data.material", tr("Material"), data.material, editable=True),
-        Property("block_data.supplier", tr("Supplier"), data.supplier, editable=True),
+        *(_listed_row(lists.get(name), name, getattr(data, name)) for name in FIELDS),
         Property("block_data.cost", tr("Cost"), cost, editable=True),
         Property("block_data.currency", tr("Currency"), shown, choices=choices, choice_value=code),
     ]
@@ -1042,15 +1057,7 @@ class PropertiesPanel(QDockWidget):
             self.refresh()
             return
         data = document.block_data(name) or CadBlockData()
-        fields = {
-            "code": data.code,
-            "category": data.category,
-            "subcategory": data.subcategory,
-            "type": data.type,
-            "model": data.model,
-            "material": data.material,
-            "supplier": data.supplier,
-        }
+        fields = {each: getattr(data, each) for each in ("code", *FIELDS)}
         register = register_of(document)
         code = data.currency or self._currency.get(name) or register.principal
         amount = data.cost
@@ -1082,7 +1089,11 @@ class PropertiesPanel(QDockWidget):
             cost=amount,
             currency=code if amount is not None else None,
         )
-        self._session.edit(document, lambda doc: doc.set_block_data(name, new))
+        changes = write_data(
+            document, name, new, lambda values: ask_add_to_lists(values, self.window())
+        )
+        if changes is not None:
+            self._session.report(document, changes)
 
     def rows(self) -> list[tuple[str, str]]:
         """Every (name, value) the panel shows, for tests."""

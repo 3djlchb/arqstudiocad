@@ -46,6 +46,7 @@ __all__ = [
     "CadIoError",
     "CadLayerInfo",
     "CadLine",
+    "CadListValue",
     "CadMassProperties",
     "CadRectangle",
     "CadSnap",
@@ -56,6 +57,7 @@ __all__ = [
     "CadText",
     "CadTextStyle",
     "CadUnits",
+    "CadValueList",
     "CadView",
     "DamagedFileError",
     "DocumentNotFoundError",
@@ -687,6 +689,13 @@ class CadDocument:
     @property
     def blocks_data(self) -> dict[str, CadBlockData]: ...
     def set_block_data(self, name: str, data: CadBlockData) -> CadChangeSet: ...
+    @property
+    def value_lists(self) -> list[CadValueList]: ...
+    def set_value_lists(
+        self,
+        lists: Sequence[CadValueList],
+        changes: Sequence[tuple[str, str, str]] = ...,
+    ) -> CadChangeSet: ...
     @property
     def currencies(self) -> tuple[list[CadCurrency], str]: ...
     @property
@@ -1593,6 +1602,47 @@ class CadCurrency:
     def decimals(self) -> int: ...
     @property
     def is_active(self) -> bool: ...
+    def __eq__(self, value: object, /) -> bool: ...
+    __hash__: ClassVar[None]  # type: ignore[assignment]
+
+@final
+class CadListValue:
+    def __new__(cls, text: str, code: str = "", description: str = "") -> CadListValue: ...
+    @property
+    def text(self) -> str: ...
+    @property
+    def code(self) -> str: ...
+    @property
+    def description(self) -> str: ...
+    def __eq__(self, value: object, /) -> bool: ...
+    __hash__: ClassVar[None]  # type: ignore[assignment]
+
+@final
+class CadValueList:
+    def __new__(
+        cls,
+        name: str,
+        values: Sequence[CadListValue],
+        fields: Sequence[str] = ...,
+        others: bool = False,
+        alphabetical: bool = False,
+        required: bool = False,
+        id: str = "",
+    ) -> CadValueList: ...
+    @property
+    def id(self) -> str: ...
+    @property
+    def name(self) -> str: ...
+    @property
+    def fields(self) -> list[str]: ...
+    @property
+    def others(self) -> bool: ...
+    @property
+    def alphabetical(self) -> bool: ...
+    @property
+    def required(self) -> bool: ...
+    @property
+    def values(self) -> list[CadListValue]: ...
     def __eq__(self, value: object, /) -> bool: ...
     __hash__: ClassVar[None]  # type: ignore[assignment]
 

@@ -5,7 +5,7 @@ Block data… and its Budget data section. Costs are typed and shown in
 their currency's number format (D3a)."""
 
 import pytest
-from PySide6.QtWidgets import QDialog, QDialogButtonBox, QFormLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QDialog, QDialogButtonBox, QFormLayout, QWidget
 from pytestqt.qtbot import QtBot
 from test_blocks import Harness
 from test_blocks_context_menu import actions
@@ -16,7 +16,13 @@ from arqstudiocad.core import CadApplication, CadBlockData, CadCurrency, CadDocu
 from arqstudiocad.currencies import register_of
 from arqstudiocad.i18n import set_language
 from arqstudiocad.ui import block_data_dialog
-from arqstudiocad.ui.block_data_dialog import BlockDataDialog, suggestions
+from arqstudiocad.ui.block_data_dialog import (
+    BlockDataDialog,
+    ValueEditor,
+    give_text,
+    suggestions,
+    text_of,
+)
 from arqstudiocad.ui.blocks_panel import budget_section
 from arqstudiocad.ui.main_window import MainWindow
 from arqstudiocad.ui.qt_services import QtUiServices
@@ -57,6 +63,11 @@ def dialog(qtbot: QtBot, document: CadDocument, name: str) -> BlockDataDialog:
     return shown
 
 
+def rows_of(editor: ValueEditor) -> list[str]:
+    assert isinstance(editor, QComboBox)
+    return [editor.itemText(row) for row in range(editor.count())]
+
+
 def ok(shown: BlockDataDialog) -> bool:
     return shown.buttons.button(QDialogButtonBox.StandardButton.Ok).isEnabled()
 
@@ -79,9 +90,9 @@ def test_suggestions_are_the_values_the_drawing_uses() -> None:
 def test_the_dialog_shows_the_blocks_data_in_its_currencys_format(qtbot: QtBot) -> None:
     shown = dialog(qtbot, drawing(), "MESA")
     assert shown.windowTitle() == "Block data: MESA"
-    assert shown.category.currentText() == "Mobiliario"
-    assert [shown.category.itemText(i) for i in range(2)] == ["Iluminación", "Mobiliario"]
-    assert shown.kind.currentText() == "Mesa"
+    assert text_of(shown.fields.editors["category"]) == "Mobiliario"
+    assert rows_of(shown.fields.editors["category"]) == ["Iluminación", "Mobiliario"]
+    assert text_of(shown.fields.editors["type"]) == "Mesa"
     assert shown.cost.text() == "1.250,50", "PEN's own format"
     assert shown.currency.currentData() == "PEN"
     assert [shown.currency.itemData(i) for i in range(2)] == ["USD", "PEN"], "principal first"
@@ -96,9 +107,9 @@ def test_a_new_cost_proposes_the_principal_currency(qtbot: QtBot) -> None:
     assert shown.cost.text() == "" and shown.currency.currentData() == "USD"
     assert shown.data() == CadBlockData(category="Iluminación"), "no cost"
     shown.cost.setText("1,234.5")
-    shown.material.setText(" Bronce ")
-    shown.category.setCurrentText(" Iluminación ")
-    shown.supplier.setText("Luces SAC")
+    give_text(shown.fields.editors["material"], " Bronce ")
+    give_text(shown.fields.editors["category"], " Iluminación ")
+    give_text(shown.fields.editors["supplier"], "Luces SAC")
     assert ok(shown)
     assert shown.data() == CadBlockData(
         category="Iluminación",
@@ -129,15 +140,18 @@ def test_the_dialog_edits_subcategory_and_model(qtbot: QtBot) -> None:
         "Supplier",
         "Cost",
     ], "the code (ADR 0027 D9), then as ADR 0060 D6 orders them"
-    assert (shown.subcategory.currentText(), shown.model.text()) == ("Mesas", "N-180")
+    assert (
+        text_of(shown.fields.editors["subcategory"]),
+        text_of(shown.fields.editors["model"]),
+    ) == ("Mesas", "N-180")
     assert shown.data() == before
-    shown.subcategory.setCurrentText(" Comedor ")
-    shown.model.setText(" N-200 ")
+    give_text(shown.fields.editors["subcategory"], " Comedor ")
+    give_text(shown.fields.editors["model"], " N-200 ")
     assert shown.data() == CadBlockData(
         category="Mobiliario", subcategory="Comedor", type="Mesa", model="N-200"
     )
-    shown.model.setText("x" * 300)
-    assert len(shown.model.text()) == 255
+    give_text(shown.fields.editors["model"], "x" * 300)
+    assert len(text_of(shown.fields.editors["model"])) == 255
     shown.clear_button.click()
     assert shown.data() == CadBlockData()
 
@@ -211,7 +225,9 @@ def test_the_service_shows_the_dialog(qtbot: QtBot, monkeypatch: pytest.MonkeyPa
     qtbot.addWidget(parent)
     services = QtUiServices(parent)
     monkeypatch.setattr(
-        block_data_dialog, "edit_block_data", lambda document, name, parent, field: TABLE
+        block_data_dialog,
+        "edit_block_data",
+        lambda document, name, parent, field, open_lists: TABLE,
     )
     assert services.edit_block_data(drawing(), "MESA") == TABLE
     monkeypatch.undo()

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QEvent
-from PySide6.QtWidgets import QApplication, QDialog
+from PySide6.QtWidgets import QApplication, QComboBox, QDialog, QLineEdit
 from pytestqt.qtbot import QtBot
 from test_budget_panel import furnish
 from test_commands import Harness, harness
@@ -26,7 +26,7 @@ from arqstudiocad.budget import Budget, BudgetRow, budget_of
 from arqstudiocad.core import CadApplication, CadBlockData, CadBlockTable, CadDocument, CadError
 from arqstudiocad.events import CommandFinished
 from arqstudiocad.i18n import set_language
-from arqstudiocad.ui.block_data_dialog import BlockDataDialog, edit_block_data
+from arqstudiocad.ui.block_data_dialog import BlockDataDialog, edit_block_data, text_of
 from arqstudiocad.ui.overlay import Stroke
 from arqstudiocad.ui.table_editor import cell_hold_message
 from arqstudiocad.ui.table_preview import MARGIN
@@ -448,12 +448,13 @@ def test_the_block_s_data_opens_at_the_datum(qtbot: QtBot, monkeypatch: pytest.M
     dialog = BlockDataDialog(furnished(), "SILLA")
     qtbot.addWidget(dialog)
     dialog.show()
-    for field, line in (
+    for field, editor in (
         ("cost", dialog.cost),
-        ("type", dialog.kind.lineEdit()),
-        ("material", dialog.material),
+        ("type", dialog.fields.editors["type"]),
+        ("material", dialog.fields.editors["material"]),
     ):
         dialog.go_to(field)
+        line = editor.lineEdit() if isinstance(editor, QComboBox) else editor
         assert line is not None and line.selectedText() == line.text() != ""
     dialog.go_to("")
     for field in DATA.values():
@@ -461,13 +462,15 @@ def test_the_block_s_data_opens_at_the_datum(qtbot: QtBot, monkeypatch: pytest.M
     seen = []
 
     def shown(opened: BlockDataDialog) -> int:
-        seen.append(opened.material.selectedText())
+        line = opened.fields.editors["material"]
+        assert isinstance(line, QLineEdit)
+        seen.append(line.selectedText())
         return 0
 
     monkeypatch.setattr(BlockDataDialog, "exec", shown)
     for field in ("material", ""):
         edit_block_data(furnished(), "SILLA", None, field)
-    assert seen == [dialog.material.text(), ""]
+    assert seen == [text_of(dialog.fields.editors["material"]), ""]
 
 
 @pytest.mark.parametrize("name", ["table.dwg", "table.dxf"])

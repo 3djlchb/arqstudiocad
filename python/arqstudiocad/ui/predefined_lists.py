@@ -20,7 +20,7 @@ from arqstudiocad.currencies import DECIMAL, THOUSANDS, format_amount
 from arqstudiocad.drafting import POLAR_INCREMENTS
 from arqstudiocad.i18n import available_languages, current_language, language_name, tr
 from arqstudiocad.renderer import renderer_settings, renderer_title
-from arqstudiocad.ui.block_data_dialog import suggestions
+from arqstudiocad.ui.block_data_dialog import list_choices, suggestions
 from arqstudiocad.ui.blocks_panel import units_name
 from arqstudiocad.ui.color_picker import color_name
 from arqstudiocad.ui.command_icons import command_icon
@@ -48,6 +48,7 @@ from arqstudiocad.ui.theme import THEMES, theme_title
 from arqstudiocad.ui.units_dialog import INSERTION_UNITS, angle_type_names, length_type_names
 from arqstudiocad.ui.viewport import LINEWEIGHT_DEFAULT_MM, LINEWEIGHTS_MM
 from arqstudiocad.ui.viewport_menus import style_icon
+from arqstudiocad.value_lists import FIELDS, field_name, lists_by_field
 
 #: Where a dropdown is, for the page's filters.
 RIBBON, PALETTES, DIALOGS = "ribbon", "palettes", "dialogs"
@@ -121,6 +122,7 @@ def predefined_lists() -> tuple[ListGroup, ...]:
                 one("properties.dimension", tr("Of a dimension"), FIXED, _arrows),
                 one("properties.spline_point", tr("Point of a spline"), DRAWING, _numbers),
                 one("properties.currency", tr("Currency"), DRAWING, _currencies),
+                one("properties.block_value", tr("Of a block's data"), DRAWING, _of("category")),
             ),
         ),
         ListGroup(
@@ -153,9 +155,7 @@ def predefined_lists() -> tuple[ListGroup, ...]:
         of(tr("Rename"), one("rename_block.name", tr("Block"), DRAWING, _blocks)),
         of(
             tr("Block Data"),
-            one("block_data.category", tr("Category"), DRAWING, _suggested("category")),
-            one("block_data.subcategory", tr("Subcategory"), DRAWING, _suggested("subcategory")),
-            one("block_data.type", tr("Type"), DRAWING, _suggested("type")),
+            *(one(f"block_data.{each}", field_name(each), DRAWING, _of(each)) for each in FIELDS),
             one("block_data.currency", tr("Currency"), DRAWING, _currencies),
         ),
         of(
@@ -228,6 +228,7 @@ def predefined_lists() -> tuple[ListGroup, ...]:
             one("interface.alias_command", tr("Aliases: command"), FIXED, _commands, samples=True),
             one("interface.toolbar_tab", tr("Toolbars: ribbon tab"), FIXED, _tabs),
             one("interface.toolbar", tr("Toolbars: toolbar"), FIXED, _toolbars),
+            one("custom_lists.replacement", tr("Custom Lists: value"), DRAWING, _of("category")),
         ),
     )
 
@@ -343,8 +344,16 @@ def _dimension_styles(document: CadDocument) -> list[Row]:
     return [*_dimension_names(document), (None, None), (tr("Manage Dimension Styles…"), None)]
 
 
-def _suggested(field: str) -> Rows:
-    return _from(lambda document: suggestions(document, field), lambda: tr("Value"))
+def _of(field: str) -> Rows:
+    """The rows of a block data's field: its list's, else the drawing's."""
+
+    def values(document: CadDocument) -> list[str]:
+        own = lists_by_field(document).get(field)
+        if own is not None:
+            return [value for _label, value in list_choices(own) if value]
+        return suggestions(document, field)
+
+    return _from(values, lambda: tr("Value"))
 
 
 def _views(document: CadDocument) -> list[Row]:

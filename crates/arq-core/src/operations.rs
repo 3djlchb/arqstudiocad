@@ -12,7 +12,7 @@ use arq_document::{
     BoundaryKind, ChainedDimensionSpec, ChangeSet, ClashChoice, Color, Combined, Currencies,
     DimensionProperty, DimensionSpec, Document, DocumentError, Entity, EntityId, Extruded, LayerId,
     LinetypeDefinition, MarkWith, MatchSettings, PlanGeometry, PolylineStyle, RadialDimensionSpec,
-    Regions, Revolved, TableSpec, Units,
+    Regions, Revolved, TableSpec, Units, ValueChange, ValueList,
 };
 use arq_geometry::{
     Arc, Chain, Circle, CrossingArea, Ellipse, Geometry2, GeometryError, JoinPath, Line, Point2,
@@ -1284,6 +1284,18 @@ impl CadDocument {
     pub fn set_currencies(&mut self, currencies: &Currencies) -> CadResult<ChangeSet> {
         Ok(self
             .transact("CURRENCIES", |doc| Ok(doc.set_currencies(currencies)?))?
+            .1)
+    }
+
+    /// Replaces the drawing's lists of values, and the values `changes`
+    /// says in the blocks (LISTS, ADR 0060 D6). One undo step.
+    pub fn set_value_lists(
+        &mut self,
+        lists: &[ValueList],
+        changes: &[ValueChange],
+    ) -> CadResult<ChangeSet> {
+        Ok(self
+            .transact("LISTS", |doc| Ok(doc.set_value_lists(lists, changes)?))?
             .1)
     }
 

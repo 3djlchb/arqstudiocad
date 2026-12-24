@@ -131,7 +131,11 @@ def test_the_services_remember_the_objects_choice(
     shown: list[str] = []
 
     def answer(
-        document: CadDocument, state: BlockDefinitionState, objects: str, parent: object
+        document: CadDocument,
+        state: BlockDefinitionState,
+        objects: str,
+        parent: object,
+        open_lists: object,
     ) -> tuple[str, BlockDefinitionState]:
         shown.append(objects)
         return "ok", BlockDefinitionState(name="A", objects="delete")
