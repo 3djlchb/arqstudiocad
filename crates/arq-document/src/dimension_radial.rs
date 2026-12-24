@@ -102,7 +102,7 @@ impl Builder<'_> {
         let (arrow, arrow_size) = if tsz > 0.0 {
             (Arrow::Oblique, tsz)
         } else {
-            (Arrow::of(self.cad, &s.arrows[0]), asz)
+            (Arrow::of(self.cad, s, 0), asz)
         };
         let inset = arrow.inset() * arrow_size;
         let radius = (r.tip - r.center).length();

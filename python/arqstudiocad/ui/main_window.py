@@ -9,6 +9,7 @@ from dataclasses import replace
 from functools import partial
 from html import escape
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import (
     QChildEvent,
@@ -53,6 +54,7 @@ from shiboken6 import isValid
 
 from arqstudiocad import _core
 from arqstudiocad.application import choose_language
+from arqstudiocad.block_tables import DATA, tied_message
 from arqstudiocad.commands import (
     CommandContext,
     CommandRunner,
@@ -63,8 +65,10 @@ from arqstudiocad.commands import (
 )
 from arqstudiocad.commands.aliases import AliasSettings
 from arqstudiocad.commands.blocks import edit_clicked
+from arqstudiocad.commands.budget import block_data_named
 from arqstudiocad.commands.builtin import DEFAULT_SAVE_EXTENSION, builtin_registry, open_command
 from arqstudiocad.commands.grips import grip_edit, shown_grips
+from arqstudiocad.commands.tables import block_of_row
 from arqstudiocad.core import (
     CadChangeSet,
     CadDocument,
@@ -72,6 +76,7 @@ from arqstudiocad.core import (
     CadGridSnap,
     CadGrip,
     CadUnits,
+    CadValueList,
     LossyConversionError,
     OverwritesDamagedError,
 )
@@ -87,6 +92,7 @@ from arqstudiocad.drafting import (
 from arqstudiocad.dynamic_input import DynamicInput
 from arqstudiocad.events import (
     ActiveDocumentChanged,
+    CommandFinished,
     CommandMessage,
     CommandPrompt,
     DocumentChanged,
@@ -158,6 +164,12 @@ from arqstudiocad.ui.help_popup import describe_all, explain
 from arqstudiocad.ui.history_panel import HistoryPanel
 from arqstudiocad.ui.interface_font import GENERAL, InterfaceFont, dress, section
 from arqstudiocad.ui.layers_panel import LayersPanel
+from arqstudiocad.ui.list_settings import (
+    save_settings,
+    saved_settings,
+    settings_in_use,
+    use_settings,
+)
 from arqstudiocad.ui.model_space import ModelSpace
 from arqstudiocad.ui.options_dialog import (
     Options,
@@ -213,6 +225,7 @@ from arqstudiocad.ui.ribbon_controls import ribbon_controls
 from arqstudiocad.ui.snap_menu import snap_menu
 from arqstudiocad.ui.start_page import FullWindow, StartPage
 from arqstudiocad.ui.start_page_files import VIEWS as START_PAGE_VIEWS
+from arqstudiocad.ui.table_editor import hold_message
 from arqstudiocad.ui.theme import THEME_SETTING, THEMES, Theme, apply_theme, as_theme, theme_title
 from arqstudiocad.ui.viewport import GPU_VIEWPORT_ENV, Viewport, window_system
 from arqstudiocad.ui.viewport_menus import (
@@ -241,6 +254,10 @@ from arqstudiocad.workspaces import (
 _log = logging.getLogger(__name__)
 
 LANGUAGE_SETTING = "language"
+
+if TYPE_CHECKING:
+    from arqstudiocad.value_library import ValueLibrary
+
 #: AutoCAD's STARTUP: 0 shows the start page at start-up, 1 starts on a new
 #: drawing instead (ADR 0063 D1).
 STARTUP_SETTING = "startup"
@@ -424,10 +441,13 @@ class MainWindow(QMainWindow):
         safe_mode: bool = False,
         sentinel: Sentinel | None = None,
         palettes_file: Path | None = None,
+        library_file: Path | None = None,
         interface_font: InterfaceFont | None = None,
     ) -> None:
         """``palettes_file``: where the user's custom palettes are kept;
         None keeps them for this session only (ADR 0058 D8).
+        ``library_file``: the same for their library of lists of values
+        (ADR 0060 D6), read when it is first shown.
         ``interface_font``: what sets the interface's font (ADR 0068); None
         leaves the system's."""
         super().__init__()
@@ -453,6 +473,8 @@ class MainWindow(QMainWindow):
         self._benched: set[str] = set()
         #: The Options dialog's settings but language and theme (ADR 0029 D5).
         self._options = saved_options(settings)
+        #: How each dropdown opens (ADR 0060 D5).
+        use_settings(saved_settings(settings))
         self.bus = bus if bus is not None else EventBus()
         self.events = QtEventBridge(self.bus, self)
         self.events.language_changed.connect(self._on_language_changed)
@@ -478,6 +500,9 @@ class MainWindow(QMainWindow):
         #: The point, object or selection a command asks for now, given to
         #: the current viewport, and to the next if another becomes current.
         self._prompt: CommandPrompt | None = None
+        #: The table cell the running command leaves open for writing, once
+        #: it ends: the drawing's id, the table, its row and column.
+        self._cell_to_write: tuple[int, int, int, int] | None = None
         self.ui = (
             ui
             if ui is not None
@@ -491,6 +516,7 @@ class MainWindow(QMainWindow):
                 self.show_interface_settings,
                 self.show_palettes,
                 self._show_start_page_command,
+                self.write_table_cell,
             )
         )
         self.worker = worker if worker is not None else QtWorker(self)
@@ -580,6 +606,8 @@ class MainWindow(QMainWindow):
         #: The user's own palettes (ADR 0058 D5 to D8): each a palette
         #: among the panels, its dock made once the theme is known.
         self.custom_palettes = CustomPalettes(self, palettes_file)
+        self._library_file = library_file
+        self._library: ValueLibrary | None = None
         # A palette's button toggles it and is pressed while it is open
         # (ADR 0025 D2), agreeing with its item in the View menu.
         self._palette_button("BLOCKSPALETTE", self.blocks_panel)
@@ -807,6 +835,10 @@ class MainWindow(QMainWindow):
         self.events.command_started.connect(self._refresh_grips)
         self.events.command_finished.connect(self._end_grip_edit)
         self.events.command_cancelled.connect(self._end_grip_edit)
+        # A table's cell being written (ADR 0069 D4).
+        self.events.command_started.connect(self._finish_cells)
+        self.events.command_finished.connect(self._write_cell_asked)
+        self.events.command_cancelled.connect(self._write_cell_asked)
         self.events.work_started.connect(self._on_work_started)
         self.events.work_finished.connect(self._on_work_finished)
         for signal in (
@@ -969,9 +1001,22 @@ class MainWindow(QMainWindow):
         self._format_menu = menu_bar.addMenu("")
         for name in ("LAYER", "LINETYPE", "STYLE", "DIMSTYLE", "RENAME"):
             self._format_menu.addAction(self.command_actions[name])
+            if name == "LAYER":
+                self._layer_tools_menu = self._format_menu.addMenu("")
         self._format_menu.addSeparator()
         self._format_menu.addAction(self.command_actions["PTYPE"])
         self._format_menu.addAction(self.command_actions["UNITS"])
+        # AutoCAD's Format > Layer Tools (ADR 0060 D3).
+        self._layer_tools_menu.setObjectName("menu_format_layer_tools")
+        for tools in (
+            ("LAYOFF", "LAYISO", "LAYUNISO", "LAYFRZ", "LAYLCK", "LAYULK"),
+            ("LAYMCUR", "LAYMCH", "LAYCUR"),
+            ("LAYON", "LAYTHW"),
+        ):
+            if not self._layer_tools_menu.isEmpty():
+                self._layer_tools_menu.addSeparator()
+            for name in tools:
+                self._layer_tools_menu.addAction(self.command_actions[name])
         self._draw_menu = menu_bar.addMenu("")
         for name in (
             "LINE",
@@ -1022,6 +1067,8 @@ class MainWindow(QMainWindow):
         # D4, D5).
         self._draw_menu.addAction(self.command_actions["BOUNDARY"])
         self._draw_menu.addAction(self.command_actions["REGION"])
+        # AutoCAD's Draw > Table (ADR 0069 D3).
+        self._draw_menu.addAction(self.command_actions["TABLE"])
         self._modify_menu = menu_bar.addMenu("")
         for name in (
             "MATCHPROP",
@@ -1129,6 +1176,7 @@ class MainWindow(QMainWindow):
             theme_action.setText(theme_title(theme))
         self._insert_menu.setTitle(tr("&Insert"))
         self._format_menu.setTitle(tr("F&ormat"))
+        self._layer_tools_menu.setTitle(tr("Layer &Tools"))
         self._draw_menu.setTitle(tr("&Draw"))
         self._dimension_menu.setTitle(tr("Dime&nsion"))
         self._modify_menu.setTitle(tr("&Modify"))
@@ -1762,6 +1810,11 @@ class MainWindow(QMainWindow):
         viewport.entity_double_clicked.connect(
             lambda entity_id: self._edit_double_clicked(document, entity_id)
         )
+        viewport.cells.write = partial(self._write_cells, document)
+        viewport.cells.say = self.runner.context.message
+        viewport.cells.tied = partial(self._open_tied_cell, document)
+        viewport.cells.available = lambda: self.runner.active is None and self.runner.busy is None
+        viewport.cells.entered = lambda: self.session.clear_selection(document)
         viewport.cursor_moved.connect(self._show_coordinates)
         viewport.view_changed.connect(lambda _: self._show_view(viewport))
         viewport.redrawn.connect(lambda: self._show_modified(document))
@@ -2002,9 +2055,10 @@ class MainWindow(QMainWindow):
     def show_interface_settings(self, page: str = "") -> bool:
         """CUI, the Manage tab's Configuration, RIBBONTABS at its Ribbon
         Tabs page, ALIASEDIT at its Command Aliases page, or TOOLBAR and the
-        quick access toolbar's More Commands… at its Toolbars page (ADR 0055):
-        Interface Settings for the shown discipline, modal. What is left as
-        it comes is kept as no setting at all."""
+        quick access toolbar's More Commands… at its Toolbars page (ADR 0055),
+        or LISTS at its Custom Lists page (ADR 0060 D6): Interface Settings
+        for the shown discipline, modal. What is left as it comes is kept as
+        no setting at all. The drawing's lists change in one undo step."""
         discipline = self.workspaces.discipline
         if discipline is None:
             return False
@@ -2022,8 +2076,10 @@ class MainWindow(QMainWindow):
             default_order,
         )
 
+        document = self.session.active
         choices = ask_interface_settings(
-            self,
+            # Over the dialog whose button opens it.
+            QApplication.activeModalWidget() or self,
             discipline,
             self.workspaces.tab_order(name),
             arrangements,
@@ -2034,9 +2090,26 @@ class MainWindow(QMainWindow):
                 bar: self.workspaces.shown_items(discipline, bar)
                 for bar in default_toolbars(discipline)
             },
+            settings_in_use(),
+            document,
+            self._value_library().lists,
         )
         if choices is None:
             return True
+        if choices.library is not None:
+            self._keep_library(choices.library)
+        if choices.value_lists is not None and document is not None:
+            lists, changes = choices.value_lists
+            try:
+                self.session.edit(document, lambda doc: doc.set_value_lists(lists, changes))
+            except CadError as error:
+                self.session.bus.publish(
+                    CommandMessage(tr("The lists were not changed: {reason}", reason=error))
+                )
+        if choices.lists is not None:
+            use_settings(choices.lists)
+            if self._settings is not None:
+                save_settings(self._settings, choices.lists)
         if choices.aliases is not None:
             self.runner.registry.set_alias_settings(choices.aliases)
             if self._settings is not None:
@@ -2062,6 +2135,34 @@ class MainWindow(QMainWindow):
             if mine != self.workspaces.toolbar_items(name, bar):
                 self.workspaces.set_toolbar_items(name, bar, mine)
         return True
+
+    def _value_library(self) -> "ValueLibrary":
+        """The user's library of lists, as its file has it now: another
+        window of the application may have saved it. Kept for the session
+        without a file."""
+        from arqstudiocad.value_library import ValueLibrary, load
+
+        if self._library is None or self._library_file is not None:
+            self._library = (
+                ValueLibrary() if self._library_file is None else load(self._library_file)
+            )
+        return self._library
+
+    def _keep_library(self, lists: Sequence[CadValueList]) -> None:
+        """Saves the library with ``lists``; says so when it cannot."""
+        from arqstudiocad.value_library import save
+
+        library = self._library
+        assert library is not None  # the dialog showed it
+        library.lists = list(lists)
+        if self._library_file is None:
+            return
+        try:
+            save(library, self._library_file)
+        except OSError as error:
+            self.session.bus.publish(
+                CommandMessage(tr("Your library of lists was not saved: {reason}", reason=error))
+            )
 
     def show_drafting_settings(self, tab: str = "object_snap") -> bool:
         """DSETTINGS, or a snap menu's settings item: the window, modal, at
@@ -2505,10 +2606,69 @@ class MainWindow(QMainWindow):
         (maintainer, 2026-10-25); never in the middle of a command."""
         if self.runner.active is not None or self.runner.busy is not None:
             return
+        entity = document.get_entity(entity_id)
+        if entity.kind == "ACAD_TABLE":
+            hold = document.table_grid(entity_id).hold
+            if hold is not None:
+                self.runner.context.message(hold_message(hold))
+            return
         # Only a block reference names a block.
-        name = dict(document.get_entity(entity_id).details).get("Block name")
+        name = dict(entity.details).get("Block name")
         if name:
             self.runner.start(edit_clicked(name))
+
+    # Writing in a table's cells (ADR 0069 D4)
+
+    def write_table_cell(self, document: CadDocument, table: int, row: int, column: int) -> None:
+        """Opens a cell for writing in ``document``'s current view, once the
+        command that asks for it ends."""
+        self._cell_to_write = (document.id, table, row, column)
+
+    def _write_cell_asked(self, event: Event) -> None:
+        asked, self._cell_to_write = self._cell_to_write, None
+        if asked is None or not isinstance(event, CommandFinished):
+            return
+        document_id, *cell = asked
+        viewport = self.viewports.get(document_id)
+        if viewport is not None:
+            viewport.cells.open_at(*cell)
+
+    def _write_cells(
+        self,
+        document: CadDocument,
+        table: int,
+        texts: Sequence[tuple[int, int, str]],
+        add_row: bool,
+    ) -> bool:
+        """What the cells of a table ask to write: one undo step. Whether it
+        was done; why not is said."""
+        try:
+            self.session.edit(document, lambda d: d.set_table_cells(table, texts, add_row))
+        except CadError as error:
+            self.runner.context.message(tr("Error: {message}", message=str(error)))
+            return False
+        return True
+
+    def _open_tied_cell(self, document: CadDocument, table: int, row: int, column: int) -> None:
+        """A cell made from the drawing's blocks is opened (ADR 0069 D9):
+        the datum it shows, in the block's data; the choice of another
+        block, on a picture; or where it comes from."""
+        tied = document.tied_cell(table, row, column)
+        if tied is None:
+            return
+        block, field = tied
+        if block is not None and field in DATA:
+            self.runner.start(block_data_named(block, DATA[field]))
+        elif block is not None and field == "picture":
+            self.runner.start(block_of_row(table, block))
+        else:
+            self.runner.context.message(tied_message(block, field))
+
+    def _finish_cells(self, event: Event | None = None) -> None:
+        """A command starts, or the window closes: a text being written in
+        a cell is written first."""
+        for viewport in self._panes():
+            viewport.cells.finish()
 
     def _on_active_document_changed(self, event: ActiveDocumentChanged) -> None:
         # The block editor's contextual ribbon tab (ADR 0023 D3).
@@ -2832,6 +2992,7 @@ class MainWindow(QMainWindow):
             )
             event.ignore()
             return
+        self._finish_cells()
         for document in self.session.documents:
             if not document.is_modified:
                 continue
@@ -2898,6 +3059,8 @@ class MainWindow(QMainWindow):
         """A point prompt lets the active drawing's current viewport pick
         the point; another made current takes the prompt over (ADR 0052 D4)."""
         self._prompt = event
+        for viewport in self._panes():
+            viewport.cells.leave()
         active = self.session.active
         current = self.viewports.get(active.id) if active is not None else None
         for viewport in self._panes():
@@ -2963,6 +3126,8 @@ class MainWindow(QMainWindow):
 
     def _on_selection_changed(self, event: SelectionChanged) -> None:
         for viewport in self._panes(event.document_id):
+            if event.entity_ids:
+                viewport.cells.leave()
             viewport.show_selection(event.entity_ids)
         self._refresh_grips()
 

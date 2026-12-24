@@ -12,6 +12,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from arqstudiocad.block_codes import code_owner, held_data, without_code
 from arqstudiocad.commands import (
     Background,
     BlockClash,
@@ -30,6 +31,7 @@ from arqstudiocad.core import CadBlockData, CadDocument, CadError, InvalidOperat
 from arqstudiocad.events import Drag
 from arqstudiocad.i18n import tr
 from arqstudiocad.recent_blocks import CREATED, FROM_TEMPLATE, INSERTED
+from arqstudiocad.value_lists import asked_values, with_values
 
 #: Where INSERT first puts the block it shows following the cursor.
 ORIGIN = (0.0, 0.0)
@@ -83,9 +85,12 @@ def block(ctx: CommandContext) -> CommandScript:
             found = _named(template, name)
             if found is not None and not ctx.ui.ask_block_name_in_template(found, template.name):
                 continue
+        data = _merged(held_data(document, name), state.data)
+        more = asked_values(document, name, data, ctx.ui.ask_add_to_lists)
         try:
-            # The block and its budget data, one undo step (ADR 0027 step
-            # 4b); empty data leaves a redefined block's data as it is.
+            # The block, its code and its budget data, one undo step (ADR
+            # 0027 step 4b); what is empty of them stays as a redefined
+            # block had it.
             with document.group("BLOCK") as group:
                 document.define_block(
                     name,
@@ -99,7 +104,9 @@ def block(ctx: CommandContext) -> CommandScript:
                     redefine=taken is not None,
                 )
                 if state.data != CadBlockData():
-                    document.set_block_data(name, state.data)
+                    document.set_block_data(name, data)
+                if more:
+                    document.set_value_lists(with_values(document.value_lists, more))
         except InvalidOperationError as error:
             ctx.message(tr("{name} cannot be made: {reason}", name=name, reason=error))
             continue
@@ -118,6 +125,13 @@ def block(ctx: CommandContext) -> CommandScript:
         if state.open_editor:
             _edit(ctx, document, name)
         return
+
+
+def _merged(held: CadBlockData, given: CadBlockData) -> CadBlockData:
+    """``given`` over what a block redefined ``held``: its code and its
+    budget data each stay when none is given."""
+    budget = given if without_code(given) != CadBlockData() else held
+    return budget.with_code(given.code or held.code)
 
 
 def block_prompts(ctx: CommandContext) -> CommandScript:
@@ -869,13 +883,14 @@ def _copied(
     if source is None:
         return name
     chosen = choices or {}
+    renamed = {n: c.name for n, c in chosen.items() if c.action == "rename"}
     try:
         copied, changes = document.copy_block(
             name,
             source,
             keep=[n for n, c in chosen.items() if c.action == "keep"],
             redefine=[n for n, c in chosen.items() if c.action == "redefine"],
-            rename={n: c.name for n, c in chosen.items() if c.action == "rename"},
+            rename=renamed,
         )
     except CadError as error:
         raise CommandCancelledError(
@@ -887,6 +902,20 @@ def _copied(
             )
         ) from None
     ctx.session.report(document, changes)
+    made = {n.casefold(): n for n in (*changes.blocks_created, *changes.blocks_modified)}
+    for block, data in source.blocks_data.items():
+        here = made.get((renamed.get(block) or block).casefold())
+        owner = code_owner(document, data.code, here) if here is not None else None
+        if here is not None and owner is not None:
+            # A code is one block's in the drawing (ADR 0027 D9).
+            ctx.message(
+                tr(
+                    "{name} came without its code: {code} is already block {owner}'s.",
+                    name=here,
+                    code=data.code,
+                    owner=owner,
+                )
+            )
     return copied
 
 

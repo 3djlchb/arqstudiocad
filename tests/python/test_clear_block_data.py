@@ -15,6 +15,7 @@ from ui_fakes import QuietUi
 from arqstudiocad.commands.budget import clear_data_named
 from arqstudiocad.core import CadBlockData, CadCurrency
 from arqstudiocad.i18n import set_language
+from arqstudiocad.ui.block_data_dialog import give_text, text_of
 from arqstudiocad.ui.blocks_panel import has_block_data
 from arqstudiocad.ui.main_window import MainWindow
 from arqstudiocad.ui.qt_services import QtUiServices
@@ -26,11 +27,11 @@ USD = CadCurrency("USD", "US dollar", "$", 2, True)
 def test_clear_data_empties_the_fields_and_ok_confirms(qtbot: QtBot) -> None:
     shown = dialog(qtbot, drawing(), "MESA")
     assert shown.clear_button.text() == "Clear data"
-    shown.material.setText("Roble")
+    give_text(shown.fields.editors["material"], "Roble")
     shown.clear_button.click()
-    fields = (shown.category.currentText(), shown.kind.currentText())
-    assert fields == ("", "") and shown.material.text() == ""
-    assert shown.supplier.text() == "" and shown.cost.text() == ""
+    fields = (text_of(shown.fields.editors["category"]), text_of(shown.fields.editors["type"]))
+    assert fields == ("", "") and text_of(shown.fields.editors["material"]) == ""
+    assert text_of(shown.fields.editors["supplier"]) == "" and shown.cost.text() == ""
     assert ok(shown) and shown.data() == CadBlockData(), "OK clears the block's data"
     assert shown.currency.currentData() == "PEN", "the currency stays chosen"
     set_language("es")

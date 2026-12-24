@@ -16,22 +16,24 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use arq_core::{
-    BlockData, BlockDefinition, BlockObjects, CadApplication as CoreApplication,
+    BlockData, BlockDefinition, BlockObjects, BlockTableSpec, CadApplication as CoreApplication,
     CadChangeSet as ChangeSet, CadDocument as CoreDocument, CadError, ClashChoice, Currencies,
     DocumentId, EntityId, LayerId, LinetypeComplexContent, LinetypeComplexDefinition,
-    LinetypeDefinition, LinetypeRotationMode, MatchSettings, Money, TrackCurve,
+    LinetypeDefinition, LinetypeRotationMode, MatchSettings, Money, TableSpec, TableWindow,
+    TrackCurve, ValueChange,
 };
 use arq_geometry::{Geometry2, Line, SelectionPolygon, Tolerance, selection_polygons};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
+use crate::block_tables::CadBlockTable;
 use crate::changes::{CadChangeSet, CadGroup};
 use crate::errors::IntoPy;
 use crate::grid_snap::CadGridSnap;
 use crate::info::{
     CadBlockData, CadBlockInfo, CadCurrency, CadDimension, CadEntityInfo, CadLayerInfo,
-    CadSolidMeasures,
+    CadSolidMeasures, CadTableCell, CadTableGrid, CadValueList,
 };
 use crate::text_styles::CadTextStyle;
 use crate::units::CadUnits;
@@ -40,6 +42,71 @@ use crate::values::{
     PyPoint, PyVector, snap_kinds,
 };
 
+/// A table's insertion, columns, column width, data rows and row lines.
+type FittedTable = ((f64, f64), usize, f64, usize, usize);
+/// A box, or the two ends of a line: x and y, x and y.
+type FourNumbers = (f64, f64, f64, f64);
+/// Where a cell's text goes: `table_sample`'s.
+type SampledCell = (&'static str, (f64, f64), u8, f64, f64, CadColor);
+/// What `table_sample` returns: the size, the fills, the borders, the texts.
+type SampledTable = (
+    (f64, f64),
+    Vec<(FourNumbers, CadColor)>,
+    Vec<(FourNumbers, CadColor, i16)>,
+    Vec<SampledCell>,
+);
+
+/// A cell's text in `block_table_sample`: `table_sample`'s, and what it says.
+type SaidCell = (&'static str, (f64, f64), u8, f64, f64, CadColor, String);
+/// A row of a table made from the blocks: its top and bottom edges, what it
+/// is, which one, and the group it is in.
+type SampledRow = (f64, f64, &'static str, String, String);
+/// What `block_table_sample` returns: `table_sample`'s, its texts with what
+/// they say, the lines of the blocks in its cells, the edges of its columns,
+/// and its rows.
+type SampledBlockTable = (
+    (f64, f64),
+    Vec<(FourNumbers, CadColor)>,
+    Vec<(FourNumbers, CadColor, i16)>,
+    Vec<SaidCell>,
+    Vec<(FourNumbers, CadColor)>,
+    Vec<(f64, f64)>,
+    Vec<SampledRow>,
+);
+
+/// Boxes or lines with their colors, for Python.
+fn colored(parts: Vec<([f64; 4], arq_core::Color)>) -> Vec<(FourNumbers, CadColor)> {
+    let given = |(at, color): ([f64; 4], _)| (at.into(), CadColor(color));
+    parts.into_iter().map(given).collect()
+}
+
+/// What Python calls a row's cell style.
+fn row_kind_name(kind: arq_core::RowKind) -> &'static str {
+    match kind {
+        arq_core::RowKind::Title => "title",
+        arq_core::RowKind::Header => "header",
+        arq_core::RowKind::Data => "data",
+    }
+}
+
+/// The cell styles of a table's first row, its second and the rest, by the
+/// names [`row_kind_name`] gives.
+pub(crate) fn row_kinds_of(names: [String; 3]) -> PyResult<[arq_core::RowKind; 3]> {
+    let mut kinds = [arq_core::RowKind::Data; 3];
+    for (kind, name) in kinds.iter_mut().zip(names) {
+        *kind = match name.as_str() {
+            "title" => arq_core::RowKind::Title,
+            "header" => arq_core::RowKind::Header,
+            "data" => arq_core::RowKind::Data,
+            _ => {
+                return Err(PyValueError::new_err(format!(
+                    "not a row's cell style: {name:?}"
+                )));
+            }
+        };
+    }
+    Ok(kinds)
+}
 type PyLinetypeComplex = (usize, String, String, String, f64, f64, String, f64, f64);
 type PyLinetypeDefinition = (String, String, Vec<f64>, Vec<PyLinetypeComplex>);
 
@@ -1585,14 +1652,42 @@ impl CadDocument {
                 }
             };
             let data = BlockData {
+                code: data.code.clone(),
                 category: data.category.clone(),
+                subcategory: data.subcategory.clone(),
                 kind: data.kind.clone(),
+                model: data.model.clone(),
                 material: data.material.clone(),
                 supplier: data.supplier.clone(),
                 cost,
             };
             Ok(cad.set_block_data(name, &data)?.1)
         })
+    }
+
+    /// The drawing's lists of values, by name (ADR 0060 D6). One that does
+    /// not read is left out, and kept in the file.
+    #[getter]
+    fn value_lists(&self) -> PyResult<Vec<CadValueList>> {
+        let lists = self.read(|cad| cad.document().value_lists())?;
+        Ok(lists.into_iter().map(CadValueList).collect())
+    }
+
+    /// Replaces the drawing's lists of values. `changes` are the values the
+    /// blocks change with them: `(block, field, new value)`. A list keeps
+    /// its id; one without gets its own. One undo step.
+    #[pyo3(signature = (lists, changes = vec![]))]
+    fn set_value_lists(
+        &self,
+        lists: Vec<CadValueList>,
+        changes: Vec<(String, String, String)>,
+    ) -> PyResult<CadChangeSet> {
+        let lists: Vec<_> = lists.into_iter().map(|l| l.0).collect();
+        let changes: Vec<_> = changes
+            .into_iter()
+            .map(|(block, field, to)| ValueChange { block, field, to })
+            .collect();
+        self.change(|cad| cad.set_value_lists(&lists, &changes))
     }
 
     /// The drawing's currency register and its principal currency's code;
@@ -2250,8 +2345,8 @@ impl CadDocument {
     /// `width` × `height` pixel picture, y downwards: drawn by the
     /// generator, as the drawing's dimensions are, with `settings`' values
     /// when given (the Modify dialog's, not set yet). Its lines, each
-    /// "object", "line", "extension" or "text" (whose color and lineweight
-    /// it takes), its linetype's name, whether it is a filled area, and
+    /// "object", "line", "arrow", "extension" or "text" (whose color and
+    /// lineweight it takes), its linetype's name, whether it is a filled area, and
     /// its points; and its texts, for who draws them in their own font:
     /// what each says, its middle, its capitals' height and its angle in
     /// radians, counterclockwise. The picture is fitted to the style as
@@ -2289,6 +2384,7 @@ impl CadDocument {
             let part = match piece.part {
                 arq_core::SamplePart::Object => "object",
                 arq_core::SamplePart::Line => "line",
+                arq_core::SamplePart::Arrow => "arrow",
                 arq_core::SamplePart::Extension => "extension",
                 arq_core::SamplePart::Text => "text",
             };
@@ -2880,6 +2976,306 @@ impl CadDocument {
     /// Makes a text style current (TEXTSTYLE).
     fn set_current_text_style(&self, name: &str) -> PyResult<CadChangeSet> {
         self.change(|cad| cad.set_current_text_style(name))
+    }
+
+    /// The names of the drawing's table styles, in order.
+    fn table_styles(&self) -> PyResult<Vec<String>> {
+        self.read(|cad| cad.document().table_styles())
+    }
+
+    /// The current table style (CTABLESTYLE): new tables take it.
+    fn current_table_style(&self) -> PyResult<String> {
+        self.read(|cad| cad.document().current_table_style())
+    }
+
+    /// Makes a table style current (CTABLESTYLE).
+    fn set_current_table_style(&self, name: &str) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.set_current_table_style(name))
+    }
+
+    /// Makes a table on the current layer (TABLE, ADR 0069 D3), its first
+    /// corner at `insertion`: `columns` columns `column_width` wide, and
+    /// `data_rows` rows `row_lines` lines of text high under the title and
+    /// the header its style gives it. `style` is a table style, or None for
+    /// the current one; `texts` what the cells say, by row from the first;
+    /// `row_kinds` the cell styles of the first row, the second and the rest,
+    /// each "title", "header" or "data" (two rows over the data ones then),
+    /// or None for those the table style gives. Returns its id.
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (insertion, columns, column_width, data_rows, row_lines = 1, style = None, texts = Vec::new(), row_kinds = None))]
+    fn add_table(
+        &self,
+        insertion: PyPoint,
+        columns: usize,
+        column_width: f64,
+        data_rows: usize,
+        row_lines: usize,
+        style: Option<String>,
+        texts: Vec<Vec<String>>,
+        row_kinds: Option<[String; 3]>,
+    ) -> PyResult<(EntityId, CadChangeSet)> {
+        let spec = TableSpec {
+            insertion: insertion.0,
+            columns,
+            column_width,
+            data_rows,
+            row_lines,
+            style,
+            texts,
+            row_kinds: row_kinds.map(row_kinds_of).transpose()?,
+        };
+        self.create(|cad| cad.add_table(&spec))
+    }
+
+    /// How wide TABLE's columns start: 63.5 in a metric drawing, else 2.5.
+    fn table_column_width(&self) -> PyResult<f64> {
+        self.read(|cad| cad.document().table_column_width())
+    }
+
+    /// The table that fills the window between two corners (TABLE's Specify
+    /// window): `columns` sharing its width, or, with None, as many of
+    /// `column_width` as fit; `data_rows` sharing its height, in whole lines
+    /// of text, or as many of `row_lines` as fit; `row_kinds` as
+    /// [`add_table`]'s. Returns its insertion, columns, column width, data
+    /// rows and row lines.
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (first, second, columns, column_width, data_rows, row_lines = 1, style = None, row_kinds = None))]
+    fn table_in_window(
+        &self,
+        first: PyPoint,
+        second: PyPoint,
+        columns: Option<usize>,
+        column_width: f64,
+        data_rows: Option<usize>,
+        row_lines: usize,
+        style: Option<String>,
+        row_kinds: Option<[String; 3]>,
+    ) -> PyResult<FittedTable> {
+        let window = TableWindow {
+            first: first.0,
+            second: second.0,
+            columns,
+            column_width,
+            data_rows,
+            row_lines,
+            style,
+            row_kinds: row_kinds.map(row_kinds_of).transpose()?,
+        };
+        let spec = self
+            .read(|cad| cad.document().table_in_window(&window))?
+            .map_err(CadError::from)
+            .py()?;
+        let at = (spec.insertion.x(), spec.insertion.y());
+        Ok((
+            at,
+            spec.columns,
+            spec.column_width,
+            spec.data_rows,
+            spec.row_lines,
+        ))
+    }
+
+    /// The cell styles a table style, or the current one, gives a table's
+    /// first row, its second and the rest: "title", "header" or "data".
+    #[pyo3(signature = (style = None))]
+    fn table_row_kinds(
+        &self,
+        style: Option<&str>,
+    ) -> PyResult<(&'static str, &'static str, &'static str)> {
+        let kinds = self
+            .read(|cad| cad.document().table_row_kinds(style))?
+            .map_err(CadError::from)
+            .py()?;
+        Ok(kinds.map(row_kind_name).into())
+    }
+
+    /// What the table [`add_table`] would make looks like, its cells empty,
+    /// in drawing units from its upper left corner, x to the right and y
+    /// down (the Insert Table dialog's preview): its width and height; the
+    /// filled cells, each its box and color; the borders, each its two ends,
+    /// color and lineweight in hundredths of a millimetre (negative for none
+    /// of its own); and where each cell's text goes: its row's cell style,
+    /// the anchor, which point of the text is there (1 to 9, as MTEXT's), how
+    /// wide it may be, its height and its color. A table of very many cells
+    /// gives only its outline. Changes nothing.
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (columns, column_width, data_rows, row_lines = 1, style = None, row_kinds = None))]
+    fn table_sample(
+        &self,
+        columns: usize,
+        column_width: f64,
+        data_rows: usize,
+        row_lines: usize,
+        style: Option<String>,
+        row_kinds: Option<[String; 3]>,
+    ) -> PyResult<SampledTable> {
+        let spec = TableSpec {
+            insertion: arq_geometry::Point2::new(0.0, 0.0).py()?,
+            columns,
+            column_width,
+            data_rows,
+            row_lines,
+            style,
+            texts: Vec::new(),
+            row_kinds: row_kinds.map(row_kinds_of).transpose()?,
+        };
+        let sample = self
+            .read(|cad| cad.document().table_sample(&spec))?
+            .map_err(CadError::from)
+            .py()?;
+        let lines = sample.lines.into_iter();
+        let texts = sample.texts.into_iter().map(|t| {
+            let kind = row_kind_name(t.kind);
+            let color = CadColor(t.color);
+            (kind, t.at, t.attachment, t.width, t.height, color)
+        });
+        Ok((
+            (sample.width, sample.height),
+            colored(sample.fills),
+            lines
+                .map(|(at, color, weight)| (at.into(), CadColor(color), weight))
+                .collect(),
+            texts.collect(),
+        ))
+    }
+
+    /// Makes a table from the drawing's blocks on the current layer (ADR
+    /// 0069 D9), its first corner at `insertion`, in table style `style` or
+    /// the current one. From then on it is laid again in every change to
+    /// what it shows. Returns its id.
+    #[pyo3(signature = (insertion, config, style = None))]
+    fn add_block_table(
+        &self,
+        insertion: PyPoint,
+        config: CadBlockTable,
+        style: Option<String>,
+    ) -> PyResult<(EntityId, CadChangeSet)> {
+        let spec = BlockTableSpec {
+            insertion: insertion.0,
+            style,
+            config: config.0,
+        };
+        self.create(|cad| cad.add_block_table(&spec))
+    }
+
+    /// How a table made from the drawing's blocks is made, its title,
+    /// headings and widths as they are now; None for any other.
+    fn block_table(&self, entity_id: EntityId) -> PyResult<Option<CadBlockTable>> {
+        let config = self.read(|cad| cad.document().block_table(entity_id))?;
+        Ok(config.map(CadBlockTable))
+    }
+
+    /// Configures a table made from the drawing's blocks; its columns keep
+    /// what was written in those that stay.
+    fn set_block_table(
+        &self,
+        entity_id: EntityId,
+        config: CadBlockTable,
+    ) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.set_block_table(entity_id, &config.0))
+    }
+
+    /// What a cell of a table made from the drawing's blocks comes from: the
+    /// block, None in a heading or a sum, and which of its data, as
+    /// `CadBlockTable.columns` names it. None for a cell that is written in.
+    fn tied_cell(
+        &self,
+        entity_id: EntityId,
+        row: usize,
+        column: usize,
+    ) -> PyResult<Option<(Option<String>, String)>> {
+        let tied = self.read(|cad| cad.document().tied_cell(entity_id, row, column))?;
+        Ok(tied.map(|cell| (cell.block, cell.field.name())))
+    }
+
+    /// What the table [`add_block_table`] would make looks like, as
+    /// [`table_sample`]'s: each text with what it says, a line for each
+    /// paragraph, and then the lines of the blocks in its cells, each its two
+    /// ends and color; the left and right edges of each column; and each row,
+    /// its top and bottom edges, what it is (`title`, `header`, `heading`,
+    /// `block`, `sum` or, one the user added, `own`), which one (a block's
+    /// name, or a group as `CadBlockTable.groups` names it) and the group it
+    /// is in, `?` that of the blocks without a cost. With `table`, how that
+    /// one would look, in its own style and with its own formats. Changes
+    /// nothing.
+    #[pyo3(signature = (config, style = None, table = None))]
+    fn block_table_sample(
+        &self,
+        config: CadBlockTable,
+        style: Option<String>,
+        table: Option<EntityId>,
+    ) -> PyResult<SampledBlockTable> {
+        let spec = BlockTableSpec {
+            insertion: arq_geometry::Point2::new(0.0, 0.0).py()?,
+            style,
+            config: config.0,
+        };
+        let sample = self
+            .read(|cad| match table {
+                Some(id) => cad.document().block_table_resampled(id, &spec.config),
+                None => cad.document().block_table_sample(&spec),
+            })?
+            .map_err(CadError::from)
+            .py()?;
+        let lines = sample.lines.into_iter();
+        let texts = sample.texts.into_iter().map(|t| {
+            let kind = row_kind_name(t.kind);
+            let color = CadColor(t.color);
+            (kind, t.at, t.attachment, t.width, t.height, color, t.says)
+        });
+        Ok((
+            (sample.width, sample.height),
+            colored(sample.fills),
+            lines
+                .map(|(at, color, weight)| (at.into(), CadColor(color), weight))
+                .collect(),
+            texts.collect(),
+            colored(sample.pictures),
+            sample.columns,
+            sample
+                .rows
+                .into_iter()
+                .map(|r| (r.top, r.bottom, r.kind.name(), r.name, r.group))
+                .collect(),
+        ))
+    }
+
+    /// Where a table's rows and columns are (ADR 0069 D4).
+    fn table_grid(&self, entity_id: EntityId) -> PyResult<CadTableGrid> {
+        self.read(|cad| cad.document().table_grid(entity_id))?
+            .map(CadTableGrid)
+            .map_err(CadError::from)
+            .py()
+    }
+
+    /// What a table's cell says, and how its text is; a merged range's
+    /// first cell speaks for all of it.
+    fn table_cell(&self, entity_id: EntityId, row: usize, column: usize) -> PyResult<CadTableCell> {
+        self.read(|cad| cad.document().table_cell(entity_id, row, column))?
+            .map(CadTableCell)
+            .map_err(CadError::from)
+            .py()
+    }
+
+    /// The table drawn over any other at a point, and its row and column
+    /// there, a merged range's first; None where there is none, or one that
+    /// is hidden or whose cells are not written in (`CadTableGrid.hold`).
+    fn table_cell_at(&self, at: PyPoint) -> PyResult<Option<(EntityId, usize, usize)>> {
+        self.read(|cad| cad.table_cell_at(at.0))
+    }
+
+    /// Writes texts, each with its row and column, in a table's cells, plain,
+    /// a paragraph for each line, after adding a row at its end with
+    /// `add_row` (TABLEDIT). Its rows are made as high as they then need. One
+    /// undo step; none when the cells say that already.
+    #[pyo3(signature = (entity_id, texts, add_row = false))]
+    fn set_table_cells(
+        &self,
+        entity_id: EntityId,
+        texts: Vec<(usize, usize, String)>,
+        add_row: bool,
+    ) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.set_table_cells(entity_id, &texts, add_row))
     }
 
     /// Creates a layer with AutoCAD's defaults; returns its id.

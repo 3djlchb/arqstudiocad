@@ -9,7 +9,7 @@ use arq_geometry::{Line, Point2};
 
 use super::{
     BlockData, CURRENCIES_KEY, Currencies, Currency, DATA_KEY, Money, NAME_CODE, VALUE_CODE,
-    VERSION_CODE,
+    VERSION_CODE, read_pairs,
 };
 use crate::block_copy::ClashChoice;
 use crate::document::Document;
@@ -46,8 +46,11 @@ fn usd(amount: &str) -> Money {
 
 fn table_data() -> BlockData {
     BlockData {
+        code: "M1".to_owned(),
         category: "Mobiliario".to_owned(),
+        subcategory: "Mesas".to_owned(),
         kind: "Mesa".to_owned(),
+        model: "Nórdica 180".to_owned(),
         material: "Roble".to_owned(),
         supplier: "Carpintería Sur".to_owned(),
         cost: Some(usd("120.5")),
@@ -212,6 +215,134 @@ fn data_with_only_fields_this_version_does_not_know_is_none() {
 }
 
 #[test]
+fn data_written_before_subcategory_and_model_has_them_empty() {
+    let mut doc = drawing();
+    doc.set_block_data("MESA", &table_data()).unwrap();
+    // As a version without them wrote it (ADR 0060 D6).
+    set_raw(&mut doc, "subcategory", None);
+    set_raw(&mut doc, "model", None);
+    let mut before = table_data();
+    before.subcategory.clear();
+    before.model.clear();
+    assert_eq!(doc.block_data("MESA").unwrap(), Some(before));
+}
+
+fn coded(code: &str) -> BlockData {
+    BlockData {
+        code: code.to_owned(),
+        ..BlockData::default()
+    }
+}
+
+#[test]
+fn a_code_is_one_blocks_in_the_drawing() {
+    let mut doc = drawing();
+    doc.set_block_data("MESA", &coded("P1")).unwrap();
+    invalid(
+        doc.set_block_data("SILLA", &coded(" p1 ")),
+        "code p1 is already block MESA's",
+    );
+    assert_eq!(doc.block_data("SILLA").unwrap(), None, "unchanged");
+    doc.set_block_data("SILLA", &coded("P2")).unwrap();
+    // Its own again, spelled otherwise; none at all, in any number.
+    doc.set_block_data("MESA", &coded("p1")).unwrap();
+    doc.set_block_data("MESA", &BlockData::default()).unwrap();
+    doc.set_block_data("SILLA", &BlockData::default()).unwrap();
+    // Free again.
+    doc.set_block_data("SILLA", &coded("P1")).unwrap();
+    // Repeated by another program: what else the block has is still edited.
+    doc.write_block_data("MESA", &coded("P1"));
+    let mut more = coded("P1");
+    more.model = "N-180".to_owned();
+    doc.set_block_data("MESA", &more).unwrap();
+    assert_eq!(doc.block_data("MESA").unwrap(), Some(more));
+}
+
+#[test]
+fn a_copied_block_never_repeats_a_code() {
+    // Another table: an equal one would not be copied.
+    let other = |data: &BlockData| {
+        let mut doc = Document::new();
+        let a = line(&mut doc, 5.0);
+        doc.create_block("MESA", p(0.0, 0.0), &[a]).unwrap();
+        doc.set_block_data("MESA", data).unwrap();
+        doc
+    };
+    let source = other(&table_data());
+    let as_new = |doc: &mut Document, name: &str| {
+        let choice = ClashChoice::Rename(format!("{name} 2"));
+        let choices = BTreeMap::from([(name.to_owned(), choice)]);
+        let made = doc.copy_block(&source, name, &choices).unwrap();
+        doc.block_data(&made).unwrap()
+    };
+    // Free here: it comes.
+    let mut doc = drawing();
+    assert_eq!(as_new(&mut doc, "MESA"), Some(table_data()));
+    // Taken here: the rest comes without it.
+    let mut doc = drawing();
+    doc.set_block_data("SILLA", &coded("m1")).unwrap();
+    let mut rest = table_data();
+    rest.code.clear();
+    assert_eq!(as_new(&mut doc, "MESA"), Some(rest.clone()));
+    // Redefined: the source's when it is free, its own otherwise.
+    let redefine = |doc: &mut Document, source: &Document| {
+        let choices = BTreeMap::from([("MESA".to_owned(), ClashChoice::Redefine)]);
+        doc.copy_block(source, "MESA", &choices).unwrap();
+        doc.block_data("MESA").unwrap()
+    };
+    let mut doc = drawing();
+    doc.set_block_data("MESA", &coded("P9")).unwrap();
+    assert_eq!(redefine(&mut doc, &source), Some(table_data()));
+    let mut doc = drawing();
+    doc.set_block_data("MESA", &coded("m1")).unwrap();
+    assert_eq!(redefine(&mut doc, &source), Some(table_data()), "its own");
+    let mut doc = drawing();
+    doc.set_block_data("MESA", &coded("P9")).unwrap();
+    doc.set_block_data("SILLA", &coded("M1")).unwrap();
+    rest.code = "P9".to_owned();
+    assert_eq!(redefine(&mut doc, &source), Some(rest));
+    let mut doc = drawing();
+    doc.set_block_data("MESA", &coded("P9")).unwrap();
+    let plain = other(&BlockData::default());
+    assert_eq!(redefine(&mut doc, &plain), Some(coded("P9")));
+    // Without a code there is nothing of its own to keep.
+    let mut doc = drawing();
+    let mut uncoded = table_data();
+    uncoded.code.clear();
+    doc.set_block_data("MESA", &uncoded).unwrap();
+    assert_eq!(redefine(&mut doc, &plain), None);
+}
+
+#[test]
+fn each_text_is_kept_once_by_its_name() {
+    let mut doc = drawing();
+    doc.set_block_data("MESA", &table_data()).unwrap();
+    let mut other = table_data();
+    other.model = "Nórdica 200".to_owned();
+    doc.set_block_data("MESA", &other).unwrap();
+    let record = doc.cad().block_records.get("MESA").unwrap().handle();
+    let (_, pairs) = read_pairs(doc.cad().xrecord(record, DATA_KEY).unwrap()).unwrap();
+    let pairs: Vec<_> = pairs
+        .iter()
+        .map(|(n, v)| (n.as_str(), v.as_str()))
+        .collect();
+    assert_eq!(
+        pairs,
+        [
+            ("code", "M1"),
+            ("category", "Mobiliario"),
+            ("subcategory", "Mesas"),
+            ("type", "Mesa"),
+            ("model", "Nórdica 200"),
+            ("material", "Roble"),
+            ("supplier", "Carpintería Sur"),
+            ("cost", "120.50"),
+            ("currency", "USD"),
+        ]
+    );
+}
+
+#[test]
 fn a_cost_in_a_currency_the_register_never_held_does_not_hold_it_back() {
     let mut doc = drawing();
     doc.set_block_data("MESA", &table_data()).unwrap();
@@ -241,6 +372,14 @@ fn block_data_that_cannot_be_written_is_refused_and_nothing_changes() {
     invalid(
         doc.set_block_data("MESA", &with(|d| d.kind = "x".repeat(256))),
         "the type is one line of at most 255",
+    );
+    invalid(
+        doc.set_block_data("MESA", &with(|d| d.subcategory = "a\tb".to_owned())),
+        "the subcategory is one line",
+    );
+    invalid(
+        doc.set_block_data("MESA", &with(|d| d.model = "x".repeat(256))),
+        "the model is one line of at most 255",
     );
     assert!(
         doc.set_block_data("MESA", &with(|d| d.supplier = "ñ".repeat(255)))
@@ -538,7 +677,7 @@ fn pairs_a_version_does_not_know_are_kept() {
 fn data_that_does_not_read_is_reported_and_left_alone() {
     let mut doc = drawing();
     doc.set_block_data("MESA", &table_data()).unwrap();
-    doc.set_block_data("SILLA", &table_data()).unwrap();
+    doc.set_block_data("SILLA", &coded("S1")).unwrap();
     let record = doc.cad().block_records.get("MESA").unwrap().handle();
     let broken = |x: &mut acadrust::objects::XRecord| x.add_string(NAME_CODE, "dangling");
     broken(doc.cad_mut().xrecord_mut(record, DATA_KEY).unwrap());
@@ -590,7 +729,7 @@ fn the_data_follows_the_block() {
     doc.replace_block_contents("ESCRITORIO", &editor).unwrap();
     assert_eq!(doc.block_data("ESCRITORIO").unwrap(), Some(table_data()));
     // PURGE removes it with the block.
-    doc.set_block_data("SILLA", &table_data()).unwrap();
+    doc.set_block_data("SILLA", &coded("S1")).unwrap();
     let record = doc.cad().block_records.get("SILLA").unwrap().handle();
     let entry = doc.cad().xrecord(record, DATA_KEY).unwrap().handle;
     let dictionary = doc.cad().extension_dictionary_handle(record).unwrap();
@@ -679,7 +818,7 @@ fn a_copied_block_brings_its_data_and_its_currency() {
         ),
         ("BOB", "BOB", 2, true)
     );
-    // Redefining takes the source's data, none included.
+    // Redefining takes the source's data, none included; its code stays.
     let mut doc = drawing();
     doc.set_block_data("SILLA", &table_data()).unwrap();
     let plain = {
@@ -691,9 +830,13 @@ fn a_copied_block_brings_its_data_and_its_currency() {
     };
     let redefine = BTreeMap::from([("SILLA".to_owned(), ClashChoice::Redefine)]);
     doc.copy_block(&plain, "SILLA", &redefine).unwrap();
-    assert_eq!(doc.block_data("SILLA").unwrap(), None);
+    assert_eq!(doc.block_data("SILLA").unwrap(), Some(coded("M1")));
     doc.copy_block(&source, "SILLA", &redefine).unwrap();
-    assert_eq!(doc.block_data("SILLA").unwrap(), Some(in_soles));
+    let kept = BlockData {
+        code: "M1".to_owned(),
+        ..in_soles
+    };
+    assert_eq!(doc.block_data("SILLA").unwrap(), Some(kept));
 }
 
 #[test]

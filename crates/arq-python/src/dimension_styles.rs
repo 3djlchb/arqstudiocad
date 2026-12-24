@@ -1,7 +1,9 @@
 //! A dimension style's settings (ADR 0059 delivery 8b) as Python sees
 //! them: a dict by AutoCAD's variable names (`"DIMTXT": 2.5`, `"DIMCLRD":
 //! CadColor`, ...), read with `CadDocument.dimension_style_settings` and
-//! set, a few keys or all, with `set_dimension_style`.
+//! set, a few keys or all, with `set_dimension_style`. `"arrow_color"`
+//! is not AutoCAD's, which has none: the arrowheads' own color, or None as
+//! the dimension line.
 
 use arq_core::{Color, DimensionStyleSettings};
 use pyo3::exceptions::PyValueError;
@@ -31,6 +33,7 @@ pub fn to_dict<'py>(py: Python<'py>, s: &DimensionStyleSettings) -> PyResult<Bou
     d.set_item("DIMEXO", s.ext_offset)?;
     d.set_item("DIMBLK1", &s.arrows[0])?;
     d.set_item("DIMBLK2", &s.arrows[1])?;
+    d.set_item("arrow_color", s.arrow_color.map(color))?;
     d.set_item("DIMASZ", s.arrow_size)?;
     d.set_item("DIMCEN", s.center_mark)?;
     d.set_item("DIMTXSTY", &s.text_style)?;
@@ -95,6 +98,8 @@ pub fn with_changes(
             "DIMEXO" => s.ext_offset = real()?,
             "DIMBLK1" => s.arrows[0] = text()?,
             "DIMBLK2" => s.arrows[1] = text()?,
+            "arrow_color" if value.is_none() => s.arrow_color = None,
+            "arrow_color" => s.arrow_color = Some(color()?),
             "DIMASZ" => s.arrow_size = real()?,
             "DIMCEN" => s.center_mark = real()?,
             "DIMTXSTY" => s.text_style = text()?,

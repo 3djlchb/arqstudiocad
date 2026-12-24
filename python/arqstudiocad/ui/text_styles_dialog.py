@@ -181,7 +181,7 @@ class TextStylesDialog(QDialog):
         self._list.setObjectName("text_styles_list")
         self._list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self._list.customContextMenuRequested.connect(self._context_menu)
-        self._filter = Dropdown(self)
+        self._filter = Dropdown("text_styles.filter", self)
         self._filter.addItem(tr("All styles"), ALL)
         self._filter.addItem(tr("Styles in use"), USED)
         self.preview = Preview(self)
@@ -192,7 +192,7 @@ class TextStylesDialog(QDialog):
         left.addWidget(self._filter)
         left.addWidget(self.preview)
 
-        self.font_name = Dropdown(self)
+        self.font_name = Dropdown("text_styles.font", self)
         self.font_name.setObjectName("text_style_font")
         # A system's longest family would widen the dialog past its fields.
         self.font_name.setSizeAdjustPolicy(

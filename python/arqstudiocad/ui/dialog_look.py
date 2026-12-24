@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLayout,
+    QPushButton,
     QStyle,
     QStyleOptionButton,
     QStyleOptionSpinBox,
@@ -100,6 +101,7 @@ QComboBox {{
 }}
 QComboBox::drop-down {{ border: none; width: 22px; }}
 QComboBox:hover, QComboBox:focus {{ border-color: {chosen}; }}
+QComboBox:disabled {{ color: {faint}; }}
 QLineEdit {{
     background: {base}; color: {text}; border: 1px solid {line}; padding: 3px 7px;
 }}
@@ -324,6 +326,16 @@ def align(dialog: QWidget, widest: Callable[[QWidget], int] | None = None) -> No
     for number in dialog.findChildren(NumberField):
         number.setFixedWidth(NUMBER)
         number.setFixedHeight(max(24, number.fontMetrics().height() + 9))
+
+
+def small(button: QPushButton, width: int, height: int) -> None:
+    """Makes ``button`` that size: the sheet's are as wide as a word."""
+    # Within its border, and in the sheet, which goes over any other size.
+    wide, high = width - 2, height - 2
+    button.setStyleSheet(
+        f"QPushButton {{ padding: 0; min-width: {wide}px; max-width: {wide}px;"
+        f" min-height: {high}px; max-height: {high}px; }}"
+    )
 
 
 def capital_height(font: QFont) -> float:

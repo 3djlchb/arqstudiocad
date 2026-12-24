@@ -30,7 +30,7 @@ class RenameBlockDialog(QDialog):
         self.setObjectName("rename_block_dialog")
         self.setWindowTitle(tr("Rename"))
         self.document = document
-        self.old = Dropdown()
+        self.old = Dropdown("rename_block.name")
         self.old.addItems(document.block_names)
         if chosen is not None:
             found = next(
