@@ -14,18 +14,15 @@ use crate::block_table_live::tied_in;
 use crate::document::Document;
 use crate::entity::EntityId;
 use crate::error::{DocumentError, DocumentResult};
-use crate::table_block::{looks, shows_block};
+use crate::table_block::{SPARE, looks, quarters, shows_block, text_rise};
 use crate::table_cells::write_cell;
 use crate::table_clip::{CellClip, paint, place, sort};
 use crate::table_format::{CellFormat, format_cells};
 use crate::table_made::{MOST_CELLS, MOST_COLUMNS};
+use crate::table_props::shared;
 use crate::table_scale::{row_style_id, style_of};
 use crate::text_layout::mtext_width;
-use crate::translate::handle;
-
-/// The room a column made as wide as its texts leaves them, in text heights:
-/// other programs draw them a little wider or narrower.
-const SPARE: f64 = 0.4;
+use crate::translate::{handle, plain_paragraphs};
 
 /// Cells of a table: first row and column, last row and column.
 pub type CellBox = [usize; 4];
@@ -86,6 +83,17 @@ pub enum TableEdit {
         /// The rows and their heights.
         rows: Vec<(usize, f64)>,
     },
+    /// Makes the table so wide and so high, its columns and its rows in the
+    /// proportion they have; no row is lower than its texts need.
+    Whole {
+        /// How wide, if it changes.
+        width: Option<f64>,
+        /// How high, if it changes.
+        height: Option<f64>,
+    },
+    /// Gives the table another table style, by its name; what its cells have
+    /// of their own stays.
+    Style(String),
     /// Makes the columns of the box alike, sharing the width they have; all
     /// the table's, when the box is in one.
     EvenColumns(CellBox),
@@ -377,6 +385,23 @@ fn keep_kinds(cad: &CadDocument, table: &mut Table, ids: &[i32]) {
     }
 }
 
+/// Whether how `cell` looks is locked.
+pub(crate) fn format_locked(cell: &TableCell) -> bool {
+    let kept = CellStateFlags::FORMAT_LOCKED | CellStateFlags::FORMAT_READ_ONLY;
+    cell.state.intersects(kept)
+}
+
+/// Refuses to change how the cells `cells` of `table` look when that of one
+/// is locked.
+fn unlocked(table: &Table, [top, left, bottom, right]: CellBox) -> DocumentResult<()> {
+    let mut cells = table.rows[top..=bottom]
+        .iter()
+        .flat_map(|row| &row.cells[left..=right]);
+    (!cells.any(format_locked))
+        .then_some(())
+        .ok_or_else(|| refused("the format of a cell is locked"))
+}
+
 /// Puts what `cell` holds where `alignment` says.
 pub(crate) fn align(cell: &mut TableCell, alignment: i32) {
     let bit = P::ALIGNMENT.bits() as i32;
@@ -530,6 +555,24 @@ impl Document {
                     table.rows[*row].height = *height;
                     free[*row] = false;
                 }
+            }
+            TableEdit::Whole { width, height } => {
+                if let Some(width) = width {
+                    let now: Vec<f64> = table.columns.iter().map(|c| c.width).collect();
+                    for (column, width) in shared(now.into_iter(), *width) {
+                        table.columns[column].width = width;
+                    }
+                }
+                if let Some(height) = height {
+                    let now: Vec<f64> = table.rows.iter().map(|r| r.height).collect();
+                    for (row, height) in shared(now.into_iter(), *height) {
+                        table.rows[row].height = height;
+                    }
+                    free.fill(false);
+                }
+            }
+            TableEdit::Style(name) => {
+                table.table_style_handle = Some(self.table_style_handle(name)?);
             }
             TableEdit::EvenColumns([_, left, _, right]) => {
                 let (first, last) = if left == right {
@@ -724,6 +767,14 @@ impl Document {
                 }
                 Ok(())
             }
+            TableEdit::Whole { width, height } => {
+                let mut sizes = width.iter().chain(height);
+                sizes
+                    .all(|size| size.is_finite() && *size > 0.0)
+                    .then_some(())
+                    .ok_or_else(|| refused("a table's rows and columns have a size"))
+            }
+            TableEdit::Style(_) => Ok(()),
             TableEdit::Merge(cells, how) => {
                 let parts = parts(within(table, *cells)?, *how);
                 if parts.is_empty() {
@@ -736,7 +787,14 @@ impl Document {
             }
             TableEdit::Format(cells, format) => {
                 within(table, *cells)?;
+                if !matches!(format, CellFormat::Locks(_)) {
+                    unlocked(table, *cells)?;
+                }
                 format.check()
+            }
+            TableEdit::Paint(cells, _) | TableEdit::Align { cells, .. } => {
+                within(table, *cells)?;
+                unlocked(table, *cells)
             }
             TableEdit::Fill(from, to) => {
                 within(table, *from)?;
@@ -744,12 +802,10 @@ impl Document {
             }
             TableEdit::EvenColumns(cells)
             | TableEdit::Paste(cells, _)
-            | TableEdit::Paint(cells, _)
             | TableEdit::Sort { cells, .. }
             | TableEdit::EvenRows(cells)
             | TableEdit::Unmerge(cells)
-            | TableEdit::Fit { cells, .. }
-            | TableEdit::Align { cells, .. } => within(table, *cells).map(|_| ()),
+            | TableEdit::Fit { cells, .. } => within(table, *cells).map(|_| ()),
         }
     }
 
@@ -851,7 +907,11 @@ fn widest(cad: &CadDocument, table: &Table, left: usize, right: usize) -> Vec<(u
             return None;
         }
         let look = looks(row, column);
-        let wide = mtext_width(text, look.height, look.width_factor(cad));
+        let wide = if quarters(cell).is_some_and(|turn| turn % 2 == 1) {
+            text_rise(look.height, plain_paragraphs(text).lines().count())
+        } else {
+            mtext_width(text, look.height, look.width_factor(cad))
+        };
         Some(wide + look.left + look.right + SPARE * look.height)
     };
     (left..=right)

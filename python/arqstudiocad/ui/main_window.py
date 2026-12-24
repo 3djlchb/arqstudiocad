@@ -227,7 +227,13 @@ from arqstudiocad.ui.snap_menu import snap_menu
 from arqstudiocad.ui.start_page import FullWindow, StartPage
 from arqstudiocad.ui.start_page_files import VIEWS as START_PAGE_VIEWS
 from arqstudiocad.ui.table_editor import hold_message
-from arqstudiocad.ui.table_tools import FormulaBar, TableTools, table_controls, table_panels
+from arqstudiocad.ui.table_tools import (
+    FormulaBar,
+    TableTools,
+    refusal,
+    table_controls,
+    table_panels,
+)
 from arqstudiocad.ui.theme import THEME_SETTING, THEMES, Theme, apply_theme, as_theme, theme_title
 from arqstudiocad.ui.viewport import GPU_VIEWPORT_ENV, Viewport, window_system
 from arqstudiocad.ui.viewport_menus import (
@@ -721,6 +727,7 @@ class MainWindow(QMainWindow):
         #: What is done to the cells selected in a table (ADR 0069 D5), and
         #: their name and contents, beside the drawings' tabs.
         self.table_tools = TableTools(self)
+        self.properties_panel.follow_cells(self.table_tools)
         self.table_tools.configure.connect(lambda table: self.runner.start(block_table_of(table)))
         self.formula_bar = FormulaBar(self.table_tools)
         section(self.formula_bar, "ribbon")
@@ -1867,6 +1874,7 @@ class MainWindow(QMainWindow):
         viewport.point_typed.connect(self.command_window.submit)
         viewport.options_requested.connect(self._open_prompt_options)
         viewport.grip_clicked.connect(self._edit_grip)
+        viewport.grip_double_clicked.connect(self._fit_grip)
         # The viewport asks; the session decides and publishes the selection.
         viewport.select_requested.connect(lambda ids: self.session.select(document, ids))
         viewport.crossing_requested.connect(
@@ -3258,6 +3266,31 @@ class MainWindow(QMainWindow):
             return
         self._hot_grip = grip
         self.runner.start(grip_edit(grip))
+
+    def _fit_grip(self, grip: CadGrip) -> None:
+        """A double click on a table's grip: its column as wide as its texts,
+        or its row as high; the corner's, all of them (ADR 0069 D5)."""
+        document = self.session.active
+        if document is None or grip.vertex_index is None:
+            return
+        self.runner.cancel()
+        layout = document.table_grid(grip.entity_id)
+        rows, columns = len(layout.rows) - 1, len(layout.columns) - 1
+        index = grip.vertex_index
+        across, up = index < columns, columns <= index < columns + rows
+        box = (
+            (0, index, rows - 1, index)
+            if across
+            else (index - columns, 0, index - columns, columns - 1)
+            if up
+            else (0, 0, rows - 1, columns - 1)
+        )
+        reason = self._edit_table(
+            document,
+            lambda d: d.fit_table(grip.entity_id, box, columns=not up, rows=not across),
+        )
+        if reason is not None:
+            self.runner.context.message(refusal(reason))
 
     def _end_grip_edit(self, event: Event | None = None) -> None:
         self._hot_grip = None

@@ -447,6 +447,9 @@ class Viewport(QWidget):
     point_typed = Signal(str)
     #: A grip was clicked (a ``CadGrip``): it should be edited.
     grip_clicked = Signal(object)
+    #: A table's grip was double-clicked (a ``CadGrip``): its column or its
+    #: row should fit its texts (ADR 0069 D5).
+    grip_double_clicked = Signal(object)
     #: A block dragged from the Blocks palette came over the drawing (its
     #: name): INSERT should start, so it follows the cursor (ADR 0025 D5).
     block_drag_entered = Signal(str)
@@ -1059,6 +1062,7 @@ class Viewport(QWidget):
             "angular_dimension",
             "chained_dimension",
             "dimension_grip",
+            "table_grip",
             "table",
             "window",
             "crossing",
@@ -1775,6 +1779,13 @@ class Viewport(QWidget):
         ):
             event.accept()  # a second click on a control, or panning, orbiting or zooming
             return
+        if event.button() == Qt.MouseButton.LeftButton and self._hot is not None:
+            # Its first click made it hot.
+            grip = self.grip_at(event.position())
+            if grip == self._hot and grip.kind == "TBL":
+                self.grip_double_clicked.emit(grip)
+                event.accept()
+                return
         if event.button() == Qt.MouseButton.LeftButton and not self._asking:
             picked = self.pick_at(event.position())
             if self.cells.double_click(event.position(), picked):
@@ -2918,8 +2929,8 @@ class Viewport(QWidget):
         dragged, target = self._dragged, self._target
         if dragged is None or target is None:
             return
-        if dragged.kind == "dimension_grip":
-            self._dimension_grip_items(out, text)
+        if dragged.kind in ("dimension_grip", "table_grip"):
+            self._grip_preview_items(out, text)
             return
         try:
             if dragged.kind == "radial_dimension" and dragged.radial is not None:
@@ -2999,10 +3010,10 @@ class Viewport(QWidget):
         ratio = self.devicePixelRatioF()
         out.items.extend(Stroke(_logical(path, ratio), text, 1.0) for path in paths)
 
-    def _dimension_grip_items(self, out: Overlay, text: RGBA) -> None:
-        """A dimension's grip being dragged (ADR 0059 D5): the dimension as
-        the grip would leave it, moved as far as the cursor from the base
-        point."""
+    def _grip_preview_items(self, out: Overlay, text: RGBA) -> None:
+        """A dimension's grip being dragged (ADR 0059 D5), or a table's (ADR
+        0069 D5): the dimension, or the table's lines, as the grip would
+        leave them, moved as far as the cursor from the base point."""
         dragged, base, target = self._dragged, self._base, self._target
         if dragged is None or dragged.grip is None or base is None or target is None:
             return
@@ -3011,9 +3022,14 @@ class Viewport(QWidget):
         index, (gx, gy) = dragged.grip
         point = (gx + target[0] - base[0], gy + target[1] - base[1])
         try:
-            paths = self.view.dimension_grip_outlines(dragged.entity_ids[0], index, point)
+            outlines = (
+                self.view.table_grip_outlines
+                if dragged.kind == "table_grip"
+                else self.view.dimension_grip_outlines
+            )
+            paths = outlines(dragged.entity_ids[0], index, point)
         except CadError:
-            return  # no dimension there: nothing to show
+            return  # nothing would be there: nothing to show
         ratio = self.devicePixelRatioF()
         out.items.extend(Stroke(_logical(path, ratio), text, 1.0) for path in paths)
 
@@ -3197,8 +3213,23 @@ class Viewport(QWidget):
         self._redraw()
 
     def _shown_grips(self) -> tuple[CadGrip, ...]:
-        """The grips drawn and clicked: none outside the plan, for now."""
-        return self._grips if self.in_plan else ()
+        """The grips drawn and clicked: none outside the plan, for now. Of a
+        table's, those with room beside the one before them."""
+        if not self.in_plan:
+            return ()
+        if all(grip.kind != "TBL" for grip in self._grips):
+            return self._grips
+        apart = (2 * GRIP_PIXELS + 2) * self.devicePixelRatioF()
+        shown: list[CadGrip] = []
+        last = (math.inf, math.inf)
+        for grip in self._grips:
+            if grip.kind in ("TBL", "INS"):
+                at = self.view.to_screen(*grip.point)
+                if grip.kind == "TBL" and grip != self._hot and math.dist(at, last) < apart:
+                    continue
+                last = at
+            shown.append(grip)
+        return tuple(shown)
 
     def _physical(self, point: QPointF) -> tuple[float, float]:
         ratio = self.devicePixelRatioF()

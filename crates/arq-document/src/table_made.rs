@@ -397,7 +397,7 @@ impl Document {
         names
     }
 
-    fn table_style(&self, name: &str) -> Option<&TableStyle> {
+    pub(crate) fn table_style(&self, name: &str) -> Option<&TableStyle> {
         styles(self.cad()).find(|s| s.name.eq_ignore_ascii_case(name))
     }
 

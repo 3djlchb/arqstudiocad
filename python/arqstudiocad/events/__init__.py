@@ -277,6 +277,7 @@ class Drag:
         "angular_dimension",
         "chained_dimension",
         "dimension_grip",
+        "table_grip",
         "table",
         "window",
         "crossing",
@@ -315,7 +316,8 @@ class Drag:
     #: TABLE's (ADR 0069 D3): the table so far; the cursor gives its first
     #: corner, or its window's second one.
     table: TableShape | None = None
-    #: A dimension's grip being dragged (ADR 0059 D5): its index and where
+    #: A dimension's grip being dragged (ADR 0059 D5), or a table's (ADR
+    #: 0069 D5): its index and where
     #: it is; the cursor moves it as far as from the prompt's base point.
     grip: tuple[int, tuple[float, float]] | None = None
     #: Selection provenance captured once, rather than queried per mouse move.

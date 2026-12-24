@@ -17,7 +17,8 @@ moves an entity by its midpoint, center or insertion point, moves one
 polyline vertex at a time, and a spline's fit point (the spline fitted
 again) or control vertex (ADR 0043 D4), and a dimension's extension line
 origin, dimension line or text (ADR 0059 D5), the dimension shown as the
-grip would leave it. Move,
+grip would leave it, and a table's columns' ends, rows' ends or corner (ADR
+0069 D5), which change its sizes. Move,
 Rotate, Scale and Mirror apply to every selected entity that can be transformed.
 A grip edit is one
 undo step and keeps the selection.
@@ -39,6 +40,7 @@ from arqstudiocad.core import (
     CadCircle,
     CadDocument,
     CadEllipse,
+    CadError,
     CadGrip,
     CadLine,
     InvalidGeometryError,
@@ -58,8 +60,8 @@ MODES = ("STRETCH", "MOVE", "ROTATE", "SCALE", "MIRROR")
 MOVING = {"MID", "CEN", "INS", "VTX"}
 
 #: Grips that move one point of their entity: a polyline's vertex, a
-#: spline's fit point or control vertex, a dimension's point.
-POINTS = {"VTX", "FIT", "CV", "DIM"}
+#: spline's fit point or control vertex, a dimension's point, a table's edge.
+POINTS = {"VTX", "FIT", "CV", "DIM", "TBL"}
 
 
 def shown_grips(session: Session, document: CadDocument) -> list[CadGrip]:
@@ -154,6 +156,9 @@ def _ask(
             # A dimension is drawn again as the grip leaves it.
             where = (grip.vertex_index, grip.point)
             drag = Drag("dimension_grip", (grip.entity_id,), grip=where)
+        if grip.kind == "TBL" and grip.vertex_index is not None:
+            where = (grip.vertex_index, grip.point)
+            drag = Drag("table_grip", (grip.entity_id,), grip=where)
         message = tr("** STRETCH ** Specify stretch point")
         return ctx.point(message, base=base, options=options, optional=True, drag=drag)
     if mode == "MOVE":
@@ -228,6 +233,8 @@ def _stretch(
     entity_id = grip.entity_id
     if grip.kind == "DIM":
         return _stretch_dimension(ctx, document, grip, target, copy)
+    if grip.kind == "TBL":
+        return _stretch_table(ctx, document, grip, target, copy)
     shape = None
     if grip.kind in ("FIT", "CV"):
         # Checked first: a refusal within the grip edit's group undoes it.
@@ -281,6 +288,27 @@ def _stretch_dimension(
         (entity_id,), changes = document.copy_entities([entity_id], (0.0, 0.0))
         ctx.session.report(document, changes)
     changes = document.set_dimension_grip(entity_id, grip.vertex_index, target)
+    ctx.session.report(document, changes)
+    return [entity_id] if copy else []
+
+
+def _stretch_table(
+    ctx: CommandContext, document: CadDocument, grip: CadGrip, target: Point, copy: bool
+) -> list[int] | None:
+    """A table's column, row or corner taken by its grip (ADR 0069 D5); with
+    Copy, a copy's. A column or a row with no size is refused."""
+    assert grip.vertex_index is not None
+    entity_id = grip.entity_id
+    try:
+        # Checked first: a refusal within the grip edit's group undoes it.
+        document.check_table_grip(entity_id, grip.vertex_index, target)
+    except CadError:
+        ctx.message(tr("The object cannot take that shape."))
+        return None
+    if copy:
+        (entity_id,), changes = document.copy_entities([entity_id], (0.0, 0.0))
+        ctx.session.report(document, changes)
+    changes = document.set_table_grip(entity_id, grip.vertex_index, target)
     ctx.session.report(document, changes)
     return [entity_id] if copy else []
 

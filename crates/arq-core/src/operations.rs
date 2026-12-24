@@ -1751,6 +1751,34 @@ impl CadDocument {
         })
     }
 
+    /// Moves grip `index` of table `id` to `point`: a column's width, a row's
+    /// height, or the table's size (ADR 0069 D5); one GRIP step.
+    pub fn set_table_grip(
+        &mut self,
+        id: EntityId,
+        index: usize,
+        point: Point2,
+    ) -> CadResult<ChangeSet> {
+        self.edit_entities("GRIP", &[id], |doc, _| {
+            doc.set_table_grip(id, index, point)?;
+            Ok(())
+        })
+    }
+
+    /// The lines table `id` would have with grip `index` at `point`, for the
+    /// grip's preview; changes nothing.
+    pub fn table_grip_preview(
+        &self,
+        id: EntityId,
+        index: usize,
+        point: Point2,
+    ) -> CadResult<Vec<[Point2; 2]>> {
+        let doc = self.document();
+        let entity = doc.entity(id).ok_or(CadError::EntityNotFound(id))?;
+        check_unlocked(doc, &entity)?;
+        Ok(doc.table_grip_lines(id, index, point)?)
+    }
+
     /// Makes a table from the drawing's blocks, which follows them from then
     /// on (ADR 0069 D9): one undo step.
     pub fn add_block_table(&mut self, spec: &BlockTableSpec) -> CadResult<(EntityId, ChangeSet)> {
