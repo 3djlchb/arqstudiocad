@@ -326,8 +326,7 @@ fn save(
     .py()
 }
 
-/// What `extrude` and `revolve` give back: the solids made, the entities
-/// left with why, and what changed.
+/// How HATCH looks for the areas to fill, from what Python gives.
 fn area_search(islands: &str, texts: bool, gap: f64) -> PyResult<arq_core::AreaSearch> {
     Ok(arq_core::AreaSearch {
         islands: islands_from_py(islands)?,
@@ -338,6 +337,9 @@ fn area_search(islands: &str, texts: bool, gap: f64) -> PyResult<arq_core::AreaS
 
 /// A chord of an object: its ends, and whether it is a piece of a curve.
 type PyChord = ((f64, f64), (f64, f64), bool);
+
+/// What `extrude` and `revolve` give back: the solids made, the entities
+/// left with why, and what changed.
 type Extrusions = (Vec<EntityId>, Vec<(EntityId, &'static str)>, CadChangeSet);
 
 /// One open drawing, by id. Calls on a closed document raise
