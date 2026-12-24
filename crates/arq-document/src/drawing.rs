@@ -1436,6 +1436,8 @@ fn xref_marker(label: &str, base: Vector3, t: &Transform, color: Color, out: &mu
         upside_down: false,
         normal: crate::ocs::PlanNormal::Up,
         wrap: None,
+        bold: false,
+        underline: false,
     };
     let Some(laid) = layout(&frame) else { return };
     let map = |p: Point2| {

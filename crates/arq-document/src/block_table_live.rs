@@ -14,10 +14,11 @@ use arq_geometry::{Bounds2, Point2};
 
 use crate::block_data::Currencies;
 use crate::block_table::{BlockField, BlockTable, Laid, Line, LineKind, SampleRowKind};
+use crate::cell_text::typed;
 use crate::document::Document;
 use crate::entity::EntityId;
 use crate::error::{DocumentError, DocumentResult};
-use crate::table_block::{flows_up, look, row_needs, undrawable};
+use crate::table_block::{flows_up, look, looks, row_needs, undrawable};
 use crate::table_cells::{needs_alone, write_cell};
 use crate::table_edit::remerge;
 use crate::table_made::{MOST_CELLS, RowKind, SampleRow, TableSample, TableSpec, sample_of};
@@ -68,7 +69,7 @@ fn say(cell: &mut TableCell, text: &str) {
         cell.cell_type = CellType::Text;
         (cell.auto_fit, cell.rotation, cell.block_scale) = (false, 0.0, 1.0);
     }
-    if block || plain_paragraphs(cell.text_value()) != text {
+    if block || typed(cell).is_none_or(|now| now != text) {
         write_cell(cell, text);
     }
 }
@@ -149,6 +150,18 @@ fn arranged(old: &[String], lines: &[Line]) -> Vec<(Option<usize>, Option<usize>
     rows
 }
 
+/// What the cell at `row` and `column` of the table `laid` tells of follows.
+pub(crate) fn tied_in(laid: &Laid, row: usize, column: usize) -> Option<TiedCell> {
+    let key = laid.rows.get(row)?;
+    let field = laid.config.columns.get(column)?.field;
+    if key.is_empty() || row == TITLE || row == HEADER {
+        return None;
+    }
+    let block = key.strip_prefix("block:").map(str::to_owned);
+    let free = block.is_some() && matches!(field, BlockField::Text(_));
+    (!free).then_some(TiedCell { block, field })
+}
+
 impl Document {
     /// The box around what the block of record `record` draws, from its base
     /// point; None when it draws nothing, or holds the table being drawn.
@@ -215,15 +228,32 @@ impl Document {
         Some(self.adopted(table, laid))
     }
 
+    /// The height most cells of the blocks' rows of `table` have: a few may
+    /// have been given another.
+    fn usual_height(&self, table: &Table, laid: &Laid) -> Option<f64> {
+        let looks = looks(self.cad(), table);
+        let rows = laid.rows.iter().enumerate();
+        let mut heights: Vec<f64> = rows
+            .filter(|(_, key)| key.starts_with("block:"))
+            .flat_map(|(row, _)| (0..table.columns.len()).map(move |column| (row, column)))
+            .map(|(row, column)| looks(row, column).height)
+            .collect();
+        heights.sort_by(f64::total_cmp);
+        heights
+            .chunk_by(|a, b| same(*a, *b))
+            .max_by_key(|alike| alike.len())
+            .map(|alike| alike[0])
+    }
+
     /// `laid` with what the user changed in `table` itself: its title, its
     /// headings, its columns' widths and its text's height.
     fn adopted(&self, table: &Table, mut laid: Laid) -> Laid {
         let says = |row: usize, column: usize| {
-            plain_paragraphs(table.rows[row].cells[column].text_value())
+            let cell = &table.rows[row].cells[column];
+            typed(cell).unwrap_or_else(|| plain_paragraphs(cell.text_value()))
         };
-        let block = laid.rows.iter().position(|key| key.starts_with("block:"));
-        if let Some(row) = block {
-            laid.text = look(self.cad(), table, row, 0).height;
+        if let Some(height) = self.usual_height(table, &laid) {
+            laid.text = height;
         }
         laid.config.title = says(TITLE, 0);
         let columns = laid.config.columns.iter_mut().zip(&table.columns);
@@ -239,14 +269,7 @@ impl Document {
     /// cell speaks for all of it.
     pub fn tied_cell(&self, id: EntityId, row: usize, column: usize) -> Option<TiedCell> {
         let (_, laid) = self.block_table_of(handle(id))?;
-        let key = laid.rows.get(row)?;
-        let field = laid.config.columns.get(column)?.field;
-        if key.is_empty() || row == TITLE || row == HEADER {
-            return None;
-        }
-        let block = key.strip_prefix("block:").map(str::to_owned);
-        let free = block.is_some() && matches!(field, BlockField::Text(_));
-        (!free).then_some(TiedCell { block, field })
+        tied_in(&laid, row, column)
     }
 
     /// Makes a table from the drawing's blocks (ADR 0069 D9) on the current

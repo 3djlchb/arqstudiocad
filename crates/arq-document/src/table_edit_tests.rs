@@ -23,7 +23,7 @@ const ALL: [DxfVersion; 6] = [
 /// 1 2 3
 /// 4 5 6
 /// ```
-fn drawing() -> (Document, EntityId) {
+pub(crate) fn drawing() -> (Document, EntityId) {
     made(None, 3)
 }
 
@@ -52,35 +52,35 @@ fn made(row_kinds: Option<[RowKind; 3]>, columns: usize) -> (Document, EntityId)
     (doc, id)
 }
 
-fn table(doc: &Document, id: EntityId) -> &Table {
+pub(crate) fn table(doc: &Document, id: EntityId) -> &Table {
     doc.table_of_cells(id).unwrap()
 }
 
-fn change(doc: &mut Document, id: EntityId, change: impl FnOnce(&mut Table)) {
+pub(crate) fn change(doc: &mut Document, id: EntityId, change: impl FnOnce(&mut Table)) {
     match doc.cad_mut().get_entity_mut(handle(id)) {
         Some(EntityType::Table(table)) => change(table),
         other => panic!("{other:?}"),
     }
 }
 
-fn edit(doc: &mut Document, id: EntityId, edit: TableEdit) -> bool {
+pub(crate) fn edit(doc: &mut Document, id: EntityId, edit: TableEdit) -> bool {
     doc.edit_table(id, &edit).unwrap()
 }
 
-fn fails(doc: &mut Document, id: EntityId, edit: TableEdit) -> String {
+pub(crate) fn fails(doc: &mut Document, id: EntityId, edit: TableEdit) -> String {
     let before = table(doc, id).clone();
     let error = doc.edit_table(id, &edit).unwrap_err().to_string();
     assert_eq!(*table(doc, id), before, "{edit:?}");
     error
 }
 
-fn write(doc: &mut Document, id: EntityId, row: usize, column: usize, text: &str) {
+pub(crate) fn write(doc: &mut Document, id: EntityId, row: usize, column: usize, text: &str) {
     doc.set_table_cells(id, &[(row, column, text.to_owned())], false)
         .unwrap();
 }
 
 /// What each row says, its cells apart, one with nothing a dot.
-fn says(doc: &Document, id: EntityId) -> Vec<String> {
+pub(crate) fn says(doc: &Document, id: EntityId) -> Vec<String> {
     let text = |cell: &TableCell| match cell.text_value() {
         "" => ".".to_owned(),
         text => text.to_owned(),
@@ -109,7 +109,7 @@ fn rounded(sizes: impl Iterator<Item = f64>) -> Vec<f64> {
     sizes.map(|size| (size * 1e6).round() / 1e6).collect()
 }
 
-fn heights(doc: &Document, id: EntityId) -> Vec<f64> {
+pub(crate) fn heights(doc: &Document, id: EntityId) -> Vec<f64> {
     rounded(table(doc, id).rows.iter().map(|r| r.height))
 }
 
@@ -117,7 +117,7 @@ fn widths(doc: &Document, id: EntityId) -> Vec<f64> {
     rounded(table(doc, id).columns.iter().map(|c| c.width))
 }
 
-fn alignment(doc: &Document, id: EntityId, row: usize, column: usize) -> u8 {
+pub(crate) fn alignment(doc: &Document, id: EntityId, row: usize, column: usize) -> u8 {
     doc.table_cell(id, row, column).unwrap().alignment
 }
 
@@ -138,7 +138,10 @@ fn to(cells: CellBox, across: Option<CellSide>, up: Option<CellSide>) -> TableEd
 }
 
 /// The table saved and opened again in every version, as a DWG and a DXF.
-fn read_back(make: impl Fn() -> (Document, EntityId), check: impl Fn(&Document, EntityId, &str)) {
+pub(crate) fn read_back(
+    make: impl Fn() -> (Document, EntityId),
+    check: impl Fn(&mut Document, EntityId, &str),
+) {
     for version in ALL {
         let (mut doc, id) = make();
         doc.cad_mut().version = version;
@@ -150,8 +153,8 @@ fn read_back(make: impl Fn() -> (Document, EntityId), check: impl Fn(&Document, 
             }
             let path = dir.path().join(name);
             doc.save(&path).unwrap();
-            let read = Document::open(&path).unwrap();
-            check(&read, id, &format!("{version:?} {name}"));
+            let mut read = Document::open(&path).unwrap();
+            check(&mut read, id, &format!("{version:?} {name}"));
         }
     }
 }

@@ -8,6 +8,7 @@ use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use arq_geometry::{Ellipse, Geometry2, Tolerance};
 
 use super::*;
+use crate::CellFormat;
 
 fn p(x: f64, y: f64) -> Point2 {
     Point2::new(x, y).unwrap()
@@ -3817,6 +3818,15 @@ fn a_table_edited_is_one_undo_step() {
     assert_eq!(rows(&cad), 3);
     cad.redo().unwrap();
     assert_eq!(rows(&cad), 6);
+
+    // How cells look, another.
+    let high = TableEdit::Format([2, 0, 2, 1], CellFormat::Height(9.0));
+    cad.edit_table(id, &high).unwrap();
+    let height = |cad: &CadDocument| cad.document().table_cell(id, 2, 1).unwrap().height;
+    assert_eq!((height(&cad), cad.undo_name()), (9.0, Some("TABLEDIT")));
+    cad.edit_table(id, &high).unwrap();
+    cad.undo().unwrap();
+    assert_ne!(height(&cad), 9.0);
 
     // Nothing to do, or refused: no step.
     cad.undo().unwrap();
