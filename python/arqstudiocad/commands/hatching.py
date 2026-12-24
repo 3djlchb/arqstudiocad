@@ -24,8 +24,22 @@ if TYPE_CHECKING:
 
 
 def hatch(ctx: CommandContext) -> CommandScript:
-    """HATCH and -HATCH."""
+    """HATCH."""
     from arqstudiocad.commands.hatch import hatch as run
+
+    yield from run(ctx)
+
+
+def hatch_prompts(ctx: CommandContext) -> CommandScript:
+    """-HATCH."""
+    from arqstudiocad.commands.hatch import hatch_prompts as run
+
+    yield from run(ctx)
+
+
+def gradient(ctx: CommandContext) -> CommandScript:
+    """GRADIENT."""
+    from arqstudiocad.commands.hatch import gradient as run
 
     yield from run(ctx)
 
@@ -90,7 +104,8 @@ def _mark_tile(
 
 HATCH_COMMANDS = (
     Command("HATCH", hatch, ("H",)),
-    Command("-HATCH", hatch, ("-H",)),
+    Command("-HATCH", hatch_prompts, ("-H",)),
+    Command("GRADIENT", gradient, ("GD",)),
     Command("HATCHPATTERNS", hatch_patterns, ("HPT",)),
 )
 

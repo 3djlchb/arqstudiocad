@@ -61,6 +61,7 @@ from arqstudiocad.snapping import PLAIN_AXES, snap_axes
 from arqstudiocad.tables import TableDialogState
 
 if TYPE_CHECKING:
+    from arqstudiocad.commands.hatch_making import HatchMaking
     from arqstudiocad.hatch_patterns import HatchPattern
     from arqstudiocad.pattern_drafts import PatternDraft
 
@@ -612,6 +613,12 @@ class UiServices(Protocol):
         A draft when it closed to pick something in the drawing for the
         pattern being made: given back, the manager goes on with it. A
         pattern when it closed to hatch with it."""
+        ...
+
+    def show_hatching(self, making: "HatchMaking | None") -> bool:
+        """Shows the hatch HATCH is making, on the ribbon's Hatch tab and in
+        the drawing (ADR 0070 D4), until it is given None; False when only
+        the command line shows it."""
         ...
 
     def own_hatch_patterns(self) -> "list[HatchPattern]":

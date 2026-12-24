@@ -16,6 +16,7 @@ from arqstudiocad.commands import (
     UnitsDialogAction,
     ViewControl,
 )
+from arqstudiocad.commands.hatch_making import HatchMaking
 from arqstudiocad.core import CadBlockData, CadBlockTable, CadChangeSet, CadDocument, CadUnits
 from arqstudiocad.currencies import CurrencyRegister
 from arqstudiocad.hatch_patterns import HatchPattern
@@ -352,6 +353,9 @@ class QuietUi:
         self, document: CadDocument, report: Callable[[CadChangeSet], object]
     ) -> bool:
         return True
+
+    def show_hatching(self, making: HatchMaking | None) -> bool:
+        return False
 
     def own_hatch_patterns(self) -> list[HatchPattern]:
         return []

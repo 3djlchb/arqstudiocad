@@ -337,3 +337,28 @@ fn objects_at_different_heights_do_not_meet() {
     let (areas, rejected) = doc.areas_of(&ids, search(Islands::Normal)).unwrap();
     assert!(areas.len() == 2 && rejected.is_empty());
 }
+
+#[test]
+fn an_island_taken_out_is_filled_with_all_there_is_in_it() {
+    let (doc, ids) = drawing(vec![
+        square(0.0, 0.0, 10.0),
+        square(-5.0, 0.0, 3.0),
+        square(-5.0, 0.0, 1.0),
+        square(5.0, 0.0, 3.0),
+    ]);
+    let finder = doc.area_finder(&ids, search(Islands::Normal)).unwrap();
+    let area = finder.at(p(0.0, 9.0)).unwrap();
+    assert!(near(area.size(), 400.0 - 36.0 + 4.0 - 36.0));
+    // By a point of the island, or of what is inside it.
+    for x in [-7.0, -5.0] {
+        let whole = area.without_islands(&[p(x, 0.0)]);
+        assert!(near(whole.size(), 400.0 - 36.0));
+        assert!(whole.fills(p(-7.0, 0.0)) && whole.fills(p(-5.0, 0.0)));
+        assert!(!whole.fills(p(5.0, 0.0)) && !whole.fills(p(20.0, 0.0)));
+        assert_eq!(whole.islands(), 1);
+    }
+    let all = area.without_islands(&[p(-7.0, 0.0), p(5.0, 0.0), p(5.5, 0.0)]);
+    assert!(near(all.size(), 400.0));
+    // A point in none of them, or out of the area, changes nothing.
+    assert_eq!(area.without_islands(&[p(0.0, 9.0), p(50.0, 0.0)]), area);
+}

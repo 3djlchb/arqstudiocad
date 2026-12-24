@@ -64,7 +64,7 @@ def test_a_room_is_filled_around_its_column_in_one_step() -> None:
     assert h.messages()[-1] == "Current hatch: pattern PARQUET-HERRINGBONE, scale 1, angle 0"
     assert h.prompts()[-1] == (
         "Pick internal point [Select objects(S)/Properties(P)/Islands(I)/Origin(O)/Color(CO)/"
-        "Background(B)/Layer(LA)/Transparency(T)/Gap tolerance(G)/Separate hatches(SE)]:"
+        "Background(B)/Layer(LA)/Transparency(T)/Gap tolerance(G)/Separate hatches(SE)/Match(M)]:"
     )
     h.run("100,100")
     # 4 x 3 metres without a column of 0.3 of radius: 12 - 0.2827.
@@ -124,6 +124,87 @@ def test_undo_takes_the_last_area_back_and_enter_alone_makes_nothing() -> None:
     h.run("U", "")
     assert not hatches(document)
     assert h.of(CommandFinished)[-1].name == "-HATCH"
+
+
+def test_an_island_is_filled_and_left_empty_again_by_a_click() -> None:
+    h, document = drawing()
+    h.run("HATCH", "100,100", "IS")
+    assert h.prompts()[-1].startswith("Click the island to fill, or to leave empty again [Pick po")
+    h.run("100,100")
+    assert h.messages()[-1] == "There is no island there."
+    h.run("2000,1500")
+    assert h.messages()[-1] == "Areas: 1. Islands: 0. Filled: 12.00 m²."
+    h.run("2100,1500")
+    assert h.messages()[-1] == "Areas: 1. Islands: 1. Filled: 11.72 m²."
+    h.run("U")
+    assert h.messages()[-1] == "Areas: 1. Islands: 0. Filled: 12.00 m²."
+    # Enter goes back to the points; another, ends.
+    h.run("")
+    assert h.prompts()[-1].startswith("Pick internal point [")
+    h.run("")
+    assert [document.hatch_at((2000, 1500))] == hatches(document)
+
+
+def test_an_area_is_taken_out_by_a_click() -> None:
+    h, document = drawing()
+    document.add_circle((3500, 500), 100)
+    h.run("HATCH", "S", "ALL", "", "R", "-50,-50")
+    assert h.messages()[-1] == "There is nothing to take out there."
+    # An island goes into the area around it, and the area away whole.
+    h.run("3500,500")
+    assert h.messages()[-1] == "Areas: 1. Islands: 1. Filled: 11.72 m²."
+    h.run("100,100")
+    assert h.messages()[-1] == "Areas: 0. Islands: 0. Filled: 0.00 m²."
+    assert "Remove(R)" not in h.prompts()[-1]
+    h.run("U", "K", "")
+    assert len(hatches(document)) == 1
+
+
+def test_a_hatch_is_made_like_another() -> None:
+    h, document = drawing()
+    document.add_circle((9000, 5000), 1000)
+    h.run("HATCH", "M", "9000,5000")
+    assert h.messages()[-1] == "There is no hatch there."
+    h.run("K", "P", "RAYAS", "40", "30", "CO", "3", "T", "25", "B", "5", "60", "I", "O", "Y")
+    h.run("O", "7,8", "100,100", "", "HATCH", "P", "S", "CO", "C", "T", "L", "B", "N")
+    h.run("O", "", "I", "I", "M", "100,100")
+    assert h.messages()[-1] == "Current hatch: pattern RAYAS, scale 40, angle 30"
+    h.run("9000,5000", "")
+    first, second = (document.hatch_look(each) for each in hatches(document))
+    assert first is not None and second is not None
+    assert first.origin == (7, 8) and second.origin == (0, 0), "all but where it starts"
+    assert first.pattern is not None and first.pattern[0] == "RAYAS"
+    assert math.isclose(second.angle, math.radians(30)) and second.scale == 40
+    assert (second.color, second.transparency) == (CadColor.from_index(3), 25)
+    assert second.background == first.background == (CadColor.from_index(5), 60)
+    assert second.islands == "outer"
+    # A gradient too, and lines typed.
+    for typed in (("G", "SPHERICAL", "1", "2", "0", "Y"), ("U", "45", "250", "Y")):
+        h.run("HATCH", "P", *typed, "2000,1500", "", "HATCH", "P", "S", "M", "2000,1500")
+        h.run("9000,5000", "")
+        *_others, one, other = (document.hatch_look(each) for each in hatches(document))
+        assert one == other and one is not None and one.kind != "solid"
+
+
+def test_the_pattern_starts_at_a_corner_of_what_is_filled() -> None:
+    h, document = drawing()
+    for corner, wanted in (
+        ("BL", (0, 0)), ("BR", (4000, 0)), ("TL", (0, 3000)), ("TR", (4000, 3000)),
+        ("CE", (2000, 1500)), ("D", (0, 0)),
+    ):  # fmt: skip
+        h.run("HATCH", "O", corner, "100,100", "")
+        look = document.hatch_look(hatches(document)[-1])
+        assert look is not None and look.origin == wanted, corner
+
+
+def test_gradient_is_hatch_with_the_last_gradient() -> None:
+    h, document = drawing()
+    h.run("GRADIENT")
+    assert h.messages()[-1] == "Current hatch: gradient LINEAR, angle 0"
+    h.run("100,100", "")
+    look = document.hatch_look(hatches(document)[0])
+    assert look is not None and look.kind == "gradient"
+    assert h.messages()[-1] == "HATCH created 1 hatch"
 
 
 def test_the_closed_objects_selected_are_filled() -> None:

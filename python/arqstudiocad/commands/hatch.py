@@ -1,16 +1,16 @@
-"""HATCH, AutoCAD's (Spanish SOMBREA), by the command line (ADR 0070 D4,
-delivery 4a): points picked inside closed areas and closed objects selected
-are filled at Enter with a pattern, lines, a gradient or a solid color, in
-one undo step.
+"""HATCH, AutoCAD's (Spanish SOMBREA), ADR 0070 D4: points picked inside
+closed areas and closed objects selected are filled at Enter with a pattern,
+lines, a gradient or a solid color, in one undo step.
 
--HATCH is the same: HATCH gets a tab of its own on the ribbon in delivery
-4b. What is set stays for the next hatch of the drawing, until it is closed.
+HATCH and GRADIENT are shown on a tab of the ribbon and in the drawing while
+they are made (delivery 4b), and answer their prompts as well; -HATCH, by the
+command line alone. What a click is for changes with an option (:data:`Mode`),
+and any of them leaves another. What is set stays for the next hatch of the
+drawing, until it is closed.
 """
 
-import math
 import re
-from collections.abc import Generator, Iterator, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Generator, Sequence
 from typing import Any, Literal
 
 from arqstudiocad.commands import (
@@ -20,30 +20,14 @@ from arqstudiocad.commands import (
     Option,
     Prompt,
 )
-from arqstudiocad.commands.boundary import objects_in_view
+from arqstudiocad.commands.hatch_making import HatchMaking, Mode
 from arqstudiocad.commands.modify import select_objects
-from arqstudiocad.core import (
-    CadAreaFinder,
-    CadBounds2,
-    CadColor,
-    CadDocument,
-    CadHatchArea,
-    Point,
-    distinct_hatch_areas,
-)
+from arqstudiocad.core import CadColor, CadDocument, CadHatchArea, Point
 from arqstudiocad.hatch_patterns import HatchPattern, bundled_patterns, drawing_patterns
-from arqstudiocad.hatch_settings import (
-    GRADIENTS,
-    MOST_TRANSPARENCY,
-    HatchSettings,
-    fitting_scale,
-)
+from arqstudiocad.hatch_settings import GRADIENTS, MOST_TRANSPARENCY, Corner, HatchSettings
 from arqstudiocad.i18n import tr
 
 type Asking[T] = Generator[Prompt | Background, Any, T]
-
-#: How many objects out of the view an area is looked for among.
-MOST_OBJECTS = 20_000
 
 #: The pattern of the first hatch, as in the approved mockup.
 FIRST_PATTERN = "PARQUET-HERRINGBONE"
@@ -51,86 +35,130 @@ FIRST_PATTERN = "PARQUET-HERRINGBONE"
 #: AutoCAD's color names, typed in English whatever the language, as in it.
 COLOR_NAMES = {"RED": 1, "YELLOW": 2, "GREEN": 3, "CYAN": 4, "BLUE": 5, "MAGENTA": 6, "WHITE": 7}
 
-
-@dataclass
-class _Picks:
-    """What is to be filled: each a point with the objects seen when it was
-    picked, or the objects selected; and the areas they give."""
-
-    document: CadDocument
-    picks: list[tuple[Point | None, tuple[int, ...]]] = field(default_factory=list)
-    _finders: dict[tuple[object, ...], CadAreaFinder] = field(default_factory=dict)
-
-    def found(
-        self, pick: tuple[Point | None, tuple[int, ...]], settings: HatchSettings
-    ) -> tuple[list[CadHatchArea], list[int]]:
-        """The areas of a pick, and the objects of it that close none."""
-        point, ids = pick
-        how = (settings.islands, settings.texts, settings.gap)
-        if point is None:
-            return self.document.hatch_areas_of(ids, *how)
-        finder = self._finders.get((ids, *how))
-        if finder is None:
-            finder = self._finders[ids, *how] = self.document.hatch_area_finder(ids, *how)
-        area = finder.at(point)
-        return ([] if area is None else [area]), []
-
-    def areas(self, settings: HatchSettings) -> list[CadHatchArea]:
-        """All of them, what two picks fill counted once."""
-        found = [area for pick in self.picks for area in self.found(pick, settings)[0]]
-        return distinct_hatch_areas(found)
+#: The options that change what a click is for.
+MODES: dict[str, Mode] = {"K": "points", "R": "remove", "IS": "island", "O": "origin", "M": "match"}
+CORNERS: dict[str, Corner] = {"BL": "bl", "BR": "br", "TL": "tl", "TR": "tr", "CE": "c"}
 
 
 def hatch(ctx: CommandContext) -> CommandScript:
-    """HATCH and -HATCH: points and objects until Enter, then the hatches."""
+    """HATCH: points and objects until Enter, then the hatches."""
     yield from hatch_with(ctx, None)
+
+
+def hatch_prompts(ctx: CommandContext) -> CommandScript:
+    """-HATCH: the same, by the command line alone."""
+    yield from _hatched(ctx, _settings(ctx, ctx.document()), shown=False)
+
+
+def gradient(ctx: CommandContext) -> CommandScript:
+    """GRADIENT: HATCH, with the last gradient."""
+    settings = _settings(ctx, ctx.document())
+    settings.kind = "gradient"
+    yield from _hatched(ctx, settings, shown=True)
 
 
 def hatch_with(ctx: CommandContext, pattern: HatchPattern | None) -> CommandScript:
     """HATCH, with ``pattern`` when one is given."""
-    document = ctx.document()
-    settings = _settings(ctx, document)
+    settings = _settings(ctx, ctx.document())
     if pattern is not None:
         settings.choose(pattern)
-    picks = _Picks(document)
-    ctx.message(_current(settings, document))
-    while True:
-        answer = yield ctx.point(
-            tr("Pick internal point"), options=_options(bool(picks.picks)), optional=True
-        )
-        if answer is None:
-            break
-        if isinstance(answer, tuple):
-            _pick(ctx, settings, picks, answer)
-        elif answer == "S":
-            yield from _select(ctx, settings, picks)
-        elif answer == "U":
-            if picks.picks:
-                picks.picks.pop()
-            _tell(ctx, picks.areas(settings), document)
-        else:
-            yield from _SETTERS[answer](ctx, settings)
-            if answer in ("P", "O"):
-                ctx.message(_current(settings, document))
-            elif answer in ("I", "G") and picks.picks:
-                _tell(ctx, picks.areas(settings), document)
-    areas = picks.areas(settings)
-    if not areas:
-        return
-    yield from _check_scale(ctx, settings, areas)
-    made, changes = document.add_hatches(areas, **settings.arguments(document))
-    ctx.session.report(document, changes)
+    yield from _hatched(ctx, settings, shown=True)
+
+
+def _hatched(ctx: CommandContext, settings: HatchSettings, *, shown: bool) -> CommandScript:
+    making = HatchMaking(ctx, settings)
+    ui = ctx.ui if shown else None
+    seen = ui is not None and ui.show_hatching(making)
+    try:
+        yield from _picked(ctx, making)
+        areas = making.areas()
+        if not areas:
+            return
+        if not seen:  # else it is said, and offered, over the drawing
+            yield from _check_scale(ctx, making)
+        look = making.look(areas)
+        made, changes = making.document.add_hatches(areas, look, settings.separate)
+    finally:
+        if ui is not None:
+            ui.show_hatching(None)
+    ctx.session.report(making.document, changes)
     if len(made) == 1:
         ctx.message(tr("HATCH created 1 hatch"))
     else:
         ctx.message(tr("HATCH created {count} hatches", count=len(made)))
 
 
-def _options(undo: bool) -> list[Option]:
-    options = [
+def _picked(ctx: CommandContext, making: HatchMaking) -> Asking[None]:
+    """Clicks and options until Enter."""
+    settings, document = making.settings, making.document
+    ctx.message(_current(settings, document))
+    while True:
+        answer = yield _prompt(ctx, making)
+        if answer is None:
+            if making.mode == "points":
+                return
+            making.go("points")
+        elif isinstance(answer, tuple):
+            _CLICKS[making.mode](ctx, making, answer)
+            making.changed()
+        elif answer in MODES:
+            making.go(MODES[answer])
+        elif answer in CORNERS or answer == "D":
+            settings.origin = CORNERS.get(answer, (0.0, 0.0))
+            making.go("points")
+        elif answer == "S":
+            yield from _select(ctx, making)
+        elif answer == "U":
+            making.undo()
+            making.changed()
+            _tell(ctx, making.areas(), document)
+        else:
+            making.asking = True
+            try:
+                yield from _SETTERS[answer](ctx, settings)
+            finally:
+                making.asking = False
+            making.changed()
+            if answer == "P":
+                ctx.message(_current(settings, document))
+            elif answer in ("I", "G") and making.picks:
+                _tell(ctx, making.areas(), document)
+
+
+def _prompt(ctx: CommandContext, making: HatchMaking) -> Prompt:
+    """Asks for the next click, by what it is for."""
+    options = [option for option in _options() if MODES.get(option.key) != making.mode]
+    if not making.picks:
+        options = [option for option in options if option.key not in ("R", "IS")]
+    if making.undoable:
+        options.append(Option("U", tr("Undo")))
+    if making.mode == "origin":
+        corners = [
+            Option("D", tr("Drawing's origin")),
+            Option("BL", tr("Bottom left")),
+            Option("BR", tr("Bottom right")),
+            Option("TL", tr("Top left")),
+            Option("TR", tr("Top right")),
+            Option("CE", tr("Center")),
+        ]
+        message = tr("Specify the point where the pattern starts")
+        return ctx.point(message, options=[*corners, *options], default="D")
+    message = {
+        "remove": tr("Click the area or the island to take out"),
+        "island": tr("Click the island to fill, or to leave empty again"),
+        "match": tr("Click the hatch to make this one like"),
+    }.get(making.mode, tr("Pick internal point"))
+    return ctx.point(message, options=options, optional=True)
+
+
+def _options() -> list[Option]:
+    return [
+        Option("K", tr("Pick points")),
         Option("S", tr("Select objects")),
+        Option("R", tr("Remove")),
         Option("P", tr("Properties")),
         Option("I", tr("Islands")),
+        Option("IS", tr("One island")),
         Option("O", tr("Origin")),
         Option("CO", tr("Color")),
         Option("B", tr("Background")),
@@ -138,93 +166,87 @@ def _options(undo: bool) -> list[Option]:
         Option("T", tr("Transparency")),
         Option("G", tr("Gap tolerance")),
         Option("SE", tr("Separate hatches")),
+        Option("M", tr("Match")),
     ]
-    return [*options, Option("U", tr("Undo"))] if undo else options
 
 
-def _pick(ctx: CommandContext, settings: HatchSettings, picks: _Picks, point: Point) -> None:
+# What a click does.
+
+
+def _pick(ctx: CommandContext, making: HatchMaking, point: Point) -> None:
     ctx.message(tr("Analyzing the selected data..."))
-    pick = _around(ctx, settings, picks, point)
-    if pick is None:
+    refused = making.pick(point)
+    if refused == "nothing":
         ctx.message(tr("No closed boundary was found around that point."))
-        return
-    before = sum(area.size for area in picks.areas(settings))
-    picks.picks.append(pick)
-    areas = picks.areas(settings)
-    if math.isclose(sum(area.size for area in areas), before):
-        picks.picks.pop()
+    elif refused == "filled":
         ctx.message(tr("That area is filled already."))
+    else:
+        _tell(ctx, making.areas(), making.document)
+
+
+def _remove(ctx: CommandContext, making: HatchMaking, point: Point) -> None:
+    if making.remove(point):
+        _tell(ctx, making.areas(), making.document)
+    else:
+        ctx.message(tr("There is nothing to take out there."))
+
+
+def _one_island(ctx: CommandContext, making: HatchMaking, point: Point) -> None:
+    if making.island(point):
+        _tell(ctx, making.areas(), making.document)
+    else:
+        ctx.message(tr("There is no island there."))
+
+
+def _set_origin(ctx: CommandContext, making: HatchMaking, point: Point) -> None:
+    making.settings.origin = point
+    making.go("points")
+
+
+def _match(ctx: CommandContext, making: HatchMaking, point: Point) -> None:
+    look = making.hatch_at(point)
+    if look is None:
+        ctx.message(tr("There is no hatch there."))
         return
-    _tell(ctx, areas, picks.document)
-
-
-def _around(
-    ctx: CommandContext, settings: HatchSettings, picks: _Picks, point: Point
-) -> tuple[Point, tuple[int, ...]] | None:
-    """``point`` with the objects its area is made of; None when nothing
-    closed goes round it. They are looked for in the view, as AutoCAD does;
-    then farther, as the walls of a room seen from near may all be out of it.
-    What the area holds counts whether it is seen or not: a column out of the
-    view is an island too."""
-    document = picks.document
-    looked: tuple[int, ...] | None = None
-    for ids in _farther(ctx, document, point):
-        if ids == looked:
-            continue
-        looked = ids
-        found, _none = picks.found((point, ids), settings)
-        if not found:
-            continue
-        bounds = CadBounds2(*found[0].bounds)
-        inside = document.select_window(bounds, crossing=True)
-        if set(inside) <= set(ids):
-            return point, ids
-        # More objects can only cut it smaller: once is enough.
-        ids = tuple(sorted({*ids, *inside}))
-        return (point, ids) if picks.found((point, ids), settings)[0] else None
-    return None
-
-
-def _farther(ctx: CommandContext, document: CadDocument, point: Point) -> Iterator[tuple[int, ...]]:
-    """The objects in the view; then those around it, a few times as far;
-    then all of them, unless they are too many to look in while a click
-    waits."""
-    seen = objects_in_view(ctx, document)
-    yield seen
-    view = None if ctx.ui is None else ctx.ui.view(document)
-    everything = document.get_bounds()
-    if view is None or not view.in_plan or everything is None:
+    document = making.document
+    patterns = {pattern.name.upper(): pattern for pattern in all_patterns(ctx, document)}
+    if not making.settings.match(look, patterns):
+        ctx.message(tr("The pattern of that hatch cannot be used here."))
         return
-    *_seen_from, height, width = view.frame()
-    reach = max(height, width)
-    (x, y), whole = point, len(document.select_window(everything, crossing=True))
-    while len(seen) < whole:
-        reach *= 4
-        around = CadBounds2((x - reach, y - reach), (x + reach, y + reach))
-        seen = tuple(document.select_window(around, crossing=True))
-        if len(seen) > MOST_OBJECTS:
-            return
-        yield seen
+    making.go("points")
+    ctx.message(_current(making.settings, document))
 
 
-def _select(ctx: CommandContext, settings: HatchSettings, picks: _Picks) -> Asking[None]:
+_CLICKS = {
+    "points": _pick,
+    "remove": _remove,
+    "island": _one_island,
+    "origin": _set_origin,
+    "match": _match,
+}
+
+
+def _select(ctx: CommandContext, making: HatchMaking) -> Asking[None]:
     """The closed objects selected, filled too; the others are reported."""
-    document = picks.document
+    document = making.document
+    making.go("objects")
+    making.asking = True
     ctx.session.clear_selection(document)
-    ids = yield from select_objects(ctx, document, edits=False)
+    try:
+        ids = yield from select_objects(ctx, document, edits=False)
+    finally:
+        making.asking = False
     ctx.session.clear_selection(document)
-    if not ids:
-        return
-    pick = (None, tuple(ids))
-    found, rejected = picks.found(pick, settings)
+    before = making.picks
+    rejected = making.select(ids) if ids else []
+    making.go("points")
     if count := len(rejected):
         if count == 1:
             ctx.message(tr("1 open or unsupported object rejected."))
         else:
             ctx.message(tr("{count} open or unsupported objects rejected.", count=count))
-    if found:
-        picks.picks.append(pick)
-        _tell(ctx, picks.areas(settings), document)
+    if making.picks != before:
+        _tell(ctx, making.areas(), document)
 
 
 def _tell(ctx: CommandContext, areas: Sequence[CadHatchArea], document: CadDocument) -> None:
@@ -267,15 +289,13 @@ def _current(settings: HatchSettings, document: CadDocument) -> str:
     )
 
 
-def _check_scale(
-    ctx: CommandContext, settings: HatchSettings, areas: Sequence[CadHatchArea]
-) -> Asking[None]:
+def _check_scale(ctx: CommandContext, making: HatchMaking) -> Asking[None]:
     """Offers a scale the pattern is told at, when at its own it is not."""
-    document = ctx.document()
-    scale = fitting_scale(settings, areas, document)
-    if scale is None:
+    trouble = making.trouble()
+    if trouble is None:
         return
-    if scale > settings.scale_in(document):
+    why, scale = trouble
+    if why == "smudge":
         ctx.message(tr("At this scale the lines are so close that the hatch looks solid."))
     else:
         ctx.message(tr("At this scale no line of the pattern falls in the area."))
@@ -285,7 +305,7 @@ def _check_scale(
         default="Y",
     )
     if answer == "Y":
-        settings.scale = scale
+        making.settings.scale = scale
 
 
 # What each option asks.
@@ -300,7 +320,7 @@ def _properties(ctx: CommandContext, settings: HatchSettings) -> Asking[None]:
         Option("U", tr("User defined")),
         Option("G", tr("Gradient")),
     )
-    patterns = {pattern.name.upper(): pattern for pattern in _patterns(ctx, document)}
+    patterns = {pattern.name.upper(): pattern for pattern in all_patterns(ctx, document)}
     default = None if settings.pattern is None else settings.pattern.name
     while True:
         typed = yield Prompt(tr("Enter a pattern name"), "text", options, default)
@@ -378,15 +398,6 @@ def _islands(ctx: CommandContext, settings: HatchSettings) -> Asking[None]:
         settings.texts = yield from _yes(ctx, tr("Leave texts clear?"), settings.texts)
 
 
-def _origin(ctx: CommandContext, settings: HatchSettings) -> Asking[None]:
-    answer = yield ctx.point(
-        tr("Specify the point where the pattern starts"),
-        options=[Option("D", tr("Drawing's origin"))],
-        default="D",
-    )
-    settings.origin = (0.0, 0.0) if answer == "D" else answer
-
-
 def _hatch_color(ctx: CommandContext, settings: HatchSettings) -> Asking[None]:
     current = Option("C", tr("Current color"))
     settings.color = yield from _color(ctx, tr("Color of the hatch"), settings.color, current)
@@ -447,7 +458,6 @@ def _separate(ctx: CommandContext, settings: HatchSettings) -> Asking[None]:
 _SETTERS = {
     "P": _properties,
     "I": _islands,
-    "O": _origin,
     "CO": _hatch_color,
     "B": _background,
     "LA": _layer,
@@ -523,7 +533,7 @@ def _option(options: Sequence[Option], typed: str) -> str | None:
     return next((o.key for o in options if wanted in (o.key, o.label.upper())), None)
 
 
-def _patterns(ctx: CommandContext, document: CadDocument) -> list[HatchPattern]:
+def all_patterns(ctx: CommandContext, document: CadDocument) -> list[HatchPattern]:
     """Every pattern a hatch can have: those of the drawing, the bundled ones
     and the user's; of two with one name, the user's or the bundled one."""
     own = [] if ctx.ui is None else ctx.ui.own_hatch_patterns()
@@ -541,4 +551,4 @@ def _settings(ctx: CommandContext, document: CadDocument) -> HatchSettings:
     return found
 
 
-__all__ = ["hatch", "hatch_with"]
+__all__ = ["all_patterns", "gradient", "hatch", "hatch_prompts", "hatch_with"]

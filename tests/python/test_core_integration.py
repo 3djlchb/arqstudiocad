@@ -186,6 +186,7 @@ def test_the_public_module_exports_every_native_class() -> None:
     assert native_exports - native_names == {
         "bench_gpu_shading",
         "distinct_hatch_areas",
+        "gradient_shades",
         "list_gpu_adapters",
         "parse_pattern_file",
         "pattern_file_text",

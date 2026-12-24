@@ -28,6 +28,9 @@ def tiled_pattern_line(
     start: tuple[float, float], end: tuple[float, float], width: float, height: float
 ) -> tuple[_PatternLine, float]: ...
 def distinct_hatch_areas(areas: Sequence[CadHatchArea]) -> list[CadHatchArea]: ...
+def gradient_shades(
+    name: str, angle: float, centered: bool, width: int, height: int
+) -> bytes | None: ...
 def pattern_strokes(
     lines: Sequence[_PatternLine],
     loops: Sequence[Sequence[tuple[float, float, float]]],
@@ -70,6 +73,7 @@ __all__ = [
     "CadGrip",
     "CadGroup",
     "CadHatchArea",
+    "CadHatchLook",
     "CadIoError",
     "CadLayerInfo",
     "CadLine",
@@ -100,6 +104,7 @@ __all__ = [
     "__version__",
     "bench_gpu_shading",
     "distinct_hatch_areas",
+    "gradient_shades",
     "list_gpu_adapters",
     "parse_pattern_file",
     "pattern_file_text",
@@ -190,6 +195,54 @@ class CadHatchArea:
     def bounds(self) -> _Segment: ...
     @property
     def loops(self) -> list[tuple[_HatchLoop, list[tuple[float, float, float]]]]: ...
+    def fills(self, point: _PointLike) -> bool: ...
+    def without_islands(self, points: Sequence[_PointLike]) -> CadHatchArea: ...
+
+@final
+class CadHatchLook:
+    def __new__(
+        cls,
+        *,
+        pattern: _Pattern | None = None,
+        spacing: float | None = None,
+        double: bool = False,
+        gradient: tuple[str, CadColor, CadColor, bool] | None = None,
+        angle: float = 0.0,
+        scale: float = 1.0,
+        islands: _HatchIslands = "normal",
+        origin: _PointLike | None = None,
+        background: tuple[CadColor, int | None] | None = None,
+        color: CadColor | None = None,
+        layer: str | None = None,
+        transparency: int | None = None,
+    ) -> CadHatchLook: ...
+    def __eq__(self, other: object, /) -> bool: ...
+    @property
+    def kind(self) -> Literal["solid", "pattern", "lines", "gradient"]: ...
+    @property
+    def pattern(self) -> _Pattern | None: ...
+    @property
+    def spacing(self) -> float | None: ...
+    @property
+    def double(self) -> bool: ...
+    @property
+    def gradient(self) -> tuple[str, CadColor, CadColor, bool] | None: ...
+    @property
+    def angle(self) -> float: ...
+    @property
+    def scale(self) -> float: ...
+    @property
+    def islands(self) -> _HatchIslands: ...
+    @property
+    def origin(self) -> tuple[float, float]: ...
+    @property
+    def background(self) -> tuple[CadColor, int | None] | None: ...
+    @property
+    def color(self) -> CadColor | None: ...
+    @property
+    def layer(self) -> str | None: ...
+    @property
+    def transparency(self) -> int | None: ...
 
 @final
 class CadAreaFinder:
@@ -521,6 +574,7 @@ class CadDocument:
     def get_bounds(self) -> CadBounds2 | None: ...
     def query_entities(self, area: CadBounds2) -> list[int]: ...
     def pick(self, point: _PointLike, aperture: float) -> int | None: ...
+    def hatch_at(self, point: _PointLike) -> int | None: ...
     def select_crossing_polygon(self, points: Sequence[_PointLike]) -> list[int]: ...
     def select_window_polygon(self, points: Sequence[_PointLike]) -> list[int]: ...
     def select_fence(self, points: Sequence[_PointLike]) -> list[int]: ...
@@ -610,21 +664,10 @@ class CadDocument:
     def add_hatches(
         self,
         areas: Sequence[CadHatchArea],
-        *,
-        pattern: _Pattern | None = None,
-        spacing: float | None = None,
-        double: bool = False,
-        gradient: tuple[str, CadColor, CadColor, bool] | None = None,
-        angle: float = 0.0,
-        scale: float = 1.0,
-        islands: _HatchIslands = "normal",
-        origin: _PointLike | None = None,
-        background: tuple[CadColor, int | None] | None = None,
-        color: CadColor | None = None,
-        layer: str | None = None,
-        transparency: int | None = None,
+        look: CadHatchLook,
         separate: bool = False,
     ) -> tuple[list[int], CadChangeSet]: ...
+    def hatch_look(self, entity_id: int) -> CadHatchLook | None: ...
     def add_point(self, at: tuple[float, float, float]) -> tuple[int, CadChangeSet]: ...
     def divide(
         self, entity_id: int, count: int, block: str | None = None, align: bool = True
@@ -2077,6 +2120,9 @@ class CadView:
     @property
     def keeps_space(self) -> bool: ...
     def render(self, ratio: float = 1.0) -> bytes: ...
+    def hatch_preview(
+        self, areas: Sequence[CadHatchArea], look: CadHatchLook
+    ) -> tuple[tuple[int, int, int, int], bytes] | None: ...
     def attach_window(
         self,
         backend: str,

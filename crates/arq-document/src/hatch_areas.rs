@@ -119,6 +119,33 @@ impl FoundArea {
         holds(&other.loops[0].vertices, self.seed)
     }
 
+    /// Whether what it fills has `point` in it.
+    pub fn fills(&self, point: Point2) -> bool {
+        is_inside(self.filled().as_ref(), point)
+    }
+
+    /// The area with the islands and texts any of `points` is in filled
+    /// too, whole, with all there is inside them.
+    pub fn without_islands(&self, points: &[Point2]) -> Self {
+        let mut area = self.clone();
+        for &point in points {
+            let around = area.loops[1..]
+                .iter()
+                .filter(|l| holds(&l.vertices, point))
+                .max_by(|a, b| enclosed(&a.vertices).total_cmp(&enclosed(&b.vertices)));
+            let Some(island) = around.and_then(|l| outline_of(&l.vertices)) else {
+                continue;
+            };
+            let edge = around.map(|l| l.vertices.clone()).unwrap_or_default();
+            let mut place = 0;
+            area.loops.retain(|l| {
+                place += 1;
+                place == 1 || l.vertices != edge && !is_inside(Some(&island), l.vertices[0].0)
+            });
+        }
+        area
+    }
+
     /// How many islands it has, without its texts.
     pub fn islands(&self) -> usize {
         self.loops

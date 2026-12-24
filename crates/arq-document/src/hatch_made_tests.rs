@@ -341,3 +341,81 @@ fn what_cannot_be_made_changes_nothing() {
     assert_eq!(doc.entities().len(), before);
     assert_eq!(doc.add_hatches(&[], &solid, false).unwrap(), []);
 }
+
+#[test]
+fn a_hatch_says_how_it_is_made() {
+    let (mut doc, ids) = nested();
+    let areas = at(&doc, &ids, &[(8.0, 0.0)], Islands::Outer);
+    let red = Color::Index(1);
+    let blue = Color::Rgb { r: 0, g: 0, b: 255 };
+    let gradient = HatchFill::gradient("INVCURVED", [red, blue], 0.5, false).unwrap();
+    let lines = HatchFill::Lines {
+        angle: 0.5,
+        spacing: 3.0,
+        double: true,
+    };
+    for fill in [HatchFill::Solid, pattern(0.5, 2.0), lines, gradient] {
+        let look = HatchLook {
+            islands: Islands::Outer,
+            color: Some(blue),
+            layer: Some("0".to_owned()),
+            transparency: Some(40),
+            ..HatchLook::new(fill)
+        };
+        let id = doc.add_hatches(&areas, &look, false).unwrap()[0];
+        assert_eq!(doc.hatch_look(id), Some(look));
+    }
+    let look = HatchLook {
+        background: Some((red, Some(70))),
+        origin: p(1.0, 0.5),
+        color: Some(Color::ByLayer),
+        layer: Some("0".to_owned()),
+        ..HatchLook::new(pattern(0.0, 1.0))
+    };
+    let id = doc.add_hatches(&areas, &look, false).unwrap()[0];
+    assert_eq!(doc.hatch_look(id), Some(look));
+    assert_eq!(doc.hatch_look(ids[0]), None, "a polyline");
+}
+
+#[test]
+fn the_preview_is_what_would_be_made() {
+    let (mut doc, ids) = nested();
+    let areas = at(&doc, &ids, &[(8.0, 0.0), (0.0, 0.0)], Islands::Normal);
+    let look = HatchLook {
+        transparency: Some(60),
+        background: Some((Color::Index(3), Some(20))),
+        ..HatchLook::new(pattern(0.5, 1.0))
+    };
+    let before = doc.entities().len();
+    let preview = doc.hatches_preview(&areas, &look).unwrap();
+    assert_eq!(doc.entities().len(), before);
+    let id = doc.add_hatches(&areas, &look, false).unwrap()[0];
+    let made = doc.drawing(id).unwrap();
+    assert_eq!(preview.len(), made.len());
+    let told = |item: &DrawItem| item.linetype.as_ref().unwrap().transparency.percent();
+    for (seen, made) in preview.iter().zip(&made) {
+        assert_eq!((&seen.shape, seen.color), (&made.shape, made.color));
+        // The background's own, and the hatch's, which its entity has.
+        let own = if matches!(seen.shape, Shape::Fill(_)) {
+            20
+        } else {
+            60
+        };
+        assert_eq!(told(seen), own);
+    }
+}
+
+#[test]
+fn a_hatch_is_found_between_its_strokes_and_not_in_its_islands() {
+    let (mut doc, ids) = nested();
+    let areas = at(&doc, &ids, &[(8.0, 0.0)], Islands::Outer);
+    let one = HatchLook::new(pattern(0.0, 50.0));
+    let under = doc.add_hatches(&areas, &one, false).unwrap()[0];
+    let over = doc
+        .add_hatches(&areas, &HatchLook::new(HatchFill::Solid), false)
+        .unwrap()[0];
+    assert_eq!(doc.hatch_at(p(8.0, 0.3), &[ids[0], under]), Some(under));
+    assert_eq!(doc.hatch_at(p(8.0, 0.3), &[under, over]), Some(over));
+    assert_eq!(doc.hatch_at(p(0.0, 0.0), &[under, over]), None);
+    assert_eq!(doc.hatch_at(p(8.0, 0.3), &ids), None);
+}
