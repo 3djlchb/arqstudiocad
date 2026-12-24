@@ -161,7 +161,7 @@ def test_the_viewport_draws_the_angle_following_the_cursor(qtbot: QtBot, tmp_pat
     arc, _ = document.add_geometry(CadArc((0.0, 0.0), 40.0, 0.0, math.pi / 2.0))
     menus = {m.title(): m for m in window.menuBar().findChildren(QMenu)}
     groups = {g.group.name: g for g in ribbon_groups(window)}
-    buttons = [button.defaultAction() for button in groups["dimensions"].buttons]
+    buttons = groups["dimensions"].actions_shown()
     assert window.command_actions["DIMANGULAR"] in menus["Dime&nsion"].actions()
     assert window.command_actions["DIMANGULAR"] in buttons
     window.command_actions["DIMANGULAR"].trigger()

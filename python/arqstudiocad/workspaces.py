@@ -127,6 +127,9 @@ class DropDown:
     title: Title | None = None
     remember: bool = False
     icon: str | None = None
+    #: A large button as wide as the longest of its items' names needs, so
+    #: that its group keeps its width whatever it shows (ADR 0061 D3).
+    steady: bool = False
 
     def __post_init__(self) -> None:
         if self.name.startswith(MENU_PREFIX) and self.title is None:
@@ -180,6 +183,10 @@ class RibbonGroup:
     in_row: frozenset[str] = frozenset()
     #: The most of them in a row.
     row_length: int = IN_ROW
+    #: The small buttons and controls that start a column of their own, the
+    #: one before them not being full (the dimension style beside the two
+    #: small buttons of the Dimensions group, ADR 0061 D3).
+    column_starts: frozenset[str] = frozenset()
     #: The buttons with a drop-down list, each named in ``commands``.
     dropdowns: tuple[DropDown, ...] = ()
     #: The width of each :data:`CONTROL_PREFIX` entry in ``commands``, in
@@ -209,6 +216,9 @@ class RibbonGroup:
         for name in self.in_row:
             if name not in self.commands or name in self.large or name.startswith(CONTROL_PREFIX):
                 raise ValueError(f"{name!r} is not a small button of {self.name!r}")
+        for name in self.column_starts:
+            if name not in self.commands or name in self.large:
+                raise ValueError(f"{name!r} starts no column of {self.name!r}")
         for panel in self.panels:
             if panel.name not in self.commands:
                 raise ValueError(f"panel {panel.name!r} is not a button of {self.name!r}")
@@ -445,6 +455,9 @@ def arranged_tab(tab: RibbonTab, arrangement: Arrangement) -> RibbonTab:
                 commands=names,
                 large=frozenset(name for name in names if name in owner[name].large),
                 in_row=frozenset(name for name in names if name in owner[name].in_row),
+                column_starts=frozenset(
+                    name for name in names if name in owner[name].column_starts
+                ),
                 dropdowns=tuple(d for d in dropdowns if d is not None),
                 panels=tuple(p for p in panels if p is not None),
                 control_widths=tuple((n, w) for n, w in widths if w is not None),
@@ -503,14 +516,15 @@ TEXT_CONTROLS = (TEXT_STYLE, TEXT_HEIGHT, TEXT_JUSTIFY)
 #: the Text groups (ADR 0059 delivery 8, the mockup approved 2026-12-22).
 DIMENSION_CONTROLS = (DIMENSION_STYLE, DIMENSION_ASSOCIATIVE)
 
-#: The kinds of dimension, behind one button that remembers the last used.
-DIMENSION_DROPDOWN = DropDown(
-    "DIMLINEAR",
-    ("DIMLINEAR", "DIMALIGNED", "DIMANGULAR", "DIMRADIUS", "DIMDIAMETER"),
-    remember=True,
-)
-#: Baseline and continued dimensions, behind one button.
+#: The dimensions' three buttons, the same in Home and Annotate, each
+#: showing the kind last picked from its list (ADR 0061 D3, maintainer,
+#: 2026-12-23): the lengths, large; the angles and radii; and those that go
+#: on from another one.
+LENGTH_DROPDOWN = DropDown("DIMLINEAR", ("DIMLINEAR", "DIMALIGNED"), remember=True, steady=True)
+RADIAL_DROPDOWN = DropDown("DIMRADIUS", ("DIMANGULAR", "DIMRADIUS", "DIMDIAMETER"), remember=True)
 CHAINED_DROPDOWN = DropDown("DIMBASELINE", ("DIMBASELINE", "DIMCONTINUE"), remember=True)
+DIMENSION_DROPDOWNS = (LENGTH_DROPDOWN, RADIAL_DROPDOWN, CHAINED_DROPDOWN)
+DIMENSION_BUTTONS = tuple(dropdown.name for dropdown in DIMENSION_DROPDOWNS)
 
 #: 2D drafting, the discipline of milestone 2.4.
 CAD = Discipline(
@@ -586,9 +600,9 @@ CAD = Discipline(
                 RibbonGroup(
                     "home_dimensions",
                     lambda: tr("Dimensions"),
-                    ("DIMLINEAR", "DIMBASELINE"),
-                    large=frozenset({"DIMLINEAR"}),
-                    dropdowns=(DIMENSION_DROPDOWN, CHAINED_DROPDOWN),
+                    DIMENSION_BUTTONS,
+                    large=frozenset({LENGTH_DROPDOWN.name}),
+                    dropdowns=DIMENSION_DROPDOWNS,
                     settings="DIMSTYLE",
                     name_panel=DIMENSION_CONTROLS,
                 ),
@@ -653,17 +667,10 @@ CAD = Discipline(
                 RibbonGroup(
                     "dimensions",
                     lambda: tr("Dimensions"),
-                    (
-                        "DIMLINEAR",
-                        "DIMALIGNED",
-                        "DIMANGULAR",
-                        "DIMRADIUS",
-                        "DIMDIAMETER",
-                        "DIMBASELINE",
-                        "DIMCONTINUE",
-                        *DIMENSION_CONTROLS,
-                    ),
-                    large=frozenset({"DIMLINEAR"}),
+                    (*DIMENSION_BUTTONS, *DIMENSION_CONTROLS),
+                    large=frozenset({LENGTH_DROPDOWN.name}),
+                    column_starts=frozenset({DIMENSION_STYLE}),
+                    dropdowns=DIMENSION_DROPDOWNS,
                     control_widths=((DIMENSION_STYLE, 150),),
                     settings="DIMSTYLE",
                 ),

@@ -16,7 +16,7 @@ window scrolls sideways rather than widen the window. Double-clicking a tab
 folds the ribbon to its tab bar, and again unfolds it.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QSize, Qt, Signal, Slot
 from PySide6.QtGui import (
@@ -151,6 +151,9 @@ class LargeButton(QToolButton):
     def __init__(self) -> None:
         super().__init__()
         self._name: str | None = None
+        #: The commands whose names its width leaves room for, besides the
+        #: one it shows.
+        self._room: tuple[QAction, ...] = ()
         #: The part under the mouse, and whether the list is open.
         self._hover: str | None = None
         self._open = False
@@ -167,6 +170,12 @@ class LargeButton(QToolButton):
         """Names a button without an action of its own."""
         self._name = name
         self._wrap()
+
+    def keep_room(self, actions: Iterable[QAction]) -> None:
+        """Keeps it as wide as the longest of the names of ``actions``, its
+        list's, needs: showing another one does not move what follows it."""
+        self._room = tuple(actions)
+        self.updateGeometry()
 
     def _wrap(self) -> None:
         name = self.name()
@@ -202,12 +211,13 @@ class LargeButton(QToolButton):
         return "upper" if split is None or y < split else "lower"
 
     def sizeHint(self) -> QSize:  # noqa: N802 (Qt API)
-        lines = self.text().split("\n")
         metrics = self.fontMetrics()
-        widths = [metrics.horizontalAdvance(line) for line in lines]
-        if self.menu():
-            # Its arrow after the name's last line.
-            widths[-1] += LARGE_ARROW_GAP + LARGE_ARROW
+        widths: list[int] = []
+        for text in (self.text(), *(two_lines(a.iconText(), metrics) for a in self._room)):
+            widths += [metrics.horizontalAdvance(line) for line in text.split("\n")]
+            if self.menu():
+                # Its arrow after the name's last line.
+                widths[-1] += LARGE_ARROW_GAP + LARGE_ARROW
         width = max(self.iconSize().width(), *widths) + 2 * LARGE_MARGIN + 4
         return QSize(width, large_height(metrics))
 
@@ -858,6 +868,8 @@ class RibbonGroupWidget(QFrame):
         rows = {names[0]: places for names, places in group.rows()}
         strip = ButtonRow(0)
         for name in group.commands:
+            if row and name in group.column_starts:
+                col, row = col + 1, 0
             if name.startswith(CONTROL_PREFIX):
                 factory = (controls or {}).get(name)
                 if factory is None:
@@ -994,6 +1006,8 @@ class RibbonGroupWidget(QFrame):
         button.setMenu(IconList({item: actions[item] for item in dropdown.items}, large, button))
         if dropdown.remember:
             self._remember(button, dropdown, actions)
+        if dropdown.steady and isinstance(button, LargeButton):
+            button.keep_room(actions[item] for item in dropdown.items)
         if name.startswith(MENU_PREFIX):
             button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
             # Its icon follows the theme with the action it is taken from.
