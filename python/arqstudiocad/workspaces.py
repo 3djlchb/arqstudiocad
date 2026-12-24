@@ -69,6 +69,12 @@ PANEL_PREFIX = "panel:"
 #: selected, not a command: it acts on them, so nothing is asked (ADR 0069
 #: D5). Only the Table Editor tab has them.
 TABLE_TOOL_PREFIX = "table:"
+#: That of a tool of the hatch being made: only the Hatch tab has them (ADR
+#: 0070 D4).
+HATCH_TOOL_PREFIX = "hatch:"
+#: The buttons that are tools of what is being done, not commands: no toolbar
+#: takes them, nor are they dragged to a palette.
+TOOL_PREFIXES = (TABLE_TOOL_PREFIX, HATCH_TOOL_PREFIX)
 #: The view panel of the current viewport: its views, projection and
 #: custom views.
 VIEWS_PANEL = PANEL_PREFIX + "views"
@@ -105,6 +111,20 @@ TABLE_TEXT_HEIGHT = CONTROL_PREFIX + "table_text_height"
 TABLE_NUMBER_FORMAT = CONTROL_PREFIX + "table_number_format"
 TABLE_TEXT_COLOR_PANEL = PANEL_PREFIX + "table_text_color"
 TABLE_FILL_PANEL = PANEL_PREFIX + "table_fill"
+#: The Hatch tab's (ADR 0070 D4): the patterns, gradients or colors to fill
+#: with; the colors, or the pattern's and the one behind it, and the layer;
+#: the transparencies, the angle and the scale; where the pattern starts; and
+#: the widest gap closed. What each holds follows the kind of the hatch.
+HATCH_GALLERY = CONTROL_PREFIX + "hatch_gallery"
+HATCH_COLOR = CONTROL_PREFIX + "hatch_color"
+HATCH_SECOND_COLOR = CONTROL_PREFIX + "hatch_second_color"
+HATCH_LAYER = CONTROL_PREFIX + "hatch_layer"
+HATCH_TRANSPARENCY = CONTROL_PREFIX + "hatch_transparency"
+HATCH_BACK_TRANSPARENCY = CONTROL_PREFIX + "hatch_background_transparency"
+HATCH_ANGLE = CONTROL_PREFIX + "hatch_angle"
+HATCH_SCALE = CONTROL_PREFIX + "hatch_scale"
+HATCH_ORIGIN = CONTROL_PREFIX + "hatch_origin"
+HATCH_GAP = CONTROL_PREFIX + "hatch_gap"
 
 
 def command_of(item: str) -> str:
@@ -203,7 +223,8 @@ class RibbonGroup:
     commands: tuple[str, ...]
     #: The commands shown as large buttons, three rows high; the others are
     #: small, stacked three to a column (Open CAD Studio's ribbon,
-    #: maintainer 2026-12-07).
+    #: maintainer 2026-12-07). A control may be as high as they are (the
+    #: patterns of the Hatch tab, ADR 0070 D4).
     large: frozenset[str] = frozenset()
     #: The small buttons that stand side by side: those that follow each
     #: other in ``commands`` share a row, :attr:`row_length` at most and the rest
@@ -270,8 +291,6 @@ class RibbonGroup:
                 raise ValueError(f"button {name!r} of {self.name!r} has no drop-down")
             if name.startswith(PANEL_PREFIX) and self.panel(name) is None:
                 raise ValueError(f"button {name!r} of {self.name!r} has no panel")
-            if name.startswith(CONTROL_PREFIX) and name in self.large:
-                raise ValueError(f"control {name!r} of {self.name!r} is one row high")
         for name, _title in self.titles:
             if name not in self.commands or name.startswith(
                 (MENU_PREFIX, CONTROL_PREFIX, PANEL_PREFIX)
@@ -328,7 +347,7 @@ class RibbonGroup:
         }
         for dropdown in self.dropdowns:
             names.update(dropdown.commands)
-        return {name for name in names if not name.startswith(TABLE_TOOL_PREFIX)}
+        return {name for name in names if not name.startswith(TOOL_PREFIXES)}
 
 
 #: The context of the block editor's contextual ribbon tab.
@@ -336,6 +355,8 @@ BLOCK_EDITOR = "block_editor"
 #: That of the Table Editor's, while a cell of a table is selected. Leaving
 #: it goes back to the tab there was before (ADR 0069 D5).
 TABLE_EDITOR = "table_editor"
+#: That of the Hatch tab, while HATCH or GRADIENT runs; it goes back too.
+HATCHING = "hatching"
 
 
 @dataclass(frozen=True)
@@ -604,11 +625,13 @@ CAD = Discipline(
                 RibbonGroup(
                     "draw",
                     lambda: tr("Draw"),
-                    ("LINE", "PLINE", "CIRCLE", "ARC", "RECTANG", "ELLIPSE", "SPLINE"),
+                    ("LINE", "PLINE", "CIRCLE", "ARC", "RECTANG", "ELLIPSE", "HATCH", "SPLINE"),
                     large=frozenset({"LINE", "PLINE", "CIRCLE", "ARC"}),
                     dropdowns=(
                         DropDown("CIRCLE", ("CIRCLE", "CIRCLE 2P", "CIRCLE 3P")),
                         DropDown("ARC", ("ARC", "ARC C")),
+                        # Its mockup's, 2026-12-24 (ADR 0070 D4).
+                        DropDown("HATCH", ("HATCH", "GRADIENT", "BOUNDARY")),
                     ),
                     # AutoCAD's slide-out panel (ADR 0066 D1, D4).
                     name_panel=(
@@ -1010,6 +1033,85 @@ CAD = Discipline(
                 ),
             ),
             context=TABLE_EDITOR,
+        ),
+        # The hatch being made (ADR 0070 D4), its mockup approved on
+        # 2026-12-24. What associates it with its boundary comes with that
+        # (delivery 6).
+        RibbonTab(
+            "hatch",
+            lambda: tr("Hatch"),
+            (
+                RibbonGroup(
+                    "hatch_boundaries",
+                    lambda: tr("Boundaries"),
+                    ("hatch:points", "hatch:objects", "hatch:remove"),
+                    large=frozenset({"hatch:points"}),
+                ),
+                RibbonGroup(
+                    "hatch_fill",
+                    lambda: tr("Fill"),
+                    ("hatch:solid", "hatch:gradient", "hatch:pattern", HATCH_GALLERY),
+                    large=frozenset(
+                        {"hatch:solid", "hatch:gradient", "hatch:pattern", HATCH_GALLERY}
+                    ),
+                    settings="hatch:manager",
+                ),
+                RibbonGroup(
+                    "hatch_properties",
+                    lambda: tr("Properties"),
+                    (
+                        HATCH_COLOR,
+                        HATCH_SECOND_COLOR,
+                        HATCH_LAYER,
+                        HATCH_TRANSPARENCY,
+                        HATCH_BACK_TRANSPARENCY,
+                        HATCH_ANGLE,
+                        HATCH_SCALE,
+                    ),
+                    column_starts=frozenset({HATCH_ANGLE}),
+                    control_widths=(
+                        (HATCH_COLOR, 142),
+                        (HATCH_SECOND_COLOR, 142),
+                        (HATCH_LAYER, 142),
+                        (HATCH_TRANSPARENCY, 82),
+                        (HATCH_BACK_TRANSPARENCY, 82),
+                        (HATCH_ANGLE, 100),
+                        (HATCH_SCALE, 100),
+                    ),
+                ),
+                RibbonGroup(
+                    "hatch_origin",
+                    lambda: tr("Origin"),
+                    (HATCH_ORIGIN,),
+                    large=frozenset({HATCH_ORIGIN}),
+                ),
+                RibbonGroup(
+                    "hatch_islands",
+                    lambda: tr("Islands"),
+                    (
+                        "hatch:normal",
+                        "hatch:outer",
+                        "hatch:ignore",
+                        "hatch:texts",
+                        "hatch:island",
+                        "hatch:marks",
+                    ),
+                    large=frozenset({"hatch:normal", "hatch:outer", "hatch:ignore"}),
+                ),
+                RibbonGroup(
+                    "hatch_options",
+                    lambda: tr("Options"),
+                    ("hatch:separate", "hatch:match", HATCH_GAP),
+                    control_widths=((HATCH_GAP, 84),),
+                ),
+                RibbonGroup(
+                    "hatch_close",
+                    lambda: tr("Close"),
+                    ("hatch:close",),
+                    large=frozenset({"hatch:close"}),
+                ),
+            ),
+            context=HATCHING,
         ),
     ),
     toolbars=(
