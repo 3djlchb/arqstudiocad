@@ -359,6 +359,42 @@ Settled while delivery 4 was made (2026-12-23):
 - **Cost,** on the development machine: in a table of 2,000 cells, a tool on
   all of them takes 115 ms at most.
 
+**Settled in delivery 5c:**
+
+- **What it brings:** the groups Clipboard (Paste, Cut, Copy, Format Painter)
+  and Data (the two sorts, Fill Down), the fill handle at the last corner of
+  the cells selected, and their sum, average and count in the status bar.
+  Ctrl+C, X, V, D, B, I and U are the table's only while a cell is selected.
+  While one is being written, the clipboard's act on its text.
+- **To another program goes text,** separated by tabs, with its numbers as
+  they were typed (`1234.5`, not `$ 1,234.50`), so that a spreadsheet can add
+  them up. Quotes go only round a text that needs them.
+- **Between our own tables, the look goes too:** format, number format,
+  borders and merged cells, also to another drawing of the same window, where
+  text styles, linetypes and blocks are found by their name. A copy from
+  another window of the application is its text.
+- **Pasting starts at the first cell selected.** It is repeated, down and
+  across each on its own, where the selection is a multiple of the copy. It
+  adds the rows it needs past the last one. One wider than the table is
+  refused, and so is one that would split a merged cell.
+- **A paste that does not fit changes nothing,** and neither does cutting
+  cells of which one cannot be emptied. The command line says why.
+- **Format Painter** gives the first cell's format to the next cells
+  selected, once. Esc, or the button again, gives it up.
+- **Filling copies.** It makes no series, and stays within the table.
+- **Sorting** goes by the first column selected: all the data rows, or only
+  those selected when there are several. Never the title nor the header.
+  Numbers go first, then texts in their natural order, and empty cells last
+  both ways. A row takes its look, its height and the cells merged along it;
+  the lines stay where they are. Cells merged down, or with fields, are
+  refused.
+- **Where two cells do not agree on their line, it is seen.**
+- **In a table made from the blocks,** cells are copied and painted, but what
+  its configuration decides is not pasted on, filled nor sorted.
+- **Cost,** on the development machine: in a table of 2,000 cells, copying
+  takes 1 ms, selecting with the sums 3 ms, and pasting, filling and sorting
+  60 ms, as any other tool.
+
 - **To be checked in delivery 5:** AutoCAD always wraps a cell's text, and
   has no center across the selection. Whether AutoCAD and ProgeCAD keep
   lists, justified texts and indents in a cell is not known yet; what they

@@ -1665,6 +1665,7 @@ class Viewport(QWidget):
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802 (Qt API)
         if event.button() == Qt.MouseButton.LeftButton and self._cell_drag:
             self._cell_drag = False
+            self.cells.release()
             event.accept()
             return
         if event.button() == Qt.MouseButton.RightButton:

@@ -10,11 +10,14 @@ and acts on the :class:`~arqstudiocad.ui.table_editor.TableCells` it is shown
 import math
 from collections.abc import Callable, Mapping
 from functools import partial
+from itertools import islice
 from typing import Literal
+from uuid import uuid4
 
-from PySide6.QtCore import QEvent, QObject, Qt, Signal, Slot
+from PySide6.QtCore import QEvent, QMimeData, QObject, Qt, Signal, Slot
 from PySide6.QtGui import QAction, QColor, QFocusEvent, QKeyEvent, QKeySequence, QWheelEvent
 from PySide6.QtWidgets import (
+    QApplication,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -25,12 +28,24 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from arqstudiocad.core import CadChangeSet, CadColor, CadDocument, CadNumberFormat
+from arqstudiocad.core import (
+    CadCellClip,
+    CadChangeSet,
+    CadColor,
+    CadDocument,
+    CadNumberFormat,
+)
 from arqstudiocad.i18n import tr
 from arqstudiocad.ui.command_icons import barred_table_icon, table_icon
 from arqstudiocad.ui.help_popup import explain
 from arqstudiocad.ui.number_format import format_number, parse_number
-from arqstudiocad.ui.table_editor import CellBox, CellEditor, TableCells, box_name
+from arqstudiocad.ui.table_editor import (
+    CellBox,
+    CellEditor,
+    TableCells,
+    box_name,
+    cell_hold_message,
+)
 from arqstudiocad.ui.table_format import CURRENCY, PERCENT, ColorPanel, NumberFormatList
 from arqstudiocad.ui.theme import Theme
 
@@ -51,6 +66,10 @@ BAR_HEIGHT = 23
 def tool_labels() -> dict[str, str]:
     """The tools' names, by key."""
     return {
+        "table:paste": tr("Paste"),
+        "table:cut": tr("Cut"),
+        "table:copy": tr("Copy"),
+        "table:format_painter": tr("Format Painter"),
         "table:insert": tr("Insert"),
         "table:row_above": tr("Row Above"),
         "table:row_below": tr("Row Below"),
@@ -91,12 +110,26 @@ def tool_labels() -> dict[str, str]:
         "table:thousands": tr("Thousands Separator"),
         "table:more_decimals": tr("Increase Decimals"),
         "table:fewer_decimals": tr("Decrease Decimals"),
+        "table:sort_up": tr("Sort Smallest to Largest"),
+        "table:sort_down": tr("Sort Largest to Smallest"),
+        "table:fill_down": tr("Fill Down"),
         "table:close": tr("Close"),
     }
 
 
 #: The keys of the tools that have them, while a cell is selected.
-TOOL_KEYS = {"table:bold": "Ctrl+B", "table:italic": "Ctrl+I", "table:underline": "Ctrl+U"}
+TOOL_KEYS = {
+    "table:paste": "Ctrl+V",
+    "table:cut": "Ctrl+X",
+    "table:copy": "Ctrl+C",
+    "table:bold": "Ctrl+B",
+    "table:italic": "Ctrl+I",
+    "table:underline": "Ctrl+U",
+    "table:fill_down": "Ctrl+D",
+}
+#: Tells the application's own cells in the clipboard, by the copy they are:
+#: other programs, and another window of the application, take their text.
+CELLS_TYPE = "application/x-table-cells"
 #: The tools whose icon has a bar of the color the cells have.
 COLOR_TOOLS = ("table:text_color", "table:fill")
 #: How a cell's text is written, as :class:`CadTableCell` names it.
@@ -116,6 +149,18 @@ def refusal(reason: str) -> str:
         "locked cell": tr("A locked cell would lose what it says."),
         "a fixed height": tr("The text style of these cells has a fixed height."),
         "cuts through": tr("The selection cuts through merged cells: select them whole."),
+        "wider than the table": tr(
+            "The copied cells are wider than the table from here: insert columns first."
+        ),
+        "fit the merged ones": tr(
+            "The copied cells do not fit the merged ones: unmerge those first."
+        ),
+        "merged down": tr("Rows with cells merged down cannot be sorted: unmerge them first."),
+        "rows with fields": tr("Rows with a field cannot be sorted."),
+        "it is locked": tr("One of the cells is locked."),
+        "it holds a field": tr("One of the cells holds a field."),
+        "has formatting codes": tr("One of the cells has formatting codes of its own."),
+        "a table has at most": tr("A table cannot have so many cells."),
     }.items():
         if part in reason:
             return said
@@ -150,12 +195,14 @@ class TableTools(QObject):
         self._cells: TableCells | None = None
         self._edit: Editor = lambda change: None
         self._text_height: float | None = None
+        #: The cells copied last, and what tells them in the clipboard.
+        self._copied: tuple[str, CadCellClip] | None = None
         #: How the first cell selected shows numbers.
         self.number: CadNumberFormat | None = None
         self.actions: dict[str, QAction] = {key: QAction(self) for key in tool_labels()}
         for key, action in self.actions.items():
             action.setObjectName(f"action_{key.replace(':', '_')}")
-        for name in (*self._ACROSS, *self._UP, *self._EMPHASIS, "thousands"):
+        for name in (*self._ACROSS, *self._UP, *self._EMPHASIS, "thousands", "format_painter"):
             self.actions[f"table:{name}"].setCheckable(True)
         for key, keys in TOOL_KEYS.items():
             action = self.actions[key]
@@ -166,6 +213,13 @@ class TableTools(QObject):
         #: The colors the icons' bars show.
         self._bars: dict[str, CadColor | None] = dict.fromkeys(COLOR_TOOLS)
         runs: dict[str, Callable[[], None]] = {
+            "paste": self._paste,
+            "cut": self._cut,
+            "copy": self._copy,
+            "format_painter": self._format_painter,
+            "sort_up": partial(self._sort, False),
+            "sort_down": partial(self._sort, True),
+            "fill_down": self._fill_down,
             "row_above": partial(self._insert, "rows", False),
             "row_below": partial(self._insert, "rows", True),
             "column_left": partial(self._insert, "columns", False),
@@ -234,6 +288,8 @@ class TableTools(QObject):
         self._cells = cells if cells is not None and cells.table is not None else None
         if edit is not None:
             self._edit = edit
+        if self._cells is not None:
+            self._cells.fill = self._fill
         held = self._cells.held() if self._cells is not None else None
         up, across = (None, None) if held is None else divmod(held.alignment - 1, 3)
         for sides, at in ((self._UP, up), (self._ACROSS, across)):
@@ -243,6 +299,8 @@ class TableTools(QObject):
             self.actions[key].setEnabled(self._cells is not None)
         for how in self._EMPHASIS:
             self.actions[f"table:{how}"].setChecked(held is not None and getattr(held, how))
+        brushing = self._cells is not None and self._cells.brush is not None
+        self.actions["table:format_painter"].setChecked(brushing)
         self.number = None if held is None else held.number
         commas = self.number is not None and self.number.thousands
         self.actions["table:thousands"].setChecked(commas)
@@ -268,6 +326,28 @@ class TableTools(QObject):
         sizes = [abs(edges[at + 1] - edges[at]) for at in range(first, last + 1)]
         alike = all(math.isclose(size, sizes[0], rel_tol=1e-9) for size in sizes)
         return sizes[0] if alike else None
+
+    def sums(self, document: CadDocument) -> str:
+        """What the cells selected add up to, for the status bar; nothing
+        for one alone, or none that says something."""
+        cells = self._cells
+        if cells is None or cells.table is None or cells.cells is None:
+            return ""
+        if len([*islice(cells.each(), 2)]) < 2:
+            return ""
+        sums = document.table_sums(cells.table, cells.cells)
+        if not sums.count:
+            return ""
+        count = tr("Count: {count}", count=sums.count)
+        if not sums.numbers:
+            return count
+        return "   ".join(
+            (
+                tr("Sum: {sum}", sum=sums.sum),
+                tr("Average: {average}", average=sums.average),
+                count,
+            )
+        )
 
     def _change(self, edit: TableEdit) -> bool:
         """Makes ``edit`` to the table, what is being written written first;
@@ -434,6 +514,134 @@ class TableTools(QObject):
     def _decimals(self, more: int) -> None:
         self._format(lambda d, table, box: d.change_table_decimals(table, box, more))
 
+    # The clipboard
+
+    def _text_field(self) -> CellEditor | None:
+        """The text being written, when it has the keyboard: what is copied
+        and pasted is then part of it."""
+        at = QApplication.focusWidget()
+        writing = self._cells is not None and self._cells.writing
+        return at if writing and isinstance(at, CellEditor) else None
+
+    def _copy(self) -> None:
+        field = self._text_field()
+        if field is not None:
+            field.copy()
+        else:
+            self._take()
+
+    def _take(self) -> bool:
+        """Puts the cells selected in the clipboard; whether there are."""
+        cells = self._cells
+        if cells is None:
+            return False
+        cells.finish()
+        clip = cells.copied()
+        if clip is None:
+            return False
+        name = uuid4().hex
+        self._copied = (name, clip)
+        data = QMimeData()
+        data.setText(clip.text)
+        data.setData(CELLS_TYPE, name.encode())
+        QApplication.clipboard().setMimeData(data)
+        return True
+
+    def _cut(self) -> None:
+        """Copies the cells and empties them; none, when one keeps what it
+        says."""
+        field = self._text_field()
+        if field is not None:
+            field.cut()
+            return
+        cells = self._cells
+        if cells is None or not cells.available():
+            return
+        cells.finish()
+        if cells.locked():
+            cells.say(tr("This table is on a locked layer."))
+            return
+        held = next((cell.hold for cell in cells.those() if cell.hold is not None), None)
+        if held is not None:
+            cells.say(cell_hold_message(held))
+        elif self._take():
+            cells.clear()
+
+    def _paste(self) -> None:
+        field = self._text_field()
+        if field is not None:
+            field.paste()
+            return
+        cells = self._cells
+        if cells is None:
+            return
+        cells.finish()
+        # An empty clipboard may have none.
+        box, data = cells.cells, QApplication.clipboard().mimeData() or QMimeData()
+        if box is None:
+            return
+        name = bytes(data.data(CELLS_TYPE).data()).decode(errors="replace")
+        if self._copied is not None and self._copied[0] == name:
+            clip: CadCellClip | None = self._copied[1]
+        else:
+            clip = CadCellClip.from_text(data.text())
+        if clip is None:
+            cells.say(tr("There are no cells and no text to paste."))
+            return
+        given, onto = clip, box
+        if self._change(lambda d, table: d.paste_table_cells(table, onto, given)):
+            taken = clip.over(box)
+            if taken != box:
+                cells.select_box(taken)
+
+    def _format_painter(self) -> None:
+        """Takes the first cell's format for the next ones selected with the
+        pointer; once more gives it up."""
+        cells = self._cells
+        if cells is None:
+            return
+        cells.finish()
+        clip = cells.copied() if cells.brush is None else None
+        cells.brush = None if clip is None else partial(self._paint, clip)
+        if clip is not None:
+            cells.say(
+                tr(
+                    "Format Painter: click a cell, or drag over several, to give them "
+                    "this format. Esc cancels."
+                )
+            )
+        self.show(cells)
+
+    def _paint(self, clip: CadCellClip) -> None:
+        self._format(lambda d, table, box: d.paint_table_cells(table, box, clip))
+
+    # The rows
+
+    def _fill(self, source: CellBox, target: CellBox) -> None:
+        """Copies cells over others beside them, all selected then."""
+        cells = self._cells
+        if cells is not None and self._change(
+            lambda d, table: d.fill_table_cells(table, source, target)
+        ):
+            both = tuple(zip(source, target, strict=True))
+            cells.select_box((min(both[0]), min(both[1]), max(both[2]), max(both[3])))
+
+    def _fill_down(self) -> None:
+        cells = self._cells
+        if cells is None or cells.cells is None:
+            return
+        _top, left, bottom, right = cells.cells
+        # Under a title that goes out of a column selected by its letter.
+        first = min((row for row, _column in cells.each()), default=bottom)
+        if first >= bottom:
+            cells.say(tr("Select the cell and those below it."))
+            return
+        source, target = (first, left, first, right), (first + 1, left, bottom, right)
+        self._change(lambda d, table: d.fill_table_cells(table, source, target))
+
+    def _sort(self, descending: bool) -> None:
+        self._format(lambda d, table, box: d.sort_table_rows(table, box, descending))
+
     def set_size(self, side: SizeOf, size: float) -> None:
         """Gives the selected rows a height, or the columns a width, or the
         cells' texts a height."""
@@ -463,10 +671,15 @@ class TableTools(QObject):
 
         def add(key: str, text: str) -> None:
             own = self.actions[f"table:{key}"]
-            item = menu.addAction(own.icon(), text)
+            # After a tab, Qt aligns the text right, as a shortcut's.
+            keys = own.shortcut().toString()
+            item = menu.addAction(own.icon(), f"{text}\t{keys}" if keys else text)
             item.setObjectName(key)
             item.triggered.connect(lambda: own.trigger())
 
+        for key in ("cut", "copy", "paste"):
+            add(key, self.actions[f"table:{key}"].text())
+        menu.addSeparator()
         add("row_above", tr("Insert Row Above"))
         add("row_below", tr("Insert Row Below"))
         add("column_left", tr("Insert Column to the Left"))
@@ -482,7 +695,9 @@ class TableTools(QObject):
             menu.addSeparator()
             add("merge_all", tr("Merge Cells"))
         menu.addSeparator()
-        # After a tab, Qt aligns the text right, as a shortcut's.
+        for key in ("sort_up", "sort_down"):
+            add(key, self.actions[f"table:{key}"].text())
+        menu.addSeparator()
         clear = menu.addAction(f"{tr('Clear Contents')}\t{tr('Del')}")
         clear.setObjectName("clear")
         if self._cells is not None:
