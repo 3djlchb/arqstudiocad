@@ -229,6 +229,7 @@ def predefined_lists() -> tuple[ListGroup, ...]:
             one("color.order", tr("Order"), FIXED, _color_orders),
             one("color.book", tr("Books"), FIXED, _color_books),
         ),
+        of(tr("Hatch Manager"), one("hatch.gradient", tr("Figure"), FIXED, _gradients)),
         of(
             tr("Configure Block Table"),
             one("block_table.template", tr("Template"), FIXED, _table_templates),
@@ -342,6 +343,13 @@ def _hatch_colors(document: CadDocument) -> list[Row]:
 def _hatch_backgrounds(_document: CadDocument) -> list[Row]:
     rows: list[Row] = [(color_name(color), swatch(color)) for color in quick_color_choices()]
     return [(tr("None"), None), *rows, (tr("More colors…"), None)]
+
+
+def _gradients(_document: CadDocument) -> list[Row]:
+    # Not at start-up: with the patterns.
+    from arqstudiocad.ui.pattern_texts import gradient_names
+
+    return [(name, None) for name in gradient_names().values()]
 
 
 def _hatch_layers(document: CadDocument) -> list[Row]:

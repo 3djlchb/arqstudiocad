@@ -8,14 +8,11 @@ Read when a hatch is first made, not at start-up."""
 
 import math
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
 from functools import partial
 from typing import ClassVar
 
-from PySide6.QtCore import QEvent, QPointF, QRect, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QPointF, QSize, Qt, Signal
 from PySide6.QtGui import (
-    QColor,
-    QImage,
     QKeyEvent,
     QPainter,
     QPaintEvent,
@@ -44,14 +41,27 @@ from PySide6.QtWidgets import (
     QWidgetAction,
 )
 
-from arqstudiocad.core import CadColor, CadDocument, CadLayerInfo, gradient_shades
-from arqstudiocad.hatch_patterns import HatchPattern, pictured_span
-from arqstudiocad.hatch_settings import GRADIENTS, MOST_TRANSPARENCY, HatchSettings
+from arqstudiocad.core import CadColor, CadDocument
+from arqstudiocad.hatch_patterns import HatchPattern
+from arqstudiocad.hatch_settings import MOST_TRANSPARENCY, HatchSettings, SolidFill
 from arqstudiocad.i18n import tr
 from arqstudiocad.ui.app_style import Dropdown
-from arqstudiocad.ui.color_picker import ColorPickerDialog, color_name, remember_color
+from arqstudiocad.ui.color_picker import ColorPickerDialog, remember_color
 from arqstudiocad.ui.command_icons import LARGE_ICON, SMALL_ICON, hatch_icon
 from arqstudiocad.ui.dialog_look import NumberField, accent
+from arqstudiocad.ui.hatch_fills import (
+    Fill,
+    card,
+    color_says,
+    fill_with,
+    filled,
+    gradient_fills,
+    layer_of,
+    pattern_fills,
+    seen_color,
+    solid_fills,
+    title_of,
+)
 from arqstudiocad.ui.hatch_tools import HatchTools
 from arqstudiocad.ui.help_popup import explain
 from arqstudiocad.ui.interface_font import section
@@ -59,15 +69,15 @@ from arqstudiocad.ui.layers_panel import quick_color_choices, swatch
 from arqstudiocad.ui.list_settings import matches
 from arqstudiocad.ui.number_format import format_number, parse_number
 from arqstudiocad.ui.panel_style import toggle_focus_style
-from arqstudiocad.ui.pattern_picture import PatternGallery, around, paint_pattern
+from arqstudiocad.ui.pattern_picture import PatternGallery, around
 from arqstudiocad.ui.pattern_texts import (
     ALL,
+    BUNDLED,
     DRAWN,
     MINE,
     alike,
-    described,
-    gradient_names,
     group_names,
+    search_texts,
 )
 from arqstudiocad.ui.popup import popup
 from arqstudiocad.ui.ribbon import (
@@ -83,142 +93,30 @@ CARDS, CARD, CARD_GAP = 5, QSize(58, 70), 4
 FEWEST, STEP = 3, 18
 #: The margins at the strip's left and right.
 SIDES = (6, 2)
-#: How much of what suits a pattern is seen in a card.
-CARD_PART = 0.4
 #: The gallery's cards' side.
 PANEL_CARD = 88
 MORE = "more"
 
 
-# What there is to fill with.
+# The gallery.
 
 
-@dataclass(frozen=True, eq=False)
-class Fill:
-    """Something to fill with, by its ``name``: a pattern, a gradient's name
-    in the files, or a color, None for the current one."""
-
-    name: str
-    says: str
-    group: str
-    value: HatchPattern | str | CadColor | None
-
-
-def fills(tools: HatchTools, settings: HatchSettings, document: CadDocument) -> list[Fill]:
+def fills(tools: HatchTools, settings: HatchSettings) -> list[Fill]:
     """What the hatch can be filled with, being of the kind it is."""
     if settings.kind == "gradient":
-        names = gradient_names()
-        return [Fill(name, names[name], ALL, name) for name in GRADIENTS]
+        return gradient_fills([] if tools.own is None else tools.own.gradients)
     if settings.kind == "solid":
+        mine = own_solids(tools)
         colors: list[CadColor | None] = [None, CadColor.by_layer(), *quick_color_choices()]
-        if settings.color is not None and settings.color not in colors:
+        if all(each.color != settings.color for each in mine):
             colors.append(settings.color)
-        return [Fill(color_says(color), color_says(color), ALL, color) for color in colors]
-    return [Fill(p.name, described(p), group, p) for group, p in tools.offered]
+        return solid_fills(colors, mine)
+    return pattern_fills(tools.offered)
 
 
-def filling(settings: HatchSettings) -> object:
-    """What it is filled with now, as :attr:`Fill.value`."""
-    if settings.kind == "gradient":
-        return settings.gradient
-    if settings.kind == "solid":
-        return settings.color
-    return settings.pattern if settings.kind == "pattern" else MORE
-
-
-def is_filled(fill: Fill, settings: HatchSettings) -> bool:
-    """Whether ``fill`` is what it is filled with."""
-    now = filling(settings)
-    if isinstance(fill.value, HatchPattern):
-        return isinstance(now, HatchPattern) and now.name.upper() == fill.value.name.upper()
-    return bool(fill.value == now)
-
-
-def color_says(color: CadColor | None) -> str:
-    """The name of a color of the lists; None is the current one."""
-    return tr("Current color") if color is None else color_name(color)
-
-
-def title_of(settings: HatchSettings) -> str:
-    """What the hatch is filled with, the group's name."""
-    if settings.kind == "gradient":
-        return tr("Gradient: {name}", name=gradient_names()[settings.gradient])
-    if settings.kind == "solid" and settings.color is None:
-        return color_says(None)
-    if settings.kind == "solid":
-        return tr("Color: {name}", name=color_says(settings.color))
-    if settings.kind == "lines" or settings.pattern is None:
-        return tr("Lines")
-    return described(settings.pattern)
-
-
-def layer_of(settings: HatchSettings, document: CadDocument) -> CadLayerInfo:
-    """The layer the hatch goes to."""
-    current = document.current_layer
-    layers = [] if settings.layer is None else document.get_layers(count_objects=False)
-    return next((layer for layer in layers if layer.name == settings.layer), current)
-
-
-def seen_color(color: CadColor | None, settings: HatchSettings, document: CadDocument) -> QColor:
-    """``color`` as the hatch would have it: ByLayer is its layer's."""
-    if color is None:
-        color = document.current_color
-    if color.kind == "bylayer":
-        color = layer_of(settings, document).color
-    return QColor(*color.display_rgb())
-
-
-def gradient_picture(name: str, colors: Sequence[QColor], centered: bool, size: QSize) -> QImage:
-    """The gradient called ``name`` in an image of ``size`` pixels."""
-    width, height = size.width(), size.height()
-    shades = gradient_shades(name, 0.0, centered, width, height)
-    if shades is None:
-        return QImage()
-    # Each shade is a place between the two colors: a palette of 256.
-    image = QImage(shades, width, height, width, QImage.Format.Format_Indexed8)
-    first, second = colors
-
-    def between(at: float) -> int:
-        return QColor(
-            *(
-                round(a + (b - a) * at)
-                for a, b in zip(first.getRgb()[:3], second.getRgb()[:3], strict=True)  # type: ignore[index]
-            )
-        ).rgb()
-
-    image.setColorTable([between(each / 255) for each in range(256)])
-    return image.convertToFormat(QImage.Format.Format_RGB32)
-
-
-def card(
-    fill: Fill,
-    settings: HatchSettings,
-    document: CadDocument,
-    size: QSize,
-    palette: QPalette,
-    ratio: float,
-) -> QPixmap:
-    """The picture of ``fill``."""
-    picture = QPixmap(size * ratio)
-    picture.setDevicePixelRatio(ratio)
-    picture.fill(palette.base().color())
-    painter = QPainter(picture)
-    rect = QRect(QPointF(0, 0).toPoint(), size)
-    if isinstance(fill.value, HatchPattern):
-        span = pictured_span(fill.value.lines) * CARD_PART * size.width() / CARD.width()
-        paint_pattern(painter, rect, fill.value, span, palette.text().color())
-    elif isinstance(fill.value, str):
-        colors = [QColor(*color.display_rgb()) for color in settings.colors]
-        painter.drawImage(
-            rect, gradient_picture(fill.value, colors, settings.centered, picture.size())
-        )
-    else:
-        painter.fillRect(rect, seen_color(fill.value, settings, document))
-    painter.end()
-    return picture
-
-
-# The gallery.
+def own_solids(tools: HatchTools) -> list[SolidFill]:
+    """The user's colors."""
+    return [] if tools.own is None else tools.own.solids
 
 
 class _Step(QToolButton):
@@ -301,6 +199,8 @@ class Gallery(QWidget):
         self._shown: object = None
         self.row = 0
         self._title = ""
+        #: The one the hatch has.
+        self._now: Fill | None = None
         self.cards = [_Card() for _ in range(CARDS)]
         self.panel: FillPanel | None = None
         layout = QHBoxLayout(self)
@@ -374,26 +274,22 @@ class Gallery(QWidget):
         if making is None:
             return
         settings, document = making.settings, making.document
-        made_for = (self._tools.kind, self._tools.offered, settings.color, document.id)
-        if made_for != self._made_for:
-            self._made_for, now = made_for, filling(settings)
-            self._fills = fills(self._tools, settings, document)
-            self._to(now)
-        elif filling(settings) != self._filled:
-            self._to(filling(settings))
+        tools = self._tools
+        made_for = (tools.kind, tools.offered, tools.own, settings.color, document.id)
+        anew = made_for != self._made_for
+        if anew:
+            self._made_for = made_for
+            self._fills = fills(tools, settings)
+        now = filled(self._fills, settings)
+        if anew or now is not self._now:
+            # To its row.
+            self._now = now
+            self.row = 0 if now is None else self._fills.index(now) // self.room
         self._show()
-        title = title_of(settings)
+        title = title_of(settings, now)
         if title != self._title:
             self._title = title
             self.titled.emit(title)
-
-    def _to(self, now: object) -> None:
-        """Turns to the row of what the hatch has."""
-        self._filled = now
-        making = self._tools.making
-        assert making is not None
-        at = next((n for n, f in enumerate(self._fills) if is_filled(f, making.settings)), 0)
-        self.row = at // self.room
 
     def turn(self, by: int) -> None:
         """Shows the row ``by`` after."""
@@ -427,25 +323,16 @@ class Gallery(QWidget):
             if drawn != self._shown:
                 each.picture = card(each.fill, settings, document, CARD, palette, ratio)
                 each.setAccessibleName(each.fill.says)
-            each.setChecked(is_filled(each.fill, settings))
+            each.setChecked(each.fill is self._now)
             each.update()
         self._shown = drawn
 
     def _pick(self, clicked: _Card, _checked: bool = False) -> None:
-        if clicked.fill is not None:
-            choose(self._tools, clicked.fill)
-        self._tools.leave()
+        take(self._tools, clicked.fill)
 
     def open(self) -> None:
-        """All of them: the panel of patterns or gradients; for a color, the
-        window that takes any."""
-        making = self._tools.making
-        if making is None:
-            return
-        if self._tools.kind == "solid":
-            color = ask_color(self, making.settings.color, making.document)
-            if color is not None:
-                self._tools.change(color=color)
+        """All of them, in a panel."""
+        if self._tools.making is None:
             return
         if self.panel is None:
             self.panel = FillPanel(self._tools, self)
@@ -469,14 +356,12 @@ def _plainly(does: Callable[[], None], _checked: bool = False) -> None:
     does()
 
 
-def choose(tools: HatchTools, fill: Fill) -> None:
-    """Fills with ``fill``."""
-    if isinstance(fill.value, HatchPattern):
-        tools.choose(fill.value)
-    elif isinstance(fill.value, str):
-        tools.change(gradient=fill.value)
-    else:
-        tools.change(color=fill.value)
+def take(tools: HatchTools, fill: object) -> None:
+    """Fills with ``fill``, if it is one, and goes back to the drawing."""
+    if isinstance(fill, Fill) and tools.making is not None:
+        fill_with(tools.making.settings, fill)
+        tools.making.changed()
+    tools.leave()
 
 
 class _FillGallery(PatternGallery):
@@ -537,8 +422,13 @@ class FillPanel(QMenu):
         self.manager = QPushButton()
         self.manager.setAutoDefault(False)
         self.manager.clicked.connect(self._manage)
+        #: For a color that is not here.
+        self.any_color = QPushButton()
+        self.any_color.setAutoDefault(False)
+        self.any_color.clicked.connect(self._ask)
         bottom = QHBoxLayout()
         bottom.addWidget(self.manager)
+        bottom.addWidget(self.any_color)
         bottom.addStretch(1)
         column.addLayout(bottom)
         holder = QWidgetAction(self)
@@ -548,24 +438,27 @@ class FillPanel(QMenu):
     def prepare(self, offered: Sequence[Fill]) -> None:
         """Shows all of ``offered``, what the hatch has chosen."""
         self._fills = list(offered)
-        self.search.setPlaceholderText(tr("Search: brick, wood, EARTH…"))
-        self.search.setAccessibleName(tr("Search a pattern"))
+        kind = self._tools.kind
+        hint, name, nothing, every = search_texts()[kind]
+        self.search.setPlaceholderText(hint)
+        self.search.setAccessibleName(name)
         self.groups.setAccessibleName(tr("Groups"))
-        self.nothing.setText(tr("No pattern with that name in this group."))
-        self.manager.setText(tr("Hatch Patterns…"))
-        grouped = self._tools.kind == "pattern"
-        for part in (self.groups, self.search, self.count, self.manager):
-            part.setVisible(grouped)
-        titles = group_names() | {MINE: tr("Mine"), DRAWN: tr("In the drawing")}
+        self.nothing.setText(nothing)
+        self.manager.setText(tr("Hatch Manager…"))
+        self.any_color.setText(tr("More colors…"))
+        self.any_color.setVisible(kind == "solid")
+        titles = group_names() | {
+            ALL: every,
+            BUNDLED: tr("Bundled"),
+            MINE: tr("Mine"),
+            DRAWN: tr("In the drawing"),
+        }
         self.groups.blockSignals(True)
         self.groups.clear()
         for key in dict.fromkeys((ALL, *(fill.group for fill in self._fills))):
             item = QListWidgetItem(self.groups)
             item.setData(Qt.ItemDataRole.UserRole, key)
-            item.setData(
-                Qt.ItemDataRole.UserRole + 1,
-                tr("All patterns") if key == ALL else titles.get(key, key),
-            )
+            item.setData(Qt.ItemDataRole.UserRole + 1, titles.get(key, key))
         self.groups.setCurrentRow(0)
         self.groups.blockSignals(False)
         self.search.blockSignals(True)
@@ -594,11 +487,8 @@ class FillPanel(QMenu):
         at = self.groups.currentItem()
         inside = ALL if at is None else at.data(Qt.ItemDataRole.UserRole)
         shown = [(f, f.says, badge) for f, badge in found if inside in (ALL, f.group)]
-        now = next((f.name for f, *_ in shown if is_filled(f, making.settings)), None)
-        self.gallery.show_things(shown, now)
-        self.count.setText(
-            tr("{shown} of {count} patterns", shown=len(shown), count=len(self._fills))
-        )
+        self.gallery.show_things(shown, filled(self._fills, making.settings))
+        self.count.setText(tr("{shown} of {count}", shown=len(shown), count=len(self._fills)))
         self.gallery.setVisible(bool(shown))
         self.nothing.setVisible(not shown)
 
@@ -606,8 +496,17 @@ class FillPanel(QMenu):
         """Fills with the one chosen."""
         fill = self.gallery.thing()
         self.close()
-        if isinstance(fill, Fill):
-            choose(self._tools, fill)
+        take(self._tools, fill)
+
+    def _ask(self) -> None:
+        """Any other color."""
+        making = self._tools.making
+        self.close()
+        if making is None:
+            return
+        color = ask_color(self, making.settings.color, making.document)
+        if color is not None:
+            self._tools.change(color=color)
         self._tools.leave()
 
     def _manage(self) -> None:
@@ -760,9 +659,15 @@ class ColorField(_ListField):
         if kind != "gradient":
             plain = [None] if self._second else [None, CadColor.by_layer(), CadColor.by_block()]
         colors = [*plain, *quick_color_choices()]
+        # The user's by their names, those that are not there already.
+        named: dict[CadColor, str] = {}
+        for own in own_solids(self.tools):
+            if own.color not in colors:
+                named.setdefault(own.color, own.name)
+        colors += named
         if now is not None and now not in colors:
             colors.append(now)
-        rows = (kind, colors, settings.layer, document.id)
+        rows = (kind, colors, named, settings.layer, document.id)
         if rows != self._rows:
             self._rows = rows
             self.list.clear()
@@ -772,7 +677,8 @@ class ColorField(_ListField):
                     continue
                 seen = seen_color(color, settings, document)
                 icon = swatch(CadColor.from_rgb(seen.red(), seen.green(), seen.blue()))
-                self.list.addItem(icon, color_says(color), color)
+                own_name = None if color is None else named.get(color)
+                self.list.addItem(icon, own_name or color_says(color), color)
             self.list.addItem(tr("More colors…"), MORE)
         self.list.setCurrentIndex(colors.index(now))
 

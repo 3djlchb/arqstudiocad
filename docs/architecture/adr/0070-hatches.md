@@ -380,6 +380,25 @@ takes it back:
   for the tab's buttons; the rest is read with the first hatch.
 - **Not checked yet:** the reference machine.
 
+4c (2026-12-24), the Hatch Manager:
+
+- **Three pages**, Solids, Gradients and Patterns, each with its groups, its
+  search and the one chosen beside them. It opens at the page of the hatch
+  being made, with what that hatch has; without a hatch, at the patterns.
+- **A page changes a copy.** The hatch being made takes what is chosen only
+  with *Use in the hatch*; without one, the same button starts HATCH with it.
+- **The user's own** colors and gradients are saved under a name, changed,
+  deleted and brought back, and go to another computer in a file. They are
+  kept in `hatch_fills.json`, in the user's folder: whole or not at all, what
+  is wrong in it left out and the file kept aside. A bundled one's name is
+  not for them. A color is an index or an RGB, as ADR 0071 D4 says, and an
+  angle is in radians.
+- **They are everywhere a color is chosen for a hatch:** in the tab's strip,
+  its panel, with a group *Mine*, and its lists of colors; and in the color
+  selector, as a third book (ADR 0071 D3).
+- **In the panel of colors**, *More colors…* opens the color selector: the
+  strip's button opens the panel for the three kinds now.
+
 1. **The patterns and the generator:** the `.pat` reader and writer, the
    bundled file, the generator in `arq-geometry`.
 2. **The manager** and its dialog to make patterns (D2), from the approved

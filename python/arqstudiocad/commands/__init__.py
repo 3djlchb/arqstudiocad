@@ -63,6 +63,7 @@ from arqstudiocad.tables import TableDialogState
 if TYPE_CHECKING:
     from arqstudiocad.commands.hatch_making import HatchMaking
     from arqstudiocad.hatch_patterns import HatchPattern
+    from arqstudiocad.hatch_settings import Filling
     from arqstudiocad.pattern_drafts import PatternDraft
 
 log = logging.getLogger(__name__)
@@ -607,12 +608,12 @@ class UiServices(Protocol):
 
     def show_hatch_patterns(
         self, draft: "PatternDraft | None" = None
-    ) -> "PatternDraft | HatchPattern | bool":
-        """Opens the Hatch Patterns manager (HATCHPATTERNS, ADR 0070 D2)
-        until it closes, with or without a drawing; False if there is none.
-        A draft when it closed to pick something in the drawing for the
-        pattern being made: given back, the manager goes on with it. A
-        pattern when it closed to hatch with it."""
+    ) -> "PatternDraft | Filling | bool":
+        """Opens the hatch manager (HATCHPATTERNS, ADR 0070 D2) until it
+        closes, with or without a drawing; False if there is none. A draft
+        when it closed to pick something in the drawing for the pattern being
+        made: given back, the manager goes on with it. A pattern, a color or
+        a gradient when it closed to hatch with it."""
         ...
 
     def show_hatching(self, making: "HatchMaking | None") -> bool:

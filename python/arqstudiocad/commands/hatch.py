@@ -24,7 +24,7 @@ from arqstudiocad.commands.hatch_making import HatchMaking, Mode
 from arqstudiocad.commands.modify import select_objects
 from arqstudiocad.core import CadColor, CadDocument, Point
 from arqstudiocad.hatch_patterns import HatchPattern, bundled_patterns, drawing_patterns
-from arqstudiocad.hatch_settings import GRADIENTS, MOST_TRANSPARENCY, Corner, HatchSettings
+from arqstudiocad.hatch_settings import GRADIENTS, MOST_TRANSPARENCY, Corner, Filling, HatchSettings
 from arqstudiocad.i18n import tr
 
 type Asking[T] = Generator[Prompt | Background, Any, T]
@@ -57,11 +57,11 @@ def gradient(ctx: CommandContext) -> CommandScript:
     yield from _hatched(ctx, settings, shown=True)
 
 
-def hatch_with(ctx: CommandContext, pattern: HatchPattern | None) -> CommandScript:
-    """HATCH, with ``pattern`` when one is given."""
+def hatch_with(ctx: CommandContext, filling: Filling | None) -> CommandScript:
+    """HATCH, with ``filling`` when one is given."""
     settings = _settings(ctx, ctx.document())
-    if pattern is not None:
-        settings.choose(pattern)
+    if filling is not None:
+        settings.fill_with(filling)
     yield from _hatched(ctx, settings, shown=True)
 
 

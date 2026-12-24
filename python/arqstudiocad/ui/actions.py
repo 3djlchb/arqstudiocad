@@ -168,7 +168,7 @@ def labels() -> dict[str, str]:
         "LINETYPE": tr("Line&type…"),
         "STYLE": tr("Te&xt Styles…"),
         "DIMSTYLE": tr("&Dimension Style…"),
-        "HATCHPATTERNS": tr("&Hatch Patterns…"),
+        "HATCHPATTERNS": tr("&Hatch Manager…"),
         "RENAME": tr("&Rename…"),
         "PURGE": tr("&Purge…"),
         "UNITS": tr("&Units…"),

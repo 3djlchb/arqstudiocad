@@ -20,6 +20,7 @@ from arqstudiocad.events import Drag
 from arqstudiocad.i18n import tr
 
 if TYPE_CHECKING:
+    from arqstudiocad.hatch_settings import Filling
     from arqstudiocad.pattern_drafts import PatternDraft
 
 
@@ -51,26 +52,26 @@ def patterns_going_on(draft: "PatternDraft") -> Command:
 
 
 def hatch_patterns(ctx: CommandContext) -> CommandScript:
-    """HATCHPATTERNS: the Hatch Patterns manager (ADR 0070 D2), with or
-    without a drawing: the user's patterns are for all of them. It closes to
-    pick the objects or the tile of a pattern made from the drawing, and
-    opens again with what it had; or to hatch with the pattern chosen."""
+    """HATCHPATTERNS: the hatch manager (ADR 0070 D2), with or without a
+    drawing: what the user keeps is for all of them. It closes to pick the
+    objects or the tile of a pattern made from the drawing, and opens again
+    with what it had; or to hatch with what is chosen."""
     yield from _manager(ctx, None)
 
 
 def _manager(ctx: CommandContext, draft: "PatternDraft | None") -> CommandScript:
-    from arqstudiocad.hatch_patterns import HatchPattern
+    from arqstudiocad.pattern_drafts import PatternDraft
 
     # What was left to be picked, or the manager.
-    answer: PatternDraft | HatchPattern | bool | None = draft
+    answer: PatternDraft | Filling | bool | None = draft
     while True:
         if answer is None:
             answer = False if ctx.ui is None else ctx.ui.show_hatch_patterns(draft)
         if answer is False:
-            raise CommandCancelledError(tr("The Hatch Patterns manager is not available here."))
+            raise CommandCancelledError(tr("The Hatch Manager is not available here."))
         if answer is True:
             return
-        if isinstance(answer, HatchPattern):
+        if not isinstance(answer, PatternDraft):
             from arqstudiocad.commands.hatch import hatch_with
 
             yield from hatch_with(ctx, answer)

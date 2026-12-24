@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
 
 from arqstudiocad.core import CadColor, CadDocument
 from arqstudiocad.i18n import fold_name, tr
-from arqstudiocad.ui.color_books import book_colors, book_names
+from arqstudiocad.ui.color_books import OWN, book_colors, book_names
 from arqstudiocad.ui.color_fields import HueBar, Swatch, SwatchGrid, ToneField
 from arqstudiocad.ui.command_icons import start_icon
 from arqstudiocad.ui.custom_mark import palette_theme
@@ -460,7 +460,11 @@ class ColorPickerDialog(QDialog):
         self._filling = False
         self._mark_row()
         self._nothing.setText(
-            tr("No colors match your search.") if all_of_them else tr("No recent colors")
+            tr("No colors match your search.")
+            if all_of_them
+            else tr("Yours are here once you save them in the Hatch Manager.")
+            if tab != DRAWING and self.book.currentData() == OWN
+            else tr("No recent colors")
         )
         page: QWidget = self.list if self.as_list.isChecked() else self.grid_page
         self.named.setCurrentWidget(page if shown else self._nothing)

@@ -38,10 +38,10 @@ and the arrows go along the grids.
 
 ### D2 — It serves every CAD color
 
-Layers, the Properties palette, the ribbon, tables and dimension styles all
-open it with their drawing. The hatches will too (ADR 0070 D4). The colors of
-the interface itself, in Options, are not CAD colors and keep Qt's dialog
-for now.
+Layers, the Properties palette, the ribbon, tables, dimension styles and
+hatches (ADR 0070 D4) all open it with their drawing. The colors of the
+interface itself, in Options, are not CAD colors and keep Qt's dialog for
+now.
 
 `Document::used_colors` counts the drawing's colors from the engine's
 records, without building an entity, each time the dialog opens.
@@ -53,7 +53,8 @@ web colors, whose names every browser knows and Qt has. **No commercial
 book** (PANTONE, RAL, DIC) is bundled: their names and values belong to
 their owners. A drawing that has a color of one keeps it as it came.
 
-The user's own colors are a third book, when the hatch manager saves them.
+The user's own colors, those saved in the Hatch Manager (ADR 0070, delivery
+4c), are a third book, *Mine*.
 
 ### D4 — Index and true colors are never confused
 

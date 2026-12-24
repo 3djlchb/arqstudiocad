@@ -28,8 +28,8 @@ from arqstudiocad.hatch_patterns import (
 from arqstudiocad.i18n import set_language
 from arqstudiocad.pattern_drafts import MOST_LINES, PatternDraft, Stroke, strokes_of, tiling
 from arqstudiocad.pattern_library import file_of
-from arqstudiocad.ui import hatch_patterns_dialog as manager
-from arqstudiocad.ui.hatch_patterns_dialog import HatchPatternsDialog
+from arqstudiocad.ui.hatch_manager import HatchManager
+from arqstudiocad.ui.hatch_patterns_page import PatternsPage
 from arqstudiocad.ui.main_window import MainWindow
 from arqstudiocad.ui.pattern_drawing_dialog import PatternDrawingDialog
 from arqstudiocad.ui.pattern_lines_dialog import (
@@ -356,7 +356,7 @@ def test_the_objects_say_what_a_click_does(qtbot: QtBot, monkeypatch: pytest.Mon
 
 
 def opened(qtbot: QtBot, doc: CadDocument | None = None, draft: PatternDraft | None = None) -> (
-    tuple[HatchPatternsDialog, list[list[str]]]
+    tuple[PatternsPage, list[list[str]]]
 ):  # fmt: skip
     kept: list[list[str]] = []
     own = HatchPattern("MINE", "One of mine", (PatternLine(0, (0, 0), 0, 3),))
@@ -364,7 +364,7 @@ def opened(qtbot: QtBot, doc: CadDocument | None = None, draft: PatternDraft | N
     def keep(patterns: list[HatchPattern]) -> None:
         kept.append([p.name for p in patterns])
 
-    made = HatchPatternsDialog(bundled_patterns(), [own], [], keep, None, doc, draft)
+    made = PatternsPage(bundled_patterns(), [own], [], keep, None, doc, draft)
     qtbot.addWidget(made)
     return made, kept
 
@@ -409,7 +409,7 @@ def test_a_double_click_changes_mine_and_copies_others(
 ) -> None:
     dialog, kept = opened(qtbot)
     copied: list[bool] = []
-    monkeypatch.setattr(HatchPatternsDialog, "duplicate", lambda _self: copied.append(True))
+    monkeypatch.setattr(PatternsPage, "duplicate", lambda _self: copied.append(True))
 
     def change(asks: PatternLinesDialog) -> None:
         assert asks.names.good(), "its own name is not taken"
@@ -433,16 +433,16 @@ def test_from_a_drawing_it_closes_to_pick(qtbot: QtBot, monkeypatch: pytest.Monk
     dialog, kept = opened(qtbot, doc)
     runs(monkeypatch, PatternDrawingDialog, lambda asks: asks.pick_objects.click(), good=False)
     dialog.show()
-    dialog.new_from_drawing.trigger()
-    assert dialog.picking is not None and dialog.picking.pick == "objects"
-    assert not dialog.isVisible() and not kept
+    with qtbot.waitSignal(dialog.done, timeout=0):
+        dialog.new_from_drawing.trigger()
+    assert dialog.picking is not None and dialog.picking.pick == "objects" and not kept
     # Opened again with it, the other dialog comes up by itself.
     draft = replace(dialog.picking, ids=tuple(square(doc)), pick=None)
     again, kept = opened(qtbot, doc, draft)
     runs(monkeypatch, PatternDrawingDialog, lambda asks: asks.names.name.setText("FLOOR"))
     again.show()
     qtbot.waitUntil(lambda: kept == [["MINE", "FLOOR"]], timeout=2000)
-    assert again.picking is None and again.isVisible()
+    assert again.picking is None
 
 
 # The command.
@@ -524,12 +524,12 @@ def test_the_window_gives_the_drawing_and_the_draft(
     draft = PatternDraft("A", pick="tile")
     seen: list[tuple[bool, PatternDraft | None]] = []
 
-    def run(asks: HatchPatternsDialog) -> int:
-        seen.append((asks.new_from_drawing.isEnabled(), asks._draft))
-        asks.picking = draft
+    def run(asks: HatchManager) -> int:
+        seen.append((asks.patterns.new_from_drawing.isEnabled(), asks.patterns._draft))
+        asks.patterns.picking = draft
         return 0
 
-    monkeypatch.setattr(manager.HatchPatternsDialog, "exec", run)
+    monkeypatch.setattr(HatchManager, "exec", run)
     assert window.show_hatch_patterns(draft) == draft
     assert seen == [(True, draft)]
 
