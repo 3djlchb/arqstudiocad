@@ -45,7 +45,7 @@ from arqstudiocad.hatch_patterns import (
     parse_patterns,
     says_inches,
 )
-from arqstudiocad.i18n import fold_name, tr
+from arqstudiocad.i18n import tr
 from arqstudiocad.pattern_drafts import PatternDraft
 from arqstudiocad.product import APP_NAME
 from arqstudiocad.ui.dialog_look import Check, Fieldset, NumberField, accent, dialog_sheet, small
@@ -64,12 +64,19 @@ from arqstudiocad.ui.pattern_picture import (
     number_in,
     set_number,
 )
-from arqstudiocad.ui.pattern_texts import LOOKS_LIKE, described, group_names
+from arqstudiocad.ui.pattern_texts import (
+    ALL,
+    DRAWN,
+    LOOKS_LIKE,
+    MINE,
+    alike,
+    described,
+    group_names,
+)
 
 #: Keeps the user's patterns; OSError when it cannot.
 Keep = Callable[[list[HatchPattern]], None]
 
-ALL, MINE, DRAWN = "all", "mine", "drawing"
 #: The angles with a button of their own, in degrees.
 ANGLES = (0, 30, 45, 60, 90, 135)
 
@@ -379,7 +386,7 @@ class HatchPatternsDialog(QDialog):
         for group, pattern in self._everything():
             says, badge = self.says(pattern), ""
             if not (matches(pattern.name, typed) or matches(says, typed)):
-                badge = _alike(pattern, typed)
+                badge = alike(pattern, typed)
                 if not badge:
                     continue
             found.append((group, pattern, says, badge))
@@ -426,9 +433,9 @@ class HatchPatternsDialog(QDialog):
                 None: tr("In mm"),
             }[pattern.real]
         )
-        alike = LOOKS_LIKE.get(pattern.name, ()) if pattern.group else ()
+        like = LOOKS_LIKE.get(pattern.name, ()) if pattern.group else ()
         uses = self._uses.get(pattern.name.upper(), 0)
-        self.fact["like"].setText(tr("Like {names}", names=", ".join(alike)))
+        self.fact["like"].setText(tr("Like {names}", names=", ".join(like)))
         self.fact["uses"].setText(tr("Hatches with it: {count}", count=uses))
         self.facts.setRowVisible(self.fact["like"], bool(alike))
         self.facts.setRowVisible(self.fact["uses"], uses > 0)
@@ -747,12 +754,3 @@ class HatchPatternsDialog(QDialog):
         self.note.setText(
             tr("Patterns exported to {file}: {count}.", file=path.name, count=len(dialog.marked()))
         )
-
-
-def _alike(pattern: HatchPattern, typed: str) -> str:
-    """The name in AutoCAD of one like ``pattern`` that begins as ``typed``,
-    as its badge says it."""
-    if not pattern.group:
-        return ""
-    names = LOOKS_LIKE.get(pattern.name, ())
-    return next((f"≈ {name}" for name in names if fold_name(name).startswith(fold_name(typed))), "")

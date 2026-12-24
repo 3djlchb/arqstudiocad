@@ -420,3 +420,39 @@ fn a_preview_in_one_ink_has_no_gradients() {
     assert!(colors(None).len() > 20);
     assert_eq!(colors(Some([9, 99, 199])), [[9, 99, 199]].into());
 }
+
+#[test]
+fn a_hatch_still_to_be_made_goes_under_the_lines() {
+    let line = |y: f64| Shape::Line(Line::new(p(-40.0, y), p(40.0, y)).unwrap());
+    // A solid and a line there.
+    let scene = Scene::from_items(vec![
+        plain(solid(area(-40.0, -40.0, 0.0, 40.0, 0.0)), 5),
+        plain(line(0.5), 7),
+    ]);
+    let new = |glass| {
+        vec![item(
+            solid(area(-20.0, -30.0, 20.0, 30.0, 0.0)),
+            1,
+            glass,
+            Lineweight::Default,
+        )]
+    };
+    let img = render_hatch(new(0), &scene, &camera(), DARK);
+    // Over the solid there, which is not painted again, and under the lines.
+    assert_eq!(pixel(&img, 40, 60), RED);
+    assert_eq!(pixel(&img, 60, 60), RED);
+    assert_eq!(pixel(&img, 60, 49), WHITE);
+    let clear = |x: usize, y: usize| img.pixels[(y * 100 + x) * 4 + 3] == 0;
+    assert!(clear(20, 60) && clear(80, 60) && clear(50, 90));
+    assert_eq!(pixel(&img, 80, 49), WHITE);
+    // A part of the view is the same pixels.
+    let part = render_hatch(new(0), &scene, &camera().part(25, 15, 40, 60), DARK);
+    assert_eq!((part.width, part.height), (40, 60));
+    for y in 0..60 {
+        let (whole, own) = (((y + 15) * 100 + 25) * 4, y * 40 * 4);
+        assert_eq!(part.pixels[own..own + 160], img.pixels[whole..whole + 160]);
+    }
+    // As transparent as it will be.
+    let img = render_hatch(new(50), &scene, &camera(), DARK);
+    assert!(img.pixels[(60 * 100 + 60) * 4 + 3].abs_diff(128) <= 1);
+}

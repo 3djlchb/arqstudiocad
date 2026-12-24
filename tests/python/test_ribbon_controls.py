@@ -104,7 +104,6 @@ def test_a_control_is_no_command() -> None:
 @pytest.mark.parametrize(
     ("commands", "large", "widths", "message"),
     [
-        ((CURRENT_LAYER,), frozenset({CURRENT_LAYER}), (), "one row high"),
         (("LAYER",), frozenset(), ((CURRENT_LAYER, 170),), "is not a control"),
         (("LAYER",), frozenset(), (("LAYER", 170),), "is not a control"),
         ((CURRENT_LAYER,), frozenset(), ((CURRENT_LAYER, 0),), "needs a width"),

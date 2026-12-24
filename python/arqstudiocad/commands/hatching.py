@@ -24,10 +24,30 @@ if TYPE_CHECKING:
 
 
 def hatch(ctx: CommandContext) -> CommandScript:
-    """HATCH and -HATCH."""
+    """HATCH."""
     from arqstudiocad.commands.hatch import hatch as run
 
     yield from run(ctx)
+
+
+def hatch_prompts(ctx: CommandContext) -> CommandScript:
+    """-HATCH."""
+    from arqstudiocad.commands.hatch import hatch_prompts as run
+
+    yield from run(ctx)
+
+
+def gradient(ctx: CommandContext) -> CommandScript:
+    """GRADIENT."""
+    from arqstudiocad.commands.hatch import gradient as run
+
+    yield from run(ctx)
+
+
+def patterns_going_on(draft: "PatternDraft") -> Command:
+    """HATCHPATTERNS from where its manager was left to pick in the drawing,
+    opened from the Hatch tab."""
+    return Command("HATCHPATTERNS", lambda ctx: _manager(ctx, draft), repeat=False)
 
 
 def hatch_patterns(ctx: CommandContext) -> CommandScript:
@@ -35,11 +55,17 @@ def hatch_patterns(ctx: CommandContext) -> CommandScript:
     without a drawing: the user's patterns are for all of them. It closes to
     pick the objects or the tile of a pattern made from the drawing, and
     opens again with what it had; or to hatch with the pattern chosen."""
+    yield from _manager(ctx, None)
+
+
+def _manager(ctx: CommandContext, draft: "PatternDraft | None") -> CommandScript:
     from arqstudiocad.hatch_patterns import HatchPattern
 
-    draft: PatternDraft | None = None
+    # What was left to be picked, or the manager.
+    answer: PatternDraft | HatchPattern | bool | None = draft
     while True:
-        answer = False if ctx.ui is None else ctx.ui.show_hatch_patterns(draft)
+        if answer is None:
+            answer = False if ctx.ui is None else ctx.ui.show_hatch_patterns(draft)
         if answer is False:
             raise CommandCancelledError(tr("The Hatch Patterns manager is not available here."))
         if answer is True:
@@ -54,6 +80,7 @@ def hatch_patterns(ctx: CommandContext) -> CommandScript:
             draft = yield from _pick_objects(ctx, document, answer)
         else:
             draft = yield from _mark_tile(ctx, document, answer)
+        answer = None
 
 
 def _pick_objects(
@@ -90,7 +117,8 @@ def _mark_tile(
 
 HATCH_COMMANDS = (
     Command("HATCH", hatch, ("H",)),
-    Command("-HATCH", hatch, ("-H",)),
+    Command("-HATCH", hatch_prompts, ("-H",)),
+    Command("GRADIENT", gradient, ("GD",)),
     Command("HATCHPATTERNS", hatch_patterns, ("HPT",)),
 )
 

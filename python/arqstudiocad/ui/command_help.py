@@ -172,6 +172,7 @@ def help_texts() -> dict[str, str]:
         "DIMCENTER": tr("Marks the center of a circle or an arc."),
         "DIMSTYLE": tr("Creates, changes and sets the dimension styles."),
         "HATCH": tr("Fills closed areas with a pattern, a gradient or a solid color."),
+        "GRADIENT": tr("Fills closed areas going from one color to another."),
         "HATCHPATTERNS": tr("Shows every hatch pattern, and keeps your own."),
         "control:dimension_style": tr("Sets the style new dimensions take."),
         "control:dimension_associative": tr(
@@ -367,6 +368,59 @@ def help_texts() -> dict[str, str]:
         "table:even_rows": tr("Gives the selected rows the same height, or all of them."),
         "table:fit": tr("Makes the selected columns and rows as large as their contents."),
         "table:close": tr("Leaves the table. Esc and a click outside it do too."),
+        # The Hatch tab (ADR 0070 D4).
+        "hatch:points": tr("Fills the closed area where you click."),
+        "hatch:objects": tr("Fills whole closed objects."),
+        "hatch:remove": tr("Takes an area or an island out of the hatch: click it in the drawing."),
+        "hatch:solid": tr("Fills with one color."),
+        "hatch:gradient": tr("Fills going from one color to another."),
+        "hatch:pattern": tr("Fills with repeated lines: brick, floors, wood, concrete and more."),
+        "hatch:card": tr("Fills with it."),
+        "hatch:up": tr("Shows the row before."),
+        "hatch:down": tr("Shows the row after."),
+        "hatch:more": tr("Shows all there is to fill with, by groups, and searches in it."),
+        "hatch:manager": tr("Shows every hatch pattern, and keeps your own."),
+        "control:hatch_color": tr(
+            "The color of the pattern's lines, of the solid or of the start of the gradient."
+        ),
+        "control:hatch_second_color": tr(
+            "The color behind the pattern, or that of the end of the gradient."
+        ),
+        "control:hatch_layer": tr("The layer the hatch goes to."),
+        "control:hatch_transparency": tr(
+            "From 0, opaque, to 90 %. Of a pattern, only its lines. Empty, the layer's."
+        ),
+        "control:hatch_background_transparency": tr(
+            "From 0, opaque, to 90 %. The pattern's lines do not change. Empty, the same as them."
+        ),
+        "control:hatch_angle": tr("Turns the pattern or the gradient, in degrees."),
+        "control:hatch_scale": tr(
+            "Makes the pattern larger or smaller. One of real size keeps that of the thing itself."
+        ),
+        "hatch:origin": tr("The point of the drawing where the pattern starts: click it."),
+        "hatch:origin_tl": tr("The pattern starts at that corner of what is filled."),
+        "hatch:origin_tr": tr("The pattern starts at that corner of what is filled."),
+        "hatch:origin_bl": tr("The pattern starts at that corner of what is filled."),
+        "hatch:origin_br": tr("The pattern starts at that corner of what is filled."),
+        "hatch:origin_c": tr("The pattern starts at the center of what is filled."),
+        "hatch:origin_drawing": tr("The pattern starts at 0,0, the same in every area."),
+        "hatch:centered": tr("Centers the gradient. If not, the light comes from the top left."),
+        "hatch:normal": tr("Fills, skips the islands, and fills again what is inside them."),
+        "hatch:outer": tr(
+            "Fills up to the first islands and leaves empty all that is inside them."
+        ),
+        "hatch:ignore": tr("Fills the whole area, and what is inside it too."),
+        "hatch:texts": tr("Leaves clear the box around each text."),
+        "hatch:island": tr(
+            "Click an island in the drawing to fill it, or to leave it empty again."
+        ),
+        "hatch:marks": tr(
+            "Tints blue what will be left empty. It is only a help: it is not drawn."
+        ),
+        "hatch:separate": tr("Makes a hatch for each area."),
+        "hatch:match": tr("Takes the look of another hatch: click it in the drawing."),
+        "control:hatch_gap": tr("Closes gaps in the boundary up to this size."),
+        "hatch:close": tr("Makes the hatch. Enter does it too; Esc gives it up."),
         "table:drop_text": tr("Leaves the cell as it was (Esc)."),
         "table:accept_text": tr("Writes the text in the cell (Enter)."),
         "menu:customize_quick_access": tr(

@@ -467,6 +467,21 @@ impl Document {
         out
     }
 
+    /// As [`Self::entity_drawing`], each item with the style the entity is
+    /// drawn in, its lineweight and transparency resolved: the entity's own
+    /// says nothing of them outside the drawing.
+    pub(crate) fn styled_drawing(&self, entity: &EntityType) -> Vec<DrawItem> {
+        let (painter, ctx) = (Painter::new(self), Context::top());
+        let mut out = Vec::new();
+        painter.emit(entity, &ctx, &mut out);
+        let layer = painter.effective_layer(entity, &ctx);
+        let style = Shared::new(painter.resolve_linetype(entity, layer, &ctx));
+        for item in &mut out {
+            item.linetype.get_or_insert_with(|| style.clone());
+        }
+        out
+    }
+
     /// What to draw for every entity in model space, in drawing order.
     pub fn drawing_all(&self) -> Vec<(EntityId, Vec<DrawItem>)> {
         let painter = Painter::new(self);

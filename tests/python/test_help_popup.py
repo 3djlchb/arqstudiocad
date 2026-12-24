@@ -272,7 +272,10 @@ def test_every_icon_of_every_place_has_its_text(qtbot: QtBot) -> None:
     for group in ribbon(window).groups:
         where = group.group.name
         places += [(where, button) for button in group.buttons]
-        places += [(where, control) for control in group.controls.values()]
+        for control in group.controls.values():
+            # One made of several, as the Hatch tab's patterns: each of them.
+            parts = getattr(control, "parts", None)
+            places += [(where, part) for part in (parts() if parts else [control])]
         if group.gear is not None:
             places.append((where, group.gear))
         if group.name_panel is not None:

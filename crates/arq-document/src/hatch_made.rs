@@ -13,17 +13,21 @@ use arq_geometry::{GeometryError, GradientFigure, Islands, PatternLine, Point2, 
 
 use crate::boundary::same_outline;
 use crate::document::Document;
+use crate::drawing::DrawItem;
+use crate::drawing_patterns::definition_of;
 use crate::entity::{Color, EntityId};
 use crate::error::{DocumentError, DocumentResult};
 use crate::hatch_areas::{AreaLoop, FoundArea, LoopKind, distinct_areas};
-use crate::hatch_shapes::{BACKGROUND, figure_of, name_of};
+use crate::hatch_shapes::{BACKGROUND, background_of, colors_of, figure_of, islands_of, name_of};
 use crate::pattern_file::PatternDefinition;
-use crate::translate::color_to_codec;
-use crate::transparency::{MAX_TRANSPARENCY_PERCENT, Transparency};
+use crate::translate::{color_from_codec, color_to_codec, handle};
+use crate::transparency::{MAX_TRANSPARENCY_PERCENT, Transparency, TransparencySetting};
 
 /// The application the transparency of a background of its own is kept
 /// under: a DWG has one for the whole hatch only.
 pub(crate) const OWN_DATA: &str = "ARQSTUDIOCAD_HATCH";
+/// The application the origin of a pattern is kept under.
+const HATCH_ORIGIN: &str = "ACAD";
 const BACKGROUND_TRANSPARENCY: &str = "background transparency";
 
 /// What a hatch fills its area with.
@@ -65,6 +69,11 @@ pub enum HatchFill {
 }
 
 impl HatchFill {
+    /// What a file calls a gradient: [`Self::gradient`] reads it.
+    pub fn gradient_name(figure: GradientFigure, inverted: bool) -> String {
+        name_of(figure, inverted)
+    }
+
     /// The gradient a file calls `name` (LINEAR, INVCURVED…); `None` when
     /// there is none called so.
     pub fn gradient(name: &str, colors: [Color; 2], angle: f64, centered: bool) -> Option<Self> {
@@ -113,6 +122,15 @@ impl HatchLook {
             transparency: None,
         }
     }
+
+    /// Whether its pattern starts somewhere else than the drawing's origin.
+    fn has_origin(&self) -> bool {
+        let lined = matches!(
+            self.fill,
+            HatchFill::Pattern { .. } | HatchFill::Lines { .. }
+        );
+        lined && self.origin != Point2::ORIGIN
+    }
 }
 
 impl Document {
@@ -125,6 +143,47 @@ impl Document {
         look: &HatchLook,
         separate: bool,
     ) -> DocumentResult<Vec<EntityId>> {
+        let hatches = self.hatches_of(areas, look, separate)?;
+        for app in [
+            look.has_origin().then_some(HATCH_ORIGIN),
+            look.background.map(|_| BACKGROUND),
+            look.background.and_then(|(_, own)| own).map(|_| OWN_DATA),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            self.register_application(app)?;
+        }
+        let mut made = Vec::with_capacity(hatches.len());
+        for hatch in hatches {
+            let id = self.cad_mut().add_entity(hatch)?.value();
+            self.sync_entity(id);
+            made.push(id);
+        }
+        Ok(made)
+    }
+
+    /// What [`Self::add_hatches`] would draw, without making anything: the
+    /// preview of the hatch being made. Each item says how transparent it is.
+    pub fn hatches_preview(
+        &self,
+        areas: &[FoundArea],
+        look: &HatchLook,
+    ) -> DocumentResult<Vec<DrawItem>> {
+        let hatches = self.hatches_of(areas, look, false)?;
+        Ok(hatches
+            .iter()
+            .flat_map(|hatch| self.styled_drawing(hatch))
+            .collect())
+    }
+
+    /// The hatches `areas` make as `look` says, not in the drawing yet.
+    fn hatches_of(
+        &self,
+        areas: &[FoundArea],
+        look: &HatchLook,
+        separate: bool,
+    ) -> DocumentResult<Vec<EntityType>> {
         let model = self.new_hatch(look)?;
         let areas = distinct_areas(areas.to_vec());
         let mut groups: Vec<Vec<&FoundArea>> = Vec::new();
@@ -136,15 +195,6 @@ impl Document {
                 Some(n) => groups[n].push(area),
                 None => groups.push(vec![area]),
             }
-        }
-        for app in [
-            look.background.map(|_| BACKGROUND),
-            look.background.and_then(|(_, own)| own).map(|_| OWN_DATA),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            self.register_application(app)?;
         }
         let mut made = Vec::with_capacity(groups.len());
         for group in groups {
@@ -171,11 +221,64 @@ impl Document {
             if let Some(color) = look.color {
                 common.color = color_to_codec(color);
             }
-            let id = self.cad_mut().add_entity(drawn)?.value();
-            self.sync_entity(id);
-            made.push(id);
+            made.push(drawn);
         }
         Ok(made)
+    }
+
+    /// How hatch `id` is made, to make others like it; `None` when it is no
+    /// hatch, or one whose pattern says nothing that can be drawn.
+    pub fn hatch_look(&self, id: EntityId) -> Option<HatchLook> {
+        let EntityType::Hatch(hatch) = self.cad().get_entity(handle(id))? else {
+            return None;
+        };
+        let origin = hatch.pattern_origin();
+        let definition = definition_of(hatch).ok()?;
+        let fill = if hatch.gradient_color.enabled {
+            let own = &hatch.gradient_color;
+            let (figure, inverted) = figure_of(&own.name);
+            HatchFill::Gradient {
+                figure,
+                inverted,
+                colors: colors_of(hatch)?,
+                angle: own.angle,
+                centered: own.shift == 0.0,
+            }
+        } else if hatch.is_solid {
+            HatchFill::Solid
+        } else if definition.lines.is_empty() {
+            return None;
+        } else if hatch.pattern_type == HatchPatternType::UserDefined {
+            HatchFill::Lines {
+                angle: hatch.pattern_angle,
+                spacing: hatch.pattern_scale,
+                double: hatch.is_double,
+            }
+        } else {
+            HatchFill::Pattern {
+                definition,
+                angle: hatch.pattern_angle,
+                scale: hatch.pattern_scale,
+            }
+        };
+        let common = &hatch.common;
+        Some(HatchLook {
+            fill,
+            islands: islands_of(hatch),
+            origin: Point2::new(origin.x, origin.y).ok()?,
+            background: background_of(hatch).map(|color| {
+                (
+                    color,
+                    background_transparency_of(hatch).map(|t| t.percent()),
+                )
+            }),
+            color: Some(color_from_codec(common.color)),
+            layer: Some(common.layer.clone()),
+            transparency: match TransparencySetting::from_codec(common.transparency) {
+                TransparencySetting::Own(own) => Some(own.percent()),
+                _ => None,
+            },
+        })
     }
 
     /// The hatch `look` says, still without its area.
@@ -244,6 +347,11 @@ impl Document {
                     own.add_color(value, color_to_codec(usable(*color)?));
                 }
             }
+        }
+        if look.has_origin() {
+            // Its lines start there already; said too, as AutoCAD does, for
+            // who changes the hatch.
+            hatch.record_pattern_origin(vector(look.origin));
         }
         if let Some(color) = look.color {
             usable(color)?;

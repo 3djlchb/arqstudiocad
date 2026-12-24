@@ -155,6 +155,9 @@ _OTHER_ICONS = {
     # The block editor's contextual tab.
     "BSAVE": ("icons_block", "block-save"),
     "BCLOSE": ("icons_block", "block-close"),
+    # Draw's, with the Hatch tab's drawings (ADR 0070 D4).
+    "HATCH": ("icons_hatches", "pattern"),
+    "GRADIENT": ("icons_hatches", "gradient"),
     # Menus: File and Tools.
     "CLOSE": ("icons_actions", "close"),
     "OPTIONS": ("icons_tools", "options"),
@@ -237,6 +240,46 @@ _TABLE_ICONS = {
     "table:sort_down": "sort-down",
     "table:fill_down": "fill-down",
     "table:close": "close",
+}
+#: The Hatch tab's tools, and what stands before its fields, which changes
+#: with the kind of the hatch (ADR 0070 D4), drawn in ``icons_hatches`` as its
+#: approved mockup's. Their fills are a recorded exception to the stroked
+#: house style: what is filled is what they are about.
+_HATCH_ICONS = {
+    "hatch:points": "pick-points",
+    "hatch:remove": "remove",
+    "hatch:solid": "solid",
+    "hatch:gradient": "gradient",
+    "hatch:pattern": "pattern",
+    "hatch:origin": "origin",
+    "hatch:origin_tl": "origin-top-left",
+    "hatch:origin_tr": "origin-top-right",
+    "hatch:origin_bl": "origin-bottom-left",
+    "hatch:origin_br": "origin-bottom-right",
+    "hatch:origin_c": "origin-center",
+    "hatch:origin_drawing": "origin-drawing",
+    "hatch:centered": "centered",
+    "hatch:normal": "islands-normal",
+    "hatch:outer": "islands-outer",
+    "hatch:ignore": "islands-ignore",
+    "hatch:texts": "texts",
+    "hatch:island": "island",
+    "hatch:marks": "marks",
+    "hatch:separate": "separate",
+    "color:pattern": "pattern-color",
+    "color:solid": "solid-color",
+    "color:gradient": "first-color",
+    "second_color:pattern": "background",
+    "second_color:gradient": "second-color",
+    "layer:pattern": "pattern-layer",
+    "layer:solid": "solid-layer",
+    "layer:gradient": "gradient-layer",
+    "transparency:pattern": "pattern-transparency",
+    "transparency:solid": "solid-transparency",
+    "transparency:gradient": "gradient-transparency",
+    "background_transparency": "background-transparency",
+    "angle": "angle",
+    "gap": "gap",
 }
 #: -VIEW's preset views (ADR 0030 D5), by view: the drawing's name in
 #: ``icons_view``, a cube with the face seen filled; a face behind the cube
@@ -463,6 +506,29 @@ class _MarkEngine(SizedSvgEngine):
 def list_mark_icon(mark: str, theme: Theme) -> QIcon:
     """The mark of a list, as an icon: it says itself."""
     return QIcon(_MarkEngine(mark, QColor("#D4D7DC" if theme == "dark" else "#3D434B")))
+
+
+def hatch_icon_files(name: str, theme: Theme) -> dict[int, Path]:
+    """The drawings of a tool of the Hatch tab, or of what stands before one
+    of its fields, for ``theme``, by size in pixels; none for another."""
+    drawing = _HATCH_ICONS.get(name)
+    if drawing is None:
+        return {}
+    theme_directory = "dark-themes" if theme == "dark" else "clear-themes"
+    folder = icons_dir() / "icons_hatches" / theme_directory
+    return {size: folder / f"{drawing}-{size}.svg" for size in _DRAW_SIZES}
+
+
+def hatch_icon(name: str, theme: Theme) -> QIcon:
+    """Their icon; a tool that does what a command or another tab's does has
+    its."""
+    borrowed = {"hatch:objects": "SELECT", "hatch:match": "MATCHPROP", "scale": "SCALE"}
+    if name in borrowed:
+        return command_icon(borrowed[name], theme)
+    if name == "hatch:close":
+        return table_icon("table:close", theme)
+    files = hatch_icon_files(name, theme)
+    return QIcon(SizedSvgEngine(files)) if files else QIcon()
 
 
 class _BarEngine(SizedSvgEngine):

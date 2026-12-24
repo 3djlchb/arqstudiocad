@@ -3,24 +3,26 @@
 //! `arqstudiocad.hatch_patterns` gives them their Python types.
 
 use arq_core::{
-    AreaFinder, FoundArea, LoopKind, PatternDefinition, distinct_areas,
-    parse_pattern_file as parse, pattern_file_text as text_of,
+    AreaFinder, Color, FoundArea, HatchFill, HatchLook, LoopKind, PatternDefinition,
+    distinct_areas, parse_pattern_file as parse, pattern_file_text as text_of,
 };
 use arq_geometry::{
-    Bounds2, GeometryResult, Islands, PatternLine, PatternStroke, Point2,
-    pattern_strokes as strokes_of,
+    Bounds2, GeometryResult, Gradient, HatchArea, HatchGradient, Islands, PatternLine,
+    PatternStroke, Point2, pattern_strokes as strokes_of,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use crate::errors::IntoPy;
-use crate::values::PyPoint;
+use crate::values::{CadColor, PyPoint};
 
 /// A family of lines: its angle in radians, base point, the way along and
 /// across to the next line, and its dashes.
 type PyPatternLine = (f64, (f64, f64), f64, f64, Vec<f64>);
 /// A pattern: its name, its description, its comments and its lines.
 pub(crate) type PyPattern = (String, String, Vec<String>, Vec<PyPatternLine>);
+/// A gradient: its name, its two colors and whether it is centered.
+type PyGradient = (String, CadColor, CadColor, bool);
 type PySegment = ((f64, f64), (f64, f64));
 /// A loop of an area: what it is, and its vertices with their bulges.
 type PyLoop = (&'static str, Vec<(f64, f64, f64)>);
@@ -126,6 +128,19 @@ impl CadHatchArea {
         self.0.islands()
     }
 
+    /// Whether what it fills has `point` in it.
+    fn fills(&self, point: PyPoint) -> bool {
+        self.0.fills(point.0)
+    }
+
+    /// The area with the islands and texts any of `points` is in filled
+    /// too, with all there is inside them.
+    #[allow(clippy::needless_pass_by_value)]
+    fn without_islands(&self, points: Vec<PyPoint>) -> Self {
+        let points: Vec<Point2> = points.iter().map(|p| p.0).collect();
+        Self(self.0.without_islands(&points))
+    }
+
     /// The corners of the box around it, the lowest first.
     #[getter]
     fn bounds(&self) -> PySegment {
@@ -155,6 +170,177 @@ impl CadHatchArea {
     }
 }
 
+/// How a hatch is made (ADR 0070 D4).
+#[pyclass(frozen, eq, module = "arqstudiocad._core")]
+#[derive(PartialEq)]
+pub struct CadHatchLook(pub(crate) HatchLook);
+
+#[pymethods]
+impl CadHatchLook {
+    /// A `pattern`, `scale` times as large and turned by `angle` (radians);
+    /// lines `spacing` apart, crossed when `double`; or a `gradient` (its
+    /// name, its two colors and whether it is centered); without any, a
+    /// solid. The pattern starts at `origin`, over `background`, a color and
+    /// its own transparency. The color, layer and transparency are the
+    /// current ones unless given.
+    #[new]
+    #[pyo3(signature = (
+        *, pattern = None, spacing = None, double = false, gradient = None,
+        angle = 0.0, scale = 1.0, islands = "normal", origin = None, background = None,
+        color = None, layer = None, transparency = None
+    ))]
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        pattern: Option<PyPattern>,
+        spacing: Option<f64>,
+        double: bool,
+        gradient: Option<PyGradient>,
+        angle: f64,
+        scale: f64,
+        islands: &str,
+        origin: Option<PyPoint>,
+        background: Option<(CadColor, Option<u8>)>,
+        color: Option<CadColor>,
+        layer: Option<String>,
+        transparency: Option<u8>,
+    ) -> PyResult<Self> {
+        let fill = match (pattern, spacing, gradient) {
+            (None, None, None) => HatchFill::Solid,
+            (Some(pattern), None, None) => HatchFill::Pattern {
+                definition: pattern_from_py(pattern).py()?,
+                angle,
+                scale,
+            },
+            (None, Some(spacing), None) => HatchFill::Lines {
+                angle,
+                spacing,
+                double,
+            },
+            (None, None, Some((name, first, second, centered))) => {
+                HatchFill::gradient(&name, [first.0, second.0], angle, centered)
+                    .ok_or_else(|| PyValueError::new_err(format!("no gradient {name:?}")))?
+            }
+            _ => {
+                return Err(PyValueError::new_err(
+                    "a pattern, a spacing or a gradient: only one of them",
+                ));
+            }
+        };
+        Ok(Self(HatchLook {
+            fill,
+            islands: islands_from_py(islands)?,
+            origin: origin.map_or(Point2::ORIGIN, |p| p.0),
+            background: background.map(|(color, own)| (color.0, own)),
+            color: color.map(|c| c.0),
+            layer,
+            transparency,
+        }))
+    }
+
+    /// What it fills with: "solid", "pattern", "lines" or "gradient".
+    #[getter]
+    fn kind(&self) -> &'static str {
+        match self.0.fill {
+            HatchFill::Solid => "solid",
+            HatchFill::Pattern { .. } => "pattern",
+            HatchFill::Lines { .. } => "lines",
+            HatchFill::Gradient { .. } => "gradient",
+        }
+    }
+
+    #[getter]
+    fn pattern(&self) -> Option<PyPattern> {
+        match &self.0.fill {
+            HatchFill::Pattern { definition, .. } => Some(pattern_to_py(definition.clone())),
+            _ => None,
+        }
+    }
+
+    #[getter]
+    fn spacing(&self) -> Option<f64> {
+        match self.0.fill {
+            HatchFill::Lines { spacing, .. } => Some(spacing),
+            _ => None,
+        }
+    }
+
+    #[getter]
+    fn double(&self) -> bool {
+        matches!(self.0.fill, HatchFill::Lines { double: true, .. })
+    }
+
+    #[getter]
+    fn gradient(&self) -> Option<PyGradient> {
+        match self.0.fill {
+            HatchFill::Gradient {
+                figure,
+                inverted,
+                colors: [first, second],
+                centered,
+                ..
+            } => Some((
+                HatchFill::gradient_name(figure, inverted),
+                CadColor(first),
+                CadColor(second),
+                centered,
+            )),
+            _ => None,
+        }
+    }
+
+    #[getter]
+    fn angle(&self) -> f64 {
+        match self.0.fill {
+            HatchFill::Solid => 0.0,
+            HatchFill::Pattern { angle, .. }
+            | HatchFill::Lines { angle, .. }
+            | HatchFill::Gradient { angle, .. } => angle,
+        }
+    }
+
+    #[getter]
+    fn scale(&self) -> f64 {
+        match self.0.fill {
+            HatchFill::Pattern { scale, .. } => scale,
+            _ => 1.0,
+        }
+    }
+
+    #[getter]
+    fn islands(&self) -> &'static str {
+        match self.0.islands {
+            Islands::Normal => "normal",
+            Islands::Outer => "outer",
+            Islands::Ignore => "ignore",
+        }
+    }
+
+    #[getter]
+    fn origin(&self) -> (f64, f64) {
+        (self.0.origin.x(), self.0.origin.y())
+    }
+
+    #[getter]
+    fn background(&self) -> Option<(CadColor, Option<u8>)> {
+        self.0.background.map(|(color, own)| (CadColor(color), own))
+    }
+
+    #[getter]
+    fn color(&self) -> Option<CadColor> {
+        self.0.color.map(CadColor)
+    }
+
+    #[getter]
+    fn layer(&self) -> Option<&str> {
+        self.0.layer.as_deref()
+    }
+
+    #[getter]
+    fn transparency(&self) -> Option<u8> {
+        self.0.transparency
+    }
+}
+
 /// What finds the area around a point among some objects, as they were
 /// when it was made.
 #[pyclass(frozen, module = "arqstudiocad._core")]
@@ -176,6 +362,54 @@ fn distinct_hatch_areas(areas: Vec<PyRef<'_, CadHatchArea>>) -> Vec<CadHatchArea
         .into_iter()
         .map(CadHatchArea)
         .collect()
+}
+
+/// How far from its first color, 0, to its second, 255, gradient `name` is
+/// in each pixel of a rectangle, row by row from its top: for a picture of
+/// it (ADR 0070 D4). `None` when there is no gradient called so.
+#[pyfunction]
+fn gradient_shades(
+    name: &str,
+    angle: f64,
+    centered: bool,
+    width: u16,
+    height: u16,
+) -> PyResult<Option<Vec<u8>>> {
+    let colors = [Color::ByLayer; 2];
+    let Some(HatchFill::Gradient {
+        figure, inverted, ..
+    }) = HatchFill::gradient(name, colors, angle, centered)
+    else {
+        return Ok(None);
+    };
+    let (wide, high) = (f64::from(width), f64::from(height));
+    let corners = [(0.0, 0.0), (wide, 0.0), (wide, high), (0.0, high)]
+        .into_iter()
+        .map(|(x, y)| Ok((Point2::new(x, y)?, 0.0)))
+        .collect::<GeometryResult<Vec<_>>>()
+        .py()?;
+    let gradient = Gradient {
+        figure,
+        inverted,
+        angle,
+        mirrored: false,
+        shift: if centered { 0.0 } else { 1.0 },
+    };
+    let Some(shaded) = HatchArea::new(vec![corners], Islands::Normal)
+        .and_then(|area| HatchGradient::new(area.into(), gradient))
+    else {
+        return Err(PyValueError::new_err("the picture needs a size"));
+    };
+    let mut shades = Vec::with_capacity(usize::from(width) * usize::from(height));
+    for row in 0..height {
+        for column in 0..width {
+            let (x, y) = (f64::from(column) + 0.5, high - f64::from(row) - 0.5);
+            let shade = shaded.shade(Point2::new(x, y).py()?);
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            shades.push((shade * 255.0).round() as u8);
+        }
+    }
+    Ok(Some(shades))
 }
 
 /// The strokes of a pattern's lines inside `loops`, each its vertices as
@@ -234,8 +468,10 @@ fn pattern_strokes(
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<CadHatchArea>()?;
+    m.add_class::<CadHatchLook>()?;
     m.add_class::<CadAreaFinder>()?;
     m.add_function(wrap_pyfunction!(distinct_hatch_areas, m)?)?;
+    m.add_function(wrap_pyfunction!(gradient_shades, m)?)?;
     m.add_function(wrap_pyfunction!(parse_pattern_file, m)?)?;
     m.add_function(wrap_pyfunction!(pattern_file_text, m)?)?;
     m.add_function(wrap_pyfunction!(tiled_pattern_line, m)?)?;

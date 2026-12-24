@@ -183,7 +183,7 @@ default; the boundary keeps the snaps it has today.
   current dimension style: the drawing's scale is that of its texts.
 - **When it is not told at its scale,** because its lines are so close that
   it looks solid or none of them falls in the area, a round scale that fits
-  is offered. One of real sizes is never offered another.
+  is offered. One of real sizes is only offered the real one.
 - **What is out of the view counts:** the area is looked for in the view, as
   AutoCAD does, then farther; and a column inside it that is not seen is an
   island too.
@@ -353,6 +353,32 @@ takes it back:
   11.3 ms filling the view; on the GPU 0.8 ms. ARES's gas station, with 457
   gradients, from 17 to 32 ms on the CPU where they fill the view.
 - **Not checked yet:** as 3a; and no sample drawing has a background color.
+
+4b (2026-12-24), the ribbon tab:
+
+- **The tab** is there while HATCH or GRADIENT runs, and the one that was in
+  front comes back after it. Its buttons answer the command's prompts, so the
+  command line does and says the same. In a workspace without the ribbon the
+  hatch is still seen in the drawing, and the prompts ask the rest.
+- **What each one has** is shown five at a time (three in a narrow window),
+  with the rest a row before or after, and all of it in a panel with groups
+  and a search. For a solid that button opens the color selector.
+- **Seen before it is made:** the core draws the picture of the areas picked
+  and of the one under the cursor (`CadView.hatch_preview`), the same strokes
+  the hatch will have; their outlines go over it, dashed for the one under
+  the cursor. What takes more than 50 ms waits for the cursor to rest.
+- **No object snap** takes the click that picks an area; the one that picks
+  the origin has them.
+- **The scale's question** of the command line is a note over the drawing
+  here, with a button that uses the scale offered; nothing is asked at the
+  end.
+- **Home › Draw** gains Hatch, with Gradient and Boundary under it.
+- **Not there yet:** Associative comes with D6, *Hatch Editor* with D5.
+- **Measured** on the development machine, in a view of 1614 x 680 full of
+  hatch: moving the cursor takes 1.2 to 2.2 ms more than during LINE, on the
+  CPU and on the GPU; the picture is made again in 1 to 9 ms. Start-up: 1.4 ms
+  for the tab's buttons; the rest is read with the first hatch.
+- **Not checked yet:** the reference machine.
 
 1. **The patterns and the generator:** the `.pat` reader and writer, the
    bundled file, the generator in `arq-geometry`.
