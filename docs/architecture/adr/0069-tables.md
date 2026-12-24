@@ -328,6 +328,37 @@ Settled while delivery 4 was made (2026-12-23):
   goes; from cell to cell, 1 ms. In a table of 2,000 cells a tool takes 50 ms
   at most, as writing in one does.
 
+**Settled in delivery 5b:**
+
+- **What it brings:** the groups Format and Number. The date waits for the
+  formulas (delivery 7), which make dates of what is typed.
+- **Bold, italic and underline are codes round the whole text,** as MTEXT
+  writes them, since a cell has no property for them. Such a cell is still
+  written in as any other. They are drawn in every MTEXT written so as a
+  whole, not only in tables: bold by more strokes, italic by a lean of 15°.
+  An SHX font has no bold, so it goes to Arial. An empty cell keeps none, and
+  that is said.
+- **A number is kept as it was typed.** The formula bar and the cell being
+  written show that; the drawing shows its format, in AutoCAD's own field
+  format (`%lu2%pr2%th44%ps[$ ,]`). DWG and DXF 2000 and 2004 keep only the
+  text shown.
+- **The thousands and the decimals keep the rest of each cell's format.** One
+  with none takes two decimals with its commas.
+- **Text goes up and down by about a tenth.** A text style with a fixed
+  height decides it, and the field says so.
+- **A border is set on both cells of its line,** and never on a merged cell
+  that goes past the selection.
+- **In a table made from the blocks,** the cells take any look, and keep it
+  as the table follows its blocks. Their numbers' format is the
+  configuration's, so it is refused there, naming the window.
+- **The color panels** have the mockup's 49 colors, what the table style says
+  (Automatic; Fill of the table style), No fill, and More colors, which opens
+  the application's own picker.
+- **2D SOLIDs are drawn filled,** here and in the whole drawing (ADR 0038
+  D5): a cell's fill is one.
+- **Cost,** on the development machine: in a table of 2,000 cells, a tool on
+  all of them takes 115 ms at most.
+
 - **To be checked in delivery 5:** AutoCAD always wraps a cell's text, and
   has no center across the selection. Whether AutoCAD and ProgeCAD keep
   lists, justified texts and indents in a cell is not known yet; what they

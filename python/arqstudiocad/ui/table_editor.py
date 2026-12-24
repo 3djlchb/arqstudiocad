@@ -787,6 +787,12 @@ class TableCells:
         except CadError:
             return None
 
+    def those(self) -> Iterator[CadTableCell]:
+        """What each of the cells selected says, and how."""
+        if self.table is not None:
+            for row, column in self.each():
+                yield self._document.table_cell(self.table, row, column)
+
     def open(self, typed: str | None = None, mate: QWidget | None = None) -> None:
         """Opens the selected cell: as it is, or with ``typed`` in place of
         what it holds. One not written in yet is only shown, and said.
@@ -837,11 +843,22 @@ class TableCells:
         editor.document().setDefaultTextOption(option)
         self._capitals = cell.height
         back = self._view.background
+        if cell.fill is not None and cell.fill.kind != "none":
+            back = cell.fill.display_rgb(back)
         color = cell.color.display_rgb(back)
         if abs(_light(color) - _light(back)) < 60:
-            # Made to be read over a fill the editor does not show.
+            # What is written can always be read.
             color = (0, 0, 0) if _light(back) > 127 else (255, 255, 255)
         self._colors = (back, color)
+        self._emphasis = "".join(
+            rule
+            for has, rule in (
+                (cell.bold, " font-weight: bold;"),
+                (cell.italic, " font-style: italic;"),
+                (cell.underline, " text-decoration: underline;"),
+            )
+            if has
+        )
 
     def finish(self) -> bool:
         """Writes the text being written, if it changed; whether there was
@@ -900,7 +917,8 @@ class TableCells:
         back, color = self._colors
         style = (
             f"QPlainTextEdit#table_cell {{ background: rgb{back}; color: rgb{color};"
-            f" border: {BORDER}px solid rgb{CHOSEN[:3]}; padding: 0px; font-size: {size}px; }}"
+            f" border: {BORDER}px solid rgb{CHOSEN[:3]}; padding: 0px; font-size: {size}px;"
+            f"{self._emphasis} }}"
         )
         if style != editor.styleSheet():
             editor.setStyleSheet(style)

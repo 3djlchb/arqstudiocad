@@ -4,9 +4,11 @@ use arq_geometry::{Line as Segment, Transform2, Vector2};
 use super::*;
 use crate::block_data::{BlockData, Currency, Money};
 use crate::block_table::{BlockColumn, BlockGrouping, BlockOrder, Costless};
+use crate::cell_text::NumberFormat;
 use crate::change::Change;
-use crate::entity::PlanGeometry;
+use crate::entity::{Color, PlanGeometry};
 use crate::table_edit::{MergeHow, TableEdit};
+use crate::table_format::CellFormat;
 
 fn p(x: f64, y: f64) -> Point2 {
     Point2::new(x, y).unwrap()
@@ -1090,4 +1092,71 @@ fn only_the_user_s_rows_of_a_table_of_blocks_are_merged() {
     assert!(doc.edit_table(id, &apart).unwrap());
     let merged = doc.table_grid(id).unwrap().merged;
     assert!(!merged.contains(&[row + 1, 3, row + 1, 6]));
+}
+
+#[test]
+fn how_cells_look_stays_as_the_table_follows_its_blocks() {
+    let mut doc = drawing();
+    let id = add(&mut doc, budget());
+    let height = doc.table_cell(id, 4, 4).unwrap().height;
+    let format = |doc: &mut Document, cells, format| {
+        change(doc, |doc| {
+            doc.edit_table(id, &TableEdit::Format(cells, format))
+                .unwrap();
+        });
+    };
+    let row = row_of(&doc, id, "<Door-80>");
+    let amount = [row, 8, row, 8];
+    let bold = CellFormat::Emphasis {
+        bold: Some(true),
+        italic: None,
+        underline: None,
+    };
+    // The first of the blocks' rows, whose height was once the table's.
+    format(&mut doc, [row, 0, row, 8], CellFormat::Height(2.0 * height));
+    format(&mut doc, amount, bold);
+    format(&mut doc, amount, CellFormat::Fill(Some(Color::Index(2))));
+    let before = doc.table_cell(id, row, 8).unwrap();
+    change(&mut doc, |doc| {
+        place(doc, "Door-80", 1);
+    });
+    let cell = doc.table_cell(id, row, 8).unwrap();
+    assert_ne!(cell.text, before.text);
+    assert_eq!(cell.height, 2.0 * height);
+    assert!(cell.emphasis.bold);
+    assert_eq!(cell.fill, Some(Color::Index(2)));
+    let window = row_of(&doc, id, "<Window>");
+    assert_eq!(doc.table_cell(id, window, 4).unwrap().height, height);
+
+    // Clear leaves each datum where its column has it.
+    let alignment = cell.alignment;
+    assert_ne!(alignment, doc.table_cell(id, 1, 8).unwrap().alignment);
+    format(&mut doc, amount, CellFormat::Clear);
+    let cell = doc.table_cell(id, row, 8).unwrap();
+    assert_eq!((cell.alignment, cell.fill), (alignment, None));
+    assert!(!cell.emphasis.bold);
+
+    // Their numbers are written as the blocks' money is.
+    let numbers = CellFormat::Number(Some(NumberFormat::default()));
+    for each in [numbers.clone(), CellFormat::Decimals(1)] {
+        let error = doc
+            .edit_table(id, &TableEdit::Format([0, 0, row, 8], each))
+            .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("come from the blocks of the drawing"),
+            "{error}"
+        );
+    }
+    let last = doc.table(id).unwrap().rows.len();
+    let add_row = TableEdit::InsertRows {
+        row: last - 1,
+        count: 1,
+        after: true,
+    };
+    doc.edit_table(id, &add_row).unwrap();
+    doc.edit_table(id, &TableEdit::Format([last, 0, last, 8], numbers))
+        .unwrap();
+    assert!(doc.table_cell(id, last, 8).unwrap().number.is_some());
 }

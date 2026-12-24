@@ -66,7 +66,9 @@ pub(crate) struct Look {
     pub(crate) color: Color,
     text_style: Option<Handle>,
     pub(crate) height: f64,
-    fill: Option<Color>,
+    /// Whether its text style gives the height.
+    pub(crate) fixed: bool,
+    pub(crate) fill: Option<Color>,
     pub(crate) left: f64,
     pub(crate) right: f64,
     pub(crate) top: f64,
@@ -79,6 +81,14 @@ impl Look {
         self.text_style
             .and_then(|h| cad.text_styles.iter().find(|s| s.handle == h))
             .map_or(1.0, |s| s.width_factor)
+    }
+
+    /// The family of its text style's font; None for an SHX one.
+    pub(crate) fn family(&self, cad: &CadDocument) -> Option<String> {
+        self.text_style
+            .and_then(|h| cad.text_styles.iter().find(|s| s.handle == h))
+            .map(|s| s.true_type_font.clone())
+            .filter(|family| !family.is_empty())
     }
 }
 
@@ -278,6 +288,7 @@ impl<'a> Sheet<'a> {
             color,
             text_style,
             height,
+            fixed: fixed.is_some(),
             fill,
             left,
             right,
@@ -337,7 +348,14 @@ impl<'a> Sheet<'a> {
                 table.rows[row].style.as_ref(),
                 if across { outer } else { of_table },
             ),
-            (cell.style.as_ref(), outer),
+            // The cell beside it holds a shared edge: what this one says of
+            // it is nothing.
+            (
+                cell.style
+                    .as_ref()
+                    .filter(|_| cell.virtual_edge as u32 & outer.bits() == 0),
+                outer,
+            ),
         ];
         for (depth, (style, edge)) in (1u8..).zip(given) {
             if let Some(over) = style.and_then(|s| applied(s, edge)) {

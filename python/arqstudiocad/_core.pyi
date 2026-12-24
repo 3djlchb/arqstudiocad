@@ -67,6 +67,7 @@ __all__ = [
     "CadLine",
     "CadListValue",
     "CadMassProperties",
+    "CadNumberFormat",
     "CadRectangle",
     "CadSnap",
     "CadSolidMeasures",
@@ -118,6 +119,9 @@ type _PreviewLook = tuple[tuple[int, int, int], str, str]
 #: The cell style of a table's row.
 type _RowKind = Literal["title", "header", "data"]
 type _RowKinds = tuple[_RowKind, _RowKind, _RowKind]
+#: The borders of a box of a table's cells, and what a cell's number counts.
+type _CellBorders = Literal["all", "outer", "inner", "top", "bottom", "none", "style"]
+type _NumberKind = Literal["number", "currency", "percent", "distance", "area", "volume"]
 type _BlockRowKind = Literal["title", "header", "heading", "block", "sum", "own"]
 type _BlockGrouping = Literal[
     "subcategories", "category", "subcategory", "material", "supplier", "none"
@@ -177,6 +181,8 @@ class CadColor:
     def from_index(index: int) -> CadColor: ...
     @staticmethod
     def from_rgb(r: int, g: int, b: int) -> CadColor: ...
+    @staticmethod
+    def none() -> CadColor: ...
     @property
     def kind(self) -> Literal["bylayer", "byblock", "index", "rgb", "none"]: ...
     @property
@@ -1096,6 +1102,41 @@ class CadDocument:
         across: Literal["left", "center", "right"] | None = None,
         up: Literal["top", "middle", "bottom"] | None = None,
     ) -> CadChangeSet: ...
+    def set_table_text_height(
+        self, entity_id: int, cells: tuple[int, int, int, int], height: float
+    ) -> CadChangeSet: ...
+    def grow_table_text(
+        self, entity_id: int, cells: tuple[int, int, int, int], up: bool = True
+    ) -> CadChangeSet: ...
+    def set_table_text_color(
+        self, entity_id: int, cells: tuple[int, int, int, int], color: CadColor | None
+    ) -> CadChangeSet: ...
+    def set_table_fill(
+        self, entity_id: int, cells: tuple[int, int, int, int], color: CadColor | None
+    ) -> CadChangeSet: ...
+    def set_table_emphasis(
+        self,
+        entity_id: int,
+        cells: tuple[int, int, int, int],
+        bold: bool | None = None,
+        italic: bool | None = None,
+        underline: bool | None = None,
+    ) -> CadChangeSet: ...
+    def set_table_borders(
+        self, entity_id: int, cells: tuple[int, int, int, int], which: _CellBorders
+    ) -> CadChangeSet: ...
+    def set_table_number_format(
+        self, entity_id: int, cells: tuple[int, int, int, int], format: CadNumberFormat | None
+    ) -> CadChangeSet: ...
+    def change_table_decimals(
+        self, entity_id: int, cells: tuple[int, int, int, int], more: int
+    ) -> CadChangeSet: ...
+    def set_table_thousands(
+        self, entity_id: int, cells: tuple[int, int, int, int], shown: bool
+    ) -> CadChangeSet: ...
+    def clear_table_format(
+        self, entity_id: int, cells: tuple[int, int, int, int]
+    ) -> CadChangeSet: ...
     def table_sample(
         self,
         columns: int,
@@ -1336,6 +1377,41 @@ class CadTableCell:
     def color(self) -> CadColor: ...
     @property
     def alignment(self) -> int: ...
+    @property
+    def shown(self) -> str: ...
+    @property
+    def fill(self) -> CadColor | None: ...
+    @property
+    def bold(self) -> bool: ...
+    @property
+    def italic(self) -> bool: ...
+    @property
+    def underline(self) -> bool: ...
+    @property
+    def number(self) -> CadNumberFormat | None: ...
+    def __eq__(self, value: object, /) -> bool: ...
+    __hash__: ClassVar[None]  # type: ignore[assignment]
+
+@final
+class CadNumberFormat:
+    def __new__(
+        cls,
+        kind: _NumberKind = "number",
+        decimals: int = 2,
+        thousands: bool = False,
+        before: str = "",
+        after: str = "",
+    ) -> CadNumberFormat: ...
+    @property
+    def kind(self) -> _NumberKind: ...
+    @property
+    def decimals(self) -> int: ...
+    @property
+    def thousands(self) -> bool: ...
+    @property
+    def before(self) -> str: ...
+    @property
+    def after(self) -> str: ...
     def __eq__(self, value: object, /) -> bool: ...
     __hash__: ClassVar[None]  # type: ignore[assignment]
 
