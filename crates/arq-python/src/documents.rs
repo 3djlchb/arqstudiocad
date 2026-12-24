@@ -32,8 +32,8 @@ use crate::changes::{CadChangeSet, CadGroup};
 use crate::errors::IntoPy;
 use crate::grid_snap::CadGridSnap;
 use crate::info::{
-    CadBlockData, CadBlockInfo, CadCurrency, CadDimension, CadEntityInfo, CadLayerInfo,
-    CadNumberFormat, CadSolidMeasures, CadTableCell, CadTableGrid, CadValueList,
+    CadBlockData, CadBlockInfo, CadCellClip, CadCellSums, CadCurrency, CadDimension, CadEntityInfo,
+    CadLayerInfo, CadNumberFormat, CadSolidMeasures, CadTableCell, CadTableGrid, CadValueList,
 };
 use crate::text_styles::CadTextStyle;
 use crate::units::CadUnits;
@@ -3569,6 +3569,73 @@ impl CadDocument {
     /// stays.
     fn clear_table_format(&self, entity_id: EntityId, cells: [usize; 4]) -> PyResult<CadChangeSet> {
         self.format_table(entity_id, cells, CellFormat::Clear)
+    }
+
+    /// Copies a table's cells: what they say and how they look (ADR 0069 D5).
+    fn copy_table_cells(&self, entity_id: EntityId, cells: [usize; 4]) -> PyResult<CadCellClip> {
+        self.read(|cad| cad.document().copy_table_cells(entity_id, cells))?
+            .map(CadCellClip)
+            .map_err(CadError::from)
+            .py()
+    }
+
+    /// What a table's cells add up to.
+    fn table_sums(&self, entity_id: EntityId, cells: [usize; 4]) -> PyResult<CadCellSums> {
+        self.read(|cad| cad.document().table_sums(entity_id, cells))?
+            .map(CadCellSums)
+            .map_err(CadError::from)
+            .py()
+    }
+
+    /// Pastes copied cells on a table's, `clip.over(cells)` of them; past the
+    /// last row, on new ones. Refused past the last column.
+    fn paste_table_cells(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        clip: &CadCellClip,
+    ) -> PyResult<CadChangeSet> {
+        self.edit_table(
+            entity_id,
+            &TableEdit::Paste(cells, Box::new(clip.0.clone())),
+        )
+    }
+
+    /// Copies the cells `source` of a table, again and again, over `target`.
+    fn fill_table_cells(
+        &self,
+        entity_id: EntityId,
+        source: [usize; 4],
+        target: [usize; 4],
+    ) -> PyResult<CadChangeSet> {
+        self.edit_table(entity_id, &TableEdit::Fill(source, target))
+    }
+
+    /// Makes a table's cells look as the first one copied; what they say
+    /// stays.
+    fn paint_table_cells(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        clip: &CadCellClip,
+    ) -> PyResult<CadChangeSet> {
+        self.edit_table(
+            entity_id,
+            &TableEdit::Paint(cells, Box::new(clip.0.clone())),
+        )
+    }
+
+    /// Sorts a table's rows by the first column of `cells`: those of `cells`,
+    /// or all the data rows when it is in one. Numbers go before texts, and
+    /// empty cells last.
+    #[pyo3(signature = (entity_id, cells, descending = false))]
+    fn sort_table_rows(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        descending: bool,
+    ) -> PyResult<CadChangeSet> {
+        self.edit_table(entity_id, &TableEdit::Sort { cells, descending })
     }
 
     /// Creates a layer with AutoCAD's defaults; returns its id.

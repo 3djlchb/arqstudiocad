@@ -16,6 +16,7 @@ use crate::entity::EntityId;
 use crate::error::{DocumentError, DocumentResult};
 use crate::table_block::{looks, shows_block};
 use crate::table_cells::write_cell;
+use crate::table_clip::{CellClip, paint, place, sort};
 use crate::table_format::{CellFormat, format_cells};
 use crate::table_made::{MOST_CELLS, MOST_COLUMNS};
 use crate::table_scale::{row_style_id, style_of};
@@ -115,13 +116,28 @@ pub enum TableEdit {
     },
     /// Changes how the cells of the box look.
     Format(CellBox, CellFormat),
+    /// Puts copied cells on the box, as many times as they fit in it exactly
+    /// or else once from its first cell; past the last row, on new ones.
+    Paste(CellBox, Box<CellClip>),
+    /// Copies the cells of the first box, again and again, over the second.
+    Fill(CellBox, CellBox),
+    /// Makes the cells of the box look as the first one copied.
+    Paint(CellBox, Box<CellClip>),
+    /// Sorts the rows of the box, or all the data rows when it is in one,
+    /// by its first column.
+    Sort {
+        /// The cells.
+        cells: CellBox,
+        /// Whether the greatest goes first.
+        descending: bool,
+    },
 }
 
 pub(crate) fn refused(message: impl Into<String>) -> DocumentError {
     DocumentError::UnsupportedOperation(message.into())
 }
 
-fn follows_blocks() -> DocumentError {
+pub(crate) fn follows_blocks() -> DocumentError {
     refused("these cells come from the blocks of the drawing")
 }
 
@@ -141,12 +157,12 @@ fn blank_like(cell: &TableCell) -> TableCell {
 }
 
 /// Whether row `row` of `table` is a title or a header.
-fn is_label(cad: &CadDocument, table: &Table, row: usize) -> bool {
+pub(crate) fn is_label(cad: &CadDocument, table: &Table, row: usize) -> bool {
     matches!(row_style_id(style_of(cad, table), table, row), 1 | 2)
 }
 
 /// How many rows `table` has over its data ones: its title and its header.
-fn labels(cad: &CadDocument, table: &Table) -> usize {
+pub(crate) fn labels(cad: &CadDocument, table: &Table) -> usize {
     (0..table.rows.len())
         .take_while(|row| is_label(cad, table, *row))
         .count()
@@ -362,7 +378,7 @@ fn keep_kinds(cad: &CadDocument, table: &mut Table, ids: &[i32]) {
 }
 
 /// Puts what `cell` holds where `alignment` says.
-fn align(cell: &mut TableCell, alignment: i32) {
+pub(crate) fn align(cell: &mut TableCell, alignment: i32) {
     let bit = P::ALIGNMENT.bits() as i32;
     // What the content says itself would hide what the cell does.
     for content in &mut cell.contents {
@@ -394,7 +410,7 @@ fn aligned(now: i32, across: Option<CellSide>, up: Option<CellSide>) -> i32 {
 }
 
 /// `cells`, if `table` has them.
-fn within(table: &Table, cells: CellBox) -> DocumentResult<CellBox> {
+pub(crate) fn within(table: &Table, cells: CellBox) -> DocumentResult<CellBox> {
     let [top, left, bottom, right] = cells;
     let inside = bottom < table.rows.len() && right < table.columns.len();
     (inside && top <= bottom && left <= right)
@@ -589,26 +605,64 @@ impl Document {
                     }
                 }
             }
-            // Below, with what is known of its blocks.
-            TableEdit::Format(..) => {}
-        }
-        if let TableEdit::Format(cells, format) = edit {
-            let tied = |row: usize, column: usize| {
-                laid.as_ref()
-                    .is_some_and(|laid| tied_in(laid, row, column).is_some())
-            };
-            let [top, left, bottom, right] = *cells;
-            if format.is_of_numbers() && (top..=bottom).any(|r| (left..=right).any(|c| tied(r, c)))
-            {
-                return Err(follows_blocks());
+            TableEdit::Paste(cells, clip) => {
+                let all = old.rows.len();
+                let [.., bottom, _] = clip.within(*cells, all, old.columns.len())?;
+                let more = (bottom + 1).saturating_sub(all);
+                if (all + more).saturating_mul(old.columns.len()) > MOST_CELLS {
+                    return Err(refused(format!("a table has at most {MOST_CELLS} cells")));
+                }
+                if more > 0 {
+                    let like = (!is_label(cad, old, all - 1)).then_some(all - 1);
+                    put_rows(&mut table, all, more, like);
+                    free.resize(all + more, like.is_none_or(|row| free[row]));
+                    if let Some(laid) = &mut laid {
+                        laid.rows.resize(all + more, String::new());
+                    }
+                }
             }
-            format_cells(cad, &mut table, *cells, format, &tied)?;
+            TableEdit::Sort { cells, descending } => {
+                if laid.is_some() {
+                    return Err(follows_blocks());
+                }
+                let order = sort(cad, &mut table, *cells, *descending)?;
+                free = order.iter().map(|row| free[*row]).collect();
+            }
+            // Below, with what is known of its blocks.
+            TableEdit::Format(..) | TableEdit::Fill(..) | TableEdit::Paint(..) => {}
+        }
+        let tied = |row: usize, column: usize| {
+            laid.as_ref()
+                .is_some_and(|laid| tied_in(laid, row, column).is_some())
+        };
+        match edit {
+            TableEdit::Format(cells, format) => {
+                let [top, left, bottom, right] = *cells;
+                if format.is_of_numbers()
+                    && (top..=bottom).any(|r| (left..=right).any(|c| tied(r, c)))
+                {
+                    return Err(follows_blocks());
+                }
+                format_cells(cad, &mut table, *cells, format, &tied)?;
+            }
+            TableEdit::Paste(cells, clip) => {
+                let to = clip.within(*cells, old.rows.len(), old.columns.len())?;
+                place(&mut table, &clip.there(cad), (to[0], to[1]), to, &tied)?;
+            }
+            TableEdit::Fill(from, to) => {
+                let clip = CellClip::of(cad, old, *from);
+                place(&mut table, &clip, (from[0], from[1]), *to, &tied)?;
+            }
+            TableEdit::Paint(cells, clip) => {
+                paint(cad, &mut table, &clip.there(cad), *cells, &tied);
+            }
+            _ => {}
         }
         self.settle_rows(&mut table, laid.as_ref(), &free);
         if table == *old {
             return Ok(false);
         }
-        let rows = matches!(edit, TableEdit::InsertRows { .. });
+        let rows = table.rows.len() != old.rows.len();
         self.put_table(id, table, laid.as_ref().filter(|_| rows))?;
         Ok(true)
     }
@@ -684,7 +738,14 @@ impl Document {
                 within(table, *cells)?;
                 format.check()
             }
+            TableEdit::Fill(from, to) => {
+                within(table, *from)?;
+                within(table, *to).map(|_| ())
+            }
             TableEdit::EvenColumns(cells)
+            | TableEdit::Paste(cells, _)
+            | TableEdit::Paint(cells, _)
+            | TableEdit::Sort { cells, .. }
             | TableEdit::EvenRows(cells)
             | TableEdit::Unmerge(cells)
             | TableEdit::Fit { cells, .. }

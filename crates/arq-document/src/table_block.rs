@@ -431,7 +431,7 @@ impl<'a> Sheet<'a> {
 }
 
 /// The border `style` gives at `edge`.
-fn applied(style: &CellStyle, edge: E) -> Option<&CellBorder> {
+pub(crate) fn applied(style: &CellStyle, edge: E) -> Option<&CellBorder> {
     let border = match edge {
         E::TOP => &style.top_border,
         E::RIGHT => &style.right_border,

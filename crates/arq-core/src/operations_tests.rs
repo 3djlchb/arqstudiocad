@@ -8,7 +8,7 @@ use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use arq_geometry::{Ellipse, Geometry2, Tolerance};
 
 use super::*;
-use crate::CellFormat;
+use crate::{CellClip, CellFormat};
 
 fn p(x: f64, y: f64) -> Point2 {
     Point2::new(x, y).unwrap()
@@ -3827,6 +3827,14 @@ fn a_table_edited_is_one_undo_step() {
     cad.edit_table(id, &high).unwrap();
     cad.undo().unwrap();
     assert_ne!(height(&cad), 9.0);
+
+    // What is pasted, with the rows it adds, one too.
+    let clip = CellClip::from_text("1\n2\n3").unwrap();
+    let paste = TableEdit::Paste([5, 0, 5, 0], Box::new(clip));
+    cad.edit_table(id, &paste).unwrap();
+    assert_eq!((rows(&cad), cad.undo_name()), (8, Some("TABLEDIT")));
+    cad.undo().unwrap();
+    assert_eq!(rows(&cad), 6);
 
     // Nothing to do, or refused: no step.
     cad.undo().unwrap();
