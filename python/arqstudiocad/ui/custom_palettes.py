@@ -1,7 +1,8 @@
 """The user's custom palettes in the window (ADR 0058 D5 to D8): one dock
 for each, made, renamed and deleted as Palette Settings' second page says;
 the file they are kept in; and their tools run: a command as AutoCAD's
-macro, typed in the command line; a block through INSERT. A command of the
+macro, typed in the command line; a block through INSERT; a hatch through
+HATCH. A command of the
 ribbon, a block of the Blocks palette or objects of the drawing dropped on
 a palette's dock become its tools (D14)."""
 
@@ -15,18 +16,20 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QMimeData, Qt
-from PySide6.QtGui import QDrag, QIcon
-from PySide6.QtWidgets import QWidget
+from PySide6.QtGui import QDrag, QIcon, QPainter, QPixmap
+from PySide6.QtWidgets import QApplication, QLabel, QWidget
 
 from arqstudiocad import tool_palettes
 from arqstudiocad.commands.blocks import insert_named
 from arqstudiocad.core import CadColor, CadDocument, CadEntityInfo
+from arqstudiocad.events import CommandFinished
 from arqstudiocad.i18n import tr
 from arqstudiocad.recent_files import same_file
 from arqstudiocad.tool_palettes import (
     BLOCK,
     COMMAND,
     ENTITY_COMMANDS,
+    HATCH,
     Tool,
     ToolPalettes,
     command_tool,
@@ -47,6 +50,7 @@ from arqstudiocad.ui.tool_palette_view import ToolPaletteDock, command_of_tool, 
 from arqstudiocad.workspaces import group_commands
 
 if TYPE_CHECKING:
+    from arqstudiocad.ui.hatch_tool_form import FormHooks
     from arqstudiocad.ui.main_window import MainWindow
 
 _log = logging.getLogger(__name__)
@@ -63,6 +67,9 @@ class CustomPalettes:
         #: Each palette's dock, by its id, made by ``sync`` once the
         #: window's theme is known.
         self.docks: dict[int, ToolPaletteDock] = {}
+        #: The hatch tool being used.
+        self._running: Tool | None = None
+        window.session.bus.subscribe(CommandFinished, self._finished)
 
     # The docks
 
@@ -115,6 +122,11 @@ class CustomPalettes:
     # Icons
 
     def icon_of(self, tool: Tool) -> QIcon:
+        if tool.kind == HATCH and tool.known:
+            # Not at start-up, but for whoever has such a tool.
+            from arqstudiocad.ui.hatch_tool_form import SIZES, tool_icon
+
+            return tool_icon(tool, SIZES, QApplication.palette()) or self.mark()
         command = command_of_tool(tool)
         icon = command_icon(command, self._window.theme) if command else QIcon()
         return icon if not icon.isNull() else self.mark()
@@ -126,7 +138,7 @@ class CustomPalettes:
 
     def run(self, tool: Tool) -> None:
         """Runs ``tool``: a command's macro typed in the command line, a
-        block inserted; a text, a separator or a tool that cannot be used
+        block inserted, areas hatched; a text, a separator or a tool that cannot be used
         does nothing."""
         if tool_problem(tool) is not None:
             return
@@ -167,6 +179,22 @@ class CustomPalettes:
                 )
             )
 
+        elif tool.kind == HATCH:
+            from arqstudiocad.commands.hatch import hatch_tool
+
+            window.runner.start(hatch_tool(tool))
+            if window.runner.active == "HATCH":
+                self._show_running(tool)
+
+    def _show_running(self, tool: Tool | None) -> None:
+        self._running = tool
+        for dock in self.docks.values():
+            dock.show_running(tool)
+
+    def _finished(self, _event: CommandFinished) -> None:
+        if self._running is not None:
+            self._show_running(None)
+
     # Dropping tools on a palette (D14)
 
     def any_open(self) -> bool:
@@ -178,8 +206,30 @@ class CustomPalettes:
         on a custom palette."""
         drag = QDrag(source)
         drag.setMimeData(entities_mime(document_id, tuple(ids)))
-        drag.setPixmap(self.mark().pixmap(24, 24))
+        drag.setPixmap(self._dragged_hatch(document_id, ids) or self.mark().pixmap(24, 24))
         self.start_drag(drag)
+
+    def _dragged_hatch(self, document_id: int, ids: tuple[int, ...]) -> QPixmap | None:
+        """The picture and the name of the only hatch dragged."""
+        document = self._window.session.active
+        if document is None or document.id != document_id or len(ids) != 1:
+            return None
+        (info,) = document.get_entities(list(ids))
+        tool = self.entity_tool(info, document) if info.kind == "HATCH" else None
+        if tool is None:
+            return None
+        label = QLabel()
+        label.setContentsMargins(34, 0, 8, 0)
+        label.setText(tool.label)
+        label.setFixedHeight(32)
+        label.setFrameShape(QLabel.Shape.Box)
+        label.setAutoFillBackground(True)
+        label.adjustSize()
+        picture = label.grab()
+        painter = QPainter(picture)
+        self.icon_of(tool).paint(painter, 4, 4, 24, 24)
+        painter.end()
+        return picture
 
     def drag_command(self, source: QWidget, command: str) -> bool:
         """Drags ``command``, from a ribbon button, to drop on a custom
@@ -256,10 +306,27 @@ class CustomPalettes:
                 layer=layer,
                 color=color,
             )
+        if info.kind == "HATCH":
+            return self._hatch_tool(info.id, document)
         command = ENTITY_COMMANDS.get(info.kind)
         if command is None or self._window.runner.registry.find(command) is None:
             return None
         return replace(command_tool(command, self._label(command)), layer=layer, color=color)
+
+    @staticmethod
+    def _hatch_tool(hatch: int, document: CadDocument) -> Tool | None:
+        """The tool that makes hatches as ``hatch``; None when it cannot be
+        made again."""
+        from arqstudiocad.commands.hatch_editing import pattern_of
+        from arqstudiocad.tool_hatches import tool_like
+        from arqstudiocad.ui.hatch_tool_form import bundled, says
+
+        look = document.hatch_look(hatch)
+        if look is None:
+            return None
+        pattern = None if look.pattern is None else pattern_of(look, document, bundled())
+        tool = tool_like(look, pattern, document, "")
+        return replace(tool, label=says(tool))
 
     def _label(self, command: str) -> str:
         actions = self._window.command_actions
@@ -269,7 +336,8 @@ class CustomPalettes:
 
     def drop(self, palette_id: int, mime: QMimeData, index: int) -> None:
         """What was dropped on palette ``palette_id`` becomes its tools,
-        put at ``index``; why some made none is told on the status bar."""
+        put at ``index``; why some made none is told on the status bar, and
+        which were made of hatches, in the command line."""
         tools, problem = self.tools_of(mime)
         if problem is not None:
             self._window.statusBar().showMessage(problem, 8000)
@@ -281,6 +349,12 @@ class CustomPalettes:
             replace(palette, tools=(*palette.tools[:at], *tools, *palette.tools[at:]))
         )
         self._window.custom_palettes_changed()
+        made = ", ".join(tool.label for tool in tools if tool.kind == HATCH)
+        if made:
+            name = palette.name or tr("Untitled palette")
+            self._window.runner.context.message(
+                tr("Tool added to {palette}: {name}", palette=name, name=made)
+            )
 
     # What the page offers
 
@@ -318,6 +392,26 @@ class CustomPalettes:
             ]
         return offered
 
+    def fillings(self) -> list[tuple[str, str, str, Tool]]:
+        """What there is to fill with: (where from, name, another name it is
+        found by, tool)."""
+        from arqstudiocad.ui.hatch_tool_form import fillings
+
+        own = self._window.fill_library()
+        return list(fillings(self._window.offered_patterns(), own.solids, own.gradients))
+
+    def hatch_form(self) -> FormHooks:
+        """What a hatch tool's properties ask of the window."""
+        from arqstudiocad.ui.hatch_tool_form import FormHooks
+
+        window = self._window
+        return FormHooks(
+            lambda: window.session.active,
+            window.offered_patterns,
+            window.choose_filling,
+            lambda why: window.statusBar().showMessage(why, 8000),
+        )
+
     def sharing(self, palette_id: int) -> list[tuple[int, str]]:
         """The custom palettes docked as tabs with ``palette_id``'s, its
         own included, as the window orders them; only its own when it is
@@ -345,6 +439,8 @@ class CustomPalettes:
                 self.icon_of,
                 self.mark,
                 self.sharing,
+                self.fillings,
+                self.hatch_form,
             )
         )
 

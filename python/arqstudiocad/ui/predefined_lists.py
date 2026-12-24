@@ -150,7 +150,24 @@ def predefined_lists() -> tuple[ListGroup, ...]:
                 one("properties.spline_point", tr("Point of a spline"), DRAWING, _numbers),
                 one("properties.currency", tr("Currency"), DRAWING, _currencies),
                 one("properties.block_value", tr("Of a block's data"), DRAWING, _of("category")),
+                one("properties.hatch", tr("Of a hatch"), FIXED, _hatch_kinds),
+                one("properties.hatch_pattern", tr("Pattern"), DRAWING, _patterns, samples=True),
+                one("properties.hatch_gradient", tr("Figure"), FIXED, _figures, samples=True),
+                one(
+                    "properties.hatch_color",
+                    tr("Colors of a hatch"),
+                    RECENT,
+                    _hatch_backgrounds,
+                    samples=True,
+                ),
             ),
+        ),
+        of(
+            tr("Palette Settings"),
+            one("palettes.hatch_pattern", tr("Pattern"), DRAWING, _patterns, samples=True),
+            one("palettes.hatch_gradient", tr("Figure"), FIXED, _figures, samples=True),
+            one("palettes.hatch_color", tr("Colors of a hatch"), RECENT, _colors, samples=True),
+            one("palettes.hatch_layer", tr("Layer"), DRAWING, _hatch_layers, samples=True),
         ),
         ListGroup(
             tr("Blocks palette"),
@@ -356,6 +373,27 @@ def _gradients(_document: CadDocument) -> list[Row]:
     from arqstudiocad.ui.pattern_texts import gradient_names
 
     return [(name, None) for name in gradient_names().values()]
+
+
+def _patterns(_document: CadDocument) -> list[Row]:
+    from arqstudiocad.hatch_patterns import bundled_patterns
+    from arqstudiocad.ui.hatch_properties import pattern_choices
+
+    offered = [(pattern.group, pattern) for pattern in bundled_patterns()]
+    return [(choice.label, choice.icon) for choice in pattern_choices(None, lambda: offered)]
+
+
+def _figures(_document: CadDocument) -> list[Row]:
+    from arqstudiocad.hatch_settings import HatchSettings
+    from arqstudiocad.ui.hatch_properties import gradient_choices
+
+    return [(choice.label, choice.icon) for choice in gradient_choices(HatchSettings().colors)]
+
+
+def _hatch_kinds(_document: CadDocument) -> list[Row]:
+    from arqstudiocad.ui.hatch_properties import kind_names
+
+    return [(name, None) for name in kind_names().values()]
 
 
 def _hatch_layers(document: CadDocument) -> list[Row]:

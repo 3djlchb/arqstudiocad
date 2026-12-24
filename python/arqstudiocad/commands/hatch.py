@@ -15,6 +15,8 @@ from typing import Any, Literal
 
 from arqstudiocad.commands import (
     Background,
+    Command,
+    CommandCancelledError,
     CommandContext,
     CommandScript,
     Option,
@@ -26,6 +28,7 @@ from arqstudiocad.core import CadColor, CadDocument, Point
 from arqstudiocad.hatch_patterns import HatchPattern, bundled_patterns, drawing_patterns
 from arqstudiocad.hatch_settings import GRADIENTS, MOST_TRANSPARENCY, Corner, Filling, HatchSettings
 from arqstudiocad.i18n import tr
+from arqstudiocad.tool_palettes import Tool
 
 type Asking[T] = Generator[Prompt | Background, Any, T]
 
@@ -63,6 +66,29 @@ def hatch_with(ctx: CommandContext, filling: Filling | None) -> CommandScript:
     if filling is not None:
         settings.fill_with(filling)
     yield from _hatched(ctx, settings, shown=True)
+
+
+def hatch_tool(tool: Tool) -> Command:
+    """HATCH set as a palette's ``tool`` says (ADR 0070 D5). The next hatch
+    is made as the last one by hand."""
+
+    def run(ctx: CommandContext) -> CommandScript:
+        # It needs what is above, and this only what it gives.
+        from arqstudiocad.tool_hatches import settings_of_tool
+
+        document = ctx.document()
+        patterns = {pattern.name.upper(): pattern for pattern in all_patterns(ctx, document)}
+        settings = settings_of_tool(tool, patterns, settings_of(ctx, document))
+        if settings is None:
+            raise CommandCancelledError(
+                tr("There is no pattern called {name}.", name=tool.pattern or "?")
+            )
+        if settings.layer is not None and document.get_layer_by_name(settings.layer) is None:
+            ctx.message(tr("There is no layer called {name}.", name=settings.layer))
+            settings.layer = None
+        yield from _hatched(ctx, settings, shown=True)
+
+    return Command("HATCH", run, repeat=False)
 
 
 def _hatched(ctx: CommandContext, settings: HatchSettings, *, shown: bool) -> CommandScript:
@@ -580,6 +606,7 @@ __all__ = [
     "gradient",
     "hatch",
     "hatch_prompts",
+    "hatch_tool",
     "hatch_with",
     "origin_prompt",
     "settings_of",

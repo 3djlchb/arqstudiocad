@@ -9,7 +9,8 @@ AutoCAD's Customize dialog for tool palettes, in three columns:
 2. the palette chosen: its name and its tools in order, dragged to
    reorder, chosen to see their properties, removed by their ✕; under
    them, what can be added, by kind: commands from the ribbon, the
-   drawing's and the template's blocks, a text, a separator;
+   drawing's and the template's blocks, what there is to fill a hatch with,
+   a text, a separator;
 3. the tool's properties, the palette's view options (icons only, icons
    and text, a list; small, medium, large) and the palette as it will
    look, beside the tabs of the custom palettes that share its place.
@@ -21,11 +22,13 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QFont, QIcon
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QButtonGroup,
     QCheckBox,
     QDoubleSpinBox,
@@ -33,6 +36,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QFrame,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -70,8 +74,14 @@ from arqstudiocad.tool_palettes import (
     read_exported,
     write_exported,
 )
+from arqstudiocad.ui.list_settings import matches
 from arqstudiocad.ui.tool_palette_view import IconOf, ToolPaletteView, tool_problem
 
+if TYPE_CHECKING:
+    from arqstudiocad.ui.hatch_tool_form import FormHooks
+
+#: The picture of what a hatch tool fills with, in the lists.
+OFFER_PICTURE = QSize(36, 18)
 #: The kinds the add tabs offer, in order.
 ADD_KINDS = (COMMAND, BLOCK, HATCH, TEXT, SEPARATOR)
 
@@ -113,6 +123,8 @@ class Offer:
     label: str
     note: str
     tool: Tool
+    #: Another name it is found by.
+    also: str = ""
 
 
 @dataclass(frozen=True)
@@ -137,6 +149,11 @@ class CustomHooks:
     #: The custom palettes sharing a palette's place, its own included, in
     #: order: (id, name).
     sharing: Callable[[int], list[tuple[int, str]]]
+    #: What to fill a hatch with: (where from, name, another it is found by,
+    #: the tool).
+    fillings: Callable[[], list[tuple[str, str, str, Tool]]]
+    #: What a hatch tool's properties ask of the window.
+    hatch_form: Callable[[], FormHooks]
 
 
 def segmented(
@@ -268,11 +285,28 @@ class CustomPalettesPage(QWidget):
         for _kind in ADD_KINDS:
             self.kinds.addTab("")
         self.kinds.currentChanged.connect(self._kind_picked)
+        #: Filters what there is to fill a hatch with.
+        self.search = QLineEdit()
+        self.search.setClearButtonEnabled(True)
+        self.search.textChanged.connect(lambda _text: self._filter_offers())
         self.offers = QTreeWidget()
+        self.offers.setIconSize(OFFER_PICTURE)
+        # A long name is cut, so that its + is always seen.
         self.offers.setColumnCount(3)
+        header = self.offers.header()
+        header.setStretchLastSection(False)
+        header.setMinimumSectionSize(28)
+        for column in range(3):
+            fit = QHeaderView.ResizeMode.Stretch if column == 1 else QHeaderView.ResizeMode.Fixed
+            header.setSectionResizeMode(column, fit)
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        header.resizeSection(2, 36)
         self.offers.setHeaderHidden(True)
         self.offers.setRootIsDecorated(False)
         self.offer_items: list[Offer] = []
+        self.nothing = QLabel()
+        self.nothing.setEnabled(False)
+        self.nothing.hide()
         self.drag_note = QLabel()
         self.drag_note.setWordWrap(True)
         self.drag_note.setEnabled(False)
@@ -282,7 +316,9 @@ class CustomPalettesPage(QWidget):
         second.addWidget(self.tools_title)
         second.addWidget(self.tool_list, 2)
         second.addWidget(self.kinds)
+        second.addWidget(self.search)
         second.addWidget(self.offers, 2)
+        second.addWidget(self.nothing)
         second.addWidget(self.drag_note)
 
         # The tool's properties, the view options, the look
@@ -384,8 +420,9 @@ class CustomPalettesPage(QWidget):
         titles = kind_titles()
         for index, kind in enumerate(ADD_KINDS):
             self.kinds.setTabText(index, f"+ {titles[kind]}")
-        self.kinds.setTabToolTip(ADD_KINDS.index(HATCH), tr("Hatch tools work once hatches exist."))
-        self.kinds.setTabEnabled(ADD_KINDS.index(HATCH), False)
+        self.search.setPlaceholderText(tr("Search a pattern, a color or a gradient"))
+        self.search.setAccessibleName(tr("Search a pattern, a color or a gradient"))
+        self.nothing.setText(tr("Nothing with that name."))
         self.drag_note.setText(
             tr(
                 "A tool is also added by dragging onto the palette, in the window, an object "
@@ -497,7 +534,9 @@ class CustomPalettesPage(QWidget):
             item = QListWidgetItem()
             item.setData(Qt.ItemDataRole.UserRole, index)
             self.tool_list.addItem(item)
-            self.tool_list.setItemWidget(item, self._tool_row(tool, index, titles))
+            row = self._tool_row(tool, index, titles)
+            item.setSizeHint(row.sizeHint())
+            self.tool_list.setItemWidget(item, row)
             if index == self.tool_index:
                 self.tool_list.setCurrentItem(item)
         self._show_offers()
@@ -538,22 +577,53 @@ class CustomPalettesPage(QWidget):
         remove.clicked.connect(lambda _checked=False, i=index: self.remove_tool(i))
         line.addWidget(grip)
         line.addWidget(kind)
+        if tool.kind == HATCH and tool.known:
+            picture = QLabel()
+            icon = self._picture(tool)
+            if icon is not None:
+                picture.setPixmap(icon.pixmap(OFFER_PICTURE, self.devicePixelRatioF()))
+            line.addWidget(picture)
         line.addWidget(name, 1)
         line.addWidget(remove)
         return row
 
+    @staticmethod
+    def _picture(tool: Tool) -> QIcon | None:
+        """What a hatch tool fills with, as wide as a row's."""
+        # Not at start-up: with the first hatch tool.
+        from arqstudiocad.ui.hatch_tool_form import tool_icon
+
+        return tool_icon(tool, OFFER_PICTURE, QApplication.palette())
+
+    def _filter_offers(self) -> None:
+        """Hides what is not called as typed."""
+        typed = self.search.text().strip() if self.kind == HATCH else ""
+        some = False
+        for row, offer in enumerate(self.offer_items):
+            item = self.offers.topLevelItem(row)
+            if item is not None:
+                found = any(matches(each, typed) for each in (offer.label, offer.also, offer.group))
+                item.setHidden(not found)
+                some = some or found
+        self.nothing.setVisible(self.kind == HATCH and not some)
+
     def _show_offers(self) -> None:
+        self.search.setVisible(self.kind == HATCH)
+        offered = self.offered(self.kind)
+        if offered == self.offer_items and self.offers.topLevelItemCount() == len(offered):
+            return  # it stays where it was scrolled to
         self.offers.clear()
-        self.offer_items = self.offered(self.kind)
+        self.offer_items = offered
         for offer in self.offer_items:
             item = QTreeWidgetItem(self.offers, [offer.group, f"{offer.label}  {offer.note}"])
+            if offer.tool.kind == HATCH:
+                item.setIcon(1, self._picture(offer.tool) or QIcon())
             add = QToolButton()
             add.setText("+")
             add.setToolTip(tr("Add to the palette"))
             add.clicked.connect(lambda _checked=False, o=offer: self.add_tool(o.tool))
             self.offers.setItemWidget(item, 2, add)
-        for column in range(3):
-            self.offers.resizeColumnToContents(column)
+        self._filter_offers()
 
     def offered(self, kind: str) -> list[Offer]:
         """What the add list offers for ``kind``."""
@@ -566,6 +636,11 @@ class CustomPalettesPage(QWidget):
             return [
                 Offer(where, block, "", Tool(BLOCK, label=block, block=block, source=source))
                 for where, block, source in self._hooks.blocks()
+            ]
+        if kind == HATCH:
+            return [
+                Offer(where, name, "", tool, also)
+                for where, name, also, tool in self._hooks.fillings()
             ]
         if kind == TEXT:
             heading = tr("Section")
@@ -583,7 +658,16 @@ class CustomPalettesPage(QWidget):
 
     def _show_properties(self) -> None:
         while self.form.rowCount():
-            self.form.removeRow(0)
+            # Not removed at once: one of them may be telling this change.
+            # What leaves tells nothing more, nor is it found by its name.
+            gone = self.form.takeRow(0)
+            for part in (gone.labelItem, gone.fieldItem):
+                widget = None if part is None else part.widget()
+                if widget is not None:
+                    widget.blockSignals(True)
+                    widget.setObjectName("")
+                    widget.hide()
+                    widget.deleteLater()
         tool = self.tool()
         if tool is None or tool.kind == SEPARATOR or not tool.known:
             self.no_tool = QLabel(
@@ -637,6 +721,10 @@ class CustomPalettesPage(QWidget):
             explode.setChecked(tool.explode)
             explode.toggled.connect(lambda on: self._set_tool(explode=on))
             self.form.addRow(tr("Explode"), explode)
+        elif tool.kind == HATCH:
+            from arqstudiocad.ui.hatch_tool_form import HatchToolForm
+
+            HatchToolForm(self.form, tool, self._hooks.hatch_form(), self._put_tool)
         if tool.kind in (COMMAND, BLOCK) and (tool.layer or tool.color):
             # Those of the object it was dragged from, kept for later (D14).
             later = tr("Kept with the tool; used once a tool can set them.")
@@ -798,16 +886,31 @@ class CustomPalettesPage(QWidget):
         self._update(replace(palette, tools=tuple(palette.tools[i] for i in order)))
 
     def _set_tool(self, **values: object) -> None:
-        palette = self.chosen_palette()
         tool = self.tool()
-        if self._syncing or palette is None or tool is None or self.tool_index is None:
+        if tool is not None:
+            changed = replace(tool, **values)  # type: ignore[arg-type]
+            if changed != tool:
+                self._put_tool(changed)
+
+    def _put_tool(self, changed: Tool) -> None:
+        """``changed`` in place of the tool chosen."""
+        palette = self.chosen_palette()
+        if self._syncing or palette is None or self.tool_index is None:
             return
-        changed = replace(tool, **values)  # type: ignore[arg-type]
-        if changed == tool:
+        if changed == self.tool():
+            self.refresh()  # a list goes back to what the tool has
             return
+        typing = QApplication.focusWidget()
+        inside = typing is not None and self.properties.isAncestorOf(typing)
+        name = typing.objectName() if typing is not None and inside else ""
         tools = list(palette.tools)
         tools[self.tool_index] = changed
         self._update(replace(palette, tools=tuple(tools)))
+        # The keyboard stays in the row it was in.
+        again = self.properties.findChild(QWidget, name) if name else None
+        if again is not None:
+            again.show()  # or it would wait for its row to be laid out
+            again.setFocus()
 
     def _view_picked(self, view: object) -> None:
         palette = self.chosen_palette()

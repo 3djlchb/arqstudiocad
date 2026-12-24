@@ -165,19 +165,27 @@ def gradient_of(settings: HatchSettings, name: str = "") -> GradientFill:
 
 
 def fill_icon(
-    settings: HatchSettings, size: QSize, palette: QPalette, ink: QColor | None = None
+    settings: HatchSettings, sizes: QSize | tuple[QSize, ...], palette: QPalette
 ) -> QIcon:
-    """What ``settings`` fill with, for a list or a tool: its strokes in
-    ``ink``, the text's color when none. It is drawn once."""
+    """What ``settings`` fill with, for a list or a tool, in each of
+    ``sizes``: its strokes in the color they say, or in the text's when it is
+    the layer's. It is drawn once."""
     given = (settings.kind, settings.pattern, settings.angle, settings.double, settings.gradient)
     colors = (settings.colors, settings.centered, settings.background)
-    ink = palette.text().color() if ink is None else ink
-    base = palette.base().color()
-    return _icon(given, colors, size.width(), size.height(), ink.rgb(), base.rgb())
+    ink, own = palette.text().color(), settings.color
+    if own is not None and (own.rgb is not None or own.index not in (None, 7)):
+        ink = QColor(*own.display_rgb())
+    each = (sizes,) if isinstance(sizes, QSize) else sizes
+    pixels = tuple((size.width(), size.height()) for size in each)
+    return _icon(given, colors, pixels, ink.rgb(), palette.base().color().rgb())
 
 
 @lru_cache(maxsize=1024)
-def _icon(given: Any, colors: Any, width: int, height: int, ink: int, base: int) -> QIcon:
+def _icon(given: Any, colors: Any, sizes: Any, ink: int, base: int) -> QIcon:
+    return steady_icon(*(_small(given, colors, wide, high, ink, base) for wide, high in sizes))
+
+
+def _small(given: Any, colors: Any, width: int, height: int, ink: int, base: int) -> QPixmap:
     kind, pattern, angle, double, figure = given
     pair, centered, background = colors
     picture = QPixmap(QSize(width, height) * ICON_RATIO)
@@ -188,22 +196,21 @@ def _icon(given: Any, colors: Any, width: int, height: int, ink: int, base: int)
     if kind == "solid":
         painter.fillRect(rect, QColor(ink))
     elif kind == "gradient":
-        painter.drawImage(
-            rect, gradient_picture(GradientFill("", figure, pair, angle, centered), picture.size())
-        )
+        shown = GradientFill("", figure, pair, angle, centered)
+        painter.drawImage(rect, gradient_picture(shown, picture.size()))
     else:
         if kind == "lines" or pattern is None:
             turns = (0.0, math.pi / 2) if double else (0.0,)
-            pattern = HatchPattern(
-                "", "", tuple(PatternLine(turn, (0.0, 0.0), 0.0, 1.0) for turn in turns)
-            )
+            families = (PatternLine(turn, (0.0, 0.0), 0.0, 1.0) for turn in turns)
+            pattern = HatchPattern("", "", tuple(families))
         # As many strokes to the pixel as a card of the tab, with a whole tile.
-        span = pictured_span(pattern.lines) * CARD_PART * max(width / CARD_WIDTH, ICON_PART)
+        part = CARD_PART * max(width / CARD_WIDTH, ICON_PART)
+        span = pictured_span(pattern.lines) * part
         paint_pattern(painter, rect, pattern, span, QColor(ink), angle=angle)
     painter.setPen(QPen(QColor(128, 128, 128), 1))
     painter.drawRect(QRect(0, 0, width - 1, height - 1))
     painter.end()
-    return steady_icon(picture)
+    return picture
 
 
 def card(
