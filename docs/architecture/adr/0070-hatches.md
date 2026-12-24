@@ -221,7 +221,7 @@ mockup approved on 2026-12-24:
 
 - **`HATCHPATTERNS`,** in the Format menu; it opens without a drawing too.
   Its icon in the ribbon comes with the Hatch tab (delivery 4). New, Modify
-  and Hatch with this one are there, not yet enabled.
+  came with 2b; Hatch with this one is there, not yet enabled.
 - **Names:** ours stay with their own names. The search also finds the one
   that looks like AutoCAD's by AutoCAD's name (`EARTH` finds `GROUND`) and
   says so on its picture. What each is, is shown in the interface's language.
@@ -240,6 +240,26 @@ mockup approved on 2026-12-24:
   believes `;%UNITS=INCH`. A name already taken enters as the next free one.
 - **Not checked yet:** a file exported from here opened in AutoCAD and in
   ProgeCAD.
+
+2b, from the same mockup. What either makes enters in Mine, chosen, and Undo
+takes it back:
+
+- **By lines:** a table with a row for each family of parallel lines, the
+  picture following each key typed with the chosen row in the accent's
+  colour, and four patterns to begin with. The first thing wrong is told with
+  its row and column. Modify opens the same dialog with one of the user's; a
+  row left as it was is not rounded to the digits it shows.
+- **From a drawing:** lines, polylines with their arcs, arcs, circles,
+  ellipses, splines and points, seen in plan; the others are left out and
+  counted. A click in the picture leaves an object out or takes it in. The
+  manager closes to select the objects, or to mark the tile by two corners,
+  and opens again with everything as it was; until a tile is marked it is the
+  objects' own box. Its sizes are real ones, in millimetres by the drawing's
+  units.
+- **What repeats:** a line is repeated from tile to tile by turning it to the
+  nearest angle that does, told when it can be seen. What is the same once
+  repeated, as the opposite sides of the tile, is there once. A curve becomes
+  8, 16 or 32 lines for a whole circle. 2000 families at most.
 
 1. **The patterns and the generator:** the `.pat` reader and writer, the
    bundled file, the generator in `arq-geometry`.

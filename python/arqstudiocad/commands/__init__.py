@@ -22,7 +22,7 @@ import math
 from collections.abc import Callable, Generator, Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from arqstudiocad.commands.aliases import AliasRow, AliasSettings
 from arqstudiocad.core import (
@@ -59,6 +59,9 @@ from arqstudiocad.points import (
 from arqstudiocad.session import Session
 from arqstudiocad.snapping import PLAIN_AXES, snap_axes
 from arqstudiocad.tables import TableDialogState
+
+if TYPE_CHECKING:
+    from arqstudiocad.pattern_drafts import PatternDraft
 
 log = logging.getLogger(__name__)
 
@@ -600,10 +603,11 @@ class UiServices(Protocol):
         ``report`` as it is made."""
         ...
 
-    def show_hatch_patterns(self) -> bool:
+    def show_hatch_patterns(self, draft: "PatternDraft | None" = None) -> "PatternDraft | bool":
         """Opens the Hatch Patterns manager (HATCHPATTERNS, ADR 0070 D2)
-        until it closes, with or without a drawing; False if there is
-        none."""
+        until it closes, with or without a drawing; False if there is none.
+        A draft when it closed to pick something in the drawing for the
+        pattern being made: given back, the manager goes on with it."""
         ...
 
     def show_options(self) -> bool:

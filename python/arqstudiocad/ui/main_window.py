@@ -259,6 +259,7 @@ _log = logging.getLogger(__name__)
 LANGUAGE_SETTING = "language"
 
 if TYPE_CHECKING:
+    from arqstudiocad.pattern_drafts import PatternDraft
     from arqstudiocad.pattern_library import PatternLibrary
     from arqstudiocad.value_library import ValueLibrary
 
@@ -2208,9 +2209,10 @@ class MainWindow(QMainWindow):
                 CommandMessage(tr("Your library of lists was not saved: {reason}", reason=error))
             )
 
-    def show_hatch_patterns(self) -> bool:
+    def show_hatch_patterns(self, draft: "PatternDraft | None" = None) -> "PatternDraft | bool":
         """HATCHPATTERNS: the Hatch Patterns manager, modal, over whatever
-        dialog opens it. The user's patterns are read as their file has them
+        dialog opens it, going on with ``draft``; one is returned to pick in
+        the drawing. The user's patterns are read as their file has them
         now: another window of the application may have changed them."""
         # Not at start-up: the manager's modules come with its first use.
         from arqstudiocad import pattern_library
@@ -2229,14 +2231,17 @@ class MainWindow(QMainWindow):
             library.patterns, library.readable = changed.patterns, changed.readable
 
         document = self.session.active
-        HatchPatternsDialog(
+        dialog = HatchPatternsDialog(
             bundled_patterns(),
             library.patterns,
             [] if document is None else drawing_patterns(document),
             keep,
             QApplication.activeModalWidget() or self,
-        ).exec()
-        return True
+            document,
+            draft,
+        )
+        dialog.exec()
+        return dialog.picking or True
 
     def show_drafting_settings(self, tab: str = "object_snap") -> bool:
         """DSETTINGS, or a snap menu's settings item: the window, modal, at

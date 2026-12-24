@@ -44,6 +44,7 @@ from arqstudiocad.commands.draw import DRAW_COMMANDS
 from arqstudiocad.commands.dynamic_input import DYNAMIC_INPUT_COMMANDS
 from arqstudiocad.commands.ellipse import ELLIPSE_COMMAND
 from arqstudiocad.commands.grid import GRID_COMMANDS
+from arqstudiocad.commands.hatching import HATCH_COMMANDS
 from arqstudiocad.commands.joining import JOIN_COMMAND
 from arqstudiocad.commands.layers import LAYER_COMMANDS
 from arqstudiocad.commands.matchprop import MATCHPROP_COMMAND
@@ -411,15 +412,6 @@ def dimension_styles(ctx: CommandContext) -> CommandScript:
     yield
 
 
-def hatch_patterns(ctx: CommandContext) -> CommandScript:
-    """HATCHPATTERNS: the Hatch Patterns manager (ADR 0070 D2), with or
-    without a drawing: the user's patterns are for all of them."""
-    if ctx.ui is None or not ctx.ui.show_hatch_patterns():
-        raise CommandCancelledError(tr("The Hatch Patterns manager is not available here."))
-    return
-    yield
-
-
 def text_styles(ctx: CommandContext) -> CommandScript:
     """STYLE: the Text Styles dialog for the active drawing (ADR 0061 D4),
     which the Text group's gear opens too; each change is an undo step."""
@@ -571,7 +563,6 @@ BUILTIN_COMMANDS = (
     Command("LINETYPE", linetype, ("LT",)),
     Command("STYLE", text_styles, ("ST", "DDSTYLE")),
     Command("DIMSTYLE", dimension_styles, ("D", "DST", "DDIM", "DIMSTY")),
-    Command("HATCHPATTERNS", hatch_patterns, ("HPT",)),
     Command("BLOCKSPALETTE", blocks_palette),
     Command("PROPERTIES", properties, ("PR",)),
     Command("OPTIONS", options, ("OP",)),
@@ -629,6 +620,7 @@ def builtin_registry() -> CommandRegistry:
             *UNITS_COMMANDS,
             *POINT_COMMANDS,
             *BOUNDARY_COMMANDS,
+            *HATCH_COMMANDS,
             *TABLE_COMMANDS,
         )
     )

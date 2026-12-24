@@ -4,7 +4,7 @@
 from collections.abc import Callable, Sequence
 from functools import partial
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox, QWidget
@@ -46,6 +46,10 @@ from arqstudiocad.ui import (
 )
 from arqstudiocad.ui.theme import THEMES, Theme
 
+if TYPE_CHECKING:
+    from arqstudiocad.pattern_drafts import PatternDraft
+
+
 #: The Block Definition dialog's last choice for the objects (ADR 0023 D2a).
 BLOCK_OBJECTS_SETTING = "block_definition/objects"
 #: The user's templates of tables made from the blocks (ADR 0069 D9).
@@ -75,7 +79,7 @@ class QtUiServices:
         palettes: Callable[[str], bool] | None = None,
         start_page: Callable[[], bool] | None = None,
         table_cell: Callable[[CadDocument, int, int, int], None] | None = None,
-        hatch_patterns: Callable[[], bool] | None = None,
+        hatch_patterns: "Callable[[PatternDraft | None], PatternDraft | bool] | None" = None,
     ) -> None:
         self._parent = parent
         self._views = views
@@ -429,8 +433,8 @@ class QtUiServices:
         text_styles_dialog.TextStylesDialog(document, report, self._parent).exec()
         return True
 
-    def show_hatch_patterns(self) -> bool:
-        return self._hatch_patterns is not None and self._hatch_patterns()
+    def show_hatch_patterns(self, draft: "PatternDraft | None" = None) -> "PatternDraft | bool":
+        return self._hatch_patterns is not None and self._hatch_patterns(draft)
 
     def show_dimension_styles(
         self, document: CadDocument, report: Callable[[CadChangeSet], object]
