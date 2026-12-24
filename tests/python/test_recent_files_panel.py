@@ -9,7 +9,7 @@ from pathlib import Path, PureWindowsPath
 
 import pytest
 from PySide6.QtCore import QDateTime, QLocale, QPoint, QSettings, Qt, QTime
-from PySide6.QtGui import QColor, QCursor, QGuiApplication
+from PySide6.QtGui import QColor, QGuiApplication
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QToolButton
 from pytestqt.qtbot import QtBot
@@ -46,10 +46,8 @@ from arqstudiocad.workspaces import QUICK_ACCESS_TOOLBAR, RECENT_FILES_BUTTON, b
 
 
 @pytest.fixture(autouse=True)
-def _pointer_away_and_dark_again(qapp: QApplication) -> Iterator[None]:
-    """The pointer away from where the list opens, since a row under it is
-    the one shown; and the application's theme back as it was after a test."""
-    QCursor.setPos(QPoint(0, 0))
+def _dark_again(qapp: QApplication) -> Iterator[None]:
+    """The application's theme back as it was after a test."""
     yield
     apply_theme(qapp, "dark")
 

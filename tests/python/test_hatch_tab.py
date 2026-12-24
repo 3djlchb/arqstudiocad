@@ -18,7 +18,7 @@ from arqstudiocad.hatch_patterns import HatchPattern, PatternLine
 from arqstudiocad.hatch_settings import GradientFill, SolidFill
 from arqstudiocad.i18n import set_language
 from arqstudiocad.pattern_drafts import PatternDraft
-from arqstudiocad.ui import hatch_preview, hatch_tab
+from arqstudiocad.ui import color_picker, hatch_preview, hatch_tab
 from arqstudiocad.ui.command_icons import hatch_icon, hatch_icon_files
 from arqstudiocad.ui.hatch_fills import Fill
 from arqstudiocad.ui.hatch_manager import HatchManager
@@ -547,6 +547,7 @@ def test_the_users_colors_and_gradients_are_there(
 ) -> None:
     """In the strip, the gallery and the lists of colors; and the manager
     opens over the hatch and gives one."""
+    monkeypatch.setattr(color_picker, "_recent_colors", [])
     brick = SolidFill("Brick wall", CadColor.from_rgb(169, 82, 58))
     dusk = GradientFill("Dusk", "CURVED", (CadColor.from_index(1), brick.color), 0.5, False)
     gallery, window = hatch.gallery, hatch.window
