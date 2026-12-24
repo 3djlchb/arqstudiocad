@@ -74,6 +74,7 @@ that changes gets a new ADR that supersedes the old one.
 | [0067](0067-ribbon-names-and-help-popups.md) | Ribbon names on the large icons only (the small ones, their lists and the panels as icons alone), and a help popup on every icon: its name, what it does, its command | Accepted; amends 0049 and 0061 |
 | [0068](0068-interface-font.md) | The interface font (02.28): 15 % smaller on a monitor of Full HD or less, today's on a larger one; a Font section in Options for the family and the size, general and by section | Accepted; amends 0029 |
 | [0069](0069-tables.md) | Tables (04.18), as AutoCAD's: those read drawn from their own block first; our own generator makes a table's block; TABLE and its dialog; cells written in the drawing; a contextual Table Cell tab; TABLESTYLE; formulas, Excel and CSV, the budget as a table and blocks in cells | Proposed |
+| [0070](0070-hatches.md) | Hatches (04.4), as AutoCAD's: the bundled patterns are ours or of a known author and license, AutoCAD's not among them, and a drawing's own are kept and offered; a manager to make patterns, by lines or from a drawing, kept in the user's `.pat` and imported or exported; one generator in `arq-geometry` that draws only what is seen; HATCH with its contextual ribbon tab; associative on ADR 0056's engine | Proposed |
 
 Template:
 
