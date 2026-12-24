@@ -505,7 +505,8 @@ mockup's alternative A, *only what is used* (maintainer, 2026-12-24).
   for one hatch, 3 ms for 100 and 17 ms for 2,000; the list of patterns opens
   in 19 ms the first time. Start-up reads no more modules than before, and
   took no longer in seven starts of each. Not checked yet on a screen with a
-  real mouse, nor on the reference machine.
+  real mouse, nor on the reference machine. It is measured there later, when
+  the maintainer arranges it; no pull request waits for it.
 
 1. **The patterns and the generator:** the `.pat` reader and writer, the
    bundled file, the generator in `arq-geometry`.
