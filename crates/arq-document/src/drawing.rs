@@ -842,6 +842,16 @@ impl<'a> Painter<'a> {
                     run: None,
                 }));
             }
+            // Its sides, and what they enclose (ADR 0038).
+            EntityType::Solid(s) => {
+                self.emit_parts(e, ctx, out, color);
+                out.extend(solid_fill(s).into_iter().map(|t| DrawItem {
+                    shape: Shape::Triangle(t),
+                    color,
+                    linetype: None,
+                    run: None,
+                }));
+            }
             EntityType::Ellipse(el) => outline_ellipse(el, color, out),
             EntityType::Spline(sp) => match plan_spline(sp) {
                 Some(spline) => out.push(DrawItem {
@@ -1841,6 +1851,47 @@ pub(crate) fn polyline_band(p: &LwPolyline) -> Vec<[Point2; 3]> {
         })
         .collect();
     vertices.map_or_else(Vec::new, |vs| band(&vs, p.is_closed, Tolerance::DEFAULT))
+}
+
+/// The triangles a 2D SOLID fills, in world plan coordinates. Its outline
+/// runs through corners 1, 2, 4 and 3; one whose sides cross is a bow tie.
+/// None on a tilted plane.
+fn solid_fill(s: &acadrust::entities::Solid) -> Vec<[Point2; 3]> {
+    let Some(normal) = plan_normal(s.normal.x, s.normal.y, s.normal.z) else {
+        return Vec::new();
+    };
+    let world = |v: Vector3| {
+        let (x, y, _) = normal.map_point(v.x, v.y, v.z);
+        Point2::new(x, y).ok()
+    };
+    let corners = [
+        s.first_corner,
+        s.second_corner,
+        s.fourth_corner,
+        s.third_corner,
+    ];
+    let [Some(a), Some(b), Some(c), Some(d)] = corners.map(world) else {
+        return Vec::new();
+    };
+    let area = |[p, q, r]: [Point2; 3]| (q - p).cross(r - p);
+    let halves = [[[a, b, c], [a, c, d]], [[b, c, d], [b, d, a]]];
+    let whole = halves
+        .into_iter()
+        .find(|[one, other]| area(*one) * area(*other) >= 0.0);
+    let parts = whole.or_else(|| {
+        // Where two opposite sides cross.
+        let cross = |p: Point2, q: Point2, r: Point2, t: Point2| {
+            let (along, other) = (q - p, t - r);
+            let at = (r - p).cross(other) / along.cross(other);
+            ((0.0..=1.0).contains(&at)).then(|| p + along * at)
+        };
+        cross(a, b, c, d)
+            .map(|x| [[b, c, x], [d, a, x]])
+            .or_else(|| cross(b, c, d, a).map(|x| [[a, b, x], [c, d, x]]))
+    });
+    let mut parts: Vec<[Point2; 3]> = parts.into_iter().flatten().collect();
+    parts.retain(|part| area(*part) != 0.0);
+    parts
 }
 
 /// The walls a polyline's thickness raises in space, as AutoCAD draws them
