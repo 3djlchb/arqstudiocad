@@ -16,7 +16,7 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Literal
 
-from PySide6.QtCore import QByteArray, QDateTime, QLocale, QPoint, QRect, QSize, Qt, Signal
+from PySide6.QtCore import QByteArray, QDateTime, QLocale, QPoint, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QEnterEvent,
     QFontMetrics,
@@ -368,6 +368,8 @@ class StartPage(QWidget):
         self._recent = recent
         self._theme = theme
         self._previews = previews
+        #: The page has been painted: from then on it asks for the pictures.
+        self._painted = False
         self._wide = True
 
         self._left = scrolled(self._start_column(show_at_startup), LEFT_WIDTH[0])
@@ -659,7 +661,7 @@ class StartPage(QWidget):
             date = locale.toString(when, QLocale.FormatType.ShortFormat)
             size = file_size_text(stat.st_size, locale)
             if self._previews is not None:
-                item.setData(PICTURE_ROLE, self._previews.picture(path))
+                item.setData(PICTURE_ROLE, self._previews.picture(path, ask=self._painted))
         item.setData(DATE_ROLE, date)
         item.setData(SIZE_ROLE, size)
         said = [path.name, date, kind, size]
@@ -667,6 +669,23 @@ class StartPage(QWidget):
             said.append(tr("pinned"))
         item.setData(Qt.ItemDataRole.AccessibleTextRole, ", ".join(t for t in said if t))
         return item
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 (Qt API)
+        super().paintEvent(event)
+        if not self._painted:
+            self._painted = True
+            QTimer.singleShot(0, self, self._ask_pictures)
+
+    def _ask_pictures(self) -> None:
+        """The pictures, asked for once the page is on screen: read while
+        it was being made, they took Python's time from it, and the window
+        answered later (ADR 0063 D5)."""
+        if self._previews is None:
+            return
+        for row in range(self.list.count()):
+            item = self.list.item(row)
+            if item.data(FOUND_ROLE):
+                item.setData(PICTURE_ROLE, self._previews.picture(item.data(PATH_ROLE)))
 
     def _show_picture(self, path: Path) -> None:
         """A drawing's picture was read."""
