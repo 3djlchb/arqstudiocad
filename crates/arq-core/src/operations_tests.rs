@@ -8,6 +8,7 @@ use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use arq_geometry::{Ellipse, Geometry2, Tolerance};
 
 use super::*;
+use crate::{CellClip, CellFormat};
 
 fn p(x: f64, y: f64) -> Point2 {
     Point2::new(x, y).unwrap()
@@ -3788,4 +3789,62 @@ fn cells_written_together_are_one_undo_step() {
     assert_eq!(says(&cad), (3, String::new(), String::new()));
     cad.redo().unwrap();
     assert_eq!(says(&cad), written);
+}
+
+#[test]
+fn a_table_edited_is_one_undo_step() {
+    let mut cad = CadDocument::new();
+    let spec = TableSpec {
+        insertion: p(0.0, 0.0),
+        columns: 2,
+        column_width: 50.0,
+        data_rows: 1,
+        row_lines: 1,
+        style: None,
+        row_kinds: None,
+        texts: Vec::new(),
+    };
+    let (id, _) = cad.add_table(&spec).unwrap();
+    let rows = |cad: &CadDocument| cad.document().table_grid(id).unwrap().rows.len() - 1;
+    let add = TableEdit::InsertRows {
+        row: 2,
+        count: 3,
+        after: true,
+    };
+    let changes = cad.edit_table(id, &add).unwrap();
+    assert_eq!(changes.modified(), [id]);
+    assert_eq!((rows(&cad), cad.undo_name()), (6, Some("TABLEDIT")));
+    cad.undo().unwrap();
+    assert_eq!(rows(&cad), 3);
+    cad.redo().unwrap();
+    assert_eq!(rows(&cad), 6);
+
+    // How cells look, another.
+    let high = TableEdit::Format([2, 0, 2, 1], CellFormat::Height(9.0));
+    cad.edit_table(id, &high).unwrap();
+    let height = |cad: &CadDocument| cad.document().table_cell(id, 2, 1).unwrap().height;
+    assert_eq!((height(&cad), cad.undo_name()), (9.0, Some("TABLEDIT")));
+    cad.edit_table(id, &high).unwrap();
+    cad.undo().unwrap();
+    assert_ne!(height(&cad), 9.0);
+
+    // What is pasted, with the rows it adds, one too.
+    let clip = CellClip::from_text("1\n2\n3").unwrap();
+    let paste = TableEdit::Paste([5, 0, 5, 0], Box::new(clip));
+    cad.edit_table(id, &paste).unwrap();
+    assert_eq!((rows(&cad), cad.undo_name()), (8, Some("TABLEDIT")));
+    cad.undo().unwrap();
+    assert_eq!(rows(&cad), 6);
+
+    // Nothing to do, or refused: no step.
+    cad.undo().unwrap();
+    let done = cad.undo_name().map(str::to_owned);
+    cad.edit_table(id, &TableEdit::Unmerge([1, 0, 2, 1]))
+        .unwrap();
+    assert!(cad.edit_table(id, &TableEdit::RemoveRows(0, 2)).is_err());
+    let layer = cad.document().current_layer().id();
+    assert_eq!(cad.undo_name(), done.as_deref());
+    cad.set_layer_locked(layer, true).unwrap();
+    assert!(cad.edit_table(id, &add).is_err());
+    assert_eq!(rows(&cad), 3);
 }

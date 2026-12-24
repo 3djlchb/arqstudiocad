@@ -12,6 +12,15 @@ from functools import cache
 from PySide6.QtGui import QIcon, QPalette
 from PySide6.QtWidgets import QApplication
 
+from arqstudiocad.block_table_setup import (
+    COSTLESS_PLACES,
+    GROUPINGS,
+    ORDERS,
+    costless_label,
+    grouping_label,
+    order_label,
+)
+from arqstudiocad.block_tables import TEMPLATES, template_name
 from arqstudiocad.commands.draw import JUSTIFICATIONS, justification_label
 from arqstudiocad.commands.views import style_titles
 from arqstudiocad.core import CadApplication, CadColor, CadDocument
@@ -19,7 +28,7 @@ from arqstudiocad.currencies import DECIMAL, THOUSANDS, format_amount
 from arqstudiocad.drafting import POLAR_INCREMENTS
 from arqstudiocad.i18n import available_languages, current_language, language_name, tr
 from arqstudiocad.renderer import renderer_settings, renderer_title
-from arqstudiocad.ui.block_data_dialog import suggestions
+from arqstudiocad.ui.block_data_dialog import list_choices, suggestions
 from arqstudiocad.ui.blocks_panel import units_name
 from arqstudiocad.ui.color_picker import color_name
 from arqstudiocad.ui.command_icons import command_icon
@@ -43,10 +52,12 @@ from arqstudiocad.ui.linetype_manager_dialog import current_text
 from arqstudiocad.ui.linetype_preview import linetype_preview
 from arqstudiocad.ui.list_samples import LINE_SAMPLE, layer_sample, lineweight_sample
 from arqstudiocad.ui.number_format import format_number
+from arqstudiocad.ui.table_format import number_formats
 from arqstudiocad.ui.theme import THEMES, theme_title
 from arqstudiocad.ui.units_dialog import INSERTION_UNITS, angle_type_names, length_type_names
 from arqstudiocad.ui.viewport import LINEWEIGHT_DEFAULT_MM, LINEWEIGHTS_MM
 from arqstudiocad.ui.viewport_menus import style_icon
+from arqstudiocad.value_lists import FIELDS, field_name, lists_by_field
 
 #: Where a dropdown is, for the page's filters.
 RIBBON, PALETTES, DIALOGS = "ribbon", "palettes", "dialogs"
@@ -109,6 +120,10 @@ def predefined_lists() -> tuple[ListGroup, ...]:
             tr("View"),
             one("ribbon.visual_style", tr("Visual style"), FIXED, _visual_styles, samples=True),
         ),
+        on(
+            tr("Table Editor"),
+            one("ribbon.number_format", tr("Number format"), FIXED, _number_formats),
+        ),
         ListGroup(
             tr("Properties palette"),
             PALETTES,
@@ -120,6 +135,7 @@ def predefined_lists() -> tuple[ListGroup, ...]:
                 one("properties.dimension", tr("Of a dimension"), FIXED, _arrows),
                 one("properties.spline_point", tr("Point of a spline"), DRAWING, _numbers),
                 one("properties.currency", tr("Currency"), DRAWING, _currencies),
+                one("properties.block_value", tr("Of a block's data"), DRAWING, _of("category")),
             ),
         ),
         ListGroup(
@@ -152,9 +168,7 @@ def predefined_lists() -> tuple[ListGroup, ...]:
         of(tr("Rename"), one("rename_block.name", tr("Block"), DRAWING, _blocks)),
         of(
             tr("Block Data"),
-            one("block_data.category", tr("Category"), DRAWING, _suggested("category")),
-            one("block_data.subcategory", tr("Subcategory"), DRAWING, _suggested("subcategory")),
-            one("block_data.type", tr("Type"), DRAWING, _suggested("type")),
+            *(one(f"block_data.{each}", field_name(each), DRAWING, _of(each)) for each in FIELDS),
             one("block_data.currency", tr("Currency"), DRAWING, _currencies),
         ),
         of(
@@ -194,7 +208,20 @@ def predefined_lists() -> tuple[ListGroup, ...]:
         of(
             tr("Insert Table"),
             one("table.style", tr("Table style"), DRAWING, _table_styles),
+            one("table.template", tr("Template"), FIXED, _table_templates),
             one("table.cell_style", tr("Cell styles"), FIXED, _cell_styles),
+        ),
+        of(
+            tr("Configure Block Table"),
+            one("block_table.template", tr("Template"), FIXED, _table_templates),
+            one("block_table.grouping", tr("Group by"), FIXED, _groupings),
+            one("block_table.order", tr("Order by"), FIXED, _orders),
+            one("block_table.costless", tr("Without cost"), FIXED, _costless),
+            one("block_table.turn", tr("Turn"), FIXED, _turns),
+            one("choose_block.category", tr("Category"), DRAWING, _of("category")),
+            one("choose_block.subcategory", tr("Subcategory"), DRAWING, _of("subcategory")),
+            one("choose_block.material", tr("Material"), DRAWING, _of("material")),
+            one("choose_block.supplier", tr("Supplier"), DRAWING, _of("supplier")),
         ),
         of(
             tr("Boundary Creation"),
@@ -226,6 +253,9 @@ def predefined_lists() -> tuple[ListGroup, ...]:
             one("interface.alias_command", tr("Aliases: command"), FIXED, _commands, samples=True),
             one("interface.toolbar_tab", tr("Toolbars: ribbon tab"), FIXED, _tabs),
             one("interface.toolbar", tr("Toolbars: toolbar"), FIXED, _toolbars),
+            one("custom_lists.replacement", tr("Custom Lists: value"), DRAWING, _of("category")),
+            one("custom_lists.parent", tr("Custom Lists: depends on"), DRAWING, _list_names),
+            one("custom_lists.belongs", tr("Custom Lists: belongs to"), DRAWING, _of("category")),
         ),
     )
 
@@ -329,6 +359,11 @@ def _linetype_names(document: CadDocument) -> list[Row]:
 _text_names = _from(lambda document: document.text_styles(), lambda: tr("Style"))
 _dimension_names = _from(lambda document: document.dimension_styles(), lambda: tr("Style"))
 _table_styles = _from(lambda document: document.table_styles(), lambda: tr("Style"))
+_table_templates = _these(lambda: [template_name(each) for each in TEMPLATES])
+_groupings = _these(lambda: [grouping_label(each) for each in GROUPINGS])
+_orders = _these(lambda: [order_label(each) for each in ORDERS])
+_costless = _these(lambda: [costless_label(each) for each in COSTLESS_PLACES])
+_turns = _these(lambda: [f"{90 * quarters}°" for quarters in range(4)])
 _blocks = _from(lambda document: document.block_names, lambda: tr("Block"))
 
 
@@ -340,12 +375,29 @@ def _dimension_styles(document: CadDocument) -> list[Row]:
     return [*_dimension_names(document), (None, None), (tr("Manage Dimension Styles…"), None)]
 
 
-def _suggested(field: str) -> Rows:
-    return _from(lambda document: suggestions(document, field), lambda: tr("Value"))
+def _of(field: str) -> Rows:
+    """The rows of a block data's field: its list's, else the drawing's."""
+
+    def values(document: CadDocument) -> list[str]:
+        own = lists_by_field(document).get(field)
+        if own is not None:
+            return [value for _label, value in list_choices(own) if value]
+        return suggestions(document, field)
+
+    return _from(values, lambda: tr("Value"))
+
+
+_list_names = _from(
+    lambda document: [each.name for each in document.value_lists], lambda: tr("List")
+)
 
 
 def _views(document: CadDocument) -> list[Row]:
     return _plain([tr("Not saved"), *(document.named_views() or _made_up(tr("View"), 4))])
+
+
+def _number_formats(_document: CadDocument) -> list[Row]:
+    return [(name, None) for name, _format in number_formats()]
 
 
 def _currencies(document: CadDocument) -> list[Row]:

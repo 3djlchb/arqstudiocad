@@ -48,6 +48,13 @@ def linetypes_dir() -> Path:
     return package_dir().parents[1] / "resources" / "linetypes"
 
 
+def patterns_dir() -> Path:
+    """Folder holding the bundled hatch patterns, `.pat` files."""
+    if is_frozen():
+        return Path(sys._MEIPASS) / "resources" / "patterns"  # type: ignore[attr-defined]
+    return package_dir().parents[1] / "resources" / "patterns"
+
+
 def sample_template() -> Path:
     """The sample template (ADR 0025 D7): simple architectural blocks,
     public domain (CC0 1.0), made by `tools/make_sample_template.py`."""

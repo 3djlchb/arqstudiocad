@@ -34,6 +34,8 @@
 //! | The area a wide polyline covers, as triangles | [`band`] of [`BandVertex`]es |
 //! | Polygons with holes, their union, intersection and difference | [`Region`] |
 //! | The same with curved edges: arcs, and a plane seen on a cylinder or a cone | [`CurvedRegion`] of [`Trim`]s |
+//! | The strokes of a hatch pattern inside its boundary | [`pattern_strokes`] of [`PatternLine`]s |
+//! | The area a hatch fills, as triangles, and which points it holds | [`HatchArea`] → [`FilledArea`] |
 //! | Object-snap points | [`snap`] |
 //! | Errors | [`GeometryError`] |
 //!
@@ -83,6 +85,8 @@ mod ellipse;
 mod error;
 mod fillet;
 mod geometry;
+mod hatch;
+mod hatch_area;
 mod intersect;
 mod intersect_spline;
 mod join;
@@ -128,6 +132,8 @@ pub use ellipse::{Ellipse, MAX_ROTATION};
 pub use error::{GeometryError, GeometryResult};
 pub use fillet::{Corner, chamfer, chamfer_second_distance, fillet};
 pub use geometry::{Geometry2, GeometryKind};
+pub use hatch::{Islands, MOST_TILES, PatternLine, PatternStroke, pattern_strokes};
+pub use hatch_area::{FilledArea, HatchArea, HatchPattern};
 pub use intersect::{Intersections, intersect};
 pub use join::{
     Chain, JoinPath, chain_paths, join_arcs, join_elliptical_arcs, join_groups, join_lines,

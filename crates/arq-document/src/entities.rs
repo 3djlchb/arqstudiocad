@@ -127,6 +127,8 @@ impl Document {
                 self.drawing(id)
                     .unwrap_or_default()
                     .into_iter()
+                    // The areas of a hatch are not outlined: its edges are.
+                    .filter(|item| !matches!(item.shape, Shape::Fill(_) | Shape::Pattern(_)))
                     .map(|item| {
                         Ok(match item.shape {
                             Shape::Line(l) => Shape::Line(t.apply_line(l)?),
@@ -152,6 +154,8 @@ impl Document {
                             Shape::Triangle(points) => {
                                 Shape::Triangle(points.map(|p| t.apply_point(p)))
                             }
+                            Shape::Edge(ref curve) => Shape::Edge(t.apply(curve)?),
+                            Shape::Fill(_) | Shape::Pattern(_) => item.shape,
                         })
                     })
                     .collect()
@@ -1373,7 +1377,10 @@ impl Document {
         let copy = self.clone_entity(id, Handle::NULL)?;
         match self.cad().get_entity(handle(copy)) {
             Some(EntityType::Dimension(_)) => self.own_dimension_copy(copy)?,
-            Some(EntityType::Table(_)) => self.own_table_copy(copy)?,
+            Some(EntityType::Table(_)) => {
+                self.own_table_copy(copy)?;
+                self.copy_block_table(id, copy);
+            }
             _ => {}
         }
         Ok(copy)

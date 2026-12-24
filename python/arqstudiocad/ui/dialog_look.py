@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLayout,
+    QPushButton,
     QStyle,
     QStyleOptionButton,
     QStyleOptionSpinBox,
@@ -100,6 +101,7 @@ QComboBox {{
 }}
 QComboBox::drop-down {{ border: none; width: 22px; }}
 QComboBox:hover, QComboBox:focus {{ border-color: {chosen}; }}
+QComboBox:disabled {{ color: {faint}; }}
 QLineEdit {{
     background: {base}; color: {text}; border: 1px solid {line}; padding: 3px 7px;
 }}
@@ -107,11 +109,12 @@ QLineEdit:focus {{ border-color: {chosen}; }}
 QAbstractSpinBox QLineEdit {{ background: transparent; border: none; padding: 0; }}
 QAbstractSpinBox QLineEdit:disabled {{ color: {faint}; }}
 QCheckBox, QRadioButton {{ spacing: 6px; }}
-QCheckBox::indicator, QRadioButton::indicator {{
+QCheckBox::indicator, QRadioButton::indicator, QListWidget::indicator {{
     width: 11px; height: 11px; background: {base}; border: 1px solid {muted};
 }}
 QRadioButton::indicator {{ border-radius: 6px; }}
-QCheckBox::indicator:checked, QRadioButton::indicator:checked {{
+QCheckBox::indicator:checked, QRadioButton::indicator:checked,
+QListWidget::indicator:checked {{
     background: {chosen}; border-color: {muted};
 }}
 QCheckBox:focus, QRadioButton:focus {{ color: {accent(palette).name()}; }}
@@ -119,6 +122,7 @@ QPushButton {{
     background: {button}; color: {text}; border: 1px solid {line};
     padding: 6px 16px; min-width: 48px;
 }}
+QPushButton:checked {{ border-color: {accent(palette).name()}; }}
 QPushButton:default {{ border-color: {accent(palette).name()}; }}
 QPushButton:hover, QPushButton:focus {{ border-color: {chosen}; }}
 QPushButton:pressed {{ background: {chosen}; }}
@@ -324,6 +328,16 @@ def align(dialog: QWidget, widest: Callable[[QWidget], int] | None = None) -> No
     for number in dialog.findChildren(NumberField):
         number.setFixedWidth(NUMBER)
         number.setFixedHeight(max(24, number.fontMetrics().height() + 9))
+
+
+def small(button: QPushButton, width: int, height: int) -> None:
+    """Makes ``button`` that size: the sheet's are as wide as a word."""
+    # Within its border, and in the sheet, which goes over any other size.
+    wide, high = width - 2, height - 2
+    button.setStyleSheet(
+        f"QPushButton {{ padding: 0; min-width: {wide}px; max-width: {wide}px;"
+        f" min-height: {high}px; max-height: {high}px; }}"
+    )
 
 
 def capital_height(font: QFont) -> float:

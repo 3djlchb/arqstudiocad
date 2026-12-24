@@ -683,7 +683,7 @@ def test_ok_opens_the_lists_as_chosen_and_keeps_it(
     answer = {KEY: ListSettings(rows=12)}
 
     def ask(*args: object, **_named: object) -> Choices:
-        asked.append(args[-2:])
+        asked.append(args[-3:-1])
         discipline = args[1]
         return Choices(default_order(discipline), {}, lists=answer)  # type: ignore[arg-type]
 
@@ -710,7 +710,7 @@ def test_the_tab_comes_after_toolbars(qtbot: QtBot) -> None:
     )
     qtbot.addWidget(dialog)
     titles = [dialog.pages.tabText(index) for index in range(dialog.pages.count())]
-    assert titles == ["Ribbon Tabs", "Command Aliases", "Toolbars", "Predefined Lists"]
+    assert titles[:4] == ["Ribbon Tabs", "Command Aliases", "Toolbars", "Predefined Lists"]
     assert dialog.pages.currentIndex() == 3
     assert dialog.choices().lists == {KEY: ListSettings(rows=8)}
 

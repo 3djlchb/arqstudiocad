@@ -168,8 +168,8 @@ pub(crate) fn placement(cad: &CadDocument, table: &Table, record: &BlockRecord) 
 
 /// What `table`, stored with no block, draws, made by ours (ADR 0069 D2),
 /// and what takes it to where the table is; None when ours cannot.
-pub(crate) fn made_parts(cad: &CadDocument, table: &Table) -> Option<(Vec<EntityType>, Transform)> {
-    let parts = crate::table_block::generate(cad, table)?;
+pub(crate) fn made_parts(doc: &Document, table: &Table) -> Option<(Vec<EntityType>, Transform)> {
+    let parts = crate::table_block::generate(doc.cad(), table, &|h| doc.block_box(h))?;
     Some((parts, Frame::of(table).placement()))
 }
 
@@ -288,7 +288,7 @@ fn plan_similarity(t: &Transform) -> Option<(Transform2, f64)> {
 }
 
 impl Document {
-    fn table(&self, id: EntityId) -> DocumentResult<&Table> {
+    pub(crate) fn table(&self, id: EntityId) -> DocumentResult<&Table> {
         match self.cad().get_entity(handle(id)) {
             Some(EntityType::Table(table)) => Ok(table),
             Some(e) => Err(DocumentError::NotEditable {
@@ -324,6 +324,7 @@ impl Document {
         if let Some(EntityType::Table(table)) = self.cad_mut().get_entity_mut(handle(id)) {
             **table = carried;
         }
+        self.scale_block_table(id, t.scale_factor());
         Ok(())
     }
 
@@ -463,7 +464,7 @@ impl Document {
                     .collect(),
                 placement(self.cad(), table, record),
             ),
-            None => made_parts(self.cad(), table).unwrap_or_else(|| {
+            None => made_parts(self, table).unwrap_or_else(|| {
                 (
                     EntityType::Table(Box::new(table.clone())).explode(),
                     Transform::identity(),

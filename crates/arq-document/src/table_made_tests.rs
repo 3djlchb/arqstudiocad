@@ -545,8 +545,16 @@ fn a_table_made_here_is_saved_in_every_version_and_reads_back() {
                 }
             }
             // Made again from what was read, the block is the same.
-            assert_eq!(undrawable(b), None, "{what}");
-            let count = generate(read.cad(), b).unwrap().len();
+            if (version, name) == (DxfVersion::AC1015, "table.dwg") {
+                // The codec saves no table styles in a DWG 2000: its block
+                // stays as it is.
+                let hold = undrawable(read.cad(), b);
+                assert_eq!(hold, Some(TableHold::Styleless));
+                assert_eq!(block_len(&doc, id), block_len(&read, id), "{what}");
+                continue;
+            }
+            assert_eq!(undrawable(read.cad(), b), None, "{what}");
+            let count = generate(read.cad(), b, &|_| None).unwrap().len();
             assert_eq!(count, block_len(&read, id), "{what}");
             assert_eq!(block_len(&doc, id), block_len(&read, id), "{what}");
         }
@@ -625,4 +633,36 @@ fn an_old_table_whose_style_has_no_title_may_have_one() {
         let again = Document::open(&path).unwrap();
         assert_eq!(own(&again), own(&read), "{name}");
     }
+}
+
+#[test]
+fn a_hatch_in_a_preview_is_what_it_draws() {
+    let p = |x: f64, y: f64| Point2::new(x, y).unwrap();
+    let square = [(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)];
+    let area = |side: f64| {
+        let corners = square.map(|(x, y)| (p(x * side, y * side), 0.0));
+        arq_geometry::HatchArea::new(vec![corners.into()], arq_geometry::Islands::Normal).unwrap()
+    };
+    let lines = |apart: f64| {
+        let line = arq_geometry::PatternLine::new(0.0, p(0.0, 0.5), 0.0, apart, vec![]).unwrap();
+        vec![line]
+    };
+    let pattern = |side: f64, apart: f64| {
+        let (area, lines) = (area(side), lines(apart));
+        Shape::Pattern(std::sync::Arc::new(arq_geometry::HatchPattern {
+            area,
+            lines,
+        }))
+    };
+    let solid = strokes(&Shape::Fill(std::sync::Arc::new(area(1.0))));
+    assert_eq!(solid.len(), 4);
+    assert_eq!(solid[3], [p(0.0, 4.0), p(0.0, 0.0)]);
+    // Lines at 0.5, 1.5, 2.5 and 3.5.
+    let found = strokes(&pattern(1.0, 1.0));
+    assert_eq!(found.len(), 4);
+    assert_eq!(found[0], [p(0.0, 0.5), p(4.0, 0.5)]);
+    // Too many for a picture that small, and its boundary: nothing.
+    assert!(strokes(&pattern(1.0, 1e-4)).is_empty());
+    let edge = arq_geometry::Line::new(p(0.0, 0.0), p(1.0, 0.0)).unwrap();
+    assert!(strokes(&Shape::Edge(edge.into())).is_empty());
 }

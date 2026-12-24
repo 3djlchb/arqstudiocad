@@ -35,6 +35,7 @@ from arqstudiocad.commands.builtin import _write, builtin_registry
 from arqstudiocad.core import (
     CadApplication,
     CadBlockData,
+    CadBlockTable,
     CadChangeSet,
     CadDocument,
     CadError,
@@ -57,6 +58,7 @@ from arqstudiocad.events import (
     Event,
     EventBus,
 )
+from arqstudiocad.pattern_drafts import PatternDraft
 from arqstudiocad.session import Session
 from arqstudiocad.tables import TableDialogState
 
@@ -239,6 +241,20 @@ class FakeUi:
     ) -> TableDialogState | None:
         return None
 
+    def configure_block_table(
+        self, document: CadDocument, table: int, config: CadBlockTable
+    ) -> CadBlockTable | None:
+        return None
+
+    def choose_row_block(
+        self,
+        document: CadDocument,
+        was: str,
+        taken: Sequence[str],
+        pick: Callable[[str], str],
+    ) -> bool:
+        return False
+
     def write_table_cell(self, document: CadDocument, table: int, row: int, column: int) -> None:
         pass
 
@@ -248,8 +264,13 @@ class FakeUi:
     def edit_currencies(self, document: CadDocument) -> CurrencyRegister | None:
         return None
 
-    def edit_block_data(self, document: CadDocument, name: str) -> CadBlockData | None:
+    def edit_block_data(
+        self, document: CadDocument, name: str, field: str = ""
+    ) -> CadBlockData | None:
         return None
+
+    def ask_add_to_lists(self, values: Sequence[tuple[str, str]]) -> bool:
+        return False
 
     def ask_clear_block_data(self, name: str) -> bool:
         return False
@@ -283,6 +304,10 @@ class FakeUi:
         self, document: CadDocument, report: Callable[[CadChangeSet], object]
     ) -> bool:
         self.asked.append("dimension styles")
+        return True
+
+    def show_hatch_patterns(self, draft: PatternDraft | None = None) -> PatternDraft | bool:
+        self.asked.append("hatch patterns")
         return True
 
     def show_options(self) -> bool:
@@ -861,6 +886,16 @@ def test_linetype_opens_the_manager_for_the_active_document() -> None:
     h = harness(ui)
     h.run("NEW", "LT")
     assert ui.asked == ["linetype manager"] and h.of(CommandCancelled) == []
+
+
+def test_hatchpatterns_opens_the_manager_with_or_without_a_drawing() -> None:
+    ui = FakeUi()
+    h = harness(ui)
+    h.run("HATCHPATTERNS", "HPT")
+    assert ui.asked == ["hatch patterns"] * 2 and h.of(CommandCancelled) == []
+    h = harness()
+    h.run("HATCHPATTERNS")
+    assert h.of(CommandCancelled)[-1].name == "HATCHPATTERNS"
 
 
 def test_layer_without_a_panel_or_a_drawing() -> None:

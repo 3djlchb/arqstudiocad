@@ -289,13 +289,12 @@ fn check_file(path: PathBuf, dir: &Path) -> Result<String, Vec<String>> {
 fn drawn_points(doc: &Document, id: EntityId) -> Vec<Point2> {
     let mut points = Vec::new();
     for item in doc.drawing(id).unwrap_or_default() {
-        let g: arq_geometry::Geometry2 = match item.shape {
-            Shape::Line(l) => l.into(),
-            Shape::Arc(a) => a.into(),
-            Shape::Circle(c) => {
+        let g = match item.shape.curve() {
+            Some(arq_geometry::Geometry2::Circle(c)) => {
                 points.push(c.center());
                 continue;
             }
+            Some(g @ (arq_geometry::Geometry2::Line(_) | arq_geometry::Geometry2::Arc(_))) => g,
             _ => continue,
         };
         points.extend([0.0, 0.25, 0.5, 0.75, 1.0].map(|t| g.point_at(t)));
@@ -385,7 +384,9 @@ const DRAWN_WHOLE: [&str; 13] = [
 ];
 
 fn drawing_coverage(doc: &Document) -> (String, Vec<String>) {
-    let mut shapes = [0usize; 9]; // line, circle, arc, point, text, placeholder, fill, ellipse, spline
+    // line, circle, arc, point, text, placeholder, fill, ellipse, spline,
+    // hatch edge, solid hatch, pattern
+    let mut shapes = [0usize; 12];
     let mut placeholder_kinds: Vec<&str> = Vec::new();
     let mut problems = Vec::new();
     for (id, items) in doc.drawing_all() {
@@ -417,6 +418,10 @@ fn drawing_coverage(doc: &Document) -> (String, Vec<String>) {
                 // An ellipse in the plan (ADR 0040).
                 Shape::Ellipse(_) => 7,
                 Shape::Spline(_) => 8,
+                // A hatch: its boundary, not drawn, and its area (ADR 0070).
+                Shape::Edge(_) => 9,
+                Shape::Fill(_) => 10,
+                Shape::Pattern(_) => 11,
             };
             shapes[slot] += 1;
             if matches!(item.color, Color::ByLayer | Color::ByBlock | Color::None) {
@@ -428,7 +433,20 @@ fn drawing_coverage(doc: &Document) -> (String, Vec<String>) {
             problems.push(format!("entity {id} ({}) draws nothing", entity.kind()));
         }
     }
-    let [l, c, a, pt, t, ph, fills, ellipses, splines] = shapes;
+    let [
+        l,
+        c,
+        a,
+        pt,
+        t,
+        ph,
+        fills,
+        ellipses,
+        splines,
+        edges,
+        solids,
+        patterns,
+    ] = shapes;
     let mut line = format!(
         "draws {} shapes: {l} lines, {c} circles, {a} arcs, {pt} points, {t} texts, {ph} placeholders",
         l + c + a + pt + t + ph
@@ -441,6 +459,12 @@ fn drawing_coverage(doc: &Document) -> (String, Vec<String>) {
     }
     if splines > 0 {
         let _ = write!(line, ", and {splines} splines");
+    }
+    if edges > 0 {
+        let _ = write!(
+            line,
+            ", and {solids} solid and {patterns} patterned hatches of {edges} edges"
+        );
     }
     if !placeholder_kinds.is_empty() {
         let _ = write!(line, " ({})", placeholder_kinds.join(", "));

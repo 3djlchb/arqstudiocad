@@ -31,7 +31,7 @@ from arqstudiocad.commands import BlockDefinitionState, BlockDialogAction, Block
 from arqstudiocad.core import CadBlockData, CadDocument
 from arqstudiocad.i18n import tr
 from arqstudiocad.ui.app_style import Dropdown
-from arqstudiocad.ui.block_data_dialog import BlockDataFields
+from arqstudiocad.ui.block_data_dialog import BlockDataFields, ListsOpener
 from arqstudiocad.ui.blocks_panel import units_name
 from arqstudiocad.ui.number_format import with_cad_numbers
 
@@ -53,6 +53,7 @@ class BlockDefinitionDialog(QDialog):
         state: BlockDefinitionState,
         objects: BlockObjectsChoice = "convert",
         parent: QWidget | None = None,
+        open_lists: ListsOpener | None = None,
     ) -> None:
         super().__init__(parent)
         self.setObjectName("block_definition_dialog")
@@ -134,7 +135,14 @@ class BlockDefinitionDialog(QDialog):
         # Budget data (ADR 0027 step 4b): optional, folded unless it holds
         # something or was unfolded before the dialog closed to pick.
         self._data = state.data
-        self.data_fields = BlockDataFields(document, state.data, with_code=False)
+        self.data_fields = BlockDataFields(
+            document,
+            state.data,
+            lambda: held_data(document, self._existing()),
+            with_code=False,
+            empty_keeps=True,
+            open_lists=open_lists,
+        )
         self.code = self.data_fields.code
         self.data_fields.changed.connect(self._check)
         self.edit_currencies = QPushButton(tr("Currencies…"))
@@ -305,10 +313,11 @@ def define_block(
     state: BlockDefinitionState,
     objects: BlockObjectsChoice = "convert",
     parent: QWidget | None = None,
+    open_lists: ListsOpener | None = None,
 ) -> tuple[BlockDialogAction, BlockDefinitionState] | None:
     """Shows the dialog; why it closed and what it held, or None if it was
     cancelled."""
-    dialog = BlockDefinitionDialog(document, state, objects, parent)
+    dialog = BlockDefinitionDialog(document, state, objects, parent, open_lists)
     if dialog.exec() != QDialog.DialogCode.Accepted:
         return None
     return dialog.action, dialog.state()

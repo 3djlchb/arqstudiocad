@@ -1,17 +1,19 @@
 """The Insert Table dialog (TABLE, ADR 0069 D3, delivery 3b), as AutoCAD's:
 the table style, the insertion by a point or a window, the columns and rows
 with their sizes, and each row's cell style. With a window, one of each pair
-is given and the window decides the other, Auto.
+is given and the window decides the other, Auto. Or a table made from the
+drawing's blocks, by a template (D9): it has its own columns and rows.
 
 At its right the table as it will be, in proportion and drawn by the core's
 generator, follows each change (the maintainer's choice, 2026-12-23;
 AutoCAD's shows only the style). It looks as its approved mockup, the canvas
-board "Tabla-insertar" (``dialog_look``). What comes with later deliveries
-is not shown."""
+board "Tabla-insertar" (``dialog_look``). A gear beside "From the blocks"
+opens Configure Block Table. What comes with later deliveries is not
+shown."""
 
 from dataclasses import replace
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -20,13 +22,15 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QPushButton,
     QRadioButton,
     QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
 
-from arqstudiocad.core import CadDocument, CadError
+from arqstudiocad.block_table_setup import OwnTemplates
+from arqstudiocad.core import CadBlockTable, CadDocument, CadError
 from arqstudiocad.i18n import tr
 from arqstudiocad.tables import (
     MOST_CELLS,
@@ -36,9 +40,25 @@ from arqstudiocad.tables import (
     RowKinds,
     TableDialogState,
 )
-from arqstudiocad.ui.dialog_look import Check, Choice, Fieldset, NumberField, accent, dialog_sheet
+from arqstudiocad.ui.block_table_dialog import (
+    OWN,
+    configure_block_table,
+    fill_templates,
+    template_config,
+)
+from arqstudiocad.ui.command_icons import group_settings_icon
+from arqstudiocad.ui.dialog_look import (
+    Check,
+    Choice,
+    Fieldset,
+    NumberField,
+    accent,
+    dialog_sheet,
+    small,
+)
 from arqstudiocad.ui.number_format import format_number, parse_number
 from arqstudiocad.ui.table_preview import TablePreview
+from arqstudiocad.ui.theme import Theme
 
 #: Widths in pixels: the style and insertion column at least, the columns
 #: and rows one at least, a number, its unit, a cell style.
@@ -132,13 +152,18 @@ class InsertTableDialog(QDialog):
     """TABLE's dialog over ``document``, filled from ``state``."""
 
     def __init__(
-        self, document: CadDocument, state: TableDialogState, parent: QWidget | None = None
+        self,
+        document: CadDocument,
+        state: TableDialogState,
+        parent: QWidget | None = None,
+        own: OwnTemplates | None = None,
     ) -> None:
         super().__init__(parent)
         self.setObjectName("insert_table_dialog")
         self.setWindowTitle(tr("Insert Table"))
         self.setStyleSheet(dialog_sheet(self.palette(), self.fontMetrics().height()))
         self._document = document
+        self._own = own if own is not None else OwnTemplates()
         # What the preview shows: the fields' values, the last good one of
         # a field that cannot be what it says.
         self._state = state
@@ -146,7 +171,7 @@ class InsertTableDialog(QDialog):
         columns = QHBoxLayout()
         columns.setSpacing(10)
         for boxes, least in (
-            ((self._style_box(), self._insertion_box()), LEFT),
+            ((self._style_box(), self._source_box(), self._insertion_box()), LEFT),
             ((self._sizes_box(), self._kinds_box()), MIDDLE),
         ):
             column = QVBoxLayout()
@@ -179,8 +204,11 @@ class InsertTableDialog(QDialog):
         layout.addLayout(columns, 1)
         layout.addLayout(foot)
         self._changed()
-        self.columns.field.setFocus()
-        self.columns.field.selectAll()
+        if state.from_blocks:
+            self.template.setFocus()
+        else:
+            self.columns.field.setFocus()
+            self.columns.field.selectAll()
 
     # Its groups.
 
@@ -197,8 +225,49 @@ class InsertTableDialog(QDialog):
         box.add(self.style_list)
         return box
 
+    def _source_box(self) -> Fieldset:
+        box = Fieldset(tr("Insert options"), self)
+        self.empty = QRadioButton(tr("Start from an empty table"), box)
+        self.from_blocks = QRadioButton(tr("From the blocks"), box)
+        self.from_blocks.setToolTip(
+            tr(
+                "A row for each block placed in model space, with its picture, its "
+                "data and its quantity. It follows them as they change."
+            )
+        )
+        self._source = self._pair(self.empty, self.from_blocks, not self._state.from_blocks)
+        self.configure = QPushButton(box)
+        theme: Theme = "dark" if self.palette().window().color().lightness() < 128 else "light"
+        self.configure.setIcon(group_settings_icon(theme))
+        self.configure.setIconSize(QSize(16, 16))
+        self.configure.setObjectName("configure_block_table")
+        small(self.configure, 30, 26)
+        self.configure.setAutoDefault(False)
+        self.configure.setAccessibleName(tr("Configure Block Table"))
+        self.configure.setToolTip(tr("Configure Block Table: fields, rows and pictures"))
+        self.configure.clicked.connect(self._configure)
+        box.line(self.empty)
+        line = QHBoxLayout()
+        line.setSpacing(6)
+        line.addWidget(self.from_blocks, 1)
+        line.addWidget(self.configure)
+        box.add(line)
+        self.template = Choice("table.template", box)
+        self.template.setAccessibleName(tr("Template"))
+        fill_templates(self.template, self._own, self._state.template)
+        self.template.activated.connect(lambda _index: self._pick_template())
+        self.template_label = QLabel(tr("{name}:", name=tr("Template")), box)
+        self.template_label.setBuddy(self.template)
+        row = QHBoxLayout()
+        row.setContentsMargins(23, 0, 0, 0)
+        row.setSpacing(8)
+        row.addWidget(self.template_label)
+        row.addWidget(self.template, 1)
+        box.add(row)
+        return box
+
     def _insertion_box(self) -> Fieldset:
-        box = Fieldset(tr("Insertion behavior"), self)
+        box = self.insertion_box = Fieldset(tr("Insertion behavior"), self)
         self.by_point = QRadioButton(tr("Specify an insertion point"), box)
         self.by_window = QRadioButton(tr("Specify a window"), box)
         self._insertion = self._pair(self.by_point, self.by_window, not self._state.window)
@@ -207,7 +276,7 @@ class InsertTableDialog(QDialog):
         return box
 
     def _sizes_box(self) -> Fieldset:
-        box = Fieldset(tr("Columns and rows"), self)
+        box = self.sizes_box = Fieldset(tr("Columns and rows"), self)
         self.columns = SizeRow(box, tr("Columns"), CountField(MOST_COLUMNS, box))
         self.width_row = SizeRow(
             box, tr("Column width"), NumberField(zero=False, parent=box), short=tr("Width")
@@ -229,7 +298,7 @@ class InsertTableDialog(QDialog):
         return box
 
     def _kinds_box(self) -> Fieldset:
-        box = Fieldset(tr("Cell styles"), self)
+        box = self.kinds_box = Fieldset(tr("Cell styles"), self)
         self.kinds: list[Choice] = []
         names = (tr("First row:"), tr("Second row:"), tr("All other rows:"))
         for name, kind in zip(names, self._state.row_kinds, strict=True):
@@ -295,6 +364,30 @@ class InsertTableDialog(QDialog):
             choice.setCurrentIndex(choice.findData(kind))
         self._changed()
 
+    def _pick_template(self) -> None:
+        """A template chosen starts as it is."""
+        self._state = replace(self._state, config=None)
+        self._changed()
+
+    def _config(self) -> CadBlockTable:
+        """How the table made from the blocks is made."""
+        state = self._state
+        return state.config or template_config(state.template, self._own)
+
+    def _configure(self) -> None:
+        """The gear: its fields, rows and pictures."""
+        self.from_blocks.setChecked(True)
+        state = self._state
+        made = configure_block_table(
+            self._document, self._config(), self._own, state.template, state.style, parent=self
+        )
+        # The templates saved stay, whatever else was cancelled.
+        chosen = made[1] if made is not None else state.template
+        fill_templates(self.template, self._own, chosen)
+        if made is not None:
+            self._state = replace(state, config=made[0])
+        self._changed()
+
     def _given(self) -> list[SizeRow]:
         """The rows whose number is used: not those left to the window."""
         if not self.by_window.isChecked():
@@ -306,6 +399,11 @@ class InsertTableDialog(QDialog):
         if not hasattr(self, "error"):
             return  # still being made
         old, window = self._state, self.by_window.isChecked()
+        from_blocks = self.from_blocks.isChecked()
+        for widget in (self.template_label, self.template):
+            widget.setVisible(from_blocks)
+        for group in (self.insertion_box, self.sizes_box, self.kinds_box):
+            group.setEnabled(not from_blocks)
         for row in self._size_rows():
             row.show_as(window, row.give.isChecked())
         first, second, others = (choice.currentData() for choice in self.kinds)
@@ -323,7 +421,12 @@ class InsertTableDialog(QDialog):
             fix_columns=self.columns.give.isChecked(),
             fix_rows=self.rows.give.isChecked(),
             preview=self.show_preview.isChecked(),
+            from_blocks=from_blocks,
+            template=self.template.currentData(),
         )
+        if self._state.template.startswith(OWN):
+            # It is the user's: it goes with what it holds.
+            self._state = replace(self._state, config=self._config())
         self.error.clear()
         self._draw()
 
@@ -332,6 +435,9 @@ class InsertTableDialog(QDialog):
         for widget in (self.note, self.preview):
             widget.setVisible(state.preview)
         if not state.preview:
+            return
+        if state.from_blocks:
+            self._draw_blocks()
             return
         try:
             sample = self._document.table_sample(
@@ -358,12 +464,32 @@ class InsertTableDialog(QDialog):
             more = tr("Size: {width} \u00d7 {height} units.", width=width, height=height)
         self.note.setText(f"{size} {more}")
 
+    def _draw_blocks(self) -> None:
+        """The table made from the blocks as it would be now."""
+        state = self._state
+        try:
+            sample = self._document.block_table_sample(self._config(), style=state.style)
+        except CadError as error:
+            self.error.setText(str(error))
+            return
+        self.preview.show_blocks(sample)
+        blocks = len(self._document.block_quantities)
+        if not blocks:
+            self.note.setText(tr("No block is placed in model space yet."))
+            return
+        width, height = (format_number(round(value, 4)) for value in sample[0])
+        size = tr("Size: {width} \u00d7 {height} units.", width=width, height=height)
+        count = tr("1 block.") if blocks == 1 else tr("{count} blocks.", count=blocks)
+        self.note.setText(f"{count} {size}")
+
     def state(self) -> TableDialogState:
         """What the dialog holds now."""
         return self._state
 
     def problem(self) -> tuple[str, SizeRow] | None:
         """What stops it from being accepted, and the field it is in."""
+        if self._state.from_blocks:
+            return None  # it uses none of them
         for row in self._given():
             if row.value() is None:
                 return row.error(), row
@@ -383,10 +509,14 @@ class InsertTableDialog(QDialog):
 
 
 def insert_table(
-    document: CadDocument, state: TableDialogState, parent: QWidget | None = None
+    document: CadDocument,
+    state: TableDialogState,
+    parent: QWidget | None = None,
+    own: OwnTemplates | None = None,
 ) -> TableDialogState | None:
-    """Shows the dialog; what it held on OK, or None if it was cancelled."""
-    dialog = InsertTableDialog(document, state, parent)
+    """Shows the dialog, with the user's ``own`` templates; what it held on
+    OK, or None if it was cancelled."""
+    dialog = InsertTableDialog(document, state, parent, own)
     if dialog.exec() != QDialog.DialogCode.Accepted:
         return None
     return dialog.state()

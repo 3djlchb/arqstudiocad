@@ -14,9 +14,28 @@ __version__: str
 
 type _LinetypeComplex = tuple[int, str, str, str, float, float, str, float, float]
 type _LinetypeDefinition = tuple[str, str, list[float], list[_LinetypeComplex]]
+type _PatternLine = tuple[float, tuple[float, float], float, float, list[float]]
+type _Pattern = tuple[str, str, list[str], list[_PatternLine]]
+type _Segment = tuple[tuple[float, float], tuple[float, float]]
 
 def set_writer(name: str, version: str) -> None: ...
 def text_strokes(text: str) -> list[tuple[tuple[float, float], tuple[float, float]]]: ...
+def parse_pattern_file(contents: str) -> tuple[list[_Pattern], list[tuple[int, str]]]: ...
+def pattern_file_text(patterns: Sequence[_Pattern]) -> str: ...
+def tiled_pattern_line(
+    start: tuple[float, float], end: tuple[float, float], width: float, height: float
+) -> tuple[_PatternLine, float]: ...
+def pattern_strokes(
+    lines: Sequence[_PatternLine],
+    loops: Sequence[Sequence[tuple[float, float, float]]],
+    *,
+    scale: float = 1.0,
+    rotation: float = 0.0,
+    origin: tuple[float, float] | None = None,
+    islands: str = "normal",
+    region: _Segment | None = None,
+    limit: int = 100_000,
+) -> list[_Segment] | None: ...
 def probe_gpu_backend(backend: str) -> tuple[str, str, str, str]: ...
 def list_gpu_adapters(backend: str) -> list[tuple[str, str, int, int]]: ...
 def probe_gpu_adapter(backend: str, index: int) -> tuple[str, str, str, str]: ...
@@ -29,7 +48,10 @@ __all__ = [
     "CadArc",
     "CadBlockData",
     "CadBlockInfo",
+    "CadBlockTable",
     "CadBounds2",
+    "CadCellClip",
+    "CadCellSums",
     "CadChangeSet",
     "CadCircle",
     "CadColor",
@@ -45,7 +67,9 @@ __all__ = [
     "CadIoError",
     "CadLayerInfo",
     "CadLine",
+    "CadListValue",
     "CadMassProperties",
+    "CadNumberFormat",
     "CadRectangle",
     "CadSnap",
     "CadSolidMeasures",
@@ -55,6 +79,7 @@ __all__ = [
     "CadText",
     "CadTextStyle",
     "CadUnits",
+    "CadValueList",
     "CadView",
     "DamagedFileError",
     "DocumentNotFoundError",
@@ -69,10 +94,14 @@ __all__ = [
     "__version__",
     "bench_gpu_shading",
     "list_gpu_adapters",
+    "parse_pattern_file",
+    "pattern_file_text",
+    "pattern_strokes",
     "probe_gpu_adapter",
     "probe_gpu_backend",
     "set_writer",
     "text_strokes",
+    "tiled_pattern_line",
 ]
 
 # Public versions of these two live in arqstudiocad.core.
@@ -92,6 +121,15 @@ type _PreviewLook = tuple[tuple[int, int, int], str, str]
 #: The cell style of a table's row.
 type _RowKind = Literal["title", "header", "data"]
 type _RowKinds = tuple[_RowKind, _RowKind, _RowKind]
+#: The borders of a box of a table's cells, and what a cell's number counts.
+type _CellBorders = Literal["all", "outer", "inner", "top", "bottom", "none", "style"]
+type _NumberKind = Literal["number", "currency", "percent", "distance", "area", "volume"]
+type _BlockRowKind = Literal["title", "header", "heading", "block", "sum", "own"]
+type _BlockGrouping = Literal[
+    "subcategories", "category", "subcategory", "material", "supplier", "none"
+]
+type _BlockOrder = Literal["type", "code", "quantity", "cost", "hand"]
+type _Costless = Literal["apart", "with", "out"]
 #: Left, bottom, right, top.
 type _Box = tuple[float, float, float, float]
 #: A dimension style's variable, by AutoCAD's name ("DIMTXT": 2.5).
@@ -145,6 +183,8 @@ class CadColor:
     def from_index(index: int) -> CadColor: ...
     @staticmethod
     def from_rgb(r: int, g: int, b: int) -> CadColor: ...
+    @staticmethod
+    def none() -> CadColor: ...
     @property
     def kind(self) -> Literal["bylayer", "byblock", "index", "rgb", "none"]: ...
     @property
@@ -682,6 +722,13 @@ class CadDocument:
     def blocks_data(self) -> dict[str, CadBlockData]: ...
     def set_block_data(self, name: str, data: CadBlockData) -> CadChangeSet: ...
     @property
+    def value_lists(self) -> list[CadValueList]: ...
+    def set_value_lists(
+        self,
+        lists: Sequence[CadValueList],
+        changes: Sequence[tuple[str, str, str]] = ...,
+    ) -> CadChangeSet: ...
+    @property
     def currencies(self) -> tuple[list[CadCurrency], str]: ...
     @property
     def currency_uses(self) -> dict[str, int]: ...
@@ -806,6 +853,12 @@ class CadDocument:
     def check_dimension_grip(self, entity_id: int, index: int, point: _PointLike) -> None: ...
     def dimension(self, entity_id: int) -> CadDimension | None: ...
     def dimension_styles(self) -> list[str]: ...
+    def hatch_patterns(self) -> list[tuple[_Pattern, int]]: ...
+    def chords(
+        self, entity_ids: Sequence[int], pieces: int
+    ) -> list[tuple[int, list[tuple[tuple[float, float], tuple[float, float], bool]]]]: ...
+    def millimetres_per_unit(self) -> float: ...
+    def is_metric(self) -> bool: ...
     def dimension_style_summaries(self) -> list[tuple[str, int, bool]]: ...
     def current_dimension_style(self) -> str: ...
     def create_dimension_style(
@@ -1011,6 +1064,98 @@ class CadDocument:
         texts: Sequence[tuple[int, int, str]],
         add_row: bool = False,
     ) -> CadChangeSet: ...
+    def insert_table_rows(
+        self, entity_id: int, row: int, count: int = 1, below: bool = True
+    ) -> CadChangeSet: ...
+    def insert_table_columns(
+        self, entity_id: int, column: int, count: int = 1, right: bool = True
+    ) -> CadChangeSet: ...
+    def delete_table_rows(self, entity_id: int, first: int, last: int) -> CadChangeSet: ...
+    def delete_table_columns(self, entity_id: int, first: int, last: int) -> CadChangeSet: ...
+    def set_table_sizes(
+        self,
+        entity_id: int,
+        columns: Sequence[tuple[int, float]] = ...,
+        rows: Sequence[tuple[int, float]] = ...,
+    ) -> CadChangeSet: ...
+    def even_table(
+        self, entity_id: int, cells: tuple[int, int, int, int], rows: bool = False
+    ) -> CadChangeSet: ...
+    def fit_table(
+        self,
+        entity_id: int,
+        cells: tuple[int, int, int, int],
+        columns: bool = True,
+        rows: bool = True,
+    ) -> CadChangeSet: ...
+    def merge_table_cells(
+        self,
+        entity_id: int,
+        cells: tuple[int, int, int, int],
+        how: Literal["all", "rows", "columns"] = "all",
+    ) -> CadChangeSet: ...
+    def unmerge_table_cells(
+        self, entity_id: int, cells: tuple[int, int, int, int]
+    ) -> CadChangeSet: ...
+    def align_table_cells(
+        self,
+        entity_id: int,
+        cells: tuple[int, int, int, int],
+        across: Literal["left", "center", "right"] | None = None,
+        up: Literal["top", "middle", "bottom"] | None = None,
+    ) -> CadChangeSet: ...
+    def set_table_text_height(
+        self, entity_id: int, cells: tuple[int, int, int, int], height: float
+    ) -> CadChangeSet: ...
+    def grow_table_text(
+        self, entity_id: int, cells: tuple[int, int, int, int], up: bool = True
+    ) -> CadChangeSet: ...
+    def set_table_text_color(
+        self, entity_id: int, cells: tuple[int, int, int, int], color: CadColor | None
+    ) -> CadChangeSet: ...
+    def set_table_fill(
+        self, entity_id: int, cells: tuple[int, int, int, int], color: CadColor | None
+    ) -> CadChangeSet: ...
+    def set_table_emphasis(
+        self,
+        entity_id: int,
+        cells: tuple[int, int, int, int],
+        bold: bool | None = None,
+        italic: bool | None = None,
+        underline: bool | None = None,
+    ) -> CadChangeSet: ...
+    def set_table_borders(
+        self, entity_id: int, cells: tuple[int, int, int, int], which: _CellBorders
+    ) -> CadChangeSet: ...
+    def set_table_number_format(
+        self, entity_id: int, cells: tuple[int, int, int, int], format: CadNumberFormat | None
+    ) -> CadChangeSet: ...
+    def change_table_decimals(
+        self, entity_id: int, cells: tuple[int, int, int, int], more: int
+    ) -> CadChangeSet: ...
+    def set_table_thousands(
+        self, entity_id: int, cells: tuple[int, int, int, int], shown: bool
+    ) -> CadChangeSet: ...
+    def clear_table_format(
+        self, entity_id: int, cells: tuple[int, int, int, int]
+    ) -> CadChangeSet: ...
+    def copy_table_cells(self, entity_id: int, cells: tuple[int, int, int, int]) -> CadCellClip: ...
+    def table_sums(self, entity_id: int, cells: tuple[int, int, int, int]) -> CadCellSums: ...
+    def paste_table_cells(
+        self, entity_id: int, cells: tuple[int, int, int, int], clip: CadCellClip
+    ) -> CadChangeSet: ...
+    def fill_table_cells(
+        self,
+        entity_id: int,
+        source: tuple[int, int, int, int],
+        target: tuple[int, int, int, int],
+    ) -> CadChangeSet: ...
+    def paint_table_cells(
+        self, entity_id: int, cells: tuple[int, int, int, int], clip: CadCellClip
+    ) -> CadChangeSet: ...
+    def sort_table_rows(
+        self, entity_id: int, cells: tuple[int, int, int, int], descending: bool = False
+    ) -> CadChangeSet: ...
     def table_sample(
         self,
         columns: int,
@@ -1024,6 +1169,23 @@ class CadDocument:
         list[tuple[_Box, CadColor]],
         list[tuple[_Box, CadColor, int]],
         list[tuple[_RowKind, _Point, int, float, float, CadColor]],
+    ]: ...
+    def add_block_table(
+        self, insertion: _PointLike, config: CadBlockTable, style: str | None = None
+    ) -> tuple[int, CadChangeSet]: ...
+    def block_table(self, entity_id: int) -> CadBlockTable | None: ...
+    def set_block_table(self, entity_id: int, config: CadBlockTable) -> CadChangeSet: ...
+    def tied_cell(self, entity_id: int, row: int, column: int) -> tuple[str | None, str] | None: ...
+    def block_table_sample(
+        self, config: CadBlockTable, style: str | None = None, table: int | None = None
+    ) -> tuple[
+        tuple[float, float],
+        list[tuple[_Box, CadColor]],
+        list[tuple[_Box, CadColor, int]],
+        list[tuple[_RowKind, _Point, int, float, float, CadColor, str]],
+        list[tuple[_Box, CadColor]],
+        list[tuple[float, float]],
+        list[tuple[float, float, _BlockRowKind, str, str]],
     ]: ...
     def create_layer(self, name: str) -> tuple[int, CadChangeSet]: ...
     def rename_layer(self, layer_id: int, name: str) -> CadChangeSet: ...
@@ -1234,6 +1396,123 @@ class CadTableCell:
     def color(self) -> CadColor: ...
     @property
     def alignment(self) -> int: ...
+    @property
+    def shown(self) -> str: ...
+    @property
+    def fill(self) -> CadColor | None: ...
+    @property
+    def bold(self) -> bool: ...
+    @property
+    def italic(self) -> bool: ...
+    @property
+    def underline(self) -> bool: ...
+    @property
+    def number(self) -> CadNumberFormat | None: ...
+    def __eq__(self, value: object, /) -> bool: ...
+    __hash__: ClassVar[None]  # type: ignore[assignment]
+
+@final
+class CadCellClip:
+    @staticmethod
+    def from_text(text: str) -> CadCellClip | None: ...
+    @property
+    def text(self) -> str: ...
+    @property
+    def size(self) -> tuple[int, int]: ...
+    def over(self, cells: tuple[int, int, int, int]) -> tuple[int, int, int, int]: ...
+    def __eq__(self, value: object, /) -> bool: ...
+    __hash__: ClassVar[None]  # type: ignore[assignment]
+
+@final
+class CadCellSums:
+    @property
+    def count(self) -> int: ...
+    @property
+    def numbers(self) -> int: ...
+    @property
+    def sum(self) -> str: ...
+    @property
+    def average(self) -> str: ...
+    def __eq__(self, value: object, /) -> bool: ...
+    __hash__: ClassVar[None]  # type: ignore[assignment]
+
+@final
+class CadNumberFormat:
+    def __new__(
+        cls,
+        kind: _NumberKind = "number",
+        decimals: int = 2,
+        thousands: bool = False,
+        before: str = "",
+        after: str = "",
+    ) -> CadNumberFormat: ...
+    @property
+    def kind(self) -> _NumberKind: ...
+    @property
+    def decimals(self) -> int: ...
+    @property
+    def thousands(self) -> bool: ...
+    @property
+    def before(self) -> str: ...
+    @property
+    def after(self) -> str: ...
+    def __eq__(self, value: object, /) -> bool: ...
+    __hash__: ClassVar[None]  # type: ignore[assignment]
+
+@final
+class CadBlockTable:
+    def __new__(
+        cls,
+        title: str,
+        columns: Sequence[tuple[str, str, float]],
+        *,
+        grouping: _BlockGrouping = "subcategories",
+        order: _BlockOrder = "type",
+        blocks: Sequence[str] = ...,
+        groups: Sequence[str] = ...,
+        headings: bool = True,
+        subtotals: bool = True,
+        total: bool = True,
+        costless: _Costless = "apart",
+        hidden: Sequence[str] = ...,
+        added: Sequence[str] = ...,
+        skipped: Sequence[str] = ...,
+        picture: float = 3.0,
+        turn: int = 0,
+        labels: Mapping[str, str] = ...,
+    ) -> CadBlockTable: ...
+    @property
+    def title(self) -> str: ...
+    @property
+    def columns(self) -> list[tuple[str, str, float]]: ...
+    @property
+    def grouping(self) -> _BlockGrouping: ...
+    @property
+    def order(self) -> _BlockOrder: ...
+    @property
+    def blocks(self) -> list[str]: ...
+    @property
+    def groups(self) -> list[str]: ...
+    @property
+    def headings(self) -> bool: ...
+    @property
+    def subtotals(self) -> bool: ...
+    @property
+    def total(self) -> bool: ...
+    @property
+    def costless(self) -> _Costless: ...
+    @property
+    def hidden(self) -> list[str]: ...
+    @property
+    def added(self) -> list[str]: ...
+    @property
+    def skipped(self) -> list[str]: ...
+    @property
+    def picture(self) -> float: ...
+    @property
+    def turn(self) -> int: ...
+    @property
+    def labels(self) -> dict[str, str]: ...
     def __eq__(self, value: object, /) -> bool: ...
     __hash__: ClassVar[None]  # type: ignore[assignment]
 
@@ -1515,6 +1794,57 @@ class CadCurrency:
     def decimals(self) -> int: ...
     @property
     def is_active(self) -> bool: ...
+    def __eq__(self, value: object, /) -> bool: ...
+    __hash__: ClassVar[None]  # type: ignore[assignment]
+
+@final
+class CadListValue:
+    def __new__(
+        cls, text: str, code: str = "", description: str = "", parent: str = ""
+    ) -> CadListValue: ...
+    @property
+    def text(self) -> str: ...
+    @property
+    def code(self) -> str: ...
+    @property
+    def description(self) -> str: ...
+    @property
+    def parent(self) -> str: ...
+    def __eq__(self, value: object, /) -> bool: ...
+    __hash__: ClassVar[None]  # type: ignore[assignment]
+
+@final
+class CadValueList:
+    def __new__(
+        cls,
+        name: str,
+        values: Sequence[CadListValue],
+        fields: Sequence[str] = ...,
+        others: bool = False,
+        alphabetical: bool = False,
+        required: bool = False,
+        id: str = "",
+        parent: str = "",
+        library: str = "",
+    ) -> CadValueList: ...
+    @property
+    def id(self) -> str: ...
+    @property
+    def name(self) -> str: ...
+    @property
+    def fields(self) -> list[str]: ...
+    @property
+    def others(self) -> bool: ...
+    @property
+    def alphabetical(self) -> bool: ...
+    @property
+    def required(self) -> bool: ...
+    @property
+    def parent(self) -> str: ...
+    @property
+    def library(self) -> str: ...
+    @property
+    def values(self) -> list[CadListValue]: ...
     def __eq__(self, value: object, /) -> bool: ...
     __hash__: ClassVar[None]  # type: ignore[assignment]
 

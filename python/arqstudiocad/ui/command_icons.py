@@ -4,7 +4,7 @@ from functools import cache
 from pathlib import Path
 
 from PySide6.QtCore import QRect, QRectF, QSize, Qt
-from PySide6.QtGui import QCursor, QIcon, QIconEngine, QPainter, QPixmap
+from PySide6.QtGui import QColor, QCursor, QIcon, QIconEngine, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QApplication, QStyleOption
 
@@ -167,6 +167,58 @@ _OTHER_ICONS = {
     "LINETYPE": ("icons_properties", "linetype"),
     "RENAME": ("icons_manage", "rename"),
     "PURGE": ("icons_manage", "purge"),
+}
+#: The Table Editor tab's tools (ADR 0069 D5), drawn in ``icons_tables`` as
+#: its approved mockup's (resources/icons/README.md).
+_TABLE_ICONS = {
+    "table:paste": "paste",
+    "table:cut": "cut",
+    "table:copy": "copy",
+    "table:format_painter": "format-painter",
+    "table:insert": "insert",
+    "table:row_above": "row-above",
+    "table:row_below": "row-below",
+    "table:column_left": "column-left",
+    "table:column_right": "column-right",
+    "table:delete_rows": "remove",
+    "table:delete_columns": "remove-column",
+    "table:even_columns": "even-columns",
+    "table:even_rows": "even-rows",
+    "table:fit": "fit",
+    "table:top": "align-top",
+    "table:middle": "align-middle",
+    "table:bottom": "align-bottom",
+    "table:left": "align-left",
+    "table:center": "align-center",
+    "table:right": "align-right",
+    "table:merge_all": "merge",
+    "table:merge_rows": "merge-rows",
+    "table:merge_columns": "merge-columns",
+    "table:unmerge": "unmerge",
+    "table:grow_text": "text-larger",
+    "table:shrink_text": "text-smaller",
+    "table:text_color": "text-color",
+    "table:fill": "fill",
+    "table:borders_all": "borders-all",
+    "table:borders_outer": "borders-outer",
+    "table:borders_inner": "borders-inner",
+    "table:borders_top": "borders-top",
+    "table:borders_bottom": "borders-bottom",
+    "table:borders_none": "borders-none",
+    "table:borders_style": "borders-style",
+    "table:clear_format": "clear-format",
+    "table:bold": "bold",
+    "table:italic": "italic",
+    "table:underline": "underline",
+    "table:currency": "currency",
+    "table:percent": "percent",
+    "table:thousands": "thousands",
+    "table:more_decimals": "more-decimals",
+    "table:fewer_decimals": "fewer-decimals",
+    "table:sort_up": "sort-up",
+    "table:sort_down": "sort-down",
+    "table:fill_down": "fill-down",
+    "table:close": "close",
 }
 #: -VIEW's preset views (ADR 0030 D5), by view: the drawing's name in
 #: ``icons_view``, a cube with the face seen filled; a face behind the cube
@@ -343,6 +395,59 @@ def other_icon_files(command: str, theme: Theme) -> dict[int, Path]:
     theme_directory = "dark-themes" if theme == "dark" else "clear-themes"
     folder = icons_dir() / folder_name / theme_directory
     return {size: folder / f"{name}-{size}.svg" for size in _DRAW_SIZES}
+
+
+def table_icon_files(tool: str, theme: Theme) -> dict[int, Path]:
+    """The drawings of a tool of the Table Editor tab for ``theme``, by size
+    in pixels; none for one without artwork."""
+    name = _TABLE_ICONS.get(tool)
+    if name is None:
+        return {}
+    theme_directory = "dark-themes" if theme == "dark" else "clear-themes"
+    folder = icons_dir() / "icons_tables" / theme_directory
+    return {size: folder / f"{name}-{size}.svg" for size in _DRAW_SIZES}
+
+
+def table_icon(tool: str, theme: Theme) -> QIcon:
+    """The icon of a tool of the Table Editor tab; empty without artwork."""
+    files = table_icon_files(tool, theme)
+    return QIcon(SizedSvgEngine(files)) if files else QIcon()
+
+
+class _BarEngine(SizedSvgEngine):
+    """A drawing over a bar of a color, that of what it changes."""
+
+    def __init__(self, files: dict[int, Path], color: QColor | None, edge: QColor) -> None:
+        super().__init__(files)
+        self._color, self._edge = color, edge
+        self._barred: dict[int, QPixmap] = {}
+
+    def scaledPixmap(  # noqa: N802 (Qt's name)
+        self, size: QSize, mode: QIcon.Mode, state: QIcon.State, scale: float
+    ) -> QPixmap:
+        plain = super().scaledPixmap(size, mode, state, scale)
+        found = self._barred.get(plain.cacheKey())
+        if found is None:
+            found = QPixmap(plain)
+            painter = QPainter(found)
+            high = max(3, round(size.height() / 4))
+            bar = QRect(0, size.height() - high, size.width() - 1, high - 1)
+            painter.setPen(self._edge)
+            painter.setBrush(Qt.BrushStyle.NoBrush if self._color is None else self._color)
+            painter.drawRect(bar)
+            painter.end()
+            self._barred[plain.cacheKey()] = found
+        return found
+
+    def clone(self) -> QIconEngine:
+        return _BarEngine(self._files, self._color, self._edge)
+
+
+def barred_table_icon(tool: str, theme: Theme, color: QColor | None) -> QIcon:
+    """The icon of a tool of the Table Editor tab that gives a color, with a
+    bar of the one its cells have; an empty bar for none."""
+    edge = QColor("#8A9099") if theme == "dark" else QColor("#7A818B")
+    return QIcon(_BarEngine(table_icon_files(tool, theme), color, edge))
 
 
 def group_settings_icon_file(theme: Theme) -> Path:

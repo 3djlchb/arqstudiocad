@@ -4,10 +4,12 @@
 //! `CadCurrency` are values too, made in Python to be written (ADR 0027).
 
 use arq_core::{
-    BlockData, BlockInfo, CellText, Currency, Entity, EntityId, Layer, MassProperties,
-    MeasureError, SolidMeasures, TableGrid, TextData, Unmeasured,
+    BlockData, BlockInfo, CellClip, CellSums, CellText, Currency, Entity, EntityId, Layer,
+    ListValue, MassProperties, MeasureError, NumberFormat, NumberKind, SolidMeasures, TableGrid,
+    TextData, Unmeasured, ValueList,
 };
 use arq_geometry::{Geometry2, Point3};
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyString;
 
@@ -594,8 +596,8 @@ impl CadTableCell {
         &self.0.text
     }
 
-    /// Why it is not written in: "formatted", "field" or "locked"; None when
-    /// it is.
+    /// Why it is not written in: "formatted", "field", "locked" or "tied" (it
+    /// comes from the drawing's blocks); None when it is.
     #[getter]
     fn hold(&self) -> Option<&'static str> {
         self.0.hold.map(arq_core::CellHold::name)
@@ -620,8 +622,189 @@ impl CadTableCell {
         self.0.alignment
     }
 
+    /// What it shows: `text`, but a number as its format says.
+    #[getter]
+    fn shown(&self) -> &str {
+        &self.0.shown
+    }
+
+    /// The color behind its text; None in most.
+    #[getter]
+    fn fill(&self) -> Option<CadColor> {
+        self.0.fill.map(CadColor)
+    }
+
+    /// Whether all of its text is bold.
+    #[getter]
+    fn bold(&self) -> bool {
+        self.0.emphasis.bold
+    }
+
+    /// Whether all of its text is italic.
+    #[getter]
+    fn italic(&self) -> bool {
+        self.0.emphasis.italic
+    }
+
+    /// Whether all of its text is underlined.
+    #[getter]
+    fn underline(&self) -> bool {
+        self.0.emphasis.underline
+    }
+
+    /// How it shows numbers; None, as they are typed.
+    #[getter]
+    fn number(&self) -> Option<CadNumberFormat> {
+        self.0.number.clone().map(CadNumberFormat)
+    }
+
     fn __repr__(&self) -> String {
         format!("CadTableCell({:?})", self.0.text)
+    }
+}
+
+/// Cells copied from a table, or read from a text, to be pasted in any
+/// drawing (ADR 0069 D5).
+#[pyclass(frozen, eq, skip_from_py_object, module = "arqstudiocad._core")]
+#[derive(Clone, PartialEq)]
+pub struct CadCellClip(pub CellClip);
+
+#[pymethods]
+impl CadCellClip {
+    /// The cells of a text as spreadsheets copy it, with tabs between them
+    /// and a line for each row; None when it has none. They say nothing of
+    /// how they look.
+    #[staticmethod]
+    fn from_text(text: &str) -> Option<Self> {
+        CellClip::from_text(text).map(Self)
+    }
+
+    /// The cells as such a text; a number, as it was typed.
+    #[getter]
+    fn text(&self) -> String {
+        self.0.text()
+    }
+
+    /// How many rows and columns it has.
+    #[getter]
+    fn size(&self) -> (usize, usize) {
+        self.0.size()
+    }
+
+    /// The cells it takes pasted on `cells`: as many times as it fits there
+    /// exactly, down and across, or once from the first one.
+    fn over(&self, cells: [usize; 4]) -> (usize, usize, usize, usize) {
+        self.0.over(cells).into()
+    }
+
+    fn __repr__(&self) -> String {
+        let (rows, columns) = self.0.size();
+        format!("CadCellClip(rows={rows}, columns={columns})")
+    }
+}
+
+/// What a table's cells add up to (ADR 0069 D5).
+#[pyclass(frozen, eq, skip_from_py_object, module = "arqstudiocad._core")]
+#[derive(Clone, PartialEq)]
+pub struct CadCellSums(pub CellSums);
+
+#[pymethods]
+impl CadCellSums {
+    /// How many cells hold something.
+    #[getter]
+    fn count(&self) -> usize {
+        self.0.count
+    }
+
+    /// How many hold a number.
+    #[getter]
+    fn numbers(&self) -> usize {
+        self.0.numbers
+    }
+
+    /// The numbers added up, shown as the first one is; empty with none.
+    #[getter]
+    fn sum(&self) -> &str {
+        &self.0.sum
+    }
+
+    /// Their average, shown so too.
+    #[getter]
+    fn average(&self) -> &str {
+        &self.0.average
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "CadCellSums(count={}, numbers={}, sum={:?}, average={:?})",
+            self.0.count, self.0.numbers, self.0.sum, self.0.average
+        )
+    }
+}
+
+/// How a table's cell shows a number (ADR 0069 D5).
+#[pyclass(frozen, eq, from_py_object, module = "arqstudiocad._core")]
+#[derive(Clone, PartialEq)]
+pub struct CadNumberFormat(pub NumberFormat);
+
+#[pymethods]
+impl CadNumberFormat {
+    /// `kind` is what it counts: "number", "currency", "percent" (0.5 is
+    /// 50 %), "distance", "area" or "volume"; `thousands` puts a comma every
+    /// three figures; `before` and `after` go round it, as "$ " and " m²".
+    #[new]
+    #[pyo3(signature = (kind = "number", decimals = 2, thousands = false, before = "", after = ""))]
+    fn new(kind: &str, decimals: u8, thousands: bool, before: &str, after: &str) -> PyResult<Self> {
+        let found = NumberKind::ALL.into_iter().find(|k| k.name() == kind);
+        Ok(Self(NumberFormat {
+            kind: found.ok_or_else(|| {
+                PyValueError::new_err(format!("there is no number format {kind:?}"))
+            })?,
+            decimals,
+            thousands,
+            before: before.to_owned(),
+            after: after.to_owned(),
+        }))
+    }
+
+    #[getter]
+    fn kind(&self) -> &'static str {
+        self.0.kind.name()
+    }
+
+    #[getter]
+    fn decimals(&self) -> u8 {
+        self.0.decimals
+    }
+
+    #[getter]
+    fn thousands(&self) -> bool {
+        self.0.thousands
+    }
+
+    #[getter]
+    fn before(&self) -> &str {
+        &self.0.before
+    }
+
+    #[getter]
+    fn after(&self) -> &str {
+        &self.0.after
+    }
+
+    fn __repr__(&self) -> String {
+        let NumberFormat {
+            kind,
+            decimals,
+            thousands,
+            before,
+            after,
+        } = &self.0;
+        format!(
+            "CadNumberFormat({:?}, {decimals}, {}, {before:?}, {after:?})",
+            kind.name(),
+            if *thousands { "True" } else { "False" }
+        )
     }
 }
 
@@ -863,6 +1046,155 @@ impl CadCurrency {
     }
 }
 
+/// A value of a list the user makes (ADR 0060 D6).
+#[pyclass(frozen, eq, from_py_object, module = "arqstudiocad._core")]
+#[derive(Clone, PartialEq)]
+pub struct CadListValue(pub ListValue);
+
+#[pymethods]
+impl CadListValue {
+    #[new]
+    #[pyo3(signature = (text, code="", description="", parent=""))]
+    fn new(text: &str, code: &str, description: &str, parent: &str) -> Self {
+        Self(ListValue {
+            text: text.to_owned(),
+            code: code.to_owned(),
+            description: description.to_owned(),
+            parent: parent.to_owned(),
+        })
+    }
+
+    /// The value, as the fields hold it.
+    #[getter]
+    fn text(&self) -> &str {
+        &self.0.text
+    }
+
+    /// Its code; may be empty.
+    #[getter]
+    fn code(&self) -> &str {
+        &self.0.code
+    }
+
+    /// What it is; may be empty.
+    #[getter]
+    fn description(&self) -> &str {
+        &self.0.description
+    }
+
+    /// The value it belongs to, of the list its own depends on; empty for
+    /// one that goes with any.
+    #[getter]
+    fn parent(&self) -> &str {
+        &self.0.parent
+    }
+
+    fn __repr__(&self) -> String {
+        format!("CadListValue({:?})", self.0.text)
+    }
+}
+
+/// A list of values the user makes, which the block data's fields take
+/// theirs from (ADR 0060 D6).
+#[pyclass(frozen, eq, from_py_object, module = "arqstudiocad._core")]
+#[derive(Clone, PartialEq)]
+pub struct CadValueList(pub ValueList);
+
+#[pymethods]
+impl CadValueList {
+    #[new]
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (name, values, fields=vec![], others=false, alphabetical=false, required=false, id="", parent="", library=""))]
+    fn new(
+        name: &str,
+        values: Vec<CadListValue>,
+        fields: Vec<String>,
+        others: bool,
+        alphabetical: bool,
+        required: bool,
+        id: &str,
+        parent: &str,
+        library: &str,
+    ) -> Self {
+        Self(ValueList {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            fields,
+            others,
+            alphabetical,
+            required,
+            parent: parent.to_owned(),
+            library: library.to_owned(),
+            values: values.into_iter().map(|v| v.0).collect(),
+        })
+    }
+
+    /// What tells it apart in its drawing, whatever its name; empty for one
+    /// not in a drawing yet.
+    #[getter]
+    fn id(&self) -> &str {
+        &self.0.id
+    }
+
+    /// Its name.
+    #[getter]
+    fn name(&self) -> &str {
+        &self.0.name
+    }
+
+    /// The block data's fields that use it: `"category"`, `"subcategory"`,
+    /// `"type"`, `"model"`, `"material"`, `"supplier"`.
+    #[getter]
+    fn fields(&self) -> Vec<String> {
+        self.0.fields.clone()
+    }
+
+    /// Whether a field may hold a value that is not in it.
+    #[getter]
+    fn others(&self) -> bool {
+        self.0.others
+    }
+
+    /// Whether the dropdowns show it sorted, and not in its order.
+    #[getter]
+    fn alphabetical(&self) -> bool {
+        self.0.alphabetical
+    }
+
+    /// Whether a field that uses it is not left empty.
+    #[getter]
+    fn required(&self) -> bool {
+        self.0.required
+    }
+
+    /// The name of the list it depends on; empty when on none.
+    #[getter]
+    fn parent(&self) -> &str {
+        &self.0.parent
+    }
+
+    /// What tells the list of the user's library it is a copy of; empty
+    /// for one that is not.
+    #[getter]
+    fn library(&self) -> &str {
+        &self.0.library
+    }
+
+    /// Its values, in order.
+    #[getter]
+    fn values(&self) -> Vec<CadListValue> {
+        self.0.values.iter().cloned().map(CadListValue).collect()
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "CadValueList({:?}, {} values)",
+            self.0.name,
+            self.0.values.len()
+        )
+    }
+}
+
 /// A solid's mass properties, or a selection's together (ADR 0024 step 3):
 /// volume, surface area, centroid and bounds, in model units, and the
 /// inertia MASSPROP reports, with a density of 1.
@@ -1025,10 +1357,15 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<CadSolidMeasures>()?;
     m.add_class::<CadBlockData>()?;
     m.add_class::<CadCurrency>()?;
+    m.add_class::<CadListValue>()?;
+    m.add_class::<CadValueList>()?;
     m.add_class::<CadEntityInfo>()?;
     m.add_class::<CadBlockInfo>()?;
     m.add_class::<CadLayerInfo>()?;
     m.add_class::<CadTableCell>()?;
+    m.add_class::<CadCellClip>()?;
+    m.add_class::<CadCellSums>()?;
+    m.add_class::<CadNumberFormat>()?;
     m.add_class::<CadTableGrid>()?;
     m.add_class::<CadText>()?;
     m.add_class::<CadDimension>()?;
