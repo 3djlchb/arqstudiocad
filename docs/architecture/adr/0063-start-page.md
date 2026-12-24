@@ -53,7 +53,9 @@ the document tab bar stay. Hidden meanwhile:
 - the command window and the status bar.
 
 Going to a drawing's tab brings them back **as they were**: the same
-places, sizes, auto-hide state and ribbon tab. Hiding them is not a layout
+places, sizes, auto-hide state and ribbon tab. The drawing is painted
+once: on X11 the GPU's window waits for its expose event instead of
+painting before it and again for it (2026-12-24). Hiding them is not a layout
 change: the saved layout of the workspace (ADR 0015) is never written from
 the start page's state. Commands that need a drawing are not available on
 Start (the menus show them disabled), as when no drawing is open; the
@@ -115,7 +117,9 @@ browser.
 
 - **Reading.** The page reads each file's preview from the file, in the
   background, so the page shows at once and the pictures follow. They are
-  cached by path, size and modification time.
+  cached by path, size and modification time. They are asked for once the
+  page has been painted (2026-12-24): read while it was being made, they
+  took Python's time from it and the window answered later.
 - **How it is read.** The image is not compressed, at the place the DWG's
   header names, in every version since R13: `dwg_preview.py` reads that
   block alone, without opening the drawing. A reader in the core's API

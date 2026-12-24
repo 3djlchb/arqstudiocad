@@ -61,7 +61,7 @@ from arqstudiocad.snapping import PLAIN_AXES, snap_axes
 from arqstudiocad.tables import TableDialogState
 
 if TYPE_CHECKING:
-    from arqstudiocad.commands.hatch_making import HatchMaking
+    from arqstudiocad.commands.hatch_editing import HatchShown
     from arqstudiocad.hatch_patterns import HatchPattern
     from arqstudiocad.hatch_settings import Filling
     from arqstudiocad.pattern_drafts import PatternDraft
@@ -616,10 +616,11 @@ class UiServices(Protocol):
         a gradient when it closed to hatch with it."""
         ...
 
-    def show_hatching(self, making: "HatchMaking | None") -> bool:
+    def show_hatching(self, making: "HatchShown | None") -> bool:
         """Shows the hatch HATCH is making, on the ribbon's Hatch tab and in
-        the drawing (ADR 0070 D4), until it is given None; False when only
-        the command line shows it."""
+        the drawing (ADR 0070 D4), until it is given None; or those HATCHEDIT
+        changes, while they are selected (D5). False when only the command
+        line shows it."""
         ...
 
     def own_hatch_patterns(self) -> "list[HatchPattern]":

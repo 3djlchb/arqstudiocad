@@ -13,6 +13,10 @@
     "-SOMBREADO",
     "-SB"
   ],
+  "-HATCHEDIT": [
+    "-EDITSOMB",
+    "-EDITSOMBREADO"
+  ],
   "-PURGE": [
     "-LIMPIA"
   ],
@@ -188,6 +192,10 @@
     "SOMBREA",
     "SOMBREADO",
     "SB"
+  ],
+  "HATCHEDIT": [
+    "EDITSOMB",
+    "EDITSOMBREADO"
   ],
   "HATCHPATTERNS": [
     "PATRONES",

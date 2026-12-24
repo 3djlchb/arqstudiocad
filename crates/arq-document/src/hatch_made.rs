@@ -27,7 +27,7 @@ use crate::transparency::{MAX_TRANSPARENCY_PERCENT, Transparency, TransparencySe
 /// under: a DWG has one for the whole hatch only.
 pub(crate) const OWN_DATA: &str = "ARQSTUDIOCAD_HATCH";
 /// The application the origin of a pattern is kept under.
-const HATCH_ORIGIN: &str = "ACAD";
+pub(crate) const HATCH_ORIGIN: &str = "ACAD";
 const BACKGROUND_TRANSPARENCY: &str = "background transparency";
 
 /// What a hatch fills its area with.
@@ -282,13 +282,9 @@ impl Document {
     }
 
     /// The hatch `look` says, still without its area.
-    fn new_hatch(&self, look: &HatchLook) -> DocumentResult<Hatch> {
+    pub(crate) fn new_hatch(&self, look: &HatchLook) -> DocumentResult<Hatch> {
         let mut hatch = Hatch::new();
-        hatch.style = match look.islands {
-            Islands::Normal => HatchStyleType::Normal,
-            Islands::Outer => HatchStyleType::Outer,
-            Islands::Ignore => HatchStyleType::Ignore,
-        };
+        hatch.style = style_of(look.islands);
         match &look.fill {
             HatchFill::Solid => {}
             HatchFill::Pattern {
@@ -382,7 +378,7 @@ impl Document {
     }
 
     /// Registers `app`, whose data an object is about to have.
-    fn register_application(&mut self, app: &str) -> DocumentResult<()> {
+    pub(crate) fn register_application(&mut self, app: &str) -> DocumentResult<()> {
         if self.cad().app_ids.contains(app) {
             return Ok(());
         }
@@ -393,6 +389,15 @@ impl Document {
             .app_ids
             .add(entry)
             .map_err(|e| DocumentError::Codec(e.to_string()))
+    }
+}
+
+/// How a file says which areas inside one another are filled.
+pub(crate) fn style_of(islands: Islands) -> HatchStyleType {
+    match islands {
+        Islands::Normal => HatchStyleType::Normal,
+        Islands::Outer => HatchStyleType::Outer,
+        Islands::Ignore => HatchStyleType::Ignore,
     }
 }
 
@@ -488,7 +493,7 @@ fn background_code(color: Color) -> i32 {
 }
 
 /// `color`, if something can be painted with it.
-fn usable(color: Color) -> DocumentResult<Color> {
+pub(crate) fn usable(color: Color) -> DocumentResult<Color> {
     match color {
         Color::None => Err(DocumentError::InvalidCurrentColor),
         Color::Index(0) => Err(DocumentError::InvalidColorIndex(0)),
@@ -496,7 +501,7 @@ fn usable(color: Color) -> DocumentResult<Color> {
     }
 }
 
-fn codec_transparency(percent: u8) -> DocumentResult<CodecTransparency> {
+pub(crate) fn codec_transparency(percent: u8) -> DocumentResult<CodecTransparency> {
     if percent > MAX_TRANSPARENCY_PERCENT {
         return Err(out_of_range("transparency"));
     }
@@ -514,7 +519,7 @@ fn out_of_range(what: &'static str) -> DocumentError {
     DocumentError::Geometry(GeometryError::OutOfRange { what })
 }
 
-fn vector(p: Point2) -> Vector2 {
+pub(crate) fn vector(p: Point2) -> Vector2 {
     Vector2::new(p.x(), p.y())
 }
 

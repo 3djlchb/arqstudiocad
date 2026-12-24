@@ -11,9 +11,9 @@ use arq_document::{
     AngularDimensionSpec, BlockData, BlockDefinition, BlockObjects, BlockTable, BlockTableSpec,
     BoundaryKind, ChainedDimensionSpec, ChangeSet, ClashChoice, Color, Combined, Currencies,
     DimensionProperty, DimensionSpec, Document, DocumentError, Entity, EntityId, Extruded,
-    FoundArea, HatchLook, LayerId, LinetypeDefinition, MarkWith, MatchSettings, PlanGeometry,
-    PolylineStyle, RadialDimensionSpec, Regions, Revolved, TableEdit, TableSpec, Units,
-    ValueChange, ValueList,
+    FoundArea, HatchLook, HatchParts, LayerId, LinetypeDefinition, MarkWith, MatchSettings,
+    PlanGeometry, PolylineStyle, RadialDimensionSpec, Regions, Revolved, TableEdit, TableSpec,
+    Units, ValueChange, ValueList,
 };
 use arq_geometry::{
     Arc, Chain, Circle, CrossingArea, Ellipse, Geometry2, GeometryError, JoinPath, Line, Point2,
@@ -1164,6 +1164,23 @@ impl CadDocument {
         separate: bool,
     ) -> CadResult<(Vec<EntityId>, ChangeSet)> {
         self.transact("HATCH", |doc| Ok(doc.add_hatches(areas, look, separate)?))
+    }
+
+    /// HATCHEDIT (ADR 0070 D5): gives each hatch the `parts` of its look,
+    /// all in one undo step, or in none when nothing changes. All or none
+    /// are changed.
+    pub fn change_hatches(
+        &mut self,
+        changes: &[(EntityId, HatchLook)],
+        parts: HatchParts,
+    ) -> CadResult<ChangeSet> {
+        let ids: Vec<EntityId> = changes.iter().map(|(id, _)| *id).collect();
+        self.edit_entities("HATCHEDIT", &ids, |doc, entity| {
+            let look = changes.iter().find(|(id, _)| *id == entity.id());
+            let (id, look) = look.expect("one of those asked for");
+            doc.change_hatch(*id, look, parts)?;
+            Ok(())
+        })
     }
 
     /// Sets DELOBJ: whether REGION and EXTRUDE erase the objects they are
