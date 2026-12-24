@@ -4,6 +4,7 @@
 //! ```text
 //! ; a comment
 //! *NAME, description
+//! ; a comment of this pattern
 //! angle, base x, base y, along, across, dash, dash…
 //! ```
 //!
@@ -21,6 +22,9 @@ pub struct PatternDefinition {
     pub name: String,
     /// What the file says of it, possibly nothing.
     pub description: String,
+    /// The comments between its name and its lines, without the `;`: who
+    /// drew it, or what its sizes are. Kept, so that no credit is lost.
+    pub comments: Vec<String>,
     /// Its families of lines, at least one.
     pub lines: Vec<PatternLine>,
 }
@@ -114,6 +118,7 @@ pub fn parse_pattern_file(contents: &str) -> PatternFile {
                 definition: PatternDefinition {
                     name: name.to_owned(),
                     description: description.trim().to_owned(),
+                    comments: Vec::new(),
                     lines: Vec::new(),
                 },
             });
@@ -121,6 +126,12 @@ pub fn parse_pattern_file(contents: &str) -> PatternFile {
         }
         let values = trimmed.split(';').next().unwrap_or("").trim();
         if values.is_empty() {
+            if let (Some(comment), Some(pattern)) = (trimmed.strip_prefix(';'), &mut reading)
+                && pattern.definition.lines.is_empty()
+                && !comment.trim().is_empty()
+            {
+                pattern.definition.comments.push(comment.trim().to_owned());
+            }
             continue;
         }
         let Some(pattern) = &mut reading else {
@@ -193,6 +204,9 @@ pub fn pattern_file_text(patterns: &[PatternDefinition]) -> String {
             let _ = write!(text, ", {description}");
         }
         text.push('\n');
+        for comment in &pattern.comments {
+            let _ = writeln!(text, ";{}", comment.replace(char::is_control, " "));
+        }
         for line in &pattern.lines {
             let base = line.base();
             let head = [

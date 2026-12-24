@@ -17,9 +17,12 @@
 //! | What survives a save (checked by every save) | [`Document::validate_roundtrip`] |
 //! | Data a save would lose (stops it unless accepted) | [`Document::losses_in`] → [`Loss`], [`Document::save_accepting`] |
 //! | Damaged files: recovered or refused | [`Document::recovery`] → [`Recovery`], [`DocumentError::Damaged`] |
+//! | Hatch patterns: `.pat` files, and those a drawing's hatches have | [`parse_pattern_file`], [`Document::hatch_patterns`] → [`DrawingPattern`] |
+//! | HATCH: the area around a point, or those some objects close, and what fills them | [`Document::area_finder`] → [`AreaFinder`], [`Document::areas_of`], [`Document::add_hatches`] → [`HatchLook`] |
 //! | Read entities | [`Document::entity`], [`Document::entities`] → [`Entity`] |
 //! | Pick, window/crossing selection, object snaps | [`Document::pick`], [`Document::select_window`], [`Document::snap`] |
 //! | Plan geometry of LINE, CIRCLE, ARC | [`PlanGeometry`] |
+//! | The colors a drawing uses, counted | [`Document::used_colors`] → [`UsedColor`] |
 //! | Layers | [`Document::layers`] → [`Layer`], [`Document::create_layer`]… |
 //! | Block data and currencies for budgets | [`Document::block_data`] → [`BlockData`], [`Document::currencies`] → [`Currencies`] |
 //! | The user's lists of values, for the block data's fields | [`Document::value_lists`] → [`ValueList`] |
@@ -41,6 +44,7 @@ mod block_table;
 mod block_table_live;
 mod blocks;
 mod boundary;
+mod cell_text;
 mod change;
 mod combining;
 mod current_style;
@@ -59,6 +63,7 @@ mod dimensions;
 mod divide;
 mod document;
 mod drawing;
+mod drawing_patterns;
 mod entities;
 mod entity;
 mod error;
@@ -67,6 +72,9 @@ mod faces;
 mod format;
 mod grid_snap;
 mod grips;
+mod hatch_areas;
+mod hatch_made;
+mod hatch_shapes;
 mod inventory;
 mod kept_view;
 mod layers;
@@ -79,6 +87,7 @@ mod model;
 mod named_views;
 mod ocs;
 mod pattern_file;
+mod pattern_objects;
 mod pick;
 mod point_style;
 mod producer;
@@ -91,13 +100,20 @@ mod revolving;
 mod solid;
 mod table_block;
 mod table_cells;
+mod table_clip;
+mod table_edit;
+mod table_flow;
+mod table_format;
+mod table_lists;
 mod table_made;
+mod table_props;
 mod table_scale;
 mod table_style_verify;
 mod tables;
 #[cfg(test)]
 mod test_dxf;
 mod text_layout;
+mod text_list;
 mod text_styles;
 mod thumbnail;
 mod tiled_viewports;
@@ -105,6 +121,7 @@ mod translate;
 mod transparency;
 mod units;
 mod units_text;
+mod used_colors;
 mod value_lists;
 mod verify;
 mod visual_styles;
@@ -121,6 +138,7 @@ pub use block_table::{
 pub use block_table_live::{BlockTableSpec, TiedCell};
 pub use blocks::{BlockDefinition, BlockInfo, BlockObjects, BlockReferences};
 pub use boundary::BoundaryKind;
+pub use cell_text::{Emphasis, MOST_DECIMALS, NumberFormat, NumberKind};
 pub use change::{Change, ChangeSet};
 pub use combining::{Combination, Combined};
 pub use dependency_graph::{DependencyGraph, DependencyGraphError, DependencyNode};
@@ -135,9 +153,10 @@ pub use dimensions::{AngularDimensionSpec, AngularMeasured, DimensionSpec, Radia
 pub use divide::{MOST_MARKS, MarkWith};
 pub use document::Document;
 pub use drawing::{
-    CIRCLE_SEGMENTS, DrawItem, LineStyle, RunPart, Shape, SpaceConic, SpaceItem, SpacePath,
-    join_run,
+    CIRCLE_SEGMENTS, DrawItem, GradientFill, LineStyle, RunPart, Shape, SpaceConic, SpaceItem,
+    SpacePath, join_run,
 };
+pub use drawing_patterns::DrawingPattern;
 pub use entities::EntityStyle;
 pub use entity::{Color, Entity, EntityId, PlanGeometry, PolylineStyle, TextData};
 pub use error::{DocumentError, DocumentResult};
@@ -146,6 +165,8 @@ pub use faces::{FaceItem, Faces, Shaded};
 pub use format::FileFormat;
 pub use grid_snap::{GridSnap, IsoPlane, MOST_GRID_MAJOR};
 pub use grips::{Grip, GripKind};
+pub use hatch_areas::{AreaFinder, AreaLoop, AreaSearch, FoundArea, LoopKind, distinct_areas};
+pub use hatch_made::{HatchFill, HatchLook};
 pub use inventory::Loss;
 pub use kept_view::KeptView;
 pub use layers::{Layer, LayerId};
@@ -170,8 +191,15 @@ pub use revolving::{Revolved, Unrevolved};
 pub use solid::Untranslated;
 pub use table_block::TableHold;
 pub use table_cells::{CellHold, CellText, TableGrid};
+pub use table_clip::{CellClip, CellSums};
+pub use table_edit::{CellBox, CellSide, MergeHow, TableEdit};
+pub use table_flow::{Fitting, Flow, Over};
+pub use table_format::{CellBorders, CellFormat};
+pub use table_lists::CellList;
 pub use table_made::{RowKind, SampleCell, SampleRow, TableSample, TableSpec, TableWindow};
+pub use table_props::{CellLocks, CellsLook};
 pub use text_layout::text_strokes;
+pub use text_list::{ListItem, TextList};
 pub use text_styles::{MAX_OBLIQUE, STANDARD, TextStyle, WIDTH_FACTOR_RANGE};
 pub use thumbnail::{Thumbnail, ThumbnailFormat};
 pub use tiled_viewports::{TiledViewport, ViewportLayout};
@@ -180,4 +208,5 @@ pub use units::{
     AngleType, LAST_INSERTION_UNITS, LengthType, LightingUnits, MOST_PRECISION, Units,
 };
 pub use units_text::{AngleKind, FULL_DIGITS, Precision};
+pub use used_colors::UsedColor;
 pub use value_lists::{ListValue, ValueChange, ValueList};

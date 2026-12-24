@@ -16,8 +16,12 @@ from arqstudiocad.commands import (
     UnitsDialogAction,
     ViewControl,
 )
+from arqstudiocad.commands.hatch_making import HatchMaking
 from arqstudiocad.core import CadBlockData, CadBlockTable, CadChangeSet, CadDocument, CadUnits
 from arqstudiocad.currencies import CurrencyRegister
+from arqstudiocad.hatch_patterns import HatchPattern
+from arqstudiocad.hatch_settings import Filling
+from arqstudiocad.pattern_drafts import PatternDraft
 from arqstudiocad.tables import TableDialogState
 
 # Where a test puts its own answer for the settings windows: the main window
@@ -349,6 +353,17 @@ class QuietUi:
     def show_dimension_styles(
         self, document: CadDocument, report: Callable[[CadChangeSet], object]
     ) -> bool:
+        return True
+
+    def show_hatching(self, making: HatchMaking | None) -> bool:
+        return False
+
+    def own_hatch_patterns(self) -> list[HatchPattern]:
+        return []
+
+    def show_hatch_patterns(
+        self, draft: PatternDraft | None = None
+    ) -> PatternDraft | Filling | bool:
         return True
 
     def show_options(self) -> bool:

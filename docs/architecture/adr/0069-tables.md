@@ -182,6 +182,13 @@ tables:
   table is drawn, in its block. Our codec (rev f85baa0) reads from a DXF
   that a table says so, but not what; it is worked out from its table
   style when the drawing opens, until the codec reads it.
+- **Its scale and its rotation** (the maintainer's request, 2026-12-24): at a
+  point, TABLE asks them after it, as a block's, 1 and 0 by default, typed
+  beside the cursor or shown with it, also for a table made from the blocks.
+  The whole is one undo step, and Esc leaves no table. A window gives the
+  size, so it asks neither, and `-TABLE` keeps AutoCAD's prompts. A table
+  whose texts or blocks are annotative will not be asked its scale, once
+  there are annotative objects (04.12 to 04.16).
 - **After it is placed,** the title cell opens for writing (D4).
 - **Where the table goes:** the current layer, in the current space, with
   its rows level with the current UCS. One undo step.
@@ -294,6 +301,230 @@ Settled while delivery 4 was made (2026-12-23):
     the start of an item, Tab and Shift+Tab change its level, and Backspace
     takes its mark off.
   - Numbers and formulas take no list.
+
+**Settled in delivery 5a:**
+
+- **What it brings:** the tab with the groups Alignment, Rows and Columns,
+  and Close; selecting by dragging, and by the numbers and the letters; the
+  right-click menu, which configures a table made from the blocks too; and
+  the formula bar. The other groups come with 5b to 5g and with their own
+  deliveries.
+- **The formula bar shares the row of the drawings' tabs,** at their right,
+  under the ribbon. A row of its own would move the drawing under the click
+  that selects a cell, and the second click of a double click would land in
+  another one. A text can go on being written there or in the cell.
+- **The tools are actions of the window, not commands:** they act on the
+  cells selected and ask for nothing. Each is one undo step. What is being
+  written is written first, as a step of its own.
+- **As many rows or columns are put in as are selected.** They take the look
+  of those beside them, never the title's nor the header's.
+- **A column selected by its letter goes under the title** without taking
+  it: emptying or aligning the column leaves the title as it is, and merging
+  it with the title in the selection is refused, saying why.
+- **Merging keeps the first text there is,** with its format, and says so.
+  A locked cell is never emptied by it.
+- **A row is never lower than its text.** One nobody gave a height follows
+  what it holds; Fit to Text makes it so again.
+- **In a table made from the blocks,** deleting a block's row hides the
+  block, and what its configuration decides is refused, naming the window
+  that changes it.
+- **Two icons are new,** merging by rows and by columns, since small lists
+  show icons only (ADR 0067).
+- **Cost,** on the development machine: selecting the first cell and leaving
+  the table takes 13 ms, against 1 ms before, for the tab that comes and
+  goes; from cell to cell, 1 ms. In a table of 2,000 cells a tool takes 50 ms
+  at most, as writing in one does.
+
+**Settled in delivery 5b:**
+
+- **What it brings:** the groups Format and Number. The date waits for the
+  formulas (delivery 7), which make dates of what is typed.
+- **Bold, italic and underline are codes round the whole text,** as MTEXT
+  writes them, since a cell has no property for them. Such a cell is still
+  written in as any other. They are drawn in every MTEXT written so as a
+  whole, not only in tables: bold by more strokes, italic by a lean of 15°.
+  An SHX font has no bold, so it goes to Arial. An empty cell keeps none, and
+  that is said.
+- **A number is kept as it was typed.** The formula bar and the cell being
+  written show that; the drawing shows its format, in AutoCAD's own field
+  format (`%lu2%pr2%th44%ps[$ ,]`). DWG and DXF 2000 and 2004 keep only the
+  text shown.
+- **The thousands and the decimals keep the rest of each cell's format.** One
+  with none takes two decimals with its commas.
+- **Text goes up and down by about a tenth.** A text style with a fixed
+  height decides it, and the field says so.
+- **A border is set on both cells of its line,** and never on a merged cell
+  that goes past the selection.
+- **In a table made from the blocks,** the cells take any look, and keep it
+  as the table follows its blocks. Their numbers' format is the
+  configuration's, so it is refused there, naming the window.
+- **The color panels** have the mockup's 49 colors, what the table style says
+  (Automatic; Fill of the table style), No fill, and More colors, which opens
+  the application's own picker.
+- **2D SOLIDs are drawn filled,** here and in the whole drawing (ADR 0038
+  D5): a cell's fill is one.
+- **Cost,** on the development machine: in a table of 2,000 cells, a tool on
+  all of them takes 115 ms at most.
+
+**Settled in delivery 5c:**
+
+- **What it brings:** the groups Clipboard (Paste, Cut, Copy, Format Painter)
+  and Data (the two sorts, Fill Down), the fill handle at the last corner of
+  the cells selected, and their sum, average and count in the status bar.
+  Ctrl+C, X, V, D, B, I and U are the table's only while a cell is selected.
+  While one is being written, the clipboard's act on its text.
+- **To another program goes text,** separated by tabs, with its numbers as
+  they were typed (`1234.5`, not `$ 1,234.50`), so that a spreadsheet can add
+  them up. Quotes go only round a text that needs them.
+- **Between our own tables, the look goes too:** format, number format,
+  borders and merged cells, also to another drawing of the same window, where
+  text styles, linetypes and blocks are found by their name. A copy from
+  another window of the application is its text.
+- **Pasting starts at the first cell selected.** It is repeated, down and
+  across each on its own, where the selection is a multiple of the copy. It
+  adds the rows it needs past the last one. One wider than the table is
+  refused, and so is one that would split a merged cell.
+- **A paste that does not fit changes nothing,** and neither does cutting
+  cells of which one cannot be emptied. The command line says why.
+- **Format Painter** gives the first cell's format to the next cells
+  selected, once. Esc, or the button again, gives it up.
+- **Filling copies.** It makes no series, and stays within the table.
+- **Sorting** goes by the first column selected: all the data rows, or only
+  those selected when there are several. Never the title nor the header.
+  Numbers go first, then texts in their natural order, and empty cells last
+  both ways. A row takes its look, its height and the cells merged along it;
+  the lines stay where they are. Cells merged down, or with fields, are
+  refused.
+- **Where two cells do not agree on their line, it is seen.**
+- **In a table made from the blocks,** cells are copied and painted, but what
+  its configuration decides is not pasted on, filled nor sorted.
+- **Cost,** on the development machine: in a table of 2,000 cells, copying
+  takes 1 ms, selecting with the sums 3 ms, and pasting, filling and sorting
+  60 ms, as any other tool.
+
+**Settled in delivery 5d:**
+
+- **What it brings:** the table's own grips, those of the cells selected, and
+  the sections of Properties for both.
+- **The table's grips** go through the grip command, as any other's: click,
+  move, click, one undo step, with Copy. Its lines are shown where they would
+  be; a row that its texts keep higher is seen on release. A column's grip
+  changes that column and the table's width, not the column beside it. Grips
+  with no room beside the one before them are not shown. A double click fits
+  the column, or the row, to its texts; on the corner's, all of them.
+- **The cells' grips** are dragged: the one at the right changes the columns
+  selected and the lower one the rows, in the proportion they have. A side
+  under 24 pixels has none. A double click fits them.
+- **Properties of a table:** table style, rows, columns, width and height,
+  also of several tables together. More rows or columns go in at the end;
+  fewer take out the last ones, only while they are empty: otherwise the
+  command line says to use Delete Rows or Delete Columns. How many a table
+  made from the blocks has is its configuration's to say.
+- **Properties of the cells selected,** in two sections. *Cell*: cell style,
+  width, height, alignment, background fill, horizontal and vertical margins,
+  and locking. *Content*: contents (of one cell), text style, height, color
+  and rotation. What differs shows as *Varies*. "As the table style" takes
+  off what the cells have of their own.
+- **Locking the format is kept to:** the cells' format, alignment, painting
+  and pasting over them are refused while it is locked. Unlocking is always
+  possible.
+- **Texts turned by quarters are drawn by our generator,** and their table is
+  edited: until now one held the whole table. At 90 and 270 degrees each
+  paragraph is on one line, and the row grows to it. A text at any other angle
+  still holds the table.
+- **What files keep:** cell styles and locks need DWG 2010 or DXF 2007 and
+  later. The cells' own margins are kept only in DWG 2010 and later: the codec
+  does not read them from any DXF yet.
+- **The palette changes its values in place** while its rows are the same.
+  Made again at each cell, it took 34 ms, against 3 ms so, in a table of 2,000
+  cells on the development machine; other selections gain the same.
+
+**Settled in delivery 5e:**
+
+- **What it brings:** in Alignment, Wrap Text with its list (Vertical,
+  Horizontal, Rotate Text Up and Down, Center Across Selection with its two
+  ways, Wrap Text, Shrink to Fit, Fit Row Height) and Justify.
+- **AutoCAD always wraps a cell's text and has none of the others,** so a cell
+  keeps ours as custom data of its own (`ARQSTUDIOCAD_TEXTFLOW`), which is one
+  of AutoCAD's own features, and the table's block shows the text set so. If
+  another program makes the block again, it wraps the text until ours makes
+  it. Justified texts are an MTEXT code, `\pxqj;`, in the text itself.
+- **In one line** a text goes on over the empty cells beside it, and is cut at
+  the first with something, a merged one or the table's end. The lines between
+  them are not drawn, but those a cell has as its own. A number that does not
+  fit shows `#`, never fewer figures. Paragraphs are joined with a space.
+- **Shrink to Fit** makes a text in one line smaller, only as drawn: its
+  height stays as it was given. Turned or vertical, it no longer raises the
+  row.
+- **Vertical** sets the letters one under another. It and turning the text
+  exclude each other.
+- **Center Across Selection** has two ways, one at a time: over the empty
+  cells after the text in its row, or below it in its column. The cells stay
+  apart: writing in one of them ends it there, and rows or columns inserted
+  between two of them join. It is disabled with a single column, or row,
+  selected; titles and merged cells do not have it. A side given (left, center,
+  right; top, middle, bottom for a column) takes it off, and the cell's own
+  alignment is kept meanwhile.
+- **Justify** sets the text in lines, level. It is not one of the cell's
+  alignments, which stays under it; a side given takes it off. Our own drawing
+  of an MTEXT outside a table is justified too when all of it has that code.
+- **A text with other codes in part of it** is drawn as it says, wrapped.
+- **A small button's list may have names,** a row for each command, lines
+  between its parts and a list beside it, where icons alone would not tell its
+  commands apart. Only this button's does; the others keep the icons alone
+  (ADR 0067 D1).
+- **What files keep:** DWG 2010, DXF 2007 and later keep it all. Earlier
+  versions keep the block and the justified texts, and lose the rest.
+
+**Settled in delivery 5f:**
+
+- **What it brings:** under the Alignment group's name, a panel with Bullets
+  and Numbering, each with an arrow that opens its list, and Decrease and
+  Increase Indent (Alt+Shift+Left and Right). A panel's button may have such
+  an arrow in any group.
+- **What a list is:** text, as MTEXT's: a tab for each level, the mark, a tab.
+  The marks are • ◦ ▪ – ✓, and figures, letters or roman figures, with a point
+  or a parenthesis. Six levels; the marks under the first go round. A tab
+  anywhere else is a space.
+- **In the cell each item also has AutoCAD's paragraph codes**
+  (`\pi-3,l3,t3;`), which hang its lines from its mark. A level is 1.5 text
+  heights; the room of the mark is the widest one's of its level, not
+  AutoCAD's 3 heights, which a cell seldom has. They are made again when the
+  text or its size changes; those of another program stay until then. A list
+  made there is read as one. Other paragraph codes still make a text
+  «formatted», which is not written in.
+- **MTEXT is drawn with its tabs, stops and hanging indents** everywhere, not
+  only in tables. The built-in font has the marks it lacked, drawn by us.
+- **On cells,** a list goes on all the paragraphs of their texts but the empty
+  ones; numbers go on from cell to cell down each column. Start at 1 begins
+  each cell again; Go On from the Cell Above follows the nearest cell above
+  with numbers. An empty cell alone opens to write with the mark in it.
+  Numbers, formulas, blocks, tied cells and texts centered across cells take
+  no list. A centered text given a list goes to the left, wrapped; it can be
+  centered again.
+- **While writing,** the tools act on the paragraphs of the cursor or the
+  selection, over the cell and in the formula bar. `- `, `* `, `1. `, `1) `,
+  `a) ` and `A) ` begin a list. Alt+Enter makes the next item, and in an empty
+  one ends the list; Tab and Shift+Tab at an item's start change its level,
+  and elsewhere go to another cell as always; Backspace takes its mark off.
+  The numbers follow one another after each change.
+- **The buttons** put the last mark chosen, kept until the program is closed,
+  and take it off when all the paragraphs have it.
+- **An indent** is the cell's: up to 8 steps of 1.5 text heights from its left
+  side, or its right one when the text is there. A centered text indented goes
+  to the left, and centering takes the indent off. AutoCAD has none, so it is
+  kept as delivery 5e's data and by the same versions. Decrease Indent with
+  none takes a level off the cell's lists.
+
+**Settled in delivery 5g:**
+
+- **What it brings:** the Configuration group, before Close, with Group Order
+  and its window (below). Its preview is the Ribbon Tabs page's, now a piece
+  of its own; the fields, which have no icon, are left out of it.
+- **Only the order is kept,** not which buttons each group has, so a button a
+  later version adds is in its place. A group added later comes last until it
+  is moved. The default order is kept as no setting.
+
 - **To be checked in delivery 5:** AutoCAD always wraps a cell's text, and
   has no center across the selection. Whether AutoCAD and ProgeCAD keep
   lists, justified texts and indents in a cell is not known yet; what they
@@ -660,8 +891,11 @@ proposed here.
 4. **Writing in the cells** (D4), with `TABLEDIT`.
 5. **Rows, columns and cells** (D5): the Table Editor tab with the groups
    made so far, the menu, grips and Properties; the fill handle, copying and
-   pasting with Excel, sorting, and Group Order. The other groups come with
-   their deliveries.
+   pasting with Excel, sorting, and Group Order. 5a, the tab, rows, columns,
+   merging and alignment, selecting, the menu and the formula bar; 5b, Format
+   and Number; 5c, the clipboard, the format painter, filling, sorting and
+   Excel; 5d, grips and Properties; 5e, wrapping, center across and
+   justify; 5f, lists and indents; 5g, Group Order. The other groups come with their deliveries.
 6. **The Table Style manager** (D6): 6a, the manager, its mockup approved
    first; 6b, the predefined designs, in the dialog and in the Design
    group.

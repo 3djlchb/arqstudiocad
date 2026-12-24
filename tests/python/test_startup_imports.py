@@ -5,10 +5,25 @@ import subprocess
 import sys
 
 LATER = (
+    "arqstudiocad.commands.hatch",
+    "arqstudiocad.commands.hatch_making",
+    "arqstudiocad.hatch_settings",
     "arqstudiocad.ui.custom_lists_page",
     "arqstudiocad.ui.drafting_settings_dialog",
+    "arqstudiocad.fill_library",
+    "arqstudiocad.ui.hatch_fills",
+    "arqstudiocad.ui.hatch_fills_page",
+    "arqstudiocad.ui.hatch_manager",
+    "arqstudiocad.ui.hatch_patterns_page",
+    "arqstudiocad.ui.hatch_preview",
+    "arqstudiocad.ui.hatch_tab",
     "arqstudiocad.ui.interface_settings_dialog",
+    "arqstudiocad.hatch_patterns",
+    "arqstudiocad.pattern_drafts",
+    "arqstudiocad.ui.pattern_drawing_dialog",
+    "arqstudiocad.ui.pattern_lines_dialog",
     "arqstudiocad.list_drafts",
+    "arqstudiocad.pattern_library",
     "arqstudiocad.value_library",
     "arqstudiocad.value_list_files",
 )

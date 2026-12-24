@@ -30,7 +30,7 @@ pub enum Islands {
 
 impl Islands {
     /// Whether a point inside `depth` loops is filled.
-    fn fills(self, depth: usize) -> bool {
+    pub(crate) fn fills(self, depth: usize) -> bool {
         match self {
             Self::Normal => depth % 2 == 1,
             Self::Outer => depth == 1,
@@ -280,6 +280,17 @@ pub fn pattern_strokes(
     region: Option<Bounds2>,
     limit: usize,
 ) -> Option<Vec<PatternStroke>> {
+    strokes_of(loops, islands, lines, region, limit)
+}
+
+/// [`pattern_strokes`], of `lines` from anywhere.
+pub(crate) fn strokes_of<'a>(
+    loops: &[Vec<(Point2, f64)>],
+    islands: Islands,
+    lines: impl IntoIterator<Item = &'a PatternLine>,
+    region: Option<Bounds2>,
+    limit: usize,
+) -> Option<Vec<PatternStroke>> {
     let mut strokes = Vec::new();
     let Some(extent) = Bounds2::from_points(loops.iter().flatten().map(|&(p, _)| p)) else {
         return Some(strokes);
@@ -290,6 +301,17 @@ pub fn pattern_strokes(
         frame.strokes(loops, islands, line, region, limit, &mut strokes)?;
     }
     Some(strokes)
+}
+
+/// How many of `loops` `p` is inside of.
+pub(crate) fn depth_at(loops: &[Vec<(Point2, f64)>], p: Point2) -> usize {
+    let mut inside = vec![false; loops.len()];
+    for piece in Frame::new(p, 0.0).pieces(loops) {
+        if piece.low <= 0.0 && piece.high > 0.0 && piece.at(0.0) < 0.0 {
+            inside[piece.outline] = !inside[piece.outline];
+        }
+    }
+    inside.iter().filter(|&&within| within).count()
 }
 
 /// A family's own axes: `u` along its lines, `v` across them.

@@ -346,7 +346,7 @@ def test_an_imperial_drawing_has_them_in_inches() -> None:
 def test_what_is_wrong_in_a_file_is_told() -> None:
     patterns, problems = parse_patterns("*A, One\n0,0,0,0,2,1,-1\n*B\n0,0,0,0,0\n*C\n")
     assert patterns == [HatchPattern("A", "One", (PatternLine(0, (0, 0), 0, 2, (1, -1)),))]
-    assert problems == [PatternProblem(4, "spacing"), PatternProblem(5, "empty")]
+    assert problems == [PatternProblem(4, "spacing", "B"), PatternProblem(5, "empty", "C")]
 
 
 def test_patterns_are_written_and_read_back(tmp_path: Path) -> None:

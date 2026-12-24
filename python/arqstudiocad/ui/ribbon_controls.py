@@ -748,7 +748,9 @@ class CurrentColorControl(_PropertyControl):
         if chosen == MORE_COLORS:
             document = self._session.active
             picker = ColorPickerDialog(
-                None if document is None else self._shown_color(document), parent=self
+                None if document is None else self._shown_color(document),
+                document=document,
+                parent=self,
             )
             if picker.exec() != ColorPickerDialog.DialogCode.Accepted:
                 return None

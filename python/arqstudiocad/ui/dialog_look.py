@@ -109,11 +109,12 @@ QLineEdit:focus {{ border-color: {chosen}; }}
 QAbstractSpinBox QLineEdit {{ background: transparent; border: none; padding: 0; }}
 QAbstractSpinBox QLineEdit:disabled {{ color: {faint}; }}
 QCheckBox, QRadioButton {{ spacing: 6px; }}
-QCheckBox::indicator, QRadioButton::indicator {{
+QCheckBox::indicator, QRadioButton::indicator, QListWidget::indicator {{
     width: 11px; height: 11px; background: {base}; border: 1px solid {muted};
 }}
 QRadioButton::indicator {{ border-radius: 6px; }}
-QCheckBox::indicator:checked, QRadioButton::indicator:checked {{
+QCheckBox::indicator:checked, QRadioButton::indicator:checked,
+QListWidget::indicator:checked {{
     background: {chosen}; border-color: {muted};
 }}
 QCheckBox:focus, QRadioButton:focus {{ color: {accent(palette).name()}; }}
@@ -121,6 +122,7 @@ QPushButton {{
     background: {button}; color: {text}; border: 1px solid {line};
     padding: 6px 16px; min-width: 48px;
 }}
+QPushButton:checked {{ border-color: {accent(palette).name()}; }}
 QPushButton:default {{ border-color: {accent(palette).name()}; }}
 QPushButton:hover, QPushButton:focus {{ border-color: {chosen}; }}
 QPushButton:pressed {{ background: {chosen}; }}

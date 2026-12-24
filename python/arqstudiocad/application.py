@@ -64,6 +64,22 @@ def value_library_path() -> Path:
     return custom_palettes_path().with_name(LIBRARY_FILE)
 
 
+def hatch_patterns_path() -> Path:
+    """The file the user's own hatch patterns are kept in (ADR 0070 D2),
+    beside the custom palettes."""
+    from arqstudiocad.pattern_library import PATTERNS_FILE
+
+    return custom_palettes_path().with_name(PATTERNS_FILE)
+
+
+def hatch_fills_path() -> Path:
+    """The file of the user's own colors and gradients for the hatches (ADR
+    0070 D2), beside that of their patterns."""
+    from arqstudiocad.fill_library import FILLS_FILE
+
+    return custom_palettes_path().with_name(FILLS_FILE)
+
+
 def custom_palettes_path() -> Path:
     """Where the user's custom palettes are kept (ADR 0058 D8): beside the
     INI file in portable mode, otherwise in the user's settings folder.
@@ -157,6 +173,8 @@ def run(language: str | None = None, safe_mode: bool = False) -> int:
         sentinel=Sentinel(sentinel_path()),
         palettes_file=custom_palettes_path(),
         library_file=value_library_path(),
+        patterns_file=hatch_patterns_path(),
+        fills_file=hatch_fills_path(),
         interface_font=interface_font,
     )
     # Where it was left may be another monitor.

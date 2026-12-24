@@ -32,6 +32,7 @@ from arqstudiocad.commands import (
     ViewControl,
 )
 from arqstudiocad.commands.builtin import _write, builtin_registry
+from arqstudiocad.commands.hatch_making import HatchMaking
 from arqstudiocad.core import (
     CadApplication,
     CadBlockData,
@@ -58,6 +59,9 @@ from arqstudiocad.events import (
     Event,
     EventBus,
 )
+from arqstudiocad.hatch_patterns import HatchPattern
+from arqstudiocad.hatch_settings import Filling
+from arqstudiocad.pattern_drafts import PatternDraft
 from arqstudiocad.session import Session
 from arqstudiocad.tables import TableDialogState
 
@@ -303,6 +307,18 @@ class FakeUi:
         self, document: CadDocument, report: Callable[[CadChangeSet], object]
     ) -> bool:
         self.asked.append("dimension styles")
+        return True
+
+    def show_hatching(self, making: HatchMaking | None) -> bool:
+        return False
+
+    def own_hatch_patterns(self) -> list[HatchPattern]:
+        return []
+
+    def show_hatch_patterns(
+        self, draft: PatternDraft | None = None
+    ) -> PatternDraft | Filling | bool:
+        self.asked.append("hatch patterns")
         return True
 
     def show_options(self) -> bool:
@@ -881,6 +897,16 @@ def test_linetype_opens_the_manager_for_the_active_document() -> None:
     h = harness(ui)
     h.run("NEW", "LT")
     assert ui.asked == ["linetype manager"] and h.of(CommandCancelled) == []
+
+
+def test_hatchpatterns_opens_the_manager_with_or_without_a_drawing() -> None:
+    ui = FakeUi()
+    h = harness(ui)
+    h.run("HATCHPATTERNS", "HPT")
+    assert ui.asked == ["hatch patterns"] * 2 and h.of(CommandCancelled) == []
+    h = harness()
+    h.run("HATCHPATTERNS")
+    assert h.of(CommandCancelled)[-1].name == "HATCHPATTERNS"
 
 
 def test_layer_without_a_panel_or_a_drawing() -> None:

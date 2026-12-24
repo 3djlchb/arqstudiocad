@@ -196,7 +196,7 @@ def test_the_dialog_orders_tabs_and_shows_the_chosen_one_s_buttons(qtbot: QtBot)
     assert modify is not None
     names = [modify.child(i).text(0) for i in range(modify.childCount())]  # type: ignore[union-attr]
     assert "Array" in names and "Move" in names
-    assert page.preview_buttons() == [list(group.commands) for group in HOME.groups]
+    assert page.preview.buttons() == [list(group.commands) for group in HOME.groups]
 
 
 def test_buttons_move_within_their_group_and_to_its_neighbours(qtbot: QtBot) -> None:
@@ -207,7 +207,7 @@ def test_buttons_move_within_their_group_and_to_its_neighbours(qtbot: QtBot) -> 
     assert not page.left_button.isEnabled(), "nothing chosen"
     page.choose_button(draw[0])
     assert page.current_button == draw[0]
-    assert page.preview_chosen() == draw[0], "lit in the preview"
+    assert page.preview.chosen_button() == draw[0], "lit in the preview"
     assert not page.left_button.isEnabled() and not page.previous_button.isEnabled()
     page.right_button.click()
     placed = dict(page.choices().arrangements["home"])
@@ -220,7 +220,7 @@ def test_buttons_move_within_their_group_and_to_its_neighbours(qtbot: QtBot) -> 
     page.previous_button.click()
     placed = dict(page.choices().arrangements["home"])
     assert placed["draw"][-1] == draw[0], "last in the group before"
-    assert page.preview_buttons()[0][-1] == draw[0]
+    assert page.preview.buttons()[0][-1] == draw[0]
     # The last group's last button goes no further.
     page.choose_button(group_of(HOME, "properties").commands[-1])
     assert not page.right_button.isEnabled() and not page.next_button.isEnabled()
@@ -251,14 +251,14 @@ def test_groups_move_whole_within_their_tab(qtbot: QtBot) -> None:
     assert modify.isSelected()
     page.choose_group("draw")
     assert page.current_group == "draw" and page.current_button is None
-    assert page.preview_group() == "draw", "lit in the preview"
+    assert page.preview.chosen_group() == "draw", "lit in the preview"
     assert not page.left_button.isEnabled(), "already first"
     assert not page.previous_button.isEnabled() and not page.next_button.isEnabled()
     page.right_button.click()
     order = [g for g, _ in page.choices().arrangements["home"]]
     assert order == [names[1], "draw", *names[2:]]
     assert page.current_group == "draw", "the moved group stays chosen"
-    assert page.preview_groups() == order, "the preview follows"
+    assert page.preview.groups() == order, "the preview follows"
     assert dict(page.choices().arrangements["home"])["draw"] == group_of(HOME, "draw").commands
     page.left_button.click()
     assert [g for g, _ in page.choices().arrangements["home"]] == names
@@ -367,7 +367,7 @@ def test_the_choices_are_shown_remembered_and_reset(
     first = ribbon(again).tab_groups("home")[0].buttons[0]
     assert first.defaultAction() is again.command_actions[draw[1]]
     ribbon(again).set_context(BLOCK_EDITOR)
-    assert ribbon(again).tabs[-1].name == BLOCK_EDITOR
+    assert BLOCK_EDITOR in [tab.name for tab in ribbon(again).tabs[-3:]]
     # The discipline's own choices leave no setting behind.
     default = Choices(
         DEFAULT, {tab.name: tab_arrangement(tab) for tab in CAD.ribbon if tab.context is None}

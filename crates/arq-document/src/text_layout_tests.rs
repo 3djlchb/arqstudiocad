@@ -8,6 +8,7 @@ use super::*;
 fn frame(text: &str) -> TextFrame {
     TextFrame {
         lines: vec![text.to_owned()],
+        indents: Vec::new(),
         first: (0.0, 0.0),
         second: None,
         height: CAP,
@@ -20,6 +21,9 @@ fn frame(text: &str) -> TextFrame {
         upside_down: false,
         normal: PlanNormal::Up,
         wrap: None,
+        bold: false,
+        underline: false,
+        justified: false,
     }
 }
 
@@ -165,10 +169,13 @@ fn multiline_text_stacks_its_lines() {
 #[test]
 fn mtext_codes_leave_plain_lines() {
     assert_eq!(
-        plain_mtext("{\\fArial|b0|i0;Hola}\\Pmundo \\S1^2;\\~\\H2.5x;fin"),
+        mtext_paragraphs("{\\fArial|b0|i0;Hola}\\Pmundo \\S1^2;\\~\\H2.5x;fin").0,
         ["Hola", "mundo 1/2 fin"]
     );
-    assert_eq!(plain_mtext("a\\\\b \\{c\\} \\Lsub\\l"), ["a\\b {c} sub"]);
+    assert_eq!(
+        mtext_paragraphs("a\\\\b \\{c\\} \\Lsub\\l").0,
+        ["a\\b {c} sub"]
+    );
 }
 
 #[test]
@@ -265,4 +272,144 @@ fn the_wrapping_width_is_in_drawing_units_whatever_the_height() {
         "two words on the first line"
     );
     assert!(wrapped.min().y() < -2.0 * CAP, "the third word below");
+}
+
+#[test]
+fn justified_lines_fill_the_width_but_the_last_of_each_paragraph() {
+    let room = line_strokes("AAA AAA").1 + 4.0;
+    let mut f = frame("AAA AAA A A");
+    f.lines.push("A AAA".to_owned());
+    f.v = VAlign::Top;
+    f.wrap = Some(room);
+    let rows = |f: &TextFrame| -> Vec<[f64; 2]> {
+        let mut rows = std::collections::BTreeMap::new();
+        for stroke in layout(f).unwrap().strokes {
+            for (x, y) in [stroke.0, stroke.1].map(|p| (p.x(), p.y())) {
+                // The row, by its middle; each is 9 high and 15 apart.
+                let row = rows.entry((-y / 15.0).floor() as i32).or_insert([x, x]);
+                *row = [row[0].min(x), row[1].max(x)];
+            }
+        }
+        rows.into_values().collect()
+    };
+    let plain = rows(&f);
+    f.justified = true;
+    let full = rows(&f);
+    assert_eq!((plain.len(), full.len()), (3, 3));
+    assert!(close(plain[0][1], room - 4.0) && close(full[0][1], room));
+    assert_eq!(plain[1..], full[1..], "the last ones as they were");
+    // Whatever side it is on, all begin at the left of the same width.
+    f.h = HAlign::Right;
+    let right = rows(&f);
+    assert!(close(right[0][0], full[0][0] - room) && close(right[2][0], full[2][0] - room));
+    // With no width there is nothing to fill.
+    f.wrap = None;
+    let free = rows(&f);
+    f.justified = false;
+    assert_eq!(rows(&f), free);
+}
+
+#[test]
+fn a_line_is_cut_where_its_letters_go_out() {
+    let cut = |from, to| cut_line("AB CD", CAP, 1.0, [from, to]);
+    let whole = line_strokes("AB CD").1;
+    assert_eq!(cut(0.0, whole), ("AB CD".to_owned(), 0.0));
+    assert_eq!(cut(0.0, whole - 0.1).0, "AB C");
+    assert_eq!(cut(0.0, line_strokes("AB").1).0, "AB");
+    let (rest, begins) = cut(0.1, whole);
+    assert_eq!((rest.as_str(), begins), ("B CD", 9.0));
+    assert_eq!(cut(0.0, 0.1), ("A".to_owned(), 0.0), "a letter at least");
+    // Twice as high and half as wide: the same width.
+    let same = cut_line("AB CD", 2.0 * CAP, 0.5, [0.1, whole]);
+    assert_eq!(same, ("B CD".to_owned(), 9.0));
+}
+
+/// Where the line at `at` from the top begins and ends, for a text whose
+/// first line is on the axis.
+fn line_of(f: &TextFrame, at: usize) -> (f64, f64) {
+    let low = -(at as f64) * LINE_SPACING * CAP;
+    let xs: Vec<f64> = layout(f)
+        .unwrap()
+        .strokes
+        .iter()
+        .flat_map(|(a, b)| [a, b])
+        .filter(|p| (low - 3.0..low + CAP + 3.0).contains(&p.y()))
+        .map(|p| p.x())
+        .collect();
+    let least = xs.iter().copied().fold(f64::MAX, f64::min);
+    (least, xs.iter().copied().fold(f64::MIN, f64::max))
+}
+
+/// MTEXT `value` as it is drawn.
+fn mtext(value: &str, wrap: Option<f64>) -> TextFrame {
+    let (lines, indents) = mtext_paragraphs(value);
+    TextFrame {
+        lines,
+        indents,
+        wrap,
+        ..frame("")
+    }
+}
+
+#[test]
+fn the_marks_of_lists_are_in_the_font() {
+    for mark in "•◦▪–✓".chars() {
+        assert!(font().glyphs.contains_key(&mark), "{mark}");
+    }
+}
+
+#[test]
+fn paragraph_codes_hang_an_item_from_its_mark() {
+    // H is 5 wide; a word of four, 29.
+    let item = "\\pi-20,l20,t20;H\tHHHH HHHH\\PH\tH\\P\\pi0,l0,tz;H";
+    let f = mtext(item, Some(60.0));
+    assert_eq!(line_of(&f, 0), (0.0, 49.0), "mark, and the first word");
+    assert_eq!(line_of(&f, 1), (20.0, 49.0), "under it");
+    assert_eq!(line_of(&f, 2), (0.0, 25.0), "the codes go on");
+    assert_eq!(line_of(&f, 3), (0.0, 5.0), "until they say other thing");
+    assert_eq!(mtext_lines(item, CAP, 1.0, 60.0), 4);
+    let (lines, indents) = mtext_paragraphs("H\\P\\pi5,l0;H\\PH");
+    assert_eq!((lines.len(), indents.len()), (3, 3));
+    assert_eq!(indents[0], Indents::default());
+    assert_eq!(indents[2], indents[1]);
+    assert_eq!(mtext_lines(item, CAP, 1.0, 100.0), 3);
+    let words = line_strokes("HHHH HHHH").1;
+    assert!(close(mtext_width(item, CAP, 1.0), 20.0 + words));
+    // Wider letters stay where the codes say.
+    let wide = TextFrame {
+        width_factor: 2.0,
+        ..f.clone()
+    };
+    assert_eq!(line_of(&wide, 0).0, 0.0);
+    assert_eq!(line_of(&wide, 1).0, 20.0);
+    assert!(close(mtext_width(item, CAP, 2.0), 20.0 + 2.0 * words));
+    // Underlined, only what it says is.
+    let under = TextFrame {
+        underline: true,
+        ..mtext("\\pi5,l10;H", None)
+    };
+    assert_eq!(line_of(&under, 0), (15.0, 20.0));
+    // Justified, only what is after its last tab spreads.
+    let full = TextFrame {
+        justified: true,
+        ..mtext("\\pi-20,l20,t20;H\tH H HHHH", Some(60.0))
+    };
+    assert_eq!(line_of(&full, 0), (0.0, 60.0));
+    assert_eq!(line_of(&full, 1), (20.0, 49.0));
+}
+
+#[test]
+fn a_tab_goes_to_its_stop_or_to_the_next_of_its_own() {
+    let ends = |value: &str| line_of(&mtext(value, None), 0).1;
+    assert!(close(ends("H\tH"), 36.0 + 5.0), "every four heights");
+    assert!(close(ends("H\t\tH"), 72.0 + 5.0));
+    assert!(close(ends("\\pt10,25;H\tH\tH"), 30.0));
+    assert!(close(ends("\\pt25,10;H\tH"), 15.0), "in any order");
+    assert!(close(ends("\\pt10;H\tH\tH"), 41.0), "past the last one");
+    assert!(close(ends("\\pt10;\\ptz;H\tH"), 41.0));
+    assert!(close(ends("\\pi-15,l15;H\tH"), 20.0), "where it hangs");
+    assert!(close(ends("\\pi-15,l15;\\pi*,l*;H\tH"), 41.0));
+    // One after a paragraph with no codes is its own.
+    assert_eq!(line_of(&mtext("H\\P\\pl9;H", None), 0).0, 0.0);
+    assert_eq!(line_of(&mtext("H\\P\\pl9;H", None), 1).0, 9.0);
 }

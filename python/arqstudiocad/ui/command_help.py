@@ -18,6 +18,7 @@ from typing import NamedTuple
 from PySide6.QtGui import QAction, QKeySequence
 
 from arqstudiocad.i18n import current_language, tr
+from arqstudiocad.ui.cell_lists import BULLETS, NUMBERS
 
 #: The property of an action that holds its key.
 KEY_PROPERTY = "help_key"
@@ -63,6 +64,16 @@ def help_names() -> dict[str, str]:
         "control:text_justify": tr("Justification"),
         "control:dimension_style": tr("Current dimension style"),
         "control:dimension_associative": tr("Associative dimensions"),
+        "menu:table_merge": tr("Merge"),
+        "menu:table_across": tr("Center Across Selection"),
+        "menu:table_insert": tr("Insert"),
+        "menu:table_delete": tr("Delete"),
+        "menu:table_borders": tr("Borders"),
+        "control:table_text_height": tr("Text height"),
+        "control:table_number_format": tr("Number format"),
+        "control:column_width": tr("Column width"),
+        "control:row_height": tr("Row height"),
+        "table:close": tr("Close Table Editor"),
         "status:GRID": tr("Drawing Grid"),
         "status:SNAP": tr("Snap Mode"),
         "status:OSNAP": tr("Object Snaps"),
@@ -160,6 +171,9 @@ def help_texts() -> dict[str, str]:
         ),
         "DIMCENTER": tr("Marks the center of a circle or an arc."),
         "DIMSTYLE": tr("Creates, changes and sets the dimension styles."),
+        "HATCH": tr("Fills closed areas with a pattern, a gradient or a solid color."),
+        "GRADIENT": tr("Fills closed areas going from one color to another."),
+        "HATCHPATTERNS": tr("Shows the hatches' colors, gradients and patterns, and keeps yours."),
         "control:dimension_style": tr("Sets the style new dimensions take."),
         "control:dimension_associative": tr(
             "Makes new dimensions update when the objects they measure change."
@@ -242,6 +256,174 @@ def help_texts() -> dict[str, str]:
         "DSETTINGS": tr("Sets up the grid, the snap, tracking, object snaps and Dynamic Input."),
         "DISTANCE": tr("Measures the distance and the angle between two points."),
         "IDPOINT": tr("Shows the coordinates of a point."),
+        # The Table Editor tab (ADR 0069 D5) and the formula bar.
+        "table:paste": tr("Puts what was copied here, from a spreadsheet too."),
+        "table:cut": tr("Takes out what the cells say and keeps it to be pasted."),
+        "table:copy": tr("Keeps the cells to be pasted, in a spreadsheet too."),
+        "table:format_painter": tr(
+            "Takes the format of this cell. The next ones you select are given it."
+        ),
+        "table:sort_up": tr(
+            "Sorts the rows by this column, from A to Z. With several rows selected, only those."
+        ),
+        "table:sort_down": tr(
+            "Sorts the rows by this column, from Z to A. With several rows selected, only those."
+        ),
+        "table:fill_down": tr("Copies the first row selected over those below it."),
+        "table:top": tr("Moves the text to the top of the cells."),
+        "table:middle": tr("Centers the text between the top and the bottom of the cells."),
+        "table:bottom": tr("Moves the text to the bottom of the cells."),
+        "table:left": tr("Moves the text to the left of the cells."),
+        "table:center": tr("Centers the text across the cells."),
+        "table:right": tr("Moves the text to the right of the cells."),
+        "control:table_text_height": tr("The height of the cells' text, in drawing units."),
+        "table:grow_text": tr("Makes the cells' text about a tenth higher."),
+        "table:shrink_text": tr("Makes the cells' text about a tenth lower."),
+        "table:text_color": tr("Changes the color of the cells' text."),
+        "table:fill": tr("Changes the background of the cells."),
+        "menu:table_borders": tr("Shows or hides the lines of the cells."),
+        "table:borders_all": tr("Shows every line of the selected cells."),
+        "table:borders_outer": tr("Shows the lines around the selected cells."),
+        "table:borders_inner": tr("Shows the lines between the selected cells."),
+        "table:borders_top": tr("Shows the line above the selected cells."),
+        "table:borders_bottom": tr("Shows the line below the selected cells."),
+        "table:borders_none": tr("Hides every line of the selected cells."),
+        "table:borders_style": tr("Leaves the lines as the table style has them."),
+        "table:clear_format": tr(
+            "Leaves the cells as the table style has them and keeps what they say."
+        ),
+        "table:bold": tr("Makes the text of the cells bold, or not."),
+        "table:italic": tr("Makes the text of the cells italic, or not."),
+        "table:underline": tr("Underlines the text of the cells, or not."),
+        "control:table_number_format": tr(
+            "How the cells show their numbers: with commas, as money, a percent or meters."
+        ),
+        "table:currency": tr("Shows the numbers as money, with commas and two decimals."),
+        "table:percent": tr("Shows the numbers multiplied by a hundred, with a % sign."),
+        "table:thousands": tr("Puts a comma in the thousands, or takes it out."),
+        "table:more_decimals": tr("Shows one more decimal."),
+        "table:fewer_decimals": tr("Shows one decimal less. The number stays as it was typed."),
+        "table:wrap": tr(
+            "Sets a long text in several lines, or in one that goes over the empty cells beside it."
+        ),
+        "table:stack": tr("Sets the letters of the text one under another."),
+        "table:flat": tr("Sets the text level again."),
+        "table:turn_up": tr("Turns the text to be read from the bottom up."),
+        "table:turn_down": tr("Turns the text to be read from the top down."),
+        "menu:table_across": tr(
+            "Centers a text over the empty cells beside it or below it, without merging them."
+        ),
+        "table:across_row": tr(
+            "Centers each text over the empty cells at its right. Select several columns."
+        ),
+        "table:across_column": tr(
+            "Centers each text over the empty cells below it. Select several rows."
+        ),
+        "table:shrink": tr("Makes the text smaller until it fits in the cell, in one line."),
+        "table:fit_rows": tr("Makes the selected rows as high as their contents."),
+        "table:justify": tr(
+            "Widens the spaces so that each line goes from side to side, but the last one."
+        ),
+        "table:bullets": tr(
+            "Puts a bullet on each paragraph, or takes it off. Writing “- ” or “* ” does it too."
+        ),
+        "more:table:bullets": tr("Chooses the bullet."),
+        "table:numbering": tr(
+            "Numbers the paragraphs, on from cell to cell down a column. Writing “1. ” does it too."
+        ),
+        "more:table:numbering": tr("Chooses 1. 1) A. a) I. or i., and where the numbers start."),
+        "table:indent_less": tr(
+            "Takes the text nearer the side of the cell. While writing, an item goes up a level."
+        ),
+        "table:indent_more": tr(
+            "Takes the text farther from the side. While writing, an item goes down a level."
+        ),
+        **{f"table:{name}": tr("Marks the paragraphs so.") for name in (*BULLETS, *NUMBERS)},
+        "table:bullets_off": tr("Takes the bullets off."),
+        "table:numbers_off": tr("Takes the numbers off."),
+        "table:number_from_one": tr("Numbers the paragraphs of each cell from 1."),
+        "table:number_go_on": tr("Numbers the paragraphs after those of the cells above."),
+        "menu:table_merge": tr("Joins the selected cells into one, or sets them apart."),
+        "table:merge_all": tr("Joins the selected cells into one. The first text is kept."),
+        "table:merge_rows": tr("Joins the selected cells of each row. The first text is kept."),
+        "table:merge_columns": tr(
+            "Joins the selected cells of each column. The first text is kept."
+        ),
+        "table:unmerge": tr("Sets the merged cells apart again."),
+        "menu:table_insert": tr("Adds rows or columns beside the selected cells."),
+        "table:row_above": tr("Adds as many rows as are selected, above them."),
+        "table:row_below": tr("Adds as many rows as are selected, below them."),
+        "table:column_left": tr("Adds as many columns as are selected, at their left."),
+        "table:column_right": tr("Adds as many columns as are selected, at their right."),
+        "menu:table_delete": tr("Takes out the selected rows or columns."),
+        "table:delete_rows": tr("Takes out the rows of the selected cells."),
+        "table:delete_columns": tr("Takes out the columns of the selected cells."),
+        "control:column_width": tr("The width of the selected columns, in drawing units."),
+        "control:row_height": tr(
+            "The height of the selected rows, in drawing units, never less than their text needs."
+        ),
+        "table:even_columns": tr(
+            "Shares the width equally between the selected columns, or between all of them."
+        ),
+        "table:even_rows": tr("Gives the selected rows the same height, or all of them."),
+        "table:fit": tr("Makes the selected columns and rows as large as their contents."),
+        "table:group_order": tr("Changes the order of this tab's groups."),
+        "table:close": tr("Leaves the table. Esc and a click outside it do too."),
+        # The Hatch tab (ADR 0070 D4).
+        "hatch:points": tr("Fills the closed area where you click."),
+        "hatch:objects": tr("Fills whole closed objects."),
+        "hatch:remove": tr("Takes an area or an island out of the hatch: click it in the drawing."),
+        "hatch:solid": tr("Fills with one color."),
+        "hatch:gradient": tr("Fills going from one color to another."),
+        "hatch:pattern": tr("Fills with repeated lines: brick, floors, wood, concrete and more."),
+        "hatch:card": tr("Fills with it."),
+        "hatch:up": tr("Shows the row before."),
+        "hatch:down": tr("Shows the row after."),
+        "hatch:more": tr("Shows all there is to fill with, by groups, and searches in it."),
+        "hatch:manager": tr("Shows the hatches' colors, gradients and patterns, and keeps yours."),
+        "control:hatch_color": tr(
+            "The color of the pattern's lines, of the solid or of the start of the gradient."
+        ),
+        "control:hatch_second_color": tr(
+            "The color behind the pattern, or that of the end of the gradient."
+        ),
+        "control:hatch_layer": tr("The layer the hatch goes to."),
+        "control:hatch_transparency": tr(
+            "From 0, opaque, to 90 %. Of a pattern, only its lines. Empty, the layer's."
+        ),
+        "control:hatch_background_transparency": tr(
+            "From 0, opaque, to 90 %. The pattern's lines do not change. Empty, the same as them."
+        ),
+        "control:hatch_angle": tr("Turns the pattern or the gradient, in degrees."),
+        "control:hatch_scale": tr(
+            "Makes the pattern larger or smaller. One of real size keeps that of the thing itself."
+        ),
+        "hatch:origin": tr("The point of the drawing where the pattern starts: click it."),
+        "hatch:origin_tl": tr("The pattern starts at that corner of what is filled."),
+        "hatch:origin_tr": tr("The pattern starts at that corner of what is filled."),
+        "hatch:origin_bl": tr("The pattern starts at that corner of what is filled."),
+        "hatch:origin_br": tr("The pattern starts at that corner of what is filled."),
+        "hatch:origin_c": tr("The pattern starts at the center of what is filled."),
+        "hatch:origin_drawing": tr("The pattern starts at 0,0, the same in every area."),
+        "hatch:centered": tr("Centers the gradient. If not, the light comes from the top left."),
+        "hatch:normal": tr("Fills, skips the islands, and fills again what is inside them."),
+        "hatch:outer": tr(
+            "Fills up to the first islands and leaves empty all that is inside them."
+        ),
+        "hatch:ignore": tr("Fills the whole area, and what is inside it too."),
+        "hatch:texts": tr("Leaves clear the box around each text."),
+        "hatch:island": tr(
+            "Click an island in the drawing to fill it, or to leave it empty again."
+        ),
+        "hatch:marks": tr(
+            "Tints blue what will be left empty. It is only a help: it is not drawn."
+        ),
+        "hatch:separate": tr("Makes a hatch for each area."),
+        "hatch:match": tr("Takes the look of another hatch: click it in the drawing."),
+        "control:hatch_gap": tr("Closes gaps in the boundary up to this size."),
+        "hatch:close": tr("Makes the hatch. Enter does it too; Esc gives it up."),
+        "table:drop_text": tr("Leaves the cell as it was (Esc)."),
+        "table:accept_text": tr("Writes the text in the cell (Enter)."),
         "menu:customize_quick_access": tr(
             "Shows or hides the menu bar and adds commands to this toolbar."
         ),
