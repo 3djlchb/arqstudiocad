@@ -49,6 +49,7 @@ def bench_gpu_shading(
 __all__ = [
     "CadApplication",
     "CadArc",
+    "CadAreaFinder",
     "CadBlockData",
     "CadBlockInfo",
     "CadBlockTable",
@@ -68,6 +69,7 @@ __all__ = [
     "CadGridSnap",
     "CadGrip",
     "CadGroup",
+    "CadHatchArea",
     "CadIoError",
     "CadLayerInfo",
     "CadLine",
@@ -97,6 +99,7 @@ __all__ = [
     "UnsupportedFormatError",
     "__version__",
     "bench_gpu_shading",
+    "distinct_hatch_areas",
     "list_gpu_adapters",
     "parse_pattern_file",
     "pattern_file_text",

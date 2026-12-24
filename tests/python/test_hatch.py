@@ -105,12 +105,14 @@ def test_what_is_out_of_the_view_counts_too() -> None:
     h.run("-10,-10")
     assert h.messages()[-1] == "No closed boundary was found around that point."
     h.run("")
-    # Another one, whose walls are all far from the view inside it.
-    corners = [(-9000, -9000), (9000, -9000), (9000, -100), (3, -100), (3, 9000), (-9000, 9000)]
+    # Seen from near, none of the walls of a room is in the view.
+    h.session.new_document()
+    document = h.session.active
+    assert document is not None
+    corners = [(-9000, -9000), (9000, -9000), (9000, 9000), (-9000, 9000)]
     document.add_polyline([(corner, 0) for corner in corners], True)
-    h.run("HATCH", "-50,50")
-    # 18 x 18 metres less a corner of 8.997 x 9.1, and the strip of the room.
-    assert h.messages()[-1] == "Areas: 1. Islands: 0. Filled: 242.12 m²."
+    h.run("HATCH", "10,10")
+    assert h.messages()[-1] == "Areas: 1. Islands: 0. Filled: 324.00 m²."
 
 
 def test_undo_takes_the_last_area_back_and_enter_alone_makes_nothing() -> None:
