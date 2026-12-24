@@ -22,6 +22,7 @@
 //! | Plan geometry of LINE, CIRCLE, ARC | [`PlanGeometry`] |
 //! | Layers | [`Document::layers`] → [`Layer`], [`Document::create_layer`]… |
 //! | Block data and currencies for budgets | [`Document::block_data`] → [`BlockData`], [`Document::currencies`] → [`Currencies`] |
+//! | The user's lists of values, for the block data's fields | [`Document::value_lists`] → [`ValueList`] |
 //! | Record, undo and redo a change | [`Document::begin_change`] → [`Change`], [`ChangeSet`] |
 //! | Associative dependents regenerated in each change (ADR 0056) | [`Document::set_evaluator`] → [`Evaluator`], [`Document::links`], [`Document::regenerate_dependents`] |
 //! | Check the own model against the engine | [`Document::check_model`] |
@@ -36,6 +37,8 @@ mod associativity_support;
 mod block_copy;
 mod block_data;
 mod block_editor;
+mod block_table;
+mod block_table_live;
 mod blocks;
 mod boundary;
 mod change;
@@ -75,6 +78,7 @@ mod measuring;
 mod model;
 mod named_views;
 mod ocs;
+mod pattern_file;
 mod pick;
 mod point_style;
 mod producer;
@@ -86,6 +90,8 @@ mod regions;
 mod revolving;
 mod solid;
 mod table_block;
+mod table_cells;
+mod table_edit;
 mod table_made;
 mod table_scale;
 mod table_style_verify;
@@ -100,6 +106,7 @@ mod translate;
 mod transparency;
 mod units;
 mod units_text;
+mod value_lists;
 mod verify;
 mod visual_styles;
 
@@ -109,6 +116,10 @@ pub use arq_kernel::{MassProperties, MeasureError, SecondMoments};
 pub use associativity::{EvaluateError, Evaluator, Link, LinkKind, Regenerated};
 pub use block_copy::ClashChoice;
 pub use block_data::{BlockData, Currencies, Currency, Money};
+pub use block_table::{
+    BlockColumn, BlockField, BlockGrouping, BlockOrder, BlockTable, Costless, LABELS, SampleRowKind,
+};
+pub use block_table_live::{BlockTableSpec, TiedCell};
 pub use blocks::{BlockDefinition, BlockInfo, BlockObjects, BlockReferences};
 pub use boundary::BoundaryKind;
 pub use change::{Change, ChangeSet};
@@ -147,6 +158,10 @@ pub use lineweights::{Lineweight, LineweightSetting};
 pub use matching::MatchSettings;
 pub use measuring::{SolidMeasures, Unmeasured};
 pub use named_views::NamedView;
+pub use pattern_file::{
+    PatternDefinition, PatternFile, PatternProblem, PatternProblemKind, parse_pattern_file,
+    pattern_file_text,
+};
 pub use pick::{TrackCurve, pick_among, select_among};
 pub use point_style::{DEFAULT_VIEW_FRACTION, Figure, Marker, MarkerSize, figure};
 pub use producer::{Producer, set_writer};
@@ -154,7 +169,10 @@ pub use reading::Recovery;
 pub use regions::Regions;
 pub use revolving::{Revolved, Unrevolved};
 pub use solid::Untranslated;
-pub use table_made::{RowKind, SampleCell, TableSample, TableSpec, TableWindow};
+pub use table_block::TableHold;
+pub use table_cells::{CellHold, CellText, TableGrid};
+pub use table_edit::{CellBox, CellSide, MergeHow, TableEdit};
+pub use table_made::{RowKind, SampleCell, SampleRow, TableSample, TableSpec, TableWindow};
 pub use text_layout::text_strokes;
 pub use text_styles::{MAX_OBLIQUE, STANDARD, TextStyle, WIDTH_FACTOR_RANGE};
 pub use thumbnail::{Thumbnail, ThumbnailFormat};
@@ -164,3 +182,4 @@ pub use units::{
     AngleType, LAST_INSERTION_UNITS, LengthType, LightingUnits, MOST_PRECISION, Units,
 };
 pub use units_text::{AngleKind, FULL_DIGITS, Precision};
+pub use value_lists::{ListValue, ValueChange, ValueList};

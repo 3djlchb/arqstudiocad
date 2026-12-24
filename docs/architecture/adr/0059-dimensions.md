@@ -421,10 +421,9 @@ the same help. System variables keep their English names, as in AutoCAD
      from the arrow; moved alone, it is no longer associative.
      `DIMCENTER` draws lines on the current layer, DIMCEN by DIMSCALE
      long, with center lines when DIMCEN is negative, as AutoCAD's
-     command does (not the newer `CENTERMARK` object). Until the
-     Dimensions group's rows (ADR 0061 D3, its delivery 4), Radius and
-     Diameter are small buttons in the group, and all three are in the
-     Dimension menu;
+     command does (not the newer `CENTERMARK` object). Radius and
+     Diameter are in the Dimensions group's list of angles and radii (ADR
+     0061 D3), and all three are in the Dimension menu;
    - 5c: their grips, STRETCH and Properties. AutoCAD's help does not
      say how a radial dimension's grips behave, so the maintainer chose
      on 2026-12-21 that they keep it on its circle: a radius has three

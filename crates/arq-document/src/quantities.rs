@@ -65,14 +65,14 @@ impl Document {
     /// what it holds is not.
     fn quantities(&self, placed: &[Handle]) -> HashMap<String, u64> {
         let cad = self.cad();
-        let copies = self.anonymous_copies();
+        let definitions = self.definitions();
         let placement = |h: Handle| -> Option<Placement> {
             let EntityType::Insert(insert) = cad.get_entity(h)? else {
                 return None;
             };
             Some(Placement {
                 draws: cad.block_records.get(&insert.block_name)?.handle(),
-                counts_for: self.definition_of(h, &copies),
+                counts_for: definitions.of(h),
                 copies: u64::from(insert.row_count.max(1)) * u64::from(insert.column_count.max(1)),
             })
         };

@@ -545,8 +545,16 @@ fn a_table_made_here_is_saved_in_every_version_and_reads_back() {
                 }
             }
             // Made again from what was read, the block is the same.
-            assert_eq!(undrawable(b), None, "{what}");
-            let count = generate(read.cad(), b).unwrap().len();
+            if (version, name) == (DxfVersion::AC1015, "table.dwg") {
+                // The codec saves no table styles in a DWG 2000: its block
+                // stays as it is.
+                let hold = undrawable(read.cad(), b);
+                assert_eq!(hold, Some(TableHold::Styleless));
+                assert_eq!(block_len(&doc, id), block_len(&read, id), "{what}");
+                continue;
+            }
+            assert_eq!(undrawable(read.cad(), b), None, "{what}");
+            let count = generate(read.cad(), b, &|_| None).unwrap().len();
             assert_eq!(count, block_len(&read, id), "{what}");
             assert_eq!(block_len(&doc, id), block_len(&read, id), "{what}");
         }

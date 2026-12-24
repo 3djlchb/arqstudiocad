@@ -11,7 +11,7 @@ from dataclasses import dataclass, fields, replace
 
 from PySide6.QtCore import QSettings
 
-from arqstudiocad.i18n import fold_name, tr
+from arqstudiocad.i18n import fold_name, natural_key, tr
 
 #: The rows a dropdown shows when it opens; the rest scroll (ADR 0060 D4).
 DROPDOWN_ROWS = 10
@@ -129,7 +129,7 @@ def ordered_rows(names: Sequence[str | None]) -> list[int]:
             return 0, first.index(name), []
         if name.endswith("…"):
             return 3, row, []
-        return 1, 0, _natural(name)
+        return 1, 0, natural_key(name)
 
     return sorted(range(len(names)), key=place)
 
@@ -138,22 +138,3 @@ def matches(name: str, typed: str) -> bool:
     """Whether ``name`` holds what was ``typed``, in any case and with or
     without its accents."""
     return fold_name(typed) in fold_name(name)
-
-
-def _natural(name: str) -> list[tuple[int, float, str]]:
-    """``name`` as its words and numbers, each compared with its like."""
-    parts: list[tuple[int, float, str]] = []
-    word = digits = ""
-    for letter in fold_name(name) + "\0":
-        if letter.isdecimal():
-            if word:
-                parts.append((1, 0, word))
-                word = ""
-            digits += letter
-            continue
-        if digits:
-            parts.append((0, float(digits), ""))
-            digits = ""
-        word += letter
-    parts.append((1, 0, word.rstrip("\0")))
-    return parts

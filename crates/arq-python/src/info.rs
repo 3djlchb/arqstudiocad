@@ -4,8 +4,8 @@
 //! `CadCurrency` are values too, made in Python to be written (ADR 0027).
 
 use arq_core::{
-    BlockData, BlockInfo, Currency, Entity, EntityId, Layer, MassProperties, MeasureError,
-    SolidMeasures, TextData, Unmeasured,
+    BlockData, BlockInfo, CellText, Currency, Entity, EntityId, Layer, ListValue, MassProperties,
+    MeasureError, SolidMeasures, TableGrid, TextData, Unmeasured, ValueList,
 };
 use arq_geometry::{Geometry2, Point3};
 use pyo3::prelude::*;
@@ -513,14 +513,129 @@ impl CadBlockInfo {
     }
 }
 
+/// Where a table's rows and columns are (ADR 0069 D4): from `origin`, its
+/// first corner, `columns` along `across` and `rows` along `up`, against
+/// which they go when they are negative.
+#[pyclass(frozen, eq, skip_from_py_object, module = "arqstudiocad._core")]
+#[derive(Clone, PartialEq)]
+pub struct CadTableGrid(pub TableGrid);
+
+#[pymethods]
+impl CadTableGrid {
+    /// Its first corner, in plan.
+    #[getter]
+    fn origin(&self) -> (f64, f64) {
+        (self.0.origin.x(), self.0.origin.y())
+    }
+
+    /// How high over the plan it is.
+    #[getter]
+    fn elevation(&self) -> f64 {
+        self.0.elevation
+    }
+
+    /// Along its rows, of length 1.
+    #[getter]
+    fn across(&self) -> (f64, f64) {
+        self.0.across
+    }
+
+    /// Up its columns, of length 1.
+    #[getter]
+    fn up(&self) -> (f64, f64) {
+        self.0.up
+    }
+
+    /// The columns' edges, one more than there are columns.
+    #[getter]
+    fn columns(&self) -> Vec<f64> {
+        self.0.columns.clone()
+    }
+
+    /// The rows' edges, one more than there are rows.
+    #[getter]
+    fn rows(&self) -> Vec<f64> {
+        self.0.rows.clone()
+    }
+
+    /// The merged cells: first row and column, last row and column.
+    #[getter]
+    fn merged(&self) -> Vec<(usize, usize, usize, usize)> {
+        self.0.merged.iter().map(|range| (*range).into()).collect()
+    }
+
+    /// Why its cells are not written in, by a stable name ("broken",
+    /// "linked", "block"…); None when they are.
+    #[getter]
+    fn hold(&self) -> Option<&'static str> {
+        self.0.hold.map(arq_core::TableHold::name)
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "CadTableGrid(rows={}, columns={})",
+            self.0.rows.len() - 1,
+            self.0.columns.len() - 1
+        )
+    }
+}
+
+/// What a table's cell says, and how its text is (ADR 0069 D4).
+#[pyclass(frozen, eq, skip_from_py_object, module = "arqstudiocad._core")]
+#[derive(Clone, PartialEq)]
+pub struct CadTableCell(pub CellText);
+
+#[pymethods]
+impl CadTableCell {
+    /// Its text, a line for each paragraph; as stored, codes and all, when
+    /// `hold` is "formatted".
+    #[getter]
+    fn text(&self) -> &str {
+        &self.0.text
+    }
+
+    /// Why it is not written in: "formatted", "field", "locked" or "tied" (it
+    /// comes from the drawing's blocks); None when it is.
+    #[getter]
+    fn hold(&self) -> Option<&'static str> {
+        self.0.hold.map(arq_core::CellHold::name)
+    }
+
+    /// The text's height, in drawing units.
+    #[getter]
+    fn height(&self) -> f64 {
+        self.0.height
+    }
+
+    /// The text's color.
+    #[getter]
+    fn color(&self) -> CadColor {
+        CadColor(self.0.color)
+    }
+
+    /// Where the text goes in the cell: 1 to 9, from the top left to the
+    /// bottom right, along each row.
+    #[getter]
+    fn alignment(&self) -> u8 {
+        self.0.alignment
+    }
+
+    fn __repr__(&self) -> String {
+        format!("CadTableCell({:?})", self.0.text)
+    }
+}
+
 /// A block's data for budgets (ADR 0027 D1): free texts, empty when not
 /// given, and a cost, an exact amount as decimal text (`"120.50"`) in a
 /// currency of the drawing's register, or neither.
 #[pyclass(frozen, eq, from_py_object, module = "arqstudiocad._core")]
 #[derive(Clone, PartialEq, Default)]
 pub struct CadBlockData {
+    pub code: String,
     pub category: String,
+    pub subcategory: String,
     pub kind: String,
+    pub model: String,
     pub material: String,
     pub supplier: String,
     /// The amount and the currency's code.
@@ -530,10 +645,14 @@ pub struct CadBlockData {
 #[pymethods]
 impl CadBlockData {
     #[new]
-    #[pyo3(signature = (*, category="", r#type="", material="", supplier="", cost=None, currency=None))]
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (*, code="", category="", subcategory="", r#type="", model="", material="", supplier="", cost=None, currency=None))]
     fn new(
+        code: &str,
         category: &str,
+        subcategory: &str,
         r#type: &str,
+        model: &str,
         material: &str,
         supplier: &str,
         cost: Option<String>,
@@ -549,12 +668,30 @@ impl CadBlockData {
             }
         };
         Ok(Self {
+            code: code.to_owned(),
             category: category.to_owned(),
+            subcategory: subcategory.to_owned(),
             kind: r#type.to_owned(),
+            model: model.to_owned(),
             material: material.to_owned(),
             supplier: supplier.to_owned(),
             cost,
         })
+    }
+
+    /// The same data with `code` as its code.
+    fn with_code(&self, code: &str) -> Self {
+        Self {
+            code: code.to_owned(),
+            ..self.clone()
+        }
+    }
+
+    /// The block's code, its mark in the drawing (`P1`): no other block
+    /// has it (ADR 0027 D9).
+    #[getter]
+    fn code(&self) -> &str {
+        &self.code
     }
 
     /// Its category.
@@ -563,10 +700,22 @@ impl CadBlockData {
         &self.category
     }
 
+    /// Its subcategory, within its category.
+    #[getter]
+    fn subcategory(&self) -> &str {
+        &self.subcategory
+    }
+
     /// Its type.
     #[getter(r#type)]
     fn kind(&self) -> &str {
         &self.kind
+    }
+
+    /// Its model.
+    #[getter]
+    fn model(&self) -> &str {
+        &self.model
     }
 
     /// Its material.
@@ -596,9 +745,12 @@ impl CadBlockData {
 
     fn __repr__(&self) -> String {
         format!(
-            "CadBlockData(category={:?}, type={:?}, material={:?}, supplier={:?}, cost={:?}, currency={:?})",
+            "CadBlockData(code={:?}, category={:?}, subcategory={:?}, type={:?}, model={:?}, material={:?}, supplier={:?}, cost={:?}, currency={:?})",
+            self.code,
             self.category,
+            self.subcategory,
             self.kind,
+            self.model,
             self.material,
             self.supplier,
             self.cost(),
@@ -611,8 +763,11 @@ impl CadBlockData {
     /// From the core's data.
     pub fn from_core(data: BlockData) -> Self {
         Self {
+            code: data.code,
             category: data.category,
+            subcategory: data.subcategory,
             kind: data.kind,
+            model: data.model,
             material: data.material,
             supplier: data.supplier,
             cost: data.cost.map(|m| (m.amount(), m.currency)),
@@ -704,6 +859,155 @@ impl CadCurrency {
         format!(
             "CadCurrency(code={:?}, active={})",
             self.0.code, self.0.active
+        )
+    }
+}
+
+/// A value of a list the user makes (ADR 0060 D6).
+#[pyclass(frozen, eq, from_py_object, module = "arqstudiocad._core")]
+#[derive(Clone, PartialEq)]
+pub struct CadListValue(pub ListValue);
+
+#[pymethods]
+impl CadListValue {
+    #[new]
+    #[pyo3(signature = (text, code="", description="", parent=""))]
+    fn new(text: &str, code: &str, description: &str, parent: &str) -> Self {
+        Self(ListValue {
+            text: text.to_owned(),
+            code: code.to_owned(),
+            description: description.to_owned(),
+            parent: parent.to_owned(),
+        })
+    }
+
+    /// The value, as the fields hold it.
+    #[getter]
+    fn text(&self) -> &str {
+        &self.0.text
+    }
+
+    /// Its code; may be empty.
+    #[getter]
+    fn code(&self) -> &str {
+        &self.0.code
+    }
+
+    /// What it is; may be empty.
+    #[getter]
+    fn description(&self) -> &str {
+        &self.0.description
+    }
+
+    /// The value it belongs to, of the list its own depends on; empty for
+    /// one that goes with any.
+    #[getter]
+    fn parent(&self) -> &str {
+        &self.0.parent
+    }
+
+    fn __repr__(&self) -> String {
+        format!("CadListValue({:?})", self.0.text)
+    }
+}
+
+/// A list of values the user makes, which the block data's fields take
+/// theirs from (ADR 0060 D6).
+#[pyclass(frozen, eq, from_py_object, module = "arqstudiocad._core")]
+#[derive(Clone, PartialEq)]
+pub struct CadValueList(pub ValueList);
+
+#[pymethods]
+impl CadValueList {
+    #[new]
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (name, values, fields=vec![], others=false, alphabetical=false, required=false, id="", parent="", library=""))]
+    fn new(
+        name: &str,
+        values: Vec<CadListValue>,
+        fields: Vec<String>,
+        others: bool,
+        alphabetical: bool,
+        required: bool,
+        id: &str,
+        parent: &str,
+        library: &str,
+    ) -> Self {
+        Self(ValueList {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            fields,
+            others,
+            alphabetical,
+            required,
+            parent: parent.to_owned(),
+            library: library.to_owned(),
+            values: values.into_iter().map(|v| v.0).collect(),
+        })
+    }
+
+    /// What tells it apart in its drawing, whatever its name; empty for one
+    /// not in a drawing yet.
+    #[getter]
+    fn id(&self) -> &str {
+        &self.0.id
+    }
+
+    /// Its name.
+    #[getter]
+    fn name(&self) -> &str {
+        &self.0.name
+    }
+
+    /// The block data's fields that use it: `"category"`, `"subcategory"`,
+    /// `"type"`, `"model"`, `"material"`, `"supplier"`.
+    #[getter]
+    fn fields(&self) -> Vec<String> {
+        self.0.fields.clone()
+    }
+
+    /// Whether a field may hold a value that is not in it.
+    #[getter]
+    fn others(&self) -> bool {
+        self.0.others
+    }
+
+    /// Whether the dropdowns show it sorted, and not in its order.
+    #[getter]
+    fn alphabetical(&self) -> bool {
+        self.0.alphabetical
+    }
+
+    /// Whether a field that uses it is not left empty.
+    #[getter]
+    fn required(&self) -> bool {
+        self.0.required
+    }
+
+    /// The name of the list it depends on; empty when on none.
+    #[getter]
+    fn parent(&self) -> &str {
+        &self.0.parent
+    }
+
+    /// What tells the list of the user's library it is a copy of; empty
+    /// for one that is not.
+    #[getter]
+    fn library(&self) -> &str {
+        &self.0.library
+    }
+
+    /// Its values, in order.
+    #[getter]
+    fn values(&self) -> Vec<CadListValue> {
+        self.0.values.iter().cloned().map(CadListValue).collect()
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "CadValueList({:?}, {} values)",
+            self.0.name,
+            self.0.values.len()
         )
     }
 }
@@ -870,9 +1174,13 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<CadSolidMeasures>()?;
     m.add_class::<CadBlockData>()?;
     m.add_class::<CadCurrency>()?;
+    m.add_class::<CadListValue>()?;
+    m.add_class::<CadValueList>()?;
     m.add_class::<CadEntityInfo>()?;
     m.add_class::<CadBlockInfo>()?;
     m.add_class::<CadLayerInfo>()?;
+    m.add_class::<CadTableCell>()?;
+    m.add_class::<CadTableGrid>()?;
     m.add_class::<CadText>()?;
     m.add_class::<CadDimension>()?;
     Ok(())

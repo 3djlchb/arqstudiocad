@@ -65,6 +65,10 @@ CONTROL_PREFIX = "control:"
 #: builds, not a list of commands: the viewport's own panels, the same as
 #: its brackets' (ADR 0052 D5, the View tab approved on 2026-12-11).
 PANEL_PREFIX = "panel:"
+#: The start of a button's name that is a tool of the table whose cells are
+#: selected, not a command: it acts on them, so nothing is asked (ADR 0069
+#: D5). Only the Table Editor tab has them.
+TABLE_TOOL_PREFIX = "table:"
 #: The view panel of the current viewport: its views, projection and
 #: custom views.
 VIEWS_PANEL = PANEL_PREFIX + "views"
@@ -91,6 +95,10 @@ DIMENSION_STYLE = CONTROL_PREFIX + "dimension_style"
 DIMENSION_ASSOCIATIVE = CONTROL_PREFIX + "dimension_associative"
 #: The current viewport's visual style (ADR 0057 D7).
 VISUAL_STYLE = CONTROL_PREFIX + "visual_style"
+#: The width of the selected columns of a table, and the height of its rows
+#: (ADR 0069 D5).
+COLUMN_WIDTH = CONTROL_PREFIX + "column_width"
+ROW_HEIGHT = CONTROL_PREFIX + "row_height"
 
 
 def command_of(item: str) -> str:
@@ -107,6 +115,9 @@ class DropDown:
     name, which a click opens, shown as ``title``. ``items`` are commands,
     or a command and the option it starts with (``"CIRCLE 2P"``).
 
+    ``icon``: whose icon a :data:`MENU_PREFIX` button shows; its first
+    item's without one.
+
     ``remember``: a split button that remembers (ADR 0061 D1). It shows
     the item last picked from its list, ``name`` (one of its items) until
     one is; buttons with the same items share what they remember."""
@@ -115,6 +126,10 @@ class DropDown:
     items: tuple[str, ...]
     title: Title | None = None
     remember: bool = False
+    icon: str | None = None
+    #: A large button as wide as the longest of its items' names needs, so
+    #: that its group keeps its width whatever it shows (ADR 0061 D3).
+    steady: bool = False
 
     def __post_init__(self) -> None:
         if self.name.startswith(MENU_PREFIX) and self.title is None:
@@ -145,7 +160,8 @@ class Panel:
             raise ValueError(f"panel {self.name!r} is not named {PANEL_PREFIX}…")
 
 
-#: The most buttons a row of :attr:`RibbonGroup.in_row` holds.
+#: The most buttons a row of :attr:`RibbonGroup.in_row` holds, unless its
+#: group says.
 IN_ROW = 6
 
 
@@ -161,10 +177,16 @@ class RibbonGroup:
     #: maintainer 2026-12-07).
     large: frozenset[str] = frozenset()
     #: The small buttons that stand side by side: those that follow each
-    #: other in ``commands`` share a row, :data:`IN_ROW` at most and the rest
+    #: other in ``commands`` share a row, :attr:`row_length` at most and the rest
     #: under them, spread to their column's width (the layer tools under the
     #: layer list, ADR 0060 D3).
     in_row: frozenset[str] = frozenset()
+    #: The most of them in a row.
+    row_length: int = IN_ROW
+    #: The small buttons and controls that start a column of their own, the
+    #: one before them not being full (the dimension style beside the two
+    #: small buttons of the Dimensions group, ADR 0061 D3).
+    column_starts: frozenset[str] = frozenset()
     #: The buttons with a drop-down list, each named in ``commands``.
     dropdowns: tuple[DropDown, ...] = ()
     #: The width of each :data:`CONTROL_PREFIX` entry in ``commands``, in
@@ -194,6 +216,9 @@ class RibbonGroup:
         for name in self.in_row:
             if name not in self.commands or name in self.large or name.startswith(CONTROL_PREFIX):
                 raise ValueError(f"{name!r} is not a small button of {self.name!r}")
+        for name in self.column_starts:
+            if name not in self.commands or name in self.large:
+                raise ValueError(f"{name!r} starts no column of {self.name!r}")
         for panel in self.panels:
             if panel.name not in self.commands:
                 raise ValueError(f"panel {panel.name!r} is not a button of {self.name!r}")
@@ -233,7 +258,7 @@ class RibbonGroup:
         rows: list[tuple[tuple[str, ...], int]] = []
         for together, names in groupby(self.commands, lambda name: name in self.in_row):
             if together:
-                run = list(batched(names, IN_ROW))
+                run = list(batched(names, self.row_length))
                 rows += [(row, len(run[0])) for row in run]
         return rows
 
@@ -247,7 +272,8 @@ class RibbonGroup:
 
     def items(self) -> set[str]:
         """Its commands and drop-down items, its panel's commands too,
-        without the drop-down-only buttons, the panels and the controls."""
+        without the drop-down-only buttons, the panels, the controls and a
+        table's tools."""
         names = {
             name
             for name in (*self.commands, *self.name_panel)
@@ -255,11 +281,14 @@ class RibbonGroup:
         }
         for dropdown in self.dropdowns:
             names.update(dropdown.items)
-        return names
+        return {name for name in names if not name.startswith(TABLE_TOOL_PREFIX)}
 
 
 #: The context of the block editor's contextual ribbon tab.
 BLOCK_EDITOR = "block_editor"
+#: That of the Table Editor's, while a cell of a table is selected. Leaving
+#: it goes back to the tab there was before (ADR 0069 D5).
+TABLE_EDITOR = "table_editor"
 
 
 @dataclass(frozen=True)
@@ -426,6 +455,9 @@ def arranged_tab(tab: RibbonTab, arrangement: Arrangement) -> RibbonTab:
                 commands=names,
                 large=frozenset(name for name in names if name in owner[name].large),
                 in_row=frozenset(name for name in names if name in owner[name].in_row),
+                column_starts=frozenset(
+                    name for name in names if name in owner[name].column_starts
+                ),
                 dropdowns=tuple(d for d in dropdowns if d is not None),
                 panels=tuple(p for p in panels if p is not None),
                 control_widths=tuple((n, w) for n, w in widths if w is not None),
@@ -484,14 +516,15 @@ TEXT_CONTROLS = (TEXT_STYLE, TEXT_HEIGHT, TEXT_JUSTIFY)
 #: the Text groups (ADR 0059 delivery 8, the mockup approved 2026-12-22).
 DIMENSION_CONTROLS = (DIMENSION_STYLE, DIMENSION_ASSOCIATIVE)
 
-#: The kinds of dimension, behind one button that remembers the last used.
-DIMENSION_DROPDOWN = DropDown(
-    "DIMLINEAR",
-    ("DIMLINEAR", "DIMALIGNED", "DIMANGULAR", "DIMRADIUS", "DIMDIAMETER"),
-    remember=True,
-)
-#: Baseline and continued dimensions, behind one button.
+#: The dimensions' three buttons, the same in Home and Annotate, each
+#: showing the kind last picked from its list (ADR 0061 D3, maintainer,
+#: 2026-12-23): the lengths, large; the angles and radii; and those that go
+#: on from another one.
+LENGTH_DROPDOWN = DropDown("DIMLINEAR", ("DIMLINEAR", "DIMALIGNED"), remember=True, steady=True)
+RADIAL_DROPDOWN = DropDown("DIMRADIUS", ("DIMANGULAR", "DIMRADIUS", "DIMDIAMETER"), remember=True)
 CHAINED_DROPDOWN = DropDown("DIMBASELINE", ("DIMBASELINE", "DIMCONTINUE"), remember=True)
+DIMENSION_DROPDOWNS = (LENGTH_DROPDOWN, RADIAL_DROPDOWN, CHAINED_DROPDOWN)
+DIMENSION_BUTTONS = tuple(dropdown.name for dropdown in DIMENSION_DROPDOWNS)
 
 #: 2D drafting, the discipline of milestone 2.4.
 CAD = Discipline(
@@ -567,9 +600,9 @@ CAD = Discipline(
                 RibbonGroup(
                     "home_dimensions",
                     lambda: tr("Dimensions"),
-                    ("DIMLINEAR", "DIMBASELINE"),
-                    large=frozenset({"DIMLINEAR"}),
-                    dropdowns=(DIMENSION_DROPDOWN, CHAINED_DROPDOWN),
+                    DIMENSION_BUTTONS,
+                    large=frozenset({LENGTH_DROPDOWN.name}),
+                    dropdowns=DIMENSION_DROPDOWNS,
                     settings="DIMSTYLE",
                     name_panel=DIMENSION_CONTROLS,
                 ),
@@ -634,17 +667,10 @@ CAD = Discipline(
                 RibbonGroup(
                     "dimensions",
                     lambda: tr("Dimensions"),
-                    (
-                        "DIMLINEAR",
-                        "DIMALIGNED",
-                        "DIMANGULAR",
-                        "DIMRADIUS",
-                        "DIMDIAMETER",
-                        "DIMBASELINE",
-                        "DIMCONTINUE",
-                        *DIMENSION_CONTROLS,
-                    ),
-                    large=frozenset({"DIMLINEAR"}),
+                    (*DIMENSION_BUTTONS, *DIMENSION_CONTROLS),
+                    large=frozenset({LENGTH_DROPDOWN.name}),
+                    column_starts=frozenset({DIMENSION_STYLE}),
+                    dropdowns=DIMENSION_DROPDOWNS,
                     control_widths=((DIMENSION_STYLE, 150),),
                     settings="DIMSTYLE",
                 ),
@@ -759,6 +785,92 @@ CAD = Discipline(
                 ),
             ),
             context=BLOCK_EDITOR,
+        ),
+        # The tools of the table a cell is selected in (ADR 0069 D5), its
+        # mockup approved on 2026-12-23.
+        RibbonTab(
+            "table_editor",
+            lambda: tr("Table Editor"),
+            (
+                RibbonGroup(
+                    "table_alignment",
+                    lambda: tr("Alignment"),
+                    (
+                        "table:top",
+                        "table:middle",
+                        "table:bottom",
+                        "table:left",
+                        "table:center",
+                        "table:right",
+                        "menu:table_merge",
+                    ),
+                    in_row=frozenset(
+                        {
+                            "table:top",
+                            "table:middle",
+                            "table:bottom",
+                            "table:left",
+                            "table:center",
+                            "table:right",
+                            "menu:table_merge",
+                        }
+                    ),
+                    row_length=3,
+                    dropdowns=(
+                        DropDown(
+                            "menu:table_merge",
+                            (
+                                "table:merge_all",
+                                "table:merge_rows",
+                                "table:merge_columns",
+                                "table:unmerge",
+                            ),
+                            lambda: tr("Merge"),
+                        ),
+                    ),
+                ),
+                RibbonGroup(
+                    "table_rows_and_columns",
+                    lambda: tr("Rows and Columns"),
+                    (
+                        "menu:table_insert",
+                        "menu:table_delete",
+                        COLUMN_WIDTH,
+                        ROW_HEIGHT,
+                        "table:even_columns",
+                        "table:even_rows",
+                        "table:fit",
+                    ),
+                    large=frozenset({"menu:table_insert", "menu:table_delete"}),
+                    in_row=frozenset({"table:even_columns", "table:even_rows", "table:fit"}),
+                    dropdowns=(
+                        DropDown(
+                            "menu:table_insert",
+                            (
+                                "table:row_above",
+                                "table:row_below",
+                                "table:column_left",
+                                "table:column_right",
+                            ),
+                            lambda: tr("Insert"),
+                            icon="table:insert",
+                        ),
+                        DropDown(
+                            "menu:table_delete",
+                            ("table:delete_rows", "table:delete_columns"),
+                            lambda: tr("Delete"),
+                        ),
+                    ),
+                    control_widths=((COLUMN_WIDTH, 116), (ROW_HEIGHT, 116)),
+                ),
+                RibbonGroup(
+                    "table_close",
+                    lambda: tr("Close"),
+                    ("table:close",),
+                    large=frozenset({"table:close"}),
+                ),
+            ),
+            context=TABLE_EDITOR,
         ),
     ),
     toolbars=(

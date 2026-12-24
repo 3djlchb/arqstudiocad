@@ -6,6 +6,12 @@ TABLE opens the Insert Table dialog (delivery 3b) and then asks where; so
 does -TABLE after AutoCAD's questions (delivery 3a), which TABLE asks too
 without an interface. The columns, their width, the rows and their lines
 are remembered from one table to the next, whichever made it.
+
+TABLEDIT (Spanish EDITATABLA) writes in a cell of a table (ADR 0069 D4), in
+the drawing itself; TABLE opens the first one that way.
+
+BLOCKTABLE (Spanish TABLABLOQUES) configures a table made from the drawing's
+blocks (ADR 0069 D9).
 """
 
 from collections.abc import Generator
@@ -13,6 +19,8 @@ from dataclasses import replace
 from functools import partial
 from typing import Any
 
+from arqstudiocad.block_table_setup import blocks_in, swapped, table_rows
+from arqstudiocad.block_tables import TEMPLATES, template_table
 from arqstudiocad.commands import (
     Background,
     Command,
@@ -22,9 +30,10 @@ from arqstudiocad.commands import (
     Option,
     Prompt,
 )
-from arqstudiocad.core import CadChangeSet, CadDocument
+from arqstudiocad.core import CadBlockData, CadChangeSet, CadDocument
 from arqstudiocad.events import Drag
 from arqstudiocad.i18n import tr
+from arqstudiocad.points import NO_SNAP
 from arqstudiocad.tables import MOST_COLUMNS, MOST_ROWS, Point, TableDialogState, TableShape
 
 COLUMNS = "TABLE_COLUMNS"
@@ -33,6 +42,9 @@ LINES = "TABLE_LINES"
 #: What the dialog alone has: whether by a window, what is given then, and
 #: whether its preview is shown.
 WINDOW = "TABLE_WINDOW"
+#: Whether the last table was made from the blocks, its template, what was
+#: configured of it, and for which drawing.
+BLOCKS = "TABLE_BLOCKS"
 
 
 def table(ctx: CommandContext) -> CommandScript:
@@ -46,6 +58,9 @@ def table(ctx: CommandContext) -> CommandScript:
     width_key, usual = _width(document)
     current = document.current_table_style()
     window, fix_columns, fix_rows, preview = remembered.get(WINDOW, (False, True, False, True))
+    from_blocks, template, config, own = remembered.get(BLOCKS, (False, "budget", None, 0))
+    if own != document.id:
+        config = None  # it names another drawing's blocks
     state = ctx.ui.insert_table(
         document,
         TableDialogState(
@@ -59,17 +74,23 @@ def table(ctx: CommandContext) -> CommandScript:
             fix_columns=fix_columns,
             fix_rows=fix_rows,
             preview=preview,
+            from_blocks=from_blocks,
+            template=template,
+            config=config,
         ),
     )
     if state is None:
         raise CommandCancelledError()
     remembered[WINDOW] = (state.window, state.fix_columns, state.fix_rows, state.preview)
+    remembered[BLOCKS] = (state.from_blocks, state.template, state.config, document.id)
     shape = state.shape()
     _remember(ctx, document, shape)
     if state.style != current:
         # As -TABLE's Style option.
         ctx.session.edit(document, partial(_make_current, name=state.style))
-    if state.window:
+    if state.from_blocks:
+        yield from _from_blocks(ctx, document, shape, state)
+    elif state.window:
         first = yield ctx.point(tr("Specify first corner"))
         yield from _fill(ctx, document, shape, first)
     else:
@@ -77,6 +98,33 @@ def table(ctx: CommandContext) -> CommandScript:
             tr("Specify insertion point"), drag=Drag("table", band=False, table=shape)
         )
         _add(ctx, document, shape, at)
+
+
+def _from_blocks(
+    ctx: CommandContext, document: CadDocument, shape: TableShape, state: TableDialogState
+) -> Generator[Prompt | Background, Any, None]:
+    """The table made from the drawing's blocks (ADR 0069 D9), at a point.
+    From then on it follows them."""
+    config = state.config
+    if config is None:
+        # An own template comes made; the application's is in its language.
+        known = [each for each in TEMPLATES if each == state.template]
+        config = template_table(known[0] if known else TEMPLATES[0])
+    borders = document.block_table_sample(config, style=state.style)[2]
+    if not document.block_quantities:
+        ctx.message(
+            tr("No block is placed in model space yet: the table takes each one as it is placed.")
+        )
+    at = yield ctx.point(
+        tr("Specify insertion point"),
+        drag=Drag(
+            "table",
+            band=False,
+            table=replace(shape, lines=tuple(ends for ends, _color, _weight in borders)),
+        ),
+    )
+    _made, changes = document.add_block_table(at, config, style=state.style)
+    ctx.session.report(document, changes)
 
 
 def table_prompts(ctx: CommandContext) -> CommandScript:
@@ -163,7 +211,7 @@ def _fill(
 def _add(ctx: CommandContext, document: CadDocument, shape: TableShape, at: Point) -> None:
     """The table ``shape`` says, its columns and rows known, ``at`` a point."""
     assert shape.columns is not None and shape.data_rows is not None
-    _, changes = document.add_table(
+    made, changes = document.add_table(
         at,
         shape.columns,
         shape.column_width,
@@ -173,6 +221,114 @@ def _add(ctx: CommandContext, document: CadDocument, shape: TableShape, at: Poin
         row_kinds=shape.row_kinds,
     )
     ctx.session.report(document, changes)
+    if ctx.ui is not None:
+        ctx.ui.write_table_cell(document, made, 0, 0)
+
+
+def table_edit(ctx: CommandContext) -> CommandScript:
+    """TABLEDIT: the cell under a point, opened for writing in the drawing;
+    without an interface, its text is asked for."""
+    document = ctx.document()
+    while True:
+        # The cell under the cursor itself: a snap to its corner is as much
+        # another cell's.
+        ctx.session.drafting.override = NO_SNAP
+        at = yield ctx.point(tr("Pick a table cell"))
+        found = document.table_cell_at(at)
+        if found is not None:
+            break
+        ctx.message(tr("There is no table cell to write in at that point."))
+    table, row, column = found
+    if ctx.ui is not None:
+        ctx.ui.write_table_cell(document, table, row, column)
+        return
+    text = yield ctx.ask(tr("Enter the text of the cell"), optional=True)
+    ctx.session.edit(document, lambda d: d.set_table_cells(table, [(row, column, text)]))
+
+
+def block_table(ctx: CommandContext) -> CommandScript:
+    """BLOCKTABLE: how a table made from the drawing's blocks is made (ADR
+    0069 D9), the one selected or one picked, in the Configure Block Table
+    window; one undo step."""
+    document = ctx.document()
+    if ctx.ui is None:
+        raise CommandCancelledError(tr("BLOCKTABLE needs its window."))
+    chosen = [each for each in ctx.session.selection(document) if document.block_table(each)]
+    if len(chosen) == 1:
+        [table] = chosen
+    else:
+        while True:
+            ctx.session.drafting.override = NO_SNAP
+            at = yield ctx.point(tr("Pick a table made from the blocks"))
+            found = document.table_cell_at(at)
+            if found is not None and document.block_table(found[0]) is not None:
+                table = found[0]
+                break
+            ctx.message(tr("There is no table made from the blocks at that point."))
+    _configure(ctx, table)
+
+
+def block_table_of(table: int) -> Command:
+    """BLOCKTABLE for ``table``, as the menu of its cells starts it."""
+
+    def run(ctx: CommandContext) -> CommandScript:
+        yield from ()
+        _configure(ctx, table)
+
+    return Command("BLOCKTABLE", run, repeat=False)
+
+
+def _configure(ctx: CommandContext, table: int) -> None:
+    document = ctx.document()
+    config = document.block_table(table)
+    if ctx.ui is None or config is None:
+        raise CommandCancelledError()
+    made = ctx.ui.configure_block_table(document, table, config)
+    if made is None:
+        raise CommandCancelledError()
+    if made == config:
+        return
+    ctx.session.edit(document, lambda d: d.set_block_table(table, made))
+    ctx.message(tr("Block table configured."))
+
+
+def block_of_row(table: int, block: str) -> Command:
+    """BLOCKTABLE choosing another block for the row of ``block``, as a
+    double click on its picture starts it. The table shows each one picked;
+    the choice is one undo step, and none if it is cancelled."""
+
+    def run(ctx: CommandContext) -> CommandScript:
+        yield from ()
+        document = ctx.document()
+        config = document.block_table(table)
+        if ctx.ui is None or config is None:
+            raise CommandCancelledError()
+        rows = table_rows(document.block_table_sample(config, table=table))
+
+        def pick(name: str) -> str:
+            data = document.block_data(name) or CadBlockData()
+            new = swapped(config, rows, block, name, data)
+            if new is None:
+                return tr("{name} has its row in this table already.", name=name)
+            # From what there was, not from the one tried before.
+            ctx.session.report(document, document.cancel_group())
+            document.begin_group("BLOCKTABLE")
+            if new != config:
+                ctx.session.edit(document, lambda d: d.set_block_table(table, new))
+            return ""
+
+        document.begin_group("BLOCKTABLE")
+        try:
+            kept = ctx.ui.choose_row_block(document, block, blocks_in(rows), pick)
+        except BaseException:
+            ctx.session.report(document, document.cancel_group())
+            raise
+        if not kept:
+            ctx.session.report(document, document.cancel_group())
+            raise CommandCancelledError()
+        document.end_group()
+
+    return Command("BLOCKTABLE", run, repeat=False)
 
 
 def _width(document: CadDocument) -> tuple[str, float]:
@@ -256,6 +412,8 @@ def _make_current(document: CadDocument, name: str) -> CadChangeSet:
 TABLE_COMMANDS = (
     Command("TABLE", table, ("TB",)),
     Command("-TABLE", table_prompts),
+    Command("TABLEDIT", table_edit),
+    Command("BLOCKTABLE", block_table),
 )
 
-__all__ = ["TABLE_COMMANDS"]
+__all__ = ["TABLE_COMMANDS", "block_of_row"]

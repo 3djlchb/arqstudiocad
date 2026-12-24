@@ -20,6 +20,7 @@ from arqstudiocad.core import CadUnits
 from arqstudiocad.i18n import set_language
 from arqstudiocad.ui import interface_settings_dialog as dialog_module
 from arqstudiocad.ui.app_style import Dropdown, install_style
+from arqstudiocad.ui.block_data_dialog import BlockDataDialog
 from arqstudiocad.ui.interface_settings_dialog import Choices, default_order
 from arqstudiocad.ui.list_settings import (
     DEFAULTS,
@@ -464,9 +465,13 @@ def test_every_dropdown_of_the_window_is_on_the_page(qtbot: QtBot) -> None:
     assert {list_key(p) for p in ("current_linetype", "spline.point", "block_data.currency")} <= (
         set(LISTS)
     )
-    dialog = UnitsDialog(CadUnits())
-    qtbot.addWidget(dialog)
-    assert {box.key for box in dialog.findChildren(Dropdown)} <= set(LISTS)
+    line, _ = document.add_line((0.0, 0.0), (1.0, 0.0))
+    document.create_block("MESA", (0.0, 0.0), [line])
+    # Their keys are made of a prefix and a name: the sources do not say them.
+    for dialog in (UnitsDialog(CadUnits()), BlockDataDialog(document, "MESA")):
+        qtbot.addWidget(dialog)
+        found = {box.key for box in dialog.findChildren(Dropdown)}
+        assert found and found <= set(LISTS), found - set(LISTS)
 
 
 def test_each_list_shows_its_own_rows(qtbot: QtBot, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -678,7 +683,7 @@ def test_ok_opens_the_lists_as_chosen_and_keeps_it(
     answer = {KEY: ListSettings(rows=12)}
 
     def ask(*args: object, **_named: object) -> Choices:
-        asked.append(args[-2:])
+        asked.append(args[-3:-1])
         discipline = args[1]
         return Choices(default_order(discipline), {}, lists=answer)  # type: ignore[arg-type]
 
@@ -705,7 +710,7 @@ def test_the_tab_comes_after_toolbars(qtbot: QtBot) -> None:
     )
     qtbot.addWidget(dialog)
     titles = [dialog.pages.tabText(index) for index in range(dialog.pages.count())]
-    assert titles == ["Ribbon Tabs", "Command Aliases", "Toolbars", "Predefined Lists"]
+    assert titles[:4] == ["Ribbon Tabs", "Command Aliases", "Toolbars", "Predefined Lists"]
     assert dialog.pages.currentIndex() == 3
     assert dialog.choices().lists == {KEY: ListSettings(rows=8)}
 

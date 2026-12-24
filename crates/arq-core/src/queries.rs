@@ -112,6 +112,14 @@ impl CadDocument {
         Ok(self.document().pick_candidates(at, aperture, &candidates))
     }
 
+    /// The table drawn over any other at `at` and its row and column there,
+    /// a merged range's first (ADR 0069 D4); None where there is none, or
+    /// one hidden or whose cells are not written in.
+    pub fn table_cell_at(&self, at: Point2) -> Option<(EntityId, usize, usize)> {
+        let candidates = self.query_entities(Bounds2::from_points([at])?);
+        self.document().table_cell_at(at, &candidates)
+    }
+
     /// The entities wholly inside `area` (a window) or, with `crossing`,
     /// those whose drawn geometry touches it, exactly; none on an off or
     /// frozen layer (ADR 0016 D2). In drawing order.

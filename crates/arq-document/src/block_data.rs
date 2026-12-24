@@ -1,6 +1,7 @@
-//! Block data for budgets (ADR 0027): a block definition's category, type,
-//! material, supplier and cost, and the drawing's register of currencies
-//! the costs use. Both live in the DWG as XRECORDs: the data in the block
+//! Block data for budgets (ADR 0027): a block definition's code, its
+//! mark in the drawing (D9), its category, subcategory, type, model,
+//! material, supplier and cost (ADR 0060 D6), and the drawing's register of
+//! currencies the costs use. Both live in the DWG as XRECORDs: the data in the block
 //! record's extension dictionary, the register in the drawing's root
 //! dictionary. Each XRECORD holds a format version, then name–value pairs;
 //! pairs a version does not know are kept when it rewrites one.
@@ -25,7 +26,7 @@ const VERSION_CODE: i32 = 70;
 const NAME_CODE: i32 = 1;
 const VALUE_CODE: i32 = 300;
 /// The longest text a field holds, in characters.
-const MAX_TEXT: usize = 255;
+pub(crate) const MAX_TEXT: usize = 255;
 /// The most decimals a currency has.
 const MAX_DECIMALS: u8 = 4;
 
@@ -89,10 +90,18 @@ impl Money {
 /// is optional, empty when not given.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BlockData {
-    /// Its category, free text.
+    /// Its code, the block's mark in the drawing (`P1`): no other block has
+    /// it, ignoring case (ADR 0027 D9).
+    pub code: String,
+    /// Its category, free text: the first of the hierarchy category,
+    /// subcategory, type (ADR 0060 D6).
     pub category: String,
+    /// Its subcategory, free text.
+    pub subcategory: String,
     /// Its type, free text.
     pub kind: String,
+    /// Its model.
+    pub model: String,
     /// Its material.
     pub material: String,
     /// Its supplier.
@@ -102,6 +111,65 @@ pub struct BlockData {
 }
 
 impl BlockData {
+    /// The names its fields are kept by, in order.
+    const NAMES: [&str; 9] = [
+        "code",
+        "category",
+        "subcategory",
+        "type",
+        "model",
+        "material",
+        "supplier",
+        "cost",
+        "currency",
+    ];
+
+    /// Its texts, each with the name it is kept by, in order.
+    fn texts(&self) -> [(&'static str, &str); 7] {
+        [
+            ("code", &self.code),
+            ("category", &self.category),
+            ("subcategory", &self.subcategory),
+            ("type", &self.kind),
+            ("model", &self.model),
+            ("material", &self.material),
+            ("supplier", &self.supplier),
+        ]
+    }
+
+    /// The fields that may take their values from a list of the user's
+    /// (ADR 0060 D6), by the names they are kept by.
+    pub const LISTED: [&str; 6] = [
+        "category",
+        "subcategory",
+        "type",
+        "model",
+        "material",
+        "supplier",
+    ];
+
+    /// The texts of [`LISTED`](Self::LISTED), to change.
+    pub(crate) fn listed_mut(&mut self) -> [(&'static str, &mut String); 6] {
+        let [category, subcategory, kind, model, material, supplier] = Self::LISTED;
+        [
+            (category, &mut self.category),
+            (subcategory, &mut self.subcategory),
+            (kind, &mut self.kind),
+            (model, &mut self.model),
+            (material, &mut self.material),
+            (supplier, &mut self.supplier),
+        ]
+    }
+
+    /// Whether it holds nothing but, perhaps, its code.
+    pub(crate) fn is_only_code(&self) -> bool {
+        Self {
+            code: String::new(),
+            ..self.clone()
+        }
+        .is_empty()
+    }
+
     /// Whether it holds nothing.
     pub fn is_empty(&self) -> bool {
         *self == Self::default()
@@ -240,8 +308,11 @@ impl Document {
             }
         };
         let data = BlockData {
+            code: field("code"),
             category: field("category"),
+            subcategory: field("subcategory"),
             kind: field("type"),
+            model: field("model"),
             material: field("material"),
             supplier: field("supplier"),
             cost,
@@ -259,18 +330,25 @@ impl Document {
     }
 
     /// Sets block `name`'s data, found ignoring case; empty data removes
-    /// it. The texts are one line of at most 255 characters; a cost is in
-    /// an active currency of the register, with its decimals. Returns the
-    /// block's name as the drawing spells it.
+    /// it. The texts are one line of at most 255 characters; a code is no
+    /// other block's (one the block already had stays, as another program
+    /// may have repeated it); a field's value is as its list allows
+    /// ([`value_lists`](Self::value_lists)); a cost is in an active currency of the
+    /// register, with its decimals. Returns the block's name as the drawing
+    /// spells it.
     pub fn set_block_data(&mut self, name: &str, data: &BlockData) -> DocumentResult<String> {
         let block = self.data_block(name)?;
-        for (field, text) in [
-            ("category", &data.category),
-            ("type", &data.kind),
-            ("material", &data.material),
-            ("supplier", &data.supplier),
-        ] {
+        for (field, text) in data.texts() {
             check_text(field, text)?;
+        }
+        let had = self.block_data(&block).ok().flatten().unwrap_or_default();
+        if !same_text(&had.code, &data.code)
+            && let Some(owner) = self.code_owner(&data.code, &block)
+        {
+            return Err(DocumentError::InvalidBlockData(format!(
+                "code {} is already block {owner}'s",
+                data.code.trim()
+            )));
         }
         if let Some(cost) = &data.cost {
             let currencies = self.currencies()?;
@@ -290,6 +368,7 @@ impl Document {
                 )));
             }
         }
+        let data = &self.listed(data, &had)?;
         // Unchanged: nothing to write. Data that does not read is replaced,
         // even by empty data, which clears it.
         if self
@@ -302,6 +381,18 @@ impl Document {
         self.note_block(&block);
         self.write_block_data(&block, data);
         Ok(block)
+    }
+
+    /// The block other than `but` whose code is `code`, ignoring case, if
+    /// there is one; none has an empty code.
+    pub(crate) fn code_owner(&self, code: &str, but: &str) -> Option<String> {
+        if code.trim().is_empty() {
+            return None;
+        }
+        self.blocks_data()
+            .into_iter()
+            .find(|(name, data)| !name.eq_ignore_ascii_case(but) && same_text(&data.code, code))
+            .map(|(name, _)| name)
     }
 
     /// The drawing's currency register; US dollars alone when it has none.
@@ -427,12 +518,11 @@ impl Document {
             self.remove_block_data(record);
             return;
         }
-        let mut pairs = vec![
-            ("category", data.category.clone()),
-            ("type", data.kind.clone()),
-            ("material", data.material.clone()),
-            ("supplier", data.supplier.clone()),
-        ];
+        let mut pairs: Vec<_> = data
+            .texts()
+            .into_iter()
+            .map(|(n, v)| (n, v.to_owned()))
+            .collect();
         if let Some(cost) = &data.cost {
             pairs.push(("cost", cost.amount()));
             pairs.push(("currency", cost.currency.clone()));
@@ -442,13 +532,10 @@ impl Document {
             .filter(|(_, v)| !v.is_empty())
             .map(|(n, v)| (n.to_owned(), v))
             .collect();
-        let known = [
-            "category", "type", "material", "supplier", "cost", "currency",
-        ];
         let cad = self.cad_mut();
         let handle = cad.ensure_xrecord(record, DATA_KEY);
         if let Some(ObjectType::XRecord(xrecord)) = cad.objects.get_mut(&handle) {
-            let kept = keep_unknown(xrecord, &known);
+            let kept = keep_unknown(xrecord, &BlockData::NAMES);
             write_pairs(xrecord, pairs.into_iter().chain(kept));
         }
     }
@@ -597,11 +684,16 @@ impl Document {
     }
 }
 
+/// Whether two codes or values are one, ignoring case and the spaces around them.
+pub(crate) fn same_text(a: &str, b: &str) -> bool {
+    a.trim().to_lowercase() == b.trim().to_lowercase()
+}
+
 fn unreadable(what: String) -> DocumentError {
     DocumentError::InvalidBlockData(format!("{what} could not be read"))
 }
 
-fn check_text(field: &str, text: &str) -> DocumentResult<()> {
+pub(crate) fn check_text(field: &str, text: &str) -> DocumentResult<()> {
     if text.chars().any(char::is_control) || text.chars().count() > MAX_TEXT {
         return Err(DocumentError::InvalidBlockData(format!(
             "the {field} is one line of at most {MAX_TEXT} characters"
@@ -657,7 +749,7 @@ const SEPARATORS: &str = "thousands are separated by a comma, a point or a space
 
 /// An XRECORD's version and name–value pairs; `None` unless it is a
 /// version followed by pairs.
-fn read_pairs(xrecord: &XRecord) -> Option<(i16, Vec<(String, String)>)> {
+pub(crate) fn read_pairs(xrecord: &XRecord) -> Option<(i16, Vec<(String, String)>)> {
     let mut entries = xrecord.entries.iter();
     let version = match entries.next()? {
         XRecordEntry {
@@ -687,7 +779,7 @@ fn read_pairs(xrecord: &XRecord) -> Option<(i16, Vec<(String, String)>)> {
 }
 
 /// The pairs of `xrecord` whose names are not `known`, to keep them.
-fn keep_unknown(xrecord: &XRecord, known: &[&str]) -> Vec<(String, String)> {
+pub(crate) fn keep_unknown(xrecord: &XRecord, known: &[&str]) -> Vec<(String, String)> {
     read_pairs(xrecord)
         .map(|(_, pairs)| {
             pairs
@@ -698,7 +790,10 @@ fn keep_unknown(xrecord: &XRecord, known: &[&str]) -> Vec<(String, String)> {
         .unwrap_or_default()
 }
 
-fn write_pairs(xrecord: &mut XRecord, pairs: impl IntoIterator<Item = (String, String)>) {
+pub(crate) fn write_pairs(
+    xrecord: &mut XRecord,
+    pairs: impl IntoIterator<Item = (String, String)>,
+) {
     xrecord.clear();
     xrecord.add_int16(VERSION_CODE, VERSION);
     for (name, value) in pairs {
