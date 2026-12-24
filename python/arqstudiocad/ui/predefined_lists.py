@@ -30,7 +30,8 @@ from arqstudiocad.i18n import available_languages, current_language, language_na
 from arqstudiocad.renderer import renderer_settings, renderer_title
 from arqstudiocad.ui.block_data_dialog import list_choices, suggestions
 from arqstudiocad.ui.blocks_panel import units_name
-from arqstudiocad.ui.color_picker import color_name
+from arqstudiocad.ui.color_books import book_names
+from arqstudiocad.ui.color_picker import color_name, drawing_orders
 from arqstudiocad.ui.command_icons import command_icon
 from arqstudiocad.ui.currencies_dialog import FORMATS
 from arqstudiocad.ui.dimension_properties import (
@@ -210,6 +211,11 @@ def predefined_lists() -> tuple[ListGroup, ...]:
             one("table.style", tr("Table style"), DRAWING, _table_styles),
             one("table.template", tr("Template"), FIXED, _table_templates),
             one("table.cell_style", tr("Cell styles"), FIXED, _cell_styles),
+        ),
+        of(
+            tr("Select color"),
+            one("color.order", tr("Order"), FIXED, _color_orders),
+            one("color.book", tr("Books"), FIXED, _color_books),
         ),
         of(
             tr("Configure Block Table"),
@@ -427,6 +433,8 @@ _units = _these(lambda: [units_name(code) for code in INSERTION_UNITS])
 _lighting = _these(lambda: [tr("International"), tr("American")])
 _formats = _these(lambda: [tr("General"), *(format_amount("1250.50", *pair) for pair in FORMATS)])
 _linetype_filters = _these(lambda: [tr("Show all linetypes"), tr("Show all used linetypes")])
+_color_orders = _these(lambda: list(drawing_orders().values()))
+_color_books = _these(lambda: list(book_names().values()))
 _style_filters = _these(lambda: [tr("All styles"), tr("Styles in use")])
 _fonts = _these(font_families)
 _interface_fonts = _these(lambda: [tr("Default (the system's)"), *font_families()])

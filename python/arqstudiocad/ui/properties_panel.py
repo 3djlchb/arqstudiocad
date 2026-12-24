@@ -1012,7 +1012,7 @@ class PropertiesPanel(QDockWidget):
 
     def _picked_color(self, current: CadColor | None) -> CadColor | None:
         """The color chosen among all of them; None, given up."""
-        picker = ColorPickerDialog(current, parent=self)
+        picker = ColorPickerDialog(current, document=self._session.active, parent=self)
         if picker.exec() != ColorPickerDialog.DialogCode.Accepted:
             self.refresh()
             return None

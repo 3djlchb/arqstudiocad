@@ -15,7 +15,14 @@ from test_table_tools import Editor
 from test_workspaces import ribbon
 
 from arqstudiocad.block_tables import template_table
-from arqstudiocad.core import CadBlockData, CadColor, CadError, CadNumberFormat, CadTableCell
+from arqstudiocad.core import (
+    CadBlockData,
+    CadColor,
+    CadDocument,
+    CadError,
+    CadNumberFormat,
+    CadTableCell,
+)
 from arqstudiocad.i18n import set_language
 from arqstudiocad.ui import table_format
 from arqstudiocad.ui.color_picker import ColorPickerDialog
@@ -207,7 +214,8 @@ def test_any_other_color_is_asked_for(table: Format, monkeypatch: pytest.MonkeyP
         DialogCode = ColorPickerDialog.DialogCode
         answer = ColorPickerDialog.DialogCode.Accepted
 
-        def __init__(self, now: CadColor | None, **_rest: object) -> None:
+        def __init__(self, now: CadColor | None, **rest: object) -> None:
+            assert isinstance(rest["document"], CadDocument)
             given.append(now)
 
         def exec(self) -> object:

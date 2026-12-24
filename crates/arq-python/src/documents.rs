@@ -854,6 +854,17 @@ impl CadDocument {
         self.read(|cad| cad.document().used_linetypes())
     }
 
+    /// The colors the drawing uses, as `(color, layers, objects)`: how many
+    /// layers have each, and how many objects of their own, a hatch's
+    /// gradient and background too (ByLayer and ByBlock left out).
+    fn used_colors(&self) -> PyResult<Vec<(CadColor, usize, usize)>> {
+        self.read(|cad| {
+            let used = cad.document().used_colors().into_iter();
+            used.map(|each| (CadColor(each.color), each.layers, each.objects))
+                .collect()
+        })
+    }
+
     /// The current linetype (CELTYPE), which what is drawn next takes.
     #[getter]
     fn current_linetype(&self) -> PyResult<String> {
