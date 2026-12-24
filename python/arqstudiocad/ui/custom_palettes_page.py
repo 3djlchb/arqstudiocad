@@ -296,10 +296,9 @@ class CustomPalettesPage(QWidget):
         header = self.offers.header()
         header.setStretchLastSection(False)
         header.setMinimumSectionSize(28)
-        for column in range(3):
-            fit = QHeaderView.ResizeMode.Stretch if column == 1 else QHeaderView.ResizeMode.Fixed
-            header.setSectionResizeMode(column, fit)
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Fixed)
         header.resizeSection(2, 36)
         self.offers.setHeaderHidden(True)
         self.offers.setRootIsDecorated(False)
