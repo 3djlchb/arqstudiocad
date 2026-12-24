@@ -469,7 +469,8 @@ proptest::proptest! {
     /// outline's arcs, the angle and the island.
     #[test]
     fn the_strokes_measure_the_area(
-        radii in proptest::collection::vec((2.0..6.0_f64, -0.4..0.4_f64), 5..9),
+        // Not so far apart, nor so bent, that two arcs of the outline cross.
+        radii in proptest::collection::vec((3.0..6.0_f64, -0.25..0.25_f64), 5..9),
         angle in 0.0..PI,
         base in (-1.0..1.0_f64, -1.0..1.0_f64),
     ) {
