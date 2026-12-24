@@ -700,6 +700,11 @@ def test_what_cannot_be_leaves_the_table_as_it_was(
 def test_it_speaks_spanish_and_nothing_is_cut(qtbot: QtBot, spanish: None) -> None:
     dialog = opened(qtbot, config=with_free_column(template_table("budget"))[0])
     assert dialog.windowTitle() == "Configurar tabla de bloques"
+    letters = dialog.fontMetrics()
+    if letters.horizontalAdvance("i") == letters.horizontalAdvance("W"):
+        # Offscreen on Windows Qt finds no fonts and every letter is a wide
+        # box: nothing fits as it does with any font.
+        pytest.skip("no fonts to measure the texts with")
     size = dialog.size()
     for check in (*dialog.fields.values(), dialog.headings, dialog.subtotals, dialog.total):
         assert check.width() >= check.sizeHint().width(), check.text()
