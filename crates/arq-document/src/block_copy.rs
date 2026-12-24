@@ -203,6 +203,12 @@ impl Document {
         self.add_missing_symbols(source, &entities)?;
         // The records first, so the copies' references to each other resolve.
         let mut owners = Vec::new();
+        // The code each had here, before the source's data takes its place.
+        let codes: Vec<String> = steps
+            .iter()
+            .map(|s| self.block_data(&s.to).ok().flatten())
+            .map(|own| own.map_or(String::new(), |d| d.code))
+            .collect();
         for step in &steps {
             let record = source
                 .cad()
@@ -223,15 +229,6 @@ impl Document {
                 here.units = units;
                 here.explodable = explodable;
                 here.scale_uniformly = uniform;
-            }
-            // Its data, and the currency of its cost (ADR 0027 D6); a block
-            // redefined takes the source's, none included.
-            let data = source.block_data(&step.from).ok().flatten();
-            if let Some(cost) = data.as_ref().and_then(|d| d.cost.as_ref()) {
-                self.add_currency(source.currency_of(&cost.currency, cost.decimals));
-            }
-            if data.is_some() || step.redefine {
-                self.write_block_data(&step.to, &data.unwrap_or_default());
             }
             owners.push(owner);
         }
@@ -290,6 +287,25 @@ impl Document {
                 .map(|r| r.handle());
             if let Some(graph) = record.and_then(|r| source.cad().export_block_graph(r)) {
                 self.cad_mut().import_block_graph(&graph, owner, &moved);
+            }
+        }
+        // Their data, and the currency of its cost (ADR 0027 D6): after the
+        // graph, which brings the source's as it is. A block redefined takes
+        // the source's, none included; only its code stays when the source
+        // brings none, or another block's here, as a code is one block's in
+        // the drawing (ADR 0027 D9).
+        for (step, own) in steps.iter().zip(codes) {
+            let mut data = source.block_data(&step.from).ok().flatten();
+            let brought = data.as_ref().map_or("", |d| d.code.as_str());
+            let refused = brought.trim().is_empty() || self.code_owner(brought, &step.to).is_some();
+            if refused && (data.is_some() || !own.is_empty()) {
+                data.get_or_insert_default().code = own;
+            }
+            if let Some(cost) = data.as_ref().and_then(|d| d.cost.as_ref()) {
+                self.add_currency(source.currency_of(&cost.currency, cost.decimals));
+            }
+            if data.is_some() || step.redefine {
+                self.write_block_data(&step.to, &data.unwrap_or_default());
             }
         }
         for step in steps.iter().filter(|s| s.redefine) {

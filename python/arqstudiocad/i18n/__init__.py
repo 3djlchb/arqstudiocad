@@ -31,6 +31,7 @@ __all__ = [
     "fold_name",
     "load_pack",
     "localized_commands",
+    "natural_key",
     "set_language",
     "tr",
 ]
@@ -61,6 +62,25 @@ def fold_name(text: str) -> str:
     """A command name as it is looked up: upper case, without accents."""
     decomposed = unicodedata.normalize("NFKD", text.strip())
     return "".join(c for c in decomposed if not unicodedata.combining(c)).upper()
+
+
+def natural_key(name: str) -> list[tuple[int, float, str]]:
+    """``name`` as its words and numbers, each compared with its like."""
+    parts: list[tuple[int, float, str]] = []
+    word = digits = ""
+    for letter in fold_name(name) + "\0":
+        if letter.isdecimal():
+            if word:
+                parts.append((1, 0, word))
+                word = ""
+            digits += letter
+            continue
+        if digits:
+            parts.append((0, float(digits), ""))
+            digits = ""
+        word += letter
+    parts.append((1, 0, word.rstrip("\0")))
+    return parts
 
 
 def _read_json_object(path: Path) -> dict[str, object]:

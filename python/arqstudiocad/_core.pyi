@@ -1457,17 +1457,27 @@ class CadBlockData:
     def __new__(
         cls,
         *,
+        code: str = "",
         category: str = "",
+        subcategory: str = "",
         type: str = "",
+        model: str = "",
         material: str = "",
         supplier: str = "",
         cost: str | None = None,
         currency: str | None = None,
     ) -> CadBlockData: ...
+    def with_code(self, code: str) -> CadBlockData: ...
+    @property
+    def code(self) -> str: ...
     @property
     def category(self) -> str: ...
     @property
+    def subcategory(self) -> str: ...
+    @property
     def type(self) -> str: ...
+    @property
+    def model(self) -> str: ...
     @property
     def material(self) -> str: ...
     @property

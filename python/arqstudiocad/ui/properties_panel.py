@@ -10,6 +10,7 @@ from typing import Any
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QDockWidget, QMessageBox, QWidget
 
+from arqstudiocad.block_codes import code_problem, held_data, without_code
 from arqstudiocad.core import (
     CadArc,
     CadBlockData,
@@ -334,14 +335,17 @@ def block_data_section(document: CadDocument, name: str, currency: str | None = 
     cost = format_amount(data.cost, *register.format_of(code)) if data.cost is not None else ""
     rows: list[tuple[str, str] | Property] = [
         applies,
+        Property("block_data.code", tr("Code"), data.code, editable=True),
         Property("block_data.category", tr("Category"), data.category, editable=True),
+        Property("block_data.subcategory", tr("Subcategory"), data.subcategory, editable=True),
         Property("block_data.type", tr("Type"), data.type, editable=True),
+        Property("block_data.model", tr("Model"), data.model, editable=True),
         Property("block_data.material", tr("Material"), data.material, editable=True),
         Property("block_data.supplier", tr("Supplier"), data.supplier, editable=True),
         Property("block_data.cost", tr("Cost"), cost, editable=True),
         Property("block_data.currency", tr("Currency"), shown, choices=choices, choice_value=code),
     ]
-    if data != CadBlockData():
+    if without_code(data) != CadBlockData():
         rows.append(_clear_row())
     return Section("block_data", tr("Block data"), rows)
 
@@ -1032,13 +1036,18 @@ class PropertiesPanel(QDockWidget):
             )
             box.setDefaultButton(QMessageBox.StandardButton.No)
             if box.exec() == QMessageBox.StandardButton.Yes:
-                self._session.edit(document, lambda doc: doc.set_block_data(name, CadBlockData()))
+                # Its code stays: it is the block's own (ADR 0027 D9).
+                kept = CadBlockData(code=held_data(document, name).code)
+                self._session.edit(document, lambda doc: doc.set_block_data(name, kept))
             self.refresh()
             return
         data = document.block_data(name) or CadBlockData()
         fields = {
+            "code": data.code,
             "category": data.category,
+            "subcategory": data.subcategory,
             "type": data.type,
+            "model": data.model,
             "material": data.material,
             "supplier": data.supplier,
         }
@@ -1047,6 +1056,11 @@ class PropertiesPanel(QDockWidget):
         amount = data.cost
         if field in fields:
             fields[field] = str(value).strip()
+            problem = code_problem(document, str(value), name) if field == "code" else ""
+            if problem:
+                self._session.bus.publish(CommandMessage(problem))
+                self.refresh()
+                return
         elif field == "currency":
             chosen = str(value)
             if amount is None:

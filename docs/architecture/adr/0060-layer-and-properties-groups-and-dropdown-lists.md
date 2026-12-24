@@ -260,6 +260,24 @@ Model, Material, Supplier and Cost** (maintainer, 2026-12-14).
   drawing written before them has them empty.
 - The budget table (ADR 0028) groups by Category, then Subcategory.
 
+*Built, delivery 7 (2026-12-23):*
+- With it came the block's **Code** ([ADR 0027](0027-block-data.md) D9) and
+  the budget's item numbers ([ADR 0028](0028-budget-table.md)), asked for by
+  the maintainer while it was built.
+- The two fields are in the core's block data, the Block Data and Block
+  Definition dialogs, the Properties and Blocks palettes and `-BLOCKDATA`,
+  which asks them in this order, after the code: a script that answers its
+  prompts needs three more answers.
+- Subcategory suggests the values the drawing uses, as Category and Type
+  do; Model is typed, as Material and Supplier. Suggestions do not yet
+  follow the field above: that comes with the lists (deliveries 8 and 9).
+- **In the budget**, each subcategory has its heading and its subtotal per
+  currency, and the category ends with its own *(maintainer)*. Blocks
+  without one go last, under *No subcategory*. A category none of whose
+  blocks has one looks as before.
+- A **Model** column follows Item, in the panel and in the CSV and Excel
+  files *(maintainer)*. In Excel, what a heading holds is indented.
+
 **A list** has a name and an ordered list of values. Each value has text,
 an optional code and an optional description. A list may **depend on
 another**: each of its values belongs to one value of the other. The
@@ -327,7 +345,7 @@ Each delivery is its own pull request:
    and their buttons. *Built.*
 6. **The Predefined Lists tab:** D5. *Built.*
 7. **Subcategory and Model:** D6's two new fields of the block data, in
-   the core, its XRECORD, the dialogs and the budget's grouping.
+   the core, its XRECORD, the dialogs and the budget's grouping. *Built.*
 8. **The lists:** D6's lists in the drawing, the Custom Lists tab, and the block
    data's fields as dropdowns.
 9. **The library and dependent lists:** D6's library file, the copy

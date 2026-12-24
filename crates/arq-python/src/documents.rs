@@ -1627,8 +1627,11 @@ impl CadDocument {
                 }
             };
             let data = BlockData {
+                code: data.code.clone(),
                 category: data.category.clone(),
+                subcategory: data.subcategory.clone(),
                 kind: data.kind.clone(),
+                model: data.model.clone(),
                 material: data.material.clone(),
                 supplier: data.supplier.clone(),
                 cost,

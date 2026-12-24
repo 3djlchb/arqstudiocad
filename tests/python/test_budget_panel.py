@@ -73,13 +73,17 @@ def test_the_budget_groups_by_category_and_never_mixes_currencies() -> None:
     [furniture, rest] = budget.groups
     assert furniture.category == "Mobiliario", "one group ignoring case, as MESA spells it"
     assert furniture.rows == [
-        BudgetRow("SOFA", "Asiento", "", "", 1, "1500.00", "EUR", "1500.00"),
-        BudgetRow("MESA", "Mesa", "Madera", "", 2, "120.50", "USD", "241.00"),
-        BudgetRow("SILLA", "Silla", "Madera", "Muebles SA", 9, "50.00", "USD", "450.00"),
+        BudgetRow("SOFA", "Asiento", "", "", "", 1, "1500.00", "EUR", "1500.00", "", "1.1"),
+        BudgetRow("MESA", "Mesa", "", "Madera", "", 2, "120.50", "USD", "241.00", "", "1.2"),
+        BudgetRow(
+            "SILLA", "Silla", "", "Madera", "Muebles SA", 9, "50.00", "USD", "450.00", "", "1.3"
+        ),
     ], "by type, then by name; nested chairs multiplied"
     assert list(furniture.subtotals.items()) == [("USD", "691.00"), ("EUR", "1500.00")]
     assert rest.category == "", "no category, last"
-    assert rest.rows == [BudgetRow("LAMPARA", "LAMPARA", "", "", 3, "80.00", "EUR", "240.00")]
+    assert rest.rows == [
+        BudgetRow("LAMPARA", "LAMPARA", "", "", "", 3, "80.00", "EUR", "240.00", "", "2.1")
+    ]
     assert rest.subtotals == {"EUR": "240.00"}
     assert [(r.block, r.item, r.quantity, r.cost) for r in budget.without_cost] == [
         ("INODORO", "Inodoro", 1, None),
@@ -89,6 +93,90 @@ def test_the_budget_groups_by_category_and_never_mixes_currencies() -> None:
     assert list(budget.totals.items()) == [("USD", "691.00"), ("EUR", "1740.00")], (
         "the principal first"
     )
+
+
+def with_subcategories(document: CadDocument) -> None:
+    """``furnish``'s furniture by subcategory, one spelled two ways, the
+    LAMPARA with it, and a SOFA without one."""
+    furnish(document)
+    for name, subcategory, model in (
+        ("SILLA", "mesas y sillas", "Eames DSW"),
+        ("MESA", "Mesas y sillas", ""),
+    ):
+        data = document.block_data(name)
+        assert data is not None
+        document.set_block_data(
+            name,
+            CadBlockData(
+                category="Mobiliario",
+                subcategory=subcategory,
+                type=data.type,
+                model=model,
+                cost=data.cost,
+                currency=data.currency,
+            ),
+        )
+    lamp = CadBlockData(
+        category="Mobiliario", subcategory=" Iluminación ", cost="80", currency="EUR"
+    )
+    document.set_block_data("LAMPARA", lamp)
+
+
+def test_a_category_is_split_by_subcategory() -> None:
+    document = CadApplication().create_document("a")
+    with_subcategories(document)
+    [furniture] = budget_of(document).groups
+    assert [
+        (g.subcategory, [r.block for r in g.rows], g.subtotals) for g in furniture.subgroups
+    ] == [
+        ("Iluminación", ["LAMPARA"], {"EUR": "240.00"}),
+        ("Mesas y sillas", ["MESA", "SILLA"], {"USD": "691.00"}),
+        ("", ["SOFA"], {"EUR": "1500.00"}),
+    ], "by name, one ignoring case, as MESA spells it; without one last"
+    assert [r.block for r in furniture.rows] == ["LAMPARA", "MESA", "SILLA", "SOFA"], "as shown"
+    assert furniture.subtotals == {"USD": "691.00", "EUR": "1740.00"}, "the whole category's"
+    assert [r.model for r in furniture.rows] == ["", "", "Eames DSW", ""]
+
+
+def test_a_category_without_subcategories_is_not_split() -> None:
+    document = CadApplication().create_document("a")
+    furnish(document)
+    assert [g.subgroups for g in budget_of(document).groups] == [[], []]
+
+
+def test_the_budget_is_numbered_as_it_stands() -> None:
+    document = CadApplication().create_document("a")
+    with_subcategories(document)
+    plain = CadBlockData(category="Obras", cost="5", currency="USD")
+    document.set_block_data("PUERTA", plain)
+    budget = budget_of(document)
+    furniture, works = budget.groups
+    assert (furniture.number, works.number) == ("1", "2")
+    assert [g.number for g in furniture.subgroups] == ["1.1", "1.2", "1.3"]
+    assert [r.number for r in furniture.rows] == ["1.1.1", "1.2.1", "1.2.2", "1.3.1"]
+    assert [r.number for r in works.rows] == ["2.1"], "a level less without subcategories"
+    assert {r.number for r in budget.without_cost} == {""}, "not in the budget yet"
+
+
+def test_blocks_of_a_type_go_by_their_code() -> None:
+    document = CadApplication().create_document("a")
+    for x, (name, code) in enumerate({"A": "", "B": "P10", "C": "p2", "D": "P1", "E": ""}.items()):
+        line, _ = document.add_line((x, 0), (x, 1))
+        document.create_block(name, (x, 0), [line])
+        data = CadBlockData(code=code, type="Puerta", cost="1", currency="USD")
+        document.set_block_data(name, data)
+    line, _ = document.add_line((9, 0), (9, 1))
+    document.create_block("Z", (9, 0), [line])
+    document.set_block_data("Z", CadBlockData(code="A9", type="Arco", cost="1", currency="USD"))
+    [group] = budget_of(document).groups
+    assert [(r.block, r.code) for r in group.rows] == [
+        ("Z", "A9"),
+        ("D", "P1"),
+        ("C", "p2"),
+        ("B", "P10"),
+        ("A", ""),
+        ("E", ""),
+    ], "by type first; P2 before P10; those without one last, by name"
 
 
 def test_selection_only_counts_the_chosen_references() -> None:
@@ -232,27 +320,72 @@ def test_the_panel_shows_groups_subtotals_and_totals(window: MainWindow) -> None
     panel = window.budget_panel
     panel.refresh()
     assert panel.rows() == [
-        ["Mobiliario", "", "", "", "", "", ""],
-        ["Asiento", "", "", "each", "1", "€ 1.500,00", "€ 1.500,00"],
-        ["Mesa", "Madera", "", "each", "2", "$ 120.50", "$ 241.00"],
-        ["Silla", "Madera", "Muebles SA", "each", "9", "$ 50.00", "$ 450.00"],
-        ["Subtotal Mobiliario", "", "", "", "", "", "$ 691.00"],
-        ["Subtotal Mobiliario", "", "", "", "", "", "€ 1.500,00"],
-        ["No category", "", "", "", "", "", ""],
-        ["LAMPARA", "", "", "each", "3", "€ 80,00", "€ 240,00"],
-        ["Subtotal No category", "", "", "", "", "", "€ 240,00"],
-        ["Without cost (3)", "", "", "", "", "", ""],
-        ["Inodoro", "", "", "each", "1", "", ""],
-        ["JUEGO", "", "", "each", "2", "", ""],
-        ["PUERTA", "", "", "each", "2", "", ""],
-        ["Total USD", "", "", "", "", "", "$ 691.00"],
-        ["Total EUR", "", "", "", "", "", "€ 1.740,00"],
+        ["1", "", "Mobiliario", "", "", "", "", "", "", ""],
+        ["1.1", "", "Asiento", "", "", "", "each", "1", "€ 1.500,00", "€ 1.500,00"],
+        ["1.2", "", "Mesa", "", "Madera", "", "each", "2", "$ 120.50", "$ 241.00"],
+        ["1.3", "", "Silla", "", "Madera", "Muebles SA", "each", "9", "$ 50.00", "$ 450.00"],
+        ["", "", "Subtotal Mobiliario", "", "", "", "", "", "", "$ 691.00"],
+        ["", "", "Subtotal Mobiliario", "", "", "", "", "", "", "€ 1.500,00"],
+        ["2", "", "No category", "", "", "", "", "", "", ""],
+        ["2.1", "", "LAMPARA", "", "", "", "each", "3", "€ 80,00", "€ 240,00"],
+        ["", "", "Subtotal No category", "", "", "", "", "", "", "€ 240,00"],
+        ["", "", "Without cost (3)", "", "", "", "", "", "", ""],
+        ["", "", "Inodoro", "", "", "", "each", "1", "", ""],
+        ["", "", "JUEGO", "", "", "", "each", "2", "", ""],
+        ["", "", "PUERTA", "", "", "", "each", "2", "", ""],
+        ["", "", "Total USD", "", "", "", "", "", "", "$ 691.00"],
+        ["", "", "Total EUR", "", "", "", "", "", "", "€ 1.740,00"],
     ]
     assert panel.footer.text() == "3 blocks have no cost: they are not summed."
     head = panel.table.topLevelItem(0)
-    assert head is not None and head.isExpanded() and head.isFirstColumnSpanned()
+    assert head is not None and head.isExpanded() and head.toolTip(2) == "Mobiliario"
     sofa = head.child(0)
-    assert sofa is not None and sofa.toolTip(0) == "Block SOFA"
+    assert sofa is not None and sofa.toolTip(2) == "Block SOFA"
+
+
+def test_the_panel_shows_subcategories_with_their_subtotals(window: MainWindow) -> None:
+    document = opened(window)
+    with_subcategories(document)
+    panel = window.budget_panel
+    panel.refresh()
+    assert [[row[0], row[2], row[3], row[-1]] for row in panel.rows()[:12]] == [
+        ["1", "Mobiliario", "", ""],
+        ["1.1", "Iluminación", "", ""],
+        ["1.1.1", "LAMPARA", "", "€ 240,00"],
+        ["", "Subtotal Iluminación", "", "€ 240,00"],
+        ["1.2", "Mesas y sillas", "", ""],
+        ["1.2.1", "Mesa", "", "$ 241.00"],
+        ["1.2.2", "Silla", "Eames DSW", "$ 450.00"],
+        ["", "Subtotal Mesas y sillas", "", "$ 691.00"],
+        ["1.3", "No subcategory", "", ""],
+        ["1.3.1", "Asiento", "", "€ 1.500,00"],
+        ["", "Subtotal No subcategory", "", "€ 1.500,00"],
+        ["", "Subtotal Mobiliario", "", "$ 691.00"],
+    ]
+    head = panel.table.topLevelItem(0)
+    assert head is not None
+    children = [c for i in range(head.childCount()) if (c := head.child(i)) is not None]
+    assert [child.text(2) for child in children] == [
+        "Iluminación",
+        "Mesas y sillas",
+        "No subcategory",
+        "Subtotal Mobiliario",
+        "Subtotal Mobiliario",
+    ]
+    assert all(child.isExpanded() for child in children[:3])
+
+
+def test_the_panel_shows_codes_under_a_title_read_whole(window: MainWindow) -> None:
+    document = opened(window)
+    furnish(document)
+    chair = document.block_data("SILLA")
+    assert chair is not None
+    window.session.report(document, document.set_block_data("SILLA", chair.with_code("S1")))
+    panel = window.budget_panel
+    assert ["1.3", "S1", "Silla"] in [row[:3] for row in panel.rows()]
+    header = panel.table.header()
+    assert header.sectionSize(1) >= header.sectionSizeHint(1)
+    assert panel.table.treePosition() == 2, "the arrows by the names"
 
 
 def test_the_panel_follows_the_drawing_and_the_selection(window: MainWindow) -> None:
@@ -262,7 +395,7 @@ def test_the_panel_follows_the_drawing_and_the_selection(window: MainWindow) -> 
     # A change reported: the door gets a cost and leaves Without cost.
     door = CadBlockData(category="Carpintería", cost="200", currency="USD")
     window.session.report(document, document.set_block_data("PUERTA", door))
-    assert panel.rows()[0] == ["Carpintería", "", "", "", "", "", ""]
+    assert panel.rows()[0] == ["1", "", "Carpintería", "", "", "", "", "", "", ""]
     assert panel.footer.text() == "2 blocks have no cost: they are not summed."
     panel.selection_only.setChecked(True)
     assert panel.footer.text() == "No block among the selected objects."
@@ -297,8 +430,11 @@ def test_the_panel_in_spanish(window: MainWindow) -> None:
         panel = window.budget_panel
         assert panel.windowTitle() == "Presupuesto"
         header = panel.table.headerItem()
-        assert [header.text(c) for c in range(7)] == [
+        assert [header.text(c) for c in range(10)] == [
+            "Ítem",
+            "Código",
             "Partida",
+            "Modelo",
             "Material",
             "Proveedor",
             "Unidad",
@@ -307,8 +443,8 @@ def test_the_panel_in_spanish(window: MainWindow) -> None:
             "Parcial",
         ]
         panel.refresh()
-        assert ["LAMPARA", "", "", "und", "3", "€ 80,00", "€ 240,00"] in panel.rows()
-        assert ["Sin categoría", "", "", "", "", "", ""] in panel.rows()
+        assert ["2.1", "", "LAMPARA", "", "", "", "und", "3", "€ 80,00", "€ 240,00"] in panel.rows()
+        assert ["2", "", "Sin categoría", "", "", "", "", "", "", ""] in panel.rows()
         assert panel.footer.text() == "3 bloques no tienen costo: no se suman."
     finally:
         set_language("en")
@@ -320,8 +456,8 @@ def test_budget_columns_fit_their_content_and_the_item_takes_the_rest(
     opened(window)
     header = window.budget_panel.table.header()
     model = window.budget_panel.table.model()
-    assert header.sectionResizeMode(0) == QHeaderView.ResizeMode.Stretch
-    for column in range(1, 7):
+    assert header.sectionResizeMode(2) == QHeaderView.ResizeMode.Stretch
+    for column in (0, 1, *range(3, 10)):
         assert header.sectionResizeMode(column) == QHeaderView.ResizeMode.Interactive
         title = model.headerData(column, Qt.Orientation.Horizontal)
         tip = model.headerData(column, Qt.Orientation.Horizontal, Qt.ItemDataRole.ToolTipRole)

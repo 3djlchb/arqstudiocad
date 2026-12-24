@@ -68,6 +68,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from arqstudiocad.block_codes import held_data, without_code
 from arqstudiocad.commands import Command, CommandRunner
 from arqstudiocad.commands.blocks import (
     copy_named,
@@ -80,7 +81,7 @@ from arqstudiocad.commands.blocks import (
     select_named,
 )
 from arqstudiocad.commands.budget import block_data_named, clear_data_named
-from arqstudiocad.core import CadBlockInfo, CadDocument, CadError
+from arqstudiocad.core import CadBlockData, CadBlockInfo, CadDocument, CadError
 from arqstudiocad.currencies import register_of
 from arqstudiocad.events import (
     BlockRenamed,
@@ -1073,15 +1074,17 @@ class BlocksPanel(QDockWidget):
         return template_file(files[0]) if len(files) == 1 else None
 
     def names(self) -> list[str]:
-        """The blocks of the source shown that match the search,
-        case-insensitively."""
+        """The blocks of the source shown whose name or code matches the
+        search, case-insensitively."""
         if self._source == "recent":
             return [b.name for b in self._recent_matching()]
         document = self.source_document()
         if document is None:
             return []
         wanted = self.search.text().strip().casefold()
-        return [name for name in document.block_names if wanted in name.casefold()]
+        data = document.blocks_data if wanted else {}
+        coded = {name for name, d in data.items() if wanted in d.code.casefold()}
+        return [n for n in document.block_names if wanted in n.casefold() or n in coded]
 
     def _recent_matching(self) -> list[RecentBlock]:
         wanted = self.search.text().strip().casefold()
@@ -1716,7 +1719,9 @@ class BlocksPanel(QDockWidget):
 
     @staticmethod
     def _section(document: CadDocument, info: CadBlockInfo, references: int) -> Section:
-        rows = [(tr("Name"), info.name)]
+        code = held_data(document, info.name).code
+        rows = [(tr("Code"), code)] if code else []
+        rows.append((tr("Name"), info.name))
         if info.description:
             rows.append((tr("Description"), info.description))
         rows += [
@@ -1737,9 +1742,10 @@ class BlocksPanel(QDockWidget):
 
 def has_block_data(document: CadDocument, name: str) -> bool:
     """Whether block ``name`` carries budget data, even data that does not
-    read."""
+    read; its code alone is none."""
     try:
-        return document.block_data(name) is not None
+        data = document.block_data(name)
+        return data is not None and without_code(data) != CadBlockData()
     except CadError:
         return True
 
@@ -1751,13 +1757,15 @@ def budget_section(document: CadDocument, name: str) -> Section | None:
         data = document.block_data(name)
     except CadError:
         return Section("budget_data", tr("Budget data"), [(tr("Data"), tr("Cannot be read"))])
-    if data is None:
+    if data is None or without_code(data) == CadBlockData():
         return None
     rows = [
         (label, value)
         for label, value in (
             (tr("Category"), data.category),
+            (tr("Subcategory"), data.subcategory),
             (tr("Type"), data.type),
+            (tr("Model"), data.model),
             (tr("Material"), data.material),
             (tr("Supplier"), data.supplier),
         )

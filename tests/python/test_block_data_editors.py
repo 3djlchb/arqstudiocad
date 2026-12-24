@@ -5,7 +5,7 @@ Block data… and its Budget data section. Costs are typed and shown in
 their currency's number format (D3a)."""
 
 import pytest
-from PySide6.QtWidgets import QDialog, QDialogButtonBox, QWidget
+from PySide6.QtWidgets import QDialog, QDialogButtonBox, QFormLayout, QWidget
 from pytestqt.qtbot import QtBot
 from test_blocks import Harness
 from test_blocks_context_menu import actions
@@ -66,6 +66,9 @@ def test_suggestions_are_the_values_the_drawing_uses() -> None:
     # Once ignoring case, as MESA spells it (before SILLA by name).
     assert suggestions(document, "category") == ["Iluminación", "Mobiliario"]
     assert suggestions(document, "type") == ["Mesa", "Silla"]
+    assert suggestions(document, "subcategory") == []
+    document.set_block_data("SILLA", CadBlockData(subcategory="Asientos", type="Silla"))
+    assert suggestions(document, "subcategory") == ["Asientos"]
     # Sorted by value, not by block: ARMARIO comes first, Zócalo last.
     line, _ = document.add_line((9, 0), (9, 1))
     document.create_block("ARMARIO", (0, 0), [line])
@@ -104,6 +107,39 @@ def test_a_new_cost_proposes_the_principal_currency(qtbot: QtBot) -> None:
         cost="1234.5",
         currency="USD",
     )
+
+
+def test_the_dialog_edits_subcategory_and_model(qtbot: QtBot) -> None:
+    document = drawing()
+    before = CadBlockData(category="Mobiliario", subcategory="Mesas", type="Mesa", model="N-180")
+    document.set_block_data("MESA", before)
+    shown = dialog(qtbot, document, "MESA")
+    labels = [
+        item.widget().text()  # type: ignore[union-attr]
+        for row in range(shown.fields.form.rowCount())
+        if (item := shown.fields.form.itemAt(row, QFormLayout.ItemRole.LabelRole)) is not None
+    ]
+    assert labels == [
+        "Code",
+        "Category",
+        "Subcategory",
+        "Type",
+        "Model",
+        "Material",
+        "Supplier",
+        "Cost",
+    ], "the code (ADR 0027 D9), then as ADR 0060 D6 orders them"
+    assert (shown.subcategory.currentText(), shown.model.text()) == ("Mesas", "N-180")
+    assert shown.data() == before
+    shown.subcategory.setCurrentText(" Comedor ")
+    shown.model.setText(" N-200 ")
+    assert shown.data() == CadBlockData(
+        category="Mobiliario", subcategory="Comedor", type="Mesa", model="N-200"
+    )
+    shown.model.setText("x" * 300)
+    assert len(shown.model.text()) == 255
+    shown.clear_button.click()
+    assert shown.data() == CadBlockData()
 
 
 def test_what_cannot_be_written_disables_ok(qtbot: QtBot) -> None:
@@ -255,8 +291,14 @@ def test_blockdata_cancelled_unchanged_or_refused_changes_nothing() -> None:
 def test_dash_blockdata_asks_each_field() -> None:
     h, _placed = harness()
     h.run("-BLOCKDATA", "N", "MESA")
+    assert h.prompt().text == "Code:"
+    h.run("M1")
     assert h.prompt().text == "Category <Mobiliario>:"
-    h.run("", "Comedor", ".")  # keep, change, clear
+    h.run("")  # keep
+    assert h.prompt().text == "Subcategory:"
+    h.run("Mesas", "Comedor")  # type changed
+    assert h.prompt().text == "Model:"
+    h.run("N-180", ".")
     assert h.prompt().text == "Supplier:"
     h.run("")
     assert h.prompt().text == "Currency [USD/PEN] <PEN>:"
@@ -266,17 +308,23 @@ def test_dash_blockdata_asks_each_field() -> None:
     assert h.messages()[-1] == "1250.50 is not an amount: write it as 1.250,50."
     h.run("2.000")
     assert h.document.block_data("MESA") == CadBlockData(
-        category="Mobiliario", type="Comedor", cost="2000.00", currency="PEN"
+        code="M1",
+        category="Mobiliario",
+        subcategory="Mesas",
+        type="Comedor",
+        model="N-180",
+        cost="2000.00",
+        currency="PEN",
     )
     assert h.new_steps() == ["BLOCKDATA"]
-    h.run("-BLOCKDATA", "N", "MESA", "", "", "", "", "USD", ".")
+    h.run("-BLOCKDATA", "N", "MESA", ".", "", ".", "", ".", "", "", "USD", ".")
     assert h.document.block_data("MESA") == CadBlockData(category="Mobiliario", type="Comedor")
 
 
 def test_without_an_interface_blockdata_asks_and_in_spanish() -> None:
     h, placed = harness()
     h.session.select(h.document, [placed[1]])
-    h.run("BLOCKDATA", "", "", "", "Maderera", "", "80")
+    h.run("BLOCKDATA", "", "", "", "", "", "", "Maderera", "", "80")
     assert h.document.block_data("SILLA") == CadBlockData(
         category="mobiliario", type="Silla", supplier="Maderera", cost="80.00", currency="USD"
     )
@@ -319,6 +367,14 @@ def test_the_palettes_block_data_edits_and_shows_it(window: MainWindow) -> None:
     assert document.block_data("Mesa") == CadBlockData(
         category="Mobiliario", type="Mesa", cost="1250.50", currency="PEN"
     )
+    more = CadBlockData(category="Mobiliario", subcategory="Mesas", model="N-180")
+    panel.select("Silla")
+    window.session.edit(document, lambda d: d.set_block_data("Silla", more))
+    assert list(panel.details.sections()[-1][1]) == [
+        ("Category", "Mobiliario"),
+        ("Subcategory", "Mesas"),
+        ("Model", "N-180"),
+    ]
     panel.select("Mesa")
     title, rows = panel.details.sections()[-1]
     assert title == "Budget data"
