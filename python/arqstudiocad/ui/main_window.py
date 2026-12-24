@@ -259,6 +259,8 @@ _log = logging.getLogger(__name__)
 LANGUAGE_SETTING = "language"
 
 if TYPE_CHECKING:
+    from arqstudiocad.pattern_drafts import PatternDraft
+    from arqstudiocad.pattern_library import PatternLibrary
     from arqstudiocad.value_library import ValueLibrary
 
 #: AutoCAD's STARTUP: 0 shows the start page at start-up, 1 starts on a new
@@ -445,12 +447,14 @@ class MainWindow(QMainWindow):
         sentinel: Sentinel | None = None,
         palettes_file: Path | None = None,
         library_file: Path | None = None,
+        patterns_file: Path | None = None,
         interface_font: InterfaceFont | None = None,
     ) -> None:
         """``palettes_file``: where the user's custom palettes are kept;
         None keeps them for this session only (ADR 0058 D8).
         ``library_file``: the same for their library of lists of values
-        (ADR 0060 D6), read when it is first shown.
+        (ADR 0060 D6), read when it is first shown. ``patterns_file``: the
+        same for their hatch patterns (ADR 0070 D2).
         ``interface_font``: what sets the interface's font (ADR 0068); None
         leaves the system's."""
         super().__init__()
@@ -520,6 +524,7 @@ class MainWindow(QMainWindow):
                 self.show_palettes,
                 self._show_start_page_command,
                 self.write_table_cell,
+                self.show_hatch_patterns,
             )
         )
         self.worker = worker if worker is not None else QtWorker(self)
@@ -611,6 +616,9 @@ class MainWindow(QMainWindow):
         self.custom_palettes = CustomPalettes(self, palettes_file)
         self._library_file = library_file
         self._library: ValueLibrary | None = None
+        self._patterns_file = patterns_file
+        #: The user's hatch patterns, for a window without their file.
+        self._own_patterns: PatternLibrary | None = None
         # A palette's button toggles it and is pressed while it is open
         # (ADR 0025 D2), agreeing with its item in the View menu.
         self._palette_button("BLOCKSPALETTE", self.blocks_panel)
@@ -1016,7 +1024,7 @@ class MainWindow(QMainWindow):
             self._insert_menu.addAction(self.command_actions[name])
         # AutoCAD's classic Format menu, after Insert (ADR 0053 D6).
         self._format_menu = menu_bar.addMenu("")
-        for name in ("LAYER", "LINETYPE", "STYLE", "DIMSTYLE", "RENAME"):
+        for name in ("LAYER", "LINETYPE", "STYLE", "DIMSTYLE", "HATCHPATTERNS", "RENAME"):
             self._format_menu.addAction(self.command_actions[name])
             if name == "LAYER":
                 self._layer_tools_menu = self._format_menu.addMenu("")
@@ -2201,6 +2209,40 @@ class MainWindow(QMainWindow):
             self.session.bus.publish(
                 CommandMessage(tr("Your library of lists was not saved: {reason}", reason=error))
             )
+
+    def show_hatch_patterns(self, draft: "PatternDraft | None" = None) -> "PatternDraft | bool":
+        """HATCHPATTERNS: the Hatch Patterns manager, modal, over whatever
+        dialog opens it, going on with ``draft``; one is returned to pick in
+        the drawing. The user's patterns are read as their file has them
+        now: another window of the application may have changed them."""
+        # Not at start-up: the manager's modules come with its first use.
+        from arqstudiocad import pattern_library
+        from arqstudiocad.hatch_patterns import HatchPattern, bundled_patterns, drawing_patterns
+        from arqstudiocad.ui.hatch_patterns_dialog import HatchPatternsDialog
+
+        file = self._patterns_file
+        if file is not None:
+            self._own_patterns = pattern_library.load(file)
+        library = self._own_patterns = self._own_patterns or pattern_library.PatternLibrary()
+
+        def keep(patterns: list[HatchPattern]) -> None:
+            changed = replace(library, patterns=patterns)
+            if file is not None:
+                pattern_library.save(changed, file)
+            library.patterns, library.readable = changed.patterns, changed.readable
+
+        document = self.session.active
+        dialog = HatchPatternsDialog(
+            bundled_patterns(),
+            library.patterns,
+            [] if document is None else drawing_patterns(document),
+            keep,
+            QApplication.activeModalWidget() or self,
+            document,
+            draft,
+        )
+        dialog.exec()
+        return dialog.picking or True
 
     def show_drafting_settings(self, tab: str = "object_snap") -> bool:
         """DSETTINGS, or a snap menu's settings item: the window, modal, at

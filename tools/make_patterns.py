@@ -25,14 +25,25 @@ import sys
 from collections.abc import Callable, Iterable
 from itertools import pairwise
 from pathlib import Path
+from typing import NamedTuple
 
-from arqstudiocad.hatch_patterns import HatchPattern, PatternLine, patterns_text, tiled
+from arqstudiocad.hatch_patterns import (
+    DRAFTING,
+    MILLIMETRES,
+    MODEL,
+    HatchPattern,
+    PatternLine,
+    patterns_text,
+    tiled,
+)
 from arqstudiocad.paths import patterns_dir
+from arqstudiocad.product import APP_NAME
 
-HEADER = """\
-; Hatch patterns, in millimetres. All of them are our own drawings, made by
-; tools/make_patterns.py: change them there, not here.
+HEADER = f"""\
+; Hatch patterns by {APP_NAME}, in millimetres. All of them are our own
+; drawings, made by tools/make_patterns.py: change them there, not here.
 ; SPDX-License-Identifier: GPL-3.0-or-later
+;{MILLIMETRES}
 
 """
 
@@ -52,12 +63,12 @@ class Tile:
         self.width, self.height = width, height
         self._segments: list[tuple[Point, Point]] = []
 
-    def snapped(self, p: Point) -> Point:
+    def snapped(self, p: Point, steps: int = STEPS) -> Point:
         """``p`` on the nearest point of the grid."""
 
         def near(value: float, size: float) -> float:
             # A hair up, so that halfway goes the same way on every machine.
-            return round(value / size * STEPS + 1e-7) * size / STEPS
+            return round(value / size * steps + 1e-7) * size / steps
 
         return near(p[0], self.width), near(p[1], self.height)
 
@@ -67,10 +78,11 @@ class Tile:
         self._segments += pairwise(points)
         return self
 
-    def loose(self, *points: Point) -> Tile:
+    def loose(self, *points: Point, steps: int = STEPS) -> Tile:
         """The same, each point moved to the grid first: for curves and for
-        what is drawn by chance."""
-        on_grid = [self.snapped(p) for p in points]
+        what is drawn by chance. A grid of more ``steps`` is for pieces no
+        longer than `STEPS` of them."""
+        on_grid = [self.snapped(p, steps) for p in points]
         self._segments += [(a, b) for a, b in pairwise(on_grid) if a != b]
         return self
 
@@ -81,11 +93,20 @@ class Tile:
         self._segments += [(p, p) for p in points]
         return self
 
-    def arc(self, center: Point, radius: float, start: float, end: float, pieces: int = 8) -> Tile:
+    def arc(
+        self,
+        center: Point,
+        radius: float,
+        start: float,
+        end: float,
+        pieces: int = 8,
+        steps: int = STEPS,
+    ) -> Tile:
         """An arc between two angles in degrees, as short strokes."""
         turn = [math.radians(start + (end - start) * i / pieces) for i in range(pieces + 1)]
         return self.loose(
-            *((center[0] + radius * math.cos(a), center[1] + radius * math.sin(a)) for a in turn)
+            *((center[0] + radius * math.cos(a), center[1] + radius * math.sin(a)) for a in turn),
+            steps=steps,
         )
 
     def lines(self) -> list[PatternLine]:
@@ -366,6 +387,290 @@ def pebble(chance: random.Random, center: Point, radius: float, corners: int) ->
     return [*points, points[0]]
 
 
+class Knot(NamedTuple):
+    """A knot in wood, twice ``length`` by twice ``height``."""
+
+    x: float
+    y: float
+    length: float
+    height: float
+
+    def out(self, x: float, y: float) -> float:
+        """How far from the center, squared: 1 on its edge."""
+        return ((x - self.x) / self.length) ** 2 + ((y - self.y) / self.height) ** 2
+
+
+class Grain:
+    """The grain of wood along a tile: lines that wave and go around the
+    knots, each of these with its rings. ``low`` and ``height`` are those of
+    the board; ``endless`` wood goes on above and below itself."""
+
+    #: The points a line is traced through, before those that say nothing go.
+    PIECES = 96
+
+    def __init__(
+        self,
+        tile: Tile,
+        knots: list[Knot],
+        wave: float,
+        phase: float,
+        low: float,
+        height: float,
+        *,
+        endless: bool,
+    ) -> None:
+        self._tile, self._wave, self._phase = tile, wave, phase
+        self._low, self._height = low, height
+        above = (-1, 0, 1) if endless else (0,)
+        #: The knots and those of the tiles around.
+        self._knots = [
+            Knot(k.x + i * tile.width, k.y + j * height, k.length, k.height)
+            for k in knots
+            for i in (-1, 0, 1)
+            for j in above
+        ]
+        for knot in knots:
+            for size, sides in ((0.87, 16), (0.54, 12), (0.23, 8)):
+                # The rings lean to one end, as a branch does.
+                x = knot.x + knot.length * 0.1 * (1 - size)
+                turn = [math.tau * (i % sides) / sides for i in range(sides + 1)]
+                tile.loose(
+                    *(
+                        (
+                            x + knot.length * size * math.cos(a),
+                            knot.y + knot.height * size * math.sin(a),
+                        )
+                        for a in turn
+                    ),
+                    steps=6 * STEPS,
+                )
+
+    def _level(self, x: float, y: float) -> float:
+        """The same all along a line of the grain; more, the higher."""
+        turn = math.tau * x / self._tile.width
+        level = y + self._wave * math.sin(turn + self._phase)
+        up = math.cos(math.tau * (y - self._low) / self._height)
+        level += self._wave / 2 * math.sin(2 * turn + 2.1 * self._phase) * up
+        for knot in self._knots:
+            out = knot.out(x, y)
+            level -= (y - knot.y) / max(out, 1) * math.exp(-0.06 * max(0, out - 1))
+        return level
+
+    def trace(self, level: float, start: float = 0) -> list[Point]:
+        """The line of ``level``, a tile long from ``start``."""
+        found = []
+        for i in range(self.PIECES + 1):
+            x = start + self._tile.width * i / self.PIECES
+            low, high = level - self._height / 2, level + self._height / 2
+            for _ in range(45):
+                middle = (low + high) / 2
+                if self._level(x, middle) < level:
+                    low = middle
+                else:
+                    high = middle
+            found.append((x, (low + high) / 2))
+        return found
+
+    def draw(self, line: list[Point]) -> None:
+        """A traced line, stopped at the knots it meets."""
+        run: list[Point] = []
+        for p in [*line, None]:
+            if p and all(knot.out(*p) >= 0.93 for knot in self._knots):
+                run.append(p)
+                continue
+            if len(run) > 4:
+                self._put(run)
+            run = []
+
+    def _put(self, line: list[Point]) -> None:
+        kept = straightened(line, 1.9)
+        drawn = kept[:1]
+        for a, b in pairwise(kept):
+            if b[0] - a[0] > 0.42 * self._tile.width:
+                between = [p for p in line if a[0] < p[0] < b[0]]
+                drawn.append(between[len(between) // 2])
+            drawn.append(b)
+        self._tile.loose(*drawn, steps=2 * STEPS)
+
+
+def straightened(line: list[Point], off: float) -> list[Point]:
+    """``line`` without the points it can do without, never more than
+    ``off`` from where it was."""
+    if len(line) < 3:
+        return line
+    (ax, ay), (bx, by) = line[0], line[-1]
+    away = [
+        abs((bx - ax) * (ay - y) - (ax - x) * (by - ay)) / math.dist(line[0], line[-1])
+        for x, y in line[1:-1]
+    ]
+    worst = away.index(max(away)) + 1
+    if away[worst - 1] <= off:
+        return [line[0], line[-1]]
+    return straightened(line[: worst + 1], off)[:-1] + straightened(line[worst:], off)
+
+
+def broken(
+    chance: random.Random, line: list[Point], first: tuple[int, int], gap: tuple[int, int]
+) -> tuple[list[Point], ...]:
+    """``line`` in two, apart by some of its points."""
+    end = chance.randrange(*first)
+    return line[: end + 1], line[end + chance.randrange(*gap) :]
+
+
+def wood() -> Tile:
+    """Wood with its knots, with no joints."""
+    tile = Tile(800, 320)
+    chance = random.Random(21)
+    knots = [Knot(200, 90, 58, 27), Knot(585, 245, 40, 19)]
+    grain = Grain(tile, knots, 12, 0.6, 0, 320, endless=True)
+    levels = [6]
+    while levels[-1] < 316:
+        levels.append(levels[-1] + chance.choice((10, 13, 17, 21)))
+    for level in levels[:-1]:
+        line = grain.trace(level)
+        parts = broken(chance, line, (8, 70), (6, 16)) if chance.random() < 0.4 else (line,)
+        for part in parts:
+            grain.draw(part)
+    return tile
+
+
+def boards() -> Tile:
+    """Two rows of boards, 1200 by 150, each with its grain and a knot."""
+    tile = Tile(1200, 300)
+    chance = random.Random(4)
+    for y, knot, phase, x in (
+        (0, Knot(420, 82, 60, 22), 0.4, 0),
+        (150, Knot(980, 222, 48, 18), 2.4, 600),
+    ):
+        tile.line((0, y), (1200, y)).line((x, y), (x, y + 150))
+        grain = Grain(tile, [knot], 7, phase, y, 150, endless=False)
+        for level in (14, 31, 47, 64, 86, 103, 119, 136):
+            # Clear of the board's ends and sides.
+            line = [p for p in grain.trace(y + level, x)[1:-1] if y + 5 < p[1] < y + 145]
+            if chance.random() < 0.55:
+                parts = broken(chance, line, (12, 68), (8, 20))
+            else:
+                parts = (line[chance.randrange(6) : -chance.randrange(1, 8)],)
+            for part in parts:
+                grain.draw(part)
+    return tile
+
+
+def loose_earth() -> Tile:
+    """Short strokes every way, stones and grains."""
+    tile = Tile(30, 30)
+    chance = random.Random(11)
+    places = scattered(tile, 64, 3, 8)
+    for center in places[:9]:
+        tile.loose(*pebble(chance, center, 1.15, 5), steps=2 * STEPS)
+    for x, y in places[9:34]:
+        way = math.radians(chance.choice((0, 30, 60, 90, 120, 150)) + chance.uniform(-8, 8))
+        along, up = 1.25 * math.cos(way), 1.25 * math.sin(way)
+        tile.loose((x - along, y - up), (x + along, y + up), steps=2 * STEPS)
+    return tile.dots(tile.snapped(p) for p in places[34:])
+
+
+def beam_end() -> Tile:
+    """The end of a square beam with the heart of its log, rings and cracks."""
+    tile = Tile(40, 40)
+    tile.line((0, 0), (40, 0)).line((0, 0), (0, 40))
+    chance = random.Random(3)
+    x, y = 18.5, 21
+    radius = 1.2
+    while radius < 29:
+        sides = int(max(10, min(56, 3.4 * radius)))
+        run: list[Point] = []
+        for i in range(sides + 2):
+            # The last one is outside: it ends the run.
+            turn = math.tau * (i % sides) / sides
+            wave = 1 + 0.022 * math.sin(2 * turn + 0.8) + 0.0132 * math.sin(3 * turn + 1.6)
+            p = (x + radius * wave * math.cos(turn), y + 0.95 * radius * wave * math.sin(turn))
+            if i <= sides and 0.4 < p[0] < 39.6 and 0.4 < p[1] < 39.6:
+                run.append(p)
+                continue
+            half = len(run) // 2
+            for part in (run[: half + 1], run[half:]):
+                if len(part) > 1:
+                    tile.loose(*straightened(part, 0.1), steps=6 * STEPS)
+            run = []
+        radius += chance.choice((2, 2.5, 3.1, 3.6))
+    for degrees, start, end in (
+        (20, 3, 15),
+        (105, 4, 13),
+        (165, 2.5, 11),
+        (238, 3, 16),
+        (310, 5, 12),
+    ):
+        way = math.radians(degrees)
+        tile.loose(
+            *(
+                (x + out * math.cos(a), y + out * math.sin(a))
+                for out, a in ((start, way), ((start + end) / 2, way + 0.05), (end, way))
+            ),
+            steps=2 * STEPS,
+        )
+    return tile
+
+
+class WireLine(NamedTuple):
+    """A line along a wire of a chain-link fence, at the hook of a wire with
+    the one on its right, which is at (36, 0). Straight on, its two strands
+    would meet at ``corner``; the other wire hides it between ``hidden``
+    below the hook."""
+
+    corner: float
+    radius: float
+    pieces: int
+    hidden: tuple[float, float]
+
+
+#: The two sides of the wire, 3.5 thick, and the line along its middle.
+WIRE_SIDES = (
+    WireLine(43, 3.5 + 1.25 * math.sqrt(2), 6, (4.5, 7)),
+    WireLine(38, 3.5 - 1.25 * math.sqrt(2), 4, (2, 4.5)),
+)
+WIRE_MIDDLE = (WireLine(40.5, 3.5, 6, (3, 6)),)
+
+
+def chain_link(wire: tuple[WireLine, ...]) -> Tile:
+    """Wires that zigzag at 45 degrees, 50 apart, each hooked to the next: in
+    front of it above the hook, behind it below. The wire on the right of a
+    hook is the one on the left, half a turn around it."""
+    tile = Tile(72, 90)
+
+    def near(value: float) -> float:
+        return round(4 * value) / 4
+
+    hooks = ((36, 0), (0, 45))
+    for side in wire:
+        # The side of the wire outside a bend is the one inside the next.
+        [other] = [line for line in wire if line.corner == 81 - side.corner]
+        bend, far_bend = (near(line.radius / math.sqrt(2)) for line in (side, other))
+        middle = 40.5 - 3.5 * math.sqrt(2)
+        hook = [(side.corner - bend, bend)]
+        for i in range(1, side.pieces):
+            turn = math.pi / 4 - math.pi / 2 * i / side.pieces
+            hook.append(
+                (near(middle + side.radius * math.cos(turn)), near(side.radius * math.sin(turn)))
+            )
+        hook += [
+            (side.corner - bend, -bend),
+            (side.corner - side.hidden[0], -side.hidden[0]),
+        ]
+        for x, y in hooks:
+            for way in (1, -1):
+                tile.line(*((x + way * (a - 36), y + way * b) for a, b in hook))
+            # The strand in front, whole, to the hook above on the left; and
+            # the one behind, to the hook below, hidden at both ends.
+            left = x - other.corner
+            tile.line((x + side.corner - 36 - bend, y + bend), (left + far_bend, y + 45 - far_bend))
+            tile.line(
+                (x + side.corner - 36 - side.hidden[1], y - side.hidden[1]),
+                (left + other.hidden[1], y - 45 + other.hidden[1]),
+            )
+    return tile
+
+
 def masonry() -> Iterable[tuple[str, str, list[PatternLine]]]:
     # A brick of 240 by 60 with joints of 10.
     yield "BRICK-RUNNING", "Brick, half bond, 240x60", coursed(250, 70, 125, 2).lines()
@@ -479,6 +784,7 @@ def floors() -> Iterable[tuple[str, str, list[PatternLine]]]:
     chevron.line((0, 0), (300, 300), (600, 0)).line((0, 0), (0, 100)).line((300, 0), (300, 100))
     yield "PARQUET-CHEVRON", "Parquet, chevron", chevron.lines()
     yield "PLANKS", "Floorboards, 1200x150", coursed(1200, 150, 400, 3).lines()
+    yield "PLANKS-GRAIN", "Floorboards with their grain, 1200x150", boards().lines()
     yield "DECKING", "Open boards, 140 with gaps of 10", [rows(0, 150), rows(0, 150, at=(0, 140))]
     yield "PAVERS-HERRINGBONE", "Paving brick, herringbone, 200x100", herringbone(2, 100).lines()
     yield "PAVERS-BASKET", "Paving brick in squares, 200x100", basket(2, 100).lines()
@@ -527,7 +833,14 @@ def roofs() -> Iterable[tuple[str, str, list[PatternLine]]]:
     yield "ROOF-CORRUGATED", "Corrugated sheet", [rows(90, 180), rows(90, 180, at=(60, 0))]
     yield "ROOF-SEAM", "Metal roof with standing seams", [rows(90, 500), rows(90, 500, at=(30, 0))]
     yield "SIDING", "Overlapped boards on a wall", [rows(0, 180), rows(0, 180, at=(0, 15))]
+    yield "WOOD-KNOTS", "Wood with its grain and knots", wood().lines()
     yield "FENCE-MESH", "Wire fence", [rows(45, 50), rows(135, 50)]
+    yield "FENCE-CHAIN", "Chain-link fence, 50 mesh", chain_link(WIRE_SIDES).lines()
+    yield (
+        "FENCE-CHAIN-LIGHT",
+        "Chain-link fence, 50 mesh, each wire a line",
+        (chain_link(WIRE_MIDDLE).lines()),
+    )
     thatch = Tile(240, 180)
     chance = random.Random(12)
     for top in scattered(thatch, 34, 20, 12):
@@ -578,19 +891,17 @@ def materials() -> Iterable[tuple[str, str, list[PatternLine]]]:
     for n, p in enumerate(scattered(tile, 17, 4.1, 31)):
         tile.loose(*pebble(chance, p, 1.85 if n < 9 else 1.35, 6))
     yield "PEBBLES", "Gravel", tile.lines()
-    earth = Tile(20, 20)
+    earth = Tile(10, 10)
     for i in range(2):
         for j in range(2):
-            x, y = 10 * i, 10 * j
-            for k in (2, 5, 8):
+            x, y = 5 * i, 5 * j
+            for k in (1, 2.5, 4):
                 if (i + j) % 2:
-                    earth.line((x + k - 2, y + 10 - k), (x + k + 2, y + 14 - k))
+                    earth.line((x + k, y + 0.25), (x + k, y + 4.75))
                 else:
-                    earth.line((x + k - 2, y + k + 2), (x + k + 2, y + k - 2))
+                    earth.line((x + 0.25, y + k), (x + 4.75, y + k))
     yield "GROUND", "Natural ground", earth.lines()
-    fill = Tile(24, 16)
-    fill.line((0, 2), (7, 2)).line((13, 6), (19, 6)).line((3, 10), (8, 10)).line((14, 14), (22, 14))
-    yield "GROUND-FILL", "Filled ground", fill.dots(scattered(fill, 9, 4.2, 6)).lines()
+    yield "GROUND-FILL", "Filled ground", loose_earth().lines()
     tile = Tile(36, 27)
     for stone in uneven_courses(tile, 3, 3, 0.75, 9):
         tile.loose(*stone, stone[0])
@@ -604,21 +915,15 @@ def materials() -> Iterable[tuple[str, str, list[PatternLine]]]:
             )
         )
     yield "WOOD-GRAIN", "Wood, along the grain", grain.lines()
-    end = Tile(40, 20)
-    end.line((0, 0), (40, 0)).line((0, 0), (0, 20))
-    for radius in (13, 17, 21, 25):
-        # From the lower side of the board, or from its ends, to the other.
-        to_side = math.degrees(math.asin(min(1.0, 20 / radius)))
-        spread = min(math.degrees(math.acos(8 / radius)), to_side)
-        end.arc((20, -8), radius, 90 - spread, 90 + spread, 8)
-    yield "WOOD-END", "Wood, across the grain", end.lines()
+    yield "WOOD-END", "Wood, across the grain", beam_end().lines()
     plywood = Tile(6, 6)
     plywood.line((0, 0), (6, 0)).line((0, 3), (6, 3))
     plywood.line((0, 0), (3, 3)).line((3, 0), (6, 3))
     yield "PLYWOOD", "Plywood", plywood.lines()
-    batt = Tile(16, 40)
-    batt.line((0, 8), (0, 32)).line((8, 8), (8, 32))
-    batt.arc((4, 32), 4, 0, 180).arc((12, 8), 4, 180, 360)
+    batt = Tile(12, 30)
+    batt.line((0, 0), (12, 0)).line((0, 4), (0, 26)).line((6, 4), (6, 26))
+    # On this grid the curves start just where the straight pieces end.
+    batt.arc((3, 26), 3, 180, 0, 12, steps=5 * STEPS).arc((9, 4), 3, 180, 360, 12, steps=5 * STEPS)
     yield "INSULATION-SOFT", "Soft insulation", batt.lines()
     rigid = Tile(12, 6)
     rigid.line((0, 0), (12, 0)).line((0, 0), (6, 6), (12, 0))
@@ -714,7 +1019,11 @@ def pattern_text() -> str:
     """The whole file."""
     text = HEADER
     for title, group in GROUPS:
-        patterns = [HatchPattern(name, about, tuple(lines)) for name, about, lines in group()]
+        sizes = (DRAFTING if title.endswith("sizes on paper") else MODEL,)
+        patterns = [
+            HatchPattern(name, about, tuple(lines), comments=sizes)
+            for name, about, lines in group()
+        ]
         text += f"; --- {title}\n\n{patterns_text(patterns)}\n"
     return text.rstrip("\n") + "\n"
 

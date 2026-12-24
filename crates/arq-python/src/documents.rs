@@ -31,6 +31,7 @@ use crate::block_tables::CadBlockTable;
 use crate::changes::{CadChangeSet, CadGroup};
 use crate::errors::IntoPy;
 use crate::grid_snap::CadGridSnap;
+use crate::hatching::{PyPattern, pattern_to_py};
 use crate::info::{
     CadBlockData, CadBlockInfo, CadCurrency, CadDimension, CadEntityInfo, CadLayerInfo,
     CadNumberFormat, CadSolidMeasures, CadTableCell, CadTableGrid, CadValueList,
@@ -319,6 +320,9 @@ fn save(
     })
     .py()
 }
+
+/// A chord of an object: its ends, and whether it is a piece of a curve.
+type PyChord = ((f64, f64), (f64, f64), bool);
 
 /// What `extrude` and `revolve` give back: the solids made, the entities
 /// left with why, and what changed.
@@ -2270,6 +2274,53 @@ impl CadDocument {
     /// case; their sub-styles (`Parent$n`) are not listed.
     fn dimension_styles(&self) -> PyResult<Vec<String>> {
         self.read(|cad| cad.document().dimension_styles())
+    }
+
+    /// The patterns of the drawing's hatches (ADR 0070 D1), at scale 1 and
+    /// angle 0, each with how many hatches have it.
+    fn hatch_patterns(&self) -> PyResult<Vec<(PyPattern, usize)>> {
+        self.read(|cad| {
+            cad.document()
+                .hatch_patterns()
+                .into_iter()
+                .map(|p| (pattern_to_py(p.definition), p.uses))
+                .collect()
+        })
+    }
+
+    /// The objects a pattern can be made of (ADR 0070 D2) as chords, a whole
+    /// circle in `pieces`; a point has both ends on itself. With each,
+    /// whether it is a piece of a curve. Those of another kind are left out.
+    #[allow(clippy::needless_pass_by_value)]
+    fn chords(
+        &self,
+        entity_ids: Vec<EntityId>,
+        pieces: usize,
+    ) -> PyResult<Vec<(EntityId, Vec<PyChord>)>> {
+        self.read(|cad| {
+            entity_ids
+                .iter()
+                .filter_map(|&id| {
+                    let chords = cad.document().chords(id, pieces).ok()?;
+                    let segments = chords
+                        .iter()
+                        .map(|c| ((c.start.x(), c.start.y()), (c.end.x(), c.end.y()), c.curved))
+                        .collect();
+                    Some((id, segments))
+                })
+                .collect()
+        })
+    }
+
+    /// How many millimetres a unit of the drawing is (INSUNITS); without
+    /// any, 1 in a metric drawing and 25.4 in another.
+    fn millimetres_per_unit(&self) -> PyResult<f64> {
+        self.read(|cad| cad.document().millimetres_per_unit())
+    }
+
+    /// Whether the drawing takes metric patterns and linetypes (MEASUREMENT).
+    fn is_metric(&self) -> PyResult<bool> {
+        self.read(|cad| cad.document().is_metric())
     }
 
     /// Each dimension style as the Dimension Style Manager lists it (ADR
