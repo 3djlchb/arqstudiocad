@@ -1,16 +1,14 @@
-# Instructions for coding agents (Claude Code, and any other)
+# Instructions for coding agents
 
 Read [docs/architecture/technical-contract.md](docs/architecture/technical-contract.md)
 before changing code. It is binding. Decisions are in [docs/architecture/adr/](docs/architecture/adr/);
 the project's goals in [docs/PROJECT_CHARTER.md](docs/PROJECT_CHARTER.md) and the
 order of work in [docs/MODULES_AND_ROADMAP.md](docs/MODULES_AND_ROADMAP.md), under the
 [master plan](docs/MASTER_PLAN.md) ([index of governing documents](docs/README.md)).
-Before any implementation, follow [the AI agent workflow](docs/AI_AGENT_WORKFLOW.md):
-rescan the current repository and continue from its actual state, regardless of
-which agent worked before or how much time has passed.
-New designs must leave room
-for the platform's modules (IFC/BIM, associative documentation, rendering)
-without building them early (ADR 0014).
+Look at the repository as it is now before any change: the code, its tests and
+the recent commits say what is done. New designs must leave room for the
+platform's modules (IFC/BIM, associative documentation, rendering) without
+building them early (ADR 0014).
 
 ## Non-negotiable rules
 
@@ -46,7 +44,7 @@ uv run pytest                                  # Python tests
 uv run ruff check && uv run ruff format --check && uv run mypy
 uv run stubtest arqstudiocad._core            # the .pyi stub matches the module
 cargo deny check                               # dependency licenses + advisories
-tools/new_worktree.ps1 <topic>                 # a task's own working copy (or .sh)
+tools/new_worktree.ps1 <topic>                 # a folder of its own for a new branch (or .sh)
 bash tools/check_cpu_floor.sh                  # Linux/WSL + Intel SDE, before a release: tests on the floor CPU
 uv run python tools/gpu_viewport_check.py     # on a machine to try: the GPU viewport, timed and compared with the CPU
 uv run python tools/startup_marks.py          # start-up, the Start tab and Recent Files timed, marks as JSON (offscreen too)
@@ -73,24 +71,7 @@ One branch per feature or fix (`feature/<topic>`, `fix/<topic>`), small commits,
 PR to `main` (master plan §13). Before a new library, engine or technology,
 apply the rule for new technologies (master plan §16).
 
-### Working copies
-
-Several agents may work at once. A folder has one checked-out branch, so an
-agent that switches branches in a shared folder switches everyone's and
-carries their uncommitted work along. Therefore:
-
-- The main folder (`arqstudiocad/`) stays on `main`, clean. Never switch its
-  branch, edit, or commit there.
-- Every task starts a working copy of its own, a sibling folder on a new
-  branch from `origin/main`:
-  `tools/new_worktree.ps1 <topic> [-Kind fix]` (Windows) or
-  `tools/new_worktree.sh <topic> [fix]` (Linux, macOS); both run `uv sync`
-  there. Work, test, commit, push and open the PR only from that folder.
-  A new folder builds its environment from scratch (minutes) and has no
-  `target/corpus`: run `uv run python tools/fetch_codec_samples.py` there
-  before the tests that read the samples.
-- Before each commit, check `git branch --show-current` and stage files by
-  path, never `git add -A`. A commit on `main` is refused by the hooks.
-- Finding someone else's uncommitted work: leave it alone and tell the user.
-- After the merge: `git worktree remove ../arqstudiocad-<topic>`, then delete
-  the branch locally and on `origin`.
+Before each commit, check `git branch --show-current` and stage files by path,
+never `git add -A`. A commit on `main` is refused by the hooks. Leave alone any
+uncommitted work that is not yours. To work on several branches at once, give
+each a folder of its own with `tools/new_worktree`.

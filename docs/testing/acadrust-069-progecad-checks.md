@@ -17,7 +17,7 @@ fork `f85baa0` (tag `arqstudiocad/on-e80876a-assoc-network-dxf`), not
 
 ## Before starting
 
-1. Rescan the repository ([AI agent workflow](../AI_AGENT_WORKFLOW.md)):
+1. Rescan the repository:
    open PRs and drafts, new branches, `git log origin/main`. If a step below
    is already recorded as done, skip it.
 2. One working copy for the whole guide:
