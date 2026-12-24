@@ -253,6 +253,19 @@ def help_texts() -> dict[str, str]:
         "DISTANCE": tr("Measures the distance and the angle between two points."),
         "IDPOINT": tr("Shows the coordinates of a point."),
         # The Table Editor tab (ADR 0069 D5) and the formula bar.
+        "table:paste": tr("Puts what was copied here, from a spreadsheet too."),
+        "table:cut": tr("Takes out what the cells say and keeps it to be pasted."),
+        "table:copy": tr("Keeps the cells to be pasted, in a spreadsheet too."),
+        "table:format_painter": tr(
+            "Takes the format of this cell. The next ones you select are given it."
+        ),
+        "table:sort_up": tr(
+            "Sorts the rows by this column, from A to Z. With several rows selected, only those."
+        ),
+        "table:sort_down": tr(
+            "Sorts the rows by this column, from Z to A. With several rows selected, only those."
+        ),
+        "table:fill_down": tr("Copies the first row selected over those below it."),
         "table:top": tr("Moves the text to the top of the cells."),
         "table:middle": tr("Centers the text between the top and the bottom of the cells."),
         "table:bottom": tr("Moves the text to the bottom of the cells."),

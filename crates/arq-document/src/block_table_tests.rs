@@ -1136,6 +1136,43 @@ fn how_cells_look_stays_as_the_table_follows_its_blocks() {
     assert_eq!((cell.alignment, cell.fill), (alignment, None));
     assert!(!cell.emphasis.bold);
 
+    // Their look goes to others and comes from them, but for where each datum
+    // goes; what they say is only copied from them.
+    let title = Box::new(doc.copy_table_cells(id, [0, 0, 0, 8]).unwrap());
+    change(&mut doc, |doc| {
+        doc.edit_table(id, &TableEdit::Paint(amount, title))
+            .unwrap();
+    });
+    assert_eq!(doc.table_cell(id, row, 8).unwrap().alignment, alignment);
+    let clip = doc.copy_table_cells(id, amount).unwrap();
+    assert_eq!(clip.text(), cell.text);
+    let on = |cells| TableEdit::Paste(cells, Box::new(clip.clone()));
+    let sort = TableEdit::Sort {
+        cells: amount,
+        descending: false,
+    };
+    for each in [
+        on([window, 8, window, 8]),
+        TableEdit::Fill(amount, [window, 8, window, 8]),
+        sort,
+    ] {
+        let error = doc.edit_table(id, &each).unwrap_err().to_string();
+        assert!(error.contains("come from the blocks"), "{error}");
+    }
+    // Under them it is a row of the user's own, and stays as they change.
+    let last = doc.table_grid(id).unwrap().rows.len() - 1;
+    let below = |doc: &Document| {
+        let rows = doc.table_grid(id).unwrap().rows.len() - 1;
+        (rows, doc.table_cell(id, rows - 1, 0).unwrap().text)
+    };
+    let own = format!("{}\nnote", doc.table_cell(id, last - 1, 0).unwrap().text);
+    let own = Box::new(crate::CellClip::from_text(&own).unwrap());
+    change(&mut doc, |doc| {
+        doc.edit_table(id, &TableEdit::Paste([last - 1, 0, last - 1, 0], own))
+            .unwrap();
+    });
+    assert_eq!(below(&doc), (last + 1, "note".to_owned()));
+
     // Their numbers are written as the blocks' money is.
     let numbers = CellFormat::Number(Some(NumberFormat::default()));
     for each in [numbers.clone(), CellFormat::Decimals(1)] {

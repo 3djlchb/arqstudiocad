@@ -45,7 +45,7 @@ impl CellHold {
         }
     }
 
-    fn why(self) -> &'static str {
+    pub(crate) fn why(self) -> &'static str {
         match self {
             Self::Formatted => "its text has formatting codes",
             Self::Field => "it holds a field",
@@ -130,7 +130,7 @@ fn refused(message: String) -> DocumentError {
 }
 
 /// Why `cell` is not written in.
-fn cell_hold(cell: &TableCell) -> Option<CellHold> {
+pub(crate) fn cell_hold(cell: &TableCell) -> Option<CellHold> {
     let kept =
         CellStateFlags::CONTENT_LOCKED | CellStateFlags::CONTENT_READ_ONLY | CellStateFlags::LINKED;
     if cell.state.intersects(kept) {

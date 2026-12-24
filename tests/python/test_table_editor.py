@@ -580,7 +580,7 @@ def test_the_letters_and_the_numbers_are_round_the_table(sheet: Sheet) -> None:
     assert abs(labels["3"][1] - middle.y()) < 8 and labels["3"][0] < left
     # The cell framed, its letter and its number lit.
     lit = [item for item in out.items if isinstance(item, Polygon) and item.color == CHOSEN]
-    assert len(lit) == 2
+    assert len(lit) == 3, "its letter, its number and the fill handle"
     [frame] = [i for i in out.items if isinstance(i, Stroke) and i.color == CHOSEN]
     corners = [sheet.view.screen_point(at) for at in ((50, -20), (100, -20), (100, -29), (50, -29))]
     for got, want in zip(frame.points, corners, strict=True):

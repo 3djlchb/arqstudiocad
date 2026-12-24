@@ -298,7 +298,7 @@ impl NumberFormat {
 
     /// The number `text` writes, with or without what the format puts round
     /// it; None when it is no number.
-    fn number(&self, text: &str) -> Option<f64> {
+    pub(crate) fn number(&self, text: &str) -> Option<f64> {
         let text = text.trim();
         let (before, after) = (self.before.trim(), self.after.trim());
         let text = text.strip_suffix(after).unwrap_or(text).trim_end();
@@ -342,7 +342,7 @@ fn figures(text: &str) -> Option<f64> {
 
 /// `number` with the figures that tell it from any other, but for the noise
 /// a product leaves in the last ones.
-fn shortest(number: f64) -> String {
+pub(crate) fn shortest(number: f64) -> String {
     let short = format!("{number:.14e}").parse().unwrap_or(number);
     format!("{short}")
 }

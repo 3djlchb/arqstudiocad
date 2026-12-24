@@ -831,6 +831,12 @@ CAD = Discipline(
             lambda: tr("Table Editor"),
             (
                 RibbonGroup(
+                    "table_clipboard",
+                    lambda: tr("Clipboard"),
+                    ("table:paste", "table:cut", "table:copy", "table:format_painter"),
+                    large=frozenset({"table:paste"}),
+                ),
+                RibbonGroup(
                     "table_format",
                     lambda: tr("Format"),
                     _FORMAT_TOOLS,
@@ -940,6 +946,11 @@ CAD = Discipline(
                         ),
                     ),
                     control_widths=((COLUMN_WIDTH, 116), (ROW_HEIGHT, 116)),
+                ),
+                RibbonGroup(
+                    "table_data",
+                    lambda: tr("Data"),
+                    ("table:sort_up", "table:sort_down", "table:fill_down"),
                 ),
                 RibbonGroup(
                     "table_close",
