@@ -424,7 +424,7 @@ def test_a_double_click_opens_the_datum_in_the_block(blocks: Blocks) -> None:
 
 def test_what_is_no_datum_says_where_it_comes_from(blocks: Blocks) -> None:
     row = blocks.row("SILLA")
-    for column, field in ((0, "number"), (2, "picture"), (9, "quantity")):
+    for column, field in ((0, "number"), (9, "quantity")):
         blocks.double_click(blocks.middle(row, column))
         assert blocks.said == tied_message("SILLA", field)
         assert not blocks.cells.writing
@@ -441,7 +441,7 @@ def test_what_is_no_datum_says_where_it_comes_from(blocks: Blocks) -> None:
     blocks.double_click(blocks.middle(1, 4))
     assert blocks.written() == "Item"
     fields = [*WIDTHS, "name", "category"]
-    assert len({tied_message("A", field) for field in fields}) == 5
+    assert len({tied_message("A", field) for field in fields}) == 4
 
 
 def test_the_block_s_data_opens_at_the_datum(qtbot: QtBot, monkeypatch: pytest.MonkeyPatch) -> None:

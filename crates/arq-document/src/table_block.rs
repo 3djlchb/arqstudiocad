@@ -23,6 +23,7 @@ use acadrust::types::{Color, LineWeight, Vector3};
 use acadrust::{CadDocument, EntityType, Handle};
 use arq_geometry::Bounds2;
 
+use crate::table_flow::{Room, Setting, rise, setting};
 use crate::table_scale::{row_style_id, style_of};
 
 /// The height a cell's one line of text takes, in text heights, and each
@@ -30,6 +31,10 @@ use crate::table_scale::{row_style_id, style_of};
 /// 4.5 and 6 with margins of 1.5, and ProgeCAD's of three lines.
 const FIRST_LINE: f64 = 4.0 / 3.0;
 const NEXT_LINE: f64 = 5.0 / 3.0;
+
+/// The room a row or a column made as large as its texts leaves them, in text
+/// heights: other programs draw them a little wider or narrower.
+pub(crate) const SPARE: f64 = 0.4;
 
 /// The box around what the block of a record draws, from its base point.
 pub(crate) type BlockBox<'a> = &'a dyn Fn(Handle) -> Option<Bounds2>;
@@ -39,6 +44,9 @@ pub(crate) type BlockBox<'a> = &'a dyn Fn(Handle) -> Option<Bounds2>;
 pub(crate) fn text_rise(height: f64, lines: usize) -> f64 {
     height * (FIRST_LINE + NEXT_LINE * (lines.max(1) - 1) as f64)
 }
+
+/// How near its cell a border the cell itself gives is ([`Sheet::border`]).
+const OF_CELL: u8 = 4;
 
 /// A side of a cell.
 #[derive(Clone, Copy, PartialEq)]
@@ -64,30 +72,49 @@ struct Border {
 pub(crate) struct Look {
     pub(crate) alignment: i32,
     pub(crate) color: Color,
-    text_style: Option<Handle>,
+    pub(crate) text_style: Option<Handle>,
     pub(crate) height: f64,
-    fill: Option<Color>,
-    left: f64,
-    right: f64,
+    /// Whether its text style gives the height.
+    pub(crate) fixed: bool,
+    pub(crate) fill: Option<Color>,
+    pub(crate) left: f64,
+    pub(crate) right: f64,
     pub(crate) top: f64,
     pub(crate) bottom: f64,
 }
 
+impl Look {
+    /// How wide its text style makes the letters.
+    pub(crate) fn width_factor(&self, cad: &CadDocument) -> f64 {
+        self.text_style
+            .and_then(|h| cad.text_styles.iter().find(|s| s.handle == h))
+            .map_or(1.0, |s| s.width_factor)
+    }
+
+    /// The family of its text style's font; None for an SHX one.
+    pub(crate) fn family(&self, cad: &CadDocument) -> Option<String> {
+        self.text_style
+            .and_then(|h| cad.text_styles.iter().find(|s| s.handle == h))
+            .map(|s| s.true_type_font.clone())
+            .filter(|family| !family.is_empty())
+    }
+}
+
 /// A table read to be drawn.
-struct Sheet<'a> {
-    cad: &'a CadDocument,
-    table: &'a Table,
+pub(crate) struct Sheet<'a> {
+    pub(crate) cad: &'a CadDocument,
+    pub(crate) table: &'a Table,
     style: Option<&'a TableStyle>,
     /// The cell style of each row, by its number in the table style.
     row_ids: Vec<i32>,
     /// The merged range each cell is in, by row and column.
     ranges: Vec<Option<usize>>,
-    merged: Vec<acadrust::entities::table::CellRange>,
-    columns: usize,
+    pub(crate) merged: Vec<acadrust::entities::table::CellRange>,
+    pub(crate) columns: usize,
 }
 
 impl<'a> Sheet<'a> {
-    fn of(cad: &'a CadDocument, table: &'a Table) -> Self {
+    pub(crate) fn of(cad: &'a CadDocument, table: &'a Table) -> Self {
         let style = style_of(cad, table);
         let columns = table.columns.len();
         let merged = table.canonical_merged_ranges();
@@ -121,8 +148,13 @@ impl<'a> Sheet<'a> {
     }
 
     /// The merged range the cell is in, if any.
-    fn range(&self, row: usize, column: usize) -> Option<usize> {
+    pub(crate) fn range(&self, row: usize, column: usize) -> Option<usize> {
         self.ranges[row * self.columns + column]
+    }
+
+    /// Whether row `row` is a title.
+    pub(crate) fn is_title(&self, row: usize) -> bool {
+        self.row_ids[row] == 1
     }
 
     /// The cell that speaks for the one at `row` and `column`: a merged
@@ -269,6 +301,7 @@ impl<'a> Sheet<'a> {
             color,
             text_style,
             height,
+            fixed: fixed.is_some(),
             fill,
             left,
             right,
@@ -285,7 +318,7 @@ impl<'a> Sheet<'a> {
     }
 
     /// The border at `side` of the cell, and how near the cell it was given:
-    /// 4 by the cell itself, 0 by the table style.
+    /// [`OF_CELL`] by the cell itself, 0 by the table style.
     fn border(&self, row: usize, column: usize, side: Side) -> (Border, u8) {
         let (r, c) = self.anchor(row, column);
         let cell = self.cell(r, c);
@@ -328,7 +361,14 @@ impl<'a> Sheet<'a> {
                 table.rows[row].style.as_ref(),
                 if across { outer } else { of_table },
             ),
-            (cell.style.as_ref(), outer),
+            // The cell beside it holds a shared edge: what this one says of
+            // it is nothing.
+            (
+                cell.style
+                    .as_ref()
+                    .filter(|_| cell.virtual_edge as u32 & outer.bits() == 0),
+                outer,
+            ),
         ];
         for (depth, (style, edge)) in (1u8..).zip(given) {
             if let Some(over) = style.and_then(|s| applied(s, edge)) {
@@ -377,9 +417,11 @@ impl<'a> Sheet<'a> {
 
     /// The border between two cells, or a cell and the outside: the one
     /// given nearer its cell; of two given alike, one that shows, and the
-    /// second. None inside a merged range.
+    /// second. None inside a merged range, nor where a text crosses it, as
+    /// `crossed` says, but one the cells have of their own.
     fn between(
         &self,
+        crossed: bool,
         first: Option<(usize, usize, Side)>,
         second: Option<(usize, usize, Side)>,
     ) -> Option<Border> {
@@ -391,6 +433,7 @@ impl<'a> Sheet<'a> {
         }
         let of = |at: Option<(usize, usize, Side)>| at.map(|(r, c, s)| self.border(r, c, s));
         let border = match (of(first), of(second)) {
+            (Some(a), Some(b)) if crossed && a.1.max(b.1) < OF_CELL => return None,
             (Some(a), Some(b)) => {
                 let first_wins = a.1 > b.1 || (a.1 == b.1 && b.0.hidden && !a.0.hidden);
                 if first_wins { a.0 } else { b.0 }
@@ -404,7 +447,7 @@ impl<'a> Sheet<'a> {
 }
 
 /// The border `style` gives at `edge`.
-fn applied(style: &CellStyle, edge: E) -> Option<&CellBorder> {
+pub(crate) fn applied(style: &CellStyle, edge: E) -> Option<&CellBorder> {
     let border = match edge {
         E::TOP => &style.top_border,
         E::RIGHT => &style.right_border,
@@ -463,7 +506,7 @@ pub enum TableHold {
     /// A cell holds a block ours does not draw: one with attributes, or none
     /// of the drawing's.
     Block,
-    /// A cell's text is turned.
+    /// A cell's text is turned, and not by quarters.
     Turned,
     /// A cell holds a field with no value stored.
     Field,
@@ -500,7 +543,7 @@ impl TableHold {
             Self::Linked => "it is linked to other data",
             Self::Several => "a cell holds more than one thing",
             Self::Block => "a cell holds a block with attributes",
-            Self::Turned => "a cell's text is turned",
+            Self::Turned => "a cell's text is turned, not by quarters",
             Self::Field => "a cell holds a field with no value",
             Self::Tilted => "it does not lie level",
         }
@@ -556,7 +599,7 @@ pub(crate) fn undrawable(cad: &CadDocument, table: &Table) -> Option<TableHold> 
     if cells().any(held) {
         return Some(TableHold::Block);
     }
-    let turned = |c: &TableCell| !shows_block(c) && is_turned(c);
+    let turned = |c: &TableCell| !shows_block(c) && quarters(c).is_none();
     if cells().any(turned) {
         return Some(TableHold::Turned);
     }
@@ -608,12 +651,13 @@ fn turn_of(c: &TableCell) -> f64 {
     .unwrap_or(0.0)
 }
 
-fn is_turned(c: &TableCell) -> bool {
-    c.rotation != 0.0
-        || c.contents.iter().any(|k| k.rotation != 0.0)
-        || c.style
-            .as_ref()
-            .is_some_and(|s| s.sets(P::ROTATION) && s.rotation != 0.0)
+/// How many quarters of a turn `cell`'s content has, 0 to 3; None when it is
+/// turned otherwise.
+pub(crate) fn quarters(cell: &TableCell) -> Option<u8> {
+    let turns = turn_of(cell) / std::f64::consts::FRAC_PI_2;
+    let whole = turns.round();
+    let near = turns.is_finite() && (turns - whole).abs() < 1e-6;
+    near.then(|| whole.rem_euclid(4.0) as u8)
 }
 
 /// Whether the rows of `table` go up from its insertion point.
@@ -630,8 +674,16 @@ pub(crate) fn flows_up(cad: &CadDocument, table: &Table) -> bool {
 
 /// How the cell at `row` and `column` looks.
 pub(crate) fn look(cad: &CadDocument, table: &Table, row: usize, column: usize) -> Look {
+    looks(cad, table)(row, column)
+}
+
+/// How each cell looks, by its row and column.
+pub(crate) fn looks<'a>(
+    cad: &'a CadDocument,
+    table: &'a Table,
+) -> impl Fn(usize, usize) -> Look + 'a {
     let sheet = Sheet::of(cad, table);
-    sheet.look(row, column, &sheet.cell(row, column))
+    move |row, column| sheet.look(row, column, &sheet.cell(row, column))
 }
 
 /// How high each cell's text and margins need its rows to be, from the first
@@ -639,6 +691,7 @@ pub(crate) fn look(cad: &CadDocument, table: &Table, row: usize, column: usize) 
 pub(crate) fn row_needs(cad: &CadDocument, table: &Table) -> Vec<(usize, usize, f64)> {
     let mut needs = Vec::new();
     let sheet = Sheet::of(cad, table);
+    let room = Room::of(&sheet);
     for (row, line) in table.rows.iter().enumerate() {
         for column in 0..line.cells.len().min(sheet.columns) {
             if sheet.anchor(row, column) != (row, column) {
@@ -646,21 +699,10 @@ pub(crate) fn row_needs(cad: &CadDocument, table: &Table) -> Vec<(usize, usize, 
             }
             let cell = sheet.cell(row, column);
             let look = sheet.look(row, column, &cell);
-            let (bottom, right) = sheet.range(row, column).map_or((row, column), |i| {
-                (sheet.merged[i].bottom_row, sheet.merged[i].right_col)
-            });
+            let (bottom, right) = room.end(&sheet, row, column);
             let width: f64 = table.columns[column..=right].iter().map(|c| c.width).sum();
-            let factor = look
-                .text_style
-                .and_then(|h| cad.text_styles.iter().find(|s| s.handle == h))
-                .map_or(1.0, |s| s.width_factor);
-            let lines = crate::text_layout::mtext_lines(
-                cell.text_value(),
-                look.height,
-                factor,
-                width - look.left - look.right,
-            );
-            let need = text_rise(look.height, lines) + look.top + look.bottom;
+            let wide = width - look.left - look.right;
+            let need = rise(&cell, &look, look.width_factor(cad), wide) + look.top + look.bottom;
             needs.push((row, bottom, need));
         }
     }
@@ -714,6 +756,7 @@ pub(crate) fn generate(
     let layer = &table.common.layer;
     let mut fills = Vec::new();
     let mut texts = Vec::new();
+    let mut room = Room::of(&sheet);
     for row in 0..table.rows.len() {
         for column in 0..sheet.columns {
             if sheet.anchor(row, column) != (row, column) {
@@ -724,9 +767,11 @@ pub(crate) fn generate(
             });
             let cell = sheet.cell(row, column);
             let look = sheet.look(row, column, &cell);
-            let (x0, x1) = (xs[column], xs[last_column + 1]);
-            let (a, b) = (ys[row], ys[last_row + 1]);
-            let (top, bottom) = (a.max(b), a.min(b));
+            let within = |last_row: usize, last_column: usize| {
+                let (a, b) = (ys[row], ys[last_row + 1]);
+                [xs[column], xs[last_column + 1], a.max(b), a.min(b)]
+            };
+            let [x0, x1, top, bottom] = within(last_row, last_column);
             if let Some(color) = look.fill {
                 let at = |x: f64, y: f64| Vector3::new(x, y, 0.0);
                 // A SOLID's third and fourth corners are crossed.
@@ -747,7 +792,13 @@ pub(crate) fn generate(
                     boxes,
                 ));
             } else if !value.is_empty() {
-                texts.push(text(cad, layer, &look, value, [x0, x1, top, bottom]));
+                let (last_row, last_column) = room.end(&sheet, row, column);
+                let within = within(last_row, last_column);
+                let tall = within[2] - within[3] - look.top - look.bottom;
+                let at = (row, column);
+                let set = setting(&sheet, &mut room, at, &cell, &look, (&xs, tall));
+                let turn = quarters(&cell).unwrap_or_default();
+                texts.push(text(cad, layer, &look, &set, turn, within));
             }
         }
     }
@@ -757,7 +808,8 @@ pub(crate) fn generate(
         let borders = (0..sheet.columns).map(|column| {
             let above = (line > 0).then(|| (line - 1, column, Side::Bottom));
             let below = (line < rows).then_some((line, column, Side::Top));
-            sheet.between(above, below)
+            let crossed = line < rows && room.crosses(true, line, column);
+            sheet.between(crossed, above, below)
         });
         for (from, to, border) in runs(borders) {
             draw(
@@ -774,7 +826,8 @@ pub(crate) fn generate(
         let borders = (0..rows).map(|row| {
             let before = (line > 0).then(|| (row, line - 1, Side::Right));
             let after = (line < sheet.columns).then_some((row, line, Side::Left));
-            sheet.between(before, after)
+            let crossed = line < sheet.columns && room.crosses(false, row, line);
+            sheet.between(crossed, before, after)
         });
         for (from, to, border) in runs(borders) {
             draw(
@@ -919,27 +972,46 @@ fn picture(
 }
 
 /// A cell's text in its box (`x0`, `x1`, `top`, `bottom`), within its
-/// margins: an MTEXT attached by the cell's alignment.
-fn text(cad: &CadDocument, layer: &str, look: &Look, value: &str, cell: [f64; 4]) -> EntityType {
+/// margins: an MTEXT set as `set` says and turned `turn` quarters.
+fn text(
+    cad: &CadDocument,
+    layer: &str,
+    look: &Look,
+    set: &Setting<'_>,
+    turn: u8,
+    cell: [f64; 4],
+) -> EntityType {
     let [x0, x1, top, bottom] = cell;
     let (x0, x1) = (x0 + look.left, x1 - look.right);
-    let (attachment, across, down) = match look.alignment {
-        1 => (AttachmentPoint::TopLeft, 0, 0),
-        2 => (AttachmentPoint::TopCenter, 1, 0),
-        3 => (AttachmentPoint::TopRight, 2, 0),
-        4 => (AttachmentPoint::MiddleLeft, 0, 1),
-        6 => (AttachmentPoint::MiddleRight, 2, 1),
-        7 => (AttachmentPoint::BottomLeft, 0, 2),
-        8 => (AttachmentPoint::BottomCenter, 1, 2),
-        9 => (AttachmentPoint::BottomRight, 2, 2),
-        _ => (AttachmentPoint::MiddleCenter, 1, 1),
+    let place = set.alignment - 1;
+    // One that begins somewhere else goes on from there.
+    let across = set.begins.map_or(place % 3, |_| 0);
+    let down = place / 3;
+    // Which corner, side or middle of the text, as it is read, is there.
+    let (along, under) = match turn {
+        1 => (2 - down, across),
+        2 => (2 - across, 2 - down),
+        3 => (down, 2 - across),
+        _ => (across, down),
     };
-    let x = [x0, (x0 + x1) / 2.0, x1][across];
+    let attachment = [
+        AttachmentPoint::TopLeft,
+        AttachmentPoint::TopCenter,
+        AttachmentPoint::TopRight,
+        AttachmentPoint::MiddleLeft,
+        AttachmentPoint::MiddleCenter,
+        AttachmentPoint::MiddleRight,
+        AttachmentPoint::BottomLeft,
+        AttachmentPoint::BottomCenter,
+        AttachmentPoint::BottomRight,
+    ][3 * under + along];
+    let x = set.begins.unwrap_or([x0, (x0 + x1) / 2.0, x1][across]);
     let (high, low) = (top - look.top, bottom + look.bottom);
     let y = [high, (high + low) / 2.0, low][down];
-    let mut text = MText::with_value(value, Vector3::new(x, y, 0.0));
-    text.height = look.height;
-    text.rectangle_width = (x1 - x0).max(0.0);
+    let mut text = MText::with_value(&*set.value, Vector3::new(x, y, 0.0));
+    text.height = set.height;
+    text.rectangle_width = if set.wraps { (x1 - x0).max(0.0) } else { 0.0 };
+    text.rotation = f64::from(turn) * std::f64::consts::FRAC_PI_2;
     text.attachment_point = attachment;
     if let Some(style) = look
         .text_style

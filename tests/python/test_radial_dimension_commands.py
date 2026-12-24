@@ -140,7 +140,7 @@ def test_the_viewport_draws_the_radius_following_the_cursor(qtbot: QtBot, tmp_pa
     circle, _ = document.add_circle((0.0, 0.0), 40.0)
     menus = {m.title(): m for m in window.menuBar().findChildren(QMenu)}
     groups = {g.group.name: g for g in ribbon_groups(window)}
-    buttons = [button.defaultAction() for button in groups["dimensions"].buttons]
+    buttons = groups["dimensions"].actions_shown()
     for name in ("DIMRADIUS", "DIMDIAMETER", "DIMCENTER"):
         assert window.command_actions[name] in menus["Dime&nsion"].actions(), name
     for name in ("DIMRADIUS", "DIMDIAMETER"):

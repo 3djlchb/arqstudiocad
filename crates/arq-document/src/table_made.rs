@@ -12,8 +12,9 @@ use acadrust::entities::{CellStyle, Table};
 use acadrust::objects::{CellAlignment, Dictionary, ObjectType, TableStyle};
 use acadrust::types::Vector3;
 use acadrust::{CadDocument, EntityType, Handle};
-use arq_geometry::Point2;
+use arq_geometry::{PatternStroke, Point2};
 
+use crate::block_table::SampleRowKind;
 use crate::document::Document;
 use crate::drawing::{DrawItem, Shape};
 use crate::entity::{Color, EntityId};
@@ -27,7 +28,7 @@ use crate::translate::{color_from_codec, plain_paragraphs};
 
 /// The most columns and cells a table made here has: AutoCAD's columns, and
 /// as many cells as are drawn in about a second.
-const MOST_COLUMNS: usize = 256;
+pub(crate) const MOST_COLUMNS: usize = 256;
 pub(crate) const MOST_CELLS: usize = 100_000;
 
 /// The most cells a table shows its grid for while it follows the cursor.
@@ -128,6 +129,27 @@ pub struct TableSample {
     pub texts: Vec<SampleCell>,
     /// The lines the blocks in its cells draw, as the borders.
     pub pictures: Vec<([f64; 4], Color)>,
+    /// The left and right edges of each column.
+    pub columns: Vec<(f64, f64)>,
+    /// Each row, the first one first, of a table made from the blocks.
+    pub rows: Vec<SampleRow>,
+}
+
+/// A row of a [`TableSample`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct SampleRow {
+    /// Its top edge.
+    pub top: f64,
+    /// Its bottom edge.
+    pub bottom: f64,
+    /// What it is.
+    pub kind: SampleRowKind,
+    /// Which one: the block's name, or the group as
+    /// [`BlockTable::groups`](crate::BlockTable::groups) names it.
+    pub name: String,
+    /// The group it is in, named the same way; empty in none, `?` in that
+    /// of the blocks without a cost.
+    pub group: String,
 }
 
 /// Where a cell of a [`TableSample`] has its text.
@@ -253,8 +275,31 @@ fn strokes(shape: &Shape) -> Vec<[Point2; 2]> {
             along(&corners)
         }
         Shape::Triangle([a, b, c]) => along(&[*a, *b, *c, *a]),
-        Shape::Point(_) | Shape::Marker(_) => Vec::new(),
+        // A solid by its outline, a pattern by its strokes; the boundary of
+        // either is not drawn.
+        Shape::Fill(area) => outline_of(area),
+        Shape::Gradient(fill) => outline_of(fill.gradient.area()),
+        Shape::Pattern(pattern) => pattern
+            .area
+            .strokes(&pattern.lines, None, MOST_STROKES)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|stroke| match stroke {
+                PatternStroke::Dash(a, b) => Some([a, b]),
+                PatternStroke::Dot(_) => None,
+            })
+            .collect(),
+        Shape::Point(_) | Shape::Marker(_) | Shape::Edge(_) => Vec::new(),
     }
+}
+
+/// The sides of what a hatch fills.
+fn outline_of(area: &arq_geometry::HatchArea) -> Vec<[Point2; 2]> {
+    area.filled(f64::INFINITY)
+        .outlines
+        .iter()
+        .flat_map(|o| (0..o.len()).map(|i| [o[i], o[(i + 1) % o.len()]]))
+        .collect()
 }
 
 /// The most lines a block of a preview is drawn with.
@@ -271,9 +316,15 @@ pub(crate) fn sample_of(
     let (width, height) = (table.total_width(), table.total_height());
     let up = flows_up(cad, table);
     let down = |y: f64| if up { height - y } else { -y };
+    let edges = table.columns.iter().scan(0.0, |right, column| {
+        let left = *right;
+        *right += column.width;
+        Some((left, *right))
+    });
     let mut sample = TableSample {
         width,
         height,
+        columns: edges.collect(),
         ..TableSample::default()
     };
     for part in generate(cad, table, boxes).unwrap_or_default() {
@@ -346,7 +397,7 @@ impl Document {
         names
     }
 
-    fn table_style(&self, name: &str) -> Option<&TableStyle> {
+    pub(crate) fn table_style(&self, name: &str) -> Option<&TableStyle> {
         styles(self.cad()).find(|s| s.name.eq_ignore_ascii_case(name))
     }
 

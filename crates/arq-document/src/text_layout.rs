@@ -1,9 +1,10 @@
 //! Lays texts out as strokes (ADR 0022 D1, amended): the letters of TEXT,
 //! MTEXT and attributes, in world coordinates, with one built-in
 //! single-stroke font (LibreCAD's ISO 3098 `standard.lff`, GPL-2.0-or-later,
-//! see `THIRD_PARTY.md`). The drawing's own fonts (SHX, TrueType), MTEXT
-//! formatting and word wrapping are phase 04: every text is drawn in this
-//! font, and MTEXT shows its plain lines.
+//! see `THIRD_PARTY.md`). The drawing's own fonts (SHX, TrueType) and MTEXT
+//! formatting in part of a text are phase 04: every text is drawn in this
+//! font, and MTEXT shows its plain lines, bold, italic or underlined when
+//! all of it is (ADR 0069 D5).
 //!
 //! No codec type appears here: `translate.rs` reads the entity into a
 //! [`TextFrame`].
@@ -22,6 +23,11 @@ const CAP: f64 = 9.0;
 const DESCENDER: f64 = 3.0;
 /// Line spacing of multiline text, in text heights (AutoCAD's 5/3).
 const LINE_SPACING: f64 = 5.0 / 3.0;
+
+/// How far under the baseline an underline goes.
+const UNDER: f64 = -1.8;
+/// How far apart the strokes of a thick letter are, each way.
+const THICK: f64 = 0.35;
 
 /// Horizontal justification, as DXF names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,6 +71,13 @@ pub(crate) struct TextFrame {
     pub(crate) normal: PlanNormal,
     /// MTEXT: the width its paragraphs wrap to, in drawing units.
     pub(crate) wrap: Option<f64>,
+    /// Its strokes are drawn thick.
+    pub(crate) bold: bool,
+    /// A line goes under each of its lines.
+    pub(crate) underline: bool,
+    /// Each line but the last of its paragraph is as wide as `wrap`, its
+    /// spaces wider.
+    pub(crate) justified: bool,
 }
 
 /// A text laid out: its strokes and their box, in world coordinates.
@@ -182,7 +195,6 @@ fn collect(
 /// A segment in font units.
 type Segment = ((f64, f64), (f64, f64));
 
-/// One line of text in font units: its strokes and its advance width.
 /// How wide the widest line of an MTEXT's `value` is drawn at `height`
 /// and `width_factor`, in drawing units.
 pub(crate) fn mtext_width(value: &str, height: f64, width_factor: f64) -> f64 {
@@ -207,23 +219,64 @@ pub(crate) fn mtext_lines(value: &str, height: f64, width_factor: f64, width: f6
         .sum()
 }
 
+/// The part of `text`, a line at `height` and `width_factor`, that shows
+/// whole between `from` and `to`, at least a letter, and where it begins.
+pub(crate) fn cut_line(
+    text: &str,
+    height: f64,
+    width_factor: f64,
+    [from, to]: [f64; 2],
+) -> (String, f64) {
+    let font = font();
+    let scale = height / CAP * width_factor.abs().max(1e-6);
+    let near = 1e-9 * (1.0 + from.abs() + to.abs());
+    let (mut x, mut cut, mut begins) = (0.0, String::new(), 0.0);
+    for c in text.chars() {
+        let (wide, after) = match glyph_of(font, c) {
+            _ if c.is_whitespace() => (font.word_spacing, 0.0),
+            Some(glyph) => (glyph.width, font.letter_spacing),
+            None => continue,
+        };
+        let shows = x * scale >= from - near;
+        if shows && (cut.is_empty() || (x + wide) * scale <= to + near) {
+            if cut.is_empty() {
+                begins = x * scale;
+            }
+            cut.push(c);
+        } else if shows {
+            break;
+        }
+        x += wide + after;
+    }
+    (cut, begins)
+}
+
+fn glyph_of(font: &Font, c: char) -> Option<&Glyph> {
+    [c, '\u{fffd}', '?']
+        .into_iter()
+        .find_map(|c| font.glyphs.get(&c))
+}
+
+/// One line of text in font units: its strokes and its advance width.
 fn line_strokes(text: &str) -> (Vec<Segment>, f64) {
+    spaced_strokes(text, 0.0)
+}
+
+/// [`line_strokes`], each space `wider` than the font's.
+fn spaced_strokes(text: &str, wider: f64) -> (Vec<Segment>, f64) {
     let font = font();
     let mut segments = Vec::new();
     let mut x = 0.0;
     let mut last_spacing = 0.0;
     for c in text.chars() {
         if c.is_whitespace() {
-            x += font.word_spacing;
+            x += font.word_spacing + wider;
             last_spacing = 0.0;
             continue;
         }
-        let glyph = font
-            .glyphs
-            .get(&c)
-            .or_else(|| font.glyphs.get(&'\u{fffd}'))
-            .or_else(|| font.glyphs.get(&'?'));
-        let Some(glyph) = glyph else { continue };
+        let Some(glyph) = glyph_of(font, c) else {
+            continue;
+        };
         for stroke in &glyph.strokes {
             push_stroke(stroke, x, &mut segments);
         }
@@ -286,6 +339,15 @@ fn push_stroke(stroke: &[(f64, f64, f64)], dx: f64, out: &mut Vec<Segment>) {
     }
 }
 
+/// Draws `strokes` three times, a little apart: the font has no thick ones.
+fn thicken(strokes: &mut Vec<Segment>) {
+    let thin = std::mem::take(strokes);
+    for apart in [-THICK, 0.0, THICK] {
+        let moved = |(x, y): (f64, f64)| (x + apart, y + apart);
+        strokes.extend(thin.iter().map(|(a, b)| (moved(*a), moved(*b))));
+    }
+}
+
 /// The strokes of `frame` and their box, in world coordinates; `None` for
 /// a text that cannot be placed (a height that is not positive, numbers
 /// that are not finite).
@@ -303,15 +365,39 @@ pub(crate) fn layout(frame: &TextFrame) -> Option<Layout> {
     }
     let height = frame.height;
     let mut scale_x = height / CAP * frame.width_factor.abs().max(1e-6);
-    let wrapped: Vec<String> = match frame.wrap {
-        Some(width) if width > 0.0 && width.is_finite() => frame
-            .lines
-            .iter()
-            .flat_map(|line| wrap_line(line, width / scale_x))
-            .collect(),
-        _ => frame.lines.clone(),
-    };
-    let lines: Vec<_> = wrapped.iter().map(|l| line_strokes(l)).collect();
+    let room = frame
+        .wrap
+        .filter(|width| *width > 0.0 && width.is_finite())
+        .map(|width| width / scale_x);
+    // The width all its lines fill, if they do.
+    let full = room.filter(|_| frame.justified);
+    let mut lines = Vec::new();
+    for paragraph in &frame.lines {
+        let Some(room) = room else {
+            lines.push(line_strokes(paragraph));
+            continue;
+        };
+        let wrapped = wrap_line(paragraph, room);
+        let last = wrapped.len() - 1;
+        lines.extend(wrapped.iter().enumerate().map(|(at, line)| {
+            let laid = line_strokes(line);
+            let spaces = line.chars().filter(|c| c.is_whitespace()).count();
+            let left = full.map_or(0.0, |full| full - laid.1);
+            if at < last && spaces > 0 && left > 0.0 {
+                spaced_strokes(line, left / spaces as f64)
+            } else {
+                laid
+            }
+        }));
+    }
+    if frame.bold {
+        lines.iter_mut().for_each(|(strokes, _)| thicken(strokes));
+    }
+    if frame.underline {
+        for (strokes, width) in lines.iter_mut().filter(|(_, width)| *width > 0.0) {
+            strokes.push(((0.0, UNDER), (*width, UNDER)));
+        }
+    }
     let mut scale_y = height / CAP;
     let mut rotation = frame.rotation;
     let mut anchor = frame.first;
@@ -347,6 +433,7 @@ pub(crate) fn layout(frame: &TextFrame) -> Option<Layout> {
     let mut strokes = Vec::new();
     let (mut min, mut max) = ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN));
     for (index, (segments, width)) in lines.iter().enumerate() {
+        let width = full.unwrap_or(*width);
         let shift = match h {
             HAlign::Center | HAlign::Middle => -width * scale_x / 2.0,
             HAlign::Right => -width * scale_x,

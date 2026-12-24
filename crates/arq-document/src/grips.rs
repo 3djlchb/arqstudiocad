@@ -4,7 +4,8 @@
 //! point and a lightweight polyline each vertex (milestone 02.8); a TEXT or
 //! MTEXT its anchor (ADR 0022); a linear or aligned dimension its
 //! extension lines' origins, its dimension line's ends and its text (ADR
-//! 0059 D5).
+//! 0059 D5); a table its insertion point, the ends of its columns and rows,
+//! and its corner (ADR 0069 D5).
 
 use arq_geometry::{Geometry2, Point2, Tolerance};
 
@@ -34,6 +35,9 @@ pub enum GripKind {
     /// A dimension's point, by its index: the extension lines' origins,
     /// the dimension line's ends, the text (`dimension_edit`).
     Dimension,
+    /// A table's, by its index: a column's width, a row's height, or its
+    /// size (`table_props`).
+    Table,
 }
 
 impl GripKind {
@@ -49,6 +53,7 @@ impl GripKind {
             Self::FitPoint => "FIT",
             Self::ControlVertex => "CV",
             Self::Dimension => "DIM",
+            Self::Table => "TBL",
         }
     }
 }
@@ -63,7 +68,7 @@ pub struct Grip {
     /// Where it is, in world coordinates.
     pub point: Point2,
     /// Zero-based polyline vertex, spline fit point or control vertex,
-    /// a dimension's point, or `None` for other grip kinds.
+    /// a dimension's or a table's point, or `None` for other grip kinds.
     pub vertex_index: Option<usize>,
 }
 
@@ -177,6 +182,9 @@ impl Document {
                             GripKind::Vertex
                         };
                         add(kind, point, None);
+                        for (i, point) in self.table_grip_points(id).into_iter().enumerate() {
+                            add(GripKind::Table, point, Some(i));
+                        }
                     }
                 }
                 None => {}

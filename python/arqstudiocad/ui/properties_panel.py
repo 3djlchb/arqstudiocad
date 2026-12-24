@@ -4,7 +4,7 @@ the block definition's budget data (ADR 0027 step 5); with dimensions,
 their style, text and main overrides (ADR 0059 D5)."""
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from PySide6.QtGui import QIcon
@@ -45,7 +45,22 @@ from arqstudiocad.ui.layers_panel import LINEWEIGHTS, lineweight_label
 from arqstudiocad.ui.linetype_preview import linetype_preview
 from arqstudiocad.ui.number_format import format_number, parse_number
 from arqstudiocad.ui.property_grid import EDIT_IN_DIALOG, Choice, Property, PropertyGrid, Section
-from arqstudiocad.value_lists import FIELDS, field_name, lists_by_field, spelled, write_data
+from arqstudiocad.ui.table_properties import (
+    cell_sections,
+    cells_caption,
+    edit_cells,
+    edit_tables,
+    table_section,
+)
+from arqstudiocad.ui.table_tools import TableTools
+from arqstudiocad.value_lists import (
+    FIELDS,
+    field_name,
+    lists_by_field,
+    spelled,
+    value_above,
+    write_data,
+)
 
 _VARIES = "__varies__"
 _PICK_COLOR = "__pick_color__"
@@ -189,7 +204,12 @@ def selection_properties(
             searchable=True,
         ),
     ]
-    detail_maps = [dict(entity.details) for entity in entities]
+    tables = kinds == {"ACAD_TABLE"}
+    # A table's rows and columns are in its own section, to be changed.
+    own = {"Columns", "Rows"} if tables else set()
+    detail_maps = [
+        {name: value for name, value in entity.details if name not in own} for entity in entities
+    ]
     detail_names = list(dict.fromkeys(name for details in detail_maps for name in details))
     detail_labels = {
         "Block name": tr("Block name"),
@@ -210,6 +230,8 @@ def selection_properties(
 
     sections = [Section("general", tr("General"), general)]
     sections.extend(dimension_sections(document, entities))
+    if tables:
+        sections.append(table_section(document, entity_ids))
     block = selected_block(document, entities)
     if block is not None:
         sections.append(block_data_section(document, block, currency))
@@ -307,15 +329,18 @@ def _clear_row() -> Property:
     )
 
 
-def _listed_row(values: CadValueList | None, name: str, text: str) -> Property:
+def _listed_row(lists: Mapping[str, CadValueList], name: str, data: CadBlockData) -> Property:
     """A field of the block data: typed, or a dropdown of its list (ADR
-    0060 D6), with the value the block has though the list lacks it; where
-    the list takes others, one may be typed too."""
+    0060 D6), with the value the block has though the list lacks it, and
+    only those that go under the one above; where the list takes others, one
+    may be typed too."""
+    values, text = lists.get(name), str(getattr(data, name))
     key, title = f"block_data.{name}", field_name(name)
     if values is None:
         return Property(key, title, text, editable=True)
-    choices = [Choice(label, value) for label, value in list_choices(values)]
-    held = spelled(values, text) if text else ""
+    above = value_above(lists, name, lambda each: getattr(data, each))
+    choices = [Choice(label, value) for label, value in list_choices(values, above)]
+    held = spelled(values, text, above) if text else ""
     if held is None:
         shown = text if values.others else tr("{value} (not in the list)", value=text)
         choices.append(Choice(shown, text))
@@ -356,7 +381,7 @@ def block_data_section(document: CadDocument, name: str, currency: str | None = 
     rows: list[tuple[str, str] | Property] = [
         applies,
         Property("block_data.code", tr("Code"), data.code, editable=True),
-        *(_listed_row(lists.get(name), name, getattr(data, name)) for name in FIELDS),
+        *(_listed_row(lists, name, data) for name in FIELDS),
         Property("block_data.cost", tr("Cost"), cost, editable=True),
         Property("block_data.currency", tr("Currency"), shown, choices=choices, choice_value=code),
     ]
@@ -859,7 +884,21 @@ class PropertiesPanel(QDockWidget):
         #: selection it was chosen for.
         self._spline_point = 0
         self._spline_for: tuple[int, ...] = ()
+        #: The Table Editor's tools, which know the cells selected.
+        self._tools: TableTools | None = None
         self.retranslate()
+
+    def follow_cells(self, tools: TableTools) -> None:
+        """Shows the cells of a table while some are selected (ADR 0069 D5):
+        ``tools`` say which, and change them."""
+        self._tools = tools
+        tools.refreshed.connect(self.refresh)
+
+    def _cells(self) -> TableTools | None:
+        """The Table Editor's tools while cells of the active drawing are
+        selected."""
+        cells = None if self._tools is None else self._tools.cells
+        return self._tools if cells is not None and cells.document is self._session.active else None
 
     def retranslate(self) -> None:
         self.setWindowTitle(tr("Properties"))
@@ -867,8 +906,17 @@ class PropertiesPanel(QDockWidget):
 
     def refresh(self, event: Event | None = None) -> None:
         document = self._session.active
+        tools = self._cells()
         if document is None or not document.is_open:
             self.grid.show_sections(tr("No drawing open."), [])
+        elif tools is not None and tools.cells is not None and tools.cells.cells is not None:
+            # What changed is told by the tools too, once they know.
+            if not isinstance(event, DocumentChanged):
+                try:
+                    sections = cell_sections(document, tools, _color_choices)
+                except CadError:
+                    return  # the table was erased: its cells are about to be left
+                self.grid.show_sections(cells_caption(tools.cells.cells), sections)
         elif isinstance(event, SelectionChanged) and event.document_id != document.id:
             return
         else:
@@ -894,19 +942,21 @@ class PropertiesPanel(QDockWidget):
             return
         ids = self._session.selection(document)
         try:
-            if key == "layer":
+            if key.startswith("cell."):
+                self._edit_cells(document, key, value)
+            elif key.startswith("table."):
+                reason = edit_tables(self._session, document, ids, key, value)
+                if reason is not None:
+                    self._session.bus.publish(CommandMessage(reason))
+                    self.refresh()
+            elif key == "layer":
                 if isinstance(value, int):
                     layer_id = int(value)
                     self._session.edit(document, lambda doc: doc.set_entity_layer(ids, layer_id))
             elif key == "color":
                 if value == _PICK_COLOR:
                     entities = document.get_entities(ids)
-                    current = entities[0].color if entities else None
-                    picker = ColorPickerDialog(current, parent=self)
-                    if picker.exec() != ColorPickerDialog.DialogCode.Accepted:
-                        self.refresh()
-                        return
-                    value = picker.selected_color()
+                    value = self._picked_color(entities[0].color if entities else None)
                 if isinstance(value, CadColor):
                     color = value
                     self._session.edit(document, lambda doc: doc.set_entity_color(ids, color))
@@ -959,6 +1009,36 @@ class PropertiesPanel(QDockWidget):
             )
             self._session.bus.publish(CommandMessage(tr("Error: {message}", message=message)))
             self.refresh()
+
+    def _picked_color(self, current: CadColor | None) -> CadColor | None:
+        """The color chosen among all of them; None, given up."""
+        picker = ColorPickerDialog(current, parent=self)
+        if picker.exec() != ColorPickerDialog.DialogCode.Accepted:
+            self.refresh()
+            return None
+        return picker.selected_color()
+
+    def _edit_cells(self, document: CadDocument, key: str, value: object) -> None:
+        """One property of the cells selected, one undo step."""
+        tools = self._cells()
+        if tools is None or tools.cells is None:
+            return
+        if value == _PICK_COLOR:
+            fill = key == "cell.fill"
+            value = self._picked_color(tools.color("table:fill" if fill else "table:text_color"))
+            if value is None:
+                return
+        elif value == EDIT_IN_DIALOG:
+            held = tools.cells.held()
+            value = text_dialog.ask_text(
+                self, tr("Multiline text"), "" if held is None else held.text
+            )
+            if value is None:
+                return
+        edit_cells(document, tools, key, value)
+        if isinstance(value, CadColor) and value.kind != "none":
+            remember_color(value)
+        self.refresh()
 
     def _edit_geometry(
         self, document: CadDocument, ids: Sequence[int], key: str, text: str

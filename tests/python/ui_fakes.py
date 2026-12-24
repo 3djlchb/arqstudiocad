@@ -16,8 +16,9 @@ from arqstudiocad.commands import (
     UnitsDialogAction,
     ViewControl,
 )
-from arqstudiocad.core import CadBlockData, CadChangeSet, CadDocument, CadUnits
+from arqstudiocad.core import CadBlockData, CadBlockTable, CadChangeSet, CadDocument, CadUnits
 from arqstudiocad.currencies import CurrencyRegister
+from arqstudiocad.pattern_drafts import PatternDraft
 from arqstudiocad.tables import TableDialogState
 
 # Where a test puts its own answer for the settings windows: the main window
@@ -128,6 +129,12 @@ class QuietUi:
     #: cancels.
     table_dialog: list[dict[str, Any] | None] = field(default_factory=list)
     table_shown: list[TableDialogState] = field(default_factory=list)
+    block_table_dialog: list[CadBlockTable | None] = field(default_factory=list)
+    block_tables_shown: list[tuple[int, CadBlockTable]] = field(default_factory=list)
+    #: For each choice of a row's block, those tried and whether the last stays.
+    row_blocks: list[tuple[list[str], bool]] = field(default_factory=list)
+    #: What each block tried was answered.
+    row_answers: list[str] = field(default_factory=list)
     #: The table cells opened for writing: table, row and column.
     cells_written: list[tuple[int, int, int]] = field(default_factory=list)
     point_style_dialog: list[tuple[int, float] | None] = field(default_factory=list)
@@ -248,6 +255,24 @@ class QuietUi:
         answer = self.table_dialog.pop(0) if self.table_dialog else None
         return None if answer is None else replace(state, **answer)
 
+    def configure_block_table(
+        self, document: CadDocument, table: int, config: CadBlockTable
+    ) -> CadBlockTable | None:
+        self.block_tables_shown.append((table, config))
+        return self.block_table_dialog.pop(0)
+
+    def choose_row_block(
+        self,
+        document: CadDocument,
+        was: str,
+        taken: Sequence[str],
+        pick: Callable[[str], str],
+    ) -> bool:
+        assert was in taken
+        tried, kept = self.row_blocks.pop(0)
+        self.row_answers.extend(pick(name) for name in tried)
+        return kept
+
     def write_table_cell(self, document: CadDocument, table: int, row: int, column: int) -> None:
         self.cells_written.append((table, row, column))
 
@@ -325,6 +350,9 @@ class QuietUi:
     def show_dimension_styles(
         self, document: CadDocument, report: Callable[[CadChangeSet], object]
     ) -> bool:
+        return True
+
+    def show_hatch_patterns(self, draft: PatternDraft | None = None) -> PatternDraft | bool:
         return True
 
     def show_options(self) -> bool:

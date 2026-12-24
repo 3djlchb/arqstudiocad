@@ -123,6 +123,12 @@ impl CadColor {
         Self(Color::Rgb { r, g, b })
     }
 
+    /// No color: a table's cell with no fill.
+    #[staticmethod]
+    fn none() -> Self {
+        Self(Color::None)
+    }
+
     /// `"bylayer"`, `"byblock"`, `"index"`, `"rgb"` or `"none"`.
     #[getter]
     fn kind(&self) -> &'static str {
@@ -174,7 +180,7 @@ impl CadColor {
             Color::ByBlock => "CadColor.by_block()".to_owned(),
             Color::Index(i) => format!("CadColor.from_index({i})"),
             Color::Rgb { r, g, b } => format!("CadColor.from_rgb({r}, {g}, {b})"),
-            Color::None => "CadColor(kind='none')".to_owned(),
+            Color::None => "CadColor.none()".to_owned(),
         }
     }
 }

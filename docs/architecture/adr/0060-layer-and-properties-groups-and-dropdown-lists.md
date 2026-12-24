@@ -349,8 +349,48 @@ shows only the values of the one above it.
 - `LISTS` (`LISTAS`) has no button of its own; the *…* beside each field of
   the block data opens the tab at that field's list. `-BLOCKDATA` asks again
   while the list does not take what was typed, saying its values.
-- Not built: *where it is kept*, dependent lists, Import and Export, which
-  are delivery 9.
+- *Where it is kept*, dependent lists, Import and Export are delivery 9.
+
+*Built, delivery 9 (2026-12-23): the library, dependent lists, and files.*
+- **The library** is one JSON file, `value_lists.json`, in the user's
+  settings folder, beside the custom palettes (ADR 0058 D8). It is written
+  whole or not at all; a file that is not understood is left alone, and kept
+  under another name when the library is saved.
+- Each of its lists has an id. A field given one of them copies it to the
+  drawing, with the lists it depends on, and the copy keeps the id: that is
+  how the drawing's list is known to be the library's. The drawing never
+  needs the file.
+- **A copy that is not as the library's is told, and updated when asked**
+  *(maintainer)*: *Update from my library*, or *Save to my library* the
+  other way. The blocks keep their values.
+- OK writes the drawing's lists in one undo step, and the library's file.
+  Undo does not touch the library; the tab says so. With no drawing open the
+  library alone is edited.
+- **A dependent list** names the list it depends on, and each of its values
+  the one it belongs to there, or none: it then goes with any. The same text
+  may be under several values. The drawing keeps the id of the list above,
+  so it holds through a rename.
+- The value above is that of the nearest field before it that uses the list
+  above, else of the first that does. With that field empty only the values
+  that go with any are offered. Where no field uses the list above, it
+  limits nothing.
+- When the value above changes, a value that does not belong to the new one
+  is emptied: in the dialogs as it changes, in the Properties palette and
+  `-BLOCKDATA` as it is written. The core refuses the two together.
+- A list made to depend on another takes each value's place from the blocks
+  that have it; the rest go with any until the user says.
+- **Replacing a value passes what belongs to it to the one that takes its
+  place** *(maintainer)*, and the blocks keep theirs. Removing it for
+  *(none)* removes them too, and empties them in its blocks; it is not
+  offered where a required field would be left empty.
+- Two values may share a text, so what the blocks change is said by block
+  and field, no longer by the old text.
+- **Import and Export** take one list as CSV or Excel, a row for each value:
+  Value, Code, Description and, in a dependent list, what it belongs to.
+  A first row with those names, in English or the interface's language, is
+  the header. A file whose name a list has asks: add what it lacks, replace
+  its values, or make another list *(maintainer)*. The list above is the one
+  the header names, else one that has every value named.
 
 **Later, each with its own design** *(maintainer)*:
 - **The user's own fields** (*+ Own field…*): a new field of the block
@@ -378,7 +418,7 @@ Each delivery is its own pull request:
 8. **The lists:** D6's lists in the drawing, the Custom Lists tab, and the block
    data's fields as dropdowns. *Built.*
 9. **The library and dependent lists:** D6's library file, the copy
-   into the drawing, dependent lists, and Import and Export.
+   into the drawing, dependent lists, and Import and Export. *Built.*
 
 ## Consequences
 

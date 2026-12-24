@@ -519,8 +519,7 @@ impl Document {
                 });
             }
             let linetype = common.linetype.clone();
-            // A closed filled arrowhead, filled, though the drawing's
-            // wireframe draws a SOLID by its sides.
+            // A closed filled arrowhead: what it fills, without its sides.
             if let EntityType::Solid(solid) = &entity {
                 let corner = |v: acadrust::types::Vector3| Point2::new(v.x, v.y);
                 let corners = [solid.first_corner, solid.second_corner, solid.third_corner];

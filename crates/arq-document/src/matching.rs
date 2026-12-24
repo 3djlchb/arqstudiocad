@@ -14,6 +14,7 @@ use acadrust::entities::LwPolyline;
 use crate::document::Document;
 use crate::entity::EntityId;
 use crate::error::{DocumentError, DocumentResult};
+use crate::hatch_shapes::BACKGROUND;
 use crate::translate::handle;
 
 /// Which properties MATCHPROP gives (AutoCAD's Property Settings).
@@ -257,6 +258,18 @@ fn give_hatch(from: &acadrust::entities::Hatch, to: &mut acadrust::entities::Hat
     changed |= put(&mut to.is_double, from.is_double);
     changed |= put(&mut to.is_solid, from.is_solid);
     changed |= put(&mut to.gradient_color, from.gradient_color.clone());
+    // The color behind the pattern, kept beside it.
+    let behind = |hatch: &acadrust::entities::Hatch| {
+        let kept = hatch.common.extended_data.get_record(BACKGROUND);
+        kept.map(|record| record.values.clone())
+    };
+    if behind(from) != behind(to) {
+        match from.common.extended_data.get_record(BACKGROUND) {
+            Some(record) => to.common.extended_data.upsert_record(record.clone()),
+            None => drop(to.common.extended_data.remove_record(BACKGROUND)),
+        }
+        changed = true;
+    }
     changed
 }
 
