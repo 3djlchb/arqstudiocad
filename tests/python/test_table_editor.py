@@ -476,7 +476,7 @@ def test_a_cell_with_codes_or_on_a_locked_layer_is_not_written(
     sheet.document.set_table_cells(sheet.table, [(2, 0, "coded"), (2, 1, "plain")])
     path = tmp_path / "table.dxf"
     sheet.document.save(path)
-    text = path.read_text(encoding="utf-8").replace("\ncoded\n", "\n{\\fArial;coded}\n")
+    text = path.read_text(encoding="utf-8").replace("\ncoded\n", "\na{\\fArial;coded}\n")
     path.write_text(text, encoding="utf-8")
     sheet.show(sheet.window.session.open_document(path))
     [entity] = sheet.document.get_entities()
@@ -488,7 +488,7 @@ def test_a_cell_with_codes_or_on_a_locked_layer_is_not_written(
     sheet.key(Key.Key_F2)
     editor = sheet.cells.editor
     assert editor is not None and editor.isReadOnly()
-    assert sheet.written() == "{\\fArial;coded}", "shown as it is stored"
+    assert sheet.written() == "a{\\fArial;coded}", "shown as it is stored"
     sheet.key(Key.Key_Return, ALT)
     sheet.type("x")
     sheet.key(Key.Key_Return)
@@ -496,7 +496,7 @@ def test_a_cell_with_codes_or_on_a_locked_layer_is_not_written(
     sheet.click(A3)
     sheet.key(Key.Key_Right, SHIFT)
     sheet.key(Key.Key_Delete)
-    assert (sheet.text(2, 0), sheet.text(2, 1)) == ("{\\fArial;coded}", "")
+    assert (sheet.text(2, 0), sheet.text(2, 1)) == ("a{\\fArial;coded}", "")
     assert sheet.said == cell_hold_message("formatted")
 
     layer = sheet.document.current_layer.id

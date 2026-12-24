@@ -12,8 +12,8 @@ from collections.abc import Callable, Mapping
 from functools import partial
 from typing import Literal
 
-from PySide6.QtCore import QEvent, QObject, Qt, Signal
-from PySide6.QtGui import QAction, QFocusEvent, QKeyEvent, QWheelEvent
+from PySide6.QtCore import QEvent, QObject, Qt, Signal, Slot
+from PySide6.QtGui import QAction, QColor, QFocusEvent, QKeyEvent, QKeySequence, QWheelEvent
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -25,12 +25,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from arqstudiocad.core import CadChangeSet, CadDocument
+from arqstudiocad.core import CadChangeSet, CadColor, CadDocument, CadNumberFormat
 from arqstudiocad.i18n import tr
-from arqstudiocad.ui.command_icons import table_icon
+from arqstudiocad.ui.command_icons import barred_table_icon, table_icon
 from arqstudiocad.ui.help_popup import explain
 from arqstudiocad.ui.number_format import format_number, parse_number
 from arqstudiocad.ui.table_editor import CellBox, CellEditor, TableCells, box_name
+from arqstudiocad.ui.table_format import CURRENCY, PERCENT, ColorPanel, NumberFormatList
 from arqstudiocad.ui.theme import Theme
 
 #: One change to a drawing's table.
@@ -38,6 +39,9 @@ type TableEdit = Callable[[CadDocument, int], CadChangeSet]
 #: Makes a change to a drawing, one undo step: the window's, for a viewport.
 #: Why it was not made, or None.
 type Editor = Callable[[Callable[[CadDocument], CadChangeSet]], str | None]
+
+#: The borders of a box of cells, as the core names them.
+type CellBorders = Literal["all", "outer", "inner", "top", "bottom", "none", "style"]
 
 #: The formula bar's cell name, and what it holds at least, in pixels.
 NAME_WIDTH, FIELD_WIDTH = 84, 160
@@ -67,8 +71,38 @@ def tool_labels() -> dict[str, str]:
         "table:merge_rows": tr("Merge by Rows"),
         "table:merge_columns": tr("Merge by Columns"),
         "table:unmerge": tr("Unmerge Cells"),
+        "table:grow_text": tr("Increase Text Height"),
+        "table:shrink_text": tr("Decrease Text Height"),
+        "table:text_color": tr("Text Color"),
+        "table:fill": tr("Fill Color"),
+        "table:borders_all": tr("All Borders"),
+        "table:borders_outer": tr("Outside Borders"),
+        "table:borders_inner": tr("Inside Borders"),
+        "table:borders_top": tr("Top Border"),
+        "table:borders_bottom": tr("Bottom Border"),
+        "table:borders_none": tr("No Borders"),
+        "table:borders_style": tr("Borders of the Table Style"),
+        "table:clear_format": tr("Clear Formats"),
+        "table:bold": tr("Bold"),
+        "table:italic": tr("Italic"),
+        "table:underline": tr("Underline"),
+        "table:currency": tr("Currency"),
+        "table:percent": tr("Percent"),
+        "table:thousands": tr("Thousands Separator"),
+        "table:more_decimals": tr("Increase Decimals"),
+        "table:fewer_decimals": tr("Decrease Decimals"),
         "table:close": tr("Close"),
     }
+
+
+#: The keys of the tools that have them, while a cell is selected.
+TOOL_KEYS = {"table:bold": "Ctrl+B", "table:italic": "Ctrl+I", "table:underline": "Ctrl+U"}
+#: The tools whose icon has a bar of the color the cells have.
+COLOR_TOOLS = ("table:text_color", "table:fill")
+#: How a cell's text is written, as :class:`CadTableCell` names it.
+type Emphasis = Literal["bold", "italic", "underline"]
+#: What a field of the tab gives the cells.
+type SizeOf = Literal["rows", "columns", "text"]
 
 
 def refusal(reason: str) -> str:
@@ -80,6 +114,7 @@ def refusal(reason: str) -> str:
             "These cells come from the drawing's blocks: Configure Block Table changes them."
         ),
         "locked cell": tr("A locked cell would lose what it says."),
+        "a fixed height": tr("The text style of these cells has a fixed height."),
         "cuts through": tr("The selection cuts through merged cells: select them whole."),
     }.items():
         if part in reason:
@@ -98,17 +133,38 @@ class TableTools(QObject):
 
     _ACROSS: tuple[Literal["left", "center", "right"], ...] = ("left", "center", "right")
     _UP: tuple[Literal["top", "middle", "bottom"], ...] = ("top", "middle", "bottom")
+    _EMPHASIS: tuple[Emphasis, ...] = ("bold", "italic", "underline")
+    _BORDERS: tuple[CellBorders, ...] = (
+        "all",
+        "outer",
+        "inner",
+        "top",
+        "bottom",
+        "none",
+        "style",
+    )
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
         self._window = parent
         self._cells: TableCells | None = None
         self._edit: Editor = lambda change: None
+        self._text_height: float | None = None
+        #: How the first cell selected shows numbers.
+        self.number: CadNumberFormat | None = None
         self.actions: dict[str, QAction] = {key: QAction(self) for key in tool_labels()}
         for key, action in self.actions.items():
             action.setObjectName(f"action_{key.replace(':', '_')}")
-        for side in (*self._ACROSS, *self._UP):
-            self.actions[f"table:{side}"].setCheckable(True)
+        for name in (*self._ACROSS, *self._UP, *self._EMPHASIS, "thousands"):
+            self.actions[f"table:{name}"].setCheckable(True)
+        for key, keys in TOOL_KEYS.items():
+            action = self.actions[key]
+            action.setShortcut(QKeySequence(keys))
+            action.setEnabled(False)  # until a cell is selected: its keys too
+            parent.addAction(action)
+        self._theme: Theme = "dark"
+        #: The colors the icons' bars show.
+        self._bars: dict[str, CadColor | None] = dict.fromkeys(COLOR_TOOLS)
         runs: dict[str, Callable[[], None]] = {
             "row_above": partial(self._insert, "rows", False),
             "row_below": partial(self._insert, "rows", True),
@@ -123,8 +179,20 @@ class TableTools(QObject):
             "merge_rows": partial(self._merge, "rows"),
             "merge_columns": partial(self._merge, "columns"),
             "unmerge": self._unmerge,
+            "grow_text": partial(self._grow, True),
+            "shrink_text": partial(self._grow, False),
+            "clear_format": self._clear_format,
+            "currency": partial(self.set_number, CURRENCY),
+            "percent": partial(self.set_number, PERCENT),
+            "thousands": self._thousands,
+            "more_decimals": partial(self._decimals, 1),
+            "fewer_decimals": partial(self._decimals, -1),
             "close": self._close,
         }
+        for which in self._BORDERS:
+            runs[f"borders_{which}"] = partial(self._borders, which)
+        for how in self._EMPHASIS:
+            runs[how] = partial(self._emphasize, how)
         for across in self._ACROSS:
             runs[across] = partial(self._align, across, None)
         for up in self._UP:
@@ -135,8 +203,19 @@ class TableTools(QObject):
         self.retranslate()
 
     def set_theme(self, theme: Theme) -> None:
+        self._theme = theme
         for key, action in self.actions.items():
-            action.setIcon(table_icon(key, theme))
+            if key in COLOR_TOOLS:
+                self._bar(key)
+            else:
+                action.setIcon(table_icon(key, theme))
+
+    def _bar(self, tool: str) -> None:
+        """The icon of a tool that gives a color, over that of the cells."""
+        color = self._bars[tool]
+        seen = color is not None and color.kind != "none"
+        shown = QColor(*color.display_rgb()) if color is not None and seen else None
+        self.actions[tool].setIcon(barred_table_icon(tool, self._theme, shown))
 
     def retranslate(self) -> None:
         for key, label in tool_labels().items():
@@ -160,11 +239,26 @@ class TableTools(QObject):
         for sides, at in ((self._UP, up), (self._ACROSS, across)):
             for index, side in enumerate(sides):
                 self.actions[f"table:{side}"].setChecked(index == at)
+        for key in TOOL_KEYS:
+            self.actions[key].setEnabled(self._cells is not None)
+        for how in self._EMPHASIS:
+            self.actions[f"table:{how}"].setChecked(held is not None and getattr(held, how))
+        self.number = None if held is None else held.number
+        commas = self.number is not None and self.number.thousands
+        self.actions["table:thousands"].setChecked(commas)
+        self._text_height = None if held is None else held.height
+        if held is not None:
+            for tool, color in zip(COLOR_TOOLS, (held.color, held.fill), strict=True):
+                if color != self._bars[tool]:
+                    self._bars[tool] = color
+                    self._bar(tool)
         self.refreshed.emit()
 
-    def size(self, side: Literal["rows", "columns"]) -> float | None:
-        """How high the selected rows are, or how wide the columns; None when
-        they are not alike, or none is."""
+    def size(self, side: SizeOf) -> float | None:
+        """How high the selected rows are, or how wide the columns, None when
+        they are not alike, or none is; or the first cell's text height."""
+        if side == "text":
+            return self._text_height
         cells = self._cells
         grid, box = (None, None) if cells is None else (cells.grid, cells.cells)
         if grid is None or box is None:
@@ -281,8 +375,71 @@ class TableTools(QObject):
         if box is not None:
             self._change(lambda d, table: d.align_table_cells(table, box, across, up))
 
-    def set_size(self, side: Literal["rows", "columns"], size: float) -> None:
-        """Gives the selected rows a height, or the columns a width."""
+    # How the cells look
+
+    def _format(self, edit: Callable[[CadDocument, int, CellBox], CadChangeSet]) -> None:
+        box = self._box()
+        if box is not None:
+            self._change(lambda d, table: edit(d, table, box))
+
+    def _grow(self, up: bool) -> None:
+        self._format(lambda d, table, box: d.grow_table_text(table, box, up))
+
+    def set_text_color(self, color: CadColor | None) -> None:
+        """Gives the cells' texts a color; None, their table style's."""
+        self._format(lambda d, table, box: d.set_table_text_color(table, box, color))
+
+    def set_fill(self, color: CadColor | None) -> None:
+        """Fills the cells; None, as their table style does."""
+        self._format(lambda d, table, box: d.set_table_fill(table, box, color))
+
+    def color(self, tool: str) -> CadColor | None:
+        """The color the first cell has, by the tool that gives it."""
+        return self._bars[tool]
+
+    def _borders(self, which: CellBorders) -> None:
+        self._format(lambda d, table, box: d.set_table_borders(table, box, which))
+
+    def _clear_format(self) -> None:
+        self._format(lambda d, table, box: d.clear_table_format(table, box))
+
+    def _emphasize(self, how: Emphasis) -> None:
+        """Bold, italic or underline, on all of the cells or off, as the
+        first one that says something is not. It is kept in the texts: an
+        empty cell has none."""
+        cells = self._cells
+        if cells is None:
+            return
+        if cells.available():
+            cells.finish()
+        held = cells.held()
+        if held is None:
+            return
+        said = next((cell for cell in cells.those() if cell.text), None)
+        if said is None:
+            cells.say(tr("Write the cell first: an empty one has no bold, italic or underline."))
+            self.show(cells)
+            return
+        change = {how: not getattr(said, how)}
+        self._format(lambda d, table, box: d.set_table_emphasis(table, box, **change))
+
+    def set_number(self, number: CadNumberFormat | None) -> None:
+        """Shows the cells' numbers so; None, as they were typed."""
+        self._format(lambda d, table, box: d.set_table_number_format(table, box, number))
+
+    def _thousands(self) -> None:
+        commas = self.number is None or not self.number.thousands
+        self._format(lambda d, table, box: d.set_table_thousands(table, box, commas))
+
+    def _decimals(self, more: int) -> None:
+        self._format(lambda d, table, box: d.change_table_decimals(table, box, more))
+
+    def set_size(self, side: SizeOf, size: float) -> None:
+        """Gives the selected rows a height, or the columns a width, or the
+        cells' texts a height."""
+        if side == "text":
+            self._format(lambda d, table, box: d.set_table_text_height(table, box, size))
+            return
         box = self._box()
         if box is None:
             return
@@ -340,14 +497,14 @@ class TableTools(QObject):
 
 
 class SizeField(QWidget):
-    """The ribbon's field with the selected columns' width, or the rows'
-    height, in drawing units: Enter gives them the one typed, Esc gives it
-    up. Empty when they are not alike."""
+    """The ribbon's field with the selected columns' width, the rows'
+    height or that of the cells' texts, in drawing units: Enter gives them
+    the one typed, Esc gives it up. Empty when they are not alike."""
 
     def __init__(
         self,
         tools: TableTools,
-        side: Literal["rows", "columns"],
+        side: SizeOf,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -370,13 +527,16 @@ class SizeField(QWidget):
         self.retranslate()
 
     def retranslate(self) -> None:
-        rows = self._side == "rows"
-        names = tr("Width"), tr("Height")
-        self.label.setText(names[rows])
-        # As wide in both, for the fields to be one under the other.
+        label, name = {
+            "columns": (tr("Width"), tr("Column width")),
+            "rows": (tr("Height"), tr("Row height")),
+            "text": (tr("Ht."), tr("Text height")),
+        }[self._side]
+        self.label.setText(label)
+        # As wide for the rows and the columns, one field under the other.
+        pair = (label,) if self._side == "text" else (tr("Width"), tr("Height"))
         measure = self.label.fontMetrics()
-        self.label.setFixedWidth(max(map(measure.horizontalAdvance, names)) + 2)
-        name = tr("Row height") if rows else tr("Column width")
+        self.label.setFixedWidth(max(map(measure.horizontalAdvance, pair)) + 2)
         self.setAccessibleName(name)
         self.field.setAccessibleName(name)
         self.refresh()
@@ -433,6 +593,49 @@ def table_controls(tools: TableTools) -> Mapping[str, Callable[[], QWidget]]:
     return {
         "control:column_width": lambda: SizeField(tools, "columns"),
         "control:row_height": lambda: SizeField(tools, "rows"),
+        "control:table_text_height": lambda: SizeField(tools, "text"),
+        "control:table_number_format": lambda: _number_list(tools),
+    }
+
+
+def _number_list(tools: TableTools) -> QWidget:
+    """The list of number formats, following the cells."""
+    box = NumberFormatList()
+    box.setObjectName("table_number_format")
+
+    def chosen(number: CadNumberFormat | None) -> None:
+        tools.set_number(number)
+        box.show_format(tools.number)
+        if tools.cells is not None:
+            tools.cells.focus()
+
+    box.chosen.connect(chosen)
+    follower = _Follower(box, lambda: box.show_format(tools.number))
+    tools.refreshed.connect(follower.changed)
+    return box
+
+
+class _Follower(QObject):
+    """Hears the tools while the widget it is for lives."""
+
+    def __init__(self, owner: QWidget, shown: Callable[[], None]) -> None:
+        super().__init__(owner)
+        self._shown = shown
+
+    @Slot()
+    def changed(self) -> None:
+        self._shown()
+
+
+def table_panels(tools: TableTools) -> Mapping[str, Callable[[QWidget], QMenu]]:
+    """The tab's panels of colors, by the name the ribbon gives them."""
+    return {
+        "panel:table_text_color": lambda parent: ColorPanel(
+            parent, False, tools.set_text_color, lambda: tools.color("table:text_color")
+        ),
+        "panel:table_fill": lambda parent: ColorPanel(
+            parent, True, tools.set_fill, lambda: tools.color("table:fill")
+        ),
     }
 
 

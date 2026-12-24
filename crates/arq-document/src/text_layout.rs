@@ -1,9 +1,10 @@
 //! Lays texts out as strokes (ADR 0022 D1, amended): the letters of TEXT,
 //! MTEXT and attributes, in world coordinates, with one built-in
 //! single-stroke font (LibreCAD's ISO 3098 `standard.lff`, GPL-2.0-or-later,
-//! see `THIRD_PARTY.md`). The drawing's own fonts (SHX, TrueType), MTEXT
-//! formatting and word wrapping are phase 04: every text is drawn in this
-//! font, and MTEXT shows its plain lines.
+//! see `THIRD_PARTY.md`). The drawing's own fonts (SHX, TrueType) and MTEXT
+//! formatting in part of a text are phase 04: every text is drawn in this
+//! font, and MTEXT shows its plain lines, bold, italic or underlined when
+//! all of it is (ADR 0069 D5).
 //!
 //! No codec type appears here: `translate.rs` reads the entity into a
 //! [`TextFrame`].
@@ -22,6 +23,11 @@ const CAP: f64 = 9.0;
 const DESCENDER: f64 = 3.0;
 /// Line spacing of multiline text, in text heights (AutoCAD's 5/3).
 const LINE_SPACING: f64 = 5.0 / 3.0;
+
+/// How far under the baseline an underline goes.
+const UNDER: f64 = -1.8;
+/// How far apart the strokes of a thick letter are, each way.
+const THICK: f64 = 0.35;
 
 /// Horizontal justification, as DXF names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,6 +71,10 @@ pub(crate) struct TextFrame {
     pub(crate) normal: PlanNormal,
     /// MTEXT: the width its paragraphs wrap to, in drawing units.
     pub(crate) wrap: Option<f64>,
+    /// Its strokes are drawn thick.
+    pub(crate) bold: bool,
+    /// A line goes under each of its lines.
+    pub(crate) underline: bool,
 }
 
 /// A text laid out: its strokes and their box, in world coordinates.
@@ -286,6 +296,15 @@ fn push_stroke(stroke: &[(f64, f64, f64)], dx: f64, out: &mut Vec<Segment>) {
     }
 }
 
+/// Draws `strokes` three times, a little apart: the font has no thick ones.
+fn thicken(strokes: &mut Vec<Segment>) {
+    let thin = std::mem::take(strokes);
+    for apart in [-THICK, 0.0, THICK] {
+        let moved = |(x, y): (f64, f64)| (x + apart, y + apart);
+        strokes.extend(thin.iter().map(|(a, b)| (moved(*a), moved(*b))));
+    }
+}
+
 /// The strokes of `frame` and their box, in world coordinates; `None` for
 /// a text that cannot be placed (a height that is not positive, numbers
 /// that are not finite).
@@ -311,7 +330,15 @@ pub(crate) fn layout(frame: &TextFrame) -> Option<Layout> {
             .collect(),
         _ => frame.lines.clone(),
     };
-    let lines: Vec<_> = wrapped.iter().map(|l| line_strokes(l)).collect();
+    let mut lines: Vec<_> = wrapped.iter().map(|l| line_strokes(l)).collect();
+    if frame.bold {
+        lines.iter_mut().for_each(|(strokes, _)| thicken(strokes));
+    }
+    if frame.underline {
+        for (strokes, width) in lines.iter_mut().filter(|(_, width)| *width > 0.0) {
+            strokes.push(((0.0, UNDER), (*width, UNDER)));
+        }
+    }
     let mut scale_y = height / CAP;
     let mut rotation = frame.rotation;
     let mut anchor = frame.first;

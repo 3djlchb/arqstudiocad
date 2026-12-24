@@ -5,9 +5,11 @@
 
 use arq_core::{
     BlockData, BlockInfo, CellText, Currency, Entity, EntityId, Layer, ListValue, MassProperties,
-    MeasureError, SolidMeasures, TableGrid, TextData, Unmeasured, ValueList,
+    MeasureError, NumberFormat, NumberKind, SolidMeasures, TableGrid, TextData, Unmeasured,
+    ValueList,
 };
 use arq_geometry::{Geometry2, Point3};
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyString;
 
@@ -620,8 +622,110 @@ impl CadTableCell {
         self.0.alignment
     }
 
+    /// What it shows: `text`, but a number as its format says.
+    #[getter]
+    fn shown(&self) -> &str {
+        &self.0.shown
+    }
+
+    /// The color behind its text; None in most.
+    #[getter]
+    fn fill(&self) -> Option<CadColor> {
+        self.0.fill.map(CadColor)
+    }
+
+    /// Whether all of its text is bold.
+    #[getter]
+    fn bold(&self) -> bool {
+        self.0.emphasis.bold
+    }
+
+    /// Whether all of its text is italic.
+    #[getter]
+    fn italic(&self) -> bool {
+        self.0.emphasis.italic
+    }
+
+    /// Whether all of its text is underlined.
+    #[getter]
+    fn underline(&self) -> bool {
+        self.0.emphasis.underline
+    }
+
+    /// How it shows numbers; None, as they are typed.
+    #[getter]
+    fn number(&self) -> Option<CadNumberFormat> {
+        self.0.number.clone().map(CadNumberFormat)
+    }
+
     fn __repr__(&self) -> String {
         format!("CadTableCell({:?})", self.0.text)
+    }
+}
+
+/// How a table's cell shows a number (ADR 0069 D5).
+#[pyclass(frozen, eq, from_py_object, module = "arqstudiocad._core")]
+#[derive(Clone, PartialEq)]
+pub struct CadNumberFormat(pub NumberFormat);
+
+#[pymethods]
+impl CadNumberFormat {
+    /// `kind` is what it counts: "number", "currency", "percent" (0.5 is
+    /// 50 %), "distance", "area" or "volume"; `thousands` puts a comma every
+    /// three figures; `before` and `after` go round it, as "$ " and " m²".
+    #[new]
+    #[pyo3(signature = (kind = "number", decimals = 2, thousands = false, before = "", after = ""))]
+    fn new(kind: &str, decimals: u8, thousands: bool, before: &str, after: &str) -> PyResult<Self> {
+        let found = NumberKind::ALL.into_iter().find(|k| k.name() == kind);
+        Ok(Self(NumberFormat {
+            kind: found.ok_or_else(|| {
+                PyValueError::new_err(format!("there is no number format {kind:?}"))
+            })?,
+            decimals,
+            thousands,
+            before: before.to_owned(),
+            after: after.to_owned(),
+        }))
+    }
+
+    #[getter]
+    fn kind(&self) -> &'static str {
+        self.0.kind.name()
+    }
+
+    #[getter]
+    fn decimals(&self) -> u8 {
+        self.0.decimals
+    }
+
+    #[getter]
+    fn thousands(&self) -> bool {
+        self.0.thousands
+    }
+
+    #[getter]
+    fn before(&self) -> &str {
+        &self.0.before
+    }
+
+    #[getter]
+    fn after(&self) -> &str {
+        &self.0.after
+    }
+
+    fn __repr__(&self) -> String {
+        let NumberFormat {
+            kind,
+            decimals,
+            thousands,
+            before,
+            after,
+        } = &self.0;
+        format!(
+            "CadNumberFormat({:?}, {decimals}, {}, {before:?}, {after:?})",
+            kind.name(),
+            if *thousands { "True" } else { "False" }
+        )
     }
 }
 
@@ -1180,6 +1284,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<CadBlockInfo>()?;
     m.add_class::<CadLayerInfo>()?;
     m.add_class::<CadTableCell>()?;
+    m.add_class::<CadNumberFormat>()?;
     m.add_class::<CadTableGrid>()?;
     m.add_class::<CadText>()?;
     m.add_class::<CadDimension>()?;

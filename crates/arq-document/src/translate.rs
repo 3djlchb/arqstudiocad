@@ -5,10 +5,15 @@ use acadrust::types::{Matrix4, Transform, Vector3};
 use acadrust::{EntityType, Handle};
 use arq_geometry::{Arc, Bounds2, Circle, Geometry2, Line, Point2, Transform2};
 
+use crate::cell_text::emphasis_of;
 use crate::entity::{Color, Entity, EntityId, PlanGeometry, TextData};
 use crate::error::{DocumentError, DocumentResult};
 use crate::ocs::{PlanNormal, plan_normal};
 use crate::text_layout::{HAlign, Layout, TextFrame, VAlign, layout, plain_mtext};
+
+/// How far the letters of a text written in italic lean, in radians: the
+/// built-in font has none of its own.
+const LEAN: f64 = 15.0 * std::f64::consts::PI / 180.0;
 
 /// Our view of a codec entity.
 pub(crate) fn read_entity(e: &EntityType) -> Entity {
@@ -694,6 +699,8 @@ fn text_frame(e: &EntityType) -> Option<TextFrame> {
             upside_down: t.generation_flags & 4 != 0,
             normal: plan_normal(t.normal.x, t.normal.y, t.normal.z)?,
             wrap: None,
+            bold: false,
+            underline: false,
         }),
         EntityType::MText(t) => {
             use acadrust::entities::AttachmentPoint as A;
@@ -712,6 +719,7 @@ fn text_frame(e: &EntityType) -> Option<TextFrame> {
             // MTEXT keeps world coordinates and a world angle; back to the
             // OCS for the layout, which maps its result to the world.
             let (x, y, _) = normal.map_point(t.insertion_point.x, t.insertion_point.y, 0.0);
+            let emphasis = emphasis_of(&t.value);
             Some(TextFrame {
                 lines: plain_mtext(&t.value),
                 first: (x, y),
@@ -719,13 +727,15 @@ fn text_frame(e: &EntityType) -> Option<TextFrame> {
                 height: t.height,
                 rotation: normal.map_angle(t.rotation),
                 width_factor: 1.0,
-                oblique: 0.0,
+                oblique: if emphasis.italic { LEAN } else { 0.0 },
                 h,
                 v,
                 backward: false,
                 upside_down: false,
                 normal,
                 wrap: (t.rectangle_width > 0.0).then_some(t.rectangle_width),
+                bold: emphasis.bold,
+                underline: emphasis.underline,
             })
         }
         EntityType::AttributeEntity(a) => {
@@ -908,6 +918,8 @@ fn attribute_frame(
         upside_down: flags & 4 != 0,
         normal: plan_normal(normal.x, normal.y, normal.z)?,
         wrap: None,
+        bold: false,
+        underline: false,
     })
 }
 

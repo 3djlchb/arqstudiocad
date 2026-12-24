@@ -99,6 +99,12 @@ VISUAL_STYLE = CONTROL_PREFIX + "visual_style"
 #: (ADR 0069 D5).
 COLUMN_WIDTH = CONTROL_PREFIX + "column_width"
 ROW_HEIGHT = CONTROL_PREFIX + "row_height"
+#: The height of the texts of a table's selected cells, how they show
+#: numbers, and the panels with the colors for their texts and their fill.
+TABLE_TEXT_HEIGHT = CONTROL_PREFIX + "table_text_height"
+TABLE_NUMBER_FORMAT = CONTROL_PREFIX + "table_number_format"
+TABLE_TEXT_COLOR_PANEL = PANEL_PREFIX + "table_text_color"
+TABLE_FILL_PANEL = PANEL_PREFIX + "table_fill"
 
 
 def command_of(item: str) -> str:
@@ -183,6 +189,10 @@ class RibbonGroup:
     in_row: frozenset[str] = frozenset()
     #: The most of them in a row.
     row_length: int = IN_ROW
+    #: Those that start a row of their own, the one before them not being
+    #: full: such rows are each spread by itself, and may have controls (the
+    #: Format group of the Table Editor tab, ADR 0069 D5).
+    row_starts: frozenset[str] = frozenset()
     #: The small buttons and controls that start a column of their own, the
     #: one before them not being full (the dimension style beside the two
     #: small buttons of the Dimensions group, ADR 0061 D3).
@@ -214,8 +224,15 @@ class RibbonGroup:
                     f"{name!r} in the panel of {self.name!r} is not a control or a command"
                 )
         for name in self.in_row:
-            if name not in self.commands or name in self.large or name.startswith(CONTROL_PREFIX):
+            if (
+                name not in self.commands
+                or name in self.large
+                or (name.startswith(CONTROL_PREFIX) and not self.row_starts)
+            ):
                 raise ValueError(f"{name!r} is not a small button of {self.name!r}")
+        for name in self.row_starts:
+            if name not in self.in_row:
+                raise ValueError(f"{name!r} starts no row of {self.name!r}")
         for name in self.column_starts:
             if name not in self.commands or name in self.large:
                 raise ValueError(f"{name!r} starts no column of {self.name!r}")
@@ -257,7 +274,14 @@ class RibbonGroup:
         buttons are in columns."""
         rows: list[tuple[tuple[str, ...], int]] = []
         for together, names in groupby(self.commands, lambda name: name in self.in_row):
-            if together:
+            if together and self.row_starts:
+                own: list[list[str]] = []
+                for name in names:
+                    if not own or name in self.row_starts:
+                        own.append([])
+                    own[-1].append(name)
+                rows += [(tuple(row), len(row)) for row in own]
+            elif together:
                 run = list(batched(names, self.row_length))
                 rows += [(row, len(run[0])) for row in run]
         return rows
@@ -455,6 +479,7 @@ def arranged_tab(tab: RibbonTab, arrangement: Arrangement) -> RibbonTab:
                 commands=names,
                 large=frozenset(name for name in names if name in owner[name].large),
                 in_row=frozenset(name for name in names if name in owner[name].in_row),
+                row_starts=frozenset(name for name in names if name in owner[name].row_starts),
                 column_starts=frozenset(
                     name for name in names if name in owner[name].column_starts
                 ),
@@ -501,6 +526,19 @@ class WorkspaceRegistry:
 LAYER_TOOLS = (
     *("LAYOFF", "LAYISO", "LAYFRZ", "LAYLCK", "LAYMCUR", "LAYMCH"),
     *("LAYON", "LAYUNISO", "LAYTHW", "LAYULK", "LAYCUR"),
+)
+
+#: The Table Editor tab's Format and Number groups, three rows each (ADR 0069
+#: D5, their mockup's).
+_FORMAT_TOOLS = (
+    *(TABLE_TEXT_HEIGHT, "table:grow_text", "table:shrink_text"),
+    *(TABLE_TEXT_COLOR_PANEL, TABLE_FILL_PANEL, "menu:table_borders"),
+    *("table:clear_format", "table:bold", "table:italic", "table:underline"),
+)
+_NUMBER_TOOLS = (
+    TABLE_NUMBER_FORMAT,
+    *("table:currency", "table:percent", "table:thousands"),
+    *("table:more_decimals", "table:fewer_decimals"),
 )
 
 #: The Text button of Home and Annotate: Multiline Text until the user
@@ -793,6 +831,36 @@ CAD = Discipline(
             lambda: tr("Table Editor"),
             (
                 RibbonGroup(
+                    "table_format",
+                    lambda: tr("Format"),
+                    _FORMAT_TOOLS,
+                    in_row=frozenset(_FORMAT_TOOLS),
+                    row_starts=frozenset(
+                        {TABLE_TEXT_HEIGHT, TABLE_TEXT_COLOR_PANEL, "table:clear_format"}
+                    ),
+                    dropdowns=(
+                        DropDown(
+                            "menu:table_borders",
+                            (
+                                "table:borders_all",
+                                "table:borders_outer",
+                                "table:borders_inner",
+                                "table:borders_top",
+                                "table:borders_bottom",
+                                "table:borders_none",
+                                "table:borders_style",
+                            ),
+                            lambda: tr("Borders"),
+                            icon="table:borders_outer",
+                        ),
+                    ),
+                    panels=(
+                        Panel(TABLE_TEXT_COLOR_PANEL, lambda: tr("Text Color"), "table:text_color"),
+                        Panel(TABLE_FILL_PANEL, lambda: tr("Fill Color"), "table:fill"),
+                    ),
+                    control_widths=((TABLE_TEXT_HEIGHT, 74),),
+                ),
+                RibbonGroup(
                     "table_alignment",
                     lambda: tr("Alignment"),
                     (
@@ -828,6 +896,16 @@ CAD = Discipline(
                             lambda: tr("Merge"),
                         ),
                     ),
+                ),
+                RibbonGroup(
+                    "table_number",
+                    lambda: tr("Number"),
+                    _NUMBER_TOOLS,
+                    in_row=frozenset(_NUMBER_TOOLS),
+                    row_starts=frozenset(
+                        {TABLE_NUMBER_FORMAT, "table:currency", "table:more_decimals"}
+                    ),
+                    control_widths=((TABLE_NUMBER_FORMAT, 120),),
                 ),
                 RibbonGroup(
                     "table_rows_and_columns",

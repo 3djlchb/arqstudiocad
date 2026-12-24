@@ -20,6 +20,8 @@ fn frame(text: &str) -> TextFrame {
         upside_down: false,
         normal: PlanNormal::Up,
         wrap: None,
+        bold: false,
+        underline: false,
     }
 }
 

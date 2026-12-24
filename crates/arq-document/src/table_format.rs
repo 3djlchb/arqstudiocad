@@ -1,0 +1,464 @@
+//! How a table's cells look (ADR 0069 D5): the height, the color and the
+//! emphasis of their texts, their fill, their borders and how they show
+//! numbers. A cell keeps only what differs from its table style.
+
+use acadrust::entities::table::{
+    BorderPropertyFlags as B, CellBorder, CellEdgeFlags as E, CellStylePropertyFlags as P,
+    CellStyleType,
+};
+use acadrust::entities::{CellContent, CellStyle, Table, TableCell};
+use acadrust::{CadDocument, types::Color as CodecColor};
+
+use crate::cell_text::{
+    MOST_DECIMALS, NumberFormat, decimals_typed, emphasize, number_format, set_number_format,
+};
+use crate::entity::Color;
+use crate::error::DocumentResult;
+use crate::table_block::looks;
+use crate::table_edit::{CellBox, cut, refused, touches};
+use crate::translate::color_to_codec;
+
+/// The borders of a box of cells.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CellBorders {
+    /// All, seen.
+    All,
+    /// Those round the box, seen.
+    Outer,
+    /// Those between its cells, seen.
+    Inner,
+    /// The one over it, seen.
+    Top,
+    /// The one under it, seen.
+    Bottom,
+    /// None is seen.
+    Hidden,
+    /// All as the table style has them.
+    Style,
+}
+
+impl CellBorders {
+    /// All of them.
+    pub const ALL: [Self; 7] = [
+        Self::All,
+        Self::Outer,
+        Self::Inner,
+        Self::Top,
+        Self::Bottom,
+        Self::Hidden,
+        Self::Style,
+    ];
+
+    /// Its stable name.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Outer => "outer",
+            Self::Inner => "inner",
+            Self::Top => "top",
+            Self::Bottom => "bottom",
+            Self::Hidden => "none",
+            Self::Style => "style",
+        }
+    }
+}
+
+/// A change to how cells look.
+#[derive(Clone, Debug, PartialEq)]
+pub enum CellFormat {
+    /// The height of their texts.
+    Height(f64),
+    /// Their texts a step higher, or lower.
+    Grow(bool),
+    /// The color of their texts; None, the table style's.
+    Color(Option<Color>),
+    /// Their fill, [`Color::None`] for none; None, the table style's.
+    Fill(Option<Color>),
+    /// Their texts written so; what is None stays as each has it.
+    Emphasis {
+        /// With thick letters.
+        bold: Option<bool>,
+        /// With letters that lean.
+        italic: Option<bool>,
+        /// With a line under them.
+        underline: Option<bool>,
+    },
+    /// Their borders.
+    Borders(CellBorders),
+    /// How they show numbers; None, as they were typed.
+    Number(Option<NumberFormat>),
+    /// Their numbers with so many decimals more, or fewer.
+    Decimals(i8),
+    /// Their numbers with a comma every three figures, or without; one with
+    /// no format takes two decimals too.
+    Thousands(bool),
+    /// All as the table style says; what they hold stays.
+    Clear,
+}
+
+impl CellFormat {
+    /// Whether cells can have it.
+    pub(crate) fn check(&self) -> DocumentResult<()> {
+        let sound = match self {
+            Self::Height(height) => height.is_finite() && *height > 0.0,
+            Self::Color(color) => *color != Some(Color::None),
+            Self::Number(Some(format)) => format.is_valid(),
+            _ => true,
+        };
+        sound
+            .then_some(())
+            .ok_or_else(|| refused("no cell can have that format"))
+    }
+
+    /// Whether it changes how numbers are shown.
+    pub(crate) fn is_of_numbers(&self) -> bool {
+        matches!(
+            self,
+            Self::Number(_) | Self::Decimals(_) | Self::Thousands(_)
+        )
+    }
+}
+
+/// The step from a height to the next one: about its tenth, 1, 2 or 5 of
+/// some unit, so 4.5 goes to 5 and 0.18 to 0.2.
+fn step(height: f64) -> f64 {
+    let tenth = height / 10.0;
+    let unit = 10_f64.powf(tenth.log10().floor());
+    let far = |s: &f64| (s / tenth).ln().abs();
+    [1.0, 2.0, 5.0, 10.0]
+        .map(|times| times * unit)
+        .into_iter()
+        .min_by(|a, b| far(a).total_cmp(&far(b)))
+        .unwrap_or(unit)
+}
+
+/// The next height over `height`, or under it.
+fn grown(height: f64, up: bool) -> f64 {
+    let step = step(height);
+    let steps = height / step;
+    let next = if up {
+        (steps + 1e-6).floor() + 1.0
+    } else {
+        (steps - 1e-6).ceil() - 1.0
+    };
+    // With no more figures than the step has.
+    format!("{:.12e}", next * step)
+        .parse()
+        .ok()
+        .filter(|h| *h > 0.0)
+        .unwrap_or(height)
+}
+
+/// The style of `cell`, in the form R2010 brought, for changing it.
+fn own_style(cell: &mut TableCell) -> &mut CellStyle {
+    if cell.style.as_ref().is_some_and(|s| s.legacy_override_bits) {
+        *cell = cell.binary_layout().into_owned();
+    }
+    cell.style.get_or_insert_with(|| CellStyle {
+        style_type: CellStyleType::Cell,
+        ..CellStyle::new()
+    })
+}
+
+/// Makes `property` of `cell` its own, or its table style's: what `style`
+/// and `content` write is kept in both, as AutoCAD reads it from the content
+/// and one with nothing yet has it in the cell.
+fn own(
+    cell: &mut TableCell,
+    property: P,
+    keep: bool,
+    style: impl FnOnce(&mut CellStyle),
+    content: impl Fn(&mut CellContent),
+) {
+    let bit = property.bits() as i32;
+    let of_cell = own_style(cell);
+    of_cell.property_flags.remove(property);
+    if keep {
+        of_cell.override_flags |= bit;
+        style(of_cell);
+    } else {
+        of_cell.override_flags &= !bit;
+    }
+    for each in &mut cell.contents {
+        each.format_property_flags &= !bit;
+        if keep && property != P::BACKGROUND_COLOR {
+            each.format_override_flags |= bit;
+            content(each);
+        } else {
+            each.format_override_flags &= !bit;
+        }
+    }
+}
+
+fn set_height(cell: &mut TableCell, height: f64) {
+    own(
+        cell,
+        P::TEXT_HEIGHT,
+        true,
+        |s| s.text_height = height,
+        |c| c.text_height = height,
+    );
+}
+
+/// Takes from `cell` all the format of its own but where its block goes in
+/// it, and, with `keep_side`, its alignment.
+fn clear(cell: &mut TableCell, keep_side: bool) {
+    emphasize(cell, None, |emphasis| *emphasis = Default::default());
+    if cell.style.is_some() {
+        let mut kept = P::ROTATION | P::BLOCK_SCALE | P::AUTO_SCALE;
+        if keep_side {
+            kept |= P::ALIGNMENT;
+        }
+        let style = own_style(cell);
+        let plain = CellStyle::new();
+        *style = CellStyle {
+            style_type: style.style_type,
+            property_flags: style.property_flags & kept,
+            override_flags: style.override_flags & kept.bits() as i32,
+            content_property_flags: style.content_property_flags & kept.bits() as i32,
+            content_format_override_flags: style.content_format_override_flags & kept.bits() as i32,
+            rotation: style.rotation,
+            scale: style.scale,
+            alignment: style.alignment,
+            ..plain
+        };
+        if style.property_flags.is_empty()
+            && style.override_flags | style.content_property_flags == 0
+        {
+            cell.style = None;
+        }
+    }
+    let kept = (P::DATA_TYPE | P::DATA_FORMAT | P::ROTATION | P::BLOCK_SCALE | P::AUTO_SCALE).bits()
+        as i32;
+    for content in &mut cell.contents {
+        content.format_override_flags &= kept;
+        content.format_property_flags &= kept;
+    }
+}
+
+/// Shows or hides the border of `cell` at `edge`, or leaves it to its table
+/// style with None.
+fn set_border(cell: &mut TableCell, edge: E, seen: Option<bool>) {
+    if seen.is_none() && cell.style.is_none() {
+        return;
+    }
+    // A shared edge would leave it to the cell beside it.
+    cell.virtual_edge &= !(edge.bits() as i16);
+    let style = own_style(cell);
+    let border = match edge {
+        E::TOP => &mut style.top_border,
+        E::RIGHT => &mut style.right_border,
+        E::BOTTOM => &mut style.bottom_border,
+        _ => &mut style.left_border,
+    };
+    if let Some(seen) = seen {
+        border.invisible = !seen;
+        border.override_flags |= B::INVISIBILITY;
+        style.applied_border_edges |= edge;
+    } else {
+        *border = CellBorder::new();
+        style.applied_border_edges -= edge;
+    }
+}
+
+/// Changes the borders of the box `cells` of `table`; of a line between two
+/// cells, on both, so neither says otherwise.
+fn set_borders(table: &mut Table, cells: CellBox, which: CellBorders) {
+    let [top, left, bottom, right] = cells;
+    let ranges = table.canonical_merged_ranges();
+    let whole = |row: usize, column: usize| {
+        ranges
+            .iter()
+            .find(|r| r.contains(row, column))
+            .map_or([row, column, row, column], |r| {
+                [r.top_row, r.left_col, r.bottom_row, r.right_col]
+            })
+    };
+    let last = (table.rows.len() - 1, table.columns.len() - 1);
+    for row in top..=bottom {
+        for column in left..=right {
+            let own = whole(row, column);
+            let inside = own[0] >= top && own[1] >= left && own[2] <= bottom && own[3] <= right;
+            if !inside || (own[0], own[1]) != (row, column) {
+                continue;
+            }
+            let sides = [
+                (E::TOP, E::BOTTOM, own[0] == top),
+                (E::BOTTOM, E::TOP, own[2] == bottom),
+                (E::LEFT, E::RIGHT, own[1] == left),
+                (E::RIGHT, E::LEFT, own[3] == right),
+            ];
+            for (edge, other, rim) in sides {
+                let seen = match which {
+                    CellBorders::All => Some(true),
+                    CellBorders::Hidden => Some(false),
+                    CellBorders::Style => None,
+                    CellBorders::Outer if rim => Some(true),
+                    CellBorders::Inner if !rim => Some(true),
+                    CellBorders::Top if rim && edge == E::TOP => Some(true),
+                    CellBorders::Bottom if rim && edge == E::BOTTOM => Some(true),
+                    _ => continue,
+                };
+                set_border(&mut table.rows[row].cells[column], edge, seen);
+                let across = matches!(edge, E::TOP | E::BOTTOM);
+                let beside = match edge {
+                    E::TOP if own[0] > 0 => own[0] - 1,
+                    E::BOTTOM if own[2] < last.0 => own[2] + 1,
+                    E::LEFT if own[1] > 0 => own[1] - 1,
+                    E::RIGHT if own[3] < last.1 => own[3] + 1,
+                    _ => continue,
+                };
+                let (from, to) = if across {
+                    (own[1], own[3])
+                } else {
+                    (own[0], own[2])
+                };
+                for at in from..=to {
+                    let next = if across {
+                        whole(beside, at)
+                    } else {
+                        whole(at, beside)
+                    };
+                    // One that goes on past this cell keeps its border: the
+                    // cell's own is enough.
+                    let (first, end) = if across {
+                        (next[1], next[3])
+                    } else {
+                        (next[0], next[2])
+                    };
+                    if first >= from && end <= to {
+                        set_border(&mut table.rows[next[0]].cells[next[1]], other, seen);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Changes how the cells `cells` of `table` look; what they hold stays. In a
+/// table made from the drawing's blocks, `tied` tells the cells that follow
+/// them. The merged cells the box has a part of only are left as they are.
+pub(crate) fn format_cells(
+    cad: &CadDocument,
+    table: &mut Table,
+    cells: CellBox,
+    format: &CellFormat,
+    tied: &dyn Fn(usize, usize) -> bool,
+) -> DocumentResult<()> {
+    if let CellFormat::Borders(which) = format {
+        set_borders(table, cells, *which);
+        return Ok(());
+    }
+    if *format == CellFormat::Clear {
+        set_borders(table, cells, CellBorders::Style);
+    }
+    let old = table.clone();
+    let looks = looks(cad, &old);
+    let cut = cut(&old, cells);
+    let [top, left, bottom, right] = cells;
+    for row in top..=bottom {
+        for column in left..=right {
+            if cut.iter().any(|c| touches(c, [row, column, row, column])) {
+                continue;
+            }
+            let look = looks(row, column);
+            let cell = &mut table.rows[row].cells[column];
+            match format {
+                CellFormat::Height(_) | CellFormat::Grow(_) if look.fixed => {
+                    return Err(refused("the text style of these cells has a fixed height"));
+                }
+                CellFormat::Height(height) => set_height(cell, *height),
+                CellFormat::Grow(up) => set_height(cell, grown(look.height, *up)),
+                CellFormat::Color(color) => {
+                    let new = color.map_or(CodecColor::ByBlock, color_to_codec);
+                    own(
+                        cell,
+                        P::CONTENT_COLOR,
+                        color.is_some(),
+                        |s| s.content_color = new,
+                        |c| c.color = new,
+                    );
+                }
+                CellFormat::Fill(color) => {
+                    let some = color.filter(|c| *c != Color::None);
+                    let new = some.map_or(CodecColor::ByBlock, color_to_codec);
+                    let fill = |s: &mut CellStyle| {
+                        s.fill_enabled = some.is_some();
+                        s.background_color = new;
+                    };
+                    own(cell, P::BACKGROUND_COLOR, color.is_some(), fill, |_| {});
+                }
+                CellFormat::Emphasis {
+                    bold,
+                    italic,
+                    underline,
+                } => {
+                    let family = look.family(cad);
+                    emphasize(cell, family.as_deref(), |emphasis| {
+                        emphasis.bold = bold.unwrap_or(emphasis.bold);
+                        emphasis.italic = italic.unwrap_or(emphasis.italic);
+                        emphasis.underline = underline.unwrap_or(emphasis.underline);
+                    });
+                }
+                CellFormat::Number(new) => show_numbers(cell, new.as_ref()),
+                CellFormat::Decimals(more) => {
+                    let mut new = match number_format(cell) {
+                        Some(format) => format,
+                        None => match decimals_typed(cell) {
+                            Some(decimals) => NumberFormat {
+                                decimals,
+                                ..NumberFormat::default()
+                            },
+                            None => continue,
+                        },
+                    };
+                    new.decimals = new.decimals.saturating_add_signed(*more).min(MOST_DECIMALS);
+                    show_numbers(cell, Some(&new));
+                }
+                CellFormat::Thousands(thousands) => {
+                    let format = number_format(cell).unwrap_or(NumberFormat {
+                        decimals: 2,
+                        ..NumberFormat::default()
+                    });
+                    let thousands = *thousands;
+                    show_numbers(
+                        cell,
+                        Some(&NumberFormat {
+                            thousands,
+                            ..format
+                        }),
+                    );
+                }
+                CellFormat::Clear => {
+                    let tied = tied(row, column);
+                    if !tied {
+                        show_numbers(cell, None);
+                    }
+                    clear(cell, tied);
+                }
+                CellFormat::Borders(_) => {}
+            }
+        }
+    }
+    Ok(())
+}
+
+/// [`set_number_format`], in a cell that may hold nothing or a block.
+fn show_numbers(cell: &mut TableCell, format: Option<&NumberFormat>) {
+    if crate::table_block::shows_block(cell) {
+        return;
+    }
+    if cell.contents.is_empty() {
+        if format.is_none() {
+            return;
+        }
+        cell.set_text("");
+    }
+    if number_format(cell).as_ref() != format || format.is_none() {
+        set_number_format(cell, format);
+    }
+}
+
+#[cfg(test)]
+#[path = "table_format_tests.rs"]
+mod tests;

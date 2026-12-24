@@ -619,7 +619,7 @@ def test_it_follows_the_language_and_the_theme(table: Editor) -> None:
     assert shown.tabText(shown.currentIndex()) == "Editor de tabla"
     groups = shown.tab_groups("table_editor")
     titles = [group.title.text() for group in groups]
-    assert titles == ["Alineación", "Filas y columnas", "Cerrar"]
+    assert titles == ["Formato", "Alineación", "Número", "Filas y columnas", "Cerrar"]
     assert table.field(COLUMN_WIDTH).label.text() == "Anchura"
     menu = table.menu(B3)
     assert menu is not None and menu.actions()[0].text() == "Insertar fila encima"

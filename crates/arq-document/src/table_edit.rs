@@ -10,11 +10,13 @@ use acadrust::entities::table::{
 use acadrust::entities::{CellStyle, Table, TableCell, TableRow};
 
 use crate::block_table::{BlockColumn, BlockField, Laid};
+use crate::block_table_live::tied_in;
 use crate::document::Document;
 use crate::entity::EntityId;
 use crate::error::{DocumentError, DocumentResult};
 use crate::table_block::{looks, shows_block};
 use crate::table_cells::write_cell;
+use crate::table_format::{CellFormat, format_cells};
 use crate::table_made::{MOST_CELLS, MOST_COLUMNS};
 use crate::table_scale::{row_style_id, style_of};
 use crate::text_layout::mtext_width;
@@ -111,9 +113,11 @@ pub enum TableEdit {
         /// Up them.
         up: Option<CellSide>,
     },
+    /// Changes how the cells of the box look.
+    Format(CellBox, CellFormat),
 }
 
-fn refused(message: impl Into<String>) -> DocumentError {
+pub(crate) fn refused(message: impl Into<String>) -> DocumentError {
     DocumentError::UnsupportedOperation(message.into())
 }
 
@@ -398,7 +402,7 @@ fn within(table: &Table, cells: CellBox) -> DocumentResult<CellBox> {
         .ok_or_else(|| refused("the table has no such cells"))
 }
 
-fn touches(range: &CellRange, [top, left, bottom, right]: CellBox) -> bool {
+pub(crate) fn touches(range: &CellRange, [top, left, bottom, right]: CellBox) -> bool {
     range.top_row <= bottom
         && range.bottom_row >= top
         && range.left_col <= right
@@ -407,7 +411,7 @@ fn touches(range: &CellRange, [top, left, bottom, right]: CellBox) -> bool {
 
 /// The merged cells of `table` that `cells` has a part of only, as whole
 /// columns have of a title over them all.
-fn cut(table: &Table, cells: CellBox) -> Vec<CellRange> {
+pub(crate) fn cut(table: &Table, cells: CellBox) -> Vec<CellRange> {
     let [top, left, bottom, right] = cells;
     let mut ranges = table.canonical_merged_ranges();
     ranges.retain(|range| {
@@ -585,6 +589,20 @@ impl Document {
                     }
                 }
             }
+            // Below, with what is known of its blocks.
+            TableEdit::Format(..) => {}
+        }
+        if let TableEdit::Format(cells, format) = edit {
+            let tied = |row: usize, column: usize| {
+                laid.as_ref()
+                    .is_some_and(|laid| tied_in(laid, row, column).is_some())
+            };
+            let [top, left, bottom, right] = *cells;
+            if format.is_of_numbers() && (top..=bottom).any(|r| (left..=right).any(|c| tied(r, c)))
+            {
+                return Err(follows_blocks());
+            }
+            format_cells(cad, &mut table, *cells, format, &tied)?;
         }
         self.settle_rows(&mut table, laid.as_ref(), &free);
         if table == *old {
@@ -661,6 +679,10 @@ impl Document {
                     .is_empty()
                     .then_some(())
                     .ok_or_else(|| refused("the box cuts through merged cells"))
+            }
+            TableEdit::Format(cells, format) => {
+                within(table, *cells)?;
+                format.check()
             }
             TableEdit::EvenColumns(cells)
             | TableEdit::EvenRows(cells)
@@ -781,4 +803,4 @@ fn widest(cad: &CadDocument, table: &Table, left: usize, right: usize) -> Vec<(u
 
 #[cfg(test)]
 #[path = "table_edit_tests.rs"]
-mod tests;
+pub(crate) mod tests;

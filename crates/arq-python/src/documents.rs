@@ -17,10 +17,10 @@ use std::sync::Arc;
 
 use arq_core::{
     BlockData, BlockDefinition, BlockObjects, BlockTableSpec, CadApplication as CoreApplication,
-    CadChangeSet as ChangeSet, CadDocument as CoreDocument, CadError, CellSide, ClashChoice,
-    Currencies, DocumentId, EntityId, LayerId, LinetypeComplexContent, LinetypeComplexDefinition,
-    LinetypeDefinition, LinetypeRotationMode, MatchSettings, MergeHow, Money, TableEdit, TableSpec,
-    TableWindow, TrackCurve, ValueChange,
+    CadChangeSet as ChangeSet, CadDocument as CoreDocument, CadError, CellBorders, CellFormat,
+    CellSide, ClashChoice, Currencies, DocumentId, EntityId, LayerId, LinetypeComplexContent,
+    LinetypeComplexDefinition, LinetypeDefinition, LinetypeRotationMode, MatchSettings, MergeHow,
+    Money, TableEdit, TableSpec, TableWindow, TrackCurve, ValueChange,
 };
 use arq_geometry::{Geometry2, Line, SelectionPolygon, Tolerance, selection_polygons};
 use pyo3::exceptions::{PyTypeError, PyValueError};
@@ -34,7 +34,7 @@ use crate::grid_snap::CadGridSnap;
 use crate::hatching::{PyPattern, pattern_to_py};
 use crate::info::{
     CadBlockData, CadBlockInfo, CadCurrency, CadDimension, CadEntityInfo, CadLayerInfo,
-    CadSolidMeasures, CadTableCell, CadTableGrid, CadValueList,
+    CadNumberFormat, CadSolidMeasures, CadTableCell, CadTableGrid, CadValueList,
 };
 use crate::text_styles::CadTextStyle;
 use crate::units::CadUnits;
@@ -401,6 +401,15 @@ impl CadDocument {
 
     fn edit_table(&self, id: EntityId, edit: &TableEdit) -> PyResult<CadChangeSet> {
         self.change(|cad| cad.edit_table(id, edit))
+    }
+
+    fn format_table(
+        &self,
+        id: EntityId,
+        cells: [usize; 4],
+        format: CellFormat,
+    ) -> PyResult<CadChangeSet> {
+        self.edit_table(id, &TableEdit::Format(cells, format))
     }
 
     /// One operation that returns only a change set.
@@ -3489,6 +3498,127 @@ impl CadDocument {
             .map(|name| side(name, ["top", "middle", "bottom"]))
             .transpose()?;
         self.edit_table(entity_id, &TableEdit::Align { cells, across, up })
+    }
+
+    /// Makes the texts of a table's cells so high, in drawing units (ADR 0069
+    /// D5, as the changes below to how cells look).
+    fn set_table_text_height(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        height: f64,
+    ) -> PyResult<CadChangeSet> {
+        self.format_table(entity_id, cells, CellFormat::Height(height))
+    }
+
+    /// Makes the texts of a table's cells a step higher, about a tenth, or
+    /// lower.
+    #[pyo3(signature = (entity_id, cells, up = true))]
+    fn grow_table_text(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        up: bool,
+    ) -> PyResult<CadChangeSet> {
+        self.format_table(entity_id, cells, CellFormat::Grow(up))
+    }
+
+    /// Gives the texts of a table's cells a color; None, its table style's.
+    fn set_table_text_color(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        color: Option<CadColor>,
+    ) -> PyResult<CadChangeSet> {
+        let color = color.map(|color| color.0);
+        self.format_table(entity_id, cells, CellFormat::Color(color))
+    }
+
+    /// Fills a table's cells with a color, `CadColor.none()` for no fill;
+    /// None, as its table style has them.
+    fn set_table_fill(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        color: Option<CadColor>,
+    ) -> PyResult<CadChangeSet> {
+        let color = color.map(|color| color.0);
+        self.format_table(entity_id, cells, CellFormat::Fill(color))
+    }
+
+    /// Writes the texts of a table's cells bold, italic or underlined, or
+    /// not; what is None stays as each has it.
+    #[pyo3(signature = (entity_id, cells, bold = None, italic = None, underline = None))]
+    fn set_table_emphasis(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        bold: Option<bool>,
+        italic: Option<bool>,
+        underline: Option<bool>,
+    ) -> PyResult<CadChangeSet> {
+        let emphasis = CellFormat::Emphasis {
+            bold,
+            italic,
+            underline,
+        };
+        self.format_table(entity_id, cells, emphasis)
+    }
+
+    /// Shows the borders of a box of a table's cells: "all", those round it
+    /// ("outer") or between its cells ("inner"), the one over it ("top") or
+    /// under it ("bottom"); or hides them ("none"), or leaves them as its
+    /// table style has them ("style").
+    fn set_table_borders(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        which: &str,
+    ) -> PyResult<CadChangeSet> {
+        let found = CellBorders::ALL.into_iter().find(|b| b.name() == which);
+        let borders = found
+            .ok_or_else(|| PyValueError::new_err(format!("there are no borders {which:?}")))?;
+        self.format_table(entity_id, cells, CellFormat::Borders(borders))
+    }
+
+    /// Shows the numbers of a table's cells in a format; None, as they were
+    /// typed.
+    fn set_table_number_format(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        format: Option<CadNumberFormat>,
+    ) -> PyResult<CadChangeSet> {
+        let format = format.map(|format| format.0);
+        self.format_table(entity_id, cells, CellFormat::Number(format))
+    }
+
+    /// Shows the numbers of a table's cells with so many decimals more, or
+    /// fewer.
+    fn change_table_decimals(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        more: i8,
+    ) -> PyResult<CadChangeSet> {
+        self.format_table(entity_id, cells, CellFormat::Decimals(more))
+    }
+
+    /// Puts a comma every three figures of the numbers of a table's cells, or
+    /// none; one with no format takes two decimals too.
+    fn set_table_thousands(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        shown: bool,
+    ) -> PyResult<CadChangeSet> {
+        self.format_table(entity_id, cells, CellFormat::Thousands(shown))
+    }
+
+    /// Leaves a table's cells as its table style has them; what they say
+    /// stays.
+    fn clear_table_format(&self, entity_id: EntityId, cells: [usize; 4]) -> PyResult<CadChangeSet> {
+        self.format_table(entity_id, cells, CellFormat::Clear)
     }
 
     /// Creates a layer with AutoCAD's defaults; returns its id.
