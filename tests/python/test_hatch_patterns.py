@@ -1,6 +1,7 @@
 """The hatch patterns the application brings, and `.pat` files (ADR 0070,
 delivery 1)."""
 
+import hashlib
 import importlib.util
 import math
 from collections import Counter
@@ -10,11 +11,11 @@ from types import ModuleType
 import pytest
 
 from arqstudiocad.hatch_patterns import (
+    BUNDLED_FILES,
     HatchPattern,
     PatternLine,
     PatternProblem,
     Segment,
-    bundled_file,
     bundled_patterns,
     parse_patterns,
     patterns_text,
@@ -22,6 +23,7 @@ from arqstudiocad.hatch_patterns import (
     strokes,
     tiled,
 )
+from arqstudiocad.paths import patterns_dir
 
 ROOT = Path(__file__).resolve().parents[2]
 TOOL = ROOT / "tools" / "make_patterns.py"
@@ -40,6 +42,11 @@ def square(x: float, y: float, side: float) -> list[tuple[float, float, float]]:
     return [(x, y, 0), (x + side, y, 0), (x + side, y + side, 0), (x, y + side, 0)]
 
 
+def ours() -> list[HatchPattern]:
+    """The bundled patterns drawn by us."""
+    return [p for p in bundled_patterns() if not p.author]
+
+
 def numbers(line: PatternLine) -> list[float]:
     return [line.angle, *line.base, line.along, line.across, *line.dashes]
 
@@ -47,13 +54,13 @@ def numbers(line: PatternLine) -> list[float]:
 def test_the_bundled_file_is_what_the_tool_draws(tool: ModuleType) -> None:
     drawn, problems = parse_patterns(tool.pattern_text())
     assert problems == []
-    kept = bundled_patterns()
+    kept = ours()
     assert len(kept) > 80
     assert [(p.name, p.description) for p in kept] == [(p.name, p.description) for p in drawn]
-    for ours, again in zip(kept, drawn, strict=True):
-        assert len(ours.lines) == len(again.lines), ours.name
-        for a, b in zip(ours.lines, again.lines, strict=True):
-            assert numbers(a) == pytest.approx(numbers(b), abs=1e-7), ours.name
+    for one, again in zip(kept, drawn, strict=True):
+        assert len(one.lines) == len(again.lines), one.name
+        for a, b in zip(one.lines, again.lines, strict=True):
+            assert numbers(a) == pytest.approx(numbers(b), abs=1e-7), one.name
 
 
 #: The names of AutoCAD's and QCAD's patterns, but for those with one of
@@ -122,11 +129,40 @@ THEIR_NAMES = frozenset(
         "ZIGZAG",
     ]
 )
+#: The lines of numbers of `hyslop.pat`, which nobody is to change.
+HYSLOP_NUMBERS = "88d738dc164fce0a127e879a2e61e9111b42e2ffa1bbfb1ca485c2a926b38bf6"
 THEIR_BEGINNINGS = ("ANSI", "AR-", "ACAD_", "ISO0", "ISO1", "JIS_", "GOST_", "CELTIC", "LATTICE")
 
 
-def test_no_pattern_has_the_name_of_anothers() -> None:
-    names = [p.name for p in bundled_patterns()]
+def test_the_patterns_of_others_are_as_they_made_them() -> None:
+    """John Hyslop's, from QCAD: signed, and with the author's numbers."""
+    theirs = [p for p in bundled_patterns() if p.author]
+    assert {p.author for p in theirs} == {"John Hyslop"}
+    assert len(theirs) == 28
+    text = (ROOT / "resources" / "patterns" / "hyslop.pat").read_text(encoding="utf-8")
+    head, *entries = text.split("\n*")
+    assert "SPDX-License-Identifier: GPL-3.0-only" in head and "qcad/qcad" in head
+    assert len(entries) == 28
+    for entry in entries:
+        assert "By John Hyslop" in entry.splitlines()[1], entry.splitlines()[0]
+    data = "\n".join(line for line in text.splitlines() if line and line[0] not in ";*")
+    assert hashlib.sha256(data.encode()).hexdigest() == HYSLOP_NUMBERS
+    credits = (ROOT / "THIRD_PARTY.md").read_text(encoding="utf-8")
+    assert "resources/patterns/hyslop.pat" in credits and "John Hyslop" in credits
+
+
+def test_every_file_of_patterns_is_offered_and_no_name_is_repeated() -> None:
+    files = {f.name for f in (ROOT / "resources" / "patterns").glob("*")}
+    assert files == {name for name, _ in BUNDLED_FILES}
+    names = Counter(p.name for p in bundled_patterns())
+    assert [n for n, count in names.items() if count > 1] == []
+    # Ours first.
+    authors = [bool(p.author) for p in bundled_patterns()]
+    assert authors == sorted(authors)
+
+
+def test_none_of_ours_has_the_name_of_anothers() -> None:
+    names = [p.name for p in ours()]
     assert not THEIR_NAMES & set(names)
     assert not [n for n in names if n.startswith(THEIR_BEGINNINGS)]
 
@@ -302,13 +338,13 @@ def test_what_is_wrong_in_a_file_is_told() -> None:
 
 
 def test_patterns_are_written_and_read_back(tmp_path: Path) -> None:
-    ours = bundled_patterns()
+    kept = bundled_patterns()
     file = tmp_path / "again.pat"
-    file.write_text(patterns_text(ours), encoding="utf-8")
+    file.write_text(patterns_text(kept), encoding="utf-8")
     again, problems = read_patterns(file)
     assert problems == []
-    assert [p.name for p in again] == [p.name for p in ours]
-    for a, b in zip(ours, again, strict=True):
+    assert [p.name for p in again] == [p.name for p in kept]
+    for a, b in zip(kept, again, strict=True):
         for one, other in zip(a.lines, b.lines, strict=True):
             assert numbers(one) == pytest.approx(numbers(other), abs=1e-9)
 
@@ -360,4 +396,4 @@ def test_every_pattern_turns_by_any_angle(degrees: float) -> None:
 def test_the_installed_application_has_them() -> None:
     spec = (ROOT / "packaging" / "arqstudiocad.spec").read_text(encoding="utf-8")
     assert '"resources" / "patterns"), "resources/patterns"' in spec
-    assert bundled_file() == ROOT / "resources" / "patterns" / "patterns.pat"
+    assert patterns_dir() == ROOT / "resources" / "patterns"

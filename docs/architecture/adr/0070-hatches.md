@@ -1,6 +1,6 @@
 # 0070. Hatches
 
-Date: 2026-12-23 · Status: Accepted (2026-12-23; the maintainer's choices, 2026-12-23: the patterns first, all drawn by us, with a dialog to make one's own; hatches read from a drawing shown before any is made; the contextual ribbon tab; associative as AutoCAD's) · Milestone 04.4 · Builds on [0038](0038-filled-shapes.md) (filled triangles), [0056](0056-parametric-engine-in-the-document.md) (the engine that makes objects follow others), [0066](0066-points-divide-region-boundary.md) D3 and D5 (the closed-loop finder, Pick Points and Select Objects), [0023](0023-blocks.md) (the contextual ribbon tab), [0058](0058-palette-layout-and-custom-palettes.md) (the palettes' Hatch tool), [0061](0061-annotate-tab-text-and-dimensions-groups.md) (galleries and gears of the ribbon)
+Date: 2026-12-23 · Status: Accepted (2026-12-23; the maintainer's choices, 2026-12-23: the patterns first, drawn by us, with John Hyslop's for QCAD apart, and a dialog to make one's own; hatches read from a drawing shown before any is made; the contextual ribbon tab; associative as AutoCAD's) · Milestone 04.4 · Builds on [0038](0038-filled-shapes.md) (filled triangles), [0056](0056-parametric-engine-in-the-document.md) (the engine that makes objects follow others), [0066](0066-points-divide-region-boundary.md) D3 and D5 (the closed-loop finder, Pick Points and Select Objects), [0023](0023-blocks.md) (the contextual ribbon tab), [0058](0058-palette-layout-and-custom-palettes.md) (the palettes' Hatch tool), [0061](0061-annotate-tab-text-and-dimensions-groups.md) (galleries and gears of the ribbon)
 
 ## Context
 
@@ -57,20 +57,26 @@ shared.
 
 ### D1 — The bundled patterns
 
-`resources/patterns/` holds one `.pat` file, in millimetres, as the
-linetypes' catalog. In an imperial drawing its sizes are divided by 25.4.
+`resources/patterns/` holds `.pat` files, in millimetres, as the linetypes'
+catalog: `patterns.pat`, ours, and one for each other author. In an imperial
+drawing their sizes are divided by 25.4.
 
-- **Every one is drawn by us** (maintainer, 2026-12-23, to keep clear of
-  any copyright). None is copied or adapted from AutoCAD, QCAD, Open CAD
-  Studio or anybody else, not even those with a known author and a free
-  license.
+- **Ours are drawn by us** (maintainer, 2026-12-23, to keep clear of any
+  copyright). None is copied or adapted from AutoCAD, QCAD, Open CAD Studio
+  or anybody else.
+- **John Hyslop's 28 come too, apart** (maintainer, 2026-12-23, changing the
+  first choice of having only ours): their author signed them and QCAD shares
+  them under GPL-3.0. They are in `hyslop.pat`, a file of their own, with the
+  author's names, numbers and signature on each, listed in `THIRD_PARTY.md`.
+  The application knows their author, and the manager shows it. GRAVEL is left
+  out, since we have our own, and so are the 78 of unknown origin.
 - **Drawn from the thing itself:** a brick wall from the size of a brick and
   its joint, a tiled floor from its tile, a plain hatch from the angle and
   spacing one wants. `tools/make_patterns.py` holds those drawings, with
   their sizes, and writes the file, so where each number comes from can be
   seen. The irregular ones (concrete, sand, earth) come from the same tool,
   scattered by a fixed seed.
-- **Names of our own,** in English, that say what they are: `BRICK-RUNNING`,
+- **Ours have names of our own,** in English, that say what they are: `BRICK-RUNNING`,
   `CONCRETE`, `LINES-45`. Never the name of a pattern of another program: a
   hatch called ANSI31 or AR-CONC that is not theirs would change when it is
   edited there. The interface shows them in its language.
@@ -200,6 +206,8 @@ default; the boundary keeps the snaps it has today.
   plain figures; brickwork, blocks and stone; floors and paving; roofs and
   walls; materials and ground. A test keeps the file as the tool draws it,
   and refuses the names of AutoCAD's and QCAD's patterns.
+- **John Hyslop's 28,** in `hyslop.pat`. A test keeps their numbers and
+  signatures as they are.
 - **For delivery 3:** a pattern made from a drawing has families of close
   lines with a short dash on each. What is too fine is told by how much of
   the area the strokes fill, not by the distance between lines.
