@@ -767,6 +767,7 @@ class MainWindow(QMainWindow):
         self.hatch_tools.manage = self._manage_hatch_patterns
         self.hatch_tools.patterns = self._offered_patterns
         self.hatch_tools.library = self._fill_library
+        self.hatch_tools.refreshed.connect(self._show_filled)
         self.hatch_tools.refreshed.connect(self._show_hatch_totals)
         section(self.formula_bar, "ribbon")
         self._formula_bar_place = self.tabs_strip.addWidget(self.formula_bar)
@@ -2906,19 +2907,26 @@ class MainWindow(QMainWindow):
         selected. False when there is no ribbon to change it from."""
         if making is not None and making.editing and self.workspaces.layout != "ribbon":
             return False
-        if self.hatch_preview is not None:
-            self.hatch_preview.end()
+        self.hatch_tools.follow(making)
+        self._show_ribbon_context()
+        return making is not None and self.workspaces.layout == "ribbon"
+
+    def _show_filled(self) -> None:
+        """What the hatch being made is to fill, seen in the drawing; or
+        what the one selected fills, while that is changed."""
+        filled, now = self.hatch_tools.filled(), self.hatch_preview
+        if filled is (None if now is None else now.making):
+            return
+        if now is not None:
+            now.end()
             self.hatch_preview = None
-        if making is not None and not making.editing:
+        if filled is not None:
             # Not at start-up: it comes with the first hatch.
             from arqstudiocad.ui.hatch_preview import HatchPreview
 
             self.hatch_preview = HatchPreview(
-                making, self._panes(making.document.id), lambda: self.hatch_tools.marks
+                filled, self._panes(filled.document.id), lambda: self.hatch_tools.marks
             )
-        self.hatch_tools.follow(making)
-        self._show_ribbon_context()
-        return making is not None and self.workspaces.layout == "ribbon"
 
     # The Hatch Editor (ADR 0070 D5)
 
@@ -2928,7 +2936,7 @@ class MainWindow(QMainWindow):
         open leaves it there as long as they are still selected."""
         tools, active = self.hatch_tools, self.session.active
         now = tools.making
-        if now is not None and not now.editing:
+        if now is not None and (not now.editing or self.runner.active == "HATCHEDIT"):
             return
         ids: tuple[int, ...] = ()
         if active is not None and self.workspaces.layout == "ribbon":

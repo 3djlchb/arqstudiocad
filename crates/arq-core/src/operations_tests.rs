@@ -3912,3 +3912,63 @@ fn hatches_change_together_in_one_step() {
     cad.set_layer_locked(layer, true).unwrap();
     assert!(cad.change_hatches(&changes, color).is_err());
 }
+
+#[test]
+fn the_boundary_of_a_hatch_changes_in_one_step_each() {
+    let mut cad = CadDocument::new();
+    let square = |cad: &mut CadDocument, x: f64| {
+        let corners = [(x, 0.0), (x + 1.0, 0.0), (x + 1.0, 1.0), (x, 1.0)];
+        let points: Vec<_> = corners
+            .into_iter()
+            .map(|(x, y)| (Point2::new(x, y).unwrap(), 0.0))
+            .collect();
+        cad.add_polyline(&points, true).unwrap().0
+    };
+    let bounds = [square(&mut cad, 0.0), square(&mut cad, 5.0)];
+    let search = arq_document::AreaSearch {
+        islands: arq_geometry::Islands::Normal,
+        texts: true,
+        gap: 0.0,
+    };
+    let (areas, _) = cad.document().areas_of(&bounds, search).unwrap();
+    let lines = HatchLook::new(arq_document::HatchFill::Lines {
+        angle: 0.0,
+        spacing: 0.25,
+        double: false,
+    });
+    let id = cad.add_hatches(&areas[..1], &lines, false).unwrap().0[0];
+    let count = |cad: &CadDocument, id| cad.document().areas_of_hatch(id).len();
+    let steps = |cad: &mut CadDocument| {
+        let mut steps = 0;
+        while cad.undo_name() == Some("HATCHEDIT") {
+            cad.undo().unwrap();
+            steps += 1;
+        }
+        steps
+    };
+
+    cad.change_hatch_area(id, &areas).unwrap();
+    cad.change_hatch_area(id, &areas).unwrap();
+    assert_eq!(count(&cad, id), 2);
+    let (made, changes) = cad.separate_hatches(&[id, id]).unwrap();
+    assert_eq!((made.len(), changes.created().len()), (1, 1));
+    assert_eq!((count(&cad, id), count(&cad, made[0])), (1, 1));
+    assert!(cad.separate_hatches(&[id]).unwrap().0.is_empty());
+    let (drawn, _) = cad
+        .make_hatch_boundaries(&[id, id, made[0]], BoundaryKind::Polyline)
+        .unwrap();
+    assert_eq!(drawn.len(), 2);
+    assert_eq!(steps(&mut cad), 3);
+    assert_eq!(count(&cad, id), 1);
+
+    let (lines, _) = cad.explode_entities(&[id]).unwrap();
+    assert_eq!(cad.undo_name(), Some("EXPLODE"));
+    assert!(lines.len() >= 3 && cad.document().entity(id).is_none());
+    cad.undo().unwrap();
+
+    let layer = cad.document().current_layer().id();
+    cad.set_layer_locked(layer, true).unwrap();
+    assert!(cad.change_hatch_area(id, &areas).is_err());
+    assert!(cad.separate_hatches(&[id]).is_err());
+    assert!(cad.explode_entities(&[id]).is_err());
+}

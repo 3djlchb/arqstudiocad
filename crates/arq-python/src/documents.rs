@@ -1122,6 +1122,55 @@ impl CadDocument {
             .map(CadChangeSet)
     }
 
+    /// The areas hatch `entity_id` fills; none when it is no hatch, or not
+    /// in the plan of the drawing.
+    fn areas_of_hatch(&self, entity_id: EntityId) -> PyResult<Vec<CadHatchArea>> {
+        let areas = self.read(|cad| cad.document().areas_of_hatch(entity_id))?;
+        Ok(areas.into_iter().map(CadHatchArea).collect())
+    }
+
+    /// HATCHEDIT: hatch `entity_id` fills `areas` from now on; one undo
+    /// step, or none when it does already.
+    #[allow(clippy::needless_pass_by_value)]
+    fn change_hatch_area(
+        &self,
+        entity_id: EntityId,
+        areas: Vec<PyRef<'_, CadHatchArea>>,
+    ) -> PyResult<CadChangeSet> {
+        let areas: Vec<_> = areas.iter().map(|area| area.0.clone()).collect();
+        self.edit(|cad| cad.change_hatch_area(entity_id, &areas))
+            .map(CadChangeSet)
+    }
+
+    /// HATCHEDIT: each hatch split into one for each area it fills; the new
+    /// ones, in one undo step.
+    #[allow(clippy::needless_pass_by_value)]
+    fn separate_hatches(
+        &self,
+        entity_ids: Vec<EntityId>,
+    ) -> PyResult<(Vec<EntityId>, CadChangeSet)> {
+        let (made, changes) = self.edit(|cad| cad.separate_hatches(&entity_ids))?;
+        Ok((made, CadChangeSet(changes)))
+    }
+
+    /// HATCHEDIT: the boundary of each hatch made again on the current
+    /// layer, of closed polylines or, with `regions`, of regions; one undo
+    /// step.
+    #[allow(clippy::needless_pass_by_value)]
+    fn make_hatch_boundaries(
+        &self,
+        entity_ids: Vec<EntityId>,
+        regions: bool,
+    ) -> PyResult<(Vec<EntityId>, CadChangeSet)> {
+        let kind = if regions {
+            arq_core::BoundaryKind::Region
+        } else {
+            arq_core::BoundaryKind::Polyline
+        };
+        let (made, changes) = self.edit(|cad| cad.make_hatch_boundaries(&entity_ids, kind))?;
+        Ok((made, CadChangeSet(changes)))
+    }
+
     /// How hatch `entity_id` is made, to make others like it; None when it
     /// is no hatch, or one with nothing to draw.
     fn hatch_look(&self, entity_id: EntityId) -> PyResult<Option<CadHatchLook>> {

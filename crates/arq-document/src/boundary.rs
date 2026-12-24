@@ -182,16 +182,7 @@ pub(crate) fn vertices(runs: &[Run]) -> Vec<(Point2, f64)> {
 /// way round.
 pub(crate) fn same_loop(a: &[Run], b: &[Run]) -> bool {
     let corners = |runs: &[Run]| runs.iter().map(Run::start).collect::<Vec<_>>();
-    same_corners(&corners(a), corners(b))
-}
-
-/// [`same_loop`], of outlines as their vertices with their bulges.
-pub(crate) fn same_outline(a: &[(Point2, f64)], b: &[(Point2, f64)]) -> bool {
-    let corners = |v: &[(Point2, f64)]| v.iter().map(|&(p, _)| p).collect::<Vec<_>>();
-    same_corners(&corners(a), corners(b))
-}
-
-fn same_corners(a: &[Point2], mut b: Vec<Point2>) -> bool {
+    let (a, mut b) = (corners(a), corners(b));
     let tol = Tolerance::DEFAULT;
     let n = a.len();
     if n != b.len() {

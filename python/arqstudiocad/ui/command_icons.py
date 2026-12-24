@@ -529,7 +529,12 @@ def hatch_icon_files(name: str, theme: Theme) -> dict[int, Path]:
 def hatch_icon(name: str, theme: Theme) -> QIcon:
     """Their icon; a tool that does what a command or another tab's does has
     its."""
-    borrowed = {"hatch:objects": "SELECT", "hatch:match": "MATCHPROP", "scale": "SCALE"}
+    borrowed = {
+        "hatch:objects": "SELECT",
+        "hatch:recreate": "BOUNDARY",
+        "hatch:match": "MATCHPROP",
+        "scale": "SCALE",
+    }
     if name in borrowed:
         return command_icon(borrowed[name], theme)
     if name == "hatch:close":

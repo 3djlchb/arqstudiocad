@@ -1,5 +1,6 @@
-"""Changing a hatch (ADR 0070 D5, delivery 5a): HATCHEDIT and -HATCHEDIT, and
-the ribbon's Hatch tab as the Hatch Editor of those selected."""
+"""Changing how a hatch is filled (ADR 0070 D5, delivery 5a): HATCHEDIT and
+-HATCHEDIT, and the ribbon's Hatch tab as the Hatch Editor of those selected.
+What they fill is in ``test_hatch_boundary.py``."""
 
 import math
 from dataclasses import replace
@@ -70,8 +71,10 @@ def test_it_asks_for_the_hatch_and_what_to_change(room: tuple[Harness, CadDocume
     h.run("100,100")
     assert h.messages()[-1] == "Current hatch: pattern RAYAS, scale 20, angle 30"
     assert h.prompts()[-1] == (
-        "Enter what to change of the hatch [Properties(P)/Islands(I)/Origin(O)/Color(CO)/"
-        "Background(B)/Layer(LA)/Transparency(T)/Match(M)/Exit(X)] <X>:"
+        "Enter what to change of the hatch [Pick points(K)/Select objects(S)/Remove(R)/"
+        "One island(IS)/Gap tolerance(G)/Properties(P)/Islands(I)/Origin(O)/Color(CO)/"
+        "Background(B)/Layer(LA)/Transparency(T)/Separate hatches(SE)/Recreate boundary(RB)/"
+        "Match(M)/Exit(X)] <X>:"
     )
     assert h.session.selection(document) == (hatches(document)[0],)
     h.run("CO", "1", "T", "40", "B", "3", "10", "I", "O", "Y")
@@ -299,7 +302,7 @@ def test_selecting_a_hatch_opens_its_editor(plan: Plan) -> None:
         True,
         True,
         True,
-        False,
+        True,
         False,
     ]
     assert plan.gallery.panel is None and plan.view.hatching is None
@@ -326,19 +329,25 @@ def test_selecting_a_hatch_opens_its_editor(plan: Plan) -> None:
     plan.window.runner.cancel()
 
 
-def test_what_is_of_its_boundary_cannot_be_used(plan: Plan) -> None:
+def test_what_is_of_one_area_is_for_one_hatch(plan: Plan) -> None:
+    bounding = ("points", "objects", "remove", "island", "texts", "marks")
+
+    def usable(*names: str) -> list[bool]:
+        return [plan.tools.actions[f"hatch:{name}"].isEnabled() for name in names]
+
     plan.run("HATCH")
     plan.press("separate")
-    plan.press("marks")
-    assert plan.pressed("separate", "marks") == [True, True]
+    assert plan.pressed("separate") == [True] and usable("recreate") == [False]
     plan.window.runner.cancel()
     select(plan, 0)
-    assert plan.pressed("separate", "marks") == [False, False]
-    for name in ("points", "objects", "remove", "island", "texts", "marks", "separate"):
-        assert not plan.tools.actions[f"hatch:{name}"].isEnabled(), name
+    assert plan.pressed("separate") == [False], "there it splits those there are"
+    assert usable(*bounding, "recreate", "separate") == [True] * 8
+    assert plan.field(GapField).field.isEnabled()
+    select(plan, 0, 1)
+    assert usable(*bounding) == [False] * 6 and plan.pressed("texts") == [False]
     assert not plan.field(GapField).field.isEnabled()
-    for name in ("solid", "gradient", "origin", "origin_c", "outer", "match", "close"):
-        assert plan.tools.actions[f"hatch:{name}"].isEnabled(), name
+    others = ("solid", "gradient", "origin", "origin_c", "outer", "match", "recreate", "separate")
+    assert usable(*others, "close") == [True] * 9
 
 
 def test_its_buttons_and_fields_change_it_at_once(plan: Plan) -> None:

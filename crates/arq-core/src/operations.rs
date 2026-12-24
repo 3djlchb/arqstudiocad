@@ -1183,6 +1183,44 @@ impl CadDocument {
         })
     }
 
+    /// HATCHEDIT: hatch `id` fills `areas` from now on; one undo step, or
+    /// none when it does already.
+    pub fn change_hatch_area(&mut self, id: EntityId, areas: &[FoundArea]) -> CadResult<ChangeSet> {
+        self.edit_entities("HATCHEDIT", &[id], |doc, _| {
+            doc.change_hatch_area(id, areas)?;
+            Ok(())
+        })
+    }
+
+    /// HATCHEDIT's Separate Hatches: each of `ids` split into one for each
+    /// area it fills; the new ones, in one undo step, or none.
+    pub fn separate_hatches(&mut self, ids: &[EntityId]) -> CadResult<(Vec<EntityId>, ChangeSet)> {
+        let mut made = Vec::new();
+        let changes = self.edit_entities("HATCHEDIT", ids, |doc, entity| {
+            made.extend(doc.separate_hatch(entity.id())?);
+            Ok(())
+        })?;
+        Ok((made, changes))
+    }
+
+    /// HATCHEDIT's Recreate Boundary: that of each of `ids` as objects, a
+    /// `kind` for each loop, on the current layer; one undo step. All or
+    /// none are made.
+    pub fn make_hatch_boundaries(
+        &mut self,
+        ids: &[EntityId],
+        kind: BoundaryKind,
+    ) -> CadResult<(Vec<EntityId>, ChangeSet)> {
+        let ids = distinct(ids);
+        self.transact("HATCHEDIT", |doc| {
+            let mut made = Vec::new();
+            for id in ids {
+                made.extend(doc.make_hatch_boundary(id, kind)?);
+            }
+            Ok(made)
+        })
+    }
+
     /// Sets DELOBJ: whether REGION and EXTRUDE erase the objects they are
     /// made from; one undo step.
     pub fn set_delete_objects(&mut self, delete: bool) -> CadResult<ChangeSet> {
@@ -1524,7 +1562,8 @@ impl CadDocument {
     }
 
     /// Explodes selected block references into their transformed contents,
-    /// and dimensions and tables into what they draw.
+    /// dimensions and tables into what they draw, and hatches into the
+    /// lines and points of their patterns.
     pub fn explode_entities(&mut self, ids: &[EntityId]) -> CadResult<(Vec<EntityId>, ChangeSet)> {
         let ids = distinct(ids);
         self.transact("EXPLODE", |doc| {
@@ -1536,6 +1575,8 @@ impl CadDocument {
                     created.extend(doc.explode_dimension(id)?);
                 } else if entity.kind() == "ACAD_TABLE" {
                     created.extend(doc.explode_table(id)?);
+                } else if entity.kind() == "HATCH" {
+                    created.extend(doc.explode_hatch(id)?);
                 } else {
                     created.extend(doc.explode_insert(id)?);
                 }

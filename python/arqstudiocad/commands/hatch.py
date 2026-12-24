@@ -10,7 +10,7 @@ drawing, until it is closed.
 """
 
 import re
-from collections.abc import Generator, Sequence
+from collections.abc import Callable, Generator, Sequence
 from typing import Any, Literal
 
 from arqstudiocad.commands import (
@@ -99,7 +99,8 @@ def _picked(ctx: CommandContext, making: HatchMaking) -> Asking[None]:
                 return
             making.go("points")
         elif isinstance(answer, tuple):
-            _CLICKS[making.mode](ctx, making, answer)
+            if clicked(ctx, making, answer):
+                tell_totals(ctx, making)
             making.changed()
         elif answer in MODES:
             making.go(MODES[answer])
@@ -111,7 +112,7 @@ def _picked(ctx: CommandContext, making: HatchMaking) -> Asking[None]:
         elif answer == "U":
             making.undo()
             making.changed()
-            _tell(ctx, making)
+            tell_totals(ctx, making)
         else:
             making.asking = True
             try:
@@ -122,7 +123,7 @@ def _picked(ctx: CommandContext, making: HatchMaking) -> Asking[None]:
             if answer == "P":
                 ctx.message(current_hatch(settings, document))
             elif answer in ("I", "G") and making.picks:
-                _tell(ctx, making)
+                tell_totals(ctx, making)
 
 
 def _prompt(ctx: CommandContext, making: HatchMaking) -> Prompt:
@@ -134,12 +135,16 @@ def _prompt(ctx: CommandContext, making: HatchMaking) -> Prompt:
         options.append(Option("U", tr("Undo")))
     if making.mode == "origin":
         return origin_prompt(ctx, options)
-    message = {
+    return ctx.point(message_of(making.mode), options=options, optional=True)
+
+
+def message_of(mode: Mode) -> str:
+    """What the next click is asked with."""
+    return {
         "remove": tr("Click the area or the island to take out"),
         "island": tr("Click the island to fill, or to leave empty again"),
         "match": tr("Click the hatch to make this one like"),
-    }.get(making.mode, tr("Pick internal point"))
-    return ctx.point(message, options=options, optional=True)
+    }.get(mode, tr("Pick internal point"))
 
 
 def origin_prompt(ctx: CommandContext, options: Sequence[Option] = ()) -> Prompt:
@@ -175,54 +180,60 @@ def _options() -> list[Option]:
     ]
 
 
-# What a click does.
+# What a click does, and whether that changes what is to be filled.
 
 
-def _pick(ctx: CommandContext, making: HatchMaking, point: Point) -> None:
+def clicked(ctx: CommandContext, making: HatchMaking, point: Point) -> bool:
+    """A click at ``point``, for what the mode says."""
+    return _CLICKS[making.mode](ctx, making, point)
+
+
+def _pick(ctx: CommandContext, making: HatchMaking, point: Point) -> bool:
     ctx.message(tr("Analyzing the selected data..."))
     refused = making.pick(point)
     if refused == "nothing":
         ctx.message(tr("No closed boundary was found around that point."))
     elif refused == "filled":
         ctx.message(tr("That area is filled already."))
-    else:
-        _tell(ctx, making)
+    return not refused
 
 
-def _remove(ctx: CommandContext, making: HatchMaking, point: Point) -> None:
+def _remove(ctx: CommandContext, making: HatchMaking, point: Point) -> bool:
     if making.remove(point):
-        _tell(ctx, making)
-    else:
-        ctx.message(tr("There is nothing to take out there."))
+        return True
+    ctx.message(tr("There is nothing to take out there."))
+    return False
 
 
-def _one_island(ctx: CommandContext, making: HatchMaking, point: Point) -> None:
+def _one_island(ctx: CommandContext, making: HatchMaking, point: Point) -> bool:
     if making.island(point):
-        _tell(ctx, making)
-    else:
-        ctx.message(tr("There is no island there."))
+        return True
+    ctx.message(tr("There is no island there."))
+    return False
 
 
-def _set_origin(ctx: CommandContext, making: HatchMaking, point: Point) -> None:
+def _set_origin(ctx: CommandContext, making: HatchMaking, point: Point) -> bool:
     making.settings.origin = point
     making.go("points")
+    return False
 
 
-def _match(ctx: CommandContext, making: HatchMaking, point: Point) -> None:
+def _match(ctx: CommandContext, making: HatchMaking, point: Point) -> bool:
     look = making.hatch_at(point)
     if look is None:
         ctx.message(tr("There is no hatch there."))
-        return
+        return False
     document = making.document
     patterns = {pattern.name.upper(): pattern for pattern in all_patterns(ctx, document)}
     if not making.settings.match(look, patterns):
         ctx.message(tr("The pattern of that hatch cannot be used here."))
-        return
+        return False
     making.go("points")
     ctx.message(current_hatch(making.settings, document))
+    return False
 
 
-_CLICKS = {
+_CLICKS: dict[Mode, Callable[[CommandContext, HatchMaking, Point], bool]] = {
     "points": _pick,
     "remove": _remove,
     "island": _one_island,
@@ -242,19 +253,26 @@ def _select(ctx: CommandContext, making: HatchMaking) -> Asking[None]:
     finally:
         making.asking = False
     ctx.session.clear_selection(document)
+    selected = fill_objects(ctx, making, ids)
+    making.go("points")
+    if selected:
+        tell_totals(ctx, making)
+
+
+def fill_objects(ctx: CommandContext, making: HatchMaking, ids: Sequence[int]) -> bool:
+    """Fills those of ``ids`` that are closed, and says how many are not;
+    whether there is any."""
     before = making.picks
     rejected = making.select(ids) if ids else []
-    making.go("points")
     if count := len(rejected):
         if count == 1:
             ctx.message(tr("1 open or unsupported object rejected."))
         else:
             ctx.message(tr("{count} open or unsupported objects rejected.", count=count))
-    if making.picks != before:
-        _tell(ctx, making)
+    return making.picks != before
 
 
-def _tell(ctx: CommandContext, making: HatchMaking) -> None:
+def tell_totals(ctx: CommandContext, making: HatchMaking) -> None:
     """How much is to be filled."""
     areas, islands, size, unit = making.totals()
     ctx.message(

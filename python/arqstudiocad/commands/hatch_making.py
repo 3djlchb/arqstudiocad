@@ -15,6 +15,7 @@ from arqstudiocad.commands.boundary import objects_in_view
 from arqstudiocad.core import (
     CadAreaFinder,
     CadBounds2,
+    CadDocument,
     CadHatchArea,
     CadHatchLook,
     Point,
@@ -36,23 +37,31 @@ MOST_OBJECTS, MOST_UNDER_CURSOR = 20_000, 20_000
 @dataclass(frozen=True)
 class Pick:
     """A point with the objects its area is made of, or the objects
-    selected; without the areas that ``left_out`` are in."""
+    selected, or the ``areas`` a hatch has; without those that ``left_out``
+    are in."""
 
     point: Point | None
     ids: tuple[int, ...]
     left_out: tuple[Point, ...] = ()
+    areas: tuple[CadHatchArea, ...] = ()
 
 
 class HatchMaking:
-    """What HATCH has so far, in the current drawing of ``ctx``."""
+    """What HATCH has so far, in ``document``: the current drawing of
+    ``ctx`` unless given."""
 
     #: It is not one of the drawing's, changed
     #: (:class:`~arqstudiocad.commands.hatch_editing.HatchEditing`).
     editing: Literal[False] = False
 
-    def __init__(self, ctx: CommandContext, settings: HatchSettings) -> None:
+    def __init__(
+        self,
+        ctx: CommandContext,
+        settings: HatchSettings,
+        document: CadDocument | None = None,
+    ) -> None:
         self._ctx = ctx
-        self.document = ctx.document()
+        self.document = ctx.document() if document is None else document
         self.settings = settings
         self.mode: Mode = "points"
         #: Whether the command is asking something else than a click: an
@@ -91,7 +100,9 @@ class HatchMaking:
     def found(self, pick: Pick) -> tuple[list[CadHatchArea], list[int]]:
         """The areas of a pick, and the objects of it that close none."""
         if pick.point is None:
-            areas, rejected = self.document.hatch_areas_of(pick.ids, *self._how())
+            areas, rejected = list(pick.areas), list[int]()
+            if pick.ids:
+                areas, rejected = self.document.hatch_areas_of(pick.ids, *self._how())
             out = pick.left_out
             return [a for a in areas if not any(a.fills(p) for p in out)], rejected
         finder = self._finders.get((pick.ids, *self._how()))
@@ -124,6 +135,10 @@ class HatchMaking:
         if self._shown is None or self._shown[0] is not areas or self._shown[1] is not under:
             self._shown = areas, under, (*areas, *under)
         return self._shown[2]
+
+    def painted(self) -> Sequence[CadHatchArea]:
+        """Those not in the drawing yet, to be seen in it: all."""
+        return self.shown()
 
     def hovered(self) -> tuple[CadHatchArea, ...]:
         """The one under the cursor, with the islands filled too."""

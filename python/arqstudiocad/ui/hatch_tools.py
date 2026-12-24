@@ -34,6 +34,7 @@ from arqstudiocad.workspaces import (
 
 if TYPE_CHECKING:
     from arqstudiocad.commands.hatch_editing import Clicked, HatchShown
+    from arqstudiocad.commands.hatch_making import HatchMaking, Mode
     from arqstudiocad.fill_library import FillLibrary
     from arqstudiocad.hatch_patterns import HatchPattern
     from arqstudiocad.hatch_settings import Filling
@@ -45,6 +46,7 @@ def tool_labels() -> dict[str, str]:
         "hatch:points": tr("Pick Points"),
         "hatch:objects": tr("Select Objects"),
         "hatch:remove": tr("Remove Boundaries"),
+        "hatch:recreate": tr("Recreate Boundary"),
         "hatch:solid": tr("Solid"),
         "hatch:gradient": tr("Gradient"),
         "hatch:pattern": tr("Pattern"),
@@ -69,13 +71,17 @@ def tool_labels() -> dict[str, str]:
     }
 
 
-#: What is of a hatch being made: the areas of one of the drawing are those
-#: it has.
-MAKING = ("points", "objects", "texts", "marks", "separate")
+#: What is of the areas of a hatch: of one being made, or of the only one
+#: selected.
+BOUNDING = ("points", "objects", "texts", "marks")
 #: What answers the command's prompt so that the next click is for that.
-MODES = {"points": "K", "remove": "R", "island": "IS", "origin": "O", "match": "M"}
-#: Those the hatches selected take a click for.
-CLICKED: "dict[str, Clicked]" = {"origin": "origin", "match": "match"}
+MODES: "dict[Mode, str]" = {
+    "points": "K",
+    "remove": "R",
+    "island": "IS",
+    "origin": "O",
+    "match": "M",
+}
 ISLANDS = ("normal", "outer", "ignore")
 CORNERS = ("tl", "tr", "bl", "br", "c")
 #: The most questions of an option there are, one after another.
@@ -115,13 +121,14 @@ class HatchTools(QObject):
         self.actions: dict[str, QAction] = {key: QAction(self) for key in tool_labels()}
         for key, action in self.actions.items():
             action.setObjectName(f"action_{key.replace(':', '_')}")
-            action.setCheckable(key not in ("hatch:manager", "hatch:close"))
+            action.setCheckable(key not in ("hatch:manager", "hatch:recreate", "hatch:close"))
         runs: dict[str, Callable[[], None]] = {
             "objects": self._objects,
             "manager": self._manager,
             "centered": partial(self._turn_over, "centered"),
             "texts": partial(self._turn_over, "texts"),
-            "separate": partial(self._turn_over, "separate"),
+            "separate": self._separate,
+            "recreate": self._recreate,
             "marks": self._mark,
             "origin_drawing": partial(self.change, origin=(0.0, 0.0)),
             "close": self.close,
@@ -174,10 +181,22 @@ class HatchTools(QObject):
         kind = "pattern" if self.making is None else self.making.settings.kind
         return "pattern" if kind == "lines" else kind
 
+    def filled(self) -> "HatchMaking | None":
+        """What is to be filled, while it is being chosen or its islands are
+        marked: by the hatch being made, or by the one selected."""
+        making = self.making
+        if making is None or not making.editing:
+            return making
+        if making.one and (self.marks or making.mode in ("points", "remove", "island")):
+            return making.bounds
+        return None
+
     def refresh(self) -> None:
         """Presses what the hatch has."""
         making = self.making
         pressed: set[str] = set()
+        # Of several hatches, the areas are those they have.
+        alone = making is None or not making.editing or making.one
         if making is not None:
             settings = making.settings
             pressed = {making.mode or "", self.kind, settings.islands}
@@ -185,9 +204,9 @@ class HatchTools(QObject):
                 name
                 for name, on in {
                     "centered": settings.centered,
-                    "texts": not making.editing and settings.texts and settings.islands != "ignore",
+                    "texts": alone and settings.texts and settings.islands != "ignore",
                     "separate": not making.editing and settings.separate,
-                    "marks": not making.editing and self.marks,
+                    "marks": alone and self.marks,
                 }.items()
                 if on
             }
@@ -200,13 +219,14 @@ class HatchTools(QObject):
         for key, action in self.actions.items():
             action.setChecked(key.removeprefix("hatch:") in pressed)
         editing = making is not None and making.editing
-        for name in MAKING:
-            self.actions[f"hatch:{name}"].setEnabled(not editing)
-        picked = making is not None and bool(making.picks)
+        for name in BOUNDING:
+            self.actions[f"hatch:{name}"].setEnabled(alone)
+        picked = making is not None and (making.one if making.editing else bool(making.picks))
         for name in ("remove", "island"):
             self.actions[f"hatch:{name}"].setEnabled(picked)
         ignored = making is not None and making.settings.islands == "ignore"
-        self.actions["hatch:texts"].setEnabled(not ignored and not editing)
+        self.actions["hatch:texts"].setEnabled(not ignored and alone)
+        self.actions["hatch:recreate"].setEnabled(editing)
         self.refreshed.emit()
 
     def typing(self, on: bool) -> None:
@@ -240,9 +260,10 @@ class HatchTools(QObject):
     def totals(self) -> str:
         """How much is to be filled, for the status bar; nothing yet when
         nothing is picked."""
-        if self.making is None or self.making.editing or not self.making.picks:
+        filled = self.filled()
+        if filled is None or not filled.picks:
             return ""
-        areas, islands, size, unit = self.making.totals()
+        areas, islands, size, unit = filled.totals()
         return tr(
             "Areas: {areas}. Islands: {islands}. Filled: {size} {unit}.",
             areas=areas,
@@ -261,12 +282,17 @@ class HatchTools(QObject):
                 return
             self.answer("")
 
-    def _mode(self, mode: str) -> None:
+    def _asked(self, mode: "Clicked") -> bool:
+        """Asks in the drawing for ``mode``, if hatches of it are changed."""
+        if self.making is None or not self.making.editing:
+            return False
+        self.ask(mode)
+        self.leave()
+        return True
+
+    def _mode(self, mode: "Mode") -> None:
         """The next click is for ``mode``; pressed already, for a point."""
-        if self.making is not None and self.making.editing:
-            if mode in CLICKED:
-                self.ask(CLICKED[mode])
-                self.leave()
+        if self._asked(mode):
             return
         self._settled()
         making = self.making
@@ -277,7 +303,16 @@ class HatchTools(QObject):
             self.answer(MODES[wanted])
         self.leave()
 
+    def _separate(self) -> None:
+        if not self._asked("separate"):
+            self._turn_over("separate")
+
+    def _recreate(self) -> None:
+        self._asked("recreate")
+
     def _objects(self) -> None:
+        if self._asked("objects"):
+            return
         making = self.making
         selecting = making is not None and making.mode == "objects"
         self._settled()

@@ -85,7 +85,7 @@ class HatchPreview:
     @property
     def free(self) -> bool:
         """Whether a click is for what is under it: no snap takes it."""
-        return self.making.mode != "origin"
+        return self.making.mode != "origin" and not self.making.asking
 
     # What it follows
 
@@ -171,16 +171,22 @@ class HatchPreview:
             pane.update()
 
     def _made(self, pane: "Viewport", areas: Sequence[CadHatchArea], marks: bool) -> Picture | None:
+        painted = self.making.painted()
         try:
-            found = pane.view.hatch_preview(areas, self.look(areas))
+            found = pane.view.hatch_preview(painted, self.look(painted)) if painted else None
         except CadError:
             return None
-        if found is None:
-            return None
-        (left, top, width, height), pixels = found
         premultiplied = QImage.Format.Format_RGBA8888_Premultiplied
-        # Its own copy: the bytes go when this returns.
-        image = QImage(pixels, width, height, 4 * width, premultiplied).copy()
+        if found is not None:
+            (left, top, width, height), pixels = found
+            # Its own copy: the bytes go when this returns.
+            image = QImage(pixels, width, height, 4 * width, premultiplied).copy()
+        elif marks:
+            left, top, width, height = 0, 0, pane.view.width, pane.view.height
+            image = QImage(width, height, premultiplied)
+            image.fill(0)
+        else:
+            return None
         if marks:
             painter = QPainter(image)
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
