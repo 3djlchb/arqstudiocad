@@ -5,9 +5,9 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QKeyEvent, QTextCursor
-from PySide6.QtWidgets import QToolButton
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QIcon, QKeyEvent, QPainter, QTextCursor
+from PySide6.QtWidgets import QApplication, QToolButton
 from pytestqt.qtbot import QtBot
 from test_help_popup import explained
 from test_table_editor import A3, B3, C4, TITLE, Key
@@ -17,6 +17,7 @@ from test_workspaces import ribbon
 from arqstudiocad.core import CadApplication, CadTableCell, CadTextList
 from arqstudiocad.i18n import set_language
 from arqstudiocad.ui.cell_lists import BULLETS, NUMBERS, first_mark, is_numbered
+from arqstudiocad.ui.command_icons import list_mark_icon
 from arqstudiocad.ui.ribbon import NamePanel
 from arqstudiocad.ui.table_editor import CellEditor
 from arqstudiocad.ui.table_tools import mark_labels, refusal
@@ -417,3 +418,24 @@ def test_a_formula_being_written_takes_no_list(table: Editor) -> None:
     table.run("bullets")
     assert table.written() == "=a"
     table.cells.drop()
+
+
+def test_the_marks_icons_are_drawn_when_they_are_seen(
+    qapp: QApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    drawn: list[str] = []
+    write = QPainter.drawText
+
+    def noted(painter: QPainter, *said: object) -> object:
+        drawn.append(str(said[-1]))
+        return write(painter, *said)  # type: ignore[call-overload]
+
+    monkeypatch.setattr(QPainter, "drawText", noted)
+    icons = [list_mark_icon("▪", theme) for theme in ("dark", "light")]
+    assert not drawn, "none as the program starts"
+    images = [icon.pixmap(QSize(16, 16)).toImage() for icon in icons]
+    assert drawn == ["▪", "▪"]
+    icons[0].pixmap(QSize(16, 16))
+    assert len(drawn) == 2, "kept"
+    assert images[0].size() == QSize(16, 16) and images[0] != images[1], "each theme's ink"
+    assert QIcon(icons[0]).pixmap(QSize(32, 32)).size() == QSize(32, 32)

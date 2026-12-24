@@ -377,6 +377,10 @@ class SizedSvgEngine(QIconEngine):
             renderer = self._renderers[size] = QSvgRenderer(str(self._files[size]))
         return renderer
 
+    def _draw(self, painter: QPainter, side: int, whole: QRect) -> None:
+        """The drawing for an icon ``side`` high, over the pixels ``whole``."""
+        self._renderer(side).render(painter, QRectF(whole))
+
     def scaledPixmap(  # noqa: N802 (Qt's name)
         self, size: QSize, mode: QIcon.Mode, state: QIcon.State, scale: float
     ) -> QPixmap:
@@ -387,7 +391,7 @@ class SizedSvgEngine(QIconEngine):
         pixmap = QPixmap(size * scale)
         pixmap.fill(Qt.GlobalColor.transparent)
         painter = QPainter(pixmap)
-        self._renderer(min(size.width(), size.height())).render(painter, QRectF(pixmap.rect()))
+        self._draw(painter, min(size.width(), size.height()), pixmap.rect())
         painter.end()
         pixmap.setDevicePixelRatio(scale)
         if mode == QIcon.Mode.Disabled and isinstance(app := QApplication.instance(), QApplication):
@@ -475,22 +479,33 @@ def table_icon(tool: str, theme: Theme) -> QIcon:
     return QIcon(SizedSvgEngine(files)) if files else QIcon()
 
 
+class _MarkEngine(SizedSvgEngine):
+    """The mark of a list, written when it is first shown: loading a font
+    has no place in the start-up."""
+
+    def __init__(self, mark: str, ink: QColor) -> None:
+        super().__init__({})
+        self._mark, self._ink = mark, ink
+
+    def _draw(self, painter: QPainter, side: int, whole: QRect) -> None:
+        font = QFont()
+        font.setPixelSize(round(whole.height() * 0.8))
+        painter.setFont(font)
+        painter.setPen(self._ink)
+        painter.drawText(whole, Qt.AlignmentFlag.AlignCenter, self._mark)
+
+    def availableSizes(  # noqa: N802 (Qt's name)
+        self, mode: QIcon.Mode = QIcon.Mode.Normal, state: QIcon.State = QIcon.State.Off
+    ) -> list[QSize]:
+        return [QSize(side, side) for side in _DRAW_SIZES]
+
+    def clone(self) -> QIconEngine:
+        return _MarkEngine(self._mark, self._ink)
+
+
 def list_mark_icon(mark: str, theme: Theme) -> QIcon:
     """The mark of a list, as an icon: it says itself."""
-    icon = QIcon()
-    ink = QColor("#D4D7DC") if theme == "dark" else QColor("#3D434B")
-    for side in (16, 32, 48):
-        pixmap = QPixmap(side, side)
-        pixmap.fill(Qt.GlobalColor.transparent)
-        painter = QPainter(pixmap)
-        painter.setPen(ink)
-        font = QFont()
-        font.setPixelSize(round(side * 0.8))
-        painter.setFont(font)
-        painter.drawText(pixmap.rect(), Qt.AlignmentFlag.AlignCenter, mark)
-        painter.end()
-        icon.addPixmap(pixmap)
-    return icon
+    return QIcon(_MarkEngine(mark, QColor("#D4D7DC" if theme == "dark" else "#3D434B")))
 
 
 def hatch_icon_files(name: str, theme: Theme) -> dict[int, Path]:
