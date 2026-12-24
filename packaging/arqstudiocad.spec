@@ -30,6 +30,7 @@ datas = [
     (str(ROOT / "resources" / "icons" / "icons_draw"), "resources/icons/icons_draw"),
     (str(ROOT / "resources" / "templates"), "resources/templates"),
     (str(ROOT / "resources" / "linetypes"), "resources/linetypes"),
+    (str(ROOT / "resources" / "patterns"), "resources/patterns"),
     (str(ROOT / "AUTHORS"), "."),
     (str(ROOT / "LICENSE"), "."),
 ]
