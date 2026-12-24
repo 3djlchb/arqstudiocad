@@ -182,6 +182,13 @@ tables:
   table is drawn, in its block. Our codec (rev f85baa0) reads from a DXF
   that a table says so, but not what; it is worked out from its table
   style when the drawing opens, until the codec reads it.
+- **Its scale and its rotation** (the maintainer's request, 2026-12-24): at a
+  point, TABLE asks them after it, as a block's, 1 and 0 by default, typed
+  beside the cursor or shown with it, also for a table made from the blocks.
+  The whole is one undo step, and Esc leaves no table. A window gives the
+  size, so it asks neither, and `-TABLE` keeps AutoCAD's prompts. A table
+  whose texts or blocks are annotative will not be asked its scale, once
+  there are annotative objects (04.12 to 04.16).
 - **After it is placed,** the title cell opens for writing (D4).
 - **Where the table goes:** the current layer, in the current space, with
   its rows level with the current UCS. One undo step.
