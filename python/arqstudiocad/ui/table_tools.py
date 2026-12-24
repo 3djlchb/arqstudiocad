@@ -1036,12 +1036,10 @@ class TableTools(QObject):
 
     def _has_total(self) -> bool:
         cells = self._cells
-        table = None if cells is None or not cells.available() else cells.table
-        return (
-            cells is not None
-            and table is not None
-            and cells.document.table_totals(table)[1] is not None
-        )
+        # None is held once the table is erased.
+        if cells is None or cells.table is None or cells.held() is None:
+            return False
+        return cells.document.table_totals(cells.table)[1] is not None
 
     def _total_row(self) -> None:
         """The table's last row, its totals: put in, or taken out."""

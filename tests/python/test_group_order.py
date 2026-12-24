@@ -72,7 +72,8 @@ def test_the_preview_has_the_icons_and_not_the_fields(qtbot: QtBot, table: Edito
     window = dialog(qtbot, table, (("table_data", ()), ("table_close", ())))
     assert window.order()[:3] == ("table_data", "table_close", NAMES[0]), "the rest after"
     found = dict(zip(window.preview.groups(), window.preview.buttons(), strict=True))
-    assert found["table_data"] == ["table:sort_up", "table:sort_down", "table:fill_down"]
+    data = ("subtotals", "total_row", "sort_up", "sort_down", "fill_down")
+    assert found["table_data"] == [f"table:{tool}" for tool in data]
     assert "menu:table_insert" in found["table_rows_and_columns"]
     actions = table.window.table_tools.actions
     rows = next(group for group in TAB.groups if group.name == "table_rows_and_columns")

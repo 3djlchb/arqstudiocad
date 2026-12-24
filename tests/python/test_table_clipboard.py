@@ -343,7 +343,7 @@ def test_the_menu_and_the_groups_have_them(table: Editor) -> None:
     }
     assert buttons == {
         "table_clipboard": ["paste", "cut", "copy", "format_painter"],
-        "table_data": ["sort_up", "sort_down", "fill_down"],
+        "table_data": ["subtotals", "total_row", "sort_up", "sort_down", "fill_down"],
     }
 
 
