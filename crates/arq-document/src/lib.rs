@@ -42,6 +42,7 @@ mod change;
 mod combining;
 mod current_style;
 mod dependency_graph;
+mod dimension_arrows;
 mod dimension_assoc;
 mod dimension_block;
 mod dimension_chain;

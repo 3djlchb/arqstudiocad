@@ -2253,8 +2253,8 @@ impl CadDocument {
     /// `width` × `height` pixel picture, y downwards: drawn by the
     /// generator, as the drawing's dimensions are, with `settings`' values
     /// when given (the Modify dialog's, not set yet). Its lines, each
-    /// "object", "line", "extension" or "text" (whose color and lineweight
-    /// it takes), its linetype's name, whether it is a filled area, and
+    /// "object", "line", "arrow", "extension" or "text" (whose color and
+    /// lineweight it takes), its linetype's name, whether it is a filled area, and
     /// its points; and its texts, for who draws them in their own font:
     /// what each says, its middle, its capitals' height and its angle in
     /// radians, counterclockwise. The picture is fitted to the style as
@@ -2292,6 +2292,7 @@ impl CadDocument {
             let part = match piece.part {
                 arq_core::SamplePart::Object => "object",
                 arq_core::SamplePart::Line => "line",
+                arq_core::SamplePart::Arrow => "arrow",
                 arq_core::SamplePart::Extension => "extension",
                 arq_core::SamplePart::Text => "text",
             };

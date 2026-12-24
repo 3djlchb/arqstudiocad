@@ -42,6 +42,7 @@ from arqstudiocad.ui.dialog_look import (
 from arqstudiocad.ui.dimension_preview import DimensionPreview
 from arqstudiocad.ui.dimension_properties import (
     ARROWS,
+    COLORED_ARROWS,
     angle_format_name,
     arrow_name,
     center_mark_name,
@@ -220,6 +221,9 @@ class DimensionStyleEditor(QDialog):
         for combo in self._precisions:
             for index in range(1, min(9, combo.count())):
                 combo.setItemText(index, precision_text(index, separator))
+        # A block, and no arrow, take no color.
+        arrows = (self._values["DIMBLK1"], self._values["DIMBLK2"])
+        self._arrow_color.setEnabled(any(arrow in COLORED_ARROWS for arrow in arrows))
         self.preview.show_style(self._document, self._name, self._values)
 
     def _put(self, key: str, value: object) -> None:
@@ -289,19 +293,25 @@ class DimensionStyleEditor(QDialog):
         self._shows.append(show)
         return combo
 
-    def _color(self, key: str) -> Choice:
+    def _color(self, key: str, without: str = "") -> Choice:
+        """A list of colors; with ``without``, its first entry is that text,
+        for no color of its own (None), instead of ByBlock, the same."""
         combo = Choice(self)
         combo.setObjectName(f"dimstyle_{key}")
 
         def fill() -> None:
             current = self._values[key]
-            colors = [CadColor.by_block(), CadColor.by_layer(), *quick_color_choices()]
+            first = None if without else CadColor.by_block()
+            colors = [first, CadColor.by_layer(), *quick_color_choices()]
             if isinstance(current, CadColor) and current not in colors:
                 colors.append(current)
             combo.blockSignals(True)
             combo.clear()
             for color in colors:
-                combo.addItem(swatch(color), color_name(color), color)
+                if color is None:
+                    combo.addItem(without)
+                else:
+                    combo.addItem(swatch(color), color_name(color), color)
             combo.addItem(tr("Select Color…"), MORE_COLORS)
             # By equality: Qt's findData compares Python objects by identity.
             combo.setCurrentIndex(next(i for i, c in enumerate(colors) if c == current))
@@ -310,8 +320,16 @@ class DimensionStyleEditor(QDialog):
         def chosen(index: int) -> None:
             color = combo.itemData(index)
             if color == MORE_COLORS:
-                color = self.pick_color(self._values[key])  # type: ignore[arg-type]
-            if isinstance(color, CadColor):
+                now = self._values[key]
+                color = self.pick_color(now if isinstance(now, CadColor) else CadColor.by_block())
+                if color is None:  # cancelled
+                    fill()
+                    return
+            if without and color == CadColor.by_block():
+                color = None
+            if color is None:
+                self._put(key, None)
+            elif isinstance(color, CadColor):
                 remember_color(color)
                 self._put(key, color)
             fill()
@@ -404,6 +422,9 @@ class DimensionStyleEditor(QDialog):
         heads = Fieldset(tr("Arrowheads"), self)
         heads.field(tr("First:"), self._choice("DIMBLK1", list(arrows)))
         heads.field(tr("Second:"), self._choice("DIMBLK2", list(arrows)))
+        # Not AutoCAD's: kept in the arrows' blocks (ADR 0059).
+        self._arrow_color = self._color("arrow_color", tr("As the dimension line"))
+        heads.field(tr("Color:"), self._arrow_color)
         heads.field(tr("Arrow size:"), self._number("DIMASZ"))
 
         marks = Fieldset(tr("Center marks"), self)
