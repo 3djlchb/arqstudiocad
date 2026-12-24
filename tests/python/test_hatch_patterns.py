@@ -1,0 +1,275 @@
+"""The hatch patterns the application brings, and `.pat` files (ADR 0070,
+delivery 1)."""
+
+import importlib.util
+import math
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+from arqstudiocad.hatch_patterns import (
+    HatchPattern,
+    PatternLine,
+    PatternProblem,
+    Segment,
+    bundled_file,
+    bundled_patterns,
+    parse_patterns,
+    patterns_text,
+    read_patterns,
+    strokes,
+    tiled,
+)
+
+ROOT = Path(__file__).resolve().parents[2]
+TOOL = ROOT / "tools" / "make_patterns.py"
+
+
+@pytest.fixture(scope="module")
+def tool() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("make_patterns", TOOL)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def square(x: float, y: float, side: float) -> list[tuple[float, float, float]]:
+    return [(x, y, 0), (x + side, y, 0), (x + side, y + side, 0), (x, y + side, 0)]
+
+
+def numbers(line: PatternLine) -> list[float]:
+    return [line.angle, *line.base, line.along, line.across, *line.dashes]
+
+
+def test_the_bundled_file_is_what_the_tool_draws(tool: ModuleType) -> None:
+    drawn, problems = parse_patterns(tool.pattern_text())
+    assert problems == []
+    kept = bundled_patterns()
+    assert len(kept) > 80
+    assert [(p.name, p.description) for p in kept] == [(p.name, p.description) for p in drawn]
+    for ours, again in zip(kept, drawn, strict=True):
+        assert len(ours.lines) == len(again.lines), ours.name
+        for a, b in zip(ours.lines, again.lines, strict=True):
+            assert numbers(a) == pytest.approx(numbers(b), abs=1e-7), ours.name
+
+
+#: The names of AutoCAD's and QCAD's patterns, but for those with one of
+#: `THEIR_BEGINNINGS`. Ours have none of them (maintainer, 2026-12-23).
+THEIR_NAMES = frozenset(
+    [
+        "ANGLE",
+        "BARBWIRE",
+        "BLOCKS-01",
+        "BLOCKS-02",
+        "BOX",
+        "BOX-OVERLAP",
+        "BOXJOIN-01",
+        "BOXJOIN-02",
+        "BRASS",
+        "BRICK",
+        "BRSTONE",
+        "CIRCLES",
+        "CLAY",
+        "CORK",
+        "CROSS",
+        "DASH",
+        "DOLMIT",
+        "DOTS",
+        "EARTH",
+        "ESCHER",
+        "EXPLOSION",
+        "FLEX",
+        "GOST_GLASS",
+        "GOST_WOOD",
+        "GOST_GROUND",
+        "GRASS",
+        "GRATE",
+        "GRAVEL",
+        "HATCH-DOTS",
+        "HATCH-SQRS",
+        "HEX",
+        "HEXAGONS",
+        "HOLLY",
+        "HONEY",
+        "HOUND",
+        "INSUL",
+        "LINE",
+        "LOOPLINKS",
+        "MAZE-01",
+        "MAZE-02",
+        "MUDST",
+        "NET",
+        "NET3",
+        "PLAST",
+        "PLASTI",
+        "REDBACK",
+        "SACNCR",
+        "SCAFFOLD",
+        "SOLID",
+        "SQUARE",
+        "STARS",
+        "STEEL",
+        "SWAMP",
+        "TRANS",
+        "TRI-OVERLAP",
+        "TRIANG",
+        "WEATHERBOARD",
+        "WEAVING",
+        "WIRE-FENCE",
+        "ZIGZAG",
+    ]
+)
+THEIR_BEGINNINGS = ("ANSI", "AR-", "ACAD_", "ISO0", "ISO1", "JIS_", "GOST_", "CELTIC", "LATTICE")
+
+
+def test_no_pattern_has_the_name_of_anothers() -> None:
+    names = [p.name for p in bundled_patterns()]
+    assert not THEIR_NAMES & set(names)
+    assert not [n for n in names if n.startswith(THEIR_BEGINNINGS)]
+
+
+def test_every_pattern_can_be_read_by_autocad() -> None:
+    for pattern in bundled_patterns():
+        assert pattern.description and pattern.description.isascii(), pattern.name
+        # A hatch keeps a name of 34 characters at most.
+        assert pattern.name.isascii() and len(pattern.name) <= 34
+        for line in pattern.lines:
+            assert line.across
+            # Six dashes, gaps and dots at most.
+            assert len(line.dashes) <= 6, pattern.name
+
+
+def test_every_pattern_draws_something() -> None:
+    for pattern in bundled_patterns():
+        found = strokes(pattern.lines, [square(-200, -200, 500)], limit=1_000_000)
+        assert found, pattern.name
+
+
+def length(found: list[Segment]) -> float:
+    return sum(math.dist(a, b) for a, b in found)
+
+
+def covered(point: tuple[float, float], found: list[Segment]) -> bool:
+    """Whether a stroke goes through ``point``."""
+    for a, b in found:
+        whole = math.dist(a, b)
+        if abs(math.dist(a, point) + math.dist(point, b) - whole) < 1e-9 * (whole + 1):
+            return True
+    return False
+
+
+def test_a_tile_is_drawn_whole_whatever_way_its_lines_go(tool: ModuleType) -> None:
+    # Lines that touch, lie on one another, go back or are on one row with
+    # others: each part once, in as few families as there are rows.
+    tile = tool.Tile(12, 6)
+    tile.line((1, 1), (4, 1)).line((6, 1), (4, 1)).line((5, 1), (7, 1)).line((9, 1), (10, 1))
+    tile.line((2, 2), (4, 4)).line((8, 4), (6, 2)).line((4, 4), (3, 3))
+    tile.line((11, 5), (11, 8)).line((11, 2), (11, 3))
+    tile.dots([(3, 5)])
+    lines = tile.lines()
+    found = strokes(lines, [square(-120, -120, 240)])
+    assert found is not None
+    parts = [
+        ((1, 1), (7, 1)), ((9, 1), (10, 1)), ((2, 2), (4, 4)), ((6, 2), (8, 4)),
+        ((11, 5), (11, 8)), ((11, 2), (11, 3)),
+    ]  # fmt: skip
+    # The area holds 20 by 40 tiles exactly.
+    assert length(found) == pytest.approx(800 * sum(math.dist(a, b) for a, b in parts), rel=1e-3)
+    for a, b in parts:
+        for k in range(9):
+            t = (k + 0.5) / 9
+            p = (a[0] + (b[0] - a[0]) * t + 24, a[1] + (b[1] - a[1]) * t - 18)
+            assert covered(p, found), (a, b)
+    assert ((3, 5), (3, 5)) in [
+        ((round(a[0], 9), round(a[1], 9)), (round(b[0], 9), round(b[1], 9))) for a, b in found
+    ]
+    # Horizontal, slanted (two on rows of their own or one), vertical, dot.
+    assert len(lines) <= 5
+
+
+def test_a_line_across_its_whole_tile_is_not_dashed(tool: ModuleType) -> None:
+    halves = tool.Tile(8, 4).line((2, 1), (6, 1)).line((6, 1), (10, 1)).lines()
+    assert [line.dashes for line in halves] == [()]
+    crossed = tool.Tile(8, 8).line((0, 0), (8, 8), (16, 16)).lines()
+    assert [line.dashes for line in crossed] == [()]
+
+
+def test_a_row_of_many_dashes_is_shared_out(tool: ModuleType) -> None:
+    tile = tool.Tile(24, 6)
+    for x in (0, 5, 10, 15, 20):
+        tile.line((x, 1), (x + 2, 1))
+    lines = tile.lines()
+    assert [len(line.dashes) for line in lines] == [6, 4]
+    found = strokes(lines, [square(0, 0, 24)])
+    assert found is not None
+    assert sorted({round(a[0], 9) for a, _ in found}) == [0, 5, 10, 15, 20]
+    assert length(found) == pytest.approx(4 * 10)
+
+
+def test_a_drawing_that_does_not_fit_its_tile_is_refused(tool: ModuleType) -> None:
+    tile = tool.Tile(10, 10).line((0, 0), (1, math.sqrt(2)))
+    with pytest.raises(ValueError, match="does not repeat"):
+        tile.lines()
+
+
+def test_a_dash_is_tiled() -> None:
+    line, turned = tiled((2, 3), (5, 3), 10, 4)
+    assert turned == 0
+    assert line == PatternLine(0, (2, 3), 0, 4, (3, -7))
+    assert tiled((2, 3), (2, 3), 10, 4)[0].dashes == (0, -10)
+    assert tiled((0, 0), (1, math.sqrt(2)), 10, 10)[1] > 0
+
+
+def test_an_imperial_drawing_has_them_in_inches() -> None:
+    for metric, imperial in zip(bundled_patterns(), bundled_patterns(metric=False), strict=True):
+        assert metric.name == imperial.name
+        for a, b in zip(metric.lines, imperial.lines, strict=True):
+            assert a.angle == b.angle
+            assert numbers(a)[1:] == pytest.approx([v * 25.4 for v in numbers(b)[1:]])
+
+
+def test_what_is_wrong_in_a_file_is_told() -> None:
+    patterns, problems = parse_patterns("*A, One\n0,0,0,0,2,1,-1\n*B\n0,0,0,0,0\n*C\n")
+    assert patterns == [HatchPattern("A", "One", (PatternLine(0, (0, 0), 0, 2, (1, -1)),))]
+    assert problems == [PatternProblem(4, "spacing"), PatternProblem(5, "empty")]
+
+
+def test_patterns_are_written_and_read_back(tmp_path: Path) -> None:
+    ours = bundled_patterns()
+    file = tmp_path / "again.pat"
+    file.write_text(patterns_text(ours), encoding="utf-8")
+    again, problems = read_patterns(file)
+    assert problems == []
+    assert [p.name for p in again] == [p.name for p in ours]
+    for a, b in zip(ours, again, strict=True):
+        for one, other in zip(a.lines, b.lines, strict=True):
+            assert numbers(one) == pytest.approx(numbers(other), abs=1e-9)
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "cp1252"])
+def test_older_files_are_read(tmp_path: Path, encoding: str) -> None:
+    file = tmp_path / "old.pat"
+    file.write_bytes("*TEJA, Teja española\r\n0,0,0,0,1\r\n".encode(encoding))
+    [pattern], problems = read_patterns(file)
+    assert pattern.description == "Teja española"
+    assert problems == []
+
+
+def test_strokes_are_placed_and_counted() -> None:
+    lines = [PatternLine(0, (0, 1), 0, 4)]
+    found = strokes(lines, [square(-1, 0, 10)], scale=2, rotation=math.pi / 2, origin=(10, 0))
+    # Turned a quarter: the first 2 to the left of x = 10, the next 8 more.
+    assert found is not None
+    assert [round(a[0], 9) for a, _ in found] == [8, 0]
+    assert strokes([PatternLine(0, (0, 0), 0, 1e-9)], [square(0, 0, 10)]) is None
+    assert strokes(lines, []) == []
+    assert strokes(lines, [square(0, 0.5, 10)], limit=3) is not None
+    assert strokes(lines, [square(0, 0.5, 10)], limit=2) is None
+
+
+def test_the_installed_application_has_them() -> None:
+    spec = (ROOT / "packaging" / "arqstudiocad.spec").read_text(encoding="utf-8")
+    assert '"resources" / "patterns"), "resources/patterns"' in spec
+    assert bundled_file() == ROOT / "resources" / "patterns" / "patterns.pat"

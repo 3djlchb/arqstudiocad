@@ -110,6 +110,10 @@ pub use arq_document::{DependencyGraph, DependencyGraphError, DependencyNode};
 pub use arq_document::{DimensionStyleSettings, SamplePart};
 pub use arq_document::{ListValue, ValueChange, ValueList};
 pub use arq_document::{
+    PatternDefinition, PatternFile, PatternProblem, PatternProblemKind, parse_pattern_file,
+    pattern_file_text,
+};
+pub use arq_document::{
     RowKind, SampleCell, SampleRow, SampleRowKind, TableSample, TableSpec, TableWindow,
 };
 pub use arq_document::{Thumbnail, ThumbnailFormat};

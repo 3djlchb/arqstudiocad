@@ -78,6 +78,7 @@ mod measuring;
 mod model;
 mod named_views;
 mod ocs;
+mod pattern_file;
 mod pick;
 mod point_style;
 mod producer;
@@ -157,6 +158,10 @@ pub use lineweights::{Lineweight, LineweightSetting};
 pub use matching::MatchSettings;
 pub use measuring::{SolidMeasures, Unmeasured};
 pub use named_views::NamedView;
+pub use pattern_file::{
+    PatternDefinition, PatternFile, PatternProblem, PatternProblemKind, parse_pattern_file,
+    pattern_file_text,
+};
 pub use pick::{TrackCurve, pick_among, select_among};
 pub use point_style::{DEFAULT_VIEW_FRACTION, Figure, Marker, MarkerSize, figure};
 pub use producer::{Producer, set_writer};
