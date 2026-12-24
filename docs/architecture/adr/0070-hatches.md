@@ -1,6 +1,6 @@
 # 0070. Hatches
 
-Date: 2026-12-23 · Status: Accepted (2026-12-23; the maintainer's choices, 2026-12-23: the patterns first, with a dialog to make one's own; Open CAD Studio's patterns where they are open source, else our own; hatches read from a drawing shown before any is made; the contextual ribbon tab; associative as AutoCAD's) · Milestone 04.4 · Builds on [0038](0038-filled-shapes.md) (filled triangles), [0056](0056-parametric-engine-in-the-document.md) (the engine that makes objects follow others), [0066](0066-points-divide-region-boundary.md) D3 and D5 (the closed-loop finder, Pick Points and Select Objects), [0023](0023-blocks.md) (the contextual ribbon tab), [0058](0058-palette-layout-and-custom-palettes.md) (the palettes' Hatch tool), [0061](0061-annotate-tab-text-and-dimensions-groups.md) (galleries and gears of the ribbon)
+Date: 2026-12-23 · Status: Accepted (2026-12-23; the maintainer's choices, 2026-12-23: the patterns first, all drawn by us, with a dialog to make one's own; hatches read from a drawing shown before any is made; the contextual ribbon tab; associative as AutoCAD's) · Milestone 04.4 · Builds on [0038](0038-filled-shapes.md) (filled triangles), [0056](0056-parametric-engine-in-the-document.md) (the engine that makes objects follow others), [0066](0066-points-divide-region-boundary.md) D3 and D5 (the closed-loop finder, Pick Points and Select Objects), [0023](0023-blocks.md) (the contextual ribbon tab), [0058](0058-palette-layout-and-custom-palettes.md) (the palettes' Hatch tool), [0061](0061-annotate-tab-text-and-dimensions-groups.md) (galleries and gears of the ribbon)
 
 ## Context
 
@@ -35,16 +35,16 @@ never copied): 59 hatches, in 4 of them.
 
 ### Whose the patterns are
 
-The maintainer asked for Open CAD Studio's patterns if they are open source.
-Its `OpenCADStudio.pat` (GPL-3.0, read at `54478b41`) has 107. Its first
+The maintainer first asked for Open CAD Studio's patterns if they are open
+source. Its `OpenCADStudio.pat` (GPL-3.0, read at `54478b41`) has 107. Its first
 version said they came from QCAD, whose sources are under GPL-3.0 too, and
 105 of them still have QCAD's numbers. They are not all of one origin:
 
-| Patterns | Origin | Can they be used? |
+| Patterns | Origin | Is it clear? |
 |---|---|---|
-| 28, such as LATTICE, HEXJOIN, BOXJOIN, SCAFFOLD, WEATHERBOARD | drawn by John Hyslop for QCAD, signed in the file and in QCAD's credits | Yes, GPL-3.0, with the credit |
-| GRAVEL | redrawn for Open CAD Studio | Yes, GPL-3.0, with the credit |
-| The other 78, such as ANSI31, AR-CONC, EARTH, ISO02W100 | in QCAD since its first published sources, unsigned | Not taken as they are |
+| 28, such as LATTICE, HEXJOIN, BOXJOIN, SCAFFOLD, WEATHERBOARD | drawn by John Hyslop for QCAD, signed in the file and in QCAD's credits | Yes, GPL-3.0 |
+| GRAVEL | redrawn for Open CAD Studio | Yes, GPL-3.0 |
+| The other 78, such as ANSI31, AR-CONC, EARTH, ISO02W100 | in QCAD since its first published sources, unsigned | No |
 
 **The 78 have the names of AutoCAD's own patterns or of JIS's.** The five
 the samples hold were compared: in AR-CONC, AR-SAND, STEEL, ANSI31 and
@@ -60,20 +60,21 @@ shared.
 `resources/patterns/` holds one `.pat` file, in millimetres, as the
 linetypes' catalog. In an imperial drawing its sizes are divided by 25.4.
 
-- **Taken, with their credit** in the file and in `THIRD_PARTY.md`: John
-  Hyslop's 28 and Open CAD Studio's GRAVEL.
-- **Drawn by us from what they are:** the plain ones that a standard or a
-  regular figure defines, such as parallel lines at 45°, grids, squares,
-  hexagons, dots and the ISO 128 line types. They are written from that
-  definition, not copied. They keep the usual name (ANSI31, ISO02W100, NET)
-  when they draw the same figure, so that AutoCAD and ProgeCAD find their
-  own when they edit the hatch.
-- **Drawn by us as new drawings:** the materials whose strokes are somebody's
-  drawing. Concrete, reinforced concrete, sand, earth, stone, brick,
-  hollow brick, block, wood along and across the grain, parquet, tile,
-  roof tile, insulation, grass, water and glass. They have names of their
-  own, never AutoCAD's: a hatch called AR-CONC that is not AR-CONC would
-  change when edited in AutoCAD.
+- **Every one is drawn by us** (maintainer, 2026-12-23, to keep clear of
+  any copyright). None is copied or adapted from AutoCAD, QCAD, Open CAD
+  Studio or anybody else, not even those with a known author and a free
+  license.
+- **Drawn from the thing itself:** a brick wall from the size of a brick and
+  its joint, a tiled floor from its tile, a plain hatch from the angle and
+  spacing one wants. `tools/make_patterns.py` holds those drawings, with
+  their sizes, and writes the file, so where each number comes from can be
+  seen. The irregular ones (concrete, sand, earth) come from the same tool,
+  scattered by a fixed seed.
+- **Names of our own,** in English, that say what they are: `BRICK-RUNNING`,
+  `CONCRETE`, `LINES-45`. Never the name of a pattern of another program: a
+  hatch called ANSI31 or AR-CONC that is not theirs would change when it is
+  edited there. The interface shows them in its language.
+- **More will be added** as they are drawn: the list is not closed.
 - **A drawing's own patterns** are always offered too, taken from the
   hatches it has. Whoever opens a drawing with AR-CONC sees it, keeps it and
   can hatch with it there.
@@ -207,8 +208,10 @@ delivery 4 is taken as done.
 
 - A drawing shows its materials from delivery 3, and looks different from
   today.
-- The set of patterns is smaller than AutoCAD's at first, and entirely
-  usable: each one is ours or has a known author and license.
+- The set of patterns is entirely ours, and grows with each release.
+- A hatch made here keeps its lines in the file, so AutoCAD and ProgeCAD draw
+  it without having the pattern. To choose the pattern again there, its
+  `.pat` is exported from here (D2).
 - Whoever has AutoCAD's or an office's `.pat` imports it. The application
   never ships it.
 - Hatches are the heaviest thing a plan draws. Deliveries 3 and 4 are
