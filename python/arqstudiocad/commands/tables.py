@@ -6,6 +6,9 @@ TABLE opens the Insert Table dialog (delivery 3b) and then asks where; so
 does -TABLE after AutoCAD's questions (delivery 3a), which TABLE asks too
 without an interface. The columns, their width, the rows and their lines
 are remembered from one table to the next, whichever made it.
+
+TABLEDIT (Spanish EDITATABLA) writes in a cell of a table (ADR 0069 D4), in
+the drawing itself; TABLE opens the first one that way.
 """
 
 from collections.abc import Generator
@@ -25,6 +28,7 @@ from arqstudiocad.commands import (
 from arqstudiocad.core import CadChangeSet, CadDocument
 from arqstudiocad.events import Drag
 from arqstudiocad.i18n import tr
+from arqstudiocad.points import NO_SNAP
 from arqstudiocad.tables import MOST_COLUMNS, MOST_ROWS, Point, TableDialogState, TableShape
 
 COLUMNS = "TABLE_COLUMNS"
@@ -163,7 +167,7 @@ def _fill(
 def _add(ctx: CommandContext, document: CadDocument, shape: TableShape, at: Point) -> None:
     """The table ``shape`` says, its columns and rows known, ``at`` a point."""
     assert shape.columns is not None and shape.data_rows is not None
-    _, changes = document.add_table(
+    made, changes = document.add_table(
         at,
         shape.columns,
         shape.column_width,
@@ -173,6 +177,29 @@ def _add(ctx: CommandContext, document: CadDocument, shape: TableShape, at: Poin
         row_kinds=shape.row_kinds,
     )
     ctx.session.report(document, changes)
+    if ctx.ui is not None:
+        ctx.ui.write_table_cell(document, made, 0, 0)
+
+
+def table_edit(ctx: CommandContext) -> CommandScript:
+    """TABLEDIT: the cell under a point, opened for writing in the drawing;
+    without an interface, its text is asked for."""
+    document = ctx.document()
+    while True:
+        # The cell under the cursor itself: a snap to its corner is as much
+        # another cell's.
+        ctx.session.drafting.override = NO_SNAP
+        at = yield ctx.point(tr("Pick a table cell"))
+        found = document.table_cell_at(at)
+        if found is not None:
+            break
+        ctx.message(tr("There is no table cell to write in at that point."))
+    table, row, column = found
+    if ctx.ui is not None:
+        ctx.ui.write_table_cell(document, table, row, column)
+        return
+    text = yield ctx.ask(tr("Enter the text of the cell"), optional=True)
+    ctx.session.edit(document, lambda d: d.set_table_cells(table, [(row, column, text)]))
 
 
 def _width(document: CadDocument) -> tuple[str, float]:
@@ -256,6 +283,7 @@ def _make_current(document: CadDocument, name: str) -> CadChangeSet:
 TABLE_COMMANDS = (
     Command("TABLE", table, ("TB",)),
     Command("-TABLE", table_prompts),
+    Command("TABLEDIT", table_edit),
 )
 
 __all__ = ["TABLE_COMMANDS"]

@@ -98,7 +98,7 @@ fn compare(doc: &Document) -> Compared {
             continue;
         };
         if let Some(why) = undrawable(table) {
-            all.left.push(why);
+            all.left.push(why.why());
             continue;
         }
         let stored: Vec<EntityType> = cad.entities_in_block(&record.name).cloned().collect();
@@ -453,16 +453,13 @@ fn what_ours_does_not_draw_yet_is_left_alone() {
         let (doc, mut table) = plain(2);
         assert_eq!(undrawable(&table), None);
         change(&mut table);
-        assert_eq!(undrawable(&table), Some(why));
+        assert_eq!(undrawable(&table).map(TableHold::why), Some(why));
         assert!(generate(doc.cad(), &table).is_none(), "{why}");
     }
     let (_, mut table) = plain(1);
     table.rows[0].cells[0].set_text("");
     table.rows[0].cells[0].contents[0].field_handle = Some(Handle::new(9));
-    assert_eq!(
-        undrawable(&table),
-        Some("a cell holds a field with no value")
-    );
+    assert_eq!(undrawable(&table), Some(TableHold::Field));
 }
 
 #[test]

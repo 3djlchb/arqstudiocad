@@ -3740,3 +3740,52 @@ fn a_dimension_property_is_one_step_for_all_and_undone() {
     assert_eq!(cad.undo_name(), Some("LINE"));
     assert_eq!(cad.document().dimension_properties(dim).unwrap().scale, 1.0);
 }
+
+#[test]
+fn cells_written_together_are_one_undo_step() {
+    let mut cad = CadDocument::new();
+    let spec = TableSpec {
+        insertion: p(0.0, 0.0),
+        columns: 2,
+        column_width: 50.0,
+        data_rows: 1,
+        row_lines: 1,
+        style: None,
+        row_kinds: None,
+        texts: Vec::new(),
+    };
+    let (id, _) = cad.add_table(&spec).unwrap();
+    let says = |cad: &CadDocument| {
+        let doc = cad.document();
+        let rows = doc.table_grid(id).unwrap().rows.len() - 1;
+        let last = doc.table_cell(id, rows - 1, 0).unwrap().text;
+        (rows, doc.table_cell(id, 0, 0).unwrap().text, last)
+    };
+    let texts = [(0, 0, "Doors".to_owned()), (3, 0, "P1".to_owned())];
+    let changes = cad.set_table_cells(id, &texts, true).unwrap();
+    assert_eq!(changes.modified(), [id]);
+    assert_eq!(cad.undo_name(), Some("TABLEDIT"));
+    let written = (4, "Doors".to_owned(), "P1".to_owned());
+    assert_eq!(says(&cad), written);
+    // The one there now is found, and where the row added is too.
+    assert_eq!(cad.table_cell_at(p(10.0, -33.0)), Some((id, 3, 0)));
+    assert_eq!(cad.table_cell_at(p(10.0, -50.0)), None);
+
+    // Said already, or refused: no step.
+    cad.set_table_cells(id, &texts, false).unwrap();
+    let missing = [(0, 0, "x".to_owned()), (9, 0, "y".to_owned())];
+    assert!(cad.set_table_cells(id, &missing, false).is_err());
+    let layer = cad.document().current_layer().id();
+    cad.set_layer_locked(layer, true).unwrap();
+    assert!(
+        cad.set_table_cells(id, &[(0, 0, "x".to_owned())], false)
+            .is_err()
+    );
+    cad.undo().unwrap();
+    assert_eq!(cad.undo_name(), Some("TABLEDIT"));
+    assert_eq!(says(&cad), written);
+    cad.undo().unwrap();
+    assert_eq!(says(&cad), (3, String::new(), String::new()));
+    cad.redo().unwrap();
+    assert_eq!(says(&cad), written);
+}

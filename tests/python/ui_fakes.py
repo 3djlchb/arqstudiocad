@@ -126,6 +126,8 @@ class QuietUi:
     #: cancels.
     table_dialog: list[dict[str, Any] | None] = field(default_factory=list)
     table_shown: list[TableDialogState] = field(default_factory=list)
+    #: The table cells opened for writing: table, row and column.
+    cells_written: list[tuple[int, int, int]] = field(default_factory=list)
     point_style_dialog: list[tuple[int, float] | None] = field(default_factory=list)
     point_style_shown: list[tuple[int, float]] = field(default_factory=list)
     units_shown: list[tuple[CadUnits, bool]] = field(default_factory=list)
@@ -243,6 +245,9 @@ class QuietUi:
         self.table_shown.append(state)
         answer = self.table_dialog.pop(0) if self.table_dialog else None
         return None if answer is None else replace(state, **answer)
+
+    def write_table_cell(self, document: CadDocument, table: int, row: int, column: int) -> None:
+        self.cells_written.append((table, row, column))
 
     def edit_point_style(self, mode: int, size: float) -> tuple[int, float] | None:
         self.point_style_shown.append((mode, size))

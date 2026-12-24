@@ -4,8 +4,8 @@
 //! `CadCurrency` are values too, made in Python to be written (ADR 0027).
 
 use arq_core::{
-    BlockData, BlockInfo, Currency, Entity, EntityId, Layer, MassProperties, MeasureError,
-    SolidMeasures, TextData, Unmeasured,
+    BlockData, BlockInfo, CellText, Currency, Entity, EntityId, Layer, MassProperties,
+    MeasureError, SolidMeasures, TableGrid, TextData, Unmeasured,
 };
 use arq_geometry::{Geometry2, Point3};
 use pyo3::prelude::*;
@@ -513,6 +513,118 @@ impl CadBlockInfo {
     }
 }
 
+/// Where a table's rows and columns are (ADR 0069 D4): from `origin`, its
+/// first corner, `columns` along `across` and `rows` along `up`, against
+/// which they go when they are negative.
+#[pyclass(frozen, eq, skip_from_py_object, module = "arqstudiocad._core")]
+#[derive(Clone, PartialEq)]
+pub struct CadTableGrid(pub TableGrid);
+
+#[pymethods]
+impl CadTableGrid {
+    /// Its first corner, in plan.
+    #[getter]
+    fn origin(&self) -> (f64, f64) {
+        (self.0.origin.x(), self.0.origin.y())
+    }
+
+    /// How high over the plan it is.
+    #[getter]
+    fn elevation(&self) -> f64 {
+        self.0.elevation
+    }
+
+    /// Along its rows, of length 1.
+    #[getter]
+    fn across(&self) -> (f64, f64) {
+        self.0.across
+    }
+
+    /// Up its columns, of length 1.
+    #[getter]
+    fn up(&self) -> (f64, f64) {
+        self.0.up
+    }
+
+    /// The columns' edges, one more than there are columns.
+    #[getter]
+    fn columns(&self) -> Vec<f64> {
+        self.0.columns.clone()
+    }
+
+    /// The rows' edges, one more than there are rows.
+    #[getter]
+    fn rows(&self) -> Vec<f64> {
+        self.0.rows.clone()
+    }
+
+    /// The merged cells: first row and column, last row and column.
+    #[getter]
+    fn merged(&self) -> Vec<(usize, usize, usize, usize)> {
+        self.0.merged.iter().map(|range| (*range).into()).collect()
+    }
+
+    /// Why its cells are not written in, by a stable name ("broken",
+    /// "linked", "block"…); None when they are.
+    #[getter]
+    fn hold(&self) -> Option<&'static str> {
+        self.0.hold.map(arq_core::TableHold::name)
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "CadTableGrid(rows={}, columns={})",
+            self.0.rows.len() - 1,
+            self.0.columns.len() - 1
+        )
+    }
+}
+
+/// What a table's cell says, and how its text is (ADR 0069 D4).
+#[pyclass(frozen, eq, skip_from_py_object, module = "arqstudiocad._core")]
+#[derive(Clone, PartialEq)]
+pub struct CadTableCell(pub CellText);
+
+#[pymethods]
+impl CadTableCell {
+    /// Its text, a line for each paragraph; as stored, codes and all, when
+    /// `hold` is "formatted".
+    #[getter]
+    fn text(&self) -> &str {
+        &self.0.text
+    }
+
+    /// Why it is not written in: "formatted", "field" or "locked"; None when
+    /// it is.
+    #[getter]
+    fn hold(&self) -> Option<&'static str> {
+        self.0.hold.map(arq_core::CellHold::name)
+    }
+
+    /// The text's height, in drawing units.
+    #[getter]
+    fn height(&self) -> f64 {
+        self.0.height
+    }
+
+    /// The text's color.
+    #[getter]
+    fn color(&self) -> CadColor {
+        CadColor(self.0.color)
+    }
+
+    /// Where the text goes in the cell: 1 to 9, from the top left to the
+    /// bottom right, along each row.
+    #[getter]
+    fn alignment(&self) -> u8 {
+        self.0.alignment
+    }
+
+    fn __repr__(&self) -> String {
+        format!("CadTableCell({:?})", self.0.text)
+    }
+}
+
 /// A block's data for budgets (ADR 0027 D1): free texts, empty when not
 /// given, and a cost, an exact amount as decimal text (`"120.50"`) in a
 /// currency of the drawing's register, or neither.
@@ -873,6 +985,8 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<CadEntityInfo>()?;
     m.add_class::<CadBlockInfo>()?;
     m.add_class::<CadLayerInfo>()?;
+    m.add_class::<CadTableCell>()?;
+    m.add_class::<CadTableGrid>()?;
     m.add_class::<CadText>()?;
     m.add_class::<CadDimension>()?;
     Ok(())

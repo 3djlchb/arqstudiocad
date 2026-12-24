@@ -488,6 +488,12 @@ class UiServices(Protocol):
         cancelled."""
         ...
 
+    def write_table_cell(self, document: CadDocument, table: int, row: int, column: int) -> None:
+        """Opens a cell of a table of ``document`` for writing, in the
+        drawing, once the running command ends (TABLE, TABLEDIT, ADR 0069
+        D4)."""
+        ...
+
     def edit_point_style(self, mode: int, size: float) -> tuple[int, float] | None:
         """The Point Style dialog filled from PDMODE ``mode`` and PDSIZE
         ``size`` (PTYPE, ADR 0066 D1): the style chosen, or None if it was

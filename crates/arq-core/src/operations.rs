@@ -1715,6 +1715,21 @@ impl CadDocument {
         self.transact("TABLE", |doc| Ok(doc.add_table(spec)?))
     }
 
+    /// Writes `texts`, each with its row and column, in table `id`'s cells,
+    /// after adding a row at its end with `add_row` (TABLEDIT, ADR 0069 D4):
+    /// one undo step, or none when they say that already.
+    pub fn set_table_cells(
+        &mut self,
+        id: EntityId,
+        texts: &[(usize, usize, String)],
+        add_row: bool,
+    ) -> CadResult<ChangeSet> {
+        self.edit_entities("TABLEDIT", &[id], |doc, _| {
+            doc.set_table_cells(id, texts, add_row)?;
+            Ok(())
+        })
+    }
+
     /// Makes a table style current (CTABLESTYLE).
     pub fn set_current_table_style(&mut self, name: &str) -> CadResult<ChangeSet> {
         let ((), summary) = self.transact("TABLE", |doc| Ok(doc.set_current_table_style(name)?))?;

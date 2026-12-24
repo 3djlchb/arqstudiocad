@@ -87,6 +87,7 @@ from arqstudiocad.drafting import (
 from arqstudiocad.dynamic_input import DynamicInput
 from arqstudiocad.events import (
     ActiveDocumentChanged,
+    CommandFinished,
     CommandMessage,
     CommandPrompt,
     DocumentChanged,
@@ -219,6 +220,7 @@ from arqstudiocad.ui.ribbon_controls import ribbon_controls
 from arqstudiocad.ui.snap_menu import snap_menu
 from arqstudiocad.ui.start_page import FullWindow, StartPage
 from arqstudiocad.ui.start_page_files import VIEWS as START_PAGE_VIEWS
+from arqstudiocad.ui.table_editor import hold_message
 from arqstudiocad.ui.theme import THEME_SETTING, THEMES, Theme, apply_theme, as_theme, theme_title
 from arqstudiocad.ui.viewport import GPU_VIEWPORT_ENV, Viewport, window_system
 from arqstudiocad.ui.viewport_menus import (
@@ -486,6 +488,9 @@ class MainWindow(QMainWindow):
         #: The point, object or selection a command asks for now, given to
         #: the current viewport, and to the next if another becomes current.
         self._prompt: CommandPrompt | None = None
+        #: The table cell the running command leaves open for writing, once
+        #: it ends: the drawing's id, the table, its row and column.
+        self._cell_to_write: tuple[int, int, int, int] | None = None
         self.ui = (
             ui
             if ui is not None
@@ -499,6 +504,7 @@ class MainWindow(QMainWindow):
                 self.show_interface_settings,
                 self.show_palettes,
                 self._show_start_page_command,
+                self.write_table_cell,
             )
         )
         self.worker = worker if worker is not None else QtWorker(self)
@@ -815,6 +821,10 @@ class MainWindow(QMainWindow):
         self.events.command_started.connect(self._refresh_grips)
         self.events.command_finished.connect(self._end_grip_edit)
         self.events.command_cancelled.connect(self._end_grip_edit)
+        # A table's cell being written (ADR 0069 D4).
+        self.events.command_started.connect(self._finish_cells)
+        self.events.command_finished.connect(self._write_cell_asked)
+        self.events.command_cancelled.connect(self._write_cell_asked)
         self.events.work_started.connect(self._on_work_started)
         self.events.work_finished.connect(self._on_work_finished)
         for signal in (
@@ -1786,6 +1796,10 @@ class MainWindow(QMainWindow):
         viewport.entity_double_clicked.connect(
             lambda entity_id: self._edit_double_clicked(document, entity_id)
         )
+        viewport.cells.write = partial(self._write_cells, document)
+        viewport.cells.say = self.runner.context.message
+        viewport.cells.available = lambda: self.runner.active is None and self.runner.busy is None
+        viewport.cells.entered = lambda: self.session.clear_selection(document)
         viewport.cursor_moved.connect(self._show_coordinates)
         viewport.view_changed.connect(lambda _: self._show_view(viewport))
         viewport.redrawn.connect(lambda: self._show_modified(document))
@@ -2535,10 +2549,54 @@ class MainWindow(QMainWindow):
         (maintainer, 2026-10-25); never in the middle of a command."""
         if self.runner.active is not None or self.runner.busy is not None:
             return
+        entity = document.get_entity(entity_id)
+        if entity.kind == "ACAD_TABLE":
+            hold = document.table_grid(entity_id).hold
+            if hold is not None:
+                self.runner.context.message(hold_message(hold))
+            return
         # Only a block reference names a block.
-        name = dict(document.get_entity(entity_id).details).get("Block name")
+        name = dict(entity.details).get("Block name")
         if name:
             self.runner.start(edit_clicked(name))
+
+    # Writing in a table's cells (ADR 0069 D4)
+
+    def write_table_cell(self, document: CadDocument, table: int, row: int, column: int) -> None:
+        """Opens a cell for writing in ``document``'s current view, once the
+        command that asks for it ends."""
+        self._cell_to_write = (document.id, table, row, column)
+
+    def _write_cell_asked(self, event: Event) -> None:
+        asked, self._cell_to_write = self._cell_to_write, None
+        if asked is None or not isinstance(event, CommandFinished):
+            return
+        document_id, *cell = asked
+        viewport = self.viewports.get(document_id)
+        if viewport is not None:
+            viewport.cells.open_at(*cell)
+
+    def _write_cells(
+        self,
+        document: CadDocument,
+        table: int,
+        texts: Sequence[tuple[int, int, str]],
+        add_row: bool,
+    ) -> bool:
+        """What the cells of a table ask to write: one undo step. Whether it
+        was done; why not is said."""
+        try:
+            self.session.edit(document, lambda d: d.set_table_cells(table, texts, add_row))
+        except CadError as error:
+            self.runner.context.message(tr("Error: {message}", message=str(error)))
+            return False
+        return True
+
+    def _finish_cells(self, event: Event | None = None) -> None:
+        """A command starts, or the window closes: a text being written in
+        a cell is written first."""
+        for viewport in self._panes():
+            viewport.cells.finish()
 
     def _on_active_document_changed(self, event: ActiveDocumentChanged) -> None:
         # The block editor's contextual ribbon tab (ADR 0023 D3).
@@ -2862,6 +2920,7 @@ class MainWindow(QMainWindow):
             )
             event.ignore()
             return
+        self._finish_cells()
         for document in self.session.documents:
             if not document.is_modified:
                 continue
@@ -2928,6 +2987,8 @@ class MainWindow(QMainWindow):
         """A point prompt lets the active drawing's current viewport pick
         the point; another made current takes the prompt over (ADR 0052 D4)."""
         self._prompt = event
+        for viewport in self._panes():
+            viewport.cells.leave()
         active = self.session.active
         current = self.viewports.get(active.id) if active is not None else None
         for viewport in self._panes():
@@ -2993,6 +3054,8 @@ class MainWindow(QMainWindow):
 
     def _on_selection_changed(self, event: SelectionChanged) -> None:
         for viewport in self._panes(event.document_id):
+            if event.entity_ids:
+                viewport.cells.leave()
             viewport.show_selection(event.entity_ids)
         self._refresh_grips()
 

@@ -239,6 +239,9 @@ class FakeUi:
     ) -> TableDialogState | None:
         return None
 
+    def write_table_cell(self, document: CadDocument, table: int, row: int, column: int) -> None:
+        pass
+
     def edit_point_style(self, mode: int, size: float) -> tuple[int, float] | None:
         return None
 
