@@ -317,6 +317,9 @@ class AutoSnap:
 #: ``vulkan``), skipping the choice at start (ADR 0034 D5): for tests and
 #: developers. X11 only for now.
 GPU_VIEWPORT_ENV = "ARQ_GPU_VIEWPORT"
+#: The longest a viewport shown again waits for X11 to expose its window
+#: before it paints without that, in milliseconds.
+EXPOSE_WAIT_MS = 100
 
 _log = logging.getLogger(__name__)
 
@@ -710,6 +713,11 @@ class Viewport(QWidget):
         self._surface_watch: _SurfaceWatch | None = None
         # Let go when its native window went, to take the next one.
         self._reattach = False
+        # Shown again, waiting for its window to be exposed (_await_expose).
+        self._expose_wait = QTimer(self)
+        self._expose_wait.setSingleShot(True)
+        self._expose_wait.setInterval(EXPOSE_WAIT_MS)
+        self._expose_wait.timeout.connect(self.update)
         self.set_gpu(_gpu_backend())
 
     # The view, for commands (ViewControl)
@@ -1380,6 +1388,16 @@ class Viewport(QWidget):
         super().showEvent(event)
         if self._gpu_backend is not None and not self._gpu:
             self._attach_gpu()
+        elif self._gpu and not event.spontaneous() and window_system() == "x11":
+            self._await_expose()
+
+    def _await_expose(self) -> None:
+        """Shown again (its tab came back), the GPU's window is painted once.
+        Qt paints it with the rest of the application's window, and X11,
+        which keeps nothing of a hidden window, then exposes it and Qt
+        paints it again: the same frame twice (measured 2026-12-22). The
+        first is left out; if no expose comes, the timer paints."""
+        self._expose_wait.start()
 
     def event(self, event: QEvent) -> bool:
         if (
@@ -1424,6 +1442,8 @@ class Viewport(QWidget):
 
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 (Qt API)
         if self._gpu:
+            if self._expose_wait.isActive():
+                return  # the expose, about to come, paints it
             ratio = self.devicePixelRatioF()
             items, labels = to_core(self.overlay(), self.font(), ratio)
             try:
@@ -3311,7 +3331,7 @@ class Viewport(QWidget):
         self._unwatch_surface()
         window = self.windowHandle()
         if window is not None:
-            self._surface_watch = _SurfaceWatch(window, self._surface_going)
+            self._surface_watch = _SurfaceWatch(window, self._surface_going, self._expose_wait.stop)
 
     def _unwatch_surface(self) -> None:
         if self._surface_watch is not None:
@@ -3325,6 +3345,7 @@ class Viewport(QWidget):
 
     def _detach_gpu(self) -> None:
         self._unwatch_surface()
+        self._expose_wait.stop()
         if self._gpu:
             self.view.detach_window()
             self._gpu = False
@@ -3363,13 +3384,17 @@ class Viewport(QWidget):
 class _SurfaceWatch(QObject):
     """Calls ``going`` when ``window``'s native surface is about to be
     destroyed, the moment Qt says so (QPlatformSurfaceEvent), before the
-    window goes. A child of the window, which outlives that event: a
+    window goes; and ``exposed`` when it is exposed, before Qt paints it
+    for that. A child of the window, which outlives that event: a
     widget deletes its children before its native window."""
 
-    def __init__(self, window: QWindow, going: Callable[[], None]) -> None:
+    def __init__(
+        self, window: QWindow, going: Callable[[], None], exposed: Callable[[], None]
+    ) -> None:
         super().__init__(window)
         self._window = window
         self._going = going
+        self._exposed = exposed
         window.installEventFilter(self)
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802 (Qt API)
@@ -3379,6 +3404,8 @@ class _SurfaceWatch(QObject):
             == QPlatformSurfaceEvent.SurfaceEventType.SurfaceAboutToBeDestroyed
         ):
             self._going()
+        elif event.type() == QEvent.Type.Expose and self._window.isExposed():
+            self._exposed()
         return False
 
     def stop(self) -> None:
