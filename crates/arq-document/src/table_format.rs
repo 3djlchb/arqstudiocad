@@ -18,6 +18,7 @@ use crate::table_block::{applied, looks, shows_block};
 use crate::table_clip::whole;
 use crate::table_edit::{CellBox, cut, refused, touches};
 use crate::table_flow::{Fitting, Flow, Over};
+use crate::table_lists::indent_cells;
 use crate::table_props::{CellLocks, kinds, text_style};
 use crate::table_scale::{row_style_id, style_of};
 use crate::translate::color_to_codec;
@@ -107,6 +108,8 @@ pub enum CellFormat {
     /// Their numbers with a comma every three figures, or without; one with
     /// no format takes two decimals too.
     Thousands(bool),
+    /// Their texts a step farther from the side of their cell, or nearer.
+    Indent(bool),
     /// The text style of their texts, by its name; None, the table style's.
     TextStyle(Option<String>),
     /// Their texts turned so many quarters, 0 to 3.
@@ -434,6 +437,9 @@ pub(crate) fn format_cells(
         set_borders(table, cells, *which);
         return Ok(());
     }
+    if let CellFormat::Indent(deeper) = format {
+        return indent_cells(cad, table, cells, *deeper, tied);
+    }
     if *format == CellFormat::Clear {
         set_borders(table, cells, CellBorders::Style);
     }
@@ -638,7 +644,7 @@ pub(crate) fn format_cells(
                     }
                     Flow::default().put(cell);
                 }
-                CellFormat::Borders(_) => {}
+                CellFormat::Borders(_) | CellFormat::Indent(_) => {}
             }
         }
     }

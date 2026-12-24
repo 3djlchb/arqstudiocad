@@ -18,6 +18,11 @@ use crate::translate::{mtext_content, plain_paragraphs};
 /// The name of the custom data that says it.
 const NAME: &str = "ARQSTUDIOCAD_TEXTFLOW";
 
+/// How many steps a text goes from the side of its cell at most.
+pub(crate) const MOST_INDENT: u8 = 8;
+/// How long each is, in text heights: a list's level.
+const INDENT: f64 = crate::text_list::LEVEL;
+
 /// How a text longer than its cell is set.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Fitting {
@@ -75,6 +80,8 @@ pub struct Flow {
     pub stacked: bool,
     /// Centered over empty cells.
     pub over: Option<Over>,
+    /// How many steps from the side of its cell it goes.
+    pub indent: u8,
 }
 
 impl Flow {
@@ -89,6 +96,8 @@ impl Flow {
                 flow.over = Some(over);
             } else if word == "stacked" {
                 flow.stacked = true;
+            } else if let Some(steps) = word.strip_prefix("indent") {
+                flow.indent = steps.parse().unwrap_or(0).min(MOST_INDENT);
             }
         }
         flow
@@ -108,6 +117,10 @@ impl Flow {
             words.push("stacked");
         }
         words.extend(self.over.map(Over::name));
+        let indent = format!("indent{}", self.indent);
+        if self.indent > 0 {
+            words.push(&indent);
+        }
         cell.custom_data_items.push(TableCustomData {
             name: NAME.to_owned(),
             value: CellValue::text(&words.join(" ")),
@@ -119,6 +132,22 @@ impl Flow {
         let mut flow = Self::of(cell);
         change(&mut flow);
         flow.put(cell);
+    }
+}
+
+impl Look {
+    /// With the text of `cell` as far from its side as its indent says.
+    pub(crate) fn inset(mut self, cell: &TableCell) -> Self {
+        let flow = Flow::of(cell);
+        if flow.indent > 0 && !shows_block(cell) && flow.over != Some(Over::Row) {
+            let far = f64::from(flow.indent) * INDENT * self.height;
+            if self.alignment % 3 == 0 {
+                self.right += far;
+            } else {
+                self.left += far;
+            }
+        }
+        self
     }
 }
 
@@ -237,9 +266,18 @@ impl Room {
     }
 }
 
+/// `text` in one line, its lists too.
+fn in_line(text: &str) -> String {
+    let lines: Vec<&str> = text
+        .split('\n')
+        .map(|line| line.trim_start_matches('\t'))
+        .collect();
+    lines.join(" ").replace('\t', " ")
+}
+
 /// `said` in one line, with no codes.
 fn one_line(said: &Spoken<'_>) -> String {
-    plain_paragraphs(said.text).replace('\n', " ")
+    in_line(&plain_paragraphs(&said.text))
 }
 
 /// How high the text of `cell` needs its rows to be, without its margins,
@@ -283,9 +321,9 @@ pub(crate) fn width(cell: &TableCell, look: &Look, factor: f64) -> f64 {
     let value = cell.text_value();
     let flow = Flow::of(cell);
     let said = spoken(value);
-    let lines = plain_paragraphs(said.as_ref().map_or(value, |said| said.text));
+    let lines = plain_paragraphs(said.as_ref().map_or(value, |said| &said.text));
     if flow.stacked && said.is_some() {
-        return mtext_width(&stacked(&lines.replace('\n', " ")), look.height, factor);
+        return mtext_width(&stacked(&in_line(&lines)), look.height, factor);
     }
     let one = flow.fitting != Fitting::Wrap;
     if quarters(cell).is_some_and(|turn| turn % 2 == 1) {
@@ -293,11 +331,7 @@ pub(crate) fn width(cell: &TableCell, look: &Look, factor: f64) -> f64 {
         return text_rise(look.height, count);
     }
     if one {
-        return mtext_width(
-            &mtext_content(&lines.replace('\n', " ")),
-            look.height,
-            factor,
-        );
+        return mtext_width(&mtext_content(&in_line(&lines)), look.height, factor);
     }
     mtext_width(value, look.height, factor)
 }

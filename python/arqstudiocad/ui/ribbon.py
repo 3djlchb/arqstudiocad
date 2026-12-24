@@ -53,6 +53,7 @@ from PySide6.QtWidgets import (
     QWidgetAction,
 )
 
+from arqstudiocad.i18n import tr
 from arqstudiocad.ui.command_icons import (
     GEAR_ICON,
     LARGE_ICON,
@@ -834,9 +835,9 @@ class _Branch(_MenuIcon):
     """An item of a list that opens another beside it: a click, Right,
     Enter, or the pointer resting on it."""
 
-    def __init__(self, owner: IconList, dropdown: DropDown, items: Mapping[str, QAction]) -> None:
+    def __init__(self, owner: IconMenu, dropdown: DropDown, items: Mapping[str, QAction]) -> None:
         super().__init__()
-        #: The list it is in.
+        #: The list it is in, or the panel.
         self.owner = owner
         self._title = dropdown.title
         self._actions = list(items.values())
@@ -900,6 +901,47 @@ class _Branch(_MenuIcon):
         painter.drawPrimitive(QStyle.PrimitiveElement.PE_IndicatorArrowRight, mark)
 
 
+class _PanelArrow(_Branch):
+    """The arrow beside a button of a :class:`NamePanel`: a click opens the
+    button's list under it."""
+
+    def __init__(
+        self,
+        owner: "NamePanel",
+        button: QToolButton,
+        dropdown: DropDown,
+        items: Mapping[str, QAction],
+    ) -> None:
+        self._button = button
+        super().__init__(owner, dropdown, items)
+        self.setCheckable(False)
+        self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        self.setFixedWidth(SMALL_ARROW + 2)
+
+    def _refresh(self) -> None:
+        self.setAccessibleName(tr("More of {name}", name=self._button.accessibleName()))
+
+    def open_beside(self) -> None:
+        self._refresh()
+        if not self.menu_beside.isVisible() and self.isVisible():
+            under = self._button.mapToGlobal(QPoint(0, self._button.height()))
+            self.menu_beside.popup(under)
+
+    def enterEvent(self, event: QEnterEvent) -> None:  # noqa: N802 (Qt API)
+        QToolButton.enterEvent(self, event)  # only a click opens it
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 (Qt API)
+        _MenuIcon.keyPressEvent(self, event)
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 (Qt API)
+        QToolButton.paintEvent(self, event)
+        painter = QStylePainter(self)
+        mark = QStyleOption()
+        mark.initFrom(self)
+        mark.rect = self.rect().adjusted(2, 0, -2, 0)
+        painter.drawPrimitive(QStyle.PrimitiveElement.PE_IndicatorArrowDown, mark)
+
+
 class NamePanel(IconMenu):
     """The panel under a group's name (ADR 0061 D7), under an orange edge:
     its controls, one to a row after its title, and its commands, a row of
@@ -907,9 +949,19 @@ class NamePanel(IconMenu):
     Another click on the name, Esc or a click outside closes it, as does
     running a command from it (a control's ``ran``, a command's button)."""
 
-    def __init__(self, entries: Mapping[str, ControlFactory | QAction], parent: QWidget) -> None:
+    def __init__(
+        self,
+        entries: Mapping[str, ControlFactory | QAction],
+        parent: QWidget,
+        lists: Mapping[str, tuple[DropDown, Mapping[str, QAction]]] | None = None,
+    ) -> None:
+        """``lists``: the drop-downs of its commands, by name, with what
+        they list."""
         super().__init__(parent)
         self._entries = entries
+        self._lists = lists or {}
+        #: The arrows of the commands with a list, by name, once made.
+        self.arrows: dict[str, _PanelArrow] = {}
         #: Its controls by name, once made.
         self.controls: dict[str, QWidget] = {}
         #: Its commands' buttons by name, once made.
@@ -942,6 +994,13 @@ class NamePanel(IconMenu):
                 icons.addWidget(button)
                 explain(button, name)
                 self.commands[name] = button
+                if name in self._lists:
+                    arrow = _PanelArrow(self, button, *self._lists[name])
+                    arrow.setObjectName(f"{button.objectName()}_more")
+                    explain(arrow, f"more:{name}")
+                    icons.addWidget(arrow)
+                    self.buttons.append(arrow)
+                    self.arrows[name] = arrow
                 continue
             control = entry()
             pressed = isinstance(control, QToolButton)
@@ -1129,7 +1188,12 @@ class RibbonGroupWidget(QFrame):
         if offered:
             name_button = NameButton()
             name_button.setObjectName(f"ribbon_name_{group.name}")
-            self.name_panel = NamePanel(offered, name_button)
+            lists = {
+                name: (found, {item: actions[item] for item in found.commands})
+                for name in offered
+                if (found := group.dropdown(name)) is not None
+            }
+            self.name_panel = NamePanel(offered, name_button, lists)
             name_button.setMenu(self.name_panel)
             self.title = name_button
         else:

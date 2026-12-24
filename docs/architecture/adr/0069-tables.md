@@ -469,6 +469,46 @@ Settled while delivery 4 was made (2026-12-23):
 - **What files keep:** DWG 2010, DXF 2007 and later keep it all. Earlier
   versions keep the block and the justified texts, and lose the rest.
 
+**Settled in delivery 5f:**
+
+- **What it brings:** under the Alignment group's name, a panel with Bullets
+  and Numbering, each with an arrow that opens its list, and Decrease and
+  Increase Indent (Alt+Shift+Left and Right). A panel's button may have such
+  an arrow in any group.
+- **What a list is:** text, as MTEXT's: a tab for each level, the mark, a tab.
+  The marks are • ◦ ▪ – ✓, and figures, letters or roman figures, with a point
+  or a parenthesis. Six levels; the marks under the first go round. A tab
+  anywhere else is a space.
+- **In the cell each item also has AutoCAD's paragraph codes**
+  (`\pi-3,l3,t3;`), which hang its lines from its mark. A level is 1.5 text
+  heights; the room of the mark is the widest one's of its level, not
+  AutoCAD's 3 heights, which a cell seldom has. They are made again when the
+  text or its size changes; those of another program stay until then. A list
+  made there is read as one. Other paragraph codes still make a text
+  «formatted», which is not written in.
+- **MTEXT is drawn with its tabs, stops and hanging indents** everywhere, not
+  only in tables. The built-in font has the marks it lacked, drawn by us.
+- **On cells,** a list goes on all the paragraphs of their texts but the empty
+  ones; numbers go on from cell to cell down each column. Start at 1 begins
+  each cell again; Go On from the Cell Above follows the nearest cell above
+  with numbers. An empty cell alone opens to write with the mark in it.
+  Numbers, formulas, blocks, tied cells and texts centered across cells take
+  no list. A centered text given a list goes to the left, wrapped; it can be
+  centered again.
+- **While writing,** the tools act on the paragraphs of the cursor or the
+  selection, over the cell and in the formula bar. `- `, `* `, `1. `, `1) `,
+  `a) ` and `A) ` begin a list. Alt+Enter makes the next item, and in an empty
+  one ends the list; Tab and Shift+Tab at an item's start change its level,
+  and elsewhere go to another cell as always; Backspace takes its mark off.
+  The numbers follow one another after each change.
+- **The buttons** put the last mark chosen, kept until the program is closed,
+  and take it off when all the paragraphs have it.
+- **An indent** is the cell's: up to 8 steps of 1.5 text heights from its left
+  side, or its right one when the text is there. A centered text indented goes
+  to the left, and centering takes the indent off. AutoCAD has none, so it is
+  kept as delivery 5e's data and by the same versions. Decrease Indent with
+  none takes a level off the cell's lists.
+
 - **To be checked in delivery 5:** AutoCAD always wraps a cell's text, and
   has no center across the selection. Whether AutoCAD and ProgeCAD keep
   lists, justified texts and indents in a cell is not known yet; what they

@@ -1,10 +1,11 @@
 //! Lays texts out as strokes (ADR 0022 D1, amended): the letters of TEXT,
 //! MTEXT and attributes, in world coordinates, with one built-in
 //! single-stroke font (LibreCAD's ISO 3098 `standard.lff`, GPL-2.0-or-later,
-//! see `THIRD_PARTY.md`). The drawing's own fonts (SHX, TrueType) and MTEXT
-//! formatting in part of a text are phase 04: every text is drawn in this
-//! font, and MTEXT shows its plain lines, bold, italic or underlined when
-//! all of it is (ADR 0069 D5).
+//! see `THIRD_PARTY.md`), and the marks of lists it lacks (`marks.lff`). The
+//! drawing's own fonts (SHX, TrueType) and MTEXT formatting in part of a text
+//! are phase 04: every text is drawn in this font, and MTEXT shows its plain
+//! lines, bold, italic or underlined when all of it is, with its tabs and
+//! hanging indents (ADR 0069 D5).
 //!
 //! No codec type appears here: `translate.rs` reads the entity into a
 //! [`TextFrame`].
@@ -54,6 +55,8 @@ pub(crate) enum VAlign {
 pub(crate) struct TextFrame {
     /// The lines to draw (one for TEXT), already without formatting codes.
     pub(crate) lines: Vec<String>,
+    /// Where each begins; none said, all at the text's side.
+    pub(crate) indents: Vec<Indents>,
     /// First alignment point (the insertion point).
     pub(crate) first: (f64, f64),
     /// Second alignment point, when the justification uses it.
@@ -80,6 +83,73 @@ pub(crate) struct TextFrame {
     pub(crate) justified: bool,
 }
 
+/// Where the lines of a paragraph begin, in drawing units.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Indents {
+    /// How far its first line is from the others.
+    pub(crate) first: f64,
+    /// How far they are from the text's side.
+    pub(crate) left: f64,
+    /// Where its tabs go, in order.
+    stops: Vec<f64>,
+}
+
+impl Indents {
+    /// Takes what the paragraph codes `codes` say, between `\p` and `;`, and
+    /// whether they say no more than this.
+    pub(crate) fn read(&mut self, codes: &str) -> bool {
+        let mut only = true;
+        let mut stops = false;
+        let codes = codes.strip_prefix('x').unwrap_or(codes);
+        for code in codes.split(',').map(str::trim) {
+            let (name, said) = match code.chars().next() {
+                Some(c) if c.is_ascii_alphabetic() => (c, &code[1..]),
+                _ if stops => ('t', code),
+                _ => {
+                    only &= code.is_empty();
+                    continue;
+                }
+            };
+            let number = said.parse::<f64>().ok().filter(|n| n.is_finite());
+            match name {
+                'i' | 'l' if number.is_some() || matches!(said, "*" | "") => {
+                    let own = if name == 'i' {
+                        &mut self.first
+                    } else {
+                        &mut self.left
+                    };
+                    *own = number.unwrap_or(0.0);
+                }
+                't' => {
+                    if !stops {
+                        self.stops.clear();
+                    }
+                    self.stops.extend(number);
+                    only &= number.is_some() || matches!(said, "z" | "*" | "");
+                }
+                'q' => {}
+                _ => only &= name == 'r' && matches!(said, "0" | "*" | ""),
+            }
+            stops = name == 't';
+        }
+        self.stops.sort_by(f64::total_cmp);
+        only
+    }
+
+    /// Where a tab from `x` goes, every `step` past its stops.
+    fn after(&self, x: f64, step: f64) -> f64 {
+        let past = x + 1e-6 * step;
+        let own = self.stops.iter().copied().find(|stop| *stop > past);
+        let hung = Some(self.left).filter(|left| *left > past);
+        match (own, hung) {
+            (Some(own), Some(hung)) => own.min(hung),
+            (one, other) => one
+                .or(other)
+                .unwrap_or_else(|| ((past / step).floor() + 1.0) * step),
+        }
+    }
+}
+
 /// A text laid out: its strokes and their box, in world coordinates.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Layout {
@@ -103,7 +173,13 @@ struct Font {
 
 fn font() -> &'static Font {
     static FONT: OnceLock<Font> = OnceLock::new();
-    FONT.get_or_init(|| parse(include_str!("../fonts/standard.lff")))
+    FONT.get_or_init(|| {
+        parse(concat!(
+            include_str!("../fonts/standard.lff"),
+            "\n",
+            include_str!("../fonts/marks.lff")
+        ))
+    })
 }
 
 /// Reads LibreCAD's LFF format: `[hhhh] c` headers, lines of `x,y` points
@@ -195,27 +271,151 @@ fn collect(
 /// A segment in font units.
 type Segment = ((f64, f64), (f64, f64));
 
+/// A line laid out, in font units.
+struct Line {
+    strokes: Vec<Segment>,
+    /// Where its first letter is.
+    from: f64,
+    /// Where it ends.
+    width: f64,
+}
+
+impl From<(Vec<Segment>, f64)> for Line {
+    fn from((strokes, width): (Vec<Segment>, f64)) -> Self {
+        Self {
+            strokes,
+            from: 0.0,
+            width,
+        }
+    }
+}
+
+/// How far a tab with no stop of its own goes, in text heights.
+const TAB: f64 = 4.0;
+
+/// A paragraph with tabs, or that does not begin at the text's side, in
+/// lines no wider than `room` font units, `scale` of them a drawing unit
+/// wide; all but the last one `full` wide, if given.
+fn tabbed(
+    text: &str,
+    indents: &Indents,
+    scale: f64,
+    (room, full): (Option<f64>, Option<f64>),
+) -> Vec<Line> {
+    let own = Indents {
+        first: indents.first / scale,
+        left: indents.left / scale,
+        stops: indents.stops.iter().map(|stop| stop / scale).collect(),
+    };
+    let mut lines: Vec<Vec<(f64, String)>> = Vec::new();
+    // The parts of a line between tabs, each from where it begins.
+    let mut line: Vec<(f64, String)> = Vec::new();
+    let end = |line: &[(f64, String)]| {
+        line.last()
+            .map(|(from, part)| from + line_strokes(part).1)
+            .unwrap_or_default()
+    };
+    for (index, part) in text.split('\t').enumerate() {
+        let from = if index == 0 {
+            own.first + own.left
+        } else {
+            own.after(end(&line), TAB * CAP)
+        };
+        let Some(room) = room else {
+            line.push((from, part.to_owned()));
+            continue;
+        };
+        line.push((from, String::new()));
+        for word in part.split_whitespace() {
+            let empty = line.iter().all(|(_, part)| part.is_empty());
+            let (from, now) = line.last_mut().expect("a part");
+            let longer = if now.is_empty() {
+                word.to_owned()
+            } else {
+                format!("{now} {word}")
+            };
+            if empty || *from + line_strokes(&longer).1 <= room {
+                *now = longer;
+            } else {
+                lines.push(std::mem::replace(
+                    &mut line,
+                    vec![(own.left, word.to_owned())],
+                ));
+            }
+        }
+    }
+    lines.push(line);
+    let last = lines.len() - 1;
+    lines
+        .iter()
+        .enumerate()
+        .map(|(at, line)| {
+            let end = end(line);
+            let mut strokes = Vec::new();
+            let mut width = end;
+            for (index, (from, part)) in line.iter().enumerate() {
+                let spaces = part.chars().filter(|c| c.is_whitespace()).count();
+                let left = full.map_or(0.0, |full| full - end);
+                let wide = index + 1 == line.len() && at < last && spaces > 0 && left > 0.0;
+                let wider = if wide { left / spaces as f64 } else { 0.0 };
+                let (part, long) = spaced_strokes(part, wider);
+                if wide {
+                    width = from + long;
+                }
+                let moved = |(x, y): (f64, f64)| (x + from, y);
+                strokes.extend(part.into_iter().map(|(a, b)| (moved(a), moved(b))));
+            }
+            let first = line.iter().find(|(_, part)| !part.is_empty());
+            Line {
+                strokes,
+                from: first.map_or(0.0, |(from, _)| *from),
+                width,
+            }
+        })
+        .collect()
+}
+
 /// How wide the widest line of an MTEXT's `value` is drawn at `height`
 /// and `width_factor`, in drawing units.
 pub(crate) fn mtext_width(value: &str, height: f64, width_factor: f64) -> f64 {
     let scale = height / CAP * width_factor.abs().max(1e-6);
-    plain_mtext(value)
+    let (lines, indents) = mtext_paragraphs(value);
+    let plain = Indents::default();
+    lines
         .iter()
-        .map(|line| line_strokes(line).1 * scale)
+        .enumerate()
+        .map(|(at, line)| {
+            let indents = indents.get(at).unwrap_or(&plain);
+            let wide = if line.contains('\t') || *indents != plain {
+                tabbed(line, indents, scale, (None, None))[0].width
+            } else {
+                line_strokes(line).1
+            };
+            wide * scale
+        })
         .fold(0.0, f64::max)
 }
 
 /// How many lines an MTEXT's `value` takes at `height` and `width_factor`,
 /// wrapped to `width`, in drawing units; at least one.
 pub(crate) fn mtext_lines(value: &str, height: f64, width_factor: f64, width: f64) -> usize {
-    let paragraphs = plain_mtext(value);
+    let (paragraphs, indents) = mtext_paragraphs(value);
+    let plain = Indents::default();
     let scale = height / CAP * width_factor.abs().max(1e-6);
     if !(width > 0.0 && width.is_finite() && scale > 0.0) {
         return paragraphs.len();
     }
     paragraphs
         .iter()
-        .map(|line| wrap_line(line, width / scale).len())
+        .enumerate()
+        .map(|(at, line)| {
+            let indents = indents.get(at).unwrap_or(&plain);
+            if line.contains('\t') || *indents != plain {
+                tabbed(line, indents, scale, (Some(width / scale), None)).len()
+            } else {
+                wrap_line(line, width / scale).len()
+            }
+        })
         .sum()
 }
 
@@ -371,10 +571,16 @@ pub(crate) fn layout(frame: &TextFrame) -> Option<Layout> {
         .map(|width| width / scale_x);
     // The width all its lines fill, if they do.
     let full = room.filter(|_| frame.justified);
-    let mut lines = Vec::new();
-    for paragraph in &frame.lines {
+    let mut lines: Vec<Line> = Vec::new();
+    let plain = Indents::default();
+    for (index, paragraph) in frame.lines.iter().enumerate() {
+        let indents = frame.indents.get(index).unwrap_or(&plain);
+        if paragraph.contains('\t') || *indents != plain {
+            lines.extend(tabbed(paragraph, indents, scale_x, (room, full)));
+            continue;
+        }
         let Some(room) = room else {
-            lines.push(line_strokes(paragraph));
+            lines.push(line_strokes(paragraph).into());
             continue;
         };
         let wrapped = wrap_line(paragraph, room);
@@ -384,18 +590,18 @@ pub(crate) fn layout(frame: &TextFrame) -> Option<Layout> {
             let spaces = line.chars().filter(|c| c.is_whitespace()).count();
             let left = full.map_or(0.0, |full| full - laid.1);
             if at < last && spaces > 0 && left > 0.0 {
-                spaced_strokes(line, left / spaces as f64)
+                spaced_strokes(line, left / spaces as f64).into()
             } else {
-                laid
+                laid.into()
             }
         }));
     }
     if frame.bold {
-        lines.iter_mut().for_each(|(strokes, _)| thicken(strokes));
+        lines.iter_mut().for_each(|l| thicken(&mut l.strokes));
     }
     if frame.underline {
-        for (strokes, width) in lines.iter_mut().filter(|(_, width)| *width > 0.0) {
-            strokes.push(((0.0, UNDER), (*width, UNDER)));
+        for line in lines.iter_mut().filter(|l| l.width > l.from) {
+            line.strokes.push(((line.from, UNDER), (line.width, UNDER)));
         }
     }
     let mut scale_y = height / CAP;
@@ -406,7 +612,7 @@ pub(crate) fn layout(frame: &TextFrame) -> Option<Layout> {
     if let (HAlign::Aligned | HAlign::Fit, Some(second)) = (frame.h, frame.second) {
         let (dx, dy) = (second.0 - frame.first.0, second.1 - frame.first.1);
         let span = (dx * dx + dy * dy).sqrt();
-        let width = lines.first().map_or(0.0, |l| l.1);
+        let width = lines.first().map_or(0.0, |l| l.width);
         if span > 0.0 && width > 0.0 {
             rotation = dy.atan2(dx);
             scale_x = span / width;
@@ -432,8 +638,8 @@ pub(crate) fn layout(frame: &TextFrame) -> Option<Layout> {
     let (sin, cos) = rotation.sin_cos();
     let mut strokes = Vec::new();
     let (mut min, mut max) = ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN));
-    for (index, (segments, width)) in lines.iter().enumerate() {
-        let width = full.unwrap_or(*width);
+    for (index, line) in lines.iter().enumerate() {
+        let width = full.unwrap_or(line.width);
         let shift = match h {
             HAlign::Center | HAlign::Middle => -width * scale_x / 2.0,
             HAlign::Right => -width * scale_x,
@@ -454,7 +660,7 @@ pub(crate) fn layout(frame: &TextFrame) -> Option<Layout> {
             let (wx, wy, _) = frame.normal.map_point(ox, oy, 0.0);
             (wx, wy)
         };
-        for &(a, b) in segments {
+        for &(a, b) in &line.strokes {
             let (a, b) = (place(a), place(b));
             for p in [a, b] {
                 min = (min.0.min(p.0), min.1.min(p.1));
@@ -505,8 +711,10 @@ fn wrap_line(text: &str, width: f64) -> Vec<String> {
 /// height, color and other formatting codes and brace groups are dropped;
 /// `\~` is a space and `\\`, `\{`, `\}` the characters themselves; a stacked
 /// fraction `\Sa^b;` reads `a/b`.
-pub(crate) fn plain_mtext(value: &str) -> Vec<String> {
+/// With them, where each begins, if any says it.
+pub(crate) fn mtext_paragraphs(value: &str) -> (Vec<String>, Vec<Indents>) {
     let mut lines = vec![String::new()];
+    let mut indents: Vec<Indents> = Vec::new();
     let mut chars = value.chars().peekable();
     while let Some(c) = chars.next() {
         match c {
@@ -525,8 +733,18 @@ pub(crate) fn plain_mtext(value: &str) -> Vec<String> {
                     }
                     lines.last_mut().expect("a line").push_str(&stacked);
                 }
+                Some('p') => {
+                    let codes: String = chars.by_ref().take_while(|c| *c != ';').collect();
+                    // They go on for the paragraphs after it.
+                    let mut now = indents.last().cloned().unwrap_or_default();
+                    now.read(&codes);
+                    if !indents.is_empty() || now != Indents::default() {
+                        indents.resize(lines.len(), indents.last().cloned().unwrap_or_default());
+                        *indents.last_mut().expect("a line") = now;
+                    }
+                }
                 // Codes with a value up to ';': font, height, color, width…
-                Some('f' | 'F' | 'H' | 'C' | 'c' | 'T' | 'Q' | 'W' | 'A' | 'p') => {
+                Some('f' | 'F' | 'H' | 'C' | 'c' | 'T' | 'Q' | 'W' | 'A') => {
                     for c in chars.by_ref() {
                         if c == ';' {
                             break;
@@ -540,7 +758,10 @@ pub(crate) fn plain_mtext(value: &str) -> Vec<String> {
             c => lines.last_mut().expect("a line").push(c),
         }
     }
-    lines
+    if let Some(last) = indents.last().cloned() {
+        indents.resize(lines.len(), last);
+    }
+    (lines, indents)
 }
 
 #[cfg(test)]

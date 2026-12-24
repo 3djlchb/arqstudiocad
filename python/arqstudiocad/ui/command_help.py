@@ -18,6 +18,7 @@ from typing import NamedTuple
 from PySide6.QtGui import QAction, QKeySequence
 
 from arqstudiocad.i18n import current_language, tr
+from arqstudiocad.ui.cell_lists import BULLETS, NUMBERS
 
 #: The property of an action that holds its key.
 KEY_PROPERTY = "help_key"
@@ -322,6 +323,25 @@ def help_texts() -> dict[str, str]:
         "table:justify": tr(
             "Widens the spaces so that each line goes from side to side, but the last one."
         ),
+        "table:bullets": tr(
+            "Puts a bullet on each paragraph, or takes it off. Writing “- ” or “* ” does it too."
+        ),
+        "more:table:bullets": tr("Chooses the bullet."),
+        "table:numbering": tr(
+            "Numbers the paragraphs, on from cell to cell down a column. Writing “1. ” does it too."
+        ),
+        "more:table:numbering": tr("Chooses 1. 1) A. a) I. or i., and where the numbers start."),
+        "table:indent_less": tr(
+            "Takes the text nearer the side of the cell. While writing, an item goes up a level."
+        ),
+        "table:indent_more": tr(
+            "Takes the text farther from the side. While writing, an item goes down a level."
+        ),
+        **{f"table:{name}": tr("Marks the paragraphs so.") for name in (*BULLETS, *NUMBERS)},
+        "table:bullets_off": tr("Takes the bullets off."),
+        "table:numbers_off": tr("Takes the numbers off."),
+        "table:number_from_one": tr("Numbers the paragraphs of each cell from 1."),
+        "table:number_go_on": tr("Numbers the paragraphs after those of the cells above."),
         "menu:table_merge": tr("Joins the selected cells into one, or sets them apart."),
         "table:merge_all": tr("Joins the selected cells into one. The first text is kept."),
         "table:merge_rows": tr("Joins the selected cells of each row. The first text is kept."),

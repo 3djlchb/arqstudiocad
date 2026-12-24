@@ -4,7 +4,7 @@ from functools import cache
 from pathlib import Path
 
 from PySide6.QtCore import QRect, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QCursor, QIcon, QIconEngine, QPainter, QPixmap
+from PySide6.QtGui import QColor, QCursor, QFont, QIcon, QIconEngine, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QApplication, QStyleOption
 
@@ -201,6 +201,14 @@ _TABLE_ICONS = {
     "table:shrink": "shrink",
     "table:fit_rows": "fit-rows",
     "table:justify": "justify",
+    "table:bullets": "bullets",
+    "table:numbering": "numbering",
+    "table:indent_less": "indent-less",
+    "table:indent_more": "indent-more",
+    "table:bullets_off": "clear-format",
+    "table:numbers_off": "clear-format",
+    "table:number_from_one": "number-from-one",
+    "table:number_go_on": "number-go-on",
     "table:merge_all": "merge",
     "table:merge_rows": "merge-rows",
     "table:merge_columns": "merge-columns",
@@ -422,6 +430,24 @@ def table_icon(tool: str, theme: Theme) -> QIcon:
     """The icon of a tool of the Table Editor tab; empty without artwork."""
     files = table_icon_files(tool, theme)
     return QIcon(SizedSvgEngine(files)) if files else QIcon()
+
+
+def list_mark_icon(mark: str, theme: Theme) -> QIcon:
+    """The mark of a list, as an icon: it says itself."""
+    icon = QIcon()
+    ink = QColor("#D4D7DC") if theme == "dark" else QColor("#3D434B")
+    for side in (16, 32, 48):
+        pixmap = QPixmap(side, side)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setPen(ink)
+        font = QFont()
+        font.setPixelSize(round(side * 0.8))
+        painter.setFont(font)
+        painter.drawText(pixmap.rect(), Qt.AlignmentFlag.AlignCenter, mark)
+        painter.end()
+        icon.addPixmap(pixmap)
+    return icon
 
 
 class _BarEngine(SizedSvgEngine):

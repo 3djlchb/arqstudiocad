@@ -20,9 +20,11 @@ use crate::table_cells::write_cell;
 use crate::table_clip::{CellClip, paint, place, sort};
 use crate::table_flow::{Flow, Over, Room};
 use crate::table_format::{CellFormat, format_cells};
+use crate::table_lists::{CellList, list_cells};
 use crate::table_made::{MOST_CELLS, MOST_COLUMNS};
 use crate::table_props::shared;
 use crate::table_scale::{row_style_id, style_of};
+use crate::text_list::{check_mark, hang};
 use crate::translate::handle;
 
 /// Cells of a table: first row and column, last row and column.
@@ -125,6 +127,8 @@ pub enum TableEdit {
     },
     /// Changes how the cells of the box look.
     Format(CellBox, CellFormat),
+    /// Changes the lists of the texts of the box.
+    List(CellBox, CellList),
     /// Puts copied cells on the box, as many times as they fit in it exactly
     /// or else once from its first cell; past the last row, on new ones.
     Paste(CellBox, Box<CellClip>),
@@ -459,7 +463,7 @@ pub(crate) fn align(cell: &mut TableCell, alignment: i32) {
 }
 
 /// `now`, 1 to 9 along each row, moved only across, or only up.
-fn aligned(now: i32, across: Option<CellSide>, up: Option<CellSide>) -> i32 {
+pub(crate) fn aligned(now: i32, across: Option<CellSide>, up: Option<CellSide>) -> i32 {
     let now = if (1..=9).contains(&now) { now } else { 5 } - 1;
     let at = |side: Option<CellSide>, old: i32| match side {
         None => old,
@@ -697,6 +701,10 @@ impl Document {
                             if replaced {
                                 flow.over = None;
                             }
+                            // In the middle it is far from both sides.
+                            if *across == Some(CellSide::Middle) {
+                                flow.indent = 0;
+                            }
                         });
                     }
                 }
@@ -725,7 +733,10 @@ impl Document {
                 free = order.iter().map(|row| free[*row]).collect();
             }
             // Below, with what is known of its blocks.
-            TableEdit::Format(..) | TableEdit::Fill(..) | TableEdit::Paint(..) => {}
+            TableEdit::Format(..)
+            | TableEdit::List(..)
+            | TableEdit::Fill(..)
+            | TableEdit::Paint(..) => {}
         }
         let tied = |row: usize, column: usize| {
             laid.as_ref()
@@ -741,6 +752,9 @@ impl Document {
                 }
                 format_cells(cad, &mut table, *cells, format, &tied)?;
             }
+            TableEdit::List(cells, change) => {
+                list_cells(cad, &mut table, *cells, change, &tied)?;
+            }
             TableEdit::Paste(cells, clip) => {
                 let to = clip.within(*cells, old.rows.len(), old.columns.len())?;
                 place(&mut table, &clip.there(cad), (to[0], to[1]), to, &tied)?;
@@ -754,6 +768,7 @@ impl Document {
             }
             _ => {}
         }
+        hang(cad, Some(old), &mut table);
         self.settle_rows(&mut table, laid.as_ref(), &free);
         if table == *old {
             return Ok(false);
@@ -852,6 +867,13 @@ impl Document {
             TableEdit::Fill(from, to) => {
                 within(table, *from)?;
                 within(table, *to).map(|_| ())
+            }
+            TableEdit::List(cells, change) => {
+                within(table, *cells)?;
+                match change {
+                    CellList::Mark(mark) => check_mark(mark),
+                    _ => Ok(()),
+                }
             }
             TableEdit::EvenColumns(cells)
             | TableEdit::Paste(cells, _)
@@ -962,7 +984,7 @@ fn widest(cad: &CadDocument, table: &Table, left: usize, right: usize) -> Vec<(u
         if across[at(row, column)] || over || shows_block(cell) || text.is_empty() {
             return None;
         }
-        let look = looks(row, column);
+        let look = looks(row, column).inset(cell);
         let wide = crate::table_flow::width(cell, &look, look.width_factor(cad));
         Some(wide + look.left + look.right + SPARE * look.height)
     };

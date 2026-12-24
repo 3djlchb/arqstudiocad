@@ -258,7 +258,8 @@ class RibbonGroup:
     #: 0061 D7), one to a row: controls, each with its title, and commands
     #: (``"MULTIPLE POINT"`` too, as a drop-down's items), each a button
     #: that runs it and closes the panel, as AutoCAD's slide-out panel
-    #: (ADR 0066 D1); none: no panel, and no arrow after the name.
+    #: (ADR 0066 D1), with an arrow beside it when it has a drop-down of
+    #: names; none: no panel, and no arrow after the name.
     name_panel: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
@@ -267,6 +268,9 @@ class RibbonGroup:
                 raise ValueError(
                     f"{name!r} in the panel of {self.name!r} is not a control or a command"
                 )
+        for dropdown in self.dropdowns:
+            if dropdown.name in self.name_panel and not dropdown.named:
+                raise ValueError(f"drop-down {dropdown.name!r} in a panel needs names")
         for name in self.in_row:
             if (
                 name not in self.commands
@@ -284,7 +288,7 @@ class RibbonGroup:
             if panel.name not in self.commands:
                 raise ValueError(f"panel {panel.name!r} is not a button of {self.name!r}")
         for dropdown in self.dropdowns:
-            if dropdown.name not in self.commands:
+            if dropdown.name not in (*self.commands, *self.name_panel):
                 raise ValueError(f"drop-down {dropdown.name!r} is not a button of {self.name!r}")
         for name in self.commands:
             if name.startswith(MENU_PREFIX) and self.dropdown(name) is None:
@@ -514,7 +518,9 @@ def arranged_tab(tab: RibbonTab, arrangement: Arrangement) -> RibbonTab:
         group = by_name[group_name]
         if not names:
             continue
-        dropdowns = (owner[name].dropdown(name) for name in names)
+        # Those of its name's panel stay with it.
+        found = [owner[name].dropdown(name) for name in names]
+        found += [group.dropdown(name) for name in group.name_panel if name not in names]
         panels = (owner[name].panel(name) for name in names)
         widths = ((name, owner[name].control_width(name)) for name in names)
         groups.append(
@@ -527,7 +533,7 @@ def arranged_tab(tab: RibbonTab, arrangement: Arrangement) -> RibbonTab:
                 column_starts=frozenset(
                     name for name in names if name in owner[name].column_starts
                 ),
-                dropdowns=tuple(d for d in dropdowns if d is not None),
+                dropdowns=tuple(d for d in found if d is not None),
                 panels=tuple(p for p in panels if p is not None),
                 control_widths=tuple((n, w) for n, w in widths if w is not None),
                 titles=tuple(
@@ -974,6 +980,42 @@ CAD = Discipline(
                                 ),
                             ),
                         ),
+                        DropDown(
+                            "table:bullets",
+                            (
+                                "table:bullet_dot",
+                                "table:bullet_circle",
+                                "table:bullet_square",
+                                "table:bullet_dash",
+                                "table:bullet_check",
+                                "table:bullets_off",
+                            ),
+                            named=True,
+                            lines=frozenset({"table:bullets_off"}),
+                        ),
+                        DropDown(
+                            "table:numbering",
+                            (
+                                "table:number_figures",
+                                "table:number_paren",
+                                "table:number_capitals",
+                                "table:number_letters",
+                                "table:number_capital_roman",
+                                "table:number_roman",
+                                "table:number_from_one",
+                                "table:number_go_on",
+                                "table:numbers_off",
+                            ),
+                            named=True,
+                            lines=frozenset({"table:number_from_one"}),
+                        ),
+                    ),
+                    # As Word's, for the texts of the cells.
+                    name_panel=(
+                        "table:bullets",
+                        "table:numbering",
+                        "table:indent_less",
+                        "table:indent_more",
                     ),
                 ),
                 RibbonGroup(

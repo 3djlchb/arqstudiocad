@@ -34,9 +34,11 @@ from arqstudiocad.core import (
     CadError,
     CadTableCell,
     CadTableGrid,
+    CadTextList,
     CadView,
 )
 from arqstudiocad.i18n import tr
+from arqstudiocad.ui.cell_lists import ListWriter, first_mark, says_nothing
 from arqstudiocad.ui.overlay import RGBA, XY, Fill, Label, Overlay, Polygon, Stroke, rectangle
 
 type Cell = tuple[int, int]
@@ -160,6 +162,13 @@ class CellEditor(QPlainTextEdit):
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.document().setDocumentMargin(ROOM)
         self.setAccessibleName(tr("Table cell"))
+        #: The lists of its text.
+        self.lists = ListWriter(self)
+        self.textChanged.connect(self.lists.typed)
+
+    def setPlainText(self, text: str) -> None:  # noqa: N802 (Qt API)
+        self.lists.fresh()
+        super().setPlainText(text)
 
     def height_needed(self) -> int:
         """What its lines take, wrapped as they are, with its border."""
@@ -187,6 +196,8 @@ class CellEditor(QPlainTextEdit):
         key, held = event.key(), event.modifiers()
         if key == Qt.Key.Key_Escape:
             self.dropped.emit()
+        elif self.lists.key(event):
+            pass
         elif key in _ENTER and held & (
             Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.ShiftModifier
         ):
@@ -326,6 +337,8 @@ class TableCells:
         self._tab_from: int | None = None
         self.editor: CellEditor | None = None
         self._was = ""
+        # Where its text goes, and whether a list in it stays centered.
+        self._side, self._centers = Qt.AlignmentFlag.AlignLeft, False
 
     # What is selected
 
@@ -955,6 +968,20 @@ class TableCells:
             for row, column in self.each():
                 yield self._document.table_cell(self.table, row, column)
 
+    def number_above(self) -> str | None:
+        """The last number of the nearest cell over the selected one whose
+        text has some; None without one."""
+        if self.table is None:
+            return None
+        row, column = self._cell
+        for above in range(row - 1, -1, -1):
+            cell = self._document.table_cell(self.table, above, column)
+            if cell.hold is None and first_mark(cell.text):
+                last = CadTextList(cell.text).last_number
+                if last is not None:
+                    return last
+        return None
+
     def open(self, typed: str | None = None, mate: QWidget | None = None) -> None:
         """Opens the selected cell: as it is, or with ``typed`` in place of
         what it holds. One not written in yet is only shown, and said.
@@ -995,12 +1022,14 @@ class TableCells:
     def _dress(self, editor: CellEditor, cell: CadTableCell) -> None:
         """The text's side and color, on the drawing's background."""
         option = editor.document().defaultTextOption()
-        side = (
+        self._side = (
             Qt.AlignmentFlag.AlignLeft,
             Qt.AlignmentFlag.AlignHCenter,
             Qt.AlignmentFlag.AlignRight,
         )[(cell.alignment - 1) % 3]
-        option.setAlignment(side)
+        # One that has a list already stays where it is.
+        self._centers = cell.over == "row" or bool(first_mark(cell.text))
+        option.setAlignment(self._side)
         option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
         editor.document().setDefaultTextOption(option)
         self._capitals = cell.height
@@ -1029,6 +1058,8 @@ class TableCells:
         if editor is None:
             return False
         text = editor.toPlainText()
+        if first_mark(text) and says_nothing(text):
+            text = ""  # a list begun, and nothing said
         changed = not editor.isReadOnly() and text != self._was
         self._close()
         if changed and self.table is not None:
@@ -1082,6 +1113,9 @@ class TableCells:
             f" border: {BORDER}px solid rgb{CHOSEN[:3]}; padding: 0px; font-size: {size}px;"
             f"{self._emphasis} }}"
         )
+        # A list's text as far from its mark as the drawing has it.
+        editor.setTabStopDistance(2 * size / CAPITALS)
+        self._from_the_left(editor)
         if style != editor.styleSheet():
             editor.setStyleSheet(style)
             editor.ensurePolished()
@@ -1095,6 +1129,17 @@ class TableCells:
         editor.verticalScrollBar().setValue(0)
 
     # Where the cells are seen
+
+    def _from_the_left(self, editor: CellEditor) -> None:
+        """A list begun in a centered cell goes at the left, as the cell will
+        have it."""
+        listed = bool(first_mark(editor.toPlainText())) and not self._centers
+        left, middle = Qt.AlignmentFlag.AlignLeft, Qt.AlignmentFlag.AlignHCenter
+        side = left if listed and self._side == middle else self._side
+        option = editor.document().defaultTextOption()
+        if option.alignment() != side:
+            option.setAlignment(side)
+            editor.document().setDefaultTextOption(option)
 
     def _corners(self, grid: CadTableGrid, box: CellBox) -> list[XY]:
         """The corners of the cells of ``box``, in logical pixels: along

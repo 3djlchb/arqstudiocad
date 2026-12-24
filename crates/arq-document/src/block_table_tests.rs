@@ -9,6 +9,7 @@ use crate::change::Change;
 use crate::entity::{Color, PlanGeometry};
 use crate::table_edit::{MergeHow, TableEdit};
 use crate::table_format::CellFormat;
+use crate::table_lists::CellList;
 
 fn p(x: f64, y: f64) -> Point2 {
     Point2::new(x, y).unwrap()
@@ -475,6 +476,13 @@ fn a_cell_from_a_block_is_not_written_in() {
     let cell = doc.table_cell(id, 4, 7).unwrap();
     assert_eq!(cell.hold, Some(crate::CellHold::Tied));
     assert_eq!(doc.table_cell(id, 0, 0).unwrap().hold, None);
+    // Nor does it take a list; the headings do.
+    let was = says(&doc, id);
+    let dot = CellList::Mark("•".to_owned());
+    let list = TableEdit::List([1, 0, 4, 7], dot);
+    change(&mut doc, |d| assert!(d.edit_table(id, &list).unwrap()));
+    let now = says(&doc, id);
+    assert!(now[1].contains("•\tcost") && now[4] == was[4], "{now:?}");
     let error = doc.set_table_cells(id, &[(4, 7, "1".to_owned())], false);
     assert!(
         error
