@@ -1,11 +1,11 @@
 """Writing in a table's cells, in the drawing (ADR 0069 D4).
 
-A click in a cell selects it: its frame, the column letters and the row
-numbers show round the table. Typing then replaces what it holds; F2 or a
-double click opens it as it is. The text is written in a widget over the
-cell, which the viewport's zoom and pan take along. The core says where the
-cells are and changes them; the window writes (``write``), one undo step for
-each cell.
+A click in a cell selects it, a drag several, and one on the column letters
+or the row numbers round the table whole columns or rows. Typing then
+replaces what the cell holds; F2 or a double click opens it as it is. The
+text is written in a widget over the cell, which the viewport's zoom and pan
+take along. The core says where the cells are and changes them; the window
+writes (``write``), one undo step for each cell.
 
 :class:`TableCells` holds which cell of which table is selected, for one
 viewport, and :class:`CellEditor` is the widget.
@@ -13,7 +13,8 @@ viewport, and :class:`CellEditor` is the widget.
 
 import math
 from bisect import bisect_left, bisect_right
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from typing import Literal
 
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import (
@@ -32,6 +33,11 @@ from arqstudiocad.i18n import tr
 from arqstudiocad.ui.overlay import RGBA, XY, Label, Overlay, Polygon, Stroke
 
 type Cell = tuple[int, int]
+#: Cells: first row and column, last row and column.
+type CellBox = tuple[int, int, int, int]
+#: Which of a table's names are selected: its rows' numbers, or its columns'
+#: letters.
+type Side = Literal["rows", "columns"]
 #: What the window writes in a table: its id, the texts with their row and
 #: column, and whether a row is added first. Whether it was done.
 type Writer = Callable[[int, Sequence[tuple[int, int, str]], bool], bool]
@@ -73,6 +79,13 @@ def column_name(column: int) -> str:
         column, rest = divmod(column - 1, 26)
         name = chr(ord("A") + rest) + name
     return name
+
+
+def box_name(box: CellBox) -> str:
+    """Cells by their names: ``B3``, or ``B3:C5``."""
+    top, left, bottom, right = box
+    first, last = f"{column_name(left)}{top + 1}", f"{column_name(right)}{bottom + 1}"
+    return first if first == last else f"{first}:{last}"
 
 
 def hold_message(hold: str) -> str:
@@ -120,6 +133,9 @@ class CellEditor(QPlainTextEdit):
         super().__init__(parent)
         self._under = parent
         self.setObjectName("table_cell")
+        #: Where the same text is written too: the keyboard going there ends
+        #: nothing.
+        self.mate: QWidget | None = None
         # Over a window the GPU presents to, only another window shows.
         if parent.testAttribute(Qt.WidgetAttribute.WA_NativeWindow):
             self.setAttribute(Qt.WidgetAttribute.WA_NativeWindow)
@@ -177,6 +193,8 @@ class CellEditor(QPlainTextEdit):
 
     def focusOutEvent(self, event: QFocusEvent) -> None:  # noqa: N802 (Qt API)
         super().focusOutEvent(event)
+        if self.mate is not None and QApplication.focusWidget() is self.mate:
+            return
         # Another program in front, or the text's own menu, end nothing.
         if event.reason() not in (
             Qt.FocusReason.ActiveWindowFocusReason,
@@ -258,6 +276,8 @@ class TableCells:
         #: A cell made from the drawing's blocks was opened (ADR 0069 D9):
         #: its table, row and column.
         self.tied: Callable[[int, int, int], None] = lambda table, row, column: None
+        #: What is selected, or being written, or what it says, changed.
+        self.changed: Callable[[], None] = lambda: None
         #: Moves the view, in logical pixels, to show a cell.
         self.pan: Callable[[float, float], None] = lambda dx, dy: None
         self.table: int | None = None
@@ -265,6 +285,10 @@ class TableCells:
         self._cell: Cell = (0, 0)
         # The other corner of the cells selected, moved by Shift.
         self._other: Cell = (0, 0)
+        # Whether whole rows or columns are selected, by their names.
+        self._whole: Side | None = None
+        # The names the pointer is being dragged over, or None over cells.
+        self._dragging: Side | None = None
         # The column Tab set off from: Enter goes back to it.
         self._tab_from: int | None = None
         self.editor: CellEditor | None = None
@@ -283,15 +307,31 @@ class TableCells:
         return self.editor is not None
 
     @property
-    def cells(self) -> tuple[int, int, int, int] | None:
+    def grid(self) -> CadTableGrid | None:
+        """The table's rows and columns, while a cell is selected."""
+        return self._grid
+
+    @property
+    def whole(self) -> Side | None:
+        """Whether whole rows or columns are selected, by their names."""
+        return self._whole
+
+    @property
+    def cells(self) -> CellBox | None:
         """The cells selected: first row and column, last row and column,
-        with the whole of every merged one."""
+        with the whole of every merged one. Rows and columns selected by
+        their names are no more than those, whatever is merged over them: a
+        title does not take every column with it."""
         grid = self._grid
         if grid is None:
             return None
         (r0, c0), (r1, c1) = self._cell, self._other
         top, bottom = min(r0, r1), max(r0, r1)
         left, right = min(c0, c1), max(c0, c1)
+        if self._whole == "rows":
+            return top, 0, bottom, len(grid.columns) - 2
+        if self._whole == "columns":
+            return 0, left, len(grid.rows) - 2, right
         grew = True
         while grew:
             grew = False
@@ -303,6 +343,44 @@ class TableCells:
                     top, left, bottom, right = wide
                     grew = True
         return top, left, bottom, right
+
+    def each(self) -> Iterator[Cell]:
+        """The cells selected, a merged range's first for it all; not one
+        that goes out of them, over a column selected by its letter."""
+        grid, box = self._grid, self.cells
+        if grid is None or box is None:
+            return
+        top, left, bottom, right = box
+        ranges = {}
+        for t, le, b, ri in grid.merged:
+            for row in range(max(t, top), min(b, bottom) + 1):
+                for column in range(max(le, left), min(ri, right) + 1):
+                    ranges[row, column] = (t, le, b, ri)
+        for row in range(top, bottom + 1):
+            for column in range(left, right + 1):
+                whole = ranges.get((row, column), (row, column, row, column))
+                first = whole[:2] == (row, column)
+                if first and whole[2] <= bottom and whole[3] <= right:
+                    yield row, column
+
+    def _said(self) -> None:
+        """What is selected, or written, changed: it is drawn, and told."""
+        self._widget.update()
+        self.changed()
+
+    def select_box(self, box: CellBox) -> None:
+        """Selects cells of the table there is one selected in, as far as it
+        has them."""
+        grid = self._grid
+        if grid is None:
+            return
+        self.finish()
+        rows, columns = len(grid.rows) - 1, len(grid.columns) - 1
+        top, left, bottom, right = box
+        self._cell = self._first(min(top, rows - 1), min(left, columns - 1))
+        self._other = (min(bottom, rows - 1), min(right, columns - 1))
+        self._whole = self._tab_from = None
+        self._said()
 
     def select(self, table: int, row: int, column: int) -> bool:
         """Selects a cell; False if there is none, or its table's are not
@@ -317,12 +395,12 @@ class TableCells:
         entered = self.table is None
         self.table, self._grid = table, grid
         self._cell = self._other = self._first(row, column)
-        self._tab_from = None
+        self._whole = self._tab_from = None
         if entered:
             self.entered()
         self._widget.setFocus()
         self._widget.setAttribute(Qt.WidgetAttribute.WA_InputMethodEnabled, True)
-        self._widget.update()
+        self._said()
         return True
 
     def leave(self) -> None:
@@ -331,8 +409,9 @@ class TableCells:
         if self.table is None:
             return
         self.table = self._grid = None
+        self._whole = self._dragging = None
         self._widget.setAttribute(Qt.WidgetAttribute.WA_InputMethodEnabled, False)
-        self._widget.update()
+        self._said()
 
     def follow(self) -> None:
         """The drawing changed: the table is where it is now, or left if it
@@ -354,7 +433,7 @@ class TableCells:
         self._cell = self._first(min(self._cell[0], rows - 1), min(self._cell[1], columns - 1))
         self._other = (min(self._other[0], rows - 1), min(self._other[1], columns - 1))
         self.place()
-        self._widget.update()
+        self._said()
 
     def _first(self, row: int, column: int) -> Cell:
         """The cell that speaks for the one at ``row`` and ``column``."""
@@ -390,7 +469,12 @@ class TableCells:
         """A click at ``position``, over the object ``picked``: whether it
         was for the cells. One on a line of the table, within ``reach``
         pixels, is for the table, and one on another object for it. Outside,
-        it leaves the table, and is for nothing else but an object."""
+        it leaves the table, and is for nothing else but an object. One on
+        the rows' numbers or the columns' letters selects them whole."""
+        name = self._name_at(position) if self.available() else None
+        if name is not None:
+            self._pick_name(*name, extend)
+            return True
         found = self._at(position) if self.available() else None
         if found is not None and picked not in (None, found[0]):
             found = None
@@ -403,14 +487,115 @@ class TableCells:
         table, row, column = found
         if extend and self.table == table:
             self.finish()
-            self._other = (row, column)
+            self._other, self._whole = (row, column), None
             self._widget.setFocus()
-            self._widget.update()
+            self._said()
             return True
         return self.select(table, row, column)
 
+    def _pick_name(self, side: Side, index: int, extend: bool) -> None:
+        """Selects a whole row or column, or all from the one selected."""
+        self.finish()
+        here = (index, 0) if side == "rows" else (0, index)
+        if not extend:
+            self._cell = here
+        self._other, self._whole, self._tab_from = here, side, None
+        self._widget.setFocus()
+        self._said()
+
+    def _steps(self, position: QPointF) -> tuple[float, float, float, float] | None:
+        """Where ``position`` is from the table's first corner: along its
+        columns and down its rows, as parts of the whole, and in pixels."""
+        grid = self._grid
+        if grid is None:
+            return None
+        seen = _Seen(self._view, grid, self._widget.devicePixelRatioF())
+        x0, y0 = seen(0.0, 0.0)
+        ax, ay = _plus(seen(grid.columns[-1], 0.0), (-x0, -y0))
+        dx, dy = _plus(seen(0.0, grid.rows[-1]), (-x0, -y0))
+        x, y = position.x() - x0, position.y() - y0
+        size = ax * dy - ay * dx
+        if abs(size) < 1e-9:
+            return None
+        along, down = (x * dy - y * dx) / size, (ax * y - ay * x) / size
+        return along, down, along * math.hypot(ax, ay), down * math.hypot(dx, dy)
+
+    def _slot(self, side: Side, part: float) -> int:
+        """The row or the column at ``part`` of all of them, or the nearest."""
+        assert self._grid is not None
+        edges = self._grid.rows if side == "rows" else self._grid.columns
+        at = bisect_right(edges, part * abs(edges[-1]), key=abs) - 1
+        return min(max(at, 0), len(edges) - 2)
+
+    def _name_at(self, position: QPointF) -> tuple[Side, int] | None:
+        """The row whose number is at ``position``, or the column whose
+        letters are."""
+        steps = self._steps(position)
+        if steps is None:
+            return None
+        along, down, right, below = steps
+        tall, wide = self._strips()
+        if 0 <= along < 1 and -tall <= below < 0:
+            return "columns", self._slot("columns", along)
+        if 0 <= down < 1 and -wide <= right < 0:
+            return "rows", self._slot("rows", down)
+        return None
+
+    # Drags
+
+    def press(self, position: QPointF, picked: int | None) -> bool:
+        """A drag starts at ``position``, over the object ``picked``: whether
+        it is for the cells, which :meth:`drag` then takes."""
+        if not self.available():
+            return False
+        name = self._name_at(position)
+        if name is not None:
+            self._pick_name(*name, extend=False)
+            self._dragging = name[0]
+            return True
+        found = self._at(position)
+        if found is None or picked not in (None, found[0]) or not self.select(*found):
+            return False
+        self._dragging = None
+        return True
+
+    def drag(self, position: QPointF) -> None:
+        """The pointer goes over the cells, or the names, to select: past
+        the table's edge, to the last ones."""
+        steps = self._steps(position)
+        if steps is None:
+            return
+        here = (self._slot("rows", steps[1]), self._slot("columns", steps[0]))
+        if here != self._other:
+            self._other, self._whole = here, self._dragging
+            self._said()
+
+    def menu_at(self, position: QPointF) -> bool:
+        """A right-click at ``position``: whether it is for the table's
+        cells. One out of those selected selects what is there first."""
+        if self.table is None or not self.available():
+            return False
+        name, box = self._name_at(position), self.cells
+        assert box is not None
+        if name is not None:
+            side, index = name
+            first, last = (box[0], box[2]) if side == "rows" else (box[1], box[3])
+            if self._whole != side or not first <= index <= last:
+                self._pick_name(side, index, extend=False)
+            return True
+        found = self._at(position)
+        if found is None or found[0] != self.table:
+            return False
+        table, row, column = found
+        if not (box[0] <= row <= box[2] and box[1] <= column <= box[3]):
+            self.select(table, row, column)
+        return True
+
     def double_click(self, position: QPointF, picked: int | None) -> bool:
-        """A double click: opens the cell there; whether it did."""
+        """A double click: opens the cell there; whether it did. One on a
+        row's number or a column's letters is one more click on it."""
+        if self.available() and self._name_at(position) is not None:
+            return True
         found = self._at(position) if self.available() else None
         if found is None or picked not in (None, found[0]):
             return False
@@ -491,6 +676,8 @@ class TableCells:
         """Shift and an arrow: the cells selected end one further."""
         assert self._grid is not None
         rows, columns = len(self._grid.rows) - 1, len(self._grid.columns) - 1
+        if self._whole is not None and not step[0 if self._whole == "rows" else 1]:
+            return  # across what is whole already
         before, other = self.cells, self._other
         while True:
             row, column = other[0] + step[0], other[1] + step[1]
@@ -500,7 +687,7 @@ class TableCells:
             if self.cells != before:
                 break  # not only across a merged cell, all of it selected
         self._show(self._first(*self._other))
-        self._widget.update()
+        self._said()
 
     def _go(self, how: str | Cell) -> None:
         """To the next cell, as a key says."""
@@ -542,9 +729,9 @@ class TableCells:
             inside = 0 <= next_row < rows and 0 <= next_column < columns
             to = self._first(next_row, next_column) if inside else (row, column)
         self._cell = self._other = to
-        self._tab_from = tab_from
+        self._tab_from, self._whole = tab_from, None
         self._show(to)
-        self._widget.update()
+        self._said()
 
     def _add_row(self) -> bool:
         assert self.table is not None
@@ -553,19 +740,15 @@ class TableCells:
     def clear(self) -> None:
         """Empties the cells selected, in one undo step; what a cell not
         written in yet holds stays, and is said."""
-        box = self.cells
-        if self.table is None or box is None or not self.available():
+        if self.table is None or not self.available():
             return
         texts, held = [], None
-        for row in range(box[0], box[2] + 1):
-            for column in range(box[1], box[3] + 1):
-                if self._first(row, column) != (row, column):
-                    continue
-                cell = self._document.table_cell(self.table, row, column)
-                if cell.hold is not None:
-                    held = held or cell.hold
-                elif cell.text:
-                    texts.append((row, column, ""))
+        for row, column in self.each():
+            cell = self._document.table_cell(self.table, row, column)
+            if cell.hold is not None:
+                held = held or cell.hold
+            elif cell.text:
+                texts.append((row, column, ""))
         if texts:
             self.write(self.table, texts, False)
         if held is not None:
@@ -581,21 +764,38 @@ class TableCells:
         self.open()
         return True
 
-    def open(self, typed: str | None = None) -> None:
-        """Opens the selected cell: as it is, or with ``typed`` in place of
-        what it holds. One not written in yet is only shown, and said."""
-        if self.table is None or self.writing or not self.available():
-            return
-        self._other = self._cell
-        try:
-            cell = self._document.table_cell(self.table, *self._cell)
-            layer = self._document.get_entity(self.table).layer
-        except CadError:
-            return
-        if any(
+    def locked(self) -> bool:
+        """Whether the table is on a locked layer."""
+        if self.table is None:
+            return False
+        layer = self._document.get_entity(self.table).layer
+        return any(
             each.name == layer and each.is_locked
             for each in self._document.get_layers(count_objects=False)
-        ):
+        )
+
+    def from_blocks(self) -> bool:
+        """Whether the table is made from the drawing's blocks."""
+        return self.table is not None and self._document.block_table(self.table) is not None
+
+    def held(self) -> CadTableCell | None:
+        """What the selected cell says, and how; None when none is."""
+        if self.table is None:
+            return None
+        try:
+            return self._document.table_cell(self.table, *self._cell)
+        except CadError:
+            return None
+
+    def open(self, typed: str | None = None, mate: QWidget | None = None) -> None:
+        """Opens the selected cell: as it is, or with ``typed`` in place of
+        what it holds. One not written in yet is only shown, and said.
+        ``mate``: where it is being written from, which keeps the keyboard."""
+        cell = self.held()
+        if cell is None or self.table is None or self.writing or not self.available():
+            return
+        self._other, self._whole = self._cell, None
+        if self.locked():
             self.say(tr("This table is on a locked layer."))
             return
         if cell.hold == "tied" and typed is None:
@@ -615,12 +815,14 @@ class TableCells:
         editor.finished.connect(self._finished)
         editor.dropped.connect(self._dropped)
         editor.textChanged.connect(self.place)
+        editor.textChanged.connect(self.changed)
         self.place()
         editor.show()
         self.place()  # its lines are laid out once it is shown
         editor.raise_()
-        editor.setFocus()
-        self._widget.update()
+        if mate is None:
+            editor.setFocus()
+        self._said()
 
     def _dress(self, editor: CellEditor, cell: CadTableCell) -> None:
         """The text's side and color, on the drawing's background."""
@@ -662,7 +864,7 @@ class TableCells:
             editor.deleteLater()
             if focused:
                 self._widget.setFocus()
-            self._widget.update()
+            self._said()
 
     def _finished(self, how: str | Cell) -> None:
         if self.finish() and how:
@@ -670,6 +872,21 @@ class TableCells:
 
     def _dropped(self) -> None:
         self._close()
+
+    def done(self, how: str | Cell = "") -> None:
+        """Ends the text being written, as a key would: ``"enter"`` goes on
+        to the cell below, ``""`` stays."""
+        self._finished(how)
+        self.focus()
+
+    def drop(self) -> None:
+        """Gives up the text being written."""
+        self._dropped()
+        self.focus()
+
+    def focus(self) -> None:
+        """Gives the cells the keyboard."""
+        self._widget.setFocus()
 
     def place(self) -> None:
         """Puts the editor over its cell, as the view shows it now, and as
@@ -699,7 +916,7 @@ class TableCells:
 
     # Where the cells are seen
 
-    def _corners(self, grid: CadTableGrid, box: tuple[int, int, int, int]) -> list[XY]:
+    def _corners(self, grid: CadTableGrid, box: CellBox) -> list[XY]:
         """The corners of the cells of ``box``, in logical pixels: along
         the first row, then back along the last."""
         top, left, bottom, right = box
@@ -736,6 +953,14 @@ class TableCells:
         if dx or dy:
             self.pan(dx, dy)
 
+    def _strips(self) -> tuple[float, float]:
+        """How high the columns' letters are and how wide the rows' numbers,
+        in pixels."""
+        assert self._grid is not None
+        metrics = QFontMetricsF(self._widget.font())
+        wide = metrics.horizontalAdvance(str(len(self._grid.rows) - 1)) + 8
+        return max(STRIP, metrics.height() + 4), max(STRIP, wide)
+
     def draw(self, out: Overlay) -> None:
         """The column letters and the row numbers round the table, those of
         the cells selected lit, and their frame."""
@@ -745,7 +970,6 @@ class TableCells:
         seen = _Seen(self._view, grid, self._widget.devicePixelRatioF())
         rows, columns = grid.rows, grid.columns
         metrics = QFontMetricsF(self._widget.font())
-        wide = max(STRIP, metrics.horizontalAdvance(str(len(rows) - 1)) + 8)
         across = _unit(seen(0.0, 0.0), seen(columns[-1], 0.0))
         down = _unit(seen(0.0, 0.0), seen(0.0, rows[-1]))
         frame = QRectF(self._widget.rect())
@@ -754,7 +978,7 @@ class TableCells:
             if _light(self._view.background) < 128
             else ((226, 229, 233, 255), (170, 175, 182, 255), (40, 44, 50, 255))
         )
-        tall = max(STRIP, metrics.height() + 4)
+        tall, wide = self._strips()
         for edges, at, away, chosen, name in (
             (columns, lambda v: seen(v, 0.0), _times(down, -tall), (box[1], box[3]), column_name),
             (rows, lambda v: seen(0.0, v), _times(across, -wide), (box[0], box[2]), _row_name),
@@ -883,4 +1107,12 @@ def _inside(a: XY, b: XY, frame: QRectF) -> tuple[float, float] | None:
     return (low, high) if low < high else None
 
 
-__all__ = ["CellEditor", "TableCells", "cell_hold_message", "column_name", "hold_message"]
+__all__ = [
+    "CellBox",
+    "CellEditor",
+    "TableCells",
+    "box_name",
+    "cell_hold_message",
+    "column_name",
+    "hold_message",
+]

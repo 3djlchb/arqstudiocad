@@ -2,15 +2,18 @@
 //! which one is at a point, what it says, and writing in it, its rows made
 //! as high as they then need and its block made again.
 
-use acadrust::entities::table::{CellStateFlags, TableRow};
+use acadrust::entities::table::CellStateFlags;
 use acadrust::entities::{Table, TableCell};
 use acadrust::{CadDocument, EntityType};
 use arq_geometry::Point2;
 
+use crate::block_table::Laid;
+use crate::block_table_live::own_heights;
 use crate::document::Document;
 use crate::entity::{Color, EntityId};
 use crate::error::{DocumentError, DocumentResult};
-use crate::table_block::{TableHold, flows_up, look, row_needs, undrawable};
+use crate::table_block::{TableHold, fit_rows, flows_up, look, row_needs, undrawable};
+use crate::table_edit::put_rows;
 use crate::table_made::MOST_CELLS;
 use crate::table_scale::{row_style_id, style_of};
 use crate::tables::Frame;
@@ -165,19 +168,6 @@ pub(crate) fn write_cell(cell: &mut TableCell, text: &str) {
     cell.geometries.clear();
 }
 
-/// The heights the texts of each row alone need, and which rows were just
-/// that high.
-fn snug_rows(cad: &CadDocument, table: &Table) -> Vec<bool> {
-    let alone = needs_alone(table.rows.len(), &row_needs(cad, table));
-    let same = |have: f64, need: f64| (have - need).abs() <= 1e-6 * need;
-    table
-        .rows
-        .iter()
-        .zip(alone)
-        .map(|(row, need)| need > 0.0 && same(row.height, need))
-        .collect()
-}
-
 /// The most the cells of one row alone need, for each row; 0 for one with
 /// none.
 pub(crate) fn needs_alone(rows: usize, needs: &[(usize, usize, f64)]) -> Vec<f64> {
@@ -190,32 +180,41 @@ pub(crate) fn needs_alone(rows: usize, needs: &[(usize, usize, f64)]) -> Vec<f64
     alone
 }
 
-/// Adds a row after the last one of `table`, empty and like it, or like a
-/// data row after a title or a header.
-fn add_last_row(cad: &CadDocument, table: &mut Table, snug: &mut Vec<bool>) {
-    let last = table.rows.len() - 1;
-    let kind = row_style_id(style_of(cad, table), table, last);
-    let labels = matches!(kind, 1 | 2);
-    let from = table.rows[last].clone();
-    table.insert_row(last + 1);
-    let mut row = TableRow::new(from.cells.len());
-    row.height = from.height;
-    if labels {
-        row.style_id = 3;
-    } else {
-        row.style = from.style;
-        row.style_id = from.style_id;
-        for (cell, like) in row.cells.iter_mut().zip(from.cells) {
-            cell.style = like.style;
-            cell.style_id = like.style_id;
-        }
-    }
-    table.rows[last + 1] = row;
-    snug.push(labels || snug[last]);
+/// The height each row of `table` has when nobody gave it one, laid as
+/// `laid` says if it is made from the blocks; 0 for one with none.
+fn heights(cad: &CadDocument, table: &Table, laid: Option<&Laid>) -> Vec<f64> {
+    laid.map_or_else(
+        || needs_alone(table.rows.len(), &row_needs(cad, table)),
+        |laid| own_heights(cad, table, laid),
+    )
 }
 
 impl Document {
-    fn table_of_cells(&self, id: EntityId) -> DocumentResult<&Table> {
+    /// Which rows of `table` are as high as what they hold needs, and so
+    /// follow it.
+    pub(crate) fn free_rows(&self, table: &Table, laid: Option<&Laid>) -> Vec<bool> {
+        let same = |have: f64, need: f64| (have - need).abs() <= 1e-6 * need;
+        table
+            .rows
+            .iter()
+            .zip(heights(self.cad(), table, laid))
+            .map(|(row, need)| need > 0.0 && same(row.height, need))
+            .collect()
+    }
+
+    /// Makes the `free` rows of `table` as high as what they hold needs, and
+    /// raises the others where they are lower.
+    pub(crate) fn settle_rows(&self, table: &mut Table, laid: Option<&Laid>, free: &[bool]) {
+        let heights = heights(self.cad(), table, laid);
+        for ((row, free), need) in table.rows.iter_mut().zip(free).zip(heights) {
+            if *free && need > 0.0 {
+                row.height = need;
+            }
+        }
+        fit_rows(self.cad(), table);
+    }
+
+    pub(crate) fn table_of_cells(&self, id: EntityId) -> DocumentResult<&Table> {
         match self.cad().get_entity(handle(id)) {
             Some(EntityType::Table(table)) => Ok(table),
             Some(e) => Err(DocumentError::NotEditable {
@@ -337,12 +336,20 @@ impl Document {
             )));
         }
         let mut table = self.table_of_cells(id)?.clone();
-        let mut snug = snug_rows(self.cad(), &table);
+        let mut laid = self.laid_now(id);
+        let mut free = self.free_rows(&table, laid.as_ref());
         if add_row {
             if (table.rows.len() + 1).saturating_mul(table.columns.len()) > MOST_CELLS {
                 return Err(refused(format!("a table has at most {MOST_CELLS} cells")));
             }
-            add_last_row(self.cad(), &mut table, &mut snug);
+            let last = table.rows.len() - 1;
+            let kind = row_style_id(style_of(self.cad(), &table), &table, last);
+            let like = (!matches!(kind, 1 | 2)).then_some(last);
+            put_rows(&mut table, last + 1, 1, like);
+            free.push(like.is_none_or(|row| free[row]));
+            if let Some(laid) = &mut laid {
+                laid.rows.push(String::new());
+            }
         }
         let mut changed = add_row;
         for (row, column, text) in texts {
@@ -366,21 +373,8 @@ impl Document {
         if !changed {
             return Ok(false);
         }
-        let needs = row_needs(self.cad(), &table);
-        let alone = needs_alone(table.rows.len(), &needs);
-        for ((row, snug), need) in table.rows.iter_mut().zip(&snug).zip(alone) {
-            if *snug && need > 0.0 {
-                row.height = need;
-            }
-        }
-        crate::table_block::raise_rows(&mut table, needs);
-        table.common.raw_record = None;
-        if let Some(EntityType::Table(own)) = self.cad_mut().get_entity_mut(handle(id)) {
-            **own = table;
-        }
-        self.note_block_table(id, 1.0, add_row);
-        self.write_table_block(handle(id))?;
-        self.sync_entity(id);
+        self.settle_rows(&mut table, laid.as_ref(), &free);
+        self.put_table(id, table, laid.as_ref().filter(|_| add_row))?;
         Ok(true)
     }
 }

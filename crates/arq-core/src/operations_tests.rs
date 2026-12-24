@@ -3789,3 +3789,44 @@ fn cells_written_together_are_one_undo_step() {
     cad.redo().unwrap();
     assert_eq!(says(&cad), written);
 }
+
+#[test]
+fn a_table_edited_is_one_undo_step() {
+    let mut cad = CadDocument::new();
+    let spec = TableSpec {
+        insertion: p(0.0, 0.0),
+        columns: 2,
+        column_width: 50.0,
+        data_rows: 1,
+        row_lines: 1,
+        style: None,
+        row_kinds: None,
+        texts: Vec::new(),
+    };
+    let (id, _) = cad.add_table(&spec).unwrap();
+    let rows = |cad: &CadDocument| cad.document().table_grid(id).unwrap().rows.len() - 1;
+    let add = TableEdit::InsertRows {
+        row: 2,
+        count: 3,
+        after: true,
+    };
+    let changes = cad.edit_table(id, &add).unwrap();
+    assert_eq!(changes.modified(), [id]);
+    assert_eq!((rows(&cad), cad.undo_name()), (6, Some("TABLEDIT")));
+    cad.undo().unwrap();
+    assert_eq!(rows(&cad), 3);
+    cad.redo().unwrap();
+    assert_eq!(rows(&cad), 6);
+
+    // Nothing to do, or refused: no step.
+    cad.undo().unwrap();
+    let done = cad.undo_name().map(str::to_owned);
+    cad.edit_table(id, &TableEdit::Unmerge([1, 0, 2, 1]))
+        .unwrap();
+    assert!(cad.edit_table(id, &TableEdit::RemoveRows(0, 2)).is_err());
+    let layer = cad.document().current_layer().id();
+    assert_eq!(cad.undo_name(), done.as_deref());
+    cad.set_layer_locked(layer, true).unwrap();
+    assert!(cad.edit_table(id, &add).is_err());
+    assert_eq!(rows(&cad), 3);
+}

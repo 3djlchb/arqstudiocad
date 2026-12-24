@@ -67,10 +67,19 @@ pub(crate) struct Look {
     text_style: Option<Handle>,
     pub(crate) height: f64,
     fill: Option<Color>,
-    left: f64,
-    right: f64,
+    pub(crate) left: f64,
+    pub(crate) right: f64,
     pub(crate) top: f64,
     pub(crate) bottom: f64,
+}
+
+impl Look {
+    /// How wide its text style makes the letters.
+    pub(crate) fn width_factor(&self, cad: &CadDocument) -> f64 {
+        self.text_style
+            .and_then(|h| cad.text_styles.iter().find(|s| s.handle == h))
+            .map_or(1.0, |s| s.width_factor)
+    }
 }
 
 /// A table read to be drawn.
@@ -630,8 +639,16 @@ pub(crate) fn flows_up(cad: &CadDocument, table: &Table) -> bool {
 
 /// How the cell at `row` and `column` looks.
 pub(crate) fn look(cad: &CadDocument, table: &Table, row: usize, column: usize) -> Look {
+    looks(cad, table)(row, column)
+}
+
+/// How each cell looks, by its row and column.
+pub(crate) fn looks<'a>(
+    cad: &'a CadDocument,
+    table: &'a Table,
+) -> impl Fn(usize, usize) -> Look + 'a {
     let sheet = Sheet::of(cad, table);
-    sheet.look(row, column, &sheet.cell(row, column))
+    move |row, column| sheet.look(row, column, &sheet.cell(row, column))
 }
 
 /// How high each cell's text and margins need its rows to be, from the first
@@ -650,10 +667,7 @@ pub(crate) fn row_needs(cad: &CadDocument, table: &Table) -> Vec<(usize, usize, 
                 (sheet.merged[i].bottom_row, sheet.merged[i].right_col)
             });
             let width: f64 = table.columns[column..=right].iter().map(|c| c.width).sum();
-            let factor = look
-                .text_style
-                .and_then(|h| cad.text_styles.iter().find(|s| s.handle == h))
-                .map_or(1.0, |s| s.width_factor);
+            let factor = look.width_factor(cad);
             let lines = crate::text_layout::mtext_lines(
                 cell.text_value(),
                 look.height,

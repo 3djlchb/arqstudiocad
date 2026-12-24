@@ -74,6 +74,8 @@ from arqstudiocad.workspaces import (
     CONTROL_PREFIX,
     MENU_PREFIX,
     PANEL_PREFIX,
+    TABLE_EDITOR,
+    TABLE_TOOL_PREFIX,
     Arrangement,
     Discipline,
     DropDown,
@@ -880,7 +882,7 @@ class RibbonGroupWidget(QFrame):
                 button = self._panel_button(spec, panel_factory, actions, name in group.large)
             else:
                 button = self._button(name, group.dropdown(name), actions, name in group.large)
-                if dragged is not None and not name.startswith(MENU_PREFIX):
+                if dragged is not None and not name.startswith((MENU_PREFIX, TABLE_TOOL_PREFIX)):
                     CommandDrag(button, self._command_shown(button, name), dragged)
                 own = group.button_title(name)
                 if own is not None:
@@ -994,10 +996,10 @@ class RibbonGroupWidget(QFrame):
             self._remember(button, dropdown, actions)
         if name.startswith(MENU_PREFIX):
             button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-            # It shows its first item's icon, following the theme.
-            first = actions[dropdown.items[0]]
-            button.setIcon(first.icon())
-            first.changed.connect(lambda: button.setIcon(first.icon()))
+            # Its icon follows the theme with the action it is taken from.
+            shown = actions[dropdown.icon or dropdown.items[0]]
+            button.setIcon(shown.icon())
+            shown.changed.connect(lambda: button.setIcon(shown.icon()))
             self._titled.append((button, dropdown))
         else:
             button.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
@@ -1178,6 +1180,8 @@ class Ribbon(QTabWidget):
         #: The tabs as shown, in the user's order.
         self.tabs: tuple[RibbonTab, ...] = ()
         self._context: str | None = None
+        #: The tab in front before the Table Editor's.
+        self._before_table = ""
         self._folded = False
         self.tabBar().tabBarDoubleClicked.connect(self._on_double_click)
         self.currentChanged.connect(self._fill_current)
@@ -1283,16 +1287,26 @@ class Ribbon(QTabWidget):
 
     def set_context(self, context: str | None) -> None:
         """Shows the contextual tabs of ``context`` only, and brings the
-        first of them forward when it starts; leaving it, the first tab."""
-        self._context = context
+        first of them forward when it starts; leaving it, the first tab.
+        The Table Editor's gives way to the tab it came after, for a table
+        is entered and left often (ADR 0069 D5)."""
+        left, self._context = self._context, context
         current = self.tabs[self.currentIndex()] if self.count() else None
+        names = [tab.name for tab in self.tabs]
+        if context == TABLE_EDITOR != left and current is not None:
+            self._before_table = current.name
         entering = None
         for index, tab in enumerate(self.tabs):
             shown = tab.context is None or tab.context == context
             self.setTabVisible(index, shown)
             if tab.context is not None and shown and entering is None:
                 entering = index
-        if entering is not None and current is not None and current.context != context:
+        if left == TABLE_EDITOR != context:
+            if current is not None and current.context == TABLE_EDITOR:
+                before = self._before_table
+                back = names.index(before) if before in names else 0
+                self.setCurrentIndex(back if self.isTabVisible(back) else 0)
+        elif entering is not None and current is not None and current.context != context:
             self.setCurrentIndex(entering)
         elif current is not None and current.context not in (None, context):
             self.setCurrentIndex(0)

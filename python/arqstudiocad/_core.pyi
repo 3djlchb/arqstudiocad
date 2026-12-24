@@ -1050,6 +1050,46 @@ class CadDocument:
         texts: Sequence[tuple[int, int, str]],
         add_row: bool = False,
     ) -> CadChangeSet: ...
+    def insert_table_rows(
+        self, entity_id: int, row: int, count: int = 1, below: bool = True
+    ) -> CadChangeSet: ...
+    def insert_table_columns(
+        self, entity_id: int, column: int, count: int = 1, right: bool = True
+    ) -> CadChangeSet: ...
+    def delete_table_rows(self, entity_id: int, first: int, last: int) -> CadChangeSet: ...
+    def delete_table_columns(self, entity_id: int, first: int, last: int) -> CadChangeSet: ...
+    def set_table_sizes(
+        self,
+        entity_id: int,
+        columns: Sequence[tuple[int, float]] = ...,
+        rows: Sequence[tuple[int, float]] = ...,
+    ) -> CadChangeSet: ...
+    def even_table(
+        self, entity_id: int, cells: tuple[int, int, int, int], rows: bool = False
+    ) -> CadChangeSet: ...
+    def fit_table(
+        self,
+        entity_id: int,
+        cells: tuple[int, int, int, int],
+        columns: bool = True,
+        rows: bool = True,
+    ) -> CadChangeSet: ...
+    def merge_table_cells(
+        self,
+        entity_id: int,
+        cells: tuple[int, int, int, int],
+        how: Literal["all", "rows", "columns"] = "all",
+    ) -> CadChangeSet: ...
+    def unmerge_table_cells(
+        self, entity_id: int, cells: tuple[int, int, int, int]
+    ) -> CadChangeSet: ...
+    def align_table_cells(
+        self,
+        entity_id: int,
+        cells: tuple[int, int, int, int],
+        across: Literal["left", "center", "right"] | None = None,
+        up: Literal["top", "middle", "bottom"] | None = None,
+    ) -> CadChangeSet: ...
     def table_sample(
         self,
         columns: int,
