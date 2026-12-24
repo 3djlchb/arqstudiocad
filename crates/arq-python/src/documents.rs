@@ -31,6 +31,7 @@ use crate::block_tables::CadBlockTable;
 use crate::changes::{CadChangeSet, CadGroup};
 use crate::errors::IntoPy;
 use crate::grid_snap::CadGridSnap;
+use crate::hatching::{PyPattern, pattern_to_py};
 use crate::info::{
     CadBlockData, CadBlockInfo, CadCurrency, CadDimension, CadEntityInfo, CadLayerInfo,
     CadSolidMeasures, CadTableCell, CadTableGrid, CadValueList,
@@ -2261,6 +2262,23 @@ impl CadDocument {
     /// case; their sub-styles (`Parent$n`) are not listed.
     fn dimension_styles(&self) -> PyResult<Vec<String>> {
         self.read(|cad| cad.document().dimension_styles())
+    }
+
+    /// The patterns of the drawing's hatches (ADR 0070 D1), at scale 1 and
+    /// angle 0, each with how many hatches have it.
+    fn hatch_patterns(&self) -> PyResult<Vec<(PyPattern, usize)>> {
+        self.read(|cad| {
+            cad.document()
+                .hatch_patterns()
+                .into_iter()
+                .map(|p| (pattern_to_py(p.definition), p.uses))
+                .collect()
+        })
+    }
+
+    /// Whether the drawing takes metric patterns and linetypes (MEASUREMENT).
+    fn is_metric(&self) -> PyResult<bool> {
+        self.read(|cad| cad.document().is_metric())
     }
 
     /// Each dimension style as the Dimension Style Manager lists it (ADR

@@ -59,6 +59,20 @@ fn what_is_wrong_is_told_and_its_pattern_left_out() {
 }
 
 #[test]
+fn the_comments_of_a_pattern_stay_with_it() {
+    let text = "*ONE, First\n;By Somebody\n;%TYPE=MODEL\n0, 0, 0, 0, 1\n\n*TWO\n0, 0, 0, 0, 2\n";
+    let read = parse_pattern_file(text).patterns;
+    assert_eq!(read[0].comments, ["By Somebody", "%TYPE=MODEL"]);
+    assert_eq!(pattern_file_text(&read), text);
+    // Those of the file, of a line and of what comes next are not its own.
+    let read = parse_pattern_file(
+        "; file\n*A\n;\n ; mine \n0,0,0,0,1 ; whole\n; --- next group\n*B\n0,0,0,0,1\n",
+    );
+    assert_eq!(read.patterns[0].comments, ["mine"]);
+    assert!(read.patterns[1].comments.is_empty());
+}
+
+#[test]
 fn solid_is_not_a_pattern() {
     let file = parse_pattern_file("*Solid, Solid fill\n45,0,0,0,.125\n*A\n0,0,0,0,1\n");
     assert_eq!(file.problems, []);

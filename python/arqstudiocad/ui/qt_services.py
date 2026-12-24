@@ -75,6 +75,7 @@ class QtUiServices:
         palettes: Callable[[str], bool] | None = None,
         start_page: Callable[[], bool] | None = None,
         table_cell: Callable[[CadDocument, int, int, int], None] | None = None,
+        hatch_patterns: Callable[[], bool] | None = None,
     ) -> None:
         self._parent = parent
         self._views = views
@@ -85,6 +86,7 @@ class QtUiServices:
         self._palettes = palettes
         self._start_page = start_page
         self._table_cell = table_cell
+        self._hatch_patterns = hatch_patterns
         self._settings = settings
         self.last_folder = ""
 
@@ -426,6 +428,9 @@ class QtUiServices:
     ) -> bool:
         text_styles_dialog.TextStylesDialog(document, report, self._parent).exec()
         return True
+
+    def show_hatch_patterns(self) -> bool:
+        return self._hatch_patterns is not None and self._hatch_patterns()
 
     def show_dimension_styles(
         self, document: CadDocument, report: Callable[[CadChangeSet], object]

@@ -305,6 +305,10 @@ class FakeUi:
         self.asked.append("dimension styles")
         return True
 
+    def show_hatch_patterns(self) -> bool:
+        self.asked.append("hatch patterns")
+        return True
+
     def show_options(self) -> bool:
         self.asked.append("options")
         return True
@@ -881,6 +885,16 @@ def test_linetype_opens_the_manager_for_the_active_document() -> None:
     h = harness(ui)
     h.run("NEW", "LT")
     assert ui.asked == ["linetype manager"] and h.of(CommandCancelled) == []
+
+
+def test_hatchpatterns_opens_the_manager_with_or_without_a_drawing() -> None:
+    ui = FakeUi()
+    h = harness(ui)
+    h.run("HATCHPATTERNS", "HPT")
+    assert ui.asked == ["hatch patterns"] * 2 and h.of(CommandCancelled) == []
+    h = harness()
+    h.run("HATCHPATTERNS")
+    assert h.of(CommandCancelled)[-1].name == "HATCHPATTERNS"
 
 
 def test_layer_without_a_panel_or_a_drawing() -> None:

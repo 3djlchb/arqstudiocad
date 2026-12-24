@@ -27,7 +27,15 @@ from itertools import pairwise
 from pathlib import Path
 from typing import NamedTuple
 
-from arqstudiocad.hatch_patterns import HatchPattern, PatternLine, patterns_text, tiled
+from arqstudiocad.hatch_patterns import (
+    DRAFTING,
+    MILLIMETRES,
+    MODEL,
+    HatchPattern,
+    PatternLine,
+    patterns_text,
+    tiled,
+)
 from arqstudiocad.paths import patterns_dir
 from arqstudiocad.product import APP_NAME
 
@@ -35,6 +43,7 @@ HEADER = f"""\
 ; Hatch patterns by {APP_NAME}, in millimetres. All of them are our own
 ; drawings, made by tools/make_patterns.py: change them there, not here.
 ; SPDX-License-Identifier: GPL-3.0-or-later
+;{MILLIMETRES}
 
 """
 
@@ -1010,7 +1019,11 @@ def pattern_text() -> str:
     """The whole file."""
     text = HEADER
     for title, group in GROUPS:
-        patterns = [HatchPattern(name, about, tuple(lines)) for name, about, lines in group()]
+        sizes = (DRAFTING if title.endswith("sizes on paper") else MODEL,)
+        patterns = [
+            HatchPattern(name, about, tuple(lines), comments=sizes)
+            for name, about, lines in group()
+        ]
         text += f"; --- {title}\n\n{patterns_text(patterns)}\n"
     return text.rstrip("\n") + "\n"
 

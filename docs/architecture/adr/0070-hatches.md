@@ -214,6 +214,33 @@ default; the boundary keeps the snaps it has today.
   the area the strokes fill, not by the distance between lines.
 - **Not checked yet:** the file loaded in AutoCAD and in ProgeCAD.
 
+## As built: delivery 2
+
+In two: 2a the manager, 2b the two ways of making a pattern. 2a, from the
+mockup approved on 2026-12-24:
+
+- **`HATCHPATTERNS`,** in the Format menu; it opens without a drawing too.
+  Its icon in the ribbon comes with the Hatch tab (delivery 4). New, Modify
+  and Hatch with this one are there, not yet enabled.
+- **Names:** ours stay with their own names. The search also finds the one
+  that looks like AutoCAD's by AutoCAD's name (`EARTH` finds `GROUND`) and
+  says so on its picture. What each is, is shown in the interface's language.
+- **The user's file** is `hatch_patterns.pat`, beside the custom palettes, in
+  millimetres. Every change is written at once and Undo takes it back. It is
+  read each time the manager opens, since another window may have written it.
+  A file with something wrong is kept aside before it is written again.
+- **A `.pat` file's comments under a name** go with the pattern: who drew it
+  (`;By`), and whether its sizes are real or on paper (`;%TYPE=MODEL` and
+  `;%TYPE=DRAFTING`, as Revit has them). A copy of one of John Hyslop's says
+  which it comes from and its licence, in the user's file and in one exported.
+- **The drawing's patterns** are read from its hatches, whose lines DWG keeps
+  already turned, scaled and moved: that is undone. An imperial drawing's
+  become millimetres.
+- **Import** asks whether the file is in millimetres or in inches, and
+  believes `;%UNITS=INCH`. A name already taken enters as the next free one.
+- **Not checked yet:** a file exported from here opened in AutoCAD and in
+  ProgeCAD.
+
 1. **The patterns and the generator:** the `.pat` reader and writer, the
    bundled file, the generator in `arq-geometry`.
 2. **The manager** and its dialog to make patterns (D2), from the approved

@@ -7,8 +7,11 @@ import sys
 LATER = (
     "arqstudiocad.ui.custom_lists_page",
     "arqstudiocad.ui.drafting_settings_dialog",
+    "arqstudiocad.ui.hatch_patterns_dialog",
     "arqstudiocad.ui.interface_settings_dialog",
+    "arqstudiocad.hatch_patterns",
     "arqstudiocad.list_drafts",
+    "arqstudiocad.pattern_library",
     "arqstudiocad.value_library",
     "arqstudiocad.value_list_files",
 )
