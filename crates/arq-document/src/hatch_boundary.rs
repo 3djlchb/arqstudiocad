@@ -1,0 +1,533 @@
+//! The boundary of a hatch of the drawing (ADR 0070 D5): read as the areas
+//! it fills, given others, split into a hatch for each, made again as
+//! objects; and EXPLODE, which turns its pattern into lines and points.
+//!
+//! A loop that stays is written as the file had it, with its ellipses and
+//! splines, and not by the chords it is worked with.
+
+use std::f64::consts::TAU;
+use std::sync::Arc as Shared;
+
+use acadrust::EntityType;
+use acadrust::entities::{BoundaryEdge, BoundaryPath, BoundaryPathFlags, Hatch, HatchStyleType};
+use acadrust::types::{Handle, Vector3};
+use arq_geometry::{Arc, Geometry2, Islands, Line, PatternStroke, Point2, Tolerance};
+use arq_kernel::{Body, ProfilePiece};
+
+use crate::boundary::BoundaryKind;
+use crate::document::Document;
+use crate::drawing::{Shape, boundary_parts};
+use crate::entity::{EntityId, PolylineStyle};
+use crate::error::{DocumentError, DocumentResult};
+use crate::hatch_areas::{
+    AreaLoop, FoundArea, LoopKind, TURN, box_of, distinct_areas, enclosed, grouped, holds,
+    inner_point, segments,
+};
+use crate::hatch_changed::refused;
+use crate::hatch_made::{joined, path_of, pixel_of, vector};
+use crate::hatch_shapes::{islands_of, loops_of};
+use crate::ocs::{PlanNormal, plan_normal};
+use crate::translate::handle;
+
+/// The most lines and points a hatch is exploded into.
+const MOST_STROKES: usize = 100_000;
+
+/// What the boundary of a hatch is, in the plan of the drawing.
+struct Outline {
+    normal: PlanNormal,
+    height: f64,
+    /// What it fills.
+    areas: Vec<FoundArea>,
+    /// The loops its style passes over.
+    hidden: Vec<AreaLoop>,
+}
+
+impl Document {
+    /// The areas hatch `id` fills, to change them with
+    /// [`Self::change_hatch_area`]; none when it is no hatch, or not in the
+    /// plan.
+    pub fn areas_of_hatch(&self, id: EntityId) -> Vec<FoundArea> {
+        self.hatch(id)
+            .and_then(|hatch| self.outline(hatch))
+            .map(|outline| outline.areas)
+            .unwrap_or_default()
+    }
+
+    /// Makes hatch `id` fill `areas`, all else as it is; whether that
+    /// changed it. The loops it had among them stay as they were. It no
+    /// longer follows the objects it was made from, if it did.
+    pub fn change_hatch_area(&mut self, id: EntityId, areas: &[FoundArea]) -> DocumentResult<bool> {
+        let before = self.hatch(id).ok_or(DocumentError::EntityNotFound(id))?;
+        let now = self.outline(before).ok_or_else(not_in_plan)?;
+        let areas = distinct_areas(areas.to_vec());
+        if areas.is_empty() {
+            return Err(refused("a hatch needs an area to fill"));
+        }
+        if areas
+            .iter()
+            .any(|a| (a.height - now.height).abs() > Tolerance::DEFAULT.linear())
+        {
+            return Err(refused("the area is at another height than the hatch"));
+        }
+        let all: Vec<&FoundArea> = areas.iter().collect();
+        let loops = joined(&all);
+        let mut hatch = before.clone();
+        let nested = |a: &&FoundArea| areas.iter().any(|b| !std::ptr::eq(*a, b) && a.is_within(b));
+        if hatch.style == HatchStyleType::Outer && all.iter().any(nested) {
+            // The outermost only would leave empty the one inside.
+            hatch.style = HatchStyleType::Normal;
+        }
+        // What the style passes over stays while all that is around it does.
+        let there = |one: &AreaLoop| loops.iter().any(|other| other.is_same(one));
+        let read = || now.areas.iter().flat_map(|a| &a.loops);
+        let hidden = now.hidden.iter().filter(|h| {
+            hatch.style == before.style
+                && read().all(|one| !holds(&one.vertices, h.vertices[0].0) || there(one))
+        });
+        hatch.paths = loops
+            .iter()
+            .copied()
+            .chain(hidden)
+            .map(|one| match &one.kept {
+                Some(path) => BoundaryPath::clone(path),
+                None => path_of(&one.seen_from(now.normal)),
+            })
+            .collect();
+        let same = hatch.paths.len() == before.paths.len()
+            && hatch.paths.iter().all(|path| before.paths.contains(path));
+        if same {
+            return Ok(false);
+        }
+        hatch.seed_points = areas
+            .iter()
+            .map(|a| vector(mapped(now.normal, a.seed)))
+            .collect();
+        hatch.pixel_size = pixel_of(&all);
+        // Its objects are no longer those of its boundary.
+        hatch.is_associative = false;
+        let mut objects: Vec<Handle> = Vec::new();
+        for path in &mut hatch.paths {
+            path.boundary_handles.clear();
+        }
+        for path in &before.paths {
+            objects.extend(&path.boundary_handles);
+        }
+        hatch.common.raw_record = None;
+        let own = handle(id);
+        let cad = self.cad_mut();
+        for object in objects {
+            let names = cad
+                .get_entity(object)
+                .is_some_and(|e| e.common().reactors.contains(&own));
+            if names && let Some(entity) = cad.get_entity_mut(object) {
+                entity.common_mut().reactors.retain(|h| *h != own);
+            }
+        }
+        *cad.get_entity_mut(own).expect("read above") = EntityType::Hatch(Box::new(hatch));
+        self.sync_entity(id);
+        Ok(true)
+    }
+
+    /// Splits hatch `id` into one for each of the areas it fills, all alike:
+    /// it keeps the first. The new ones; none when it fills only one.
+    pub fn separate_hatch(&mut self, id: EntityId) -> DocumentResult<Vec<EntityId>> {
+        let hatch = self.hatch(id).ok_or(DocumentError::EntityNotFound(id))?;
+        let whole = EntityType::Hatch(Box::new(hatch.clone()));
+        let areas = self.outline(hatch).ok_or_else(not_in_plan)?.areas;
+        let Some((first, others)) = areas.split_first() else {
+            return Ok(Vec::new());
+        };
+        let mut made = Vec::with_capacity(others.len());
+        for area in others {
+            let copy = self.add_copy(whole.clone(), Handle::NULL)?;
+            self.change_hatch_area(copy, std::slice::from_ref(area))?;
+            made.push(copy);
+        }
+        if !made.is_empty() {
+            self.change_hatch_area(id, std::slice::from_ref(first))?;
+        }
+        Ok(made)
+    }
+
+    /// The boundary of hatch `id` as objects of the current layer: a `kind`
+    /// for each loop, but those around texts. An ellipse is an ellipse, and
+    /// a loop with a piece of one or a spline, its curves one by one; none
+    /// of them can be a region yet.
+    pub fn make_hatch_boundary(
+        &mut self,
+        id: EntityId,
+        kind: BoundaryKind,
+    ) -> DocumentResult<Vec<EntityId>> {
+        let hatch = self.hatch(id).ok_or(DocumentError::EntityNotFound(id))?;
+        let normal = normal_of(hatch).ok_or_else(not_in_plan)?;
+        let height = height_of(hatch, normal);
+        let layer = self.current_layer_uncounted().name().to_owned();
+        let read: Vec<_> = hatch
+            .paths
+            .iter()
+            .zip(boundary_parts(hatch, normal))
+            .filter(|(path, _)| path.flags.bits() & BoundaryPathFlags::TEXTBOX.bits() == 0)
+            .map(|(path, parts)| {
+                let curves = self.curves(&parts);
+                let loops = loops_in(path, &curves, normal);
+                (curves, loops)
+            })
+            .collect();
+        let mut made = Vec::new();
+        for (curves, loops) in read {
+            let exact = !curves
+                .iter()
+                .any(|c| matches!(c, Geometry2::Ellipse(_) | Geometry2::Spline(_)));
+            match kind {
+                BoundaryKind::Region if !exact => {
+                    return Err(refused(
+                        "a boundary with ellipses or splines cannot be a region yet",
+                    ));
+                }
+                BoundaryKind::Region => {
+                    for one in loops {
+                        let body = Body::region(&pieces(&one.vertices), height)
+                            .map_err(|e| refused(&e.to_string()))?;
+                        made.push(self.add_region_on(&body, &layer)?);
+                    }
+                }
+                BoundaryKind::Polyline if exact => {
+                    for one in loops {
+                        let style = PolylineStyle {
+                            elevation: height,
+                            ..PolylineStyle::default()
+                        };
+                        made.push(self.add_polyline_with(&one.vertices, true, style)?);
+                    }
+                }
+                BoundaryKind::Polyline => {
+                    for curve in curves {
+                        made.push(self.add_curve(&curve, height)?);
+                    }
+                }
+            }
+        }
+        if made.is_empty() {
+            return Err(refused("the hatch has no boundary"));
+        }
+        Ok(made)
+    }
+
+    /// EXPLODE: the lines and points of hatch `id`'s pattern in its place,
+    /// on its layer and with its color, linetype, lineweight and
+    /// transparency. What a solid or a gradient fills has none, and it is
+    /// refused.
+    pub fn explode_hatch(&mut self, id: EntityId) -> DocumentResult<Vec<EntityId>> {
+        let hatch = self.hatch(id).ok_or(DocumentError::EntityNotFound(id))?;
+        let normal = normal_of(hatch).ok_or_else(not_in_plan)?;
+        let height = height_of(hatch, normal);
+        let mut common = hatch.common.clone();
+        common.extended_data = acadrust::xdata::ExtendedData::default();
+        let drawn = self.styled_drawing(&EntityType::Hatch(Box::new(hatch.clone())));
+        let pattern = drawn.iter().find_map(|item| match &item.shape {
+            Shape::Pattern(pattern) => Some(pattern),
+            _ => None,
+        });
+        let pattern = pattern.ok_or_else(|| refused("the hatch has no lines to explode into"))?;
+        let strokes = pattern
+            .area
+            .strokes(&pattern.lines, None, MOST_STROKES)
+            .ok_or_else(|| refused("the pattern has too many lines to explode"))?;
+        if strokes.is_empty() {
+            return Err(refused("the hatch has no lines to explode into"));
+        }
+        let at = |p: Point2| Vector3::new(p.x(), p.y(), height);
+        let mut made = Vec::with_capacity(strokes.len());
+        for stroke in strokes {
+            let mut part = match stroke {
+                PatternStroke::Dash(a, b) => {
+                    EntityType::Line(acadrust::entities::Line::from_points(at(a), at(b)))
+                }
+                PatternStroke::Dot(p) => {
+                    let mut point = acadrust::entities::Point::new();
+                    point.location = at(p);
+                    EntityType::Point(point)
+                }
+            };
+            *part.common_mut() = common.clone();
+            made.push(self.add_copy(part, Handle::NULL)?);
+        }
+        self.delete_entity(id)?;
+        Ok(made)
+    }
+
+    /// Hatch `id`; not an MPOLYGON, whose boundary is its own.
+    fn hatch(&self, id: EntityId) -> Option<&Hatch> {
+        match self.cad().get_entity(handle(id))? {
+            EntityType::Hatch(hatch) if !hatch.is_mpolygon => Some(hatch),
+            _ => None,
+        }
+    }
+
+    fn curves(&self, parts: &[EntityType]) -> Vec<Geometry2> {
+        parts
+            .iter()
+            .flat_map(|part| self.styled_drawing(part))
+            .filter_map(|item| item.shape.curve())
+            .collect()
+    }
+
+    fn outline(&self, hatch: &Hatch) -> Option<Outline> {
+        let normal = normal_of(hatch)?;
+        let height = height_of(hatch, normal);
+        let (mut loops, mut texts) = (Vec::new(), Vec::new());
+        for (path, parts) in hatch.paths.iter().zip(boundary_parts(hatch, normal)) {
+            let mut read = loops_in(path, &self.curves(&parts), normal);
+            if let [one] = read.as_mut_slice() {
+                one.kept = Some(Shared::new(path.clone()));
+            }
+            let is_text = path.flags.bits() & BoundaryPathFlags::TEXTBOX.bits() != 0;
+            if is_text { &mut texts } else { &mut loops }.append(&mut read);
+        }
+        let islands = islands_of(hatch);
+        let mut hidden = loops.clone();
+        let mut areas: Vec<FoundArea> = grouped(loops, islands)
+            .into_iter()
+            .map(|loops| FoundArea {
+                seed: loops[0].vertices[0].0,
+                loops,
+                height,
+            })
+            .collect();
+        hidden.retain(|one| {
+            let mut seen = areas.iter().flat_map(|a| &a.loops);
+            !seen.any(|other| other.vertices == one.vertices)
+        });
+        for mut text in texts {
+            text.kind = LoopKind::Text;
+            text.depth = 1;
+            match areas.iter_mut().find(|area| area.fills(text.vertices[0].0)) {
+                Some(area) if islands != Islands::Ignore => area.loops.push(text),
+                _ => hidden.push(text),
+            }
+        }
+        let seeds: Vec<Point2> = hatch
+            .seed_points
+            .iter()
+            .filter_map(|p| Some(mapped(normal, Point2::new(p.x, p.y).ok()?)))
+            .collect();
+        for area in &mut areas {
+            let filled = area.filled();
+            let own = seeds
+                .iter()
+                .copied()
+                .find(|&p| filled.as_ref().is_some_and(|f| f.contains(p)));
+            if let Some(seed) = own.or_else(|| inner_point(filled.as_ref()?)) {
+                area.seed = seed;
+            }
+        }
+        Some(Outline {
+            normal,
+            height,
+            areas,
+            hidden,
+        })
+    }
+
+    /// A curve of the plan as an object of the current layer.
+    fn add_curve(&mut self, curve: &Geometry2, height: f64) -> DocumentResult<EntityId> {
+        match curve {
+            Geometry2::Ellipse(e) => self.add_ellipse(*e, height),
+            Geometry2::Spline(s) => self.add_spline(s, height),
+            Geometry2::Line(l) => self.add_open(&[(l.start(), 0.0), (l.end(), 0.0)], height),
+            Geometry2::Arc(a) => {
+                let bulge = (a.sweep() / 4.0).tan();
+                self.add_open(&[(a.start_point(), bulge), (a.end_point(), 0.0)], height)
+            }
+            Geometry2::Circle(c) => {
+                let half = [(c.point_at(0.0), 1.0), (c.point_at(0.5), 1.0)];
+                let style = PolylineStyle {
+                    elevation: height,
+                    ..PolylineStyle::default()
+                };
+                self.add_polyline_with(&half, true, style)
+            }
+        }
+    }
+
+    fn add_open(&mut self, vertices: &[(Point2, f64)], height: f64) -> DocumentResult<EntityId> {
+        let style = PolylineStyle {
+            elevation: height,
+            ..PolylineStyle::default()
+        };
+        self.add_polyline_with(vertices, false, style)
+    }
+}
+
+impl AreaLoop {
+    /// As it is in the plane of a hatch that looks to `normal`.
+    fn seen_from(&self, normal: PlanNormal) -> Self {
+        let mut own = self.clone();
+        if normal == PlanNormal::Up {
+            return own;
+        }
+        for (p, bulge) in &mut own.vertices {
+            (*p, *bulge) = (mapped(normal, *p), -*bulge);
+        }
+        own.ellipse = own.ellipse.and_then(|e| {
+            let axis = e.major_axis();
+            let axis = arq_geometry::Vector2::new(-axis.x(), axis.y()).ok()?;
+            let ratio = e.minor_axis().length() / axis.length();
+            arq_geometry::Ellipse::new(mapped(normal, e.center()), axis, ratio, 0.0, TAU).ok()
+        });
+        own
+    }
+}
+
+fn not_in_plan() -> DocumentError {
+    refused("the hatch is not in the plan of the drawing")
+}
+
+fn normal_of(hatch: &Hatch) -> Option<PlanNormal> {
+    plan_normal(hatch.normal.x, hatch.normal.y, hatch.normal.z)
+}
+
+fn height_of(hatch: &Hatch, normal: PlanNormal) -> f64 {
+    normal.map_point(0.0, 0.0, hatch.elevation).2
+}
+
+fn mapped(normal: PlanNormal, p: Point2) -> Point2 {
+    let (x, y, _) = normal.map_point(p.x(), p.y(), 0.0);
+    Point2::new(x, y).expect("finite, as it was")
+}
+
+/// The closed loops of `path`, whose curves are `curves` in the plan: those
+/// of a polyline by its own vertices, and an ellipse or a spline by the
+/// chords the areas of HATCH have.
+fn loops_in(path: &BoundaryPath, curves: &[Geometry2], normal: PlanNormal) -> Vec<AreaLoop> {
+    let one = |vertices, ellipse| AreaLoop {
+        kind: LoopKind::Outer,
+        depth: 0,
+        vertices,
+        ellipse,
+        kept: None,
+    };
+    if let [BoundaryEdge::Polyline(line)] = path.edges.as_slice() {
+        let turn = if normal == PlanNormal::Down {
+            -1.0
+        } else {
+            1.0
+        };
+        let mut vertices: Vec<(Point2, f64)> = Vec::with_capacity(line.vertices.len());
+        for v in &line.vertices {
+            let Ok(p) = Point2::new(v.x, v.y) else {
+                continue;
+            };
+            let bulge = if v.z.is_finite() { v.z * turn } else { 0.0 };
+            let p = mapped(normal, p);
+            match vertices.last_mut() {
+                Some(last) if last.0 == p => last.1 = bulge,
+                _ => vertices.push((p, bulge)),
+            }
+        }
+        if vertices.len() > 1 && vertices.first().map(|v| v.0) == vertices.last().map(|v| v.0) {
+            vertices.pop();
+        }
+        return if vertices.len() > 1 {
+            vec![one(vertices, None)]
+        } else {
+            Vec::new()
+        };
+    }
+    let whole = match curves {
+        [Geometry2::Ellipse(e)] if e.ends().is_none() => Some(*e),
+        _ => None,
+    };
+    let chords: Vec<Geometry2> = curves
+        .iter()
+        .flat_map(|curve| match curve {
+            Geometry2::Ellipse(_) | Geometry2::Spline(_) => {
+                crate::pattern_objects::chords_of(curve, TURN)
+                    .iter()
+                    .filter_map(|c| Line::new(c.start, c.end).ok().map(Geometry2::Line))
+                    .collect()
+            }
+            _ => vec![curve.clone()],
+        })
+        .collect();
+    loops_of(&chords)
+        .into_iter()
+        .filter(|vertices| vertices.len() > 1)
+        .map(|vertices| one(whole_arcs(vertices), whole))
+        .collect()
+}
+
+/// `vertices` with each arc that was split in its middle whole again.
+fn whole_arcs(vertices: Vec<(Point2, f64)>) -> Vec<(Point2, f64)> {
+    if vertices.len() < 3 {
+        return vertices;
+    }
+    let near = Tolerance::DEFAULT.linear();
+    let mut out: Vec<(Point2, f64)> = Vec::with_capacity(vertices.len());
+    let mut at = 0;
+    while at < vertices.len() {
+        let (a, bulge) = vertices[at];
+        let half = (at + 1 < vertices.len() && vertices[at + 1].1 == bulge && bulge != 0.0)
+            .then(|| {
+                let b = vertices[(at + 2) % vertices.len()].0;
+                let whole = (2.0 * bulge.atan()).tan();
+                let (arc, _) = Arc::from_bulge(a, b, whole).ok()?;
+                let off = arc.midpoint().distance_to(vertices[at + 1].0);
+                (off <= near * arc.radius().max(1.0)).then_some(whole)
+            })
+            .flatten();
+        out.push((a, half.unwrap_or(bulge)));
+        at += if half.is_some() { 2 } else { 1 };
+    }
+    out
+}
+
+/// A closed outline as the kernel's profile pieces.
+fn pieces(vertices: &[(Point2, f64)]) -> Vec<ProfilePiece> {
+    segments(vertices)
+        .zip(vertices)
+        .filter_map(|(side, (_, bulge))| {
+            Some(ProfilePiece {
+                curve: side?,
+                backward: *bulge < 0.0,
+            })
+        })
+        .collect()
+}
+
+/// Whether two closed outlines are one, whichever corners each has on it: a
+/// file's boundary and the one found now among the same objects may be
+/// split at other points.
+pub(crate) fn same_shape(a: &[(Point2, f64)], b: &[(Point2, f64)]) -> bool {
+    if crate::boundary::same_outline(a, b) {
+        return true;
+    }
+    let (Some(own), Some(other)) = (box_of(a), box_of(b)) else {
+        return false;
+    };
+    let side = own.width().max(own.height());
+    let near = Tolerance::DEFAULT.linear().max(1e-7 * side);
+    if own.min().distance_to(other.min()) > near
+        || own.max().distance_to(other.max()) > near
+        || (enclosed(a) - enclosed(b)).abs() > 4.0 * near * side
+    {
+        return false;
+    }
+    let lies = |one: &[(Point2, f64)], on: &[(Point2, f64)]| {
+        let sides: Vec<Geometry2> = segments(on).flatten().collect();
+        let touches = |p: Point2| sides.iter().any(|s| s.distance_to(p) <= near);
+        segments(one).flatten().all(|s| {
+            let (start, middle) = match &s {
+                Geometry2::Arc(arc) => (arc.start_point(), arc.midpoint()),
+                Geometry2::Line(line) => (line.start(), line.start().midpoint(line.end())),
+                _ => return false,
+            };
+            touches(start) && touches(middle)
+        })
+    };
+    lies(a, b) && lies(b, a)
+}
+
+#[cfg(test)]
+#[path = "hatch_boundary_tests.rs"]
+mod tests;

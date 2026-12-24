@@ -20,6 +20,7 @@
 //! | Hatch patterns: `.pat` files, and those a drawing's hatches have | [`parse_pattern_file`], [`Document::hatch_patterns`] → [`DrawingPattern`] |
 //! | HATCH: the area around a point, or those some objects close, and what fills them | [`Document::area_finder`] → [`AreaFinder`], [`Document::areas_of`], [`Document::add_hatches`] → [`HatchLook`] |
 //! | HATCHEDIT: a hatch filled in another way | [`Document::hatches_among`], [`Document::change_hatch`] ([`HatchParts`]) |
+//! | HATCHEDIT: the boundary of a hatch, changed, split or made again; EXPLODE | [`Document::areas_of_hatch`], [`Document::change_hatch_area`], [`Document::separate_hatch`], [`Document::make_hatch_boundary`], [`Document::explode_hatch`] |
 //! | Read entities | [`Document::entity`], [`Document::entities`] → [`Entity`] |
 //! | Pick, window/crossing selection, object snaps | [`Document::pick`], [`Document::select_window`], [`Document::snap`] |
 //! | Plan geometry of LINE, CIRCLE, ARC | [`PlanGeometry`] |
@@ -74,6 +75,7 @@ mod format;
 mod grid_snap;
 mod grips;
 mod hatch_areas;
+mod hatch_boundary;
 mod hatch_changed;
 mod hatch_made;
 mod hatch_shapes;

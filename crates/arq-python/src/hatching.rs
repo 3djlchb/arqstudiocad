@@ -145,6 +145,12 @@ impl CadHatchArea {
         self.0.size()
     }
 
+    /// The height of its objects.
+    #[getter]
+    fn height(&self) -> f64 {
+        self.0.height
+    }
+
     /// How many islands it has, without its texts.
     #[getter]
     fn islands(&self) -> usize {

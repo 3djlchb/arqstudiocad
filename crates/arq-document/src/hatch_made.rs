@@ -11,7 +11,6 @@ use acadrust::types::{Transparency as CodecTransparency, Vector2};
 use acadrust::xdata::{ExtendedDataRecord, XDataValue};
 use arq_geometry::{GeometryError, GradientFigure, Islands, PatternLine, Point2, Vector2 as Way};
 
-use crate::boundary::same_outline;
 use crate::document::Document;
 use crate::drawing::DrawItem;
 use crate::drawing_patterns::definition_of;
@@ -418,10 +417,10 @@ pub(crate) fn background_transparency_of(hatch: &Hatch) -> Option<Transparency> 
 /// The loops of `areas` as one hatch has them. A loop two of them share,
 /// the island of one that is the outline of the other, is in neither: the
 /// two are one area without it.
-fn joined<'a>(areas: &[&'a FoundArea]) -> Vec<&'a AreaLoop> {
+pub(crate) fn joined<'a>(areas: &[&'a FoundArea]) -> Vec<&'a AreaLoop> {
     let mut loops: Vec<&AreaLoop> = Vec::new();
     for one in areas.iter().flat_map(|area| &area.loops) {
-        match loops.iter().position(|other| same_loop(other, one)) {
+        match loops.iter().position(|other| other.is_same(one)) {
             Some(shared) => drop(loops.remove(shared)),
             None => loops.push(one),
         }
@@ -429,12 +428,8 @@ fn joined<'a>(areas: &[&'a FoundArea]) -> Vec<&'a AreaLoop> {
     loops
 }
 
-fn same_loop(a: &AreaLoop, b: &AreaLoop) -> bool {
-    same_outline(&a.vertices, &b.vertices)
-}
-
 /// A loop as a hatch has it, marked as AutoCAD marks those it finds.
-fn path_of(one: &AreaLoop) -> BoundaryPath {
+pub(crate) fn path_of(one: &AreaLoop) -> BoundaryPath {
     let mark = match one.kind {
         LoopKind::Outer => BoundaryPathFlags::EXTERNAL,
         LoopKind::Island => BoundaryPathFlags::OUTERMOST,
@@ -466,7 +461,7 @@ fn path_of(one: &AreaLoop) -> BoundaryPath {
 
 /// The size AutoCAD keeps of a pixel of the view its loops were found in:
 /// a small part of them, which nothing here uses.
-fn pixel_of(areas: &[&FoundArea]) -> f64 {
+pub(crate) fn pixel_of(areas: &[&FoundArea]) -> f64 {
     let sides = areas.iter().map(|area| area.bounds());
     let size = sides.map(|b| b.width().max(b.height()));
     size.fold(0.0, f64::max) / 5000.0

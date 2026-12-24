@@ -173,7 +173,7 @@ def help_texts() -> dict[str, str]:
         "DIMSTYLE": tr("Creates, changes and sets the dimension styles."),
         "HATCH": tr("Fills closed areas with a pattern, a gradient or a solid color."),
         "GRADIENT": tr("Fills closed areas going from one color to another."),
-        "HATCHEDIT": tr("Changes a hatch: its fill, colors, layer, origin and islands."),
+        "HATCHEDIT": tr("Changes a hatch: its fill, colors, layer, origin, islands and boundary."),
         "HATCHPATTERNS": tr("Shows the hatches' colors, gradients and patterns, and keeps yours."),
         "control:dimension_style": tr("Sets the style new dimensions take."),
         "control:dimension_associative": tr(
@@ -374,6 +374,7 @@ def help_texts() -> dict[str, str]:
         "hatch:points": tr("Fills the closed area where you click."),
         "hatch:objects": tr("Fills whole closed objects."),
         "hatch:remove": tr("Takes an area or an island out of the hatch: click it in the drawing."),
+        "hatch:recreate": tr("Draws the boundary of the hatch again, if it was erased."),
         "hatch:solid": tr("Fills with one color."),
         "hatch:gradient": tr("Fills going from one color to another."),
         "hatch:pattern": tr("Fills with repeated lines: brick, floors, wood, concrete and more."),
