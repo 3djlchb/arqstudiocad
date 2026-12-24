@@ -422,5 +422,12 @@ def test_color_picker_opens_within_available_screen_geometry(qtbot: QtBot) -> No
 
     assert picker.width() <= available.width() - 32
     assert picker.height() <= available.height() - 48
-    # No wider than its grids need: the RGB fields do not stretch it.
-    assert picker.sizeHint().width() <= picker.families.width() + 80
+
+
+def test_the_rgb_fields_do_not_stretch_the_dialog(qtbot: QtBot) -> None:
+    """They share their page's width, whatever the font would ask for."""
+    picker = picker_of(qtbot)
+    page = picker.tone.parentWidget()
+    assert page is not None
+    fields = (*picker.channels, picker.code)
+    assert page.sizeHint().width() < sum(field.sizeHint().width() for field in fields)
