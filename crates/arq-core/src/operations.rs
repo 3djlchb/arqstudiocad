@@ -2351,14 +2351,7 @@ fn edge_curves(doc: &Document, target: EntityId, edges: Option<&[EntityId]>) -> 
                 .is_some_and(|e| !matches!(e.kind(), "TEXT" | "MTEXT" | "ATTRIB" | "ATTDEF"))
         })
         .flat_map(|id| doc.drawing(id).unwrap_or_default())
-        .filter_map(|item| match item.shape {
-            arq_document::Shape::Line(l) => Some(Geometry2::Line(l)),
-            arq_document::Shape::Arc(a) => Some(Geometry2::Arc(a)),
-            arq_document::Shape::Circle(c) => Some(Geometry2::Circle(c)),
-            arq_document::Shape::Ellipse(e) => Some(Geometry2::Ellipse(e)),
-            arq_document::Shape::Spline(s) => Some(Geometry2::Spline(s)),
-            _ => None,
-        })
+        .filter_map(|item| item.shape.curve())
         .collect()
 }
 

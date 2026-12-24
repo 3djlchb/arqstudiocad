@@ -39,6 +39,79 @@ fn drawing() -> Document {
     doc
 }
 
+/// 900 rooms of 10 by 10 side by side: a brick pattern in each, its lines
+/// closer than a pixel when all are in view (ADR 0070 D3), and every third
+/// a solid.
+fn hatched() -> Document {
+    let mut dxf = String::from("0\nSECTION\n2\nENTITIES\n");
+    let mut add = |codes: &[&str]| {
+        for code in codes {
+            dxf.push_str(code);
+            dxf.push('\n');
+        }
+    };
+    for i in 0..900 {
+        let (x, y) = (f64::from(i % 30) * 10.0, f64::from(i / 30) * 10.0);
+        let solid = i % 3 == 0;
+        add(&[
+            "0", "HATCH", "8", "0", "10", "0", "20", "0", "30", "0", "210", "0", "220", "0", "230",
+            "1", "2", "B",
+        ]);
+        add(&["70", if solid { "1" } else { "0" }, "71", "0", "91", "1"]);
+        add(&["92", "2", "72", "0", "73", "1", "93", "4"]);
+        for (dx, dy) in [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)] {
+            add(&["10", &(x + dx).to_string(), "20", &(y + dy).to_string()]);
+        }
+        add(&["97", "0", "75", "0", "76", "1"]);
+        if !solid {
+            add(&["52", "0", "41", "1", "77", "0", "78", "3"]);
+            add(&["53", "0", "43", "0", "44", "0", "45", "0", "46", "0.25"]);
+            add(&["79", "0"]);
+            for at in ["0", "0.25"] {
+                add(&["53", "90", "43", at, "44", at, "45", "-0.5", "46", "0"]);
+                add(&["79", "2", "49", "0.25", "49", "-0.25"]);
+            }
+        }
+        add(&["98", "0"]);
+    }
+    add(&["0", "ENDSEC", "0", "EOF"]);
+    Document::from_dxf_bytes(dxf.into_bytes()).expect("a drawing")
+}
+
+/// Hatches: from far, where patterns are tones, and from where they are
+/// some 20,000 strokes in view; and on the GPU both the frame that only
+/// moves the view and the one that makes the patterns again.
+fn hatches(c: &mut Criterion) {
+    let scene = Scene::build(&hatched());
+    let mut far = Camera::new(1920, 1080);
+    far.fit(scene.bounds().expect("not empty"));
+    let mut near = far;
+    near.zoom_at(960.0, 540.0, 6.0);
+    let mut nearer = far;
+    nearer.zoom_at(960.0, 540.0, 9.0);
+    let style = Style::default();
+
+    let mut group = c.benchmark_group("900 hatches at 1920x1080");
+    group.sample_size(10);
+    group.bench_function("render tones", |b| {
+        b.iter(|| black_box(render(&scene, &far, style)))
+    });
+    group.bench_function("render strokes", |b| {
+        b.iter(|| black_box(render(&scene, &near, style)))
+    });
+    if let Some(mut gpu) = gpu_renderer() {
+        let mut frame = |camera: &Camera| {
+            gpu.render(&scene, camera, style, &Overlay::default())
+                .expect("drawn")
+        };
+        group.bench_function("GPU render strokes", |b| b.iter(|| black_box(frame(&near))));
+        group.bench_function("GPU two frames, patterns made again", |b| {
+            b.iter(|| (black_box(frame(&near)), black_box(frame(&nearer))))
+        });
+    }
+    group.finish();
+}
+
 fn rasterize(c: &mut Criterion) {
     let doc = drawing();
     let scene = Scene::build(&doc);
@@ -100,5 +173,5 @@ fn gpu_renderer() -> Option<GpuRenderer> {
     .find(|r| r.adapter().device_type != "Cpu")
 }
 
-criterion_group!(benches, rasterize);
+criterion_group!(benches, rasterize, hatches);
 criterion_main!(benches);

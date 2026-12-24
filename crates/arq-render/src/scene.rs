@@ -36,10 +36,10 @@ pub(crate) struct Entry {
     /// entry stays 80 bytes (see [`Entry::bounds`]).
     boxes: Bounds2,
     boxed: bool,
-    /// Whether some item is a fill: the CPU's pass for the fills passes by
-    /// the others without reading their items, each a read from memory of
-    /// its own (a fifth of a frame of 100,000 arcs on the reference
-    /// machine, 2026-12-11).
+    /// Whether some item is a fill, or a hatch's pattern: the CPU's pass for
+    /// the fills passes by the others without reading their items, each a
+    /// read from memory of its own (a fifth of a frame of 100,000 arcs on
+    /// the reference machine, 2026-12-11).
     pub(crate) fills: bool,
     /// The linetype it is drawn in, shared by every entity drawn alike: an
     /// entry stays small, as the renderers walk every one each frame.
@@ -979,7 +979,12 @@ fn entry(id: EntityId, items: Vec<DrawItem>, style: Arc<EntryStyle>) -> Entry {
     } else {
         style
     };
-    let fills = items.iter().any(|i| matches!(i.shape, Shape::Triangle(_)));
+    let fills = items.iter().any(|i| {
+        matches!(
+            i.shape,
+            Shape::Triangle(_) | Shape::Fill(_) | Shape::Pattern(_)
+        )
+    });
     let nowhere = Bounds2::from_point(Point2::new(0.0, 0.0).expect("the origin"));
     Entry {
         id,
@@ -1030,7 +1035,12 @@ pub(crate) fn shape_bounds(shape: &Shape) -> Bounds2 {
         Shape::Point(p) => Bounds2::from_point(p),
         Shape::Marker(m) => Bounds2::from_point(m.at),
         Shape::Text(b) | Shape::Placeholder(b) => b,
-        Shape::Triangle(_) | Shape::Ellipse(_) | Shape::Spline(_) => shape.bounds(),
+        Shape::Triangle(_)
+        | Shape::Ellipse(_)
+        | Shape::Spline(_)
+        | Shape::Edge(_)
+        | Shape::Fill(_)
+        | Shape::Pattern(_) => shape.bounds(),
     }
 }
 

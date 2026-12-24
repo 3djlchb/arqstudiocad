@@ -70,6 +70,7 @@ mod faces;
 mod format;
 mod grid_snap;
 mod grips;
+mod hatch_shapes;
 mod inventory;
 mod kept_view;
 mod layers;
