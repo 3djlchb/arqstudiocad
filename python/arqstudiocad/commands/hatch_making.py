@@ -118,7 +118,7 @@ class HatchMaking:
         if not under:
             return areas
         if self._shown is None or self._shown[0] is not areas or self._shown[1] is not under:
-            self._shown = areas, under, tuple(distinct_hatch_areas([*areas, *under]))
+            self._shown = areas, under, (*areas, *under)
         return self._shown[2]
 
     def hovered(self) -> tuple[CadHatchArea, ...]:

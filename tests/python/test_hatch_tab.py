@@ -62,7 +62,7 @@ class Plan:
         self.ui.own_hatch_patterns = window.own_hatch_patterns  # type: ignore[method-assign]
         window.own_hatch_patterns = lambda: [SYMBOL, FLOOR]  # type: ignore[method-assign]
         qtbot.addWidget(window)
-        window.resize(1600, 900)
+        window.resize(2000, 900)  # the texts are wide where there are no fonts
         window.show()
         qtbot.waitExposed(window)
         self.document: CadDocument = window.session.new_document()
@@ -202,8 +202,13 @@ def test_the_prompts_alone_with_no_ribbon_and_for_the_command_line(plan: Plan) -
     plan.run("HATCH")
     assert plan.view.hatching is not None, "seen in the drawing all the same"
     plan.click(ROOM)
-    plan.run("P", "RAYAS", "0.01", "0", "")
-    assert plan.window.runner.active == "HATCH", "the scale is asked for: no tab offers it"
+    making = plan.window.hatch_preview
+    assert making is not None
+    making.making.settings.choose(SYMBOL)
+    making.making.settings.scale = 0.01
+    plan.run("")
+    prompt = plan.window.runner.prompt
+    assert prompt is not None and "Use scale" in prompt.message, "no tab offers it"
 
 
 def test_another_drawing_in_front_hides_it(hatch: Plan) -> None:
@@ -319,6 +324,7 @@ def test_the_switches_and_the_corners(hatch: Plan) -> None:
         hatch.press(islands)
         assert hatch.settings.islands == islands and hatch.pressed(islands) == [True]
         assert hatch.tools.actions["hatch:texts"].isEnabled() is (islands != "ignore")
+        assert hatch.pressed("texts") == [islands != "ignore"]
     assert hatch.pressed("texts", "separate") == [True, False]
     hatch.press("texts")
     hatch.press("separate")
@@ -329,7 +335,8 @@ def test_the_switches_and_the_corners(hatch: Plan) -> None:
         assert hatch.settings.origin == corner and hatch.pressed(f"origin_{corner}") == [True]
         assert hatch.settings.origin_in(hatch.making.areas()) == pytest.approx(at)
     hatch.press("origin_drawing")
-    assert hatch.settings.origin == (0.0, 0.0) and hatch.pressed("origin_c") == [False]
+    assert hatch.settings.origin == (0.0, 0.0)
+    assert hatch.pressed("origin_drawing", "origin_c", "origin") == [True, False, False]
     hatch.press("gradient")
     hatch.press("centered")
     assert hatch.settings.centered is False and hatch.pressed("centered") == [False]
@@ -565,9 +572,11 @@ def test_the_gear_opens_the_manager_over_the_hatch(hatch: Plan) -> None:
 
 def test_the_area_under_the_cursor_is_seen_before_a_click(hatch: Plan) -> None:
     assert hatch.picture() is None and hatch.outlines() == []
+    hatch.view.show_navigation(cube=False, bar=False, controls=False, axes=True)
     hatch.move(ROOM)
     assert hatch.outlines() == [True] * 3, "the room, its column and the hole"
-    assert hatch.picture() is not None
+    assert hatch.picture() is not None, "under all the rest"
+    assert hatch.window.cell_sums.isHidden(), "not picked yet"
     hatch.move((-500.0, -500.0))
     assert hatch.outlines() == [] and hatch.picture() is None
     hatch.click(ROOM)
@@ -577,6 +586,17 @@ def test_the_area_under_the_cursor_is_seen_before_a_click(hatch: Plan) -> None:
     assert hatch.outlines() == [False] * 3
     hatch.press("close")
     assert hatch.outlines() == [] and hatch.view.hatching is None
+
+
+def test_an_island_filled_stays_so_under_the_cursor(hatch: Plan) -> None:
+    hatch.click(ROOM)
+    hatch.press("island")
+    hatch.click(COLUMN)
+    hatch.press("remove")
+    hatch.click(ROOM)
+    hatch.press("points")
+    hatch.move(ROOM)
+    assert hatch.outlines() == [True], "as a click would fill it"
 
 
 def test_it_is_seen_as_it_will_be(hatch: Plan) -> None:
@@ -723,17 +743,20 @@ def test_it_follows_the_language_and_the_theme(hatch: Plan) -> None:
         assert hatch.field(ColorField, "second").accessibleName() == "Color de fondo"
         group = next(g for g in ribbon(window).tab_groups(HATCHING) if HATCH_GALLERY in g.controls)
         assert group.title.text().startswith("Parquet en espiga")
+        group.retranslate()
+        assert group.title.text().startswith("Parquet en espiga"), "not the group's name"
     finally:
         window.change_language("en")
         set_language("en")
-    papers = []
-    for theme in ("dark", "light"):
+    papers, icons = [], []
+    for theme in ("light", "dark"):
         window.change_theme(theme)
         QApplication.processEvents()
         card = hatch.gallery.cards[1].picture.toImage()
         papers.append(max(card.pixelColor(x, y).lightness() for x in range(5) for y in range(5)))
+        icons.append(hatch.tools.actions["hatch:solid"].icon().pixmap(32, 32).toImage())
         assert hatch.gallery.palette().base().color() == card.pixelColor(0, 0), theme
-    assert papers[1] > 200
+    assert papers[0] > 200 and icons[0] != icons[1]
 
 
 def test_every_part_has_its_popup(hatch: Plan) -> None:

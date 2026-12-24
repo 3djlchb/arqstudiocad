@@ -1092,8 +1092,6 @@ class RibbonGroupWidget(QFrame):
         self._shown: dict[QToolButton, str] = {}
         #: The command buttons with a name of their own on the ribbon.
         self._named: list[tuple[QToolButton, Title]] = []
-        #: The name one of its controls gives it, over its own.
-        self._entitled = ""
         col, row = 0, 0
         #: The places of each row of buttons side by side, by its first one,
         #: and the row being filled.
@@ -1343,11 +1341,11 @@ class RibbonGroupWidget(QFrame):
         return found
 
     def _entitle(self, title: str) -> None:
-        self._entitled = title
+        """One of its controls names it; again after each change of language."""
         self.title.setText(title)
 
     def retranslate(self) -> None:
-        self.title.setText(self._entitled or self.group.title())
+        self.title.setText(self.group.title())
         if self.name_panel is not None:
             self.name_panel.retranslate()
         if self.gear is not None:

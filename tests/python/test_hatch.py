@@ -323,6 +323,9 @@ def test_a_scale_is_offered_when_the_pattern_would_not_be_told() -> None:
     assert h.messages()[-1] == "HATCH created 1 hatch"
     h.run("HATCH", "100,100", "")
     assert h.messages()[-1] == "HATCH created 1 hatch"
+    h.run("HATCH", "P", "PISO", "1000", "0", "O", "0,100", "2000,1500", "")
+    assert h.prompts()[-1] == "Use scale 1? [Yes(Y)/No(N)] <Y>:", "no line of it in the column"
+    h.run("")
 
 
 def test_the_scale_offered_is_a_round_one_that_fits() -> None:
