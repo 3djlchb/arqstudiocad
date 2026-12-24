@@ -1,6 +1,6 @@
 """tools/new_worktree: each task in a working copy of its own, on a new
 branch from origin/main, so agents working at once never switch each other's
-branch (AGENTS.md, "Working copies"). Run in a scratch repository with its
+branch (AGENTS.md, "Git"). Run in a scratch repository with its
 own origin."""
 
 import os
