@@ -399,6 +399,7 @@ def test_the_modes_follow_the_theme(qtbot: QtBot) -> None:
     assert "#1e1e20" in widget.styleSheet(), "the dark theme's base"
     window.change_theme("light")
     assert "#ffffff" in widget.styleSheet()
+    window.change_theme("dark")  # as the other tests expect it
 
 
 # Palette Layout (ADR 0058 delivery 1)

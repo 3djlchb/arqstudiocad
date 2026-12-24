@@ -32,7 +32,7 @@ from arqstudiocad.commands import (
     ViewControl,
 )
 from arqstudiocad.commands.builtin import _write, builtin_registry
-from arqstudiocad.commands.hatch_making import HatchMaking
+from arqstudiocad.commands.hatch_editing import HatchShown
 from arqstudiocad.core import (
     CadApplication,
     CadBlockData,
@@ -309,7 +309,7 @@ class FakeUi:
         self.asked.append("dimension styles")
         return True
 
-    def show_hatching(self, making: HatchMaking | None) -> bool:
+    def show_hatching(self, making: HatchShown | None) -> bool:
         return False
 
     def own_hatch_patterns(self) -> list[HatchPattern]:

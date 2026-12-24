@@ -19,6 +19,7 @@
 //! | Damaged files: recovered or refused | [`Document::recovery`] → [`Recovery`], [`DocumentError::Damaged`] |
 //! | Hatch patterns: `.pat` files, and those a drawing's hatches have | [`parse_pattern_file`], [`Document::hatch_patterns`] → [`DrawingPattern`] |
 //! | HATCH: the area around a point, or those some objects close, and what fills them | [`Document::area_finder`] → [`AreaFinder`], [`Document::areas_of`], [`Document::add_hatches`] → [`HatchLook`] |
+//! | HATCHEDIT: a hatch filled in another way | [`Document::hatches_among`], [`Document::change_hatch`] ([`HatchParts`]) |
 //! | Read entities | [`Document::entity`], [`Document::entities`] → [`Entity`] |
 //! | Pick, window/crossing selection, object snaps | [`Document::pick`], [`Document::select_window`], [`Document::snap`] |
 //! | Plan geometry of LINE, CIRCLE, ARC | [`PlanGeometry`] |
@@ -73,6 +74,7 @@ mod format;
 mod grid_snap;
 mod grips;
 mod hatch_areas;
+mod hatch_changed;
 mod hatch_made;
 mod hatch_shapes;
 mod inventory;
@@ -166,6 +168,7 @@ pub use format::FileFormat;
 pub use grid_snap::{GridSnap, IsoPlane, MOST_GRID_MAJOR};
 pub use grips::{Grip, GripKind};
 pub use hatch_areas::{AreaFinder, AreaLoop, AreaSearch, FoundArea, LoopKind, distinct_areas};
+pub use hatch_changed::HatchParts;
 pub use hatch_made::{HatchFill, HatchLook};
 pub use inventory::Loss;
 pub use kept_view::KeptView;

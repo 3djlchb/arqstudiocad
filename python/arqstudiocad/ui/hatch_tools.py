@@ -1,5 +1,5 @@
 """The Hatch tab's tools (ADR 0070 D4): what the ribbon does to the hatch
-HATCH is making.
+HATCH is making, or, as the Hatch Editor, to those selected (D5).
 
 The buttons say what the next click is for by answering the command's prompt,
 as if typed; everything else changes what the hatch is made with, seen in the
@@ -33,7 +33,7 @@ from arqstudiocad.workspaces import (
 )
 
 if TYPE_CHECKING:
-    from arqstudiocad.commands.hatch_making import HatchMaking
+    from arqstudiocad.commands.hatch_editing import Clicked, HatchShown
     from arqstudiocad.fill_library import FillLibrary
     from arqstudiocad.hatch_patterns import HatchPattern
     from arqstudiocad.hatch_settings import Filling
@@ -69,8 +69,13 @@ def tool_labels() -> dict[str, str]:
     }
 
 
+#: What is of a hatch being made: the areas of one of the drawing are those
+#: it has.
+MAKING = ("points", "objects", "texts", "marks", "separate")
 #: What answers the command's prompt so that the next click is for that.
 MODES = {"points": "K", "remove": "R", "island": "IS", "origin": "O", "match": "M"}
+#: Those the hatches selected take a click for.
+CLICKED: "dict[str, Clicked]" = {"origin": "origin", "match": "match"}
 ISLANDS = ("normal", "outer", "ignore")
 CORNERS = ("tl", "tr", "bl", "br", "c")
 #: The most questions of an option there are, one after another.
@@ -85,12 +90,16 @@ class HatchTools(QObject):
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
-        #: The hatch they act on; None while none is made.
-        self.making: HatchMaking | None = None
+        #: The hatch they act on; None while none is made or selected.
+        self.making: HatchShown | None = None
         #: Whether the islands are marked in the drawing.
         self.marks = False
         #: Answers the command's prompt, as if typed.
         self.answer: Callable[[str], None] = lambda text: None
+        #: Asks for a click that changes the hatches selected.
+        self.ask: Callable[[Clicked], None] = lambda mode: None
+        #: Leaves the Hatch Editor.
+        self.finish: Callable[[], None] = lambda: None
         #: The keyboard goes back to the drawing.
         self.leave: Callable[[], None] = lambda: None
         #: Opens the hatch manager; what is chosen in it to fill with, if
@@ -145,7 +154,7 @@ class HatchTools(QObject):
 
     # What they act on
 
-    def follow(self, making: "HatchMaking | None") -> None:
+    def follow(self, making: "HatchShown | None") -> None:
         """Acts on ``making`` and shows how it is; None once it is made, or
         given up."""
         self.making = making
@@ -171,14 +180,14 @@ class HatchTools(QObject):
         pressed: set[str] = set()
         if making is not None:
             settings = making.settings
-            pressed = {making.mode, self.kind, settings.islands}
+            pressed = {making.mode or "", self.kind, settings.islands}
             pressed |= {
                 name
                 for name, on in {
                     "centered": settings.centered,
-                    "texts": settings.texts and settings.islands != "ignore",
-                    "separate": settings.separate,
-                    "marks": self.marks,
+                    "texts": not making.editing and settings.texts and settings.islands != "ignore",
+                    "separate": not making.editing and settings.separate,
+                    "marks": not making.editing and self.marks,
                 }.items()
                 if on
             }
@@ -190,12 +199,24 @@ class HatchTools(QObject):
                 pressed.add("origin")
         for key, action in self.actions.items():
             action.setChecked(key.removeprefix("hatch:") in pressed)
+        editing = making is not None and making.editing
+        for name in MAKING:
+            self.actions[f"hatch:{name}"].setEnabled(not editing)
         picked = making is not None and bool(making.picks)
         for name in ("remove", "island"):
             self.actions[f"hatch:{name}"].setEnabled(picked)
         ignored = making is not None and making.settings.islands == "ignore"
-        self.actions["hatch:texts"].setEnabled(not ignored)
+        self.actions["hatch:texts"].setEnabled(not ignored and not editing)
         self.refreshed.emit()
+
+    def typing(self, on: bool) -> None:
+        """A field is being typed in, or no longer: all of it is one change
+        of the hatches selected."""
+        if self.making is not None and self.making.editing:
+            if on:
+                self.making.begin_typing()
+            else:
+                self.making.end_typing()
 
     def leave_now(self) -> None:
         """The keyboard goes back to the drawing."""
@@ -219,7 +240,7 @@ class HatchTools(QObject):
     def totals(self) -> str:
         """How much is to be filled, for the status bar; nothing yet when
         nothing is picked."""
-        if self.making is None or not self.making.picks:
+        if self.making is None or self.making.editing or not self.making.picks:
             return ""
         areas, islands, size, unit = self.making.totals()
         return tr(
@@ -242,6 +263,11 @@ class HatchTools(QObject):
 
     def _mode(self, mode: str) -> None:
         """The next click is for ``mode``; pressed already, for a point."""
+        if self.making is not None and self.making.editing:
+            if mode in CLICKED:
+                self.ask(CLICKED[mode])
+                self.leave()
+            return
         self._settled()
         making = self.making
         if making is None:
@@ -275,7 +301,10 @@ class HatchTools(QObject):
             self.fill_with(chosen)
 
     def close(self) -> None:
-        """Makes the hatch and ends the command."""
+        """Makes the hatch and ends the command; or leaves those selected."""
+        if self.making is not None and self.making.editing:
+            self.finish()
+            return
         self._settled()
         if self.making is not None and self.making.mode != "points":
             self.answer(MODES["points"])

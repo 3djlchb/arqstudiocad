@@ -269,7 +269,7 @@ _log = logging.getLogger(__name__)
 LANGUAGE_SETTING = "language"
 
 if TYPE_CHECKING:
-    from arqstudiocad.commands.hatch_making import HatchMaking
+    from arqstudiocad.commands.hatch_editing import Clicked, HatchShown
     from arqstudiocad.fill_library import FillLibrary
     from arqstudiocad.hatch_patterns import HatchPattern
     from arqstudiocad.hatch_settings import Filling
@@ -447,6 +447,11 @@ def saved_dynamic_input(settings: QSettings) -> DynamicInput:
         except (TypeError, ValueError):
             continue
     return kept
+
+
+def _hatch_editor_name() -> str:
+    """What the Hatch tab is called while it changes a hatch."""
+    return tr("Hatch Editor")
 
 
 class MainWindow(QMainWindow):
@@ -755,6 +760,8 @@ class MainWindow(QMainWindow):
         self.hatch_preview: HatchPreview | None = None
         self.hatch_tools.answer = lambda text: self.runner.execute(text)
         self.hatch_tools.leave = self._focus_drawing
+        self.hatch_tools.ask = self._ask_hatch_click
+        self.hatch_tools.finish = self._leave_hatches
         self.hatch_tools.manage = self._manage_hatch_patterns
         self.hatch_tools.patterns = self._offered_patterns
         self.hatch_tools.library = self._fill_library
@@ -892,6 +899,8 @@ class MainWindow(QMainWindow):
         # Grips show while no command runs, or while one of them is edited.
         self._hot_grip: CadGrip | None = None
         self.events.command_started.connect(self._refresh_grips)
+        self.events.command_finished.connect(self._show_hatch_editor)
+        self.events.command_cancelled.connect(self._show_hatch_editor)
         self.events.command_finished.connect(self._end_grip_edit)
         self.events.command_cancelled.connect(self._end_grip_edit)
         # A table's cell being written (ADR 0069 D4).
@@ -2791,8 +2800,14 @@ class MainWindow(QMainWindow):
     def _edit_double_clicked(self, document: CadDocument, entity_id: int) -> None:
         """A double click on a block reference opens the Edit Block
         Definition dialog with its block chosen, through BEDIT, as AutoCAD
-        (maintainer, 2026-10-25); never in the middle of a command."""
+        (maintainer, 2026-10-25); on a hatch, HATCHEDIT (ADR 0070 D5). Never
+        in the middle of a command."""
         if self.runner.active is not None or self.runner.busy is not None:
+            return
+        if document.hatches_among([entity_id]):
+            self.session.clear_selection(document)
+            self.session.select(document, [entity_id])
+            self.runner.execute("HATCHEDIT")
             return
         entity = document.get_entity(entity_id)
         if entity.kind == "ACAD_TABLE":
@@ -2870,22 +2885,25 @@ class MainWindow(QMainWindow):
         context = BLOCK_EDITOR if editing else None
         if self.table_tools.cells is not None:
             context = TABLE_EDITOR
-        making = self.hatch_tools.making
+        making, named = self.hatch_tools.making, None
         if making is not None and active is not None and making.document.id == active.id:
             context = HATCHING
-        if context != self.workspaces.context:
-            self.workspaces.set_context(context)
+            named = _hatch_editor_name if making.editing else None
+        if (context, named) != (self.workspaces.context, self.workspaces.context_name):
+            self.workspaces.set_context(context, named)
 
     # The hatch being made (ADR 0070 D4)
 
-    def show_hatching(self, making: "HatchMaking | None") -> bool:
+    def show_hatching(self, making: "HatchShown | None") -> bool:
         """HATCH begins, or ends with None: what it makes is seen in the
-        drawing, and its tab in the ribbon. False when there is no ribbon to
-        change it from."""
+        drawing, and its tab in the ribbon. HATCHEDIT shows there those it
+        selected. False when there is no ribbon to change it from."""
+        if making is not None and making.editing and self.workspaces.layout != "ribbon":
+            return False
         if self.hatch_preview is not None:
             self.hatch_preview.end()
             self.hatch_preview = None
-        if making is not None:
+        if making is not None and not making.editing:
             # Not at start-up: it comes with the first hatch.
             from arqstudiocad.ui.hatch_preview import HatchPreview
 
@@ -2895,6 +2913,63 @@ class MainWindow(QMainWindow):
         self.hatch_tools.follow(making)
         self._show_ribbon_context()
         return making is not None and self.workspaces.layout == "ribbon"
+
+    # The Hatch Editor (ADR 0070 D5)
+
+    def _show_hatch_editor(self, event: Event | None = None) -> None:
+        """The Hatch tab changes the hatches selected while nothing else is.
+        What a command selects does not open it; one that runs while it is
+        open leaves it there as long as they are still selected."""
+        tools, active = self.hatch_tools, self.session.active
+        now = tools.making
+        if now is not None and not now.editing:
+            return
+        ids: tuple[int, ...] = ()
+        if active is not None and self.workspaces.layout == "ribbon":
+            ids = self.session.selection(active)
+        if ids and now is not None and (now.document, now.ids) == (active, ids):
+            return
+        if active is None or not ids or self.runner.active is not None:
+            hatches = False
+        else:
+            hatches = len(active.hatches_among(ids)) == len(ids)
+        if hatches and active is not None:
+            # Not at start-up: it comes with the first hatch selected.
+            from arqstudiocad.commands.hatch_editing import HatchEditing
+
+            context = self.runner.context
+            tools.follow(HatchEditing(context, active, ids, self._ready_for_hatches))
+        elif now is not None:
+            tools.follow(None)
+        self._show_ribbon_context()
+
+    def _ready_for_hatches(self) -> bool:
+        """Ends the command that runs, for the Hatch Editor to change the
+        drawing; but not its own."""
+        if self.runner.active not in (None, "HATCHEDIT"):
+            self.runner.cancel()
+        return self.runner.active in (None, "HATCHEDIT")
+
+    def _ask_hatch_click(self, mode: "Clicked") -> None:
+        """A button of the Hatch Editor asks for a click; pressed again, no
+        longer."""
+        from arqstudiocad.commands.hatch_editing import click_for
+
+        editing = self.hatch_tools.making
+        if editing is None or not editing.editing:
+            return
+        if editing.mode == mode:
+            self.runner.cancel()
+        else:
+            self.runner.start(click_for(editing, mode))
+
+    def _leave_hatches(self) -> None:
+        """Close: nothing is selected."""
+        if self.runner.active is not None:
+            self.runner.cancel()
+        if self.session.active is not None:
+            self.session.clear_selection(self.session.active)
+        self._focus_drawing()
 
     def _show_hatch_totals(self) -> None:
         said = self.hatch_tools.totals()
@@ -2959,6 +3034,7 @@ class MainWindow(QMainWindow):
         cells = self.table_tools.cells
         if cells is not None:
             cells.leave()  # another drawing's
+        self._show_hatch_editor()
         self._show_ribbon_context()
         space = None if event.document_id is None else self.model_spaces.get(event.document_id)
         if space is None and self.start_page is not None:
@@ -3344,6 +3420,9 @@ class MainWindow(QMainWindow):
         for viewport in self._panes(event.document_id):
             viewport.apply(event.changes)
         self._refresh_grips()
+        editing = self.hatch_tools.making
+        if editing is not None and editing.editing and editing.document.id == event.document_id:
+            editing.again()
 
     def _on_command_prompt(self, event: CommandPrompt) -> None:
         """A point prompt lets the active drawing's current viewport pick
@@ -3420,6 +3499,7 @@ class MainWindow(QMainWindow):
                 viewport.cells.leave()
             viewport.show_selection(event.entity_ids)
         self._refresh_grips()
+        self._show_hatch_editor()
 
     def _edit_grip(self, grip: CadGrip) -> None:
         """A click on a grip: it turns hot and its edit starts (ADR 0016 D7)."""

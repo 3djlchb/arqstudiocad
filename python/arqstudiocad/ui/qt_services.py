@@ -47,7 +47,7 @@ from arqstudiocad.ui import (
 from arqstudiocad.ui.theme import THEMES, Theme
 
 if TYPE_CHECKING:
-    from arqstudiocad.commands.hatch_making import HatchMaking
+    from arqstudiocad.commands.hatch_editing import HatchShown
     from arqstudiocad.hatch_patterns import HatchPattern
     from arqstudiocad.hatch_settings import Filling
     from arqstudiocad.pattern_drafts import PatternDraft
@@ -86,7 +86,7 @@ class QtUiServices:
         table_cell: Callable[[CadDocument, int, int, int], None] | None = None,
         hatch_patterns: "ShowHatchPatterns | None" = None,
         own_hatch_patterns: "Callable[[], list[HatchPattern]] | None" = None,
-        hatching: "Callable[[HatchMaking | None], bool] | None" = None,
+        hatching: "Callable[[HatchShown | None], bool] | None" = None,
     ) -> None:
         self._parent = parent
         self._views = views
@@ -447,7 +447,7 @@ class QtUiServices:
     ) -> "PatternDraft | Filling | bool":
         return self._hatch_patterns is not None and self._hatch_patterns(draft)
 
-    def show_hatching(self, making: "HatchMaking | None") -> bool:
+    def show_hatching(self, making: "HatchShown | None") -> bool:
         return self._hatching is not None and self._hatching(making)
 
     def own_hatch_patterns(self) -> "list[HatchPattern]":

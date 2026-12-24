@@ -1,6 +1,7 @@
 """The commands of the hatches (ADR 0070): the manager of their patterns,
-and HATCH, whose module, :mod:`arqstudiocad.commands.hatch`, is read when it
-first runs: start-up does without it and the patterns."""
+HATCH and HATCHEDIT, whose modules, :mod:`arqstudiocad.commands.hatch` and
+:mod:`arqstudiocad.commands.hatch_editing`, are read when they first run:
+start-up does without them and the patterns."""
 
 from collections.abc import Generator
 from dataclasses import replace
@@ -41,6 +42,20 @@ def hatch_prompts(ctx: CommandContext) -> CommandScript:
 def gradient(ctx: CommandContext) -> CommandScript:
     """GRADIENT."""
     from arqstudiocad.commands.hatch import gradient as run
+
+    yield from run(ctx)
+
+
+def hatch_edit(ctx: CommandContext) -> CommandScript:
+    """HATCHEDIT."""
+    from arqstudiocad.commands.hatch_editing import hatch_edit as run
+
+    yield from run(ctx)
+
+
+def hatch_edit_prompts(ctx: CommandContext) -> CommandScript:
+    """-HATCHEDIT."""
+    from arqstudiocad.commands.hatch_editing import hatch_edit_prompts as run
 
     yield from run(ctx)
 
@@ -120,6 +135,8 @@ HATCH_COMMANDS = (
     Command("HATCH", hatch, ("H",)),
     Command("-HATCH", hatch_prompts, ("-H",)),
     Command("GRADIENT", gradient, ("GD",)),
+    Command("HATCHEDIT", hatch_edit, ("HE",)),
+    Command("-HATCHEDIT", hatch_edit_prompts),
     Command("HATCHPATTERNS", hatch_patterns, ("HPT",)),
 )
 

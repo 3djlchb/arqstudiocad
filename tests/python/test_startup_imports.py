@@ -6,6 +6,7 @@ import sys
 
 LATER = (
     "arqstudiocad.commands.hatch",
+    "arqstudiocad.commands.hatch_editing",
     "arqstudiocad.commands.hatch_making",
     "arqstudiocad.hatch_settings",
     "arqstudiocad.ui.custom_lists_page",
