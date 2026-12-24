@@ -523,6 +523,7 @@ fn it_goes_with_the_cell_s_format() {
     assert_eq!(
         flow,
         Flow {
+            indent: 0,
             fitting: Fitting::Shrink,
             stacked: true,
             over: None

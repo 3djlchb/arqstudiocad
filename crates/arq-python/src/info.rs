@@ -6,7 +6,7 @@
 use arq_core::{
     BlockData, BlockInfo, CellClip, CellSums, CellText, CellsLook, Currency, Entity, EntityId,
     Layer, ListValue, MassProperties, MeasureError, NumberFormat, NumberKind, SolidMeasures,
-    TableGrid, TextData, Unmeasured, ValueList,
+    TableGrid, TextData, TextList, Unmeasured, ValueList,
 };
 use arq_geometry::{Geometry2, Point3};
 use pyo3::exceptions::PyValueError;
@@ -684,6 +684,12 @@ impl CadTableCell {
         self.0.flow.over.map(arq_core::Over::name)
     }
 
+    /// How many steps from the side of the cell its text goes, 0 to 8.
+    #[getter]
+    fn indent(&self) -> u8 {
+        self.0.flow.indent
+    }
+
     /// How many quarters of a turn its text has, 0 to 3.
     #[getter]
     fn quarters(&self) -> u8 {
@@ -808,6 +814,85 @@ impl CadCellClip {
     fn __repr__(&self) -> String {
         let (rows, columns) = self.0.size();
         format!("CadCellClip(rows={rows}, columns={columns})")
+    }
+}
+
+/// A typed text by its paragraphs, those of its lists with their level and
+/// their mark (ADR 0069 D5): a tab for each level, the mark and a tab.
+#[pyclass(frozen, eq, skip_from_py_object, module = "arqstudiocad._core")]
+#[derive(Clone, PartialEq)]
+pub struct CadTextList(TextList);
+
+#[pymethods]
+impl CadTextList {
+    #[new]
+    fn new(text: &str) -> Self {
+        Self(TextList::read(text))
+    }
+
+    /// The text again.
+    #[getter]
+    fn text(&self) -> String {
+        self.0.text()
+    }
+
+    /// Each paragraph's level, from 0, its mark, empty with none, and what
+    /// it says.
+    #[getter]
+    fn items(&self) -> Vec<(usize, String, String)> {
+        let items = self.0.items().iter().cloned();
+        items.map(|i| (i.level, i.mark, i.body)).collect()
+    }
+
+    /// The first number of its first level; None with none.
+    #[getter]
+    fn start(&self) -> Option<u32> {
+        self.0.start()
+    }
+
+    /// The mark of its last item of the first level with a number.
+    #[getter]
+    fn last_number(&self) -> Option<&str> {
+        self.0.last_number()
+    }
+
+    /// With the paragraphs `at` marked: "•" and other bullets, or a first
+    /// number such as "1." or "a)"; None takes their marks off.
+    #[pyo3(signature = (at, mark))]
+    fn marked(&self, at: Vec<usize>, mark: Option<&str>) -> PyResult<Self> {
+        if let Some(mark) = mark.filter(|mark| !TextList::is_mark(mark)) {
+            return Err(PyValueError::new_err(format!(
+                "{mark:?} is not a list's mark"
+            )));
+        }
+        let mut list = self.0.clone();
+        list.set(&at, mark);
+        Ok(Self(list))
+    }
+
+    /// With the paragraphs `at` a level deeper, or back.
+    fn moved(&self, at: Vec<usize>, deeper: bool) -> Self {
+        let mut list = self.0.clone();
+        list.relevel(&at, deeper);
+        Self(list)
+    }
+
+    /// With its numbers one after another, the first one `start` if given.
+    #[pyo3(signature = (start = None))]
+    fn numbered(&self, start: Option<u32>) -> Self {
+        let mut list = self.0.clone();
+        list.renumber(start);
+        Self(list)
+    }
+
+    /// The number's mark after `mark`; None for one that does not count.
+    #[staticmethod]
+    fn next_mark(mark: &str) -> Option<String> {
+        TextList::after(mark)
+    }
+
+    fn __repr__(&self) -> String {
+        format!("CadTextList({:?})", self.0.text())
     }
 }
 
@@ -1472,6 +1557,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<CadLayerInfo>()?;
     m.add_class::<CadTableCell>()?;
     m.add_class::<CadCellClip>()?;
+    m.add_class::<CadTextList>()?;
     m.add_class::<CadCellSums>()?;
     m.add_class::<CadCellsLook>()?;
     m.add_class::<CadNumberFormat>()?;

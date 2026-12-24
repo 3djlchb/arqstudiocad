@@ -561,6 +561,7 @@ impl Document {
     /// where what they say needs it.
     fn set_rows(cad: &CadDocument, table: &mut Table, spec: &TableSpec) {
         let labels = table.rows.len().saturating_sub(spec.data_rows);
+        crate::text_list::hang(cad, None, table);
         // The data rows are alike: the first tells the rest.
         let heights: Vec<f64> = (0..=labels.min(table.rows.len() - 1))
             .map(|row| {

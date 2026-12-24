@@ -698,7 +698,7 @@ pub(crate) fn row_needs(cad: &CadDocument, table: &Table) -> Vec<(usize, usize, 
                 continue;
             }
             let cell = sheet.cell(row, column);
-            let look = sheet.look(row, column, &cell);
+            let look = sheet.look(row, column, &cell).inset(&cell);
             let (bottom, right) = room.end(&sheet, row, column);
             let width: f64 = table.columns[column..=right].iter().map(|c| c.width).sum();
             let wide = width - look.left - look.right;
@@ -766,7 +766,7 @@ pub(crate) fn generate(
                 (sheet.merged[i].bottom_row, sheet.merged[i].right_col)
             });
             let cell = sheet.cell(row, column);
-            let look = sheet.look(row, column, &cell);
+            let look = sheet.look(row, column, &cell).inset(&cell);
             let within = |last_row: usize, last_column: usize| {
                 let (a, b) = (ys[row], ys[last_row + 1]);
                 [xs[column], xs[last_column + 1], a.max(b), a.min(b)]

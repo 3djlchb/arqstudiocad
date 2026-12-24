@@ -61,7 +61,7 @@ fn a_text_is_told_from_the_codes_round_all_of_it() {
         ("\\pq*;one", "one", all(false, false, false)),
     ] {
         let said = spoken(value).unwrap();
-        assert_eq!((said.text, said.emphasis), (text, emphasis), "{value}");
+        assert_eq!((&*said.text, said.emphasis), (text, emphasis), "{value}");
         assert_eq!(format!("{}{}{}", said.before, text, said.after), value);
         assert_eq!(emphasis_of(value), emphasis);
     }

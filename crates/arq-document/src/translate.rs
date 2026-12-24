@@ -9,7 +9,7 @@ use crate::cell_text::emphasis_of;
 use crate::entity::{Color, Entity, EntityId, PlanGeometry, TextData};
 use crate::error::{DocumentError, DocumentResult};
 use crate::ocs::{PlanNormal, plan_normal};
-use crate::text_layout::{HAlign, Layout, TextFrame, VAlign, layout, plain_mtext};
+use crate::text_layout::{HAlign, Layout, TextFrame, VAlign, layout, mtext_paragraphs};
 
 /// How far the letters of a text written in italic lean, in radians: the
 /// built-in font has none of its own.
@@ -690,6 +690,7 @@ fn text_frame(e: &EntityType) -> Option<TextFrame> {
     match e {
         EntityType::Text(t) => Some(TextFrame {
             lines: vec![t.value.clone()],
+            indents: Vec::new(),
             first: xy(t.insertion_point),
             second: t.alignment_point.map(xy),
             height: t.height,
@@ -724,8 +725,10 @@ fn text_frame(e: &EntityType) -> Option<TextFrame> {
             // OCS for the layout, which maps its result to the world.
             let (x, y, _) = normal.map_point(t.insertion_point.x, t.insertion_point.y, 0.0);
             let emphasis = emphasis_of(&t.value);
+            let (lines, indents) = mtext_paragraphs(&t.value);
             Some(TextFrame {
-                lines: plain_mtext(&t.value),
+                lines,
+                indents,
                 first: (x, y),
                 second: None,
                 height: t.height,
@@ -911,6 +914,7 @@ fn attribute_frame(
     let left = h == HAlign::Left && v == VAlign::Baseline;
     Some(TextFrame {
         lines: vec![content.to_owned()],
+        indents: Vec::new(),
         first: (first.x, first.y),
         second: (!left).then_some((second.x, second.y)),
         height,

@@ -18,7 +18,7 @@ use std::sync::Arc;
 use arq_core::{
     BlockData, BlockDefinition, BlockObjects, BlockTableSpec, CadApplication as CoreApplication,
     CadChangeSet as ChangeSet, CadDocument as CoreDocument, CadError, CellBorders, CellFormat,
-    CellLocks, CellSide, ClashChoice, Currencies, DocumentId, EntityId, Fitting, LayerId,
+    CellList, CellLocks, CellSide, ClashChoice, Currencies, DocumentId, EntityId, Fitting, LayerId,
     LinetypeComplexContent, LinetypeComplexDefinition, LinetypeDefinition, LinetypeRotationMode,
     MatchSettings, MergeHow, Money, Over, TableEdit, TableSpec, TableWindow, TrackCurve,
     ValueChange,
@@ -3557,6 +3557,50 @@ impl CadDocument {
         };
         let over = over.map(find).transpose()?;
         self.format_table(entity_id, cells, CellFormat::Over(over))
+    }
+
+    /// Makes the paragraphs of the texts of a table's cells items of a list:
+    /// `mark` is a bullet ("•", "◦", "▪", "–", "✓") or a first number ("1.",
+    /// "1)", "A.", "a)", "I.", "i."), which go on from cell to cell down
+    /// each column; None takes their marks off.
+    #[pyo3(signature = (entity_id, cells, mark))]
+    fn list_table_text(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        mark: Option<&str>,
+    ) -> PyResult<CadChangeSet> {
+        let change = mark.map_or(CellList::Clear, |mark| CellList::Mark(mark.to_owned()));
+        self.edit_table(entity_id, &TableEdit::List(cells, change))
+    }
+
+    /// Numbers the lists of a table's cells from 1, each cell's by itself,
+    /// or with `go_on` after those of the cells above, new ones too.
+    #[pyo3(signature = (entity_id, cells, go_on = false))]
+    fn number_table_text(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        go_on: bool,
+    ) -> PyResult<CadChangeSet> {
+        let change = if go_on {
+            CellList::GoOn
+        } else {
+            CellList::FromOne
+        };
+        self.edit_table(entity_id, &TableEdit::List(cells, change))
+    }
+
+    /// Takes the texts of a table's cells a step farther from their side, or
+    /// nearer.
+    #[pyo3(signature = (entity_id, cells, deeper = true))]
+    fn indent_table_text(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        deeper: bool,
+    ) -> PyResult<CadChangeSet> {
+        self.format_table(entity_id, cells, CellFormat::Indent(deeper))
     }
 
     /// Gives a table's cells margins, at their sides (`across`) and over and
