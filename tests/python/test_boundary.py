@@ -112,7 +112,8 @@ def test_draw_offers_boundary_before_region(qtbot: QtBot) -> None:
     qtbot.addWidget(window)
     actions = window._draw_menu.actions()
     found = window.command_actions["BOUNDARY"]
-    assert actions.index(found) == actions.index(window._point_menu.menuAction()) + 1
+    # After the points, with HATCH between them (ADR 0070 D4).
+    assert actions.index(found) == actions.index(window._point_menu.menuAction()) + 2
     assert actions.index(window.command_actions["REGION"]) == actions.index(found) + 1
     assert (found.text(), found.statusTip()) == ("Boun&dary…", "BOUNDARY")
 

@@ -112,6 +112,9 @@ itself.
     since a pattern has only straight lines. A line whose slope does not
     repeat on the tile is turned to the nearest that does, and the dialog
     says by how much.
+- **It becomes the Hatch manager** (maintainer, 2026-12-24), with three
+  pages: Solids, Gradients and Patterns. The first two list the usual colors
+  and AutoCAD's nine gradients, and keep the user's own under a name.
 - **Import and Export** read and write `.pat` files, AutoCAD's own format,
   so that the user's patterns go to AutoCAD and ProgeCAD and come from them.
   A file is checked first: each wrong line is told, with its number.
@@ -154,18 +157,44 @@ default; the boundary keeps the snaps it has today.
 - **HATCH** (`SOMBREADO`, alias `H`) opens the contextual tab *Hatch
   Creation* while it runs. The hatch is previewed on the area under the
   cursor, and every change of the tab is seen at once.
-- **The groups:** Boundaries (Pick Points, Select, Remove), Pattern (a
-  gallery with every pattern of D1 and D2, and the way to the manager),
-  Properties (type, color, background, transparency, angle, scale, layer),
-  Origin, Options (Associative, Match, gap tolerance, separate hatches,
-  islands) and Close. Small icons have no text (ADR 0067).
+- **The groups,** from the mockup approved on 2026-12-24: Boundaries (Pick
+  Points, Select, Remove), the kind and its gallery, Properties, Origin,
+  Islands, Options (Associative, Match, gap tolerance, separate hatches) and
+  Close. Small icons have no text (ADR 0067).
+- **The kinds, in this order:** Solid, Gradient, Pattern. The gallery shows
+  what the chosen one has: colors, gradients, or every pattern of D1 and D2.
+  A gear opens the manager. The icons of Properties are those of the kind
+  too: its color, its two colors, or the color of the lines and the one
+  behind them.
+- **Properties:** color, background, transparency, angle, scale and layer.
+  Colors are chosen in the selector of ADR 0071.
+- **The background's transparency** is its own, apart from the lines'
+  (maintainer, 2026-12-24). A DWG has only one for the whole hatch, so ours
+  is in extended data of our own: other programs keep it and draw the
+  background as transparent as the lines.
+- **Islands,** as AutoCAD's: Normal, Outer and Ignore; whether texts are left
+  clear, on by default; fill an island or leave it empty again with a click;
+  and mark in blue what stays empty, which is only a help.
+- **Where a pattern starts:** the drawing's 0,0, a corner or the middle of
+  the area, or a point picked.
+- **The scale a pattern starts with** is 1 when its sizes are the real ones
+  (0.001 in a drawing in metres, as our patterns are in millimetres), and
+  otherwise the one that gives it the size it has on paper, taken from the
+  current dimension style: the drawing's scale is that of its texts.
+- **When it is not told at its scale,** because its lines are so close that
+  it looks solid or none of them falls in the area, a round scale that fits
+  is offered. One of real sizes is never offered another.
+- **What is out of the view counts:** the area is looked for in the view, as
+  AutoCAD does, then farther; and a column inside it that is not seen is an
+  island too.
+- **The total** is said while hatching: areas, islands and square metres.
 - **-HATCH** asks the same on the command line. The last values stay for the
   next hatch, under AutoCAD's names (HPNAME, HPSCALE, HPANG, HPASSOC…).
 - **Too many strokes:** when the scale is too small for the area, HATCH says
   so and offers a scale that fits, instead of making it.
 - **The boundary** is found by BOUNDARY's finder, islands included, and with
-  its limits: objects with ellipses or splines are taken when they are
-  closed, not split at crossings.
+  more objects: an ellipse or a spline goes by its chords, 128 a turn, and a
+  whole ellipse stays one; a block bounds by what it draws.
 - **GRADIENT** opens the same tab with its gradient colors.
 - The tab is a mockup on the canvas first.
 
@@ -331,7 +360,8 @@ takes it back:
    mockup. In two if it comes out large: by lines, then from a drawing.
 3. **Hatches of a drawing seen whole** (D3): 3a patterns and solid fills;
    3b gradients and background color.
-4. **HATCH**: 4a the command line; 4b the ribbon tab, from its mockup.
+4. **HATCH**: 4a the command line; 4b the ribbon tab, from its mockup; 4c the
+   manager's pages of solids and gradients.
 5. **Changing a hatch** (D5), EXPLODE, and the palettes' tool.
 6. **Associative** (D6).
 

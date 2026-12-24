@@ -133,6 +133,8 @@ class HatchPatternsDialog(QDialog):
         #: What the dialog that makes a pattern from the drawing holds, when
         #: the manager closes for something to be picked there.
         self.picking: PatternDraft | None = None
+        #: The pattern to hatch with, when it closes for that.
+        self.hatching: HatchPattern | None = None
         self.setObjectName("hatch_patterns_dialog")
         self.setWindowTitle(tr("Hatch Patterns"))
         self.setStyleSheet(dialog_sheet(self.palette(), self.fontMetrics().height()))
@@ -340,10 +342,14 @@ class HatchPatternsDialog(QDialog):
         self.import_button = button(tr("Import..."), self.import_patterns)
         self.export_button = button(tr("Export..."), self.export_patterns)
         row.addStretch(1)
-        self.hatch_button = button(tr("Hatch with this one"), None)
-        self.hatch_button.setToolTip(tr("The HATCH command comes later."))
+        self.hatch_button = button(tr("Hatch with this one"), self.hatch)
         self.close_button = button(tr("Close"), self.accept)
         return row
+
+    def hatch(self) -> None:
+        """Closes to hatch with the pattern chosen."""
+        self.hatching = self.gallery.pattern()
+        self.accept()
 
     # What is shown.
 
@@ -400,6 +406,7 @@ class HatchPatternsDialog(QDialog):
             button.setEnabled(own)
             button.setToolTip(why)
         self.duplicate_button.setEnabled(pattern is not None)
+        self.hatch_button.setEnabled(pattern is not None and self._document is not None)
         for row in range(self.facts.rowCount()):
             self.facts.setRowVisible(row, pattern is not None)
         if pattern is None:

@@ -668,6 +668,33 @@ pub(crate) fn text_layout(e: &EntityType) -> Option<Layout> {
     layout(&text_frame(e)?)
 }
 
+/// How far around its letters a text is left clear by a hatch, for its
+/// height.
+const TEXT_MARGIN: f64 = 0.25;
+
+/// The corners of the box around the letters of a text drawn in plan,
+/// turned as it is and with a little room around them.
+pub(crate) fn text_box(e: &EntityType) -> Option<[Point2; 4]> {
+    let frame = text_frame(e)?;
+    let room = TEXT_MARGIN * frame.height;
+    let (sin, cos) = frame.normal.map_angle(frame.rotation).sin_cos();
+    let strokes = layout(&frame)?.strokes;
+    let turned = strokes
+        .iter()
+        .flat_map(|&(a, b)| [a, b])
+        .map(|p| Point2::new(p.x() * cos + p.y() * sin, p.y() * cos - p.x() * sin));
+    let own = Bounds2::from_points(turned.filter_map(Result::ok))?;
+    let around = own.expanded(room).ok()?;
+    let (a, b) = (around.min(), around.max());
+    let back = |x: f64, y: f64| Point2::new(x * cos - y * sin, x * sin + y * cos).ok();
+    Some([
+        back(a.x(), a.y())?,
+        back(b.x(), a.y())?,
+        back(b.x(), b.y())?,
+        back(a.x(), b.y())?,
+    ])
+}
+
 /// What laying a text out needs, read from the codec: TEXT, MTEXT,
 /// attributes and attribute definitions (which show their tag), in plan.
 fn text_frame(e: &EntityType) -> Option<TextFrame> {

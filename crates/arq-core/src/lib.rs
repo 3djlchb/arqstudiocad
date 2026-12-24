@@ -88,6 +88,9 @@ pub use arq_document::{
     DimensionProperties, DimensionProperty, DimensionSpec, RadialDimensionSpec,
 };
 pub use arq_document::{
+    AreaFinder, AreaLoop, AreaSearch, FoundArea, HatchFill, HatchLook, LoopKind, distinct_areas,
+};
+pub use arq_document::{
     BlockColumn, BlockField, BlockGrouping, BlockOrder, BlockTable, BlockTableSpec, Costless,
     TiedCell,
 };

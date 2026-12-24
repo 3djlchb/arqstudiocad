@@ -95,7 +95,7 @@ pub(crate) fn gradient_of(hatch: &Hatch, normal: PlanNormal) -> Gradient {
 }
 
 /// The figure a gradient's name says, and whether its colors change places.
-fn figure_of(name: &str) -> (GradientFigure, bool) {
+pub(crate) fn figure_of(name: &str) -> (GradientFigure, bool) {
     let name = name.to_ascii_uppercase();
     let (inverted, plain) = match name.strip_prefix("INV") {
         Some(plain) => (true, plain),
@@ -109,6 +109,18 @@ fn figure_of(name: &str) -> (GradientFigure, bool) {
         _ => GradientFigure::Linear,
     };
     (figure, inverted)
+}
+
+/// The name a gradient has in a file, which [`figure_of`] reads.
+pub(crate) fn name_of(figure: GradientFigure, inverted: bool) -> String {
+    let plain = match figure {
+        GradientFigure::Linear => return "LINEAR".to_owned(),
+        GradientFigure::Cylinder => "CYLINDER",
+        GradientFigure::Spherical => "SPHERICAL",
+        GradientFigure::Hemispherical => "HEMISPHERICAL",
+        GradientFigure::Curved => "CURVED",
+    };
+    format!("{}{plain}", if inverted { "INV" } else { "" })
 }
 
 /// Turns `hatch`'s gradient half round if `t`, about to be applied to it,

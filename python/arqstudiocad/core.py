@@ -11,6 +11,7 @@ from typing import Literal, Protocol, SupportsFloat
 from arqstudiocad._core import (
     CadApplication,
     CadArc,
+    CadAreaFinder,
     CadBlockData,
     CadBlockInfo,
     CadBlockTable,
@@ -30,6 +31,7 @@ from arqstudiocad._core import (
     CadGridSnap,
     CadGrip,
     CadGroup,
+    CadHatchArea,
     CadIoError,
     CadLayerInfo,
     CadLine,
@@ -58,6 +60,7 @@ from arqstudiocad._core import (
     SaveNotVerifiedError,
     UnsupportedFormatError,
     __version__,
+    distinct_hatch_areas,
     set_writer,
 )
 from arqstudiocad.product import APP_NAME
@@ -90,6 +93,7 @@ __all__ = [
     "AngleType",
     "CadApplication",
     "CadArc",
+    "CadAreaFinder",
     "CadBlockData",
     "CadBlockInfo",
     "CadBlockTable",
@@ -109,6 +113,7 @@ __all__ = [
     "CadGridSnap",
     "CadGrip",
     "CadGroup",
+    "CadHatchArea",
     "CadIoError",
     "CadLayerInfo",
     "CadLine",
@@ -140,4 +145,5 @@ __all__ = [
     "PointLike",
     "SaveNotVerifiedError",
     "UnsupportedFormatError",
+    "distinct_hatch_areas",
 ]

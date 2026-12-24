@@ -30,6 +30,9 @@ MILLIMETRES, INCHES = "%UNITS=MM", "%UNITS=INCH"
 type Segment = tuple[Point, Point]
 """A stroke; a dot has both ends on one point."""
 
+type RawLine = tuple[float, Point, float, float, list[float]]
+"""A :class:`PatternLine` as the core takes it."""
+
 
 @dataclass(frozen=True)
 class PatternLine:
@@ -88,6 +91,14 @@ class HatchPattern:
             return True
         return False if DRAFTING in self.comments else None
 
+    def scaled(self, factor: float) -> "HatchPattern":
+        """The same pattern, ``factor`` times as large."""
+        return replace(self, lines=tuple(line.scaled(factor) for line in self.lines))
+
+    def raw(self) -> tuple[str, str, list[str], list[RawLine]]:
+        """It as the core takes it."""
+        return self.name, self.description, list(self.comments), list(map(_raw, self.lines))
+
 
 @dataclass(frozen=True)
 class PatternProblem:
@@ -100,11 +111,11 @@ class PatternProblem:
     pattern: str = ""
 
 
-def _raw(line: PatternLine) -> tuple[float, Point, float, float, list[float]]:
+def _raw(line: PatternLine) -> RawLine:
     return line.angle, line.base, line.along, line.across, list(line.dashes)
 
 
-def _line(raw: tuple[float, Point, float, float, list[float]]) -> PatternLine:
+def _line(raw: RawLine) -> PatternLine:
     angle, base, along, across, dashes = raw
     return PatternLine(angle, base, along, across, tuple(dashes))
 
@@ -161,9 +172,7 @@ def says_inches(text: str) -> bool:
 
 def patterns_text(patterns: Iterable[HatchPattern]) -> str:
     """``patterns`` as the text of a `.pat` file."""
-    return pattern_file_text(
-        [(p.name, p.description, list(p.comments), list(map(_raw, p.lines))) for p in patterns]
-    )
+    return pattern_file_text([pattern.raw() for pattern in patterns])
 
 
 #: The files of patterns the application brings, in millimetres, with the
@@ -189,9 +198,7 @@ def bundled_patterns(*, metric: bool = True) -> list[HatchPattern]:
             patterns += [replace(p, author=author, group=group) for p in found]
     if metric:
         return patterns
-    return [
-        replace(p, lines=tuple(line.scaled(1 / MM_PER_INCH) for line in p.lines)) for p in patterns
-    ]
+    return [pattern.scaled(1 / MM_PER_INCH) for pattern in patterns]
 
 
 def drawing_patterns(document: CadDocument) -> list[tuple[HatchPattern, int]]:
@@ -236,10 +243,38 @@ def strokes(
     )
 
 
+def has_strokes(
+    lines: Sequence[PatternLine],
+    loops: Sequence[Sequence[tuple[float, float, float]]],
+    *,
+    scale: float,
+    rotation: float,
+    origin: Point,
+) -> bool:
+    """Whether any stroke of ``lines`` falls inside ``loops``."""
+    found = pattern_strokes(
+        list(map(_raw, lines)), loops, scale=scale, rotation=rotation, origin=origin, limit=1
+    )
+    # More than the limit, or that one.
+    return found is None or bool(found)
+
+
+def ink(lines: Sequence[PatternLine]) -> float:
+    """How much a pattern draws: the length of its strokes in one square
+    unit, a dot for about half of its distance to the next."""
+    return _ink_and_tile(lines)[0]
+
+
 def pictured_span(lines: Sequence[PatternLine]) -> float:
     """How much of a pattern a picture of it shows, in its own units, so
     that it is told at a glance: some fifteen of its lines and, at least, more
     than the tile it repeats."""
+    ink, tile = _ink_and_tile(lines)
+    return max(16 / ink, 1.2 * tile) if ink else 3 * tile
+
+
+def _ink_and_tile(lines: Sequence[PatternLine]) -> tuple[float, float]:
+    """:func:`ink`, and about the size of the tile the pattern repeats."""
     ink, tile = 0.0, 0.0
     for line in lines:
         across = abs(line.across)
@@ -252,7 +287,7 @@ def pictured_span(lines: Sequence[PatternLine]) -> float:
         dots = sum(d == 0 for d in line.dashes)
         ink += 0.6 * math.sqrt(dots / (period * across))
         tile = max(tile, math.sqrt(period * across))
-    return max(16 / ink, 1.2 * tile) if ink else 3 * tile
+    return ink, tile
 
 
 def copied(

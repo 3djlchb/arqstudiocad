@@ -1,4 +1,5 @@
-"""The commands of the hatches (ADR 0070)."""
+"""The commands of the hatches (ADR 0070): the manager of their patterns,
+and HATCH, which is in :mod:`arqstudiocad.commands.hatch`."""
 
 from collections.abc import Generator
 from dataclasses import replace
@@ -12,9 +13,11 @@ from arqstudiocad.commands import (
     CommandScript,
     Prompt,
 )
+from arqstudiocad.commands.hatch import hatch, hatch_with
 from arqstudiocad.commands.modify import select_objects
 from arqstudiocad.core import CadDocument
 from arqstudiocad.events import Drag
+from arqstudiocad.hatch_patterns import HatchPattern
 from arqstudiocad.i18n import tr
 
 if TYPE_CHECKING:
@@ -25,13 +28,16 @@ def hatch_patterns(ctx: CommandContext) -> CommandScript:
     """HATCHPATTERNS: the Hatch Patterns manager (ADR 0070 D2), with or
     without a drawing: the user's patterns are for all of them. It closes to
     pick the objects or the tile of a pattern made from the drawing, and
-    opens again with what it had."""
+    opens again with what it had; or to hatch with the pattern chosen."""
     draft: PatternDraft | None = None
     while True:
         answer = False if ctx.ui is None else ctx.ui.show_hatch_patterns(draft)
         if answer is False:
             raise CommandCancelledError(tr("The Hatch Patterns manager is not available here."))
         if answer is True:
+            return
+        if isinstance(answer, HatchPattern):
+            yield from hatch_with(ctx, answer)
             return
         document = ctx.document()
         if answer.pick == "objects":
@@ -72,6 +78,10 @@ def _mark_tile(
         ctx.message(tr("The tile needs a width and a height."))
 
 
-HATCH_COMMANDS = (Command("HATCHPATTERNS", hatch_patterns, ("HPT",)),)
+HATCH_COMMANDS = (
+    Command("HATCH", hatch, ("H",)),
+    Command("-HATCH", hatch, ("-H",)),
+    Command("HATCHPATTERNS", hatch_patterns, ("HPT",)),
+)
 
 __all__ = ["HATCH_COMMANDS"]

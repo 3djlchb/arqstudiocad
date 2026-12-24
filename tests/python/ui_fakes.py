@@ -18,6 +18,7 @@ from arqstudiocad.commands import (
 )
 from arqstudiocad.core import CadBlockData, CadBlockTable, CadChangeSet, CadDocument, CadUnits
 from arqstudiocad.currencies import CurrencyRegister
+from arqstudiocad.hatch_patterns import HatchPattern
 from arqstudiocad.pattern_drafts import PatternDraft
 from arqstudiocad.tables import TableDialogState
 
@@ -352,7 +353,12 @@ class QuietUi:
     ) -> bool:
         return True
 
-    def show_hatch_patterns(self, draft: PatternDraft | None = None) -> PatternDraft | bool:
+    def own_hatch_patterns(self) -> list[HatchPattern]:
+        return []
+
+    def show_hatch_patterns(
+        self, draft: PatternDraft | None = None
+    ) -> PatternDraft | HatchPattern | bool:
         return True
 
     def show_options(self) -> bool:
