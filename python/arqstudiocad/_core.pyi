@@ -29,6 +29,7 @@ __all__ = [
     "CadArc",
     "CadBlockData",
     "CadBlockInfo",
+    "CadBlockTable",
     "CadBounds2",
     "CadChangeSet",
     "CadCircle",
@@ -92,6 +93,11 @@ type _PreviewLook = tuple[tuple[int, int, int], str, str]
 #: The cell style of a table's row.
 type _RowKind = Literal["title", "header", "data"]
 type _RowKinds = tuple[_RowKind, _RowKind, _RowKind]
+type _BlockGrouping = Literal[
+    "subcategories", "category", "subcategory", "material", "supplier", "none"
+]
+type _BlockOrder = Literal["type", "code", "quantity", "cost", "hand"]
+type _Costless = Literal["apart", "with", "out"]
 #: Left, bottom, right, top.
 type _Box = tuple[float, float, float, float]
 #: A dimension style's variable, by AutoCAD's name ("DIMTXT": 2.5).
@@ -1025,6 +1031,21 @@ class CadDocument:
         list[tuple[_Box, CadColor, int]],
         list[tuple[_RowKind, _Point, int, float, float, CadColor]],
     ]: ...
+    def add_block_table(
+        self, insertion: _PointLike, config: CadBlockTable, style: str | None = None
+    ) -> tuple[int, CadChangeSet]: ...
+    def block_table(self, entity_id: int) -> CadBlockTable | None: ...
+    def set_block_table(self, entity_id: int, config: CadBlockTable) -> CadChangeSet: ...
+    def tied_cell(self, entity_id: int, row: int, column: int) -> tuple[str | None, str] | None: ...
+    def block_table_sample(
+        self, config: CadBlockTable, style: str | None = None
+    ) -> tuple[
+        tuple[float, float],
+        list[tuple[_Box, CadColor]],
+        list[tuple[_Box, CadColor, int]],
+        list[tuple[_RowKind, _Point, int, float, float, CadColor, str]],
+        list[tuple[_Box, CadColor]],
+    ]: ...
     def create_layer(self, name: str) -> tuple[int, CadChangeSet]: ...
     def rename_layer(self, layer_id: int, name: str) -> CadChangeSet: ...
     def set_layer_color(self, layer_id: int, color: CadColor) -> CadChangeSet: ...
@@ -1234,6 +1255,63 @@ class CadTableCell:
     def color(self) -> CadColor: ...
     @property
     def alignment(self) -> int: ...
+    def __eq__(self, value: object, /) -> bool: ...
+    __hash__: ClassVar[None]  # type: ignore[assignment]
+
+@final
+class CadBlockTable:
+    def __new__(
+        cls,
+        title: str,
+        columns: Sequence[tuple[str, str, float]],
+        *,
+        grouping: _BlockGrouping = "subcategories",
+        order: _BlockOrder = "type",
+        blocks: Sequence[str] = ...,
+        groups: Sequence[str] = ...,
+        headings: bool = True,
+        subtotals: bool = True,
+        total: bool = True,
+        costless: _Costless = "apart",
+        hidden: Sequence[str] = ...,
+        added: Sequence[str] = ...,
+        skipped: Sequence[str] = ...,
+        picture: float = 3.0,
+        turn: int = 0,
+        labels: Mapping[str, str] = ...,
+    ) -> CadBlockTable: ...
+    @property
+    def title(self) -> str: ...
+    @property
+    def columns(self) -> list[tuple[str, str, float]]: ...
+    @property
+    def grouping(self) -> _BlockGrouping: ...
+    @property
+    def order(self) -> _BlockOrder: ...
+    @property
+    def blocks(self) -> list[str]: ...
+    @property
+    def groups(self) -> list[str]: ...
+    @property
+    def headings(self) -> bool: ...
+    @property
+    def subtotals(self) -> bool: ...
+    @property
+    def total(self) -> bool: ...
+    @property
+    def costless(self) -> _Costless: ...
+    @property
+    def hidden(self) -> list[str]: ...
+    @property
+    def added(self) -> list[str]: ...
+    @property
+    def skipped(self) -> list[str]: ...
+    @property
+    def picture(self) -> float: ...
+    @property
+    def turn(self) -> int: ...
+    @property
+    def labels(self) -> dict[str, str]: ...
     def __eq__(self, value: object, /) -> bool: ...
     __hash__: ClassVar[None]  # type: ignore[assignment]
 

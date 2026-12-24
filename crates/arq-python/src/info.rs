@@ -594,8 +594,8 @@ impl CadTableCell {
         &self.0.text
     }
 
-    /// Why it is not written in: "formatted", "field" or "locked"; None when
-    /// it is.
+    /// Why it is not written in: "formatted", "field", "locked" or "tied" (it
+    /// comes from the drawing's blocks); None when it is.
     #[getter]
     fn hold(&self) -> Option<&'static str> {
         self.0.hold.map(arq_core::CellHold::name)

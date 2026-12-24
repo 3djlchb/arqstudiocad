@@ -16,6 +16,7 @@ from dataclasses import replace
 from functools import partial
 from typing import Any
 
+from arqstudiocad.block_tables import template_table
 from arqstudiocad.commands import (
     Background,
     Command,
@@ -37,6 +38,8 @@ LINES = "TABLE_LINES"
 #: What the dialog alone has: whether by a window, what is given then, and
 #: whether its preview is shown.
 WINDOW = "TABLE_WINDOW"
+#: Whether the last table was made from the blocks, and its template.
+BLOCKS = "TABLE_BLOCKS"
 
 
 def table(ctx: CommandContext) -> CommandScript:
@@ -50,6 +53,7 @@ def table(ctx: CommandContext) -> CommandScript:
     width_key, usual = _width(document)
     current = document.current_table_style()
     window, fix_columns, fix_rows, preview = remembered.get(WINDOW, (False, True, False, True))
+    from_blocks, template = remembered.get(BLOCKS, (False, "budget"))
     state = ctx.ui.insert_table(
         document,
         TableDialogState(
@@ -63,17 +67,22 @@ def table(ctx: CommandContext) -> CommandScript:
             fix_columns=fix_columns,
             fix_rows=fix_rows,
             preview=preview,
+            from_blocks=from_blocks,
+            template=template,
         ),
     )
     if state is None:
         raise CommandCancelledError()
     remembered[WINDOW] = (state.window, state.fix_columns, state.fix_rows, state.preview)
+    remembered[BLOCKS] = (state.from_blocks, state.template)
     shape = state.shape()
     _remember(ctx, document, shape)
     if state.style != current:
         # As -TABLE's Style option.
         ctx.session.edit(document, partial(_make_current, name=state.style))
-    if state.window:
+    if state.from_blocks:
+        yield from _from_blocks(ctx, document, shape, state)
+    elif state.window:
         first = yield ctx.point(tr("Specify first corner"))
         yield from _fill(ctx, document, shape, first)
     else:
@@ -81,6 +90,31 @@ def table(ctx: CommandContext) -> CommandScript:
             tr("Specify insertion point"), drag=Drag("table", band=False, table=shape)
         )
         _add(ctx, document, shape, at)
+
+
+def _from_blocks(
+    ctx: CommandContext, document: CadDocument, shape: TableShape, state: TableDialogState
+) -> Generator[Prompt | Background, Any, None]:
+    """The table made from the drawing's blocks (ADR 0069 D9), at a point.
+    From then on it follows them."""
+    config = template_table(state.template)
+    _size, _fills, borders, _texts, _pictures = document.block_table_sample(
+        config, style=state.style
+    )
+    if not document.block_quantities:
+        ctx.message(
+            tr("No block is placed in model space yet: the table takes each one as it is placed.")
+        )
+    at = yield ctx.point(
+        tr("Specify insertion point"),
+        drag=Drag(
+            "table",
+            band=False,
+            table=replace(shape, lines=tuple(ends for ends, _color, _weight in borders)),
+        ),
+    )
+    _made, changes = document.add_block_table(at, config, style=state.style)
+    ctx.session.report(document, changes)
 
 
 def table_prompts(ctx: CommandContext) -> CommandScript:

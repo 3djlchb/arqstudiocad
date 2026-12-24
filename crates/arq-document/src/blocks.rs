@@ -4,16 +4,14 @@
 //! values. The Blocks palette reads what it shows of each block here
 //! (ADR 0025).
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
-use acadrust::document::{
-    SemanticNodeV1, SemanticPartV1, SemanticReferenceV1, SemanticTableRecordV1,
-};
 use acadrust::entities::{AttributeEntity, Insert};
 use acadrust::tables::{BlockRecord, TableEntry};
 use acadrust::types::{Transform, Vector3};
 use acadrust::xdata::XDataValue;
-use acadrust::{EntityType, Handle};
+use acadrust::{CadDocument, EntityType, Handle};
 use arq_geometry::Point2;
 
 use crate::block_editor::block_of;
@@ -103,6 +101,33 @@ const FORBIDDEN: &[char] = &[
     '<', '>', '/', '\\', '"', ':', ';', '?', '*', '|', ',', '=', '`',
 ];
 
+/// The block each reference of a drawing stands for. Every block is looked
+/// up once: in a drawing not read from a DWG the codec goes over all its
+/// entities to tell whether a block draws a dynamic one, and there may be
+/// thousands of references.
+pub(crate) struct Definitions<'a> {
+    cad: &'a CadDocument,
+    /// The copies the codec cannot link (`Document::anonymous_copies`).
+    copies: HashMap<Handle, Handle>,
+    /// The blocks looked up so far.
+    known: RefCell<HashMap<Handle, Handle>>,
+}
+
+impl Definitions<'_> {
+    /// The block record reference `insert` stands for: its block's, or the
+    /// dynamic block's when it draws through an anonymous copy (`*U…`).
+    pub(crate) fn of(&self, insert: Handle) -> Option<Handle> {
+        // The reference's own link to its dynamic block, else the anonymous
+        // block's (AcadRust reads both kinds of file).
+        let block = self.cad.dynamic_definition_for_insert(insert)?;
+        let mut known = self.known.borrow_mut();
+        Some(*known.entry(block).or_insert_with(|| {
+            let linked = self.cad.dynamic_block_definition(block).unwrap_or(block);
+            self.copies.get(&linked).copied().unwrap_or(linked)
+        }))
+    }
+}
+
 impl Document {
     /// The blocks INSERT can place, sorted ignoring case: not anonymous
     /// (`*U…`, `*D…`), not a layout, not an external reference.
@@ -173,11 +198,11 @@ impl Document {
             .iter()
             .map(|b| (b.handle(), b.name.as_str()))
             .collect();
-        let copies = self.anonymous_copies();
+        let definitions = self.definitions();
         let mut counts = HashMap::new();
         for e in cad.entities() {
             if let EntityType::Insert(insert) = e {
-                let definition = self.definition_of(insert.common.handle, &copies);
+                let definition = definitions.of(insert.common.handle);
                 if let Some(name) = definition.and_then(|h| names.get(&h)) {
                     *counts.entry((*name).to_owned()).or_insert(0) += 1;
                 }
@@ -186,20 +211,13 @@ impl Document {
         counts
     }
 
-    /// The block record reference `insert` stands for: its block's, or the
-    /// dynamic block's when it draws through an anonymous copy (`*U…`),
-    /// `copies` linking those the codec cannot (`anonymous_copies`).
-    pub(crate) fn definition_of(
-        &self,
-        insert: Handle,
-        copies: &HashMap<Handle, Handle>,
-    ) -> Option<Handle> {
-        let cad = self.cad();
-        // The reference's own link to its dynamic block, else the anonymous
-        // block's (AcadRust reads both kinds of file).
-        cad.dynamic_definition_for_insert(insert)
-            .map(|h| cad.dynamic_block_definition(h).unwrap_or(h))
-            .map(|h| copies.get(&h).copied().unwrap_or(h))
+    /// What tells the block each reference stands for (`Definitions::of`).
+    pub(crate) fn definitions(&self) -> Definitions<'_> {
+        Definitions {
+            cad: self.cad(),
+            copies: self.anonymous_copies(),
+            known: RefCell::default(),
+        }
     }
 
     /// Anonymous copies (`*U…`) of a dynamic block that lost their link to
@@ -210,38 +228,23 @@ impl Document {
     /// (`AcDbDynamicBlockTrueName`) names a block INSERT can place, or when
     /// exactly one such block has the same edit tag (`AcDbBlockRepETag`)
     /// and draws the same.
-    pub(crate) fn anonymous_copies(&self) -> HashMap<Handle, Handle> {
+    fn anonymous_copies(&self) -> HashMap<Handle, Handle> {
         let cad = self.cad();
-        let mut true_names: HashMap<Handle, String> = HashMap::new();
-        let mut tags: HashMap<Handle, Vec<XDataValue>> = HashMap::new();
-        cad.semantic_inventory_v1().visit(|part| {
-            let SemanticPartV1::NonEntityExtendedData {
-                owner:
-                    SemanticReferenceV1::Resolved(SemanticNodeV1::TableRecord(
-                        SemanticTableRecordV1::BlockRecord(record),
-                    )),
-                application: Some(application),
-                values: Some(values),
-            } = part
-            else {
-                return;
-            };
-            match application.name.as_str() {
-                "AcDbDynamicBlockTrueName" => {
-                    let name = values.into_iter().find_map(|v| match v {
-                        XDataValue::String(s) => Some(s),
-                        _ => None,
-                    });
-                    if let Some(name) = name {
-                        true_names.insert(record.handle(), name);
-                    }
-                }
-                "AcDbBlockRepETag" => {
-                    tags.insert(record.handle(), values);
-                }
-                _ => {}
-            }
-        });
+        // Read from each record: the codec's inventory would go over the whole
+        // drawing, and tables made from the blocks count them in each change.
+        let marks = |record: Handle, application: &str| {
+            let xdata = cad.object_xdata(record)?;
+            let mut records = xdata.records().iter().rev();
+            Some(&records.find(|r| r.application_name == application)?.values)
+        };
+        let true_name = |record: Handle| {
+            let values = marks(record, "AcDbDynamicBlockTrueName")?;
+            values.iter().find_map(|v| match v {
+                XDataValue::String(s) => Some(s),
+                _ => None,
+            })
+        };
+        let tag = |record: Handle| marks(record, "AcDbBlockRepETag");
         let named: Vec<(String, Handle)> = self
             .block_names()
             .into_iter()
@@ -249,19 +252,18 @@ impl Document {
             .collect();
         let mut copies = HashMap::new();
         // Only anonymous ones: a named block is never another's copy. Those
-        // the codec links are mapped before these (`definition_of`).
+        // the codec links are mapped before these (`Definitions::of`).
         for record in cad.block_records.iter().filter(|b| b.is_anonymous()) {
             let h = record.handle();
-            let by_name = true_names
-                .get(&h)
+            let by_name = true_name(h)
                 .and_then(|t| named.iter().find(|(n, _)| n.eq_ignore_ascii_case(t)))
                 .map(|(_, d)| *d);
             let by_contents = || {
-                let tag = tags.get(&h)?;
+                let own = tag(h)?;
                 let drawn = self.contents_drawing(&record.name);
                 let mut same = named
                     .iter()
-                    .filter(|(n, d)| tags.get(d) == Some(tag) && self.contents_drawing(n) == drawn);
+                    .filter(|(n, d)| tag(*d) == Some(own) && self.contents_drawing(n) == drawn);
                 let first = same.next()?.1;
                 same.next().is_none().then_some(first)
             };
@@ -285,14 +287,13 @@ impl Document {
             .and_then(|n| cad.block_records.get(&n))
             .ok_or_else(|| DocumentError::InvalidBlockName(format!("no block named {name:?}")))?
             .handle();
-        let copies = self.anonymous_copies();
+        let definitions = self.definitions();
         let mut found = BlockReferences::default();
         let mut placed: HashSet<Handle> = HashSet::new();
         // Model space first, in the order drawn, as a window selects.
         for e in cad.model_space_entities() {
             let h = e.as_entity().handle();
-            if !matches!(e, EntityType::Insert(_)) || self.definition_of(h, &copies) != Some(block)
-            {
+            if !matches!(e, EntityType::Insert(_)) || definitions.of(h) != Some(block) {
                 continue;
             }
             placed.insert(h);
@@ -308,7 +309,7 @@ impl Document {
                 continue;
             };
             let h = insert.common.handle;
-            if placed.contains(&h) || self.definition_of(h, &copies) != Some(block) {
+            if placed.contains(&h) || definitions.of(h) != Some(block) {
                 continue;
             }
             let owner = cad
@@ -463,6 +464,7 @@ impl Document {
                 insert.block_name = new_name.to_owned();
             }
         }
+        self.rename_in_block_tables(&block, new_name);
         Ok(block)
     }
 

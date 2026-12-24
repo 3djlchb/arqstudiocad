@@ -15,12 +15,15 @@ use acadrust::{CadDocument, EntityType, Handle};
 use arq_geometry::Point2;
 
 use crate::document::Document;
+use crate::drawing::{DrawItem, Shape};
 use crate::entity::{Color, EntityId};
 use crate::error::{DocumentError, DocumentResult};
-use crate::table_block::{TableHold, fit_rows, flows_up, generate, look, text_rise, undrawable};
+use crate::table_block::{
+    BlockBox, TableHold, fit_rows, flows_up, generate, look, text_rise, undrawable,
+};
 use crate::table_cells::write_cell;
 use crate::tables::TABLE_BLOCK;
-use crate::translate::color_from_codec;
+use crate::translate::{color_from_codec, plain_paragraphs};
 
 /// The most columns and cells a table made here has: AutoCAD's columns, and
 /// as many cells as are drawn in about a second.
@@ -123,6 +126,8 @@ pub struct TableSample {
     pub lines: Vec<([f64; 4], Color, i16)>,
     /// Where each cell's text goes; none in a table of very many cells.
     pub texts: Vec<SampleCell>,
+    /// The lines the blocks in its cells draw, as the borders.
+    pub pictures: Vec<([f64; 4], Color)>,
 }
 
 /// Where a cell of a [`TableSample`] has its text.
@@ -130,6 +135,9 @@ pub struct TableSample {
 pub struct SampleCell {
     /// The cell style of its row.
     pub kind: RowKind,
+    /// What it says, a line for each paragraph; empty for a cell shown only
+    /// to tell where its text goes.
+    pub says: String,
     /// The text's anchor.
     pub at: (f64, f64),
     /// Which point of the text is there: 1 to 9, from the top left one to
@@ -217,8 +225,49 @@ fn legacy_rows(kinds: [RowKind; 3], style: &TableStyle) -> Option<LegacyTableSty
     (own.flags != 0).then_some(own)
 }
 
-/// What `table`, each cell saying its cell style's number, looks like.
-fn sample_of(cad: &CadDocument, table: &Table) -> TableSample {
+/// The straight strokes that show `shape` small, as in a preview.
+fn strokes(shape: &Shape) -> Vec<[Point2; 2]> {
+    let along = |points: &[Point2]| points.windows(2).map(|p| [p[0], p[1]]).collect();
+    match shape {
+        Shape::Line(line) => vec![[line.start(), line.end()]],
+        Shape::Circle(circle) => {
+            let at = |step: usize| {
+                let (sin, cos) = (step as f64 * std::f64::consts::TAU / 24.0).sin_cos();
+                let (c, r) = (circle.center(), circle.radius());
+                Point2::new(c.x() + r * cos, c.y() + r * sin).unwrap_or(c)
+            };
+            (0..24).map(|step| [at(step), at(step + 1)]).collect()
+        }
+        Shape::Arc(arc) => {
+            let points: Vec<Point2> = (0..=12)
+                .map(|step| arc.point_at(f64::from(step) / 12.0))
+                .collect();
+            along(&points)
+        }
+        Shape::Ellipse(ellipse) => along(&ellipse.flatten()),
+        Shape::Spline(spline) => along(spline.flatten()),
+        Shape::Text(b) | Shape::Placeholder(b) => {
+            let (low, high) = (b.min(), b.max());
+            let at = |x: f64, y: f64| Point2::new(x, y).unwrap_or(low);
+            let corners = [low, at(high.x(), low.y()), high, at(low.x(), high.y()), low];
+            along(&corners)
+        }
+        Shape::Triangle([a, b, c]) => along(&[*a, *b, *c, *a]),
+        Shape::Point(_) | Shape::Marker(_) => Vec::new(),
+    }
+}
+
+/// The most lines a block of a preview is drawn with.
+const MOST_STROKES: usize = 4_000;
+
+/// What `table` looks like, its blocks as large as `boxes` says and drawn as
+/// `drawing` does. A cell that says its cell style's number is of that one.
+pub(crate) fn sample_of(
+    cad: &CadDocument,
+    table: &Table,
+    boxes: BlockBox<'_>,
+    drawing: impl Fn(&EntityType) -> Vec<DrawItem>,
+) -> TableSample {
     let (width, height) = (table.total_width(), table.total_height());
     let up = flows_up(cad, table);
     let down = |y: f64| if up { height - y } else { -y };
@@ -227,7 +276,7 @@ fn sample_of(cad: &CadDocument, table: &Table) -> TableSample {
         height,
         ..TableSample::default()
     };
-    for part in generate(cad, table).unwrap_or_default() {
+    for part in generate(cad, table, boxes).unwrap_or_default() {
         match part {
             EntityType::Solid(s) => {
                 let (from, to) = (s.first_corner, s.fourth_corner);
@@ -247,12 +296,26 @@ fn sample_of(cad: &CadDocument, table: &Table) -> TableSample {
                     "2" => RowKind::Header,
                     _ => RowKind::Data,
                 },
+                says: plain_paragraphs(&t.value),
                 at: (t.insertion_point.x, down(t.insertion_point.y)),
                 attachment: t.attachment_point as u8,
                 width: t.rectangle_width,
                 height: t.height,
                 color: color_from_codec(t.common.color),
             }),
+            insert @ EntityType::Insert(_) => {
+                let lines = drawing(&insert).into_iter().flat_map(|item| {
+                    let color = item.color;
+                    strokes(&item.shape)
+                        .into_iter()
+                        .map(move |line| (line, color))
+                });
+                sample.pictures.extend(
+                    lines
+                        .take(MOST_STROKES)
+                        .map(|([a, b], color)| ([a.x(), down(a.y()), b.x(), down(b.y())], color)),
+                );
+            }
             _ => {}
         }
     }
@@ -488,8 +551,9 @@ impl Document {
         let Some(EntityType::Table(table)) = self.cad().get_entity(h) else {
             return Err(DocumentError::EntityNotFound(h.value()));
         };
-        let Some(parts) = generate(self.cad(), table) else {
-            let why = undrawable(table).map_or("its sizes are not numbers", TableHold::why);
+        let Some(parts) = generate(self.cad(), table, &|h| self.block_box(h)) else {
+            let why =
+                undrawable(self.cad(), table).map_or("its sizes are not numbers", TableHold::why);
             return Err(refused(format!("the table cannot be drawn: {why}")));
         };
         let name = crate::tables::block_record(self.cad(), table)
@@ -546,7 +610,7 @@ impl Document {
         let lines = self.laid_out(&shown, |cad, table| {
             let mut lines: Vec<[[f64; 2]; 2]> = Vec::new();
             if !many {
-                let parts = generate(cad, table).unwrap_or_default();
+                let parts = generate(cad, table, &|_| None).unwrap_or_default();
                 lines.extend(parts.iter().filter_map(|part| match part {
                     EntityType::Line(l) => Some([[l.start.x, l.start.y], [l.end.x, l.end.y]]),
                     _ => None,
@@ -621,7 +685,9 @@ impl Document {
                     cell.set_text(&says);
                 }
             }
-            sample_of(cad, &table)
+            let mut sample = sample_of(cad, &table, &|_| None, |_| Vec::new());
+            sample.texts.iter_mut().for_each(|text| text.says.clear());
+            sample
         })
     }
 

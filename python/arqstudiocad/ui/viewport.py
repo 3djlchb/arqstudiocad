@@ -2941,6 +2941,17 @@ class Viewport(QWidget):
         if dragged is None or dragged.kind != "table" or dragged.table is None or target is None:
             return
         table = dragged.table
+        if table.lines:
+            # Of one made from the blocks: its own lines, from the cursor.
+            (x, y) = target
+            origin, along, down = (
+                self.screen_point(p) for p in (target, (x + 1.0, y), (x, y - 1.0))
+            )
+            right, below = along - origin, down - origin
+            for x0, y0, x1, y1 in table.lines:
+                a, b = (origin + right * u + below * v for u, v in ((x0, y0), (x1, y1)))
+                out.items.append(Stroke(((a.x(), a.y()), (b.x(), b.y())), text, 1.0))
+            return
         try:
             paths = self.view.table_outlines(
                 target,

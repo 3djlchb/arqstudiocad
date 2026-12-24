@@ -947,7 +947,7 @@ impl<'a> Painter<'a> {
                     let t = ctx.placement.map_or(placed, |outer| placed.then(&outer));
                     let linetype = self.resolve_linetype(e, layer, ctx);
                     self.expand_block(&record.name, &t, layer, color, &linetype, ctx, out);
-                } else if let Some((parts, placed)) = crate::tables::made_parts(cad, table) {
+                } else if let Some((parts, placed)) = crate::tables::made_parts(self.doc, table) {
                     let t = ctx.placement.map_or(placed, |outer| placed.then(&outer));
                     let linetype = self.resolve_linetype(e, layer, ctx);
                     let name = format!("*T:{}", e.as_entity().handle().value());

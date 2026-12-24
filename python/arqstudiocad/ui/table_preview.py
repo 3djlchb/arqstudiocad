@@ -1,6 +1,8 @@
 """The preview of a table to be made (TABLE, ADR 0069 D3): the core's
 sample of it, in proportion, with the style's fills, borders and colors,
-each cell saying its cell style where the name fits."""
+each cell saying its cell style where the name fits. One made from the
+drawing's blocks (D9) says its own texts and shows its blocks, as wide as the
+preview: what does not fit under it is not seen."""
 
 import math
 from collections.abc import Callable
@@ -22,11 +24,22 @@ type Sample = tuple[
     list[tuple[Box, CadColor, int]],
     list[tuple[RowKind, tuple[float, float], int, float, float, CadColor]],
 ]
+#: What ``CadDocument.block_table_sample`` gives: the same, each text with
+#: what it says, and the lines of the blocks.
+type BlockSample = tuple[
+    tuple[float, float],
+    list[tuple[Box, CadColor]],
+    list[tuple[Box, CadColor, int]],
+    list[tuple[RowKind, tuple[float, float], int, float, float, CadColor, str]],
+    list[tuple[Box, CadColor]],
+]
 
 #: Its size, the margin round the table, and the most a small one grows.
 SIZE, MARGIN, MOST_SCALE = QSize(558, 340), 12, 2.0
 #: A border with no width of its own, and the least readable text, in pixels.
 THIN, LEAST_TEXT = 1.0, 5.0
+#: From a line of text to the next, in heights of the text, as MTEXT's.
+SPACING = 5 / 3
 
 
 class TablePreview(QWidget):
@@ -38,10 +51,21 @@ class TablePreview(QWidget):
         self.setFixedSize(SIZE)
         self.sample: Sample | None = None
         self._name: Callable[[RowKind], str] = str
+        # Of one made from the blocks: what its texts say, and its pictures.
+        self._says: list[str] | None = None
+        self.pictures: list[tuple[Box, CadColor]] = []
 
     def show_table(self, sample: Sample, name: Callable[[RowKind], str]) -> None:
         """Draws ``sample``, each cell saying ``name`` of its cell style."""
         self.sample, self._name = sample, name
+        self._says, self.pictures = None, []
+        self.update()
+
+    def show_blocks(self, sample: BlockSample) -> None:
+        """Draws ``sample``, a table made from the blocks."""
+        size, fills, borders, texts, self.pictures = sample
+        self.sample = (size, fills, borders, [text[:6] for text in texts])
+        self._says = [text[6] for text in texts]
         self.update()
 
     def placed(self) -> tuple[float, QPointF]:
@@ -51,9 +75,12 @@ class TablePreview(QWidget):
         if not (width > 0 and height > 0):
             return 0.0, QPointF()
         room_x, room_y = self.width() - 2 * MARGIN, self.height() - 2 * MARGIN
-        scale = min(room_x / width, room_y / height, MOST_SCALE)
+        scale = min(room_x / width, MOST_SCALE)
+        if self._says is None:
+            scale = min(scale, room_y / height)
         return scale, QPointF(
-            (self.width() - width * scale) / 2, (self.height() - height * scale) / 2
+            (self.width() - width * scale) / 2,
+            max((self.height() - height * scale) / 2, MARGIN),
         )
 
     def names(self) -> list[tuple[str, QRectF, float, CadColor]]:
@@ -63,20 +90,29 @@ class TablePreview(QWidget):
             return []
         scale, corner = self.placed()
         found = []
-        for kind, (x, y), attachment, width, height, color in self.sample[3]:
-            says, tall = self._name(kind), height * scale
-            metrics, ratio = self._letters(tall)
-            wide = metrics.horizontalAdvance(says) * ratio
-            if tall < LEAST_TEXT or wide > width * scale + 1:
+        for at, (kind, (x, y), attachment, width, height, color) in enumerate(self.sample[3]):
+            tall, room = height * scale, width * scale + 1
+            if tall < LEAST_TEXT:
                 continue
+            metrics, ratio = self._letters(tall)
+            if self._says is None:
+                lines = [self._name(kind)]
+                if metrics.horizontalAdvance(lines[0]) * ratio > room:
+                    continue
+            else:
+                lines = _wrapped(self._says[at], metrics, room / ratio)
             row, column = divmod(attachment - 1, 3)
-            box = QRectF(
-                corner.x() + x * scale - wide * column / 2,
-                corner.y() + y * scale - tall * row / 2,
-                wide,
-                tall,
-            )
-            found.append((says, box, ratio, color))
+            whole = tall * (1 + SPACING * (len(lines) - 1))
+            top = corner.y() + y * scale - whole * row / 2
+            for index, says in enumerate(lines):
+                wide = metrics.horizontalAdvance(says) * ratio
+                box = QRectF(
+                    corner.x() + x * scale - wide * column / 2,
+                    top + index * tall * SPACING,
+                    wide,
+                    tall,
+                )
+                found.append((says, box, ratio, color))
         return found
 
     def _font(self) -> QFont:
@@ -127,6 +163,9 @@ class TablePreview(QWidget):
             )
             painter.drawLine(start, end)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        for (x0, y0, x1, y1), color in self.pictures:
+            painter.setPen(QPen(self._ink(color), THIN))
+            painter.drawLine(seen(x0, y0), seen(x1, y1))
         painter.setFont(self._font())
         for says, box, ratio, color in self.names():
             painter.save()
@@ -136,6 +175,22 @@ class TablePreview(QWidget):
             painter.drawText(QPointF(0, 0), says)
             painter.restore()
         painter.end()
+
+
+def _wrapped(text: str, metrics: QFontMetricsF, room: float) -> list[str]:
+    """The lines ``text`` takes in ``room``, broken between words."""
+    lines: list[str] = []
+    for paragraph in text.split("\n") if text else []:
+        line = ""
+        for word in paragraph.split():
+            longer = f"{line} {word}" if line else word
+            if line and metrics.horizontalAdvance(longer) > room:
+                lines.append(line)
+                line = word
+            else:
+                line = longer
+        lines.append(line)
+    return lines
 
 
 __all__ = ["TablePreview"]

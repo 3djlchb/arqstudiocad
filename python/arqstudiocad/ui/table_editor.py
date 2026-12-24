@@ -84,7 +84,8 @@ def hold_message(hold: str) -> str:
         "own_rows": tr("it changes its table style's rows"),
         "linked": tr("it is linked to other data"),
         "several": tr("a cell holds more than one thing"),
-        "block": tr("a cell holds a block"),
+        "block": tr("a cell holds a block with attributes"),
+        "styleless": tr("its table style is not in the drawing"),
         "turned": tr("a cell's text is turned"),
         "field": tr("a cell holds a field with no value"),
         "tilted": tr("it does not lie level"),
@@ -101,6 +102,7 @@ def cell_hold_message(hold: str) -> str:
         ),
         "field": tr("This cell holds a field: it cannot be edited yet."),
         "locked": tr("This cell is locked."),
+        "tied": tr("This cell comes from the drawing's blocks: a double click says how."),
     }[hold]
 
 
@@ -253,6 +255,9 @@ class TableCells:
         self.available: Callable[[], bool] = lambda: True
         #: A cell was selected: nothing else is.
         self.entered: Callable[[], None] = lambda: None
+        #: A cell made from the drawing's blocks was opened (ADR 0069 D9):
+        #: its table, row and column.
+        self.tied: Callable[[int, int, int], None] = lambda table, row, column: None
         #: Moves the view, in logical pixels, to show a cell.
         self.pan: Callable[[float, float], None] = lambda dx, dy: None
         self.table: int | None = None
@@ -592,6 +597,9 @@ class TableCells:
             for each in self._document.get_layers(count_objects=False)
         ):
             self.say(tr("This table is on a locked layer."))
+            return
+        if cell.hold == "tied" and typed is None:
+            self.tied(self.table, *self._cell)
             return
         if cell.hold is not None:
             self.say(cell_hold_message(cell.hold))

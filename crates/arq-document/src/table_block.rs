@@ -1,5 +1,5 @@
 //! What a table draws, made by ours (ADR 0069 D2): its cells' fills, their
-//! borders and their texts, in the form AutoCAD's and ProgeCAD's own blocks
+//! borders, their texts and their blocks (D10), in the form AutoCAD's and ProgeCAD's own blocks
 //! hold, in the table's coordinates: from its insertion point, along X and
 //! up Y. The same table and style always give the same parts.
 //!
@@ -10,10 +10,10 @@ use std::borrow::Cow;
 
 use acadrust::entities::table::{
     BorderPropertyFlags as B, BorderType, CellBorder, CellEdgeFlags as E,
-    CellStylePropertyFlags as P, TableCellContentType,
+    CellStylePropertyFlags as P, CellValueType, TableCellContentType,
 };
 use acadrust::entities::{
-    AttachmentPoint, CellContent, CellStyle, CellType, Line, MText, Solid, Table, TableCell,
+    AttachmentPoint, CellContent, CellStyle, CellType, Insert, Line, MText, Solid, Table, TableCell,
 };
 use acadrust::objects::{
     NamedTableCellStyle, RowCellStyle, TableBorderType, TableCellBorder, TableFlowDirection,
@@ -21,6 +21,7 @@ use acadrust::objects::{
 };
 use acadrust::types::{Color, LineWeight, Vector3};
 use acadrust::{CadDocument, EntityType, Handle};
+use arq_geometry::Bounds2;
 
 use crate::table_scale::{row_style_id, style_of};
 
@@ -29,6 +30,9 @@ use crate::table_scale::{row_style_id, style_of};
 /// 4.5 and 6 with margins of 1.5, and ProgeCAD's of three lines.
 const FIRST_LINE: f64 = 4.0 / 3.0;
 const NEXT_LINE: f64 = 5.0 / 3.0;
+
+/// The box around what the block of a record draws, from its base point.
+pub(crate) type BlockBox<'a> = &'a dyn Fn(Handle) -> Option<Bounds2>;
 
 /// How high `lines` lines of text `height` high are in a cell, without its
 /// margins.
@@ -445,6 +449,9 @@ pub enum TableHold {
     Empty,
     /// Its rows have different numbers of cells.
     Uneven,
+    /// Its table style is not in the drawing: a DWG 2000 is saved without
+    /// them.
+    Styleless,
     /// It is broken into parts.
     Broken,
     /// It changes its table style's rows, in the form below R2010.
@@ -453,7 +460,8 @@ pub enum TableHold {
     Linked,
     /// A cell holds more than one thing.
     Several,
-    /// A cell holds a block.
+    /// A cell holds a block ours does not draw: one with attributes, or none
+    /// of the drawing's.
     Block,
     /// A cell's text is turned.
     Turned,
@@ -470,6 +478,7 @@ impl TableHold {
         match self {
             Self::Empty => "empty",
             Self::Uneven => "uneven",
+            Self::Styleless => "styleless",
             Self::Broken => "broken",
             Self::OwnRows => "own_rows",
             Self::Linked => "linked",
@@ -485,11 +494,12 @@ impl TableHold {
         match self {
             Self::Empty => "it has no cells",
             Self::Uneven => "its rows have different numbers of cells",
+            Self::Styleless => "its table style is not in the drawing",
             Self::Broken => "it is broken into parts",
             Self::OwnRows => "it changes its table style's rows",
             Self::Linked => "it is linked to other data",
             Self::Several => "a cell holds more than one thing",
-            Self::Block => "a cell holds a block",
+            Self::Block => "a cell holds a block with attributes",
             Self::Turned => "a cell's text is turned",
             Self::Field => "a cell holds a field with no value",
             Self::Tilted => "it does not lie level",
@@ -499,13 +509,16 @@ impl TableHold {
 
 /// Why ours cannot draw `table`: something it holds that is not made yet
 /// (ADR 0069 D2), so the block it has is kept.
-pub(crate) fn undrawable(table: &Table) -> Option<TableHold> {
+pub(crate) fn undrawable(cad: &CadDocument, table: &Table) -> Option<TableHold> {
     let columns = table.columns.len();
     if table.rows.is_empty() || columns == 0 {
         return Some(TableHold::Empty);
     }
     if table.rows.iter().any(|row| row.cells.len() != columns) {
         return Some(TableHold::Uneven);
+    }
+    if table.table_style_handle.is_some_and(|h| !h.is_null()) && style_of(cad, table).is_none() {
+        return Some(TableHold::Styleless);
     }
     if table.break_ranges.len() > 1 {
         return Some(TableHold::Broken);
@@ -531,23 +544,19 @@ pub(crate) fn undrawable(table: &Table) -> Option<TableHold> {
     if cells().any(|c| c.data_link_handle.is_some()) {
         return Some(TableHold::Linked);
     }
-    if cells().any(|c| c.contents.len() > 1) {
+    if cells().any(holds_several) {
         return Some(TableHold::Several);
     }
-    let block = |c: &TableCell| {
-        let holds = |k: &CellContent| k.content_type == TableCellContentType::Block;
-        c.cell_type == CellType::Block || c.contents.iter().any(holds)
+    let held = |c: &TableCell| {
+        shows_block(c)
+            && c.contents.first().is_none_or(|k| {
+                !k.attributes.is_empty() || k.block_handle.is_none_or(|h| h.is_null())
+            })
     };
-    if cells().any(block) {
+    if cells().any(held) {
         return Some(TableHold::Block);
     }
-    let turned = |c: &TableCell| {
-        c.rotation != 0.0
-            || c.contents.iter().any(|k| k.rotation != 0.0)
-            || c.style
-                .as_ref()
-                .is_some_and(|s| s.sets(P::ROTATION) && s.rotation != 0.0)
-    };
+    let turned = |c: &TableCell| !shows_block(c) && is_turned(c);
     if cells().any(turned) {
         return Some(TableHold::Turned);
     }
@@ -555,12 +564,56 @@ pub(crate) fn undrawable(table: &Table) -> Option<TableHold> {
     // show in its place.
     let blank_field = |c: &TableCell| {
         let field = c.contents.iter().any(|k| k.field_handle.is_some());
-        (field || c.value_handle.is_some()) && c.text_value().is_empty()
+        !shows_block(c) && (field || c.value_handle.is_some()) && c.text_value().is_empty()
     };
     if cells().any(blank_field) {
         return Some(TableHold::Field);
     }
     None
+}
+
+/// Whether `cell` holds a block, not a text.
+pub(crate) fn shows_block(cell: &TableCell) -> bool {
+    let holds = |k: &CellContent| k.content_type == TableCellContentType::Block;
+    cell.cell_type == CellType::Block || cell.contents.iter().any(holds)
+}
+
+/// Whether `cell` holds more than one thing. The form of R2007 has an empty
+/// value beside each block.
+fn holds_several(cell: &TableCell) -> bool {
+    let empty = |k: &CellContent| {
+        k.content_type == TableCellContentType::Value
+            && k.value.text.is_empty()
+            && k.value.formatted_value.is_empty()
+            && k.value.value_type == CellValueType::Unknown
+    };
+    match cell.contents.as_slice() {
+        [first, rest @ ..] if first.content_type == TableCellContentType::Block => {
+            !rest.iter().all(empty)
+        }
+        all => all.len() > 1,
+    }
+}
+
+/// How far `cell`'s content is turned, in radians.
+fn turn_of(c: &TableCell) -> f64 {
+    let own = c.style.as_ref().filter(|s| s.sets(P::ROTATION));
+    [
+        c.contents.first().map_or(0.0, |k| k.rotation),
+        c.rotation,
+        own.map_or(0.0, |s| s.rotation),
+    ]
+    .into_iter()
+    .find(|angle| *angle != 0.0)
+    .unwrap_or(0.0)
+}
+
+fn is_turned(c: &TableCell) -> bool {
+    c.rotation != 0.0
+        || c.contents.iter().any(|k| k.rotation != 0.0)
+        || c.style
+            .as_ref()
+            .is_some_and(|s| s.sets(P::ROTATION) && s.rotation != 0.0)
 }
 
 /// Whether the rows of `table` go up from its insertion point.
@@ -634,10 +687,15 @@ pub(crate) fn fit_rows(cad: &CadDocument, table: &mut Table) {
     raise_rows(table, needs);
 }
 
-/// The parts `table` is drawn by, on its layer; None when it holds what
-/// ours does not draw yet ([`undrawable`]).
-pub(crate) fn generate(cad: &CadDocument, table: &Table) -> Option<Vec<EntityType>> {
-    if undrawable(table).is_some() {
+/// The parts `table` is drawn by, on its layer, the blocks in its cells as
+/// large as `boxes` says; None when it holds what ours does not draw yet
+/// ([`undrawable`]).
+pub(crate) fn generate(
+    cad: &CadDocument,
+    table: &Table,
+    boxes: BlockBox<'_>,
+) -> Option<Vec<EntityType>> {
+    if undrawable(cad, table).is_some() {
         return None;
     }
     let sheet = Sheet::of(cad, table);
@@ -679,7 +737,16 @@ pub(crate) fn generate(cad: &CadDocument, table: &Table) -> Option<Vec<EntityTyp
                 fills.push(EntityType::Solid(solid));
             }
             let value = cell.text_value();
-            if !value.is_empty() {
+            if shows_block(&cell) {
+                texts.extend(picture(
+                    cad,
+                    layer,
+                    &look,
+                    &cell,
+                    [x0, x1, top, bottom],
+                    boxes,
+                ));
+            } else if !value.is_empty() {
                 texts.push(text(cad, layer, &look, value, [x0, x1, top, bottom]));
             }
         }
@@ -769,6 +836,86 @@ fn draw(
         common.linetype_handle = border.linetype.filter(|_| linetype.is_some());
         out.push(EntityType::Line(line));
     }
+}
+
+/// Whether `cell`'s block is as large as fits in it (AutoCAD's AutoFit): as
+/// tables below R2010 say it, or as later ones do.
+fn fits(cell: &TableCell) -> bool {
+    let auto = P::AUTO_SCALE.bits() as i32;
+    let own = cell.style.as_ref();
+    cell.auto_fit
+        || cell
+            .contents
+            .first()
+            .is_some_and(|k| k.format_property_flags & auto != 0)
+        || own.is_some_and(|s| s.content_property_flags & auto != 0)
+}
+
+/// A cell's block in its box (`x0`, `x1`, `top`, `bottom`), within its
+/// margins: a reference where its alignment says, as large as fits or at its
+/// scale. None for one that draws nothing.
+fn picture(
+    cad: &CadDocument,
+    layer: &str,
+    look: &Look,
+    cell: &TableCell,
+    within: [f64; 4],
+    boxes: BlockBox<'_>,
+) -> Option<EntityType> {
+    let content = cell.contents.first()?;
+    let handle = content.block_handle?;
+    let record = cad.block_records.iter().find(|r| r.handle == handle)?;
+    let drawn = boxes(handle)?;
+    let turn = turn_of(cell);
+    let (sin, cos) = turn.sin_cos();
+    let (low, high) = (drawn.min(), drawn.max());
+    let corners = [
+        (low.x(), low.y()),
+        (high.x(), low.y()),
+        (high.x(), high.y()),
+        (low.x(), high.y()),
+    ]
+    .map(|(x, y)| (x * cos - y * sin, x * sin + y * cos));
+    let least = |of: fn(&(f64, f64)) -> f64| corners.iter().map(of).fold(f64::MAX, f64::min);
+    let most = |of: fn(&(f64, f64)) -> f64| corners.iter().map(of).fold(f64::MIN, f64::max);
+    let (left, foot) = (least(|p| p.0), least(|p| p.1));
+    let (width, height) = (most(|p| p.0) - left, most(|p| p.1) - foot);
+    let [x0, x1, top, bottom] = within;
+    let (x0, x1) = (x0 + look.left, x1 - look.right);
+    let (y0, y1) = (bottom + look.bottom, top - look.top);
+    let scale = if fits(cell) {
+        let of = |room: f64, size: f64| if size > 0.0 { room / size } else { f64::MAX };
+        of(x1 - x0, width).min(of(y1 - y0, height))
+    } else {
+        // Later tables keep it with the content, those below R2010 apart.
+        [content.scale, cell.block_scale]
+            .into_iter()
+            .find(|s| *s != 1.0)
+            .unwrap_or(1.0)
+    };
+    // A block that is a point, or a cell with no room.
+    if !(scale.is_finite() && scale > 0.0 && scale < f64::MAX) {
+        return None;
+    }
+    let place = usize::try_from(look.alignment)
+        .ok()
+        .filter(|a| (1..=9).contains(a))
+        .unwrap_or(5)
+        - 1;
+    let at = |low: f64, high: f64, size: f64, along: usize| {
+        low + (high - low - size) * along as f64 / 2.0
+    };
+    let x = at(x0, x1, width * scale, place % 3);
+    let y = at(y0, y1, height * scale, 2 - place / 3);
+    let corner = Vector3::new(x - left * scale, y - foot * scale, 0.0);
+    let mut insert = Insert::new(record.name.clone(), corner);
+    insert.set_x_scale(scale);
+    insert.set_y_scale(scale);
+    insert.set_z_scale(scale);
+    insert.rotation = turn;
+    insert.common.layer = layer.to_owned();
+    insert.common.color = look.color;
+    Some(EntityType::Insert(insert))
 }
 
 /// A cell's text in its box (`x0`, `x1`, `top`, `bottom`), within its

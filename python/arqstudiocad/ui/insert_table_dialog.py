@@ -1,7 +1,8 @@
 """The Insert Table dialog (TABLE, ADR 0069 D3, delivery 3b), as AutoCAD's:
 the table style, the insertion by a point or a window, the columns and rows
 with their sizes, and each row's cell style. With a window, one of each pair
-is given and the window decides the other, Auto.
+is given and the window decides the other, Auto. Or a table made from the
+drawing's blocks, by a template (D9): it has its own columns and rows.
 
 At its right the table as it will be, in proportion and drawn by the core's
 generator, follows each change (the maintainer's choice, 2026-12-23;
@@ -26,6 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from arqstudiocad.block_tables import TEMPLATES, template_name, template_table
 from arqstudiocad.core import CadDocument, CadError
 from arqstudiocad.i18n import tr
 from arqstudiocad.tables import (
@@ -146,7 +148,7 @@ class InsertTableDialog(QDialog):
         columns = QHBoxLayout()
         columns.setSpacing(10)
         for boxes, least in (
-            ((self._style_box(), self._insertion_box()), LEFT),
+            ((self._style_box(), self._source_box(), self._insertion_box()), LEFT),
             ((self._sizes_box(), self._kinds_box()), MIDDLE),
         ):
             column = QVBoxLayout()
@@ -179,8 +181,11 @@ class InsertTableDialog(QDialog):
         layout.addLayout(columns, 1)
         layout.addLayout(foot)
         self._changed()
-        self.columns.field.setFocus()
-        self.columns.field.selectAll()
+        if state.from_blocks:
+            self.template.setFocus()
+        else:
+            self.columns.field.setFocus()
+            self.columns.field.selectAll()
 
     # Its groups.
 
@@ -197,8 +202,37 @@ class InsertTableDialog(QDialog):
         box.add(self.style_list)
         return box
 
+    def _source_box(self) -> Fieldset:
+        box = Fieldset(tr("Insert options"), self)
+        self.empty = QRadioButton(tr("Start from an empty table"), box)
+        self.from_blocks = QRadioButton(tr("From the blocks"), box)
+        self.from_blocks.setToolTip(
+            tr(
+                "A row for each block placed in model space, with its picture, its "
+                "data and its quantity. It follows them as they change."
+            )
+        )
+        self._source = self._pair(self.empty, self.from_blocks, not self._state.from_blocks)
+        for button in (self.empty, self.from_blocks):
+            box.line(button)
+        self.template = Choice("table.template", box)
+        self.template.setAccessibleName(tr("Template"))
+        for template in TEMPLATES:
+            self.template.addItem(template_name(template), template)
+        self.template.setCurrentIndex(self.template.findData(self._state.template))
+        self.template.activated.connect(lambda _index: self._changed())
+        self.template_label = QLabel(tr("{name}:", name=tr("Template")), box)
+        self.template_label.setBuddy(self.template)
+        row = QHBoxLayout()
+        row.setContentsMargins(23, 0, 0, 0)
+        row.setSpacing(8)
+        row.addWidget(self.template_label)
+        row.addWidget(self.template, 1)
+        box.add(row)
+        return box
+
     def _insertion_box(self) -> Fieldset:
-        box = Fieldset(tr("Insertion behavior"), self)
+        box = self.insertion_box = Fieldset(tr("Insertion behavior"), self)
         self.by_point = QRadioButton(tr("Specify an insertion point"), box)
         self.by_window = QRadioButton(tr("Specify a window"), box)
         self._insertion = self._pair(self.by_point, self.by_window, not self._state.window)
@@ -207,7 +241,7 @@ class InsertTableDialog(QDialog):
         return box
 
     def _sizes_box(self) -> Fieldset:
-        box = Fieldset(tr("Columns and rows"), self)
+        box = self.sizes_box = Fieldset(tr("Columns and rows"), self)
         self.columns = SizeRow(box, tr("Columns"), CountField(MOST_COLUMNS, box))
         self.width_row = SizeRow(
             box, tr("Column width"), NumberField(zero=False, parent=box), short=tr("Width")
@@ -229,7 +263,7 @@ class InsertTableDialog(QDialog):
         return box
 
     def _kinds_box(self) -> Fieldset:
-        box = Fieldset(tr("Cell styles"), self)
+        box = self.kinds_box = Fieldset(tr("Cell styles"), self)
         self.kinds: list[Choice] = []
         names = (tr("First row:"), tr("Second row:"), tr("All other rows:"))
         for name, kind in zip(names, self._state.row_kinds, strict=True):
@@ -306,6 +340,11 @@ class InsertTableDialog(QDialog):
         if not hasattr(self, "error"):
             return  # still being made
         old, window = self._state, self.by_window.isChecked()
+        from_blocks = self.from_blocks.isChecked()
+        for widget in (self.template_label, self.template):
+            widget.setVisible(from_blocks)
+        for group in (self.insertion_box, self.sizes_box, self.kinds_box):
+            group.setEnabled(not from_blocks)
         for row in self._size_rows():
             row.show_as(window, row.give.isChecked())
         first, second, others = (choice.currentData() for choice in self.kinds)
@@ -323,6 +362,8 @@ class InsertTableDialog(QDialog):
             fix_columns=self.columns.give.isChecked(),
             fix_rows=self.rows.give.isChecked(),
             preview=self.show_preview.isChecked(),
+            from_blocks=from_blocks,
+            template=self.template.currentData(),
         )
         self.error.clear()
         self._draw()
@@ -332,6 +373,9 @@ class InsertTableDialog(QDialog):
         for widget in (self.note, self.preview):
             widget.setVisible(state.preview)
         if not state.preview:
+            return
+        if state.from_blocks:
+            self._draw_blocks()
             return
         try:
             sample = self._document.table_sample(
@@ -358,12 +402,34 @@ class InsertTableDialog(QDialog):
             more = tr("Size: {width} \u00d7 {height} units.", width=width, height=height)
         self.note.setText(f"{size} {more}")
 
+    def _draw_blocks(self) -> None:
+        """The table made from the blocks as it would be now."""
+        state = self._state
+        try:
+            sample = self._document.block_table_sample(
+                template_table(state.template), style=state.style
+            )
+        except CadError as error:
+            self.error.setText(str(error))
+            return
+        self.preview.show_blocks(sample)
+        blocks = len(self._document.block_quantities)
+        if not blocks:
+            self.note.setText(tr("No block is placed in model space yet."))
+            return
+        width, height = (format_number(round(value, 4)) for value in sample[0])
+        size = tr("Size: {width} \u00d7 {height} units.", width=width, height=height)
+        count = tr("1 block.") if blocks == 1 else tr("{count} blocks.", count=blocks)
+        self.note.setText(f"{count} {size}")
+
     def state(self) -> TableDialogState:
         """What the dialog holds now."""
         return self._state
 
     def problem(self) -> tuple[str, SizeRow] | None:
         """What stops it from being accepted, and the field it is in."""
+        if self._state.from_blocks:
+            return None  # it uses none of them
         for row in self._given():
             if row.value() is None:
                 return row.error(), row
