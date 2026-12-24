@@ -24,6 +24,7 @@ from arqstudiocad.hatch_patterns import (
     tiled,
 )
 from arqstudiocad.paths import patterns_dir
+from arqstudiocad.product import APP_NAME
 
 ROOT = Path(__file__).resolve().parents[2]
 TOOL = ROOT / "tools" / "make_patterns.py"
@@ -44,7 +45,7 @@ def square(x: float, y: float, side: float) -> list[tuple[float, float, float]]:
 
 def ours() -> list[HatchPattern]:
     """The bundled patterns drawn by us."""
-    return [p for p in bundled_patterns() if not p.author]
+    return [p for p in bundled_patterns() if p.author == APP_NAME]
 
 
 def numbers(line: PatternLine) -> list[float]:
@@ -136,7 +137,7 @@ THEIR_BEGINNINGS = ("ANSI", "AR-", "ACAD_", "ISO0", "ISO1", "JIS_", "GOST_", "CE
 
 def test_the_patterns_of_others_are_as_they_made_them() -> None:
     """John Hyslop's, from QCAD: signed, and with the author's numbers."""
-    theirs = [p for p in bundled_patterns() if p.author]
+    theirs = [p for p in bundled_patterns() if p.author != APP_NAME]
     assert {p.author for p in theirs} == {"John Hyslop"}
     assert len(theirs) == 28
     text = (ROOT / "resources" / "patterns" / "hyslop.pat").read_text(encoding="utf-8")
@@ -157,8 +158,19 @@ def test_every_file_of_patterns_is_offered_and_no_name_is_repeated() -> None:
     names = Counter(p.name for p in bundled_patterns())
     assert [n for n, count in names.items() if count > 1] == []
     # Ours first.
-    authors = [bool(p.author) for p in bundled_patterns()]
+    authors = [p.author != APP_NAME for p in bundled_patterns()]
     assert authors == sorted(authors)
+
+
+def test_ours_are_signed_with_the_products_name() -> None:
+    bundled = {p.name: p.author for p in bundled_patterns(metric=False)}
+    text = (ROOT / "resources" / "patterns" / "patterns.pat").read_text(encoding="utf-8")
+    names = [line[1:].split(",")[0] for line in text.splitlines() if line.startswith("*")]
+    assert len(names) == 93
+    assert {bundled[name] for name in names} == {"ArqStudioCAD"}
+    assert text.startswith("; Hatch patterns by ArqStudioCAD,")
+    # What a file brings has no author until somebody is told to be it.
+    assert {p.author for p in parse_patterns(text)[0]} == {""}
 
 
 def test_none_of_ours_has_the_name_of_anothers() -> None:

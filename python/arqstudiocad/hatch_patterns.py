@@ -17,6 +17,7 @@ from arqstudiocad._core import (
 )
 from arqstudiocad.core import Point
 from arqstudiocad.paths import patterns_dir
+from arqstudiocad.product import APP_NAME
 
 MM_PER_INCH = 25.4
 
@@ -51,7 +52,7 @@ class PatternLine:
 @dataclass(frozen=True)
 class HatchPattern:
     """A pattern: its name, as a hatch keeps it, what it is, its lines, and
-    the author of a bundled one that is not ours."""
+    the author of a bundled one; empty for the user's and a drawing's."""
 
     name: str
     description: str
@@ -105,8 +106,8 @@ def patterns_text(patterns: Iterable[HatchPattern]) -> str:
 
 
 #: The files of patterns the application brings, in millimetres, with the
-#: author of those that are not ours.
-BUNDLED_FILES = (("patterns.pat", ""), ("hyslop.pat", "John Hyslop"))
+#: author of each: those we draw are signed with the product's name.
+BUNDLED_FILES = (("patterns.pat", APP_NAME), ("hyslop.pat", "John Hyslop"))
 
 
 def bundled_patterns(*, metric: bool = True) -> list[HatchPattern]:

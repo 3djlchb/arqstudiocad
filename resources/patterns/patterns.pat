@@ -1,5 +1,5 @@
-; Hatch patterns, in millimetres. All of them are our own drawings, made by
-; tools/make_patterns.py: change them there, not here.
+; Hatch patterns by ArqStudioCAD, in millimetres. All of them are our own
+; drawings, made by tools/make_patterns.py: change them there, not here.
 ; SPDX-License-Identifier: GPL-3.0-or-later
 
 ; --- Plain figures, sizes on paper

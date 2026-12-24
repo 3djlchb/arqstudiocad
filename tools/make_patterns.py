@@ -29,10 +29,11 @@ from typing import NamedTuple
 
 from arqstudiocad.hatch_patterns import HatchPattern, PatternLine, patterns_text, tiled
 from arqstudiocad.paths import patterns_dir
+from arqstudiocad.product import APP_NAME
 
-HEADER = """\
-; Hatch patterns, in millimetres. All of them are our own drawings, made by
-; tools/make_patterns.py: change them there, not here.
+HEADER = f"""\
+; Hatch patterns by {APP_NAME}, in millimetres. All of them are our own
+; drawings, made by tools/make_patterns.py: change them there, not here.
 ; SPDX-License-Identifier: GPL-3.0-or-later
 
 """

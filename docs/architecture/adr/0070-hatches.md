@@ -63,7 +63,8 @@ drawing their sizes are divided by 25.4.
 
 - **Ours are drawn by us** (maintainer, 2026-12-23, to keep clear of any
   copyright). None is copied or adapted from AutoCAD, QCAD, Open CAD Studio
-  or anybody else.
+  or anybody else. Their author is the product (maintainer, 2026-12-23): the
+  file says so and the manager shows it.
 - **John Hyslop's 28 come too, apart** (maintainer, 2026-12-23, changing the
   first choice of having only ours): their author signed them and QCAD shares
   them under GPL-3.0. They are in `hyslop.pat`, a file of their own, with the
