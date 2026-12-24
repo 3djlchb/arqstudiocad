@@ -1,0 +1,406 @@
+//! The cells of a table in the drawing (ADR 0069 D4): where each one is,
+//! which one is at a point, what it says, and writing in it, its rows made
+//! as high as they then need and its block made again.
+
+use acadrust::entities::table::{CellStateFlags, TableRow};
+use acadrust::entities::{Table, TableCell};
+use acadrust::{CadDocument, EntityType};
+use arq_geometry::Point2;
+
+use crate::document::Document;
+use crate::entity::{Color, EntityId};
+use crate::error::{DocumentError, DocumentResult};
+use crate::table_block::{TableHold, flows_up, look, row_needs, undrawable};
+use crate::table_made::MOST_CELLS;
+use crate::table_scale::{row_style_id, style_of};
+use crate::tables::Frame;
+use crate::translate::{color_from_codec, handle, has_formatting, mtext_content, plain_paragraphs};
+
+/// Why a cell is not written in yet; it keeps what it holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CellHold {
+    /// Its text has formatting codes.
+    Formatted,
+    /// It holds a field: a formula, or another value worked out.
+    Field,
+    /// It is locked or read-only.
+    Locked,
+    /// It comes from a block of the drawing (ADR 0069 D9), and is changed
+    /// there.
+    Tied,
+}
+
+impl CellHold {
+    /// Its stable name.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Formatted => "formatted",
+            Self::Field => "field",
+            Self::Locked => "locked",
+            Self::Tied => "tied",
+        }
+    }
+
+    fn why(self) -> &'static str {
+        match self {
+            Self::Formatted => "its text has formatting codes",
+            Self::Field => "it holds a field",
+            Self::Locked => "it is locked",
+            Self::Tied => "it comes from the blocks of the drawing",
+        }
+    }
+}
+
+/// Where a table's rows and columns are: from its first corner, `columns`
+/// along `across` and `rows` along `up`, against which they go when they are
+/// negative. Each list has one edge more than there are rows or columns.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TableGrid {
+    /// Its first corner, in plan.
+    pub origin: Point2,
+    /// How high over the plan it is.
+    pub elevation: f64,
+    /// Along its rows, of length 1.
+    pub across: (f64, f64),
+    /// Up its columns, of length 1.
+    pub up: (f64, f64),
+    /// The columns' edges.
+    pub columns: Vec<f64>,
+    /// The rows' edges.
+    pub rows: Vec<f64>,
+    /// The merged cells: first row and column, last row and column.
+    pub merged: Vec<[usize; 4]>,
+    /// Why its cells are not written in, if they are not.
+    pub hold: Option<TableHold>,
+}
+
+impl TableGrid {
+    /// The row and column at `at`, a merged range's first; None outside.
+    fn cell_at(&self, at: Point2) -> Option<(usize, usize)> {
+        let (dx, dy) = (at.x() - self.origin.x(), at.y() - self.origin.y());
+        let x = dx * self.across.0 + dy * self.across.1;
+        let y = dx * self.up.0 + dy * self.up.1;
+        // Rows that go down have negative edges.
+        let down = self.rows.last().is_some_and(|last| *last < 0.0);
+        let y = if down { -y } else { y };
+        let slot = |edges: &[f64], sign: f64, v: f64| {
+            let after = edges.partition_point(|edge| edge * sign <= v);
+            (1..edges.len()).contains(&after).then(|| after - 1)
+        };
+        let column = slot(&self.columns, 1.0, x)?;
+        let row = slot(&self.rows, if down { -1.0 } else { 1.0 }, y)?;
+        let range = self.merged.iter().find(|[top, left, bottom, right]| {
+            (*top..=*bottom).contains(&row) && (*left..=*right).contains(&column)
+        });
+        Some(range.map_or((row, column), |[top, left, ..]| (*top, *left)))
+    }
+}
+
+/// What a cell says, and how its text is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CellText {
+    /// Its text, a line for each paragraph; as stored, codes and all, when
+    /// it is [`CellHold::Formatted`].
+    pub text: String,
+    /// Why it is not written in, if it is not.
+    pub hold: Option<CellHold>,
+    /// The text's height.
+    pub height: f64,
+    /// Its color.
+    pub color: Color,
+    /// Where it goes in the cell: 1 to 9, from the top left to the bottom
+    /// right, along each row.
+    pub alignment: u8,
+}
+
+fn refused(message: String) -> DocumentError {
+    DocumentError::UnsupportedOperation(message)
+}
+
+/// Why `cell` is not written in.
+fn cell_hold(cell: &TableCell) -> Option<CellHold> {
+    let kept =
+        CellStateFlags::CONTENT_LOCKED | CellStateFlags::CONTENT_READ_ONLY | CellStateFlags::LINKED;
+    if cell.state.intersects(kept) {
+        return Some(CellHold::Locked);
+    }
+    let field = cell.contents.iter().any(|c| c.field_handle.is_some());
+    if field || cell.value_handle.is_some_and(|h| !h.is_null()) {
+        return Some(CellHold::Field);
+    }
+    has_formatting(cell.text_value()).then_some(CellHold::Formatted)
+}
+
+/// Makes `cell` say `text`, plain, its own format kept.
+pub(crate) fn write_cell(cell: &mut TableCell, text: &str) {
+    // MTEXT reads a tab as a code: a space, until lists are made.
+    let clean = |c: char| {
+        if c.is_control() && c != '\n' && c != '\r' {
+            ' '
+        } else {
+            c
+        }
+    };
+    let text: String = text.chars().map(clean).collect();
+    if text.is_empty()
+        && cell
+            .contents
+            .iter()
+            .all(|c| c.format_property_flags | c.format_override_flags & !1 == 0)
+    {
+        cell.contents.clear();
+    } else {
+        cell.set_text(&mtext_content(&text));
+        if let Some(content) = cell.contents.first_mut() {
+            content.format_value_data_type = 4;
+            content.format_override_flags |= 1;
+            content.geometry = None;
+        }
+    }
+    // How large its last text was: worked out again by who opens it.
+    cell.geometry_data_flag = 0;
+    cell.geometry_width_with_gap = 0.0;
+    cell.geometry_height_with_gap = 0.0;
+    cell.geometry = None;
+    cell.geometries.clear();
+}
+
+/// The heights the texts of each row alone need, and which rows were just
+/// that high.
+fn snug_rows(cad: &CadDocument, table: &Table) -> Vec<bool> {
+    let alone = needs_alone(table.rows.len(), &row_needs(cad, table));
+    let same = |have: f64, need: f64| (have - need).abs() <= 1e-6 * need;
+    table
+        .rows
+        .iter()
+        .zip(alone)
+        .map(|(row, need)| need > 0.0 && same(row.height, need))
+        .collect()
+}
+
+/// The most the cells of one row alone need, for each row; 0 for one with
+/// none.
+pub(crate) fn needs_alone(rows: usize, needs: &[(usize, usize, f64)]) -> Vec<f64> {
+    let mut alone = vec![0.0_f64; rows];
+    for &(top, bottom, need) in needs {
+        if top == bottom {
+            alone[top] = alone[top].max(need);
+        }
+    }
+    alone
+}
+
+/// Adds a row after the last one of `table`, empty and like it, or like a
+/// data row after a title or a header.
+fn add_last_row(cad: &CadDocument, table: &mut Table, snug: &mut Vec<bool>) {
+    let last = table.rows.len() - 1;
+    let kind = row_style_id(style_of(cad, table), table, last);
+    let labels = matches!(kind, 1 | 2);
+    let from = table.rows[last].clone();
+    table.insert_row(last + 1);
+    let mut row = TableRow::new(from.cells.len());
+    row.height = from.height;
+    if labels {
+        row.style_id = 3;
+    } else {
+        row.style = from.style;
+        row.style_id = from.style_id;
+        for (cell, like) in row.cells.iter_mut().zip(from.cells) {
+            cell.style = like.style;
+            cell.style_id = like.style_id;
+        }
+    }
+    table.rows[last + 1] = row;
+    snug.push(labels || snug[last]);
+}
+
+impl Document {
+    fn table_of_cells(&self, id: EntityId) -> DocumentResult<&Table> {
+        match self.cad().get_entity(handle(id)) {
+            Some(EntityType::Table(table)) => Ok(table),
+            Some(e) => Err(DocumentError::NotEditable {
+                id,
+                kind: e.as_entity().entity_type(),
+            }),
+            None => Err(DocumentError::EntityNotFound(id)),
+        }
+    }
+
+    /// Where table `id`'s rows and columns are.
+    pub fn table_grid(&self, id: EntityId) -> DocumentResult<TableGrid> {
+        self.grid_of(self.table_of_cells(id)?)
+    }
+
+    fn grid_of(&self, table: &Table) -> DocumentResult<TableGrid> {
+        let frame = Frame::of(table);
+        let edges = |sizes: &mut dyn Iterator<Item = f64>| {
+            let mut at = 0.0;
+            let mut edges = vec![at];
+            edges.extend(sizes.map(|size| {
+                at += size;
+                at
+            }));
+            edges
+        };
+        let sign = if flows_up(self.cad(), table) {
+            1.0
+        } else {
+            -1.0
+        };
+        let level = frame.across.z.abs() < 1e-9 && frame.up.z.abs() < 1e-9;
+        let merged = table.canonical_merged_ranges();
+        let grid = TableGrid {
+            origin: Point2::new(frame.origin.x, frame.origin.y)?,
+            elevation: frame.origin.z,
+            across: (frame.across.x, frame.across.y),
+            up: (frame.up.x, frame.up.y),
+            columns: edges(&mut table.columns.iter().map(|c| c.width)),
+            rows: edges(&mut table.rows.iter().map(|r| sign * r.height)),
+            merged: merged
+                .iter()
+                .map(|r| [r.top_row, r.left_col, r.bottom_row, r.right_col])
+                .collect(),
+            hold: undrawable(self.cad(), table).or_else(|| (!level).then_some(TableHold::Tilted)),
+        };
+        let edges = || grid.columns.iter().chain(&grid.rows);
+        if !edges().all(|edge| edge.is_finite()) {
+            return Err(refused("the table's sizes are not numbers".to_owned()));
+        }
+        Ok(grid)
+    }
+
+    /// The table drawn over the others at `at`, of `candidates` in drawing
+    /// order, and its row and column there, a merged range's first; None
+    /// where there is none, or one hidden or whose cells are not written in.
+    pub fn table_cell_at(
+        &self,
+        at: Point2,
+        candidates: &[EntityId],
+    ) -> Option<(EntityId, usize, usize)> {
+        candidates.iter().rev().find_map(|&id| {
+            let table = self.table_of_cells(id).ok()?;
+            let grid = self.grid_of(table).ok().filter(|g| g.hold.is_none())?;
+            let (row, column) = grid.cell_at(at)?;
+            let hidden = table.common.invisible
+                || self
+                    .layer_by_name_uncounted(&table.common.layer)
+                    .is_some_and(|l| !l.is_visible() || l.is_frozen());
+            (!hidden).then_some((id, row, column))
+        })
+    }
+
+    /// What the cell of table `id` at `row` and `column` says: a merged
+    /// range's first cell speaks for all of it.
+    pub fn table_cell(&self, id: EntityId, row: usize, column: usize) -> DocumentResult<CellText> {
+        let table = self.table_of_cells(id)?;
+        let (row, column) = first_of(table, row, column)?;
+        let cell = &table.rows[row].cells[column];
+        let look = look(self.cad(), table, row, column);
+        let hold = if self.tied_cell(id, row, column).is_some() {
+            Some(CellHold::Tied)
+        } else {
+            cell_hold(cell)
+        };
+        let value = cell.text_value();
+        Ok(CellText {
+            text: if has_formatting(value) {
+                value.to_owned()
+            } else {
+                plain_paragraphs(value)
+            },
+            hold,
+            height: look.height,
+            color: color_from_codec(look.color),
+            alignment: u8::try_from(look.alignment)
+                .ok()
+                .filter(|a| (1..=9).contains(a))
+                .unwrap_or(5),
+        })
+    }
+
+    /// Writes `texts`, each with its row and column, in the cells of table
+    /// `id`, plain, a paragraph for each line; with `add_row`, adds a row at
+    /// its end first. A row as high as its texts needed stays so; one made
+    /// higher grows only when it is not enough. Its block is made again.
+    /// Returns whether anything changed.
+    pub fn set_table_cells(
+        &mut self,
+        id: EntityId,
+        texts: &[(usize, usize, String)],
+        add_row: bool,
+    ) -> DocumentResult<bool> {
+        let grid = self.table_grid(id)?;
+        if let Some(hold) = grid.hold {
+            return Err(refused(format!(
+                "the table's cells cannot be written in: {}",
+                hold.why()
+            )));
+        }
+        let mut table = self.table_of_cells(id)?.clone();
+        let mut snug = snug_rows(self.cad(), &table);
+        if add_row {
+            if (table.rows.len() + 1).saturating_mul(table.columns.len()) > MOST_CELLS {
+                return Err(refused(format!("a table has at most {MOST_CELLS} cells")));
+            }
+            add_last_row(self.cad(), &mut table, &mut snug);
+        }
+        let mut changed = add_row;
+        for (row, column, text) in texts {
+            let (row, column) = first_of(&table, *row, *column)?;
+            let cell = &mut table.rows[row].cells[column];
+            let text = text.replace("\r\n", "\n").replace('\r', "\n");
+            let value = cell.text_value();
+            if !has_formatting(value) && plain_paragraphs(value) == text {
+                continue;
+            }
+            let tied = self.tied_cell(id, row, column).map(|_| CellHold::Tied);
+            if let Some(hold) = tied.or_else(|| cell_hold(cell)) {
+                return Err(refused(format!(
+                    "the cell cannot be written in: {}",
+                    hold.why()
+                )));
+            }
+            write_cell(cell, &text);
+            changed = true;
+        }
+        if !changed {
+            return Ok(false);
+        }
+        let needs = row_needs(self.cad(), &table);
+        let alone = needs_alone(table.rows.len(), &needs);
+        for ((row, snug), need) in table.rows.iter_mut().zip(&snug).zip(alone) {
+            if *snug && need > 0.0 {
+                row.height = need;
+            }
+        }
+        crate::table_block::raise_rows(&mut table, needs);
+        table.common.raw_record = None;
+        if let Some(EntityType::Table(own)) = self.cad_mut().get_entity_mut(handle(id)) {
+            **own = table;
+        }
+        self.note_block_table(id, 1.0, add_row);
+        self.write_table_block(handle(id))?;
+        self.sync_entity(id);
+        Ok(true)
+    }
+}
+
+/// The cell that speaks for the one at `row` and `column` of `table`.
+fn first_of(table: &Table, row: usize, column: usize) -> DocumentResult<(usize, usize)> {
+    if row >= table.rows.len() || column >= table.columns.len() {
+        return Err(refused(format!(
+            "the table has no cell at row {} and column {}",
+            row + 1,
+            column + 1
+        )));
+    }
+    let ranges = table.canonical_merged_ranges();
+    Ok(ranges
+        .iter()
+        .find(|range| range.contains(row, column))
+        .map_or((row, column), |range| (range.top_row, range.left_col)))
+}
+
+#[cfg(test)]
+#[path = "table_cells_tests.rs"]
+mod tests;

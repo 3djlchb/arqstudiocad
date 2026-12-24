@@ -24,8 +24,10 @@ use acadrust::objects::ObjectType;
 use acadrust::types::{Color, LineWeight, Vector2, Vector3};
 use acadrust::{CadDocument, EntityType, MText};
 
+use crate::dimension_arrows::colored_arrow;
 use crate::dimension_style::{DimensionStyle, overrides};
 use crate::dimension_text::dimension_text;
+use crate::translate::color_to_codec;
 
 #[path = "dimension_radial.rs"]
 mod radial;
@@ -54,13 +56,29 @@ enum Arrow {
     None,
     /// A block of the drawing, inserted at the end.
     Block(String),
+    /// One in a color of its own ([`crate::dimension_arrows`]).
+    Colored(Box<Arrow>, Color),
 }
 
 impl Arrow {
-    /// The arrow a style's block name means. A named block the drawing has
+    /// The arrow at a `style`'s end `i`, by its block's name. A named block the drawing has
     /// is inserted, as AutoCAD inserts it; AutoCAD's own arrows, when the
     /// drawing lacks their block, are drawn as AutoCAD defines them.
-    fn of(cad: &CadDocument, name: &str) -> Self {
+    fn of(cad: &CadDocument, style: &DimensionStyle, i: usize) -> Self {
+        let name = &style.arrows[i];
+        if let Some(ink) = style.arrow_ink {
+            return Self::Colored(Box::new(Self::named(cad, name)), ink);
+        }
+        match colored_arrow(cad, name) {
+            Some((arrow, color)) => Self::Colored(
+                Box::new(Self::builtin(arrow).unwrap_or(Self::ClosedFilled)),
+                color_to_codec(color),
+            ),
+            None => Self::named(cad, name),
+        }
+    }
+
+    fn named(cad: &CadDocument, name: &str) -> Self {
         if name.is_empty() {
             return Self::ClosedFilled;
         }
@@ -90,6 +108,7 @@ impl Arrow {
         match self {
             Self::Oblique | Self::ArchTick => true,
             Self::Block(name) => Self::builtin(name).is_some_and(|a| a.is_tick()),
+            Self::Colored(arrow, _) => arrow.is_tick(),
             _ => false,
         }
     }
@@ -99,6 +118,7 @@ impl Arrow {
         match self {
             Self::ClosedFilled | Self::Closed => 1.0,
             Self::Block(name) => Self::builtin(name).map_or(0.0, |a| a.inset()),
+            Self::Colored(arrow, _) => arrow.inset(),
             _ => 0.0,
         }
     }
@@ -458,10 +478,7 @@ impl Builder<'_> {
         let arrows = if tsz > 0.0 {
             [Arrow::Oblique, Arrow::Oblique]
         } else {
-            [
-                Arrow::of(self.cad, &s.arrows[0]),
-                Arrow::of(self.cad, &s.arrows[1]),
-            ]
+            [Arrow::of(self.cad, s, 0), Arrow::of(self.cad, s, 1)]
         };
         let arrow_size = if tsz > 0.0 { tsz } else { asz };
         let ticks = arrows.iter().all(Arrow::is_tick);
@@ -760,6 +777,17 @@ impl Builder<'_> {
         let local = |x: f64, y: f64| tip + points * (x * size) + side * (y * size);
         match arrow {
             Arrow::None => {}
+            Arrow::Colored(arrow, color) => {
+                // Its lines, as those of a block: not in the dimension
+                // line's linetype.
+                let first = self.out.len();
+                self.arrow(arrow, tip, points, u, size);
+                for e in &mut self.out[first..] {
+                    let common = e.as_entity_mut().common_mut();
+                    common.color = *color;
+                    common.linetype = "ByLayer".to_owned();
+                }
+            }
             Arrow::ClosedFilled => {
                 let hw = across * (HALF_WIDTH * size);
                 let mut solid = Solid::new(back + hw, back - hw, tip, tip);

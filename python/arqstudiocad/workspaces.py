@@ -10,6 +10,7 @@ here: discipline plugins declare theirs the same way.
 
 from collections.abc import Callable, Container, Iterable, Iterator
 from dataclasses import dataclass, replace
+from itertools import batched, groupby
 from typing import Literal, get_args
 
 from arqstudiocad.i18n import tr
@@ -144,6 +145,10 @@ class Panel:
             raise ValueError(f"panel {self.name!r} is not named {PANEL_PREFIX}…")
 
 
+#: The most buttons a row of :attr:`RibbonGroup.in_row` holds.
+IN_ROW = 6
+
+
 @dataclass(frozen=True)
 class RibbonGroup:
     """Buttons with a title underneath, inside a ribbon tab."""
@@ -155,6 +160,11 @@ class RibbonGroup:
     #: small, stacked three to a column (Open CAD Studio's ribbon,
     #: maintainer 2026-12-07).
     large: frozenset[str] = frozenset()
+    #: The small buttons that stand side by side: those that follow each
+    #: other in ``commands`` share a row, :data:`IN_ROW` at most and the rest
+    #: under them, spread to their column's width (the layer tools under the
+    #: layer list, ADR 0060 D3).
+    in_row: frozenset[str] = frozenset()
     #: The buttons with a drop-down list, each named in ``commands``.
     dropdowns: tuple[DropDown, ...] = ()
     #: The width of each :data:`CONTROL_PREFIX` entry in ``commands``, in
@@ -181,6 +191,9 @@ class RibbonGroup:
                 raise ValueError(
                     f"{name!r} in the panel of {self.name!r} is not a control or a command"
                 )
+        for name in self.in_row:
+            if name not in self.commands or name in self.large or name.startswith(CONTROL_PREFIX):
+                raise ValueError(f"{name!r} is not a small button of {self.name!r}")
         for panel in self.panels:
             if panel.name not in self.commands:
                 raise ValueError(f"panel {panel.name!r} is not a button of {self.name!r}")
@@ -212,6 +225,17 @@ class RibbonGroup:
     def panel(self, name: str) -> Panel | None:
         """The panel of button ``name``, if it opens one."""
         return next((p for p in self.panels if p.name == name), None)
+
+    def rows(self) -> list[tuple[tuple[str, ...], int]]:
+        """The rows of its :attr:`in_row` buttons, each with the places it
+        is spread over: those of the rows it stands under, so that the
+        buttons are in columns."""
+        rows: list[tuple[tuple[str, ...], int]] = []
+        for together, names in groupby(self.commands, lambda name: name in self.in_row):
+            if together:
+                run = list(batched(names, IN_ROW))
+                rows += [(row, len(run[0])) for row in run]
+        return rows
 
     def button_title(self, name: str) -> Title | None:
         """Button ``name``'s own name on the ribbon, if the group gives one."""
@@ -401,6 +425,7 @@ def arranged_tab(tab: RibbonTab, arrangement: Arrangement) -> RibbonTab:
                 group,
                 commands=names,
                 large=frozenset(name for name in names if name in owner[name].large),
+                in_row=frozenset(name for name in names if name in owner[name].in_row),
                 dropdowns=tuple(d for d in dropdowns if d is not None),
                 panels=tuple(p for p in panels if p is not None),
                 control_widths=tuple((n, w) for n, w in widths if w is not None),
@@ -438,6 +463,13 @@ class WorkspaceRegistry:
     def __len__(self) -> int:
         return len(self._disciplines)
 
+
+#: The layer tools the Layers group shows under its list, in two rows: what
+#: undoes a tool stands under it (ADR 0060 D3).
+LAYER_TOOLS = (
+    *("LAYOFF", "LAYISO", "LAYFRZ", "LAYLCK", "LAYMCUR", "LAYMCH"),
+    *("LAYON", "LAYUNISO", "LAYTHW", "LAYULK", "LAYCUR"),
+)
 
 #: The Text button of Home and Annotate: Multiline Text until the user
 #: picks Single Line Text from its list (ADR 0061 D2).
@@ -544,8 +576,9 @@ CAD = Discipline(
                 RibbonGroup(
                     "layers",
                     lambda: tr("Layers"),
-                    ("LAYER", CURRENT_LAYER),
+                    ("LAYER", CURRENT_LAYER, *LAYER_TOOLS),
                     large=frozenset({"LAYER"}),
+                    in_row=frozenset(LAYER_TOOLS),
                     control_widths=((CURRENT_LAYER, 210),),
                 ),
                 RibbonGroup(
@@ -582,7 +615,8 @@ CAD = Discipline(
             ),
         ),
         # Annotation tools, as AutoCAD's Annotate tab: texts first, then
-        # dimensions (ADR 0059); leaders and tables join them in phase 04.
+        # dimensions (ADR 0059) and tables (ADR 0069); leaders join them in
+        # phase 04.
         RibbonTab(
             "annotate",
             lambda: tr("Annotate"),
@@ -614,6 +648,7 @@ CAD = Discipline(
                     control_widths=((DIMENSION_STYLE, 150),),
                     settings="DIMSTYLE",
                 ),
+                RibbonGroup("tables", lambda: tr("Tables"), ("TABLE",), large=frozenset({"TABLE"})),
             ),
         ),
         # Measuring, creating and editing solids (maintainer, 2026-10-31):

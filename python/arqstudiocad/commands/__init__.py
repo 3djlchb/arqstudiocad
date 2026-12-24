@@ -25,7 +25,14 @@ from pathlib import Path
 from typing import Any, Literal, Protocol
 
 from arqstudiocad.commands.aliases import AliasRow, AliasSettings
-from arqstudiocad.core import CadBlockData, CadChangeSet, CadDocument, CadError, CadUnits
+from arqstudiocad.core import (
+    CadBlockData,
+    CadBlockTable,
+    CadChangeSet,
+    CadDocument,
+    CadError,
+    CadUnits,
+)
 from arqstudiocad.currencies import CurrencyRegister
 from arqstudiocad.events import (
     CommandCancelled,
@@ -51,6 +58,7 @@ from arqstudiocad.points import (
 )
 from arqstudiocad.session import Session
 from arqstudiocad.snapping import PLAIN_AXES, snap_axes
+from arqstudiocad.tables import TableDialogState
 
 log = logging.getLogger(__name__)
 
@@ -479,6 +487,41 @@ class UiServices(Protocol):
         cancelled."""
         ...
 
+    def insert_table(
+        self, document: CadDocument, state: TableDialogState
+    ) -> TableDialogState | None:
+        """The Insert Table dialog over ``document``, filled from ``state``
+        (TABLE, ADR 0069 D3): what it holds on OK; None if it was
+        cancelled."""
+        ...
+
+    def configure_block_table(
+        self, document: CadDocument, table: int, config: CadBlockTable
+    ) -> CadBlockTable | None:
+        """The Configure Block Table window over ``table``, made as
+        ``config`` (BLOCKTABLE, ADR 0069 D9): how it is made on OK; None if
+        it was cancelled."""
+        ...
+
+    def choose_row_block(
+        self,
+        document: CadDocument,
+        was: str,
+        taken: Sequence[str],
+        pick: Callable[[str], str],
+    ) -> bool:
+        """The choice of another block for the row of ``was`` in a table
+        made from the blocks, those ``taken`` having theirs. ``pick`` puts
+        each one tried in the table and gives what stops it, or nothing.
+        Whether the last one stays."""
+        ...
+
+    def write_table_cell(self, document: CadDocument, table: int, row: int, column: int) -> None:
+        """Opens a cell of a table of ``document`` for writing, in the
+        drawing, once the running command ends (TABLE, TABLEDIT, ADR 0069
+        D4)."""
+        ...
+
     def edit_point_style(self, mode: int, size: float) -> tuple[int, float] | None:
         """The Point Style dialog filled from PDMODE ``mode`` and PDSIZE
         ``size`` (PTYPE, ADR 0066 D1): the style chosen, or None if it was
@@ -491,9 +534,17 @@ class UiServices(Protocol):
         ADR 0027 D3); None if it was cancelled."""
         ...
 
-    def edit_block_data(self, document: CadDocument, name: str) -> CadBlockData | None:
+    def edit_block_data(
+        self, document: CadDocument, name: str, field: str = ""
+    ) -> CadBlockData | None:
         """Block ``name``'s data for budgets as edited in the Block Data
-        dialog (BLOCKDATA, ADR 0027 step 4a); None if it was cancelled."""
+        dialog (BLOCKDATA, ADR 0027 step 4a), opened at ``field``, by its
+        name in ``CadBlockData``; None if it was cancelled."""
+        ...
+
+    def ask_add_to_lists(self, values: Sequence[tuple[str, str]]) -> bool:
+        """Whether to add ``values``, each with its list's name, to the
+        drawing's lists that lack them (ADR 0060 D6)."""
         ...
 
     def ask_clear_block_data(self, name: str) -> bool:

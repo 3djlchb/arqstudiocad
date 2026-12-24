@@ -188,22 +188,22 @@ class UnitsDialog(QDialog):
         #: Why it closed: OK, or Pick an Angle in Direction Control.
         self.action: UnitsDialogAction = "ok"
 
-        self.length_type = Dropdown()
+        self.length_type = Dropdown("units.length_type")
         for length_kind, name in length_type_names().items():
             self.length_type.addItem(name, length_kind)
-        self.length_precision = Dropdown()
-        self.angle_type = Dropdown()
+        self.length_precision = Dropdown("units.length_precision")
+        self.angle_type = Dropdown("units.angle_type")
         for angle_kind, name in angle_type_names().items():
             self.angle_type.addItem(name, angle_kind)
-        self.angle_precision = Dropdown()
+        self.angle_precision = Dropdown("units.angle_precision")
         self.clockwise = QCheckBox(tr("Clockwise"))
-        self.insertion = Dropdown()
+        self.insertion = Dropdown("units.insertion")
         codes = list(INSERTION_UNITS)
         if units.insertion_units not in codes:
             codes.append(units.insertion_units)
         for code in codes:
             self.insertion.addItem(units_name(code), code)
-        self.lighting = Dropdown()
+        self.lighting = Dropdown("units.lighting")
         lighting: dict[LightingUnits, str] = {
             "international": tr("International"),
             "american": tr("American"),

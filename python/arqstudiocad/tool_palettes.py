@@ -22,11 +22,12 @@ from __future__ import annotations
 import json
 import logging
 import math
-import os
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
+
+from arqstudiocad.user_files import keep_aside, write_whole
 
 _log = logging.getLogger(__name__)
 
@@ -469,9 +470,7 @@ def read_exported(path: Path) -> object:
 
 def write_exported(contents: Mapping[str, Any], path: Path) -> None:
     """Writes an exported file whole or not at all."""
-    partial = path.with_name(path.name + ".tmp")
-    partial.write_text(json.dumps(contents, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    os.replace(partial, path)
+    write_whole(path, contents)
 
 
 def _items(value: object) -> Iterator[Any]:
@@ -517,18 +516,8 @@ def save(palettes: ToolPalettes, path: Path) -> None:
     """Writes ``palettes`` to ``path`` whole or not at all: to a file
     beside it first, then put in its place."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    if not palettes.readable and path.exists():
+    if not palettes.readable:
         # The file read at start could not be: kept aside, not lost.
-        aside = path.with_name(path.stem + ".unreadable" + path.suffix)
-        index = 1
-        while aside.exists():
-            index += 1
-            aside = path.with_name(f"{path.stem}.unreadable-{index}{path.suffix}")
-        os.replace(path, aside)
-        _log.warning("The unreadable custom palettes file was kept as %s", aside)
-    palettes.readable = True
-    partial = path.with_name(path.name + ".tmp")
-    partial.write_text(
-        json.dumps(palettes.to_json(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
-    os.replace(partial, path)
+        keep_aside(path)
+        palettes.readable = True
+    write_whole(path, palettes.to_json())

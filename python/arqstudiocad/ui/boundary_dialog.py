@@ -59,7 +59,7 @@ class BoundaryDialog(QDialog):
         self.retain = QCheckBox(tr("Retain boundaries"))
         self.retain.setChecked(True)
         self.retain.setEnabled(False)
-        self.object_type = Dropdown()
+        self.object_type = Dropdown("boundary.object_type")
         self.object_type.addItem(tr("Polyline"), False)
         self.object_type.addItem(tr("Region"), True)
         self.object_type.setCurrentIndex(1 if state.regions else 0)
@@ -69,7 +69,7 @@ class BoundaryDialog(QDialog):
         retention_form.addRow(tr("Object type:"), self.object_type)
 
         # Boundary set: the current viewport, or the set selected with New.
-        self.boundary_set = Dropdown()
+        self.boundary_set = Dropdown("boundary.set")
         self.boundary_set.addItem(tr("Current viewport"), False)
         if state.has_set:
             self.boundary_set.addItem(tr("Existing set"), True)

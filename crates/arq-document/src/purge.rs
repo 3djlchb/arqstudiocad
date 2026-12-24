@@ -13,14 +13,16 @@ use crate::error::{DocumentError, DocumentResult};
 
 impl Document {
     /// The blocks INSERT can place that nothing references, anywhere, nor
-    /// through an anonymous copy (as `block_references` counts), sorted as
+    /// through an anonymous copy (as `block_references` counts), nor names
+    /// as its arrow (a dimension style, a dimension, a leader), sorted as
     /// `block_names`. Dynamic ones are listed; `purge_blocks` refuses them.
     pub fn unused_blocks(&self) -> Vec<String> {
         let used = self.block_references();
         let in_cells = self.blocks_in_cells();
+        let arrows = self.blocks_as_arrows();
         self.block_names()
             .into_iter()
-            .filter(|n| !used.contains_key(n) && !in_cells.contains(n))
+            .filter(|n| !used.contains_key(n) && !in_cells.contains(n) && !arrows.contains(n))
             .collect()
     }
 

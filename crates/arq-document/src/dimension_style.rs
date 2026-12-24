@@ -87,6 +87,9 @@ pub(crate) struct DimensionStyle {
     pub(crate) suppress_line: [bool; 2],
     /// The arrows' block names at each end, `""` for closed filled.
     pub(crate) arrows: [String; 2],
+    /// The arrows' color, whichever their blocks have: none in a drawing,
+    /// set to tell them in a style's preview.
+    pub(crate) arrow_ink: Option<acadrust::Color>,
     /// DIMTXSTY's name.
     pub(crate) text_style: String,
     /// DIMCLRD, DIMCLRE, DIMCLRT as ACI codes (0 ByBlock, 256 ByLayer).
@@ -168,6 +171,7 @@ impl DimensionStyle {
             suppress_ext: [d.dimse1, d.dimse2],
             suppress_line: [d.dimsd1, d.dimsd2],
             arrows,
+            arrow_ink: None,
             text_style: text_style_name(cad, d.dimtxsty_handle)
                 .unwrap_or_else(|| d.dimtxsty.clone()),
             line_color: d.dimclrd,

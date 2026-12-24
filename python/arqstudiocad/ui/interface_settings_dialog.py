@@ -19,7 +19,14 @@ the Classic toolbars their buttons: the commands, by ribbon tab and group,
 on the left; the toolbar chosen on the right, its buttons added, removed,
 moved, a separator put in, or reset, with a preview. No toolbar is created.
 
-OK gives the choices; Cancel leaves the interface as it was.
+Its fourth page, Predefined Lists (ADR 0060 D5), says how each dropdown of
+the application opens (``predefined_lists_page``).
+
+Its fifth page, Custom Lists (ADR 0060 D6), makes the user's own lists of
+values, in the drawing and in their library (``custom_lists_page``).
+
+OK gives the choices; Cancel leaves the interface and the drawing as they
+were.
 """
 
 from collections.abc import Mapping, Sequence
@@ -55,9 +62,13 @@ from PySide6.QtWidgets import (
 
 from arqstudiocad.commands import CommandRegistry
 from arqstudiocad.commands.aliases import AliasRow, AliasSettings
+from arqstudiocad.core import CadDocument, CadValueList
 from arqstudiocad.i18n import current_language, fold_name, language_name, tr
 from arqstudiocad.ui.app_style import Dropdown
 from arqstudiocad.ui.command_icons import SMALL_ICON
+from arqstudiocad.ui.custom_lists_page import CustomListsPage
+from arqstudiocad.ui.list_settings import ListSettings
+from arqstudiocad.ui.predefined_lists_page import PredefinedListsPage
 from arqstudiocad.workspaces import (
     CONTROL_PREFIX,
     MENU_PREFIX,
@@ -80,6 +91,9 @@ from arqstudiocad.workspaces import (
 RIBBON_TABS_PAGE = "ribbon_tabs"
 ALIASES_PAGE = "aliases"
 TOOLBARS_PAGE = "toolbars"
+LISTS_PAGE = "predefined_lists"
+#: LISTS's; ``custom_lists:material`` shows the list that field uses.
+CUSTOM_LISTS_PAGE = "custom_lists"
 
 #: The command whose icon a ribbon control shows here: the controls have
 #: none of their own.
@@ -130,6 +144,16 @@ class Choices:
     aliases: AliasSettings | None = field(default=None)
     #: Each toolbar's buttons by its name; None when the page was not shown.
     toolbars: Mapping[str, ToolbarItems] | None = field(default=None)
+    #: How each dropdown opens, those as the defaults left out; None when
+    #: the page was not shown.
+    lists: Mapping[str, ListSettings] | None = field(default=None)
+    #: The drawing's own lists of values and the values its blocks change,
+    #: as ``CadDocument.set_value_lists`` takes them; None when they stay.
+    value_lists: tuple[Sequence[CadValueList], Sequence[tuple[str, str, str]]] | None = field(
+        default=None
+    )
+    #: The lists of the user's library; None when they stay.
+    library: Sequence[CadValueList] | None = field(default=None)
 
 
 class RibbonTabsPage(QWidget):
@@ -599,11 +623,11 @@ class AliasesPage(QWidget):
         self.search.setPlaceholderText(tr("Search for an alias or a command"))
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(lambda _: self._fill())
-        self.sort = Dropdown()
+        self.sort = Dropdown("interface.alias_sort")
         self.sort.addItem(tr("Alias"), "alias")
         self.sort.addItem(tr("Command"), "command")
         self.sort.currentIndexChanged.connect(lambda _: self._fill())
-        self.show_list = Dropdown()
+        self.show_list = Dropdown("interface.alias_show")
         self.show_list.addItem(tr("All aliases"), ALL)
         self.show_list.addItem(language_name("en"), ENGLISH)
         if current_language() != "en":
@@ -635,7 +659,7 @@ class AliasesPage(QWidget):
         self.alias_edit = QLineEdit()
         self.alias_edit.setObjectName("alias_edit")
         self.alias_edit.textChanged.connect(lambda _: self._update_buttons())
-        self.command_box = Dropdown()
+        self.command_box = Dropdown("interface.alias_command")
         self.command_box.setObjectName("alias_command")
         self.command_box.setEditable(True)
         for name in registry.command_names():
@@ -902,7 +926,7 @@ class ToolbarsPage(QWidget):
         self._tabs = [tab for tab in ordered_tabs(discipline) if tab.context is None]
 
         # The commands, on the left.
-        self.tab_box = Dropdown()
+        self.tab_box = Dropdown("interface.toolbar_tab")
         self.tab_box.setObjectName("toolbar_ribbon_tab")
         for tab in self._tabs:
             self.tab_box.addItem(tab.title(), tab.name)
@@ -928,7 +952,7 @@ class ToolbarsPage(QWidget):
         middle.addStretch(1)
 
         # The toolbar, on the right.
-        self.bar_box = Dropdown()
+        self.bar_box = Dropdown("interface.toolbar")
         self.bar_box.setObjectName("toolbar_chosen")
         for bar in self._defaults:
             title = tr("Quick Access Toolbar") if bar == QUICK_ACCESS_TOOLBAR else titles[bar]()
@@ -1179,10 +1203,16 @@ class InterfaceSettingsDialog(QDialog):
         parent: QWidget | None = None,
         registry: CommandRegistry | None = None,
         toolbars: Mapping[str, ToolbarItems] | None = None,
+        lists: Mapping[str, ListSettings] | None = None,
+        document: CadDocument | None = None,
+        library: Sequence[CadValueList] = (),
     ) -> None:
         """``registry``: the commands whose aliases the Command Aliases page
         edits; ``toolbars``: each toolbar's buttons now, which the Toolbars
-        page edits. Without one, its page is not shown."""
+        page edits; ``lists``: how the dropdowns open now, which the
+        Predefined Lists page edits, showing ``document``'s rows; its own
+        lists are the Custom Lists page's. Without one, its page is not
+        shown."""
         super().__init__(parent)
         self.setObjectName("interface_settings_dialog")
         self.setWindowTitle(tr("Interface Settings"))
@@ -1200,6 +1230,20 @@ class InterfaceSettingsDialog(QDialog):
             self.toolbars = ToolbarsPage(discipline, toolbars, actions)
             self.pages.addTab(self.toolbars, tr("Toolbars"))
             names.append(TOOLBARS_PAGE)
+        self.lists: PredefinedListsPage | None = None
+        if lists is not None:
+            self.lists = PredefinedListsPage(lists, document)
+            self.pages.addTab(self.lists, tr("Predefined Lists"))
+            names.append(LISTS_PAGE)
+        page, _, listed = page.partition(":")
+        self.custom_lists: CustomListsPage | None = None
+        if lists is not None:
+            self.custom_lists = CustomListsPage(document, listed, library)
+            self.pages.addTab(self.custom_lists, tr("Custom Lists"))
+            names.append(CUSTOM_LISTS_PAGE)
+            self.custom_lists.predefined_asked.connect(
+                lambda: self.pages.setCurrentIndex(names.index(LISTS_PAGE))
+            )
         if page in names:
             self.pages.setCurrentIndex(names.index(page))
         buttons = QDialogButtonBox(
@@ -1210,13 +1254,16 @@ class InterfaceSettingsDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.addWidget(self.pages, 1)
         layout.addWidget(buttons)
-        self.resize(920, 640)
+        self.resize(1120, 660)
 
     def choices(self) -> Choices:
         chosen = self.ribbon_tabs.choices()
         aliases = self.aliases.settings() if self.aliases is not None else None
         toolbars = self.toolbars.toolbars() if self.toolbars is not None else None
-        return Choices(chosen.order, chosen.arrangements, aliases, toolbars)
+        lists = self.lists.settings() if self.lists is not None else None
+        custom = self.custom_lists.value_lists() if self.custom_lists is not None else None
+        library = self.custom_lists.library() if self.custom_lists is not None else None
+        return Choices(chosen.order, chosen.arrangements, aliases, toolbars, lists, custom, library)
 
 
 def ask_interface_settings(
@@ -1228,10 +1275,23 @@ def ask_interface_settings(
     page: str = RIBBON_TABS_PAGE,
     registry: CommandRegistry | None = None,
     toolbars: Mapping[str, ToolbarItems] | None = None,
+    lists: Mapping[str, ListSettings] | None = None,
+    document: CadDocument | None = None,
+    library: Sequence[CadValueList] = (),
 ) -> Choices | None:
     """Shows the dialog, modal; the choices made with OK, None on Cancel."""
     dialog = InterfaceSettingsDialog(
-        discipline, order, arrangements, actions, page, parent, registry, toolbars
+        discipline,
+        order,
+        arrangements,
+        actions,
+        page,
+        parent,
+        registry,
+        toolbars,
+        lists,
+        document,
+        library,
     )
     if dialog.exec() != QDialog.DialogCode.Accepted:
         return None

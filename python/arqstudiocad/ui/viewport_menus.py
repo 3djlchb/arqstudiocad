@@ -200,7 +200,7 @@ class ViewPanel(QMenu):
         row = QHBoxLayout()
         row.setSpacing(6)
         #: The named views, after "Not saved": the one shown chosen.
-        self.views = Dropdown()
+        self.views = Dropdown("viewport.views")
         self.views.setAccessibleName(tr("Custom views"))
         self.views.addItem(tr("Not saved"), None)
         for name in self._names:

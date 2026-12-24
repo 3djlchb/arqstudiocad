@@ -42,6 +42,7 @@ from arqstudiocad.ui.dialog_look import (
 from arqstudiocad.ui.dimension_preview import DimensionPreview
 from arqstudiocad.ui.dimension_properties import (
     ARROWS,
+    COLORED_ARROWS,
     angle_format_name,
     arrow_name,
     center_mark_name,
@@ -220,6 +221,9 @@ class DimensionStyleEditor(QDialog):
         for combo in self._precisions:
             for index in range(1, min(9, combo.count())):
                 combo.setItemText(index, precision_text(index, separator))
+        # A block, and no arrow, take no color.
+        arrows = (self._values["DIMBLK1"], self._values["DIMBLK2"])
+        self._arrow_color.setEnabled(any(arrow in COLORED_ARROWS for arrow in arrows))
         self.preview.show_style(self._document, self._name, self._values)
 
     def _put(self, key: str, value: object) -> None:
@@ -268,8 +272,10 @@ class DimensionStyleEditor(QDialog):
         self._shows.append(show)
         return box
 
-    def _choice(self, key: str, choices: list[tuple[str, object]]) -> Choice:
-        combo = Choice(self)
+    def _choice(self, key: str, kind: str, choices: list[tuple[str, object]]) -> Choice:
+        """The list of variable ``key``; ``kind``: what it lists, which the
+        fields listing the same open alike by."""
+        combo = Choice(f"dimension_style.{kind}", self)
         combo.setObjectName(f"dimstyle_{key}")
         for label, value in choices:
             combo.addItem(label, value)
@@ -289,19 +295,25 @@ class DimensionStyleEditor(QDialog):
         self._shows.append(show)
         return combo
 
-    def _color(self, key: str) -> Choice:
-        combo = Choice(self)
+    def _color(self, key: str, without: str = "") -> Choice:
+        """A list of colors; with ``without``, its first entry is that text,
+        for no color of its own (None), instead of ByBlock, the same."""
+        combo = Choice("dimension_style.color", self)
         combo.setObjectName(f"dimstyle_{key}")
 
         def fill() -> None:
             current = self._values[key]
-            colors = [CadColor.by_block(), CadColor.by_layer(), *quick_color_choices()]
+            first = None if without else CadColor.by_block()
+            colors = [first, CadColor.by_layer(), *quick_color_choices()]
             if isinstance(current, CadColor) and current not in colors:
                 colors.append(current)
             combo.blockSignals(True)
             combo.clear()
             for color in colors:
-                combo.addItem(swatch(color), color_name(color), color)
+                if color is None:
+                    combo.addItem(without)
+                else:
+                    combo.addItem(swatch(color), color_name(color), color)
             combo.addItem(tr("Select Color…"), MORE_COLORS)
             # By equality: Qt's findData compares Python objects by identity.
             combo.setCurrentIndex(next(i for i, c in enumerate(colors) if c == current))
@@ -310,8 +322,16 @@ class DimensionStyleEditor(QDialog):
         def chosen(index: int) -> None:
             color = combo.itemData(index)
             if color == MORE_COLORS:
-                color = self.pick_color(self._values[key])  # type: ignore[arg-type]
-            if isinstance(color, CadColor):
+                now = self._values[key]
+                color = self.pick_color(now if isinstance(now, CadColor) else CadColor.by_block())
+                if color is None:  # cancelled
+                    fill()
+                    return
+            if without and color == CadColor.by_block():
+                color = None
+            if color is None:
+                self._put(key, None)
+            elif isinstance(color, CadColor):
                 remember_color(color)
                 self._put(key, color)
             fill()
@@ -374,8 +394,8 @@ class DimensionStyleEditor(QDialog):
         weights: list[tuple[str, object]] = list(lineweight_choices())
         lines = Fieldset(tr("Dimension lines"), self)
         lines.field(tr("Color:"), self._color("DIMCLRD"))
-        lines.field(tr("Linetype:"), self._choice("DIMLTYPE", self._linetypes()))
-        lines.field(tr("Lineweight:"), self._choice("DIMLWD", list(weights)))
+        lines.field(tr("Linetype:"), self._choice("DIMLTYPE", "linetype", self._linetypes()))
+        lines.field(tr("Lineweight:"), self._choice("DIMLWD", "lineweight", list(weights)))
         lines.field(tr("Extend beyond ticks:"), self._number("DIMDLE"))
         lines.field(tr("Baseline spacing:"), self._number("DIMDLI"))
         lines.line(
@@ -386,9 +406,13 @@ class DimensionStyleEditor(QDialog):
 
         ext = Fieldset(tr("Extension lines"), self)
         ext.field(tr("Color:"), self._color("DIMCLRE"))
-        ext.field(tr("Linetype ext line 1:"), self._choice("DIMLTEX1", self._linetypes()))
-        ext.field(tr("Linetype ext line 2:"), self._choice("DIMLTEX2", self._linetypes()))
-        ext.field(tr("Lineweight:"), self._choice("DIMLWE", list(weights)))
+        ext.field(
+            tr("Linetype ext line 1:"), self._choice("DIMLTEX1", "linetype", self._linetypes())
+        )
+        ext.field(
+            tr("Linetype ext line 2:"), self._choice("DIMLTEX2", "linetype", self._linetypes())
+        )
+        ext.field(tr("Lineweight:"), self._choice("DIMLWE", "lineweight", list(weights)))
         ext.line(
             self._check("DIMSE1", tr("Ext line 1")),
             self._check("DIMSE2", tr("Ext line 2")),
@@ -402,8 +426,11 @@ class DimensionStyleEditor(QDialog):
         # A user block the style names joins the list as it is (_choice).
         arrows: list[tuple[str, object]] = [(arrow_name(a), a) for a in ARROWS]
         heads = Fieldset(tr("Arrowheads"), self)
-        heads.field(tr("First:"), self._choice("DIMBLK1", list(arrows)))
-        heads.field(tr("Second:"), self._choice("DIMBLK2", list(arrows)))
+        heads.field(tr("First:"), self._choice("DIMBLK1", "arrowhead", list(arrows)))
+        heads.field(tr("Second:"), self._choice("DIMBLK2", "arrowhead", list(arrows)))
+        # Not AutoCAD's: kept in the arrows' blocks (ADR 0059).
+        self._arrow_color = self._color("arrow_color", tr("As the dimension line"))
+        heads.field(tr("Color:"), self._arrow_color)
         heads.field(tr("Arrow size:"), self._number("DIMASZ"))
 
         marks = Fieldset(tr("Center marks"), self)
@@ -452,15 +479,15 @@ class DimensionStyleEditor(QDialog):
     def _text_tab(self) -> QWidget:
         look = Fieldset(tr("Text appearance"), self)
         styles: list[tuple[str, object]] = [(s, s) for s in self._document.text_styles()]
-        look.field(tr("Text style:"), self._choice("DIMTXSTY", styles))
+        look.field(tr("Text style:"), self._choice("DIMTXSTY", "text_style", styles))
         look.field(tr("Text color:"), self._color("DIMCLRT"))
         look.field(tr("Text height:"), self._number("DIMTXT"))
 
         place = Fieldset(tr("Text placement"), self)
         vertical: list[tuple[str, object]] = [(text_above_name(n), n) for n in range(5)]
         horizontal: list[tuple[str, object]] = [(justification_name(n), n) for n in range(5)]
-        place.field(tr("Vertical:"), self._choice("DIMTAD", vertical))
-        place.field(tr("Horizontal:"), self._choice("DIMJUST", horizontal))
+        place.field(tr("Vertical:"), self._choice("DIMTAD", "text_vertical", vertical))
+        place.field(tr("Horizontal:"), self._choice("DIMJUST", "text_horizontal", horizontal))
         place.field(tr("Offset from dim line:"), self._number("DIMGAP"))
 
         turned = Fieldset(tr("Text alignment"), self)
@@ -519,16 +546,20 @@ class DimensionStyleEditor(QDialog):
     def _units_tab(self) -> QWidget:
         linear = Fieldset(tr("Linear dimensions"), self)
         formats: list[tuple[str, object]] = [(unit_format_name(n), n) for n in range(1, 7)]
-        linear.field(tr("Unit format:"), self._choice("DIMLUNIT", formats))
+        linear.field(tr("Unit format:"), self._choice("DIMLUNIT", "length_format", formats))
         precisions: list[tuple[str, object]] = [(precision_text(n), n) for n in range(9)]
-        self._precisions = [self._choice(k, list(precisions)) for k in ("DIMDEC", "DIMADEC")]
+        self._precisions = [
+            self._choice(k, "precision", list(precisions)) for k in ("DIMDEC", "DIMADEC")
+        ]
         linear.field(tr("Precision:"), self._precisions[0])
         separators: list[tuple[str, object]] = [
             (tr("'.' (Period)"), "."),
             (tr("',' (Comma)"), ","),
             (tr("' ' (Space)"), " "),
         ]
-        linear.field(tr("Decimal separator:"), self._choice("DIMDSEP", separators))
+        linear.field(
+            tr("Decimal separator:"), self._choice("DIMDSEP", "decimal_separator", separators)
+        )
         linear.field(tr("Round off:"), self._number("DIMRND"))
         post = QLineEdit(linear)
         post.setObjectName("dimstyle_DIMPOST")
@@ -550,7 +581,7 @@ class DimensionStyleEditor(QDialog):
 
         angular = Fieldset(tr("Angular dimensions"), self)
         angles: list[tuple[str, object]] = [(angle_format_name(n), n) for n in range(4)]
-        angular.field(tr("Units format:"), self._choice("DIMAUNIT", angles))
+        angular.field(tr("Units format:"), self._choice("DIMAUNIT", "angle_format", angles))
         angular.field(tr("Precision:"), self._precisions[1])
 
         return self._page(linear, angular)
