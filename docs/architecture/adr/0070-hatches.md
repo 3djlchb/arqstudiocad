@@ -330,6 +330,8 @@ takes it back:
   11.3 ms filling the view; on the GPU 0.8 ms. ARES's gas station, with 457
   gradients, from 17 to 32 ms on the CPU where they fill the view.
 - **Not checked yet:** as 3a; and no sample drawing has a background color.
+  The reference machine measures the gradients later, when the maintainer
+  arranges it; no pull request waits for it.
 
 1. **The patterns and the generator:** the `.pat` reader and writer, the
    bundled file, the generator in `arq-geometry`.
