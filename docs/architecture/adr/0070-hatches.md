@@ -359,6 +359,8 @@ takes it back:
   11.3 ms filling the view; on the GPU 0.8 ms. ARES's gas station, with 457
   gradients, from 17 to 32 ms on the CPU where they fill the view.
 - **Not checked yet:** as 3a; and no sample drawing has a background color.
+  The reference machine measures the gradients later, when the maintainer
+  arranges it; no pull request waits for it.
 
 4b (2026-12-24), the ribbon tab:
 
@@ -384,7 +386,8 @@ takes it back:
   hatch: moving the cursor takes 1.2 to 2.2 ms more than during LINE, on the
   CPU and on the GPU; the picture is made again in 1 to 9 ms. Start-up: 1.4 ms
   for the tab's buttons; the rest is read with the first hatch.
-- **Not checked yet:** the reference machine.
+- **Not checked yet:** the reference machine. It is measured there later, when
+  the maintainer arranges it; no pull request waits for it.
 
 4c (2026-12-24), the Hatch Manager:
 
@@ -428,7 +431,8 @@ takes it back:
   or the user's, only if it draws the same; if not, the hatch keeps its own.
 - **Cost:** selecting a hatch takes 19 ms on the development machine, 16
   before; each change, 3 ms, and 5 while typing. Not measured yet on the
-  reference machine.
+  reference machine: later, when the maintainer arranges it; no pull request
+  waits for it.
 
 **Second part (2026-12-24): what a hatch fills, and EXPLODE.**
 
@@ -466,7 +470,8 @@ takes it back:
   to the same; every pattern explodes.
 - **Cost** on the development machine: adding an area and undoing it, 6 ms; a
   parquet exploded into 557 lines, 10 ms. Not measured yet on the reference
-  machine.
+  machine: later, when the maintainer arranges it; no pull request waits for
+  it.
 
 **Third part (2026-12-24): Properties and the palettes' tool.** From the
 mockup's alternative A, *only what is used* (maintainer, 2026-12-24).
