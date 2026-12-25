@@ -653,7 +653,7 @@ impl<S: Sink> Tracer<'_, S> {
         self.legacy_dashed = false;
         self.fit = None;
         // What each pattern in view draws, in order.
-        let mut made = Vec::new();
+        let mut made: Vec<Vec<PatternStroke>> = Vec::new();
         // Each tone and each pattern's strokes blend on their own, one over
         // the other: runs of their own, no entity's.
         let mut own_run = u32::MAX;
