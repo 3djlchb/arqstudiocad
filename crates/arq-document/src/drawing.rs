@@ -1597,6 +1597,7 @@ fn xref_marker(label: &str, base: Vector3, t: &Transform, color: Color, out: &mu
     use crate::text_layout::{HAlign, TextFrame, VAlign, layout};
     let frame = TextFrame {
         lines: vec![label.to_owned()],
+        indents: Vec::new(),
         first: (0.0, 0.0),
         second: None,
         height: 1.0,

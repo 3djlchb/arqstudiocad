@@ -589,7 +589,7 @@ pub(crate) fn place(
     Ok(())
 }
 
-fn refuse_held(hold: Option<CellHold>) -> DocumentResult<()> {
+pub(crate) fn refuse_held(hold: Option<CellHold>) -> DocumentResult<()> {
     hold.map_or(Ok(()), |hold| {
         Err(refused(format!(
             "the cell cannot be written in: {}",

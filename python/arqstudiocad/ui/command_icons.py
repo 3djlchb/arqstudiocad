@@ -4,7 +4,7 @@ from functools import cache
 from pathlib import Path
 
 from PySide6.QtCore import QRect, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QCursor, QIcon, QIconEngine, QPainter, QPixmap
+from PySide6.QtGui import QColor, QCursor, QFont, QIcon, QIconEngine, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QApplication, QStyleOption
 
@@ -201,6 +201,14 @@ _TABLE_ICONS = {
     "table:shrink": "shrink",
     "table:fit_rows": "fit-rows",
     "table:justify": "justify",
+    "table:bullets": "bullets",
+    "table:numbering": "numbering",
+    "table:indent_less": "indent-less",
+    "table:indent_more": "indent-more",
+    "table:bullets_off": "clear-format",
+    "table:numbers_off": "clear-format",
+    "table:number_from_one": "number-from-one",
+    "table:number_go_on": "number-go-on",
     "table:merge_all": "merge",
     "table:merge_rows": "merge-rows",
     "table:merge_columns": "merge-columns",
@@ -326,6 +334,10 @@ class SizedSvgEngine(QIconEngine):
             renderer = self._renderers[size] = QSvgRenderer(str(self._files[size]))
         return renderer
 
+    def _draw(self, painter: QPainter, side: int, whole: QRect) -> None:
+        """The drawing for an icon ``side`` high, over the pixels ``whole``."""
+        self._renderer(side).render(painter, QRectF(whole))
+
     def scaledPixmap(  # noqa: N802 (Qt's name)
         self, size: QSize, mode: QIcon.Mode, state: QIcon.State, scale: float
     ) -> QPixmap:
@@ -336,7 +348,7 @@ class SizedSvgEngine(QIconEngine):
         pixmap = QPixmap(size * scale)
         pixmap.fill(Qt.GlobalColor.transparent)
         painter = QPainter(pixmap)
-        self._renderer(min(size.width(), size.height())).render(painter, QRectF(pixmap.rect()))
+        self._draw(painter, min(size.width(), size.height()), pixmap.rect())
         painter.end()
         pixmap.setDevicePixelRatio(scale)
         if mode == QIcon.Mode.Disabled and isinstance(app := QApplication.instance(), QApplication):
@@ -422,6 +434,35 @@ def table_icon(tool: str, theme: Theme) -> QIcon:
     """The icon of a tool of the Table Editor tab; empty without artwork."""
     files = table_icon_files(tool, theme)
     return QIcon(SizedSvgEngine(files)) if files else QIcon()
+
+
+class _MarkEngine(SizedSvgEngine):
+    """The mark of a list, written when it is first shown: loading a font
+    has no place in the start-up."""
+
+    def __init__(self, mark: str, ink: QColor) -> None:
+        super().__init__({})
+        self._mark, self._ink = mark, ink
+
+    def _draw(self, painter: QPainter, side: int, whole: QRect) -> None:
+        font = QFont()
+        font.setPixelSize(round(whole.height() * 0.8))
+        painter.setFont(font)
+        painter.setPen(self._ink)
+        painter.drawText(whole, Qt.AlignmentFlag.AlignCenter, self._mark)
+
+    def availableSizes(  # noqa: N802 (Qt's name)
+        self, mode: QIcon.Mode = QIcon.Mode.Normal, state: QIcon.State = QIcon.State.Off
+    ) -> list[QSize]:
+        return [QSize(side, side) for side in _DRAW_SIZES]
+
+    def clone(self) -> QIconEngine:
+        return _MarkEngine(self._mark, self._ink)
+
+
+def list_mark_icon(mark: str, theme: Theme) -> QIcon:
+    """The mark of a list, as an icon: it says itself."""
+    return QIcon(_MarkEngine(mark, QColor("#D4D7DC" if theme == "dark" else "#3D434B")))
 
 
 class _BarEngine(SizedSvgEngine):

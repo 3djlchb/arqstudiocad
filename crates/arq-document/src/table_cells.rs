@@ -15,10 +15,12 @@ use crate::entity::{Color, EntityId};
 use crate::error::{DocumentError, DocumentResult};
 use crate::table_block::{TableHold, fit_rows, flows_up, look, quarters, row_needs, undrawable};
 use crate::table_edit::put_rows;
-use crate::table_flow::Flow;
+use crate::table_flow::{Flow, Over};
+use crate::table_lists::{is_list, take_list};
 use crate::table_made::MOST_CELLS;
 use crate::table_scale::{row_style_id, style_of};
 use crate::tables::Frame;
+use crate::text_list::{clean, hang};
 use crate::translate::{color_from_codec, handle, plain_paragraphs};
 
 /// Why a cell is not written in yet; it keeps what it holds.
@@ -153,15 +155,7 @@ pub(crate) fn cell_hold(cell: &TableCell) -> Option<CellHold> {
 /// Makes `cell` say `text`, its own format kept: a number, where it has a
 /// format for them.
 pub(crate) fn write_cell(cell: &mut TableCell, text: &str) {
-    // MTEXT reads a tab as a code: a space, until lists are made.
-    let clean = |c: char| {
-        if c.is_control() && c != '\n' && c != '\r' {
-            ' '
-        } else {
-            c
-        }
-    };
-    let text: String = text.chars().map(clean).collect();
+    let text = clean(text);
     if text.is_empty()
         && cell
             .contents
@@ -321,7 +315,7 @@ impl Document {
             text: typed(cell).unwrap_or_else(|| value.to_owned()),
             shown: said
                 .as_ref()
-                .map_or_else(|| value.to_owned(), |said| plain_paragraphs(said.text)),
+                .map_or_else(|| value.to_owned(), |said| plain_paragraphs(&said.text)),
             hold,
             height: look.height,
             color: color_from_codec(look.color),
@@ -386,12 +380,18 @@ impl Document {
                     hold.why()
                 )));
             }
+            let listed = typed(cell).is_some_and(|now| is_list(&now));
             write_cell(cell, &text);
+            if !listed && is_list(&text) && Flow::of(cell).over != Some(Over::Row) {
+                let alignment = look(self.cad(), &table, row, column).alignment;
+                take_list(&mut table.rows[row].cells[column], alignment);
+            }
             changed = true;
         }
         if !changed {
             return Ok(false);
         }
+        hang(self.cad(), self.table_of_cells(id).ok(), &mut table);
         self.settle_rows(&mut table, laid.as_ref(), &free);
         self.put_table(id, table, laid.as_ref().filter(|_| add_row))?;
         Ok(true)

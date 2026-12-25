@@ -8,7 +8,7 @@ and acts on the :class:`~arqstudiocad.ui.table_editor.TableCells` it is shown
 """
 
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from itertools import islice
 from typing import Literal
@@ -35,9 +35,18 @@ from arqstudiocad.core import (
     CadDocument,
     CadNumberFormat,
     CadTableCell,
+    CadTextList,
 )
 from arqstudiocad.i18n import tr
-from arqstudiocad.ui.command_icons import barred_table_icon, table_icon
+from arqstudiocad.ui.cell_lists import (
+    BULLETS,
+    NUMBERS,
+    ListChange,
+    filled,
+    first_mark,
+    is_numbered,
+)
+from arqstudiocad.ui.command_icons import barred_table_icon, list_mark_icon, table_icon
 from arqstudiocad.ui.help_popup import explain
 from arqstudiocad.ui.number_format import format_number, parse_number
 from arqstudiocad.ui.table_editor import (
@@ -98,6 +107,14 @@ def tool_labels() -> dict[str, str]:
         "table:shrink": tr("Shrink to Fit"),
         "table:fit_rows": tr("Fit Row Height"),
         "table:justify": tr("Justify"),
+        "table:bullets": tr("Bullets"),
+        "table:bullets_off": tr("No Bullets"),
+        "table:numbering": tr("Numbering"),
+        "table:numbers_off": tr("No Numbers"),
+        "table:number_from_one": tr("Start at 1"),
+        "table:number_go_on": tr("Go On from the Cell Above"),
+        "table:indent_less": tr("Decrease Indent"),
+        "table:indent_more": tr("Increase Indent"),
         "table:merge_all": tr("Merge All"),
         "table:merge_rows": tr("Merge by Rows"),
         "table:merge_columns": tr("Merge by Columns"),
@@ -129,6 +146,23 @@ def tool_labels() -> dict[str, str]:
     }
 
 
+def mark_labels() -> dict[str, str]:
+    """The names of the tools that mark a list, by key."""
+    bullets = {
+        "table:bullet_dot": tr("Dot"),
+        "table:bullet_circle": tr("Circle"),
+        "table:bullet_square": tr("Square"),
+        "table:bullet_dash": tr("Dash"),
+        "table:bullet_check": tr("Check Mark"),
+    }
+
+    def counted(mark: str) -> str:
+        second = CadTextList.next_mark(mark) or ""
+        return f"{mark} {second} {CadTextList.next_mark(second)}"
+
+    return bullets | {f"table:{name}": counted(mark) for name, mark in NUMBERS.items()}
+
+
 #: The keys of the tools that have them, while a cell is selected.
 TOOL_KEYS = {
     "table:paste": "Ctrl+V",
@@ -138,6 +172,8 @@ TOOL_KEYS = {
     "table:italic": "Ctrl+I",
     "table:underline": "Ctrl+U",
     "table:fill_down": "Ctrl+D",
+    "table:indent_less": "Alt+Shift+Left",
+    "table:indent_more": "Alt+Shift+Right",
 }
 #: Tells the application's own cells in the clipboard, by the copy they are:
 #: other programs, and another window of the application, take their text.
@@ -179,6 +215,15 @@ def refusal(reason: str) -> str:
         "it is locked": tr("One of the cells is locked."),
         "it holds a field": tr("One of the cells holds a field."),
         "has formatting codes": tr("One of the cells has formatting codes of its own."),
+        "only texts take a list": tr(
+            "Lists are for texts: select cells with text, or an empty one to start writing."
+        ),
+        "no bullets nor numbers": tr("There are no bullets or numbers here."),
+        "no numbers in the cells above": tr("There are no numbers in the cells above."),
+        "no numbers in the cells": tr("There are no numbers here."),
+        "has no indent": tr("A text centered across cells has no indent: align it left first."),
+        "the indent is the largest": tr("The indent is the largest one."),
+        "at the side of its cell": tr("The text is already at the side of the cell."),
         "titles and merged cells are not centered": tr(
             "Titles and merged cells are not centered across others."
         ),
@@ -227,7 +272,13 @@ class TableTools(QObject):
         self.number: CadNumberFormat | None = None
         #: The tools of how its text is set that it has.
         self._pressed: frozenset[str] = frozenset()
-        self.actions: dict[str, QAction] = {key: QAction(self) for key in tool_labels()}
+        #: The marks the Bullets and Numbering buttons put: the last chosen.
+        self._bullet, self._number = BULLETS["bullet_dot"], NUMBERS["number_figures"]
+        #: The mark of the first item of the first cell's text.
+        self._mark = ""
+        self.actions: dict[str, QAction] = {
+            key: QAction(self) for key in (*tool_labels(), *mark_labels())
+        }
         for key, action in self.actions.items():
             action.setObjectName(f"action_{key.replace(':', '_')}")
         for name in (
@@ -238,6 +289,10 @@ class TableTools(QObject):
             *(f"across_{over}" for over in self._OVER),
             "thousands",
             "format_painter",
+            "bullets",
+            "numbering",
+            *BULLETS,
+            *NUMBERS,
         ):
             self.actions[f"table:{name}"].setCheckable(True)
         for key, keys in TOOL_KEYS.items():
@@ -288,7 +343,17 @@ class TableTools(QObject):
             "more_decimals": partial(self._decimals, 1),
             "fewer_decimals": partial(self._decimals, -1),
             "close": self._close,
+            "bullets": partial(self._flip, False),
+            "numbering": partial(self._flip, True),
+            "bullets_off": self._no_list,
+            "numbers_off": self._no_list,
+            "number_from_one": self._from_one,
+            "number_go_on": self._go_on,
+            "indent_less": partial(self._indent, False),
+            "indent_more": partial(self._indent, True),
         }
+        for name, mark in (BULLETS | NUMBERS).items():
+            runs[name] = partial(self._choose, mark)
         for which in self._BORDERS:
             runs[f"borders_{which}"] = partial(self._borders, which)
         for how in self._EMPHASIS:
@@ -304,8 +369,11 @@ class TableTools(QObject):
 
     def set_theme(self, theme: Theme) -> None:
         self._theme = theme
+        marks = {f"table:{name}": mark for name, mark in (BULLETS | NUMBERS).items()}
         for key, action in self.actions.items():
-            if key in COLOR_TOOLS:
+            if key in marks:
+                action.setIcon(list_mark_icon(marks[key], theme))
+            elif key in COLOR_TOOLS:
                 self._bar(key)
             else:
                 action.setIcon(table_icon(key, theme))
@@ -318,8 +386,9 @@ class TableTools(QObject):
         self.actions[tool].setIcon(barred_table_icon(tool, self._theme, shown))
 
     def retranslate(self) -> None:
-        for key, label in tool_labels().items():
+        for key, label in (tool_labels() | mark_labels()).items():
             self.actions[key].setText(label)
+        self._show_lists(None if self._cells is None else self._cells.held())
 
     # What they act on
 
@@ -345,6 +414,7 @@ class TableTools(QObject):
         if held is not None and held.over == "column":
             up = None
         self._show_flow(held)
+        self._show_lists(held)
         for sides, at in ((self._UP, up), (self._ACROSS, across)):
             for index, side in enumerate(sides):
                 self.actions[f"table:{side}"].setChecked(index == at)
@@ -392,6 +462,26 @@ class TableTools(QObject):
             # It takes several; one that has it can leave it alone.
             can = held is not None and (several or held.over == over)
             self.actions[f"table:across_{over}"].setEnabled(can)
+
+    def _show_lists(self, held: CadTableCell | None) -> None:
+        """Presses the tools of the list the first cell has, or the one being
+        written in it."""
+        cells = self._cells
+        editor = None if cells is None else cells.editor
+        text = "" if held is None else held.text if editor is None else editor.toPlainText()
+        self._mark = mark = first_mark(text)
+        numbered = is_numbered(mark)
+        self.actions["table:bullets"].setChecked(bool(mark) and not numbered)
+        self.actions["table:numbering"].setChecked(numbered)
+        # A number by the way it counts, whichever it is.
+        for name, each in (BULLETS | NUMBERS).items():
+            same = bool(mark) and (_counts_as(mark, each) if numbered else mark == each)
+            self.actions[f"table:{name}"].setChecked(same)
+        box = self._box()
+        several = box is not None and box[:2] != box[2:]
+        self.actions["table:number_from_one"].setText(
+            tr("Start at 1 in Each Cell") if several else tr("Start at 1")
+        )
 
     def size(self, side: SizeOf) -> float | None:
         """How high the selected rows are, or how wide the columns, None when
@@ -584,6 +674,120 @@ class TableTools(QObject):
 
     def _turn(self, quarters: int) -> None:
         self.format(lambda d, table, box: d.turn_table_text(table, box, quarters))
+
+    # Their lists
+
+    def _writer(self) -> CellEditor | None:
+        """Where the text of a cell is being written: over it, or in the
+        formula bar."""
+        editor = None if self._cells is None else self._cells.editor
+        if editor is None or editor.isReadOnly():
+            return None
+        at = self._window.focusWidget()
+        return at if isinstance(at, CellEditor) else editor
+
+    def _written(self, change: ListChange) -> bool:
+        """Changes the paragraphs being written; whether any are."""
+        writer = self._writer()
+        if writer is None:
+            return False
+        writer.lists.change(change)
+        self.show(self._cells)
+        writer.setFocus()
+        return True
+
+    def _begins(self, mark: str) -> bool:
+        """Opens the cell selected, alone and empty, with a list begun;
+        whether it was."""
+        cells, box = self._cells, self._box()
+        held = None if cells is None else cells.held()
+        if cells is None or box is None or held is None:
+            return False
+        if held.text or held.hold is not None or len([*islice(cells.each(), 2)]) > 1:
+            return False
+        cells.open(f"{mark}\t")
+        return True
+
+    def _listed(self, edit: Callable[[CadDocument, int, CellBox], CadChangeSet]) -> None:
+        """Makes lists of the texts of the cells, and says when some stay as
+        they were: numbers, and what is centered over others."""
+        box, cells = self._box(), self._cells
+        if box is None or cells is None:
+            return
+        if self._change(lambda d, table: edit(d, table, box)) and any(
+            cell.text and not first_mark(cell.text) for cell in cells.those()
+        ):
+            cells.say(tr("Numbers and texts centered across the selection stay as they were."))
+
+    def _choose(self, mark: str) -> None:
+        """Marks the paragraphs so, and the next ones the button does."""
+        if is_numbered(mark):
+            self._number = mark
+        else:
+            self._bullet = mark
+        self._put_list(mark)
+
+    def _put_list(self, mark: str) -> None:
+        if not self._written(lambda texts, at: texts.marked(at, mark)) and not self._begins(mark):
+            self._listed(lambda d, table, box: d.list_table_text(table, box, mark))
+
+    def _flip(self, numbered: bool) -> None:
+        """Bullets, or numbers, on the paragraphs; off when all have them."""
+
+        def has(texts: CadTextList, at: Sequence[int]) -> bool:
+            marks = [texts.items[each][1] for each in at]
+            return all(mark and is_numbered(mark) == numbered for mark in marks)
+
+        mark = self._number if numbered else self._bullet
+        if self._written(lambda texts, at: texts.marked(at, None if has(texts, at) else mark)):
+            return
+        cells = self._cells
+        if cells is None:
+            return
+        lists = [
+            CadTextList(cell.text)
+            for cell in cells.those()
+            if cell.text and cell.over != "row" and parse_number(cell.text) is None
+        ]
+        if lists and all(has(texts, filled(texts)) for texts in lists):
+            self._no_list()
+        else:
+            self._put_list(mark)
+
+    def _no_list(self) -> None:
+        if not self._written(lambda texts, at: texts.marked(at, None)):
+            self.format(lambda d, table, box: d.list_table_text(table, box, None))
+
+    def _from_one(self) -> None:
+        if not self._written(lambda texts, at: texts.numbered(1)):
+            self.format(lambda d, table, box: d.number_table_text(table, box))
+
+    def _go_on(self) -> None:
+        """The numbers of the cells after those of the cell above that has
+        some, or new ones like them."""
+        cells, box = self._cells, self._box()
+        if cells is None or box is None:
+            return
+        last = cells.number_above()
+        if last is None:
+            cells.say(tr("There are no numbers in the cells above."))
+            self.show(cells)
+            return
+        mark = CadTextList.next_mark(last) or last
+        start = CadTextList(f"{mark}\t").start
+
+        def after(texts: CadTextList, at: Sequence[int]) -> CadTextList:
+            numbered = texts if texts.start is not None else texts.marked(filled(texts), mark)
+            return numbered.numbered(start)
+
+        if not self._written(after) and not self._begins(mark):
+            self._listed(lambda d, table, box: d.number_table_text(table, box, go_on=True))
+
+    def _indent(self, deeper: bool) -> None:
+        """The cells' texts farther from the side, or nearer; those being
+        written, a level deeper, or back."""
+        if not self._written(lambda texts, at: texts.moved(at, deeper)):
+            self.format(lambda d, table, box: d.indent_table_text(table, box, deeper))
 
     # How the cells look
 
@@ -845,6 +1049,13 @@ class TableTools(QObject):
                 setup.setObjectName("configure")
                 setup.triggered.connect(lambda: self.configure.emit(table))
         return menu
+
+
+def _counts_as(mark: str, first: str) -> bool:
+    """Whether ``mark`` is a number of the list that begins with ``first``."""
+    start = CadTextList(f"{mark}\t").start
+    texts = CadTextList(f"{first}\t").numbered(start)
+    return bool(texts.items[0][1] == mark)
 
 
 class SizeField(QWidget):

@@ -2,9 +2,12 @@
 //! underline, which AutoCAD keeps as codes round the text, and a number shown
 //! as its format says.
 
+use std::borrow::Cow;
+
 use acadrust::entities::table::{CellValueType, TableCellContentType, ValueUnitType};
 use acadrust::entities::{CellValue, TableCell};
 
+use crate::text_list::unhung;
 use crate::translate::{has_formatting, mtext_content, plain_paragraphs};
 
 /// The font bold and italic letters take where the text style's is an SHX
@@ -33,8 +36,9 @@ pub struct Emphasis {
 /// A text apart from the codes round all of it.
 pub(crate) struct Spoken<'a> {
     before: &'a str,
-    /// The text, with no more codes than those of its paragraphs.
-    pub(crate) text: &'a str,
+    /// The text, with no more codes than those of its paragraphs, and
+    /// without those that hang the items of a list.
+    pub(crate) text: Cow<'a, str>,
     after: &'a str,
     /// The font its codes name.
     family: Option<&'a str>,
@@ -73,7 +77,7 @@ impl Spoken<'_> {
 pub(crate) fn spoken(value: &str) -> Option<Spoken<'_>> {
     let mut found = Spoken {
         before: "",
-        text: value,
+        text: Cow::Borrowed(value),
         after: "",
         family: None,
         emphasis: Emphasis::default(),
@@ -95,7 +99,10 @@ pub(crate) fn spoken(value: &str) -> Option<Spoken<'_>> {
             end -= 1;
         } else if let Some(code) = rest.strip_prefix("\\p") {
             let (codes, _) = code.split_once(';')?;
-            found.emphasis.justified = justifies(codes)?;
+            let Some(justified) = justifies(codes) else {
+                break; // a list's
+            };
+            found.emphasis.justified = justified;
             start += 2 + codes.len() + 1;
         } else if rest.starts_with("\\L") {
             found.emphasis.underline = true;
@@ -126,11 +133,13 @@ pub(crate) fn spoken(value: &str) -> Option<Spoken<'_>> {
     if found.emphasis.underline && ends_in_code(&value[start..end], 'l') {
         stop -= 2;
     }
-    if has_formatting(&value[start..stop]) {
-        return None;
-    }
+    let text = &value[start..stop];
+    found.text = if has_formatting(text) {
+        Cow::Owned(unhung(text)?)
+    } else {
+        Cow::Borrowed(text)
+    };
     found.before = &value[..start];
-    found.text = &value[start..stop];
     found.after = &value[stop..];
     Some(found)
 }
@@ -332,6 +341,9 @@ impl NumberFormat {
     /// The number `text` writes, with or without what the format puts round
     /// it; None when it is no number.
     pub(crate) fn number(&self, text: &str) -> Option<f64> {
+        if text.contains('\t') {
+            return None; // an item of a list
+        }
         let text = text.trim();
         let (before, after) = (self.before.trim(), self.after.trim());
         let text = text.strip_suffix(after).unwrap_or(text).trim_end();
@@ -426,7 +438,7 @@ pub(crate) fn typed(cell: &TableCell) -> Option<String> {
             shortest(number)
         });
     }
-    Some(plain_paragraphs(said.text))
+    Some(plain_paragraphs(&said.text))
 }
 
 /// Puts `text`, with no codes, in the content of `cell`, as the number it is
@@ -528,7 +540,7 @@ pub(crate) fn emphasize(
         Some(family) => *name != family,
         None => *name != FACE || !said.emphasis.bold,
     });
-    let value = emphasized(said.text, emphasis, own, family);
+    let value = emphasized(&said.text, emphasis, own, family);
     let Some(content) = cell.contents.first_mut() else {
         return;
     };
