@@ -53,6 +53,13 @@ new goal.
    every pull request to `main`, every push to `main` and by hand, since the
    public repository gets GitHub Actions without minute limits. Local checks
    stay mandatory; the package workflow stays manual.
+   *Amended 2026-12-24 (maintainer):* CI also runs once a day, and macOS
+   runs whole only then and by hand. GitHub's macOS runners are short and
+   five at a time on every plan but Enterprise, and the four macOS jobs of
+   each push to `main` took them from the next pull request. A pull request
+   keeps macOS's Rust and its minimum Python; a push to `main` runs Linux
+   and Windows only. So a failure in macOS's other two Python versions is
+   seen within a day of the merge, not minutes after it.
 10. **The 2D CAD comes first.** The CAD core is made complete and stable
    (milestones 2.4–2.8, then phase 3) before IFC, BIM and the discipline
    modules start.
