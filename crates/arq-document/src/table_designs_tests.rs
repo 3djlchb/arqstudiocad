@@ -310,6 +310,8 @@ fn a_table_made_from_the_blocks_has_its_groups_and_totals_apart() {
         style: None,
         config: config.clone(),
     };
+    let sample = doc.block_table_sample(&spec).unwrap();
+    assert_eq!(sample.texts[0].says, "Budget", "with no codes");
     let id = doc.add_block_table(&spec).unwrap();
     let shown = [
         "...", "...", "+++", "aaa", "+++", "+++", "bbb", "+++", "===",
@@ -506,6 +508,11 @@ fn a_new_table_in_a_design_is_dressed() {
     assert_eq!(places(&doc, id), ["..", "aa", "bb", "aa", "bb"]);
     let sample = doc.table_sample(&spec).unwrap();
     assert_eq!(sample.fills.len(), 10);
+    let kinds: Vec<RowKind> = sample.texts.iter().map(|text| text.kind).collect();
+    assert_eq!(
+        kinds[..3],
+        [RowKind::Header, RowKind::Header, RowKind::Data]
+    );
 }
 
 #[test]

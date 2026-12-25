@@ -5,6 +5,8 @@
 //! and the current one (CTABLESTYLE); and AutoCAD's metric Standard style in
 //! new drawings.
 
+use std::borrow::Cow;
+
 use acadrust::entities::table::{
     CellRange, CellStyleType, LegacyTableStyleOverride, TableBreakRange,
 };
@@ -15,6 +17,7 @@ use acadrust::{CadDocument, EntityType, Handle};
 use arq_geometry::{PatternStroke, Point2};
 
 use crate::block_table::SampleRowKind;
+use crate::cell_text::spoken;
 use crate::document::Document;
 use crate::drawing::{DrawItem, Shape};
 use crate::entity::{Color, EntityId};
@@ -349,20 +352,24 @@ pub(crate) fn sample_of(
                     .push((at, color_from_codec(l.common.color), weight));
                 sample.linetypes.push(l.common.linetype);
             }
-            EntityType::MText(t) => sample.texts.push(SampleCell {
-                kind: match t.value.as_str() {
-                    "1" => RowKind::Title,
-                    "2" => RowKind::Header,
-                    _ => RowKind::Data,
-                },
-                says: plain_paragraphs(&t.value),
-                at: (t.insertion_point.x, down(t.insertion_point.y)),
-                attachment: t.attachment_point as u8,
-                width: t.rectangle_width,
-                height: t.height,
-                color: color_from_codec(t.common.color),
-                turn: t.rotation,
-            }),
+            EntityType::MText(t) => {
+                // Without the codes of a design's bold letters.
+                let said = spoken(&t.value).map_or(Cow::Borrowed(&*t.value), |said| said.text);
+                sample.texts.push(SampleCell {
+                    kind: match &*said {
+                        "1" => RowKind::Title,
+                        "2" => RowKind::Header,
+                        _ => RowKind::Data,
+                    },
+                    says: plain_paragraphs(&said),
+                    at: (t.insertion_point.x, down(t.insertion_point.y)),
+                    attachment: t.attachment_point as u8,
+                    width: t.rectangle_width,
+                    height: t.height,
+                    color: color_from_codec(t.common.color),
+                    turn: t.rotation,
+                });
+            }
             insert @ EntityType::Insert(_) => {
                 let lines = drawing(&insert).into_iter().flat_map(|item| {
                     let color = item.color;
