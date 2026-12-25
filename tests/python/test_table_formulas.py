@@ -3,6 +3,7 @@ the user's language, naming the cells they need with the pointer, and
 AutoSum."""
 
 from collections.abc import Iterator
+from datetime import datetime, timedelta
 
 import pytest
 from PySide6.QtCore import QEvent, Qt
@@ -13,8 +14,13 @@ from test_table_editor import A2, A3, B2, B3, C4, NONE, SHIFT, Key
 from test_table_tools import LETTER_A, OUTSIDE, Editor
 from test_workspaces import ribbon
 
-from arqstudiocad.i18n import set_language
+from arqstudiocad._core import table_functions
+from arqstudiocad.core import CadApplication
+from arqstudiocad.events import EventBus, LanguageChanged
+from arqstudiocad.i18n import set_language, tr
+from arqstudiocad.session import Session
 from arqstudiocad.ui.cell_formulas import (
+    function_names,
     in_english,
     in_language,
     is_total,
@@ -70,6 +76,61 @@ def test_functions_have_the_names_of_the_user_s_language() -> None:
     assert in_language("=SUM(A1:A3)") == "=SUM(A1:A3)"
 
 
+def test_every_function_has_a_name_and_no_two_the_same() -> None:
+    known = [name for name, _, _ in table_functions()]
+    for language in ("en", "es"):
+        set_language(language)
+        names = function_names()
+        assert sorted(names) == known
+        assert len(set(names.values())) == len(names)
+        # A drawing's name is taken in any language: it is no other's.
+        assert all(names[name] == name for name in names if name in names.values())
+        for name in names:
+            formula = f'={name}(A1)&"{name}(A1)"'
+            assert in_english(in_language(formula)) == formula
+            assert in_english(in_language(formula).lower()).startswith(f"={name}(a1)")
+    set_language("en")
+
+
+def test_texts_and_cells_stay_as_they_are_written() -> None:
+    set_language("es")
+    try:
+        said = '=SI(Y(A1=VERDADERO;B1<>falso());"SI(Y(""VERDADERO";$SI$1)'
+        kept = '=IF(AND(A1=TRUE;B1<>FALSE());"SI(Y(""VERDADERO";$SI$1)'
+        assert in_english(said) == kept
+        assert in_language('=IF(TRUE,"TRUE","IF(")') == '=SI(VERDADERO,"TRUE","IF(")'
+        assert in_english('=mayusc("(";k.esimo.mayor(A1:A3;1') == '=UPPER("(";LARGE(A1:A3;1))'
+        assert in_english("=true") == "=true", "the core reads it"
+    finally:
+        set_language("en")
+
+
+def test_the_formulas_speak_the_user_s_language_and_time() -> None:
+    bus = EventBus()
+    set_language("es")
+    try:
+        session = Session(bus)
+        document = session.new_document()
+        table = document.add_table((0, 0), 2, 10.0, 2, 1)[0]
+        texts = [(2, 0, "=2>1"), (2, 1, '=TEXT(NOW(),"dd/mm/yyyy hh")')]
+        document.set_table_cells(table, texts)
+        shown = document.table_cell(table, 2, 1).shown
+        before = datetime.now() - timedelta(minutes=2)
+        assert shown in {f"{moment:%d/%m/%Y %H}" for moment in (before, datetime.now())}
+        assert document.table_cell(table, 2, 0).shown == "VERDADERO"
+        set_language("en")
+        bus.publish(LanguageChanged("en"))
+        document.set_table_cells(table, [(3, 0, "=A3")])
+        assert document.table_cell(table, 3, 0).shown == "TRUE"
+    finally:
+        set_language("en")
+    # Alone, without a session, it is in English.
+    alone = CadApplication().create_document("")
+    table = alone.add_table((0, 0), 2, 10.0, 2, 1)[0]
+    alone.set_table_cells(table, [(2, 0, "=1>2")])
+    assert alone.table_cell(table, 2, 0).shown == tr("FALSE") == "FALSE"
+
+
 def test_a_cell_goes_after_a_sign() -> None:
     for text in ("=", "=A1+", "=SUM(", "=SUM(A1,", "=SUM(A1:", " = "):
         assert takes_cell(text, len(text)), text
@@ -77,6 +138,9 @@ def test_a_cell_goes_after_a_sign() -> None:
         assert not takes_cell(text, len(text)), text
     assert takes_cell("=SUM()", 5)
     assert not takes_cell("=+A1", 2), "it would run into the next one"
+    for text in ("=A1&", "=A1<", "=A1<>", "=A1>=", '="a("&'):
+        assert takes_cell(text, len(text)), text
+    assert not takes_cell('="a+', 4), "a text"
 
 
 def test_the_cells_a_formula_names_are_found() -> None:
@@ -86,6 +150,7 @@ def test_the_cells_a_formula_names_are_found() -> None:
         (1, 0, 3, 2),
         (11, 27, 11, 27),
     ]
+    assert named_cells('=IF(A1>2,"B1 and ""C1""",D4)') == [(0, 0, 0, 0), (3, 3, 3, 3)]
     assert named_cells("A1") == [] == named_cells("=LOG10(2)+A0")
     assert is_total("=SUM(A1:A3,B2)")
     assert not any(map(is_total, ("=SUM(A1)+SUM(A2)", "=A1", "=SUM(A1)*2", "x")))

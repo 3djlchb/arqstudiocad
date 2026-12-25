@@ -17,11 +17,11 @@ use std::sync::Arc;
 
 use arq_core::{
     BlockData, BlockDefinition, BlockObjects, BlockTableSpec, CadApplication as CoreApplication,
-    CadChangeSet as ChangeSet, CadDocument as CoreDocument, CadError, CellBorders, CellFormat,
-    CellFunction, CellList, CellLocks, CellSide, ClashChoice, Currencies, DocumentId, EntityId,
-    Fitting, LayerId, LinetypeComplexContent, LinetypeComplexDefinition, LinetypeDefinition,
-    LinetypeRotationMode, MatchSettings, MergeHow, Money, Over, Subtotals, TableEdit, TableSpec,
-    TableWindow, TrackCurve, ValueChange,
+    CadChangeSet as ChangeSet, CadDocument as CoreDocument, CadError, Calculation, CellBorders,
+    CellFormat, CellFunction, CellList, CellLocks, CellSide, ClashChoice, Currencies, DocumentId,
+    EntityId, Fitting, LayerId, LinetypeComplexContent, LinetypeComplexDefinition,
+    LinetypeDefinition, LinetypeRotationMode, MatchSettings, MergeHow, Money, Over, Subtotals,
+    TableEdit, TableSpec, TableWindow, TrackCurve, ValueChange,
 };
 use arq_geometry::{Geometry2, Line, SelectionPolygon, Tolerance, selection_polygons};
 use pyo3::exceptions::{PyTypeError, PyValueError};
@@ -220,6 +220,18 @@ impl CadApplication {
         Self {
             store: Arc::new(CoreApplication::new()),
         }
+    }
+
+    /// Makes the formulas of the tables of every document say `yes` and `no`
+    /// for what is true or not, and tell the time so many `minutes` ahead of
+    /// the world's: the user's language and time. What they gave before stays
+    /// until their table changes.
+    fn set_calculation(&self, yes: String, no: String, minutes: i32) {
+        self.store.set_calculation(&Calculation {
+            yes,
+            no,
+            ahead: minutes,
+        });
     }
 
     /// Creates an empty drawing called `name` (its title until saved).

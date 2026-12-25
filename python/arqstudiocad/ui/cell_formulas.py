@@ -7,22 +7,147 @@ import re
 
 from arqstudiocad.i18n import tr
 
-#: The functions there are, by the names a drawing keeps.
+#: The functions AutoSum has, by the names a drawing keeps: AutoCAD's.
 FUNCTIONS = ("SUM", "AVERAGE", "COUNT")
 
-_NAME = re.compile(r"[^\W\d]\w*(?=\s*\()")
+#: A text between quotes, one not closed yet included, or a name.
+_WORD = re.compile(r'"(?:[^"]|"")*"?|[^\W\d][\w.]*(\s*\()?')
+_TEXT = re.compile(r'"(?:[^"]|"")*"?')
 _CELLS = re.compile(
     r"(?<![\w.$])\$?([A-Za-z]{1,3})\$?(\d{1,7})"
     r"(?:\s*:\s*\$?([A-Za-z]{1,3})\$?(\d{1,7}))?(?![\w(])"
 )
 #: What a cell may be named after.
-_BEFORE = "=+-*/^(,;:"
+_BEFORE = "=+-*/^(,;:&<>"
 
 
 def function_names() -> dict[str, str]:
     """The functions' names in the user's language, by those a drawing
     keeps."""
-    return {"SUM": tr("SUM"), "AVERAGE": tr("AVERAGE"), "COUNT": tr("COUNT")}
+    return {
+        "ABS": tr("ABS"),
+        "ACOS": tr("ACOS"),
+        "AND": tr("AND"),
+        "ASIN": tr("ASIN"),
+        "ATAN": tr("ATAN"),
+        "AVERAGE": tr("AVERAGE"),
+        "AVERAGEIF": tr("AVERAGEIF"),
+        "BIN2DEC": tr("BIN2DEC"),
+        "CHOOSE": tr("CHOOSE"),
+        "COLUMN": tr("COLUMN"),
+        "COLUMNS": tr("COLUMNS"),
+        "CONCAT": tr("CONCAT"),
+        "CONVERT": tr("CONVERT"),
+        "COS": tr("COS"),
+        "COUNT": tr("COUNT"),
+        "COUNTA": tr("COUNTA"),
+        "COUNTBLANK": tr("COUNTBLANK"),
+        "COUNTIF": tr("COUNTIF"),
+        "COUNTIFS": tr("COUNTIFS"),
+        "DATE": tr("DATE"),
+        "DAY": tr("DAY"),
+        "DAYS": tr("DAYS"),
+        "DEC2BIN": tr("DEC2BIN"),
+        "DEC2HEX": tr("DEC2HEX"),
+        "DEGREES": tr("DEGREES"),
+        "EDATE": tr("EDATE"),
+        "EFFECT": tr("EFFECT"),
+        "EOMONTH": tr("EOMONTH"),
+        "EXACT": tr("EXACT"),
+        "EXP": tr("EXP"),
+        "FALSE": tr("FALSE"),
+        "FIND": tr("FIND"),
+        "FIXED": tr("FIXED"),
+        "FV": tr("FV"),
+        "HEX2DEC": tr("HEX2DEC"),
+        "HLOOKUP": tr("HLOOKUP"),
+        "HOUR": tr("HOUR"),
+        "IF": tr("IF"),
+        "IFERROR": tr("IFERROR"),
+        "IFS": tr("IFS"),
+        "INDEX": tr("INDEX"),
+        "INT": tr("INT"),
+        "IPMT": tr("IPMT"),
+        "IRR": tr("IRR"),
+        "ISBLANK": tr("ISBLANK"),
+        "ISERROR": tr("ISERROR"),
+        "ISEVEN": tr("ISEVEN"),
+        "ISNUMBER": tr("ISNUMBER"),
+        "ISODD": tr("ISODD"),
+        "ISTEXT": tr("ISTEXT"),
+        "LARGE": tr("LARGE"),
+        "LEFT": tr("LEFT"),
+        "LEN": tr("LEN"),
+        "LN": tr("LN"),
+        "LOG": tr("LOG"),
+        "LOG10": tr("LOG10"),
+        "LOWER": tr("LOWER"),
+        "MATCH": tr("MATCH"),
+        "MAX": tr("MAX"),
+        "MEDIAN": tr("MEDIAN"),
+        "MID": tr("MID"),
+        "MIN": tr("MIN"),
+        "MINUTE": tr("MINUTE"),
+        "MOD": tr("MOD"),
+        "MODE.SNGL": tr("MODE.SNGL"),
+        "MONTH": tr("MONTH"),
+        "MROUND": tr("MROUND"),
+        "NE": tr("NE"),
+        "NETWORKDAYS": tr("NETWORKDAYS"),
+        "NOMINAL": tr("NOMINAL"),
+        "NOT": tr("NOT"),
+        "NOW": tr("NOW"),
+        "NPER": tr("NPER"),
+        "NPV": tr("NPV"),
+        "OR": tr("OR"),
+        "PI": tr("PI"),
+        "PMT": tr("PMT"),
+        "POWER": tr("POWER"),
+        "PPMT": tr("PPMT"),
+        "PRODUCT": tr("PRODUCT"),
+        "PROPER": tr("PROPER"),
+        "PV": tr("PV"),
+        "QUOTIENT": tr("QUOTIENT"),
+        "RADIANS": tr("RADIANS"),
+        "RANK.EQ": tr("RANK.EQ"),
+        "RATE": tr("RATE"),
+        "REPT": tr("REPT"),
+        "RIGHT": tr("RIGHT"),
+        "ROUND": tr("ROUND"),
+        "ROUNDDOWN": tr("ROUNDDOWN"),
+        "ROUNDUP": tr("ROUNDUP"),
+        "ROW": tr("ROW"),
+        "ROWS": tr("ROWS"),
+        "SEARCH": tr("SEARCH"),
+        "SERIAL": tr("SERIAL"),
+        "SIN": tr("SIN"),
+        "SLN": tr("SLN"),
+        "SMALL": tr("SMALL"),
+        "SQRT": tr("SQRT"),
+        "STDEV.S": tr("STDEV.S"),
+        "SUBSTITUTE": tr("SUBSTITUTE"),
+        "SUM": tr("SUM"),
+        "SUMIF": tr("SUMIF"),
+        "SUMIFS": tr("SUMIFS"),
+        "SUMPRODUCT": tr("SUMPRODUCT"),
+        "SWITCH": tr("SWITCH"),
+        "TAN": tr("TAN"),
+        "TEXT": tr("TEXT"),
+        "TEXTJOIN": tr("TEXTJOIN"),
+        "TODAY": tr("TODAY"),
+        "TRIM": tr("TRIM"),
+        "TRUE": tr("TRUE"),
+        "TRUNC": tr("TRUNC"),
+        "UPPER": tr("UPPER"),
+        "VALUE": tr("VALUE"),
+        "VAR.S": tr("VAR.S"),
+        "VLOOKUP": tr("VLOOKUP"),
+        "WEEKDAY": tr("WEEKDAY"),
+        "WORKDAY": tr("WORKDAY"),
+        "XLOOKUP": tr("XLOOKUP"),
+        "XOR": tr("XOR"),
+        "YEAR": tr("YEAR"),
+    }
 
 
 def is_formula(text: str) -> bool:
@@ -37,9 +162,19 @@ def is_total(text: str) -> bool:
 
 
 def _renamed(text: str, names: dict[str, str]) -> str:
+    """A formula with its functions, and what is true or not, by other names;
+    its texts stay."""
     if not is_formula(text):
         return text
-    return _NAME.sub(lambda found: names.get(found[0].upper(), found[0]), text)
+
+    def renamed(found: re.Match[str]) -> str:
+        after = found[1] or ""
+        name = found[0].removesuffix(after)
+        new = names.get(name.upper(), name)
+        # Alone they are cells, or what is true or not.
+        return new + after if after or {name.upper(), new} & {"TRUE", "FALSE"} else found[0]
+
+    return _WORD.sub(renamed, text)
 
 
 def in_language(text: str) -> str:
@@ -51,17 +186,21 @@ def in_language(text: str) -> str:
 def in_english(text: str) -> str:
     """What was written in a cell, a formula as a drawing keeps it, with the
     parentheses left open closed."""
-    text = _renamed(text, {name: english for english, name in function_names().items()})
+    names = function_names()
+    text = _renamed(text, {name: english for english, name in names.items()})
     if is_formula(text):
-        text += ")" * (text.count("(") - text.count(")"))
+        bare = _TEXT.sub("", text)
+        text += ")" * (bare.count("(") - bare.count(")"))
     return text
 
 
 def takes_cell(text: str, at: int) -> bool:
     """Whether a cell may be named at ``at`` of what is being written: after
-    a sign, not after another cell or a number."""
+    a sign, not after another cell or a number, nor inside a text."""
     before = text[:at].rstrip()
     after = text[at:].lstrip()
+    if before.count('"') % 2:
+        return False
     return is_formula(before) and before[-1] in _BEFORE and not after[:1].isalnum()
 
 
@@ -70,7 +209,7 @@ def named_cells(text: str) -> list[tuple[int, int, int, int]]:
     if not is_formula(text):
         return []
     found = []
-    for column, row, last_column, last_row in _CELLS.findall(text):
+    for column, row, last_column, last_row in _CELLS.findall(_TEXT.sub(" ", text)):
         a = (int(row) - 1, _column(column))
         b = (int(last_row) - 1, _column(last_column)) if last_row else a
         if min(a[0], b[0]) >= 0:

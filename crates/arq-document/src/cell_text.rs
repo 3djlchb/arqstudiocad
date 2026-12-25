@@ -479,12 +479,13 @@ pub(crate) fn put_text(cell: &mut TableCell, text: &str) {
 }
 
 /// Makes `cell` show the `number` its formula gave, as `shown` says or in its
-/// own format; None is one that could not be worked out.
+/// own format, or the text `shown` alone; with neither, it could not be
+/// worked out.
 pub(crate) fn put_result(cell: &mut TableCell, number: Option<f64>, shown: Option<&str>) {
     let format = number_format(cell);
     let value = match (number, shown, &format) {
-        (None, ..) => WRONG.to_owned(),
         (_, Some(shown), _) => mtext_content(shown),
+        (None, ..) => WRONG.to_owned(),
         (Some(number), _, Some(format)) => format.shows(number),
         (Some(number), ..) => ten_figures(number),
     };

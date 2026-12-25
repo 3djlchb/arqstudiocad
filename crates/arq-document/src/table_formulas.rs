@@ -18,7 +18,9 @@ use crate::cell_text::{number_format, picture_of, put_result, spoken};
 use crate::document::Document;
 use crate::entity::EntityId;
 use crate::error::DocumentResult;
-use crate::formula::{CellFunction, Formula, MOST_LETTERS, Place, Value, after_equals};
+use crate::formula::{CellFunction, Formula, MOST_LETTERS, Outcome, Place, after_equals};
+use crate::formula_functions::Context;
+use crate::formula_value::{Look, Value};
 use crate::table_block::shows_block;
 use crate::table_clip::{said, value};
 use crate::table_edit::{CellBox, refused, within};
@@ -33,6 +35,11 @@ const GAVE: &str = "ARQSTUDIOCAD_FORMULA_GAVE";
 pub(crate) const WRONG: &str = "####";
 /// Where the code of a cell's field has its formula.
 const MARK: &str = "%<\\_FldIdx 0>%";
+/// That of a cell with nothing but its number among those of its column.
+const SERIAL: &str = "=SERIAL()";
+/// The mark of a formula, while its table is changed, AutoCAD does not work
+/// out, or not to the same.
+const OURS: i32 = 1 << 30;
 /// The most cells read to work out a table, each formula counting its own.
 const MOST_READ: usize = 100_000_000;
 
@@ -111,10 +118,13 @@ pub(crate) fn copy_formula(from: &TableCell, to: &mut TableCell) {
     set_formula(to, formula_of(from));
 }
 
-fn give(cell: &mut TableCell, number: f64) {
+/// Keeps what the formula of `cell` gave, `ours` when AutoCAD does not work
+/// it out to the same.
+fn give(cell: &mut TableCell, number: f64, ours: bool) {
     let mut items = cell.custom_data_items.iter_mut();
     if let Some(item) = items.find(|item| item.name == NAME) {
         item.value.numeric_value = number;
+        item.value.flags = if ours { OURS } else { 0 };
     }
 }
 
@@ -263,9 +273,8 @@ fn held(cad: &CadDocument, h: Handle) -> Option<Held> {
     // AutoCAD writes it in parentheses, which are not of the formula.
     let own = body.trim();
     let bare = own.strip_prefix('(').and_then(|own| own.strip_suffix(')'));
-    let formula = bare
-        .and_then(Formula::read)
-        .or_else(|| Formula::read(own))?;
+    let read = |text| Formula::read(text).filter(|formula| formula.autocad().is_some());
+    let formula = bare.and_then(read).or_else(|| read(own))?;
     let shown = Some(inner.value.display())
         .filter(|text| !text.is_empty())
         .unwrap_or(&inner.value_string);
@@ -318,9 +327,8 @@ pub(crate) fn lifted_cell(
         });
         let mut new = cell.clone();
         set_formula(&mut new, same.then_some(kept.text.as_str()));
-        if let Ok(number) = shown(&new).parse() {
-            give(&mut new, number);
-        }
+        let number = value(&new).unwrap_or(0.0);
+        give(&mut new, number, true);
         return Some(new);
     }
     let field = field_of(cad, cell)?;
@@ -351,7 +359,7 @@ pub(crate) fn lifted_cell(
         content.value.format.clone_from(&content.value_format);
     }
     set_formula(&mut new, Some(&held.formula));
-    give(&mut new, held.number.unwrap_or(0.0));
+    give(&mut new, held.number.unwrap_or(0.0), false);
     let mut items = new.custom_data_items.iter_mut();
     if let Some(item) = items.find(|item| item.name == NAME) {
         item.value.handle_value = Some(field);
@@ -426,7 +434,8 @@ pub(crate) fn calculate(doc: &Document, table: &mut Table) -> DocumentResult<()>
         .iter()
         .map(|(_, formula)| {
             let mut needs = Vec::new();
-            for [top, left, bottom, right] in formula.iter().flat_map(Formula::needs) {
+            let named = formula.as_ref().map(Formula::needs).unwrap_or_default();
+            for [top, left, bottom, right] in named {
                 // What is out of the table is an error, not read.
                 let (bottom, right) = (bottom.min(tall - 1), right.min(wide - 1));
                 if top > bottom || left > right {
@@ -450,6 +459,8 @@ pub(crate) fn calculate(doc: &Document, table: &mut Table) -> DocumentResult<()>
     }
     let currencies = doc.currencies().unwrap_or_default();
     // What the cells hold, those with a formula from when it is worked out.
+    let says = doc.calculation();
+    let now = says.now();
     let mut values: Vec<Value> = table
         .rows
         .iter()
@@ -457,9 +468,13 @@ pub(crate) fn calculate(doc: &Document, table: &mut Table) -> DocumentResult<()>
         .map(|cell| match formula_of(cell) {
             // Until then it is one that needs itself.
             Some(_) => Value::Error,
-            None => number_of(cell, &currencies).map_or(Value::Nothing, Value::Number),
+            None => {
+                number_of(cell, &currencies).map_or_else(|| says.typed(&said(cell)), Value::from)
+            }
         })
         .collect();
+    let serials = serials(&formulas, tall * wide, wide);
+    let mut given = vec![false; formulas.len()];
     let mut begun = vec![false; formulas.len()];
     for first in 0..formulas.len() {
         if std::mem::replace(&mut begun[first], true) {
@@ -475,33 +490,71 @@ pub(crate) fn calculate(doc: &Document, table: &mut Table) -> DocumentResult<()>
                 continue;
             }
             let ((row, column), formula) = &formulas[*at];
-            values[row * wide + column] = formula.as_ref().map_or(Value::Error, |formula| {
-                formula.value(|row, column| {
-                    if row < tall && column < wide {
-                        values[row * wide + column]
-                    } else {
-                        Value::Error
-                    }
+            let outcome = formula.as_ref().map(|formula| {
+                formula.outcome(&Context {
+                    cell: &|row, column| {
+                        if row < tall && column < wide {
+                            values[row * wide + column].clone()
+                        } else {
+                            Value::Error
+                        }
+                    },
+                    here: (*row, *column),
+                    serial: &|| serials.get(row * wide + column).copied().unwrap_or(0),
+                    now,
+                    says,
                 })
             });
+            // What is no formula is of nobody else either.
+            let Outcome { value, ours } = outcome.unwrap_or(Outcome {
+                value: Value::Error,
+                ours: true,
+            });
+            values[row * wide + column] = value;
+            given[*at] = ours;
             path.pop();
         }
     }
-    for ((row, column), _) in formulas {
-        let number = match values[row * wide + column] {
-            Value::Number(number) => Some(number),
-            _ => None,
+    for (((row, column), _), ours) in formulas.iter().zip(given) {
+        let cell = &mut table.rows[*row].cells[*column];
+        let (number, shown) = match &values[row * wide + column] {
+            Value::Number(number, look) => {
+                let shown = match picture_of(cell) {
+                    // One of AutoCAD's formats ours does not have.
+                    Some(picture) if number_format(cell).is_none() => {
+                        Some(doc.cad().format_with_picture(*number, picture))
+                    }
+                    None if *look != Look::Plain => Some(look.shows(*number)),
+                    _ => None,
+                };
+                (Some(*number), shown)
+            }
+            value => (None, says.written(value).ok()),
         };
-        let cell = &mut table.rows[row].cells[column];
-        give(cell, number.unwrap_or(0.0));
-        let shown = number.and_then(|number| {
-            // One of AutoCAD's formats ours does not have.
-            let picture = picture_of(cell).filter(|_| number_format(cell).is_none())?;
-            Some(doc.cad().format_with_picture(number, picture))
-        });
+        give(cell, number.unwrap_or(0.0), ours);
         put_result(cell, number, shown.as_deref());
     }
     Ok(())
+}
+
+/// How many of `formulas` number their cells in each column down to each of
+/// the `cells` of a table so `wide`; nothing when none does.
+fn serials(
+    formulas: &[((usize, usize), Option<Formula>)],
+    cells: usize,
+    wide: usize,
+) -> Vec<usize> {
+    let mut serials = Vec::new();
+    for ((row, column), formula) in formulas {
+        if formula.as_ref().is_some_and(Formula::is_numbered) {
+            serials.resize(cells, 0);
+            serials[row * wide + column] = 1;
+        }
+    }
+    for at in wide..serials.len() {
+        serials[at] += serials[at - wide];
+    }
+    serials
 }
 
 /// The cells just over the one at `at` of `table` with a number, one after
@@ -593,15 +646,19 @@ pub(crate) fn total(
     Ok(Totals { new_row, texts })
 }
 
-/// The number `cell` holds, one of an amount of the blocks' included.
+/// The number `cell` holds, one of an amount of the blocks' included. The one
+/// that only numbers its row is no amount.
 pub(crate) fn number_of(cell: &TableCell, currencies: &Currencies) -> Option<f64> {
+    if formula_of(cell) == Some(SERIAL) {
+        return None;
+    }
     value(cell).or_else(|| currencies.amount(&said(cell)))
 }
 
 /// A formula of a table, to be made a field.
 struct Kept {
     at: (usize, usize),
-    /// As AutoCAD writes it; None for one it cannot work out.
+    /// As AutoCAD writes it; None for one it does not work out to the same.
     formula: Option<String>,
     /// As a cell keeps it.
     text: String,
@@ -617,10 +674,13 @@ impl Kept {
     fn of(at: (usize, usize), cell: &TableCell) -> Option<Self> {
         let value = item(cell)?;
         let text = value.text.clone();
-        let read = after_equals(&text).and_then(Formula::read);
+        let ours = value.flags & OURS != 0;
+        let read = after_equals(&text)
+            .filter(|_| !ours)
+            .and_then(Formula::read);
         Some(Self {
             at,
-            formula: read.map(|formula| formula.autocad()),
+            formula: read.and_then(|formula| formula.autocad()),
             picture: picture_of(cell).unwrap_or_default().to_owned(),
             code: spoken(cell.text_value())
                 .map_or_else(|| MARK.to_owned(), |said| said.around(MARK)),
@@ -886,3 +946,7 @@ impl Document {
 #[cfg(test)]
 #[path = "table_formulas_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "table_functions_tests.rs"]
+mod function_tests;

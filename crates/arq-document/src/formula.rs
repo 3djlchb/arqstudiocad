@@ -2,7 +2,11 @@
 //! written, moved with the cells they name, and worked out. Nothing here
 //! knows of tables: who asks says what each cell holds.
 
+use std::cell::Cell;
 use std::fmt;
+
+use crate::formula_functions::{Args, Context, Function};
+use crate::formula_value::{Given, Look, Value, Wrong, added, text};
 
 /// The most letters a formula has.
 pub(crate) const MOST_LETTERS: usize = 8192;
@@ -134,26 +138,6 @@ impl CellFunction {
             .into_iter()
             .find(|f| f.name().eq_ignore_ascii_case(name))
     }
-
-    /// What it makes of `count` numbers that add up to `sum`.
-    fn of(self, count: usize, sum: f64) -> Value {
-        match self {
-            Self::Sum => Value::Number(sum),
-            Self::Average if count == 0 => Value::Error,
-            Self::Average => Value::Number(sum / count as f64),
-            Self::Count => Value::Number(count as f64),
-        }
-    }
-}
-
-/// What a cell holds for a formula, or a formula gives.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Value {
-    /// Nothing a formula counts: it is empty, or a text.
-    Nothing,
-    Number(f64),
-    /// It could not be worked out.
-    Error,
 }
 
 /// A part of a formula as it is written.
@@ -161,33 +145,53 @@ pub(crate) enum Value {
 enum Word {
     /// A number, as it was typed.
     Number(String),
+    /// What is between quotes.
+    Text(String),
+    Truth(bool),
     Cell(Place),
     Range(Place, Place),
     /// Cells that are gone.
     Lost,
-    Call(CellFunction),
-    /// `+ - * / ^ ( ) ,`
+    Call(&'static Function),
+    /// `+ - * / ^ ( ) , & = < > % { }`, and one letter for `<=`, `>=`, `<>`.
     Sign(char),
 }
 
-/// A step of working it out, on the values the ones before left.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Step {
-    Number(f64),
+/// The signs of two letters, each as one.
+const SIGNS: [(&str, char); 3] = [("<=", '\u{2264}'), (">=", '\u{2265}'), ("<>", '\u{2260}')];
+
+/// What a formula works out: a value, or what is made of others.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Node {
+    Value(Value),
     Cell(Place),
     Range(Place, Place),
     Lost,
-    Minus,
-    Sign(char),
-    /// With as many values as it says.
-    Call(CellFunction, usize),
+    /// A value of a function that is left out.
+    Missing,
+    /// Constant values, one after another.
+    Array(Vec<Value>),
+    Negate(Box<Node>),
+    /// In hundredths, as many times as it says.
+    Percent(Box<Node>, i32),
+    /// The first with each of the others, one after another.
+    Chain(Box<Node>, Vec<(char, Node)>),
+    Call(&'static Function, Vec<Node>),
 }
 
 /// A formula that can be worked out.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Formula {
     words: Vec<Word>,
-    steps: Vec<Step>,
+    root: Node,
+}
+
+/// What a formula gives.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Outcome {
+    pub(crate) value: Value,
+    /// Whether AutoCAD does not work it out, or not to the same.
+    pub(crate) ours: bool,
 }
 
 /// The formula in `text`, what comes after its `=`; None when it is no
@@ -198,11 +202,14 @@ pub(crate) fn after_equals(text: &str) -> Option<&str> {
 }
 
 impl Formula {
+    fn of(words: Vec<Word>) -> Option<Self> {
+        let root = Reader::root(&words)?;
+        Some(Self { words, root })
+    }
+
     /// Reads `text`, with no `=` before it.
     pub(crate) fn read(text: &str) -> Option<Self> {
-        let words = words(text)?;
-        let steps = Reader::steps(&words)?;
-        Some(Self { words, steps })
+        Self::of(words(text)?)
     }
 
     /// It with each cell and range where `cell` and `range` say; None is one
@@ -224,22 +231,22 @@ impl Formula {
             })
             .collect();
         // The words are as many and of the same kinds: they read alike.
-        let steps = Reader::steps(&words).unwrap_or_else(|| vec![Step::Lost]);
-        Self { words, steps }
+        let root = Reader::root(&words).unwrap_or(Node::Lost);
+        Self { words, root }
     }
 
     /// It with `function` in place of its own; None when it is more than one
     /// function of something.
     pub(crate) fn with_function(&self, function: CellFunction) -> Option<Self> {
         let mut words = self.words.clone();
-        let first = words.first_mut()?;
-        let alone = matches!(self.steps.last(), Some(Step::Call(..)));
-        if !matches!(first, Word::Call(_)) || !alone {
+        let Some(Word::Call(own)) = words.first() else {
+            return None;
+        };
+        if !matches!(self.root, Node::Call(..)) || !own.is_autocad() {
             return None;
         }
-        *first = Word::Call(function);
-        let steps = Reader::steps(&words)?;
-        Some(Self { words, steps })
+        words[0] = Word::Call(Function::read(function.name())?);
+        Self::of(words)
     }
 
     /// Whether it is one function of cells of its own `column` over its `row`
@@ -279,132 +286,295 @@ impl Formula {
         }
         words.push(Word::Sign(')'));
         // A function of nothing is none.
-        let steps = Reader::steps(&words)?;
-        Some(Self { words, steps })
+        Self::of(words)
     }
 
     /// The cells it needs, each with its row and column: a cell, or the first
     /// and the last of a range.
-    pub(crate) fn needs(&self) -> impl Iterator<Item = [usize; 4]> + '_ {
-        self.steps.iter().filter_map(|step| match step {
-            Step::Cell(at) => Some([at.row, at.column, at.row, at.column]),
-            Step::Range(from, to) => Some(corners(*from, *to)),
-            _ => None,
+    pub(crate) fn needs(&self) -> Vec<[usize; 4]> {
+        fn add(node: &Node, needs: &mut Vec<[usize; 4]>) {
+            match node {
+                Node::Cell(at) => needs.push([at.row, at.column, at.row, at.column]),
+                Node::Range(from, to) => needs.push(corners(*from, *to)),
+                Node::Negate(node) | Node::Percent(node, _) => add(node, needs),
+                Node::Chain(first, others) => {
+                    add(first, needs);
+                    others.iter().for_each(|(_, node)| add(node, needs));
+                }
+                Node::Call(function, nodes) if !function.asks_where() => {
+                    nodes.iter().for_each(|node| add(node, needs));
+                }
+                _ => {}
+            }
+        }
+        let mut needs = Vec::new();
+        add(&self.root, &mut needs);
+        needs
+    }
+
+    /// Whether it numbers its cell among those of its column.
+    pub(crate) fn is_numbered(&self) -> bool {
+        let serial =
+            |word: &Word| matches!(word, Word::Call(function) if function.name == "SERIAL");
+        self.words.iter().any(serial)
+    }
+
+    /// Whether AutoCAD can read it.
+    fn is_autocad(&self) -> bool {
+        self.words.iter().all(|word| match word {
+            Word::Text(_) | Word::Truth(_) => false,
+            Word::Call(function) => function.is_autocad(),
+            Word::Sign(sign) => matches!(sign, '+' | '-' | '*' | '/' | '^' | '(' | ')' | ','),
+            Word::Number(_) | Word::Cell(_) | Word::Range(..) | Word::Lost => true,
         })
     }
 
     /// It as it is kept and shown, with no `=`.
     pub(crate) fn text(&self) -> String {
-        self.written(|function| function.name().to_uppercase())
+        self.written(|function| function.name)
     }
 
-    /// It as AutoCAD writes it.
-    pub(crate) fn autocad(&self) -> String {
-        self.written(|function| function.name().to_owned())
-    }
-
-    fn written(&self, call: impl Fn(CellFunction) -> String) -> String {
-        self.words
-            .iter()
-            .map(|word| match word {
-                Word::Number(text) => text.clone(),
-                Word::Cell(place) => place.to_string(),
-                Word::Range(from, to) => format!("{from}:{to}"),
-                Word::Lost => LOST.to_owned(),
-                Word::Call(function) => call(*function),
-                Word::Sign(sign) => sign.to_string(),
+    /// It as AutoCAD writes it; None for one it cannot read.
+    pub(crate) fn autocad(&self) -> Option<String> {
+        self.is_autocad().then(|| {
+            self.written(|function| {
+                CellFunction::read(function.name).map_or("", CellFunction::name)
             })
-            .collect()
+        })
     }
 
-    /// What it gives, each cell holding what `holds` says of its row and
-    /// column. An error in any cell it names is its own.
-    pub(crate) fn value(&self, holds: impl Fn(usize, usize) -> Value) -> Value {
-        /// A value a step left: alone, or how many numbers there are in some
-        /// cells and what they add up to.
-        #[derive(Clone, Copy)]
-        enum Left {
-            One(f64),
-            /// A cell alone: its number, if it has one.
-            Cell(Option<f64>),
-            Many(usize, f64),
-        }
-        let mut left: Vec<Left> = Vec::new();
-        for step in &self.steps {
-            let new = match *step {
-                Step::Number(number) => Left::One(number),
-                Step::Cell(at) => match holds(at.row, at.column) {
-                    Value::Number(number) => Left::Cell(Some(number)),
-                    Value::Nothing => Left::Cell(None),
-                    Value::Error => return Value::Error,
+    fn written(&self, call: impl Fn(&'static Function) -> &'static str) -> String {
+        let mut written = String::new();
+        for word in &self.words {
+            match word {
+                Word::Number(text) => written.push_str(text),
+                Word::Text(text) => {
+                    written.push_str(&format!("\"{}\"", text.replace('"', "\"\"")));
+                }
+                Word::Truth(truth) => written.push_str(if *truth { "TRUE" } else { "FALSE" }),
+                Word::Cell(place) => written.push_str(&place.to_string()),
+                Word::Range(from, to) => written.push_str(&format!("{from}:{to}")),
+                Word::Lost => written.push_str(LOST),
+                Word::Call(function) => written.push_str(call(function)),
+                Word::Sign(sign) => match SIGNS.iter().find(|(_, one)| one == sign) {
+                    Some((two, _)) => written.push_str(two),
+                    None => written.push(*sign),
                 },
-                Step::Range(from, to) => {
-                    let [top, first, bottom, last] = corners(from, to);
-                    let (mut count, mut sum) = (0, 0.0);
-                    for row in top..=bottom {
-                        for column in first..=last {
-                            match holds(row, column) {
-                                Value::Number(number) => (count, sum) = (count + 1, sum + number),
-                                Value::Nothing => {}
-                                Value::Error => return Value::Error,
-                            }
-                        }
-                    }
-                    Left::Many(count, sum)
-                }
-                Step::Lost => return Value::Error,
-                Step::Call(function, values) => {
-                    let (mut count, mut sum) = (0, 0.0);
-                    for value in left.split_off(left.len() - values) {
-                        let (more, add) = match value {
-                            Left::One(number) | Left::Cell(Some(number)) => (1, number),
-                            Left::Cell(None) => (0, 0.0),
-                            Left::Many(count, sum) => (count, sum),
-                        };
-                        (count, sum) = (count + more, sum + add);
-                    }
-                    match function.of(count, sum) {
-                        Value::Number(number) => Left::One(number),
-                        _ => return Value::Error,
-                    }
-                }
-                Step::Minus | Step::Sign(_) => {
-                    let mut number = || match left.pop() {
-                        Some(Left::One(number) | Left::Cell(Some(number))) => Some(number),
-                        _ => None,
-                    };
-                    let Some(b) = number() else {
-                        return Value::Error;
-                    };
-                    let Step::Sign(sign) = step else {
-                        left.push(Left::One(-b));
-                        continue;
-                    };
-                    let Some(a) = number() else {
-                        return Value::Error;
-                    };
-                    Left::One(match sign {
-                        '+' => a + b,
-                        '-' => a - b,
-                        '*' => a * b,
-                        '/' => a / b,
-                        _ => a.powf(b),
-                    })
-                }
-            };
-            left.push(new);
-        }
-        match left.as_slice() {
-            [Left::One(number) | Left::Cell(Some(number))] if number.is_finite() => {
-                Value::Number(*number)
             }
-            _ => Value::Error,
+        }
+        written
+    }
+
+    /// What it gives. An error in any cell it names is its own, but for the
+    /// functions that ask for it. One AutoCAD can read is worked out as it
+    /// does, or as Excel when it names dates, percentages or texts, which
+    /// AutoCAD does not know.
+    pub(crate) fn outcome(&self, context: &Context<'_>) -> Outcome {
+        let ours = |ours: bool, value: Result<Value, Wrong>| Outcome {
+            value: match value {
+                Ok(Value::Nothing) => Value::from(0.0),
+                Ok(value) => value,
+                Err(Wrong) => Value::Error,
+            },
+            ours,
+        };
+        if !self.is_autocad() {
+            return ours(true, self.root.give(context));
+        }
+        let odd = Cell::new(false);
+        let left = self.root.plain(context, &odd);
+        let number = left.and_then(|left| left.one(&odd));
+        let number = number.and_then(sound).map(Value::from);
+        if odd.get()
+            && let Ok(value) = self.root.give(context)
+            && number != Ok(value.clone())
+        {
+            return ours(true, Ok(value));
+        }
+        ours(false, number)
+    }
+}
+
+/// `number`, if it is one; never a zero with a sign.
+fn sound(number: f64) -> Result<f64, Wrong> {
+    number.is_finite().then_some(number + 0.0).ok_or(Wrong)
+}
+
+fn powered(a: f64, b: f64) -> Result<f64, Wrong> {
+    // As Excel's.
+    if a == 0.0 && b == 0.0 {
+        return Err(Wrong);
+    }
+    Ok(a.powf(b))
+}
+
+/// What a part of a formula gives AutoCAD.
+#[derive(Clone, Copy)]
+enum Left {
+    One(f64),
+    /// A cell alone: its number, if it has one.
+    Cell(Option<f64>),
+    /// A cell with a text.
+    Text,
+    /// How many numbers there are in some cells and what they add up to.
+    Many(usize, f64),
+}
+
+impl Left {
+    /// It where one number goes.
+    fn one(self, odd: &Cell<bool>) -> Result<f64, Wrong> {
+        match self {
+            Self::One(number) | Self::Cell(Some(number)) => Ok(number),
+            Self::Text => {
+                odd.set(true);
+                Err(Wrong)
+            }
+            Self::Cell(None) | Self::Many(..) => Err(Wrong),
         }
     }
 }
 
+impl Node {
+    /// What it gives, as Excel works it out.
+    pub(crate) fn give(&self, context: &Context<'_>) -> Given {
+        let value = match self {
+            Self::Value(value) => value.clone(),
+            Self::Cell(at) => context.cell(at.row, at.column),
+            Self::Range(..) | Self::Lost | Self::Array(_) => return Err(Wrong),
+            Self::Missing => Value::Nothing,
+            Self::Negate(node) => {
+                let (number, look) = node.give(context)?.with_look()?;
+                Value::Number(-number, look)
+            }
+            Self::Percent(node, times) => {
+                let number = node.give(context)?.number()?;
+                Value::Number(number / 100_f64.powi(*times), Look::Percent)
+            }
+            Self::Chain(first, others) => {
+                let mut value = first.give(context)?;
+                for (sign, node) in others {
+                    value = joined(value, *sign, node.give(context)?, context)?;
+                }
+                value
+            }
+            Self::Call(function, nodes) => (function.run)(&Args { nodes, context })?,
+        };
+        match value {
+            Value::Error => Err(Wrong),
+            Value::Number(number, look) => Ok(Value::Number(sound(number)?, look)),
+            value => Ok(value),
+        }
+    }
+
+    /// What it gives, as AutoCAD works it out; `odd` once it finds what
+    /// AutoCAD does not know.
+    fn plain(&self, context: &Context<'_>, odd: &Cell<bool>) -> Result<Left, Wrong> {
+        let known = |look: Look| {
+            if look != Look::Plain {
+                odd.set(true);
+            }
+        };
+        Ok(match self {
+            Self::Value(value) => Left::One(value.number()?),
+            Self::Cell(at) => match context.cell(at.row, at.column) {
+                Value::Number(number, look) => {
+                    known(look);
+                    Left::Cell(Some(number))
+                }
+                Value::Nothing => Left::Cell(None),
+                Value::Text(_) | Value::Truth(_) => Left::Text,
+                Value::Error => return Err(Wrong),
+            },
+            Self::Range(from, to) => {
+                let [top, first, bottom, last] = corners(*from, *to);
+                let (mut count, mut sum) = (0, 0.0);
+                for row in top..=bottom {
+                    for column in first..=last {
+                        match context.cell(row, column) {
+                            Value::Number(number, look) => {
+                                known(look);
+                                (count, sum) = (count + 1, sum + number);
+                            }
+                            Value::Error => return Err(Wrong),
+                            _ => {}
+                        }
+                    }
+                }
+                Left::Many(count, sum)
+            }
+            Self::Negate(node) => Left::One(-node.plain(context, odd)?.one(odd)?),
+            Self::Chain(first, others) => {
+                // All of them, for `odd` to know.
+                let one = |node: &Self| node.plain(context, odd)?.one(odd);
+                let first = one(first);
+                let others: Vec<_> = others
+                    .iter()
+                    .map(|(sign, node)| (sign, one(node)))
+                    .collect();
+                let mut number = first?;
+                for (sign, other) in others {
+                    let other = other?;
+                    number = match sign {
+                        '+' => added(number, other),
+                        '-' => added(number, -other),
+                        '*' => number * other,
+                        '/' => number / other,
+                        _ => number.powf(other),
+                    };
+                }
+                Left::One(number)
+            }
+            Self::Call(function, nodes) => {
+                let (mut count, mut sum) = (0, 0.0);
+                for node in nodes {
+                    let (more, add) = match node.plain(context, odd)? {
+                        Left::One(number) | Left::Cell(Some(number)) => (1, number),
+                        Left::Cell(None) | Left::Text => (0, 0.0),
+                        Left::Many(count, sum) => (count, sum),
+                    };
+                    (count, sum) = (count + more, sum + add);
+                }
+                Left::One(match CellFunction::read(function.name).ok_or(Wrong)? {
+                    CellFunction::Sum => sum,
+                    CellFunction::Average => sum / count as f64,
+                    CellFunction::Count => count as f64,
+                })
+            }
+            _ => return Err(Wrong),
+        })
+    }
+}
+
+/// What `sign` makes of `a` and `b`.
+fn joined(a: Value, sign: char, b: Value, context: &Context<'_>) -> Given {
+    if sign == '&' {
+        let says = context.says;
+        return text(says.written(&a)? + &says.written(&b)?);
+    }
+    if !matches!(sign, '+' | '-' | '*' | '/' | '^') {
+        let order = a.against(&b)?;
+        return Ok(Value::Truth(match sign {
+            '=' => order.is_eq(),
+            '<' => order.is_lt(),
+            '>' => order.is_gt(),
+            '\u{2264}' => order.is_le(),
+            '\u{2265}' => order.is_ge(),
+            _ => order.is_ne(),
+        }));
+    }
+    let ((a, a_look), (b, b_look)) = (a.with_look()?, b.with_look()?);
+    let (number, look) = match sign {
+        '+' => (added(a, b), a_look.added(b_look, false)),
+        '-' => (added(a, -b), a_look.added(b_look, true)),
+        '*' => (a * b, a_look.times(b_look, false)),
+        '/' => (a / b, a_look.times(b_look, true)),
+        _ => (powered(a, b)?, Look::Plain),
+    };
+    Ok(Value::Number(sound(number)?, look))
+}
+
 /// The first row and column and the last ones of a range.
-fn corners(a: Place, b: Place) -> [usize; 4] {
+pub(crate) fn corners(a: Place, b: Place) -> [usize; 4] {
     [
         a.row.min(b.row),
         a.column.min(b.column),
@@ -427,12 +597,21 @@ fn words(text: &str) -> Option<Vec<Word>> {
             number.parse::<f64>().ok().filter(|n| n.is_finite())?;
             words.push(Word::Number(number.to_owned()));
             end
+        } else if first == '"' {
+            let (text, end) = quoted(rest)?;
+            words.push(Word::Text(text));
+            end
         } else if first.is_ascii_alphabetic() || first == '$' {
+            let of_name = |c: char| c.is_ascii_alphanumeric() || c == '.';
             let of_word = |c: char| c.is_ascii_alphanumeric() || c == '$';
-            let end = rest.find(|c| !of_word(c)).unwrap_or(rest.len());
+            let end_of = |of: &dyn Fn(char) -> bool| rest.find(|c| !of(c)).unwrap_or(rest.len());
+            let (name, end) = (end_of(&of_name), end_of(&of_word));
             let (word, after) = rest.split_at(end);
-            if after.trim_start().starts_with('(') {
-                words.push(Word::Call(CellFunction::read(word)?));
+            if rest[name..].trim_start().starts_with('(') {
+                words.push(Word::Call(Function::read(&rest[..name])?));
+                name
+            } else if word.eq_ignore_ascii_case("TRUE") || word.eq_ignore_ascii_case("FALSE") {
+                words.push(Word::Truth(word.eq_ignore_ascii_case("TRUE")));
                 end
             } else {
                 let from = Place::read(word)?;
@@ -449,9 +628,13 @@ fn words(text: &str) -> Option<Vec<Word>> {
         } else if rest.starts_with(LOST) {
             words.push(Word::Lost);
             LOST.len()
+        } else if let Some((two, sign)) = SIGNS.iter().find(|(two, _)| rest.starts_with(two)) {
+            words.push(Word::Sign(*sign));
+            two.len()
         } else {
             words.push(Word::Sign(match first {
                 '+' | '-' | '*' | '/' | '^' | '(' | ')' | ',' => first,
+                '&' | '=' | '<' | '>' | '%' | '{' | '}' => first,
                 // As where the comma is the decimals'.
                 ';' => ',',
                 '\u{2212}' => '-',
@@ -462,6 +645,24 @@ fn words(text: &str) -> Option<Vec<Word>> {
         rest = rest[taken..].trim_start();
     }
     Some(words)
+}
+
+/// The text between quotes at the start of `text`, two of them being one of
+/// its own, and where it ends. It goes on one line, as a file keeps it.
+fn quoted(text: &str) -> Option<(String, usize)> {
+    let mut said = String::new();
+    let mut at = 1;
+    loop {
+        let end = at + text[at..].find('"')?;
+        said.push_str(&text[at..end]);
+        at = end + 1;
+        if !text[at..].starts_with('"') {
+            break;
+        }
+        said.push('"');
+        at += 1;
+    }
+    (!said.contains(char::is_control)).then_some((said, at))
 }
 
 /// Where the number at the start of `text` ends.
@@ -486,99 +687,162 @@ fn number_end(text: &str) -> usize {
     end
 }
 
-/// Puts the words of a formula in the order they are worked out, as AutoCAD
-/// and spreadsheets do: `^` first, then `*` and `/`, then `+` and `-`, each
-/// from the left, and a minus sign before any of them.
+/// Reads the words of a formula as spreadsheets do: `^` first, then `*` and
+/// `/`, `+` and `-`, `&` and the comparisons, each from the left; a minus sign
+/// goes before any of them, and `%` before it.
 struct Reader<'a> {
     words: &'a [Word],
     at: usize,
     depth: usize,
-    steps: Vec<Step>,
 }
 
 impl<'a> Reader<'a> {
-    fn steps(words: &'a [Word]) -> Option<Vec<Step>> {
+    fn root(words: &'a [Word]) -> Option<Node> {
         let mut reader = Self {
             words,
             at: 0,
             depth: 0,
-            steps: Vec::new(),
         };
-        reader.signs(0)?;
-        (reader.at == words.len()).then_some(reader.steps)
+        let root = reader.signs(0)?;
+        (reader.at == words.len()).then_some(root)
+    }
+
+    fn is(&self, sign: char) -> bool {
+        self.words.get(self.at) == Some(&Word::Sign(sign))
     }
 
     fn takes(&mut self, sign: char) -> bool {
-        let there = self.words.get(self.at) == Some(&Word::Sign(sign));
+        let there = self.is(sign);
         self.at += usize::from(there);
         there
     }
 
-    fn signs(&mut self, level: usize) -> Option<()> {
-        const LEVELS: [&[char]; 3] = [&['+', '-'], &['*', '/'], &['^']];
+    fn signs(&mut self, level: usize) -> Option<Node> {
+        const LEVELS: [&[char]; 5] = [
+            &['=', '<', '>', '\u{2264}', '\u{2265}', '\u{2260}'],
+            &['&'],
+            &['+', '-'],
+            &['*', '/'],
+            &['^'],
+        ];
         let Some(signs) = LEVELS.get(level) else {
             return self.one();
         };
-        self.signs(level + 1)?;
+        let first = self.signs(level + 1)?;
+        let mut others = Vec::new();
         while let Some(Word::Sign(sign)) = self.words.get(self.at) {
             if !signs.contains(sign) {
                 break;
             }
             self.at += 1;
-            self.signs(level + 1)?;
-            self.steps.push(Step::Sign(*sign));
+            others.push((*sign, self.signs(level + 1)?));
         }
-        Some(())
+        Some(if others.is_empty() {
+            first
+        } else {
+            Node::Chain(Box::new(first), others)
+        })
     }
 
-    fn one(&mut self) -> Option<()> {
+    /// Whether there is an odd number of minus signs here.
+    fn minus(&mut self) -> bool {
         let mut minus = false;
         loop {
             if self.takes('-') {
                 minus = !minus;
             } else if !self.takes('+') {
+                return minus;
+            }
+        }
+    }
+
+    fn one(&mut self) -> Option<Node> {
+        let minus = self.minus();
+        let word = self.words.get(self.at)?;
+        self.at += 1;
+        let mut node = match word {
+            Word::Cell(place) => Node::Cell(*place),
+            Word::Range(from, to) => Node::Range(*from, *to),
+            Word::Lost => Node::Lost,
+            Word::Sign('(') => {
+                let node = self.inside()?;
+                self.takes(')').then_some(node)?
+            }
+            Word::Sign('{') => self.array()?,
+            Word::Sign(_) => return None,
+            Word::Call(function) => self.call(function)?,
+            constant => Node::Value(value(constant)?),
+        };
+        let mut hundredths = 0;
+        while self.takes('%') {
+            hundredths += 1;
+        }
+        if hundredths > 0 {
+            node = Node::Percent(Box::new(node), hundredths);
+        }
+        Some(if minus {
+            Node::Negate(Box::new(node))
+        } else {
+            node
+        })
+    }
+
+    /// The values of `function`, those left out included.
+    fn call(&mut self, function: &'static Function) -> Option<Node> {
+        self.takes('(').then_some(())?;
+        let mut nodes = Vec::new();
+        if !self.is(')') {
+            loop {
+                let left_out = self.is(',') || self.is(')');
+                nodes.push(if left_out && !function.is_autocad() {
+                    Node::Missing
+                } else {
+                    self.inside()?
+                });
+                if !self.takes(',') {
+                    break;
+                }
+            }
+        }
+        let whole = self.takes(')') && function.takes(nodes.len());
+        whole.then_some(Node::Call(function, nodes))
+    }
+
+    /// The constants between braces, its first one taken.
+    fn array(&mut self) -> Option<Node> {
+        let mut values = Vec::new();
+        loop {
+            let minus = self.minus();
+            let mut constant = value(self.words.get(self.at)?)?;
+            self.at += 1;
+            if minus {
+                constant = Value::from(-constant.number().ok()?);
+            }
+            values.push(constant);
+            if !self.takes(',') {
                 break;
             }
         }
-        let word = self.words.get(self.at)?;
-        self.at += 1;
-        match word {
-            Word::Number(text) => self.steps.push(Step::Number(text.parse().ok()?)),
-            Word::Cell(place) => self.steps.push(Step::Cell(*place)),
-            Word::Range(from, to) => self.steps.push(Step::Range(*from, *to)),
-            Word::Lost => self.steps.push(Step::Lost),
-            Word::Sign('(') => {
-                self.inside()?;
-                self.takes(')').then_some(())?;
-            }
-            Word::Call(function) => {
-                self.takes('(').then_some(())?;
-                let mut values = 0;
-                loop {
-                    self.inside()?;
-                    values += 1;
-                    if !self.takes(',') {
-                        break;
-                    }
-                }
-                self.takes(')').then_some(())?;
-                self.steps.push(Step::Call(*function, values));
-            }
-            Word::Sign(_) => return None,
-        }
-        if minus {
-            self.steps.push(Step::Minus);
-        }
-        Some(())
+        self.takes('}').then_some(Node::Array(values))
     }
 
     /// What is inside parentheses, not too many deep.
-    fn inside(&mut self) -> Option<()> {
+    fn inside(&mut self) -> Option<Node> {
         self.depth += 1;
         (self.depth <= DEEPEST).then_some(())?;
-        self.signs(0)?;
+        let node = self.signs(0)?;
         self.depth -= 1;
-        Some(())
+        Some(node)
+    }
+}
+
+/// The constant `word` is, if it is one.
+fn value(word: &Word) -> Option<Value> {
+    match word {
+        Word::Number(text) => Some(Value::from(text.parse::<f64>().ok()?)),
+        Word::Text(text) => Some(Value::Text(text.as_str().into())),
+        Word::Truth(truth) => Some(Value::Truth(*truth)),
+        _ => None,
     }
 }
 

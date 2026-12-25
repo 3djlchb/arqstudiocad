@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use arq_document::ChangeSet;
-use arq_document::{Document, FileFormat, Thumbnail};
+use arq_document::{Calculation, Document, FileFormat, Thumbnail};
 
 use crate::error::{CadError, CadResult};
 use crate::history::{CadDocument, Snapshot};
@@ -40,6 +40,8 @@ struct Store {
     /// Open documents, in opening order (ids only grow).
     documents: BTreeMap<DocumentId, Shared>,
     last_id: DocumentId,
+    /// How the formulas of all of them say what is true, and what time it is.
+    calculation: Calculation,
 }
 
 /// The open documents of one application.
@@ -52,6 +54,23 @@ impl CadApplication {
     /// An application with no documents open.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Makes the formulas of every document, open now or later, say what is
+    /// true and what time it is as the user does. What they gave before stays
+    /// until their table is worked out again.
+    pub fn set_calculation(&self, calculation: &Calculation) {
+        let open: Vec<Shared> = {
+            let mut store = self.store();
+            store.calculation = calculation.clone();
+            store.documents.values().cloned().collect()
+        };
+        for document in open {
+            // One unusable after an internal error works nothing out.
+            if let Ok(mut document) = document.lock() {
+                document.cad.set_calculation(calculation.clone());
+            }
+        }
     }
 
     /// Creates an empty drawing called `name` (the title until it is saved).
@@ -279,8 +298,9 @@ impl CadApplication {
         Ok(lock(id, &self.shared(id)?)?.cad.snapshot())
     }
 
-    fn insert(&self, open: OpenDocument) -> DocumentId {
+    fn insert(&self, mut open: OpenDocument) -> DocumentId {
         let mut store = self.store();
+        open.cad.set_calculation(store.calculation.clone());
         store.last_id += 1;
         let id = store.last_id;
         store.documents.insert(id, Arc::new(Mutex::new(open)));

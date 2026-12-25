@@ -194,6 +194,7 @@ def test_the_public_module_exports_every_native_class() -> None:
         "probe_gpu_adapter",
         "probe_gpu_backend",
         "set_writer",
+        "table_functions",
         "text_strokes",
         "tiled_pattern_line",
     }

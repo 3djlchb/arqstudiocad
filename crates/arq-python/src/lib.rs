@@ -43,6 +43,13 @@ fn set_writer(name: &str, version: &str) {
     arq_core::set_writer(name, version);
 }
 
+/// The functions of a table's formulas, by their names in English: the fewest
+/// values each takes, and the most, None for any number of them.
+#[pyfunction]
+fn table_functions() -> Vec<(&'static str, usize, Option<usize>)> {
+    arq_core::table_functions().collect()
+}
+
 /// `text` in the built-in font, as segments `((x0, y0), (x1, y1))` whose
 /// capital letters are 1 high, starting at the origin on the baseline:
 /// what draws a complex linetype's text.
@@ -55,6 +62,7 @@ fn text_strokes(text: &str) -> Vec<((f64, f64), (f64, f64))> {
 fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", arq_core::version())?;
     m.add_function(wrap_pyfunction!(set_writer, m)?)?;
+    m.add_function(wrap_pyfunction!(table_functions, m)?)?;
     m.add_function(wrap_pyfunction!(text_strokes, m)?)?;
     errors::register(m)?;
     gpu::register(m)?;

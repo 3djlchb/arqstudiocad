@@ -17,6 +17,7 @@ use crate::cell_text::{
 use crate::document::Document;
 use crate::entity::EntityId;
 use crate::error::DocumentResult;
+use crate::formula_value::dated;
 use crate::table_block::{look, quarters, shows_block};
 use crate::table_cells::{CellHold, cell_hold, write_cell};
 use crate::table_edit::{
@@ -696,7 +697,7 @@ pub(crate) fn paint(
     agree(table, &given);
 }
 
-/// What a cell is sorted by: numbers go before texts.
+/// What a cell is sorted by: numbers, dates among them, go before texts.
 #[derive(PartialEq, PartialOrd)]
 enum Key {
     Number(f64),
@@ -705,7 +706,7 @@ enum Key {
 
 /// The number `cell` holds, its formula gives or its text writes.
 pub(crate) fn value(cell: &TableCell) -> Option<f64> {
-    number_in(cell).or_else(|| NumberFormat::default().number(&typed(cell)?))
+    number_in(cell).or_else(|| NumberFormat::default().number(&held_text(cell)?))
 }
 
 fn key(cell: &TableCell) -> Option<Key> {
@@ -713,7 +714,8 @@ fn key(cell: &TableCell) -> Option<Key> {
     if text.trim().is_empty() {
         return None;
     }
-    Some(value(cell).map_or_else(|| Key::Text(natural(&text), text), Key::Number))
+    let number = value(cell).or_else(|| dated(text.trim()).map(|(number, _)| number));
+    Some(number.map_or_else(|| Key::Text(natural(&text), text), Key::Number))
 }
 
 /// The rows of `table` that sorting from `first` to `last` moves: those, or
