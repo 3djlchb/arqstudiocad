@@ -152,6 +152,7 @@ OF_ONE_COLOR = {
     *("table:bold", "table:italic", "table:text_color", "table:fill"),
     *("table:borders_all", "table:borders_none"),
     *("table:autosum", "table:sum", "table:average", "table:count"),
+    *("table:max", "table:min"),
 }
 
 

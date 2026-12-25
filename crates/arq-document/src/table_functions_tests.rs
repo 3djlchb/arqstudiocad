@@ -126,9 +126,9 @@ fn rows_number_themselves_again() {
             after: false,
         },
     );
-    assert_eq!(says(&doc, id)[2..], ["1 5 6", ". . .", "2 2 P-2"]);
+    assert_eq!(says(&doc, id)[2..], ["1 5 6", "2 . .", "3 2 P-3"]);
     edit(&mut doc, id, TableEdit::RemoveRows(2, 2));
-    assert_eq!(says(&doc, id)[2..], [". . .", "1 2 P-1"]);
+    assert_eq!(says(&doc, id)[2..], ["1 . .", "2 2 P-2"]);
     // It is no amount: what AutoSum adds up, and the sums of the status bar.
     assert_eq!(doc.table_numbers_beside(id, 3, 1).unwrap(), None);
     let sums = doc.table_sums(id, [3, 0, 3, 1]).unwrap();

@@ -1326,6 +1326,31 @@ fn formulas_of_the_user_follow_the_rows_and_the_amounts_of_the_blocks() {
 }
 
 #[test]
+fn its_own_rows_are_not_numbered_by_hand() {
+    let mut doc = drawing();
+    let mut config = budget();
+    config
+        .columns
+        .push(BlockColumn::new(BlockField::Text(1), "Mine", 5.0));
+    let id = add(&mut doc, config);
+    let number = |cells| TableEdit::Number {
+        cells,
+        heading: "No.".to_owned(),
+    };
+    let row = row_of(&doc, id, "Door-80");
+    let error = doc.edit_table(id, &number([row, 9, row, 9])).unwrap_err();
+    assert!(
+        error.to_string().contains("numbers its rows itself"),
+        "{error}"
+    );
+    // What comes from the blocks is left as it is.
+    let error = doc
+        .edit_table(id, &number([row, 3, row + 1, 3]))
+        .unwrap_err();
+    assert!(error.to_string().contains("no data rows"), "{error}");
+}
+
+#[test]
 fn its_total_is_put_in_and_taken_out_by_its_configuration() {
     let mut doc = drawing();
     let id = add(&mut doc, budget());

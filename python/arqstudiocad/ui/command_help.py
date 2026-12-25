@@ -284,6 +284,27 @@ def help_texts() -> dict[str, str]:
         "table:sum": tr("Adds up the numbers above, or those at the left."),
         "table:average": tr("Gives the average of the numbers above, or of those at the left."),
         "table:count": tr("Counts the numbers above, or those at the left."),
+        "table:max": tr("Gives the greatest of the numbers above, or of those at the left."),
+        "table:min": tr("Gives the least of the numbers above, or of those at the left."),
+        "table:number_rows": tr(
+            "Numbers the rows one after another, from this cell down or only those selected. "
+            "They follow the rows added, removed or sorted."
+        ),
+        "table:more_functions": tr("Opens the library with every function."),
+        "table:function": tr(
+            "Opens the library with every function, what each does and an example."
+        ),
+        "table:recent": tr("The functions you used last."),
+        "table:show_formulas": tr("Shows in the cells their formulas in place of their values."),
+        "table:financial": tr("Loans, investments, interest and depreciation."),
+        "table:logical": tr("Tests, and values that depend on them."),
+        "table:text": tr("Joins, cuts and changes texts, and writes numbers as text."),
+        "table:date": tr("Dates, times and working days."),
+        "table:lookup": tr("Finds values in the table and numbers its rows."),
+        "table:math": tr("Sums, rounding, powers and angles."),
+        "table:statistical": tr("Means, counts, and the greatest and the least."),
+        "table:engineering": tr("Changes units and number systems."),
+        "table:information": tr("Tells what a cell holds."),
         "table:top": tr("Moves the text to the top of the cells."),
         "table:middle": tr("Centers the text between the top and the bottom of the cells."),
         "table:bottom": tr("Moves the text to the bottom of the cells."),

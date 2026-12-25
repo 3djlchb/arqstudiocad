@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 from arqstudiocad.core import CadDocument
 from arqstudiocad.i18n import tr
 from arqstudiocad.ui.app_style import Dropdown
-from arqstudiocad.ui.cell_formulas import FUNCTIONS
+from arqstudiocad.ui.cell_formulas import FIELD_FUNCTIONS
 from arqstudiocad.ui.table_editor import column_name
 
 Function = Literal["sum", "average", "count"]
@@ -68,7 +68,8 @@ def proposed(document: CadDocument, table: int, column: int) -> Subtotals:
         columns = tuple(each for each, text in enumerate(texts) if text.startswith("="))
         by = next((i for i, text in enumerate(texts) if text and i not in columns), 0)
         name = texts[columns[0]][1:].split("(")[0].strip().upper()
-        function = dict(zip(FUNCTIONS, function_titles(), strict=True))[name]
+        # One given the greatest or the least by hand is not of the dialog's.
+        function = dict(zip(FIELD_FUNCTIONS, function_titles(), strict=True)).get(name, "sum")
         return Subtotals(by, function, columns, total=total is not None)
     texts_only = [each for each in range(count) if each not in numbers]
     by = column if column in texts_only or not texts_only else texts_only[0]

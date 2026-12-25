@@ -47,7 +47,7 @@ impl Function {
 
     /// Whether AutoCAD has it too.
     pub(crate) fn is_autocad(&self) -> bool {
-        CellFunction::read(self.name).is_some()
+        CellFunction::read(self.name).is_some_and(CellFunction::is_autocad)
     }
 
     /// Whether it asks where some cells are, and not what they hold.

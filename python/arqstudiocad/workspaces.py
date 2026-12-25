@@ -1031,10 +1031,40 @@ CAD = Discipline(
                 RibbonGroup(
                     "table_formulas",
                     lambda: tr("Formulas"),
-                    ("table:autosum",),
-                    large=frozenset({"table:autosum"}),
+                    (
+                        "table:function",
+                        "table:autosum",
+                        "table:recent",
+                        "table:show_formulas",
+                    ),
+                    large=frozenset({"table:function", "table:autosum"}),
                     dropdowns=(
-                        DropDown("table:autosum", ("table:sum", "table:average", "table:count")),
+                        DropDown(
+                            "table:autosum",
+                            (
+                                "table:sum",
+                                "table:average",
+                                "table:count",
+                                "table:max",
+                                "table:min",
+                                "table:number_rows",
+                                "table:more_functions",
+                            ),
+                            named=True,
+                            lines=frozenset({"table:number_rows", "table:more_functions"}),
+                        ),
+                    ),
+                    # The library at each of its groups.
+                    name_panel=(
+                        "table:financial",
+                        "table:logical",
+                        "table:text",
+                        "table:date",
+                        "table:lookup",
+                        "table:math",
+                        "table:statistical",
+                        "table:engineering",
+                        "table:information",
                     ),
                 ),
                 RibbonGroup(

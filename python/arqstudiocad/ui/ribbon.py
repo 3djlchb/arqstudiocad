@@ -669,7 +669,7 @@ class IconMenu(QMenu):
 
         def shown() -> None:
             name, icon = action.text().replace("&", ""), action.icon()
-            button.setText(NAMED_GAP + name if named else name)
+            button.setText(NAMED_GAP + name if named and not large else name)
             button.setAccessibleName(name)
             button.setIcon(icon)
             button.setEnabled(action.isEnabled())

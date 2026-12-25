@@ -787,6 +787,33 @@ With them come texts in quotes, `&`, comparisons and percentages.
   `ROUND` take the same as AutoCAD's. 2,000 `SUMIF` over 2,000 rows add
   0.2 seconds to each change.
 
+**Settled in delivery 7c2:**
+
+- **Insert Function** (Shift+F3) is a window of its own, over the drawing:
+  the nine groups, all the functions and the recent ones; a search by either
+  name or by what a function does, accents and capitals ignored; and, for the
+  one chosen, what it is for, what it asks for, an example and its result.
+- **The examples are worked out,** by the evaluator and over the same small
+  table for all, when they are shown. A test does it for every one of them,
+  in both languages, so none says what it does not give.
+- **Where a function goes:** where the cursor is, in place of what is
+  selected, in the cell or in the formula bar. After a value or a cell a `+`
+  goes first. A cell with no formula being written begins one, `=ROUND(`.
+- **Commas** are shown between the values, in both languages, as cells show
+  them; semicolons are read too.
+- **The hint** is in the status bar, at its left, and lasts as long as the
+  formula is written: what the function open at the cursor asks for and what
+  the current value is, or the functions that begin with the letters typed.
+- **Recent** keeps the last ten on this computer, those typed by hand too.
+- **Show Formulas** writes them over the cells of the table selected, in the
+  user's language. The drawing does not change, and nothing of it is saved.
+- **Max and Min** are formulas of ours: AutoCAD's fields have no such
+  functions, so AutoCAD and ProgeCAD show their results.
+- **Number Rows** puts `=SERIAL()` in each data row, from the cell selected
+  down, and *Serial* as heading where there was none. A column with something
+  else in it is refused. A row put beside a numbered one takes its number.
+  Totals and subtotals are not numbered.
+
 ### D8 — Excel and CSV
 
 - **In:** a table is made from a sheet, or a range of it, of an `.xlsx`,

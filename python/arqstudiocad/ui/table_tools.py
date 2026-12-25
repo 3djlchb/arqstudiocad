@@ -14,8 +14,15 @@ from itertools import islice
 from typing import Literal
 from uuid import uuid4
 
-from PySide6.QtCore import QEvent, QMimeData, QObject, Qt, Signal, Slot
-from PySide6.QtGui import QAction, QColor, QFocusEvent, QKeyEvent, QKeySequence, QWheelEvent
+from PySide6.QtCore import QEvent, QMimeData, QObject, QSettings, Qt, Signal, Slot
+from PySide6.QtGui import (
+    QAction,
+    QColor,
+    QFocusEvent,
+    QKeyEvent,
+    QKeySequence,
+    QWheelEvent,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
@@ -50,6 +57,7 @@ from arqstudiocad.ui.cell_lists import (
 from arqstudiocad.ui.command_icons import barred_table_icon, list_mark_icon, table_icon
 from arqstudiocad.ui.help_popup import explain
 from arqstudiocad.ui.number_format import format_number, parse_number
+from arqstudiocad.ui.recent_files_panel import ElidedLabel
 from arqstudiocad.ui.table_editor import (
     CellBox,
     CellEditor,
@@ -149,6 +157,22 @@ def tool_labels() -> dict[str, str]:
         "table:sum": tr("Sum"),
         "table:average": tr("Average"),
         "table:count": tr("Count Numbers"),
+        "table:max": tr("Maximum"),
+        "table:min": tr("Minimum"),
+        "table:number_rows": tr("Number Rows (1, 2, 3…)"),
+        "table:more_functions": tr("More Functions…"),
+        "table:function": tr("Insert Function"),
+        "table:recent": tr("Recent"),
+        "table:show_formulas": tr("Show Formulas"),
+        "table:financial": tr("Financial"),
+        "table:logical": tr("Logical"),
+        "table:text": tr("Text"),
+        "table:date": tr("Date and Time"),
+        "table:lookup": tr("Lookup and Reference"),
+        "table:math": tr("Math and Trigonometry"),
+        "table:statistical": tr("Statistical"),
+        "table:engineering": tr("Engineering"),
+        "table:information": tr("Information"),
         "table:group_order": tr("Group Order"),
         "table:close": tr("Close"),
     }
@@ -181,9 +205,24 @@ TOOL_KEYS = {
     "table:underline": "Ctrl+U",
     "table:fill_down": "Ctrl+D",
     "table:autosum": "Alt+=",
+    "table:function": "Shift+F3",
     "table:indent_less": "Alt+Shift+Left",
     "table:indent_more": "Alt+Shift+Right",
 }
+#: The groups of functions, each a tool that opens the library at it.
+FUNCTION_GROUPS = (
+    "financial",
+    "logical",
+    "text",
+    "date",
+    "lookup",
+    "math",
+    "statistical",
+    "engineering",
+    "information",
+)
+#: Where the functions used last are kept, by their English names.
+RECENT_FUNCTIONS_SETTING = "recent_functions"
 #: Tells the application's own cells in the clipboard, by the copy they are:
 #: other programs, and another window of the application, take their text.
 CELLS_TYPE = "application/x-table-cells"
@@ -221,6 +260,13 @@ def refusal(reason: str) -> str:
             "Rows with cells merged down cannot be sorted: unmerge them first."
         ),
         "no numbers to add up": tr("There are no numbers here to add up."),
+        "no data rows to number": tr("Select cells of the data rows."),
+        "to number says something": tr(
+            "That column already says something: choose an empty one, or insert a new one."
+        ),
+        "numbers its rows itself": tr(
+            "The Serial field of Configure Block Table numbers the rows of this table."
+        ),
         "no column was chosen": tr("Choose at least one column to add up."),
         "too many groups": tr("There are too many groups to add them all up."),
         "merged down cannot be grouped": tr(
@@ -281,9 +327,10 @@ class TableTools(QObject):
     _FLOWS = ("wrap", "justify", "stack", "flat", "turn_up", "turn_down", "shrink")
     _OVER: tuple[Literal["row", "column"], ...] = ("row", "column")
 
-    def __init__(self, parent: QWidget) -> None:
+    def __init__(self, parent: QWidget, settings: QSettings | None = None) -> None:
+        """``settings``: where the functions used last are kept."""
         super().__init__(parent)
-        self._window = parent
+        self._window, self._settings = parent, settings
         self._cells: TableCells | None = None
         self._edit: Editor = lambda change: None
         self._text_height: float | None = None
@@ -310,6 +357,7 @@ class TableTools(QObject):
             *(f"across_{over}" for over in self._OVER),
             "thousands",
             "total_row",
+            "show_formulas",
             "format_painter",
             "bullets",
             "numbering",
@@ -339,6 +387,14 @@ class TableTools(QObject):
             "sum": partial(self._total, "sum"),
             "average": partial(self._total, "average"),
             "count": partial(self._total, "count"),
+            "max": partial(self._total, "max"),
+            "min": partial(self._total, "min"),
+            "number_rows": self._number_rows,
+            "more_functions": self._function,
+            "function": self._function,
+            "recent": partial(self._function, "recent"),
+            "show_formulas": self._show_formulas,
+            **{name: partial(self._function, name) for name in FUNCTION_GROUPS},
             "row_above": partial(self._insert, "rows", False),
             "row_below": partial(self._insert, "rows", True),
             "column_left": partial(self._insert, "columns", False),
@@ -435,6 +491,7 @@ class TableTools(QObject):
         if self._cells is not None:
             self._cells.fill = self._fill
             self._cells.resize, self._cells.fit = self._resize, self._fit_side
+            self._cells.show_formulas(self.actions["table:show_formulas"].isChecked())
         held = self._cells.held() if self._cells is not None else None
         up, across = (None, None) if held is None else divmod(held.alignment - 1, 3)
         # The one that says where the text goes: these replace the sides.
@@ -1015,7 +1072,7 @@ class TableTools(QObject):
         source, target = (first, left, first, right), (first + 1, left, bottom, right)
         self._change(lambda d, table: d.fill_table_cells(table, source, target))
 
-    def _total(self, function: Literal["sum", "average", "count"]) -> None:
+    def _total(self, function: Literal["sum", "average", "count", "max", "min"]) -> None:
         """AutoSum (ADR 0069 D7): with a cell alone, opens it with the numbers
         over it, or at its left, proposed; with several, writes the totals.
         One that has such a formula already is given the function."""
@@ -1033,6 +1090,51 @@ class TableTools(QObject):
         proposed = cells.document.table_numbers_beside(table, *box[:2])
         name = function_names()[function.upper()]
         cells.propose(f"={name}(", proposed)
+
+    def _number_rows(self) -> None:
+        """Numbers the rows selected one after another, or those from the cell
+        down to the last."""
+        self.format(
+            lambda d, table, box: d.number_table_rows(table, box, tr("Serial")),
+        )
+
+    @property
+    def recent(self) -> list[str]:
+        """The functions used last, by their English names, the last one
+        first."""
+        from arqstudiocad.ui.function_library import FIRST_USED
+
+        saved = None if self._settings is None else self._settings.value(RECENT_FUNCTIONS_SETTING)
+        names = [name for name in str(saved or "").split(",") if name in function_names()]
+        return names or [*FIRST_USED]
+
+    def remember(self, names: Sequence[str]) -> None:
+        """Keeps the functions just used."""
+        if names and self._settings is not None:
+            from arqstudiocad.ui.function_library import used
+
+            self._settings.setValue(RECENT_FUNCTIONS_SETTING, ",".join(used(names, self.recent)))
+
+    def _function(self, group: str = "all") -> None:
+        """The library of functions, at one of its groups: the one chosen
+        goes in the formula being written, or begins one."""
+        cells = self._cells
+        if cells is None or cells.table is None or not cells.available():
+            return
+        # Its modules are read when it is first opened, not at start-up.
+        from arqstudiocad.ui import function_dialog
+        from arqstudiocad.ui.function_library import by_name
+
+        name = function_dialog.ask_function(cells.document, self.recent, group, self._window)
+        if name is None:
+            cells.back()
+            return
+        self.remember([name])
+        cells.put_function(function_names()[name], bool(by_name()[name].values))
+
+    def _show_formulas(self) -> None:
+        if self._cells is not None:
+            self._cells.show_formulas(self.actions["table:show_formulas"].isChecked())
 
     def _has_total(self) -> bool:
         cells = self._cells
@@ -1342,6 +1444,21 @@ class _BarField(CellEditor):
         return False
 
 
+class FormulaHint(ElidedLabel):
+    """The line of the status bar that helps while a formula is written."""
+
+    def __init__(self) -> None:
+        super().__init__("")
+        self.setObjectName("formula_hint")
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.hide()
+
+    def say(self, text: str) -> None:
+        self.setText(text)
+        self.setToolTip(text)
+        self.setVisible(bool(text))
+
+
 class FormulaBar(QFrame):
     """The selected cell's name and what it holds, to be written there too
     (ADR 0069 D5): what is written shows in the cell meanwhile. It shares the
@@ -1388,6 +1505,7 @@ class FormulaBar(QFrame):
         self._showing = False
         self.field.entered.connect(self._entered)
         self.field.textChanged.connect(self._typed)
+        self.field.cursorPositionChanged.connect(self._moved)
         self.field.finished.connect(self._finished)
         self.field.dropped.connect(self._dropped)
         self.drop_button.clicked.connect(self._dropped)
@@ -1450,6 +1568,11 @@ class FormulaBar(QFrame):
         text = self.field.toPlainText()
         if cells.editor.toPlainText() != text:
             cells.editor.setPlainText(text)
+
+    def _moved(self) -> None:
+        cells = self._tools.cells
+        if not self._showing and cells is not None and self.field.hasFocus():
+            cells.hint()
 
     def _finished(self, how: object) -> None:
         cells = self._tools.cells

@@ -7,8 +7,11 @@ import re
 
 from arqstudiocad.i18n import tr
 
-#: The functions AutoSum has, by the names a drawing keeps: AutoCAD's.
-FUNCTIONS = ("SUM", "AVERAGE", "COUNT")
+#: The functions AutoCAD has too, by the names a drawing keeps: a formula of
+#: these alone is a field, which it works out again.
+FIELD_FUNCTIONS = ("SUM", "AVERAGE", "COUNT")
+#: Those AutoSum has.
+FUNCTIONS = (*FIELD_FUNCTIONS, "MAX", "MIN")
 
 #: A text between quotes, one not closed yet included, or a name.
 _WORD = re.compile(r'"(?:[^"]|"")*"?|[^\W\d][\w.]*(\s*\()?')
@@ -155,6 +158,15 @@ def is_formula(text: str) -> bool:
     return text.lstrip().startswith("=")
 
 
+def functions_of(text: str) -> list[str]:
+    """The functions a formula, as a drawing keeps it, has, in its order."""
+    if not is_formula(text):
+        return []
+    known = function_names()
+    named = [found[0].removesuffix(found[1]).upper() for found in _WORD.finditer(text) if found[1]]
+    return [name for name in named if name in known]
+
+
 def is_total(text: str) -> bool:
     """Whether a formula, as a drawing keeps it, is one function of some
     cells and nothing else: AutoSum gives it another."""
@@ -204,6 +216,24 @@ def takes_cell(text: str, at: int) -> bool:
     return is_formula(before) and before[-1] in _BEFORE and not after[:1].isalnum()
 
 
+def takes_function(
+    text: str, start: int, end: int, name: str, asks: bool
+) -> tuple[str | None, int]:
+    """What puts function ``name`` in the formula ``text`` in place of what is
+    from ``start`` to ``end``, added to what is there when nothing asks for
+    it, and how far from its end what it is given goes; ``asks``: whether it
+    is given anything. None where no function goes: in a text, or before the
+    equals sign."""
+    before, after = text[:start], text[end:].strip()
+    if not is_formula(before) or before.count('"') % 2:
+        return None, 0
+    plus = "" if before.rstrip()[-1] in _BEFORE + "{" else "+"
+    if not asks:
+        return f"{plus}{name}()", 0
+    # The last parenthesis is closed as the cell is left.
+    return (f"{plus}{name}()", 1) if after else (f"{plus}{name}(", 0)
+
+
 def named_cells(text: str) -> list[tuple[int, int, int, int]]:
     """The cells a formula names, each its own box."""
     if not is_formula(text):
@@ -225,12 +255,15 @@ def _column(name: str) -> int:
 
 
 __all__ = [
+    "FIELD_FUNCTIONS",
     "FUNCTIONS",
     "function_names",
+    "functions_of",
     "in_english",
     "in_language",
     "is_formula",
     "is_total",
     "named_cells",
     "takes_cell",
+    "takes_function",
 ]

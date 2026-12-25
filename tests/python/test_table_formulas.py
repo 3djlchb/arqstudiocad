@@ -404,13 +404,20 @@ def test_several_rows_are_added_up_under_them(table: Editor) -> None:
 def test_autosum_has_its_group_its_list_and_its_key(table: Editor) -> None:
     groups = ribbon(table.window).tab_groups("table_editor")
     [group] = [group for group in groups if group.title.text() == "Formulas"]
-    [button] = group.buttons
-    assert button.objectName() == "ribbon_button_table_autosum"
+    [button] = [each for each in group.buttons if each.objectName().endswith("_autosum")]
     menu = button.menu()
     assert isinstance(menu, IconList)
     menu.aboutToShow.emit()
     texts = [each.text() for each in menu.findChildren(QToolButton)]
-    assert texts == ["Sum", "Average", "Count Numbers"]
+    assert texts == [
+        "Sum",
+        "Average",
+        "Count Numbers",
+        "Maximum",
+        "Minimum",
+        "Number Rows (1, 2, 3…)",
+        "More Functions…",
+    ]
     action = table.window.table_tools.actions["table:autosum"]
     assert action.shortcut().toString() == "Alt+="
     assert not action.isEnabled()
