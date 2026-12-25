@@ -13,15 +13,21 @@ used as test input only, never shipped): the same constraint drawing in
 seven DWG versions, whose old-layout objects the engine keeps undecoded
 (ADR 0017 D2, D5.4), into ``target/corpus/libredwg/``.
 
+A server that is busy or does not answer is asked again, waiting longer
+each time.
+
 Usage: ``uv run python tools/fetch_codec_samples.py``
 """
 
 from __future__ import annotations
 
 import hashlib
+import http.client
 import io
 import sys
 import tarfile
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -92,6 +98,11 @@ LIBREDWG_SAMPLES: dict[str, str] = {
 
 LIBREDWG_DESTINATION = DESTINATION.parent / "libredwg"
 
+#: Seconds before asking again, one try after another.
+WAITS = (5, 15, 30, 60)
+#: What a server answers when it may serve the same later.
+BUSY = {408, 429, 500, 502, 503, 504}
+
 
 def sha256(data: bytes) -> str:
     """Hex SHA-256 of ``data``."""
@@ -106,6 +117,24 @@ def present(destination: Path, samples: dict[str, str]) -> bool:
     )
 
 
+def download(url: str) -> bytes:
+    """What ``url`` holds. A busy server, or a connection that fails, is
+    asked again after each of `WAITS`; what it refuses for good, never."""
+    for wait in (*WAITS, None):
+        try:
+            with urllib.request.urlopen(url, timeout=120) as response:
+                data: bytes = response.read()
+            return data
+        # An HTTPError is an OSError too, as a connection's errors are.
+        except (OSError, http.client.IncompleteRead) as error:
+            refused = isinstance(error, urllib.error.HTTPError) and error.code not in BUSY
+            if refused or wait is None:
+                raise
+            print(f"{'waiting':>10}  {wait} s, {url}: {error}", file=sys.stderr, flush=True)
+            time.sleep(wait)
+    raise AssertionError("the last try returns or raises")
+
+
 def fetch_libredwg() -> int:
     """Download LibreDWG's regression drawings; the number that failed."""
     if present(LIBREDWG_DESTINATION, LIBREDWG_SAMPLES):
@@ -113,8 +142,7 @@ def fetch_libredwg() -> int:
         return 0
     failed = 0
     for path, expected in LIBREDWG_SAMPLES.items():
-        with urllib.request.urlopen(LIBREDWG_URL + path, timeout=120) as response:
-            data: bytes = response.read()
+        data = download(LIBREDWG_URL + path)
         if sha256(data) != expected:
             failed += 1
             print(f"{'FAILED':>10}  libredwg {path}: checksum mismatch", file=sys.stderr)
@@ -132,8 +160,7 @@ def main() -> int:
     if present(DESTINATION, SAMPLES):
         print(f"{len(SAMPLES)}/{len(SAMPLES)} samples already in {DESTINATION}")
         return 1 if failed_libredwg else 0
-    with urllib.request.urlopen(CRATE_URL, timeout=120) as response:
-        crate: bytes = response.read()
+    crate = download(CRATE_URL)
     if sha256(crate) != CRATE_SHA256:
         print(f"acadrust-{VERSION}.crate: checksum mismatch, refusing it", file=sys.stderr)
         return 1
