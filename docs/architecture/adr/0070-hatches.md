@@ -473,6 +473,46 @@ takes it back:
   machine: later, when the maintainer arranges it; no pull request waits for
   it.
 
+**Third part (2026-12-24): Properties and the palettes' tool.** From the
+mockup's alternative A, *only what is used* (maintainer, 2026-12-24).
+
+- **Properties has a Hatch section** when only hatches are selected, with
+  the rows their fill uses: a solid has no scale, lines have a spacing, a
+  gradient has its figure and its two colors. What differs among several says
+  *Varies*, and is of all once it is changed. Each change is one undo step.
+- **Pattern** and **Figure** are lists with pictures, the same patterns as
+  the ribbon's gallery; the last line of the list opens the Hatch Manager.
+- **Area** adds up the areas, at the drawing's units. Above 500 hatches it is
+  not worked out, so that selecting a whole plan does not wait.
+- **A hatch tool** keeps what it fills with, its angle, its colors, its
+  transparencies, its islands and its layer. It runs `HATCH` set so; the next
+  hatch by hand is as the last one by hand.
+  - Its scale is *Automatic* unless one is typed: the one that suits the
+    pattern in each drawing.
+  - Without a layer it goes to the current one. A layer that is not in the
+    drawing is told, and the current one is used.
+  - A pattern that is not one of ours is kept in the tool with its lines, so
+    the palette can be exported to another machine. One that is not found is
+    told, and nothing starts.
+- **+ Hatch** in Palette Settings offers every pattern, the standard colors,
+  the gradients and the user's own, with a search. A tool's properties are
+  only those its fill uses, as in Properties.
+- **A hatch dragged from the drawing** makes a tool that makes it again. While
+  something is dragged over a palette, its edge and the place it would take
+  are marked. The command line says which tool was added.
+- **On the palette** a tool shows a picture of its fill, and its name in two
+  lines at most. It stays pressed while it is being used.
+- **Enter in a field of Palette Settings** takes what was typed. Before, it
+  closed the window.
+- **Not there:** the hatch's own origin is not kept in a tool. A style or
+  layer of another drawing is not brought with it.
+- **Cost** on a cloud machine, not the reference one: the section takes 0.4 ms
+  for one hatch, 3 ms for 100 and 17 ms for 2,000; the list of patterns opens
+  in 19 ms the first time. Start-up reads no more modules than before, and
+  took no longer in seven starts of each. Not checked yet on a screen with a
+  real mouse, nor on the reference machine. It is measured there later, when
+  the maintainer arranges it; no pull request waits for it.
+
 1. **The patterns and the generator:** the `.pat` reader and writer, the
    bundled file, the generator in `arq-geometry`.
 2. **The manager** and its dialog to make patterns (D2), from the approved

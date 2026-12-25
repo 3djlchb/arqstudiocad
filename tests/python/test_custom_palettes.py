@@ -217,7 +217,6 @@ def test_tools_are_added_from_each_kind_and_shown_on_the_palette(
     assert door.group == "This drawing"
     page.choose_kind(TEXT)
     assert page.kind == TEXT and page.offers.topLevelItemCount() == 1
-    assert not page.kinds.isTabEnabled(2), "+ Hatch waits for hatches"
     for offer in (page.offered(TEXT)[0], line_offer, page.offered(SEPARATOR)[0], door):
         page.add_tool(offer.tool)
     palette = page.chosen_palette()
@@ -343,8 +342,7 @@ def test_tools_that_cannot_be_used_are_shown_greyed(qtbot: QtBot, tmp_path: Path
     )
     window = make(qtbot, tmp_path)
     hatch, camera = dock(window, 1).view.buttons
-    assert hatch is not None and not hatch.isEnabled()
-    assert hatch.toolTip() == "Hatch tools work once hatches exist."
+    assert hatch is not None and hatch.isEnabled(), "one written before hatches existed"
     assert camera is not None and not camera.isEnabled()
     assert "camera" in camera.toolTip()
     _dialog, page = customize(window)
@@ -773,8 +771,6 @@ def test_objects_that_make_no_tool_are_told(qtbot: QtBot, tmp_path: Path) -> Non
     assert tools_of(window, target.palette_id) == ()
     assert window.statusBar().currentMessage() == "Only objects of the drawing in use make tools."
 
-    hatch = SimpleNamespace(kind="HATCH", layer="0", color=CadColor.by_layer(), details=[])
-    assert window.custom_palettes.entity_tool(hatch, other) is None  # type: ignore[arg-type]
     xline = SimpleNamespace(kind="XLINE", layer="0", color=CadColor.by_layer(), details=[])
     assert window.runner.registry.find("XLINE") is None
     assert window.custom_palettes.entity_tool(xline, other) is None, "no XLINE here yet"  # type: ignore[arg-type]

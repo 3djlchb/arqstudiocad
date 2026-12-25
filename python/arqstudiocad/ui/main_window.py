@@ -269,7 +269,7 @@ _log = logging.getLogger(__name__)
 LANGUAGE_SETTING = "language"
 
 if TYPE_CHECKING:
-    from arqstudiocad.commands.hatch_editing import Clicked, HatchShown
+    from arqstudiocad.commands.hatch_editing import Clicked, HatchEditing, HatchShown
     from arqstudiocad.fill_library import FillLibrary
     from arqstudiocad.hatch_patterns import HatchPattern
     from arqstudiocad.hatch_settings import Filling
@@ -764,9 +764,12 @@ class MainWindow(QMainWindow):
         self.hatch_tools.leave = self._focus_drawing
         self.hatch_tools.ask = self._ask_hatch_click
         self.hatch_tools.finish = self._leave_hatches
-        self.hatch_tools.manage = self._manage_hatch_patterns
-        self.hatch_tools.patterns = self._offered_patterns
-        self.hatch_tools.library = self._fill_library
+        self.hatch_tools.manage = self.choose_filling
+        self.hatch_tools.patterns = self.offered_patterns
+        self.hatch_tools.library = self.fill_library
+        self.properties_panel.hatches = self._hatches_changed_by
+        self.properties_panel.patterns = self.offered_patterns
+        self.properties_panel.manage = self.choose_filling
         self.hatch_tools.refreshed.connect(self._show_filled)
         self.hatch_tools.refreshed.connect(self._show_hatch_totals)
         section(self.formula_bar, "ribbon")
@@ -2309,7 +2312,7 @@ class MainWindow(QMainWindow):
         self._own_patterns = self._own_patterns or pattern_library.PatternLibrary()
         return self._own_patterns
 
-    def _fill_library(self) -> "FillLibrary":
+    def fill_library(self) -> "FillLibrary":
         """The same for the user's colors and gradients."""
         from arqstudiocad import fill_library
 
@@ -2335,7 +2338,7 @@ class MainWindow(QMainWindow):
         from arqstudiocad.ui.hatch_manager import HatchManager
 
         file, fills_file = self._patterns_file, self._fills_file
-        own = self._fill_library()
+        own = self.fill_library()
         library = self._pattern_library()
 
         def keep(patterns: list[HatchPattern]) -> None:
@@ -2957,6 +2960,16 @@ class MainWindow(QMainWindow):
             tools.follow(None)
         self._show_ribbon_context()
 
+    def _hatches_changed_by(self, document: CadDocument, ids: tuple[int, ...]) -> "HatchEditing":
+        """The hatches ``ids`` for the Properties palette to change: those of
+        the Hatch Editor when it has them, which goes on showing them."""
+        from arqstudiocad.commands.hatch_editing import HatchEditing
+
+        now = self.hatch_tools.making
+        if now is not None and now.editing and (now.document, now.ids) == (document, ids):
+            return now
+        return HatchEditing(self.runner.context, document, ids, self._ready_for_hatches)
+
     def _ready_for_hatches(self) -> bool:
         """Ends the command that runs, for the Hatch Editor to change the
         drawing; but not its own."""
@@ -2997,7 +3010,7 @@ class MainWindow(QMainWindow):
         if isinstance(viewport, Viewport):
             viewport.setFocus()
 
-    def _offered_patterns(self) -> "list[tuple[str, HatchPattern]]":
+    def offered_patterns(self) -> "list[tuple[str, HatchPattern]]":
         """Every pattern a hatch can have, with its group: ours, the user's
         and those only the drawing has."""
         from arqstudiocad.hatch_patterns import bundled_patterns, drawing_patterns
@@ -3010,7 +3023,7 @@ class MainWindow(QMainWindow):
         drawn = [] if active is None else drawing_patterns(active)
         return found + [(DRAWN, p) for p, _uses in drawn if p.lines and p.name.upper() not in names]
 
-    def _manage_hatch_patterns(self) -> "Filling | None":
+    def choose_filling(self) -> "Filling | None":
         """The manager, over the hatch being made: what is chosen in it for
         this one. A pattern to be made from the drawing's objects is picked
         there, so it ends the hatch."""

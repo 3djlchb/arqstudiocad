@@ -109,7 +109,7 @@ are five kinds, as AutoCAD has them:
 |---|---|---|
 | **Command** | runs a command line, as AutoCAD's macro (`^C^C_LINE`: cancel, then run) | the command line, the layer and the color it sets first |
 | **Block** | inserts a block, through `INSERT` | the block and its source (the drawing or a template), scale, rotation, explode, layer |
-| **Hatch** | hatches with a pattern | pattern, scale, angle, layer; enabled when hatches exist (04.4) |
+| **Hatch** | hatches with a pattern, a color or a gradient, through `HATCH` | what it fills with, scale, angle, colors, transparency, layer |
 | **Text** | a heading between tools; does nothing | its text |
 | **Separator** | a line between tools; does nothing | none |
 
@@ -194,7 +194,8 @@ Three deliveries, each its own pull request:
      ribbon;
    - Export and Import.
 
-The Hatch tool is enabled with milestone 04.4 (Hatches).
+The Hatch tool came with milestone 04.4 (Hatches, 2026-12-24): how it is
+made, kept and used is in [ADR 0070](0070-hatches.md), delivery 5, third part.
 
 ### D10 — Delivery 1, as built (2026-12-14)
 
@@ -247,7 +248,7 @@ The Hatch tool is enabled with milestone 04.4 (Hatches).
     removes it.
   - The add list offers, by kind: the ribbon's commands, each once, by
     ribbon group; the blocks of the drawing and of the Blocks palette's
-    template; a heading; a separator. + Hatch is disabled until 04.4.
+    template; a heading; a separator. + Hatch was disabled until 04.4.
   - A note says that adding by dragging comes later.
 - **Tools** (`tool_palettes`, pure Python).
   - A command tool runs its macro as AutoCAD reads one: each `^C`
@@ -257,7 +258,7 @@ The Hatch tool is enabled with milestone 04.4 (Hatches).
     explode; only the point is asked. A block from a file is read from
     that file when it is not the template open.
   - A tool that cannot be used is shown greyed, with the reason as its
-    tip: a hatch tool, a tool of a kind this version does not know, a
+    tip: a tool of a kind this version does not know, a
     block whose file is not there. A block missing from the drawing is
     told when the tool is used, because the drawing changes under the
     palette.
@@ -336,7 +337,7 @@ before. The command line stays docked at the bottom.
     - another object makes a command tool with the command that draws it:
       `LINE`, `CIRCLE`, `PLINE` for a polyline, `DIMLINEAR` for a rotated
       dimension, and so on;
-    - an object with no such command here (a hatch, a solid, a radius
+    - an object with no such command here (a solid, a radius
       dimension before `DIMRADIUS`…) makes none. The status bar says how
       many and which kinds.
   - Only objects of the drawing in use make tools.

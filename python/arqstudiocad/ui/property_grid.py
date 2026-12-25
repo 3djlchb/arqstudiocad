@@ -5,8 +5,9 @@ Read-only for now; editors per value (color, layer, linetype…) come with
 selection in milestone 2.5.
 """
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from functools import partial
 from typing import cast
 
 from PySide6.QtCore import QModelIndex, QPersistentModelIndex, Qt, Signal
@@ -50,14 +51,23 @@ _LISTS = {
     "current_linetype": "linetype",
     "spline.point": "spline_point",
     "block_data.currency": "currency",
-    **{f"block_data.{field}": "block_value" for field in FIELDS},
+    **{f"block_data.{each}": "block_value" for each in FIELDS},
+    "hatch.pattern": "hatch_pattern",
+    "hatch.gradient": "hatch_gradient",
+    "hatch.first": "hatch_color",
+    "hatch.second": "hatch_color",
+    "hatch.background": "hatch_color",
 }
 
 
 def list_key(prop: str) -> str:
     """What the list of property ``prop`` keeps its settings by (ADR 0060
-    D5); all of a dimension's open alike, and all of a block's data."""
-    name = "dimension" if prop.startswith("dimension.") else _LISTS.get(prop, prop)
+    D5); all of a dimension's open alike, all of a block's data, and a
+    hatch's short ones."""
+    name = _LISTS.get(prop, prop)
+    for kind in ("dimension", "hatch"):
+        if name.startswith(f"{kind}."):
+            name = kind
     return f"properties.{name}"
 
 
@@ -88,6 +98,9 @@ class Property:
     typed: bool = False
     #: Edited in a window, opened by a double click (several lines of text).
     dialog: bool = False
+    #: All a long list has, asked when it opens: ``choices`` has only the
+    #: one it shows until then.
+    fuller: Callable[[], Sequence[Choice]] | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -108,7 +121,8 @@ def _shape(sections: Sequence[Section]) -> list[object]:
         shape.append((section.key, section.title))
         for row in section.rows:
             if isinstance(row, Property):
-                kind = (row.editable, row.accent, row.searchable, row.typed, row.dialog)
+                later = row.fuller is not None
+                kind = (row.editable, row.accent, row.searchable, row.typed, row.dialog, later)
                 shape.append((row.key, row.name, bool(row.choices), kind))
             else:
                 shape.append(row[0])
@@ -230,6 +244,17 @@ class PropertyGridDelegate(KeepColoursDelegate):
         painter.restore()
 
 
+class _Editor(Dropdown):
+    """A property's list, which may get its rows as it opens."""
+
+    opening: Callable[[], None] | None = None
+
+    def showPopup(self) -> None:  # noqa: N802 (Qt API)
+        if self.opening is not None:
+            self.opening()
+        super().showPopup()
+
+
 class PropertyGrid(QWidget):
     property_edited = Signal(str, object)
 
@@ -268,6 +293,8 @@ class PropertyGrid(QWidget):
         # What is shown, to change only the values while the rows are alike.
         self._shape: list[object] = []
         self._choices: dict[QComboBox, list[Choice]] = {}
+        #: The lists that get all their rows when they open.
+        self._fuller: dict[QComboBox, Property] = {}
 
     def show_sections(self, caption: str, sections: Sequence[Section]) -> None:
         self.caption.setText(caption)
@@ -279,6 +306,7 @@ class PropertyGrid(QWidget):
                 return
             self._shape = []
             self._choices.clear()
+            self._fuller.clear()
             self.tree.clear()
             # Only bold: the family and the size are the grid's then.
             bold = QFont()
@@ -297,7 +325,8 @@ class PropertyGrid(QWidget):
                         title.addChild(row)
                         row.setData(1, EDIT_KEY, prop.key)
                         if prop.choices:
-                            editor = Dropdown(list_key(prop.key), self.tree)
+                            editor = _Editor(list_key(prop.key), self.tree)
+                            editor.opening = partial(self._fill, editor)
                             editor.setEditable(prop.searchable or prop.typed)
                             if editor.isEditable():
                                 editor.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
@@ -369,9 +398,24 @@ class PropertyGrid(QWidget):
                     self._offer(editor, prop)
             title.setExpanded(section.key not in self.folded)
 
+    def _fill(self, editor: QComboBox) -> None:
+        """A list that opens has all there is."""
+        prop = self._fuller.get(editor)
+        if prop is None or prop.fuller is None:
+            return
+        self._filling = True
+        try:
+            self._put(editor, prop, list(prop.fuller()))
+        finally:
+            self._filling = False
+
     def _offer(self, editor: QComboBox, prop: Property) -> None:
         """Gives a list what ``prop`` offers, and shows the one it has."""
-        choices = list(prop.choices)
+        if prop.fuller is not None:
+            self._fuller[editor] = prop
+        self._put(editor, prop, list(prop.choices))
+
+    def _put(self, editor: QComboBox, prop: Property, choices: list[Choice]) -> None:
         if self._choices.get(editor) != choices:
             self._choices[editor] = choices
             editor.clear()

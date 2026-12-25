@@ -1,11 +1,13 @@
 """The drawing and selected-entity properties panel (ADR 0016, D10). With
 references of one block selected, its Block data group shows and edits
 the block definition's budget data (ADR 0027 step 5); with dimensions,
-their style, text and main overrides (ADR 0059 D5)."""
+their style, text and main overrides (ADR 0059 D5); with hatches, what
+fills them (ADR 0070 D5)."""
 
 import math
-from collections.abc import Mapping, Sequence
-from typing import Any
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
+from typing import TYPE_CHECKING, Any
 
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QDockWidget, QMessageBox, QWidget
@@ -61,6 +63,11 @@ from arqstudiocad.value_lists import (
     value_above,
     write_data,
 )
+
+if TYPE_CHECKING:
+    from arqstudiocad.commands.hatch_editing import HatchEditing
+    from arqstudiocad.hatch_patterns import HatchPattern
+    from arqstudiocad.hatch_settings import Filling
 
 _VARIES = "__varies__"
 _PICK_COLOR = "__pick_color__"
@@ -142,10 +149,12 @@ def selection_properties(
     entity_ids: Sequence[int],
     currency: str | None = None,
     spline_point: int = 0,
+    patterns: "Callable[[], list[tuple[str, HatchPattern]]]" = lambda: [],
 ) -> tuple[str, list[Section]]:
     """Builds editable properties for the selected entities; ``currency``
     is the one a block's new cost will use, as chosen before it is typed;
-    ``spline_point`` the fit point or vertex of one spline shown."""
+    ``spline_point`` the fit point or vertex of one spline shown;
+    ``patterns``, those a hatch can have, each with its group."""
     entities = document.get_entities(entity_ids)
     if not entities:
         return tr("Drawing"), drawing_properties(document)
@@ -177,6 +186,7 @@ def selection_properties(
     color_label = (
         _color_label(selected_color) if isinstance(selected_color, CadColor) else tr("*Varies*")
     )
+    hatches = _hatch_sections(document, entities, patterns) if kinds == {"HATCH"} else None
     general: list[tuple[str, str] | Property] = [
         (tr("Kind"), _kind_name(entities[0].kind) if len(kinds) == 1 else tr("*Varies*")),
         _linetype_property(document, entities, selected_layer_info),
@@ -204,6 +214,10 @@ def selection_properties(
             searchable=True,
         ),
     ]
+    if hatches is not None and any(
+        isinstance(row, Property) and row.key == "hatch.gradient" for row in hatches[0].rows
+    ):
+        general.pop()  # a gradient has its two
     tables = kinds == {"ACAD_TABLE"}
     # A table's rows and columns are in its own section, to be changed.
     own = {"Columns", "Rows"} if tables else set()
@@ -232,6 +246,8 @@ def selection_properties(
     sections.extend(dimension_sections(document, entities))
     if tables:
         sections.append(table_section(document, entity_ids))
+    if hatches is not None:
+        sections.append(hatches[0])
     block = selected_block(document, entities)
     if block is not None:
         sections.append(block_data_section(document, block, currency))
@@ -249,8 +265,26 @@ def selection_properties(
     elif len(kinds) == 1 and all(isinstance(g, CadSpline) for g in geometries):
         sections.append(_spline_section(document, entities, spline_point))
     else:
-        sections.append(_extent_section(entities, document.units))
+        extent = _extent_section(entities, document.units)
+        areas = [] if hatches is None else hatches[1]
+        sections.append(replace(extent, rows=[*areas, *extent.rows]))
     return caption, sections
+
+
+def _hatch_sections(
+    document: CadDocument,
+    entities: Sequence[CadEntityInfo],
+    patterns: "Callable[[], list[tuple[str, HatchPattern]]]",
+) -> tuple[Section, list[tuple[str, str]]] | None:
+    """What the hatches are filled with, and the rows of how much; None when
+    one of them cannot be changed."""
+    # Not at start-up: they come with the first hatch selected.
+    from arqstudiocad.hatch_patterns import bundled_patterns
+    from arqstudiocad.ui.hatch_properties import hatch_sections
+
+    known = {pattern.name.upper(): pattern for pattern in bundled_patterns()}
+    ids = [entity.id for entity in entities]
+    return hatch_sections(document, ids, _color_choices, patterns, known)
 
 
 def _knots_name(knots: str | None) -> str:
@@ -632,6 +666,7 @@ def _kind_name(kind: str) -> str:
         "DIMENSION_LINEAR": tr("Rotated dimension"),
         "DIMENSION_ALIGNED": tr("Aligned dimension"),
         "ACAD_TABLE": tr("Table"),
+        "HATCH": tr("Hatch"),
     }
     return names.get(kind, kind)
 
@@ -886,6 +921,11 @@ class PropertiesPanel(QDockWidget):
         self._spline_for: tuple[int, ...] = ()
         #: The Table Editor's tools, which know the cells selected.
         self._tools: TableTools | None = None
+        #: The hatches selected, to be changed; the patterns there are; and
+        #: the hatch manager, with what is chosen in it.
+        self.hatches: Callable[[CadDocument, tuple[int, ...]], HatchEditing] = self._own_hatches
+        self.patterns: Callable[[], list[tuple[str, HatchPattern]]] = lambda: []
+        self.manage: Callable[[], Filling | None] = lambda: None
         self.retranslate()
 
     def follow_cells(self, tools: TableTools) -> None:
@@ -930,7 +970,7 @@ class PropertiesPanel(QDockWidget):
                 if selection != self._spline_for:
                     self._spline_point, self._spline_for = 0, selection
                 caption, sections = selection_properties(
-                    document, selection, currency, self._spline_point
+                    document, selection, currency, self._spline_point, self.patterns
                 )
                 self.grid.show_sections(caption, sections)
             else:
@@ -999,6 +1039,8 @@ class PropertiesPanel(QDockWidget):
                 self._edit_text(document, ids, key, str(value))
             elif key.startswith("block_data."):
                 self._edit_block_data(document, ids, key, value)
+            elif key.startswith("hatch."):
+                self._edit_hatches(document, ids, key, value)
             elif key.startswith("dimension."):
                 edit_dimension(self._session, document, ids, key, value)
         except (CadError, ValueError, OverflowError) as error:
@@ -1009,6 +1051,48 @@ class PropertiesPanel(QDockWidget):
             )
             self._session.bus.publish(CommandMessage(tr("Error: {message}", message=message)))
             self.refresh()
+
+    def _own_hatches(self, document: CadDocument, ids: tuple[int, ...]) -> "HatchEditing":
+        """The hatches ``ids``, changed with no ribbon that shows them."""
+        from arqstudiocad.commands import CommandContext
+        from arqstudiocad.commands.hatch_editing import HatchEditing
+
+        return HatchEditing(CommandContext(self._session), document, ids)
+
+    def _edit_hatches(
+        self, document: CadDocument, ids: tuple[int, ...], key: str, value: object
+    ) -> None:
+        """One property of what fills the hatches, one undo step."""
+        from arqstudiocad.ui.hatch_properties import MANAGE, edit_hatches
+
+        editing = self.hatches(document, ids)
+        if value == MANAGE:
+            chosen = self.manage()
+            if chosen is not None:
+                editing.fill_with(chosen)
+        else:
+            if value == _PICK_COLOR:
+                value = self._picked_color(self._hatch_color(document, ids[0], key))
+                if value is None:
+                    return
+            reason = edit_hatches(editing, key, value)
+            if reason is not None:
+                self._session.bus.publish(CommandMessage(reason))
+            elif isinstance(value, CadColor) and value.kind != "none":
+                remember_color(value)
+        # What was refused, or chosen as it was, is shown as it is.
+        self.refresh()
+
+    @staticmethod
+    def _hatch_color(document: CadDocument, hatch: int, key: str) -> CadColor | None:
+        """The color of a hatch a row is of."""
+        look = document.hatch_look(hatch)
+        if look is None:
+            return None
+        if look.gradient is not None:
+            _figure, first, second, _centered = look.gradient
+            return second if key == "hatch.second" else first
+        return None if look.background is None else look.background[0]
 
     def _picked_color(self, current: CadColor | None) -> CadColor | None:
         """The color chosen among all of them; None, given up."""

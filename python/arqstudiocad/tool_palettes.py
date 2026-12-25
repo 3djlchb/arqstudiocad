@@ -5,7 +5,7 @@ palette groups, one shown at a time.
 The tools are of five kinds:
 - a command, run as AutoCAD's macro (``^C^C_LINE``: cancel, then LINE);
 - a block, inserted through INSERT, from the drawing or from a file;
-- a hatch, kept but not run until hatches exist (milestone 04.4);
+- a hatch, made through HATCH as the tool says (ADR 0070 D5);
 - a text, a heading between tools;
 - a separator, a line between tools.
 
@@ -23,9 +23,9 @@ import json
 import logging
 import math
 from collections.abc import Iterable, Iterator, Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, cast
 
 from arqstudiocad.user_files import keep_aside, write_whole
 
@@ -48,16 +48,96 @@ ALL_GROUP = 1
 
 
 @dataclass(frozen=True)
+class ToolHatch:
+    """What a hatch tool fills with, beside the ``pattern``, the ``scale``,
+    the angle (``rotation``), the ``color`` and the ``layer`` of its
+    :class:`Tool`, of which no color or no layer is the current one.
+
+    A pattern that does not come with the application is kept whole:
+    ``about``, ``notes`` and ``lines``, each its angle, its base, how far the
+    next one is, along and across, and its dashes. Colors are typed as in
+    the command line, "" for none; transparencies are in percent, None as the
+    layer's, or as the hatch's behind it."""
+
+    fill: Literal["solid", "gradient", "pattern", "lines"] = "pattern"
+    #: The scale is the one that suits the pattern in each drawing.
+    automatic: bool = True
+    about: str = ""
+    notes: tuple[str, ...] = ()
+    lines: tuple[tuple[float, ...], ...] = ()
+    spacing: float = 1.0
+    double: bool = False
+    gradient: str = "LINEAR"
+    colors: tuple[str, str] = ("63,110,140", "255,255,255")
+    centered: bool = True
+    background: str = ""
+    background_transparency: int | None = None
+    transparency: int | None = None
+    islands: Literal["normal", "outer", "ignore"] = "normal"
+
+    def to_json(self) -> dict[str, Any]:
+        """All but the scale, which the tool says; what is as usual is not
+        written."""
+        usual = ToolHatch()
+        return {
+            each.name: value
+            for each in fields(self)
+            if each.name != "automatic"
+            and (value := getattr(self, each.name)) != getattr(usual, each.name)
+        }
+
+    @staticmethod
+    def from_json(data: Mapping[str, Any]) -> ToolHatch:
+        """What a tool's ``data`` says; ValueError when it cannot be so."""
+        # Not at start-up, but for whoever has such a tool.
+        from arqstudiocad.hatch_settings import GRADIENTS
+
+        usual = ToolHatch()
+        spacing = _number(data, "spacing", usual.spacing)
+        colors = _texts(data, "colors", usual.colors)
+        scale = data.get("scale")
+        if (
+            spacing <= 0
+            or len(colors) != 2
+            or (scale is not None and _number(data, "scale", 1) <= 0)
+        ):
+            raise ValueError("hatch")
+        return ToolHatch(
+            fill=cast(Any, _one_of(data, "fill", FILLS)),
+            automatic=scale is None,
+            about=_text(data, "about"),
+            notes=_texts(data, "notes", ()),
+            lines=tuple(_line(line) for line in _items(data.get("lines"))),
+            spacing=spacing,
+            double=data.get("double") is True,
+            gradient=_one_of(data, "gradient", GRADIENTS),
+            colors=(colors[0], colors[1]),
+            centered=data.get("centered") is not False,
+            background=_text(data, "background"),
+            background_transparency=_percent(data, "background_transparency"),
+            transparency=_percent(data, "transparency"),
+            islands=cast(Any, _one_of(data, "islands", ISLANDS)),
+        )
+
+
+#: What a hatch tool may say of its fill and of its islands, the usual one
+#: first.
+FILLS = ("pattern", "solid", "gradient", "lines")
+ISLANDS = ("normal", "outer", "ignore")
+
+
+@dataclass(frozen=True)
 class Tool:
     """One tool of a palette. ``label`` is its name on the palette;
     the rest is what its kind uses: a command's ``macro``; a block's
     ``block``, the file it comes from (``source``, empty for the drawing),
     ``scale``, ``rotation`` in degrees and ``explode``; a hatch's
-    ``pattern``, ``scale`` and ``rotation`` (its angle). A command's or a
-    block's ``layer`` and ``color`` (``ByLayer``, ``ByBlock``, an index or
-    ``r,g,b``) are those of the object it was dragged from: kept, and used
-    once the core can set them for one command (D14). ``raw`` keeps a
-    tool of an unknown kind as it was read."""
+    ``pattern``, ``scale``, ``rotation`` (its angle), ``layer``, ``color``
+    and the rest of its ``hatch``. A command's or a block's ``layer`` and
+    ``color`` (``ByLayer``, ``ByBlock``, an index or ``r,g,b``) are
+    those of the object it was dragged from: kept, and used once the core can
+    set them for one command (D14). ``raw`` keeps a tool of an unknown kind
+    as it was read."""
 
     kind: str
     label: str = ""
@@ -70,7 +150,13 @@ class Tool:
     explode: bool = False
     layer: str = ""
     color: str = ""
+    hatch: ToolHatch | None = None
     raw: Mapping[str, Any] | None = None
+
+    def __post_init__(self) -> None:
+        if self.kind == HATCH and self.hatch is None and self.raw is None:
+            # Said by its pattern alone: at the scale it says.
+            object.__setattr__(self, "hatch", ToolHatch(automatic=False))
 
     @property
     def known(self) -> bool:
@@ -93,8 +179,11 @@ class Tool:
                 "explode": self.explode,
             }
         elif self.kind == HATCH:
-            data |= {"pattern": self.pattern, "scale": self.scale, "rotation": self.rotation}
-        if self.kind in (COMMAND, BLOCK):
+            hatch = self.hatch or ToolHatch()
+            scale = None if hatch.automatic else self.scale
+            data |= {"pattern": self.pattern, "scale": scale, "rotation": self.rotation}
+            data |= hatch.to_json()
+        if self.kind in (COMMAND, BLOCK, HATCH):
             data |= {k: v for k, v in (("layer", self.layer), ("color", self.color)) if v}
         return data
 
@@ -107,6 +196,8 @@ class Tool:
         if kind not in KINDS:
             return Tool(str(kind), label=str(data.get("label", "")), raw=dict(data))
         try:
+            hatch = ToolHatch.from_json(data) if kind == HATCH else None
+            automatic = hatch is not None and hatch.automatic
             return Tool(
                 kind,
                 label=_text(data, "label"),
@@ -114,11 +205,12 @@ class Tool:
                 block=_text(data, "block"),
                 source=_text(data, "source"),
                 pattern=_text(data, "pattern"),
-                scale=_number(data, "scale", 1.0),
+                scale=1.0 if automatic else _number(data, "scale", 1.0),
                 rotation=_number(data, "rotation", 0.0),
                 explode=bool(data.get("explode", False)),
                 layer=_text(data, "layer"),
                 color=_text(data, "color"),
+                hatch=hatch,
             )
         except ValueError:
             return Tool(str(kind), label=str(data.get("label", "")), raw=dict(data))
@@ -136,6 +228,39 @@ def _number(data: Mapping[str, Any], key: str, default: float) -> float:
     if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
         raise ValueError(key)
     return float(value)
+
+
+def _texts(data: Mapping[str, Any], key: str, default: tuple[str, ...]) -> tuple[str, ...]:
+    value = data.get(key, default)
+    if not isinstance(value, list | tuple) or not all(isinstance(each, str) for each in value):
+        raise ValueError(key)
+    return tuple(value)
+
+
+def _one_of(data: Mapping[str, Any], key: str, known: tuple[str, ...]) -> str:
+    value = data.get(key, known[0])
+    if value not in known:
+        raise ValueError(key)
+    return str(value)
+
+
+def _percent(data: Mapping[str, Any], key: str) -> int | None:
+    value = data.get(key)
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 90:
+        raise ValueError(key)
+    return value
+
+
+def _line(value: Any) -> tuple[float, ...]:
+    """A family of a pattern's lines; one that the next is on is none."""
+    if not isinstance(value, list) or len(value) < 5:
+        raise ValueError("lines")
+    line = tuple(_number({"lines": each}, "lines", 0.0) for each in value)
+    if line[4] == 0:
+        raise ValueError("lines")
+    return line
 
 
 def command_tool(command: str, label: str) -> Tool:

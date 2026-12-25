@@ -327,6 +327,9 @@ class PaletteSettingsDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.addWidget(self.pages)
         layout.addWidget(self.buttons)
+        for button in self.findChildren(QPushButton):
+            # Enter takes what was typed in a field, and presses nothing.
+            button.setAutoDefault(False)
         self._followed: set[QDockWidget] = set()
         self._follow()
         self._rebuild()

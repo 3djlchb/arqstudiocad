@@ -11,7 +11,19 @@ from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import QMimeData, QPoint, QRect, QSize, Qt
-from PySide6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent, QFont, QIcon
+from PySide6.QtGui import (
+    QColor,
+    QDragEnterEvent,
+    QDragLeaveEvent,
+    QDragMoveEvent,
+    QDropEvent,
+    QFont,
+    QFontMetrics,
+    QIcon,
+    QPainter,
+    QPaintEvent,
+    QPen,
+)
 from PySide6.QtWidgets import (
     QDockWidget,
     QFrame,
@@ -38,6 +50,7 @@ from arqstudiocad.tool_palettes import (
     ToolPalette,
     macro_command,
 )
+from arqstudiocad.ui.document_tabs import MARK
 
 #: A tool's icon, by tool.
 IconOf = Callable[[Tool], QIcon]
@@ -109,12 +122,10 @@ class FlowLayout(QLayout):
 
 
 def tool_problem(tool: Tool) -> str | None:
-    """Why a tool cannot be used, None when it can: a hatch before
-    hatches exist, a kind this version does not know."""
+    """Why a tool cannot be used, None when it can: a kind this version does
+    not know, a block's file that is not there."""
     if not tool.known:
         return tr("This tool is of a kind this version does not know: {kind}.", kind=tool.kind)
-    if tool.kind == HATCH:
-        return tr("Hatch tools work once hatches exist.")
     if tool.kind == BLOCK and tool.source and not Path(tool.source).is_file():
         return tr("The file {path} cannot be found.", path=tool.source)
     return None
@@ -129,7 +140,24 @@ def tool_tip(tool: Tool) -> str:
         return f"{tool.label}\n{tool.macro}"
     if tool.kind == BLOCK:
         return tr("Insert block {name}", name=tool.block)
+    if tool.kind == HATCH:
+        return tr("Hatch with {name}", name=tool.label)
     return tool.label
+
+
+def two_lines(text: str, metrics: QFontMetrics, width: int) -> str:
+    """``text`` in two lines ``width`` pixels wide at most, cut with an
+    ellipsis when it needs more."""
+    words, first = text.split(), ""
+    while words:
+        longer = f"{first} {words[0]}".strip()
+        if first and metrics.horizontalAdvance(longer) > width:
+            break
+        first = longer
+        words.pop(0)
+    mode = Qt.TextElideMode.ElideRight
+    lines = [metrics.elidedText(each, mode, width) for each in (first, " ".join(words)) if each]
+    return "\n".join(lines)
 
 
 class ToolPaletteView(QWidget):
@@ -213,6 +241,28 @@ class ToolPaletteView(QWidget):
                 return index
         return len(self.widgets)
 
+    def mark_at(self, index: int) -> QRect | None:
+        """The line a tool dropped at ``index`` is marked with, in this view:
+        before the tool it goes before, or after the last one."""
+        if not self.widgets:
+            return None
+        last = index >= len(self.widgets)
+        widget = self.widgets[-1 if last else index]
+        rect = QRect(widget.mapTo(self, QPoint(0, 0)), widget.size())
+        if self.buttons[-1 if last else index] is None or (
+            self.palette_shown is not None and self.palette_shown.view == LIST
+        ):
+            return QRect(rect.left(), rect.bottom() if last else rect.top() - 2, rect.width(), 3)
+        return QRect(rect.right() if last else rect.left() - 3, rect.top(), 3, rect.height())
+
+    def show_running(self, tool: Tool | None) -> None:
+        """The button of ``tool`` stays pressed while what it does lasts."""
+        tools = () if self.palette_shown is None else self.palette_shown.tools
+        for each, button in zip(tools, self.buttons, strict=True):
+            if button is not None:
+                button.setCheckable(each is tool)
+                button.setChecked(each is tool)
+
     def _divider(self, tool: Tool) -> QWidget:
         if tool.kind == SEPARATOR:
             line = QFrame(self.body)
@@ -239,10 +289,33 @@ class ToolPaletteView(QWidget):
             button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         else:
             button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
-            button.setFixedWidth(max(64, palette.icon_size * 3))
+            width = max(72, palette.icon_size * 3)
+            button.setFixedWidth(width)
+            button.setText(two_lines(tool.label, button.fontMetrics(), width - 6))
+            button.setAccessibleName(tool.label)
         button.setEnabled(tool_problem(tool) is None)
         button.clicked.connect(lambda _checked=False, t=tool: self._run(t))
         return button
+
+
+class _DropMark(QWidget):
+    """Over a palette while something is dragged over it: its edge, and
+    where what is dropped goes."""
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.line: QRect | None = None
+        self.hide()
+
+    def paintEvent(self, _event: QPaintEvent) -> None:  # noqa: N802 (Qt API)
+        painter = QPainter(self)
+        color = QColor(MARK)
+        painter.setPen(QPen(color, 2))
+        painter.drawRect(self.rect().adjusted(1, 1, -1, -1))
+        if self.line is not None:
+            painter.fillRect(self.line, color)
+        painter.end()
 
 
 class ToolPaletteDock(QDockWidget):
@@ -269,12 +342,42 @@ class ToolPaletteDock(QDockWidget):
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setWidget(self.view)
-        self.setWidget(scroll)
+        #: What can be done with its hatch tools, at the bottom.
+        self.hint = QLabel()
+        self.hint.setWordWrap(True)
+        self.hint.setContentsMargins(8, 6, 8, 6)
+        self._inside = inside = QWidget()
+        column = QVBoxLayout(inside)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(0)
+        column.addWidget(scroll, 1)
+        column.addWidget(self.hint)
+        self.setWidget(inside)
+        self.mark = _DropMark(inside)
+        self._running: Tool | None = None
         self.set_palette(palette)
 
     def set_palette(self, palette: ToolPalette) -> None:
         self.setWindowTitle(palette.name or tr("Untitled palette"))
         self.view.show_palette(palette)
+        self.view.show_running(self._running)
+        self.hint.setVisible(any(tool.kind == HATCH for tool in palette.tools))
+        self._show_hint()
+
+    def show_running(self, tool: Tool | None) -> None:
+        """``tool``, a hatch one, is being used; None when it no longer is."""
+        self._running = tool
+        self.view.show_running(tool)
+        self._show_hint()
+
+    def _show_hint(self) -> None:
+        if self.mark.isVisible():
+            text = tr("Drop to add the tool.")
+        elif self._running is not None:
+            text = tr("Click an area of the drawing to fill it.")
+        else:
+            text = tr("Drag a selected hatch of the drawing here to keep it as a tool.")
+        self.hint.setText(text)
 
     # Dropping tools on it (D14)
 
@@ -287,10 +390,34 @@ class ToolPaletteDock(QDockWidget):
     def _consider(self, event: QDragMoveEvent) -> None:
         if self._takes is not None and self._takes(event.mimeData()):
             event.acceptProposedAction()
+            self._show_mark(event.position().toPoint())
         else:
             event.ignore()
 
+    def _show_mark(self, at: QPoint) -> None:
+        """Where what is dropped ``at`` goes."""
+        inside = self._inside
+        index = self.view.index_at(self.view.mapFrom(self, at))
+        line = self.view.mark_at(index)
+        if line is not None:
+            line.moveTopLeft(self.view.mapTo(inside, line.topLeft()))
+        self.mark.line = line
+        self.mark.setGeometry(inside.rect())
+        self.mark.show()
+        self.mark.raise_()
+        self.mark.update()
+        self._show_hint()
+
+    def _hide_mark(self) -> None:
+        self.mark.hide()
+        self._show_hint()
+
+    def dragLeaveEvent(self, event: QDragLeaveEvent) -> None:  # noqa: N802 (Qt API)
+        self._hide_mark()
+        super().dragLeaveEvent(event)
+
     def dropEvent(self, event: QDropEvent) -> None:  # noqa: N802 (Qt API)
+        self._hide_mark()
         if self._dropped is None or self._takes is None or not self._takes(event.mimeData()):
             event.ignore()
             return

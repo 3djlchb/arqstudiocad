@@ -29,13 +29,14 @@ SELECTION_LINE = "rgba(0, 140, 255, 230)"
 _SHOWN_MODES = (QIcon.Mode.Normal, QIcon.Mode.Selected, QIcon.Mode.Active)
 
 
-def steady_icon(pixmap: QPixmap) -> QIcon:
-    """An icon drawn as ``pixmap`` whether its row is selected or not: a
+def steady_icon(*pixmaps: QPixmap) -> QIcon:
+    """An icon drawn as ``pixmaps``, one for each size, whether its row is selected or not: a
     cell's own colour (a swatch, a linetype) never takes the selection's
     tint, which stays behind it (maintainer, 2026-11-29)."""
     icon = QIcon()
     for mode in _SHOWN_MODES:
-        icon.addPixmap(pixmap, mode)
+        for pixmap in pixmaps:
+            icon.addPixmap(pixmap, mode)
     return icon
 
 

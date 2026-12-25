@@ -7,7 +7,7 @@ changes while hatches are selected: how they are filled, and what.
 change to the hatches as it is made, one undo step. Nothing here is a
 window."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import fields, replace
 from functools import partial
 from typing import Literal, override
@@ -38,7 +38,7 @@ from arqstudiocad.core import (
 )
 from arqstudiocad.events import DocumentChanged
 from arqstudiocad.hatch_patterns import HatchPattern, bundled_patterns, drawn_pattern, same_lines
-from arqstudiocad.hatch_settings import HatchSettings
+from arqstudiocad.hatch_settings import Filling, HatchSettings, SolidFill
 from arqstudiocad.i18n import tr
 
 type HatchPart = Literal[
@@ -74,6 +74,17 @@ PARTS: dict[str, HatchPart] = {
     "origin": "origin",
     "islands": "islands",
 }
+
+
+def pattern_of(
+    look: CadHatchLook, document: CadDocument, patterns: Mapping[str, HatchPattern]
+) -> HatchPattern:
+    """The one of ``patterns``, by their names in capitals, that ``look`` has
+    in ``document``, or its own when it is drawn in another way."""
+    assert look.pattern is not None
+    drawn = drawn_pattern(look.pattern, document)
+    known = patterns.get(drawn.name.upper())
+    return known if known is not None and same_lines(drawn, known) else drawn
 
 
 class HatchBounds(HatchMaking):
@@ -170,10 +181,7 @@ class HatchEditing:
     def _pattern(self, look: CadHatchLook) -> HatchPattern:
         """The one of ours or of the user's that ``look`` has, or its own
         when it is drawn in another way."""
-        assert look.pattern is not None
-        drawn = drawn_pattern(look.pattern, self.document)
-        known = self._patterns.get(drawn.name.upper())
-        return known if known is not None and same_lines(drawn, known) else drawn
+        return pattern_of(look, self.document, self._patterns)
 
     def again(self) -> None:
         """The drawing changed in some other way: an undo, another command."""
@@ -207,6 +215,29 @@ class HatchEditing:
         self.changed()
         return True
 
+    def each(self, change: Callable[[HatchSettings], None], names: Iterable[str]) -> None:
+        """Makes ``change`` to how each of them is, by itself: a coordinate
+        of the origin, one of two colors. ``names`` are the settings it
+        changes; the first hatch may have them so already."""
+        self._give(set(names), change)
+        self._tell()
+
+    def fill_with(self, filling: Filling) -> None:
+        """Fills them all with ``filling``."""
+        names = {
+            "pattern": ("kind", "pattern", "scale"),
+            "solid": ("kind", "color"),
+            "gradient": ("kind", "gradient", "colors", "angle", "centered"),
+        }
+        kind = (
+            "pattern"
+            if isinstance(filling, HatchPattern)
+            else "solid"
+            if isinstance(filling, SolidFill)
+            else "gradient"
+        )
+        self.each(lambda settings: settings.fill_with(filling), names[kind])
+
     def begin_typing(self) -> None:
         """A field is being typed in: what it changes until
         :meth:`end_typing` is one undo step."""
@@ -221,13 +252,17 @@ class HatchEditing:
         if self._bounds is not None:
             self._bounds.changed()
 
-    def _give(self, names: set[str]) -> None:
+    def _give(self, names: set[str], change: Callable[[HatchSettings], None] | None = None) -> None:
+        """Gives them what the settings have for ``names``, or what
+        ``change`` does to each."""
         if not self._ready():
             self._read()
             return
         document, session = self.document, self._ctx.session
         origin = self.settings.origin
         corner = origin if isinstance(origin, str) else None
+        if change is not None and "origin" in names:
+            corner = None  # it no longer starts there
         self._busy = True
         try:
             if self._typing and self._stepped and document.undo_name == STEP:
@@ -236,7 +271,7 @@ class HatchEditing:
             self._stepped = False
             parts = sorted({PARTS[name] for name in names if name in PARTS})
             if parts:
-                looks = [(each, self._look(each, names)) for each in self.ids]
+                looks = [(each, self._look(each, names, change)) for each in self.ids]
                 done = session.edit(document, lambda d: d.change_hatches(looks, parts))
                 self._stepped = not done.is_empty
             if "islands" in names:
@@ -251,14 +286,23 @@ class HatchEditing:
             # The button of the corner stays pressed.
             self.settings.origin = self._had.origin = corner
 
-    def _look(self, hatch: int, names: set[str]) -> CadHatchLook:
-        """How ``hatch`` is, with what ``names`` say of the settings."""
+    def _look(
+        self,
+        hatch: int,
+        names: set[str],
+        change: Callable[[HatchSettings], None] | None = None,
+    ) -> CadHatchLook:
+        """How ``hatch`` is, with what ``names`` say of the settings, or
+        after ``change``."""
         own, document = replace(self.settings), self.document
         look = document.hatch_look(hatch)
         if look is not None:
             self._take(own, look)
-        for name in names:
-            setattr(own, name, getattr(self.settings, name))
+        if change is not None:
+            change(own)
+        else:
+            for name in names:
+                setattr(own, name, getattr(self.settings, name))
         bounds = document.get_entity(hatch).bounds if isinstance(own.origin, str) else None
         return own.look_over(document, [] if bounds is None else [(bounds.min, bounds.max)])
 
@@ -590,4 +634,5 @@ __all__ = [
     "click_for",
     "hatch_edit",
     "hatch_edit_prompts",
+    "pattern_of",
 ]
