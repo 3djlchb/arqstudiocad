@@ -24,12 +24,17 @@ use acadrust::{CadDocument, EntityType, Handle};
 use arq_geometry::Bounds2;
 
 use crate::table_scale::{row_style_id, style_of};
+use crate::text_layout::mtext_width;
 
 /// The height a cell's one line of text takes, in text heights, and each
 /// line after it: AutoCAD's metric Standard rows, 9 and 11 high for texts of
 /// 4.5 and 6 with margins of 1.5, and ProgeCAD's of three lines.
 const FIRST_LINE: f64 = 4.0 / 3.0;
 const NEXT_LINE: f64 = 5.0 / 3.0;
+
+/// The room a row or a column made as large as its texts leaves them, in text
+/// heights: other programs draw them a little wider or narrower.
+pub(crate) const SPARE: f64 = 0.4;
 
 /// The box around what the block of a record draws, from its base point.
 pub(crate) type BlockBox<'a> = &'a dyn Fn(Handle) -> Option<Bounds2>;
@@ -64,7 +69,7 @@ struct Border {
 pub(crate) struct Look {
     pub(crate) alignment: i32,
     pub(crate) color: Color,
-    text_style: Option<Handle>,
+    pub(crate) text_style: Option<Handle>,
     pub(crate) height: f64,
     /// Whether its text style gives the height.
     pub(crate) fixed: bool,
@@ -490,7 +495,7 @@ pub enum TableHold {
     /// A cell holds a block ours does not draw: one with attributes, or none
     /// of the drawing's.
     Block,
-    /// A cell's text is turned.
+    /// A cell's text is turned, and not by quarters.
     Turned,
     /// A cell holds a field with no value stored.
     Field,
@@ -527,7 +532,7 @@ impl TableHold {
             Self::Linked => "it is linked to other data",
             Self::Several => "a cell holds more than one thing",
             Self::Block => "a cell holds a block with attributes",
-            Self::Turned => "a cell's text is turned",
+            Self::Turned => "a cell's text is turned, not by quarters",
             Self::Field => "a cell holds a field with no value",
             Self::Tilted => "it does not lie level",
         }
@@ -583,7 +588,7 @@ pub(crate) fn undrawable(cad: &CadDocument, table: &Table) -> Option<TableHold> 
     if cells().any(held) {
         return Some(TableHold::Block);
     }
-    let turned = |c: &TableCell| !shows_block(c) && is_turned(c);
+    let turned = |c: &TableCell| !shows_block(c) && quarters(c).is_none();
     if cells().any(turned) {
         return Some(TableHold::Turned);
     }
@@ -635,12 +640,13 @@ fn turn_of(c: &TableCell) -> f64 {
     .unwrap_or(0.0)
 }
 
-fn is_turned(c: &TableCell) -> bool {
-    c.rotation != 0.0
-        || c.contents.iter().any(|k| k.rotation != 0.0)
-        || c.style
-            .as_ref()
-            .is_some_and(|s| s.sets(P::ROTATION) && s.rotation != 0.0)
+/// How many quarters of a turn `cell`'s content has, 0 to 3; None when it is
+/// turned otherwise.
+pub(crate) fn quarters(cell: &TableCell) -> Option<u8> {
+    let turns = turn_of(cell) / std::f64::consts::FRAC_PI_2;
+    let whole = turns.round();
+    let near = turns.is_finite() && (turns - whole).abs() < 1e-6;
+    near.then(|| whole.rem_euclid(4.0) as u8)
 }
 
 /// Whether the rows of `table` go up from its insertion point.
@@ -686,6 +692,13 @@ pub(crate) fn row_needs(cad: &CadDocument, table: &Table) -> Vec<(usize, usize, 
             });
             let width: f64 = table.columns[column..=right].iter().map(|c| c.width).sum();
             let factor = look.width_factor(cad);
+            if !shows_block(&cell) && quarters(&cell).is_some_and(|turn| turn % 2 == 1) {
+                // Along the row's height, each paragraph on one line.
+                let long = mtext_width(cell.text_value(), look.height, factor);
+                let spare = if long > 0.0 { SPARE * look.height } else { 0.0 };
+                needs.push((row, bottom, long + spare + look.top + look.bottom));
+                continue;
+            }
             let lines = crate::text_layout::mtext_lines(
                 cell.text_value(),
                 look.height,
@@ -779,7 +792,8 @@ pub(crate) fn generate(
                     boxes,
                 ));
             } else if !value.is_empty() {
-                texts.push(text(cad, layer, &look, value, [x0, x1, top, bottom]));
+                let turn = quarters(&cell).unwrap_or_default();
+                texts.push(text(cad, layer, &look, value, turn, [x0, x1, top, bottom]));
             }
         }
     }
@@ -951,27 +965,54 @@ fn picture(
 }
 
 /// A cell's text in its box (`x0`, `x1`, `top`, `bottom`), within its
-/// margins: an MTEXT attached by the cell's alignment.
-fn text(cad: &CadDocument, layer: &str, look: &Look, value: &str, cell: [f64; 4]) -> EntityType {
+/// margins: an MTEXT turned `turn` quarters and attached by the cell's
+/// alignment.
+fn text(
+    cad: &CadDocument,
+    layer: &str,
+    look: &Look,
+    value: &str,
+    turn: u8,
+    cell: [f64; 4],
+) -> EntityType {
     let [x0, x1, top, bottom] = cell;
     let (x0, x1) = (x0 + look.left, x1 - look.right);
-    let (attachment, across, down) = match look.alignment {
-        1 => (AttachmentPoint::TopLeft, 0, 0),
-        2 => (AttachmentPoint::TopCenter, 1, 0),
-        3 => (AttachmentPoint::TopRight, 2, 0),
-        4 => (AttachmentPoint::MiddleLeft, 0, 1),
-        6 => (AttachmentPoint::MiddleRight, 2, 1),
-        7 => (AttachmentPoint::BottomLeft, 0, 2),
-        8 => (AttachmentPoint::BottomCenter, 1, 2),
-        9 => (AttachmentPoint::BottomRight, 2, 2),
-        _ => (AttachmentPoint::MiddleCenter, 1, 1),
+    let place = usize::try_from(look.alignment)
+        .ok()
+        .filter(|a| (1..=9).contains(a))
+        .unwrap_or(5)
+        - 1;
+    let (across, down) = (place % 3, place / 3);
+    // Which corner, side or middle of the text, as it is read, is there.
+    let (along, under) = match turn {
+        1 => (2 - down, across),
+        2 => (2 - across, 2 - down),
+        3 => (down, 2 - across),
+        _ => (across, down),
     };
+    let attachment = [
+        AttachmentPoint::TopLeft,
+        AttachmentPoint::TopCenter,
+        AttachmentPoint::TopRight,
+        AttachmentPoint::MiddleLeft,
+        AttachmentPoint::MiddleCenter,
+        AttachmentPoint::MiddleRight,
+        AttachmentPoint::BottomLeft,
+        AttachmentPoint::BottomCenter,
+        AttachmentPoint::BottomRight,
+    ][3 * under + along];
     let x = [x0, (x0 + x1) / 2.0, x1][across];
     let (high, low) = (top - look.top, bottom + look.bottom);
     let y = [high, (high + low) / 2.0, low][down];
     let mut text = MText::with_value(value, Vector3::new(x, y, 0.0));
     text.height = look.height;
-    text.rectangle_width = (x1 - x0).max(0.0);
+    // Along the row's height it is on one line.
+    text.rectangle_width = if turn.is_multiple_of(2) {
+        (x1 - x0).max(0.0)
+    } else {
+        0.0
+    };
+    text.rotation = f64::from(turn) * std::f64::consts::FRAC_PI_2;
     text.attachment_point = attachment;
     if let Some(style) = look
         .text_style

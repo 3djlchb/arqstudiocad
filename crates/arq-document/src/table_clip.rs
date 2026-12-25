@@ -17,12 +17,13 @@ use crate::cell_text::{
 use crate::document::Document;
 use crate::entity::EntityId;
 use crate::error::DocumentResult;
-use crate::table_block::{look, shows_block};
+use crate::table_block::{look, quarters, shows_block};
 use crate::table_cells::{CellHold, cell_hold, write_cell};
 use crate::table_edit::{
-    CellBox, cut, follows_blocks, is_label, labels, refused, remerge, touches, within,
+    CellBox, cut, follows_blocks, format_locked, is_label, labels, refused, remerge, touches,
+    within,
 };
-use crate::table_format::{EDGES, border_of, facing, own_style, set_border, show_numbers};
+use crate::table_format::{EDGES, border_of, facing, own_style, set_border, show_numbers, turn};
 use crate::translate::plain_paragraphs;
 
 /// The bits of a content's flags that say how it shows numbers.
@@ -567,6 +568,9 @@ pub(crate) fn place(
         }
         let hold = cell_hold(cell).filter(|hold| !(clip.looks && *hold == CellHold::Formatted));
         refuse_held(hold)?;
+        if clip.looks && format_locked(cell) {
+            return Err(refused("the format of a cell is locked"));
+        }
         if clip.looks {
             let mut new = copied.cell.clone();
             new.style_id = cell.style_id;
@@ -607,6 +611,7 @@ pub(crate) fn paint(
     };
     let emphasis = emphasis_of(like.cell.text_value());
     let number = number_format(&like.cell);
+    let turned = quarters(&like.cell).unwrap_or_default();
     let looks = like
         .cell
         .contents
@@ -644,6 +649,9 @@ pub(crate) fn paint(
                     content.alignment = like.alignment;
                 }
                 content.geometry = None;
+            }
+            if !tied && !shows_block(cell) {
+                turn(cell, turned);
             }
             if tied {
                 crate::table_edit::align(cell, side);
