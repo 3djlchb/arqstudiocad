@@ -1,6 +1,6 @@
 # 0060. The Layers and Properties groups as AutoCAD's, and the dropdown lists
 
-Date: 2026-12-14 · Status: Proposed (the maintainer's choices, 2026-12-14; the mockups on the canvas: the board "Configuración de la interfaz" with both list tabs, to try, and the boards of each tab) · Builds on [0049](0049-ribbon-and-quick-access.md) D6 (the ribbon's controls), [0055](0055-interface-settings.md) (Interface Settings), [0047](0047-lineweight-display.md) (lineweights), [0027](0027-block-data.md) (block data, amended by D6) and [0028](0028-budget-table.md) (the budget table)
+Date: 2026-12-14 · Status: Accepted (2026-12-24, its nine deliveries built; the maintainer's choices, 2026-12-14; the mockups on the canvas: the board "Configuración de la interfaz" with both list tabs, to try, and the boards of each tab) · Builds on [0049](0049-ribbon-and-quick-access.md) D6 (the ribbon's controls), [0055](0055-interface-settings.md) (Interface Settings), [0047](0047-lineweight-display.md) (lineweights), [0027](0027-block-data.md) (block data, amended by D6) and [0028](0028-budget-table.md) (the budget table)
 
 ## Context
 
@@ -403,7 +403,7 @@ shows only the values of the one above it.
 ### D7 — Order of work
 
 Each delivery is its own pull request:
-1. **Ten rows:** D4, the helper and the test, for every dropdown.
+1. **Ten rows:** D4, the helper and the test, for every dropdown. *Built.*
 2. **Lineweight:** D2's core operation, its binding and stub, and the
    Properties palette's dropdown. *Built.*
 3. **The lists follow the selection:** D1, and D3's new order. *Built
@@ -419,6 +419,12 @@ Each delivery is its own pull request:
    data's fields as dropdowns. *Built.*
 9. **The library and dependent lists:** D6's library file, the copy
    into the drawing, dependent lists, and Import and Export. *Built.*
+
+*All nine merged by 2026-12-24.* Left to check: on the reference machine, the
+Home tab with the layer tools; in AutoCAD and ProgeCAD, an object's own
+lineweight and a drawing with block data and lists of values. The reference
+machine does its part later, when the maintainer arranges it; no pull request
+waits for it.
 
 ## Consequences
 
