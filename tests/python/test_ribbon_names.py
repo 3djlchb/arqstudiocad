@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QSize, Qt
-from PySide6.QtGui import QAccessible, QAction, QEnterEvent, QIcon, QMouseEvent, QPixmap
+from PySide6.QtGui import QAccessible, QAction, QCursor, QEnterEvent, QIcon, QMouseEvent, QPixmap
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QToolButton, QWidget
 from pytestqt.qtbot import QtBot
@@ -33,6 +33,13 @@ from arqstudiocad.workspaces import DropDown, RibbonGroup
 ICON_ONLY = Qt.ToolButtonStyle.ToolButtonIconOnly
 TEXT_ONLY = Qt.ToolButtonStyle.ToolButtonTextOnly
 BESIDE = Qt.ToolButtonStyle.ToolButtonTextBesideIcon
+
+
+@pytest.fixture(autouse=True)
+def _pointer_away() -> None:
+    """Where no list opens: Qt sends its own Enter to what opens under it,
+    wherever the test before left it."""
+    QCursor.setPos(790, 790)
 
 
 @pytest.fixture

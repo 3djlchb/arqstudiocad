@@ -47,6 +47,23 @@ impl Document {
         self.pick_drawings(self.drawing_entities(candidates), at, aperture)
     }
 
+    /// The hatch drawn last that fills `at`, whether on one of its strokes
+    /// or between them, among candidates in drawing order.
+    pub fn hatch_at(&self, at: Point2, candidates: &[EntityId]) -> Option<EntityId> {
+        let fills = |item: &DrawItem| match &item.shape {
+            Shape::Fill(area) => area.contains(at),
+            Shape::Gradient(fill) => fill.gradient.area().contains(at),
+            Shape::Pattern(pattern) => pattern.area.contains(at),
+            _ => false,
+        };
+        let drawings = self.drawing_entities(candidates);
+        let hatch = |id: EntityId| self.entity(id).is_some_and(|e| e.kind() == "HATCH");
+        let mut there = drawings.iter().rev();
+        there
+            .find(|(id, items)| hatch(*id) && items.iter().any(fills))
+            .map(|(id, _)| *id)
+    }
+
     fn pick_drawings(
         &self,
         drawings: Vec<(EntityId, Vec<DrawItem>)>,

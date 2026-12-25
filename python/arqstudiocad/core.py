@@ -32,6 +32,7 @@ from arqstudiocad._core import (
     CadGrip,
     CadGroup,
     CadHatchArea,
+    CadHatchLook,
     CadIoError,
     CadLayerInfo,
     CadLine,
@@ -62,6 +63,7 @@ from arqstudiocad._core import (
     UnsupportedFormatError,
     __version__,
     distinct_hatch_areas,
+    gradient_shades,
     set_writer,
 )
 from arqstudiocad.product import APP_NAME
@@ -115,6 +117,7 @@ __all__ = [
     "CadGrip",
     "CadGroup",
     "CadHatchArea",
+    "CadHatchLook",
     "CadIoError",
     "CadLayerInfo",
     "CadLine",
@@ -148,4 +151,5 @@ __all__ = [
     "SaveNotVerifiedError",
     "UnsupportedFormatError",
     "distinct_hatch_areas",
+    "gradient_shades",
 ]

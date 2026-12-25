@@ -74,10 +74,11 @@ from arqstudiocad.ui.interface_font import (
 from arqstudiocad.ui.panel_style import toggle_focus_style
 from arqstudiocad.workspaces import (
     CONTROL_PREFIX,
+    HATCHING,
     MENU_PREFIX,
     PANEL_PREFIX,
     TABLE_EDITOR,
-    TABLE_TOOL_PREFIX,
+    TOOL_PREFIXES,
     Arrangement,
     Discipline,
     DropDown,
@@ -99,6 +100,8 @@ ROW_GAP = 2
 LARGE_HEIGHT = ROWS * ROW_HEIGHT + (ROWS - 1) * ROW_GAP
 #: The gap between a tab's groups.
 GROUP_GAP = 2
+#: The contexts whose tab gives way to the one it came after.
+PASSING = (TABLE_EDITOR, HATCHING)
 
 
 def two_lines(name: str, metrics: QFontMetrics) -> str:
@@ -1109,6 +1112,18 @@ class RibbonGroupWidget(QFrame):
                 if factory is None:
                     continue
                 control = factory()
+                if name in group.large:
+                    if row:
+                        col, row = col + 1, 0
+                    follow(control, lambda c: c.setFixedHeight(large_height(c.fontMetrics())))
+                    grid.addWidget(control, 0, col, ROWS, 1)
+                    self.controls[name] = control
+                    # What it shows names the group (the Hatch tab's fill).
+                    titled = getattr(control, "titled", None)
+                    if titled is not None:
+                        titled.connect(self._entitle)
+                    col += 1
+                    continue
                 fix_height(control, ROW_HEIGHT)
                 width = group.control_width(name)
                 if width is not None:
@@ -1131,7 +1146,7 @@ class RibbonGroupWidget(QFrame):
                 button = self._panel_button(spec, panel_factory, actions, name in group.large)
             else:
                 button = self._button(name, group.dropdown(name), actions, name in group.large)
-                if dragged is not None and not name.startswith((MENU_PREFIX, TABLE_TOOL_PREFIX)):
+                if dragged is not None and not name.startswith((MENU_PREFIX, *TOOL_PREFIXES)):
                     CommandDrag(button, self._command_shown(button, name), dragged)
                 own = group.button_title(name)
                 if own is not None:
@@ -1325,6 +1340,10 @@ class RibbonGroupWidget(QFrame):
                 found += [a for a in menu.items if a not in found]
         return found
 
+    def _entitle(self, title: str) -> None:
+        """One of its controls names it; again after each change of language."""
+        self.title.setText(title)
+
     def retranslate(self) -> None:
         self.title.setText(self.group.title())
         if self.name_panel is not None:
@@ -1432,8 +1451,8 @@ class Ribbon(QTabWidget):
         #: The tabs as shown, in the user's order.
         self.tabs: tuple[RibbonTab, ...] = ()
         self._context: str | None = None
-        #: The tab in front before the Table Editor's.
-        self._before_table = ""
+        #: The tab in front before one of :data:`PASSING`.
+        self._before = ""
         self._folded = False
         self.tabBar().tabBarDoubleClicked.connect(self._on_double_click)
         self.currentChanged.connect(self._fill_current)
@@ -1540,22 +1559,22 @@ class Ribbon(QTabWidget):
     def set_context(self, context: str | None) -> None:
         """Shows the contextual tabs of ``context`` only, and brings the
         first of them forward when it starts; leaving it, the first tab.
-        The Table Editor's gives way to the tab it came after, for a table
-        is entered and left often (ADR 0069 D5)."""
+        The Table Editor's and the Hatch tab give way to the tab they came
+        after, for they are entered and left often (ADR 0069 D5, 0070 D4)."""
         left, self._context = self._context, context
         current = self.tabs[self.currentIndex()] if self.count() else None
         names = [tab.name for tab in self.tabs]
-        if context == TABLE_EDITOR != left and current is not None:
-            self._before_table = current.name
+        if context in PASSING and left not in PASSING and current is not None:
+            self._before = current.name
         entering = None
         for index, tab in enumerate(self.tabs):
             shown = tab.context is None or tab.context == context
             self.setTabVisible(index, shown)
             if tab.context is not None and shown and entering is None:
                 entering = index
-        if left == TABLE_EDITOR != context:
-            if current is not None and current.context == TABLE_EDITOR:
-                before = self._before_table
+        if left in PASSING and context not in PASSING:
+            if current is not None and current.context == left:
+                before = self._before
                 back = names.index(before) if before in names else 0
                 self.setCurrentIndex(back if self.isTabVisible(back) else 0)
         elif entering is not None and current is not None and current.context != context:

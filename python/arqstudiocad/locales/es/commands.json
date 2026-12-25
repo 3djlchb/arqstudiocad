@@ -177,6 +177,10 @@
   "FILLET": [
     "EMPALME"
   ],
+  "GRADIENT": [
+    "GRADIENTE",
+    "DEGRADADO"
+  ],
   "GRID": [
     "REJILLA"
   ],

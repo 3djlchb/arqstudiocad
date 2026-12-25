@@ -96,6 +96,21 @@ pub fn render_over(
         style,
         tiny_skia::Color::from_rgba8(r, g, b, 255),
         (under, ratio),
+        None,
+    )
+}
+
+/// `items`, a hatch still to be made, as `camera` would see it in `scene`:
+/// over its fills and under its lines, which are painted again over it. All
+/// on a transparent background, to be laid on the view.
+pub fn render_hatch(items: Vec<DrawItem>, scene: &Scene, camera: &Camera, style: Style) -> Image {
+    paint(
+        &Scene::from_items(items),
+        camera,
+        style,
+        tiny_skia::Color::TRANSPARENT,
+        (&[], 1.0),
+        Some(scene).filter(|scene| scene.shade().is_none()),
     )
 }
 
@@ -132,17 +147,19 @@ pub fn preview(items: &[DrawItem], size: u32, background: [u8; 3], ink: Option<[
         },
         tiny_skia::Color::TRANSPARENT,
         (&[], 1.0),
+        None,
     )
 }
 
 /// Paints `scene` as `camera` sees it over `fill`, and over the strokes
-/// `under` holds.
+/// `under` holds; then the strokes of `over`, without its fills.
 fn paint(
     scene: &Scene,
     camera: &Camera,
     style: Style,
     fill: tiny_skia::Color,
     (under, ratio): (&[OverlayItem], f32),
+    over: Option<&Scene>,
 ) -> Image {
     let (width, height) = camera.size();
     // Painted with a margin all round, wider than the trace's clipping pad,
@@ -169,6 +186,10 @@ fn paint(
             trace(scene, camera, style, &mut sink);
             sink.flush();
         }
+    }
+    if let Some(over) = over {
+        trace_strokes(over, camera, style, &mut sink);
+        sink.flush();
     }
     let full = sink.pixmap.take();
     let (row, stride) = (width as usize * 4, (width + 2 * margin) as usize * 4);
@@ -293,7 +314,7 @@ enum Emit {
 }
 
 /// The passes of a trace: fills, then wide strokes, then one-pixel ones.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
 enum Pass {
     Fills,
     Wide,
@@ -306,6 +327,16 @@ enum Pass {
 /// fills come first, under every stroke (ADR 0038), so a wide polyline
 /// never hides the lines crossing it.
 pub(crate) fn trace(scene: &Scene, camera: &Camera, style: Style, sink: &mut impl Sink) {
+    trace_from(Pass::Fills, scene, camera, style, sink);
+}
+
+/// As [`trace`], without the fills and the hatches.
+fn trace_strokes(scene: &Scene, camera: &Camera, style: Style, sink: &mut impl Sink) {
+    trace_from(Pass::Wide, scene, camera, style, sink);
+}
+
+/// The passes from `first` on.
+fn trace_from(first: Pass, scene: &Scene, camera: &Camera, style: Style, sink: &mut impl Sink) {
     let Some(view) = camera.visible() else {
         return;
     };
@@ -346,7 +377,7 @@ pub(crate) fn trace(scene: &Scene, camera: &Camera, style: Style, sink: &mut imp
     let mut entry_width: Option<(*const crate::scene::EntryStyle, u32)> = None;
     // The hatches seen, found by the first pass and drawn after it.
     let mut hatched: Vec<&Entry> = Vec::new();
-    for &pass in passes {
+    for &pass in passes.iter().filter(|&&pass| pass >= first) {
         if pass != Pass::Fills && !hatched.is_empty() {
             tracer.hatches(scene, camera, view, widths, &std::mem::take(&mut hatched));
         }

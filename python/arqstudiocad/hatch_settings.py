@@ -3,15 +3,18 @@ next hatch of the same drawing, and the scale a pattern is seen well at.
 Nothing here is a window."""
 
 import math
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from arqstudiocad.core import CadColor, CadDocument, CadHatchArea, Point
+from arqstudiocad.core import CadColor, CadDocument, CadHatchArea, CadHatchLook, Point
 from arqstudiocad.hatch_patterns import MM_PER_INCH, HatchPattern, has_strokes, ink, pictured_span
 
 type HatchKind = Literal["solid", "gradient", "pattern", "lines"]
 type Islands = Literal["normal", "outer", "ignore"]
+#: Where a pattern starts in the box around what it fills: a corner, by the
+#: letters of its sides, or its center.
+type Corner = Literal["bl", "br", "tl", "tr", "c"]
 
 #: The gradients there are, by the names AutoCAD's files give them, which are
 #: typed too.
@@ -62,7 +65,7 @@ class HatchSettings:
     background: CadColor | None = None
     #: None: the same as the lines over it.
     background_transparency: int | None = None
-    origin: Point = (0.0, 0.0)
+    origin: Point | Corner = (0.0, 0.0)
     islands: Islands = "normal"
     texts: bool = True
     gap: float = 0.0
@@ -83,21 +86,58 @@ class HatchSettings:
         real = self.pattern is not None and self.pattern.real is True
         return starting_scale(document, real=real)
 
-    def arguments(self, document: CadDocument) -> dict[str, Any]:
-        """What ``CadDocument.add_hatches`` makes it with."""
+    def origin_in(self, areas: Sequence[CadHatchArea]) -> Point:
+        """Where the pattern starts when ``areas`` are filled with it."""
+        if not isinstance(self.origin, str):
+            return self.origin
+        if not areas:
+            return (0.0, 0.0)
+        boxes = [area.bounds for area in areas]
+        left, bottom = (min(low[n] for low, _high in boxes) for n in (0, 1))
+        right, top = (max(high[n] for _low, high in boxes) for n in (0, 1))
+        if self.origin == "c":
+            return (left + right) / 2, (bottom + top) / 2
+        up, side = self.origin
+        return (left if side == "l" else right), (bottom if up == "b" else top)
+
+    def match(self, look: CadHatchLook, patterns: Mapping[str, HatchPattern]) -> bool:
+        """Takes how another hatch is made, all but where its pattern starts,
+        which is ``patterns``' of its name; False if there is none."""
+        if look.pattern is not None:
+            pattern = patterns.get(look.pattern[0].upper())
+            if pattern is None:
+                return False
+            self.pattern, self.scale = pattern, look.scale
+        elif look.gradient is not None:
+            self.gradient, first, second, self.centered = look.gradient
+            self.colors = first, second
+        elif look.spacing is not None:
+            self.spacing, self.double = look.spacing, look.double
+        self.kind = look.kind
+        if self.kind != "solid":
+            self.angle = look.angle
+        self.background, self.background_transparency = look.background or (None, None)
+        self.color, self.layer, self.transparency = look.color, look.layer, look.transparency
+        self.islands = look.islands
+        return True
+
+    def look(self, document: CadDocument, areas: Sequence[CadHatchArea]) -> CadHatchLook:
+        """What ``CadDocument.add_hatches`` makes ``areas`` with."""
+        return CadHatchLook(**self._arguments(document, areas))
+
+    def _arguments(self, document: CadDocument, areas: Sequence[CadHatchArea]) -> dict[str, Any]:
         given: dict[str, Any] = {
             "islands": self.islands,
             "color": self.color,
             "layer": self.layer,
             "transparency": self.transparency,
-            "separate": self.separate,
         }
         if self.kind == "solid":
             return given
         given["angle"] = self.angle
         if self.kind == "gradient":
             return given | {"gradient": (self.gradient, *self.colors, self.centered)}
-        given["origin"] = self.origin
+        given["origin"] = self.origin_in(areas)
         if self.background is not None:
             given["background"] = (self.background, self.background_transparency)
         if self.kind == "lines":
@@ -141,9 +181,9 @@ def fitting_scale(
     """A scale at which the pattern is told in the largest of ``areas``, when
     at its own it is a smudge or none of its lines falls in it; None when it
     is right as it is. A brick is the size it is, so one of real size is
-    never offered another."""
+    only offered that one."""
     pattern = settings.pattern
-    if settings.kind != "pattern" or pattern is None or not areas or pattern.real:
+    if settings.kind != "pattern" or pattern is None or not areas:
         return None
     area = max(areas, key=lambda each: each.size)
     lines = in_document(pattern, document).lines
@@ -154,9 +194,13 @@ def fitting_scale(
     def drawn(scale: float) -> bool:
         loops = [vertices for _kind, vertices in area.loops]
         return has_strokes(
-            lines, loops, scale=scale, rotation=settings.angle, origin=settings.origin
+            lines, loops, scale=scale, rotation=settings.angle, origin=settings.origin_in(areas)
         )
 
+    if pattern.real:
+        own = starting_scale(document, real=True)
+        told = covered / scale <= _SMUDGE and drawn(scale)
+        return None if told or math.isclose(own, scale) else own
     if covered / scale > _SMUDGE:
         return next(nice for nice in _nice_scales(scale) if covered / nice <= _CLEAR)
     if drawn(scale):

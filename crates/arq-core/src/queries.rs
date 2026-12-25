@@ -112,6 +112,13 @@ impl CadDocument {
         Ok(self.document().pick_candidates(at, aperture, &candidates))
     }
 
+    /// The hatch over any other that fills `at`, on its strokes or between
+    /// them (ADR 0070 D4); none on an off or frozen layer.
+    pub fn hatch_at(&self, at: Point2) -> Option<EntityId> {
+        let candidates = self.query_entities(Bounds2::from_points([at])?);
+        self.document().hatch_at(at, &candidates)
+    }
+
     /// The table drawn over any other at `at` and its row and column there,
     /// a merged range's first (ADR 0069 D4); None where there is none, or
     /// one hidden or whose cells are not written in.

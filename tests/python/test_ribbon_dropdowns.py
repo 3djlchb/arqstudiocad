@@ -14,6 +14,7 @@ from arqstudiocad.ui.main_window import MainWindow
 from arqstudiocad.ui.ribbon import IconList, RibbonGroupWidget
 from arqstudiocad.workspaces import (
     BLOCK_EDITOR,
+    HATCHING,
     TABLE_EDITOR,
     DropDown,
     RibbonGroup,
@@ -23,7 +24,7 @@ from arqstudiocad.workspaces import (
 )
 
 CAD = next(d for d in builtin_workspaces() if d.name == "cad")
-CONTEXTUAL = (BLOCK_EDITOR, TABLE_EDITOR)
+CONTEXTUAL = (BLOCK_EDITOR, TABLE_EDITOR, HATCHING)
 DEFAULT = ("home", "insert", "annotate", "3d", "view", "manage")
 
 # The data
@@ -61,7 +62,7 @@ def test_the_tabs_follow_the_order_given_then_the_rest() -> None:
     names = [tab.name for tab in ordered_tabs(CAD, ("view", "home", "nonsense", "view"))]
     assert names == ["view", "home", "insert", "annotate", "3d", "manage", *CONTEXTUAL]
     names = [tab.name for tab in ordered_tabs(CAD, (BLOCK_EDITOR, "manage"))]
-    assert names[0] == "manage" and tuple(names[-2:]) == CONTEXTUAL, "contextual tabs stay last"
+    assert names[0] == "manage" and tuple(names[-3:]) == CONTEXTUAL, "contextual tabs stay last"
     assert default_order(CAD) == DEFAULT
 
 

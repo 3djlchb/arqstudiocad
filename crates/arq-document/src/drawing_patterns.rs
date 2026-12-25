@@ -68,7 +68,7 @@ impl Document {
 }
 
 /// `hatch`'s pattern with its scale, its angle and its origin undone.
-fn definition_of(hatch: &Hatch) -> GeometryResult<PatternDefinition> {
+pub(crate) fn definition_of(hatch: &Hatch) -> GeometryResult<PatternDefinition> {
     let scale = if hatch.pattern_scale.is_finite() && hatch.pattern_scale > 0.0 {
         hatch.pattern_scale
     } else {

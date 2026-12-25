@@ -52,6 +52,16 @@ impl Camera {
         self.height = height.max(1);
     }
 
+    /// What this one sees in the pixels from `(left, top)` on, `width` ×
+    /// `height` of them: each where it was, to the pixel.
+    pub fn part(&self, left: u32, top: u32, width: u32, height: u32) -> Self {
+        let mut part = Self::new(width, height);
+        let middle = |start: u32, size: u32| f64::from(start) + f64::from(size) / 2.0;
+        part.scale = self.scale;
+        part.center = self.to_world(middle(left, part.width), middle(top, part.height));
+        part
+    }
+
     /// World to screen pixels.
     pub fn to_screen(&self, x: f64, y: f64) -> (f64, f64) {
         (

@@ -32,9 +32,6 @@ from arqstudiocad.i18n import set_language
 from arqstudiocad.pattern_library import PATTERNS_FILE, PatternLibrary, file_of, load, save
 from arqstudiocad.ui import hatch_patterns_dialog as manager
 from arqstudiocad.ui.hatch_patterns_dialog import (
-    ALL,
-    DRAWN,
-    MINE,
     HatchPatternsDialog,
     PatternNameDialog,
 )
@@ -45,7 +42,7 @@ from arqstudiocad.ui.pattern_files_dialogs import (
     problem_text,
 )
 from arqstudiocad.ui.pattern_picture import AngleDial, PatternPicture, paint_pattern
-from arqstudiocad.ui.pattern_texts import LOOKS_LIKE, described, group_names
+from arqstudiocad.ui.pattern_texts import ALL, DRAWN, LOOKS_LIKE, MINE, described, group_names
 
 SQUARE = [(-10, -10, 0), (10, -10, 0), (10, 10, 0), (-10, 10, 0)]
 

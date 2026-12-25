@@ -33,7 +33,7 @@ use crate::changes::{CadChangeSet, CadGroup};
 use crate::errors::IntoPy;
 use crate::grid_snap::CadGridSnap;
 use crate::hatching::{
-    CadAreaFinder, CadHatchArea, PyPattern, islands_from_py, pattern_from_py, pattern_to_py,
+    CadAreaFinder, CadHatchArea, CadHatchLook, PyPattern, islands_from_py, pattern_to_py,
 };
 use crate::info::{
     CadBlockData, CadBlockInfo, CadCellClip, CadCellSums, CadCellsLook, CadCurrency, CadDimension,
@@ -613,6 +613,12 @@ impl CadDocument {
         self.read(|cad| cad.pick(point.0, aperture))?.py()
     }
 
+    /// The hatch over any other that fills `point`, on its strokes or
+    /// between them; None where there is none (ADR 0070 D4).
+    fn hatch_at(&self, point: PyPoint) -> PyResult<Option<EntityId>> {
+        self.read(|cad| cad.hatch_at(point.0))
+    }
+
     /// Entities wholly inside `area` or, with `crossing`, those whose drawn
     /// geometry touches it, exactly; in drawing order (ADR 0016 D2).
     #[pyo3(signature = (area, crossing = false))]
@@ -1072,72 +1078,25 @@ impl CadDocument {
         Ok((areas.into_iter().map(CadHatchArea).collect(), rejected))
     }
 
-    /// HATCH: `areas` filled with a `pattern`, `scale` times as large and
-    /// turned by `angle` (radians), with lines `spacing` apart, crossed when
-    /// `double`, or with a `gradient` (its name, its two colors and whether
-    /// it is centered); without any, a solid. The pattern starts at
-    /// `origin`, over `background`, a color and its own transparency. The
-    /// color, layer and transparency are the current ones unless given. All
-    /// one hatch, or one each when `separate`; one undo step.
-    #[pyo3(signature = (
-        areas, *, pattern = None, spacing = None, double = false, gradient = None,
-        angle = 0.0, scale = 1.0, islands = "normal", origin = None, background = None,
-        color = None, layer = None, transparency = None, separate = false
-    ))]
-    #[allow(clippy::too_many_arguments, clippy::needless_pass_by_value)]
+    /// HATCH: `areas` filled as `look` says, all of them one hatch, or one
+    /// each when `separate`; one undo step.
+    #[pyo3(signature = (areas, look, separate = false))]
+    #[allow(clippy::needless_pass_by_value)]
     fn add_hatches(
         &self,
         areas: Vec<PyRef<'_, CadHatchArea>>,
-        pattern: Option<PyPattern>,
-        spacing: Option<f64>,
-        double: bool,
-        gradient: Option<(String, CadColor, CadColor, bool)>,
-        angle: f64,
-        scale: f64,
-        islands: &str,
-        origin: Option<PyPoint>,
-        background: Option<(CadColor, Option<u8>)>,
-        color: Option<CadColor>,
-        layer: Option<String>,
-        transparency: Option<u8>,
+        look: PyRef<'_, CadHatchLook>,
         separate: bool,
     ) -> PyResult<(Vec<EntityId>, CadChangeSet)> {
-        let fill = match (pattern, spacing, gradient) {
-            (None, None, None) => arq_core::HatchFill::Solid,
-            (Some(pattern), None, None) => arq_core::HatchFill::Pattern {
-                definition: pattern_from_py(pattern).py()?,
-                angle,
-                scale,
-            },
-            (None, Some(spacing), None) => arq_core::HatchFill::Lines {
-                angle,
-                spacing,
-                double,
-            },
-            (None, None, Some((name, first, second, centered))) => {
-                arq_core::HatchFill::gradient(&name, [first.0, second.0], angle, centered)
-                    .ok_or_else(|| {
-                        pyo3::exceptions::PyValueError::new_err(format!("no gradient {name:?}"))
-                    })?
-            }
-            _ => {
-                return Err(pyo3::exceptions::PyValueError::new_err(
-                    "a pattern, a spacing or a gradient: only one of them",
-                ));
-            }
-        };
-        let look = arq_core::HatchLook {
-            fill,
-            islands: islands_from_py(islands)?,
-            origin: origin.map_or(arq_geometry::Point2::ORIGIN, |p| p.0),
-            background: background.map(|(color, own)| (color.0, own)),
-            color: color.map(|c| c.0),
-            layer,
-            transparency,
-        };
         let areas: Vec<_> = areas.iter().map(|area| area.0.clone()).collect();
-        let (made, changes) = self.edit(|cad| cad.add_hatches(&areas, &look, separate))?;
+        let (made, changes) = self.edit(|cad| cad.add_hatches(&areas, &look.0, separate))?;
         Ok((made, CadChangeSet(changes)))
+    }
+
+    /// How hatch `entity_id` is made, to make others like it; None when it
+    /// is no hatch, or one with nothing to draw.
+    fn hatch_look(&self, entity_id: EntityId) -> PyResult<Option<CadHatchLook>> {
+        self.read(|cad| cad.document().hatch_look(entity_id).map(CadHatchLook))
     }
 
     /// Draws a POINT at `at` `(x, y, z)` on the current layer (POINT).

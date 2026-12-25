@@ -5,12 +5,15 @@ strokes are the core's, the same a hatch has.
 Angles are radians here; the box to type one shows degrees."""
 
 import math
+from collections.abc import Sequence
 from dataclasses import replace
+from typing import Protocol
 
 from PySide6.QtCore import (
     QLineF,
     QModelIndex,
     QPersistentModelIndex,
+    QPoint,
     QPointF,
     QRect,
     QRectF,
@@ -388,33 +391,35 @@ class AngleDial(QWidget):
         painter.end()
 
 
+class Named(Protocol):
+    """What a gallery shows: known by its name."""
+
+    @property
+    def name(self) -> str: ...
+
+
 class _Cards(QStyledItemDelegate):
     """A pattern of the gallery: its picture, what it is under it, and why
     it was found when it is not by its name."""
 
     def __init__(self, gallery: "PatternGallery") -> None:
         super().__init__(gallery)
-        # With the pattern, so that no other has its id while it is kept.
-        self._pictures: dict[tuple[int, int, int], tuple[HatchPattern, QPixmap]] = {}
+        self._gallery = gallery
+        # With what it shows, so that no other has its id while it is kept.
+        self._pictures: dict[tuple[object, ...], tuple[object, QPixmap]] = {}
 
     def sizeHint(  # noqa: N802 (Qt's name)
         self, option: QStyleOptionViewItem, index: QModelIndex | QPersistentModelIndex
     ) -> QSize:
-        return QSize(THUMBNAIL + GAP, THUMBNAIL + 2 * option.fontMetrics.height() + GAP + 4)
+        side = self._gallery.side
+        return QSize(side + GAP, side + 2 * option.fontMetrics.height() + GAP + 4)
 
-    def _picture(self, pattern: HatchPattern, palette: QPalette, ratio: float) -> QPixmap:
-        base, ink = palette.base().color(), palette.text().color()
-        key = (id(pattern), base.rgb(), round(ratio * 100))
+    def _picture(self, thing: object, palette: QPalette, ratio: float) -> QPixmap:
+        gallery, base = self._gallery, palette.base().color()
+        key = (id(thing), gallery.picture_key(thing), base.rgb(), round(ratio * 100))
         if key not in self._pictures:
-            side = QSize(THUMBNAIL, THUMBNAIL)
-            picture = QPixmap(side * ratio)
-            picture.setDevicePixelRatio(ratio)
-            picture.fill(base)
-            painter = QPainter(picture)
-            span = pictured_span(pattern.lines) * THUMBNAIL_PART
-            paint_pattern(painter, QRect(0, 0, THUMBNAIL, THUMBNAIL), pattern, span, ink)
-            painter.end()
-            self._pictures[key] = pattern, picture
+            side = QSize(gallery.side, gallery.side)
+            self._pictures[key] = thing, gallery.picture(thing, side, palette, ratio)
         return self._pictures[key][1]
 
     def paint(
@@ -423,13 +428,13 @@ class _Cards(QStyledItemDelegate):
         option: QStyleOptionViewItem,
         index: QModelIndex | QPersistentModelIndex,
     ) -> None:
-        pattern: HatchPattern = index.data(_PATTERN)
+        side = self._gallery.side
         palette, view = option.palette, option.widget
         ratio = view.devicePixelRatioF() if isinstance(view, QWidget) else 1.0
         cell: QRect = option.rect
-        picture = QRect(cell.left() + GAP // 2, cell.top() + 2, THUMBNAIL, THUMBNAIL)
+        picture = QRect(cell.left() + GAP // 2, cell.top() + 2, side, side)
         painter.save()
-        painter.drawPixmap(picture.topLeft(), self._picture(pattern, palette, ratio))
+        painter.drawPixmap(picture.topLeft(), self._picture(index.data(_PATTERN), palette, ratio))
         chosen = bool(option.state & QStyle.StateFlag.State_Selected)
         edge = accent(palette) if chosen else palette.mid().color()
         painter.setPen(QPen(edge, 2 if chosen else 1))
@@ -444,9 +449,7 @@ class _Cards(QStyledItemDelegate):
             painter.setPen(accent(palette))
             painter.drawText(box, Qt.AlignmentFlag.AlignCenter, badge)
         painter.setPen(palette.text().color())
-        under = QRect(
-            picture.left(), picture.bottom() + 4, THUMBNAIL, 2 * option.fontMetrics.height()
-        )
+        under = QRect(picture.left(), picture.bottom() + 4, side, 2 * option.fontMetrics.height())
         flags = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap
         painter.drawText(under, flags, index.data(Qt.ItemDataRole.DisplayRole))
         painter.restore()
@@ -455,8 +458,10 @@ class _Cards(QStyledItemDelegate):
 class PatternGallery(QListWidget):
     """Patterns as pictures, in rows, one of them chosen."""
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, parent: QWidget | None = None, side: int = THUMBNAIL) -> None:
+        """Its pictures are ``side`` pixels wide."""
         super().__init__(parent)
+        self.side = side
         self.setItemDelegate(_Cards(self))
         self.setViewMode(QListView.ViewMode.IconMode)
         self.setMovement(QListView.Movement.Static)
@@ -464,22 +469,43 @@ class PatternGallery(QListWidget):
         self.setUniformItemSizes(True)
         self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
-        self.setMinimumWidth(2 * (THUMBNAIL + GAP) + 30)
+        self.setMinimumWidth(2 * (side + GAP) + 30)
+
+    def picture_key(self, thing: object) -> object:
+        """What the picture of ``thing`` depends on, besides itself."""
+        return None
+
+    def picture(self, thing: object, size: QSize, palette: QPalette, ratio: float) -> QPixmap:
+        """``thing``, one of those shown, drawn in ``size``."""
+        assert isinstance(thing, HatchPattern)
+        picture = QPixmap(size * ratio)
+        picture.setDevicePixelRatio(ratio)
+        picture.fill(palette.base().color())
+        painter = QPainter(picture)
+        span = pictured_span(thing.lines) * THUMBNAIL_PART
+        rect = QRect(QPoint(0, 0), size)
+        paint_pattern(painter, rect, thing, span, palette.text().color())
+        painter.end()
+        return picture
 
     def show_patterns(
-        self, patterns: list[tuple[HatchPattern, str, str]], chosen: str | None
+        self, patterns: Sequence[tuple[HatchPattern, str, str]], chosen: str | None
     ) -> None:
         """Shows ``patterns``, each with what it is and its badge, if any;
         the one named ``chosen`` chosen, or none."""
+        self.show_things(patterns, chosen)
+
+    def show_things(self, things: Sequence[tuple[Named, str, str]], chosen: str | None) -> None:
+        """The same, for whatever :meth:`picture` draws."""
         self.blockSignals(True)
         self.clear()
-        for pattern, says, badge in patterns:
+        for thing, says, badge in things:
             item = QListWidgetItem(says)
-            item.setData(_PATTERN, pattern)
+            item.setData(_PATTERN, thing)
             item.setData(_BADGE, badge)
-            item.setToolTip(pattern.name)
+            item.setToolTip(thing.name)
             self.addItem(item)
-            if pattern.name == chosen:
+            if thing.name == chosen:
                 self.setCurrentItem(item)
         self.blockSignals(False)
         if self.currentItem() is not None:
@@ -487,9 +513,13 @@ class PatternGallery(QListWidget):
 
     def pattern(self) -> HatchPattern | None:
         """The one chosen."""
+        thing = self.thing()
+        return thing if isinstance(thing, HatchPattern) else None
+
+    def thing(self) -> object:
+        """The one chosen, whatever it is; None if none is."""
         item = self.currentItem()
-        pattern: HatchPattern | None = None if item is None else item.data(_PATTERN)
-        return pattern
+        return None if item is None else item.data(_PATTERN)
 
     def patterns(self) -> list[HatchPattern]:
         """Those shown, in order."""
