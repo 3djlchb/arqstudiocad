@@ -145,8 +145,8 @@ pub use dimensions::{AngularDimensionSpec, AngularMeasured, DimensionSpec, Radia
 pub use divide::{MOST_MARKS, MarkWith};
 pub use document::Document;
 pub use drawing::{
-    CIRCLE_SEGMENTS, DrawItem, LineStyle, RunPart, Shape, SpaceConic, SpaceItem, SpacePath,
-    join_run,
+    CIRCLE_SEGMENTS, DrawItem, GradientFill, LineStyle, RunPart, Shape, SpaceConic, SpaceItem,
+    SpacePath, join_run,
 };
 pub use drawing_patterns::DrawingPattern;
 pub use entities::EntityStyle;

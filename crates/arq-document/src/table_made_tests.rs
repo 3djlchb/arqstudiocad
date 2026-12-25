@@ -650,13 +650,28 @@ fn a_hatch_in_a_preview_is_what_it_draws() {
     let pattern = |side: f64, apart: f64| {
         let (area, lines) = (area(side), lines(apart));
         Shape::Pattern(std::sync::Arc::new(arq_geometry::HatchPattern {
-            area,
+            area: area.into(),
             lines,
         }))
     };
     let solid = strokes(&Shape::Fill(std::sync::Arc::new(area(1.0))));
     assert_eq!(solid.len(), 4);
     assert_eq!(solid[3], [p(0.0, 4.0), p(0.0, 0.0)]);
+    let shaded = arq_geometry::HatchGradient::new(
+        area(1.0).into(),
+        arq_geometry::Gradient {
+            figure: arq_geometry::GradientFigure::Curved,
+            inverted: false,
+            angle: 0.0,
+            mirrored: false,
+            shift: 0.0,
+        },
+    );
+    let shaded = Shape::Gradient(std::sync::Arc::new(crate::drawing::GradientFill {
+        gradient: shaded.unwrap(),
+        colors: [crate::Color::Index(1), crate::Color::Index(2)],
+    }));
+    assert_eq!(strokes(&shaded), solid);
     // Lines at 0.5, 1.5, 2.5 and 3.5.
     let found = strokes(&pattern(1.0, 1.0));
     assert_eq!(found.len(), 4);

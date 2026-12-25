@@ -25,14 +25,17 @@ use acadrust::EntityType;
 use acadrust::entities::{BoundaryEdge, Ellipse, Hatch, Insert, LwPolyline, Spline};
 use acadrust::types::{Matrix4, Transform, Vector2, Vector3};
 use arq_geometry::{
-    Arc, BandVertex, Bounds2, Circle, Geometry2, HatchArea, HatchPattern, Line, Point2, Point3,
-    Tolerance, band,
+    Arc, BandVertex, Bounds2, Circle, Geometry2, HatchArea, HatchGradient, HatchPattern, Line,
+    Point2, Point3, Tolerance, band,
 };
 use arq_kernel::Wireframe;
 
 use crate::document::Document;
 use crate::entities::EntityStyle;
 use crate::entity::{Color, EntityId};
+use crate::hatch_shapes::{
+    background_of, colors_of, families_of, gradient_of, islands_of, keep_upright, loops_of,
+};
 use crate::lineweights::{Lineweight, LineweightSetting};
 use crate::ocs::plan_normal;
 use crate::translate::{codec_bounds, color_from_codec, handle, plan_of, text_layout};
@@ -85,10 +88,24 @@ pub enum Shape {
     /// The area a solid hatch fills (ADR 0070 D3), its outline a pixel wide
     /// so that it shows however narrow: drawn under the strokes. Shared.
     Fill(Shared<HatchArea>),
+    /// The area a hatch fills from one color to another (ADR 0070 D3), its
+    /// outline a pixel wide as a solid's: drawn under the strokes, and in
+    /// these colors, not its item's. Shared.
+    Gradient(Shared<GradientFill>),
     /// The area a hatch fills with a pattern (ADR 0070 D3): its boundary and
     /// line families, not its strokes, which whoever draws it asks for
     /// where they are seen. Drawn under the other strokes. Shared.
     Pattern(Shared<HatchPattern>),
+}
+
+/// A gradient and its two colors: ACI indices or RGB, never ByLayer or
+/// ByBlock.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GradientFill {
+    /// Where it is and how it goes from one color to the other.
+    pub gradient: HatchGradient,
+    /// The first color and the second.
+    pub colors: [Color; 2],
 }
 
 impl From<Geometry2> for Shape {
@@ -120,6 +137,7 @@ impl Shape {
             | Self::Placeholder(_)
             | Self::Triangle(_)
             | Self::Fill(_)
+            | Self::Gradient(_)
             | Self::Pattern(_) => None,
         }
     }
@@ -127,7 +145,10 @@ impl Shape {
     /// Whether it lies under what other objects draw, so that they are
     /// picked before it: a hatch's boundary, fill or pattern.
     pub fn is_hatch(&self) -> bool {
-        matches!(self, Self::Edge(_) | Self::Fill(_) | Self::Pattern(_))
+        matches!(
+            self,
+            Self::Edge(_) | Self::Fill(_) | Self::Gradient(_) | Self::Pattern(_)
+        )
     }
 
     /// The box around the shape.
@@ -144,6 +165,7 @@ impl Shape {
             Shape::Spline(ref s) => s.bounds(),
             Shape::Edge(ref curve) => curve.bounds(),
             Shape::Fill(ref area) => area.bounds(),
+            Shape::Gradient(ref fill) => fill.gradient.area().bounds(),
             Shape::Pattern(ref pattern) => pattern.area.bounds(),
         }
     }
@@ -1280,13 +1302,16 @@ impl<'a> Painter<'a> {
         if parts.is_empty() {
             return self.placeholder(e, color, out);
         }
-        let lines = if h.is_solid || h.is_mpolygon || h.gradient_color.enabled {
+        let shaded = h.gradient_color.enabled && !h.is_mpolygon;
+        let lines = if h.is_solid || h.is_mpolygon || shaded {
             Vec::new()
         } else {
-            crate::hatch_shapes::families_of(h, n)
+            families_of(h, n)
         };
-        let solid = h.is_solid && !h.is_mpolygon && !h.gradient_color.enabled;
-        let whole = self.space.is_none() && (solid || !lines.is_empty());
+        let solid = h.is_solid && !h.is_mpolygon && !shaded;
+        let layer = self.effective_layer(e, ctx);
+        let resolved = |raw| self.resolve_color(raw, layer, ctx);
+        let whole = self.space.is_none() && (solid || shaded || !lines.is_empty());
         let start = out.len();
         let mut loops = Vec::new();
         let mut from = 0;
@@ -1301,10 +1326,10 @@ impl<'a> Painter<'a> {
                     .iter()
                     .filter_map(|i| i.shape.curve())
                     .collect();
-                loops.extend(crate::hatch_shapes::loops_of(&curves));
+                loops.extend(loops_of(&curves));
             }
         }
-        let Some(area) = HatchArea::new(loops, crate::hatch_shapes::islands_of(h)) else {
+        let Some(area) = HatchArea::new(loops, islands_of(h)) else {
             return;
         };
         for item in &mut out[start..] {
@@ -1312,16 +1337,37 @@ impl<'a> Painter<'a> {
                 item.shape = Shape::Edge(curve);
             }
         }
-        out.push(DrawItem {
-            shape: if solid {
-                Shape::Fill(Shared::new(area))
-            } else {
-                Shape::Pattern(Shared::new(HatchPattern { area, lines }))
-            },
-            color,
-            linetype: None,
-            run: None,
+        let area = Shared::new(area);
+        let mut push = |shape, color| {
+            out.push(DrawItem {
+                shape,
+                color,
+                linetype: None,
+                run: None,
+            });
+        };
+        if !shaded && !solid {
+            // Under its pattern, in a color of its own.
+            if let Some(background) = background_of(h) {
+                push(Shape::Fill(area.clone()), resolved(background));
+            }
+            push(
+                Shape::Pattern(Shared::new(HatchPattern { area, lines })),
+                color,
+            );
+            return;
+        }
+        let colors = colors_of(h).filter(|_| shaded);
+        let gradient = colors.and_then(|colors| {
+            Some(GradientFill {
+                gradient: HatchGradient::new(area.clone(), gradient_of(h, n))?,
+                colors: colors.map(resolved),
+            })
         });
+        match gradient {
+            Some(fill) => push(Shape::Gradient(Shared::new(fill)), color),
+            None => push(Shape::Fill(area), color),
+        }
     }
 
     /// Draws the pieces the codec breaks `e` into, or its box if none.
@@ -1482,6 +1528,9 @@ impl<'a> Painter<'a> {
                 self.emit(child, &inner, out);
             } else {
                 let mut moved = child.clone();
+                if let EntityType::Hatch(hatch) = &mut moved {
+                    keep_upright(hatch, t);
+                }
                 moved.apply_transform(t);
                 if let (EntityType::Hatch(own), EntityType::Hatch(placed)) = (child, &mut moved) {
                     stretch_dashes(own, placed, t);
@@ -2178,7 +2227,9 @@ fn raised(item: DrawItem, z: f64) -> Option<SpaceItem> {
     };
     let points: Vec<Point3> = match &item.shape {
         // A fill is drawn in plan only; in space the curves stand for it.
-        Shape::Triangle(_) | Shape::Fill(_) | Shape::Pattern(_) => return None,
+        Shape::Triangle(_) | Shape::Fill(_) | Shape::Gradient(_) | Shape::Pattern(_) => {
+            return None;
+        }
         Shape::Edge(curve) => {
             let shape = curve.clone().into();
             return raised(DrawItem { shape, ..item }, z);

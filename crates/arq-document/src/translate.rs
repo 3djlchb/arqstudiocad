@@ -581,6 +581,9 @@ pub(crate) fn transform_whole(e: &mut EntityType, t: Transform2) {
             [0.0, 0.0, 0.0, 1.0],
         ],
     });
+    if let EntityType::Hatch(hatch) = &mut *e {
+        crate::hatch_shapes::keep_upright(hatch, &codec);
+    }
     e.apply_transform(&codec);
     if let (Some(before), EntityType::Insert(after)) = (array, &mut *e) {
         carry_array_spacing(&before, after, &codec);

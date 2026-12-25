@@ -286,8 +286,8 @@ takes it back:
   one drawn under it.
 - **In blocks,** a pattern goes with its reference, also with different
   scales in X and Y, which the codec's own rule gets wrong.
-- **Still by their boundary:** gradients (3b), a hatch whose file keeps no
-  lines, MPOLYGON, and every hatch in a 3D view.
+- **Still by their boundary:** a hatch whose file keeps no lines, MPOLYGON,
+  and every hatch in a 3D view.
 - **Measured** on the development machine: 100,000 objects without hatches,
   the same as before (0.96 to 1.04 on the CPU and the GPU). 900 hatches side
   by side: 1.7 ms a frame from far, 3.0 ms with their strokes on the CPU,
@@ -301,6 +301,37 @@ takes it back:
   their strokes.
 - **Not checked yet:** the same drawing side by side with AutoCAD or
   ProgeCAD.
+
+3b (2026-12-24), gradients and background color:
+
+- **The nine gradients** are five figures (linear, cylinder, spherical,
+  hemispherical, curved), and four of them with their colors changed over.
+  Each gives a shade, from the first color to the second, at every point of
+  the box around the area, turned as the gradient is. How they run was
+  measured on the picture of the gradient dialog in BricsCAD's help; the
+  formulas are ours (`hatch_gradient.rs`).
+- **Drawn** as triangles with a color at each corner, cut until the color
+  strays two of its 255 steps at most, and fewer when it is seen small; with
+  an outline a pixel wide, as a solid's. `Shape` gains `Gradient`, which has
+  its two colors: a gradient does not take the color of its hatch.
+- **Colors** are kept in the file, both, also in one of a single color. One
+  without any is drawn as a solid.
+- **Shifted** ("not centered" in the dialog): the figure is moved half way to
+  the upper left corner. That is our reading of what the format says; the
+  amount is still to be compared with AutoCAD.
+- **Mirrored,** a figure with a top keeps it where the mirror takes it, in a
+  block, by MIRROR and by EXPLODE; the codec turned it upside down.
+- **Background color** is read from the hatch's extended data
+  (`HATCHBACKGROUNDCOLOR`): RGB, an index, ByLayer or ByBlock. It is a solid
+  fill of its own under the pattern, so such a hatch is picked anywhere on
+  it. MATCHPROP gives it with the pattern.
+- **Measured** on the development machine: without gradients, the same as
+  before. 900 gradients side by side, on the CPU 12.9 ms a frame from far and
+  11.3 ms filling the view; on the GPU 0.8 ms. ARES's gas station, with 457
+  gradients, from 17 to 32 ms on the CPU where they fill the view.
+- **Not checked yet:** as 3a; and no sample drawing has a background color.
+  The reference machine measures the gradients later, when the maintainer
+  arranges it; no pull request waits for it.
 
 1. **The patterns and the generator:** the `.pat` reader and writer, the
    bundled file, the generator in `arq-geometry`.

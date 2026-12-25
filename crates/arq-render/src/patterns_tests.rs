@@ -95,7 +95,9 @@ fn strokes_past_the_limit_are_a_tone() {
     let square = [(0.0, 0.0), (9.0, 0.0), (9.0, 9.0), (0.0, 9.0)];
     let square = square.map(|(x, y)| (p(x, y), 0.0)).into();
     let pattern = |line| HatchPattern {
-        area: HatchArea::new(vec![square], Islands::Normal).unwrap(),
+        area: HatchArea::new(vec![square], Islands::Normal)
+            .unwrap()
+            .into(),
         lines: vec![line],
     };
     let region = Bounds2::new(p(0.0, 0.0), p(9.0, 9.0));

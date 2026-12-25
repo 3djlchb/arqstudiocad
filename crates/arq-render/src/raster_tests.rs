@@ -538,6 +538,7 @@ impl Sink for Recorder {
     fn wide(&mut self, _: (f32, f32), _: (f32, f32), _: f32) {
         self.calls.push('w');
     }
+    fn shade(&mut self, _: Option<PartShading>) {}
 }
 
 #[test]
@@ -726,6 +727,9 @@ impl Sink for TinySkia {
     }
     fn wide(&mut self, _: (f32, f32), _: (f32, f32), _: f32) {
         unreachable!("the former painter knew no lineweights");
+    }
+    fn shade(&mut self, _: Option<PartShading>) {
+        unreachable!("nor gradients");
     }
 }
 

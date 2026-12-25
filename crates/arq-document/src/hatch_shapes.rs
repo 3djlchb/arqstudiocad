@@ -3,11 +3,19 @@
 //! line families as they lie in the world.
 
 use std::collections::VecDeque;
+use std::f64::consts::PI;
 
 use acadrust::entities::{Hatch, HatchStyleType};
-use arq_geometry::{Bounds2, Geometry2, Islands, PatternLine, Point2, Vector2};
+use acadrust::types::{Transform, Vector3};
+use acadrust::xdata::XDataValue;
+use arq_geometry::{
+    Bounds2, Geometry2, Gradient, GradientFigure, Islands, PatternLine, Point2, Vector2,
+};
 
+use crate::drawing::ocs_to_world;
+use crate::entity::Color;
 use crate::ocs::PlanNormal;
+use crate::translate::color_from_codec;
 
 /// Two ends this near, for the size of their boundary, are one point.
 const NEAR: f64 = 1e-6;
@@ -40,6 +48,89 @@ pub(crate) fn families_of(hatch: &Hatch, normal: PlanNormal) -> Vec<PatternLine>
             .ok()
         })
         .collect()
+}
+
+/// The application a hatch keeps the color behind its pattern under.
+pub(crate) const BACKGROUND: &str = "HATCHBACKGROUNDCOLOR";
+
+/// The color under `hatch`'s pattern, as it is stored: ByLayer, ByBlock, an
+/// index or RGB; `None` when it has none.
+pub(crate) fn background_of(hatch: &Hatch) -> Option<Color> {
+    let values = &hatch.common.extended_data.get_record(BACKGROUND)?.values;
+    let raw = values.iter().find_map(|value| match value {
+        XDataValue::Integer32(raw) => Some(*raw),
+        _ => None,
+    })?;
+    // How the color is given, and it.
+    let [by, r, g, b] = raw.to_be_bytes();
+    match by {
+        0xC0 => Some(Color::ByLayer),
+        0xC1 => Some(Color::ByBlock),
+        0xC2 => Some(Color::Rgb { r, g, b }),
+        0xC3 if b > 0 => Some(Color::Index(b)),
+        _ => None,
+    }
+}
+
+/// The two colors of `hatch`'s gradient, as they are stored; `None` without
+/// any. One of a single color keeps its lighter or darker one too.
+pub(crate) fn colors_of(hatch: &Hatch) -> Option<[Color; 2]> {
+    let colors = &hatch.gradient_color.colors;
+    let (first, last) = (colors.first()?, colors.last()?);
+    Some([first, last].map(|entry| color_from_codec(entry.color)))
+}
+
+/// The gradient of `hatch` as it lies in the world. A name nobody knows is
+/// drawn as the plain one, from one side to the other.
+pub(crate) fn gradient_of(hatch: &Hatch, normal: PlanNormal) -> Gradient {
+    let own = &hatch.gradient_color;
+    let (figure, inverted) = figure_of(&own.name);
+    Gradient {
+        figure,
+        inverted,
+        angle: normal.map_angle(own.angle),
+        mirrored: normal == PlanNormal::Down,
+        shift: own.shift,
+    }
+}
+
+/// The figure a gradient's name says, and whether its colors change places.
+fn figure_of(name: &str) -> (GradientFigure, bool) {
+    let name = name.to_ascii_uppercase();
+    let (inverted, plain) = match name.strip_prefix("INV") {
+        Some(plain) => (true, plain),
+        None => (false, name.as_str()),
+    };
+    let figure = match plain {
+        "CYLINDER" => GradientFigure::Cylinder,
+        "SPHERICAL" => GradientFigure::Spherical,
+        "HEMISPHERICAL" => GradientFigure::Hemispherical,
+        "CURVED" => GradientFigure::Curved,
+        _ => GradientFigure::Linear,
+    };
+    (figure, inverted)
+}
+
+/// Turns `hatch`'s gradient half round if `t`, about to be applied to it,
+/// is a mirror: what is up in the figure is a quarter turn from its angle,
+/// so mirroring that angle, as the codec does, leaves upside down a figure
+/// that has a top. The other figures look alike either way.
+pub(crate) fn keep_upright(hatch: &mut Hatch, t: &Transform) {
+    let own = &hatch.gradient_color;
+    let has_top = matches!(
+        figure_of(&own.name).0,
+        GradientFigure::Hemispherical | GradientFigure::Curved
+    );
+    if !own.enabled || !has_top {
+        return;
+    }
+    let ocs = ocs_to_world(hatch.normal);
+    let (sin, cos) = own.angle.sin_cos();
+    let placed = |x, y| t.apply_rotation(ocs.apply(Vector3::new(x, y, 0.0)));
+    let normal = t.apply_rotation(hatch.normal);
+    if normal.cross(&placed(cos, sin)).dot(&placed(-sin, cos)) < 0.0 {
+        hatch.gradient_color.angle += PI;
+    }
 }
 
 /// Curves joined one after another: the vertices they pass, each with the

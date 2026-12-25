@@ -1038,7 +1038,25 @@ fn the_gpu_draws_hatches_as_the_cpu_does() {
         };
         // Each scene, the style it is seen in, and where both must have
         // the same color.
-        let cases: [Case; 6] = [
+        let cases: [Case; 10] = [
+            (
+                "gradients",
+                h::gradients(),
+                t::DARK,
+                vec![(11, 20), (50, 25), (88, 38), (50, 70), (20, 60), (2, 50)],
+            ),
+            (
+                "translucent gradients",
+                h::glass_gradients(),
+                t::DARK,
+                vec![(15, 50), (45, 20), (70, 50), (24, 50), (34, 50)],
+            ),
+            (
+                "a color behind a pattern",
+                h::a_color_behind_a_pattern(),
+                t::DARK,
+                vec![(30, 49), (30, 45), (15, 45)],
+            ),
             (
                 "a solid under lines",
                 h::solid_under_lines(),
@@ -1070,6 +1088,12 @@ fn the_gpu_draws_hatches_as_the_cpu_does() {
                 vec![(60, 49), (60, 51), (80, 49), (60, 40)],
             ),
             ("a sliver", h::sliver(), t::DARK, vec![(50, 47)]),
+            (
+                "a sliver of a gradient",
+                h::shaded_sliver(),
+                t::DARK,
+                vec![(50, 47)],
+            ),
         ];
         for (case, scene, style, probes) in cases {
             let (cpu, img) = both(&mut gpu, &scene, &t::camera(), style);
@@ -1083,6 +1107,30 @@ fn the_gpu_draws_hatches_as_the_cpu_does() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn a_gradients_outline_has_its_colors_on_the_gpu() {
+    use crate::raster::hatch_tests as h;
+    use crate::raster::transparency_tests as t;
+    let _gpu = one_at_a_time();
+    for antialias in [false, true] {
+        let Some(mut gpu) = renderer(antialias) else {
+            return;
+        };
+        // All that shows of it is its outline: from red to blue.
+        let (_, img) = both(&mut gpu, &h::shaded_sliver(), &t::camera(), t::DARK);
+        let seen = |x: u32| {
+            let column = (48..53).map(|y| t::pixel(&img, x, y));
+            let [r, _, b] = column.max_by_key(|p| p[0].max(p[2])).unwrap();
+            i32::from(r) - i32::from(b)
+        };
+        let ends = (seen(24), seen(50), seen(75));
+        assert!(
+            ends.0 > 100 && ends.1.abs() < 20 && ends.2 < -100,
+            "{ends:?}"
+        );
     }
 }
 
