@@ -359,6 +359,8 @@ takes it back:
   11.3 ms filling the view; on the GPU 0.8 ms. ARES's gas station, with 457
   gradients, from 17 to 32 ms on the CPU where they fill the view.
 - **Not checked yet:** as 3a; and no sample drawing has a background color.
+  The reference machine measures the gradients later, when the maintainer
+  arranges it; no pull request waits for it.
 
 4b (2026-12-24), the ribbon tab:
 
@@ -384,7 +386,8 @@ takes it back:
   hatch: moving the cursor takes 1.2 to 2.2 ms more than during LINE, on the
   CPU and on the GPU; the picture is made again in 1 to 9 ms. Start-up: 1.4 ms
   for the tab's buttons; the rest is read with the first hatch.
-- **Not checked yet:** the reference machine.
+- **Not checked yet:** the reference machine. It is measured there later, when
+  the maintainer arranges it; no pull request waits for it.
 
 4c (2026-12-24), the Hatch Manager:
 
