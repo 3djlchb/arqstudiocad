@@ -34,6 +34,7 @@ from arqstudiocad.core import (
     CadColor,
     CadDocument,
     CadNumberFormat,
+    CadTableCell,
 )
 from arqstudiocad.i18n import tr
 from arqstudiocad.ui.command_icons import barred_table_icon, table_icon
@@ -87,6 +88,16 @@ def tool_labels() -> dict[str, str]:
         "table:left": tr("Align Left"),
         "table:center": tr("Align Center"),
         "table:right": tr("Align Right"),
+        "table:wrap": tr("Wrap Text"),
+        "table:stack": tr("Vertical"),
+        "table:flat": tr("Horizontal"),
+        "table:turn_up": tr("Rotate Text Up"),
+        "table:turn_down": tr("Rotate Text Down"),
+        "table:across_row": tr("Horizontal, cells of a row"),
+        "table:across_column": tr("Vertical, cells of a column"),
+        "table:shrink": tr("Shrink to Fit"),
+        "table:fit_rows": tr("Fit Row Height"),
+        "table:justify": tr("Justify"),
         "table:merge_all": tr("Merge All"),
         "table:merge_rows": tr("Merge by Rows"),
         "table:merge_columns": tr("Merge by Columns"),
@@ -135,6 +146,11 @@ CELLS_TYPE = "application/x-table-cells"
 COLOR_TOOLS = ("table:text_color", "table:fill")
 #: How a cell's text is written, as :class:`CadTableCell` names it.
 type Emphasis = Literal["bold", "italic", "underline"]
+#: What the tools that press give the core, pressed or not.
+_WRAP: Mapping[bool, Literal["wrap", "line"]] = {True: "wrap", False: "line"}
+_SHRINK: Mapping[bool, Literal["shrink", "wrap"]] = {True: "shrink", False: "wrap"}
+_ROW: Mapping[bool, Literal["row"] | None] = {True: "row", False: None}
+_COLUMN: Mapping[bool, Literal["column"] | None] = {True: "column", False: None}
 #: What a field of the tab gives the cells.
 type SizeOf = Literal["rows", "columns", "text"]
 
@@ -163,6 +179,9 @@ def refusal(reason: str) -> str:
         "it is locked": tr("One of the cells is locked."),
         "it holds a field": tr("One of the cells holds a field."),
         "has formatting codes": tr("One of the cells has formatting codes of its own."),
+        "titles and merged cells are not centered": tr(
+            "Titles and merged cells are not centered across others."
+        ),
         "a table has at most": tr("A table cannot have so many cells."),
     }.items():
         if part in reason:
@@ -192,6 +211,10 @@ class TableTools(QObject):
         "style",
     )
 
+    #: How a cell's text is set, the tools that say so.
+    _FLOWS = ("wrap", "justify", "stack", "flat", "turn_up", "turn_down", "shrink")
+    _OVER: tuple[Literal["row", "column"], ...] = ("row", "column")
+
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
         self._window = parent
@@ -202,10 +225,20 @@ class TableTools(QObject):
         self._copied: tuple[str, CadCellClip] | None = None
         #: How the first cell selected shows numbers.
         self.number: CadNumberFormat | None = None
+        #: The tools of how its text is set that it has.
+        self._pressed: frozenset[str] = frozenset()
         self.actions: dict[str, QAction] = {key: QAction(self) for key in tool_labels()}
         for key, action in self.actions.items():
             action.setObjectName(f"action_{key.replace(':', '_')}")
-        for name in (*self._ACROSS, *self._UP, *self._EMPHASIS, "thousands", "format_painter"):
+        for name in (
+            *self._ACROSS,
+            *self._UP,
+            *self._EMPHASIS,
+            *self._FLOWS,
+            *(f"across_{over}" for over in self._OVER),
+            "thousands",
+            "format_painter",
+        ):
             self.actions[f"table:{name}"].setCheckable(True)
         for key, keys in TOOL_KEYS.items():
             action = self.actions[key]
@@ -232,6 +265,16 @@ class TableTools(QObject):
             "even_columns": partial(self._even, False),
             "even_rows": partial(self._even, True),
             "fit": self._fit,
+            "wrap": partial(self._press, "wrap"),
+            "shrink": partial(self._press, "shrink"),
+            "justify": partial(self._press, "justify"),
+            "across_row": partial(self._press, "across_row"),
+            "across_column": partial(self._press, "across_column"),
+            "stack": self._stack,
+            "flat": partial(self._turn, 0),
+            "turn_up": partial(self._turn, 1),
+            "turn_down": partial(self._turn, 3),
+            "fit_rows": partial(self._fit_side, "rows"),
             "merge_all": partial(self._merge, "all"),
             "merge_rows": partial(self._merge, "rows"),
             "merge_columns": partial(self._merge, "columns"),
@@ -296,6 +339,12 @@ class TableTools(QObject):
             self._cells.resize, self._cells.fit = self._resize, self._fit_side
         held = self._cells.held() if self._cells is not None else None
         up, across = (None, None) if held is None else divmod(held.alignment - 1, 3)
+        # The one that says where the text goes: these replace the sides.
+        if held is not None and (held.justified or held.over == "row"):
+            across = None
+        if held is not None and held.over == "column":
+            up = None
+        self._show_flow(held)
         for sides, at in ((self._UP, up), (self._ACROSS, across)):
             for index, side in enumerate(sides):
                 self.actions[f"table:{side}"].setChecked(index == at)
@@ -315,6 +364,34 @@ class TableTools(QObject):
                     self._bars[tool] = color
                     self._bar(tool)
         self.refreshed.emit()
+
+    def _show_flow(self, held: CadTableCell | None) -> None:
+        """Presses the tools that say how the first cell's text is set."""
+        pressed: set[str] = set()
+        if held is not None:
+            pressed = {
+                name
+                for name, on in {
+                    "wrap": held.fitting == "wrap",
+                    "shrink": held.fitting == "shrink",
+                    "justify": held.justified,
+                    "stack": held.stacked,
+                    "flat": not held.stacked and held.quarters == 0,
+                    "turn_up": held.quarters == 1,
+                    "turn_down": held.quarters == 3,
+                    "across_row": held.over == "row",
+                    "across_column": held.over == "column",
+                }.items()
+                if on
+            }
+        for name in (*self._FLOWS, *(f"across_{over}" for over in self._OVER)):
+            self.actions[f"table:{name}"].setChecked(name in pressed)
+        self._pressed = frozenset(pressed)
+        top, left, bottom, right = self._box() or (0, 0, 0, 0)
+        for over, several in (("row", left != right), ("column", top != bottom)):
+            # It takes several; one that has it can leave it alone.
+            can = held is not None and (several or held.over == over)
+            self.actions[f"table:across_{over}"].setEnabled(can)
 
     def size(self, side: SizeOf) -> float | None:
         """How high the selected rows are, or how wide the columns, None when
@@ -483,6 +560,30 @@ class TableTools(QObject):
         box = self._box()
         if box is not None:
             self._change(lambda d, table: d.align_table_cells(table, box, across, up))
+
+    # How their texts are set
+
+    def _press(self, name: str) -> None:
+        """Sets the cells' texts as tool ``name`` says, or as without it
+        when the first one has it already."""
+        on = name not in self._pressed
+        match name:
+            case "wrap":
+                self.format(lambda d, table, box: d.fit_table_text(table, box, _WRAP[on]))
+            case "shrink":
+                self.format(lambda d, table, box: d.fit_table_text(table, box, _SHRINK[on]))
+            case "justify":
+                self.format(lambda d, table, box: d.justify_table_text(table, box, on))
+            case "across_row":
+                self.format(lambda d, table, box: d.center_table_text(table, box, _ROW[on]))
+            case "across_column":
+                self.format(lambda d, table, box: d.center_table_text(table, box, _COLUMN[on]))
+
+    def _stack(self) -> None:
+        self.format(lambda d, table, box: d.stack_table_text(table, box))
+
+    def _turn(self, quarters: int) -> None:
+        self.format(lambda d, table, box: d.turn_table_text(table, box, quarters))
 
     # How the cells look
 

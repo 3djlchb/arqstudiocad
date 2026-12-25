@@ -292,9 +292,12 @@ def test_every_icon_of_every_place_has_its_text(qtbot: QtBot) -> None:
     assert len(switches) == 10
     places += [("status bar", button) for button in switches]
     places.append(("tabs", window.start_page_button))
-    for menu in lists:
+    for menu in lists:  # those that a list opens beside it join as it is made
         menu.aboutToShow.emit()
-        assert len(menu.buttons) == len(menu.items) > 1
+        beside = [branch.menu_beside for branch in menu.branches]
+        lists += beside
+        inside = sum(len(one.items) for one in beside)
+        assert len(menu.buttons) - len(beside) + inside == len(menu.items) > 1
         places += [("list", button) for button in menu.buttons]
     for where, widget in places:
         found = explained(widget)

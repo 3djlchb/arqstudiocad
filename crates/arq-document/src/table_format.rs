@@ -17,7 +17,9 @@ use crate::error::DocumentResult;
 use crate::table_block::{applied, looks, shows_block};
 use crate::table_clip::whole;
 use crate::table_edit::{CellBox, cut, refused, touches};
+use crate::table_flow::{Fitting, Flow, Over};
 use crate::table_props::{CellLocks, kinds, text_style};
+use crate::table_scale::{row_style_id, style_of};
 use crate::translate::color_to_codec;
 
 /// The borders of a box of cells.
@@ -85,6 +87,17 @@ pub enum CellFormat {
         /// With a line under them.
         underline: Option<bool>,
     },
+    /// Their lines from side to side, but the last of each paragraph: in as
+    /// many as they need, and not centered over other cells; or no longer so.
+    Justify(bool),
+    /// How those longer than their cell are set.
+    Fitting(Fitting),
+    /// Their letters one under another, or no longer so.
+    Stack(bool),
+    /// Centered over the empty cells after theirs in the box, which stay
+    /// apart; with None, no longer so. Titles and merged cells are left as
+    /// they are.
+    Over(Option<Over>),
     /// Their borders.
     Borders(CellBorders),
     /// How they show numbers; None, as they were typed.
@@ -433,7 +446,20 @@ pub(crate) fn format_cells(
     let old = table.clone();
     let looks = looks(cad, &old);
     let cut = cut(&old, cells);
+    let ranges = old.canonical_merged_ranges();
+    let style = style_of(cad, &old);
+    // Whether some cell can be centered over others.
+    let mut found = false;
     let [top, left, bottom, right] = cells;
+    if let CellFormat::Over(Some(over)) = format {
+        let one = match over {
+            Over::Row => left == right,
+            Over::Column => top == bottom,
+        };
+        if one {
+            return Err(refused("a text is centered over several cells"));
+        }
+    }
     for row in top..=bottom {
         for column in left..=right {
             if cut.iter().any(|c| touches(c, [row, column, row, column])) {
@@ -478,6 +504,43 @@ pub(crate) fn format_cells(
                         emphasis.underline = underline.unwrap_or(emphasis.underline);
                     });
                 }
+                CellFormat::Justify(justified) => {
+                    let family = look.family(cad);
+                    emphasize(cell, family.as_deref(), |emphasis| {
+                        emphasis.justified = *justified;
+                    });
+                    if *justified && !shows_block(cell) {
+                        Flow::change(cell, |flow| {
+                            flow.fitting = Fitting::Wrap;
+                            flow.stacked = false;
+                            flow.over = flow.over.filter(|over| *over != Over::Row);
+                        });
+                    }
+                }
+                // They are of texts alone.
+                CellFormat::Fitting(_) | CellFormat::Stack(_) | CellFormat::Over(_)
+                    if shows_block(cell) => {}
+                CellFormat::Fitting(fitting) => {
+                    Flow::change(cell, |flow| flow.fitting = *fitting);
+                }
+                CellFormat::Stack(stacked) => {
+                    Flow::change(cell, |flow| flow.stacked = *stacked);
+                    if *stacked {
+                        turn(cell, 0);
+                    }
+                }
+                CellFormat::Over(over) => {
+                    let apart = !ranges.iter().any(|r| r.contains(row, column))
+                        && row_style_id(style, &old, row) != 1;
+                    if apart {
+                        found = true;
+                        Flow::change(cell, |flow| flow.over = *over);
+                        if *over == Some(Over::Row) {
+                            let family = look.family(cad);
+                            emphasize(cell, family.as_deref(), |each| each.justified = false);
+                        }
+                    }
+                }
                 CellFormat::TextStyle(name) => {
                     let new = name.as_deref().map(|n| text_style(cad, n)).transpose()?;
                     let (style, name) = new.clone().unzip();
@@ -494,7 +557,10 @@ pub(crate) fn format_cells(
                 }
                 // A block is turned by who put it there.
                 CellFormat::Turn(_) if shows_block(cell) => {}
-                CellFormat::Turn(quarters) => turn(cell, *quarters),
+                CellFormat::Turn(quarters) => {
+                    turn(cell, *quarters);
+                    Flow::change(cell, |flow| flow.stacked = false);
+                }
                 CellFormat::Margins { across, up } => {
                     type Set = fn(&mut CellStyle, f64);
                     let sides: [(P, Option<f64>, Set); 4] = [
@@ -570,10 +636,16 @@ pub(crate) fn format_cells(
                     if !shows_block(cell) {
                         turn(cell, 0);
                     }
+                    Flow::default().put(cell);
                 }
                 CellFormat::Borders(_) => {}
             }
         }
+    }
+    if matches!(format, CellFormat::Over(_)) && !found {
+        return Err(refused(
+            "titles and merged cells are not centered over others",
+        ));
     }
     Ok(())
 }

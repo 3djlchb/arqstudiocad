@@ -13,8 +13,9 @@ use crate::cell_text::{Emphasis, NumberFormat, number_format, put_text, spoken, 
 use crate::document::Document;
 use crate::entity::{Color, EntityId};
 use crate::error::{DocumentError, DocumentResult};
-use crate::table_block::{TableHold, fit_rows, flows_up, look, row_needs, undrawable};
+use crate::table_block::{TableHold, fit_rows, flows_up, look, quarters, row_needs, undrawable};
 use crate::table_edit::put_rows;
+use crate::table_flow::Flow;
 use crate::table_made::MOST_CELLS;
 use crate::table_scale::{row_style_id, style_of};
 use crate::tables::Frame;
@@ -123,6 +124,10 @@ pub struct CellText {
     /// Where it goes in the cell: 1 to 9, from the top left to the bottom
     /// right, along each row.
     pub alignment: u8,
+    /// How its text is set.
+    pub flow: Flow,
+    /// How many quarters of a turn it has, 0 to 3.
+    pub turn: u8,
 }
 
 fn refused(message: String) -> DocumentError {
@@ -327,6 +332,8 @@ impl Document {
                 .ok()
                 .filter(|a| (1..=9).contains(a))
                 .unwrap_or(5),
+            flow: Flow::of(cell),
+            turn: quarters(cell).unwrap_or_default(),
         })
     }
 

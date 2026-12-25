@@ -658,6 +658,38 @@ impl CadTableCell {
         self.0.number.clone().map(CadNumberFormat)
     }
 
+    /// Whether the lines of its text go from side to side.
+    #[getter]
+    fn justified(&self) -> bool {
+        self.0.emphasis.justified
+    }
+
+    /// How its text is set when it is longer than the cell: "wrap", "line"
+    /// or "shrink" (`CadDocument.fit_table_text`).
+    #[getter]
+    fn fitting(&self) -> &'static str {
+        self.0.flow.fitting.name()
+    }
+
+    /// Whether its letters go one under another.
+    #[getter]
+    fn stacked(&self) -> bool {
+        self.0.flow.stacked
+    }
+
+    /// Whether its text is centered over the empty cells after it, in its
+    /// "row" or its "column"; None, in its own.
+    #[getter]
+    fn over(&self) -> Option<&'static str> {
+        self.0.flow.over.map(arq_core::Over::name)
+    }
+
+    /// How many quarters of a turn its text has, 0 to 3.
+    #[getter]
+    fn quarters(&self) -> u8 {
+        self.0.turn
+    }
+
     fn __repr__(&self) -> String {
         format!("CadTableCell({:?})", self.0.text)
     }

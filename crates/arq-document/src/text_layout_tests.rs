@@ -22,6 +22,7 @@ fn frame(text: &str) -> TextFrame {
         wrap: None,
         bold: false,
         underline: false,
+        justified: false,
     }
 }
 
@@ -267,4 +268,54 @@ fn the_wrapping_width_is_in_drawing_units_whatever_the_height() {
         "two words on the first line"
     );
     assert!(wrapped.min().y() < -2.0 * CAP, "the third word below");
+}
+
+#[test]
+fn justified_lines_fill_the_width_but_the_last_of_each_paragraph() {
+    let room = line_strokes("AAA AAA").1 + 4.0;
+    let mut f = frame("AAA AAA A A");
+    f.lines.push("A AAA".to_owned());
+    f.v = VAlign::Top;
+    f.wrap = Some(room);
+    let rows = |f: &TextFrame| -> Vec<[f64; 2]> {
+        let mut rows = std::collections::BTreeMap::new();
+        for stroke in layout(f).unwrap().strokes {
+            for (x, y) in [stroke.0, stroke.1].map(|p| (p.x(), p.y())) {
+                // The row, by its middle; each is 9 high and 15 apart.
+                let row = rows.entry((-y / 15.0).floor() as i32).or_insert([x, x]);
+                *row = [row[0].min(x), row[1].max(x)];
+            }
+        }
+        rows.into_values().collect()
+    };
+    let plain = rows(&f);
+    f.justified = true;
+    let full = rows(&f);
+    assert_eq!((plain.len(), full.len()), (3, 3));
+    assert!(close(plain[0][1], room - 4.0) && close(full[0][1], room));
+    assert_eq!(plain[1..], full[1..], "the last ones as they were");
+    // Whatever side it is on, all begin at the left of the same width.
+    f.h = HAlign::Right;
+    let right = rows(&f);
+    assert!(close(right[0][0], full[0][0] - room) && close(right[2][0], full[2][0] - room));
+    // With no width there is nothing to fill.
+    f.wrap = None;
+    let free = rows(&f);
+    f.justified = false;
+    assert_eq!(rows(&f), free);
+}
+
+#[test]
+fn a_line_is_cut_where_its_letters_go_out() {
+    let cut = |from, to| cut_line("AB CD", CAP, 1.0, [from, to]);
+    let whole = line_strokes("AB CD").1;
+    assert_eq!(cut(0.0, whole), ("AB CD".to_owned(), 0.0));
+    assert_eq!(cut(0.0, whole - 0.1).0, "AB C");
+    assert_eq!(cut(0.0, line_strokes("AB").1).0, "AB");
+    let (rest, begins) = cut(0.1, whole);
+    assert_eq!((rest.as_str(), begins), ("B CD", 9.0));
+    assert_eq!(cut(0.0, 0.1), ("A".to_owned(), 0.0), "a letter at least");
+    // Twice as high and half as wide: the same width.
+    let same = cut_line("AB CD", 2.0 * CAP, 0.5, [0.1, whole]);
+    assert_eq!(same, ("B CD".to_owned(), 9.0));
 }

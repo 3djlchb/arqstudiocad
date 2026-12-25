@@ -23,6 +23,7 @@ use crate::table_edit::{
     CellBox, cut, follows_blocks, format_locked, is_label, labels, refused, remerge, touches,
     within,
 };
+use crate::table_flow::Flow;
 use crate::table_format::{EDGES, border_of, facing, own_style, set_border, show_numbers, turn};
 use crate::translate::plain_paragraphs;
 
@@ -324,6 +325,7 @@ fn portable(cell: &TableCell) -> TableCell {
     new.data_link_unknown = plain.data_link_unknown;
     new.custom_data = plain.custom_data;
     new.custom_data_items = Vec::new();
+    Flow::of(cell).put(&mut new);
     new.geometry_data_flag = 0;
     new.geometry_width_with_gap = 0.0;
     new.geometry_height_with_gap = 0.0;
@@ -612,6 +614,7 @@ pub(crate) fn paint(
     let emphasis = emphasis_of(like.cell.text_value());
     let number = number_format(&like.cell);
     let turned = quarters(&like.cell).unwrap_or_default();
+    let flow = Flow::of(&like.cell);
     let looks = like
         .cell
         .contents
@@ -652,6 +655,7 @@ pub(crate) fn paint(
             }
             if !tied && !shows_block(cell) {
                 turn(cell, turned);
+                flow.put(cell);
             }
             if tied {
                 crate::table_edit::align(cell, side);
@@ -673,7 +677,7 @@ enum Key {
 }
 
 /// The number `cell` holds, or its text writes.
-fn value(cell: &TableCell) -> Option<f64> {
+pub(crate) fn value(cell: &TableCell) -> Option<f64> {
     number_in(cell).or_else(|| NumberFormat::default().number(&typed(cell)?))
 }
 
