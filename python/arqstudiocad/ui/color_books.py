@@ -1,6 +1,9 @@
 """The books of the color selector (ADR 0071 D3): lists of colors with a
 name. None is copied: the building materials' are ours, and the web's are
-the names every browser knows, which Qt has."""
+the names every browser knows, which Qt has. The user's own are those they
+save in the hatch manager (ADR 0070 D2)."""
+
+from pathlib import Path
 
 from PySide6.QtGui import QColor
 
@@ -10,14 +13,30 @@ from arqstudiocad.i18n import tr
 #: A color of a book: its name in the user's language, and the color.
 type NamedColor = tuple[str, CadColor]
 
+#: The book of the user's own.
+OWN = "own"
+#: The file with the user's, once the window says which.
+_own_file: Path | None = None
+
+
+def keep_own_in(file: Path | None) -> None:
+    """The user's colors are those of ``file``, read when they are shown."""
+    global _own_file
+    _own_file = file
+
 
 def book_names() -> dict[str, str]:
     """The books, by what they are called in the code."""
-    return {"materials": tr("Materials"), "web": tr("Web colors")}
+    return {"materials": tr("Materials"), "web": tr("Web colors"), OWN: tr("Mine")}
 
 
 def book_colors(book: str) -> list[NamedColor]:
     """The colors of ``book``, in its order."""
+    if book == OWN:
+        # Not at start-up: only this book needs the hatches' modules.
+        from arqstudiocad.fill_library import load
+
+        return [] if _own_file is None else [(s.name, s.color) for s in load(_own_file).solids]
     if book == "web":
         # Grey and gray are the same colors, spelled twice.
         names = [n for n in QColor.colorNames() if n != "transparent" and "grey" not in n]

@@ -42,6 +42,30 @@ _PIXELS = 1000
 _TEXT_MM, _TEXT_INCH = 2.5, 0.18
 
 
+@dataclass(frozen=True)
+class SolidFill:
+    """A color to fill with, under a name."""
+
+    name: str
+    color: CadColor
+
+
+@dataclass(frozen=True)
+class GradientFill:
+    """A gradient to fill with, under a name: its figure, by the name the
+    files give it, its colors and how it is turned, in radians."""
+
+    name: str
+    figure: str
+    colors: tuple[CadColor, CadColor]
+    angle: float = 0.0
+    centered: bool = True
+
+
+#: What the hatch manager gives to fill with.
+type Filling = HatchPattern | SolidFill | GradientFill
+
+
 @dataclass
 class HatchSettings:
     """What a hatch is made with. None is the current color, layer or
@@ -78,6 +102,26 @@ class HatchSettings:
         if self.pattern is not None and self.pattern.real is not pattern.real:
             self.scale = None
         self.kind, self.pattern = "pattern", pattern
+
+    def fill_with(self, filling: Filling) -> None:
+        """Fills with ``filling``, whatever its kind."""
+        if isinstance(filling, HatchPattern):
+            self.choose(filling)
+        elif isinstance(filling, SolidFill):
+            self.kind, self.color = "solid", filling.color
+        else:
+            self.kind, self.gradient, self.colors = "gradient", filling.figure, filling.colors
+            self.angle, self.centered = filling.angle, filling.centered
+
+    def is_with(self, filling: SolidFill | GradientFill) -> bool:
+        """Whether what it has for a hatch of that kind is ``filling``."""
+        if isinstance(filling, SolidFill):
+            return self.color == filling.color
+        return (self.gradient, self.colors, self.centered) == (
+            filling.figure,
+            filling.colors,
+            filling.centered,
+        ) and abs(math.remainder(self.angle - filling.angle, math.tau)) < 1e-9
 
     def scale_in(self, document: CadDocument) -> float:
         """The pattern's scale: the one typed, or the one it starts with."""

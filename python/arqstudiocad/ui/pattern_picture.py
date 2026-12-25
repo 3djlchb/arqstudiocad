@@ -493,9 +493,9 @@ class PatternGallery(QListWidget):
     ) -> None:
         """Shows ``patterns``, each with what it is and its badge, if any;
         the one named ``chosen`` chosen, or none."""
-        self.show_things(patterns, chosen)
+        self.show_things(patterns, next((p for p, *_ in patterns if p.name == chosen), None))
 
-    def show_things(self, things: Sequence[tuple[Named, str, str]], chosen: str | None) -> None:
+    def show_things(self, things: Sequence[tuple[Named, str, str]], chosen: object) -> None:
         """The same, for whatever :meth:`picture` draws."""
         self.blockSignals(True)
         self.clear()
@@ -505,7 +505,7 @@ class PatternGallery(QListWidget):
             item.setData(_BADGE, badge)
             item.setToolTip(thing.name)
             self.addItem(item)
-            if thing.name == chosen:
+            if thing is chosen:
                 self.setCurrentItem(item)
         self.blockSignals(False)
         if self.currentItem() is not None:
@@ -520,6 +520,14 @@ class PatternGallery(QListWidget):
         """The one chosen, whatever it is; None if none is."""
         item = self.currentItem()
         return None if item is None else item.data(_PATTERN)
+
+    def mark(self, thing: object) -> None:
+        """Shows ``thing`` as the one chosen, or none, without telling."""
+        self.blockSignals(True)
+        rows = range(self.count())
+        self.setCurrentRow(next((r for r in rows if self.item(r).data(_PATTERN) is thing), -1))
+        self.blockSignals(False)
+        self.viewport().update()
 
     def patterns(self) -> list[HatchPattern]:
         """Those shown, in order."""

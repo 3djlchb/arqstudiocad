@@ -34,7 +34,9 @@ from arqstudiocad.workspaces import (
 
 if TYPE_CHECKING:
     from arqstudiocad.commands.hatch_making import HatchMaking
+    from arqstudiocad.fill_library import FillLibrary
     from arqstudiocad.hatch_patterns import HatchPattern
+    from arqstudiocad.hatch_settings import Filling
 
 
 def tool_labels() -> dict[str, str]:
@@ -46,7 +48,7 @@ def tool_labels() -> dict[str, str]:
         "hatch:solid": tr("Solid"),
         "hatch:gradient": tr("Gradient"),
         "hatch:pattern": tr("Pattern"),
-        "hatch:manager": tr("Hatch Patterns"),
+        "hatch:manager": tr("Hatch Manager"),
         "hatch:origin": tr("Set Origin"),
         "hatch:origin_tl": tr("Top Left"),
         "hatch:origin_tr": tr("Top Right"),
@@ -91,12 +93,16 @@ class HatchTools(QObject):
         self.answer: Callable[[str], None] = lambda text: None
         #: The keyboard goes back to the drawing.
         self.leave: Callable[[], None] = lambda: None
-        #: Opens the manager of the patterns; the one chosen in it, if any.
-        self.manage: Callable[[], HatchPattern | None] = lambda: None
+        #: Opens the hatch manager; what is chosen in it to fill with, if
+        #: anything.
+        self.manage: Callable[[], Filling | None] = lambda: None
         #: The patterns there are, each with its group; and those found when
         #: the hatch began, or the manager closed.
         self.patterns: Callable[[], list[tuple[str, HatchPattern]]] = lambda: []
         self.offered: list[tuple[str, HatchPattern]] = []
+        #: The same for the user's colors and gradients.
+        self.library: Callable[[], FillLibrary | None] = lambda: None
+        self.own: FillLibrary | None = None
         self.actions: dict[str, QAction] = {key: QAction(self) for key in tool_labels()}
         for key, action in self.actions.items():
             action.setObjectName(f"action_{key.replace(':', '_')}")
@@ -144,9 +150,13 @@ class HatchTools(QObject):
         given up."""
         self.making = making
         if making is not None:
-            self.offered = self.patterns()
+            self._offer()
             making.heard.append(self.refresh)
         self.refresh()
+
+    def _offer(self) -> None:
+        """Finds what there is to fill with now."""
+        self.offered, self.own = self.patterns(), self.library()
 
     @property
     def kind(self) -> str:
@@ -200,10 +210,10 @@ class HatchTools(QObject):
             setattr(making.settings, name, value)
         making.changed()
 
-    def choose(self, pattern: "HatchPattern") -> None:
-        """Fills with ``pattern``."""
+    def fill_with(self, filling: "Filling") -> None:
+        """Fills with ``filling``."""
         if self.making is not None:
-            self.making.settings.choose(pattern)
+            self.making.settings.fill_with(filling)
             self.making.changed()
 
     def totals(self) -> str:
@@ -260,9 +270,9 @@ class HatchTools(QObject):
 
     def _manager(self) -> None:
         chosen = self.manage()
-        self.offered = self.patterns()
+        self._offer()
         if chosen is not None:
-            self.choose(chosen)
+            self.fill_with(chosen)
 
     def close(self) -> None:
         """Makes the hatch and ends the command."""

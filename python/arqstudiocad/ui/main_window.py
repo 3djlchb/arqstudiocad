@@ -140,6 +140,7 @@ from arqstudiocad.ui.auto_hide import AutoHide
 from arqstudiocad.ui.background import GRAPHICS_WORKERS, QtWorker
 from arqstudiocad.ui.blocks_panel import BlocksPanel
 from arqstudiocad.ui.budget_panel import BudgetPanel
+from arqstudiocad.ui.color_books import keep_own_in
 from arqstudiocad.ui.command_help import set_help_key
 from arqstudiocad.ui.command_icons import (
     command_icon,
@@ -269,7 +270,9 @@ LANGUAGE_SETTING = "language"
 
 if TYPE_CHECKING:
     from arqstudiocad.commands.hatch_making import HatchMaking
+    from arqstudiocad.fill_library import FillLibrary
     from arqstudiocad.hatch_patterns import HatchPattern
+    from arqstudiocad.hatch_settings import Filling
     from arqstudiocad.pattern_drafts import PatternDraft
     from arqstudiocad.pattern_library import PatternLibrary
     from arqstudiocad.ui.hatch_preview import HatchPreview
@@ -460,13 +463,15 @@ class MainWindow(QMainWindow):
         palettes_file: Path | None = None,
         library_file: Path | None = None,
         patterns_file: Path | None = None,
+        fills_file: Path | None = None,
         interface_font: InterfaceFont | None = None,
     ) -> None:
         """``palettes_file``: where the user's custom palettes are kept;
         None keeps them for this session only (ADR 0058 D8).
         ``library_file``: the same for their library of lists of values
         (ADR 0060 D6), read when it is first shown. ``patterns_file``: the
-        same for their hatch patterns (ADR 0070 D2).
+        same for their hatch patterns, and ``fills_file`` for their colors
+        and gradients (ADR 0070 D2).
         ``interface_font``: what sets the interface's font (ADR 0068); None
         leaves the system's."""
         super().__init__()
@@ -633,6 +638,11 @@ class MainWindow(QMainWindow):
         self._patterns_file = patterns_file
         #: The user's hatch patterns, for a window without their file.
         self._own_patterns: PatternLibrary | None = None
+        #: The same for their colors and gradients.
+        self._fills_file = fills_file
+        self._own_fills: FillLibrary | None = None
+        if fills_file is not None:
+            keep_own_in(fills_file)
         # A palette's button toggles it and is pressed while it is open
         # (ADR 0025 D2), agreeing with its item in the View menu.
         self._palette_button("BLOCKSPALETTE", self.blocks_panel)
@@ -747,6 +757,7 @@ class MainWindow(QMainWindow):
         self.hatch_tools.leave = self._focus_drawing
         self.hatch_tools.manage = self._manage_hatch_patterns
         self.hatch_tools.patterns = self._offered_patterns
+        self.hatch_tools.library = self._fill_library
         self.hatch_tools.refreshed.connect(self._show_hatch_totals)
         section(self.formula_bar, "ribbon")
         self._formula_bar_place = self.tabs_strip.addWidget(self.formula_bar)
@@ -2282,22 +2293,33 @@ class MainWindow(QMainWindow):
         self._own_patterns = self._own_patterns or pattern_library.PatternLibrary()
         return self._own_patterns
 
+    def _fill_library(self) -> "FillLibrary":
+        """The same for the user's colors and gradients."""
+        from arqstudiocad import fill_library
+
+        if self._fills_file is not None:
+            self._own_fills = fill_library.load(self._fills_file)
+        self._own_fills = self._own_fills or fill_library.FillLibrary()
+        return self._own_fills
+
     def own_hatch_patterns(self) -> "list[HatchPattern]":
         """The hatch patterns the user keeps."""
         return list(self._pattern_library().patterns)
 
     def show_hatch_patterns(
         self, draft: "PatternDraft | None" = None
-    ) -> "PatternDraft | HatchPattern | bool":
-        """HATCHPATTERNS: the Hatch Patterns manager, modal, over whatever
-        dialog opens it, going on with ``draft``; one is returned to pick in
-        the drawing, or a pattern to hatch with it."""
+    ) -> "PatternDraft | Filling | bool":
+        """HATCHPATTERNS: the hatch manager, modal, over whatever dialog
+        opens it, going on with ``draft``; one is returned to pick in the
+        drawing, or what to hatch with."""
         # Not at start-up: the manager's modules come with its first use.
-        from arqstudiocad import pattern_library
+        from arqstudiocad import fill_library, pattern_library
         from arqstudiocad.hatch_patterns import HatchPattern, bundled_patterns, drawing_patterns
-        from arqstudiocad.ui.hatch_patterns_dialog import HatchPatternsDialog
+        from arqstudiocad.hatch_settings import GradientFill, SolidFill
+        from arqstudiocad.ui.hatch_manager import HatchManager
 
-        file = self._patterns_file
+        file, fills_file = self._patterns_file, self._fills_file
+        own = self._fill_library()
         library = self._pattern_library()
 
         def keep(patterns: list[HatchPattern]) -> None:
@@ -2306,18 +2328,29 @@ class MainWindow(QMainWindow):
                 pattern_library.save(changed, file)
             library.patterns, library.readable = changed.patterns, changed.readable
 
-        document = self.session.active
-        dialog = HatchPatternsDialog(
+        def keep_own(solids: list[SolidFill], gradients: list[GradientFill]) -> None:
+            changed = replace(own, solids=solids, gradients=gradients)
+            if fills_file is not None:
+                fill_library.save(changed, fills_file)
+            own.readable = changed.readable
+            # Another one, so that what shows it sees it is not the same.
+            self._own_fills = changed
+
+        document, making = self.session.active, self.hatch_tools.making
+        dialog = HatchManager(
             bundled_patterns(),
             library.patterns,
             [] if document is None else drawing_patterns(document),
             keep,
-            QApplication.activeModalWidget() or self,
+            own,
+            keep_own,
             document,
+            None if making is None else making.settings,
             draft,
+            QApplication.activeModalWidget() or self,
         )
         dialog.exec()
-        return dialog.picking or dialog.hatching or True
+        return dialog.picking or dialog.filling or True
 
     def show_drafting_settings(self, tab: str = "object_snap") -> bool:
         """DSETTINGS, or a snap menu's settings item: the window, modal, at
@@ -2888,19 +2921,18 @@ class MainWindow(QMainWindow):
         drawn = [] if active is None else drawing_patterns(active)
         return found + [(DRAWN, p) for p, _uses in drawn if p.lines and p.name.upper() not in names]
 
-    def _manage_hatch_patterns(self) -> "HatchPattern | None":
-        """The manager, over the hatch being made: the pattern chosen in it
-        for this one. One to be made from the drawing's objects is picked
+    def _manage_hatch_patterns(self) -> "Filling | None":
+        """The manager, over the hatch being made: what is chosen in it for
+        this one. A pattern to be made from the drawing's objects is picked
         there, so it ends the hatch."""
         from arqstudiocad.commands.hatching import patterns_going_on
-        from arqstudiocad.hatch_patterns import HatchPattern
+        from arqstudiocad.pattern_drafts import PatternDraft
 
         chosen = self.show_hatch_patterns()
-        if isinstance(chosen, HatchPattern):
-            return chosen
-        if not isinstance(chosen, bool):
+        if isinstance(chosen, PatternDraft):
             self.runner.start(patterns_going_on(chosen))
-        return None
+            return None
+        return None if isinstance(chosen, bool) else chosen
 
     def _open_tied_cell(self, document: CadDocument, table: int, row: int, column: int) -> None:
         """A cell made from the drawing's blocks is opened (ADR 0069 D9):

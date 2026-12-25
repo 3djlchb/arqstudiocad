@@ -49,9 +49,10 @@ from arqstudiocad.ui.theme import THEMES, Theme
 if TYPE_CHECKING:
     from arqstudiocad.commands.hatch_making import HatchMaking
     from arqstudiocad.hatch_patterns import HatchPattern
+    from arqstudiocad.hatch_settings import Filling
     from arqstudiocad.pattern_drafts import PatternDraft
 
-    type ShowHatchPatterns = Callable[[PatternDraft | None], PatternDraft | HatchPattern | bool]
+    type ShowHatchPatterns = Callable[[PatternDraft | None], PatternDraft | Filling | bool]
 
 
 #: The Block Definition dialog's last choice for the objects (ADR 0023 D2a).
@@ -443,7 +444,7 @@ class QtUiServices:
 
     def show_hatch_patterns(
         self, draft: "PatternDraft | None" = None
-    ) -> "PatternDraft | HatchPattern | bool":
+    ) -> "PatternDraft | Filling | bool":
         return self._hatch_patterns is not None and self._hatch_patterns(draft)
 
     def show_hatching(self, making: "HatchMaking | None") -> bool:
