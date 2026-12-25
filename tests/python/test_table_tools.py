@@ -173,11 +173,35 @@ def test_the_tab_is_there_while_a_cell_is_selected_and_gives_way_to_the_one_befo
     assert table.tab == "view"
 
 
-def test_selecting_a_cell_does_not_move_the_drawing(table: Editor) -> None:
-    before = table.view.mapToGlobal(QPoint(0, 0)), table.view.size()
+def test_selecting_a_cell_does_not_move_the_drawing(table: Editor, qtbot: QtBot) -> None:
+    window = table.window
+    parts = {
+        "strip": window.tabs_strip,
+        "view": table.view,
+        "command window": window.command_window,
+        "status bar": window.statusBar(),
+    }
+
+    def places() -> dict[str, tuple[int, int, int]]:
+        """Each part's top, width and height: what moved is said by name."""
+        origin = QPoint(0, 0)
+        return {
+            name: (part.mapTo(window, origin).y(), part.width(), part.height())
+            for name, part in parts.items()
+        }
+
+    # The window just opened may still be laying itself out.
+    before = places()
+    for _ in range(20):
+        qtbot.wait(50)
+        last, before = before, places()
+        if last == before:
+            break
+    corner = table.view.mapToGlobal(QPoint(0, 0))
     table.double_click(B3)
     QApplication.processEvents()
-    assert (table.view.mapToGlobal(QPoint(0, 0)), table.view.size()) == before
+    assert places() == before
+    assert table.view.mapToGlobal(QPoint(0, 0)) == corner
     assert table.cells.cell == (2, 1) and table.cells.writing
 
 

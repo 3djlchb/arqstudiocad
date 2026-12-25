@@ -55,7 +55,10 @@ the document tab bar stay. Hidden meanwhile:
 Going to a drawing's tab brings them back **as they were**: the same
 places, sizes, auto-hide state and ribbon tab. The drawing is painted
 once: on X11 the GPU's window waits for its expose event instead of
-painting before it and again for it (2026-12-24). Hiding them is not a layout
+painting before it and again for it (2026-12-24). What that saves, and what
+the pictures asked for later save at start-up, is measured on the reference
+machine later, when the maintainer arranges it; no pull request waits for it.
+Hiding them is not a layout
 change: the saved layout of the workspace (ADR 0015) is never written from
 the start page's state. Commands that need a drawing are not available on
 Start (the menus show them disabled), as when no drawing is open; the
