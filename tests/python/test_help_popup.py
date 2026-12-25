@@ -384,6 +384,10 @@ def test_the_navigation_bar_s_buttons_show_it(qtbot: QtBot) -> None:
     window.resize(700, 700)
     window.show()
     window.runner.execute("NEW")
+    # Without the panels at the right: room beside the bar, however wide the font.
+    for panel in (window.properties_panel, window.history_panel):
+        panel.hide()
+    QApplication.processEvents()
     viewport = window._current_view()
     assert isinstance(viewport, Viewport)
     hits = {str(h.target[0]): h for h in viewport._navigation().hits}
