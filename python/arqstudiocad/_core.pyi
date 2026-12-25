@@ -18,7 +18,7 @@ type _PatternLine = tuple[float, tuple[float, float], float, float, list[float]]
 type _Pattern = tuple[str, str, list[str], list[_PatternLine]]
 type _Segment = tuple[tuple[float, float], tuple[float, float]]
 type _HatchPart = Literal[
-    "fill", "islands", "origin", "background", "color", "layer", "transparency"
+    "fill", "islands", "origin", "background", "color", "layer", "transparency", "associative"
 ]
 type _HatchIslands = Literal["normal", "outer", "ignore"]
 type _HatchLoop = Literal["outer", "island", "deeper", "text"]
@@ -223,6 +223,7 @@ class CadHatchLook:
         color: CadColor | None = None,
         layer: str | None = None,
         transparency: int | None = None,
+        associative: bool = True,
     ) -> CadHatchLook: ...
     def __eq__(self, other: object, /) -> bool: ...
     @property
@@ -251,6 +252,8 @@ class CadHatchLook:
     def layer(self) -> str | None: ...
     @property
     def transparency(self) -> int | None: ...
+    @property
+    def associative(self) -> bool: ...
 
 @final
 class CadAreaFinder:
@@ -686,7 +689,7 @@ class CadDocument:
     def change_hatch_area(self, entity_id: int, areas: Sequence[CadHatchArea]) -> CadChangeSet: ...
     def separate_hatches(self, entity_ids: _Ids) -> tuple[list[int], CadChangeSet]: ...
     def make_hatch_boundaries(
-        self, entity_ids: _Ids, regions: bool
+        self, entity_ids: _Ids, regions: bool, associate: bool
     ) -> tuple[list[int], CadChangeSet]: ...
     def hatch_look(self, entity_id: int) -> CadHatchLook | None: ...
     def add_point(self, at: tuple[float, float, float]) -> tuple[int, CadChangeSet]: ...

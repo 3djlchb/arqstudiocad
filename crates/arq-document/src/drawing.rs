@@ -417,10 +417,14 @@ impl Document {
     /// flag) or has nothing to draw (a viewport, an infinite line).
     pub fn drawing(&self, id: EntityId) -> Option<Vec<DrawItem>> {
         let entity = self.cad().get_entity(handle(id))?;
-        let painter = Painter::new(self);
+        Some(self.drawing_as(entity))
+    }
+
+    /// What `entity` draws, in the drawing or as it was in it.
+    pub(crate) fn drawing_as(&self, entity: &EntityType) -> Vec<DrawItem> {
         let mut out = Vec::new();
-        painter.emit(entity, &Context::top(), &mut out);
-        Some(out)
+        Painter::new(self).emit(entity, &Context::top(), &mut out);
+        out
     }
 
     /// The box around everything a block reference, a dimension or a

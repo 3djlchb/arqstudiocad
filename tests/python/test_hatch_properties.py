@@ -70,6 +70,7 @@ def test_only_what_the_fill_uses_is_shown(plan: Plan) -> None:
     assert panel(plan).grid.caption.text() == "Hatch"
     assert shown(plan, "General")["Kind"] == "Hatch"
     lined = ["Background color", "Transparency", "Origin X", "Origin Y", "Islands"]
+    lined.append("Follows boundary")
     assert list(shown(plan)) == ["Fill", "Pattern", "Angle", "Scale", *lined]
     assert shown(plan)["Scale"] == "20" and shown(plan)["Background color"] == "None"
     assert shown(plan)["Transparency"] == "ByLayer" and shown(plan)["Islands"] == "Normal"
@@ -88,10 +89,11 @@ def test_only_what_the_fill_uses_is_shown(plan: Plan) -> None:
         "Centered",
         "Transparency",
         "Islands",
+        "Follows boundary",
     ]
     assert "Color" not in shown(plan, "General"), "a gradient has its own two"
     give(plan, "kind", "solid")
-    assert list(shown(plan)) == ["Fill", "Transparency", "Islands"]
+    assert list(shown(plan)) == ["Fill", "Transparency", "Islands", "Follows boundary"]
     assert "Color" in shown(plan, "General")
 
 
@@ -166,7 +168,7 @@ def test_several_take_what_is_given_and_keep_the_rest(plan: Plan) -> None:
 def test_a_mixed_selection_shows_what_all_have(plan: Plan) -> None:
     select(plan, 0, 1)
     assert shown(plan)["Fill"] == "*Varies*"
-    assert list(shown(plan)) == ["Fill", "Transparency", "Islands"]
+    assert list(shown(plan)) == ["Fill", "Transparency", "Islands", "Follows boundary"]
     give(plan, "kind", "pattern")
     assert look(plan.document, 0).scale == 20
     assert {look(plan.document, n).kind for n in (0, 1)} == {"pattern"}

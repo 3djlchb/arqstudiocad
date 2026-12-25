@@ -454,6 +454,7 @@ def help_texts() -> dict[str, str]:
         "hatch:marks": tr(
             "Tints blue what will be left empty. It is only a help: it is not drawn."
         ),
+        "hatch:associative": tr("The hatch follows its boundary when it changes."),
         "hatch:separate": tr("Makes a hatch for each area."),
         "hatch:match": tr("Takes the look of another hatch: click it in the drawing."),
         "control:hatch_gap": tr("Closes gaps in the boundary up to this size."),

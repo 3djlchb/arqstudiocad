@@ -548,6 +548,7 @@ def hatch_icon(name: str, theme: Theme) -> QIcon:
     borrowed = {
         "hatch:objects": "SELECT",
         "hatch:recreate": "BOUNDARY",
+        "hatch:associative": "DIMASSOC",
         "hatch:match": "MATCHPROP",
         "scale": "SCALE",
     }

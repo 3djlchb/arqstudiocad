@@ -12,13 +12,13 @@ use acadrust::EntityType;
 use acadrust::entities::BoundaryPath;
 use arq_geometry::{
     Arc, BoundaryFinder, Bounds2, Ellipse, Geometry2, HatchArea, Islands, Line, Nested,
-    PatternLine, PatternStroke, Point2, Run, Tolerance, closed_loops, intersect,
+    PatternLine, PatternStroke, Point2, Run, Tolerance, Trail, closed_loops, intersect,
 };
 
 use crate::boundary::{same_loop, vertices};
 use crate::document::Document;
 use crate::drawing::{DrawItem, Shape};
-use crate::entity::EntityId;
+use crate::entity::{Entity, EntityId};
 use crate::error::{DocumentError, DocumentResult};
 use crate::hatch_boundary::same_shape;
 use crate::regions::Part;
@@ -66,6 +66,9 @@ pub struct AreaLoop {
     /// The path it is in the hatch it was read from, in the plane of that
     /// hatch: only there is it written back so.
     pub(crate) kept: Option<Shared<BoundaryPath>>,
+    /// The objects it runs along, for an associative hatch to follow; none
+    /// when they are not known.
+    pub objects: Vec<EntityId>,
 }
 
 impl AreaLoop {
@@ -187,21 +190,58 @@ pub fn distinct_areas(areas: Vec<FoundArea>) -> Vec<FoundArea> {
     kept.into_iter().map(|(_, area)| area).collect()
 }
 
-/// What an object brings to the search.
+/// The box of a text, or the one around some that overlap.
+#[derive(Clone, Debug)]
+pub(crate) struct TextBox {
+    pub(crate) corners: [Point2; 4],
+    /// The texts in it.
+    pub(crate) objects: Vec<EntityId>,
+}
+
+/// What some objects bring to the search.
 #[derive(Default)]
-struct Sides {
-    /// Chains of runs, each at its height.
-    chains: Vec<(f64, Vec<Run>)>,
+pub(crate) struct Sides {
+    /// Chains of runs, each at its height, and of which object.
+    pub(crate) chains: Vec<(f64, Vec<Run>, EntityId)>,
     ellipses: Vec<Ellipse>,
-    texts: Vec<[Point2; 4]>,
+    pub(crate) texts: Vec<TextBox>,
+}
+
+/// The faces some objects bound at one height.
+struct Level {
+    height: f64,
+    finder: BoundaryFinder,
+    /// The object of each of its chains.
+    owners: Vec<EntityId>,
+}
+
+impl Level {
+    /// The objects chains `numbers` are of, each once.
+    fn objects(&self, numbers: &[usize]) -> Vec<EntityId> {
+        objects_of(&self.owners, numbers)
+    }
+}
+
+fn objects_of(owners: &[EntityId], numbers: &[usize]) -> Vec<EntityId> {
+    let mut found: Vec<EntityId> = numbers.iter().map(|&n| owners[n]).collect();
+    found.sort_unstable();
+    found.dedup();
+    found
+}
+
+/// A closed outline some objects make, as [`AreaFinder::outlines`] gives it.
+pub(crate) struct FoundOutline {
+    pub(crate) height: f64,
+    pub(crate) outline: AreaLoop,
+    pub(crate) trail: Trail,
 }
 
 /// The areas some objects bound, worked out once to look for the one around
 /// any number of points.
 pub struct AreaFinder {
-    levels: Vec<(f64, BoundaryFinder)>,
+    levels: Vec<Level>,
     ellipses: Vec<Ellipse>,
-    texts: Vec<[Point2; 4]>,
+    texts: Vec<TextBox>,
     islands: Islands,
 }
 
@@ -214,31 +254,48 @@ impl AreaFinder {
             Islands::Outer => Nested::Direct,
             Islands::Ignore => Nested::None,
         };
-        let (height, found) = self
+        let (level, found) = self
             .levels
             .iter()
-            .filter_map(|(height, finder)| Some((*height, finder.around(point, nested)?)))
+            .filter_map(|level| Some((level, level.finder.around(point, nested)?)))
             .min_by(|a, b| a.1.area.total_cmp(&b.1.area))?;
-        let mut loops = vec![self.loop_of(&found.outer, LoopKind::Outer)];
-        for island in &found.islands {
-            loops.push(self.loop_of(island, LoopKind::Island));
+        let own = level.objects(&found.objects);
+        let mut loops = vec![self.loop_of(&found.outer, LoopKind::Outer, own)];
+        for (island, objects) in found.islands.iter().zip(&found.island_objects) {
+            loops.push(self.loop_of(island, LoopKind::Island, level.objects(objects)));
         }
         mark_deeper(&mut loops);
         self.clear_texts(&mut loops);
         Some(FoundArea {
             loops,
-            height,
+            height: level.height,
             seed: point,
         })
     }
 
-    fn loop_of(&self, runs: &[Run], kind: LoopKind) -> AreaLoop {
+    /// Every closed outline of the objects, whatever is inside them.
+    pub(crate) fn outlines(&self) -> Vec<FoundOutline> {
+        let of_level = |level: &Level| {
+            let found = level.finder.outlines().into_iter();
+            found
+                .map(|one| FoundOutline {
+                    height: level.height,
+                    outline: self.loop_of(&one.runs, LoopKind::Outer, Vec::new()),
+                    trail: one.trail,
+                })
+                .collect::<Vec<_>>()
+        };
+        self.levels.iter().flat_map(of_level).collect()
+    }
+
+    fn loop_of(&self, runs: &[Run], kind: LoopKind, objects: Vec<EntityId>) -> AreaLoop {
         AreaLoop {
             kind,
             depth: 0,
             vertices: vertices(runs),
             ellipse: self.ellipses.iter().find(|e| is_whole(runs, e)).copied(),
             kept: None,
+            objects,
         }
     }
 
@@ -256,7 +313,7 @@ impl AreaFinder {
         let bounds: Vec<Option<Bounds2>> = loops.iter().map(|l| box_of(&l.vertices)).collect();
         let mut covered = vec![false; loops.len()];
         let mut boxes = Vec::new();
-        for corners in &self.texts {
+        for TextBox { corners, objects } in &self.texts {
             if !corners.iter().all(|&c| is_inside(Some(&area), c)) {
                 continue;
             }
@@ -279,6 +336,7 @@ impl AreaFinder {
                 vertices,
                 ellipse: None,
                 kept: None,
+                objects: objects.clone(),
             });
         }
         let mut covered = covered.into_iter();
@@ -296,19 +354,7 @@ impl Document {
         for &id in ids {
             self.sides_of(id, search.texts, &mut sides)?;
         }
-        let levels = by_height(sides.chains)
-            .into_iter()
-            .map(|(height, chains)| {
-                let finder = BoundaryFinder::new(&chains, search.gap, Tolerance::DEFAULT);
-                (height, finder)
-            })
-            .collect();
-        Ok(AreaFinder {
-            levels,
-            ellipses: sides.ellipses,
-            texts: apart(sides.texts),
-            islands: search.islands,
-        })
+        Ok(sides.finder(search.gap, search.islands))
     }
 
     /// The areas objects `ids` close, each alone or chained end to end, as
@@ -321,17 +367,15 @@ impl Document {
     ) -> DocumentResult<(Vec<FoundArea>, Vec<EntityId>)> {
         check_gap(search.gap)?;
         let mut sides = Sides::default();
-        // The object each chain is of.
-        let mut owners = Vec::new();
         let mut rejected = Vec::new();
         for &id in ids {
             let (chains, texts) = (sides.chains.len(), sides.texts.len());
             self.sides_of(id, search.texts, &mut sides)?;
-            owners.resize(sides.chains.len(), id);
             if chains == sides.chains.len() && texts == sides.texts.len() {
                 rejected.push(id);
             }
         }
+        let owners: Vec<EntityId> = sides.chains.iter().map(|(_, _, id)| *id).collect();
         let mut closing = vec![false; owners.len()];
         let mut areas = Vec::new();
         let finder = AreaFinder {
@@ -344,15 +388,17 @@ impl Document {
             .chains
             .into_iter()
             .enumerate()
-            .map(|(n, (height, chain))| (height, (n, chain)));
+            .map(|(n, (height, chain, _))| (height, (n, chain)));
         for (height, chains) in by_height(numbered.collect()) {
             let (numbers, chains): (Vec<usize>, Vec<Vec<Run>>) = chains.into_iter().unzip();
             let mut loops: Vec<AreaLoop> = Vec::new();
             for found in closed_loops(&chains, Tolerance::DEFAULT) {
-                for &n in &found.objects {
-                    closing[numbers[n]] = true;
+                let objects: Vec<usize> = found.objects.iter().map(|&n| numbers[n]).collect();
+                for &n in &objects {
+                    closing[n] = true;
                 }
-                loops.push(finder.loop_of(&found.runs, LoopKind::Outer));
+                let objects = objects_of(&owners, &objects);
+                loops.push(finder.loop_of(&found.runs, LoopKind::Outer, objects));
             }
             for mut loops in grouped(loops, search.islands) {
                 finder.clear_texts(&mut loops);
@@ -381,27 +427,39 @@ impl Document {
 
     /// Adds what object `id` brings to `sides`.
     fn sides_of(&self, id: EntityId, texts: bool, sides: &mut Sides) -> DocumentResult<()> {
-        match self.region_part(id)? {
+        let raw = self.cad().get_entity(handle(id));
+        let raw = raw.ok_or(DocumentError::EntityNotFound(id))?;
+        let entity = self.entity(id).ok_or(DocumentError::EntityNotFound(id))?;
+        self.sides_as(raw, &entity, texts, sides)
+    }
+
+    /// Adds what object `raw`, read as `entity`, brings to `sides`: as it is
+    /// in the drawing, or as it was.
+    pub(crate) fn sides_as(
+        &self,
+        raw: &EntityType,
+        entity: &Entity,
+        texts: bool,
+        sides: &mut Sides,
+    ) -> DocumentResult<()> {
+        let id = entity.id();
+        match Self::region_part_as(raw, entity)? {
             Part::Runs(runs, height) => {
-                sides.chains.push((height, runs));
+                sides.chains.push((height, runs, id));
                 return Ok(());
             }
             Part::Rejected | Part::Ignored => {}
         }
-        let raw = self
-            .cad()
-            .get_entity(handle(id))
-            .ok_or(DocumentError::EntityNotFound(id))?;
         match raw {
             EntityType::Ellipse(_) | EntityType::Spline(_) => {
-                let plan = self.entity(id).and_then(|e| e.plan());
-                if let Some(plan) = plan {
-                    sides.curve(&plan.geometry(), plan.elevation());
+                if let Some(plan) = entity.plan() {
+                    sides.curve(&plan.geometry(), plan.elevation(), id);
                 }
             }
             EntityType::Text(_) | EntityType::MText(_) | EntityType::AttributeDefinition(_) => {
-                if texts {
-                    sides.texts.extend(text_box(raw));
+                if texts && let Some(corners) = text_box(raw) {
+                    let objects = vec![id];
+                    sides.texts.push(TextBox { corners, objects });
                 }
             }
             EntityType::Insert(_)
@@ -413,7 +471,7 @@ impl Document {
             | EntityType::Region(_) => {
                 let height = raw.as_entity().bounding_box().min.z;
                 let height = if height.is_finite() { height } else { 0.0 };
-                sides.drawn(&self.drawing(id).unwrap_or_default(), height, texts);
+                sides.drawn(&self.drawing_as(raw), height, texts, id);
             }
             _ => {}
         }
@@ -422,8 +480,30 @@ impl Document {
 }
 
 impl Sides {
-    /// Adds a curve: an ellipse or a spline by its chords.
-    fn curve(&mut self, curve: &Geometry2, height: f64) {
+    /// What finds the areas among them.
+    pub(crate) fn finder(self, gap: f64, islands: Islands) -> AreaFinder {
+        let chains = self.chains.into_iter();
+        let levels = by_height(chains.map(|(h, runs, id)| (h, (runs, id))).collect())
+            .into_iter()
+            .map(|(height, chains)| {
+                let (chains, owners): (Vec<Vec<Run>>, Vec<EntityId>) = chains.into_iter().unzip();
+                Level {
+                    height,
+                    finder: BoundaryFinder::new(&chains, gap, Tolerance::DEFAULT),
+                    owners,
+                }
+            })
+            .collect();
+        AreaFinder {
+            levels,
+            ellipses: self.ellipses,
+            texts: apart(self.texts),
+            islands,
+        }
+    }
+
+    /// Adds a curve of object `id`: an ellipse or a spline by its chords.
+    fn curve(&mut self, curve: &Geometry2, height: f64, id: EntityId) {
         let run = |curve| Run {
             curve,
             backward: false,
@@ -453,13 +533,13 @@ impl Sides {
             }
         };
         if !runs.is_empty() {
-            self.chains.push((height, runs));
+            self.chains.push((height, runs, id));
         }
     }
 
-    /// Adds what an object draws: its curves, and the boxes of its texts
+    /// Adds what object `id` draws: its curves, and the boxes of its texts
     /// without their letters. What a hatch in it fills bounds nothing.
-    fn drawn(&mut self, items: &[DrawItem], height: f64, texts: bool) {
+    fn drawn(&mut self, items: &[DrawItem], height: f64, texts: bool, id: EntityId) {
         let mut letters: Option<Bounds2> = None;
         for item in items {
             match &item.shape {
@@ -473,7 +553,10 @@ impl Sides {
                             && a.x() < b.x()
                             && a.y() < b.y()
                         {
-                            self.texts.push([a, right, b, left]);
+                            self.texts.push(TextBox {
+                                corners: [a, right, b, left],
+                                objects: vec![id],
+                            });
                         }
                     }
                 }
@@ -490,7 +573,7 @@ impl Sides {
                     }
                     letters = None;
                     if let Some(curve) = shape.curve() {
-                        self.curve(&curve, height);
+                        self.curve(&curve, height, id);
                     }
                 }
             }
@@ -539,17 +622,17 @@ fn by_height<T>(things: Vec<(f64, T)>) -> Vec<(f64, Vec<T>)> {
 }
 
 /// The boxes of the texts, those that overlap as one around them.
-fn apart(mut boxes: Vec<[Point2; 4]>) -> Vec<[Point2; 4]> {
+pub(crate) fn apart(mut boxes: Vec<TextBox>) -> Vec<TextBox> {
     let around = |corners: &[Point2; 4]| Bounds2::from_points(corners.iter().copied());
     let outline = |c: &[Point2; 4]| c.iter().map(|&p| (p, 0.0)).collect::<Vec<_>>();
     let mut at = 0;
     while at < boxes.len() {
-        let (one, own) = (outline(&boxes[at]), around(&boxes[at]));
+        let (one, own) = (outline(&boxes[at].corners), around(&boxes[at].corners));
         let over = (at + 1..boxes.len()).find(|&n| {
-            let (Some(a), Some(b)) = (own, around(&boxes[n])) else {
+            let (Some(a), Some(b)) = (own, around(&boxes[n].corners)) else {
                 return false;
             };
-            let other = outline(&boxes[n]);
+            let other = outline(&boxes[n].corners);
             a.intersects(b, Tolerance::DEFAULT)
                 && (meet(&one, &other) || holds(&one, other[0].0) || holds(&other, one[0].0))
         });
@@ -558,11 +641,16 @@ fn apart(mut boxes: Vec<[Point2; 4]>) -> Vec<[Point2; 4]> {
             continue;
         };
         let other = boxes.swap_remove(over);
-        let both = own.zip(around(&other)).map(|(a, b)| a.union(b));
+        let both = own.zip(around(&other.corners)).map(|(a, b)| a.union(b));
+        for text in other.objects {
+            if !boxes[at].objects.contains(&text) {
+                boxes[at].objects.push(text);
+            }
+        }
         if let Some(both) = both {
             let (a, b) = (both.min(), both.max());
             let corner = |x, y| Point2::new(x, y).expect("finite");
-            boxes[at] = [a, corner(b.x(), a.y()), b, corner(a.x(), b.y())];
+            boxes[at].corners = [a, corner(b.x(), a.y()), b, corner(a.x(), b.y())];
         }
         // It may overlap those already seen now.
         at = 0;

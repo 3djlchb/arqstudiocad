@@ -1169,19 +1169,21 @@ impl CadDocument {
 
     /// HATCHEDIT: the boundary of each hatch made again on the current
     /// layer, of closed polylines or, with `regions`, of regions; one undo
-    /// step.
+    /// step. With `associate`, each hatch follows its new one from now on.
     #[allow(clippy::needless_pass_by_value)]
     fn make_hatch_boundaries(
         &self,
         entity_ids: Vec<EntityId>,
         regions: bool,
+        associate: bool,
     ) -> PyResult<(Vec<EntityId>, CadChangeSet)> {
         let kind = if regions {
             arq_core::BoundaryKind::Region
         } else {
             arq_core::BoundaryKind::Polyline
         };
-        let (made, changes) = self.edit(|cad| cad.make_hatch_boundaries(&entity_ids, kind))?;
+        let (made, changes) =
+            self.edit(|cad| cad.make_hatch_boundaries(&entity_ids, kind, associate))?;
         Ok((made, CadChangeSet(changes)))
     }
 

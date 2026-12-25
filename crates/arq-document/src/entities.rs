@@ -1,5 +1,7 @@
 //! Entity access on [`Document`].
 
+use std::collections::HashMap;
+
 use acadrust::entities::LwPolyline;
 use acadrust::types::{Transform, Vector2, Vector3};
 use acadrust::{EntityType, Handle};
@@ -15,6 +17,7 @@ use crate::drawing::Shape;
 use crate::entity::Color;
 use crate::entity::{Entity, EntityId, PlanGeometry, PolylineStyle};
 use crate::error::{DocumentError, DocumentResult};
+use crate::hatch_follow::{copied_objects, unfollow};
 use crate::layers::LayerId;
 use crate::lineweights::LineweightSetting;
 use crate::ocs::{PlanNormal, plan_normal};
@@ -547,6 +550,22 @@ impl Document {
             entity.apply_transform(&base_offset);
         }
         let mut parts = insert.explode(&contents);
+        // The object of the definition each part is of, and in which copy:
+        // only a hatch that follows its boundary asks for it.
+        let mut origins = Vec::new();
+        if contents.iter().any(|e| copied_objects(e, Some).is_some()) {
+            let each: Vec<(Handle, usize)> = contents
+                .iter()
+                .map(|e| {
+                    let made = insert.explode(std::slice::from_ref(e)).len();
+                    (e.common().handle, made / placements.len().max(1))
+                })
+                .collect();
+            for place in 0..placements.len() {
+                let of_one = |&(from, made)| std::iter::repeat_n((place, from), made);
+                origins.extend(each.iter().flat_map(of_one));
+            }
+        }
         // The reference's own attributes already sit where they are drawn.
         parts.extend(
             insert
@@ -560,7 +579,14 @@ impl Document {
             ));
         }
         let mut ids = Vec::with_capacity(parts.len());
-        for mut part in parts.drain(..) {
+        let mut placed = HashMap::new();
+        let mut hatches = Vec::new();
+        for (at, mut part) in parts.drain(..).enumerate() {
+            let origin = origins.get(at).copied();
+            if let EntityType::Hatch(hatch) = &mut part {
+                unfollow(hatch);
+                hatches.extend(origin);
+            }
             let common = part.common_mut();
             common.handle = Handle::NULL;
             common.owner_handle = Handle::NULL;
@@ -571,6 +597,16 @@ impl Document {
             let handle = self.cad_mut().add_entity(part)?;
             ids.push(handle.value());
             self.sync_entity(handle.value());
+            if let Some(origin) = origin {
+                placed.insert(origin, handle);
+            }
+        }
+        for (place, from) in hatches {
+            let hatch = contents.iter().find(|e| e.common().handle == from);
+            let to = |h| placed.get(&(place, h)).copied();
+            if let Some(objects) = hatch.and_then(|e| copied_objects(e, to)) {
+                self.give_objects(placed[&(place, from)], objects);
+            }
         }
         for table in &tables {
             for placement in &placements {
@@ -626,6 +662,12 @@ impl Document {
             .cad()
             .get_entity(handle(id))
             .ok_or(DocumentError::EntityNotFound(id))?;
+        Self::world_polyline(raw)
+    }
+
+    /// [`Self::polyline_in_world`], of `raw`.
+    pub(crate) fn world_polyline(raw: &EntityType) -> DocumentResult<WorldPolyline> {
+        let id = raw.common().handle.value();
         let EntityType::LwPolyline(polyline) = raw else {
             return Err(DocumentError::NotEditable {
                 id,

@@ -297,3 +297,107 @@ fn a_gap_is_closed_to_the_nearest_end_and_not_past_it() {
     let finder = BoundaryFinder::new(&closed, 0.5, tol());
     assert!((finder.around(p(0.0, 0.0), Nested::All).unwrap().area - 16.0).abs() < 1e-9);
 }
+
+#[test]
+fn a_loop_says_the_objects_it_runs_along() {
+    let objects = vec![
+        polygon(&[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]),
+        line((5.0, -5.0), (5.0, 15.0)),
+        circle((8.0, 5.0), 1.0),
+        circle((2.0, 5.0), 1.0),
+        line((5.0, 2.0), (5.0, 3.0)), // on the other line
+    ];
+    let around = |x: f64| boundary_around(&objects, p(x, 1.0), true, tol()).unwrap();
+    assert_eq!(around(7.0).objects, [0, 1]);
+    assert_eq!(around(7.0).island_objects, [[2]]);
+    assert_eq!(around(3.0).objects, [0, 1]);
+    assert_eq!(around(3.0).island_objects, [[3]]);
+    // Of those that lie on one another, only one.
+    let twice = vec![circle((0.0, 0.0), 1.0), circle((0.0, 0.0), 1.0)];
+    let found = boundary_around(&twice, p(0.0, 0.0), true, tol()).unwrap();
+    assert_eq!(found.objects, [0]);
+    // A gap that is closed is of none.
+    let open = vec![
+        line((0.0, 0.0), (10.0, 0.0)),
+        line((10.0, 0.0), (0.0, 10.0)),
+        line((0.0, 10.0), (0.0, 0.5)),
+    ];
+    let finder = BoundaryFinder::new(&open, 1.0, tol());
+    let found = finder.around(p(1.0, 1.0), Nested::All).unwrap();
+    assert_eq!(found.objects, [0, 1, 2]);
+}
+
+/// A square of 10 cut by a line at `x`, turned by `turn` and moved: the
+/// outlines it makes.
+fn halves(x: f64, turn: impl Fn(f64, f64) -> (f64, f64)) -> Vec<Outline> {
+    let to = |points: &[(f64, f64)]| -> Vec<_> { points.iter().map(|q| turn(q.0, q.1)).collect() };
+    let square = to(&[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]);
+    let cut = to(&[(x, -5.0), (x, 15.0)]);
+    BoundaryFinder::new(&[polygon(&square), line(cut[0], cut[1])], 0.0, tol()).outlines()
+}
+
+fn of_size(outlines: &[Outline], size: f64) -> &Outline {
+    let found: Vec<&Outline> = outlines
+        .iter()
+        .filter(|one| !one.trail.around && (area(&one.runs) - size).abs() < 1e-6)
+        .collect();
+    assert_eq!(found.len(), 1, "one of {size}");
+    found[0]
+}
+
+#[test]
+fn an_outline_is_told_by_the_way_it_goes_round_its_objects() {
+    let first = halves(3.0, |x, y| (x, y));
+    assert_eq!(first.len(), 3, "both halves, and around them");
+    let whole: Vec<&Outline> = first.iter().filter(|one| one.trail.around).collect();
+    assert!(whole.len() == 1 && (area(&whole[0].runs) - 100.0).abs() < 1e-9);
+    assert!(first.iter().all(|one| closes(&one.runs)));
+    let left = &of_size(&first, 30.0).trail;
+    let right = &of_size(&first, 70.0).trail;
+    assert!(!left.is_same(right) && !left.is_same(&whole[0].trail));
+    assert_eq!(left.objects(), [0, 1]);
+    // Of other sizes, moved or turned, it is the same one.
+    for now in [
+        halves(8.0, |x, y| (x + 100.0, y)),
+        halves(8.0, |x, y| (-y, x)),
+    ] {
+        let (first, second) = (&of_size(&now, 80.0).trail, &of_size(&now, 20.0).trail);
+        assert!(left.is_same(first) && right.is_same(second));
+        assert!(!left.is_same(second) && !left.is_mirrored(second));
+    }
+    // In a mirror, it is that one the other way round.
+    let now = halves(8.0, |x, y| (-x, y));
+    let (first, second) = (&of_size(&now, 80.0).trail, &of_size(&now, 20.0).trail);
+    assert!(left.is_mirrored(first) && right.is_mirrored(second));
+    assert!(!left.is_mirrored(second));
+}
+
+#[test]
+fn the_two_sides_of_a_chord_are_told_apart_but_for_a_mirror() {
+    // A disc cut in two by a chord above its center.
+    let cut = |turn: f64| {
+        let objects = [
+            circle((0.0, 0.0), 5.0),
+            line((-9.0 * turn, 3.0), (9.0 * turn, 3.0)),
+        ];
+        BoundaryFinder::new(&objects, 0.0, tol()).outlines()
+    };
+    let small = |all: &[Outline]| -> Trail {
+        let faces = all.iter().filter(|one| !one.trail.around);
+        let least = faces.min_by(|a, b| area(&a.runs).total_cmp(&area(&b.runs)));
+        least.unwrap().trail.clone()
+    };
+    let large = |all: &[Outline]| -> Trail {
+        let faces = all.iter().filter(|one| !one.trail.around);
+        let most = faces.max_by(|a, b| area(&a.runs).total_cmp(&area(&b.runs)));
+        most.unwrap().trail.clone()
+    };
+    let (one, mirrored) = (cut(1.0), cut(-1.0));
+    assert!(small(&one).is_same(&small(&one)) && !small(&one).is_same(&large(&one)));
+    assert!(small(&one).is_mirrored(&small(&mirrored)));
+    assert!(large(&one).is_mirrored(&large(&mirrored)));
+    assert!(
+        small(&one).is_mirrored(&large(&one)),
+        "the same, in a mirror"
+    );
+}

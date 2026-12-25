@@ -82,6 +82,7 @@ mod grips;
 mod hatch_areas;
 mod hatch_boundary;
 mod hatch_changed;
+mod hatch_follow;
 mod hatch_made;
 mod hatch_shapes;
 mod inventory;

@@ -1,0 +1,519 @@
+//! Associative hatches (ADR 0070 D6): a hatch follows the objects its
+//! boundary was found among. When one changes, its loops are found again
+//! among the same objects, in the same change (ADR 0056 D2).
+//!
+//! A file names the objects of each loop, but not how the loop runs along
+//! them. That is read from the objects as they were: the loop is one of the
+//! outlines they made, and the one they make now that goes the same way
+//! round them ([`arq_geometry::Trail`]) takes its place, wherever it is and
+//! whatever its size.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::f64::consts::TAU;
+
+use acadrust::entities::{BoundaryPath, BoundaryPathFlags, Hatch};
+use acadrust::{CadDocument, EntityType, Handle};
+use arq_geometry::{Arc, Geometry2, HatchArea, Islands, Point2, Tolerance, Trail};
+
+use crate::associativity::{Link, LinkKind};
+use crate::document::Document;
+use crate::entity::EntityId;
+use crate::error::DocumentResult;
+use crate::hatch_areas::{
+    AreaLoop, FoundOutline, LoopKind, Sides, apart, box_of, enclosed, holds, inner_point, segments,
+};
+use crate::hatch_boundary::{height_of, normal_of};
+use crate::hatch_made::path_of;
+use crate::translate::{handle, read_entity};
+
+/// The objects `hatch` follows, or `None` when it follows none: it is not
+/// associative, it is not in the plan, or one of them is not there.
+pub(crate) fn link_of(cad: &CadDocument, hatch: &Hatch) -> Option<Link> {
+    if !hatch.is_associative || hatch.is_mpolygon {
+        return None;
+    }
+    normal_of(hatch)?;
+    let own = hatch.common.handle;
+    let mut references: Vec<Handle> = Vec::new();
+    for object in hatch.paths.iter().flat_map(|p| &p.boundary_handles) {
+        if references.contains(object) {
+            continue;
+        }
+        // One that follows others itself could close a circle.
+        if matches!(
+            cad.get_entity(*object)?,
+            EntityType::Hatch(_) | EntityType::Dimension(_)
+        ) {
+            return None;
+        }
+        references.push(*object);
+    }
+    (!references.is_empty()).then_some(Link {
+        kind: LinkKind::Hatch,
+        dependent: own,
+        association: own,
+        references,
+    })
+}
+
+/// `hatch` without its objects.
+pub(crate) fn unfollow(hatch: &mut Hatch) {
+    hatch.is_associative = false;
+    for path in &mut hatch.paths {
+        path.boundary_handles.clear();
+    }
+}
+
+/// Marks `hatch` as associative if each of its loops names its objects; if
+/// not, as one that is not.
+pub(crate) fn follow_if_all_named(hatch: &mut Hatch) {
+    let named = |p: &BoundaryPath| !p.boundary_handles.is_empty();
+    if !hatch.paths.is_empty() && hatch.paths.iter().all(named) {
+        hatch.is_associative = true;
+    } else {
+        unfollow(hatch);
+    }
+}
+
+/// The objects of the loops of `hatch` where they were copied, if it is
+/// associative and all of them were.
+pub(crate) fn copied_objects(
+    hatch: &EntityType,
+    copies: impl Fn(Handle) -> Option<Handle>,
+) -> Option<Vec<Vec<Handle>>> {
+    let EntityType::Hatch(hatch) = hatch else {
+        return None;
+    };
+    if !hatch.is_associative {
+        return None;
+    }
+    let of_path = |p: &BoundaryPath| p.boundary_handles.iter().map(|h| copies(*h)).collect();
+    hatch.paths.iter().map(of_path).collect()
+}
+
+/// Where a loop is found again.
+struct Followed {
+    path: BoundaryPath,
+    /// The height its objects are at; a text may be at any.
+    height: Option<f64>,
+}
+
+impl Document {
+    /// Copies follow copies: each hatch among `copies`, the pairs of an
+    /// object and its copy, follows the copies of its objects when all of
+    /// them were copied with it. A hatch copied without them follows
+    /// nothing.
+    pub fn associate_copies(&mut self, copies: &[(EntityId, EntityId)]) {
+        let to: BTreeMap<Handle, Handle> = copies
+            .iter()
+            .map(|&(from, to)| (handle(from), handle(to)))
+            .collect();
+        for (from, copy) in &to {
+            let original = self.cad().get_entity(*from);
+            let objects = original.and_then(|e| copied_objects(e, |h| to.get(&h).copied()));
+            if let Some(objects) = objects {
+                self.give_objects(*copy, objects);
+            }
+        }
+    }
+
+    /// The same with those brought from `source`, another drawing: `moved`
+    /// says where each of its objects is here.
+    pub(crate) fn associate_brought(&mut self, source: &Document, moved: &HashMap<Handle, Handle>) {
+        for (from, copy) in moved {
+            let original = source.cad().get_entity(*from);
+            let objects = original.and_then(|e| copied_objects(e, |h| moved.get(&h).copied()));
+            if let Some(objects) = objects {
+                self.give_objects(*copy, objects);
+            }
+        }
+    }
+
+    /// Makes the hatch `at` follow `objects`, those of each of its loops.
+    pub(crate) fn give_objects(&mut self, at: Handle, objects: Vec<Vec<Handle>>) {
+        let Some(EntityType::Hatch(hatch)) = self.cad_mut().get_entity_mut(at) else {
+            return;
+        };
+        for (path, objects) in hatch.paths.iter_mut().zip(objects) {
+            path.boundary_handles = objects;
+        }
+        hatch.common.raw_record = None;
+        follow_if_all_named(hatch);
+    }
+
+    /// Whether hatch `id` follows the objects of its boundary.
+    pub fn is_hatch_associative(&self, id: EntityId) -> bool {
+        match self.cad().get_entity(handle(id)) {
+            Some(EntityType::Hatch(hatch)) => link_of(self.cad(), hatch).is_some(),
+            _ => false,
+        }
+    }
+
+    /// Makes the hatch of `link` follow what the change being recorded did
+    /// to its objects; whether it still can. It cannot when they no longer
+    /// close one of its loops, or when it was moved away from them.
+    pub(crate) fn follow_boundary(
+        &mut self,
+        link: &Link,
+        touched: &BTreeSet<Handle>,
+    ) -> DocumentResult<bool> {
+        let own = link.dependent;
+        let Some(EntityType::Hatch(now)) = self.cad().get_entity(own) else {
+            return Ok(false);
+        };
+        let before = match self.before_change(own) {
+            // Made in this change, among these objects.
+            Some(None) => return Ok(true),
+            Some(Some(before)) => before,
+            None => self.cad().get_entity(own).cloned().expect("read above"),
+        };
+        let EntityType::Hatch(before) = before else {
+            return Ok(false);
+        };
+        let same_paths = before.paths.len() == now.paths.len();
+        let is_touched = |h: &Handle| touched.contains(h);
+        // Without any of them touched, it is the hatch that was.
+        let alone = !link.references.iter().any(is_touched);
+        let mut hatch = now.clone();
+        let mut height = None;
+        let mut changed = false;
+        for (at, path) in now.paths.iter().enumerate() {
+            let old = before.paths.get(at).filter(|_| same_paths);
+            let still = old.is_some_and(|old| old.edges == path.edges)
+                && before.normal == now.normal
+                && before.elevation == now.elevation;
+            let its_own = path.boundary_handles.iter().any(is_touched);
+            if path.boundary_handles.is_empty() || (still && !its_own) {
+                continue;
+            }
+            // Moved alone, it has to be where they are already.
+            let found = match old {
+                Some(old) if !alone && old.boundary_handles == path.boundary_handles => {
+                    // Moved with them, it may be there already.
+                    let gone = if still {
+                        None
+                    } else {
+                        Some((path, now.as_ref()))
+                    };
+                    self.follow_loop((old, &before), gone)?
+                }
+                _ => self.follow_loop((path, now), None)?,
+            };
+            let Some(found) = found else {
+                return Ok(false);
+            };
+            if let Some(at) = found.height {
+                if height.is_some_and(|h: f64| (h - at).abs() > Tolerance::DEFAULT.linear()) {
+                    return Ok(false);
+                }
+                height = Some(at);
+            }
+            if !self.is_same_path(&found.path, path, now) {
+                if alone {
+                    return Ok(false);
+                }
+                hatch.paths[at] = found.path;
+                hatch.paths[at]
+                    .boundary_handles
+                    .clone_from(&path.boundary_handles);
+                changed = true;
+            }
+        }
+        let normal = normal_of(now).expect("of a link");
+        if let Some(height) = height
+            && (height - height_of(now, normal)).abs() > Tolerance::DEFAULT.linear()
+        {
+            // Those at another height are not all of its objects.
+            let found = |p: &BoundaryPath| {
+                kind_of(p) == LoopKind::Text || p.boundary_handles.iter().any(is_touched)
+            };
+            if !hatch.paths.iter().all(found) {
+                return Ok(false);
+            }
+            hatch.elevation = normal.map_point(0.0, 0.0, height).2;
+            changed = true;
+        }
+        if !changed {
+            return Ok(true);
+        }
+        self.place_seeds(&mut hatch);
+        hatch.common.raw_record = None;
+        self.cad_mut()
+            .replace_entity_arc(own, std::sync::Arc::new(EntityType::Hatch(hatch)));
+        self.sync_entity(own.value());
+        Ok(true)
+    }
+
+    /// Whether two paths of the plane of `hatch` are one outline.
+    fn is_same_path(&self, a: &BoundaryPath, b: &BoundaryPath, hatch: &Hatch) -> bool {
+        match (self.loop_of_path(a, hatch), self.loop_of_path(b, hatch)) {
+            (Some(a), Some(b)) => a.is_same(&b),
+            _ => a.edges == b.edges,
+        }
+    }
+
+    /// The loop that `path`, of the hatch as it was, is now among its
+    /// objects; `gone` is where the change took it by itself, if it did.
+    fn follow_loop(
+        &self,
+        (path, hatch): (&BoundaryPath, &Hatch),
+        gone: Option<(&BoundaryPath, &Hatch)>,
+    ) -> DocumentResult<Option<Followed>> {
+        let (mut now, mut before) = (Sides::default(), Sides::default());
+        for &object in &path.boundary_handles {
+            let Some(raw) = self.cad().get_entity(object) else {
+                return Ok(None);
+            };
+            self.sides_as(raw, &read_entity(raw), true, &mut now)?;
+            match self.before_change(object) {
+                None => self.sides_as(raw, &read_entity(raw), true, &mut before)?,
+                Some(Some(raw)) => self.sides_as(&raw, &read_entity(&raw), true, &mut before)?,
+                Some(None) => {}
+            }
+        }
+        let Some(normal) = normal_of(hatch) else {
+            return Ok(None);
+        };
+        if kind_of(path) == LoopKind::Text {
+            return Ok(follow_text(now).map(|text| Followed {
+                path: path_of(&text.seen_from(normal)),
+                height: None,
+            }));
+        }
+        let Some(old) = self.loop_of_path(path, hatch) else {
+            return Ok(None);
+        };
+        let gone = gone.and_then(|(path, hatch)| self.loop_of_path(path, hatch));
+        let Some(found) = follow(&old, gone.as_ref(), before, now) else {
+            return Ok(None);
+        };
+        let mut outline = found.outline;
+        outline.kind = kind_of(path);
+        Ok(Some(Followed {
+            path: path_of(&outline.seen_from(normal)),
+            height: Some(found.height),
+        }))
+    }
+}
+
+/// What a file says a loop is.
+fn kind_of(path: &BoundaryPath) -> LoopKind {
+    let has = |flag: BoundaryPathFlags| path.flags.bits() & flag.bits() != 0;
+    if has(BoundaryPathFlags::TEXTBOX) {
+        LoopKind::Text
+    } else if has(BoundaryPathFlags::EXTERNAL) {
+        LoopKind::Outer
+    } else if has(BoundaryPathFlags::OUTERMOST) {
+        LoopKind::Island
+    } else {
+        LoopKind::Deeper
+    }
+}
+
+/// The box around the texts of a loop, if they still make only one.
+fn follow_text(now: Sides) -> Option<AreaLoop> {
+    let [text] = <[_; 1]>::try_from(apart(now.texts)).ok()?;
+    Some(AreaLoop {
+        kind: LoopKind::Text,
+        depth: 1,
+        vertices: text.corners.iter().map(|&c| (c, 0.0)).collect(),
+        ellipse: None,
+        kept: None,
+        objects: Vec::new(),
+    })
+}
+
+/// The outline of the objects of loop `old` that is that loop now: `before`
+/// is what they brought to it, `now` what they bring, and `gone` where the
+/// loop went by itself.
+fn follow(
+    old: &AreaLoop,
+    gone: Option<&AreaLoop>,
+    before: Sides,
+    now: Sides,
+) -> Option<FoundOutline> {
+    let all = |gap: f64, sides: Sides| sides.finder(gap, Islands::Ignore).outlines();
+    let gap = gap_of(old, &before);
+    let motion = Motion::between(&before, &now);
+    let was: Vec<Trail> = all(gap, before)
+        .into_iter()
+        .filter(|one| one.outline.is_same(old))
+        .map(|one| one.trail)
+        .collect();
+    let grown = motion.as_ref().map_or(1.0, |m| m.scale().max(1.0));
+    let found = all(gap * grown, now);
+    let first = |one: &AreaLoop| (0..found.len()).find(|&n| found[n].outline.is_same(one));
+    let far = |one: &FoundOutline| distance(&one.outline, old);
+    let nearest = |some: &dyn Fn(&FoundOutline) -> bool| {
+        (0..found.len())
+            .filter(|&n| some(&found[n]))
+            .min_by(|&a, &b| far(&found[a]).total_cmp(&far(&found[b])))
+    };
+    let objects: Vec<Vec<usize>> = was.iter().map(Trail::objects).collect();
+    let at = gone
+        .and_then(first)
+        // All moved, turned, scaled or mirrored as one: where that takes it.
+        .or_else(|| first(&motion?.applied(old)?))
+        .or_else(|| nearest(&|one| was.iter().any(|trail| trail.is_same(&one.trail))))
+        .or_else(|| nearest(&|one| was.iter().any(|trail| trail.is_mirrored(&one.trail))))
+        // Along the same objects, in another order.
+        .or_else(|| nearest(&|one| !one.trail.around && objects.contains(&one.trail.objects())))
+        // Around the place where it was, with objects more or less.
+        .or_else(|| {
+            let within = HatchArea::new(vec![old.vertices.clone()], Islands::Normal)?;
+            let point = inner_point(&within)?;
+            let size = |n: &usize| enclosed(&found[*n].outline.vertices);
+            (0..found.len())
+                .filter(|&n| !found[n].trail.around && holds(&found[n].outline.vertices, point))
+                .min_by(|a, b| size(a).total_cmp(&size(b)))
+        })?;
+    found.into_iter().nth(at)
+}
+
+/// What took some objects from one place to another as one: a point `z`,
+/// as a complex number, to `turn * z + to`, or its conjugate in a `mirror`.
+struct Motion {
+    turn: (f64, f64),
+    to: (f64, f64),
+    mirror: bool,
+}
+
+impl Motion {
+    /// The one that took `before` to `now`, if there is only one.
+    fn between(before: &Sides, now: &Sides) -> Option<Self> {
+        let ids = |sides: &Sides| -> Vec<EntityId> {
+            sides.chains.iter().map(|(_, _, id)| *id).collect()
+        };
+        let (from, to) = (marks(before), marks(now));
+        if ids(before) != ids(now) || from.len() != to.len() {
+            return None;
+        }
+        // The farther two are, the better they say how it turned.
+        let start = *from.first()?;
+        let apart = |n: &usize| start.distance_to(from[*n]);
+        let end = (1..from.len()).max_by(|a, b| apart(a).total_cmp(&apart(b)))?;
+        let near = 1e-6_f64.max(1e-9 * apart(&end));
+        let of = |mirror: bool| {
+            let motion = Self::taking((start, from[end]), (to[0], to[end]), mirror)?;
+            let fits = |(&a, &b): (&Point2, &Point2)| {
+                motion.point(a).is_some_and(|a| a.distance_to(b) <= near)
+            };
+            from.iter().zip(&to).all(fits).then_some(motion)
+        };
+        match (of(false), of(true)) {
+            (Some(one), None) | (None, Some(one)) => Some(one),
+            _ => None,
+        }
+    }
+
+    fn taking(from: (Point2, Point2), to: (Point2, Point2), mirror: bool) -> Option<Self> {
+        let side = if mirror { -1.0 } else { 1.0 };
+        let (a, b) = (from.1.x() - from.0.x(), side * (from.1.y() - from.0.y()));
+        let (c, d) = (to.1.x() - to.0.x(), to.1.y() - to.0.y());
+        let size = a * a + b * b;
+        if size <= 0.0 {
+            return None;
+        }
+        let turn = ((c * a + d * b) / size, (d * a - c * b) / size);
+        let (x, y) = (from.0.x(), side * from.0.y());
+        let to = (
+            to.0.x() - (turn.0 * x - turn.1 * y),
+            to.0.y() - (turn.0 * y + turn.1 * x),
+        );
+        Some(Self { turn, to, mirror })
+    }
+
+    fn scale(&self) -> f64 {
+        self.turn.0.hypot(self.turn.1)
+    }
+
+    fn point(&self, at: Point2) -> Option<Point2> {
+        let (x, y) = (at.x(), if self.mirror { -at.y() } else { at.y() });
+        let (a, b) = self.turn;
+        Point2::new(a * x - b * y + self.to.0, a * y + b * x + self.to.1).ok()
+    }
+
+    /// `old` where it takes it.
+    fn applied(&self, old: &AreaLoop) -> Option<AreaLoop> {
+        let side = if self.mirror { -1.0 } else { 1.0 };
+        let place = |&(at, bulge): &(Point2, f64)| Some((self.point(at)?, side * bulge));
+        Some(AreaLoop {
+            vertices: old.vertices.iter().map(place).collect::<Option<_>>()?,
+            ellipse: None,
+            ..old.clone()
+        })
+    }
+}
+
+/// The points that tell how some objects move: the ends of their runs. Those
+/// of a whole circle do not turn with it, and those of an arc change places
+/// in a mirror; its center does neither.
+fn marks(sides: &Sides) -> Vec<Point2> {
+    let mut found = Vec::new();
+    for (_, runs, _) in &sides.chains {
+        let arcs: Vec<Arc> = runs
+            .iter()
+            .filter_map(|run| match run.curve {
+                Geometry2::Arc(arc) => Some(arc),
+                _ => None,
+            })
+            .collect();
+        let swept: f64 = arcs.iter().map(|arc| arc.sweep()).sum();
+        match arcs.as_slice() {
+            [arc] if runs.len() == 1 => found.extend([arc.center(), arc.midpoint()]),
+            [arc, rest @ ..]
+                if arcs.len() == runs.len()
+                    && (swept - TAU).abs() < 1e-9
+                    && rest
+                        .iter()
+                        .all(|a| a.center().distance_to(arc.center()) < 1e-9) =>
+            {
+                found.push(arc.center());
+            }
+            _ => found.extend(runs.iter().flat_map(|run| [run.start(), run.end()])),
+        }
+    }
+    found
+}
+
+/// How far loop `a` is from being `b`: by their places and their sizes.
+fn distance(a: &AreaLoop, b: &AreaLoop) -> f64 {
+    match (box_of(&a.vertices), box_of(&b.vertices)) {
+        (Some(a), Some(b)) => a.min().distance_to(b.min()) + a.max().distance_to(b.max()),
+        _ => f64::INFINITY,
+    }
+}
+
+/// The widest gap that was closed to make `old`: the longest stretch of its
+/// straight sides that is on none of its objects. A file does not keep it.
+fn gap_of(old: &AreaLoop, objects: &Sides) -> f64 {
+    let near = 1e-6_f64.max(Tolerance::DEFAULT.linear());
+    let runs = || objects.chains.iter().flat_map(|(_, runs, _)| runs);
+    let ends: Vec<Point2> = runs().flat_map(|run| [run.start(), run.end()]).collect();
+    let is_free = |at: Point2| !runs().any(|run| run.curve.distance_to(at) <= near);
+    let mut widest = 0.0_f64;
+    for side in segments(&old.vertices).flatten() {
+        let Geometry2::Line(side) = side else {
+            continue;
+        };
+        // A gap in line with an object is part of the same side.
+        let on_it = ends.iter().filter(|&&end| side.distance_to(end) <= near);
+        let mut at: Vec<Point2> = [side.start(), side.end()]
+            .into_iter()
+            .chain(on_it.copied())
+            .collect();
+        let from = side.start();
+        at.sort_by(|a, b| from.distance_to(*a).total_cmp(&from.distance_to(*b)));
+        for pair in at.windows(2) {
+            let length = pair[0].distance_to(pair[1]);
+            if length > widest && length > near && is_free(pair[0].midpoint(pair[1])) {
+                widest = length;
+            }
+        }
+    }
+    widest * (1.0 + 1e-9)
+}
+
+#[cfg(test)]
+#[path = "hatch_follow_tests.rs"]
+mod tests;
