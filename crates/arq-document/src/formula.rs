@@ -57,7 +57,7 @@ impl Place {
     }
 
     /// The cell `word` names, as `B3` or `$B$3`.
-    fn read(word: &str) -> Option<Self> {
+    pub(crate) fn read(word: &str) -> Option<Self> {
         let (column_stays, rest) = match word.strip_prefix('$') {
             Some(rest) => (true, rest),
             None => (false, word),
@@ -357,6 +357,11 @@ impl Formula {
     pub(crate) fn is_numbered(&self) -> bool {
         let serial = |word: &Word| matches!(word, Word::Call(function) if function.name == SERIAL);
         self.words.iter().any(serial)
+    }
+
+    /// Whether it asks for the drawing's blocks.
+    pub(crate) fn is_of_blocks(&self) -> bool {
+        self.words.iter().any(Word::is_of_blocks)
     }
 
     /// It with block `old` called `new` where a function of blocks names it.

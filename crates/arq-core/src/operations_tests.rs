@@ -8,7 +8,7 @@ use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use arq_geometry::{Ellipse, Geometry2, Tolerance};
 
 use super::*;
-use crate::{CellClip, CellFormat};
+use crate::{CellClip, CellFormat, CellRule, RuleChange};
 
 fn p(x: f64, y: f64) -> Point2 {
     Point2::new(x, y).unwrap()
@@ -3863,6 +3863,48 @@ fn a_table_edited_is_one_undo_step() {
     assert!(cad.edit_table(id, &add).is_err());
     assert!(cad.table_grip_preview(id, index, at).is_err());
     assert_eq!(rows(&cad), 3);
+}
+
+#[test]
+fn the_rules_of_a_table_are_one_undo_step() {
+    let mut cad = CadDocument::new();
+    let spec = TableSpec {
+        insertion: p(0.0, 0.0),
+        columns: 2,
+        column_width: 50.0,
+        data_rows: 1,
+        row_lines: 1,
+        style: None,
+        row_kinds: None,
+        texts: Vec::new(),
+        extras: Default::default(),
+    };
+    let (id, _) = cad.add_table(&spec).unwrap();
+    cad.set_table_cells(id, &[(2, 0, "7".to_owned())], false)
+        .unwrap();
+    let pairs = [("rule", "filled"), ("cells", "A3:B3"), ("fill", "#FFC7CE")];
+    let pairs = pairs.map(|(name, value)| (name.to_owned(), value.to_owned()));
+    let rule = CellRule::read(&pairs).unwrap();
+    let drawn = |cad: &CadDocument| cad.document().drawing(id).unwrap().len();
+    let of = |cad: &CadDocument| cad.document().table_rules(id).unwrap();
+    let before = drawn(&cad);
+    let add = TableEdit::Rules(RuleChange::Add(rule.clone(), false));
+    let changes = cad.edit_table(id, &add).unwrap();
+    assert_eq!(changes.modified(), [id]);
+    let filled = drawn(&cad);
+    assert!(of(&cad) == [rule.clone()] && filled > before);
+    cad.undo().unwrap();
+    assert_eq!((of(&cad), drawn(&cad)), (vec![], before));
+    cad.redo().unwrap();
+    assert_eq!((of(&cad), drawn(&cad)), (vec![rule.clone()], filled));
+    // With the row it was of, taken out, and brought back.
+    cad.edit_table(id, &TableEdit::RemoveRows(2, 2)).unwrap();
+    assert_eq!(of(&cad), []);
+    cad.undo().unwrap();
+    assert_eq!((of(&cad), drawn(&cad)), (vec![rule], filled));
+    // The same ones: no step.
+    let same = TableEdit::Rules(RuleChange::Set(of(&cad)));
+    assert!(cad.edit_table(id, &same).unwrap().modified().is_empty());
 }
 
 #[test]

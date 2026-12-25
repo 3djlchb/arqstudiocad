@@ -16,8 +16,9 @@ use crate::table_block::shows_block;
 use crate::table_cells::write_cell;
 use crate::table_clip::{said, sort, whole};
 use crate::table_edit::{CellBox, is_label, labels, put_rows, refused, take_rows};
-use crate::table_formulas::{change, formula_of, has_formula, lifted, lifted_cell, number_of};
+use crate::table_formulas::{Way, change, formula_of, has_formula, lifted, lifted_cell, number_of};
 use crate::table_made::MOST_CELLS;
+use crate::table_rules::Rules;
 use crate::table_scale::{row_style_id, style_of};
 
 /// The kind of a header's row.
@@ -161,16 +162,38 @@ fn number_columns(doc: &Document, table: &Table) -> Vec<usize> {
         .collect()
 }
 
-/// Takes the rows `gone`, from first to last, out of `table` and of `free`.
+/// What goes with the rows of a table while they come and go.
+pub(crate) struct Along {
+    /// Which ones are as high as what they hold needs.
+    pub(crate) free: Vec<bool>,
+    pub(crate) rules: Rules,
+}
+
+impl Along {
+    /// Follows `count` rows, `free` or not, put at `at`; with `grows`, those
+    /// put just after the cells of a rule are its own too.
+    pub(crate) fn put(&mut self, at: usize, count: usize, free: bool, grows: bool) {
+        self.free.splice(at..at, vec![free; count]);
+        self.rules.put(Way::Rows, at, count, grows);
+    }
+
+    /// Follows the rows taken out, from `first` to `last`.
+    pub(crate) fn take(&mut self, first: usize, last: usize) {
+        self.free.drain(first..=last);
+        self.rules.take(Way::Rows, first, last);
+    }
+}
+
+/// Takes the rows `gone`, from first to last, out of `table`.
 fn take(
     cad: &CadDocument,
     table: &mut Table,
-    free: &mut Vec<bool>,
+    along: &mut Along,
     gone: impl DoubleEndedIterator<Item = usize>,
 ) {
     for row in gone.rev() {
         take_rows(cad, table, row, row);
-        free.remove(row);
+        along.take(row, row);
     }
 }
 
@@ -178,7 +201,7 @@ fn take(
 /// `named`, and `function` of the rows `runs` in each of `columns`.
 fn put(
     table: &mut Table,
-    free: &mut Vec<bool>,
+    along: &mut Along,
     at: usize,
     (named, label): (usize, &str),
     function: CellFunction,
@@ -186,7 +209,7 @@ fn put(
     runs: &[(usize, usize)],
 ) -> DocumentResult<()> {
     put_rows(table, at, 1, Some(at - 1));
-    free.insert(at, true);
+    along.put(at, 1, true, false);
     write_totals(table, at, Some((named, label)), function, columns, runs)
 }
 
@@ -239,14 +262,14 @@ pub(crate) fn write_total(cell: &mut TableCell, text: &str, function: CellFuncti
 pub(crate) fn total_row(
     doc: &Document,
     table: &mut Table,
-    free: &mut Vec<bool>,
+    along: &mut Along,
     label: Option<&str>,
 ) -> DocumentResult<()> {
     let cad = doc.cad();
     take(
         cad,
         table,
-        free,
+        along,
         TotalRows::of(doc, table).total.into_iter(),
     );
     let Some(label) = label else {
@@ -262,7 +285,7 @@ pub(crate) fn total_row(
     let at = table.rows.len();
     put(
         table,
-        free,
+        along,
         at,
         (0, label),
         CellFunction::Sum,
@@ -297,12 +320,12 @@ pub(crate) fn total_at_end(
 pub(crate) fn subtotal(
     doc: &Document,
     table: &mut Table,
-    free: &mut Vec<bool>,
+    along: &mut Along,
     new: Option<&Subtotals>,
 ) -> DocumentResult<()> {
     let cad = doc.cad();
     let old = TotalRows::of(doc, table);
-    take(cad, table, free, old.all());
+    take(cad, table, along, old.all());
     let Some(new) = new else {
         return Ok(());
     };
@@ -328,7 +351,7 @@ pub(crate) fn subtotal(
     }
     if new.sort {
         let order = sort(cad, table, [first, new.by, first, new.by], false)?;
-        *free = order.iter().map(|row| free[*row]).collect();
+        along.free = order.iter().map(|row| along.free[*row]).collect();
     }
     let ranges = table.canonical_merged_ranges();
     // Each group with its name; the rows that say none are of the one over
@@ -356,7 +379,7 @@ pub(crate) fn subtotal(
         let label = new.label.replace("{name}", name);
         put(
             table,
-            free,
+            along,
             last + 1,
             (new.by, &label),
             new.function,
@@ -370,7 +393,7 @@ pub(crate) fn subtotal(
         let at = table.rows.len();
         put(
             table,
-            free,
+            along,
             at,
             (new.by, label),
             new.function,
@@ -461,7 +484,7 @@ pub(crate) fn join(
 
 /// After rows were taken out of `table`: its totals no longer name those that
 /// are gone, and one with none left goes too.
-pub(crate) fn forget(doc: &Document, table: &mut Table, free: &mut Vec<bool>) {
+pub(crate) fn forget(doc: &Document, table: &mut Table, along: &mut Along) {
     let mut empty = Vec::new();
     for row in TotalRows::of(doc, table).all() {
         let mut left = false;
@@ -478,7 +501,7 @@ pub(crate) fn forget(doc: &Document, table: &mut Table, free: &mut Vec<bool>) {
     }
     // Something stays in a table.
     if empty.len() < table.rows.len() {
-        take(doc.cad(), table, free, empty.into_iter());
+        take(doc.cad(), table, along, empty.into_iter());
     }
 }
 

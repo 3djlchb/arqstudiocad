@@ -1296,6 +1296,47 @@ reference. A rule gives a format to the cells of a range that meet it.
   until they make the block again. If AutoCAD or ProgeCAD loses them on
   opening, the manager says so.
 
+**Settled in delivery 11a,** the core of it. The Conditional group and its
+windows are 11b, and what other programs see of it is 11c:
+
+- **How the rules are kept.** An extension record of the table has them one
+  after another, each as pairs of a name and a value, which the Python API
+  gives and takes as they are. A table has at most 256 rules. A copy of the
+  table has them too, in another drawing as well.
+- **The cells are not changed.** The rules are worked out each time the
+  table's block is made, and only the block shows what they give. A cell's own
+  format is under its rules and comes back when they go. For now, a program
+  that makes the block again loses what they give. 11c writes the colors,
+  bold and italics in the cells for those programs.
+- **Which one wins.** The rules are read in order, thing by thing. Without a
+  color of its own for the text, a rule with a fill shows it dark or light,
+  whichever is read best.
+- **What is compared.** Numbers with numbers and texts with texts, whatever
+  their capitals; `Text that contains` leaves out accents too. A percentage and
+  an amount of money are numbers. Dates are known by how they are written, or by
+  the function that gives them. "Today" is the day the table was last changed,
+  as `TODAY()`.
+- **Formulas of a rule** are written for its first cell, and the cells they name
+  move with each of the others, as in Excel. They do not have `SERIAL()` nor the
+  functions of blocks. A rule whose formulas would read tens of millions of
+  cells gives nothing.
+- **The ranges.** Rows put just after a rule's cells are its own when they are
+  the table's last or go over a total. Totals and subtotals never make a
+  range longer. In a table made from blocks, a range that began or ended with
+  the first or the last block goes on doing so.
+- **Pasting and filling** bring no rules, and the cells keep those of their
+  place. The format painter copies them. Sorting moves the rows, not the rules.
+- **How it is drawn.** A bar is a gradient hatch, or a solid fill, from the
+  axis on, red under 0. An icon is as high as a letter and a fifth, at the
+  left; a text that begins there starts after it. The line round a cell goes
+  over the table's. All in true color, so a plot style by color leaves them
+  as they are. The drawing area now shows struck through any text that is so
+  from beginning to end.
+- **Cost,** on the development machine: a table without rules is made as fast
+  as before. With rules on all of its 10,000 cells, changing one cell takes
+  from 1.1 times as long, with a formula, to 2.8 times, with icons in all of
+  them (0.08 s and 0.22 s).
+
 ## Consequences
 
 - Drawings with tables look as they do in AutoCAD from delivery 2, and

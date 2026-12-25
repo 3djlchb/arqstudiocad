@@ -732,6 +732,7 @@ fn text_frame(e: &EntityType) -> Option<TextFrame> {
             wrap: None,
             bold: false,
             underline: false,
+            strike: false,
             justified: false,
         }),
         EntityType::MText(t) => {
@@ -770,6 +771,7 @@ fn text_frame(e: &EntityType) -> Option<TextFrame> {
                 wrap: (t.rectangle_width > 0.0).then_some(t.rectangle_width),
                 bold: emphasis.bold,
                 underline: emphasis.underline,
+                strike: emphasis.strike,
                 justified: emphasis.justified,
             })
         }
@@ -956,6 +958,7 @@ fn attribute_frame(
         wrap: None,
         bold: false,
         underline: false,
+        strike: false,
         justified: false,
     })
 }

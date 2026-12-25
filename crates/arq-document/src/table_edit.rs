@@ -28,10 +28,11 @@ use crate::table_formulas::{Way, calculate, follow, follow_cell, lifted, total};
 use crate::table_lists::{CellList, list_cells};
 use crate::table_made::{MOST_CELLS, MOST_COLUMNS};
 use crate::table_props::shared;
+use crate::table_rules::{RuleChange, Rules};
 use crate::table_scale::{merges, row_style_id, style_of};
 use crate::table_serials::{number, number_as, numbered};
 use crate::table_totals::{
-    Subtotals, TotalRows, data_over, data_to_sort, forget, join as join_totals, subtotal,
+    Along, Subtotals, TotalRows, data_over, data_to_sort, forget, join as join_totals, subtotal,
     total_row, write_total,
 };
 use crate::text_list::{check_mark, hang};
@@ -117,6 +118,8 @@ pub enum TableEdit {
     },
     /// Shows these parts of the table's design.
     Look(DesignOptions),
+    /// Changes the rules that give the table's cells a format (D13).
+    Rules(RuleChange),
     /// Makes the columns of the box alike, sharing the width they have; all
     /// the table's, when the box is in one.
     EvenColumns(CellBox),
@@ -625,6 +628,7 @@ impl Document {
         match edit {
             TableEdit::Design { design, name } => return self.design_table(id, *design, name),
             TableEdit::Look(options) => return self.show_design(id, *options),
+            TableEdit::Rules(change) => return self.change_rules(id, change),
             _ => {}
         }
         let mut laid = self.laid_now(id);
@@ -636,7 +640,10 @@ impl Document {
         let old = &*lifted(self.cad(), self.table_of_cells(id)?);
         let mut table = old.clone();
         // Rows nobody gave a height follow what they hold.
-        let mut free = self.free_rows(old, laid.as_ref());
+        let mut along = Along {
+            free: self.free_rows(old, laid.as_ref()),
+            rules: Rules::of(self.cad(), handle(id)),
+        };
         let cad = self.cad();
         match edit {
             TableEdit::InsertRows { row, count, after } => {
@@ -652,8 +659,8 @@ impl Document {
                 if laid.is_none() {
                     merge_new(cad, &mut table, at, *count);
                 }
-                let snug = like.is_none_or(|row| free[row]);
-                free.splice(at..at, vec![snug; *count]);
+                let snug = like.is_none_or(|row| along.free[row]);
+                along.put(at, *count, snug, at == old.rows.len() || totals.has(at));
                 if let Some(laid) = &mut laid {
                     laid.rows.splice(at..at, vec![String::new(); *count]);
                 }
@@ -665,20 +672,24 @@ impl Document {
             } => {
                 let at = column + usize::from(*after);
                 put_columns(cad, &mut table, *column, at, *count);
+                along.rules.put(Way::Columns, at, *count, false);
             }
             TableEdit::RemoveRows(first, last) => {
                 take_rows(cad, &mut table, *first, *last);
-                free.drain(*first..=*last);
-                forget(self, &mut table, &mut free);
+                along.take(*first, *last);
+                forget(self, &mut table, &mut along);
             }
-            TableEdit::RemoveColumns(first, last) => take_columns(&mut table, *first, *last),
+            TableEdit::RemoveColumns(first, last) => {
+                take_columns(&mut table, *first, *last);
+                along.rules.take(Way::Columns, *first, *last);
+            }
             TableEdit::Sizes { columns, rows } => {
                 for (column, width) in columns {
                     table.columns[*column].width = *width;
                 }
                 for (row, height) in rows {
                     table.rows[*row].height = *height;
-                    free[*row] = false;
+                    along.free[*row] = false;
                 }
             }
             TableEdit::Whole { width, height } => {
@@ -693,7 +704,7 @@ impl Document {
                     for (row, height) in shared(now.into_iter(), *height) {
                         table.rows[row].height = height;
                     }
-                    free.fill(false);
+                    along.free.fill(false);
                 }
             }
             TableEdit::Style(name) => {
@@ -723,7 +734,7 @@ impl Document {
                 let rows = &mut table.rows[first..=last];
                 let height = rows.iter().map(|r| r.height).fold(0.0, f64::max);
                 rows.iter_mut().for_each(|r| r.height = height);
-                free[first..=last].fill(false);
+                along.free[first..=last].fill(false);
             }
             TableEdit::Fit {
                 cells: [top, left, bottom, right],
@@ -736,7 +747,7 @@ impl Document {
                     }
                 }
                 if *rows {
-                    free[*top..=*bottom].fill(true);
+                    along.free[*top..=*bottom].fill(true);
                 }
             }
             TableEdit::Merge(cells, how) => {
@@ -809,7 +820,8 @@ impl Document {
                     let like = (!is_label(cad, old, all - 1)).then_some(all - 1);
                     put_rows(&mut table, all, more, like);
                     number_as(&mut table, all, more, &numbered(old, like));
-                    free.resize(all + more, like.is_none_or(|row| free[row]));
+                    let snug = like.is_none_or(|row| along.free[row]);
+                    along.put(all, more, snug, true);
                     if let Some(laid) = &mut laid {
                         laid.rows.resize(all + more, String::new());
                     }
@@ -820,7 +832,8 @@ impl Document {
                 if let Some(at) = total.new_row {
                     let like = model(cad, old, at - 1);
                     put_rows(&mut table, at, 1, like);
-                    free.insert(at, like.is_none_or(|row| free[row]));
+                    let snug = like.is_none_or(|row| along.free[row]);
+                    along.put(at, 1, snug, false);
                     if let Some(laid) = &mut laid {
                         laid.rows.insert(at, String::new());
                     }
@@ -844,17 +857,17 @@ impl Document {
                 return Err(follows_blocks());
             }
             TableEdit::TotalRow(label) => {
-                total_row(self, &mut table, &mut free, label.as_deref())?;
+                total_row(self, &mut table, &mut along, label.as_deref())?;
             }
-            TableEdit::Subtotals(new) => subtotal(self, &mut table, &mut free, new.as_ref())?,
+            TableEdit::Subtotals(new) => subtotal(self, &mut table, &mut along, new.as_ref())?,
             TableEdit::Sort { cells, descending } => {
                 if let Some(cells) = data_to_sort(self, old, *cells)? {
                     let order = sort(cad, &mut table, cells, *descending)?;
-                    free = order.iter().map(|row| free[*row]).collect();
+                    along.free = order.iter().map(|row| along.free[*row]).collect();
                 }
             }
             // Done before.
-            TableEdit::Design { .. } | TableEdit::Look(_) => {}
+            TableEdit::Design { .. } | TableEdit::Look(_) | TableEdit::Rules(_) => {}
             // Below, with what is known of its blocks.
             TableEdit::Format(..)
             | TableEdit::List(..)
@@ -888,6 +901,7 @@ impl Document {
             }
             TableEdit::Paint(cells, clip) => {
                 paint(cad, &mut table, &clip.there(cad), *cells, &tied);
+                along.rules.paint(clip.rules(), *cells);
             }
             _ => {}
         }
@@ -900,11 +914,12 @@ impl Document {
         }
         self.dress_design(&mut table, laid.as_ref(), self.design_options(handle(id)));
         hang(cad, Some(old), &mut table);
-        self.settle_rows(&mut table, laid.as_ref(), &free);
-        if table == *old {
+        self.settle_rows(&mut table, laid.as_ref(), &along.free);
+        if table == *old && along.rules == Rules::of(cad, handle(id)) {
             return Ok(false);
         }
         let rows = table.rows.len() != old.rows.len();
+        self.put_rules(handle(id), &along.rules);
         self.put_table(id, table, laid.as_ref().filter(|_| rows))?;
         Ok(true)
     }
@@ -973,7 +988,10 @@ impl Document {
                     .then_some(())
                     .ok_or_else(|| refused("a table's rows and columns have a size"))
             }
-            TableEdit::Style(_) | TableEdit::Design { .. } | TableEdit::Look(_) => Ok(()),
+            TableEdit::Style(_)
+            | TableEdit::Design { .. }
+            | TableEdit::Look(_)
+            | TableEdit::Rules(_) => Ok(()),
             TableEdit::TotalRow(None) | TableEdit::Subtotals(None) => Ok(()),
             TableEdit::TotalRow(Some(_)) => few(rows.saturating_add(1), columns),
             TableEdit::Subtotals(Some(new)) => {
@@ -1071,13 +1089,16 @@ impl Document {
                 config.hidden.extend(blocks);
                 // Its own rows go now; the blocks', as it is laid again.
                 let mut table = lifted(self.cad(), self.table_of_cells(id)?).into_owned();
+                let mut rules = Rules::of(self.cad(), handle(id));
                 for row in mine.into_iter().rev() {
                     table.remove_row(row);
                     follow(&mut table, Way::Rows, |at| {
                         Some(moved_together((at, at), row, row)?.0)
                     });
                     laid.rows.remove(row);
+                    rules.take(Way::Rows, row, row);
                 }
+                self.put_rules(handle(id), &rules);
                 self.put_table(id, table, Some(&laid))?;
             }
             // Headings and totals are merged as it is laid, and a block's row

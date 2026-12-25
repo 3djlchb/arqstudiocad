@@ -256,14 +256,14 @@ struct Rules {
 }
 
 /// `from` as much on its way to `to` as `part` says.
-fn mix(from: Rgb, to: Rgb, part: f64) -> Rgb {
+pub(crate) fn mix(from: Rgb, to: Rgb, part: f64) -> Rgb {
     std::array::from_fn(|i| {
         let (a, b) = (f64::from(from[i]), f64::from(to[i]));
         (a + (b - a) * part).round() as u8
     })
 }
 
-fn tint(color: Rgb, part: f64) -> Rgb {
+pub(crate) fn tint(color: Rgb, part: f64) -> Rgb {
     mix(color, WHITE, part)
 }
 
@@ -272,7 +272,7 @@ fn shade(color: Rgb, part: f64) -> Rgb {
 }
 
 /// The color a text over `fill` is read best in.
-fn over(fill: Rgb) -> Rgb {
+pub(crate) fn over(fill: Rgb) -> Rgb {
     let [r, g, b] = fill.map(f64::from);
     if 0.299 * r + 0.587 * g + 0.114 * b > 140.0 {
         INK
@@ -577,7 +577,7 @@ impl Roles {
 
 /// What a row of a table is in its design.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Line {
+pub(crate) enum Line {
     /// One that shows its row's cell style: the title, the header, or one the
     /// user gave another.
     Own,
@@ -789,8 +789,8 @@ impl Document {
     }
 
     /// Makes `copy`, a copy of table `h` of `source`, or of this drawing,
-    /// show the same parts of its design.
-    pub(crate) fn copy_design_options(
+    /// show the same parts of its design and have the same rules.
+    pub(crate) fn copy_table_records(
         &mut self,
         source: Option<&Document>,
         h: Handle,
@@ -799,10 +799,12 @@ impl Document {
         if let Some(options) = read_options(source.unwrap_or(self).cad(), h) {
             self.put_design_options(copy, options);
         }
+        let rules = crate::table_rules::Rules::of(source.unwrap_or(self).cad(), h);
+        self.put_rules(copy, &rules);
     }
 
     /// What each row of `table` is in its design.
-    fn design_lines(
+    pub(crate) fn design_lines(
         &self,
         table: &Table,
         laid: Option<&Laid>,

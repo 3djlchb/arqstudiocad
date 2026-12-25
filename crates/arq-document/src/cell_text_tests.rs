@@ -25,7 +25,15 @@ fn all(bold: bool, italic: bool, underline: bool) -> Emphasis {
         bold,
         italic,
         underline,
+        strike: false,
         justified: false,
+    }
+}
+
+fn struck(underline: bool) -> Emphasis {
+    Emphasis {
+        strike: true,
+        ..all(false, false, underline)
     }
 }
 
@@ -56,6 +64,10 @@ fn a_text_is_told_from_the_codes_round_all_of_it() {
         ("{\\Q0;one}", "one", all(false, false, false)),
         ("", "", all(false, false, false)),
         ("\\pxqj;one\\Ptwo", "one\\Ptwo", justified(false)),
+        ("{\\Kone}", "one", struck(false)),
+        ("{\\L\\Kone\\k\\l}", "one", struck(true)),
+        ("\\K\\Lone\\k", "one", struck(true)),
+        ("\\Lone\\\\k", "one\\\\k", all(false, false, true)),
         ("{\\pqj;\\Lone}", "one", justified(true)),
         ("\\pxqj;{\\Lone}", "one", justified(true)),
         ("\\pq*;one", "one", all(false, false, false)),
@@ -98,6 +110,12 @@ fn a_text_is_written_bold_in_its_font_or_in_arial() {
     assert_eq!(bold.text_value(), "{\\Q15;one}");
     emphasize(&mut bold, &Face::default(), |e| e.underline = true);
     assert_eq!(bold.text_value(), "{\\Q15;\\Lone}");
+    emphasize(&mut bold, &Face::default(), |e| e.strike = true);
+    assert_eq!(bold.text_value(), "{\\Q15;\\L\\Kone}");
+    emphasize(&mut bold, &Face::default(), |e| {
+        (e.italic, e.underline) = (false, false);
+    });
+    assert_eq!(bold.text_value(), "{\\Kone}");
     emphasize(&mut bold, &Face::default(), |e| *e = Emphasis::default());
     assert_eq!(bold.text_value(), "one");
     assert_eq!(bold.contents[0].value.text, "one");

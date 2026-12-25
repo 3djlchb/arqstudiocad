@@ -25,8 +25,10 @@ use crate::table_formulas::{
 };
 use crate::table_lists::{is_list, take_list};
 use crate::table_made::MOST_CELLS;
+use crate::table_rules::Rules;
 use crate::table_scale::{row_style_id, style_of};
 use crate::table_serials::{number_as, numbered};
+use crate::table_totals::Along;
 use crate::tables::Frame;
 use crate::text_list::{clean, hang};
 use crate::translate::{color_from_codec, handle, plain_paragraphs};
@@ -412,7 +414,10 @@ impl Document {
         }
         let mut table = lifted(self.cad(), self.table_of_cells(id)?).into_owned();
         let mut laid = self.laid_now(id);
-        let mut free = self.free_rows(&table, laid.as_ref());
+        let mut along = Along {
+            free: self.free_rows(&table, laid.as_ref()),
+            rules: Rules::of(self.cad(), handle(id)),
+        };
         if add_row {
             if (table.rows.len() + 1).saturating_mul(table.columns.len()) > MOST_CELLS {
                 return Err(refused(format!("a table has at most {MOST_CELLS} cells")));
@@ -423,7 +428,8 @@ impl Document {
             let numbers = numbered(&table, like);
             put_rows(&mut table, last + 1, 1, like);
             number_as(&mut table, last + 1, 1, &numbers);
-            free.push(like.is_none_or(|row| free[row]));
+            let snug = like.is_none_or(|row| along.free[row]);
+            along.put(last + 1, 1, snug, true);
             if let Some(laid) = &mut laid {
                 laid.rows.push(String::new());
             }
@@ -463,7 +469,8 @@ impl Document {
         }
         calculate(self, &mut table)?;
         hang(self.cad(), self.table_of_cells(id).ok(), &mut table);
-        self.settle_rows(&mut table, laid.as_ref(), &free);
+        self.settle_rows(&mut table, laid.as_ref(), &along.free);
+        self.put_rules(handle(id), &along.rules);
         self.put_table(id, table, laid.as_ref().filter(|_| add_row))?;
         Ok(true)
     }

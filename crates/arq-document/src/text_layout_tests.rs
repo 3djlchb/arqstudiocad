@@ -23,6 +23,7 @@ fn frame(text: &str) -> TextFrame {
         wrap: None,
         bold: false,
         underline: false,
+        strike: false,
         justified: false,
     }
 }
@@ -389,6 +390,19 @@ fn paragraph_codes_hang_an_item_from_its_mark() {
         ..mtext("\\pi5,l10;H", None)
     };
     assert_eq!(line_of(&under, 0), (15.0, 20.0));
+    // Struck through, at half its capitals.
+    let last = |underline, strike| {
+        let laid = layout(&TextFrame {
+            underline,
+            strike,
+            ..mtext("H", None)
+        })
+        .unwrap();
+        (laid.strokes.len(), laid.strokes.last().unwrap().0.y())
+    };
+    let (through, below) = (last(true, true), last(true, false));
+    assert_eq!(through.0, below.0 + 1);
+    assert!(close(through.1 - below.1, CAP / 2.0 - UNDER));
     // Justified, only what is after its last tab spreads.
     let full = TextFrame {
         justified: true,
@@ -396,6 +410,21 @@ fn paragraph_codes_hang_an_item_from_its_mark() {
     };
     assert_eq!(line_of(&full, 0), (0.0, 60.0));
     assert_eq!(line_of(&full, 1), (20.0, 49.0));
+}
+
+#[test]
+fn a_text_struck_through_in_a_drawing_has_one_more_stroke() {
+    let strokes = |value: &str| {
+        let mut text = acadrust::entities::MText {
+            value: value.to_owned(),
+            ..Default::default()
+        };
+        text.height = 9.0;
+        let text = acadrust::EntityType::MText(Box::new(text));
+        crate::translate::text_layout(&text).unwrap().strokes.len()
+    };
+    assert_eq!(strokes("{\\KH}"), strokes("H") + 1);
+    assert_eq!(strokes("{\\L\\KH}"), strokes("H") + 2);
 }
 
 #[test]

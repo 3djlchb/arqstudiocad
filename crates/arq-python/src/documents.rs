@@ -18,11 +18,11 @@ use std::sync::Arc;
 use arq_core::{
     BlockData, BlockDefinition, BlockObjects, BlockTableSpec, CadApplication as CoreApplication,
     CadChangeSet as ChangeSet, CadDocument as CoreDocument, CadError, Calculation, CellBorders,
-    CellFormat, CellFunction, CellList, CellLocks, CellOut, CellSide, ClashChoice, Currencies,
-    DocumentId, EntityId, Fitting, Held, KnownBlock, LayerId, LinetypeComplexContent,
+    CellFormat, CellFunction, CellList, CellLocks, CellOut, CellRule, CellSide, ClashChoice,
+    Currencies, DocumentId, EntityId, Fitting, Held, KnownBlock, LayerId, LinetypeComplexContent,
     LinetypeComplexDefinition, LinetypeDefinition, LinetypeRotationMode, MatchSettings, MergeHow,
-    Money, Over, Subtotals, TableEdit, TableExtras, TableSample, TableSpec, TableWindow,
-    TrackCurve, ValueChange,
+    Money, Over, RuleChange, RuleProblem, Subtotals, TableEdit, TableExtras, TableSample,
+    TableSpec, TableWindow, TrackCurve, ValueChange,
 };
 use arq_geometry::{Geometry2, Line, SelectionPolygon, Tolerance, selection_polygons};
 use pyo3::exceptions::{PyTypeError, PyValueError};
@@ -516,6 +516,11 @@ impl CadDocument {
     pub fn group_open(&self) -> PyResult<bool> {
         self.read(CoreDocument::in_group)
     }
+}
+
+/// The rule `pairs` say.
+fn read_rule(pairs: &[(String, String)]) -> PyResult<CellRule> {
+    CellRule::read(pairs).ok_or_else(|| PyValueError::new_err("the pairs say no rule of a table"))
 }
 
 #[pymethods]
@@ -4371,6 +4376,67 @@ impl CadDocument {
             })
             .collect();
         self.read(|cad| cad.document().work_out(formula, &cells, &blocks))
+    }
+
+    /// The rules that give the cells of a table a format, the first one first,
+    /// each as pairs of a name and a value: `rule` with its kind, `cells` as
+    /// `C3:C8;E3`, and what it asks and gives (ADR 0069 D13).
+    fn table_rules(&self, entity_id: EntityId) -> PyResult<Vec<Vec<(String, String)>>> {
+        let rules = self
+            .read(|cad| cad.document().table_rules(entity_id))?
+            .map_err(CadError::from)
+            .py()?;
+        Ok(rules.iter().map(CellRule::pairs).collect())
+    }
+
+    /// Gives a table these rules, in this order, and no others.
+    fn set_table_rules(
+        &self,
+        entity_id: EntityId,
+        rules: Vec<Vec<(String, String)>>,
+    ) -> PyResult<CadChangeSet> {
+        let rules = rules.iter().map(|rule| read_rule(rule));
+        let rules = rules.collect::<PyResult<Vec<_>>>()?;
+        self.edit_table(entity_id, &TableEdit::Rules(RuleChange::Set(rules)))
+    }
+
+    /// Gives a table one more rule, before the others; with `instead`, in the
+    /// place of those of its kind on the same cells.
+    #[pyo3(signature = (entity_id, rule, instead=false))]
+    fn add_table_rule(
+        &self,
+        entity_id: EntityId,
+        rule: Vec<(String, String)>,
+        instead: bool,
+    ) -> PyResult<CadChangeSet> {
+        let change = RuleChange::Add(read_rule(&rule)?, instead);
+        self.edit_table(entity_id, &TableEdit::Rules(change))
+    }
+
+    /// Takes the rules from some cells of a table, first row and column and
+    /// last ones, or from all.
+    #[pyo3(signature = (entity_id, cells=None))]
+    fn clear_table_rules(
+        &self,
+        entity_id: EntityId,
+        cells: Option<[usize; 4]>,
+    ) -> PyResult<CadChangeSet> {
+        self.edit_table(entity_id, &TableEdit::Rules(RuleChange::Clear(cells)))
+    }
+
+    /// Why a table cannot have a rule: `cells`, `value`, `no formula`,
+    /// `formula`, `count`, `percent`, `limit` or `format`; None when it can.
+    fn table_rule_problem(
+        &self,
+        entity_id: EntityId,
+        rule: Vec<(String, String)>,
+    ) -> PyResult<Option<&'static str>> {
+        let rule = read_rule(&rule)?;
+        let problem = self
+            .read(|cad| cad.document().table_rule_problem(entity_id, &rule))?
+            .map_err(CadError::from)
+            .py()?;
+        Ok(problem.map(RuleProblem::name))
     }
 
     /// The rows of totals a table has: those of its subtotals, and the one of
