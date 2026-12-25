@@ -1164,8 +1164,8 @@ reference. A rule gives a format to the cells of a range that meet it.
   formatted MTEXT editor can later stand on it.
 - Drawing a table now draws its whole block, a line for each side of each
   cell. The cost with large tables is measured before and after, and on
-  the reference machine. There it is left for later, for every delivery of
-  D5 and D7, when the maintainer arranges it; no pull request waits for it.
+  the reference machine. There it is left for later, for every delivery,
+  when the maintainer arranges it; no pull request waits for it.
 - The generator is a second one beside the dimensions'. What they share,
   replacing an anonymous block in a change, becomes one piece of code.
 - A change that touches a block counts the drawing's references again when a
