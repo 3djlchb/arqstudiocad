@@ -39,6 +39,7 @@ fn made(row_kinds: Option<[RowKind; 3]>, columns: usize) -> (Document, EntityId)
             style: None,
             row_kinds,
             texts: Vec::new(),
+            extras: Default::default(),
         })
         .unwrap();
     let all = ["A", "B", "C", "1", "2", "3", "4", "5", "6"];

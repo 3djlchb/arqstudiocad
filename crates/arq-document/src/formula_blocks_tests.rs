@@ -473,6 +473,7 @@ fn a_table_inside_a_block_holds_no_block_that_holds_it() {
             style: None,
             row_kinds: None,
             texts: Vec::new(),
+            extras: Default::default(),
         })
         .unwrap();
     write(&mut editor, inside, 2, 0, "=BLOCK(\"Door-100\")");

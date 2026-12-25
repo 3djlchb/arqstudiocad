@@ -61,6 +61,11 @@ def tables(document: CadDocument) -> list[int]:
     return [each.id for each in document.get_entities()]
 
 
+def texts(preview: StylePreview) -> list[str]:
+    """What the cells of ``preview`` say."""
+    return [] if preview.sample is None else [text[6] for text in preview.sample[3]]
+
+
 class Manager(TableStylesDialog):
     """The manager with its questions answered, and what it reported."""
 
@@ -256,7 +261,7 @@ def test_it_lists_the_styles_and_says_what_each_is(manager: Manager) -> None:
         buttons = (manager.set_current_button, manager.rename_button, manager.delete_button)
         assert (*(button.isEnabled() for button in buttons), manager.why.text()) == state, name
         assert manager.preview_title.text() == f"Preview of: {name}"
-        assert "Kitchen" in (manager.preview._says or [])
+        assert "Kitchen" in texts(manager.preview)
     assert manager.usage.text() == "No table is in it."
     manager.select("Areas")
     assert manager.usage.text() == "1 table of the drawing is in it."
@@ -413,7 +418,7 @@ def test_the_format_and_its_decimals(editor: Editor) -> None:
     pick(editor.decimals, 0)
     assert editor.cell()["format"] == CadNumberFormat(decimals=0, thousands=True)
     assert editor.format.currentText() == "Number with commas"
-    said = editor.preview._says or []
+    said = texts(editor.preview)
     assert "18" in said and "18.40" not in said, "the preview shows it"
     editor.cell()["format"], editor.cell()["foreign_format"] = None, True
     editor.choose(2)

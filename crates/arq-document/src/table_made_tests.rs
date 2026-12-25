@@ -18,6 +18,7 @@ fn spec(columns: usize, rows: usize) -> TableSpec {
         style: None,
         row_kinds: None,
         texts: Vec::new(),
+        extras: Default::default(),
     }
 }
 
@@ -232,6 +233,7 @@ fn window(width: f64, height: f64) -> TableWindow {
         row_lines: 1,
         style: None,
         row_kinds: None,
+        extras: Default::default(),
     }
 }
 
@@ -680,4 +682,183 @@ fn a_hatch_in_a_preview_is_what_it_draws() {
     assert!(strokes(&pattern(1.0, 1e-4)).is_empty());
     let edge = arq_geometry::Line::new(p(0.0, 0.0), p(1.0, 0.0)).unwrap();
     assert!(strokes(&Shape::Edge(edge.into())).is_empty());
+}
+
+/// What each cell says, or the formula it has.
+fn written(doc: &Document, id: EntityId) -> Vec<Vec<String>> {
+    let table = crate::table_formulas::lifted(doc.cad(), doc.table(id).unwrap()).into_owned();
+    let row = |row: &acadrust::entities::TableRow| {
+        let cells = row.cells.iter();
+        let says = |cell| crate::table_formulas::formula_of(cell).map(str::to_owned);
+        cells
+            .map(|cell| says(cell).unwrap_or_else(|| cell.text_value().to_owned()))
+            .collect()
+    };
+    table.rows.iter().map(row).collect()
+}
+
+fn full() -> TableExtras {
+    TableExtras {
+        look: DesignOptions::default(),
+        number: Some("No.".into()),
+        total: Some("Total".into()),
+    }
+}
+
+#[test]
+fn a_table_numbers_its_rows_and_adds_them_up() {
+    let mut doc = Document::new();
+    let asked = TableSpec {
+        extras: full(),
+        ..spec(3, 2)
+    };
+    let id = doc.add_table(&asked).unwrap();
+    assert_eq!(
+        written(&doc, id),
+        [
+            ["", "", ""],
+            ["No.", "", ""],
+            ["=SERIAL()", "", ""],
+            ["=SERIAL()", "", ""],
+            ["Total", "=SUM(B3:B4)", "=SUM(C3:C4)"],
+        ]
+    );
+    let shown = |doc: &Document, row, column| doc.table_cell(id, row, column).unwrap().shown;
+    assert_eq!([shown(&doc, 2, 0), shown(&doc, 3, 0)], ["1", "2"]);
+    let table = doc.table(id).unwrap();
+    let widths: Vec<f64> = table.columns.iter().map(|c| c.width).collect();
+    assert_eq!(widths, [18.0, asked.column_width, asked.column_width]);
+    assert_eq!(table.rows[4].height, table.rows[3].height);
+    assert_eq!(doc.table_cell(id, 2, 0).unwrap().alignment % 3, 2);
+    assert_eq!(
+        doc.table(id).unwrap().field_handles.len(),
+        2,
+        "the sums are fields, as AutoCAD's"
+    );
+    doc.set_table_cells(id, &[(2, 1, "4".into()), (3, 1, "5".into())], false)
+        .unwrap();
+    assert_eq!(shown(&doc, 4, 1), "9");
+    // As it is drawn while it is asked where.
+    let lines = doc.table_preview(&asked).unwrap();
+    let ends = lines.iter().flatten().map(|end| end.y());
+    let foot = ends.fold(f64::INFINITY, f64::min);
+    let grid = doc.table_grid(id).unwrap();
+    assert!((foot - 200.0 - grid.rows[5]).abs() < 1e-9);
+    let sample = doc.table_sample(&asked).unwrap();
+    let (width, height) = (table_width(&doc, id), grid.rows[0] - grid.rows[5]);
+    assert!((sample.width - width).abs() < 1e-9 && (sample.height - height).abs() < 1e-9);
+    let says: Vec<&str> = sample.texts.iter().map(|t| t.says.as_str()).collect();
+    let expected = [
+        "", "No.", "", "", "1", "", "", "2", "", "", "Total", "0", "0",
+    ];
+    assert_eq!(says, expected);
+    // A narrow one has no more than its width, and one alone is not numbered.
+    let narrow = TableSpec {
+        column_width: 9.0,
+        ..asked.clone()
+    };
+    let id = doc.add_table(&narrow).unwrap();
+    assert!((table_width(&doc, id) - 27.0).abs() < 1e-9);
+    let one = TableSpec {
+        columns: 1,
+        ..asked.clone()
+    };
+    let id = doc.add_table(&one).unwrap();
+    assert_eq!(written(&doc, id), [[""], [""], [""], [""], ["=SUM(A3:A4)"]]);
+    assert!((table_width(&doc, id) - asked.column_width).abs() < 1e-9);
+    // Its data rows have their lines, and only they.
+    let tall = TableSpec {
+        data_rows: 1,
+        row_lines: 3,
+        ..asked.clone()
+    };
+    let id = doc.add_table(&tall).unwrap();
+    let rows = &doc.table(id).unwrap().rows;
+    assert_eq!(rows[1].height, 9.0);
+    assert!(rows[2].height > 20.0, "{}", rows[2].height);
+    // In inches, a column of theirs.
+    let mut inches = Document::new();
+    inches.cad_mut().header.measurement = 0;
+    let id = inches.add_table(&asked).unwrap();
+    assert_eq!(inches.table(id).unwrap().columns[0].width, 0.7);
+    // Its row counts.
+    let most = TableSpec {
+        columns: 1,
+        data_rows: MOST_CELLS - 2,
+        ..asked
+    };
+    assert!(doc.table_preview(&most).is_err());
+}
+
+fn table_width(doc: &Document, id: EntityId) -> f64 {
+    doc.table(id).unwrap().total_width()
+}
+
+#[test]
+fn a_very_big_table_is_shown_as_high_and_wide_as_it_is() {
+    let mut doc = Document::new();
+    let asked = TableSpec {
+        extras: full(),
+        ..spec(4, 600)
+    };
+    let id = doc.add_table(&asked).unwrap();
+    let sample = doc.table_sample(&asked).unwrap();
+    assert_eq!(sample.texts.len(), 0);
+    let table = doc.table(id).unwrap();
+    assert!((sample.width - table.total_width()).abs() < 1e-9);
+    assert!((sample.height - table.total_height()).abs() < 1e-6);
+}
+
+#[test]
+fn a_window_holds_the_numbers_and_the_total_too() {
+    let doc = Document::new();
+    let numbered = |columns: Option<usize>, data_rows: Option<usize>| TableWindow {
+        columns,
+        data_rows,
+        extras: full(),
+        ..window(200.0, 100.0)
+    };
+    let fits = |window: &TableWindow| {
+        let spec = doc.table_in_window(window).unwrap();
+        assert_eq!(spec.extras, window.extras);
+        let sample = doc.table_sample(&spec).unwrap();
+        (spec, sample.width, sample.height)
+    };
+    let (spec, width, height) = fits(&numbered(Some(5), None));
+    assert!((width - 200.0).abs() < 1e-9 && height <= 100.0 + 1e-9);
+    assert!((spec.column_width - 45.5).abs() < 1e-9);
+    // One more would go past it.
+    let more = TableSpec {
+        data_rows: spec.data_rows + 1,
+        ..spec.clone()
+    };
+    assert!(doc.table_sample(&more).unwrap().height > 100.0);
+    let plain = TableWindow {
+        extras: TableExtras::default(),
+        ..numbered(Some(5), None)
+    };
+    assert_eq!(fits(&plain).0.data_rows, spec.data_rows + 1);
+    // So narrow that all are alike.
+    let (spec, width, _) = fits(&numbered(Some(20), Some(2)));
+    assert!((width - 200.0).abs() < 1e-9 && (spec.column_width - 10.0).abs() < 1e-9);
+    // As many as fit beside the numbers, and as high as they fit.
+    let given = TableWindow {
+        column_width: 45.0,
+        ..numbered(None, Some(2))
+    };
+    let (spec, width, height) = fits(&given);
+    assert_eq!((spec.columns, width), (5, 198.0));
+    assert!(spec.row_lines > 1 && height <= 100.0 + 1e-9);
+    let given = TableWindow {
+        column_width: 190.0,
+        ..given
+    };
+    assert_eq!(fits(&given).0.columns, 1);
+    // Narrower than the numbers would be, or only one.
+    let given = TableWindow {
+        column_width: 9.0,
+        ..given
+    };
+    assert_eq!(fits(&given).0.columns, 22);
+    assert_eq!(fits(&numbered(Some(1), None)).1, 200.0);
 }

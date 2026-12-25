@@ -576,6 +576,7 @@ fn formulas_that_name_far_too_many_cells_are_refused() {
             style: None,
             row_kinds: None,
             texts: Vec::new(),
+            extras: Default::default(),
         })
         .unwrap();
     let many = format!("=SUM({})", vec!["A1:AX199"; 900].join(","));

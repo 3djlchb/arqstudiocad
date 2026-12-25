@@ -41,6 +41,16 @@ class LookOptions(TypedDict):
     last: bool
 
 
+#: What a new table shows.
+USUAL: LookOptions = {
+    "header": True,
+    "bands": True,
+    "columns": False,
+    "first": False,
+    "last": False,
+}
+
+
 class TableLook(TypedDict):
     """A table's design, the table style it had before, and what it shows;
     None when its table style has no such parts."""
@@ -134,6 +144,7 @@ __all__ = [
     "COLORS",
     "FIRST",
     "GROUPS",
+    "USUAL",
     "Design",
     "Kept",
     "LookOptions",

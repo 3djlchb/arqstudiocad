@@ -12,8 +12,8 @@ use arq_document::{
     BoundaryKind, ChainedDimensionSpec, ChangeSet, ClashChoice, Color, Combined, Currencies,
     DimensionProperty, DimensionSpec, Document, DocumentError, Entity, EntityId, Extruded,
     FoundArea, HatchLook, HatchParts, LayerId, LinetypeDefinition, MarkWith, MatchSettings,
-    PlanGeometry, PolylineStyle, RadialDimensionSpec, Regions, Revolved, TableEdit, TableSpec,
-    TableStyleSettings, Units, ValueChange, ValueList,
+    PlanGeometry, PolylineStyle, RadialDimensionSpec, Regions, Revolved, TableDesign, TableEdit,
+    TableSpec, TableStyleSettings, Units, ValueChange, ValueList,
 };
 use arq_geometry::{
     Arc, Chain, Circle, CrossingArea, Ellipse, Geometry2, GeometryError, JoinPath, Line, Point2,
@@ -1879,6 +1879,22 @@ impl CadDocument {
     /// Makes a table style current (CTABLESTYLE).
     pub fn set_current_table_style(&mut self, name: &str) -> CadResult<ChangeSet> {
         let ((), summary) = self.transact("TABLE", |doc| Ok(doc.set_current_table_style(name)?))?;
+        Ok(summary)
+    }
+
+    /// Makes current the table style that is `design` made from `style`,
+    /// called `name` if there is none like it (ADR 0069 D6).
+    pub fn use_table_design(
+        &mut self,
+        style: &str,
+        design: TableDesign,
+        name: &str,
+    ) -> CadResult<ChangeSet> {
+        let (_, summary) =
+            self.transact(
+                "TABLE",
+                |doc| Ok(doc.use_table_design(style, design, name)?),
+            )?;
         Ok(summary)
     }
 

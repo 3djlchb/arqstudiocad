@@ -3754,6 +3754,7 @@ fn cells_written_together_are_one_undo_step() {
         style: None,
         row_kinds: None,
         texts: Vec::new(),
+        extras: Default::default(),
     };
     let (id, _) = cad.add_table(&spec).unwrap();
     let says = |cad: &CadDocument| {
@@ -3803,6 +3804,7 @@ fn a_table_edited_is_one_undo_step() {
         style: None,
         row_kinds: None,
         texts: Vec::new(),
+        extras: Default::default(),
     };
     let (id, _) = cad.add_table(&spec).unwrap();
     let rows = |cad: &CadDocument| cad.document().table_grid(id).unwrap().rows.len() - 1;

@@ -35,6 +35,7 @@ from arqstudiocad.core import CadBlockData, CadChangeSet, CadDocument, CadError
 from arqstudiocad.events import Drag
 from arqstudiocad.i18n import tr
 from arqstudiocad.points import NO_SNAP
+from arqstudiocad.table_designs import USUAL
 from arqstudiocad.tables import MOST_COLUMNS, MOST_ROWS, Point, TableDialogState, TableShape
 
 COLUMNS = "TABLE_COLUMNS"
@@ -46,6 +47,9 @@ WINDOW = "TABLE_WINDOW"
 #: Whether the last table was made from the blocks, its template, what was
 #: configured of it, and for which drawing.
 BLOCKS = "TABLE_BLOCKS"
+#: Which parts of its design the last table showed, and whether it had
+#: numbered rows and a total.
+LOOK = "TABLE_LOOK"
 
 
 def table(ctx: CommandContext) -> CommandScript:
@@ -60,6 +64,7 @@ def table(ctx: CommandContext) -> CommandScript:
     current = document.current_table_style()
     window, fix_columns, fix_rows, preview = remembered.get(WINDOW, (False, True, False, True))
     from_blocks, template, config, own = remembered.get(BLOCKS, (False, "budget", None, 0))
+    look, number, total = remembered.get(LOOK, (USUAL, False, False))
     if own != document.id:
         config = None  # it names another drawing's blocks
     state = ctx.ui.insert_table(
@@ -78,6 +83,9 @@ def table(ctx: CommandContext) -> CommandScript:
             from_blocks=from_blocks,
             template=template,
             config=config,
+            look=look,
+            number=number,
+            total=total,
         ),
         partial(ctx.session.report, document),
     )
@@ -85,6 +93,10 @@ def table(ctx: CommandContext) -> CommandScript:
         raise CommandCancelledError()
     remembered[WINDOW] = (state.window, state.fix_columns, state.fix_rows, state.preview)
     remembered[BLOCKS] = (state.from_blocks, state.template, state.config, document.id)
+    remembered[LOOK] = (state.look, state.number, state.total)
+    if state.design is not None:
+        ctx.session.edit(document, partial(_use_design, state=state))
+        state = replace(state, style=document.current_table_style(), design=None)
     shape = state.shape()
     _remember(ctx, document, shape)
     if state.style != document.current_table_style():
@@ -147,7 +159,7 @@ def _from_blocks(
         # An own template comes made; the application's is in its language.
         known = [each for each in TEMPLATES if each == state.template]
         config = template_table(known[0] if known else TEMPLATES[0])
-    borders = document.block_table_sample(config, style=state.style)[2]
+    borders = document.block_table_sample(config, style=state.style, look=state.look)[2]
     if not document.block_quantities:
         ctx.message(
             tr("No block is placed in model space yet: the table takes each one as it is placed.")
@@ -161,7 +173,10 @@ def _from_blocks(
         ),
     )
     yield from _sized(
-        ctx, document, at, lambda: document.add_block_table(at, config, style=state.style)
+        ctx,
+        document,
+        at,
+        lambda: document.add_block_table(at, config, style=state.style, look=state.look),
     )
 
 
@@ -241,6 +256,7 @@ def _fill(
         shape.row_lines,
         style=shape.style,
         row_kinds=shape.row_kinds,
+        extras=shape.extras,
     )
     found = replace(shape, columns=columns, column_width=width, data_rows=rows, row_lines=lines)
     _add(ctx, document, found, at)
@@ -264,6 +280,7 @@ def _made(document: CadDocument, shape: TableShape, at: Point) -> tuple[int, Cad
         shape.row_lines,
         style=shape.style,
         row_kinds=shape.row_kinds,
+        extras=shape.extras,
     )
 
 
@@ -512,6 +529,11 @@ def _style(ctx: CommandContext, document: CadDocument) -> Generator[Prompt | Bac
         style = known[name.casefold()]
         ctx.session.edit(document, partial(_make_current, name=style))
         return
+
+
+def _use_design(document: CadDocument, state: TableDialogState) -> CadChangeSet:
+    assert state.design is not None
+    return document.use_table_design(state.style, state.design, state.design_name)
 
 
 def _make_current(document: CadDocument, name: str) -> CadChangeSet:

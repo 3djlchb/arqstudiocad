@@ -677,6 +677,34 @@ Light, Medium and Dark, each a family of looks in seven colors:
 - Still to be checked in ProgeCAD and AutoCAD, and measured on the reference
   machine.
 
+**Settled in delivery 6b2,** the designs in the Insert Table dialog:
+
+- **The gallery** is the Design group's, over a lower preview. Its first card
+  is the table style without any design. The arrows go over the cards, and
+  the Tab key stops at one only.
+- **Nothing is made until OK.** The design chosen is the first of the list
+  of table styles meanwhile, by its name. On OK it is made from the table
+  style chosen and becomes the current one, as any style chosen there does.
+  If the drawing has that design already, made from the same style, its table
+  style is chosen instead.
+- **The parts shown** are banded rows, first column and last column. They are
+  greyed for a table style that has none. The others are in the Design group.
+- **Number the rows** gives the first column to the numbers, 1, 2, 3…, with
+  `SERIAL`, and makes it narrower: 18 millimeters, or 0.7 inches.
+- **The total row** goes after the data rows and adds up each column. In a
+  window, it takes the room of one of them.
+- **The preview** shows both. A cell with a text says it, and an empty one
+  still says its cell style.
+- **Remembered** for the next table: the parts, the numbers and the total.
+  `-TABLE` asks for the same as before and has none of them.
+- A table made from the blocks takes the design and its parts too. Its rows
+  and its totals are its template's.
+- **Cost,** on the development machine: the dialog opens in 24 ms, and in 12
+  without the gallery. A design picked is shown in 2 ms, and the rest takes
+  the same as before.
+- Still to be checked in ProgeCAD and AutoCAD, and measured on the reference
+  machine.
+
 ### D7 — Formulas
 
 As AutoCAD's: a cell starting with `=` is a formula.

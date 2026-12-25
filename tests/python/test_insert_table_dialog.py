@@ -297,7 +297,7 @@ def test_cancel_and_the_window_s_services(qtbot: QtBot, monkeypatch: pytest.Monk
     parent, document = QWidget(), drawing()[1]
     qtbot.addWidget(parent)
     QtUiServices(parent).insert_table(document, START, print)
-    assert seen == [(document, START, parent, OwnTemplates(keep=ANY), print)]
+    assert seen == [(document, START, parent, OwnTemplates(keep=ANY), print, [])]
 
 
 @pytest.fixture

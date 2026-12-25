@@ -69,7 +69,7 @@ from arqstudiocad.ui.command_icons import barred_table_icon, list_mark_icon, tab
 from arqstudiocad.ui.help_popup import explain
 from arqstudiocad.ui.number_format import format_number, parse_number
 from arqstudiocad.ui.recent_files_panel import ElidedLabel
-from arqstudiocad.ui.table_design import DesignPanel, DesignParts
+from arqstudiocad.ui.table_design import DESIGNS_SETTING, DesignPanel, DesignParts
 from arqstudiocad.ui.table_editor import (
     CellBox,
     CellEditor,
@@ -253,8 +253,6 @@ CELLS_TYPE = "application/x-table-cells"
 COLOR_TOOLS = ("table:text_color", "table:fill")
 #: The one with a bar of the color of the table's design.
 DESIGN_COLOR = "table:design_color"
-#: Where the designs the user keeps are.
-DESIGNS_SETTING = "table_designs"
 #: How a cell's text is written, as :class:`CadTableCell` names it.
 type Emphasis = Literal["bold", "italic", "underline"]
 #: What the tools that press give the core, pressed or not.

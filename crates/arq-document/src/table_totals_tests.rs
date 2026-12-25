@@ -460,6 +460,7 @@ fn too_many_groups_for_one_formula_are_refused() {
             style: None,
             row_kinds: None,
             texts: Vec::new(),
+            extras: Default::default(),
         })
         .unwrap();
     let texts: Vec<_> = (0..900)
@@ -495,6 +496,7 @@ fn a_full_table_has_no_room_for_them() {
             style: None,
             row_kinds: None,
             texts: Vec::new(),
+            extras: Default::default(),
         })
         .unwrap();
     write(&mut doc, id, 2, 0, "a");

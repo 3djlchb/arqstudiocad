@@ -2,7 +2,9 @@
 the table style, the insertion by a point or a window, the columns and rows
 with their sizes, and each row's cell style. With a window, one of each pair
 is given and the window decides the other, Auto. Or a table made from the
-drawing's blocks, by a template (D9): it has its own columns and rows.
+drawing's blocks, by a template (D9): it has its own columns and rows. Its
+design can be one of the predefined ones (D6), made from the table style
+chosen on OK, and its rows can be numbered and added up.
 
 At its right the table as it will be, in proportion and drawn by the core's
 generator, follows each change (the maintainer's choice, 2026-12-23;
@@ -11,10 +13,10 @@ board "Tabla-insertar" (``dialog_look``). A gear beside the table style opens
 the Table Style Manager, and one beside "From the blocks", Configure Block
 Table. What comes with later deliveries is not shown."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSize, Qt, Slot
 from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -33,6 +35,7 @@ from PySide6.QtWidgets import (
 from arqstudiocad.block_table_setup import OwnTemplates
 from arqstudiocad.core import CadBlockTable, CadChangeSet, CadDocument, CadError
 from arqstudiocad.i18n import tr
+from arqstudiocad.table_designs import Design, Kept, LookOptions, TableLook
 from arqstudiocad.tables import (
     MOST_CELLS,
     MOST_COLUMNS,
@@ -58,12 +61,16 @@ from arqstudiocad.ui.dialog_look import (
     small,
 )
 from arqstudiocad.ui.number_format import format_number, parse_number
+from arqstudiocad.ui.table_design import DesignGallery
 from arqstudiocad.ui.table_preview import TablePreview
 from arqstudiocad.ui.theme import Theme
 
 #: Widths in pixels: the style and insertion column at least, the columns
 #: and rows one at least, a number, its unit, a cell style.
 LEFT, MIDDLE, NUMBER, UNIT, KIND = 246, 286, 82, 50, 142
+#: Heights in pixels of the designs and of the preview under them, and the
+#: gap between two designs.
+DESIGNS, PREVIEW, ACROSS = 136, 260, 12
 #: A table has these rows over its data ones, as AutoCAD counts them.
 LABEL_ROWS = 2
 
@@ -159,6 +166,7 @@ class InsertTableDialog(QDialog):
         parent: QWidget | None = None,
         own: OwnTemplates | None = None,
         report: Callable[[CadChangeSet], object] = lambda _changes: None,
+        kept: Sequence[Kept] = (),
     ) -> None:
         super().__init__(parent)
         self.setObjectName("insert_table_dialog")
@@ -170,11 +178,21 @@ class InsertTableDialog(QDialog):
         # What the preview shows: the fields' values, the last good one of
         # a field that cannot be what it says.
         self._state = state
+        self._kept = kept
+        self._look = self._look_of(state.style)
 
         columns = QHBoxLayout()
         columns.setSpacing(10)
         for boxes, least in (
-            ((self._style_box(), self._source_box(), self._insertion_box()), LEFT),
+            (
+                (
+                    self._style_box(),
+                    self._source_box(),
+                    self._insertion_box(),
+                    self._look_box(),
+                ),
+                LEFT,
+            ),
             ((self._sizes_box(), self._kinds_box()), MIDDLE),
         ):
             column = QVBoxLayout()
@@ -219,7 +237,7 @@ class InsertTableDialog(QDialog):
         box = Fieldset(tr("Table style"), self)
         self.style_list = Choice("table.style", box)
         self.style_list.setAccessibleName(tr("Table style"))
-        self._list_styles(self._state.style)
+        self._list_styles()
         self.style_list.activated.connect(self._pick_style)
         self.manage_styles = self._gear(box, "manage_table_styles", tr("Table Style Manager"))
         self.manage_styles.clicked.connect(self._manage_styles)
@@ -230,14 +248,24 @@ class InsertTableDialog(QDialog):
         box.add(line)
         return box
 
-    def _list_styles(self, chosen: str) -> None:
-        """The drawing's table styles, ``chosen`` too when it has none: it is
-        made then."""
-        names = self._document.table_styles()
+    def _list_styles(self) -> None:
+        """The drawing's table styles, the one chosen too when it has none: it
+        is made then. A design to be made on OK is the first one."""
+        state, names = self._state, self._document.table_styles()
         self.style_list.clear()
-        for name in names if chosen in names else [chosen, *names]:
+        if state.design is not None:
+            self.style_list.addItem(state.design_name, state.design)
+        for name in names if state.style in names else [state.style, *names]:
             self.style_list.addItem(name)
-        self.style_list.setCurrentText(chosen)
+        chosen = 0 if state.design is not None else self.style_list.findText(state.style)
+        self.style_list.setCurrentIndex(chosen)
+
+    def _look_of(self, style: str) -> TableLook:
+        """Which design ``style`` is; none for one not made yet."""
+        try:
+            return self._document.table_style_look(style)
+        except CadError:
+            return {"design": None, "base": None, "options": None}
 
     def _gear(self, box: QWidget, name: str, opens: str) -> QPushButton:
         """A small gear that ``opens`` a window."""
@@ -295,6 +323,20 @@ class InsertTableDialog(QDialog):
             box.line(button)
         return box
 
+    def _look_box(self) -> Fieldset:
+        box = self.look_box = Fieldset(tr("Design options"), self)
+        look = self._state.look
+        self.bands = Check(tr("Banded rows"), box)
+        self.first = Check(tr("First column"), box)
+        self.last = Check(tr("Last column"), box)
+        self.bands.setChecked(look["bands"])
+        self.first.setChecked(look["first"])
+        self.last.setChecked(look["last"])
+        for check in (self.bands, self.first, self.last):
+            check.toggled.connect(lambda _on: self._changed())
+            box.line(check)
+        return box
+
     def _sizes_box(self) -> Fieldset:
         box = self.sizes_box = Fieldset(tr("Columns and rows"), self)
         self.columns = SizeRow(box, tr("Columns"), CountField(MOST_COLUMNS, box))
@@ -315,6 +357,15 @@ class InsertTableDialog(QDialog):
         ):
             row.field.lineEdit().setText(format_number(value))
             row.field.lineEdit().textEdited.connect(lambda _text: self._changed())
+        self.total = Check(tr("Total row at the end"), box)
+        self.total.setToolTip(tr("A row under the data that adds up each column."))
+        self.number = Check(tr("Number the rows (# column)"), box)
+        self.number.setToolTip(tr("The first column numbers the rows: 1, 2, 3\u2026"))
+        self.total.setChecked(state.total)
+        self.number.setChecked(state.number)
+        for check in (self.total, self.number):
+            check.toggled.connect(lambda _on: self._changed())
+            box.line(check)
         return box
 
     def _kinds_box(self) -> Fieldset:
@@ -347,6 +398,7 @@ class InsertTableDialog(QDialog):
         self.note.setForegroundRole(QPalette.ColorRole.PlaceholderText)
         self.note.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.preview = TablePreview(self)
+        self.preview.setFixedHeight(PREVIEW)
         for widget in (self.note, self.preview):
             # The dialog keeps its size without them.
             policy = QSizePolicy(widget.sizePolicy())
@@ -358,10 +410,28 @@ class InsertTableDialog(QDialog):
         head.addWidget(self.note, 1)
         column = QVBoxLayout()
         column.setSpacing(10)
+        column.addWidget(self._designs_box())
         column.addLayout(head)
         column.addWidget(self.preview)
         column.addStretch(1)
         return column
+
+    def _designs_box(self) -> Fieldset:
+        box = Fieldset(tr("Predefined designs"), self)
+        self.gallery = DesignGallery(DESIGNS, ACROSS)
+        self.gallery.setAccessibleName(tr("Predefined designs"))
+        self.gallery.picked.connect(self._pick_design)
+        self.gallery.left_below.connect(
+            lambda: self.show_preview.setFocus(Qt.FocusReason.TabFocusReason)
+        )
+        self._show_designs()
+        box.add(self.gallery)
+        layout = box.layout()  # its scroll bar goes near the side
+        assert layout is not None
+        margins = layout.contentsMargins()
+        margins.setRight(4)
+        layout.setContentsMargins(margins)
+        return box
 
     def _pair(self, first: QRadioButton, second: QRadioButton, chosen: bool) -> QButtonGroup:
         """Two buttons of which one is on, the first when ``chosen``."""
@@ -378,10 +448,48 @@ class InsertTableDialog(QDialog):
         return self.columns, self.width_row, self.rows, self.lines
 
     def _pick_style(self) -> None:
-        """The style chosen brings its rows' cell styles."""
-        own = self._document.table_row_kinds(self.style_list.currentText())
+        """A style of the list: a design to be made goes, unless it is the
+        one chosen."""
+        if self.style_list.currentData() is None:
+            self._use_style(self.style_list.currentText())
+
+    def _use_style(self, name: str) -> None:
+        """Table style ``name``, which brings its rows' cell styles."""
+        self._state = replace(self._state, style=name, design=None, design_name="")
+        self._look = self._look_of(name)
+        self._list_styles()
+        self._show_designs()
+        own = self._document.table_row_kinds(name)
         for choice, kind in zip(self.kinds, own, strict=True):
             choice.setCurrentIndex(choice.findData(kind))
+        self._changed()
+
+    def _design(self) -> Design | None:
+        """The design the table will have."""
+        return self._state.design or self._look["design"]
+
+    def _base(self) -> str:
+        """The table style under the design: its name with none."""
+        return self._look["base"] or self._state.style
+
+    def _show_designs(self) -> None:
+        self.gallery.show_designs(self._kept, self._base(), self._design())
+
+    @Slot(object, str)
+    def _pick_design(self, design: Design | None, name: str) -> None:
+        """A card: the table style that is that design if the drawing has it,
+        or one made on OK; the first card, the style without any."""
+        base = self._base()
+        if design is None:
+            self._use_style(base)
+            return
+        for style in self._document.table_styles():
+            look = self._look_of(style)
+            if look["design"] == design and look["base"] == base:
+                self._use_style(style)
+                return
+        self._state = replace(self._state, style=base, design=design, design_name=name)
+        self._list_styles()
         self._changed()
 
     def show_table_styles(self) -> None:
@@ -393,13 +501,15 @@ class InsertTableDialog(QDialog):
     def _manage_styles(self) -> None:
         """The gear: a style made current there is the one chosen, and one
         no longer there is not."""
-        before, chosen = self._document.current_table_style(), self.style_list.currentText()
+        before, chosen = self._document.current_table_style(), self._state.style
         self.show_table_styles()
         current = self._document.current_table_style()
         if current != before or chosen not in self._document.table_styles():
             chosen = current
-        self._list_styles(chosen)
-        self._pick_style()
+        elif self._state.design is not None:
+            self._pick_design(self._state.design, self._state.design_name)
+            return
+        self._use_style(chosen)
 
     def _pick_template(self) -> None:
         """A template chosen starts as it is."""
@@ -441,14 +551,22 @@ class InsertTableDialog(QDialog):
             widget.setVisible(from_blocks)
         for group in (self.insertion_box, self.sizes_box, self.kinds_box):
             group.setEnabled(not from_blocks)
+        self.look_box.setEnabled(
+            self._state.design is not None or self._look["options"] is not None
+        )
         for row in self._size_rows():
             row.show_as(window, row.give.isChecked())
         first, second, others = (choice.currentData() for choice in self.kinds)
         kinds: RowKinds = (first, second, others)
+        look: LookOptions = {
+            **old.look,
+            "bands": self.bands.isChecked(),
+            "first": self.first.isChecked(),
+            "last": self.last.isChecked(),
+        }
         columns, width, rows, lines = (row.value() for row in self._size_rows())
         self._state = replace(
             old,
-            style=self.style_list.currentText(),
             row_kinds=kinds,
             columns=old.columns if columns is None else int(columns),
             column_width=old.column_width if width is None else width,
@@ -460,6 +578,9 @@ class InsertTableDialog(QDialog):
             preview=self.show_preview.isChecked(),
             from_blocks=from_blocks,
             template=self.template.currentData(),
+            look=look,
+            number=self.number.isChecked(),
+            total=self.total.isChecked(),
         )
         if self._state.template.startswith(OWN):
             # It is the user's: it goes with what it holds.
@@ -484,11 +605,13 @@ class InsertTableDialog(QDialog):
                 state.row_lines,
                 style=state.style,
                 row_kinds=state.row_kinds,
+                extras=state.extras(),
+                design=state.design,
             )
         except CadError:
             return  # too many cells: the last table stays
         self.preview.show_table(sample, kind_name)
-        rows = state.data_rows + LABEL_ROWS
+        rows = state.data_rows + LABEL_ROWS + state.total
         size = (
             tr("1 column \u00d7 {rows} rows.", rows=rows)
             if state.columns == 1
@@ -505,7 +628,9 @@ class InsertTableDialog(QDialog):
         """The table made from the blocks as it would be now."""
         state = self._state
         try:
-            sample = self._document.block_table_sample(self._config(), style=state.style)
+            sample = self._document.block_table_sample(
+                self._config(), style=state.style, look=state.look, design=state.design
+            )
         except CadError as error:
             self.error.setText(str(error))
             return
@@ -531,7 +656,8 @@ class InsertTableDialog(QDialog):
             if row.value() is None:
                 return row.error(), row
         shape = self._state.shape()
-        if (shape.columns or 1) * ((shape.data_rows or 1) + LABEL_ROWS) > MOST_CELLS:
+        rows = (shape.data_rows or 1) + LABEL_ROWS + self._state.total
+        if (shape.columns or 1) * rows > MOST_CELLS:
             return tr("A table has at most {most} cells.", most=MOST_CELLS), self.rows
         return None
 
@@ -551,11 +677,13 @@ def insert_table(
     parent: QWidget | None = None,
     own: OwnTemplates | None = None,
     report: Callable[[CadChangeSet], object] = lambda _changes: None,
+    kept: Sequence[Kept] = (),
 ) -> TableDialogState | None:
-    """Shows the dialog, with the user's ``own`` templates; what it held on
+    """Shows the dialog, with the user's ``own`` templates and the designs
+    ``kept``; what it held on
     OK, or None if it was cancelled. The changes to the table styles go to
     ``report``."""
-    dialog = InsertTableDialog(document, state, parent, own, report)
+    dialog = InsertTableDialog(document, state, parent, own, report, kept)
     if dialog.exec() != QDialog.DialogCode.Accepted:
         return None
     return dialog.state()

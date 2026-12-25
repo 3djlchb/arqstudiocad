@@ -1124,6 +1124,47 @@ impl Document {
         Ok(())
     }
 
+    /// Which design table style `name` is, or the current one, and what a new
+    /// table in it shows.
+    pub fn table_style_look(&self, name: Option<&str>) -> DocumentResult<TableLook> {
+        let style = self.style_for(name)?;
+        let (design, base) = read_design(self.cad(), style.handle).unzip();
+        Ok(TableLook {
+            design,
+            base: base.and_then(|name| self.table_style(&name).map(|s| s.name.clone())),
+            options: Roles::of(Some(&style)).map(|_| DesignOptions::default()),
+        })
+    }
+
+    /// A copy of this drawing with `design` made from table style `style`, or
+    /// the current one, and what it is called there: to show a table in it.
+    pub fn with_design(
+        &self,
+        style: Option<&str>,
+        design: TableDesign,
+    ) -> DocumentResult<(Self, String)> {
+        let mut trial = self.snapshot();
+        let style = self.style_for(style)?;
+        let base = self.design_base(&style.name)?;
+        let name = trial.design_style(&base, design, design.family.name())?;
+        Ok((trial, name))
+    }
+
+    /// Makes current the table style that is `design` made from `style`, or
+    /// from the one it was made from: one there is already, or a new one
+    /// called `name`. Returns what it is called.
+    pub fn use_table_design(
+        &mut self,
+        style: &str,
+        design: TableDesign,
+        name: &str,
+    ) -> DocumentResult<String> {
+        let base = self.design_base(style)?;
+        let made = self.design_style(&base, design, name)?;
+        self.set_current_table_style(&made)?;
+        Ok(made)
+    }
+
     /// Deletes table style `name` if it is a design no table is in.
     fn drop_unused_design(&mut self, name: &str) -> DocumentResult<()> {
         let design = self

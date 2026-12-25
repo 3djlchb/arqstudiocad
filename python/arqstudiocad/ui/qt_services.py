@@ -24,6 +24,7 @@ from arqstudiocad.commands import (
 from arqstudiocad.core import CadBlockData, CadBlockTable, CadChangeSet, CadDocument, CadUnits
 from arqstudiocad.currencies import CurrencyRegister
 from arqstudiocad.i18n import tr
+from arqstudiocad.table_designs import read_kept
 from arqstudiocad.tables import TableDialogState
 from arqstudiocad.ui import (
     block_clash_dialog,
@@ -44,6 +45,7 @@ from arqstudiocad.ui import (
     text_styles_dialog,
     units_dialog,
 )
+from arqstudiocad.ui.table_design import DESIGNS_SETTING
 from arqstudiocad.ui.theme import THEMES, Theme
 
 if TYPE_CHECKING:
@@ -339,7 +341,12 @@ class QtUiServices:
         report: Callable[[CadChangeSet], object],
     ) -> TableDialogState | None:
         return insert_table_dialog.insert_table(
-            document, state, self._parent, self._block_templates(), report
+            document,
+            state,
+            self._parent,
+            self._block_templates(),
+            report,
+            [] if self._settings is None else read_kept(self._settings.value(DESIGNS_SETTING)),
         )
 
     def configure_block_table(
