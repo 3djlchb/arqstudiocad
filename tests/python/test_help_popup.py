@@ -281,7 +281,9 @@ def test_every_icon_of_every_place_has_its_text(qtbot: QtBot) -> None:
         if group.name_panel is not None:
             group.name_panel.aboutToShow.emit()
             places += [(where, w) for w in group.name_panel.commands.values()]
-            places += [(where, w) for w in group.name_panel.controls.values()]
+            for control in group.name_panel.controls.values():
+                parts = getattr(control, "parts", None)
+                places += [(where, part) for part in (parts() if parts else [control])]
         lists += [menu for button in group.buttons if isinstance(menu := button.menu(), IconList)]
     assert len(places) > 60 and len(lists) > 5
     places += [("quick access", w) for w in toolbar_buttons(window.quick_access)]

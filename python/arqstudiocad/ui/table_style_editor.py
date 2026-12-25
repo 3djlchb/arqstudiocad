@@ -59,6 +59,7 @@ from arqstudiocad.table_styles import (
     copy_cell,
     copy_style,
     free_name,
+    is_of_design,
     sample_rows,
 )
 from arqstudiocad.ui.app_style import Dropdown
@@ -381,7 +382,8 @@ class TableStyleEditor(QDialog):
         for cell in self._style["cells"]:
             self.cells.addItem(cell_name(cell))
         self.cells.setCurrentIndex(self._at)
-        own = self.cell()["id"] not in FIXED
+        cell = self.cell()
+        own = cell["id"] not in FIXED and not is_of_design(cell, self._style)
         self.rename_cell_button.setEnabled(own)
         self.delete_cell_button.setEnabled(own)
         for show in self._shows:

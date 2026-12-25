@@ -272,6 +272,20 @@ def help_texts() -> dict[str, str]:
         "table:total_row": tr(
             "Puts a row at the end that adds up the columns of numbers, or takes it out."
         ),
+        "table:designs": tr(
+            "Opens the gallery of designs. The table shows the one you point at; a click gives it."
+        ),
+        "table:design_color": tr("Changes the color of the whole design."),
+        "table:save_design": tr("Keeps this design in My Designs, for any drawing."),
+        "table:remove_design": tr("Gives the table back the style it had before the design."),
+        "table:part_header": tr("Shows the row of headers with its own fill and letters."),
+        "table:part_bands": tr("Fills one data row of every two, easier to follow across."),
+        "table:part_first": tr("Makes the first column stand out."),
+        "table:part_total": tr(
+            "Puts a row at the end that adds up the columns of numbers, or takes it out."
+        ),
+        "table:part_columns": tr("Fills one column of every two, easier to follow down."),
+        "table:part_last": tr("Makes the last column stand out."),
         "table:sort_up": tr(
             "Sorts the rows by this column, from A to Z. With several rows selected, only those."
         ),

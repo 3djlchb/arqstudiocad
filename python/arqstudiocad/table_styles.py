@@ -78,7 +78,25 @@ def copy_cell(cell: CellStyle) -> CellStyle:
 def cell_name(cell: CellStyle) -> str:
     """A cell style as the interface names it."""
     names = {TITLE: tr("Title"), HEADER: tr("Header"), DATA: tr("Data")}
-    return names.get(cell["id"]) or cell["name"]
+    designs = {
+        "band 1": tr("Band 1"),
+        "band 2": tr("Band 2"),
+        "side column": tr("Side Column"),
+        "side column band 1": tr("Side Column, Band 1"),
+        "side column band 2": tr("Side Column, Band 2"),
+        "subtotal": tr("Subtotal"),
+        "total": tr("Total"),
+    }
+    return names.get(cell["id"]) or designs.get(cell["name"].casefold()) or cell["name"]
+
+
+def is_of_design(cell: CellStyle, style: TableStyle) -> bool:
+    """Whether the cells take ``cell`` by their place in a design (the core's
+    ``table_designs``): it is known by its name, which then stays."""
+    names = {each["name"].casefold() for each in style["cells"]}
+    whole = {"band 1", "side column", "subtotal", "total"} <= names
+    parts = {"band 1", "band 2", "side column", "side column band 1", "side column band 2"}
+    return whole and cell["name"].casefold() in parts | {"subtotal", "total"}
 
 
 def free_name(name: str, taken: list[str]) -> str:
@@ -135,5 +153,6 @@ __all__ = [
     "copy_cell",
     "copy_style",
     "free_name",
+    "is_of_design",
     "sample_rows",
 ]

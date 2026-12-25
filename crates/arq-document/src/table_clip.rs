@@ -690,9 +690,9 @@ pub(crate) fn paint(
             if tied {
                 crate::table_edit::align(cell, side);
             }
-            let family = look(cad, table, row, column).family(cad);
+            let face = look(cad, table, row, column).face(cad);
             let cell = &mut table.rows[row].cells[column];
-            emphasize(cell, family.as_deref(), |each| *each = emphasis);
+            emphasize(cell, &face, |each| *each = emphasis);
             given.push((row, column));
         }
     }

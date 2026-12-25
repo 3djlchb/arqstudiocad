@@ -1003,6 +1003,10 @@ class NamePanel(IconMenu):
                     self.arrows[name] = arrow
                 continue
             control = entry()
+            if getattr(control, "whole", False):  # with names of its own
+                grid.addWidget(control, row, 0, 1, 2)
+                self.controls[name] = control
+                continue
             pressed = isinstance(control, QToolButton)
             if not pressed:  # an icon that stays pressed keeps its own width
                 fix_width(control, PANEL_CONTROL_WIDTH, "ribbon")
@@ -1028,6 +1032,8 @@ class NamePanel(IconMenu):
             retranslate = getattr(control, "retranslate", None)
             if callable(retranslate):
                 retranslate()
+            if name not in self._labels:
+                continue
             title = getattr(control, "title", None)
             self._labels[name].setText(title() if callable(title) else control.accessibleName())
 

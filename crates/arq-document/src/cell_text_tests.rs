@@ -89,43 +89,47 @@ fn a_text_is_told_from_the_codes_round_all_of_it() {
 #[test]
 fn a_text_is_written_bold_in_its_font_or_in_arial() {
     let mut bold = cell("one");
-    emphasize(&mut bold, None, |e| e.bold = true);
+    emphasize(&mut bold, &Face::default(), |e| e.bold = true);
     assert_eq!(bold.text_value(), "{\\fArial|b1|i0|c0|p0;one}");
-    emphasize(&mut bold, None, |e| e.italic = true);
+    emphasize(&mut bold, &Face::default(), |e| e.italic = true);
     assert_eq!(bold.text_value(), "{\\fArial|b1|i1|c0|p0;one}");
     // An SHX font leans by itself.
-    emphasize(&mut bold, None, |e| e.bold = false);
+    emphasize(&mut bold, &Face::default(), |e| e.bold = false);
     assert_eq!(bold.text_value(), "{\\Q15;one}");
-    emphasize(&mut bold, None, |e| e.underline = true);
+    emphasize(&mut bold, &Face::default(), |e| e.underline = true);
     assert_eq!(bold.text_value(), "{\\Q15;\\Lone}");
-    emphasize(&mut bold, None, |e| *e = Emphasis::default());
+    emphasize(&mut bold, &Face::default(), |e| *e = Emphasis::default());
     assert_eq!(bold.text_value(), "one");
     assert_eq!(bold.contents[0].value.text, "one");
 
     // Justified, inside of the others' codes.
-    emphasize(&mut bold, None, |e| e.justified = true);
+    emphasize(&mut bold, &Face::default(), |e| e.justified = true);
     assert_eq!(bold.text_value(), "\\pxqj;one");
-    emphasize(&mut bold, None, |e| e.underline = true);
+    emphasize(&mut bold, &Face::default(), |e| e.underline = true);
     assert_eq!(bold.text_value(), "{\\L\\pxqj;one}");
     put_text(&mut bold, "a\nb");
     assert_eq!(bold.text_value(), "{\\L\\pxqj;a\\Pb}");
 
+    let calibri = Face {
+        family: Some("Calibri".to_owned()),
+        bold: false,
+    };
     let mut own = cell("one");
-    emphasize(&mut own, Some("Calibri"), |e| e.italic = true);
+    emphasize(&mut own, &calibri, |e| e.italic = true);
     assert_eq!(own.text_value(), "{\\fCalibri|b0|i1|c0|p0;one}");
-    emphasize(&mut own, Some("Calibri"), |e| *e = Emphasis::default());
+    emphasize(&mut own, &calibri, |e| *e = Emphasis::default());
     assert_eq!(own.text_value(), "one");
 
     // A font it was given elsewhere stays.
     let mut given = cell("{\\fTimes New Roman|b0|i0|c0|p18;one}");
-    emphasize(&mut given, None, |e| e.underline = true);
+    emphasize(&mut given, &Face::default(), |e| e.underline = true);
     let now = "{\\fTimes New Roman|b0|i0|c0|p0;\\Lone}";
     assert_eq!(given.text_value(), now);
 
     // Not one with codes in part of it, nor one with nothing.
     for text in ["one {\\Ltwo}", ""] {
         let mut other = cell(text);
-        emphasize(&mut other, None, |e| e.bold = true);
+        emphasize(&mut other, &Face::default(), |e| e.bold = true);
         assert_eq!(other.text_value(), text);
     }
 }
@@ -262,7 +266,7 @@ fn a_cell_with_a_format_holds_the_number_typed() {
     assert_eq!(cell.text_value(), "$ 8.13");
     assert_eq!(typed(&cell).unwrap(), "8.126");
     // Bold goes on round it.
-    emphasize(&mut cell, None, |e| e.bold = true);
+    emphasize(&mut cell, &Face::default(), |e| e.bold = true);
     assert_eq!(cell.text_value(), "{\\fArial|b1|i0|c0|p0;$ 8.13}");
     assert_eq!(number_in(&cell), Some(8.126));
     put_text(&mut cell, "9");
@@ -302,4 +306,42 @@ fn decimals_are_those_typed() {
     ] {
         assert_eq!(decimals_typed(&cell(text)), decimals, "{text}");
     }
+}
+
+#[test]
+fn a_text_style_with_thick_letters_says_so() {
+    let bold = Face {
+        family: Some("Arial".to_owned()),
+        bold: true,
+    };
+    let mut cell = TableCell::new();
+    cell.set_text("A");
+    emphasize(&mut cell, &bold, |e| e.bold = true);
+    assert_eq!(cell.text_value(), "A", "they are already");
+    emphasize(&mut cell, &bold, |e| e.underline = true);
+    assert_eq!(cell.text_value(), "{\\LA}");
+    assert!(spoken("{\\LA}").unwrap().emphasis_in(true).bold);
+    emphasize(&mut cell, &bold, |e| *e = Emphasis::default());
+    assert_eq!(cell.text_value(), "{\\fArial|b0|i0|c0|p0;A}");
+    assert!(!spoken(cell.text_value()).unwrap().emphasis_in(true).bold);
+    emphasize(&mut cell, &bold, |e| e.bold = true);
+    assert_eq!(cell.text_value(), "A");
+    emphasize(&mut cell, &bold, |e| e.italic = true);
+    assert_eq!(cell.text_value(), "{\\fArial|b1|i1|c0|p0;A}");
+}
+
+#[test]
+fn a_text_is_written_thick_but_for_its_own_font() {
+    let codes = "\\fCalibri|b1|i0|c0|p0;";
+    for (value, thicker) in [
+        ("A", format!("{{{codes}A}}")),
+        ("{\\LA}", format!("{{{codes}\\LA}}")),
+        ("\\pxqj;A", format!("{{{codes}\\pxqj;A}}")),
+        ("{\\C1;A} B", format!("{{{codes}{{\\C1;A}} B}}")),
+        ("{\\fArial|b0|i0;A}", "{\\fArial|b0|i0;A}".to_owned()),
+    ] {
+        assert_eq!(thick(value, Some("Calibri")), thicker, "{value}");
+    }
+    assert_eq!(thick("A", None), "{\\fArial|b1|i0|c0|p0;A}");
+    assert!(spoken(&thick("{\\LA}", None)).unwrap().emphasis.bold);
 }

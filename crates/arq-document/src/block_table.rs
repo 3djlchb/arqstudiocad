@@ -521,7 +521,7 @@ impl Line {
 }
 
 /// How the key of a group's heading starts.
-const HEADING: &str = "heading:";
+pub(crate) const HEADING: &str = "heading:";
 
 /// A name as names are compared: without the spaces around it, ignoring case.
 fn folded(name: &str) -> String {

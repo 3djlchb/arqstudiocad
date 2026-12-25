@@ -23,6 +23,7 @@ use crate::table_block::{
     BlockBox, TableHold, fit_rows, flows_up, generate, look, text_rise, undrawable,
 };
 use crate::table_cells::write_cell;
+use crate::table_designs::DesignOptions;
 use crate::table_dress::{Formats, dress_cell};
 use crate::table_scale::merges;
 use crate::tables::TABLE_BLOCK;
@@ -560,6 +561,7 @@ impl Document {
                 }
             }
         }
+        self.dress_design(&mut table, None, DesignOptions::default());
         Ok(table)
     }
 

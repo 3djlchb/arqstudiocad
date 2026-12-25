@@ -23,6 +23,8 @@ use acadrust::types::{Color, LineWeight, Vector3};
 use acadrust::{CadDocument, EntityType, Handle};
 use arq_geometry::Bounds2;
 
+use crate::cell_text::{Face, thick};
+use crate::table_designs::is_bold;
 use crate::table_flow::{Room, Setting, rise, setting};
 use crate::table_formulas::{has_formula, said_by_fields};
 use crate::table_scale::{row_style_id, style_of};
@@ -77,6 +79,8 @@ pub(crate) struct Look {
     pub(crate) height: f64,
     /// Whether its text style gives the height.
     pub(crate) fixed: bool,
+    /// Whether the letters of its text style are thick.
+    pub(crate) bold: bool,
     pub(crate) fill: Option<Color>,
     pub(crate) left: f64,
     pub(crate) right: f64,
@@ -102,12 +106,17 @@ impl Look {
             .map_or(1.0, |s| s.width_factor)
     }
 
-    /// The family of its text style's font; None for an SHX one.
-    pub(crate) fn family(&self, cad: &CadDocument) -> Option<String> {
-        self.text_style
+    /// The letters its text style gives.
+    pub(crate) fn face(&self, cad: &CadDocument) -> Face {
+        let family = self
+            .text_style
             .and_then(|h| cad.text_styles.iter().find(|s| s.handle == h))
             .map(|s| s.true_type_font.clone())
-            .filter(|family| !family.is_empty())
+            .filter(|family| !family.is_empty());
+        Face {
+            family,
+            bold: self.bold,
+        }
     }
 }
 
@@ -246,9 +255,8 @@ impl<'a> Sheet<'a> {
             });
         let positive = |h: f64| (h.is_finite() && h > 0.0).then_some(h);
         // A text style of a fixed height gives it, as to any text.
-        let fixed = text_style
-            .and_then(|h| self.cad.text_styles.iter().find(|s| s.handle == h))
-            .and_then(|s| positive(s.height));
+        let letters = text_style.and_then(|h| self.cad.text_styles.iter().find(|s| s.handle == h));
+        let fixed = letters.and_then(|s| positive(s.height));
         let height = fixed
             .or_else(|| content(P::TEXT_HEIGHT).and_then(|c| positive(c.text_height)))
             .or_else(|| own(P::TEXT_HEIGHT).and_then(|s| positive(s.text_height)))
@@ -314,6 +322,7 @@ impl<'a> Sheet<'a> {
             text_style,
             height,
             fixed: fixed.is_some(),
+            bold: letters.is_some_and(is_bold),
             fill,
             left,
             right,
@@ -1063,7 +1072,12 @@ fn text(
     let x = set.begins.unwrap_or([x0, (x0 + x1) / 2.0, x1][across]);
     let (high, low) = (top - look.top, bottom + look.bottom);
     let y = [high, (high + low) / 2.0, low][down];
-    let mut text = MText::with_value(&*set.value, Vector3::new(x, y, 0.0));
+    let value = if look.bold {
+        thick(&set.value, look.face(cad).family.as_deref())
+    } else {
+        Cow::Borrowed(&*set.value)
+    };
+    let mut text = MText::with_value(&*value, Vector3::new(x, y, 0.0));
     text.height = set.height;
     text.rectangle_width = if set.wraps { (x1 - x0).max(0.0) } else { 0.0 };
     text.rotation = f64::from(turn) * std::f64::consts::FRAC_PI_2;

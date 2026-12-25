@@ -221,6 +221,15 @@ impl Room {
         room
     }
 
+    /// The cells whose text is centered over some under it: their row and
+    /// column, and the last row.
+    pub(crate) fn columns_under(&self) -> Vec<(usize, usize, usize)> {
+        let spans = self.over.iter().filter(|((row, _), (last, _))| last > row);
+        spans
+            .map(|((row, column), (last, _))| (*row, *column, *last))
+            .collect()
+    }
+
     fn slot(&self, (row, column): (usize, usize)) -> usize {
         row * self.columns + column
     }

@@ -201,6 +201,22 @@ class _TableStyle(TypedDict):
     up: bool
     cells: list[_CellStyle]
 
+@type_check_only
+class _TableLookOptions(TypedDict):
+    header: bool
+    bands: bool
+    columns: bool
+    first: bool
+    last: bool
+
+@type_check_only
+class _TableLook(TypedDict):
+    design: tuple[str, tuple[int, int, int]] | None
+    base: str | None
+    options: _TableLookOptions | None
+
+type _DesignThumb = tuple[list[tuple[CadColor | None, CadColor, CadColor | None]], CadColor | None]
+
 type _DimStyleValue = float | int | bool | str | CadColor | None
 type _DimSampleLine = tuple[str, str, bool, list[tuple[float, float]]]
 type _DimSampleText = tuple[str, tuple[float, float], float, float]
@@ -1264,6 +1280,16 @@ class CadDocument:
     ) -> CadChangeSet: ...
     def table_style_of(self, entity_id: int) -> str | None: ...
     def set_table_style(self, entity_id: int, name: str) -> CadChangeSet: ...
+    def table_look(self, entity_id: int) -> _TableLook: ...
+    def set_table_design(
+        self,
+        entity_id: int,
+        design: tuple[str, tuple[int, int, int]] | None,
+        name: str = "",
+    ) -> CadChangeSet: ...
+    def set_table_look(self, entity_id: int, options: _TableLookOptions) -> CadChangeSet: ...
+    @staticmethod
+    def table_design_thumb(family: str, color: tuple[int, int, int]) -> _DesignThumb: ...
     def set_table_grip(self, entity_id: int, index: int, point: _PointLike) -> CadChangeSet: ...
     def check_table_grip(self, entity_id: int, index: int, point: _PointLike) -> None: ...
     def table_cell_kinds(self, entity_id: int) -> list[tuple[int, str]]: ...
