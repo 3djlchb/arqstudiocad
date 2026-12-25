@@ -795,6 +795,7 @@ class _NumberControl(_Field):
             return
         if self._before is None:
             self._before = (self.value(making.settings, making.document),)
+            self.tools.typing(True)
         if not text.strip():
             if self.EMPTY:
                 self.put(None)
@@ -805,14 +806,14 @@ class _NumberControl(_Field):
 
     def _done(self) -> None:
         self._before = None
+        self.tools.typing(False)
         self._refreshed()
 
     def _give_up(self) -> None:
         if self._before is not None:
             (before,) = self._before
-            self._before = None
             self.put(before)
-        self._refreshed()
+        self._done()
         self.tools.leave()
 
     #: Whether it may be left empty.
@@ -949,6 +950,10 @@ class GapField(_NumberControl):
 
     def icon(self) -> str:
         return "gap"
+
+    def usable(self, settings: HatchSettings) -> bool:
+        # The areas of one of the drawing are those it has.
+        return self.tools.making is None or not self.tools.making.editing
 
     def value(self, settings: HatchSettings, document: CadDocument) -> float | None:
         return settings.gap

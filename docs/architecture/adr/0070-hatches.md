@@ -408,6 +408,35 @@ takes it back:
 - **In the panel of colors**, *More colors…* opens the color selector: the
   strip's button opens the panel for the three kinds now.
 
+## As built: delivery 5
+
+**First part (2026-12-24): the look of a hatch.**
+
+- **`Document::change_hatch`** gives a hatch the parts of a look that are
+  named: fill, islands, origin, background, color, layer, transparency. All
+  else stays as the file had it, its boundary first. A hatch that is so
+  already is not touched, and makes no undo step.
+- **HATCHEDIT** (`HE`, Spanish EDITSOMB) takes the hatches selected or asks
+  for one; a double click does the same. With the ribbon they stay selected
+  and the tab opens; without it, and with -HATCHEDIT, the command line asks
+  what to change until Enter, with HATCH's own questions.
+- **The Hatch Editor** is HATCH's tab under another name, while everything
+  selected is a hatch and it was not selected for a command. Each change is
+  made at once, in one undo step; all that is typed in a field is one step.
+- **Several hatches** are shown as the first of them. What is changed is
+  given to all, and each keeps the rest of what it has.
+- **A command that runs while the tab is open** ends when a button of the tab
+  changes something: two would be changing the drawing.
+- **A pattern read back from a hatch** is taken for the one of its name, ours
+  or the user's, only if it draws the same; if not, the hatch keeps its own.
+- **Its boundaries wait for the second part:** Pick Points, Select, Remove,
+  one island, texts, gap and separate hatches cannot be used yet. The style
+  of the islands does change, among the loops the hatch has.
+- **Cost:** selecting a hatch takes 19 ms on the development machine, 16
+  before; each change, 3 ms, and 5 while typing. Not measured yet on the
+  reference machine: later, when the maintainer arranges it; no pull request
+  waits for it.
+
 1. **The patterns and the generator:** the `.pat` reader and writer, the
    bundled file, the generator in `arq-geometry`.
 2. **The manager** and its dialog to make patterns (D2), from the approved
@@ -416,7 +445,9 @@ takes it back:
    3b gradients and background color.
 4. **HATCH**: 4a the command line; 4b the ribbon tab, from its mockup; 4c the
    manager's pages of solids and gradients.
-5. **Changing a hatch** (D5), EXPLODE, and the palettes' tool.
+5. **Changing a hatch** (D5): 5a its look, in the tab and by HATCHEDIT; 5b
+   its boundaries, made again and changed, and EXPLODE; 5c Properties and the
+   palettes' tool.
 6. **Associative** (D6).
 
 While the maintainer looks at a mockup, a delivery that does not need it may

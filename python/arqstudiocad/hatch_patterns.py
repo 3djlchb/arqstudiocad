@@ -9,6 +9,7 @@ import math
 import re
 from collections.abc import Container, Iterable, Sequence
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from pathlib import Path
 
 from arqstudiocad._core import (
@@ -32,6 +33,9 @@ type Segment = tuple[Point, Point]
 
 type RawLine = tuple[float, Point, float, float, list[float]]
 """A :class:`PatternLine` as the core takes it."""
+
+type RawPattern = tuple[str, str, list[str], list[RawLine]]
+"""A :class:`HatchPattern` as the core takes it."""
 
 
 @dataclass(frozen=True)
@@ -95,7 +99,7 @@ class HatchPattern:
         """The same pattern, ``factor`` times as large."""
         return replace(self, lines=tuple(line.scaled(factor) for line in self.lines))
 
-    def raw(self) -> tuple[str, str, list[str], list[RawLine]]:
+    def raw(self) -> RawPattern:
         """It as the core takes it."""
         return self.name, self.description, list(self.comments), list(map(_raw, self.lines))
 
@@ -185,9 +189,18 @@ SOURCES = {"John Hyslop": "drawn for QCAD, GPL-3.0-only"}
 def bundled_patterns(*, metric: bool = True) -> list[HatchPattern]:
     """The patterns the application brings, ours first, in millimetres or,
     for an imperial drawing, the same sizes in inches."""
+    patterns = _bundled(patterns_dir())
+    if metric:
+        return list(patterns)
+    return [pattern.scaled(1 / MM_PER_INCH) for pattern in patterns]
+
+
+@lru_cache(maxsize=1)
+def _bundled(folder: Path) -> tuple[HatchPattern, ...]:
+    """Those of ``folder``, read once."""
     patterns: list[HatchPattern] = []
     for name, author in BUNDLED_FILES:
-        path = patterns_dir() / name
+        path = folder / name
         # `; --- Roofs and walls` starts a part of the file.
         _head, *parts = re.split(r"^; --- (.*)$", file_text(path), flags=re.MULTILINE)
         groups = zip(parts[::2], parts[1::2], strict=True) if parts else [(author, _head)]
@@ -196,22 +209,37 @@ def bundled_patterns(*, metric: bool = True) -> list[HatchPattern]:
             if problems:
                 raise ValueError(f"{path}: {group}: {problems}")
             patterns += [replace(p, author=author, group=group) for p in found]
-    if metric:
-        return patterns
-    return [pattern.scaled(1 / MM_PER_INCH) for pattern in patterns]
+    return tuple(patterns)
 
 
 def drawing_patterns(document: CadDocument) -> list[tuple[HatchPattern, int]]:
     """The patterns of ``document``'s hatches, in millimetres, each with how
     many hatches have it. An imperial drawing has its sizes in inches."""
+    return [(drawn_pattern(raw, document), uses) for raw, uses in document.hatch_patterns()]
+
+
+def drawn_pattern(raw: RawPattern, document: CadDocument) -> HatchPattern:
+    """The pattern the core gives for one of ``document``'s hatches, in
+    millimetres. An imperial drawing has its sizes in inches."""
+    name, about, _notes, lines = raw
     factor = 1.0 if document.is_metric() else MM_PER_INCH
-    return [
-        (
-            HatchPattern(name, about, tuple(_line(raw).scaled(factor) for raw in lines)),
-            uses,
+    return HatchPattern(name, about, tuple(_line(line).scaled(factor) for line in lines))
+
+
+def same_lines(one: HatchPattern, other: HatchPattern) -> bool:
+    """Whether they draw the same, but for what a file rounds."""
+
+    def alike(a: PatternLine, b: PatternLine) -> bool:
+        sizes = (*a.base, a.along, a.across, *a.dashes), (*b.base, b.along, b.across, *b.dashes)
+        near = 1e-6 * max(map(abs, sizes[0]))
+        return (
+            abs(math.remainder(a.angle - b.angle, math.tau)) < 1e-6
+            and len(a.dashes) == len(b.dashes)
+            and all(abs(x - y) <= near for x, y in zip(*sizes, strict=True))
         )
-        for (name, about, _notes, lines), uses in document.hatch_patterns()
-    ]
+
+    lines = one.lines, other.lines
+    return len(one.lines) == len(other.lines) and all(map(alike, *lines))
 
 
 def tiled(start: Point, end: Point, width: float, height: float) -> tuple[PatternLine, float]:

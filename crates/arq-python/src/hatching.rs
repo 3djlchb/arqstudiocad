@@ -3,7 +3,7 @@
 //! `arqstudiocad.hatch_patterns` gives them their Python types.
 
 use arq_core::{
-    AreaFinder, Color, FoundArea, HatchFill, HatchLook, LoopKind, PatternDefinition,
+    AreaFinder, Color, FoundArea, HatchFill, HatchLook, HatchParts, LoopKind, PatternDefinition,
     distinct_areas, parse_pattern_file as parse, pattern_file_text as text_of,
 };
 use arq_geometry::{
@@ -98,6 +98,29 @@ fn tiled_pattern_line(
         .and_then(|a| PatternLine::tiled(a, Point2::new(end.0, end.1)?, width, height))
         .map(|(line, turned)| (line_to_py(&line), turned))
         .py()
+}
+
+/// The parts of a hatch's look that `names` says.
+pub fn hatch_parts_from_py(names: &[String]) -> PyResult<HatchParts> {
+    let mut parts = HatchParts::default();
+    for name in names {
+        let part = match name.as_str() {
+            "fill" => &mut parts.fill,
+            "islands" => &mut parts.islands,
+            "origin" => &mut parts.origin,
+            "background" => &mut parts.background,
+            "color" => &mut parts.color,
+            "layer" => &mut parts.layer,
+            "transparency" => &mut parts.transparency,
+            other => {
+                return Err(PyValueError::new_err(format!(
+                    "no part of a hatch: {other}"
+                )));
+            }
+        };
+        *part = true;
+    }
+    Ok(parts)
 }
 
 pub(crate) fn islands_from_py(islands: &str) -> PyResult<Islands> {

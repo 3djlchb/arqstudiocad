@@ -47,19 +47,19 @@ def hatch(ctx: CommandContext) -> CommandScript:
 
 def hatch_prompts(ctx: CommandContext) -> CommandScript:
     """-HATCH: the same, by the command line alone."""
-    yield from _hatched(ctx, _settings(ctx, ctx.document()), shown=False)
+    yield from _hatched(ctx, settings_of(ctx, ctx.document()), shown=False)
 
 
 def gradient(ctx: CommandContext) -> CommandScript:
     """GRADIENT: HATCH, with the last gradient."""
-    settings = _settings(ctx, ctx.document())
+    settings = settings_of(ctx, ctx.document())
     settings.kind = "gradient"
     yield from _hatched(ctx, settings, shown=True)
 
 
 def hatch_with(ctx: CommandContext, filling: Filling | None) -> CommandScript:
     """HATCH, with ``filling`` when one is given."""
-    settings = _settings(ctx, ctx.document())
+    settings = settings_of(ctx, ctx.document())
     if filling is not None:
         settings.fill_with(filling)
     yield from _hatched(ctx, settings, shown=True)
@@ -91,7 +91,7 @@ def _hatched(ctx: CommandContext, settings: HatchSettings, *, shown: bool) -> Co
 def _picked(ctx: CommandContext, making: HatchMaking) -> Asking[None]:
     """Clicks and options until Enter."""
     settings, document = making.settings, making.document
-    ctx.message(_current(settings, document))
+    ctx.message(current_hatch(settings, document))
     while True:
         answer = yield _prompt(ctx, making)
         if answer is None:
@@ -115,12 +115,12 @@ def _picked(ctx: CommandContext, making: HatchMaking) -> Asking[None]:
         else:
             making.asking = True
             try:
-                yield from _SETTERS[answer](ctx, settings)
+                yield from SETTERS[answer](ctx, settings)
             finally:
                 making.asking = False
             making.changed()
             if answer == "P":
-                ctx.message(_current(settings, document))
+                ctx.message(current_hatch(settings, document))
             elif answer in ("I", "G") and making.picks:
                 _tell(ctx, making)
 
@@ -133,22 +133,27 @@ def _prompt(ctx: CommandContext, making: HatchMaking) -> Prompt:
     if making.undoable:
         options.append(Option("U", tr("Undo")))
     if making.mode == "origin":
-        corners = [
-            Option("D", tr("Drawing's origin")),
-            Option("BL", tr("Bottom left")),
-            Option("BR", tr("Bottom right")),
-            Option("TL", tr("Top left")),
-            Option("TR", tr("Top right")),
-            Option("CE", tr("Center")),
-        ]
-        message = tr("Specify the point where the pattern starts")
-        return ctx.point(message, options=[*corners, *options], default="D")
+        return origin_prompt(ctx, options)
     message = {
         "remove": tr("Click the area or the island to take out"),
         "island": tr("Click the island to fill, or to leave empty again"),
         "match": tr("Click the hatch to make this one like"),
     }.get(making.mode, tr("Pick internal point"))
     return ctx.point(message, options=options, optional=True)
+
+
+def origin_prompt(ctx: CommandContext, options: Sequence[Option] = ()) -> Prompt:
+    """Asks where the pattern starts: a point, or one of the corners."""
+    corners = [
+        Option("D", tr("Drawing's origin")),
+        Option("BL", tr("Bottom left")),
+        Option("BR", tr("Bottom right")),
+        Option("TL", tr("Top left")),
+        Option("TR", tr("Top right")),
+        Option("CE", tr("Center")),
+    ]
+    message = tr("Specify the point where the pattern starts")
+    return ctx.point(message, options=[*corners, *options], default="D")
 
 
 def _options() -> list[Option]:
@@ -214,7 +219,7 @@ def _match(ctx: CommandContext, making: HatchMaking, point: Point) -> None:
         ctx.message(tr("The pattern of that hatch cannot be used here."))
         return
     making.go("points")
-    ctx.message(_current(making.settings, document))
+    ctx.message(current_hatch(making.settings, document))
 
 
 _CLICKS = {
@@ -263,7 +268,7 @@ def _tell(ctx: CommandContext, making: HatchMaking) -> None:
     )
 
 
-def _current(settings: HatchSettings, document: CadDocument) -> str:
+def current_hatch(settings: HatchSettings, document: CadDocument) -> str:
     """What the hatch is made with, as AutoCAD's first line."""
     angle = document.units.angle_text(settings.angle, direction=False)
     if settings.kind == "solid":
@@ -453,7 +458,7 @@ def _separate(ctx: CommandContext, settings: HatchSettings) -> Asking[None]:
     settings.separate = yield from _yes(ctx, tr("A hatch for each area?"), settings.separate)
 
 
-_SETTERS = {
+SETTERS = {
     "P": _properties,
     "I": _islands,
     "CO": _hatch_color,
@@ -539,7 +544,7 @@ def all_patterns(ctx: CommandContext, document: CadDocument) -> list[HatchPatter
     return [*drawn, *bundled_patterns(), *own]
 
 
-def _settings(ctx: CommandContext, document: CadDocument) -> HatchSettings:
+def settings_of(ctx: CommandContext, document: CadDocument) -> HatchSettings:
     """What the last hatch of ``document`` was made with."""
     key = f"HATCH_SETTINGS:{document.id}"
     found = ctx.remembered.get(key)
@@ -549,4 +554,15 @@ def _settings(ctx: CommandContext, document: CadDocument) -> HatchSettings:
     return found
 
 
-__all__ = ["all_patterns", "gradient", "hatch", "hatch_prompts", "hatch_with"]
+__all__ = [
+    "CORNERS",
+    "SETTERS",
+    "all_patterns",
+    "current_hatch",
+    "gradient",
+    "hatch",
+    "hatch_prompts",
+    "hatch_with",
+    "origin_prompt",
+    "settings_of",
+]

@@ -173,6 +173,7 @@ def help_texts() -> dict[str, str]:
         "DIMSTYLE": tr("Creates, changes and sets the dimension styles."),
         "HATCH": tr("Fills closed areas with a pattern, a gradient or a solid color."),
         "GRADIENT": tr("Fills closed areas going from one color to another."),
+        "HATCHEDIT": tr("Changes a hatch: its fill, colors, layer, origin and islands."),
         "HATCHPATTERNS": tr("Shows the hatches' colors, gradients and patterns, and keeps yours."),
         "control:dimension_style": tr("Sets the style new dimensions take."),
         "control:dimension_associative": tr(
@@ -421,7 +422,7 @@ def help_texts() -> dict[str, str]:
         "hatch:separate": tr("Makes a hatch for each area."),
         "hatch:match": tr("Takes the look of another hatch: click it in the drawing."),
         "control:hatch_gap": tr("Closes gaps in the boundary up to this size."),
-        "hatch:close": tr("Makes the hatch. Enter does it too; Esc gives it up."),
+        "hatch:close": tr("Makes the hatch, or ends changing it. Esc gives up one being made."),
         "table:drop_text": tr("Leaves the cell as it was (Esc)."),
         "table:accept_text": tr("Writes the text in the cell (Enter)."),
         "menu:customize_quick_access": tr(

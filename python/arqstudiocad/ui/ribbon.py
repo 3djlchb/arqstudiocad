@@ -1451,6 +1451,7 @@ class Ribbon(QTabWidget):
         #: The tabs as shown, in the user's order.
         self.tabs: tuple[RibbonTab, ...] = ()
         self._context: str | None = None
+        self._context_name: Title | None = None
         #: The tab in front before one of :data:`PASSING`.
         self._before = ""
         self._folded = False
@@ -1505,7 +1506,7 @@ class Ribbon(QTabWidget):
             self.setCurrentIndex(current)
             self.blockSignals(False)
             self.retranslate()
-            self.set_context(self._context)
+            self.set_context(self._context, self._context_name)
         self._fill_current()
         old.deleteLater()
 
@@ -1542,26 +1543,35 @@ class Ribbon(QTabWidget):
             self.addTab(self._pages[tab.name], "")
         self.blockSignals(False)
         self.retranslate()
-        self.set_context(self._context)
+        self.set_context(self._context, self._context_name)
         names_shown = [tab.name for tab in self.tabs]
         if current in names_shown:
             self.setCurrentIndex(names_shown.index(current))
         self._fill_current()
 
     def retranslate(self) -> None:
-        for index, tab in enumerate(self.tabs):
-            self.setTabText(index, tab.title())
+        self._name_tabs()
         # The tabs made so far: the others are translated as they are made.
         for groups in self._tab_groups.values():
             for group in groups:
                 group.retranslate()
 
-    def set_context(self, context: str | None) -> None:
-        """Shows the contextual tabs of ``context`` only, and brings the
+    def _name_tabs(self) -> None:
+        for index, tab in enumerate(self.tabs):
+            named = self._context_name if tab.context == self._context else None
+            title = (named if tab.context is not None and named else tab.title)()
+            if title != self.tabText(index):
+                self.setTabText(index, title)
+
+    def set_context(self, context: str | None, named: Title | None = None) -> None:
+        """Shows the contextual tabs of ``context`` only, ``named`` so when
+        they have another name now, and brings the
         first of them forward when it starts; leaving it, the first tab.
         The Table Editor's and the Hatch tab give way to the tab they came
         after, for they are entered and left often (ADR 0069 D5, 0070 D4)."""
         left, self._context = self._context, context
+        self._context_name = named
+        self._name_tabs()
         current = self.tabs[self.currentIndex()] if self.count() else None
         names = [tab.name for tab in self.tabs]
         if context in PASSING and left not in PASSING and current is not None:

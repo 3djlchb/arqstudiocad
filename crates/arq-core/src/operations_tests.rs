@@ -3862,3 +3862,53 @@ fn a_table_edited_is_one_undo_step() {
     assert!(cad.table_grip_preview(id, index, at).is_err());
     assert_eq!(rows(&cad), 3);
 }
+
+#[test]
+fn hatches_change_together_in_one_step() {
+    let mut cad = CadDocument::new();
+    let square = |cad: &mut CadDocument, x: f64| {
+        let corners = [(x, 0.0), (x + 1.0, 0.0), (x + 1.0, 1.0), (x, 1.0)];
+        let points: Vec<_> = corners
+            .into_iter()
+            .map(|(x, y)| (Point2::new(x, y).unwrap(), 0.0))
+            .collect();
+        cad.add_polyline(&points, true).unwrap().0
+    };
+    let bounds = [square(&mut cad, 0.0), square(&mut cad, 5.0)];
+    let search = arq_document::AreaSearch {
+        islands: arq_geometry::Islands::Normal,
+        texts: true,
+        gap: 0.0,
+    };
+    let (areas, _) = cad.document().areas_of(&bounds, search).unwrap();
+    let solid = HatchLook::new(arq_document::HatchFill::Solid);
+    let (ids, _) = cad.add_hatches(&areas, &solid, true).unwrap();
+    assert_eq!(ids.len(), 2);
+    let red = HatchLook {
+        color: Some(Color::Index(1)),
+        ..solid.clone()
+    };
+    let color = HatchParts {
+        color: true,
+        ..HatchParts::default()
+    };
+    let changes: Vec<_> = ids.iter().map(|&id| (id, red.clone())).collect();
+    let changed = cad.change_hatches(&changes, color).unwrap();
+    assert_eq!(changed.modified().len(), 2);
+    assert_eq!(cad.undo_name(), Some("HATCHEDIT"));
+    let colors = |cad: &CadDocument| {
+        let look = |&id: &EntityId| cad.document().hatch_look(id).unwrap().color;
+        ids.iter().map(look).collect::<Vec<_>>()
+    };
+    assert_eq!(colors(&cad), [Some(Color::Index(1)); 2]);
+    // So already: no step. All or none.
+    cad.change_hatches(&changes, color).unwrap();
+    cad.undo().unwrap();
+    assert_eq!(colors(&cad), [Some(Color::ByLayer); 2]);
+    let wrong = [(ids[0], red.clone()), (bounds[0], red.clone())];
+    assert!(cad.change_hatches(&wrong, color).is_err());
+    assert_eq!(colors(&cad), [Some(Color::ByLayer); 2]);
+    let layer = cad.document().current_layer().id();
+    cad.set_layer_locked(layer, true).unwrap();
+    assert!(cad.change_hatches(&changes, color).is_err());
+}

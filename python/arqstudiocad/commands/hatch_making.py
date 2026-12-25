@@ -46,6 +46,10 @@ class Pick:
 class HatchMaking:
     """What HATCH has so far, in the current drawing of ``ctx``."""
 
+    #: It is not one of the drawing's, changed
+    #: (:class:`~arqstudiocad.commands.hatch_editing.HatchEditing`).
+    editing: Literal[False] = False
+
     def __init__(self, ctx: CommandContext, settings: HatchSettings) -> None:
         self._ctx = ctx
         self.document = ctx.document()

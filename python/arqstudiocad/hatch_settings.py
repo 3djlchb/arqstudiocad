@@ -134,9 +134,15 @@ class HatchSettings:
         """Where the pattern starts when ``areas`` are filled with it."""
         if not isinstance(self.origin, str):
             return self.origin
-        if not areas:
+        return self._origin_over([area.bounds for area in areas])
+
+    def _origin_over(self, boxes: Sequence[tuple[Point, Point]]) -> Point:
+        """Where the pattern starts over ``boxes``, from one corner to the
+        opposite one."""
+        if not isinstance(self.origin, str):
+            return self.origin
+        if not boxes:
             return (0.0, 0.0)
-        boxes = [area.bounds for area in areas]
         left, bottom = (min(low[n] for low, _high in boxes) for n in (0, 1))
         right, top = (max(high[n] for _low, high in boxes) for n in (0, 1))
         if self.origin == "c":
@@ -167,9 +173,17 @@ class HatchSettings:
 
     def look(self, document: CadDocument, areas: Sequence[CadHatchArea]) -> CadHatchLook:
         """What ``CadDocument.add_hatches`` makes ``areas`` with."""
-        return CadHatchLook(**self._arguments(document, areas))
+        return self.look_over(document, [area.bounds for area in areas])
 
-    def _arguments(self, document: CadDocument, areas: Sequence[CadHatchArea]) -> dict[str, Any]:
+    def look_over(
+        self, document: CadDocument, boxes: Sequence[tuple[Point, Point]]
+    ) -> CadHatchLook:
+        """The same, for the areas in ``boxes``."""
+        return CadHatchLook(**self._arguments(document, boxes))
+
+    def _arguments(
+        self, document: CadDocument, boxes: Sequence[tuple[Point, Point]]
+    ) -> dict[str, Any]:
         given: dict[str, Any] = {
             "islands": self.islands,
             "color": self.color,
@@ -181,7 +195,7 @@ class HatchSettings:
         given["angle"] = self.angle
         if self.kind == "gradient":
             return given | {"gradient": (self.gradient, *self.colors, self.centered)}
-        given["origin"] = self.origin_in(areas)
+        given["origin"] = self._origin_over(boxes)
         if self.background is not None:
             given["background"] = (self.background, self.background_transparency)
         if self.kind == "lines":

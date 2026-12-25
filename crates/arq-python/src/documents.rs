@@ -33,7 +33,8 @@ use crate::changes::{CadChangeSet, CadGroup};
 use crate::errors::IntoPy;
 use crate::grid_snap::CadGridSnap;
 use crate::hatching::{
-    CadAreaFinder, CadHatchArea, CadHatchLook, PyPattern, islands_from_py, pattern_to_py,
+    CadAreaFinder, CadHatchArea, CadHatchLook, PyPattern, hatch_parts_from_py, islands_from_py,
+    pattern_to_py,
 };
 use crate::info::{
     CadBlockData, CadBlockInfo, CadCellClip, CadCellSums, CadCellsLook, CadCurrency, CadDimension,
@@ -619,6 +620,12 @@ impl CadDocument {
         self.read(|cad| cad.hatch_at(point.0))
     }
 
+    /// Those of `entity_ids` that are hatches `change_hatches` changes.
+    #[allow(clippy::needless_pass_by_value)]
+    fn hatches_among(&self, entity_ids: Vec<EntityId>) -> PyResult<Vec<EntityId>> {
+        self.read(|cad| cad.document().hatches_among(&entity_ids))
+    }
+
     /// Entities wholly inside `area` or, with `crossing`, those whose drawn
     /// geometry touches it, exactly; in drawing order (ADR 0016 D2).
     #[pyo3(signature = (area, crossing = false))]
@@ -1091,6 +1098,24 @@ impl CadDocument {
         let areas: Vec<_> = areas.iter().map(|area| area.0.clone()).collect();
         let (made, changes) = self.edit(|cad| cad.add_hatches(&areas, &look.0, separate))?;
         Ok((made, CadChangeSet(changes)))
+    }
+
+    /// HATCHEDIT: gives each hatch the `parts` of its look ("fill",
+    /// "islands", "origin", "background", "color", "layer",
+    /// "transparency"); one undo step, or none when nothing changes.
+    #[allow(clippy::needless_pass_by_value)]
+    fn change_hatches(
+        &self,
+        changes: Vec<(EntityId, PyRef<'_, CadHatchLook>)>,
+        parts: Vec<String>,
+    ) -> PyResult<CadChangeSet> {
+        let parts = hatch_parts_from_py(&parts)?;
+        let changes: Vec<_> = changes
+            .iter()
+            .map(|(id, look)| (*id, look.0.clone()))
+            .collect();
+        self.edit(|cad| cad.change_hatches(&changes, parts))
+            .map(CadChangeSet)
     }
 
     /// How hatch `entity_id` is made, to make others like it; None when it
