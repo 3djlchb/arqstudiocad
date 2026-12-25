@@ -433,7 +433,8 @@ def test_more_colors_opens_the_picker_with_the_cell_s(table: Editor) -> None:
     class Picker:
         DialogCode = ColorPickerDialog.DialogCode
 
-        def __init__(self, current: CadColor | None, parent: object = None) -> None:
+        def __init__(self, current: CadColor | None, document: object, parent: object) -> None:
+            assert document is not None
             seen.append(current)
 
         def exec(self) -> object:

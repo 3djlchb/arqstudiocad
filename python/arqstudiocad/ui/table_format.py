@@ -11,7 +11,7 @@ from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QColor, QKeyEvent, QPainter, QPixmap
 from PySide6.QtWidgets import QGridLayout, QPushButton, QToolButton, QVBoxLayout, QWidget
 
-from arqstudiocad.core import CadColor, CadNumberFormat
+from arqstudiocad.core import CadColor, CadDocument, CadNumberFormat
 from arqstudiocad.i18n import tr
 from arqstudiocad.ui.app_style import Dropdown
 from arqstudiocad.ui.color_picker import ColorPickerDialog, color_name, remember_color
@@ -142,7 +142,8 @@ class _Swatch(QToolButton):
 class ColorPanel(IconMenu):
     """The colors for the cells' texts, or for their fill: what their table
     style says first, the colors in a grid, and any other. ``pick`` hears the
-    one chosen, None the table style's; ``current`` says the one they have."""
+    one chosen, None the table style's; ``current`` says the one they have,
+    and ``drawing`` the drawing, whose colors the selector shows."""
 
     def __init__(
         self,
@@ -150,8 +151,10 @@ class ColorPanel(IconMenu):
         fill: bool,
         pick: Callable[[CadColor | None], object],
         current: Callable[[], CadColor | None],
+        drawing: Callable[[], CadDocument | None] = lambda: None,
     ) -> None:
         super().__init__(parent)
+        self._drawing = drawing
         self._fill, self._pick, self._current = fill, pick, current
         self.aboutToShow.connect(self.retranslate)
 
@@ -201,7 +204,9 @@ class ColorPanel(IconMenu):
         self.close()
         now = self._current()
         given = now if now is not None and now.kind in ("index", "rgb") else None
-        picker = ColorPickerDialog(given, allow_special=False, parent=self.window())
+        picker = ColorPickerDialog(
+            given, allow_special=False, document=self._drawing(), parent=self.window()
+        )
         if picker.exec() == ColorPickerDialog.DialogCode.Accepted:
             color = picker.selected_color()
             remember_color(color)

@@ -605,6 +605,10 @@ class TableTools(QObject):
         """Fills the cells; None, as their table style does."""
         self.format(lambda d, table, box: d.set_table_fill(table, box, color))
 
+    def drawing(self) -> CadDocument | None:
+        """The drawing of the cells selected."""
+        return None if self._cells is None else self._cells.document
+
     def color(self, tool: str) -> CadColor | None:
         """The color the first cell has, by the tool that gives it."""
         return self._bars[tool]
@@ -978,10 +982,18 @@ def table_panels(tools: TableTools) -> Mapping[str, Callable[[QWidget], QMenu]]:
     """The tab's panels of colors, by the name the ribbon gives them."""
     return {
         "panel:table_text_color": lambda parent: ColorPanel(
-            parent, False, tools.set_text_color, lambda: tools.color("table:text_color")
+            parent,
+            False,
+            tools.set_text_color,
+            lambda: tools.color("table:text_color"),
+            tools.drawing,
         ),
         "panel:table_fill": lambda parent: ColorPanel(
-            parent, True, tools.set_fill, lambda: tools.color("table:fill")
+            parent,
+            True,
+            tools.set_fill,
+            lambda: tools.color("table:fill"),
+            tools.drawing,
         ),
     }
 

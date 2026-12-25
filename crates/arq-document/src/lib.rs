@@ -21,6 +21,7 @@
 //! | Read entities | [`Document::entity`], [`Document::entities`] → [`Entity`] |
 //! | Pick, window/crossing selection, object snaps | [`Document::pick`], [`Document::select_window`], [`Document::snap`] |
 //! | Plan geometry of LINE, CIRCLE, ARC | [`PlanGeometry`] |
+//! | The colors a drawing uses, counted | [`Document::used_colors`] → [`UsedColor`] |
 //! | Layers | [`Document::layers`] → [`Layer`], [`Document::create_layer`]… |
 //! | Block data and currencies for budgets | [`Document::block_data`] → [`BlockData`], [`Document::currencies`] → [`Currencies`] |
 //! | The user's lists of values, for the block data's fields | [`Document::value_lists`] → [`ValueList`] |
@@ -115,6 +116,7 @@ mod translate;
 mod transparency;
 mod units;
 mod units_text;
+mod used_colors;
 mod value_lists;
 mod verify;
 mod visual_styles;
@@ -197,4 +199,5 @@ pub use units::{
     AngleType, LAST_INSERTION_UNITS, LengthType, LightingUnits, MOST_PRECISION, Units,
 };
 pub use units_text::{AngleKind, FULL_DIGITS, Precision};
+pub use used_colors::UsedColor;
 pub use value_lists::{ListValue, ValueChange, ValueList};

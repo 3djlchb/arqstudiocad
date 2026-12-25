@@ -331,8 +331,8 @@ def test_more_colors_opens_the_picker_and_a_true_color_is_listed(
     class Picker:
         DialogCode = ColorPickerDialog.DialogCode
 
-        def __init__(self, current: CadColor | None, parent: object) -> None:
-            assert current == document.current_color
+        def __init__(self, current: CadColor | None, **given: object) -> None:
+            assert current == document.current_color and given["document"] is document
 
         def exec(self) -> object:
             accepted = answers.pop(0)
