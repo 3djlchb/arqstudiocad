@@ -136,6 +136,8 @@ class QuietUi:
     block_tables_shown: list[tuple[int, CadBlockTable]] = field(default_factory=list)
     #: For each choice of a row's block, those tried and whether the last stays.
     row_blocks: list[tuple[list[str], bool]] = field(default_factory=list)
+    #: The block each cell drew when another was asked for it.
+    cell_blocks: list[str | None] = field(default_factory=list)
     #: What each block tried was answered.
     row_answers: list[str] = field(default_factory=list)
     #: The table cells opened for writing: table, row and column.
@@ -267,11 +269,13 @@ class QuietUi:
     def choose_row_block(
         self,
         document: CadDocument,
-        was: str,
+        was: str | None,
         taken: Sequence[str],
         pick: Callable[[str], str],
+        cell: bool = False,
     ) -> bool:
-        assert was in taken
+        assert cell or was in taken
+        self.cell_blocks.extend([was] if cell else [])
         tried, kept = self.row_blocks.pop(0)
         self.row_answers.extend(pick(name) for name in tried)
         return kept

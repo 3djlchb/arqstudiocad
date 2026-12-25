@@ -59,6 +59,7 @@ fn what_is_typed_in_a_cell_is_read_as_it_is_said() {
         yes: "VERDADERO".to_owned(),
         no: "FALSO".to_owned(),
         ahead: 0,
+        ..Calculation::default()
     };
     let date = |y, m, d| date_of(y, m, d).unwrap();
     for (text, expected) in [

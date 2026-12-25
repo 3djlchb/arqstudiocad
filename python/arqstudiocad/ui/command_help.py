@@ -66,6 +66,7 @@ def help_names() -> dict[str, str]:
         "control:dimension_associative": tr("Associative dimensions"),
         "menu:table_merge": tr("Merge"),
         "menu:table_across": tr("Center Across Selection"),
+        "menu:table_data": tr("Data from the Block"),
         "menu:table_insert": tr("Insert"),
         "menu:table_delete": tr("Delete"),
         "menu:table_borders": tr("Borders"),
@@ -305,6 +306,26 @@ def help_texts() -> dict[str, str]:
         "table:statistical": tr("Means, counts, and the greatest and the least."),
         "table:engineering": tr("Changes units and number systems."),
         "table:information": tr("Tells what a cell holds."),
+        "table:blocks": tr("Draws the drawing's blocks, and gives their data and quantities."),
+        "table:block_in_cell": tr(
+            "Draws a block in the cell. If the block changes in the drawing, it changes here."
+        ),
+        "menu:table_data": tr(
+            "Writes in the cell a datum of its row's block: type, material, cost or quantity."
+        ),
+        "table:data_name": tr("The name of the row's block."),
+        "table:data_code": tr("The code of the row's block."),
+        "table:data_type": tr("What the row's block is."),
+        "table:data_category": tr("The category of the row's block."),
+        "table:data_subcategory": tr("The subcategory of the row's block."),
+        "table:data_model": tr("The model of the row's block."),
+        "table:data_material": tr("The material of the row's block."),
+        "table:data_supplier": tr("The supplier of the row's block."),
+        "table:data_cost": tr("The cost of the row's block."),
+        "table:data_quantity": tr("How many of the row's block the drawing has."),
+        "table:configure": tr(
+            "The fields, rows and pictures of this table made from the drawing's blocks."
+        ),
         "table:top": tr("Moves the text to the top of the cells."),
         "table:middle": tr("Centers the text between the top and the bottom of the cells."),
         "table:bottom": tr("Moves the text to the bottom of the cells."),

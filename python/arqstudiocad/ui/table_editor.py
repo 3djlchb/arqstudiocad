@@ -477,7 +477,7 @@ class TableCells:
         self.finish()
         rows, columns = len(grid.rows) - 1, len(grid.columns) - 1
         top, left, bottom, right = box
-        self._cell = self._first(min(top, rows - 1), min(left, columns - 1))
+        self._cell = self.first(min(top, rows - 1), min(left, columns - 1))
         self._other = (min(bottom, rows - 1), min(right, columns - 1))
         self._whole = self._tab_from = None
         self._said()
@@ -495,7 +495,7 @@ class TableCells:
         entered = self.table is None
         self.table, self._grid = table, grid
         self._formulas = None
-        self._cell = self._other = self._first(row, column)
+        self._cell = self._other = self.first(row, column)
         self._whole = self._tab_from = None
         if entered:
             self.entered()
@@ -533,12 +533,12 @@ class TableCells:
         if self.writing and (self._cell[0] >= rows or self._cell[1] >= columns):
             self._close()
         self._grid, self._formulas = grid, None
-        self._cell = self._first(min(self._cell[0], rows - 1), min(self._cell[1], columns - 1))
+        self._cell = self.first(min(self._cell[0], rows - 1), min(self._cell[1], columns - 1))
         self._other = (min(self._other[0], rows - 1), min(self._other[1], columns - 1))
         self.place()
         self._said()
 
-    def _first(self, row: int, column: int) -> Cell:
+    def first(self, row: int, column: int) -> Cell:
         """The cell that speaks for the one at ``row`` and ``column``."""
         assert self._grid is not None
         for top, left, bottom, right in self._grid.merged:
@@ -984,7 +984,7 @@ class TableCells:
             other = self._other = (row, column)
             if self.cells != before:
                 break  # not only across a merged cell, all of it selected
-        self._show(self._first(*self._other))
+        self._show(self.first(*self._other))
         self._said()
 
     def _go(self, how: str | Cell) -> None:
@@ -1000,13 +1000,13 @@ class TableCells:
         tab_from = self._tab_from
         if how == "enter":
             back = column if tab_from is None else tab_from
-            to = self._first(bottom + 1, back) if bottom + 1 < rows else (row, column)
+            to = self.first(bottom + 1, back) if bottom + 1 < rows else (row, column)
             tab_from = None
         elif how == "tab":
             tab_from = column if tab_from is None else tab_from
             to = (top, right + 1) if right + 1 < columns else (top + 1, 0)
             # Over what is merged from a row above, already passed.
-            while to[0] < rows and self._first(*to) != to:
+            while to[0] < rows and self.first(*to) != to:
                 to = (to[0], to[1] + 1) if to[1] + 1 < columns else (to[0] + 1, 0)
             if to[0] >= rows:
                 if not self._add_row():
@@ -1014,7 +1014,7 @@ class TableCells:
                 to = (rows, 0)
         elif how == "backtab":
             to = (top, left - 1) if left > 0 else (top - 1, columns - 1)
-            while to[0] >= 0 and self._first(*to) != to:
+            while to[0] >= 0 and self.first(*to) != to:
                 to = (to[0], to[1] - 1) if to[1] > 0 else (to[0] - 1, columns - 1)
             if to[0] < 0:
                 to = (row, column)
@@ -1025,7 +1025,7 @@ class TableCells:
             next_row = bottom + 1 if down > 0 else top + down
             next_column = right + 1 if across > 0 else left + across
             inside = 0 <= next_row < rows and 0 <= next_column < columns
-            to = self._first(next_row, next_column) if inside else (row, column)
+            to = self.first(next_row, next_column) if inside else (row, column)
         self._cell = self._other = to
         self._tab_from, self._whole = tab_from, None
         self._show(to)
@@ -1045,7 +1045,7 @@ class TableCells:
             cell = self._document.table_cell(self.table, row, column)
             if cell.hold is not None:
                 held = held or cell.hold
-            elif cell.text:
+            elif cell.text or cell.block is not None:
                 texts.append((row, column, ""))
         if texts:
             self.write(self.table, texts, False)
@@ -1084,6 +1084,19 @@ class TableCells:
             return self._document.table_cell(self.table, *self._cell)
         except CadError:
             return None
+
+    def block_beside(self, row: int, column: int) -> Cell | None:
+        """The nearest cell of that row, other than that of ``column``, that
+        draws a block; None when none does."""
+        grid = self._grid
+        if self.table is None or grid is None:
+            return None
+        own = self.first(row, column)
+        for each in sorted(range(len(grid.columns) - 1), key=lambda at: abs(at - column)):
+            cell = self.first(row, each)
+            if cell != own and self._document.table_cell(self.table, *cell).block is not None:
+                return cell
+        return None
 
     def those(self) -> Iterator[CadTableCell]:
         """What each of the cells selected says, and how."""

@@ -465,6 +465,7 @@ impl Document {
             }
         }
         self.rename_in_block_tables(&block, new_name);
+        self.rename_in_formulas(&block, new_name);
         Ok(block)
     }
 
