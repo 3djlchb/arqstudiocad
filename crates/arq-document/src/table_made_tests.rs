@@ -702,6 +702,7 @@ fn full() -> TableExtras {
         look: DesignOptions::default(),
         number: Some("No.".into()),
         total: Some("Total".into()),
+        sheet: None,
     }
 }
 

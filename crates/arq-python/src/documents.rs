@@ -21,7 +21,7 @@ use arq_core::{
     CellFormat, CellFunction, CellList, CellLocks, CellSide, ClashChoice, Currencies, DocumentId,
     EntityId, Fitting, KnownBlock, LayerId, LinetypeComplexContent, LinetypeComplexDefinition,
     LinetypeDefinition, LinetypeRotationMode, MatchSettings, MergeHow, Money, Over, Subtotals,
-    TableEdit, TableSample, TableSpec, TableWindow, TrackCurve, ValueChange,
+    TableEdit, TableExtras, TableSample, TableSpec, TableWindow, TrackCurve, ValueChange,
 };
 use arq_geometry::{Geometry2, Line, SelectionPolygon, Tolerance, selection_polygons};
 use pyo3::exceptions::{PyTypeError, PyValueError};
@@ -39,7 +39,7 @@ use crate::hatching::{
 use crate::info::{
     CadBlockData, CadBlockInfo, CadCellClip, CadCellSums, CadCellsLook, CadCurrency, CadDimension,
     CadEntityInfo, CadLayerInfo, CadNumberFormat, CadSolidMeasures, CadTableCell, CadTableGrid,
-    CadValueList,
+    CadTableSheet, CadValueList,
 };
 use crate::table_styles;
 use crate::text_styles::CadTextStyle;
@@ -3379,6 +3379,29 @@ impl CadDocument {
     /// How wide TABLE's columns start: 63.5 in a metric drawing, else 2.5.
     fn table_column_width(&self) -> PyResult<f64> {
         self.read(|cad| cad.document().table_column_width())
+    }
+
+    /// How wide on average the columns of a table made with `sheet` are, for
+    /// as many characters to fit as in the sheet's.
+    #[pyo3(signature = (sheet, style = None))]
+    fn table_sheet_width(&self, sheet: CadTableSheet, style: Option<String>) -> PyResult<f64> {
+        let spec = TableSpec {
+            insertion: arq_geometry::Point2::new(0.0, 0.0).py()?,
+            columns: 1,
+            column_width: 1.0,
+            data_rows: 1,
+            row_lines: 1,
+            style,
+            texts: Vec::new(),
+            row_kinds: None,
+            extras: TableExtras {
+                sheet: Some(sheet.0),
+                ..TableExtras::default()
+            },
+        };
+        self.read(|cad| cad.document().table_sheet_width(&spec))?
+            .map_err(CadError::from)
+            .py()
     }
 
     /// The table that fills the window between two corners (TABLE's Specify

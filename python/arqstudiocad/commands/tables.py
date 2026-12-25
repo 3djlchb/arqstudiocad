@@ -50,6 +50,8 @@ BLOCKS = "TABLE_BLOCKS"
 #: Which parts of its design the last table showed, and whether it had
 #: numbered rows and a total.
 LOOK = "TABLE_LOOK"
+#: Where the last file a table was made from is.
+FOLDER = "TABLE_FOLDER"
 
 
 def table(ctx: CommandContext) -> CommandScript:
@@ -86,6 +88,7 @@ def table(ctx: CommandContext) -> CommandScript:
             look=look,
             number=number,
             total=total,
+            folder=remembered.get(FOLDER, ""),
         ),
         partial(ctx.session.report, document),
     )
@@ -98,7 +101,10 @@ def table(ctx: CommandContext) -> CommandScript:
         ctx.session.edit(document, partial(_use_design, state=state))
         state = replace(state, style=document.current_table_style(), design=None)
     shape = state.shape()
-    _remember(ctx, document, shape)
+    if state.file is None:
+        _remember(ctx, document, shape)
+    else:
+        remembered[FOLDER] = str(state.file.path.parent)
     if state.style != document.current_table_style():
         # As -TABLE's Style option.
         ctx.session.edit(document, partial(_make_current, name=state.style))
@@ -112,7 +118,8 @@ def table(ctx: CommandContext) -> CommandScript:
             tr("Specify insertion point"), drag=Drag("table", band=False, table=shape)
         )
         made = yield from _sized(ctx, document, at, lambda: _made(document, shape, at))
-        _write_title(ctx, document, made)
+        if state.file is None:
+            _write_title(ctx, document, made)
 
 
 def _sized(
@@ -266,7 +273,8 @@ def _add(ctx: CommandContext, document: CadDocument, shape: TableShape, at: Poin
     """The table ``shape`` says ``at`` a point, its title open for writing."""
     made, changes = _made(document, shape, at)
     ctx.session.report(document, changes)
-    _write_title(ctx, document, made)
+    if shape.extras is None or shape.extras["sheet"] is None:
+        _write_title(ctx, document, made)
 
 
 def _made(document: CadDocument, shape: TableShape, at: Point) -> tuple[int, CadChangeSet]:

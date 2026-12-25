@@ -8,13 +8,13 @@ semicolons, commas or tabs, in UTF-8 or as older spreadsheets write it.
 Excel needs openpyxl, imported only here and only when used."""
 
 import csv
-import io
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from arqstudiocad.budget_export import ExcelUnavailableError
 from arqstudiocad.core import CadListValue, CadValueList
+from arqstudiocad.csv_files import read_csv
 from arqstudiocad.i18n import tr
 from arqstudiocad.value_lists import MAX_TEXT, folded
 
@@ -62,7 +62,7 @@ def read_values(path: Path) -> Imported:
     ValueError for another or one that is not what it says, or without
     values, ExcelUnavailableError without openpyxl, and OSError when it
     cannot be read."""
-    read = _read_csv(path) if _kind(path) == ".csv" else _read_excel(path)
+    read = read_csv(path)[0] if _kind(path) == ".csv" else _read_excel(path)
     cells = [[*map(_cell, row), "", "", "", ""][:4] for row in read]
     rows = [row for row in cells if any(row)]
     above = ""
@@ -107,21 +107,6 @@ def _cell(value: object) -> str:
         value = int(value)
     line = " ".join(str(value).split())
     return "".join(each for each in line if each.isprintable())[:MAX_TEXT].strip()
-
-
-def _read_csv(path: Path) -> list[list[str]]:
-    raw = path.read_bytes()
-    try:
-        text = raw.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        # As Excel writes "CSV" in Western Europe and America.
-        text = raw.decode("cp1252", errors="replace")
-    first = text.split("\n", 1)[0]
-    delimiter = max(";,\t", key=first.count)
-    try:
-        return list(csv.reader(io.StringIO(text, newline=""), delimiter=delimiter))
-    except csv.Error as error:
-        raise ValueError(str(error)) from error
 
 
 def _read_excel(path: Path) -> Iterable[Sequence[object]]:

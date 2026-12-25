@@ -140,8 +140,8 @@ tables:
 - **TABLE** (`TABLA`), alias `TB`, opens AutoCAD's Insert Table dialog:
   - the table style, with a button to the style manager once it exists
     (D6);
-  - insert options: an empty table, one from the drawing's blocks (D9), or
-    one from a file once D8 is made;
+  - insert options: an empty table, one from a file (D8), or one from the
+    drawing's blocks (D9);
   - a preview of the table as it will be (the maintainer's choice,
     2026-12-23; AutoCAD's shows only the style): its columns, their width,
     its rows and their height, in proportion, with its size below. It
@@ -939,6 +939,43 @@ With them come texts in quotes, `&`, comparisons and percentages.
   from outside: limits on its size, rows and columns are set, and nothing
   in it is run.
 
+**Settled in delivery 8a,** a table from a file:
+
+- **Where it is.** Insert Table asks for the file the first time "From Excel
+  or CSV…" is chosen. The approved mockup shows the file's name under it. A
+  button for another file, the sheet and its cells (`B2:F20`, or all of them
+  when empty) are added to it. The dialog starts with the sheet Excel shows
+  first.
+- **What it takes.** The rows and the columns that say something, with the
+  cells merged; the hidden ones stay out. In a sheet the numbers keep all
+  their figures, and show their decimals, thousands, unit, currency or
+  percentage as Excel's format says. With no format, or one a table does not
+  have, as fractions and exponents, they have about ten figures, as Excel
+  shows them. Dates come as texts, day first.
+- **Texts stay texts.** One that begins with `=` makes no formula, and a code
+  such as `001` is no number, whatever the table style.
+- **CSV** is read with semicolons, commas or tabs, in UTF-8, UTF-16 or
+  Windows-1252. With semicolons, a comma in a number is of its decimals.
+- **Its columns** are as wide as the sheet's, in proportion: as many
+  characters fit in them, and no number is cut. The dialog gives the average
+  width, which can be changed. Those of a CSV file are as wide as their
+  texts, up to 50 characters.
+- **Its rows.** A first row with only one text is the title and the next one
+  the header; if not, the first is the header. The dialog's cell styles
+  change that. The rows can be numbered. A total adds up the columns that
+  have numbers, in the format of their first one.
+- **In a window,** the columns' width and the rows' height are fitted to it.
+- **No cell opens for writing** after it is placed. The next table starts
+  empty, with the sizes it had, and the dialog remembers only the folder.
+- **Limits:** 20 MB a file, 60 MB once an Excel one is opened, 2,000,000
+  merged cells, and those of a table, 256 columns and 100,000 cells.
+- `-TABLE` does not ask for a file.
+- **Cost,** on the development machine: a sheet of 100,000 cells is read in
+  1 second and its table made in 0.9. One of 1,950 cells is shown in 5 ms and
+  made in 10. The dialog and the other tables take the same as before.
+- Still to be checked in ProgeCAD and AutoCAD, and measured on the reference
+  machine.
+
 ### D9 — Tables made from the drawing's blocks
 
 The maintainer asked for it on 2026-12-23, for budgets and for the symbol
@@ -1174,7 +1211,8 @@ proposed here.
 7. **Formulas** (D7): 7a, the evaluator, the formulas AutoCAD understands
    and AutoSum; 7b, the total row and Subtotals; 7c, the function library, in
    three: 7c1, its functions; 7c2, its window; 7c3, those of blocks.
-8. **Excel and CSV** (D8).
+8. **Excel and CSV** (D8), in two: 8a, a table from a file; 8b,
+   `TABLEEXPORT`.
 9. **The budget as a table** (D9): now 4b and 4c.
 10. **Blocks in cells** (D10): now 4b, 4c and 7c.
 11. **Conditional formatting** (D13). It needs the evaluator (7a), and can

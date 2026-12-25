@@ -88,7 +88,8 @@ class TablePreview(QWidget):
         self.update()
 
     def show_blocks(self, sample: BlockSample) -> None:
-        """Draws ``sample``, a table made from the blocks."""
+        """Draws ``sample``, a table made from the blocks or from a file, as
+        wide as there is room."""
         self.sample, self.pictures, self._blocks = sample[:4], sample[4], True
         self.turns, self.linetypes = [], []
         self.update()

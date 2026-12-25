@@ -887,6 +887,7 @@ fn a_new_table_is_made_in_a_design_with_its_parts() {
         },
         number: None,
         total: Some("Total".into()),
+        sheet: None,
     };
     let spec = TableSpec {
         insertion: Point2::new(0.0, 0.0).unwrap(),

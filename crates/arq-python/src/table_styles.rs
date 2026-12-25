@@ -10,7 +10,7 @@ use arq_core::{
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
-use crate::info::CadNumberFormat;
+use crate::info::{CadNumberFormat, CadTableSheet};
 use crate::values::CadColor;
 
 /// A border of a cell style.
@@ -181,6 +181,7 @@ pub struct Extras {
     look: LookOptions,
     number: Option<String>,
     total: Option<String>,
+    sheet: Option<CadTableSheet>,
 }
 
 impl From<Extras> for TableExtras {
@@ -189,6 +190,7 @@ impl From<Extras> for TableExtras {
             look: extras.look.into(),
             number: extras.number,
             total: extras.total,
+            sheet: extras.sheet.map(|sheet| sheet.0),
         }
     }
 }

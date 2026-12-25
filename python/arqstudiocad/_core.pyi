@@ -99,6 +99,7 @@ __all__ = [
     "CadSpline",
     "CadTableCell",
     "CadTableGrid",
+    "CadTableSheet",
     "CadText",
     "CadTextList",
     "CadTextStyle",
@@ -220,6 +221,7 @@ class _TableExtras(TypedDict):
     look: _TableLookOptions
     number: str | None
     total: str | None
+    sheet: CadTableSheet | None
 
 type _DesignThumb = tuple[list[tuple[CadColor | None, CadColor, CadColor | None]], CadColor | None]
 
@@ -1247,6 +1249,7 @@ class CadDocument:
         extras: _TableExtras | None = None,
     ) -> tuple[int, CadChangeSet]: ...
     def table_column_width(self) -> float: ...
+    def table_sheet_width(self, sheet: CadTableSheet, style: str | None = None) -> float: ...
     def table_in_window(
         self,
         first: _PointLike,
@@ -1830,6 +1833,18 @@ class CadNumberFormat:
     def after(self) -> str: ...
     def __eq__(self, value: object, /) -> bool: ...
     __hash__: ClassVar[None]  # type: ignore[assignment]
+
+@final
+class CadTableSheet:
+    def __new__(
+        cls,
+        rows: Sequence[Sequence[tuple[str, bool, CadNumberFormat | None]]],
+        merged: Sequence[tuple[int, int, int, int]],
+        widths: Sequence[float],
+    ) -> CadTableSheet: ...
+    @property
+    def size(self) -> tuple[int, int]: ...
+    def labels(self, row_kinds: _RowKinds) -> int: ...
 
 @final
 class CadBlockTable:
