@@ -17,6 +17,8 @@ type _LinetypeDefinition = tuple[str, str, list[float], list[_LinetypeComplex]]
 type _PatternLine = tuple[float, tuple[float, float], float, float, list[float]]
 type _Pattern = tuple[str, str, list[str], list[_PatternLine]]
 type _Segment = tuple[tuple[float, float], tuple[float, float]]
+type _HatchIslands = Literal["normal", "outer", "ignore"]
+type _HatchLoop = Literal["outer", "island", "deeper", "text"]
 
 def set_writer(name: str, version: str) -> None: ...
 def text_strokes(text: str) -> list[tuple[tuple[float, float], tuple[float, float]]]: ...
@@ -25,6 +27,7 @@ def pattern_file_text(patterns: Sequence[_Pattern]) -> str: ...
 def tiled_pattern_line(
     start: tuple[float, float], end: tuple[float, float], width: float, height: float
 ) -> tuple[_PatternLine, float]: ...
+def distinct_hatch_areas(areas: Sequence[CadHatchArea]) -> list[CadHatchArea]: ...
 def pattern_strokes(
     lines: Sequence[_PatternLine],
     loops: Sequence[Sequence[tuple[float, float, float]]],
@@ -46,6 +49,7 @@ def bench_gpu_shading(
 __all__ = [
     "CadApplication",
     "CadArc",
+    "CadAreaFinder",
     "CadBlockData",
     "CadBlockInfo",
     "CadBlockTable",
@@ -65,6 +69,7 @@ __all__ = [
     "CadGridSnap",
     "CadGrip",
     "CadGroup",
+    "CadHatchArea",
     "CadIoError",
     "CadLayerInfo",
     "CadLine",
@@ -94,6 +99,7 @@ __all__ = [
     "UnsupportedFormatError",
     "__version__",
     "bench_gpu_shading",
+    "distinct_hatch_areas",
     "list_gpu_adapters",
     "parse_pattern_file",
     "pattern_file_text",
@@ -173,6 +179,21 @@ class LossyConversionError(CadIoError):
 class UnsupportedFormatError(CadError): ...
 
 # Values (ADR 0012, D4.1, D4.2)
+
+@final
+class CadHatchArea:
+    @property
+    def size(self) -> float: ...
+    @property
+    def islands(self) -> int: ...
+    @property
+    def bounds(self) -> _Segment: ...
+    @property
+    def loops(self) -> list[tuple[_HatchLoop, list[tuple[float, float, float]]]]: ...
+
+@final
+class CadAreaFinder:
+    def at(self, point: _PointLike) -> CadHatchArea | None: ...
 
 @final
 class CadColor:
@@ -580,6 +601,30 @@ class CadDocument:
     def make_object_boundaries(
         self, entity_ids: _Ids, regions: bool
     ) -> tuple[list[int], list[int], CadChangeSet]: ...
+    def hatch_area_finder(
+        self, entity_ids: _Ids, islands: _HatchIslands, texts: bool, gap: float
+    ) -> CadAreaFinder: ...
+    def hatch_areas_of(
+        self, entity_ids: _Ids, islands: _HatchIslands, texts: bool, gap: float
+    ) -> tuple[list[CadHatchArea], list[int]]: ...
+    def add_hatches(
+        self,
+        areas: Sequence[CadHatchArea],
+        *,
+        pattern: _Pattern | None = None,
+        spacing: float | None = None,
+        double: bool = False,
+        gradient: tuple[str, CadColor, CadColor, bool] | None = None,
+        angle: float = 0.0,
+        scale: float = 1.0,
+        islands: _HatchIslands = "normal",
+        origin: _PointLike | None = None,
+        background: tuple[CadColor, int | None] | None = None,
+        color: CadColor | None = None,
+        layer: str | None = None,
+        transparency: int | None = None,
+        separate: bool = False,
+    ) -> tuple[list[int], CadChangeSet]: ...
     def add_point(self, at: tuple[float, float, float]) -> tuple[int, CadChangeSet]: ...
     def divide(
         self, entity_id: int, count: int, block: str | None = None, align: bool = True

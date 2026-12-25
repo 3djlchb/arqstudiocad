@@ -31,6 +31,17 @@ pub struct Boundary {
     pub islands: Vec<Vec<Run>>,
 }
 
+/// Which of the outlines inside a loop are its islands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Nested {
+    /// None is looked for.
+    None,
+    /// Those directly inside it.
+    Direct,
+    /// Those too, and what is inside them, however deep.
+    All,
+}
+
 /// The loop around `point` that `objects` make, each a chain of runs, split
 /// where they cross or touch; with `islands`, the outlines of what lies
 /// inside it too. `None` when no loop goes round the point.
@@ -40,40 +51,72 @@ pub fn boundary_around(
     islands: bool,
     tol: Tolerance,
 ) -> Option<Boundary> {
-    let plane = Plane::of(objects, tol);
-    let faces = plane.faces();
-    // The smallest bounded face the point is in.
-    let inside = |f: &Face| f.area > 0.0 && f.holds(point, tol);
-    let chosen = faces
-        .iter()
-        .filter(|f| inside(f))
-        .min_by(|a, b| a.area.total_cmp(&b.area))?;
-    let mut found = Vec::new();
-    if islands {
-        // Each group's outline, its one clockwise face, when the chosen
-        // face is the smallest face of the other groups around it. The
-        // chosen face's own group never is: only other groups count.
-        for (k, outline) in faces.iter().enumerate() {
-            let at = outline.runs[0].start();
-            // Only an outline the chosen face holds can have it around:
-            // the others are left before the faces are searched.
-            if outline.area >= 0.0 || outline.group == chosen.group || !chosen.holds(at, tol) {
-                continue;
-            }
-            let around = faces
-                .iter()
-                .filter(|f| f.area > 0.0 && f.group != outline.group && f.holds(at, tol))
-                .min_by(|a, b| a.area.total_cmp(&b.area));
-            if around.is_some_and(|f| std::ptr::eq(f, chosen)) {
-                found.push(tidy(faces[k].runs.clone(), tol));
-            }
+    let nested = if islands {
+        Nested::Direct
+    } else {
+        Nested::None
+    };
+    BoundaryFinder::new(objects, 0.0, tol).around(point, nested)
+}
+
+/// The faces some objects bound, worked out once to look for the loop
+/// around any number of points: under the cursor as it moves, for one.
+pub struct BoundaryFinder {
+    faces: Vec<Face>,
+    tol: Tolerance,
+}
+
+impl BoundaryFinder {
+    /// The faces `objects` bound, each a chain of runs, split where they
+    /// cross or touch. An end that touches nothing is joined to the nearest
+    /// end, or else to the nearest point of another object, when it is
+    /// `gap` away at most; 0 joins none.
+    pub fn new(objects: &[Vec<Run>], gap: f64, tol: Tolerance) -> Self {
+        Self {
+            faces: Plane::of(objects, gap, tol).faces(),
+            tol,
         }
     }
-    Some(Boundary {
-        outer: tidy(chosen.runs.clone(), tol),
-        area: chosen.area,
-        islands: found,
-    })
+
+    /// The smallest loop around `point`, and its islands; `None` when no
+    /// loop goes round it.
+    pub fn around(&self, point: Point2, nested: Nested) -> Option<Boundary> {
+        let (faces, tol) = (&self.faces, self.tol);
+        // The smallest bounded face the point is in.
+        let chosen = faces
+            .iter()
+            .filter(|f| f.area > 0.0 && f.holds(point, tol))
+            .min_by(|a, b| a.area.total_cmp(&b.area))?;
+        let mut islands = Vec::new();
+        if nested != Nested::None {
+            // Each group's outline, its one clockwise face, when the chosen
+            // face is the smallest face of the other groups around it. The
+            // chosen face's own group never is: only other groups count.
+            for outline in faces {
+                let at = outline.runs[0].start();
+                // Only an outline the chosen face holds can have it around:
+                // the others are left before the faces are searched.
+                if outline.area >= 0.0 || outline.group == chosen.group || !chosen.holds(at, tol) {
+                    continue;
+                }
+                let direct = || {
+                    faces
+                        .iter()
+                        .filter(|f| f.area > 0.0 && f.group != outline.group && f.holds(at, tol))
+                        .min_by(|a, b| a.area.total_cmp(&b.area))
+                        .is_some_and(|f| std::ptr::eq(f, chosen))
+                };
+                if nested == Nested::All || direct() {
+                    islands.push(tidy(outline.runs.clone(), tol));
+                }
+            }
+        }
+        Some(Boundary {
+            outer: tidy(chosen.runs.clone(), tol),
+            area: chosen.area,
+            islands,
+        })
+    }
 }
 
 /// A face of the plane the pieces bound: its runs, counterclockwise round a
@@ -146,8 +189,8 @@ struct Plane {
 }
 
 impl Plane {
-    fn of(objects: &[Vec<Run>], tol: Tolerance) -> Self {
-        let runs: Vec<Run> = objects
+    fn of(objects: &[Vec<Run>], gap: f64, tol: Tolerance) -> Self {
+        let mut runs: Vec<Run> = objects
             .iter()
             .flatten()
             .filter(|r| matches!(r.curve, Geometry2::Line(_) | Geometry2::Arc(_)))
@@ -156,6 +199,9 @@ impl Plane {
                 backward: false,
             })
             .collect();
+        if gap > tol.linear() {
+            runs.extend(bridges(&runs, gap, tol));
+        }
         let pieces = dedupe(split(&runs, tol), tol);
         // Joints, and the pieces between them.
         let mut joints: Vec<Point2> = Vec::new();
@@ -298,6 +344,77 @@ impl Plane {
     }
 }
 
+/// The segments that close the gaps of `runs`: one from each end that
+/// touches no other run, to the nearest end of another that does not
+/// either, or else to the nearest point of another, `gap` away at most.
+fn bridges(runs: &[Run], gap: f64, tol: Tolerance) -> Vec<Run> {
+    let boxes: Vec<Bounds2> = runs.iter().map(|r| r.curve.bounds()).collect();
+    let near = |k: usize, p: Point2, by: f64| {
+        boxes[k]
+            .expanded(by)
+            .is_ok_and(|b| b.contains_point(p, tol))
+    };
+    // Most ends meet another end: those are found by their place from left
+    // to right, before looking at every run.
+    let mut ends: Vec<(Point2, usize)> = runs
+        .iter()
+        .enumerate()
+        .flat_map(|(k, run)| [(run.start(), k), (run.end(), k)])
+        .collect();
+    ends.sort_by(|a, b| a.0.x().total_cmp(&b.0.x()));
+    let meets_end = |k: usize, p: Point2| {
+        let from = ends.partition_point(|(q, _)| q.x() < p.x() - tol.linear());
+        ends[from..]
+            .iter()
+            .take_while(|(q, _)| q.x() <= p.x() + tol.linear())
+            .any(|&(q, n)| n != k && q.approx_eq(p, tol))
+    };
+    let mut loose: Vec<(usize, Point2)> = Vec::new();
+    for (k, run) in runs.iter().enumerate() {
+        for (p, other) in [(run.start(), run.end()), (run.end(), run.start())] {
+            let touches = p.approx_eq(other, tol)
+                || meets_end(k, p)
+                || (0..runs.len()).any(|n| {
+                    n != k
+                        && near(n, p, tol.linear())
+                        && runs[n].curve.closest_point(p).approx_eq(p, tol)
+                });
+            if !touches {
+                loose.push((k, p));
+            }
+        }
+    }
+    let closest = |points: &mut dyn Iterator<Item = Point2>, p: Point2| {
+        points
+            .map(|q| (p.distance_to(q), q))
+            .filter(|&(d, _)| d > tol.linear() && d <= gap)
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, q)| q)
+    };
+    let mut out = Vec::new();
+    for (at, &(k, p)) in loose.iter().enumerate() {
+        let mut ends = loose
+            .iter()
+            .enumerate()
+            // A segment's own other end closes nothing; an arc's does.
+            .filter(|&(n, &(own, _))| {
+                n != at && (own != k || !matches!(runs[k].curve, Geometry2::Line(_)))
+            })
+            .map(|(_, &(_, q))| q);
+        let mut sides = (0..runs.len())
+            .filter(|&n| n != k && near(n, p, gap))
+            .map(|n| runs[n].curve.closest_point(p));
+        let to = closest(&mut ends, p).or_else(|| closest(&mut sides, p));
+        if let Some(line) = to.and_then(|q| Line::new(p, q).ok()) {
+            out.push(Run {
+                curve: Geometry2::Line(line),
+                backward: false,
+            });
+        }
+    }
+    out
+}
+
 /// The runs split where they cross, touch or overlap one another.
 fn split(runs: &[Run], tol: Tolerance) -> Vec<Run> {
     let bounds: Vec<Option<Bounds2>> = runs
@@ -305,12 +422,20 @@ fn split(runs: &[Run], tol: Tolerance) -> Vec<Run> {
         .map(|r| r.curve.bounds().expanded(tol.linear()).ok())
         .collect();
     let mut cuts: Vec<Vec<Point2>> = vec![Vec::new(); runs.len()];
-    for i in 0..runs.len() {
-        for j in i + 1..runs.len() {
-            if let (Some(a), Some(b)) = (bounds[i], bounds[j])
-                && !a.intersects(b, tol)
-            {
-                continue;
+    // From left to right: once one starts past the end of another, so do
+    // those after it. One whose box has no size to it is met with them all.
+    let left = |k: usize| bounds[k].map_or(f64::NEG_INFINITY, |b| b.min().x());
+    let mut order: Vec<usize> = (0..runs.len()).collect();
+    order.sort_by(|&a, &b| left(a).total_cmp(&left(b)));
+    for (n, &i) in order.iter().enumerate() {
+        for &j in &order[n + 1..] {
+            if let (Some(a), Some(b)) = (bounds[i], bounds[j]) {
+                if b.min().x() > a.max().x() + tol.linear() {
+                    break;
+                }
+                if !a.intersects(b, tol) {
+                    continue;
+                }
             }
             let meet = intersect(&runs[i].curve, &runs[j].curve, tol);
             let mut at: Vec<Point2> = meet.points().to_vec();

@@ -5,6 +5,8 @@ import subprocess
 import sys
 
 LATER = (
+    "arqstudiocad.commands.hatch",
+    "arqstudiocad.hatch_settings",
     "arqstudiocad.ui.custom_lists_page",
     "arqstudiocad.ui.drafting_settings_dialog",
     "arqstudiocad.ui.hatch_patterns_dialog",

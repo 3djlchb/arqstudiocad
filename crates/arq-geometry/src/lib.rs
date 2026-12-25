@@ -124,7 +124,7 @@ mod vector3;
 
 pub use arc::Arc;
 pub use band::{BandVertex, band};
-pub use boundary::{Boundary, boundary_around};
+pub use boundary::{Boundary, BoundaryFinder, Nested, boundary_around};
 pub use bounds::Bounds2;
 pub use bounds3::Bounds3;
 pub use centroid::polyline_centroid;

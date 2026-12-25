@@ -67,6 +67,12 @@ The user's own colors are a third book, when the hatch manager saves them.
   AutoCAD does. The plotting milestone builds this on what D4 keeps, and
   its preview shows it.
 
+## Left for later
+
+- **Commercial color books** (maintainer, 2026-12-24): how Scribus and other
+  free programs offer PANTONE and the like, under which licence, and whether
+  the user could bring in a book of their own. A study first, then a choice.
+
 ## Consequences
 
 - The dialog is less than half as large, and shows first what is most often

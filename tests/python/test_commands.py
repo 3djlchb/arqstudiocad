@@ -58,6 +58,7 @@ from arqstudiocad.events import (
     Event,
     EventBus,
 )
+from arqstudiocad.hatch_patterns import HatchPattern
 from arqstudiocad.pattern_drafts import PatternDraft
 from arqstudiocad.session import Session
 from arqstudiocad.tables import TableDialogState
@@ -306,7 +307,12 @@ class FakeUi:
         self.asked.append("dimension styles")
         return True
 
-    def show_hatch_patterns(self, draft: PatternDraft | None = None) -> PatternDraft | bool:
+    def own_hatch_patterns(self) -> list[HatchPattern]:
+        return []
+
+    def show_hatch_patterns(
+        self, draft: PatternDraft | None = None
+    ) -> PatternDraft | HatchPattern | bool:
         self.asked.append("hatch patterns")
         return True
 

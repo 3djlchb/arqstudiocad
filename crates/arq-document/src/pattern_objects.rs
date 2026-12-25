@@ -108,7 +108,7 @@ impl Document {
 }
 
 /// `curve` as chords, a whole turn in `pieces`.
-fn chords_of(curve: &Geometry2, pieces: usize) -> Vec<Chord> {
+pub(crate) fn chords_of(curve: &Geometry2, pieces: usize) -> Vec<Chord> {
     let count = match curve {
         Geometry2::Line(line) => return vec![Chord::straight(line.start(), line.end())],
         Geometry2::Circle(_) => pieces,

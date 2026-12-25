@@ -220,3 +220,80 @@ fn islands_are_found_among_many_rooms() {
         "clockwise"
     );
 }
+
+fn square(c: (f64, f64), half: f64) -> Vec<Run> {
+    let (x, y) = c;
+    polygon(&[
+        (x - half, y - half),
+        (x + half, y - half),
+        (x + half, y + half),
+        (x - half, y + half),
+    ])
+}
+
+#[test]
+fn islands_are_found_however_deep_when_asked_for() {
+    // Four squares one inside another, and a fifth beside the third.
+    let mut objects: Vec<_> = [10.0, 8.0, 6.0, 1.0]
+        .map(|half| square((0.0, 0.0), half))
+        .into();
+    objects.push(circle((4.0, 0.0), 1.0));
+    let finder = BoundaryFinder::new(&objects, 0.0, tol());
+    let areas = |nested| {
+        let found = finder.around(p(9.0, 0.0), nested).unwrap();
+        assert!((found.area - 400.0).abs() < 1e-9);
+        let mut areas: Vec<f64> = found.islands.iter().map(|i| area(i).abs()).collect();
+        areas.sort_by(f64::total_cmp);
+        areas
+    };
+    assert_eq!(areas(Nested::None), [] as [f64; 0]);
+    let direct = areas(Nested::Direct);
+    assert!(direct.len() == 1 && (direct[0] - 256.0).abs() < 1e-9);
+    let all = areas(Nested::All);
+    for (found, wanted) in all.iter().zip([PI, 4.0, 144.0, 256.0]) {
+        assert!((found - wanted).abs() < 1e-9, "{all:?}");
+    }
+    assert_eq!(all.len(), 4);
+    // The same finder answers for any other point.
+    let inner = finder.around(p(0.0, 0.0), Nested::All).unwrap();
+    assert!((inner.area - 4.0).abs() < 1e-9 && inner.islands.is_empty());
+}
+
+#[test]
+fn gaps_are_closed_up_to_the_one_allowed() {
+    // A square whose sides miss one another by 0.3 at a corner, and whose
+    // right side stops 0.2 short of the top, in the middle of it.
+    let objects = vec![
+        line((0.0, 0.0), (4.0, 0.0)),
+        line((4.0, 0.0), (4.0, 3.8)),
+        line((6.0, 4.0), (0.3, 4.0)),
+        line((0.0, 4.0), (0.0, 0.0)),
+    ];
+    let find = |gap| BoundaryFinder::new(&objects, gap, tol()).around(p(2.0, 2.0), Nested::All);
+    assert!(find(0.0).is_none() && find(0.25).is_none());
+    let found = find(0.3).unwrap();
+    assert!(closes(&found.outer));
+    assert!((area(&found.outer) - 16.0).abs() < 1e-9);
+}
+
+#[test]
+fn a_gap_is_closed_to_the_nearest_end_and_not_past_it() {
+    // An arc of nearly a whole turn, closed on itself; and a segment that
+    // crosses the area with both ends loose, which divides nothing.
+    let open = Arc::new(p(0.0, 0.0), 5.0, 0.01, 2.0 * PI - 0.01).unwrap();
+    let objects = vec![
+        vec![Run {
+            curve: Geometry2::Arc(open),
+            backward: false,
+        }],
+        line((-1.0, 0.0), (1.0, 0.0)),
+    ];
+    let finder = BoundaryFinder::new(&objects, 0.2, tol());
+    let found = finder.around(p(0.0, 2.0), Nested::All).unwrap();
+    assert!((area(&found.outer) - 25.0 * PI).abs() < 1e-3);
+    assert!(found.islands.is_empty());
+    // Without a gap to allow, what touches already is left as it is.
+    let closed = vec![square((0.0, 0.0), 2.0), line((2.1, 0.0), (5.0, 0.0))];
+    let finder = BoundaryFinder::new(&closed, 0.5, tol());
+    assert!((finder.around(p(0.0, 0.0), Nested::All).unwrap().area - 16.0).abs() < 1e-9);
+}
