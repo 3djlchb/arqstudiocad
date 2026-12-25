@@ -695,6 +695,8 @@ class MainWindow(QMainWindow):
         self.command_actions.toggle("PALETTES", self._palettes_unpressed, self.any_palette_open)
         for dock in (*self.panels.values(), self.command_window):
             dock.toggleViewAction().toggled.connect(lambda _on: self._show_palettes_state())
+        #: :meth:`share_sides` is to run once the event loop turns.
+        self._share_waits = False
         # A palette opened or closed on a side: the places there share
         # its length again (ADR 0058 D3).
         for dock in self.palette_docks().values():
@@ -1640,11 +1642,15 @@ class MainWindow(QMainWindow):
 
     def _share_later(self, _shown: bool) -> None:
         # A bound method: disconnected when the window goes, as its docks
-        # hide.
-        QTimer.singleShot(0, self, self.share_sides)
+        # hide. Once for all the palettes shown or hidden in one step, as
+        # the start page does to every one (ADR 0063 D1).
+        if not self._share_waits:
+            self._share_waits = True
+            QTimer.singleShot(0, self, self.share_sides)
 
     def share_sides(self) -> None:
         """The places along each side, of one length each."""
+        self._share_waits = False
         for side in LOCATIONS:
             share_length(self, side)
 

@@ -141,6 +141,28 @@ def test_the_start_tab_fills_the_window_and_gives_it_back(qtbot: QtBot, tmp_path
     assert window.tabs.currentWidget() is not page and shown_chrome(window) == before
 
 
+def test_start_shares_the_palettes_places_once(qtbot: QtBot, tmp_path: Path) -> None:
+    """Every palette hides or shows with Start: their places are shared
+    once for all of them, not once for each."""
+    window = make(qtbot, settings_at(tmp_path))
+    window.runner.execute("NEW")
+    window.show_start_page()
+    qtbot.waitUntil(lambda: not window._share_waits)
+    shared: list[bool] = []
+    share = window.share_sides
+
+    def counted() -> None:
+        shared.append(True)
+        share()
+
+    window.share_sides = counted  # type: ignore[method-assign]
+    window.tabs.bar.setCurrentIndex(1)
+    assert window._share_waits and shared == []
+    qtbot.waitUntil(lambda: not window._share_waits)
+    qtbot.wait(50)
+    assert shared == [True]
+
+
 def test_closing_start_and_startpage_opens_it_again(qtbot: QtBot, tmp_path: Path) -> None:
     window = MainWindow(settings_at(tmp_path))  # the real dialogs' services
     qtbot.addWidget(window)

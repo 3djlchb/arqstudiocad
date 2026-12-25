@@ -532,6 +532,156 @@ def test_a_new_native_window_takes_the_gpu_only_while_shown(
     assert attached == [], "hidden: nothing attached"
 
 
+class CountingView:
+    """The viewport's view, counting what it presents in place of a GPU."""
+
+    def __init__(self, view: CadView) -> None:
+        self._view = view
+        self.presented = 0
+
+    def present(self, *_args: object) -> None:
+        self.presented += 1
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._view, name)
+
+
+def gpu_viewport_shown_again(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch, system: str
+) -> tuple[Viewport, CountingView]:
+    """A viewport told it presents, hidden and shown as a tab's is; nothing
+    counted yet."""
+    monkeypatch.setattr("arqstudiocad.ui.viewport.window_system", lambda: system)
+    viewport = Viewport(CadApplication().create_document("Plano"))
+    qtbot.addWidget(viewport)
+    viewport.setAttribute(Qt.WidgetAttribute.WA_NativeWindow)
+    viewport.show()
+    qtbot.waitExposed(viewport)
+    counting = CountingView(viewport.view)
+    monkeypatch.setattr(viewport, "view", counting)
+    viewport._gpu = True
+    viewport._watch_surface()
+    viewport.hide()
+    QApplication.processEvents()
+    viewport.show()
+    return viewport, counting
+
+
+def test_shown_again_the_gpu_paints_once_when_exposed(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On X11 the paint before the window is exposed is left out: the expose
+    that follows would paint the same frame again."""
+    viewport, counting = gpu_viewport_shown_again(qtbot, monkeypatch, "x11")
+    window = viewport.windowHandle()
+    assert window is not None and not window.isExposed()
+    viewport.repaint()
+    assert counting.presented == 0, "not exposed yet"
+    qtbot.waitUntil(window.isExposed)
+    QApplication.processEvents()
+    assert not viewport._expose_wait.isActive()
+    assert counting.presented >= 1, "exposed: painted"
+
+    viewport._await_expose()  # an exposed window too, as X11's is at once
+    counting.presented = 0
+    viewport.repaint()
+    assert counting.presented == 0, "left to the expose"
+
+
+def test_shown_again_without_an_expose_the_gpu_still_paints(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    viewport, counting = gpu_viewport_shown_again(qtbot, monkeypatch, "x11")
+    QApplication.processEvents()
+    viewport._await_expose()
+    counting.presented = 0
+    qtbot.waitUntil(lambda: counting.presented > 0, timeout=5_000)
+
+
+def test_shown_again_waits_for_no_expose_outside_x11(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    waits: list[bool] = []
+    monkeypatch.setattr(Viewport, "_await_expose", lambda _self: waits.append(True))
+    gpu_viewport_shown_again(qtbot, monkeypatch, "win32")
+    assert waits == []
+    gpu_viewport_shown_again(qtbot, monkeypatch, "x11")
+    assert waits == [True]
+
+
+RETURN_SCRIPT = textwrap.dedent(
+    """
+    import json, sys, time
+    from pathlib import Path
+    from PySide6.QtCore import QSettings
+    from PySide6.QtWidgets import QApplication
+    from arqstudiocad.ui import viewport as module
+    from arqstudiocad.ui.main_window import MainWindow
+
+    presented = []
+    to_core = module.to_core
+
+    def counted(*args):
+        presented.append(time.monotonic())
+        return to_core(*args)
+
+    module.to_core = counted  # called once for each frame the GPU presents
+    app = QApplication([])
+
+    def settle(seconds):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            app.processEvents()
+            time.sleep(0.005)
+
+    window = MainWindow(QSettings(sys.argv[1], QSettings.Format.IniFormat))
+    window.show()
+    window.start_up()
+    window.runner.execute("NEW")
+    settle(1.5)
+    viewport = window.viewports[window.session.active.id]
+    result = {"gpu": viewport.gpu, "frames": []}
+    for _ in range(3):
+        window.tabs.bar.setCurrentIndex(0)
+        settle(0.4)
+        presented.clear()
+        window.tabs.bar.setCurrentIndex(1)
+        settle(0.6)
+        result["frames"].append(len(presented))
+    print(json.dumps(result), flush=True)
+    window.close()
+    """
+)
+
+
+def test_coming_back_from_start_paints_one_frame(tmp_path: Path) -> None:
+    """On a real X11 window: Qt's paint and the window's expose, one frame."""
+    if not os.environ.get("DISPLAY"):
+        if REQUIRED:
+            pytest.fail("ARQ_GPU_TESTS=require, but there is no X11 display")
+        pytest.skip("no X11 display")
+    backend = os.environ.get("ARQ_GPU_BACKEND") or "opengl"
+    env = dict(os.environ, QT_QPA_PLATFORM="xcb", **{GPU_VIEWPORT_ENV: backend})
+    script = tmp_path / "back.py"
+    script.write_text(RETURN_SCRIPT, encoding="utf-8")
+    done = subprocess.run(
+        [sys.executable, str(script), str(tmp_path / "settings.ini")],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env=env,
+        check=False,
+        cwd=tmp_path,
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    result = json.loads(done.stdout.strip().splitlines()[-1])
+    if result["gpu"] is None:
+        if REQUIRED:
+            pytest.fail(f"ARQ_GPU_TESTS=require, but the GPU did not attach: {done.stderr[-2000:]}")
+        pytest.skip(f"no {backend} adapter for a window here")
+    assert result["frames"] == [1, 1, 1]
+
+
 SHAPES_SCRIPT = textwrap.dedent(
     """
     import sys, time

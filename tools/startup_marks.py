@@ -384,7 +384,13 @@ def child(switch: int, drawing: Path | None, recent_list: int = 0) -> int:
     paint = viewport_module.Viewport.paintEvent
 
     def painted(self: Any, event: Any) -> None:
+        # A viewport shown again leaves out the paint before its window is
+        # exposed (Viewport._await_expose): no frame. Not in older versions.
+        wait = getattr(self, "_expose_wait", None)
+        left_out = wait is not None and self.gpu is not None and wait.isActive()
         paint(self, event)
+        if left_out:
+            return
         frames.append((time.perf_counter(), self.width(), self.height(), self.gpu is not None))
         if "b" in marks:
             marks.setdefault("v", since())
