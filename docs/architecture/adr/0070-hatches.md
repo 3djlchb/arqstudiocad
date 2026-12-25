@@ -64,7 +64,8 @@ drawing their sizes are divided by 25.4.
 - **Ours are drawn by us** (maintainer, 2026-12-23, to keep clear of any
   copyright). None is copied or adapted from AutoCAD, QCAD, Open CAD Studio
   or anybody else. Their author is the product (maintainer, 2026-12-23): the
-  file says so and the manager shows it.
+  file says so and the manager shows it. Their license is the application's,
+  GPL-3.0-or-later (maintainer, 2026-12-25).
 - **John Hyslop's 28 come too, apart** (maintainer, 2026-12-23, changing the
   first choice of having only ours): their author signed them and QCAD shares
   them under GPL-3.0. They are in `hyslop.pat`, a file of their own, with the
@@ -381,7 +382,7 @@ takes it back:
   here, with a button that uses the scale offered; nothing is asked at the
   end.
 - **Home › Draw** gains Hatch, with Gradient and Boundary under it.
-- **Not there yet:** Associative comes with D6, *Hatch Editor* with D5.
+- **Not there yet:** Associative came with D6, *Hatch Editor* with D5.
 - **Measured** on the development machine, in a view of 1614 x 680 full of
   hatch: moving the cursor takes 1.2 to 2.2 ms more than during LINE, on the
   CPU and on the GPU; the picture is made again in 1 to 9 ms. Start-up: 1.4 ms
@@ -452,8 +453,8 @@ takes it back:
   can be used: their look, Separate Hatches and Recreate Boundary.
 - **Texts and gap tolerance** count for the areas added from then on; those
   the hatch has are not looked for again.
-- **A hatch whose areas change is no longer associative**, if it was: it does
-  not know the new objects until delivery 6.
+- **A hatch whose areas change** was no longer associative; since delivery 6
+  it follows the objects of its new areas.
 - **Separate Hatches** makes one for each area, all alike.
 - **Recreate Boundary** draws it on the current layer, as polylines or as
   regions, asked as AutoCAD does. A whole ellipse is an ellipse, and a loop
@@ -512,6 +513,62 @@ mockup's alternative A, *only what is used* (maintainer, 2026-12-24).
   took no longer in seven starts of each. Not checked yet on a screen with a
   real mouse, nor on the reference machine. It is measured there later, when
   the maintainer arranges it; no pull request waits for it.
+
+**Delivery 6 (2026-12-25), built: associative hatches.**
+
+- **The hatch itself is the link.** Each of its loops names its objects in
+  the file, so there is no other object, as a dimension's, to keep. The engine
+  has a link of kind `Hatch` for each; the document finds its loops again
+  (`hatch_follow.rs`), without an evaluator.
+- **A file does not say how a loop runs along its objects,** only which they
+  are. That is read from the objects as they were before the change, in this
+  order:
+  1. moved, turned, scaled or mirrored all as one, the loop goes with them;
+  2. it stays if the outline is still there;
+  3. otherwise, of the outlines they make now, the one that goes the same way
+     round the same objects (`arq_geometry::Trail`), wherever it is and
+     whatever its size;
+  4. then one on the same side of the same objects, in another order;
+  5. then the smallest around the place where the loop was.
+- **Each loop follows its own objects.** An island that leaves the area is
+  filled there, as in AutoCAD.
+- **The box around a text** follows the text, while the texts of one box still
+  make only one.
+- **A gap that was closed** is found out from the loop, since a file does not
+  keep it, and closed again while it is not wider.
+- **A hatch moved without its boundary** stops following it. Moved with it, or
+  with part of it, it still does.
+- **Copies follow copies.** COPY, MIRROR, the arrays, BLOCK, the block editor,
+  EXPLODE of a block and a block brought from another drawing give a hatch
+  the copies of its objects, if all were copied. Without them it follows
+  nothing; before, it named the originals.
+- **HATCHEDIT:** the areas given to a hatch bring their objects, and so do
+  those it is split into. Recreate Boundary asks whether the hatch follows the
+  new objects, *Yes* by default, as AutoCAD.
+- **The Associative button** is in the Options group, with the chain of the
+  dimensions' (ADR 0067 D4). In the Hatch Editor it can only be turned off:
+  what a hatch would follow is not known; Pick Points or Recreate Boundary
+  give it. Match does not change it. The command line has the same option, and
+  Properties says *Follows boundary*.
+- **Kept as read, and not followed:** an MPOLYGON, a hatch out of the plan, one
+  that names an object that is not there, or that names a hatch or a
+  dimension.
+- **Limits.** A hatch bounded by a block reference follows it when it moves,
+  not when the block's contents are edited. Several objects changed one by one
+  in one undo step, as a coordinate typed in Properties for some lines, are
+  followed at each of them: if the boundary is open between two, the hatch
+  stops following it. The loop of a spline, or of an arc of an ellipse, is
+  made of chords once it is found again.
+- **Checked** with the associative hatches of the public samples: all follow
+  their objects, moved, at the same size. Written to DWG and DXF and read
+  again, ours still follow. Not checked yet in ProgeCAD or AutoCAD.
+- **Cost** on the development machine, with 1,600 rooms of a hatch and a
+  column each: opening the drawing, 18 ms, 14 before; saving it, 36 ms, 30
+  before; moving all of it, 52 ms, 26 before; moving the walls and columns
+  without the hatches, 65 ms, 13 before, when these stayed behind; moving a
+  single room, 0.05 ms. A change that touches no boundary costs the same. Not
+  measured yet on the reference machine: later, when the maintainer arranges
+  it; no pull request waits for it.
 
 1. **The patterns and the generator:** the `.pat` reader and writer, the
    bundled file, the generator in `arq-geometry`.

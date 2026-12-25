@@ -11,11 +11,12 @@
 
 use std::f64::consts::PI;
 
+use acadrust::EntityType;
 use arq_geometry::{Arc, Geometry2, Line, Point2, Run, Tolerance, closed_loops};
 use arq_kernel::{Body, ProfilePiece};
 
 use crate::document::Document;
-use crate::entity::EntityId;
+use crate::entity::{Entity, EntityId};
 use crate::error::{DocumentError, DocumentResult};
 use crate::translate::handle;
 
@@ -121,10 +122,17 @@ impl Document {
     /// How object `id` takes part in REGION.
     pub(crate) fn region_part(&self, id: EntityId) -> DocumentResult<Part> {
         let entity = self.entity(id).ok_or(DocumentError::EntityNotFound(id))?;
+        let raw = self.cad().get_entity(handle(id));
+        Self::region_part_as(raw.ok_or(DocumentError::EntityNotFound(id))?, &entity)
+    }
+
+    /// How object `raw`, read as `entity`, takes part in REGION: as it is in
+    /// the drawing, or as it was.
+    pub(crate) fn region_part_as(raw: &EntityType, entity: &Entity) -> DocumentResult<Part> {
         let kind = entity.kind();
-        if kind == "LWPOLYLINE" {
-            let Ok(polyline) = self.polyline_in_world(id) else {
-                return Ok(if self.is_closed_polyline(id) {
+        if let EntityType::LwPolyline(own) = raw {
+            let Ok(polyline) = Self::world_polyline(raw) else {
+                return Ok(if own.is_closed {
                     Part::Rejected
                 } else {
                     Part::Ignored
@@ -176,14 +184,6 @@ impl Document {
             .as_entity()
             .layer()
             .to_owned())
-    }
-
-    /// Whether `id` is a closed lightweight polyline.
-    fn is_closed_polyline(&self, id: EntityId) -> bool {
-        matches!(
-            self.cad().get_entity(handle(id)),
-            Some(acadrust::EntityType::LwPolyline(p)) if p.is_closed
-        )
     }
 }
 

@@ -120,6 +120,7 @@ impl Document {
             crate::associativity::LinkKind::Dimension,
             std::sync::Arc::new(crate::dimension_assoc::DimensionFollows),
         );
+        doc.find_associative_hatches();
         doc
     }
 

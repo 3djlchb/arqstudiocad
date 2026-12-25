@@ -306,7 +306,9 @@ fn the_box_of_a_text_is_one_and_not_an_island() {
     assert!(other.change_hatch_area(own, &areas).unwrap());
     assert_eq!(read(&other, own).paths, paths[..1], "both boxes go");
     // Made again, it is left out: the text is there.
-    let made = doc.make_hatch_boundary(id, BoundaryKind::Polyline).unwrap();
+    let made = doc
+        .make_hatch_boundary(id, BoundaryKind::Polyline, false)
+        .unwrap();
     assert_eq!(made.len(), 1);
 }
 
@@ -336,7 +338,9 @@ fn an_arc_of_a_file_is_one_and_a_region_goes_round_it() {
         let area = body.mesh(1e-5).area();
         assert!((area - PI / 2.0).abs() < 1e-3, "{area}");
     }
-    let made = doc.make_hatch_boundary(id, BoundaryKind::Region).unwrap();
+    let made = doc
+        .make_hatch_boundary(id, BoundaryKind::Region, false)
+        .unwrap();
     assert_eq!(doc.entity(made[0]).unwrap().kind(), "REGION");
 }
 
@@ -386,14 +390,16 @@ fn a_mirrored_hatch_is_read_and_changed_in_the_drawing() {
     assert!(!filled(-41.2, 0.9));
     assert!(near(sizes(&doc, id).iter().sum(), PI / 4.0 + PI + PI * 2.0));
 
-    let made = doc.make_hatch_boundary(id, BoundaryKind::Polyline).unwrap();
+    let made = doc
+        .make_hatch_boundary(id, BoundaryKind::Polyline, false)
+        .unwrap();
     let (again, _) = doc.areas_of(&made[..1], search(Islands::Normal)).unwrap();
     assert_eq!(again[0].height, -5.0);
     assert!(near(again[0].bounds().min().x(), -1.0) && near(again[0].size(), PI / 4.0));
 }
 
 #[test]
-fn it_no_longer_follows_the_objects_of_another_boundary() {
+fn it_follows_the_objects_of_another_boundary_and_not_its_own() {
     let (mut doc, ids) = drawing(vec![square(0.0, 0.0, 10.0), square(50.0, 0.0, 10.0)]);
     let areas = at(&doc, &ids, &[(0.0, 0.0), (50.0, 0.0)]);
     let look = HatchLook::new(HatchFill::Solid);
@@ -403,8 +409,7 @@ fn it_no_longer_follows_the_objects_of_another_boundary() {
     let Some(EntityType::Hatch(hatch)) = cad.get_entity_mut(handle(id)) else {
         panic!("a hatch");
     };
-    hatch.is_associative = true;
-    hatch.paths[0].boundary_handles.push(handle(ids[0]));
+    assert_eq!(hatch.paths[0].boundary_handles, [handle(ids[0])]);
     let bound = cad.get_entity_mut(handle(ids[0])).unwrap();
     bound.common_mut().reactors = vec![other, handle(id)];
 
@@ -413,9 +418,17 @@ fn it_no_longer_follows_the_objects_of_another_boundary() {
     assert!(read(&doc, id).is_associative);
     let both = [own[0].clone(), areas[1].clone()];
     doc.change_hatch_area(id, &both).unwrap();
-    let hatch = read(&doc, id);
-    assert!(!hatch.is_associative);
-    assert!(hatch.paths.iter().all(|p| p.boundary_handles.is_empty()));
+    let named = |doc: &Document| -> Vec<Handle> {
+        let paths = read(doc, id).paths;
+        paths
+            .iter()
+            .flat_map(|p| p.boundary_handles.clone())
+            .collect()
+    };
+    assert_eq!(named(&doc), [handle(ids[0]), handle(ids[1])]);
+    doc.change_hatch_area(id, &areas[1..]).unwrap();
+    assert!(read(&doc, id).is_associative);
+    assert_eq!(named(&doc), [handle(ids[1])]);
     let bound = doc.cad().get_entity(handle(ids[0])).unwrap();
     assert_eq!(bound.common().reactors, [other]);
 }
@@ -464,7 +477,9 @@ fn a_boundary_is_made_again_as_objects() {
     }
     let layer = doc.create_layer("CONTORNOS").unwrap();
     doc.set_current_layer(layer).unwrap();
-    let made = doc.make_hatch_boundary(id, BoundaryKind::Polyline).unwrap();
+    let made = doc
+        .make_hatch_boundary(id, BoundaryKind::Polyline, false)
+        .unwrap();
     assert_eq!(made.len(), 2);
     for &one in &made {
         let entity = doc.entity(one).unwrap();
@@ -473,7 +488,9 @@ fn a_boundary_is_made_again_as_objects() {
     // They bound what it fills.
     let (again, open) = doc.areas_of(&made, search(Islands::Normal)).unwrap();
     assert!(open.is_empty() && near(again[0].size(), 400.0 - PI));
-    let regions = doc.make_hatch_boundary(id, BoundaryKind::Region).unwrap();
+    let regions = doc
+        .make_hatch_boundary(id, BoundaryKind::Region, false)
+        .unwrap();
     assert!(
         regions
             .iter()
@@ -481,7 +498,7 @@ fn a_boundary_is_made_again_as_objects() {
     );
     assert_eq!(regions.len(), 2);
     assert!(
-        doc.make_hatch_boundary(made[0], BoundaryKind::Polyline)
+        doc.make_hatch_boundary(made[0], BoundaryKind::Polyline, false)
             .is_err()
     );
 }
@@ -513,13 +530,15 @@ fn ellipses_and_splines_are_made_again_as_they_are() {
     let mut own = sizes(&doc, id);
     own.sort_by(f64::total_cmp);
     assert!((own[0] - (PI + 8.0 / 3.0)).abs() < 1e-2, "{own:?}");
-    let made = doc.make_hatch_boundary(id, BoundaryKind::Polyline).unwrap();
+    let made = doc
+        .make_hatch_boundary(id, BoundaryKind::Polyline, false)
+        .unwrap();
     let kinds: Vec<String> = made
         .iter()
         .map(|&one| doc.entity(one).unwrap().kind().to_owned())
         .collect();
     assert_eq!(kinds, ["ELLIPSE", "ELLIPSE", "SPLINE"]);
-    let refused = doc.make_hatch_boundary(id, BoundaryKind::Region);
+    let refused = doc.make_hatch_boundary(id, BoundaryKind::Region, false);
     assert!(refused.unwrap_err().to_string().contains("ellipses"));
 }
 
@@ -606,7 +625,10 @@ fn a_tilted_hatch_is_left_as_it_is() {
     let (mut doc, id) = alone(hatch);
     assert!(doc.areas_of_hatch(id).is_empty());
     assert!(doc.separate_hatch(id).is_err());
-    assert!(doc.make_hatch_boundary(id, BoundaryKind::Polyline).is_err());
+    assert!(
+        doc.make_hatch_boundary(id, BoundaryKind::Polyline, false)
+            .is_err()
+    );
     assert!(doc.explode_hatch(id).is_err());
     let edge = BoundaryEdge::Line(LineEdge {
         start: Vector2::new(0.0, 0.0),
@@ -614,7 +636,7 @@ fn a_tilted_hatch_is_left_as_it_is() {
     });
     let (mut open, bare) = alone(solid(vec![path(vec![edge])]));
     assert!(
-        open.make_hatch_boundary(bare, BoundaryKind::Region)
+        open.make_hatch_boundary(bare, BoundaryKind::Region, false)
             .is_err()
     );
 }

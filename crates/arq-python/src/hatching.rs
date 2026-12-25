@@ -112,6 +112,7 @@ pub fn hatch_parts_from_py(names: &[String]) -> PyResult<HatchParts> {
             "color" => &mut parts.color,
             "layer" => &mut parts.layer,
             "transparency" => &mut parts.transparency,
+            "associative" => &mut parts.associative,
             other => {
                 return Err(PyValueError::new_err(format!(
                     "no part of a hatch: {other}"
@@ -211,12 +212,13 @@ impl CadHatchLook {
     /// name, its two colors and whether it is centered); without any, a
     /// solid. The pattern starts at `origin`, over `background`, a color and
     /// its own transparency. The color, layer and transparency are the
-    /// current ones unless given.
+    /// current ones unless given. An `associative` one follows the objects
+    /// of its boundary.
     #[new]
     #[pyo3(signature = (
         *, pattern = None, spacing = None, double = false, gradient = None,
         angle = 0.0, scale = 1.0, islands = "normal", origin = None, background = None,
-        color = None, layer = None, transparency = None
+        color = None, layer = None, transparency = None, associative = true
     ))]
     #[allow(clippy::too_many_arguments)]
     fn new(
@@ -232,6 +234,7 @@ impl CadHatchLook {
         color: Option<CadColor>,
         layer: Option<String>,
         transparency: Option<u8>,
+        associative: bool,
     ) -> PyResult<Self> {
         let fill = match (pattern, spacing, gradient) {
             (None, None, None) => HatchFill::Solid,
@@ -263,6 +266,7 @@ impl CadHatchLook {
             color: color.map(|c| c.0),
             layer,
             transparency,
+            associative,
         }))
     }
 
@@ -367,6 +371,12 @@ impl CadHatchLook {
     #[getter]
     fn transparency(&self) -> Option<u8> {
         self.0.transparency
+    }
+
+    /// Whether it follows the objects of its boundary (ADR 0070 D6).
+    #[getter]
+    fn associative(&self) -> bool {
+        self.0.associative
     }
 }
 

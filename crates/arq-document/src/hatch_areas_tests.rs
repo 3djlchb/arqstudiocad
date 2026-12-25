@@ -17,7 +17,7 @@ pub(crate) fn drawing(entities: Vec<EntityType>) -> (Document, Vec<EntityId>) {
     (Document::from_engine(cad), ids)
 }
 
-fn line(a: (f64, f64), b: (f64, f64)) -> EntityType {
+pub(crate) fn line(a: (f64, f64), b: (f64, f64)) -> EntityType {
     let at = |(x, y)| Vector3::new(x, y, 0.0);
     EntityType::Line(CodecLine::from_points(at(a), at(b)))
 }
@@ -39,7 +39,7 @@ pub(crate) fn square(x: f64, y: f64, half: f64) -> EntityType {
     EntityType::LwPolyline(p)
 }
 
-fn text(x: f64, y: f64, height: f64, turned: f64) -> EntityType {
+pub(crate) fn text(x: f64, y: f64, height: f64, turned: f64) -> EntityType {
     let mut text = Text::with_value("SALA", Vector3::new(x, y, 0.0));
     text.height = height;
     text.rotation = turned;

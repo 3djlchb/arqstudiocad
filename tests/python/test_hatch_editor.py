@@ -73,8 +73,8 @@ def test_it_asks_for_the_hatch_and_what_to_change(room: tuple[Harness, CadDocume
     assert h.prompts()[-1] == (
         "Enter what to change of the hatch [Pick points(K)/Select objects(S)/Remove(R)/"
         "One island(IS)/Gap tolerance(G)/Properties(P)/Islands(I)/Origin(O)/Color(CO)/"
-        "Background(B)/Layer(LA)/Transparency(T)/Separate hatches(SE)/Recreate boundary(RB)/"
-        "Match(M)/Exit(X)] <X>:"
+        "Background(B)/Layer(LA)/Transparency(T)/Separate hatches(SE)/Associative hatch(A)/"
+        "Recreate boundary(RB)/Match(M)/Exit(X)] <X>:"
     )
     assert h.session.selection(document) == (hatches(document)[0],)
     h.run("CO", "1", "T", "40", "B", "3", "10", "I", "O", "Y")

@@ -5,6 +5,7 @@
 //! A loop that stays is written as the file had it, with its ellipses and
 //! splines, and not by the chords it is worked with.
 
+use std::collections::BTreeSet;
 use std::f64::consts::TAU;
 use std::sync::Arc as Shared;
 
@@ -24,6 +25,7 @@ use crate::hatch_areas::{
     inner_point, segments,
 };
 use crate::hatch_changed::refused;
+use crate::hatch_follow::{copied_objects, follow_if_all_named, unfollow};
 use crate::hatch_made::{joined, path_of, pixel_of, vector};
 use crate::hatch_shapes::{islands_of, loops_of};
 use crate::ocs::{PlanNormal, plan_normal};
@@ -56,8 +58,9 @@ impl Document {
     }
 
     /// Makes hatch `id` fill `areas`, all else as it is; whether that
-    /// changed it. The loops it had among them stay as they were. It no
-    /// longer follows the objects it was made from, if it did.
+    /// changed it. The loops it had among them stay as they were. One that
+    /// follows its objects follows those of `areas` from now on, if all are
+    /// known.
     pub fn change_hatch_area(&mut self, id: EntityId, areas: &[FoundArea]) -> DocumentResult<bool> {
         let before = self.hatch(id).ok_or(DocumentError::EntityNotFound(id))?;
         let now = self.outline(before).ok_or_else(not_in_plan)?;
@@ -109,15 +112,17 @@ impl Document {
             .map(|a| vector(mapped(now.normal, a.seed)))
             .collect();
         hatch.pixel_size = pixel_of(&all);
-        // Its objects are no longer those of its boundary.
-        hatch.is_associative = false;
-        let mut objects: Vec<Handle> = Vec::new();
-        for path in &mut hatch.paths {
-            path.boundary_handles.clear();
+        if before.is_associative {
+            follow_if_all_named(&mut hatch);
+        } else {
+            unfollow(&mut hatch);
         }
-        for path in &before.paths {
-            objects.extend(&path.boundary_handles);
-        }
+        let named = |hatch: &Hatch| -> BTreeSet<Handle> {
+            let paths = hatch.paths.iter();
+            paths.flat_map(|p| p.boundary_handles.clone()).collect()
+        };
+        // Those that are no longer of its boundary.
+        let objects = &named(before) - &named(&hatch);
         hatch.common.raw_record = None;
         let own = handle(id);
         let cad = self.cad_mut();
@@ -139,6 +144,7 @@ impl Document {
     pub fn separate_hatch(&mut self, id: EntityId) -> DocumentResult<Vec<EntityId>> {
         let hatch = self.hatch(id).ok_or(DocumentError::EntityNotFound(id))?;
         let whole = EntityType::Hatch(Box::new(hatch.clone()));
+        let objects = copied_objects(&whole, Some);
         let areas = self.outline(hatch).ok_or_else(not_in_plan)?.areas;
         let Some((first, others)) = areas.split_first() else {
             return Ok(Vec::new());
@@ -146,6 +152,9 @@ impl Document {
         let mut made = Vec::with_capacity(others.len());
         for area in others {
             let copy = self.add_copy(whole.clone(), Handle::NULL)?;
+            if let Some(objects) = objects.clone() {
+                self.give_objects(handle(copy), objects);
+            }
             self.change_hatch_area(copy, std::slice::from_ref(area))?;
             made.push(copy);
         }
@@ -158,11 +167,13 @@ impl Document {
     /// The boundary of hatch `id` as objects of the current layer: a `kind`
     /// for each loop, but those around texts. An ellipse is an ellipse, and
     /// a loop with a piece of one or a spline, its curves one by one; none
-    /// of them can be a region yet.
+    /// of them can be a region yet. With `associate`, the hatch follows them
+    /// from now on.
     pub fn make_hatch_boundary(
         &mut self,
         id: EntityId,
         kind: BoundaryKind,
+        associate: bool,
     ) -> DocumentResult<Vec<EntityId>> {
         let hatch = self.hatch(id).ok_or(DocumentError::EntityNotFound(id))?;
         let normal = normal_of(hatch).ok_or_else(not_in_plan)?;
@@ -172,15 +183,23 @@ impl Document {
             .paths
             .iter()
             .zip(boundary_parts(hatch, normal))
-            .filter(|(path, _)| path.flags.bits() & BoundaryPathFlags::TEXTBOX.bits() == 0)
-            .map(|(path, parts)| {
+            .enumerate()
+            .filter(|(_, (path, _))| path.flags.bits() & BoundaryPathFlags::TEXTBOX.bits() == 0)
+            .map(|(at, (path, parts))| {
                 let curves = self.curves(&parts);
                 let loops = loops_in(path, &curves, normal);
-                (curves, loops)
+                (at, curves, loops)
             })
             .collect();
+        // The texts it leaves clear are followed as they were.
+        let mut objects: Vec<Vec<Handle>> = hatch
+            .paths
+            .iter()
+            .map(|path| path.boundary_handles.clone())
+            .collect();
         let mut made = Vec::new();
-        for (curves, loops) in read {
+        for (at, curves, loops) in read {
+            let before = made.len();
             let exact = !curves
                 .iter()
                 .any(|c| matches!(c, Geometry2::Ellipse(_) | Geometry2::Spline(_)));
@@ -212,9 +231,13 @@ impl Document {
                     }
                 }
             }
+            objects[at] = made[before..].iter().map(|&id| handle(id)).collect();
         }
         if made.is_empty() {
             return Err(refused("the hatch has no boundary"));
+        }
+        if associate {
+            self.give_objects(handle(id), objects);
         }
         Ok(made)
     }
@@ -263,7 +286,7 @@ impl Document {
     }
 
     /// Hatch `id`; not an MPOLYGON, whose boundary is its own.
-    fn hatch(&self, id: EntityId) -> Option<&Hatch> {
+    pub(crate) fn hatch(&self, id: EntityId) -> Option<&Hatch> {
         match self.cad().get_entity(handle(id))? {
             EntityType::Hatch(hatch) if !hatch.is_mpolygon => Some(hatch),
             _ => None,
@@ -278,6 +301,29 @@ impl Document {
             .collect()
     }
 
+    /// The only loop `path`, one of `hatch`, has.
+    pub(crate) fn loop_of_path(&self, path: &BoundaryPath, hatch: &Hatch) -> Option<AreaLoop> {
+        let normal = normal_of(hatch)?;
+        let mut alone = hatch.clone();
+        alone.paths = vec![path.clone()];
+        let parts = boundary_parts(&alone, normal).into_iter().next()?;
+        let read = loops_in(path, &self.curves(&parts), normal);
+        <[_; 1]>::try_from(read).ok().map(|[one]| one)
+    }
+
+    /// Gives `hatch` a point in each of the areas it fills, those it had
+    /// that are still in them first.
+    pub(crate) fn place_seeds(&self, hatch: &mut Hatch) {
+        let Some(outline) = self.outline(hatch) else {
+            return;
+        };
+        let seeds = outline.areas.iter();
+        hatch.seed_points = seeds
+            .map(|a| vector(mapped(outline.normal, a.seed)))
+            .collect();
+        hatch.pixel_size = pixel_of(&outline.areas.iter().collect::<Vec<_>>());
+    }
+
     fn outline(&self, hatch: &Hatch) -> Option<Outline> {
         let normal = normal_of(hatch)?;
         let height = height_of(hatch, normal);
@@ -286,6 +332,9 @@ impl Document {
             let mut read = loops_in(path, &self.curves(&parts), normal);
             if let [one] = read.as_mut_slice() {
                 one.kept = Some(Shared::new(path.clone()));
+            }
+            if !hatch.is_associative {
+                read.iter_mut().for_each(|one| one.objects.clear());
             }
             let is_text = path.flags.bits() & BoundaryPathFlags::TEXTBOX.bits() != 0;
             if is_text { &mut texts } else { &mut loops }.append(&mut read);
@@ -374,7 +423,7 @@ impl Document {
 
 impl AreaLoop {
     /// As it is in the plane of a hatch that looks to `normal`.
-    fn seen_from(&self, normal: PlanNormal) -> Self {
+    pub(crate) fn seen_from(&self, normal: PlanNormal) -> Self {
         let mut own = self.clone();
         if normal == PlanNormal::Up {
             return own;
@@ -396,11 +445,11 @@ fn not_in_plan() -> DocumentError {
     refused("the hatch is not in the plan of the drawing")
 }
 
-fn normal_of(hatch: &Hatch) -> Option<PlanNormal> {
+pub(crate) fn normal_of(hatch: &Hatch) -> Option<PlanNormal> {
     plan_normal(hatch.normal.x, hatch.normal.y, hatch.normal.z)
 }
 
-fn height_of(hatch: &Hatch, normal: PlanNormal) -> f64 {
+pub(crate) fn height_of(hatch: &Hatch, normal: PlanNormal) -> f64 {
     normal.map_point(0.0, 0.0, hatch.elevation).2
 }
 
@@ -419,6 +468,7 @@ fn loops_in(path: &BoundaryPath, curves: &[Geometry2], normal: PlanNormal) -> Ve
         vertices,
         ellipse,
         kept: None,
+        objects: path.boundary_handles.iter().map(|h| h.value()).collect(),
     };
     if let [BoundaryEdge::Polyline(line)] = path.edges.as_slice() {
         let turn = if normal == PlanNormal::Down {

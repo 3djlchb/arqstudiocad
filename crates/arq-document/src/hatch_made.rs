@@ -17,6 +17,7 @@ use crate::drawing_patterns::definition_of;
 use crate::entity::{Color, EntityId};
 use crate::error::{DocumentError, DocumentResult};
 use crate::hatch_areas::{AreaLoop, FoundArea, LoopKind, distinct_areas};
+use crate::hatch_follow::{follow_if_all_named, unfollow};
 use crate::hatch_shapes::{BACKGROUND, background_of, colors_of, figure_of, islands_of, name_of};
 use crate::pattern_file::PatternDefinition;
 use crate::translate::{color_from_codec, color_to_codec, handle};
@@ -106,6 +107,8 @@ pub struct HatchLook {
     pub layer: Option<String>,
     /// Its transparency, from 0 to 90 %; its layer's without it.
     pub transparency: Option<u8>,
+    /// Whether it follows the objects of its boundary (HPASSOC).
+    pub associative: bool,
 }
 
 impl HatchLook {
@@ -119,6 +122,7 @@ impl HatchLook {
             color: None,
             layer: None,
             transparency: None,
+            associative: true,
         }
     }
 
@@ -211,6 +215,11 @@ impl Document {
             }
             hatch.seed_points = group.iter().map(|a| vector(a.seed)).collect();
             hatch.paths = joined(&group).into_iter().map(path_of).collect();
+            if look.associative {
+                follow_if_all_named(&mut hatch);
+            } else {
+                unfollow(&mut hatch);
+            }
             hatch.pixel_size = pixel_of(&group);
             let mut drawn = self.drawn(EntityType::Hatch(Box::new(hatch)));
             let common = drawn.common_mut();
@@ -277,6 +286,7 @@ impl Document {
                 TransparencySetting::Own(own) => Some(own.percent()),
                 _ => None,
             },
+            associative: self.is_hatch_associative(id),
         })
     }
 
@@ -428,7 +438,8 @@ pub(crate) fn joined<'a>(areas: &[&'a FoundArea]) -> Vec<&'a AreaLoop> {
     loops
 }
 
-/// A loop as a hatch has it, marked as AutoCAD marks those it finds.
+/// A loop as a hatch has it, with its objects, marked as AutoCAD marks
+/// those it finds.
 pub(crate) fn path_of(one: &AreaLoop) -> BoundaryPath {
     let mark = match one.kind {
         LoopKind::Outer => BoundaryPathFlags::EXTERNAL,
@@ -436,6 +447,7 @@ pub(crate) fn path_of(one: &AreaLoop) -> BoundaryPath {
         LoopKind::Deeper => BoundaryPathFlags::DEFAULT,
         LoopKind::Text => BoundaryPathFlags::TEXTBOX,
     };
+    let objects = one.objects.iter().map(|&id| handle(id)).collect();
     let Some(ellipse) = one.ellipse else {
         let bits = mark.bits() | BoundaryPathFlags::DERIVED.bits();
         let mut path = BoundaryPath::with_flags(BoundaryPathFlags::from_bits(bits));
@@ -444,9 +456,11 @@ pub(crate) fn path_of(one: &AreaLoop) -> BoundaryPath {
             outline.add_vertex(vector(p), bulge);
         }
         path.add_edge(BoundaryEdge::Polyline(outline));
+        path.boundary_handles = objects;
         return path;
     };
     let mut path = BoundaryPath::with_flags(mark);
+    path.boundary_handles = objects;
     let major = ellipse.major_axis();
     path.add_edge(BoundaryEdge::EllipticArc(EllipticArcEdge {
         center: vector(ellipse.center()),

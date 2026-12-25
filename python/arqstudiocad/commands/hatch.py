@@ -202,6 +202,7 @@ def _options() -> list[Option]:
         Option("T", tr("Transparency")),
         Option("G", tr("Gap tolerance")),
         Option("SE", tr("Separate hatches")),
+        Option("A", tr("Associative hatch")),
         Option("M", tr("Match")),
     ]
 
@@ -502,6 +503,12 @@ def _separate(ctx: CommandContext, settings: HatchSettings) -> Asking[None]:
     settings.separate = yield from _yes(ctx, tr("A hatch for each area?"), settings.separate)
 
 
+def _associative(ctx: CommandContext, settings: HatchSettings) -> Asking[None]:
+    settings.associative = yield from _yes(
+        ctx, tr("Follow the objects of the boundary?"), settings.associative
+    )
+
+
 SETTERS = {
     "P": _properties,
     "I": _islands,
@@ -511,6 +518,7 @@ SETTERS = {
     "T": _transparency,
     "G": _gap,
     "SE": _separate,
+    "A": _associative,
 }
 
 

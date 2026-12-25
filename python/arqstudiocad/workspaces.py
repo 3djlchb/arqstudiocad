@@ -1223,7 +1223,7 @@ CAD = Discipline(
                 RibbonGroup(
                     "hatch_options",
                     lambda: tr("Options"),
-                    ("hatch:separate", "hatch:match", HATCH_GAP),
+                    ("hatch:associative", "hatch:separate", "hatch:match", HATCH_GAP),
                     control_widths=((HATCH_GAP, 84),),
                 ),
                 RibbonGroup(

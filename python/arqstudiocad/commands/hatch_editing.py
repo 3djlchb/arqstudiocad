@@ -42,7 +42,7 @@ from arqstudiocad.hatch_settings import Filling, HatchSettings, SolidFill
 from arqstudiocad.i18n import tr
 
 type HatchPart = Literal[
-    "fill", "islands", "origin", "background", "color", "layer", "transparency"
+    "fill", "islands", "origin", "background", "color", "layer", "transparency", "associative"
 ]
 #: What a click changes of the boundary of one hatch, until Enter.
 type Bounding = Literal["points", "remove", "island"]
@@ -73,6 +73,7 @@ PARTS: dict[str, HatchPart] = {
     "background_transparency": "background",
     "origin": "origin",
     "islands": "islands",
+    "associative": "associative",
 }
 
 
@@ -177,6 +178,7 @@ class HatchEditing:
             patterns[look.pattern[0].upper()] = self._pattern(look)
         settings.match(look, patterns)
         settings.origin = look.origin
+        settings.associative = look.associative
 
     def _pattern(self, look: CadHatchLook) -> HatchPattern:
         """The one of ours or of the user's that ``look`` has, or its own
@@ -385,12 +387,13 @@ class HatchEditing:
         self._ctx.session.select(self.document, made)
         return len(self.ids)
 
-    def recreate(self, *, regions: bool) -> int:
-        """Their boundaries as objects, of the current layer; how many."""
+    def recreate(self, *, regions: bool, associate: bool) -> int:
+        """Their boundaries as objects, of the current layer, which they
+        follow from now on if ``associate``; how many."""
         made: list[int] = []
 
         def draw(document: CadDocument) -> CadChangeSet:
-            new, changes = document.make_hatch_boundaries(self.ids, regions)
+            new, changes = document.make_hatch_boundaries(self.ids, regions, associate)
             made.extend(new)
             return changes
 
@@ -509,6 +512,8 @@ def _options(editing: HatchEditing) -> list[Option]:
         Option("LA", tr("Layer")),
         Option("T", tr("Transparency")),
         Option("SE", tr("Separate hatches")),
+        # One that follows nothing cannot be told what to follow.
+        *([Option("A", tr("Associative hatch"))] if editing.settings.associative else ()),
         Option("RB", tr("Recreate boundary")),
         Option("M", tr("Match")),
         Option("X", tr("Exit")),
@@ -564,7 +569,12 @@ def _recreate(ctx: CommandContext, editing: HatchEditing) -> Asking[None]:
         [Option("R", tr("Region")), Option("P", tr("Polyline"))],
         default="P",
     )
-    if count := editing.recreate(regions=kind == "R"):
+    follow = yield ctx.choose(
+        tr("Associate the hatch with the new boundary?"),
+        [Option("Y", tr("Yes")), Option("N", tr("No"))],
+        default="Y",
+    )
+    if count := editing.recreate(regions=kind == "R", associate=follow == "Y"):
         ctx.message(tr("Objects made: {count}.", count=count))
 
 

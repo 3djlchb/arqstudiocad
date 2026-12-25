@@ -191,6 +191,16 @@ struct Image {
     after: Option<Shared<EntityType>>,
 }
 
+/// The hatches among `images`, on either side.
+fn hatches_in(images: &[Image]) -> Vec<Handle> {
+    let is_one =
+        |e: &Option<Shared<EntityType>>| matches!(e.as_deref(), Some(EntityType::Hatch(_)));
+    let hatches = images
+        .iter()
+        .filter(|image| is_one(&image.before) || is_one(&image.after));
+    hatches.map(|image| image.handle).collect()
+}
+
 /// One recorded change: opaque, only undone or redone by the document it
 /// came from.
 pub struct Change {
@@ -222,13 +232,22 @@ pub(crate) struct Recording {
     /// see what it touched so far (ADR 0056 D2); the first image of each
     /// entity is its state before the change.
     taken: Vec<(Handle, Option<Shared<EntityType>>)>,
+    /// Where in it the first image of each entity is.
+    first: BTreeMap<Handle, usize>,
     dissociated: BTreeSet<EntityId>,
 }
 
 impl Recording {
+    /// How `handle` was before the change, if its image was taken: `None`
+    /// inside when it was not there.
+    fn before(&self, handle: Handle) -> Option<Option<&EntityType>> {
+        let (_, image) = &self.taken[*self.first.get(&handle)?];
+        Some(image.as_deref())
+    }
+
     /// Every entity whose image was taken so far.
     pub(crate) fn taken_handles(&self) -> BTreeSet<Handle> {
-        self.taken.iter().map(|(h, _)| *h).collect()
+        self.first.keys().copied().collect()
     }
 }
 
@@ -303,6 +322,14 @@ impl Document {
         touched
     }
 
+    /// How entity `handle` was before the change being recorded, among what
+    /// it has touched up to the last time that was read: `None` when it did
+    /// not touch it, and `None` inside when it made it.
+    pub(crate) fn before_change(&self, handle: Handle) -> Option<Option<EntityType>> {
+        let rec = self.recording.as_ref()?;
+        rec.before(handle).map(|before| before.cloned())
+    }
+
     /// Whether a change is being recorded.
     pub fn is_recording(&self) -> bool {
         self.recording.is_some()
@@ -324,6 +351,7 @@ impl Document {
             blocks: BTreeSet::new(),
             document: false,
             taken: Vec::new(),
+            first: BTreeMap::new(),
             dissociated: BTreeSet::new(),
         });
         Ok(())
@@ -333,8 +361,10 @@ impl Document {
     /// what the change touched can be read before it ends.
     pub(crate) fn take_touched(&mut self) {
         if let Some(rec) = self.recording.as_mut() {
-            let more = rec.recorder.take_before_images();
-            rec.taken.extend(more);
+            for (handle, image) in rec.recorder.take_before_images() {
+                rec.first.entry(handle).or_insert(rec.taken.len());
+                rec.taken.push((handle, image));
+            }
         }
     }
 
@@ -450,6 +480,7 @@ impl Document {
             // Tables or objects changed: the associative ones maybe too.
             self.derive_links();
         }
+        self.derive_hatch_links(hatches_in(&images));
         Ok(Change {
             images,
             structure,
@@ -524,6 +555,7 @@ impl Document {
             // The objects as they were: the links derived from them again.
             self.derive_links();
         }
+        self.derive_hatch_links(hatches_in(&change.images));
     }
 
     fn swap_structure(&mut self, change: &mut Change) {

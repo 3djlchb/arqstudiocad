@@ -65,6 +65,7 @@ def tool_labels() -> dict[str, str]:
         "hatch:texts": tr("Leave Texts Clear"),
         "hatch:island": tr("Take or Give Back an Island"),
         "hatch:marks": tr("Mark the Islands"),
+        "hatch:associative": tr("Associative Hatch"),
         "hatch:separate": tr("Separate Hatches"),
         "hatch:match": tr("Match Hatch"),
         "hatch:close": tr("Close"),
@@ -127,6 +128,7 @@ class HatchTools(QObject):
             "manager": self._manager,
             "centered": partial(self._turn_over, "centered"),
             "texts": partial(self._turn_over, "texts"),
+            "associative": partial(self._turn_over, "associative"),
             "separate": self._separate,
             "recreate": self._recreate,
             "marks": self._mark,
@@ -205,6 +207,7 @@ class HatchTools(QObject):
                 for name, on in {
                     "centered": settings.centered,
                     "texts": alone and settings.texts and settings.islands != "ignore",
+                    "associative": settings.associative,
                     "separate": not making.editing and settings.separate,
                     "marks": alone and self.marks,
                 }.items()
@@ -227,6 +230,9 @@ class HatchTools(QObject):
         ignored = making is not None and making.settings.islands == "ignore"
         self.actions["hatch:texts"].setEnabled(not ignored and alone)
         self.actions["hatch:recreate"].setEnabled(editing)
+        # One that follows nothing cannot be told what to follow.
+        follows = making is not None and making.settings.associative
+        self.actions["hatch:associative"].setEnabled(not editing or follows)
         self.refreshed.emit()
 
     def typing(self, on: bool) -> None:

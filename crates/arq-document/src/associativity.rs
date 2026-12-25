@@ -30,6 +30,9 @@ use crate::error::{DocumentError, DocumentResult};
 pub enum LinkKind {
     /// An associative dimension (`AcDbDimAssoc`).
     Dimension,
+    /// An associative hatch, which names its objects itself (ADR 0070 D6):
+    /// the document finds its loops again, without an evaluator.
+    Hatch,
 }
 
 /// One dependent and what it depends on, as the drawing's associative
@@ -38,9 +41,10 @@ pub enum LinkKind {
 pub struct Link {
     /// What regenerates it.
     pub kind: LinkKind,
-    /// The entity regenerated: the dimension.
+    /// The entity regenerated: the dimension, the hatch.
     pub dependent: Handle,
-    /// The associative object the link comes from (the `AcDbDimAssoc`).
+    /// The associative object the link comes from (the `AcDbDimAssoc`), or
+    /// the hatch itself.
     pub association: Handle,
     /// The entities it depends on, each once, in the order the object
     /// names them.
@@ -125,9 +129,15 @@ impl Associativity {
     /// objects (ADR 0056 D1): those an evaluator is set for, whose
     /// dependent and references are entities of the drawing, and that
     /// close no cycle (D5). Without an evaluator nothing is walked.
+    ///
+    /// The hatches are kept as they are: they are entities, followed one by
+    /// one as they change ([`Self::derive_hatches`]).
     pub(crate) fn derive(&mut self, cad: &CadDocument) {
-        self.links.clear();
+        let all = std::mem::take(&mut self.links);
         self.graph = DependencyGraph::default();
+        for link in all.into_values().filter(|l| l.kind == LinkKind::Hatch) {
+            self.follow(link);
+        }
         if self.evaluators.is_empty() {
             return;
         }
@@ -142,9 +152,34 @@ impl Associativity {
             if self.links.contains_key(&link.dependent) {
                 continue; // a second association for one dimension: the first
             }
-            if self.add_edges(&link) {
-                self.links.insert(link.dependent, link);
+            self.follow(link);
+        }
+    }
+
+    /// The links of `hatches` derived again from them as they are in `cad`.
+    pub(crate) fn derive_hatches(
+        &mut self,
+        cad: &CadDocument,
+        hatches: impl IntoIterator<Item = Handle>,
+    ) {
+        for handle in hatches {
+            if let Some(link) = self.links.get(&handle).cloned() {
+                self.forget(&link);
             }
+            let link = match cad.get_entity(handle) {
+                Some(EntityType::Hatch(hatch)) => crate::hatch_follow::link_of(cad, hatch),
+                _ => None,
+            };
+            if let Some(link) = link {
+                self.follow(link);
+            }
+        }
+    }
+
+    /// Follows `link` from now on, unless it would close a cycle.
+    fn follow(&mut self, link: Link) {
+        if self.add_edges(&link) {
+            self.links.insert(link.dependent, link);
         }
     }
 
@@ -195,18 +230,20 @@ impl Associativity {
 
     /// Adds `link`'s edges, all or none: false if one would close a cycle.
     fn add_edges(&mut self, link: &Link) -> bool {
-        let mut trial = self.graph.clone();
-        trial.add_node(node(link.dependent));
-        for reference in &link.references {
-            trial.add_node(node(*reference));
-            if trial
-                .add_dependency(node(*reference), node(link.dependent))
-                .is_err()
-            {
+        self.graph.add_node(node(link.dependent));
+        for (at, reference) in link.references.iter().enumerate() {
+            self.graph.add_node(node(*reference));
+            let edge = self
+                .graph
+                .add_dependency(node(*reference), node(link.dependent));
+            if edge.is_err() {
+                for added in &link.references[..at] {
+                    self.graph
+                        .remove_dependency(node(*added), node(link.dependent));
+                }
                 return false;
             }
         }
-        self.graph = trial;
         true
     }
 
@@ -239,6 +276,32 @@ impl Document {
     /// The links this document follows, by dependent.
     pub fn links(&self) -> Vec<Link> {
         self.associativity.links.values().cloned().collect()
+    }
+
+    /// Finds the hatches that follow their objects, on opening a drawing or
+    /// after filling one outside a change.
+    pub(crate) fn find_associative_hatches(&mut self) {
+        let is_one = |e: &&EntityType| matches!(e, EntityType::Hatch(h) if h.is_associative);
+        let hatches = self.cad().entities().filter(is_one);
+        let mut hatches: Vec<Handle> = hatches.map(|e| e.common().handle).collect();
+        let known = self.associativity.links.values();
+        hatches.extend(
+            known
+                .filter(|link| link.kind == LinkKind::Hatch)
+                .map(|link| link.dependent),
+        );
+        self.derive_hatch_links(hatches);
+    }
+
+    /// The links of `hatches` derived again: after a change, undo or redo
+    /// that touched them.
+    pub(crate) fn derive_hatch_links(&mut self, hatches: Vec<Handle>) {
+        if hatches.is_empty() {
+            return;
+        }
+        let mut associativity = std::mem::take(&mut self.associativity);
+        associativity.derive_hatches(self.cad(), hatches);
+        self.associativity = associativity;
     }
 
     /// Whether `id` is a dependent this document regenerates.
@@ -309,6 +372,12 @@ impl Document {
                 .any(|r| self.cad().get_entity(*r).is_none())
             {
                 self.dissociate(&link);
+                continue;
+            }
+            if link.kind == LinkKind::Hatch {
+                if !self.follow_boundary(&link, &touched)? {
+                    self.dissociate(&link);
+                }
                 continue;
             }
             let evaluator = Arc::clone(&self.associativity.evaluators[&link.kind]);
@@ -398,19 +467,27 @@ impl Document {
         }
     }
 
-    /// `link`'s dependent no longer associative (ADR 0056 D3): its
-    /// association object removed, with the dictionary entry and the
-    /// reactors that name it, in the change being recorded.
-    fn dissociate(&mut self, link: &Link) {
-        self.touch_structure();
+    /// `link`'s dependent no longer associative (ADR 0056 D3): a hatch
+    /// without its objects, or a dimension's association removed, with the
+    /// dictionary entry; and the reactors that name it, in the change being
+    /// recorded.
+    pub(crate) fn dissociate(&mut self, link: &Link) {
         let association = link.association;
-        let cad = self.cad_mut();
-        cad.objects.remove(&association);
-        for object in cad.objects.values_mut() {
-            if let ObjectType::Dictionary(dictionary) = object {
-                dictionary.entries.retain(|(_, h)| *h != association);
+        if link.kind == LinkKind::Hatch {
+            if let Some(EntityType::Hatch(hatch)) = self.cad_mut().get_entity_mut(association) {
+                crate::hatch_follow::unfollow(hatch);
+            }
+        } else {
+            self.touch_structure();
+            let cad = self.cad_mut();
+            cad.objects.remove(&association);
+            for object in cad.objects.values_mut() {
+                if let ObjectType::Dictionary(dictionary) = object {
+                    dictionary.entries.retain(|(_, h)| *h != association);
+                }
             }
         }
+        let cad = self.cad_mut();
         for reference in &link.references {
             let names = cad
                 .get_entity(*reference)

@@ -93,7 +93,7 @@ fn a_solid_hatch_fills_all_but_its_islands_and_is_saved() {
     assert_eq!(made.len(), 1);
     for doc in std::iter::once(doc.snapshot()).chain(reopened(&doc)) {
         let own = hatch(&doc, made[0]);
-        assert!(own.is_solid && !own.is_associative && own.pattern.name == "SOLID");
+        assert!(own.is_solid && own.is_associative && own.pattern.name == "SOLID");
         assert_eq!(own.common.layer, "SOMBREADO");
         assert_eq!(own.seed_points, [Vector2::new(9.0, 0.0)]);
         let flags: Vec<u32> = own.paths.iter().map(|path| path.flags.bits()).collect();

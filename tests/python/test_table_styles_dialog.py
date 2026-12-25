@@ -446,7 +446,15 @@ def test_a_number_that_cannot_be_is_said_and_not_accepted(editor: Editor) -> Non
     assert "Gone" in editor.says.text() and not ok.isEnabled()
 
 
+def needs_letters(editor: Editor) -> None:
+    """Skips where there are no fonts: every letter is then a box as wide."""
+    letters = editor.fontMetrics()
+    if letters.horizontalAdvance("i") == letters.horizontalAdvance("W"):
+        pytest.skip("no fonts here")
+
+
 def test_its_labels_take_no_more_room_than_they_need(editor: Editor) -> None:
+    needs_letters(editor)
     editor.show()
     labels = [label for box in editor.findChildren(Fieldset) for label in box.labels]
     assert len({label.width() for label in labels}) == 1 and labels[0].width() < LABEL
@@ -645,16 +653,20 @@ def ink(preview: StylePreview, row: int, across: float) -> tuple[float, float]:
     return max(across_) - min(across_), max(down) - min(down)
 
 
-def test_a_turned_text_and_the_bar_are_drawn(editor: Editor) -> None:
+def test_the_bar_is_drawn(editor: Editor) -> None:
+    bar = editor.preview.bars()[0].center().toPoint()
+    shown = editor.preview.grab().toImage().pixelColor(bar)
+    assert shown.saturation() > 100, "the house orange"
+
+
+def test_a_turned_text_is_drawn_turned(editor: Editor) -> None:
+    needs_letters(editor)
     preview = editor.cell_preview
     wide, tall = ink(preview, 0, 0.55)
     assert wide > tall
     pick(editor.angle, 1)
     wide, tall = ink(preview, 0, 0.55)
     assert tall > wide
-    bar = editor.preview.bars()[0].center().toPoint()
-    shown = editor.preview.grab().toImage().pixelColor(bar)
-    assert shown.saturation() > 100, "the house orange"
 
 
 def test_a_border_in_a_linetype_is_dashed(editor: Editor) -> None:

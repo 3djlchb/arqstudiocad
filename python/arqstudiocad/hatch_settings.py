@@ -94,6 +94,8 @@ class HatchSettings:
     texts: bool = True
     gap: float = 0.0
     separate: bool = False
+    #: Whether it follows the objects of its boundary (HPASSOC).
+    associative: bool = True
 
     def choose(self, pattern: HatchPattern) -> None:
         """Fills with ``pattern``. The scale typed is kept, as AutoCAD's,
@@ -151,8 +153,9 @@ class HatchSettings:
         return (left if side == "l" else right), (bottom if up == "b" else top)
 
     def match(self, look: CadHatchLook, patterns: Mapping[str, HatchPattern]) -> bool:
-        """Takes how another hatch is made, all but where its pattern starts,
-        which is ``patterns``' of its name; False if there is none."""
+        """Takes how another hatch is made, with the one of ``patterns`` of its
+        name; False if there is none. Not where its pattern starts, nor
+        whether it follows its boundary."""
         if look.pattern is not None:
             pattern = patterns.get(look.pattern[0].upper())
             if pattern is None:
@@ -189,6 +192,7 @@ class HatchSettings:
             "color": self.color,
             "layer": self.layer,
             "transparency": self.transparency,
+            "associative": self.associative,
         }
         if self.kind == "solid":
             return given

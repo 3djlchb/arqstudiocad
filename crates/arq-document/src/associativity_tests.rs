@@ -239,13 +239,17 @@ fn a_link_that_would_close_a_cycle_is_not_followed() {
     let mut doc = Document::new();
     let a = dimension(&mut doc, (0.0, 0.0), (1.0, 0.0));
     let b = dimension(&mut doc, (0.0, 1.0), (1.0, 1.0));
+    let zero = doc.layer_by_name("0").unwrap().id();
+    let other = Handle::new(doc.add_entity(line((0.0, 9.0), (5.0, 9.0)), zero).unwrap());
     associate(&mut doc, a, &[b]);
-    associate(&mut doc, b, &[a]);
+    associate(&mut doc, b, &[other, a]);
     doc.set_evaluator(LinkKind::Dimension, Arc::new(FollowEnds));
     let followed: Vec<Handle> = doc.links().iter().map(|l| l.dependent).collect();
     assert_eq!(followed, [a.min(b)]);
+    // None of its edges is left, not even those that close nothing.
+    let graph = &mut doc.associativity.graph;
+    assert!(!graph.remove_dependency(node(other), node(b)));
     // A dependent with two associations follows the first only.
-    let zero = doc.layer_by_name("0").unwrap().id();
     let measured = Handle::new(doc.add_entity(line((0.0, 0.0), (5.0, 0.0)), zero).unwrap());
     let c = dimension(&mut doc, (0.0, 0.0), (5.0, 0.0));
     associate(&mut doc, c, &[measured]);
