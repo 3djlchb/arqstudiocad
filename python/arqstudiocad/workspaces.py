@@ -1074,7 +1074,14 @@ CAD = Discipline(
                 RibbonGroup(
                     "table_data",
                     lambda: tr("Data"),
-                    ("table:sort_up", "table:sort_down", "table:fill_down"),
+                    (
+                        "table:subtotals",
+                        "table:total_row",
+                        "table:sort_up",
+                        "table:sort_down",
+                        "table:fill_down",
+                    ),
+                    large=frozenset({"table:subtotals", "table:total_row"}),
                 ),
                 RibbonGroup(
                     "table_configuration",

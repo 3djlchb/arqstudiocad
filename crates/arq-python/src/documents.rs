@@ -20,8 +20,8 @@ use arq_core::{
     CadChangeSet as ChangeSet, CadDocument as CoreDocument, CadError, CellBorders, CellFormat,
     CellFunction, CellList, CellLocks, CellSide, ClashChoice, Currencies, DocumentId, EntityId,
     Fitting, LayerId, LinetypeComplexContent, LinetypeComplexDefinition, LinetypeDefinition,
-    LinetypeRotationMode, MatchSettings, MergeHow, Money, Over, TableEdit, TableSpec, TableWindow,
-    TrackCurve, ValueChange,
+    LinetypeRotationMode, MatchSettings, MergeHow, Money, Over, Subtotals, TableEdit, TableSpec,
+    TableWindow, TrackCurve, ValueChange,
 };
 use arq_geometry::{Geometry2, Line, SelectionPolygon, Tolerance, selection_polygons};
 use pyo3::exceptions::{PyTypeError, PyValueError};
@@ -79,6 +79,12 @@ type SampledBlockTable = (
     Vec<(f64, f64)>,
     Vec<SampledRow>,
 );
+
+/// What AutoSum works out, by its name.
+fn cell_function(name: &str) -> PyResult<CellFunction> {
+    CellFunction::read(name)
+        .ok_or_else(|| PyValueError::new_err(format!("{name:?} adds up nothing")))
+}
 
 /// Boxes or lines with their colors, for Python.
 fn colored(parts: Vec<([f64; 4], arq_core::Color)>) -> Vec<(FourNumbers, CadColor)> {
@@ -4036,9 +4042,72 @@ impl CadDocument {
         cells: [usize; 4],
         function: &str,
     ) -> PyResult<CadChangeSet> {
-        let function = CellFunction::read(function)
-            .ok_or_else(|| PyValueError::new_err(format!("{function:?} adds up nothing")))?;
-        self.edit_table(entity_id, &TableEdit::Total(cells, function))
+        self.edit_table(
+            entity_id,
+            &TableEdit::Total(cells, cell_function(function)?),
+        )
+    }
+
+    /// The rows of totals a table has: those of its subtotals, and the one of
+    /// the total at its end or None (ADR 0069 D7).
+    fn table_totals(&self, entity_id: EntityId) -> PyResult<(Vec<usize>, Option<usize>)> {
+        self.read(|cad| cad.document().table_totals(entity_id))?
+            .map(|rows| (rows.subtotals, rows.total))
+            .map_err(CadError::from)
+            .py()
+    }
+
+    /// Each column of a table: what its header says, empty with none, and
+    /// whether its data rows have numbers.
+    fn table_columns(&self, entity_id: EntityId) -> PyResult<Vec<(String, bool)>> {
+        self.read(|cad| cad.document().table_columns(entity_id))?
+            .map_err(CadError::from)
+            .py()
+    }
+
+    /// Puts at the end of a table a row with the total of each column of
+    /// numbers, named `label` in the first column, in place of the one there
+    /// is; with None, takes that one out.
+    #[pyo3(signature = (entity_id, label))]
+    fn set_table_total(
+        &self,
+        entity_id: EntityId,
+        label: Option<String>,
+    ) -> PyResult<CadChangeSet> {
+        self.edit_table(entity_id, &TableEdit::TotalRow(label))
+    }
+
+    /// Puts under each run of rows of a table that say the same in column
+    /// `by` their `function` for each of `columns`, in place of all its rows
+    /// of totals; the rows are sorted by that column before if `sort`.
+    /// `label` names each, `{name}` being what its rows say, and `total` the
+    /// one of them all, if there is to be one.
+    #[pyo3(signature = (entity_id, by, function, columns, label, *, sort=true, total=None))]
+    #[allow(clippy::too_many_arguments)]
+    fn set_table_subtotals(
+        &self,
+        entity_id: EntityId,
+        by: usize,
+        function: &str,
+        columns: Vec<usize>,
+        label: String,
+        sort: bool,
+        total: Option<String>,
+    ) -> PyResult<CadChangeSet> {
+        let new = Subtotals {
+            by,
+            function: cell_function(function)?,
+            columns,
+            sort,
+            label,
+            total,
+        };
+        self.edit_table(entity_id, &TableEdit::Subtotals(Some(new)))
+    }
+
+    /// Takes the rows of totals out of a table.
+    fn remove_table_subtotals(&self, entity_id: EntityId) -> PyResult<CadChangeSet> {
+        self.edit_table(entity_id, &TableEdit::Subtotals(None))
     }
 
     /// Pastes copied cells on a table's, `clip.over(cells)` of them; past the

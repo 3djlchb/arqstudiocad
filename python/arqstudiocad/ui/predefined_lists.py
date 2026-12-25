@@ -53,6 +53,7 @@ from arqstudiocad.ui.linetype_manager_dialog import current_text
 from arqstudiocad.ui.linetype_preview import linetype_preview
 from arqstudiocad.ui.list_samples import LINE_SAMPLE, layer_sample, lineweight_sample
 from arqstudiocad.ui.number_format import format_number
+from arqstudiocad.ui.subtotals_dialog import function_titles
 from arqstudiocad.ui.table_format import number_formats
 from arqstudiocad.ui.theme import THEMES, theme_title
 from arqstudiocad.ui.units_dialog import INSERTION_UNITS, angle_type_names, length_type_names
@@ -243,6 +244,11 @@ def predefined_lists() -> tuple[ListGroup, ...]:
             one("choose_block.supplier", tr("Supplier"), DRAWING, _of("supplier")),
         ),
         of(
+            tr("Subtotals"),
+            one("subtotals.by", tr("At each change in"), DRAWING, _table_columns),
+            one("subtotals.function", tr("Function"), FIXED, _table_functions),
+        ),
+        of(
             tr("Boundary Creation"),
             one("boundary.object_type", tr("Object type"), FIXED, _boundaries),
             one("boundary.set", tr("Boundary set"), FIXED, _boundary_sets),
@@ -404,6 +410,8 @@ _groupings = _these(lambda: [grouping_label(each) for each in GROUPINGS])
 _orders = _these(lambda: [order_label(each) for each in ORDERS])
 _costless = _these(lambda: [costless_label(each) for each in COSTLESS_PLACES])
 _turns = _these(lambda: [f"{90 * quarters}°" for quarters in range(4)])
+_table_columns = _these(lambda: [tr("Column {name}", name=name) for name in "ABC"])
+_table_functions = _these(lambda: list(function_titles().values()))
 _blocks = _from(lambda document: document.block_names, lambda: tr("Block"))
 
 

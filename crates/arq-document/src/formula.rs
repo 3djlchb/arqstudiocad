@@ -242,6 +242,47 @@ impl Formula {
         Some(Self { words, steps })
     }
 
+    /// Whether it is one function of cells of its own `column` over its `row`
+    /// and of nothing else: `Some` with the first of their rows, if any is
+    /// left.
+    pub(crate) fn adds_up(&self, row: usize, column: usize) -> Option<Option<usize>> {
+        self.with_function(CellFunction::Sum)?;
+        let mut first: Option<usize> = None;
+        for word in &self.words[1..] {
+            let [top, left, bottom, right] = match word {
+                Word::Cell(at) => [at.row, at.column, at.row, at.column],
+                Word::Range(from, to) => corners(*from, *to),
+                Word::Lost | Word::Sign('(' | ')' | ',') => continue,
+                _ => return None,
+            };
+            if (left, right) != (column, column) || bottom >= row {
+                return None;
+            }
+            first = Some(first.map_or(top, |first| first.min(top)));
+        }
+        Some(first)
+    }
+
+    /// It, one that [`adds_up`](Self::adds_up), without the cells that are
+    /// gone; None when it has no others.
+    pub(crate) fn without_lost(&self) -> Option<Self> {
+        let named = self
+            .words
+            .iter()
+            .filter(|word| matches!(word, Word::Cell(_) | Word::Range(..)));
+        let mut words = vec![self.words.first()?.clone(), Word::Sign('(')];
+        for (at, word) in named.enumerate() {
+            if at > 0 {
+                words.push(Word::Sign(','));
+            }
+            words.push(word.clone());
+        }
+        words.push(Word::Sign(')'));
+        // A function of nothing is none.
+        let steps = Reader::steps(&words)?;
+        Some(Self { words, steps })
+    }
+
     /// The cells it needs, each with its row and column: a cell, or the first
     /// and the last of a range.
     pub(crate) fn needs(&self) -> impl Iterator<Item = [usize; 4]> + '_ {

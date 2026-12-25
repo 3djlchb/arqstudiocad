@@ -27,6 +27,10 @@ use crate::table_lists::{CellList, list_cells};
 use crate::table_made::{MOST_CELLS, MOST_COLUMNS};
 use crate::table_props::shared;
 use crate::table_scale::{row_style_id, style_of};
+use crate::table_totals::{
+    Subtotals, TotalRows, data_over, data_to_sort, forget, join as join_totals, subtotal,
+    total_row, write_total,
+};
 use crate::text_list::{check_mark, hang};
 use crate::translate::handle;
 
@@ -144,6 +148,13 @@ pub enum TableEdit {
     /// new one; with one row, in its cells, those over them or at their left.
     /// Cells with such formulas alone are given the other function.
     Total(CellBox, CellFunction),
+    /// Puts at the end a row with the total of each column of numbers, named
+    /// so in the first column, in place of the one there is; None takes that
+    /// one out.
+    TotalRow(Option<String>),
+    /// Puts a subtotal under each group of rows, in place of all the totals
+    /// there are; None takes those out.
+    Subtotals(Option<Subtotals>),
     /// Sorts the rows of the box, or all the data rows when it is in one,
     /// by its first column.
     Sort {
@@ -357,7 +368,7 @@ fn pass_on(table: &mut Table, from: (usize, usize), to: (usize, usize)) {
 
 /// Takes out of `table` the rows from `first` to `last`; merged cells that
 /// only lose some of their rows keep what they say.
-fn take_rows(cad: &CadDocument, table: &mut Table, first: usize, last: usize) {
+pub(crate) fn take_rows(cad: &CadDocument, table: &mut Table, first: usize, last: usize) {
     let mut ids: Vec<i32> = (0..table.rows.len())
         .map(|row| row_style_id(style_of(cad, table), table, row))
         .collect();
@@ -588,8 +599,13 @@ impl Document {
         match edit {
             TableEdit::InsertRows { row, count, after } => {
                 let at = (row + usize::from(*after)).max(labels(cad, old));
-                let like = model(cad, old, *row);
+                let totals = TotalRows::of(self, old);
+                let like = Some(*row)
+                    .filter(|row| totals.has(*row))
+                    .and_then(|row| data_over(cad, old, &totals, row))
+                    .or_else(|| model(cad, old, *row));
                 put_rows(&mut table, at, *count, like);
+                join_totals(&mut table, &totals, *row, *after, (at, *count));
                 let snug = like.is_none_or(|row| free[row]);
                 free.splice(at..at, vec![snug; *count]);
                 if let Some(laid) = &mut laid {
@@ -607,6 +623,7 @@ impl Document {
             TableEdit::RemoveRows(first, last) => {
                 take_rows(cad, &mut table, *first, *last);
                 free.drain(*first..=*last);
+                forget(self, &mut table, &mut free);
             }
             TableEdit::RemoveColumns(first, last) => take_columns(&mut table, *first, *last),
             TableEdit::Sizes { columns, rows } => {
@@ -766,15 +783,21 @@ impl Document {
                     }
                     let cell = &mut table.rows[row].cells[column];
                     refuse_held(cell_hold(cell))?;
-                    write_cell(cell, &text);
+                    write_total(cell, &text, *function);
                 }
             }
+            TableEdit::Subtotals(_) | TableEdit::Sort { .. } if laid.is_some() => {
+                return Err(follows_blocks());
+            }
+            TableEdit::TotalRow(label) => {
+                total_row(self, &mut table, &mut free, label.as_deref())?;
+            }
+            TableEdit::Subtotals(new) => subtotal(self, &mut table, &mut free, new.as_ref())?,
             TableEdit::Sort { cells, descending } => {
-                if laid.is_some() {
-                    return Err(follows_blocks());
+                if let Some(cells) = data_to_sort(self, old, *cells)? {
+                    let order = sort(cad, &mut table, cells, *descending)?;
+                    free = order.iter().map(|row| free[*row]).collect();
                 }
-                let order = sort(cad, &mut table, *cells, *descending)?;
-                free = order.iter().map(|row| free[*row]).collect();
             }
             // Below, with what is known of its blocks.
             TableEdit::Format(..)
@@ -890,6 +913,14 @@ impl Document {
                     .ok_or_else(|| refused("a table's rows and columns have a size"))
             }
             TableEdit::Style(_) => Ok(()),
+            TableEdit::TotalRow(None) | TableEdit::Subtotals(None) => Ok(()),
+            TableEdit::TotalRow(Some(_)) => few(rows.saturating_add(1), columns),
+            TableEdit::Subtotals(Some(new)) => {
+                for column in new.columns.iter().chain([&new.by]) {
+                    within(table, [0, *column, 0, *column])?;
+                }
+                Ok(())
+            }
             TableEdit::Merge(cells, how) => {
                 let parts = parts(within(table, *cells)?, *how);
                 if parts.is_empty() {
@@ -1004,6 +1035,16 @@ impl Document {
                 } else {
                     Err(follows_blocks())
                 };
+            }
+            // Its words are those of its configuration.
+            TableEdit::TotalRow(label) => {
+                if config.columns.iter().all(|c| c.field != BlockField::Amount) {
+                    return Err(refused("there are no numbers to add up"));
+                }
+                if config.total == label.is_some() {
+                    return Ok(Some(false));
+                }
+                config.total = label.is_some();
             }
             _ => return Ok(None),
         }

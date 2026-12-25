@@ -236,6 +236,8 @@ _TABLE_ICONS = {
     "table:thousands": "thousands",
     "table:more_decimals": "more-decimals",
     "table:fewer_decimals": "fewer-decimals",
+    "table:subtotals": "subtotals",
+    "table:total_row": "total-row",
     "table:sort_up": "sort-up",
     "table:sort_down": "sort-down",
     "table:fill_down": "fill-down",
