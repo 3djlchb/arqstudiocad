@@ -4,8 +4,7 @@ use acadrust::objects::{
 };
 
 use crate::Document;
-
-const KEY: &str = "ACAD_ROUNDTRIP_2008_TABLESTYLE_CELLSTYLEMAP";
+use crate::table_style_map::KEY;
 
 fn same_row(
     source: &Document,
@@ -67,8 +66,11 @@ fn same_base(a: &TableStyle, b: &TableStyle) -> bool {
         (None, Some(actual)) => {
             // A legacy style has no base record. Accept only the canonical
             // base with its explicit margins, not arbitrary extra properties.
+            // It says which way the rows go.
+            let up = a.flow_direction == acadrust::objects::TableFlowDirection::Up;
             let expected = NamedTableCellStyle {
                 cell_style: TableCellStyleData {
+                    merge_flags: if up { TableCellStyleData::FLOW_UP } else { 0 },
                     style_type: 5,
                     data_flags: 1,
                     background_color: Color::None,

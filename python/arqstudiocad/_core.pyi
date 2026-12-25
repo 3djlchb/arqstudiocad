@@ -8,7 +8,16 @@ from collections.abc import Mapping, Sequence
 from os import PathLike
 from pathlib import Path
 from types import TracebackType
-from typing import ClassVar, Literal, Protocol, SupportsFloat, SupportsIndex, final
+from typing import (
+    ClassVar,
+    Literal,
+    Protocol,
+    SupportsFloat,
+    SupportsIndex,
+    TypedDict,
+    final,
+    type_check_only,
+)
 
 __version__: str
 
@@ -151,6 +160,47 @@ type _Costless = Literal["apart", "with", "out"]
 #: Left, bottom, right, top.
 type _Box = tuple[float, float, float, float]
 #: A dimension style's variable, by AutoCAD's name ("DIMTXT": 2.5).
+type _SampledBlockTable = tuple[
+    tuple[float, float],
+    list[tuple[_Box, CadColor]],
+    list[tuple[_Box, CadColor, int]],
+    list[tuple[_RowKind, _Point, int, float, float, CadColor, str]],
+    list[tuple[_Box, CadColor]],
+    list[tuple[float, float]],
+    list[tuple[float, float, _BlockRowKind, str, str]],
+]
+
+@type_check_only
+class _StyleBorder(TypedDict):
+    shown: bool
+    weight: int
+    linetype: str
+    color: CadColor
+    double: float | None
+
+@type_check_only
+class _CellStyle(TypedDict):
+    id: int
+    name: str
+    data: bool
+    fill: CadColor | None
+    alignment: int
+    format: CadNumberFormat | None
+    foreign_format: bool
+    across: float
+    up: float
+    merge: bool
+    text_style: str
+    height: float
+    color: CadColor
+    turn: float
+    borders: list[_StyleBorder]
+
+@type_check_only
+class _TableStyle(TypedDict):
+    up: bool
+    cells: list[_CellStyle]
+
 type _DimStyleValue = float | int | bool | str | CadColor | None
 type _DimSampleLine = tuple[str, str, bool, list[tuple[float, float]]]
 type _DimSampleText = tuple[str, tuple[float, float], float, float]
@@ -1144,6 +1194,21 @@ class CadDocument:
     def table_styles(self) -> list[str]: ...
     def current_table_style(self) -> str: ...
     def set_current_table_style(self, name: str) -> CadChangeSet: ...
+    def table_style_summaries(self) -> list[tuple[str, int]]: ...
+    def table_style_settings(self, name: str) -> _TableStyle: ...
+    def create_table_style(
+        self, name: str, like: str | None = None, settings: _TableStyle | None = None
+    ) -> CadChangeSet: ...
+    def change_table_style(self, name: str, settings: _TableStyle) -> CadChangeSet: ...
+    def rename_table_style(self, old: str, new: str) -> CadChangeSet: ...
+    def delete_table_style(self, name: str) -> CadChangeSet: ...
+    def table_style_sample(
+        self,
+        name: str,
+        columns: Sequence[float],
+        rows: Sequence[tuple[int, Sequence[str]]],
+        settings: _TableStyle | None = None,
+    ) -> tuple[_SampledBlockTable, list[float], list[str]]: ...
     def add_table(
         self,
         insertion: _PointLike,
@@ -1382,15 +1447,7 @@ class CadDocument:
     def tied_cell(self, entity_id: int, row: int, column: int) -> tuple[str | None, str] | None: ...
     def block_table_sample(
         self, config: CadBlockTable, style: str | None = None, table: int | None = None
-    ) -> tuple[
-        tuple[float, float],
-        list[tuple[_Box, CadColor]],
-        list[tuple[_Box, CadColor, int]],
-        list[tuple[_RowKind, _Point, int, float, float, CadColor, str]],
-        list[tuple[_Box, CadColor]],
-        list[tuple[float, float]],
-        list[tuple[float, float, _BlockRowKind, str, str]],
-    ]: ...
+    ) -> _SampledBlockTable: ...
     def create_layer(self, name: str) -> tuple[int, CadChangeSet]: ...
     def rename_layer(self, layer_id: int, name: str) -> CadChangeSet: ...
     def set_layer_color(self, layer_id: int, color: CadColor) -> CadChangeSet: ...

@@ -254,7 +254,10 @@ class QuietUi:
         return action, replace(state, **changes)
 
     def insert_table(
-        self, document: CadDocument, state: TableDialogState
+        self,
+        document: CadDocument,
+        state: TableDialogState,
+        report: Callable[[CadChangeSet], object],
     ) -> TableDialogState | None:
         self.table_shown.append(state)
         answer = self.table_dialog.pop(0) if self.table_dialog else None
@@ -345,6 +348,11 @@ class QuietUi:
         return True if self.panel_for is None else self.panel_for(name)
 
     def show_linetype_manager(
+        self, document: CadDocument, report: Callable[[CadChangeSet], object]
+    ) -> bool:
+        return True
+
+    def show_table_styles(
         self, document: CadDocument, report: Callable[[CadChangeSet], object]
     ) -> bool:
         return True

@@ -494,11 +494,15 @@ class UiServices(Protocol):
         ...
 
     def insert_table(
-        self, document: CadDocument, state: TableDialogState
+        self,
+        document: CadDocument,
+        state: TableDialogState,
+        report: Callable[[CadChangeSet], object],
     ) -> TableDialogState | None:
         """The Insert Table dialog over ``document``, filled from ``state``
         (TABLE, ADR 0069 D3): what it holds on OK; None if it was
-        cancelled."""
+        cancelled. Its gear opens the Table Style Manager, whose changes go
+        to ``report`` as they are made."""
         ...
 
     def configure_block_table(
@@ -606,6 +610,14 @@ class UiServices(Protocol):
         """Opens the current drawing's Dimension Style Manager (DIMSTYLE, ADR
         0059 delivery 8) until it closes; each change it makes goes to
         ``report`` as it is made."""
+        ...
+
+    def show_table_styles(
+        self, document: CadDocument, report: Callable[[CadChangeSet], object]
+    ) -> bool:
+        """Opens the current drawing's Table Style Manager (TABLESTYLE, ADR
+        0069 D6) until it closes; each change it makes goes to ``report`` as
+        it is made."""
         ...
 
     def show_hatch_patterns(

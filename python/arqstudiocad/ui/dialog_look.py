@@ -279,15 +279,17 @@ class Fieldset(QGroupBox):
         self._column.setContentsMargins(10, 8, 10, 8)
         self._column.setSpacing(6)
 
-    def field(self, text: str, widget: QWidget) -> None:
-        """A row: ``text`` in the labels' column, then ``widget``."""
+    def field(self, text: str, widget: QWidget, *more: QWidget) -> None:
+        """A row: ``text`` in the labels' column, then ``widget`` and what
+        goes with it."""
         label = QLabel(text, self)
         label.setBuddy(widget)
         self.labels.append(label)
         row = QHBoxLayout()
         row.setSpacing(8)
         row.addWidget(label)
-        row.addWidget(widget)
+        for each in (widget, *more):
+            row.addWidget(each)
         row.addStretch(1)
         self._column.addLayout(row)
 
@@ -310,16 +312,18 @@ class Fieldset(QGroupBox):
             self._column.addWidget(item)
 
 
-def align(dialog: QWidget, widest: Callable[[QWidget], int] | None = None) -> None:
+def align(
+    dialog: QWidget, widest: Callable[[QWidget], int] | None = None, label_width: int = LABEL
+) -> None:
     """Gives every :class:`Fieldset` of ``dialog`` the same column of
-    labels and its fields their widths, at least the mockup's; called once
-    they are filled."""
+    labels, at least ``label_width`` wide, and its fields their widths, at
+    least the mockup's; called once they are filled."""
     hint = widest or (lambda widget: widget.sizeHint().width())
     labels = [label for box in dialog.findChildren(Fieldset) for label in box.labels]
     lists = [w for label in labels if isinstance(w := label.buddy(), QComboBox)]
     for widget in (*labels, *lists):
         widget.ensurePolished()
-    column = max([LABEL, *map(hint, labels)])
+    column = max([label_width, *map(hint, labels)])
     for label in labels:
         label.setFixedWidth(column)
     width = min(LIST_MOST, max([LIST, *map(hint, lists)]))

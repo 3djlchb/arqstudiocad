@@ -18,14 +18,16 @@ use crate::document::Document;
 use crate::entity::EntityId;
 use crate::error::DocumentResult;
 use crate::formula_value::dated;
-use crate::table_block::{look, quarters, shows_block};
+use crate::table_block::{look, own_turn, quarters_in, shows_block};
 use crate::table_cells::{CellHold, cell_hold, write_cell};
 use crate::table_edit::{
     CellBox, cut, follows_blocks, format_locked, is_label, labels, refused, remerge, touches,
     within,
 };
 use crate::table_flow::Flow;
-use crate::table_format::{EDGES, border_of, facing, own_style, set_border, show_numbers, turn};
+use crate::table_format::{
+    EDGES, border_of, facing, own_style, set_border, set_turn, show_numbers,
+};
 use crate::table_formulas::{
     as_kept, copy_formula, follow_order, lifted, lifted_cell, number_of, shift,
 };
@@ -641,7 +643,7 @@ pub(crate) fn paint(
     };
     let emphasis = emphasis_of(like.cell.text_value());
     let number = number_format(&like.cell);
-    let turned = quarters(&like.cell).unwrap_or_default();
+    let turned = own_turn(&like.cell).map(|turn| quarters_in(turn).unwrap_or_default());
     let flow = Flow::of(&like.cell);
     let looks = like
         .cell
@@ -682,7 +684,7 @@ pub(crate) fn paint(
                 content.geometry = None;
             }
             if !tied && !shows_block(cell) {
-                turn(cell, turned);
+                set_turn(cell, turned);
                 flow.put(cell);
             }
             if tied {

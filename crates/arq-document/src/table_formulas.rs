@@ -15,7 +15,9 @@ use acadrust::{CadDocument, EntityType, Handle};
 
 use crate::block_data::Currencies;
 use crate::block_table_live::show;
-use crate::cell_text::{NumberFormat, number_format, picture_of, put_result, spoken};
+use crate::cell_text::{
+    NumberFormat, has_own_format, inherit_format, number_format, picture_of, put_result, spoken,
+};
 use crate::change::BlocksTouched;
 use crate::document::Document;
 use crate::entity::EntityId;
@@ -26,7 +28,9 @@ use crate::formula_functions::Context;
 use crate::formula_value::{Look, Value};
 use crate::table_block::{quarters, shows_block, undrawable};
 use crate::table_clip::{said, value};
+use crate::table_dress::Formats;
 use crate::table_edit::{CellBox, refused, within};
+use crate::table_scale::style_of;
 use crate::translate::{handle, plain_paragraphs};
 
 /// The name of the custom data that has a cell's formula.
@@ -370,7 +374,9 @@ pub(crate) fn lifted_cell(
     content.field_handle = None;
     content.content_type = TableCellContentType::Value;
     // The field's says how it is shown, not the cell's.
-    if !held.picture.is_empty() && content.value_format != held.picture {
+    // Nor, when it is its cell style's, the cell's.
+    let shown = [&content.value_format, &content.value.format];
+    if !held.picture.is_empty() && !shown.contains(&&held.picture) {
         const FORMAT: i32 = 2;
         content.value_format.clone_from(&held.picture);
         content.format_value_unit_type = inner_unit(&held.picture);
@@ -427,9 +433,19 @@ pub(crate) fn said_by_fields<'a>(cad: &CadDocument, table: &'a Table) -> Cow<'a,
 pub(crate) fn lifted<'a>(cad: &CadDocument, table: &'a Table) -> Cow<'a, Table> {
     let size = (table.rows.len(), table.columns.len());
     let mut new = Cow::Borrowed(table);
+    let formats = Formats::of(style_of(cad, table));
     for (row, cells) in table.rows.iter().enumerate() {
-        for (column, cell) in cells.cells.iter().enumerate() {
-            if let Some(cell) = lifted_cell(cad, cell, size) {
+        for (column, was) in cells.cells.iter().enumerate() {
+            if let Some(mut cell) = lifted_cell(cad, was, size) {
+                // Version 2007 says it in the field alone, though it is the
+                // cell style's.
+                if picture_of(was).is_none()
+                    && !has_own_format(was)
+                    && let Some(format) = formats.at(table, row, column)
+                    && picture_of(&cell).is_some_and(|own| own == format.picture())
+                {
+                    inherit_format(&mut cell, Some(format));
+                }
                 new.to_mut().rows[row].cells[column] = cell;
             }
         }

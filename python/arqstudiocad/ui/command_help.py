@@ -172,6 +172,7 @@ def help_texts() -> dict[str, str]:
         ),
         "DIMCENTER": tr("Marks the center of a circle or an arc."),
         "DIMSTYLE": tr("Creates, changes and sets the dimension styles."),
+        "TABLESTYLE": tr("Creates, changes and sets the table styles."),
         "HATCH": tr("Fills closed areas with a pattern, a gradient or a solid color."),
         "GRADIENT": tr("Fills closed areas going from one color to another."),
         "HATCHEDIT": tr("Changes a hatch: its fill, colors, layer, origin, islands and boundary."),

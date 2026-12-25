@@ -770,7 +770,13 @@ CAD = Discipline(
                     control_widths=((DIMENSION_STYLE, 150),),
                     settings="DIMSTYLE",
                 ),
-                RibbonGroup("tables", lambda: tr("Tables"), ("TABLE",), large=frozenset({"TABLE"})),
+                RibbonGroup(
+                    "tables",
+                    lambda: tr("Tables"),
+                    ("TABLE",),
+                    large=frozenset({"TABLE"}),
+                    settings="TABLESTYLE",
+                ),
             ),
         ),
         # Measuring, creating and editing solids (maintainer, 2026-10-31):

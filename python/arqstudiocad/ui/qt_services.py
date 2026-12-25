@@ -333,10 +333,13 @@ class QtUiServices:
         return boundary_dialog.create_boundary(state, self._theme(), self._parent)
 
     def insert_table(
-        self, document: CadDocument, state: TableDialogState
+        self,
+        document: CadDocument,
+        state: TableDialogState,
+        report: Callable[[CadChangeSet], object],
     ) -> TableDialogState | None:
         return insert_table_dialog.insert_table(
-            document, state, self._parent, self._block_templates()
+            document, state, self._parent, self._block_templates(), report
         )
 
     def configure_block_table(
@@ -461,6 +464,15 @@ class QtUiServices:
         from arqstudiocad.ui.dimension_styles_dialog import DimensionStylesDialog
 
         DimensionStylesDialog(document, report, self._parent).exec()
+        return True
+
+    def show_table_styles(
+        self, document: CadDocument, report: Callable[[CadChangeSet], object]
+    ) -> bool:
+        # Not at start-up, as the dimension styles'.
+        from arqstudiocad.ui.table_styles_dialog import TableStylesDialog
+
+        TableStylesDialog(document, report, self._parent).exec()
         return True
 
     def _remember(self, path: str) -> Path | None:

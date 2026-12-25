@@ -9,7 +9,7 @@ use arq_geometry::Point2;
 use crate::document::Document;
 use crate::entity::{Color, EntityId};
 use crate::error::{DocumentError, DocumentResult};
-use crate::table_block::{looks, quarters, shows_block};
+use crate::table_block::{looks, shows_block};
 use crate::table_cells::TableGrid;
 use crate::table_edit::{CellBox, TableEdit, cut, refused, touches, within};
 use crate::table_scale::style_of;
@@ -315,7 +315,7 @@ impl Document {
                 height.see(look.height);
                 color.see(color_from_codec(look.color));
                 if !shows_block(cell) {
-                    turn.see(quarters(cell).unwrap_or_default());
+                    turn.see(look.quarters().unwrap_or_default());
                 }
             }
         }

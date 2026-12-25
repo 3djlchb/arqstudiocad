@@ -79,6 +79,7 @@ def table(ctx: CommandContext) -> CommandScript:
             template=template,
             config=config,
         ),
+        partial(ctx.session.report, document),
     )
     if state is None:
         raise CommandCancelledError()
@@ -86,7 +87,7 @@ def table(ctx: CommandContext) -> CommandScript:
     remembered[BLOCKS] = (state.from_blocks, state.template, state.config, document.id)
     shape = state.shape()
     _remember(ctx, document, shape)
-    if state.style != current:
+    if state.style != document.current_table_style():
         # As -TABLE's Style option.
         ctx.session.edit(document, partial(_make_current, name=state.style))
     if state.from_blocks:

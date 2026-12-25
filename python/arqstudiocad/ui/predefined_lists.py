@@ -55,6 +55,7 @@ from arqstudiocad.ui.list_samples import LINE_SAMPLE, layer_sample, lineweight_s
 from arqstudiocad.ui.number_format import format_number
 from arqstudiocad.ui.subtotals_dialog import function_titles
 from arqstudiocad.ui.table_format import number_formats
+from arqstudiocad.ui.table_properties import alignment_name
 from arqstudiocad.ui.theme import THEMES, theme_title
 from arqstudiocad.ui.units_dialog import INSERTION_UNITS, angle_type_names, length_type_names
 from arqstudiocad.ui.viewport import LINEWEIGHT_DEFAULT_MM, LINEWEIGHTS_MM
@@ -241,6 +242,25 @@ def predefined_lists() -> tuple[ListGroup, ...]:
             one("table.style", tr("Table style"), DRAWING, _table_styles),
             one("table.template", tr("Template"), FIXED, _table_templates),
             one("table.cell_style", tr("Cell styles"), FIXED, _cell_styles),
+        ),
+        of(
+            tr("Table Style Manager"),
+            one("table_styles.filter", tr("Filter"), FIXED, _style_filters),
+            one("table_styles.start_with", tr("Start with"), DRAWING, _table_styles),
+        ),
+        of(
+            tr("Modify Table Style"),
+            one("table_style.direction", tr("Table direction"), FIXED, _directions),
+            one("table_style.cell_style", tr("Cell styles"), DRAWING, _cell_styles),
+            one("table_style.color", tr("Colors"), RECENT, _colors, samples=True),
+            one("table_style.alignment", tr("Alignment"), FIXED, _alignments),
+            one("table_style.format", tr("Number format"), FIXED, _number_formats),
+            one("table_style.decimals", tr("Precision"), FIXED, _precisions),
+            one("table_style.type", tr("Type"), FIXED, _cell_types),
+            one("table_style.text_style", tr("Text style"), DRAWING, _text_names),
+            one("table_style.angle", tr("Text angle"), FIXED, _turns),
+            one("table_style.lineweight", tr("Lineweights"), FIXED, _style_weights),
+            one("table_style.linetype", tr("Linetypes"), DRAWING, _linetype_names),
         ),
         of(
             tr("Select color"),
@@ -525,6 +545,9 @@ _length_formats = _these(lambda: [unit_format_name(value) for value in range(1, 
 _angle_formats = _these(lambda: [angle_format_name(value) for value in range(4)])
 _decimals = _these(lambda: [tr("'.' (Period)"), tr("',' (Comma)"), tr("' ' (Space)")])
 _cell_styles = _these(lambda: [kind_name("title"), kind_name("header"), kind_name("data")])
+_directions = _these(lambda: [tr("Downwards"), tr("Upwards")])
+_alignments = _these(lambda: [alignment_name(place) for place in range(1, 10)])
+_cell_types = _these(lambda: [tr("Data"), tr("Labels")])
 _boundaries = _these(lambda: [tr("Polyline"), tr("Region")])
 _boundary_sets = _these(lambda: [tr("Current viewport"), tr("Existing set")])
 _increments = _these(lambda: [format_number(degrees) for degrees in POLAR_INCREMENTS])

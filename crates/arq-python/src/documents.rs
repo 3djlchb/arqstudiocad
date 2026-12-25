@@ -21,7 +21,7 @@ use arq_core::{
     CellFormat, CellFunction, CellList, CellLocks, CellSide, ClashChoice, Currencies, DocumentId,
     EntityId, Fitting, KnownBlock, LayerId, LinetypeComplexContent, LinetypeComplexDefinition,
     LinetypeDefinition, LinetypeRotationMode, MatchSettings, MergeHow, Money, Over, Subtotals,
-    TableEdit, TableSpec, TableWindow, TrackCurve, ValueChange,
+    TableEdit, TableSample, TableSpec, TableWindow, TrackCurve, ValueChange,
 };
 use arq_geometry::{Geometry2, Line, SelectionPolygon, Tolerance, selection_polygons};
 use pyo3::exceptions::{PyTypeError, PyValueError};
@@ -41,6 +41,7 @@ use crate::info::{
     CadEntityInfo, CadLayerInfo, CadNumberFormat, CadSolidMeasures, CadTableCell, CadTableGrid,
     CadValueList,
 };
+use crate::table_styles;
 use crate::text_styles::CadTextStyle;
 use crate::units::CadUnits;
 use crate::values::{
@@ -79,6 +80,29 @@ type SampledBlockTable = (
     Vec<(f64, f64)>,
     Vec<SampledRow>,
 );
+
+/// A sample of a table with what it says, for Python.
+fn sampled(sample: TableSample) -> SampledBlockTable {
+    let lines = sample.lines.into_iter();
+    let texts = sample.texts.into_iter().map(|t| {
+        let kind = row_kind_name(t.kind);
+        let color = CadColor(t.color);
+        (kind, t.at, t.attachment, t.width, t.height, color, t.says)
+    });
+    let rows = sample.rows.into_iter();
+    (
+        (sample.width, sample.height),
+        colored(sample.fills),
+        lines
+            .map(|(at, color, weight)| (at.into(), CadColor(color), weight))
+            .collect(),
+        texts.collect(),
+        colored(sample.pictures),
+        sample.columns,
+        rows.map(|r| (r.top, r.bottom, r.kind.name(), r.name, r.group))
+            .collect(),
+    )
+}
 
 /// What AutoSum works out, by its name.
 fn cell_function(name: &str) -> PyResult<CellFunction> {
@@ -3235,6 +3259,85 @@ impl CadDocument {
         self.change(|cad| cad.set_current_table_style(name))
     }
 
+    /// Each table style as the Table Style manager lists it (ADR 0069 D6):
+    /// its name and how many tables are in it.
+    fn table_style_summaries(&self) -> PyResult<Vec<(String, usize)>> {
+        self.read(|cad| {
+            let found = cad.document().table_style_summaries().into_iter();
+            found.map(|s| (s.name, s.uses)).collect()
+        })
+    }
+
+    /// What a table style says, for its Modify dialog: `up`, whether its rows
+    /// go up from the insertion point, and `cells`, its cell styles: the
+    /// title's, the header's, the data's (`id` 1, 2 and 3) and its own.
+    fn table_style_settings(&self, name: &str) -> PyResult<table_styles::Settings> {
+        let settings = self.read(|cad| cad.document().table_style_settings(name))?;
+        Ok(settings.map_err(CadError::from).py()?.into())
+    }
+
+    /// Makes table style `name`, a copy of `like` or of the current one, as
+    /// `settings` says when given; one undo step named TABLESTYLE, as are the
+    /// three below. A cell style with `id` 0 is a new one.
+    #[pyo3(signature = (name, like = None, settings = None))]
+    fn create_table_style(
+        &self,
+        name: &str,
+        like: Option<&str>,
+        settings: Option<table_styles::Settings>,
+    ) -> PyResult<CadChangeSet> {
+        let settings = settings.map(Into::into);
+        self.change(|cad| cad.create_table_style(name, like, settings.as_ref()))
+    }
+
+    /// Sets what a table style says, whole, and makes again the tables in it.
+    fn change_table_style(
+        &self,
+        name: &str,
+        settings: table_styles::Settings,
+    ) -> PyResult<CadChangeSet> {
+        let settings = settings.into();
+        self.change(|cad| cad.change_table_style(name, &settings))
+    }
+
+    /// Renames a table style; its tables follow. Standard is refused.
+    fn rename_table_style(&self, old: &str, new: &str) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.rename_table_style(old, new))
+    }
+
+    /// Deletes a table style: not Standard, the current one or one some table
+    /// is in.
+    fn delete_table_style(&self, name: &str) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.delete_table_style(name))
+    }
+
+    /// What a table style draws, as [`block_table_sample`]'s, with
+    /// `settings` when given (the Modify dialog's, not set yet): a table whose
+    /// `columns` are so many heights of the data's text wide, and each of
+    /// whose `rows` is in the cell style at that place of its settings and
+    /// says those texts. Then how far each text is turned, in radians, and
+    /// each border's linetype. Changes nothing.
+    #[pyo3(signature = (name, columns, rows, settings = None))]
+    fn table_style_sample(
+        &self,
+        name: &str,
+        columns: Vec<f64>,
+        rows: Vec<(usize, Vec<String>)>,
+        settings: Option<table_styles::Settings>,
+    ) -> PyResult<(SampledBlockTable, Vec<f64>, Vec<String>)> {
+        let settings = settings.map(Into::into);
+        let sample = self
+            .read(|cad| {
+                let document = cad.document();
+                document.table_style_sample(name, settings.as_ref(), &columns, &rows)
+            })?
+            .map_err(CadError::from)
+            .py()?;
+        let turns = sample.texts.iter().map(|t| t.turn).collect();
+        let linetypes = sample.linetypes.clone();
+        Ok((sampled(sample), turns, linetypes))
+    }
+
     /// Makes a table on the current layer (TABLE, ADR 0069 D3), its first
     /// corner at `insertion`: `columns` columns `column_width` wide, and
     /// `data_rows` rows `row_lines` lines of text high under the title and
@@ -3459,27 +3562,7 @@ impl CadDocument {
             })?
             .map_err(CadError::from)
             .py()?;
-        let lines = sample.lines.into_iter();
-        let texts = sample.texts.into_iter().map(|t| {
-            let kind = row_kind_name(t.kind);
-            let color = CadColor(t.color);
-            (kind, t.at, t.attachment, t.width, t.height, color, t.says)
-        });
-        Ok((
-            (sample.width, sample.height),
-            colored(sample.fills),
-            lines
-                .map(|(at, color, weight)| (at.into(), CadColor(color), weight))
-                .collect(),
-            texts.collect(),
-            colored(sample.pictures),
-            sample.columns,
-            sample
-                .rows
-                .into_iter()
-                .map(|r| (r.top, r.bottom, r.kind.name(), r.name, r.group))
-                .collect(),
-        ))
+        Ok(sampled(sample))
     }
 
     /// Where a table's rows and columns are (ADR 0069 D4).

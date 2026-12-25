@@ -13,9 +13,8 @@ use crate::cell_text::{Emphasis, NumberFormat, number_format, put_text, spoken, 
 use crate::document::Document;
 use crate::entity::{Color, EntityId};
 use crate::error::{DocumentError, DocumentResult};
-use crate::table_block::{
-    TableHold, fit_rows, flows_up, look, quarters, row_needs, shows_block, undrawable,
-};
+use crate::table_block::{TableHold, fit_rows, flows_up, look, row_needs, shows_block, undrawable};
+use crate::table_dress::{Formats, dress_cell};
 use crate::table_edit::put_rows;
 use crate::table_flow::{Flow, Over};
 use crate::table_formulas::{
@@ -350,7 +349,7 @@ impl Document {
                 .filter(|a| (1..=9).contains(a))
                 .unwrap_or(5),
             flow: Flow::of(cell),
-            turn: quarters(cell).unwrap_or_default(),
+            turn: look.quarters().unwrap_or_default(),
         })
     }
 
@@ -391,6 +390,7 @@ impl Document {
             }
         }
         let mut changed = add_row;
+        let formats = Formats::of(style_of(self.cad(), &table));
         for (row, column, text) in texts {
             let (row, column) = first_of(&table, *row, *column)?;
             let cell = &mut table.rows[row].cells[column];
@@ -408,6 +408,10 @@ impl Document {
                 )));
             }
             let listed = typed(cell).is_some_and(|now| is_list(&now));
+            if laid.is_none() {
+                dress_cell(&formats, &mut table, row, column);
+            }
+            let cell = &mut table.rows[row].cells[column];
             write_cell(cell, &text);
             if !listed && is_list(&text) && Flow::of(cell).over != Some(Over::Row) {
                 let alignment = look(self.cad(), &table, row, column).alignment;

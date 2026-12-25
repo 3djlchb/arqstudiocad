@@ -13,7 +13,7 @@ use arq_document::{
     DimensionProperty, DimensionSpec, Document, DocumentError, Entity, EntityId, Extruded,
     FoundArea, HatchLook, HatchParts, LayerId, LinetypeDefinition, MarkWith, MatchSettings,
     PlanGeometry, PolylineStyle, RadialDimensionSpec, Regions, Revolved, TableEdit, TableSpec,
-    Units, ValueChange, ValueList,
+    TableStyleSettings, Units, ValueChange, ValueList,
 };
 use arq_geometry::{
     Arc, Chain, Circle, CrossingArea, Ellipse, Geometry2, GeometryError, JoinPath, Line, Point2,
@@ -1868,6 +1868,46 @@ impl CadDocument {
     /// Makes a table style current (CTABLESTYLE).
     pub fn set_current_table_style(&mut self, name: &str) -> CadResult<ChangeSet> {
         let ((), summary) = self.transact("TABLE", |doc| Ok(doc.set_current_table_style(name)?))?;
+        Ok(summary)
+    }
+
+    /// Makes table style `name`, a copy of `like` or of the current one, as
+    /// `settings` says when given (ADR 0069 D6): one undo step named
+    /// `TABLESTYLE`, as are the three below.
+    pub fn create_table_style(
+        &mut self,
+        name: &str,
+        like: Option<&str>,
+        settings: Option<&TableStyleSettings>,
+    ) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("TABLESTYLE", |doc| {
+            Ok(doc.create_table_style(name, like, settings)?)
+        })?;
+        Ok(summary)
+    }
+
+    /// Sets what a table style says, and makes again the tables in it.
+    pub fn change_table_style(
+        &mut self,
+        name: &str,
+        settings: &TableStyleSettings,
+    ) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("TABLESTYLE", |doc| {
+            Ok(doc.change_table_style(name, settings)?)
+        })?;
+        Ok(summary)
+    }
+
+    /// Renames a table style; its tables follow.
+    pub fn rename_table_style(&mut self, old: &str, new: &str) -> CadResult<ChangeSet> {
+        let ((), summary) =
+            self.transact("TABLESTYLE", |doc| Ok(doc.rename_table_style(old, new)?))?;
+        Ok(summary)
+    }
+
+    /// Deletes a table style no table is in.
+    pub fn delete_table_style(&mut self, name: &str) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("TABLESTYLE", |doc| Ok(doc.delete_table_style(name)?))?;
         Ok(summary)
     }
 

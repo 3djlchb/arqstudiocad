@@ -414,7 +414,8 @@ def used_keys() -> dict[str, str]:
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
                 other = path.name in ("renderer.py", "main_window.py", "options_dialog.py")
                 grid = path.name.endswith(("property_grid.py", "_properties.py", "_panel.py"))
-                if node.func.id != "Dropdown" and (node.func.id != "Choice" or other or grid):
+                name = node.func.id
+                if name not in ("Dropdown", "ColorChoice") and (name != "Choice" or other or grid):
                     continue
                 assert node.args, f"{where}: a dropdown without a key"
                 key = node.args[0]
