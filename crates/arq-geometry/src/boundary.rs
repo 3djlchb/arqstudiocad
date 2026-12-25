@@ -67,43 +67,23 @@ struct Step {
 }
 
 impl Trail {
-    /// The objects it follows, in order.
-    pub fn objects(&self) -> Vec<usize> {
-        let mut all: Vec<usize> = self.steps.iter().flat_map(|s| s.objects.clone()).collect();
-        all.sort_unstable();
-        all.dedup();
-        all
-    }
-
     /// Whether both go the same way round the same objects, from wherever
     /// each starts.
     pub fn is_same(&self, other: &Self) -> bool {
-        self.around == other.around && self.turns_into(&other.steps)
-    }
-
-    /// Whether one goes as the other does in a mirror. It may be so of two
-    /// outlines of the same objects: the two sides of a chord.
-    pub fn is_mirrored(&self, other: &Self) -> bool {
-        self.around == other.around && self.turns_into(&other.mirrored())
-    }
-
-    fn turns_into(&self, other: &[Step]) -> bool {
         let count = self.steps.len();
-        count == other.len()
+        self.around == other.around
+            && count == other.steps.len()
             && (0..count.max(1)).any(|from| {
                 let turned = self.steps.iter().cycle().skip(from).take(count);
-                turned.eq(other)
+                turned.eq(&other.steps)
             })
     }
 
-    /// As a mirror leaves it: the other way round, along segments that keep
-    /// their start and arcs that go counterclockwise again.
-    fn mirrored(&self) -> Vec<Step> {
-        let turned = self.steps.iter().rev().map(|step| Step {
-            ahead: step.ahead == step.arc,
-            ..step.clone()
-        });
-        turned.collect()
+    /// Whether both are on the same side of the same objects, in whatever
+    /// order and as many times as it may be.
+    pub fn is_beside(&self, other: &Self) -> bool {
+        let within = |one: &Self, all: &Self| one.steps.iter().all(|s| all.steps.contains(s));
+        self.around == other.around && within(self, other) && within(other, self)
     }
 }
 

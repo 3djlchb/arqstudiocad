@@ -468,14 +468,14 @@ impl Document {
     }
 
     /// `link`'s dependent no longer associative (ADR 0056 D3): a hatch
-    /// without its objects, or a dimension's association removed, with the dictionary entry and the
-    /// reactors that name it, in the change being recorded.
+    /// without its objects, or a dimension's association removed, with the
+    /// dictionary entry; and the reactors that name it, in the change being
+    /// recorded.
     pub(crate) fn dissociate(&mut self, link: &Link) {
         let association = link.association;
         if link.kind == LinkKind::Hatch {
             if let Some(EntityType::Hatch(hatch)) = self.cad_mut().get_entity_mut(association) {
                 crate::hatch_follow::unfollow(hatch);
-                hatch.common.raw_record = None;
             }
         } else {
             self.touch_structure();

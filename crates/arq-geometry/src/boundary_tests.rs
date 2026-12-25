@@ -355,7 +355,7 @@ fn an_outline_is_told_by_the_way_it_goes_round_its_objects() {
     let left = &of_size(&first, 30.0).trail;
     let right = &of_size(&first, 70.0).trail;
     assert!(!left.is_same(right) && !left.is_same(&whole[0].trail));
-    assert_eq!(left.objects(), [0, 1]);
+    assert!(left.is_beside(left) && !left.is_beside(right));
     // Of other sizes, moved or turned, it is the same one.
     for now in [
         halves(8.0, |x, y| (x + 100.0, y)),
@@ -363,41 +363,21 @@ fn an_outline_is_told_by_the_way_it_goes_round_its_objects() {
     ] {
         let (first, second) = (&of_size(&now, 80.0).trail, &of_size(&now, 20.0).trail);
         assert!(left.is_same(first) && right.is_same(second));
-        assert!(!left.is_same(second) && !left.is_mirrored(second));
+        assert!(!left.is_same(second));
     }
-    // In a mirror, it is that one the other way round.
-    let now = halves(8.0, |x, y| (-x, y));
-    let (first, second) = (&of_size(&now, 80.0).trail, &of_size(&now, 20.0).trail);
-    assert!(left.is_mirrored(first) && right.is_mirrored(second));
-    assert!(!left.is_mirrored(second));
 }
 
 #[test]
-fn the_two_sides_of_a_chord_are_told_apart_but_for_a_mirror() {
-    // A disc cut in two by a chord above its center.
-    let cut = |turn: f64| {
-        let objects = [
-            circle((0.0, 0.0), 5.0),
-            line((-9.0 * turn, 3.0), (9.0 * turn, 3.0)),
-        ];
-        BoundaryFinder::new(&objects, 0.0, tol()).outlines()
+fn the_sides_of_the_objects_are_told_whatever_their_order() {
+    // What is in two squares: a corner of each, and then a band across one.
+    let both = |corners: &[(f64, f64)]| {
+        let square = polygon(&[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]);
+        BoundaryFinder::new(&[square, polygon(corners)], 0.0, tol()).outlines()
     };
-    let small = |all: &[Outline]| -> Trail {
-        let faces = all.iter().filter(|one| !one.trail.around);
-        let least = faces.min_by(|a, b| area(&a.runs).total_cmp(&area(&b.runs)));
-        least.unwrap().trail.clone()
-    };
-    let large = |all: &[Outline]| -> Trail {
-        let faces = all.iter().filter(|one| !one.trail.around);
-        let most = faces.max_by(|a, b| area(&a.runs).total_cmp(&area(&b.runs)));
-        most.unwrap().trail.clone()
-    };
-    let (one, mirrored) = (cut(1.0), cut(-1.0));
-    assert!(small(&one).is_same(&small(&one)) && !small(&one).is_same(&large(&one)));
-    assert!(small(&one).is_mirrored(&small(&mirrored)));
-    assert!(large(&one).is_mirrored(&large(&mirrored)));
-    assert!(
-        small(&one).is_mirrored(&large(&one)),
-        "the same, in a mirror"
-    );
+    let corner = both(&[(6.0, 6.0), (20.0, 6.0), (20.0, 20.0), (6.0, 20.0)]);
+    let band = both(&[(-5.0, 2.0), (19.0, 2.0), (19.0, 5.0), (-5.0, 5.0)]);
+    let (corner, inside) = (&of_size(&corner, 16.0).trail, &of_size(&band, 30.0).trail);
+    assert!(corner.is_beside(inside) && !corner.is_same(inside));
+    let above = &of_size(&band, 50.0).trail;
+    assert!(!corner.is_beside(above), "out of the other square");
 }

@@ -194,6 +194,12 @@ read:
   their own;
 - dynamic blocks (04.11).
 
+Associative hatches are the second consumer (ADR 0070 D6, 2026-12-25). A
+hatch names its objects itself, so its link comes from the hatch and not from
+an association object, and the document regenerates it without an evaluator:
+to find its boundary again it needs the objects as they were before the
+change too.
+
 ## Consequences
 
 - **Commands don't change:**

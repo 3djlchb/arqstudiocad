@@ -3,7 +3,7 @@
 
 use std::f64::consts::{FRAC_PI_2, PI};
 
-use acadrust::entities::Ellipse as CodecEllipse;
+use acadrust::entities::{Arc as CodecArc, Ellipse as CodecEllipse, LwPolyline};
 use acadrust::types::{Vector2, Vector3};
 use arq_geometry::{Line, Point2, Transform2, Vector2 as Offset};
 
@@ -261,10 +261,19 @@ fn a_new_shape_of_its_objects_is_taken_where_it_was() {
     let entities = vec![square(0.0, 0.0, 10.0), square(8.0, 8.0, 10.0)];
     let (mut doc, ids, id) = hatched(entities, (4.0, 4.0));
     assert_fills(&doc, id, [-2.0, -2.0, 10.0, 10.0, 144.0]);
-    // It is a band now, with two pieces of each.
-    corner(&mut doc, ids[1], 0, -12.0, -2.0);
-    corner(&mut doc, ids[1], 3, -12.0, 18.0);
-    assert_fills(&doc, id, [-10.0, -2.0, 10.0, 10.0, 240.0]);
+    // It is a band now, at the bottom, with two pieces of each.
+    let corners = [(-12.0, -8.0), (18.0, -8.0), (18.0, -6.0), (-12.0, -6.0)];
+    operation(&mut doc, |d| {
+        let mut to = (0..).zip(corners);
+        to.try_for_each(|(n, (x, y))| d.set_polyline_vertex(ids[1], n, p(x, y)))
+    });
+    assert_fills(&doc, id, [-10.0, -8.0, 10.0, -6.0, 40.0]);
+    // Inside the other, all of it: what was around the place is taken.
+    corner(&mut doc, ids[1], 0, -9.0, -8.0);
+    corner(&mut doc, ids[1], 3, -9.0, -6.0);
+    corner(&mut doc, ids[1], 1, 9.0, -8.0);
+    corner(&mut doc, ids[1], 2, 9.0, -6.0);
+    assert_fills(&doc, id, [-9.0, -8.0, 9.0, -6.0, 36.0]);
     assert!(doc.is_hatch_associative(id));
 }
 
@@ -344,6 +353,9 @@ fn a_gap_that_was_closed_is_closed_again() {
     assert_fills(&doc, id, [0.0, 0.0, 10.0, 10.0, 100.0]);
     moved(&mut doc, &ids, 50.0, 0.0);
     assert_fills(&doc, id, [50.0, 0.0, 60.0, 10.0, 100.0]);
+    // With another shape, it is still there.
+    moved(&mut doc, &ids[2..3], 0.0, -2.0);
+    assert_fills(&doc, id, [50.0, 0.0, 60.0, 8.0, 80.0]);
     // A wider one is not.
     let change = moved(&mut doc, &ids[3..], 0.0, 3.0);
     assert_eq!(change.summary().dissociated(), [id]);
@@ -363,6 +375,9 @@ fn curves_are_followed() {
     let fill = fills(&doc, id);
     assert!((fill[0] + 4.0).abs() < 1e-6 && (fill[3] - 9.0).abs() < 1e-3);
     assert!((fill[4] - PI * 8.0).abs() < 0.05, "{fill:?}");
+    use acadrust::entities::BoundaryEdge;
+    let edges = &read(&doc, id).paths[0].edges;
+    assert!(matches!(edges.as_slice(), [BoundaryEdge::EllipticArc(_)]));
     assert!(doc.is_hatch_associative(id));
 }
 
@@ -444,7 +459,8 @@ fn copies_follow_the_copies_of_their_objects() {
         d.associate_copies(&[(id, alone), (ids[0], square)]);
         Ok(())
     });
-    assert!(!doc.is_hatch_associative(alone) && !read(&doc, alone).is_associative);
+    let left = read(&doc, alone);
+    assert!(!left.is_associative && left.paths[0].boundary_handles.is_empty());
     corner(&mut doc, ids[0], 0, -20.0, -10.0);
     assert_fills(&doc, alone, [-10.0, -10.0, 10.0, 10.0, size]);
     assert_fills(&doc, id, [-20.0, -10.0, 10.0, 10.0, size + 100.0]);
@@ -565,6 +581,8 @@ fn files_keep_what_it_follows() {
             assert!(common.reactors.contains(&handle(id)), "{name}");
         }
         corner(&mut back, ids[0], 0, -30.0, -10.0);
+        back.save(&path).unwrap();
+        let mut back = Document::open(&path).unwrap();
         assert_fills(&back, id, [-30.0, -10.0, 10.0, 10.0, 600.0 - PI * 4.0]);
         // Once it follows nothing, nothing names it.
         operation(&mut back, |d| d.delete_entity(ids[1]));
@@ -701,5 +719,235 @@ fn a_gap_grows_with_its_boundary() {
     let larger = Transform2::scaling(p(0.0, 0.0), 10.0).unwrap();
     transformed(&mut doc, &ids, larger);
     assert_fills(&doc, id, [0.0, 0.0, 100.0, 100.0, 10000.0]);
+    assert!(doc.is_hatch_associative(id));
+}
+
+#[test]
+fn walls_at_two_heights_do_not_bound_it() {
+    let (mut doc, ids, id) = hatched(walls(5.0), (5.0, 5.0));
+    let change = operation(&mut doc, |d| {
+        let Some(EntityType::Line(wall)) = d.cad_mut().get_entity_mut(handle(ids[0])) else {
+            panic!("no line");
+        };
+        (wall.start.z, wall.end.z) = (3.0, 3.0);
+        d.sync_entity(ids[0]);
+        Ok(())
+    });
+    assert_eq!(change.summary().dissociated(), [id]);
+    assert_fills(&doc, id, [0.0, 0.0, 10.0, 10.0, 100.0]);
+}
+
+#[test]
+fn it_stays_where_its_objects_leave_it() {
+    // The chord the other way round: its two sides are where they were, but
+    // each is on the other side of it.
+    let entities = vec![circle(0.0, 0.0, 5.0), line((-9.0, 3.0), (19.0, 3.0))];
+    let (mut doc, ids, id) = hatched(entities, (0.0, 4.0));
+    let before = read(&doc, id);
+    let turned = Transform2::rotation(p(2.0, 3.0), PI).unwrap();
+    transformed(&mut doc, &ids[1..], turned);
+    assert_eq!(read(&doc, id), before);
+}
+
+#[test]
+fn moved_a_little_without_its_boundary_it_is_left_there() {
+    let (mut doc, _, id) = hatched(vec![square(0.0, 0.0, 10.0)], (0.0, 0.0));
+    let change = moved(&mut doc, &[id], 3.0, 0.0);
+    assert_eq!(change.summary().dissociated(), [id]);
+    assert_fills(&doc, id, [-7.0, -10.0, 13.0, 10.0, 400.0]);
+}
+
+#[test]
+fn moved_otherwise_than_its_boundary_it_goes_to_it() {
+    let (mut doc, ids, id) = hatched(vec![square(0.0, 0.0, 10.0)], (0.0, 0.0));
+    let by = |dx: f64| Transform2::translation(Offset::new(dx, 0.0).unwrap());
+    operation(&mut doc, |d| {
+        d.transform_entity(ids[0], by(1.0))?;
+        d.transform_entity(id, by(50.0))
+    });
+    assert_fills(&doc, id, [-9.0, -10.0, 11.0, 10.0, 400.0]);
+    assert!(doc.is_hatch_associative(id));
+}
+
+#[test]
+fn followed_twice_in_a_change_it_starts_from_where_it_was() {
+    let (mut doc, ids, id) = segment_of_disc();
+    let up = Transform2::translation(Offset::new(0.0, 8.0).unwrap());
+    operation(&mut doc, |d| {
+        ids.iter().try_for_each(|&id| d.transform_entity(id, up))?;
+        d.regenerate_dependents()?;
+        ids.iter().try_for_each(|&id| d.transform_entity(id, up))
+    });
+    let size = 25.0 * 0.6_f64.acos() - 12.0;
+    assert_fills(&doc, id, [-4.0, 19.0, 4.0, 21.0, size]);
+}
+
+/// A U of 30 x 30, with an arm of 25 and another of 3 around a slot of 2
+/// down to 2, and a band across it from `low` to `high`: the U out of the
+/// band, around `at`.
+fn arms_and_band(at: (f64, f64), low: f64, high: f64) -> (Document, Vec<EntityId>, EntityId) {
+    let mut arms = LwPolyline::new();
+    let way = [
+        (0.0, 0.0),
+        (30.0, 0.0),
+        (30.0, 30.0),
+        (27.0, 30.0),
+        (27.0, 2.0),
+        (25.0, 2.0),
+        (25.0, 30.0),
+        (0.0, 30.0),
+    ];
+    way.iter()
+        .for_each(|&(x, y)| arms.add_point(Vector2::new(x, y)));
+    arms.is_closed = true;
+    let mut band = LwPolyline::new();
+    for (x, y) in [(-5.0, low), (35.0, low), (35.0, high), (-5.0, high)] {
+        band.add_point(Vector2::new(x, y));
+    }
+    band.is_closed = true;
+    hatched(
+        vec![EntityType::LwPolyline(arms), EntityType::LwPolyline(band)],
+        at,
+    )
+}
+
+#[test]
+fn of_the_pieces_on_the_same_side_the_one_that_goes_the_same_way_is_taken() {
+    // The bottom, that joins both arms: the end of the wide arm is nearer to
+    // where it was, but it does not touch them twice.
+    let (mut doc, ids, id) = arms_and_band((5.0, 1.0), 25.0, 28.0);
+    assert_fills(&doc, id, [0.0, 0.0, 30.0, 25.0, 30.0 * 25.0 - 2.0 * 23.0]);
+    moved(&mut doc, &ids[1..], 0.0, -20.0);
+    assert_fills(&doc, id, [0.0, 0.0, 30.0, 5.0, 144.0]);
+}
+
+#[test]
+fn of_the_pieces_that_go_the_same_way_the_nearest_is_taken() {
+    // The ends of the arms are alike.
+    for (x, left, right) in [(5.0, 0.0, 25.0), (28.0, 27.0, 30.0)] {
+        let (mut doc, ids, id) = arms_and_band((x, 29.0), 20.0, 25.0);
+        moved(&mut doc, &ids[1..], 0.0, -5.0);
+        let size = (right - left) * 10.0;
+        assert_fills(&doc, id, [left, 20.0, right, 30.0, size]);
+    }
+}
+
+#[test]
+fn an_arc_in_a_mirror_takes_it_along() {
+    // Half a disc and what divides it: in a mirror its way round is another.
+    let mut arc = CodecArc::new();
+    (arc.radius, arc.start_angle, arc.end_angle) = (5.0, 0.0, PI);
+    let entities = vec![
+        EntityType::Arc(arc),
+        line((-9.0, 0.0), (9.0, 0.0)),
+        line((3.0, -1.0), (3.0, 9.0)),
+    ];
+    let (mut doc, ids, id) = hatched(entities, (0.0, 1.0));
+    let [.., size] = fills(&doc, id);
+    let mirror = Transform2::mirror(Line::new(p(20.0, 0.0), p(20.0, 1.0)).unwrap());
+    transformed(&mut doc, &ids, mirror);
+    assert_fills(&doc, id, [37.0, 0.0, 45.0, 5.0, size]);
+}
+
+#[test]
+fn a_loop_found_again_is_of_the_kind_it_was() {
+    let entities = vec![square(0.0, 0.0, 10.0), square(0.0, 0.0, 2.0)];
+    let (mut doc, ids, id) = hatched(entities, (9.0, 9.0));
+    let flags = read(&doc, id).paths[1].flags;
+    corner(&mut doc, ids[1], 0, -4.0, -2.0);
+    assert_fills(&doc, id, [-10.0, -10.0, 10.0, 10.0, 380.0]);
+    assert_eq!(read(&doc, id).paths[1].flags, flags);
+}
+
+#[test]
+fn it_is_still_followed_when_the_links_are_read_again() {
+    let (mut doc, ids, id) = hatched(vec![square(0.0, 0.0, 10.0)], (0.0, 0.0));
+    doc.derive_links();
+    moved(&mut doc, &ids, 5.0, 0.0);
+    assert_fills(&doc, id, [-5.0, -10.0, 15.0, 10.0, 400.0]);
+}
+
+/// Changes the hatch `id` by hand, as a file could have it.
+fn poke(doc: &mut Document, id: Handle, change: impl FnOnce(&mut Hatch)) {
+    let Some(EntityType::Hatch(hatch)) = doc.cad_mut().get_entity_mut(id) else {
+        panic!("not a hatch");
+    };
+    change(hatch);
+}
+
+#[test]
+fn a_loop_without_objects_leaves_it_without_those_of_the_others() {
+    let (mut doc, ids) = drawing(vec![square(0.0, 0.0, 10.0), circle(0.0, 0.0, 2.0)]);
+    let finder = doc.area_finder(&ids, search(Islands::Normal)).unwrap();
+    let mut area = finder.at(p(9.0, 9.0)).unwrap();
+    area.loops[1].objects.clear();
+    let look = HatchLook::new(HatchFill::Solid);
+    let id = doc.add_hatches(&[area], &look, false).unwrap()[0];
+    let hatch = read(&doc, id);
+    assert!(!hatch.is_associative && hatch.paths[0].boundary_handles.is_empty());
+}
+
+#[test]
+fn one_that_follows_nothing_is_split_into_others_that_do_not() {
+    // Some programs leave the names of the objects in one that is not
+    // associative.
+    let entities = vec![square(0.0, 0.0, 10.0), square(50.0, 0.0, 10.0)];
+    let (mut doc, ids) = drawing(entities);
+    let finder = doc.area_finder(&ids, search(Islands::Normal)).unwrap();
+    let areas = [0.0, 50.0].map(|x| finder.at(p(x, 0.0)).unwrap());
+    let look = HatchLook::new(HatchFill::Solid);
+    let id = doc.add_hatches(&areas, &look, false).unwrap()[0];
+    poke(&mut doc, handle(id), |hatch| hatch.is_associative = false);
+    let found = doc.areas_of_hatch(id);
+    let mut loops = found.iter().flat_map(|area| &area.loops);
+    assert!(loops.all(|one| one.objects.is_empty()));
+    let mut made = Vec::new();
+    operation(&mut doc, |d| {
+        made = d.separate_hatch(id)?;
+        Ok(())
+    });
+    assert_eq!(made.len(), 1);
+    assert!(!doc.is_hatch_associative(id) && !doc.is_hatch_associative(made[0]));
+}
+
+#[test]
+fn out_of_a_block_that_has_not_all_its_objects_it_follows_nothing() {
+    let entities = vec![square(0.0, 0.0, 10.0), circle(90.0, 0.0, 2.0)];
+    let (mut doc, ids, id) = hatched(entities, (0.0, 0.0));
+    let mut reference = 0;
+    operation(&mut doc, |d| {
+        reference = d.create_block("SALA", p(0.0, 0.0), &[ids[0], id])?;
+        Ok(())
+    });
+    let is_one = |e: &&EntityType| matches!(e, EntityType::Hatch(h) if h.is_associative);
+    let within = doc.cad().entities().find(is_one).unwrap().common().handle;
+    let outside = handle(ids[1]);
+    poke(&mut doc, within, |hatch| {
+        hatch.paths[0].boundary_handles.push(outside);
+    });
+    let mut parts = Vec::new();
+    operation(&mut doc, |d| {
+        parts = d.explode_insert(reference)?;
+        Ok(())
+    });
+    let hatch = parts
+        .iter()
+        .find(|&&id| doc.entity(id).unwrap().kind() == "HATCH");
+    let hatch = read(&doc, *hatch.unwrap());
+    assert!(!hatch.is_associative && hatch.paths[0].boundary_handles.is_empty());
+}
+
+#[test]
+fn given_an_area_of_objects_moved_in_the_same_change_it_stays_in_it() {
+    let entities = vec![square(0.0, 0.0, 10.0), square(50.0, 0.0, 10.0)];
+    let (mut doc, ids, id) = hatched(entities, (0.0, 0.0));
+    let by = Transform2::translation(Offset::new(5.0, 0.0).unwrap());
+    operation(&mut doc, |d| {
+        d.transform_entity(ids[1], by)?;
+        let finder = d.area_finder(&ids, search(Islands::Normal))?;
+        let area = finder.at(p(55.0, 0.0)).unwrap();
+        d.change_hatch_area(id, &[area]).map(drop)
+    });
+    assert_fills(&doc, id, [45.0, -10.0, 65.0, 10.0, 400.0]);
     assert!(doc.is_hatch_associative(id));
 }

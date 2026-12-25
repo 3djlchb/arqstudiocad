@@ -117,6 +117,21 @@ def test_it_can_only_be_left_without_its_boundary(room: tuple[Harness, CadDocume
     assert changes.is_empty
 
 
+def test_a_boundary_drawn_again_is_followed_unless_it_is_not_wanted(
+    room: tuple[Harness, CadDocument],
+) -> None:
+    h, document = room
+    for answer, follows_new in (("N", False), ("", True)):
+        choose(h, document, hatches(document)[0])
+        h.run("-HATCHEDIT", "RB", "P")
+        assert h.prompts()[-1].startswith("Associate the hatch with the new boundary?")
+        known = set(of_kind(document, "LWPOLYLINE"))
+        h.run(answer, "")
+        new = set(of_kind(document, "LWPOLYLINE")) - known
+        document.move_entities(sorted(new), (100, 0))
+        assert (left(document) == 100) is follows_new
+
+
 def test_the_look_of_another_does_not_say_what_it_follows() -> None:
     h, document = drawing()
     h.run("HATCH", "P", "S", "A", "N", "CO", "3", "100,100", "")

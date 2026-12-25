@@ -137,7 +137,6 @@ impl Document {
         for (path, objects) in hatch.paths.iter_mut().zip(objects) {
             path.boundary_handles = objects;
         }
-        hatch.common.raw_record = None;
         follow_if_all_named(hatch);
     }
 
@@ -161,14 +160,9 @@ impl Document {
         let Some(EntityType::Hatch(now)) = self.cad().get_entity(own) else {
             return Ok(false);
         };
-        let before = match self.before_change(own) {
-            // Made in this change, among these objects.
-            Some(None) => return Ok(true),
-            Some(Some(before)) => before,
-            None => self.cad().get_entity(own).cloned().expect("read above"),
-        };
-        let EntityType::Hatch(before) = before else {
-            return Ok(false);
+        let before = match self.before_change(own).flatten() {
+            Some(EntityType::Hatch(before)) => before,
+            _ => now.clone(),
         };
         let same_paths = before.paths.len() == now.paths.len();
         let is_touched = |h: &Handle| touched.contains(h);
@@ -186,18 +180,17 @@ impl Document {
             if path.boundary_handles.is_empty() || (still && !its_own) {
                 continue;
             }
-            // Moved alone, it has to be where they are already.
             let found = match old {
-                Some(old) if !alone && old.boundary_handles == path.boundary_handles => {
+                Some(old) if old.boundary_handles == path.boundary_handles => {
                     // Moved with them, it may be there already.
                     let gone = if still {
                         None
                     } else {
                         Some((path, now.as_ref()))
                     };
-                    self.follow_loop((old, &before), gone)?
+                    self.follow_loop((old, &before), gone, true)?
                 }
-                _ => self.follow_loop((path, now), None)?,
+                _ => self.follow_loop((path, now), None, false)?,
             };
             let Some(found) = found else {
                 return Ok(false);
@@ -209,6 +202,7 @@ impl Document {
                 height = Some(at);
             }
             if !self.is_same_path(&found.path, path, now) {
+                // Moved alone, it has to be where they are already.
                 if alone {
                     return Ok(false);
                 }
@@ -246,18 +240,18 @@ impl Document {
 
     /// Whether two paths of the plane of `hatch` are one outline.
     fn is_same_path(&self, a: &BoundaryPath, b: &BoundaryPath, hatch: &Hatch) -> bool {
-        match (self.loop_of_path(a, hatch), self.loop_of_path(b, hatch)) {
-            (Some(a), Some(b)) => a.is_same(&b),
-            _ => a.edges == b.edges,
-        }
+        let read = |path| self.loop_of_path(path, hatch);
+        a.edges == b.edges || matches!((read(a), read(b)), (Some(a), Some(b)) if a.is_same(&b))
     }
 
     /// The loop that `path`, of the hatch as it was, is now among its
     /// objects; `gone` is where the change took it by itself, if it did.
+    /// `was_there` says that it was among them before the change.
     fn follow_loop(
         &self,
         (path, hatch): (&BoundaryPath, &Hatch),
         gone: Option<(&BoundaryPath, &Hatch)>,
+        was_there: bool,
     ) -> DocumentResult<Option<Followed>> {
         let (mut now, mut before) = (Sides::default(), Sides::default());
         for &object in &path.boundary_handles {
@@ -283,8 +277,35 @@ impl Document {
         let Some(old) = self.loop_of_path(path, hatch) else {
             return Ok(None);
         };
+        let gone_path = gone.map(|(path, _)| path);
         let gone = gone.and_then(|(path, hatch)| self.loop_of_path(path, hatch));
-        let Some(found) = follow(&old, gone.as_ref(), before, now) else {
+        let motion = Motion::between(&before, &now).filter(|_| was_there);
+        let moved = motion.and_then(|motion| motion.applied(&old));
+        // All moved, turned, scaled or mirrored as one: it is where that
+        // takes it, without looking for it.
+        let height = now.chains.first().map(|(height, _, _)| *height);
+        if let Some(moved) = &moved
+            && now.chains.iter().all(|(h, _, _)| Some(*h) == height)
+        {
+            let path = match (&gone, gone_path) {
+                (Some(gone), Some(path)) if gone.is_same(moved) => Some(path.clone()),
+                (None, None) if old.ellipse.is_none() => {
+                    let kind = kind_of(path);
+                    let moved = AreaLoop {
+                        kind,
+                        ..moved.clone()
+                    };
+                    Some(path_of(&moved.seen_from(normal)))
+                }
+                _ => None,
+            };
+            if let Some(path) = path {
+                return Ok(Some(Followed { path, height }));
+            }
+        }
+        // Where it went by itself, or where it was if they left it there.
+        let places = [gone.as_ref(), Some(&old)];
+        let Some(found) = follow(&old, places, before, now) else {
             return Ok(None);
         };
         let mut outline = found.outline;
@@ -324,50 +345,44 @@ fn follow_text(now: Sides) -> Option<AreaLoop> {
 }
 
 /// The outline of the objects of loop `old` that is that loop now: `before`
-/// is what they brought to it, `now` what they bring, and `gone` where the
-/// loop went by itself.
+/// is what they brought to it, `now` what they bring. It is one of `places`,
+/// the first that is an outline, if any is.
 fn follow(
     old: &AreaLoop,
-    gone: Option<&AreaLoop>,
+    places: [Option<&AreaLoop>; 2],
     before: Sides,
     now: Sides,
 ) -> Option<FoundOutline> {
     let all = |gap: f64, sides: Sides| sides.finder(gap, Islands::Ignore).outlines();
     let gap = gap_of(old, &before);
-    let motion = Motion::between(&before, &now);
+    let mut found = all(gap, now);
+    let is_there = |one: &AreaLoop| found.iter().position(|each| each.outline.is_same(one));
+    if let Some(at) = places.into_iter().flatten().find_map(is_there) {
+        return Some(found.swap_remove(at));
+    }
     let was: Vec<Trail> = all(gap, before)
         .into_iter()
         .filter(|one| one.outline.is_same(old))
         .map(|one| one.trail)
         .collect();
-    let grown = motion.as_ref().map_or(1.0, |m| m.scale().max(1.0));
-    let found = all(gap * grown, now);
-    let first = |one: &AreaLoop| (0..found.len()).find(|&n| found[n].outline.is_same(one));
     let far = |one: &FoundOutline| distance(&one.outline, old);
     let nearest = |some: &dyn Fn(&FoundOutline) -> bool| {
         (0..found.len())
             .filter(|&n| some(&found[n]))
             .min_by(|&a, &b| far(&found[a]).total_cmp(&far(&found[b])))
     };
-    let objects: Vec<Vec<usize>> = was.iter().map(Trail::objects).collect();
-    let at = gone
-        .and_then(first)
-        // All moved, turned, scaled or mirrored as one: where that takes it.
-        .or_else(|| first(&motion?.applied(old)?))
-        .or_else(|| nearest(&|one| was.iter().any(|trail| trail.is_same(&one.trail))))
-        .or_else(|| nearest(&|one| was.iter().any(|trail| trail.is_mirrored(&one.trail))))
-        // Along the same objects, in another order.
-        .or_else(|| nearest(&|one| !one.trail.around && objects.contains(&one.trail.objects())))
+    let at = nearest(&|one| was.iter().any(|trail| trail.is_same(&one.trail)))
+        .or_else(|| nearest(&|one| was.iter().any(|trail| trail.is_beside(&one.trail))))
         // Around the place where it was, with objects more or less.
         .or_else(|| {
             let within = HatchArea::new(vec![old.vertices.clone()], Islands::Normal)?;
             let point = inner_point(&within)?;
             let size = |n: &usize| enclosed(&found[*n].outline.vertices);
             (0..found.len())
-                .filter(|&n| !found[n].trail.around && holds(&found[n].outline.vertices, point))
+                .filter(|&n| holds(&found[n].outline.vertices, point))
                 .min_by(|a, b| size(a).total_cmp(&size(b)))
         })?;
-    found.into_iter().nth(at)
+    Some(found.swap_remove(at))
 }
 
 /// What took some objects from one place to another as one: a point `z`,
@@ -379,13 +394,10 @@ struct Motion {
 }
 
 impl Motion {
-    /// The one that took `before` to `now`, if there is only one.
+    /// The one that took `before` to `now`, if there is one.
     fn between(before: &Sides, now: &Sides) -> Option<Self> {
-        let ids = |sides: &Sides| -> Vec<EntityId> {
-            sides.chains.iter().map(|(_, _, id)| *id).collect()
-        };
         let (from, to) = (marks(before), marks(now));
-        if ids(before) != ids(now) || from.len() != to.len() {
+        if from.len() != to.len() {
             return None;
         }
         // The farther two are, the better they say how it turned.
@@ -400,10 +412,7 @@ impl Motion {
             };
             from.iter().zip(&to).all(fits).then_some(motion)
         };
-        match (of(false), of(true)) {
-            (Some(one), None) | (None, Some(one)) => Some(one),
-            _ => None,
-        }
+        of(false).or_else(|| of(true))
     }
 
     fn taking(from: (Point2, Point2), to: (Point2, Point2), mirror: bool) -> Option<Self> {
@@ -421,10 +430,6 @@ impl Motion {
             to.0.y() - (turn.0 * y + turn.1 * x),
         );
         Some(Self { turn, to, mirror })
-    }
-
-    fn scale(&self) -> f64 {
-        self.turn.0.hypot(self.turn.1)
     }
 
     fn point(&self, at: Point2) -> Option<Point2> {
