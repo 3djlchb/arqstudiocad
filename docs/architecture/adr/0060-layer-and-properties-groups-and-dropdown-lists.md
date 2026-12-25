@@ -422,7 +422,9 @@ Each delivery is its own pull request:
 
 *All nine merged by 2026-12-24.* Left to check: on the reference machine, the
 Home tab with the layer tools; in AutoCAD and ProgeCAD, an object's own
-lineweight and a drawing with block data and lists of values.
+lineweight and a drawing with block data and lists of values. The reference
+machine does its part later, when the maintainer arranges it; no pull request
+waits for it.
 
 ## Consequences
 
