@@ -563,10 +563,12 @@ mockup's alternative A, *only what is used* (maintainer, 2026-12-24).
   their objects, moved, at the same size. Written to DWG and DXF and read
   again, ours still follow. Not checked yet in ProgeCAD or AutoCAD.
 - **Cost** on the development machine, with 1,600 rooms of a hatch and a
-  column each: opening the drawing, 17 ms, 13 before; moving all of it, 53 ms,
-  26 before; moving a single room, 0.04 ms. A change that touches no boundary
-  costs the same. Not measured yet on the reference machine: later, when the
-  maintainer arranges it; no pull request waits for it.
+  column each: opening the drawing, 18 ms, 14 before; saving it, 36 ms, 30
+  before; moving all of it, 52 ms, 26 before; moving the walls and columns
+  without the hatches, 65 ms, 13 before, when these stayed behind; moving a
+  single room, 0.05 ms. A change that touches no boundary costs the same. Not
+  measured yet on the reference machine: later, when the maintainer arranges
+  it; no pull request waits for it.
 
 1. **The patterns and the generator:** the `.pat` reader and writer, the
    bundled file, the generator in `arq-geometry`.
