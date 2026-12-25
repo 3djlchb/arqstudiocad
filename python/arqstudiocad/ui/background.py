@@ -35,10 +35,17 @@ class QtWorker(QObject):
         #: How many tasks run at once.
         self.workers = workers
         self._pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix=name)
+        self._closed = False
         self._finished.connect(self._deliver)
         self.destroyed.connect(lambda: self._pool.shutdown(wait=False))
 
     def run(self, task: Callable[[], Any], done: Callable[[Outcome], None]) -> None:
+        """Runs ``task`` and then ``done`` with its outcome. Neither once
+        :meth:`shutdown` was called: a timer may still ask for work while
+        the window closes, and nobody is left to see it."""
+        if self._closed:
+            return
+
         def job() -> None:
             try:
                 outcome = Outcome(value=task())
@@ -49,7 +56,8 @@ class QtWorker(QObject):
         self._pool.submit(job)
 
     def shutdown(self) -> None:
-        """Waits for running work; for quitting."""
+        """Waits for running work and takes no more; for quitting."""
+        self._closed = True
         self._pool.shutdown(wait=True)
 
     def _deliver(self, done: Callable[[Outcome], None], outcome: Outcome) -> None:

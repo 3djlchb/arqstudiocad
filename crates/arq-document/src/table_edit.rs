@@ -15,11 +15,14 @@ use crate::cell_text::emphasize;
 use crate::document::Document;
 use crate::entity::EntityId;
 use crate::error::{DocumentError, DocumentResult};
+use crate::formula::CellFunction;
 use crate::table_block::{SPARE, Sheet, looks, shows_block};
-use crate::table_cells::write_cell;
+use crate::table_cells::{cell_hold, write_cell};
+use crate::table_clip::refuse_held;
 use crate::table_clip::{CellClip, paint, place, sort};
 use crate::table_flow::{Flow, Over, Room};
 use crate::table_format::{CellFormat, format_cells};
+use crate::table_formulas::{Way, calculate, follow, follow_cell, lifted, total};
 use crate::table_lists::{CellList, list_cells};
 use crate::table_made::{MOST_CELLS, MOST_COLUMNS};
 use crate::table_props::shared;
@@ -136,6 +139,11 @@ pub enum TableEdit {
     Fill(CellBox, CellBox),
     /// Makes the cells of the box look as the first one copied.
     Paint(CellBox, Box<CellClip>),
+    /// Adds up the numbers of the box, or their mean or how many there are,
+    /// column by column: with several rows, in the empty one under them or a
+    /// new one; with one row, in its cells, those over them or at their left.
+    /// Cells with such formulas alone are given the other function.
+    Total(CellBox, CellFunction),
     /// Sorts the rows of the box, or all the data rows when it is in one,
     /// by its first column.
     Sort {
@@ -217,6 +225,9 @@ pub(crate) fn put_rows(table: &mut Table, at: usize, count: usize, like: Option<
         .collect();
     table.rows.splice(at..at, vec![row; count]);
     remerge(table, ranges);
+    follow(table, Way::Rows, |row| {
+        Some(moved_apart((row, row), at, count).0)
+    });
     join(table, Over::Column, at, count);
 }
 
@@ -330,6 +341,9 @@ fn put_columns(cad: &CadDocument, table: &mut Table, column: usize, at: usize, c
         row.cells.splice(at..at, vec![blank; count]);
     }
     remerge(table, ranges);
+    follow(table, Way::Columns, |column| {
+        Some(moved_apart((column, column), at, count).0)
+    });
     join(table, Over::Row, at, count);
 }
 
@@ -338,6 +352,7 @@ fn put_columns(cad: &CadDocument, table: &mut Table, column: usize, at: usize, c
 fn pass_on(table: &mut Table, from: (usize, usize), to: (usize, usize)) {
     let said = std::mem::replace(&mut table.rows[from.0].cells[from.1], TableCell::new());
     table.rows[to.0].cells[to.1] = said;
+    follow_cell(table, from, to);
 }
 
 /// Takes out of `table` the rows from `first` to `last`; merged cells that
@@ -366,6 +381,9 @@ fn take_rows(cad: &CadDocument, table: &mut Table, first: usize, last: usize) {
     ids.drain(first..=last);
     keep_kinds(cad, table, &ids);
     remerge(table, ranges);
+    follow(table, Way::Rows, |row| {
+        Some(moved_together((row, row), first, last)?.0)
+    });
 }
 
 fn take_columns(table: &mut Table, first: usize, last: usize) {
@@ -390,6 +408,9 @@ fn take_columns(table: &mut Table, first: usize, last: usize) {
         row.cells.drain(first..=last);
     }
     remerge(table, ranges);
+    follow(table, Way::Columns, |column| {
+        Some(moved_together((column, column), first, last)?.0)
+    });
 }
 
 /// Gives each row of `table` the cell style it had, `ids`, when others were
@@ -526,6 +547,7 @@ fn gather(table: &mut Table, [top, left, bottom, right]: CellBox) -> DocumentRes
         let blank = blank_like(&table.rows[row].cells[column]);
         let said = std::mem::replace(&mut table.rows[row].cells[column], blank);
         table.rows[top].cells[left] = said;
+        follow_cell(table, (row, column), (top, left));
     }
     let kept =
         CellStateFlags::CONTENT_LOCKED | CellStateFlags::CONTENT_READ_ONLY | CellStateFlags::LINKED;
@@ -558,7 +580,7 @@ impl Document {
         {
             return Ok(done);
         }
-        let old = self.table_of_cells(id)?;
+        let old = &*lifted(self.cad(), self.table_of_cells(id)?);
         let mut table = old.clone();
         // Rows nobody gave a height follow what they hold.
         let mut free = self.free_rows(old, laid.as_ref());
@@ -725,6 +747,28 @@ impl Document {
                     }
                 }
             }
+            TableEdit::Total(cells, function) => {
+                let total = total(self, old, *cells, *function)?;
+                if let Some(at) = total.new_row {
+                    let like = model(cad, old, at - 1);
+                    put_rows(&mut table, at, 1, like);
+                    free.insert(at, like.is_none_or(|row| free[row]));
+                    if let Some(laid) = &mut laid {
+                        laid.rows.insert(at, String::new());
+                    }
+                }
+                for ((row, column), text) in total.texts {
+                    let tied = laid
+                        .as_ref()
+                        .is_some_and(|laid| tied_in(laid, row, column).is_some());
+                    if tied {
+                        return Err(follows_blocks());
+                    }
+                    let cell = &mut table.rows[row].cells[column];
+                    refuse_held(cell_hold(cell))?;
+                    write_cell(cell, &text);
+                }
+            }
             TableEdit::Sort { cells, descending } => {
                 if laid.is_some() {
                     return Err(follows_blocks());
@@ -767,6 +811,9 @@ impl Document {
                 paint(cad, &mut table, &clip.there(cad), *cells, &tied);
             }
             _ => {}
+        }
+        if table != *old {
+            calculate(self, &mut table)?;
         }
         hang(cad, Some(old), &mut table);
         self.settle_rows(&mut table, laid.as_ref(), &free);
@@ -877,6 +924,7 @@ impl Document {
             }
             TableEdit::EvenColumns(cells)
             | TableEdit::Paste(cells, _)
+            | TableEdit::Total(cells, _)
             | TableEdit::Sort { cells, .. }
             | TableEdit::EvenRows(cells)
             | TableEdit::Unmerge(cells)
@@ -929,9 +977,12 @@ impl Document {
                 config.added.retain(|name| !blocks.contains(name));
                 config.hidden.extend(blocks);
                 // Its own rows go now; the blocks', as it is laid again.
-                let mut table = self.table_of_cells(id)?.clone();
+                let mut table = lifted(self.cad(), self.table_of_cells(id)?).into_owned();
                 for row in mine.into_iter().rev() {
                     table.remove_row(row);
+                    follow(&mut table, Way::Rows, |at| {
+                        Some(moved_together((at, at), row, row)?.0)
+                    });
                     laid.rows.remove(row);
                 }
                 self.put_table(id, table, Some(&laid))?;

@@ -1405,10 +1405,15 @@ impl Document {
             _ => None,
         }
         .map(|record| record.name.clone());
+        let fields = match self.cad().get_entity(handle(id)) {
+            Some(EntityType::Table(t)) => crate::table_formulas::fields_of(self.cad(), t),
+            _ => Vec::new(),
+        };
         self.cad_mut()
             .remove_entity_arc(handle(id))
             .ok_or(DocumentError::EntityNotFound(id))?;
         self.model.entities.remove(&id);
+        self.drop_fields(&fields);
         table_block.map_or(Ok(()), |name| self.drop_table_block(&name))
     }
 

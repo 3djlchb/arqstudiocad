@@ -25,6 +25,7 @@ from arqstudiocad.ui.qt_services import QtUiServices
 from arqstudiocad.ui.recent_files_panel import (
     BY_NAME,
     BY_TYPE,
+    PICTURES_AFTER,
     ROW_HEIGHT,
     SORT_SETTING,
     THUMBNAIL,
@@ -375,6 +376,20 @@ def test_delete_removes_the_chosen_row(qtbot: QtBot, tmp_path: Path) -> None:
     assert panel.shown_paths == [b]
     current = panel.rows.currentItem()
     assert current is not None and current.data(Qt.ItemDataRole.UserRole) == b, "the next chosen"
+
+
+def test_a_window_closed_as_the_list_opens_asks_for_no_pictures(
+    qtbot: QtBot, tmp_path: Path
+) -> None:
+    # The pictures are asked for a moment after the list opens; by then the
+    # window may have closed and ended its threads.
+    window = make(qtbot, tmp_path, drawings(tmp_path, "a.dwg"))
+    panel = panel_of(window)
+    panel.focus_rows()
+    with qtbot.captureExceptions() as raised:
+        window.close()
+        qtbot.wait(PICTURES_AFTER * 3)
+    assert raised == []
 
 
 # Interface Settings

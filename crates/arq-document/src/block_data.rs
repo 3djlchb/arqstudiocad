@@ -268,6 +268,35 @@ impl Currencies {
             .and_then(|c| c.format)
             .unwrap_or((self.thousands, self.decimal))
     }
+
+    /// The amount `text` writes as a table made from the blocks does, after
+    /// the symbol or the code of one of the currencies; None for any other.
+    pub(crate) fn amount(&self, text: &str) -> Option<f64> {
+        let text = text.trim();
+        let signs = self
+            .list
+            .iter()
+            .flat_map(|currency| [(&currency.symbol, currency), (&currency.code, currency)]);
+        // `$` and `$ 2` may both be of the register: the one that says more.
+        let found = signs
+            .filter(|(sign, _)| !sign.is_empty())
+            .filter_map(|(sign, currency)| {
+                Some((text.strip_prefix(sign.as_str())?.trim_start(), currency))
+            });
+        let (figures, currency) = found.min_by_key(|(rest, _)| rest.len())?;
+        let (thousands, decimal) = self.format_of(&currency.code);
+        let plain: String = figures
+            .chars()
+            .map(|c| match c {
+                c if c == thousands => ',',
+                c if c == decimal => '.',
+                // Neither here: no amount of this currency.
+                ',' | '.' => ' ',
+                c => c,
+            })
+            .collect();
+        crate::cell_text::NumberFormat::default().number(&plain)
+    }
 }
 
 /// Whether thousands and decimal separators may go together: thousands a

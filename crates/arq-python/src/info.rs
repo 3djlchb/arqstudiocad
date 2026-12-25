@@ -793,6 +793,11 @@ impl CadCellClip {
         CellClip::from_text(text).map(Self)
     }
 
+    /// It as cells cut are pasted: their formulas name the same cells.
+    fn cut(&self) -> Self {
+        Self(self.0.cut())
+    }
+
     /// The cells as such a text; a number, as it was typed.
     #[getter]
     fn text(&self) -> String {

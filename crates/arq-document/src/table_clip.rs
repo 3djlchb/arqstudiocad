@@ -12,7 +12,7 @@ use acadrust::{CadDocument, Handle};
 
 use crate::block_table::natural;
 use crate::cell_text::{
-    NumberFormat, emphasis_of, emphasize, number_format, number_in, shortest, typed,
+    NumberFormat, emphasis_of, emphasize, held_text, number_format, number_in, ten_figures, typed,
 };
 use crate::document::Document;
 use crate::entity::EntityId;
@@ -25,6 +25,9 @@ use crate::table_edit::{
 };
 use crate::table_flow::Flow;
 use crate::table_format::{EDGES, border_of, facing, own_style, set_border, show_numbers, turn};
+use crate::table_formulas::{
+    as_kept, copy_formula, follow_order, lifted, lifted_cell, number_of, shift,
+};
 use crate::translate::plain_paragraphs;
 
 /// The bits of a content's flags that say how it shows numbers.
@@ -58,6 +61,11 @@ pub struct CellClip {
     /// Whether they say how they look; those of a text do not.
     looks: bool,
     names: HashMap<Handle, Named>,
+    /// The row and the column of the first one, where it was copied: the
+    /// cells its formulas name are as far from where it is pasted.
+    first: (usize, usize),
+    /// Whether they were cut: their formulas go on naming the same cells.
+    cut: bool,
 }
 
 /// What the cells selected add up to, as a spreadsheet's status bar says.
@@ -144,6 +152,8 @@ impl CellClip {
             merged: Vec::new(),
             looks: false,
             names: HashMap::new(),
+            first: (0, 0),
+            cut: false,
         })
     }
 
@@ -192,6 +202,16 @@ impl CellClip {
             merged,
             looks: true,
             names,
+            first: (top, left),
+            cut: false,
+        }
+    }
+
+    /// It as cells cut are pasted: their formulas name the same cells.
+    pub fn cut(&self) -> Self {
+        Self {
+            cut: true,
+            ..self.clone()
         }
     }
 
@@ -299,16 +319,17 @@ impl CellClip {
     }
 }
 
-/// What was typed in `cell`; one with codes, what it shows.
-fn said(cell: &TableCell) -> String {
+/// What was typed in `cell`; one with codes, what it shows, and one with a
+/// formula, what it gives.
+pub(crate) fn said(cell: &TableCell) -> String {
     if shows_block(cell) {
         return String::new();
     }
-    typed(cell).unwrap_or_else(|| plain_paragraphs(cell.text_value()))
+    held_text(cell).unwrap_or_else(|| plain_paragraphs(cell.text_value()))
 }
 
 /// `cell` as it can go anywhere: with no field, lock, link nor data of
-/// other programs.
+/// other programs; a formula stays.
 fn portable(cell: &TableCell) -> TableCell {
     let mut new = cell.clone();
     if new.style.is_some() {
@@ -326,6 +347,7 @@ fn portable(cell: &TableCell) -> TableCell {
     new.custom_data = plain.custom_data;
     new.custom_data_items = Vec::new();
     Flow::of(cell).put(&mut new);
+    copy_formula(cell, &mut new);
     new.geometry_data_flag = 0;
     new.geometry_width_with_gap = 0.0;
     new.geometry_height_with_gap = 0.0;
@@ -562,7 +584,7 @@ pub(crate) fn place(
             }
         }
         let cell = &mut table.rows[row].cells[column];
-        if !clip.looks && typed(cell).is_some_and(|now| now == copied.text) {
+        if !clip.looks && typed(cell).is_some_and(|now| now == as_kept(&copied.text)) {
             continue;
         }
         if tied(row, column) {
@@ -575,6 +597,11 @@ pub(crate) fn place(
         }
         if clip.looks {
             let mut new = copied.cell.clone();
+            let far = |to: usize, from: usize| to.cast_signed().wrapping_sub_unsigned(from);
+            let (from_row, from_column) = (clip.first.0 + i, clip.first.1 + j);
+            if !clip.cut {
+                shift(&mut new, far(row, from_row), far(column, from_column));
+            }
             new.style_id = cell.style_id;
             // Where it is merged is the table's to say.
             (new.merge_width, new.merge_height) = (cell.merge_width, cell.merge_height);
@@ -676,7 +703,7 @@ enum Key {
     Text(Vec<crate::block_table::Part>, String),
 }
 
-/// The number `cell` holds, or its text writes.
+/// The number `cell` holds, its formula gives or its text writes.
 pub(crate) fn value(cell: &TableCell) -> Option<f64> {
     number_in(cell).or_else(|| NumberFormat::default().number(&typed(cell)?))
 }
@@ -729,7 +756,7 @@ pub(crate) fn sort(
         .flat_map(|row| &row.cells)
         .any(|cell| cell_hold(cell) == Some(CellHold::Field))
     {
-        // A formula would go on naming the cells it was beside.
+        // One of another kind may name the cells it was beside.
         return Err(refused("rows with fields cannot be sorted"));
     }
     let keys: Vec<Option<Key>> = (0..table.rows.len())
@@ -765,6 +792,7 @@ pub(crate) fn sort(
         range.bottom_row = range.top_row;
     }
     remerge(table, ranges);
+    follow_order(table, |row| back[row]);
     Ok(order)
 }
 
@@ -796,7 +824,8 @@ impl Document {
     /// look.
     pub fn copy_table_cells(&self, id: EntityId, cells: CellBox) -> DocumentResult<CellClip> {
         let table = self.table_of_cells(id)?;
-        Ok(CellClip::of(self.cad(), table, within(table, cells)?))
+        let cells = within(table, cells)?;
+        Ok(CellClip::of(self.cad(), &lifted(self.cad(), table), cells))
     }
 
     /// What the cells `cells` of table `id` add up to.
@@ -804,18 +833,23 @@ impl Document {
         let table = self.table_of_cells(id)?;
         let [top, left, bottom, right] = within(table, cells)?;
         let cut = cut(table, cells);
+        let size = (table.rows.len(), table.columns.len());
+        let currencies = self.currencies().unwrap_or_default();
         let (mut sums, mut sum) = (CellSums::default(), 0.0);
         let mut format = None;
         for row in top..=bottom {
             for column in left..=right {
                 let cell = &table.rows[row].cells[column];
+                let own = lifted_cell(self.cad(), cell, size);
+                let cell = own.as_ref().unwrap_or(cell);
                 if said(cell).is_empty()
                     || cut.iter().any(|c| touches(c, [row, column, row, column]))
                 {
                     continue;
                 }
                 sums.count += 1;
-                if let Some(number) = value(cell) {
+                let number = number_of(cell, &currencies);
+                if let Some(number) = number {
                     sums.numbers += 1;
                     sum += number;
                     let own = number_format(cell);
@@ -826,8 +860,7 @@ impl Document {
         if let Some(format) = format {
             let shown = |number: f64| match &format {
                 Some(format) => format.shows(number),
-                // Ten figures, as the application's others.
-                None => shortest(format!("{number:.9e}").parse().unwrap_or(number)),
+                None => ten_figures(number),
             };
             sums.sum = shown(sum);
             sums.average = shown(sum / sums.numbers as f64);

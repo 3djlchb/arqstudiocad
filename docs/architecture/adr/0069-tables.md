@@ -672,8 +672,7 @@ With them come texts in quotes, `&`, comparisons and percentages.
 
 - **A formula AutoCAD understands** (Sum, Average, Count, arithmetic and
   cells) is written as the field AutoCAD writes, with its last value, so
-  other programs show the same. The form is checked with ProgeCAD, since
-  the samples hold none.
+  other programs show the same. The form is checked with ProgeCAD.
 - **Any other** is written as its last value, a plain text, and the formula
   is kept beside it in the table's extension dictionary, under our name.
   Other programs show the value and never calculate it. If the cell's text,
@@ -681,6 +680,46 @@ With them come texts in quotes, `&`, comparisons and percentages.
   another program has changed it: what the drawing shows is what counts,
   and the formula is no longer used.
 - Other kinds of field are kept as read.
+
+**Settled in delivery 7a:**
+
+- **What it brings:** formulas in any table's cells, read from AutoCAD's
+  fields and written as them, and the Formulas group with AutoSum: Sum,
+  Average and Count Numbers. AutoSum is also Alt+=.
+- **The form was read from Autodesk's own samples** (2026-12-23), which do
+  hold formulas: the cell's field is a `_text` one, with an `AcExpr` one
+  inside. Ours gives the same text in the 29 cells with a formula of the two
+  samples. That AutoCAD and ProgeCAD work ours out again is to be checked.
+- **Where a formula AutoCAD cannot read is kept** is the cell's custom data,
+  beside what it gave, and not the table's extension dictionary: it goes with
+  its cell when rows move. DWG 2010 and DXF 2007, and later, have a place for
+  it. Older files keep only its value.
+- **What is no formula** shows `####` and stays written, to be put right.
+  `=` alone is a text.
+- **An empty cell or a text** adds nothing to a function, as Excel's. Named
+  alone, outside one, it is an error, as in AutoCAD.
+- **An error in a cell** is one in every formula that names it, `COUNT`
+  included. A cell that is gone is written `#REF!`.
+- **A result with no format** has ten figures. Those of a table made from the
+  blocks are read as numbers with their currency's symbol, so the user's own
+  rows can work out a tax on its total.
+- **Sorting** takes each formula with its row, and one that names a cell goes
+  on naming it. A range of several rows keeps its place. Cells cut and pasted
+  name the same cells as before; copied ones, those as far away. A formula
+  elsewhere that named a cell that was cut goes on naming its old place.
+- **AutoSum** with one cell opens it with the numbers over it, or at its left,
+  proposed and selected: the pointer or the keyboard give others in their
+  place. With several rows, the totals go in the empty row under them, or a
+  new one, in one undo step. Cells with a total alone change its function.
+- **Naming cells with the pointer:** after a sign, a click or a drag on the
+  table writes the cell or the range, and Shift+click extends it. After a
+  whole formula, a click ends it, as anywhere. The cells it names have a blue
+  frame. The arrows stay in a formula, and Enter closes the parentheses left
+  open.
+- **A limit:** a table whose formulas name 100 million cells between them is
+  refused.
+- **Cost:** a table with no formulas takes the time it took. With 2,000 in
+  10,000 cells, a change takes about 1.8 times as long.
 
 ### D8 — Excel and CSV
 
