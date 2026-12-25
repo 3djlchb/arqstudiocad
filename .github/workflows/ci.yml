@@ -1,15 +1,24 @@
 name: CI
 
-# Every pull request to main and every push to main, on every platform, and by
-# hand (ADR 0014, amending ADR 0005); a pull request runs fewer Python
-# versions on macOS (see the python job). It adds platforms not available
-# locally (macOS, Windows ARM); it does not replace the local checks
-# (AGENTS.md).
+# Every pull request to main, every push to main, once a day and by hand
+# (ADR 0014, amending ADR 0005). It adds platforms not available locally
+# (macOS, Windows ARM); it does not replace the local checks (AGENTS.md).
+#
+# Linux and Windows run whole every time. macOS does not: GitHub's macOS
+# arm64 runners are short, and a job not taken within 15 minutes is
+# cancelled ("not acquired by Runner ... capacity constraints"; #422, #424,
+# #442). So a pull request asks for macOS's Rust and its minimum Python, a
+# push to main for no macOS at all, since its pull request has just run it
+# and the next one is waiting for the same runners, and the daily run, or one
+# by hand, for all of it.
 on:
   pull_request:
     branches: [main]
   push:
     branches: [main]
+  schedule:
+    # The small hours in the Americas, off the hour, when GitHub is less busy.
+    - cron: "47 8 * * *"
   workflow_dispatch:
 
 # Least privilege (ADR 0037): the token only reads the repository. Actions
@@ -18,8 +27,10 @@ on:
 permissions:
   contents: read
 
+# The event is part of the group: a push to main must not cancel the daily run,
+# the only one there with macOS.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 # Runner images are pinned (not *-latest) so an image migration never changes
@@ -39,6 +50,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, windows-2025, macos-15]
+        exclude: ${{ github.event_name == 'push' && fromJSON('[{"os":"macos-15"}]') || fromJSON('[]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -82,12 +94,9 @@ jobs:
         # Minimum supported (3.12), the version bundled in every package
         # (3.13, ADR 0009) and the newest (3.14).
         python: ["3.12", "3.13", "3.14"]
-        # GitHub's macOS arm64 runners are short: a job not taken within
-        # 15 minutes is cancelled ("not acquired by Runner ... capacity
-        # constraints"), and four macOS jobs a pull request made that
-        # common (#422, #424, #442). A pull request runs macOS's Rust and
-        # its minimum Python only; every push to main runs all three.
-        exclude: ${{ github.event_name == 'pull_request' && fromJSON('[{"os":"macos-15","python":"3.13"},{"os":"macos-15","python":"3.14"}]') || fromJSON('[]') }}
+        # On macOS: the minimum in a pull request, none in a push to main,
+        # all three in the daily run and by hand (see the top).
+        exclude: ${{ github.event_name == 'pull_request' && fromJSON('[{"os":"macos-15","python":"3.13"},{"os":"macos-15","python":"3.14"}]') || github.event_name == 'push' && fromJSON('[{"os":"macos-15"}]') || fromJSON('[]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1

@@ -3,6 +3,7 @@ action pinned to a commit, checkouts without stored credentials, the Python
 audit, and Dependabot keeping the pins current; and every job stops at a
 time limit of its own."""
 
+import json
 import re
 from pathlib import Path
 
@@ -106,16 +107,45 @@ def test_every_job_has_a_time_limit(workflow: Path) -> None:
             assert 5 <= int(value) <= 360, f"{name}: {value} minutes"
 
 
-def test_a_pull_request_runs_two_macos_jobs_and_main_runs_them_all() -> None:
-    # macOS arm64 runners are short, and a job not taken in 15 minutes is
-    # cancelled: a pull request asks for macOS's Rust and its minimum
-    # Python only, a push to main for every version.
+def macos_jobs(event: str) -> list[str]:
+    """The macOS jobs of ci.yml for ``event``, from its matrices."""
     text = (GITHUB / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    assert 'python: ["3.12", "3.13", "3.14"]' in text
-    exclude = re.search(r"(?m)^        exclude: \$\{\{ (.+) \}\}$", text)
-    assert exclude, "the python job's matrix excludes by event"
-    gated, _, otherwise = exclude.group(1).partition(" || ")
-    assert gated.startswith("github.event_name == 'pull_request' && fromJSON(")
-    assert otherwise == "fromJSON('[]')", "a push to main excludes nothing"
-    left_out = re.findall(r'\{"os":"([\w.-]+)","python":"([\d.]+)"\}', gated)
-    assert left_out == [("macos-15", "3.13"), ("macos-15", "3.14")]
+    assert text.count("        os: [ubuntu-24.04, windows-2025, macos-15]\n") == 2
+    assert text.count('        python: ["3.12", "3.13", "3.14"]\n') == 1
+    excludes = re.findall(r"(?m)^        exclude: \$\{\{ (.+) \}\}$", text)
+    assert len(excludes) == 2, "the rust and the python jobs each exclude by event"
+    left_out = []
+    for exclude in excludes:
+        *by_event, otherwise = exclude.split(" || ")
+        assert otherwise == "fromJSON('[]')", "any other event excludes nothing"
+        chosen: list[dict[str, str]] = []
+        for choice in by_event:
+            found = re.fullmatch(r"github\.event_name == '(\w+)' && fromJSON\('(.+)'\)", choice)
+            assert found, choice
+            if found[1] == event:
+                chosen = json.loads(found[2])
+        assert all(entry["os"] == "macos-15" for entry in chosen), "only macOS is left out"
+        left_out.append(chosen)
+    rust, python = left_out
+    jobs = [] if {"os": "macos-15"} in rust else ["rust"]
+    for version in ("3.12", "3.13", "3.14"):
+        # GitHub leaves out what matches every key an entry gives.
+        if not any(entry.get("python", version) == version for entry in python):
+            jobs.append(version)
+    return jobs
+
+
+def test_macos_runs_whole_once_a_day_and_not_at_every_push_to_main() -> None:
+    # macOS arm64 runners are short, and a job not taken in 15 minutes is
+    # cancelled: a push to main asks for none, so that the next pull request
+    # has them.
+    assert macos_jobs("pull_request") == ["rust", "3.12"]
+    assert macos_jobs("push") == []
+    assert macos_jobs("schedule") == ["rust", "3.12", "3.13", "3.14"]
+    assert macos_jobs("workflow_dispatch") == ["rust", "3.12", "3.13", "3.14"]
+
+
+def test_ci_runs_once_a_day_and_a_push_does_not_cancel_that_run() -> None:
+    text = (GITHUB / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert re.search(r'(?m)^  schedule:\n(?:    #.*\n)*    - cron: "\d+ \d+ \* \* \*"$', text)
+    assert "  group: ci-${{ github.event_name }}-${{ github.ref }}\n" in text
