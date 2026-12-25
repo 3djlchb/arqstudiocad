@@ -121,6 +121,7 @@ mod table_format;
 mod table_formulas;
 mod table_lists;
 mod table_made;
+mod table_out;
 mod table_props;
 mod table_scale;
 mod table_serials;
@@ -228,6 +229,7 @@ pub use table_lists::CellList;
 pub use table_made::{
     RowKind, SampleCell, SampleRow, TableExtras, TableSample, TableSpec, TableWindow,
 };
+pub use table_out::{CellOut, Held};
 pub use table_props::{CellLocks, CellsLook};
 pub use table_sheet::{SheetCell, TableSheet};
 pub use table_style_settings::{CellStyleSettings, StyleBorder, TableStyleSettings};

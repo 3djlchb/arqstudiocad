@@ -5,10 +5,12 @@ the table TABLE makes."""
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import date, datetime, time, timedelta
+from decimal import Decimal
 from errno import ENOENT
 from itertools import pairwise
 from os import strerror
 from pathlib import Path
+from zipfile import ZipFile
 
 import pytest
 from openpyxl import Workbook
@@ -104,6 +106,25 @@ def test_excel_gives_its_values_formats_widths_and_merged_cells(tmp_path: Path) 
     widths = [b - a for a, b in pairwise(grid.columns)]
     assert widths[1] == max(widths) and widths[1] / widths[0] > 2
     assert widths[3] > widths[0], "wide enough for its numbers"
+
+
+def test_a_whole_number_has_no_decimals(tmp_path: Path) -> None:
+    """Some programs write 25 as 25.0."""
+
+    def fill(sheet: Worksheet) -> None:
+        values = [Decimal(each) for each in ("25.0", "1234567.0", "0.50", "1e20")]
+        for row, value in enumerate(values, 1):
+            sheet.cell(row, 1, value)
+        sheet.cell(5, 1, Decimal("7.0")).number_format = "0.00"
+
+    path = workbook(tmp_path, fill)
+    with ZipFile(path) as parts:
+        each = {name: parts.read(name) for name in parts.namelist()}
+    with ZipFile(path, "w") as parts:
+        for name, content in each.items():
+            parts.writestr(name, content.replace(b"<v>25</v>", b"<v>25.0</v>"))
+    file = read_table(path)
+    assert [row[0] for row in shown(file)] == ["25", "1234567", "0.5", "1" + "0" * 20, "7.00"]
 
 
 def test_a_sheet_and_a_range_are_chosen(tmp_path: Path) -> None:

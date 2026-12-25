@@ -18,7 +18,7 @@ use crate::table_made::{RowKind, TableSpec};
 use crate::table_scale::merges;
 
 /// How wide a figure is, in heights of the text.
-const FIGURE: f64 = 0.8;
+pub(crate) const FIGURE: f64 = 0.8;
 
 /// A cell of a sheet.
 #[derive(Clone, Debug, Default, PartialEq)]

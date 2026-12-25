@@ -1408,3 +1408,22 @@ fn row_heights(doc: &Document, id: EntityId) -> Vec<f64> {
     let table = doc.table_of_cells(id).unwrap();
     table.rows.iter().map(|row| row.height).collect()
 }
+
+#[test]
+fn for_a_spreadsheet_a_picture_is_an_empty_cell() {
+    let mut doc = drawing();
+    let id = add(&mut doc, budget());
+    let (out, texts) = (doc.table_out(id).unwrap(), doc.table_texts(id).unwrap());
+    let mut pictures = 0;
+    for (row, cells) in texts.iter().enumerate() {
+        for (column, cell) in cells.iter().enumerate() {
+            let alone = doc.table_cell(id, row, column).unwrap();
+            assert_eq!(cell.hold, alone.hold, "{row} {column}");
+            if cell.block.is_some() {
+                pictures += 1;
+                assert_eq!(out[row][column].text, "", "{row} {column}");
+            }
+        }
+    }
+    assert!(pictures > 0 && texts.iter().flatten().any(|cell| cell.hold.is_some()));
+}

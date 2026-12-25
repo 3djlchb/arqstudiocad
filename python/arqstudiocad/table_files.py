@@ -322,7 +322,9 @@ def _number(value: float | Decimal, code: str) -> SheetCell:
     shown = number_format(code)
     if shown is not None and shown.kind == "percent":
         return (f"{exact * 100:f}%", True, shown)
-    if shown is None and exact != exact.to_integral_value():
+    if exact == exact.to_integral_value():
+        exact = exact.to_integral_value()  # some write 25.0
+    elif shown is None:
         # As Excel shows one with no format: about ten figures.
         exact = Decimal(f"{exact:.10g}")
     return (f"{exact:f}", True, shown)

@@ -332,6 +332,8 @@ class TableTools(QObject):
     refreshed = Signal()
     #: How the table (its id) is made from the drawing's blocks is asked for.
     configure = Signal(int)
+    #: To write a table to a file.
+    export = Signal(int)
     #: The block of a cell is asked for: the table, the row and the column.
     choose_block = Signal(int, int, int)
     #: The order of the tab's groups is asked for.
@@ -1457,12 +1459,15 @@ class TableTools(QObject):
         clear.setObjectName("clear")
         if self._cells is not None:
             clear.triggered.connect(self._cells.clear)
+        if self._cells is not None and (table := self._cells.table) is not None:
+            menu.addSeparator()
+            export = menu.addAction(tr("Export Table…"))
+            export.setObjectName("export")
+            export.triggered.connect(lambda: self.export.emit(table))
         menu.addSeparator()
         add("block_in_cell", tr("Block in the Cell…"))
-        if self._cells is not None:
-            table = self._cells.table
-            if table is not None and self._cells.from_blocks():
-                add("configure", tr("Configure Block Table…"))
+        if self._cells is not None and table is not None and self._cells.from_blocks():
+            add("configure", tr("Configure Block Table…"))
         return menu
 
 

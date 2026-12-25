@@ -94,7 +94,7 @@ fn follows(cell: &TableCell) -> bool {
 }
 
 /// What `cell` shows, with no codes.
-fn shown(cell: &TableCell) -> String {
+pub(crate) fn shown(cell: &TableCell) -> String {
     let text = cell.text_value();
     spoken(text).map_or_else(
         || plain_paragraphs(text),

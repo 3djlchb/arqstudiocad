@@ -69,7 +69,12 @@ from arqstudiocad.commands.blocks import edit_clicked
 from arqstudiocad.commands.budget import block_data_named
 from arqstudiocad.commands.builtin import DEFAULT_SAVE_EXTENSION, builtin_registry, open_command
 from arqstudiocad.commands.grips import grip_edit, shown_grips
-from arqstudiocad.commands.tables import block_in_cell, block_of_row, block_table_of
+from arqstudiocad.commands.tables import (
+    block_in_cell,
+    block_of_row,
+    block_table_of,
+    export_of,
+)
 from arqstudiocad.core import (
     CadChangeSet,
     CadDocument,
@@ -756,6 +761,7 @@ class MainWindow(QMainWindow):
         self.table_tools = TableTools(self, self._settings)
         self.properties_panel.follow_cells(self.table_tools)
         self.table_tools.configure.connect(lambda table: self.runner.start(block_table_of(table)))
+        self.table_tools.export.connect(lambda table: self.runner.start(export_of(table)))
         self.table_tools.choose_block.connect(self._choose_cell_block)
         self.table_tools.order_groups.connect(self.show_group_order)
         self.formula_bar = FormulaBar(self.table_tools)

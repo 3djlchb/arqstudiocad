@@ -18,10 +18,11 @@ use std::sync::Arc;
 use arq_core::{
     BlockData, BlockDefinition, BlockObjects, BlockTableSpec, CadApplication as CoreApplication,
     CadChangeSet as ChangeSet, CadDocument as CoreDocument, CadError, Calculation, CellBorders,
-    CellFormat, CellFunction, CellList, CellLocks, CellSide, ClashChoice, Currencies, DocumentId,
-    EntityId, Fitting, KnownBlock, LayerId, LinetypeComplexContent, LinetypeComplexDefinition,
-    LinetypeDefinition, LinetypeRotationMode, MatchSettings, MergeHow, Money, Over, Subtotals,
-    TableEdit, TableExtras, TableSample, TableSpec, TableWindow, TrackCurve, ValueChange,
+    CellFormat, CellFunction, CellList, CellLocks, CellOut, CellSide, ClashChoice, Currencies,
+    DocumentId, EntityId, Fitting, Held, KnownBlock, LayerId, LinetypeComplexContent,
+    LinetypeComplexDefinition, LinetypeDefinition, LinetypeRotationMode, MatchSettings, MergeHow,
+    Money, Over, Subtotals, TableEdit, TableExtras, TableSample, TableSpec, TableWindow,
+    TrackCurve, ValueChange,
 };
 use arq_geometry::{Geometry2, Line, SelectionPolygon, Tolerance, selection_polygons};
 use pyo3::exceptions::{PyTypeError, PyValueError};
@@ -53,6 +54,16 @@ use crate::values::{
 type FittedTable = ((f64, f64), usize, f64, usize, usize);
 /// A box, or the two ends of a line: x and y, x and y.
 type FourNumbers = (f64, f64, f64, f64);
+
+/// What a cell holds for a spreadsheet, when it is no text.
+#[derive(IntoPyObject)]
+enum PyHeld {
+    Number(f64),
+    Truth(bool),
+}
+
+/// A cell for a spreadsheet: what it shows and holds, its format and formula.
+type PyCellOut = (String, Option<PyHeld>, String, Option<String>);
 /// Where a cell's text goes, and what it says.
 type SaidCell = (&'static str, (f64, f64), u8, f64, f64, CadColor, String);
 /// What `table_sample` returns: the size, the fills, the borders, the texts.
@@ -3640,6 +3651,26 @@ impl CadDocument {
             .py()
     }
 
+    /// What every cell of a table says and how its text is, row by row; those
+    /// merged with others speak for themselves.
+    fn table_texts(&self, entity_id: EntityId) -> PyResult<Vec<Vec<CadTableCell>>> {
+        let rows = self
+            .read(|cad| cad.document().table_texts(entity_id))?
+            .map_err(CadError::from)
+            .py()?;
+        let rows = rows.into_iter();
+        Ok(rows
+            .map(|row| row.into_iter().map(CadTableCell).collect())
+            .collect())
+    }
+
+    /// How many figures fit across each column of a table.
+    fn table_figures(&self, entity_id: EntityId) -> PyResult<Vec<f64>> {
+        self.read(|cad| cad.document().table_figures(entity_id))?
+            .map_err(CadError::from)
+            .py()
+    }
+
     /// The table drawn over any other at a point, and its row and column
     /// there, a merged range's first; None where there is none, or one that
     /// is hidden or whose cells are not written in (`CadTableGrid.hold`).
@@ -4293,6 +4324,28 @@ impl CadDocument {
         self.read(|cad| cad.document().table_formulas(entity_id))?
             .map_err(CadError::from)
             .py()
+    }
+
+    /// The cells of a table for a spreadsheet, row by row: what each shows,
+    /// its number (a date's days since 1899-12-30) or whether it is true,
+    /// how Excel shows it, and its formula as Excel writes it, with no `=`.
+    fn table_out(&self, entity_id: EntityId) -> PyResult<Vec<Vec<PyCellOut>>> {
+        let rows = self
+            .read(|cad| cad.document().table_out(entity_id))?
+            .map_err(CadError::from)
+            .py()?;
+        let cell = |cell: CellOut| {
+            let held = match cell.held {
+                Held::Text => None,
+                Held::Number(number) => Some(PyHeld::Number(number)),
+                Held::Truth(truth) => Some(PyHeld::Truth(truth)),
+            };
+            (cell.text, held, cell.format, cell.formula)
+        };
+        let rows = rows.into_iter();
+        Ok(rows
+            .map(|row| row.into_iter().map(cell).collect())
+            .collect())
     }
 
     /// What a formula gives in a table whose cells say `cells`, row by row,

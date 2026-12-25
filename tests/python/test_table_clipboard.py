@@ -332,7 +332,7 @@ def test_the_menu_and_the_groups_have_them(table: Editor) -> None:
     table.click(B3)
     menu = table.menu(B3)
     assert names(menu)[:3] == ["cut", "copy", "paste"]
-    assert names(menu)[-4:] == ["sort_up", "sort_down", "clear", "block_in_cell"]
+    assert names(menu)[-4:] == ["sort_down", "clear", "export", "block_in_cell"]
     assert menu is not None and menu.actions()[1].text() == "Copy\tCtrl+C"
     menu.actions()[1].trigger()
     assert taken() == "2"

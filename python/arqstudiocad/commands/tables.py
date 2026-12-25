@@ -13,15 +13,20 @@ the drawing itself; TABLE opens the first one that way.
 
 BLOCKTABLE (Spanish TABLABLOQUES) configures a table made from the drawing's
 blocks (ADR 0069 D9).
+
+TABLEEXPORT (Spanish EXPORTATABLA) writes a table to an Excel or a CSV file
+(ADR 0069 D8).
 """
 
 from collections.abc import Callable, Generator
 from dataclasses import replace
 from functools import partial
+from pathlib import Path
 from typing import Any
 
 from arqstudiocad.block_table_setup import blocks_in, swapped, table_rows
 from arqstudiocad.block_tables import PICTURE, TEMPLATES, TEXT, template_table
+from arqstudiocad.budget_export import ExcelUnavailableError
 from arqstudiocad.commands import (
     Background,
     Command,
@@ -36,6 +41,7 @@ from arqstudiocad.events import Drag
 from arqstudiocad.i18n import tr
 from arqstudiocad.points import NO_SNAP
 from arqstudiocad.table_designs import USUAL
+from arqstudiocad.table_export import SUFFIXES, export_table, table_name
 from arqstudiocad.tables import MOST_COLUMNS, MOST_ROWS, Point, TableDialogState, TableShape
 
 COLUMNS = "TABLE_COLUMNS"
@@ -364,6 +370,62 @@ def _configure(ctx: CommandContext, table: int) -> None:
     ctx.message(tr("Block table configured."))
 
 
+def table_export(ctx: CommandContext) -> CommandScript:
+    """TABLEEXPORT: the table selected, or one picked, written to an Excel or
+    a CSV file chosen in the Save dialog, or typed without an interface."""
+    document = ctx.document()
+    chosen = [each for each in ctx.session.selection(document) if _is_table(document, each)]
+    if len(chosen) == 1:
+        [table] = chosen
+    else:
+        while True:
+            ctx.session.drafting.override = NO_SNAP
+            at = yield ctx.point(tr("Pick the table to export"))
+            found = document.table_cell_at(at)
+            if found is not None:
+                table = found[0]
+                break
+            ctx.message(tr("There is no table at that point."))
+    yield from _export(ctx, table)
+
+
+def export_of(table: int) -> Command:
+    """TABLEEXPORT for ``table``, as the menu of its cells starts it."""
+    return Command("TABLEEXPORT", partial(_export, table=table), repeat=False)
+
+
+def _is_table(document: CadDocument, entity: int) -> bool:
+    try:
+        document.table_grid(entity)
+    except CadError:
+        return False
+    return True
+
+
+def _export(ctx: CommandContext, table: int) -> CommandScript:
+    document = ctx.document()
+    suggested = f"{Path(document.name).stem} - {table_name(document, table)}.xlsx"
+    if ctx.ui is not None:
+        path = ctx.ui.choose_table_export_path(suggested)
+        if path is None:
+            raise CommandCancelledError()
+    else:
+        path = Path((yield ctx.ask(tr("File to export to (.xlsx or .csv)"))))
+    if path.suffix.lower() not in SUFFIXES:
+        raise CommandCancelledError(
+            tr("A table is exported to .xlsx or .csv, not {suffix}.", suffix=path.suffix)
+        )
+    try:
+        export_table(document, table, path)
+    except ExcelUnavailableError as error:
+        raise CommandCancelledError(str(error)) from error
+    except OSError as error:
+        raise CommandCancelledError(
+            tr("{file} could not be written: {reason}", file=path.name, reason=error.strerror)
+        ) from error
+    ctx.message(tr("Table exported to {file}.", file=str(path)))
+
+
 def block_of_row(table: int, block: str) -> Command:
     """BLOCKTABLE choosing another block for the row of ``block``, as a
     double click on its picture starts it. The table shows each one picked;
@@ -554,6 +616,7 @@ TABLE_COMMANDS = (
     Command("-TABLE", table_prompts),
     Command("TABLEDIT", table_edit),
     Command("BLOCKTABLE", block_table),
+    Command("TABLEEXPORT", table_export),
 )
 
-__all__ = ["TABLE_COMMANDS", "block_of_row"]
+__all__ = ["TABLE_COMMANDS", "block_of_row", "export_of"]

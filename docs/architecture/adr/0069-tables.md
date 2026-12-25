@@ -976,6 +976,36 @@ With them come texts in quotes, `&`, comparisons and percentages.
 - Still to be checked in ProgeCAD and AutoCAD, and measured on the reference
   machine.
 
+**Settled in delivery 8b,** `TABLEEXPORT` (`EXPORTATABLA`):
+
+- **Where it is.** It writes the table selected, or one picked. "Export
+  Table…" in the right-click menu of the cells writes theirs. It has no icon.
+  The Save dialog suggests the names of the drawing and of the table, which is
+  its title. Without an interface, the file's name is typed.
+- **To Excel go the values,** not only what the cells show: a number with all
+  its figures and an Excel format that shows it as the cell does, with its
+  currency, unit or percentage. Dates go as dates, but those before March 1900
+  as texts, and `TRUE` and `FALSE` as truth values. A code such as `001` stays
+  a text, and so does one that begins with `=` and is no formula.
+- **Formulas stay formulas,** each with what it gives, for the programs that
+  do not work them out. `NE(a,b)` goes as `a<>b`. Those Excel does not have go
+  as their values: `SERIAL()`, the functions of blocks, and the ones that name
+  cells past Excel's last.
+- **How it looks:** fills, the color, emphasis and size of the texts, their
+  alignment, turn and indent, merged cells, and columns in which as many
+  figures fit, and no number is cut. The borders do not go. A block's picture
+  leaves its cell empty.
+- **CSV is what the cells show,** as AutoCAD's `TABLEEXPORT` writes it. A number
+  alone goes with no thousands separator; one with a currency or a unit goes
+  as it is shown. When the drawing's currencies have a decimal comma, so do
+  the numbers alone, with semicolons between the cells. It is UTF-8 with its
+  mark, so that Excel reads the accents.
+- **Checked** in LibreOffice: 386 formulas with the 122 functions give there
+  what they give here.
+- **Cost,** on the development machine: a table of 25,000 cells is written to
+  Excel in 0.6 seconds and to CSV in 0.05.
+- Still to be checked in Excel, and measured on the reference machine.
+
 ### D9 — Tables made from the drawing's blocks
 
 The maintainer asked for it on 2026-12-23, for budgets and for the symbol
