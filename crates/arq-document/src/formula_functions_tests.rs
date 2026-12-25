@@ -57,6 +57,7 @@ fn rooms(row: usize, column: usize) -> Value {
 fn in_words(text: &str, says: &Calculation) -> Value {
     let formula = Formula::read(text).unwrap_or_else(|| panic!("{text} is no formula"));
     let outcome = formula.outcome(&Context {
+        blocks: &Blocks::only(&crate::Document::new(), &[]),
         cell: &rooms,
         here: (3, 2),
         serial: &|| 4,
@@ -78,6 +79,7 @@ fn told(value: &Value) -> String {
         Value::Text(text) => format!("\"{text}\""),
         Value::Truth(true) => "TRUE".to_owned(),
         Value::Truth(false) => "FALSE".to_owned(),
+        Value::Block(name) => format!("block {name}"),
         Value::Error => "error".to_owned(),
     }
 }
@@ -117,7 +119,16 @@ fn each_function_gives_what_a_spreadsheet_does() {
         .filter(|name| !used.contains(name))
         .collect();
     // Ours, and those of now.
-    assert_eq!(unused, ["NE", "NOW", "SERIAL", "TODAY"]);
+    let ours = [
+        "BLOCK",
+        "BLOCK.COUNT",
+        "BLOCK.DATA",
+        "NE",
+        "NOW",
+        "SERIAL",
+        "TODAY",
+    ];
+    assert_eq!(unused, ours);
 }
 
 /// Where LibreOffice and Excel differ, as Excel's documents have it.
@@ -198,6 +209,7 @@ fn what_it_gives_is_shown_as_what_it_is() {
         yes: "VERDADERO".to_owned(),
         no: "FALSO".to_owned(),
         ahead: -300,
+        ..Calculation::default()
     };
     let says = |text: &str| spanish.written(&in_words(text, &spanish)).unwrap();
     assert_eq!(says("C3>10"), "VERDADERO");
@@ -292,7 +304,7 @@ fn what_would_never_end_is_an_error_at_once() {
 fn the_list_is_in_order_and_has_no_other() {
     let names: Vec<_> = table_functions().map(|(name, ..)| name).collect();
     assert!(names.is_sorted());
-    assert_eq!(names.len(), 122);
+    assert_eq!(names.len(), 125);
     for (name, least, most) in table_functions() {
         let function = Function::read(&name.to_lowercase()).unwrap();
         assert_eq!(function.name, name);

@@ -6,7 +6,7 @@
 //! work out stays in the cell's custom data, beside what it gave.
 
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use acadrust::entities::table::{CellValueType, TableCellContentType, TableCustomData};
 use acadrust::entities::{CellValue, Table, TableCell};
@@ -14,14 +14,17 @@ use acadrust::objects::{Field, ObjectType};
 use acadrust::{CadDocument, EntityType, Handle};
 
 use crate::block_data::Currencies;
+use crate::block_table_live::show;
 use crate::cell_text::{NumberFormat, number_format, picture_of, put_result, spoken};
+use crate::change::BlocksTouched;
 use crate::document::Document;
 use crate::entity::EntityId;
-use crate::error::DocumentResult;
+use crate::error::{DocumentError, DocumentResult};
 use crate::formula::{CellFunction, Formula, MOST_LETTERS, Outcome, Place, after_equals};
+use crate::formula_blocks::{Blocks, KnownBlock, PREFIX};
 use crate::formula_functions::Context;
 use crate::formula_value::{Look, Value};
-use crate::table_block::shows_block;
+use crate::table_block::{quarters, shows_block, undrawable};
 use crate::table_clip::{said, value};
 use crate::table_edit::{CellBox, refused, within};
 use crate::translate::{handle, plain_paragraphs};
@@ -57,6 +60,33 @@ pub(crate) fn formula_of(cell: &TableCell) -> Option<&str> {
 pub(crate) fn result_of(cell: &TableCell) -> Option<f64> {
     let value = item(cell)?;
     (shown(cell) != WRONG).then_some(value.numeric_value)
+}
+
+/// The name of the block `cell` shows; None when it shows none.
+pub(crate) fn shown_block<'a>(cad: &'a CadDocument, cell: &TableCell) -> Option<&'a str> {
+    let handle = cell.contents.iter().find_map(|c| c.block_handle)?;
+    let mut records = cad.block_records.iter();
+    let record = records.find(|record| record.handle == handle)?;
+    shows_block(cell).then_some(record.name.as_str())
+}
+
+/// What a file says `cell`, of a table of so many `rows` and `columns`,
+/// showed when its formula was worked out.
+fn gave(cad: &CadDocument, cell: &TableCell, (rows, columns): (usize, usize)) -> String {
+    match shown_block(cad, cell) {
+        Some(name) => gave_block((rows, columns), name),
+        None => format!("{rows} {columns} {}", cell.text_value()),
+    }
+}
+
+fn gave_block((rows, columns): (usize, usize), name: &str) -> String {
+    format!("{rows} {columns} block {name}")
+}
+
+/// Whether `cell`, one of the drawing, has a formula that follows its
+/// blocks: it names them, or shows one.
+fn follows(cell: &TableCell) -> bool {
+    formula_of(cell).is_some_and(|formula| shows_block(cell) || formula.contains(PREFIX))
 }
 
 /// What `cell` shows, with no codes.
@@ -314,22 +344,20 @@ pub(crate) fn has_formula(cad: &CadDocument, cell: &TableCell) -> bool {
 pub(crate) fn lifted_cell(
     cad: &CadDocument,
     cell: &TableCell,
-    (rows, columns): (usize, usize),
+    size: (usize, usize),
 ) -> Option<TableCell> {
-    if shows_block(cell) {
-        return None;
-    }
     if let Some(kept) = item(cell) {
         // Kept in the cell: of no use once another program changed it.
-        let gave = cell.custom_data_items.iter().find(|i| i.name == GAVE);
-        let same = gave.is_none_or(|item| {
-            item.value.text == format!("{rows} {columns} {}", cell.text_value())
-        });
+        let known = cell.custom_data_items.iter().find(|i| i.name == GAVE);
+        let same = known.is_none_or(|item| item.value.text == gave(cad, cell, size));
         let mut new = cell.clone();
         set_formula(&mut new, same.then_some(kept.text.as_str()));
         let number = value(&new).unwrap_or(0.0);
         give(&mut new, number, true);
         return Some(new);
+    }
+    if shows_block(cell) {
+        return None;
     }
     let field = field_of(cad, cell)?;
     let held = held(cad, field)?;
@@ -469,10 +497,14 @@ pub(crate) fn calculate(doc: &Document, table: &mut Table) -> DocumentResult<()>
             // Until then it is one that needs itself.
             Some(_) => Value::Error,
             None => {
+                if let Some(name) = shown_block(doc.cad(), cell) {
+                    return Value::Block(name.into());
+                }
                 number_of(cell, &currencies).map_or_else(|| says.typed(&said(cell)), Value::from)
             }
         })
         .collect();
+    let blocks = Blocks::of(doc);
     let serials = serials(&formulas, tall * wide, wide);
     let mut given = vec![false; formulas.len()];
     let mut begun = vec![false; formulas.len()];
@@ -501,6 +533,7 @@ pub(crate) fn calculate(doc: &Document, table: &mut Table) -> DocumentResult<()>
                     },
                     here: (*row, *column),
                     serial: &|| serials.get(row * wide + column).copied().unwrap_or(0),
+                    blocks: &blocks,
                     now,
                     says,
                 })
@@ -517,7 +550,18 @@ pub(crate) fn calculate(doc: &Document, table: &mut Table) -> DocumentResult<()>
     }
     for (((row, column), _), ours) in formulas.iter().zip(given) {
         let cell = &mut table.rows[*row].cells[*column];
-        let (number, shown) = match &values[row * wide + column] {
+        let value = &values[row * wide + column];
+        if let Value::Block(name) = value
+            && let Some(record) = doc.cad().block_records.get(name)
+        {
+            put_block(cell, record.handle);
+            give(cell, 0.0, ours);
+            continue;
+        }
+        if shows_block(cell) {
+            take_block(cell);
+        }
+        let (number, shown) = match value {
             Value::Number(number, look) => {
                 let shown = match picture_of(cell) {
                     // One of AutoCAD's formats ours does not have.
@@ -535,6 +579,28 @@ pub(crate) fn calculate(doc: &Document, table: &mut Table) -> DocumentResult<()>
         put_result(cell, number, shown.as_deref());
     }
     Ok(())
+}
+
+/// Makes `cell` show the block of record `record`, as large and turned as the
+/// one it showed, or fitted.
+fn put_block(cell: &mut TableCell, record: Handle) {
+    if !shows_block(cell) {
+        let turn = quarters(cell).unwrap_or_default();
+        show(cell, record, turn);
+    } else if let Some(content) = cell.contents.first_mut()
+        && content.block_handle != Some(record)
+    {
+        content.block_handle = Some(record);
+        content.geometry = None;
+    }
+}
+
+/// Makes `cell`, one that shows a block, say nothing.
+pub(crate) fn take_block(cell: &mut TableCell) {
+    let plain = TableCell::new();
+    cell.contents.clear();
+    cell.cell_type = plain.cell_type;
+    (cell.auto_fit, cell.block_scale) = (plain.auto_fit, plain.block_scale);
 }
 
 /// How many of `formulas` number their cells in each column down to each of
@@ -668,10 +734,17 @@ struct Kept {
     shown: String,
     number: Option<f64>,
     field: Option<Handle>,
+    /// What the file is to say the cell shows.
+    gave: String,
 }
 
 impl Kept {
-    fn of(at: (usize, usize), cell: &TableCell) -> Option<Self> {
+    fn of(
+        cad: &CadDocument,
+        size: (usize, usize),
+        at: (usize, usize),
+        cell: &TableCell,
+    ) -> Option<Self> {
         let value = item(cell)?;
         let text = value.text.clone();
         let ours = value.flags & OURS != 0;
@@ -688,6 +761,7 @@ impl Kept {
             number: result_of(cell),
             field: value.handle_value,
             text,
+            gave: gave(cad, cell, size),
         })
     }
 
@@ -737,8 +811,10 @@ impl Document {
     }
 
     /// What `formula` gives in a table whose cells say `cells`, row by row,
-    /// as one of its cells would show it: an example, that no drawing has.
-    pub fn work_out(&self, formula: &str, cells: &[Vec<String>]) -> String {
+    /// as one of its cells would show it, in a drawing with `blocks`: an
+    /// example, that no drawing has.
+    pub fn work_out(&self, formula: &str, cells: &[Vec<String>], blocks: &[KnownBlock]) -> String {
+        let blocks = Blocks::only(self, blocks);
         let says = self.calculation();
         let numbers = NumberFormat::default();
         let cell = |row: usize, column: usize| {
@@ -755,6 +831,7 @@ impl Document {
                 cell: &cell,
                 here: (0, 0),
                 serial: &|| 1,
+                blocks: &blocks,
                 now: says.now(),
                 says,
             })
@@ -788,7 +865,8 @@ impl Document {
     /// those AutoCAD can work out, and takes away what is left of `before`,
     /// the fields it had. Those of formulas that stay alike stay.
     pub(crate) fn keep_formulas(&mut self, h: Handle, before: &[Handle]) {
-        let Some(EntityType::Table(table)) = self.cad().get_entity(h) else {
+        let cad = self.cad();
+        let Some(EntityType::Table(table)) = cad.get_entity(h) else {
             return;
         };
         let size = (table.rows.len(), table.columns.len());
@@ -798,10 +876,13 @@ impl Document {
             .enumerate()
             .flat_map(|(row, cells)| {
                 let cells = cells.cells.iter().enumerate();
-                cells.filter_map(move |(column, cell)| Kept::of((row, column), cell))
+                cells.filter_map(move |(column, cell)| Kept::of(cad, size, (row, column), cell))
             })
             .collect();
-        let after: HashSet<Handle> = fields_of(self.cad(), table).into_iter().collect();
+        let after: HashSet<Handle> = fields_of(cad, table).into_iter().collect();
+        if table.rows.iter().flat_map(|row| &row.cells).any(follows) {
+            self.block_formulas.insert(h);
+        }
         if kept.is_empty() && before.iter().all(|field| after.contains(field)) {
             return;
         }
@@ -890,10 +971,9 @@ impl Document {
                     }
                     None => {
                         set_formula(cell, Some(&each.text));
-                        let gave = format!("{} {} {}", size.0, size.1, cell.text_value());
                         cell.custom_data_items.push(TableCustomData {
                             name: GAVE.to_owned(),
-                            value: CellValue::text(&gave),
+                            value: CellValue::text(&each.gave),
                         });
                     }
                 }
@@ -909,6 +989,77 @@ impl Document {
             table.field_handles.extend(now);
         }
         self.drop_fields(before);
+    }
+
+    /// The tables of the drawing with formulas that follow its blocks. Read
+    /// once, when it is opened.
+    pub(crate) fn find_block_formulas(&mut self) {
+        let has = |entity: &EntityType| {
+            let EntityType::Table(table) = entity else {
+                return None;
+            };
+            let mut cells = table.rows.iter().flat_map(|row| &row.cells);
+            cells.any(follows).then_some(table.common.handle)
+        };
+        self.block_formulas = self.cad().entities().filter_map(has).collect();
+    }
+
+    /// Works out again the formulas that follow the drawing's blocks, those
+    /// of the tables that are `inside` none, when the change being recorded
+    /// `touched` them. A table that cannot follow stays as it is.
+    pub(crate) fn follow_blocks(
+        &mut self,
+        touched: BlocksTouched,
+        inside: &BTreeSet<Handle>,
+    ) -> DocumentResult<()> {
+        for h in self.placed_tables(&self.block_formulas, inside) {
+            let Some(EntityType::Table(table)) = self.cad().get_entity(h) else {
+                continue;
+            };
+            let mut new = lifted(self.cad(), table).into_owned();
+            let mut own = new.rows.iter().flat_map(|row| &row.cells);
+            // Undone, or no longer of ours, it follows nothing.
+            if undrawable(self.cad(), table).is_some() || !own.any(follows) {
+                continue;
+            }
+            let laid = self.laid_now(h.value());
+            let free = self.free_rows(&new, laid.as_ref());
+            if calculate(self, &mut new).is_err() {
+                continue;
+            }
+            // A block drawn anew is fitted anew.
+            let mut cells = new.rows.iter().flat_map(|row| &row.cells);
+            let redrawn = touched.contents && cells.any(shows_block);
+            if !redrawn && new == *lifted(self.cad(), table) {
+                continue;
+            }
+            self.settle_rows(&mut new, laid.as_ref(), &free);
+            match self.put_table(h.value(), new, None) {
+                Ok(()) | Err(DocumentError::UnsupportedOperation(_)) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+
+    /// Follows block `old`, now called `new`, in the formulas that name it.
+    /// The caller has touched the structure.
+    pub(crate) fn rename_in_formulas(&mut self, old: &str, new: &str) {
+        for h in self.block_formulas.clone() {
+            let Some(EntityType::Table(table)) = self.cad_mut().get_entity_mut(h) else {
+                continue;
+            };
+            let size = (table.rows.len(), table.columns.len());
+            for cell in table.rows.iter_mut().flat_map(|row| &mut row.cells) {
+                change(cell, |formula| formula.with_block(old, new));
+                let mut items = cell.custom_data_items.iter_mut();
+                if let Some(item) = items.find(|item| item.name == GAVE)
+                    && item.value.text == gave_block(size, old)
+                {
+                    item.value = CellValue::text(&gave_block(size, new));
+                }
+            }
+        }
     }
 
     /// Gives the formulas of table `id`, a copy of one of `source` or of this

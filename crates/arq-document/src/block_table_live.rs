@@ -15,6 +15,7 @@ use arq_geometry::{Bounds2, Point2};
 use crate::block_data::Currencies;
 use crate::block_table::{BlockField, BlockTable, Laid, Line, LineKind, SampleRowKind};
 use crate::cell_text::typed;
+use crate::change::BlocksTouched;
 use crate::document::Document;
 use crate::entity::EntityId;
 use crate::error::{DocumentError, DocumentResult};
@@ -22,7 +23,9 @@ use crate::table_block::{flows_up, look, looks, row_needs, undrawable};
 use crate::table_cells::{needs_alone, write_cell};
 use crate::table_clip::said;
 use crate::table_edit::remerge;
-use crate::table_formulas::{Way, calculate, fields_of, follow, formula_of, lifted, lifted_cell};
+use crate::table_formulas::{
+    Way, calculate, fields_of, follow, formula_of, lifted, lifted_cell, take_block,
+};
 use crate::table_made::{MOST_CELLS, RowKind, SampleRow, TableSample, TableSpec, sample_of};
 use crate::translate::handle;
 
@@ -67,9 +70,8 @@ fn same(a: f64, b: f64) -> bool {
 fn say(cell: &mut TableCell, text: &str) {
     let block = crate::table_block::shows_block(cell);
     if block {
-        cell.contents.clear();
-        cell.cell_type = CellType::Text;
-        (cell.auto_fit, cell.rotation, cell.block_scale) = (false, 0.0, 1.0);
+        take_block(cell);
+        cell.rotation = 0.0;
     }
     if block || typed(cell).is_none_or(|now| now != text) {
         write_cell(cell, text);
@@ -83,7 +85,7 @@ fn gives(cell: &TableCell, text: &str) -> bool {
 
 /// Makes `cell` show the block of record `record`, fitted, turned `turn`
 /// quarters.
-fn show(cell: &mut TableCell, record: Handle, turn: u8) {
+pub(crate) fn show(cell: &mut TableCell, record: Handle, turn: u8) {
     let auto = P::AUTO_SCALE.bits() as i32;
     let turned = P::ROTATION.bits() as i32;
     let angle = f64::from(turn) * std::f64::consts::FRAC_PI_2;
@@ -630,29 +632,49 @@ impl Document {
 
     /// Lays again the tables made from the blocks when the change being
     /// recorded touched what they show, in that same change (ADR 0056 D2).
-    /// One that cannot follow stays as it is: it never stops the change.
+    /// One that cannot follow stays as it is: it never stops the change. Then
+    /// the tables whose formulas follow the blocks.
     pub(crate) fn regenerate_block_tables(&mut self) -> DocumentResult<()> {
-        if self.block_tables.is_empty() || self.recording.is_none() {
+        let none = self.block_tables.is_empty() && self.block_formulas.is_empty();
+        if none || self.recording.is_none() {
             return Ok(());
         }
         let touched = self.blocks_touched();
         if !touched.any() {
             return Ok(());
         }
-        let spaces: BTreeSet<Handle> = self
+        let inside: BTreeSet<Handle> = self
             .cad()
             .block_records
             .iter()
             .filter(|b| !(b.is_model_space() || b.is_paper_space() || b.is_layout()))
             .map(|b| b.handle)
             .collect();
-        for h in self.block_tables.clone() {
-            // One in a block is not the drawing's.
-            let placed = self
-                .cad()
-                .get_entity(h)
-                .is_some_and(|e| !spaces.contains(&e.common().owner_handle));
-            let Some((table, was)) = self.block_table_of(h).filter(|_| placed) else {
+        self.lay_touched_tables(touched, &inside)?;
+        self.follow_blocks(touched, &inside)
+    }
+
+    /// The tables of `kept` that are in no block, of those `inside`: one in a
+    /// block is not the drawing's.
+    pub(crate) fn placed_tables(
+        &self,
+        kept: &BTreeSet<Handle>,
+        inside: &BTreeSet<Handle>,
+    ) -> Vec<Handle> {
+        let placed = |h: &Handle| {
+            let entity = self.cad().get_entity(*h);
+            entity.is_some_and(|e| !inside.contains(&e.common().owner_handle))
+        };
+        kept.iter().copied().filter(placed).collect()
+    }
+
+    fn lay_touched_tables(
+        &mut self,
+        touched: BlocksTouched,
+        inside: &BTreeSet<Handle>,
+    ) -> DocumentResult<()> {
+        for h in self.placed_tables(&self.block_tables, inside) {
+            let Some((table, was)) = self.block_table_of(h) else {
                 continue;
             };
             let was = self.adopted(table, was);

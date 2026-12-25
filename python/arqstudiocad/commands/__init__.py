@@ -512,14 +512,16 @@ class UiServices(Protocol):
     def choose_row_block(
         self,
         document: CadDocument,
-        was: str,
+        was: str | None,
         taken: Sequence[str],
         pick: Callable[[str], str],
+        cell: bool = False,
     ) -> bool:
         """The choice of another block for the row of ``was`` in a table
         made from the blocks, those ``taken`` having theirs. ``pick`` puts
         each one tried in the table and gives what stops it, or nothing.
-        Whether the last one stays."""
+        Whether the last one stays. With ``cell``, it is the block of a cell
+        and not of a row: ``was`` is the one it draws, if any."""
         ...
 
     def write_table_cell(self, document: CadDocument, table: int, row: int, column: int) -> None:

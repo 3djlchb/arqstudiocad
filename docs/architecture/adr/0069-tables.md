@@ -967,6 +967,36 @@ made again.
   for attributes (04.10). A cell with several contents is kept as read and
   drawn from its stored block.
 
+**Settled in delivery 7c3:**
+
+- **Three functions more,** 125 in all, in a group of their own, *Blocks*.
+  `BLOCK("name")` draws the block in its cell, fitted, as AutoCAD's cells
+  with a block, so AutoCAD and ProgeCAD show it. Our formula stays beside it,
+  as those AutoCAD cannot read (D7).
+- **The data** are Name, Code, Type, Category, Subcategory, Model, Material,
+  Supplier and Cost. A drawing keeps these English words; the interface shows
+  and takes the user's. A cost is a number with two decimals, without its
+  currency; what a block does not say is an empty text.
+- **`BLOCK.COUNT`** gives the budget's quantity: those inside other blocks
+  count too.
+- **A block is a text,** its name, for the other functions. One put in a cell
+  by AutoCAD serves `BLOCK.DATA` and `BLOCK.COUNT` as well. One the drawing
+  does not have is an error, `####`, until it has it.
+- **The table follows the drawing** in the same change, and undo step, that
+  adds, deletes, draws again, renames or gives data to a block. A table
+  inside a block follows nothing until the block is edited.
+- **Block in Cell** opens the choice of a block of D9, now for a cell: each one
+  picked is seen in the table, and Cancel leaves it as it was. The row grows
+  to the height of the pictures of D9 when it is lower. On a picture of a
+  table made from the blocks it changes the row's block, as a double click.
+- **Data from the Block** writes, in each row selected, a datum of the nearest
+  cell of the row with a block, or how many there are.
+- **Configure Block Table** has its button in the group, on only in a table
+  made from the blocks.
+- **Cost:** in a table with 300 blocks and 600 of their data, a change that
+  touches a block takes 30 ms more. The other changes take the same as
+  before.
+
 ### D11 — What waits
 
 - text formatted inside a cell, with the formatted MTEXT editor;

@@ -107,12 +107,12 @@ def test_every_function_the_core_has_is_explained() -> None:
 @pytest.mark.parametrize("language", LANGUAGES)
 def test_every_example_gives_something(drawing: CadDocument, language: str) -> None:
     set_language(language)
-    cells = words.example_cells()
+    cells, blocks = words.example_cells(), words.example_blocks()
     assert {len(row) for row in cells} == {4}
     for each in words.all_functions():
         written = words.example(each)
         assert function_names()[each.name] + "(" in written, each.name
-        gives = drawing.work_out(in_english(written), cells)
+        gives = drawing.work_out(in_english(written), cells, blocks)
         assert gives and "#" not in gives, f"{written} = {gives}"
         assert all(map(words.value_meaning, each.values)), each.name
     by_name = words.by_name()
@@ -206,9 +206,9 @@ def listed(dialog: FunctionDialog) -> list[str]:
 def test_the_window_lists_the_groups_and_explains_a_function(dialog: FunctionDialog) -> None:
     rows = [dialog.groups.topLevelItem(at) for at in range(dialog.groups.topLevelItemCount())]
     counts = {row.text(0): int(row.text(1)) for row in rows if row is not None}
-    assert counts["All functions"] == 122 and counts["Recent"] == 2
-    assert sum(counts.values()) == 2 * 122 + 2
-    assert (len(listed(dialog)), dialog.names_box.title()) == (122, "122 functions")
+    assert counts["All functions"] == 125 and counts["Recent"] == 2
+    assert sum(counts.values()) == 2 * 125 + 2
+    assert (len(listed(dialog)), dialog.names_box.title()) == (125, "125 functions")
     dialog.show_group("recent")
     assert listed(dialog) == ["MAX", "IF"]
     dialog.show_group("information")

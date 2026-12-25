@@ -5,7 +5,8 @@ may use either."""
 
 import re
 
-from arqstudiocad.i18n import tr
+from arqstudiocad.block_tables import datum_words
+from arqstudiocad.i18n import fold_name, tr
 
 #: The functions AutoCAD has too, by the names a drawing keeps: a formula of
 #: these alone is a field, which it works out again.
@@ -20,6 +21,10 @@ _CELLS = re.compile(
     r"(?<![\w.$])\$?([A-Za-z]{1,3})\$?(\d{1,7})"
     r"(?:\s*:\s*\$?([A-Za-z]{1,3})\$?(\d{1,7}))?(?![\w(])"
 )
+#: What a formula is made of, for the values of its functions: a text, one
+#: not closed yet included; a parenthesis with the name before it, or a list
+#: of values; what closes them; and what goes between two values.
+PART = re.compile(r'"(?:[^"]|"")*"?|(?:([^\W\d][\w.]*)\s*)?[({]|[)}]|[;,]')
 #: What a cell may be named after.
 _BEFORE = "=+-*/^(,;:&<>"
 
@@ -36,6 +41,9 @@ def function_names() -> dict[str, str]:
         "AVERAGE": tr("AVERAGE"),
         "AVERAGEIF": tr("AVERAGEIF"),
         "BIN2DEC": tr("BIN2DEC"),
+        "BLOCK": tr("BLOCK"),
+        "BLOCK.COUNT": tr("BLOCK.COUNT"),
+        "BLOCK.DATA": tr("BLOCK.DATA"),
         "CHOOSE": tr("CHOOSE"),
         "COLUMN": tr("COLUMN"),
         "COLUMNS": tr("COLUMNS"),
@@ -189,10 +197,42 @@ def _renamed(text: str, names: dict[str, str]) -> str:
     return _WORD.sub(renamed, text)
 
 
+def _data_called(text: str, words: dict[str, str]) -> str:
+    """A formula, its functions in English, with the block's data that
+    BLOCK.DATA asks for by other names, by their own folded. One that is
+    worked out, and not written, stays."""
+    if not is_formula(text):
+        return text
+    parts = [*PART.finditer(text)]
+    #: The functions open, each with which of its values is being read.
+    inside: list[list[str | int]] = []
+    changes = []
+    for at, part in enumerate(parts):
+        said = part[0]
+        if said[-1] in "({":
+            inside.append([(part[1] or "").upper(), 0])
+        elif said in ")}":
+            inside = inside[:-1]
+        elif said in ";,":
+            if inside:
+                inside[-1] = [inside[-1][0], int(inside[-1][1]) + 1]
+        elif inside and inside[-1] == ["BLOCK.DATA", 1]:
+            before = parts[at - 1]
+            after = parts[at + 1].start() if at + 1 < len(parts) else len(text)
+            alone = not text[before.end() : part.start()].strip()
+            word = words.get(fold_name(said.strip('" ')))
+            if word is not None and alone and not text[part.end() : after].strip():
+                changes.append((part.span(), f'"{word}"'))
+    for (start, end), said in reversed(changes):
+        text = text[:start] + said + text[end:]
+    return text
+
+
 def in_language(text: str) -> str:
-    """What a cell says, a formula with its functions in the user's
-    language."""
-    return _renamed(text, function_names())
+    """What a cell says, a formula with its functions, and the data of the
+    blocks, in the user's language."""
+    words = {fold_name(word): said for word, said in datum_words().items()}
+    return _renamed(_data_called(text, words), function_names())
 
 
 def in_english(text: str) -> str:
@@ -200,6 +240,7 @@ def in_english(text: str) -> str:
     parentheses left open closed."""
     names = function_names()
     text = _renamed(text, {name: english for english, name in names.items()})
+    text = _data_called(text, {fold_name(said): word for word, said in datum_words().items()})
     if is_formula(text):
         bare = _TEXT.sub("", text)
         text += ")" * (bare.count("(") - bare.count(")"))
@@ -257,6 +298,7 @@ def _column(name: str) -> int:
 __all__ = [
     "FIELD_FUNCTIONS",
     "FUNCTIONS",
+    "PART",
     "function_names",
     "functions_of",
     "in_english",

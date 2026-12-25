@@ -83,6 +83,7 @@ fn true_and_false_are_said_in_the_user_s_language() {
         yes: "VERDADERO".to_owned(),
         no: "FALSO".to_owned(),
         ahead: 0,
+        ..Calculation::default()
     });
     assert_eq!(doc.snapshot().calculation(), doc.calculation());
     let texts = [

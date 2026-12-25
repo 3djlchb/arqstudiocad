@@ -3,6 +3,7 @@
 //! something is true. Dates are the days since 1899-12-30, as Excel's from
 //! March 1900 on.
 
+use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -107,6 +108,8 @@ pub(crate) enum Value {
     Number(f64, Look),
     Text(Arc<str>),
     Truth(bool),
+    /// A block of the drawing, by its name.
+    Block(Arc<str>),
     /// It could not be worked out.
     Error,
 }
@@ -149,6 +152,9 @@ pub struct Calculation {
     pub no: String,
     /// How many minutes their time is ahead of the world's.
     pub ahead: i32,
+    /// What the user calls what is known of a block, each with the name
+    /// [`BlockField`](crate::BlockField) gives it.
+    pub data: Vec<(String, String)>,
 }
 
 impl Default for Calculation {
@@ -157,6 +163,7 @@ impl Default for Calculation {
             yes: "TRUE".to_owned(),
             no: "FALSE".to_owned(),
             ahead: 0,
+            data: Vec::new(),
         }
     }
 }
@@ -202,7 +209,7 @@ impl Calculation {
         Ok(match value {
             Value::Nothing => String::new(),
             Value::Number(number, look) => look.shows(*number),
-            Value::Text(text) => text.to_string(),
+            Value::Text(text) | Value::Block(text) => text.to_string(),
             Value::Truth(true) => self.yes.clone(),
             Value::Truth(false) => self.no.clone(),
             Value::Error => return Err(Wrong),
@@ -280,6 +287,14 @@ impl Value {
         self.with_look().map(|(number, _)| number)
     }
 
+    /// It, a block as the text its name is.
+    pub(crate) fn called(&self) -> Cow<'_, Self> {
+        match self {
+            Self::Block(name) => Cow::Owned(Self::Text(Arc::clone(name))),
+            value => Cow::Borrowed(value),
+        }
+    }
+
     pub(crate) fn with_look(&self) -> Result<(f64, Look), Wrong> {
         match self {
             Self::Nothing => Ok((0.0, Look::Plain)),
@@ -294,7 +309,7 @@ impl Value {
                     .or_else(|| dated(said))
                     .ok_or(Wrong)
             }
-            Self::Error => Err(Wrong),
+            Self::Block(_) | Self::Error => Err(Wrong),
         }
     }
 
@@ -303,7 +318,7 @@ impl Value {
             Self::Nothing => Ok(false),
             Self::Number(number, _) => Ok(*number != 0.0),
             Self::Truth(truth) => Ok(*truth),
-            Self::Text(_) | Self::Error => Err(Wrong),
+            Self::Text(_) | Self::Block(_) | Self::Error => Err(Wrong),
         }
     }
 
@@ -320,7 +335,7 @@ impl Value {
     pub(crate) fn against(&self, other: &Self) -> Result<Ordering, Wrong> {
         let kind = |value: &Self| match value {
             Self::Number(..) => Ok(0),
-            Self::Text(_) => Ok(1),
+            Self::Text(_) | Self::Block(_) => Ok(1),
             Self::Truth(_) => Ok(2),
             Self::Nothing | Self::Error => Err(Wrong),
         };
@@ -331,6 +346,7 @@ impl Value {
             _ => Self::from(0.0),
         };
         match (self, other) {
+            (Self::Block(_), _) | (_, Self::Block(_)) => self.called().against(&other.called()),
             (Self::Nothing, Self::Nothing) => Ok(Ordering::Equal),
             (Self::Nothing, _) => empty(other).against(other),
             (_, Self::Nothing) => self.against(&empty(self)),

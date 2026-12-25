@@ -1,4 +1,5 @@
 use super::*;
+use crate::formula_blocks::Blocks;
 use crate::formula_value::Calculation;
 
 /// What `text` gives over cells whose number is ten times their row plus
@@ -14,6 +15,7 @@ fn worked(text: &str) -> Value {
         return Value::Error;
     };
     let outcome = formula.outcome(&Context {
+        blocks: &Blocks::only(&crate::Document::new(), &[]),
         cell: &holds,
         here: (0, 0),
         serial: &|| 0,
@@ -301,6 +303,7 @@ fn odd(text: &str) -> (Value, bool) {
         Value::from(5.0),
     ];
     let outcome = Formula::read(text).unwrap().outcome(&Context {
+        blocks: &Blocks::only(&crate::Document::new(), &[]),
         cell: &|_, column| cells[column].clone(),
         here: (0, 0),
         serial: &|| 0,

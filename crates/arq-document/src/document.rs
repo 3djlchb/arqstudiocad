@@ -44,6 +44,8 @@ pub struct Document {
     /// The tables that may follow the drawing's blocks (ADR 0069 D9): each one
     /// found on opening or made since, whether it is still there or not.
     pub(crate) block_tables: std::collections::BTreeSet<acadrust::Handle>,
+    /// The tables with formulas that follow its blocks, or that had them.
+    pub(crate) block_formulas: std::collections::BTreeSet<acadrust::Handle>,
     /// The name the file's AppInfo gave that program, when it gave one.
     producer_name: Option<String>,
     /// How its tables' formulas say what is true, and what time it is.
@@ -93,6 +95,7 @@ impl Document {
             producer_name: None,
             associativity: crate::associativity::Associativity::default(),
             block_tables: std::collections::BTreeSet::new(),
+            block_formulas: std::collections::BTreeSet::new(),
             calculation: crate::Calculation::default(),
         };
         doc.producer = crate::Producer::of(doc.cad.app_info.as_ref());
@@ -108,6 +111,7 @@ impl Document {
         }
         doc.rebuild_model();
         doc.find_block_tables();
+        doc.find_block_formulas();
         // Associative dimensions follow their objects (ADR 0059 D4); the
         // links are derived as it is set.
         doc.set_evaluator(
@@ -374,6 +378,7 @@ impl Document {
             calculation: self.calculation.clone(),
             associativity: self.associativity.clone(),
             block_tables: self.block_tables.clone(),
+            block_formulas: self.block_formulas.clone(),
         }
     }
 
