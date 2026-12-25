@@ -1,0 +1,92 @@
+A drawing's hatches seen whole (ADR 0070 delivery 3a) on the reference
+machine, 2026-12-24
+
+LMDE 7, Linux 6.12.122, Intel Core i7-2600, GeForce GT 730 on nouveau,
+Mesa 25.0.7 (OpenGL 4.3), X11 (Cinnamon) at 1920 x 1080 and 60 Hz.
+Desktop idle; no browser; Claude Desktop closed; load 2.4 and falling at
+the start, a build having just ended. GPU care rules: the nouveau traps
+were counted before every run, and the monitor was kept on. Traps: 0 at
+the start and 0 at the end.
+
+Why: hatches are the heaviest thing a plan draws, and the delivery touches
+the GPU, so ADR 0070 asks for this machine before and after.
+
+Builds: ccbd6c34 (before: a hatch is its boundary) and a739500c (after:
+its patterns and solid fills), each built with `uv sync`.
+
+== Frames in a viewport of 1200 x 650
+
+hatch_frames.py (SHA-256
+636e4595470e83e5517458ba5aff8d8cb3af5dfca2f3a1995e8518f1802bf361):
+a Viewport in a window of its own; each frame moves the view and repaints;
+60 frames, the first three dropped. Three rounds, before and after
+alternated; medians of the rounds' medians (and of their p95), in ms.
+  plain     100,000 lines, circles and arcs, no hatches
+  hatched   the 900 hatches of the raster benchmark, side by side: a
+            brick pattern in two of three, a solid in the other
+"all" has the whole drawing in view, "near" is six times nearer, where the
+patterns are strokes. "level" zooms by 1.5 in and out at each frame, so
+the GPU makes the patterns again every time: the worst case.
+
+                          before            after         ratio
+  plain, GPU
+    pan all            16.63 (16.75)    16.63 (16.78)    1.000
+    zoom all           16.62 (16.74)    16.62 (16.84)    1.000
+    pan near           16.63 (16.74)    16.64 (16.79)    1.001
+    zoom near          16.63 (16.75)    16.62 (16.79)    0.999
+    level near         16.64 (16.72)    16.64 (16.76)    1.000
+  plain, CPU
+    pan all            17.34 (19.48)    17.63 (19.24)    1.017
+    zoom all           35.91 (40.78)    36.14 (41.15)    1.006
+    pan near           10.59 (11.74)    11.05 (11.83)    1.043
+    zoom near          10.12 (11.28)    10.31 (12.03)    1.019
+    level near         12.53 (14.88)    13.09 (15.15)    1.045
+  hatched, GPU
+    pan all            16.62 (16.73)    16.63 (16.74)    1.001
+    zoom all           16.62 (16.71)    16.62 (16.75)    1.000
+    pan near           16.63 (16.72)    16.62 (16.78)    0.999
+    zoom near          16.64 (16.76)    16.61 (22.98)    0.998
+    level near         16.62 (16.69)    33.19 (34.94)    2.00
+  hatched, CPU
+    pan all             7.58 ( 8.34)     9.18 (10.46)    1.21
+    zoom all            7.51 ( 9.31)     8.92 (10.21)    1.19
+    pan near            6.25 ( 7.87)    20.16 (22.58)    3.23
+    zoom near           6.11 ( 7.28)    17.95 (20.23)    2.94
+    level near          6.18 ( 7.96)    18.56 (21.67)    3.00
+
+== Criterion, `cargo bench -p arq-render --bench raster`, 1920 x 1080
+
+The benchmark of a739500c copied to ccbd6c34; the GPU by OpenGL, its
+pixels read back. In ms:
+
+                                          before    after    ratio
+  100k entities
+    build scene from the document          53.98    56.41    1.045
+    render all                             38.42    38.73    1.008
+    render 1% (zoomed in)                   6.62     6.73    1.017
+    GPU render all                         18.51    18.50    0.999
+    GPU render 1% (zoomed in)              22.81    22.84    1.001
+  900 hatches (before, their boundaries only)
+    render tones                            4.04     5.80    1.44
+    render strokes                          3.15     9.84    3.13
+    GPU render strokes                     12.71    17.59    1.38
+    GPU two frames, patterns made again    25.51    76.35    2.99
+
+== Tests on the card (a739500c)
+
+ARQ_GPU_TESTS=require, OpenGL on the GT 730: arq-render 226 passed, among
+them the_gpu_draws_hatches_as_the_cpu_does and
+patterns_are_made_again_when_the_view_leaves_them; test_viewport_gpu.py 14
+passed.
+
+== What it says
+
+- Without hatches nothing changes on the GPU. On the CPU the ratios are
+  1.01 to 1.05, and the rounds of before and after overlap; building the
+  scene took 1.045 of what it did, 2.4 ms for 100,000 objects.
+- With hatches the GPU keeps a frame every 16.6 ms, panning and zooming
+  smoothly. A frame that makes the patterns again takes two of the
+  screen's.
+- On the CPU a drawing full of patterns takes 20 ms a frame, some 50 a
+  second.
+- No change asked for.
