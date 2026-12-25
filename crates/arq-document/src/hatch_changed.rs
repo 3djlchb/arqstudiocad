@@ -172,7 +172,7 @@ impl Document {
     }
 }
 
-fn refused(why: &str) -> DocumentError {
+pub(crate) fn refused(why: &str) -> DocumentError {
     DocumentError::UnsupportedOperation(why.to_owned())
 }
 

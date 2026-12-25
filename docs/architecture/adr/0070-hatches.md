@@ -429,13 +429,49 @@ takes it back:
   changes something: two would be changing the drawing.
 - **A pattern read back from a hatch** is taken for the one of its name, ours
   or the user's, only if it draws the same; if not, the hatch keeps its own.
-- **Its boundaries wait for the second part:** Pick Points, Select, Remove,
-  one island, texts, gap and separate hatches cannot be used yet. The style
-  of the islands does change, among the loops the hatch has.
 - **Cost:** selecting a hatch takes 19 ms on the development machine, 16
   before; each change, 3 ms, and 5 while typing. Not measured yet on the
   reference machine: later, when the maintainer arranges it; no pull request
   waits for it.
+
+**Second part (2026-12-24): what a hatch fills, and EXPLODE.**
+
+- **`Document::areas_of_hatch`** reads the boundary of a hatch as the areas
+  HATCH finds, so the same clicks change it. **`change_hatch_area`** gives it
+  others. A loop that stays is written as the file had it, with its ellipses
+  and splines; and so are those that bound nothing: the ones the style of the
+  islands passes over, and those that are there twice, as in drawings of
+  other programs.
+- **Two loops are one by their shape,** not by their corners: the file and
+  the search among the drawing's objects may split them at other points.
+- **Pick Points, Remove and One Island** change the hatch at each click, in
+  one undo step, until Enter; Undo takes back the last click, while it is the
+  drawing's last step. Select Objects adds closed ones. The area under the
+  cursor is seen first, as in HATCH. A hatch is left with one area at least.
+- **They are for a single hatch.** With several selected, only what is of all
+  can be used: their look, Separate Hatches and Recreate Boundary.
+- **Texts and gap tolerance** count for the areas added from then on; those
+  the hatch has are not looked for again.
+- **A hatch whose areas change is no longer associative**, if it was: it does
+  not know the new objects until delivery 6.
+- **Separate Hatches** makes one for each area, all alike.
+- **Recreate Boundary** draws it on the current layer, as polylines or as
+  regions, asked as AutoCAD does. A whole ellipse is an ellipse, and a loop
+  with pieces of ellipses or splines is drawn curve by curve; none of these
+  can be a region yet.
+- **EXPLODE** makes lines and points with the hatch's layer, color, linetype,
+  lineweight and transparency. The color behind the pattern is lost. Solids
+  and gradients are left, and it is said. More than 100,000 strokes are
+  refused, and nothing changes.
+- **What is refused:** a hatch out of the plan, and an area at another height
+  than the hatch.
+- **Checked** with the first 150 hatches of each sample drawing at hand, 500
+  in all: given back their own areas, none changes; split, the areas add up
+  to the same; every pattern explodes.
+- **Cost** on the development machine: adding an area and undoing it, 6 ms; a
+  parquet exploded into 557 lines, 10 ms. Not measured yet on the reference
+  machine: later, when the maintainer arranges it; no pull request waits for
+  it.
 
 1. **The patterns and the generator:** the `.pat` reader and writer, the
    bundled file, the generator in `arq-geometry`.

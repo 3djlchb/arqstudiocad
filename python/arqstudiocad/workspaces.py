@@ -1101,7 +1101,7 @@ CAD = Discipline(
                 RibbonGroup(
                     "hatch_boundaries",
                     lambda: tr("Boundaries"),
-                    ("hatch:points", "hatch:objects", "hatch:remove"),
+                    ("hatch:points", "hatch:objects", "hatch:remove", "hatch:recreate"),
                     large=frozenset({"hatch:points"}),
                 ),
                 RibbonGroup(

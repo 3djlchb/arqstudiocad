@@ -6,22 +6,26 @@
 //! by their chords, a block reference by what it draws, and a text by the
 //! box around it. An ellipse nothing cuts is given back whole.
 
+use std::sync::Arc as Shared;
+
 use acadrust::EntityType;
+use acadrust::entities::BoundaryPath;
 use arq_geometry::{
     Arc, BoundaryFinder, Bounds2, Ellipse, Geometry2, HatchArea, Islands, Line, Nested,
     PatternLine, PatternStroke, Point2, Run, Tolerance, closed_loops, intersect,
 };
 
-use crate::boundary::{same_loop, same_outline, vertices};
+use crate::boundary::{same_loop, vertices};
 use crate::document::Document;
 use crate::drawing::{DrawItem, Shape};
 use crate::entity::EntityId;
 use crate::error::{DocumentError, DocumentResult};
+use crate::hatch_boundary::same_shape;
 use crate::regions::Part;
 use crate::translate::{handle, text_box};
 
 /// Chords a whole turn of an ellipse goes by, as it is filled.
-const TURN: usize = 128;
+pub(crate) const TURN: usize = 128;
 
 /// How HATCH looks for areas.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -53,12 +57,22 @@ pub struct AreaLoop {
     /// What it is.
     pub kind: LoopKind,
     /// How many of the others it is inside of, texts apart.
-    depth: usize,
+    pub(crate) depth: usize,
     /// Its vertices, each with the bulge of the segment that leaves it, the
     /// last one running back to the first.
     pub vertices: Vec<(Point2, f64)>,
     /// The ellipse it is, if it is a whole one: its vertices are its chords'.
     pub ellipse: Option<Ellipse>,
+    /// The path it is in the hatch it was read from, in the plane of that
+    /// hatch: only there is it written back so.
+    pub(crate) kept: Option<Shared<BoundaryPath>>,
+}
+
+impl AreaLoop {
+    /// Whether both are one outline.
+    pub(crate) fn is_same(&self, other: &Self) -> bool {
+        same_shape(&self.vertices, &other.vertices)
+    }
 }
 
 /// An area HATCH fills.
@@ -100,7 +114,7 @@ impl FoundArea {
     }
 
     /// What of it is filled.
-    fn filled(&self) -> Option<HatchArea> {
+    pub(crate) fn filled(&self) -> Option<HatchArea> {
         let loops = self.loops.iter().map(|l| l.vertices.clone()).collect();
         HatchArea::new(loops, Islands::Normal)
     }
@@ -110,7 +124,7 @@ impl FoundArea {
         let edge = &other.loops[0].vertices;
         self.height == other.height
             && is_inside(filled, other.seed)
-            && (self.loops.iter().any(|l| same_outline(&l.vertices, edge))
+            && (self.loops.iter().any(|l| same_shape(&l.vertices, edge))
                 || !self.loops.iter().any(|l| meet(&l.vertices, edge)))
     }
 
@@ -224,6 +238,7 @@ impl AreaFinder {
             depth: 0,
             vertices: vertices(runs),
             ellipse: self.ellipses.iter().find(|e| is_whole(runs, e)).copied(),
+            kept: None,
         }
     }
 
@@ -263,6 +278,7 @@ impl AreaFinder {
                 depth: 1,
                 vertices,
                 ellipse: None,
+                kept: None,
             });
         }
         let mut covered = covered.into_iter();
@@ -484,7 +500,7 @@ impl Sides {
 
 /// A point well inside what `area` fills: the middle of the longest of a
 /// few level lines across it.
-fn inner_point(area: &HatchArea) -> Option<Point2> {
+pub(crate) fn inner_point(area: &HatchArea) -> Option<Point2> {
     let bounds = area.bounds();
     let step = bounds.height() / 7.0;
     let lines = [PatternLine::new(0.0, bounds.center(), 0.0, step, Vec::new()).ok()?];
@@ -556,7 +572,7 @@ fn apart(mut boxes: Vec<[Point2; 4]>) -> Vec<[Point2; 4]> {
 
 /// The loops of selected objects, each outermost one with those inside it
 /// that count.
-fn grouped(mut loops: Vec<AreaLoop>, islands: Islands) -> Vec<Vec<AreaLoop>> {
+pub(crate) fn grouped(mut loops: Vec<AreaLoop>, islands: Islands) -> Vec<Vec<AreaLoop>> {
     loops.sort_by(|a, b| enclosed(&b.vertices).total_cmp(&enclosed(&a.vertices)));
     let mut areas: Vec<(Option<HatchArea>, Vec<AreaLoop>)> = Vec::new();
     for mut one in loops {
@@ -626,7 +642,7 @@ fn is_whole(runs: &[Run], ellipse: &Ellipse) -> bool {
 }
 
 /// The sides of a closed outline; `None` for one with no length.
-fn segments(vertices: &[(Point2, f64)]) -> impl Iterator<Item = Option<Geometry2>> + '_ {
+pub(crate) fn segments(vertices: &[(Point2, f64)]) -> impl Iterator<Item = Option<Geometry2>> + '_ {
     (0..vertices.len()).map(|n| {
         let (a, bulge) = vertices[n];
         let b = vertices[(n + 1) % vertices.len()].0;
@@ -640,7 +656,7 @@ fn segments(vertices: &[(Point2, f64)]) -> impl Iterator<Item = Option<Geometry2
 }
 
 /// The box around a closed outline.
-fn box_of(vertices: &[(Point2, f64)]) -> Option<Bounds2> {
+pub(crate) fn box_of(vertices: &[(Point2, f64)]) -> Option<Bounds2> {
     let around = Bounds2::from_points(vertices.iter().map(|&(p, _)| p))?;
     let sides = segments(vertices).flatten().map(|side| side.bounds());
     Some(sides.fold(around, Bounds2::union))
@@ -672,7 +688,7 @@ fn is_inside(area: Option<&HatchArea>, p: Point2) -> bool {
 }
 
 /// Whether `p` is inside a closed outline.
-fn holds(vertices: &[(Point2, f64)], p: Point2) -> bool {
+pub(crate) fn holds(vertices: &[(Point2, f64)], p: Point2) -> bool {
     is_inside(outline_of(vertices).as_ref(), p)
 }
 

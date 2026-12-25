@@ -952,8 +952,9 @@ class GapField(_NumberControl):
         return "gap"
 
     def usable(self, settings: HatchSettings) -> bool:
-        # The areas of one of the drawing are those it has.
-        return self.tools.making is None or not self.tools.making.editing
+        # Of several of the drawing, the areas are those they have.
+        making = self.tools.making
+        return making is None or not making.editing or making.one
 
     def value(self, settings: HatchSettings, document: CadDocument) -> float | None:
         return settings.gap
