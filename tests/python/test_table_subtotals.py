@@ -133,6 +133,19 @@ def test_they_are_named_in_the_user_s_language(table: Editor, answers: list[Answ
     assert says(table)[-1] == "Total general 6 60"
 
 
+def test_subtotals_changed_by_hand_to_the_greatest_are_offered_as_sums(
+    table: Editor, answers: list[Answer]
+) -> None:
+    table.click(A3)
+    answers.append(Subtotals(0, "average", (1, 2)))
+    table.run("subtotals")
+    assert proposed(table.document, table.table, 0).function == "average"
+    table.cells.select_box((4, 1, 4, 2))
+    table.run("max")
+    assert says(table)[4] == "Total door 3 20"
+    assert proposed(table.document, table.table, 0) == Subtotals(0, "sum", (1, 2))
+
+
 def test_the_total_row_is_put_in_and_taken_out(table: Editor) -> None:
     table.click(A3)
     assert "total_row" not in table.pressed()

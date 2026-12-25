@@ -44,6 +44,7 @@ from arqstudiocad.ui.cell_formulas import (
     is_formula,
     named_cells,
     takes_cell,
+    takes_function,
 )
 from arqstudiocad.ui.cell_lists import ListWriter, first_mark, says_nothing
 from arqstudiocad.ui.overlay import RGBA, XY, Fill, Label, Overlay, Polygon, Stroke, rectangle
@@ -69,6 +70,8 @@ SMALLEST, LARGEST = 12, 120
 CAPITALS = 1.4
 #: The editor's border, and the room between it and the text.
 BORDER, ROOM = 2, 2
+#: The room at the sides of a formula shown in its cell.
+FORMULA_ROOM = 4
 #: The frame of the selected cells, and what is selected of the strips.
 CHOSEN: RGBA = (232, 118, 44, 255)
 CHOSEN_TEXT: RGBA = (20, 20, 20, 255)
@@ -332,6 +335,15 @@ class TableCells:
         #: Makes the columns selected as wide as their texts, or the rows as
         #: high: a double click on their grip.
         self.fit: Callable[[Side], None] = lambda side: None
+        #: Tells what helps to go on with the formula being written, as far as
+        #: its cursor; nothing once it is not.
+        self.hinted: Callable[[str], None] = lambda text: None
+        #: Whether the cells show their formulas in place of what they give
+        #: (:meth:`show_formulas`).
+        self.formulas_shown = False
+        # The table's formulas, each with its cells, what it says and the
+        # color under it, once they are shown.
+        self._formulas: list[tuple[CellBox, str, tuple[int, int, int]]] | None = None
         #: What the next cells selected with the pointer are given, by the
         #: Format Painter; None when it is not in use.
         self.brush: Callable[[], None] | None = None
@@ -482,6 +494,7 @@ class TableCells:
             return False
         entered = self.table is None
         self.table, self._grid = table, grid
+        self._formulas = None
         self._cell = self._other = self._first(row, column)
         self._whole = self._tab_from = None
         if entered:
@@ -496,7 +509,7 @@ class TableCells:
         self.finish()
         if self.table is None:
             return
-        self.table = self._grid = None
+        self.table = self._grid = self._formulas = None
         self._whole = self._dragging = self.brush = None
         self._filling, self._filled = False, None
         self._sizing = self._sized = None
@@ -519,7 +532,7 @@ class TableCells:
         rows, columns = len(grid.rows) - 1, len(grid.columns) - 1
         if self.writing and (self._cell[0] >= rows or self._cell[1] >= columns):
             self._close()
-        self._grid = grid
+        self._grid, self._formulas = grid, None
         self._cell = self._first(min(self._cell[0], rows - 1), min(self._cell[1], columns - 1))
         self._other = (min(self._other[0], rows - 1), min(self._other[1], columns - 1))
         self.place()
@@ -1121,6 +1134,7 @@ class TableCells:
         editor.dropped.connect(self._dropped)
         editor.textChanged.connect(self.place)
         editor.textChanged.connect(self.changed)
+        editor.cursorPositionChanged.connect(self.hint)
         self._named = None
         self.writes_from(mate if isinstance(mate, CellEditor) else editor)
         editor.points = self._takes
@@ -1131,6 +1145,7 @@ class TableCells:
         if mate is None:
             editor.setFocus()
         self._said()
+        self.hint()
 
     def _dress(self, editor: CellEditor, cell: CadTableCell) -> None:
         """The text's side and color, on the drawing's background."""
@@ -1193,11 +1208,53 @@ class TableCells:
             cursor.setPosition(len(text) + len(name), QTextCursor.MoveMode.KeepAnchor)
             editor.setTextCursor(cursor)
 
+    def hint(self) -> None:
+        """Tells what helps to go on with the text being written, when it is
+        a formula, as far as the cursor is in it."""
+        writer = self._writer or self.editor
+        if self.editor is None or writer is None:
+            return
+        text = writer.toPlainText()
+        if not is_formula(text) or writer.isReadOnly():
+            self.hinted("")
+            return
+        # Its words are read when the first formula is written.
+        from arqstudiocad.ui.function_library import hint
+
+        self.hinted(hint(text[: writer.textCursor().position()]))
+
+    def put_function(self, name: str, asks: bool) -> None:
+        """Writes function ``name`` where the formula being written has its
+        cursor, or begins one with it in the selected cell; ``asks`` is
+        whether it is given anything."""
+        if self.editor is None:
+            self.open("=")
+        writer = self._writer or self.editor
+        if self.editor is None or writer is None or writer.isReadOnly():
+            return
+        if not is_formula(writer.toPlainText()):
+            writer.setPlainText("=")
+        cursor = writer.textCursor()
+        written, back = takes_function(
+            writer.toPlainText(), cursor.selectionStart(), cursor.selectionEnd(), name, asks
+        )
+        if written is None:
+            cursor.movePosition(QTextCursor.MoveOperation.End)
+            written, back = takes_function(
+                writer.toPlainText(), cursor.position(), cursor.position(), name, asks
+            )
+        if written is not None:
+            cursor.insertText(written)
+            cursor.setPosition(cursor.position() - back)
+            writer.setTextCursor(cursor)
+        writer.setFocus()
+
     def _close(self) -> None:
         editor, self.editor = self.editor, None
         self._writer = self._named = None
         self._naming = False
         if editor is not None:
+            self.hinted("")
             focused = editor.hasFocus()
             editor.hide()
             editor.deleteLater()
@@ -1222,6 +1279,10 @@ class TableCells:
         """Gives up the text being written."""
         self._dropped()
         self.focus()
+
+    def back(self) -> None:
+        """Gives the keyboard back to the text being written, or the cells."""
+        (self._widget if self.editor is None else self._writer or self.editor).setFocus()
 
     def focus(self) -> None:
         """Gives the cells the keyboard."""
@@ -1334,6 +1395,54 @@ class TableCells:
                 last = (min(bottom, rows - 1), min(right, columns - 1))
                 yield self._between(grid, (top, left), last)
 
+    def show_formulas(self, shown: bool) -> None:
+        """Shows the formulas of the table selected in its cells, or what
+        they give again. The drawing stays as it is."""
+        if self.formulas_shown != shown:
+            self.formulas_shown = shown
+            self._widget.update()
+
+    def _told(self, grid: CadTableGrid) -> list[tuple[CellBox, str, tuple[int, int, int]]]:
+        """The table's formulas to be shown, read once for each change."""
+        if self._formulas is None and self.table is not None:
+            table, back, self._formulas = self.table, self._view.background, []
+            for row, column, text in self._document.table_formulas(table):
+                fill = self._document.table_cell(table, row, column).fill
+                under = back if fill is None or fill.kind == "none" else fill.display_rgb(back)
+                whole = next(
+                    (m for m in grid.merged if m[:2] == (row, column)), (row, column, row, column)
+                )
+                self._formulas.append((whole, in_language(text), under))
+        return self._formulas or []
+
+    def _draw_formulas(self, out: Overlay, grid: CadTableGrid, frame: QRectF) -> None:
+        """Each formula in its cell, over what it gives, in the letters of
+        the interface: in a cell too small for them, only its beginning."""
+        metrics = QFontMetricsF(self._widget.font())
+        tall = metrics.capHeight()
+        for whole, text, under in self._told(grid):
+            corners = self._corners(grid, whole)
+            xs, ys = [x for x, _ in corners], [y for _, y in corners]
+            box = QRectF(min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys))
+            if not box.intersects(frame):
+                continue
+            (cx, cy), inside = box.center().toTuple(), []
+            for x, y in corners:
+                # Its lines stay in sight.
+                away = max(math.dist((x, y), (cx, cy)), 1.0)
+                part = max(0.0, 1.0 - 2.0 / away)
+                inside.append((cx + (x - cx) * part, cy + (y - cy) * part))
+            out.items.append(Polygon(tuple(inside), (*under, 255)))
+            sides = math.dist(corners[0], corners[1]), math.dist(corners[1], corners[2])
+            level = abs(corners[0][1] - corners[1][1]) < 1.0
+            room = (sides[0] if level else min(sides)) - 2 * FORMULA_ROOM
+            if box.height() < tall + 2 or room < NARROW:
+                continue
+            says = metrics.elidedText(text, Qt.TextElideMode.ElideRight, room)
+            left = cx - (room if level else metrics.horizontalAdvance(says)) / 2
+            ink = (0, 0, 0, 255) if _light(under) > 127 else (255, 255, 255, 255)
+            out.labels.append(Label((left, cy + tall / 2), says, ink))
+
     def draw(self, out: Overlay) -> None:
         """The column letters and the row numbers round the table, those of
         the cells selected lit, and their frame."""
@@ -1351,6 +1460,8 @@ class TableCells:
             if _light(self._view.background) < 128
             else ((226, 229, 233, 255), (170, 175, 182, 255), (40, 44, 50, 255))
         )
+        if self.formulas_shown:
+            self._draw_formulas(out, grid, frame)
         tall, wide = self._strips()
         for edges, at, away, chosen, name in (
             (columns, lambda v: seen(v, 0.0), _times(down, -tall), (box[1], box[3]), column_name),

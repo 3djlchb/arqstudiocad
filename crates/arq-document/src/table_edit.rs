@@ -27,6 +27,7 @@ use crate::table_lists::{CellList, list_cells};
 use crate::table_made::{MOST_CELLS, MOST_COLUMNS};
 use crate::table_props::shared;
 use crate::table_scale::{row_style_id, style_of};
+use crate::table_serials::{number, number_as, numbered};
 use crate::table_totals::{
     Subtotals, TotalRows, data_over, data_to_sort, forget, join as join_totals, subtotal,
     total_row, write_total,
@@ -148,6 +149,15 @@ pub enum TableEdit {
     /// new one; with one row, in its cells, those over them or at their left.
     /// Cells with such formulas alone are given the other function.
     Total(CellBox, CellFunction),
+    /// Numbers the data rows of the box one after another, in its first
+    /// column; with one cell, those from its own to the last, where that
+    /// column says nothing yet.
+    Number {
+        /// The cells.
+        cells: CellBox,
+        /// What the column's heading says, if it says nothing.
+        heading: String,
+    },
     /// Puts at the end a row with the total of each column of numbers, named
     /// so in the first column, in place of the one there is; None takes that
     /// one out.
@@ -605,6 +615,7 @@ impl Document {
                     .and_then(|row| data_over(cad, old, &totals, row))
                     .or_else(|| model(cad, old, *row));
                 put_rows(&mut table, at, *count, like);
+                number_as(&mut table, at, *count, &numbered(old, like));
                 join_totals(&mut table, &totals, *row, *after, (at, *count));
                 let snug = like.is_none_or(|row| free[row]);
                 free.splice(at..at, vec![snug; *count]);
@@ -758,6 +769,7 @@ impl Document {
                 if more > 0 {
                     let like = (!is_label(cad, old, all - 1)).then_some(all - 1);
                     put_rows(&mut table, all, more, like);
+                    number_as(&mut table, all, more, &numbered(old, like));
                     free.resize(all + more, like.is_none_or(|row| free[row]));
                     if let Some(laid) = &mut laid {
                         laid.rows.resize(all + more, String::new());
@@ -785,6 +797,9 @@ impl Document {
                     refuse_held(cell_hold(cell))?;
                     write_total(cell, &text, *function);
                 }
+            }
+            TableEdit::Number { cells, heading } => {
+                number(self, &mut table, laid.as_ref(), *cells, heading)?;
             }
             TableEdit::Subtotals(_) | TableEdit::Sort { .. } if laid.is_some() => {
                 return Err(follows_blocks());
@@ -956,6 +971,7 @@ impl Document {
             TableEdit::EvenColumns(cells)
             | TableEdit::Paste(cells, _)
             | TableEdit::Total(cells, _)
+            | TableEdit::Number { cells, .. }
             | TableEdit::Sort { cells, .. }
             | TableEdit::EvenRows(cells)
             | TableEdit::Unmerge(cells)

@@ -22,6 +22,7 @@ use crate::table_formulas::{
 use crate::table_lists::{is_list, take_list};
 use crate::table_made::MOST_CELLS;
 use crate::table_scale::{row_style_id, style_of};
+use crate::table_serials::{number_as, numbered};
 use crate::tables::Frame;
 use crate::text_list::{clean, hang};
 use crate::translate::{color_from_codec, handle, plain_paragraphs};
@@ -372,7 +373,9 @@ impl Document {
             let last = table.rows.len() - 1;
             let kind = row_style_id(style_of(self.cad(), &table), &table, last);
             let like = (!matches!(kind, 1 | 2)).then_some(last);
+            let numbers = numbered(&table, like);
             put_rows(&mut table, last + 1, 1, like);
+            number_as(&mut table, last + 1, 1, &numbers);
             free.push(like.is_none_or(|row| free[row]));
             if let Some(laid) = &mut laid {
                 laid.rows.push(String::new());

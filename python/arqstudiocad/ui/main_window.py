@@ -140,6 +140,7 @@ from arqstudiocad.ui.auto_hide import AutoHide
 from arqstudiocad.ui.background import GRAPHICS_WORKERS, QtWorker
 from arqstudiocad.ui.blocks_panel import BlocksPanel
 from arqstudiocad.ui.budget_panel import BudgetPanel
+from arqstudiocad.ui.cell_formulas import functions_of
 from arqstudiocad.ui.color_books import keep_own_in
 from arqstudiocad.ui.command_help import set_help_key
 from arqstudiocad.ui.command_icons import (
@@ -231,6 +232,7 @@ from arqstudiocad.ui.start_page_files import VIEWS as START_PAGE_VIEWS
 from arqstudiocad.ui.table_editor import hold_message
 from arqstudiocad.ui.table_tools import (
     FormulaBar,
+    FormulaHint,
     TableTools,
     refusal,
     table_controls,
@@ -751,7 +753,7 @@ class MainWindow(QMainWindow):
         self.tabs_strip.addWidget(self.tabs.bar)
         #: What is done to the cells selected in a table (ADR 0069 D5), and
         #: their name and contents, beside the drawings' tabs.
-        self.table_tools = TableTools(self)
+        self.table_tools = TableTools(self, self._settings)
         self.properties_panel.follow_cells(self.table_tools)
         self.table_tools.configure.connect(lambda table: self.runner.start(block_table_of(table)))
         self.table_tools.order_groups.connect(self.show_group_order)
@@ -838,6 +840,9 @@ class MainWindow(QMainWindow):
         #: What the cells selected in a table add up to (ADR 0069 D5).
         self.cell_sums = QLabel()
         self.cell_sums.hide()
+        #: What helps with the formula being written in one (ADR 0069 D7).
+        self.formula_hint = FormulaHint()
+        self.statusBar().addWidget(self.formula_hint, 1)
         self._busy = QProgressBar()
         self._busy.setRange(0, 0)  # busy, without a percentage
         self._busy.setMaximumWidth(120)
@@ -1911,6 +1916,7 @@ class MainWindow(QMainWindow):
         viewport.cells.available = lambda: self.runner.active is None and self.runner.busy is None
         viewport.cells.entered = lambda: self.session.clear_selection(document)
         viewport.cells.changed = lambda: self._show_cells(viewport, document)
+        viewport.cells.hinted = self._show_formula_hint
         viewport.cursor_moved.connect(self._show_coordinates)
         viewport.view_changed.connect(lambda _: self._show_view(viewport))
         viewport.redrawn.connect(lambda: self._show_modified(document))
@@ -2860,6 +2866,7 @@ class MainWindow(QMainWindow):
         except CadError as error:
             self.runner.context.message(tr("Error: {message}", message=str(error)))
             return False
+        self.table_tools.remember([name for *_, text in texts for name in functions_of(text)])
         return True
 
     def _show_cells(self, viewport: Viewport, document: CadDocument) -> None:
@@ -2874,6 +2881,12 @@ class MainWindow(QMainWindow):
         self.cell_sums.setText(said)
         self.cell_sums.setVisible(bool(said))
         self._show_ribbon_context()
+
+    def _show_formula_hint(self, text: str) -> None:
+        if text:
+            # In its place: the last message is over by now.
+            self.statusBar().clearMessage()
+        self.formula_hint.say(text)
 
     def _edit_table(
         self, document: CadDocument, change: Callable[[CadDocument], CadChangeSet]

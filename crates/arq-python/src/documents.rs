@@ -4044,8 +4044,8 @@ impl CadDocument {
             .py()
     }
 
-    /// Adds up the numbers of a table's cells, or gives their `average` or
-    /// their `count`, column by column: with several rows, in the empty one
+    /// Adds up the numbers of a table's cells, or gives their `average`, their
+    /// `count`, the `max` or the `min`, column by column: with several rows, in the empty one
     /// under them or a new one; with one, in its cells, those over them or at
     /// their left. Cells with such formulas alone are given the function.
     fn total_table_cells(
@@ -4058,6 +4058,33 @@ impl CadDocument {
             entity_id,
             &TableEdit::Total(cells, cell_function(function)?),
         )
+    }
+
+    /// Numbers the data rows of a table's cells one after another, in their
+    /// first column; with one cell, those from its own to the last, where the
+    /// column says nothing yet. `heading` goes in the column's heading, if it
+    /// says nothing (ADR 0069 D7).
+    fn number_table_rows(
+        &self,
+        entity_id: EntityId,
+        cells: [usize; 4],
+        heading: String,
+    ) -> PyResult<CadChangeSet> {
+        self.edit_table(entity_id, &TableEdit::Number { cells, heading })
+    }
+
+    /// The formulas of a table, each with its row and its column, as they
+    /// were written.
+    fn table_formulas(&self, entity_id: EntityId) -> PyResult<Vec<(usize, usize, String)>> {
+        self.read(|cad| cad.document().table_formulas(entity_id))?
+            .map_err(CadError::from)
+            .py()
+    }
+
+    /// What a formula gives in a table whose cells say `cells`, row by row,
+    /// as one of its cells would show it: an example, that no drawing has.
+    fn work_out(&self, formula: &str, cells: Vec<Vec<String>>) -> PyResult<String> {
+        self.read(|cad| cad.document().work_out(formula, &cells))
     }
 
     /// The rows of totals a table has: those of its subtotals, and the one of

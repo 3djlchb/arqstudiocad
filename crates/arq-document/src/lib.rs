@@ -118,6 +118,7 @@ mod table_lists;
 mod table_made;
 mod table_props;
 mod table_scale;
+mod table_serials;
 mod table_style_verify;
 mod table_totals;
 mod tables;

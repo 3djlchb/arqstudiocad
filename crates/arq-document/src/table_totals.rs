@@ -21,7 +21,7 @@ use crate::table_made::MOST_CELLS;
 use crate::table_scale::{row_style_id, style_of};
 
 /// The kind of a header's row.
-const HEADER: i32 = 2;
+pub(crate) const HEADER: i32 = 2;
 
 /// The subtotals to give a table: one under each run of rows that say the
 /// same in a column.

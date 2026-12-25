@@ -14,7 +14,7 @@ use acadrust::objects::{Field, ObjectType};
 use acadrust::{CadDocument, EntityType, Handle};
 
 use crate::block_data::Currencies;
-use crate::cell_text::{number_format, picture_of, put_result, spoken};
+use crate::cell_text::{NumberFormat, number_format, picture_of, put_result, spoken};
 use crate::document::Document;
 use crate::entity::EntityId;
 use crate::error::DocumentResult;
@@ -36,7 +36,7 @@ pub(crate) const WRONG: &str = "####";
 /// Where the code of a cell's field has its formula.
 const MARK: &str = "%<\\_FldIdx 0>%";
 /// That of a cell with nothing but its number among those of its column.
-const SERIAL: &str = "=SERIAL()";
+pub(crate) const SERIAL: &str = "=SERIAL()";
 /// The mark of a formula, while its table is changed, AutoCAD does not work
 /// out, or not to the same.
 const OURS: i32 = 1 << 30;
@@ -719,6 +719,51 @@ pub(crate) fn fields_of(cad: &CadDocument, table: &Table) -> Vec<Handle> {
 }
 
 impl Document {
+    /// The formulas of table `id`, each with its row and its column, as they
+    /// were written.
+    pub fn table_formulas(&self, id: EntityId) -> DocumentResult<Vec<(usize, usize, String)>> {
+        let table = self.table_of_cells(id)?;
+        let size = (table.rows.len(), table.columns.len());
+        let mut found = Vec::new();
+        for (row, cells) in table.rows.iter().enumerate() {
+            for (column, cell) in cells.cells.iter().enumerate() {
+                let own = lifted_cell(self.cad(), cell, size);
+                if let Some(text) = own.as_ref().and_then(formula_of) {
+                    found.push((row, column, text.to_owned()));
+                }
+            }
+        }
+        Ok(found)
+    }
+
+    /// What `formula` gives in a table whose cells say `cells`, row by row,
+    /// as one of its cells would show it: an example, that no drawing has.
+    pub fn work_out(&self, formula: &str, cells: &[Vec<String>]) -> String {
+        let says = self.calculation();
+        let numbers = NumberFormat::default();
+        let cell = |row: usize, column: usize| {
+            let Some(text) = cells.get(row).and_then(|row| row.get(column)) else {
+                return Value::Error;
+            };
+            numbers
+                .number(text)
+                .map_or_else(|| says.typed(text), Value::from)
+        };
+        let formula = after_equals(formula).and_then(Formula::read);
+        let value = formula.map(|formula| {
+            formula.outcome(&Context {
+                cell: &cell,
+                here: (0, 0),
+                serial: &|| 1,
+                now: says.now(),
+                says,
+            })
+        });
+        value
+            .and_then(|outcome| says.written(&outcome.value).ok())
+            .unwrap_or_else(|| WRONG.to_owned())
+    }
+
     /// The cells whose numbers AutoSum proposes to add up in the one of table
     /// `id` at `row` and `column`: those just over it, or else at its left.
     pub fn table_numbers_beside(

@@ -118,18 +118,29 @@ pub enum CellFunction {
     Average,
     /// How many there are.
     Count,
+    /// The greatest.
+    Max,
+    /// The least.
+    Min,
 }
 
 impl CellFunction {
-    const ALL: [Self; 3] = [Self::Sum, Self::Average, Self::Count];
+    const ALL: [Self; 5] = [Self::Sum, Self::Average, Self::Count, Self::Max, Self::Min];
 
-    /// Its name, as AutoCAD writes it.
+    /// Its name, as AutoCAD writes those it has.
     pub fn name(self) -> &'static str {
         match self {
             Self::Sum => "Sum",
             Self::Average => "Average",
             Self::Count => "Count",
+            Self::Max => "Max",
+            Self::Min => "Min",
         }
+    }
+
+    /// Whether AutoCAD has it too.
+    pub(crate) fn is_autocad(self) -> bool {
+        matches!(self, Self::Sum | Self::Average | Self::Count)
     }
 
     /// The one so named, whatever its capitals.
@@ -242,9 +253,10 @@ impl Formula {
         let Some(Word::Call(own)) = words.first() else {
             return None;
         };
-        if !matches!(self.root, Node::Call(..)) || !own.is_autocad() {
+        if !matches!(self.root, Node::Call(..)) {
             return None;
         }
+        CellFunction::read(own.name)?;
         words[0] = Word::Call(Function::read(function.name())?);
         Self::of(words)
     }
@@ -538,6 +550,8 @@ impl Node {
                     CellFunction::Sum => sum,
                     CellFunction::Average => sum / count as f64,
                     CellFunction::Count => count as f64,
+                    // They are worked out as Excel does.
+                    CellFunction::Max | CellFunction::Min => return Err(Wrong),
                 })
             }
             _ => return Err(Wrong),
