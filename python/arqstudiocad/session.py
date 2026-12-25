@@ -8,6 +8,7 @@ event. It has no Qt.
 
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple
 
@@ -33,6 +34,7 @@ from arqstudiocad.events import (
     DocumentSaved,
     EventBus,
     GridSnapChanged,
+    LanguageChanged,
     LineweightDisplayChanged,
     MenuBarChanged,
     NavigationDisplayChanged,
@@ -112,6 +114,14 @@ class Session:
         #: The template the Blocks palette shows (ADR 0025 D7): read-only,
         #: never in a tab; BLOCK warns of a name it already uses.
         self.template: CadDocument | None = None
+        self._tell_calculation()
+        bus.subscribe(LanguageChanged, lambda _event: self._tell_calculation())
+
+    def _tell_calculation(self) -> None:
+        """Gives the formulas of the tables the user's language and time
+        (ADR 0069 D7)."""
+        ahead = datetime.now().astimezone().utcoffset() or timedelta()
+        self.app.set_calculation(tr("TRUE"), tr("FALSE"), round(ahead.total_seconds() / 60))
 
     @property
     def documents(self) -> list[CadDocument]:
@@ -514,6 +524,8 @@ class Session:
         return changes
 
     def _adopt(self, document: CadDocument) -> CadDocument:
+        # The clocks may have gone forward or back since the last one.
+        self._tell_calculation()
         self._documents.append(document)
         self._units[document.id] = document.units
         self.bus.publish(DocumentOpened(document.id, document.name, document.path))

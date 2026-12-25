@@ -82,6 +82,13 @@ impl CadDocument {
         }
     }
 
+    /// How the formulas of its tables say what is true, and what time it is
+    /// ([`Document::set_calculation`]): the user's, and no change of the
+    /// drawing.
+    pub(crate) fn set_calculation(&mut self, calculation: arq_document::Calculation) {
+        self.doc.set_calculation(calculation);
+    }
+
     /// Saves as DWG or DXF, by the file extension, and marks the drawing
     /// unmodified. The history is kept.
     pub fn save(&mut self, path: impl AsRef<Path>) -> CadResult<()> {

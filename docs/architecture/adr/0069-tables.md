@@ -752,6 +752,41 @@ With them come texts in quotes, `&`, comparisons and percentages.
 - **Cost:** knowing the totals takes 0.1 ms in a table of 20,000 cells with
   none, and 2 ms with 100 subtotals, at each selection.
 
+**Settled in delivery 7c1:**
+
+- **7c goes in three:** 7c1, the evaluator, with every function but those of
+  blocks, typed by hand; 7c2, the window that lists them, the hint while one
+  is written, Show Formulas, and Max, Min and Number Rows in AutoSum; 7c3,
+  `BLOCK`, `BLOCK.DATA` and `BLOCK.COUNT`.
+- **122 functions,** by Excel's names in English and by its Spanish ones
+  where the interface is in Spanish. A drawing keeps the English ones.
+- **The results are checked** against LibreOffice's, over the same table, in
+  about 380 formulas (`formula_reference.tsv`). Where it differs from Excel,
+  Excel's documents decide, and a test of its own says so.
+- **What AutoCAD can read is a field still,** worked out as it does. When one
+  names a date, a percentage, or a text alone, AutoCAD would say something
+  else: ours works it out as Excel does and keeps it with its cell, as those
+  AutoCAD cannot read. It becomes a field again when what it names allows it.
+- **An error in a cell** is one in what names it, but for the functions that
+  ask for errors, count by a condition or look something up, as in Excel.
+- **Dates** are typed and shown day first, as 15/03/2027, and read as
+  2027-03-15 too. They are Excel's from March 1900 on. A cell with a time
+  alone is a text, since `1:50` is a scale.
+- **How a result is shown,** in a cell with no format: dates as dates, amounts
+  of the financial functions with two decimals, interests as percentages, and
+  the others with ten figures. Joined to a text, a value is written as it is
+  shown; Excel writes all its figures and a date's number.
+- **What is true** is said in the user's language, `VERDADERO` or `TRUE`. The
+  text it leaves is the drawing's until the table is worked out again.
+- **Not as Excel's:** a list between braces has one row, a range does not
+  spill over other cells, `TEXT` does not write the names of days and months,
+  and `XLOOKUP` finds only what is the same.
+- **Limits:** 32,767 letters in a text, as Excel, and 64 parentheses one
+  inside another.
+- **Cost:** a table takes the time it took. 2,000 formulas with `IF` and
+  `ROUND` take the same as AutoCAD's. 2,000 `SUMIF` over 2,000 rows add
+  0.2 seconds to each change.
+
 ### D8 — Excel and CSV
 
 - **In:** a table is made from a sheet, or a range of it, of an `.xlsx`,
@@ -970,7 +1005,8 @@ proposed here.
    first; 6b, the predefined designs, in the dialog and in the Design
    group.
 7. **Formulas** (D7): 7a, the evaluator, the formulas AutoCAD understands
-   and AutoSum; 7b, the total row and Subtotals; 7c, the function library.
+   and AutoSum; 7b, the total row and Subtotals; 7c, the function library, in
+   three: 7c1, its functions; 7c2, its window; 7c3, those of blocks.
 8. **Excel and CSV** (D8).
 9. **The budget as a table** (D9): now 4b and 4c.
 10. **Blocks in cells** (D10): now 4b, 4c and 7c.

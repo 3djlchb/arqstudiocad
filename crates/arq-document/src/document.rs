@@ -46,6 +46,8 @@ pub struct Document {
     pub(crate) block_tables: std::collections::BTreeSet<acadrust::Handle>,
     /// The name the file's AppInfo gave that program, when it gave one.
     producer_name: Option<String>,
+    /// How its tables' formulas say what is true, and what time it is.
+    calculation: crate::Calculation,
 }
 
 impl Document {
@@ -91,6 +93,7 @@ impl Document {
             producer_name: None,
             associativity: crate::associativity::Associativity::default(),
             block_tables: std::collections::BTreeSet::new(),
+            calculation: crate::Calculation::default(),
         };
         doc.producer = crate::Producer::of(doc.cad.app_info.as_ref());
         doc.producer_name = doc
@@ -112,6 +115,18 @@ impl Document {
             std::sync::Arc::new(crate::dimension_assoc::DimensionFollows),
         );
         doc
+    }
+
+    /// How the formulas of its tables say what is true, in the user's
+    /// language, and what time it is there. It is not the drawing's: no file
+    /// keeps it.
+    pub fn calculation(&self) -> &crate::Calculation {
+        &self.calculation
+    }
+
+    /// Changes it for the formulas worked out from now on.
+    pub fn set_calculation(&mut self, calculation: crate::Calculation) {
+        self.calculation = calculation;
     }
 
     /// The program this drawing was read from, as its file says (ADR 0045
@@ -355,6 +370,7 @@ impl Document {
             meshes: crate::solid::MeshCache::default(),
             producer: self.producer.clone(),
             producer_name: self.producer_name.clone(),
+            calculation: self.calculation.clone(),
             associativity: self.associativity.clone(),
             block_tables: self.block_tables.clone(),
         }

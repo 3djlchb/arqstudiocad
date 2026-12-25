@@ -104,6 +104,7 @@ pub use arq_document::{
     PolylineStyle, RunPart, SecondMoments, Shaded, Shape, SolidMeasures, SpaceConic, SpaceItem,
     SpacePath, TextData, Transparency, TransparencySetting, Unmeasured, join_run,
 };
+pub use arq_document::{Calculation, table_functions};
 pub use arq_document::{
     CellBorders, CellBox, CellClip, CellFormat, CellFunction, CellHold, CellList, CellLocks,
     CellSide, CellSums, CellText, CellsLook, Emphasis, Fitting, Flow, MergeHow, NumberFormat,

@@ -689,6 +689,17 @@ fn a_field_of_another_kind_stays_as_it_is() {
     assert_eq!((fields(&doc).len(), listed(&doc)), (6, 6));
 }
 
+#[test]
+fn one_of_autocad_s_with_more_than_its_table_functions_stays_as_it_is() {
+    // Its calculator's are not Excel's: its angles are degrees.
+    for code in ["(sin(A3))", "(A3&B3)", "(TRUE)"] {
+        let (mut doc, id) = drawing();
+        as_autocad(&mut doc, id, (2, 2), &format!("\\AcExpr {code}"));
+        let hold = doc.table_cell(id, 2, 2).unwrap().hold;
+        assert_eq!(hold, Some(crate::table_cells::CellHold::Field), "{code}");
+    }
+}
+
 /// The formulas of Autodesk's own drawings: `ARQ_TABLES` holds their paths,
 /// separated by `|`. They are read where they are.
 #[test]

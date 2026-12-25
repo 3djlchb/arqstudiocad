@@ -529,7 +529,7 @@ fn folded(name: &str) -> String {
 }
 
 /// A Latin letter without its accent.
-fn unaccented(c: char) -> char {
+pub(crate) fn unaccented(c: char) -> char {
     match c {
         'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => 'a',
         'ç' => 'c',
