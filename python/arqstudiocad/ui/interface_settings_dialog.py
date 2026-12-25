@@ -39,8 +39,6 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QDialogButtonBox,
-    QFrame,
-    QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
@@ -69,15 +67,12 @@ from arqstudiocad.ui.command_icons import SMALL_ICON
 from arqstudiocad.ui.custom_lists_page import CustomListsPage
 from arqstudiocad.ui.list_settings import ListSettings
 from arqstudiocad.ui.predefined_lists_page import PredefinedListsPage
+from arqstudiocad.ui.ribbon_preview import TabPreview, button_icon, button_title, plain
 from arqstudiocad.workspaces import (
-    CONTROL_PREFIX,
-    MENU_PREFIX,
-    PANEL_PREFIX,
     QUICK_ACCESS_TOOLBAR,
     RECENT_FILES_BUTTON,
     Arrangement,
     Discipline,
-    RibbonGroup,
     RibbonTab,
     ToolbarItems,
     default_toolbars,
@@ -95,41 +90,10 @@ LISTS_PAGE = "predefined_lists"
 #: LISTS's; ``custom_lists:material`` shows the list that field uses.
 CUSTOM_LISTS_PAGE = "custom_lists"
 
-#: The command whose icon a ribbon control shows here: the controls have
-#: none of their own.
-CONTROL_ICONS = {
-    "control:current_layer": "LAYER",
-    "control:current_linetype": "LINETYPE",
-    "control:current_lineweight": "LWDISPLAY",
-    "control:text_style": "STYLE",
-    "control:dimension_style": "DIMSTYLE",
-}
-
 
 def default_order(discipline: Discipline) -> tuple[str, ...]:
     """The tabs' names in the discipline's own order, contextual ones left out."""
     return tuple(tab.name for tab in discipline.ribbon if tab.context is None)
-
-
-def control_title(name: str) -> str:
-    """A ribbon control's name, as the list shows it."""
-    titles = {
-        "control:current_layer": tr("Current Layer"),
-        "control:current_color": tr("Color"),
-        "control:current_linetype": tr("Linetype"),
-        "control:current_lineweight": tr("Lineweight"),
-        "control:text_style": tr("Text style"),
-        "control:text_height": tr("Text height"),
-        "control:text_justify": tr("Justification"),
-        "control:dimension_style": tr("Dimension style"),
-        "control:dimension_associative": tr("Associative dimensions"),
-    }
-    return titles.get(name, name.removeprefix(CONTROL_PREFIX).replace("_", " "))
-
-
-def plain(text: str) -> str:
-    """A menu label without its mnemonic and ellipsis."""
-    return text.replace("&&", "\0").replace("&", "").replace("\0", "&").removesuffix("…")
 
 
 @dataclass(frozen=True)
@@ -239,11 +203,7 @@ class RibbonTabsPage(QWidget):
         ):
             buttons.addWidget(button)
         buttons.addStretch(1)
-        self.preview = QWidget()
-        self.preview.setObjectName("ribbon_tab_preview")
-        self._preview_row = QHBoxLayout(self.preview)
-        self._preview_row.setContentsMargins(4, 4, 4, 4)
-        self._preview_row.setSpacing(2)
+        self.preview = TabPreview(actions)
         preview_scroll = QScrollArea()
         preview_scroll.setWidgetResizable(True)
         preview_scroll.setWidget(self.preview)
@@ -468,129 +428,19 @@ class RibbonTabsPage(QWidget):
         self.reset_button.setEnabled(name is not None)
 
     def _show_preview(self) -> None:
-        """Each group of the chosen tab with its buttons' icons, as many
-        rows as the ribbon's, and its title underneath."""
-        while self._preview_row.count():
-            child = self._preview_row.takeAt(0)
-            widget = child.widget() if child is not None else None
-            if widget is not None:
-                # Off the preview at once, not only when deleted.
-                widget.hide()
-                widget.setParent(None)
-                widget.deleteLater()
         name = self.current_tab
-        if name is None:
-            return
-        titles = {group.name: group.title() for group in self._tabs[name].groups}
-        for group_name, names in self._placed[name]:
-            if not names:
-                continue
-            frame = QFrame()
-            frame.setFrameShape(QFrame.Shape.StyledPanel)
-            frame.setObjectName(f"preview_{group_name}")
-            if group_name == self.current_group:
-                # The chosen group, lit as the list lights it.
-                frame.setStyleSheet(
-                    f"QFrame#preview_{group_name} {{ border: 1px solid palette(highlight); }}"
-                )
-                frame.setProperty("chosen", True)
-            column = QVBoxLayout(frame)
-            column.setContentsMargins(4, 4, 4, 2)
-            grid = QGridLayout()
-            grid.setSpacing(2)
-            for index, button in enumerate(names):
-                icon = QLabel()
-                icon.setToolTip(self._title(button))
-                icon.setPixmap(self._icon(button).pixmap(SMALL_ICON, SMALL_ICON))
-                icon.setObjectName(f"preview_button_{button}")
-                if button == self.current_button:
-                    # The chosen button, lit as the list lights it.
-                    icon.setStyleSheet("border: 1px solid palette(highlight);")
-                    icon.setProperty("chosen", True)
-                grid.addWidget(icon, index % 3, index // 3)
-            column.addLayout(grid)
-            column.addStretch(1)
-            title = QLabel(titles[group_name])
-            title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            column.addWidget(title)
-            self._preview_row.addWidget(frame)
-        self._preview_row.addStretch(1)
-
-    def preview_group(self) -> str | None:
-        """The group the preview lights, if any."""
-        for frame in self.preview.findChildren(QFrame):
-            if frame.property("chosen"):
-                return frame.objectName().removeprefix("preview_")
-        return None
-
-    def preview_groups(self) -> list[str]:
-        """The preview's groups, in order."""
-        found = []
-        for index in range(self._preview_row.count()):
-            item = self._preview_row.itemAt(index)
-            frame = item.widget() if item is not None else None
-            if isinstance(frame, QFrame):
-                found.append(frame.objectName().removeprefix("preview_"))
-        return found
-
-    def preview_chosen(self) -> str | None:
-        """The button the preview lights, if any."""
-        for label in self.preview.findChildren(QLabel):
-            if label.property("chosen"):
-                return label.objectName().removeprefix("preview_button_")
-        return None
-
-    def preview_buttons(self) -> list[list[str]]:
-        """The preview's buttons, group by group, in order."""
-        found = []
-        for index in range(self._preview_row.count()):
-            item = self._preview_row.itemAt(index)
-            frame = item.widget() if item is not None else None
-            if not isinstance(frame, QFrame):
-                continue
-            labels = frame.findChildren(QLabel)
-            found.append(
-                [
-                    label.objectName().removeprefix("preview_button_")
-                    for label in labels
-                    if label.objectName().startswith("preview_button_")
-                ]
+        if name is not None:
+            self.preview.show_tab(
+                self._tabs[name], self._placed[name], self.current_group, self.current_button
             )
-        return found
 
     # A button's name and icon
 
-    def _group(self, button: str) -> RibbonGroup:
-        return self._owner[button]
-
     def _title(self, button: str) -> str:
-        group = self._group(button)
-        if button.startswith(MENU_PREFIX):
-            dropdown = group.dropdown(button)
-            if dropdown is not None and dropdown.title is not None:
-                return dropdown.title()
-        if button.startswith(PANEL_PREFIX):
-            panel = group.panel(button)
-            if panel is not None:
-                return panel.title()
-        if button.startswith(CONTROL_PREFIX):
-            return control_title(button)
-        action = self._actions.get(button)
-        return plain(action.text()) if action is not None else button
+        return button_title(button, self._owner[button], self._actions)
 
     def _icon(self, button: str) -> QIcon:
-        group = self._group(button)
-        source: str | None = button
-        if button.startswith(MENU_PREFIX):
-            dropdown = group.dropdown(button)
-            source = dropdown.items[0].split(" ")[0] if dropdown and dropdown.items else None
-        elif button.startswith(PANEL_PREFIX):
-            panel = group.panel(button)
-            source = panel.icon if panel is not None else None
-        elif button.startswith(CONTROL_PREFIX):
-            source = CONTROL_ICONS.get(button)
-        action = self._actions.get(source) if source is not None else None
-        return action.icon() if action is not None else QIcon()
+        return button_icon(button, self._owner[button], self._actions)
 
 
 #: What the Show list of the Command Aliases page offers.

@@ -239,6 +239,7 @@ _TABLE_ICONS = {
     "table:sort_up": "sort-up",
     "table:sort_down": "sort-down",
     "table:fill_down": "fill-down",
+    "table:group_order": "group-order",
     "table:close": "close",
 }
 #: The Hatch tab's tools, and what stands before its fields, which changes

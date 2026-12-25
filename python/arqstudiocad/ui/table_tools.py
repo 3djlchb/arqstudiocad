@@ -142,6 +142,7 @@ def tool_labels() -> dict[str, str]:
         "table:sort_up": tr("Sort Smallest to Largest"),
         "table:sort_down": tr("Sort Largest to Smallest"),
         "table:fill_down": tr("Fill Down"),
+        "table:group_order": tr("Group Order"),
         "table:close": tr("Close"),
     }
 
@@ -242,6 +243,8 @@ class TableTools(QObject):
     refreshed = Signal()
     #: How the table (its id) is made from the drawing's blocks is asked for.
     configure = Signal(int)
+    #: The order of the tab's groups is asked for.
+    order_groups = Signal()
 
     _ACROSS: tuple[Literal["left", "center", "right"], ...] = ("left", "center", "right")
     _UP: tuple[Literal["top", "middle", "bottom"], ...] = ("top", "middle", "bottom")
@@ -342,6 +345,7 @@ class TableTools(QObject):
             "thousands": self._thousands,
             "more_decimals": partial(self._decimals, 1),
             "fewer_decimals": partial(self._decimals, -1),
+            "group_order": self._order_groups,
             "close": self._close,
             "bullets": partial(self._flip, False),
             "numbering": partial(self._flip, True),
@@ -997,6 +1001,11 @@ class TableTools(QObject):
             self._change(lambda d, table: d.set_table_sizes(table, rows=sizes))
         else:
             self._change(lambda d, table: d.set_table_sizes(table, columns=sizes))
+
+    def _order_groups(self) -> None:
+        if self._cells is not None:
+            self._cells.finish()
+            self.order_groups.emit()
 
     def _close(self) -> None:
         if self._cells is not None:
