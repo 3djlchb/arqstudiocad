@@ -111,7 +111,12 @@ fn outline_shapes<'a>(shapes: impl Iterator<Item = &'a Shape>, camera: &Camera) 
     let screen = |p: arq_geometry::Point2| camera.to_screen(p.x(), p.y());
     let mut out = Vec::new();
     for shape in shapes {
-        match *shape {
+        // A hatch's boundary, not drawn, is what shows it.
+        let edge = match shape {
+            Shape::Edge(curve) => Some(Shape::from(curve.clone())),
+            _ => None,
+        };
+        match *edge.as_ref().unwrap_or(shape) {
             Shape::Line(l) => out.push(vec![screen(l.start()), screen(l.end())]),
             Shape::Circle(c) => out.push(arc(
                 camera,
@@ -137,8 +142,9 @@ fn outline_shapes<'a>(shapes: impl Iterator<Item = &'a Shape>, camera: &Camera) 
                 let [p0, p1, p2, p3] = b.corners().map(screen);
                 out.push(vec![p0, p1, p2, p3, p0]);
             }
-            // A band is highlighted by its curves, which come as shapes too.
-            Shape::Triangle(_) => {}
+            // A band or a hatch is highlighted by its curves, which come as
+            // shapes too; an edge became its curve above.
+            Shape::Triangle(_) | Shape::Fill(_) | Shape::Pattern(_) | Shape::Edge(_) => {}
             // Chord by chord, as ellipses have always been drawn (ADR 0040).
             Shape::Ellipse(e) => {
                 for w in e.flatten().windows(2) {

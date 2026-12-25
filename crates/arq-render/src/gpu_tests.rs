@@ -922,6 +922,8 @@ fn draws_lineweights_as_the_cpu(gpu: &mut GpuRenderer) {
     assert_same(&cpu, &img, shown, &[white], "lineweights, closer");
 }
 
+/// A scene, the style it is seen in, and pixels to look at.
+type Case = (&'static str, Scene, Style, Vec<(u32, u32)>);
 /// A pixel and the color it must have.
 type Probe = (u32, u32, [f64; 3]);
 
@@ -1023,6 +1025,102 @@ fn the_gpu_blends_as_the_cpu_does() {
         assert_eq!(t::pixel(&img, 50, 50), white);
         assert_same(&cpu, &img, off, &[white], "transparency off");
     }
+}
+
+#[test]
+fn the_gpu_draws_hatches_as_the_cpu_does() {
+    use crate::raster::hatch_tests as h;
+    use crate::raster::transparency_tests as t;
+    let _gpu = one_at_a_time();
+    for antialias in [false, true] {
+        let Some(mut gpu) = renderer(antialias) else {
+            return;
+        };
+        // Each scene, the style it is seen in, and where both must have
+        // the same color.
+        let cases: [Case; 6] = [
+            (
+                "a solid under lines",
+                h::solid_under_lines(),
+                t::DARK,
+                vec![(25, 25), (75, 75), (45, 45), (60, 25), (25, 50)],
+            ),
+            (
+                "a pattern under a line",
+                h::lines_under_a_line(),
+                t::DARK,
+                vec![(30, 49), (60, 49), (30, 45), (30, 89)],
+            ),
+            (
+                "a pattern too fine",
+                h::too_fine(),
+                t::DARK,
+                vec![(25, 25), (50, 70), (60, 40), (15, 25)],
+            ),
+            (
+                "translucent hatches",
+                h::glass(),
+                t::DARK,
+                vec![(20, 20), (55, 49), (60, 49), (60, 45), (65, 45), (20, 70)],
+            ),
+            (
+                "wide dashes",
+                h::wide_dashes(),
+                t::WIDE,
+                vec![(60, 49), (60, 51), (80, 49), (60, 40)],
+            ),
+            ("a sliver", h::sliver(), t::DARK, vec![(50, 47)]),
+        ];
+        for (case, scene, style, probes) in cases {
+            let (cpu, img) = both(&mut gpu, &scene, &t::camera(), style);
+            assert!(assert_same(&cpu, &img, style, &[], case) > 50);
+            for (x, y) in probes {
+                let (want, got) = (t::pixel(&cpu, x, y), t::pixel(&img, x, y));
+                assert!(
+                    t::near(got, want.map(f64::from), 2.0),
+                    "{case}, {} samples: ({x}, {y}) is {got:?} on the GPU, {want:?} on the CPU",
+                    gpu.samples(),
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn patterns_are_made_again_when_the_view_leaves_them() {
+    use crate::raster::hatch_tests as h;
+    use crate::raster::transparency_tests as t;
+    let _gpu = one_at_a_time();
+    let Some(mut gpu) = renderer(false) else {
+        return;
+    };
+    let scene = h::too_fine();
+    let mut camera = t::camera();
+    let mut check = |camera: &Camera, case: &str| {
+        let (cpu, img) = both(&mut gpu, &scene, camera, t::DARK);
+        assert_same(&cpu, &img, t::DARK, &[], case);
+        // Whether it is one tone, on both the same.
+        let even = |img: &Image| {
+            let color = t::pixel(img, 25, 25);
+            (40..60).all(|y| (22..58).all(|x| t::pixel(img, x, y) == color))
+        };
+        assert_eq!(even(&cpu), even(&img), "{case}");
+        (gpu.builds(), even(&img))
+    };
+    let (built, even) = check(&camera, "a tone");
+    assert!(even);
+    // Closer, within the drawing's band but past the patterns' level: the
+    // lines themselves; and back.
+    camera.zoom_at(50.0, 50.0, 1.9);
+    assert_eq!(check(&camera, "its lines"), (built, false));
+    camera.zoom_at(50.0, 50.0, 1.0 / 1.9);
+    assert_eq!(check(&camera, "a tone again"), (built, true));
+    // Another scene without patterns, and this one again.
+    let (cpu, img) = both(&mut gpu, &h::sliver(), &camera, t::DARK);
+    assert_same(&cpu, &img, t::DARK, &[], "no patterns");
+    let (cpu, img) = both(&mut gpu, &scene, &camera, t::DARK);
+    let want = t::pixel(&cpu, 25, 25).map(f64::from);
+    assert!(t::near(t::pixel(&img, 25, 25), want, 2.0), "after another");
 }
 
 /// Where both images are fully inside a face (every neighbor drawn alike

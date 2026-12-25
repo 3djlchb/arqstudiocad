@@ -29,6 +29,7 @@ use crate::gpu_shade::ShadedGeometry;
 use crate::overlay::Overlay;
 use crate::raster::{DASH_PX, Image, Style};
 use crate::retained::{Retained, Vertex};
+use crate::retained_patterns::RetainedPatterns;
 use crate::scene::Scene;
 
 /// The offscreen image: 8 bits per channel, no sRGB conversion, so colors
@@ -177,9 +178,9 @@ pub struct GpuRenderer {
     queue: wgpu::Queue,
     shader: wgpu::ShaderModule,
     pipeline_layout: wgpu::PipelineLayout,
-    /// By target format, topology and whether translucent.
+    /// By target format, topology and how colors are painted.
     pipelines: Vec<(
-        (wgpu::TextureFormat, wgpu::PrimitiveTopology, bool),
+        (wgpu::TextureFormat, wgpu::PrimitiveTopology, Painting),
         wgpu::RenderPipeline,
     )>,
     uniform: wgpu::Buffer,
@@ -187,13 +188,12 @@ pub struct GpuRenderer {
     samples: u32,
     max_buffer: u64,
     retained: Option<Retained>,
-    vertices: Option<wgpu::Buffer>,
-    triangle_count: u32,
-    line_count: u32,
-    dot_count: u32,
-    end_count: u32,
-    /// Whether the vertices uploaded carry run keys.
-    keyed: bool,
+    drawing: Uploaded,
+    /// The hatches' patterns, kept apart (ADR 0070 D3).
+    retained_patterns: Option<RetainedPatterns>,
+    patterns: Uploaded,
+    /// Whether what is kept has any pattern to draw.
+    has_patterns: bool,
     builds: u64,
     offscreen: Option<Offscreen>,
     window: Option<Window>,
@@ -241,6 +241,56 @@ enum Shaded {
     Translucent,
 }
 
+/// Vertices kept on the card: a buffer and what to draw from it, in order.
+#[derive(Default)]
+struct Uploaded {
+    buffer: Option<wgpu::Buffer>,
+    batches: Vec<(Batch, std::ops::Range<u32>)>,
+    /// Whether the vertices carry run keys.
+    keyed: bool,
+}
+
+/// What a range of vertices is drawn as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Batch {
+    /// Filled triangles.
+    Triangles,
+    /// Filled triangles blended over what is there: a pattern too fine to
+    /// be told apart.
+    Tones,
+    /// Segments.
+    Lines,
+    /// What can be shorter than a pixel, as pixels: a line that short makes
+    /// no fragment, and the CPU still shows it as a dot.
+    Dots,
+    /// The ends of lines and arcs, as pixels.
+    Ends,
+}
+
+/// How many of the drawing's batches lie under the hatches' patterns: the
+/// fills and the solid hatches' outlines.
+const UNDER_PATTERNS: usize = 4;
+
+/// How a pipeline paints its colors.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Painting {
+    /// Opaque.
+    Opaque,
+    /// At their opacity, each pixel once a run (ADR 0048 D3).
+    Keyed,
+    /// At their opacity, whatever was painted: a tone's triangles, which
+    /// never overlap. Told whether the pass keeps run keys, which it
+    /// leaves as they are.
+    Tone { keyed: bool },
+}
+
+impl Painting {
+    /// Whether the vertices it reads carry run keys, and the pass a depth.
+    fn keyed(self) -> bool {
+        matches!(self, Self::Keyed | Self::Tone { keyed: true })
+    }
+}
+
 /// The fills as triangles (ADR 0038), the segments as lines, and what can
 /// be shorter than a pixel as pixels; blended and keyed when some color is
 /// translucent (ADR 0048 D3).
@@ -248,6 +298,8 @@ struct Pipelines {
     triangles: wgpu::RenderPipeline,
     lines: wgpu::RenderPipeline,
     dots: wgpu::RenderPipeline,
+    /// Made only when there are patterns.
+    tones: Option<wgpu::RenderPipeline>,
     translucent: bool,
 }
 
@@ -485,12 +537,10 @@ impl GpuRenderer {
             samples,
             max_buffer,
             retained: None,
-            vertices: None,
-            triangle_count: 0,
-            line_count: 0,
-            dot_count: 0,
-            end_count: 0,
-            keyed: false,
+            drawing: Uploaded::default(),
+            retained_patterns: None,
+            patterns: Uploaded::default(),
+            has_patterns: false,
             builds: 0,
             offscreen: None,
             window: None,
@@ -971,13 +1021,24 @@ impl GpuRenderer {
         {
             let retained =
                 Retained::build(scene, camera, style).ok_or("the camera shows nothing finite")?;
-            self.upload(
-                &retained.triangles,
-                &retained.vertices,
-                &retained.dots,
-                &retained.ends,
+            let (fills, wide) = retained.triangles.split_at(retained.fills);
+            let mut drawing = std::mem::take(&mut self.drawing);
+            let uploaded = self.upload(
+                &mut drawing,
+                &[
+                    (Batch::Triangles, fills),
+                    (Batch::Lines, &retained.contours.lines),
+                    (Batch::Dots, &retained.contours.dots),
+                    (Batch::Ends, &retained.contours.ends),
+                    (Batch::Triangles, wide),
+                    (Batch::Lines, &retained.vertices),
+                    (Batch::Dots, &retained.dots),
+                    (Batch::Ends, &retained.ends),
+                ],
                 retained.translucent,
-            )?;
+            );
+            self.drawing = drawing;
+            uploaded?;
             self.retained = Some(retained);
             self.builds += 1;
         }
@@ -985,7 +1046,52 @@ impl GpuRenderer {
             unreachable!("built just above");
         };
         let center = retained.center(camera);
+        self.prepare_patterns(scene, camera, style)?;
         self.set_view(center, camera);
+        Ok(())
+    }
+
+    /// Builds and uploads the hatches' patterns if those kept no longer
+    /// serve (ADR 0070 D3): sooner than the drawing's, whose region is
+    /// larger.
+    fn prepare_patterns(
+        &mut self,
+        scene: &Scene,
+        camera: &Camera,
+        style: Style,
+    ) -> Result<(), String> {
+        let Some(retained) = self.retained.as_ref().filter(|r| !r.hatched.is_empty()) else {
+            self.has_patterns = false;
+            return Ok(());
+        };
+        self.has_patterns = true;
+        // The builds counted tell which of them the patterns go with.
+        let of = self.builds;
+        if self
+            .retained_patterns
+            .as_ref()
+            .is_some_and(|p| p.serves(of, camera))
+        {
+            return Ok(());
+        }
+        let kept = RetainedPatterns::build(scene, retained, of, camera, style)
+            .ok_or("the camera shows nothing finite")?;
+        let keyed = retained.translucent;
+        let mut patterns = std::mem::take(&mut self.patterns);
+        let uploaded = self.upload(
+            &mut patterns,
+            &[
+                (Batch::Tones, &kept.tones),
+                (Batch::Triangles, &kept.wide),
+                (Batch::Lines, &kept.strokes.lines),
+                (Batch::Dots, &kept.strokes.dots),
+                (Batch::Ends, &kept.strokes.ends),
+            ],
+            keyed,
+        );
+        self.patterns = patterns;
+        uploaded?;
+        self.retained_patterns = Some(kept);
         Ok(())
     }
 
@@ -1086,16 +1192,15 @@ impl GpuRenderer {
         self.queue.write_buffer(&self.uniform, 0, &bytes);
     }
 
-    /// Uploads the triangles, then the lines, the dots and the ends.
+    /// Uploads `batches` in order into `kept`, reusing its buffer when it is
+    /// large enough.
     fn upload(
-        &mut self,
-        triangles: &[Vertex],
-        lines: &[Vertex],
-        dots: &[Vertex],
-        ends: &[Vertex],
+        &self,
+        kept: &mut Uploaded,
+        batches: &[(Batch, &[Vertex])],
         keyed: bool,
     ) -> Result<(), String> {
-        let count = triangles.len() + lines.len() + dots.len() + ends.len();
+        let count: usize = batches.iter().map(|(_, vertices)| vertices.len()).sum();
         let stride = if keyed {
             KEYED_VERTEX_BYTES
         } else {
@@ -1104,15 +1209,14 @@ impl GpuRenderer {
         let bytes = count as u64 * stride;
         if bytes > self.max_buffer {
             return Err(format!(
-                "{} segments exceed the GPU's {}-byte buffers",
-                lines.len() / 2,
+                "{count} vertices exceed the GPU's {}-byte buffers",
                 self.max_buffer
             ));
         }
         let needed = bytes.max(KEYED_VERTEX_BYTES * 2);
-        if !self.vertices.as_ref().is_some_and(|b| b.size() >= needed) {
+        if !kept.buffer.as_ref().is_some_and(|b| b.size() >= needed) {
             let size = (needed + needed / 2).min(self.max_buffer).max(needed);
-            self.vertices = Some(self.device.create_buffer(&wgpu::BufferDescriptor {
+            kept.buffer = Some(self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("ArqStudioCAD renderer segments"),
                 size: size.next_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT),
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
@@ -1120,23 +1224,26 @@ impl GpuRenderer {
             }));
         }
         let mut data = Vec::with_capacity(bytes as usize);
-        for v in triangles.iter().chain(lines).chain(dots).chain(ends) {
-            for f in [v.at[0], v.at[1], v.offset[0], v.offset[1], v.along] {
-                data.extend_from_slice(&f.to_ne_bytes());
+        kept.batches.clear();
+        let mut start = 0;
+        for &(batch, vertices) in batches {
+            for v in vertices {
+                for f in [v.at[0], v.at[1], v.offset[0], v.offset[1], v.along] {
+                    data.extend_from_slice(&f.to_ne_bytes());
+                }
+                data.extend_from_slice(&v.rgba);
+                if keyed {
+                    data.extend_from_slice(&v.key.to_ne_bytes());
+                }
             }
-            data.extend_from_slice(&v.rgba);
-            if keyed {
-                data.extend_from_slice(&v.key.to_ne_bytes());
-            }
+            let end = start + vertices.len() as u32;
+            kept.batches.push((batch, start..end));
+            start = end;
         }
-        if let (Some(buffer), false) = (&self.vertices, data.is_empty()) {
+        if let (Some(buffer), false) = (&kept.buffer, data.is_empty()) {
             self.queue.write_buffer(buffer, 0, &data);
         }
-        self.triangle_count = triangles.len() as u32;
-        self.line_count = lines.len() as u32;
-        self.dot_count = dots.len() as u32;
-        self.end_count = ends.len() as u32;
-        self.keyed = keyed;
+        kept.keyed = keyed;
         Ok(())
     }
 
@@ -1254,35 +1361,58 @@ impl GpuRenderer {
         self.overlay.draw(&mut pass, format);
     }
 
-    /// The drawing kept for the wireframe styles: fills, lines, then dots.
+    /// The drawing kept for the wireframe styles: the fills, as the CPU
+    /// paints them, under every line; the hatches' outlines and patterns
+    /// (ADR 0070 D3); then the lines and the dots.
     fn draw_retained(&self, pass: &mut wgpu::RenderPass<'_>, pipelines: &Pipelines) {
-        // In the buffer: the triangles, the lines, the dots, then the ends.
-        let fills = self.triangle_count;
-        let total = fills + self.line_count + self.dot_count + self.end_count;
-        if let (Some(buffer), true) = (&self.vertices, total > 0) {
-            let stride = if self.keyed {
-                KEYED_VERTEX_BYTES
-            } else {
-                VERTEX_BYTES
-            };
-            pass.set_vertex_buffer(0, buffer.slice(..u64::from(total) * stride));
-            // The fills first, under every line, as the CPU paints them.
-            pass.set_pipeline(&pipelines.triangles);
-            pass.draw(0..fills, 0..1);
-            pass.set_pipeline(&pipelines.lines);
-            pass.draw(fills..fills + self.line_count, 0..1);
-            // What can be shorter than a pixel, as pixels: a line that short
-            // makes no fragment, and the CPU still shows it as a dot.
-            // Without multisampling a line also leaves out its last pixel
-            // (the diamond-exit rule), which the CPU draws: then the ends of
-            // lines and arcs are drawn as pixels too.
-            let last = if self.samples == 1 {
-                total
-            } else {
-                fills + self.line_count + self.dot_count
-            };
-            pass.set_pipeline(&pipelines.dots);
-            pass.draw(fills + self.line_count..last, 0..1);
+        let (under, over) = self
+            .drawing
+            .batches
+            .split_at(UNDER_PATTERNS.min(self.drawing.batches.len()));
+        self.draw_batches(pass, pipelines, &self.drawing, under);
+        if self.has_patterns {
+            self.draw_batches(pass, pipelines, &self.patterns, &self.patterns.batches);
+        }
+        self.draw_batches(pass, pipelines, &self.drawing, over);
+    }
+
+    /// Draws `batches` of what was uploaded as `kept`.
+    fn draw_batches(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        pipelines: &Pipelines,
+        kept: &Uploaded,
+        batches: &[(Batch, std::ops::Range<u32>)],
+    ) {
+        let (Some(buffer), Some((_, last))) = (&kept.buffer, kept.batches.last()) else {
+            return;
+        };
+        if last.end == 0 || batches.iter().all(|(_, range)| range.is_empty()) {
+            return;
+        }
+        let stride = if kept.keyed {
+            KEYED_VERTEX_BYTES
+        } else {
+            VERTEX_BYTES
+        };
+        pass.set_vertex_buffer(0, buffer.slice(..u64::from(last.end) * stride));
+        for (batch, range) in batches {
+            // Without multisampling a line leaves out its last pixel (the
+            // diamond-exit rule), which the CPU draws: only then the ends
+            // of lines and arcs are drawn as pixels too.
+            if range.is_empty() || (*batch == Batch::Ends && self.samples != 1) {
+                continue;
+            }
+            pass.set_pipeline(match batch {
+                Batch::Triangles => &pipelines.triangles,
+                Batch::Tones => match &pipelines.tones {
+                    Some(tones) => tones,
+                    None => continue,
+                },
+                Batch::Lines => &pipelines.lines,
+                Batch::Dots | Batch::Ends => &pipelines.dots,
+            });
+            pass.draw(range.clone(), 0..1);
         }
     }
 
@@ -1466,24 +1596,34 @@ impl GpuRenderer {
 
     /// The pipelines for a target format, blended and keyed or not.
     fn pipelines_for(&mut self, format: wgpu::TextureFormat, translucent: bool) -> Pipelines {
+        let painting = if translucent {
+            Painting::Keyed
+        } else {
+            Painting::Opaque
+        };
+        let triangles = wgpu::PrimitiveTopology::TriangleList;
+        let tone = Painting::Tone { keyed: translucent };
         Pipelines {
-            triangles: self.pipeline(format, wgpu::PrimitiveTopology::TriangleList, translucent),
-            lines: self.pipeline(format, wgpu::PrimitiveTopology::LineList, translucent),
-            dots: self.pipeline(format, wgpu::PrimitiveTopology::PointList, translucent),
+            triangles: self.pipeline(format, triangles, painting),
+            lines: self.pipeline(format, wgpu::PrimitiveTopology::LineList, painting),
+            dots: self.pipeline(format, wgpu::PrimitiveTopology::PointList, painting),
+            tones: (self.has_patterns && !self.shading)
+                .then(|| self.pipeline(format, triangles, tone)),
             translucent,
         }
     }
 
     /// A pipeline for a target format and topology, made once. A
-    /// translucent one blends source-over and draws a fragment only where
+    /// keyed one blends source-over and draws a fragment only where
     /// the pixel's key is not its own (ADR 0048 D3).
     fn pipeline(
         &mut self,
         format: wgpu::TextureFormat,
         topology: wgpu::PrimitiveTopology,
-        translucent: bool,
+        painting: Painting,
     ) -> wgpu::RenderPipeline {
-        let wanted = (format, topology, translucent);
+        let wanted = (format, topology, painting);
+        let translucent = painting.keyed();
         if let Some((_, p)) = self.pipelines.iter().find(|(key, _)| *key == wanted) {
             return p.clone();
         }
@@ -1546,8 +1686,12 @@ impl GpuRenderer {
                 },
                 depth_stencil: translucent.then(|| wgpu::DepthStencilState {
                     format: KEYS,
-                    depth_write_enabled: Some(true),
-                    depth_compare: Some(wgpu::CompareFunction::NotEqual),
+                    depth_write_enabled: Some(painting == Painting::Keyed),
+                    depth_compare: Some(if painting == Painting::Keyed {
+                        wgpu::CompareFunction::NotEqual
+                    } else {
+                        wgpu::CompareFunction::Always
+                    }),
                     stencil: wgpu::StencilState::default(),
                     bias: wgpu::DepthBiasState::default(),
                 }),
@@ -1557,11 +1701,15 @@ impl GpuRenderer {
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &self.shader,
-                    entry_point: Some(if translucent { "fs_keyed" } else { "fs_main" }),
+                    entry_point: Some(if painting == Painting::Keyed {
+                        "fs_keyed"
+                    } else {
+                        "fs_main"
+                    }),
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format,
-                        blend: translucent.then_some(blend),
+                        blend: (painting != Painting::Opaque).then_some(blend),
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                 }),

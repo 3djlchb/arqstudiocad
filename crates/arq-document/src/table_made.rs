@@ -12,7 +12,7 @@ use acadrust::entities::{CellStyle, Table};
 use acadrust::objects::{CellAlignment, Dictionary, ObjectType, TableStyle};
 use acadrust::types::Vector3;
 use acadrust::{CadDocument, EntityType, Handle};
-use arq_geometry::Point2;
+use arq_geometry::{PatternStroke, Point2};
 
 use crate::block_table::SampleRowKind;
 use crate::document::Document;
@@ -275,7 +275,25 @@ fn strokes(shape: &Shape) -> Vec<[Point2; 2]> {
             along(&corners)
         }
         Shape::Triangle([a, b, c]) => along(&[*a, *b, *c, *a]),
-        Shape::Point(_) | Shape::Marker(_) => Vec::new(),
+        // A solid by its outline, a pattern by its strokes; the boundary of
+        // either is not drawn.
+        Shape::Fill(area) => area
+            .filled(f64::INFINITY)
+            .outlines
+            .iter()
+            .flat_map(|o| (0..o.len()).map(|i| [o[i], o[(i + 1) % o.len()]]))
+            .collect(),
+        Shape::Pattern(pattern) => pattern
+            .area
+            .strokes(&pattern.lines, None, MOST_STROKES)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|stroke| match stroke {
+                PatternStroke::Dash(a, b) => Some([a, b]),
+                PatternStroke::Dot(_) => None,
+            })
+            .collect(),
+        Shape::Point(_) | Shape::Marker(_) | Shape::Edge(_) => Vec::new(),
     }
 }
 

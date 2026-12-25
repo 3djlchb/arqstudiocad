@@ -24,7 +24,10 @@ use std::sync::Arc as Shared;
 use acadrust::EntityType;
 use acadrust::entities::{BoundaryEdge, Ellipse, Hatch, Insert, LwPolyline, Spline};
 use acadrust::types::{Matrix4, Transform, Vector2, Vector3};
-use arq_geometry::{Arc, BandVertex, Bounds2, Circle, Line, Point2, Point3, Tolerance, band};
+use arq_geometry::{
+    Arc, BandVertex, Bounds2, Circle, Geometry2, HatchArea, HatchPattern, Line, Point2, Point3,
+    Tolerance, band,
+};
 use arq_kernel::Wireframe;
 
 use crate::document::Document;
@@ -76,9 +79,57 @@ pub enum Shape {
     /// exactly; drawn by [`arq_geometry::Spline::flatten`]'s points, the
     /// codec's own, as splines have always been.
     Spline(Shared<arq_geometry::Spline>),
+    /// A curve of a hatch's boundary (ADR 0070 D3): picked, snapped to and
+    /// highlighted, never drawn. What shows is what fills the boundary.
+    Edge(Geometry2),
+    /// The area a solid hatch fills (ADR 0070 D3), its outline a pixel wide
+    /// so that it shows however narrow: drawn under the strokes. Shared.
+    Fill(Shared<HatchArea>),
+    /// The area a hatch fills with a pattern (ADR 0070 D3): its boundary and
+    /// line families, not its strokes, which whoever draws it asks for
+    /// where they are seen. Drawn under the other strokes. Shared.
+    Pattern(Shared<HatchPattern>),
+}
+
+impl From<Geometry2> for Shape {
+    fn from(curve: Geometry2) -> Self {
+        match curve {
+            Geometry2::Line(l) => Self::Line(l),
+            Geometry2::Circle(c) => Self::Circle(c),
+            Geometry2::Arc(a) => Self::Arc(a),
+            Geometry2::Ellipse(e) => Self::Ellipse(e),
+            Geometry2::Spline(s) => Self::Spline(s),
+        }
+    }
 }
 
 impl Shape {
+    /// The curve it is; `None` for a point, a box or an area. A spline's is
+    /// shared, not copied (ADR 0043 D3).
+    pub fn curve(&self) -> Option<Geometry2> {
+        match *self {
+            Self::Line(l) => Some(l.into()),
+            Self::Circle(c) => Some(c.into()),
+            Self::Arc(a) => Some(a.into()),
+            Self::Ellipse(e) => Some(e.into()),
+            Self::Spline(ref s) => Some(Geometry2::Spline(s.clone())),
+            Self::Edge(ref curve) => Some(curve.clone()),
+            Self::Point(_)
+            | Self::Marker(_)
+            | Self::Text(_)
+            | Self::Placeholder(_)
+            | Self::Triangle(_)
+            | Self::Fill(_)
+            | Self::Pattern(_) => None,
+        }
+    }
+
+    /// Whether it lies under what other objects draw, so that they are
+    /// picked before it: a hatch's boundary, fill or pattern.
+    pub fn is_hatch(&self) -> bool {
+        matches!(self, Self::Edge(_) | Self::Fill(_) | Self::Pattern(_))
+    }
+
     /// The box around the shape.
     pub fn bounds(&self) -> Bounds2 {
         match *self {
@@ -91,6 +142,9 @@ impl Shape {
             Shape::Triangle([a, b, c]) => Bounds2::new(a, b).including(c),
             Shape::Ellipse(e) => e.bounds(),
             Shape::Spline(ref s) => s.bounds(),
+            Shape::Edge(ref curve) => curve.bounds(),
+            Shape::Fill(ref area) => area.bounds(),
+            Shape::Pattern(ref pattern) => pattern.area.bounds(),
         }
     }
 }
@@ -1117,7 +1171,10 @@ impl<'a> Painter<'a> {
         usize::try_from(self.doc.cad().header.isolines.clamp(0, 64)).unwrap_or(4)
     }
 
-    /// A hatch's boundary, its fill pattern being later work (ADR 0013).
+    /// A hatch: in plan, the area it fills, solid or with its pattern, and
+    /// the curves of its boundary, which are not drawn but picked and
+    /// snapped to (ADR 0070 D3). A gradient (delivery 3b), an MPOLYGON, one
+    /// with no pattern to draw, and any of them in space, by its boundary.
     /// Each edge becomes a codec curve in world coordinates (a polyline
     /// edge keeps the hatch's OCS), drawn like the hatch itself.
     fn outline_hatch(
@@ -1136,89 +1193,135 @@ impl<'a> Painter<'a> {
             Vector3::new(x, y, z)
         };
         let mut parts = Vec::new();
-        for edge in h.paths.iter().flat_map(|path| &path.edges) {
-            match edge {
-                BoundaryEdge::Line(l) => {
-                    let mut line =
-                        acadrust::entities::Line::from_points(world(l.start), world(l.end));
-                    line.common = h.common.clone();
-                    parts.push(EntityType::Line(line));
-                }
-                // A whole turn, as AutoCAD stores a circular boundary (0° to
-                // 360°): a circle, which an arc cannot be.
-                BoundaryEdge::CircularArc(a)
-                    if (a.end_angle - a.start_angle).abs() >= TAU - 1e-9 =>
-                {
-                    let mut circle = acadrust::entities::Circle::new();
-                    circle.common = h.common.clone();
-                    circle.center = world(a.center);
-                    circle.radius = a.radius;
-                    parts.push(EntityType::Circle(circle));
-                }
-                BoundaryEdge::CircularArc(a) => {
-                    let (start, end) = ccw_range(a.start_angle, a.end_angle, a.counter_clockwise);
-                    let (start, end) = n.map_arc(start, end);
-                    let mut arc = acadrust::entities::Arc::new();
-                    arc.common = h.common.clone();
-                    arc.center = world(a.center);
-                    arc.radius = a.radius;
-                    arc.start_angle = start;
-                    arc.end_angle = end;
-                    parts.push(EntityType::Arc(arc));
-                }
-                BoundaryEdge::EllipticArc(a) => {
-                    // Mirroring the center and the axis and keeping the
-                    // normal draws the same points (the minor axis is the
-                    // normal crossed with the major one).
-                    let (start, end) = ccw_range(a.start_angle, a.end_angle, a.counter_clockwise);
-                    let axis = world(a.major_axis_endpoint) - world(Vector2::new(0.0, 0.0));
-                    let mut ellipse = Ellipse::new();
-                    ellipse.common = h.common.clone();
-                    ellipse.center = world(a.center);
-                    ellipse.major_axis = axis;
-                    ellipse.minor_axis_ratio = a.minor_axis_ratio;
-                    ellipse.start_parameter = start;
-                    ellipse.end_parameter = end;
-                    ellipse.normal = h.normal;
-                    parts.push(EntityType::Ellipse(ellipse));
-                }
-                BoundaryEdge::Spline(s) if s.control_points.len() >= 2 => {
-                    // A boundary control point holds its weight in z.
-                    let points = s
-                        .control_points
-                        .iter()
-                        .map(|p| world(Vector2::new(p.x, p.y)))
-                        .collect();
-                    let mut spline = Spline::from_control_points(s.degree, points);
-                    spline.common = h.common.clone();
-                    spline.knots = s.knots.clone();
-                    spline.flags.periodic = s.periodic;
-                    if s.rational {
-                        spline.flags.rational = true;
-                        spline.weights = s.control_points.iter().map(|p| p.z).collect();
+        // Where each path's parts end.
+        let mut paths = Vec::with_capacity(h.paths.len());
+        for path in &h.paths {
+            for edge in &path.edges {
+                match edge {
+                    BoundaryEdge::Line(l) => {
+                        let mut line =
+                            acadrust::entities::Line::from_points(world(l.start), world(l.end));
+                        line.common = h.common.clone();
+                        parts.push(EntityType::Line(line));
                     }
-                    parts.push(EntityType::Spline(spline));
-                }
-                BoundaryEdge::Spline(_) => {}
-                BoundaryEdge::Polyline(p) => {
-                    let mut polyline = LwPolyline::new();
-                    polyline.common = h.common.clone();
-                    for v in &p.vertices {
-                        polyline.add_point_with_bulge(Vector2::new(v.x, v.y), v.z);
+                    // A whole turn, as AutoCAD stores a circular boundary (0° to
+                    // 360°): a circle, which an arc cannot be.
+                    BoundaryEdge::CircularArc(a)
+                        if (a.end_angle - a.start_angle).abs() >= TAU - 1e-9 =>
+                    {
+                        let mut circle = acadrust::entities::Circle::new();
+                        circle.common = h.common.clone();
+                        circle.center = world(a.center);
+                        circle.radius = a.radius;
+                        parts.push(EntityType::Circle(circle));
                     }
-                    polyline.is_closed = p.is_closed;
-                    polyline.elevation = h.elevation;
-                    polyline.normal = h.normal;
-                    parts.push(EntityType::LwPolyline(polyline));
+                    BoundaryEdge::CircularArc(a) => {
+                        let (start, end) =
+                            ccw_range(a.start_angle, a.end_angle, a.counter_clockwise);
+                        let (start, end) = n.map_arc(start, end);
+                        let mut arc = acadrust::entities::Arc::new();
+                        arc.common = h.common.clone();
+                        arc.center = world(a.center);
+                        arc.radius = a.radius;
+                        arc.start_angle = start;
+                        arc.end_angle = end;
+                        parts.push(EntityType::Arc(arc));
+                    }
+                    BoundaryEdge::EllipticArc(a) => {
+                        // Mirroring the center and the axis and keeping the
+                        // normal draws the same points (the minor axis is the
+                        // normal crossed with the major one).
+                        let (start, end) =
+                            ccw_range(a.start_angle, a.end_angle, a.counter_clockwise);
+                        let axis = world(a.major_axis_endpoint) - world(Vector2::new(0.0, 0.0));
+                        let mut ellipse = Ellipse::new();
+                        ellipse.common = h.common.clone();
+                        ellipse.center = world(a.center);
+                        ellipse.major_axis = axis;
+                        ellipse.minor_axis_ratio = a.minor_axis_ratio;
+                        ellipse.start_parameter = start;
+                        ellipse.end_parameter = end;
+                        ellipse.normal = h.normal;
+                        parts.push(EntityType::Ellipse(ellipse));
+                    }
+                    BoundaryEdge::Spline(s) if s.control_points.len() >= 2 => {
+                        // A boundary control point holds its weight in z.
+                        let points = s
+                            .control_points
+                            .iter()
+                            .map(|p| world(Vector2::new(p.x, p.y)))
+                            .collect();
+                        let mut spline = Spline::from_control_points(s.degree, points);
+                        spline.common = h.common.clone();
+                        spline.knots = s.knots.clone();
+                        spline.flags.periodic = s.periodic;
+                        if s.rational {
+                            spline.flags.rational = true;
+                            spline.weights = s.control_points.iter().map(|p| p.z).collect();
+                        }
+                        parts.push(EntityType::Spline(spline));
+                    }
+                    BoundaryEdge::Spline(_) => {}
+                    BoundaryEdge::Polyline(p) => {
+                        let mut polyline = LwPolyline::new();
+                        polyline.common = h.common.clone();
+                        for v in &p.vertices {
+                            polyline.add_point_with_bulge(Vector2::new(v.x, v.y), v.z);
+                        }
+                        polyline.is_closed = p.is_closed;
+                        polyline.elevation = h.elevation;
+                        polyline.normal = h.normal;
+                        parts.push(EntityType::LwPolyline(polyline));
+                    }
                 }
             }
+            paths.push(parts.len());
         }
         if parts.is_empty() {
             return self.placeholder(e, color, out);
         }
-        for part in &parts {
-            self.emit(part, ctx, out);
+        let lines = if h.is_solid || h.is_mpolygon || h.gradient_color.enabled {
+            Vec::new()
+        } else {
+            crate::hatch_shapes::families_of(h, n)
+        };
+        let solid = h.is_solid && !h.is_mpolygon && !h.gradient_color.enabled;
+        let whole = self.space.is_none() && (solid || !lines.is_empty());
+        let start = out.len();
+        let mut loops = Vec::new();
+        let mut from = 0;
+        for to in paths {
+            let drawn = out.len();
+            for part in &parts[from..to] {
+                self.emit(part, ctx, out);
+            }
+            from = to;
+            if whole {
+                let curves: Vec<Geometry2> = out[drawn..]
+                    .iter()
+                    .filter_map(|i| i.shape.curve())
+                    .collect();
+                loops.extend(crate::hatch_shapes::loops_of(&curves));
+            }
         }
+        let Some(area) = HatchArea::new(loops, crate::hatch_shapes::islands_of(h)) else {
+            return;
+        };
+        for item in &mut out[start..] {
+            if let Some(curve) = item.shape.curve() {
+                item.shape = Shape::Edge(curve);
+            }
+        }
+        out.push(DrawItem {
+            shape: if solid {
+                Shape::Fill(Shared::new(area))
+            } else {
+                Shape::Pattern(Shared::new(HatchPattern { area, lines }))
+            },
+            color,
+            linetype: None,
+            run: None,
+        });
     }
 
     /// Draws the pieces the codec breaks `e` into, or its box if none.
@@ -1380,6 +1483,9 @@ impl<'a> Painter<'a> {
             } else {
                 let mut moved = child.clone();
                 moved.apply_transform(t);
+                if let (EntityType::Hatch(own), EntityType::Hatch(placed)) = (child, &mut moved) {
+                    stretch_dashes(own, placed, t);
+                }
                 self.emit(&moved, &inner, out);
             }
         }
@@ -2072,7 +2178,11 @@ fn raised(item: DrawItem, z: f64) -> Option<SpaceItem> {
     };
     let points: Vec<Point3> = match &item.shape {
         // A fill is drawn in plan only; in space the curves stand for it.
-        Shape::Triangle(_) => return None,
+        Shape::Triangle(_) | Shape::Fill(_) | Shape::Pattern(_) => return None,
+        Shape::Edge(curve) => {
+            let shape = curve.clone().into();
+            return raised(DrawItem { shape, ..item }, z);
+        }
         Shape::Line(l) => [l.start(), l.end()]
             .into_iter()
             .filter_map(|p| at(p.x(), p.y()))
@@ -2193,6 +2303,18 @@ pub(crate) fn ocs_to_world(normal: Vector3) -> Transform {
         m.m[row][2] = n[row];
     }
     Transform::from_matrix(m)
+}
+
+/// Makes the dashes of `placed`'s pattern as long as `t` makes those of
+/// `own`, the hatch it was: the codec scales them all by what the block is
+/// scaled along X, right only when it is scaled alike both ways.
+fn stretch_dashes(own: &Hatch, placed: &mut Hatch, t: &Transform) {
+    let ocs = ocs_to_world(own.normal);
+    for (line, moved) in own.pattern.lines.iter().zip(&mut placed.pattern.lines) {
+        let along = Vector3::new(line.angle.cos(), line.angle.sin(), 0.0);
+        let factor = t.apply_rotation(ocs.apply(along)).length();
+        moved.dash_lengths = line.dash_lengths.iter().map(|d| d * factor).collect();
+    }
 }
 
 fn is_identity(t: &Transform) -> bool {

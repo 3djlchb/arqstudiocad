@@ -13,7 +13,7 @@
 //! so the GPU renderer draws the very same segments.
 
 use arq_core::{Color, DrawItem, Shape, Transparency};
-use arq_geometry::Tolerance;
+use arq_geometry::{PatternStroke, Tolerance};
 use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Stroke, StrokeDash, Transform};
 
 use crate::aci::aci_rgb_on;
@@ -21,6 +21,7 @@ use crate::camera::Camera;
 use crate::hairline::{Hairlines, Opaque, Plot, Stamps, Translucent};
 use crate::lineweights::stroke_pixels;
 use crate::overlay::OverlayItem;
+use crate::patterns;
 use crate::scene::{Entry, Scene, shape_bounds};
 
 /// How far a flattened arc may stray from the true curve, in pixels.
@@ -327,7 +328,12 @@ pub(crate) fn trace(scene: &Scene, camera: &Camera, style: Style, sink: &mut imp
     };
     // An entry style's width, worked out once for each style in a row.
     let mut entry_width: Option<(*const crate::scene::EntryStyle, u32)> = None;
+    // The hatches seen, found by the first pass and drawn after it.
+    let mut hatched: Vec<&Entry> = Vec::new();
     for &pass in passes {
+        if pass != Pass::Fills && !hatched.is_empty() {
+            tracer.hatches(scene, camera, view, widths, &std::mem::take(&mut hatched));
+        }
         let fills = pass == Pass::Fills;
         // Each pass starts with the sink told its color again, which also
         // paints what the pass before left pending.
@@ -356,9 +362,7 @@ pub(crate) fn trace(scene: &Scene, camera: &Camera, style: Style, sink: &mut imp
             if tracer.translucent {
                 // Its place in the scene, worked out only here: counting
                 // every entry cost the opaque trace (2026-12-01).
-                let index = (std::ptr::from_ref(entry).addr() - entries.as_ptr().addr())
-                    / std::mem::size_of::<Entry>();
-                tracer.run = (index % u32::MAX as usize) as u32 + 1;
+                tracer.run = run_of(entries, entry);
             }
             // Widths only where some stroke is wide: otherwise the trace
             // does not look at them at all, and draws as it always has.
@@ -399,7 +403,23 @@ pub(crate) fn trace(scene: &Scene, camera: &Camera, style: Style, sink: &mut imp
             // switch per run of items of one style, which keeps its phase.
             let mut current: Option<&arq_core::LineStyle> = None;
             for item in &entry.items {
-                let is_fill = matches!(item.shape, Shape::Triangle(_));
+                let is_fill = match item.shape {
+                    Shape::Triangle(_) => true,
+                    // Its fill now; its outline or its strokes, after every
+                    // fill and under every other stroke.
+                    Shape::Fill(_) | Shape::Pattern(_) => {
+                        if fills && !hatched.last().is_some_and(|&e| std::ptr::eq(e, entry)) {
+                            hatched.push(entry);
+                        }
+                        if matches!(item.shape, Shape::Pattern(_)) {
+                            continue;
+                        }
+                        true
+                    }
+                    // Picked and snapped to, never drawn.
+                    Shape::Edge(_) => continue,
+                    _ => false,
+                };
                 if is_fill != fills || !(whole || shape_bounds(&item.shape).intersects(view, tol)) {
                     continue;
                 }
@@ -458,6 +478,25 @@ pub(crate) fn trace(scene: &Scene, camera: &Camera, style: Style, sink: &mut imp
             }
         }
     }
+}
+
+/// The run of `entry`, one of `entries`: its place among them, from 1, as 0
+/// is opaque.
+fn run_of(entries: &[Entry], entry: &Entry) -> u32 {
+    let index =
+        (std::ptr::from_ref(entry).addr() - entries.as_ptr().addr()) / std::mem::size_of::<Entry>();
+    (index % u32::MAX as usize) as u32 + 1
+}
+
+/// What of the hatches is drawn, in this order: the solids' outlines, the
+/// patterns too fine to be told apart, then their strokes, the wide ones
+/// first (ADR 0070 D3).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum HatchStep {
+    Outlines,
+    Tones,
+    Wide,
+    Thin,
 }
 
 /// Whether `style` draws some stroke of `scene` wider than a pixel. Stops
@@ -598,6 +637,147 @@ impl<S: Sink> Tracer<'_, S> {
         }
     }
 
+    /// The hatches of `entries`, their fills painted, under what follows.
+    fn hatches(
+        &mut self,
+        scene: &Scene,
+        camera: &Camera,
+        view: arq_geometry::Bounds2,
+        widths: Option<crate::LineweightDisplay>,
+        entries: &[&Entry],
+    ) {
+        let level = patterns::level(camera.scale());
+        let error = ARC_TOLERANCE_PX / camera.scale();
+        let tol = Tolerance::default();
+        let screen = |p: arq_geometry::Point2| camera.to_screen(p.x(), p.y());
+        self.legacy_dashed = false;
+        self.fit = None;
+        // What each pattern in view draws, in order.
+        let mut made: Vec<Vec<PatternStroke>> = Vec::new();
+        // Each tone and each pattern's strokes blend on their own, one over
+        // the other: runs of their own, no entity's.
+        let mut own_run = u32::MAX;
+        for step in [
+            HatchStep::Outlines,
+            HatchStep::Tones,
+            HatchStep::Wide,
+            HatchStep::Thin,
+        ] {
+            if step == HatchStep::Wide && widths.is_none() {
+                continue;
+            }
+            self.current = None;
+            let mut patterns = made.iter();
+            let mut fresh = Vec::new();
+            for entry in entries {
+                for item in &entry.items {
+                    if !shape_bounds(&item.shape).intersects(view, tol) {
+                        continue;
+                    }
+                    let line = item.linetype.as_deref();
+                    let opacity = if self.translucent {
+                        alpha(line.map_or(entry.style.transparency, |l| l.transparency))
+                    } else {
+                        255
+                    };
+                    match (&item.shape, step) {
+                        (Shape::Fill(area), HatchStep::Outlines) => {
+                            // The same run as its triangles.
+                            self.run = run_of(scene.entries(), entry);
+                            self.set_opacity(item.color, opacity);
+                            self.emit = Emit::All;
+                            for outline in &area.filled(error).outlines {
+                                let segments = patterns::contour(outline, 1.0 / camera.scale());
+                                for (a, b) in segments {
+                                    self.segment(screen(a), screen(b));
+                                }
+                            }
+                        }
+                        (Shape::Pattern(pattern), HatchStep::Tones) => {
+                            let (strokes, tone) = patterns::drawn(pattern, level, view);
+                            fresh.push(strokes);
+                            own_run -= 1;
+                            self.run = own_run;
+                            // Translucent whatever the drawing is.
+                            let tone = patterns::tone_alpha(opacity, tone);
+                            if tone > 0 {
+                                self.set_opacity(item.color, tone);
+                                for &t in &pattern.area.filled(error).triangles {
+                                    self.triangle(t.map(screen));
+                                }
+                            }
+                        }
+                        (Shape::Pattern(_), HatchStep::Wide | HatchStep::Thin) => {
+                            let Some(strokes) = patterns.next() else {
+                                continue;
+                            };
+                            let lineweight = line.map_or(entry.style.lineweight, |l| l.lineweight);
+                            let px = stroke_pixels(widths, lineweight);
+                            if (px > 1) != (step == HatchStep::Wide) {
+                                continue;
+                            }
+                            self.emit = if px > 1 {
+                                Emit::Wide(px as f32)
+                            } else {
+                                Emit::All
+                            };
+                            own_run -= 1;
+                            self.run = own_run;
+                            self.set_opacity(item.color, opacity);
+                            for &stroke in strokes {
+                                match stroke {
+                                    PatternStroke::Dash(a, b) => {
+                                        self.segment(screen(a), screen(b));
+                                    }
+                                    PatternStroke::Dot(p) => {
+                                        let (x, y) = screen(p);
+                                        self.segment((x - 0.5, y), (x + 0.5, y));
+                                    }
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            if step == HatchStep::Tones {
+                made = fresh;
+            }
+        }
+        self.emit = Emit::All;
+        self.current = None;
+    }
+
+    /// The color at `opacity`, 0 to 255, in the entity's run.
+    fn set_opacity(&mut self, color: Color, opacity: u8) {
+        let [r, g, b] = self.ink(color);
+        let run = if opacity == 255 { 0 } else { self.run };
+        let current = ([r, g, b, opacity], false, run);
+        if self.current != Some(current) {
+            self.current = Some(current);
+            self.sink.style(current.0, false, run);
+        }
+    }
+
+    /// A filled triangle in screen pixels, clipped to the view first.
+    fn triangle(&mut self, corners: [(f64, f64); 3]) {
+        let pad = PAD_PX;
+        let (x1, y1) = (self.width + pad, self.height + pad);
+        let f = |p: (f64, f64)| (p.0 as f32, p.1 as f32);
+        if corners
+            .iter()
+            .all(|p| p.0 >= -pad && p.1 >= -pad && p.0 <= x1 && p.1 <= y1)
+        {
+            let [a, b, c] = corners.map(f);
+            self.sink.triangle(a, b, c);
+            return;
+        }
+        let kept = clip_polygon(&corners, -pad, -pad, x1, y1);
+        for i in 1..kept.len().saturating_sub(1) {
+            self.sink.triangle(f(kept[0]), f(kept[i]), f(kept[i + 1]));
+        }
+    }
+
     fn add(&mut self, camera: &Camera, shape: &Shape, run: Option<&arq_core::RunPart>) {
         let screen = |p: arq_geometry::Point2| camera.to_screen(p.x(), p.y());
         // A point's cross, a placeholder's box: solid.
@@ -660,15 +840,14 @@ impl<S: Sink> Tracer<'_, S> {
             Shape::Ellipse(e) => self.chords(e.flatten().into_iter().map(screen).collect()),
             // And splines, by the codec's own points (ADR 0042).
             Shape::Spline(ref s) => self.chords(s.flatten().iter().map(|&p| screen(p)).collect()),
-            Shape::Triangle(t) => {
-                let pad = PAD_PX;
-                let corners = t.map(screen);
-                let kept = clip_polygon(&corners, -pad, -pad, self.width + pad, self.height + pad);
-                let f = |p: (f64, f64)| (p.0 as f32, p.1 as f32);
-                for i in 1..kept.len().saturating_sub(1) {
-                    self.sink.triangle(f(kept[0]), f(kept[i]), f(kept[i + 1]));
+            Shape::Triangle(t) => self.triangle(t.map(screen)),
+            Shape::Fill(ref area) => {
+                for &t in &area.filled(ARC_TOLERANCE_PX / camera.scale()).triangles {
+                    self.triangle(t.map(screen));
                 }
             }
+            // Never drawn; and drawn by `hatches`.
+            Shape::Edge(_) | Shape::Pattern(_) => {}
         }
     }
 
@@ -1120,3 +1299,7 @@ pub(crate) mod tests;
 #[cfg(test)]
 #[path = "transparency_tests.rs"]
 pub(crate) mod transparency_tests;
+
+#[cfg(test)]
+#[path = "hatch_tests.rs"]
+pub(crate) mod hatch_tests;

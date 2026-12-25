@@ -1,0 +1,254 @@
+//! Hatches on the CPU (ADR 0070 D3): what is filled, in which order, and
+//! what is too fine to be told apart. The scenes are shared with the GPU's
+//! tests, which must draw the same.
+
+use std::f64::consts::FRAC_PI_2;
+use std::sync::Arc;
+
+use arq_core::{Color, DrawItem, LineStyle, Lineweight, Shape, Transparency};
+use arq_geometry::{HatchArea, HatchPattern, Islands, Line, PatternLine, Point2};
+
+use super::transparency_tests::{DARK, WIDE, blended, camera, near, pixel};
+use super::*;
+use crate::scene::Scene;
+
+const RED: [u8; 3] = [255, 0, 0];
+const WHITE: [u8; 3] = [255, 255, 255];
+
+fn p(x: f64, y: f64) -> Point2 {
+    Point2::new(x, y).unwrap()
+}
+
+/// The rectangle from (x0, y0) to (x1, y1), with a square hole of `hole`
+/// around the origin if it is not 0.
+fn area(x0: f64, y0: f64, x1: f64, y1: f64, hole: f64) -> HatchArea {
+    let ring = |x0, y0, x1, y1| {
+        [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+            .map(|(x, y)| (p(x, y), 0.0))
+            .to_vec()
+    };
+    let mut loops = vec![ring(x0, y0, x1, y1)];
+    if hole > 0.0 {
+        loops.push(ring(-hole, -hole, hole, hole));
+    }
+    HatchArea::new(loops, Islands::Normal).unwrap()
+}
+
+fn solid(area: HatchArea) -> Shape {
+    Shape::Fill(Arc::new(area))
+}
+
+/// `area` with lines `apart` from one another, at each of `angles`, through
+/// the middle of a pixel; dashed if `dashes` is not empty.
+fn lined(area: HatchArea, apart: f64, angles: &[f64], dashes: &[f64]) -> Shape {
+    let lines = angles
+        .iter()
+        .map(|&a| PatternLine::new(a, p(0.5, 0.5), 0.0, apart, dashes.to_vec()).unwrap())
+        .collect();
+    Shape::Pattern(Arc::new(HatchPattern { area, lines }))
+}
+
+/// `shape` in ACI `color`, `glass` % transparent and `mm` wide.
+fn item(shape: Shape, color: u8, glass: u8, mm: Lineweight) -> DrawItem {
+    DrawItem {
+        shape,
+        color: Color::Index(color),
+        linetype: Some(Arc::new(LineStyle {
+            name: "Continuous".into(),
+            scale: 1.0,
+            lineweight: mm,
+            transparency: Transparency::from_percent(glass),
+        })),
+        run: None,
+    }
+}
+
+fn plain(shape: Shape, color: u8) -> DrawItem {
+    item(shape, color, 0, Lineweight::Default)
+}
+
+fn line(a: (f64, f64), b: (f64, f64)) -> Shape {
+    Shape::Line(Line::new(p(a.0, a.1), p(b.0, b.1)).unwrap())
+}
+
+/// A red line on column 60 and row 50, and over them, but drawn under, a
+/// white solid from column 20 to 79 with a hole from 40 to 59.
+pub(crate) fn solid_under_lines() -> Scene {
+    Scene::from_items(vec![
+        plain(line((10.5, 40.0), (10.5, -40.0)), 1),
+        plain(line((-40.0, -0.5), (40.0, -0.5)), 1),
+        plain(solid(area(-30.0, -30.0, 30.0, 30.0, 10.0)), 7),
+        // Its side is there to be picked, never seen.
+        plain(
+            Shape::Edge(Line::new(p(-45.0, 0.0), p(-45.0, 40.0)).unwrap().into()),
+            7,
+        ),
+    ])
+}
+
+/// White lines on every tenth row, 9 to 89, from column 20 to 79, under a
+/// red line down column 60.
+pub(crate) fn lines_under_a_line() -> Scene {
+    Scene::from_items(vec![
+        plain(line((10.5, 48.0), (10.5, -48.0)), 1),
+        plain(
+            lined(area(-30.0, -45.0, 30.0, 45.0, 0.0), 10.0, &[0.0], &[]),
+            7,
+        ),
+    ])
+}
+
+/// White lines half a pixel apart, all one tone, and over them, from the
+/// same hatch, dots ten pixels apart; and a red line down column 60.
+pub(crate) fn too_fine() -> Scene {
+    let place = area(-30.0, -30.0, 30.0, 30.0, 0.0);
+    let dots = PatternLine::new(0.0, p(0.5, 0.5), 0.0, 10.0, vec![0.0, -10.0]).unwrap();
+    let close = PatternLine::new(0.0, p(0.0, 0.0), 0.0, 10.0, vec![]).unwrap();
+    let grey = lined(place.clone(), 2.0, &[0.0], &[]);
+    let mixed = Shape::Pattern(Arc::new(HatchPattern {
+        area: area(-30.0, 32.0, 30.0, 45.0, 0.0),
+        lines: vec![dots, close],
+    }));
+    Scene::from_items(vec![
+        plain(line((10.5, 48.0), (10.5, -40.0)), 1),
+        plain(grey, 7),
+        plain(mixed, 7),
+    ])
+}
+
+/// At 50 %: a solid from column 10 to 39, a grid from 50 to 89, whose lines
+/// cross, and a tone over the solid's lower half.
+pub(crate) fn glass() -> Scene {
+    let half = |shape, color| item(shape, color, 50, Lineweight::Default);
+    let grid = lined(
+        area(0.0, -40.0, 40.0, 40.0, 0.0),
+        10.0,
+        &[0.0, FRAC_PI_2],
+        &[],
+    );
+    Scene::from_items(vec![
+        half(solid(area(-40.0, -40.0, -10.0, 40.0, 0.0)), 7),
+        half(grid, 7),
+        half(
+            lined(area(-40.0, -40.0, -10.0, 0.0, 0.0), 0.5, &[0.0], &[]),
+            1,
+        ),
+    ])
+}
+
+/// Dashes 20 long and 8 pixels wide, 20 apart.
+pub(crate) fn wide_dashes() -> Scene {
+    Scene::from_items(vec![item(
+        lined(
+            area(-40.0, -40.0, 40.0, 40.0, 0.0),
+            20.0,
+            &[0.0],
+            &[20.0, -20.0],
+        ),
+        7,
+        0,
+        Lineweight::Hundredths(211),
+    )])
+}
+
+/// A solid a hundredth of a pixel wide on row 50, just past the middle of
+/// its pixels.
+pub(crate) fn sliver() -> Scene {
+    Scene::from_items(vec![plain(solid(area(-30.0, -0.49, 30.0, -0.48, 0.0)), 7)])
+}
+
+fn background(img: &Image, x: u32, y: u32) -> bool {
+    pixel(img, x, y) == DARK.background
+}
+
+#[test]
+fn a_solid_is_filled_under_every_line() {
+    let img = render(&solid_under_lines(), &camera(), DARK);
+    assert_eq!(pixel(&img, 25, 25), WHITE);
+    assert_eq!(pixel(&img, 75, 75), WHITE);
+    assert!(background(&img, 45, 45), "its hole");
+    assert!(background(&img, 15, 25), "beyond it");
+    assert_eq!(pixel(&img, 60, 25), RED, "a line drawn before it");
+    assert_eq!(pixel(&img, 25, 50), RED);
+    // The edge of column 5 is not drawn.
+    assert!((0..50).all(|y| (3..8).all(|x| background(&img, x, y))));
+}
+
+#[test]
+fn a_solid_narrower_than_a_pixel_still_shows() {
+    let img = render(&sliver(), &camera(), DARK);
+    let white = WHITE.map(f64::from);
+    assert!((22..78).all(|x| near(pixel(&img, x, 50), white, 9.0)));
+    assert!((22..78).all(|x| background(&img, x, 47) && background(&img, x, 53)));
+}
+
+#[test]
+fn a_pattern_is_drawn_under_the_other_objects() {
+    let img = render(&lines_under_a_line(), &camera(), DARK);
+    let rows: Vec<_> = (0..100).filter(|&y| !background(&img, 30, y)).collect();
+    assert_eq!(rows, [9, 19, 29, 39, 49, 59, 69, 79, 89]);
+    assert!(rows.iter().all(|&y| pixel(&img, 30, y) == WHITE));
+    assert!(rows.iter().all(|&y| pixel(&img, 60, y) == RED));
+    assert!(background(&img, 15, 49) && background(&img, 85, 49));
+}
+
+#[test]
+fn a_pattern_too_fine_is_an_even_tone() {
+    let mut camera = camera();
+    let lit = |img: &Image, y| (22..58).filter(|&x| pixel(img, x, y) == WHITE).count();
+    // Two pixels apart: near half the way from the background to white.
+    let img = render(&too_fine(), &camera, DARK);
+    let tone = pixel(&img, 25, 25);
+    assert!((22..78).all(|y| (22..58).all(|x| pixel(&img, x, y) == tone)));
+    let half = blended(DARK.background, WHITE, 0.42, 1);
+    assert!(near(tone, half, 3.0), "{tone:?} {half:?}");
+    assert_eq!(pixel(&img, 60, 40), RED);
+    // Closer, the lines themselves: six rows apart, and nothing between.
+    camera.zoom_at(50.0, 50.0, 3.0);
+    let img = render(&too_fine(), &camera, DARK);
+    let rows: Vec<_> = (0..100).filter(|&y| lit(&img, y) == 36).collect();
+    assert_eq!((rows[0], rows.len()), (0, 17));
+    assert!(rows.windows(2).all(|w| w[1] - w[0] == 6));
+    assert!(background(&img, 30, rows[0] + 2));
+}
+
+#[test]
+fn translucent_hatches_blend_once() {
+    let img = render(&glass(), &camera(), DARK);
+    let half = blended(DARK.background, WHITE, 0.5, 1);
+    // The solid, inside and on its outline, drawn twice.
+    for (x, y) in [(20, 20), (10, 20), (39, 20), (20, 10)] {
+        assert!(near(pixel(&img, x, y), half, 1.0), "({x}, {y})");
+    }
+    // The grid's lines, and where they cross.
+    for (x, y) in [(55, 49), (60, 45), (60, 49), (70, 29)] {
+        assert!(near(pixel(&img, x, y), half, 1.0), "({x}, {y})");
+    }
+    assert!(background(&img, 65, 45));
+    // The red tone over the solid: half red over what the solid left.
+    let over = blended(half.map(|c| c.round() as u8), RED, 0.5, 1);
+    assert!(near(pixel(&img, 20, 70), over, 2.0));
+    // Transparency not shown: opaque, tones as dark as they are.
+    let off = Style {
+        transparency: false,
+        ..DARK
+    };
+    let img = render(&glass(), &camera(), off);
+    assert_eq!(pixel(&img, 20, 20), WHITE);
+    assert_eq!(pixel(&img, 20, 70), RED);
+}
+
+#[test]
+fn a_patterns_strokes_are_as_wide_as_their_lineweight() {
+    let count = |img: &Image, x: u32| {
+        let rows = (0..100).filter(|&y| pixel(img, x, y) == WHITE);
+        rows.count()
+    };
+    let img = render(&wide_dashes(), &camera(), WIDE);
+    // From column 50 a dash to 70, then a gap to 90: rows 9, 29, … 89, but
+    // the first is out of the area at its sides.
+    assert_eq!(count(&img, 60), 4 * 8);
+    assert_eq!(count(&img, 80), 0);
+    let img = render(&wide_dashes(), &camera(), DARK);
+    assert_eq!(count(&img, 60), 4);
+}

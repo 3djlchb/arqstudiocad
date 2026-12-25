@@ -261,6 +261,47 @@ takes it back:
   repeated, as the opposite sides of the tile, is there once. A curve becomes
   8, 16 or 32 lines for a whole circle. 2000 families at most.
 
+## As built: delivery 3
+
+3a (2026-12-24), patterns and solid fills:
+
+- **What a hatch draws** is its fill, not its boundary, as in AutoCAD. The
+  boundary is still there: it is picked, snapped to, highlighted, and TRIM
+  and EXTEND cut against it.
+- **`Shape`** gains three: `Fill` and `Pattern`, the area with its islands
+  (and the families of lines), and `Edge`, a piece of the boundary, which no
+  renderer draws. A solid's triangles are made once and kept.
+- **Order:** the fills; the solids' outlines, a pixel wide, so that a narrow
+  one never vanishes; the tones; the patterns' strokes; everything else.
+- **Too fine,** decided for each half a doubling of the zoom, the same on the
+  CPU and the GPU: a pattern keeps its strokes while they ink two fifths of
+  the area at most and are one in twenty pixels at most. Past it, the
+  families that ink most give way first to a tone as dark as they were, and
+  those that ink alike go together: a grid is never seen as lines one way.
+  Tried on ARES's sample drawings.
+- **On the GPU** the patterns are apart from the drawing: the view and half
+  of it on each side, made again past it or at another level of zoom.
+- **Lineweights** are those of the hatch; its linetype is not used.
+- **Picking:** any other object under the cursor goes before a hatch, even
+  one drawn under it.
+- **In blocks,** a pattern goes with its reference, also with different
+  scales in X and Y, which the codec's own rule gets wrong.
+- **Still by their boundary:** gradients (3b), a hatch whose file keeps no
+  lines, MPOLYGON, and every hatch in a 3D view.
+- **Measured** on the development machine: 100,000 objects without hatches,
+  the same as before (0.96 to 1.04 on the CPU and the GPU). 900 hatches side
+  by side: 1.7 ms a frame from far, 3.0 ms with their strokes on the CPU,
+  0.75 ms on the GPU, and some 11 ms when the patterns are made again. Real
+  drawings on the CPU, 0.95 to 1.25 of what they took without their hatches.
+- **On the reference machine**
+  ([report](../../testing/reference-machine/2026-12-24/hatches.txt)), without
+  hatches the GPU takes the same, and the CPU 1.01 to 1.05, within the
+  spread. 900 hatches: the GPU keeps its 60 frames a second, with two frames'
+  time when the patterns are made again; the CPU takes 20 ms a frame with
+  their strokes.
+- **Not checked yet:** the same drawing side by side with AutoCAD or
+  ProgeCAD.
+
 1. **The patterns and the generator:** the `.pat` reader and writer, the
    bundled file, the generator in `arq-geometry`.
 2. **The manager** and its dialog to make patterns (D2), from the approved
