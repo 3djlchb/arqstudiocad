@@ -117,6 +117,7 @@ fn changing_a_style_makes_its_tables_again_and_no_others() {
             style: Some("Other".into()),
             row_kinds: None,
             texts: Vec::new(),
+            extras: Default::default(),
         })
         .unwrap();
     let sizes = TableEdit::Sizes {

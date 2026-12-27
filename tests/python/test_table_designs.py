@@ -75,7 +75,7 @@ def opened(table: Sheet, qtbot: QtBot) -> DesignPanel:
 
 
 def card(panel: DesignPanel, name: str) -> DesignCard:
-    return next(card for row in panel.rows for card in row if card.name == name)
+    return next(card for row in panel.gallery.rows for card in row if card.name == name)
 
 
 def style(table: Sheet) -> str | None:
@@ -131,16 +131,16 @@ def test_a_design_is_given_colored_and_taken_out_in_one_step_each(table: Sheet) 
 
 def test_the_gallery_has_every_design_and_the_tables_chosen(table: Sheet, qtbot: QtBot) -> None:
     panel = opened(table, qtbot)
-    assert [len(row) for row in panel.rows] == [1] + [COLUMNS] * 8
-    assert [c.name for row in panel.rows for c in row if c.isChecked()] == ["Standard"]
+    assert [len(row) for row in panel.gallery.rows] == [1] + [COLUMNS] * 8
+    assert [c.name for row in panel.gallery.rows for c in row if c.isChecked()] == ["Standard"]
     assert not panel.remove_button.isEnabled()
     panel.close()
     table.tools.set_design(ORANGE, design_name(ORANGE))
     panel.popup(QPoint(0, 0))
-    assert [c.name for row in panel.rows for c in row if c.isChecked()] == ["Dark 2 orange"]
-    qtbot.waitUntil(lambda: panel._list.verticalScrollBar().value() > 0)
-    panel.rows[-1][0].setFocus()
-    QTest.keyClick(panel, Qt.Key.Key_Down)
+    assert [c.name for row in panel.gallery.rows for c in row if c.isChecked()] == ["Dark 2 orange"]
+    qtbot.waitUntil(lambda: panel.gallery.verticalScrollBar().value() > 0)
+    panel.gallery.rows[-1][0].setFocus()
+    QTest.keyClick(panel.gallery.rows[-1][0], Qt.Key.Key_Down)
     assert panel.focusWidget() is panel.remove_button
     panel.remove_button.click()
     assert style(table) == "Standard"
@@ -150,7 +150,7 @@ def test_the_gallery_has_every_design_and_the_tables_chosen(table: Sheet, qtbot:
     table.edit(lambda d: d.set_table_style(table.table, "Mine"))
     table.tools.set_design(ORANGE, design_name(ORANGE))
     panel.popup(QPoint(0, 0))
-    assert panel.rows[0][0].name == "Mine"
+    assert panel.gallery.rows[0][0].name == "Mine"
 
 
 def test_the_table_shows_the_one_pointed_at(
@@ -227,7 +227,7 @@ def test_a_click_gives_the_one_pointed_at_in_one_step(
 
 
 def test_the_arrows_go_over_the_cards(table: Sheet, gallery: DesignPanel) -> None:
-    rows = gallery.rows
+    rows = gallery.gallery.rows
     rows[0][0].setFocus()
 
     def press(key: Qt.Key) -> QWidget | None:
@@ -240,7 +240,7 @@ def test_the_arrows_go_over_the_cards(table: Sheet, gallery: DesignPanel) -> Non
     assert press(Qt.Key.Key_Up) is rows[1][1]
     assert press(Qt.Key.Key_Up) is rows[0][0], "the last of a shorter row"
     assert press(Qt.Key.Key_Up) is rows[0][0]
-    bar = gallery._list.verticalScrollBar()
+    bar = gallery.gallery.verticalScrollBar()
     rows[1][3].setFocus()
     for row in rows[2:]:
         assert press(Qt.Key.Key_Down) is row[3]
@@ -271,13 +271,14 @@ def test_the_users_designs_are_kept_for_every_drawing(
     assert tools.kept_designs() == kept, "once"
     tools.set_design(None)
     panel = opened(table, qtbot)
-    assert [c.name for c in panel.rows[0]] == ["My design 1"]
-    panel.rows[0][0].click()
+    assert [c.name for c in panel.gallery.rows[0]] == ["My design 1"]
+    assert panel.gallery.rows[0][0]._own and not panel.gallery.rows[1][0]._own
+    panel.gallery.rows[0][0].click()
     assert style(table) == "My design 1"
     panel.popup(QPoint(0, 0))
-    panel.rows[0][0].forgotten.emit()
+    panel.gallery.rows[0][0].forgotten.emit()
     assert tools.kept_designs() == []
-    assert panel.rows[0][0].name == "Standard"
+    assert panel.gallery.rows[0][0].name == "Standard"
 
 
 def test_the_parts_are_shown_and_hidden(table: Sheet, qtbot: QtBot) -> None:

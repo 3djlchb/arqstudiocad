@@ -13,7 +13,9 @@ use crate::cell_text::{Emphasis, NumberFormat, number_format, put_text, spoken, 
 use crate::document::Document;
 use crate::entity::{Color, EntityId};
 use crate::error::{DocumentError, DocumentResult};
-use crate::table_block::{TableHold, fit_rows, flows_up, look, row_needs, shows_block, undrawable};
+use crate::table_block::{
+    Look, TableHold, fit_rows, flows_up, look, looks, row_needs, shows_block, undrawable,
+};
 use crate::table_dress::{Formats, dress_cell};
 use crate::table_edit::put_rows;
 use crate::table_flow::{Flow, Over};
@@ -23,8 +25,10 @@ use crate::table_formulas::{
 };
 use crate::table_lists::{is_list, take_list};
 use crate::table_made::MOST_CELLS;
+use crate::table_rules::Rules;
 use crate::table_scale::{row_style_id, style_of};
 use crate::table_serials::{number_as, numbered};
+use crate::table_totals::Along;
 use crate::tables::Frame;
 use crate::text_list::{clean, hang};
 use crate::translate::{color_from_codec, handle, plain_paragraphs};
@@ -172,8 +176,15 @@ pub(crate) fn write_cell(cell: &mut TableCell, text: &str) {
     let text = if formula_of(cell).is_some() {
         WRONG.to_owned()
     } else {
-        clean(text).into_owned()
+        text.to_owned()
     };
+    say(cell, &text);
+}
+
+/// Makes `cell`, with no formula, say `text`, which is none either: whatever
+/// it begins with, it is not read.
+pub(crate) fn say(cell: &mut TableCell, text: &str) {
+    let text = clean(text);
     if text.is_empty()
         && cell
             .contents
@@ -320,19 +331,49 @@ impl Document {
     pub fn table_cell(&self, id: EntityId, row: usize, column: usize) -> DocumentResult<CellText> {
         let table = self.table_of_cells(id)?;
         let (row, column) = first_of(table, row, column)?;
+        let look = look(self.cad(), table, row, column);
+        let tied = self.tied_cell(id, row, column).is_some();
+        Ok(self.cell_text(table, (row, column), &look, tied))
+    }
+
+    /// What every cell of table `id` says, row by row, as
+    /// [`table_cell`](Self::table_cell) but for those merged with others,
+    /// which speak for themselves.
+    pub fn table_texts(&self, id: EntityId) -> DocumentResult<Vec<Vec<CellText>>> {
+        let table = self.table_of_cells(id)?;
+        let look = looks(self.cad(), table);
+        let text = |row: usize, column: usize| {
+            let tied = self.tied_cell(id, row, column).is_some();
+            self.cell_text(table, (row, column), &look(row, column), tied)
+        };
+        let columns = table.columns.len();
+        let rows = 0..table.rows.len();
+        Ok(rows
+            .map(|row| (0..columns).map(|column| text(row, column)).collect())
+            .collect())
+    }
+
+    /// What the cell of `table` at a row and a column says, with its `look`;
+    /// `tied`, whether it comes from the blocks.
+    fn cell_text(
+        &self,
+        table: &Table,
+        (row, column): (usize, usize),
+        look: &Look,
+        tied: bool,
+    ) -> CellText {
         let cell = &table.rows[row].cells[column];
         let size = (table.rows.len(), table.columns.len());
         let own = lifted_cell(self.cad(), cell, size);
         let cell = own.as_ref().unwrap_or(cell);
-        let look = look(self.cad(), table, row, column);
-        let hold = if self.tied_cell(id, row, column).is_some() {
+        let hold = if tied {
             Some(CellHold::Tied)
         } else {
             cell_hold(cell)
         };
         let value = cell.text_value();
         let said = spoken(value);
-        Ok(CellText {
+        CellText {
             text: typed(cell).unwrap_or_else(|| value.to_owned()),
             shown: said
                 .as_ref()
@@ -350,7 +391,7 @@ impl Document {
                 .unwrap_or(5),
             flow: Flow::of(cell),
             turn: look.quarters().unwrap_or_default(),
-        })
+        }
     }
 
     /// Writes `texts`, each with its row and column, in the cells of table
@@ -373,7 +414,10 @@ impl Document {
         }
         let mut table = lifted(self.cad(), self.table_of_cells(id)?).into_owned();
         let mut laid = self.laid_now(id);
-        let mut free = self.free_rows(&table, laid.as_ref());
+        let mut along = Along {
+            free: self.free_rows(&table, laid.as_ref()),
+            rules: Rules::of(self.cad(), handle(id)),
+        };
         if add_row {
             if (table.rows.len() + 1).saturating_mul(table.columns.len()) > MOST_CELLS {
                 return Err(refused(format!("a table has at most {MOST_CELLS} cells")));
@@ -384,7 +428,8 @@ impl Document {
             let numbers = numbered(&table, like);
             put_rows(&mut table, last + 1, 1, like);
             number_as(&mut table, last + 1, 1, &numbers);
-            free.push(like.is_none_or(|row| free[row]));
+            let snug = like.is_none_or(|row| along.free[row]);
+            along.put(last + 1, 1, snug, true);
             if let Some(laid) = &mut laid {
                 laid.rows.push(String::new());
             }
@@ -424,7 +469,8 @@ impl Document {
         }
         calculate(self, &mut table)?;
         hang(self.cad(), self.table_of_cells(id).ok(), &mut table);
-        self.settle_rows(&mut table, laid.as_ref(), &free);
+        self.settle_rows(&mut table, laid.as_ref(), &along.free);
+        self.put_rules(handle(id), &along.rules);
         self.put_table(id, table, laid.as_ref().filter(|_| add_row))?;
         Ok(true)
     }

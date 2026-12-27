@@ -2,7 +2,8 @@
 //! in as many lines as it needs, in one, smaller, or its letters one under
 //! another; and texts centered over the empty cells after theirs. AutoCAD has
 //! none of it but the first: a cell keeps ours as custom data, which AutoCAD
-//! keeps with it, and the table's block shows the text set so.
+//! keeps with it, and the table a copy ([`crate::table_beside`]), and the
+//! table's block shows the text set so.
 
 use std::borrow::Cow;
 

@@ -4,7 +4,7 @@
 //! see `THIRD_PARTY.md`), and the marks of lists it lacks (`marks.lff`). The
 //! drawing's own fonts (SHX, TrueType) and MTEXT formatting in part of a text
 //! are phase 04: every text is drawn in this font, and MTEXT shows its plain
-//! lines, bold, italic or underlined when all of it is, with its tabs and
+//! lines, bold, italic, underlined or struck through when all of it is, with its tabs and
 //! hanging indents (ADR 0069 D5).
 //!
 //! No codec type appears here: `translate.rs` reads the entity into a
@@ -27,6 +27,8 @@ const LINE_SPACING: f64 = 5.0 / 3.0;
 
 /// How far under the baseline an underline goes.
 const UNDER: f64 = -1.8;
+/// How far over it one that strikes a text through goes: half a capital.
+const THROUGH: f64 = CAP / 2.0;
 /// How far apart the strokes of a thick letter are, each way.
 const THICK: f64 = 0.35;
 
@@ -78,6 +80,8 @@ pub(crate) struct TextFrame {
     pub(crate) bold: bool,
     /// A line goes under each of its lines.
     pub(crate) underline: bool,
+    /// One goes through them.
+    pub(crate) strike: bool,
     /// Each line but the last of its paragraph is as wide as `wrap`, its
     /// spaces wider.
     pub(crate) justified: bool,
@@ -599,9 +603,12 @@ pub(crate) fn layout(frame: &TextFrame) -> Option<Layout> {
     if frame.bold {
         lines.iter_mut().for_each(|l| thicken(&mut l.strokes));
     }
-    if frame.underline {
+    for (_, y) in [(frame.underline, UNDER), (frame.strike, THROUGH)]
+        .into_iter()
+        .filter(|(is, _)| *is)
+    {
         for line in lines.iter_mut().filter(|l| l.width > l.from) {
-            line.strokes.push(((line.from, UNDER), (line.width, UNDER)));
+            line.strokes.push(((line.from, y), (line.width, y)));
         }
     }
     let mut scale_y = height / CAP;
@@ -751,7 +758,8 @@ pub(crate) fn mtext_paragraphs(value: &str) -> (Vec<String>, Vec<Indents>) {
                         }
                     }
                 }
-                // Toggles: underline, overline, strike-through.
+                // Toggles: underline, overline, strike-through. Those of a
+                // whole text are its emphasis.
                 Some(_) | None => {}
             },
             '\n' => lines.push(String::new()),
