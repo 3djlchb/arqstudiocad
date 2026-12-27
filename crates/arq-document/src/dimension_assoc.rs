@@ -4,12 +4,17 @@
 //! An `AcDbDimAssoc` names, for each of a dimension's measured points, an
 //! object snap on an object, as AutoCAD's samples write it:
 //! - the snap: endpoint (1), midpoint (2), center (3), intersection (6)
-//!   with its second object, start point (13);
+//!   with its second object, nearest (10), start point (13);
 //! - the object, and on a lightweight polyline the segment (its GS
 //!   marker: segment `k` runs from vertex `k - 1` to vertex `k`);
 //! - a place along it (`osnap_distance`): 0 at a line's or a segment's
 //!   start and 1 at its end, an angle on an arc or a circle, the place on
 //!   the first object for an intersection.
+//!
+//! ProgeCAD goes by the snap alone: an arc's end is an endpoint, whatever
+//! its angle, and its start a start point. Ours wrote both as start points
+//! until 2026-12-27; those are still read by their angle, and written right
+//! once they follow their arc.
 //!
 //! The evaluator finds each point on the object as it is now. When it
 //! moved because the object did, the dimension follows it, its block made
@@ -24,10 +29,12 @@
 //! center, the second slot (delivery 5b); angular dimensions (delivery
 //! 6b) by the slots of ObjectARX's `dbdimassoc.h`: by two lines, the first
 //! line's start and end, then the second's; by three points, the first and
-//! second points, then the vertex. Anything else is kept as read, its
-//! dimension as stored.
+//! second points, then the vertex. An angle by a circle keeps the points
+//! picked on it by their angles, as ProgeCAD's (nearest, on a whole circle
+//! only). Anything else is kept as read, its dimension as stored.
 
 use std::collections::BTreeSet;
+use std::f64::consts::TAU;
 
 use acadrust::entities::Dimension;
 use acadrust::objects::{AssocDimensionAssociation, AssocDimensionReference};
@@ -43,6 +50,7 @@ const ENDPOINT: u8 = 1;
 const MIDPOINT: u8 = 2;
 const CENTER: u8 = 3;
 const INTERSECTION: u8 = 6;
+const NEAREST: u8 = 10;
 const START: u8 = 13;
 
 /// How close a point is to where its reference puts it to be the same.
@@ -125,6 +133,15 @@ impl Evaluator for DimensionFollows {
                 .iter()
                 .chain(&reference.intersection_objects)
                 .any(|h| touched.contains(h));
+            if edited
+                && objects_edited
+                && let Some(along) = at.and_then(|at| round_circle(cad, reference, at))
+            {
+                // Turned or mirrored with its circle: still on it, at
+                // another angle.
+                reference.osnap_distance = along;
+                continue;
+            }
             let (Some(found), Some(at)) = (place(cad, reference, *at), *at) else {
                 association.references[slot].clear();
                 continue;
@@ -138,6 +155,7 @@ impl Evaluator for DimensionFollows {
                 continue;
             }
             reference.osnap_distance = found.along;
+            reference.osnap_type = found.snap;
             moved[slot] = Some(found.point);
         }
         let original = association_of(cad, link.association);
@@ -309,11 +327,18 @@ fn supported(cad: &CadDocument, reference: &AssocDimensionReference) -> bool {
     } else {
         reference.intersection_objects.is_empty()
     };
+    // The nearest point is a whole circle's: how it is kept on the others
+    // is not known from a sample.
+    let snapped = match reference.osnap_type {
+        ENDPOINT | MIDPOINT | CENTER | INTERSECTION | START => true,
+        NEAREST => matches!(
+            reference.xrefs.first().and_then(|h| cad.get_entity(*h)),
+            Some(EntityType::Circle(_))
+        ),
+        _ => false,
+    };
     reference.class_name == "AcDbOsnapPointRef"
-        && matches!(
-            reference.osnap_type,
-            ENDPOINT | MIDPOINT | CENTER | INTERSECTION | START
-        )
+        && snapped
         && reference.xrefs.len() == 1
         && known(&reference.xrefs[0])
         && crossing
@@ -325,6 +350,8 @@ fn supported(cad: &CadDocument, reference: &AssocDimensionReference) -> bool {
 struct Found {
     point: Point2,
     along: f64,
+    /// The snap that names it.
+    snap: u8,
 }
 
 /// One curve of an object, as a reference names it, and whether it runs
@@ -388,8 +415,29 @@ fn point_along(curve: &Geometry2, reversed: bool, t: f64) -> Option<Point2> {
 
 /// An angle's distance to another, round the circle.
 fn turn_between(a: f64, b: f64) -> f64 {
-    let d = (a - b).rem_euclid(std::f64::consts::TAU);
-    d.min(std::f64::consts::TAU - d)
+    let d = (a - b).rem_euclid(TAU);
+    d.min(TAU - d)
+}
+
+/// The angle of `point` round the circle `reference` keeps it on by one
+/// (nearest); `None` when it is not on that circle now.
+fn round_circle(
+    cad: &CadDocument,
+    reference: &AssocDimensionReference,
+    point: Point2,
+) -> Option<f64> {
+    if reference.osnap_type != NEAREST {
+        return None;
+    }
+    let object = *reference.xrefs.first()?;
+    let (curve, reversed) = curve_of(cad, object, reference.main_gs_marker)?;
+    (matches!(curve, Geometry2::Circle(_)) && on_curve(&curve, point))
+        .then(|| along_of(cad, object, &curve, reversed, point).rem_euclid(TAU))
+}
+
+/// Whether `point` is on `curve`.
+fn on_curve(curve: &Geometry2, point: Point2) -> bool {
+    curve.distance_to(point) <= 1e-9 * (1.0 + point.x().abs().max(point.y().abs()))
 }
 
 /// Where `reference` puts its point now; `None` when its object no longer
@@ -404,32 +452,37 @@ fn place(
     let (curve, reversed) = curve_of(cad, object, reference.main_gs_marker)?;
     let along = reference.osnap_distance;
     let whole_arc = matches!(cad.get_entity(object), Some(EntityType::Arc(_)));
-    let found = |point| Some(Found { point, along });
+    let snap = reference.osnap_type;
+    let found = |point| Some(Found { point, along, snap });
     match (reference.osnap_type, &curve) {
         (CENTER, Geometry2::Arc(a)) => found(a.center()),
         (CENTER, Geometry2::Circle(c)) => found(c.center()),
+        (NEAREST, Geometry2::Circle(c)) => found(c.point_at_angle(along)),
         (MIDPOINT, Geometry2::Line(l)) => found(l.midpoint()),
         (MIDPOINT, Geometry2::Arc(a)) => found(a.midpoint()),
         // An arc's ends are kept by their angle: the nearer end to it.
         (ENDPOINT | START, Geometry2::Arc(a)) if whole_arc => {
-            // The end it was written at, else the nearer; the end when
-            // both are as near (it grew or shrank from it).
+            // The end it was written at, else the one it names, or the
+            // nearer to a start point, which may be an end written by us;
+            // the end when both are as near (it grew or shrank from it).
             let start = turn_between(along, a.start_angle());
             let end = turn_between(along, a.end_angle());
             let exact = 1e-12;
-            if start <= exact || (end > exact && start < end) {
+            if start <= exact || (snap == START && end > exact && start < end) {
                 Some(Found {
                     point: a.start_point(),
                     along: a.start_angle(),
+                    snap: START,
                 })
             } else {
                 let mut angle = a.end_angle();
                 if angle < a.start_angle() {
-                    angle += std::f64::consts::TAU;
+                    angle += TAU;
                 }
                 Some(Found {
                     point: a.end_point(),
                     along: angle,
+                    snap: ENDPOINT,
                 })
             }
         }
@@ -464,7 +517,8 @@ fn place(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DimensionAnchor {
     /// The snap: endpoint, midpoint, center or intersection (apparent
-    /// intersection counted as one, as in the plan they are the same).
+    /// intersection counted as one, as in the plan they are the same), or
+    /// nearest for a point of the circle `entity` names.
     pub snap: arq_geometry::snap::SnapKind,
     /// The object it is on, when known; otherwise the drawing's objects
     /// through the point are looked at.
@@ -522,7 +576,7 @@ fn along_of(
         Geometry2::Circle(c) => (point.y() - c.center().y()).atan2(point.x() - c.center().x()),
         Geometry2::Arc(a) => {
             let angle = (point.y() - a.center().y()).atan2(point.x() - a.center().x());
-            let turned = (angle - a.start_angle()).rem_euclid(std::f64::consts::TAU);
+            let turned = (angle - a.start_angle()).rem_euclid(TAU);
             if whole_arc {
                 a.start_angle() + turned
             } else {
@@ -531,6 +585,31 @@ fn along_of(
             }
         }
         _ => 0.0,
+    }
+}
+
+/// A reference to `object`, its segment `marker`, by the snap `kind` at
+/// `along`; an intersection with the `other` object and its segment.
+fn snapped_on(
+    object: Handle,
+    marker: i32,
+    kind: u8,
+    along: f64,
+    other: Option<(Handle, i32)>,
+) -> AssocDimensionReference {
+    AssocDimensionReference {
+        class_name: "AcDbOsnapPointRef".into(),
+        osnap_type: kind,
+        xrefs: vec![object],
+        main_subent_type: 2,
+        main_gs_marker: marker,
+        osnap_distance: along,
+        // Unset, as AutoCAD writes it.
+        osnap_point: Vector3::new(0.0, 0.0, 2e50),
+        intersection_objects: other.map(|(h, _)| h).into_iter().collect(),
+        intersection_subent_type: if other.is_some() { 2 } else { 0 },
+        intersection_gs_marker: other.map_or(0, |(_, m)| m),
+        ..AssocDimensionReference::default()
     }
 }
 
@@ -543,7 +622,15 @@ fn reference_at(
     anchor: DimensionAnchor,
     point: Point2,
 ) -> Option<AssocDimensionReference> {
-    let snap = snap_number(anchor.snap)?;
+    let snap = match (anchor.snap, anchor.entity) {
+        // A point on the circle an angle measures, by its angle.
+        (arq_geometry::snap::SnapKind::Nearest, Some(circle)) => {
+            let mut near = snapped_on(Handle::new(circle), 0, NEAREST, 0.0, None);
+            near.osnap_distance = round_circle(cad, &near, point)?;
+            return Some(near);
+        }
+        (kind, _) => snap_number(kind)?,
+    };
     let mut handles: Vec<Handle> = cad
         .entities()
         .filter(|e| {
@@ -568,31 +655,11 @@ fn reference_at(
         .flat_map(|h| {
             curves(cad, *h)
                 .into_iter()
-                .filter(|(_, g, _)| {
-                    snap == CENTER
-                        || g.distance_to(point)
-                            <= 1e-9 * (1.0 + point.x().abs().max(point.y().abs()))
-                })
+                .filter(|(_, g, _)| snap == CENTER || on_curve(g, point))
                 .map(move |(m, g, r)| (*h, m, g, r))
         })
         .collect();
-    let reference =
-        |object: Handle, marker: i32, kind: u8, along: f64, other: Option<(Handle, i32)>| {
-            AssocDimensionReference {
-                class_name: "AcDbOsnapPointRef".into(),
-                osnap_type: kind,
-                xrefs: vec![object],
-                main_subent_type: 2,
-                main_gs_marker: marker,
-                osnap_distance: along,
-                // Unset, as AutoCAD writes it.
-                osnap_point: Vector3::new(0.0, 0.0, 2e50),
-                intersection_objects: other.map(|(h, _)| h).into_iter().collect(),
-                intersection_subent_type: if other.is_some() { 2 } else { 0 },
-                intersection_gs_marker: other.map_or(0, |(_, m)| m),
-                ..AssocDimensionReference::default()
-            }
-        };
+    let reference = snapped_on;
     let holds = |r: &AssocDimensionReference| {
         place(cad, r, Some(point)).is_some_and(|f| same(f.point, point))
     };
@@ -633,7 +700,11 @@ fn reference_at(
                 .collect(),
             _ => Vec::new(),
         };
-        if let Some(found) = candidates.into_iter().find(|r| holds(r)) {
+        if let Some(mut found) = candidates.into_iter().find(|r| holds(r)) {
+            // Which of an arc's ends it is, its angle says.
+            if let Some(there) = place(cad, &found, Some(point)) {
+                found.osnap_type = there.snap;
+            }
             return Some(found);
         }
     }

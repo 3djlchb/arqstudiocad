@@ -76,8 +76,13 @@ Settled while delivery 2 was made (2026-12-23):
   row in tables of the form R2010 brought, cell by cell in earlier ones.
 - **Turned tables:** no sample holds one, so it is not known whether other
   programs store the grid level, to be turned by the table's direction, or
-  turned already. Both are read: the table's own size tells which it is.
-  Ours are written level. To be compared in ProgeCAD.
+  turned already. Both are read: the table's own size tells which it is,
+  or the way its rows go when it is as wide as it is high. Ours were written
+  level until ProgeCAD 2026 drew them so (2026-12-27,
+  [measured](../../testing/progecad-tables-hatches.md)): it keeps the block
+  turned and draws it as it is. Now ours are kept turned too. AutoCAD's way
+  is still to be seen. Turning one of 42 rows takes 2.3 ms on the development
+  machine, 1.1 before; opening and saving, the same.
 - **A layer change** takes along the parts of the block that were on the
   table's layer.
 - **In a block,** a table follows each reference. Exploding the reference
@@ -446,7 +451,8 @@ Settled while delivery 4 was made (2026-12-23):
   ways, Wrap Text, Shrink to Fit, Fit Row Height) and Justify.
 - **AutoCAD always wraps a cell's text and has none of the others,** so a cell
   keeps ours as custom data of its own (`ARQSTUDIOCAD_TEXTFLOW`), which is one
-  of AutoCAD's own features, and the table's block shows the text set so. If
+  of AutoCAD's own features, and beside the table (7a), and the table's block
+  shows the text set so. If
   another program makes the block again, it wraps the text until ours makes
   it. Justified texts are an MTEXT code, `\pxqj;`, in the text itself.
 - **In one line** a text goes on over the empty cells beside it, and is cut at
@@ -528,7 +534,8 @@ Settled while delivery 4 was made (2026-12-23):
 - **To be checked in delivery 5:** AutoCAD always wraps a cell's text, and
   has no center across the selection. Whether AutoCAD and ProgeCAD keep
   lists, justified texts and indents in a cell is not known yet; what they
-  do not keep is said before it is used.
+  do not keep is said before it is used. ProgeCAD 2026 keeps lists
+  (2026-12-27).
 - **Group Order** (the maintainer's request, 2026-12-23) sets the order of
   this tab's groups, with the form of Interface Settings' Ribbon Tabs page
   (ADR 0055 D3): a list, Move Up, Move Down and Default Order, and the tab as
@@ -802,11 +809,17 @@ With them come texts in quotes, `&`, comparisons and percentages.
 - **The form was read from Autodesk's own samples** (2026-12-23), which do
   hold formulas: the cell's field is a `_text` one, with an `AcExpr` one
   inside. Ours gives the same text in the 29 cells with a formula of the two
-  samples. That AutoCAD and ProgeCAD work ours out again is to be checked.
+  samples. ProgeCAD 2026 works ours out again (2026-12-27); that AutoCAD does
+  is to be checked.
 - **Where a formula AutoCAD cannot read is kept** is the cell's custom data,
-  beside what it gave, and not the table's extension dictionary: it goes with
-  its cell when rows move. DWG 2010 and DXF 2007, and later, have a place for
-  it. Older files keep only its value.
+  beside what it gave: it goes with its cell when AutoCAD moves its row. But
+  ProgeCAD 2026 drops that data when it saves (2026-12-27), and DWG before
+  2010 and DXF before 2007 have no place for it. So the table's extension
+  dictionary has a copy, `ARQSTUDIOCAD_TABLECELLS`, with the table's rows and
+  columns and what each cell keeps of ours, how its text is set (D5) included.
+  It is used only when no cell keeps any and the table has as many rows and
+  columns as it says; what is left in the cells counts before it. A formula
+  whose cell no longer shows what it gave is not used, as above.
 - **What is no formula** shows `####` and stays written, to be put right.
   `=` alone is a text.
 - **An empty cell or a text** adds nothing to a function, as Excel's. Named

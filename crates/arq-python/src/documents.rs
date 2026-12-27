@@ -21,7 +21,7 @@ use arq_core::{
     CellFormat, CellFunction, CellList, CellLocks, CellOut, CellRule, CellSide, ClashChoice,
     Currencies, DocumentId, EntityId, Fitting, Held, KnownBlock, LayerId, LinetypeComplexContent,
     LinetypeComplexDefinition, LinetypeDefinition, LinetypeRotationMode, MatchSettings, MergeHow,
-    Money, Over, RuleChange, RuleProblem, Subtotals, TableEdit, TableExtras, TableSample,
+    Money, Over, RuleChange, RuleProblem, Space, Subtotals, TableEdit, TableExtras, TableSample,
     TableSpec, TableWindow, TrackCurve, ValueChange,
 };
 use arq_geometry::{Geometry2, Line, SelectionPolygon, Tolerance, selection_polygons};
@@ -42,6 +42,7 @@ use crate::info::{
     CadEntityInfo, CadLayerInfo, CadNumberFormat, CadSolidMeasures, CadTableCell, CadTableGrid,
     CadTableSheet, CadValueList,
 };
+use crate::layouts::{CadLayout, CadLayoutViewport};
 use crate::table_styles;
 use crate::text_styles::CadTextStyle;
 use crate::units::CadUnits;
@@ -1351,6 +1352,34 @@ impl CadDocument {
     #[getter]
     fn current_viewport(&self) -> PyResult<Option<u64>> {
         self.read(|cad| cad.document().current_viewport())
+    }
+
+    /// The drawing's layouts (ADR 0072), in the order of their tabs,
+    /// without Model.
+    #[getter]
+    fn layouts(&self) -> PyResult<Vec<CadLayout>> {
+        self.read(|cad| {
+            let found = cad.document().layouts();
+            found.into_iter().map(CadLayout).collect()
+        })
+    }
+
+    /// The layout whose tab was in front when the drawing was saved;
+    /// `None` for Model.
+    #[getter]
+    fn front_layout(&self) -> PyResult<Option<u64>> {
+        self.read(|cad| match cad.document().space_in_front() {
+            Space::Model => None,
+            Space::Layout(id) => Some(id),
+        })
+    }
+
+    /// The viewports of a layout, in drawing order, without the one that
+    /// keeps how the sheet itself is seen.
+    fn layout_viewports(&self, layout: u64) -> PyResult<Vec<CadLayoutViewport>> {
+        self.read(|cad| cad.document().layout_viewports(layout))?
+            .map(|found| found.into_iter().map(CadLayoutViewport).collect())
+            .ok_or_else(|| PyValueError::new_err(format!("no layout {layout}")))
     }
 
     /// Makes `viewport` the current one. Not an edit.

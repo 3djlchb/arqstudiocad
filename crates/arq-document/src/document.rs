@@ -85,6 +85,7 @@ impl Document {
         crate::tables::mend_label_rows(&mut cad);
         crate::table_style_map::take_maps(&mut cad);
         crate::table_styles::take_current(&mut cad);
+        crate::table_beside::take_back(&mut cad);
         let mut doc = Self {
             cad: Box::new(cad),
             model: crate::model::OwnModel::default(),

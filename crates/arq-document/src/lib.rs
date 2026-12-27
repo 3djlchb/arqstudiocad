@@ -26,6 +26,7 @@
 //! | Plan geometry of LINE, CIRCLE, ARC | [`PlanGeometry`] |
 //! | The colors a drawing uses, counted | [`Document::used_colors`] → [`UsedColor`] |
 //! | Layers | [`Document::layers`] → [`Layer`], [`Document::create_layer`]… |
+//! | Layouts: their page, their viewports, the tab in front (ADR 0072) | [`Document::layouts`] → [`Layout`], [`Document::layout_viewports`] → [`LayoutViewport`], [`Document::space_in_front`] → [`Space`] |
 //! | Block data and currencies for budgets | [`Document::block_data`] → [`BlockData`], [`Document::currencies`] → [`Currencies`] |
 //! | The user's lists of values, for the block data's fields | [`Document::value_lists`] → [`ValueList`] |
 //! | Record, undo and redo a change | [`Document::begin_change`] → [`Change`], [`ChangeSet`] |
@@ -90,6 +91,7 @@ mod hatch_shapes;
 mod inventory;
 mod kept_view;
 mod layers;
+mod layouts;
 mod light_glyph;
 mod linetypes;
 mod lineweights;
@@ -110,6 +112,7 @@ mod references;
 mod regions;
 mod revolving;
 mod solid;
+mod table_beside;
 mod table_block;
 mod table_cells;
 mod table_clip;
@@ -200,6 +203,7 @@ pub use hatch_made::{HatchFill, HatchLook};
 pub use inventory::Loss;
 pub use kept_view::KeptView;
 pub use layers::{Layer, LayerId};
+pub use layouts::{Layout, LayoutId, LayoutViewport, Page, Space};
 pub use linetypes::{
     LinetypeComplexContent, LinetypeComplexDefinition, LinetypeDefinition, LinetypeRotationMode,
     parse_linetype_file,
