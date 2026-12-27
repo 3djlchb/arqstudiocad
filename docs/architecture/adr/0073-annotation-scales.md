@@ -111,6 +111,16 @@ The maintainer asked for this on 2026-12-27.
 
   In inches and feet the paper is measured in inches: 1 for a drawing in
   inches, 12 for one in feet, so that 1/4" = 1'-0" is 0.25 to 12 and 0.25 to 1.
+
+  Measured on a sheet in ProgeCAD 2026, ten units long in the drawing:
+
+  | Paper = drawing | Drawing in | On the sheet | The scale is |
+  |---|---|---|---|
+  | 10 = 10 | Centimetres | 10 mm | 1:10 |
+  | 100 = 10 | Centimetres | 100 mm | 1:1 |
+  | 100 = 10 | Metres | 100 mm | 1:100 |
+  | 1000 = 10 | Metres | 1000 mm | 1:10 |
+
 - **The list shows it:** each scale says its name and its two numbers, so
   that nobody has to guess what 1:100 means in this drawing.
 - **How long a unit is** comes from the drawing's units (D10). When they do
@@ -123,8 +133,10 @@ The maintainer asked for this on 2026-12-27.
   that one is put right when nothing uses it, and left alone when something does.
 - **Edit Scales** (SCALELISTEDIT): add, change, remove those not in use, or
   go back to the usual ones. Typing 1:30 fills in the paper and the drawing
-  numbers, which can still be changed. It says how many use each scale. There
-  is no order to keep: they go from the largest to the smallest.
+  numbers, which can still be changed. While they are typed it says what they
+  really make, how long a metre comes out on the paper, and warns when that is
+  not what the name says. It says how many use each scale. There is no order
+  to keep: they go from the largest to the smallest.
 - **AutoCAD and ProgeCAD read these scales as their own,** since they are
   saved as they save theirs: two numbers and a name.
 
