@@ -258,16 +258,109 @@ fn its_box_is_what_it_draws_and_broken_it_is_mirrored_by_it() {
 }
 
 #[test]
-fn moved_and_turned_it_keeps_its_block() {
+fn moved_it_keeps_its_block_and_turned_its_block_turns() {
     let (mut doc, id) = new();
     let before = contents(&doc, "*T1");
-    let t = moved(7.0, -3.0).then(Transform2::rotation(p(1.0, 2.0), 1.2).unwrap());
+    let there = moved(7.0, -3.0);
+    doc.transform_entity(id, there).unwrap();
+    assert_eq!(grid(&drawn(&doc, id), 13.0), expected(AT, there));
+    assert_eq!(contents(&doc, "*T1"), before);
+    let t = Transform2::rotation(p(1.0, 2.0), 1.2).unwrap();
     doc.transform_entity(id, t).unwrap();
-    assert_eq!(grid(&drawn(&doc, id), 13.0), expected(AT, t));
-    assert_eq!(
-        (block_name(&doc, id), contents(&doc, "*T1")),
-        ("*T1".into(), before)
-    );
+    assert_eq!(grid(&drawn(&doc, id), 13.0), expected(AT, there.then(t)));
+    assert_eq!(block_name(&doc, id), "*T1");
+    // As ProgeCAD, which draws the block as it is where the table is.
+    assert_eq!(stored(&doc, id), turned_about_zero(1.2));
+    // Turned back, it lies along X again.
+    let back = Transform2::rotation(p(1.0, 2.0), -1.2).unwrap();
+    doc.transform_entity(id, back).unwrap();
+    assert_eq!(stored(&doc, id), turned_about_zero(0.0));
+    assert_eq!(grid(&drawn(&doc, id), 13.0), expected(AT, there));
+}
+
+/// The grid in the block of table `id`, as it is there.
+fn stored(doc: &Document, id: EntityId) -> Vec<Segment> {
+    let mut lines: Vec<Segment> = contents(doc, &block_name(doc, id))
+        .iter()
+        .filter_map(|part| match part {
+            EntityType::Line(l) => Some(segment((l.start.x, l.start.y), (l.end.x, l.end.y))),
+            _ => None,
+        })
+        .collect();
+    lines.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    lines
+}
+
+fn turned_about_zero(angle: f64) -> Vec<Segment> {
+    let turn = Transform2::rotation(Point2::ORIGIN, angle).unwrap();
+    expected((0.0, 0.0), turn)
+}
+
+#[test]
+fn a_turned_table_made_again_is_stored_turned() {
+    for angle in [0.5, PI / 2.0, PI, -PI / 2.0] {
+        let (mut doc, id) = new();
+        let t = Transform2::rotation(p(AT.0, AT.1), angle).unwrap();
+        doc.transform_entity(id, t).unwrap();
+        doc.write_table_block(handle(id)).unwrap();
+        let (lines, made) = (stored(&doc, id), table(&doc, id));
+        // Two of its corners, beside the one it is placed by.
+        let turn = Transform2::rotation(Point2::ORIGIN, angle).unwrap();
+        for corner in [(made.total_width(), 0.0), (0.0, -made.total_height())] {
+            let corner = turn.apply_point(p(corner.0, corner.1));
+            let there = |end: (f64, f64)| {
+                (end.0 - corner.x()).abs() < 1e-3 && (end.1 - corner.y()).abs() < 1e-3
+            };
+            let found = lines.iter().any(|line| there(line.0) || there(line.1));
+            assert!(found, "{angle} {corner:?} {lines:?}");
+        }
+        assert_eq!(text(&doc, id).2, rounded(angle.rem_euclid(2.0 * PI)));
+    }
+}
+
+#[test]
+fn a_square_table_stored_turned_is_told_by_the_way_its_rows_go() {
+    for angle in [PI / 2.0, -PI / 2.0] {
+        let (mut doc, id) = new();
+        let owner = table(&doc, id).block_record_handle.unwrap();
+        table_mut(&mut doc, id).rows[2].height += 16.0;
+        let low = CodecLine::from_coords(0.0, -30.0, 0.0, 30.0, -30.0, 0.0);
+        doc.add_copy(EntityType::Line(low), owner).unwrap();
+        let t = Transform2::rotation(p(AT.0, AT.1), angle).unwrap();
+        doc.transform_entity(id, t).unwrap();
+        assert_eq!(text(&doc, id).2, rounded(angle.rem_euclid(2.0 * PI)));
+        // Turned again from there, not from X.
+        doc.transform_entity(id, t).unwrap();
+        assert_eq!(
+            text(&doc, id).2,
+            rounded((2.0 * angle).rem_euclid(2.0 * PI))
+        );
+    }
+}
+
+#[test]
+fn with_no_lines_its_texts_tell_how_it_is_stored() {
+    for angle in [0.05, 0.5, PI / 2.0, PI] {
+        let (mut doc, id) = new();
+        // A block with its text alone.
+        let texts: Vec<EntityType> = contents(&doc, "*T1")
+            .into_iter()
+            .filter(|part| matches!(part, EntityType::MText(_)))
+            .collect();
+        let owner = doc.add_block_record("*T2", Vector3::ZERO).unwrap();
+        for part in texts {
+            doc.add_copy(part, owner).unwrap();
+        }
+        table_mut(&mut doc, id).block_record_handle = Some(owner);
+        let t = Transform2::rotation(p(AT.0, AT.1), angle).unwrap();
+        // The middle of the table, where both ways of storing it have it.
+        let (x, y, _, _) = text(&doc, id);
+        doc.transform_entity(id, t).unwrap();
+        let to = t.apply_point(p(x, y));
+        let (x, y, turn, _) = text(&doc, id);
+        assert_eq!((x, y), (rounded(to.x()), rounded(to.y())), "{angle}");
+        assert_eq!(turn, rounded(angle));
+    }
 }
 
 #[test]

@@ -574,10 +574,6 @@ fn files_keep_it() {
         // stored in every version.
         assert!(cell(doc, id, 3, 1).emphasis.justified, "{how}");
         assert_eq!(drawn(doc, id, "long").value, seen, "{how}");
-        // DWG 2010 and DXF 2007, and later, have a place for the rest.
-        let (version, kind) = how.split_once(" table.").unwrap();
-        if version > if kind == "dwg" { "AC1021" } else { "AC1018" } {
-            assert_eq!(flows(doc), flows(&before), "{how}");
-        }
+        assert_eq!(flows(doc), flows(&before), "{how}");
     });
 }

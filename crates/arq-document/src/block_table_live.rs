@@ -433,6 +433,7 @@ impl Document {
             self.write_laid(h, laid);
         }
         self.keep_formulas(h, &fields);
+        self.keep_beside(h);
         self.write_table_block(h)?;
         self.sync_entity(id);
         Ok(())
