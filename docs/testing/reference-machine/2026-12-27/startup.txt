@@ -1,0 +1,90 @@
+Start-up, and the way back from Start, after #506-#568 on the reference
+machine, 2026-12-27
+
+LMDE 7, Linux 6.12.122, Intel Core i7-2600, GeForce GT 730 on nouveau,
+Mesa 25.0.7 (OpenGL 4.3), X11 (Cinnamon) at 1920 x 1080 and 60 Hz.
+Freshly started; desktop idle but for the code editor; no browser; Claude
+Desktop closed. GPU care rules: the nouveau traps were counted before and
+after every run, 0 at the start and 0 at the end; the monitor kept on; no
+screen grabs.
+
+Why: several pull requests that touch start-up left this machine for later:
+#500 (help popups), #512 (the font by section), #521 and #528 (the Home
+tab's lists and its layer tools), #555 (the Hatch tab) and #559 (one frame
+coming back from Start). They are measured together, against the last
+version measured here.
+
+Builds: e9549b99 (main after #502) and 0cf82f48 (main after #568), each
+built with `uv sync`. The renderer is Automatic: OpenGL on the GT 730 in
+every start.
+
+How: tools/startup_marks.py of 0cf82f48 (SHA-256
+5bf6edcd59f4da047934b1b8b38056cacc62e3374a20477e5417df398a9541d6), the same
+file for both builds, with the command of 2026-12-22/interface-font.txt:
+
+    startup_marks.py --runs 5 --startup 0 --recent 10 \
+        --recent-from <the Autodesk sample drawings> --switch 10 \
+        --recent-list 5
+
+Three rounds, the order turned round in the second. ms, medians of the
+rounds' medians:
+
+                                      e9549b99   0cf82f48    ratio
+  Start-up, STARTUP 0:
+    window shown (a)                    675.5      769.6     1.139
+    start page done (s)                 737.8      822.4     1.115
+    window responds (r)                 796.8      863.9     1.084
+    renderer chosen (b)                 978.3     1080.4     1.104
+  Recent Files, opened 5 times a start:
+    first time, the list painted         90.8       96.6     1.06
+    again, the list painted              94.6       94.8     1.00
+  Tab switch, 100,000 lines on the GPU:
+    to Start, the call returns           27.5       31.4     1.14
+    to Start, the page painted           39.6       40.4     1.02
+    back, the call returns               52.0       53.6     1.03
+    back, the viewport's first frame     89.8      102.8     1.15
+    back, frames painted                    2          1
+
+  Rounds of a: e9549b99 695.4 / 673.7 / 675.5; 0cf82f48 774.2 / 761.8 /
+  769.6. Rounds of r: 819.2 / 796.8 / 796.6; 882.9 / 858.6 / 863.9. Rounds
+  of the return's first frame: 91.9 / 89.8 / 80.2; 98.1 / 110.1 / 102.8.
+  The docks and the saved layout came back the same in every run.
+
+  - Start-up is worse, in every round: the window shows 94 ms later and
+    responds 67 ms later.
+  - The way back from Start paints one frame instead of two, as #559 says.
+    That frame comes 13 ms later than the first of the two did.
+  - The Recent Files list is unchanged but for 6 ms the first time, within
+    the rounds' spread.
+
+Where the time goes. The same starts offscreen, so without the card and the
+desktop, 6 alternated starts of each. ms, medians:
+
+                                      e9549b99   0cf82f48    more
+    the window's modules imported       315.2      353.4      38
+    before the window is made             8.5       18.8      10
+    the window made                     198.3      248.5      50
+    to the event loop's first turn      109.1      120.6      12
+
+  With `-X importtime` (3 runs of each), a cProfile of one start of each,
+  and the parts of the window timed one by one with no profiler:
+
+  - The Table Editor tab is made whole with the window, though it shows only
+    with a table's cells selected. Its formula bar takes 28 ms, of which 26
+    are its text field (the first of its class; a plain one after it takes
+    1), and its tools 7. Its icons, 104 files
+    looked for, take 16 ms under the profiler. Together it is most of the 50.
+  - 31 modules more are read at start, 30 ms: a third of it for tables, their
+    dialogs among them (block_table_setup, block_table_dialog,
+    insert_table_dialog, choose_block_dialog, table_format).
+    ui.color_fields is the dearest, 4 ms.
+  - The Home tab takes 11 ms more (45 against 34 for the ribbon), with its
+    layer tools and its lists. This is what ADR 0060 left to look at here.
+  - The 10 ms before the window come with the fonts by section (#512).
+  - The Hatch tab's tools take under 2 ms.
+
+Conclusion: no change makes the start slow by itself, but together they take
+back what #472 won (the window shown at 797.4 -> 708.5 ms then). The first
+thing to do is to make the formula bar and the Table Editor tab's icons when
+a table is first selected, and to read the tables' dialogs when they open:
+some 45 to 60 ms by these figures, not tried. The code is the interface's.
