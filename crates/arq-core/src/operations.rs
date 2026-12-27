@@ -409,9 +409,10 @@ impl CadDocument {
                 check_transformable(&e)?;
                 let copy = doc.copy_entity(id)?;
                 doc.transform_entity(copy, t)?;
-                copies.push(copy);
+                copies.push((id, copy));
             }
-            Ok(copies)
+            doc.associate_copies(&copies);
+            Ok(copies.into_iter().map(|(_, copy)| copy).collect())
         })
     }
 
@@ -447,11 +448,14 @@ impl CadDocument {
             let mut copies = Vec::new();
             for offset in offsets {
                 let transform = Transform2::translation(offset);
+                let mut cell = Vec::with_capacity(ids.len());
                 for id in &ids {
                     let copy = doc.copy_entity(*id)?;
                     doc.transform_entity(copy, transform)?;
-                    copies.push(copy);
+                    cell.push((*id, copy));
                 }
+                doc.associate_copies(&cell);
+                copies.extend(cell.into_iter().map(|(_, copy)| copy));
             }
             Ok(copies)
         })
@@ -535,14 +539,17 @@ impl CadDocument {
             }
             let mut copies = Vec::new();
             for transform in transforms {
+                let mut cell = Vec::with_capacity(sources.len());
                 for &(id, bounds) in &sources {
                     for corner in bounds.corners() {
                         transform.checked_apply_point(corner)?;
                     }
                     let copy = doc.copy_entity(id)?;
                     doc.transform_entity(copy, transform)?;
-                    copies.push(copy);
+                    cell.push((id, copy));
                 }
+                doc.associate_copies(&cell);
+                copies.extend(cell.into_iter().map(|(_, copy)| copy));
             }
             Ok(copies)
         })
@@ -575,14 +582,17 @@ impl CadDocument {
             }
             let mut copies = Vec::new();
             for transform in transforms {
+                let mut cell = Vec::with_capacity(sources.len());
                 for &(id, bounds) in &sources {
                     for corner in bounds.corners() {
                         transform.checked_apply_point(corner)?;
                     }
                     let copy = doc.copy_entity(id)?;
                     doc.transform_entity(copy, transform)?;
-                    copies.push(copy);
+                    cell.push((id, copy));
                 }
+                doc.associate_copies(&cell);
+                copies.extend(cell.into_iter().map(|(_, copy)| copy));
             }
             Ok(copies)
         })
@@ -1210,12 +1220,13 @@ impl CadDocument {
         &mut self,
         ids: &[EntityId],
         kind: BoundaryKind,
+        associate: bool,
     ) -> CadResult<(Vec<EntityId>, ChangeSet)> {
         let ids = distinct(ids);
         self.transact("HATCHEDIT", |doc| {
             let mut made = Vec::new();
             for id in ids {
-                made.extend(doc.make_hatch_boundary(id, kind)?);
+                made.extend(doc.make_hatch_boundary(id, kind, associate)?);
             }
             Ok(made)
         })

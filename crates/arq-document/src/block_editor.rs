@@ -2,7 +2,7 @@
 //! model space of a drawing of its own, where every tool works; saving puts
 //! that model space back as the definition's contents.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use acadrust::EntityType;
 use acadrust::Handle;
@@ -38,9 +38,14 @@ impl Document {
         for id in model {
             editor.delete_entity(id)?;
         }
+        let mut moved = HashMap::new();
         for entity in contents {
-            editor.add_copy(entity, Handle::NULL)?;
+            let from = entity.common().handle;
+            let to = editor.add_copy(entity, Handle::NULL)?;
+            moved.insert(from, Handle::new(to));
         }
+        editor.associate_brought(self, &moved);
+        editor.find_associative_hatches();
         Ok(editor)
     }
 
@@ -62,14 +67,18 @@ impl Document {
         self.add_missing_layers(editor)?;
         self.add_missing_blocks(editor, &nested)?;
         let owner = self.clear_block(&block)?;
+        let mut moved = HashMap::new();
         for entity in contents {
             let table = matches!(entity, EntityType::Table(_));
+            let from = entity.common().handle;
             let id = self.add_copy(entity, owner)?;
+            moved.insert(from, Handle::new(id));
             // The editor may have changed its block, or made it.
             if table {
                 self.bring_table_block(id, editor)?;
             }
         }
+        self.associate_brought(editor, &moved);
         self.redraw_references(&block);
         Ok(())
     }
@@ -181,13 +190,17 @@ impl Document {
             let base = source.base_point;
             let owner = self.add_block_record(name, base)?;
             let contents: Vec<EntityType> = editor.cad().entities_in_block(name).cloned().collect();
+            let mut moved = HashMap::new();
             for entity in contents {
                 let table = matches!(entity, EntityType::Table(_));
+                let from = entity.common().handle;
                 let id = self.add_copy(entity, owner)?;
+                moved.insert(from, Handle::new(id));
                 if table {
                     self.bring_table_block(id, editor)?;
                 }
             }
+            self.associate_brought(editor, &moved);
         }
         Ok(())
     }

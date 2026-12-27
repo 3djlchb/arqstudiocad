@@ -29,6 +29,62 @@ pub struct Boundary {
     pub area: f64,
     /// The outlines of the islands directly inside it.
     pub islands: Vec<Vec<Run>>,
+    /// The indices of the objects its loop runs along, in order: of two
+    /// that lie on one another, only one.
+    pub objects: Vec<usize>,
+    /// Those of each of its islands.
+    pub island_objects: Vec<Vec<usize>>,
+}
+
+/// One closed outline of the plane some objects divide, with the objects it
+/// runs along: a hatch looks among them for its own once they have changed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Outline {
+    /// Its runs, counterclockwise.
+    pub runs: Vec<Run>,
+    /// Which objects it runs along, and how.
+    pub trail: Trail,
+}
+
+/// The way round an outline by the objects it follows, whatever their
+/// sizes and places: it tells one outline from the others the same objects
+/// make, before and after they change.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Trail {
+    /// Whether it goes round a group of objects, and not a face inside.
+    pub around: bool,
+    steps: Vec<Step>,
+}
+
+/// One stretch of a [`Trail`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Step {
+    /// The objects that lie there; none, a gap that was closed.
+    objects: Vec<usize>,
+    arc: bool,
+    /// Whether it goes as the segment does, or counterclockwise as the arc.
+    ahead: bool,
+}
+
+impl Trail {
+    /// Whether both go the same way round the same objects, from wherever
+    /// each starts.
+    pub fn is_same(&self, other: &Self) -> bool {
+        let count = self.steps.len();
+        self.around == other.around
+            && count == other.steps.len()
+            && (0..count.max(1)).any(|from| {
+                let turned = self.steps.iter().cycle().skip(from).take(count);
+                turned.eq(&other.steps)
+            })
+    }
+
+    /// Whether both are on the same side of the same objects, in whatever
+    /// order and as many times as it may be.
+    pub fn is_beside(&self, other: &Self) -> bool {
+        let within = |one: &Self, all: &Self| one.steps.iter().all(|s| all.steps.contains(s));
+        self.around == other.around && within(self, other) && within(other, self)
+    }
 }
 
 /// Which of the outlines inside a loop are its islands.
@@ -63,6 +119,10 @@ pub fn boundary_around(
 /// around any number of points: under the cursor as it moves, for one.
 pub struct BoundaryFinder {
     faces: Vec<Face>,
+    /// The objects each piece of the faces lies on.
+    owners: Vec<Vec<usize>>,
+    /// Whether each piece is an arc.
+    arcs: Vec<bool>,
     tol: Tolerance,
 }
 
@@ -72,10 +132,84 @@ impl BoundaryFinder {
     /// end, or else to the nearest point of another object, when it is
     /// `gap` away at most; 0 joins none.
     pub fn new(objects: &[Vec<Run>], gap: f64, tol: Tolerance) -> Self {
+        let plane = Plane::of(objects, gap, tol);
         Self {
-            faces: Plane::of(objects, gap, tol).faces(),
+            faces: plane.faces(),
+            arcs: plane
+                .pieces
+                .iter()
+                .map(|r| matches!(r.curve, Geometry2::Arc(_)))
+                .collect(),
+            owners: plane.owners,
             tol,
         }
+    }
+
+    /// Every closed outline of the plane: those of its faces, and those
+    /// around each group of objects.
+    pub fn outlines(&self) -> Vec<Outline> {
+        self.faces
+            .iter()
+            .filter(|face| face.area != 0.0)
+            .map(|face| {
+                let around = face.area < 0.0;
+                let mut runs = tidy(face.runs.clone(), self.tol);
+                let mut way = face.way.clone();
+                if around {
+                    runs = runs.iter().rev().map(Run::reversed).collect();
+                    way = way
+                        .into_iter()
+                        .rev()
+                        .map(|(k, ahead)| (k, !ahead))
+                        .collect();
+                }
+                Outline {
+                    runs,
+                    trail: self.trail(&way, around),
+                }
+            })
+            .collect()
+    }
+
+    fn trail(&self, way: &[(usize, bool)], around: bool) -> Trail {
+        let mut steps: Vec<Step> = Vec::with_capacity(way.len());
+        for &(k, ahead) in way {
+            let step = Step {
+                objects: self.owners[k].clone(),
+                arc: self.arcs[k],
+                ahead,
+            };
+            if steps.last() != Some(&step) {
+                steps.push(step);
+            }
+        }
+        while steps.len() > 1 && steps.first() == steps.last() {
+            steps.pop();
+        }
+        Trail { around, steps }
+    }
+
+    /// The fewest objects that a loop along `way` runs on, more or less:
+    /// first those with a piece of their own, then, for a piece where some
+    /// lie on one another, the one that is there the longest.
+    fn objects_along(&self, way: &[(usize, bool)]) -> Vec<usize> {
+        let owners = || way.iter().map(|&(k, _)| &self.owners[k]);
+        let mut found: Vec<usize> = owners()
+            .filter_map(|own| match own.as_slice() {
+                [one] => Some(*one),
+                _ => None,
+            })
+            .collect();
+        for shared in owners().filter(|own| own.len() > 1) {
+            if shared.iter().any(|one| found.contains(one)) {
+                continue;
+            }
+            let times = |one: &usize| owners().filter(|own| own.contains(one)).count();
+            found.extend(shared.iter().rev().copied().max_by_key(times));
+        }
+        found.sort_unstable();
+        found.dedup();
+        found
     }
 
     /// The smallest loop around `point`, and its islands; `None` when no
@@ -88,6 +222,7 @@ impl BoundaryFinder {
             .filter(|f| f.area > 0.0 && f.holds(point, tol))
             .min_by(|a, b| a.area.total_cmp(&b.area))?;
         let mut islands = Vec::new();
+        let mut island_objects = Vec::new();
         if nested != Nested::None {
             // Each group's outline, its one clockwise face, when the chosen
             // face is the smallest face of the other groups around it. The
@@ -108,6 +243,7 @@ impl BoundaryFinder {
                 };
                 if nested == Nested::All || direct() {
                     islands.push(tidy(outline.runs.clone(), tol));
+                    island_objects.push(self.objects_along(&outline.way));
                 }
             }
         }
@@ -115,6 +251,8 @@ impl BoundaryFinder {
             outer: tidy(chosen.runs.clone(), tol),
             area: chosen.area,
             islands,
+            objects: self.objects_along(&chosen.way),
+            island_objects,
         })
     }
 }
@@ -124,6 +262,8 @@ impl BoundaryFinder {
 /// the group of connected pieces it belongs to.
 struct Face {
     runs: Vec<Run>,
+    /// The piece of each run, and whether it goes as the piece does.
+    way: Vec<(usize, bool)>,
     area: f64,
     group: usize,
     /// The box round its runs: a point outside it is outside the face.
@@ -183,6 +323,8 @@ impl Near {
 /// faces: their joints, and each piece's ends and group.
 struct Plane {
     pieces: Vec<Run>,
+    /// The objects each piece lies on; none for one that closes a gap.
+    owners: Vec<Vec<usize>>,
     ends: Vec<(usize, usize)>,
     group: Vec<usize>,
     joints: usize,
@@ -190,19 +332,24 @@ struct Plane {
 
 impl Plane {
     fn of(objects: &[Vec<Run>], gap: f64, tol: Tolerance) -> Self {
-        let mut runs: Vec<Run> = objects
+        let (mut runs, mut owners): (Vec<Run>, Vec<Vec<usize>>) = objects
             .iter()
-            .flatten()
-            .filter(|r| matches!(r.curve, Geometry2::Line(_) | Geometry2::Arc(_)))
-            .map(|r| Run {
-                curve: r.curve.clone(),
-                backward: false,
+            .enumerate()
+            .flat_map(|(n, object)| object.iter().map(move |r| (n, r)))
+            .filter(|(_, r)| matches!(r.curve, Geometry2::Line(_) | Geometry2::Arc(_)))
+            .map(|(n, r)| {
+                let run = Run {
+                    curve: r.curve.clone(),
+                    backward: false,
+                };
+                (run, vec![n])
             })
-            .collect();
+            .unzip();
         if gap > tol.linear() {
             runs.extend(bridges(&runs, gap, tol));
+            owners.resize(runs.len(), Vec::new());
         }
-        let pieces = dedupe(split(&runs, tol), tol);
+        let (pieces, owners) = dedupe(split(&runs, &owners, tol), tol);
         // Joints, and the pieces between them.
         let mut joints: Vec<Point2> = Vec::new();
         let mut near = Near::new(tol);
@@ -244,11 +391,12 @@ impl Plane {
                 break;
             }
         }
-        let pieces: Vec<Run> = pieces
+        let (pieces, owners) = pieces
             .into_iter()
+            .zip(owners)
             .zip(&kept)
-            .filter_map(|(r, &k)| k.then_some(r))
-            .collect();
+            .filter_map(|(piece, &k)| k.then_some(piece))
+            .unzip();
         ends = ends
             .into_iter()
             .zip(&kept)
@@ -270,6 +418,7 @@ impl Plane {
         let group = ends.iter().map(|&(a, _)| root(&mut parent, a)).collect();
         Self {
             pieces,
+            owners,
             ends,
             group,
             joints: joints.len(),
@@ -301,7 +450,7 @@ impl Plane {
                 if seen[k][usize::from(ahead)] {
                     continue;
                 }
-                let mut runs = Vec::new();
+                let (mut runs, mut walked) = (Vec::new(), Vec::new());
                 let (mut at, mut way) = (k, ahead);
                 // Each half is in one face: the walk ends where it began.
                 for _ in 0..=2 * self.pieces.len() {
@@ -318,6 +467,7 @@ impl Plane {
                         }
                     }
                     runs.push(run);
+                    walked.push((at, way));
                     let Some(((next, next_way), _)) = best else {
                         break;
                     };
@@ -334,6 +484,7 @@ impl Plane {
                     .unwrap_or_else(|| Bounds2::from_point(self.pieces[k].start()));
                 faces.push(Face {
                     runs,
+                    way: walked,
                     area,
                     group: self.group[k],
                     bounds,
@@ -415,8 +566,9 @@ fn bridges(runs: &[Run], gap: f64, tol: Tolerance) -> Vec<Run> {
     out
 }
 
-/// The runs split where they cross, touch or overlap one another.
-fn split(runs: &[Run], tol: Tolerance) -> Vec<Run> {
+/// The runs split where they cross, touch or overlap one another, each
+/// piece with the owners of its run.
+fn split(runs: &[Run], owners: &[Vec<usize>], tol: Tolerance) -> Vec<(Run, Vec<usize>)> {
     let bounds: Vec<Option<Bounds2>> = runs
         .iter()
         .map(|r| r.curve.bounds().expanded(tol.linear()).ok())
@@ -450,7 +602,11 @@ fn split(runs: &[Run], tol: Tolerance) -> Vec<Run> {
     }
     runs.iter()
         .zip(cuts)
-        .flat_map(|(r, at)| cut(r, &at, tol))
+        .zip(owners)
+        .flat_map(|((r, at), own)| {
+            let pieces = cut(r, &at, tol).into_iter();
+            pieces.map(|piece| (piece, own.clone()))
+        })
         .collect()
 }
 
@@ -527,27 +683,36 @@ fn cut(r: &Run, at: &[Point2], tol: Tolerance) -> Vec<Run> {
 }
 
 /// The pieces with those that run along another dropped: two are one when
-/// they share their ends and their middle.
-fn dedupe(pieces: Vec<Run>, tol: Tolerance) -> Vec<Run> {
+/// they share their ends and their middle. The one kept has the owners of
+/// both.
+fn dedupe(pieces: Vec<(Run, Vec<usize>)>, tol: Tolerance) -> (Vec<Run>, Vec<Vec<usize>>) {
     let mut out: Vec<Run> = Vec::with_capacity(pieces.len());
+    let mut owners: Vec<Vec<usize>> = Vec::with_capacity(pieces.len());
     // Each kept piece by both its ends: one sharing them has an end near.
     let mut near = Near::new(tol);
-    for p in pieces {
+    for (p, own) in pieces {
         let (a, b, m) = (p.start(), p.end(), middle(&p));
-        let same = near.around(a).any(|k| {
+        let same = near.around(a).find(|&k| {
             let q = &out[k];
             let (c, d) = (q.start(), q.end());
             let ends = (a.approx_eq(c, tol) && b.approx_eq(d, tol))
                 || (a.approx_eq(d, tol) && b.approx_eq(c, tol));
             ends && m.approx_eq(middle(q), tol)
         });
-        if !same && p.curve.length() > tol.linear() {
+        if let Some(same) = same {
+            for one in own {
+                if let Err(at) = owners[same].binary_search(&one) {
+                    owners[same].insert(at, one);
+                }
+            }
+        } else if p.curve.length() > tol.linear() {
             near.insert(a, out.len());
             near.insert(b, out.len());
             out.push(p);
+            owners.push(own);
         }
     }
-    out
+    (out, owners)
 }
 
 /// The middle of a segment or an arc.

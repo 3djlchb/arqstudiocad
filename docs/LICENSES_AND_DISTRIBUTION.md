@@ -14,6 +14,9 @@ Master plan §11, §12, §14, §16; decisions in
   `resources/templates/`): CC0 1.0, public domain, so anyone may use it in
   any drawing (ADR 0025 D7). Other applications' templates, such as
   AutoCAD's, are never copied or shipped.
+- **Our hatch patterns** (`resources/patterns/patterns.pat`):
+  GPL-3.0-or-later, as the code (maintainer, 2026-12-25). John Hyslop's,
+  beside them, keep their own (`THIRD_PARTY.md`).
 - **Dependencies:** each reviewed for license, provenance and obligations
   before it enters; preference MIT, BSD-2-Clause, BSD-3-Clause, Apache-2.0,
   then other compatible licenses after review. `cargo deny check` enforces

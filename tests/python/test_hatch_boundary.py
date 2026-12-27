@@ -228,10 +228,14 @@ def test_its_boundary_is_drawn_again(room: tuple[Harness, CadDocument]) -> None:
     h.run("-HATCHEDIT", "RB")
     assert h.prompts()[-1] == "Enter type of boundary object [Region(R)/Polyline(P)] <P>:"
     h.run("")
+    assert h.prompts()[-1] == ("Associate the hatch with the new boundary? [Yes(Y)/No(N)] <Y>:")
+    h.run("")
     assert h.messages()[-1] == "Objects made: 2." and steps(document) == before + 1
     drawn = [e for e in document.get_entities() if e.kind == "LWPOLYLINE"]
     assert [e.layer for e in drawn] == ["CONTORNO"] * 2
-    h.run("RB", "R")
+    now = document.hatch_look(hatches(document)[0])
+    assert now is not None and now.associative
+    h.run("RB", "R", "N")
     assert [e.kind for e in document.get_entities()].count("REGION") == 2
 
 
@@ -412,6 +416,6 @@ def test_it_is_split_and_all_stay_in_the_editor(plan: Plan) -> None:
     assert plan.pressed("separate") == [False]
     plan.press("recreate")
     assert plan.pressed("recreate") == [False], "it is no mode"
-    plan.run("P")
+    plan.run("P", "")
     assert plan.said == "Objects made: 4." and plan.window.runner.active is None
     assert set(plan.making.ids) == set(plan.hatches())

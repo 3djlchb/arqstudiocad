@@ -30,6 +30,7 @@
 //! | The user's lists of values, for the block data's fields | [`Document::value_lists`] → [`ValueList`] |
 //! | Record, undo and redo a change | [`Document::begin_change`] → [`Change`], [`ChangeSet`] |
 //! | Associative dependents regenerated in each change (ADR 0056) | [`Document::set_evaluator`] → [`Evaluator`], [`Document::links`], [`Document::regenerate_dependents`] |
+//! | Hatches that follow their boundary (ADR 0070 D6), and their copies | [`Document::is_hatch_associative`], [`Document::associate_copies`] |
 //! | Check the own model against the engine | [`Document::check_model`] |
 //! | Errors | [`DocumentError`] |
 
@@ -83,6 +84,7 @@ mod grips;
 mod hatch_areas;
 mod hatch_boundary;
 mod hatch_changed;
+mod hatch_follow;
 mod hatch_made;
 mod hatch_shapes;
 mod inventory;

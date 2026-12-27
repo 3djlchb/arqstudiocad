@@ -71,7 +71,8 @@ def test_a_room_is_filled_around_its_column_in_one_step() -> None:
     assert h.messages()[-1] == "Current hatch: pattern PARQUET-HERRINGBONE, scale 1, angle 0"
     assert h.prompts()[-1] == (
         "Pick internal point [Select objects(S)/Properties(P)/Islands(I)/Origin(O)/Color(CO)/"
-        "Background(B)/Layer(LA)/Transparency(T)/Gap tolerance(G)/Separate hatches(SE)/Match(M)]:"
+        "Background(B)/Layer(LA)/Transparency(T)/Gap tolerance(G)/Separate hatches(SE)/"
+        "Associative hatch(A)/Match(M)]:"
     )
     h.run("100,100")
     # 4 x 3 metres without a column of 0.3 of radius: 12 - 0.2827.
