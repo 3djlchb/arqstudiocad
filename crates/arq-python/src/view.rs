@@ -489,10 +489,11 @@ impl CadView {
     }
 
     /// The viewports of the sheet shown, in drawing order: each its id, its
-    /// left, top, right and bottom in pixels, and whether it shows the
-    /// model. Empty on model space.
+    /// left, top, right and bottom in pixels, and why it shows nothing of
+    /// the model, ``None`` when it does: ``"off"``, ``"perspective"``, not
+    /// drawn yet, or ``"empty"``. None on model space.
     #[allow(clippy::type_complexity)]
-    fn sheet_windows(&self) -> Vec<(u64, (f64, f64, f64, f64), bool)> {
+    fn sheet_windows(&self) -> Vec<(u64, (f64, f64, f64, f64), Option<&'static str>)> {
         let state = self.state();
         let Drawn::Sheet(sheet) = &state.drawn else {
             return Vec::new();
@@ -503,7 +504,16 @@ impl CadView {
                 let (min, max) = (w.place.min(), w.place.max());
                 let (left, top) = state.camera.to_screen(min.x(), max.y());
                 let (right, bottom) = state.camera.to_screen(max.x(), min.y());
-                (w.viewport.id, (left, top, right, bottom), w.shows())
+                let why = if w.shows() {
+                    None
+                } else if !w.viewport.on {
+                    Some("off")
+                } else if w.viewport.perspective {
+                    Some("perspective")
+                } else {
+                    Some("empty")
+                };
+                (w.viewport.id, (left, top, right, bottom), why)
             })
             .collect()
     }

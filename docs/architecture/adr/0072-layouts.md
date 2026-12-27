@@ -119,10 +119,12 @@ interactive mockup, and accepted as proposed (2026-12-27).
   the margins, on a neutral background. Both can be turned off in Options.
 - **Colors as on paper:** white paper, and color 7 black.
 - **Lineweights at their real width** on the paper, growing with the zoom.
-  LWDISPLAY still turns them on and off, for each space.
+  LWDISPLAY still turns them on and off, one for the whole drawing: that is
+  how the file keeps it (corrected with delivery 2; it said for each space).
 - **Linetypes** as PSLTSCALE says: with 1, the same dashes at every scale.
 - **A layout with no paper size** opens on the paper of the settings, A4 at
-  first. Nothing is written until the user sets its page.
+  first, lying down and with margins of 5 mm. Nothing is written until the
+  user sets its page.
 
 ### D4 — Viewports
 
@@ -217,8 +219,11 @@ interactive mockup, and accepted as proposed (2026-12-27).
 
 - `arq-render` gains the scene of a sheet: its own objects, and for each
   viewport the model's scene, placed, scaled and clipped.
-- **Model space's scene is shared** by the viewports that look from the same
-  direction. Freezing a layer in one filters it; it does not build another.
+- **Model space's scene is shared** by the viewports that see it alike: from
+  the same direction, in the same visual style and with the same layers.
+  Those that differ have one each (corrected with delivery 2: filtering one
+  scene would test every object against each viewport's layers in every
+  frame, on the CPU and the GPU, for the 6 sheets in 44 that freeze any).
 - **The CPU and the GPU draw the same**, tested as today. A viewport clipped
   to a shape is clipped on both.
 - **One surface for the whole sheet**, unlike the tiled viewports, which
@@ -236,7 +241,7 @@ with hatches.
    tab in front. The Python API. Done (2026-12-27).
 2. **They are seen (P7):** the tabs, the sheet, its viewports at their
    scale, clipped and with their layers, on the CPU and the GPU. Nothing is
-   edited on a sheet yet. Measured.
+   drawn on a sheet yet. Done (2026-12-27); measured below.
 3. **Working on the sheet:** drawing and editing on the paper, entering a
    viewport, PAPER and MODEL.
 4. **Viewports made and changed:** MVIEW, scale, lock, grips, Properties.
@@ -257,6 +262,22 @@ Left for later:
 - making named page setups;
 - clipping an existing viewport, synchronizing, aligning and rotating them,
   and exporting a layout to model space.
+
+### Delivery 2, measured
+
+On the development machine (Ryzen 9 5900X, RTX 3070 Ti, Windows 11), with
+`tools/gpu_viewport_check.py --entities 30000`: the drawing panned, seen
+whole, in a window of 1200 by 650. Medians, in milliseconds.
+
+| | Model space | A sheet, one viewport | Four alike |
+|---|---|---|---|
+| CPU | 7.9 | 8.7 (1.10) | 9.4 (1.19) |
+| DirectX 12 and Vulkan | 8.3 | 8.3 | 8.3 |
+
+The card's are the screen's own rhythm, 120 a second: a sheet does not miss
+one. A sheet behind another tab is brought up to date when it comes back,
+not with every change. The reference machine's come later, when the
+maintainer arranges it.
 
 ## What was decided
 

@@ -45,7 +45,13 @@ from arqstudiocad.events import (
     WorkFinished,
     WorkStarted,
 )
-from arqstudiocad.i18n import current_language, fold_name, localized_commands, tr
+from arqstudiocad.i18n import (
+    command_display_name,
+    current_language,
+    fold_name,
+    localized_commands,
+    tr,
+)
 from arqstudiocad.points import (
     SPATIAL_SNAPS,
     PointSyntaxError,
@@ -674,6 +680,22 @@ class UiServices(Protocol):
         ...
 
 
+#: The commands that do not draw nor see the model: the ones that work while
+#: a layout's sheet is in front, until drawing on the paper is built (ADR
+#: 0072, delivery 3).
+SHEET_COMMANDS = frozenset(
+    {
+        *("NEW", "QNEW", "OPEN", "SAVE", "QSAVE", "SAVEAS", "CLOSE", "UNDO", "U", "REDO"),
+        *("ZOOM", "PAN", "RTZOOM", "LWDISPLAY", "TRANSPARENCYDISPLAY"),
+        *("NAVVCUBE", "NAVBAR", "VPCONTROL", "UCSICON", "LAYER", "LINETYPE", "STYLE"),
+        *("DIMSTYLE", "TABLESTYLE", "BLOCKSPALETTE", "PROPERTIES", "LISTS"),
+        *("PALETTES", "CUSTOMIZE", "OPTIONS", "DSETTINGS", "RIBBONTABS", "CUI"),
+        *("ALIASEDIT", "TOOLBAR", "MENUBAR", "STARTPAGE", "UNITS", "PURGE"),
+        *("HATCHPATTERNS",),
+    }
+)
+
+
 class CommandCancelledError(Exception):
     """Raised inside a command to stop it as cancelled, with a reason."""
 
@@ -695,6 +717,8 @@ class CommandContext:
     #: False while no drawing is in front though one is active: the start
     #: page (ADR 0063 D1). Commands that need a drawing stop then.
     drawing_shown: Callable[[], bool] = lambda: True
+    #: Whether a layout's sheet is in front (ADR 0072).
+    on_sheet: Callable[[], bool] = lambda: False
 
     def message(self, text: str) -> None:
         """A line for the command window's history."""
@@ -1119,6 +1143,12 @@ class CommandRunner:
             return
         if self._command is not None:
             self.cancel()
+        if command.name not in SHEET_COMMANDS and self.context.on_sheet():
+            name = command_display_name(command.name)
+            self.context.message(
+                tr("{command} works in model space for now: choose the Model tab.", command=name)
+            )
+            return
         self._command = command
         if command.repeat:
             self._last = command

@@ -176,6 +176,7 @@ from arqstudiocad.ui.crosshair import (
 from arqstudiocad.ui.custom_mark import palette_theme
 from arqstudiocad.ui.grid import grid_colors
 from arqstudiocad.ui.help_popup import Side, help_popups
+from arqstudiocad.ui.layout_paper import PAPER_COLOR, GivenPaper
 from arqstudiocad.ui.linetype_render import linetype_shape_glyphs
 from arqstudiocad.ui.overlay import (
     RGBA,
@@ -514,6 +515,8 @@ class Viewport(QWidget):
         parent: QWidget | None = None,
         drafting: Drafting | None = None,
         viewport: int | None = None,
+        layout: int | None = None,
+        paper: GivenPaper | None = None,
     ) -> None:
         super().__init__(parent)
         self.document = document
@@ -521,11 +524,20 @@ class Viewport(QWidget):
         #: The drawing's tiled viewport shown (ADR 0052), or ``None``: its
         #: current one, whichever it is.
         self.viewport_id = viewport
+        #: The layout whose sheet it shows instead of model space (ADR
+        #: 0072), on ``paper`` when the drawing gives it none.
+        self.layout_id = layout
+        #: Whether it is in front: a sheet behind another tab follows the
+        #: drawing's changes when it comes back.
+        self._in_front = True
+        self._behind = False
         #: Whether it is the current viewport, and whether it is framed,
         #: one of several (ADR 0052 D4).
         self._current = True
         self._framed = False
-        self.view = CadView(document, 1, 1, viewport)
+        self.view = CadView(document, 1, 1, viewport, layout, paper)
+        if layout is not None:
+            self.view.background = PAPER_COLOR
         self.view.set_linetype_glyphs(linetype_shape_glyphs(document))
         # The grid under the drawing, as the drawing's settings say (02.18).
         self.view.grid_colors = grid_colors(self.view.background)
@@ -645,7 +657,8 @@ class Viewport(QWidget):
         self._open_menu: str | None = None
         # As the drawing keeps it for this viewport, when one built.
         self._visual_style = self._kept_style()
-        self.view.visual_style = self._visual_style
+        if layout is None:
+            self.view.visual_style = self._visual_style
         self._control_hover: Target | None = None
         self._panning = False
         # 3DORBIT's orbit with the left button (ADR 0050 D7): whether it is
@@ -738,6 +751,8 @@ class Viewport(QWidget):
         unless :attr:`animate_turns` is off (ADR 0050 D3), then shows all
         of the model from there, kept in the drawing. A turn under way
         turns on from where it is."""
+        if self.on_sheet:
+            return
         end = unit(direction)
         start = self.view.view_direction
         self._turn_timer.stop()
@@ -912,7 +927,7 @@ class Viewport(QWidget):
         modified."""
         if style not in BUILT_STYLES:
             raise ValueError(f"visual style {style!r} is not built")
-        if style != self._visual_style:
+        if style != self._visual_style and not self.on_sheet:
             self._visual_style = style
             self.view.visual_style = style
             viewport = self._kept_viewport()
@@ -941,8 +956,8 @@ class Viewport(QWidget):
             self._redraw()
 
     def _kept_viewport(self) -> int | None:
-        """The drawing's viewport this one shows."""
-        if self.viewport_id is not None:
+        """The drawing's tiled viewport this one shows; a sheet, none."""
+        if self.on_sheet or self.viewport_id is not None:
             return self.viewport_id
         return self.document.current_viewport
 
@@ -981,7 +996,7 @@ class Viewport(QWidget):
         once: the commands' change of view."""
         self._turn_timer.stop()
         self._turn = None
-        if name == self.view.view:
+        if name == self.view.view or self.on_sheet:
             return
         self.view.view = name
         self._auto_fit = False
@@ -999,7 +1014,7 @@ class Viewport(QWidget):
         it kept in sight, and keeps it; whether there was one to show."""
         self._turn_timer.stop()
         self._turn = None
-        if not self.view.see_named(name):
+        if self.on_sheet or not self.view.see_named(name):
             return False
         self._auto_fit = False
         self._hover = self._target = self._snap = self._snapped = None
@@ -1012,8 +1027,45 @@ class Viewport(QWidget):
         """The named view shown now, if any (ADR 0051)."""
         return self.view.named_view
 
+    # A layout's sheet (ADR 0072)
+
+    @property
+    def on_sheet(self) -> bool:
+        """Whether it shows a layout's sheet, seen from above and no other
+        way."""
+        return self.layout_id is not None
+
+    def set_desk(self, background: tuple[int, int, int], paper: bool, margins: bool) -> None:
+        """How the sheet is laid on the screen: the color around the paper,
+        and whether the paper's edge and its printable area show."""
+        self.view.set_desk(background, PAPER_COLOR, paper, margins)
+        self._redraw()
+
+    def set_in_front(self, on: bool) -> None:
+        """Whether its tab is in front. Behind, a sheet leaves the changes of
+        the drawing for when it comes back: each one costs the scenes of all
+        its viewports."""
+        self._in_front = on
+        if on and self._behind:
+            self._behind = False
+            self.view.rebuild()
+            self.view.set_linetype_glyphs(linetype_shape_glyphs(self.document))
+            self._hover = None
+            self._redraw()
+
+    def _sheet_words(self, out: Overlay, color: RGBA) -> None:
+        """What a viewport of the sheet cannot show is said inside it."""
+        ratio = self.devicePixelRatioF()
+        for _, (left, top, right, bottom), why in self.view.sheet_windows():
+            if why == "perspective" and right - left > 40 and bottom - top > 20:
+                at = (left / ratio + 8.0, top / ratio + 18.0)
+                out.labels.append(Label(at, tr("In perspective: not drawn yet"), color))
+
     def apply(self, changes: CadChangeSet) -> None:
         """Follows a change of the document."""
+        if not self._in_front:
+            self._behind = True
+            return
         changed = self.view.update(changes)
         if (
             changes.document_changed
@@ -2054,7 +2106,9 @@ class Viewport(QWidget):
         self._redraw()
 
     def _read_grid_snap(self) -> CadGridSnap:
-        """This viewport's grid and snap (ADR 0052 D2)."""
+        """This viewport's grid and snap (ADR 0052 D2); none on a sheet."""
+        if self.on_sheet:
+            return CadGridSnap()
         if self.viewport_id is None:
             return self.document.grid_snap
         return self.document.grid_snap_of(self.viewport_id)
@@ -2558,6 +2612,10 @@ class Viewport(QWidget):
         else:
             out = Overlay()
         text = rgba(self.palette().text().color())
+        if self.on_sheet:
+            # On the paper, not on the window's colors.
+            text = rgba(crosshair_color(Crosshair(), QColor(*self.view.background)))
+            self._sheet_words(out, text)
         if self.hatching is not None:
             self.hatching.draw(self, out)
         if self._selected:
@@ -2673,7 +2731,8 @@ class Viewport(QWidget):
         """The cube and the bar as they show now, drawn again only when
         what they show changed."""
         _, axes = self.view.world_axes
-        named = self.view.named_view if self._show_cube or self._show_controls else None
+        shows_view = (self._show_cube or self._show_controls) and not self.on_sheet
+        named = self.view.named_view if shows_view else None
         state = State(
             width=self.width(),
             # Only a tiled viewport may be too short for the bar under the cube.
@@ -2688,10 +2747,12 @@ class Viewport(QWidget):
             panning=self._panning,
             orbiting=self._orbiting,
             zooming=self._zooming,
-            cube=self._show_cube and self._current,
+            cube=self._show_cube and self._current and not self.on_sheet,
             bar=self._show_bar and self._current,
-            brackets=(
-                # The current viewport's controls end in the layouts' bracket.
+            brackets=()
+            if self.on_sheet
+            # The current viewport's controls end in the layouts' bracket.
+            else (
                 (*bracket_words(self.view.view, self._visual_style, named), "")
                 if self._show_controls and self._current
                 else bracket_words(self.view.view, self._visual_style, named)
