@@ -360,8 +360,9 @@ takes it back:
   11.3 ms filling the view; on the GPU 0.8 ms. ARES's gas station, with 457
   gradients, from 17 to 32 ms on the CPU where they fill the view.
 - **Not checked yet:** as 3a; and no sample drawing has a background color.
-  The reference machine measures the gradients later, when the maintainer
-  arranges it; no pull request waits for it.
+- **On the reference machine**
+  ([report](../../testing/reference-machine/2026-12-27/hatches.txt)): 900 gradients take one
+  60 Hz frame on the GPU, and 19 to 30 ms a frame on the CPU.
 
 4b (2026-12-24), the ribbon tab:
 
@@ -387,8 +388,8 @@ takes it back:
   hatch: moving the cursor takes 1.2 to 2.2 ms more than during LINE, on the
   CPU and on the GPU; the picture is made again in 1 to 9 ms. Start-up: 1.4 ms
   for the tab's buttons; the rest is read with the first hatch.
-- **Not checked yet:** the reference machine. It is measured there later, when
-  the maintainer arranges it; no pull request waits for it.
+- **On the reference machine** (the same report): the cursor takes 0.4 to
+  1.3 ms more than during LINE.
 
 4c (2026-12-24), the Hatch Manager:
 
@@ -431,9 +432,10 @@ takes it back:
 - **A pattern read back from a hatch** is taken for the one of its name, ours
   or the user's, only if it draws the same; if not, the hatch keeps its own.
 - **Cost:** selecting a hatch takes 19 ms on the development machine, 16
-  before; each change, 3 ms, and 5 while typing. Not measured yet on the
-  reference machine: later, when the maintainer arranges it; no pull request
-  waits for it.
+  before; each change, 3 ms, and 5 while typing. On the reference machine
+  (the same report) selecting a hatch takes 114 ms, a polyline 50: most of
+  it is Properties, which makes its rows' lists again. A change takes 46 ms
+  there, with Properties and the drawing painted again.
 
 **Second part (2026-12-24): what a hatch fills, and EXPLODE.**
 
@@ -470,9 +472,9 @@ takes it back:
   in all: given back their own areas, none changes; split, the areas add up
   to the same; every pattern explodes.
 - **Cost** on the development machine: adding an area and undoing it, 6 ms; a
-  parquet exploded into 557 lines, 10 ms. Not measured yet on the reference
-  machine: later, when the maintainer arranges it; no pull request waits for
-  it.
+  parquet exploded into 557 lines, 10 ms. On the reference machine (the same
+  report), without the window: 0.13 ms the area, and 1.1 ms a parquet of 424
+  lines.
 
 **Third part (2026-12-24): Properties and the palettes' tool.** From the
 mockup's alternative A, *only what is used* (maintainer, 2026-12-24).
@@ -510,9 +512,10 @@ mockup's alternative A, *only what is used* (maintainer, 2026-12-24).
 - **Cost** on a cloud machine, not the reference one: the section takes 0.4 ms
   for one hatch, 3 ms for 100 and 17 ms for 2,000; the list of patterns opens
   in 19 ms the first time. Start-up reads no more modules than before, and
-  took no longer in seven starts of each. Not checked yet on a screen with a
-  real mouse, nor on the reference machine. It is measured there later, when
-  the maintainer arranges it; no pull request waits for it.
+  took no longer in seven starts of each. On the reference machine (the same
+  report) selecting 100 hatches takes 117 ms and 1,600, 183 ms on the GPU and
+  452 on the CPU, the drawing painted. Not checked yet on a screen with a real
+  mouse.
 
 **Delivery 6 (2026-12-25), built: associative hatches.**
 
@@ -566,9 +569,9 @@ mockup's alternative A, *only what is used* (maintainer, 2026-12-24).
   column each: opening the drawing, 18 ms, 14 before; saving it, 36 ms, 30
   before; moving all of it, 52 ms, 26 before; moving the walls and columns
   without the hatches, 65 ms, 13 before, when these stayed behind; moving a
-  single room, 0.05 ms. A change that touches no boundary costs the same. Not
-  measured yet on the reference machine: later, when the maintainer arranges
-  it; no pull request waits for it.
+  single room, 0.05 ms. A change that touches no boundary costs the same. On the
+  reference machine (the same report): moving all of it, 104 ms, 40 before;
+  the walls and columns alone, 154 ms, 29 before; a single room, 0.1 ms.
 
 1. **The patterns and the generator:** the `.pat` reader and writer, the
    bundled file, the generator in `arq-geometry`.

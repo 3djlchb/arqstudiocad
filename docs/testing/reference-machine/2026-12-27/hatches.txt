@@ -1,0 +1,103 @@
+Hatches since the first fills (ADR 0070 deliveries 3b, 4b, 5 and 6) on the
+reference machine, 2026-12-27
+
+LMDE 7, Linux 6.12.122, Intel Core i7-2600, 16 GB, GeForce GT 730 (NV106) on
+nouveau, Mesa 25.0.7 (OpenGL 4.3), X11 (Cinnamon) at 1920 x 1080 and 60 Hz.
+Desktop idle but for the code editor; no browser; Claude Desktop closed. GPU
+care rules: the traps counted after every run, the monitor kept on, no
+screen grabs. Traps: 0 throughout.
+
+Why: every delivery of ADR 0070 after 3a (2026-12-24/hatches.txt) left this
+machine for later.
+
+Builds, each with `uv sync`:
+  f3ae6019  main before the gradients (#548)
+  e1452e06  main before the associative hatches (#568)
+  0cf82f48  main after them, today's
+Three rounds, the order of each pair turned round in the second; medians
+of the rounds' medians, with their p95 in brackets, in ms.
+
+1. Gradients (3b): frames in a viewport of 1200 x 650, hf_fixtures.py's 900
+   gradients side by side, in four of the figures. f3ae6019 draws only their
+   outlines, so its column is not a gradient's cost before.
+
+                          f3ae6019          0cf82f48
+    GPU, pan all        16.59 (16.76)     16.59 (16.75)
+         zoom all       16.60 (16.76)     16.60 (16.75)
+         pan near       16.60 (16.77)     16.60 (16.76)
+         zoom near      16.59 (16.76)     16.58 (16.71)
+         level near     16.59 (16.72)     16.59 (16.71)
+    CPU, pan all         7.54 ( 8.92)     26.63 (28.68)
+         zoom all        6.98 ( 8.03)     29.73 (31.03)
+         pan near        6.18 ( 7.30)     21.29 (22.34)
+         zoom near       6.55 ( 7.74)     19.13 (21.09)
+         level near      6.79 ( 8.42)     22.46 (28.88)
+
+  On the card every frame is the display's. On the CPU 34 to 52 frames a
+  second, twice the development machine's 11 to 13 ms.
+
+  The 900 patterns and solids of 3a's report, without gradients: on the CPU
+  0.94 to 1.05 of f3ae6019's; on the GPU the same, and 33.2 -> 35.2 when the
+  patterns are made again at every frame, two refreshes in both.
+
+2. Associative hatches (6): 1,600 rooms, each a closed polyline, a column in
+   it and the associative hatch between them (hf_core.py), no window.
+
+                                    e1452e06   0cf82f48   ratio
+    move all of it                     39.8      104.4     2.62
+      undo                             12.1       14.8     1.22
+    move the walls and columns,
+      not the hatches                  28.6      154.4     5.40
+      undo                              8.6       14.9     1.73
+    move the hatches alone             10.5       91.9     8.78
+    copy all                           51.5       60.4     1.17
+    move one room                      0.03       0.10
+    move one room's walls              0.02       0.07
+    move a line that bounds nothing   0.008      0.009
+    add an area to a hatch             0.04       0.13
+
+  In e1452e06 the hatches stayed behind when their walls moved. The ratios
+  are near the development machine's (2.0 and 5.0). At most 0.1 ms a room;
+  an edit of a few objects is not felt, and one of a whole plan of 1,600
+  rooms takes 0.15 s. Opening and saving such a drawing: open-save.txt.
+
+3. In the main window (hf_window.py), 1900 x 960, 0cf82f48 alone, the same
+   4,800 objects, each selection with its events and the viewport painted:
+
+                                          GPU               CPU
+    select a polyline                49.9 ( 54.9)      53.1 ( 58.2)
+    select a hatch                  113.9 (118.1)     111.9 (116.3)
+      the first of the session        200               202
+    select 100 hatches              117.0 (119.6)     136.6 (137.9)
+    select 1,600 hatches            183.3 (185.9)     451.5 (461.1)
+    change its angle in Properties   46.3 ( 48.7)      43.7 ( 47.2)
+    HATCH starts, first time         31.8              30.2
+    cursor in LINE                   15.7 ( 16.1)      15.8 ( 17.3)
+    cursor in HATCH, the hatch seen  17.1 ( 17.9)      16.2 ( 17.5)
+    explode a parquet, 424 strokes    1.1               1.1
+
+  The cursor (4b): 0.4 to 1.3 ms more than in LINE, a parquet seen in the
+  room under it and another drawn beside it.
+
+  Selecting one hatch takes 2.2 times a polyline. cProfile over 20 of each:
+  Properties makes a list with its own style for each row that has choices,
+  about 7 ms each (setStyle 4, setItemWidget 3), at every selection, and a
+  hatch has four more than a polyline; and the ribbon changes its tab to
+  the Hatch Editor and back. It is felt as a short wait, the first time
+  above all.
+
+Conclusion: the hatches hold the floor. One thing is worth doing, for
+every kind of object and not only hatches: Properties could make a row's
+list when it is first used, or keep the ones it has. Not tried here.
+
+A first run of section 1's GPU frames was thrown away: a wrong value of
+ARQ_GPU_VIEWPORT had left them on the CPU.
+
+Scripts, in floor-measure/scripts (SHA-256):
+  hf_fixtures.py    9aeff03a1b0b343dfdc1897626097eef25507546b33ea6d6128e84667c5ea6fe
+  hf_core.py        fd522d4aed2246e13aaa6be2e9314c9dea6f041a6e46a0729711c57176c11768
+  hf_window.py      57d4dbd715b3ccbb2e1927471c7cf953be2ca50be3ad6b175fdd45571db7fef3
+  hf_profile.py     ec10a83745faff6d65d19e4010c1aba057578bb042d67831fafef15393d1c5a6
+  hf_series.sh      fe34a2b73bc6603b753416432ac0dbb2e7cc5b6302a4c3b01ad8bfe5c41b3e4c
+  hf_series_gpu.sh  4ef4782ca17928960c587b44be5d4389efdc1db1cf88424039667878fd091d61
+  hatch_frames.py   636e4595470e83e5517458ba5aff8d8cb3af5dfca2f3a1995e8518f1802bf361
