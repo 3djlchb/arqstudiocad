@@ -2,9 +2,11 @@
 //! AutoCAD keeps for each (`*Tn`), and moved, turned, scaled, mirrored,
 //! copied, erased and exploded whole, with that block.
 //!
-//! A table's block is in the table's own coordinates: from its insertion
-//! point, along its horizontal direction and up. So moving or turning a
-//! table changes only where it is placed; scaling it changes its block.
+//! A table's block starts at its insertion point and lies the way the table
+//! does: ProgeCAD keeps it so, and draws it as it is (2026-12-27). One that
+//! lies along X, whatever its table's direction, is read too. So moving a
+//! table changes only where it is placed; turning or scaling it changes its
+//! block.
 
 use acadrust::entities::Table;
 use acadrust::tables::BlockRecord;
@@ -15,7 +17,7 @@ use arq_geometry::{Point2, Transform2, Vector2};
 use crate::document::Document;
 use crate::entity::EntityId;
 use crate::error::{DocumentError, DocumentResult};
-use crate::translate::{handle, transform_whole};
+use crate::translate::{handle, text_data, transform_whole};
 
 /// What a table's block is named by, before its number.
 pub(crate) const TABLE_BLOCK: &str = "*T";
@@ -128,33 +130,113 @@ impl Frame {
     }
 }
 
-/// Whether the grid in block `record` lies along the table's direction
-/// already, rather than along X. No drawing at hand holds a turned table,
-/// so both ways of storing one are read (2026-12-23): the table's own size
-/// says which it is.
-fn is_turned(cad: &CadDocument, table: &Table, frame: &Frame, record: &BlockRecord) -> bool {
+/// How far the block of a table that lies as `frame` says is to be turned
+/// from one along X, in radians. One that faces down is kept along X: no
+/// drawing at hand says how another program keeps it.
+fn turn_of(frame: &Frame) -> f64 {
     if frame.normal.z < 0.0 || frame.across.x > 1.0 - 1e-12 {
+        0.0
+    } else {
+        frame.across.y.atan2(frame.across.x)
+    }
+}
+
+/// `parts`, made along X for `table`, as its block keeps them.
+pub(crate) fn as_stored(table: &Table, parts: &mut [EntityType]) -> DocumentResult<()> {
+    let angle = turn_of(&Frame::of(table));
+    if angle != 0.0 {
+        let turn = Transform2::rotation(Point2::ORIGIN, angle)?;
+        for part in parts {
+            transform_whole(part, turn);
+        }
+    }
+    Ok(())
+}
+
+/// Whether what a block holds may be a table's, laid in one way.
+#[derive(Clone, Copy)]
+struct Fit {
+    /// With its rows going down or up.
+    either: bool,
+    /// With them going the way the table says.
+    said: bool,
+}
+
+/// Whether the grid in block `record` lies along the table's direction
+/// already, rather than along X. Both ways are read: the table's own size
+/// says which it is, then which way its rows go and, where that does not
+/// tell, the direction of its lines and texts.
+fn is_turned(cad: &CadDocument, table: &Table, frame: &Frame, record: &BlockRecord) -> bool {
+    let angle = turn_of(frame);
+    if angle == 0.0 {
         return false;
     }
     let (width, height) = (table.total_width(), table.total_height());
     let slack = 1e-6 * (width + height);
-    let (mut level, mut turned, mut any) = (true, true, false);
-    let fits = |x: f64, y: f64| {
-        (-slack..=width + slack).contains(&x)
-            && ((-height - slack..=slack).contains(&y) || (-slack..=height + slack).contains(&y))
+    let goes_up = table.rows_flow_up();
+    let all = Fit {
+        either: true,
+        said: true,
     };
-    for line in cad.entities_in_block(&record.name) {
-        let EntityType::Line(line) = line else {
-            continue;
-        };
-        any = true;
-        for p in [line.start, line.end] {
-            let p = p - record.base_point;
-            level &= fits(p.x, p.y);
-            turned &= fits(p.dot(&frame.across), p.dot(&frame.up));
+    let (mut level, mut turned) = (all, all);
+    let narrow = |fit: &mut Fit, x: f64, y: f64| {
+        let across = (-slack..=width + slack).contains(&x);
+        let down = across && (-height - slack..=slack).contains(&y);
+        let up = across && (-slack..=height + slack).contains(&y);
+        fit.either &= down || up;
+        fit.said &= if goes_up { up } else { down };
+    };
+    let mut narrow_both = |p: Vector3| {
+        let p = p - record.base_point;
+        narrow(&mut level, p.x, p.y);
+        narrow(&mut turned, p.dot(&frame.across), p.dot(&frame.up));
+    };
+    let mut any = false;
+    for part in cad.entities_in_block(&record.name) {
+        if let EntityType::Line(line) = part {
+            any = true;
+            narrow_both(line.start);
+            narrow_both(line.end);
         }
     }
-    any && turned && !level
+    if !any {
+        // One with no lines: where its texts and its blocks are.
+        for part in cad.entities_in_block(&record.name) {
+            let at = match part {
+                EntityType::MText(text) => text.insertion_point,
+                EntityType::Text(text) => text.insertion_point,
+                EntityType::Insert(insert) => insert.insert_point,
+                _ => continue,
+            };
+            any = true;
+            narrow_both(at);
+        }
+    }
+    if !any || !turned.either {
+        return false;
+    }
+    if !level.either || level.said != turned.said {
+        return !level.either || turned.said;
+    }
+    cad.entities_in_block(&record.name)
+        .find_map(|part| {
+            let way = match part {
+                EntityType::Line(line) => {
+                    let along = line.end - line.start;
+                    along.y.atan2(along.x)
+                }
+                _ => text_data(part)?.rotation(),
+            };
+            // Up or across, they are at a quarter of a turn of one of the two.
+            let far = |from: f64| {
+                let quarter = std::f64::consts::FRAC_PI_2;
+                let rest = (way - from).rem_euclid(quarter);
+                rest.min(quarter - rest)
+            };
+            let (level, turned) = (far(0.0), far(angle));
+            ((level - turned).abs() > 1e-6).then_some(turned < level)
+        })
+        .unwrap_or(false)
 }
 
 /// Takes what `record`, the block of `table`, holds to where the table is.
@@ -169,7 +251,7 @@ pub(crate) fn placement(cad: &CadDocument, table: &Table, record: &BlockRecord) 
 /// What `table`, stored with no block, draws, made by ours (ADR 0069 D2),
 /// and what takes it to where the table is; None when ours cannot.
 pub(crate) fn made_parts(doc: &Document, table: &Table) -> Option<(Vec<EntityType>, Transform)> {
-    let parts = crate::table_block::generate(doc.cad(), table, &|h| doc.block_box(h))?;
+    let parts = doc.ruled_parts(table)?;
     Some((parts, Frame::of(table).placement()))
 }
 
@@ -300,7 +382,7 @@ impl Document {
     }
 
     /// Moves, turns, scales or mirrors table `id` whole. Its block changes
-    /// only when its size does.
+    /// when its size or its direction does.
     pub(crate) fn transform_table(&mut self, id: EntityId, t: Transform2) -> DocumentResult<()> {
         let table = self.table(id)?;
         let mut carried = table.clone();
@@ -308,16 +390,22 @@ impl Document {
         if let Some(record) = drawn_block(self.cad(), table) {
             let base = Point2::new(record.base_point.x, record.base_point.y)?;
             let frame = Frame::of(table);
-            if is_turned(self.cad(), table, &frame, record) {
-                // Its new direction would no longer be its grid's.
-                let angle = frame.across.y.atan2(frame.across.x);
-                contents = Transform2::rotation(base, -angle)?;
+            let was = if is_turned(self.cad(), table, &frame, record) {
+                turn_of(&frame)
+            } else {
+                0.0
+            };
+            carry(self.cad(), &mut carried, t);
+            let turn = turn_of(&Frame::of(&carried)) - was;
+            if turn.abs() > 1e-12 {
+                contents = Transform2::rotation(base, turn)?;
             }
             if (t.scale_factor() - 1.0).abs() > 1e-12 {
                 contents = contents.then(Transform2::scaling(base, t.scale_factor())?);
             }
+        } else {
+            carry(self.cad(), &mut carried, t);
         }
-        carry(self.cad(), &mut carried, t);
         if contents != Transform2::IDENTITY {
             self.change_table_block(&mut carried, |part| transform_whole(part, contents))?;
         }

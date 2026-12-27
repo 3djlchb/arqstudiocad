@@ -248,7 +248,7 @@ def test_from_the_blocks_has_its_templates_and_uses_no_size(qtbot: QtBot) -> Non
     assert dialog.preview.pictures
     scale, corner = dialog.preview.placed()
     assert scale * 414 == pytest.approx(dialog.preview.width() - 2 * MARGIN)
-    assert corner.y() > MARGIN, "in the middle, when all of it is seen"
+    assert corner.y() == MARGIN, "from its top, when not all of it is seen"
     dialog.template.setCurrentIndex(1)
     dialog.template.activated.emit(1)
     assert said(dialog)[:3] == ["Legend", "Symbol", "Description"]

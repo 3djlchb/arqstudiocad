@@ -17,7 +17,7 @@ from test_point_input import mouse, plan
 from test_trim import Harness
 from ui_fakes import QuietUi
 
-from arqstudiocad.core import CadArc, CadEllipse, CadLine
+from arqstudiocad.core import CadArc, CadCircle, CadEllipse, CadLine
 from arqstudiocad.i18n import set_language
 from arqstudiocad.ui.main_window import MainWindow
 from arqstudiocad.ui.overlay import Stroke
@@ -91,6 +91,49 @@ def test_a_circle_by_its_center_the_point_picked_and_a_second() -> None:
     h.run("0,10", "20,20")
     (dim,) = dimensions(h)
     assert measured(h, dim) == (90.0, True), "by its center"
+    # Moved and made larger: the points on it with it, the angle the same.
+    h.document.set_entity_geometry(circle, CadCircle((7.0, 3.0), 25.0))
+    assert measured(h, dim) == (90.0, True), "the points on it followed"
+
+
+def test_a_circle_picked_beside_its_line_and_a_second_point_off_it() -> None:
+    h = Harness()
+    circle, _ = h.document.add_circle((0.0, 0.0), 10.0)
+    h.run("DIMANGULAR")
+    h.runner.answer_entity(circle, (10.4, 0.0))  # as near as the pick box is
+    h.run("0,15", "20,20")  # off the circle: free
+    (dim,) = dimensions(h)
+    grips = [g.point for g in h.document.grips([dim])]
+    ends = {(round(x, 6), round(y, 6)) for x, y in grips}
+    assert (10.0, 0.0) in ends, "on the circle, not where it was picked"
+    h.document.set_entity_geometry(circle, CadCircle((5.0, 0.0), 10.0))
+    turned = round(math.degrees(math.atan2(15.0, -5.0)), 6)
+    assert measured(h, dim) == (turned, True), "the second point where it was typed"
+
+
+def test_a_circle_and_the_end_of_a_line_on_it() -> None:
+    h = Harness()
+    circle, _ = h.document.add_circle((0.0, 0.0), 10.0)
+    line = h.line((0.0, 10.0), (0.0, 30.0))
+    h.run("DIMANGULAR")
+    h.runner.answer_entity(circle, (10.0, 0.0))
+    h.runner.answer_point((0.0, 10.0), "END")
+    h.run("20,20")
+    (dim,) = dimensions(h)
+    h.document.set_entity_geometry(line, CadLine((10.0, 10.0), (10.0, 30.0)))
+    assert measured(h, dim) == (45.0, True), "it follows the line it was picked by"
+
+
+def test_a_quadrant_of_the_circle_follows_the_circle() -> None:
+    h = Harness()
+    circle, _ = h.document.add_circle((0.0, 0.0), 10.0)
+    h.run("DIMANGULAR")
+    h.runner.answer_entity(circle, (10.0, 0.0))
+    h.runner.answer_point((-10.0, 0.0), "QUA")
+    h.run("0,20")
+    (dim,) = dimensions(h)
+    h.document.set_entity_geometry(circle, CadCircle((0.0, 50.0), 10.0))
+    assert measured(h, dim) == (180.0, True)
 
 
 def test_three_points_each_by_its_snap_and_the_quadrant() -> None:

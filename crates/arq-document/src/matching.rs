@@ -304,7 +304,8 @@ impl Document {
             .get_entity(handle(target))
             .ok_or(DocumentError::EntityNotFound(target))?
             .clone();
-        let table_layer = matches!(copy, EntityType::Table(_)).then(|| copy.common().layer.clone());
+        let to_table = matches!(copy, EntityType::Table(_));
+        let table_layer = to_table.then(|| copy.common().layer.clone());
         let to = &mut copy;
         let mut changed = false;
         {
@@ -370,11 +371,6 @@ impl Document {
         {
             changed |= give_hatch(from, to);
         }
-        if settings.table
-            && let (EntityType::Table(from), EntityType::Table(to)) = (&from, &mut *to)
-        {
-            changed |= put(&mut to.table_style_handle, from.table_style_handle);
-        }
         if settings.multileader
             && let (EntityType::MultiLeader(from), EntityType::MultiLeader(to)) = (&from, &mut *to)
         {
@@ -394,6 +390,12 @@ impl Document {
             if let Some(before) = table_layer {
                 self.relayer_table(target, &before)?;
             }
+        }
+        if settings.table
+            && to_table
+            && let EntityType::Table(from) = &from
+        {
+            changed |= self.match_table(from, target)?;
         }
         let matched = settings.dimension && self.match_dimension(source, target)?;
         if changed && !matched {

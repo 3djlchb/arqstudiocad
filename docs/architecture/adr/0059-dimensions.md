@@ -227,7 +227,9 @@ in ProgeCAD on the Windows laptop before the delivery is done.
 LibreDWG's `example_2000.dwg` and Autodesk's annotation scaling sample):
 - the place along the object (`osnap_distance`) is a line's or a
   polyline segment's parameter from 0 at its start to 1 at its end, an
-  arc's angle (its end written past its start, `a1 + 2π`), and for an
+  arc's angle (its end written past its start, `a1 + 2π`; its end is an
+  endpoint, 1, and its start a start point, 13, which is all ProgeCAD goes
+  by, 2026-12-27), and for an
   intersection the place on the first object;
 - a lightweight polyline's segment is named by its GS marker: segment
   `k` runs from vertex `k - 1` to vertex `k`, the closing one back to
@@ -351,8 +353,10 @@ the same help. System variables keep their English names, as in AutoCAD
      it. The text follows DIMTMOVE: 0 takes the dimension line with it,
      the text's middle where it was put; 2 leaves the line; 1 leaves it
      too and draws a leader from the line's middle to the nearer end of
-     the text, a gap before it (the maintainer's choice, 2026-12-15; to be
-     checked in ProgeCAD on the Windows laptop). STRETCH moves the
+     the text, a gap before it (the maintainer's choice, 2026-12-15;
+     ProgeCAD 2026 shows ours, and one it draws again has a landing under
+     the text: [observations](../../testing/progecad-associative-dimensions.md)).
+     STRETCH moves the
      points inside its window the same way, the text's middle among
      them, and the whole dimension when its measured points and line are
      all inside. The dimension follows the grip as it is dragged. Those
@@ -491,8 +495,14 @@ the same help. System variables keep their English names, as in AutoCAD
      the second's (`kXline1Start`, `kXline1End`, `kXline2Start`,
      `kXline2End`); by three points the first and second points, then
      the vertex (`kXline1Point`, `kXline2Point`, `kVertexPoint`); an arc
-     by its ends and its center, a circle by its center and the second
-     point's snap, three points by their snaps. LibreDWG's
+     by its ends and its center, a circle by its center and the points
+     on it, three points by their snaps. The point a circle is picked at
+     is put on it, and the second is tied to it when it is on it, each by
+     its angle (nearest, snap 10), as ProgeCAD's own (maintainer,
+     2026-12-27): they move with the circle and slide out or in with its
+     radius. A second point off the circle is free, or follows what its
+     snap names, on the circle or not. Turned or mirrored together, both
+     keep their points. LibreDWG's
      `example_2000.dwg`, saved by AutoCAD, holds one between two
      segments of a polyline written in that order, and it now follows
      the polyline; the same drawing's arc length dimension writes its
@@ -624,12 +634,15 @@ the same help. System variables keep their English names, as in AutoCAD
      arrow's block it is the dimension line's color. A style that keeps
      the line's color is written as before. The generator draws the arrow
      itself in its color, so it is where the plain one would be; the
-     blocks of the open arrow and the dot also bring the line behind them,
-     since AutoCAD's documentation says it trims the dimension line at a
-     user's arrow. An arrow changed in Properties keeps the color, and
+     blocks of the open and closed arrows, the dot and the ticks also bring
+     the line behind them, since AutoCAD's documentation says it trims the
+     dimension line at a user's arrow, and ProgeCAD 2026 does. An arrow
+     changed in Properties keeps the color, and
      PURGE keeps the blocks that styles, dimensions and leaders name as
-     arrows. How AutoCAD and ProgeCAD draw these blocks is still to be
-     checked in them;
+     arrows. ProgeCAD 2026 draws them in their color (2026-12-27); AutoCAD
+     is still to be checked. AutoCAD's own arrows have the blocks ProgeCAD
+     makes for them: the open, the closed and the dot with the line behind
+     them, and the dot as wide as an arrow is long, twice as before;
    - 8c: Override and Compare.
 9. **Arc length, ordinate, jogged radius, tolerances and alternate
    units, and `DIM`.**

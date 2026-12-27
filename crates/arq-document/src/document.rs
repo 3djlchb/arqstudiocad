@@ -85,6 +85,7 @@ impl Document {
         crate::tables::mend_label_rows(&mut cad);
         crate::table_style_map::take_maps(&mut cad);
         crate::table_styles::take_current(&mut cad);
+        crate::table_beside::take_back(&mut cad);
         let mut doc = Self {
             cad: Box::new(cad),
             model: crate::model::OwnModel::default(),
@@ -114,6 +115,7 @@ impl Document {
         doc.rebuild_model();
         doc.find_block_tables();
         doc.find_block_formulas();
+        doc.dress_read_tables();
         // Associative dimensions follow their objects (ADR 0059 D4); the
         // links are derived as it is set.
         doc.set_evaluator(

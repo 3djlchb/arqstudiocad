@@ -148,6 +148,7 @@ fn a_new_table_is_made_in_its_style_s_formats() {
             style: None,
             row_kinds: None,
             texts: vec![vec!["1".into()], vec!["2".into()], vec!["3".into()]],
+            extras: Default::default(),
         })
         .unwrap();
     assert_eq!(says(&doc, id), ["1", "2", "3.00"]);
