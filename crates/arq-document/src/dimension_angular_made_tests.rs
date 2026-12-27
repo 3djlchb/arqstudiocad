@@ -8,7 +8,7 @@ use acadrust::objects::{AssocDimensionAssociation, AssociativeData, ObjectType};
 use acadrust::types::Vector3;
 use acadrust::{EntityType, Handle};
 use arq_geometry::snap::SnapKind;
-use arq_geometry::{Arc, Line, Point2, Transform2, Vector2};
+use arq_geometry::{Arc, Circle, Line, Point2, Transform2, Vector2};
 
 use crate::change::Change;
 use crate::dimension_assoc::DimensionAnchor;
@@ -404,6 +404,132 @@ fn an_associative_angle_is_saved_and_followed_again() {
         })
         .unwrap();
         assert_eq!(text(&back, d), "90°", "{name}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A circle of radius 40 and an angle by it, from its right to `second`.
+fn by_circle(doc: &mut Document, second: (f64, f64)) -> (EntityId, EntityId) {
+    let round = Circle::new(p(0.0, 0.0), 40.0).unwrap();
+    let circle = add(doc, PlanGeometry::new(round.into()));
+    let s = three((0.0, 0.0), (40.0, 0.0), second, (40.0, 40.0));
+    let on_it = on(SnapKind::Nearest, circle);
+    let center = on(SnapKind::Center, circle);
+    let made = doc.add_angular_dimension(&s, [on_it, on_it, center, None]);
+    (circle, made.unwrap()[0])
+}
+
+/// The first and second points and the vertex of a three-point angle.
+fn points(doc: &Document, id: EntityId) -> [(f64, f64); 3] {
+    let Dimension::Angular3Pt(a) = dim(doc, id) else {
+        panic!("three-point");
+    };
+    [r(a.first_point), r(a.second_point), r(a.angle_vertex)]
+}
+
+#[test]
+fn by_a_circle_the_points_on_it_follow_by_their_angles() {
+    let mut doc = Document::new();
+    let (circle, d) = by_circle(&mut doc, (0.0, 40.0));
+    let w = written(&doc, d);
+    assert_eq!(w.associativity, 0b111);
+    let kept: Vec<(u8, f64)> = (0..3)
+        .map(|slot| &w.references[slot][0])
+        .map(|r| (r.osnap_type, r.osnap_distance))
+        .collect();
+    let quarter = std::f64::consts::FRAC_PI_2;
+    assert_eq!(kept, [(10, 0.0), (10, quarter), (3, 0.0)], "as ProgeCAD's");
+    let shift = Transform2::translation(Vector2::new(10.0, 5.0).unwrap());
+    let mut change = operation(&mut doc, |doc| doc.transform_entity(circle, shift)).unwrap();
+    assert_eq!(points(&doc, d), [(50.0, 5.0), (10.0, 45.0), (10.0, 5.0)]);
+    assert_eq!(text(&doc, d), "90°");
+    doc.undo_change(&mut change).unwrap();
+    assert_eq!(points(&doc, d), [(40.0, 0.0), (0.0, 40.0), (0.0, 0.0)]);
+    operation(&mut doc, |doc| doc.transform_entity(circle, shift)).unwrap();
+    // A larger circle: they slide out to it, the angle the same.
+    let larger = Circle::new(p(10.0, 5.0), 50.0).unwrap();
+    operation(&mut doc, |doc| {
+        doc.set_plan_geometry(circle, PlanGeometry::new(larger.into()))
+    })
+    .unwrap();
+    assert_eq!(points(&doc, d), [(60.0, 5.0), (10.0, 55.0), (10.0, 5.0)]);
+    assert_eq!(text(&doc, d), "90°");
+    assert!(doc.is_associative(d));
+}
+
+#[test]
+fn by_a_circle_a_second_point_off_it_is_free() {
+    let mut doc = Document::new();
+    let (circle, d) = by_circle(&mut doc, (0.0, 70.0));
+    let w = written(&doc, d);
+    assert_eq!(w.associativity, 0b101);
+    assert!(w.references[1].is_empty());
+    let shift = Transform2::translation(Vector2::new(10.0, 5.0).unwrap());
+    operation(&mut doc, |doc| doc.transform_entity(circle, shift)).unwrap();
+    assert_eq!(points(&doc, d), [(50.0, 5.0), (0.0, 70.0), (10.0, 5.0)]);
+}
+
+#[test]
+fn turned_or_mirrored_with_its_circle_it_still_follows() {
+    let turn = Transform2::rotation(p(0.0, 0.0), std::f64::consts::FRAC_PI_2).unwrap();
+    let mirror = Transform2::mirror(Line::new(p(0.0, 0.0), p(0.0, 1.0)).unwrap());
+    for (how, first, second) in [
+        (turn, (0.0, 40.0), (-40.0, 0.0)),
+        (mirror, (-40.0, 0.0), (0.0, 40.0)),
+    ] {
+        let mut doc = Document::new();
+        let (circle, d) = by_circle(&mut doc, (0.0, 40.0));
+        operation(&mut doc, |doc| {
+            doc.transform_entity(circle, how)?;
+            doc.transform_entity(d, how)
+        })
+        .unwrap();
+        assert_eq!(points(&doc, d), [first, second, (0.0, 0.0)]);
+        assert_eq!(written(&doc, d).associativity, 0b111);
+        let shift = Transform2::translation(Vector2::new(5.0, 0.0).unwrap());
+        operation(&mut doc, |doc| doc.transform_entity(circle, shift)).unwrap();
+        let along = |(x, y): (f64, f64)| (x + 5.0, y);
+        assert_eq!(points(&doc, d), [along(first), along(second), (5.0, 0.0)]);
+    }
+    // Turned alone, round the center: it is on the circle, but no longer
+    // where it was tied, as with any other object.
+    let mut doc = Document::new();
+    let (_, d) = by_circle(&mut doc, (0.0, 40.0));
+    operation(&mut doc, |doc| doc.transform_entity(d, turn)).unwrap();
+    assert!(written(&doc, d).references[0].is_empty());
+}
+
+#[test]
+fn an_angle_by_a_circle_is_saved_followed_again_and_continued() {
+    let dir = std::env::temp_dir().join(format!("arq-dimcircle-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut doc = Document::new();
+    let (circle, d) = by_circle(&mut doc, (0.0, 40.0));
+    let next = doc
+        .add_chained_dimension(
+            &crate::dimension_chain::ChainedDimensionSpec {
+                base: d,
+                from: 1,
+                point: p(-60.0, 0.0),
+                continued: true,
+            },
+            None,
+        )
+        .unwrap()[0];
+    for name in ["circle.dwg", "circle.dxf"] {
+        let path = dir.join(name);
+        doc.save(&path).unwrap();
+        let mut back = Document::open(&path).unwrap();
+        assert!(
+            back.is_associative(d) && back.is_associative(next),
+            "{name}"
+        );
+        let shift = Transform2::translation(Vector2::new(10.0, 5.0).unwrap());
+        operation(&mut back, |doc| doc.transform_entity(circle, shift)).unwrap();
+        let moved = [(50.0, 5.0), (10.0, 45.0), (10.0, 5.0)];
+        assert_eq!(points(&back, d), moved, "{name}");
+        let [first, _, vertex] = points(&back, next);
+        assert_eq!([first, vertex], [moved[1], moved[2]], "{name}");
     }
     let _ = std::fs::remove_dir_all(&dir);
 }

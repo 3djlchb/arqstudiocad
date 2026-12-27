@@ -829,3 +829,31 @@ fn a_dimension_made_associative_is_saved_and_followed_again() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_nearest_point_follows_a_circle_and_is_kept_as_read_elsewhere() {
+    let mut doc = Document::new();
+    let circle = add(
+        &mut doc,
+        PlanGeometry::new(Circle::new(p(0.0, 0.0), 5.0).unwrap().into()),
+    );
+    let measured = add(&mut doc, line((40.0, 0.0), (60.0, 0.0)));
+    let d = linear(&mut doc, (5.0, 0.0), (50.0, 0.0), (25.0, 20.0));
+    associate(&mut doc, d, [Some(at(NEAREST, circle, 0.0)), None]);
+    operation(&mut doc, |doc| {
+        doc.transform_entity(circle, shift(-10.0, 3.0))
+    })
+    .unwrap();
+    assert_eq!(points(&doc, d)[..2], [(-5.0, 3.0), (50.0, 0.0)]);
+    // On a line its place is not known from a sample: not followed, and
+    // nothing of it lost.
+    let other = linear(&mut doc, (0.0, 50.0), (50.0, 0.0), (25.0, 20.0));
+    let handle = associate(&mut doc, other, [None, Some(at(NEAREST, measured, 0.5))]);
+    assert!(!doc.is_associative(other));
+    operation(&mut doc, |doc| {
+        doc.transform_entity(measured, shift(0.0, 5.0))
+    })
+    .unwrap();
+    assert_eq!(points(&doc, other)[1], (50.0, 0.0));
+    assert!(doc.cad().objects.contains_key(&handle));
+}
