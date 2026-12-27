@@ -6,6 +6,7 @@
 //! new drawings.
 
 use std::borrow::Cow;
+use std::sync::Arc;
 
 use acadrust::entities::table::{
     CellRange, CellStyleType, LegacyTableStyleOverride, TableBreakRange,
@@ -26,9 +27,13 @@ use crate::table_block::{
     BlockBox, TableHold, fit_rows, flows_up, generate, look, text_rise, undrawable,
 };
 use crate::table_cells::write_cell;
-use crate::table_designs::DesignOptions;
+use crate::table_designs::{DesignOptions, Roles};
 use crate::table_dress::{Formats, dress_cell};
+use crate::table_formulas::calculate;
 use crate::table_scale::merges;
+use crate::table_serials::number;
+use crate::table_sheet::TableSheet;
+use crate::table_totals::total_at_end;
 use crate::tables::TABLE_BLOCK;
 use crate::translate::{color_from_codec, plain_paragraphs};
 
@@ -65,6 +70,26 @@ impl RowKind {
     }
 }
 
+/// What a table may be made with besides its empty rows (the Insert Table
+/// dialog's; ADR 0069 D6).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TableExtras {
+    /// Which parts of its design it shows, if its table style is one.
+    pub look: DesignOptions,
+    /// What the header says over its first column, narrower than the others,
+    /// which then numbers the data rows; None, or a table of one column: it is
+    /// as any other.
+    pub number: Option<String>,
+    /// What a row at its end says in the first column, that adds up the
+    /// others; None: there is none.
+    pub total: Option<String>,
+    /// The cells it is made with, read from a file (ADR 0069 D8): they give
+    /// it its columns, besides the one that numbers its rows, and its rows,
+    /// besides the total. Its columns are as wide as `column_width` on
+    /// average.
+    pub sheet: Option<Arc<TableSheet>>,
+}
+
 /// What TABLE makes (ADR 0069 D3): where, how many columns and data rows,
 /// their sizes, and what the cells say. The table style adds its title and
 /// header rows, unless it leaves them out.
@@ -90,6 +115,70 @@ pub struct TableSpec {
     /// What the cells say, by row from the first and by column, as plain
     /// text; what is missing is left empty.
     pub texts: Vec<Vec<String>>,
+    /// What else it has. Its rows are besides `data_rows`.
+    pub extras: TableExtras,
+}
+
+impl TableSpec {
+    /// How many rows follow the data ones.
+    fn after(&self) -> usize {
+        usize::from(self.extras.total.is_some())
+    }
+
+    /// How wide its first column is, which may be the one of the numbers.
+    fn first_width(&self, cad: &CadDocument) -> f64 {
+        if self.is_numbered() {
+            numbers_width(cad).min(self.column_width)
+        } else {
+            self.width_of(0)
+        }
+    }
+
+    /// Whether its first column is that of the numbers.
+    fn is_numbered(&self) -> bool {
+        self.extras.number.is_some() && self.columns > 1
+    }
+
+    /// How wide its column `at` is, counted from the first that is not the
+    /// one of the numbers.
+    fn width_of(&self, at: usize) -> f64 {
+        let sheet = self.extras.sheet.as_ref();
+        sheet.map_or(self.column_width, |sheet| {
+            sheet.width(at, self.column_width)
+        })
+    }
+
+    /// It with the columns and the rows of its sheet, if it has one, in
+    /// `style`.
+    fn sized(&self, style: &TableStyle) -> Cow<'_, Self> {
+        let Some(sheet) = &self.extras.sheet else {
+            return Cow::Borrowed(self);
+        };
+        let (rows, columns) = sheet.size();
+        let mut sized = self.clone();
+        sized.columns = columns + usize::from(self.extras.number.is_some());
+        sized.data_rows = rows - sized.labels(style);
+        Cow::Owned(sized)
+    }
+
+    /// How many rows it has over its data ones, in `style`.
+    fn labels(&self, style: &TableStyle) -> usize {
+        let kinds = || self.row_kinds.unwrap_or_else(|| style_kinds(style));
+        let sheet = self.extras.sheet.as_ref();
+        sheet.map_or_else(
+            || rows_above(self.row_kinds, style),
+            |sheet| sheet.labels(kinds()),
+        )
+    }
+}
+
+/// How wide a column of numbers is at most: 18 in a metric drawing.
+fn numbers_width(cad: &CadDocument) -> f64 {
+    if cad.header.measurement == 0 {
+        0.7
+    } else {
+        18.0
+    }
 }
 
 /// A window TABLE is fitted in: two opposite corners, and of the columns and
@@ -116,6 +205,8 @@ pub struct TableWindow {
     /// Insert Table dialog's): the table has then two rows over its data
     /// ones, whatever they are. None: those its table style gives it.
     pub row_kinds: Option<[RowKind; 3]>,
+    /// What else it has, within the window too.
+    pub extras: TableExtras,
 }
 
 /// What a table to be made looks like, for the Insert Table dialog, in
@@ -511,8 +602,11 @@ impl Document {
         if spec.data_rows == 0 || spec.row_lines == 0 {
             return Err(refused("a table has at least one row, one line high"));
         }
-        let labels = rows_above(spec.row_kinds, style);
-        let rows = spec.data_rows.saturating_add(labels);
+        let labels = spec.labels(style);
+        let rows = spec
+            .data_rows
+            .saturating_add(labels)
+            .saturating_add(spec.after());
         if rows.saturating_mul(spec.columns) > MOST_CELLS {
             return Err(refused(format!("a table has at most {MOST_CELLS} cells")));
         }
@@ -520,9 +614,10 @@ impl Document {
     }
 
     /// The table `spec` describes in `style`, not in the drawing yet, its
-    /// rows without their heights.
+    /// rows without their heights and its formulas in its cells.
     fn table_of(&self, spec: &TableSpec, style: &TableStyle) -> DocumentResult<Table> {
-        let rows = spec.data_rows + Self::check(spec, style)?;
+        let labels = Self::check(spec, style)?;
+        let rows = labels + spec.data_rows + spec.after();
         let kinds = spec.row_kinds.unwrap_or_else(|| style_kinds(style));
         let at = Vector3::new(spec.insertion.x(), spec.insertion.y(), 0.0);
         let mut table = Table::new(at, rows, spec.columns);
@@ -531,6 +626,11 @@ impl Document {
             .name()
             .clone_into(&mut table.common.layer);
         table.set_uniform_column_width(spec.column_width);
+        table.columns[0].width = spec.first_width(self.cad());
+        let numbered = usize::from(spec.is_numbered());
+        for (at, column) in table.columns[numbered..].iter_mut().enumerate() {
+            column.width = spec.width_of(at);
+        }
         // As the programs that write R2010 and later: the row says which of
         // the style's cell styles it takes, and a table is one part.
         table.base_style = Some(CellStyle {
@@ -568,7 +668,33 @@ impl Document {
                 }
             }
         }
-        self.dress_design(&mut table, None, DesignOptions::default());
+        let extras = &spec.extras;
+        if let Some(sheet) = &extras.sheet {
+            sheet.write(&mut table, style, numbered);
+        }
+        // Of the rows over the others, one can be of data too.
+        let data = kinds[..labels.min(2)]
+            .iter()
+            .take_while(|kind| **kind != RowKind::Data)
+            .count();
+        if let (Some(heading), true) = (&extras.number, spec.columns > 1) {
+            let first = [data, 0, labels + spec.data_rows - 1, 0];
+            number(self, &mut table, None, first, heading)?;
+        }
+        if let Some(label) = &extras.total {
+            let columns: Vec<usize> = match &extras.sheet {
+                Some(sheet) => sheet.numbers(data).map(|at| at + numbered).collect(),
+                None => (0..spec.columns).collect(),
+            };
+            if let Some(sheet) = &extras.sheet {
+                sheet.format_total(&mut table, data, numbered);
+            }
+            total_at_end(&mut table, label, data, &columns)?;
+        }
+        if extras.number.is_some() || extras.total.is_some() {
+            calculate(self, &mut table)?;
+        }
+        self.dress_design(&mut table, None, extras.look);
         Ok(table)
     }
 
@@ -576,7 +702,10 @@ impl Document {
     /// the data rows its lines of text, the ones over them one, and more
     /// where what they say needs it.
     fn set_rows(cad: &CadDocument, table: &mut Table, spec: &TableSpec) {
-        let labels = table.rows.len().saturating_sub(spec.data_rows);
+        let labels = table
+            .rows
+            .len()
+            .saturating_sub(spec.data_rows + spec.after());
         crate::text_list::hang(cad, None, table);
         // The data rows are alike: the first tells the rest.
         let heights: Vec<f64> = (0..=labels.min(table.rows.len() - 1))
@@ -597,6 +726,7 @@ impl Document {
     /// its id.
     pub fn add_table(&mut self, spec: &TableSpec) -> DocumentResult<EntityId> {
         let mut style = self.style_for(spec.style.as_deref())?;
+        let spec = &*spec.sized(&style);
         let table = self.table_of(spec, &style)?;
         if style.handle.is_null() {
             style.handle = self.add_table_style(style.clone())?;
@@ -606,7 +736,19 @@ impl Document {
         };
         table.table_style_handle = Some(style.handle);
         Self::set_rows(self.cad(), &mut table, spec);
+        let extras = &spec.extras;
+        let formulas = extras.number.is_some() || extras.total.is_some();
+        let shows = extras.look != DesignOptions::default() && Roles::of(Some(&style)).is_some();
         let h = self.cad_mut().add_entity(EntityType::Table(table))?;
+        if shows {
+            self.put_design_options(h, extras.look);
+        }
+        if formulas {
+            // They are kept as fields.
+            let table = self.table(h.value())?.clone();
+            self.put_table(h.value(), table, None)?;
+            return Ok(h.value());
+        }
         self.write_table_block(h)?;
         self.sync_entity(h.value());
         Ok(h.value())
@@ -619,11 +761,12 @@ impl Document {
         let Some(EntityType::Table(table)) = self.cad().get_entity(h) else {
             return Err(DocumentError::EntityNotFound(h.value()));
         };
-        let Some(parts) = generate(self.cad(), table, &|h| self.block_box(h)) else {
+        let Some(mut parts) = self.ruled_parts(table) else {
             let why =
                 undrawable(self.cad(), table).map_or("its sizes are not numbers", TableHold::why);
             return Err(refused(format!("the table cannot be drawn: {why}")));
         };
+        crate::tables::as_stored(table, &mut parts)?;
         let name = crate::tables::block_record(self.cad(), table)
             .map_or_else(String::new, |record| record.name.clone());
         let (name, owner) = self.own_anonymous_block(h, &name, TABLE_BLOCK)?;
@@ -639,7 +782,7 @@ impl Document {
 
     /// The table `spec` describes with its rows' heights, not in the drawing,
     /// and what `then` reads in it, given the drawing its style is in.
-    fn laid_out<T>(
+    pub(crate) fn laid_out<T>(
         &self,
         spec: &TableSpec,
         then: impl FnOnce(&CadDocument, &Table) -> T,
@@ -666,13 +809,19 @@ impl Document {
     /// or has too many cells to follow. Changes nothing.
     pub fn table_preview(&self, spec: &TableSpec) -> DocumentResult<Vec<[Point2; 2]>> {
         let style = self.style_for(spec.style.as_deref())?;
-        let rows = spec.data_rows + Self::check(spec, &style)?;
+        let spec = &*spec.sized(&style);
+        let rows = spec.data_rows + spec.after() + Self::check(spec, &style)?;
         let many = rows * spec.columns > MOST_PREVIEW;
         // The data rows are alike: one tells the rest.
         let shown = TableSpec {
             data_rows: if many { 1 } else { spec.data_rows },
             columns: if many { 1 } else { spec.columns },
             texts: Vec::new(),
+            extras: if many {
+                TableExtras::default()
+            } else {
+                spec.extras.clone()
+            },
             ..spec.clone()
         };
         let lines = self.laid_out(&shown, |cad, table| {
@@ -685,10 +834,12 @@ impl Document {
                 }));
             }
             if lines.is_empty() {
-                let width = spec.columns as f64 * spec.column_width;
+                let numbered = usize::from(spec.is_numbered());
+                let others = (1 - numbered..spec.columns - numbered).map(|at| spec.width_of(at));
+                let width = spec.first_width(cad) + others.sum::<f64>();
                 let data = table.rows.last().map_or(0.0, |row| row.height);
-                let height = table.rows.iter().map(|r| r.height).sum::<f64>()
-                    + data * (spec.data_rows - shown.data_rows) as f64;
+                let more = rows - table.rows.len();
+                let height = table.rows.iter().map(|r| r.height).sum::<f64>() + data * more as f64;
                 let y = if flows_up(cad, table) {
                     height
                 } else {
@@ -714,11 +865,13 @@ impl Document {
     }
 
     /// What the table `spec` describes looks like, its cells empty: its
-    /// fills, its borders and where its texts would go; of one of very many
-    /// cells, only its outline. Changes nothing.
+    /// fills, its borders and where its texts would go, with what its extras
+    /// say; of one of very many cells, only its outline. Changes nothing.
     pub fn table_sample(&self, spec: &TableSpec) -> DocumentResult<TableSample> {
         let style = self.style_for(spec.style.as_deref())?;
-        let rows = spec.data_rows + Self::check(spec, &style)?;
+        let spec = &*spec.sized(&style);
+        let labels = Self::check(spec, &style)?;
+        let rows = labels + spec.data_rows + spec.after();
         if rows * spec.columns > MOST_PREVIEW {
             let origin = Point2::new(0.0, 0.0)?;
             let outline = self.table_preview(&TableSpec {
@@ -746,15 +899,25 @@ impl Document {
         self.laid_out(&empty, |cad, table| {
             let mut table = table.clone();
             // Each cell says its cell style's number, its row as high as it
-            // was: what is drawn there is not the drawing's text.
+            // was, and after it what it does say: what is drawn there is not
+            // the drawing's text.
             for row in &mut table.rows {
-                let says = row.style_id.to_string();
                 for cell in &mut row.cells {
+                    let own = spoken(cell.text_value()).map(|said| plain_paragraphs(&said.text));
+                    let says = format!("{}|{}", row.style_id, own.unwrap_or_default());
                     cell.set_text(&says);
                 }
             }
             let mut sample = sample_of(cad, &table, &|_| None, |_| Vec::new());
-            sample.texts.iter_mut().for_each(|text| text.says.clear());
+            for text in &mut sample.texts {
+                let (kind, own) = text.says.split_once('|').unwrap_or_default();
+                text.kind = match kind {
+                    "1" => RowKind::Title,
+                    "2" => RowKind::Header,
+                    _ => RowKind::Data,
+                };
+                text.says = own.to_owned();
+            }
             sample
         })
     }
@@ -774,16 +937,38 @@ impl Document {
     /// before the window does, and go past one too small.
     pub fn table_in_window(&self, window: &TableWindow) -> DocumentResult<TableSpec> {
         let (a, b) = (window.first, window.second);
+        let style = self.style_for(window.style.as_deref())?;
         let (width, height) = ((a.x() - b.x()).abs(), (a.y() - b.y()).abs());
         if width <= 1e-12 || height <= 1e-12 {
             return Err(refused("the window has no size"));
         }
         // A size that fits exactly must not be lost to rounding.
         let whole = |v: f64| (v * (1.0 + 1e-9)).floor().clamp(1.0, 1e9) as usize;
-        let (columns, column_width) = match window.columns {
+        let extras = &window.extras;
+        let own = extras.sheet.as_ref().map(|sheet| sheet.size().1);
+        let own = own.map(|columns| columns + usize::from(extras.number.is_some()));
+        let (columns, column_width) = match own.or(window.columns) {
             Some(0) => return Err(refused("a table has at least one column")),
-            Some(columns) => (columns, width / columns as f64),
-            None => (whole(width / window.column_width), window.column_width),
+            Some(columns) => {
+                // The one of the numbers leaves the others what it does not
+                // take.
+                let own = width / columns as f64;
+                let numbers = numbers_width(self.cad());
+                if window.extras.number.is_some() && columns > 1 && own > numbers {
+                    (columns, (width - numbers) / (columns - 1) as f64)
+                } else {
+                    (columns, own)
+                }
+            }
+            None => {
+                let own = window.column_width;
+                let numbers = numbers_width(self.cad()).min(own);
+                if window.extras.number.is_some() && width >= numbers + own * (1.0 - 1e-9) {
+                    (1 + whole((width - numbers) / own), own)
+                } else {
+                    (whole(width / own), own)
+                }
+            }
         };
         let mut spec = TableSpec {
             insertion: a,
@@ -794,6 +979,7 @@ impl Document {
             style: window.style.clone(),
             row_kinds: window.row_kinds,
             texts: Vec::new(),
+            extras: TableExtras::default(),
         };
         // What the style's rows measure: the title and the header together,
         // and a data row of one line and of two.
@@ -811,21 +997,28 @@ impl Document {
         };
         let (labels, one, up) = measured(1)?;
         let (_, two, _) = measured(2)?;
+        spec.extras = window.extras.clone();
+        let sheet_rows = spec
+            .extras
+            .sheet
+            .is_some()
+            .then(|| spec.sized(&style).data_rows);
+        let after = spec.after();
         let room = (height - labels).max(0.0);
-        match window.data_rows {
+        match sheet_rows.or(window.data_rows) {
             Some(0) => return Err(refused("a table has at least one data row")),
             Some(rows) => {
                 spec.data_rows = rows;
-                spec.row_lines = whole((room / rows as f64 - one) / (two - one) + 1.0);
+                spec.row_lines = whole((room / (rows + after) as f64 - one) / (two - one) + 1.0);
             }
             None => {
                 let lines = window.row_lines.max(1);
                 spec.row_lines = lines;
                 let row = one + (two - one) * (lines - 1) as f64;
-                let style = self.style_for(window.style.as_deref())?;
                 let above = rows_above(window.row_kinds, &style);
                 let most = MOST_CELLS / spec.columns;
-                spec.data_rows = whole(room / row).min(most.saturating_sub(above).max(1));
+                let fit = whole(room / row).min(most.saturating_sub(above));
+                spec.data_rows = fit.saturating_sub(after).max(1);
             }
         }
         let y = if up {

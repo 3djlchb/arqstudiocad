@@ -4,13 +4,13 @@
 //! of a table, read with `CadDocument.table_look`.
 
 use arq_core::{
-    CellStyleSettings, DesignFamily, DesignOptions, StyleBorder, TableDesign, TableLook,
-    TableStyleSettings,
+    CellStyleSettings, DesignFamily, DesignOptions, StyleBorder, TableDesign, TableExtras,
+    TableLook, TableStyleSettings,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
-use crate::info::CadNumberFormat;
+use crate::info::{CadNumberFormat, CadTableSheet};
 use crate::values::CadColor;
 
 /// A border of a cell style.
@@ -172,6 +172,34 @@ impl From<TableLook> for Look {
             options: look.options.map(LookOptions::from),
         }
     }
+}
+
+/// What a new table has besides its empty rows.
+#[derive(FromPyObject)]
+#[pyo3(from_item_all)]
+pub struct Extras {
+    look: LookOptions,
+    number: Option<String>,
+    total: Option<String>,
+    sheet: Option<CadTableSheet>,
+}
+
+impl From<Extras> for TableExtras {
+    fn from(extras: Extras) -> Self {
+        Self {
+            look: extras.look.into(),
+            number: extras.number,
+            total: extras.total,
+            sheet: extras.sheet.map(|sheet| sheet.0),
+        }
+    }
+}
+
+/// [`design_named`] one, if there is one.
+pub fn some_design(design: Option<(String, (u8, u8, u8))>) -> PyResult<Option<TableDesign>> {
+    design
+        .map(|(family, color)| design_named(&family, color))
+        .transpose()
 }
 
 /// The design of `family`, by its name, in `color`.

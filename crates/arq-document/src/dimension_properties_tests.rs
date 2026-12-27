@@ -75,11 +75,10 @@ fn set(doc: &mut Document, id: EntityId, property: DimensionProperty) {
 
 /// What dimension `id` draws, its block's arrows included, rounded.
 fn drawn(doc: &Document, id: EntityId) -> Vec<String> {
-    let mut out: Vec<String> = doc
-        .drawing(id)
-        .unwrap()
-        .into_iter()
-        .map(|item| format!("{:.6?}", item.shape))
+    let shapes = doc.drawing(id).unwrap().into_iter().map(|item| item.shape);
+    let mut out: Vec<String> = crate::dimension_arrows::tests::uncovered(shapes.collect())
+        .iter()
+        .map(|shape| format!("{shape:.6?}"))
         .collect();
     out.sort();
     out

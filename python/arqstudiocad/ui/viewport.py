@@ -3037,6 +3037,7 @@ class Viewport(QWidget):
                 corner=table.corner,
                 style=table.style,
                 row_kinds=table.row_kinds,
+                extras=table.extras,
             )
         except CadError:
             return  # no table there: nothing to show

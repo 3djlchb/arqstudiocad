@@ -24,6 +24,7 @@ from arqstudiocad.commands import (
 from arqstudiocad.core import CadBlockData, CadBlockTable, CadChangeSet, CadDocument, CadUnits
 from arqstudiocad.currencies import CurrencyRegister
 from arqstudiocad.i18n import tr
+from arqstudiocad.table_designs import read_kept
 from arqstudiocad.tables import TableDialogState
 from arqstudiocad.ui import (
     block_clash_dialog,
@@ -44,6 +45,7 @@ from arqstudiocad.ui import (
     text_styles_dialog,
     units_dialog,
 )
+from arqstudiocad.ui.table_design import DESIGNS_SETTING
 from arqstudiocad.ui.theme import THEMES, Theme
 
 if TYPE_CHECKING:
@@ -125,11 +127,15 @@ class QtUiServices:
         return self._remember(path)
 
     def choose_budget_export_path(self, suggested: str) -> Path | None:
+        return self._choose_spreadsheet(tr("Export budget"), suggested)
+
+    def choose_table_export_path(self, suggested: str) -> Path | None:
+        return self._choose_spreadsheet(tr("Export table"), suggested)
+
+    def _choose_spreadsheet(self, title: str, suggested: str) -> Path | None:
         start = str(Path(self.last_folder) / suggested) if self.last_folder else suggested
         excel, comma = tr("Excel workbooks (*.xlsx)"), tr("CSV files (*.csv)")
-        path, chosen = QFileDialog.getSaveFileName(
-            self._parent, tr("Export budget"), start, f"{excel};;{comma}"
-        )
+        path, chosen = QFileDialog.getSaveFileName(self._parent, title, start, f"{excel};;{comma}")
         if path and Path(path).suffix.lower() not in (".xlsx", ".csv"):
             # A name typed without its type takes the chosen filter's.
             path += ".csv" if chosen == comma else ".xlsx"
@@ -339,7 +345,12 @@ class QtUiServices:
         report: Callable[[CadChangeSet], object],
     ) -> TableDialogState | None:
         return insert_table_dialog.insert_table(
-            document, state, self._parent, self._block_templates(), report
+            document,
+            state,
+            self._parent,
+            self._block_templates(),
+            report,
+            [] if self._settings is None else read_kept(self._settings.value(DESIGNS_SETTING)),
         )
 
     def configure_block_table(

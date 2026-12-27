@@ -232,6 +232,29 @@ fn own(
     }
 }
 
+/// Gives the text of `cell` the color `color`, or its table style's.
+pub(crate) fn set_color(cell: &mut TableCell, color: Option<CodecColor>) {
+    let new = color.unwrap_or(CodecColor::ByBlock);
+    own(
+        cell,
+        P::CONTENT_COLOR,
+        color.is_some(),
+        |s| s.content_color = new,
+        |c| c.color = new,
+    );
+}
+
+/// Fills `cell` with `color`, or as its table style says; with a None inside,
+/// with nothing.
+pub(crate) fn set_fill(cell: &mut TableCell, color: Option<Option<CodecColor>>) {
+    let some = color.flatten();
+    let fill = |s: &mut CellStyle| {
+        s.fill_enabled = some.is_some();
+        s.background_color = some.unwrap_or(CodecColor::ByBlock);
+    };
+    own(cell, P::BACKGROUND_COLOR, color.is_some(), fill, |_| {});
+}
+
 /// The properties a cell's contents can have of their own.
 const OF_CONTENT: u32 = 0x1ff;
 
@@ -493,24 +516,10 @@ pub(crate) fn format_cells(
                 }
                 CellFormat::Height(height) => set_height(cell, *height),
                 CellFormat::Grow(up) => set_height(cell, grown(look.height, *up)),
-                CellFormat::Color(color) => {
-                    let new = color.map_or(CodecColor::ByBlock, color_to_codec);
-                    own(
-                        cell,
-                        P::CONTENT_COLOR,
-                        color.is_some(),
-                        |s| s.content_color = new,
-                        |c| c.color = new,
-                    );
-                }
+                CellFormat::Color(color) => set_color(cell, color.map(color_to_codec)),
                 CellFormat::Fill(color) => {
-                    let some = color.filter(|c| *c != Color::None);
-                    let new = some.map_or(CodecColor::ByBlock, color_to_codec);
-                    let fill = |s: &mut CellStyle| {
-                        s.fill_enabled = some.is_some();
-                        s.background_color = new;
-                    };
-                    own(cell, P::BACKGROUND_COLOR, color.is_some(), fill, |_| {});
+                    let new = |color: Color| (color != Color::None).then(|| color_to_codec(color));
+                    set_fill(cell, color.map(new));
                 }
                 CellFormat::Emphasis {
                     bold,

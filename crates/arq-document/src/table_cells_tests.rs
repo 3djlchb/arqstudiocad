@@ -22,6 +22,7 @@ fn drawing() -> (Document, EntityId) {
             style: None,
             row_kinds: None,
             texts: Vec::new(),
+            extras: Default::default(),
         })
         .unwrap();
     (doc, id)
@@ -134,6 +135,7 @@ fn the_last_table_drawn_is_on_top_and_a_hidden_one_is_not_there() {
             style: None,
             row_kinds: None,
             texts: Vec::new(),
+            extras: Default::default(),
         })
         .unwrap();
     let at = p(160.0, 185.0);
@@ -331,6 +333,7 @@ fn a_table_has_no_more_cells_than_the_most() {
             style: None,
             row_kinds: None,
             texts: Vec::new(),
+            extras: Default::default(),
         })
         .unwrap();
     change(&mut doc, id, |t| {

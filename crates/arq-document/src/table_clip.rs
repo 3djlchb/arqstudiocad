@@ -31,7 +31,8 @@ use crate::table_format::{
 use crate::table_formulas::{
     as_kept, copy_formula, follow_order, lifted, lifted_cell, number_of, shift,
 };
-use crate::translate::plain_paragraphs;
+use crate::table_rules::{CellRule, Rules};
+use crate::translate::{handle, plain_paragraphs};
 
 /// The bits of a content's flags that say how it shows numbers.
 const OF_VALUE: i32 = 3;
@@ -69,6 +70,8 @@ pub struct CellClip {
     first: (usize, usize),
     /// Whether they were cut: their formulas go on naming the same cells.
     cut: bool,
+    /// The rules of the first one, for the cells it is made to look like.
+    rules: Vec<CellRule>,
 }
 
 /// What the cells selected add up to, as a spreadsheet's status bar says.
@@ -157,6 +160,7 @@ impl CellClip {
             names: HashMap::new(),
             first: (0, 0),
             cut: false,
+            rules: Vec::new(),
         })
     }
 
@@ -207,6 +211,7 @@ impl CellClip {
             names,
             first: (top, left),
             cut: false,
+            rules: Vec::new(),
         }
     }
 
@@ -216,6 +221,11 @@ impl CellClip {
             cut: true,
             ..self.clone()
         }
+    }
+
+    /// The rules of its first cell.
+    pub(crate) fn rules(&self) -> &[CellRule] {
+        &self.rules
     }
 
     /// How many rows and columns it has.
@@ -829,7 +839,9 @@ impl Document {
     pub fn copy_table_cells(&self, id: EntityId, cells: CellBox) -> DocumentResult<CellClip> {
         let table = self.table_of_cells(id)?;
         let cells = within(table, cells)?;
-        Ok(CellClip::of(self.cad(), &lifted(self.cad(), table), cells))
+        let mut clip = CellClip::of(self.cad(), &lifted(self.cad(), table), cells);
+        clip.rules = Rules::of(self.cad(), handle(id)).at((cells[0], cells[1]));
+        Ok(clip)
     }
 
     /// What the cells `cells` of table `id` add up to.

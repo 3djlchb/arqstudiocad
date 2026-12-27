@@ -182,7 +182,11 @@ impl Document {
             d.base.definition_point = tip;
             Dimension::Radius(d)
         };
-        dim.base_mut().text_middle_point = at;
+        let base = dim.base_mut();
+        base.text_middle_point = at;
+        // Where it was clicked, not where its style would have it: without
+        // this ProgeCAD puts it back there when it follows its circle.
+        base.text_user_positioned = true;
         Ok(self.styled(dim, spec.text.clone(), spec.text_angle))
     }
 

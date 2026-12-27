@@ -1,11 +1,12 @@
 //! Tests of the arrowheads' own color (a submodule of `dimension_arrows`).
 
-use arq_geometry::Point2;
+use arq_geometry::{Geometry2, Line, Point2};
 
 use super::*;
 use crate::dimension_properties::DimensionProperty;
 use crate::dimension_style_settings::{DimensionStyleSettings, SamplePart};
 use crate::dimensions::{DimensionSpec, RadialDimensionSpec};
+use crate::drawing::Shape;
 use crate::entity::EntityId;
 
 const RED: Color = Color::Index(1);
@@ -60,14 +61,31 @@ fn colored(parts: &[EntityType], color: Color) -> usize {
         .count()
 }
 
+/// `shapes` without the lines another of them covers, as the dimension
+/// line does the one an arrow's block brings behind it.
+pub(crate) fn uncovered(shapes: Vec<Shape>) -> Vec<Shape> {
+    let line = |shape: &Shape| match shape {
+        Shape::Line(l) => Some(*l),
+        _ => None,
+    };
+    let covers = |long: &Line, short: &Line| {
+        long.length() > short.length() + 1e-9
+            && [short.start(), short.end()]
+                .into_iter()
+                .all(|p| Geometry2::Line(*long).distance_to(p) < 1e-9)
+    };
+    let lines: Vec<Line> = shapes.iter().filter_map(line).collect();
+    let hidden = |s: &Shape| line(s).is_some_and(|l| lines.iter().any(|o| covers(o, &l)));
+    shapes.into_iter().filter(|s| !hidden(s)).collect()
+}
+
 /// What dimension `id` draws, its arrows' blocks included, rounded and
 /// without colors.
 fn drawn(doc: &Document, id: EntityId) -> Vec<String> {
-    let mut shapes: Vec<String> = doc
-        .drawing(id)
-        .unwrap()
-        .into_iter()
-        .map(|item| format!("{:.6?}", item.shape))
+    let shapes = doc.drawing(id).unwrap().into_iter().map(|item| item.shape);
+    let mut shapes: Vec<String> = uncovered(shapes.collect())
+        .iter()
+        .map(|shape| format!("{shape:.6?}"))
         .collect();
     shapes.sort_unstable();
     shapes
@@ -193,7 +211,62 @@ fn an_arrow_s_block_is_what_autocad_needs_to_draw_it() {
         if l.common.color == acadrust::Color::ByBlock
             && (l.start.x, l.start.y, l.end.x, l.end.y) == (-1.0, 0.0, 0.0, 0.0))));
     let tick = holds("Arrow_ArchTick_255-128-0");
-    assert_eq!((tick.len(), colored(&tick, ORANGE)), (1, 1));
+    assert_eq!((tick.len(), colored(&tick, ORANGE)), (2, 1));
+    assert_eq!(tail(&tick), Some((-1.0, 0.0)), "a block: the line stops");
+}
+
+/// From where to where the dimension line goes in an arrow's block, along
+/// X: ByBlock, and in the arrow's axis.
+fn tail(parts: &[EntityType]) -> Option<(f64, f64)> {
+    parts.iter().find_map(|e| match e {
+        EntityType::Line(l)
+            if l.common.color == acadrust::Color::ByBlock && l.start.y == 0.0 && l.end.y == 0.0 =>
+        {
+            Some((l.start.x, l.end.x))
+        }
+        _ => None,
+    })
+}
+
+#[test]
+fn autocads_arrows_have_the_blocks_progecad_makes() {
+    let mut doc = Document::new();
+    let mut holds = |arrow: &str, block: &str| -> Vec<EntityType> {
+        doc.arrow_block_handle(arrow).unwrap();
+        doc.cad().entities_in_block(block).cloned().collect()
+    };
+    let (open, closed) = (holds("_OPEN", "_Open"), holds("_CLOSED", "_Closed"));
+    assert_eq!((open.len(), tail(&open)), (3, Some((-1.0, 0.0))));
+    assert_eq!((closed.len(), tail(&closed)), (4, Some((-1.0, 0.0))));
+    let dot = holds("_DOT", "_Dot");
+    assert_eq!((dot.len(), tail(&dot)), (2, Some((-1.0, -0.5))));
+    // As wide as the arrow is long.
+    assert!(dot.iter().any(|e| matches!(e, EntityType::LwPolyline(l)
+        if l.constant_width == 0.5 && l.vertices[0].location.x == -0.25)));
+    // The line goes through these by itself.
+    for (arrow, block) in [("_OBLIQUE", "_Oblique"), ("_ARCHTICK", "_ArchTick")] {
+        assert_eq!(holds(arrow, block).len(), 1, "{arrow}");
+    }
+}
+
+#[test]
+fn the_line_runs_through_a_closed_arrow() {
+    let mut doc = Document::new();
+    let id = dimension(&mut doc, 100.0);
+    let ends = |doc: &Document, id| -> Vec<f64> {
+        let on_the_line = |e: &EntityType| match e {
+            EntityType::Line(l) if l.start.y == 20.0 && l.end.y == 20.0 => Some(l.end.x),
+            _ => None,
+        };
+        block(doc, id).iter().filter_map(on_the_line).collect()
+    };
+    let short = ends(&doc, id);
+    assert!(!short.contains(&100.0), "{short:?}");
+    change(&mut doc, |s| {
+        s.arrows = ["_CLOSED".to_owned(), "_CLOSED".to_owned()];
+    });
+    let whole = ends(&doc, id);
+    assert!(whole.contains(&100.0), "{whole:?}");
 }
 
 #[test]
