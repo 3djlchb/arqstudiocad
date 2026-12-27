@@ -143,8 +143,13 @@ scale's own number on the drawing's side.
   drawing is then always that of the name, in whole numbers, and it is how it
   is taught and typed by hand in AutoCAD. A program that reads only the
   proportion, as they do, sees no difference.
-- **All the usual scales are converted**, 2:1 as well: in metres, 1000 = 0.5.
+- **All the usual scales are converted**, 2:1 as well: in metres, 2000 = 1.
   A scale typed for a viewport that is not in the list, 1:40, is too.
+- **The usual scales** are the 17 metric ones ProgeCAD brings (100:1 to 1:100)
+  and those of a plan it lacks: 1:25, 1:75, 1:125, 1:200, 1:250, 1:500 and
+  1:1000. A drawing in inches or feet gets the architectural ones instead.
+- **The fields are those of AutoCAD and ProgeCAD:** name, paper units and
+  drawing units.
 - **The list shows it:** each scale says its name and its two numbers, so
   that nobody has to guess what 1:100 means in this drawing.
 - **How long a unit is** comes from the drawing's units (D10). When they do
