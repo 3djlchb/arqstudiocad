@@ -72,6 +72,10 @@ class NavigationDisplay(NamedTuple):
     world_axes: bool = True
 
 
+def _layouts_of(document: CadDocument) -> tuple[int | None, list[tuple[int, str]]]:
+    return document.front_layout, [(layout.id, layout.name) for layout in document.layouts]
+
+
 class Session:
     """The documents open in one application window."""
 
@@ -98,6 +102,9 @@ class Session:
         # Each document's units as last announced (ADR 0053), to tell when
         # an edit, its undo or its redo changed them.
         self._units: dict[int, CadUnits] = {}
+        # Each document's layouts as last announced: the one in front, and
+        # the identity and the name of each (ADR 0072 D6).
+        self._layouts: dict[int, tuple[int | None, list[tuple[int, str]]]] = {}
         # The viewport last entered in each layout, by document and layout
         # (ADR 0072 D4), for MSPACE.
         self._last_entered: dict[tuple[int, int | None], int] = {}
@@ -244,6 +251,7 @@ class Session:
         if document.front_layout == layout:
             return
         document.bring_to_front(layout)
+        self._layouts[document.id] = _layouts_of(document)
         self.clear_selection(document)
         self._viewports_changed(document)
 
@@ -389,6 +397,7 @@ class Session:
         self._polygons.pop(document.id, None)
         self._history.pop(document.id, None)
         self._units.pop(document.id, None)
+        self._layouts.pop(document.id, None)
         for key in [key for key in self._last_entered if key[0] == document.id]:
             del self._last_entered[key]
         self.bus.publish(DocumentClosed(document.id))
@@ -554,6 +563,7 @@ class Session:
                 if self._units.get(document.id) != units:
                     self._units[document.id] = units
                     self.bus.publish(UnitsChanged(document.id, units))
+                self.follow_layouts(document)
             if changes.deleted:
                 # What no longer exists is no longer selected (an erase, an
                 # undo of a creation).
@@ -567,11 +577,24 @@ class Session:
                 )
         return changes
 
+    def follow_layouts(self, document: CadDocument) -> None:
+        """Announces that the layouts, or the one in front, are others: made,
+        renamed, deleted, or any of it undone (ADR 0072 D6)."""
+        shown = self._layouts.get(document.id)
+        now = _layouts_of(document)
+        if shown == now:
+            return
+        self._layouts[document.id] = now
+        if shown is not None and shown[0] != now[0]:
+            self.clear_selection(document)
+        self._viewports_changed(document)
+
     def _adopt(self, document: CadDocument) -> CadDocument:
         # The clocks may have gone forward or back since the last one.
         self._tell_calculation()
         self._documents.append(document)
         self._units[document.id] = document.units
+        self._layouts[document.id] = _layouts_of(document)
         self.bus.publish(DocumentOpened(document.id, document.name, document.path))
         self.activate(document)
         return document

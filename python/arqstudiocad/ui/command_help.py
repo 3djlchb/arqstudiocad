@@ -246,6 +246,18 @@ def help_texts() -> dict[str, str]:
         "view:nwiso": tr("Shows the model in isometric from the northwest."),
         "-VPORTS": tr("Splits model space into several viewports, each with its own view."),
         "-VPORTS J": tr("Combines two adjacent viewports into one."),
+        "LAYOUTNEW": tr(
+            "Makes a layout at once, on the paper of the options, with a viewport of the whole "
+            "model at the largest scale that fits."
+        ),
+        "LAYOUT T": tr(
+            "Brings layouts of another drawing or template, chosen by their picture: their paper, "
+            "their viewports and what is drawn on them."
+        ),
+        "PAGESETUP": tr(
+            "Changes the paper of the layout, its orientation and its margins. The sheet changes "
+            "as you choose."
+        ),
         "MVIEW": tr(
             "Makes a viewport on the layout, by two corners. It shows the whole model at the "
             "largest scale that fits, and is locked."

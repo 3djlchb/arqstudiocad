@@ -19,7 +19,7 @@ language may add names of its own (``LINEA``), found after the English ones
 
 import logging
 import math
-from collections.abc import Callable, Generator, Iterable, Sequence
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol
@@ -31,6 +31,7 @@ from arqstudiocad.core import (
     CadChangeSet,
     CadDocument,
     CadError,
+    CadLayout,
     CadUnits,
 )
 from arqstudiocad.currencies import CurrencyRegister
@@ -52,6 +53,7 @@ from arqstudiocad.i18n import (
     localized_commands,
     tr,
 )
+from arqstudiocad.layout_making import DEFAULT_PAPER, GivenPaper, Picture
 from arqstudiocad.points import (
     SPATIAL_SNAPS,
     PointSyntaxError,
@@ -608,6 +610,31 @@ class UiServices(Protocol):
         palette's Clear block data)."""
         ...
 
+    def choose_layout_template_path(self) -> Path | None:
+        """A drawing whose layouts may be brought to another (ADR 0072
+        D6); None if it was cancelled."""
+        ...
+
+    def choose_layouts(
+        self, source: CadDocument, pictures: Mapping[int, Picture]
+    ) -> list[int] | None:
+        """The layouts to bring from ``source``, by the pictures given of
+        each; none for those of another drawing; None if it was
+        cancelled."""
+        ...
+
+    def set_page(
+        self,
+        document: CadDocument,
+        layout: CadLayout,
+        usual: GivenPaper,
+        show: Callable[[GivenPaper], None],
+    ) -> bool:
+        """Shows the page of ``layout``, or ``usual`` when it has none, to
+        change it (ADR 0072 D6): ``show`` is told each one chosen; whether
+        it was accepted."""
+        ...
+
     def ask_scale_unit(self, document: CadDocument) -> int | Literal["units"] | None:
         """What a unit of the model is, for the scales of its layouts alone
         (ADR 0072 D5), as INSUNITS numbers it; ``"units"`` to correct the
@@ -753,6 +780,9 @@ class CommandContext:
     drawing_shown: Callable[[], bool] = lambda: True
     #: Whether a layout's sheet is in front (ADR 0072).
     on_sheet: Callable[[], bool] = lambda: False
+    #: The paper of a new layout, and of those without one: the user's
+    #: (ADR 0072 D6).
+    layout_paper: Callable[[], GivenPaper] = lambda: DEFAULT_PAPER
 
     def message(self, text: str) -> None:
         """A line for the command window's history."""

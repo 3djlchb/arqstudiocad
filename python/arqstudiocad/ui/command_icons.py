@@ -140,6 +140,9 @@ _OTHER_ICONS = {
     "-VPORTS": ("icons_view", "viewports"),
     "-VPORTS J": ("icons_view", "viewports-join"),
     # A layout's viewports (ADR 0072 D4, on its approved mockup).
+    "LAYOUTNEW": ("icons_layouts", "layout-new"),
+    "LAYOUT T": ("icons_layouts", "layout-template"),
+    "PAGESETUP": ("icons_layouts", "layout-page"),
     "MVIEW": ("icons_layouts", "viewport-rectangular"),
     "MVIEW NE": ("icons_layouts", "viewport-new"),
     "MVIEW F": ("icons_layouts", "viewport-one"),

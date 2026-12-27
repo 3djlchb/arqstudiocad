@@ -10,7 +10,7 @@ from ui_fakes import QuietUi
 
 from arqstudiocad.commands.builtin import builtin_registry
 from arqstudiocad.i18n import set_language, tr
-from arqstudiocad.ui.actions import SHORTCUTS
+from arqstudiocad.ui.actions import SHORTCUTS, VARIANTS
 from arqstudiocad.ui.main_window import MainWindow
 from arqstudiocad.ui.ribbon import Ribbon
 from arqstudiocad.ui.workspace_switcher import WorkspaceSwitcher
@@ -80,7 +80,8 @@ def test_every_tool_is_a_command_with_an_action() -> None:
     commands = builtin_registry()
     for discipline in builtin_workspaces():
         for name in discipline.commands():
-            assert name in SHORTCUTS, f"{name} has no action"
+            variant = any(each.startswith(f"{name} ") for each in VARIANTS)
+            assert name in SHORTCUTS or variant, f"{name} has no action"
             assert commands.find(name) is not None, f"{name} is not a command"
 
 
@@ -231,6 +232,7 @@ def test_ribbon_tabs_groups_and_buttons(qtbot: QtBot) -> None:
         "Islands",
         "Options",
         "Close",
+        "Layout",
         "Viewports",
         "Selected Viewport",
     ], "the contextual tabs included, though hidden"

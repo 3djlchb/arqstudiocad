@@ -2,6 +2,7 @@
 around the paper, and the paper of a layout the drawing gives none."""
 
 from arqstudiocad.core import CadDocument
+from arqstudiocad.layout_making import GivenPaper
 
 #: The color around the paper, the approved mockup's.
 DESK_COLOR = "#6a6a70"
@@ -22,10 +23,6 @@ PAPERS: dict[str, tuple[float, float]] = {
 PAPER = "A4"
 #: Its margins, in millimeters: what printers usually do not reach.
 MARGIN = 5.0
-
-#: A paper as the core takes it: its size, and its margins at the left, the
-#: bottom, the right and the top.
-type GivenPaper = tuple[tuple[float, float], tuple[float, float, float, float]]
 
 
 def given_paper(key: str) -> GivenPaper:

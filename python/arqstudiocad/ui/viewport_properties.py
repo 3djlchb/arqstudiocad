@@ -9,6 +9,7 @@ from typing import Any
 from arqstudiocad.commands.views import BUILT_STYLES, style_titles, view_titles
 from arqstudiocad.core import CadChangeSet, CadDocument, CadLayoutViewport
 from arqstudiocad.i18n import tr
+from arqstudiocad.layout_making import device_text, page_text
 from arqstudiocad.layout_viewports import same_scale, scale_text
 from arqstudiocad.session import Session
 from arqstudiocad.ui.number_format import parse_number
@@ -52,6 +53,24 @@ def _direction_name(viewport: CadLayoutViewport) -> str:
         return CUSTOM
     seen = unit(viewport.view_direction)
     return next((name for name, at in PRESET_DIRECTIONS.items() if same(unit(at), seen)), CUSTOM)
+
+
+def sheet_section(document: CadDocument) -> Section:
+    """The layout in front: its name, which may be written, and its page, as
+    PAGESETUP says it (ADR 0072 D6)."""
+    layout = next(each for each in document.layouts if each.id == document.front_layout)
+    page = tr("without a paper") if layout.paper_size is None else page_text(layout.paper_size)
+    return Section(
+        "sheet",
+        tr("Layout"),
+        [
+            Property("sheet.name", tr("Name"), layout.name, editable=True),
+            (tr("Paper"), page),
+            (tr("Printer"), device_text(layout.printer)),
+            (tr("Plot styles"), device_text(layout.plot_styles)),
+            (tr("Viewports"), str(len(document.layout_viewports(layout.id)))),
+        ],
+    )
 
 
 def viewport_sections(

@@ -110,11 +110,13 @@ def test_the_keys_go_from_tab_to_tab(qtbot: QtBot, tmp_path: Path) -> None:
 
 
 def test_the_button_lists_them_all(qtbot: QtBot, tmp_path: Path) -> None:
-    _, document, space, tabs = opened(qtbot, tmp_path)
+    window, document, space, tabs = opened(qtbot, tmp_path)
     tabs.list_button.click()
     assert tabs.menu is not None
-    actions = tabs.menu.actions()
+    actions = tabs.menu.actions()[:2]
     assert [action.text() for action in actions] == ["Model", "Layout1"]
+    more = [window.command_actions[name] for name in ("LAYOUTNEW", "LAYOUT T")]
+    assert tabs.menu.actions()[3:] == more
     assert [action.isChecked() for action in actions] == [True, False]
     actions[1].trigger()
     assert space.front == document.layouts[0].id

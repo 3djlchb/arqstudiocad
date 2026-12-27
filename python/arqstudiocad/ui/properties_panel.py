@@ -918,6 +918,7 @@ class PropertiesPanel(QDockWidget):
             events.document_changed,
             events.document_saved,
             events.selection_changed,
+            events.viewports_changed,
         ):
             signal.connect(self.refresh)
         self.grid.property_edited.connect(self._edit_property)
@@ -985,7 +986,12 @@ class PropertiesPanel(QDockWidget):
                 )
                 self.grid.show_sections(caption, sections)
             else:
-                self.grid.show_sections(tr("Drawing"), drawing_properties(document))
+                sections = drawing_properties(document)
+                if document.front_layout is not None:
+                    from arqstudiocad.ui.viewport_properties import sheet_section
+
+                    sections = [sheet_section(document), *sections]
+                self.grid.show_sections(tr("Drawing"), sections)
 
     def _edit_property(self, key: str, value: object) -> None:
         document = self._session.active
@@ -1052,6 +1058,10 @@ class PropertiesPanel(QDockWidget):
                 self._edit_block_data(document, ids, key, value)
             elif key.startswith("hatch."):
                 self._edit_hatches(document, ids, key, value)
+            elif key == "sheet.name":
+                sheet, name = document.front_layout, str(value).strip()
+                if sheet is not None:
+                    self._session.edit(document, lambda doc: doc.rename_layout(sheet, name))
             elif key.startswith("viewport."):
                 from arqstudiocad.ui.viewport_properties import edit_viewports, viewports_of
 

@@ -10,8 +10,8 @@
 use std::path::Path;
 
 use arq_document::{
-    Change, ChangeSet, Document, EntityId, GridSnap, LayoutId, NewViewport, Space, TiledViewport,
-    ViewportChange, ViewportLayout,
+    Brought, Change, ChangeSet, Document, EntityId, GridSnap, LayoutId, NewViewport, PageSetup,
+    Space, TiledViewport, ViewportChange, ViewportLayout,
 };
 
 use crate::error::{CadError, CadResult};
@@ -342,6 +342,58 @@ impl CadDocument {
         self.edit_entities("MVIEW", ids, |doc, viewport| {
             Ok(doc.change_viewport(viewport.id(), change)?)
         })
+    }
+
+    /// Adds a layout after the others (`Document::add_layout`), one undo
+    /// step; returns its id.
+    pub fn add_layout(
+        &mut self,
+        name: &str,
+        page: Option<PageSetup>,
+    ) -> CadResult<(LayoutId, ChangeSet)> {
+        self.transact("LAYOUT", |doc| Ok(doc.add_layout(name, page)?))
+    }
+
+    /// Copies the layout `id` (`Document::copy_layout`), one undo step.
+    pub fn copy_layout(&mut self, id: LayoutId, name: &str) -> CadResult<(Brought, ChangeSet)> {
+        self.transact("LAYOUT", |doc| Ok(doc.copy_layout(id, name)?))
+    }
+
+    /// Brings a layout of another drawing (`Document::bring_layout`), one
+    /// undo step.
+    pub fn bring_layout(
+        &mut self,
+        source: &Document,
+        id: LayoutId,
+        name: &str,
+    ) -> CadResult<(Brought, ChangeSet)> {
+        self.transact("LAYOUT", |doc| Ok(doc.bring_layout(source, id, name)?))
+    }
+
+    /// Deletes the layout `id` and what is on it (`Document::delete_layout`),
+    /// one undo step.
+    pub fn delete_layout(&mut self, id: LayoutId) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("LAYOUT", |doc| Ok(doc.delete_layout(id)?))?;
+        Ok(summary)
+    }
+
+    /// Renames the layout `id` (`Document::rename_layout`), one undo step.
+    pub fn rename_layout(&mut self, id: LayoutId, name: &str) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("LAYOUT", |doc| Ok(doc.rename_layout(id, name)?))?;
+        Ok(summary)
+    }
+
+    /// Puts the layout `id` elsewhere among the tabs
+    /// (`Document::move_layout`), one undo step.
+    pub fn move_layout(&mut self, id: LayoutId, position: usize) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("LAYOUT", |doc| Ok(doc.move_layout(id, position)?))?;
+        Ok(summary)
+    }
+
+    /// Gives the layout `id` a page (`Document::set_page`), one undo step.
+    pub fn set_page(&mut self, id: LayoutId, page: PageSetup) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("PAGESETUP", |doc| Ok(doc.set_page(id, page)?))?;
+        Ok(summary)
     }
 
     /// Keeps in the drawing what a model unit is for the scales of its

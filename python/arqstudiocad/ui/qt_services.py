@@ -1,7 +1,7 @@
 """The interface services commands may ask for, built with Qt dialogs
 (the :class:`~arqstudiocad.commands.UiServices` protocol)."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
@@ -21,9 +21,17 @@ from arqstudiocad.commands import (
     UnitsDialogAction,
     ViewControl,
 )
-from arqstudiocad.core import CadBlockData, CadBlockTable, CadChangeSet, CadDocument, CadUnits
+from arqstudiocad.core import (
+    CadBlockData,
+    CadBlockTable,
+    CadChangeSet,
+    CadDocument,
+    CadLayout,
+    CadUnits,
+)
 from arqstudiocad.currencies import CurrencyRegister
 from arqstudiocad.i18n import tr
+from arqstudiocad.layout_making import GivenPaper, Picture
 from arqstudiocad.table_designs import read_kept
 from arqstudiocad.tables import TableDialogState
 from arqstudiocad.ui import (
@@ -258,6 +266,31 @@ class QtUiServices:
         box.setDefaultButton(cancel)
         box.exec()
         return box.clickedButton() == save
+
+    def choose_layout_template_path(self) -> Path | None:
+        filters = tr("Templates and drawings (*.dwt *.dwg *.dxf)")
+        path, _ = QFileDialog.getOpenFileName(
+            self._parent, tr("Drawing with the layouts"), self.last_folder, filters
+        )
+        return self._remember(path)
+
+    def choose_layouts(
+        self, source: CadDocument, pictures: Mapping[int, Picture]
+    ) -> list[int] | None:
+        from arqstudiocad.ui.template_dialog import choose_layouts
+
+        return choose_layouts(source, pictures, self._parent)
+
+    def set_page(
+        self,
+        document: CadDocument,
+        layout: CadLayout,
+        usual: GivenPaper,
+        show: Callable[[GivenPaper], None],
+    ) -> bool:
+        from arqstudiocad.ui.page_dialog import set_page
+
+        return set_page(layout, usual, show, self._parent)
 
     def ask_scale_unit(self, document: CadDocument) -> int | Literal["units"] | None:
         # Not at start-up: it is asked once in a drawing, if ever.

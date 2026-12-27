@@ -1266,12 +1266,22 @@ CAD = Discipline(
             context=HATCHING,
         ),
         # A layout in front (ADR 0072 D4), its mockup approved with the ADR.
-        # Making layouts and setting up their page come with delivery 5, and
-        # a viewport from an object or a polygon with delivery 6.
+        # A viewport from an object or a polygon comes with delivery 6.
         RibbonTab(
             LAYOUT_SHEET,
             lambda: tr("Layout"),
             (
+                RibbonGroup(
+                    "layout_page",
+                    lambda: tr("Layout"),
+                    ("LAYOUTNEW", "PAGESETUP"),
+                    large=frozenset({"LAYOUTNEW", "PAGESETUP"}),
+                    dropdowns=(DropDown("LAYOUTNEW", ("LAYOUTNEW", "LAYOUT T")),),
+                    titles=(
+                        ("LAYOUTNEW", lambda: tr("New")),
+                        ("PAGESETUP", lambda: tr("Page Setup")),
+                    ),
+                ),
                 RibbonGroup(
                     "layout_viewports",
                     lambda: tr("Viewports"),

@@ -47,6 +47,7 @@ from arqstudiocad.commands.grid import GRID_COMMANDS
 from arqstudiocad.commands.hatching import HATCH_COMMANDS
 from arqstudiocad.commands.joining import JOIN_COMMAND
 from arqstudiocad.commands.layers import LAYER_COMMANDS
+from arqstudiocad.commands.layouts import LAYOUT_COMMANDS
 from arqstudiocad.commands.matchprop import MATCHPROP_COMMAND
 from arqstudiocad.commands.modify import MODIFY_COMMANDS
 from arqstudiocad.commands.points import POINT_COMMANDS, multiple_command
@@ -640,6 +641,7 @@ def builtin_registry() -> CommandRegistry:
             *SOLID_COMMANDS,
             *VIEW_COMMANDS,
             *VIEWPORT_COMMANDS,
+            *LAYOUT_COMMANDS,
             *DYNAMIC_INPUT_COMMANDS,
             *GRID_COMMANDS,
             *UNITS_COMMANDS,

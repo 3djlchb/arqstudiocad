@@ -3,7 +3,7 @@ ADR 0006, ADR 0013 D5.4). No Qt: commands run here as from a script."""
 
 import logging
 import os
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, cast
@@ -42,6 +42,7 @@ from arqstudiocad.core import (
     CadDocument,
     CadError,
     CadHatchLook,
+    CadLayout,
     CadUnits,
     LossyConversionError,
     SaveNotVerifiedError,
@@ -63,6 +64,7 @@ from arqstudiocad.events import (
 )
 from arqstudiocad.hatch_patterns import HatchPattern
 from arqstudiocad.hatch_settings import Filling
+from arqstudiocad.layout_making import GivenPaper, Picture
 from arqstudiocad.pattern_drafts import PatternDraft
 from arqstudiocad.session import Session
 from arqstudiocad.tables import TableDialogState
@@ -181,6 +183,11 @@ class FakeUi:
     accept_losses: bool = False
     the_view: FakeView | None = None
     scale_unit_answer: int | Literal["units"] | None = None
+    layout_template: Path | None = None
+    layouts_answer: Callable[[CadDocument, Mapping[int, Picture]], list[int] | None] = (
+        lambda _source, _pictures: None
+    )
+    page_answer: Callable[[Callable[[GivenPaper], None]], bool] = lambda _show: False
     asked: list[str] = field(default_factory=list)
 
     def choose_open_path(self) -> Path | None:
@@ -313,6 +320,26 @@ class FakeUi:
 
     def edit_text(self, title: str, text: str = "") -> str | None:
         return None
+
+    def choose_layout_template_path(self) -> Path | None:
+        self.asked.append("layout template")
+        return self.layout_template
+
+    def choose_layouts(
+        self, source: CadDocument, pictures: Mapping[int, Picture]
+    ) -> list[int] | None:
+        self.asked.append("layouts")
+        return self.layouts_answer(source, pictures)
+
+    def set_page(
+        self,
+        document: CadDocument,
+        layout: CadLayout,
+        usual: GivenPaper,
+        show: Callable[[GivenPaper], None],
+    ) -> bool:
+        self.asked.append(f"page of {layout.name}")
+        return self.page_answer(show)
 
     def ask_scale_unit(self, document: CadDocument) -> int | Literal["units"] | None:
         self.asked.append("scale unit")
