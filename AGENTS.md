@@ -46,6 +46,7 @@ uv run stubtest arqstudiocad._core            # the .pyi stub matches the module
 cargo deny check                               # dependency licenses + advisories
 tools/new_worktree.ps1 <topic>                 # a folder of its own for a new branch (or .sh)
 bash tools/check_cpu_floor.sh                  # Linux/WSL + Intel SDE, before a release: tests on the floor CPU
+bash tools/gpu_tests_on_the_card.sh           # on the reference machine, after a GPU change: GPU tests on its card
 uv run python tools/gpu_viewport_check.py     # on a machine to try: the GPU viewport, timed and compared with the CPU
 uv run python tools/startup_marks.py          # start-up, the Start tab and Recent Files timed, marks as JSON (offscreen too)
 ```

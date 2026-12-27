@@ -1,0 +1,64 @@
+Tables: styles, designs, Excel and CSV, and conditional formatting, on the
+reference machine, 2026-12-27
+
+LMDE 7, Linux 6.12.122, Intel Core i7-2600, 16 GB, GeForce GT 730 (NV106) on
+nouveau, Mesa 25.0.7 (OpenGL 4.3), X11 (Cinnamon) at 1920 x 1080 and 60 Hz.
+Desktop idle but for the code editor; no browser; Claude Desktop closed. GPU
+care rules: the traps counted between the runs, the monitor kept on, no
+screen grabs. Traps: 0 throughout.
+
+Why: deliveries 6a, 6b1, 6b2, 8a, 8b and 11a of ADR 0069 (#569 to #574) left
+this machine for later. The earlier ones are in tables.txt.
+
+Builds: 61d80618, main after #574, and 0cf82f48, main before #569. Three
+rounds, medians of the rounds' medians, in ms.
+
+1. Without a window (tb2_core.py), beside what the ADR gives for the
+   development machine, where it has it:
+
+    6a   a style changed, 61 tables, 8,540 cells       93.0      25
+         a style made                                   0.1
+    6b1  give a design, 2,000 cells                    41.9      21 (1,800)
+         write in a cell, without a design             34.8      16
+         write in a cell, with one                     46.9      20
+         its bands off                                 47.7
+    8a   read an Excel sheet of 100,000 cells        1478      1000
+           its table made                            1271       900
+         read a CSV of 100,000 cells                  294.5
+         read an Excel sheet of 1,950 cells            31.4
+           its table made                              18.4      10
+    8b   25,000 cells written to Excel                923.7     600
+           and to CSV                                 108.2      50
+    11a  write in one of 10,000 cells, no rules       205.8
+           a rule by value on all of them             251.3   (1.22)
+           by formula                                 253.0   (1.23)
+           bars                                       292.0   (1.42)
+           icons                                      424.0   (2.06)
+
+2. The dialogs, from their making to painted (tb2_window.py); the first of
+   the session, and the next:
+
+    Insert Table, with its gallery       82.9    60.3
+    Table Styles                         15.3    10.5
+    Modify Table Style                   89.8    89.7
+
+3. What was there before, 0cf82f48 against 61d80618:
+   - The tools of tables.txt (tb_core.py): 0.97 to 1.02 in all that take
+     over a millisecond; a cell written in 2,000 39.7 -> 40.4, in 20,000
+     466 -> 474; the tables made from the blocks 0.98 to 1.00.
+   - Start-up (startup_ab.sh, 5 starts a round, 10 recent drawings): the
+     window shown 770.8 -> 772.6 (1.00), it responds 872.8 -> 871.8 (1.00),
+     the renderer chosen 1079.8 -> 1092.1 (1.01). Back from Start, the
+     first frame 108.8 -> 106.1.
+
+Conclusion: they hold the floor, and take nothing from what was there. The
+long ones, a file of 100,000 cells in 2.7 s, are the largest a table can
+have.
+
+Scripts, in floor-measure/scripts (SHA-256):
+  tb2_core.py     59476ad9f6e8dc8ed69fbec7f66575b77ce4c06bc0e43d15df0febc4f84df330
+  tb2_rules.json  d1dcf1c54a48c6a55add4ba8f5ac7fbd75e43bef1dde42c4ce98ea30c657db63
+  tb2_window.py   f421177e25054a67212bd93d86b906296ce86a2b46e41fccd3b5aa963b091286
+  tb2_series.sh   7d810eb0d8aa0710e3558fd15adf46d231bedaa41ad3bb4f9ff2fe645d447a35
+  tb_core.py      c0f386480a111ebb3d274896c7d41e5f2375307f607d703d2e90cc071c3d0c2f
+  startup_ab.sh   b5b6bdb32430ada9df31ca1057202fd1135d66746ae82e09dd1cf9062c41bda0
