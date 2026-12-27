@@ -55,7 +55,8 @@ maintainer's (ADR 0045 D4, never copied; only counts are given here).
 ## Decision
 
 What follows is the proposal. The points marked **(P1)** to **(P7)** are the
-maintainer's to decide on the mockup.
+maintainer's to decide on the mockup, which is interactive so that each can
+be tried (maintainer, 2026-12-27).
 
 ### D1 — In the drawing, as AutoCAD keeps it
 
@@ -81,6 +82,9 @@ maintainer's to decide on the mockup.
 - When they do not fit, arrows and a list of them all.
 - Each open drawing has its own strip. The document tabs above stay as they
   are.
+- **In the ribbon, a Layout tab** while a layout is in front, as the Table
+  Editor's: New and Page Setup; the ways of making a viewport; lock, and
+  model or paper, for the one chosen. In model space it is not there.
 
 ### D3 — The sheet
 
