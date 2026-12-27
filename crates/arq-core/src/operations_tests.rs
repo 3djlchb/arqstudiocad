@@ -8,7 +8,7 @@ use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use arq_geometry::{Ellipse, Geometry2, Tolerance};
 
 use super::*;
-use crate::{CellClip, CellFormat};
+use crate::{CellClip, CellFormat, CellRule, RuleChange};
 
 fn p(x: f64, y: f64) -> Point2 {
     Point2::new(x, y).unwrap()
@@ -3754,6 +3754,7 @@ fn cells_written_together_are_one_undo_step() {
         style: None,
         row_kinds: None,
         texts: Vec::new(),
+        extras: Default::default(),
     };
     let (id, _) = cad.add_table(&spec).unwrap();
     let says = |cad: &CadDocument| {
@@ -3803,6 +3804,7 @@ fn a_table_edited_is_one_undo_step() {
         style: None,
         row_kinds: None,
         texts: Vec::new(),
+        extras: Default::default(),
     };
     let (id, _) = cad.add_table(&spec).unwrap();
     let rows = |cad: &CadDocument| cad.document().table_grid(id).unwrap().rows.len() - 1;
@@ -3861,6 +3863,48 @@ fn a_table_edited_is_one_undo_step() {
     assert!(cad.edit_table(id, &add).is_err());
     assert!(cad.table_grip_preview(id, index, at).is_err());
     assert_eq!(rows(&cad), 3);
+}
+
+#[test]
+fn the_rules_of_a_table_are_one_undo_step() {
+    let mut cad = CadDocument::new();
+    let spec = TableSpec {
+        insertion: p(0.0, 0.0),
+        columns: 2,
+        column_width: 50.0,
+        data_rows: 1,
+        row_lines: 1,
+        style: None,
+        row_kinds: None,
+        texts: Vec::new(),
+        extras: Default::default(),
+    };
+    let (id, _) = cad.add_table(&spec).unwrap();
+    cad.set_table_cells(id, &[(2, 0, "7".to_owned())], false)
+        .unwrap();
+    let pairs = [("rule", "filled"), ("cells", "A3:B3"), ("fill", "#FFC7CE")];
+    let pairs = pairs.map(|(name, value)| (name.to_owned(), value.to_owned()));
+    let rule = CellRule::read(&pairs).unwrap();
+    let drawn = |cad: &CadDocument| cad.document().drawing(id).unwrap().len();
+    let of = |cad: &CadDocument| cad.document().table_rules(id).unwrap();
+    let before = drawn(&cad);
+    let add = TableEdit::Rules(RuleChange::Add(rule.clone(), false));
+    let changes = cad.edit_table(id, &add).unwrap();
+    assert_eq!(changes.modified(), [id]);
+    let filled = drawn(&cad);
+    assert!(of(&cad) == [rule.clone()] && filled > before);
+    cad.undo().unwrap();
+    assert_eq!((of(&cad), drawn(&cad)), (vec![], before));
+    cad.redo().unwrap();
+    assert_eq!((of(&cad), drawn(&cad)), (vec![rule.clone()], filled));
+    // With the row it was of, taken out, and brought back.
+    cad.edit_table(id, &TableEdit::RemoveRows(2, 2)).unwrap();
+    assert_eq!(of(&cad), []);
+    cad.undo().unwrap();
+    assert_eq!((of(&cad), drawn(&cad)), (vec![rule], filled));
+    // The same ones: no step.
+    let same = TableEdit::Rules(RuleChange::Set(of(&cad)));
+    assert!(cad.edit_table(id, &same).unwrap().modified().is_empty());
 }
 
 #[test]
@@ -3955,7 +3999,7 @@ fn the_boundary_of_a_hatch_changes_in_one_step_each() {
     assert_eq!((count(&cad, id), count(&cad, made[0])), (1, 1));
     assert!(cad.separate_hatches(&[id]).unwrap().0.is_empty());
     let (drawn, _) = cad
-        .make_hatch_boundaries(&[id, id, made[0]], BoundaryKind::Polyline)
+        .make_hatch_boundaries(&[id, id, made[0]], BoundaryKind::Polyline, false)
         .unwrap();
     assert_eq!(drawn.len(), 2);
     assert_eq!(steps(&mut cad), 3);
@@ -3971,4 +4015,86 @@ fn the_boundary_of_a_hatch_changes_in_one_step_each() {
     assert!(cad.change_hatch_area(id, &areas).is_err());
     assert!(cad.separate_hatches(&[id]).is_err());
     assert!(cad.explode_entities(&[id]).is_err());
+}
+
+/// A square of `side` from the origin and a solid hatch in it.
+fn hatched_square(cad: &mut CadDocument, side: f64) -> [EntityId; 2] {
+    let corners = [(0.0, 0.0), (side, 0.0), (side, side), (0.0, side)];
+    let points: Vec<_> = corners
+        .into_iter()
+        .map(|(x, y)| (Point2::new(x, y).unwrap(), 0.0))
+        .collect();
+    let square = cad.add_polyline(&points, true).unwrap().0;
+    let search = arq_document::AreaSearch {
+        islands: arq_geometry::Islands::Normal,
+        texts: true,
+        gap: 0.0,
+    };
+    let (areas, _) = cad.document().areas_of(&[square], search).unwrap();
+    let solid = HatchLook::new(arq_document::HatchFill::Solid);
+    let hatch = cad.add_hatches(&areas, &solid, false).unwrap().0[0];
+    [square, hatch]
+}
+
+fn hatched_size(cad: &CadDocument, id: EntityId) -> f64 {
+    let areas = cad.document().areas_of_hatch(id);
+    areas.iter().map(arq_document::FoundArea::size).sum()
+}
+
+#[test]
+fn a_hatch_follows_its_boundary_in_the_same_undo_step() {
+    let mut cad = CadDocument::new();
+    let [square, hatch] = hatched_square(&mut cad, 10.0);
+    let at = |x: f64, y: f64| Point2::new(x, y).unwrap();
+    let changes = cad.set_polyline_vertex(square, 2, at(20.0, 10.0)).unwrap();
+    assert!(changes.modified().contains(&hatch));
+    assert!((hatched_size(&cad, hatch) - 150.0).abs() < 1e-6);
+    cad.undo().unwrap();
+    assert!((hatched_size(&cad, hatch) - 100.0).abs() < 1e-6);
+    cad.redo().unwrap();
+    let changes = cad.delete_entities(&[square]).unwrap();
+    assert_eq!(changes.dissociated(), [hatch]);
+    cad.undo().unwrap();
+    assert!(cad.document().is_hatch_associative(hatch));
+}
+
+#[test]
+fn every_copy_of_a_hatch_follows_its_own_boundary() {
+    let at = |x: f64, y: f64| Point2::new(x, y).unwrap();
+    let vector = |x: f64, y: f64| Vector2::new(x, y).unwrap();
+    type Copied = fn(&mut CadDocument, &[EntityId], EntityId) -> Vec<EntityId>;
+    let ways: [(&str, Copied); 4] = [
+        ("COPY", |cad, ids, _| {
+            let offset = Vector2::new(50.0, 0.0).unwrap();
+            cad.copy_entities(ids, offset).unwrap().0
+        }),
+        ("ARRAYRECT", |cad, ids, _| {
+            cad.rectangular_array(ids, 2, 2, 50.0, 50.0, 0.0).unwrap().0
+        }),
+        ("ARRAYPOLAR", |cad, ids, _| {
+            let center = Point2::new(100.0, 0.0).unwrap();
+            let turn = 2.0 * std::f64::consts::PI;
+            cad.polar_array(ids, center, 4, turn, true, None).unwrap().0
+        }),
+        ("ARRAYPATH", |cad, ids, guide| {
+            let base = Point2::new(0.0, 0.0).unwrap();
+            cad.path_array(ids, guide, base, 4, true).unwrap().0
+        }),
+    ];
+    for (name, copied) in ways {
+        let mut cad = CadDocument::new();
+        let [square, hatch] = hatched_square(&mut cad, 10.0);
+        let guide = [(at(0.0, 0.0), 0.0), (at(300.0, 0.0), 0.0)];
+        let guide = cad.add_polyline(&guide, false).unwrap().0;
+        // The hatch first: it cannot count on what it follows being there.
+        let made = copied(&mut cad, &[hatch, square], guide);
+        assert!(made.len() >= 2 && made.len() % 2 == 0, "{name}");
+        for pair in made.chunks(2) {
+            assert!(cad.document().is_hatch_associative(pair[0]), "{name}");
+            let grown = cad.move_entities(&pair[1..], vector(1.0, 2.0)).unwrap();
+            assert_eq!(grown.modified().len(), 2, "{name}: its own and no other");
+        }
+        let alone = copied(&mut cad, &[hatch], guide);
+        assert!(!cad.document().is_hatch_associative(alone[0]), "{name}");
+    }
 }

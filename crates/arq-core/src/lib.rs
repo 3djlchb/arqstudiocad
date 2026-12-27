@@ -104,25 +104,30 @@ pub use arq_document::{
     PolylineStyle, RunPart, SecondMoments, Shaded, Shape, SolidMeasures, SpaceConic, SpaceItem,
     SpacePath, TextData, Transparency, TransparencySetting, Unmeasured, join_run,
 };
-pub use arq_document::{Calculation, table_functions};
+pub use arq_document::{Calculation, KnownBlock, table_functions};
 pub use arq_document::{
     CellBorders, CellBox, CellClip, CellFormat, CellFunction, CellHold, CellList, CellLocks,
     CellSide, CellSums, CellText, CellsLook, Emphasis, Fitting, Flow, MergeHow, NumberFormat,
     NumberKind, Over, Subtotals, TableEdit, TableGrid, TableHold, TextList, TotalRows,
 };
 pub use arq_document::{
+    CellOut, CellStyleSettings, Held, RowKind, SampleCell, SampleRow, SampleRowKind, SheetCell,
+    StyleBorder, TableExtras, TableSample, TableSheet, TableSpec, TableStyleSettings, TableWindow,
+};
+pub use arq_document::{CellRule, RuleChange, RuleProblem};
+pub use arq_document::{
     DEFAULT_VIEW_FRACTION, Figure, MOST_MARKS, MarkWith, Marker, MarkerSize, figure,
 };
 pub use arq_document::{DependencyGraph, DependencyGraphError, DependencyNode};
+pub use arq_document::{
+    DesignFamily, DesignOptions, DesignRow, DesignThumb, TableDesign, TableLook,
+};
 pub use arq_document::{DimensionStyleSettings, SamplePart};
 pub use arq_document::{
     DrawingPattern, PatternDefinition, PatternFile, PatternProblem, PatternProblemKind,
     parse_pattern_file, pattern_file_text,
 };
 pub use arq_document::{ListValue, ValueChange, ValueList};
-pub use arq_document::{
-    RowKind, SampleCell, SampleRow, SampleRowKind, TableSample, TableSpec, TableWindow,
-};
 pub use arq_document::{Thumbnail, ThumbnailFormat};
 pub use arq_geometry::snap::{SnapKind, SnapPoint};
 pub use error::{CadError, CadResult};

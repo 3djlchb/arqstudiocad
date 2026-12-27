@@ -7,6 +7,7 @@ use std::cmp::Ordering;
 use std::fmt;
 
 use crate::formula::{CellFunction, Node, corners};
+use crate::formula_blocks::{self as blocks, Blocks};
 use crate::formula_math as math;
 use crate::formula_text as texts;
 use crate::formula_value::{Calculation, Given, Look, Value, Wrong};
@@ -73,6 +74,8 @@ pub(crate) struct Context<'a> {
     pub(crate) here: (usize, usize),
     /// How many cells of its column are numbered, down to its own.
     pub(crate) serial: &'a dyn Fn() -> usize,
+    /// The blocks it can name.
+    pub(crate) blocks: &'a Blocks<'a>,
     /// The moment it is.
     pub(crate) now: f64,
     pub(crate) says: &'a Calculation,
@@ -188,7 +191,7 @@ impl<'a> Args<'a> {
                 grid => {
                     for value in grid.values() {
                         match value {
-                            Value::Text(_) | Value::Nothing => {}
+                            Value::Text(_) | Value::Block(_) | Value::Nothing => {}
                             value => truths.push(value.truth()?),
                         }
                     }
@@ -294,7 +297,7 @@ impl Test {
         let text = match value {
             Value::Error => return Err(Wrong),
             Value::Truth(truth) => return Ok(equal(Want::Truth(truth))),
-            Value::Text(text) => text,
+            Value::Text(text) | Value::Block(text) => text,
             value => return Ok(equal(Want::Number(value.number()?))),
         };
         let signs = [
@@ -323,6 +326,8 @@ impl Test {
     }
 
     fn passes(&self, value: &Value) -> bool {
+        let called = value.called();
+        let value = &*called;
         let equality = matches!(self.sign, '=' | '\u{2260}');
         let order = match (&self.want, value) {
             (_, Value::Error) => None,
@@ -793,6 +798,9 @@ static FUNCTIONS: &[Function] = &[
     of("AVERAGE", 1, MANY, |a| mean(&a.numbers(0)?)),
     of("AVERAGEIF", 2, 3, |a| mean(&chosen_if(a)?)),
     of("BIN2DEC", 1, 1, |a| math::from_digits(a, 2)),
+    of("BLOCK", 1, 1, blocks::block),
+    of("BLOCK.COUNT", 1, 1, blocks::count),
+    of("BLOCK.DATA", 2, 2, blocks::datum),
     of("CHOOSE", 2, MANY, choose),
     of("COLUMN", 0, 1, |a| counted(place(a)?[1] + 1)),
     of("COLUMNS", 1, 1, |a| {

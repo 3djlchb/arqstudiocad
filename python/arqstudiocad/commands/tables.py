@@ -13,15 +13,20 @@ the drawing itself; TABLE opens the first one that way.
 
 BLOCKTABLE (Spanish TABLABLOQUES) configures a table made from the drawing's
 blocks (ADR 0069 D9).
+
+TABLEEXPORT (Spanish EXPORTATABLA) writes a table to an Excel or a CSV file
+(ADR 0069 D8).
 """
 
 from collections.abc import Callable, Generator
 from dataclasses import replace
 from functools import partial
+from pathlib import Path
 from typing import Any
 
 from arqstudiocad.block_table_setup import blocks_in, swapped, table_rows
-from arqstudiocad.block_tables import TEMPLATES, template_table
+from arqstudiocad.block_tables import PICTURE, TEMPLATES, TEXT, template_table
+from arqstudiocad.budget_export import ExcelUnavailableError
 from arqstudiocad.commands import (
     Background,
     Command,
@@ -31,10 +36,12 @@ from arqstudiocad.commands import (
     Option,
     Prompt,
 )
-from arqstudiocad.core import CadBlockData, CadChangeSet, CadDocument
+from arqstudiocad.core import CadBlockData, CadChangeSet, CadDocument, CadError
 from arqstudiocad.events import Drag
 from arqstudiocad.i18n import tr
 from arqstudiocad.points import NO_SNAP
+from arqstudiocad.table_designs import USUAL
+from arqstudiocad.table_export import SUFFIXES, export_table, table_name
 from arqstudiocad.tables import MOST_COLUMNS, MOST_ROWS, Point, TableDialogState, TableShape
 
 COLUMNS = "TABLE_COLUMNS"
@@ -46,6 +53,11 @@ WINDOW = "TABLE_WINDOW"
 #: Whether the last table was made from the blocks, its template, what was
 #: configured of it, and for which drawing.
 BLOCKS = "TABLE_BLOCKS"
+#: Which parts of its design the last table showed, and whether it had
+#: numbered rows and a total.
+LOOK = "TABLE_LOOK"
+#: Where the last file a table was made from is.
+FOLDER = "TABLE_FOLDER"
 
 
 def table(ctx: CommandContext) -> CommandScript:
@@ -60,6 +72,7 @@ def table(ctx: CommandContext) -> CommandScript:
     current = document.current_table_style()
     window, fix_columns, fix_rows, preview = remembered.get(WINDOW, (False, True, False, True))
     from_blocks, template, config, own = remembered.get(BLOCKS, (False, "budget", None, 0))
+    look, number, total = remembered.get(LOOK, (USUAL, False, False))
     if own != document.id:
         config = None  # it names another drawing's blocks
     state = ctx.ui.insert_table(
@@ -78,15 +91,27 @@ def table(ctx: CommandContext) -> CommandScript:
             from_blocks=from_blocks,
             template=template,
             config=config,
+            look=look,
+            number=number,
+            total=total,
+            folder=remembered.get(FOLDER, ""),
         ),
+        partial(ctx.session.report, document),
     )
     if state is None:
         raise CommandCancelledError()
     remembered[WINDOW] = (state.window, state.fix_columns, state.fix_rows, state.preview)
     remembered[BLOCKS] = (state.from_blocks, state.template, state.config, document.id)
+    remembered[LOOK] = (state.look, state.number, state.total)
+    if state.design is not None:
+        ctx.session.edit(document, partial(_use_design, state=state))
+        state = replace(state, style=document.current_table_style(), design=None)
     shape = state.shape()
-    _remember(ctx, document, shape)
-    if state.style != current:
+    if state.file is None:
+        _remember(ctx, document, shape)
+    else:
+        remembered[FOLDER] = str(state.file.path.parent)
+    if state.style != document.current_table_style():
         # As -TABLE's Style option.
         ctx.session.edit(document, partial(_make_current, name=state.style))
     if state.from_blocks:
@@ -99,7 +124,8 @@ def table(ctx: CommandContext) -> CommandScript:
             tr("Specify insertion point"), drag=Drag("table", band=False, table=shape)
         )
         made = yield from _sized(ctx, document, at, lambda: _made(document, shape, at))
-        _write_title(ctx, document, made)
+        if state.file is None:
+            _write_title(ctx, document, made)
 
 
 def _sized(
@@ -146,7 +172,7 @@ def _from_blocks(
         # An own template comes made; the application's is in its language.
         known = [each for each in TEMPLATES if each == state.template]
         config = template_table(known[0] if known else TEMPLATES[0])
-    borders = document.block_table_sample(config, style=state.style)[2]
+    borders = document.block_table_sample(config, style=state.style, look=state.look)[2]
     if not document.block_quantities:
         ctx.message(
             tr("No block is placed in model space yet: the table takes each one as it is placed.")
@@ -160,7 +186,10 @@ def _from_blocks(
         ),
     )
     yield from _sized(
-        ctx, document, at, lambda: document.add_block_table(at, config, style=state.style)
+        ctx,
+        document,
+        at,
+        lambda: document.add_block_table(at, config, style=state.style, look=state.look),
     )
 
 
@@ -240,6 +269,7 @@ def _fill(
         shape.row_lines,
         style=shape.style,
         row_kinds=shape.row_kinds,
+        extras=shape.extras,
     )
     found = replace(shape, columns=columns, column_width=width, data_rows=rows, row_lines=lines)
     _add(ctx, document, found, at)
@@ -249,7 +279,8 @@ def _add(ctx: CommandContext, document: CadDocument, shape: TableShape, at: Poin
     """The table ``shape`` says ``at`` a point, its title open for writing."""
     made, changes = _made(document, shape, at)
     ctx.session.report(document, changes)
-    _write_title(ctx, document, made)
+    if shape.extras is None or shape.extras["sheet"] is None:
+        _write_title(ctx, document, made)
 
 
 def _made(document: CadDocument, shape: TableShape, at: Point) -> tuple[int, CadChangeSet]:
@@ -263,6 +294,7 @@ def _made(document: CadDocument, shape: TableShape, at: Point) -> tuple[int, Cad
         shape.row_lines,
         style=shape.style,
         row_kinds=shape.row_kinds,
+        extras=shape.extras,
     )
 
 
@@ -338,6 +370,62 @@ def _configure(ctx: CommandContext, table: int) -> None:
     ctx.message(tr("Block table configured."))
 
 
+def table_export(ctx: CommandContext) -> CommandScript:
+    """TABLEEXPORT: the table selected, or one picked, written to an Excel or
+    a CSV file chosen in the Save dialog, or typed without an interface."""
+    document = ctx.document()
+    chosen = [each for each in ctx.session.selection(document) if _is_table(document, each)]
+    if len(chosen) == 1:
+        [table] = chosen
+    else:
+        while True:
+            ctx.session.drafting.override = NO_SNAP
+            at = yield ctx.point(tr("Pick the table to export"))
+            found = document.table_cell_at(at)
+            if found is not None:
+                table = found[0]
+                break
+            ctx.message(tr("There is no table at that point."))
+    yield from _export(ctx, table)
+
+
+def export_of(table: int) -> Command:
+    """TABLEEXPORT for ``table``, as the menu of its cells starts it."""
+    return Command("TABLEEXPORT", partial(_export, table=table), repeat=False)
+
+
+def _is_table(document: CadDocument, entity: int) -> bool:
+    try:
+        document.table_grid(entity)
+    except CadError:
+        return False
+    return True
+
+
+def _export(ctx: CommandContext, table: int) -> CommandScript:
+    document = ctx.document()
+    suggested = f"{Path(document.name).stem} - {table_name(document, table)}.xlsx"
+    if ctx.ui is not None:
+        path = ctx.ui.choose_table_export_path(suggested)
+        if path is None:
+            raise CommandCancelledError()
+    else:
+        path = Path((yield ctx.ask(tr("File to export to (.xlsx or .csv)"))))
+    if path.suffix.lower() not in SUFFIXES:
+        raise CommandCancelledError(
+            tr("A table is exported to .xlsx or .csv, not {suffix}.", suffix=path.suffix)
+        )
+    try:
+        export_table(document, table, path)
+    except ExcelUnavailableError as error:
+        raise CommandCancelledError(str(error)) from error
+    except OSError as error:
+        raise CommandCancelledError(
+            tr("{file} could not be written: {reason}", file=path.name, reason=error.strerror)
+        ) from error
+    ctx.message(tr("Table exported to {file}.", file=str(path)))
+
+
 def block_of_row(table: int, block: str) -> Command:
     """BLOCKTABLE choosing another block for the row of ``block``, as a
     double click on its picture starts it. The table shows each one picked;
@@ -375,6 +463,69 @@ def block_of_row(table: int, block: str) -> Command:
         document.end_group()
 
     return Command("BLOCKTABLE", run, repeat=False)
+
+
+def block_in_cell(table: int, row: int, column: int) -> Command:
+    """TABLEDIT putting a block in a cell, as the ribbon's Block in Cell
+    starts it (ADR 0069 D10): the formula that draws it. The table shows each
+    one picked; the choice is one undo step, and none if it is cancelled."""
+
+    def run(ctx: CommandContext) -> CommandScript:
+        yield from ()
+        document = ctx.document()
+        if ctx.ui is None:
+            raise CommandCancelledError()
+        was = document.table_cell(table, row, column)
+        grid = document.table_grid(table)
+        high = abs(grid.rows[row + 1] - grid.rows[row])
+        # As high as the rows of the pictures of a table made from the
+        # blocks; one merged down has the room of its rows.
+        alone = all(
+            top == bottom or (top, left) != (row, column) for top, left, bottom, _ in grid.merged
+        )
+        enough = was.height * PICTURE / TEXT if alone else 0.0
+        last = ""
+
+        def pick(name: str) -> str:
+            nonlocal last
+            text = f'=BLOCK("{name}")'
+            # From what there was, not from the one tried before.
+            ctx.session.report(document, document.cancel_group())
+            document.begin_group("TABLEDIT")
+            last = ""
+            if text != was.text:
+                try:
+                    ctx.session.edit(
+                        document, lambda d: d.set_table_cells(table, [(row, column, text)])
+                    )
+                except CadError as error:
+                    return tr("Error: {message}", message=str(error))
+                if high < enough:
+                    ctx.session.edit(
+                        document, lambda d: d.set_table_sizes(table, rows=[(row, enough)])
+                    )
+                last = name
+            return ""
+
+        document.begin_group("TABLEDIT")
+        try:
+            kept = ctx.ui.choose_row_block(document, was.block, (), pick, cell=True)
+        except BaseException:
+            ctx.session.report(document, document.cancel_group())
+            raise
+        if not kept:
+            ctx.session.report(document, document.cancel_group())
+            raise CommandCancelledError()
+        document.end_group()
+        if last:
+            ctx.message(
+                tr(
+                    "Block {name} in the cell. Data from the Block writes its data beside it.",
+                    name=last,
+                )
+            )
+
+    return Command("TABLEDIT", run, repeat=False)
 
 
 def _width(document: CadDocument) -> tuple[str, float]:
@@ -450,6 +601,11 @@ def _style(ctx: CommandContext, document: CadDocument) -> Generator[Prompt | Bac
         return
 
 
+def _use_design(document: CadDocument, state: TableDialogState) -> CadChangeSet:
+    assert state.design is not None
+    return document.use_table_design(state.style, state.design, state.design_name)
+
+
 def _make_current(document: CadDocument, name: str) -> CadChangeSet:
     return document.set_current_table_style(name)
 
@@ -460,6 +616,7 @@ TABLE_COMMANDS = (
     Command("-TABLE", table_prompts),
     Command("TABLEDIT", table_edit),
     Command("BLOCKTABLE", block_table),
+    Command("TABLEEXPORT", table_export),
 )
 
-__all__ = ["TABLE_COMMANDS", "block_of_row"]
+__all__ = ["TABLE_COMMANDS", "block_of_row", "export_of"]

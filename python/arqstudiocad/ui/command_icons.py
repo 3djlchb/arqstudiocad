@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QApplication, QStyleOption
 
 from arqstudiocad.paths import icons_dir
 from arqstudiocad.ui.theme import Theme
+from arqstudiocad.workspaces import BLOCK_DATA
 
 _ACTION_ICONS = {
     "NEW": "new.svg",
@@ -261,6 +262,15 @@ _TABLE_ICONS = {
     "table:statistical": "statistical",
     "table:engineering": "engineering",
     "table:information": "information",
+    "table:blocks": "block-in-cell",
+    "table:block_in_cell": "block-in-cell",
+    "table:block_data": "block-data",
+    **{f"table:data_{name}": "block-data" for name in BLOCK_DATA},
+    "table:configure": "configure",
+    "table:designs": "designs",
+    "table:design_color": "design-color",
+    "table:save_design": "save-design",
+    "table:remove_design": "remove-design",
     "table:group_order": "group-order",
     "table:close": "close",
 }
@@ -548,6 +558,7 @@ def hatch_icon(name: str, theme: Theme) -> QIcon:
     borrowed = {
         "hatch:objects": "SELECT",
         "hatch:recreate": "BOUNDARY",
+        "hatch:associative": "DIMASSOC",
         "hatch:match": "MATCHPROP",
         "scale": "SCALE",
     }

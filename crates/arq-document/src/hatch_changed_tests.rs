@@ -18,6 +18,7 @@ const ALL: HatchParts = HatchParts {
     color: true,
     layer: true,
     transparency: true,
+    associative: true,
 };
 
 fn only(set: impl FnOnce(&mut HatchParts)) -> HatchParts {
@@ -83,6 +84,7 @@ fn everything_it_has_changes_and_is_saved() {
         color: Some(Color::Rgb { r: 1, g: 2, b: 3 }),
         layer: Some("SOMBREADO".to_owned()),
         transparency: Some(40),
+        associative: true,
     };
     let lines = HatchFill::Lines {
         angle: 0.25,

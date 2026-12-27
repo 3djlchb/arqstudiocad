@@ -58,7 +58,7 @@ class FunctionDialog(QDialog):
         self._known = words.by_name()
         self._library = words.library()
         self._recent = [self._known[name] for name in recent if name in self._known]
-        self._cells = words.example_cells()
+        self._cells, self._blocks = words.example_cells(), words.example_blocks()
 
         self.search = QLineEdit()
         self.search.setObjectName("function_search")
@@ -219,7 +219,7 @@ class FunctionDialog(QDialog):
             )
             parts.append(f"<table>{rows}</table>")
         written = words.example(function)
-        gives = self._document.work_out(in_english(written), self._cells)
+        gives = self._document.work_out(in_english(written), self._cells, self._blocks)
         parts.append(
             f'<p style="color: {gray}">{escape(tr("Example, in the schedule of areas:"))}</p>'
             f'<p style="{code}">{escape(written)}</p>'

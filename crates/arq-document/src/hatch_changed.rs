@@ -36,6 +36,9 @@ pub struct HatchParts {
     pub layer: bool,
     /// Its transparency; its layer's when the look has none.
     pub transparency: bool,
+    /// Whether it follows its boundary. It can only be left without it: to
+    /// follow one it has to be given its objects.
+    pub associative: bool,
 }
 
 impl Document {
@@ -109,6 +112,9 @@ impl Document {
                 Some(percent) => codec_transparency(percent)?,
                 None => CodecTransparency::BY_LAYER,
             };
+        }
+        if parts.associative && !look.associative {
+            crate::hatch_follow::unfollow(&mut hatch);
         }
         if hatch == *before {
             return Ok(false);

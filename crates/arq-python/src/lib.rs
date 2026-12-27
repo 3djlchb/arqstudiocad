@@ -30,6 +30,7 @@ mod gpu;
 mod grid_snap;
 mod hatching;
 mod info;
+mod table_styles;
 mod text_styles;
 mod units;
 mod values;

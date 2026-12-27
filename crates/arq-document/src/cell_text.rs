@@ -13,7 +13,7 @@ use crate::translate::{has_formatting, mtext_content, plain_paragraphs};
 
 /// The font bold and italic letters take where the text style's is an SHX
 /// one, which has neither: as AutoCAD's MTEXT, that of another font.
-const FACE: &str = "Arial";
+pub(crate) const FACE: &str = "Arial";
 
 /// How far italic letters of an SHX font lean, in degrees.
 const LEAN: &str = "15";
@@ -30,8 +30,19 @@ pub struct Emphasis {
     pub italic: bool,
     /// With a line under it.
     pub underline: bool,
+    /// With a line through it.
+    pub strike: bool,
     /// Each line but its paragraph's last from side to side.
     pub justified: bool,
+}
+
+/// The letters the text style of a cell gives.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Face {
+    /// Their font's family; None for an SHX one.
+    pub(crate) family: Option<String>,
+    /// Whether they are thick.
+    pub(crate) bold: bool,
 }
 
 /// A text apart from the codes round all of it.
@@ -70,10 +81,21 @@ impl Spoken<'_> {
     pub(crate) fn around(&self, text: &str) -> String {
         format!("{}{text}{}", self.before, self.after)
     }
+
+    /// How it is written, in a text style whose letters are thick if `bold`.
+    pub(crate) fn emphasis_in(&self, bold: bool) -> Emphasis {
+        Emphasis {
+            bold: match self.family {
+                Some(_) => self.emphasis.bold,
+                None => bold,
+            },
+            ..self.emphasis
+        }
+    }
 }
 
 /// `value` apart from the codes round all of it: its font, bold or italic,
-/// its lean, its underline and whether it is justified; None when it has any
+/// its lean, its lines under and through it and whether it is justified; None when it has any
 /// others, or some in part of it.
 pub(crate) fn spoken(value: &str) -> Option<Spoken<'_>> {
     let mut found = Spoken {
@@ -108,6 +130,9 @@ pub(crate) fn spoken(value: &str) -> Option<Spoken<'_>> {
         } else if rest.starts_with("\\L") {
             found.emphasis.underline = true;
             start += 2;
+        } else if rest.starts_with("\\K") {
+            found.emphasis.strike = true;
+            start += 2;
         } else if let Some(code) = rest.strip_prefix("\\f") {
             let (font, _) = code.split_once(';')?;
             let mut parts = font.split('|');
@@ -131,7 +156,14 @@ pub(crate) fn spoken(value: &str) -> Option<Spoken<'_>> {
         }
     }
     let mut stop = end;
-    if found.emphasis.underline && ends_in_code(&value[start..end], 'l') {
+    let Emphasis {
+        underline, strike, ..
+    } = found.emphasis;
+    let mut open = [(underline, 'l'), (strike, 'k')];
+    while let Some(at) =
+        (open.iter()).position(|(is, code)| *is && ends_in_code(&value[start..stop], *code))
+    {
+        open[at].0 = false;
         stop -= 2;
     }
     let text = &value[start..stop];
@@ -151,13 +183,29 @@ pub(crate) fn emphasis_of(value: &str) -> Emphasis {
     spoken(value).map(|s| s.emphasis).unwrap_or_default()
 }
 
+/// `value`, MTEXT content in a text style with thick letters of the family
+/// `family`, with the codes that say so, for a program that does not read it in
+/// the style; as it is, when it names its own font.
+pub(crate) fn thick<'a>(value: &'a str, family: Option<&str>) -> Cow<'a, str> {
+    let said = spoken(value);
+    if said.as_ref().is_some_and(|said| said.family.is_some()) {
+        return Cow::Borrowed(value);
+    }
+    let codes = format!("{{\\f{}|b1|i0|c0|p0;", family.unwrap_or(FACE));
+    Cow::Owned(match value.strip_prefix('{') {
+        Some(rest) if said.is_some() => format!("{codes}{rest}"),
+        _ => format!("{codes}{value}}}"),
+    })
+}
+
 /// `text`, MTEXT content with no codes, written as `emphasis` says: in the
-/// font `own`, or in `family`, that of its text style; none is an SHX one.
-fn emphasized(text: &str, emphasis: Emphasis, own: Option<&str>, family: Option<&str>) -> String {
+/// font `own`, or in `face`, the letters of its text style.
+fn emphasized(text: &str, emphasis: Emphasis, own: Option<&str>, face: &Face) -> String {
     let Emphasis {
         bold,
         italic,
         underline,
+        strike,
         justified,
     } = emphasis;
     let text = &if justified && !text.is_empty() {
@@ -165,12 +213,14 @@ fn emphasized(text: &str, emphasis: Emphasis, own: Option<&str>, family: Option<
     } else {
         text.to_owned()
     };
-    if text.is_empty() || !(bold || italic || underline || own.is_some()) {
+    let turned = bold != face.bold;
+    if text.is_empty() || !(turned || italic || underline || strike || own.is_some()) {
         return text.to_owned();
     }
     let mut codes = String::new();
-    match own.or(family).or(bold.then_some(FACE)) {
-        Some(family) if bold || italic || own.is_some() => {
+    let family = own.or(face.family.as_deref());
+    match family.or(bold.then_some(FACE)) {
+        Some(family) if turned || italic || own.is_some() => {
             let (bold, italic) = (u8::from(bold), u8::from(italic));
             codes = format!("\\f{family}|b{bold}|i{italic}|c0|p0;");
         }
@@ -179,6 +229,9 @@ fn emphasized(text: &str, emphasis: Emphasis, own: Option<&str>, family: Option<
     }
     if underline {
         codes.push_str("\\L");
+    }
+    if strike {
+        codes.push_str("\\K");
     }
     format!("{{{codes}{text}}}")
 }
@@ -224,7 +277,7 @@ impl NumberKind {
         }
     }
 
-    fn unit(self) -> ValueUnitType {
+    pub(crate) fn unit(self) -> ValueUnitType {
         match self {
             Self::Plain => ValueUnitType::NoUnits,
             Self::Currency => ValueUnitType::Currency,
@@ -265,7 +318,7 @@ impl NumberFormat {
     }
 
     /// It as AutoCAD's field formats say it.
-    fn picture(&self) -> String {
+    pub(crate) fn picture(&self) -> String {
         let mut picture = format!("%lu2%pr{}", self.decimals);
         if self.thousands {
             picture.push_str("%th44");
@@ -280,7 +333,7 @@ impl NumberFormat {
     }
 
     /// The format AutoCAD's `picture` and `unit` say, when ours has it.
-    fn read(picture: &str, unit: ValueUnitType) -> Option<Self> {
+    pub(crate) fn read(picture: &str, unit: ValueUnitType) -> Option<Self> {
         let mut format = Self {
             kind: NumberKind::ALL
                 .into_iter()
@@ -534,21 +587,54 @@ fn put_value(cell: &mut TableCell, value: String, number: Option<f64>) {
 /// Shows the numbers of `cell` as `format` says, and what it holds with it;
 /// with None, as they were typed. `cell` has a content.
 pub(crate) fn set_number_format(cell: &mut TableCell, format: Option<&NumberFormat>) {
+    give_format(cell, format, true);
+}
+
+/// [`set_number_format`], the format not the cell's but its cell style's.
+pub(crate) fn inherit_format(cell: &mut TableCell, format: Option<&NumberFormat>) {
+    give_format(cell, format, false);
+}
+
+/// Whether the format `cell` shows numbers in is its own, or it has none
+/// because it says so.
+pub(crate) fn has_own_format(cell: &TableCell) -> bool {
+    cell.contents.first().is_some_and(|content| {
+        let flags = content.format_override_flags | content.format_property_flags;
+        !content.value_format.is_empty() || flags & FORMAT != 0
+    })
+}
+
+/// Makes `cell` show its numbers as they are typed whatever its cell style
+/// says.
+pub(crate) fn keep_plain(cell: &mut TableCell) {
+    if cell.contents.is_empty() {
+        cell.set_text("");
+    }
+    set_number_format(cell, None);
+    if let Some(content) = cell.contents.first_mut() {
+        content.format_override_flags |= FORMAT;
+    }
+}
+
+/// The bit of a content that says it has a format of its own.
+const FORMAT: i32 = 2;
+
+fn give_format(cell: &mut TableCell, format: Option<&NumberFormat>, own: bool) {
     // A percentage is a number like the others under another format.
     let text = number_in(cell).map(shortest).or_else(|| held_text(cell));
     let Some(content) = cell.contents.first_mut() else {
         return;
     };
-    const FORMAT: i32 = 2;
-    if let Some(format) = format {
+    if let Some(format) = format.filter(|_| own) {
         content.value_format = format.picture();
         content.format_value_unit_type = format.kind.unit() as i32;
         content.format_override_flags |= FORMAT;
     } else {
+        let unit = format.map_or(ValueUnitType::NoUnits, |format| format.kind.unit());
         content.value_format.clear();
-        content.value.format.clear();
-        content.value.unit_type = ValueUnitType::NoUnits;
-        content.value.raw_unit_type_code = 0;
+        content.value.format = format.map_or_else(String::new, NumberFormat::picture);
+        content.value.unit_type = unit;
+        content.value.raw_unit_type_code = unit as i32;
         content.format_value_unit_type = 0;
         content.format_override_flags &= !FORMAT;
         content.format_property_flags &= !FORMAT;
@@ -570,28 +656,25 @@ pub(crate) fn decimals_typed(cell: &TableCell) -> Option<u8> {
     Some(u8::try_from(part.len()).map_or(MOST_DECIMALS, |n| n.min(MOST_DECIMALS)))
 }
 
-/// Writes what `cell` says as `change` makes its emphasis, in the font
-/// `family`, that of its text style, an SHX one if there is none. Nothing
-/// for a cell with nothing in it, or with codes of its own.
-pub(crate) fn emphasize(
-    cell: &mut TableCell,
-    family: Option<&str>,
-    change: impl FnOnce(&mut Emphasis),
-) {
+/// Writes what `cell` says as `change` makes its emphasis, in `face`, the
+/// letters of its text style. Nothing for a cell with nothing in it, or with
+/// codes of its own.
+pub(crate) fn emphasize(cell: &mut TableCell, face: &Face, change: impl FnOnce(&mut Emphasis)) {
     let Some(said) = spoken(cell.text_value()).filter(|said| !said.text.is_empty()) else {
         return;
     };
-    let mut emphasis = said.emphasis;
+    let now = said.emphasis_in(face.bold);
+    let mut emphasis = now;
     change(&mut emphasis);
-    if emphasis == said.emphasis {
+    if emphasis == now {
         return;
     }
     // A font its codes named stays, but its style's and the one bold brought.
-    let own = said.family.filter(|name| match family {
+    let own = said.family.filter(|name| match &face.family {
         Some(family) => *name != family,
         None => *name != FACE || !said.emphasis.bold,
     });
-    let value = emphasized(&said.text, emphasis, own, family);
+    let value = emphasized(&said.text, emphasis, own, face);
     let Some(content) = cell.contents.first_mut() else {
         return;
     };

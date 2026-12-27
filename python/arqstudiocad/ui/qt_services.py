@@ -24,6 +24,7 @@ from arqstudiocad.commands import (
 from arqstudiocad.core import CadBlockData, CadBlockTable, CadChangeSet, CadDocument, CadUnits
 from arqstudiocad.currencies import CurrencyRegister
 from arqstudiocad.i18n import tr
+from arqstudiocad.table_designs import read_kept
 from arqstudiocad.tables import TableDialogState
 from arqstudiocad.ui import (
     block_clash_dialog,
@@ -44,6 +45,7 @@ from arqstudiocad.ui import (
     text_styles_dialog,
     units_dialog,
 )
+from arqstudiocad.ui.table_design import DESIGNS_SETTING
 from arqstudiocad.ui.theme import THEMES, Theme
 
 if TYPE_CHECKING:
@@ -125,11 +127,15 @@ class QtUiServices:
         return self._remember(path)
 
     def choose_budget_export_path(self, suggested: str) -> Path | None:
+        return self._choose_spreadsheet(tr("Export budget"), suggested)
+
+    def choose_table_export_path(self, suggested: str) -> Path | None:
+        return self._choose_spreadsheet(tr("Export table"), suggested)
+
+    def _choose_spreadsheet(self, title: str, suggested: str) -> Path | None:
         start = str(Path(self.last_folder) / suggested) if self.last_folder else suggested
         excel, comma = tr("Excel workbooks (*.xlsx)"), tr("CSV files (*.csv)")
-        path, chosen = QFileDialog.getSaveFileName(
-            self._parent, tr("Export budget"), start, f"{excel};;{comma}"
-        )
+        path, chosen = QFileDialog.getSaveFileName(self._parent, title, start, f"{excel};;{comma}")
         if path and Path(path).suffix.lower() not in (".xlsx", ".csv"):
             # A name typed without its type takes the chosen filter's.
             path += ".csv" if chosen == comma else ".xlsx"
@@ -333,10 +339,18 @@ class QtUiServices:
         return boundary_dialog.create_boundary(state, self._theme(), self._parent)
 
     def insert_table(
-        self, document: CadDocument, state: TableDialogState
+        self,
+        document: CadDocument,
+        state: TableDialogState,
+        report: Callable[[CadChangeSet], object],
     ) -> TableDialogState | None:
         return insert_table_dialog.insert_table(
-            document, state, self._parent, self._block_templates()
+            document,
+            state,
+            self._parent,
+            self._block_templates(),
+            report,
+            [] if self._settings is None else read_kept(self._settings.value(DESIGNS_SETTING)),
         )
 
     def configure_block_table(
@@ -350,11 +364,12 @@ class QtUiServices:
     def choose_row_block(
         self,
         document: CadDocument,
-        was: str,
+        was: str | None,
         taken: Sequence[str],
         pick: Callable[[str], str],
+        cell: bool = False,
     ) -> bool:
-        return choose_block_dialog.choose_block(document, was, taken, pick, self._parent)
+        return choose_block_dialog.choose_block(document, was, taken, pick, self._parent, cell)
 
     def _block_templates(self) -> OwnTemplates:
         """The user's templates of tables made from the blocks, kept in the
@@ -460,6 +475,15 @@ class QtUiServices:
         from arqstudiocad.ui.dimension_styles_dialog import DimensionStylesDialog
 
         DimensionStylesDialog(document, report, self._parent).exec()
+        return True
+
+    def show_table_styles(
+        self, document: CadDocument, report: Callable[[CadChangeSet], object]
+    ) -> bool:
+        # Not at start-up, as the dimension styles'.
+        from arqstudiocad.ui.table_styles_dialog import TableStylesDialog
+
+        TableStylesDialog(document, report, self._parent).exec()
         return True
 
     def _remember(self, path: str) -> Path | None:

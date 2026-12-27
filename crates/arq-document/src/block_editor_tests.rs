@@ -140,3 +140,63 @@ fn only_blocks_insert_can_place_are_edited() {
     }
     assert!(!doc.is_dynamic_block("MARCO"));
 }
+
+#[test]
+fn a_hatch_follows_its_boundary_in_the_editor_and_back() {
+    use crate::hatch_areas::tests::{drawing, search, square};
+    use crate::hatch_made::{HatchFill, HatchLook};
+
+    let (mut doc, ids) = drawing(vec![square(0.0, 0.0, 5.0)]);
+    let finder = doc
+        .area_finder(&ids, search(arq_geometry::Islands::Normal))
+        .unwrap();
+    let area = finder.at(p(0.0, 0.0)).unwrap();
+    let look = HatchLook::new(HatchFill::Solid);
+    let hatch = doc.add_hatches(&[area], &look, false).unwrap()[0];
+    doc.create_block("SALA", p(0.0, 0.0), &[hatch, ids[0]])
+        .unwrap();
+
+    let of_kind = |doc: &Document, block: &str, kind: &str| -> EntityId {
+        let mut all = doc.cad().entities_in_block(block);
+        let one = all.find(|e| e.as_entity().entity_type() == kind);
+        one.unwrap().common().handle.value()
+    };
+    let mut editor = doc.block_editor("SALA").unwrap();
+    let model = "*Model_Space";
+    let outline = of_kind(&editor, model, "LWPOLYLINE");
+    let own = of_kind(&editor, model, "HATCH");
+    assert!(editor.is_hatch_associative(own));
+    editor.begin_change().unwrap();
+    editor
+        .set_polyline_vertex(outline, 0, p(-15.0, -5.0))
+        .unwrap();
+    editor.regenerate_dependents().unwrap();
+    editor.commit_change().unwrap();
+    assert!((editor.areas_of_hatch(own)[0].size() - 150.0).abs() < 1e-6);
+
+    doc.replace_block_contents("SALA", &editor).unwrap();
+    let own = of_kind(&doc, "SALA", "HATCH");
+    assert!(doc.is_hatch_associative(own));
+    let link = doc.cad().get_entity(acadrust::Handle::new(own)).unwrap();
+    let acadrust::EntityType::Hatch(link) = link else {
+        panic!("a hatch");
+    };
+    let outline = of_kind(&doc, "SALA", "LWPOLYLINE");
+    assert_eq!(link.paths[0].boundary_handles[0].value(), outline);
+
+    // And in another drawing.
+    let mut other = Document::new();
+    line(&mut other, (0.0, 0.0), (1.0, 0.0));
+    let name = other
+        .copy_block(&doc, "SALA", &std::collections::BTreeMap::new())
+        .unwrap();
+    let own = of_kind(&other, &name, "HATCH");
+    assert!(other.is_hatch_associative(own));
+    let acadrust::EntityType::Hatch(link) =
+        other.cad().get_entity(acadrust::Handle::new(own)).unwrap()
+    else {
+        panic!("a hatch");
+    };
+    let outline = of_kind(&other, &name, "LWPOLYLINE");
+    assert_eq!(link.paths[0].boundary_handles[0].value(), outline);
+}

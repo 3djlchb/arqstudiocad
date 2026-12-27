@@ -185,6 +185,10 @@ class FakeUi:
         self.asked.append(f"export {suggested}")
         return None
 
+    def choose_table_export_path(self, suggested: str) -> Path | None:
+        self.asked.append(f"export table {suggested}")
+        return None
+
     def choose_mass_report_path(self, suggested: str) -> Path | None:
         self.asked.append(f"mass report {suggested}")
         return None
@@ -240,7 +244,10 @@ class FakeUi:
         return None
 
     def insert_table(
-        self, document: CadDocument, state: TableDialogState
+        self,
+        document: CadDocument,
+        state: TableDialogState,
+        report: Callable[[CadChangeSet], object],
     ) -> TableDialogState | None:
         return None
 
@@ -252,9 +259,10 @@ class FakeUi:
     def choose_row_block(
         self,
         document: CadDocument,
-        was: str,
+        was: str | None,
         taken: Sequence[str],
         pick: Callable[[str], str],
+        cell: bool = False,
     ) -> bool:
         return False
 
@@ -295,6 +303,12 @@ class FakeUi:
         self, document: CadDocument, report: Callable[[CadChangeSet], object]
     ) -> bool:
         self.asked.append("linetype manager")
+        return True
+
+    def show_table_styles(
+        self, document: CadDocument, report: Callable[[CadChangeSet], object]
+    ) -> bool:
+        self.asked.append("table styles")
         return True
 
     def show_text_styles(

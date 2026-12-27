@@ -111,6 +111,8 @@ TABLE_TEXT_HEIGHT = CONTROL_PREFIX + "table_text_height"
 TABLE_NUMBER_FORMAT = CONTROL_PREFIX + "table_number_format"
 TABLE_TEXT_COLOR_PANEL = PANEL_PREFIX + "table_text_color"
 TABLE_FILL_PANEL = PANEL_PREFIX + "table_fill"
+TABLE_DESIGNS_PANEL = PANEL_PREFIX + "table_designs"
+TABLE_DESIGN_COLOR_PANEL = PANEL_PREFIX + "table_design_color"
 #: The Hatch tab's (ADR 0070 D4): the patterns, gradients or colors to fill
 #: with; the colors, or the pattern's and the one behind it, and the layer;
 #: the transparencies, the angle and the scale; where the pattern starts; and
@@ -591,6 +593,12 @@ _NUMBER_TOOLS = (
     *("table:more_decimals", "table:fewer_decimals"),
 )
 
+#: The data of a block its cells may show, and how many there are (D10).
+BLOCK_DATA = (
+    *("name", "code", "type", "category", "subcategory"),
+    *("model", "material", "supplier", "cost", "quantity"),
+)
+
 #: The Text button of Home and Annotate: Multiline Text until the user
 #: picks Single Line Text from its list (ADR 0061 D2).
 TEXT_DROPDOWN = DropDown("MTEXT", ("MTEXT", "TEXT"), remember=True)
@@ -764,7 +772,13 @@ CAD = Discipline(
                     control_widths=((DIMENSION_STYLE, 150),),
                     settings="DIMSTYLE",
                 ),
-                RibbonGroup("tables", lambda: tr("Tables"), ("TABLE",), large=frozenset({"TABLE"})),
+                RibbonGroup(
+                    "tables",
+                    lambda: tr("Tables"),
+                    ("TABLE",),
+                    large=frozenset({"TABLE"}),
+                    settings="TABLESTYLE",
+                ),
             ),
         ),
         # Measuring, creating and editing solids (maintainer, 2026-10-31):
@@ -1065,6 +1079,22 @@ CAD = Discipline(
                         "table:statistical",
                         "table:engineering",
                         "table:information",
+                        "table:blocks",
+                    ),
+                ),
+                RibbonGroup(
+                    "table_blocks",
+                    lambda: tr("Blocks"),
+                    ("table:block_in_cell", "menu:table_data", "table:configure"),
+                    dropdowns=(
+                        DropDown(
+                            "menu:table_data",
+                            tuple(f"table:data_{name}" for name in BLOCK_DATA),
+                            lambda: tr("Data from the Block"),
+                            icon="table:block_data",
+                            named=True,
+                            lines=frozenset({"table:data_quantity"}),
+                        ),
                     ),
                 ),
                 RibbonGroup(
@@ -1112,6 +1142,27 @@ CAD = Discipline(
                         "table:fill_down",
                     ),
                     large=frozenset({"table:subtotals", "table:total_row"}),
+                ),
+                RibbonGroup(
+                    "table_design",
+                    lambda: tr("Design"),
+                    (
+                        TABLE_DESIGNS_PANEL,
+                        TABLE_DESIGN_COLOR_PANEL,
+                        "table:save_design",
+                        "table:remove_design",
+                    ),
+                    large=frozenset({TABLE_DESIGNS_PANEL}),
+                    panels=(
+                        Panel(TABLE_DESIGNS_PANEL, lambda: tr("Designs"), "table:designs"),
+                        Panel(
+                            TABLE_DESIGN_COLOR_PANEL,
+                            lambda: tr("Design Color"),
+                            "table:design_color",
+                        ),
+                    ),
+                    # Which parts of it the table shows.
+                    name_panel=("control:table_design",),
                 ),
                 RibbonGroup(
                     "table_configuration",
@@ -1195,7 +1246,7 @@ CAD = Discipline(
                 RibbonGroup(
                     "hatch_options",
                     lambda: tr("Options"),
-                    ("hatch:separate", "hatch:match", HATCH_GAP),
+                    ("hatch:associative", "hatch:separate", "hatch:match", HATCH_GAP),
                     control_widths=((HATCH_GAP, 84),),
                 ),
                 RibbonGroup(

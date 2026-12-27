@@ -15,15 +15,23 @@ use arq_geometry::{Bounds2, Point2};
 use crate::block_data::Currencies;
 use crate::block_table::{BlockField, BlockTable, Laid, Line, LineKind, SampleRowKind};
 use crate::cell_text::typed;
+use crate::change::BlocksTouched;
 use crate::document::Document;
 use crate::entity::EntityId;
 use crate::error::{DocumentError, DocumentResult};
-use crate::table_block::{flows_up, look, looks, row_needs, undrawable};
+use crate::table_block::{fit_rows, flows_up, look, looks, row_needs, undrawable};
 use crate::table_cells::{needs_alone, write_cell};
 use crate::table_clip::said;
+use crate::table_designs::{DesignOptions, Roles};
 use crate::table_edit::remerge;
-use crate::table_formulas::{Way, calculate, fields_of, follow, formula_of, lifted, lifted_cell};
-use crate::table_made::{MOST_CELLS, RowKind, SampleRow, TableSample, TableSpec, sample_of};
+use crate::table_formulas::{
+    Way, calculate, fields_of, follow, formula_of, lifted, lifted_cell, take_block,
+};
+use crate::table_made::{
+    MOST_CELLS, RowKind, SampleRow, TableExtras, TableSample, TableSpec, sample_of,
+};
+use crate::table_rules::Rules;
+use crate::table_scale::style_of;
 use crate::translate::handle;
 
 /// The key of a table's configuration in its extension dictionary.
@@ -43,6 +51,8 @@ pub struct BlockTableSpec {
     pub style: Option<String>,
     /// What it shows, and how.
     pub config: BlockTable,
+    /// Which parts of its design it shows, if its table style is one.
+    pub look: DesignOptions,
 }
 
 /// What a cell made from a block shows.
@@ -67,9 +77,8 @@ fn same(a: f64, b: f64) -> bool {
 fn say(cell: &mut TableCell, text: &str) {
     let block = crate::table_block::shows_block(cell);
     if block {
-        cell.contents.clear();
-        cell.cell_type = CellType::Text;
-        (cell.auto_fit, cell.rotation, cell.block_scale) = (false, 0.0, 1.0);
+        take_block(cell);
+        cell.rotation = 0.0;
     }
     if block || typed(cell).is_none_or(|now| now != text) {
         write_cell(cell, text);
@@ -83,7 +92,7 @@ fn gives(cell: &TableCell, text: &str) -> bool {
 
 /// Makes `cell` show the block of record `record`, fitted, turned `turn`
 /// quarters.
-fn show(cell: &mut TableCell, record: Handle, turn: u8) {
+pub(crate) fn show(cell: &mut TableCell, record: Handle, turn: u8) {
     let auto = P::AUTO_SCALE.bits() as i32;
     let turned = P::ROTATION.bits() as i32;
     let angle = f64::from(turn) * std::f64::consts::FRAC_PI_2;
@@ -155,6 +164,44 @@ fn arranged(old: &[String], lines: &[Line]) -> Vec<(Option<usize>, Option<usize>
         rows.extend(after.into_iter().map(|at| (Some(at), None)));
     }
     rows
+}
+
+/// The rows from `first` to `last` of a table laid as `rows` say, with those
+/// of new blocks beside them, where they began or ended with the last of the
+/// blocks `old` had there.
+fn reach(
+    old: &[String],
+    lines: &[Line],
+    rows: &[(Option<usize>, Option<usize>)],
+    (mut first, mut last): (usize, usize),
+) -> (usize, usize) {
+    let of_block = |key: &str| key.starts_with("block:");
+    let stayed = |at: usize| rows.iter().any(|(own, _)| *own == Some(at));
+    // Whether that row had no more rows of blocks beside it, or they went.
+    let ends = |row: usize, step: isize| {
+        let is_block = |at: usize| old.get(at).is_some_and(|key| of_block(key));
+        let Some(mut at) = rows[row].0.filter(|at| is_block(*at)) else {
+            return false;
+        };
+        loop {
+            match at.checked_add_signed(step) {
+                Some(next) if is_block(next) && !stayed(next) => at = next,
+                next => return next.is_none_or(|next| !is_block(next)),
+            }
+        }
+    };
+    let is_new = |row: usize| {
+        let (was, line) = rows[row];
+        was.is_none() && line.is_some_and(|line| of_block(&lines[line].key))
+    };
+    let (over, under) = (ends(first, -1), ends(last, 1));
+    while under && last + 1 < rows.len() && is_new(last + 1) {
+        last += 1;
+    }
+    while over && first > 0 && is_new(first - 1) {
+        first -= 1;
+    }
+    (first, last)
 }
 
 /// What the cell at `row` and `column` of the table `laid` tells of follows.
@@ -294,6 +341,10 @@ impl Document {
             style: spec.style.clone(),
             row_kinds: Some([RowKind::Title, RowKind::Header, RowKind::Data]),
             texts: Vec::new(),
+            extras: TableExtras {
+                look: spec.look,
+                ..TableExtras::default()
+            },
         })?;
         let table = self.table(id)?;
         let laid = Laid {
@@ -344,9 +395,10 @@ impl Document {
         let currencies = self.currencies().unwrap_or_default();
         let lines = config.lines(self.blocks_shown(&config), &currencies);
         let table = &*lifted(self.cad(), self.table(h.value())?);
-        let (laid_table, laid) = self
+        let (laid_table, laid, rules) = self
             .relaid(table, was, config, &lines, &currencies)
             .ok_or_else(|| refused(format!("a table has at most {MOST_CELLS} cells")))?;
+        self.put_rules(h, &rules);
         self.put_table(h.value(), laid_table, Some(&laid))
     }
 
@@ -364,6 +416,13 @@ impl Document {
             _ => Vec::new(),
         };
         table.common.raw_record = None;
+        if Roles::of(style_of(self.cad(), &table)).is_some() {
+            let own = laid.is_none().then(|| self.laid_now(id)).flatten();
+            let options = self.design_options(h);
+            if self.dress_design(&mut table, laid.or(own.as_ref()), options) {
+                fit_rows(self.cad(), &mut table);
+            }
+        }
         if laid.is_some() {
             self.touch_structure();
         }
@@ -389,8 +448,8 @@ impl Document {
 
     /// `table`, last laid as `was` says, with `lines` in the columns of
     /// `config`: the rows and columns that stay keep their format, their
-    /// height and what the user wrote in them. None when it would have too
-    /// many cells.
+    /// height and what the user wrote in them, and its rules follow them.
+    /// None when it would have too many cells.
     fn relaid(
         &self,
         table: &Table,
@@ -398,7 +457,7 @@ impl Document {
         config: BlockTable,
         lines: &[Line],
         currencies: &Currencies,
-    ) -> Option<(Table, Laid)> {
+    ) -> Option<(Table, Laid, Rules)> {
         let cad = self.cad();
         let rows = arranged(&was.rows, lines);
         let wide = config.columns.len();
@@ -506,6 +565,12 @@ impl Document {
         follow(&mut new, Way::Columns, |column| {
             from.iter().position(|old| *old == Some(column))
         });
+        let mut rules = Rules::of(cad, table.common.handle);
+        rules.follow(Way::Columns, &|column| {
+            from.iter().position(|old| *old == Some(column))
+        });
+        rules.follow(Way::Rows, &|row| row_of.get(&row).copied());
+        rules.stretch(&|first, last| reach(&was.rows, lines, &rows, (first, last)));
         if new.rows != table.rows {
             calculate(self, &mut new).ok()?;
         }
@@ -525,7 +590,7 @@ impl Document {
             let given = old.filter(|at| !same(table.rows[*at].height, before[*at]));
             row.height = given.map_or(need, |at| table.rows[at].height.max(need));
         }
-        Some((new, laid))
+        Some((new, laid, rules))
     }
 
     /// Gives the new rows of `table` text of height `text`: a scaled table's
@@ -630,29 +695,49 @@ impl Document {
 
     /// Lays again the tables made from the blocks when the change being
     /// recorded touched what they show, in that same change (ADR 0056 D2).
-    /// One that cannot follow stays as it is: it never stops the change.
+    /// One that cannot follow stays as it is: it never stops the change. Then
+    /// the tables whose formulas follow the blocks.
     pub(crate) fn regenerate_block_tables(&mut self) -> DocumentResult<()> {
-        if self.block_tables.is_empty() || self.recording.is_none() {
+        let none = self.block_tables.is_empty() && self.block_formulas.is_empty();
+        if none || self.recording.is_none() {
             return Ok(());
         }
         let touched = self.blocks_touched();
         if !touched.any() {
             return Ok(());
         }
-        let spaces: BTreeSet<Handle> = self
+        let inside: BTreeSet<Handle> = self
             .cad()
             .block_records
             .iter()
             .filter(|b| !(b.is_model_space() || b.is_paper_space() || b.is_layout()))
             .map(|b| b.handle)
             .collect();
-        for h in self.block_tables.clone() {
-            // One in a block is not the drawing's.
-            let placed = self
-                .cad()
-                .get_entity(h)
-                .is_some_and(|e| !spaces.contains(&e.common().owner_handle));
-            let Some((table, was)) = self.block_table_of(h).filter(|_| placed) else {
+        self.lay_touched_tables(touched, &inside)?;
+        self.follow_blocks(touched, &inside)
+    }
+
+    /// The tables of `kept` that are in no block, of those `inside`: one in a
+    /// block is not the drawing's.
+    pub(crate) fn placed_tables(
+        &self,
+        kept: &BTreeSet<Handle>,
+        inside: &BTreeSet<Handle>,
+    ) -> Vec<Handle> {
+        let placed = |h: &Handle| {
+            let entity = self.cad().get_entity(*h);
+            entity.is_some_and(|e| !inside.contains(&e.common().owner_handle))
+        };
+        kept.iter().copied().filter(placed).collect()
+    }
+
+    fn lay_touched_tables(
+        &mut self,
+        touched: BlocksTouched,
+        inside: &BTreeSet<Handle>,
+    ) -> DocumentResult<()> {
+        for h in self.placed_tables(&self.block_tables, inside) {
+            let Some((table, was)) = self.block_table_of(h) else {
                 continue;
             };
             let was = self.adopted(table, was);
@@ -662,7 +747,7 @@ impl Document {
                 let currencies = self.currencies().unwrap_or_default();
                 let lines = config.lines(self.blocks_shown(&config), &currencies);
                 let laid = self.relaid(table, &was, config.clone(), &lines, &currencies);
-                if laid.is_none_or(|(laid, _)| laid == *table) {
+                if laid.is_none_or(|(laid, ..)| laid == *table) {
                     continue;
                 }
             }

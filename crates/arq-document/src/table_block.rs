@@ -13,7 +13,7 @@ use acadrust::entities::table::{
     CellStylePropertyFlags as P, CellValueType, TableCellContentType,
 };
 use acadrust::entities::{
-    AttachmentPoint, CellContent, CellStyle, CellType, Insert, Line, MText, Solid, Table, TableCell,
+    AttachmentPoint, CellContent, CellStyle, CellType, Insert, Line, MText, Table, TableCell,
 };
 use acadrust::objects::{
     NamedTableCellStyle, RowCellStyle, TableBorderType, TableCellBorder, TableFlowDirection,
@@ -23,8 +23,12 @@ use acadrust::types::{Color, LineWeight, Vector3};
 use acadrust::{CadDocument, EntityType, Handle};
 use arq_geometry::Bounds2;
 
+use crate::cell_text::{Face, emphasis_of, thick};
+use crate::table_designs::is_bold;
 use crate::table_flow::{Room, Setting, rise, setting};
 use crate::table_formulas::{has_formula, said_by_fields};
+use crate::table_rules_draw::{filled, make_room, outline, under};
+use crate::table_rules_given::AllGiven;
 use crate::table_scale::{row_style_id, style_of};
 
 /// The height a cell's one line of text takes, in text heights, and each
@@ -77,14 +81,26 @@ pub(crate) struct Look {
     pub(crate) height: f64,
     /// Whether its text style gives the height.
     pub(crate) fixed: bool,
+    /// Whether the letters of its text style are thick.
+    pub(crate) bold: bool,
     pub(crate) fill: Option<Color>,
     pub(crate) left: f64,
     pub(crate) right: f64,
     pub(crate) top: f64,
     pub(crate) bottom: f64,
+    /// How far its text is turned, in radians.
+    pub(crate) turn: f64,
+    /// How far its cell style turns it.
+    pub(crate) given_turn: f64,
 }
 
 impl Look {
+    /// How many quarters of a turn its text has, 0 to 3; None when it is
+    /// turned otherwise.
+    pub(crate) fn quarters(&self) -> Option<u8> {
+        quarters_in(self.turn)
+    }
+
     /// How wide its text style makes the letters.
     pub(crate) fn width_factor(&self, cad: &CadDocument) -> f64 {
         self.text_style
@@ -92,12 +108,17 @@ impl Look {
             .map_or(1.0, |s| s.width_factor)
     }
 
-    /// The family of its text style's font; None for an SHX one.
-    pub(crate) fn family(&self, cad: &CadDocument) -> Option<String> {
-        self.text_style
+    /// The letters its text style gives.
+    pub(crate) fn face(&self, cad: &CadDocument) -> Face {
+        let family = self
+            .text_style
             .and_then(|h| cad.text_styles.iter().find(|s| s.handle == h))
             .map(|s| s.true_type_font.clone())
-            .filter(|family| !family.is_empty())
+            .filter(|family| !family.is_empty());
+        Face {
+            family,
+            bold: self.bold,
+        }
     }
 }
 
@@ -236,9 +257,8 @@ impl<'a> Sheet<'a> {
             });
         let positive = |h: f64| (h.is_finite() && h > 0.0).then_some(h);
         // A text style of a fixed height gives it, as to any text.
-        let fixed = text_style
-            .and_then(|h| self.cad.text_styles.iter().find(|s| s.handle == h))
-            .and_then(|s| positive(s.height));
+        let letters = text_style.and_then(|h| self.cad.text_styles.iter().find(|s| s.handle == h));
+        let fixed = letters.and_then(|s| positive(s.height));
         let height = fixed
             .or_else(|| content(P::TEXT_HEIGHT).and_then(|c| positive(c.text_height)))
             .or_else(|| own(P::TEXT_HEIGHT).and_then(|s| positive(s.text_height)))
@@ -297,18 +317,44 @@ impl<'a> Sheet<'a> {
             }
         }
         let [left, right, top, bottom] = margins;
+        let given_turn = format.map_or(0.0, |f| f.rotation);
         Look {
             alignment,
             color,
             text_style,
             height,
             fixed: fixed.is_some(),
+            bold: letters.is_some_and(is_bold),
             fill,
             left,
             right,
             top,
             bottom,
+            turn: own_turn(cell).unwrap_or(given_turn),
+            given_turn,
         }
+    }
+
+    /// Whether the cell style of some cell with no angle of its own turns its
+    /// text, and not by quarters.
+    fn leans(&self) -> bool {
+        let leaning =
+            |n: &NamedTableCellStyle| quarters_in(n.cell_style.content_format.rotation).is_none();
+        if !self
+            .style
+            .is_some_and(|style| style.cell_styles().any(leaning))
+        {
+            return false;
+        }
+        self.table.rows.iter().enumerate().any(|(row, line)| {
+            line.cells.iter().enumerate().any(|(column, cell)| {
+                !shows_block(cell)
+                    && own_turn(cell).is_none()
+                    && self
+                        .named(self.style_id(row, cell, column))
+                        .is_some_and(leaning)
+            })
+        })
     }
 
     /// A text style by its handle, or its name, as old DXF files give it.
@@ -601,7 +647,7 @@ pub(crate) fn undrawable(cad: &CadDocument, table: &Table) -> Option<TableHold> 
         return Some(TableHold::Block);
     }
     let turned = |c: &TableCell| !shows_block(c) && quarters(c).is_none();
-    if cells().any(turned) {
+    if cells().any(turned) || Sheet::of(cad, table).leans() {
         return Some(TableHold::Turned);
     }
     // A field keeps its value in the text; without it there is nothing to
@@ -655,10 +701,25 @@ fn turn_of(c: &TableCell) -> f64 {
     .unwrap_or(0.0)
 }
 
-/// How many quarters of a turn `cell`'s content has, 0 to 3; None when it is
-/// turned otherwise.
+/// How far `cell` itself turns its content, in radians; None when it leaves it
+/// to its cell style.
+pub(crate) fn own_turn(cell: &TableCell) -> Option<f64> {
+    let turn = turn_of(cell);
+    let says = turn != 0.0
+        || cell.style.as_ref().is_some_and(|s| s.sets(P::ROTATION))
+        || cell.contents.first().is_some_and(|c| c.sets(P::ROTATION));
+    says.then_some(turn)
+}
+
+/// How many quarters of a turn `cell` itself gives its content, 0 to 3; None
+/// when it is turned otherwise.
 pub(crate) fn quarters(cell: &TableCell) -> Option<u8> {
-    let turns = turn_of(cell) / std::f64::consts::FRAC_PI_2;
+    quarters_in(turn_of(cell))
+}
+
+/// How many quarters of a turn `angle` is, 0 to 3, if it is so many.
+pub(crate) fn quarters_in(angle: f64) -> Option<u8> {
+    let turns = angle / std::f64::consts::FRAC_PI_2;
     let whole = turns.round();
     let near = turns.is_finite() && (turns - whole).abs() < 1e-6;
     near.then(|| whole.rem_euclid(4.0) as u8)
@@ -741,6 +802,17 @@ pub(crate) fn generate(
     table: &Table,
     boxes: BlockBox<'_>,
 ) -> Option<Vec<EntityType>> {
+    generate_with(cad, table, boxes, &AllGiven::new())
+}
+
+/// [`generate`], with the bars, the icons and the lines round cells `given`
+/// by the rules of the table; the rest they give is in `table`.
+pub(crate) fn generate_with(
+    cad: &CadDocument,
+    table: &Table,
+    boxes: BlockBox<'_>,
+    given: &AllGiven,
+) -> Option<Vec<EntityType>> {
     if undrawable(cad, table).is_some() {
         return None;
     }
@@ -761,6 +833,7 @@ pub(crate) fn generate(
     let layer = &table.common.layer;
     let mut fills = Vec::new();
     let mut texts = Vec::new();
+    let mut outlines = Vec::new();
     let mut room = Room::of(&sheet);
     for row in 0..table.rows.len() {
         for column in 0..sheet.columns {
@@ -771,20 +844,24 @@ pub(crate) fn generate(
                 (sheet.merged[i].bottom_row, sheet.merged[i].right_col)
             });
             let cell = sheet.cell(row, column);
-            let look = sheet.look(row, column, &cell).inset(&cell);
+            let mut look = sheet.look(row, column, &cell).inset(&cell);
             let within = |last_row: usize, last_column: usize| {
                 let (a, b) = (ys[row], ys[last_row + 1]);
                 [xs[column], xs[last_column + 1], a.max(b), a.min(b)]
             };
             let [x0, x1, top, bottom] = within(last_row, last_column);
             if let Some(color) = look.fill {
-                let at = |x: f64, y: f64| Vector3::new(x, y, 0.0);
-                // A SOLID's third and fourth corners are crossed.
-                let mut solid =
-                    Solid::new(at(x0, top), at(x1, top), at(x0, bottom), at(x1, bottom));
-                solid.common.layer.clone_from(layer);
-                solid.common.color = color;
-                fills.push(EntityType::Solid(solid));
+                fills.push(filled(layer, [x0, x1, top, bottom], color));
+            }
+            let given = given.get(&(row, column));
+            if let Some(given) = given {
+                fills.extend(under(layer, given, &look, [x0, x1, top, bottom]));
+                make_room(given, &mut look, top - bottom);
+                let color = given.outline.into_iter();
+                outlines.extend(color.flat_map(|c| outline(layer, c, [x0, x1, top, bottom])));
+            }
+            if given.is_some_and(|given| given.only == Some(true)) {
+                continue;
             }
             let value = cell.text_value();
             if shows_block(&cell) {
@@ -801,8 +878,12 @@ pub(crate) fn generate(
                 let within = within(last_row, last_column);
                 let tall = within[2] - within[3] - look.top - look.bottom;
                 let at = (row, column);
-                let set = setting(&sheet, &mut room, at, &cell, &look, (&xs, tall));
-                let turn = quarters(&cell).unwrap_or_default();
+                let mut set = setting(&sheet, &mut room, at, &cell, &look, (&xs, tall));
+                // One with codes of its own takes no others inside of it.
+                if given.is_some_and(|given| given.strike) && !emphasis_of(&set.value).strike {
+                    set.value = Cow::Owned(format!("{{\\K{}}}", set.value));
+                }
+                let turn = look.quarters().unwrap_or_default();
                 texts.push(text(cad, layer, &look, &set, turn, within));
             }
         }
@@ -847,6 +928,7 @@ pub(crate) fn generate(
     }
     fills.append(&mut texts);
     fills.append(&mut lines);
+    fills.append(&mut outlines);
     Some(fills)
 }
 
@@ -1013,7 +1095,12 @@ fn text(
     let x = set.begins.unwrap_or([x0, (x0 + x1) / 2.0, x1][across]);
     let (high, low) = (top - look.top, bottom + look.bottom);
     let y = [high, (high + low) / 2.0, low][down];
-    let mut text = MText::with_value(&*set.value, Vector3::new(x, y, 0.0));
+    let value = if look.bold {
+        thick(&set.value, look.face(cad).family.as_deref())
+    } else {
+        Cow::Borrowed(&*set.value)
+    };
+    let mut text = MText::with_value(&*value, Vector3::new(x, y, 0.0));
     text.height = set.height;
     text.rectangle_width = if set.wraps { (x1 - x0).max(0.0) } else { 0.0 };
     text.rotation = f64::from(turn) * std::f64::consts::FRAC_PI_2;

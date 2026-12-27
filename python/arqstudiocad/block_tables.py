@@ -59,6 +59,22 @@ def heading(field: str) -> str:
     }[field]
 
 
+def datum_words() -> dict[str, str]:
+    """What the formulas call a block's data (BLOCK.DATA, ADR 0069 D10), in
+    the user's language, by the words a drawing keeps."""
+    return {
+        "Name": tr("Name"),
+        "Code": tr("Code"),
+        "Type": tr("Type"),
+        "Category": tr("Category"),
+        "Subcategory": tr("Subcategory"),
+        "Model": tr("Model"),
+        "Material": tr("Material"),
+        "Supplier": tr("Supplier"),
+        "Cost": tr("Cost"),
+    }
+
+
 def labels() -> dict[str, str]:
     """The words the table writes, which it keeps in this language."""
     return {

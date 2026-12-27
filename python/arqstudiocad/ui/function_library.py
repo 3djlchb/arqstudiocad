@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from arqstudiocad.i18n import fold_name, tr
-from arqstudiocad.ui.cell_formulas import FIELD_FUNCTIONS, function_names, in_language
+from arqstudiocad.ui.cell_formulas import FIELD_FUNCTIONS, PART, function_names, in_language
 
 #: The groups that are none of the functions' own: all of them, and those
 #: used last.
@@ -22,10 +22,6 @@ OFFERED = 9
 #: Stands for more values like those before it.
 MORE = "…"
 
-#: What a formula is made of, for the function open at its end: a text, one
-#: not closed yet included; a parenthesis with the name before it, or a list
-#: of values; what closes them; and what goes between two values.
-_PART = re.compile(r'"(?:[^"]|"")*"?|(?:([^\W\d][\w.]*)\s*)?[({]|[)}]|[;,]')
 _TEXT = re.compile(r'"(?:[^"]|"")*"?')
 #: A name being written, of two letters at least.
 _BEGUN = re.compile(r"(?:^|[^\w.])([^\W\d][\w.]+)$")
@@ -64,6 +60,7 @@ def group_titles() -> dict[str, str]:
         "statistical": tr("Statistical"),
         "engineering": tr("Engineering"),
         "information": tr("Information"),
+        "blocks": tr("Blocks"),
     }
 
 
@@ -547,6 +544,29 @@ def library() -> dict[str, tuple[Function, ...]]:
             Function("ISEVEN", "number", tr("True if the number is even."), "ISEVEN(4)"),
             Function("ISODD", "number", tr("True if the number is odd."), "ISODD(4)"),
         ),
+        "blocks": (
+            Function(
+                "BLOCK",
+                "block_name",
+                tr("Draws a block in the cell, fitted to it and always as the drawing has it."),
+                f'BLOCK("{tr("Door-100")}")',
+            ),
+            Function(
+                "BLOCK.DATA",
+                "block datum",
+                tr(
+                    "One of a block's data: Name, Code, Type, Category, Subcategory, Model, "
+                    "Material, Supplier or Cost."
+                ),
+                f'BLOCK.DATA("{tr("Door-100")}","Type")',
+            ),
+            Function(
+                "BLOCK.COUNT",
+                "block",
+                tr("How many of a block the drawing has."),
+                f'BLOCK.COUNT("{tr("Door-100")}")',
+            ),
+        ),
     }
 
 
@@ -558,12 +578,15 @@ def value_words() -> dict[str, tuple[str, str]]:
         "approximate": (tr("approximate"), tr("FALSE to find the exact value")),
         "ascending": (tr("ascending"), tr("1 to count from the least to the greatest")),
         "base": (tr("base"), tr("the base of the logarithm")),
+        "block": (tr("block"), tr("a cell with a block, or the block's name")),
+        "block_name": (tr("block_name"), tr("the block's name, in quotes")),
         "case": (tr("case"), tr("the value it is compared with")),
         "cell": (tr("cell"), tr("a cell, as C5")),
         "column": (tr("column"), tr("the column number inside the range")),
         "cost": (tr("cost"), tr("the price it was bought at")),
         "criterion": (tr("criterion"), tr('as "Upper floor" or ">10"')),
         "date": (tr("date"), tr("a date or a cell with one")),
+        "datum": (tr("datum"), tr('as "Type", "Material" or "Cost"')),
         "day": (tr("day"), tr("the day of the month")),
         "days": (tr("days"), tr("how many; negative, backwards")),
         "decimals": (tr("decimals"), tr("how many decimals")),
@@ -639,6 +662,12 @@ def example_cells() -> list[list[str]]:
     ]
 
 
+def example_blocks() -> list[tuple[str, str, int]]:
+    """The blocks the examples name: each its name, its type and how many
+    there are."""
+    return [(tr("Door-100"), tr("Door"), 4)]
+
+
 def all_functions() -> list[Function]:
     """Every function, by the name it has in the user's language."""
     names = function_names()
@@ -708,7 +737,7 @@ def open_function(text: str) -> tuple[Function, int] | None:
     english = {fold_name(name): each for each, name in function_names().items()}
     known = by_name()
     opened: list[tuple[Function | None, int]] = []
-    for part in _PART.finditer(text):
+    for part in PART.finditer(text):
         said = part[0]
         if said[-1] in "({":
             name = (part[1] or "").upper()

@@ -374,6 +374,7 @@ fn a_table_made_with_lists_hangs_them() {
         style: None,
         row_kinds: None,
         texts,
+        extras: Default::default(),
     };
     let id = doc.add_table(&spec).unwrap();
     assert!(kept(&doc, id, 1, 0).starts_with("\\pi-"));

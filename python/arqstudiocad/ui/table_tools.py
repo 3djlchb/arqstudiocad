@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from arqstudiocad.block_tables import datum_words
 from arqstudiocad.core import (
     CadCellClip,
     CadChangeSet,
@@ -45,6 +46,16 @@ from arqstudiocad.core import (
     CadTextList,
 )
 from arqstudiocad.i18n import tr
+from arqstudiocad.table_designs import (
+    FIRST,
+    Design,
+    Kept,
+    TableLook,
+    design_name,
+    next_name,
+    read_kept,
+    write_kept,
+)
 from arqstudiocad.ui.cell_formulas import function_names, in_language, is_formula, is_total
 from arqstudiocad.ui.cell_lists import (
     BULLETS,
@@ -58,6 +69,7 @@ from arqstudiocad.ui.command_icons import barred_table_icon, list_mark_icon, tab
 from arqstudiocad.ui.help_popup import explain
 from arqstudiocad.ui.number_format import format_number, parse_number
 from arqstudiocad.ui.recent_files_panel import ElidedLabel
+from arqstudiocad.ui.table_design import DESIGNS_SETTING, DesignPanel, DesignParts
 from arqstudiocad.ui.table_editor import (
     CellBox,
     CellEditor,
@@ -173,6 +185,16 @@ def tool_labels() -> dict[str, str]:
         "table:statistical": tr("Statistical"),
         "table:engineering": tr("Engineering"),
         "table:information": tr("Information"),
+        "table:block_in_cell": tr("Block in Cell"),
+        "table:block_data": tr("Data from the Block"),
+        **{f"table:data_{word.lower()}": said for word, said in datum_words().items()},
+        "table:data_quantity": tr("Quantity"),
+        "table:configure": tr("Configure Block Table"),
+        "table:blocks": tr("Blocks"),
+        "table:designs": tr("Designs"),
+        "table:design_color": tr("Design Color"),
+        "table:save_design": tr("Save Design"),
+        "table:remove_design": tr("Remove Design"),
         "table:group_order": tr("Group Order"),
         "table:close": tr("Close"),
     }
@@ -220,6 +242,7 @@ FUNCTION_GROUPS = (
     "statistical",
     "engineering",
     "information",
+    "blocks",
 )
 #: Where the functions used last are kept, by their English names.
 RECENT_FUNCTIONS_SETTING = "recent_functions"
@@ -228,6 +251,8 @@ RECENT_FUNCTIONS_SETTING = "recent_functions"
 CELLS_TYPE = "application/x-table-cells"
 #: The tools whose icon has a bar of the color the cells have.
 COLOR_TOOLS = ("table:text_color", "table:fill")
+#: The one with a bar of the color of the table's design.
+DESIGN_COLOR = "table:design_color"
 #: How a cell's text is written, as :class:`CadTableCell` names it.
 type Emphasis = Literal["bold", "italic", "underline"]
 #: What the tools that press give the core, pressed or not.
@@ -307,6 +332,10 @@ class TableTools(QObject):
     refreshed = Signal()
     #: How the table (its id) is made from the drawing's blocks is asked for.
     configure = Signal(int)
+    #: To write a table to a file.
+    export = Signal(int)
+    #: The block of a cell is asked for: the table, the row and the column.
+    choose_block = Signal(int, int, int)
     #: The order of the tab's groups is asked for.
     order_groups = Signal()
 
@@ -358,6 +387,7 @@ class TableTools(QObject):
             "thousands",
             "total_row",
             "show_formulas",
+            "block_in_cell",
             "format_painter",
             "bullets",
             "numbering",
@@ -372,7 +402,13 @@ class TableTools(QObject):
             parent.addAction(action)
         self._theme: Theme = "dark"
         #: The colors the icons' bars show.
-        self._bars: dict[str, CadColor | None] = dict.fromkeys(COLOR_TOOLS)
+        self._bars: dict[str, CadColor | None] = dict.fromkeys((*COLOR_TOOLS, DESIGN_COLOR))
+        #: The design of the table; None while no cell is selected.
+        self.look: TableLook | None = None
+        #: Whether the table has a row of totals at its end.
+        self.has_total = False
+        #: Whether the table shows a design that is only pointed at.
+        self._trying = False
         runs: dict[str, Callable[[], None]] = {
             "paste": self._paste,
             "cut": self._cut,
@@ -426,6 +462,12 @@ class TableTools(QObject):
             "thousands": self._thousands,
             "more_decimals": partial(self._decimals, 1),
             "fewer_decimals": partial(self._decimals, -1),
+            "block_in_cell": self._block_in_cell,
+            **{f"data_{word.lower()}": partial(self._datum, word) for word in datum_words()},
+            "data_quantity": partial(self._datum, None),
+            "configure": self._configure,
+            "save_design": self._save_design,
+            "remove_design": partial(self.set_design, None),
             "group_order": self._order_groups,
             "close": self._close,
             "bullets": partial(self._flip, False),
@@ -458,7 +500,7 @@ class TableTools(QObject):
         for key, action in self.actions.items():
             if key in marks:
                 action.setIcon(list_mark_icon(marks[key], theme))
-            elif key in COLOR_TOOLS:
+            elif key in self._bars:
                 self._bar(key)
             else:
                 action.setIcon(table_icon(key, theme))
@@ -513,7 +555,13 @@ class TableTools(QObject):
         self.number = None if held is None else held.number
         commas = self.number is not None and self.number.thousands
         self.actions["table:thousands"].setChecked(commas)
-        self.actions["table:total_row"].setChecked(self._has_total())
+        self.has_total = self._has_total()
+        self.actions["table:total_row"].setChecked(self.has_total)
+        self._show_design()
+        drawn = held is not None and held.block is not None
+        self.actions["table:block_in_cell"].setChecked(drawn)
+        live = self._cells is not None and self._cells.from_blocks()
+        self.actions["table:configure"].setEnabled(live)
         self._text_height = None if held is None else held.height
         if held is not None:
             for tool, color in zip(COLOR_TOOLS, (held.color, held.fill), strict=True):
@@ -521,6 +569,22 @@ class TableTools(QObject):
                     self._bars[tool] = color
                     self._bar(tool)
         self.refreshed.emit()
+
+    def _show_design(self) -> None:
+        """Reads the design of the table, for its group of the tab."""
+        cells = self._cells
+        gone = cells is None or cells.table is None or cells.held() is None
+        if cells is None or cells.table is None or gone:
+            self.look = None
+        else:
+            self.look = cells.document.table_look(cells.table)
+        design = None if self.look is None else self.look["design"]
+        for name in ("save_design", "remove_design"):
+            self.actions[f"table:{name}"].setEnabled(design is not None)
+        color = None if design is None else CadColor.from_rgb(*design[1])
+        if color != self._bars[DESIGN_COLOR]:
+            self._bars[DESIGN_COLOR] = color
+            self._bar(DESIGN_COLOR)
 
     def _show_flow(self, held: CadTableCell | None) -> None:
         """Presses the tools that say how the first cell's text is set."""
@@ -1154,6 +1218,89 @@ class TableTools(QObject):
             label = tr("Grand Total") if groups else tr("Total")
         self._change(lambda d, table: d.set_table_total(table, label))
 
+    # Its design
+
+    def kept_designs(self) -> list[Kept]:
+        """The user's designs, for every drawing."""
+        kept = None if self._settings is None else self._settings.value(DESIGNS_SETTING)
+        return read_kept(kept)
+
+    def _keep(self, kept: Sequence[Kept]) -> None:
+        if self._settings is not None:
+            self._settings.setValue(DESIGNS_SETTING, write_kept(kept))
+
+    def forget_design(self, kept: Kept) -> None:
+        """Takes a design out of the user's."""
+        self._keep([each for each in self.kept_designs() if each != kept])
+
+    def _save_design(self) -> None:
+        """Keeps the table's design among the user's."""
+        cells, look = self._cells, self.look
+        if cells is None or look is None or look["design"] is None:
+            return
+        kept = self.kept_designs()
+        same = next((each for each in kept if each.design == look["design"]), None)
+        if same is not None:
+            cells.say(tr("This design is already among yours: {name}.", name=same.name))
+            return
+        name = next_name(kept)
+        self._keep([*kept, Kept(name, look["design"])])
+        cells.say(tr("Design kept as {name}.", name=name))
+
+    def set_design(self, design: Design | None, name: str = "") -> None:
+        """Gives the table a design, called ``name``; None, the table style it
+        had before."""
+        self.stop_trying()
+        self._change(lambda d, table: d.set_table_design(table, design, name))
+
+    def set_design_color(self, color: CadColor | None) -> None:
+        """Gives the table's design another color; a table with none takes the
+        first one."""
+        if color is None:
+            return
+        now = None if self.look is None else self.look["design"]
+        design = ((now or FIRST)[0], color.display_rgb())
+        self.set_design(design, design_name(design))
+
+    def show_part(self, part: str, on: bool) -> None:
+        """Shows a part of the table's design, or not."""
+        if part == "total":
+            self._total_row()
+            return
+        look = self.look
+        if look is None or look["options"] is None:
+            return
+        options = look["options"].copy()
+        match part:
+            case "header" | "bands" | "columns" | "first" | "last":
+                options[part] = on
+        self._change(lambda d, table: d.set_table_look(table, options))
+
+    def try_design(self, design: Design | None, name: str) -> None:
+        """Shows a design on the table, until another one or
+        :meth:`stop_trying`; nothing is changed."""
+        cells = self._cells
+        if cells is None or not cells.available() or cells.locked():
+            return
+        cells.finish()
+        table = cells.table
+        if table is None:
+            return
+        self.stop_trying()
+
+        def trial(document: CadDocument) -> CadChangeSet:
+            document.begin_group("TABLEDIT")
+            self._trying = True
+            return document.set_table_design(table, design, name)
+
+        self._edit(trial)
+
+    def stop_trying(self) -> None:
+        """The table is again as it was."""
+        if self._trying:
+            self._trying = False
+            self._edit(lambda document: document.cancel_group())
+
     def _subtotals(self) -> None:
         """Asks for the table's subtotals; those of one made from the blocks
         are of its configuration."""
@@ -1189,6 +1336,60 @@ class TableTools(QObject):
                 )
             )
         cells.focus()
+
+    # The drawing's blocks in it (ADR 0069 D10)
+
+    def _block_in_cell(self) -> None:
+        """Asks for the block the first cell draws."""
+        cells = self._cells
+        if cells is None or not cells.available():
+            return
+        table, box, held = cells.table, cells.cells, cells.held()
+        if table is None or box is None or held is None:
+            return
+        if cells.locked():
+            cells.say(tr("This table is on a locked layer."))
+        elif held.hold not in (None, "tied"):
+            cells.say(cell_hold_message(held.hold))
+        else:
+            self.choose_block.emit(table, *box[:2])
+        # Its click pressed the button.
+        self.show(cells)
+
+    def _datum(self, word: str | None) -> None:
+        """Writes in the first column selected, for each row, that datum of
+        the block nearest in its row; without ``word``, how many the drawing
+        has."""
+        cells = self._cells
+        if cells is None:
+            return
+        table, box = cells.table, cells.cells
+        if table is None or box is None:
+            return
+        top, column, bottom, _ = box
+        texts, tied = [], False
+        for row in range(top, bottom + 1):
+            if cells.first(row, column) != (row, column):
+                continue  # what is merged is its first cell's
+            if cells.document.tied_cell(table, row, column) is not None:
+                tied = True
+                continue
+            block = cells.block_beside(row, column)
+            if block is not None:
+                name = box_name((*block, *block))
+                asked = f"BLOCK.COUNT({name})" if word is None else f'BLOCK.DATA({name},"{word}")'
+                texts.append((row, column, f"={asked}"))
+        if texts:
+            self._change(lambda d, table: d.set_table_cells(table, texts))
+        elif tied:
+            cells.say(cell_hold_message("tied"))
+        else:
+            cells.say(tr("Put a block in this row first, with Block in Cell."))
+
+    def _configure(self) -> None:
+        cells = self._cells
+        if cells is not None and cells.table is not None:
+            self.configure.emit(cells.table)
 
     def _sort(self, descending: bool) -> None:
         self.format(lambda d, table, box: d.sort_table_rows(table, box, descending))
@@ -1258,12 +1459,15 @@ class TableTools(QObject):
         clear.setObjectName("clear")
         if self._cells is not None:
             clear.triggered.connect(self._cells.clear)
-            table = self._cells.table
-            if table is not None and self._cells.from_blocks():
-                menu.addSeparator()
-                setup = menu.addAction(tr("Configure Block Table…"))
-                setup.setObjectName("configure")
-                setup.triggered.connect(lambda: self.configure.emit(table))
+        if self._cells is not None and (table := self._cells.table) is not None:
+            menu.addSeparator()
+            export = menu.addAction(tr("Export Table…"))
+            export.setObjectName("export")
+            export.triggered.connect(lambda: self.export.emit(table))
+        menu.addSeparator()
+        add("block_in_cell", tr("Block in the Cell…"))
+        if self._cells is not None and table is not None and self._cells.from_blocks():
+            add("configure", tr("Configure Block Table…"))
         return menu
 
 
@@ -1373,6 +1577,7 @@ def table_controls(tools: TableTools) -> Mapping[str, Callable[[], QWidget]]:
         "control:row_height": lambda: SizeField(tools, "rows"),
         "control:table_text_height": lambda: SizeField(tools, "text"),
         "control:table_number_format": lambda: _number_list(tools),
+        "control:table_design": lambda: DesignParts(tools),
     }
 
 
@@ -1421,6 +1626,15 @@ def table_panels(tools: TableTools) -> Mapping[str, Callable[[QWidget], QMenu]]:
             tools.set_fill,
             lambda: tools.color("table:fill"),
             tools.drawing,
+        ),
+        "panel:table_designs": lambda parent: DesignPanel(parent, tools),
+        "panel:table_design_color": lambda parent: ColorPanel(
+            parent,
+            False,
+            tools.set_design_color,
+            lambda: tools.color(DESIGN_COLOR),
+            tools.drawing,
+            any_way=False,
         ),
     }
 

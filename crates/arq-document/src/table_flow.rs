@@ -10,7 +10,7 @@ use acadrust::entities::table::TableCustomData;
 use acadrust::entities::{CellValue, TableCell};
 
 use crate::cell_text::{Spoken, spoken};
-use crate::table_block::{Look, SPARE, Sheet, quarters, shows_block, text_rise};
+use crate::table_block::{Look, SPARE, Sheet, shows_block, text_rise};
 use crate::table_clip::value as number;
 use crate::text_layout::{cut_line, mtext_lines, mtext_width};
 use crate::translate::{mtext_content, plain_paragraphs};
@@ -221,6 +221,15 @@ impl Room {
         room
     }
 
+    /// The cells whose text is centered over some under it: their row and
+    /// column, and the last row.
+    pub(crate) fn columns_under(&self) -> Vec<(usize, usize, usize)> {
+        let spans = self.over.iter().filter(|((row, _), (last, _))| last > row);
+        spans
+            .map(|((row, column), (last, _))| (*row, *column, *last))
+            .collect()
+    }
+
     fn slot(&self, (row, column): (usize, usize)) -> usize {
         row * self.columns + column
     }
@@ -299,7 +308,7 @@ pub(crate) fn rise(cell: &TableCell, look: &Look, factor: f64, wide: f64) -> f64
             text_rise(look.height, letters)
         };
     }
-    if quarters(cell).is_some_and(|turn| turn % 2 == 1) {
+    if look.quarters().is_some_and(|turn| turn % 2 == 1) {
         // Along the row's height, each paragraph on one line.
         let long = mtext_width(value, look.height, factor);
         return if shrinks || long <= 0.0 {
@@ -326,7 +335,7 @@ pub(crate) fn width(cell: &TableCell, look: &Look, factor: f64) -> f64 {
         return mtext_width(&stacked(&in_line(&lines)), look.height, factor);
     }
     let one = flow.fitting != Fitting::Wrap;
-    if quarters(cell).is_some_and(|turn| turn % 2 == 1) {
+    if look.quarters().is_some_and(|turn| turn % 2 == 1) {
         let count = if one { 1 } else { lines.lines().count() };
         return text_rise(look.height, count);
     }
@@ -381,7 +390,7 @@ pub(crate) fn setting<'a>(
         Some(Over::Column) => (place % 3, 1),
         None => (place % 3, place / 3),
     };
-    let turn = quarters(cell).unwrap_or_default();
+    let turn = look.quarters().unwrap_or_default();
     let mut set = Setting {
         value: Cow::Borrowed(value),
         height: look.height,

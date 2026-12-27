@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple
 
+from arqstudiocad.block_tables import datum_words
 from arqstudiocad.core import (
     CadApplication,
     CadBounds2,
@@ -119,9 +120,10 @@ class Session:
 
     def _tell_calculation(self) -> None:
         """Gives the formulas of the tables the user's language and time
-        (ADR 0069 D7)."""
+        (ADR 0069 D7), and what a block's data are called in it (D10)."""
         ahead = datetime.now().astimezone().utcoffset() or timedelta()
-        self.app.set_calculation(tr("TRUE"), tr("FALSE"), round(ahead.total_seconds() / 60))
+        data = [(said, word.lower()) for word, said in datum_words().items()]
+        self.app.set_calculation(tr("TRUE"), tr("FALSE"), round(ahead.total_seconds() / 60), data)
 
     @property
     def documents(self) -> list[CadDocument]:
