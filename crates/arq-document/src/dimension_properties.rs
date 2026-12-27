@@ -15,7 +15,7 @@ use acadrust::{EntityType, Handle};
 use arq_geometry::Point2;
 
 use crate::dimension_arrows::{color_at, plain_arrow};
-use crate::dimension_block::arrow_block;
+use crate::dimension_block::{arrow_block, arrow_tail};
 use crate::dimension_style::{DimensionStyle, overrides};
 use crate::document::Document;
 use crate::entity::{Color, EntityId};
@@ -473,7 +473,8 @@ impl Document {
         if let Some(record) = self.cad().block_records.get(block) {
             return Ok(record.handle);
         }
-        let parts = arrow_block(self.cad(), name).unwrap_or_default();
+        let mut parts = arrow_block(self.cad(), name).unwrap_or_default();
+        parts.extend(arrow_tail(name, false));
         let owner = self.add_block_record(block, acadrust::types::Vector3::new(0.0, 0.0, 0.0))?;
         for part in parts {
             self.add_copy(part, owner)?;

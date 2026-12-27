@@ -409,6 +409,61 @@ fn an_arcs_ends_are_kept_by_their_angle() {
 }
 
 #[test]
+fn an_arcs_end_is_an_endpoint_and_its_start_a_start_point() {
+    // As ProgeCAD, which goes by the snap whatever the angle, writes them.
+    let mut doc = Document::new();
+    let half = Arc::new(p(700.0, 0.0), 30.0, 0.0, PI).unwrap();
+    add(&mut doc, PlanGeometry::new(half.into()));
+    let ends = [snapped(SnapKind::Endpoint), snapped(SnapKind::Endpoint)];
+    let d = anchored(&mut doc, (670.0, 0.0), (730.0, 0.0), (700.0, 45.0), ends);
+    let (_, a) = written(&doc, d);
+    let kinds = [&a.references[0][0], &a.references[1][0]];
+    assert_eq!(kinds.map(|r| r.osnap_type), [ENDPOINT, START]);
+    assert_eq!(kinds.map(|r| r.osnap_distance), [PI, 0.0]);
+}
+
+#[test]
+fn an_end_written_as_a_start_point_is_put_right_when_it_follows() {
+    // Ours until 2026-12-27.
+    let mut doc = Document::new();
+    let quarter = Arc::new(p(0.0, 0.0), 10.0, 0.0, FRAC_PI_2).unwrap();
+    let arc = add(&mut doc, PlanGeometry::new(quarter.into()));
+    let d = linear(&mut doc, (10.0, 0.0), (0.0, 10.0), (5.0, 20.0));
+    let a = associate(
+        &mut doc,
+        d,
+        [Some(at(START, arc, 0.0)), Some(at(START, arc, FRAC_PI_2))],
+    );
+    operation(&mut doc, |doc| doc.transform_entity(arc, shift(5.0, 0.0))).unwrap();
+    assert_eq!(points(&doc, d)[..2], [(15.0, 0.0), (5.0, 10.0)]);
+    let kind = |slot: usize| association(&doc, a).references[slot][0].osnap_type;
+    assert_eq!([kind(0), kind(1)], [START, ENDPOINT]);
+}
+
+#[test]
+fn an_arcs_end_is_followed_far_from_where_it_was() {
+    // Nearer to the start now than to where it was: its snap says which.
+    let mut doc = Document::new();
+    let quarter = Arc::new(p(0.0, 0.0), 10.0, 0.0, FRAC_PI_2).unwrap();
+    let arc = add(&mut doc, PlanGeometry::new(quarter.into()));
+    let d = linear(&mut doc, (10.0, 0.0), (0.0, 10.0), (5.0, 20.0));
+    associate(
+        &mut doc,
+        d,
+        [
+            Some(at(START, arc, 0.0)),
+            Some(at(ENDPOINT, arc, FRAC_PI_2)),
+        ],
+    );
+    let most = Arc::new(p(0.0, 0.0), 10.0, 0.0, 1.5 * PI).unwrap();
+    operation(&mut doc, |doc| {
+        doc.set_plan_geometry(arc, PlanGeometry::new(most.into()))
+    })
+    .unwrap();
+    assert_eq!(points(&doc, d)[..2], [(10.0, 0.0), (0.0, -10.0)]);
+}
+
+#[test]
 fn a_center_and_a_midpoint_follow() {
     let mut doc = Document::new();
     let circle = add(

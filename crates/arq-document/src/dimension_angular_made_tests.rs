@@ -356,6 +356,7 @@ fn by_an_arc_its_ends_and_center_follow() {
     assert_eq!(w.references[2][0].osnap_type, 3);
     assert_eq!(w.references[2][0].osnap_point, Vector3::new(0.0, 0.0, 0.0));
     assert_eq!(w.references[0][0].osnap_type, 13, "its start");
+    assert_eq!(w.references[1][0].osnap_type, 1, "its end");
     assert!(w.references[3].is_empty());
     let wider = Arc::new(p(0.0, 0.0), 10.0, 0.0, std::f64::consts::PI).unwrap();
     operation(&mut doc, |doc| {
