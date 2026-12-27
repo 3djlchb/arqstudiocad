@@ -1,6 +1,6 @@
 # 0073. Annotation scales
 
-Date: 2026-12-27 · Status: Proposed (points E1 to E9 wait for the maintainer, who tries them on an interactive mockup) · Milestones 04.12 and 04.2 · Builds on [0002](0002-dwg-native-format.md), [0053](0053-drawing-units.md) (the drawing's units), [0055](0055-text-command.md) (texts), [0059](0059-dimensions.md) (dimensions), [0070](0070-hatches.md) (hatches), [0072](0072-layouts.md) (layouts, whose viewports have the scales)
+Date: 2026-12-27 · Status: Proposed (E1 decided on 2026-12-27; points E2 to E9 wait for the maintainer, who tries them on an interactive mockup) · Milestones 04.12 and 04.2 · Builds on [0002](0002-dwg-native-format.md), [0053](0053-drawing-units.md) (the drawing's units), [0055](0055-text-command.md) (texts), [0059](0059-dimensions.md) (dimensions), [0070](0070-hatches.md) (hatches), [0072](0072-layouts.md) (layouts, whose viewports have the scales)
 
 ## Context
 
@@ -68,6 +68,22 @@ and inches: 1:100 is always 1 to 100. Autodesk's help speaks of the units
 nowhere in its pages on scales. Whoever draws in metres has to add 1000 to 100
 by hand, which is what the authors of the drawings above did.
 
+**Open CAD Studio does**, and the maintainer asked to decide from it. Its code
+was read on 2026-12-27 (commit `66cfc6e`):
+
+- **A drawing with no scales** gets the usual ones converted by INSUNITS. It
+  keeps the paper at 1 and divides the drawing: 1:100 is 1 = 100 in
+  millimetres, 1 = 10 in centimetres and 1 = 0.1 in metres. They are the same
+  proportions as 10 = 100 and 1000 = 100.
+- **When the units change**, the usual scales nobody edited are converted.
+- **A drawing that has its own scales** keeps them. If its 1:100 is 1 = 100 and
+  it is in metres, a viewport at 1:100 is still a true 1:100, while its
+  annotations are sized by the two numbers as they are. It came to this after
+  users' drawings in centimetres, with texts 0.2 high at 1 = 30, came out ten
+  times too small.
+- **One table of units.** It had two, and drawings in the less usual units got
+  wrong scales until one was left.
+
 | Step | AutoCAD | ProgeCAD | Ours, proposed |
 |---|---|---|---|
 | Scales offered | A list to edit by hand, the same whatever the units | The same; it can be exported and imported | The same list, configured by the drawing's units; the drawing's own scales beside them |
@@ -98,7 +114,9 @@ layout, and AutoScale filling every object with scales nobody asked for.
 
 ### D2 — The scales are configured by the units (E1)
 
-The maintainer asked for this on 2026-12-27.
+The maintainer asked for this on 2026-12-27, and left the way to be decided
+after seeing Open CAD Studio's. **Decided:** its proportions, written with the
+scale's own number on the drawing's side.
 
 - **A scale's paper part is how many millimetres a unit is.** Millimetres
   leave the scales as they are:
@@ -121,6 +139,12 @@ The maintainer asked for this on 2026-12-27.
   | 100 = 10 | Metres | 100 mm | 1:100 |
   | 1000 = 10 | Metres | 1000 mm | 1:10 |
 
+- **Why 10 = 100 and not 1 = 10,** which is the same scale: the number of the
+  drawing is then always that of the name, in whole numbers, and it is how it
+  is taught and typed by hand in AutoCAD. A program that reads only the
+  proportion, as they do, sees no difference.
+- **All the usual scales are converted**, 2:1 as well: in metres, 1000 = 0.5.
+  A scale typed for a viewport that is not in the list, 1:40, is too.
 - **The list shows it:** each scale says its name and its two numbers, so
   that nobody has to guess what 1:100 means in this drawing.
 - **How long a unit is** comes from the drawing's units (D10). When they do
@@ -128,9 +152,16 @@ The maintainer asked for this on 2026-12-27.
 - **A scale is known by its value**, not by its name. A drawing that has
   "1-100" as 1000 to 100 shows 1:100, its own name beside it, and that one is
   used: no second one is added.
-- **One the drawing lacks** is added to it when it is first used. If the name
-  is taken by another value, as with the list of a new drawing in metres,
-  that one is put right when nothing uses it, and left alone when something does.
+- **One the drawing lacks** is added to it when it is first used.
+- **A drawing that brings the usual scales without its units**, 1:100 as
+  1 = 100 in a drawing in metres:
+  - **Nothing uses them:** they are configured by the units.
+  - **Something does:** they are left alone, because its annotations were
+    sized with them. That drawing gives the paper heights in its own units,
+    0.2 for 2 mm in centimetres. The scale keeps its name, 1:100; a viewport
+    at 1:100 is a true 1:100; its annotations keep the size they have; and it
+    is not said to have two different scales. The list says how that drawing
+    measures the paper.
 - **Edit Scales** (SCALELISTEDIT): add, change, remove those not in use, or
   go back to the usual ones. Typing 1:30 fills in the paper and the drawing
   numbers, which can still be changed. While they are typed it says what they
@@ -204,10 +235,11 @@ The maintainer asked for this on 2026-12-27.
 
 ### D10 — The units and the scales, one answer (E7, E8)
 
-- **In the core, one function** says how long a unit is, and all that measures
-  paper asks it: the scales, the heights of annotations, the new sheets,
-  hatches and patterns. When the drawing does not say it, each keeps its way:
-  the scales ask, a pattern takes the usual unit of the drawing's system.
+- **In the core, one function**, with every unit INSUNITS has, says how long a
+  unit is, and all that measures paper asks it: the scales, the heights of
+  annotations, the new sheets, hatches and patterns. When the drawing does not
+  say it, each keeps its way: the scales ask, a pattern takes the usual unit of
+  the drawing's system.
 - **What was said when asked** for a drawing whose INSUNITS is wrong is used
   for the scales and does not change INSUNITS (ADR 0072, P3), which is still
   what an inserted block is scaled by. Choosing the units in the dialog or in
@@ -242,7 +274,7 @@ drawing, has to keep its viewports' annotation scales: a test of its own.
 
 | | Question | Proposed | The other ways |
 |---|---|---|---|
-| E1 | How are the scales configured? | By the drawing's units: 1 = 100 in millimetres, 10 = 100 in centimetres, 1000 = 100 in metres | The same whatever the units, to edit by hand, as both programs |
+| E1 | How are the scales configured? | **Decided:** by the drawing's units: 1 = 100 in millimetres, 10 = 100 in centimetres, 1000 = 100 in metres | The same whatever the units, to edit by hand, as both programs |
 | E2 | In a viewport, one scale or two? | One, for the view and the annotations | Two, and a button to match them, as AutoCAD |
 | E3 | Annotations that lack the scale chosen? | A notice offers to add it to those seen there | Added always; never, without a word |
 | E4 | Those without the scale, in the model? | Seen, dimmed | Hidden; seen like the others |
@@ -257,9 +289,11 @@ drawing, has to keep its viewports' annotation scales: a test of its own.
 Autodesk's help, read on 2026-12-27: "Using Annotative Objects and Annotation
 Scaling" (2022), "About Annotation Scales and Viewports" (2025),
 "-OBJECTSCALE" (2018), "ANNOAUTOSCALE" (2022), "Edit Drawing Scales Dialog
-Box" (2018 to 2025), "Add Scale Dialog Box" and "-SCALELISTEDIT". ProgeCAD 2026's installed help and ribbon file, and its
-list of scales read while running. Nothing
-was copied from them: only what each step does is told.
+Box" (2018 to 2025), "Add Scale Dialog Box" and "-SCALELISTEDIT". ProgeCAD
+2026's installed help and ribbon file, and its list of scales read while
+running. [Open CAD Studio](https://github.com/HakanSeven12/OpenCADStudio)'s
+code (GPL-3.0) and its issues 681, 2354, 3307, 3472 and 5638. Nothing was
+copied from them: only what each step does is told.
 
 ## Consequences
 
