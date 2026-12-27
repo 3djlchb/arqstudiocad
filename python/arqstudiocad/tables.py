@@ -1,9 +1,11 @@
 """What a table being placed is, for TABLE and its preview (ADR 0069 D3)."""
 
-from dataclasses import dataclass
-from typing import Literal
+from dataclasses import dataclass, field
+from typing import Literal, TypedDict
 
 from arqstudiocad.core import CadBlockTable
+from arqstudiocad.i18n import tr
+from arqstudiocad.table_designs import USUAL, Design, LookOptions
 
 type Point = tuple[float, float]
 #: The cell style of a row.
@@ -16,6 +18,17 @@ type RowKinds = tuple[RowKind, RowKind, RowKind]
 MOST_COLUMNS = 256
 MOST_ROWS = 100_000
 MOST_CELLS = 100_000
+
+
+class TableExtras(TypedDict):
+    """What a new table has besides its empty rows: which parts of its
+    design it shows, what the header says over a first column that numbers
+    the rows, and what a row at the end that adds them up says; None for
+    one without them."""
+
+    look: LookOptions
+    number: str | None
+    total: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,6 +49,7 @@ class TableShape:
     style: str | None = None
     #: Its rows' cell styles; None, the table style's.
     row_kinds: RowKinds | None = None
+    extras: TableExtras | None = None
     #: The lines of one made from the blocks (D9), which the rest does not
     #: describe: the ends of each, x and y down from the first corner.
     lines: tuple[tuple[float, float, float, float], ...] = ()
@@ -67,6 +81,24 @@ class TableDialogState:
     from_blocks: bool = False
     template: str = "budget"
     config: CadBlockTable | None = None
+    #: The design to give it, made from ``style`` and called so when the
+    #: dialog is accepted; None, that style as it is.
+    design: Design | None = None
+    design_name: str = ""
+    #: Which parts of its design it shows.
+    look: LookOptions = field(default_factory=USUAL.copy)
+    #: Whether its first column numbers the rows, and whether a row at its
+    #: end adds them up: not for one made from the blocks.
+    number: bool = False
+    total: bool = False
+
+    def extras(self) -> TableExtras:
+        """What it has besides its rows."""
+        return {
+            "look": self.look,
+            "number": tr("#") if self.number else None,
+            "total": tr("Total") if self.total else None,
+        }
 
     def shape(self) -> TableShape:
         """The table it describes."""
@@ -77,6 +109,7 @@ class TableDialogState:
             self.row_lines,
             style=self.style,
             row_kinds=self.row_kinds,
+            extras=self.extras(),
         )
 
 
@@ -88,5 +121,6 @@ __all__ = [
     "RowKind",
     "RowKinds",
     "TableDialogState",
+    "TableExtras",
     "TableShape",
 ]

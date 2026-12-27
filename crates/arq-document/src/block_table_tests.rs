@@ -121,6 +121,7 @@ fn add(doc: &mut Document, config: BlockTable) -> EntityId {
         insertion: p(0.0, 0.0),
         style: None,
         config,
+        look: Default::default(),
     })
     .unwrap()
 }
@@ -839,6 +840,7 @@ fn a_sample_shows_the_texts_and_the_blocks_and_changes_nothing() {
         insertion: p(5.0, 5.0),
         style: None,
         config: budget(),
+        look: Default::default(),
     };
     let sample = doc.block_table_sample(&spec).unwrap();
     assert!(doc.block_tables.is_empty());
@@ -859,6 +861,7 @@ fn a_sample_says_where_its_columns_and_rows_are_and_what_each_is() {
         insertion: p(5.0, 5.0),
         style: None,
         config: budget(),
+        look: Default::default(),
     };
     let sample = doc.block_table_sample(&spec).unwrap();
     let mut right = 0.0;

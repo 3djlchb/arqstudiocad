@@ -187,8 +187,20 @@ fn put(
 ) -> DocumentResult<()> {
     put_rows(table, at, 1, Some(at - 1));
     free.insert(at, true);
+    write_totals(table, at, Some((named, label)), function, columns, runs)
+}
+
+/// Writes a row of totals in row `at` of `table`, as [`put`] puts one.
+fn write_totals(
+    table: &mut Table,
+    at: usize,
+    named: Option<(usize, &str)>,
+    function: CellFunction,
+    columns: &[usize],
+    runs: &[(usize, usize)],
+) -> DocumentResult<()> {
     for (column, cell) in table.rows[at].cells.iter_mut().enumerate() {
-        if column == named {
+        if let Some((_, label)) = named.filter(|(own, _)| *own == column) {
             write_cell(cell, label);
         } else if columns.contains(&column) {
             let ranges: Vec<String> = runs
@@ -257,6 +269,19 @@ pub(crate) fn total_row(
         &columns,
         &runs,
     )
+}
+
+/// Writes in the last row of `table`, just made with nothing in its data rows,
+/// from row `first`, `label` and the totals of its other columns. With only
+/// one column, its total.
+pub(crate) fn total_at_end(table: &mut Table, label: &str, first: usize) -> DocumentResult<()> {
+    let at = table.rows.len() - 1;
+    let runs = [(first, at - 1)];
+    let (named, columns) = match table.columns.len() {
+        1 => (None, vec![0]),
+        wide => (Some((0, label)), (1..wide).collect()),
+    };
+    write_totals(table, at, named, CellFunction::Sum, &columns, &runs)
 }
 
 /// Gives `table`, a lifted one, the subtotals `new` in place of all the

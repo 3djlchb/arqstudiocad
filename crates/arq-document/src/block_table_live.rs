@@ -22,12 +22,14 @@ use crate::error::{DocumentError, DocumentResult};
 use crate::table_block::{fit_rows, flows_up, look, looks, row_needs, undrawable};
 use crate::table_cells::{needs_alone, write_cell};
 use crate::table_clip::said;
-use crate::table_designs::Roles;
+use crate::table_designs::{DesignOptions, Roles};
 use crate::table_edit::remerge;
 use crate::table_formulas::{
     Way, calculate, fields_of, follow, formula_of, lifted, lifted_cell, take_block,
 };
-use crate::table_made::{MOST_CELLS, RowKind, SampleRow, TableSample, TableSpec, sample_of};
+use crate::table_made::{
+    MOST_CELLS, RowKind, SampleRow, TableExtras, TableSample, TableSpec, sample_of,
+};
 use crate::table_scale::style_of;
 use crate::translate::handle;
 
@@ -48,6 +50,8 @@ pub struct BlockTableSpec {
     pub style: Option<String>,
     /// What it shows, and how.
     pub config: BlockTable,
+    /// Which parts of its design it shows, if its table style is one.
+    pub look: DesignOptions,
 }
 
 /// What a cell made from a block shows.
@@ -298,6 +302,10 @@ impl Document {
             style: spec.style.clone(),
             row_kinds: Some([RowKind::Title, RowKind::Header, RowKind::Data]),
             texts: Vec::new(),
+            extras: TableExtras {
+                look: spec.look,
+                ..TableExtras::default()
+            },
         })?;
         let table = self.table(id)?;
         let laid = Laid {

@@ -111,8 +111,8 @@ pub use arq_document::{
     NumberKind, Over, Subtotals, TableEdit, TableGrid, TableHold, TextList, TotalRows,
 };
 pub use arq_document::{
-    CellStyleSettings, RowKind, SampleCell, SampleRow, SampleRowKind, StyleBorder, TableSample,
-    TableSpec, TableStyleSettings, TableWindow,
+    CellStyleSettings, RowKind, SampleCell, SampleRow, SampleRowKind, StyleBorder, TableExtras,
+    TableSample, TableSpec, TableStyleSettings, TableWindow,
 };
 pub use arq_document::{
     DEFAULT_VIEW_FRACTION, Figure, MOST_MARKS, MarkWith, Marker, MarkerSize, figure,

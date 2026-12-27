@@ -53,23 +53,20 @@ use crate::values::{
 type FittedTable = ((f64, f64), usize, f64, usize, usize);
 /// A box, or the two ends of a line: x and y, x and y.
 type FourNumbers = (f64, f64, f64, f64);
-/// Where a cell's text goes: `table_sample`'s.
-type SampledCell = (&'static str, (f64, f64), u8, f64, f64, CadColor);
+/// Where a cell's text goes, and what it says.
+type SaidCell = (&'static str, (f64, f64), u8, f64, f64, CadColor, String);
 /// What `table_sample` returns: the size, the fills, the borders, the texts.
 type SampledTable = (
     (f64, f64),
     Vec<(FourNumbers, CadColor)>,
     Vec<(FourNumbers, CadColor, i16)>,
-    Vec<SampledCell>,
+    Vec<SaidCell>,
 );
 
-/// A cell's text in `block_table_sample`: `table_sample`'s, and what it says.
-type SaidCell = (&'static str, (f64, f64), u8, f64, f64, CadColor, String);
 /// A row of a table made from the blocks: its top and bottom edges, what it
 /// is, which one, and the group it is in.
 type SampledRow = (f64, f64, &'static str, String, String);
-/// What `block_table_sample` returns: `table_sample`'s, its texts with what
-/// they say, the lines of the blocks in its cells, the edges of its columns,
+/// What `block_table_sample` returns: `table_sample`'s, the lines of the blocks in its cells, the edges of its columns,
 /// and its rows.
 type SampledBlockTable = (
     (f64, f64),
@@ -3347,9 +3344,12 @@ impl CadDocument {
     /// the current one; `texts` what the cells say, by row from the first;
     /// `row_kinds` the cell styles of the first row, the second and the rest,
     /// each "title", "header" or "data" (two rows over the data ones then),
-    /// or None for those the table style gives. Returns its id.
+    /// or None for those the table style gives; `extras` which parts of its
+    /// design it shows, what the heading of a first column that numbers its
+    /// rows says, and what a row of totals at its end says, or None for each.
+    /// Returns its id.
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (insertion, columns, column_width, data_rows, row_lines = 1, style = None, texts = Vec::new(), row_kinds = None))]
+    #[pyo3(signature = (insertion, columns, column_width, data_rows, row_lines = 1, style = None, texts = Vec::new(), row_kinds = None, extras = None))]
     fn add_table(
         &self,
         insertion: PyPoint,
@@ -3360,6 +3360,7 @@ impl CadDocument {
         style: Option<String>,
         texts: Vec<Vec<String>>,
         row_kinds: Option<[String; 3]>,
+        extras: Option<table_styles::Extras>,
     ) -> PyResult<(EntityId, CadChangeSet)> {
         let spec = TableSpec {
             insertion: insertion.0,
@@ -3370,6 +3371,7 @@ impl CadDocument {
             style,
             texts,
             row_kinds: row_kinds.map(row_kinds_of).transpose()?,
+            extras: extras.map(Into::into).unwrap_or_default(),
         };
         self.create(|cad| cad.add_table(&spec))
     }
@@ -3382,11 +3384,11 @@ impl CadDocument {
     /// The table that fills the window between two corners (TABLE's Specify
     /// window): `columns` sharing its width, or, with None, as many of
     /// `column_width` as fit; `data_rows` sharing its height, in whole lines
-    /// of text, or as many of `row_lines` as fit; `row_kinds` as
+    /// of text, or as many of `row_lines` as fit; `row_kinds` and `extras` as
     /// [`add_table`]'s. Returns its insertion, columns, column width, data
     /// rows and row lines.
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (first, second, columns, column_width, data_rows, row_lines = 1, style = None, row_kinds = None))]
+    #[pyo3(signature = (first, second, columns, column_width, data_rows, row_lines = 1, style = None, row_kinds = None, extras = None))]
     fn table_in_window(
         &self,
         first: PyPoint,
@@ -3397,6 +3399,7 @@ impl CadDocument {
         row_lines: usize,
         style: Option<String>,
         row_kinds: Option<[String; 3]>,
+        extras: Option<table_styles::Extras>,
     ) -> PyResult<FittedTable> {
         let window = TableWindow {
             first: first.0,
@@ -3407,6 +3410,7 @@ impl CadDocument {
             row_lines,
             style,
             row_kinds: row_kinds.map(row_kinds_of).transpose()?,
+            extras: extras.map(Into::into).unwrap_or_default(),
         };
         let spec = self
             .read(|cad| cad.document().table_in_window(&window))?
@@ -3443,10 +3447,11 @@ impl CadDocument {
     /// color and lineweight in hundredths of a millimetre (negative for none
     /// of its own); and where each cell's text goes: its row's cell style,
     /// the anchor, which point of the text is there (1 to 9, as MTEXT's), how
-    /// wide it may be, its height and its color. A table of very many cells
-    /// gives only its outline. Changes nothing.
+    /// wide it may be, its height, its color, and what it says if it is one of
+    /// the extras'. With `design`, in the one made from `style`. A table of
+    /// very many cells gives only its outline. Changes nothing.
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (columns, column_width, data_rows, row_lines = 1, style = None, row_kinds = None))]
+    #[pyo3(signature = (columns, column_width, data_rows, row_lines = 1, style = None, row_kinds = None, extras = None, design = None))]
     fn table_sample(
         &self,
         columns: usize,
@@ -3455,6 +3460,8 @@ impl CadDocument {
         row_lines: usize,
         style: Option<String>,
         row_kinds: Option<[String; 3]>,
+        extras: Option<table_styles::Extras>,
+        design: Option<(String, (u8, u8, u8))>,
     ) -> PyResult<SampledTable> {
         let spec = TableSpec {
             insertion: arq_geometry::Point2::new(0.0, 0.0).py()?,
@@ -3465,16 +3472,28 @@ impl CadDocument {
             style,
             texts: Vec::new(),
             row_kinds: row_kinds.map(row_kinds_of).transpose()?,
+            extras: extras.map(Into::into).unwrap_or_default(),
         };
+        let design = table_styles::some_design(design)?;
         let sample = self
-            .read(|cad| cad.document().table_sample(&spec))?
+            .read(|cad| match design {
+                Some(design) => {
+                    let (trial, style) =
+                        cad.document().with_design(spec.style.as_deref(), design)?;
+                    trial.table_sample(&TableSpec {
+                        style: Some(style),
+                        ..spec
+                    })
+                }
+                None => cad.document().table_sample(&spec),
+            })?
             .map_err(CadError::from)
             .py()?;
         let lines = sample.lines.into_iter();
         let texts = sample.texts.into_iter().map(|t| {
             let kind = row_kind_name(t.kind);
             let color = CadColor(t.color);
-            (kind, t.at, t.attachment, t.width, t.height, color)
+            (kind, t.at, t.attachment, t.width, t.height, color, t.says)
         });
         Ok((
             (sample.width, sample.height),
@@ -3488,19 +3507,21 @@ impl CadDocument {
 
     /// Makes a table from the drawing's blocks on the current layer (ADR
     /// 0069 D9), its first corner at `insertion`, in table style `style` or
-    /// the current one. From then on it is laid again in every change to
-    /// what it shows. Returns its id.
-    #[pyo3(signature = (insertion, config, style = None))]
+    /// the current one, showing the parts `look` says of its design. From then
+    /// on it is laid again in every change to what it shows. Returns its id.
+    #[pyo3(signature = (insertion, config, style = None, look = None))]
     fn add_block_table(
         &self,
         insertion: PyPoint,
         config: CadBlockTable,
         style: Option<String>,
+        look: Option<table_styles::LookOptions>,
     ) -> PyResult<(EntityId, CadChangeSet)> {
         let spec = BlockTableSpec {
             insertion: insertion.0,
             style,
             config: config.0,
+            look: look.map(Into::into).unwrap_or_default(),
         };
         self.create(|cad| cad.add_block_table(&spec))
     }
@@ -3543,24 +3564,36 @@ impl CadDocument {
     /// `block`, `sum` or, one the user added, `own`), which one (a block's
     /// name, or a group as `CadBlockTable.groups` names it) and the group it
     /// is in, `?` that of the blocks without a cost. With `table`, how that
-    /// one would look, in its own style and with its own formats. Changes
-    /// nothing.
-    #[pyo3(signature = (config, style = None, table = None))]
+    /// one would look, in its own style and with its own formats. `look` and
+    /// `design` are as [`table_sample`]'s. Changes nothing.
+    #[pyo3(signature = (config, style = None, table = None, look = None, design = None))]
     fn block_table_sample(
         &self,
         config: CadBlockTable,
         style: Option<String>,
         table: Option<EntityId>,
+        look: Option<table_styles::LookOptions>,
+        design: Option<(String, (u8, u8, u8))>,
     ) -> PyResult<SampledBlockTable> {
         let spec = BlockTableSpec {
             insertion: arq_geometry::Point2::new(0.0, 0.0).py()?,
             style,
             config: config.0,
+            look: look.map(Into::into).unwrap_or_default(),
         };
+        let design = table_styles::some_design(design)?;
         let sample = self
-            .read(|cad| match table {
-                Some(id) => cad.document().block_table_resampled(id, &spec.config),
-                None => cad.document().block_table_sample(&spec),
+            .read(|cad| match (table, design) {
+                (Some(id), _) => cad.document().block_table_resampled(id, &spec.config),
+                (None, Some(design)) => {
+                    let (trial, style) =
+                        cad.document().with_design(spec.style.as_deref(), design)?;
+                    trial.block_table_sample(&BlockTableSpec {
+                        style: Some(style),
+                        ..spec
+                    })
+                }
+                (None, None) => cad.document().block_table_sample(&spec),
             })?
             .map_err(CadError::from)
             .py()?;
@@ -3718,12 +3751,34 @@ impl CadDocument {
         design: Option<(String, (u8, u8, u8))>,
         name: &str,
     ) -> PyResult<CadChangeSet> {
-        let design = design.map(|(family, color)| table_styles::design_named(&family, color));
         let edit = TableEdit::Design {
-            design: design.transpose()?,
+            design: table_styles::some_design(design)?,
             name: name.to_owned(),
         };
         self.edit_table(entity_id, &edit)
+    }
+
+    /// Which design a table style is, or the current one, as `table_look` says
+    /// it of a table, with what a new table in it shows.
+    #[pyo3(signature = (style = None))]
+    fn table_style_look(&self, style: Option<&str>) -> PyResult<table_styles::Look> {
+        self.read(|cad| cad.document().table_style_look(style))?
+            .map(Into::into)
+            .map_err(CadError::from)
+            .py()
+    }
+
+    /// Makes current the table style that is a design made from `style`, or
+    /// from the one it was made from: `name` is what it is called if the
+    /// drawing has none like it.
+    fn use_table_design(
+        &self,
+        style: &str,
+        design: (String, (u8, u8, u8)),
+        name: &str,
+    ) -> PyResult<CadChangeSet> {
+        let design = table_styles::design_named(&design.0, design.1)?;
+        self.change(|cad| cad.use_table_design(style, design, name))
     }
 
     /// Shows these parts of a table's design.

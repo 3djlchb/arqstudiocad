@@ -224,7 +224,9 @@ pub use table_edit::{CellBox, CellSide, MergeHow, TableEdit};
 pub use table_flow::{Fitting, Flow, Over};
 pub use table_format::{CellBorders, CellFormat};
 pub use table_lists::CellList;
-pub use table_made::{RowKind, SampleCell, SampleRow, TableSample, TableSpec, TableWindow};
+pub use table_made::{
+    RowKind, SampleCell, SampleRow, TableExtras, TableSample, TableSpec, TableWindow,
+};
 pub use table_props::{CellLocks, CellsLook};
 pub use table_style_settings::{CellStyleSettings, StyleBorder, TableStyleSettings};
 pub use table_styles::TableStyleSummary;

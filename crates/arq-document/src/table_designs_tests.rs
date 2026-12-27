@@ -309,6 +309,7 @@ fn a_table_made_from_the_blocks_has_its_groups_and_totals_apart() {
         insertion: at(0.0),
         style: None,
         config: config.clone(),
+        look: Default::default(),
     };
     let sample = doc.block_table_sample(&spec).unwrap();
     assert_eq!(sample.texts[0].says, "Budget", "with no codes");
@@ -501,6 +502,7 @@ fn a_new_table_in_a_design_is_dressed() {
         style: Some(name),
         row_kinds: Some([RowKind::Header, RowKind::Data, RowKind::Data]),
         texts: Vec::new(),
+        extras: Default::default(),
     };
     assert_eq!(table_styles(doc.cad()).count(), 2);
     assert_eq!(doc.table_styles(), ["M", "Standard"]);
@@ -846,4 +848,81 @@ fn a_table_ours_does_not_draw_only_takes_the_style() {
     assert_eq!(drawn(&doc, turned), before);
     assert_eq!(places(&doc, turned), ["..."; 4]);
     assert!(!doc.match_properties(id, turned, settings).unwrap());
+}
+
+#[test]
+fn a_new_table_is_made_in_a_design_with_its_parts() {
+    let mut doc = Document::new();
+    let of = |doc: &Document, name: Option<&str>| doc.table_style_look(name).unwrap();
+    assert_eq!(of(&doc, None), TableLook::default());
+    let medium = design(DesignFamily::Medium1);
+    let (trial, name) = doc.with_design(None, medium).unwrap();
+    assert_eq!(of(&trial, Some(&name)).design, Some(medium));
+    assert_eq!(doc.table_styles(), ["Standard"], "it is not touched");
+    let made = doc.use_table_design("Standard", medium, "Blue").unwrap();
+    assert_eq!(
+        (made.as_str(), doc.current_table_style()),
+        ("Blue", "Blue".into())
+    );
+    let look = of(&doc, None);
+    assert_eq!(
+        (look.design, look.base.as_deref()),
+        (Some(medium), Some("Standard"))
+    );
+    assert_eq!(look.options, Some(DesignOptions::default()));
+    // One made from a design is made from what that one was.
+    let dark = design(DesignFamily::Dark1);
+    let (trial, name) = doc.with_design(Some("Blue"), dark).unwrap();
+    assert_eq!(of(&trial, Some(&name)).base.as_deref(), Some("Standard"));
+    let made = doc.use_table_design("Blue", dark, "Dark").unwrap();
+    assert_eq!(of(&doc, Some(&made)).base.as_deref(), Some("Standard"));
+    assert_eq!(
+        doc.use_table_design("Dark", medium, "Other").unwrap(),
+        "Blue"
+    );
+    let extras = crate::TableExtras {
+        look: DesignOptions {
+            first: true,
+            ..DesignOptions::default()
+        },
+        number: None,
+        total: Some("Total".into()),
+    };
+    let spec = TableSpec {
+        insertion: Point2::new(0.0, 0.0).unwrap(),
+        columns: 3,
+        column_width: 50.0,
+        data_rows: 2,
+        row_lines: 1,
+        style: None,
+        row_kinds: None,
+        texts: Vec::new(),
+        extras,
+    };
+    let id = doc.add_table(&spec).unwrap();
+    assert_eq!(places(&doc, id), ["...", "...", "Aaa", "Bbb", "==="]);
+    assert!(doc.table_look(id).unwrap().options.unwrap().first);
+    let sample = doc.table_sample(&spec).unwrap();
+    assert_eq!(sample.fills.len(), drawn(&doc, id).0.len());
+    let mut bare = spec.clone();
+    bare.extras.look.bands = false;
+    let bare = doc.table_sample(&bare).unwrap();
+    assert_ne!(bare.fills, sample.fills);
+    let kinds: Vec<RowKind> = sample.texts.iter().map(|t| t.kind).collect();
+    assert_eq!(
+        kinds[..3],
+        [RowKind::Title, RowKind::Header, RowKind::Header]
+    );
+    // What any table shows is not kept, and in a table style with no parts,
+    // nothing is kept of them.
+    let plain = TableSpec {
+        style: Some("Standard".into()),
+        ..spec.clone()
+    };
+    let mut usual = spec.clone();
+    usual.extras.look = DesignOptions::default();
+    for spec in [&plain, &usual] {
+        let id = doc.add_table(spec).unwrap();
+        assert!(doc.cad().xrecord(handle(id), OPTIONS_KEY).is_none());
+    }
 }
