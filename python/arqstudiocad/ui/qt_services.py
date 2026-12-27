@@ -127,11 +127,15 @@ class QtUiServices:
         return self._remember(path)
 
     def choose_budget_export_path(self, suggested: str) -> Path | None:
+        return self._choose_spreadsheet(tr("Export budget"), suggested)
+
+    def choose_table_export_path(self, suggested: str) -> Path | None:
+        return self._choose_spreadsheet(tr("Export table"), suggested)
+
+    def _choose_spreadsheet(self, title: str, suggested: str) -> Path | None:
         start = str(Path(self.last_folder) / suggested) if self.last_folder else suggested
         excel, comma = tr("Excel workbooks (*.xlsx)"), tr("CSV files (*.csv)")
-        path, chosen = QFileDialog.getSaveFileName(
-            self._parent, tr("Export budget"), start, f"{excel};;{comma}"
-        )
+        path, chosen = QFileDialog.getSaveFileName(self._parent, title, start, f"{excel};;{comma}")
         if path and Path(path).suffix.lower() not in (".xlsx", ".csv"):
             # A name typed without its type takes the chosen filter's.
             path += ".csv" if chosen == comma else ".xlsx"

@@ -16,6 +16,23 @@ const DEEPEST: usize = 64;
 /// The most letters and figures of a cell's name: `ZZZ9999999`.
 const MOST_IN_NAME: (usize, usize) = (3, 7);
 
+/// The function that numbers a cell among those of its column.
+const SERIAL: &str = "SERIAL";
+/// Those a file of Excel marks as made after its form was.
+const LATER_IN_EXCEL: [&str; 11] = [
+    "CONCAT",
+    "DAYS",
+    "IFS",
+    "MODE.SNGL",
+    "RANK.EQ",
+    "STDEV.S",
+    "SWITCH",
+    "TEXTJOIN",
+    "VAR.S",
+    "XLOOKUP",
+    "XOR",
+];
+
 /// What a formula says where a cell it named is gone.
 const LOST: &str = "#REF!";
 
@@ -83,6 +100,11 @@ impl Place {
             column: moved(self.column, self.column_stays, columns)?,
             ..self
         })
+    }
+
+    /// Whether a sheet of Excel has it.
+    fn is_in_excel(self) -> bool {
+        self.row < 1_048_576 && self.column < 16_384
     }
 
     /// This cell at `row` and `column`, wherever it was.
@@ -333,8 +355,7 @@ impl Formula {
 
     /// Whether it numbers its cell among those of its column.
     pub(crate) fn is_numbered(&self) -> bool {
-        let serial =
-            |word: &Word| matches!(word, Word::Call(function) if function.name == "SERIAL");
+        let serial = |word: &Word| matches!(word, Word::Call(function) if function.name == SERIAL);
         self.words.iter().any(serial)
     }
 
@@ -366,38 +387,39 @@ impl Formula {
 
     /// It as it is kept and shown, with no `=`.
     pub(crate) fn text(&self) -> String {
-        self.written(|function| function.name)
+        written(&self.words, |function, text| text.push_str(function.name))
     }
 
     /// It as AutoCAD writes it; None for one it cannot read.
     pub(crate) fn autocad(&self) -> Option<String> {
         self.is_autocad().then(|| {
-            self.written(|function| {
-                CellFunction::read(function.name).map_or("", CellFunction::name)
+            written(&self.words, |function, text| {
+                let name = CellFunction::read(function.name).map_or("", CellFunction::name);
+                text.push_str(name);
             })
         })
     }
 
-    fn written(&self, call: impl Fn(&'static Function) -> &'static str) -> String {
-        let mut written = String::new();
-        for word in &self.words {
-            match word {
-                Word::Number(text) => written.push_str(text),
-                Word::Text(text) => {
-                    written.push_str(&format!("\"{}\"", text.replace('"', "\"\"")));
-                }
-                Word::Truth(truth) => written.push_str(if *truth { "TRUE" } else { "FALSE" }),
-                Word::Cell(place) => written.push_str(&place.to_string()),
-                Word::Range(from, to) => written.push_str(&format!("{from}:{to}")),
-                Word::Lost => written.push_str(LOST),
-                Word::Call(function) => written.push_str(call(function)),
-                Word::Sign(sign) => match SIGNS.iter().find(|(_, one)| one == sign) {
-                    Some((two, _)) => written.push_str(two),
-                    None => written.push(*sign),
-                },
-            }
+    /// It as a file of Excel has it: `NE` as its sign, and the functions Excel
+    /// got after its file was made with their mark. None for one Excel does
+    /// not have, of running numbers or of blocks, or past its last cells.
+    pub(crate) fn excel(&self) -> Option<String> {
+        let known = |word: &Word| match word {
+            Word::Call(function) => function.name != SERIAL && !word.is_of_blocks(),
+            Word::Cell(at) => at.is_in_excel(),
+            Word::Range(from, to) => from.is_in_excel() && to.is_in_excel(),
+            _ => true,
+        };
+        if !self.words.iter().all(known) {
+            return None;
         }
-        written
+        let text = written(&with_signs(&self.words, true)?, |function, text| {
+            if LATER_IN_EXCEL.contains(&function.name) {
+                text.push_str("_xlfn.");
+            }
+            text.push_str(function.name);
+        });
+        (text.len() <= MOST_LETTERS).then_some(text)
     }
 
     /// What it gives. An error in any cell it names is its own, but for the
@@ -608,6 +630,82 @@ fn joined(a: Value, sign: char, b: Value, context: &Context<'_>) -> Given {
         _ => (powered(a, b)?, Look::Plain),
     };
     Ok(Value::Number(sound(number)?, look))
+}
+
+/// `words` as they are written, `call` writing each function's name.
+fn written(words: &[Word], call: impl Fn(&'static Function, &mut String)) -> String {
+    let mut written = String::new();
+    for word in words {
+        match word {
+            Word::Number(text) => written.push_str(text),
+            Word::Text(text) => {
+                written.push_str(&format!("\"{}\"", text.replace('"', "\"\"")));
+            }
+            Word::Truth(truth) => written.push_str(if *truth { "TRUE" } else { "FALSE" }),
+            Word::Cell(place) => written.push_str(&place.to_string()),
+            Word::Range(from, to) => written.push_str(&format!("{from}:{to}")),
+            Word::Lost => written.push_str(LOST),
+            Word::Call(function) => call(function, &mut written),
+            Word::Sign(sign) => match SIGNS.iter().find(|(_, one)| one == sign) {
+                Some((two, _)) => written.push_str(two),
+                None => written.push(*sign),
+            },
+        }
+    }
+    written
+}
+
+/// `words` with `<>` for each `NE`, which Excel does not have, in parentheses
+/// unless it is all there is of a `whole` formula. None when it leaves one of
+/// its values out.
+fn with_signs(words: &[Word], whole: bool) -> Option<Vec<Word>> {
+    let mut new = Vec::with_capacity(words.len());
+    let mut at = 0;
+    while let Some(word) = words.get(at) {
+        at += 1;
+        if !matches!(word, Word::Call(function) if function.name == "NE") {
+            new.push(word.clone());
+            continue;
+        }
+        // What is between its parentheses, and the comma that is its own.
+        let (mut depth, mut comma, mut compares) = (0_usize, None, [false; 2]);
+        let first = at + 1;
+        let end = loop {
+            match words.get(at)? {
+                Word::Sign('(' | '{') => depth += 1,
+                Word::Sign(')' | '}') if depth == 1 => break at,
+                Word::Sign(')' | '}') => depth -= 1,
+                Word::Sign(',') if depth == 1 => comma = Some(at),
+                Word::Sign('=' | '<' | '>' | '\u{2264}' | '\u{2265}' | '\u{2260}')
+                    if depth == 1 =>
+                {
+                    compares[usize::from(comma.is_some())] = true;
+                }
+                _ => {}
+            }
+            at += 1;
+        };
+        let comma = comma?;
+        at = end + 1;
+        let alone = whole && new.is_empty() && at == words.len();
+        let sides = [(first..comma, compares[0]), (comma + 1..end, compares[1])];
+        let mut parts = Vec::new();
+        for (range, compares) in sides {
+            let side = with_signs(&words[range], false).filter(|side| !side.is_empty())?;
+            parts.push(if compares { enclosed(side) } else { side });
+        }
+        let all = parts.join(&[Word::Sign('\u{2260}')][..]);
+        new.extend(if alone { all } else { enclosed(all) });
+    }
+    Some(new)
+}
+
+/// `words` in parentheses.
+fn enclosed(words: Vec<Word>) -> Vec<Word> {
+    let mut all = vec![Word::Sign('(')];
+    all.extend(words);
+    all.push(Word::Sign(')'));
+    all
 }
 
 /// The first row and column and the last ones of a range.
