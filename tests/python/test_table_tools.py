@@ -525,7 +525,7 @@ def names(menu: QMenu | None) -> list[str]:
 def test_a_right_click_offers_the_tools_for_the_cells(table: Editor) -> None:
     inserts = ["row_above", "row_below", "column_left", "column_right"]
     usual = ["cut", "copy", "paste", *inserts, "delete_rows", "delete_columns"]
-    ending = ["sort_up", "sort_down", "clear", "block_in_cell"]
+    ending = ["sort_up", "sort_down", "clear", "export", "block_in_cell"]
     table.click(B3)
     assert names(table.menu(B3)) == [*usual, *ending]
     table.drag(A3, B3)
@@ -657,6 +657,7 @@ def test_it_follows_the_language_and_the_theme(table: Editor) -> None:
         "Bloques",
         "Filas y columnas",
         "Datos",
+        "Diseño",
         "Configuración",
         "Cerrar",
     ]

@@ -185,6 +185,10 @@ class FakeUi:
         self.asked.append(f"export {suggested}")
         return None
 
+    def choose_table_export_path(self, suggested: str) -> Path | None:
+        self.asked.append(f"export table {suggested}")
+        return None
+
     def choose_mass_report_path(self, suggested: str) -> Path | None:
         self.asked.append(f"mass report {suggested}")
         return None

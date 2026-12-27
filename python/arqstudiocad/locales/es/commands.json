@@ -382,6 +382,9 @@
   "TABLEDIT": [
     "EDITATABLA"
   ],
+  "TABLEEXPORT": [
+    "EXPORTATABLA"
+  ],
   "TABLESTYLE": [
     "ESTILOTABLA"
   ],

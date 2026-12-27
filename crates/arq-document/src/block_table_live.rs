@@ -19,14 +19,19 @@ use crate::change::BlocksTouched;
 use crate::document::Document;
 use crate::entity::EntityId;
 use crate::error::{DocumentError, DocumentResult};
-use crate::table_block::{flows_up, look, looks, row_needs, undrawable};
+use crate::table_block::{fit_rows, flows_up, look, looks, row_needs, undrawable};
 use crate::table_cells::{needs_alone, write_cell};
 use crate::table_clip::said;
+use crate::table_designs::{DesignOptions, Roles};
 use crate::table_edit::remerge;
 use crate::table_formulas::{
     Way, calculate, fields_of, follow, formula_of, lifted, lifted_cell, take_block,
 };
-use crate::table_made::{MOST_CELLS, RowKind, SampleRow, TableSample, TableSpec, sample_of};
+use crate::table_made::{
+    MOST_CELLS, RowKind, SampleRow, TableExtras, TableSample, TableSpec, sample_of,
+};
+use crate::table_rules::Rules;
+use crate::table_scale::style_of;
 use crate::translate::handle;
 
 /// The key of a table's configuration in its extension dictionary.
@@ -46,6 +51,8 @@ pub struct BlockTableSpec {
     pub style: Option<String>,
     /// What it shows, and how.
     pub config: BlockTable,
+    /// Which parts of its design it shows, if its table style is one.
+    pub look: DesignOptions,
 }
 
 /// What a cell made from a block shows.
@@ -157,6 +164,44 @@ fn arranged(old: &[String], lines: &[Line]) -> Vec<(Option<usize>, Option<usize>
         rows.extend(after.into_iter().map(|at| (Some(at), None)));
     }
     rows
+}
+
+/// The rows from `first` to `last` of a table laid as `rows` say, with those
+/// of new blocks beside them, where they began or ended with the last of the
+/// blocks `old` had there.
+fn reach(
+    old: &[String],
+    lines: &[Line],
+    rows: &[(Option<usize>, Option<usize>)],
+    (mut first, mut last): (usize, usize),
+) -> (usize, usize) {
+    let of_block = |key: &str| key.starts_with("block:");
+    let stayed = |at: usize| rows.iter().any(|(own, _)| *own == Some(at));
+    // Whether that row had no more rows of blocks beside it, or they went.
+    let ends = |row: usize, step: isize| {
+        let is_block = |at: usize| old.get(at).is_some_and(|key| of_block(key));
+        let Some(mut at) = rows[row].0.filter(|at| is_block(*at)) else {
+            return false;
+        };
+        loop {
+            match at.checked_add_signed(step) {
+                Some(next) if is_block(next) && !stayed(next) => at = next,
+                next => return next.is_none_or(|next| !is_block(next)),
+            }
+        }
+    };
+    let is_new = |row: usize| {
+        let (was, line) = rows[row];
+        was.is_none() && line.is_some_and(|line| of_block(&lines[line].key))
+    };
+    let (over, under) = (ends(first, -1), ends(last, 1));
+    while under && last + 1 < rows.len() && is_new(last + 1) {
+        last += 1;
+    }
+    while over && first > 0 && is_new(first - 1) {
+        first -= 1;
+    }
+    (first, last)
 }
 
 /// What the cell at `row` and `column` of the table `laid` tells of follows.
@@ -296,6 +341,10 @@ impl Document {
             style: spec.style.clone(),
             row_kinds: Some([RowKind::Title, RowKind::Header, RowKind::Data]),
             texts: Vec::new(),
+            extras: TableExtras {
+                look: spec.look,
+                ..TableExtras::default()
+            },
         })?;
         let table = self.table(id)?;
         let laid = Laid {
@@ -346,9 +395,10 @@ impl Document {
         let currencies = self.currencies().unwrap_or_default();
         let lines = config.lines(self.blocks_shown(&config), &currencies);
         let table = &*lifted(self.cad(), self.table(h.value())?);
-        let (laid_table, laid) = self
+        let (laid_table, laid, rules) = self
             .relaid(table, was, config, &lines, &currencies)
             .ok_or_else(|| refused(format!("a table has at most {MOST_CELLS} cells")))?;
+        self.put_rules(h, &rules);
         self.put_table(h.value(), laid_table, Some(&laid))
     }
 
@@ -366,6 +416,13 @@ impl Document {
             _ => Vec::new(),
         };
         table.common.raw_record = None;
+        if Roles::of(style_of(self.cad(), &table)).is_some() {
+            let own = laid.is_none().then(|| self.laid_now(id)).flatten();
+            let options = self.design_options(h);
+            if self.dress_design(&mut table, laid.or(own.as_ref()), options) {
+                fit_rows(self.cad(), &mut table);
+            }
+        }
         if laid.is_some() {
             self.touch_structure();
         }
@@ -376,6 +433,7 @@ impl Document {
             self.write_laid(h, laid);
         }
         self.keep_formulas(h, &fields);
+        self.keep_beside(h);
         self.write_table_block(h)?;
         self.sync_entity(id);
         Ok(())
@@ -391,8 +449,8 @@ impl Document {
 
     /// `table`, last laid as `was` says, with `lines` in the columns of
     /// `config`: the rows and columns that stay keep their format, their
-    /// height and what the user wrote in them. None when it would have too
-    /// many cells.
+    /// height and what the user wrote in them, and its rules follow them.
+    /// None when it would have too many cells.
     fn relaid(
         &self,
         table: &Table,
@@ -400,7 +458,7 @@ impl Document {
         config: BlockTable,
         lines: &[Line],
         currencies: &Currencies,
-    ) -> Option<(Table, Laid)> {
+    ) -> Option<(Table, Laid, Rules)> {
         let cad = self.cad();
         let rows = arranged(&was.rows, lines);
         let wide = config.columns.len();
@@ -508,6 +566,12 @@ impl Document {
         follow(&mut new, Way::Columns, |column| {
             from.iter().position(|old| *old == Some(column))
         });
+        let mut rules = Rules::of(cad, table.common.handle);
+        rules.follow(Way::Columns, &|column| {
+            from.iter().position(|old| *old == Some(column))
+        });
+        rules.follow(Way::Rows, &|row| row_of.get(&row).copied());
+        rules.stretch(&|first, last| reach(&was.rows, lines, &rows, (first, last)));
         if new.rows != table.rows {
             calculate(self, &mut new).ok()?;
         }
@@ -527,7 +591,7 @@ impl Document {
             let given = old.filter(|at| !same(table.rows[*at].height, before[*at]));
             row.height = given.map_or(need, |at| table.rows[at].height.max(need));
         }
-        Some((new, laid))
+        Some((new, laid, rules))
     }
 
     /// Gives the new rows of `table` text of height `text`: a scaled table's
@@ -684,7 +748,7 @@ impl Document {
                 let currencies = self.currencies().unwrap_or_default();
                 let lines = config.lines(self.blocks_shown(&config), &currencies);
                 let laid = self.relaid(table, &was, config.clone(), &lines, &currencies);
-                if laid.is_none_or(|(laid, _)| laid == *table) {
+                if laid.is_none_or(|(laid, ..)| laid == *table) {
                     continue;
                 }
             }

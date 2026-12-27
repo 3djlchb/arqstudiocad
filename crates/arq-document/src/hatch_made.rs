@@ -439,7 +439,8 @@ pub(crate) fn joined<'a>(areas: &[&'a FoundArea]) -> Vec<&'a AreaLoop> {
 }
 
 /// A loop as a hatch has it, with its objects, marked as AutoCAD marks
-/// those it finds.
+/// those it finds. The box of a text is not marked as found (derived):
+/// ProgeCAD never does, and one so marked no longer follows its text there.
 pub(crate) fn path_of(one: &AreaLoop) -> BoundaryPath {
     let mark = match one.kind {
         LoopKind::Outer => BoundaryPathFlags::EXTERNAL,
@@ -449,7 +450,11 @@ pub(crate) fn path_of(one: &AreaLoop) -> BoundaryPath {
     };
     let objects = one.objects.iter().map(|&id| handle(id)).collect();
     let Some(ellipse) = one.ellipse else {
-        let bits = mark.bits() | BoundaryPathFlags::DERIVED.bits();
+        let found = match one.kind {
+            LoopKind::Text => BoundaryPathFlags::DEFAULT,
+            _ => BoundaryPathFlags::DERIVED,
+        };
+        let bits = mark.bits() | found.bits();
         let mut path = BoundaryPath::with_flags(BoundaryPathFlags::from_bits(bits));
         let mut outline = PolylineEdge::new(Vec::new(), true);
         for &(p, bulge) in &one.vertices {

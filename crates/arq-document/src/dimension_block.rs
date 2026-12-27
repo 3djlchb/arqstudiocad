@@ -48,11 +48,15 @@ pub(crate) const DEFPOINTS: &str = "Defpoints";
 #[derive(Clone, Debug, PartialEq)]
 enum Arrow {
     ClosedFilled,
+    /// Its outline, the dimension line running through it.
     Closed,
+    ClosedBlank,
     Open,
     Oblique,
     ArchTick,
+    /// As wide as an arrow is long.
     Dot,
+    SmallDot,
     None,
     /// A block of the drawing, inserted at the end.
     Block(String),
@@ -91,11 +95,13 @@ impl Arrow {
     /// One of AutoCAD's own arrows, by its block's name.
     fn builtin(name: &str) -> Option<Self> {
         Some(match name.to_ascii_uppercase().as_str() {
-            "_CLOSED" | "_CLOSEDBLANK" => Self::Closed,
+            "_CLOSED" => Self::Closed,
+            "_CLOSEDBLANK" => Self::ClosedBlank,
             "_OPEN" | "_OPEN90" | "_OPEN30" => Self::Open,
             "_OBLIQUE" => Self::Oblique,
             "_ARCHTICK" => Self::ArchTick,
-            "_DOT" | "_DOTSMALL" | "_DOTBLANK" => Self::Dot,
+            "_DOT" => Self::Dot,
+            "_DOTSMALL" | "_DOTBLANK" => Self::SmallDot,
             "_NONE" => Self::None,
             _ => return None,
         })
@@ -116,7 +122,7 @@ impl Arrow {
     /// How far from the end the dimension line stops, in arrow sizes.
     fn inset(&self) -> f64 {
         match self {
-            Self::ClosedFilled | Self::Closed => 1.0,
+            Self::ClosedFilled | Self::ClosedBlank => 1.0,
             Self::Block(name) => Self::builtin(name).map_or(0.0, |a| a.inset()),
             Self::Colored(arrow, _) => arrow.inset(),
             _ => 0.0,
@@ -794,7 +800,7 @@ impl Builder<'_> {
                 self.common(&mut solid.common, s.line_color, s.line_weight);
                 self.out.push(EntityType::Solid(solid));
             }
-            Arrow::Closed => {
+            Arrow::Closed | Arrow::ClosedBlank => {
                 let (a, b) = (local(-1.0, HALF_WIDTH), local(-1.0, -HALF_WIDTH));
                 for (from, to) in [(tip, a), (a, b), (b, tip)] {
                     self.line(from, to);
@@ -813,9 +819,10 @@ impl Builder<'_> {
                 self.common(&mut pl.common, s.line_color, s.line_weight);
                 self.out.push(EntityType::LwPolyline(pl));
             }
-            Arrow::Dot => {
+            Arrow::Dot | Arrow::SmallDot => {
                 // A donut: two half circles, as wide as they are round.
-                let radius = 0.125 * size;
+                let part = if *arrow == Arrow::Dot { 0.25 } else { 0.125 };
+                let radius = part * size;
                 let mut pl = LwPolyline::new();
                 for x in [-radius, radius] {
                     let mut v = LwVertex::new(flat(tip + points * x));
@@ -935,6 +942,26 @@ pub(crate) fn arrow_block(cad: &CadDocument, name: &str) -> Option<Vec<EntityTyp
     let x = Vector3::new(1.0, 0.0, 0.0);
     builder.arrow(&arrow, Vector3::new(0.0, 0.0, 0.0), x, x, 1.0);
     Some(out)
+}
+
+/// The dimension line that arrow `name`'s block brings behind it, one unit
+/// long as [`arrow_block`]: AutoCAD and ProgeCAD end theirs at the tail of
+/// an arrow that is a block, and draw it through these. In a block of ours,
+/// `colored`, the ticks need it too: they do not know it for one. The part
+/// of it that shows is ByBlock, the dimension line's color.
+pub(crate) fn arrow_tail(name: &str, colored: bool) -> Option<EntityType> {
+    let to = match Arrow::builtin(name)? {
+        Arrow::Open | Arrow::Closed => 0.0,
+        Arrow::Dot => -0.5,
+        Arrow::Oblique | Arrow::ArchTick if colored => 0.0,
+        _ => return None,
+    };
+    let mut line = Line::from_points(Vector3::new(-1.0, 0.0, 0.0), Vector3::new(to, 0.0, 0.0));
+    line.common.layer = "0".to_owned();
+    line.common.color = Color::ByBlock;
+    line.common.linetype = "ByBlock".to_owned();
+    line.common.line_weight = LineWeight::ByBlock;
+    Some(EntityType::Line(line))
 }
 
 fn flat(v: Vector3) -> Vector2 {

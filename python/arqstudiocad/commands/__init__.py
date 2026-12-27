@@ -412,6 +412,11 @@ class UiServices(Protocol):
         ``suggested`` (ADR 0028 D6); None if it was cancelled."""
         ...
 
+    def choose_table_export_path(self, suggested: str) -> Path | None:
+        """Where to export a table, an Excel or CSV file, starting from
+        ``suggested`` (ADR 0069 D8); None if it was cancelled."""
+        ...
+
     def choose_mass_report_path(self, suggested: str) -> Path | None:
         """Where to write MASSPROP's analysis, a ``.mpr`` file as
         AutoCAD's, starting from ``suggested``; None if it was cancelled."""

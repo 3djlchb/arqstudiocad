@@ -11,6 +11,7 @@ use crate::entity::{Color, EntityId};
 use crate::error::{DocumentError, DocumentResult};
 use crate::table_block::{looks, shows_block};
 use crate::table_cells::TableGrid;
+use crate::table_designs::Roles;
 use crate::table_edit::{CellBox, TableEdit, cut, refused, touches, within};
 use crate::table_scale::style_of;
 use crate::translate::color_from_codec;
@@ -209,12 +210,14 @@ pub(crate) fn shared(now: impl Iterator<Item = f64> + Clone, whole: f64) -> Vec<
 }
 
 /// The cell styles the cells of `table` can have, by their number: those of
-/// its table style, or the three every one has.
+/// its table style but the ones its design gives by their place, or the three
+/// every one has.
 pub(crate) fn kinds(cad: &CadDocument, table: &Table) -> Vec<(i32, String)> {
+    let roles = Roles::of(style_of(cad, table));
     let mut kinds: Vec<(i32, String)> = style_of(cad, table)
         .into_iter()
         .flat_map(|style| style.modern_overrides.iter().map(|(_, named)| named))
-        .filter(|named| named.id > 0)
+        .filter(|named| named.id > 0 && !roles.is_some_and(|roles| roles.has(named.id)))
         .map(|named| (named.id, named.name.clone()))
         .collect();
     for (id, name) in [(1, "_TITLE"), (2, "_HEADER"), (3, "_DATA")] {
@@ -272,6 +275,7 @@ impl Document {
             .map(|style| (style.handle, style.name.as_str()))
             .collect();
         let laid = self.laid_now(id);
+        let roles = Roles::of(style_of(cad, table));
         let mut tied = false;
         let mut kind = Common(None);
         let mut alignment = Common(None);
@@ -296,7 +300,8 @@ impl Document {
                 tied |= laid.as_ref().is_some_and(|laid| {
                     crate::block_table_live::tied_in(laid, row, column).is_some()
                 });
-                kind.see(cell.style_id);
+                let given = roles.is_some_and(|roles| roles.has(cell.style_id));
+                kind.see(if given { 0 } else { cell.style_id });
                 alignment.see(
                     u8::try_from(look.alignment)
                         .ok()

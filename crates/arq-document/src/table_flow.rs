@@ -2,7 +2,8 @@
 //! in as many lines as it needs, in one, smaller, or its letters one under
 //! another; and texts centered over the empty cells after theirs. AutoCAD has
 //! none of it but the first: a cell keeps ours as custom data, which AutoCAD
-//! keeps with it, and the table's block shows the text set so.
+//! keeps with it, and the table a copy ([`crate::table_beside`]), and the
+//! table's block shows the text set so.
 
 use std::borrow::Cow;
 
@@ -219,6 +220,15 @@ impl Room {
             }
         }
         room
+    }
+
+    /// The cells whose text is centered over some under it: their row and
+    /// column, and the last row.
+    pub(crate) fn columns_under(&self) -> Vec<(usize, usize, usize)> {
+        let spans = self.over.iter().filter(|((row, _), (last, _))| last > row);
+        spans
+            .map(|((row, column), (last, _))| (*row, *column, *last))
+            .collect()
     }
 
     fn slot(&self, (row, column): (usize, usize)) -> usize {

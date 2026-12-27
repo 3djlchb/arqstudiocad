@@ -350,11 +350,7 @@ fn lists_and_indents_are_kept_in_every_version_that_can() {
     read_back(make, |doc, id, how| {
         assert_eq!(text(doc, id, 2, 0), "a)\tone\nb)\ttwo", "{how}");
         assert_eq!(text(doc, id, 3, 1), "–\tone\n\t•\ttwo", "{how}");
-        // DWG 2010 and DXF 2007, and later, have a place for the indent.
-        let (version, kind) = how.split_once(" table.").unwrap();
-        if version > if kind == "dwg" { "AC1021" } else { "AC1018" } {
-            assert_eq!(doc.table_cell(id, 2, 0).unwrap().flow.indent, 1, "{how}");
-        }
+        assert_eq!(doc.table_cell(id, 2, 0).unwrap().flow.indent, 1, "{how}");
         // What is read can be changed.
         assert!(put(doc, id, DOWN, mark("•")), "{how}");
         assert_eq!(text(doc, id, 3, 0), "•\tthree", "{how}");
@@ -374,6 +370,7 @@ fn a_table_made_with_lists_hangs_them() {
         style: None,
         row_kinds: None,
         texts,
+        extras: Default::default(),
     };
     let id = doc.add_table(&spec).unwrap();
     assert!(kept(&doc, id, 1, 0).starts_with("\\pi-"));
