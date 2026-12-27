@@ -11,6 +11,11 @@
 //!   start and 1 at its end, an angle on an arc or a circle, the place on
 //!   the first object for an intersection.
 //!
+//! ProgeCAD goes by the snap alone: an arc's end is an endpoint, whatever
+//! its angle, and its start a start point. Ours wrote both as start points
+//! until 2026-12-27; those are still read by their angle, and written right
+//! once they follow their arc.
+//!
 //! The evaluator finds each point on the object as it is now. When it
 //! moved because the object did, the dimension follows it, its block made
 //! again. When it moved because the dimension itself was edited alone (a
@@ -138,6 +143,7 @@ impl Evaluator for DimensionFollows {
                 continue;
             }
             reference.osnap_distance = found.along;
+            reference.osnap_type = found.snap;
             moved[slot] = Some(found.point);
         }
         let original = association_of(cad, link.association);
@@ -325,6 +331,8 @@ fn supported(cad: &CadDocument, reference: &AssocDimensionReference) -> bool {
 struct Found {
     point: Point2,
     along: f64,
+    /// The snap that names it.
+    snap: u8,
 }
 
 /// One curve of an object, as a reference names it, and whether it runs
@@ -404,7 +412,8 @@ fn place(
     let (curve, reversed) = curve_of(cad, object, reference.main_gs_marker)?;
     let along = reference.osnap_distance;
     let whole_arc = matches!(cad.get_entity(object), Some(EntityType::Arc(_)));
-    let found = |point| Some(Found { point, along });
+    let snap = reference.osnap_type;
+    let found = |point| Some(Found { point, along, snap });
     match (reference.osnap_type, &curve) {
         (CENTER, Geometry2::Arc(a)) => found(a.center()),
         (CENTER, Geometry2::Circle(c)) => found(c.center()),
@@ -412,15 +421,17 @@ fn place(
         (MIDPOINT, Geometry2::Arc(a)) => found(a.midpoint()),
         // An arc's ends are kept by their angle: the nearer end to it.
         (ENDPOINT | START, Geometry2::Arc(a)) if whole_arc => {
-            // The end it was written at, else the nearer; the end when
-            // both are as near (it grew or shrank from it).
+            // The end it was written at, else the one it names, or the
+            // nearer to a start point, which may be an end written by us;
+            // the end when both are as near (it grew or shrank from it).
             let start = turn_between(along, a.start_angle());
             let end = turn_between(along, a.end_angle());
             let exact = 1e-12;
-            if start <= exact || (end > exact && start < end) {
+            if start <= exact || (snap == START && end > exact && start < end) {
                 Some(Found {
                     point: a.start_point(),
                     along: a.start_angle(),
+                    snap: START,
                 })
             } else {
                 let mut angle = a.end_angle();
@@ -430,6 +441,7 @@ fn place(
                 Some(Found {
                     point: a.end_point(),
                     along: angle,
+                    snap: ENDPOINT,
                 })
             }
         }
@@ -633,7 +645,11 @@ fn reference_at(
                 .collect(),
             _ => Vec::new(),
         };
-        if let Some(found) = candidates.into_iter().find(|r| holds(r)) {
+        if let Some(mut found) = candidates.into_iter().find(|r| holds(r)) {
+            // Which of an arc's ends it is, its angle says.
+            if let Some(there) = place(cad, &found, Some(point)) {
+                found.osnap_type = there.snap;
+            }
             return Some(found);
         }
     }
