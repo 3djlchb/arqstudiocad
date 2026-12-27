@@ -5,9 +5,7 @@ the table TABLE makes."""
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import date, datetime, time, timedelta
-from errno import ENOENT
 from itertools import pairwise
-from os import strerror
 from pathlib import Path
 
 import pytest
@@ -423,7 +421,10 @@ def test_a_file_not_chosen_or_not_read(dialog: InsertTableDialog, tmp_path: Path
     dialog.ask_file = lambda: tmp_path / "none.csv"  # type: ignore[method-assign]
     dialog.from_file.click()
     assert dialog.empty.isChecked()
-    assert dialog.error.text() == f"none.csv cannot be used: {strerror(ENOENT)}."
+    # Why, in the system's own words, which on Windows are in its language.
+    with pytest.raises(FileNotFoundError) as missing:
+        (tmp_path / "none.csv").stat()
+    assert dialog.error.text() == f"none.csv cannot be used: {missing.value.strerror}."
     dialog.from_file.setChecked(True)  # with none chosen
     assert dialog.problem() is not None
     dialog.ask_file = good  # type: ignore[method-assign]
