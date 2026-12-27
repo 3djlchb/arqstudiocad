@@ -630,8 +630,9 @@ Light, Medium and Dark, each a family of looks in seven colors:
   deleted.
 - **Cost:** a change to a style with 61 tables and 8,500 cells takes 25 ms on
   the development machine. The other operations take the same as before.
-- Still to be checked in ProgeCAD and AutoCAD, and measured on the reference
-  machine.
+  On the reference machine, 93 ms with 61 tables and 8,540 cells
+  ([report](../../testing/reference-machine/2026-12-27/tables-2.txt)).
+- Still to be checked in ProgeCAD and AutoCAD.
 
 **Settled in delivery 6b1,** the designs and the Design group:
 
@@ -674,8 +675,9 @@ Light, Medium and Dark, each a family of looks in seven colors:
 - **Cost,** on the development machine: a design is given to 1,800 cells in
   21 ms. Writing in a cell of a table with one takes 20 ms, and 16 ms in a
   table without. The other operations take the same as before.
-- Still to be checked in ProgeCAD and AutoCAD, and measured on the reference
-  machine.
+  On the reference machine (the same report): a design given to 2,000 cells,
+  42 ms; writing in a cell, 47 ms with one and 35 without.
+- Still to be checked in ProgeCAD and AutoCAD.
 
 **Settled in delivery 6b2,** the designs in the Insert Table dialog:
 
@@ -702,8 +704,9 @@ Light, Medium and Dark, each a family of looks in seven colors:
 - **Cost,** on the development machine: the dialog opens in 24 ms, and in 12
   without the gallery. A design picked is shown in 2 ms, and the rest takes
   the same as before.
-- Still to be checked in ProgeCAD and AutoCAD, and measured on the reference
-  machine.
+  On the reference machine (the same report) the dialog opens in 60 ms, 83 the
+  first time.
+- Still to be checked in ProgeCAD and AutoCAD.
 
 ### D7 — Formulas
 
@@ -973,8 +976,9 @@ With them come texts in quotes, `&`, comparisons and percentages.
 - **Cost,** on the development machine: a sheet of 100,000 cells is read in
   1 second and its table made in 0.9. One of 1,950 cells is shown in 5 ms and
   made in 10. The dialog and the other tables take the same as before.
-- Still to be checked in ProgeCAD and AutoCAD, and measured on the reference
-  machine.
+  On the reference machine (the same report): 100,000 cells read in 1.5
+  seconds and made in 1.3; 1,950, made in 18 ms.
+- Still to be checked in ProgeCAD and AutoCAD.
 
 **Settled in delivery 8b,** `TABLEEXPORT` (`EXPORTATABLA`):
 
@@ -1004,7 +1008,8 @@ With them come texts in quotes, `&`, comparisons and percentages.
   what they give here.
 - **Cost,** on the development machine: a table of 25,000 cells is written to
   Excel in 0.6 seconds and to CSV in 0.05.
-- Still to be checked in Excel, and measured on the reference machine.
+  On the reference machine (the same report), 0.9 seconds and 0.11.
+- Still to be checked in Excel.
 
 ### D9 — Tables made from the drawing's blocks
 
@@ -1335,7 +1340,8 @@ windows are 11b, and what other programs see of it is 11c:
 - **Cost,** on the development machine: a table without rules is made as fast
   as before. With rules on all of its 10,000 cells, changing one cell takes
   from 1.1 times as long, with a formula, to 2.8 times, with icons in all of
-  them (0.08 s and 0.22 s).
+  them (0.08 s and 0.22 s). On the reference machine (the same report), from
+  1.22 to 2.06 times (0.25 s and 0.42 s).
 
 ## Consequences
 
@@ -1348,8 +1354,10 @@ windows are 11b, and what other programs see of it is 11c:
   the reference machine. There, up to delivery 7c3
   ([report](../../testing/reference-machine/2026-12-27/tables.txt)): a tool takes
   38 to 69 ms in a table of 2,000 cells, and writing in one of 20,000, 459 ms,
-  since the whole block is made again. The later deliveries are left for
-  later, when the maintainer arranges it; no pull request waits for it.
+  since the whole block is made again. Those of 6, 8 and 11a
+  ([report](../../testing/reference-machine/2026-12-27/tables-2.txt)) take
+  nothing from what was there. A delivery after these is left for later, when
+  the maintainer arranges it; no pull request waits for it.
 - The generator is a second one beside the dimensions'. What they share,
   replacing an anonymous block in a change, becomes one piece of code.
 - A change that touches a block counts the drawing's references again when a
