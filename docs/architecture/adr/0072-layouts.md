@@ -49,6 +49,10 @@ maintainer's (ADR 0045 D4, never copied; only counts are given here).
   always the first (in 1).
 - **The scale kept is a bare number**, paper units per model unit. In a
   drawing in metres on paper in millimetres, 10 is 1:100.
+- **The sheet's limits say where its paper is**, in all 48 sheets with a
+  paper size of the 24 drawings read for delivery 1. The page setup is not
+  enough: when the extents or a window are plotted, the paper is placed by
+  them, and three of ProgeCAD's sheets say they are turned and are not.
 - **The units a drawing declares can be wrong.** One of the maintainer's is
   drawn in metres and declares millimetres: its 1:200 would be read as 5:1.
 
@@ -229,7 +233,7 @@ Each its own pull request, with its tests. Reading comes before making, as
 with hatches.
 
 1. **The core reads them:** layouts, their page and viewports, and the
-   current space. The Python API.
+   tab in front. The Python API. Done (2026-12-27).
 2. **They are seen (P7):** the tabs, the sheet, its viewports at their
    scale, clipped and with their layers, on the CPU and the GPU. Nothing is
    edited on a sheet yet. Measured.
