@@ -21,12 +21,14 @@ const DARK: Style = Style {
     background: [33, 40, 48],
     lineweights: None,
     transparency: true,
+    linetypes: 1.0,
 };
 
 const LIGHT: Style = Style {
     background: [255, 255, 255],
     lineweights: None,
     transparency: true,
+    linetypes: 1.0,
 };
 
 fn p3(x: f64, y: f64, z: f64) -> Point3 {
@@ -968,5 +970,38 @@ fn edges_on_a_curved_face_stay_unveiled_in_xray() {
     for y in 90..150 {
         let most = (0..img.width).map(|x| pixel(&img, x, y)[0]).max().unwrap();
         assert!(most > 200, "row {y}: {most}");
+    }
+}
+
+#[test]
+fn a_line_across_the_whole_view_is_drawn_from_edge_to_edge() {
+    // Found on a sheet (ADR 0072): one that left the canvas was drawn
+    // shifted, or not at all.
+    let at = |x, y| arq_geometry::Point2::new(x, y).unwrap();
+    for (from, to) in [
+        ((-1000.0, -300.0), (1000.0, 300.0)),
+        ((-300.0, -1000.0), (300.0, 1000.0)),
+        ((1000.0, -300.0), (-1000.0, 300.0)),
+        ((-1000.0, 0.0), (1000.0, 0.0)),
+    ] {
+        let mut cad = arq_core::CadDocument::new();
+        cad.add_line(at(from.0, from.1), at(to.0, to.1)).unwrap();
+        let scene = Scene::build_in_style(cad.document(), View::Top, crate::VisualStyle::Hidden);
+        let camera = Camera::at((0.0, 0.0), 1.0, 100, 100);
+        let image = render(&scene, &camera, DARK);
+        for part in [-0.95, -0.5, 0.0, 0.5, 0.95] {
+            // As far along it as the view reaches.
+            let reach = 50.0 / f64::max(f64::abs(to.0), f64::abs(to.1));
+            let (x, y) = camera.to_screen(to.0 * reach * part, to.1 * reach * part);
+            let lit = (-1..=1).any(|dy: i32| {
+                (-1..=1).any(|dx: i32| {
+                    let (x, y) = (x as i32 + dx, y as i32 + dy);
+                    let inside = (0..100).contains(&x) && (0..100).contains(&y);
+                    let i = ((y.max(0) * 100 + x.max(0)) * 4) as usize;
+                    inside && image.pixels[i] > 120
+                })
+            });
+            assert!(lit, "{from:?} to {to:?}, at {part}");
+        }
     }
 }

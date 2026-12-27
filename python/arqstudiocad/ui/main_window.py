@@ -32,6 +32,7 @@ from PySide6.QtGui import (
     QIcon,
     QKeySequence,
     QPalette,
+    QShortcut,
     QShowEvent,
 )
 from PySide6.QtWidgets import (
@@ -173,6 +174,7 @@ from arqstudiocad.ui.help_popup import describe_all, explain
 from arqstudiocad.ui.history_panel import HistoryPanel
 from arqstudiocad.ui.interface_font import GENERAL, InterfaceFont, dress, section
 from arqstudiocad.ui.layers_panel import LayersPanel
+from arqstudiocad.ui.layout_paper import given_paper
 from arqstudiocad.ui.list_settings import (
     save_settings,
     saved_settings,
@@ -734,6 +736,10 @@ class MainWindow(QMainWindow):
         self.tabs.changing.connect(self._before_tab_shown)
         self.tabs.currentChanged.connect(self._on_tab_chosen)
         self.tabs.tabCloseRequested.connect(self._on_tab_close_requested)
+        # Between a drawing's own tabs (ADR 0072 D2), AutoCAD's keys.
+        for keys, step in (("Ctrl+PgUp", -1), ("Ctrl+PgDown", 1)):
+            shortcut = QShortcut(QKeySequence(keys), self)
+            shortcut.activated.connect(partial(self._step_layout, step))
         self._stack = QStackedWidget()
         self._stack.addWidget(self._welcome)
         self._stack.addWidget(self.tabs)
@@ -841,6 +847,7 @@ class MainWindow(QMainWindow):
         #: The commands' actions disabled while the start page is in front.
         self._held_actions: list[QAction] = []
         self.runner.context.drawing_shown = lambda: not self.full_window.active
+        self.runner.context.on_sheet = self._on_sheet
         self._coordinates = QLabel()
         #: What waits for the plan, in another view (ADR 0030 D4).
         self._view_notice = QLabel()
@@ -1828,9 +1835,10 @@ class MainWindow(QMainWindow):
     def _preview_look(self, document: CadDocument) -> PreviewLook:
         """A saved drawing's preview as its current viewport shows it: its
         background, its view, its visual style (ADR 0063 D5)."""
-        viewport = self.viewports.get(document.id)
-        if not isinstance(viewport, Viewport):
+        space = self.model_spaces.get(document.id)
+        if space is None:
             return DEFAULT_PREVIEW_LOOK
+        viewport = space.model_current
         return (viewport.view.background, viewport.view.view, viewport.visual_style)
 
     def _panes(self, document_id: int | None = None) -> list[Viewport]:
@@ -1905,17 +1913,60 @@ class MainWindow(QMainWindow):
         document = self._document(event.document_id)
         if document is None or event.document_id in self.viewports:
             return
-        space = ModelSpace(document, partial(self._make_pane, document))
+        # A block's own drawing, in the block editor, has no layouts.
+        own = self.session.block_editor_of(document) is None
+        space = ModelSpace(
+            document,
+            partial(self._make_pane, document),
+            make_sheet=partial(self._make_pane, document, None) if own else None,
+        )
+        if space.layout_tabs is not None:
+            space.layout_tabs.chosen.connect(partial(self._show_layout, document))
         self.model_spaces[event.document_id] = space
         self.viewports[event.document_id] = space.current
         self.tabs.addTab(space, document.name)
         self._show_tabs_strip()
         self._update_tab_titles()
 
-    def _make_pane(self, document: CadDocument, viewport_id: int | None) -> Viewport:
+    def _on_sheet(self) -> bool:
+        """Whether a layout's sheet is in front in the active drawing."""
+        pane = self._current_pane()
+        return pane is not None and pane.on_sheet
+
+    def _show_layout(self, document: CadDocument, layout: int | None) -> None:
+        """A tab chosen at the foot of the drawing (ADR 0072 D2): a command
+        running ends first, as when another drawing comes to the front."""
+        space = self.model_spaces.get(document.id)
+        if space is None or not document.is_open:
+            return
+        if self.runner.active is not None and self.runner.busy is None:
+            self.runner.cancel()
+        if self.runner.busy is not None:
+            space.arrange()  # the tab in front stays
+            return
+        self.session.show_layout(document, layout)
+
+    def _step_layout(self, step: int) -> None:
+        """Ctrl+PgUp and Ctrl+PgDn: the tab before or after, as AutoCAD's."""
+        space = self.tabs.currentWidget()
+        if isinstance(space, ModelSpace) and space.layout_tabs is not None:
+            layout = space.layout_tabs.beside(step)
+            if layout != space.front:
+                self._show_layout(space.document, layout)
+
+    def _make_pane(
+        self, document: CadDocument, viewport_id: int | None, layout: int | None = None
+    ) -> Viewport:
         """A view of ``document``'s tiled viewport ``viewport_id`` (ADR
-        0052), styled and connected as every viewport is."""
-        viewport = Viewport(document, drafting=self.session.drafting, viewport=viewport_id)
+        0052), or of the sheet of ``layout`` (ADR 0072), styled and connected
+        as every viewport is."""
+        viewport = Viewport(
+            document,
+            drafting=self.session.drafting,
+            viewport=viewport_id,
+            layout=layout,
+            paper=None if layout is None else given_paper(self._options.layout_paper),
+        )
         section(viewport, "model_space")
         self._style_viewport(viewport)
         viewport.gpu_presented.connect(self._gpu_presented)
@@ -2532,7 +2583,7 @@ class MainWindow(QMainWindow):
                 panel.show_state(
                     viewport.view_name, viewport.document.named_views(), viewport.named_view
                 )
-            panel.setEnabled(viewport is not None)
+            panel.setEnabled(viewport is not None and not viewport.on_sheet)
 
         panel.aboutToShow.connect(show_current)
         self._connect_view_panel(panel, self._current_pane)
@@ -2548,7 +2599,7 @@ class MainWindow(QMainWindow):
             active = self.session.active
             tiles = [(*low, *high) for _, low, high in active.viewports] if active else []
             panel.show_current(layout_of(tiles))
-            panel.setEnabled(active is not None)
+            panel.setEnabled(active is not None and not self._on_sheet())
 
         def lay_out(layout: str) -> None:
             active = self.session.active
@@ -2602,7 +2653,14 @@ class MainWindow(QMainWindow):
         viewport.set_lineweights(values.lineweight_default, values.lineweight_scale / 100)
         viewport.show_transparency(self.session.transparency_display)
         viewport.show_navigation(*self.session.navigation_display)
-        if self.session.block_editor_of(viewport.document) is not None:
+        if viewport.on_sheet:
+            around = QColor(values.layout_background)
+            viewport.set_desk(
+                (around.red(), around.green(), around.blue()),
+                values.layout_paper_shown,
+                values.layout_margins_shown,
+            )
+        elif self.session.block_editor_of(viewport.document) is not None:
             color = QColor(values.block_editor_background)
             viewport.set_background((color.red(), color.green(), color.blue()))
 
@@ -2637,6 +2695,10 @@ class MainWindow(QMainWindow):
             self._shade_on_cpu = self._known_shading()
             for viewport in self._panes():
                 self._give_renderer(viewport)
+        if "layout_paper" in keys:
+            for document_id, space in self.model_spaces.items():
+                space.renew_sheets()
+                self.viewports[document_id] = space.current
         for viewport in self._panes():
             self._style_viewport(viewport)
         self.command_window.set_text_color(values.command_line_color)
@@ -3229,6 +3291,9 @@ class MainWindow(QMainWindow):
     def _style_tabs(self) -> None:
         """The document tabs and their strip in the theme's colors."""
         self.tabs.set_theme(self.theme)
+        for space in self.model_spaces.values():
+            if space.layout_tabs is not None:
+                space.layout_tabs.set_theme(self.theme)
         self.tabs_strip.setStyleSheet(strip_style(self.theme))
         dress(self.tabs_strip)
         icon = start_page_icon(self.theme)

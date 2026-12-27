@@ -234,6 +234,16 @@ class Session:
         document.set_current_viewport(viewport)
         self._viewports_changed(document)
 
+    def show_layout(self, document: CadDocument, layout: int | None) -> None:
+        """Brings the tab of ``layout`` to the front, or Model's with
+        ``None`` (ADR 0072): not an edit, saved with the drawing. What is
+        selected in one space is not in another."""
+        if document.front_layout == layout:
+            return
+        document.bring_to_front(layout)
+        self.clear_selection(document)
+        self._viewports_changed(document)
+
     def _viewports_changed(self, document: CadDocument) -> None:
         self.bus.publish(ViewportsChanged(document.id))
         # The current viewport's grid and snap are the drawing's now.

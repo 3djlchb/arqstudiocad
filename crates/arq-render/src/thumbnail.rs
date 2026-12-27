@@ -34,6 +34,7 @@ pub fn thumbnail(
         background,
         lineweights: None,
         transparency: true,
+        linetypes: 1.0,
     };
     let image = render(&scene, &camera, style);
     let data = match format {

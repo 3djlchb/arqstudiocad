@@ -1364,8 +1364,15 @@ impl CadDocument {
         })
     }
 
-    /// The layout whose tab was in front when the drawing was saved;
-    /// `None` for Model.
+    /// Brings the tab of a layout to the front, or Model's with `None`: the
+    /// one the drawing opens on once saved. Not an edit, as the views are
+    /// not (ADR 0072 D1). Raises when there is no such layout.
+    fn bring_to_front(&self, layout: Option<u64>) -> PyResult<()> {
+        self.edit(|cad| cad.bring_to_front(layout.map_or(Space::Model, Space::Layout)))
+    }
+
+    /// The layout whose tab is in front: the last one brought there, or the
+    /// one that was when the drawing was saved; `None` for Model.
     #[getter]
     fn front_layout(&self) -> PyResult<Option<u64>> {
         self.read(|cad| match cad.document().space_in_front() {

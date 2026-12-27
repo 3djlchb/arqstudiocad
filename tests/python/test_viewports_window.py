@@ -72,7 +72,7 @@ def test_the_layouts_bracket_opens_the_twelve_and_one_lays_them_out(qtbot: QtBot
     assert len(panes) == 4
     assert panes[0] is current, "the largest keeps the view, current"
     assert window.viewports[document.id] is current
-    width, height = space.width(), space.height()
+    width, height = space.area.width(), space.area.height()
     left = panes[0].geometry()
     assert left.x() == 0 and left.y() == 0 and left.height() == height
     assert abs(left.width() - round(width * 2 / 3)) <= 1

@@ -24,6 +24,7 @@ use crate::overlay::OverlayItem;
 use crate::patterns;
 use crate::scene::{Entry, Scene, shape_bounds};
 use crate::shading::{Ink, Shaded, Shading, mix};
+use crate::sheet::{SheetFrame, SheetLayer};
 
 /// How far a flattened arc may stray from the true curve, in pixels.
 pub(crate) const ARC_TOLERANCE_PX: f64 = 0.25;
@@ -48,6 +49,10 @@ pub struct Style {
     /// Whether transparency is shown (TRANSPARENCYDISPLAY, ADR 0048): when
     /// not, every entity is drawn opaque.
     pub transparency: bool,
+    /// How much longer the linetypes' dashes are drawn than the drawing
+    /// says: 1, but through a viewport on a sheet, where they are as long
+    /// on the paper at every scale (PSLTSCALE, ADR 0072 D3).
+    pub linetypes: f64,
 }
 
 impl Default for Style {
@@ -58,6 +63,7 @@ impl Default for Style {
             background: [33, 40, 48],
             lineweights: None,
             transparency: true,
+            linetypes: 1.0,
         }
     }
 }
@@ -144,6 +150,7 @@ pub fn preview(items: &[DrawItem], size: u32, background: [u8; 3], ink: Option<[
             background,
             lineweights: None,
             transparency: false,
+            linetypes: 1.0,
         },
         tiny_skia::Color::TRANSPARENT,
         (&[], 1.0),
@@ -161,15 +168,31 @@ fn paint(
     (under, ratio): (&[OverlayItem], f32),
     over: Option<&Scene>,
 ) -> Image {
-    let (width, height) = camera.size();
-    // Painted with a margin all round, wider than the trace's clipping pad,
-    // then cut out: tiny-skia never clips a hairline itself, which shifted
-    // lines entering at the top edge by a pixel (found against the GPU).
-    let margin = MARGIN_PX as u32;
-    let mut pixmap =
-        Pixmap::new(width + 2 * margin, height + 2 * margin).expect("a camera is at least 1x1");
+    let mut pixmap = canvas(camera.size());
     pixmap.fill(fill);
     paint_under(&mut pixmap, under, ratio, MARGIN_PX);
+    let pixmap = paint_onto(pixmap, scene, camera, style, over);
+    cut_out(&pixmap, camera.size())
+}
+
+/// Where a picture of this size is painted: with a margin all round, wider
+/// than the trace's clipping pad, to be cut out after: tiny-skia never
+/// clips a hairline itself, which shifted lines entering at the top edge by
+/// a pixel (found against the GPU).
+fn canvas((width, height): (u32, u32)) -> Pixmap {
+    let margin = MARGIN_PX as u32;
+    Pixmap::new(width + 2 * margin, height + 2 * margin).expect("a camera is at least 1x1")
+}
+
+/// Paints `scene` as `camera` sees it over what `pixmap`, a [`canvas`] of
+/// its size, holds; then the strokes of `over`, without its fills.
+fn paint_onto(
+    pixmap: Pixmap,
+    scene: &Scene,
+    camera: &Camera,
+    style: Style,
+    over: Option<&Scene>,
+) -> Pixmap {
     let mut sink = PixmapSink {
         pixmap,
         path: PathBuilder::new(),
@@ -191,7 +214,13 @@ fn paint(
         trace_strokes(over, camera, style, &mut sink);
         sink.flush();
     }
-    let full = sink.pixmap.take();
+    sink.pixmap
+}
+
+/// The picture a [`canvas`] was painted for.
+fn cut_out(pixmap: &Pixmap, (width, height): (u32, u32)) -> Image {
+    let margin = MARGIN_PX as u32;
+    let full = pixmap.data();
     let (row, stride) = (width as usize * 4, (width + 2 * margin) as usize * 4);
     let mut pixels = Vec::with_capacity(row * height as usize);
     for y in 0..height as usize {
@@ -205,8 +234,81 @@ fn paint(
     }
 }
 
-/// Paints the strokes of `under`, in logical pixels, onto `pixmap` whose
-/// view starts `margin` pixels in, as the GPU's overlay painter draws them:
+/// Paints a sheet (ADR 0072): what is under it, what each of its viewports
+/// shows, in its own part of the picture, and the paper's objects.
+pub(crate) fn paint_sheet(frame: &SheetFrame<'_>) -> Image {
+    let size = frame.paper.camera.size();
+    let mut sheet = canvas(size);
+    let [r, g, b] = frame.background;
+    sheet.fill(tiny_skia::Color::from_rgba8(r, g, b, 255));
+    paint_under(&mut sheet, &frame.under, frame.ratio, MARGIN_PX);
+    for layer in &frame.windows {
+        paint_window(&mut sheet, layer);
+    }
+    let paper = &frame.paper;
+    let sheet = paint_onto(sheet, paper.scene, &paper.camera, paper.style, None);
+    cut_out(&sheet, size)
+}
+
+/// Paints what a viewport shows onto its part of `sheet`: over a copy of
+/// what is there, so lines blend with what is under them, then put back
+/// without its margin, or only what its outline holds of it.
+fn paint_window(sheet: &mut Pixmap, layer: &SheetLayer<'_>) {
+    let (width, height) = layer.camera.size();
+    let mut own = canvas((width, height));
+    let row = own.width() as usize * 4;
+    let stride = sheet.width() as usize * 4;
+    // The margin of the part is within the sheet's own: both start alike.
+    let from = layer.at.1 as usize * stride + layer.at.0 as usize * 4;
+    for (y, line) in own.data_mut().chunks_exact_mut(row).enumerate() {
+        let start = from + y * stride;
+        line.copy_from_slice(&sheet.data()[start..start + row]);
+    }
+    let own = paint_onto(own, layer.scene, &layer.camera, layer.style, None);
+    let mask = layer.cut.as_ref().map(|cut| {
+        let mut mask =
+            tiny_skia::Mask::new(width, height).expect("a viewport's part is at least 1x1");
+        let mut path = PathBuilder::new();
+        for outline in &cut.outlines {
+            let mut points = outline
+                .iter()
+                .map(|p| (p[0] - layer.at.0 as f32, p[1] - layer.at.1 as f32));
+            let Some(first) = points.next() else { continue };
+            path.move_to(first.0, first.1);
+            points.for_each(|p| path.line_to(p.0, p.1));
+            path.close();
+        }
+        if let Some(path) = path.finish() {
+            mask.fill_path(&path, FillRule::EvenOdd, true, Transform::identity());
+        }
+        mask
+    });
+    let margin = MARGIN_PX as usize;
+    let inner = width as usize * 4;
+    for y in 0..height as usize {
+        let there = from + (y + margin) * stride + margin * 4;
+        let here = (y + margin) * row + margin * 4;
+        let new = &own.data()[here..here + inner];
+        let old = &mut sheet.data_mut()[there..there + inner];
+        let Some(mask) = &mask else {
+            old.copy_from_slice(new);
+            continue;
+        };
+        let covered = &mask.data()[y * width as usize..(y + 1) * width as usize];
+        let old = old.as_chunks_mut::<4>().0.iter_mut();
+        for ((old, new), &part) in old.zip(new.as_chunks::<4>().0).zip(covered) {
+            let part = u32::from(part);
+            for (old, new) in old.iter_mut().zip(new) {
+                let mixed = u32::from(*new) * part + u32::from(*old) * (255 - part);
+                *old = ((mixed + 127) / 255) as u8;
+            }
+        }
+    }
+}
+
+/// Paints the fills and the strokes of `under`, in logical pixels, onto
+/// `pixmap` whose view starts `margin` pixels in, as the GPU's overlay
+/// painter draws them:
 /// a crisp one over whole pixels, through their middles and covering its
 /// end pixels; any other antialiased. Other items are not drawn under.
 ///
@@ -216,6 +318,19 @@ fn paint(
 fn paint_under(pixmap: &mut Pixmap, under: &[OverlayItem], ratio: f32, margin: f32) {
     let (w, h) = (pixmap.width(), pixmap.height());
     for item in under {
+        if let OverlayItem::Fill { min, max, rgba } = item {
+            let [r, g, b, alpha] = *rgba;
+            let mut paint = Paint::default();
+            paint.set_color_rgba8(r, g, b, alpha);
+            // Whole pixels, those whose middle it covers.
+            paint.anti_alias = false;
+            let at = |v: f32| (v * ratio + margin).round();
+            let rect = tiny_skia::Rect::from_ltrb(at(min[0]), at(min[1]), at(max[0]), at(max[1]));
+            if let Some(rect) = rect {
+                pixmap.fill_rect(rect, &paint, Transform::identity(), None);
+            }
+            continue;
+        }
         let OverlayItem::Stroke {
             points,
             rgba,
@@ -373,6 +488,8 @@ fn trace_from(first: Pass, scene: &Scene, camera: &Camera, style: Style, sink: &
     } else {
         &[Pass::Fills, Pass::Thin]
     };
+    // Pixels a unit of a linetype's pattern takes.
+    let dashes = camera.scale() * style.linetypes;
     // An entry style's width, worked out once for each style in a row.
     let mut entry_width: Option<(*const crate::scene::EntryStyle, u32)> = None;
     // The hatches seen, found by the first pass and drawn after it.
@@ -440,7 +557,7 @@ fn trace_from(first: Pass, scene: &Scene, camera: &Camera, style: Style, sink: &
                 if holding != Some(style) {
                     tracer.set_linetype(
                         &entry.style.pattern,
-                        entry.style.scale * camera.scale(),
+                        entry.style.scale * dashes,
                         &entry.style.complex_glyphs,
                     );
                     holding = Some(style);
@@ -490,13 +607,13 @@ fn trace_from(first: Pass, scene: &Scene, camera: &Camera, style: Style, sink: &
                     match current {
                         Some(style) => {
                             let (pattern, scale, glyphs) = scene.item_linetype(style);
-                            tracer.set_linetype(pattern, scale * camera.scale(), &glyphs);
+                            tracer.set_linetype(pattern, scale * dashes, &glyphs);
                             holding = None;
                         }
                         None => {
                             tracer.set_linetype(
                                 &entry.style.pattern,
-                                entry.style.scale * camera.scale(),
+                                entry.style.scale * dashes,
                                 &entry.style.complex_glyphs,
                             );
                             holding = Some(std::sync::Arc::as_ptr(&entry.style));

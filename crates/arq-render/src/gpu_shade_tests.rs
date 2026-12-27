@@ -13,6 +13,7 @@ const DARK: Style = Style {
     background: [33, 40, 48],
     lineweights: None,
     transparency: true,
+    linetypes: 1.0,
 };
 
 fn shaded(cad: &CadDocument) -> Scene {

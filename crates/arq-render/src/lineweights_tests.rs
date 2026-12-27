@@ -32,6 +32,7 @@ fn the_default_the_display_scale_and_the_pixel_ratio() {
         default_mm,
         scale,
         pixel_ratio,
+        paper: false,
     };
     assert_eq!(at(0.25, 1.0, 1.0).pixels(Lineweight::Default), 1);
     assert_eq!(at(0.50, 1.0, 1.0).pixels(Lineweight::Default), 2);

@@ -9,7 +9,9 @@
 
 use std::path::Path;
 
-use arq_document::{Change, ChangeSet, Document, GridSnap, TiledViewport, ViewportLayout};
+use arq_document::{
+    Change, ChangeSet, Document, GridSnap, LayoutId, Space, TiledViewport, ViewportLayout,
+};
 
 use crate::error::{CadError, CadResult};
 use crate::spatial_index::SpatialIndex;
@@ -205,6 +207,32 @@ impl CadDocument {
     /// 0052 D2). Not an edit.
     pub fn set_grid_snap_of(&mut self, viewport: u64, settings: GridSnap) -> CadResult<()> {
         Ok(self.doc.set_grid_snap_of(viewport, settings)?)
+    }
+
+    /// Brings the tab of `space` to the front (ADR 0072 D1; see
+    /// `Document::bring_to_front`). Not an edit; another tab makes the
+    /// drawing modified, as AutoCAD.
+    pub fn bring_to_front(&mut self, space: Space) -> CadResult<()> {
+        let before = self.doc.space_in_front();
+        self.doc.bring_to_front(space)?;
+        self.seen(space != before);
+        Ok(())
+    }
+
+    /// Keeps how the sheet of the layout `id` is seen (see
+    /// `Document::keep_sheet_view`). Not an edit; a view other than the one
+    /// kept makes the drawing modified.
+    pub fn keep_sheet_view(
+        &mut self,
+        id: LayoutId,
+        center: (f64, f64),
+        width: f64,
+        height: f64,
+    ) -> CadResult<()> {
+        let before = self.doc.sheet_view(id);
+        self.doc.keep_sheet_view(id, center, width, height)?;
+        self.seen(self.doc.sheet_view(id) != before);
+        Ok(())
     }
 
     /// Makes `viewport` the current one (ADR 0052 D4). Not an edit.

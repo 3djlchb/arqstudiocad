@@ -14,6 +14,8 @@ CPU, it opens a real viewport in a window of its own and:
 - splits it into four tiled viewports (ADR 0052) and times panning the
   current one and all four drawing again, as after an edit, and how much
   memory the three more take;
+- shows it on a sheet (ADR 0072) in one viewport and in four, panned, against
+  model space at its extents;
 - draws a small scene with every overlay (selection, highlight, grips, a
   window, a dropped block's note, the crosshair) and saves its pixels as
   shown on screen;
@@ -133,6 +135,8 @@ def report(entities: int) -> int:
         say(f"  four tiled, pan the current median {tiled['pan'][0]} ms, p95 {tiled['pan'][1]} ms")
         say(f"  four tiled, all four median {tiled['all'][0]} ms, p95 {tiled['all'][1]} ms")
         say(f"  four tiled, memory +{tiled['memory_mb']} MB over one")
+        for shown, (median, p95) in result["sheets"].items():
+            say(f"  {shown}, pan median {median} ms, p95 {p95} ms")
         say()
 
     if "cpu" in runs:
@@ -201,6 +205,7 @@ def child(name: str, entities: int, out: Path) -> int:
     viewport.deleteLater()
     settle(app, 0.2)
     tiled = four_tiled(app, big)
+    sheets = on_sheets(app, cad, big)
     big.close()
 
     # Overlays: a small scene with all of them, at a working zoom.
@@ -237,6 +242,7 @@ def child(name: str, entities: int, out: Path) -> int:
                 "pan": pan,
                 "zoom": zoom,
                 "tiled": tiled,
+                "sheets": sheets,
             }
         )
     )
@@ -295,6 +301,76 @@ def four_tiled(app: Any, document: Any) -> dict[str, Any]:
     settle(app, 0.2)
     document.apply_viewport_layout("single")
     return {"drawn_by": drawn_by, "pan": pan, "all": every, "memory_mb": memory}
+
+
+def on_sheets(app: Any, cad: Any, document: Any) -> dict[str, tuple[float, float]]:
+    """Panning ``document`` seen whole in model space, on a sheet with one
+    viewport and on another with four that see it alike."""
+    from PySide6.QtCore import Qt
+
+    from arqstudiocad.ui.viewport import Viewport
+
+    found: dict[str, tuple[float, float]] = {}
+    path = Path("sheets.dxf")
+    cad.save_document(document.id, path)
+    saved = path.read_text(encoding="utf-8")
+    bounds = document.get_bounds()
+    middle = [(a + b) / 2 for a, b in zip(bounds.min, bounds.max, strict=True)]
+    height = (bounds.max[1] - bounds.min[1]) * 1.05
+    for count in (0, 1, 4):
+        path.write_text(with_windows(saved, count, middle, height), encoding="utf-8")
+        shown = cad.open_document(path)
+        layout = shown.layouts[0].id if count else None
+        viewport = Viewport(shown, layout=layout)
+        viewport.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)
+        viewport.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        viewport.setGeometry(100, 100, 1200, 650)
+        viewport.show()
+        viewport.raise_()
+        viewport.zoom_extents()
+        settle(app, 0.5)
+        times: list[float] = []
+        for i in range(40):
+            viewport.view.pan(7.0 if i % 20 < 10 else -7.0, 3.0 if i % 2 else -3.0)
+            viewport._redraw()
+            start = time.perf_counter()
+            viewport.repaint()
+            times.append((time.perf_counter() - start) * 1e3)
+        times = sorted(times[3:])
+        name = {0: "model space, whole", 1: "a sheet, one viewport"}.get(
+            count, "a sheet, four viewports"
+        )
+        p95 = times[int(len(times) * 0.95) - 1]
+        found[name] = (round(statistics.median(times), 1), round(p95, 1))
+        viewport.deleteLater()
+        settle(app, 0.2)
+        shown.close()
+    return found
+
+
+def with_windows(dxf: str, count: int, middle: list[float], height: float) -> str:
+    """``dxf`` with ``count`` viewports on its first sheet, side by side, 200
+    by 120 in all, each showing ``height`` about ``middle``. The sheet's own
+    goes before them."""
+    if not count:
+        return dxf
+    side = 2 if count == 4 else 1
+    width, tall = 200.0 / side, 120.0 / side
+    places = [((x + 0.5) * width, (y + 0.5) * tall) for y in range(side) for x in range(side)]
+    codes: list[str] = []
+    for number, (x, y) in enumerate([(100.0, 60.0), *places], start=1):
+        pairs = [
+            *(("0", "VIEWPORT"), ("5", f"FFF{number}"), ("100", "AcDbEntity"), ("67", 1)),
+            *(("8", "0"), ("100", "AcDbViewport"), ("10", x), ("20", y), ("30", 0.0)),
+            *(("40", width), ("41", tall), ("68", number), ("69", number)),
+            *(("12", middle[0]), ("22", middle[1]), ("16", 0.0), ("26", 0.0), ("36", 1.0)),
+            *(("17", 0.0), ("27", 0.0), ("37", 0.0), ("45", height), ("90", 0x8000)),
+        ]
+        codes += [str(part) for pair in pairs for part in pair]
+    lines = dxf.splitlines()
+    start = next(i for i in range(1, len(lines)) if lines[i].strip() == "ENTITIES")
+    end = next(i for i in range(start, len(lines)) if lines[i].strip() == "ENDSEC")
+    return "\n".join([*lines[: end - 1], *codes, *lines[end - 1 :]]) + "\n"
 
 
 def capture(viewport: Any) -> Any:

@@ -28,7 +28,7 @@ fn engine(entities: Vec<EntityType>) -> Document {
 
 /// Every polyline in space of the whole drawing.
 fn in_space(doc: &Document) -> Vec<SpaceItem> {
-    doc.space_drawing_all()
+    doc.space_drawing_all(&crate::Sight::default())
         .into_iter()
         .flat_map(|(_, items)| items)
         .collect()
@@ -38,7 +38,7 @@ fn in_space(doc: &Document) -> Vec<SpaceItem> {
 fn shaded(doc: &Document) -> (Vec<SpaceItem>, Vec<FaceItem>) {
     let mut lines = Vec::new();
     let mut faces = Vec::new();
-    for (_, s) in doc.shaded_all() {
+    for (_, s) in doc.shaded_all(&crate::Sight::default()) {
         assert_eq!(s.faced.len(), s.lines.len());
         lines.extend(s.lines);
         faces.extend(s.faces);
@@ -227,7 +227,7 @@ fn a_thickness_raises_walls_and_closed_outlines_are_capped() {
     wall.thickness = 3.0;
     let plain = Line::from_points(v(0.0, 0.0, 0.0), v(4.0, 0.0, 0.0));
     let doc = engine(vec![EntityType::Line(wall), EntityType::Line(plain)]);
-    let all = doc.shaded_all();
+    let all = doc.shaded_all(&crate::Sight::default());
     assert_eq!(all[0].1.faces.len(), 1, "the wall");
     assert!(all[0].1.faced.iter().all(|&f| f));
     assert!(all[1].1.faces.is_empty(), "the plain line has none");

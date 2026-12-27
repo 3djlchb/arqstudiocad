@@ -330,6 +330,7 @@ fn the_cpu_paints_the_grid_under_the_drawing() {
         background: [33, 40, 48],
         lineweights: None,
         transparency: true,
+        linetypes: 1.0,
     };
     let (scene, camera, under) = under_a_line(View::Top);
     let img = crate::render_over(&scene, &camera, style, &under, 1.0);
