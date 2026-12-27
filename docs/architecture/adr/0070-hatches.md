@@ -365,6 +365,8 @@ takes it back:
 - **In ProgeCAD** ([report](../../testing/progecad-hatches.md)) the figures,
   their colors, their angles and the background colors look the same; how far a color
   reaches differs in some. Which one is as AutoCAD is still to be compared.
+- **To be corrected:** in a drawing of DWG 2000 or R14, which have no gradients,
+  they are saved as solids ByLayer, without saying so. From 2004 on they stay.
 - **Not checked yet:** no sample drawing has a background color.
   The reference machine measures the gradients later, when the maintainer
   arranges it; no pull request waits for it.

@@ -80,8 +80,31 @@ gradient of a single color.
 - ProgeCAD leaves a corner without color in a hemispherical one turned 30° in a
   long rectangle.
 
+## Older versions: gradients are lost in DWG 2000 and R14
+
+The same 45 hatches, 38 of them gradients, saved in each version and read again
+here; those of DWG 2000, DXF 2000 and DWG 2004 also opened in ProgeCAD, with 0
+errors in `AUDIT`.
+
+| Version | Read again here | In ProgeCAD |
+|---|---|---|
+| DWG and DXF 2004, 2007, 2010, 2013, 2018 | All the same | 2004 and 2018: the same picture |
+| DXF 2000 and R14 | Gradients kept | 2000: gradients shown |
+| **DWG 2000 and R14** | **Every gradient is a solid ByLayer** | 2000: solid, white |
+
+- **A defect, not corrected yet.** A DWG has a place for gradients from 2004 on.
+  Saved before that, both colors, the figure and the angle are lost, and nothing
+  says so: the check of what was saved (`crates/arq-document/src/verify.rs`) does
+  not look at them. It happens only to a drawing opened from such a file, or
+  begun from one, since a drawing is saved in its own version.
+- AutoCAD leaves data beside such a hatch to have its gradient back, and the
+  codec reads it, but does not write it. No sample at hand has any.
+- **As designed:** before 2004 there is no transparency, and a true color goes as
+  the nearest of the 255. Background colors, kept in the extended data, stay as
+  they are.
+
 ## Not checked
 
 - AutoCAD, for want of one.
-- DWG 2000 for the patterns, the gradients and the background color.
+- The 121 patterns in DWG 2000: only two of them, and lines.
 - ProgeCAD's own commands for editing a hatch by hand.
