@@ -1092,6 +1092,7 @@ class Viewport(QWidget):
                 return False
         else:
             windows = {v.id for v in self.document.layout_viewports(self.layout_id)}
+            windows.update(edge for _, edge in self.document.clipped_viewports())
             if found is None or (picked is not None and picked not in windows):
                 return False
         self._press = self._band = None

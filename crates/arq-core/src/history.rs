@@ -10,8 +10,8 @@
 use std::path::Path;
 
 use arq_document::{
-    Brought, Change, ChangeSet, Document, EntityId, GridSnap, LayoutId, NewViewport, PageSetup,
-    Space, TiledViewport, ViewportChange, ViewportLayout,
+    Brought, Change, ChangeSet, Document, EntityId, GridSnap, LayerId, LayoutId, NewViewport,
+    PageSetup, Space, TiledViewport, ViewportChange, ViewportLayout,
 };
 
 use crate::error::{CadError, CadResult};
@@ -342,6 +342,67 @@ impl CadDocument {
         self.edit_entities("MVIEW", ids, |doc, viewport| {
             Ok(doc.change_viewport(viewport.id(), change)?)
         })
+    }
+
+    /// Freezes or thaws layers in viewports, or leaves them there as in a
+    /// new one (`Document::freeze_layers_in`): VPLAYER, one undo step.
+    pub fn freeze_layers_in(
+        &mut self,
+        viewports: &[EntityId],
+        layers: &[LayerId],
+        frozen: Option<bool>,
+    ) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("VPLAYER", |doc| {
+            Ok(doc.freeze_layers_in(viewports, layers, frozen)?)
+        })?;
+        Ok(summary)
+    }
+
+    /// Whether layers are frozen in the viewports made from now on
+    /// (`Document::set_layer_frozen_in_new_viewports`): one undo step.
+    pub fn freeze_layers_in_new_viewports(
+        &mut self,
+        layers: &[LayerId],
+        frozen: bool,
+    ) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("VPLAYER", |doc| {
+            for id in layers {
+                doc.set_layer_frozen_in_new_viewports(*id, frozen)?;
+            }
+            Ok(())
+        })?;
+        Ok(summary)
+    }
+
+    /// Makes layers frozen in every viewport, those there are and those to
+    /// come (VPLAYER's Newfrz): one undo step.
+    pub fn create_frozen_layers(
+        &mut self,
+        names: &[String],
+    ) -> CadResult<(Vec<LayerId>, ChangeSet)> {
+        self.transact("VPLAYER", |doc| {
+            let mut made = Vec::with_capacity(names.len());
+            for name in names {
+                let id = doc.create_layer(name)?;
+                doc.set_layer_frozen_in_new_viewports(id, true)?;
+                made.push(id);
+            }
+            let layouts = doc.layouts().into_iter();
+            let viewports: Vec<EntityId> = layouts
+                .filter_map(|layout| doc.layout_viewports(layout.id))
+                .flatten()
+                .map(|viewport| viewport.id)
+                .collect();
+            doc.freeze_layers_in(&viewports, &made, Some(true))?;
+            Ok(made)
+        })
+    }
+
+    /// Drops what viewports give the layers of their own
+    /// (`Document::drop_layer_looks`): one undo step.
+    pub fn drop_layer_looks(&mut self, viewports: &[EntityId]) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("MVIEW", |doc| Ok(doc.drop_layer_looks(viewports)?))?;
+        Ok(summary)
     }
 
     /// Adds a layout after the others (`Document::add_layout`), one undo
@@ -713,3 +774,7 @@ fn check_model(doc: &Document) {
 #[cfg(test)]
 #[path = "history_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "viewport_layers_tests.rs"]
+mod viewport_layers_tests;

@@ -457,7 +457,7 @@ class Session:
             and not self._polygons.get(document.id)
         ):
             return
-        ids = tuple(entity_ids)
+        ids = self._with_edges(document, entity_ids)
         current_ids = set(current)
         windows = self._crossing.setdefault(document.id, {})
         polygons = self._polygons.setdefault(document.id, {})
@@ -473,13 +473,25 @@ class Session:
         added = tuple(dict.fromkeys(i for i in ids if i not in current_ids))
         self._set_selection(document.id, current + added)
 
+    @staticmethod
+    def _with_edges(document: CadDocument, entity_ids: Iterable[int]) -> tuple[int, ...]:
+        """``entity_ids``, and with a viewport clipped to an object that
+        object, or the viewport with it: they are one thing (ADR 0072 D4)."""
+        ids = tuple(entity_ids)
+        others = dict[int, int]()
+        for viewport, edge in document.clipped_viewports() if document.is_open else ():
+            others[viewport], others[edge] = edge, viewport
+        if not others:
+            return ids
+        return tuple(dict.fromkeys(each for i in ids for each in (i, others.get(i, i))))
+
     def deselect(self, document: CadDocument, entity_ids: Iterable[int]) -> None:
         """Removes entities from the selection of ``document`` (Shift+click)."""
         with self._recorded(document.id):
             self._deselect(document, entity_ids)
 
     def _deselect(self, document: CadDocument, entity_ids: Iterable[int]) -> None:
-        removed = set(entity_ids)
+        removed = set(self._with_edges(document, entity_ids))
         for i in removed:
             self._crossing.get(document.id, {}).pop(i, None)
             self._polygons.get(document.id, {}).pop(i, None)

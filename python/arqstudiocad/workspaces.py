@@ -1266,7 +1266,6 @@ CAD = Discipline(
             context=HATCHING,
         ),
         # A layout in front (ADR 0072 D4), its mockup approved with the ADR.
-        # A viewport from an object or a polygon comes with delivery 6.
         RibbonTab(
             LAYOUT_SHEET,
             lambda: tr("Layout"),
@@ -1288,6 +1287,7 @@ CAD = Discipline(
                     ("MVIEW NE", "MVIEW", "menu:viewports"),
                     large=frozenset({"MVIEW NE", "MVIEW", "menu:viewports"}),
                     dropdowns=(
+                        DropDown("MVIEW", ("MVIEW", "MVIEW P", "MVIEW O")),
                         DropDown(
                             "menu:viewports",
                             ("MVIEW F", "MVIEW 2", "MVIEW 3", "MVIEW 4"),

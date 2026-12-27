@@ -130,3 +130,47 @@ fn a_color_by_index_and_what_is_no_color() {
     assert_eq!(of([1, 0, 0, 0xC0]), None, "by layer says nothing");
     assert_eq!(color_of(XRecordValue::Double(1.0)), None);
 }
+
+#[test]
+fn what_a_viewport_gives_the_layers_is_dropped() {
+    let (mut doc, _, [walls, furniture], [own, plain]) = drawing();
+    let kind = KnownXRecordKind::LayerViewportColorOverride;
+    let red = i32::from_le_bytes([1, 0, 0, 0xC3]);
+    assert!(doc.cad_mut().set_layer_viewport_override(
+        handle(walls),
+        kind,
+        handle(plain),
+        XRecordValue::Int32(red)
+    ));
+    doc.begin_change().unwrap();
+    doc.drop_layer_looks(&[own]).unwrap();
+    let mut change = doc.commit_change().unwrap();
+    assert_eq!(change.summary().layers_modified(), [walls]);
+    let dir = tempfile::tempdir().unwrap();
+    let check = |doc: &Document| {
+        let looks = doc.layer_looks(own);
+        assert_eq!(looks.of(walls), None);
+        assert!(looks.of(furniture).unwrap().frozen, "frozen it stays");
+        let other = doc.layer_looks(plain);
+        assert_eq!(other.of(walls).unwrap().color, Some(Color::Index(1)));
+    };
+    check(&doc);
+    for name in ["capas.dwg", "capas.dxf"] {
+        let path = dir.path().join(name);
+        doc.save(&path).unwrap();
+        check(&Document::open(&path).unwrap());
+    }
+    // Nothing of it is left behind in the record.
+    let record = doc
+        .cad()
+        .xrecord(handle(walls), "ADSK_XREC_LAYER_LINEWT_OVR");
+    assert!(record.unwrap().entries.is_empty());
+    let record = doc
+        .cad()
+        .xrecord(handle(walls), "ADSK_XREC_LAYER_COLOR_OVR");
+    assert_eq!(record.unwrap().entries.len(), 4);
+    doc.undo_change(&mut change).unwrap();
+    assert!(doc.layer_looks(own).of(walls).unwrap().color.is_some());
+    // One that is no viewport drops nothing.
+    assert!(doc.drop_layer_looks(&[own, 999_999]).is_err());
+}

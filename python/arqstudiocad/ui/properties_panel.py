@@ -155,6 +155,11 @@ def selection_properties(
     is the one a block's new cost will use, as chosen before it is typed;
     ``spline_point`` the fit point or vertex of one spline shown;
     ``patterns``, those a hatch can have, each with its group."""
+    if len(entity_ids) > 1 and document.front_layout is not None:
+        # A viewport clipped to an object is one thing with it (ADR 0072 D4).
+        chosen = set(entity_ids)
+        edges = {e for viewport, e in document.clipped_viewports() if viewport in chosen}
+        entity_ids = [each for each in entity_ids if each not in edges]
     entities = document.get_entities(entity_ids)
     if not entities:
         return tr("Drawing"), drawing_properties(document)

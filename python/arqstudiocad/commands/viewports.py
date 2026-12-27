@@ -1,5 +1,6 @@
 """The viewports of a layout (ADR 0072 D4, D5): MVIEW makes them, by two
-corners, several at once, or from a view of the model taken in its tab (New);
+corners, several at once, clipped to an object or to an outline drawn then, or
+from a view of the model taken in its tab (New);
 VPSCALE gives them a scale, which locks them; VPMAX fills the drawing area
 with one, to work in the model, and VPMIN goes back to the sheet."""
 
@@ -16,8 +17,9 @@ from arqstudiocad.commands import (
     Prompt,
     ViewControl,
 )
-from arqstudiocad.commands.modify import select_objects
+from arqstudiocad.commands.draw import trace
 from arqstudiocad.commands.units import units
+from arqstudiocad.commands.viewport_layers import viewports_picked
 from arqstudiocad.commands.views import THREE, TWO
 from arqstudiocad.core import CadDocument, CadLayout
 from arqstudiocad.events import Drag
@@ -46,9 +48,11 @@ type Asking[T] = Generator[Prompt, Any, T]
 def mview(ctx: CommandContext) -> CommandScript:
     """MVIEW, AutoCAD's: a viewport by two corners; Fit, on all the printer
     reaches; two, three or four at once; New, a view of the model framed in
-    its tab and placed on the sheet at a scale; ON and OFF, which show and
-    hide what some show; and Lock. A new one shows all of the model at the
-    largest scale in use, and is locked."""
+    its tab and placed on the sheet at a scale; Object, clipped to a closed
+    one, and Polygonal, to an outline drawn then; ON and OFF, which show and
+    hide what some show; Lock; and LAyer, which gives the layers in some
+    the look they have in the drawing. A new one shows all of the model at
+    the largest scale in use, and is locked."""
     document, layout = _on_paper(ctx)
     options = [
         Option("ON", tr("ON")),
@@ -56,6 +60,9 @@ def mview(ctx: CommandContext) -> CommandScript:
         Option("F", tr("Fit")),
         Option("L", tr("Lock")),
         Option("NE", tr("NEw")),
+        Option("O", tr("Object")),
+        Option("P", tr("Polygonal")),
+        Option("LA", tr("LAyer")),
         Option("2", "2"),
         Option("3", "3"),
         Option("4", "4"),
@@ -69,6 +76,12 @@ def mview(ctx: CommandContext) -> CommandScript:
         yield from _change(ctx, document, locked=locked == "ON")
     elif answer == "NE":
         yield from _new_view(ctx, document, layout)
+    elif answer == "O":
+        yield from _from_object(ctx, document, layout)
+    elif answer == "P":
+        yield from _from_outline(ctx, document, layout)
+    elif answer == "LA":
+        yield from _drop_looks(ctx, document)
     elif answer == "F":
         yield from _make(ctx, document, layout, _whole_sheet(layout), "single")
     elif answer in ("2", "3", "4"):
@@ -150,6 +163,74 @@ def _make(
     _tell(ctx, document, made)
 
 
+def _from_object(ctx: CommandContext, document: CadDocument, layout: CadLayout) -> CommandScript:
+    """Object: clipped to a closed one of the sheet, until one that can be is
+    picked."""
+    while True:
+        picked = yield ctx.entity(tr("Select object to clip viewport"))
+        if document.can_be_edge(picked.entity_id):
+            break
+        ctx.message(
+            tr(
+                "A viewport is clipped to a closed polyline, circle, ellipse, spline or region "
+                "that is not the edge of another."
+            )
+        )
+    document.begin_group("MVIEW")
+    try:
+        made = yield from _clipped(ctx, document, layout, picked.entity_id)
+    finally:
+        document.end_group()
+    _tell(ctx, document, [made])
+
+
+def _from_outline(ctx: CommandContext, document: CadDocument, layout: CadLayout) -> CommandScript:
+    """Polygonal: clipped to an outline drawn now, as PLINE draws, which
+    Enter closes: one undo step, and nothing is left without it."""
+    document.begin_group("MVIEW")
+    done = False
+    try:
+        edge = yield from trace(ctx, document, closed=True)
+        if edge is None or not document.can_be_edge(edge):
+            raise CommandCancelledError(tr("The outline has nothing inside."))
+        made = yield from _clipped(ctx, document, layout, edge)
+        done = True
+    finally:
+        if done:
+            document.end_group()
+        else:
+            ctx.session.report(document, document.cancel_group())
+    _tell(ctx, document, [made])
+
+
+def _clipped(
+    ctx: CommandContext, document: CadDocument, layout: CadLayout, edge: int
+) -> Generator[Prompt | Background, Any, int]:
+    box = document.get_entity(edge).bounds
+    assert box is not None  # it is closed
+    room = (box.max[0] - box.min[0], box.max[1] - box.min[1])
+    yield from settle_unit(ctx, document, layout, room)
+    made, changes = document.add_clipped_viewport(edge, locked=document.model_unit is not None)
+    ctx.session.report(document, changes)
+    return made
+
+
+def _drop_looks(ctx: CommandContext, document: CadDocument) -> CommandScript:
+    """LAyer: the colors, linetypes, lineweights and transparencies that
+    viewports give the layers, dropped; those frozen in them stay so."""
+    answer = yield ctx.choose(
+        tr("Give the layers in the viewport the look they have in the drawing?"),
+        [Option("Y", tr("Yes")), Option("N", tr("No"))],
+        default="Y",
+    )
+    if answer != "Y":
+        return
+    ids = yield from viewports_picked(ctx, document)
+    if ids:
+        ctx.session.edit(document, lambda d: d.drop_layer_looks(ids))
+        ctx.message(tr("The layers look as in the drawing; those frozen stay frozen."))
+
+
 def _tell(ctx: CommandContext, document: CadDocument, made: list[int]) -> None:
     """Leaves what was made selected, its scale said."""
     ctx.session.clear_selection(document)
@@ -198,22 +279,9 @@ def _change(
     locked: bool | None = None,
 ) -> CommandScript:
     """ON, OFF and Lock, of the viewports selected."""
-    ids = yield from _viewports(ctx, document)
+    ids = yield from viewports_picked(ctx, document)
     if ids:
         ctx.session.edit(document, lambda d: d.change_viewports(ids, on=on, locked=locked))
-
-
-def _viewports(
-    ctx: CommandContext, document: CadDocument
-) -> Generator[Prompt | Background, Any, list[int]]:
-    """Viewports of the sheet, selected before or now."""
-    chosen = yield from select_objects(ctx, document)
-    front = document.front_layout
-    there = {v.id for v in document.layout_viewports(front)} if front is not None else set()
-    ids = [entity for entity in chosen if entity in there]
-    if not ids:
-        ctx.message(tr("No viewport is selected. One is selected by its edge."))
-    return ids
 
 
 # New: a view of the model, placed on the sheet
@@ -340,7 +408,7 @@ def vpscale(ctx: CommandContext) -> CommandScript:
         raise CommandCancelledError(tr("Only a layout's viewports have a scale."))
     found = chosen_viewports(ctx.session, document)
     if not found:
-        ids = yield from _viewports(ctx, document)
+        ids = yield from viewports_picked(ctx, document)
         found = [v for v in document.layout_viewports(layout.id) if v.id in ids]
     if not found:
         return

@@ -51,7 +51,7 @@ impl Document {
             moved.insert(from, Handle::new(to));
         }
         editor.associate_brought(self, &moved);
-        editor.find_associative_hatches();
+        editor.find_followers();
         Ok(editor)
     }
 

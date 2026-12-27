@@ -981,7 +981,10 @@ fn what_a_viewport_freezes_is_not_found_through_it() {
 /// A viewport `width` by 100 on the paper, showing the whole model.
 fn new_viewport(width: f64) -> arq_document::NewViewport {
     arq_document::NewViewport {
-        frame: arq_geometry::Bounds2::new(p(0.0, 0.0), p(width, 100.0)),
+        edge: arq_document::ViewportEdge::Frame(arq_geometry::Bounds2::new(
+            p(0.0, 0.0),
+            p(width, 100.0),
+        )),
         view: None,
         visual_style: "2dwireframe".to_owned(),
         locked: false,

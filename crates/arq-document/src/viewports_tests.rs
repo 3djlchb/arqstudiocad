@@ -37,7 +37,7 @@ fn drawing() -> (Document, LayoutId) {
 
 fn new(frame: Bounds2) -> NewViewport {
     NewViewport {
-        frame,
+        edge: ViewportEdge::Frame(frame),
         view: None,
         visual_style: "2dwireframe".to_owned(),
         locked: false,
@@ -445,11 +445,15 @@ fn stretching_moves_the_sides_taken() {
         frame(300.0, 300.0, 310.0, 310.0),
         ((120.0, 55.0), 240.0, 110.0),
     );
-    // All of it moves.
+    // All of it moves, with what it shows.
     stretch(
         frame(-5.0, -5.0, 300.0, 300.0),
         ((140.0, 65.0), 240.0, 110.0),
     );
+    let before = of(&doc, layout, id).view;
+    let all = frame(-5.0, -5.0, 300.0, 300.0);
+    doc.stretch_entity(id, &[all], by).unwrap();
+    assert_eq!(of(&doc, layout, id).view, before);
 }
 
 #[test]
@@ -488,25 +492,6 @@ fn its_grips_are_its_corners_and_its_middle() {
     );
     assert!(dragged(0, p(200.0, 0.0)).is_err());
     assert!(dragged(4, p(20.0, 10.0)).is_err());
-}
-
-#[test]
-fn a_clipped_viewport_keeps_its_edge() {
-    let (mut doc, _) = drawing();
-    let id = doc
-        .add_viewport(&new(frame(0.0, 0.0, 200.0, 100.0)))
-        .unwrap();
-    if let Some(EntityType::Viewport(v)) = doc.cad_mut().get_entity_mut(Handle::new(id)) {
-        v.clip_boundary_handle = Handle::new(id);
-    }
-    let framed = ViewportChange {
-        frame: Some(frame(0.0, 0.0, 10.0, 10.0)),
-        ..Default::default()
-    };
-    assert!(doc.change_viewport(id, &framed).is_err());
-    let by = Transform2::translation(Vector2::new(30.0, -10.0).unwrap());
-    assert!(doc.transform_entity(id, by).is_err());
-    assert!(doc.grips(&[id]).is_empty());
 }
 
 #[test]

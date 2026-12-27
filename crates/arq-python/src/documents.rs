@@ -1543,7 +1543,7 @@ impl CadDocument {
         let new: Vec<_> = frames
             .into_iter()
             .map(|(a, b)| arq_core::NewViewport {
-                frame: Bounds2::new(a.0, b.0),
+                edge: arq_core::ViewportEdge::Frame(Bounds2::new(a.0, b.0)),
                 view: view.map(kept_view),
                 visual_style: visual_style.to_owned(),
                 locked,
@@ -1551,6 +1551,78 @@ impl CadDocument {
             .collect();
         self.edit(|cad| cad.add_viewports(&new))
             .map(|(ids, changes)| (ids, CadChangeSet(changes)))
+    }
+
+    /// Puts on the paper of the layout in front a viewport clipped to
+    /// `edge`, a closed object drawn there: one undo step. The rest is as in
+    /// `add_viewports`. They are moved, copied and erased together from then
+    /// on. Refused for an object that is not closed or is the edge of
+    /// another (`can_be_edge`).
+    #[pyo3(signature = (edge, *, view = None, visual_style = "2dwireframe", locked = false))]
+    fn add_clipped_viewport(
+        &self,
+        edge: EntityId,
+        view: Option<PySeen>,
+        visual_style: &str,
+        locked: bool,
+    ) -> PyResult<(EntityId, CadChangeSet)> {
+        let new = arq_core::NewViewport {
+            edge: arq_core::ViewportEdge::Object(edge),
+            view: view.map(kept_view),
+            visual_style: visual_style.to_owned(),
+            locked,
+        };
+        self.edit(|cad| cad.add_viewports(std::slice::from_ref(&new)))
+            .map(|(ids, changes)| (ids[0], CadChangeSet(changes)))
+    }
+
+    /// Whether an object of the sheet in front can be the edge of a new
+    /// viewport: it is closed, and not the edge of another.
+    fn can_be_edge(&self, entity: EntityId) -> PyResult<bool> {
+        self.read(|cad| cad.document().can_be_edge(entity))
+    }
+
+    /// The viewports clipped to an object in the current space, each with
+    /// that object, its edge; none in model space.
+    fn clipped_viewports(&self) -> PyResult<Vec<(EntityId, EntityId)>> {
+        self.read(|cad| cad.document().clipped_pairs())
+    }
+
+    /// Freezes layers in viewports of the layouts (`frozen` true), thaws
+    /// them there (false), or leaves each as in a new viewport (`None`): one
+    /// undo step (VPLAYER). Elsewhere they stay as they are.
+    #[pyo3(signature = (viewports, layers, frozen))]
+    fn freeze_layers_in(
+        &self,
+        viewports: Vec<EntityId>,
+        layers: Vec<LayerId>,
+        frozen: Option<bool>,
+    ) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.freeze_layers_in(&viewports, &layers, frozen))
+    }
+
+    /// Whether layers are frozen in the viewports made from now on: one undo
+    /// step.
+    fn freeze_layers_in_new_viewports(
+        &self,
+        layers: Vec<LayerId>,
+        frozen: bool,
+    ) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.freeze_layers_in_new_viewports(&layers, frozen))
+    }
+
+    /// Makes layers frozen in every viewport of the drawing and in those to
+    /// come (VPLAYER's Newfrz): one undo step. Returns their ids.
+    fn create_frozen_layers(&self, names: Vec<String>) -> PyResult<(Vec<LayerId>, CadChangeSet)> {
+        self.edit(|cad| cad.create_frozen_layers(&names))
+            .map(|(ids, changes)| (ids, CadChangeSet(changes)))
+    }
+
+    /// Drops the colors, linetypes, lineweights and transparencies that
+    /// viewports give the layers of their own: one undo step (MVIEW's
+    /// LAyer). The layers frozen in them stay so.
+    fn drop_layer_looks(&self, viewports: Vec<EntityId>) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.drop_layer_looks(&viewports))
     }
 
     /// Changes viewports of a layout, one undo step for all; what is not

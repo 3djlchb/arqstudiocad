@@ -33,6 +33,9 @@ pub enum LinkKind {
     /// An associative hatch, which names its objects itself (ADR 0070 D6):
     /// the document finds its loops again, without an evaluator.
     Hatch,
+    /// A layout's viewport clipped to an object, its edge (ADR 0072 D4):
+    /// the document puts the box around it, without an evaluator.
+    Viewport,
 }
 
 /// One dependent and what it depends on, as the drawing's associative
@@ -49,6 +52,14 @@ pub struct Link {
     /// The entities it depends on, each once, in the order the object
     /// names them.
     pub references: Vec<Handle>,
+}
+
+impl Link {
+    /// Whether the dependent itself names what it follows, without an
+    /// associative object that says so.
+    pub(crate) fn is_its_own(&self) -> bool {
+        matches!(self.kind, LinkKind::Hatch | LinkKind::Viewport)
+    }
 }
 
 /// What an evaluator makes of a dependent.
@@ -130,12 +141,13 @@ impl Associativity {
     /// dependent and references are entities of the drawing, and that
     /// close no cycle (D5). Without an evaluator nothing is walked.
     ///
-    /// The hatches are kept as they are: they are entities, followed one by
-    /// one as they change ([`Self::derive_hatches`]).
+    /// The hatches and the viewports are kept as they are: they are
+    /// entities, followed one by one as they change
+    /// ([`Self::derive_followers`]).
     pub(crate) fn derive(&mut self, cad: &CadDocument) {
         let all = std::mem::take(&mut self.links);
         self.graph = DependencyGraph::default();
-        for link in all.into_values().filter(|l| l.kind == LinkKind::Hatch) {
+        for link in all.into_values().filter(Link::is_its_own) {
             self.follow(link);
         }
         if self.evaluators.is_empty() {
@@ -156,18 +168,20 @@ impl Associativity {
         }
     }
 
-    /// The links of `hatches` derived again from them as they are in `cad`.
-    pub(crate) fn derive_hatches(
+    /// The links of `followers`, hatches and viewports, derived again from
+    /// them as they are in `cad`.
+    pub(crate) fn derive_followers(
         &mut self,
         cad: &CadDocument,
-        hatches: impl IntoIterator<Item = Handle>,
+        followers: impl IntoIterator<Item = Handle>,
     ) {
-        for handle in hatches {
+        for handle in followers {
             if let Some(link) = self.links.get(&handle).cloned() {
                 self.forget(&link);
             }
             let link = match cad.get_entity(handle) {
                 Some(EntityType::Hatch(hatch)) => crate::hatch_follow::link_of(cad, hatch),
+                Some(EntityType::Viewport(v)) => crate::clipped::link_of(cad, v),
                 _ => None,
             };
             if let Some(link) = link {
@@ -278,29 +292,33 @@ impl Document {
         self.associativity.links.values().cloned().collect()
     }
 
-    /// Finds the hatches that follow their objects, on opening a drawing or
-    /// after filling one outside a change.
-    pub(crate) fn find_associative_hatches(&mut self) {
-        let is_one = |e: &&EntityType| matches!(e, EntityType::Hatch(h) if h.is_associative);
-        let hatches = self.cad().entities().filter(is_one);
-        let mut hatches: Vec<Handle> = hatches.map(|e| e.common().handle).collect();
+    /// Finds the hatches and the viewports that follow their objects, on
+    /// opening a drawing or after filling one outside a change.
+    pub(crate) fn find_followers(&mut self) {
+        let is_one = |e: &&EntityType| match e {
+            EntityType::Hatch(h) => h.is_associative,
+            EntityType::Viewport(v) => !v.clip_boundary_handle.is_null(),
+            _ => false,
+        };
+        let followers = self.cad().entities().filter(is_one);
+        let mut followers: Vec<Handle> = followers.map(|e| e.common().handle).collect();
         let known = self.associativity.links.values();
-        hatches.extend(
+        followers.extend(
             known
-                .filter(|link| link.kind == LinkKind::Hatch)
+                .filter(|link| link.is_its_own())
                 .map(|link| link.dependent),
         );
-        self.derive_hatch_links(hatches);
+        self.derive_followers(followers);
     }
 
-    /// The links of `hatches` derived again: after a change, undo or redo
-    /// that touched them.
-    pub(crate) fn derive_hatch_links(&mut self, hatches: Vec<Handle>) {
-        if hatches.is_empty() {
+    /// The links of `followers`, hatches and viewports, derived again:
+    /// after a change, undo or redo that touched them.
+    pub(crate) fn derive_followers(&mut self, followers: Vec<Handle>) {
+        if followers.is_empty() {
             return;
         }
         let mut associativity = std::mem::take(&mut self.associativity);
-        associativity.derive_hatches(self.cad(), hatches);
+        associativity.derive_followers(self.cad(), followers);
         self.associativity = associativity;
     }
 
@@ -374,8 +392,12 @@ impl Document {
                 self.dissociate(&link);
                 continue;
             }
-            if link.kind == LinkKind::Hatch {
-                if !self.follow_boundary(&link, &touched)? {
+            if link.is_its_own() {
+                let follows = match link.kind {
+                    LinkKind::Viewport => self.follow_edge(&link)?,
+                    _ => self.follow_boundary(&link, &touched)?,
+                };
+                if !follows {
                     self.dissociate(&link);
                 }
                 continue;
@@ -468,14 +490,16 @@ impl Document {
     }
 
     /// `link`'s dependent no longer associative (ADR 0056 D3): a hatch
-    /// without its objects, or a dimension's association removed, with the
-    /// dictionary entry; and the reactors that name it, in the change being
-    /// recorded.
+    /// without its objects, a viewport without its edge, or a dimension's
+    /// association removed, with the dictionary entry; and the reactors that
+    /// name it, in the change being recorded.
     pub(crate) fn dissociate(&mut self, link: &Link) {
         let association = link.association;
-        if link.kind == LinkKind::Hatch {
-            if let Some(EntityType::Hatch(hatch)) = self.cad_mut().get_entity_mut(association) {
-                crate::hatch_follow::unfollow(hatch);
+        if link.is_its_own() {
+            match self.cad_mut().get_entity_mut(association) {
+                Some(EntityType::Hatch(hatch)) => crate::hatch_follow::unfollow(hatch),
+                Some(EntityType::Viewport(v)) => crate::clipped::unclip(v),
+                _ => {}
             }
         } else {
             self.touch_structure();
@@ -497,7 +521,10 @@ impl Document {
             }
         }
         self.associativity.forget(link);
-        self.note_dissociated(link.dependent.value());
+        // A viewport is a rectangle from then on, which is seen.
+        if link.kind != LinkKind::Viewport {
+            self.note_dissociated(link.dependent.value());
+        }
     }
 
     /// Every entity the change being recorded has touched so far.

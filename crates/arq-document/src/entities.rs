@@ -28,6 +28,7 @@ use crate::translate::{
     write_plan,
 };
 use crate::transparency::TransparencySetting;
+use crate::viewports::Stretched;
 
 /// A lightweight polyline seen in the world's plan: its vertices there,
 /// their bulges turned the world's way, and what writes them back.
@@ -342,6 +343,26 @@ impl Document {
         Ok(())
     }
 
+    fn stretch_viewport(
+        &self,
+        id: EntityId,
+        areas: &[CrossingArea],
+        offset: arq_geometry::Vector2,
+    ) -> DocumentResult<StretchPlan> {
+        if self.window_of(id)?.clip_boundary_handle != Handle::NULL {
+            // Its edge is stretched, and it follows.
+            return Ok(StretchPlan::Unchanged);
+        }
+        if areas.is_empty() {
+            return Ok(StretchPlan::Move);
+        }
+        Ok(match self.stretched_viewport(id, areas, offset)? {
+            Stretched::Not => StretchPlan::Unchanged,
+            Stretched::Whole => StretchPlan::Move,
+            Stretched::To(frame) => StretchPlan::Viewport(frame),
+        })
+    }
+
     fn stretch_plan(
         &self,
         id: EntityId,
@@ -359,14 +380,11 @@ impl Document {
         }
         let tol = Tolerance::default();
         let inside = |point| areas.iter().any(|area| area.contains(point, tol));
+        if e.kind() == "VIEWPORT" {
+            return self.stretch_viewport(id, areas, offset);
+        }
         if areas.is_empty() {
             return Ok(StretchPlan::Move);
-        }
-        if e.kind() == "VIEWPORT" {
-            return Ok(match self.stretched_frame(id, areas, offset)? {
-                Some(frame) => StretchPlan::Viewport(frame),
-                None => StretchPlan::Unchanged,
-            });
         }
         if let Some(plan) = e.plan() {
             match plan.geometry() {

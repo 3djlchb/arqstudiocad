@@ -106,7 +106,7 @@ pub use arq_document::{
 };
 pub use arq_document::{
     Brought, LayerLook, LayerLooks, Layout, LayoutId, LayoutViewport, NewViewport, PAPERS, Page,
-    PageSetup, Paper, Sight, Space, UsualScale, ViewportChange, paper_of,
+    PageSetup, Paper, Sight, Space, UsualScale, ViewportChange, ViewportEdge, paper_of,
 };
 pub use arq_document::{Calculation, KnownBlock, table_functions};
 pub use arq_document::{

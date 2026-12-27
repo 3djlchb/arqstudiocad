@@ -16,6 +16,7 @@ use acadrust::{CadDocument, EntityType, Handle};
 use arq_geometry::{Arc, Geometry2, HatchArea, Islands, Point2, Tolerance, Trail};
 
 use crate::associativity::{Link, LinkKind};
+use crate::clipped::copied_edge;
 use crate::document::Document;
 use crate::entity::EntityId;
 use crate::error::DocumentResult;
@@ -101,8 +102,8 @@ struct Followed {
 impl Document {
     /// Copies follow copies: each hatch among `copies`, the pairs of an
     /// object and its copy, follows the copies of its objects when all of
-    /// them were copied with it. A hatch copied without them follows
-    /// nothing.
+    /// them were copied with it, and each viewport is clipped to the copy
+    /// of its edge. One copied without them follows nothing.
     pub fn associate_copies(&mut self, copies: &[(EntityId, EntityId)]) {
         let to: BTreeMap<Handle, Handle> = copies
             .iter()
@@ -111,8 +112,12 @@ impl Document {
         for (from, copy) in &to {
             let original = self.cad().get_entity(*from);
             let objects = original.and_then(|e| copied_objects(e, |h| to.get(&h).copied()));
+            let edge = original.and_then(|e| copied_edge(e, |h| to.get(&h).copied()));
             if let Some(objects) = objects {
                 self.give_objects(*copy, objects);
+            }
+            if let Some(edge) = edge {
+                self.give_edge(*copy, edge);
             }
         }
     }
@@ -123,8 +128,12 @@ impl Document {
         for (from, copy) in moved {
             let original = source.cad().get_entity(*from);
             let objects = original.and_then(|e| copied_objects(e, |h| moved.get(&h).copied()));
+            let edge = original.and_then(|e| copied_edge(e, |h| moved.get(&h).copied()));
             if let Some(objects) = objects {
                 self.give_objects(*copy, objects);
+            }
+            if let Some(edge) = edge {
+                self.give_edge(*copy, edge);
             }
         }
     }

@@ -1014,7 +1014,16 @@ class MainWindow(QMainWindow):
             self._layouts_menu.addAction(self.command_actions[name])
         self._viewports_menu = self._view_menu.addMenu("")
         self._viewports_menu.setObjectName("menu_view_viewports")
-        for name in ("MVIEW NE", "MVIEW", "MVIEW F", "MVIEW 2", "MVIEW 3", "MVIEW 4"):
+        for name in (
+            "MVIEW NE",
+            "MVIEW",
+            "MVIEW P",
+            "MVIEW O",
+            "MVIEW F",
+            "MVIEW 2",
+            "MVIEW 3",
+            "MVIEW 4",
+        ):
             self._viewports_menu.addAction(self.command_actions[name])
         self._viewports_menu.addSeparator()
         for name in ("VPSCALE", "VPMAX", "VPMIN"):
@@ -2265,12 +2274,13 @@ class MainWindow(QMainWindow):
         if not viewport.on_sheet or front is None or document.entered_viewport is not None:
             return False
         there = {each.id for each in document.layout_viewports(front)}
+        there.update(edge for _, edge in document.clipped_viewports())
         chosen = self.session.selection(document)
         if not chosen and not keyboard:
             picked = viewport.pick_at(QPointF(viewport.mapFromGlobal(at)))
             if picked in there:
                 self.session.select(document, (picked,))
-                chosen = (picked,)
+                chosen = self.session.selection(document)
         if not chosen or not there.issuperset(chosen):
             return False
         menu = QMenu(viewport)

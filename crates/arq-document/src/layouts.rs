@@ -449,15 +449,20 @@ impl Document {
             return None;
         };
         let boundary = viewport.clip_boundary_handle;
-        if boundary.is_null() {
-            return None;
-        }
-        let loops = match self.region_part(boundary.value()).ok()? {
+        (!boundary.is_null())
+            .then(|| self.area_of(boundary.value()))
+            .flatten()
+    }
+
+    /// What is inside the object `id`, its ends joined if it is open;
+    /// `None` when it has no curves.
+    pub(crate) fn area_of(&self, id: EntityId) -> Option<HatchArea> {
+        let loops = match self.region_part(id).ok()? {
             Part::Runs(runs, _) => vec![vertices(&runs)],
             // One this program makes no region of, as its curves are drawn.
             Part::Rejected | Part::Ignored => {
                 let curves: Vec<_> = self
-                    .drawing(boundary.value())?
+                    .drawing(id)?
                     .iter()
                     .filter_map(|item| item.shape.curve())
                     .collect();

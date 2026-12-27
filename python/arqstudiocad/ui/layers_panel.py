@@ -5,6 +5,9 @@ color, linetype, lineweight, transparency, object count, description and plotted
 through the session, so it is one undo step, reaches the viewport and the
 other panels by events, and a refused change (freezing the current layer…) is
 reported on the command line.
+
+While a viewport of a layout is entered or selected, a column more says which
+layers are frozen in it, and freezes them there alone (ADR 0072 D8).
 """
 
 from collections.abc import Callable
@@ -30,6 +33,7 @@ from PySide6.QtWidgets import (
 from arqstudiocad.core import CadChangeSet, CadColor, CadDocument, CadError, CadLayerInfo
 from arqstudiocad.events import CommandMessage, DocumentChanged, Event
 from arqstudiocad.i18n import tr
+from arqstudiocad.layout_viewports import chosen_viewports
 from arqstudiocad.paths import icons_dir
 from arqstudiocad.session import Session
 from arqstudiocad.ui.color_picker import (
@@ -55,6 +59,7 @@ from arqstudiocad.ui.popup import popup
     NAME,
     ON,
     FROZEN,
+    FROZEN_HERE,
     LOCKED,
     PLOT,
     COLOR,
@@ -63,7 +68,7 @@ from arqstudiocad.ui.popup import popup
     TRANSPARENCY,
     OBJECTS,
     DESCRIPTION,
-) = range(12)
+) = COLUMNS = range(13)
 LAYER_ID = Qt.ItemDataRole.UserRole
 
 #: A layer's lineweights to choose from, as AutoCAD lists them.
@@ -144,6 +149,9 @@ class LayersPanel(QDockWidget):
         self.setObjectName("layers_panel")
         self._session = session
         self._filling = False
+        #: The viewports whose layers are seen, and those frozen in them all.
+        self._viewports: list[int] = []
+        self._frozen_here: frozenset[int] = frozenset()
         self._linetype_patterns: dict[
             str,
             tuple[
@@ -166,7 +174,7 @@ class LayersPanel(QDockWidget):
             buttons.addWidget(button)
         buttons.addStretch(1)
 
-        self.table = QTableWidget(0, 12)
+        self.table = QTableWidget(0, len(COLUMNS))
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table.verticalHeader().hide()
@@ -185,6 +193,8 @@ class LayersPanel(QDockWidget):
 
         events.active_document_changed.connect(self.refresh)
         events.document_changed.connect(self._on_document_changed)
+        events.selection_changed.connect(self._show_viewports)
+        events.viewports_changed.connect(self._show_viewports)
         self.retranslate()
 
     def restyle(self) -> None:
@@ -207,6 +217,7 @@ class LayersPanel(QDockWidget):
                 tr("Name"),
                 tr("On"),
                 tr("Frozen"),
+                tr("Frozen in Viewport"),
                 tr("Locked"),
                 tr("Plot"),
                 tr("Color"),
@@ -229,6 +240,7 @@ class LayersPanel(QDockWidget):
             name.casefold(): (tuple(pattern), tuple(complex))
             for name, _description, pattern, complex in details
         }
+        self._read_viewports()
         self._filling = True
         try:
             self.table.setRowCount(len(layers))
@@ -239,6 +251,38 @@ class LayersPanel(QDockWidget):
         self._body.setEnabled(document is not None)
         dress(self.table)
         fit_columns_to_content(self.table)
+
+    def _read_viewports(self) -> bool:
+        """The viewports entered or selected, and what is frozen in them;
+        whether that changed."""
+        document = self._session.active
+        open_one = document if document is not None and document.is_open else None
+        viewports = [] if open_one is None else chosen_viewports(self._session, open_one)
+        ids = [viewport.id for viewport in viewports]
+        each = [frozenset(viewport.frozen_layers) for viewport in viewports]
+        frozen = frozenset.intersection(*each) if each else frozenset[int]()
+        self.table.setColumnHidden(FROZEN_HERE, not ids)
+        if (ids, frozen) == (self._viewports, self._frozen_here):
+            return False
+        self._viewports, self._frozen_here = ids, frozen
+        return True
+
+    def _show_viewports(self, _event: Event) -> None:
+        if not self._read_viewports():
+            return
+        self._filling = True
+        try:
+            for row in range(self.table.rowCount()):
+                item = self.table.item(row, FROZEN_HERE)
+                if item is not None:
+                    item.setIcon(self._here_icon(int(item.data(LAYER_ID))))
+        finally:
+            self._filling = False
+        fit_columns_to_content(self.table)
+
+    def _here_icon(self, layer_id: int) -> QIcon:
+        frozen = layer_id in self._frozen_here
+        return layer_state_icon("viewport-sun-on.svg" if frozen else "viewport-sun-off.svg")
 
     def _fill_row(self, row: int, layer: CadLayerInfo, current: bool) -> None:
         def cell(text: str = "", editable: bool = False) -> QTableWidgetItem:
@@ -266,6 +310,9 @@ class LayersPanel(QDockWidget):
         frozen_item = cell()
         frozen_item.setIcon(layer_state_icon("sun-on.svg" if layer.is_frozen else "sun-off.svg"))
         self.table.setItem(row, FROZEN, frozen_item)
+        here_item = cell()
+        here_item.setIcon(self._here_icon(layer.id))
+        self.table.setItem(row, FROZEN_HERE, here_item)
         locked_item = cell()
         locked_item.setIcon(_lock_state_icon(layer.is_locked))
         self.table.setItem(row, LOCKED, locked_item)
@@ -407,6 +454,10 @@ class LayersPanel(QDockWidget):
             if document is not None:
                 frozen = document.get_layer(layer_id).is_frozen
                 self._edit(lambda d: d.set_layer_frozen(layer_id, not frozen))
+            return
+        if column == FROZEN_HERE:
+            viewports, there = self._viewports, layer_id in self._frozen_here
+            self._edit(lambda d: d.freeze_layers_in(viewports, [layer_id], not there))
             return
         if column == LOCKED:
             document = self._session.active

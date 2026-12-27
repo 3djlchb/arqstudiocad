@@ -7,16 +7,42 @@ use std::collections::BTreeMap;
 
 use acadrust::Handle;
 use acadrust::entities::{EntityType, Viewport};
-use acadrust::objects::{KnownXRecordKind, XRecordValue};
+use acadrust::objects::{KnownXRecordKind, XRecordEntry, XRecordValue};
 use acadrust::types::{Color as CodecColor, LineWeight, Transparency as CodecTransparency};
 
+use crate::change::LayerNote;
 use crate::document::Document;
 use crate::entity::{Color, EntityId};
+use crate::error::{DocumentError, DocumentResult};
 use crate::layers::{Layer, LayerId};
 use crate::layouts::Space;
 use crate::lineweights::{Lineweight, LineweightSetting};
 use crate::translate::{color_from_codec, handle};
 use crate::transparency::Transparency;
+
+/// Where a layer keeps what each viewport gives it, and by which code.
+const LOOKS: [(KnownXRecordKind, &str, i32); 4] = [
+    (
+        KnownXRecordKind::LayerViewportColorOverride,
+        "ADSK_XREC_LAYER_COLOR_OVR",
+        420,
+    ),
+    (
+        KnownXRecordKind::LayerViewportLinetypeOverride,
+        "ADSK_XREC_LAYER_LINETYPE_OVR",
+        343,
+    ),
+    (
+        KnownXRecordKind::LayerViewportLineweightOverride,
+        "ADSK_XREC_LAYER_LINEWT_OVR",
+        91,
+    ),
+    (
+        KnownXRecordKind::LayerViewportAlphaOverride,
+        "ADSK_XREC_LAYER_ALPHA_OVR",
+        440,
+    ),
+];
 
 /// How one layer looks where it looks otherwise than the layer table says.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -129,6 +155,63 @@ impl Document {
         LayerLooks(looks)
     }
 
+    /// Freezes `layers` in `viewports` of the layouts, or thaws them there;
+    /// with `None`, each is as in a new viewport. Elsewhere they stay as
+    /// they are, and one frozen in the whole drawing stays frozen.
+    pub fn freeze_layers_in(
+        &mut self,
+        viewports: &[EntityId],
+        layers: &[LayerId],
+        frozen: Option<bool>,
+    ) -> DocumentResult<()> {
+        let mut wanted = Vec::with_capacity(layers.len());
+        for id in layers {
+            let layer = self
+                .layer_uncounted(*id)
+                .ok_or(DocumentError::LayerIdNotFound(*id))?;
+            let frozen = frozen.unwrap_or(layer.is_frozen_in_new_viewports());
+            wanted.push((handle(*id), frozen));
+        }
+        for id in viewports {
+            let mut changed = self.window_of(*id)?.clone();
+            for (layer, frozen) in &wanted {
+                if !frozen {
+                    changed.frozen_layers.retain(|l| l != layer);
+                } else if !changed.frozen_layers.contains(layer) {
+                    changed.frozen_layers.push(*layer);
+                }
+            }
+            self.put_viewport(*id, changed);
+        }
+        Ok(())
+    }
+
+    /// The layers have in `viewports` the color, linetype, lineweight and
+    /// transparency they have in the drawing: what each gave them of its
+    /// own is dropped. Those frozen in it stay so.
+    pub fn drop_layer_looks(&mut self, viewports: &[EntityId]) -> DocumentResult<()> {
+        for id in viewports {
+            self.window_of(*id)?;
+        }
+        let gone: Vec<Handle> = viewports.iter().map(|id| handle(*id)).collect();
+        let layers: Vec<Handle> = self.cad().layers.iter().map(|l| l.handle).collect();
+        for layer in layers {
+            for (kind, key, code) in LOOKS {
+                let given = self.cad().layer_viewport_overrides(layer, kind);
+                if !given.iter().any(|(viewport, _)| gone.contains(viewport)) {
+                    continue;
+                }
+                self.touch_structure();
+                self.note_layer(layer.value(), LayerNote::Modified);
+                if let Some(record) = self.cad_mut().xrecord_mut(layer, key) {
+                    drop_given(&mut record.entries, &gone, code);
+                    record.synchronize_object_references();
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// What `layer` is given of `kind` in the viewport `here`.
     fn look_given(
         &self,
@@ -153,6 +236,38 @@ impl Document {
             .find(|l| l.handle == *found)
             .map(|l| l.name.clone())
     }
+}
+
+/// Takes from a layer's record what it gives in the viewports `gone`: the
+/// viewport and the value of `code` after it, and the section they were in,
+/// if nothing is left there.
+fn drop_given(entries: &mut Vec<XRecordEntry>, gone: &[Handle], code: i32) {
+    let is_gone =
+        |e: &XRecordEntry| e.code == 335 && e.value.as_handle().is_some_and(|h| gone.contains(&h));
+    let mut kept: Vec<XRecordEntry> = Vec::with_capacity(entries.len());
+    let mut all = std::mem::take(entries).into_iter().peekable();
+    while let Some(entry) = all.next() {
+        if is_gone(&entry) {
+            all.next_if(|next| next.code == code);
+            continue;
+        }
+        let closes = is_mark(&entry, |text| text.ends_with('}'));
+        if closes
+            && kept
+                .last()
+                .is_some_and(|e| is_mark(e, |t| t.starts_with('{')))
+        {
+            kept.pop();
+            continue;
+        }
+        kept.push(entry);
+    }
+    *entries = kept;
+}
+
+/// Whether `entry` opens or closes a section, as `says`.
+fn is_mark(entry: &XRecordEntry, says: impl Fn(&str) -> bool) -> bool {
+    entry.code == 102 && matches!(&entry.value, XRecordValue::String(text) if says(text))
 }
 
 /// A color as DWG packs it in 32 bits: what gives it in the top byte, an

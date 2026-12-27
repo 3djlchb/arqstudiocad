@@ -28,11 +28,14 @@ def _common(viewports: Sequence[CadLayoutViewport], of: Callable[[CadLayoutViewp
 
 
 def viewports_of(document: CadDocument, ids: Sequence[int]) -> list[CadLayoutViewport] | None:
-    """Those of the sheet in front; None when one is no viewport of it."""
+    """Those of the sheet in front; None when one is no viewport of it. The
+    object a viewport is clipped to goes with it, and is not said."""
     front = document.front_layout
     if front is None:
         return None
     found = {viewport.id: viewport for viewport in document.layout_viewports(front)}
+    edges = {found[each].boundary for each in ids if each in found}
+    ids = [each for each in ids if each not in edges]
     return [found[each] for each in ids] if all(each in found for each in ids) else None
 
 
@@ -115,6 +118,8 @@ def viewport_sections(
     }
     # One clipped to an object has that object's size.
     free = all(viewport.boundary is None for viewport in viewports)
+    clipped = _common(viewports, lambda viewport: viewport.boundary is not None)
+    said = {True: tr("Yes"), False: tr("No")}.get(clipped, tr("*Varies*"))
 
     def side(name: str) -> str:
         value = sides[name]
@@ -136,13 +141,14 @@ def viewport_sections(
                 _yes_no("on", tr("Show content"), _common(viewports, lambda v: v.on)),
                 _listed("view", tr("View from"), direction, views),
                 _listed("style", tr("Visual style"), style, styles),
+                (tr("Clipped"), said),
             ],
         ),
         Section(
             "geometry",
             tr("Geometry"),
             [
-                Property(f"viewport.{name}", label, side(name), editable=free)
+                Property(f"viewport.{name}", label, side(name), editable=free or name in ("x", "y"))
                 for name, label in labels.items()
             ],
         ),

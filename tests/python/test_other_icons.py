@@ -82,6 +82,8 @@ OTHER_COMMANDS = {
     "PAGESETUP": "icons_layouts",
     "MVIEW": "icons_layouts",
     "MVIEW NE": "icons_layouts",
+    "MVIEW P": "icons_layouts",
+    "MVIEW O": "icons_layouts",
     "MVIEW F": "icons_layouts",
     "MVIEW 2": "icons_layouts",
     "MVIEW 3": "icons_layouts",
