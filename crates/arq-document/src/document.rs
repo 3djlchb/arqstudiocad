@@ -90,6 +90,7 @@ impl Document {
         crate::table_style_map::take_maps(&mut cad);
         crate::table_styles::take_current(&mut cad);
         crate::table_beside::take_back(&mut cad);
+        crate::gradient_beside::take_back(&mut cad);
         let mut doc = Self {
             cad: Box::new(cad),
             model: crate::model::OwnModel::default(),
@@ -228,6 +229,9 @@ impl Document {
     /// an R12 drawing as R13, the oldest version whose structure matches what
     /// it emits.)
     ///
+    /// Before 2004, a gradient is written as a solid, with what it was
+    /// beside it ([`gradients_saved_solid`](Self::gradients_saved_solid)).
+    ///
     /// Its AppInfo section names this program, once the application has
     /// named it ([`set_writer`](crate::set_writer)), whoever made the
     /// drawing: the file is saved by us (ADR 0045).
@@ -243,13 +247,17 @@ impl Document {
         // Named ours when made or read: written as it is, no copy.
         let named = writer.is_none() || self.cad.app_info == writer;
         let front = self.with_front();
-        if !old && named && thumbnail.is_none() && front.is_none() {
+        let gradients = self.gradients_saved_solid() > 0;
+        if !old && named && thumbnail.is_none() && front.is_none() && !gradients {
             return Ok(DwgWriter::write_to_vec(&self.cad)?);
         }
         // A cheap copy: entities are shared `Arc`s (see `snapshot`).
         let mut saved = front.unwrap_or_else(|| CadDocument::clone(&self.cad));
         if old {
             saved.version = DxfVersion::AC1032;
+        }
+        if gradients {
+            crate::gradient_beside::put_beside(&mut saved);
         }
         if writer.is_some() {
             saved.app_info = writer;

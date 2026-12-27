@@ -80,7 +80,7 @@ gradient of a single color.
 - ProgeCAD leaves a corner without color in a hemispherical one turned 30° in a
   long rectangle.
 
-## Older versions: gradients are lost in DWG 2000 and R14
+## Older versions: gradients in DWG 2000 and R14
 
 The same 45 hatches, 38 of them gradients, saved in each version and read again
 here; those of DWG 2000, DXF 2000 and DWG 2004 also opened in ProgeCAD, with 0
@@ -90,15 +90,20 @@ errors in `AUDIT`.
 |---|---|---|
 | DWG and DXF 2004, 2007, 2010, 2013, 2018 | All the same | 2004 and 2018: the same picture |
 | DXF 2000 and R14 | Gradients kept | 2000: gradients shown |
-| **DWG 2000 and R14** | **Every gradient is a solid ByLayer** | 2000: solid, white |
+| DWG 2000 and R14 | At first, every gradient was a solid ByLayer; **corrected** | 2000: solids of their first color |
 
-- **A defect, not corrected yet.** A DWG has a place for gradients from 2004 on.
-  Saved before that, both colors, the figure and the angle are lost, and nothing
-  says so: the check of what was saved (`crates/arq-document/src/verify.rs`) does
-  not look at them. It happens only to a drawing opened from such a file, or
-  begun from one, since a drawing is saved in its own version.
-- AutoCAD leaves data beside such a hatch to have its gradient back, and the
-  codec reads it, but does not write it. No sample at hand has any.
+- **A defect, corrected.** A DWG has a place for gradients from 2004 on. Saved
+  before that, both colors, the figure and the angle were lost, and nothing said
+  so. It happened only to a drawing opened from such a file, since a drawing is
+  saved in its own version. Now each is written as a solid of its first color,
+  with a record of what it was beside it
+  (`crates/arq-document/src/gradient_beside.rs`), and saving says that other
+  programs show solids.
+- **Checked again,** DWG 2000 and R14: `AUDIT` with 0 errors, solids of the first
+  color in ProgeCAD, and from the DWG 2007 it saves, the 38 gradients read here as
+  they were. One given another color there stays a solid of that color.
+- AutoCAD leaves data of its own beside such a hatch to have its gradient back.
+  The codec reads it, and it is not written: no sample at hand has any to go by.
 - **As designed:** before 2004 there is no transparency, and a true color goes as
   the nearest of the 255. Background colors, kept in the extended data, stay as
   they are.

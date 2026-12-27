@@ -38,8 +38,10 @@ from arqstudiocad.core import (
     CadBlockData,
     CadBlockTable,
     CadChangeSet,
+    CadColor,
     CadDocument,
     CadError,
+    CadHatchLook,
     CadUnits,
     LossyConversionError,
     SaveNotVerifiedError,
@@ -788,6 +790,33 @@ def run_write(h: Harness, document: Lossy, path: Path) -> None:
                 step = script.send(h.answers.pop(0))
         except StopIteration:
             return
+
+
+@pytest.mark.parametrize(
+    ("version", "name", "told"),
+    [("AC1015", "a.dwg", True), ("AC1015", "a.dxf", False), ("AC1018", "a.dwg", False)],
+)
+def test_a_save_says_what_an_old_dwg_does_to_gradients(
+    tmp_path: Path, version: str, name: str, told: bool
+) -> None:
+    h = harness()
+    empty = tmp_path / "empty.dxf"
+    codes = ["0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", version, "0", "ENDSEC", "0"]
+    empty.write_text("\n".join([*codes, "EOF", ""]), "ascii")
+    document = h.session.open_document(empty)
+    circle = document.add_circle((0, 0), 5.0)[0]
+    areas, _ = document.hatch_areas_of([circle], "normal", True, 0.0)
+    red, blue = CadColor.from_index(1), CadColor.from_index(5)
+    (hatch,), _ = document.add_hatches(areas, CadHatchLook(gradient=("LINEAR", red, blue, True)))
+    h.messages().clear()
+
+    run_write(h, cast(Lossy, document), tmp_path / name)
+
+    warned = [m for m in h.messages() if "other programs will show them as solid" in m]
+    assert len(warned) == told
+    again = CadApplication().open_document(tmp_path / name)
+    look = again.hatch_look(hatch)
+    assert look is not None and look.gradient == ("LINEAR", red, blue, True)
 
 
 def test_a_save_that_would_lose_data_asks_first(tmp_path: Path) -> None:
