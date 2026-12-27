@@ -495,8 +495,14 @@ the same help. System variables keep their English names, as in AutoCAD
      the second's (`kXline1Start`, `kXline1End`, `kXline2Start`,
      `kXline2End`); by three points the first and second points, then
      the vertex (`kXline1Point`, `kXline2Point`, `kVertexPoint`); an arc
-     by its ends and its center, a circle by its center and the second
-     point's snap, three points by their snaps. LibreDWG's
+     by its ends and its center, a circle by its center and the points
+     on it, three points by their snaps. The point a circle is picked at
+     is put on it, and the second is tied to it when it is on it, each by
+     its angle (nearest, snap 10), as ProgeCAD's own (maintainer,
+     2026-12-27): they move with the circle and slide out or in with its
+     radius. A second point off the circle is free, or follows what its
+     snap names, on the circle or not. Turned or mirrored together, both
+     keep their points. LibreDWG's
      `example_2000.dwg`, saved by AutoCAD, holds one between two
      segments of a polyline written in that order, and it now follows
      the polyline; the same drawing's arc length dimension writes its

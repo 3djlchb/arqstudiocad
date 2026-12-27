@@ -255,6 +255,8 @@ def _arc_or_circle(
 
 
 type Anchor = tuple[str, int | None] | None
+#: The object snaps a dimension follows (ADR 0059 D4).
+FOLLOWED_SNAPS = ("END", "MID", "CEN", "INT", "APP")
 
 
 def dimangular(ctx: CommandContext) -> CommandScript:
@@ -323,8 +325,13 @@ def _angle_measured(
         if isinstance(geometry, CadCircle):
             second = yield ctx.point(tr("Specify second angle endpoint"), base=geometry.center)
             assert isinstance(second, tuple)
-            points = (geometry.center, picked.point, second)
-            return AngularShape(points), [("CEN", entity), None, _snapped(ctx)]
+            points = (geometry.center, _on_circle(geometry, picked.point), second)
+            # The second point follows what it was picked by, or the circle
+            # when it is on it; elsewhere it is free (ProgeCAD's way).
+            at = _snapped(ctx)
+            if at is None or at[0] not in FOLLOWED_SNAPS:
+                at = ("NEA", entity)
+            return AngularShape(points), [("CEN", entity), ("NEA", entity), at]
         if isinstance(geometry, CadLine):
             other = yield from _second_line(ctx, document, entity)
             line = document.get_entity(other).geometry
@@ -333,6 +340,15 @@ def _angle_measured(
             shape = AngularShape((geometry.start, geometry.end, line.start, line.end), lines=True)
             return shape, ends
         ctx.message(tr("Select an arc, a circle or a line."))
+
+
+def _on_circle(circle: CadCircle, point: Point) -> Point:
+    """The point of ``circle`` nearest ``point``, which was picked by it."""
+    (x, y), away = circle.center, math.dist(circle.center, point)
+    if away == 0.0:
+        return point
+    scale = circle.radius / away
+    return (x + (point[0] - x) * scale, y + (point[1] - y) * scale)
 
 
 def _second_line(
