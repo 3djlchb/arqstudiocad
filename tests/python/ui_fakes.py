@@ -190,6 +190,10 @@ class QuietUi:
         self.asked.append(f"export {suggested}")
         return self.export_path
 
+    def choose_table_export_path(self, suggested: str) -> Path | None:
+        self.asked.append(f"export table {suggested}")
+        return self.export_path
+
     def choose_mass_report_path(self, suggested: str) -> Path | None:
         self.asked.append(f"mass report {suggested}")
         return self.mass_report_path
@@ -254,7 +258,10 @@ class QuietUi:
         return action, replace(state, **changes)
 
     def insert_table(
-        self, document: CadDocument, state: TableDialogState
+        self,
+        document: CadDocument,
+        state: TableDialogState,
+        report: Callable[[CadChangeSet], object],
     ) -> TableDialogState | None:
         self.table_shown.append(state)
         answer = self.table_dialog.pop(0) if self.table_dialog else None
@@ -345,6 +352,11 @@ class QuietUi:
         return True if self.panel_for is None else self.panel_for(name)
 
     def show_linetype_manager(
+        self, document: CadDocument, report: Callable[[CadChangeSet], object]
+    ) -> bool:
+        return True
+
+    def show_table_styles(
         self, document: CadDocument, report: Callable[[CadChangeSet], object]
     ) -> bool:
         return True

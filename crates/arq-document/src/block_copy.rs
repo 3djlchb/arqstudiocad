@@ -263,21 +263,13 @@ impl Document {
         // pointed at nothing that came along, and are dropped.
         let follow = |h: &Handle| moved.get(h).copied();
         for &h in &copies {
-            match self.cad_mut().get_entity_mut(h) {
-                Some(EntityType::Hatch(hatch)) => {
-                    for path in &mut hatch.paths {
-                        path.boundary_handles =
-                            path.boundary_handles.iter().filter_map(follow).collect();
-                    }
+            if let Some(EntityType::Insert(insert)) = self.cad_mut().get_entity_mut(h) {
+                for a in &mut insert.attributes {
+                    a.attdef_handle = follow(&a.attdef_handle).unwrap_or(Handle::NULL);
                 }
-                Some(EntityType::Insert(insert)) => {
-                    for a in &mut insert.attributes {
-                        a.attdef_handle = follow(&a.attdef_handle).unwrap_or(Handle::NULL);
-                    }
-                }
-                _ => {}
             }
         }
+        self.associate_brought(source, &moved);
         // A dynamic block's parameters, grips and actions.
         for (step, &owner) in steps.iter().zip(&owners) {
             let record = source

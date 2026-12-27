@@ -69,7 +69,12 @@ from arqstudiocad.commands.blocks import edit_clicked
 from arqstudiocad.commands.budget import block_data_named
 from arqstudiocad.commands.builtin import DEFAULT_SAVE_EXTENSION, builtin_registry, open_command
 from arqstudiocad.commands.grips import grip_edit, shown_grips
-from arqstudiocad.commands.tables import block_in_cell, block_of_row, block_table_of
+from arqstudiocad.commands.tables import (
+    block_in_cell,
+    block_of_row,
+    block_table_of,
+    export_of,
+)
 from arqstudiocad.core import (
     CadChangeSet,
     CadDocument,
@@ -756,6 +761,7 @@ class MainWindow(QMainWindow):
         self.table_tools = TableTools(self, self._settings)
         self.properties_panel.follow_cells(self.table_tools)
         self.table_tools.configure.connect(lambda table: self.runner.start(block_table_of(table)))
+        self.table_tools.export.connect(lambda table: self.runner.start(export_of(table)))
         self.table_tools.choose_block.connect(self._choose_cell_block)
         self.table_tools.order_groups.connect(self.show_group_order)
         self.formula_bar = FormulaBar(self.table_tools)
@@ -1087,7 +1093,15 @@ class MainWindow(QMainWindow):
             self._insert_menu.addAction(self.command_actions[name])
         # AutoCAD's classic Format menu, after Insert (ADR 0053 D6).
         self._format_menu = menu_bar.addMenu("")
-        for name in ("LAYER", "LINETYPE", "STYLE", "DIMSTYLE", "HATCHPATTERNS", "RENAME"):
+        for name in (
+            "LAYER",
+            "LINETYPE",
+            "STYLE",
+            "DIMSTYLE",
+            "TABLESTYLE",
+            "HATCHPATTERNS",
+            "RENAME",
+        ):
             self._format_menu.addAction(self.command_actions[name])
             if name == "LAYER":
                 self._layer_tools_menu = self._format_menu.addMenu("")

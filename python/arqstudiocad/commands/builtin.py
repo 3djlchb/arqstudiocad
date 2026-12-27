@@ -412,6 +412,21 @@ def dimension_styles(ctx: CommandContext) -> CommandScript:
     yield
 
 
+def table_styles(ctx: CommandContext) -> CommandScript:
+    """TABLESTYLE: the Table Style Manager for the active drawing (ADR 0069
+    D6), which the Tables group's gear and Insert Table's open too; each
+    change is an undo step."""
+    document = ctx.document()
+
+    def report(changes: CadChangeSet) -> object:
+        return ctx.session.report(document, changes)
+
+    if ctx.ui is None or not ctx.ui.show_table_styles(document, report):
+        raise CommandCancelledError(tr("The Table Style Manager is not available here."))
+    return
+    yield
+
+
 def text_styles(ctx: CommandContext) -> CommandScript:
     """STYLE: the Text Styles dialog for the active drawing (ADR 0061 D4),
     which the Text group's gear opens too; each change is an undo step."""
@@ -563,6 +578,7 @@ BUILTIN_COMMANDS = (
     Command("LINETYPE", linetype, ("LT",)),
     Command("STYLE", text_styles, ("ST", "DDSTYLE")),
     Command("DIMSTYLE", dimension_styles, ("D", "DST", "DDIM", "DIMSTY")),
+    Command("TABLESTYLE", table_styles, ("TS",)),
     Command("BLOCKSPALETTE", blocks_palette),
     Command("PROPERTIES", properties, ("PR",)),
     Command("OPTIONS", options, ("OP",)),

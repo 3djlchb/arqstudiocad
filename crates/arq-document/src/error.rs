@@ -116,6 +116,13 @@ pub enum DocumentError {
     ProtectedTextStyle(String),
     /// No table style has this name (names ignore case).
     TableStyleNotFound(String),
+    /// A table style with this name already exists (names ignore case).
+    TableStyleExists(String),
+    /// Standard cannot be renamed or deleted; the current table style cannot
+    /// be deleted.
+    ProtectedTableStyle(String),
+    /// A table is in the table style, so it cannot be deleted.
+    TableStyleInUse(String),
     /// A text, attribute or dimension style uses the text style, so it
     /// cannot be deleted.
     TextStyleInUse(String),
@@ -257,6 +264,15 @@ impl fmt::Display for DocumentError {
             Self::InvalidViewName(name) => write!(f, "{name:?} is not a valid view name"),
             Self::TextStyleNotFound(name) => write!(f, "no text style named {name:?}"),
             Self::TableStyleNotFound(name) => write!(f, "no table style named {name:?}"),
+            Self::TableStyleExists(name) => {
+                write!(f, "a table style named {name:?} already exists")
+            }
+            Self::ProtectedTableStyle(name) => {
+                write!(f, "table style {name:?} cannot be changed that way")
+            }
+            Self::TableStyleInUse(name) => {
+                write!(f, "table style {name:?} is in use and cannot be deleted")
+            }
             Self::TextStyleExists(name) => {
                 write!(f, "a text style named {name:?} already exists")
             }

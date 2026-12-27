@@ -83,6 +83,8 @@ impl Document {
         // `layers_without_handles_get_stable_ids`.
         cad.assign_table_entry_handles();
         crate::tables::mend_label_rows(&mut cad);
+        crate::table_style_map::take_maps(&mut cad);
+        crate::table_styles::take_current(&mut cad);
         let mut doc = Self {
             cad: Box::new(cad),
             model: crate::model::OwnModel::default(),
@@ -112,12 +114,14 @@ impl Document {
         doc.rebuild_model();
         doc.find_block_tables();
         doc.find_block_formulas();
+        doc.dress_read_tables();
         // Associative dimensions follow their objects (ADR 0059 D4); the
         // links are derived as it is set.
         doc.set_evaluator(
             crate::associativity::LinkKind::Dimension,
             std::sync::Arc::new(crate::dimension_assoc::DimensionFollows),
         );
+        doc.find_associative_hatches();
         doc
     }
 

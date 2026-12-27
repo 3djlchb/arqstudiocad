@@ -259,6 +259,9 @@ def _rows(
             [Choice(says[each], each) for each in STYLES],
         )
     )
+    follows = common(lambda look: look.associative)
+    answer = tr("*Varies*") if follows == VARIES else tr("Yes") if follows else tr("No")
+    rows.append((tr("Follows boundary"), answer))
     return rows
 
 

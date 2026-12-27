@@ -417,9 +417,13 @@ impl Document {
             record.explodable = definition.explodable;
             record.handle()
         };
+        let mut copies = Vec::with_capacity(chosen.len());
         for &id in &chosen {
-            self.clone_entity(id, owner)?;
-            if objects != BlockObjects::Retain {
+            copies.push((id, self.clone_entity(id, owner)?));
+        }
+        self.associate_copies(&copies);
+        if objects != BlockObjects::Retain {
+            for &id in &chosen {
                 self.delete_entity(id)?;
             }
         }
@@ -570,7 +574,12 @@ impl Document {
             .get_entity(handle(id))
             .ok_or(DocumentError::EntityNotFound(id))?
             .clone();
-        self.add_copy(copy, owner)
+        let table = matches!(copy, EntityType::Table(_));
+        let copy = self.add_copy(copy, owner)?;
+        if table {
+            self.copy_table_records(None, handle(id), handle(copy));
+        }
+        Ok(copy)
     }
 
     /// Adds `copy`, an entity of this drawing or another, to the block
@@ -596,6 +605,8 @@ impl Document {
             EntityType::Region(r) => r.history_handle = None,
             EntityType::Surface(s) => s.history_handle = None,
             EntityType::Body(b) => b.history_handle = None,
+            // Its objects are not copied with it, for all that is known here.
+            EntityType::Hatch(h) => crate::hatch_follow::unfollow(h),
             _ => {}
         }
         if let EntityType::Insert(insert) = &mut copy {

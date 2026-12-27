@@ -121,6 +121,7 @@ fn add(doc: &mut Document, config: BlockTable) -> EntityId {
         insertion: p(0.0, 0.0),
         style: None,
         config,
+        look: Default::default(),
     })
     .unwrap()
 }
@@ -839,6 +840,7 @@ fn a_sample_shows_the_texts_and_the_blocks_and_changes_nothing() {
         insertion: p(5.0, 5.0),
         style: None,
         config: budget(),
+        look: Default::default(),
     };
     let sample = doc.block_table_sample(&spec).unwrap();
     assert!(doc.block_tables.is_empty());
@@ -859,6 +861,7 @@ fn a_sample_says_where_its_columns_and_rows_are_and_what_each_is() {
         insertion: p(5.0, 5.0),
         style: None,
         config: budget(),
+        look: Default::default(),
     };
     let sample = doc.block_table_sample(&spec).unwrap();
     let mut right = 0.0;
@@ -1375,4 +1378,175 @@ fn its_total_is_put_in_and_taken_out_by_its_configuration() {
     doc.set_block_table(id, &config).unwrap();
     let error = doc.edit_table(id, &label()).unwrap_err().to_string();
     assert!(error.contains("no numbers"), "{error}");
+}
+
+#[test]
+fn a_change_of_its_table_style_is_seen_and_kept() {
+    let mut doc = drawing();
+    let id = add(&mut doc, budget());
+    let (said, high) = (says(&doc, id), row_heights(&doc, id));
+    let mut wanted = doc.table_style_settings("Standard").unwrap();
+    wanted.cells[2].height *= 2.0;
+    wanted.cells[2].turn = 0.0;
+    doc.change_table_style("Standard", &wanted).unwrap();
+    assert_eq!(says(&doc, id), said);
+    let now = row_heights(&doc, id);
+    assert_eq!(now[..2], high[..2]);
+    assert!(now[2..].iter().zip(&high[2..]).all(|(now, was)| now > was));
+    // The rows of new blocks are as those there are.
+    change(&mut doc, |doc| {
+        block(doc, "Chair", (40.0, 40.0), BlockData::default());
+        place(doc, "Chair", 1);
+    });
+    assert_eq!(row_heights(&doc, id).len(), now.len() + 1);
+    let height = |row| doc.table_cell(id, row, 1).unwrap().height;
+    let last = now.len() - 1;
+    assert_eq!((height(2), height(last)), (9.0, 9.0));
+}
+
+fn row_heights(doc: &Document, id: EntityId) -> Vec<f64> {
+    let table = doc.table_of_cells(id).unwrap();
+    table.rows.iter().map(|row| row.height).collect()
+}
+
+#[test]
+fn for_a_spreadsheet_a_picture_is_an_empty_cell() {
+    let mut doc = drawing();
+    let id = add(&mut doc, budget());
+    let (out, texts) = (doc.table_out(id).unwrap(), doc.table_texts(id).unwrap());
+    let mut pictures = 0;
+    for (row, cells) in texts.iter().enumerate() {
+        for (column, cell) in cells.iter().enumerate() {
+            let alone = doc.table_cell(id, row, column).unwrap();
+            assert_eq!(cell.hold, alone.hold, "{row} {column}");
+            if cell.block.is_some() {
+                pictures += 1;
+                assert_eq!(out[row][column].text, "", "{row} {column}");
+            }
+        }
+    }
+    assert!(pictures > 0 && texts.iter().flatten().any(|cell| cell.hold.is_some()));
+}
+
+#[test]
+fn rules_follow_the_blocks() {
+    use crate::table_rules::tests::{give, says};
+    let mut doc = drawing();
+    let id = add(&mut doc, budget());
+    let laid = doc.laid_now(id).unwrap();
+    let of = |laid: &Laid, name: &str| {
+        let key = format!("block:{name}");
+        let found = laid.rows.iter().position(|row| *row == key);
+        found.unwrap_or_else(|| panic!("{:?}", laid.rows)) + 1
+    };
+    let (first, last) = (of(&laid, "Door-80"), of(&laid, "Window"));
+    let all = format!("filled|cells=I{}:I{}|bold=1", 3, laid.rows.len());
+    let one = format!("formula|cells=I{last}|value==G{last}>1|bold=1");
+    let doors = format!(
+        "formula|cells=A{first}:A{}|value==G{first}>1|bold=1",
+        of(&laid, "Door-100")
+    );
+    give(&mut doc, id, &[&all, &one, &doors]);
+
+    // One more door, the first of them: the rows under it go down.
+    block(
+        &mut doc,
+        "Door-070",
+        (70.0, 80.0),
+        data("P00", "Joinery", "Doors", "Door", "99"),
+    );
+    change(&mut doc, |doc| {
+        place(doc, "Door-070", 1);
+    });
+    let laid = doc.laid_now(id).unwrap();
+    let now = says(&doc, id);
+    let last = of(&laid, "Window");
+    assert_eq!(now[1], format!("I{last} =G{last}>1"));
+    assert_eq!(now[0], format!("I3:I{}", laid.rows.len()));
+    let doors = ["Door-100", "Door-80", "Door-070"].map(|name| of(&laid, name));
+    assert!(doors[2] < doors[1]);
+    let (top, bottom) = (doors.iter().min().unwrap(), doors.iter().max().unwrap());
+    assert_eq!(now[2], format!("A{top}:A{bottom} =G{top}>1"));
+
+    // A column of its own put before, and a row taken out.
+    let count = 1;
+    let put = TableEdit::InsertColumns {
+        column: 0,
+        count,
+        after: false,
+    };
+    doc.edit_table(id, &put).unwrap();
+    assert_eq!(says(&doc, id)[1], format!("J{last} =H{last}>1"));
+    let last = last - 1;
+    doc.edit_table(id, &TableEdit::RemoveRows(last, last))
+        .unwrap();
+    assert_eq!(says(&doc, id).len(), 2);
+
+    // A row of its own, under the header.
+    let put = TableEdit::InsertRows {
+        row: 1,
+        count: 1,
+        after: true,
+    };
+    doc.edit_table(id, &put).unwrap();
+    give(
+        &mut doc,
+        id,
+        &["filled|cells=B3|bold=1", "filled|cells=B5|bold=1"],
+    );
+    doc.edit_table(id, &TableEdit::RemoveRows(2, 2)).unwrap();
+    assert_eq!(says(&doc, id), ["B4"]);
+}
+
+#[test]
+fn a_rule_reaches_the_blocks_that_come_at_its_ends() {
+    let old = ["title", "header", "block:b", "block:c", "total:all"].map(str::to_owned);
+    let line = |key: &str| Line {
+        key: key.to_owned(),
+        group: String::new(),
+        kind: LineKind::Title,
+    };
+    let lines: Vec<Line> = [
+        "title",
+        "header",
+        "block:a",
+        "block:b",
+        "block:c",
+        "block:d",
+        "total:all",
+    ]
+    .map(line)
+    .into();
+    let row = |old: Option<usize>, line: usize| (old, Some(line));
+    let rows = [
+        row(Some(0), 0),
+        row(Some(1), 1),
+        row(None, 2),
+        row(Some(2), 3),
+        row(Some(3), 4),
+        row(None, 5),
+        row(Some(4), 6),
+    ];
+    let to = |first, last| reach(&old, &lines, &rows, (first, last));
+    assert_eq!(to(3, 4), (2, 5));
+    // Of the first ones alone, or the last ones; and of no block.
+    assert_eq!((to(3, 3), to(4, 4)), ((2, 3), (4, 5)));
+    assert_eq!((to(1, 1), to(6, 6)), ((1, 1), (6, 6)));
+    // The last one went, and another came.
+    let rows = [
+        row(Some(0), 0),
+        row(Some(1), 1),
+        row(Some(2), 3),
+        row(None, 5),
+    ];
+    assert_eq!(reach(&old, &lines, &rows, (2, 2)), (2, 3));
+    // Nothing under them.
+    let rows = [
+        row(Some(0), 0),
+        row(Some(1), 1),
+        row(Some(2), 3),
+        row(Some(3), 4),
+        row(None, 5),
+    ];
+    assert_eq!(reach(&old[..4], &lines, &rows, (3, 3)), (3, 4));
 }

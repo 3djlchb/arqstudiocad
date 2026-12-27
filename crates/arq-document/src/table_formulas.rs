@@ -15,7 +15,9 @@ use acadrust::{CadDocument, EntityType, Handle};
 
 use crate::block_data::Currencies;
 use crate::block_table_live::show;
-use crate::cell_text::{NumberFormat, number_format, picture_of, put_result, spoken};
+use crate::cell_text::{
+    NumberFormat, has_own_format, inherit_format, number_format, picture_of, put_result, spoken,
+};
 use crate::change::BlocksTouched;
 use crate::document::Document;
 use crate::entity::EntityId;
@@ -26,7 +28,9 @@ use crate::formula_functions::Context;
 use crate::formula_value::{Look, Value};
 use crate::table_block::{quarters, shows_block, undrawable};
 use crate::table_clip::{said, value};
+use crate::table_dress::Formats;
 use crate::table_edit::{CellBox, refused, within};
+use crate::table_scale::style_of;
 use crate::translate::{handle, plain_paragraphs};
 
 /// The name of the custom data that has a cell's formula.
@@ -90,7 +94,7 @@ fn follows(cell: &TableCell) -> bool {
 }
 
 /// What `cell` shows, with no codes.
-fn shown(cell: &TableCell) -> String {
+pub(crate) fn shown(cell: &TableCell) -> String {
     let text = cell.text_value();
     spoken(text).map_or_else(
         || plain_paragraphs(text),
@@ -196,23 +200,33 @@ fn every(table: &mut Table) -> impl Iterator<Item = &mut TableCell> {
 }
 
 /// Makes the formulas of `table` name the cells they did, its rows or its
-/// columns now where `slot` says, None for one that is gone; a range is the
-/// one from the first of its own that are left to the last.
+/// columns now where `slot` says, as [`followed`].
 pub(crate) fn follow(table: &mut Table, way: Way, slot: impl Fn(usize) -> Option<usize>) {
+    for own in every(table) {
+        change(own, |formula| followed(formula, way, &slot));
+    }
+}
+
+/// `formula` naming the cells it did, the rows or the columns of its table now
+/// where `slot` says, None for one that is gone; a range is the one from the
+/// first of its own that are left to the last.
+pub(crate) fn followed(
+    formula: &Formula,
+    way: Way,
+    slot: &dyn Fn(usize) -> Option<usize>,
+) -> Formula {
     let cell = |place: Place| Some(way.at(place, slot(way.of(place))?));
     let range = |a: Place, b: Place| {
         let (first, last) = (way.of(a).min(way.of(b)), way.of(a).max(way.of(b)));
-        let new_first = (first..=last).find_map(&slot)?;
-        let new_last = (first..=last).rev().find_map(&slot)?;
+        let new_first = (first..=last).find_map(slot)?;
+        let new_last = (first..=last).rev().find_map(slot)?;
         Some(if way.of(a) == first {
             (way.at(a, new_first), way.at(b, new_last))
         } else {
             (way.at(a, new_last), way.at(b, new_first))
         })
     };
-    for own in every(table) {
-        change(own, |formula| formula.moved(cell, range));
-    }
+    formula.moved(cell, range)
 }
 
 /// [`follow`], after the rows from `first` to `last` were put in another
@@ -370,7 +384,9 @@ pub(crate) fn lifted_cell(
     content.field_handle = None;
     content.content_type = TableCellContentType::Value;
     // The field's says how it is shown, not the cell's.
-    if !held.picture.is_empty() && content.value_format != held.picture {
+    // Nor, when it is its cell style's, the cell's.
+    let shown = [&content.value_format, &content.value.format];
+    if !held.picture.is_empty() && !shown.contains(&&held.picture) {
         const FORMAT: i32 = 2;
         content.value_format.clone_from(&held.picture);
         content.format_value_unit_type = inner_unit(&held.picture);
@@ -427,9 +443,19 @@ pub(crate) fn said_by_fields<'a>(cad: &CadDocument, table: &'a Table) -> Cow<'a,
 pub(crate) fn lifted<'a>(cad: &CadDocument, table: &'a Table) -> Cow<'a, Table> {
     let size = (table.rows.len(), table.columns.len());
     let mut new = Cow::Borrowed(table);
+    let formats = Formats::of(style_of(cad, table));
     for (row, cells) in table.rows.iter().enumerate() {
-        for (column, cell) in cells.cells.iter().enumerate() {
-            if let Some(cell) = lifted_cell(cad, cell, size) {
+        for (column, was) in cells.cells.iter().enumerate() {
+            if let Some(mut cell) = lifted_cell(cad, was, size) {
+                // Version 2007 says it in the field alone, though it is the
+                // cell style's.
+                if picture_of(was).is_none()
+                    && !has_own_format(was)
+                    && let Some(format) = formats.at(table, row, column)
+                    && picture_of(&cell).is_some_and(|own| own == format.picture())
+                {
+                    inherit_format(&mut cell, Some(format));
+                }
                 new.to_mut().rows[row].cells[column] = cell;
             }
         }
@@ -437,10 +463,22 @@ pub(crate) fn lifted<'a>(cad: &CadDocument, table: &'a Table) -> Cow<'a, Table> 
     new
 }
 
-/// Works out the formulas of `table`, a [`lifted`] one, each after those it
-/// needs, and writes what they give. One that needs itself is an error.
-pub(crate) fn calculate(doc: &Document, table: &mut Table) -> DocumentResult<()> {
-    const NONE: usize = usize::MAX;
+/// The formulas of a table, each with its row and its column.
+type Formulas = Vec<((usize, usize), Option<Formula>)>;
+
+/// What each cell of `table`, a [`lifted`] one, holds, row by row: what its
+/// formula gives, if it has one.
+pub(crate) fn values(doc: &Document, table: &Table) -> DocumentResult<Vec<Value>> {
+    let (own, formulas) = formulas_in(table);
+    Ok(worked(doc, table, &own, &formulas)?.0)
+}
+
+/// That a cell has no formula.
+const NONE: usize = usize::MAX;
+
+/// Which of the formulas of `table`, a [`lifted`] one, each cell has, and
+/// those.
+fn formulas_in(table: &Table) -> (Vec<usize>, Formulas) {
     let (tall, wide) = (table.rows.len(), table.columns.len());
     // Which formula each cell has.
     let mut own = vec![NONE; tall * wide];
@@ -454,9 +492,19 @@ pub(crate) fn calculate(doc: &Document, table: &mut Table) -> DocumentResult<()>
             }
         }
     }
-    if formulas.is_empty() {
-        return Ok(());
-    }
+    (own, formulas)
+}
+
+/// Works out `formulas`, those of `table`, each after those it needs: what
+/// each cell holds then, and whether AutoCAD does not work out each formula, or
+/// not to the same. One that needs itself is an error.
+fn worked(
+    doc: &Document,
+    table: &Table,
+    own: &[usize],
+    formulas: &Formulas,
+) -> DocumentResult<(Vec<Value>, Vec<bool>)> {
+    let (tall, wide) = (table.rows.len(), table.columns.len());
     let mut read = 0_usize;
     let needs: Vec<Vec<usize>> = formulas
         .iter()
@@ -505,7 +553,7 @@ pub(crate) fn calculate(doc: &Document, table: &mut Table) -> DocumentResult<()>
         })
         .collect();
     let blocks = Blocks::of(doc);
-    let serials = serials(&formulas, tall * wide, wide);
+    let serials = serials(formulas, tall * wide, wide);
     let mut given = vec![false; formulas.len()];
     let mut begun = vec![false; formulas.len()];
     for first in 0..formulas.len() {
@@ -548,6 +596,19 @@ pub(crate) fn calculate(doc: &Document, table: &mut Table) -> DocumentResult<()>
             path.pop();
         }
     }
+    Ok((values, given))
+}
+
+/// Works out the formulas of `table`, a [`lifted`] one, and writes what they
+/// give.
+pub(crate) fn calculate(doc: &Document, table: &mut Table) -> DocumentResult<()> {
+    let (own, formulas) = formulas_in(table);
+    if formulas.is_empty() {
+        return Ok(());
+    }
+    let wide = table.columns.len();
+    let (values, given) = worked(doc, table, &own, &formulas)?;
+    let says = doc.calculation();
     for (((row, column), _), ours) in formulas.iter().zip(given) {
         let cell = &mut table.rows[*row].cells[*column];
         let value = &values[row * wide + column];

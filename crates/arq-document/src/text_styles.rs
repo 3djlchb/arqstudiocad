@@ -13,6 +13,7 @@
 //! load, are not styles and are not listed.
 
 use acadrust::EntityType;
+use acadrust::objects::ObjectType;
 use acadrust::tables::{TextStyle as CodecStyle, normalize_name};
 
 use crate::document::Document;
@@ -295,6 +296,26 @@ impl Document {
             .text_styles
             .rename(&style.name, new)
             .map_err(|e| DocumentError::Codec(e.to_string()))?;
+        // The table styles below R2010, and every DXF, name it too.
+        for object in self.cad_mut().objects.values_mut() {
+            let ObjectType::TableStyle(own) = object else {
+                continue;
+            };
+            let mut found = false;
+            for row in [
+                &mut own.title_row_style,
+                &mut own.header_row_style,
+                &mut own.data_row_style,
+            ] {
+                if named(&row.text_style_name) {
+                    new.clone_into(&mut row.text_style_name);
+                    found = true;
+                }
+            }
+            if found {
+                own.raw_dxf_codes = None;
+            }
+        }
         if named(&self.cad().header.current_text_style_name) {
             self.cad_mut().header.current_text_style_name = new.to_owned();
         }
@@ -307,7 +328,7 @@ impl Document {
 
     /// Whether text style `name` is used: by a text, multiline text or
     /// attribute anywhere in the drawing, blocks included, or by a
-    /// dimension style.
+    /// dimension style or a table style.
     pub fn text_style_in_use(&self, name: &str) -> bool {
         let Some(style) = self.cad().text_styles.get(name) else {
             return false;
@@ -325,6 +346,7 @@ impl Document {
                 .dim_styles
                 .iter()
                 .any(|d| d.dimtxsty_handle == handle))
+            || self.in_table_styles(handle)
     }
 
     /// Deletes text style `name`, as the dialog's Delete: "Standard", the

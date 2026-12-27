@@ -3,16 +3,20 @@
 //! query ran; later edits never change them. `CadBlockData` and
 //! `CadCurrency` are values too, made in Python to be written (ADR 0027).
 
+use std::sync::Arc;
+
 use arq_core::{
-    BlockData, BlockInfo, CellClip, CellSums, CellText, CellsLook, Currency, Entity, EntityId,
-    Layer, ListValue, MassProperties, MeasureError, NumberFormat, NumberKind, SolidMeasures,
-    TableGrid, TextData, TextList, Unmeasured, ValueList,
+    BlockData, BlockInfo, CadError, CellClip, CellSums, CellText, CellsLook, Currency, Entity,
+    EntityId, Layer, ListValue, MassProperties, MeasureError, NumberFormat, NumberKind, SheetCell,
+    SolidMeasures, TableGrid, TableSheet, TextData, TextList, Unmeasured, ValueList,
 };
 use arq_geometry::{Geometry2, Point3};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyString;
 
+use crate::documents::row_kinds_of;
+use crate::errors::IntoPy;
 use crate::values::{CadArc, CadBounds2, CadCircle, CadColor, CadEllipse, CadLine, CadSpline};
 
 /// One entity as it was when read.
@@ -1012,6 +1016,49 @@ impl CadNumberFormat {
     }
 }
 
+/// The cells of a sheet of a file, for a table to be made with them (ADR 0069
+/// D8).
+#[pyclass(frozen, from_py_object, module = "arqstudiocad._core")]
+#[derive(Clone)]
+pub struct CadTableSheet(pub Arc<TableSheet>);
+
+#[pymethods]
+impl CadTableSheet {
+    /// `rows` are lists of cells: what each says, whether it is a number, with
+    /// a point for its decimals, and its format, if it has one.
+    /// `merged` are the cells merged, by their first row and column and their
+    /// last ones, and `widths` how many characters fit across each column.
+    #[new]
+    fn new(
+        rows: Vec<Vec<(String, bool, Option<CadNumberFormat>)>>,
+        merged: Vec<[usize; 4]>,
+        widths: Vec<f64>,
+    ) -> PyResult<Self> {
+        let cell = |(text, number, format): (String, bool, Option<CadNumberFormat>)| SheetCell {
+            text,
+            number,
+            format: format.map(|format| format.0),
+        };
+        let rows = rows
+            .into_iter()
+            .map(|row| row.into_iter().map(cell).collect());
+        let sheet = TableSheet::new(rows.collect(), merged, widths);
+        Ok(Self(Arc::new(sheet.map_err(CadError::from).py()?)))
+    }
+
+    /// How many rows and columns it has.
+    #[getter]
+    fn size(&self) -> (usize, usize) {
+        self.0.size()
+    }
+
+    /// How many of its rows go over the data ones of a table whose first row,
+    /// its second and the rest are `row_kinds`.
+    fn labels(&self, row_kinds: [String; 3]) -> PyResult<usize> {
+        Ok(self.0.labels(row_kinds_of(row_kinds)?))
+    }
+}
+
 /// A block's data for budgets (ADR 0027 D1): free texts, empty when not
 /// given, and a cost, an exact amount as decimal text (`"120.50"`) in a
 /// currency of the drawing's register, or neither.
@@ -1572,6 +1619,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<CadCellSums>()?;
     m.add_class::<CadCellsLook>()?;
     m.add_class::<CadNumberFormat>()?;
+    m.add_class::<CadTableSheet>()?;
     m.add_class::<CadTableGrid>()?;
     m.add_class::<CadText>()?;
     m.add_class::<CadDimension>()?;

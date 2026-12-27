@@ -18,18 +18,21 @@ use crate::document::Document;
 use crate::entity::EntityId;
 use crate::error::DocumentResult;
 use crate::formula_value::dated;
-use crate::table_block::{look, quarters, shows_block};
+use crate::table_block::{look, own_turn, quarters_in, shows_block};
 use crate::table_cells::{CellHold, cell_hold, write_cell};
 use crate::table_edit::{
     CellBox, cut, follows_blocks, format_locked, is_label, labels, refused, remerge, touches,
     within,
 };
 use crate::table_flow::Flow;
-use crate::table_format::{EDGES, border_of, facing, own_style, set_border, show_numbers, turn};
+use crate::table_format::{
+    EDGES, border_of, facing, own_style, set_border, set_turn, show_numbers,
+};
 use crate::table_formulas::{
     as_kept, copy_formula, follow_order, lifted, lifted_cell, number_of, shift,
 };
-use crate::translate::plain_paragraphs;
+use crate::table_rules::{CellRule, Rules};
+use crate::translate::{handle, plain_paragraphs};
 
 /// The bits of a content's flags that say how it shows numbers.
 const OF_VALUE: i32 = 3;
@@ -67,6 +70,8 @@ pub struct CellClip {
     first: (usize, usize),
     /// Whether they were cut: their formulas go on naming the same cells.
     cut: bool,
+    /// The rules of the first one, for the cells it is made to look like.
+    rules: Vec<CellRule>,
 }
 
 /// What the cells selected add up to, as a spreadsheet's status bar says.
@@ -155,6 +160,7 @@ impl CellClip {
             names: HashMap::new(),
             first: (0, 0),
             cut: false,
+            rules: Vec::new(),
         })
     }
 
@@ -205,6 +211,7 @@ impl CellClip {
             names,
             first: (top, left),
             cut: false,
+            rules: Vec::new(),
         }
     }
 
@@ -214,6 +221,11 @@ impl CellClip {
             cut: true,
             ..self.clone()
         }
+    }
+
+    /// The rules of its first cell.
+    pub(crate) fn rules(&self) -> &[CellRule] {
+        &self.rules
     }
 
     /// How many rows and columns it has.
@@ -641,7 +653,7 @@ pub(crate) fn paint(
     };
     let emphasis = emphasis_of(like.cell.text_value());
     let number = number_format(&like.cell);
-    let turned = quarters(&like.cell).unwrap_or_default();
+    let turned = own_turn(&like.cell).map(|turn| quarters_in(turn).unwrap_or_default());
     let flow = Flow::of(&like.cell);
     let looks = like
         .cell
@@ -682,15 +694,15 @@ pub(crate) fn paint(
                 content.geometry = None;
             }
             if !tied && !shows_block(cell) {
-                turn(cell, turned);
+                set_turn(cell, turned);
                 flow.put(cell);
             }
             if tied {
                 crate::table_edit::align(cell, side);
             }
-            let family = look(cad, table, row, column).family(cad);
+            let face = look(cad, table, row, column).face(cad);
             let cell = &mut table.rows[row].cells[column];
-            emphasize(cell, family.as_deref(), |each| *each = emphasis);
+            emphasize(cell, &face, |each| *each = emphasis);
             given.push((row, column));
         }
     }
@@ -827,7 +839,9 @@ impl Document {
     pub fn copy_table_cells(&self, id: EntityId, cells: CellBox) -> DocumentResult<CellClip> {
         let table = self.table_of_cells(id)?;
         let cells = within(table, cells)?;
-        Ok(CellClip::of(self.cad(), &lifted(self.cad(), table), cells))
+        let mut clip = CellClip::of(self.cad(), &lifted(self.cad(), table), cells);
+        clip.rules = Rules::of(self.cad(), handle(id)).at((cells[0], cells[1]));
+        Ok(clip)
     }
 
     /// What the cells `cells` of table `id` add up to.

@@ -10,12 +10,14 @@ use acadrust::entities::{CellContent, CellStyle, Table, TableCell};
 use acadrust::{CadDocument, types::Color as CodecColor};
 
 use crate::cell_text::{
-    MOST_DECIMALS, NumberFormat, decimals_typed, emphasize, number_format, set_number_format,
+    Face, MOST_DECIMALS, NumberFormat, decimals_typed, emphasize, keep_plain, number_format,
+    set_number_format,
 };
 use crate::entity::Color;
 use crate::error::DocumentResult;
-use crate::table_block::{applied, looks, shows_block};
+use crate::table_block::{Look, applied, looks, own_turn, quarters_in, shows_block};
 use crate::table_clip::whole;
+use crate::table_dress::Formats;
 use crate::table_edit::{CellBox, cut, refused, touches};
 use crate::table_flow::{Fitting, Flow, Over};
 use crate::table_lists::indent_cells;
@@ -230,24 +232,55 @@ fn own(
     }
 }
 
+/// Gives the text of `cell` the color `color`, or its table style's.
+pub(crate) fn set_color(cell: &mut TableCell, color: Option<CodecColor>) {
+    let new = color.unwrap_or(CodecColor::ByBlock);
+    own(
+        cell,
+        P::CONTENT_COLOR,
+        color.is_some(),
+        |s| s.content_color = new,
+        |c| c.color = new,
+    );
+}
+
+/// Fills `cell` with `color`, or as its table style says; with a None inside,
+/// with nothing.
+pub(crate) fn set_fill(cell: &mut TableCell, color: Option<Option<CodecColor>>) {
+    let some = color.flatten();
+    let fill = |s: &mut CellStyle| {
+        s.fill_enabled = some.is_some();
+        s.background_color = some.unwrap_or(CodecColor::ByBlock);
+    };
+    own(cell, P::BACKGROUND_COLOR, color.is_some(), fill, |_| {});
+}
+
 /// The properties a cell's contents can have of their own.
 const OF_CONTENT: u32 = 0x1ff;
 
-/// Turns the text of `cell` so many quarters.
-pub(crate) fn turn(cell: &mut TableCell, quarters: u8) {
-    if crate::table_block::quarters(cell) == Some(quarters) {
+/// Turns the text of `cell`, which looks as `now` says, so many quarters.
+pub(crate) fn turn(cell: &mut TableCell, now: &Look, quarters: u8) {
+    if now.quarters() != Some(quarters) {
+        let given = quarters_in(now.given_turn) == Some(quarters);
+        set_turn(cell, (!given).then_some(quarters));
+    }
+}
+
+/// Turns the text of `cell` so many quarters, or as its cell style says.
+pub(crate) fn set_turn(cell: &mut TableCell, quarters: Option<u8>) {
+    if quarters.is_none() && own_turn(cell).is_none() {
         return;
     }
-    let angle = f64::from(quarters) * std::f64::consts::FRAC_PI_2;
+    let angle = f64::from(quarters.unwrap_or(0)) * std::f64::consts::FRAC_PI_2;
     own(
         cell,
         P::ROTATION,
-        quarters != 0,
+        quarters.is_some(),
         |s| s.rotation = angle,
         |c| c.rotation = angle,
     );
     // What says nothing keeps no angle: older tables have it apart.
-    if quarters == 0 {
+    if quarters.is_none() {
         if let Some(style) = &mut cell.style {
             style.rotation = 0.0;
         }
@@ -269,7 +302,9 @@ fn set_height(cell: &mut TableCell, height: f64) {
 /// Takes from `cell` all the format of its own but where its block goes in
 /// it, and, with `keep_side`, its alignment.
 fn clear(cell: &mut TableCell, keep_side: bool) {
-    emphasize(cell, None, |emphasis| *emphasis = Default::default());
+    emphasize(cell, &Face::default(), |emphasis| {
+        *emphasis = Default::default()
+    });
     if cell.style.is_some() {
         let mut kept = P::ROTATION | P::BLOCK_SCALE | P::AUTO_SCALE;
         if keep_side {
@@ -454,6 +489,7 @@ pub(crate) fn format_cells(
     let cut = cut(&old, cells);
     let ranges = old.canonical_merged_ranges();
     let style = style_of(cad, &old);
+    let formats = Formats::of(style);
     // Whether some cell can be centered over others.
     let mut found = false;
     let [top, left, bottom, right] = cells;
@@ -472,6 +508,7 @@ pub(crate) fn format_cells(
                 continue;
             }
             let look = looks(row, column);
+            let given = formats.at(&old, row, column);
             let cell = &mut table.rows[row].cells[column];
             match format {
                 CellFormat::Height(_) | CellFormat::Grow(_) if look.fixed => {
@@ -479,40 +516,26 @@ pub(crate) fn format_cells(
                 }
                 CellFormat::Height(height) => set_height(cell, *height),
                 CellFormat::Grow(up) => set_height(cell, grown(look.height, *up)),
-                CellFormat::Color(color) => {
-                    let new = color.map_or(CodecColor::ByBlock, color_to_codec);
-                    own(
-                        cell,
-                        P::CONTENT_COLOR,
-                        color.is_some(),
-                        |s| s.content_color = new,
-                        |c| c.color = new,
-                    );
-                }
+                CellFormat::Color(color) => set_color(cell, color.map(color_to_codec)),
                 CellFormat::Fill(color) => {
-                    let some = color.filter(|c| *c != Color::None);
-                    let new = some.map_or(CodecColor::ByBlock, color_to_codec);
-                    let fill = |s: &mut CellStyle| {
-                        s.fill_enabled = some.is_some();
-                        s.background_color = new;
-                    };
-                    own(cell, P::BACKGROUND_COLOR, color.is_some(), fill, |_| {});
+                    let new = |color: Color| (color != Color::None).then(|| color_to_codec(color));
+                    set_fill(cell, color.map(new));
                 }
                 CellFormat::Emphasis {
                     bold,
                     italic,
                     underline,
                 } => {
-                    let family = look.family(cad);
-                    emphasize(cell, family.as_deref(), |emphasis| {
+                    let face = look.face(cad);
+                    emphasize(cell, &face, |emphasis| {
                         emphasis.bold = bold.unwrap_or(emphasis.bold);
                         emphasis.italic = italic.unwrap_or(emphasis.italic);
                         emphasis.underline = underline.unwrap_or(emphasis.underline);
                     });
                 }
                 CellFormat::Justify(justified) => {
-                    let family = look.family(cad);
-                    emphasize(cell, family.as_deref(), |emphasis| {
+                    let face = look.face(cad);
+                    emphasize(cell, &face, |emphasis| {
                         emphasis.justified = *justified;
                     });
                     if *justified && !shows_block(cell) {
@@ -532,7 +555,7 @@ pub(crate) fn format_cells(
                 CellFormat::Stack(stacked) => {
                     Flow::change(cell, |flow| flow.stacked = *stacked);
                     if *stacked {
-                        turn(cell, 0);
+                        turn(cell, &look, 0);
                     }
                 }
                 CellFormat::Over(over) => {
@@ -542,8 +565,8 @@ pub(crate) fn format_cells(
                         found = true;
                         Flow::change(cell, |flow| flow.over = *over);
                         if *over == Some(Over::Row) {
-                            let family = look.family(cad);
-                            emphasize(cell, family.as_deref(), |each| each.justified = false);
+                            let face = look.face(cad);
+                            emphasize(cell, &face, |each| each.justified = false);
                         }
                     }
                 }
@@ -564,7 +587,7 @@ pub(crate) fn format_cells(
                 // A block is turned by who put it there.
                 CellFormat::Turn(_) if shows_block(cell) => {}
                 CellFormat::Turn(quarters) => {
-                    turn(cell, *quarters);
+                    turn(cell, &look, *quarters);
                     Flow::change(cell, |flow| flow.stacked = false);
                 }
                 CellFormat::Margins { across, up } => {
@@ -604,6 +627,9 @@ pub(crate) fn format_cells(
                         cell.state.set(bit, set);
                     }
                 }
+                CellFormat::Number(None) if given.is_some() && !shows_block(cell) => {
+                    keep_plain(cell);
+                }
                 CellFormat::Number(new) => show_numbers(cell, new.as_ref()),
                 CellFormat::Decimals(more) => {
                     let mut new = match number_format(cell) {
@@ -640,7 +666,7 @@ pub(crate) fn format_cells(
                     }
                     clear(cell, tied);
                     if !shows_block(cell) {
-                        turn(cell, 0);
+                        set_turn(cell, None);
                     }
                     Flow::default().put(cell);
                 }

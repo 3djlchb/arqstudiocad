@@ -42,6 +42,30 @@ pub(crate) fn row_style_id(style: Option<&TableStyle>, table: &Table, index: usi
     }
 }
 
+/// Whether the rows in cell style `id` of `style` are merged as they are made.
+pub(crate) fn merges(style: Option<&TableStyle>, id: i32) -> bool {
+    style
+        .and_then(|style| style.cell_style_by_id(id))
+        .map_or(id == 1, |named| named.cell_style.merge_all())
+}
+
+/// The number of the cell style the cell of `table` at `row` and `column` has:
+/// its own, its row's, its column's, or that of its place.
+pub(crate) fn cell_style_id(
+    style: Option<&TableStyle>,
+    table: &Table,
+    row: usize,
+    column: usize,
+) -> i32 {
+    let line = &table.rows[row];
+    let columns = table.columns.get(column);
+    [line.cells[column].style_id, line.style_id]
+        .into_iter()
+        .chain(columns.map(|own| own.style_id))
+        .find(|id| *id != 0)
+        .unwrap_or_else(|| row_style_id(style, table, row))
+}
+
 /// The text height `style` gives row `index` of `table`.
 fn style_text_height(style: &TableStyle, table: &Table, index: usize) -> f64 {
     let id = row_style_id(Some(style), table, index);

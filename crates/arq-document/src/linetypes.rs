@@ -634,7 +634,7 @@ impl crate::Document {
     }
 
     /// The loaded linetypes something uses, as the table names them: a
-    /// layer's, or an entity's own, in model space or inside a block, as
+    /// layer's, a table style's, or an entity's own, in model space or inside a block, as
     /// AutoCAD's "Show all used linetypes" lists them. ByLayer, ByBlock and
     /// Continuous are left out. Read from the engine's records, without
     /// building an entity.
@@ -658,7 +658,11 @@ impl crate::Document {
                 !["Continuous", "ByLayer", "ByBlock"]
                     .iter()
                     .any(|standard| standard.eq_ignore_ascii_case(name))
-                    && used.contains(&name.to_uppercase())
+                    && (used.contains(&name.to_uppercase())
+                        || cad
+                            .line_types
+                            .get(name)
+                            .is_some_and(|own| self.in_table_styles(own.handle)))
             })
             .collect()
     }

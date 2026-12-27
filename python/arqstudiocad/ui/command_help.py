@@ -172,6 +172,7 @@ def help_texts() -> dict[str, str]:
         ),
         "DIMCENTER": tr("Marks the center of a circle or an arc."),
         "DIMSTYLE": tr("Creates, changes and sets the dimension styles."),
+        "TABLESTYLE": tr("Creates, changes and sets the table styles."),
         "HATCH": tr("Fills closed areas with a pattern, a gradient or a solid color."),
         "GRADIENT": tr("Fills closed areas going from one color to another."),
         "HATCHEDIT": tr("Changes a hatch: its fill, colors, layer, origin, islands and boundary."),
@@ -271,6 +272,20 @@ def help_texts() -> dict[str, str]:
         "table:total_row": tr(
             "Puts a row at the end that adds up the columns of numbers, or takes it out."
         ),
+        "table:designs": tr(
+            "Opens the gallery of designs. The table shows the one you point at; a click gives it."
+        ),
+        "table:design_color": tr("Changes the color of the whole design."),
+        "table:save_design": tr("Keeps this design in My Designs, for any drawing."),
+        "table:remove_design": tr("Gives the table back the style it had before the design."),
+        "table:part_header": tr("Shows the row of headers with its own fill and letters."),
+        "table:part_bands": tr("Fills one data row of every two, easier to follow across."),
+        "table:part_first": tr("Makes the first column stand out."),
+        "table:part_total": tr(
+            "Puts a row at the end that adds up the columns of numbers, or takes it out."
+        ),
+        "table:part_columns": tr("Fills one column of every two, easier to follow down."),
+        "table:part_last": tr("Makes the last column stand out."),
         "table:sort_up": tr(
             "Sorts the rows by this column, from A to Z. With several rows selected, only those."
         ),
@@ -475,6 +490,7 @@ def help_texts() -> dict[str, str]:
         "hatch:marks": tr(
             "Tints blue what will be left empty. It is only a help: it is not drawn."
         ),
+        "hatch:associative": tr("The hatch follows its boundary when it changes."),
         "hatch:separate": tr("Makes a hatch for each area."),
         "hatch:match": tr("Takes the look of another hatch: click it in the drawing."),
         "control:hatch_gap": tr("Closes gaps in the boundary up to this size."),

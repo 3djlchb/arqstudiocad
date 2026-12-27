@@ -140,8 +140,8 @@ tables:
 - **TABLE** (`TABLA`), alias `TB`, opens AutoCAD's Insert Table dialog:
   - the table style, with a button to the style manager once it exists
     (D6);
-  - insert options: an empty table, one from the drawing's blocks (D9), or
-    one from a file once D8 is made;
+  - insert options: an empty table, one from a file (D8), or one from the
+    drawing's blocks (D9);
   - a preview of the table as it will be (the maintainer's choice,
     2026-12-23; AutoCAD's shows only the style): its columns, their width,
     its rows and their height, in proportion, with its size below. It
@@ -595,6 +595,116 @@ Light, Medium and Dark, each a family of looks in seven colors:
 - The looks are ours, drawn for the application. None is copied from
   Excel.
 
+**Settled in delivery 6a:**
+
+- **The manager** (`TABLESTYLE`, `TS`, Spanish `ESTILOTABLA`) lists the
+  styles, all or those in use, marks the current one, and says how many
+  tables are in each. It has Rename too, and says why a style cannot be
+  deleted. It opens from the Format menu and from two gears: that of the
+  Tables group and that of Insert Table's style.
+- **Modify** shows a short table drawn by the core's generator with the
+  values as they stand. A click on a row opens its cell style, and an orange
+  bar marks the rows in the one chosen. A value that cannot be is said there,
+  and OK waits.
+- **Cell styles of one's own** are added, renamed and deleted. The cells in
+  one that is deleted take their row's. Title, Header and Data stay, with the
+  names every program gives them.
+- **Formats** are those of the ribbon's Number group, with their decimals.
+  AutoCAD's formats for dates and texts are not offered. One read from a
+  drawing is kept, and shown as Custom.
+- **A cell's format, angle or border that is its style's is not written as the
+  cell's,** as AutoCAD does, so it changes with the style. A cell that takes
+  back General or level text where its style says otherwise keeps that as its
+  own. AutoCAD 2000 to 2004 files, and 2007 DWG files, cannot say a text is
+  level there: it is read back turned as its style.
+- **Where the record has no room.** Before AutoCAD 2010, and in every DXF, a
+  table style's record holds only its three rows. AutoCAD keeps the cell
+  styles whole beside it, in a `CELLSTYLEMAP`, and so does ours. If another
+  program changed the record since, the record stands.
+- **The current style in a DWG** is the drawing variable `CTABLESTYLE`. Ours
+  did not read it, so the current style was lost when a DWG was opened again.
+  It is now read and written.
+- **A style that turns its texts by other than quarters** is kept, and its
+  tables keep the block they had, as in D1.
+- **In use:** a text style or a linetype that a table style needs cannot be
+  deleted.
+- **Cost:** a change to a style with 61 tables and 8,500 cells takes 25 ms on
+  the development machine. The other operations take the same as before.
+- Still to be checked in ProgeCAD and AutoCAD, and measured on the reference
+  machine.
+
+**Settled in delivery 6b1,** the designs and the Design group:
+
+- **Eight families** in seven colors, 56 designs: three Light, three Medium
+  and two Dark. The core draws each one small, so the gallery shows what the
+  table will have.
+- **A design is made from the table style the table has.** Its sizes,
+  margins, alignments, formats and the user's own cell styles stay, so the
+  rows keep their heights. Only its colors, its lines and its bold letters
+  are the design's.
+- **Remove Design** gives the table back the style it had before. If that
+  style is gone, it gives Standard.
+- **The drawing carries the designs in use.** One like another already there
+  is used again. One no table is in any more is deleted. If its style is
+  changed in the manager, it is a table style like any other, and stays.
+- **How it is kept.** The table style says which design it is, and the table
+  which parts it shows, each in an XRECORD of its own. Seven cell styles,
+  known by their names, are given by their place: Band 1, Band 2, Side
+  Column, its two bands, Subtotal and Total. A style of the user's with those
+  names gives them too. A cell the user gave another cell style keeps it.
+- **They are not offered** where a cell style is chosen, and the manager
+  neither renames nor deletes them: their names say what they are.
+- **A cell's place** is found again after every change. The total row and the
+  subtotals are found by their formulas, and those of a table made from the
+  blocks by what each of its rows is.
+- **Bold letters** need a text style with them, which is made when it is
+  needed, named as the plain one with "Bold". The table's block says so in
+  each text too, for a program that does not read it in the text style. An
+  SHX font has no bold letters, so Arial's are used.
+- **Below AutoCAD 2010** a table's record has no room for the cell styles of
+  its cells. They are given again when the drawing is opened.
+- **MATCHPROP** between tables makes the other table again in its new style,
+  with the same parts. Before, it changed only the name of its style.
+- **The block editor** brings back the table styles made in it, with their
+  text styles and linetypes. Before, a table given a new style there lost it.
+- **My Designs** are kept in the user's settings. A right click takes one
+  out.
+- **Pointing at a design** makes it on the table inside a step that is
+  cancelled, so nothing is left to undo.
+- **Cost,** on the development machine: a design is given to 1,800 cells in
+  21 ms. Writing in a cell of a table with one takes 20 ms, and 16 ms in a
+  table without. The other operations take the same as before.
+- Still to be checked in ProgeCAD and AutoCAD, and measured on the reference
+  machine.
+
+**Settled in delivery 6b2,** the designs in the Insert Table dialog:
+
+- **The gallery** is the Design group's, over a lower preview. Its first card
+  is the table style without any design. The arrows go over the cards, and
+  the Tab key stops at one only.
+- **Nothing is made until OK.** The design chosen is the first of the list
+  of table styles meanwhile, by its name. On OK it is made from the table
+  style chosen and becomes the current one, as any style chosen there does.
+  If the drawing has that design already, made from the same style, its table
+  style is chosen instead.
+- **The parts shown** are banded rows, first column and last column. They are
+  greyed for a table style that has none. The others are in the Design group.
+- **Number the rows** gives the first column to the numbers, 1, 2, 3…, with
+  `SERIAL`, and makes it narrower: 18 millimeters, or 0.7 inches.
+- **The total row** goes after the data rows and adds up each column. In a
+  window, it takes the room of one of them.
+- **The preview** shows both. A cell with a text says it, and an empty one
+  still says its cell style.
+- **Remembered** for the next table: the parts, the numbers and the total.
+  `-TABLE` asks for the same as before and has none of them.
+- A table made from the blocks takes the design and its parts too. Its rows
+  and its totals are its template's.
+- **Cost,** on the development machine: the dialog opens in 24 ms, and in 12
+  without the gallery. A design picked is shown in 2 ms, and the rest takes
+  the same as before.
+- Still to be checked in ProgeCAD and AutoCAD, and measured on the reference
+  machine.
+
 ### D7 — Formulas
 
 As AutoCAD's: a cell starting with `=` is a formula.
@@ -829,6 +939,73 @@ With them come texts in quotes, `&`, comparisons and percentages.
   from outside: limits on its size, rows and columns are set, and nothing
   in it is run.
 
+**Settled in delivery 8a,** a table from a file:
+
+- **Where it is.** Insert Table asks for the file the first time "From Excel
+  or CSV…" is chosen. The approved mockup shows the file's name under it. A
+  button for another file, the sheet and its cells (`B2:F20`, or all of them
+  when empty) are added to it. The dialog starts with the sheet Excel shows
+  first.
+- **What it takes.** The rows and the columns that say something, with the
+  cells merged; the hidden ones stay out. In a sheet the numbers keep all
+  their figures, and show their decimals, thousands, unit, currency or
+  percentage as Excel's format says. With no format, or one a table does not
+  have, as fractions and exponents, they have about ten figures, as Excel
+  shows them. Dates come as texts, day first.
+- **Texts stay texts.** One that begins with `=` makes no formula, and a code
+  such as `001` is no number, whatever the table style.
+- **CSV** is read with semicolons, commas or tabs, in UTF-8, UTF-16 or
+  Windows-1252. With semicolons, a comma in a number is of its decimals.
+- **Its columns** are as wide as the sheet's, in proportion: as many
+  characters fit in them, and no number is cut. The dialog gives the average
+  width, which can be changed. Those of a CSV file are as wide as their
+  texts, up to 50 characters.
+- **Its rows.** A first row with only one text is the title and the next one
+  the header; if not, the first is the header. The dialog's cell styles
+  change that. The rows can be numbered. A total adds up the columns that
+  have numbers, in the format of their first one.
+- **In a window,** the columns' width and the rows' height are fitted to it.
+- **No cell opens for writing** after it is placed. The next table starts
+  empty, with the sizes it had, and the dialog remembers only the folder.
+- **Limits:** 20 MB a file, 60 MB once an Excel one is opened, 2,000,000
+  merged cells, and those of a table, 256 columns and 100,000 cells.
+- `-TABLE` does not ask for a file.
+- **Cost,** on the development machine: a sheet of 100,000 cells is read in
+  1 second and its table made in 0.9. One of 1,950 cells is shown in 5 ms and
+  made in 10. The dialog and the other tables take the same as before.
+- Still to be checked in ProgeCAD and AutoCAD, and measured on the reference
+  machine.
+
+**Settled in delivery 8b,** `TABLEEXPORT` (`EXPORTATABLA`):
+
+- **Where it is.** It writes the table selected, or one picked. "Export
+  Table…" in the right-click menu of the cells writes theirs. It has no icon.
+  The Save dialog suggests the names of the drawing and of the table, which is
+  its title. Without an interface, the file's name is typed.
+- **To Excel go the values,** not only what the cells show: a number with all
+  its figures and an Excel format that shows it as the cell does, with its
+  currency, unit or percentage. Dates go as dates, but those before March 1900
+  as texts, and `TRUE` and `FALSE` as truth values. A code such as `001` stays
+  a text, and so does one that begins with `=` and is no formula.
+- **Formulas stay formulas,** each with what it gives, for the programs that
+  do not work them out. `NE(a,b)` goes as `a<>b`. Those Excel does not have go
+  as their values: `SERIAL()`, the functions of blocks, and the ones that name
+  cells past Excel's last.
+- **How it looks:** fills, the color, emphasis and size of the texts, their
+  alignment, turn and indent, merged cells, and columns in which as many
+  figures fit, and no number is cut. The borders do not go. A block's picture
+  leaves its cell empty.
+- **CSV is what the cells show,** as AutoCAD's `TABLEEXPORT` writes it. A number
+  alone goes with no thousands separator; one with a currency or a unit goes
+  as it is shown. When the drawing's currencies have a decimal comma, so do
+  the numbers alone, with semicolons between the cells. It is UTF-8 with its
+  mark, so that Excel reads the accents.
+- **Checked** in LibreOffice: 386 formulas with the 122 functions give there
+  what they give here.
+- **Cost,** on the development machine: a table of 25,000 cells is written to
+  Excel in 0.6 seconds and to CSV in 0.05.
+- Still to be checked in Excel, and measured on the reference machine.
+
 ### D9 — Tables made from the drawing's blocks
 
 The maintainer asked for it on 2026-12-23, for budgets and for the symbol
@@ -1059,12 +1236,13 @@ proposed here.
    Excel; 5d, grips and Properties; 5e, wrapping, center across and
    justify; 5f, lists and indents; 5g, Group Order. The other groups come with their deliveries.
 6. **The Table Style manager** (D6): 6a, the manager, its mockup approved
-   first; 6b, the predefined designs, in the dialog and in the Design
-   group.
+   first; the predefined designs, in two: 6b1, the Design group; 6b2, the
+   Insert Table dialog.
 7. **Formulas** (D7): 7a, the evaluator, the formulas AutoCAD understands
    and AutoSum; 7b, the total row and Subtotals; 7c, the function library, in
    three: 7c1, its functions; 7c2, its window; 7c3, those of blocks.
-8. **Excel and CSV** (D8).
+8. **Excel and CSV** (D8), in two: 8a, a table from a file; 8b,
+   `TABLEEXPORT`.
 9. **The budget as a table** (D9): now 4b and 4c.
 10. **Blocks in cells** (D10): now 4b, 4c and 7c.
 11. **Conditional formatting** (D13). It needs the evaluator (7a), and can
@@ -1117,6 +1295,47 @@ reference. A rule gives a format to the cells of a range that meet it.
   format. Ours draws them in the table's block, which other programs show
   until they make the block again. If AutoCAD or ProgeCAD loses them on
   opening, the manager says so.
+
+**Settled in delivery 11a,** the core of it. The Conditional group and its
+windows are 11b, and what other programs see of it is 11c:
+
+- **How the rules are kept.** An extension record of the table has them one
+  after another, each as pairs of a name and a value, which the Python API
+  gives and takes as they are. A table has at most 256 rules. A copy of the
+  table has them too, in another drawing as well.
+- **The cells are not changed.** The rules are worked out each time the
+  table's block is made, and only the block shows what they give. A cell's own
+  format is under its rules and comes back when they go. For now, a program
+  that makes the block again loses what they give. 11c writes the colors,
+  bold and italics in the cells for those programs.
+- **Which one wins.** The rules are read in order, thing by thing. Without a
+  color of its own for the text, a rule with a fill shows it dark or light,
+  whichever is read best.
+- **What is compared.** Numbers with numbers and texts with texts, whatever
+  their capitals; `Text that contains` leaves out accents too. A percentage and
+  an amount of money are numbers. Dates are known by how they are written, or by
+  the function that gives them. "Today" is the day the table was last changed,
+  as `TODAY()`.
+- **Formulas of a rule** are written for its first cell, and the cells they name
+  move with each of the others, as in Excel. They do not have `SERIAL()` nor the
+  functions of blocks. A rule whose formulas would read tens of millions of
+  cells gives nothing.
+- **The ranges.** Rows put just after a rule's cells are its own when they are
+  the table's last or go over a total. Totals and subtotals never make a
+  range longer. In a table made from blocks, a range that began or ended with
+  the first or the last block goes on doing so.
+- **Pasting and filling** bring no rules, and the cells keep those of their
+  place. The format painter copies them. Sorting moves the rows, not the rules.
+- **How it is drawn.** A bar is a gradient hatch, or a solid fill, from the
+  axis on, red under 0. An icon is as high as a letter and a fifth, at the
+  left; a text that begins there starts after it. The line round a cell goes
+  over the table's. All in true color, so a plot style by color leaves them
+  as they are. The drawing area now shows struck through any text that is so
+  from beginning to end.
+- **Cost,** on the development machine: a table without rules is made as fast
+  as before. With rules on all of its 10,000 cells, changing one cell takes
+  from 1.1 times as long, with a formula, to 2.8 times, with icons in all of
+  them (0.08 s and 0.22 s).
 
 ## Consequences
 

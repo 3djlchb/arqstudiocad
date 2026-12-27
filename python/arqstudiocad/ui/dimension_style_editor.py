@@ -29,7 +29,8 @@ from PySide6.QtWidgets import (
 
 from arqstudiocad.core import CadColor, CadDocument
 from arqstudiocad.i18n import tr
-from arqstudiocad.ui.color_picker import ColorPickerDialog, color_name, remember_color
+from arqstudiocad.ui.color_choice import ColorChoice
+from arqstudiocad.ui.color_picker import ColorPickerDialog
 from arqstudiocad.ui.dialog_look import (
     LIST,
     Check,
@@ -48,15 +49,13 @@ from arqstudiocad.ui.dimension_properties import (
     center_mark_name,
     text_above_name,
 )
-from arqstudiocad.ui.layers_panel import LINEWEIGHTS, lineweight_label, quick_color_choices, swatch
+from arqstudiocad.ui.layers_panel import LINEWEIGHTS, lineweight_label
 from arqstudiocad.ui.number_format import format_number, parse_number
 
 Settings = dict[str, object]
 
 #: The tabs, in AutoCAD's order; the last two come with delivery 9.
 TABS = ("lines", "arrows", "text", "fit", "units", "alternate", "tolerances")
-#: "Select Color…" in a color list.
-MORE_COLORS = "more"
 #: DIMZIN's bits the dialog shows: leading and trailing zeros.
 LEADING, TRAILING = 4, 8
 
@@ -298,46 +297,15 @@ class DimensionStyleEditor(QDialog):
     def _color(self, key: str, without: str = "") -> Choice:
         """A list of colors; with ``without``, its first entry is that text,
         for no color of its own (None), instead of ByBlock, the same."""
-        combo = Choice("dimension_style.color", self)
+        combo = ColorChoice(
+            "dimension_style.color",
+            lambda current: self.pick_color(current),
+            without,
+            parent=self,
+        )
         combo.setObjectName(f"dimstyle_{key}")
-
-        def fill() -> None:
-            current = self._values[key]
-            first = None if without else CadColor.by_block()
-            colors = [first, CadColor.by_layer(), *quick_color_choices()]
-            if isinstance(current, CadColor) and current not in colors:
-                colors.append(current)
-            combo.blockSignals(True)
-            combo.clear()
-            for color in colors:
-                if color is None:
-                    combo.addItem(without)
-                else:
-                    combo.addItem(swatch(color), color_name(color), color)
-            combo.addItem(tr("Select Color…"), MORE_COLORS)
-            # By equality: Qt's findData compares Python objects by identity.
-            combo.setCurrentIndex(next(i for i, c in enumerate(colors) if c == current))
-            combo.blockSignals(False)
-
-        def chosen(index: int) -> None:
-            color = combo.itemData(index)
-            if color == MORE_COLORS:
-                now = self._values[key]
-                color = self.pick_color(now if isinstance(now, CadColor) else CadColor.by_block())
-                if color is None:  # cancelled
-                    fill()
-                    return
-            if without and color == CadColor.by_block():
-                color = None
-            if color is None:
-                self._put(key, None)
-            elif isinstance(color, CadColor):
-                remember_color(color)
-                self._put(key, color)
-            fill()
-
-        combo.activated.connect(chosen)
-        self._shows.append(fill)
+        combo.chosen.connect(lambda color: self._put(key, color))
+        self._shows.append(lambda: combo.show_color(self._values[key]))  # type: ignore[arg-type]
         return combo
 
     def pick_color(self, current: CadColor) -> CadColor | None:
