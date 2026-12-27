@@ -378,12 +378,6 @@ fn a_file_keeps_the_block_and_its_formula() {
     read_back(made, |back, id, form| {
         assert_eq!(draws(back, id, 2, 0).as_deref(), Some("Door-100"), "{form}");
         let cell = back.table_cell(id, 2, 0).unwrap();
-        // As any formula AutoCAD does not work out.
-        let (version, kind) = form.split_once(" table.").unwrap();
-        if version <= if kind == "dwg" { "AC1021" } else { "AC1018" } {
-            assert_eq!(cell.text, "", "{form}");
-            return;
-        }
         assert_eq!(cell.text, "=BLOCK(\"Door-100\")", "{form}");
         change(back, |doc| {
             place(doc, "Door-100", 9.0);
@@ -400,10 +394,6 @@ fn a_file_saved_again_has_the_new_name() {
         (doc, id)
     };
     read_back(made, |back, id, form| {
-        let had = back.table_cell(id, 2, 0).unwrap().text;
-        if had.is_empty() {
-            return; // too old to keep it
-        }
         change(back, |doc| {
             doc.rename_block("Door-100", "Gate").unwrap();
         });
@@ -414,6 +404,16 @@ fn a_file_saved_again_has_the_new_name() {
         let cell = again.table_cell(id, 2, 0).unwrap();
         assert_eq!(cell.text, "=BLOCK(\"Gate\")", "{form}");
         assert_eq!(cell.block.as_deref(), Some("Gate"), "{form}");
+        // And where a program that drops what the cells keep looks for it.
+        let mut dropped = again.snapshot();
+        crate::table_edit::tests::change(&mut dropped, id, |table| {
+            for cell in table.rows.iter_mut().flat_map(|row| &mut row.cells) {
+                cell.custom_data_items.clear();
+            }
+        });
+        let read = Document::from_engine(acadrust::CadDocument::clone(dropped.cad()));
+        let cell = read.table_cell(id, 2, 0).unwrap();
+        assert_eq!(cell.text, "=BLOCK(\"Gate\")", "{form}");
     });
 }
 

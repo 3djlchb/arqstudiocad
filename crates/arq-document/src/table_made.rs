@@ -761,11 +761,12 @@ impl Document {
         let Some(EntityType::Table(table)) = self.cad().get_entity(h) else {
             return Err(DocumentError::EntityNotFound(h.value()));
         };
-        let Some(parts) = self.ruled_parts(table) else {
+        let Some(mut parts) = self.ruled_parts(table) else {
             let why =
                 undrawable(self.cad(), table).map_or("its sizes are not numbers", TableHold::why);
             return Err(refused(format!("the table cannot be drawn: {why}")));
         };
+        crate::tables::as_stored(table, &mut parts)?;
         let name = crate::tables::block_record(self.cad(), table)
             .map_or_else(String::new, |record| record.name.clone());
         let (name, owner) = self.own_anonymous_block(h, &name, TABLE_BLOCK)?;
