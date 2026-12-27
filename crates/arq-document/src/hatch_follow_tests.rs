@@ -330,8 +330,14 @@ fn texts_are_followed_as_the_box_around_them() {
     let (whole, hatch) = (fills(&doc, id), read(&doc, id));
     assert_eq!(hatch.paths.len(), 2, "both in one box");
     assert_eq!(hatch.paths[1].boundary_handles.len(), 2);
+    // Not marked as found: ProgeCAD would no longer follow the texts.
+    let flags = |doc: &Document| read(doc, id).paths.iter().map(|p| p.flags.bits()).collect();
+    let marked: Vec<u32> = flags(&doc);
+    assert_eq!(marked, [7, 10]);
     moved(&mut doc, &ids[1..], 5.0, 5.0);
     assert_fills(&doc, id, whole);
+    let followed: Vec<u32> = flags(&doc);
+    assert_eq!(followed, marked, "nor once followed");
     let clear = doc.areas_of_hatch(id)[0].loops[1].vertices.clone();
     let seen = box_of(&clear).unwrap();
     assert!(seen.min().distance_to(p(5.0, 5.0)) < 1.5, "{seen:?}");
