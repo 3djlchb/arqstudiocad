@@ -1,6 +1,6 @@
 # 0072. Layouts
 
-Date: 2026-12-27 · Status: Proposed (the maintainer chose the milestone and this order on 2026-12-27: this proposal, then a mockup to deliberate on, then the decisions; what is still open is listed under "To decide") · Milestone 04.5 · Builds on [0002](0002-dwg-native-format.md) (layouts are block records), [0034](0034-gpu-viewport-direct-path.md) (the drawing retained on the GPU), [0047](0047-lineweight-display.md) D5 (lineweights at their plotted width left for here), [0052](0052-model-viewports.md) (model space's viewports), [0053](0053-drawing-units.md) (the drawing's units), [0056](0056-parametric-engine-in-the-document.md) and [0059](0059-dimensions.md) (links through a viewport left for here), [0071](0071-color-selector.md) D4 (how colors plot)
+Date: 2026-12-27 · Status: Accepted (the maintainer accepted P1 to P7 as proposed on 2026-12-27, on an interactive mockup; see "What was decided") · Milestone 04.5 · Builds on [0002](0002-dwg-native-format.md) (layouts are block records), [0034](0034-gpu-viewport-direct-path.md) (the drawing retained on the GPU), [0047](0047-lineweight-display.md) D5 (lineweights at their plotted width left for here), [0052](0052-model-viewports.md) (model space's viewports), [0053](0053-drawing-units.md) (the drawing's units), [0056](0056-parametric-engine-in-the-document.md) and [0059](0059-dimensions.md) (links through a viewport left for here), [0071](0071-color-selector.md) D4 (how colors plot)
 
 ## Context
 
@@ -76,9 +76,8 @@ export a layout to model space, are left for later.
 
 ## Decision
 
-What follows is the proposal. The points marked **(P1)** to **(P7)** are the
-maintainer's to decide on the mockup, which is interactive so that each can
-be tried (maintainer, 2026-12-27).
+The points marked **(P1)** to **(P7)** were tried by the maintainer on an
+interactive mockup, and accepted as proposed (2026-12-27).
 
 ### D1 — In the drawing, as AutoCAD keeps it
 
@@ -160,7 +159,7 @@ be tried (maintainer, 2026-12-27).
   the nearest that fits.
 - **When the units do not fit (P3).** With no units, or when a building
   would come out larger than life (5:1), the application asks once what a
-  unit is: millimetres, centimetres, metres, feet or inches. Proposal: the
+  unit is: millimetres, centimetres, metres, feet or inches. The
   answer is used for the scales alone and kept in the drawing, in a record
   of our own. INSUNITS is not touched, since it would change the size of the
   blocks inserted later. The same window offers to correct it with UNITS.
@@ -188,8 +187,8 @@ be tried (maintainer, 2026-12-27).
   template, as in both programs.
 - **Ours,** drawn by us for A0 to A4, metric, with their frame and folding
   marks. None is copied from another program.
-- **Their data are attributes,** and attributes are 04.10. Until then,
-  proposal: they come with texts that are edited one by one, and the same
+- **Their data are attributes,** and attributes are 04.10. Until then
+  they come with texts that are edited one by one, and the same
   blocks get attributes with 04.10.
 - An office's own title block is used by inserting it, or by saving a
   drawing with it as a template.
@@ -255,9 +254,9 @@ Left for later:
 - clipping an existing viewport, synchronizing, aligning and rotating them,
   and exporting a layout to model space.
 
-## To decide
+## What was decided
 
-| | Question | Proposal | The other ways |
+| | Question | Decided | The other ways |
 |---|---|---|---|
 | P1 | Where are the layouts chosen? | Tabs at the foot of the drawing, as both programs | A palette with a picture of each sheet; both |
 | P2 | Is a viewport locked when its scale is chosen? | Yes, as AutoCAD's New View; a click unlocks it | No |
@@ -267,7 +266,7 @@ Left for later:
 | P6 | Layers in each viewport: where? | A column in the Layers palette, as AutoCAD | A window of its own, from the viewport |
 | P7 | What comes first? | Seeing the sheets a drawing has | Making new ones first |
 
-The mockup shows the proposals working. P3 is ours alone: the help of neither
+P3 is ours alone: the help of neither
 program covers it.
 
 ## Sources
