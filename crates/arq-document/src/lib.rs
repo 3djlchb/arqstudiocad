@@ -110,6 +110,7 @@ mod references;
 mod regions;
 mod revolving;
 mod solid;
+mod table_beside;
 mod table_block;
 mod table_cells;
 mod table_clip;

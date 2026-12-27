@@ -3,7 +3,8 @@
 //! has its own, as custom data that goes where the cell goes: [`lifted`]
 //! takes them out of the fields, [`calculate`] works them out, and
 //! [`Document::keep_formulas`] makes them fields again. One AutoCAD could not
-//! work out stays in the cell's custom data, beside what it gave.
+//! work out stays in the cell's custom data, beside what it gave, and in the
+//! table's record too ([`crate::table_beside`]).
 
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -1120,6 +1121,7 @@ impl Document {
                     item.value = CellValue::text(&gave_block(size, new));
                 }
             }
+            self.keep_beside(h);
         }
     }
 
@@ -1156,6 +1158,7 @@ impl Document {
             **table = own;
         }
         self.keep_formulas(h, &[]);
+        self.keep_beside(h);
     }
 
     /// Takes away those of `fields` no table has now, with those inside.

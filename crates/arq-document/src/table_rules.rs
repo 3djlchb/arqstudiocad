@@ -1025,7 +1025,7 @@ impl Document {
         self.touch_structure();
         let cad = self.cad_mut();
         if rules.0.is_empty() {
-            forget_rules(cad, h);
+            forget_record(cad, h, RULES_KEY);
             return;
         }
         let record = cad.ensure_xrecord(h, RULES_KEY);
@@ -1086,16 +1086,16 @@ impl Document {
     }
 }
 
-/// Takes from table `h` the record of its rules.
-fn forget_rules(cad: &mut CadDocument, h: Handle) {
+/// Takes from table `h` its record `key`.
+pub(crate) fn forget_record(cad: &mut CadDocument, h: Handle, key: &str) {
     let Some(ObjectType::Dictionary(entries)) = cad
         .extension_dictionary_handle(h)
         .and_then(|dictionary| cad.objects.get_mut(&dictionary))
     else {
         return;
     };
-    if let Some(record) = entries.get(RULES_KEY) {
-        entries.entries.retain(|(name, _)| name != RULES_KEY);
+    if let Some(record) = entries.get(key) {
+        entries.entries.retain(|(name, _)| name != key);
         cad.objects.remove(&record);
     }
 }
