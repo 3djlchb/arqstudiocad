@@ -27,9 +27,10 @@ def viewport(number: int, center: tuple[float, float], **codes: float) -> list[s
     return [line for code, value in pairs for line in (str(code), str(value))]
 
 
-def sheet_file(folder: Path, front: bool = False, **codes: float) -> Path:
+def sheet_file(folder: Path, front: bool = False, two: bool = False, **codes: float) -> Path:
     """A drawing in metres whose only sheet is an A3 with a locked viewport,
-    saved with that sheet in front or on Model."""
+    saved with that sheet in front or on Model; with ``two``, another one to
+    the right of it."""
     application = CadApplication()
     document = application.create_document("hojas")
     document.add_line((0, 0), (10, 0))
@@ -55,6 +56,8 @@ def sheet_file(folder: Path, front: bool = False, **codes: float) -> Path:
     text += viewport(1, (200.0, 140.0), across=205.0, up=142.5, high=330.0)
     shown = {"across": 4.0, "up": 3.0, "twist": 30.0, "flags": 0x8000 | 0x4000, **codes}
     text += viewport(2, (160.0, 110.0), **shown)
+    if two:
+        text += viewport(3, (480.0, 110.0), **shown)
     text += [line for pair in pairs[end:] for line in pair]
     path.write_text("\n".join(text) + "\n", encoding="utf-8")
     return path
@@ -62,4 +65,4 @@ def sheet_file(folder: Path, front: bool = False, **codes: float) -> Path:
 
 def sheet(folder: Path, front: bool = False, **codes: float) -> Any:
     """That drawing, open."""
-    return CadApplication().open_document(sheet_file(folder, front, **codes))
+    return CadApplication().open_document(sheet_file(folder, front, False, **codes))

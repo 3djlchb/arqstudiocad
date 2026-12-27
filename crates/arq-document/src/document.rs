@@ -54,6 +54,9 @@ pub struct Document {
     /// no edit, so kept apart from the engine's data, which undo brings
     /// back, and written into the file when it is saved.
     pub(crate) front: Option<crate::Space>,
+    /// The viewport of the sheet in front that was entered, to work on the
+    /// model through it (ADR 0072 D4). No file keeps it.
+    pub(crate) entered: Option<crate::EntityId>,
 }
 
 impl Document {
@@ -106,6 +109,7 @@ impl Document {
             block_formulas: std::collections::BTreeSet::new(),
             calculation: crate::Calculation::default(),
             front: None,
+            entered: None,
         };
         doc.producer = crate::Producer::of(doc.cad.app_info.as_ref());
         doc.producer_name = doc
@@ -401,6 +405,7 @@ impl Document {
             block_tables: self.block_tables.clone(),
             block_formulas: self.block_formulas.clone(),
             front: self.front,
+            entered: self.entered,
         }
     }
 

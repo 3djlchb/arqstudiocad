@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use arq_document::{ChangeSet, Document, EntityId};
+use arq_document::{ChangeSet, Document, EntityId, Space};
 use arq_geometry::{Bounds2, Tolerance};
 use rstar::{AABB, RTree, RTreeObject};
 
@@ -47,6 +47,8 @@ impl RTreeObject for Entry {
 
 /// A bounding-box index kept in step with the document's committed changes.
 pub(crate) struct SpatialIndex {
+    /// The space whose entities it holds.
+    space: Space,
     tree: RTree<Entry>,
     entries: HashMap<EntityId, Entry>,
     /// Drawing order survives deletion and undo for the life of this document.
@@ -55,11 +57,11 @@ pub(crate) struct SpatialIndex {
 }
 
 impl SpatialIndex {
-    pub(crate) fn from_document(document: &Document) -> Self {
+    pub(crate) fn from_document(document: &Document, space: Space) -> Self {
         // Sized once: grown entry by entry, the maps rehash each time they
         // double. With 100,000 entities sizing them first took their filling
         // from 23.8 to 13.2 ms on the reference machine (2026-11-22).
-        let all: Vec<_> = document.entity_bounds().collect();
+        let all: Vec<_> = document.entity_bounds(space).collect();
         let mut entries = HashMap::with_capacity(all.len());
         let mut order = HashMap::with_capacity(all.len());
         let mut indexed = Vec::with_capacity(all.len());
@@ -71,6 +73,7 @@ impl SpatialIndex {
         }
         let next_order = indexed.len();
         Self {
+            space,
             tree: RTree::bulk_load(indexed),
             entries,
             order,
@@ -79,6 +82,10 @@ impl SpatialIndex {
     }
 
     /// Root envelope, maintained by the R-tree; never scans the entities.
+    pub(crate) fn space(&self) -> Space {
+        self.space
+    }
+
     pub(crate) fn bounds(&self) -> Option<Bounds2> {
         if self.tree.size() == 0 {
             return None;
@@ -109,7 +116,8 @@ impl SpatialIndex {
         for &id in change.deleted() {
             self.remove(id);
         }
-        for &id in change.modified().iter().chain(change.created()) {
+        let touched = [change.modified(), change.created()].concat();
+        for id in document.among_space(&touched, self.space) {
             let bounds = document.entity(id).and_then(|entity| entity.bounds());
             if self.entries.get(&id).map(|entry| entry.envelope) == bounds.map(envelope) {
                 continue;

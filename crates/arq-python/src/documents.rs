@@ -645,14 +645,14 @@ impl CadDocument {
     }
 
     /// The entities with these ids, in that order; without ids, every entity
-    /// in model space, in drawing order. A missing id raises
+    /// of the current space, in drawing order. A missing id raises
     /// `EntityNotFoundError`.
     #[pyo3(signature = (entity_ids = None))]
     fn get_entities(&self, entity_ids: Option<Vec<EntityId>>) -> PyResult<Vec<CadEntityInfo>> {
         let found = self.read(|cad| {
             let doc = cad.document();
             match entity_ids {
-                None => Ok(doc.entities()),
+                None => Ok(doc.entities_of(doc.current_space())),
                 Some(ids) => ids
                     .into_iter()
                     .map(|id| doc.entity(id).ok_or(CadError::EntityNotFound(id)))
@@ -662,7 +662,7 @@ impl CadDocument {
         Ok(found.py()?.into_iter().map(CadEntityInfo).collect())
     }
 
-    /// The box around every entity in model space; `None` when empty.
+    /// The box around every entity of the current space; `None` when empty.
     fn get_bounds(&self) -> PyResult<Option<CadBounds2>> {
         Ok(self.read(CoreDocument::bounds)?.map(CadBounds2))
     }
@@ -1389,6 +1389,30 @@ impl CadDocument {
         })
     }
 
+    /// The current space, where what is made goes and objects are picked
+    /// (ADR 0072 D9): the layout whose paper it is, or `None` for model
+    /// space, its tab in front or seen through a viewport entered.
+    #[getter]
+    fn current_layout(&self) -> PyResult<Option<u64>> {
+        self.read(|cad| match cad.document().current_space() {
+            Space::Model => None,
+            Space::Layout(id) => Some(id),
+        })
+    }
+
+    /// Enters the viewport `viewport` of the layout in front, or with
+    /// `None` goes back to its paper. Not an edit. Raises when there is no
+    /// such viewport there, or it shows nothing of the model.
+    fn enter_viewport(&self, viewport: Option<u64>) -> PyResult<()> {
+        self.edit(|cad| cad.enter_viewport(viewport))
+    }
+
+    /// The viewport entered; `None` on the paper and in model space's tab.
+    #[getter]
+    fn entered_viewport(&self) -> PyResult<Option<u64>> {
+        self.read(|cad| cad.document().viewport_entered())
+    }
+
     /// The viewports of a layout, in drawing order, without the one that
     /// keeps how the sheet itself is seen.
     fn layout_viewports(&self, layout: u64) -> PyResult<Vec<CadLayoutViewport>> {
@@ -1811,9 +1835,9 @@ impl CadDocument {
     }
 
     /// Where block `name`'s references are (SELECTBLOCK, ADR 0025 step
-    /// 8d): the ids of those in model space that can be selected, in the
-    /// order drawn, then how many are on off or frozen layers, inside other
-    /// blocks, and in layouts.
+    /// 8d): the ids of those in the current space that can be selected, in
+    /// the order drawn, then how many are on off or frozen layers, inside
+    /// other blocks, and in the other spaces.
     fn find_block_references(&self, name: &str) -> PyResult<(Vec<EntityId>, usize, usize, usize)> {
         let found = self
             .read(|cad| {
@@ -1822,7 +1846,7 @@ impl CadDocument {
                     .map_err(arq_core::CadError::from)
             })?
             .py()?;
-        Ok((found.shown, found.hidden, found.nested, found.in_layouts))
+        Ok((found.shown, found.hidden, found.nested, found.elsewhere))
     }
 
     /// How many times each block is placed in model space, for the budget

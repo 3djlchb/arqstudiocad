@@ -739,7 +739,7 @@ impl Document {
         let extras = &spec.extras;
         let formulas = extras.number.is_some() || extras.total.is_some();
         let shows = extras.look != DesignOptions::default() && Roles::of(Some(&style)).is_some();
-        let h = self.cad_mut().add_entity(EntityType::Table(table))?;
+        let h = self.place(EntityType::Table(table))?;
         if shows {
             self.put_design_options(h, extras.look);
         }

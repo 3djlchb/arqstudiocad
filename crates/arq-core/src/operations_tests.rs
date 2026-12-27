@@ -4098,3 +4098,18 @@ fn every_copy_of_a_hatch_follows_its_own_boundary() {
         assert!(!cad.document().is_hatch_associative(alone[0]), "{name}");
     }
 }
+
+#[test]
+fn every_edge_is_of_the_current_space() {
+    let mut doc = Document::new();
+    let layout = doc.sample_sheet("A-01", (200.0, 100.0));
+    let mut cad = CadDocument::from_document(doc);
+    cad.add_line(p(0.0, 0.0), p(0.0, 5.0)).unwrap();
+    cad.add_line(p(1.0, 0.0), p(1.0, 5.0)).unwrap();
+    cad.bring_to_front(arq_document::Space::Layout(layout))
+        .unwrap();
+    let on_paper = cad.add_line(p(7.0, 0.0), p(7.0, 5.0)).unwrap().0;
+    let target = cad.add_line(p(-9.0, 2.0), p(9.0, 2.0)).unwrap().0;
+    let edges = edge_curves(cad.document(), target, None);
+    assert_eq!(edges, [geometry(&cad, on_paper)]);
+}

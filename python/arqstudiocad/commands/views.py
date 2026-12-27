@@ -7,7 +7,9 @@ with the left button; 3DORBIT, which orbits with it; NAVVCUBE, NAVBAR,
 VPCONTROL and UCSICON, which show or hide the view cube, the navigation
 bar, the viewport controls and the world axes (ADR 0050); -VPORTS, which
 divides the current tiled viewport, joins two or keeps one (ADR 0052);
-VSCURRENT and SHADEMODE, which set the viewport's visual style (ADR 0057).
+VSCURRENT and SHADEMODE, which set the viewport's visual style (ADR 0057);
+MSPACE and PSPACE, which enter a viewport of a layout and leave it, and
+MODEL, which brings the Model tab to the front (ADR 0072 D4).
 
 The views are projected by the core, in wireframe or shaded. In every view a picked
 point falls on the XY plane, except where the view sees it edge on (Front,
@@ -415,6 +417,43 @@ def transparencydisplay(ctx: CommandContext) -> CommandScript:
     session.set_transparency_display(value == 1)
 
 
+def mspace(ctx: CommandContext) -> CommandScript:
+    """MSPACE (ADR 0072 D4): enters a viewport of the layout in front, to
+    work on the model through it: the one selected, the last one entered or
+    the first."""
+    document = ctx.document()
+    if document.front_layout is None:
+        raise CommandCancelledError(tr("This is model space already: choose a layout's tab."))
+    if document.entered_viewport is not None:
+        raise CommandCancelledError(tr("A viewport is entered already."))
+    viewport = ctx.session.viewport_to_enter(document)
+    if viewport is None:
+        raise CommandCancelledError(tr("This layout has no viewport that shows the model."))
+    ctx.session.enter_viewport(document, viewport)
+    return
+    yield
+
+
+def pspace(ctx: CommandContext) -> CommandScript:
+    """PSPACE (ADR 0072 D4): leaves the viewport entered, to work on the
+    paper."""
+    document = ctx.document()
+    if document.front_layout is None:
+        raise CommandCancelledError(tr("There is no paper in the Model tab: choose a layout's."))
+    if document.entered_viewport is None:
+        raise CommandCancelledError(tr("This is the paper already."))
+    ctx.session.enter_viewport(document, None)
+    return
+    yield
+
+
+def model(ctx: CommandContext) -> CommandScript:
+    """MODEL: brings the Model tab to the front, as AutoCAD's."""
+    ctx.session.show_layout(ctx.document(), None)
+    return
+    yield
+
+
 VIEW_COMMANDS = (
     Command("-VIEW", view, ("-V",)),
     Command("PLAN", plan),
@@ -430,6 +469,9 @@ VIEW_COMMANDS = (
     Command("VPCONTROL", vpcontrol),
     Command("UCSICON", ucsicon),
     Command("-VPORTS", vports),
+    Command("MSPACE", mspace, ("MS",)),
+    Command("PSPACE", pspace, ("PS",)),
+    Command("MODEL", model),
 )
 
 __all__ = [

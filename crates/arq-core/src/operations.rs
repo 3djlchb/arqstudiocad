@@ -760,7 +760,7 @@ impl CadDocument {
         at: Point2,
         extending: bool,
     ) -> Option<Vec<EntityId>> {
-        let extent = self.spatial_index.bounds()?;
+        let extent = self.index().bounds()?;
         // EXTEND's current on-edge predicate accepts 1e-9 * coordinate scale.
         // Four times the global scale safely encloses that relative slack,
         // ray clipping roundoff and the geometry layer's linear tolerance.
@@ -2504,7 +2504,7 @@ fn edge_curves(doc: &Document, target: EntityId, edges: Option<&[EntityId]>) -> 
     let ids: Vec<EntityId> = match edges {
         Some(edges) => edges.to_vec(),
         None => doc
-            .entities()
+            .entities_of(doc.current_space())
             .into_iter()
             .map(|entity| entity.id())
             .collect(),

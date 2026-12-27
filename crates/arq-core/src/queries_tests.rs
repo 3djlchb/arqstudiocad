@@ -475,7 +475,7 @@ fn a_fence_takes_what_its_segments_meet() {
 fn every_touching(cad: &CadDocument, area: Bounds2) -> Vec<arq_document::EntityId> {
     let tol = Tolerance::default();
     cad.document()
-        .entity_bounds()
+        .entity_bounds(crate::Space::Model)
         .filter(|(_, b)| b.intersects(area, tol))
         .map(|(id, _)| id)
         .collect()
@@ -519,7 +519,13 @@ fn the_index_answers_as_every_entity_looked_at_through_edits() {
     cad.save(&file).unwrap();
     let reopened = CadDocument::open(&file).unwrap();
     std::fs::remove_file(&file).unwrap();
-    assert_eq!(reopened.document().entity_bounds().count(), 400);
+    assert_eq!(
+        reopened
+            .document()
+            .entity_bounds(crate::Space::Model)
+            .count(),
+        400
+    );
     check(&reopened, "built at once");
     cad.move_entities(&ids[..50], arq_geometry::Vector2::new(0.5, 0.25).unwrap())
         .unwrap();

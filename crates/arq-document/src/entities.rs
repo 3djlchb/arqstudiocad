@@ -19,6 +19,7 @@ use crate::entity::{Entity, EntityId, PlanGeometry, PolylineStyle};
 use crate::error::{DocumentError, DocumentResult};
 use crate::hatch_follow::{copied_objects, unfollow};
 use crate::layers::LayerId;
+use crate::layouts::Space;
 use crate::lineweights::LineweightSetting;
 use crate::ocs::{PlanNormal, plan_normal};
 use crate::translate::{
@@ -594,7 +595,7 @@ impl Document {
             common.reactors.clear();
             common.xdictionary_handle = None;
             common.graphic_data = None;
-            let handle = self.cad_mut().add_entity(part)?;
+            let handle = self.place(part)?;
             ids.push(handle.value());
             self.sync_entity(handle.value());
             if let Some(origin) = origin {
@@ -1243,8 +1244,12 @@ impl Document {
 
     /// Snapshots of every entity in model space, in drawing order.
     pub fn entities(&self) -> Vec<Entity> {
-        self.cad()
-            .model_space_entities()
+        self.entities_of(Space::Model)
+    }
+
+    /// Snapshots of every entity in `space`, in drawing order.
+    pub fn entities_of(&self, space: Space) -> Vec<Entity> {
+        self.entities_in(space)
             .map(|e| {
                 let id = e.as_entity().handle().value();
                 self.owned_view(id)
@@ -1257,7 +1262,7 @@ impl Document {
     /// a viewport needs to draw it in its linetype and lineweight, read
     /// without building its [`Entity`], whose box a block reference's
     /// contents must be drawn to know.
-    pub fn styles_in(&self, space: crate::Space) -> impl Iterator<Item = EntityStyle<'_>> + '_ {
+    pub fn styles_in(&self, space: Space) -> impl Iterator<Item = EntityStyle<'_>> + '_ {
         self.entities_in(space).map(entity_style)
     }
 
@@ -1297,16 +1302,16 @@ impl Document {
         }
     }
 
-    /// The plan bounds of every model-space entity that has them, in drawing
+    /// The plan bounds of every entity of `space` that has them, in drawing
     /// order: a cheap pass for spatial queries (no layer names copied).
-    pub fn entity_bounds(&self) -> impl Iterator<Item = (EntityId, Bounds2)> + '_ {
-        self.cad().model_space_entities().filter_map(|e| {
+    pub fn entity_bounds(&self, space: Space) -> impl Iterator<Item = (EntityId, Bounds2)> + '_ {
+        self.entities_in(space).filter_map(|e| {
             let bounds = self.block_extent(e).or_else(|| bounds_of(e))?;
             Some((e.as_entity().handle().value(), bounds))
         })
     }
 
-    /// Adds plan geometry to model space on `layer`; returns its id.
+    /// Adds plan geometry to the current space on `layer`; returns its id.
     pub fn add_entity(&mut self, plan: PlanGeometry, layer: LayerId) -> DocumentResult<EntityId> {
         let name = self
             .layer_uncounted(layer)
@@ -1314,7 +1319,7 @@ impl Document {
             .name()
             .to_owned();
         let drawn = self.drawn(new_entity(plan, &name));
-        let h = self.cad_mut().add_entity(drawn)?;
+        let h = self.place(drawn)?;
         self.sync_entity(h.value());
         Ok(h.value())
     }
@@ -1410,7 +1415,7 @@ impl Document {
         }
     }
 
-    /// Adds a copy of a transformable entity to model space, with the same
+    /// Adds a copy of a transformable entity to the current space, with the same
     /// layer, color and other properties, where the original is; returns
     /// its id. A block's attributes get handles of their own; links the
     /// copy cannot share (reactors, an extension dictionary, cached proxy
@@ -1514,7 +1519,7 @@ impl Document {
         polyline.constant_width = style.width;
         polyline.common.layer = self.current_layer_uncounted().name().to_owned();
         let drawn = self.drawn(EntityType::LwPolyline(polyline));
-        let h = self.cad_mut().add_entity(drawn)?;
+        let h = self.place(drawn)?;
         self.sync_entity(h.value());
         Ok(h.value())
     }
@@ -1546,7 +1551,7 @@ impl Document {
         let text = new_text(content, anchor, height, rotation, &layer, &style);
         // The style's width factor and oblique angle, copied in (ADR 0061 D4).
         let drawn = self.drawn(self.styled_text(text));
-        let h = self.cad_mut().add_entity(drawn)?;
+        let h = self.place(drawn)?;
         self.sync_entity(h.value());
         Ok(h.value())
     }
@@ -1570,7 +1575,7 @@ impl Document {
         crate::drawing::write_plan_ellipse(&mut el, ellipse);
         el.common.layer = self.current_layer_uncounted().name().to_owned();
         let drawn = self.drawn(EntityType::Ellipse(el));
-        let h = self.cad_mut().add_entity(drawn)?;
+        let h = self.place(drawn)?;
         self.sync_entity(h.value());
         Ok(h.value())
     }
@@ -1609,7 +1614,7 @@ impl Document {
     ) -> DocumentResult<EntityId> {
         sp.common.layer = self.current_layer_uncounted().name().to_owned();
         let drawn = self.drawn(EntityType::Spline(sp));
-        let h = self.cad_mut().add_entity(drawn)?;
+        let h = self.place(drawn)?;
         self.sync_entity(h.value());
         Ok(h.value())
     }
@@ -1647,7 +1652,7 @@ impl Document {
             content, anchor, height, rotation, width, attachment, &layer, &style,
         );
         let drawn = self.drawn(text);
-        let h = self.cad_mut().add_entity(drawn)?;
+        let h = self.place(drawn)?;
         self.sync_entity(h.value());
         Ok(h.value())
     }

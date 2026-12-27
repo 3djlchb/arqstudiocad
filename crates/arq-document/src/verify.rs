@@ -9,6 +9,7 @@ use arq_geometry::{Bounds2, Geometry2, Tolerance};
 use crate::document::Document;
 use crate::entity::{Color, Entity, PlanGeometry};
 use crate::layers::Layer;
+use crate::layouts::Space;
 
 /// Differences listed at most; the rest are counted.
 const MAX_DIFFERENCES: usize = 10;
@@ -40,18 +41,22 @@ impl Document {
         if current != back {
             differences.push(format!("current layer {current} became {back}"));
         }
-        compare(
-            &sorted(self.entities()),
-            &sorted(written.entities()),
-            "entities",
-            Entity::id,
-            |a, b| {
-                rules.same_entity(a, b, || {
-                    self.same_body(written, a.id()) || self.same_fit_spline(written, a.id())
-                })
-            },
-            &mut differences,
-        );
+        // The model, then the paper of each layout.
+        let papers = self.layouts().into_iter().map(|l| Space::Layout(l.id));
+        for space in std::iter::once(Space::Model).chain(papers) {
+            compare(
+                &sorted(self.entities_of(space)),
+                &sorted(written.entities_of(space)),
+                "entities",
+                Entity::id,
+                |a, b| {
+                    rules.same_entity(a, b, || {
+                        self.same_body(written, a.id()) || self.same_fit_spline(written, a.id())
+                    })
+                },
+                &mut differences,
+            );
+        }
         compare(
             &self.layers(),
             &written.layers(),

@@ -98,6 +98,9 @@ class Session:
         # Each document's units as last announced (ADR 0053), to tell when
         # an edit, its undo or its redo changed them.
         self._units: dict[int, CadUnits] = {}
+        # The viewport last entered in each layout, by document and layout
+        # (ADR 0072 D4), for MSPACE.
+        self._last_entered: dict[tuple[int, int | None], int] = {}
         #: How points are picked: running snaps, ORTHO, the cursor.
         self.drafting = Drafting(bus)
         # Whether transparency is shown (TRANSPARENCYDISPLAY, ADR 0048 D1):
@@ -244,6 +247,33 @@ class Session:
         self.clear_selection(document)
         self._viewports_changed(document)
 
+    def enter_viewport(self, document: CadDocument, viewport: int | None) -> None:
+        """Enters ``viewport`` of the layout in front, to work on the model
+        through it, or comes back to its paper with ``None`` (ADR 0072 D4):
+        not an edit. Raises the core's error for one that shows nothing."""
+        if document.entered_viewport == viewport:
+            return
+        document.enter_viewport(viewport)
+        if viewport is not None:
+            self._last_entered[document.id, document.front_layout] = viewport
+        self.clear_selection(document)
+        self._viewports_changed(document)
+
+    def viewport_to_enter(self, document: CadDocument) -> int | None:
+        """The viewport MSPACE enters in the layout in front: the one
+        selected, the last one entered, or the first; ``None`` when none
+        shows the model."""
+        layout = document.front_layout
+        if layout is None:
+            return None
+        shown = [
+            viewport.id
+            for viewport in document.layout_viewports(layout)
+            if viewport.on and not viewport.perspective and viewport.factor is not None
+        ]
+        wanted = (*self.selection(document), self._last_entered.get((document.id, layout)))
+        return next((v for v in wanted if v in shown), shown[0] if shown else None)
+
     def _viewports_changed(self, document: CadDocument) -> None:
         self.bus.publish(ViewportsChanged(document.id))
         # The current viewport's grid and snap are the drawing's now.
@@ -359,6 +389,8 @@ class Session:
         self._polygons.pop(document.id, None)
         self._history.pop(document.id, None)
         self._units.pop(document.id, None)
+        for key in [key for key in self._last_entered if key[0] == document.id]:
+            del self._last_entered[key]
         self.bus.publish(DocumentClosed(document.id))
         if self._active == document:
             self._active = None

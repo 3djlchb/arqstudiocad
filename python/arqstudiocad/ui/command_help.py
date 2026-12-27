@@ -84,6 +84,7 @@ def help_names() -> dict[str, str]:
         "status:ISODRAFT": tr("Isometric Drafting"),
         "status:DYN": tr("Dynamic Input"),
         "status:LWT": tr("Lineweight"),
+        "status:SPACE": tr("Paper or Model"),
         "status:TRANSPARENCY": tr("Transparency"),
     }
 
@@ -527,6 +528,10 @@ def help_texts() -> dict[str, str]:
             "Shows the values and the prompts beside the cursor. Right-click for its settings."
         ),
         "status:LWT": tr("Shows or hides the width of the lines on screen."),
+        "status:SPACE": tr(
+            "Says whether you work on the layout's paper or in the model. A click goes from "
+            "the paper into a viewport and back."
+        ),
         "status:TRANSPARENCY": tr("Shows or hides the transparency of the objects."),
     }
 

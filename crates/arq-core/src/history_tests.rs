@@ -1,7 +1,8 @@
 //! Tests of transactions, groups and undo/redo (a submodule of `history`).
 
-use arq_document::{BoundaryKind, Entity, EntityId, Layer, LayerId};
-use arq_geometry::{Point2, Vector2};
+use arq_document::sample_sheets::SampleWindow;
+use arq_document::{BoundaryKind, Entity, EntityId, Layer, LayerId, LayoutId};
+use arq_geometry::{Bounds2, Point2, Vector2};
 
 use super::*;
 
@@ -797,4 +798,182 @@ fn boundaries_of_objects_are_one_step_and_none_without_any() {
     assert_eq!(cad.undo_names().last().copied(), Some("BOUNDARY"));
     cad.undo().unwrap();
     assert_eq!(cad_count(&cad), before);
+}
+
+/// A sheet with a circle on its paper at (50, 50) and a viewport of the
+/// plan at 1:1 around (150, 50), in front; a line in the model.
+fn with_sheet() -> (CadDocument, LayoutId, [EntityId; 3]) {
+    let mut doc = Document::new();
+    let layout = doc.sample_sheet("A-01", (200.0, 100.0));
+    let circle = doc.sample_circle_on(layout, (50.0, 50.0), 10.0);
+    let window = doc.sample_window(
+        layout,
+        SampleWindow {
+            center: (150.0, 50.0),
+            ..SampleWindow::default()
+        },
+    );
+    let mut cad = CadDocument::from_document(doc);
+    let (line, _) = cad.add_line(p(40.0, 50.0), p(60.0, 50.0)).unwrap();
+    cad.bring_to_front(Space::Layout(layout)).unwrap();
+    (cad, layout, [circle, window, line])
+}
+
+#[test]
+fn objects_are_found_in_the_current_space_alone() {
+    let (mut cad, layout, [circle, window, line]) = with_sheet();
+    let all = Bounds2::new(p(-1e4, -1e4), p(1e4, 1e4));
+    assert_eq!(cad.query_entities(all), [circle, window]);
+    assert_eq!(cad.pick(p(60.0, 50.0), 0.5).unwrap(), Some(circle));
+    assert_eq!(cad.pick(p(45.0, 50.0), 0.5).unwrap(), None, "the line's");
+    assert_eq!(cad.bounds().unwrap().max(), p(200.0, 75.0));
+
+    // What is made on the paper is found there, undone or not.
+    let (made, _) = cad.add_line(p(0.0, 0.0), p(5.0, 0.0)).unwrap();
+    assert_eq!(cad.query_entities(all), [circle, window, made]);
+    cad.move_entities(&[made], v(0.0, 90.0)).unwrap();
+    assert_eq!(cad.pick(p(2.0, 90.0), 0.5).unwrap(), Some(made));
+    cad.undo().unwrap();
+    cad.undo().unwrap();
+    assert_eq!(cad.query_entities(all), [circle, window]);
+    cad.redo().unwrap();
+    assert_eq!(cad.pick(p(2.0, 0.0), 0.5).unwrap(), Some(made));
+
+    // Through the viewport, the model's.
+    cad.enter_viewport(Some(window)).unwrap();
+    assert_eq!(cad.query_entities(all), [line]);
+    assert_eq!(cad.pick(p(45.0, 50.0), 0.5).unwrap(), Some(line));
+    let (inside, _) = cad.add_line(p(0.0, 10.0), p(5.0, 10.0)).unwrap();
+    cad.bring_to_front(Space::Model).unwrap();
+    assert_eq!(cad.query_entities(all), [line, inside]);
+    assert_eq!(cad.bounds().unwrap().min(), p(0.0, 10.0));
+    cad.bring_to_front(Space::Layout(layout)).unwrap();
+    assert_eq!(cad.query_entities(all), [circle, window, made]);
+}
+
+#[test]
+fn an_edge_of_another_space_does_not_cut() {
+    let (mut cad, _, _) = with_sheet();
+    cad.bring_to_front(Space::Model).unwrap();
+    cad.add_line(p(0.0, -5.0), p(0.0, 5.0)).unwrap();
+    let layout = cad.document().layouts().last().unwrap().id;
+    cad.bring_to_front(Space::Layout(layout)).unwrap();
+    let (target, _) = cad.add_line(p(-10.0, 0.0), p(10.0, 0.0)).unwrap();
+    let cut = cad.trim_entity(target, p(5.0, 0.0), None, false);
+    assert!(cut.is_err(), "the model's line is not on this paper");
+    let path = [(p(-10.0, 3.0), 0.0), (p(10.0, 3.0), 0.0)];
+    let (polyline, _) = cad.add_polyline(&path, false).unwrap();
+    assert!(
+        cad.trim_entity(polyline, p(5.0, 3.0), None, false).is_err(),
+        "nor cuts a polyline"
+    );
+    cad.add_line(p(2.0, -5.0), p(2.0, 5.0)).unwrap();
+    for (id, y) in [(target, 0.0), (polyline, 3.0)] {
+        cad.trim_entity(id, p(5.0, y), None, false).unwrap();
+        let bounds = cad.document().entity(id).unwrap().bounds().unwrap();
+        assert_eq!(bounds.max(), p(2.0, y), "this paper's does");
+    }
+}
+
+#[test]
+fn zooming_in_a_viewport_is_one_step_until_something_else() {
+    let (mut cad, layout, [circle, window, _]) = with_sheet();
+    let shown = |cad: &CadDocument| {
+        let v = &cad.document().layout_viewports(layout).unwrap()[0];
+        (v.view.center, v.view.height)
+    };
+    let before = shown(&cad);
+    let steps = cad.undo_names().len();
+    let changes = cad.see_through(window, (1.0, 1.0), 40.0).unwrap();
+    assert_eq!(changes.modified(), [window]);
+    cad.see_through(window, (2.0, 2.0), 30.0).unwrap();
+    assert_eq!(cad.undo_names().len(), steps + 1, "joined");
+    assert_eq!(cad.undo_name(), Some("ZOOM"));
+    let same = cad.see_through(window, (2.0, 2.0), 30.0).unwrap();
+    assert!(same.is_empty());
+
+    cad.move_entities(&[circle], v(1.0, 0.0)).unwrap();
+    cad.see_through(window, (3.0, 3.0), 20.0).unwrap();
+    assert_eq!(cad.undo_names().len(), steps + 3, "apart from the move");
+    cad.undo().unwrap();
+    assert_eq!(shown(&cad), ((2.0, 2.0), 30.0));
+    cad.undo().unwrap();
+    cad.undo().unwrap();
+    assert_eq!(shown(&cad), before, "both at once");
+    cad.redo().unwrap();
+    assert_eq!(shown(&cad), ((2.0, 2.0), 30.0));
+
+    assert!(cad.see_through(circle, (0.0, 0.0), 1.0).is_err());
+    assert!(cad.see_through(window, (0.0, 0.0), -1.0).is_err());
+    assert_eq!(shown(&cad), ((2.0, 2.0), 30.0), "as it was");
+}
+
+#[test]
+fn zooming_saved_drawings_modifies_them() {
+    let (mut cad, _, [_, window, _]) = with_sheet();
+    cad.see_through(window, (1.0, 1.0), 40.0).unwrap();
+    let snapshot = cad.snapshot();
+    cad.mark_saved(&snapshot);
+    assert!(!cad.is_modified());
+    cad.see_through(window, (2.0, 1.0), 40.0).unwrap();
+    assert!(cad.is_modified(), "though it joins the step saved");
+}
+
+#[test]
+fn a_command_cancelled_leaves_the_zoom_made_meanwhile() {
+    let (mut cad, layout, [_, window, line]) = with_sheet();
+    let height = |cad: &CadDocument| {
+        cad.document().layout_viewports(layout).unwrap()[0]
+            .view
+            .height
+    };
+    cad.enter_viewport(Some(window)).unwrap();
+    for cancelled in [true, false] {
+        cad.begin_group("LINE");
+        cad.add_line(p(0.0, 0.0), p(1.0, 1.0)).unwrap();
+        let shows = height(&cad) / 2.0;
+        cad.see_through(window, (0.0, 0.0), shows).unwrap();
+        cad.add_line(p(1.0, 1.0), p(2.0, 1.0)).unwrap();
+        if cancelled {
+            cad.cancel_group().unwrap();
+            assert_eq!(cad.document().entities().len(), 1);
+        } else {
+            cad.end_group().unwrap();
+            assert_eq!(cad.undo_name(), Some("LINE"));
+            cad.undo().unwrap();
+        }
+        assert_eq!(height(&cad), shows, "cancelled: {cancelled}");
+        assert_eq!(cad.document().entities()[0].id(), line);
+        assert_eq!(cad.undo_name(), Some("ZOOM"));
+    }
+}
+
+#[test]
+fn what_a_viewport_freezes_is_not_found_through_it() {
+    let mut doc = Document::new();
+    let layout = doc.sample_sheet("A-01", (200.0, 100.0));
+    let furniture = doc.create_layer("Muebles").unwrap();
+    let frozen = vec![furniture];
+    let sees = |frozen| SampleWindow {
+        frozen,
+        ..SampleWindow::default()
+    };
+    let without = doc.sample_window(layout, sees(frozen));
+    let with = doc.sample_window(layout, sees(Vec::new()));
+    let mut cad = CadDocument::from_document(doc);
+    let (line, _) = cad.add_line(p(0.0, 0.0), p(10.0, 0.0)).unwrap();
+    cad.set_entity_layer(&[line], furniture).unwrap();
+    let found = |cad: &CadDocument| {
+        let area = Bounds2::new(p(-1.0, -1.0), p(11.0, 1.0));
+        (
+            cad.pick(p(5.0, 0.0), 0.5).unwrap(),
+            cad.select_window(area, true),
+        )
+    };
+    assert_eq!(found(&cad), (Some(line), vec![line]), "in the Model tab");
+    cad.bring_to_front(Space::Layout(layout)).unwrap();
+    cad.enter_viewport(Some(without)).unwrap();
+    assert_eq!(found(&cad), (None, vec![]));
+    cad.enter_viewport(Some(with)).unwrap();
+    assert_eq!(found(&cad), (Some(line), vec![line]));
 }

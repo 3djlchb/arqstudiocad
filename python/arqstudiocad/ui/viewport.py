@@ -281,6 +281,8 @@ ACQUIRED_PIXELS = 4
 FRAME_DARK: RGBA = (10, 155, 224, 255)
 FRAME_LIGHT: RGBA = (11, 111, 166, 255)
 FRAME_IDLE: RGBA = (74, 85, 96, 255)
+#: How wide the border of the viewport entered is drawn (ADR 0072 D4).
+ENTERED_WIDTH = 3.0
 #: Half the side of a grip, in logical pixels (AutoCAD's GRIPSIZE is 5).
 GRIP_PIXELS = 5
 #: The hot grip, the one being edited (AutoCAD's red).
@@ -472,6 +474,12 @@ class Viewport(QWidget):
     #: An entity was double-clicked with the left button (its id), with no
     #: point asked for: it should be edited.
     entity_double_clicked = Signal(int)
+    #: A double click on a layout's sheet asks to enter this viewport of it,
+    #: or with ``None`` to leave the one entered (ADR 0072 D4).
+    space_requested = Signal(object)
+    #: Zooming or panning through a viewport entered changed what it shows:
+    #: the changes, already made, to be announced.
+    seen_through = Signal(object)
     #: The view changed (its name, ``"top"`` for the plan; ADR 0030).
     view_changed = Signal(str)
     #: Redrawn: a view or a visual style kept in the drawing may have
@@ -554,6 +562,9 @@ class Viewport(QWidget):
         # whatever size the widget ends up, until the user zooms or pans (a
         # new tab starts tiny, then grows).
         self._auto_fit = True
+        # What was just announced of a zoom through a viewport: shown here
+        # already.
+        self._told: CadChangeSet | None = None
         self._drag: QPointF | None = None
         # Selection: what the session says is selected, what the cursor
         # rests on, and where a left-button press started.
@@ -737,7 +748,7 @@ class Viewport(QWidget):
 
     def zoom_extents(self) -> bool:
         changed = self.view.zoom_extents()
-        self._redraw()
+        self._moved()
         return changed
 
     def home(self) -> None:
@@ -827,6 +838,7 @@ class Viewport(QWidget):
         self._press = self._band = None
         self._drop_gesture()
         self._zoom_from = None
+        self._tell_moved()
         if self._drag is None:
             self.setCursor(self._rest_cursor())
         self.update()
@@ -975,10 +987,65 @@ class Viewport(QWidget):
             self.update()
 
     def zoom(self, factor: float) -> None:
-        """Zooms about the middle of the view."""
+        """Zooms about the middle of the view, or of the viewport entered."""
+        x, y = self.view.width / 2, self.view.height / 2
+        edge = [point for path in self.view.entered_edge() for point in path]
+        if edge:
+            across, down = [p[0] for p in edge], [p[1] for p in edge]
+            x, y = (min(across) + max(across)) / 2, (min(down) + max(down)) / 2
+        self.view.zoom_at(x, y, factor)
+        self._moved()
+
+    def _moved(self) -> None:
+        """After a zoom or a pan: the view stays where it was put. Through a
+        viewport entered what changed is that one's view, an edit, announced
+        when the button that drags it is let go."""
         self._auto_fit = False
-        self.view.zoom_at(self.view.width / 2, self.view.height / 2, factor)
+        if self._drag is None and self._zoom_from is None:
+            self._tell_moved()
         self._redraw()
+
+    def _tell_moved(self) -> None:
+        """Announces what zooming and panning through a viewport changed,
+        already shown here."""
+        changes = self.view.take_changes()
+        if changes is not None:
+            self._told = changes
+            self.seen_through.emit(changes)
+            self._told = None
+
+    def follow_space(self) -> None:
+        """Follows the drawing entering a viewport of the sheet, or leaving
+        it (ADR 0072 D4): what was under the cursor is not any more."""
+        self._tell_moved()
+        was = self.view.entered
+        self.view.follow_entered()
+        if self.view.entered != was:
+            self._press = self._band = None
+            self._drop_gesture()
+            self._hover = self._target = self._snap = self._snapped = None
+            self.cells.leave()
+            self.update()
+
+    def _asks_space(self, position: QPointF, picked: int | None) -> bool:
+        """Whether a double click there enters a viewport of the sheet or
+        leaves the one entered (ADR 0072 D4), and asks for it: inside the
+        one entered, and on what is drawn on the paper, it does not."""
+        if not self.on_sheet or self.layout_id is None:
+            return False
+        x, y = self._physical(position)
+        found = self.view.window_at(x, y)
+        if self.view.entered is not None:
+            if self.view.shows_at(x, y):
+                return False
+        else:
+            windows = {v.id for v in self.document.layout_viewports(self.layout_id)}
+            if found is None or (picked is not None and picked not in windows):
+                return False
+        self._press = self._band = None
+        self._drop_gesture()
+        self.space_requested.emit(found)
+        return True
 
     @property
     def view_name(self) -> str:
@@ -1066,7 +1133,7 @@ class Viewport(QWidget):
         if not self._in_front:
             self._behind = True
             return
-        changed = self.view.update(changes)
+        changed = changes is not self._told and self.view.update(changes)
         if (
             changes.document_changed
             or changes.layers_created
@@ -1539,11 +1606,10 @@ class Viewport(QWidget):
         notches = event.angleDelta().y() / 120
         if notches:
             x, y = self._physical(event.position())
-            self._auto_fit = False
             if self._wheel_reversed:
                 notches = -notches
             self.view.zoom_at(x, y, self._wheel_step**notches)
-            self._redraw()
+            self._moved()
         event.accept()
 
     def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802 (Qt API)
@@ -1690,9 +1756,8 @@ class Viewport(QWidget):
             ratio = self.devicePixelRatioF()
             delta = position - self._drag
             self._drag = position
-            self._auto_fit = False
             self.view.pan(delta.x() * ratio, delta.y() * ratio)
-            self._redraw()
+            self._moved()
         elif self._cell_drag and left:
             self.cells.drag(position)
         elif self._press is not None and event.buttons() & Qt.MouseButton.LeftButton:
@@ -1763,6 +1828,7 @@ class Viewport(QWidget):
             self._drag_from = None
         if event.button() == Qt.MouseButton.LeftButton and self._zoom_from is not None:
             self._zoom_from = None
+            self._tell_moved()
             if not self._over_control(event.position()):
                 self._move_crosshair(event.position())
             event.accept()
@@ -1784,6 +1850,7 @@ class Viewport(QWidget):
             event.button() == Qt.MouseButton.LeftButton and self._panning and self._drag is not None
         ):
             self._drag = None
+            self._tell_moved()
             self.setCursor(self._rest_cursor())
             self._move_crosshair(event.position())
             event.accept()
@@ -1865,7 +1932,9 @@ class Viewport(QWidget):
                 return
         if event.button() == Qt.MouseButton.LeftButton and not self._asking:
             picked = self.pick_at(event.position())
-            if self.cells.double_click(event.position(), picked):
+            if self._asks_space(event.position(), picked):
+                pass  # into a viewport of the sheet, or out of it
+            elif self.cells.double_click(event.position(), picked):
                 pass  # open for writing
             elif picked is not None:
                 self.entity_double_clicked.emit(picked)
@@ -2219,9 +2288,9 @@ class Viewport(QWidget):
 
     def pick_at(self, position: QPointF) -> int | None:
         """The entity under ``position``, within the pick box, in any
-        view."""
+        view; none outside the viewport entered."""
         x, y = self._physical(position)
-        if not self.in_plan:
+        if not self.in_plan or not self.view.shows_at(x, y):
             return self.view.pick(x, y, self._pickbox * self.devicePixelRatioF())
         aperture = self._pickbox * self.devicePixelRatioF() / self.view.scale
         return self.document.pick(self.view.to_world(x, y), aperture)
@@ -2239,9 +2308,8 @@ class Viewport(QWidget):
         if remove:
             self.deselect_requested.emit(found)
         elif end.x() < start.x() and self.in_plan:
-            a = self.view.to_world(*self._physical(start))
-            b = self.view.to_world(*self._physical(end))
-            self.crossing_requested.emit(found, CadBounds2(a, b))
+            area = CadBounds2(self._corner(start), self._corner(end))
+            self.crossing_requested.emit(found, area)
         else:
             self.select_requested.emit(found)
 
@@ -2258,7 +2326,7 @@ class Viewport(QWidget):
         kind = self._lasso_kind
         if len(kept) < (2 if kind == "fence" else 3):
             return
-        world = [self.view.to_world(*self._physical(at)) for at in kept]
+        world = [self._corner(at) for at in kept]
         try:
             if kind == "fence":
                 found = tuple(self.document.select_fence(world))
@@ -2291,9 +2359,13 @@ class Viewport(QWidget):
         if not self.in_plan:
             corners = (*self._physical(start), *self._physical(end))
             return tuple(self.view.select_window(*corners, crossing))
-        a = self.view.to_world(*self._physical(start))
-        b = self.view.to_world(*self._physical(end))
-        return tuple(self.document.select_window(CadBounds2(a, b), crossing=crossing))
+        area = CadBounds2(self._corner(start), self._corner(end))
+        return tuple(self.document.select_window(area, crossing=crossing))
+
+    def _corner(self, position: QPointF) -> Point:
+        """A corner of a window of selection at ``position``, in plan: no
+        farther than the edge of the viewport entered."""
+        return self.view.to_world(*self.view.held(*self._physical(position)))
 
     def _aim(self, position: QPointF) -> None:
         """Where a click at ``position`` puts the point: the snap found
@@ -2349,6 +2421,8 @@ class Viewport(QWidget):
             if snapping and snap_type == "polar" and self.drafting is not None
             else None
         )
+        # Nor is anything snapped to outside the viewport entered.
+        free = free or not self.view.shows_at(*self._physical(position))
         snaps = self.drafting.active_snaps() if self.drafting is not None and not free else ()
         # Extension and Parallel are tracking's, not the core's.
         point_snaps = [k for k in snaps if k not in TRACKING_SNAPS]
@@ -2601,7 +2675,8 @@ class Viewport(QWidget):
         the CPU image, or drawn by the GPU."""
         origin, axes = self.view.world_axes
         ratio = self.devicePixelRatioF()
-        if self._show_axes:
+        # Through a viewport, only where it shows the model's origin.
+        if self._show_axes and self.view.shows_at(*origin):
             out = world_axes_overlay(
                 (origin[0] / ratio, origin[1] / ratio),
                 axes,
@@ -2616,6 +2691,10 @@ class Viewport(QWidget):
             # On the paper, not on the window's colors.
             text = rgba(crosshair_color(Crosshair(), QColor(*self.view.background)))
             self._sheet_words(out, text)
+            for path in self.view.entered_edge():
+                # The viewport entered, its border thick, as AutoCAD's.
+                border = tuple((x / ratio, y / ratio) for x, y in path)
+                out.items.append(Stroke(border, text, ENTERED_WIDTH))
         if self.hatching is not None:
             self.hatching.draw(self, out)
         if self._selected:
@@ -3303,21 +3382,29 @@ class Viewport(QWidget):
     def _pan_pixels(self, dx: float, dy: float) -> None:
         """Moves the view, in logical pixels."""
         ratio = self.devicePixelRatioF()
-        self._auto_fit = False
         self.view.pan(dx * ratio, dy * ratio)
-        self._redraw()
+        self._moved()
 
     def _shown_grips(self) -> tuple[CadGrip, ...]:
         """The grips drawn and clicked: none outside the plan, for now. Of a
         table's, those with room beside the one before them."""
         if not self.in_plan:
             return ()
-        if all(grip.kind != "TBL" for grip in self._grips):
-            return self._grips
+        if self.view.entered is not None:
+            # What the viewport entered does not show has none.
+            grips = tuple(
+                grip
+                for grip in self._grips
+                if self.view.shows_at(*self.view.to_screen(*grip.point))
+            )
+        else:
+            grips = self._grips
+        if all(grip.kind != "TBL" for grip in grips):
+            return grips
         apart = (2 * GRIP_PIXELS + 2) * self.devicePixelRatioF()
         shown: list[CadGrip] = []
         last = (math.inf, math.inf)
-        for grip in self._grips:
+        for grip in grips:
             if grip.kind in ("TBL", "INS"):
                 at = self.view.to_screen(*grip.point)
                 if grip.kind == "TBL" and grip != self._hot and math.dist(at, last) < apart:

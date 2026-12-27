@@ -10,7 +10,7 @@
 use std::path::Path;
 
 use arq_document::{
-    Change, ChangeSet, Document, GridSnap, LayoutId, Space, TiledViewport, ViewportLayout,
+    Change, ChangeSet, Document, EntityId, GridSnap, LayoutId, Space, TiledViewport, ViewportLayout,
 };
 
 use crate::error::{CadError, CadResult};
@@ -23,6 +23,9 @@ struct Step {
     name: String,
     changes: Vec<Change>,
     summary: ChangeSet,
+    /// The viewport of a sheet it only zoomed or panned in, if that is all
+    /// it did: the next time joins it.
+    sees: Option<EntityId>,
 }
 
 /// The step being built by an open group.
@@ -35,7 +38,10 @@ struct Group {
 /// One open drawing: the document plus its history.
 pub struct CadDocument {
     doc: Document,
-    pub(crate) spatial_index: SpatialIndex,
+    /// Where the entities of model space are.
+    spatial_index: SpatialIndex,
+    /// Where those of the sheet in front are, when one is.
+    paper_index: Option<SpatialIndex>,
     undo: Vec<Step>,
     redo: Vec<Step>,
     group: Option<Group>,
@@ -69,10 +75,11 @@ impl CadDocument {
 
     /// Wraps a loaded document, with an empty history.
     pub fn from_document(doc: Document) -> Self {
-        let spatial_index = SpatialIndex::from_document(&doc);
-        Self {
+        let spatial_index = SpatialIndex::from_document(&doc, Space::Model);
+        let mut cad = Self {
             doc,
             spatial_index,
+            paper_index: None,
             undo: Vec::new(),
             redo: Vec::new(),
             group: None,
@@ -81,7 +88,36 @@ impl CadDocument {
             lineweight_display: None,
             views: 0,
             saved_views: 0,
+        };
+        cad.index_sheet();
+        cad
+    }
+
+    /// Where the entities of the current space are.
+    pub(crate) fn index(&self) -> &SpatialIndex {
+        match (&self.paper_index, self.doc.current_space()) {
+            (Some(paper), space @ Space::Layout(_)) if paper.space() == space => paper,
+            _ => &self.spatial_index,
         }
+    }
+
+    /// Indexes the sheet in front, when it is another than the one that is.
+    fn index_sheet(&mut self) {
+        let front = self.doc.space_in_front();
+        if self.paper_index.as_ref().map(SpatialIndex::space) == Some(front) {
+            return;
+        }
+        self.paper_index =
+            (front != Space::Model).then(|| SpatialIndex::from_document(&self.doc, front));
+    }
+
+    /// Brings the indexes up to date after `change`.
+    fn index_change(&mut self, change: &ChangeSet) {
+        self.spatial_index.apply_change(&self.doc, change);
+        if let Some(paper) = &mut self.paper_index {
+            paper.apply_change(&self.doc, change);
+        }
+        self.index_sheet();
     }
 
     /// How the formulas of its tables say what is true, and what time it is
@@ -215,6 +251,7 @@ impl CadDocument {
     pub fn bring_to_front(&mut self, space: Space) -> CadResult<()> {
         let before = self.doc.space_in_front();
         self.doc.bring_to_front(space)?;
+        self.index_sheet();
         self.seen(space != before);
         Ok(())
     }
@@ -233,6 +270,56 @@ impl CadDocument {
         self.doc.keep_sheet_view(id, center, width, height)?;
         self.seen(self.doc.sheet_view(id) != before);
         Ok(())
+    }
+
+    /// Enters a viewport of the sheet in front, or goes back to its paper
+    /// (ADR 0072 D4; see `Document::enter_viewport`). Not an edit.
+    pub fn enter_viewport(&mut self, id: Option<EntityId>) -> CadResult<()> {
+        Ok(self.doc.enter_viewport(id)?)
+    }
+
+    /// Has a viewport of a layout show another part of the model, or at
+    /// another scale, by zooming or panning in it (see
+    /// `Document::set_viewport_view`). It changes what is plotted, so it is
+    /// an edit; one after another are one undo step, as AutoCAD joins them.
+    ///
+    /// Seen while a command's group is open, it is a step of its own before
+    /// the group's: cancelling the command leaves it.
+    pub fn see_through(
+        &mut self,
+        id: EntityId,
+        center: (f64, f64),
+        height: f64,
+    ) -> CadResult<ChangeSet> {
+        self.doc.begin_change()?;
+        if let Err(e) = self.doc.set_viewport_view(id, center, height) {
+            self.doc.rollback_change()?;
+            return Err(e.into());
+        }
+        let change = self.doc.commit_change()?;
+        let summary = change.summary().clone();
+        if summary.is_empty() {
+            return Ok(summary);
+        }
+        self.index_change(&summary);
+        let serial = self.take_serial();
+        let joins = self.redo.is_empty();
+        self.redo.clear();
+        match self.undo.last_mut() {
+            Some(step) if joins && step.sees == Some(id) => {
+                step.serial = serial;
+                step.summary = step.summary.then(&summary);
+                step.changes.push(change);
+            }
+            _ => self.undo.push(Step {
+                serial,
+                name: "ZOOM".to_owned(),
+                changes: vec![change],
+                summary: summary.clone(),
+                sees: Some(id),
+            }),
+        }
+        Ok(summary)
     }
 
     /// Makes `viewport` the current one (ADR 0052 D4). Not an edit.
@@ -305,7 +392,7 @@ impl CadDocument {
         let change = self.doc.commit_change()?;
         check_model(&self.doc);
         let summary = change.summary().clone();
-        self.spatial_index.apply_change(&self.doc, &summary);
+        self.index_change(&summary);
         if summary.is_empty() {
             return Ok((value, summary));
         }
@@ -322,6 +409,7 @@ impl CadDocument {
                     name: name.to_owned(),
                     changes: vec![change],
                     summary: summary.clone(),
+                    sees: None,
                 });
             }
         }
@@ -341,6 +429,7 @@ impl CadDocument {
                         name: name.to_owned(),
                         changes: Vec::new(),
                         summary: ChangeSet::default(),
+                        sees: None,
                     },
                     depth: 0,
                 });
@@ -390,7 +479,7 @@ impl CadDocument {
         }
         self.keep_view_again()?;
         let summary = group.step.summary.inverted();
-        self.spatial_index.apply_change(&self.doc, &summary);
+        self.index_change(&summary);
         Ok(summary)
     }
 
@@ -407,7 +496,7 @@ impl CadDocument {
         self.keep_view_again()?;
         check_model(&self.doc);
         let summary = step.summary.inverted();
-        self.spatial_index.apply_change(&self.doc, &summary);
+        self.index_change(&summary);
         self.redo.push(step);
         Ok(summary)
     }
@@ -425,7 +514,7 @@ impl CadDocument {
         self.keep_view_again()?;
         check_model(&self.doc);
         let summary = step.summary.clone();
-        self.spatial_index.apply_change(&self.doc, &summary);
+        self.index_change(&summary);
         self.undo.push(step);
         Ok(summary)
     }

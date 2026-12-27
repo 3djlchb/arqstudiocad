@@ -11,8 +11,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use arq_render::{
     Camera, ComplexGlyph, Desk, GlyphRotationMode, GpuBackend, GpuRenderer, Grid, GridLook, Image,
-    LineweightDisplay, Overlay, OverlayItem, OverlayLabel, Scene, SheetFrame, SheetScene, Style,
-    View, VisualStyle, render_over, render_sheet,
+    LineweightDisplay, Overlay, OverlayItem, OverlayLabel, Scene, SheetFrame, SheetScene,
+    SheetWindow, Style, View, VisualStyle, render_over, render_sheet,
 };
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
@@ -44,6 +44,54 @@ type PyComplexGlyph = (
     Vec<Vec<(f64, f64)>>,
 );
 
+/// Left, top, right and bottom, in pixels.
+type PixelRect = (f64, f64, f64, f64);
+
+/// The parts of the polyline `path` inside `rect`.
+fn cut_to(path: &[(f64, f64)], rect: PixelRect) -> Vec<Vec<(f64, f64)>> {
+    let (left, top, right, bottom) = rect;
+    let inside = |p: &(f64, f64)| p.0 >= left && p.0 <= right && p.1 >= top && p.1 <= bottom;
+    if path.iter().all(inside) {
+        return vec![path.to_vec()];
+    }
+    let mut parts: Vec<Vec<(f64, f64)>> = Vec::new();
+    // Whether the last part goes on into the next segment.
+    let mut open = false;
+    for ends in path.windows(2) {
+        let (a, b) = (ends[0], ends[1]);
+        let d = (b.0 - a.0, b.1 - a.1);
+        let (mut from, mut to) = (0.0_f64, 1.0_f64);
+        let mut seen = true;
+        for (step, room) in [
+            (-d.0, a.0 - left),
+            (d.0, right - a.0),
+            (-d.1, a.1 - top),
+            (d.1, bottom - a.1),
+        ] {
+            if step == 0.0 {
+                seen &= room >= 0.0;
+            } else if step < 0.0 {
+                from = from.max(room / step);
+            } else {
+                to = to.min(room / step);
+            }
+        }
+        if !seen || from > to {
+            open = false;
+            continue;
+        }
+        let at = |t: f64| (a.0 + d.0 * t, a.1 + d.1 * t);
+        if !(open && from == 0.0) {
+            parts.push(vec![at(from)]);
+        }
+        if let Some(part) = parts.last_mut() {
+            part.push(at(to));
+        }
+        open = to == 1.0;
+    }
+    parts
+}
+
 /// What a view draws.
 enum Drawn {
     /// Model space, as one of its viewports sees it.
@@ -62,6 +110,11 @@ struct Sheet {
 struct State {
     drawn: Drawn,
     camera: Camera,
+    /// The viewport of the sheet entered, to work on the model through it
+    /// (ADR 0072 D4), as the drawing says.
+    entered: Option<u64>,
+    /// What zooming and panning in it changed, until it is taken.
+    changed: Option<arq_core::CadChangeSet>,
     style: Style,
     /// The GPU presenting into a window, when attached.
     gpu: Option<GpuRenderer>,
@@ -73,12 +126,77 @@ struct State {
 }
 
 impl State {
-    /// The scene the cursor is over: model space's, or the paper's.
+    /// The scene worked on: model space's, the paper's, or the one seen
+    /// through the viewport entered.
     fn scene(&self) -> &Scene {
+        self.eye().1
+    }
+
+    /// The camera it is seen through. A pixel is the same one for all.
+    fn lens(&self) -> Camera {
+        self.eye().0
+    }
+
+    fn eye(&self) -> (Camera, &Scene) {
         match &self.drawn {
-            Drawn::Model(scene) => scene,
-            Drawn::Sheet(sheet) => sheet.scene.paper(),
+            Drawn::Model(scene) => (self.camera, scene),
+            Drawn::Sheet(sheet) => {
+                let through = self.window().and_then(|window| {
+                    let scene = sheet.scene.scene_of(window.viewport.id)?;
+                    Some((window.camera(&self.camera), scene))
+                });
+                through.unwrap_or((self.camera, sheet.scene.paper()))
+            }
         }
+    }
+
+    /// The viewport entered, when it shows something of the model.
+    fn window(&self) -> Option<&SheetWindow> {
+        let Drawn::Sheet(sheet) = &self.drawn else {
+            return None;
+        };
+        let window = sheet.scene.window(self.entered?)?;
+        window.shows().then_some(window)
+    }
+
+    /// The box in pixels what is drawn over the model stays in: that of
+    /// the viewport entered.
+    fn within(&self) -> Option<PixelRect> {
+        let place = self.window()?.place;
+        let (left, top) = self.camera.to_screen(place.min().x(), place.max().y());
+        let (right, bottom) = self.camera.to_screen(place.max().x(), place.min().y());
+        Some((left, top, right, bottom))
+    }
+
+    /// Whether the current space is seen at pixel `(x, y)`: always, but
+    /// for a viewport entered, whose edge ends it.
+    fn sees(&self, x: f64, y: f64) -> bool {
+        let (u, v) = self.camera.to_world(x, y);
+        self.window()
+            .is_none_or(|w| arq_geometry::Point2::new(u, v).is_ok_and(|at| w.holds(at)))
+    }
+
+    /// Pixel `(x, y)`, or the closest one of the viewport entered.
+    fn held(&self, x: f64, y: f64) -> (f64, f64) {
+        self.within().map_or((x, y), |(left, top, right, bottom)| {
+            (
+                x.clamp(left, right.max(left)),
+                y.clamp(top, bottom.max(top)),
+            )
+        })
+    }
+
+    /// `paths` in pixels, without what falls outside the viewport entered.
+    fn trimmed(&self, paths: Vec<Vec<(f64, f64)>>) -> Vec<Vec<(f64, f64)>> {
+        match self.within() {
+            Some(rect) => paths.iter().flat_map(|p| cut_to(p, rect)).collect(),
+            None => paths,
+        }
+    }
+
+    /// The outlines of `shapes` as the view shows them.
+    fn outlined(&self, shapes: &[arq_core::Shape]) -> Vec<Vec<(f64, f64)>> {
+        self.trimmed(arq_render::shapes_outline(shapes, &self.lens()))
     }
 
     /// Model space's own scene, to be seen another way; a sheet is seen
@@ -151,7 +269,7 @@ impl CadView {
             .map(|[a, b]| Ok(arq_core::Shape::Line(Line::new(a, b).py()?)))
             .collect::<PyResult<Vec<_>>>()?;
         let state = self.state();
-        Ok(arq_render::shapes_outline(&shapes, &state.camera))
+        Ok(state.outlined(&shapes))
     }
 
     /// The grid's lines as the view shows them, `ratio` physical pixels a
@@ -210,10 +328,52 @@ impl CadView {
         })
     }
 
+    /// The viewport entered, when it is of the sheet shown here.
+    fn entered_in(&self, doc: &arq_core::Document) -> Option<u64> {
+        let here = arq_core::Space::Layout(self.layout?);
+        doc.viewport_entered()
+            .filter(|_| doc.space_in_front() == here)
+    }
+
+    /// Has the viewport entered show what `seen` says of it, in the drawing
+    /// and here, when it is not locked: an edit. `false` when none is, or it
+    /// is locked, and the sheet is what moves (ADR 0072 D4).
+    fn look_through(
+        &self,
+        state: &mut State,
+        seen: impl FnOnce(&SheetWindow, &Camera, &Scene) -> Option<((f64, f64), f64)>,
+    ) -> PyResult<bool> {
+        let Some(window) = state.window().filter(|w| !w.viewport.locked) else {
+            return Ok(false);
+        };
+        let id = window.viewport.id;
+        let Some((center, height)) = seen(window, &state.camera, state.scene()) else {
+            return Ok(false);
+        };
+        let Drawn::Sheet(sheet) = &mut state.drawn else {
+            return Ok(false);
+        };
+        let Sheet { scene, given, .. } = &mut **sheet;
+        let changes = self
+            .document
+            .get()
+            .edit_core(|cad| {
+                let changes = cad.see_through(id, center, height)?;
+                scene.update(cad.document(), &changes, given);
+                Ok::<_, arq_core::CadError>(changes)
+            })
+            .py()?;
+        state.changed = Some(match state.changed.take() {
+            Some(before) => before.then(&changes),
+            None => changes,
+        });
+        Ok(true)
+    }
+
     /// Keeps what the camera shows in the drawing, its view, center and
     /// height (ADR 0030 D2): not an edit, saved with its next save.
     fn keep(&self, state: &State) -> PyResult<()> {
-        let (view, camera) = (state.scene().view(), state.camera);
+        let (view, camera) = (state.model().map_or(View::Top, Scene::view), state.camera);
         self.document
             .get()
             .edit_core(|cad| match self.layout {
@@ -392,6 +552,8 @@ impl CadView {
                     given,
                 })),
                 camera,
+                entered: None,
+                changed: None,
                 style: Style::default(),
                 gpu: None,
                 grid: None,
@@ -447,6 +609,8 @@ impl CadView {
             state: Mutex::new(State {
                 drawn: Drawn::Model(Box::new(scene)),
                 camera,
+                entered: None,
+                changed: None,
                 style: Style::default(),
                 gpu: None,
                 grid: None,
@@ -535,11 +699,14 @@ impl CadView {
         let doc = self.document.get();
         py.detach(|| {
             let mut state = self.state();
-            doc.read_core(|cad| match &mut state.drawn {
-                Drawn::Model(scene) => scene.update(cad.document(), &changes),
-                Drawn::Sheet(sheet) => {
-                    let Sheet { scene, given, .. } = &mut **sheet;
-                    scene.update(cad.document(), &changes, given)
+            doc.read_core(|cad| {
+                state.entered = self.entered_in(cad.document());
+                match &mut state.drawn {
+                    Drawn::Model(scene) => scene.update(cad.document(), &changes),
+                    Drawn::Sheet(sheet) => {
+                        let Sheet { scene, given, .. } = &mut **sheet;
+                        scene.update(cad.document(), &changes, given)
+                    }
                 }
             })
         })
@@ -570,6 +737,7 @@ impl CadView {
                     }
                 }
             }
+            state.entered = doc.read_core(|cad| self.entered_in(cad.document()))?;
             Ok::<_, arq_core::CadError>(())
         })
         .py()
@@ -852,9 +1020,9 @@ impl CadView {
                 return Ok(None);
             }
             let (min, max) = (bounds.min(), bounds.max());
-            let (left, top) = state.camera.to_screen(min.x(), max.y());
-            let (right, bottom) = state.camera.to_screen(max.x(), min.y());
-            let (width, height) = state.camera.size();
+            let (left, top) = state.lens().to_screen(min.x(), max.y());
+            let (right, bottom) = state.lens().to_screen(max.x(), min.y());
+            let (width, height) = state.lens().size();
             // A pixel more all round, for the smoothing of its edges.
             let near = |from: f64, size: u32| (from.floor() - 1.0).clamp(0.0, f64::from(size));
             let far = |to: f64, size: u32| (to.ceil() + 1.0).clamp(0.0, f64::from(size));
@@ -878,7 +1046,7 @@ impl CadView {
             .py()?;
         let image = py.detach(|| {
             let state = self.state();
-            let camera = state.camera.part(left, top, width, height);
+            let camera = state.lens().part(left, top, width, height);
             arq_render::render_hatch(items, state.scene(), &camera, state.style)
         });
         Ok(Some((place, PyBytes::new(py, &image.pixels))))
@@ -1057,8 +1225,18 @@ impl CadView {
 
     /// Shows everything drawn (zoom extents); `False` when nothing is.
     /// What it shows is kept in the drawing (ADR 0030 D2).
+    /// Through a viewport entered and not locked, everything of the model
+    /// it sees: an edit, see :meth:`take_changes`.
     fn zoom_extents(&self) -> PyResult<bool> {
         let mut state = self.state();
+        let through = self.look_through(&mut state, |window, sheet, scene| {
+            scene
+                .bounds()
+                .map(|bounds| window.view_of_all(sheet, bounds))
+        })?;
+        if through {
+            return Ok(true);
+        }
         let Some(bounds) = state.bounds() else {
             return Ok(false);
         };
@@ -1092,19 +1270,102 @@ impl CadView {
         })
     }
 
+    /// What zooming and panning through a viewport of the sheet changed in
+    /// the drawing since this was last asked, already shown here; ``None``
+    /// when nothing. They are edits, one undo step while they go on.
+    fn take_changes(&self) -> Option<CadChangeSet> {
+        self.state().changed.take().map(CadChangeSet)
+    }
+
+    /// Reads again which viewport of the sheet the drawing says is
+    /// entered: from then on pixels are the model's as it shows it, and
+    /// what is picked too; with none, the paper's.
+    fn follow_entered(&self) -> PyResult<()> {
+        let mut state = self.state();
+        state.entered = self
+            .document
+            .get()
+            .read_core(|cad| self.entered_in(cad.document()))
+            .py()?;
+        Ok(())
+    }
+
+    /// Pixel ``(x, y)``, or the closest one of the viewport entered: where
+    /// a window of selection ends, which takes nothing out of sight.
+    fn held(&self, x: f64, y: f64) -> (f64, f64) {
+        self.state().held(x, y)
+    }
+
+    /// Whether pixel ``(x, y)`` is where the current space is seen: always,
+    /// but for a viewport entered, whose edge ends it.
+    fn shows_at(&self, x: f64, y: f64) -> bool {
+        self.state().sees(x, y)
+    }
+
+    /// The viewport of the sheet entered; ``None`` on the paper, and on
+    /// model space.
+    #[getter]
+    fn entered(&self) -> Option<u64> {
+        self.state().window().map(|w| w.viewport.id)
+    }
+
+    /// The viewport under pixel ``(x, y)`` that shows something of the
+    /// model, the last drawn first; ``None`` when there is none.
+    fn window_at(&self, x: f64, y: f64) -> Option<u64> {
+        let state = self.state();
+        let Drawn::Sheet(sheet) = &state.drawn else {
+            return None;
+        };
+        let (u, v) = state.camera.to_world(x, y);
+        let at = arq_geometry::Point2::new(u, v).ok()?;
+        let mut windows = sheet.scene.windows().iter().rev();
+        windows
+            .find(|w| w.shows() && w.holds(at))
+            .map(|w| w.viewport.id)
+    }
+
+    /// The edge of the viewport entered in pixels, as closed paths: its
+    /// rectangle, or the shape it is clipped to; empty on the paper.
+    fn entered_edge(&self) -> Vec<Vec<(f64, f64)>> {
+        let state = self.state();
+        state
+            .window()
+            .map_or_else(Vec::new, |w| w.edge(&state.camera))
+    }
+
     /// Zooms by `factor` (above 1 closer) about the pixel `(x, y)`, which
     /// keeps showing the same world point: zooming with the wheel. Kept in
     /// the drawing (ADR 0030 D2).
+    /// Through a viewport entered and not locked, the model in it: an edit,
+    /// see :meth:`take_changes`.
     fn zoom_at(&self, x: f64, y: f64, factor: f64) -> PyResult<()> {
         let mut state = self.state();
+        let through = self.look_through(&mut state, |window, sheet, _| {
+            let mut eye = window.camera(sheet);
+            eye.zoom_at(x, y, factor);
+            Some(window.view_as(sheet, &eye))
+        })?;
+        if through {
+            return Ok(());
+        }
         state.camera.zoom_at(x, y, factor);
         self.keep(&state)
     }
 
     /// Moves the view by a drag of `(dx, dy)` pixels. Kept in the drawing
     /// (ADR 0030 D2).
+    /// Through a viewport entered and not locked, the model in it: an edit,
+    /// see :meth:`take_changes`.
     fn pan(&self, dx: f64, dy: f64) -> PyResult<()> {
         let mut state = self.state();
+        let through = self.look_through(&mut state, |window, sheet, _| {
+            let mut eye = window.camera(sheet);
+            eye.pan(dx, dy);
+            Some(window.view_as(sheet, &eye))
+        })?;
+        if through {
+            return Ok(());
+        }
         state.camera.pan(dx, dy);
         self.keep(&state)
     }
@@ -1112,12 +1373,12 @@ impl CadView {
     /// Pixel `(x, y)` to world coordinates; outside the plan, to the
     /// view's plane (across, up).
     fn to_world(&self, x: f64, y: f64) -> (f64, f64) {
-        self.state().camera.to_world(x, y)
+        self.state().lens().to_world(x, y)
     }
 
     /// World `(x, y)` to pixels.
     fn to_screen(&self, x: f64, y: f64) -> (f64, f64) {
-        self.state().camera.to_screen(x, y)
+        self.state().lens().to_screen(x, y)
     }
 
     /// World origin in physical pixels and projected positive X/Y/Z directions.
@@ -1128,7 +1389,7 @@ impl CadView {
         let state = self.state();
         let (right, up) = state.scene().view().axes();
         (
-            state.camera.to_screen(0.0, 0.0),
+            state.lens().to_screen(0.0, 0.0),
             std::array::from_fn(|i| (right[i], -up[i])),
         )
     }
@@ -1182,8 +1443,8 @@ impl CadView {
                 .any(|mode| mode.eq_ignore_ascii_case(kind.name()))
         };
         let state = self.state();
-        let (u, v) = state.camera.to_world(x, y);
-        let radius = aperture / state.camera.scale();
+        let (u, v) = state.lens().to_world(x, y);
+        let radius = aperture / state.lens().scale();
         let view = state.scene().view();
         let (right, up) = view.axes();
         let origin = arq_geometry::Point3::new(
@@ -1224,7 +1485,7 @@ impl CadView {
                 continue;
             }
             let (pu, pv) = view.project(point);
-            let screen = state.camera.to_screen(pu, pv);
+            let screen = state.lens().to_screen(pu, pv);
             let distance = (screen.0 - x).hypot(screen.1 - y);
             if distance <= aperture {
                 near.push((
@@ -1236,7 +1497,7 @@ impl CadView {
             }
         }
         for found in arq_render::apparent_intersections(&paths, view, (u, v), radius) {
-            let screen = state.camera.to_screen(found.at.0, found.at.1);
+            let screen = state.lens().to_screen(found.at.0, found.at.1);
             let distance = (screen.0 - x).hypot(screen.1 - y);
             let p = found.point;
             near.push((
@@ -1297,7 +1558,7 @@ impl CadView {
                         continue;
                     }
                     let (pu, pv) = view.project(point);
-                    let screen = state.camera.to_screen(pu, pv);
+                    let screen = state.lens().to_screen(pu, pv);
                     let distance = (screen.0 - x).hypot(screen.1 - y);
                     object.push((
                         distance,
@@ -1322,17 +1583,22 @@ impl CadView {
     /// any view (ADR 0030); `None` if none is that close.
     fn pick(&self, x: f64, y: f64, aperture: f64) -> Option<u64> {
         let state = self.state();
-        let (u, v) = state.camera.to_world(x, y);
+        let (u, v) = state.lens().to_world(x, y);
         let at = arq_geometry::Point2::new(u, v).ok()?;
-        state.scene().pick(at, aperture / state.camera.scale())
+        if !state.sees(x, y) {
+            return None;
+        }
+        state.scene().pick(at, aperture / state.lens().scale())
     }
 
     /// What a window from pixel `(x0, y0)` to `(x1, y1)` selects, or with
     /// `crossing` a crossing, in any view (ADR 0030), in drawing order.
     fn select_window(&self, x0: f64, y0: f64, x1: f64, y1: f64, crossing: bool) -> Vec<u64> {
         let state = self.state();
-        let corner = |x, y| {
-            let (u, v) = state.camera.to_world(x, y);
+        // Through a viewport, what it shows and no more.
+        let corner = |x: f64, y: f64| {
+            let (x, y) = state.held(x, y);
+            let (u, v) = state.lens().to_world(x, y);
             arq_geometry::Point2::new(u, v).ok()
         };
         match (corner(x0, y0), corner(x1, y1)) {
@@ -1348,7 +1614,7 @@ impl CadView {
     /// `to_world`. `None` where the view sees the plane edge on.
     fn plane_point(&self, x: f64, y: f64) -> Option<(f64, f64)> {
         let state = self.state();
-        let (u, v) = state.camera.to_world(x, y);
+        let (u, v) = state.lens().to_world(x, y);
         state.scene().view().plane_point(u, v)
     }
 
@@ -1359,7 +1625,7 @@ impl CadView {
         let view = state.scene().view();
         let (right, up) = view.axes();
         let (u, v) = (x * right[0] + y * right[1], x * up[0] + y * up[1]);
-        state.camera.to_screen(u, v)
+        state.lens().to_screen(u, v)
     }
 
     /// A path of the XY plane, each vertex with the bulge of the segment
@@ -1370,7 +1636,7 @@ impl CadView {
     fn path_outline(&self, vertices: Vec<(PyPoint, f64)>, closed: bool) -> Vec<(f64, f64)> {
         let state = self.state();
         let path: Vec<_> = vertices.into_iter().map(|(p, b)| (p.0, b)).collect();
-        arq_render::path_outline(&state.camera, state.scene().view(), &path, closed)
+        arq_render::path_outline(&state.lens(), state.scene().view(), &path, closed)
     }
 
     /// The outlines of these entities in pixels, as polylines, for an
@@ -1379,7 +1645,11 @@ impl CadView {
     /// drawn yet as their boxes. Hidden or unknown entities give nothing.
     fn outlines(&self, entity_ids: Vec<u64>) -> Vec<Vec<(f64, f64)>> {
         let state = self.state();
-        arq_render::outline(state.scene(), &state.camera, &entity_ids)
+        state.trimmed(arq_render::outline(
+            state.scene(),
+            &state.lens(),
+            &entity_ids,
+        ))
     }
 
     /// Bounded read-only ARRAYRECT outlines, shown/total copied cells.
@@ -1415,7 +1685,7 @@ impl CadView {
             .py()?;
         let state = self.state();
         let result =
-            arq_render::rectangular_array_outline(state.scene(), &state.camera, &ids, grid)
+            arq_render::rectangular_array_outline(state.scene(), &state.lens(), &ids, grid)
                 .map_err(arq_core::CadError::from)
                 .py()?;
         Ok((result.paths, result.shown_cells, result.total_cells))
@@ -1452,7 +1722,7 @@ impl CadView {
             .read(|cad| cad.stretch_preview(&entity_ids, offset.0, &areas, &polygons))?
             .py()?;
         let state = self.state();
-        Ok(arq_render::shapes_outline(&shapes, &state.camera))
+        Ok(state.outlined(&shapes))
     }
 
     /// The grid of the table TABLE would make at `at`, in pixels, as
@@ -1536,7 +1806,7 @@ impl CadView {
             .read(|cad| cad.dimension_preview(&spec))?
             .py()?;
         let state = self.state();
-        Ok(arq_render::shapes_outline(&shapes, &state.camera))
+        Ok(state.outlined(&shapes))
     }
 
     /// The radius or diameter DIMRADIUS or DIMDIAMETER would make, in
@@ -1560,7 +1830,7 @@ impl CadView {
             .read(|cad| cad.radial_dimension_preview(&spec))?
             .py()?;
         let state = self.state();
-        Ok(arq_render::shapes_outline(&shapes, &state.camera))
+        Ok(state.outlined(&shapes))
     }
 
     /// The angular dimension DIMANGULAR would make, in pixels, as
@@ -1584,7 +1854,7 @@ impl CadView {
             .read(|cad| cad.angular_dimension_preview(&spec))?
             .py()?;
         let state = self.state();
-        Ok(arq_render::shapes_outline(&shapes, &state.camera))
+        Ok(state.outlined(&shapes))
     }
 
     /// The dimension DIMBASELINE or DIMCONTINUE would make, in pixels, as
@@ -1605,7 +1875,7 @@ impl CadView {
             .read(|cad| cad.chained_dimension_preview(&spec))?
             .py()?;
         let state = self.state();
-        Ok(arq_render::shapes_outline(&shapes, &state.camera))
+        Ok(state.outlined(&shapes))
     }
 
     /// Dimension `entity_id` with grip `index` dragged to `point`, in
@@ -1623,7 +1893,7 @@ impl CadView {
             .read(|cad| cad.dimension_grip_preview(entity_id, index, point.0))?
             .py()?;
         let state = self.state();
-        Ok(arq_render::shapes_outline(&shapes, &state.camera))
+        Ok(state.outlined(&shapes))
     }
 
     /// Table `entity_id` with grip `index` dragged to `point`, in pixels: the
@@ -1646,25 +1916,25 @@ impl CadView {
     /// Width in pixels.
     #[getter]
     fn width(&self) -> u32 {
-        self.state().camera.size().0
+        self.state().lens().size().0
     }
 
     /// Height in pixels.
     #[getter]
     fn height(&self) -> u32 {
-        self.state().camera.size().1
+        self.state().lens().size().1
     }
 
     /// Pixels per model unit.
     #[getter]
     fn scale(&self) -> f64 {
-        self.state().camera.scale()
+        self.state().lens().scale()
     }
 
     /// The world point at the middle of the view.
     #[getter]
     fn center(&self) -> (f64, f64) {
-        self.state().camera.center()
+        self.state().lens().center()
     }
 
     /// The box around everything drawn; `None` when nothing is.
