@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QCompleter,
     QHeaderView,
     QLabel,
+    QStackedLayout,
     QStyle,
     QStyleOptionViewItem,
     QTreeWidget,
@@ -255,6 +256,24 @@ class _Editor(Dropdown):
         super().showPopup()
 
 
+class _Rows:
+    """The rows of one shape, made: a list in one takes several
+    milliseconds to make, so they are kept for the next selection alike."""
+
+    def __init__(self, tree: QTreeWidget) -> None:
+        self.tree = tree
+        #: None until they are whole: half made, they are not found again.
+        self.shape: list[object] | None = None
+        #: What each list offers now.
+        self.choices: dict[QComboBox, list[Choice]] = {}
+        #: The lists that get all their rows when they open.
+        self.fuller: dict[QComboBox, Property] = {}
+
+
+#: The rows kept: of the last kinds of object selected, and of the drawing.
+KEPT_ROWS = 8
+
+
 class PropertyGrid(QWidget):
     property_edited = Signal(str, object)
 
@@ -264,50 +283,83 @@ class PropertyGrid(QWidget):
         self.caption.setContentsMargins(6, 3, 6, 3)
         self.caption.setAutoFillBackground(True)
         self.caption.setBackgroundRole(QPalette.ColorRole.Base)
-        self.tree = QTreeWidget()
-        self.tree.setColumnCount(2)
-        self.tree.setHeaderHidden(True)
-        self.tree.setRootIsDecorated(False)
-        self.tree.setIndentation(10)
-        self.tree.setAlternatingRowColors(False)
-        self.tree.setSelectionMode(QTreeWidget.SelectionMode.SingleSelection)
-        self.tree.setItemDelegate(PropertyGridDelegate(self.tree))
-        apply_property_grid_style(self.tree)
-        header = self.tree.header()
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
-        header.setStretchLastSection(True)
-        self.tree.itemClicked.connect(self._on_clicked)
-        self.tree.itemDoubleClicked.connect(self._on_double_clicked)
-        self.tree.itemChanged.connect(self._on_item_changed)
-        self.tree.itemExpanded.connect(self._remember)
-        self.tree.itemCollapsed.connect(self._remember)
+        #: The rows made, the last shown first.
+        self._kept = [self._new_rows()]
+        self._trees = QStackedLayout()
+        self._trees.addWidget(self.tree)
         column = QVBoxLayout(self)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(0)
         column.addWidget(self.caption)
-        column.addWidget(self.tree, 1)
-        follow(self, lambda grid: grid.tree.resizeColumnToContents(0))
+        column.addLayout(self._trees, 1)
+        follow(self, PropertyGrid._fit)
         #: The sections the user folded, by key.
         self.folded: set[str] = set()
         self._filling = False
-        # What is shown, to change only the values while the rows are alike.
-        self._shape: list[object] = []
-        self._choices: dict[QComboBox, list[Choice]] = {}
-        #: The lists that get all their rows when they open.
-        self._fuller: dict[QComboBox, Property] = {}
+
+    @property
+    def tree(self) -> QTreeWidget:
+        """The rows shown."""
+        return self._kept[0].tree
+
+    def _fit(self) -> None:
+        for rows in self._kept:
+            rows.tree.resizeColumnToContents(0)
+
+    def _new_rows(self) -> _Rows:
+        """A tree with no rows yet."""
+        tree = QTreeWidget()
+        tree.setColumnCount(2)
+        tree.setHeaderHidden(True)
+        tree.setRootIsDecorated(False)
+        tree.setIndentation(10)
+        tree.setAlternatingRowColors(False)
+        tree.setSelectionMode(QTreeWidget.SelectionMode.SingleSelection)
+        tree.setItemDelegate(PropertyGridDelegate(tree))
+        apply_property_grid_style(tree)
+        header = tree.header()
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
+        header.setStretchLastSection(True)
+        tree.itemClicked.connect(self._on_clicked)
+        tree.itemDoubleClicked.connect(self._on_double_clicked)
+        tree.itemChanged.connect(self._on_item_changed)
+        tree.itemExpanded.connect(self._remember)
+        tree.itemCollapsed.connect(self._remember)
+        return _Rows(tree)
+
+    def _bring(self, shape: list[object]) -> bool:
+        """Puts the rows of ``shape`` in front; whether they were made
+        already. While a value is being written its rows are not kept: its
+        editor would come back with them."""
+        left = self._kept.pop(0) if self._typing() or self._kept[0].shape is None else None
+        found = next((rows for rows in self._kept if rows.shape == shape), None)
+        if found is not None:
+            self._kept.remove(found)
+        else:
+            found = self._new_rows()
+            self._trees.addWidget(found.tree)
+        self._kept.insert(0, found)
+        # In front before the others go, so the keyboard passes to it.
+        self._trees.setCurrentWidget(found.tree)
+        if left is not None:
+            self._drop(left)
+        while len(self._kept) > KEPT_ROWS:
+            self._drop(self._kept.pop())
+        return found.shape is not None
+
+    def _drop(self, rows: _Rows) -> None:
+        self._trees.removeWidget(rows.tree)
+        rows.tree.hide()
+        rows.tree.deleteLater()
 
     def show_sections(self, caption: str, sections: Sequence[Section]) -> None:
         self.caption.setText(caption)
         shape = _shape(sections)
         self._filling = True
         try:
-            if shape == self._shape and not self._typing():
+            if self._bring(shape):
                 self._show_values(sections)
                 return
-            self._shape = []
-            self._choices.clear()
-            self._fuller.clear()
-            self.tree.clear()
             # Only bold: the family and the size are the grid's then.
             bold = QFont()
             bold.setBold(True)
@@ -367,7 +419,7 @@ class PropertyGrid(QWidget):
                 title.setExpanded(section.key not in self.folded)
             self.tree.resizeColumnToContents(0)
             dress(self)
-            self._shape = shape
+            self._kept[0].shape = shape
         finally:
             self._filling = False
 
@@ -400,7 +452,7 @@ class PropertyGrid(QWidget):
 
     def _fill(self, editor: QComboBox) -> None:
         """A list that opens has all there is."""
-        prop = self._fuller.get(editor)
+        prop = self._kept[0].fuller.get(editor)
         if prop is None or prop.fuller is None:
             return
         self._filling = True
@@ -412,12 +464,12 @@ class PropertyGrid(QWidget):
     def _offer(self, editor: QComboBox, prop: Property) -> None:
         """Gives a list what ``prop`` offers, and shows the one it has."""
         if prop.fuller is not None:
-            self._fuller[editor] = prop
+            self._kept[0].fuller[editor] = prop
         self._put(editor, prop, list(prop.choices))
 
     def _put(self, editor: QComboBox, prop: Property, choices: list[Choice]) -> None:
-        if self._choices.get(editor) != choices:
-            self._choices[editor] = choices
+        if self._kept[0].choices.get(editor) != choices:
+            self._kept[0].choices[editor] = choices
             editor.clear()
             for choice in choices:
                 if choice.icon is not None:
@@ -437,11 +489,12 @@ class PropertyGrid(QWidget):
 
     def restyle(self) -> None:
         """Refreshes the palette-specific property appearance for the theme."""
-        apply_property_grid_style(self.tree)
-        for index in range(self.tree.topLevelItemCount()):
-            title = self.tree.topLevelItem(index)
-            if title is not None:
-                self._paint_title(title)
+        for rows in self._kept:
+            apply_property_grid_style(rows.tree)
+            for index in range(rows.tree.topLevelItemCount()):
+                title = rows.tree.topLevelItem(index)
+                if title is not None:
+                    self._paint_title(title)
 
     def _paint_title(self, title: QTreeWidgetItem) -> None:
         # The application's palette: the theme, even before it reaches here.
