@@ -160,9 +160,8 @@ read after each one, there and here. The three formats gave the same.
   that it made itself, to the same points; its own by three points was not
   compared.
 - An angle by a circle: ProgeCAD ties the two picked points to the circle
-  ("nearest" snaps), so they move with it. Ours ties the vertex only.
-  An angle ProgeCAD made that way is kept as it was read, and is not
-  associative here.
+  ("nearest" snaps), so they move with it. Ours tied the vertex only, until
+  the change below.
 - When a circle's radius changes, ProgeCAD leaves the text of a radius or
   diameter where it was put. Ours keeps its distance from the circle.
 - A moved text is shown as ours on opening. When ProgeCAD draws it again,
@@ -173,3 +172,25 @@ read after each one, there and here. The three formats gave the same.
   0.02 in the DWG 2000, for the fonts' own height.
 
 Not checked: AutoCAD, for want of one.
+
+### An angle by a circle, tied to it (2026-12-27)
+
+The same machine and version, DWG 2018 and DXF 2018, the angles made with
+`DIMANGULAR`. First, what ProgeCAD does with its own:
+
+- The first point is on the circle, wherever in the pick box it was picked,
+  and is tied to it by its angle. The second is tied too when it is on the
+  circle; off it, it is free, also at a line's end with END on (given by
+  a script).
+- With a larger radius, the points slide out to the circle, the angle and
+  its arc as they were.
+
+Ours do the same now, and the second point follows what its object snap
+names. There, `AUDIT` finds no errors, and with the circle moved and its
+radius changed the points, the text and the measure are as here; the point
+that says where the arc is can be another of the same arc. Those ProgeCAD
+made are associative here now, and follow; ours saved there still do.
+
+One difference: when the circle and its angle are turned together, ProgeCAD
+puts the angle back where it was, since a circle has no turn. Ours turns
+with it.
