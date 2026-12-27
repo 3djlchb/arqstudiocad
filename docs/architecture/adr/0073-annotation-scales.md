@@ -58,11 +58,19 @@ AutoCAD or ProgeCAD in practice (never copied; only counts are given here).
 
 The maintainer asked for both to be studied, and for the scales to work inside
 the layouts (2026-12-27). AutoCAD was studied in Autodesk's published help,
-ProgeCAD 2026 in the help and the ribbon it installs. Neither program was run.
+ProgeCAD 2026 in the help and the ribbon it installs, and by running it to see
+its list of scales. AutoCAD was not run.
+
+**Neither configures its scales by the units.** A scale is a number of paper
+units to a number of drawing units. In copies of ProgeCAD's own templates the
+33 scales stayed the same with INSUNITS in millimetres, centimetres, metres
+and inches: 1:100 is always 1 to 100. Autodesk's help speaks of the units
+nowhere in its pages on scales. Whoever draws in metres has to add 1000 to 100
+by hand, which is what the authors of the drawings above did.
 
 | Step | AutoCAD | ProgeCAD | Ours, proposed |
 |---|---|---|---|
-| Scales offered | A list to edit by hand, the same whatever the units | The same; it can be exported and imported | True scales, worked out from the drawing's units; the drawing's own beside them |
+| Scales offered | A list to edit by hand, the same whatever the units | The same; it can be exported and imported | The same list, configured by the drawing's units; the drawing's own scales beside them |
 | Current scale in the model | A button in the status bar | The same | The same |
 | Scale of a viewport | Two buttons, one for the view and one for the annotations, and a third to match them | The list, and Properties | One scale for both |
 | Zooming inside a viewport | The view's scale changes, the annotations' does not | Not said | The same, and the scale says that it is not exact |
@@ -88,20 +96,37 @@ layout, and AutoScale filling every object with scales nobody asked for.
   and choosing a viewport's scale are edits. The model's current scale is not
   an undo step; it is saved with the drawing.
 
-### D2 — The scale means what it says (E1)
+### D2 — The scales are configured by the units (E1)
 
-- **1:100 is 1:100 in any units.** The list is worked out from how many
-  millimetres a unit is, which layouts already ask once when it is not clear
-  (ADR 0072, P3).
+The maintainer asked for this on 2026-12-27.
+
+- **A scale's paper part is how many millimetres a unit is.** Millimetres
+  leave the scales as they are:
+
+  | Drawing in | 1:100 is | 1:50 is |
+  |---|---|---|
+  | Millimetres | 1 = 100 | 1 = 50 |
+  | Centimetres | 10 = 100 | 10 = 50 |
+  | Metres | 1000 = 100 | 1000 = 50 |
+
+  In inches and feet the paper is measured in inches: 1 for a drawing in
+  inches, 12 for one in feet, so that 1/4" = 1'-0" is 0.25 to 12 and 0.25 to 1.
+- **The list shows it:** each scale says its name and its two numbers, so
+  that nobody has to guess what 1:100 means in this drawing.
+- **How long a unit is** comes from the drawing's units (D10). When they do
+  not say it, it is asked once, as layouts do already (ADR 0072, P3).
 - **A scale is known by its value**, not by its name. A drawing that has
   "1-100" as 1000 to 100 shows 1:100, its own name beside it, and that one is
   used: no second one is added.
 - **One the drawing lacks** is added to it when it is first used. If the name
   is taken by another value, as with the list of a new drawing in metres,
   that one is put right when nothing uses it, and left alone when something does.
-- **Edit Scales** (SCALELISTEDIT): add, remove those not in use, one or all. It
-  says what each one really is, and how many use it. There is no order to
-  keep: they go from the largest to the smallest.
+- **Edit Scales** (SCALELISTEDIT): add, change, remove those not in use, or
+  go back to the usual ones. Typing 1:30 fills in the paper and the drawing
+  numbers, which can still be changed. It says how many use each scale. There
+  is no order to keep: they go from the largest to the smallest.
+- **AutoCAD and ProgeCAD read these scales as their own,** since they are
+  saved as they save theirs: two numbers and a name.
 
 ### D3 — One scale in each viewport (E2)
 
@@ -171,20 +196,24 @@ layout, and AutoScale filling every object with scales nobody asked for.
   paper asks it: the scales, the heights of annotations, the new sheets,
   hatches and patterns. When the drawing does not say it, each keeps its way:
   the scales ask, a pattern takes the usual unit of the drawing's system.
-- **INSUNITS is still what an inserted block is scaled by.** What was said for
-  the scales does not change it (ADR 0072, P3).
-- **In the interface, Drawing Units says both**, side by side: what a unit is
-  when inserting, and for the scales, "the same" at first. A sample tells how
-  long the drawing is, how high a text of 2.5 mm at 1:100, and the scales of
-  its viewports. When the size cannot be right, it warns and offers the unit
-  that fits.
+- **What was said when asked** for a drawing whose INSUNITS is wrong is used
+  for the scales and does not change INSUNITS (ADR 0072, P3), which is still
+  what an inserted block is scaled by. Choosing the units in the dialog or in
+  the status bar replaces it.
+- **The Drawing Units dialog stays as it is** (ADR 0053). Its insertion units
+  configure the scales; there is no second field to fill in.
+- **When the units change** and some scale changes with them, a dialog shows
+  which, before and after, and how high a text of 2.5 mm comes out. It warns
+  when the drawing's size cannot be right in the new unit. All of it, units,
+  scales and annotations, is one undo step.
+- **The annotations already made**: it asks whether to adjust them, so that
+  they keep their height on paper, or to leave their size as it is, and then
+  their scales say what they really are. The rest of the drawing never
+  changes size: changing the units does not scale it.
 - **The question asked once** (ADR 0072, P3) comes also from the model, when a
   scale is chosen there, and no longer says that it is for the layouts only.
-- **Changing the units changes no size.** An object keeps its heights and its
-  scales, which are ratios of the drawing's units; they are only said again,
-  with their true name.
 - **The status bar has a Units button**, left for later by ADR 0053, beside
-  the scale's. It shows the unit and chooses how lengths are written.
+  the scale's. It shows the unit, changes it, and opens Drawing Units.
 
 What is left of 04.2 is this, the check in ProgeCAD of a drawing whose units
 were changed here, and `<<` and `<<<`, which wait to be tried in both programs.
@@ -201,14 +230,14 @@ drawing, has to keep its viewports' annotation scales: a test of its own.
 
 | | Question | Proposed | The other ways |
 |---|---|---|---|
-| E1 | How are the scales listed? | True scales by the drawing's units; its own names beside them | The drawing's list as it is, as both programs |
+| E1 | How are the scales configured? | By the drawing's units: 1 = 100 in millimetres, 10 = 100 in centimetres, 1000 = 100 in metres | The same whatever the units, to edit by hand, as both programs |
 | E2 | In a viewport, one scale or two? | One, for the view and the annotations | Two, and a button to match them, as AutoCAD |
 | E3 | Annotations that lack the scale chosen? | A notice offers to add it to those seen there | Added always; never, without a word |
 | E4 | Those without the scale, in the model? | Seen, dimmed | Hidden; seen like the others |
 | E5 | Moving an annotation with several scales? | Grips move the current scale's, MOVE all, as both | Always all; ask |
 | E6 | Where are its tools? | A group in Annotate, and the status bar | A palette of its own |
-| E7 | Where is it said how long a unit is? | In one dialog, Drawing Units, for inserting and for the scales; it warns when they do not fit | Two dialogs, as today |
-| E8 | And when the units change? | Nothing changes size; the scales are said again | Ask whether to adjust the annotations |
+| E7 | Where is it said how long a unit is? | Where it is now, in Drawing Units, unchanged; and a button in the status bar | Without the button |
+| E8 | And when the units change with annotations made? | Show which scales change, and ask whether to adjust the annotations or leave their size | Adjust them always, without asking |
 | E9 | What comes first? | Finishing the units, then seeing the drawings that have scales as they are, then making and editing | Making new ones first |
 
 ## Sources
@@ -216,7 +245,8 @@ drawing, has to keep its viewports' annotation scales: a test of its own.
 Autodesk's help, read on 2026-12-27: "Using Annotative Objects and Annotation
 Scaling" (2022), "About Annotation Scales and Viewports" (2025),
 "-OBJECTSCALE" (2018), "ANNOAUTOSCALE" (2022), "Edit Drawing Scales Dialog
-Box" (2018 to 2025). ProgeCAD 2026's installed help and ribbon file. Nothing
+Box" (2018 to 2025), "Add Scale Dialog Box" and "-SCALELISTEDIT". ProgeCAD 2026's installed help and ribbon file, and its
+list of scales read while running. Nothing
 was copied from them: only what each step does is told.
 
 ## Consequences
