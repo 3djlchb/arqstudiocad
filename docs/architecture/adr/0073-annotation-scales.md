@@ -1,6 +1,6 @@
 # 0073. Annotation scales
 
-Date: 2026-12-27 · Status: Proposed (E1 decided on 2026-12-27; points E2 to E9 wait for the maintainer, who tries them on an interactive mockup) · Milestones 04.12 and 04.2 · Builds on [0002](0002-dwg-native-format.md), [0053](0053-drawing-units.md) (the drawing's units), [0055](0055-text-command.md) (texts), [0059](0059-dimensions.md) (dimensions), [0070](0070-hatches.md) (hatches), [0072](0072-layouts.md) (layouts, whose viewports have the scales)
+Date: 2026-12-27 · Status: Accepted (maintainer, 2026-12-27, after trying them on an interactive mockup: points E1 to E9) · Milestones 04.12 and 04.2 · Builds on [0002](0002-dwg-native-format.md), [0053](0053-drawing-units.md) (the drawing's units), [0055](0055-text-command.md) (texts), [0059](0059-dimensions.md) (dimensions), [0070](0070-hatches.md) (hatches), [0072](0072-layouts.md) (layouts, whose viewports have the scales)
 
 ## Context
 
@@ -284,11 +284,37 @@ the scale was chosen, and then the annotations take it, or only came of a zoom
 or of SCALE, and they do not. Copying a sheet, or bringing one from another
 drawing, has to keep its viewports' annotation scales: a test of its own.
 
-## Points to decide
+## Deliveries
 
-| | Question | Proposed | The other ways |
+One pull request each, in this order, none before the layouts' (ADR 0072)
+are in `main`, since they build on their viewports and scales. Each brings
+its tests, its English and Spanish texts, and what it measured.
+
+| | Milestone | What it delivers | It is done when |
 |---|---|---|---|
-| E1 | How are the scales configured? | **Decided:** by the drawing's units: 1 = 100 in millimetres, 10 = 100 in centimetres, 1000 = 100 in metres | The same whatever the units, to edit by hand, as both programs |
+| 1 | 04.2 | **One answer to how long a unit is** (D10), in the core and the Python API, with every unit of INSUNITS; hatches, patterns, new sheets and scales ask it | A drawing in metres that declares millimetres, once corrected, gets its hatches and its scales right |
+| 2 | 04.2 | **The Units button** of the status bar; the question about the unit, also from the model | The unit is seen and changed without opening the dialog, which stays as it is; a drawing whose units were changed here opens right in ProgeCAD |
+| 3 | 04.12 | **The list of scales** (D2): configured by the units, read and written; Edit Scales with its check and its Help; SCALELISTEDIT and -SCALELISTEDIT; viewports use this list | 1:10 in centimetres is 10 = 10 and measures so on a sheet; a list in use is kept as it came |
+| 4 | 04.12 | **Seeing the scales** (D1, D5, D8, D9): each viewport with its annotations at its scale; the model with the others dimmed; the current scale (CANNOSCALE), all or only its own (ANNOALLVISIBLE), and MSLTSCALE; one place that sets a viewport's scale (D11) | The drawings that bring annotations at several scales are seen as their authors left them, the same on the CPU and the GPU, and the time is measured |
+| 5 | 04.12 | **An object's scales** (D6, D7): add, remove, OBJECTSCALE, the Annotative group of Properties, the Annotation Scaling group of the ribbon | Scales are given and removed, one object or many, in one undo step, and ProgeCAD reads them |
+| 6 | 04.12 | **A place at each scale** (D6): grips that move the current scale's, the others dashed, MOVE for all, ANNORESET | Moving a text at 1:50 leaves it where it was at 1:100 |
+| 7 | 04.12 | **One scale in each viewport, and the notice** (D3, D4): the annotations that lack the scale are counted, pointed at and given it; automatic, off at first; `≈1:98` after a zoom | Putting a viewport at 1:25 never leaves annotations out without saying so |
+| 8 | 04.12 and 04.2 | **Changing the units with annotations made** (D10): which scales change, before and after; adjust the annotations or leave them; the warning when the size cannot be right | From metres to centimetres and back, in one undo step, nothing else changes size |
+| 9 | 04.12 and 04.2 | **The check in ProgeCAD** both ways, DWG and DXF, with its report, and the measurement on the reference machine | Both milestones are closed in the roadmap |
+
+After them, each kind of object is made annotative in its own milestone:
+texts first (04.13), then dimensions (04.14), leaders (04.15), and hatches,
+blocks and the rest (04.16).
+
+**Left out of these nine:** `<<` and `<<<` (04.2), until they can be tried in
+AutoCAD; and the multiples and submultiples of the metre in the help, which has
+room for them.
+
+## What was decided
+
+| | Question | Decided | The other ways |
+|---|---|---|---|
+| E1 | How are the scales configured? | By the drawing's units: 1 = 100 in millimetres, 10 = 100 in centimetres, 1000 = 100 in metres | The same whatever the units, to edit by hand, as both programs |
 | E2 | In a viewport, one scale or two? | One, for the view and the annotations | Two, and a button to match them, as AutoCAD |
 | E3 | Annotations that lack the scale chosen? | A notice offers to add it to those seen there | Added always; never, without a word |
 | E4 | Those without the scale, in the model? | Seen, dimmed | Hidden; seen like the others |
