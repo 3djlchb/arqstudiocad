@@ -420,11 +420,11 @@ Each delivery is its own pull request:
 9. **The library and dependent lists:** D6's library file, the copy
    into the drawing, dependent lists, and Import and Export. *Built.*
 
-*All nine merged by 2026-12-24.* Left to check: on the reference machine, the
-Home tab with the layer tools; in AutoCAD and ProgeCAD, an object's own
-lineweight and a drawing with block data and lists of values. The reference
-machine does its part later, when the maintainer arranges it; no pull request
-waits for it.
+*All nine merged by 2026-12-24.* On the reference machine, the Home tab with
+the layer tools and the lists takes 11 ms more at start-up
+([report](../../testing/reference-machine/2026-12-27/startup.txt)). Left to
+check, in AutoCAD and ProgeCAD: an object's own lineweight and a drawing with
+block data and lists of values.
 
 ## Consequences
 
