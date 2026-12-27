@@ -122,7 +122,7 @@ in a pull request of its own.
 2026-12-27, Windows 11 Pro (the development machine), ProgeCAD 2026
 Professional 26.0.12.5, with synthetic drawings made by a script that
 picks the points as the steps above do. DWG 2018, DXF 2018 and DWG 2000
-(the DWG 2000 began as an empty one saved by ProgeCAD). The edits were
+(the header of the last one read AC1015). The edits were
 made in ProgeCAD by script, and every dimension's points and measure were
 read after each one, there and here. The three formats gave the same.
 
@@ -169,7 +169,7 @@ read after each one, there and here. The three formats gave the same.
   with DIMTMOVE 1 the leader goes to a landing line under the text, not to
   the nearer end of the text; with DIMTMOVE 0 the dimension line goes
   through the point where the text's middle was, and the text above it.
-- Texts above the line are 0.2 units from ours (0.4 in the DWG 2000), for
-  the fonts' own height.
+- Texts above the line are up to 0.2 units from ours in DWG 2018 and DXF, and
+  0.02 in the DWG 2000, for the fonts' own height.
 
 Not checked: AutoCAD, for want of one.
