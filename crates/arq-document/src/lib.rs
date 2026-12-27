@@ -111,6 +111,9 @@ mod reading;
 mod references;
 mod regions;
 mod revolving;
+#[cfg(any(test, feature = "test-support"))]
+pub mod sample_sheets;
+mod seen;
 mod solid;
 mod table_beside;
 mod table_block;
@@ -222,6 +225,7 @@ pub use producer::{Producer, set_writer};
 pub use reading::Recovery;
 pub use regions::Regions;
 pub use revolving::{Revolved, Unrevolved};
+pub use seen::{LayerLook, LayerLooks, Sight};
 pub use solid::Untranslated;
 pub use table_block::TableHold;
 pub use table_cells::{CellHold, CellText, TableGrid};

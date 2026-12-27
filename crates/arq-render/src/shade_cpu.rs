@@ -24,7 +24,7 @@ use crate::shade::{
     FACE_SLOPE_BIAS, LINE_DEPTH_BIAS, MAX_SLOPE_BIAS, Shade, Vertex, lit, silhouette_shift,
 };
 
-/// Segments are clipped this far beyond the canvas, in pixels.
+/// Segments are clipped this far beyond the view, in pixels.
 const PAD_PX: f64 = 4.0;
 
 /// Paints `shade` as `camera` sees it into `pixmap`, whose view starts
@@ -141,7 +141,7 @@ pub(crate) fn paint_in_bands(
                 .collect()
         };
         for (p, zp, q, zq) in segments {
-            let Some((from, to)) = canvas.clipped(p, q) else {
+            let Some((from, to)) = canvas.clipped(p, q, margin) else {
                 continue;
             };
             let along = |s: (f64, f64)| {
@@ -212,16 +212,18 @@ struct Canvas {
 type Corner = ((f64, f64), f32, f32);
 
 impl Canvas {
-    /// Segment `p`–`q` clipped to near the canvas.
-    fn clipped(&self, p: (f64, f64), q: (f64, f64)) -> Option<((f64, f64), (f64, f64))> {
-        clip(
-            p,
-            q,
-            -PAD_PX,
-            -PAD_PX,
-            f64::from(self.width) + PAD_PX,
-            f64::from(self.height) + PAD_PX,
-        )
+    /// Segment `p`–`q` clipped to near the view, which starts `margin`
+    /// pixels in, and always within the canvas: a hairline that starts
+    /// outside it is not drawn at all ([`Hairlines`]).
+    fn clipped(
+        &self,
+        p: (f64, f64),
+        q: (f64, f64),
+        margin: f64,
+    ) -> Option<((f64, f64), (f64, f64))> {
+        let from = (margin - PAD_PX).max(0.0);
+        let (width, height) = (f64::from(self.width), f64::from(self.height));
+        clip(p, q, from, from, width - from, height - from)
     }
 
     /// A segment `px` pixels wide through `plot`: a hairline, or a wide

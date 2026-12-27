@@ -6,10 +6,11 @@
 //! play the part the plan's X and Y play in plan, so the camera, zoom and
 //! pan work alike in every view.
 //!
-//! Every view keeps Z up on screen (Y from straight above or below): a view
-//! is its direction alone. A turned view, as AutoCAD's free orbit makes,
-//! comes with Free Geometry (phase 05); the drawing's viewport already
-//! keeps a turn for it.
+//! Model space's own views keep Z up on screen (Y from straight above or
+//! below): each is its direction alone. A viewport on a sheet may also be
+//! turned about its line of sight ([`View::Turned`], ADR 0072), as a site
+//! plan laid square on its paper is; AutoCAD's free orbit, which makes one
+//! in model space, comes with Free Geometry (phase 05).
 
 use arq_core::{Document, KeptView};
 use arq_geometry::Point3;
@@ -24,6 +25,15 @@ impl Direction {
     pub fn get(self) -> [f64; 3] {
         self.0
     }
+}
+
+/// A direction and a turn about it: how a viewport on a sheet may see the
+/// model. Only [`View::through`] makes one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Turned {
+    direction: Direction,
+    /// Counterclockwise on the screen, in radians; never 0.
+    twist: f64,
 }
 
 /// One of AutoCAD's preset views, or any other direction. `Top` is the
@@ -54,7 +64,12 @@ pub enum View {
     /// From any other direction, as orbiting leaves it: AutoCAD's custom
     /// view.
     Custom(Direction),
+    /// From any direction, turned about it.
+    Turned(Turned),
 }
+
+/// A turn smaller than this is none, in radians.
+const NO_TURN: f64 = 1e-9;
 
 impl View {
     /// Every preset view, in AutoCAD's order.
@@ -85,13 +100,50 @@ impl View {
             View::SeIso => "seiso",
             View::NeIso => "neiso",
             View::NwIso => "nwiso",
-            View::Custom(_) => "custom",
+            View::Custom(_) | View::Turned(_) => "custom",
         }
     }
 
     /// Whether it is one of the ten preset views.
     pub fn is_preset(self) -> bool {
-        !matches!(self, View::Custom(_))
+        !matches!(self, View::Custom(_) | View::Turned(_))
+    }
+
+    /// How a viewport on a sheet sees the model, with its turn; `None`
+    /// when its direction is not one.
+    pub fn through(kept: KeptView) -> Option<View> {
+        let straight = View::looking(kept.direction)?;
+        let twist = kept.twist.rem_euclid(std::f64::consts::TAU);
+        if !twist.is_finite() {
+            return None;
+        }
+        if twist < NO_TURN || std::f64::consts::TAU - twist < NO_TURN {
+            return Some(straight);
+        }
+        Some(View::Turned(Turned {
+            direction: Direction(unit(straight.direction())),
+            twist,
+        }))
+    }
+
+    /// The middle of what a viewport on a sheet shows, on this view's plane
+    /// through the origin: the kept center is from its target.
+    pub fn middle_of(self, kept: KeptView) -> (f64, f64) {
+        let (right, up) = self.axes();
+        (
+            kept.center.0 + dot(kept.target, right),
+            kept.center.1 + dot(kept.target, up),
+        )
+    }
+
+    /// How far the plan is turned, when this is the plan seen from above:
+    /// 0 for the plan itself. `None` for any other direction.
+    pub fn plan_turn(self) -> Option<f64> {
+        match self {
+            View::Top => Some(0.0),
+            View::Turned(t) if t.direction.0 == [0.0, 0.0, 1.0] => Some(t.twist),
+            _ => None,
+        }
     }
 
     /// The view seen from `direction` (toward the viewer, of any length):
@@ -192,6 +244,7 @@ impl View {
             View::NeIso => [1.0, 1.0, 1.0],
             View::NwIso => [-1.0, 1.0, 1.0],
             View::Custom(direction) => direction.get(),
+            View::Turned(t) => t.direction.get(),
         }
     }
 
@@ -219,7 +272,14 @@ impl View {
             up[2] * d[0] - up[0] * d[2],
             up[0] * d[1] - up[1] * d[0],
         ];
-        (right, up)
+        let View::Turned(Turned { twist, .. }) = self else {
+            return (right, up);
+        };
+        // The view turns what is seen counterclockwise: its own axes turn
+        // the other way.
+        let (sin, cos) = twist.sin_cos();
+        let mix = |a: f64, b: f64| [0, 1, 2].map(|i| a * right[i] + b * up[i]);
+        (mix(cos, -sin), mix(sin, cos))
     }
 
     /// The point of the XY plane (z = 0) seen at `(across, up)` on the

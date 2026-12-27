@@ -14,6 +14,7 @@ pub(crate) const DARK: Style = Style {
     background: [33, 40, 48],
     lineweights: None,
     transparency: true,
+    linetypes: 1.0,
 };
 /// Lineweights shown at 96 dpi, transparency too.
 pub(crate) const WIDE: Style = Style {
@@ -22,8 +23,10 @@ pub(crate) const WIDE: Style = Style {
         default_mm: 0.25,
         scale: 1.0,
         pixel_ratio: 1.0,
+        paper: false,
     }),
     transparency: true,
+    linetypes: 1.0,
 };
 const WHITE: [u8; 3] = [255, 255, 255];
 

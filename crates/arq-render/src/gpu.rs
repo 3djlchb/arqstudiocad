@@ -22,6 +22,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 use crate::camera::Camera;
+use crate::gpu_cut::Cutter;
 use crate::gpu_image::ImageLayer;
 use crate::gpu_overlay::OverlayPainter;
 use crate::gpu_probe::{GpuBackend, GpuProbeResult, offscreen_adapter, offscreen_adapter_at};
@@ -31,6 +32,9 @@ use crate::raster::{DASH_PX, Image, Style};
 use crate::retained::{Retained, Vertex};
 use crate::retained_patterns::RetainedPatterns;
 use crate::scene::Scene;
+
+#[path = "gpu_sheet.rs"]
+mod sheet;
 
 /// The offscreen image: 8 bits per channel, no sRGB conversion, so colors
 /// come back byte for byte.
@@ -58,7 +62,8 @@ struct View {
     // Dashes: on and on plus off, in pixels.
     dash_on: f32,
     dash_period: f32,
-    unused: f32,
+    // How much wider than they were built the wide strokes are drawn.
+    widths: f32,
 };
 @group(0) @binding(0) var<uniform> view: View;
 
@@ -94,10 +99,12 @@ fn vs_keyed(
 
 fn place(at: vec2<f32>, offset: vec2<f32>, along: f32, color: vec4<f32>, key: u32) -> Out {
     let d = (at - view.center) * view.scale;
+    // A wide stroke is told by its place along (WIDE).
+    let aside = offset * select(1.0, view.widths, along < -1.5);
     // Screen pixels: origin top-left, y down.
     let px = vec2<f32>(
-        d.x + view.size.x * 0.5 + offset.x,
-        view.size.y * 0.5 - d.y + offset.y,
+        d.x + view.size.x * 0.5 + aside.x,
+        view.size.y * 0.5 - d.y + aside.y,
     );
     var out: Out;
     out.position = vec4<f32>(
@@ -183,17 +190,16 @@ pub struct GpuRenderer {
         (wgpu::TextureFormat, wgpu::PrimitiveTopology, Painting),
         wgpu::RenderPipeline,
     )>,
-    uniform: wgpu::Buffer,
-    bind_group: wgpu::BindGroup,
+    /// How each view's uniform is bound.
+    view_layout: wgpu::BindGroupLayout,
     samples: u32,
     max_buffer: u64,
-    retained: Option<Retained>,
-    drawing: Uploaded,
-    /// The hatches' patterns, kept apart (ADR 0070 D3).
-    retained_patterns: Option<RetainedPatterns>,
-    patterns: Uploaded,
-    /// Whether what is kept has any pattern to draw.
-    has_patterns: bool,
+    /// The view drawn: the only one, or a sheet's paper.
+    kept: Kept,
+    /// What a sheet's viewports show, by their ids (ADR 0072 D10).
+    windows: Vec<(u64, Kept)>,
+    /// What the viewports that are no rectangles are cut out with.
+    cutter: Cutter,
     builds: u64,
     offscreen: Option<Offscreen>,
     window: Option<Window>,
@@ -208,14 +214,6 @@ pub struct GpuRenderer {
     shaded_shader: wgpu::ShaderModule,
     /// Its pipelines by target format and kind.
     shaded_pipelines: Vec<((wgpu::TextureFormat, Shaded), wgpu::RenderPipeline)>,
-    /// What a shaded scene draws, as uploaded.
-    shaded: Option<ShadedGeometry>,
-    shaded_vertices: Option<wgpu::Buffer>,
-    /// The shaded faces' triangles, by index into `shaded_vertices`.
-    shaded_indices: Option<wgpu::Buffer>,
-    /// Whether this frame draws a shaded scene: then the depth attachment
-    /// holds depths, not run keys.
-    shading: bool,
     /// Whether the card draws the shaded styles itself: it needs its depth
     /// bias clamped ([`shaded_bias`]), which OpenGL before 4.6 and OpenGL
     /// ES lack (the reference machine's GT 730, OpenGL 4.3). Else the CPU
@@ -239,6 +237,74 @@ enum Shaded {
     Lines,
     /// Translucent faces, blended where seen, writing no depth.
     Translucent,
+}
+
+/// One scene as the card keeps it, and the view of it.
+struct Kept {
+    uniform: wgpu::Buffer,
+    bind_group: wgpu::BindGroup,
+    retained: Option<Retained>,
+    drawing: Uploaded,
+    /// The hatches' patterns, kept apart (ADR 0070 D3).
+    retained_patterns: Option<RetainedPatterns>,
+    patterns: Uploaded,
+    /// Whether what is kept has any pattern to draw.
+    has_patterns: bool,
+    /// Which of the renderer's builds the drawing is.
+    build: u64,
+    /// What a shaded scene draws, as uploaded.
+    shaded: Option<ShadedGeometry>,
+    shaded_vertices: Option<wgpu::Buffer>,
+    /// The shaded faces' triangles, by index into `shaded_vertices`.
+    shaded_indices: Option<wgpu::Buffer>,
+    /// Whether this frame draws a shaded scene: then the depth attachment
+    /// holds depths, not run keys.
+    shading: bool,
+}
+
+impl Kept {
+    /// Nothing yet, its view's uniform bound as `layout` says.
+    fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> Self {
+        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("ArqStudioCAD renderer view"),
+            size: 32,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("ArqStudioCAD renderer view"),
+            layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: uniform.as_entire_binding(),
+            }],
+        });
+        Self {
+            uniform,
+            bind_group,
+            retained: None,
+            drawing: Uploaded::default(),
+            retained_patterns: None,
+            patterns: Uploaded::default(),
+            has_patterns: false,
+            build: 0,
+            shaded: None,
+            shaded_vertices: None,
+            shaded_indices: None,
+            shading: false,
+        }
+    }
+
+    /// Whether some color it draws is translucent: then its pass keeps run
+    /// keys.
+    fn translucent(&self) -> bool {
+        !self.shading && self.retained.as_ref().is_some_and(|r| r.translucent)
+    }
+
+    /// Whether its pass needs a depth.
+    fn depth(&self) -> bool {
+        self.shading || self.translucent()
+    }
 }
 
 /// Vertices kept on the card: a buffer and what to draw from it, in order.
@@ -498,21 +564,6 @@ impl GpuRenderer {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("ArqStudioCAD renderer view"),
-            size: 32,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("ArqStudioCAD renderer view"),
-            layout: &layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: uniform.as_entire_binding(),
-            }],
-        });
-
         let shaded_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("ArqStudioCAD renderer shaded"),
             source: wgpu::ShaderSource::Wgsl(crate::gpu_shade::shader_source().into()),
@@ -520,6 +571,8 @@ impl GpuRenderer {
         let overlay = OverlayPainter::new(&device, &layout, samples);
         let under = OverlayPainter::new(&device, &layout, samples);
         let image = ImageLayer::new(&device, samples);
+        let cutter = Cutter::new(&device, samples);
+        let kept = Kept::new(&device, &layout);
         let renderer = Self {
             adapter: GpuProbeResult {
                 backend: backend.name().to_owned(),
@@ -532,15 +585,12 @@ impl GpuRenderer {
             shader,
             pipeline_layout,
             pipelines: Vec::new(),
-            uniform,
-            bind_group,
+            view_layout: layout,
             samples,
             max_buffer,
-            retained: None,
-            drawing: Uploaded::default(),
-            retained_patterns: None,
-            patterns: Uploaded::default(),
-            has_patterns: false,
+            kept,
+            windows: Vec::new(),
+            cutter,
             builds: 0,
             offscreen: None,
             window: None,
@@ -550,10 +600,6 @@ impl GpuRenderer {
             has_under: false,
             shaded_shader,
             shaded_pipelines: Vec::new(),
-            shaded: None,
-            shaded_vertices: None,
-            shaded_indices: None,
-            shading: false,
             shades,
             image,
             _instance: instance,
@@ -632,8 +678,7 @@ impl GpuRenderer {
         let Some(window) = self.window.as_mut() else {
             unreachable!("acquired just above");
         };
-        let translucent = !self.shading && self.retained.as_ref().is_some_and(|r| r.translucent);
-        let depth = translucent || self.shading;
+        let (translucent, depth) = (self.kept.translucent(), self.kept.depth());
         if depth && window.keys.is_none() {
             window.keys = Some(texture(
                 &self.device,
@@ -819,7 +864,7 @@ impl GpuRenderer {
             None => {}
         }
         // The overlay is drawn in pixels: only the view's size counts.
-        self.set_view((0.0, 0.0), camera);
+        self.set_view((0.0, 0.0), camera, 1.0);
         Ok(())
     }
 
@@ -850,7 +895,7 @@ impl GpuRenderer {
         });
         self.image.draw(&mut pass, format);
         // The overlay's pipelines read the view.
-        pass.set_bind_group(0, &self.bind_group, &[]);
+        pass.set_bind_group(0, &self.kept.bind_group, &[]);
         self.overlay.draw(&mut pass, format);
     }
 
@@ -886,8 +931,7 @@ impl GpuRenderer {
         {
             self.offscreen = Some(self.new_offscreen(width, height));
         }
-        let translucent = !self.shading && self.retained.as_ref().is_some_and(|r| r.translucent);
-        let depth = translucent || self.shading;
+        let (translucent, depth) = (self.kept.translucent(), self.kept.depth());
         let pipelines = self.pipelines_for(OFFSCREEN, translucent);
         self.shaded_pipelines_for(OFFSCREEN);
         self.overlay
@@ -1005,7 +1049,7 @@ impl GpuRenderer {
     /// Builds and uploads the drawing if what is kept no longer serves,
     /// then sets the camera.
     fn prepare(&mut self, scene: &Scene, camera: &Camera, style: Style) -> Result<(), String> {
-        self.shading = false;
+        self.kept.shading = false;
         if let Some(shade) = scene.shade() {
             if !self.shades {
                 // Its pipelines would fail on the device and take the
@@ -1015,6 +1059,7 @@ impl GpuRenderer {
             return self.prepare_shaded(shade, scene.revision(), camera, style);
         }
         if !self
+            .kept
             .retained
             .as_ref()
             .is_some_and(|r| r.serves(scene, camera, style))
@@ -1022,7 +1067,7 @@ impl GpuRenderer {
             let retained =
                 Retained::build(scene, camera, style).ok_or("the camera shows nothing finite")?;
             let (fills, wide) = retained.triangles.split_at(retained.fills);
-            let mut drawing = std::mem::take(&mut self.drawing);
+            let mut drawing = std::mem::take(&mut self.kept.drawing);
             let uploaded = self.upload(
                 &mut drawing,
                 &[
@@ -1037,17 +1082,19 @@ impl GpuRenderer {
                 ],
                 retained.translucent,
             );
-            self.drawing = drawing;
+            self.kept.drawing = drawing;
             uploaded?;
-            self.retained = Some(retained);
+            self.kept.retained = Some(retained);
             self.builds += 1;
+            self.kept.build = self.builds;
         }
-        let Some(retained) = &self.retained else {
+        let Some(retained) = &self.kept.retained else {
             unreachable!("built just above");
         };
         let center = retained.center(camera);
+        let widths = retained.widths(style);
         self.prepare_patterns(scene, camera, style)?;
-        self.set_view(center, camera);
+        self.set_view(center, camera, widths);
         Ok(())
     }
 
@@ -1060,14 +1107,20 @@ impl GpuRenderer {
         camera: &Camera,
         style: Style,
     ) -> Result<(), String> {
-        let Some(retained) = self.retained.as_ref().filter(|r| !r.hatched.is_empty()) else {
-            self.has_patterns = false;
+        let Some(retained) = self
+            .kept
+            .retained
+            .as_ref()
+            .filter(|r| !r.hatched.is_empty())
+        else {
+            self.kept.has_patterns = false;
             return Ok(());
         };
-        self.has_patterns = true;
+        self.kept.has_patterns = true;
         // The builds counted tell which of them the patterns go with.
-        let of = self.builds;
+        let of = self.kept.build;
         if self
+            .kept
             .retained_patterns
             .as_ref()
             .is_some_and(|p| p.serves(of, camera))
@@ -1077,7 +1130,7 @@ impl GpuRenderer {
         let kept = RetainedPatterns::build(scene, retained, of, camera, style)
             .ok_or("the camera shows nothing finite")?;
         let keyed = retained.translucent;
-        let mut patterns = std::mem::take(&mut self.patterns);
+        let mut patterns = std::mem::take(&mut self.kept.patterns);
         let uploaded = self.upload(
             &mut patterns,
             &[
@@ -1089,9 +1142,9 @@ impl GpuRenderer {
             ],
             keyed,
         );
-        self.patterns = patterns;
+        self.kept.patterns = patterns;
         uploaded?;
-        self.retained_patterns = Some(kept);
+        self.kept.retained_patterns = Some(kept);
         Ok(())
     }
 
@@ -1105,13 +1158,14 @@ impl GpuRenderer {
         style: Style,
     ) -> Result<(), String> {
         if !self
+            .kept
             .shaded
             .as_ref()
             .is_some_and(|g| g.serves(revision, style))
         {
             // Made again in the memory it has: a turn of an orbit rebuilds
             // it every step.
-            let mut geometry = self.shaded.take();
+            let mut geometry = self.kept.shaded.take();
             let indices_changed = match &mut geometry {
                 Some(g) => g.rebuild(shade, revision, style),
                 None => {
@@ -1134,19 +1188,21 @@ impl GpuRenderer {
             }
             sized(
                 &self.device,
-                &mut self.shaded_vertices,
+                &mut self.kept.shaded_vertices,
                 bytes.max(VERTEX_BYTES * 2),
                 self.max_buffer,
                 wgpu::BufferUsages::VERTEX,
             );
             let indices_grew = sized(
                 &self.device,
-                &mut self.shaded_indices,
+                &mut self.kept.shaded_indices,
                 index_bytes.max(8),
                 self.max_buffer,
                 wgpu::BufferUsages::INDEX,
             );
-            if let (Some(buffer), false) = (&self.shaded_vertices, geometry.vertices.is_empty()) {
+            if let (Some(buffer), false) =
+                (&self.kept.shaded_vertices, geometry.vertices.is_empty())
+            {
                 self.queue.write_buffer(buffer, 0, &geometry.vertices);
             }
             // The indices only when the faces changed, or their buffer is
@@ -1157,25 +1213,26 @@ impl GpuRenderer {
                     .iter()
                     .flat_map(|i| i.to_ne_bytes())
                     .collect();
-                if let (Some(buffer), false) = (&self.shaded_indices, data.is_empty()) {
+                if let (Some(buffer), false) = (&self.kept.shaded_indices, data.is_empty()) {
                     self.queue.write_buffer(buffer, 0, &data);
                 }
             }
-            self.shaded = Some(geometry);
+            self.kept.shaded = Some(geometry);
             self.builds += 1;
         }
-        let Some(geometry) = &self.shaded else {
+        let Some(geometry) = &self.kept.shaded else {
             unreachable!("built just above");
         };
         let (x, y) = camera.center();
         let center = (x - geometry.origin.0, y - geometry.origin.1);
-        self.set_view(center, camera);
-        self.shading = true;
+        self.set_view(center, camera, 1.0);
+        self.kept.shading = true;
         Ok(())
     }
 
-    /// Sets the camera, its center relative to the geometry's origin.
-    fn set_view(&self, (cx, cy): (f64, f64), camera: &Camera) {
+    /// Sets the camera, its center relative to the geometry's origin, and
+    /// how much wider than they were built the wide strokes are drawn.
+    fn set_view(&self, (cx, cy): (f64, f64), camera: &Camera, widths: f32) {
         let (width, height) = camera.size();
         let [on, off] = DASH_PX;
         let view = [
@@ -1186,10 +1243,10 @@ impl GpuRenderer {
             camera.scale() as f32,
             on,
             on + off,
-            0.0,
+            widths,
         ];
         let bytes: Vec<u8> = view.iter().flat_map(|v| v.to_ne_bytes()).collect();
-        self.queue.write_buffer(&self.uniform, 0, &bytes);
+        self.queue.write_buffer(&self.kept.uniform, 0, &bytes);
     }
 
     /// Uploads `batches` in order into `kept`, reusing its buffer when it is
@@ -1279,7 +1336,7 @@ impl GpuRenderer {
         style: Style,
         format: wgpu::TextureFormat,
     ) {
-        let keys = keys.filter(|_| pipelines.translucent || self.shading);
+        let keys = keys.filter(|_| pipelines.translucent || self.kept.shading);
         let [r, g, b] = style.background.map(|c| f64::from(c) / 255.0);
         let mut load = wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a: 1.0 });
         if self.has_under {
@@ -1301,7 +1358,7 @@ impl GpuRenderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_bind_group(0, &self.bind_group, &[]);
+            pass.set_bind_group(0, &self.kept.bind_group, &[]);
             self.under.draw(&mut pass, format);
             load = wgpu::LoadOp::Load;
         }
@@ -1329,12 +1386,8 @@ impl GpuRenderer {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        pass.set_bind_group(0, &self.bind_group, &[]);
-        if self.shading {
-            self.draw_shaded(&mut pass, format);
-        } else {
-            self.draw_retained(&mut pass, pipelines);
-        }
+        pass.set_bind_group(0, &self.kept.bind_group, &[]);
+        self.draw_kept(&self.kept, &mut pass, pipelines, format);
         if keys.is_none() {
             self.overlay.draw(&mut pass, format);
             return;
@@ -1357,23 +1410,39 @@ impl GpuRenderer {
             multiview_mask: None,
         });
         // The overlay's pipelines read the view, as the drawing's do.
-        pass.set_bind_group(0, &self.bind_group, &[]);
+        pass.set_bind_group(0, &self.kept.bind_group, &[]);
         self.overlay.draw(&mut pass, format);
+    }
+
+    /// What `kept` holds, seen as its own view says.
+    fn draw_kept(
+        &self,
+        kept: &Kept,
+        pass: &mut wgpu::RenderPass<'_>,
+        pipelines: &Pipelines,
+        format: wgpu::TextureFormat,
+    ) {
+        pass.set_bind_group(0, &kept.bind_group, &[]);
+        if kept.shading {
+            self.draw_shaded(kept, pass, format);
+        } else {
+            self.draw_retained(kept, pass, pipelines);
+        }
     }
 
     /// The drawing kept for the wireframe styles: the fills, as the CPU
     /// paints them, under every line; the hatches' outlines and patterns
     /// (ADR 0070 D3); then the lines and the dots.
-    fn draw_retained(&self, pass: &mut wgpu::RenderPass<'_>, pipelines: &Pipelines) {
-        let (under, over) = self
+    fn draw_retained(&self, kept: &Kept, pass: &mut wgpu::RenderPass<'_>, pipelines: &Pipelines) {
+        let (under, over) = kept
             .drawing
             .batches
-            .split_at(UNDER_PATTERNS.min(self.drawing.batches.len()));
-        self.draw_batches(pass, pipelines, &self.drawing, under);
-        if self.has_patterns {
-            self.draw_batches(pass, pipelines, &self.patterns, &self.patterns.batches);
+            .split_at(UNDER_PATTERNS.min(kept.drawing.batches.len()));
+        self.draw_batches(pass, pipelines, &kept.drawing, under);
+        if kept.has_patterns {
+            self.draw_batches(pass, pipelines, &kept.patterns, &kept.patterns.batches);
         }
-        self.draw_batches(pass, pipelines, &self.drawing, over);
+        self.draw_batches(pass, pipelines, &kept.drawing, over);
     }
 
     /// Draws `batches` of what was uploaded as `kept`.
@@ -1418,9 +1487,14 @@ impl GpuRenderer {
 
     /// A shaded scene (ADR 0057 D4): opaque faces writing the depth, wide
     /// lines and lines tested against it, then translucent faces blended.
-    fn draw_shaded(&self, pass: &mut wgpu::RenderPass<'_>, format: wgpu::TextureFormat) {
+    fn draw_shaded(
+        &self,
+        kept: &Kept,
+        pass: &mut wgpu::RenderPass<'_>,
+        format: wgpu::TextureFormat,
+    ) {
         let (Some(g), Some(vertices), Some(indices)) =
-            (&self.shaded, &self.shaded_vertices, &self.shaded_indices)
+            (&kept.shaded, &kept.shaded_vertices, &kept.shaded_indices)
         else {
             return;
         };
@@ -1461,7 +1535,7 @@ impl GpuRenderer {
     /// The shaded pipelines for a target format, made once, when this
     /// frame draws a shaded scene.
     fn shaded_pipelines_for(&mut self, format: wgpu::TextureFormat) {
-        if self.shading {
+        if self.kept.shading {
             for kind in [
                 Shaded::Faces,
                 Shaded::Wide,
@@ -1607,7 +1681,7 @@ impl GpuRenderer {
             triangles: self.pipeline(format, triangles, painting),
             lines: self.pipeline(format, wgpu::PrimitiveTopology::LineList, painting),
             dots: self.pipeline(format, wgpu::PrimitiveTopology::PointList, painting),
-            tones: (self.has_patterns && !self.shading)
+            tones: (self.kept.has_patterns && !self.kept.shading)
                 .then(|| self.pipeline(format, triangles, tone)),
             translucent,
         }
@@ -1840,4 +1914,4 @@ fn shaded_bias(kind: Shaded) -> wgpu::DepthBiasState {
 
 #[cfg(test)]
 #[path = "gpu_tests.rs"]
-mod tests;
+pub(crate) mod tests;

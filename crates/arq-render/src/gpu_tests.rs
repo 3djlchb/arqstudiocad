@@ -29,11 +29,13 @@ const DARK: Style = Style {
     background: [33, 40, 48],
     lineweights: None,
     transparency: true,
+    linetypes: 1.0,
 };
 const LIGHT: Style = Style {
     background: [250, 250, 250],
     lineweights: None,
     transparency: true,
+    linetypes: 1.0,
 };
 const WHITE: [u8; 3] = [255, 255, 255];
 /// Below this difference from the background in every channel, a pixel is
@@ -41,7 +43,7 @@ const WHITE: [u8; 3] = [255, 255, 255];
 const GHOST: u8 = 24;
 
 /// Held by each test that makes a GPU instance, for the whole test.
-fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+pub(super) fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
     static GPU: std::sync::Mutex<()> = std::sync::Mutex::new(());
     // A failed test poisons the lock; the next one still runs alone.
     GPU.lock()
@@ -53,7 +55,7 @@ fn p(x: f64, y: f64) -> Point2 {
 }
 
 /// A renderer, or `None` with a note when this machine has no adapter.
-fn renderer(antialias: bool) -> Option<GpuRenderer> {
+pub(super) fn renderer(antialias: bool) -> Option<GpuRenderer> {
     let wanted = std::env::var("ARQ_GPU_BACKEND")
         .ok()
         .filter(|v| !v.is_empty());
@@ -141,7 +143,13 @@ fn near(mask: &[bool], width: u32, height: u32, x: u32, y: u32) -> bool {
 /// drawn by the other within one pixel, and each of the shapes' `inks` in
 /// both.
 /// Returns how many pixels the CPU lit, so a case that draws nothing shows.
-fn assert_same(cpu: &Image, gpu: &Image, style: Style, inks: &[[u8; 3]], case: &str) -> usize {
+pub(super) fn assert_same(
+    cpu: &Image,
+    gpu: &Image,
+    style: Style,
+    inks: &[[u8; 3]],
+    case: &str,
+) -> usize {
     assert_eq!(
         (gpu.width, gpu.height, gpu.pixels.len()),
         (cpu.width, cpu.height, cpu.pixels.len()),

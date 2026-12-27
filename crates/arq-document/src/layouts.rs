@@ -3,20 +3,31 @@
 //! them: a LAYOUT object, its `*Paper_Space…` block and the VIEWPORT
 //! entities in it.
 //!
-//! This only reads them. A length on a sheet is in the sheet's own units
-//! ([`Page::unit`]); the paper itself is measured in millimetres.
+//! A length on a sheet is in the sheet's own units ([`Page::unit`]); the
+//! paper itself is measured in millimetres.
+//!
+//! Which tab is in front and how a sheet is seen are no edits, as model
+//! space's views are not (ADR 0030 D2): they make no undo step, and are
+//! saved with the drawing.
 
 use acadrust::Handle;
 use acadrust::entities::{EntityType, Viewport};
 use acadrust::objects::{Layout as CodecLayout, ObjectType};
 use acadrust::tables::BlockRecord;
-use arq_geometry::{Bounds2, Point2};
+use arq_geometry::{Bounds2, HatchArea, Islands, Point2};
 
+use crate::boundary::vertices;
 use crate::document::Document;
 use crate::entity::EntityId;
+use crate::error::{DocumentError, DocumentResult};
+use crate::hatch_shapes::loops_of;
 use crate::kept_view::KeptView;
 use crate::layers::LayerId;
+use crate::regions::Part;
+use crate::seen::{LayerLooks, Sight};
 
+/// The block of the layout last used.
+const ACTIVE: &str = "*Paper_Space";
 /// How many millimetres an inch is.
 const INCH: f64 = 25.4;
 /// How many millimetres two sizes of a paper may differ by and be the same.
@@ -127,19 +138,226 @@ impl Document {
         self.sheet_block(layout).map(|_| read_layout(layout))
     }
 
-    /// The space whose tab was in front when the drawing was saved
-    /// (TILEMODE): the last layout used is the one whose block is
-    /// `*Paper_Space`, the others' being numbered.
+    /// The space whose tab is in front: the one last chosen, else the one
+    /// that was when the drawing was saved (TILEMODE).
     pub fn space_in_front(&self) -> Space {
-        if self.cad().header.show_model_space {
-            return Space::Model;
+        match self.front {
+            Some(Space::Model) => Space::Model,
+            Some(Space::Layout(id)) if self.layout(id).is_some() => Space::Layout(id),
+            // The one chosen is no more.
+            Some(Space::Layout(_)) => Space::Model,
+            None if self.cad().header.show_model_space => Space::Model,
+            None => self.active_layout().map_or(Space::Model, Space::Layout),
         }
+    }
+
+    /// Brings the tab of `space` to the front. No edit; refused when there
+    /// is no such layout.
+    pub fn bring_to_front(&mut self, space: Space) -> DocumentResult<()> {
+        if let Space::Layout(id) = space {
+            self.sheet(id)?;
+        }
+        self.front = Some(space);
+        Ok(())
+    }
+
+    /// The layout last used, as the file says it: the one whose block is
+    /// `*Paper_Space`, the others' being numbered.
+    fn active_layout(&self) -> Option<LayoutId> {
         self.codec_layouts()
             .find(|l| {
                 self.sheet_block(l)
-                    .is_some_and(|b| b.name.eq_ignore_ascii_case("*Paper_Space"))
+                    .is_some_and(|b| b.name.eq_ignore_ascii_case(ACTIVE))
             })
-            .map_or(Space::Model, |l| Space::Layout(l.handle.value()))
+            .map(|l| l.handle.value())
+    }
+
+    /// The engine's data with the tab in front as a file says it, when they
+    /// do not say so already: its layout's block is the one called
+    /// `*Paper_Space`, which takes its number from it.
+    pub(crate) fn with_front(&self) -> Option<acadrust::CadDocument> {
+        let front = self.space_in_front();
+        let model = front == Space::Model;
+        let active = self.active_layout();
+        let swap = match front {
+            Space::Layout(id) if active != Some(id) => self
+                .codec_layout(id)
+                .and_then(|l| self.sheet_block(l))
+                .map(|b| (b.name.clone(), b.handle)),
+            _ => None,
+        };
+        if swap.is_none() && self.cad().header.show_model_space == model {
+            return None;
+        }
+        let mut cad = acadrust::CadDocument::clone(self.cad());
+        cad.header.show_model_space = model;
+        if let Some((numbered, block)) = swap {
+            let blocks = &mut cad.block_records;
+            // Three steps, as no two blocks may have one name meanwhile.
+            let passing = "*Paper_Space_in_passing";
+            let renamed = blocks.rename(&numbered, passing).is_ok()
+                && (!blocks.contains(ACTIVE) || blocks.rename(ACTIVE, numbered.as_str()).is_ok())
+                && blocks.rename(passing, ACTIVE).is_ok();
+            debug_assert!(renamed, "the sheets' blocks are there");
+            cad.header.paper_space_block_handle = block;
+        }
+        Some(cad)
+    }
+
+    /// The layout `id`, or the error that says there is none.
+    fn sheet(&self, id: LayoutId) -> DocumentResult<(&CodecLayout, &BlockRecord)> {
+        self.codec_layout(id)
+            .and_then(|l| self.sheet_block(l).map(|b| (l, b)))
+            .ok_or(DocumentError::LayoutNotFound(id))
+    }
+
+    /// The block with the objects of `space`; `None` when there is no such
+    /// layout.
+    pub(crate) fn space_block(&self, space: Space) -> Option<&BlockRecord> {
+        match space {
+            Space::Model => self.cad().block_records.get("*Model_Space"),
+            Space::Layout(id) => self.sheet(id).ok().map(|(_, block)| block),
+        }
+    }
+
+    /// The objects of `space`, in drawing order; none of a layout that is
+    /// not there.
+    pub(crate) fn entities_in(&self, space: Space) -> impl Iterator<Item = &EntityType> + '_ {
+        self.space_block(space)
+            .into_iter()
+            .flat_map(|block| block.entity_handles.iter())
+            .filter_map(|h| self.cad().get_entity(*h))
+    }
+
+    /// Those of `ids` that are of `space`, in the same order.
+    pub fn among_space(&self, ids: &[EntityId], space: Space) -> Vec<EntityId> {
+        let Some(block) = self.space_block(space).map(|b| b.handle) else {
+            return Vec::new();
+        };
+        let here = |id: &EntityId| {
+            self.cad()
+                .get_entity(Handle::new(*id))
+                .is_some_and(|e| e.common().owner_handle == block)
+        };
+        ids.iter().copied().filter(here).collect()
+    }
+
+    /// The viewport of the sheet itself, its first one: it keeps how the
+    /// sheet is seen, and is never listed, picked or deleted.
+    fn sheets_own<'a>(&'a self, block: &'a BlockRecord) -> Option<&'a Viewport> {
+        self.viewports_in(block).next()
+    }
+
+    fn viewports_in<'a>(&'a self, block: &'a BlockRecord) -> impl Iterator<Item = &'a Viewport> {
+        block
+            .entity_handles
+            .iter()
+            .filter_map(|h| match self.cad().get_entity(*h) {
+                Some(EntityType::Viewport(v)) => Some(&**v),
+                _ => None,
+            })
+    }
+
+    /// Whether `viewport` is a window on some sheet: not the sheet's own,
+    /// nor one lost in a block.
+    pub(crate) fn is_window(&self, viewport: &Viewport) -> bool {
+        self.cad()
+            .block_records
+            .iter()
+            .find(|b| b.handle == viewport.common.owner_handle)
+            .filter(|b| b.is_paper_space())
+            .and_then(|b| self.sheets_own(b))
+            .is_some_and(|own| own.common.handle != viewport.common.handle)
+    }
+
+    /// What is seen of the paper of the layout `id`: its objects, with the
+    /// layers frozen on the sheet itself.
+    pub fn sheet_sight(&self, id: LayoutId) -> Option<Sight> {
+        let (_, block) = self.sheet(id).ok()?;
+        let layers = self
+            .sheets_own(block)
+            .map_or_else(LayerLooks::default, |own| self.looks_through(own));
+        Some(Sight {
+            space: Space::Layout(id),
+            layers,
+        })
+    }
+
+    /// How the sheet of the layout `id` is seen, as it was last left: its
+    /// middle and the height shown, in the sheet's units. `None` when no
+    /// one saw it yet, or there is no such layout.
+    pub fn sheet_view(&self, id: LayoutId) -> Option<((f64, f64), f64)> {
+        let (_, block) = self.sheet(id).ok()?;
+        let own = self.sheets_own(block)?;
+        let (center, height) = (own.view_center, own.view_height);
+        let seen = height.is_finite() && height > 0.0 && center.x.is_finite();
+        // What the engine gives one no program ever showed.
+        let made = Viewport::new();
+        let untouched = (center.x, center.y, height)
+            == (made.view_center.x, made.view_center.y, made.view_height);
+        (seen && !untouched).then_some(((center.x, center.y), height))
+    }
+
+    /// Keeps how the sheet of the layout `id` is seen: its middle, and the
+    /// width and height shown. Not an edit. Refused when there is no such
+    /// layout, or the numbers are not finite and positive.
+    pub fn keep_sheet_view(
+        &mut self,
+        id: LayoutId,
+        center: (f64, f64),
+        width: f64,
+        height: f64,
+    ) -> DocumentResult<()> {
+        crate::kept_view::check_view([0.0, 0.0, 1.0], center, height)?;
+        crate::kept_view::check_view([0.0, 0.0, 1.0], center, width)?;
+        let (_, block) = self.sheet(id)?;
+        let Some(own) = self.sheets_own(block).map(|v| v.common.handle) else {
+            return Ok(());
+        };
+        let handle = own;
+        if let Some(EntityType::Viewport(own)) = self.cad_mut().get_entity_mut(handle) {
+            // Its frame is what it shows, at 1:1: the paper is as large.
+            (own.center.x, own.center.y) = center;
+            (own.view_center.x, own.view_center.y) = center;
+            (own.width, own.height, own.view_height) = (width, height, height);
+        }
+        self.sync_entity(handle.value());
+        Ok(())
+    }
+
+    /// What the viewport `id` of a layout is clipped to, when that is an
+    /// object and not its own rectangle; `None` as well when the object is
+    /// not a closed curve.
+    pub fn viewport_shape(&self, id: EntityId) -> Option<HatchArea> {
+        let Some(EntityType::Viewport(viewport)) = self.cad().get_entity(Handle::new(id)) else {
+            return None;
+        };
+        let boundary = viewport.clip_boundary_handle;
+        if boundary.is_null() {
+            return None;
+        }
+        let loops = match self.region_part(boundary.value()).ok()? {
+            Part::Runs(runs, _) => vec![vertices(&runs)],
+            // One this program makes no region of, as its curves are drawn.
+            Part::Rejected | Part::Ignored => {
+                let curves: Vec<_> = self
+                    .drawing(boundary.value())?
+                    .iter()
+                    .filter_map(|item| item.shape.curve())
+                    .collect();
+                loops_of(&curves)
+            }
+        };
+        HatchArea::new(loops, Islands::Ignore)
+    }
+
+    /// Whether the dashes of the linetypes are as long on the paper through
+    /// every viewport of the layout `id`, whatever its scale (PSLTSCALE).
+    pub fn paper_linetypes(&self, id: LayoutId) -> bool {
+        // The header says it of the layout last used, each layout of itself.
+        let last = || self.cad().header.paper_space_linetype_scaling;
+        self.codec_layout(id)
+            .is_some_and(|l| l.flags & 1 != 0 || (self.active_layout() == Some(id) && last()))
     }
 
     /// The viewports of the layout `id`, in drawing order; `None` when
@@ -149,13 +367,8 @@ impl Document {
         let layout = self.codec_layout(id)?;
         let block = self.sheet_block(layout)?;
         let unit = sheet_unit(layout);
-        let found = block
-            .entity_handles
-            .iter()
-            .filter_map(|h| match self.cad().get_entity(*h) {
-                Some(EntityType::Viewport(v)) => Some(v),
-                _ => None,
-            })
+        let found = self
+            .viewports_in(block)
             .skip(1)
             .map(|v| self.read_viewport(v, unit))
             .collect();
@@ -244,8 +457,10 @@ fn sheet_unit(layout: &CodecLayout) -> f64 {
     }
 }
 
+/// Whether the sheet is in inches. One without paper yet says so too, being
+/// what a new one is made with: it says nothing.
 fn inches(layout: &CodecLayout) -> bool {
-    layout.plot_paper_units == 0
+    layout.plot_paper_units == 0 && layout.paper_width > 0.0 && layout.paper_height > 0.0
 }
 
 /// The corner of the paper that the sheet's limits (LIMMIN, LIMMAX) give and

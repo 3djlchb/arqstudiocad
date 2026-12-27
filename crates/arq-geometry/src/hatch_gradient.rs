@@ -11,6 +11,7 @@ use std::sync::{Arc, OnceLock};
 
 use crate::hatch_area::HatchArea;
 use crate::point::Point2;
+use crate::transform::Transform2;
 use crate::vector::Vector2;
 
 /// How far a triangle's shade, even between its corners, may stray from the
@@ -152,6 +153,19 @@ impl HatchGradient {
     /// The area it fills.
     pub fn area(&self) -> &Arc<HatchArea> {
         &self.area
+    }
+
+    /// The same turned by `angle` radians about `center`; `None` when it
+    /// goes out of reach.
+    pub fn turned(&self, center: Point2, angle: f64) -> Option<Self> {
+        let turn = Transform2::rotation(center, angle).ok()?;
+        Self::new(
+            Arc::new(self.area.transformed(turn)?),
+            Gradient {
+                angle: self.gradient.angle + angle,
+                ..self.gradient
+            },
+        )
     }
 
     /// How far `p` is from the first color, 0, to the second, 1.

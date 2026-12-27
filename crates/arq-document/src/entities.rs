@@ -1253,15 +1253,15 @@ impl Document {
             .collect()
     }
 
-    /// Each model-space entity's own [`EntityStyle`], in drawing order: what
+    /// Each entity of `space`'s own [`EntityStyle`], in drawing order: what
     /// a viewport needs to draw it in its linetype and lineweight, read
     /// without building its [`Entity`], whose box a block reference's
     /// contents must be drawn to know.
-    pub fn model_space_styles(&self) -> impl Iterator<Item = EntityStyle<'_>> + '_ {
-        self.cad().model_space_entities().map(entity_style)
+    pub fn styles_in(&self, space: crate::Space) -> impl Iterator<Item = EntityStyle<'_>> + '_ {
+        self.entities_in(space).map(entity_style)
     }
 
-    /// [`Self::model_space_styles`] for one entity; `None` if no entity has
+    /// [`Self::styles_in`] for one entity; `None` if no entity has
     /// this id.
     pub fn entity_style(&self, id: EntityId) -> Option<EntityStyle<'_>> {
         self.cad().get_entity(handle(id)).map(entity_style)

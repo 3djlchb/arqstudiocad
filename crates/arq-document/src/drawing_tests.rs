@@ -950,7 +950,7 @@ fn engine(entities: Vec<EntityType>) -> Document {
 
 /// Every polyline in space of the whole drawing, in order.
 fn in_space(doc: &Document) -> Vec<SpaceItem> {
-    doc.space_drawing_all()
+    doc.space_drawing_all(&crate::Sight::default())
         .into_iter()
         .flat_map(|(_, items)| items)
         .collect()
@@ -1787,7 +1787,10 @@ fn a_blocks_contents_are_drawn_each_by_its_own_transparency() {
         ]
     );
     // The insert itself, at the top level, as the document gives it.
-    let own: Vec<_> = doc.model_space_styles().map(|s| s.transparency).collect();
+    let own: Vec<_> = doc
+        .styles_in(crate::Space::Model)
+        .map(|s| s.transparency)
+        .collect();
     assert_eq!(
         own,
         [TransparencySetting::Own(Transparency::from_percent(60))]
@@ -1844,7 +1847,10 @@ fn a_blocks_contents_are_drawn_each_by_its_own_lineweight() {
         ]
     );
     // The insert itself, at the top level, as the document gives it.
-    let own: Vec<_> = doc.model_space_styles().map(|s| s.lineweight).collect();
+    let own: Vec<_> = doc
+        .styles_in(crate::Space::Model)
+        .map(|s| s.lineweight)
+        .collect();
     assert_eq!(own, [LineweightSetting::Hundredths(70)]);
 }
 

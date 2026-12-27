@@ -16,8 +16,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use arq_core::{
-    CadChangeSet, Document, DrawItem, EntityId, EntityStyle, Lineweight, LineweightSetting, Shape,
-    SpaceConic, SpaceItem, SpacePath, Transparency, TransparencySetting, pick_among, select_among,
+    CadChangeSet, Document, DrawItem, EntityId, EntityStyle, LayerLooks, Lineweight,
+    LineweightSetting, Shape, Sight, SpaceConic, SpaceItem, SpacePath, Transparency,
+    TransparencySetting, pick_among, select_among,
 };
 use arq_geometry::{Bounds2, Line, Point2};
 
@@ -115,6 +116,9 @@ pub struct Scene {
     /// The visual style drawn (ADR 0057): `shading` is kept in a shaded
     /// one.
     style: VisualStyle,
+    /// The space it shows and how its layers look (ADR 0072): model
+    /// space, but on a sheet.
+    sight: Sight,
 }
 
 /// What a shaded scene keeps.
@@ -163,17 +167,25 @@ impl Scene {
     /// The scene of every model-space entity of `doc`, seen from `view`,
     /// drawn in `style` (ADR 0057).
     pub fn build_in_style(doc: &Document, view: View, style: VisualStyle) -> Self {
+        Self::build_seen(doc, view, style, Sight::default())
+    }
+
+    /// The scene of what `sight` shows of `doc`, a sheet's paper or the
+    /// model as a viewport of it sees the layers (ADR 0072), seen from
+    /// `view` and drawn in `style`.
+    pub fn build_seen(doc: &Document, view: View, style: VisualStyle, sight: Sight) -> Self {
         let shaded = style.shaded();
-        let mut styles = LineStyles::new(doc);
-        let mut space = (view != View::Top || shaded).then(SpaceDrawings::new);
+        let mut styles = LineStyles::new(doc, &sight.layers);
+        let turn = view.plan_turn().filter(|_| !shaded);
+        let mut space = turn.is_none().then(SpaceDrawings::new);
         let mut faces = FaceDrawings::new();
-        // Each model-space entity with its own linetype, in drawing order.
+        // Each entity with its own linetype, in drawing order.
         let drawn: Vec<_> = match &mut space {
             Some(space) if shaded => {
                 let projection = view.projection();
-                doc.shaded_all()
+                doc.shaded_all(&sight)
                     .into_iter()
-                    .zip(doc.model_space_styles())
+                    .zip(doc.styles_in(sight.space))
                     .map(|((id, drawn), own)| {
                         let own = if own.id == id {
                             Some(own)
@@ -187,15 +199,15 @@ impl Scene {
                     .collect()
             }
             None => doc
-                .drawing_all_with_styles()
+                .drawing_all_with_styles(&sight)
                 .into_iter()
-                .map(|(own, items)| (own.id, Some(own), items))
+                .map(|(own, items)| (own.id, Some(own), turn_plan(items, turn)))
                 .collect(),
             Some(space) => {
                 let projection = view.projection();
-                doc.space_drawing_all()
+                doc.space_drawing_all(&sight)
                     .into_iter()
-                    .zip(doc.model_space_styles())
+                    .zip(doc.styles_in(sight.space))
                     .map(|((id, items), own)| {
                         let own = if own.id == id {
                             Some(own)
@@ -253,6 +265,7 @@ impl Scene {
                 shade: Arc::default(),
             }),
             style,
+            sight,
         };
         scene.reindex();
         scene.entries_changed();
@@ -267,7 +280,7 @@ impl Scene {
     pub fn turned(&self, doc: &Document, view: View) -> Scene {
         let shaded = self.shading.is_some();
         let mut scene = match (&self.space, view) {
-            (Some(space), view) if view != View::Top || shaded => {
+            (Some(space), view) if view.plan_turn().is_none() || shaded => {
                 let projection = view.projection();
                 Self {
                     entries: self
@@ -293,10 +306,11 @@ impl Scene {
                         shade: Arc::default(),
                     }),
                     style: self.style,
+                    sight: self.sight.clone(),
                 }
             }
             _ => {
-                let mut scene = Self::build_in_style(doc, view, self.style);
+                let mut scene = Self::build_seen(doc, view, self.style, self.sight.clone());
                 if scene.space.is_none() {
                     scene.space.clone_from(&self.space);
                 }
@@ -359,7 +373,7 @@ impl Scene {
             scene.entries_changed();
             return scene;
         }
-        let mut scene = Self::build_in_style(doc, self.view, style);
+        let mut scene = Self::build_seen(doc, self.view, style, self.sight.clone());
         scene.glyphs = self.glyphs.clone();
         attach_glyphs(&mut scene.entries, &scene.glyphs);
         scene
@@ -428,6 +442,11 @@ impl Scene {
         )
     }
 
+    /// What it shows of its document.
+    pub fn sight(&self) -> &Sight {
+        &self.sight
+    }
+
     /// The view it is seen from.
     pub fn view(&self) -> View {
         self.view
@@ -483,6 +502,7 @@ impl Scene {
             space: None,
             shading: None,
             style: VisualStyle::Wireframe,
+            sight: Sight::default(),
         };
         scene.reindex();
         scene.entries_changed();
@@ -503,7 +523,7 @@ impl Scene {
             || changes.document_changed();
         if tables {
             let glyphs = self.glyphs.clone();
-            *self = Self::build_in_style(doc, self.view, self.style);
+            *self = Self::build_seen(doc, self.view, self.style, self.sight.clone());
             self.glyphs = glyphs;
             attach_glyphs(&mut self.entries, &self.glyphs);
             return true;
@@ -520,8 +540,10 @@ impl Scene {
                 Arc::make_mut(&mut shading.faces).retain(|id, _| !gone.contains(id));
             }
         }
-        let mut styles = LineStyles::new(doc);
-        for &id in changes.modified() {
+        let looks = self.sight.layers.clone();
+        let mut styles = LineStyles::new(doc, &looks);
+        // What changed in another space is not drawn in this one.
+        for id in doc.among_space(changes.modified(), self.sight.space) {
             let items = self.drawing(doc, id).unwrap_or_default();
             let entry = entry_for_document(doc, id, items, &self.glyphs, &mut styles);
             match self.index.get(&id) {
@@ -529,7 +551,7 @@ impl Scene {
                 None => self.push(entry),
             }
         }
-        for &id in changes.created() {
+        for id in doc.among_space(changes.created(), self.sight.space) {
             if let Some(items) = self.drawing(doc, id) {
                 let entry = entry_for_document(doc, id, items, &self.glyphs, &mut styles);
                 match self.index.get(&id) {
@@ -604,7 +626,7 @@ impl Scene {
         if let (Some(space), Some(shading)) = (&mut self.space, &mut self.shading) {
             let space = Arc::make_mut(space);
             let faces = Arc::make_mut(&mut shading.faces);
-            match doc.shaded(id) {
+            match doc.shaded_seen(id, &self.sight.layers) {
                 Some(drawn) => keep_shaded(space, faces, id, drawn),
                 None => {
                     space.remove(&id);
@@ -616,7 +638,7 @@ impl Scene {
         }
         if let Some(space) = &mut self.space {
             let space = Arc::make_mut(space);
-            match doc.space_drawing(id) {
+            match doc.space_drawing_seen(id, &self.sight.layers) {
                 Some(items) => {
                     space.insert(id, items.into());
                 }
@@ -625,13 +647,15 @@ impl Scene {
                 }
             }
         }
-        match self.view {
-            View::Top => doc.drawing(id),
-            view => self
+        match self.view.plan_turn() {
+            Some(turn) => doc
+                .drawing_seen(id, &self.sight.layers)
+                .map(|items| turn_plan(items, Some(turn))),
+            None => self
                 .space
                 .as_ref()
                 .and_then(|space| space.get(&id))
-                .map(|items| projected(items, &view.projection())),
+                .map(|items| projected(items, &self.view.projection())),
         }
     }
 
@@ -652,6 +676,11 @@ impl Scene {
             .map(|(i, e)| (e.id, i))
             .collect();
     }
+}
+
+/// The plan's shapes as a view that turns it shows them.
+fn turn_plan(items: Vec<DrawItem>, turn: Option<f64>) -> Vec<DrawItem> {
+    crate::turned::turn(items, turn.unwrap_or(0.0))
 }
 
 /// Keeps what entity `id` shows shaded: its lines in `space`, its faces,
@@ -759,6 +788,8 @@ fn projected_conic(conic: &SpaceConic, projection: &Projection) -> Option<arq_ge
 /// not once an entity.
 struct LineStyles<'a> {
     doc: &'a Document,
+    /// How the layers look where it is drawn.
+    looks: &'a LayerLooks,
     global: f64,
     /// Patterns by linetype name in capitals.
     definitions: HashMap<String, Arc<[f64]>>,
@@ -777,9 +808,10 @@ struct LineStyles<'a> {
 }
 
 impl<'a> LineStyles<'a> {
-    fn new(doc: &'a Document) -> Self {
+    fn new(doc: &'a Document, looks: &'a LayerLooks) -> Self {
         Self {
             doc,
+            looks,
             global: doc.global_linetype_scale(),
             definitions: doc
                 .linetype_definitions()
@@ -795,7 +827,7 @@ impl<'a> LineStyles<'a> {
     }
 
     /// The name, pattern and scale an entity is drawn in, from its layer,
-    /// own linetype and own scale (`Document::model_space_styles`): its
+    /// own linetype and own scale (`Document::styles_in`): its
     /// layer's when ByLayer; no pattern, continuous, when the drawing has
     /// none by that name. An entity not found is drawn continuous.
     fn of(&mut self, own: Option<arq_core::EntityStyle<'_>>) -> Arc<EntryStyle> {
@@ -852,9 +884,9 @@ impl<'a> LineStyles<'a> {
         if let Some(found) = self.by_layer.get(layer) {
             return found.clone();
         }
-        let doc = self.doc;
+        let (doc, looks) = (self.doc, self.looks);
         let layers = self.layers.get_or_insert_with(|| {
-            doc.layers_uncounted()
+            doc.layers_seen(looks)
                 .into_iter()
                 .map(|l| {
                     let style = (
