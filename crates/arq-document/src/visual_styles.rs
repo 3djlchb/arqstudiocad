@@ -45,18 +45,23 @@ impl Document {
     /// viewport.
     pub fn visual_style_of(&self, viewport: u64) -> Option<&'static str> {
         let vport = self.tiled_entry(viewport)?;
-        let named = self.visual_style_name(vport.visual_style_handle);
-        let by_name = named.and_then(|name| {
+        Some(self.visual_style_among(vport.visual_style_handle, vport.render_mode))
+    }
+
+    /// The visual style, by the application's name, that a viewport with
+    /// this VISUALSTYLE object and render mode has.
+    pub(crate) fn visual_style_among(
+        &self,
+        style: Handle,
+        mode: ViewportRenderMode,
+    ) -> &'static str {
+        let by_name = self.visual_style_name(style).and_then(|name| {
             STYLES
                 .iter()
                 .find(|(_, autocad, _)| autocad.eq_ignore_ascii_case(name))
         });
-        let by_mode = || {
-            STYLES
-                .iter()
-                .find(|(_, _, mode)| *mode == vport.render_mode)
-        };
-        Some(by_name.or_else(by_mode).map_or(STYLES[0].0, |s| s.0))
+        let by_mode = || STYLES.iter().find(|(_, _, m)| *m == mode);
+        by_name.or_else(by_mode).map_or(STYLES[0].0, |s| s.0)
     }
 
     /// Keeps `style` (one of the application's names) in the tiled

@@ -1,0 +1,207 @@
+//! `CadLayout` and `CadLayoutViewport`: the sheets of paper a drawing keeps
+//! and the windows on them that show model space (ADR 0072), as they were
+//! when read.
+
+use arq_core::{EntityId, Layout, LayoutViewport};
+use pyo3::prelude::*;
+
+use crate::values::CadBounds2;
+
+/// A layout: its name and its paper, already turned as the page says.
+#[pyclass(frozen, eq, skip_from_py_object, module = "arqstudiocad._core")]
+#[derive(Clone, PartialEq)]
+pub struct CadLayout(pub Layout);
+
+#[pymethods]
+impl CadLayout {
+    /// Its identity: its DWG handle, stable across save and open.
+    #[getter]
+    fn id(&self) -> u64 {
+        self.0.id
+    }
+
+    /// Its name, as its tab shows it.
+    #[getter]
+    fn name(&self) -> &str {
+        &self.0.name
+    }
+
+    /// The paper's width and height in millimeters; `None` when the
+    /// drawing gives it none.
+    #[getter]
+    fn paper_size(&self) -> Option<(f64, f64)> {
+        self.0.page.size
+    }
+
+    /// What the printer cannot reach, in millimeters: left, bottom, right
+    /// and top.
+    #[getter]
+    fn margins(&self) -> (f64, f64, f64, f64) {
+        self.0.page.margins.into()
+    }
+
+    /// The paper on the sheet, in the sheet's units; `None` without a size.
+    #[getter]
+    fn paper(&self) -> Option<CadBounds2> {
+        self.0.page.paper.map(CadBounds2)
+    }
+
+    /// How many millimeters of paper a unit of the sheet is.
+    #[getter]
+    fn unit(&self) -> f64 {
+        self.0.page.unit
+    }
+
+    /// Whether the sheet is in inches.
+    #[getter]
+    fn in_inches(&self) -> bool {
+        self.0.page.inches
+    }
+
+    /// The paper's name, as the printer gives it.
+    #[getter]
+    fn paper_name(&self) -> &str {
+        &self.0.page.paper_name
+    }
+
+    /// The printer it names.
+    #[getter]
+    fn printer(&self) -> &str {
+        &self.0.page.printer
+    }
+
+    /// The plot style table it names.
+    #[getter]
+    fn plot_styles(&self) -> &str {
+        &self.0.page.plot_styles
+    }
+
+    fn __repr__(&self) -> String {
+        format!("CadLayout(id={}, name={:?})", self.0.id, self.0.name)
+    }
+}
+
+/// A viewport of a layout: where it is on the sheet, how model space is
+/// seen through it, and what is hidden in it. Lengths on the sheet are in
+/// the sheet's units.
+#[pyclass(frozen, eq, skip_from_py_object, module = "arqstudiocad._core")]
+#[derive(Clone, PartialEq)]
+pub struct CadLayoutViewport(pub LayoutViewport);
+
+#[pymethods]
+impl CadLayoutViewport {
+    /// Its id, as any other object's.
+    #[getter]
+    fn id(&self) -> EntityId {
+        self.0.id
+    }
+
+    /// Its middle on the sheet.
+    #[getter]
+    fn center(&self) -> (f64, f64) {
+        self.0.center
+    }
+
+    /// Its width on the sheet.
+    #[getter]
+    fn width(&self) -> f64 {
+        self.0.width
+    }
+
+    /// Its height on the sheet.
+    #[getter]
+    fn height(&self) -> f64 {
+        self.0.height
+    }
+
+    /// From the point looked at toward the viewer.
+    #[getter]
+    fn view_direction(&self) -> (f64, f64, f64) {
+        self.0.view.direction.into()
+    }
+
+    /// The point of the model looked at.
+    #[getter]
+    fn view_target(&self) -> (f64, f64, f64) {
+        self.0.view.target.into()
+    }
+
+    /// The view's turn about its direction, in radians.
+    #[getter]
+    fn view_twist(&self) -> f64 {
+        self.0.view.twist
+    }
+
+    /// The view's middle on its plane, from the target.
+    #[getter]
+    fn view_center(&self) -> (f64, f64) {
+        self.0.view.center
+    }
+
+    /// How many model units it shows, top to bottom.
+    #[getter]
+    fn view_height(&self) -> f64 {
+        self.0.view.height
+    }
+
+    /// Units of the sheet for each model unit; `None` when it shows none.
+    #[getter]
+    fn factor(&self) -> Option<f64> {
+        self.0.factor()
+    }
+
+    /// How many times smaller than life it shows the model: 50 at 1:50.
+    /// `None` when the drawing says no units.
+    #[getter]
+    fn reduction(&self) -> Option<f64> {
+        self.0.reduction
+    }
+
+    /// Whether it is seen in perspective.
+    #[getter]
+    fn perspective(&self) -> bool {
+        self.0.perspective
+    }
+
+    /// Its visual style: `"2dwireframe"`, `"wireframe"`, `"hidden"`…
+    #[getter]
+    fn visual_style(&self) -> &'static str {
+        self.0.visual_style
+    }
+
+    /// Whether it shows model space.
+    #[getter]
+    fn on(&self) -> bool {
+        self.0.on
+    }
+
+    /// Whether its view and scale are locked.
+    #[getter]
+    fn locked(&self) -> bool {
+        self.0.locked
+    }
+
+    /// The ids of the layers frozen in it alone.
+    #[getter]
+    fn frozen_layers(&self) -> Vec<u64> {
+        self.0.frozen_layers.clone()
+    }
+
+    /// The id of the object that clips it; `None` for a plain rectangle.
+    #[getter]
+    fn boundary(&self) -> Option<EntityId> {
+        self.0.boundary
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "CadLayoutViewport(id={}, center={:?}, width={:?}, height={:?})",
+            self.0.id, self.0.center, self.0.width, self.0.height
+        )
+    }
+}
+
+pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_class::<CadLayout>()?;
+    m.add_class::<CadLayoutViewport>()
+}

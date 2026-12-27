@@ -30,6 +30,7 @@ mod gpu;
 mod grid_snap;
 mod hatching;
 mod info;
+mod layouts;
 mod table_styles;
 mod text_styles;
 mod units;
@@ -70,6 +71,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     hatching::register(m)?;
     documents::register(m)?;
     info::register(m)?;
+    layouts::register(m)?;
     grid_snap::register(m)?;
     units::register(m)?;
     text_styles::register(m)?;

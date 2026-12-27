@@ -127,6 +127,7 @@ pub use arq_document::{
     DrawingPattern, PatternDefinition, PatternFile, PatternProblem, PatternProblemKind,
     parse_pattern_file, pattern_file_text,
 };
+pub use arq_document::{Layout, LayoutId, LayoutViewport, Page, Space};
 pub use arq_document::{ListValue, ValueChange, ValueList};
 pub use arq_document::{Thumbnail, ThumbnailFormat};
 pub use arq_geometry::snap::{SnapKind, SnapPoint};
