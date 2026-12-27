@@ -5,6 +5,7 @@
 use std::cell::Cell;
 use std::fmt;
 
+use crate::formula_blocks::PREFIX;
 use crate::formula_functions::{Args, Context, Function};
 use crate::formula_value::{Given, Look, Value, Wrong, added, text};
 
@@ -166,6 +167,12 @@ enum Word {
     Call(&'static Function),
     /// `+ - * / ^ ( ) , & = < > % { }`, and one letter for `<=`, `>=`, `<>`.
     Sign(char),
+}
+
+impl Word {
+    fn is_of_blocks(&self) -> bool {
+        matches!(self, Self::Call(function) if function.name.starts_with(PREFIX))
+    }
 }
 
 /// The signs of two letters, each as one.
@@ -331,6 +338,22 @@ impl Formula {
         self.words.iter().any(serial)
     }
 
+    /// It with block `old` called `new` where a function of blocks names it.
+    pub(crate) fn with_block(&self, old: &str, new: &str) -> Self {
+        let mut words = self.words.clone();
+        for at in 2..words.len() {
+            // Its parenthesis is between them.
+            let given = words[at - 2].is_of_blocks();
+            if let Word::Text(name) = &mut words[at]
+                && given
+                && name.trim().eq_ignore_ascii_case(old)
+            {
+                new.clone_into(name);
+            }
+        }
+        Self::of(words).unwrap_or_else(|| self.clone())
+    }
+
     /// Whether AutoCAD can read it.
     fn is_autocad(&self) -> bool {
         self.words.iter().all(|word| match word {
@@ -494,7 +517,7 @@ impl Node {
                     Left::Cell(Some(number))
                 }
                 Value::Nothing => Left::Cell(None),
-                Value::Text(_) | Value::Truth(_) => Left::Text,
+                Value::Text(_) | Value::Truth(_) | Value::Block(_) => Left::Text,
                 Value::Error => return Err(Wrong),
             },
             Self::Range(from, to) => {

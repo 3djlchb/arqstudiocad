@@ -21,7 +21,7 @@ from functools import partial
 from typing import Any
 
 from arqstudiocad.block_table_setup import blocks_in, swapped, table_rows
-from arqstudiocad.block_tables import TEMPLATES, template_table
+from arqstudiocad.block_tables import PICTURE, TEMPLATES, TEXT, template_table
 from arqstudiocad.commands import (
     Background,
     Command,
@@ -31,7 +31,7 @@ from arqstudiocad.commands import (
     Option,
     Prompt,
 )
-from arqstudiocad.core import CadBlockData, CadChangeSet, CadDocument
+from arqstudiocad.core import CadBlockData, CadChangeSet, CadDocument, CadError
 from arqstudiocad.events import Drag
 from arqstudiocad.i18n import tr
 from arqstudiocad.points import NO_SNAP
@@ -375,6 +375,69 @@ def block_of_row(table: int, block: str) -> Command:
         document.end_group()
 
     return Command("BLOCKTABLE", run, repeat=False)
+
+
+def block_in_cell(table: int, row: int, column: int) -> Command:
+    """TABLEDIT putting a block in a cell, as the ribbon's Block in Cell
+    starts it (ADR 0069 D10): the formula that draws it. The table shows each
+    one picked; the choice is one undo step, and none if it is cancelled."""
+
+    def run(ctx: CommandContext) -> CommandScript:
+        yield from ()
+        document = ctx.document()
+        if ctx.ui is None:
+            raise CommandCancelledError()
+        was = document.table_cell(table, row, column)
+        grid = document.table_grid(table)
+        high = abs(grid.rows[row + 1] - grid.rows[row])
+        # As high as the rows of the pictures of a table made from the
+        # blocks; one merged down has the room of its rows.
+        alone = all(
+            top == bottom or (top, left) != (row, column) for top, left, bottom, _ in grid.merged
+        )
+        enough = was.height * PICTURE / TEXT if alone else 0.0
+        last = ""
+
+        def pick(name: str) -> str:
+            nonlocal last
+            text = f'=BLOCK("{name}")'
+            # From what there was, not from the one tried before.
+            ctx.session.report(document, document.cancel_group())
+            document.begin_group("TABLEDIT")
+            last = ""
+            if text != was.text:
+                try:
+                    ctx.session.edit(
+                        document, lambda d: d.set_table_cells(table, [(row, column, text)])
+                    )
+                except CadError as error:
+                    return tr("Error: {message}", message=str(error))
+                if high < enough:
+                    ctx.session.edit(
+                        document, lambda d: d.set_table_sizes(table, rows=[(row, enough)])
+                    )
+                last = name
+            return ""
+
+        document.begin_group("TABLEDIT")
+        try:
+            kept = ctx.ui.choose_row_block(document, was.block, (), pick, cell=True)
+        except BaseException:
+            ctx.session.report(document, document.cancel_group())
+            raise
+        if not kept:
+            ctx.session.report(document, document.cancel_group())
+            raise CommandCancelledError()
+        document.end_group()
+        if last:
+            ctx.message(
+                tr(
+                    "Block {name} in the cell. Data from the Block writes its data beside it.",
+                    name=last,
+                )
+            )
+
+    return Command("TABLEDIT", run, repeat=False)
 
 
 def _width(document: CadDocument) -> tuple[str, float]:

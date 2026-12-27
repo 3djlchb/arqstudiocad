@@ -625,7 +625,11 @@ def test_choose_block_says_whether_it_stays(qtbot: QtBot, monkeypatch: pytest.Mo
     parent, document, pick = QWidget(), furnished(), Tried()
     qtbot.addWidget(parent)
     QtUiServices(parent).choose_row_block(document, "SILLA", ["MESA"], pick)
-    assert seen == [(document, "SILLA", ["MESA"], pick, parent)]
+    QtUiServices(parent).choose_row_block(document, None, (), pick, cell=True)
+    assert seen == [
+        (document, "SILLA", ["MESA"], pick, parent, False),
+        (document, None, (), pick, parent, True),
+    ]
 
 
 def test_a_picture_clicked_changes_its_block(qtbot: QtBot, monkeypatch: pytest.MonkeyPatch) -> None:

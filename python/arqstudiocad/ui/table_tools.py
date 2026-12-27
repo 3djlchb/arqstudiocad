@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from arqstudiocad.block_tables import datum_words
 from arqstudiocad.core import (
     CadCellClip,
     CadChangeSet,
@@ -173,6 +174,12 @@ def tool_labels() -> dict[str, str]:
         "table:statistical": tr("Statistical"),
         "table:engineering": tr("Engineering"),
         "table:information": tr("Information"),
+        "table:block_in_cell": tr("Block in Cell"),
+        "table:block_data": tr("Data from the Block"),
+        **{f"table:data_{word.lower()}": said for word, said in datum_words().items()},
+        "table:data_quantity": tr("Quantity"),
+        "table:configure": tr("Configure Block Table"),
+        "table:blocks": tr("Blocks"),
         "table:group_order": tr("Group Order"),
         "table:close": tr("Close"),
     }
@@ -220,6 +227,7 @@ FUNCTION_GROUPS = (
     "statistical",
     "engineering",
     "information",
+    "blocks",
 )
 #: Where the functions used last are kept, by their English names.
 RECENT_FUNCTIONS_SETTING = "recent_functions"
@@ -307,6 +315,8 @@ class TableTools(QObject):
     refreshed = Signal()
     #: How the table (its id) is made from the drawing's blocks is asked for.
     configure = Signal(int)
+    #: The block of a cell is asked for: the table, the row and the column.
+    choose_block = Signal(int, int, int)
     #: The order of the tab's groups is asked for.
     order_groups = Signal()
 
@@ -358,6 +368,7 @@ class TableTools(QObject):
             "thousands",
             "total_row",
             "show_formulas",
+            "block_in_cell",
             "format_painter",
             "bullets",
             "numbering",
@@ -426,6 +437,10 @@ class TableTools(QObject):
             "thousands": self._thousands,
             "more_decimals": partial(self._decimals, 1),
             "fewer_decimals": partial(self._decimals, -1),
+            "block_in_cell": self._block_in_cell,
+            **{f"data_{word.lower()}": partial(self._datum, word) for word in datum_words()},
+            "data_quantity": partial(self._datum, None),
+            "configure": self._configure,
             "group_order": self._order_groups,
             "close": self._close,
             "bullets": partial(self._flip, False),
@@ -514,6 +529,10 @@ class TableTools(QObject):
         commas = self.number is not None and self.number.thousands
         self.actions["table:thousands"].setChecked(commas)
         self.actions["table:total_row"].setChecked(self._has_total())
+        drawn = held is not None and held.block is not None
+        self.actions["table:block_in_cell"].setChecked(drawn)
+        live = self._cells is not None and self._cells.from_blocks()
+        self.actions["table:configure"].setEnabled(live)
         self._text_height = None if held is None else held.height
         if held is not None:
             for tool, color in zip(COLOR_TOOLS, (held.color, held.fill), strict=True):
@@ -1190,6 +1209,60 @@ class TableTools(QObject):
             )
         cells.focus()
 
+    # The drawing's blocks in it (ADR 0069 D10)
+
+    def _block_in_cell(self) -> None:
+        """Asks for the block the first cell draws."""
+        cells = self._cells
+        if cells is None or not cells.available():
+            return
+        table, box, held = cells.table, cells.cells, cells.held()
+        if table is None or box is None or held is None:
+            return
+        if cells.locked():
+            cells.say(tr("This table is on a locked layer."))
+        elif held.hold not in (None, "tied"):
+            cells.say(cell_hold_message(held.hold))
+        else:
+            self.choose_block.emit(table, *box[:2])
+        # Its click pressed the button.
+        self.show(cells)
+
+    def _datum(self, word: str | None) -> None:
+        """Writes in the first column selected, for each row, that datum of
+        the block nearest in its row; without ``word``, how many the drawing
+        has."""
+        cells = self._cells
+        if cells is None:
+            return
+        table, box = cells.table, cells.cells
+        if table is None or box is None:
+            return
+        top, column, bottom, _ = box
+        texts, tied = [], False
+        for row in range(top, bottom + 1):
+            if cells.first(row, column) != (row, column):
+                continue  # what is merged is its first cell's
+            if cells.document.tied_cell(table, row, column) is not None:
+                tied = True
+                continue
+            block = cells.block_beside(row, column)
+            if block is not None:
+                name = box_name((*block, *block))
+                asked = f"BLOCK.COUNT({name})" if word is None else f'BLOCK.DATA({name},"{word}")'
+                texts.append((row, column, f"={asked}"))
+        if texts:
+            self._change(lambda d, table: d.set_table_cells(table, texts))
+        elif tied:
+            cells.say(cell_hold_message("tied"))
+        else:
+            cells.say(tr("Put a block in this row first, with Block in Cell."))
+
+    def _configure(self) -> None:
+        cells = self._cells
+        if cells is not None and cells.table is not None:
+            self.configure.emit(cells.table)
+
     def _sort(self, descending: bool) -> None:
         self.format(lambda d, table, box: d.sort_table_rows(table, box, descending))
 
@@ -1258,12 +1331,12 @@ class TableTools(QObject):
         clear.setObjectName("clear")
         if self._cells is not None:
             clear.triggered.connect(self._cells.clear)
+        menu.addSeparator()
+        add("block_in_cell", tr("Block in the Cell…"))
+        if self._cells is not None:
             table = self._cells.table
             if table is not None and self._cells.from_blocks():
-                menu.addSeparator()
-                setup = menu.addAction(tr("Configure Block Table…"))
-                setup.setObjectName("configure")
-                setup.triggered.connect(lambda: self.configure.emit(table))
+                add("configure", tr("Configure Block Table…"))
         return menu
 
 

@@ -596,6 +596,12 @@ impl CadTableCell {
         &self.0.text
     }
 
+    /// The name of the block it draws; None when it draws none.
+    #[getter]
+    fn block(&self) -> Option<&str> {
+        self.0.block.as_deref()
+    }
+
     /// Why it is not written in: "formatted", "field", "locked" or "tied" (it
     /// comes from the drawing's blocks); None when it is.
     #[getter]

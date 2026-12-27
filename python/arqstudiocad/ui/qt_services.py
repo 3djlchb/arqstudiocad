@@ -350,11 +350,12 @@ class QtUiServices:
     def choose_row_block(
         self,
         document: CadDocument,
-        was: str,
+        was: str | None,
         taken: Sequence[str],
         pick: Callable[[str], str],
+        cell: bool = False,
     ) -> bool:
-        return choose_block_dialog.choose_block(document, was, taken, pick, self._parent)
+        return choose_block_dialog.choose_block(document, was, taken, pick, self._parent, cell)
 
     def _block_templates(self) -> OwnTemplates:
         """The user's templates of tables made from the blocks, kept in the

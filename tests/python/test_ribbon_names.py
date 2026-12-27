@@ -156,7 +156,7 @@ def test_a_list_goes_with_its_button(window: MainWindow) -> None:
             assert len({p.y() for p in places}) == 1 and len({p.x() for p in places}) > 1
             assert {p.width() for p in places} == {LIST_WIDTH}
         menu.close()
-    assert seen == {True, False} and named == 1, "the wrapping of a table's texts"
+    assert seen == {True, False} and named == 2, "how a table's texts are set, and a block's data"
 
 
 def a_named_list(owner: QWidget) -> tuple[IconList, dict[str, QAction]]:

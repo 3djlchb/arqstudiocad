@@ -1,5 +1,5 @@
-"""The choice of the block of a table's row (ADR 0069 D9, delivery 4c): a
-search in any of the blocks' data, four filters, and the blocks' pictures.
+"""The choice of the block of a table's row (ADR 0069 D9, delivery 4c), or of
+one of its cells (D10): a search in any of the blocks' data, four filters, and the blocks' pictures.
 It opens among the blocks like the one there is. A click puts the block in
 the table at once, with the window still open: Cancel puts back what there
 was."""
@@ -137,8 +137,8 @@ class _Blocks(QListWidget):
 
 
 class ChooseBlockDialog(QDialog):
-    """One of ``document``'s blocks, for the row of ``was`` or a new one;
-    those ``taken`` have a row already."""
+    """One of ``document``'s blocks, for the row of ``was`` or a new one, or
+    for the ``cell`` that draws ``was``; those ``taken`` have a row already."""
 
     def __init__(
         self,
@@ -147,6 +147,7 @@ class ChooseBlockDialog(QDialog):
         taken: Collection[str],
         pick: Pick,
         parent: QWidget | None = None,
+        cell: bool = False,
     ) -> None:
         super().__init__(parent)
         self.setObjectName("choose_block_dialog")
@@ -168,7 +169,9 @@ class ChooseBlockDialog(QDialog):
                 "subcategory", category_key(own.subcategory)
             )
         title = tr("The new row's block")
-        if own is not None:
+        if cell:
+            title = tr("The cell's block")
+        elif own is not None:
             title = tr("Another block for the row of {name}", name=own.label)
         self.setWindowTitle(title)
 
@@ -393,9 +396,10 @@ def choose_block(
     taken: Collection[str],
     pick: Pick,
     parent: QWidget | None = None,
+    cell: bool = False,
 ) -> bool:
     """Shows the window; whether what was picked stays."""
-    dialog = ChooseBlockDialog(document, was, taken, pick, parent)
+    dialog = ChooseBlockDialog(document, was, taken, pick, parent, cell)
     return dialog.exec() == QDialog.DialogCode.Accepted
 
 

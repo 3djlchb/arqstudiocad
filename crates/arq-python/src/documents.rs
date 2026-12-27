@@ -19,7 +19,7 @@ use arq_core::{
     BlockData, BlockDefinition, BlockObjects, BlockTableSpec, CadApplication as CoreApplication,
     CadChangeSet as ChangeSet, CadDocument as CoreDocument, CadError, Calculation, CellBorders,
     CellFormat, CellFunction, CellList, CellLocks, CellSide, ClashChoice, Currencies, DocumentId,
-    EntityId, Fitting, LayerId, LinetypeComplexContent, LinetypeComplexDefinition,
+    EntityId, Fitting, KnownBlock, LayerId, LinetypeComplexContent, LinetypeComplexDefinition,
     LinetypeDefinition, LinetypeRotationMode, MatchSettings, MergeHow, Money, Over, Subtotals,
     TableEdit, TableSpec, TableWindow, TrackCurve, ValueChange,
 };
@@ -224,13 +224,16 @@ impl CadApplication {
 
     /// Makes the formulas of the tables of every document say `yes` and `no`
     /// for what is true or not, and tell the time so many `minutes` ahead of
-    /// the world's: the user's language and time. What they gave before stays
-    /// until their table changes.
-    fn set_calculation(&self, yes: String, no: String, minutes: i32) {
+    /// the world's: the user's language and time. `data` is what the user
+    /// calls what is known of a block, each with its field's name. What they
+    /// gave before stays until their table changes.
+    #[pyo3(signature = (yes, no, minutes, data=Vec::new()))]
+    fn set_calculation(&self, yes: String, no: String, minutes: i32, data: Vec<(String, String)>) {
         self.store.set_calculation(&Calculation {
             yes,
             no,
             ahead: minutes,
+            data,
         });
     }
 
@@ -4082,9 +4085,28 @@ impl CadDocument {
     }
 
     /// What a formula gives in a table whose cells say `cells`, row by row,
-    /// as one of its cells would show it: an example, that no drawing has.
-    fn work_out(&self, formula: &str, cells: Vec<Vec<String>>) -> PyResult<String> {
-        self.read(|cad| cad.document().work_out(formula, &cells))
+    /// as one of its cells would show it, in a drawing with `blocks`, each
+    /// with its name, its type and how many there are: an example, that no
+    /// drawing has.
+    #[pyo3(signature = (formula, cells, blocks=Vec::new()))]
+    fn work_out(
+        &self,
+        formula: &str,
+        cells: Vec<Vec<String>>,
+        blocks: Vec<(String, String, u64)>,
+    ) -> PyResult<String> {
+        let blocks: Vec<KnownBlock> = blocks
+            .into_iter()
+            .map(|(name, kind, count)| KnownBlock {
+                name,
+                data: BlockData {
+                    kind,
+                    ..BlockData::default()
+                },
+                count,
+            })
+            .collect();
+        self.read(|cad| cad.document().work_out(formula, &cells, &blocks))
     }
 
     /// The rows of totals a table has: those of its subtotals, and the one of

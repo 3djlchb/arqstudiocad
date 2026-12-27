@@ -591,6 +591,12 @@ _NUMBER_TOOLS = (
     *("table:more_decimals", "table:fewer_decimals"),
 )
 
+#: The data of a block its cells may show, and how many there are (D10).
+BLOCK_DATA = (
+    *("name", "code", "type", "category", "subcategory"),
+    *("model", "material", "supplier", "cost", "quantity"),
+)
+
 #: The Text button of Home and Annotate: Multiline Text until the user
 #: picks Single Line Text from its list (ADR 0061 D2).
 TEXT_DROPDOWN = DropDown("MTEXT", ("MTEXT", "TEXT"), remember=True)
@@ -1065,6 +1071,22 @@ CAD = Discipline(
                         "table:statistical",
                         "table:engineering",
                         "table:information",
+                        "table:blocks",
+                    ),
+                ),
+                RibbonGroup(
+                    "table_blocks",
+                    lambda: tr("Blocks"),
+                    ("table:block_in_cell", "menu:table_data", "table:configure"),
+                    dropdowns=(
+                        DropDown(
+                            "menu:table_data",
+                            tuple(f"table:data_{name}" for name in BLOCK_DATA),
+                            lambda: tr("Data from the Block"),
+                            icon="table:block_data",
+                            named=True,
+                            lines=frozenset({"table:data_quantity"}),
+                        ),
                     ),
                 ),
                 RibbonGroup(

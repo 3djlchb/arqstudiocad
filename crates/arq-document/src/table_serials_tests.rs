@@ -254,6 +254,6 @@ fn an_example_is_worked_out_with_no_table() {
         ("=NOTHING(", "####"),
         ("", "####"),
     ] {
-        assert_eq!(doc.work_out(formula, &cells), gives, "{formula}");
+        assert_eq!(doc.work_out(formula, &cells, &[]), gives, "{formula}");
     }
 }

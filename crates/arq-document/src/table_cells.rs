@@ -13,11 +13,14 @@ use crate::cell_text::{Emphasis, NumberFormat, number_format, put_text, spoken, 
 use crate::document::Document;
 use crate::entity::{Color, EntityId};
 use crate::error::{DocumentError, DocumentResult};
-use crate::table_block::{TableHold, fit_rows, flows_up, look, quarters, row_needs, undrawable};
+use crate::table_block::{
+    TableHold, fit_rows, flows_up, look, quarters, row_needs, shows_block, undrawable,
+};
 use crate::table_edit::put_rows;
 use crate::table_flow::{Flow, Over};
 use crate::table_formulas::{
-    WRONG, as_kept, calculate, formula_of, lifted, lifted_cell, set_formula,
+    WRONG, as_kept, calculate, formula_of, lifted, lifted_cell, set_formula, shown_block,
+    take_block,
 };
 use crate::table_lists::{is_list, take_list};
 use crate::table_made::MOST_CELLS;
@@ -116,6 +119,8 @@ pub struct CellText {
     /// What it shows: the same, but a number as its format says, and what a
     /// formula gives.
     pub shown: String,
+    /// The block it draws, if it draws one.
+    pub block: Option<String>,
     /// Why it is not written in, if it is not.
     pub hold: Option<CellHold>,
     /// The text's height.
@@ -160,6 +165,9 @@ pub(crate) fn cell_hold(cell: &TableCell) -> Option<CellHold> {
 /// Makes `cell` say `text`, its own format kept: a number, where it has a
 /// format for them, or the formula it is, not worked out yet.
 pub(crate) fn write_cell(cell: &mut TableCell, text: &str) {
+    if shows_block(cell) {
+        take_block(cell);
+    }
     let formula = as_kept(text);
     set_formula(cell, Some(&formula));
     let text = if formula_of(cell).is_some() {
@@ -330,6 +338,7 @@ impl Document {
             shown: said
                 .as_ref()
                 .map_or_else(|| value.to_owned(), |said| plain_paragraphs(&said.text)),
+            block: shown_block(self.cad(), cell).map(str::to_owned),
             hold,
             height: look.height,
             color: color_from_codec(look.color),
@@ -386,7 +395,9 @@ impl Document {
             let (row, column) = first_of(&table, *row, *column)?;
             let cell = &mut table.rows[row].cells[column];
             let text = as_kept(&text.replace("\r\n", "\n").replace('\r', "\n"));
-            if typed(cell).is_some_and(|now| now == text) {
+            // A block with no formula says nothing, and can be emptied.
+            let drawn = shows_block(cell) && formula_of(cell).is_none();
+            if !drawn && typed(cell).is_some_and(|now| now == text) {
                 continue;
             }
             let tied = self.tied_cell(id, row, column).map(|_| CellHold::Tied);
