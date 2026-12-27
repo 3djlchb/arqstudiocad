@@ -275,8 +275,12 @@ whole, in a window of 1200 by 650. Medians, in milliseconds.
 | DirectX 12 and Vulkan | 8.3 | 8.3 | 8.3 |
 
 The card's are the screen's own rhythm, 120 a second: a sheet does not miss
-one. A sheet behind another tab is brought up to date when it comes back,
-not with every change. The reference machine's come later, when the
+one. A sheet behind another tab is brought up to date when it comes back, not
+with every change.
+
+Start-up with a new drawing, with `tools/startup_marks.py --startup 1`,
+offscreen, on the CPU, twelve starts of each version in turn: the first frame
+at 636 ms, 633 before (1.00). The reference machine's come later, when the
 maintainer arranges it.
 
 ## What was decided

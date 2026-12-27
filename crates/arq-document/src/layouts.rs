@@ -314,14 +314,12 @@ impl Document {
         let Some(own) = self.sheets_own(block).map(|v| v.common.handle) else {
             return Ok(());
         };
-        let handle = own;
-        if let Some(EntityType::Viewport(own)) = self.cad_mut().get_entity_mut(handle) {
+        if let Some(EntityType::Viewport(own)) = self.cad_mut().get_entity_mut(own) {
             // Its frame is what it shows, at 1:1: the paper is as large.
             (own.center.x, own.center.y) = center;
             (own.view_center.x, own.view_center.y) = center;
             (own.width, own.height, own.view_height) = (width, height, height);
         }
-        self.sync_entity(handle.value());
         Ok(())
     }
 

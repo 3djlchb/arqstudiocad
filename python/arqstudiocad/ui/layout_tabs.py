@@ -7,7 +7,7 @@ The strip only says what was chosen: the session brings it to the front, and
 """
 
 from PySide6.QtCore import QEvent, QPoint, QSize, Qt, Signal
-from PySide6.QtGui import QPalette
+from PySide6.QtGui import QPainter, QPaintEvent, QPalette
 from PySide6.QtWidgets import QHBoxLayout, QMenu, QTabBar, QToolButton, QWidget
 
 from arqstudiocad.i18n import tr
@@ -48,7 +48,6 @@ class LayoutTabs(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("layout_tabs")
-        self.setAutoFillBackground(True)
         self.list_button = QToolButton()
         self.list_button.setObjectName("layout_list")
         self.list_button.setAutoRaise(True)
@@ -83,13 +82,11 @@ class LayoutTabs(QWidget):
         """The strip in ``theme``'s colors."""
         self._theme = theme
         self._style()
+        # Qt passes over what holds a widget under a style sheet when the
+        # application's palette changes: it is taken again here.
+        self.setPalette(QPalette())
 
     def _style(self) -> None:
-        # The strip a step darker than the window, as the approved mockup: by
-        # its palette's role, since a style sheet here would hand its tabs the
-        # application's font.
-        dark = strip_role(self._theme) == "dark"
-        self.setBackgroundRole(QPalette.ColorRole.Dark if dark else QPalette.ColorRole.Midlight)
         self.bar.setStyleSheet(tabs_style(line_height(self.bar.fontMetrics(), TAB_HEIGHT)))
         self.list_button.setIcon(start_icon("list", self._theme))
         dress(self.bar)
@@ -154,6 +151,15 @@ class LayoutTabs(QWidget):
     def _choose(self, layout: int | None) -> None:
         if layout in self._ids:
             self.bar.setCurrentIndex(self._ids.index(layout))
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 (Qt API)
+        # The strip a step darker than the window, as the approved mockup. A
+        # style sheet here would hand its tabs the application's font.
+        dark = strip_role(self._theme) == "dark"
+        role = QPalette.ColorRole.Dark if dark else QPalette.ColorRole.Midlight
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), self.palette().color(role))
+        painter.end()
 
     def changeEvent(self, event: QEvent) -> None:  # noqa: N802 (Qt API)
         if event.type() == QEvent.Type.LanguageChange and self._names:
