@@ -177,6 +177,11 @@ scale's own number on the drawing's side.
   end of the line that says the drawing's unit opens a dialog beside it, with
   the steps to set a scale up and the usual scales in each unit, the drawing's
   own marked. Both can be used at once; Escape closes the help first.
+  It is a table that cannot be edited, its headings fixed while the rows
+  scroll, up and down only. A list chooses the family of units, metric or
+  imperial, each with its own headings, so that others can be added later
+  without widening it: the multiples of the metre (decametre, hectometre,
+  kilometre) and its submultiples (micron, nanometre).
 - **AutoCAD and ProgeCAD read these scales as their own,** since they are
   saved as they save theirs: two numbers and a name.
 
