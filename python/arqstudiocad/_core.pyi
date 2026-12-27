@@ -2613,6 +2613,13 @@ class CadView:
         polygons: Sequence[tuple[int, Sequence[_PointLike]]],
     ) -> list[list[_Point]]: ...
     def outlines(self, entity_ids: _Ids) -> list[list[_Point]]: ...
+    def outline_image(
+        self,
+        entity_ids: _Ids,
+        rgba: tuple[int, int, int, int],
+        width: float,
+        moved: tuple[float, float, float, float, float, float] | None = None,
+    ) -> bytes: ...
     def table_grip_outlines(
         self, entity_id: int, index: int, point: _PointLike
     ) -> list[list[tuple[float, float]]]: ...
