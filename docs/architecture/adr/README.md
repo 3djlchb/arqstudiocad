@@ -76,6 +76,7 @@ that changes gets a new ADR that supersedes the old one.
 | [0069](0069-tables.md) | Tables (04.18), as AutoCAD's: those read drawn from their own block first; our own generator makes a table's block; TABLE and its dialog; cells written in the drawing; a contextual Table Cell tab; TABLESTYLE; formulas, Excel and CSV, the budget as a table and blocks in cells | Proposed |
 | [0070](0070-hatches.md) | Hatches (04.4), as AutoCAD's: the bundled patterns are all drawn by us, none copied, and a drawing's own are kept and offered; a manager to make patterns, by lines or from a drawing, kept in the user's `.pat` and imported or exported; one generator in `arq-geometry` that draws only what is seen; HATCH with its contextual ribbon tab; associative on ADR 0056's engine | Accepted |
 | [0071](0071-color-selector.md) | The color selector (02.29), one dialog for every CAD color: the drawing's own, the index, RGB and books of named colors; index and true colors never confused, as they plot differently | Proposed |
+| [0072](0072-layouts.md) | Layouts (04.5): the sheets a drawing keeps, as AutoCAD keeps them; tabs at the foot of the drawing; the paper with its real lineweights; viewports with their scale said as 1:100, locked and entered with a double click; a New Layout window with a preview; layers in each viewport; one scene in Rust that 04.6 will plot; seven points for the maintainer to decide on the mockup | Proposed |
 
 Template:
 
