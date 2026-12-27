@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from layout_samples import sheet_file
 from PySide6.QtCore import QEvent, QPointF, Qt
 from PySide6.QtGui import QContextMenuEvent, QMouseEvent
 from PySide6.QtWidgets import QApplication, QDialog, QLabel, QMenu, QToolButton
@@ -13,7 +14,7 @@ from pytestqt.qtbot import QtBot
 from test_layouts_window import said
 from test_layouts_work import INSIDE, PAPER, UNLOCKED, on_sheet, pixel, shown, wheel
 
-from arqstudiocad.core import CadDocument, CadLayoutViewport
+from arqstudiocad.core import CadApplication, CadDocument, CadLayoutViewport
 from arqstudiocad.ui.layout_paper import PAPER_COLOR
 from arqstudiocad.ui.main_window import MainWindow
 from arqstudiocad.ui.overlay import Fill, Picture, Polygon, Stroke
@@ -236,6 +237,19 @@ def test_a_tag_says_the_scale_and_the_lock(qtbot: QtBot, tmp_path: Path) -> None
     view.zoom_extents()
     corner = next(i for i in view.overlay().items if isinstance(i, Fill) and i.color == ACCENT)
     assert corner.min[0] >= 0 and corner.min[1] >= 0
+
+
+def test_a_view_is_still_drawn_once_its_drawing_is_closed(qtbot: QtBot, tmp_path: Path) -> None:
+    application = CadApplication()
+    document = application.open_document(sheet_file(tmp_path, True, **UNLOCKED))
+    view = Viewport(document, viewport=None, layout=document.layouts[0].id)
+    qtbot.addWidget(view)
+    view.resize(400, 300)
+    document.enter_viewport(first(document).id)
+    view.follow_space()
+    assert labels(view) == ["1:50"]
+    application.close_document(document.id)
+    assert labels(view) == []
 
 
 # Maximized

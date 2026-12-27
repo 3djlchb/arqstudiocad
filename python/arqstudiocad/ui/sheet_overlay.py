@@ -63,8 +63,8 @@ def scale_tags(view: "Viewport", out: Overlay, shown: set[int]) -> None:
     """The scale of each viewport of ``shown`` over its top left corner, and
     whether it is locked."""
     document, layout = view.document, view.layout_id
-    if layout is None or not shown:
-        return
+    if layout is None or not shown or not document.is_open:
+        return  # closed, its view is drawn once more before it goes
     ratio = view.devicePixelRatioF()
     places = {window: box for window, box, _ in view.view.sheet_windows()}
     font = view.font()

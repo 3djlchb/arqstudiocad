@@ -349,6 +349,10 @@ left as it is when nothing of its space changes, in the Model tab as well.
   mirrors its place, not what it shows. It is not rotated yet: ROTATE
   refuses.
 
+Measured as deliveries 2 and 3 were, nothing worsens: 8.3 ms on the card in
+the three systems; on the CPU 8.8 ms with one viewport and 9.2 with four,
+8.6 and 9.4 through one of them. The reference machine has not measured it.
+
 ## What was decided
 
 | | Question | Decided | The other ways |

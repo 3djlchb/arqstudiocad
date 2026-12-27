@@ -231,6 +231,8 @@ def test_ribbon_tabs_groups_and_buttons(qtbot: QtBot) -> None:
         "Islands",
         "Options",
         "Close",
+        "Viewports",
+        "Selected Viewport",
     ], "the contextual tabs included, though hidden"
     line_button = shown.groups[0].buttons[0]
     assert line_button.defaultAction() is window.command_actions["LINE"]
