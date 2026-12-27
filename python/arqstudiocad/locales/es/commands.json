@@ -292,6 +292,9 @@
     "TEXTOM"
   ],
   "MULTIPLE": [],
+  "MVIEW": [
+    "VMULT"
+  ],
   "NAVBAR": [],
   "NAVVCUBE": [],
   "NEW": [
@@ -423,6 +426,15 @@
     "UNIDADES"
   ],
   "VPCONTROL": [],
+  "VPMAX": [
+    "MAXVENTANA"
+  ],
+  "VPMIN": [
+    "MINVENTANA"
+  ],
+  "VPSCALE": [
+    "ESCALAVENTANA"
+  ],
   "VSCURRENT": [
     "ESTILOVISUAL",
     "EV"

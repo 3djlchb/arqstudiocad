@@ -42,6 +42,7 @@ class Zooms:
     orbiting: list[bool] = field(default_factory=list)
     zooming: list[bool] = field(default_factory=list)
     visual_style: str = "2dwireframe"
+    whole: bool = False
 
     def set_visual_style(self, style: str) -> None:
         self.visual_style = style
@@ -69,6 +70,27 @@ class Zooms:
     def frame(self) -> tuple[tuple[float, float, float], tuple[float, float], float, float]:
         return ((0.0, 0.0, 1.0), (5.0, 6.0), 40.0, 60.0)
 
+    def show_frame(
+        self, frame: tuple[tuple[float, float, float], tuple[float, float], float, float]
+    ) -> None:
+        self.views.append("frame")
+
+    def seen_point(self, point: tuple[float, float]) -> tuple[float, float]:
+        return point
+
+    def picture(
+        self, corner: tuple[float, float], opposite: tuple[float, float]
+    ) -> tuple[int, int, bytes] | None:
+        return None
+
+    @property
+    def maximized(self) -> bool:
+        return self.whole
+
+    def maximize(self) -> bool:
+        self.whole = True
+        return True
+
     def see_named(self, name: str) -> bool:
         self.views.append(f"named:{name}")
         return True
@@ -94,6 +116,8 @@ class QuietUi:
     #: What the multiline text window returns (None: cancelled).
     text_answer: str | None = None
     match_settings_answer: frozenset[str] | None = None
+    #: What a unit of the model is, for the scales (None: cancelled).
+    scale_unit_answer: int | Literal["units"] | None = None
     #: The block INSERT's window chooses (None: cancelled).
     block_answer: str | None = None
     #: The clash dialog's choices (None: cancelled); the clashes it was shown.
@@ -339,6 +363,10 @@ class QuietUi:
     def edit_text(self, title: str, text: str = "") -> str | None:
         self.asked.append(f"text {title}: {text}")
         return self.text_answer
+
+    def ask_scale_unit(self, document: CadDocument) -> int | Literal["units"] | None:
+        self.asked.append("scale unit")
+        return self.scale_unit_answer
 
     def choose_match_settings(self, chosen: frozenset[str]) -> frozenset[str] | None:
         self.asked.append(f"match settings {' '.join(sorted(chosen))}")

@@ -334,7 +334,7 @@ impl Document {
 
     /// The viewport of the sheet itself, its first one: it keeps how the
     /// sheet is seen, and is never listed, picked or deleted.
-    fn sheets_own<'a>(&'a self, block: &'a BlockRecord) -> Option<&'a Viewport> {
+    pub(crate) fn sheets_own<'a>(&'a self, block: &'a BlockRecord) -> Option<&'a Viewport> {
         self.viewports_in(block).next()
     }
 
@@ -491,6 +491,11 @@ impl Document {
         Some(found)
     }
 
+    /// How many millimetres of paper a unit of the sheet `id` is.
+    pub(crate) fn unit_of_sheet(&self, id: LayoutId) -> Option<f64> {
+        self.codec_layout(id).map(sheet_unit)
+    }
+
     fn read_viewport(&self, v: &Viewport, unit: f64) -> LayoutViewport {
         let (d, t, c) = (v.view_direction, v.view_target, v.view_center);
         let mut read = LayoutViewport {
@@ -526,15 +531,6 @@ impl Document {
             .zip(read.factor())
             .map(|(model, factor)| model / (factor * unit));
         read
-    }
-
-    /// How many millimetres a model unit is, by INSUNITS; `None` when the
-    /// drawing says no units.
-    fn model_unit(&self) -> Option<f64> {
-        let header = &self.cad().header;
-        let units = self.units().insertion_units;
-        (units != 0)
-            .then(|| crate::light_glyph::metres_per_unit(units, header.measurement) * 1000.0)
     }
 
     fn codec_layouts(&self) -> impl Iterator<Item = &CodecLayout> + '_ {

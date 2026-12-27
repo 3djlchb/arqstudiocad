@@ -38,6 +38,9 @@ pub enum GripKind {
     /// A table's, by its index: a column's width, a row's height, or its
     /// size (`table_props`).
     Table,
+    /// A corner of a layout's viewport, by its index, or its middle again
+    /// with none: where its scales are chosen (ADR 0072 D4).
+    Viewport,
 }
 
 impl GripKind {
@@ -54,6 +57,7 @@ impl GripKind {
             Self::ControlVertex => "CV",
             Self::Dimension => "DIM",
             Self::Table => "TBL",
+            Self::Viewport => "VP",
         }
     }
 }
@@ -150,7 +154,13 @@ impl Document {
                     }
                 },
                 None if e.is_transformable() => {
-                    if let Some(points) = self.dimension_grip_points(id) {
+                    if let Some((middle, corners)) = self.viewport_grip_points(id) {
+                        for (i, point) in corners.into_iter().flatten().enumerate() {
+                            add(GripKind::Viewport, point, Some(i));
+                        }
+                        add(GripKind::Center, middle, None);
+                        add(GripKind::Viewport, middle, None);
+                    } else if let Some(points) = self.dimension_grip_points(id) {
                         for (i, point) in points {
                             add(GripKind::Dimension, point, Some(i));
                         }

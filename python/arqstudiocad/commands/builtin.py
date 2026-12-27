@@ -56,6 +56,7 @@ from arqstudiocad.commands.stretch import STRETCH_COMMAND
 from arqstudiocad.commands.tables import TABLE_COMMANDS
 from arqstudiocad.commands.trimming import TRIM_COMMANDS
 from arqstudiocad.commands.units import UNITS_COMMANDS
+from arqstudiocad.commands.viewports import VIEWPORT_COMMANDS
 from arqstudiocad.commands.views import VIEW_COMMANDS
 from arqstudiocad.core import (
     CadChangeSet,
@@ -638,6 +639,7 @@ def builtin_registry() -> CommandRegistry:
             *BUDGET_COMMANDS,
             *SOLID_COMMANDS,
             *VIEW_COMMANDS,
+            *VIEWPORT_COMMANDS,
             *DYNAMIC_INPUT_COMMANDS,
             *GRID_COMMANDS,
             *UNITS_COMMANDS,

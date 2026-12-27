@@ -114,6 +114,7 @@ mod regions;
 mod revolving;
 #[cfg(any(test, feature = "test-support"))]
 pub mod sample_sheets;
+mod scales;
 mod seen;
 mod solid;
 mod table_beside;
@@ -156,6 +157,7 @@ mod units_text;
 mod used_colors;
 mod value_lists;
 mod verify;
+mod viewports;
 mod visual_styles;
 
 pub use acis_write::Unwritable;
@@ -226,6 +228,7 @@ pub use producer::{Producer, set_writer};
 pub use reading::Recovery;
 pub use regions::Regions;
 pub use revolving::{Revolved, Unrevolved};
+pub use scales::UsualScale;
 pub use seen::{LayerLook, LayerLooks, Sight};
 pub use solid::Untranslated;
 pub use table_block::TableHold;
@@ -263,3 +266,4 @@ pub use units::{
 pub use units_text::{AngleKind, FULL_DIGITS, Precision};
 pub use used_colors::UsedColor;
 pub use value_lists::{ListValue, ValueChange, ValueList};
+pub use viewports::{NewViewport, ViewportChange};

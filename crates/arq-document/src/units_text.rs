@@ -500,7 +500,7 @@ fn mixed_fraction(text: &str) -> Option<f64> {
 
 /// Feet and inches as AutoCAD reads them, in inches: `3'`, `3'4"`,
 /// `3'-4"`, `3'4-1/2"`, `3'4.5"`, `40"`, `4-1/2"`, `1/2"`.
-fn parse_feet_inches(text: &str) -> Option<f64> {
+pub(crate) fn parse_feet_inches(text: &str) -> Option<f64> {
     signed(text, |text| {
         if let Some((feet, inches)) = text.split_once('\'') {
             let feet = number(feet).filter(|v| *v >= 0.0)?;

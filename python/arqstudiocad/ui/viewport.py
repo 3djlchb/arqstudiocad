@@ -197,6 +197,17 @@ from arqstudiocad.ui.pointer_fields import (
     dynamic_input_items,
     tooltip_box,
 )
+from arqstudiocad.ui.sheet_overlay import (
+    SCALES_DROP,
+    SCALES_HALF,
+    as_picture,
+    maximized_items,
+    placing_items,
+    restore_hit,
+    scale_tags,
+    scales_mark,
+    stretching_items,
+)
 from arqstudiocad.ui.table_editor import TableCells
 from arqstudiocad.ui.view_cube import (
     BAR_PADDING,
@@ -283,6 +294,8 @@ FRAME_LIGHT: RGBA = (11, 111, 166, 255)
 FRAME_IDLE: RGBA = (74, 85, 96, 255)
 #: How wide the border of the viewport entered is drawn (ADR 0072 D4).
 ENTERED_WIDTH = 3.0
+#: The most pixels, wide or high, of the picture of a view being placed.
+MOST_PICTURE = 900
 #: Half the side of a grip, in logical pixels (AutoCAD's GRIPSIZE is 5).
 GRIP_PIXELS = 5
 #: The hot grip, the one being edited (AutoCAD's red).
@@ -480,6 +493,10 @@ class Viewport(QWidget):
     #: Zooming or panning through a viewport entered changed what it shows:
     #: the changes, already made, to be announced.
     seen_through = Signal(object)
+    #: A viewport of the sheet was maximized, or restored; and the way back
+    #: drawn over one clicked.
+    maximized_changed = Signal()
+    restore_requested = Signal()
     #: The view changed (its name, ``"top"`` for the plan; ADR 0030).
     view_changed = Signal(str)
     #: Redrawn: a view or a visual style kept in the drawing may have
@@ -544,6 +561,12 @@ class Viewport(QWidget):
         self._current = True
         self._framed = False
         self.view = CadView(document, 1, 1, viewport, layout, paper)
+        #: Behind the model seen through a viewport maximized, its tab's
+        #: color; and whether one is (ADR 0072 D4).
+        self._model_background = self.view.background
+        self._maximized = False
+        #: The picture of the view being placed, kept while it is.
+        self._placed: tuple[object, QImage] | None = None
         if layout is not None:
             self.view.background = PAPER_COLOR
         self.view.set_linetype_glyphs(linetype_shape_glyphs(document))
@@ -1021,11 +1044,39 @@ class Viewport(QWidget):
         was = self.view.entered
         self.view.follow_entered()
         if self.view.entered != was:
-            self._press = self._band = None
-            self._drop_gesture()
-            self._hover = self._target = self._snap = self._snapped = None
-            self.cells.leave()
-            self.update()
+            self._leave_space()
+        self._follow_maximized()
+
+    def _leave_space(self) -> None:
+        self._press = self._band = None
+        self._drop_gesture()
+        self._hover = self._target = self._snap = self._snapped = None
+        self.cells.leave()
+        self.update()
+
+    @property
+    def maximized(self) -> bool:
+        """Whether a viewport of the sheet takes the whole view (VPMAX)."""
+        return self._maximized
+
+    def maximize(self) -> bool:
+        """Has the viewport entered take the whole view, until it is left
+        (ADR 0072 D4): nothing of the drawing changes."""
+        self._tell_moved()
+        if self.view.maximize():
+            self._leave_space()
+        self._follow_maximized()
+        return self._maximized
+
+    def _follow_maximized(self) -> None:
+        """Draws the model as its tab does while a viewport is maximized, and
+        on the paper otherwise."""
+        on = self.view.maximized is not None
+        if on != self._maximized:
+            self._maximized = on
+            self.set_background(self._model_background if on else PAPER_COLOR)
+            self._redraw()
+            self.maximized_changed.emit()
 
     def _asks_space(self, position: QPointF, picked: int | None) -> bool:
         """Whether a double click there enters a viewport of the sheet or
@@ -1075,6 +1126,64 @@ class Viewport(QWidget):
         """What is shown, as a named view keeps it (ADR 0051): the
         direction, the middle on the view's plane, the height and width."""
         return self.view.frame()
+
+    def show_frame(
+        self, frame: tuple[tuple[float, float, float], tuple[float, float], float, float]
+    ) -> None:
+        """Shows again what :meth:`frame` said."""
+        self._turn_timer.stop()
+        self._turn = None
+        self.view.show_frame(*frame)
+        self._auto_fit = False
+        self._hover = self._target = self._snap = self._snapped = None
+        self.view_changed.emit(self.view.view)
+        self._redraw()
+
+    def seen_point(self, point: Point) -> Point:
+        """Where a point of the XY plane is on the view's plane."""
+        return self.view.to_world(*self.view.plane_to_screen(*point))
+
+    def picture(self, corner: Point, opposite: Point) -> tuple[int, int, bytes] | None:
+        """What is drawn in a rectangle of the XY plane, on paper: a view
+        being placed on a sheet shows it (ADR 0072 D4). The view is left as
+        it was."""
+        (x0, y0), (x1, y1) = corner, opposite
+        seen = [self.seen_point(p) for p in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
+        left, right = min(u for u, _ in seen), max(u for u, _ in seen)
+        low, high = min(v for _, v in seen), max(v for _, v in seen)
+        if left >= right or low >= high or self.on_sheet:
+            return None
+        before, background, grid = self.view.frame(), self.view.background, self.view.grid_colors
+        ratio = self.devicePixelRatioF()
+        try:
+            middle = ((left + right) / 2, (low + high) / 2)
+            self.view.show_frame(before[0], middle, high - low, right - left)
+            self.view.background, self.view.grid_colors = PAPER_COLOR, None
+            pixels = self.view.render(ratio)
+            a, b = self.view.to_screen(left, high), self.view.to_screen(right, low)
+        finally:
+            self.view.show_frame(*before)
+            self.view.background, self.view.grid_colors = background, grid
+        width, height = self.view.width, self.view.height
+        image = QImage(
+            pixels, width, height, 4 * width, QImage.Format.Format_RGBA8888_Premultiplied
+        ).copy(QRect(round(a[0]), round(a[1]), round(b[0] - a[0]), round(b[1] - a[1])))
+        if image.isNull():
+            return None
+        if max(image.width(), image.height()) > MOST_PICTURE:
+            image = image.scaled(
+                MOST_PICTURE,
+                MOST_PICTURE,
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            ).convertToFormat(QImage.Format.Format_RGBA8888_Premultiplied)
+        return image.width(), image.height(), bytes(image.constBits())
+
+    def placed_picture(self, picture: tuple[int, int, bytes]) -> QImage:
+        """The picture of the view being placed, made once."""
+        if self._placed is None or self._placed[0] is not picture:
+            self._placed = (picture, as_picture(picture))
+        return self._placed[1]
 
     def see_named(self, name: str) -> bool:
         """Shows the drawing's named view ``name`` at once (ADR 0051), all
@@ -1134,6 +1243,7 @@ class Viewport(QWidget):
             self._behind = True
             return
         changed = changes is not self._told and self.view.update(changes)
+        self._follow_maximized()
         if (
             changes.document_changed
             or changes.layers_created
@@ -1466,8 +1576,11 @@ class Viewport(QWidget):
         best: tuple[float, CadGrip] | None = None
         for grip in self._shown_grips():
             x, y = self.view.to_screen(*grip.point)
+            reach = float(GRIP_PIXELS)
+            if _opens_scales(grip):
+                y, reach = y + SCALES_DROP * ratio, SCALES_HALF
             d = max(abs(x / ratio - position.x()), abs(y / ratio - position.y()))
-            if d <= GRIP_PIXELS and (best is None or d < best[0]):
+            if d <= reach and (best is None or d < best[0]):
                 best = (d, grip)
         return None if best is None else best[1]
 
@@ -2695,6 +2808,11 @@ class Viewport(QWidget):
                 # The viewport entered, its border thick, as AutoCAD's.
                 border = tuple((x / ratio, y / ratio) for x, y in path)
                 out.items.append(Stroke(border, text, ENTERED_WIDTH))
+            if self._maximized:
+                maximized_items(self, out)
+            else:
+                entered = self.view.entered
+                scale_tags(self, out, {*self._selected, *(() if entered is None else (entered,))})
         if self.hatching is not None:
             self.hatching.draw(self, out)
         if self._selected:
@@ -2716,6 +2834,8 @@ class Viewport(QWidget):
             self._dimension_items(out, text)
             self._table_items(out, text)
             self._array_rect_items(out, text)
+            if self._dragged is not None and self._dragged.kind == "viewport":
+                placing_items(self, out, self._dragged, self._target)
             self._point_items(out, text)
         if self._drop_name is not None:
             highlight = rgba(self.palette().highlight().color())
@@ -2847,7 +2967,11 @@ class Viewport(QWidget):
 
     def control_at(self, position: QPointF) -> Hit | None:
         """The cube's or the bar's control under ``position``, if any: none
-        but in the current viewport."""
+        but in the current viewport; and the way back from one maximized."""
+        if self._maximized:
+            found = restore_hit(self, position)
+            if found is not None:
+                return found
         if not self._current or not (self._show_cube or self._show_bar or self._show_controls):
             return None
         return control_hit(self._navigation().hits, (position.x(), position.y()))
@@ -2911,6 +3035,8 @@ class Viewport(QWidget):
             self.turn_to((float(name[0]), float(name[1]), float(name[2])))
         elif kind == "home":
             self.home()
+        elif kind == "restore":
+            self.restore_requested.emit()
         elif kind == "zoom":
             self.zoom_requested.emit()
         elif kind == "pan":
@@ -3014,6 +3140,10 @@ class Viewport(QWidget):
         edge = rgba(self.palette().base().color())
         for grip in self._shown_grips():
             x, y = self.view.to_screen(*grip.point)
+            if _opens_scales(grip):
+                at = QPointF(x / ratio, y / ratio + SCALES_DROP)
+                scales_mark(out, at, grip == self._hot, edge)
+                continue
             a, b = (x / ratio - r, y / ratio - r), (x / ratio + r, y / ratio + r)
             out.items.append(Fill(a, b, rgba(HOT if grip == self._hot else SELECTED)))
             out.items.append(Stroke(rectangle(a, b), edge, 1.0, closed=True))
@@ -3102,7 +3232,7 @@ class Viewport(QWidget):
         dragged, target = self._dragged, self._target
         if dragged is None or target is None:
             return
-        if dragged.kind in ("dimension_grip", "table_grip"):
+        if dragged.kind in ("dimension_grip", "table_grip", "viewport_grip"):
             self._grip_preview_items(out, text)
             return
         try:
@@ -3195,6 +3325,10 @@ class Viewport(QWidget):
             return
         index, (gx, gy) = dragged.grip
         point = (gx + target[0] - base[0], gy + target[1] - base[1])
+        if dragged.kind == "viewport_grip":
+            with contextlib.suppress(CadError):  # no size there: nothing to show
+                stretching_items(self, out, self.document, dragged, point)
+            return
         try:
             outlines = (
                 self.view.table_grip_outlines
@@ -3592,6 +3726,11 @@ def _world_transform(
         t.rotateRadians(-direction)
     t.translate(-bx, -by)
     return t
+
+
+def _opens_scales(grip: CadGrip) -> bool:
+    """Whether it is a viewport's that opens its scales, not one to drag."""
+    return grip.kind == "VP" and grip.vertex_index is None
 
 
 def _distance(a: QPointF, b: QPointF) -> float:

@@ -139,6 +139,15 @@ _OTHER_ICONS = {
     # panel and Join, -VPORTS answered with J.
     "-VPORTS": ("icons_view", "viewports"),
     "-VPORTS J": ("icons_view", "viewports-join"),
+    # A layout's viewports (ADR 0072 D4, on its approved mockup).
+    "MVIEW": ("icons_layouts", "viewport-rectangular"),
+    "MVIEW NE": ("icons_layouts", "viewport-new"),
+    "MVIEW F": ("icons_layouts", "viewport-one"),
+    "MVIEW 2": ("icons_layouts", "viewport-two"),
+    "MVIEW 3": ("icons_layouts", "viewport-three"),
+    "MVIEW 4": ("icons_layouts", "viewport-four"),
+    "VPMAX": ("icons_layouts", "viewport-maximize"),
+    "VPMIN": ("icons_layouts", "viewport-restore"),
     "BLOCKSPALETTE": ("icons_view", "blocks-palette"),
     "PROPERTIES": ("icons_view", "properties-palette"),
     "BUDGET": ("icons_view", "budget-palette"),
@@ -493,6 +502,34 @@ def other_icon_files(command: str, theme: Theme) -> dict[int, Path]:
     theme_directory = "dark-themes" if theme == "dark" else "clear-themes"
     folder = icons_dir() / folder_name / theme_directory
     return {size: folder / f"{name}-{size}.svg" for size in _DRAW_SIZES}
+
+
+#: The tools of the viewports chosen (ADR 0072 D4): their drawings in
+#: ``icons_layouts``; what a button does next changes its own.
+_VIEWPORT_ICONS = {
+    "viewport:content": "viewport-content",
+    "viewport:lock": "viewport-lock",
+    "viewport:maximize": "viewport-maximize",
+    "viewport:restore": "viewport-restore",
+    "viewport:unlock": "viewport-unlock",
+}
+
+
+def viewport_icon_files(tool: str, theme: Theme) -> dict[int, Path]:
+    """The drawings of a tool of the viewports chosen for ``theme``, by size
+    in pixels; none for another."""
+    name = _VIEWPORT_ICONS.get(tool)
+    if name is None:
+        return {}
+    theme_directory = "dark-themes" if theme == "dark" else "clear-themes"
+    folder = icons_dir() / "icons_layouts" / theme_directory
+    return {size: folder / f"{name}-{size}.svg" for size in _DRAW_SIZES}
+
+
+def viewport_icon(tool: str, theme: Theme) -> QIcon:
+    """Their icon; empty without artwork."""
+    files = viewport_icon_files(tool, theme)
+    return QIcon(SizedSvgEngine(files)) if files else QIcon()
 
 
 def table_icon_files(tool: str, theme: Theme) -> dict[int, Path]:

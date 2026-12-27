@@ -51,6 +51,8 @@ enum StretchPlan {
     },
     /// A dimension, its points inside moved (ADR 0059 D5).
     Dimension(Box<EntityType>),
+    /// A layout's viewport, by its new frame (ADR 0072 D4).
+    Viewport(Bounds2),
 }
 
 impl Document {
@@ -80,6 +82,13 @@ impl Document {
             StretchPlan::Curve(plan) => self.set_plan_geometry(id, plan),
             StretchPlan::Fit(fit, z) => self.set_fit_spline(id, &fit, z),
             StretchPlan::Dimension(dimension) => self.put_dimension(id, *dimension),
+            StretchPlan::Viewport(frame) => {
+                let change = crate::viewports::ViewportChange {
+                    frame: Some(frame),
+                    ..Default::default()
+                };
+                self.change_viewport(id, &change)
+            }
             StretchPlan::Polyline { targets, .. } => {
                 for (index, point) in targets {
                     self.set_polyline_vertex(id, index, point)?;
@@ -109,6 +118,7 @@ impl Document {
             StretchPlan::Curve(plan) => Ok(vec![curve(plan.geometry())]),
             StretchPlan::Fit(fit, _) => Ok(vec![Shape::Spline(std::sync::Arc::new(fit.spline()?))]),
             StretchPlan::Dimension(dimension) => Ok(self.dimension_entity_shapes(&dimension)),
+            StretchPlan::Viewport(frame) => crate::viewports::sides_of(frame),
             StretchPlan::Polyline { path, .. } => {
                 let count = if path.closed {
                     path.vertices.len()
@@ -351,6 +361,12 @@ impl Document {
         let inside = |point| areas.iter().any(|area| area.contains(point, tol));
         if areas.is_empty() {
             return Ok(StretchPlan::Move);
+        }
+        if e.kind() == "VIEWPORT" {
+            return Ok(match self.stretched_frame(id, areas, offset)? {
+                Some(frame) => StretchPlan::Viewport(frame),
+                None => StretchPlan::Unchanged,
+            });
         }
         if let Some(plan) = e.plan() {
             match plan.geometry() {
@@ -1369,6 +1385,9 @@ impl Document {
         if matches!(raw, EntityType::Table(_)) {
             return self.transform_table(id, t);
         }
+        if matches!(raw, EntityType::Viewport(_)) {
+            return self.transform_viewport(id, t);
+        }
         let spline = matches!(raw, EntityType::Spline(_));
         let dimension = matches!(raw, EntityType::Dimension(_));
         if dimension {
@@ -1436,6 +1455,11 @@ impl Document {
                 self.own_table_copy(copy)?;
                 self.copy_block_table(id, copy);
             }
+            Some(EntityType::Viewport(_)) => {
+                if let crate::layouts::Space::Layout(layout) = self.current_space() {
+                    self.enlist_viewport(copy, layout);
+                }
+            }
             _ => {}
         }
         Ok(copy)
@@ -1456,6 +1480,12 @@ impl Document {
             Some(EntityType::Table(t)) => crate::table_formulas::fields_of(self.cad(), t),
             _ => Vec::new(),
         };
+        if matches!(
+            self.cad().get_entity(handle(id)),
+            Some(EntityType::Viewport(_))
+        ) {
+            self.strike_viewport(id);
+        }
         self.cad_mut()
             .remove_entity_arc(handle(id))
             .ok_or(DocumentError::EntityNotFound(id))?;

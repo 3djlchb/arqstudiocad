@@ -322,6 +322,33 @@ It took 14 and 43 on the card at first: the scene of the model was renewed,
 and sent to the card again, with every change of the sheet. A scene is now
 left as it is when nothing of its space changes, in the Model tab as well.
 
+### Delivery 4, how it works
+
+- **MVIEW** (alias `MV`): two corners, or **F**it (what the printer reaches,
+  its default), **NE**w (a view of the model placed at a scale), **2**, **3**
+  or **4** in a rectangle, in the arrangements of `-VPORTS`; ON, OFF and
+  Lock for those selected. One made by corners shows the whole model at the
+  largest usual scale that fits, about its middle, and is locked. Polygonal,
+  Object and Layer come with delivery 6.
+- **VPSCALE** is ours: `1:75`, `75` (the same) or a factor, `0.02`. The
+  scale is kept as the file keeps it, in the height of the view, so any is
+  possible. **VPMAX** and **VPMIN** are AutoCAD's.
+- **What a scale needs** is how many millimeters a unit is. INSUNITS says
+  it. When it does not, or when a building would come out larger than its
+  sheet at 1:1, what is said once (P3) goes in a record of ours in the
+  drawing's named objects, with the first scale and its undo step. INSUNITS
+  is left as it was, for blocks inserted elsewhere are measured by it.
+- **A corner's grip stretches the frame alone:** what it shows stays where
+  it was on the paper, at its scale. The middle one moves it; the triangle
+  under it opens the scales.
+- **Maximized is the window's, not the drawing's.** Zooming and panning
+  there change nothing in the viewport; it ends when the viewport is left.
+  The model has its tab's background, and its lineweights too.
+- **Moved, scaled and stretched on the paper.** Scaled, one unlocked shows
+  the same larger; one locked shows more of the model, at its scale. MIRROR
+  mirrors its place, not what it shows. It is not rotated yet: ROTATE
+  refuses.
+
 ## What was decided
 
 | | Question | Decided | The other ways |

@@ -72,9 +72,12 @@ TABLE_TOOL_PREFIX = "table:"
 #: That of a tool of the hatch being made: only the Hatch tab has them (ADR
 #: 0070 D4).
 HATCH_TOOL_PREFIX = "hatch:"
+#: That of a tool of the viewports chosen on a layout: only the Layout tab has
+#: them (ADR 0072 D4).
+VIEWPORT_TOOL_PREFIX = "viewport:"
 #: The buttons that are tools of what is being done, not commands: no toolbar
 #: takes them, nor are they dragged to a palette.
-TOOL_PREFIXES = (TABLE_TOOL_PREFIX, HATCH_TOOL_PREFIX)
+TOOL_PREFIXES = (TABLE_TOOL_PREFIX, HATCH_TOOL_PREFIX, VIEWPORT_TOOL_PREFIX)
 #: The view panel of the current viewport: its views, projection and
 #: custom views.
 VIEWS_PANEL = PANEL_PREFIX + "views"
@@ -127,6 +130,8 @@ HATCH_ANGLE = CONTROL_PREFIX + "hatch_angle"
 HATCH_SCALE = CONTROL_PREFIX + "hatch_scale"
 HATCH_ORIGIN = CONTROL_PREFIX + "hatch_origin"
 HATCH_GAP = CONTROL_PREFIX + "hatch_gap"
+#: The Layout tab's: the scale of the viewports chosen (ADR 0072 D5).
+VIEWPORT_SCALE = CONTROL_PREFIX + "viewport_scale"
 
 
 def command_of(item: str) -> str:
@@ -363,6 +368,8 @@ BLOCK_EDITOR = "block_editor"
 TABLE_EDITOR = "table_editor"
 #: That of the Hatch tab, while HATCH or GRADIENT runs; it goes back too.
 HATCHING = "hatching"
+#: That of the Layout tab, while a layout's sheet is in front (ADR 0072 D4).
+LAYOUT_SHEET = "layout_sheet"
 
 
 @dataclass(frozen=True)
@@ -1257,6 +1264,46 @@ CAD = Discipline(
                 ),
             ),
             context=HATCHING,
+        ),
+        # A layout in front (ADR 0072 D4), its mockup approved with the ADR.
+        # Making layouts and setting up their page come with delivery 5, and
+        # a viewport from an object or a polygon with delivery 6.
+        RibbonTab(
+            LAYOUT_SHEET,
+            lambda: tr("Layout"),
+            (
+                RibbonGroup(
+                    "layout_viewports",
+                    lambda: tr("Viewports"),
+                    ("MVIEW NE", "MVIEW", "menu:viewports"),
+                    large=frozenset({"MVIEW NE", "MVIEW", "menu:viewports"}),
+                    dropdowns=(
+                        DropDown(
+                            "menu:viewports",
+                            ("MVIEW F", "MVIEW 2", "MVIEW 3", "MVIEW 4"),
+                            lambda: tr("Multiple"),
+                            icon="MVIEW 4",
+                        ),
+                    ),
+                    titles=(
+                        ("MVIEW NE", lambda: tr("New View")),
+                        ("MVIEW", lambda: tr("Rectangular")),
+                    ),
+                ),
+                RibbonGroup(
+                    "layout_viewport",
+                    lambda: tr("Selected Viewport"),
+                    (
+                        VIEWPORT_SCALE,
+                        "viewport:content",
+                        "viewport:lock",
+                        "viewport:maximize",
+                    ),
+                    large=frozenset({"viewport:lock", "viewport:maximize"}),
+                    control_widths=((VIEWPORT_SCALE, 104),),
+                ),
+            ),
+            context=LAYOUT_SHEET,
         ),
     ),
     toolbars=(

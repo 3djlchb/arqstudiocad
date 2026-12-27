@@ -70,20 +70,10 @@ impl Document {
     /// Returns whether anything changed; refused for an unknown style or
     /// viewport.
     pub fn set_visual_style_of(&mut self, viewport: u64, style: &str) -> DocumentResult<bool> {
-        let (_, autocad, mode) = *STYLES
-            .iter()
-            .find(|(name, _, _)| *name == style)
-            .ok_or_else(|| {
-                DocumentError::UnsupportedOperation(format!("unknown visual style {style:?}"))
-            })?;
         if self.tiled_entry(viewport).is_none() {
             return Err(DocumentError::ViewportNotFound(viewport));
         }
-        let handle = match self.visual_style_handle(autocad) {
-            Some(handle) => handle,
-            None if style == "xray" => self.add_xray_style().unwrap_or(Handle::NULL),
-            None => Handle::NULL,
-        };
+        let (handle, mode) = self.style_to_keep(style)?;
         let vport = self
             .tiled_entry_mut(viewport)
             .ok_or(DocumentError::ViewportNotFound(viewport))?;
@@ -91,6 +81,30 @@ impl Document {
         vport.render_mode = mode;
         vport.visual_style_handle = handle;
         Ok(changed)
+    }
+
+    /// What a viewport keeps to be in `style`, one of the application's
+    /// names: the drawing's VISUALSTYLE object, when it has one, and the
+    /// render mode. X-Ray's is added when it lacks it.
+    pub(crate) fn style_to_keep(
+        &mut self,
+        style: &str,
+    ) -> DocumentResult<(Handle, ViewportRenderMode)> {
+        let (_, autocad, mode) = *STYLES
+            .iter()
+            .find(|(name, _, _)| *name == style)
+            .ok_or_else(|| {
+                DocumentError::UnsupportedOperation(format!("unknown visual style {style:?}"))
+            })?;
+        let handle = match self.visual_style_handle(autocad) {
+            Some(handle) => handle,
+            None if style == "xray" => {
+                self.touch_structure();
+                self.add_xray_style().unwrap_or(Handle::NULL)
+            }
+            None => Handle::NULL,
+        };
+        Ok((handle, mode))
     }
 
     /// Adds AutoCAD's "X-Ray" VISUALSTYLE object to the drawing's

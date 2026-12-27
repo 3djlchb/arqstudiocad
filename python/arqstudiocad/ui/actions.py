@@ -63,6 +63,10 @@ SHORTCUTS: dict[str, QKeySequence | QKeySequence.StandardKey | None] = {
     "DISTANCE": None,
     "IDPOINT": None,
     "-VPORTS": None,
+    "MVIEW": None,
+    "VPSCALE": None,
+    "VPMAX": None,
+    "VPMIN": None,
     "LINE": None,
     "PLINE": None,
     "RECTANG": None,
@@ -177,6 +181,10 @@ def labels() -> dict[str, str]:
         "DISTANCE": tr("&Distance"),
         "IDPOINT": tr("&ID Point"),
         "-VPORTS": tr("&Viewports"),
+        "MVIEW": tr("&Rectangular Viewport"),
+        "VPSCALE": tr("&Scale of a Viewport…"),
+        "VPMAX": tr("Ma&ximize Viewport"),
+        "VPMIN": tr("Res&tore Viewport"),
         "LINE": tr("&Line"),
         "PLINE": tr("&Polyline"),
         "RECTANG": tr("&Rectangle"),
@@ -247,7 +255,18 @@ def labels() -> dict[str, str]:
 #: Commands started with an option, for the ribbon's drop-downs (AutoCAD's
 #: Circle and Arc buttons) and Model Viewports' Join: each runs its command
 #: and answers its first prompt with the option, as typed.
-VARIANTS = ("CIRCLE 2P", "CIRCLE 3P", "ARC C", "-VPORTS J", "MULTIPLE POINT")
+VARIANTS = (
+    "CIRCLE 2P",
+    "CIRCLE 3P",
+    "ARC C",
+    "-VPORTS J",
+    "MULTIPLE POINT",
+    "MVIEW NE",
+    "MVIEW F",
+    "MVIEW 2",
+    "MVIEW 3",
+    "MVIEW 4",
+)
 
 
 def variant_labels() -> dict[str, str]:
@@ -258,6 +277,11 @@ def variant_labels() -> dict[str, str]:
         "ARC C": tr("Arc, &Center, Start, End"),
         "-VPORTS J": tr("&Join"),
         "MULTIPLE POINT": tr("&Multiple Points"),
+        "MVIEW NE": tr("&New View"),
+        "MVIEW F": tr("&One Viewport"),
+        "MVIEW 2": tr("&2 Viewports"),
+        "MVIEW 3": tr("&3 Viewports"),
+        "MVIEW 4": tr("&4 Viewports"),
     }
 
 

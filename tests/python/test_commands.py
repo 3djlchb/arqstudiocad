@@ -116,6 +116,7 @@ class FakeView:
     orbiting: list[bool] = field(default_factory=list)
     zooming: list[bool] = field(default_factory=list)
     visual_style: str = "2dwireframe"
+    whole: bool = False
 
     def set_visual_style(self, style: str) -> None:
         self.visual_style = style
@@ -143,6 +144,27 @@ class FakeView:
     def frame(self) -> tuple[tuple[float, float, float], tuple[float, float], float, float]:
         return ((0.0, 0.0, 1.0), (5.0, 6.0), 40.0, 60.0)
 
+    def show_frame(
+        self, frame: tuple[tuple[float, float, float], tuple[float, float], float, float]
+    ) -> None:
+        self.views.append("frame")
+
+    def seen_point(self, point: tuple[float, float]) -> tuple[float, float]:
+        return point
+
+    def picture(
+        self, corner: tuple[float, float], opposite: tuple[float, float]
+    ) -> tuple[int, int, bytes] | None:
+        return None
+
+    @property
+    def maximized(self) -> bool:
+        return self.whole
+
+    def maximize(self) -> bool:
+        self.whole = True
+        return True
+
     def see_named(self, name: str) -> bool:
         self.views.append(f"named:{name}")
         return True
@@ -158,6 +180,7 @@ class FakeUi:
     overwrite_damaged: Literal["overwrite", "save_as", "cancel"] = "cancel"
     accept_losses: bool = False
     the_view: FakeView | None = None
+    scale_unit_answer: int | Literal["units"] | None = None
     asked: list[str] = field(default_factory=list)
 
     def choose_open_path(self) -> Path | None:
@@ -290,6 +313,10 @@ class FakeUi:
 
     def edit_text(self, title: str, text: str = "") -> str | None:
         return None
+
+    def ask_scale_unit(self, document: CadDocument) -> int | Literal["units"] | None:
+        self.asked.append("scale unit")
+        return self.scale_unit_answer
 
     def choose_match_settings(self, chosen: frozenset[str]) -> frozenset[str] | None:
         return None
