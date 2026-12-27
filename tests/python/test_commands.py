@@ -240,7 +240,10 @@ class FakeUi:
         return None
 
     def insert_table(
-        self, document: CadDocument, state: TableDialogState
+        self,
+        document: CadDocument,
+        state: TableDialogState,
+        report: Callable[[CadChangeSet], object],
     ) -> TableDialogState | None:
         return None
 
@@ -296,6 +299,12 @@ class FakeUi:
         self, document: CadDocument, report: Callable[[CadChangeSet], object]
     ) -> bool:
         self.asked.append("linetype manager")
+        return True
+
+    def show_table_styles(
+        self, document: CadDocument, report: Callable[[CadChangeSet], object]
+    ) -> bool:
+        self.asked.append("table styles")
         return True
 
     def show_text_styles(

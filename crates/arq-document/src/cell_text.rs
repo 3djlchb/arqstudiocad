@@ -224,7 +224,7 @@ impl NumberKind {
         }
     }
 
-    fn unit(self) -> ValueUnitType {
+    pub(crate) fn unit(self) -> ValueUnitType {
         match self {
             Self::Plain => ValueUnitType::NoUnits,
             Self::Currency => ValueUnitType::Currency,
@@ -265,7 +265,7 @@ impl NumberFormat {
     }
 
     /// It as AutoCAD's field formats say it.
-    fn picture(&self) -> String {
+    pub(crate) fn picture(&self) -> String {
         let mut picture = format!("%lu2%pr{}", self.decimals);
         if self.thousands {
             picture.push_str("%th44");
@@ -280,7 +280,7 @@ impl NumberFormat {
     }
 
     /// The format AutoCAD's `picture` and `unit` say, when ours has it.
-    fn read(picture: &str, unit: ValueUnitType) -> Option<Self> {
+    pub(crate) fn read(picture: &str, unit: ValueUnitType) -> Option<Self> {
         let mut format = Self {
             kind: NumberKind::ALL
                 .into_iter()
@@ -534,21 +534,54 @@ fn put_value(cell: &mut TableCell, value: String, number: Option<f64>) {
 /// Shows the numbers of `cell` as `format` says, and what it holds with it;
 /// with None, as they were typed. `cell` has a content.
 pub(crate) fn set_number_format(cell: &mut TableCell, format: Option<&NumberFormat>) {
+    give_format(cell, format, true);
+}
+
+/// [`set_number_format`], the format not the cell's but its cell style's.
+pub(crate) fn inherit_format(cell: &mut TableCell, format: Option<&NumberFormat>) {
+    give_format(cell, format, false);
+}
+
+/// Whether the format `cell` shows numbers in is its own, or it has none
+/// because it says so.
+pub(crate) fn has_own_format(cell: &TableCell) -> bool {
+    cell.contents.first().is_some_and(|content| {
+        let flags = content.format_override_flags | content.format_property_flags;
+        !content.value_format.is_empty() || flags & FORMAT != 0
+    })
+}
+
+/// Makes `cell` show its numbers as they are typed whatever its cell style
+/// says.
+pub(crate) fn keep_plain(cell: &mut TableCell) {
+    if cell.contents.is_empty() {
+        cell.set_text("");
+    }
+    set_number_format(cell, None);
+    if let Some(content) = cell.contents.first_mut() {
+        content.format_override_flags |= FORMAT;
+    }
+}
+
+/// The bit of a content that says it has a format of its own.
+const FORMAT: i32 = 2;
+
+fn give_format(cell: &mut TableCell, format: Option<&NumberFormat>, own: bool) {
     // A percentage is a number like the others under another format.
     let text = number_in(cell).map(shortest).or_else(|| held_text(cell));
     let Some(content) = cell.contents.first_mut() else {
         return;
     };
-    const FORMAT: i32 = 2;
-    if let Some(format) = format {
+    if let Some(format) = format.filter(|_| own) {
         content.value_format = format.picture();
         content.format_value_unit_type = format.kind.unit() as i32;
         content.format_override_flags |= FORMAT;
     } else {
+        let unit = format.map_or(ValueUnitType::NoUnits, |format| format.kind.unit());
         content.value_format.clear();
-        content.value.format.clear();
-        content.value.unit_type = ValueUnitType::NoUnits;
-        content.value.raw_unit_type_code = 0;
+        content.value.format = format.map_or_else(String::new, NumberFormat::picture);
+        content.value.unit_type = unit;
+        content.value.raw_unit_type_code = unit as i32;
         content.format_value_unit_type = 0;
         content.format_override_flags &= !FORMAT;
         content.format_property_flags &= !FORMAT;

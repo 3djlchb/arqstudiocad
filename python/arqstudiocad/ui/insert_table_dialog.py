@@ -7,10 +7,11 @@ drawing's blocks, by a template (D9): it has its own columns and rows.
 At its right the table as it will be, in proportion and drawn by the core's
 generator, follows each change (the maintainer's choice, 2026-12-23;
 AutoCAD's shows only the style). It looks as its approved mockup, the canvas
-board "Tabla-insertar" (``dialog_look``). A gear beside "From the blocks"
-opens Configure Block Table. What comes with later deliveries is not
-shown."""
+board "Tabla-insertar" (``dialog_look``). A gear beside the table style opens
+the Table Style Manager, and one beside "From the blocks", Configure Block
+Table. What comes with later deliveries is not shown."""
 
+from collections.abc import Callable
 from dataclasses import replace
 
 from PySide6.QtCore import QSize, Qt
@@ -30,7 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from arqstudiocad.block_table_setup import OwnTemplates
-from arqstudiocad.core import CadBlockTable, CadDocument, CadError
+from arqstudiocad.core import CadBlockTable, CadChangeSet, CadDocument, CadError
 from arqstudiocad.i18n import tr
 from arqstudiocad.tables import (
     MOST_CELLS,
@@ -157,9 +158,11 @@ class InsertTableDialog(QDialog):
         state: TableDialogState,
         parent: QWidget | None = None,
         own: OwnTemplates | None = None,
+        report: Callable[[CadChangeSet], object] = lambda _changes: None,
     ) -> None:
         super().__init__(parent)
         self.setObjectName("insert_table_dialog")
+        self._report = report
         self.setWindowTitle(tr("Insert Table"))
         self.setStyleSheet(dialog_sheet(self.palette(), self.fontMetrics().height()))
         self._document = document
@@ -216,14 +219,38 @@ class InsertTableDialog(QDialog):
         box = Fieldset(tr("Table style"), self)
         self.style_list = Choice("table.style", box)
         self.style_list.setAccessibleName(tr("Table style"))
-        # The current one too when the drawing has none: it is made then.
-        names = self._document.table_styles()
-        for name in names if self._state.style in names else [self._state.style, *names]:
-            self.style_list.addItem(name)
-        self.style_list.setCurrentText(self._state.style)
+        self._list_styles(self._state.style)
         self.style_list.activated.connect(self._pick_style)
-        box.add(self.style_list)
+        self.manage_styles = self._gear(box, "manage_table_styles", tr("Table Style Manager"))
+        self.manage_styles.clicked.connect(self._manage_styles)
+        line = QHBoxLayout()
+        line.setSpacing(6)
+        line.addWidget(self.style_list, 1)
+        line.addWidget(self.manage_styles)
+        box.add(line)
         return box
+
+    def _list_styles(self, chosen: str) -> None:
+        """The drawing's table styles, ``chosen`` too when it has none: it is
+        made then."""
+        names = self._document.table_styles()
+        self.style_list.clear()
+        for name in names if chosen in names else [chosen, *names]:
+            self.style_list.addItem(name)
+        self.style_list.setCurrentText(chosen)
+
+    def _gear(self, box: QWidget, name: str, opens: str) -> QPushButton:
+        """A small gear that ``opens`` a window."""
+        gear = QPushButton(box)
+        theme: Theme = "dark" if self.palette().window().color().lightness() < 128 else "light"
+        gear.setIcon(group_settings_icon(theme))
+        gear.setIconSize(QSize(16, 16))
+        gear.setObjectName(name)
+        small(gear, 30, 26)
+        gear.setAutoDefault(False)
+        gear.setAccessibleName(opens)
+        gear.setToolTip(opens)
+        return gear
 
     def _source_box(self) -> Fieldset:
         box = Fieldset(tr("Insert options"), self)
@@ -236,14 +263,7 @@ class InsertTableDialog(QDialog):
             )
         )
         self._source = self._pair(self.empty, self.from_blocks, not self._state.from_blocks)
-        self.configure = QPushButton(box)
-        theme: Theme = "dark" if self.palette().window().color().lightness() < 128 else "light"
-        self.configure.setIcon(group_settings_icon(theme))
-        self.configure.setIconSize(QSize(16, 16))
-        self.configure.setObjectName("configure_block_table")
-        small(self.configure, 30, 26)
-        self.configure.setAutoDefault(False)
-        self.configure.setAccessibleName(tr("Configure Block Table"))
+        self.configure = self._gear(box, "configure_block_table", tr("Configure Block Table"))
         self.configure.setToolTip(tr("Configure Block Table: fields, rows and pictures"))
         self.configure.clicked.connect(self._configure)
         box.line(self.empty)
@@ -363,6 +383,23 @@ class InsertTableDialog(QDialog):
         for choice, kind in zip(self.kinds, own, strict=True):
             choice.setCurrentIndex(choice.findData(kind))
         self._changed()
+
+    def show_table_styles(self) -> None:
+        """The Table Style Manager; replaced in tests."""
+        from arqstudiocad.ui.table_styles_dialog import TableStylesDialog
+
+        TableStylesDialog(self._document, self._report, self).exec()
+
+    def _manage_styles(self) -> None:
+        """The gear: a style made current there is the one chosen, and one
+        no longer there is not."""
+        before, chosen = self._document.current_table_style(), self.style_list.currentText()
+        self.show_table_styles()
+        current = self._document.current_table_style()
+        if current != before or chosen not in self._document.table_styles():
+            chosen = current
+        self._list_styles(chosen)
+        self._pick_style()
 
     def _pick_template(self) -> None:
         """A template chosen starts as it is."""
@@ -513,10 +550,12 @@ def insert_table(
     state: TableDialogState,
     parent: QWidget | None = None,
     own: OwnTemplates | None = None,
+    report: Callable[[CadChangeSet], object] = lambda _changes: None,
 ) -> TableDialogState | None:
     """Shows the dialog, with the user's ``own`` templates; what it held on
-    OK, or None if it was cancelled."""
-    dialog = InsertTableDialog(document, state, parent, own)
+    OK, or None if it was cancelled. The changes to the table styles go to
+    ``report``."""
+    dialog = InsertTableDialog(document, state, parent, own, report)
     if dialog.exec() != QDialog.DialogCode.Accepted:
         return None
     return dialog.state()

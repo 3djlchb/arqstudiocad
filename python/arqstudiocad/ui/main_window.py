@@ -1087,7 +1087,15 @@ class MainWindow(QMainWindow):
             self._insert_menu.addAction(self.command_actions[name])
         # AutoCAD's classic Format menu, after Insert (ADR 0053 D6).
         self._format_menu = menu_bar.addMenu("")
-        for name in ("LAYER", "LINETYPE", "STYLE", "DIMSTYLE", "HATCHPATTERNS", "RENAME"):
+        for name in (
+            "LAYER",
+            "LINETYPE",
+            "STYLE",
+            "DIMSTYLE",
+            "TABLESTYLE",
+            "HATCHPATTERNS",
+            "RENAME",
+        ):
             self._format_menu.addAction(self.command_actions[name])
             if name == "LAYER":
                 self._layer_tools_menu = self._format_menu.addMenu("")

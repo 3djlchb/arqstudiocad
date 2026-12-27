@@ -20,13 +20,14 @@ use crate::table_block::{SPARE, Sheet, looks, shows_block};
 use crate::table_cells::{cell_hold, write_cell};
 use crate::table_clip::refuse_held;
 use crate::table_clip::{CellClip, paint, place, sort};
+use crate::table_dress::{Formats, dress};
 use crate::table_flow::{Flow, Over, Room};
 use crate::table_format::{CellFormat, format_cells};
 use crate::table_formulas::{Way, calculate, follow, follow_cell, lifted, total};
 use crate::table_lists::{CellList, list_cells};
 use crate::table_made::{MOST_CELLS, MOST_COLUMNS};
 use crate::table_props::shared;
-use crate::table_scale::{row_style_id, style_of};
+use crate::table_scale::{merges, row_style_id, style_of};
 use crate::table_serials::{number, number_as, numbered};
 use crate::table_totals::{
     Subtotals, TotalRows, data_over, data_to_sort, forget, join as join_totals, subtotal,
@@ -250,6 +251,21 @@ pub(crate) fn put_rows(table: &mut Table, at: usize, count: usize, like: Option<
         Some(moved_apart((row, row), at, count).0)
     });
     join(table, Over::Column, at, count);
+}
+
+/// Merges each of the `count` rows just put in `table` at `at` whose cell style
+/// says so.
+fn merge_new(cad: &CadDocument, table: &mut Table, at: usize, count: usize) {
+    let style = style_of(cad, table);
+    let last = table.columns.len() - 1;
+    if last == 0 || !merges(style, row_style_id(style, table, at)) {
+        return;
+    }
+    let mut ranges = table.canonical_merged_ranges();
+    let new = at..at + count;
+    ranges.retain(|range| range.bottom_row < new.start || range.top_row >= new.end);
+    ranges.extend(new.map(|row| CellRange::new(row, 0, row, last)));
+    remerge(table, ranges);
 }
 
 /// Makes the cells just put in a table, `count` rows or columns from `at`,
@@ -617,6 +633,9 @@ impl Document {
                 put_rows(&mut table, at, *count, like);
                 number_as(&mut table, at, *count, &numbered(old, like));
                 join_totals(&mut table, &totals, *row, *after, (at, *count));
+                if laid.is_none() {
+                    merge_new(cad, &mut table, at, *count);
+                }
                 let snug = like.is_none_or(|row| free[row]);
                 free.splice(at..at, vec![snug; *count]);
                 if let Some(laid) = &mut laid {
@@ -851,6 +870,10 @@ impl Document {
             _ => {}
         }
         if table != *old {
+            if laid.is_none() {
+                let (was, now) = (style_of(cad, old), style_of(cad, &table));
+                dress(&mut table, &Formats::of(was), &Formats::of(now));
+            }
             calculate(self, &mut table)?;
         }
         hang(cad, Some(old), &mut table);

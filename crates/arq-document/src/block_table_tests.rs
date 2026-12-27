@@ -1376,3 +1376,32 @@ fn its_total_is_put_in_and_taken_out_by_its_configuration() {
     let error = doc.edit_table(id, &label()).unwrap_err().to_string();
     assert!(error.contains("no numbers"), "{error}");
 }
+
+#[test]
+fn a_change_of_its_table_style_is_seen_and_kept() {
+    let mut doc = drawing();
+    let id = add(&mut doc, budget());
+    let (said, high) = (says(&doc, id), row_heights(&doc, id));
+    let mut wanted = doc.table_style_settings("Standard").unwrap();
+    wanted.cells[2].height *= 2.0;
+    wanted.cells[2].turn = 0.0;
+    doc.change_table_style("Standard", &wanted).unwrap();
+    assert_eq!(says(&doc, id), said);
+    let now = row_heights(&doc, id);
+    assert_eq!(now[..2], high[..2]);
+    assert!(now[2..].iter().zip(&high[2..]).all(|(now, was)| now > was));
+    // The rows of new blocks are as those there are.
+    change(&mut doc, |doc| {
+        block(doc, "Chair", (40.0, 40.0), BlockData::default());
+        place(doc, "Chair", 1);
+    });
+    assert_eq!(row_heights(&doc, id).len(), now.len() + 1);
+    let height = |row| doc.table_cell(id, row, 1).unwrap().height;
+    let last = now.len() - 1;
+    assert_eq!((height(2), height(last)), (9.0, 9.0));
+}
+
+fn row_heights(doc: &Document, id: EntityId) -> Vec<f64> {
+    let table = doc.table_of_cells(id).unwrap();
+    table.rows.iter().map(|row| row.height).collect()
+}

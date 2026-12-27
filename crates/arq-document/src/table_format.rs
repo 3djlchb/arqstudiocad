@@ -10,12 +10,14 @@ use acadrust::entities::{CellContent, CellStyle, Table, TableCell};
 use acadrust::{CadDocument, types::Color as CodecColor};
 
 use crate::cell_text::{
-    MOST_DECIMALS, NumberFormat, decimals_typed, emphasize, number_format, set_number_format,
+    MOST_DECIMALS, NumberFormat, decimals_typed, emphasize, keep_plain, number_format,
+    set_number_format,
 };
 use crate::entity::Color;
 use crate::error::DocumentResult;
-use crate::table_block::{applied, looks, shows_block};
+use crate::table_block::{Look, applied, looks, own_turn, quarters_in, shows_block};
 use crate::table_clip::whole;
+use crate::table_dress::Formats;
 use crate::table_edit::{CellBox, cut, refused, touches};
 use crate::table_flow::{Fitting, Flow, Over};
 use crate::table_lists::indent_cells;
@@ -233,21 +235,29 @@ fn own(
 /// The properties a cell's contents can have of their own.
 const OF_CONTENT: u32 = 0x1ff;
 
-/// Turns the text of `cell` so many quarters.
-pub(crate) fn turn(cell: &mut TableCell, quarters: u8) {
-    if crate::table_block::quarters(cell) == Some(quarters) {
+/// Turns the text of `cell`, which looks as `now` says, so many quarters.
+pub(crate) fn turn(cell: &mut TableCell, now: &Look, quarters: u8) {
+    if now.quarters() != Some(quarters) {
+        let given = quarters_in(now.given_turn) == Some(quarters);
+        set_turn(cell, (!given).then_some(quarters));
+    }
+}
+
+/// Turns the text of `cell` so many quarters, or as its cell style says.
+pub(crate) fn set_turn(cell: &mut TableCell, quarters: Option<u8>) {
+    if quarters.is_none() && own_turn(cell).is_none() {
         return;
     }
-    let angle = f64::from(quarters) * std::f64::consts::FRAC_PI_2;
+    let angle = f64::from(quarters.unwrap_or(0)) * std::f64::consts::FRAC_PI_2;
     own(
         cell,
         P::ROTATION,
-        quarters != 0,
+        quarters.is_some(),
         |s| s.rotation = angle,
         |c| c.rotation = angle,
     );
     // What says nothing keeps no angle: older tables have it apart.
-    if quarters == 0 {
+    if quarters.is_none() {
         if let Some(style) = &mut cell.style {
             style.rotation = 0.0;
         }
@@ -454,6 +464,7 @@ pub(crate) fn format_cells(
     let cut = cut(&old, cells);
     let ranges = old.canonical_merged_ranges();
     let style = style_of(cad, &old);
+    let formats = Formats::of(style);
     // Whether some cell can be centered over others.
     let mut found = false;
     let [top, left, bottom, right] = cells;
@@ -472,6 +483,7 @@ pub(crate) fn format_cells(
                 continue;
             }
             let look = looks(row, column);
+            let given = formats.at(&old, row, column);
             let cell = &mut table.rows[row].cells[column];
             match format {
                 CellFormat::Height(_) | CellFormat::Grow(_) if look.fixed => {
@@ -532,7 +544,7 @@ pub(crate) fn format_cells(
                 CellFormat::Stack(stacked) => {
                     Flow::change(cell, |flow| flow.stacked = *stacked);
                     if *stacked {
-                        turn(cell, 0);
+                        turn(cell, &look, 0);
                     }
                 }
                 CellFormat::Over(over) => {
@@ -564,7 +576,7 @@ pub(crate) fn format_cells(
                 // A block is turned by who put it there.
                 CellFormat::Turn(_) if shows_block(cell) => {}
                 CellFormat::Turn(quarters) => {
-                    turn(cell, *quarters);
+                    turn(cell, &look, *quarters);
                     Flow::change(cell, |flow| flow.stacked = false);
                 }
                 CellFormat::Margins { across, up } => {
@@ -604,6 +616,9 @@ pub(crate) fn format_cells(
                         cell.state.set(bit, set);
                     }
                 }
+                CellFormat::Number(None) if given.is_some() && !shows_block(cell) => {
+                    keep_plain(cell);
+                }
                 CellFormat::Number(new) => show_numbers(cell, new.as_ref()),
                 CellFormat::Decimals(more) => {
                     let mut new = match number_format(cell) {
@@ -640,7 +655,7 @@ pub(crate) fn format_cells(
                     }
                     clear(cell, tied);
                     if !shows_block(cell) {
-                        turn(cell, 0);
+                        set_turn(cell, None);
                     }
                     Flow::default().put(cell);
                 }

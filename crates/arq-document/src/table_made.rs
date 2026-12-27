@@ -23,6 +23,8 @@ use crate::table_block::{
     BlockBox, TableHold, fit_rows, flows_up, generate, look, text_rise, undrawable,
 };
 use crate::table_cells::write_cell;
+use crate::table_dress::{Formats, dress_cell};
+use crate::table_scale::merges;
 use crate::tables::TABLE_BLOCK;
 use crate::translate::{color_from_codec, plain_paragraphs};
 
@@ -125,6 +127,8 @@ pub struct TableSample {
     /// The borders: x and y of one end and of the other, the color, and the
     /// lineweight in hundredths of a millimetre, negative for none of its own.
     pub lines: Vec<([f64; 4], Color, i16)>,
+    /// The linetype of each border.
+    pub linetypes: Vec<String>,
     /// Where each cell's text goes; none in a table of very many cells.
     pub texts: Vec<SampleCell>,
     /// The lines the blocks in its cells draw, as the borders.
@@ -171,6 +175,8 @@ pub struct SampleCell {
     pub height: f64,
     /// Its color.
     pub color: Color,
+    /// How far it is turned round that point, in radians.
+    pub turn: f64,
 }
 
 fn refused(message: impl Into<String>) -> DocumentError {
@@ -340,6 +346,7 @@ pub(crate) fn sample_of(
                 sample
                     .lines
                     .push((at, color_from_codec(l.common.color), weight));
+                sample.linetypes.push(l.common.linetype);
             }
             EntityType::MText(t) => sample.texts.push(SampleCell {
                 kind: match t.value.as_str() {
@@ -353,6 +360,7 @@ pub(crate) fn sample_of(
                 width: t.rectangle_width,
                 height: t.height,
                 color: color_from_codec(t.common.color),
+                turn: t.rotation,
             }),
             insert @ EntityType::Insert(_) => {
                 let lines = drawing(&insert).into_iter().flat_map(|item| {
@@ -419,7 +427,7 @@ impl Document {
             return Ok(());
         }
         self.touch_structure();
-        self.cad_mut().header.current_table_style_name = name;
+        crate::table_styles::put_current(self.cad_mut(), &name);
         self.note_document();
         Ok(())
     }
@@ -427,7 +435,7 @@ impl Document {
     /// The table style called `name`, or the current one, and Standard for a
     /// drawing that has none, asked for by its name too: not in it yet, its
     /// handle null.
-    fn style_for(&self, name: Option<&str>) -> DocumentResult<TableStyle> {
+    pub(crate) fn style_for(&self, name: Option<&str>) -> DocumentResult<TableStyle> {
         let cad = self.cad();
         if let Some(name) = name {
             if let Some(style) = self.table_style(name) {
@@ -447,7 +455,7 @@ impl Document {
 
     /// Adds `style` to the drawing's table styles, for a drawing that has
     /// none, as those older than tables; returns its handle.
-    fn add_table_style(&mut self, mut style: TableStyle) -> DocumentResult<Handle> {
+    pub(crate) fn add_table_style(&mut self, mut style: TableStyle) -> DocumentResult<Handle> {
         self.touch_structure();
         let cad = self.cad_mut();
         let root = cad.header.named_objects_dict_handle;
@@ -532,13 +540,10 @@ impl Document {
         }
         table.legacy_style_override = legacy_rows(kinds, style);
         table.override_flag = table.legacy_style_override.is_some();
-        let whole = style
-            .cell_style_by_id(1)
-            .is_none_or(|named| named.cell_style.merge_all());
-        if whole && spec.columns > 1 {
-            let titles = table.rows.iter().enumerate();
-            table.merged_ranges = titles
-                .filter(|(_, row)| row.style_id == RowKind::Title.id())
+        if spec.columns > 1 {
+            let rows = table.rows.iter().enumerate();
+            table.merged_ranges = rows
+                .filter(|(_, row)| merges(Some(style), row.style_id))
                 .map(|(index, _)| CellRange::new(index, 0, index, spec.columns - 1))
                 .collect();
             // Merging the last one marks the cells of all, once.
@@ -546,10 +551,12 @@ impl Document {
                 table.merge_cells(last);
             }
         }
-        for (row, texts) in table.rows.iter_mut().zip(&spec.texts) {
-            for (cell, text) in row.cells.iter_mut().zip(texts) {
+        let formats = Formats::of(Some(style));
+        for (row, texts) in spec.texts.iter().enumerate().take(rows) {
+            for (column, text) in texts.iter().enumerate().take(spec.columns) {
                 if !text.is_empty() {
-                    write_cell(cell, text);
+                    dress_cell(&formats, &mut table, row, column);
+                    write_cell(&mut table.rows[row].cells[column], text);
                 }
             }
         }

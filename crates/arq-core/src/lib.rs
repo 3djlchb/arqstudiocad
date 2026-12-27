@@ -111,6 +111,10 @@ pub use arq_document::{
     NumberKind, Over, Subtotals, TableEdit, TableGrid, TableHold, TextList, TotalRows,
 };
 pub use arq_document::{
+    CellStyleSettings, RowKind, SampleCell, SampleRow, SampleRowKind, StyleBorder, TableSample,
+    TableSpec, TableStyleSettings, TableWindow,
+};
+pub use arq_document::{
     DEFAULT_VIEW_FRACTION, Figure, MOST_MARKS, MarkWith, Marker, MarkerSize, figure,
 };
 pub use arq_document::{DependencyGraph, DependencyGraphError, DependencyNode};
@@ -120,9 +124,6 @@ pub use arq_document::{
     parse_pattern_file, pattern_file_text,
 };
 pub use arq_document::{ListValue, ValueChange, ValueList};
-pub use arq_document::{
-    RowKind, SampleCell, SampleRow, SampleRowKind, TableSample, TableSpec, TableWindow,
-};
 pub use arq_document::{Thumbnail, ThumbnailFormat};
 pub use arq_geometry::snap::{SnapKind, SnapPoint};
 pub use error::{CadError, CadResult};

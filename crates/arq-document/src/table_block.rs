@@ -82,9 +82,19 @@ pub(crate) struct Look {
     pub(crate) right: f64,
     pub(crate) top: f64,
     pub(crate) bottom: f64,
+    /// How far its text is turned, in radians.
+    pub(crate) turn: f64,
+    /// How far its cell style turns it.
+    pub(crate) given_turn: f64,
 }
 
 impl Look {
+    /// How many quarters of a turn its text has, 0 to 3; None when it is
+    /// turned otherwise.
+    pub(crate) fn quarters(&self) -> Option<u8> {
+        quarters_in(self.turn)
+    }
+
     /// How wide its text style makes the letters.
     pub(crate) fn width_factor(&self, cad: &CadDocument) -> f64 {
         self.text_style
@@ -297,6 +307,7 @@ impl<'a> Sheet<'a> {
             }
         }
         let [left, right, top, bottom] = margins;
+        let given_turn = format.map_or(0.0, |f| f.rotation);
         Look {
             alignment,
             color,
@@ -308,7 +319,31 @@ impl<'a> Sheet<'a> {
             right,
             top,
             bottom,
+            turn: own_turn(cell).unwrap_or(given_turn),
+            given_turn,
         }
+    }
+
+    /// Whether the cell style of some cell with no angle of its own turns its
+    /// text, and not by quarters.
+    fn leans(&self) -> bool {
+        let leaning =
+            |n: &NamedTableCellStyle| quarters_in(n.cell_style.content_format.rotation).is_none();
+        if !self
+            .style
+            .is_some_and(|style| style.cell_styles().any(leaning))
+        {
+            return false;
+        }
+        self.table.rows.iter().enumerate().any(|(row, line)| {
+            line.cells.iter().enumerate().any(|(column, cell)| {
+                !shows_block(cell)
+                    && own_turn(cell).is_none()
+                    && self
+                        .named(self.style_id(row, cell, column))
+                        .is_some_and(leaning)
+            })
+        })
     }
 
     /// A text style by its handle, or its name, as old DXF files give it.
@@ -601,7 +636,7 @@ pub(crate) fn undrawable(cad: &CadDocument, table: &Table) -> Option<TableHold> 
         return Some(TableHold::Block);
     }
     let turned = |c: &TableCell| !shows_block(c) && quarters(c).is_none();
-    if cells().any(turned) {
+    if cells().any(turned) || Sheet::of(cad, table).leans() {
         return Some(TableHold::Turned);
     }
     // A field keeps its value in the text; without it there is nothing to
@@ -655,10 +690,25 @@ fn turn_of(c: &TableCell) -> f64 {
     .unwrap_or(0.0)
 }
 
-/// How many quarters of a turn `cell`'s content has, 0 to 3; None when it is
-/// turned otherwise.
+/// How far `cell` itself turns its content, in radians; None when it leaves it
+/// to its cell style.
+pub(crate) fn own_turn(cell: &TableCell) -> Option<f64> {
+    let turn = turn_of(cell);
+    let says = turn != 0.0
+        || cell.style.as_ref().is_some_and(|s| s.sets(P::ROTATION))
+        || cell.contents.first().is_some_and(|c| c.sets(P::ROTATION));
+    says.then_some(turn)
+}
+
+/// How many quarters of a turn `cell` itself gives its content, 0 to 3; None
+/// when it is turned otherwise.
 pub(crate) fn quarters(cell: &TableCell) -> Option<u8> {
-    let turns = turn_of(cell) / std::f64::consts::FRAC_PI_2;
+    quarters_in(turn_of(cell))
+}
+
+/// How many quarters of a turn `angle` is, 0 to 3, if it is so many.
+pub(crate) fn quarters_in(angle: f64) -> Option<u8> {
+    let turns = angle / std::f64::consts::FRAC_PI_2;
     let whole = turns.round();
     let near = turns.is_finite() && (turns - whole).abs() < 1e-6;
     near.then(|| whole.rem_euclid(4.0) as u8)
@@ -802,7 +852,7 @@ pub(crate) fn generate(
                 let tall = within[2] - within[3] - look.top - look.bottom;
                 let at = (row, column);
                 let set = setting(&sheet, &mut room, at, &cell, &look, (&xs, tall));
-                let turn = quarters(&cell).unwrap_or_default();
+                let turn = look.quarters().unwrap_or_default();
                 texts.push(text(cad, layer, &look, &set, turn, within));
             }
         }

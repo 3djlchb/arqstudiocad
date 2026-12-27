@@ -595,6 +595,44 @@ Light, Medium and Dark, each a family of looks in seven colors:
 - The looks are ours, drawn for the application. None is copied from
   Excel.
 
+**Settled in delivery 6a:**
+
+- **The manager** (`TABLESTYLE`, `TS`, Spanish `ESTILOTABLA`) lists the
+  styles, all or those in use, marks the current one, and says how many
+  tables are in each. It has Rename too, and says why a style cannot be
+  deleted. It opens from the Format menu and from two gears: that of the
+  Tables group and that of Insert Table's style.
+- **Modify** shows a short table drawn by the core's generator with the
+  values as they stand. A click on a row opens its cell style, and an orange
+  bar marks the rows in the one chosen. A value that cannot be is said there,
+  and OK waits.
+- **Cell styles of one's own** are added, renamed and deleted. The cells in
+  one that is deleted take their row's. Title, Header and Data stay, with the
+  names every program gives them.
+- **Formats** are those of the ribbon's Number group, with their decimals.
+  AutoCAD's formats for dates and texts are not offered. One read from a
+  drawing is kept, and shown as Custom.
+- **A cell's format, angle or border that is its style's is not written as the
+  cell's,** as AutoCAD does, so it changes with the style. A cell that takes
+  back General or level text where its style says otherwise keeps that as its
+  own. AutoCAD 2000 to 2004 files, and 2007 DWG files, cannot say a text is
+  level there: it is read back turned as its style.
+- **Where the record has no room.** Before AutoCAD 2010, and in every DXF, a
+  table style's record holds only its three rows. AutoCAD keeps the cell
+  styles whole beside it, in a `CELLSTYLEMAP`, and so does ours. If another
+  program changed the record since, the record stands.
+- **The current style in a DWG** is the drawing variable `CTABLESTYLE`. Ours
+  did not read it, so the current style was lost when a DWG was opened again.
+  It is now read and written.
+- **A style that turns its texts by other than quarters** is kept, and its
+  tables keep the block they had, as in D1.
+- **In use:** a text style or a linetype that a table style needs cannot be
+  deleted.
+- **Cost:** a change to a style with 61 tables and 8,500 cells takes 25 ms on
+  the development machine. The other operations take the same as before.
+- Still to be checked in ProgeCAD and AutoCAD, and measured on the reference
+  machine.
+
 ### D7 — Formulas
 
 As AutoCAD's: a cell starting with `=` is a formula.
@@ -1126,8 +1164,8 @@ reference. A rule gives a format to the cells of a range that meet it.
   formatted MTEXT editor can later stand on it.
 - Drawing a table now draws its whole block, a line for each side of each
   cell. The cost with large tables is measured before and after, and on
-  the reference machine. There it is left for later, for every delivery of
-  D5 and D7, when the maintainer arranges it; no pull request waits for it.
+  the reference machine. There it is left for later, for every delivery,
+  when the maintainer arranges it; no pull request waits for it.
 - The generator is a second one beside the dimensions'. What they share,
   replacing an anonymous block in a change, becomes one piece of code.
 - A change that touches a block counts the drawing's references again when a

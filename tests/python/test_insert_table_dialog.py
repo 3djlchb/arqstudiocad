@@ -3,7 +3,7 @@ what a window decides, each row's cell style, the preview of the table as it
 will be, what it refuses, and TABLE with it: a point or a window, what it
 remembers, its button and its place in the menu."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import ANY
@@ -21,7 +21,7 @@ from test_tables import drawing, followed, only
 from ui_fakes import QuietUi
 
 from arqstudiocad.block_table_setup import OwnTemplates
-from arqstudiocad.core import CadApplication, CadColor, CadDocument
+from arqstudiocad.core import CadApplication, CadChangeSet, CadColor, CadDocument
 from arqstudiocad.events import CommandCancelled, CommandFinished, Drag
 from arqstudiocad.i18n import set_language
 from arqstudiocad.tables import MOST_CELLS, TableDialogState
@@ -296,8 +296,8 @@ def test_cancel_and_the_window_s_services(qtbot: QtBot, monkeypatch: pytest.Monk
     monkeypatch.setattr(insert_table_dialog, "insert_table", lambda *given: seen.append(given))
     parent, document = QWidget(), drawing()[1]
     qtbot.addWidget(parent)
-    QtUiServices(parent).insert_table(document, START)
-    assert seen == [(document, START, parent, OwnTemplates(keep=ANY))]
+    QtUiServices(parent).insert_table(document, START, print)
+    assert seen == [(document, START, parent, OwnTemplates(keep=ANY), print)]
 
 
 @pytest.fixture
@@ -397,6 +397,29 @@ def test_a_window_gives_what_the_dialog_left_to_it() -> None:
     h, document, _ui = with_dialog({"window": True, "row_kinds": ("header", "data", "data")})
     h.run("TABLE", "0,0", "200,-60")
     assert only(document) == (0, -54, 200, 0), "the title's row a header, 9 high"
+
+
+def test_the_style_made_current_from_the_dialog_is_not_the_one_chosen_after() -> None:
+    class Managing(QuietUi):
+        """Makes Other current in the manager and then chooses Standard."""
+
+        def insert_table(
+            self,
+            document: CadDocument,
+            state: TableDialogState,
+            report: Callable[[CadChangeSet], object],
+        ) -> TableDialogState | None:
+            report(document.create_table_style("Other"))
+            report(document.set_current_table_style("Other"))
+            return state
+
+    h = harness(Managing())
+    h.run("NEW", "TABLE", "0,0", "", "")
+    document = h.session.active
+    assert document is not None
+    assert document.current_table_style() == "Standard"
+    [table] = document.get_entities()
+    assert document.table_style_of(table.id) == "Standard"
 
 
 def test_the_style_chosen_makes_the_table_and_is_the_current_one(tmp_path: Path) -> None:
