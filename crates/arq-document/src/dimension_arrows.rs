@@ -17,7 +17,7 @@ use std::collections::HashSet;
 use acadrust::xdata::XDataValue;
 use acadrust::{CadDocument, EntityType, Handle};
 
-use crate::dimension_block::arrow_block;
+use crate::dimension_block::{arrow_block, arrow_tail};
 use crate::dimension_properties::{DIMENSION_ARROWS, arrow_block_name, arrow_name};
 use crate::dimension_style::overrides;
 use crate::document::Document;
@@ -95,7 +95,7 @@ pub(crate) fn colored_arrow(cad: &CadDocument, name: &str) -> Option<(&'static s
                 .map_or(CLOSED_FILLED, |b| b.trim_start_matches('_'))
                 .eq_ignore_ascii_case(kind)
     })?;
-    // The line behind an open arrow or a dot is the dimension line's.
+    // The line behind it is the dimension line's.
     let codec = color_to_codec(color);
     let mut found = false;
     for e in cad.entities_in_block(name) {
@@ -185,23 +185,8 @@ impl Document {
         for part in &mut parts {
             part.as_entity_mut().common_mut().color = color_to_codec(color);
         }
-        // AutoCAD ends the dimension line at the tail of an arrow it does
-        // not know, which its own open arrow and dot are drawn through: the
-        // block brings that line, in the dimension line's color.
-        if ["_OPEN", "_DOT"]
-            .iter()
-            .any(|a| a.eq_ignore_ascii_case(name))
-        {
-            let mut line = acadrust::entities::Line::from_points(
-                acadrust::types::Vector3::new(-1.0, 0.0, 0.0),
-                acadrust::types::Vector3::new(0.0, 0.0, 0.0),
-            );
-            line.common.layer = "0".to_owned();
-            line.common.color = acadrust::Color::ByBlock;
-            line.common.linetype = "ByBlock".to_owned();
-            line.common.line_weight = acadrust::types::LineWeight::ByBlock;
-            parts.push(EntityType::Line(line));
-        }
+        // The line behind it is the dimension line's color, not its own.
+        parts.extend(arrow_tail(name, true));
         let owner = self.add_block_record(&block, acadrust::types::Vector3::new(0.0, 0.0, 0.0))?;
         for part in parts {
             self.add_copy(part, owner)?;
@@ -242,4 +227,4 @@ impl Document {
 
 #[cfg(test)]
 #[path = "dimension_arrows_tests.rs"]
-mod tests;
+pub(crate) mod tests;
