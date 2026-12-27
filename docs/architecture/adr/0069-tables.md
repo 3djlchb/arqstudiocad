@@ -961,8 +961,8 @@ made again.
 - **Cost,** with 3000 references of 60 blocks and 20 000 lines, on the
   development machine: a change that touches no block, or that moves one, costs
   the same as without the table; one that places, erases or edits a block
-  takes 35 ms, against less than 1 ms. The reference machine is still to be
-  measured, when the maintainer arranges it.
+  takes 35 ms, against less than 1 ms. On the reference machine 55 ms, the
+  others the same ([report](../../testing/reference-machine/2026-12-27/tables.txt)).
 - Rows added by hand between the blocks', and their amounts in the
   subtotals, need rows inserted (delivery 5).
 
@@ -1164,8 +1164,11 @@ reference. A rule gives a format to the cells of a range that meet it.
   formatted MTEXT editor can later stand on it.
 - Drawing a table now draws its whole block, a line for each side of each
   cell. The cost with large tables is measured before and after, and on
-  the reference machine. There it is left for later, for every delivery,
-  when the maintainer arranges it; no pull request waits for it.
+  the reference machine. There, up to delivery 7c3
+  ([report](../../testing/reference-machine/2026-12-27/tables.txt)): a tool takes
+  38 to 69 ms in a table of 2,000 cells, and writing in one of 20,000, 459 ms,
+  since the whole block is made again. The later deliveries are left for
+  later, when the maintainer arranges it; no pull request waits for it.
 - The generator is a second one beside the dimensions'. What they share,
   replacing an anonymous block in a change, becomes one piece of code.
 - A change that touches a block counts the drawing's references again when a
