@@ -1,0 +1,91 @@
+Opening and saving, with the preview, tables and associative hatches, on the
+reference machine, 2026-12-27
+
+LMDE 7, Linux 6.12.122, Intel Core i7-2600, 16 GB. CPU only, no window, no
+GPU. Desktop idle but for the code editor; no browser; Claude Desktop
+closed; the load under 2. The files are written to memory (/dev/shm), so the
+slow disk does not count.
+
+Why: three pull requests touch opening or saving and left this machine for
+later: #474 (a preview drawn into each DWG as it is saved), #519 (tables
+read whole, drawn from their block) and #568 (associative hatches, which
+name their objects in the file).
+
+Builds, each with `uv sync`:
+  0d4f43be  main before #474
+  dc2d57f3  main before #519      96e379be  main after it
+  e1452e06  main before #568      0cf82f48  main after it, today's
+
+Drawings, made with 0cf82f48 but for the last line:
+  lines:   10,000 and 100,000 lines, as in reference_machine_report.sh
+  tables:  20 tables of 100 rows by 10 columns, with texts: 20,000 cells
+  rooms:   1,600 rooms, each a closed polyline, a round column in it and an
+           associative hatch of lines between them: 4,800 objects
+  samples: two of Autodesk's public samples, one of them with tables, read
+           in place
+
+How: each step timed 7 times (6 with 100,000 lines), the first dropped; its
+median; three rounds, the order of each pair turned round in the second; the
+median of the rounds. ms. "view" makes the viewport's drawing data; "frame"
+fits it and draws it at 1200 x 650 on the CPU.
+
+1. The preview (#474), 0cf82f48, the same document saved both ways:
+
+                          save DWG   with preview   ratio    more
+    10,000 lines              46.2           53.3    1.15       7
+    100,000 lines            475.3          539.3    1.13      64
+    20,000 cells             446.2          716.9    1.61     271
+    1,600 rooms               50.7          100.0    1.97      49
+    sample with tables        74.9           80.0    1.07       5   (96e379be)
+    the other sample          33.0           34.3    1.04       1
+
+  The preview costs what opening the drawing in a viewport costs: its data
+  made (149 ms for the cells) and one frame. So the ratio is far over the
+  1.06 to 1.18 of the development machine where the drawing is dear to draw
+  and small to write. The save runs in the background; the drawing goes on.
+
+2. Tables (#519):
+                                   dc2d57f3   96e379be   ratio
+    20,000 cells, open                196.4      196.2    1.00
+      view                            147.5      149.3    1.01
+      list the entities               153.8      154.9    1.01
+      save DWG / DXF           445.2 / 997.5  449.2 / 996.9  1.01 / 1.00
+    sample with tables, open           14.7       14.6    1.00
+    100,000 lines, open               140.7      142.1    1.01
+
+  The 12 % that #519 saw in the drawing data on the development machine is
+  not seen here.
+
+3. Associative hatches (#568):
+                                   e1452e06   0cf82f48   ratio
+    1,600 rooms, open DWG              15.2       20.8    1.37
+      open DXF                         38.7       44.1    1.14
+      view                             14.9       14.8    1.00
+      save DWG                         44.9       50.7    1.13
+      save DXF                         74.4       81.0    1.09
+    100,000 lines, open DWG           154.7      151.6    0.98
+      save DWG                        468.1      475.2    1.02
+    sample without them, open           4.9        4.7    0.96
+
+  About 6 ms more for 1,600 associative hatches, 3.5 microseconds each, to
+  open them and to save them. Drawings without them take the same. Its
+  development machine had 14 -> 18 ms (1.29) and 30 -> 36 (1.20).
+
+4. From before #474 to today, 100,000 lines:
+                                   0d4f43be   0cf82f48   ratio
+    open DXF                          260.2      261.9    1.01
+    open DWG                          152.1      149.7    0.98
+    save DWG, no preview              460.9      475.3    1.03
+    save DXF                          695.1      699.2    1.01
+
+  Saving a DWG is 3 % slower, in every round. No single change measured
+  here holds it: #519 has 1.02 and #568 1.02, both near the noise.
+
+Conclusion: opening is as fast as before #474, and saving within 3 %. No
+change asked. The preview is the dearest part of saving a drawing with many
+table cells or hatches, 0.27 s in the worst case here, off the GUI thread.
+
+Scripts, in floor-measure/scripts (SHA-256):
+  os_fixtures.py  4edda50f8fa0a5584192330ff4d56335ef3375f0921b4f76f91bba2d1e20c585
+  os_time.py      759d249ab73df5c445e0d38cf5b8ed1992997c8bd131fd4af8ec362266ee0512
+  os_series.sh    cfaa7ef60143786be334876cb5e7f66ce27ea1ce20e3c09735f2f7686da7b5a7

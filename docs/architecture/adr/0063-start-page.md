@@ -213,8 +213,11 @@ anew.
      `arq_render::png`.
    - **The cost:** drawing the preview adds 6 to 18 % to a save on the
      development machine (22.5 → 26.3 ms for a small 2013 drawing,
-     228.6 → 270.0 ms for 100,000 lines); the reference machine's report
-     times "save DWG with preview" beside "save DWG".
+     228.6 → 270.0 ms for 100,000 lines). On the reference machine it
+     adds 13 % with 100,000 lines, and as much as the drawing costs to draw
+     where it is dear: 61 % with 20,000 table cells, 0.27 s in all
+     ([report](../../testing/reference-machine/2026-12-27/open-save.txt)).
+     It runs in the background.
 4. The manual, videos and references as each one exists (D4).
 
 ## Open questions
