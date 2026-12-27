@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::sync::{Mutex, OnceLock};
 
+use acadrust::EntityType;
 use acadrust::objects::ObjectType;
 
 use crate::document::Document;
@@ -59,6 +60,9 @@ impl Document {
             add(format!("entity {}", e.as_entity().entity_type()));
             if !e.common().extended_data.is_empty() {
                 add("XDATA on entities".to_owned());
+            }
+            if matches!(e, EntityType::Hatch(hatch) if hatch.gradient_color.enabled) {
+                add("gradients".to_owned());
             }
         }
         for o in cad.objects.values() {

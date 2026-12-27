@@ -365,8 +365,13 @@ takes it back:
 - **In ProgeCAD** ([report](../../testing/progecad-hatches.md)) the figures,
   their colors, their angles and the background colors look the same; how far a color
   reaches differs in some. Which one is as AutoCAD is still to be compared.
-- **To be corrected:** in a drawing of DWG 2000 or R14, which have no gradients,
-  they are saved as solids ByLayer, without saying so. From 2004 on they stay.
+- **In a DWG before 2004,** which has no gradients (maintainer, 2026-12-27), each
+  is written as a solid of its first color, and what it was goes beside it, in
+  the hatch's extension dictionary (`gradient_beside.rs`). Opened here it is the
+  gradient it was; other programs show the solid, and saving says so. One that
+  another program gave another color or a pattern stays as it left it.
+  Opening and saving take the same on the development machine, but for such a
+  DWG with 6,000 gradients: 0.31 s to save, 0.09 when they were lost.
 - **Not checked yet:** no sample drawing has a background color.
   The reference machine measures the gradients later, when the maintainer
   arranges it; no pull request waits for it.

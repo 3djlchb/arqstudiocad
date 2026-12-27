@@ -191,6 +191,13 @@ def _write(ctx: CommandContext, document: CadDocument, path: Path) -> CommandScr
     if saved:
         ctx.session.saved(document, path)
         ctx.message(tr("Saved {path}", path=str(path)))
+        if path.suffix.lower() == ".dwg" and document.gradients_saved_solid:
+            ctx.message(
+                tr(
+                    "Its gradients are kept, but other programs will show them as solid "
+                    "fills: a DWG from before 2004 has no gradients."
+                )
+            )
 
 
 def _save_to(

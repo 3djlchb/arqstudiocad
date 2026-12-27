@@ -583,6 +583,14 @@ impl CadDocument {
         self.read(|cad| cad.document().undecoded_objects().to_vec())
     }
 
+    /// How many gradients other programs show as solid fills in the DWG this
+    /// drawing is saved as: 0 from the version of 2004 on. Opened here, they
+    /// are gradients again.
+    #[getter]
+    fn gradients_saved_solid(&self) -> PyResult<usize> {
+        self.read(|cad| cad.document().gradients_saved_solid())
+    }
+
     /// The program the drawing was read from, as its file says (ADR 0045
     /// D1): `"autocad"`, `"intellicad"`, `"bricscad"`, `"ares"`,
     /// `"gstarcad"`, `"edificius"`, `"vectorworks"`, `"oda"`, `"ours"`,

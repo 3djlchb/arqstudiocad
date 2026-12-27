@@ -80,6 +80,7 @@ mod formula_functions;
 mod formula_math;
 mod formula_text;
 mod formula_value;
+mod gradient_beside;
 mod grid_snap;
 mod grips;
 mod hatch_areas;

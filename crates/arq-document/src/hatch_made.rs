@@ -373,7 +373,7 @@ impl Document {
         }
         if let Some((color, own)) = look.background {
             let mut record = ExtendedDataRecord::new(BACKGROUND);
-            record.add_value(XDataValue::Integer32(background_code(usable(color)?)));
+            record.add_value(XDataValue::Integer32(color_code(usable(color)?)));
             hatch.common.extended_data.upsert_record(record);
             if let Some(percent) = own {
                 codec_transparency(percent)?;
@@ -495,9 +495,9 @@ fn line_of(line: &PatternLine) -> DocumentResult<HatchPatternLine> {
     })
 }
 
-/// A background's color as its extended data has it: how it is given in
+/// A color as a background's extended data has it: how it is given in
 /// the first byte, and it in the others.
-fn background_code(color: Color) -> i32 {
+pub(crate) fn color_code(color: Color) -> i32 {
     i32::from_be_bytes(match color {
         Color::ByLayer | Color::None => [0xC0, 0, 0, 0],
         Color::ByBlock => [0xC1, 0, 0, 0],
