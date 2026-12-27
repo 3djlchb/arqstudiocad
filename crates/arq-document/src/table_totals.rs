@@ -271,15 +271,23 @@ pub(crate) fn total_row(
     )
 }
 
-/// Writes in the last row of `table`, just made with nothing in its data rows,
-/// from row `first`, `label` and the totals of its other columns. With only
-/// one column, its total.
-pub(crate) fn total_at_end(table: &mut Table, label: &str, first: usize) -> DocumentResult<()> {
+/// Writes in the last row of `table`, just made with no totals,
+/// from row `first`, `label` and the totals of those of its `columns` that are
+/// not the first. With only one column, its total.
+pub(crate) fn total_at_end(
+    table: &mut Table,
+    label: &str,
+    first: usize,
+    columns: &[usize],
+) -> DocumentResult<()> {
     let at = table.rows.len() - 1;
     let runs = [(first, at - 1)];
     let (named, columns) = match table.columns.len() {
-        1 => (None, vec![0]),
-        wide => (Some((0, label)), (1..wide).collect()),
+        1 => (None, columns.to_vec()),
+        _ => (
+            Some((0, label)),
+            columns.iter().copied().filter(|c| *c > 0).collect(),
+        ),
     };
     write_totals(table, at, named, CellFunction::Sum, &columns, &runs)
 }

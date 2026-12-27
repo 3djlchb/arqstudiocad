@@ -4,7 +4,9 @@ with their sizes, and each row's cell style. With a window, one of each pair
 is given and the window decides the other, Auto. Or a table made from the
 drawing's blocks, by a template (D9): it has its own columns and rows. Its
 design can be one of the predefined ones (D6), made from the table style
-chosen on OK, and its rows can be numbered and added up.
+chosen on OK, and its rows can be numbered and added up. Or a table with the
+cells of an Excel or a CSV file (D8), which gives it its columns, as wide as
+they are there in proportion, and its data rows.
 
 At its right the table as it will be, in proportion and drawn by the core's
 generator, follows each change (the maintainer's choice, 2026-12-23;
@@ -15,13 +17,16 @@ Table. What comes with later deliveries is not shown."""
 
 from collections.abc import Callable, Sequence
 from dataclasses import replace
+from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, Slot
 from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import (
+    QApplication,
     QButtonGroup,
     QDialog,
     QDialogButtonBox,
+    QFileDialog,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -33,9 +38,11 @@ from PySide6.QtWidgets import (
 )
 
 from arqstudiocad.block_table_setup import OwnTemplates
+from arqstudiocad.budget_export import ExcelUnavailableError
 from arqstudiocad.core import CadBlockTable, CadChangeSet, CadDocument, CadError
 from arqstudiocad.i18n import tr
 from arqstudiocad.table_designs import Design, Kept, LookOptions, TableLook
+from arqstudiocad.table_files import read_table
 from arqstudiocad.tables import (
     MOST_CELLS,
     MOST_COLUMNS,
@@ -43,6 +50,7 @@ from arqstudiocad.tables import (
     RowKind,
     RowKinds,
     TableDialogState,
+    TableFile,
 )
 from arqstudiocad.ui.block_table_dialog import (
     OWN,
@@ -130,12 +138,16 @@ class SizeRow:
         row.addWidget(after)
         box.add(row)
 
-    def show_as(self, window: bool, given: bool) -> None:
-        """With a window, its button, and Auto unless it is ``given``."""
-        self.give.setVisible(window)
+    def show_as(self, window: bool, given: bool, file: bool = False, count: int = 0) -> None:
+        """With a window, its button, and Auto unless it is ``given``. Of a
+        table made from a ``file`` nothing is chosen: ``count`` is what the
+        file gives, 0 for what it does not."""
+        self.give.setVisible(window and not file)
         self.label.setText(tr("{name}:", name=self.short if window else self.name))
-        self.field.setVisible(given or not window)
-        self.auto.setVisible(window and not given)
+        given = given and not file
+        self.field.setVisible(not count and (given or not window))
+        self.auto.setVisible(bool(count) or (window and not given))
+        self.auto.setText(format_number(count) if count else "")
 
     def value(self) -> float | None:
         """Its number, None for one it cannot be."""
@@ -180,6 +192,13 @@ class InsertTableDialog(QDialog):
         self._state = state
         self._kept = kept
         self._look = self._look_of(state.style)
+        #: The file chosen, whatever the table is made from now, and what is
+        #: wrong with the one asked for after it.
+        self.file, self.file_error = state.file, ""
+        # The width and the rows' cell styles of one made from a file, and of
+        # any other, for when it is chosen again.
+        now = (state.column_width, state.row_kinds)
+        self._kept_sizes: dict[bool, tuple[float, RowKinds]] = {False: now, True: now}
 
         columns = QHBoxLayout()
         columns.setSpacing(10)
@@ -290,11 +309,27 @@ class InsertTableDialog(QDialog):
                 "data and its quantity. It follows them as they change."
             )
         )
-        self._source = self._pair(self.empty, self.from_blocks, not self._state.from_blocks)
+        self.from_file = QRadioButton(tr("From Excel or CSV\u2026"), box)
+        self.from_file.setToolTip(
+            tr("A copy of the cells of a file: their values, those merged and their widths.")
+        )
+        self._source = QButtonGroup(self)
+        state = self._state
+        for button, on in (
+            (self.empty, state.file is None and not state.from_blocks),
+            (self.from_file, state.file is not None),
+            (self.from_blocks, state.from_blocks),
+        ):
+            self._source.addButton(button)
+            button.setChecked(on)
+            button.toggled.connect(lambda on: self._changed() if on else None)
+        self.from_file.clicked.connect(self._ask_for_file)
         self.configure = self._gear(box, "configure_block_table", tr("Configure Block Table"))
         self.configure.setToolTip(tr("Configure Block Table: fields, rows and pictures"))
         self.configure.clicked.connect(self._configure)
         box.line(self.empty)
+        box.line(self.from_file)
+        self._file_rows(box)
         line = QHBoxLayout()
         line.setSpacing(6)
         line.addWidget(self.from_blocks, 1)
@@ -313,6 +348,60 @@ class InsertTableDialog(QDialog):
         row.addWidget(self.template, 1)
         box.add(row)
         return box
+
+    def _file_rows(self, box: Fieldset) -> None:
+        """The file's name with a button for another one, its sheet and its
+        cells."""
+        self.file_name = QLabel(box)
+        self.file_name.setForegroundRole(QPalette.ColorRole.PlaceholderText)
+        self.other_file = QPushButton("\u2026", box)
+        self.other_file.setObjectName("choose_table_file")
+        small(self.other_file, 30, 26)
+        self.other_file.setAutoDefault(False)
+        self.other_file.setAccessibleName(tr("Choose another file"))
+        self.other_file.setToolTip(tr("Choose another file"))
+        self.other_file.clicked.connect(self._choose_file)
+        self.sheet = Choice("table.sheet", box)
+        self.sheet.setAccessibleName(tr("Sheet"))
+        self.sheet.activated.connect(lambda _index: self._pick_cells(""))
+        self.sheet_label = QLabel(tr("{name}:", name=tr("Sheet")), box)
+        self.sheet_label.setBuddy(self.sheet)
+        self.range = QLineEdit(box)
+        self.range.setAccessibleName(tr("Cells"))
+        self.range.setPlaceholderText(tr("All of them"))
+        self.range.setToolTip(tr("Which cells of the sheet, as B2:F20."))
+        self.range.setFixedHeight(max(24, self.range.fontMetrics().height() + 9))
+        self.range.editingFinished.connect(lambda: self._pick_cells(self.range.text()))
+        self.range_label = QLabel(tr("{name}:", name=tr("Cells")), box)
+        self.range_label.setBuddy(self.range)
+        labels = (self.sheet_label, self.range_label)
+        wide = max(label.sizeHint().width() for label in labels)
+        rows: list[tuple[QWidget, QWidget]] = [
+            (self.file_name, self.other_file),
+            (self.sheet_label, self.sheet),
+            (self.range_label, self.range),
+        ]
+        for name, field in rows:
+            row = QHBoxLayout()
+            row.setContentsMargins(23, 0, 0, 0)
+            row.setSpacing(8)
+            named = name is self.file_name
+            row.addWidget(name, int(named))
+            row.addWidget(field, int(not named))
+            box.add(row)
+        for label in labels:
+            label.setFixedWidth(wide)
+
+    def _show_file_rows(self, file: TableFile | None) -> None:
+        for widget in (self.file_name, self.other_file):
+            widget.setVisible(file is not None)
+        for of_sheet in (self.sheet_label, self.sheet, self.range_label, self.range):
+            of_sheet.setVisible(file is not None and bool(file.sheets))
+        if file is not None:
+            room = LEFT - 85  # what the group and the button leave it
+            elide, letters = Qt.TextElideMode.ElideMiddle, self.file_name.fontMetrics()
+            self.file_name.setText(letters.elidedText(file.path.name, elide, room))
+            self.file_name.setToolTip(str(file.path))
 
     def _insertion_box(self) -> Fieldset:
         box = self.insertion_box = Fieldset(tr("Insertion behavior"), self)
@@ -447,6 +536,13 @@ class InsertTableDialog(QDialog):
     def _size_rows(self) -> tuple[SizeRow, SizeRow, SizeRow, SizeRow]:
         return self.columns, self.width_row, self.rows, self.lines
 
+    def _all_rows(self) -> int:
+        """How many rows the table has."""
+        state = self._state
+        file = state.file
+        own = state.data_rows + LABEL_ROWS if file is None else file.cells.size[0]
+        return own + state.total
+
     def _pick_style(self) -> None:
         """A style of the list: a design to be made goes, unless it is the
         one chosen."""
@@ -460,9 +556,15 @@ class InsertTableDialog(QDialog):
         self._list_styles()
         self._show_designs()
         own = self._document.table_row_kinds(name)
-        for choice, kind in zip(self.kinds, own, strict=True):
-            choice.setCurrentIndex(choice.findData(kind))
+        if self._state.file is not None:  # its own stay
+            self._kept_sizes[False] = (self._kept_sizes[False][0], own)
+        else:
+            self._show_kinds(own)
         self._changed()
+
+    def _show_kinds(self, kinds: RowKinds) -> None:
+        for choice, kind in zip(self.kinds, kinds, strict=True):
+            choice.setCurrentIndex(choice.findData(kind))
 
     def _design(self) -> Design | None:
         """The design the table will have."""
@@ -511,6 +613,71 @@ class InsertTableDialog(QDialog):
             return
         self._use_style(chosen)
 
+    # The file
+
+    def ask_file(self) -> Path | None:
+        """The file to take the cells from, asked; None when cancelled."""
+        folder = self._state.folder if self.file is None else str(self.file.path.parent)
+        kinds = [tr("Excel and CSV files (*.xlsx *.xlsm *.csv *.txt)"), tr("All files (*)")]
+        chosen, _filter = QFileDialog.getOpenFileName(
+            self, tr("Table from a file"), folder, ";;".join(kinds)
+        )
+        return Path(chosen) if chosen else None
+
+    def _ask_for_file(self) -> None:
+        """The table is to be made from a file: from which, if none is
+        chosen."""
+        if self.file is None:
+            self._choose_file()
+
+    def _choose_file(self) -> None:
+        path = self.ask_file()
+        if path is not None:
+            self._read_file(path)
+        if self.file is None:
+            says = self.error.text()
+            self.empty.setChecked(True)
+            self.error.setText(says)
+
+    def _pick_cells(self, cells: str) -> None:
+        """Another sheet of the file, or others of its cells."""
+        file = self.file
+        if file is None or not self.from_file.isChecked():
+            return
+        sheet = self.sheet.currentText()
+        if (sheet, cells.strip()) != (file.sheet, file.range) or self.file_error:
+            self._read_file(file.path, sheet, cells.strip())
+
+    def _read_file(self, path: Path, sheet: str = "", cells: str = "") -> None:
+        """Takes the cells of a file; with an error it stays as it was."""
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            file = read_table(path, sheet, cells)
+        except (ValueError, OSError, ExcelUnavailableError) as error:
+            why = error.strerror if isinstance(error, OSError) and error.strerror else str(error)
+            says = tr("{file} cannot be used: {why}.", file=path.name, why=why.rstrip("."))
+            # Another file is not chosen then; another sheet is.
+            self.file_error = says if self.file and path == self.file.path and sheet else ""
+            self.error.setText(says)
+            return
+        finally:
+            QApplication.restoreOverrideCursor()
+        self.file, self.file_error = file, ""
+        self.sheet.clear()
+        self.sheet.addItems(file.sheets)
+        self.sheet.setCurrentText(file.sheet)
+        self.range.setText(file.range)
+        width = self._document.table_sheet_width(file.cells, self._state.style)
+        self._kept_sizes[True] = (float(f"{width:.3g}"), file.row_kinds)
+        if self._state.file is not None:
+            self._show_sizes(True)
+        self._changed()
+
+    def _show_sizes(self, of_file: bool) -> None:
+        width, kinds = self._kept_sizes[of_file]
+        self.width_row.field.lineEdit().setText(format_number(width))
+        self._show_kinds(kinds)
+
     def _pick_template(self) -> None:
         """A template chosen starts as it is."""
         self._state = replace(self._state, config=None)
@@ -536,7 +703,11 @@ class InsertTableDialog(QDialog):
         self._changed()
 
     def _given(self) -> list[SizeRow]:
-        """The rows whose number is used: not those left to the window."""
+        """The rows whose number is used: not those left to the window, nor
+        what a file gives."""
+        if self._state.file is not None:
+            one = self.by_window.isChecked()
+            return [] if one else [self.width_row, self.lines]
         if not self.by_window.isChecked():
             return list(self._size_rows())
         return [row for row in self._size_rows() if row.give.isChecked()]
@@ -547,15 +718,18 @@ class InsertTableDialog(QDialog):
             return  # still being made
         old, window = self._state, self.by_window.isChecked()
         from_blocks = self.from_blocks.isChecked()
+        file = self.file if self.from_file.isChecked() else None
+        if (file is None) != (old.file is None):
+            self._kept_sizes[old.file is not None] = (old.column_width, old.row_kinds)
+            self._show_sizes(file is not None)
         for widget in (self.template_label, self.template):
             widget.setVisible(from_blocks)
+        self._show_file_rows(file)
         for group in (self.insertion_box, self.sizes_box, self.kinds_box):
             group.setEnabled(not from_blocks)
         self.look_box.setEnabled(
             self._state.design is not None or self._look["options"] is not None
         )
-        for row in self._size_rows():
-            row.show_as(window, row.give.isChecked())
         first, second, others = (choice.currentData() for choice in self.kinds)
         kinds: RowKinds = (first, second, others)
         look: LookOptions = {
@@ -577,15 +751,24 @@ class InsertTableDialog(QDialog):
             fix_rows=self.rows.give.isChecked(),
             preview=self.show_preview.isChecked(),
             from_blocks=from_blocks,
+            file=file,
             template=self.template.currentData(),
             look=look,
             number=self.number.isChecked(),
             total=self.total.isChecked(),
         )
+        counts = (0, 0, 0, 0)
+        if file is not None:
+            high, across = file.cells.size
+            across, high = across + self.number.isChecked(), high - file.cells.labels(kinds)
+            self._state = replace(self._state, columns=across, data_rows=high)
+            counts = (across, 0, high, 0)
+        for row, count in zip(self._size_rows(), counts, strict=True):
+            row.show_as(window, row.give.isChecked(), file is not None, count)
         if self._state.template.startswith(OWN):
             # It is the user's: it goes with what it holds.
             self._state = replace(self._state, config=self._config())
-        self.error.clear()
+        self.error.setText(self.file_error if self.from_file.isChecked() else "")
         self._draw()
 
     def _draw(self) -> None:
@@ -610,8 +793,12 @@ class InsertTableDialog(QDialog):
             )
         except CadError:
             return  # too many cells: the last table stays
-        self.preview.show_table(sample, kind_name)
-        rows = state.data_rows + LABEL_ROWS + state.total
+        if state.file is None:
+            self.preview.show_table(sample, kind_name)
+        else:
+            # What the file says, as wide as the preview.
+            self.preview.show_blocks((*sample, [], [], []))
+        rows = self._all_rows()
         size = (
             tr("1 column \u00d7 {rows} rows.", rows=rows)
             if state.columns == 1
@@ -648,27 +835,31 @@ class InsertTableDialog(QDialog):
         """What the dialog holds now."""
         return self._state
 
-    def problem(self) -> tuple[str, SizeRow] | None:
+    def problem(self) -> tuple[str, QLineEdit] | None:
         """What stops it from being accepted, and the field it is in."""
         if self._state.from_blocks:
             return None  # it uses none of them
+        if self.from_file.isChecked() and (self.file is None or self.file_error):
+            return self.file_error or tr("Choose a file."), self.range
         for row in self._given():
             if row.value() is None:
-                return row.error(), row
+                return row.error(), row.field.lineEdit()
         shape = self._state.shape()
-        rows = (shape.data_rows or 1) + LABEL_ROWS + self._state.total
+        rows = 1 + LABEL_ROWS + self._state.total if shape.data_rows is None else self._all_rows()
         if (shape.columns or 1) * rows > MOST_CELLS:
-            return tr("A table has at most {most} cells.", most=MOST_CELLS), self.rows
+            return tr(
+                "A table has at most {most} cells.", most=MOST_CELLS
+            ), self.rows.field.lineEdit()
         return None
 
     def accept(self) -> None:
         if (problem := self.problem()) is None:
             super().accept()
             return
-        says, row = problem
+        says, field = problem
         self.error.setText(says)
-        row.field.setFocus()
-        row.field.selectAll()
+        field.setFocus()
+        field.selectAll()
 
 
 def insert_table(

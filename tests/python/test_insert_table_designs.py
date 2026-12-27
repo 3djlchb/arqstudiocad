@@ -146,7 +146,9 @@ def test_the_rows_are_numbered_and_added_up(qtbot: QtBot) -> None:
     assert dialog.note.text().startswith("5 columns \u00d7 6 rows.")
     state = dialog.state()
     assert state.number and state.total
-    assert state.shape().extras == {"look": state.look, "number": "#", "total": "Total"}
+    extras = state.shape().extras
+    assert extras is not None
+    assert (extras["number"], extras["total"], extras["sheet"]) == ("#", "Total", None)
     again = opened(qtbot, state)
     assert again.number.isChecked() and again.total.isChecked()
     dialog.from_blocks.setChecked(True)

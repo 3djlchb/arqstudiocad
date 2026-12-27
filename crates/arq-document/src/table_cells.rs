@@ -172,8 +172,15 @@ pub(crate) fn write_cell(cell: &mut TableCell, text: &str) {
     let text = if formula_of(cell).is_some() {
         WRONG.to_owned()
     } else {
-        clean(text).into_owned()
+        text.to_owned()
     };
+    say(cell, &text);
+}
+
+/// Makes `cell`, with no formula, say `text`, which is none either: whatever
+/// it begins with, it is not read.
+pub(crate) fn say(cell: &mut TableCell, text: &str) {
+    let text = clean(text);
     if text.is_empty()
         && cell
             .contents

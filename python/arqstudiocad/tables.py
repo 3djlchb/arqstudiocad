@@ -1,9 +1,10 @@
 """What a table being placed is, for TABLE and its preview (ADR 0069 D3)."""
 
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Literal, TypedDict
 
-from arqstudiocad.core import CadBlockTable
+from arqstudiocad.core import CadBlockTable, CadTableSheet
 from arqstudiocad.i18n import tr
 from arqstudiocad.table_designs import USUAL, Design, LookOptions
 
@@ -29,6 +30,22 @@ class TableExtras(TypedDict):
     look: LookOptions
     number: str | None
     total: str | None
+    #: The cells of a file it is made with.
+    sheet: CadTableSheet | None
+
+
+@dataclass(frozen=True, slots=True)
+class TableFile:
+    """What a table is made with from ``path`` (D8): the sheet chosen of
+    those it has, none in CSV, and which of its cells, all when empty."""
+
+    path: Path
+    cells: CadTableSheet
+    #: The cell styles that suit its first rows.
+    row_kinds: RowKinds
+    sheets: list[str] = field(default_factory=list)
+    sheet: str = ""
+    range: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,6 +98,10 @@ class TableDialogState:
     from_blocks: bool = False
     template: str = "budget"
     config: CadBlockTable | None = None
+    #: The file it is made from, which gives it its columns and its data rows,
+    #: and where the last one was.
+    file: TableFile | None = None
+    folder: str = ""
     #: The design to give it, made from ``style`` and called so when the
     #: dialog is accepted; None, that style as it is.
     design: Design | None = None
@@ -98,14 +119,16 @@ class TableDialogState:
             "look": self.look,
             "number": tr("#") if self.number else None,
             "total": tr("Total") if self.total else None,
+            "sheet": None if self.file is None else self.file.cells,
         }
 
     def shape(self) -> TableShape:
         """The table it describes."""
+        window = self.window and self.file is None
         return TableShape(
-            None if self.window and not self.fix_columns else self.columns,
+            None if window and not self.fix_columns else self.columns,
             self.column_width,
-            None if self.window and not self.fix_rows else self.data_rows,
+            None if window and not self.fix_rows else self.data_rows,
             self.row_lines,
             style=self.style,
             row_kinds=self.row_kinds,
@@ -122,5 +145,6 @@ __all__ = [
     "RowKinds",
     "TableDialogState",
     "TableExtras",
+    "TableFile",
     "TableShape",
 ]

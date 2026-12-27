@@ -124,6 +124,7 @@ mod table_made;
 mod table_props;
 mod table_scale;
 mod table_serials;
+mod table_sheet;
 mod table_style_map;
 mod table_style_settings;
 mod table_style_verify;
@@ -228,6 +229,7 @@ pub use table_made::{
     RowKind, SampleCell, SampleRow, TableExtras, TableSample, TableSpec, TableWindow,
 };
 pub use table_props::{CellLocks, CellsLook};
+pub use table_sheet::{SheetCell, TableSheet};
 pub use table_style_settings::{CellStyleSettings, StyleBorder, TableStyleSettings};
 pub use table_styles::TableStyleSummary;
 pub use table_totals::{Subtotals, TotalRows};
