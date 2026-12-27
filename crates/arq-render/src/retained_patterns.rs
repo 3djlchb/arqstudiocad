@@ -71,7 +71,12 @@ impl RetainedPatterns {
         // largest.
         let coarse = patterns::lowest_scale(level);
         let fine = patterns::lowest_scale(level + 1);
-        let mut builder = Builder::new(retained.origin, region, camera.size().1, (coarse, fine));
+        let mut builder = Builder::new(
+            retained.origin,
+            region,
+            camera.whole_height(),
+            (coarse, fine),
+        );
         let mut runs = RUNS;
         let tol = Tolerance::default();
         for &index in &retained.hatched {
@@ -104,7 +109,8 @@ impl RetainedPatterns {
                     }
                 }
                 let lineweight = line.map_or(entry.style.lineweight, |l| l.lineweight);
-                let px = stroke_pixels(style.lineweights, lineweight);
+                // As the drawing it goes with was built.
+                let px = stroke_pixels(retained.lineweights(), lineweight);
                 builder.width = (px > 1).then_some(px as f32);
                 builder.rgba = [r, g, b, opacity];
                 // Keys of their own: the drawing's count up from 1.

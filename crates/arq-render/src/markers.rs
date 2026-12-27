@@ -39,7 +39,7 @@ pub(crate) fn figure_lines(mode: i16) -> Vec<Vec<[f64; 2]>> {
 pub(crate) fn half_pixels(marker: &Marker, camera: &Camera) -> f64 {
     match marker.size {
         MarkerSize::Units(size) => size / 2.0 * camera.scale(),
-        MarkerSize::View(part) => part * f64::from(camera.size().1) / 2.0,
+        MarkerSize::View(part) => part * f64::from(camera.whole_height()) / 2.0,
     }
 }
 

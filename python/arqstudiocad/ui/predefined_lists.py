@@ -49,6 +49,7 @@ from arqstudiocad.ui.dimension_style_editor import (
 from arqstudiocad.ui.font_sections import font_families
 from arqstudiocad.ui.insert_table_dialog import kind_name
 from arqstudiocad.ui.layers_panel import LINEWEIGHTS, lineweight_label, quick_color_choices, swatch
+from arqstudiocad.ui.layout_paper import PAPERS
 from arqstudiocad.ui.linetype_manager_dialog import current_text
 from arqstudiocad.ui.linetype_preview import linetype_preview
 from arqstudiocad.ui.list_samples import LINE_SAMPLE, layer_sample, lineweight_sample
@@ -304,6 +305,7 @@ def predefined_lists() -> tuple[ListGroup, ...]:
             one("options.section_font", tr("Font of a section"), COMPUTER, _interface_fonts),
             one("options.crosshair_type", tr("Cursor type"), FIXED, _cursors),
             one("options.lineweight_default", tr("Default lineweight"), FIXED, _widths),
+            one("options.layout_paper", tr("Paper of a layout without one"), FIXED, _papers),
             one("options.right_click", tr("Right click"), FIXED, _right_clicks),
             one("options.during_command", tr("Right click in a command"), FIXED, _in_command),
             one("options.card", tr("Graphics card"), COMPUTER, _cards),
@@ -560,6 +562,7 @@ _themes = _these(lambda: [theme_title(theme) for theme in THEMES])
 _font_modes = _these(lambda: [tr("Automatic, by the monitor"), tr("Chosen by me")])
 _cursors = _these(lambda: [tr("Crosshair"), tr("Arrow"), tr("Small cross")])
 _widths = _these(lambda: [f"{mm:.2f} mm" for mm in LINEWEIGHTS_MM])
+_papers = _these(lambda: list(PAPERS))
 _right_clicks = _these(lambda: [tr("Show the context menu"), tr("Repeat the last command")])
 _in_command = _these(
     lambda: [

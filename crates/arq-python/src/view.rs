@@ -10,9 +10,9 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use arq_render::{
-    Camera, ComplexGlyph, GlyphRotationMode, GpuBackend, GpuRenderer, Grid, GridLook,
-    LineweightDisplay, Overlay, OverlayItem, OverlayLabel, Scene, Style, View, VisualStyle,
-    render_over,
+    Camera, ComplexGlyph, Desk, GlyphRotationMode, GpuBackend, GpuRenderer, Grid, GridLook, Image,
+    LineweightDisplay, Overlay, OverlayItem, OverlayLabel, Scene, SheetFrame, SheetScene, Style,
+    View, VisualStyle, render_over, render_sheet,
 };
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
@@ -24,7 +24,7 @@ use crate::errors::IntoPy;
 use crate::hatching::{CadHatchArea, CadHatchLook};
 use crate::values::{CadBounds2, PyPoint, PyVector};
 use arq_core::KeptView;
-use arq_geometry::Line;
+use arq_geometry::{Bounds2, Line};
 
 type GridColors = (Rgba, Rgba);
 /// Some pixels of the view: left, top, width and height.
@@ -44,8 +44,23 @@ type PyComplexGlyph = (
     Vec<Vec<(f64, f64)>>,
 );
 
+/// What a view draws.
+enum Drawn {
+    /// Model space, as one of its viewports sees it.
+    Model(Box<Scene>),
+    /// A layout's sheet (ADR 0072).
+    Sheet(Box<Sheet>),
+}
+
+struct Sheet {
+    scene: SheetScene,
+    desk: Desk,
+    /// The paper of the layouts that have none.
+    given: arq_core::Page,
+}
+
 struct State {
-    scene: Scene,
+    drawn: Drawn,
     camera: Camera,
     style: Style,
     /// The GPU presenting into a window, when attached.
@@ -57,6 +72,59 @@ struct State {
     shade_on_cpu: bool,
 }
 
+impl State {
+    /// The scene the cursor is over: model space's, or the paper's.
+    fn scene(&self) -> &Scene {
+        match &self.drawn {
+            Drawn::Model(scene) => scene,
+            Drawn::Sheet(sheet) => sheet.scene.paper(),
+        }
+    }
+
+    /// Model space's own scene, to be seen another way; a sheet is seen
+    /// from above and no other way.
+    fn model(&self) -> PyResult<&Scene> {
+        match &self.drawn {
+            Drawn::Model(scene) => Ok(scene),
+            Drawn::Sheet(_) => Err(arq_core::CadError::InvalidOperation(
+                "a layout's sheet has no view of its own".into(),
+            ))
+            .py(),
+        }
+    }
+
+    /// The box around everything drawn, the paper of a sheet too.
+    fn bounds(&self) -> Option<Bounds2> {
+        match &self.drawn {
+            Drawn::Model(scene) => scene.bounds(),
+            Drawn::Sheet(sheet) => sheet.scene.bounds(),
+        }
+    }
+
+    /// Whether something in it is drawn shaded.
+    fn shaded(&self, ratio: f32) -> bool {
+        match &self.drawn {
+            Drawn::Model(scene) => scene.shaded(),
+            Drawn::Sheet(sheet) => sheet.frame(&self.camera, self.style, ratio).shaded(),
+        }
+    }
+
+    /// Everything painted by the CPU, `under` over the background.
+    fn painted(&self, under: &[OverlayItem], ratio: f32) -> Image {
+        match &self.drawn {
+            Drawn::Model(scene) => render_over(scene, &self.camera, self.style, under, ratio),
+            Drawn::Sheet(sheet) => render_sheet(&sheet.frame(&self.camera, self.style, ratio)),
+        }
+    }
+}
+
+impl Sheet {
+    fn frame(&self, camera: &Camera, style: Style, ratio: f32) -> SheetFrame<'_> {
+        self.scene
+            .frame(camera, style, &self.desk, Vec::new(), ratio)
+    }
+}
+
 /// A view of a document: what it draws, where the camera looks, and the
 /// rendered image. Pixel coordinates have their origin at the top-left
 /// corner and grow down; world coordinates grow up.
@@ -65,6 +133,8 @@ pub struct CadView {
     document: Py<CadDocument>,
     /// The tiled viewport it shows (ADR 0052), or `None`: the current one.
     viewport: Option<u64>,
+    /// The layout whose sheet it shows, instead of model space (ADR 0072).
+    layout: Option<u64>,
     state: Mutex<State>,
 }
 
@@ -88,7 +158,7 @@ impl CadView {
     /// logical one, from the drawing's settings read now; none when the
     /// view draws no grid or the drawing is closed.
     fn grid_lines(&self, state: &State, ratio: f32) -> Vec<OverlayItem> {
-        let Some(look) = state.grid else {
+        let Some(look) = state.grid.filter(|_| self.layout.is_none()) else {
             return Vec::new();
         };
         let read = self.document.get().read_core(|cad| {
@@ -107,7 +177,7 @@ impl CadView {
             limits,
             look,
         }
-        .strokes(state.scene.view(), &state.camera, ratio)
+        .strokes(state.scene().view(), &state.camera, ratio)
     }
 }
 
@@ -118,31 +188,43 @@ impl CadView {
         let doc = self.document.get();
         py.detach(|| {
             let mut state = self.state();
-            if state.scene.view() == view {
+            if state.model()?.view() == view {
                 if !always {
                     return Ok(());
                 }
             } else {
-                let turned = doc.read_core(|cad| state.scene.turned(cad.document(), view))?;
-                state.scene = turned;
+                let turned = {
+                    let scene = state.model()?;
+                    doc.read_core(|cad| scene.turned(cad.document(), view))
+                        .py()?
+                };
+                state.drawn = Drawn::Model(Box::new(turned));
             }
-            if let Some(bounds) = state.scene.bounds() {
+            if let Some(bounds) = state.bounds() {
                 state.camera.fit(bounds);
             }
             // What is shown, as AutoCAD would show it on opening.
             let camera = state.camera;
             doc.edit_core(|cad| keep_in(cad, self.viewport, view, camera))
+                .py()
         })
-        .py()
     }
 
     /// Keeps what the camera shows in the drawing, its view, center and
     /// height (ADR 0030 D2): not an edit, saved with its next save.
     fn keep(&self, state: &State) -> PyResult<()> {
-        let (view, camera) = (state.scene.view(), state.camera);
+        let (view, camera) = (state.scene().view(), state.camera);
         self.document
             .get()
-            .edit_core(|cad| keep_in(cad, self.viewport, view, camera))
+            .edit_core(|cad| match self.layout {
+                None => keep_in(cad, self.viewport, view, camera),
+                Some(id) if cad.document().layout(id).is_some() => {
+                    let (center, height) = (camera.center(), camera.shown_height());
+                    let width = f64::from(camera.size().0) / camera.scale();
+                    cad.keep_sheet_view(id, center, width, height)
+                }
+                Some(_) => Ok(()),
+            })
             .py()
     }
 }
@@ -227,21 +309,120 @@ fn show_kept(camera: &mut Camera, scene: &Scene, kept: Option<KeptView>) -> bool
     false
 }
 
+/// Shows on `camera` what the drawing keeps of the sheet's view when it
+/// shows some of the sheet; else all of it. Whether the kept one was shown.
+fn show_kept_sheet(
+    camera: &mut Camera,
+    sheet: &SheetScene,
+    kept: Option<((f64, f64), f64)>,
+) -> bool {
+    if let Some((center, height)) = kept {
+        let mut shown = *camera;
+        shown.show(center, height);
+        let sees = match (sheet.bounds(), shown.visible()) {
+            (Some(drawn), Some(seen)) => drawn.intersects(seen, arq_geometry::Tolerance::default()),
+            _ => true,
+        };
+        if sees {
+            *camera = shown;
+            return true;
+        }
+    }
+    if let Some(bounds) = sheet.bounds() {
+        camera.fit(bounds);
+    }
+    false
+}
+
+/// The paper given to the layouts without one: `(width, height)` and its
+/// margins, left, bottom, right and top, all in millimetres.
+type GivenPaper = ((f64, f64), (f64, f64, f64, f64));
+
+fn given_page(paper: Option<GivenPaper>) -> arq_core::Page {
+    arq_core::Page {
+        size: paper.map(|(size, _)| size),
+        margins: paper.map_or([0.0; 4], |(_, m)| [m.0, m.1, m.2, m.3]),
+        paper: None,
+        unit: 1.0,
+        inches: false,
+        paper_name: String::new(),
+        printer: String::new(),
+        plot_styles: String::new(),
+    }
+}
+
+impl CadView {
+    /// The view of the sheet of `layout`.
+    fn of_sheet(
+        py: Python<'_>,
+        document: Py<CadDocument>,
+        (width, height): (u32, u32),
+        layout: u64,
+        paper: Option<GivenPaper>,
+    ) -> PyResult<Self> {
+        let given = given_page(paper);
+        let doc = document.get();
+        let (scene, kept) = py
+            .detach(|| {
+                doc.read_core(|cad| {
+                    let doc = cad.document();
+                    (
+                        SheetScene::build(doc, layout, &given),
+                        doc.sheet_view(layout),
+                    )
+                })
+            })
+            .py()?;
+        let scene = scene.ok_or_else(|| PyValueError::new_err(format!("no layout {layout}")))?;
+        let mut camera = Camera::new(width, height);
+        show_kept_sheet(&mut camera, &scene, kept);
+        Ok(Self {
+            document,
+            viewport: None,
+            layout: Some(layout),
+            state: Mutex::new(State {
+                drawn: Drawn::Sheet(Box::new(Sheet {
+                    scene,
+                    desk: Desk {
+                        background: [128, 128, 128],
+                        paper: [255, 255, 255],
+                        shown: true,
+                        margins: true,
+                    },
+                    given,
+                })),
+                camera,
+                style: Style::default(),
+                gpu: None,
+                grid: None,
+                shade_on_cpu: false,
+            }),
+        })
+    }
+}
+
 #[pymethods]
 impl CadView {
     /// A `width` × `height` view of `document`, showing all of it from the
     /// view the drawing keeps (ADR 0030 D2): the tiled viewport
-    /// `viewport`'s (ADR 0052), or the current one's. Raises when the
-    /// drawing has no such viewport.
+    /// `viewport`'s (ADR 0052), or the current one's. With `layout`, of the
+    /// sheet of that layout instead (ADR 0072), on `paper`, its size and
+    /// its margins in millimeters, when the drawing gives it none. Raises
+    /// when the drawing has no such viewport or layout.
     #[new]
-    #[pyo3(signature = (document, width, height, viewport = None))]
+    #[pyo3(signature = (document, width, height, viewport = None, layout = None, paper = None))]
     fn new(
         py: Python<'_>,
         document: Py<CadDocument>,
         width: u32,
         height: u32,
         viewport: Option<u64>,
+        layout: Option<u64>,
+        paper: Option<GivenPaper>,
     ) -> PyResult<Self> {
+        if let Some(layout) = layout {
+            return Self::of_sheet(py, document, (width, height), layout, paper);
+        }
         let doc = document.get();
         let kept = doc
             .read_core(|cad| kept_of(cad.document(), viewport))
@@ -262,8 +443,9 @@ impl CadView {
         Ok(Self {
             document,
             viewport,
+            layout: None,
             state: Mutex::new(State {
-                scene,
+                drawn: Drawn::Model(Box::new(scene)),
                 camera,
                 style: Style::default(),
                 gpu: None,
@@ -285,6 +467,67 @@ impl CadView {
         self.viewport
     }
 
+    /// The layout whose sheet it shows (ADR 0072), or `None`: model space.
+    #[getter]
+    fn layout(&self) -> Option<u64> {
+        self.layout
+    }
+
+    /// How a sheet is laid on the screen (ADR 0072 D3): the color around the
+    /// paper, the paper's own, whether the paper's edge and its shadow are
+    /// shown, else all is of its color, and whether the edge of its
+    /// printable area is. Nothing on model space.
+    fn set_desk(&self, background: (u8, u8, u8), paper: (u8, u8, u8), shown: bool, margins: bool) {
+        if let Drawn::Sheet(sheet) = &mut self.state().drawn {
+            sheet.desk = Desk {
+                background: background.into(),
+                paper: paper.into(),
+                shown,
+                margins,
+            };
+        }
+    }
+
+    /// The viewports of the sheet shown, in drawing order: each its id, its
+    /// left, top, right and bottom in pixels, and why it shows nothing of
+    /// the model, ``None`` when it does: ``"off"``, ``"perspective"``, not
+    /// drawn yet, or ``"empty"``. None on model space.
+    #[allow(clippy::type_complexity)]
+    fn sheet_windows(&self) -> Vec<(u64, (f64, f64, f64, f64), Option<&'static str>)> {
+        let state = self.state();
+        let Drawn::Sheet(sheet) = &state.drawn else {
+            return Vec::new();
+        };
+        let windows = sheet.scene.windows().iter();
+        windows
+            .map(|w| {
+                let (min, max) = (w.place.min(), w.place.max());
+                let (left, top) = state.camera.to_screen(min.x(), max.y());
+                let (right, bottom) = state.camera.to_screen(max.x(), min.y());
+                let why = if w.shows() {
+                    None
+                } else if !w.viewport.on {
+                    Some("off")
+                } else if w.viewport.perspective {
+                    Some("perspective")
+                } else {
+                    Some("empty")
+                };
+                (w.viewport.id, (left, top, right, bottom), why)
+            })
+            .collect()
+    }
+
+    /// How many different scenes of the model its viewports show: those
+    /// alike share one.
+    #[getter]
+    fn sheet_scene_count(&self) -> usize {
+        match &self.state().drawn {
+            Drawn::Sheet(sheet) => sheet.scene.scene_count(),
+            Drawn::Model(_) => 0,
+        }
+    }
+
     /// Brings the view up to date after a change; returns whether anything
     /// it shows changed.
     fn update(&self, py: Python<'_>, changes: &CadChangeSet) -> PyResult<bool> {
@@ -292,7 +535,13 @@ impl CadView {
         let doc = self.document.get();
         py.detach(|| {
             let mut state = self.state();
-            doc.read_core(|cad| state.scene.update(cad.document(), &changes))
+            doc.read_core(|cad| match &mut state.drawn {
+                Drawn::Model(scene) => scene.update(cad.document(), &changes),
+                Drawn::Sheet(sheet) => {
+                    let Sheet { scene, given, .. } = &mut **sheet;
+                    scene.update(cad.document(), &changes, given)
+                }
+            })
         })
         .py()
     }
@@ -302,12 +551,25 @@ impl CadView {
         let doc = self.document.get();
         py.detach(|| {
             let mut state = self.state();
-            let view = state.scene.view();
-            let glyphs = state.scene.complex_glyphs();
-            let style = state.scene.visual_style();
-            state.scene =
-                doc.read_core(|cad| Scene::build_in_style(cad.document(), view, style))?;
-            state.scene.set_complex_glyphs(glyphs);
+            let glyphs = state.scene().complex_glyphs();
+            match &mut state.drawn {
+                Drawn::Model(scene) => {
+                    let (view, style) = (scene.view(), scene.visual_style());
+                    **scene =
+                        doc.read_core(|cad| Scene::build_in_style(cad.document(), view, style))?;
+                    scene.set_complex_glyphs(glyphs);
+                }
+                Drawn::Sheet(sheet) => {
+                    let id = sheet.scene.layout();
+                    let built =
+                        doc.read_core(|cad| SheetScene::build(cad.document(), id, &sheet.given))?;
+                    // A layout that is no more stays as it was.
+                    if let Some(built) = built {
+                        sheet.scene = built;
+                        sheet.scene.set_complex_glyphs(&glyphs);
+                    }
+                }
+            }
             Ok::<_, arq_core::CadError>(())
         })
         .py()
@@ -342,7 +604,10 @@ impl CadView {
                 },
             )
             .collect::<PyResult<Vec<_>>>()?;
-        Ok(self.state().scene.set_complex_glyphs(glyphs))
+        Ok(match &mut self.state().drawn {
+            Drawn::Model(scene) => scene.set_complex_glyphs(glyphs),
+            Drawn::Sheet(sheet) => sheet.scene.set_complex_glyphs(&glyphs),
+        })
     }
 
     /// Which way the model is seen (ADR 0030): `"top"` (the plan),
@@ -351,7 +616,7 @@ impl CadView {
     /// direction (ADR 0050 D7).
     #[getter]
     fn view(&self) -> &'static str {
-        self.state().scene.view().name()
+        self.state().scene().view().name()
     }
 
     /// Whether the view is drawn shaded (ADR 0057): faces lit, hiding what
@@ -359,7 +624,7 @@ impl CadView {
     /// included; else in wireframe.
     #[getter]
     fn shaded(&self) -> bool {
-        self.state().scene.shaded()
+        self.state().scene().shaded()
     }
 
     /// Draws the view shaded or in wireframe; the camera stays.
@@ -368,11 +633,14 @@ impl CadView {
         let doc = self.document.get();
         py.detach(|| {
             let mut state = self.state();
-            let styled = doc.read_core(|cad| state.scene.styled(cad.document(), shaded))?;
-            state.scene = styled;
-            Ok::<_, arq_core::CadError>(())
+            let styled = {
+                let scene = state.model()?;
+                doc.read_core(|cad| scene.styled(cad.document(), shaded))
+                    .py()?
+            };
+            state.drawn = Drawn::Model(Box::new(styled));
+            Ok(())
         })
-        .py()
     }
 
     /// The visual style drawn (ADR 0057), by the application's name:
@@ -380,7 +648,7 @@ impl CadView {
     /// `"hidden"`.
     #[getter]
     fn visual_style(&self) -> &'static str {
-        self.state().scene.visual_style().name()
+        self.state().scene().visual_style().name()
     }
 
     /// Draws the view in another visual style, by the application's name
@@ -394,11 +662,14 @@ impl CadView {
         let doc = self.document.get();
         py.detach(|| {
             let mut state = self.state();
-            let styled = doc.read_core(|cad| state.scene.in_style(cad.document(), style))?;
-            state.scene = styled;
-            Ok::<_, arq_core::CadError>(())
+            let styled = {
+                let scene = state.model()?;
+                doc.read_core(|cad| scene.in_style(cad.document(), style))
+                    .py()?
+            };
+            state.drawn = Drawn::Model(Box::new(styled));
+            Ok(())
         })
-        .py()
     }
 
     /// Sees the model from another preset view, showing all of it, and
@@ -416,7 +687,7 @@ impl CadView {
     /// direction, preset or custom (ADR 0050 D7).
     #[getter]
     fn view_direction(&self) -> (f64, f64, f64) {
-        let [x, y, z] = unit3(self.state().scene.view().direction());
+        let [x, y, z] = unit3(self.state().scene().view().direction());
         (x, y, z)
     }
 
@@ -439,11 +710,15 @@ impl CadView {
         let doc = self.document.get();
         py.detach(|| {
             let mut state = self.state();
-            let before = state.scene.view();
+            let before = state.model()?.view();
             if before == view {
                 return Ok(());
             }
-            let turned = doc.read_core(|cad| state.scene.turned(cad.document(), view))?;
+            let turned = {
+                let scene = state.model()?;
+                doc.read_core(|cad| scene.turned(cad.document(), view))
+                    .py()?
+            };
             // The point at the screen's center, on the old view's plane
             // through the origin, stays at the center.
             let (across, up) = state.camera.center();
@@ -452,10 +727,9 @@ impl CadView {
             let (right, top) = view.axes();
             let height = state.camera.shown_height();
             state.camera.show((dot3(at, right), dot3(at, top)), height);
-            state.scene = turned;
-            Ok::<(), arq_core::CadError>(())
+            state.drawn = Drawn::Model(Box::new(turned));
+            Ok(())
         })
-        .py()
     }
 
     /// Keeps the view shown now in the drawing, its direction, center and
@@ -470,7 +744,7 @@ impl CadView {
     /// units it shows high and wide.
     fn frame(&self) -> ((f64, f64, f64), (f64, f64), f64, f64) {
         let state = self.state();
-        let [x, y, z] = unit3(state.scene.view().direction());
+        let [x, y, z] = unit3(state.scene().view().direction());
         let camera = state.camera;
         let width = f64::from(camera.size().0) / camera.scale();
         ((x, y, z), camera.center(), camera.shown_height(), width)
@@ -492,16 +766,20 @@ impl CadView {
         let view = View::of_kept(named.view);
         py.detach(|| {
             let mut state = self.state();
-            if state.scene.view() != view {
-                let turned = doc.read_core(|cad| state.scene.turned(cad.document(), view))?;
-                state.scene = turned;
+            if state.model()?.view() != view {
+                let turned = {
+                    let scene = state.model()?;
+                    doc.read_core(|cad| scene.turned(cad.document(), view))
+                        .py()?
+                };
+                state.drawn = Drawn::Model(Box::new(turned));
             }
             let shown = fitted(&state.camera, height, named.width);
             state.camera.show(center, shown);
             let camera = state.camera;
             doc.edit_core(|cad| keep_in(cad, self.viewport, view, camera))
-        })
-        .py()?;
+                .py()
+        })?;
         Ok(true)
     }
 
@@ -516,7 +794,7 @@ impl CadView {
             .read_core(|cad| cad.document().named_views())
             .py()?;
         let state = self.state();
-        let (view, camera) = (state.scene.view(), state.camera);
+        let (view, camera) = (state.scene().view(), state.camera);
         let near = |a: f64, b: f64, size: f64| (a - b).abs() <= 1e-6 * size;
         Ok(views.into_iter().find_map(|named| {
             let (center, height) = View::frame(named.view)?;
@@ -533,7 +811,7 @@ impl CadView {
     /// :meth:`turn` only projects them.
     #[getter]
     fn keeps_space(&self) -> bool {
-        self.state().scene.keeps_space()
+        self.state().scene().keeps_space()
     }
 
     /// The image: `width * height * 4` bytes, RGBA, premultiplied alpha
@@ -545,7 +823,7 @@ impl CadView {
         let image = py.detach(|| {
             let state = self.state();
             let under = self.grid_lines(&state, ratio);
-            render_over(&state.scene, &state.camera, state.style, &under, ratio)
+            state.painted(&under, ratio)
         });
         PyBytes::new(py, &image.pixels)
     }
@@ -570,7 +848,7 @@ impl CadView {
         };
         let place = {
             let state = self.state();
-            if state.scene.view() != View::Top {
+            if state.scene().view() != View::Top {
                 return Ok(None);
             }
             let (min, max) = (bounds.min(), bounds.max());
@@ -601,7 +879,7 @@ impl CadView {
         let image = py.detach(|| {
             let state = self.state();
             let camera = state.camera.part(left, top, width, height);
-            arq_render::render_hatch(items, &state.scene, &camera, state.style)
+            arq_render::render_hatch(items, state.scene(), &camera, state.style)
         });
         Ok(Some((place, PyBytes::new(py, &image.pixels))))
     }
@@ -720,7 +998,7 @@ impl CadView {
             // Also where the card cannot shade (the GT 730, ADR 0064 D1).
             let asked = state.shade_on_cpu;
             let on_cpu =
-                state.scene.shaded() && state.gpu.as_ref().is_some_and(|g| g.shades_on_cpu(asked));
+                state.shaded(ratio) && state.gpu.as_ref().is_some_and(|g| g.shades_on_cpu(asked));
             // The CPU paints again only what changed: else the GPU draws
             // the picture it has.
             let painted = (on_cpu
@@ -731,7 +1009,7 @@ impl CadView {
                         .is_some_and(|g| g.holds_image(state.camera.size()))))
             .then(|| {
                 let under = self.grid_lines(&state, ratio);
-                render_over(&state.scene, &state.camera, state.style, &under, ratio)
+                state.painted(&under, ratio)
             });
             let under = if on_cpu {
                 Overlay::default()
@@ -743,7 +1021,7 @@ impl CadView {
                 }
             };
             let State {
-                scene,
+                drawn,
                 camera,
                 style,
                 gpu,
@@ -755,7 +1033,14 @@ impl CadView {
             let result = if on_cpu {
                 renderer.present_image(painted.as_ref(), camera, &overlay)
             } else {
-                renderer.present_over(scene, camera, *style, &under, &overlay)
+                match drawn {
+                    Drawn::Model(scene) => {
+                        renderer.present_over(scene, camera, *style, &under, &overlay)
+                    }
+                    Drawn::Sheet(sheet) => {
+                        renderer.present_sheet(&sheet.frame(camera, *style, ratio), &overlay)
+                    }
+                }
             };
             if result.is_err() {
                 *gpu = None;
@@ -774,7 +1059,7 @@ impl CadView {
     /// What it shows is kept in the drawing (ADR 0030 D2).
     fn zoom_extents(&self) -> PyResult<bool> {
         let mut state = self.state();
-        let Some(bounds) = state.scene.bounds() else {
+        let Some(bounds) = state.bounds() else {
             return Ok(false);
         };
         state.camera.fit(bounds);
@@ -788,14 +1073,23 @@ impl CadView {
     /// for opening, and for a window still finding its size. Returns
     /// whether the kept view was shown.
     fn zoom_kept(&self) -> PyResult<bool> {
-        let kept = self
+        let (kept, sheet) = self
             .document
             .get()
-            .read_core(|cad| kept_of(cad.document(), self.viewport))
+            .read_core(|cad| {
+                let doc = cad.document();
+                (
+                    kept_of(doc, self.viewport),
+                    self.layout.and_then(|id| doc.sheet_view(id)),
+                )
+            })
             .py()?;
         let mut state = self.state();
-        let State { scene, camera, .. } = &mut *state;
-        Ok(show_kept(camera, scene, kept))
+        let State { drawn, camera, .. } = &mut *state;
+        Ok(match drawn {
+            Drawn::Model(scene) => show_kept(camera, scene, kept),
+            Drawn::Sheet(own) => show_kept_sheet(camera, &own.scene, sheet),
+        })
     }
 
     /// Zooms by `factor` (above 1 closer) about the pixel `(x, y)`, which
@@ -832,7 +1126,7 @@ impl CadView {
     #[getter]
     fn world_axes(&self) -> ProjectedAxes {
         let state = self.state();
-        let (right, up) = state.scene.view().axes();
+        let (right, up) = state.scene().view().axes();
         (
             state.camera.to_screen(0.0, 0.0),
             std::array::from_fn(|i| (right[i], -up[i])),
@@ -890,7 +1184,7 @@ impl CadView {
         let state = self.state();
         let (u, v) = state.camera.to_world(x, y);
         let radius = aperture / state.camera.scale();
-        let view = state.scene.view();
+        let view = state.scene().view();
         let (right, up) = view.axes();
         let origin = arq_geometry::Point3::new(
             u * right[0] + v * up[0],
@@ -987,7 +1281,7 @@ impl CadView {
         if whole.into_iter().any(wanted) {
             let at = arq_geometry::Point2::new(u, v)
                 .map_err(|e| PyValueError::new_err(e.to_string()))?;
-            if let Some(id) = state.scene.pick_candidates(&ids, at, radius) {
+            if let Some(id) = state.scene().pick_candidates(&ids, at, radius) {
                 let found = doc
                     .read_core(|cad| {
                         let document = cad.document();
@@ -1030,7 +1324,7 @@ impl CadView {
         let state = self.state();
         let (u, v) = state.camera.to_world(x, y);
         let at = arq_geometry::Point2::new(u, v).ok()?;
-        state.scene.pick(at, aperture / state.camera.scale())
+        state.scene().pick(at, aperture / state.camera.scale())
     }
 
     /// What a window from pixel `(x0, y0)` to `(x1, y1)` selects, or with
@@ -1043,7 +1337,7 @@ impl CadView {
         };
         match (corner(x0, y0), corner(x1, y1)) {
             (Some(a), Some(b)) => state
-                .scene
+                .scene()
                 .select_window(arq_geometry::Bounds2::new(a, b), crossing),
             _ => Vec::new(),
         }
@@ -1055,14 +1349,14 @@ impl CadView {
     fn plane_point(&self, x: f64, y: f64) -> Option<(f64, f64)> {
         let state = self.state();
         let (u, v) = state.camera.to_world(x, y);
-        state.scene.view().plane_point(u, v)
+        state.scene().view().plane_point(u, v)
     }
 
     /// A point of the XY plane (z = 0) to pixels, in any view; in plan, as
     /// `to_screen`.
     fn plane_to_screen(&self, x: f64, y: f64) -> (f64, f64) {
         let state = self.state();
-        let view = state.scene.view();
+        let view = state.scene().view();
         let (right, up) = view.axes();
         let (u, v) = (x * right[0] + y * right[1], x * up[0] + y * up[1]);
         state.camera.to_screen(u, v)
@@ -1076,7 +1370,7 @@ impl CadView {
     fn path_outline(&self, vertices: Vec<(PyPoint, f64)>, closed: bool) -> Vec<(f64, f64)> {
         let state = self.state();
         let path: Vec<_> = vertices.into_iter().map(|(p, b)| (p.0, b)).collect();
-        arq_render::path_outline(&state.camera, state.scene.view(), &path, closed)
+        arq_render::path_outline(&state.camera, state.scene().view(), &path, closed)
     }
 
     /// The outlines of these entities in pixels, as polylines, for an
@@ -1085,7 +1379,7 @@ impl CadView {
     /// drawn yet as their boxes. Hidden or unknown entities give nothing.
     fn outlines(&self, entity_ids: Vec<u64>) -> Vec<Vec<(f64, f64)>> {
         let state = self.state();
-        arq_render::outline(&state.scene, &state.camera, &entity_ids)
+        arq_render::outline(state.scene(), &state.camera, &entity_ids)
     }
 
     /// Bounded read-only ARRAYRECT outlines, shown/total copied cells.
@@ -1099,7 +1393,7 @@ impl CadView {
         column_spacing: f64,
         angle: f64,
     ) -> PyResult<(Vec<Vec<(f64, f64)>>, usize, usize)> {
-        if self.state().scene.view() != View::Top {
+        if self.state().scene().view() != View::Top {
             return Err(arq_core::CadError::InvalidOperation(
                 "ARRAYRECT preview requires the Top view".into(),
             ))
@@ -1120,9 +1414,10 @@ impl CadView {
             })?
             .py()?;
         let state = self.state();
-        let result = arq_render::rectangular_array_outline(&state.scene, &state.camera, &ids, grid)
-            .map_err(arq_core::CadError::from)
-            .py()?;
+        let result =
+            arq_render::rectangular_array_outline(state.scene(), &state.camera, &ids, grid)
+                .map_err(arq_core::CadError::from)
+                .py()?;
         Ok((result.paths, result.shown_cells, result.total_cells))
     }
 
@@ -1134,7 +1429,7 @@ impl CadView {
         crossing: Vec<(u64, CadBounds2)>,
         polygons: Vec<(u64, Vec<PyPoint>)>,
     ) -> PyResult<Vec<Vec<(f64, f64)>>> {
-        if self.state().scene.view() != View::Top {
+        if self.state().scene().view() != View::Top {
             return Err(arq_core::CadError::InvalidOperation(
                 "STRETCH preview requires the Top view".into(),
             ))
@@ -1375,13 +1670,13 @@ impl CadView {
     /// The box around everything drawn; `None` when nothing is.
     #[getter]
     fn bounds(&self) -> Option<CadBounds2> {
-        self.state().scene.bounds().map(CadBounds2)
+        self.state().bounds().map(CadBounds2)
     }
 
     /// How many shapes the view draws.
     #[getter]
     fn shape_count(&self) -> usize {
-        self.state().scene.shape_count()
+        self.state().scene().shape_count()
     }
 
     /// Background color, `(r, g, b)`.
@@ -1448,6 +1743,7 @@ impl CadView {
                     default_mm,
                     scale,
                     pixel_ratio,
+                    paper: false,
                 })
             }
         };
@@ -1471,7 +1767,7 @@ impl CadView {
     fn __repr__(&self) -> String {
         let state = self.state();
         let (w, h) = state.camera.size();
-        format!("CadView({w}x{h}, {} shapes)", state.scene.shape_count())
+        format!("CadView({w}x{h}, {} shapes)", state.scene().shape_count())
     }
 }
 

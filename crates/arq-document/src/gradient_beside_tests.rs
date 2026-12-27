@@ -9,6 +9,7 @@ use crate::entity::EntityId;
 use crate::format::FileFormat;
 use crate::hatch_areas::tests::{drawing, p, search, square};
 use crate::hatch_made::{HatchFill, HatchLook};
+use crate::layouts::Space;
 use crate::translate::handle;
 
 const FIGURES: [(GradientFigure, bool); 9] = [
@@ -96,6 +97,16 @@ fn every_gradient_comes_back_from_an_old_dwg() {
         let again = Document::from_engine(elsewhere(&read));
         assert_eq!(looks(&again, &ids), before, "{version:?}, again");
     }
+}
+
+#[test]
+fn they_come_back_with_a_layout_in_front() {
+    let (mut doc, ids) = gradients_in(DxfVersion::AC1015);
+    let sheet = doc.sample_sheet("A-01", (420.0, 297.0));
+    doc.bring_to_front(Space::Layout(sheet)).unwrap();
+    let read = Document::from_engine(elsewhere(&doc));
+    assert_eq!(read.space_in_front(), Space::Layout(sheet));
+    assert_eq!(looks(&read, &ids), looks(&doc, &ids));
 }
 
 #[test]

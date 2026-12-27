@@ -31,6 +31,9 @@ const REGION_VIEWS: f64 = 4.0;
 const BAND: f64 = 2.0;
 /// `along` of a solid segment: not dashed.
 pub(crate) const SOLID: f32 = -1.0;
+/// `along` of a wide stroke, solid too: its offsets are drawn wider or
+/// thinner as the paper of a sheet is zoomed.
+pub(crate) const WIDE: f32 = -2.0;
 /// Runs are counted up to this, then from 1 again: every key below 2^24,
 /// exact as a depth (ADR 0048 D3).
 pub(crate) const RUNS: u32 = (1 << 24) - 1;
@@ -60,10 +63,13 @@ pub(crate) struct Vertex {
 struct Key {
     revision: u64,
     background: [u8; 3],
-    /// How lineweights were shown, or not (ADR 0047).
+    /// How lineweights were shown, or not (ADR 0047). On the paper of a
+    /// sheet they serve other scales too: see [`Retained::widths`].
     lineweights: Option<crate::LineweightDisplay>,
     /// Whether transparency was shown (ADR 0048).
     transparency: bool,
+    /// How much longer the linetypes were drawn (PSLTSCALE).
+    linetypes: f64,
     /// The scale arcs were flattened for.
     scale: f64,
     region: Bounds2,
@@ -113,6 +119,9 @@ pub(crate) struct Retained {
     /// rule), which the CPU draws; the joints between an arc's chords need
     /// none, the next chord draws them.
     pub(crate) ends: Vec<Vertex>,
+    /// On the paper of a sheet, the lineweights drawn, each once: another
+    /// scale is served while the same ones are wider than a pixel.
+    weights: Vec<arq_core::Lineweight>,
     /// Whether some color is translucent: then each vertex has its key, and
     /// the GPU blends and keeps the keys in its depth (ADR 0048 D3).
     pub(crate) translucent: bool,
@@ -130,6 +139,7 @@ impl Retained {
             background: style.background,
             lineweights: style.lineweights,
             transparency: style.transparency,
+            linetypes: style.linetypes,
             scale: camera.scale(),
             region,
             height: None,
@@ -138,10 +148,12 @@ impl Retained {
         let mut builder = Builder::new(
             (center.x(), center.y()),
             region,
-            camera.size().1,
+            camera.whole_height(),
             (camera.scale() / BAND, camera.scale() * BAND),
         );
         let mut hatched = Vec::new();
+        let on_paper = style.lineweights.is_some_and(|d| d.paper);
+        let mut weights = Vec::new();
         let mut runs = 0;
         let tol = Tolerance::default();
         for (index, entry) in scene.entries().iter().enumerate() {
@@ -154,7 +166,7 @@ impl Retained {
                 entry.items.len() == 1 || entry.bounds().is_some_and(|b| contains(region, b));
             builder.set_linetype(
                 &entry.style.pattern,
-                entry.style.scale,
+                entry.style.scale * style.linetypes,
                 &entry.style.complex_glyphs,
                 camera.scale(),
             );
@@ -166,6 +178,14 @@ impl Retained {
             for item in &entry.items {
                 if !(whole || shape_bounds(&item.shape).intersects(region, tol)) {
                     continue;
+                }
+                let lineweight = item
+                    .linetype
+                    .as_deref()
+                    .map_or(entry.style.lineweight, |l| l.lineweight);
+                if on_paper && weights.last() != Some(&lineweight) && !weights.contains(&lineweight)
+                {
+                    weights.push(lineweight);
                 }
                 match item.shape {
                     Shape::Edge(_) => continue,
@@ -180,13 +200,14 @@ impl Retained {
                 if item.linetype.as_deref() != current {
                     current = item.linetype.as_deref();
                     match current {
-                        Some(style) => {
-                            let (pattern, scale, glyphs) = scene.item_linetype(style);
+                        Some(own) => {
+                            let (pattern, scale, glyphs) = scene.item_linetype(own);
+                            let scale = scale * style.linetypes;
                             builder.set_linetype(pattern, scale, &glyphs, camera.scale());
                         }
                         None => builder.set_linetype(
                             &entry.style.pattern,
-                            entry.style.scale,
+                            entry.style.scale * style.linetypes,
                             &entry.style.complex_glyphs,
                             camera.scale(),
                         ),
@@ -194,10 +215,6 @@ impl Retained {
                 }
                 // As the CPU: a placeholder's dashes and a point's cross
                 // stay one pixel wide (ADR 0047 D4).
-                let lineweight = item
-                    .linetype
-                    .as_deref()
-                    .map_or(entry.style.lineweight, |l| l.lineweight);
                 let px = match item.shape {
                     Shape::Placeholder(_) | Shape::Point(_) | Shape::Marker(_) => 1,
                     _ => stroke_pixels(style.lineweights, lineweight),
@@ -248,6 +265,7 @@ impl Retained {
             vertices: builder.strokes.lines,
             dots: builder.strokes.dots,
             ends: builder.strokes.ends,
+            weights,
             translucent,
         })
     }
@@ -258,14 +276,43 @@ impl Retained {
         let scale = camera.scale();
         key.revision == scene.revision()
             && key.background == style.background
-            && key.lineweights == style.lineweights
+            && self.serves_widths(style)
             && key.transparency == style.transparency
+            && key.linetypes == style.linetypes
             && scale <= key.scale * BAND
             && scale >= key.scale / BAND
             && camera
                 .visible()
                 .is_some_and(|view| contains(key.region, view))
-            && key.height.is_none_or(|h| h == camera.size().1)
+            && key.height.is_none_or(|h| h == camera.whole_height())
+    }
+
+    /// Whether the lineweights are drawn as `style` shows them: as they
+    /// were built, or, on the paper of a sheet, wider or thinner alike.
+    fn serves_widths(&self, style: Style) -> bool {
+        match (self.key.lineweights, style.lineweights) {
+            (Some(built), Some(shown)) if built.paper && shown.paper => {
+                built.default_mm == shown.default_mm
+                    && self
+                        .weights
+                        .iter()
+                        .all(|&w| (built.pixels(w) > 1) == (shown.pixels(w) > 1))
+            }
+            (built, shown) => built == shown,
+        }
+    }
+
+    /// How much wider than they were built the wide strokes are drawn.
+    pub(crate) fn widths(&self, style: Style) -> f32 {
+        match (self.key.lineweights, style.lineweights) {
+            (Some(built), Some(shown)) if shown.paper => (shown.scale / built.scale) as f32,
+            _ => 1.0,
+        }
+    }
+
+    /// How the lineweights were shown when it was built.
+    pub(crate) fn lineweights(&self) -> Option<crate::LineweightDisplay> {
+        self.key.lineweights
     }
 
     /// The camera's center relative to the region's center.
@@ -740,10 +787,10 @@ impl Builder {
         };
         let out = |o: [f32; 2], sign: f32| [o[0] + sign * reach * ux, o[1] + sign * reach * uy];
         let corners = [
-            self.vertex(a, out(s0, -1.0), SOLID),
-            self.vertex(a, out(s1, -1.0), SOLID),
-            self.vertex(b, out(e0, 1.0), SOLID),
-            self.vertex(b, out(e1, 1.0), SOLID),
+            self.vertex(a, out(s0, -1.0), WIDE),
+            self.vertex(a, out(s1, -1.0), WIDE),
+            self.vertex(b, out(e0, 1.0), WIDE),
+            self.vertex(b, out(e1, 1.0), WIDE),
         ];
         for i in [0, 1, 2, 0, 2, 3] {
             self.wide.push(corners[i]);

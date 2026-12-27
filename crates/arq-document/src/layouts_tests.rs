@@ -259,6 +259,148 @@ fn the_tab_in_front_is_the_one_saved() {
     });
 }
 
+/// The kinds of what is drawn in `space`.
+fn kinds(doc: &Document, space: Space) -> Vec<String> {
+    doc.entities_in(space)
+        .map(|e| {
+            let id = e.common().handle.value();
+            doc.entity(id).expect("an entity").kind().to_owned()
+        })
+        .collect()
+}
+
+#[test]
+fn another_tab_brought_to_the_front_is_saved_so() {
+    let (mut doc, id, _) = sheet();
+    let first = doc.layouts()[0].id;
+    let other = doc.sample_sheet("A-02", (420.0, 297.0));
+    doc.sample_line_on(other, (0.0, 0.0), (1.0, 1.0));
+    doc.sample_circle_on(first, (5.0, 5.0), 2.0);
+    let drawn = |doc: &Document| [first, id, other].map(|l| kinds(doc, Space::Layout(l)));
+    let wanted = drawn(&doc);
+    assert!(wanted.iter().all(|kinds| !kinds.is_empty()));
+    let names = |doc: &Document| -> Vec<_> { doc.layouts().into_iter().map(|l| l.name).collect() };
+    assert_eq!(doc.space_in_front(), Space::Model);
+    for front in [id, other, first] {
+        doc.bring_to_front(Space::Layout(front)).unwrap();
+        and_saved(&doc, |saved, from| {
+            assert_eq!(saved.space_in_front(), Space::Layout(front), "{from}");
+            // Each sheet keeps what is on it, but for the viewport a file
+            // adds to one never seen: its own.
+            for (got, wanted) in drawn(saved).iter().zip(&wanted) {
+                let ends = got.ends_with(wanted);
+                assert!(ends, "{from}, {front}: {got:?}, not {wanted:?}");
+            }
+            assert_eq!(names(saved), names(&doc), "{from}: the tabs' order");
+        });
+    }
+    doc.bring_to_front(Space::Model).unwrap();
+    and_saved(&doc, |doc, from| {
+        assert_eq!(doc.space_in_front(), Space::Model, "{from}");
+    });
+    assert!(doc.bring_to_front(Space::Layout(999_999)).is_err());
+    assert_eq!(doc.space_in_front(), Space::Model, "as it was");
+}
+
+#[test]
+fn how_a_sheet_is_seen_is_kept_with_it() {
+    let (mut doc, id, _) = sheet();
+    // Its own viewport, which a file always has for a sheet once seen.
+    let own = Viewport::new();
+    let mut fresh = Document::new();
+    let layout = fresh.layouts()[0].id;
+    fresh
+        .cad_mut()
+        .add_entity_to_layout(EntityType::Viewport(Box::new(own)), "Layout1")
+        .unwrap();
+    assert_eq!(fresh.sheet_view(layout), None, "never seen");
+    doc.keep_sheet_view(id, (400.0, 300.0), 1000.0, 700.0)
+        .unwrap();
+    and_saved(&doc, |doc, from| {
+        let ((x, y), height) = doc.sheet_view(id).expect("kept");
+        assert!(
+            near(x, 400.0) && near(y, 300.0) && near(height, 700.0),
+            "{from}"
+        );
+        assert_eq!(
+            doc.layout_viewports(id).unwrap().len(),
+            2,
+            "{from}: no more"
+        );
+    });
+    let kept = doc.sheet_view(id);
+    for (width, height) in [(0.0, 1.0), (1.0, f64::NAN)] {
+        assert!(doc.keep_sheet_view(id, (0.0, 0.0), width, height).is_err());
+    }
+    assert!(doc.keep_sheet_view(0, (0.0, 0.0), 1.0, 1.0).is_err());
+    assert_eq!(doc.sheet_view(id), kept);
+}
+
+#[test]
+fn each_space_has_its_own_objects() {
+    let (mut doc, id, _) = sheet();
+    let p = |x, y| Point2::new(x, y).unwrap();
+    let line = doc
+        .add_polyline(&[(p(0.0, 0.0), 0.0), (p(1.0, 0.0), 0.0)], false)
+        .unwrap();
+    let on_paper = doc.sample_circle_on(id, (10.0, 10.0), 3.0);
+    let ids = [on_paper, line, 999_999];
+    assert_eq!(doc.among_space(&ids, Space::Model), [line]);
+    assert_eq!(doc.among_space(&ids, Space::Layout(id)), [on_paper]);
+    assert!(doc.among_space(&ids, Space::Layout(999_999)).is_empty());
+    assert_eq!(kinds(&doc, Space::Model), ["LWPOLYLINE"]);
+    assert_eq!(kinds(&doc, Space::Layout(999_999)), [""; 0]);
+}
+
+#[test]
+fn a_viewports_edge_is_drawn_unless_it_is_clipped() {
+    let (doc, id, _) = sheet();
+    let sight = doc.sheet_sight(id).unwrap();
+    let drawn = doc.drawing_all_with_styles(&sight);
+    let edges = |id: EntityId| {
+        drawn
+            .iter()
+            .find(|(own, _)| own.id == id)
+            .map_or(0, |(_, items)| items.len())
+    };
+    let found = doc.layout_viewports(id).unwrap();
+    assert_eq!(edges(found[0].id), 0, "its circle is its edge");
+    assert_eq!(edges(found[1].id), 4, "its four sides");
+    let own = doc.sheet(id).unwrap().1.entity_handles[1].value();
+    assert_ne!(own, found[0].id);
+    let all: usize = drawn.iter().map(|(_, items)| items.len()).sum();
+    assert_eq!(all, 1 + 4, "nothing for the sheet's own");
+}
+
+#[test]
+fn a_viewports_shape_is_its_boundarys() {
+    let (doc, id, _) = sheet();
+    let found = doc.layout_viewports(id).unwrap();
+    let shape = doc.viewport_shape(found[0].id).expect("the circle");
+    let at = |x, y| Point2::new(x, y).unwrap();
+    assert!(shape.contains(at(160.0, 125.0)) && shape.contains(at(250.0, 125.0)));
+    assert!(!shape.contains(at(240.0, 205.0)), "a corner of its box");
+    assert!(near(shape.bounds().width(), 200.0));
+    assert_eq!(doc.viewport_shape(found[1].id), None, "a rectangle");
+    assert_eq!(doc.viewport_shape(id), None, "no viewport");
+}
+
+#[test]
+fn paper_linetypes_are_told_by_each_layout() {
+    let (mut doc, id, _) = sheet();
+    doc.cad_mut().header.paper_space_linetype_scaling = false;
+    doc.sample_paper_linetypes(id, false);
+    assert!(!doc.paper_linetypes(id));
+    doc.sample_paper_linetypes(id, true);
+    let first = doc.layouts()[0].id;
+    doc.sample_paper_linetypes(first, false);
+    and_saved(&doc, |doc, from| {
+        assert!(doc.paper_linetypes(id), "{from}");
+        assert!(!doc.paper_linetypes(first), "{from}");
+    });
+    assert!(!doc.paper_linetypes(999_999));
+}
+
 #[test]
 fn model_and_what_is_not_a_layout_are_refused() {
     let (doc, _, _) = sheet();

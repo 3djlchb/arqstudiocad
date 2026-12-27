@@ -92,7 +92,11 @@ fn read_kept(vport: &VPort) -> KeptView {
     }
 }
 
-fn check_view(direction: [f64; 3], center: (f64, f64), height: f64) -> DocumentResult<()> {
+pub(crate) fn check_view(
+    direction: [f64; 3],
+    center: (f64, f64),
+    height: f64,
+) -> DocumentResult<()> {
     let [x, y, z] = direction;
     Vector3::new(x, y, z)?.normalized()?;
     if !(center.0.is_finite() && center.1.is_finite()) {

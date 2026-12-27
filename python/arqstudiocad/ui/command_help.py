@@ -495,6 +495,7 @@ def help_texts() -> dict[str, str]:
         "hatch:match": tr("Takes the look of another hatch: click it in the drawing."),
         "control:hatch_gap": tr("Closes gaps in the boundary up to this size."),
         "hatch:close": tr("Makes the hatch, or ends changing it. Esc gives up one being made."),
+        "layout:list": tr("Lists Model and every layout, for when their tabs do not fit."),
         "table:drop_text": tr("Leaves the cell as it was (Esc)."),
         "table:accept_text": tr("Writes the text in the cell (Enter)."),
         "menu:customize_quick_access": tr(

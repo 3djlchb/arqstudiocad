@@ -50,6 +50,10 @@ pub struct Document {
     producer_name: Option<String>,
     /// How its tables' formulas say what is true, and what time it is.
     calculation: crate::Calculation,
+    /// The space whose tab is in front, once one was chosen (ADR 0072 D1):
+    /// no edit, so kept apart from the engine's data, which undo brings
+    /// back, and written into the file when it is saved.
+    pub(crate) front: Option<crate::Space>,
 }
 
 impl Document {
@@ -101,6 +105,7 @@ impl Document {
             block_tables: std::collections::BTreeSet::new(),
             block_formulas: std::collections::BTreeSet::new(),
             calculation: crate::Calculation::default(),
+            front: None,
         };
         doc.producer = crate::Producer::of(doc.cad.app_info.as_ref());
         doc.producer_name = doc
@@ -210,7 +215,10 @@ impl Document {
     /// DXF form are left out by the engine (0.6.7); the safe save finds
     /// them missing and asks before losing them (ADR 0017 D5.3).
     pub fn to_dxf_bytes(&self) -> DocumentResult<Vec<u8>> {
-        Ok(DxfWriter::new(&self.cad).write_to_vec()?)
+        match self.with_front() {
+            Some(cad) => Ok(DxfWriter::new(&cad).write_to_vec()?),
+            None => Ok(DxfWriter::new(&self.cad).write_to_vec()?),
+        }
     }
 
     /// The drawing as DWG bytes, in its own version.
@@ -238,12 +246,13 @@ impl Document {
         let writer = crate::producer::writer();
         // Named ours when made or read: written as it is, no copy.
         let named = writer.is_none() || self.cad.app_info == writer;
+        let front = self.with_front();
         let gradients = self.gradients_saved_solid() > 0;
-        if !old && named && thumbnail.is_none() && !gradients {
+        if !old && named && thumbnail.is_none() && front.is_none() && !gradients {
             return Ok(DwgWriter::write_to_vec(&self.cad)?);
         }
         // A cheap copy: entities are shared `Arc`s (see `snapshot`).
-        let mut saved = CadDocument::clone(&self.cad);
+        let mut saved = front.unwrap_or_else(|| CadDocument::clone(&self.cad));
         if old {
             saved.version = DxfVersion::AC1032;
         }
@@ -391,6 +400,7 @@ impl Document {
             associativity: self.associativity.clone(),
             block_tables: self.block_tables.clone(),
             block_formulas: self.block_formulas.clone(),
+            front: self.front,
         }
     }
 
