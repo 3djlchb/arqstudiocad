@@ -10,9 +10,9 @@ Master plan §11, §12, §14, §16; decisions in
 
 - **Own code:** GPL-3.0-or-later (`LICENSE`).
 - **Documentation:** CC BY-SA 4.0 (`docs/LICENSE`).
-- **Drawing content we ship** (the sample template and its blocks,
-  `resources/templates/`): CC0 1.0, public domain, so anyone may use it in
-  any drawing (ADR 0025 D7). Other applications' templates, such as
+- **Drawing content we ship** (the sample template and its blocks, the
+  sheets with title blocks, `resources/templates/`): CC0 1.0, public domain,
+  so anyone may use it in any drawing (ADR 0025 D7). Other applications' templates, such as
   AutoCAD's, are never copied or shipped.
 - **Our hatch patterns** (`resources/patterns/patterns.pat`):
   GPL-3.0-or-later, as the code (maintainer, 2026-12-25). John Hyslop's,

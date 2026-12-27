@@ -1,7 +1,8 @@
 """Making and changing layouts by command (ADR 0072 D6; delivery 5): LAYOUT,
 LAYOUTNEW and PAGESETUP."""
 
-from collections.abc import Mapping
+from collections import Counter
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,7 @@ from test_commands import FakeUi, FakeView, Harness, harness
 from arqstudiocad.core import CadApplication, CadDocument, CadLayout
 from arqstudiocad.events import ViewportsChanged
 from arqstudiocad.layout_making import (
+    ChosenLayouts,
     GivenPaper,
     Picture,
     device_text,
@@ -242,7 +244,9 @@ def template(folder: Path) -> Path:
 def test_layouts_come_from_a_template_chosen_by_their_picture(tmp_path: Path) -> None:
     seen: list[Mapping[int, Picture]] = []
 
-    def both(source: CadDocument, pictures: Mapping[int, Picture]) -> list[int]:
+    def both(source: CadDocument, pictures: Mapping[int, Picture]) -> ChosenLayouts:
+        if "A" not in names(source):
+            return "another"
         seen.append(pictures)
         return [each.id for each in source.layouts]
 
@@ -268,13 +272,14 @@ def test_layouts_come_from_a_template_chosen_by_their_picture(tmp_path: Path) ->
 
 
 def test_another_drawing_may_be_chosen_and_all_of_it_cancelled(tmp_path: Path) -> None:
-    answers: list[list[int] | None] = [[], None]
+    answers: list[ChosenLayouts | None] = ["another", "another", None]
     ui = FakeUi(layout_template=template(tmp_path), layouts_answer=lambda *_: answers.pop(0))
     h, document = model(ui)
     h.run("LAYOUT", "T")
-    assert ui.asked == ["layout template", "layouts", "layout template", "layouts"]
+    assert ui.asked == ["layouts", "layout template", "layouts", "layout template", "layouts"]
     assert names(document) == ["Layout1"] and h.runner.active is None
     ui.layout_template = None
+    answers.append("another")
     h.run("LAYOUT", "T")
     assert ui.asked[-1] == "layout template" and names(document) == ["Layout1"]
 
@@ -285,6 +290,94 @@ def test_a_template_by_name_on_the_command_line(tmp_path: Path) -> None:
     assert names(document) == ["Layout1", "B"]
     h.run("LAYOUT", "T", str(tmp_path / "none.dwg"))
     assert h.runner.active is None and "none.dwg" in h.messages()[-1]
+
+
+# Our sheets (D7)
+
+
+def sheets(kept: list[str], *chosen: str) -> Callable[..., ChosenLayouts]:
+    """Answers with the layouts called so, and keeps the names offered."""
+
+    def answer(source: CadDocument, _: object) -> ChosenLayouts:
+        kept[:] = names(source)
+        return [each.id for each in source.layouts if each.name in chosen]
+
+    return answer
+
+
+def test_our_sheets_are_offered_first_and_show_the_model() -> None:
+    offered: list[str] = []
+    ui = FakeUi(layouts_answer=sheets(offered, "A3 with title block"))
+    h, document = model(ui)
+    steps = len(document.undo_history)
+    h.run("LAYOUT", "T")
+    assert ui.asked == ["layouts"], "no drawing is asked for"
+    assert offered[0] == "A4 with title block" and len(offered) == 7
+    assert names(document) == ["Layout1", "A3 with title block"]
+    assert len(document.undo_history) == steps + 1
+    (viewport,) = document.layout_viewports(front(document).id)
+    usual = [reduction for _, reduction in document.usual_scales()]
+    assert viewport.reduction is not None and viewport.locked
+    assert min(abs(viewport.reduction / each - 1) for each in usual) < 1e-9
+    bounds = document.model_bounds
+    assert bounds is not None
+    middle = [(a + b) / 2 for a, b in zip(bounds.min, bounds.max, strict=True)]
+    assert viewport.view_center == pytest.approx(middle)
+    scale = document.scale_name(viewport.reduction)
+    assert h.messages()[-1].endswith(f"420 x 297 mm, a viewport at {scale}.")
+    # The title block is one object, and each of its data another.
+    assert "Title block A3" in document.block_names
+    kinds = Counter(each.kind for each in document.get_entities())
+    assert (kinds["INSERT"], kinds["TEXT"]) == (1, 6)
+    undone(h, document, 1)
+    assert names(document) == ["Layout1"]
+
+
+def test_our_sheets_have_no_scale_when_nobody_says_the_unit() -> None:
+    h, document = model(FakeUi(layouts_answer=sheets([], "A3 with title block")), unit=0)
+    h.run("LAYOUT", "T")
+    (viewport,) = document.layout_viewports(front(document).id)
+    assert viewport.reduction is None and not viewport.locked
+    assert viewport.view_center == pytest.approx((5.0, 3.0)), "all of the model all the same"
+
+
+def test_a_sheet_of_ours_without_viewports_has_none() -> None:
+    ui = FakeUi(layouts_answer=sheets([], "A2 with title block and no viewports"))
+    h, document = model(ui)
+    h.run("LAYOUT", "T")
+    assert document.layout_viewports(front(document).id) == []
+    assert h.messages()[-1].endswith("A2, landscape, 594 x 420 mm.")
+
+
+def test_our_sheets_come_back_after_a_drawing(tmp_path: Path) -> None:
+    offered: list[list[str]] = []
+    answers: list[ChosenLayouts | None] = ["another", "included", None]
+
+    def answer(source: CadDocument, _: object) -> ChosenLayouts | None:
+        offered.append(names(source))
+        return answers.pop(0)
+
+    ui = FakeUi(layout_template=template(tmp_path), layouts_answer=answer)
+    h, _ = model(ui)
+    h.run("LAYOUT", "T")
+    assert ui.asked == ["layouts", "layout template", "layouts", "layouts"]
+    assert offered[1] == ["A", "B"] and offered[0] == offered[2] != offered[1]
+
+
+def test_enter_is_for_our_sheets_on_the_command_line() -> None:
+    h, document = model()
+    h.run("LAYOUT", "T", "", "A4 with title block")
+    assert names(document) == ["Layout1", "A4 with title block"]
+
+
+def test_a_drawing_s_viewports_keep_what_they_showed(tmp_path: Path) -> None:
+    h, document = model()
+    h.run("LAYOUT", "T", str(template(tmp_path)), "a")
+    source = CadApplication().open_document(template(tmp_path))
+    ((brought,), (theirs,)) = (
+        d.layout_viewports(d.layouts[at].id) for d, at in ((document, 1), (source, 0))
+    )
+    assert (brought.view_center, brought.view_height) == (theirs.view_center, theirs.view_height)
 
 
 def test_a_layout_is_saved_alone_to_be_a_template(tmp_path: Path) -> None:

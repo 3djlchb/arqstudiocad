@@ -868,6 +868,7 @@ class CadDocument:
         frame: tuple[_Point, _Point] | None = None,
         view: _Seen | None = None,
         direction: tuple[float, float, float] | None = None,
+        whole: bool = False,
         reduction: float | None = None,
         factor: float | None = None,
         visual_style: str | None = None,

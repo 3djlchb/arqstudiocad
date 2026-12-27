@@ -64,7 +64,7 @@ from arqstudiocad.events import (
 )
 from arqstudiocad.hatch_patterns import HatchPattern
 from arqstudiocad.hatch_settings import Filling
-from arqstudiocad.layout_making import GivenPaper, Picture
+from arqstudiocad.layout_making import ChosenLayouts, GivenPaper, Picture
 from arqstudiocad.pattern_drafts import PatternDraft
 from arqstudiocad.session import Session
 from arqstudiocad.tables import TableDialogState
@@ -184,7 +184,7 @@ class FakeUi:
     the_view: FakeView | None = None
     scale_unit_answer: int | Literal["units"] | None = None
     layout_template: Path | None = None
-    layouts_answer: Callable[[CadDocument, Mapping[int, Picture]], list[int] | None] = (
+    layouts_answer: Callable[[CadDocument, Mapping[int, Picture]], ChosenLayouts | None] = (
         lambda _source, _pictures: None
     )
     page_answer: Callable[[Callable[[GivenPaper], None]], bool] = lambda _show: False
@@ -327,7 +327,7 @@ class FakeUi:
 
     def choose_layouts(
         self, source: CadDocument, pictures: Mapping[int, Picture]
-    ) -> list[int] | None:
+    ) -> ChosenLayouts | None:
         self.asked.append("layouts")
         return self.layouts_answer(source, pictures)
 

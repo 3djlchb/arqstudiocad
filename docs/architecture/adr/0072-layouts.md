@@ -250,7 +250,7 @@ with hatches.
    and templates. Done (2026-12-27); how, below.
 6. **Layers in each viewport,** and viewports from an object or a polygon.
    Done (2026-12-27); how, below.
-7. **Our title blocks,** in templates of ours.
+7. **Our title blocks,** in templates of ours. Done (2026-12-27); how, below.
 
 Left for later:
 
@@ -424,6 +424,42 @@ and four viewports, against 9.3 and 10.0 before. A window is ready in 988 ms,
 against 1,042 (the median of five starts, three times each), which is within
 what one start differs from the next. The reference machine has not measured
 it.
+
+### Delivery 7, how it works
+
+- **LAYOUT, Template offers ours first**, with their picture: A4, A3, A2, A1
+  and A0 with a title block and a viewport, an A3 without a title block and an
+  A2 without viewports. **Another Drawing** takes the layouts of a drawing, which
+  is then the one offered first, and **Included Sheets** goes back to ours. On
+  the command line, Enter is for ours.
+- **Their viewports show the user's model** as a new layout does: all of it, at
+  the largest usual scale that fits, locked, after asking what a unit is if
+  nobody has said it (P3). Those of a drawing keep what they showed.
+- **A sheet:** the frame 20 mm from the left edge, for filing, and 10 from the
+  others; the marks where it is folded to A4, form A of DIN 824; and a title
+  block of 180 by 42 mm at the right, with the project, the drawing, its
+  scale, who drew it, the date and the number.
+- **The title block is a block** with its lines and the names of its data; the
+  data are texts of the sheet over it, each changed by itself. The scale is one
+  of them, so it is typed. The viewport's frame is on a layer that is not
+  plotted.
+- **One template for each language**, made by `tools/make_sheet_templates.py`,
+  in the public domain (`resources/templates/README.md`). A test compares them
+  with what the script makes.
+- **To confirm:** the folding widths. No public copy of DIN 824 was found; those
+  used fold each sheet to 210 by 297 mm with the filing margin free, which a
+  test checks.
+
+Reading a template takes 2 ms on the development machine, the seven pictures 2
+more, and bringing a sheet 0.3. The reference machine has not measured it.
+
+### Checked in ProgeCAD
+
+Deliveries 3 to 7 were opened, plotted, edited and saved in ProgeCAD 2026
+([report](../../testing/progecad-layouts.md)): no errors, and the same papers,
+scales, locks, frozen layers and edges, there and back. One defect was found, the
+visual style of the viewports, and corrected with delivery 7 (ADR 0057,
+amendments of 2026-12-27).
 
 ## What was decided
 

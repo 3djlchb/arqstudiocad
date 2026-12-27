@@ -53,7 +53,7 @@ from arqstudiocad.i18n import (
     localized_commands,
     tr,
 )
-from arqstudiocad.layout_making import DEFAULT_PAPER, GivenPaper, Picture
+from arqstudiocad.layout_making import DEFAULT_PAPER, ChosenLayouts, GivenPaper, Picture
 from arqstudiocad.points import (
     SPATIAL_SNAPS,
     PointSyntaxError,
@@ -617,10 +617,9 @@ class UiServices(Protocol):
 
     def choose_layouts(
         self, source: CadDocument, pictures: Mapping[int, Picture]
-    ) -> list[int] | None:
+    ) -> ChosenLayouts | None:
         """The layouts to bring from ``source``, by the pictures given of
-        each; none for those of another drawing; None if it was
-        cancelled."""
+        each, or whose are wanted instead; None if it was cancelled."""
         ...
 
     def set_page(

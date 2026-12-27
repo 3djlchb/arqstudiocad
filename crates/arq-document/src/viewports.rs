@@ -59,6 +59,9 @@ pub struct ViewportChange {
     /// Where the model is seen from, toward the viewer: what is in its
     /// middle stays there, at its scale, no longer turned.
     pub direction: Option<[f64; 3]>,
+    /// All of the model from above, at the largest scale in use that shows
+    /// it, as a new viewport does.
+    pub whole: bool,
     /// Units of the sheet for each model unit, its middle staying.
     pub factor: Option<f64>,
     /// The same as a scale says it, 50 for 1:50; refused when the drawing
@@ -229,6 +232,11 @@ impl Document {
             }
             reframe(&mut changed, frame);
         }
+        if change.whole {
+            let view = self.view_of_model(frame_of(&changed)?, self.sheet_of(kept)?)?;
+            check_view(view.direction, view.center, view.height)?;
+            put_view(&mut changed, &view);
+        }
         if let Some(view) = &change.view {
             check_view(view.direction, view.center, view.height)?;
             put_view(&mut changed, view);
@@ -268,17 +276,22 @@ impl Document {
     /// Units of the sheet for each model unit at 1:`reduction` in
     /// `viewport`.
     fn factor_of(&self, viewport: &Viewport, reduction: f64) -> DocumentResult<f64> {
-        let unit = self
-            .layouts()
-            .into_iter()
-            .find(|l| self.on_sheet(viewport, l.id))
-            .and_then(|l| self.unit_of_sheet(l.id));
+        let unit = self.unit_of_sheet(self.sheet_of(viewport)?);
         match self.model_unit().zip(unit) {
             Some((model, unit)) => Ok(model / (reduction * unit)),
             None => Err(DocumentError::UnsupportedOperation(
                 "a scale needs the unit the model is drawn in".to_owned(),
             )),
         }
+    }
+
+    /// The layout whose sheet `viewport` is on.
+    fn sheet_of(&self, viewport: &Viewport) -> DocumentResult<crate::layouts::LayoutId> {
+        let mut layouts = self.layouts().into_iter();
+        let found = layouts.find(|l| self.on_sheet(viewport, l.id));
+        found
+            .map(|l| l.id)
+            .ok_or_else(|| DocumentError::EntityNotFound(viewport.common.handle.value()))
     }
 
     /// Moves, scales or mirrors the viewport `id` on its paper, as AutoCAD:
