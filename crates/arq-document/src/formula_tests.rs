@@ -339,3 +339,47 @@ fn what_autocad_does_not_know_is_worked_out_as_excel_does() {
         assert_eq!(odd(text), (value, ours), "{text}");
     }
 }
+
+#[test]
+fn a_file_of_excel_has_it_as_excel_does() {
+    for (text, expected) in [
+        ("sum(a1:$B$2) + 5%", Some("SUM(A1:$B$2)+5%")),
+        (
+            "if(a1<=2, \"a \"\"b\"\"\", TRUE)",
+            Some("IF(A1<=2,\"a \"\"b\"\"\",TRUE)"),
+        ),
+        ("round(#REF!, 2)", Some("ROUND(#REF!,2)")),
+        (
+            "ifs(A1=1, stdev.s(B1:B3), TRUE, days(B1, B2))",
+            Some("_xlfn.IFS(A1=1,_xlfn.STDEV.S(B1:B3),TRUE,_xlfn.DAYS(B1,B2))"),
+        ),
+        // Its own function is Excel's sign.
+        ("ne(C3, C4)", Some("C3<>C4")),
+        (
+            "if(ne(A1, max(B1, 2)), 1, 0)",
+            Some("IF((A1<>MAX(B1,2)),1,0)"),
+        ),
+        ("NE(A1,B1)&\"x\"", Some("(A1<>B1)&\"x\"")),
+        ("2*NE(A1,B1)", Some("2*(A1<>B1)")),
+        ("ne(A1=1, B1)", Some("(A1=1)<>B1")),
+        ("ne(A1, B1>2)", Some("A1<>(B1>2)")),
+        ("ne(ne(A1, B1), (C1=2))", Some("(A1<>B1)<>(C1=2)")),
+        ("ne(ne(A1, B1), sum({1,2}))", Some("(A1<>B1)<>SUM({1,2})")),
+        ("ne(, B1)", None),
+        ("ne(A1, )", None),
+        // What Excel does not have.
+        ("serial()", None),
+        ("1+SERIAL()", None),
+        ("block.count(\"Door\")*2", None),
+        ("XFD1048576", Some("XFD1048576")),
+        ("XFE1", None),
+        ("SUM(A1:A1048577)", None),
+        ("SUM(A1048577:A1)", None),
+    ] {
+        let formula = Formula::read(text).expect(text);
+        assert_eq!(formula.excel().as_deref(), expected, "{text}");
+    }
+    // The marks can make one too long.
+    let long = format!("XOR({})", ["XOR(A1)"; 1000].join(","));
+    assert!(Formula::read(&long).expect("it is one").excel().is_none());
+}

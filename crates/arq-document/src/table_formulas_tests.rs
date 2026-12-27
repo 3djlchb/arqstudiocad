@@ -474,16 +474,7 @@ fn they_are_read_back_in_every_version() {
             (3, 2, "=A4*B4", "2.666666667"),
             (4, 2, "=SUM(C3:C4)", "####"),
         ];
-        // DWG 2010 and DXF 2007, and later, have a place for what is no
-        // formula of AutoCAD's.
-        let (version, kind) = what.split_once(" table.").unwrap();
-        let whole = version > if kind == "dwg" { "AC1021" } else { "AC1018" };
         for (row, column, text, shown) in cells {
-            let text = if whole || row != 2 || column != 1 {
-                text
-            } else {
-                shown
-            };
             assert_eq!(typed(doc, id, row, column), text, "{what}");
             assert_eq!(shows(doc, id, row, column), shown, "{what}");
         }
@@ -576,6 +567,7 @@ fn formulas_that_name_far_too_many_cells_are_refused() {
             style: None,
             row_kinds: None,
             texts: Vec::new(),
+            extras: Default::default(),
         })
         .unwrap();
     let many = format!("=SUM({})", vec!["A1:AX199"; 900].join(","));

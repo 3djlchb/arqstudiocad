@@ -14,7 +14,9 @@ use crate::entity::EntityId;
 use crate::error::{DocumentError, DocumentResult};
 use crate::layers::validate_name;
 use crate::table_block::undrawable;
+use crate::table_designs::{Roles, forget_design, rename_base, undress};
 use crate::table_dress::{Formats, dress};
+use crate::table_edit::TableEdit;
 use crate::table_formulas::lifted;
 use crate::table_scale::style_of;
 use crate::table_style_map::{keep_map, whole};
@@ -103,7 +105,7 @@ impl Document {
     }
 
     /// A name a new table style may take.
-    fn free_table_style_name(&self, name: &str) -> DocumentResult<()> {
+    pub(crate) fn free_table_style_name(&self, name: &str) -> DocumentResult<()> {
         validate_name(name)?;
         let taken = self.table_style(name).is_some()
             || self.table_styles().is_empty() && name.eq_ignore_ascii_case(TableStyle::STANDARD);
@@ -174,6 +176,7 @@ impl Document {
             source.handle
         };
         keep_map(self.cad_mut(), handle);
+        forget_design(self.cad_mut(), handle);
         self.forget_cell_styles(&source.name, &gone);
         for each in waiting {
             self.dress_again(each, &old, &gone)?;
@@ -218,6 +221,9 @@ impl Document {
             mut table,
             free,
         } = waiting;
+        if Roles::of(style_of(self.cad(), &table)).is_none() {
+            undress(&mut table, Some(old));
+        }
         take_ids(&mut table, gone);
         let laid = self.laid_now(id);
         let cad = self.cad();
@@ -232,6 +238,36 @@ impl Document {
         }
         self.settle_rows(&mut table, laid.as_ref(), &free);
         self.put_table(id, table, None)
+    }
+
+    /// Gives table `target` the table style of `from`, another one, and shows
+    /// the same parts of its design (MATCHPROP). One ours does not draw keeps
+    /// its block. Returns whether anything changed.
+    pub(crate) fn match_table(&mut self, from: &Table, target: EntityId) -> DocumentResult<bool> {
+        let style = style_of(self.cad(), from);
+        let shown = Roles::of(style).map(|_| self.design_options(from.common.handle));
+        let name = style.map(|style| style.name.clone());
+        let Some(name) = name.filter(|_| {
+            let grid = self.table_grid(target);
+            grid.is_ok_and(|grid| grid.hold.is_none())
+        }) else {
+            let own = self.table_of_cells(target)?.table_style_handle;
+            if own == from.table_style_handle {
+                return Ok(false);
+            }
+            let h = crate::translate::handle(target);
+            if let Some(EntityType::Table(table)) = self.cad_mut().get_entity_mut(h) {
+                table.table_style_handle = from.table_style_handle;
+                table.common.raw_record = None;
+            }
+            self.sync_entity(target);
+            return Ok(true);
+        };
+        let mut changed = self.edit_table(target, &TableEdit::Style(name))?;
+        if let Some(options) = shown {
+            changed |= self.show_design(target, options)?;
+        }
+        Ok(changed)
     }
 
     /// Renames table style `old` to `new`; only the case may change, too.
@@ -265,6 +301,7 @@ impl Document {
         if current {
             put_current(cad, new);
         }
+        rename_base(cad, &style.name, new);
         self.note_document();
         Ok(())
     }

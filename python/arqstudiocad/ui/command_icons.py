@@ -267,6 +267,10 @@ _TABLE_ICONS = {
     "table:block_data": "block-data",
     **{f"table:data_{name}": "block-data" for name in BLOCK_DATA},
     "table:configure": "configure",
+    "table:designs": "designs",
+    "table:design_color": "design-color",
+    "table:save_design": "save-design",
+    "table:remove_design": "remove-design",
     "table:group_order": "group-order",
     "table:close": "close",
 }

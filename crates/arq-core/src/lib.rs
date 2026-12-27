@@ -111,18 +111,23 @@ pub use arq_document::{
     NumberKind, Over, Subtotals, TableEdit, TableGrid, TableHold, TextList, TotalRows,
 };
 pub use arq_document::{
-    CellStyleSettings, RowKind, SampleCell, SampleRow, SampleRowKind, StyleBorder, TableSample,
-    TableSpec, TableStyleSettings, TableWindow,
+    CellOut, CellStyleSettings, Held, RowKind, SampleCell, SampleRow, SampleRowKind, SheetCell,
+    StyleBorder, TableExtras, TableSample, TableSheet, TableSpec, TableStyleSettings, TableWindow,
 };
+pub use arq_document::{CellRule, RuleChange, RuleProblem};
 pub use arq_document::{
     DEFAULT_VIEW_FRACTION, Figure, MOST_MARKS, MarkWith, Marker, MarkerSize, figure,
 };
 pub use arq_document::{DependencyGraph, DependencyGraphError, DependencyNode};
+pub use arq_document::{
+    DesignFamily, DesignOptions, DesignRow, DesignThumb, TableDesign, TableLook,
+};
 pub use arq_document::{DimensionStyleSettings, SamplePart};
 pub use arq_document::{
     DrawingPattern, PatternDefinition, PatternFile, PatternProblem, PatternProblemKind,
     parse_pattern_file, pattern_file_text,
 };
+pub use arq_document::{Layout, LayoutId, LayoutViewport, Page, Space};
 pub use arq_document::{ListValue, ValueChange, ValueList};
 pub use arq_document::{Thumbnail, ThumbnailFormat};
 pub use arq_geometry::snap::{SnapKind, SnapPoint};
