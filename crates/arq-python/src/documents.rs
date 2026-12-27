@@ -3697,6 +3697,54 @@ impl CadDocument {
         self.edit_table(entity_id, &TableEdit::Style(name))
     }
 
+    /// The design of a table: its family and its color, the table style it had
+    /// before, and which of its parts the table shows, None when its table
+    /// style has no such parts.
+    fn table_look(&self, entity_id: EntityId) -> PyResult<table_styles::Look> {
+        self.read(|cad| cad.document().table_look(entity_id))?
+            .map(table_styles::Look::from)
+            .map_err(arq_core::CadError::from)
+            .py()
+    }
+
+    /// Gives a table a predefined design, a family and a color, made from its
+    /// table style: `name` is what the new one is called, if the drawing has
+    /// none like it yet. With None, the table style it had before. A design no
+    /// table has any more goes.
+    #[pyo3(signature = (entity_id, design, name = ""))]
+    fn set_table_design(
+        &self,
+        entity_id: EntityId,
+        design: Option<(String, (u8, u8, u8))>,
+        name: &str,
+    ) -> PyResult<CadChangeSet> {
+        let design = design.map(|(family, color)| table_styles::design_named(&family, color));
+        let edit = TableEdit::Design {
+            design: design.transpose()?,
+            name: name.to_owned(),
+        };
+        self.edit_table(entity_id, &edit)
+    }
+
+    /// Shows these parts of a table's design.
+    fn set_table_look(
+        &self,
+        entity_id: EntityId,
+        options: table_styles::LookOptions,
+    ) -> PyResult<CadChangeSet> {
+        self.edit_table(entity_id, &TableEdit::Look(options.into()))
+    }
+
+    /// A design drawn small, a header and four rows: the fill of each, None
+    /// for none, the color of its text and that of the line over it; and the
+    /// color of the lines between its columns.
+    #[staticmethod]
+    fn table_design_thumb(family: &str, color: (u8, u8, u8)) -> PyResult<table_styles::Thumb> {
+        Ok(table_styles::thumb(table_styles::design_named(
+            family, color,
+        )?))
+    }
+
     /// Moves a table's grip of that index (`grips`, kind "TBL") to `point`:
     /// the columns' first, which change their width, then the rows', their
     /// height, and last the corner's, the whole table's size. Refused where a

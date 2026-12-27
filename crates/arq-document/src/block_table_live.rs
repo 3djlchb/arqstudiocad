@@ -19,14 +19,16 @@ use crate::change::BlocksTouched;
 use crate::document::Document;
 use crate::entity::EntityId;
 use crate::error::{DocumentError, DocumentResult};
-use crate::table_block::{flows_up, look, looks, row_needs, undrawable};
+use crate::table_block::{fit_rows, flows_up, look, looks, row_needs, undrawable};
 use crate::table_cells::{needs_alone, write_cell};
 use crate::table_clip::said;
+use crate::table_designs::Roles;
 use crate::table_edit::remerge;
 use crate::table_formulas::{
     Way, calculate, fields_of, follow, formula_of, lifted, lifted_cell, take_block,
 };
 use crate::table_made::{MOST_CELLS, RowKind, SampleRow, TableSample, TableSpec, sample_of};
+use crate::table_scale::style_of;
 use crate::translate::handle;
 
 /// The key of a table's configuration in its extension dictionary.
@@ -366,6 +368,13 @@ impl Document {
             _ => Vec::new(),
         };
         table.common.raw_record = None;
+        if Roles::of(style_of(self.cad(), &table)).is_some() {
+            let own = laid.is_none().then(|| self.laid_now(id)).flatten();
+            let options = self.design_options(h);
+            if self.dress_design(&mut table, laid.or(own.as_ref()), options) {
+                fit_rows(self.cad(), &mut table);
+            }
+        }
         if laid.is_some() {
             self.touch_structure();
         }

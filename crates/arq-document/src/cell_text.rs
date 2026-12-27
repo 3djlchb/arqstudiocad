@@ -13,7 +13,7 @@ use crate::translate::{has_formatting, mtext_content, plain_paragraphs};
 
 /// The font bold and italic letters take where the text style's is an SHX
 /// one, which has neither: as AutoCAD's MTEXT, that of another font.
-const FACE: &str = "Arial";
+pub(crate) const FACE: &str = "Arial";
 
 /// How far italic letters of an SHX font lean, in degrees.
 const LEAN: &str = "15";
@@ -32,6 +32,15 @@ pub struct Emphasis {
     pub underline: bool,
     /// Each line but its paragraph's last from side to side.
     pub justified: bool,
+}
+
+/// The letters the text style of a cell gives.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Face {
+    /// Their font's family; None for an SHX one.
+    pub(crate) family: Option<String>,
+    /// Whether they are thick.
+    pub(crate) bold: bool,
 }
 
 /// A text apart from the codes round all of it.
@@ -69,6 +78,17 @@ impl Spoken<'_> {
     /// `text`, MTEXT content, with its codes round it.
     pub(crate) fn around(&self, text: &str) -> String {
         format!("{}{text}{}", self.before, self.after)
+    }
+
+    /// How it is written, in a text style whose letters are thick if `bold`.
+    pub(crate) fn emphasis_in(&self, bold: bool) -> Emphasis {
+        Emphasis {
+            bold: match self.family {
+                Some(_) => self.emphasis.bold,
+                None => bold,
+            },
+            ..self.emphasis
+        }
     }
 }
 
@@ -151,9 +171,24 @@ pub(crate) fn emphasis_of(value: &str) -> Emphasis {
     spoken(value).map(|s| s.emphasis).unwrap_or_default()
 }
 
+/// `value`, MTEXT content in a text style with thick letters of the family
+/// `family`, with the codes that say so, for a program that does not read it in
+/// the style; as it is, when it names its own font.
+pub(crate) fn thick<'a>(value: &'a str, family: Option<&str>) -> Cow<'a, str> {
+    let said = spoken(value);
+    if said.as_ref().is_some_and(|said| said.family.is_some()) {
+        return Cow::Borrowed(value);
+    }
+    let codes = format!("{{\\f{}|b1|i0|c0|p0;", family.unwrap_or(FACE));
+    Cow::Owned(match value.strip_prefix('{') {
+        Some(rest) if said.is_some() => format!("{codes}{rest}"),
+        _ => format!("{codes}{value}}}"),
+    })
+}
+
 /// `text`, MTEXT content with no codes, written as `emphasis` says: in the
-/// font `own`, or in `family`, that of its text style; none is an SHX one.
-fn emphasized(text: &str, emphasis: Emphasis, own: Option<&str>, family: Option<&str>) -> String {
+/// font `own`, or in `face`, the letters of its text style.
+fn emphasized(text: &str, emphasis: Emphasis, own: Option<&str>, face: &Face) -> String {
     let Emphasis {
         bold,
         italic,
@@ -165,12 +200,14 @@ fn emphasized(text: &str, emphasis: Emphasis, own: Option<&str>, family: Option<
     } else {
         text.to_owned()
     };
-    if text.is_empty() || !(bold || italic || underline || own.is_some()) {
+    let turned = bold != face.bold;
+    if text.is_empty() || !(turned || italic || underline || own.is_some()) {
         return text.to_owned();
     }
     let mut codes = String::new();
-    match own.or(family).or(bold.then_some(FACE)) {
-        Some(family) if bold || italic || own.is_some() => {
+    let family = own.or(face.family.as_deref());
+    match family.or(bold.then_some(FACE)) {
+        Some(family) if turned || italic || own.is_some() => {
             let (bold, italic) = (u8::from(bold), u8::from(italic));
             codes = format!("\\f{family}|b{bold}|i{italic}|c0|p0;");
         }
@@ -603,28 +640,25 @@ pub(crate) fn decimals_typed(cell: &TableCell) -> Option<u8> {
     Some(u8::try_from(part.len()).map_or(MOST_DECIMALS, |n| n.min(MOST_DECIMALS)))
 }
 
-/// Writes what `cell` says as `change` makes its emphasis, in the font
-/// `family`, that of its text style, an SHX one if there is none. Nothing
-/// for a cell with nothing in it, or with codes of its own.
-pub(crate) fn emphasize(
-    cell: &mut TableCell,
-    family: Option<&str>,
-    change: impl FnOnce(&mut Emphasis),
-) {
+/// Writes what `cell` says as `change` makes its emphasis, in `face`, the
+/// letters of its text style. Nothing for a cell with nothing in it, or with
+/// codes of its own.
+pub(crate) fn emphasize(cell: &mut TableCell, face: &Face, change: impl FnOnce(&mut Emphasis)) {
     let Some(said) = spoken(cell.text_value()).filter(|said| !said.text.is_empty()) else {
         return;
     };
-    let mut emphasis = said.emphasis;
+    let now = said.emphasis_in(face.bold);
+    let mut emphasis = now;
     change(&mut emphasis);
-    if emphasis == said.emphasis {
+    if emphasis == now {
         return;
     }
     // A font its codes named stays, but its style's and the one bold brought.
-    let own = said.family.filter(|name| match family {
+    let own = said.family.filter(|name| match &face.family {
         Some(family) => *name != family,
         None => *name != FACE || !said.emphasis.bold,
     });
-    let value = emphasized(&said.text, emphasis, own, family);
+    let value = emphasized(&said.text, emphasis, own, face);
     let Some(content) = cell.contents.first_mut() else {
         return;
     };

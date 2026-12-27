@@ -574,7 +574,12 @@ impl Document {
             .get_entity(handle(id))
             .ok_or(DocumentError::EntityNotFound(id))?
             .clone();
-        self.add_copy(copy, owner)
+        let table = matches!(copy, EntityType::Table(_));
+        let copy = self.add_copy(copy, owner)?;
+        if table {
+            self.copy_design_options(None, handle(id), handle(copy));
+        }
+        Ok(copy)
     }
 
     /// Adds `copy`, an entity of this drawing or another, to the block

@@ -41,7 +41,11 @@ impl Document {
         let mut moved = HashMap::new();
         for entity in contents {
             let from = entity.common().handle;
+            let table = matches!(entity, EntityType::Table(_));
             let to = editor.add_copy(entity, Handle::NULL)?;
+            if table {
+                editor.copy_design_options(Some(self), from, Handle::new(to));
+            }
             moved.insert(from, Handle::new(to));
         }
         editor.associate_brought(self, &moved);
@@ -76,6 +80,8 @@ impl Document {
             // The editor may have changed its block, or made it.
             if table {
                 self.bring_table_block(id, editor)?;
+                self.bring_table_style(id, editor)?;
+                self.copy_design_options(Some(editor), from, Handle::new(id));
             }
         }
         self.associate_brought(editor, &moved);
@@ -198,6 +204,8 @@ impl Document {
                 moved.insert(from, Handle::new(id));
                 if table {
                     self.bring_table_block(id, editor)?;
+                    self.bring_table_style(id, editor)?;
+                    self.copy_design_options(Some(editor), from, Handle::new(id));
                 }
             }
             self.associate_brought(editor, &moved);

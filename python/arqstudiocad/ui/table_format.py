@@ -142,8 +142,9 @@ class _Swatch(QToolButton):
 class ColorPanel(IconMenu):
     """The colors for the cells' texts, or for their fill: what their table
     style says first, the colors in a grid, and any other. ``pick`` hears the
-    one chosen, None the table style's; ``current`` says the one they have,
-    and ``drawing`` the drawing, whose colors the selector shows."""
+    one chosen, None the table style's, which is not offered without
+    ``any_way``; ``current`` says the one they have, and ``drawing`` the
+    drawing, whose colors the selector shows."""
 
     def __init__(
         self,
@@ -152,9 +153,10 @@ class ColorPanel(IconMenu):
         pick: Callable[[CadColor | None], object],
         current: Callable[[], CadColor | None],
         drawing: Callable[[], CadDocument | None] = lambda: None,
+        any_way: bool = True,
     ) -> None:
         super().__init__(parent)
-        self._drawing = drawing
+        self._drawing, self._any_way = drawing, any_way
         self._fill, self._pick, self._current = fill, pick, current
         self.aboutToShow.connect(self.retranslate)
 
@@ -173,7 +175,8 @@ class ColorPanel(IconMenu):
             button.clicked.connect(run)
             column.addWidget(button)
 
-        add("style", partial(self._take, None))
+        if self._any_way:
+            add("style", partial(self._take, None))
         if self._fill:
             add("none", partial(self._take, CadColor.none()))
         grid = QGridLayout()
@@ -222,7 +225,10 @@ class ColorPanel(IconMenu):
             return
         to = self.buttons.index(at) + step
         if to < 0:
-            self.named["none" if self._fill else "style"].setFocus(Qt.FocusReason.TabFocusReason)
+            over = next(iter(self.named.values()))
+            if self._fill:
+                over = self.named["none"]
+            over.setFocus(Qt.FocusReason.TabFocusReason)
         elif to >= len(self.buttons):
             self.named["more"].setFocus(Qt.FocusReason.TabFocusReason)
         else:

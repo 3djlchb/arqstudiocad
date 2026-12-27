@@ -10,7 +10,7 @@ use acadrust::entities::{CellContent, CellStyle, Table, TableCell};
 use acadrust::{CadDocument, types::Color as CodecColor};
 
 use crate::cell_text::{
-    MOST_DECIMALS, NumberFormat, decimals_typed, emphasize, keep_plain, number_format,
+    Face, MOST_DECIMALS, NumberFormat, decimals_typed, emphasize, keep_plain, number_format,
     set_number_format,
 };
 use crate::entity::Color;
@@ -279,7 +279,9 @@ fn set_height(cell: &mut TableCell, height: f64) {
 /// Takes from `cell` all the format of its own but where its block goes in
 /// it, and, with `keep_side`, its alignment.
 fn clear(cell: &mut TableCell, keep_side: bool) {
-    emphasize(cell, None, |emphasis| *emphasis = Default::default());
+    emphasize(cell, &Face::default(), |emphasis| {
+        *emphasis = Default::default()
+    });
     if cell.style.is_some() {
         let mut kept = P::ROTATION | P::BLOCK_SCALE | P::AUTO_SCALE;
         if keep_side {
@@ -515,16 +517,16 @@ pub(crate) fn format_cells(
                     italic,
                     underline,
                 } => {
-                    let family = look.family(cad);
-                    emphasize(cell, family.as_deref(), |emphasis| {
+                    let face = look.face(cad);
+                    emphasize(cell, &face, |emphasis| {
                         emphasis.bold = bold.unwrap_or(emphasis.bold);
                         emphasis.italic = italic.unwrap_or(emphasis.italic);
                         emphasis.underline = underline.unwrap_or(emphasis.underline);
                     });
                 }
                 CellFormat::Justify(justified) => {
-                    let family = look.family(cad);
-                    emphasize(cell, family.as_deref(), |emphasis| {
+                    let face = look.face(cad);
+                    emphasize(cell, &face, |emphasis| {
                         emphasis.justified = *justified;
                     });
                     if *justified && !shows_block(cell) {
@@ -554,8 +556,8 @@ pub(crate) fn format_cells(
                         found = true;
                         Flow::change(cell, |flow| flow.over = *over);
                         if *over == Some(Over::Row) {
-                            let family = look.family(cad);
-                            emphasize(cell, family.as_deref(), |each| each.justified = false);
+                            let face = look.face(cad);
+                            emphasize(cell, &face, |each| each.justified = false);
                         }
                     }
                 }

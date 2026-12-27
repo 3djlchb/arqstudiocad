@@ -633,6 +633,50 @@ Light, Medium and Dark, each a family of looks in seven colors:
 - Still to be checked in ProgeCAD and AutoCAD, and measured on the reference
   machine.
 
+**Settled in delivery 6b1,** the designs and the Design group:
+
+- **Eight families** in seven colors, 56 designs: three Light, three Medium
+  and two Dark. The core draws each one small, so the gallery shows what the
+  table will have.
+- **A design is made from the table style the table has.** Its sizes,
+  margins, alignments, formats and the user's own cell styles stay, so the
+  rows keep their heights. Only its colors, its lines and its bold letters
+  are the design's.
+- **Remove Design** gives the table back the style it had before. If that
+  style is gone, it gives Standard.
+- **The drawing carries the designs in use.** One like another already there
+  is used again. One no table is in any more is deleted. If its style is
+  changed in the manager, it is a table style like any other, and stays.
+- **How it is kept.** The table style says which design it is, and the table
+  which parts it shows, each in an XRECORD of its own. Seven cell styles,
+  known by their names, are given by their place: Band 1, Band 2, Side
+  Column, its two bands, Subtotal and Total. A style of the user's with those
+  names gives them too. A cell the user gave another cell style keeps it.
+- **They are not offered** where a cell style is chosen, and the manager
+  neither renames nor deletes them: their names say what they are.
+- **A cell's place** is found again after every change. The total row and the
+  subtotals are found by their formulas, and those of a table made from the
+  blocks by what each of its rows is.
+- **Bold letters** need a text style with them, which is made when it is
+  needed, named as the plain one with "Bold". The table's block says so in
+  each text too, for a program that does not read it in the text style. An
+  SHX font has no bold letters, so Arial's are used.
+- **Below AutoCAD 2010** a table's record has no room for the cell styles of
+  its cells. They are given again when the drawing is opened.
+- **MATCHPROP** between tables makes the other table again in its new style,
+  with the same parts. Before, it changed only the name of its style.
+- **The block editor** brings back the table styles made in it, with their
+  text styles and linetypes. Before, a table given a new style there lost it.
+- **My Designs** are kept in the user's settings. A right click takes one
+  out.
+- **Pointing at a design** makes it on the table inside a step that is
+  cancelled, so nothing is left to undo.
+- **Cost,** on the development machine: a design is given to 1,800 cells in
+  21 ms. Writing in a cell of a table with one takes 20 ms, and 16 ms in a
+  table without. The other operations take the same as before.
+- Still to be checked in ProgeCAD and AutoCAD, and measured on the reference
+  machine.
+
 ### D7 — Formulas
 
 As AutoCAD's: a cell starting with `=` is a formula.
@@ -1097,8 +1141,8 @@ proposed here.
    Excel; 5d, grips and Properties; 5e, wrapping, center across and
    justify; 5f, lists and indents; 5g, Group Order. The other groups come with their deliveries.
 6. **The Table Style manager** (D6): 6a, the manager, its mockup approved
-   first; 6b, the predefined designs, in the dialog and in the Design
-   group.
+   first; the predefined designs, in two: 6b1, the Design group; 6b2, the
+   Insert Table dialog.
 7. **Formulas** (D7): 7a, the evaluator, the formulas AutoCAD understands
    and AutoSum; 7b, the total row and Subtotals; 7c, the function library, in
    three: 7c1, its functions; 7c2, its window; 7c3, those of blocks.

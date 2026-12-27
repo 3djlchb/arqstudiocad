@@ -113,6 +113,7 @@ mod solid;
 mod table_block;
 mod table_cells;
 mod table_clip;
+mod table_designs;
 mod table_dress;
 mod table_edit;
 mod table_flow;
@@ -216,6 +217,9 @@ pub use solid::Untranslated;
 pub use table_block::TableHold;
 pub use table_cells::{CellHold, CellText, TableGrid};
 pub use table_clip::{CellClip, CellSums};
+pub use table_designs::{
+    DesignFamily, DesignOptions, DesignRow, DesignThumb, TableDesign, TableLook,
+};
 pub use table_edit::{CellBox, CellSide, MergeHow, TableEdit};
 pub use table_flow::{Fitting, Flow, Over};
 pub use table_format::{CellBorders, CellFormat};

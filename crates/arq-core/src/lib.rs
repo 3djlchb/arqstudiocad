@@ -118,6 +118,9 @@ pub use arq_document::{
     DEFAULT_VIEW_FRACTION, Figure, MOST_MARKS, MarkWith, Marker, MarkerSize, figure,
 };
 pub use arq_document::{DependencyGraph, DependencyGraphError, DependencyNode};
+pub use arq_document::{
+    DesignFamily, DesignOptions, DesignRow, DesignThumb, TableDesign, TableLook,
+};
 pub use arq_document::{DimensionStyleSettings, SamplePart};
 pub use arq_document::{
     DrawingPattern, PatternDefinition, PatternFile, PatternProblem, PatternProblemKind,

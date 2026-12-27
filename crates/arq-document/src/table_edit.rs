@@ -20,6 +20,7 @@ use crate::table_block::{SPARE, Sheet, looks, shows_block};
 use crate::table_cells::{cell_hold, write_cell};
 use crate::table_clip::refuse_held;
 use crate::table_clip::{CellClip, paint, place, sort};
+use crate::table_designs::{DesignOptions, TableDesign, undress};
 use crate::table_dress::{Formats, dress};
 use crate::table_flow::{Flow, Over, Room};
 use crate::table_format::{CellFormat, format_cells};
@@ -106,6 +107,16 @@ pub enum TableEdit {
     /// Gives the table another table style, by its name; what its cells have
     /// of their own stays.
     Style(String),
+    /// Gives the table a predefined design, made from its table style; with
+    /// None, the table style it had before.
+    Design {
+        /// The design.
+        design: Option<TableDesign>,
+        /// What its table style is called, if the drawing has none like it.
+        name: String,
+    },
+    /// Shows these parts of the table's design.
+    Look(DesignOptions),
     /// Makes the columns of the box alike, sharing the width they have; all
     /// the table's, when the box is in one.
     EvenColumns(CellBox),
@@ -611,6 +622,11 @@ impl Document {
             )));
         }
         Self::check_edit(self.table_of_cells(id)?, edit)?;
+        match edit {
+            TableEdit::Design { design, name } => return self.design_table(id, *design, name),
+            TableEdit::Look(options) => return self.show_design(id, *options),
+            _ => {}
+        }
         let mut laid = self.laid_now(id);
         if let Some(laid) = &laid
             && let Some(done) = self.edit_block_table(id, laid, edit)?
@@ -681,7 +697,11 @@ impl Document {
                 }
             }
             TableEdit::Style(name) => {
-                table.table_style_handle = Some(self.table_style_handle(name)?);
+                let new = Some(self.table_style_handle(name)?);
+                if new != table.table_style_handle {
+                    undress(&mut table, style_of(cad, old));
+                    table.table_style_handle = new;
+                }
             }
             TableEdit::EvenColumns([_, left, _, right]) => {
                 let (first, last) = if left == right {
@@ -758,8 +778,8 @@ impl Document {
                         }
                         // What it replaces, one way each.
                         if across.is_some() {
-                            let family = look.family(cad);
-                            emphasize(cell, family.as_deref(), |each| each.justified = false);
+                            let face = look.face(cad);
+                            emphasize(cell, &face, |each| each.justified = false);
                         }
                         Flow::change(cell, |flow| {
                             let replaced = match flow.over {
@@ -833,6 +853,8 @@ impl Document {
                     free = order.iter().map(|row| free[*row]).collect();
                 }
             }
+            // Done before.
+            TableEdit::Design { .. } | TableEdit::Look(_) => {}
             // Below, with what is known of its blocks.
             TableEdit::Format(..)
             | TableEdit::List(..)
@@ -876,6 +898,7 @@ impl Document {
             }
             calculate(self, &mut table)?;
         }
+        self.dress_design(&mut table, laid.as_ref(), self.design_options(handle(id)));
         hang(cad, Some(old), &mut table);
         self.settle_rows(&mut table, laid.as_ref(), &free);
         if table == *old {
@@ -950,7 +973,7 @@ impl Document {
                     .then_some(())
                     .ok_or_else(|| refused("a table's rows and columns have a size"))
             }
-            TableEdit::Style(_) => Ok(()),
+            TableEdit::Style(_) | TableEdit::Design { .. } | TableEdit::Look(_) => Ok(()),
             TableEdit::TotalRow(None) | TableEdit::Subtotals(None) => Ok(()),
             TableEdit::TotalRow(Some(_)) => few(rows.saturating_add(1), columns),
             TableEdit::Subtotals(Some(new)) => {

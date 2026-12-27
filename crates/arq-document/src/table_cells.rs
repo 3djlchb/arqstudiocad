@@ -342,7 +342,7 @@ impl Document {
             height: look.height,
             color: color_from_codec(look.color),
             fill: look.fill.map(color_from_codec),
-            emphasis: said.map(|said| said.emphasis).unwrap_or_default(),
+            emphasis: said.map_or_else(Default::default, |said| said.emphasis_in(look.bold)),
             number: number_format(cell),
             alignment: u8::try_from(look.alignment)
                 .ok()
