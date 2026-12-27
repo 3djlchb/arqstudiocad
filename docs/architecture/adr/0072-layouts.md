@@ -52,6 +52,28 @@ maintainer's (ADR 0045 D4, never copied; only counts are given here).
 - **The units a drawing declares can be wrong.** One of the maintainer's is
   drawn in metres and declares millimetres: its 1:200 would be read as 5:1.
 
+### How AutoCAD and ProgeCAD do it
+
+The maintainer asked for both to be the reference, and for their two flows
+to become one (2026-12-27). AutoCAD was studied in Autodesk's published help
+(2016 to 2025), ProgeCAD 2026 in the help and the ribbon file it installs.
+Neither program was run for this.
+
+| Step | AutoCAD | ProgeCAD | Ours |
+|---|---|---|---|
+| Choosing a sheet | Tabs at the foot, a list of them | The same; Ctrl+PgUp and Ctrl+PgDn | Tabs, and a list button |
+| Making one | **+**, at once | New, with a default name; it comes with a viewport | **+**, at once, with a viewport |
+| From a template | The tabs' menu | The ribbon and the tabs' menu | Both, with a picture of each |
+| Making a viewport | New View: frame it in the model, choose its scale, place it on the sheet. Also by corners, polygon or object | By corners, polygon or object; one to four at once | All of them, in one ribbon group |
+| Its scale | A grip on the viewport, the status bar | Properties, a custom scale | Grip, ribbon, status bar and Properties |
+| Its lock | A New View is left locked; menu, ribbon, status bar | Lock and unlock, Properties | Choosing a scale locks it; one button |
+| Working inside | Double click in, double click out | The same, and MODEL / PAPER | The same |
+| Maximizing | VPMAX, status bar | VPMAX, ribbon, status bar | Ribbon, status bar, right-click menu |
+| Its layers | A column in the layer manager | Commands to freeze or isolate | A column in the Layers palette |
+
+ProgeCAD's commands to clip, synchronize, align and rotate viewports, and to
+export a layout to model space, are left for later.
+
 ## Decision
 
 What follows is the proposal. The points marked **(P1)** to **(P7)** are the
@@ -78,13 +100,15 @@ be tried (maintainer, 2026-12-27).
 - **A strip at the foot of the drawing**, over the command window: Model
   first, then the layouts in their order, and a **+**.
 - A double click renames; dragging reorders; the right-click menu has New,
-  Duplicate, Rename, Delete and Page Setup.
-- When they do not fit, arrows and a list of them all.
+  From Template, Duplicate, Rename, Delete, Page Setup, the previous tab and
+  Model.
+- A button at the left lists them all, for when they do not fit.
 - Each open drawing has its own strip. The document tabs above stay as they
   are.
 - **In the ribbon, a Layout tab** while a layout is in front, as the Table
-  Editor's: New and Page Setup; the ways of making a viewport; lock, and
-  model or paper, for the one chosen. In model space it is not there.
+  Editor's: New and Page Setup; the ways of making a viewport; and scale,
+  lock, content shown and maximize for the one chosen. In model space it is
+  not there.
 
 ### D3 — The sheet
 
@@ -99,10 +123,14 @@ be tried (maintainer, 2026-12-27).
 
 ### D4 — Viewports
 
-- **MVIEW** makes them: by two corners; one, two, three or four at once
+- **New View**, AutoCAD's: the model is shown whole, two corners frame what
+  is wanted (again, if they were wrong), Enter goes back to the sheet, a
+  right click gives the scales, and a click places it. It is MVIEW's New.
+- **MVIEW** also makes them by two corners; one, two, three or four at once
   (ADR 0052's arrangements); from a closed object; or by a polygon.
 - **They are objects.** They are selected, moved, copied and erased as the
-  others, with grips at their corners, and Properties shows their scale,
+  others, with grips at their corners, one at the centre that moves them and a
+  triangle that opens the scales, and Properties shows their scale,
   view, visual style, lock and layer. The border is drawn in its layer, and
   is not plotted when the layer is not.
 - **Stretching the frame keeps the scale:** it shows more or less of the
@@ -111,10 +139,12 @@ be tried (maintainer, 2026-12-27).
   and commands act on the model through it. A double click outside, or
   PSPACE, comes back to the paper. The status bar says PAPER or MODEL and
   changes it with a click.
+- **Maximize** fills the drawing area with one viewport, to work in the
+  model, and restoring it gives back its scale and centre (VPMAX, VPMIN).
 - **Locked,** a zoom inside it moves the sheet, not the view.
 - **Lock (P2):** choosing a scale locks the viewport, so that a turn of the
-  wheel does not spoil it. AutoCAD leaves it unlocked. A click on the
-  padlock, in the status bar or in the viewport, unlocks it.
+  wheel does not spoil it. AutoCAD does so with its New View only. A click on
+  the padlock, in the status bar or in the viewport, unlocks it.
 - **What cannot be drawn yet** in a viewport, such as perspective until
   ours has it, is said inside it. It is never blank without a word, and it is
   kept as read.
@@ -139,28 +169,29 @@ be tried (maintainer, 2026-12-27).
 
 ### D6 — A new layout (P4)
 
-- **The + opens a window, New Layout**, with a live preview of the sheet:
-  - **Paper:** A0 to A4, ANSI, ARCH or a size of one's own; landscape or
-    portrait; margins.
-  - **Title block:** none, one of ours, or a block of the drawing.
-  - **Viewports:** none, one, two or four, each with its view and scale. The
-    scale proposed is the largest usual one at which the drawing fits.
-  - **Name.**
+- **The + makes it at once**, as both programs do, on the paper of the
+  settings and named by default. It comes with one viewport, as
+  ProgeCAD's, at the largest usual scale at which the drawing fits.
+- **From Template** opens a window with a picture of each: ours, or the
+  layouts of a drawing. Its paper, viewports and title block come with it.
 - Everything it makes is one undo step.
 - **LAYOUT** on the command line has AutoCAD's options: Copy, Delete, New,
-  Rename, Set and `?`; Template and Saveas when there are templates.
-- **Page Setup** (PAGESETUP) changes the paper of an existing one. The
+  Rename, Set, Template, Saveas and `?`.
+- **Page Setup** (PAGESETUP) changes the paper (A0 to A4, ANSI, ARCH or a
+  size of one's own), its orientation and margins; the sheet behind changes
+  as they are chosen, and Cancel leaves it as it was. The
   printer and the plot style table are shown as read, and changed with 04.6.
 
 ### D7 — Title blocks (P5)
 
-- **A title block is a block**, on the paper at 1:1, as in AutoCAD.
+- **A title block is a block**, on the paper at 1:1, and it comes with the
+  template, as in both programs.
 - **Ours,** drawn by us for A0 to A4, metric, with their frame and folding
   marks. None is copied from another program.
 - **Their data are attributes,** and attributes are 04.10. Until then,
   proposal: they come with texts that are edited one by one, and the same
   blocks get attributes with 04.10.
-- The maintainer's own title block is used by inserting it, or by saving a
+- An office's own title block is used by inserting it, or by saving a
   drawing with it as a template.
 
 ### D8 — Layers in each viewport (P6)
@@ -206,10 +237,10 @@ with hatches.
 3. **Working on the sheet:** drawing and editing on the paper, entering a
    viewport, PAPER and MODEL.
 4. **Viewports made and changed:** MVIEW, scale, lock, grips, Properties.
-5. **Layouts made and changed:** New Layout, LAYOUT, PAGESETUP, the tabs'
-   menu.
+5. **Layouts made and changed:** the +, LAYOUT, PAGESETUP, the tabs' menu,
+   and templates.
 6. **Layers in each viewport,** and viewports from an object or a polygon.
-7. **Title blocks and templates.**
+7. **Our title blocks,** in templates of ours.
 
 Left for later:
 
@@ -220,19 +251,32 @@ Left for later:
 - moving objects from one space to the other (CHSPACE);
 - sheet sets, and views, sections and elevations made from the model
   (phase 04's associative views, with an ADR of their own);
-- making named page setups.
+- making named page setups;
+- clipping an existing viewport, synchronizing, aligning and rotating them,
+  and exporting a layout to model space.
 
 ## To decide
 
 | | Question | Proposal | The other ways |
 |---|---|---|---|
-| P1 | Where are the layouts chosen? | Tabs at the foot of the drawing, as AutoCAD | A palette with a picture of each sheet; both |
-| P2 | Is a viewport locked when its scale is chosen? | Yes, a click unlocks it | No, as AutoCAD |
+| P1 | Where are the layouts chosen? | Tabs at the foot of the drawing, as both programs | A palette with a picture of each sheet; both |
+| P2 | Is a viewport locked when its scale is chosen? | Yes, as AutoCAD's New View; a click unlocks it | No |
 | P3 | When the drawing's units do not fit? | Ask once; use it for the scales alone | Correct the drawing's units; show the bare number |
-| P4 | What does the + do? | Opens New Layout, with its preview | Makes an empty sheet at once, as AutoCAD |
-| P5 | Title blocks before attributes exist? | Ours with plain texts now, attributes in 04.10 | Do 04.10 first; no title blocks until then |
-| P6 | Layers in each viewport: where? | A column in the Layers palette | A window of its own, from the viewport |
+| P4 | What does the + do? | Makes a sheet at once, with one viewport | Opens a window first, with a preview |
+| P5 | Title blocks before attributes exist? | They come with the template; ours with plain texts now, attributes in 04.10 | Do 04.10 first; no title blocks until then |
+| P6 | Layers in each viewport: where? | A column in the Layers palette, as AutoCAD | A window of its own, from the viewport |
 | P7 | What comes first? | Seeing the sheets a drawing has | Making new ones first |
+
+The mockup shows the proposals working. P3 is ours alone: the help of neither
+program covers it.
+
+## Sources
+
+Autodesk's help, read on 2026-12-27: "Pre-scale Layout Viewports" (2022),
+"About Layout Viewports" (2018), "Work With Layout Tabs" and "MVIEW" (2025),
+"Layout Tab Menu" (2024), "Access Model Space from a Layout Viewport" (2016).
+ProgeCAD 2026's installed help and ribbon file. Nothing was copied from them:
+only what each step does is told.
 
 ## Consequences
 
