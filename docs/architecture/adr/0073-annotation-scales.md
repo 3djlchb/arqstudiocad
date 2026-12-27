@@ -173,6 +173,10 @@ scale's own number on the drawing's side.
   really make, how long a metre comes out on the paper, and warns when that is
   not what the name says. It says how many use each scale. There is no order
   to keep: they go from the largest to the smallest.
+- **Help in the same dialog** (maintainer, 2026-12-27): a Help button at the
+  end of the line that says the drawing's unit opens a dialog beside it, with
+  the steps to set a scale up and the usual scales in each unit, the drawing's
+  own marked. Both can be used at once; Escape closes the help first.
 - **AutoCAD and ProgeCAD read these scales as their own,** since they are
   saved as they save theirs: two numbers and a name.
 
