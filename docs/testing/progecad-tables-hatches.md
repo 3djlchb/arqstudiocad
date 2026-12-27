@@ -47,7 +47,9 @@ outline of loose lines and an arc. Their areas are exact, and all are as
 associative as they were made. When their outlines are moved together, the
 associative ones follow and the other stays. With a corner stretched they
 follow too, except the one with an island in an island. In the drawing ProgeCAD
-saved, all the others are read here with their fill and the area it gave.
+saved, all the others are read here with their fill and the area it gave. More
+boundaries, every pattern and the gradients are in
+[their own report](progecad-hatches.md).
 
 ## Two defects of ours, corrected
 

@@ -242,7 +242,8 @@ default; the boundary keeps the snaps it has today.
 - **For delivery 3:** a pattern made from a drawing has families of close
   lines with a short dash on each. What is too fine is told by how much of
   the area the strokes fill, not by the distance between lines.
-- **Not checked yet:** the file loaded in AutoCAD and in ProgeCAD.
+- **In ProgeCAD** ([report](../../testing/progecad-hatches.md)), each pattern
+  gives the same strokes as here. Not checked yet in AutoCAD.
 
 ## As built: delivery 2
 
@@ -268,8 +269,9 @@ mockup approved on 2026-12-24:
   become millimetres.
 - **Import** asks whether the file is in millimetres or in inches, and
   believes `;%UNITS=INCH`. A name already taken enters as the next free one.
-- **Not checked yet:** a file exported from here opened in AutoCAD and in
-  ProgeCAD.
+- **A file exported from here** gives its patterns in ProgeCAD
+  ([report](../../testing/progecad-hatches.md)). For a name ProgeCAD also has, it
+  uses its own. Not checked yet in AutoCAD.
 
 2b, from the same mockup. What either makes enters in Mine, chosen, and Undo
 takes it back:
@@ -329,8 +331,9 @@ takes it back:
   spread. 900 hatches: the GPU keeps its 60 frames a second, with two frames'
   time when the patterns are made again; the CPU takes 20 ms a frame with
   their strokes.
-- **Not checked yet:** the same drawing side by side with AutoCAD or
-  ProgeCAD.
+- **In ProgeCAD** the strokes are the same
+  ([report](../../testing/progecad-hatches.md)).
+  Not checked yet side by side with AutoCAD.
 
 3b (2026-12-24), gradients and background color:
 
@@ -359,7 +362,10 @@ takes it back:
   before. 900 gradients side by side, on the CPU 12.9 ms a frame from far and
   11.3 ms filling the view; on the GPU 0.8 ms. ARES's gas station, with 457
   gradients, from 17 to 32 ms on the CPU where they fill the view.
-- **Not checked yet:** as 3a; and no sample drawing has a background color.
+- **In ProgeCAD** ([report](../../testing/progecad-hatches.md)) the figures,
+  their colors, their angles and the background colors look the same; how far a color
+  reaches differs in some. Which one is as AutoCAD is still to be compared.
+- **Not checked yet:** no sample drawing has a background color.
   The reference machine measures the gradients later, when the maintainer
   arranges it; no pull request waits for it.
 
@@ -561,7 +567,8 @@ mockup's alternative A, *only what is used* (maintainer, 2026-12-24).
   made of chords once it is found again.
 - **Checked** with the associative hatches of the public samples: all follow
   their objects, moved, at the same size. Written to DWG and DXF and read
-  again, ours still follow. Not checked yet in ProgeCAD or AutoCAD.
+  again, ours still follow, and in ProgeCAD too
+  ([report](../../testing/progecad-hatches.md)). Not checked yet in AutoCAD.
 - **Cost** on the development machine, with 1,600 rooms of a hatch and a
   column each: opening the drawing, 18 ms, 14 before; saving it, 36 ms, 30
   before; moving all of it, 52 ms, 26 before; moving the walls and columns
