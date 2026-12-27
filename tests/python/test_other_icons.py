@@ -149,7 +149,7 @@ def test_the_table_tools_have_theirs(qtbot: QtBot, tool: str) -> None:
 #: The letters of a text's format; the colors' tools, whose accent is the bar
 #: of the color; every border, all of them shown, and none, all faded; the sum.
 OF_ONE_COLOR = {
-    *("table:bold", "table:italic", "table:text_color", "table:fill"),
+    *("table:bold", "table:italic", "table:text_color", "table:fill", "table:design_color"),
     *("table:borders_all", "table:borders_none"),
     *("table:autosum", "table:sum", "table:average", "table:count"),
     *("table:max", "table:min"),

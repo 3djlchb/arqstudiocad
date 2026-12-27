@@ -114,6 +114,7 @@ impl Document {
         doc.rebuild_model();
         doc.find_block_tables();
         doc.find_block_formulas();
+        doc.dress_read_tables();
         // Associative dimensions follow their objects (ADR 0059 D4); the
         // links are derived as it is set.
         doc.set_evaluator(

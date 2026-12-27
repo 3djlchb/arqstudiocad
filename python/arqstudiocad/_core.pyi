@@ -99,6 +99,7 @@ __all__ = [
     "CadSpline",
     "CadTableCell",
     "CadTableGrid",
+    "CadTableSheet",
     "CadText",
     "CadTextList",
     "CadTextStyle",
@@ -200,6 +201,29 @@ class _CellStyle(TypedDict):
 class _TableStyle(TypedDict):
     up: bool
     cells: list[_CellStyle]
+
+@type_check_only
+class _TableLookOptions(TypedDict):
+    header: bool
+    bands: bool
+    columns: bool
+    first: bool
+    last: bool
+
+@type_check_only
+class _TableLook(TypedDict):
+    design: tuple[str, tuple[int, int, int]] | None
+    base: str | None
+    options: _TableLookOptions | None
+
+@type_check_only
+class _TableExtras(TypedDict):
+    look: _TableLookOptions
+    number: str | None
+    total: str | None
+    sheet: CadTableSheet | None
+
+type _DesignThumb = tuple[list[tuple[CadColor | None, CadColor, CadColor | None]], CadColor | None]
 
 type _DimStyleValue = float | int | bool | str | CadColor | None
 type _DimSampleLine = tuple[str, str, bool, list[tuple[float, float]]]
@@ -1222,8 +1246,10 @@ class CadDocument:
         style: str | None = None,
         texts: Sequence[Sequence[str]] = ...,
         row_kinds: _RowKinds | None = None,
+        extras: _TableExtras | None = None,
     ) -> tuple[int, CadChangeSet]: ...
     def table_column_width(self) -> float: ...
+    def table_sheet_width(self, sheet: CadTableSheet, style: str | None = None) -> float: ...
     def table_in_window(
         self,
         first: _PointLike,
@@ -1234,10 +1260,13 @@ class CadDocument:
         row_lines: int = 1,
         style: str | None = None,
         row_kinds: _RowKinds | None = None,
+        extras: _TableExtras | None = None,
     ) -> tuple[_Point, int, float, int, int]: ...
     def table_row_kinds(self, style: str | None = None) -> _RowKinds: ...
     def table_grid(self, entity_id: int) -> CadTableGrid: ...
     def table_cell(self, entity_id: int, row: int, column: int) -> CadTableCell: ...
+    def table_texts(self, entity_id: int) -> list[list[CadTableCell]]: ...
+    def table_figures(self, entity_id: int) -> list[float]: ...
     def table_cell_at(self, at: _PointLike) -> tuple[int, int, int] | None: ...
     def set_table_cells(
         self,
@@ -1264,6 +1293,20 @@ class CadDocument:
     ) -> CadChangeSet: ...
     def table_style_of(self, entity_id: int) -> str | None: ...
     def set_table_style(self, entity_id: int, name: str) -> CadChangeSet: ...
+    def table_look(self, entity_id: int) -> _TableLook: ...
+    def set_table_design(
+        self,
+        entity_id: int,
+        design: tuple[str, tuple[int, int, int]] | None,
+        name: str = "",
+    ) -> CadChangeSet: ...
+    def set_table_look(self, entity_id: int, options: _TableLookOptions) -> CadChangeSet: ...
+    def table_style_look(self, style: str | None = None) -> _TableLook: ...
+    def use_table_design(
+        self, style: str, design: tuple[str, tuple[int, int, int]], name: str
+    ) -> CadChangeSet: ...
+    @staticmethod
+    def table_design_thumb(family: str, color: tuple[int, int, int]) -> _DesignThumb: ...
     def set_table_grip(self, entity_id: int, index: int, point: _PointLike) -> CadChangeSet: ...
     def check_table_grip(self, entity_id: int, index: int, point: _PointLike) -> None: ...
     def table_cell_kinds(self, entity_id: int) -> list[tuple[int, str]]: ...
@@ -1392,12 +1435,26 @@ class CadDocument:
         self, entity_id: int, cells: tuple[int, int, int, int], heading: str
     ) -> CadChangeSet: ...
     def table_formulas(self, entity_id: int) -> list[tuple[int, int, str]]: ...
+    def table_out(
+        self, entity_id: int
+    ) -> list[list[tuple[str, float | bool | None, str, str | None]]]: ...
     def work_out(
         self,
         formula: str,
         cells: Sequence[Sequence[str]],
         blocks: Sequence[tuple[str, str, int]] = ...,
     ) -> str: ...
+    def table_rules(self, entity_id: int) -> list[list[tuple[str, str]]]: ...
+    def set_table_rules(
+        self, entity_id: int, rules: Sequence[Sequence[tuple[str, str]]]
+    ) -> CadChangeSet: ...
+    def add_table_rule(
+        self, entity_id: int, rule: Sequence[tuple[str, str]], instead: bool = False
+    ) -> CadChangeSet: ...
+    def clear_table_rules(
+        self, entity_id: int, cells: tuple[int, int, int, int] | None = None
+    ) -> CadChangeSet: ...
+    def table_rule_problem(self, entity_id: int, rule: Sequence[tuple[str, str]]) -> str | None: ...
     def table_totals(self, entity_id: int) -> tuple[list[int], int | None]: ...
     def table_columns(self, entity_id: int) -> list[tuple[str, bool]]: ...
     def set_table_total(self, entity_id: int, label: str | None) -> CadChangeSet: ...
@@ -1436,20 +1493,31 @@ class CadDocument:
         row_lines: int = 1,
         style: str | None = None,
         row_kinds: _RowKinds | None = None,
+        extras: _TableExtras | None = None,
+        design: tuple[str, tuple[int, int, int]] | None = None,
     ) -> tuple[
         tuple[float, float],
         list[tuple[_Box, CadColor]],
         list[tuple[_Box, CadColor, int]],
-        list[tuple[_RowKind, _Point, int, float, float, CadColor]],
+        list[tuple[_RowKind, _Point, int, float, float, CadColor, str]],
     ]: ...
     def add_block_table(
-        self, insertion: _PointLike, config: CadBlockTable, style: str | None = None
+        self,
+        insertion: _PointLike,
+        config: CadBlockTable,
+        style: str | None = None,
+        look: _TableLookOptions | None = None,
     ) -> tuple[int, CadChangeSet]: ...
     def block_table(self, entity_id: int) -> CadBlockTable | None: ...
     def set_block_table(self, entity_id: int, config: CadBlockTable) -> CadChangeSet: ...
     def tied_cell(self, entity_id: int, row: int, column: int) -> tuple[str | None, str] | None: ...
     def block_table_sample(
-        self, config: CadBlockTable, style: str | None = None, table: int | None = None
+        self,
+        config: CadBlockTable,
+        style: str | None = None,
+        table: int | None = None,
+        look: _TableLookOptions | None = None,
+        design: tuple[str, tuple[int, int, int]] | None = None,
     ) -> _SampledBlockTable: ...
     def create_layer(self, name: str) -> tuple[int, CadChangeSet]: ...
     def rename_layer(self, layer_id: int, name: str) -> CadChangeSet: ...
@@ -1781,6 +1849,18 @@ class CadNumberFormat:
     def after(self) -> str: ...
     def __eq__(self, value: object, /) -> bool: ...
     __hash__: ClassVar[None]  # type: ignore[assignment]
+
+@final
+class CadTableSheet:
+    def __new__(
+        cls,
+        rows: Sequence[Sequence[tuple[str, bool, CadNumberFormat | None]]],
+        merged: Sequence[tuple[int, int, int, int]],
+        widths: Sequence[float],
+    ) -> CadTableSheet: ...
+    @property
+    def size(self) -> tuple[int, int]: ...
+    def labels(self, row_kinds: _RowKinds) -> int: ...
 
 @final
 class CadBlockTable:
@@ -2349,6 +2429,7 @@ class CadView:
         style: str | None = None,
         corner: _PointLike | None = None,
         row_kinds: _RowKinds | None = None,
+        extras: _TableExtras | None = None,
     ) -> list[list[_Point]]: ...
     def dimension_outlines(
         self,

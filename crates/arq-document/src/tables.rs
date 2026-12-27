@@ -169,7 +169,7 @@ pub(crate) fn placement(cad: &CadDocument, table: &Table, record: &BlockRecord) 
 /// What `table`, stored with no block, draws, made by ours (ADR 0069 D2),
 /// and what takes it to where the table is; None when ours cannot.
 pub(crate) fn made_parts(doc: &Document, table: &Table) -> Option<(Vec<EntityType>, Transform)> {
-    let parts = crate::table_block::generate(doc.cad(), table, &|h| doc.block_box(h))?;
+    let parts = doc.ruled_parts(table)?;
     Some((parts, Frame::of(table).placement()))
 }
 

@@ -192,6 +192,7 @@ def followed(viewport: Viewport, at: tuple[float, float]) -> tuple[TableShape, P
         corner=table.corner,
         style=table.style,
         row_kinds=table.row_kinds,
+        extras=table.extras,
     )
     shown = {i.points for i in viewport.overlay().items if isinstance(i, Stroke)}
     assert len(paths) >= 6

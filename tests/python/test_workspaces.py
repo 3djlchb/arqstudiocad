@@ -221,6 +221,7 @@ def test_ribbon_tabs_groups_and_buttons(qtbot: QtBot) -> None:
         "Blocks",
         "Rows and Columns",
         "Data",
+        "Design",
         "Configuration",
         "Close",
         "Boundaries",
