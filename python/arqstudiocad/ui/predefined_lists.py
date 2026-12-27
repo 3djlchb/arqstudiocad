@@ -240,6 +240,7 @@ def predefined_lists() -> tuple[ListGroup, ...]:
         of(
             tr("Insert Table"),
             one("table.style", tr("Table style"), DRAWING, _table_styles),
+            one("table.sheet", tr("Sheet"), FIXED, _table_sheets),
             one("table.template", tr("Template"), FIXED, _table_templates),
             one("table.cell_style", tr("Cell styles"), FIXED, _cell_styles),
         ),
@@ -463,6 +464,7 @@ def _linetype_names(document: CadDocument) -> list[Row]:
 _text_names = _from(lambda document: document.text_styles(), lambda: tr("Style"))
 _dimension_names = _from(lambda document: document.dimension_styles(), lambda: tr("Style"))
 _table_styles = _from(lambda document: document.table_styles(), lambda: tr("Style"))
+_table_sheets = _these(lambda: [f"{tr('Sheet')} {number}" for number in range(1, 4)])
 _table_templates = _these(lambda: [template_name(each) for each in TEMPLATES])
 _groupings = _these(lambda: [grouping_label(each) for each in GROUPINGS])
 _orders = _these(lambda: [order_label(each) for each in ORDERS])

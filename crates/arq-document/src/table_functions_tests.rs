@@ -158,7 +158,7 @@ fn dates_and_what_formulas_give_are_sorted_as_what_they_are() {
 }
 
 #[test]
-fn they_are_read_back_in_the_versions_with_a_place_for_them() {
+fn they_are_read_back_in_every_version() {
     let make = || {
         with(&[
             (2, 0, "15/03/2027"),
@@ -180,11 +180,6 @@ fn they_are_read_back_in_the_versions_with_a_place_for_them() {
         ];
         assert_eq!(says(doc, id)[2..], shown, "{what}");
         assert_eq!(fields(doc), 0, "{what}");
-        let (version, kind) = what.split_once(" table.").unwrap();
-        if version <= if kind == "dwg" { "AC1021" } else { "AC1018" } {
-            assert_eq!(typed(doc, id, 2, 1), "15/04/2027", "{what}");
-            return;
-        }
         assert_eq!(typed(doc, id, 2, 1), "=EDATE(A3,1)", "{what}");
         assert_eq!(typed(doc, id, 3, 0), "=IF(B4>9,1,\"\")", "{what}");
         assert_eq!(typed(doc, id, 3, 2), "=A3+1", "{what}");

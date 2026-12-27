@@ -134,6 +134,11 @@ fn a_radius_and_a_diameter_are_made_toward_their_text() {
         [(10.0, 20.0), (10.0, 15.0), (10.0, 25.0), (10.0, 12.0)]
     );
     assert_eq!(text(&doc, diameter[0]), "\u{2205}10");
+    // Put there by the user: ProgeCAD moves it back to its style's place
+    // when it follows its circle, if it is not said.
+    for id in [radius[0], diameter[0]] {
+        assert!(dim(&doc, id).base().text_user_positioned);
+    }
     assert!(!doc.is_associative(diameter[0]), "no object named");
     let style = &dim(&doc, radius[0]).base().style_name;
     assert_eq!(style, &doc.cad().header.current_dimstyle_name);
