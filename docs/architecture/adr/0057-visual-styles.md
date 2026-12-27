@@ -227,7 +227,9 @@ Shaded with Edges, built:
   - Shaded's orbit step is unchanged, 42.0 ms on `main` and 41.1–42.0 ms
     now;
   - Shaded with Edges takes 45.1–46.4 ms, 1.09–1.12 times Shaded.
-  - The reference machine's row is still to add (D8).
+  - On the reference machine (D8,
+    [measured](../../testing/reference-machine/2026-12-22/visual-styles.txt)):
+    123 ms an orbit step, 1.14 times Shaded's 108.
 
 ### Amendments from delivery 3 (2026-12-22)
 
@@ -292,7 +294,8 @@ Hidden, built:
     neighbours, takes 100–127 ms (55 ms before welding, 403 ms when
     found one mesh after another);
   - Shaded and Shaded with Edges are unchanged.
-  - The reference machine's row is still to add (D8).
+  - On the reference machine (D8, the same report): 159 ms an orbit
+    step, 1.48 times Shaded's, about 6 steps a second.
 
 ### Amendments from delivery 4 (2026-12-23)
 
@@ -335,7 +338,8 @@ To draw that, in every shaded style alike:
   - X-Ray's orbit step takes 43.5–45.2 ms, 1.01–1.02 times Shaded's;
   - the other styles take 1–4 % more than on `main` (Shaded 43.1–44.3
     ms against 42.4–42.7), within the noise;
-  - the reference machine's rows are still to add (D8).
+  - on the reference machine (D8, the same report): 124 ms an orbit
+    step, 1.15 times Shaded's.
 
 ### Amendments from delivery 5 (2026-12-22)
 
