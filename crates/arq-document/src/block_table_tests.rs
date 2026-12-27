@@ -1427,3 +1427,126 @@ fn for_a_spreadsheet_a_picture_is_an_empty_cell() {
     }
     assert!(pictures > 0 && texts.iter().flatten().any(|cell| cell.hold.is_some()));
 }
+
+#[test]
+fn rules_follow_the_blocks() {
+    use crate::table_rules::tests::{give, says};
+    let mut doc = drawing();
+    let id = add(&mut doc, budget());
+    let laid = doc.laid_now(id).unwrap();
+    let of = |laid: &Laid, name: &str| {
+        let key = format!("block:{name}");
+        let found = laid.rows.iter().position(|row| *row == key);
+        found.unwrap_or_else(|| panic!("{:?}", laid.rows)) + 1
+    };
+    let (first, last) = (of(&laid, "Door-80"), of(&laid, "Window"));
+    let all = format!("filled|cells=I{}:I{}|bold=1", 3, laid.rows.len());
+    let one = format!("formula|cells=I{last}|value==G{last}>1|bold=1");
+    let doors = format!(
+        "formula|cells=A{first}:A{}|value==G{first}>1|bold=1",
+        of(&laid, "Door-100")
+    );
+    give(&mut doc, id, &[&all, &one, &doors]);
+
+    // One more door, the first of them: the rows under it go down.
+    block(
+        &mut doc,
+        "Door-070",
+        (70.0, 80.0),
+        data("P00", "Joinery", "Doors", "Door", "99"),
+    );
+    change(&mut doc, |doc| {
+        place(doc, "Door-070", 1);
+    });
+    let laid = doc.laid_now(id).unwrap();
+    let now = says(&doc, id);
+    let last = of(&laid, "Window");
+    assert_eq!(now[1], format!("I{last} =G{last}>1"));
+    assert_eq!(now[0], format!("I3:I{}", laid.rows.len()));
+    let doors = ["Door-100", "Door-80", "Door-070"].map(|name| of(&laid, name));
+    assert!(doors[2] < doors[1]);
+    let (top, bottom) = (doors.iter().min().unwrap(), doors.iter().max().unwrap());
+    assert_eq!(now[2], format!("A{top}:A{bottom} =G{top}>1"));
+
+    // A column of its own put before, and a row taken out.
+    let count = 1;
+    let put = TableEdit::InsertColumns {
+        column: 0,
+        count,
+        after: false,
+    };
+    doc.edit_table(id, &put).unwrap();
+    assert_eq!(says(&doc, id)[1], format!("J{last} =H{last}>1"));
+    let last = last - 1;
+    doc.edit_table(id, &TableEdit::RemoveRows(last, last))
+        .unwrap();
+    assert_eq!(says(&doc, id).len(), 2);
+
+    // A row of its own, under the header.
+    let put = TableEdit::InsertRows {
+        row: 1,
+        count: 1,
+        after: true,
+    };
+    doc.edit_table(id, &put).unwrap();
+    give(
+        &mut doc,
+        id,
+        &["filled|cells=B3|bold=1", "filled|cells=B5|bold=1"],
+    );
+    doc.edit_table(id, &TableEdit::RemoveRows(2, 2)).unwrap();
+    assert_eq!(says(&doc, id), ["B4"]);
+}
+
+#[test]
+fn a_rule_reaches_the_blocks_that_come_at_its_ends() {
+    let old = ["title", "header", "block:b", "block:c", "total:all"].map(str::to_owned);
+    let line = |key: &str| Line {
+        key: key.to_owned(),
+        group: String::new(),
+        kind: LineKind::Title,
+    };
+    let lines: Vec<Line> = [
+        "title",
+        "header",
+        "block:a",
+        "block:b",
+        "block:c",
+        "block:d",
+        "total:all",
+    ]
+    .map(line)
+    .into();
+    let row = |old: Option<usize>, line: usize| (old, Some(line));
+    let rows = [
+        row(Some(0), 0),
+        row(Some(1), 1),
+        row(None, 2),
+        row(Some(2), 3),
+        row(Some(3), 4),
+        row(None, 5),
+        row(Some(4), 6),
+    ];
+    let to = |first, last| reach(&old, &lines, &rows, (first, last));
+    assert_eq!(to(3, 4), (2, 5));
+    // Of the first ones alone, or the last ones; and of no block.
+    assert_eq!((to(3, 3), to(4, 4)), ((2, 3), (4, 5)));
+    assert_eq!((to(1, 1), to(6, 6)), ((1, 1), (6, 6)));
+    // The last one went, and another came.
+    let rows = [
+        row(Some(0), 0),
+        row(Some(1), 1),
+        row(Some(2), 3),
+        row(None, 5),
+    ];
+    assert_eq!(reach(&old, &lines, &rows, (2, 2)), (2, 3));
+    // Nothing under them.
+    let rows = [
+        row(Some(0), 0),
+        row(Some(1), 1),
+        row(Some(2), 3),
+        row(Some(3), 4),
+        row(None, 5),
+    ];
+    assert_eq!(reach(&old[..4], &lines, &rows, (3, 3)), (3, 4));
+}

@@ -114,6 +114,7 @@ pub use arq_document::{
     CellOut, CellStyleSettings, Held, RowKind, SampleCell, SampleRow, SampleRowKind, SheetCell,
     StyleBorder, TableExtras, TableSample, TableSheet, TableSpec, TableStyleSettings, TableWindow,
 };
+pub use arq_document::{CellRule, RuleChange, RuleProblem};
 pub use arq_document::{
     DEFAULT_VIEW_FRACTION, Figure, MOST_MARKS, MarkWith, Marker, MarkerSize, figure,
 };

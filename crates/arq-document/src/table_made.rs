@@ -761,7 +761,7 @@ impl Document {
         let Some(EntityType::Table(table)) = self.cad().get_entity(h) else {
             return Err(DocumentError::EntityNotFound(h.value()));
         };
-        let Some(parts) = generate(self.cad(), table, &|h| self.block_box(h)) else {
+        let Some(parts) = self.ruled_parts(table) else {
             let why =
                 undrawable(self.cad(), table).map_or("its sizes are not numbers", TableHold::why);
             return Err(refused(format!("the table cannot be drawn: {why}")));

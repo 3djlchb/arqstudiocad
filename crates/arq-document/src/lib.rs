@@ -123,6 +123,9 @@ mod table_lists;
 mod table_made;
 mod table_out;
 mod table_props;
+mod table_rules;
+mod table_rules_draw;
+mod table_rules_given;
 mod table_scale;
 mod table_serials;
 mod table_sheet;
@@ -231,6 +234,10 @@ pub use table_made::{
 };
 pub use table_out::{CellOut, Held};
 pub use table_props::{CellLocks, CellsLook};
+pub use table_rules::{
+    AverageTest, CellRule, Comparison, IconSet, LimitKind, Period, RuleChange, RuleFormat,
+    RuleLimit, RuleProblem, RuleTest, TextTest,
+};
 pub use table_sheet::{SheetCell, TableSheet};
 pub use table_style_settings::{CellStyleSettings, StyleBorder, TableStyleSettings};
 pub use table_styles::TableStyleSummary;

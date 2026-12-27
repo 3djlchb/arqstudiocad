@@ -44,7 +44,7 @@ impl Document {
             let table = matches!(entity, EntityType::Table(_));
             let to = editor.add_copy(entity, Handle::NULL)?;
             if table {
-                editor.copy_design_options(Some(self), from, Handle::new(to));
+                editor.copy_table_records(Some(self), from, Handle::new(to));
             }
             moved.insert(from, Handle::new(to));
         }
@@ -81,7 +81,7 @@ impl Document {
             if table {
                 self.bring_table_block(id, editor)?;
                 self.bring_table_style(id, editor)?;
-                self.copy_design_options(Some(editor), from, Handle::new(id));
+                self.copy_table_records(Some(editor), from, Handle::new(id));
             }
         }
         self.associate_brought(editor, &moved);
@@ -205,7 +205,7 @@ impl Document {
                 if table {
                     self.bring_table_block(id, editor)?;
                     self.bring_table_style(id, editor)?;
-                    self.copy_design_options(Some(editor), from, Handle::new(id));
+                    self.copy_table_records(Some(editor), from, Handle::new(id));
                 }
             }
             self.associate_brought(editor, &moved);

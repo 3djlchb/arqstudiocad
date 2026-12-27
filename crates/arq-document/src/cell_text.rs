@@ -30,6 +30,8 @@ pub struct Emphasis {
     pub italic: bool,
     /// With a line under it.
     pub underline: bool,
+    /// With a line through it.
+    pub strike: bool,
     /// Each line but its paragraph's last from side to side.
     pub justified: bool,
 }
@@ -93,7 +95,7 @@ impl Spoken<'_> {
 }
 
 /// `value` apart from the codes round all of it: its font, bold or italic,
-/// its lean, its underline and whether it is justified; None when it has any
+/// its lean, its lines under and through it and whether it is justified; None when it has any
 /// others, or some in part of it.
 pub(crate) fn spoken(value: &str) -> Option<Spoken<'_>> {
     let mut found = Spoken {
@@ -128,6 +130,9 @@ pub(crate) fn spoken(value: &str) -> Option<Spoken<'_>> {
         } else if rest.starts_with("\\L") {
             found.emphasis.underline = true;
             start += 2;
+        } else if rest.starts_with("\\K") {
+            found.emphasis.strike = true;
+            start += 2;
         } else if let Some(code) = rest.strip_prefix("\\f") {
             let (font, _) = code.split_once(';')?;
             let mut parts = font.split('|');
@@ -151,7 +156,14 @@ pub(crate) fn spoken(value: &str) -> Option<Spoken<'_>> {
         }
     }
     let mut stop = end;
-    if found.emphasis.underline && ends_in_code(&value[start..end], 'l') {
+    let Emphasis {
+        underline, strike, ..
+    } = found.emphasis;
+    let mut open = [(underline, 'l'), (strike, 'k')];
+    while let Some(at) =
+        (open.iter()).position(|(is, code)| *is && ends_in_code(&value[start..stop], *code))
+    {
+        open[at].0 = false;
         stop -= 2;
     }
     let text = &value[start..stop];
@@ -193,6 +205,7 @@ fn emphasized(text: &str, emphasis: Emphasis, own: Option<&str>, face: &Face) ->
         bold,
         italic,
         underline,
+        strike,
         justified,
     } = emphasis;
     let text = &if justified && !text.is_empty() {
@@ -201,7 +214,7 @@ fn emphasized(text: &str, emphasis: Emphasis, own: Option<&str>, face: &Face) ->
         text.to_owned()
     };
     let turned = bold != face.bold;
-    if text.is_empty() || !(turned || italic || underline || own.is_some()) {
+    if text.is_empty() || !(turned || italic || underline || strike || own.is_some()) {
         return text.to_owned();
     }
     let mut codes = String::new();
@@ -216,6 +229,9 @@ fn emphasized(text: &str, emphasis: Emphasis, own: Option<&str>, face: &Face) ->
     }
     if underline {
         codes.push_str("\\L");
+    }
+    if strike {
+        codes.push_str("\\K");
     }
     format!("{{{codes}{text}}}")
 }

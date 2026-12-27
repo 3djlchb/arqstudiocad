@@ -200,23 +200,33 @@ fn every(table: &mut Table) -> impl Iterator<Item = &mut TableCell> {
 }
 
 /// Makes the formulas of `table` name the cells they did, its rows or its
-/// columns now where `slot` says, None for one that is gone; a range is the
-/// one from the first of its own that are left to the last.
+/// columns now where `slot` says, as [`followed`].
 pub(crate) fn follow(table: &mut Table, way: Way, slot: impl Fn(usize) -> Option<usize>) {
+    for own in every(table) {
+        change(own, |formula| followed(formula, way, &slot));
+    }
+}
+
+/// `formula` naming the cells it did, the rows or the columns of its table now
+/// where `slot` says, None for one that is gone; a range is the one from the
+/// first of its own that are left to the last.
+pub(crate) fn followed(
+    formula: &Formula,
+    way: Way,
+    slot: &dyn Fn(usize) -> Option<usize>,
+) -> Formula {
     let cell = |place: Place| Some(way.at(place, slot(way.of(place))?));
     let range = |a: Place, b: Place| {
         let (first, last) = (way.of(a).min(way.of(b)), way.of(a).max(way.of(b)));
-        let new_first = (first..=last).find_map(&slot)?;
-        let new_last = (first..=last).rev().find_map(&slot)?;
+        let new_first = (first..=last).find_map(slot)?;
+        let new_last = (first..=last).rev().find_map(slot)?;
         Some(if way.of(a) == first {
             (way.at(a, new_first), way.at(b, new_last))
         } else {
             (way.at(a, new_last), way.at(b, new_first))
         })
     };
-    for own in every(table) {
-        change(own, |formula| formula.moved(cell, range));
-    }
+    formula.moved(cell, range)
 }
 
 /// [`follow`], after the rows from `first` to `last` were put in another
@@ -453,10 +463,22 @@ pub(crate) fn lifted<'a>(cad: &CadDocument, table: &'a Table) -> Cow<'a, Table> 
     new
 }
 
-/// Works out the formulas of `table`, a [`lifted`] one, each after those it
-/// needs, and writes what they give. One that needs itself is an error.
-pub(crate) fn calculate(doc: &Document, table: &mut Table) -> DocumentResult<()> {
-    const NONE: usize = usize::MAX;
+/// The formulas of a table, each with its row and its column.
+type Formulas = Vec<((usize, usize), Option<Formula>)>;
+
+/// What each cell of `table`, a [`lifted`] one, holds, row by row: what its
+/// formula gives, if it has one.
+pub(crate) fn values(doc: &Document, table: &Table) -> DocumentResult<Vec<Value>> {
+    let (own, formulas) = formulas_in(table);
+    Ok(worked(doc, table, &own, &formulas)?.0)
+}
+
+/// That a cell has no formula.
+const NONE: usize = usize::MAX;
+
+/// Which of the formulas of `table`, a [`lifted`] one, each cell has, and
+/// those.
+fn formulas_in(table: &Table) -> (Vec<usize>, Formulas) {
     let (tall, wide) = (table.rows.len(), table.columns.len());
     // Which formula each cell has.
     let mut own = vec![NONE; tall * wide];
@@ -470,9 +492,19 @@ pub(crate) fn calculate(doc: &Document, table: &mut Table) -> DocumentResult<()>
             }
         }
     }
-    if formulas.is_empty() {
-        return Ok(());
-    }
+    (own, formulas)
+}
+
+/// Works out `formulas`, those of `table`, each after those it needs: what
+/// each cell holds then, and whether AutoCAD does not work out each formula, or
+/// not to the same. One that needs itself is an error.
+fn worked(
+    doc: &Document,
+    table: &Table,
+    own: &[usize],
+    formulas: &Formulas,
+) -> DocumentResult<(Vec<Value>, Vec<bool>)> {
+    let (tall, wide) = (table.rows.len(), table.columns.len());
     let mut read = 0_usize;
     let needs: Vec<Vec<usize>> = formulas
         .iter()
@@ -521,7 +553,7 @@ pub(crate) fn calculate(doc: &Document, table: &mut Table) -> DocumentResult<()>
         })
         .collect();
     let blocks = Blocks::of(doc);
-    let serials = serials(&formulas, tall * wide, wide);
+    let serials = serials(formulas, tall * wide, wide);
     let mut given = vec![false; formulas.len()];
     let mut begun = vec![false; formulas.len()];
     for first in 0..formulas.len() {
@@ -564,6 +596,19 @@ pub(crate) fn calculate(doc: &Document, table: &mut Table) -> DocumentResult<()>
             path.pop();
         }
     }
+    Ok((values, given))
+}
+
+/// Works out the formulas of `table`, a [`lifted`] one, and writes what they
+/// give.
+pub(crate) fn calculate(doc: &Document, table: &mut Table) -> DocumentResult<()> {
+    let (own, formulas) = formulas_in(table);
+    if formulas.is_empty() {
+        return Ok(());
+    }
+    let wide = table.columns.len();
+    let (values, given) = worked(doc, table, &own, &formulas)?;
+    let says = doc.calculation();
     for (((row, column), _), ours) in formulas.iter().zip(given) {
         let cell = &mut table.rows[*row].cells[*column];
         let value = &values[row * wide + column];

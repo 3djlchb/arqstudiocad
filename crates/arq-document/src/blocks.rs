@@ -577,7 +577,7 @@ impl Document {
         let table = matches!(copy, EntityType::Table(_));
         let copy = self.add_copy(copy, owner)?;
         if table {
-            self.copy_design_options(None, handle(id), handle(copy));
+            self.copy_table_records(None, handle(id), handle(copy));
         }
         Ok(copy)
     }

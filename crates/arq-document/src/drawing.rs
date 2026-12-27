@@ -1541,6 +1541,7 @@ fn xref_marker(label: &str, base: Vector3, t: &Transform, color: Color, out: &mu
         wrap: None,
         bold: false,
         underline: false,
+        strike: false,
         justified: false,
     };
     let Some(laid) = layout(&frame) else { return };
