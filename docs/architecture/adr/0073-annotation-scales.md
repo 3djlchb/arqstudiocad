@@ -343,8 +343,37 @@ What each delivery settled as it was made.
   step. Changing only a precision, or the angles, does not.
 - **Linetypes and pattern files** still go by MEASUREMENT, as in AutoCAD: it
   says which file they come from, not how long a unit is.
-- The question, and what may be answered, are the ones of ADR 0072 until
-  delivery 2; its note now says that hatches go by the answer too.
+- The question, and what may be answered, are the ones of ADR 0072; its note
+  now says that hatches go by the answer too.
+
+**Delivery 2, the Units button.**
+
+- **It is always in the status bar**, in the Model tab and on a sheet, between
+  PAPER / MODEL and the viewport's lock and scale. It shows the unit all goes
+  by: what was said, or else the drawing's.
+- **Its list** has millimetres, centimetres, metres, feet and inches, and the
+  drawing's own when it is another; each with a usual scale as it is written
+  in it, 1:100 or 1/4" = 1'-0". Choosing one sets INSUNITS and drops what had
+  been said, in one undo step named UNITS. Nothing drawn changes size.
+- **When what was said is not what the drawing declares**, the list says in
+  which unit blocks are inserted.
+- **Choose by the Size of the Model** opens the question of ADR 0072 (P3) from
+  the model too. Its answer leaves INSUNITS as it is. An answer that is what
+  the drawing declares is kept as well, and a sheet asks no more.
+- It is no part of the block editor, whose units are the block's, and waits
+  while a command runs.
+- What changes with the unit when there are annotations made is delivery 8.
+  Until then a viewport keeps what it shows, and says its scale in the new
+  unit.
+- **Checked in ProgeCAD 2026** (26.0.12.5, 2026-12-27): drawings changed here to
+  centimetres, metres, inches, feet and yards, in DWG and one in DXF, and one of
+  Autodesk's samples changed to centimetres. Each opens with its new INSUNITS,
+  no error in AUDIT and its extents as they were; a piece of 1,000 mm inserted
+  there comes in at its size (0.1, 0.001, 0.0394, 0.00328 and 0.00109). Saved
+  by ProgeCAD and read again here, each keeps its unit, and so does the one
+  whose unit was only said.
+- **Start-up** takes what it took on the development machine: 1.00 times, by the
+  best of twelve starts each. The reference machine is still to measure it.
 
 ## Sources
 

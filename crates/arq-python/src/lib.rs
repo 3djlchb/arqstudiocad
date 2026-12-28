@@ -52,6 +52,21 @@ fn table_functions() -> Vec<(&'static str, usize, Option<usize>)> {
     arq_core::table_functions().collect()
 }
 
+/// How many millimetres the unit INSUNITS numbers `code` is; None for 0, no
+/// unit, and for a number it does not have.
+#[pyfunction]
+fn unit_millimetres(code: i16) -> Option<f64> {
+    arq_core::unit_millimetres(code)
+}
+
+/// A usual scale as a drawing in the unit INSUNITS numbers `code` has it: its
+/// name, and how many units of the paper, in millimetres or inches, are how
+/// many of the drawing. None as `unit_millimetres`.
+#[pyfunction]
+fn sample_scale(code: i16) -> Option<(&'static str, f64, f64)> {
+    arq_core::sample_scale(code)
+}
+
 /// `text` in the built-in font, as segments `((x0, y0), (x1, y1))` whose
 /// capital letters are 1 high, starting at the origin on the baseline:
 /// what draws a complex linetype's text.
@@ -66,6 +81,8 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(set_writer, m)?)?;
     m.add_function(wrap_pyfunction!(table_functions, m)?)?;
     m.add_function(wrap_pyfunction!(text_strokes, m)?)?;
+    m.add_function(wrap_pyfunction!(unit_millimetres, m)?)?;
+    m.add_function(wrap_pyfunction!(sample_scale, m)?)?;
     errors::register(m)?;
     gpu::register(m)?;
     hatching::register(m)?;

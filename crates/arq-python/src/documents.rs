@@ -1744,6 +1744,13 @@ impl CadDocument {
         self.read(|cad| cad.document().model_unit())
     }
 
+    /// What a model unit is, as INSUNITS numbers it: as the user said, or as
+    /// the drawing's units say; 0 when neither does.
+    #[getter]
+    fn model_unit_code(&self) -> PyResult<i16> {
+        self.read(|cad| cad.document().model_unit_code())
+    }
+
     /// What the user said a model unit is, as INSUNITS numbers it, for all
     /// that measures paper or a real thing; None when nobody did.
     #[getter]

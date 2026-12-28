@@ -67,7 +67,9 @@ from arqstudiocad._core import (
     __version__,
     distinct_hatch_areas,
     gradient_shades,
+    sample_scale,
     set_writer,
+    unit_millimetres,
 )
 from arqstudiocad.product import APP_NAME
 
@@ -158,4 +160,6 @@ __all__ = [
     "UnsupportedFormatError",
     "distinct_hatch_areas",
     "gradient_shades",
+    "sample_scale",
+    "unit_millimetres",
 ]
