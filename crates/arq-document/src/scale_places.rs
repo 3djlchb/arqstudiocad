@@ -71,6 +71,25 @@ impl Document {
         self.at_size(e, size).map(|at| Cow::Owned(at.e))
     }
 
+    /// `e` as it is at its scale of that size; none when it has none.
+    pub(crate) fn entity_at_size(&self, e: &EntityType, size: f64) -> Option<EntityType> {
+        self.at_size(e, size).map(|at| at.e)
+    }
+
+    /// What the object `id` draws at its scale of that size, its texts as
+    /// their boxes, with their letters if they are to be `read`; nothing when
+    /// it has no such scale.
+    pub(crate) fn outline_at(&self, id: EntityId, size: f64, read: bool) -> Vec<Shape> {
+        let mut shapes = Vec::new();
+        let e = self.cad().get_entity(handle(id));
+        if let Some(mut there) = e.and_then(|e| self.entity_at_size(e, size)) {
+            // As it is there, not as the scale that is current has it.
+            there.common_mut().xdictionary_handle = None;
+            self.outline_place(&there, read, &mut shapes);
+        }
+        shapes
+    }
+
     /// `e` at its scale of that size.
     fn at_size(&self, e: &EntityType, size: f64) -> Option<At> {
         let looks = self.looks_of(e.common());
@@ -127,33 +146,28 @@ impl Document {
                 continue;
             };
             for size in self.sizes_read(e) {
-                if same(size, seen) {
-                    continue;
+                if !same(size, seen) {
+                    shapes.extend(self.outline_at(*id, size, false));
                 }
-                let Some(mut there) = self.at_size(e, size) else {
-                    continue;
-                };
-                // As it is there, not as the scale that is current has it.
-                there.e.common_mut().xdictionary_handle = None;
-                self.outline_place(&there.e, &mut shapes);
             }
         }
         shapes
     }
 
-    /// Adds what `e` draws, its texts as their boxes alone.
-    fn outline_place(&self, e: &EntityType, shapes: &mut Vec<Shape>) {
+    /// Adds what `e` draws, its texts as their boxes, with their letters if
+    /// they are to be `read`.
+    fn outline_place(&self, e: &EntityType, read: bool, shapes: &mut Vec<Shape>) {
         match e {
             EntityType::Text(_) | EntityType::MText(_) | EntityType::AttributeEntity(_) => {
                 let boxes = self.shapes_of(e);
-                shapes.extend(boxes.filter(|shape| matches!(shape, Shape::Text(_))));
+                shapes.extend(boxes.filter(|shape| read || matches!(shape, Shape::Text(_))));
             }
             EntityType::Insert(insert) => {
                 let mut bare = insert.clone();
                 let texts = std::mem::take(&mut bare.attributes);
                 shapes.extend(self.shapes_of(&EntityType::Insert(bare)));
                 for text in texts {
-                    self.outline_place(&EntityType::AttributeEntity(text), shapes);
+                    self.outline_place(&EntityType::AttributeEntity(text), read, shapes);
                 }
             }
             EntityType::Dimension(dimension) => {
@@ -161,7 +175,7 @@ impl Document {
                 for part in self.cad().entities_in_block(block) {
                     // The points it measures are drawn once.
                     if !matches!(part, EntityType::Point(_)) {
-                        self.outline_place(part, shapes);
+                        self.outline_place(part, read, shapes);
                     }
                 }
             }

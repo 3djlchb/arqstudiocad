@@ -597,6 +597,57 @@ What each delivery settled as it was made.
   their other places take 2 ms, and nothing is asked again while the view moves.
   The reference machine is still to measure it.
 
+### One scale in each viewport, and the notice (delivery 7)
+
+- **Each in a file of its own:** `missing_scales.rs` in the document and the
+  bindings; `missing_scales.py` and `annotation_autoscale.py` in the
+  application; `missing_scales_notice.py` in the interface.
+- **What is counted:** the model's annotations that would come within the
+  viewport, or the object it is clipped to, if they had its scale: as large as
+  they would be, where they are at the scale of theirs nearest to it, and on
+  layers that show there. A viewport that is off shows none and leaves none out.
+- **It is said by everything that gives a viewport a scale:** the ribbon, the
+  status bar, Properties, the grip, VPSCALE, every way of MVIEW, and a new
+  layout. The command line says how many. The notice, at the foot of the
+  drawing, stops nothing: it adds the scale to all, points at them, or is told
+  Not Now. It comes again when the viewport takes a scale, and when one is
+  entered that leaves some out and was not told Not Now.
+- **Pointing at them** enters the viewport and draws each as it would be; a click
+  leaves one out or puts it back; over 200, as boxes without letters. Esc, a
+  command or leaving the viewport ends it. Adding is one undo step.
+- **Also** in the viewport's menu and in Properties, which says the scale, how
+  many have it, and how many do not and are not seen; a double click adds it.
+- **After a zoom,** the status bar says `≈1:98.4 · Annotations at 1:50`, and a
+  button beside it takes the nearest scale in use that shows as much. A zoom
+  does not count again: the scale is the same.
+- **ANNOAUTOSCALE** gives the scale chosen, for a viewport or in the model, to
+  all the drawing's annotations, in the undo step that chooses it. It is a
+  switch in the status bar too, off at first, and kept for the user, not in the
+  drawing. It takes AutoCAD's numbers, −4 to 4: above zero it is on. There the
+  number says which layers are left out; here those off, frozen or locked always
+  are, and those left on a locked layer are said.
+- **CANNOSCALE** says how many annotations lack the scale chosen in the model,
+  where they are seen dimmed. No notice comes there.
+- **What it does not do yet:** annotations inside blocks are not counted. Leaders,
+  tolerances and the dimensions that cannot take a scale are counted and said,
+  and come with their milestones (04.14 to 04.16). A scale a zoom left, which is
+  not in the list, is said and not offered.
+- **Checked** with local copies of four real drawings, 15 viewports: five leave
+  annotations out, 7 or 88 of them. Given the scale all were seen, and undo gave
+  back what there was.
+- **Checked in ProgeCAD 2026:** a drawing made here, as DWG and as DXF, given a
+  scale by ANNOAUTOSCALE, and the real one whose 88 annotations were given 1:2000
+  by the notice, as DWG. ProgeCAD has the scale in every object, and shows texts
+  and paragraphs in proportion to it; its audit finds nothing new. The attributes
+  of its blocks stay where they were, the difference found with delivery 6.
+- **Corrected here,** from the deliveries before: a block is found by a click, and
+  drawn, as far as its attributes reach at each of its scales. Only the block
+  was counted at the others.
+- **Measured** on the development machine with 5000 texts: what a viewport leaves
+  out takes 22 ms, giving it to 4098 of them 70 ms, and pointing at 200 of them
+  10 ms. A drawing without annotations pays nothing, and the start-up is the
+  same. The reference machine is still to measure it.
+
 ## Sources
 
 Autodesk's help, read on 2026-12-27: "Using Annotative Objects and Annotation

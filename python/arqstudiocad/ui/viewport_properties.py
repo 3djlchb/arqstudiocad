@@ -11,6 +11,7 @@ from arqstudiocad.core import CadChangeSet, CadDocument, CadLayoutViewport
 from arqstudiocad.i18n import tr
 from arqstudiocad.layout_making import device_text, page_text
 from arqstudiocad.layout_viewports import same_scale, scale_text
+from arqstudiocad.missing_scales import give_missing, missing_scales
 from arqstudiocad.plot_styles import BY_NAME_SUFFIX, PlotStyleLibrary, table_text
 from arqstudiocad.session import Session
 from arqstudiocad.ui.number_format import parse_number
@@ -21,6 +22,8 @@ from arqstudiocad.ui.view_turn import same, unit
 VARIES = "__varies__"
 #: A scale that is none of those in use, and a view that is none's.
 CUSTOM = "__custom__"
+#: The row whose double click gives the annotations left out the scale.
+GIVE_SCALE = "viewport.give_scale"
 
 
 def _common(viewports: Sequence[CadLayoutViewport], of: Callable[[CadLayoutViewport], Any]) -> Any:
@@ -144,6 +147,7 @@ def viewport_sections(
         value = sides[name]
         return tr("*Varies*") if value == VARIES else units.length_text(value)
 
+    annotations = _annotations(document, viewports)
     return [
         Section(
             "viewport",
@@ -163,6 +167,7 @@ def viewport_sections(
                 (tr("Clipped"), said),
             ],
         ),
+        *([] if annotations is None else [annotations]),
         Section(
             "geometry",
             tr("Geometry"),
@@ -174,6 +179,33 @@ def viewport_sections(
     ]
 
 
+def _annotations(document: CadDocument, viewports: Sequence[CadLayoutViewport]) -> Section | None:
+    """The scale of the annotations seen through it, how many have it, and
+    how many do not and are not seen (ADR 0073 D4); None for several, or
+    where there are none."""
+    if len(viewports) != 1 or not document.annotations.exist:
+        return None
+    seen = document.annotations.through(viewports[0].id)
+    left_out = len(seen.lacking) + seen.unable
+    without: tuple[str, str] | Property = (tr("Without it, not seen"), str(left_out))
+    if seen.lacking and seen.listed:
+        without = Property(
+            GIVE_SCALE,
+            tr("Without it, not seen"),
+            tr(
+                "{count}: double-click to add {scale}",
+                count=str(left_out),
+                scale=seen.scale.name,
+            ),
+            dialog=True,
+        )
+    return Section(
+        "viewport_annotations",
+        tr("Annotations"),
+        [(tr("Scale"), seen.scale.name), (tr("With it"), str(seen.shown)), without],
+    )
+
+
 def edit_viewports(
     session: Session,
     document: CadDocument,
@@ -182,7 +214,8 @@ def edit_viewports(
     value: object,
     scale_to: Callable[[float], None],
 ) -> str | None:
-    """Does what row ``key`` says to them; returns why not, if refused.
+    """Does what row ``key`` says to them; returns what is to be said: why
+    not, if refused.
     ``scale_to`` gives them a scale."""
     name = key.removeprefix("viewport.")
     ids = [viewport.id for viewport in viewports]
@@ -190,6 +223,11 @@ def edit_viewports(
     def edit(operation: Callable[[CadDocument], CadChangeSet]) -> None:
         session.edit(document, operation)
 
+    if key == GIVE_SCALE:
+        missing = missing_scales(document, ids)
+        if missing is not None:
+            return give_missing(session, document, missing, missing.lacking)
+        return None
     if value in (VARIES, CUSTOM):
         return None
     if name == "scale" and isinstance(value, float):
