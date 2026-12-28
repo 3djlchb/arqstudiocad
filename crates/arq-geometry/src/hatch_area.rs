@@ -98,6 +98,12 @@ impl HatchArea {
         Self::new(loops, self.islands)
     }
 
+    /// Whether its outlines alone say what is filled: what an odd number of
+    /// them hold, as every program that fills a path can tell.
+    pub fn is_odd_filled(&self) -> bool {
+        self.islands == Islands::Normal || self.loops.len() == 1
+    }
+
     /// Whether `p` lies in it: an island's inside does not.
     pub fn contains(&self, p: Point2) -> bool {
         self.islands.fills(depth_at(&self.loops, p))

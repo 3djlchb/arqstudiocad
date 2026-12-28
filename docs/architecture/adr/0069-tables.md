@@ -1367,7 +1367,8 @@ windows are 11b, and what other programs see of it is 11c:
   the reference machine. There, up to delivery 7c3
   ([report](../../testing/reference-machine/2026-12-27/tables.txt)): a tool takes
   38 to 69 ms in a table of 2,000 cells, and writing in one of 20,000, 459 ms,
-  since the whole block is made again. Those of 6, 8 and 11a
+  173 since its box is known without keeping all it draws
+  ([report](../../testing/reference-machine/2026-12-27/table-cell.txt)). Those of 6, 8 and 11a
   ([report](../../testing/reference-machine/2026-12-27/tables-2.txt)) take
   nothing from what was there. A delivery after these is left for later, when
   the maintainer arranges it; no pull request waits for it.

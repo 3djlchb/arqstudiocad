@@ -155,6 +155,7 @@ def test_the_menu_of_a_tab(qtbot: QtBot, tmp_path: Path) -> None:
         "Duplicate",
         "Delete",
         "Page Setup…",
+        "Plot…",
         "Previous Tab",
     ]
     assert not menu["Previous Tab"].isEnabled(), "none yet"
@@ -196,7 +197,8 @@ def test_the_ribbon_and_the_menus_have_them(qtbot: QtBot, tmp_path: Path) -> Non
     window, document, _, _ = window_with(qtbot, tmp_path)
     window.session.show_layout(document, document.layouts[0].id)
     menu = [action for action in window._layouts_menu.actions()]
-    assert menu == [window.command_actions[n] for n in ("LAYOUTNEW", "LAYOUT T", "PAGESETUP")]
+    commands = ("LAYOUTNEW", "LAYOUT T", "PAGESETUP", "ASPLOTTED", "STYLESMANAGER")
+    assert menu == [window.command_actions[name] for name in commands]
     ribbon = window.workspaces.widgets("cad")
     assert ribbon is not None and ribbon.ribbon is not None
     group = next(g for g in ribbon.ribbon.groups if g.group.name == "layout_page")

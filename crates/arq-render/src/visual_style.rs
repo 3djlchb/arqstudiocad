@@ -58,6 +58,11 @@ impl VisualStyle {
         self != Self::Wireframe
     }
 
+    /// Whether its faces are lit, in their objects' colors.
+    pub(crate) fn lit(self) -> bool {
+        self.shaded() && !self.hidden()
+    }
+
     /// Whether the faced objects' own lines, their edges and isolines, are
     /// drawn over their faces.
     pub(crate) fn edges(self) -> bool {

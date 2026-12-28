@@ -158,7 +158,7 @@ impl ShadedGeometry {
         self.revision = revision;
         self.style = style;
         self.origin = origin;
-        let opacity = |t| if style.transparency { alpha(t) } else { 255 };
+        let opacity = |t: Transparency| alpha(t.seen(style.transparency));
         // The faces' vertices, a run's at a time, split across the cores.
         let face_vertices: usize = shade.faces.iter().map(|r| r.vertices.len()).sum();
         self.vertices.clear();

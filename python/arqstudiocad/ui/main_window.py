@@ -96,7 +96,6 @@ from arqstudiocad.core import (
     LossyConversionError,
     OverwritesDamagedError,
 )
-from arqstudiocad.credits import load_credits
 from arqstudiocad.drafting import (
     additional_angles_from_text,
     additional_angles_text,
@@ -108,6 +107,7 @@ from arqstudiocad.drafting import (
 from arqstudiocad.dynamic_input import DynamicInput
 from arqstudiocad.events import (
     ActiveDocumentChanged,
+    AnnotationsChanged,
     CommandFinished,
     CommandMessage,
     CommandPrompt,
@@ -123,6 +123,7 @@ from arqstudiocad.events import (
     MenuBarChanged,
     NavigationDisplayChanged,
     OptionsChanged,
+    PlotStylesChanged,
     SelectionChanged,
     TransparencyDisplayChanged,
     ViewportsChanged,
@@ -131,6 +132,7 @@ from arqstudiocad.events import (
 )
 from arqstudiocad.gpu import ShadingBench, bench_shading
 from arqstudiocad.i18n import available_languages, current_language, set_language, tr
+from arqstudiocad.plot_styles import PlotStyleLibrary, sheet_of
 from arqstudiocad.product import APP_NAME
 from arqstudiocad.recent_files import same_file
 from arqstudiocad.renderer import (
@@ -151,6 +153,7 @@ from arqstudiocad.renderer import (
 from arqstudiocad.session import DEFAULT_PREVIEW_LOOK, PreviewLook, Session
 from arqstudiocad.snapping import SNAP_TYPES
 from arqstudiocad.ui.actions import CommandActions
+from arqstudiocad.ui.annotation_scale_button import AnnotationScaleButton
 from arqstudiocad.ui.auto_hide import AutoHide
 from arqstudiocad.ui.background import GRAPHICS_WORKERS, QtWorker
 from arqstudiocad.ui.blocks_panel import BlocksPanel
@@ -185,6 +188,7 @@ from arqstudiocad.ui.history_panel import HistoryPanel
 from arqstudiocad.ui.interface_font import GENERAL, InterfaceFont, dress, section
 from arqstudiocad.ui.layers_panel import LayersPanel
 from arqstudiocad.ui.layout_paper import given_paper
+from arqstudiocad.ui.linetype_render import linetype_shape_glyphs
 from arqstudiocad.ui.list_settings import (
     save_settings,
     saved_settings,
@@ -217,6 +221,7 @@ from arqstudiocad.ui.palette_layout import (
     TAB,
     ArrangementWatcher,
     FixedSeparators,
+    Palette,
     arrange,
     clear_of,
     docked_at,
@@ -226,12 +231,6 @@ from arqstudiocad.ui.palette_layout import (
     share_length,
     tab_order,
     thickness,
-)
-from arqstudiocad.ui.palettes_dialog import (
-    Palette,
-    PaletteHooks,
-    PaletteSettingsDialog,
-    focus_into,
 )
 from arqstudiocad.ui.pointer_fields import PromptTip
 from arqstudiocad.ui.popup import popup
@@ -256,6 +255,7 @@ from arqstudiocad.ui.table_tools import (
     table_panels,
 )
 from arqstudiocad.ui.theme import THEME_SETTING, THEMES, Theme, apply_theme, as_theme, theme_title
+from arqstudiocad.ui.units_button import UnitsButton
 from arqstudiocad.ui.viewport import GPU_VIEWPORT_ENV, Viewport, window_system
 from arqstudiocad.ui.viewport_menus import (
     LayoutsPanel,
@@ -297,6 +297,7 @@ if TYPE_CHECKING:
     from arqstudiocad.pattern_drafts import PatternDraft
     from arqstudiocad.pattern_library import PatternLibrary
     from arqstudiocad.ui.hatch_preview import HatchPreview
+    from arqstudiocad.ui.palettes_dialog import PaletteSettingsDialog
     from arqstudiocad.value_library import ValueLibrary
 
 #: AutoCAD's STARTUP: 0 shows the start page at start-up, 1 starts on a new
@@ -490,6 +491,7 @@ class MainWindow(QMainWindow):
         library_file: Path | None = None,
         patterns_file: Path | None = None,
         fills_file: Path | None = None,
+        plot_styles_folder: Path | None = None,
         interface_font: InterfaceFont | None = None,
     ) -> None:
         """``palettes_file``: where the user's custom palettes are kept;
@@ -497,7 +499,8 @@ class MainWindow(QMainWindow):
         ``library_file``: the same for their library of lists of values
         (ADR 0060 D6), read when it is first shown. ``patterns_file``: the
         same for their hatch patterns, and ``fills_file`` for their colors
-        and gradients (ADR 0070 D2).
+        and gradients (ADR 0070 D2). ``plot_styles_folder``: the folder of
+        their plot style tables (ADR 0074 D2); without one, only ours.
         ``interface_font``: what sets the interface's font (ADR 0068); None
         leaves the system's."""
         super().__init__()
@@ -719,6 +722,18 @@ class MainWindow(QMainWindow):
         # Docked palettes change only their side's thickness (ADR 0058 D3).
         self.fixed_separators = FixedSeparators(self)
         self.command_actions.toggle("PALETTES", self._palettes_unpressed, self.any_palette_open)
+        # Pressed while the sheet in front is seen as plotted (ADR 0074 D4).
+        self.command_actions.toggle(
+            "ASPLOTTED", lambda: self.command_actions.run("ASPLOTTED"), self.seen_as_plotted
+        )
+        for signal in (
+            self.events.active_document_changed,
+            self.events.viewports_changed,
+            self.events.document_changed,
+            self.events.document_closed,
+        ):
+            signal.connect(lambda _event: self._show_as_plotted())
+        self.events.plot_styles_changed.connect(self._on_plot_styles_changed)
         for dock in (*self.panels.values(), self.command_window):
             dock.toggleViewAction().toggled.connect(lambda _on: self._show_palettes_state())
         #: :meth:`share_sides` is to run once the event loop turns.
@@ -806,6 +821,9 @@ class MainWindow(QMainWindow):
         self.viewport_tools.maximized = self._is_maximized
         self.viewport_tools.ask_unit = self._ask_scale_unit
         self.properties_panel.scale_to = self.viewport_tools.scale_to
+        self.properties_panel.open_scales = lambda: self.command_actions.run("OBJECTSCALE")
+        self.properties_panel.open_units = lambda: self.command_actions.run("UNITS")
+        self.properties_panel.ask_unit = self._ask_scale_unit
         section(self.formula_bar, "ribbon")
         self._formula_bar_place = self.tabs_strip.addWidget(self.formula_bar)
         self._formula_bar_place.setVisible(False)
@@ -868,6 +886,10 @@ class MainWindow(QMainWindow):
         self.runner.context.drawing_shown = lambda: not self.full_window.active
         self.runner.context.on_sheet = self._on_sheet
         self.runner.context.layout_paper = lambda: given_paper(self._options.layout_paper)
+        self.runner.context.lineweight_default = lambda: self._options.lineweight_default
+        self.runner.context.linetype_glyphs = linetype_shape_glyphs
+        self.runner.context.plot_styles = PlotStyleLibrary(plot_styles_folder)
+        self.properties_panel.plot_styles = self.runner.context.plot_styles
         self._coordinates = QLabel()
         #: What waits for the plan, in another view (ADR 0030 D4).
         self._view_notice = QLabel()
@@ -889,7 +911,20 @@ class MainWindow(QMainWindow):
         self.space_switch = SpaceSwitch(self.session, self.events)
         self.space_switch.clicked.connect(self._switch_space)
         self.statusBar().addPermanentWidget(self.space_switch)
-        # The lock and the scale of a layout's viewports chosen.
+        # The drawing's unit (ADR 0073 D10), beside what the scales go by.
+        self.units_button = UnitsButton(self.session, self.events)
+        self.units_button.run = lambda name: self.command_actions.run(name)
+        self.units_button.idle = self.viewport_tools.idle
+        self.units_button.ask_unit = self._ask_scale_unit
+        self.statusBar().addPermanentWidget(self.units_button)
+        # The model's annotation scale (ADR 0073 D7); on a sheet, in its
+        # place, the lock and the scale of the viewports chosen.
+        self.annotation_scale_button = AnnotationScaleButton(self.session, self.events)
+        self.annotation_scale_button.run = lambda name: self.command_actions.run(name)
+        self.annotation_scale_button.idle = self.viewport_tools.idle
+        self.annotation_scale_button.ask_unit = self._ask_scale_unit
+        self.statusBar().addPermanentWidget(self.annotation_scale_button)
+        self.events.annotations_changed.connect(self._on_annotations_changed)
         self.viewport_switch = ViewportSwitch(self.viewport_tools)
         self.statusBar().addPermanentWidget(self.viewport_switch)
         # The active drawing's grid (F7, 02.18), first, as AutoCAD's.
@@ -984,6 +1019,10 @@ class MainWindow(QMainWindow):
             self._file_menu.addAction(self.command_actions[name])
             if name == "OPEN":
                 self._file_menu.addMenu(self.recent_menu)
+        self._file_menu.addSeparator()
+        for name in ("PLOT", "PREVIEW"):
+            self._file_menu.addAction(self.command_actions[name])
+        self._file_menu.addSeparator()
         self._start_page_action = self._file_menu.addAction("")
         self._start_page_action.triggered.connect(lambda: self.command_actions.run("STARTPAGE"))
         self._file_menu.addSeparator()
@@ -1010,7 +1049,7 @@ class MainWindow(QMainWindow):
         # A layout's viewports (ADR 0072 D4), for the Classic layout too.
         self._layouts_menu = self._view_menu.addMenu("")
         self._layouts_menu.setObjectName("menu_view_layouts")
-        for name in ("LAYOUTNEW", "LAYOUT T", "PAGESETUP"):
+        for name in ("LAYOUTNEW", "LAYOUT T", "PAGESETUP", "ASPLOTTED", "STYLESMANAGER"):
             self._layouts_menu.addAction(self.command_actions[name])
         self._viewports_menu = self._view_menu.addMenu("")
         self._viewports_menu.setObjectName("menu_view_viewports")
@@ -1071,6 +1110,7 @@ class MainWindow(QMainWindow):
         self.isodraft_switch.set_theme(self.theme)
         self.dynamic_input_switch.set_theme(self.theme)
         self.lineweight_switch.set_theme(self.theme)
+        self.annotation_scale_button.set_theme(self.theme)
         self.transparency_switch.set_theme(self.theme)
         self.quick_access.set_theme(self.theme)
         self.recent_menu.set_theme(self.theme)
@@ -1169,6 +1209,7 @@ class MainWindow(QMainWindow):
         self._format_menu.addSeparator()
         self._format_menu.addAction(self.command_actions["PTYPE"])
         self._format_menu.addAction(self.command_actions["UNITS"])
+        self._format_menu.addAction(self.command_actions["SCALELISTEDIT"])
         # AutoCAD's Format > Layer Tools (ADR 0060 D3).
         self._layer_tools_menu.setObjectName("menu_format_layer_tools")
         for tools in (
@@ -1259,6 +1300,11 @@ class MainWindow(QMainWindow):
         self._solid_editing_menu = self._modify_menu.addMenu("")
         for name in ("UNION", "SUBTRACT", "INTERSECT"):
             self._solid_editing_menu.addAction(self.command_actions[name])
+        # AutoCAD's Modify > Annotative Object Scale (ADR 0073 D6).
+        self._object_scale_menu = self._modify_menu.addMenu("")
+        self._object_scale_menu.setObjectName("menu_modify_object_scale")
+        for name in ("AIOBJECTSCALEADD", "AIOBJECTSCALEREMOVE", "OBJECTSCALE"):
+            self._object_scale_menu.addAction(self.command_actions[name])
 
         self._help_menu = menu_bar.addMenu("")
         self._about_action = self._help_menu.addAction("")
@@ -1324,7 +1370,9 @@ class MainWindow(QMainWindow):
         self.command_window.retranslate()
         self.drafting_bar.retranslate()
         self.lineweight_switch.retranslate()
+        self.annotation_scale_button.retranslate()
         self.space_switch.retranslate()
+        self.units_button.retranslate()
         self.grid_switch.retranslate()
         self.snap_switch.retranslate()
         self.isodraft_switch.retranslate()
@@ -1352,6 +1400,7 @@ class MainWindow(QMainWindow):
         self._dimension_menu.setTitle(tr("Dime&nsion"))
         self._modify_menu.setTitle(tr("&Modify"))
         self._solid_editing_menu.setTitle(tr("&Solid Editing"))
+        self._object_scale_menu.setTitle(tr("Annotative Ob&ject Scale"))
         self._help_menu.setTitle(tr("&Help"))
         self._about_action.setText(tr("&About {app}"))
         self._welcome.setText(
@@ -1400,6 +1449,7 @@ class MainWindow(QMainWindow):
         self.isodraft_switch.set_theme(theme)
         self.dynamic_input_switch.set_theme(theme)
         self.lineweight_switch.set_theme(theme)
+        self.annotation_scale_button.set_theme(theme)
         self.transparency_switch.set_theme(theme)
         self.quick_access.set_theme(theme)
         self.recent_menu.set_theme(theme)
@@ -1787,6 +1837,8 @@ class MainWindow(QMainWindow):
     def open_palette(self, dock: QDockWidget, front: bool) -> None:
         """Opens ``dock``; when ``front``, raised among its tabs with the
         cursor in it."""
+        from arqstudiocad.ui.palettes_dialog import focus_into
+
         if dock is not self.command_window and not self.auto_hide.is_pinned(dock):
             self.auto_hide.expand(dock)
         else:
@@ -1827,6 +1879,8 @@ class MainWindow(QMainWindow):
         """PALETTES: Palette Settings, not modal, one for the window, at
         its first page; CUSTOMIZE at Custom Palettes (``"custom"``, ADR
         0058 D1)."""
+        from arqstudiocad.ui.palettes_dialog import PaletteHooks, PaletteSettingsDialog
+
         if self.palettes_dialog is None:
             hooks = PaletteHooks(
                 self.palette_open,
@@ -1909,6 +1963,22 @@ class MainWindow(QMainWindow):
             if document_id is None or key == document_id
             for pane in space.pane_list()
         ]
+
+    def seen_as_plotted(self) -> bool:
+        """Whether the sheet in front is seen with its plot styles."""
+        document = self.session.active
+        if document is None or not document.is_open or document.front_layout is None:
+            return False
+        sheet = sheet_of(document, document.front_layout)
+        return sheet is not None and sheet.plot_styles_shown
+
+    def _show_as_plotted(self) -> None:
+        self.command_actions["ASPLOTTED"].setChecked(self.seen_as_plotted())
+
+    def _on_plot_styles_changed(self, _event: PlotStylesChanged) -> None:
+        for pane in self._panes():
+            pane.follow_plot_styles()
+        self.properties_panel.refresh()
 
     def _on_viewports_changed(self, event: ViewportsChanged) -> None:
         """A drawing's viewports changed (ADR 0052): shown again as it
@@ -2090,7 +2160,8 @@ class MainWindow(QMainWindow):
             )
             delete.setEnabled(len(document.layouts) > 1)
             menu.addSeparator()
-            add("page", tr("Page Setup…"), lambda: self._set_page(document, chosen))
+            add("page", tr("Page Setup…"), lambda: self._run_on(document, chosen, "PAGESETUP"))
+            add("plot", tr("Plot…"), lambda: self._run_on(document, chosen, "PLOT"))
             menu.addSeparator()
         previous = add(
             "previous", tr("Previous Tab"), lambda: self._show_layout(document, space.previous)
@@ -2102,11 +2173,11 @@ class MainWindow(QMainWindow):
         size = menu.sizeHint()
         popup(menu, QPoint(at.x(), at.y() - size.height()))
 
-    def _set_page(self, document: CadDocument, layout: int) -> None:
-        """The page of ``layout``, brought to the front first."""
+    def _run_on(self, document: CadDocument, layout: int, command: str) -> None:
+        """``command`` for ``layout``, brought to the front first."""
         self._show_layout(document, layout)
         if document.front_layout == layout:
-            self.runner.execute("PAGESETUP")
+            self.runner.execute(command)
 
     def _enter_viewport(self, document: CadDocument, viewport: int | None) -> None:
         """A double click on a sheet enters ``viewport``, or leaves the one
@@ -2156,6 +2227,7 @@ class MainWindow(QMainWindow):
             viewport=viewport_id,
             layout=layout,
             paper=None if layout is None else given_paper(self._options.layout_paper),
+            plot_styles=self.runner.context.plot_styles.shown_with,
         )
         section(viewport, "model_space")
         self._style_viewport(viewport)
@@ -2324,6 +2396,7 @@ class MainWindow(QMainWindow):
             own.addAction(self.command_actions["MVIEW"])
             own.addSeparator()
             own.addAction(self.command_actions["PAGESETUP"])
+            own.addAction(self.command_actions["PLOT"])
             action = own.addAction(tr("Zoom to the Sheet"))
             action.setObjectName("zoom_sheet")
             action.triggered.connect(lambda _on=False: viewport.zoom_extents())
@@ -2425,6 +2498,14 @@ class MainWindow(QMainWindow):
         """A drawing's grid changed: its viewports draw it again."""
         for viewport in self._panes(event.document_id):
             viewport.show_grid()
+
+    def _on_annotations_changed(self, event: AnnotationsChanged) -> None:
+        """A drawing's annotations are seen otherwise: its viewports draw
+        them again; it is modified, as with another view."""
+        for viewport in self._panes(event.document_id):
+            viewport.show_annotations()
+        self._update_tab_titles(event)
+        self._update_title(event)
 
     def _on_lineweight_display_changed(self, event: LineweightDisplayChanged) -> None:
         """A drawing shows or hides its lineweights: its viewports draw again."""
@@ -3993,6 +4074,8 @@ class MainWindow(QMainWindow):
         """Rich text for Help > About, credits taken from AUTHORS."""
         # Read here, not at start-up: only this box needs it.
         from platform import python_version
+
+        from arqstudiocad.credits import load_credits
 
         parts = [
             f"<h3>{APP_NAME} {escape(_core.__version__)}</h3>",

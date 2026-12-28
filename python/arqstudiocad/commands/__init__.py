@@ -32,6 +32,7 @@ from arqstudiocad.core import (
     CadDocument,
     CadError,
     CadLayout,
+    CadObjectScales,
     CadUnits,
 )
 from arqstudiocad.currencies import CurrencyRegister
@@ -54,6 +55,8 @@ from arqstudiocad.i18n import (
     tr,
 )
 from arqstudiocad.layout_making import DEFAULT_PAPER, ChosenLayouts, GivenPaper, Picture
+from arqstudiocad.object_scales import ObjectScalesEdit
+from arqstudiocad.plot_styles import PlotStyleLibrary
 from arqstudiocad.points import (
     SPATIAL_SNAPS,
     PointSyntaxError,
@@ -64,6 +67,7 @@ from arqstudiocad.points import (
     point_helper_key,
     snap_key,
 )
+from arqstudiocad.scale_lists import ScaleListEdit
 from arqstudiocad.session import Session
 from arqstudiocad.snapping import PLAIN_AXES, snap_axes
 from arqstudiocad.tables import TableDialogState
@@ -73,6 +77,8 @@ if TYPE_CHECKING:
     from arqstudiocad.hatch_patterns import HatchPattern
     from arqstudiocad.hatch_settings import Filling
     from arqstudiocad.pattern_drafts import PatternDraft
+    from arqstudiocad.plot_asking import PlotAnswer, PlotDraft, PlotTools
+    from arqstudiocad.plotting import Glyphs
 
 log = logging.getLogger(__name__)
 
@@ -458,6 +464,11 @@ class UiServices(Protocol):
         ``suggested`` (ADR 0069 D8); None if it was cancelled."""
         ...
 
+    def choose_plot_style_files(self) -> list[Path]:
+        """The ``.ctb`` files to bring to the user's plot style tables, one
+        or several of a folder (ADR 0074 D2); none if it was cancelled."""
+        ...
+
     def choose_mass_report_path(self, suggested: str) -> Path | None:
         """Where to write MASSPROP's analysis, a ``.mpr`` file as
         AutoCAD's, starting from ``suggested``; None if it was cancelled."""
@@ -634,10 +645,36 @@ class UiServices(Protocol):
         it was accepted."""
         ...
 
+    def plot(
+        self, document: CadDocument, sheet: CadLayout, draft: "PlotDraft", tools: "PlotTools"
+    ) -> "PlotAnswer | None":
+        """The Plot window over ``sheet``, filled from ``draft`` (PLOT, ADR 0074
+        D1): what it closed for; None if it was cancelled. ``tools`` is what
+        it may do in the drawing meanwhile."""
+        ...
+
+    def open_file(self, path: Path) -> bool:
+        """Opens ``path`` with the computer's program for it; whether there
+        is one."""
+        ...
+
     def ask_scale_unit(self, document: CadDocument) -> int | Literal["units"] | None:
         """What a unit of the model is, for its scales, hatches and new
         layouts (ADR 0073 D10), as INSUNITS numbers it; ``"units"`` to correct the
         drawing's units instead; None without an answer."""
+        ...
+
+    def edit_scale_list(self, document: CadDocument) -> ScaleListEdit | None:
+        """The drawing's list of scales, edited in its dialog and not yet
+        written (SCALELISTEDIT, ADR 0073 D2); None if it was cancelled."""
+        ...
+
+    def edit_object_scales(
+        self, document: CadDocument, held: CadObjectScales
+    ) -> ObjectScalesEdit | None:
+        """The scales of the annotations that have ``held``, edited in their
+        dialog and not yet written (OBJECTSCALE, ADR 0073 D6); None if it was
+        cancelled."""
         ...
 
     def choose_block(self, names: Sequence[str], title: str) -> str | None:
@@ -782,6 +819,12 @@ class CommandContext:
     #: The paper of a new layout, and of those without one: the user's
     #: (ADR 0072 D6).
     layout_paper: Callable[[], GivenPaper] = lambda: DEFAULT_PAPER
+    #: The plot style tables there are: ours and the user's (ADR 0074 D2).
+    plot_styles: PlotStyleLibrary = field(default_factory=PlotStyleLibrary)
+    #: How wide the default lineweight is, in millimeters: the user's.
+    lineweight_default: Callable[[], float] = lambda: 0.25
+    #: What the complex linetypes of a drawing draw, to plot it.
+    linetype_glyphs: "Callable[[CadDocument], Glyphs]" = lambda document: []
 
     def message(self, text: str) -> None:
         """A line for the command window's history."""

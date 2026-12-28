@@ -587,7 +587,10 @@ mockup's alternative A, *only what is used* (maintainer, 2026-12-24).
   without the hatches, 65 ms, 13 before, when these stayed behind; moving a
   single room, 0.05 ms. A change that touches no boundary costs the same. On the
   reference machine (the same report): moving all of it, 104 ms, 40 before;
-  the walls and columns alone, 154 ms, 29 before; a single room, 0.1 ms.
+  the walls and columns alone, 154 ms, 29 before, and 68 since their loops are
+  read without drawing them
+  ([report](../../testing/reference-machine/2026-12-27/walls-with-hatches.txt));
+  a single room, 0.1 ms.
 
 1. **The patterns and the generator:** the `.pat` reader and writer, the
    bundled file, the generator in `arq-geometry`.

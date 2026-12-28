@@ -879,7 +879,7 @@ def test_the_palette_writes_what_is_chosen_or_typed(
         asked.append(values)
         return True
 
-    monkeypatch.setattr("arqstudiocad.ui.properties_panel.ask_add_to_lists", ask)
+    monkeypatch.setattr("arqstudiocad.ui.block_data_dialog.ask_add_to_lists", ask)
     window.session.edit(document, lambda doc: doc.set_value_lists([woods(others=True)]))
     steps = len(document.undo_history)
     editor = editor_of(panel)

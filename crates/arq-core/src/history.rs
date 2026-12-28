@@ -11,7 +11,8 @@ use std::path::Path;
 
 use arq_document::{
     Brought, Change, ChangeSet, Document, EntityId, GridSnap, LayerId, LayoutId, NewViewport,
-    PageSetup, Space, TiledViewport, ViewportChange, ViewportLayout,
+    PageSetup, PlotOptions, PlotPlacing, ScaleRow, Space, TiledViewport, ViewportChange,
+    ViewportLayout,
 };
 
 use crate::error::{CadError, CadResult};
@@ -170,6 +171,17 @@ impl CadDocument {
         if changed {
             self.views += 1;
         }
+    }
+
+    /// Has `change` alter how the drawing is seen, which is kept in it but
+    /// is no edit; it says whether anything changed.
+    pub(crate) fn keep_seen(
+        &mut self,
+        change: impl FnOnce(&mut Document) -> CadResult<bool>,
+    ) -> CadResult<()> {
+        let changed = change(&mut self.doc)?;
+        self.seen(changed);
+        Ok(())
     }
 
     /// The state the history is in: the serial of the last applied step, or
@@ -457,10 +469,48 @@ impl CadDocument {
         Ok(summary)
     }
 
+    /// Gives `layouts` a plot style table (`Document::set_plot_styles`), one
+    /// undo step.
+    pub fn set_plot_styles(&mut self, layouts: &[LayoutId], name: &str) -> CadResult<ChangeSet> {
+        let ((), summary) =
+            self.transact("PAGESETUP", |doc| Ok(doc.set_plot_styles(layouts, name)?))?;
+        Ok(summary)
+    }
+
+    /// Keeps in the page of the layout `id` how it is plotted
+    /// (`Document::set_plot_setup`), one undo step.
+    pub fn set_plot_setup(
+        &mut self,
+        id: LayoutId,
+        plot_styles: &str,
+        options: PlotOptions,
+        placing: Option<&PlotPlacing>,
+    ) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("PAGESETUP", |doc| {
+            Ok(doc.set_plot_setup(id, plot_styles, options, placing)?)
+        })?;
+        Ok(summary)
+    }
+
+    /// Shows the layout `id` as it will be plotted, or as it is drawn
+    /// (`Document::show_plot_styles`), one undo step.
+    pub fn show_plot_styles(&mut self, id: LayoutId, shown: bool) -> CadResult<ChangeSet> {
+        let ((), summary) =
+            self.transact("PAGESETUP", |doc| Ok(doc.show_plot_styles(id, shown)?))?;
+        Ok(summary)
+    }
+
     /// Keeps in the drawing what a model unit is, whatever INSUNITS says
     /// (`Document::set_scale_unit`): one undo step.
     pub fn set_scale_unit(&mut self, unit: Option<i16>) -> CadResult<ChangeSet> {
-        let ((), summary) = self.transact("MVIEW", |doc| Ok(doc.set_scale_unit(unit)?))?;
+        let ((), summary) = self.transact("UNITS", |doc| Ok(doc.set_scale_unit(unit)?))?;
+        Ok(summary)
+    }
+
+    /// Leaves the drawing's list of scales as `rows` say
+    /// (`Document::set_scale_list`): one undo step.
+    pub fn set_scale_list(&mut self, rows: &[ScaleRow]) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("SCALELISTEDIT", |doc| Ok(doc.set_scale_list(rows)?))?;
         Ok(summary)
     }
 

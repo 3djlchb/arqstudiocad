@@ -2,10 +2,17 @@
 //! and the windows on them that show model space (ADR 0072), as they were
 //! when read.
 
-use arq_core::{EntityId, Layout, LayoutViewport};
+use arq_core::{EntityId, Layout, LayoutViewport, PlotArea, PlotOffset, PlotScale};
 use pyo3::prelude::*;
 
 use crate::values::CadBounds2;
+
+/// What of a sheet is plotted, as Python has it.
+#[derive(IntoPyObject)]
+pub enum PyPlotArea {
+    Named(&'static str),
+    Window((f64, f64, f64, f64)),
+}
 
 /// A layout: its name and its paper, already turned as the page says.
 #[pyclass(frozen, eq, skip_from_py_object, module = "arqstudiocad._core")]
@@ -74,6 +81,91 @@ impl CadLayout {
     #[getter]
     fn plot_styles(&self) -> &str {
         &self.0.page.plot_styles
+    }
+
+    /// Whether the sheet is seen with that table while working on it, as it
+    /// will be plotted.
+    #[getter]
+    fn plot_styles_shown(&self) -> bool {
+        self.0.page.plot_styles_shown
+    }
+
+    /// Whether it is plotted with that table.
+    #[getter]
+    fn plots_styles(&self) -> bool {
+        self.0.page.options.plot_styles
+    }
+
+    /// Whether its lines are plotted as wide as their lineweights.
+    #[getter]
+    fn plots_lineweights(&self) -> bool {
+        self.0.page.options.lineweights
+    }
+
+    /// Whether the lineweights are reduced with the sheet.
+    #[getter]
+    fn scales_lineweights(&self) -> bool {
+        self.0.page.options.scale_lineweights
+    }
+
+    /// Whether what is translucent is plotted so; `None` when its page does
+    /// not say.
+    #[getter]
+    fn plots_transparency(&self) -> Option<bool> {
+        self.0.page.options.transparency
+    }
+
+    /// Whether the paper's own objects are plotted over what the viewports
+    /// show, else under it.
+    #[getter]
+    fn paper_on_top(&self) -> bool {
+        self.0.page.options.paper_on_top
+    }
+
+    /// What of it its page plots: `"layout"`, all of it; `"extents"`, what is
+    /// drawn; or a box of it, its lower left corner and its upper right one.
+    #[getter]
+    fn plot_area(&self) -> PyPlotArea {
+        match self.0.page.placing.area {
+            PlotArea::Layout => PyPlotArea::Named("layout"),
+            PlotArea::Extents => PyPlotArea::Named("extents"),
+            PlotArea::Window(window) => {
+                let (from, to) = (window.min(), window.max());
+                PyPlotArea::Window((from.x(), from.y(), to.x(), to.y()))
+            }
+        }
+    }
+
+    /// Whether its page says another area, one that is plotted as the
+    /// extents: the limits, what the screen shows or a named view.
+    #[getter]
+    fn other_plot_area(&self) -> bool {
+        self.0.page.placing.other_area
+    }
+
+    /// Millimeters of paper for each of the sheet; `None` to fit it.
+    #[getter]
+    fn plot_scale(&self) -> Option<f64> {
+        match self.0.page.placing.scale {
+            PlotScale::Fit => None,
+            PlotScale::Ratio(ratio) => Some(ratio),
+        }
+    }
+
+    /// How far from the corner it is plotted, in millimeters; `None` when it
+    /// is centered.
+    #[getter]
+    fn plot_offset(&self) -> Option<(f64, f64)> {
+        match self.0.page.placing.offset {
+            PlotOffset::Centred => None,
+            PlotOffset::At(x, y) => Some((x, y)),
+        }
+    }
+
+    /// Whether its page is turned half around when it is plotted.
+    #[getter]
+    fn plots_upside_down(&self) -> bool {
+        self.0.page.placing.upside_down
     }
 
     fn __repr__(&self) -> String {

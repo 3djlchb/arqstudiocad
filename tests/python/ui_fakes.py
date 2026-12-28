@@ -23,13 +23,17 @@ from arqstudiocad.core import (
     CadChangeSet,
     CadDocument,
     CadLayout,
+    CadObjectScales,
     CadUnits,
 )
 from arqstudiocad.currencies import CurrencyRegister
 from arqstudiocad.hatch_patterns import HatchPattern
 from arqstudiocad.hatch_settings import Filling
 from arqstudiocad.layout_making import ChosenLayouts, GivenPaper, Picture
+from arqstudiocad.object_scales import ObjectScalesEdit
 from arqstudiocad.pattern_drafts import PatternDraft
+from arqstudiocad.plot_asking import PlotAnswer, PlotDraft, PlotTools
+from arqstudiocad.scale_lists import ScaleListEdit
 from arqstudiocad.tables import TableDialogState
 
 # Where a test puts its own answer for the settings windows: the main window
@@ -131,6 +135,10 @@ class QuietUi:
         lambda _source, _pictures: None
     )
     page_answer: Callable[[Callable[[GivenPaper], None]], bool] = lambda _show: False
+    #: What the list of scales is left as (None: cancelled).
+    scale_list_answer: Callable[[CadDocument], ScaleListEdit | None] = lambda _document: None
+    #: What the scales of the objects are left as (None: cancelled).
+    object_scales_answer: Callable[[CadObjectScales], ObjectScalesEdit | None] = lambda _held: None
     #: The block INSERT's window chooses (None: cancelled).
     block_answer: str | None = None
     #: The clash dialog's choices (None: cancelled); the clashes it was shown.
@@ -226,6 +234,9 @@ class QuietUi:
     def choose_budget_export_path(self, suggested: str) -> Path | None:
         self.asked.append(f"export {suggested}")
         return self.export_path
+
+    def choose_plot_style_files(self) -> list[Path]:
+        return []
 
     def choose_table_export_path(self, suggested: str) -> Path | None:
         self.asked.append(f"export table {suggested}")
@@ -397,9 +408,29 @@ class QuietUi:
         self.asked.append(f"page of {layout.name}")
         return self.page_answer(show)
 
+    def plot(
+        self, document: CadDocument, sheet: CadLayout, draft: PlotDraft, tools: PlotTools
+    ) -> PlotAnswer | None:
+        self.asked.append(f"plot {sheet.name}")
+        return None
+
+    def open_file(self, path: Path) -> bool:
+        self.asked.append(f"open {path.name}")
+        return True
+
     def ask_scale_unit(self, document: CadDocument) -> int | Literal["units"] | None:
         self.asked.append("scale unit")
         return self.scale_unit_answer
+
+    def edit_scale_list(self, document: CadDocument) -> ScaleListEdit | None:
+        self.asked.append("scale list")
+        return self.scale_list_answer(document)
+
+    def edit_object_scales(
+        self, document: CadDocument, held: CadObjectScales
+    ) -> ObjectScalesEdit | None:
+        self.asked.append("object scales")
+        return self.object_scales_answer(held)
 
     def choose_match_settings(self, chosen: frozenset[str]) -> frozenset[str] | None:
         self.asked.append(f"match settings {' '.join(sorted(chosen))}")

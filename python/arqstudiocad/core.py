@@ -9,6 +9,8 @@ numbers (tuple, list, NumPy array).
 from typing import Literal, Protocol, SupportsFloat
 
 from arqstudiocad._core import (
+    CadAnnotations,
+    CadAnnotationScale,
     CadApplication,
     CadArc,
     CadAreaFinder,
@@ -41,7 +43,15 @@ from arqstudiocad._core import (
     CadListValue,
     CadMassProperties,
     CadNumberFormat,
+    CadObjectScales,
+    CadPlotPreview,
+    CadPlotStyles,
+    CadPlottedSheet,
+    CadPlotter,
     CadRectangle,
+    CadScale,
+    CadScaleList,
+    CadScalesChange,
     CadSnap,
     CadSolidMeasures,
     CadSpline,
@@ -67,7 +77,10 @@ from arqstudiocad._core import (
     __version__,
     distinct_hatch_areas,
     gradient_shades,
+    sample_scale,
     set_writer,
+    unit_millimetres,
+    usual_scales_in,
 )
 from arqstudiocad.product import APP_NAME
 
@@ -97,6 +110,8 @@ class PointLike(Protocol):
 
 __all__ = [
     "AngleType",
+    "CadAnnotationScale",
+    "CadAnnotations",
     "CadApplication",
     "CadArc",
     "CadAreaFinder",
@@ -129,7 +144,15 @@ __all__ = [
     "CadListValue",
     "CadMassProperties",
     "CadNumberFormat",
+    "CadObjectScales",
+    "CadPlotPreview",
+    "CadPlotStyles",
+    "CadPlottedSheet",
+    "CadPlotter",
     "CadRectangle",
+    "CadScale",
+    "CadScaleList",
+    "CadScalesChange",
     "CadSnap",
     "CadSolidMeasures",
     "CadSpline",
@@ -158,4 +181,7 @@ __all__ = [
     "UnsupportedFormatError",
     "distinct_hatch_areas",
     "gradient_shades",
+    "sample_scale",
+    "unit_millimetres",
+    "usual_scales_in",
 ]

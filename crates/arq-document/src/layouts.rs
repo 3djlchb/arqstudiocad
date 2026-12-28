@@ -23,6 +23,8 @@ use crate::error::{DocumentError, DocumentResult};
 use crate::hatch_shapes::loops_of;
 use crate::kept_view::KeptView;
 use crate::layers::LayerId;
+use crate::plot_options::PlotOptions;
+use crate::plot_placing::{self, PlotPlacing};
 use crate::regions::Part;
 use crate::seen::{LayerLooks, Sight};
 
@@ -78,8 +80,16 @@ pub struct Page {
     pub paper_name: String,
     /// The printer or the plotter configuration it names.
     pub printer: String,
-    /// The plot style table (`.ctb` or `.stb`) it names.
+    /// The plot style table (`.ctb` or `.stb`) it names, without the folder
+    /// some programs write before it, one of the computer it was made on.
     pub plot_styles: String,
+    /// Whether the sheet is seen with that table while working on it, as it
+    /// will be plotted (ADR 0074 D4).
+    pub plot_styles_shown: bool,
+    /// How it is plotted.
+    pub options: PlotOptions,
+    /// What of it is plotted, how large and where on the paper.
+    pub placing: PlotPlacing,
 }
 
 /// A viewport of a layout: a window on the paper that shows model space.
@@ -129,13 +139,17 @@ impl Document {
             .filter(|l| self.sheet_block(l).is_some())
             .collect();
         found.sort_by_key(|l| (l.tab_order, l.handle.value()));
-        found.into_iter().map(read_layout).collect()
+        found.into_iter().map(|l| self.read_layout(l)).collect()
     }
 
     /// The layout `id`; `None` when there is none, or it is Model.
     pub fn layout(&self, id: LayoutId) -> Option<Layout> {
         let layout = self.codec_layout(id)?;
-        self.sheet_block(layout).map(|_| read_layout(layout))
+        self.sheet_block(layout).map(|_| self.read_layout(layout))
+    }
+
+    fn read_layout(&self, layout: &CodecLayout) -> Layout {
+        read_layout(layout, self.plot_options(layout))
     }
 
     /// The space whose tab is in front: the one last chosen, else the one
@@ -206,19 +220,6 @@ impl Document {
         match self.viewport_entered() {
             Some(_) => Space::Model,
             None => self.space_in_front(),
-        }
-    }
-
-    /// How the layers look in the current space: through the viewport
-    /// entered, on the paper, or as the layer table says. What is not seen
-    /// there is not picked nor snapped to.
-    pub(crate) fn current_looks(&self) -> LayerLooks {
-        match (self.viewport_entered(), self.space_in_front()) {
-            (Some(viewport), _) => self.layer_looks(viewport),
-            (None, Space::Layout(id)) => self
-                .sheet_sight(id)
-                .map_or_else(LayerLooks::default, |s| s.layers),
-            (None, Space::Model) => LayerLooks::default(),
         }
     }
 
@@ -370,6 +371,7 @@ impl Document {
         Some(Sight {
             space: Space::Layout(id),
             layers,
+            ..Sight::default()
         })
     }
 
@@ -501,7 +503,7 @@ impl Document {
         self.codec_layout(id).map(sheet_unit)
     }
 
-    fn read_viewport(&self, v: &Viewport, unit: f64) -> LayoutViewport {
+    pub(crate) fn read_viewport(&self, v: &Viewport, unit: f64) -> LayoutViewport {
         let (d, t, c) = (v.view_direction, v.view_target, v.view_center);
         let mut read = LayoutViewport {
             id: v.common.handle.value(),
@@ -571,14 +573,26 @@ impl Document {
 }
 
 /// How many millimetres of paper a unit of the sheet is.
+///
+/// Its page setup's scale tells it. When not the whole sheet is plotted, that
+/// scale may be only how the rest is: the paper on the sheet says so, being
+/// as large as without it.
 pub(crate) fn sheet_unit(layout: &CodecLayout) -> f64 {
-    let unit = if inches(layout) { INCH } else { 1.0 };
+    let unit = base_unit(layout);
     let scale = layout.plot_scale_numerator / layout.plot_scale_denominator;
-    if scale.is_finite() && scale > 0.0 {
-        unit * scale
-    } else {
-        unit
+    if !(scale.is_finite() && scale > 0.0) {
+        return unit;
     }
+    let scaled = unit * scale;
+    let apart = layout.plot_type != plot_placing::LAYOUT
+        && by_limits(layout, scaled).is_none()
+        && by_limits(layout, unit).is_some();
+    if apart { unit } else { scaled }
+}
+
+/// How many millimetres of paper a unit of the sheet is at 1:1.
+pub(crate) fn base_unit(layout: &CodecLayout) -> f64 {
+    if inches(layout) { INCH } else { 1.0 }
 }
 
 /// Whether the sheet is in inches. One without paper yet says so too, being
@@ -609,15 +623,25 @@ fn by_limits(layout: &CodecLayout, unit: f64) -> Option<((f64, f64), bool)> {
     }
 }
 
-fn read_layout(layout: &CodecLayout) -> Layout {
+/// How many quarters the sheet is turned on its paper, counterclockwise.
+/// What its limits say of it is right where its page setup is not.
+pub(crate) fn turn_of(layout: &CodecLayout, unit: f64) -> i16 {
+    match (by_limits(layout, unit), layout.plot_rotation) {
+        (Some((_, false)), 1 | 3) => 0,
+        (Some((_, true)), 0 | 2) => 1,
+        (_, rotation) => rotation,
+    }
+}
+
+fn read_layout(layout: &CodecLayout, options: PlotOptions) -> Layout {
     let unit = sheet_unit(layout);
     let (width, height) = (layout.paper_width, layout.paper_height);
     let given = width.is_finite() && height.is_finite() && width > 0.0 && height > 0.0;
     let limits = given.then(|| by_limits(layout, unit)).flatten();
-    let rotation = match (limits, layout.plot_rotation) {
-        (Some((_, false)), 1 | 3) => 0,
-        (Some((_, true)), 0 | 2) => 1,
-        (_, rotation) => rotation,
+    let rotation = if given {
+        turn_of(layout, unit)
+    } else {
+        layout.plot_rotation
     };
     let [left, bottom, right, top] = [
         layout.plot_margin_left,
@@ -657,9 +681,17 @@ fn read_layout(layout: &CodecLayout) -> Layout {
             inches: inches(layout),
             paper_name: layout.paper_size.clone(),
             printer: layout.plot_printer_name.clone(),
-            plot_styles: layout.plot_style_sheet.clone(),
+            plot_styles: file_name(&layout.plot_style_sheet).to_owned(),
+            plot_styles_shown: layout.plot_flags.show_plot_styles,
+            options,
+            placing: plot_placing::read_placing(layout, unit, margins, paper, rotation),
         },
     }
+}
+
+/// The name of a file a drawing names with its folder or without.
+fn file_name(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path).trim()
 }
 
 #[cfg(test)]

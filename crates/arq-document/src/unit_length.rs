@@ -12,7 +12,7 @@ impl Document {
     /// the user said when asked (`set_scale_unit`), or else what INSUNITS
     /// says; `None` when neither does.
     pub fn model_unit(&self) -> Option<f64> {
-        metres_of(self.unit_code()).map(|metres| metres * 1000.0)
+        unit_millimetres(self.model_unit_code())
     }
 
     /// The same for what cannot wait to be told: when nobody says it, 1 in a
@@ -24,14 +24,15 @@ impl Document {
 
     /// Whether its scales are said, and its new sheets measured, in inches.
     pub(crate) fn imperial(&self) -> bool {
-        match self.unit_code() {
+        match self.model_unit_code() {
             0 => !self.is_metric(),
             code => is_imperial(code),
         }
     }
 
-    /// What a unit is, as INSUNITS numbers it; 0 when nobody says it.
-    fn unit_code(&self) -> i16 {
+    /// What a unit is, as INSUNITS numbers it: what the user said, or else
+    /// INSUNITS; 0 when nobody says it.
+    pub fn model_unit_code(&self) -> i16 {
         self.scale_unit().unwrap_or(self.units().insertion_units)
     }
 }
@@ -40,6 +41,30 @@ impl Document {
 /// miles, microinches, mils, yards and the US survey ones.
 pub(crate) fn is_imperial(code: i16) -> bool {
     matches!(code, 1 | 2 | 3 | 8 | 9 | 10 | 21..=24)
+}
+
+/// How many millimetres the unit INSUNITS numbers `code` is; `None` for 0,
+/// no unit, and for a number it does not have.
+pub fn unit_millimetres(code: i16) -> Option<f64> {
+    metres_of(code).map(|metres| metres * 1000.0)
+}
+
+/// A usual scale as a drawing in the unit `code` has it (ADR 0073 D2): how
+/// it is said, and how many units of the paper, in millimetres or inches,
+/// are how many of the drawing. `None` as [`unit_millimetres`].
+pub fn sample_scale(code: i16) -> Option<(&'static str, f64, f64)> {
+    let unit = unit_millimetres(code)?;
+    Some(if is_imperial(code) {
+        ("1/4\" = 1'-0\"", 0.25, 304.8 / unit)
+    } else {
+        ("1:100", unit, 100.0)
+    })
+}
+
+/// How many units of the paper, millimetres or inches, a unit of so many
+/// millimetres is.
+pub(crate) fn paper_of(millimetres: f64, imperial: bool) -> f64 {
+    millimetres / if imperial { 25.4 } else { 1.0 }
 }
 
 /// How many metres the unit INSUNITS numbers `code` is; `None` for 0, no
