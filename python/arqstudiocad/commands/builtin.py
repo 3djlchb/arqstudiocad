@@ -51,6 +51,7 @@ from arqstudiocad.commands.layers import LAYER_COMMANDS
 from arqstudiocad.commands.layouts import LAYOUT_COMMANDS
 from arqstudiocad.commands.matchprop import MATCHPROP_COMMAND
 from arqstudiocad.commands.modify import MODIFY_COMMANDS
+from arqstudiocad.commands.object_scales import OBJECT_SCALE_COMMANDS
 from arqstudiocad.commands.plot_styles import PLOT_STYLE_COMMANDS
 from arqstudiocad.commands.points import POINT_COMMANDS, multiple_command
 from arqstudiocad.commands.scales import SCALE_COMMANDS
@@ -653,6 +654,7 @@ def builtin_registry() -> CommandRegistry:
             *UNITS_COMMANDS,
             *SCALE_COMMANDS,
             *ANNOTATION_SCALE_COMMANDS,
+            *OBJECT_SCALE_COMMANDS,
             *POINT_COMMANDS,
             *BOUNDARY_COMMANDS,
             *HATCH_COMMANDS,

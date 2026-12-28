@@ -1,11 +1,14 @@
 //! `CadAnnotations` and `CadAnnotationScale`: at which scale annotations are
-//! seen in the model and in each viewport (milestone 04.12, ADR 0073 D5).
+//! seen in the model and in each viewport (milestone 04.12, ADR 0073 D5), and
+//! the scales of the objects themselves (D6; `object_scales`).
 
-use arq_core::CurrentScale;
+use arq_core::{CurrentScale, EntityId};
 use pyo3::prelude::*;
 
+use crate::changes::CadChangeSet;
 use crate::documents::CadDocument;
 use crate::errors::IntoPy;
+use crate::object_scales::{CadObjectScales, CadScalesChange};
 
 /// A scale annotations are seen at.
 #[pyclass(frozen, eq, skip_from_py_object, module = "arqstudiocad._core")]
@@ -13,6 +16,16 @@ use crate::errors::IntoPy;
 pub struct CadAnnotationScale {
     scale: CurrentScale,
     matches: bool,
+}
+
+impl CadAnnotationScale {
+    /// The scale itself, the model being seen at it.
+    pub fn exact(scale: CurrentScale) -> Self {
+        Self {
+            scale,
+            matches: true,
+        }
+    }
 }
 
 #[pymethods]
@@ -59,10 +72,7 @@ impl CadAnnotations {
     #[getter]
     fn current(&self) -> PyResult<CadAnnotationScale> {
         let read = |cad: &arq_core::CadDocument| cad.document().current_annotation_scale();
-        self.0.get().read(read).map(|scale| CadAnnotationScale {
-            scale,
-            matches: true,
-        })
+        self.0.get().read(read).map(CadAnnotationScale::exact)
     }
 
     /// Makes the scale a text says the current one: a name of the drawing's
@@ -119,6 +129,57 @@ impl CadAnnotations {
             scale: seen.scale,
             matches: seen.matches,
         })
+    }
+
+    // The objects' own (ADR 0073 D6)
+
+    /// What the objects `ids` have of annotation scales, together. One that
+    /// is not there counts for nothing.
+    fn of_objects(&self, ids: Vec<EntityId>) -> PyResult<CadObjectScales> {
+        let read = |cad: &arq_core::CadDocument| cad.document().object_scales(&ids);
+        self.0.get().read(read).map(CadObjectScales)
+    }
+
+    /// Gives the annotative objects `ids` the scales of `add` they lack, 50
+    /// for 1:50, and takes from them those of `remove`, in one undo step. A
+    /// scale the drawing's list lacks is put in it; an object keeps its last;
+    /// one on a locked layer, or not annotative, stays as it is.
+    fn change_scales(
+        &self,
+        ids: Vec<EntityId>,
+        add: Vec<f64>,
+        remove: Vec<f64>,
+    ) -> PyResult<CadScalesChange> {
+        let change =
+            |cad: &mut arq_core::CadDocument| cad.change_object_scales(&ids, &add, &remove);
+        let (changed, locked, changes) = self.0.get().edit(change)?;
+        Ok(CadScalesChange {
+            changed,
+            locked,
+            changes,
+        })
+    }
+
+    /// Makes the texts `ids` annotative, for the scale current where one
+    /// works, or no longer so: then each stays as it is seen there.
+    /// ``CadError`` for what is no text, or on the paper of a sheet.
+    fn set_annotative(&self, ids: Vec<EntityId>, annotative: bool) -> PyResult<CadChangeSet> {
+        let set = |cad: &mut arq_core::CadDocument| cad.set_annotative(&ids, annotative);
+        self.0.get().edit(set).map(CadChangeSet)
+    }
+
+    /// Has the annotative texts `ids` be so high: on the paper, or in the
+    /// drawing at the scale they are seen where one works.
+    #[pyo3(signature = (ids, height, *, on_paper))]
+    fn set_height(
+        &self,
+        ids: Vec<EntityId>,
+        height: f64,
+        on_paper: bool,
+    ) -> PyResult<CadChangeSet> {
+        let set =
+            |cad: &mut arq_core::CadDocument| cad.set_annotative_height(&ids, height, on_paper);
+        self.0.get().edit(set).map(CadChangeSet)
     }
 }
 
