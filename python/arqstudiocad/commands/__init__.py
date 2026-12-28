@@ -64,6 +64,7 @@ from arqstudiocad.points import (
     point_helper_key,
     snap_key,
 )
+from arqstudiocad.scale_lists import ScaleListEdit
 from arqstudiocad.session import Session
 from arqstudiocad.snapping import PLAIN_AXES, snap_axes
 from arqstudiocad.tables import TableDialogState
@@ -638,6 +639,11 @@ class UiServices(Protocol):
         """What a unit of the model is, for its scales, hatches and new
         layouts (ADR 0073 D10), as INSUNITS numbers it; ``"units"`` to correct the
         drawing's units instead; None without an answer."""
+        ...
+
+    def edit_scale_list(self, document: CadDocument) -> ScaleListEdit | None:
+        """The drawing's list of scales, edited in its dialog and not yet
+        written (SCALELISTEDIT, ADR 0073 D2); None if it was cancelled."""
         ...
 
     def choose_block(self, names: Sequence[str], title: str) -> str | None:

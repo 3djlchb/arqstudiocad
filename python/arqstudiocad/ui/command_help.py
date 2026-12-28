@@ -305,6 +305,7 @@ def help_texts() -> dict[str, str]:
         "ALIASEDIT": tr("Creates and changes the short names of commands."),
         "TOOLBAR": tr("Shows, hides and customizes the toolbars."),
         "UNITS": tr("Sets the format and the precision of lengths and angles."),
+        "SCALELISTEDIT": tr("Adds, changes and removes the scales the drawing offers."),
         "RENAME": tr("Renames layers, blocks, styles and other named items."),
         "PURGE": tr("Removes the items the drawing does not use, such as layers and blocks."),
         "OPTIONS": tr("Customizes the program's preferences."),

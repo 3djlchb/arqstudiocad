@@ -55,6 +55,7 @@ from arqstudiocad.ui.linetype_preview import linetype_preview
 from arqstudiocad.ui.list_samples import LINE_SAMPLE, layer_sample, lineweight_sample
 from arqstudiocad.ui.number_format import format_number
 from arqstudiocad.ui.page_dialog import BUTTONS as PAGE_BUTTONS
+from arqstudiocad.ui.scale_list_dialog import family_names
 from arqstudiocad.ui.subtotals_dialog import function_titles
 from arqstudiocad.ui.table_format import number_formats
 from arqstudiocad.ui.table_properties import alignment_name
@@ -193,6 +194,10 @@ def predefined_lists() -> tuple[ListGroup, ...]:
             one("units.angle_precision", tr("Angle precision"), FIXED, _precisions),
             one("units.insertion", tr("Insertion units"), FIXED, _units),
             one("units.lighting", tr("Lighting units"), FIXED, _lighting),
+        ),
+        of(
+            tr("Scales of the Drawing"),
+            one("scale_help.family", tr("Units"), FIXED, _scale_families),
         ),
         of(
             tr("Block Definition"),
@@ -536,6 +541,7 @@ _length_types = _these(lambda: list(length_type_names().values()))
 _angle_types = _these(lambda: list(angle_type_names().values()))
 _precisions = _these(lambda: [precision_text(decimals) for decimals in range(9)])
 _units = _these(lambda: [units_name(code) for code in INSERTION_UNITS])
+_scale_families = _these(lambda: list(family_names().values()))
 _lighting = _these(lambda: [tr("International"), tr("American")])
 _formats = _these(lambda: [tr("General"), *(format_amount("1250.50", *pair) for pair in FORMATS)])
 _linetype_filters = _these(lambda: [tr("Show all linetypes"), tr("Show all used linetypes")])

@@ -11,7 +11,7 @@ use std::path::Path;
 
 use arq_document::{
     Brought, Change, ChangeSet, Document, EntityId, GridSnap, LayerId, LayoutId, NewViewport,
-    PageSetup, Space, TiledViewport, ViewportChange, ViewportLayout,
+    PageSetup, ScaleRow, Space, TiledViewport, ViewportChange, ViewportLayout,
 };
 
 use crate::error::{CadError, CadResult};
@@ -461,6 +461,13 @@ impl CadDocument {
     /// (`Document::set_scale_unit`): one undo step.
     pub fn set_scale_unit(&mut self, unit: Option<i16>) -> CadResult<ChangeSet> {
         let ((), summary) = self.transact("UNITS", |doc| Ok(doc.set_scale_unit(unit)?))?;
+        Ok(summary)
+    }
+
+    /// Leaves the drawing's list of scales as `rows` say
+    /// (`Document::set_scale_list`): one undo step.
+    pub fn set_scale_list(&mut self, rows: &[ScaleRow]) -> CadResult<ChangeSet> {
+        let ((), summary) = self.transact("SCALELISTEDIT", |doc| Ok(doc.set_scale_list(rows)?))?;
         Ok(summary)
     }
 

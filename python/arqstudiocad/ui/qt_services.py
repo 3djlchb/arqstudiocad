@@ -32,6 +32,7 @@ from arqstudiocad.core import (
 from arqstudiocad.currencies import CurrencyRegister
 from arqstudiocad.i18n import tr
 from arqstudiocad.layout_making import ChosenLayouts, GivenPaper, Picture
+from arqstudiocad.scale_lists import ScaleListEdit
 from arqstudiocad.table_designs import read_kept
 from arqstudiocad.tables import TableDialogState
 from arqstudiocad.ui import (
@@ -297,6 +298,11 @@ class QtUiServices:
         from arqstudiocad.ui.scale_unit_dialog import ask_scale_unit
 
         return ask_scale_unit(document, self._parent)
+
+    def edit_scale_list(self, document: CadDocument) -> ScaleListEdit | None:
+        from arqstudiocad.ui.scale_list_dialog import edit_scale_list
+
+        return edit_scale_list(document, self._parent)
 
     def choose_block(self, names: Sequence[str], title: str) -> str | None:
         name, chosen = QInputDialog.getItem(
