@@ -5,7 +5,7 @@ import math
 
 import pytest
 from PySide6.QtCore import QPointF
-from PySide6.QtGui import QImage, QTransform
+from PySide6.QtGui import QFont, QImage, QTransform
 from pytestqt.qtbot import QtBot
 
 from arqstudiocad.core import CadApplication, CadDocument, CadView
@@ -36,6 +36,7 @@ def shown(qtbot: QtBot, document: CadDocument) -> Viewport:
     viewport = Viewport(document)
     qtbot.addWidget(viewport)
     viewport.resize(640, 480)
+    viewport.show()  # its size reaches the view
     viewport.view.zoom_extents()
     viewport._redraw()
     return viewport
@@ -63,7 +64,7 @@ def test_the_gpu_is_told_the_entities_and_no_image_is_painted(qtbot: QtBot) -> N
         raise AssertionError("the GPU draws them itself")
 
     overlay = Overlay([Outlines((4, 5), BLUE, 2.0, (1.0, 0.0, 0.0, 1.0, 3.0, 4.0), never)])
-    items, _ = to_core(overlay, viewport_module.QFont(), 1.0)
+    items, _ = to_core(overlay, QFont(), 1.0)
     assert items == [("outlines", (4, 5), BLUE, 2.0, (1.0, 0.0, 0.0, 1.0, 3.0, 4.0))]
 
 
