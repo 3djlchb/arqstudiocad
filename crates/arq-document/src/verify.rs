@@ -37,7 +37,12 @@ impl Document {
             plot_flag: version.as_str() >= "AC1015",
         };
         let mut differences = Vec::new();
-        let (current, back) = (self.current_layer().id(), written.current_layer().id());
+        // Uncounted: how many objects each layer has is not compared, and
+        // counting them walks the whole drawing.
+        let (current, back) = (
+            self.current_layer_uncounted().id(),
+            written.current_layer_uncounted().id(),
+        );
         if current != back {
             differences.push(format!("current layer {current} became {back}"));
         }
@@ -58,8 +63,8 @@ impl Document {
             );
         }
         compare(
-            &self.layers(),
-            &written.layers(),
+            &self.layers_uncounted(),
+            &written.layers_uncounted(),
             "layers",
             Layer::id,
             |a, b| rules.same_layer(a, b),
