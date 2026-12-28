@@ -27,6 +27,7 @@ impl Document {
         let name = name.map(str::trim).filter(|name| !name.is_empty());
         if name.map(str::to_owned) != self.sheet_template(id) {
             self.touch_structure();
+            self.note_document();
             self.keep_said(&[(&key(id), name.map(str::to_owned))]);
         }
         Ok(())

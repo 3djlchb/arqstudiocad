@@ -201,6 +201,21 @@ def test_a_sheet_wears_the_page_of_a_template(tmp_path: Path) -> None:
     assert made_with(document, "Ours") == []
 
 
+def test_which_it_was_made_with_is_undone_too() -> None:
+    document = CadApplication().create_document("x")
+    sheet = document.layouts[0].id
+    changes = document.set_sheet_template([sheet], "Office")
+    assert not changes.is_empty and document.is_modified
+    document.undo()
+    assert document.sheet_template(sheet) is None and not document.undo_history
+    document.begin_group("PAGESETUP")
+    document.set_sheet_template([sheet], "Office")
+    document.rename_layout(sheet, "A")
+    document.end_group()
+    document.undo()
+    assert document.sheet_template(sheet) is None
+
+
 def test_a_new_sheet_is_made_with_one(tmp_path: Path) -> None:
     ui = FakeUi()
     h = harness(ui)
