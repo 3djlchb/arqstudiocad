@@ -141,7 +141,7 @@ def _make(
     document.begin_group("MVIEW")
     try:
         (x0, y0), (x1, y1) = frames[0]
-        yield from _settle_unit(ctx, document, layout, (x1 - x0, y1 - y0))
+        yield from settle_unit(ctx, document, layout, (x1 - x0, y1 - y0))
         known = document.model_unit is not None
         made, changes = document.add_viewports(frames, locked=known)
         ctx.session.report(document, changes)
@@ -169,7 +169,7 @@ def _model_size(document: CadDocument) -> tuple[float, float]:
     return bounds.max[0] - bounds.min[0], bounds.max[1] - bounds.min[1]
 
 
-def _settle_unit(
+def settle_unit(
     ctx: CommandContext, document: CadDocument, layout: CadLayout, room: tuple[float, float]
 ) -> CommandScript:
     """Asks what unit the model is drawn in, when the scales need it and the
@@ -253,7 +253,7 @@ def _new_view(ctx: CommandContext, document: CadDocument, layout: CadLayout) -> 
     room = (SHARE * (paper[1][0] - paper[0][0]), SHARE * (paper[1][1] - paper[0][1]))
     document.begin_group("MVIEW")
     try:
-        yield from _settle_unit(ctx, document, layout, room)
+        yield from settle_unit(ctx, document, layout, room)
         scale = document.usual_scale_for(size, room, layout.id)
         factor = min(room[0] / size[0], room[1] / size[1])
         while True:
@@ -348,7 +348,7 @@ def vpscale(ctx: CommandContext) -> CommandScript:
     document.begin_group("VPSCALE")
     try:
         if document.model_unit is None:
-            yield from _settle_unit(ctx, document, layout, (found[0].width, found[0].height))
+            yield from settle_unit(ctx, document, layout, (found[0].width, found[0].height))
         if document.model_unit is None:
             raise CommandCancelledError(tr("A scale needs the unit the model is drawn in."))
         # Again: a unit just said tells the scale it has.
@@ -417,4 +417,4 @@ VIEWPORT_COMMANDS = (
     Command("VPMIN", vpmin),
 )
 
-__all__ = ["VIEWPORT_COMMANDS"]
+__all__ = ["VIEWPORT_COMMANDS", "settle_unit"]

@@ -540,9 +540,16 @@ impl Document {
         })
     }
 
-    fn codec_layout(&self, id: LayoutId) -> Option<&CodecLayout> {
+    pub(crate) fn codec_layout(&self, id: LayoutId) -> Option<&CodecLayout> {
         match self.cad().objects.get(&Handle::new(id)) {
             Some(ObjectType::Layout(l)) => Some(l),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn codec_layout_mut(&mut self, id: LayoutId) -> Option<&mut CodecLayout> {
+        match self.cad_mut().objects.get_mut(&Handle::new(id)) {
+            Some(ObjectType::Layout(l)) => Some(&mut **l),
             _ => None,
         }
     }
@@ -559,7 +566,7 @@ impl Document {
 }
 
 /// How many millimetres of paper a unit of the sheet is.
-fn sheet_unit(layout: &CodecLayout) -> f64 {
+pub(crate) fn sheet_unit(layout: &CodecLayout) -> f64 {
     let unit = if inches(layout) { INCH } else { 1.0 };
     let scale = layout.plot_scale_numerator / layout.plot_scale_denominator;
     if scale.is_finite() && scale > 0.0 {

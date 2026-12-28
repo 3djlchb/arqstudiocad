@@ -59,8 +59,10 @@ from arqstudiocad import _core
 from arqstudiocad.application import choose_language
 from arqstudiocad.block_tables import DATA, tied_message
 from arqstudiocad.commands import (
+    Command,
     CommandContext,
     CommandRunner,
+    CommandScript,
     Outcome,
     UiServices,
     ViewControl,
@@ -71,6 +73,12 @@ from arqstudiocad.commands.blocks import edit_clicked
 from arqstudiocad.commands.budget import block_data_named
 from arqstudiocad.commands.builtin import DEFAULT_SAVE_EXTENSION, builtin_registry, open_command
 from arqstudiocad.commands.grips import grip_edit, shown_grips
+from arqstudiocad.commands.layouts import (
+    delete_layout,
+    duplicate_layout,
+    move_layout,
+    rename_layout,
+)
 from arqstudiocad.commands.tables import (
     block_in_cell,
     block_of_row,
@@ -859,6 +867,7 @@ class MainWindow(QMainWindow):
         self._held_actions: list[QAction] = []
         self.runner.context.drawing_shown = lambda: not self.full_window.active
         self.runner.context.on_sheet = self._on_sheet
+        self.runner.context.layout_paper = lambda: given_paper(self._options.layout_paper)
         self._coordinates = QLabel()
         #: What waits for the plan, in another view (ADR 0030 D4).
         self._view_notice = QLabel()
@@ -999,6 +1008,10 @@ class MainWindow(QMainWindow):
         # AutoCAD's View > 3D Views (ADR 0030 D5).
         self._view_menu.addMenu(self.command_actions.views_menu)
         # A layout's viewports (ADR 0072 D4), for the Classic layout too.
+        self._layouts_menu = self._view_menu.addMenu("")
+        self._layouts_menu.setObjectName("menu_view_layouts")
+        for name in ("LAYOUTNEW", "LAYOUT T", "PAGESETUP"):
+            self._layouts_menu.addAction(self.command_actions[name])
         self._viewports_menu = self._view_menu.addMenu("")
         self._viewports_menu.setObjectName("menu_view_viewports")
         for name in ("MVIEW NE", "MVIEW", "MVIEW F", "MVIEW 2", "MVIEW 3", "MVIEW 4"):
@@ -1292,6 +1305,7 @@ class MainWindow(QMainWindow):
         self.table_tools.retranslate()
         self.hatch_tools.retranslate()
         self.viewport_tools.retranslate()
+        self._layouts_menu.setTitle(tr("La&youts"))
         self._viewports_menu.setTitle(tr("&Layout Viewports"))
         self.formula_bar.retranslate()
         self._show_palettes_state()
@@ -1973,7 +1987,13 @@ class MainWindow(QMainWindow):
             make_sheet=partial(self._make_pane, document, None) if own else None,
         )
         if space.layout_tabs is not None:
-            space.layout_tabs.chosen.connect(partial(self._show_layout, document))
+            tabs = space.layout_tabs
+            tabs.chosen.connect(partial(self._show_layout, document))
+            tabs.new_wanted.connect(lambda: self.runner.execute("LAYOUTNEW"))
+            tabs.renamed.connect(partial(self._rename_layout, document))
+            tabs.moved.connect(partial(self._move_layout, document))
+            tabs.menu_wanted.connect(partial(self._on_layout_menu, document))
+            tabs.more = [self.command_actions["LAYOUTNEW"], self.command_actions["LAYOUT T"]]
         self.model_spaces[event.document_id] = space
         self.viewports[event.document_id] = space.current
         self.tabs.addTab(space, document.name)
@@ -1997,6 +2017,86 @@ class MainWindow(QMainWindow):
             space.arrange()  # the tab in front stays
             return
         self.session.show_layout(document, layout)
+
+    def _with_layout(
+        self, document: CadDocument, run: Callable[[CommandContext], CommandScript | None]
+    ) -> None:
+        """Runs what a tab was asked as LAYOUT would, saying what fails; a
+        command running ends first."""
+        space = self.model_spaces.get(document.id)
+        if space is None or not document.is_open:
+            return
+        if self.runner.active is not None and self.runner.busy is None:
+            self.runner.cancel()
+        if self.runner.busy is None:
+
+            def script(ctx: CommandContext) -> CommandScript:
+                done = run(ctx)
+                if done is not None:
+                    yield from done
+
+            self.runner.start(Command("LAYOUT", script, repeat=False))
+        space.arrange()  # a name refused, a tab dropped and not moved
+
+    def _rename_layout(self, document: CadDocument, layout: int, name: str) -> None:
+        self._with_layout(document, lambda ctx: rename_layout(ctx, document, layout, name))
+
+    def _move_layout(self, document: CadDocument, layout: int, place: int) -> None:
+        self._with_layout(document, lambda ctx: move_layout(ctx, document, layout, place))
+
+    def _on_layout_menu(self, document: CadDocument, layout: int | None, at: QPoint) -> None:
+        """The menu of a tab, or of the strip beside them (ADR 0072 D6)."""
+        space = self.model_spaces.get(document.id)
+        if space is None or space.layout_tabs is None:
+            return
+        tabs = space.layout_tabs
+        menu = QMenu(tabs)
+
+        def add(name: str, text: str, run: Callable[[], object]) -> QAction:
+            action = menu.addAction(text)
+            action.setObjectName(f"layout:{name}")
+            action.triggered.connect(lambda _on=False: run())
+            return action
+
+        menu.addAction(self.command_actions["LAYOUTNEW"])
+        menu.addAction(self.command_actions["LAYOUT T"])
+        menu.addSeparator()
+        if layout is not None:
+            chosen = layout
+            add("rename", tr("Rename"), lambda: tabs.name(chosen))
+            add(
+                "duplicate",
+                tr("Duplicate"),
+                lambda: self._with_layout(
+                    document, lambda ctx: duplicate_layout(ctx, document, chosen)
+                ),
+            )
+            delete = add(
+                "delete",
+                tr("Delete"),
+                lambda: self._with_layout(
+                    document, lambda ctx: delete_layout(ctx, document, chosen)
+                ),
+            )
+            delete.setEnabled(len(document.layouts) > 1)
+            menu.addSeparator()
+            add("page", tr("Page Setup…"), lambda: self._set_page(document, chosen))
+            menu.addSeparator()
+        previous = add(
+            "previous", tr("Previous Tab"), lambda: self._show_layout(document, space.previous)
+        )
+        previous.setEnabled(space.previous != space.front and space.previous in tabs.ids)
+        if space.front is not None:
+            add("model", tr("Go to Model"), lambda: self._show_layout(document, None))
+        self.context_menu = menu
+        size = menu.sizeHint()
+        popup(menu, QPoint(at.x(), at.y() - size.height()))
+
+    def _set_page(self, document: CadDocument, layout: int) -> None:
+        """The page of ``layout``, brought to the front first."""
+        self._show_layout(document, layout)
+        if document.front_layout == layout:
+            self.runner.execute("PAGESETUP")
 
     def _enter_viewport(self, document: CadDocument, viewport: int | None) -> None:
         """A double click on a sheet enters ``viewport``, or leaves the one
@@ -2212,6 +2312,7 @@ class MainWindow(QMainWindow):
             own.addAction(self.command_actions["MVIEW NE"])
             own.addAction(self.command_actions["MVIEW"])
             own.addSeparator()
+            own.addAction(self.command_actions["PAGESETUP"])
             action = own.addAction(tr("Zoom to the Sheet"))
             action.setObjectName("zoom_sheet")
             action.triggered.connect(lambda _on=False: viewport.zoom_extents())

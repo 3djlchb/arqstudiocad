@@ -983,7 +983,8 @@ impl CadView {
         let doc = self.document.get();
         py.detach(|| {
             let mut state = self.state();
-            if state.model()?.view() != view {
+            // A sheet is always seen from above.
+            if self.layout.is_none() && state.model()?.view() != view {
                 let turned = {
                     let scene = state.model()?;
                     doc.read_core(|cad| scene.turned(cad.document(), view))

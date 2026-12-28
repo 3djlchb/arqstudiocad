@@ -546,6 +546,13 @@ fn kept_view((direction, center, height): PySeen) -> arq_core::KeptView {
     }
 }
 
+fn page_setup(size: (f64, f64), margins: (f64, f64, f64, f64)) -> arq_core::PageSetup {
+    arq_core::PageSetup {
+        size,
+        margins: margins.into(),
+    }
+}
+
 #[pymethods]
 impl CadDocument {
     /// Session id of the document; never reused while the application runs.
@@ -1392,6 +1399,83 @@ impl CadDocument {
             let found = cad.document().layouts();
             found.into_iter().map(CadLayout).collect()
         })
+    }
+
+    /// The papers known by name, upright: their name, and their width and
+    /// height in millimeters.
+    #[staticmethod]
+    fn papers() -> Vec<(&'static str, (f64, f64))> {
+        arq_core::PAPERS.iter().map(|p| (p.name, p.size)).collect()
+    }
+
+    /// Adds a layout after the others (ADR 0072 D6), empty, on a paper of
+    /// `size`, its width and height as it is seen, with `margins`, left,
+    /// bottom, right and top, all in millimeters; returns its id. Raises
+    /// for a name that is taken or cannot be. It does not come to the
+    /// front.
+    #[pyo3(signature = (name, size, margins = (0.0, 0.0, 0.0, 0.0)))]
+    fn add_layout(
+        &self,
+        name: &str,
+        size: (f64, f64),
+        margins: (f64, f64, f64, f64),
+    ) -> PyResult<(u64, CadChangeSet)> {
+        self.create(|cad| cad.add_layout(name, Some(page_setup(size, margins))))
+    }
+
+    /// Gives a layout another paper; what is drawn on its sheet stays where
+    /// it is, and the printer it names is kept.
+    #[pyo3(signature = (layout, size, margins = (0.0, 0.0, 0.0, 0.0)))]
+    fn set_page(
+        &self,
+        layout: u64,
+        size: (f64, f64),
+        margins: (f64, f64, f64, f64),
+    ) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.set_page(layout, page_setup(size, margins)))
+    }
+
+    /// Renames a layout. Raises for a name that is taken or cannot be.
+    fn rename_layout(&self, layout: u64, name: &str) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.rename_layout(layout, name))
+    }
+
+    /// Puts a layout at `position` among the layouts, 0 the first.
+    fn move_layout(&self, layout: u64, position: usize) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.move_layout(layout, position))
+    }
+
+    /// Deletes a layout with what is on it. Raises for the only one.
+    fn delete_layout(&self, layout: u64) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.delete_layout(layout))
+    }
+
+    /// Copies a layout after the others, called `name`: its page, its
+    /// viewports and what is drawn on it. Returns the copy's id and the
+    /// kinds of the objects that could not be copied, each with how many.
+    fn copy_layout(
+        &self,
+        layout: u64,
+        name: &str,
+    ) -> PyResult<(u64, std::collections::BTreeMap<String, usize>, CadChangeSet)> {
+        self.edit(|cad| cad.copy_layout(layout, name))
+            .map(|(made, changes)| (made.id, made.left_out, CadChangeSet(changes)))
+    }
+
+    /// Brings a layout of `source`, another drawing, after the ones here,
+    /// called `name`, with the blocks, layers, linetypes and text styles it
+    /// uses that this drawing lacks; its viewports show this drawing's
+    /// model. Returns what `copy_layout` does.
+    fn bring_layout(
+        &self,
+        source: &CadDocument,
+        layout: u64,
+        name: &str,
+    ) -> PyResult<(u64, std::collections::BTreeMap<String, usize>, CadChangeSet)> {
+        self.store
+            .bring_layout(source.id, self.id, layout, name)
+            .py()
+            .map(|(made, changes)| (made.id, made.left_out, CadChangeSet(changes)))
     }
 
     /// Brings the tab of a layout to the front, or Model's with `None`: the

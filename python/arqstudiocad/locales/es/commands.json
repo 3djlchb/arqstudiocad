@@ -245,6 +245,12 @@
   "LAYON": [
     "ACTIVARCAPAS"
   ],
+  "LAYOUT": [
+    "PRESENTACION"
+  ],
+  "LAYOUTNEW": [
+    "PRESENTACIONNUEVA"
+  ],
   "LAYTHW": [
     "REUTCAPA"
   ],
@@ -308,6 +314,9 @@
   ],
   "OPTIONS": [
     "OPCIONES"
+  ],
+  "PAGESETUP": [
+    "PREPPAGINA"
   ],
   "PALETTES": [
     "PALETAS"

@@ -332,7 +332,11 @@ def test_the_sheet_has_its_own_menu(qtbot: QtBot, tmp_path: Path) -> None:
     menu = menu_at(window, view, pixel(view, PAPER))
     assert menu is not None and window.session.selection(document) == ()
     names = [text.replace("&", "") for text in texts(menu)]
-    assert names[:3] == ["New View", "Rectangular Viewport", "Zoom to the Sheet"]
+    assert names[3] == "Zoom to the Sheet" and names[:3] == [
+        "New View",
+        "Rectangular Viewport",
+        "Page Setup…",
+    ]
     view.zoom(4.0)
     entry(menu, "zoom_sheet").trigger()
     left, top = pixel(view, (0.0, 0.0)).x(), pixel(view, (0.0, 297.0)).y()

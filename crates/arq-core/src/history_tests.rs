@@ -1037,3 +1037,91 @@ fn the_unit_of_the_scales_is_undone() {
     cad.redo().unwrap();
     assert_eq!(cad.document().scale_unit(), Some(6));
 }
+
+fn layout_names(cad: &CadDocument) -> Vec<String> {
+    let all = cad.document().layouts().into_iter();
+    all.map(|layout| layout.name).collect()
+}
+
+#[test]
+fn making_and_changing_layouts_is_undone_and_redone_whole() {
+    let (mut cad, layout, [circle, window, line]) = with_sheet();
+    let start = layout_names(&cad);
+    let page = PageSetup {
+        size: (420.0, 297.0),
+        margins: [5.0; 4],
+    };
+    let seen = |cad: &CadDocument| {
+        let doc = cad.document();
+        let sheets: Vec<_> = doc
+            .layouts()
+            .into_iter()
+            .map(|l| {
+                let on = doc.entities_of(Space::Layout(l.id));
+                (doc.layout_viewports(l.id).unwrap(), on, l)
+            })
+            .collect();
+        sheets
+    };
+    let first = seen(&cad);
+    let mut stages = vec![first.clone()];
+    let (made, _) = cad.add_layout("B", Some(page)).unwrap();
+    stages.push(seen(&cad));
+    let (copy, _) = cad.copy_layout(layout, "C").unwrap();
+    assert!(copy.left_out.is_empty());
+    stages.push(seen(&cad));
+    cad.rename_layout(made, "Bis").unwrap();
+    stages.push(seen(&cad));
+    cad.move_layout(made, 0).unwrap();
+    stages.push(seen(&cad));
+    cad.set_page(layout, page).unwrap();
+    stages.push(seen(&cad));
+    cad.delete_layout(layout).unwrap();
+    assert_eq!(cad.document().space_in_front(), Space::Model);
+    for id in [circle, window] {
+        assert!(cad.document().entity(id).is_none(), "gone with its sheet");
+    }
+    assert!(cad.document().entity(line).is_some(), "the model's stays");
+    stages.push(seen(&cad));
+    let names = [
+        "LAYOUT",
+        "PAGESETUP",
+        "LAYOUT",
+        "LAYOUT",
+        "LAYOUT",
+        "LAYOUT",
+    ];
+    for (name, stage) in names.iter().zip(stages.iter().rev().skip(1)) {
+        assert_eq!(cad.undo_name(), Some(*name));
+        cad.undo().unwrap();
+        assert_eq!(&seen(&cad), stage);
+    }
+    assert_eq!(layout_names(&cad), start);
+    for stage in &stages[1..] {
+        cad.redo().unwrap();
+        assert_eq!(&seen(&cad), stage);
+    }
+    // One refused leaves no trace.
+    let step = cad.undo_names().len();
+    assert!(cad.rename_layout(made, "C").is_err());
+    assert!(cad.add_layout("c", Some(page)).is_err());
+    assert!(cad.copy_layout(made, "c").is_err());
+    assert_eq!(&seen(&cad), stages.last().unwrap());
+    assert_eq!(cad.undo_names().len(), step);
+}
+
+#[test]
+fn the_objects_of_a_layout_undone_are_found_no_more() {
+    let (mut cad, layout, _) = with_sheet();
+    let (copy, _) = cad.copy_layout(layout, "C").unwrap();
+    cad.bring_to_front(Space::Layout(copy.id)).unwrap();
+    let found = cad.pick(p(60.0, 50.0), 0.5).unwrap();
+    assert!(found.is_some(), "the circle's copy");
+    cad.undo().unwrap();
+    assert_eq!(cad.document().space_in_front(), Space::Model);
+    let line = cad.pick(p(60.0, 50.0), 0.5).unwrap();
+    assert!(line.is_some() && line != found, "the model's line");
+    cad.redo().unwrap();
+    assert_eq!(cad.document().space_in_front(), Space::Layout(copy.id));
+    assert_eq!(cad.pick(p(60.0, 50.0), 0.5).unwrap(), found);
+}

@@ -1,7 +1,7 @@
 """Interface services for tests: answers decided by the test, never a
 dialog (a modal dialog in a test would wait forever)."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal
@@ -17,10 +17,18 @@ from arqstudiocad.commands import (
     ViewControl,
 )
 from arqstudiocad.commands.hatch_editing import HatchShown
-from arqstudiocad.core import CadBlockData, CadBlockTable, CadChangeSet, CadDocument, CadUnits
+from arqstudiocad.core import (
+    CadBlockData,
+    CadBlockTable,
+    CadChangeSet,
+    CadDocument,
+    CadLayout,
+    CadUnits,
+)
 from arqstudiocad.currencies import CurrencyRegister
 from arqstudiocad.hatch_patterns import HatchPattern
 from arqstudiocad.hatch_settings import Filling
+from arqstudiocad.layout_making import GivenPaper, Picture
 from arqstudiocad.pattern_drafts import PatternDraft
 from arqstudiocad.tables import TableDialogState
 
@@ -118,6 +126,11 @@ class QuietUi:
     match_settings_answer: frozenset[str] | None = None
     #: What a unit of the model is, for the scales (None: cancelled).
     scale_unit_answer: int | Literal["units"] | None = None
+    layout_template: Path | None = None
+    layouts_answer: Callable[[CadDocument, Mapping[int, Picture]], list[int] | None] = (
+        lambda _source, _pictures: None
+    )
+    page_answer: Callable[[Callable[[GivenPaper], None]], bool] = lambda _show: False
     #: The block INSERT's window chooses (None: cancelled).
     block_answer: str | None = None
     #: The clash dialog's choices (None: cancelled); the clashes it was shown.
@@ -363,6 +376,26 @@ class QuietUi:
     def edit_text(self, title: str, text: str = "") -> str | None:
         self.asked.append(f"text {title}: {text}")
         return self.text_answer
+
+    def choose_layout_template_path(self) -> Path | None:
+        self.asked.append("layout template")
+        return self.layout_template
+
+    def choose_layouts(
+        self, source: CadDocument, pictures: Mapping[int, Picture]
+    ) -> list[int] | None:
+        self.asked.append("layouts")
+        return self.layouts_answer(source, pictures)
+
+    def set_page(
+        self,
+        document: CadDocument,
+        layout: CadLayout,
+        usual: GivenPaper,
+        show: Callable[[GivenPaper], None],
+    ) -> bool:
+        self.asked.append(f"page of {layout.name}")
+        return self.page_answer(show)
 
     def ask_scale_unit(self, document: CadDocument) -> int | Literal["units"] | None:
         self.asked.append("scale unit")

@@ -353,6 +353,39 @@ Measured as deliveries 2 and 3 were, nothing worsens: 8.3 ms on the card in
 the three systems; on the CPU 8.8 ms with one viewport and 9.2 with four,
 8.6 and 9.4 through one of them. The reference machine has not measured it.
 
+### Delivery 5, how it works
+
+- **The +** beside the tabs makes a layout at once, called after the others,
+  on the paper of the options, with one viewport of the whole model at the
+  largest usual scale that fits. It runs **LAYOUTNEW**, a command of ours:
+  AutoCAD's + has none.
+- **LAYOUT** (aliases `LO`, `-LAYOUT`): Copy, Delete, New, Rename, Set,
+  Template, SAveas and `?`. Its question starts at Set, as AutoCAD's. Each is
+  one undo step, a layout deleted with all it had included; the tab in front
+  goes back with it.
+- **The tabs** are dragged to another place, renamed by a double click, and
+  have a menu. Model is not dragged and stays the first. A copy is called
+  `Layout1 (2)` and goes beside its layout, as in both programs.
+- **Template** asks for a drawing once in a session, shows its layouts with a
+  picture of each, and brings those chosen: their page, their viewports,
+  which show this drawing's model, and what is drawn on them, with the
+  blocks, layers, linetypes and text styles that this drawing lacks. A block
+  it has by the same name is used as it is here. The kinds of object that are
+  not copied between drawings yet stay behind, and are said by name.
+- **PAGESETUP** changes the paper, which way it lies and its margins while the
+  window is open; Cancel gives it back. The paper keeps its lower left corner
+  when the drawing had it elsewhere than its margins put it. The printer and
+  the plot styles are shown, not chosen: that comes with plotting.
+- **A page is written upright** and turned by its rotation when it lies down,
+  as AutoCAD writes it, in millimeters, or in inches in an imperial drawing.
+  The codec's own copy of a DXF page is dropped when ours changes it.
+
+Measured against delivery 4, taking turns on the development machine: start-up
+is the same (1,003 and 1,007 ms to a window ready, the median of five starts,
+four times each), and so is drawing a sheet (8.3 ms on the card; 8.7 and
+9.3 ms on the CPU with one and four viewports). The reference machine has not
+measured it.
+
 ## What was decided
 
 | | Question | Decided | The other ways |

@@ -150,6 +150,7 @@ from arqstudiocad.dynamic_input import (
 )
 from arqstudiocad.events import Drag
 from arqstudiocad.i18n import tr
+from arqstudiocad.layout_making import GivenPaper
 from arqstudiocad.points import TRACKING_SNAPS, Point, ortho
 from arqstudiocad.snapping import PLAIN_AXES, polar_step, snap_axes, snap_point
 from arqstudiocad.tracking import (
@@ -176,7 +177,7 @@ from arqstudiocad.ui.crosshair import (
 from arqstudiocad.ui.custom_mark import palette_theme
 from arqstudiocad.ui.grid import grid_colors
 from arqstudiocad.ui.help_popup import Side, help_popups
-from arqstudiocad.ui.layout_paper import PAPER_COLOR, GivenPaper
+from arqstudiocad.ui.layout_paper import PAPER_COLOR
 from arqstudiocad.ui.linetype_render import linetype_shape_glyphs
 from arqstudiocad.ui.overlay import (
     RGBA,

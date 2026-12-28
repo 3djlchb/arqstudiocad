@@ -197,7 +197,8 @@ impl Document {
         (reduction.is_finite() && reduction > 0.0).then_some(reduction)
     }
 
-    fn imperial(&self) -> bool {
+    /// Whether its scales are said, and its new sheets measured, in inches.
+    pub(crate) fn imperial(&self) -> bool {
         let units = self.scale_unit().unwrap_or(self.units().insertion_units);
         match units {
             0 => self.cad().header.measurement == 0,
