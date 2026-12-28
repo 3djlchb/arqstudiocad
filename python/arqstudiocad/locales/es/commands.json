@@ -23,6 +23,9 @@
   "-RENAME": [
     "-CAMBIANOM"
   ],
+  "-SCALELISTEDIT": [
+    "-LISTAESCALAS"
+  ],
   "-TABLE": [
     "-TABLA"
   ],
@@ -376,6 +379,9 @@
   "SCALE": [
     "ESCALA",
     "ES"
+  ],
+  "SCALELISTEDIT": [
+    "LISTAESCALAS"
   ],
   "SELECTBLOCK": [
     "SELECBLOQUE"

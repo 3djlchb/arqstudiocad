@@ -307,6 +307,12 @@ impl Document {
         if units.unit_mode != now.unit_mode {
             header.unit_mode = i16::from(units.unit_mode);
         }
+        // The unit chosen here is the drawing's, whatever was said for its
+        // scales before (ADR 0073 D10).
+        if units.insertion_units != now.insertion_units {
+            self.set_scale_unit(None)?;
+            self.measure_scales_again();
+        }
         self.note_document();
         Ok(())
     }

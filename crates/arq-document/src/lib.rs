@@ -115,6 +115,7 @@ mod regions;
 mod revolving;
 #[cfg(any(test, feature = "test-support"))]
 pub mod sample_sheets;
+mod scale_list;
 mod scales;
 mod seen;
 mod sheets;
@@ -154,6 +155,7 @@ mod thumbnail;
 mod tiled_viewports;
 mod translate;
 mod transparency;
+mod unit_length;
 mod units;
 mod units_text;
 mod used_colors;
@@ -230,6 +232,7 @@ pub use producer::{Producer, set_writer};
 pub use reading::Recovery;
 pub use regions::Regions;
 pub use revolving::{Revolved, Unrevolved};
+pub use scale_list::{ListedScale, ScaleList, ScaleRow, usual_scales_in};
 pub use scales::UsualScale;
 pub use seen::{LayerLook, LayerLooks, Sight};
 pub use sheets::{Brought, PAPERS, PageSetup, Paper, paper_of};
@@ -263,6 +266,7 @@ pub use text_styles::{MAX_OBLIQUE, STANDARD, TextStyle, WIDTH_FACTOR_RANGE};
 pub use thumbnail::{Thumbnail, ThumbnailFormat};
 pub use tiled_viewports::{TiledViewport, ViewportLayout};
 pub use transparency::{MAX_TRANSPARENCY_PERCENT, Transparency, TransparencySetting};
+pub use unit_length::{sample_scale, unit_millimetres};
 pub use units::{
     AngleType, LAST_INSERTION_UNITS, LengthType, LightingUnits, MOST_PRECISION, Units,
 };

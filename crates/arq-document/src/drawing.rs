@@ -1280,9 +1280,9 @@ impl<'a> Painter<'a> {
     /// A light's glyph (`light_glyph.rs`), as the drawing's
     /// LIGHTGLYPHDISPLAY and units say.
     fn light_glyph(&self, light: &acadrust::entities::Light) -> Option<crate::light_glyph::Glyph> {
-        let header = &self.doc.cad().header;
-        let size = crate::light_glyph::glyph_size(header.insertion_units, header.measurement);
-        crate::light_glyph::glyph(light, header.light_glyph_display != 0, size)
+        let size = crate::light_glyph::glyph_size(self.doc.millimetres_per_unit());
+        let shown = self.doc.cad().header.light_glyph_display != 0;
+        crate::light_glyph::glyph(light, shown, size)
     }
 
     /// The drawing's ISOLINES, the lines drawn on each curved face of a

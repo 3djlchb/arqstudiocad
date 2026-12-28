@@ -199,7 +199,8 @@ The other ways in:
 - The Format menu has Units….
 - The application menu has Drawing Utilities › Units.
 - The ribbon has a button; its icon is designed by the icon workflow.
-- AutoCAD's status bar Units button is left for later.
+- AutoCAD's status bar Units button is left for later. It came with ADR 0073's
+  delivery 2, and shows what a unit is rather than the length type.
 
 ### D7 — Deliveries
 

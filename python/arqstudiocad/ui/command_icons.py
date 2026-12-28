@@ -161,6 +161,7 @@ _OTHER_ICONS = {
     "PALETTES": ("icons_view", "active-palettes"),
     # Manage: Drawing and Interface.
     "UNITS": ("icons_manage", "units"),
+    "SCALELISTEDIT": ("icons_manage", "scale-list"),
     "RIBBONTABS": ("icons_manage", "ribbon-tab-order"),
     # Interface Settings (ADR 0055) and its pages' commands, their own
     # drawings (maintainer, 2026-12-14, proposal A of each).

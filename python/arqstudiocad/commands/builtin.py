@@ -51,6 +51,7 @@ from arqstudiocad.commands.layouts import LAYOUT_COMMANDS
 from arqstudiocad.commands.matchprop import MATCHPROP_COMMAND
 from arqstudiocad.commands.modify import MODIFY_COMMANDS
 from arqstudiocad.commands.points import POINT_COMMANDS, multiple_command
+from arqstudiocad.commands.scales import SCALE_COMMANDS
 from arqstudiocad.commands.solids import SOLID_COMMANDS
 from arqstudiocad.commands.spline import SPLINE_COMMAND
 from arqstudiocad.commands.stretch import STRETCH_COMMAND
@@ -647,6 +648,7 @@ def builtin_registry() -> CommandRegistry:
             *DYNAMIC_INPUT_COMMANDS,
             *GRID_COMMANDS,
             *UNITS_COMMANDS,
+            *SCALE_COMMANDS,
             *POINT_COMMANDS,
             *BOUNDARY_COMMANDS,
             *HATCH_COMMANDS,

@@ -507,6 +507,15 @@ def test_the_command_marks_the_tile() -> None:
     assert given.size == (20_000, 50_000) and given.ids == (1,)
 
 
+def test_a_pattern_is_measured_by_the_unit_that_was_said() -> None:
+    doc = document()
+    doc.set_units(doc.units.replace(insertion_units=4))
+    line, _changes = doc.add_line((1, 1), (3, 1))
+    assert strokes_of(doc, [line], 16, (1, 1)) == {line: [((0, 0), (2, 0), False)]}
+    doc.set_scale_unit(6)  # It was drawn in metres.
+    assert strokes_of(doc, [line], 16, (1, 1)) == {line: [((0, 0), (2000, 0), False)]}
+
+
 def test_esc_while_picking_leaves_it() -> None:
     ui = Picking(PatternDraft("A", pick="tile"))
     h, _doc = with_tile(ui)
