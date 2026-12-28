@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 from docked_palettes import docked_palettes
-from PySide6.QtCore import QEvent, QPointF, QRect, QSettings, Qt
+from PySide6.QtCore import QEvent, QObject, QPointF, QRect, QSettings, Qt
 from PySide6.QtGui import QColor, QEnterEvent, QMouseEvent, QPalette
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QWidget
@@ -60,6 +60,26 @@ def hover(qtbot: QtBot, window: MainWindow, widget: SideTab) -> None:
     """
     QApplication.sendEvent(widget, QEnterEvent(QPointF(2, 2), QPointF(2, 2), QPointF(2, 2)))
     qtbot.waitUntil(lambda: pins(window).open is widget.dock)
+
+
+def test_it_hears_of_no_event_until_the_window_is_shown(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    heard: list[tuple[AutoHide, QEvent.Type]] = []
+    listen = AutoHide.eventFilter
+
+    def counted(self: AutoHide, watched: QObject, event: QEvent) -> bool:
+        heard.append((self, event.type()))
+        return listen(self, watched, event)
+
+    monkeypatch.setattr(AutoHide, "eventFilter", counted)
+    window = MainWindow(ui=QuietUi())
+    qtbot.addWidget(window)
+    mine = window.auto_hide
+    assert not any(of is mine for of, _ in heard), "thousands, as it is made"
+    window.show()
+    QApplication.sendEvent(window, QEvent(QEvent.Type.User))
+    assert (mine, QEvent.Type.User) in heard
 
 
 def test_panels_start_pinned_with_a_pin_in_the_title(qtbot: QtBot) -> None:
