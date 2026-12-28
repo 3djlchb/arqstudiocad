@@ -169,6 +169,7 @@ interactive mockup, and accepted as proposed (2026-12-27).
   answer is used for the scales alone and kept in the drawing, in a record
   of our own. INSUNITS is not touched, since it would change the size of the
   blocks inserted later. The same window offers to correct it with UNITS.
+  Since ADR 0073 (D10) hatches, patterns and new sheets go by it too.
 - **In the file** the scale is only the viewport's height and its view's, so
   every program reads it the same. The annotation scale goes with 04.12.
 

@@ -116,17 +116,3 @@ fn a_point_is_a_dot_and_other_things_are_refused() {
     let text = text.value();
     assert!(doc.chords(text, 16).is_err());
 }
-
-#[test]
-fn a_unit_is_so_many_millimetres() {
-    let mut doc = Document::new();
-    for (insunits, measurement, wanted) in [(6, 1, 1000.0), (5, 0, 10.0), (0, 1, 1.0), (0, 0, 25.4)]
-    {
-        doc.cad_mut().header.insertion_units = insunits;
-        doc.cad_mut().header.measurement = measurement;
-        assert!(
-            (doc.millimetres_per_unit() - wanted).abs() < 1e-9,
-            "{insunits}"
-        );
-    }
-}

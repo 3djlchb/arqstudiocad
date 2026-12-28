@@ -71,12 +71,9 @@ fn a_distant_light_or_hidden_glyphs_draw_nothing() {
 #[test]
 fn a_glyph_is_a_third_of_a_metre_in_the_drawings_units() {
     let close = |a: f64, b: f64| (a - b).abs() < 1e-9 * b;
-    assert!(close(glyph_size(4, 0), 300.0)); // millimetres
-    assert!(close(glyph_size(6, 0), 0.3)); // metres
-    assert!(close(glyph_size(1, 0), 0.3 / 0.0254)); // inches
-    // Without units: millimetres in a metric drawing, else inches.
-    assert!(close(glyph_size(0, 1), 300.0));
-    assert!(close(glyph_size(0, 0), 0.3 / 0.0254));
+    assert!(close(glyph_size(1.0), 300.0)); // millimetres
+    assert!(close(glyph_size(1000.0), 0.3)); // metres
+    assert!(close(glyph_size(25.4), 0.3 / 0.0254)); // inches
 }
 
 /// A drawing in metres holding `l`, and its id.

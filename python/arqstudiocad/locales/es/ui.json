@@ -1709,7 +1709,7 @@
   "Isoplane &Top": "Isoplano &superior",
   "Israeli new shekel": "Nuevo séquel israelí",
   "It is in use: it cannot be deleted.": "Está en uso: no se puede eliminar.",
-  "It is kept with the drawing, for its layouts only: its units do not change.": "Se guarda con el dibujo, solo para sus presentaciones: sus unidades no cambian.",
+  "It is kept with the drawing, for its scales, hatches and new layouts: its units do not change.": "Se guarda con el dibujo, para sus escalas, sombreados y presentaciones nuevas: sus unidades no cambian.",
   "It is not as in your library.": "No está como en tu biblioteca.",
   "It is now called {name}.": "Ahora se llama {name}.",
   "It is the current one: it cannot be deleted.": "Es el actual: no se puede eliminar.",

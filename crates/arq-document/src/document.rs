@@ -425,12 +425,12 @@ impl Document {
 
     /// Whether the drawing is plainly imperial: MEASUREMENT 0 and its
     /// INSUNITS an imperial unit (inches, feet, miles, microinches, mils,
-    /// yards, US survey feet). Linetypes in millimetres are then loaded in
+    /// yards, US survey ones). Linetypes in millimetres are then loaded in
     /// inches, as AutoCAD loads acad.lin rather than acadiso.lin. A drawing
     /// without units, as a new one here, is not (maintainer, 2026-11-29).
     pub fn is_imperial(&self) -> bool {
         let header = &self.cad.header;
-        header.measurement == 0 && matches!(header.insertion_units, 1 | 2 | 3 | 8 | 9 | 10 | 21)
+        header.measurement == 0 && crate::unit_length::is_imperial(header.insertion_units)
     }
 
     /// The drawing's global linetype scale (LTSCALE), by which every
