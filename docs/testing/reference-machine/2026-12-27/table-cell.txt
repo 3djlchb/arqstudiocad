@@ -1,0 +1,47 @@
+A cell written in a large table, on the reference machine, 2026-12-27
+
+LMDE 7, Linux 6.12.122, Intel Core i7-2600 (8 threads), 16 GB. Desktop idle
+but for the code editor. No window and no GPU.
+
+Builds, each with `uv sync`: 67d44819, before, and bd6acdd2, the same with
+this correction. Three rounds of cell_core.py, the order turned round in the
+second; ms, medians of the rounds' medians. Each edit is undone and timed.
+
+                                               before    after   ratio
+    a table of 20,000 cells
+      write in a cell                           487.3    173.4    0.36
+      undo it                                   191.3     47.3    0.25
+      check a grip dragged, at each move        188.1      2.6    0.01
+      open the DWG                              296.8    145.8    0.49
+    of 2,000
+      write in a cell                            41.6     24.3    0.58
+      undo it                                    17.0     15.0    0.88
+      check a grip dragged                       17.0      0.1    0.01
+    of 200
+      write in a cell                            3.85     2.30    0.60
+    a block of 100,000 lines
+      move its reference                        209.2     50.0    0.24
+      open the DWG                              262.4    173.0    0.66
+    a block of 3,000 lines, placed 300 times
+      move one                                   3.65     3.65    1.00
+      open the DWG                              367.8    355.4    0.97
+    a block of 900 lines, placed 1,000 times
+      move one                                   1.12     1.04    0.93
+      open the DWG                              379.1    338.1    0.89
+
+tables.txt gave the cause as the block made again. That is a quarter of it.
+The rest was knowing the table's box, which means drawing its 20,000 texts,
+twice:
+
+  - before the edit, only to see whether its layer is locked. The layer is
+    read alone now, for a table, a dimension, a hatch and a spline;
+  - after it, for the spatial index, which needs it. The 1.4 million strokes
+    of those texts were all kept and then measured. Each text gives its box
+    now, and a block of thousands is drawn in parts, a thread each, joined
+    in order. A block of fewer than 2,000 is drawn by one thread, as before.
+
+What is drawn is the same: the tests compare a block drawn in parts with the
+same drawn whole, item by item, and its box with that of all it draws.
+
+Script (kept on this machine), sha256:
+  cell_core.py  60344203862469eee0d13be97f18a687e8a841556d15043800a93f383553aa0c
