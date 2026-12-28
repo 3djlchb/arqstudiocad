@@ -696,6 +696,76 @@ fn a_block_inside_itself_stops() {
     );
 }
 
+/// A block of `count` lines, each a unit above the one before, on two
+/// layers in turn and with a door in the middle, placed moved and turned.
+fn long_block(count: usize) -> Document {
+    let door = door_block();
+    let heights: Vec<String> = (0..count).map(|i| i.to_string()).collect();
+    let mut block = vec![
+        "0", "BLOCK", "8", "0", "2", "LARGO", "70", "0", "10", "0", "20", "0", "30", "0", "3",
+        "LARGO",
+    ];
+    for (i, y) in heights.iter().enumerate() {
+        if i == count / 2 {
+            block.extend(["0", "INSERT", "8", "MUROS", "2", "PUERTA"]);
+            block.extend(["10", "7", "20", "3", "30", "0"]);
+        }
+        let layer = if i % 2 == 0 { "0" } else { "MUROS" };
+        block.extend(["0", "LINE", "8", layer, "10", "0", "20", y, "30", "0"]);
+        block.extend(["11", "1", "21", y, "31", "0"]);
+    }
+    block.extend(["0", "ENDBLK", "8", "0"]);
+    let insert = [
+        "0",
+        "INSERT",
+        "8",
+        "A-PUERTAS",
+        "2",
+        "LARGO",
+        "10",
+        "5",
+        "20",
+        "5",
+        "30",
+        "0",
+        "50",
+        "90",
+    ];
+    dxf(LAYERS, &[&door, &block], &[&insert])
+}
+
+#[test]
+fn a_long_block_drawn_in_parts_is_the_same_as_drawn_whole() {
+    // Around the least a part has, and far more than the threads share out.
+    for count in [999, 1_000, 1_999, 2_000, 3_001, 9_000] {
+        let doc = long_block(count);
+        let drawn = |part| {
+            let painter = Painter {
+                part,
+                ..Painter::new(&doc)
+            };
+            let mut out = Vec::new();
+            for entity in doc.entities_in(doc.current_space()) {
+                painter.emit(entity, &Context::top(), &mut out);
+            }
+            out
+        };
+        let whole = drawn(true); // a part splits nothing
+        assert_eq!(whole.len(), count + 2, "every line, and the door's two");
+        assert!(drawn(false) == whole, "{count} lines: not the same");
+        // Line i goes from (0, i) to (1, i): turned 90° and moved to (5, 5),
+        // it starts at (5 - i, 5).
+        let last = lines(&whole).last().copied().unwrap();
+        let x = 5.0 - (count - 1) as f64;
+        assert_eq!(last, ((x, 5.0), (x, 6.0)));
+        // Its box is the one around all it draws.
+        for entity in doc.entities_in(doc.current_space()) {
+            let around = whole.iter().map(|item| item.shape.bounds());
+            assert_eq!(doc.drawn_extent(entity), around.reduce(Bounds2::union));
+        }
+    }
+}
+
 #[test]
 fn an_insert_with_a_mirrored_normal() {
     // Normal (0,0,-1): the insertion point (10,0) is OCS, world (-10,0);
