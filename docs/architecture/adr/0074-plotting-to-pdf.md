@@ -67,7 +67,8 @@ installs. Neither was run for this.
 
 ### D1 — One window, and the sheet always in view (I1)
 
-- **PLOT** (`PRINT`, Ctrl+P) opens one window: at the left the drawing's
+- **PLOT** (`PRINT`, Ctrl+P, the Layout tab, the menu of the tabs) opens one
+  window: at the left the drawing's
   sheets, with a tick each; in the middle, the one chosen as it will be
   plotted; at the right, its settings.
 - It opens on the tab in front, ticked. **All the sheets** ticks them all.
@@ -96,7 +97,8 @@ installs. Neither was run for this.
 
 ### D3 — A table is changed while the sheet is seen (I3)
 
-- A button beside the list opens the table: its colors, **first those the
+- A button beside the list opens the table in the place of the settings, so
+  that it never covers the sheet: its colors, **first those the
   sheet uses**, with how many objects each has; all 255 when asked.
 - For each color, or several at once: the color it is plotted in (the object's,
   black, or any other), its width (the object's, or one of the list) and its
