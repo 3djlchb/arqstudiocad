@@ -46,7 +46,6 @@ from arqstudiocad.ui.event_bridge import QtEventBridge
 from arqstudiocad.ui.fitted_columns import fit_columns_to_content
 from arqstudiocad.ui.interface_font import dress
 from arqstudiocad.ui.linetype_preview import linetype_preview
-from arqstudiocad.ui.linetype_select_dialog import choose_linetype
 from arqstudiocad.ui.panel_style import (
     apply_data_view_style,
     apply_panel_action_style,
@@ -518,6 +517,8 @@ class LayersPanel(QDockWidget):
                 return
             current = document.get_layer(layer_id).linetype
             drawing = document
+            from arqstudiocad.ui.linetype_select_dialog import choose_linetype
+
             name = choose_linetype(
                 drawing, current, lambda changes: self._session.report(drawing, changes), self
             )

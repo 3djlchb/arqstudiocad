@@ -20,8 +20,13 @@ def write_whole(path: Path, contents: Mapping[str, Any]) -> None:
 
 def write_text_whole(path: Path, text: str) -> None:
     """Writes ``text`` to ``path`` as :func:`write_whole` does."""
+    write_bytes_whole(path, text.encode("utf-8"))
+
+
+def write_bytes_whole(path: Path, contents: bytes) -> None:
+    """Writes ``contents`` to ``path`` as :func:`write_whole` does."""
     partial = path.with_name(path.name + ".tmp")
-    partial.write_text(text, encoding="utf-8", newline="\n")
+    partial.write_bytes(contents)
     os.replace(partial, path)
 
 

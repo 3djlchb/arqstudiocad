@@ -7,7 +7,7 @@
 //! with the GIL released. Lock order: the view first, then the document,
 //! never the other way, and neither needs the GIL while held.
 
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use arq_render::{
     Camera, ComplexGlyph, Desk, GlyphRotationMode, GpuBackend, GpuRenderer, Grid, GridLook, Image,
@@ -22,8 +22,9 @@ use crate::changes::CadChangeSet;
 use crate::documents::CadDocument;
 use crate::errors::IntoPy;
 use crate::hatching::{CadHatchArea, CadHatchLook};
+use crate::plot_styles::CadPlotStyles;
 use crate::values::{CadBounds2, PyPoint, PyVector};
-use arq_core::KeptView;
+use arq_core::{KeptView, PlotStyleTable};
 use arq_geometry::{Bounds2, Line};
 
 type GridColors = (Rgba, Rgba);
@@ -33,7 +34,7 @@ type PixelBox = (u32, u32, u32, u32);
 type SpatialSnap = (&'static str, (f64, f64, f64), (f64, f64));
 
 type ProjectedAxes = ((f64, f64), [(f64, f64); 3]);
-type PyComplexGlyph = (
+pub(crate) type PyComplexGlyph = (
     String,
     usize,
     f64,
@@ -544,11 +545,41 @@ fn show_kept_sheet(
     false
 }
 
+/// What complex linetypes draw, as the application gives it.
+pub(crate) fn complex_glyphs(glyphs: Vec<PyComplexGlyph>) -> PyResult<Vec<ComplexGlyph>> {
+    glyphs
+        .into_iter()
+        .map(
+            |(linetype, segment_index, scale, rotation, mode, x, y, paths)| {
+                let rotation_mode = match mode.as_str() {
+                    "relative" => GlyphRotationMode::Relative,
+                    "absolute" => GlyphRotationMode::Absolute,
+                    "upright" => GlyphRotationMode::Upright,
+                    _ => {
+                        return Err(PyValueError::new_err(
+                            "linetype glyph rotation mode is invalid",
+                        ));
+                    }
+                };
+                Ok(ComplexGlyph {
+                    linetype,
+                    segment_index,
+                    scale,
+                    rotation,
+                    rotation_mode,
+                    offset: [x, y],
+                    paths,
+                })
+            },
+        )
+        .collect()
+}
+
 /// The paper given to the layouts without one: `(width, height)` and its
 /// margins, left, bottom, right and top, all in millimetres.
-type GivenPaper = ((f64, f64), (f64, f64, f64, f64));
+pub(crate) type GivenPaper = ((f64, f64), (f64, f64, f64, f64));
 
-fn given_page(paper: Option<GivenPaper>) -> arq_core::Page {
+pub(crate) fn given_page(paper: Option<GivenPaper>) -> arq_core::Page {
     arq_core::Page {
         size: paper.map(|(size, _)| size),
         margins: paper.map_or([0.0; 4], |(_, m)| [m.0, m.1, m.2, m.3]),
@@ -558,6 +589,10 @@ fn given_page(paper: Option<GivenPaper>) -> arq_core::Page {
         paper_name: String::new(),
         printer: String::new(),
         plot_styles: String::new(),
+        plot_styles_shown: false,
+        options: arq_core::PlotOptions::default(),
+        placing: arq_core::PlotPlacing::default(),
+        setup: String::new(),
     }
 }
 
@@ -569,6 +604,7 @@ impl CadView {
         (width, height): (u32, u32),
         layout: u64,
         paper: Option<GivenPaper>,
+        plot_styles: Option<Arc<PlotStyleTable>>,
     ) -> PyResult<Self> {
         let given = given_page(paper);
         let doc = document.get();
@@ -577,7 +613,7 @@ impl CadView {
                 doc.read_core(|cad| {
                     let doc = cad.document();
                     (
-                        SheetScene::build(doc, layout, &given),
+                        SheetScene::build_plotted(doc, layout, &given, plot_styles),
                         doc.sheet_view(layout),
                     )
                 })
@@ -620,10 +656,12 @@ impl CadView {
     /// view the drawing keeps (ADR 0030 D2): the tiled viewport
     /// `viewport`'s (ADR 0052), or the current one's. With `layout`, of the
     /// sheet of that layout instead (ADR 0072), on `paper`, its size and
-    /// its margins in millimeters, when the drawing gives it none. Raises
-    /// when the drawing has no such viewport or layout.
+    /// its margins in millimeters, when the drawing gives it none, and as
+    /// `plot_styles` plots it, if given (ADR 0074 D4). Raises when the
+    /// drawing has no such viewport or layout.
     #[new]
-    #[pyo3(signature = (document, width, height, viewport = None, layout = None, paper = None))]
+    #[pyo3(signature = (document, width, height, viewport = None, layout = None, paper = None, plot_styles = None))]
+    #[expect(clippy::too_many_arguments, reason = "all but three are optional")]
     fn new(
         py: Python<'_>,
         document: Py<CadDocument>,
@@ -632,9 +670,11 @@ impl CadView {
         viewport: Option<u64>,
         layout: Option<u64>,
         paper: Option<GivenPaper>,
+        plot_styles: Option<PyRef<'_, CadPlotStyles>>,
     ) -> PyResult<Self> {
+        let table = plot_styles.map(|table| table.0.clone());
         if let Some(layout) = layout {
-            return Self::of_sheet(py, document, (width, height), layout, paper);
+            return Self::of_sheet(py, document, (width, height), layout, paper, table);
         }
         let doc = document.get();
         let kept = doc
@@ -748,19 +788,32 @@ impl CadView {
     }
 
     /// Brings the view up to date after a change; returns whether anything
-    /// it shows changed.
-    fn update(&self, py: Python<'_>, changes: &CadChangeSet) -> PyResult<bool> {
+    /// it shows changed. A sheet is seen from then on as `plot_styles`
+    /// plots it, or in the drawing's own colors without one.
+    #[pyo3(signature = (changes, plot_styles = None))]
+    fn update(
+        &self,
+        py: Python<'_>,
+        changes: &CadChangeSet,
+        plot_styles: Option<PyRef<'_, CadPlotStyles>>,
+    ) -> PyResult<bool> {
         let changes = changes.0.clone();
+        let table = plot_styles.map(|table| table.0.clone());
         let doc = self.document.get();
         py.detach(|| {
             let mut state = self.state();
             doc.read_core(|cad| {
                 state.entered = self.entered_in(cad.document());
                 let changed = match &mut state.drawn {
-                    Drawn::Model(scene) => scene.update(cad.document(), &changes),
+                    Drawn::Model(scene) => {
+                        // At another annotation scale it is built again, the
+                        // changes in it.
+                        let doc = cad.document();
+                        scene.look(doc, doc.model_sight()) || scene.update(doc, &changes)
+                    }
                     Drawn::Sheet(sheet) => {
                         let Sheet { scene, given, .. } = &mut **sheet;
-                        scene.update(cad.document(), &changes, given)
+                        scene.update_plotted(cad.document(), &changes, given, table)
                     }
                 };
                 state.follow_alone();
@@ -770,8 +823,33 @@ impl CadView {
         .py()
     }
 
-    /// Builds the scene again from the whole document.
-    fn rebuild(&self, py: Python<'_>) -> PyResult<()> {
+    /// Shows the model's annotations as the drawing says now: its current
+    /// scale, all or only those with it, and its linetypes (ADR 0073 D5,
+    /// D8). Whether anything is seen otherwise; a sheet does not go by them.
+    fn show_annotations(&self, py: Python<'_>) -> PyResult<bool> {
+        let doc = self.document.get();
+        py.detach(|| {
+            let mut state = self.state();
+            doc.read_core(|cad| match &mut state.drawn {
+                Drawn::Model(scene) => {
+                    let doc = cad.document();
+                    scene.look(doc, doc.model_sight())
+                }
+                Drawn::Sheet(_) => false,
+            })
+        })
+        .py()
+    }
+
+    /// Builds the scene again from the whole document; a sheet's, seen from
+    /// then on as `plot_styles` plots it, or in the drawing's own colors.
+    #[pyo3(signature = (plot_styles = None))]
+    fn rebuild(
+        &self,
+        py: Python<'_>,
+        plot_styles: Option<PyRef<'_, CadPlotStyles>>,
+    ) -> PyResult<()> {
+        let table = plot_styles.map(|table| table.0.clone());
         let doc = self.document.get();
         py.detach(|| {
             let mut state = self.state();
@@ -785,8 +863,9 @@ impl CadView {
                 }
                 Drawn::Sheet(sheet) => {
                     let id = sheet.scene.layout();
-                    let built =
-                        doc.read_core(|cad| SheetScene::build(cad.document(), id, &sheet.given))?;
+                    let built = doc.read_core(|cad| {
+                        SheetScene::build_plotted(cad.document(), id, &sheet.given, table)
+                    })?;
                     // A layout that is no more stays as it was.
                     if let Some(built) = built {
                         sheet.scene = built;
@@ -804,32 +883,7 @@ impl CadView {
     /// Supplies vector strokes for SHX shape elements in loaded linetypes.
     /// The application resolves files; the renderer receives copied geometry.
     fn set_linetype_glyphs(&self, glyphs: Vec<PyComplexGlyph>) -> PyResult<bool> {
-        let glyphs = glyphs
-            .into_iter()
-            .map(
-                |(linetype, segment_index, scale, rotation, mode, x, y, paths)| {
-                    let rotation_mode = match mode.as_str() {
-                        "relative" => GlyphRotationMode::Relative,
-                        "absolute" => GlyphRotationMode::Absolute,
-                        "upright" => GlyphRotationMode::Upright,
-                        _ => {
-                            return Err(PyValueError::new_err(
-                                "linetype glyph rotation mode is invalid",
-                            ));
-                        }
-                    };
-                    Ok(ComplexGlyph {
-                        linetype,
-                        segment_index,
-                        scale,
-                        rotation,
-                        rotation_mode,
-                        offset: [x, y],
-                        paths,
-                    })
-                },
-            )
-            .collect::<PyResult<Vec<_>>>()?;
+        let glyphs = complex_glyphs(glyphs)?;
         Ok(match &mut self.state().drawn {
             Drawn::Model(scene) => scene.set_complex_glyphs(glyphs),
             Drawn::Sheet(sheet) => sheet.scene.set_complex_glyphs(&glyphs),

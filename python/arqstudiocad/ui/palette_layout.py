@@ -14,10 +14,11 @@ The window reads them back as they are, so that a palette the user drags
 elsewhere with the mouse shows where it went."""
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from itertools import pairwise
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QTimer
-from PySide6.QtGui import QMouseEvent, QSinglePointEvent
+from PySide6.QtGui import QIcon, QMouseEvent, QSinglePointEvent
 from PySide6.QtWidgets import QDockWidget, QMainWindow, QTabBar, QWidget
 
 #: The modes of a palette, and those of the command line.
@@ -41,6 +42,18 @@ MODES_SETTING = "panels/palette_modes"
 ORDER_SETTING = "panels/palette_order"
 #: The sides chosen last, by palette, as ``name:side`` items.
 LOCATIONS_SETTING = "panels/palette_locations"
+
+
+@dataclass(frozen=True)
+class Palette:
+    """A palette as Palette Settings lists it: its name (``layers``), its dock, its
+    icon for the current theme and the modes it may take."""
+
+    name: str
+    dock: QDockWidget
+    icon: Callable[[], QIcon]
+    modes: tuple[str, ...] = PANEL_MODES
+    locations: tuple[str, ...] = LOCATIONS
 
 
 def location_of(area: Qt.DockWidgetArea) -> str | None:

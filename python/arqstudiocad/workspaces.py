@@ -786,6 +786,13 @@ CAD = Discipline(
                     large=frozenset({"TABLE"}),
                     settings="TABLESTYLE",
                 ),
+                # As AutoCAD's group (ADR 0073 D6).
+                RibbonGroup(
+                    "annotation_scaling",
+                    lambda: tr("Annotation Scaling"),
+                    ("AIOBJECTSCALEADD", "AIOBJECTSCALEREMOVE", "OBJECTSCALE", "SCALELISTEDIT"),
+                    large=frozenset({"AIOBJECTSCALEADD", "AIOBJECTSCALEREMOVE"}),
+                ),
             ),
         ),
         # Measuring, creating and editing solids (maintainer, 2026-10-31):
@@ -878,7 +885,10 @@ CAD = Discipline(
                     titles=(("CUI", lambda: tr("Configuration")),),
                 ),
                 RibbonGroup(
-                    "drawing", lambda: tr("Drawing"), ("UNITS",), large=frozenset({"UNITS"})
+                    "drawing",
+                    lambda: tr("Drawing"),
+                    ("UNITS", "SCALELISTEDIT"),
+                    large=frozenset({"UNITS"}),
                 ),
             ),
         ),
@@ -1279,6 +1289,18 @@ CAD = Discipline(
                     titles=(
                         ("LAYOUTNEW", lambda: tr("New")),
                         ("PAGESETUP", lambda: tr("Page Setup")),
+                    ),
+                ),
+                RibbonGroup(
+                    "layout_plotting",
+                    lambda: tr("Plot"),
+                    ("PLOT", "PREVIEW", "ASPLOTTED", "STYLESMANAGER"),
+                    large=frozenset({"PLOT", "PREVIEW", "ASPLOTTED", "STYLESMANAGER"}),
+                    titles=(
+                        ("PLOT", lambda: tr("Plot PDF")),
+                        ("PREVIEW", lambda: tr("Preview")),
+                        ("ASPLOTTED", lambda: tr("As Plotted")),
+                        ("STYLESMANAGER", lambda: tr("Choose Table")),
                     ),
                 ),
                 RibbonGroup(

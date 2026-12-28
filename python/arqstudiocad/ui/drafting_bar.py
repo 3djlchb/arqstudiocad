@@ -167,7 +167,7 @@ class DraftingBar(QWidget):
             ("POLAR", self.polar_action, self.polar_button),
             ("ORTHO", self.ortho_action, self.ortho_button),
         ):
-            _show_icon(action, button, drafting_icon(switch, theme))
+            show_icon(action, button, drafting_icon(switch, theme))
 
     def retranslate(self) -> None:
         self.osnap_action.setText(tr("OSNAP"))
@@ -257,7 +257,7 @@ class DraftingBar(QWidget):
         )
 
 
-def _show_icon(action: QAction, button: QToolButton, icon: QIcon) -> None:
+def show_icon(action: QAction, button: QToolButton, icon: QIcon) -> None:
     """A status bar switch shows ``icon`` alone, at 18 pixels, as AutoCAD's
     (maintainer, 2026-10-25); its name where there is no icon. The name
     stays the tooltip's and the accessible one."""
@@ -322,7 +322,7 @@ class DrawingSwitch(QWidget):
 
     def set_theme(self, theme: Theme) -> None:
         """Its icon alone where the theme has one; its name otherwise."""
-        _show_icon(self.action, self.button, drafting_icon(self.NAME, theme))
+        show_icon(self.action, self.button, drafting_icon(self.NAME, theme))
 
     def _settings(self) -> "tuple[CadDocument, CadGridSnap] | None":
         """The active drawing and its settings, while one is open."""
@@ -546,7 +546,7 @@ class LineweightSwitch(QWidget):
 
     def set_theme(self, theme: Theme) -> None:
         """Its icon alone where the theme has one; its name otherwise."""
-        _show_icon(self.action, self.button, drafting_icon(self.NAME, theme))
+        show_icon(self.action, self.button, drafting_icon(self.NAME, theme))
 
     def show_active(self) -> None:
         """Shows the active drawing's setting without echoing it back."""
@@ -648,7 +648,7 @@ class TransparencySwitch(QWidget):
 
     def set_theme(self, theme: Theme) -> None:
         """Its icon alone where the theme has one; its name otherwise."""
-        _show_icon(self.action, self.button, drafting_icon(self.NAME, theme))
+        show_icon(self.action, self.button, drafting_icon(self.NAME, theme))
 
     def show_setting(self) -> None:
         """Shows the setting without echoing it back."""
@@ -707,7 +707,7 @@ class DynamicInputSwitch(QWidget):
 
     def set_theme(self, theme: Theme) -> None:
         """Its icon alone where the theme has one; its name otherwise."""
-        _show_icon(self.action, self.button, drafting_icon(self.NAME, theme))
+        show_icon(self.action, self.button, drafting_icon(self.NAME, theme))
 
     def show_setting(self) -> None:
         """Shows the setting without echoing it back."""

@@ -565,6 +565,7 @@ impl Document {
     fn swap_structure(&mut self, change: &mut Change) {
         if let Some(other) = change.structure.take() {
             let seed = self.cad().header.handle_seed;
+            let annotating = self.annotating();
             let mut displaced = self.cad_mut().swap_structure(*other);
             // The viewports, their views, grids and snaps are no edit (ADR
             // 0030 D2, 02.18, ADR 0052): undo and redo leave them as they
@@ -576,6 +577,8 @@ impl Document {
             // out again.
             let header = &mut self.cad_mut().header;
             header.handle_seed = header.handle_seed.max(seed);
+            // Nor is the current annotation scale an edit (ADR 0073 D1).
+            self.keep_annotating(annotating);
             change.structure = Some(Box::new(displaced));
         }
     }

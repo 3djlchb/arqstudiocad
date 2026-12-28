@@ -118,7 +118,7 @@ impl SpatialIndex {
         }
         let touched = [change.modified(), change.created()].concat();
         for id in document.among_space(&touched, self.space) {
-            let bounds = document.entity(id).and_then(|entity| entity.bounds());
+            let bounds = document.entity_reach(id);
             if self.entries.get(&id).map(|entry| entry.envelope) == bounds.map(envelope) {
                 continue;
             }

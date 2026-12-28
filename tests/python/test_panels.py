@@ -35,7 +35,7 @@ from arqstudiocad.core import (
 )
 from arqstudiocad.events import DocumentChanged, WorkFinished, WorkStarted
 from arqstudiocad.i18n import set_language
-from arqstudiocad.ui import layers_panel
+from arqstudiocad.ui import layers_panel, linetype_select_dialog
 from arqstudiocad.ui.layers_panel import (
     COLOR,
     CURRENT,
@@ -253,7 +253,7 @@ def test_layer_linetype_selector_lists_loaded_types_and_lineweight_menu_edits(
         selections.append((doc, current))
         return "DASHED"
 
-    monkeypatch.setattr(layers_panel, "choose_linetype", choose_linetype)
+    monkeypatch.setattr(linetype_select_dialog, "choose_linetype", choose_linetype)
     panel._on_click(0, LINETYPE)
     assert selections == [(document, "Continuous")]
     layer = document.get_layer(layer_id)

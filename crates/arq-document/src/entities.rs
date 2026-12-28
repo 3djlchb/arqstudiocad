@@ -1320,7 +1320,7 @@ impl Document {
     /// polyline, whose arcs the engine's box (its vertices) leaves out, and
     /// of a light, which the engine boxes by its position alone (its glyph,
     /// `light_glyph.rs`); `None` for other kinds, whose own box is right.
-    fn block_extent(&self, e: &EntityType) -> Option<Bounds2> {
+    pub(crate) fn block_extent(&self, e: &EntityType) -> Option<Bounds2> {
         match e {
             EntityType::Insert(_)
             | EntityType::Dimension(_)
@@ -1338,11 +1338,22 @@ impl Document {
 
     /// The plan bounds of every entity of `space` that has them, in drawing
     /// order: a cheap pass for spatial queries (no layer names copied).
+    /// Those of an annotative one go round it at each of its scales.
     pub fn entity_bounds(&self, space: Space) -> impl Iterator<Item = (EntityId, Bounds2)> + '_ {
-        self.entities_in(space).filter_map(|e| {
-            let bounds = self.block_extent(e).or_else(|| bounds_of(e))?;
-            Some((e.as_entity().handle().value(), bounds))
-        })
+        self.entities_in(space)
+            .filter_map(|e| Some((e.as_entity().handle().value(), self.reach_of(e)?)))
+    }
+
+    /// The same of the entity `id`; none when it has none, or is not there.
+    pub fn entity_reach(&self, id: EntityId) -> Option<Bounds2> {
+        self.reach_of(self.cad().get_entity(handle(id))?)
+    }
+
+    fn reach_of(&self, e: &EntityType) -> Option<Bounds2> {
+        let own = self.block_extent(e).or_else(|| bounds_of(e))?;
+        let annotated = e.common().xdictionary_handle.is_some();
+        let others = annotated.then(|| self.annotation_reach(e)).flatten();
+        Some(others.map_or(own, |others| own.union(others)))
     }
 
     /// Adds plan geometry to the current space on `layer`; returns its id.
@@ -1411,6 +1422,7 @@ impl Document {
         if dimension {
             self.check_dimension_transform(id, t)?;
         }
+        let looks = self.looks_to_move(id);
         let raw = self
             .cad_mut()
             .get_entity_mut(handle(id))
@@ -1427,7 +1439,8 @@ impl Document {
         if dimension {
             self.follow_dimension(id, t)?;
         }
-        Ok(())
+        // At its other scales it goes with it.
+        self.move_looks(id, looks, t)
     }
 
     /// Sets a moved solid's construction history to none, as AutoCAD's
@@ -1456,7 +1469,8 @@ impl Document {
     /// layer, color and other properties, where the original is; returns
     /// its id. A block's attributes get handles of their own; links the
     /// copy cannot share (reactors, an extension dictionary, cached proxy
-    /// graphics) are left out, as copying drops them in AutoCAD too.
+    /// graphics) are left out, as copying drops them in AutoCAD too, but for
+    /// its annotation scales: the copy has them, with looks of its own.
     pub fn copy_entity(&mut self, id: EntityId) -> DocumentResult<EntityId> {
         let original = self
             .cad()
@@ -1476,10 +1490,12 @@ impl Document {
             Some(EntityType::Viewport(_)) => {
                 if let crate::layouts::Space::Layout(layout) = self.current_space() {
                     self.enlist_viewport(copy, layout);
+                    self.copy_annotation_scale(id, copy);
                 }
             }
             _ => {}
         }
+        self.copy_looks(id, copy)?;
         Ok(copy)
     }
 
@@ -2042,6 +2058,9 @@ pub struct EntityStyle<'a> {
     pub lineweight: LineweightSetting,
     /// Its own transparency (ADR 0048 D2).
     pub transparency: TransparencySetting,
+    /// Whether it may be annotative, so that it is asked whether it is
+    /// dimmed ([`Document::is_annotation_dimmed`]).
+    pub annotative: bool,
 }
 
 /// The [`EntityStyle`] of `e`.
@@ -2059,6 +2078,7 @@ pub(crate) fn entity_style(e: &EntityType) -> EntityStyle<'_> {
         linetype_scale: common.linetype_scale,
         lineweight: LineweightSetting::from_codec(common.line_weight),
         transparency: TransparencySetting::from_codec(common.transparency),
+        annotative: common.xdictionary_handle.is_some(),
     }
 }
 

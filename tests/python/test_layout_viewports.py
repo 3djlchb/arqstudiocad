@@ -276,6 +276,21 @@ def test_new_places_a_view_of_the_model(tmp_path: Path) -> None:
     assert len(viewports(document)) == 1
 
 
+def test_the_scale_a_view_is_placed_at_is_in_the_list(tmp_path: Path) -> None:
+    h, document = on_sheet(tmp_path, FakeUi(the_view=FakeView()))
+    before = [scale.name for scale in document.scale_list().scales]
+    assert "1:35" not in before
+    h.run("MVIEW", "NE")
+    for said in ("1,1", "5,3", "", "S", "1:35", "300,200"):
+        h.runner.execute(said)
+    made = last(document)
+    assert made.reduction == pytest.approx(35) and made.locked
+    assert "1:35" in [scale.name for scale in document.scale_list().scales]
+    h.run("U")
+    assert [scale.name for scale in document.scale_list().scales] == before, "in one step"
+    assert len(viewports(document)) == 1
+
+
 def test_new_given_up_goes_back_to_the_sheet(tmp_path: Path) -> None:
     view = FakeView()
     h, document = on_sheet(tmp_path, FakeUi(the_view=view))
