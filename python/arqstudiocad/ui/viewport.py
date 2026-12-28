@@ -3673,10 +3673,13 @@ class Viewport(QWidget):
 
     def _detach_gpu(self) -> None:
         self._unwatch_surface()
-        self._expose_wait.stop()
         if self._gpu:
             self.view.detach_window()
             self._gpu = False
+        # A widget deleted loses its children, this timer among them, before
+        # its native window.
+        with contextlib.suppress(RuntimeError):
+            self._expose_wait.stop()
 
     def _gpu_failed(self, reason: str) -> None:
         """Back to the CPU rasterizer in this widget, for this session."""
