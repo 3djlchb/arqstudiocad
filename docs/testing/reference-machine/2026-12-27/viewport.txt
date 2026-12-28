@@ -1,0 +1,99 @@
+The viewport, the general timings and every GPU test, on the reference
+machine, 2026-12-27
+
+LMDE 7, Linux 6.12.122, Intel Core i7-2600, 16 GB, GeForce GT 730 (NV106) on
+nouveau, Mesa 25.0.7 (OpenGL 4.3), X11 (Cinnamon) at 1920 x 1080 and 60 Hz.
+Desktop idle but for the code editor; no browser; Claude Desktop closed. GPU
+care rules: the traps counted between the runs and after each GPU test, the
+monitor kept on, no screen grabs. Traps: 0 throughout.
+
+Why: the general series was last run whole on 2026-11-19, and the viewport's
+check on 2026-12-11. Since then came the shaded styles, the start page,
+AcadRust 0.6.9, tables, hatch fills and associative hatches.
+
+Build: main 0cf82f48.
+
+1. The viewport's check, tools/gpu_viewport_check.py, three times. 100,000
+   entities; median (p95) of the middle run, ms, beside 2026-12-11's:
+
+                               GPU today      2026-12-11     CPU today      2026-12-11
+    one: pan                   16.6 (16.8)    16.6           16.0 (19.7)    18.4 (20.7)
+    one: zoom                  16.6 (16.9)    16.6           28.9 (32.5)    30.0 (33.3)
+    four: pan the current      16.6 (16.7)    16.6 (16.7)     8.1 (12.6)     9.7 (14.6)
+    four: all drawn again      16.5 (17.9)    16.6 (18.3)    38.5 (40.7)    45.0 (48.1)
+    memory, four over one      +123 MB        +227 MB        +83 MB         +171 MB
+
+  Every GPU frame is the display's 16.7 ms. The CPU's frames take 0.84 to
+  0.96 of what they took, and four viewports half the memory. The overlays:
+  0 pixels apart between the GPU and the CPU, in the three runs.
+
+2. Every GPU test on the card, tools/gpu_tests_on_the_card.sh: 25 Rust and
+   18 Python tests, 0 failed, no trap (22 and 12 on 2026-12-22). The tool
+   comes with this report.
+
+3. The timings of tools/reference_machine_report.sh, eight runs, the
+   median, beside the single run of 2026-11-19 (992acf8). ms:
+
+    100,000 lines                   2026-11-19    today
+      open DXF                           348.8    310.4
+      get_entities                        76.6     85.8
+      get_bounds                          11.8     14.8
+      query_entities (small window)        0.6      0.4
+      move 1000 entities                   3.6      3.7
+      undo                                 1.3      1.4
+      save DWG                           448.5    566.9
+      save DWG with preview                  -    598.6
+      save DXF                           783.3    789.6
+
+  Saving a DWG stands out, so 992acf8 was built again and compared with
+  today's main, alternated, three rounds, 7 saves each to memory
+  (/dev/shm), the first dropped. It is the code, not the machine:
+
+                                   992acf8   0cf82f48   ratio
+    opened from DXF, save DWG        453.9      529.4    1.17
+    opened from DWG, save DWG        431.6      530.6    1.23
+    get_bounds                        12.9       15.2    1.18
+
+4. Why saving a DWG costs more. A save writes the file, reads it back and
+   compares it with the drawing. Each part, timed alone in Rust, median of
+   three rounds, 100,000 lines, ms:
+
+                                   992acf8   0cf82f48
+    write the bytes                   85.1      119.3   1.40
+    read them back                   115.3      109.2   0.95
+    compare (validate_roundtrip)     154.6      198.1   1.28
+    count the losses                  21.7       28.6
+
+  a. Writing: all of it came with AcadRust 0.6.9 (2026-12-06). The codec
+     alone writes in 83.2 ms before it (c8f965c), 115.0 with it (05e0aea)
+     and 116.0 today (f85baa0). Two of its new passes gather the handle of
+     every entity in a set for each save: prepare_unique_seqends 11.2 ms,
+     needed only by polylines and by blocks with attributes, and
+     live_handles 9.8 ms, which the document's own index of entities
+     already answers. The check of the XDATA sizes takes 3.3 ms.
+  b. Comparing: Document::layers and current_layer count the objects of
+     every layer, going through the whole drawing, since 2026-11-27
+     (859cfa3e). The comparison calls each twice and does not look at the
+     count: four walks for nothing. Their uncounted versions exist since
+     2026-11-29.
+
+  Both remedies were tried in throwaway copies, three rounds:
+
+    the codec without the two passes' walks   120.6 ->  98.3 ms, the same
+      bytes written for the lines, the hatched rooms and the tables
+    the comparison with layers_uncounted and
+      current_layer_uncounted                 204.0 -> 174.5 ms
+
+  Together about 50 of the ~530 ms, more than half of what was added.
+
+Conclusion: the viewport holds the floor on the GPU and the CPU, faster on
+the CPU than on 2026-12-11, and every GPU test passes on the card. Saving a
+DWG of 100,000 lines is 1.17 to 1.23 times 2026-11-19's; it runs in the
+background. The two remedies above are proposed, not made here.
+
+Scripts, in floor-measure/scripts but for the last (SHA-256):
+  viewport_1227.sh  72dc21443a8a13f70aa7486ea2195dbdd50e5ee9712d4bd4366d87cabfcb7ba9
+  save_ab.py        595933dab778dc387361224870a99681797b7b9aa0a00cddbdb4ea1d854d1ece
+  save_parts.rs     04d58408f36f2acdd936c71fc9aa336921d323b714dff4bd37dfe9bc99a806a9
+  tools/gpu_tests_on_the_card.sh
+                    a42683595b49e21c3276b83e994cfc6f6b41509b9cc37868ddf9360caa39091d
