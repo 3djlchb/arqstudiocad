@@ -19,7 +19,9 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::f64::consts::TAU;
-use std::sync::Arc as Shared;
+use std::panic::resume_unwind;
+use std::sync::{Arc as Shared, OnceLock};
+use std::thread::{self, ScopedJoinHandle};
 
 use acadrust::EntityType;
 use acadrust::entities::{BoundaryEdge, Ellipse, Hatch, Insert, LwPolyline, Spline};
@@ -363,6 +365,29 @@ struct Painter<'a> {
     /// Which of the lines placed in space are an entity's that gave faces.
     faced: RefCell<Vec<std::ops::Range<usize>>>,
     references: Option<RefCell<Vec<(arq_geometry::snap::SnapKind, Point3)>>>,
+    /// Whether only the box around all it draws is wanted: what a block
+    /// holds is given as one. A table of 20,000 cells is over a million
+    /// strokes, slower to keep than to draw.
+    box_only: bool,
+    /// Whether it draws a part of a block while others draw the rest: it
+    /// splits nothing more.
+    part: bool,
+}
+
+/// How many of a block's entities are drawn before thinking of a split, and
+/// at least by each part of it: about what a thread draws while another
+/// starts.
+const LEAST_PART: usize = 1_000;
+
+/// The stack of each thread that draws a part: the main thread's on Linux,
+/// so blocks nested to [`MAX_DEPTH`] fit in both.
+const PART_STACK: usize = 8 << 20;
+
+/// The threads the machine runs at once, as the system reports them; 1 if
+/// it does not.
+fn threads() -> usize {
+    static THREADS: OnceLock<usize> = OnceLock::new();
+    *THREADS.get_or_init(|| thread::available_parallelism().map_or(1, |n| n.get()))
 }
 
 /// Where an entity sits: inside which inserts.
@@ -435,6 +460,7 @@ impl Document {
     pub(crate) fn drawn_extent(&self, entity: &EntityType) -> Option<Bounds2> {
         let painter = Painter {
             every_layer: true,
+            box_only: true,
             ..Painter::new(self)
         };
         let mut out = Vec::new();
@@ -647,6 +673,26 @@ impl<'a> Painter<'a> {
             faces_given: std::cell::Cell::new(false),
             faced: RefCell::default(),
             references: None,
+            box_only: false,
+            part: false,
+        }
+    }
+
+    /// Another that draws in plan as this one does, for a part of a block.
+    fn for_part(&self) -> Self {
+        Self {
+            doc: self.doc,
+            layers: self.layers.clone(),
+            layer_linetypes: self.layer_linetypes.clone(),
+            last_layer: RefCell::default(),
+            every_layer: self.every_layer,
+            space: None,
+            faces: None,
+            faces_given: std::cell::Cell::new(false),
+            faced: RefCell::default(),
+            references: None,
+            box_only: self.box_only,
+            part: true,
         }
     }
 
@@ -1484,29 +1530,92 @@ impl<'a> Painter<'a> {
             blocks,
             placement: (!identity).then_some(*t),
         };
-        for child in entities {
-            if matches!(child, EntityType::AttributeDefinition(_)) {
-                continue; // definitions are drawn through the insert's values
-            }
-            // What takes `placement` itself is not moved: a table's block
-            // would not follow its rows and columns.
-            let places_itself = matches!(child, EntityType::Table(_))
-                || crate::acis::is_body(child)
-                || self.references.is_some();
-            if identity || places_itself {
-                self.emit(child, &inner, out);
-            } else {
-                let mut moved = child.clone();
-                if let EntityType::Hatch(hatch) = &mut moved {
-                    keep_upright(hatch, t);
-                }
-                moved.apply_transform(t);
-                if let (EntityType::Hatch(own), EntityType::Hatch(placed)) = (child, &mut moved) {
-                    stretch_dashes(own, placed, t);
-                }
-                self.emit(&moved, &inner, out);
+        let mut entities = entities.into_iter();
+        self.expand_each(entities.by_ref().take(LEAST_PART), t, &inner, out);
+        let rest: Vec<&EntityType> = entities.collect();
+        let in_plan = self.space.is_none() && self.faces.is_none() && self.references.is_none();
+        let parts = if in_plan && !self.part {
+            (rest.len() / LEAST_PART).clamp(1, threads())
+        } else {
+            1
+        };
+        if parts == 1 {
+            return self.expand_each(rest, t, &inner, out);
+        }
+        // Each thread is joined before this returns, and what they draw is
+        // put in order: the same as drawn by one.
+        let inner = &inner;
+        let drawn = thread::scope(|scope| {
+            let parts: Vec<_> = rest
+                .chunks(rest.len().div_ceil(parts))
+                .map(|part| {
+                    let painter = self.for_part();
+                    let draw = move || {
+                        let mut out = Vec::new();
+                        painter.expand_each(part.iter().copied(), t, inner, &mut out);
+                        out
+                    };
+                    let thread = thread::Builder::new().stack_size(PART_STACK);
+                    thread.spawn_scoped(scope, draw).expect("a thread")
+                })
+                .collect();
+            let joined = parts.into_iter().map(ScopedJoinHandle::join);
+            joined
+                .map(|part| part.unwrap_or_else(|e| resume_unwind(e)))
+                .collect::<Vec<_>>()
+        });
+        out.extend(drawn.into_iter().flatten());
+    }
+
+    /// Draws `children`, some of a block's contents, placed by `t`.
+    fn expand_each<'e>(
+        &self,
+        children: impl IntoIterator<Item = &'e EntityType>,
+        t: &Transform,
+        inner: &Context,
+        out: &mut Vec<DrawItem>,
+    ) {
+        let from = out.len();
+        for child in children {
+            self.expand_entity(child, t, inner, out);
+            if self.box_only && out.len() > from + 1 {
+                let around = out.drain(from + 1..).map(|item| item.shape.bounds());
+                let around = around.reduce(Bounds2::union).expect("one at least");
+                let around = around.union(out[from].shape.bounds());
+                out[from].shape = Shape::Placeholder(around);
             }
         }
+    }
+
+    /// Draws `child`, one of a block's contents, placed by `t`.
+    fn expand_entity(
+        &self,
+        child: &EntityType,
+        t: &Transform,
+        inner: &Context,
+        out: &mut Vec<DrawItem>,
+    ) {
+        if matches!(child, EntityType::AttributeDefinition(_)) {
+            return; // definitions are drawn through the insert's values
+        }
+        // What takes `placement` itself is not moved: a table's block
+        // would not follow its rows and columns.
+        let places_itself = matches!(child, EntityType::Table(_))
+            || crate::acis::is_body(child)
+            || self.references.is_some();
+        if inner.placement.is_none() || places_itself {
+            self.emit(child, inner, out);
+            return;
+        }
+        let mut moved = child.clone();
+        if let EntityType::Hatch(hatch) = &mut moved {
+            keep_upright(hatch, t);
+        }
+        moved.apply_transform(t);
+        if let (EntityType::Hatch(own), EntityType::Hatch(placed)) = (child, &mut moved) {
+            stretch_dashes(own, placed, t);
+        }
+        self.emit(&moved, inner, out);
     }
 }
 
