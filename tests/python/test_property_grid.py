@@ -4,7 +4,7 @@ from collections.abc import Sequence
 
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QComboBox, QLineEdit, QTreeWidgetItem
+from PySide6.QtWidgets import QComboBox, QLineEdit, QTreeWidget, QTreeWidgetItem
 from pytestqt.qtbot import QtBot
 
 from arqstudiocad.ui.property_grid import (
@@ -114,6 +114,14 @@ def test_the_rows_of_a_kind_seen_before_come_back(grid: PropertyGrid) -> None:
     assert said == [], "nobody chose anything"
     list_.setCurrentIndex(0)
     assert said == [("color", 1)]
+
+
+def test_the_first_rows_go_in_the_tree_there_is(qtbot: QtBot) -> None:
+    grid = PropertyGrid()
+    qtbot.addWidget(grid)
+    first = grid.tree
+    grid.show_sections("One", rows())
+    assert grid.tree is first and len(grid.findChildren(QTreeWidget)) == 1
 
 
 def test_what_was_typed_is_not_given_to_the_next_kind(grid: PropertyGrid) -> None:

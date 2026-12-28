@@ -331,10 +331,13 @@ class PropertyGrid(QWidget):
         """Puts the rows of ``shape`` in front; whether they were made
         already. While a value is being written its rows are not kept: its
         editor would come back with them."""
-        left = self._kept.pop(0) if self._typing() or self._kept[0].shape is None else None
+        front = self._kept[0]
+        left = self._kept.pop(0) if self._typing() or front.shape is None else None
         found = next((rows for rows in self._kept if rows.shape == shape), None)
         if found is not None:
             self._kept.remove(found)
+        elif front.shape is None and front.tree.topLevelItemCount() == 0:
+            found, left = front, None  # the first one, still empty
         else:
             found = self._new_rows()
             self._trees.addWidget(found.tree)
