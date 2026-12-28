@@ -61,6 +61,11 @@ pub(crate) fn background_of(hatch: &Hatch) -> Option<Color> {
         XDataValue::Integer32(raw) => Some(*raw),
         _ => None,
     })?;
+    color_of_code(raw)
+}
+
+/// The color `raw` says, in the form of [`color_code`](crate::hatch_made::color_code).
+pub(crate) fn color_of_code(raw: i32) -> Option<Color> {
     // How the color is given, and it.
     let [by, r, g, b] = raw.to_be_bytes();
     match by {
