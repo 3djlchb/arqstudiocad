@@ -11,13 +11,13 @@ from PySide6.QtCore import QObject, QPoint, Qt, Signal
 from PySide6.QtGui import QAction, QKeyEvent
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLineEdit, QMenu, QToolButton, QWidget
 
+from arqstudiocad.annotation_scales import other_scale
 from arqstudiocad.core import CadDocument, CadError, CadLayoutViewport
 from arqstudiocad.events import CommandMessage
 from arqstudiocad.i18n import tr
 from arqstudiocad.layout_viewports import (
     chosen_viewports,
     nearest_scale,
-    same_scale,
     scale_text,
     set_scale,
 )
@@ -27,6 +27,7 @@ from arqstudiocad.ui.command_help import set_help_key
 from arqstudiocad.ui.command_icons import viewport_icon
 from arqstudiocad.ui.event_bridge import QtEventBridge
 from arqstudiocad.ui.help_popup import Side, explain
+from arqstudiocad.ui.scale_menu import add_scale_commands, add_scales
 from arqstudiocad.ui.theme import Theme
 from arqstudiocad.workspaces import VIEWPORT_SCALE
 
@@ -128,6 +129,18 @@ class ViewportTools(QObject):
             return ""
         texts = {scale_text(document, viewport) for viewport in self.chosen}
         return texts.pop() if len(texts) == 1 else tr("*Varies*")
+
+    @property
+    def annotations(self) -> str:
+        """The scale of the annotations they show, when it is not theirs
+        (ADR 0073 D3); that they vary; empty when each shows its own."""
+        document = self.document
+        if document is None:
+            return ""
+        others = {other_scale(document, viewport) for viewport in self.chosen}
+        if len(others) == 1:
+            return others.pop() or ""
+        return tr("*Varies*") if others else ""
 
     def refresh(self) -> None:
         document = self.document
@@ -244,6 +257,11 @@ class ViewportTools(QObject):
         layout = document.front_layout
         others = [] if layout is None else document.layout_viewports(layout)
         used = [viewport.reduction for viewport in others]
+        if self.annotations:
+            note = menu.addAction(tr("Annotations at {scale}", scale=self.annotations))
+            note.setObjectName("scale:annotations")
+            note.setEnabled(False)
+            menu.addSeparator()
         nearest = nearest_scale(document, now)
         if nearest is not None and now is not None:
             name, reduction = nearest
@@ -253,34 +271,14 @@ class ViewportTools(QObject):
             action.setObjectName("scale:nearest")
             action.triggered.connect(partial(self._chosen_scale, reduction))
             menu.addSeparator()
-        for name, reduction in document.usual_scales():
-            action = menu.addAction(name)
-            action.setObjectName(f"scale:{name}")
-            action.setCheckable(True)
-            action.setChecked(same_scale(now, reduction))
-            if any(same_scale(each, reduction) for each in used):
-                font = action.font()
-                font.setBold(True)
-                action.setFont(font)
-            action.triggered.connect(partial(self._chosen_scale, reduction))
-        menu.addSeparator()
-        action = menu.addAction(tr("Other Scale…"))
-        action.setObjectName("scale:other")
-        action.triggered.connect(lambda _on=False: self._run("VPSCALE"))
-        menu.addSeparator()
-        for key, label, command in (
-            ("scale:list", tr("Scale List…"), "SCALELISTEDIT"),
-            ("scale:units", tr("Drawing Units…"), "UNITS"),
-        ):
-            action = menu.addAction(label)
-            action.setObjectName(key)
-            action.triggered.connect(partial(self._run, command))
+        add_scales(menu, document, now, used, self.scale_to)
+        add_scale_commands(menu, "VPSCALE", self._run)
         return menu
 
     def _chosen_scale(self, reduction: float, _on: bool = False) -> None:
         self.scale_to(reduction)
 
-    def _run(self, command: str, _on: bool = False) -> None:
+    def _run(self, command: str) -> None:
         if self.idle():
             self.run(command)
 
@@ -394,7 +392,10 @@ class ViewportSwitch(QWidget):
         self.setVisible(bool(tools.chosen))
         self.lock.setIcon(tools.actions["viewport:lock"].icon())
         self.lock.setText(tr("Locked") if tools.locked else tr("Unlocked"))
-        self.scale.setText(tools.scale)
+        text = tools.scale
+        if tools.annotations:
+            text += " · " + tr("Annotations at {scale}", scale=tools.annotations)
+        self.scale.setText(text)
 
     def open_scales(self) -> None:
         """The scales, over the button."""

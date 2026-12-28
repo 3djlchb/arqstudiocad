@@ -2272,6 +2272,13 @@ class Viewport(QWidget):
             self.view.transparency = shown
             self._redraw()
 
+    def show_annotations(self) -> None:
+        """Draws the model's annotations and linetypes for the drawing's
+        current scale (ADR 0073 D5, D8); drawn again only when they are
+        seen otherwise."""
+        if self.document.is_open and self.view.show_annotations():
+            self._redraw()
+
     def show_lineweights(self) -> None:
         """Draws lineweights as the drawing's LWDISPLAY says (ADR 0047 D1),
         at the user's settings and this screen's pixel ratio; drawn again

@@ -925,6 +925,7 @@ class PropertiesPanel(QDockWidget):
             events.document_saved,
             events.selection_changed,
             events.viewports_changed,
+            events.annotations_changed,
         ):
             signal.connect(self.refresh)
         self.grid.property_edited.connect(self._edit_property)

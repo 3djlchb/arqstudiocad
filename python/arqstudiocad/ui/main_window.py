@@ -107,6 +107,7 @@ from arqstudiocad.drafting import (
 from arqstudiocad.dynamic_input import DynamicInput
 from arqstudiocad.events import (
     ActiveDocumentChanged,
+    AnnotationsChanged,
     CommandFinished,
     CommandMessage,
     CommandPrompt,
@@ -150,6 +151,7 @@ from arqstudiocad.renderer import (
 from arqstudiocad.session import DEFAULT_PREVIEW_LOOK, PreviewLook, Session
 from arqstudiocad.snapping import SNAP_TYPES
 from arqstudiocad.ui.actions import CommandActions
+from arqstudiocad.ui.annotation_scale_button import AnnotationScaleButton
 from arqstudiocad.ui.auto_hide import AutoHide
 from arqstudiocad.ui.background import GRAPHICS_WORKERS, QtWorker
 from arqstudiocad.ui.blocks_panel import BlocksPanel
@@ -891,7 +893,14 @@ class MainWindow(QMainWindow):
         self.units_button.idle = self.viewport_tools.idle
         self.units_button.ask_unit = self._ask_scale_unit
         self.statusBar().addPermanentWidget(self.units_button)
-        # The lock and the scale of a layout's viewports chosen.
+        # The model's annotation scale (ADR 0073 D7); on a sheet, in its
+        # place, the lock and the scale of the viewports chosen.
+        self.annotation_scale_button = AnnotationScaleButton(self.session, self.events)
+        self.annotation_scale_button.run = lambda name: self.command_actions.run(name)
+        self.annotation_scale_button.idle = self.viewport_tools.idle
+        self.annotation_scale_button.ask_unit = self._ask_scale_unit
+        self.statusBar().addPermanentWidget(self.annotation_scale_button)
+        self.events.annotations_changed.connect(self._on_annotations_changed)
         self.viewport_switch = ViewportSwitch(self.viewport_tools)
         self.statusBar().addPermanentWidget(self.viewport_switch)
         # The active drawing's grid (F7, 02.18), first, as AutoCAD's.
@@ -1073,6 +1082,7 @@ class MainWindow(QMainWindow):
         self.isodraft_switch.set_theme(self.theme)
         self.dynamic_input_switch.set_theme(self.theme)
         self.lineweight_switch.set_theme(self.theme)
+        self.annotation_scale_button.set_theme(self.theme)
         self.transparency_switch.set_theme(self.theme)
         self.quick_access.set_theme(self.theme)
         self.recent_menu.set_theme(self.theme)
@@ -1327,6 +1337,7 @@ class MainWindow(QMainWindow):
         self.command_window.retranslate()
         self.drafting_bar.retranslate()
         self.lineweight_switch.retranslate()
+        self.annotation_scale_button.retranslate()
         self.space_switch.retranslate()
         self.units_button.retranslate()
         self.grid_switch.retranslate()
@@ -1404,6 +1415,7 @@ class MainWindow(QMainWindow):
         self.isodraft_switch.set_theme(theme)
         self.dynamic_input_switch.set_theme(theme)
         self.lineweight_switch.set_theme(theme)
+        self.annotation_scale_button.set_theme(theme)
         self.transparency_switch.set_theme(theme)
         self.quick_access.set_theme(theme)
         self.recent_menu.set_theme(theme)
@@ -2433,6 +2445,14 @@ class MainWindow(QMainWindow):
         """A drawing's grid changed: its viewports draw it again."""
         for viewport in self._panes(event.document_id):
             viewport.show_grid()
+
+    def _on_annotations_changed(self, event: AnnotationsChanged) -> None:
+        """A drawing's annotations are seen otherwise: its viewports draw
+        them again; it is modified, as with another view."""
+        for viewport in self._panes(event.document_id):
+            viewport.show_annotations()
+        self._update_tab_titles(event)
+        self._update_title(event)
 
     def _on_lineweight_display_changed(self, event: LineweightDisplayChanged) -> None:
         """A drawing shows or hides its lineweights: its viewports draw again."""

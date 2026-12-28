@@ -172,6 +172,17 @@ impl CadDocument {
         }
     }
 
+    /// Has `change` alter how the drawing is seen, which is kept in it but
+    /// is no edit; it says whether anything changed.
+    pub(crate) fn keep_seen(
+        &mut self,
+        change: impl FnOnce(&mut Document) -> CadResult<bool>,
+    ) -> CadResult<()> {
+        let changed = change(&mut self.doc)?;
+        self.seen(changed);
+        Ok(())
+    }
+
     /// The state the history is in: the serial of the last applied step, or
     /// 0 for the state the document was created or opened in.
     fn state(&self) -> u64 {

@@ -256,8 +256,13 @@ def settle_unit(
     """Asks what unit the model is drawn in, when the scales need it and the
     drawing does not say it or says what cannot be (P3): once, for what is
     said is kept in the drawing. Without an answer there is no scale."""
-    if not doubtful_unit(document, layout, room, _model_size(document)):
-        return
+    if doubtful_unit(document, layout, room, _model_size(document)):
+        yield from ask_unit(ctx, document)
+
+
+def ask_unit(ctx: CommandContext, document: CadDocument) -> CommandScript:
+    """Asks what unit the model is drawn in, and keeps the answer in the
+    drawing; Drawing Units instead, when that is what is chosen."""
     if ctx.ui is not None:
         answer = ctx.ui.ask_scale_unit(document)
         if answer == "units":

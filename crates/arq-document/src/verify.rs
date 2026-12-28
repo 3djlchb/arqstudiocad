@@ -76,6 +76,7 @@ impl Document {
         self.compare_value_lists(written, &mut differences);
         if version.as_str() >= "AC1015" {
             self.compare_scale_lists(written, &mut differences);
+            self.compare_annotating(written, &mut differences);
         }
         if differences.len() > MAX_DIFFERENCES {
             let more = differences.len() - MAX_DIFFERENCES;

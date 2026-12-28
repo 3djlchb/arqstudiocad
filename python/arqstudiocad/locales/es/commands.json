@@ -44,6 +44,7 @@
   "ALIASEDIT": [
     "EDITALIAS"
   ],
+  "ANNOALLVISIBLE": [],
   "ARC": [
     "ARCO"
   ],
@@ -94,6 +95,7 @@
   "BUDGETEXPORT": [
     "EXPORTARPRESUPUESTO"
   ],
+  "CANNOSCALE": [],
   "CHAMFER": [
     "CHAFLAN"
   ],
@@ -293,6 +295,7 @@
   "MOVE": [
     "DESPLAZA"
   ],
+  "MSLTSCALE": [],
   "MSPACE": [
     "ESPACIOM",
     "EM"

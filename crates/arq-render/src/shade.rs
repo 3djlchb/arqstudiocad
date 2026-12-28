@@ -529,7 +529,11 @@ impl Shade {
                 transparency: if hidden {
                     Transparency::OPAQUE
                 } else if xray && entry.style.transparency.percent() < xray_floor.percent() {
-                    xray_floor
+                    if entry.style.transparency.is_dimmed() {
+                        xray_floor.dimmed()
+                    } else {
+                        xray_floor
+                    }
                 } else {
                     entry.style.transparency
                 },

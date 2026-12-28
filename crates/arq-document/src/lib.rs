@@ -27,6 +27,7 @@
 //! | The colors a drawing uses, counted | [`Document::used_colors`] → [`UsedColor`] |
 //! | Layers | [`Document::layers`] → [`Layer`], [`Document::create_layer`]… |
 //! | Layouts: their page, their viewports, the tab in front (ADR 0072) | [`Document::layouts`] → [`Layout`], [`Document::layout_viewports`] → [`LayoutViewport`], [`Document::space_in_front`] → [`Space`] |
+//! | Annotation scales: the current one, a viewport's, how objects are seen at them (ADR 0073) | [`Document::current_annotation_scale`] → [`CurrentScale`], [`Document::viewport_annotations`] → [`ViewportAnnotations`], [`Document::model_sight`] → [`Sight`] |
 //! | Block data and currencies for budgets | [`Document::block_data`] → [`BlockData`], [`Document::currencies`] → [`Currencies`] |
 //! | The user's lists of values, for the block data's fields | [`Document::value_lists`] → [`ValueList`] |
 //! | Record, undo and redo a change | [`Document::begin_change`] → [`Change`], [`ChangeSet`] |
@@ -37,6 +38,8 @@
 
 mod acis;
 mod acis_write;
+mod annotation;
+mod annotation_edit;
 mod anonymous_block;
 mod associativity;
 #[cfg(any(test, feature = "test-support"))]
@@ -114,6 +117,8 @@ mod references;
 mod regions;
 mod revolving;
 #[cfg(any(test, feature = "test-support"))]
+mod sample_annotations;
+#[cfg(any(test, feature = "test-support"))]
 pub mod sample_sheets;
 mod scale_list;
 mod scales;
@@ -165,6 +170,7 @@ mod viewports;
 mod visual_styles;
 
 pub use acis_write::Unwritable;
+pub use annotation::{AnnotationSight, CurrentScale, ViewportAnnotations};
 pub use arq_kernel::ProfileError;
 pub use arq_kernel::{MassProperties, MeasureError, SecondMoments};
 pub use associativity::{EvaluateError, Evaluator, Link, LinkKind, Regenerated};

@@ -9,6 +9,8 @@ numbers (tuple, list, NumPy array).
 from typing import Literal, Protocol, SupportsFloat
 
 from arqstudiocad._core import (
+    CadAnnotations,
+    CadAnnotationScale,
     CadApplication,
     CadArc,
     CadAreaFinder,
@@ -102,6 +104,8 @@ class PointLike(Protocol):
 
 __all__ = [
     "AngleType",
+    "CadAnnotationScale",
+    "CadAnnotations",
     "CadApplication",
     "CadArc",
     "CadAreaFinder",

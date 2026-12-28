@@ -66,6 +66,7 @@
 //!
 //! [ADR 0011]: https://github.com/3djlchb/arqstudiocad/blob/main/docs/architecture/adr/0011-document-model-and-transactions.md
 
+mod annotation;
 mod app;
 mod error;
 mod history;
@@ -87,6 +88,7 @@ pub use arq_document::{
     AngularDimensionSpec, AngularMeasured, ChainedDimensionSpec, DIMENSION_ARROWS, DimensionAnchor,
     DimensionProperties, DimensionProperty, DimensionSpec, RadialDimensionSpec,
 };
+pub use arq_document::{AnnotationSight, CurrentScale, ViewportAnnotations};
 pub use arq_document::{
     AreaFinder, AreaLoop, AreaSearch, FoundArea, HatchFill, HatchLook, HatchParts, LoopKind,
     distinct_areas,

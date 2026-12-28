@@ -331,8 +331,16 @@ impl Document {
         }
     }
 
+    /// How many units of paper, millimetres or inches, one of the drawing is
+    /// in its scales ([`ScaleList::measure`]).
+    pub(crate) fn scale_measure(&self) -> f64 {
+        let counted = OnceCell::new();
+        let count = || counted.get_or_init(|| self.annotation_scales());
+        self.reading(&self.kept_scales(), count).measure
+    }
+
     /// The scales the drawing keeps, in its order.
-    fn kept_scales(&self) -> Vec<&Scale> {
+    pub(crate) fn kept_scales(&self) -> Vec<&Scale> {
         let cad = self.cad();
         let Some(ObjectType::Dictionary(list)) =
             self.scale_dictionary().and_then(|h| cad.objects.get(&h))
@@ -346,11 +354,7 @@ impl Document {
         list.entries
             .iter()
             .filter_map(scale)
-            .filter(|s| {
-                [s.paper_units, s.drawing_units]
-                    .iter()
-                    .all(|n| n.is_finite() && *n > 0.0)
-            })
+            .filter(|s| crate::annotation::usable(s))
             .collect()
     }
 
@@ -638,13 +642,6 @@ impl Document {
             };
             cad.objects.insert(scale.handle, ObjectType::Scale(scale));
         }
-        // The model's current scale, known by its name.
-        let current = rows
-            .iter()
-            .find(|row| row.name.trim() == cad.header.current_annotation_scale);
-        if let Some(row) = current {
-            cad.header.annotation_scale_value = row.paper / row.drawing;
-        }
         if let Some(ObjectType::Dictionary(list)) = cad.objects.get_mut(&list) {
             list.entries.retain(|(_, handle)| !gone.contains(handle));
             // AutoCAD's keys: A0, A1, and so on.
@@ -663,6 +660,7 @@ impl Document {
             (MEASURE, said(measure)),
             (EDITED, edited.then(|| "1".to_owned())),
         ]);
+        self.find_current_scale_again();
         self.note_document();
     }
 
