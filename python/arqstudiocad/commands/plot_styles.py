@@ -88,14 +88,14 @@ def plot_styles(ctx: CommandContext) -> CommandScript:
         ctx.session.edit(document, lambda d: d.set_plot_styles(ids, name))
         ctx.message(tr("Plot styles of every layout: {name}.", name=table_text(name)))
         return
-    name = yield from _typed_table(ctx, sheet.plot_styles)
+    name = yield from typed_table(ctx, sheet.plot_styles)
     ctx.session.edit(document, lambda d: d.set_plot_styles([sheet.id], name))
     ctx.message(tr("Plot styles: {name}.", name=table_text(name)))
     if sheet.plot_styles_shown:
         _say_table(ctx, name)
 
 
-def _typed_table(ctx: CommandContext, now: str) -> Asking[str]:
+def typed_table(ctx: CommandContext, now: str) -> Asking[str]:
     """A table there is, by its name with or without ``.ctb``."""
     names = ctx.plot_styles.names()
     none = tr("None")
@@ -146,10 +146,11 @@ def _bring_tables(ctx: CommandContext) -> Asking[None]:
         ctx.session.bus.publish(PlotStylesChanged())
     for file, outcome in outcomes:
         if outcome != "brought":
-            ctx.message(_why_not(file.name, outcome))
+            ctx.message(outcome_text(file.name, outcome))
 
 
-def _why_not(name: str, outcome: Outcome) -> str:
+def outcome_text(name: str, outcome: Outcome) -> str:
+    """Why the table ``name`` was not brought in."""
     match outcome:
         case "same":
             return tr("{name} was among your plot styles already.", name=name)
@@ -170,4 +171,4 @@ PLOT_STYLE_COMMANDS = (
     Command("STYLESMANAGER", plot_styles),
 )
 
-__all__ = ["PLOT_STYLE_COMMANDS"]
+__all__ = ["PLOT_STYLE_COMMANDS", "outcome_text", "typed_table"]

@@ -27,6 +27,7 @@ from arqstudiocad.core import CadApplication, CadColor, CadDocument
 from arqstudiocad.currencies import DECIMAL, THOUSANDS, format_amount
 from arqstudiocad.drafting import POLAR_INCREMENTS
 from arqstudiocad.i18n import available_languages, current_language, language_name, tr
+from arqstudiocad.plot_styles import OURS
 from arqstudiocad.renderer import renderer_settings, renderer_title
 from arqstudiocad.ui.block_data_dialog import list_choices, suggestions
 from arqstudiocad.ui.blocks_panel import units_name
@@ -53,7 +54,8 @@ from arqstudiocad.ui.layout_paper import PAPERS
 from arqstudiocad.ui.linetype_preview import current_text, linetype_preview
 from arqstudiocad.ui.list_samples import LINE_SAMPLE, layer_sample, lineweight_sample
 from arqstudiocad.ui.number_format import format_number
-from arqstudiocad.ui.page_dialog import BUTTONS as PAGE_BUTTONS
+from arqstudiocad.ui.page_fields import margin_choices
+from arqstudiocad.ui.plot_fields import area_names, paper_names, scale_names
 from arqstudiocad.ui.scale_list_dialog import family_names
 from arqstudiocad.ui.subtotals_dialog import function_titles
 from arqstudiocad.ui.table_format import number_formats
@@ -297,7 +299,19 @@ def predefined_lists() -> tuple[ListGroup, ...]:
             one("boundary.object_type", tr("Object type"), FIXED, _boundaries),
             one("boundary.set", tr("Boundary set"), FIXED, _boundary_sets),
         ),
-        of(tr("Page Setup"), one("page.papers", tr("Other papers"), FIXED, _other_papers)),
+        of(
+            tr("Page Setup"),
+            one("page.layout", tr("Layout"), DRAWING, _layouts),
+            one("page.base", tr("From"), DRAWING, _page_setups),
+            one("page.margins", tr("Margins"), FIXED, _margins),
+        ),
+        of(
+            tr("Plot PDF"),
+            one("plot.paper", tr("Paper"), FIXED, _plot_papers),
+            one("plot.table", tr("Plot style table"), COMPUTER, _plot_tables),
+            one("plot.area", tr("Plot area"), FIXED, _plot_areas),
+            one("plot.scale", tr("Plot scale"), FIXED, _plot_scales),
+        ),
         of(
             tr("Drafting Settings"),
             one("drafting.increment", tr("Increment angle"), FIXED, _increments),
@@ -508,6 +522,15 @@ _list_names = _from(
 )
 
 
+def _layouts(document: CadDocument) -> list[Row]:
+    return _plain([each.name for each in document.layouts])
+
+
+def _page_setups(document: CadDocument) -> list[Row]:
+    names = [each.name for each in document.page_setups]
+    return _plain(names or _made_up(tr("Page setup"), 2))
+
+
 def _views(document: CadDocument) -> list[Row]:
     return _plain([tr("Not saved"), *(document.named_views() or _made_up(tr("View"), 4))])
 
@@ -570,12 +593,11 @@ _font_modes = _these(lambda: [tr("Automatic, by the monitor"), tr("Chosen by me"
 _cursors = _these(lambda: [tr("Crosshair"), tr("Arrow"), tr("Small cross")])
 _widths = _these(lambda: [f"{mm:.2f} mm" for mm in LINEWEIGHTS_MM])
 _papers = _these(lambda: list(PAPERS))
-_other_papers = _these(
-    lambda: [
-        *(name for name, _ in CadDocument.papers() if name not in PAGE_BUTTONS),
-        tr("Custom"),
-    ]
-)
+_margins = _these(margin_choices)
+_plot_papers = _these(paper_names)
+_plot_tables = _these(lambda: [tr("None: the drawing's colors"), *OURS])
+_plot_areas = _these(lambda: list(area_names().values()))
+_plot_scales = _these(scale_names)
 _right_clicks = _these(lambda: [tr("Show the context menu"), tr("Repeat the last command")])
 _in_command = _these(
     lambda: [

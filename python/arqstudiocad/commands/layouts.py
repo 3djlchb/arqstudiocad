@@ -3,7 +3,7 @@ PRESENTACION), copies, deletes, makes, renames and brings to the front;
 Template brings layouts of ours, with their title block, or of another
 drawing, with a picture of each, and Saveas keeps one in a drawing of its
 own, to be a template. LAYOUTNEW, the + beside the tabs, makes one at once.
-PAGESETUP (Spanish PREPPAGINA) gives one another paper, seen as it is chosen.
+A paper typed is here too, for PAGESETUP and -PLOT.
 
 Each is one undo step, whatever it makes."""
 
@@ -26,7 +26,6 @@ from arqstudiocad.i18n import current_language, tr
 from arqstudiocad.layout_making import (
     PICTURE,
     ChosenLayouts,
-    GivenPaper,
     Picture,
     find_layout,
     free_name,
@@ -93,7 +92,7 @@ def _with_one(ctx: CommandContext, document: CadDocument, answer: str) -> Comman
         "S": tr("Enter layout to make current"),
         "SA": tr("Enter layout to save as template"),
     }
-    chosen = yield from _which(ctx, document, asked[answer])
+    chosen = yield from which_layout(ctx, document, asked[answer])
     if answer == "C":
         message = tr("Enter name for new layout")
         name = yield from _new_name(ctx, document, message, free_name(document, chosen.name))
@@ -110,7 +109,7 @@ def _with_one(ctx: CommandContext, document: CadDocument, answer: str) -> Comman
         yield from save_layout(ctx, document, chosen)
 
 
-def _which(ctx: CommandContext, document: CadDocument, message: str) -> Asking[CadLayout]:
+def which_layout(ctx: CommandContext, document: CadDocument, message: str) -> Asking[CadLayout]:
     front = front_layout(document) or document.layouts[0]
     while True:
         typed = yield ctx.ask(message, default=front.name)
@@ -143,6 +142,10 @@ def new_layout(ctx: CommandContext) -> CommandScript:
     """LAYOUTNEW: one more layout at once, named after the others."""
     document = drawing_of(ctx)
     yield from make_layout(ctx, document, next_name(document))
+    if ctx.ui is not None and ctx.ui.wants_page_setup():
+        from arqstudiocad.commands.page_setup import page_setup
+
+        yield from page_setup(ctx)
 
 
 def make_layout(ctx: CommandContext, document: CadDocument, name: str) -> CommandScript:
@@ -304,7 +307,7 @@ def _chosen(ctx: CommandContext, source: CadDocument) -> Asking[ChosenLayouts]:
     if ctx.ui is None:
         for each in source.layouts:
             ctx.message(each.name)
-        return [(yield from _which(ctx, source, tr("Enter layout name"))).id]
+        return [(yield from which_layout(ctx, source, tr("Enter layout name"))).id]
     paper = ctx.layout_paper()
 
     def draw(layout: int, show: Callable[[Picture | None], None]) -> None:
@@ -400,46 +403,7 @@ def save_layout(ctx: CommandContext, document: CadDocument, chosen: CadLayout) -
 # Its page
 
 
-def pagesetup(ctx: CommandContext) -> CommandScript:
-    """PAGESETUP: the paper of the layout in front, which changes behind the
-    window as it is chosen; Cancel leaves it as it was."""
-    document = drawing_of(ctx)
-    sheet = front_layout(document)
-    if sheet is None:
-        raise CommandCancelledError(tr("Only a layout has a page: choose its tab."))
-    if document.entered_viewport is not None:
-        ctx.session.enter_viewport(document, None)
-    if ctx.ui is None:
-        size = yield from _typed_page(ctx, sheet)
-        ctx.session.edit(document, lambda d: d.set_page(sheet.id, size, sheet.margins))
-    else:
-        control = ctx.ui.view(document)
-        before = None if control is None else control.frame()
-
-        def show(paper: GivenPaper) -> None:
-            ctx.session.edit(document, lambda d: d.set_page(sheet.id, *paper))
-            if control is not None:
-                control.zoom_extents()
-
-        document.begin_group("PAGESETUP")
-        accepted = False
-        try:
-            accepted = ctx.ui.set_page(document, sheet, ctx.layout_paper(), show)
-        finally:
-            if accepted:
-                document.end_group()
-            else:
-                ctx.session.report(document, document.cancel_group())
-                if control is not None and before is not None:
-                    control.show_frame(before)
-        if not accepted:
-            raise CommandCancelledError()
-    now = next(each for each in document.layouts if each.id == sheet.id)
-    if now.paper_size is not None:
-        ctx.message(tr("Page: {page}.", page=page_text(now.paper_size)))
-
-
-def _typed_page(ctx: CommandContext, sheet: CadLayout) -> Asking[tuple[float, float]]:
+def typed_page(ctx: CommandContext, sheet: CadLayout) -> Asking[tuple[float, float]]:
     """A paper by its name or its size, and which way it lies."""
     now = sheet.paper_size or ctx.layout_paper()[0]
     default = paper_name(now) or f"{now[0]:g}x{now[1]:g}"
@@ -471,7 +435,6 @@ def _paper(typed: str) -> tuple[float, float] | None:
 LAYOUT_COMMANDS = (
     Command("LAYOUT", layout, ("LO", "-LAYOUT")),
     Command("LAYOUTNEW", new_layout),
-    Command("PAGESETUP", pagesetup),
 )
 
 __all__ = [
@@ -483,4 +446,6 @@ __all__ = [
     "from_template",
     "move_layout",
     "rename_layout",
+    "typed_page",
+    "which_layout",
 ]

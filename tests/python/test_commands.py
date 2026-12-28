@@ -65,9 +65,11 @@ from arqstudiocad.events import (
 )
 from arqstudiocad.hatch_patterns import HatchPattern
 from arqstudiocad.hatch_settings import Filling
-from arqstudiocad.layout_making import ChosenLayouts, DrawLayout, GivenPaper
+from arqstudiocad.layout_making import ChosenLayouts, DrawLayout
 from arqstudiocad.object_scales import ObjectScalesEdit
+from arqstudiocad.page_setups import PageAsked, PageTools
 from arqstudiocad.pattern_drafts import PatternDraft
+from arqstudiocad.plot_asking import PlotAnswer, PlotDraft, PlotTools
 from arqstudiocad.scale_lists import ScaleListEdit
 from arqstudiocad.session import Session
 from arqstudiocad.tables import TableDialogState
@@ -190,7 +192,11 @@ class FakeUi:
     layouts_answer: Callable[[CadDocument, DrawLayout], ChosenLayouts | None] = (
         lambda _source, _draw: None
     )
-    page_answer: Callable[[Callable[[GivenPaper], None]], bool] = lambda _show: False
+    page_answer: Callable[[CadDocument, PageTools, PageAsked | None], PageAsked | None] = (
+        lambda _document, _tools, _asked: None
+    )
+    page_for_new: bool = False
+    plot_answer: Callable[[PlotDraft, PlotTools], PlotAnswer | None] = lambda _draft, _tools: None
     asked: list[str] = field(default_factory=list)
 
     def choose_open_path(self) -> Path | None:
@@ -335,15 +341,28 @@ class FakeUi:
         self.asked.append("layouts")
         return self.layouts_answer(source, draw)
 
-    def set_page(
+    def page_setups(
         self,
         document: CadDocument,
-        layout: CadLayout,
-        usual: GivenPaper,
-        show: Callable[[GivenPaper], None],
-    ) -> bool:
-        self.asked.append(f"page of {layout.name}")
-        return self.page_answer(show)
+        sheet: CadLayout,
+        tools: PageTools,
+        asked: PageAsked | None,
+    ) -> PageAsked | None:
+        self.asked.append(f"page of {sheet.name}")
+        return self.page_answer(document, tools, asked)
+
+    def wants_page_setup(self) -> bool:
+        return self.page_for_new
+
+    def plot(
+        self, document: CadDocument, sheet: CadLayout, draft: PlotDraft, tools: PlotTools
+    ) -> PlotAnswer | None:
+        self.asked.append(f"plot {sheet.name}")
+        return self.plot_answer(draft, tools)
+
+    def open_file(self, path: Path) -> bool:
+        self.asked.append(f"open {path.name}")
+        return True
 
     def ask_scale_unit(self, document: CadDocument) -> int | Literal["units"] | None:
         self.asked.append("scale unit")

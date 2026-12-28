@@ -112,8 +112,9 @@ pub use arq_document::{
     SpacePath, TextData, Transparency, TransparencySetting, Unmeasured, join_run,
 };
 pub use arq_document::{
-    Brought, LayerLook, LayerLooks, Layout, LayoutId, LayoutViewport, NewViewport, PAPERS, Page,
-    PageSetup, Paper, Sight, Space, UsualScale, ViewportChange, ViewportEdge, paper_of,
+    Brought, GivenSetup, LayerLook, LayerLooks, Layout, LayoutId, LayoutViewport, NewViewport,
+    PAPERS, Page, PageSetup, Paper, Sight, Space, UsualScale, ViewportChange, ViewportEdge,
+    paper_of,
 };
 pub use arq_document::{Calculation, KnownBlock, table_functions};
 pub use arq_document::{
@@ -140,7 +141,8 @@ pub use arq_document::{
 };
 pub use arq_document::{ListValue, ValueChange, ValueList};
 pub use arq_document::{ListedScale, ScaleList, ScaleRow};
-pub use arq_document::{PlotPen, PlotStyleProblem, PlotStyleTable};
+pub use arq_document::{PlotArea, PlotOffset, PlotPlacing, PlotScale};
+pub use arq_document::{PlotOptions, PlotPen, PlotStyleProblem, PlotStyleTable};
 pub use arq_document::{Thumbnail, ThumbnailFormat};
 pub use arq_document::{sample_scale, unit_millimetres, usual_scales_in};
 pub use arq_geometry::snap::{SnapKind, SnapPoint};

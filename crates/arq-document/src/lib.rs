@@ -107,9 +107,13 @@ mod model;
 mod named_views;
 mod object_scales;
 mod ocs;
+mod page_fit;
+mod page_setups;
 mod pattern_file;
 mod pattern_objects;
 mod pick;
+mod plot_options;
+mod plot_placing;
 mod plot_styles;
 mod point_style;
 mod producer;
@@ -233,11 +237,14 @@ pub use matching::MatchSettings;
 pub use measuring::{SolidMeasures, Unmeasured};
 pub use named_views::NamedView;
 pub use object_scales::{HeldScale, ObjectScales, ScalesChanged};
+pub use page_setups::GivenSetup;
 pub use pattern_file::{
     PatternDefinition, PatternFile, PatternProblem, PatternProblemKind, parse_pattern_file,
     pattern_file_text,
 };
 pub use pick::{TrackCurve, pick_among, select_among};
+pub use plot_options::PlotOptions;
+pub use plot_placing::{PlotArea, PlotOffset, PlotPlacing, PlotScale};
 pub use plot_styles::{PlotPen, PlotStyleProblem, PlotStyleTable};
 pub use point_style::{DEFAULT_VIEW_FRACTION, Figure, Marker, MarkerSize, figure};
 pub use producer::{Producer, set_writer};

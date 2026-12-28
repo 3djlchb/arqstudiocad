@@ -85,6 +85,8 @@ OTHER_COMMANDS = {
     "LAYOUTNEW": "icons_layouts",
     "LAYOUT T": "icons_layouts",
     "PAGESETUP": "icons_layouts",
+    "PLOT": "icons_layouts",
+    "PREVIEW": "icons_layouts",
     "ASPLOTTED": "icons_layouts",
     "STYLESMANAGER": "icons_layouts",
     "MVIEW": "icons_layouts",

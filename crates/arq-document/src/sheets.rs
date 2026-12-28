@@ -12,7 +12,8 @@ use arq_geometry::Point2;
 use crate::document::Document;
 use crate::entity::EntityId;
 use crate::error::{DocumentError, DocumentResult};
-use crate::layouts::{Layout, LayoutId, Space};
+use crate::layouts::{Layout, LayoutId, Page, Space};
+use crate::plot_placing::{self, stored_margins};
 
 /// The block a drawing always has, of the layout last used.
 const ACTIVE: &str = "*Paper_Space";
@@ -28,9 +29,6 @@ const NO_PRINTER: &str = "none_device";
 /// How AutoCAD plots a new layout: its own objects first, with lineweights
 /// and plot styles, at one of the usual scales (group code 70).
 const PLOT_FLAGS: i32 = 688;
-/// What is plotted: the layout (code 74); at 1:1 (code 75).
-const PLOT_LAYOUT: i16 = 5;
-const PLOT_1_TO_1: i16 = 16;
 /// Linetypes as long on the paper through every viewport (PSLTSCALE).
 const PAPER_LINETYPES: i16 = 1;
 /// The widest or highest a paper may be, in millimetres.
@@ -144,7 +142,7 @@ impl Document {
             give_first_page(layout, inches);
         }
         put_page(layout, &kept, page);
-        Ok(())
+        self.leave_setup(id, &kept.page)
     }
 
     /// Gives `layouts` the plot style table `name`, a file's name without
@@ -152,14 +150,24 @@ impl Document {
     /// a drawing names tables other machines have (ADR 0074 D2).
     pub fn set_plot_styles(&mut self, layouts: &[LayoutId], name: &str) -> DocumentResult<()> {
         let name = name.trim();
-        if name.chars().count() > LONGEST_TABLE_NAME
-            || name.contains(|c: char| c.is_control() || FORBIDDEN_IN_FILES.contains(&c))
-        {
-            return Err(DocumentError::InvalidTableName(name.to_owned()));
-        }
+        check_table_name(name)?;
+        let before: Vec<Layout> = layouts.iter().filter_map(|id| self.layout(*id)).collect();
         self.change_plotting(layouts, |layout| {
             name.clone_into(&mut layout.plot_style_sheet)
-        })
+        })?;
+        for kept in before {
+            self.leave_setup(kept.id, &kept.page)?;
+        }
+        Ok(())
+    }
+
+    /// Has the layout `id` use no page setup with a name when its page is
+    /// not what it was, which was `before`: it is not that one any more.
+    pub(crate) fn leave_setup(&mut self, id: LayoutId, before: &Page) -> DocumentResult<()> {
+        if before.setup.is_empty() || self.layout(id).is_none_or(|now| now.page == *before) {
+            return Ok(());
+        }
+        self.change_plotting(&[id], |layout| layout.plot_page_name.clear())
     }
 
     /// Shows the layout `id` with the plot styles it names, as it will be
@@ -169,7 +177,7 @@ impl Document {
     }
 
     /// Changes how `layouts` are plotted, all of them or none.
-    fn change_plotting(
+    pub(crate) fn change_plotting(
         &mut self,
         layouts: &[LayoutId],
         change: impl Fn(&mut CodecLayout),
@@ -450,7 +458,7 @@ impl Document {
 
 /// Refuses a page that is not one: with no size, or whose margins leave
 /// nothing to print on.
-fn check_page(page: PageSetup) -> DocumentResult<()> {
+pub(crate) fn check_page(page: PageSetup) -> DocumentResult<()> {
     let (width, height) = page.size;
     let [left, bottom, right, top] = page.margins;
     let side = |s: f64| s.is_finite() && s > 0.0 && s <= LARGEST_PAPER;
@@ -470,14 +478,24 @@ fn check_page(page: PageSetup) -> DocumentResult<()> {
     }
 }
 
+/// Refuses what cannot be the name of a plot style table's file.
+pub(crate) fn check_table_name(name: &str) -> DocumentResult<()> {
+    if name.chars().count() > LONGEST_TABLE_NAME
+        || name.contains(|c: char| c.is_control() || FORBIDDEN_IN_FILES.contains(&c))
+    {
+        return Err(DocumentError::InvalidTableName(name.to_owned()));
+    }
+    Ok(())
+}
+
 /// What AutoCAD's new layouts say of how they are plotted.
-fn give_first_page(layout: &mut CodecLayout, inches: bool) {
+pub(crate) fn give_first_page(layout: &mut CodecLayout, inches: bool) {
     layout.plot_flags = PlotFlags {
         show_plot_styles: layout.plot_flags.show_plot_styles,
         ..PlotFlags::from_bits(PLOT_FLAGS)
     };
-    layout.plot_type = PLOT_LAYOUT;
-    layout.plot_scale_type = PLOT_1_TO_1;
+    layout.plot_type = plot_placing::LAYOUT;
+    layout.plot_scale_type = plot_placing::ONE_TO_ONE;
     (layout.plot_scale_numerator, layout.plot_scale_denominator) = (1.0, 1.0);
     layout.plot_scale_factor = 1.0;
     layout.plot_paper_units = i16::from(!inches);
@@ -489,29 +507,29 @@ fn give_first_page(layout: &mut CodecLayout, inches: bool) {
 
 /// Writes `page` as a page setup says it: the paper upright, and the
 /// drawing turned on it when it lies down.
-fn put_page(layout: &mut CodecLayout, kept: &Layout, page: PageSetup) {
+pub(crate) fn put_page(layout: &mut CodecLayout, kept: &Layout, page: PageSetup) {
+    // As it is before its paper is another, which tells it.
+    let unit = crate::layouts::sheet_unit(layout);
     let (width, height) = page.size;
-    let [left, bottom, right, top] = page.margins;
     let turned = width > height;
-    let (upright, margins) = if turned {
-        ((height, width), [top, left, bottom, right])
+    let upright = if turned {
+        (height, width)
     } else {
-        ((width, height), [left, bottom, right, top])
+        (width, height)
     };
     (layout.paper_width, layout.paper_height) = upright;
-    layout.plot_rotation = i16::from(turned);
+    layout.plot_rotation = i16::from(turned) + 2 * i16::from(kept.page.placing.upside_down);
     [
         layout.plot_margin_left,
         layout.plot_margin_bottom,
         layout.plot_margin_right,
         layout.plot_margin_top,
-    ] = margins;
+    ] = stored_margins(layout.plot_rotation, page.margins);
     layout.paper_size = match paper_of(page.size) {
         Some(paper) => paper.paper_name.to_owned(),
         None => format!("UserDefinedMetric_({:.2}_x_{:.2}MM)", upright.0, upright.1),
     };
     // The paper on the sheet, as the drawing's limits say it.
-    let unit = crate::layouts::sheet_unit(layout);
     let (origin_x, origin_y) = (layout.plot_origin_x, layout.plot_origin_y);
     let by_margins = |m: [f64; 4]| ((-m[0] - origin_x) / unit, (-m[1] - origin_y) / unit);
     let near = |a: Point2, (x, y): (f64, f64)| {

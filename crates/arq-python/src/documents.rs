@@ -43,6 +43,8 @@ use crate::info::{
     CadTableSheet, CadValueList,
 };
 use crate::layouts::{CadLayout, CadLayoutViewport};
+use crate::page_setups::CadPage;
+use crate::plotting::{PyArea, placed_as};
 use crate::scales::CadScaleList;
 use crate::table_styles;
 use crate::text_styles::CadTextStyle;
@@ -240,6 +242,10 @@ fn linetype_from_py(
         complex,
     })
 }
+
+/// What of a sheet is plotted, its scale, how far from the corner and
+/// whether upside down, as Python gives them.
+type PyPlacing = (PyArea, Option<f64>, Option<(f64, f64)>, bool);
 
 /// The open documents of one application.
 #[pyclass(frozen, module = "arqstudiocad._core")]
@@ -1441,6 +1447,144 @@ impl CadDocument {
     /// have; whether there is such a file is not asked.
     fn set_plot_styles(&self, layouts: Vec<u64>, name: &str) -> PyResult<CadChangeSet> {
         self.change(|cad| cad.set_plot_styles(&layouts, name))
+    }
+
+    /// Keeps in the page of a layout how it is plotted, one undo step: its
+    /// table, as `set_plot_styles`; its options, and with `placing` what of
+    /// it, at what scale, how far from the corner and whether upside down,
+    /// as `CadLayout` says them. The sheet stays as it is seen. `transparency`
+    /// is left unsaid with `None`.
+    ///
+    /// Raises for a name no file can have, or an impossible placing. One that
+    /// its page cannot say without changing the sheet, plotted at a scale
+    /// already, is left as it was: the layout tells.
+    #[pyo3(signature = (layout, plot_styles, *, uses_plot_styles, lineweights,
+        scale_lineweights, transparency, paper_on_top, placing=None))]
+    #[allow(clippy::too_many_arguments, clippy::fn_params_excessive_bools)]
+    fn set_plot_setup(
+        &self,
+        layout: u64,
+        plot_styles: &str,
+        uses_plot_styles: bool,
+        lineweights: bool,
+        scale_lineweights: bool,
+        transparency: Option<bool>,
+        paper_on_top: bool,
+        placing: Option<PyPlacing>,
+    ) -> PyResult<CadChangeSet> {
+        let options = arq_core::PlotOptions {
+            lineweights,
+            scale_lineweights,
+            transparency,
+            plot_styles: uses_plot_styles,
+            paper_on_top,
+        };
+        let placing = placing
+            .map(|(area, scale, offset, upside_down)| {
+                let said = placed_as(area, scale, offset)?;
+                Ok::<_, PyErr>(arq_core::PlotPlacing {
+                    area: said.area,
+                    other_area: false,
+                    scale: said.scale,
+                    offset: said.offset,
+                    upside_down,
+                })
+            })
+            .transpose()?;
+        self.change(|cad| {
+            // One we do not offer, said as the extents, stays what it was.
+            let other = cad
+                .document()
+                .layout(layout)
+                .is_some_and(|l| l.page.placing.other_area);
+            let placing = placing.map(|placing| arq_core::PlotPlacing {
+                other_area: other && placing.area == arq_core::PlotArea::Extents,
+                ..placing
+            });
+            cad.set_plot_setup(layout, plot_styles, options, placing.as_ref())
+        })
+    }
+
+    /// Gives layouts a page of their own and how it is plotted, one undo
+    /// step. Raises for one that cannot be.
+    fn change_page(&self, layouts: Vec<u64>, page: &CadPage) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.change_setup(&layouts, &page.0))
+    }
+
+    /// A layout as `change_page` would leave it, changing nothing. Raises as
+    /// it does.
+    fn layout_with(&self, layout: u64, page: &CadPage) -> PyResult<CadLayout> {
+        self.read(|cad| cad.document().layout_with(layout, &page.0))?
+            .py()
+            .map(CadLayout)
+    }
+
+    /// The page setups with a name that sheets can use (ADR 0074 D11), by
+    /// their names, each as a layout with its page and nothing on it.
+    #[getter]
+    fn page_setups(&self) -> PyResult<Vec<CadLayout>> {
+        self.read(|cad| {
+            let found = cad.document().page_setups();
+            found.into_iter().map(CadLayout).collect()
+        })
+    }
+
+    /// Keeps a page setup called `name`; `instead_of` another it changes that
+    /// one, and the layouts that use it. One undo step. Raises for a name
+    /// that is another's or cannot be, and for a page that cannot be.
+    #[pyo3(signature = (name, page, instead_of=None))]
+    fn put_page_setup(
+        &self,
+        name: &str,
+        page: &CadPage,
+        instead_of: Option<&str>,
+    ) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.put_page_setup(name, &page.0, instead_of))
+    }
+
+    /// Gives layouts the page setup `name`; empty, they stay as they are and
+    /// use none. One undo step. Raises when there is none called so.
+    fn use_page_setup(&self, layouts: Vec<u64>, name: &str) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.use_page_setup(&layouts, name))
+    }
+
+    /// Removes the page setup `name`; the layouts that use it stay as they
+    /// are. One undo step. Raises when there is none.
+    fn remove_page_setup(&self, name: &str) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.remove_page_setup(name))
+    }
+
+    /// Brings page setups of `source`, another drawing, one whose name is
+    /// taken with a number after it. One undo step. Returns what each is
+    /// called here.
+    fn bring_page_setups(
+        &self,
+        source: &CadDocument,
+        names: Vec<String>,
+    ) -> PyResult<(Vec<String>, CadChangeSet)> {
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        self.store
+            .bring_page_setups(source.id, self.id, &names)
+            .py()
+            .map(|(brought, changes)| (brought, CadChangeSet(changes)))
+    }
+
+    /// `name`, with a number after it when it is another page setup's.
+    fn free_setup_name(&self, name: &str) -> PyResult<String> {
+        self.read(|cad| cad.document().free_setup_name(name))
+    }
+
+    /// The viewports of a layout that a part of falls out of what is printed
+    /// of its paper. Raises when there is no such layout.
+    fn viewports_cut(&self, layout: u64) -> PyResult<Vec<u64>> {
+        self.read(|cad| cad.document().viewports_cut(layout))?.py()
+    }
+
+    /// Puts the viewports of a layout on its paper as they were in `before`,
+    /// what was printed of another (`CadLayout.printable`): moved and
+    /// trimmed, at the scale they had. One undo step.
+    fn fit_viewports(&self, layout: u64, before: CadBounds2) -> PyResult<CadChangeSet> {
+        self.change(|cad| cad.fit_viewports(layout, before.0))
     }
 
     /// Shows a layout as it will be plotted, with the plot styles it names,
