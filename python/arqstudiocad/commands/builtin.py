@@ -52,8 +52,8 @@ from arqstudiocad.commands.layouts import LAYOUT_COMMANDS
 from arqstudiocad.commands.matchprop import MATCHPROP_COMMAND
 from arqstudiocad.commands.modify import MODIFY_COMMANDS
 from arqstudiocad.commands.object_scales import OBJECT_SCALE_COMMANDS
+from arqstudiocad.commands.plot_command import PLOT_COMMANDS
 from arqstudiocad.commands.plot_styles import PLOT_STYLE_COMMANDS
-from arqstudiocad.commands.plotting import PLOT_COMMANDS
 from arqstudiocad.commands.points import POINT_COMMANDS, multiple_command
 from arqstudiocad.commands.scales import SCALE_COMMANDS
 from arqstudiocad.commands.solids import SOLID_COMMANDS

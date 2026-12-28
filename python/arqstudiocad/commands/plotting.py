@@ -9,7 +9,6 @@ from typing import Any
 
 from arqstudiocad.commands import (
     Background,
-    Command,
     CommandCancelledError,
     CommandContext,
     CommandScript,
@@ -253,6 +252,4 @@ def _say_table(ctx: CommandContext, name: str) -> None:
             pass
 
 
-PLOT_COMMANDS = (Command("-PLOT", plot_typed),)
-
-__all__ = ["PLOT_COMMANDS", "plot_to"]
+__all__ = ["plot_to", "plot_typed"]

@@ -57,7 +57,6 @@ from arqstudiocad.i18n import (
 from arqstudiocad.layout_making import DEFAULT_PAPER, ChosenLayouts, GivenPaper, Picture
 from arqstudiocad.object_scales import ObjectScalesEdit
 from arqstudiocad.plot_styles import PlotStyleLibrary
-from arqstudiocad.plotting import Glyphs
 from arqstudiocad.points import (
     SPATIAL_SNAPS,
     PointSyntaxError,
@@ -78,6 +77,7 @@ if TYPE_CHECKING:
     from arqstudiocad.hatch_patterns import HatchPattern
     from arqstudiocad.hatch_settings import Filling
     from arqstudiocad.pattern_drafts import PatternDraft
+    from arqstudiocad.plotting import Glyphs
 
 log = logging.getLogger(__name__)
 
@@ -810,7 +810,7 @@ class CommandContext:
     #: How wide the default lineweight is, in millimeters: the user's.
     lineweight_default: Callable[[], float] = lambda: 0.25
     #: What the complex linetypes of a drawing draw, to plot it.
-    linetype_glyphs: Callable[[CadDocument], Glyphs] = lambda document: []
+    linetype_glyphs: "Callable[[CadDocument], Glyphs]" = lambda document: []
 
     def message(self, text: str) -> None:
         """A line for the command window's history."""
