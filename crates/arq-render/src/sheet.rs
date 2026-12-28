@@ -662,6 +662,18 @@ pub struct SheetLayer<'a> {
     pub(crate) cut: Option<Cut>,
 }
 
+impl SheetLayer<'_> {
+    /// Whether some pixel of the picture is of both.
+    fn overlaps(&self, other: &SheetLayer<'_>) -> bool {
+        let sides = |l: &SheetLayer<'_>| {
+            let ((x, y), (width, height)) = (l.at, l.camera.size());
+            (x, y, x + width, y + height)
+        };
+        let (a, b) = (sides(self), sides(other));
+        a.0 < b.2 && b.0 < a.2 && a.1 < b.3 && b.1 < a.3
+    }
+}
+
 /// An outline to clip to, in pixels of the picture.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Cut {
@@ -685,7 +697,24 @@ pub struct SheetFrame<'a> {
     pub(crate) paper: SheetLayer<'a>,
 }
 
-impl SheetFrame<'_> {
+impl<'a> SheetFrame<'a> {
+    /// The windows in runs, in their order, none of a run over another of
+    /// it: a run is painted in any order, or all of it at once.
+    pub(crate) fn runs_apart(&self) -> Vec<&[SheetLayer<'a>]> {
+        let mut runs = Vec::new();
+        let mut start = 0;
+        for (i, layer) in self.windows.iter().enumerate() {
+            if self.windows[start..i].iter().any(|l| l.overlaps(layer)) {
+                runs.push(&self.windows[start..i]);
+                start = i;
+            }
+        }
+        if start < self.windows.len() {
+            runs.push(&self.windows[start..]);
+        }
+        runs
+    }
+
     /// How many viewports it shows something of.
     pub fn window_count(&self) -> usize {
         self.windows.len()
